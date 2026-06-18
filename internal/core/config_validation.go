@@ -125,6 +125,16 @@ func (c *Config) validateAgency() error {
 	if !validAgencyNotificationPolicy(c.Agency.NotificationPolicy) {
 		return fmt.Errorf("%w: agency.notification_policy must be one of summary_only, every_action, silent_audit, got %q", ErrConfig, c.Agency.NotificationPolicy)
 	}
+	for _, scope := range c.Agency.AllowedScopes {
+		if !IsKnownAgencyScope(scope) {
+			return fmt.Errorf("%w: agency.allowed_scopes contains unknown scope %q; must be one of %s", ErrConfig, scope, strings.Join(KnownAgencyScopes, ", "))
+		}
+	}
+	for _, class := range c.Agency.AllowedActionClasses {
+		if !IsKnownAgencyActionClass(class) {
+			return fmt.Errorf("%w: agency.allowed_action_classes contains unknown class %q; must be one of %s", ErrConfig, class, strings.Join(KnownAgencyActionClasses, ", "))
+		}
+	}
 	if c.Mechanic.QuarantineRetentionDays < 1 {
 		return fmt.Errorf("%w: mechanic.quarantine_retention_days must be > 0", ErrConfig)
 	}

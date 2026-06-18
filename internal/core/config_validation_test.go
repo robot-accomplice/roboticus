@@ -155,6 +155,19 @@ func TestConfig_Validate_AgencyAutonomyControls(t *testing.T) {
 			func(c *Config) { c.Mechanic.QuarantineRetentionDays = 0 },
 			"mechanic.quarantine_retention_days",
 		},
+		{
+			// D5: a typo'd scope silently disables a provider scope today.
+			"unknown allowed scope",
+			func(c *Config) { c.Agency.AllowedScopes = append(c.Agency.AllowedScopes, "schduler") },
+			"agency.allowed_scopes",
+		},
+		{
+			// D5: an unknown action class is accepted today and then governs
+			// real gating, giving false assurance.
+			"unknown allowed action class",
+			func(c *Config) { c.Agency.AllowedActionClasses = append(c.Agency.AllowedActionClasses, "exfiltrate") },
+			"agency.allowed_action_classes",
+		},
 	}
 
 	for _, tt := range tests {
@@ -169,6 +182,18 @@ func TestConfig_Validate_AgencyAutonomyControls(t *testing.T) {
 				t.Fatalf("expected error containing %q, got %v", tt.errContains, err)
 			}
 		})
+	}
+}
+
+func TestConfig_Validate_AgencyKnownScopesAndClassesPass(t *testing.T) {
+	// D5 control: every known scope and known action class validates, including
+	// queue_scheduler_job which is a real provider-emitted class even though it
+	// has no executor (the executor gate, not validation, handles that).
+	cfg := DefaultConfig()
+	cfg.Agency.AllowedScopes = []string{"scheduler", "tasks", "memory"}
+	cfg.Agency.AllowedActionClasses = []string{"observe", "summarize", "diagnose", "queue_scheduler_job"}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("known scopes/classes should validate: %v", err)
 	}
 }
 

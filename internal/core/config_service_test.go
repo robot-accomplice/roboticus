@@ -87,7 +87,7 @@ func TestApplyConfigPatch_AgencyAuthorityMutationRequiresAuthoritySurface(t *tes
 			"cadence_minutes":         5,
 			"max_concurrent_tasks":    4,
 			"cloud_token_daily_limit": 10000,
-			"allowed_scopes":          []string{"scheduler", "tasks", "memory", "email"},
+			"allowed_scopes":          []string{"scheduler", "tasks", "memory"},
 			"allowed_action_classes":  []string{"observe", "summarize", "diagnose", "queue_scheduler_job"},
 			"notification_policy":     AgencyNotificationSilentAudit,
 		},

@@ -1,5 +1,44 @@
 package core
 
+import "strings"
+
+// KnownAgencyScopes is the authoritative set of agency scopes a provider can
+// serve. It is the single source of truth for config validation: each scope is
+// gated by a provider's contains(cfg.AllowedScopes, "<scope>") check
+// (internal/agency scheduler_provider.go, task_provider.go, memory_provider.go).
+// A scope absent from this set governs nothing, so an AllowedScopes entry
+// outside it is a typo that silently disables proactive work — validation
+// rejects it. A future "vault" scope extends this set by one line.
+var KnownAgencyScopes = []string{"scheduler", "tasks", "memory"}
+
+// KnownAgencyActionClasses is the authoritative set of action classes the
+// providers emit: the read-only analysis classes (observe/summarize/diagnose)
+// plus queue_scheduler_job. It is the single source of truth for config
+// validation — an AllowedActionClasses entry outside it is accepted-but-
+// meaningless and gives false assurance, so validation rejects it. Membership
+// does NOT imply an executor exists: queue_scheduler_job is a known, emittable
+// class with no executor and is degraded to propose_only at classification
+// (agency.HasExecutor, the D4 gate).
+var KnownAgencyActionClasses = []string{"observe", "summarize", "diagnose", "queue_scheduler_job"}
+
+// IsKnownAgencyScope / IsKnownAgencyActionClass back config validation against
+// the authoritative sets above (case-insensitive, trimmed).
+func IsKnownAgencyScope(scope string) bool { return containsAgencyFold(KnownAgencyScopes, scope) }
+
+func IsKnownAgencyActionClass(class string) bool {
+	return containsAgencyFold(KnownAgencyActionClasses, class)
+}
+
+func containsAgencyFold(values []string, needle string) bool {
+	needle = strings.TrimSpace(needle)
+	for _, v := range values {
+		if strings.EqualFold(v, needle) {
+			return true
+		}
+	}
+	return false
+}
+
 const (
 	AgencyLevelDisabled     = "disabled"
 	AgencyLevelConservative = "conservative"

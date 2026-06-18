@@ -180,7 +180,45 @@ func (d *Daemon) runAgencyEvaluation(ctx context.Context) {
 	}
 }
 
+// agencyRegateRefusedOutcome marks a decision that admitted execution when it
+// was made but no longer does under the CURRENT config at the execute boundary
+// (D3 payoff / defense-in-depth). The decision is NOT run.
+//
+// Accounting decision: this outcome is deliberately NOT counted by
+// ExecutedAttemptCount (db agency_repo.go counts only 'executed' and
+// 'execution_failed') and is NOT swept by repairAgencyChurnArtifacts. A re-gate
+// refusal is a config-tightening event, not a candidate fault — the candidate
+// never ran and nothing was billed, so it must not consume the candidate's park
+// budget. If it did, an operator briefly tightening then relaxing policy could
+// silently park otherwise-healthy candidates.
+const agencyRegateRefusedOutcome = "execution_refused_regate"
+
+// agencyDecisionStillAdmitsExecution re-derives, against the CURRENT agency
+// config, whether a previously execute_allowed decision still admits execution.
+// It reuses Policy.Classify over the candidate reconstructed from the decision's
+// persisted basis (agencyCandidateFromDecision) rather than duplicating gate
+// logic, so any tightening (autonomy lowered, scope/class removed, sensitivity
+// now gated, agency disabled) flips the result to refuse. The reconstructed
+// candidate has no Risk field (basis does not persist it); that only affects the
+// unknown-risk propose_only branch, which can never widen execution, so re-gate
+// stays strictly no-more-permissive than the original decision.
+func agencyDecisionStillAdmitsExecution(cfg core.AgencyConfig, decision agency.Decision) bool {
+	regate := agency.NewPolicy(cfg).Classify(agencyCandidateFromDecision(decision))
+	return regate.Disposition == agency.DispositionExecuteAllowed
+}
+
 func (d *Daemon) executeAgencyDecision(ctx context.Context, result agency.EvaluationResult) {
+	if d != nil && d.cfg != nil && !agencyDecisionStillAdmitsExecution(d.cfg.Agency, result.Decision) {
+		log.Warn().
+			Str("candidate_id", result.Decision.CandidateID).
+			Str("scope", result.Decision.Scope).
+			Str("action_class", result.Decision.ActionClass).
+			Msg("agency execution refused: current config no longer admits this decision (re-gate)")
+		d.updateAgencyDecisionOutcome(ctx, result.AuditID, agencyRegateRefusedOutcome)
+		d.publishAgencyOutcome(result, agencyRegateRefusedOutcome, "current agency config no longer admits this decision")
+		return
+	}
+
 	runner := d.agencyExecutionRunner()
 	if runner == nil {
 		log.Warn().
@@ -306,6 +344,8 @@ func agencyOutcomeOperatorText(decision agency.Decision, outcome, detail string)
 		return fmt.Sprintf("Agency action failed: %s (%s)", summary, strings.TrimSpace(detail))
 	case "execution_skipped_no_runner":
 		return fmt.Sprintf("Agency action was not executed because the runtime pipeline runner is unavailable: %s", summary)
+	case agencyRegateRefusedOutcome:
+		return fmt.Sprintf("Agency action was refused because the current policy no longer admits it: %s", summary)
 	case agencyStandingBlockOutcome:
 		if strings.TrimSpace(detail) != "" {
 			return fmt.Sprintf("Agency proposal has been blocked for %d straight cycles and isn't recovering: %s — %s", standingBlockThreshold, summary, strings.TrimSpace(detail))
