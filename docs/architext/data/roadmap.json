@@ -1074,6 +1074,21 @@
     "operator 2026-06-18 Windows symptoms",
     "depends on: config-ceiling-schema-incoherency-and-repair"
    ]
+  },
+  {
+   "id": "unwired-authority-config-strings",
+   "title": "security.allowlist_authority/trusted_authority/api_authority config strings appear unwired (UI offers values nothing consumes)",
+   "summary": "CORRECTNESS/security gap (surfaced 2026-06-18 during the ceiling RCA). configstate knownEnums offers {None,Peer,Operator,Creator} for security.allowlist_authority/trusted_authority/api_authority, but there is NO core validator and NO string->AuthorityLevel converter for them; ResolveSecurityClaim uses hardcoded DefaultClaimSecurityConfig levels and ignores these config strings. So operator configuration of these authority levels is silently a NO-OP. Lower severity than the ceiling (no validator = no reject-loop brick) but a real security-config correctness gap. Likely overlaps operator-channel-authority-recognition (this session: 'config strings validated but not runtime-mapped'); reconcile/dedupe with that item. Fix: map these config strings to AuthorityLevel at ClaimSecurityConfig construction (runtime-consume them) + validate membership, or remove the UI options if intentionally unsupported (don't offer config that does nothing).",
+   "kind": "bug-fix",
+   "status": "planned",
+   "priority": "medium",
+   "section": "Security",
+   "dateAdded": "2026-06-18T00:00:00.000Z",
+   "evidence": [
+    "internal/configstate/schema.go (knownEnums allowlist/trusted/api_authority)",
+    "internal/core/security_claim.go DefaultClaimSecurityConfig (hardcoded; config strings not mapped)",
+    "overlaps operator-channel-authority-recognition"
+   ]
   }
  ]
 }

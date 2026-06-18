@@ -597,7 +597,7 @@
     "id": "config-ceiling-schema-incoherency-and-repair",
     "title": "Config ceiling schema incoherency -> save deadlock + self-heal repair (Windows brick root cause)",
     "kind": "bug-fix",
-    "status": "planned",
+    "status": "in-progress",
     "summary": "3 contradictory schemas for security.threat_caution_ceiling (core validator {Safe,Caution,Dangerous,External,Creator}; configstate/UI {low,medium,high,critical}; actual type AuthorityLevel {External,Peer,SelfGenerated,Operator}). UI offers 'medium' -> persists -> core validation rejects forever -> every config save fails -> model changes/security changes won't persist (Windows install bricked). FIX: single-source the enum to AuthorityLevel names (+Creator alias) across core+configstate (finish Creator->Operator); + config repair/migration healing invalid persisted values (medium/low/high/critical/Creator->valid; default External) on load + via the mechanic config-repairer so installs self-heal without hand-editing TOML. Linchpin: likely root of the model-persistence symptoms.",
     "source": "ad-hoc",
     "priority": "high",
@@ -606,7 +606,8 @@
     "evidence": [
      "internal/core/config_validation.go:256",
      "internal/configstate/schema.go:53",
-     "internal/core/types.go:201"
+     "internal/core/types.go:201",
+     "FIXED 2026-06-18 (code-complete): single-source ceiling enum core.ValidThreatCautionCeilings()={External,Peer,SelfGenerated}+Creator alias shared by core validator + configstate (coherency test); NormalizeThreatCautionCeiling heals invalid/legacy values (medium/low/high/critical/Creator->External) in LoadConfigFromFile so bricked TOMLs self-heal in-memory on next start (immediate unbrick, no hand-edit). REMAINING: mechanic config-repairer durably writes the healed value back (backup-then-mutate) — the pure primitive is the seam. Also fixed a D5 regression (api/routes authority-mutation test used invalid scope email)."
     ]
    },
    {
