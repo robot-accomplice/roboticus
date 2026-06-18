@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
 	"net/http"
 	"os"
@@ -202,12 +203,39 @@ func DownloadThemeTextures(themeID string, manifest *ThemeManifest) error {
 	for name, tex := range manifest.Textures {
 		coreTextures[name] = core.ThemeTextureEntry{Kind: tex.Kind, Value: tex.Value, Tile: tex.Tile}
 	}
-	updated, err := core.DownloadThemeTextures(themeID, coreTextures)
+	updated, err := core.DownloadThemeTextures(themeID, coreTextures, downloadThemeTextureFile)
 	if err != nil {
 		return err
 	}
 	for name, tex := range updated {
 		manifest.Textures[name] = ThemeTexture{Kind: tex.Kind, Value: tex.Value, Tile: tex.Tile}
+	}
+	return nil
+}
+
+// downloadThemeTextureFile fetches a URL texture and writes it to localPath.
+// It is the net/http-backed URLFetcher passed to core.DownloadThemeTextures so
+// the net/http dependency lives here, not in core.
+func downloadThemeTextureFile(url, localPath string) error {
+	resp, err := http.Get(url) //nolint:gosec // theme texture URLs are admin-configured
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+
+	f, err := os.Create(localPath)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(f, resp.Body); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("finalize: %w", err)
 	}
 	return nil
 }

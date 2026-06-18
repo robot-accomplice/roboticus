@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"roboticus/internal/core"
+	"roboticus/internal/oauth"
 )
 
 var authCmd = &cobra.Command{
@@ -121,7 +122,7 @@ func runOAuthLogin(provider string) error {
 	tokenURL := providerCfg.URL + "/oauth/token"
 
 	fmt.Printf("Starting OAuth PKCE flow for %s...\n", provider)
-	token, err := core.RunOAuthPKCEFlow(context.Background(), core.OAuthPKCEConfig{
+	token, err := oauth.RunOAuthPKCEFlow(context.Background(), oauth.OAuthPKCEConfig{
 		AuthURL:  authURL,
 		TokenURL: tokenURL,
 		ClientID: providerCfg.OAuthClientID,

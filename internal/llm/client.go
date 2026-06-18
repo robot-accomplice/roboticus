@@ -14,6 +14,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/core"
+	"roboticus/internal/httpx"
 )
 
 type preparedRequest struct {
@@ -45,7 +46,7 @@ type PaymentHandler interface {
 // format. It implements Completer.
 type Client struct {
 	provider       *Provider
-	httpClient     core.HTTPDoer
+	httpClient     httpx.HTTPDoer
 	defaultTimeout time.Duration
 	apiKey         string
 	paymentHandler PaymentHandler
@@ -99,7 +100,7 @@ func NewClient(p *Provider) (*Client, error) {
 
 // NewClientWithHTTP creates a Client with an injected HTTP implementation.
 // Use this in tests to provide a mock HTTPDoer.
-func NewClientWithHTTP(p *Provider, httpClient core.HTTPDoer) (*Client, error) {
+func NewClientWithHTTP(p *Provider, httpClient httpx.HTTPDoer) (*Client, error) {
 	var apiKey string
 	// Keys from keystore only — no env var lookup.
 	if KeyResolver != nil && !p.IsLocal {

@@ -1,4 +1,7 @@
-package core
+// Package httpx holds shared HTTP plumbing types that have no business-domain
+// dependency. It is intentionally net/http-only so packages that merely need
+// the HTTPDoer seam do not drag net/http into core's dependency cone.
+package httpx
 
 import "net/http"
 
