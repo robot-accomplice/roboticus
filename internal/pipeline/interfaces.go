@@ -40,11 +40,28 @@ type MemoryRetriever interface {
 	Retrieve(ctx context.Context, sessionID, query string, budget int) string
 }
 
-// SkillMatcher attempts to fulfill a request via skill triggers before LLM inference.
-// Returns nil if no skill matches.
+// SkillDispatch is the result of a skill match. Exactly one of its fields is
+// meaningful:
+//
+//   - Outcome != nil: a STRUCTURED (tool-chain) skill ran its tools and produced
+//     a real result that terminates the turn (legitimate short-circuit).
+//   - Guidance != "": an INSTRUCTION skill matched; its body is model-facing
+//     steering to inject into the prompt. The turn must STILL run inference so
+//     the model produces the answer informed by the skill — the body is never
+//     returned as the user-facing reply (design north-star: steer, never
+//     replace the model's cognition with canned text).
+//
+// A nil *SkillDispatch means no skill matched.
+type SkillDispatch struct {
+	Outcome  *Outcome
+	Guidance string
+}
+
+// SkillMatcher attempts to fulfill or steer a request via skill triggers before
+// LLM inference. Returns nil if no skill matches.
 // Rust equivalent: SkillDispatcher trait — provides try_dispatch().
 type SkillMatcher interface {
-	TryMatch(ctx context.Context, session *session.Session, content string) *Outcome
+	TryMatch(ctx context.Context, session *session.Session, content string) *SkillDispatch
 }
 
 // ToolExecutor runs the ReAct tool-calling loop for standard inference.

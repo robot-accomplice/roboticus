@@ -53,7 +53,7 @@ func TestPipeline_Run_SkillMatch(t *testing.T) {
 	pipe := New(PipelineDeps{
 		Store: store,
 		Skills: &testSkillMatcher{
-			result: &Outcome{Content: "skill handled it"},
+			result: &SkillDispatch{Outcome: &Outcome{Content: "skill handled it"}},
 		},
 	})
 	cfg := PresetAPI()
@@ -74,10 +74,10 @@ func TestPipeline_Run_SkillMatch(t *testing.T) {
 }
 
 type testSkillMatcher struct {
-	result *Outcome
+	result *SkillDispatch
 }
 
-func (s *testSkillMatcher) TryMatch(_ context.Context, _ *Session, _ string) *Outcome {
+func (s *testSkillMatcher) TryMatch(_ context.Context, _ *Session, _ string) *SkillDispatch {
 	return s.result
 }
 

@@ -56,6 +56,31 @@ func TestBuildSystemPrompt_ContainsConfiguredAccessSnapshot(t *testing.T) {
 	}
 }
 
+func TestBuildSystemPrompt_ContainsActiveSkillGuidance(t *testing.T) {
+	// Intent: when an instruction skill matches the turn, its body must reach the
+	// MODEL as steering grounding (so the model produces the answer informed by the
+	// skill) rather than being returned verbatim as the user-facing reply. This is
+	// the design north-star: the framework preserves the model's cognition; skill
+	// guidance grounds the model, it never speaks for it. (ghola Iran regression.)
+	const guidance = "Use ghola to make HTTP requests from the command line."
+	cfg := PromptConfig{AgentName: "Roboticus", SkillGuidance: guidance}
+	prompt := BuildSystemPrompt(cfg)
+	if !strings.Contains(prompt, "## Active Skill Guidance") {
+		t.Error("active skill guidance should be injected under its own section header")
+	}
+	if !strings.Contains(prompt, guidance) {
+		t.Error("model prompt must carry the matched instruction skill's body as steering")
+	}
+}
+
+func TestBuildSystemPrompt_OmitsActiveSkillGuidanceWhenUnset(t *testing.T) {
+	cfg := PromptConfig{AgentName: "Roboticus"}
+	prompt := BuildSystemPrompt(cfg)
+	if strings.Contains(prompt, "## Active Skill Guidance") {
+		t.Error("active skill guidance section must be absent when no skill guidance is set")
+	}
+}
+
 func TestBuildSystemPrompt_ContainsPreviouslyFailedSources(t *testing.T) {
 	// Intent: a web source that already failed permanently in earlier turns must
 	// reach the MODEL as grounding so it stops re-attempting the dead URL and can

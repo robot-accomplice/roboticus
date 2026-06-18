@@ -35,6 +35,7 @@ type PromptConfig struct {
 	ToolDescs               [][2]string          // selected tool metadata used only for compact capability hints
 	CapabilitySummary       string               // compact runtime-owned capability snapshot for introspection-shaped turns
 	ConfiguredAccessSummary string               // authoritative configured-access facts for integration-access turns (grounds the model; never the user answer)
+	SkillGuidance           string               // matched instruction-skill body for the turn; steers the model (grounds it; never the user answer)
 	InspectionTarget        string               // authoritative inspection-target hint for focused inspection turns
 	FailedSources           string               // web sources that failed permanently in earlier turns; model-facing "do not re-attempt" grounding
 	DestinationTarget       string               // authoritative destination hint for focused filesystem authoring turns
@@ -153,6 +154,15 @@ func buildTargetedSections(cfg PromptConfig, isSubagent bool) []string {
 	// (the leak fix removed the shortcut that emitted this block verbatim).
 	if strings.TrimSpace(cfg.ConfiguredAccessSummary) != "" {
 		sections = append(sections, "## Configured Access\n"+strings.TrimSpace(cfg.ConfiguredAccessSummary)+"\n")
+	}
+
+	// 6a-ter. Matched instruction-skill steering. When a skill's domain genuinely
+	// matches the turn, its body is injected here as model-facing guidance so the
+	// model produces the answer (e.g. actually fetches), informed by the skill —
+	// rather than the runtime returning the skill's canned text as the reply. This
+	// is the design north-star applied to skills: steer, never replace.
+	if strings.TrimSpace(cfg.SkillGuidance) != "" {
+		sections = append(sections, "## Active Skill Guidance\n"+strings.TrimSpace(cfg.SkillGuidance)+"\n")
 	}
 
 	// 6b. Inspection-target hint for focused filesystem inspection turns.

@@ -208,7 +208,7 @@ type skillAdapter struct {
 	store   *db.Store
 }
 
-func (a *skillAdapter) TryMatch(ctx context.Context, session *session.Session, content string) *pipeline.Outcome {
+func (a *skillAdapter) TryMatch(ctx context.Context, session *session.Session, content string) *pipeline.SkillDispatch {
 	skill := a.matcher.Match(content)
 	if skill == nil {
 		return nil
@@ -217,13 +217,19 @@ func (a *skillAdapter) TryMatch(ctx context.Context, session *session.Session, c
 	switch skill.Type {
 	case skills.Instruction:
 		a.touchSkillUsage(ctx, skill.Name())
-		// Instruction skills return their body directly as the response.
-		return &pipeline.Outcome{
-			SessionID: session.ID,
-			Content:   skill.Body,
-		}
+		// Instruction skills STEER the model: their body becomes model-facing
+		// guidance for the turn, not the user-facing reply. The pipeline injects
+		// it into the prompt and still runs inference (design north-star: the
+		// framework preserves the model's cognition, it never replaces a correct
+		// answer with the skill's canned text — ghola Iran regression).
+		return &pipeline.SkillDispatch{Guidance: skill.Body}
 	case skills.Structured:
-		return a.executeToolChain(ctx, session, skill, content)
+		// Structured skills run a tool chain and return a real result; that
+		// short-circuit is legitimate (it is not canned prose replacing the model).
+		if outcome := a.executeToolChain(ctx, session, skill, content); outcome != nil {
+			return &pipeline.SkillDispatch{Outcome: outcome}
+		}
+		return nil
 	}
 	return nil
 }

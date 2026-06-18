@@ -28,6 +28,7 @@ type Session struct {
 	memoryContext           string // Pre-retrieved memory block for cognitive scaffold (ARCHITECTURE.md §4).
 	memoryIndex             string // Pre-built memory index block for recall/search tool guidance.
 	configuredAccessSummary string // Pre-computed authoritative configured-access facts; model-facing grounding for integration-access turns.
+	skillGuidance           string // Matched instruction-skill body; model-facing steering for the turn (never the user-facing answer).
 	turnExecutionNote       string // Transient current-turn scaffold; not persisted or mined as transcript.
 	taskIntent              string
 	taskComplexity          string
@@ -290,6 +291,16 @@ func (s *Session) SetConfiguredAccessSummary(summary string) { s.configuredAcces
 
 // ConfiguredAccessSummary returns the pre-computed configured-access facts, if any.
 func (s *Session) ConfiguredAccessSummary() string { return s.configuredAccessSummary }
+
+// SetSkillGuidance stores the matched instruction-skill body for the turn. This
+// is model-facing steering injected into the prompt so the model produces the
+// answer informed by the skill; it is never delivered to the user (the design
+// north-star: the framework preserves the model's cognition, it does not replace
+// a correct answer with the skill's canned text).
+func (s *Session) SetSkillGuidance(guidance string) { s.skillGuidance = guidance }
+
+// SkillGuidance returns the matched instruction-skill steering body, if any.
+func (s *Session) SkillGuidance() string { return s.skillGuidance }
 
 // SetMemoryIndex stores the pre-built memory index for prompt injection.
 func (s *Session) SetMemoryIndex(block string) { s.memoryIndex = block }

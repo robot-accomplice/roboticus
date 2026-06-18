@@ -68,23 +68,47 @@ func (p *Pipeline) stageDelegation(ctx context.Context, pc *pipelineContext) (*O
 
 func (p *Pipeline) stageSkillFirst(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
 	pc.tr.BeginSpan("skill_dispatch")
-	if skillResult := p.trySkillFirst(ctx, pc.cfg, pc.secClaim.Authority, pc.session, pc.content); skillResult != nil {
-		pc.tr.Annotate("matched", true)
-		pc.tr.EndSpan("ok")
-		pc.dr.SetSummaryField("session_id", pc.session.ID)
-		pc.dr.SetSummaryField("turn_id", pc.turnID)
-		pc.dr.RecordEvent("skill_dispatch", "ok",
-			"skill-first shortcut fulfilled the turn",
-			"The system handled the turn through a direct skill path.",
-			nil,
-		)
-		p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
-		p.storeTurnDiagnostics(ctx, pc.dr)
-		p.tasks.Complete(pc.taskID)
-		return p.guardOutcome(pc.cfg, pc.session, skillResult), nil
+	dispatch := p.trySkillFirst(ctx, pc.cfg, pc.secClaim.Authority, pc.session, pc.content)
+	if dispatch == nil {
+		pc.tr.EndSpan("skipped")
+		return nil, nil
 	}
-	pc.tr.EndSpan("skipped")
-	return nil, nil
+
+	// Instruction-skill steering: inject the matched skill body as model-facing
+	// guidance and FALL THROUGH to inference so the model produces the answer
+	// (e.g. actually fetches), informed by the skill. The body is never returned
+	// as the reply (design north-star: steer, never replace the model's
+	// cognition with canned text — ghola Iran regression).
+	if dispatch.Outcome == nil {
+		if strings.TrimSpace(dispatch.Guidance) != "" {
+			pc.session.SetSkillGuidance(dispatch.Guidance)
+		}
+		pc.tr.Annotate("matched", true)
+		pc.tr.Annotate("mode", "steer")
+		pc.tr.EndSpan("fallthrough")
+		pc.dr.RecordEvent("skill_steering_injected", "ok",
+			"instruction skill steered inference instead of replacing the answer",
+			"A matched instruction skill's guidance was injected into the model prompt; the model still produces the user-facing answer.",
+			map[string]any{"guidance_len": len(dispatch.Guidance)},
+		)
+		return nil, nil
+	}
+
+	// Structured (tool-chain) skill: legitimate short-circuit with a real result.
+	pc.tr.Annotate("matched", true)
+	pc.tr.Annotate("mode", "structured")
+	pc.tr.EndSpan("ok")
+	pc.dr.SetSummaryField("session_id", pc.session.ID)
+	pc.dr.SetSummaryField("turn_id", pc.turnID)
+	pc.dr.RecordEvent("skill_dispatch", "ok",
+		"skill-first tool chain fulfilled the turn",
+		"The system handled the turn through a structured skill's tool chain.",
+		nil,
+	)
+	p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
+	p.storeTurnDiagnostics(ctx, pc.dr)
+	p.tasks.Complete(pc.taskID)
+	return p.guardOutcome(pc.cfg, pc.session, dispatch.Outcome), nil
 }
 
 // ── Stage 11: Shortcut dispatch ────────────────────────────────────────

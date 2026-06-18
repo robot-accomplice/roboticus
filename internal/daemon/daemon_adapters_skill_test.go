@@ -109,12 +109,49 @@ func TestSkillAdapter_TryMatch_NoMatch(t *testing.T) {
 	}
 }
 
-func TestSkillAdapter_TryMatch_InstructionSkill(t *testing.T) {
+func TestSkillAdapter_TryMatch_StructuredSkill_ToolChainShortCircuits(t *testing.T) {
+	// Structured (tool-chain) skills KEEP their short-circuit behavior: they run
+	// tools and return real results, they do not replace the model with canned
+	// prose. So a matched structured skill must return an Outcome (not Guidance).
+	skill := &skills.Skill{
+		Type: skills.Structured,
+		Manifest: skills.Manifest{
+			Name:     "echo-skill",
+			Triggers: skills.Trigger{Keywords: []string{"echoskill"}},
+			Priority: 1,
+			ToolChain: []skills.ToolChainStep{
+				{ToolName: "echo", Params: map[string]string{"message": "step1"}},
+			},
+		},
+	}
+	matcher := skills.NewMatcher([]*skills.Skill{skill})
+	reg := agent.NewToolRegistry()
+	reg.Register(&tools.EchoTool{})
+	a := &skillAdapter{matcher: matcher, tools: reg}
+
+	sess := session.New("s1", "a1", "Bot")
+	disp := a.TryMatch(context.Background(), sess, "run echoskill")
+	if disp == nil || disp.Outcome == nil {
+		t.Fatal("structured skill must short-circuit with an Outcome")
+	}
+	if disp.Guidance != "" {
+		t.Errorf("structured skill must not produce steering guidance, got %q", disp.Guidance)
+	}
+	if disp.Outcome.Content != "step1" {
+		t.Errorf("content = %q, want %q", disp.Outcome.Content, "step1")
+	}
+}
+
+func TestSkillAdapter_TryMatch_InstructionSkill_SteersNeverReplaces(t *testing.T) {
+	// Design north-star: an instruction skill must STEER the model, never replace
+	// its answer with canned text. So a matched instruction skill must NOT return
+	// an Outcome (which would short-circuit inference and emit the body verbatim);
+	// it must carry the body as Guidance for prompt injection.
 	skill := &skills.Skill{
 		Type: skills.Instruction,
 		Manifest: skills.Manifest{
 			Name:     "greeting",
-			Triggers: skills.Trigger{Keywords: []string{"hello"}},
+			Triggers: skills.Trigger{Keywords: []string{"greeting"}},
 			Priority: 1,
 		},
 		Body: "Hi there! I'm a skill response.",
@@ -123,15 +160,15 @@ func TestSkillAdapter_TryMatch_InstructionSkill(t *testing.T) {
 	a := &skillAdapter{matcher: matcher}
 
 	sess := session.New("s1", "a1", "Bot")
-	result := a.TryMatch(context.Background(), sess, "hello world")
-	if result == nil {
-		t.Fatal("expected match")
+	disp := a.TryMatch(context.Background(), sess, "explain the greeting skill")
+	if disp == nil {
+		t.Fatal("expected dispatch for matched instruction skill")
 	}
-	if result.Content != skill.Body {
-		t.Errorf("content = %q, want %q", result.Content, skill.Body)
+	if disp.Outcome != nil {
+		t.Errorf("instruction skill must not short-circuit with an Outcome, got content %q", disp.Outcome.Content)
 	}
-	if result.SessionID != "s1" {
-		t.Errorf("sessionID = %q, want %q", result.SessionID, "s1")
+	if disp.Guidance != skill.Body {
+		t.Errorf("guidance = %q, want %q", disp.Guidance, skill.Body)
 	}
 }
 
@@ -150,7 +187,7 @@ func TestSkillAdapter_TryMatch_StructuredSkill_NoToolChain(t *testing.T) {
 
 	sess := session.New("s1", "a1", "Bot")
 	result := a.TryMatch(context.Background(), sess, "structured command")
-	// Should fall through (nil) because no tool chain.
+	// Should fall through (nil dispatch) because no tool chain.
 	if result != nil {
 		t.Error("expected nil for structured skill without tool chain")
 	}
@@ -174,11 +211,11 @@ func TestSkillAdapter_TryMatch_StructuredSkill_ToolNotFound(t *testing.T) {
 
 	sess := session.New("s1", "a1", "Bot")
 	result := a.TryMatch(context.Background(), sess, "exec this")
-	if result == nil {
+	if result == nil || result.Outcome == nil {
 		t.Fatal("expected error outcome")
 	}
-	if !strings.Contains(result.Content, "not found") {
-		t.Errorf("expected 'not found' in content, got: %s", result.Content)
+	if !strings.Contains(result.Outcome.Content, "not found") {
+		t.Errorf("expected 'not found' in content, got: %s", result.Outcome.Content)
 	}
 }
 
@@ -201,14 +238,14 @@ func TestSkillAdapter_TryMatch_StructuredSkill_Success(t *testing.T) {
 
 	sess := session.New("s1", "a1", "Bot")
 	result := a.TryMatch(context.Background(), sess, "do echo please")
-	if result == nil {
+	if result == nil || result.Outcome == nil {
 		t.Fatal("expected outcome")
 	}
 	// The echo tool echoes back its input; the buildParams will set message to user input.
 	// But since buildParams produces JSON and echo tool expects JSON with "message" key,
 	// it should successfully extract and echo.
-	if result.SessionID != "s1" {
-		t.Errorf("sessionID = %q", result.SessionID)
+	if result.Outcome.SessionID != "s1" {
+		t.Errorf("sessionID = %q", result.Outcome.SessionID)
 	}
 }
 
@@ -232,12 +269,12 @@ func TestSkillAdapter_TryMatch_MultiStepChain(t *testing.T) {
 
 	sess := session.New("s1", "a1", "Bot")
 	result := a.TryMatch(context.Background(), sess, "run multistep")
-	if result == nil {
+	if result == nil || result.Outcome == nil {
 		t.Fatal("expected outcome")
 	}
 	// Step 2 should echo the output of step 1 ("step1").
-	if result.Content != "step1" {
-		t.Errorf("expected chained output 'step1', got: %s", result.Content)
+	if result.Outcome.Content != "step1" {
+		t.Errorf("expected chained output 'step1', got: %s", result.Outcome.Content)
 	}
 }
 

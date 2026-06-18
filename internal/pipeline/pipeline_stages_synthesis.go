@@ -69,7 +69,7 @@ func (p *Pipeline) expandShortFollowup(session *Session, content string) string 
 // trySkillFirst attempts to match user input against registered skill triggers.
 // Skills are only dispatched if skill-first is enabled, authority is Operator,
 // and the skill matcher is wired. Mirrors Rust's try_skill_first() in inference.rs.
-func (p *Pipeline) trySkillFirst(ctx context.Context, cfg Config, authority core.AuthorityLevel, session *Session, content string) *Outcome {
+func (p *Pipeline) trySkillFirst(ctx context.Context, cfg Config, authority core.AuthorityLevel, session *Session, content string) *SkillDispatch {
 	if !cfg.SkillFirstEnabled || authority != core.AuthorityOperator || p.skills == nil {
 		return nil
 	}
