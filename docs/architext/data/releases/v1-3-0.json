@@ -355,6 +355,23 @@
      "internal/core/oauth.go",
      "internal/core/theme_assets.go"
     ]
+   },
+   {
+    "id": "false-capability-denial-guard-suppression",
+    "title": "False capability-denial ships (HARD guard retry suppressed + widening valve jammed)",
+    "kind": "bug-fix",
+    "status": "planned",
+    "summary": "Answer-fidelity/false-incapacity defect (operator 2026-06-18, code-confirmed). 'clean up the workspace' got a FALSE permanent-authority refusal on a 4-tool lightweight surface; next turn had 15 tools + self-corrected. Chain: DEFECT C turn_policy down-classifies the short substantive request to a 4-tool surface (turn_policy.go:130) -> list-open-tasks blocked tool_not_selected -> the built-in Expanded() widening valve (turn_policy.go:212) would fix it -> DEFECT A suppresses that HARD NARRATED_DELEGATION guard's corrective retry because successful_tools>=1 + 'narrative-only' (post_success_retry_policy.go/guard_retry.go) -> starved surface -> false refusal -> DEFECT B the lexical capability-denial guard (guards_truthfulness_capability.go) can't match the novel phrasing. FIX: (A) gate suppression-after-progress on violation CLASS — never suppress HARD capability/authority/delegation falsehoods; (B) ground capability denials vs the ACTUAL+FULL surface via the semantic signal, never report a per-turn light surface as a permanent boundary; (C) tool_not_selected on a needed tool triggers Expanded()/escalation; don't down-classify short substantive tasks. RED-first repro mandatory; Rule-14 records retry-vs-suppress reason. OUT OF SCOPE: honest verified 'I paused for your call' deferrals stay allowed. SOAK-GATED (hot-path behavioral; sequences with the behavioral cluster).",
+    "source": "roadmap",
+    "priority": "high",
+    "workstreamId": "v130-authority-correctness",
+    "dependsOn": [],
+    "evidence": [
+     "internal/pipeline/post_success_retry_policy.go",
+     "internal/pipeline/turn_policy.go:130,212-223",
+     "internal/pipeline/guards_truthfulness_capability.go",
+     "state.db session 8faa17de turn 97f03864"
+    ]
    }
   ],
   "planned": [],
@@ -470,7 +487,8 @@
    "progress": 50,
    "itemIds": [
     "operator-channel-authority-recognition",
-    "agent-tool-use-consistency-rca"
+    "agent-tool-use-consistency-rca",
+    "false-capability-denial-guard-suppression"
    ],
    "evidence": []
   },
