@@ -1,23 +1,27 @@
 // security_domain.go — Mechanic SECURITY domain (v1.3.0).
 //
-// securityDomain is the TierProposeOnly posture-audit domain. It is unique among
-// the mechanic domains: it is REPORT-AND-PROPOSE ONLY and NEVER mutates, even
-// when apply=true (confirmed). Security repairs are an operator decision, not an
-// autonomous one — the domain only surfaces findings; the operator acts by hand.
-// The "never mutates" invariant is asserted in code (Repair ignores apply for
-// any write) and proven by a test (apply=true applies NOTHING).
+// securityDomain is the TierProposeOnly posture-audit-and-repair domain. Like the
+// config domain it is REPORT-AND-PROPOSE until the operator confirms, then it
+// REPAIRS ON APPROVAL: confirming a repairable finding actually applies it
+// (operator decision 2026-06-18). It is sensitive — it rewrites the operator's
+// persisted security config — so it NEVER auto-applies on the heartbeat.
 //
-// REUSE (no new posture logic invented here):
-//   - Keystore: core.OpenKeystoreMachineForConfig(cfg) must succeed (the keystore
-//     home is openable). Reported if it cannot be opened.
-//   - Protected/allowed paths: core.SecurityConfig.ProtectedPaths /
-//     Filesystem.AllowedPaths are checked for drift — empty/blank entries,
-//     non-absolute paths, and the overbroad root ("/") which would protect (or
-//     allow) the entire filesystem.
-//   - Authority/sandbox sanity: reports remaining allowlist-authority
-//     inconsistencies (the unwired-authority + ceiling coherence are fixed
-//     elsewhere; this only REPORTS what is still detectable) and a sandbox that
-//     is enabled with an empty allowlist.
+// A security repair may ONLY NORMALIZE or TIGHTEN posture, never loosen it. The
+// domain classifies every finding as:
+//   - REPAIRABLE (safe normalize/tighten): blank/empty entries in the protected/
+//     allowed path lists (remove = normalize); a fail-open sandbox (enabled,
+//     empty allowlist, deny_on_empty_allowlist=false) -> set deny_on_empty=true
+//     (fail closed = tighten). These are detected and applied by the core
+//     security-repairer (backup-first reversible rewrite) and only on confirm.
+//   - MANUAL (needs operator judgment, NEVER auto-applied): keystore that cannot
+//     be opened; non-absolute path entries (can't be safely resolved); the
+//     overbroad root ("/") allowlist (narrowing is the operator's call). These
+//     stay in Proposed marked "manual — needs your action" in both modes.
+//
+// REUSE (no new posture/crypto/write logic invented here):
+//   - Keystore: core.OpenKeystoreMachineForConfig(cfg) must succeed.
+//   - Safe repairs: core.ProposedSecurityRepairs / core.ApplySecurityRepairs —
+//     the same backup-then-write path the config domain uses.
 
 package mechanic
 
@@ -30,58 +34,113 @@ import (
 	"roboticus/internal/core"
 )
 
-// securityDomain audits security posture from cfg. It never holds a store: it
-// performs no writes by construction.
+// securityDomain audits security posture and, on confirmation, applies the safe
+// (normalize/tighten) repairs. cfg is the loaded runtime config (manual posture
+// checks + keystore); path is the persisted config path (the backup-first
+// rewrite target). Without a path the domain can still REPORT but cannot apply.
 type securityDomain struct {
-	cfg *core.Config
+	cfg  *core.Config
+	path string
 }
 
 func (d securityDomain) Name() string   { return DomainSecurity }
 func (d securityDomain) Tier() RiskTier { return TierProposeOnly }
 
-// SecurityFinding is one posture issue surfaced for operator review.
+// SecurityFinding is one posture issue surfaced for operator review. Repairable
+// marks whether confirming the pass will apply it (safe normalize/tighten) or
+// whether it needs manual operator action.
 type SecurityFinding struct {
-	Check  string `json:"check"`
-	Detail string `json:"detail"`
+	Check      string `json:"check"`
+	Detail     string `json:"detail"`
+	Repairable bool   `json:"repairable"`
 }
 
-// SecurityPostureReport is the typed Detail of a security pass: every posture
-// finding. There is never an "applied" list — the domain does not mutate.
+// SecurityPostureReport is the typed Detail of a security pass. Findings carries
+// every finding (repairable + manual, each flagged); when an apply confirmed the
+// safe repairs, Applied lists the changes written and BackupPath is the .bak.
 type SecurityPostureReport struct {
-	Findings []SecurityFinding `json:"findings,omitempty"`
+	Findings   []SecurityFinding     `json:"findings,omitempty"`
+	Applied    []core.SecurityRepair `json:"applied,omitempty"`
+	BackupPath string                `json:"backup_path,omitempty"`
 }
 
-// Repair audits posture and returns findings as Proposed. apply is DELIBERATELY
-// IGNORED for any mutation: a security domain never writes, even confirmed. The
-// findings stay Proposed (needs approval) in both modes — the only difference an
-// apply could make elsewhere (an actual write) is forbidden here by design.
-func (d securityDomain) Repair(_ context.Context, _ bool) (DomainReport, error) {
+// Repair classifies posture findings and, when apply is true (reached ONLY after
+// the runner verified operator confirmation), applies the REPAIRABLE ones via the
+// backup-first core writer. MANUAL findings are never applied: they stay in
+// Proposed in both modes. apply=false (the heartbeat) writes NOTHING.
+func (d securityDomain) Repair(_ context.Context, apply bool) (DomainReport, error) {
 	report := DomainReport{Domain: d.Name(), Tier: d.Tier()}
 	if d.cfg == nil {
 		return report, nil
 	}
 
-	findings := d.audit()
-	report.Detail = SecurityPostureReport{Findings: findings}
-	report.Proposed = securityActions(findings)
-	// Applied is left nil unconditionally: REPORT-AND-PROPOSE ONLY. This is the
-	// in-code assertion of the never-mutates invariant — there is no apply branch.
+	manual := d.manualFindings()
+	repairable, err := d.repairableFindings()
+	if err != nil {
+		report.Err = err
+		return report, err
+	}
+
+	if !apply {
+		// Propose mode: every finding (repairable + manual) is surfaced as Proposed,
+		// each marked which it is. Nothing is written.
+		findings := append(append([]SecurityFinding{}, repairable...), manual...)
+		report.Detail = SecurityPostureReport{Findings: findings}
+		report.Proposed = securityProposals(findings)
+		return report, nil
+	}
+
+	// Apply mode (confirmed): apply the safe repairs via the backup-first core
+	// writer. MANUAL findings are NOT applied — they stay in Proposed.
+	applied, backupPath, applyErr := core.ApplySecurityRepairs(d.path, true)
+	if applyErr != nil {
+		report.Err = applyErr
+		return report, applyErr
+	}
+	report.Detail = SecurityPostureReport{Findings: manual, Applied: applied, BackupPath: backupPath}
+	report.Applied = securityAppliedActions(applied, backupPath)
+	report.Proposed = securityProposals(manual)
 	return report, nil
 }
 
-// audit runs the posture checks and returns findings.
-func (d securityDomain) audit() []SecurityFinding {
+// repairableFindings returns the SAFE (normalize/tighten) findings detected from
+// the persisted config, projected to SecurityFinding with Repairable=true. When
+// there is no path (report-only deps) it returns none — there is nothing to
+// rewrite, so nothing is offered as repairable.
+func (d securityDomain) repairableFindings() ([]SecurityFinding, error) {
+	if strings.TrimSpace(d.path) == "" {
+		return nil, nil
+	}
+	repairs, err := core.ProposedSecurityRepairs(d.path)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]SecurityFinding, 0, len(repairs))
+	for _, r := range repairs {
+		out = append(out, SecurityFinding{
+			Check:      r.Field,
+			Detail:     fmt.Sprintf("%s (%s)", r.Detail, r.Kind),
+			Repairable: true,
+		})
+	}
+	return out, nil
+}
+
+// manualFindings returns the diagnostic / operator-judgment findings from the
+// LOADED runtime config: keystore health, non-absolute path entries, and the
+// overbroad "/" allowlist. These are never auto-applied.
+func (d securityDomain) manualFindings() []SecurityFinding {
 	var findings []SecurityFinding
 	findings = append(findings, d.checkKeystore()...)
-	findings = append(findings, checkPathList("protected_path", d.cfg.Security.ProtectedPaths)...)
-	findings = append(findings, checkPathList("allowed_path", d.cfg.Security.Filesystem.ScriptAllowedPaths)...)
-	findings = append(findings, checkPathList("allowed_path", d.cfg.Security.Filesystem.ToolAllowedPaths)...)
-	findings = append(findings, d.checkSandbox()...)
+	findings = append(findings, manualPathFindings("protected_path", d.cfg.Security.ProtectedPaths)...)
+	findings = append(findings, manualPathFindings("allowed_path", d.cfg.Security.Filesystem.ScriptAllowedPaths)...)
+	findings = append(findings, manualPathFindings("allowed_path", d.cfg.Security.Filesystem.ToolAllowedPaths)...)
 	return findings
 }
 
 // checkKeystore reports if the keystore home cannot be opened for the configured
-// instance. It reuses the runtime keystore opener (no new crypto here).
+// instance. It reuses the runtime keystore opener (no new crypto here). This is
+// always MANUAL — a broken keystore needs operator action, not an auto-rewrite.
 func (d securityDomain) checkKeystore() []SecurityFinding {
 	if _, err := core.OpenKeystoreMachineForConfig(d.cfg); err != nil {
 		return []SecurityFinding{{
@@ -92,18 +151,16 @@ func (d securityDomain) checkKeystore() []SecurityFinding {
 	return nil
 }
 
-// checkPathList flags drift in a configured path list: blank entries,
-// non-absolute paths, and the overbroad root ("/") which would protect/allow the
-// whole filesystem.
-func checkPathList(kind string, paths []string) []SecurityFinding {
+// manualPathFindings flags the MANUAL drift in a configured path list: a
+// non-absolute path (can't be safely resolved) and the overbroad root ("/")
+// which would protect/allow the whole filesystem (narrowing is the operator's
+// call). Blank entries are NOT reported here — they are a safe repairable
+// normalize handled by the core repairer.
+func manualPathFindings(kind string, paths []string) []SecurityFinding {
 	var findings []SecurityFinding
 	for _, raw := range paths {
 		p := strings.TrimSpace(raw)
 		if p == "" {
-			findings = append(findings, SecurityFinding{
-				Check:  kind,
-				Detail: "blank " + kind + " entry in configuration",
-			})
 			continue
 		}
 		if !filepath.IsAbs(p) {
@@ -123,28 +180,38 @@ func checkPathList(kind string, paths []string) []SecurityFinding {
 	return findings
 }
 
-// checkSandbox flags a sandbox that is enabled but has no allowlist, which is an
-// inconsistent posture (confinement on, but nothing reachable).
-func (d securityDomain) checkSandbox() []SecurityFinding {
-	sb := d.cfg.Security.Filesystem
-	if d.cfg.Sandbox.Enabled && len(d.cfg.Sandbox.AllowedPaths) == 0 && !sb.DenyOnEmptyAllowlist {
-		return []SecurityFinding{{
-			Check:  "sandbox_sanity",
-			Detail: "sandbox is enabled with an empty allowlist and deny_on_empty_allowlist=false (permissive)",
-		}}
-	}
-	return nil
-}
-
-// securityActions renders findings as Proposed actions. Every reversal makes the
-// report-only contract explicit: there is nothing to undo because nothing is
-// written; the operator must act by hand.
-func securityActions(findings []SecurityFinding) []Action {
+// securityProposals renders findings as Proposed actions. The Reversal makes the
+// contract explicit per finding: a repairable one is applied on confirm (decline
+// to leave it); a manual one is never auto-applied and needs operator action.
+func securityProposals(findings []SecurityFinding) []Action {
 	out := make([]Action, 0, len(findings))
 	for _, f := range findings {
+		reversal := "manual — needs your action; the mechanic never auto-applies this finding"
+		if f.Repairable {
+			reversal = "applied on confirmation (decline to leave the config unchanged)"
+		}
 		out = append(out, Action{
 			Summary:  fmt.Sprintf("%s: %s", f.Check, f.Detail),
-			Reversal: "report-only; the mechanic never changes security config — needs approval and manual action",
+			Reversal: reversal,
+		})
+	}
+	return out
+}
+
+// securityAppliedActions renders the applied safe repairs as Applied actions,
+// carrying the backup path as the reversal (restore the .bak), mirroring the
+// config domain's apply output.
+func securityAppliedActions(applied []core.SecurityRepair, backupPath string) []Action {
+	bak := strings.TrimSpace(backupPath)
+	reversal := "restore the previous config from backups/"
+	if bak != "" {
+		reversal = "restore the backed-up config: " + bak
+	}
+	out := make([]Action, 0, len(applied))
+	for _, r := range applied {
+		out = append(out, Action{
+			Summary:  fmt.Sprintf("%s: %s (%s)", r.Field, r.Detail, r.Kind),
+			Reversal: reversal,
 		})
 	}
 	return out

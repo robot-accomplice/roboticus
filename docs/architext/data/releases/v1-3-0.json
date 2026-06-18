@@ -479,10 +479,10 @@
    },
    {
     "id": "mechanic-security-repairer",
-    "title": "Mechanic SECURITY repairer (report-and-propose only)",
+    "title": "Mechanic SECURITY repairer (repair-on-approval; tighten/normalize only)",
     "kind": "feature",
     "status": "in-progress",
-    "summary": "SECURITY domain: surface posture issues for repair/approval — allowlist/authority inconsistencies, protected-path drift, keystore/secret health, sandbox config. REPORT-AND-PROPOSE ONLY; never silently mutate security. RED-first + typed sub-report; the unified report flags these as proposed (needs approval).",
+    "summary": "SECURITY domain: surface posture issues and, on operator confirmation, APPLY the safe ones (operator decision 2026-06-18: REPAIR ON APPROVAL — a TierProposeOnly domain whose confirm must actually apply, like the config domain). A security repair may ONLY NORMALIZE or TIGHTEN posture, never loosen it. Findings are classified REPAIRABLE (safe: remove blank path entries = normalize; fail a permissive sandbox closed = tighten — applied on confirm via backup-then-write) vs MANUAL (keystore health, non-absolute paths, overbroad '/' allowlists — needs operator judgment, NEVER auto-applied). Heartbeat stays report-only by the runner's risk-tiered choke point (Apply=false writes nothing). RED-first + typed sub-report distinguishing repairable vs manual.",
     "source": "roadmap",
     "priority": "medium",
     "workstreamId": "v130-mechanic-subsystem",
@@ -491,7 +491,8 @@
     ],
     "evidence": [
      "internal/security; keystore; sandbox config",
-     "LANDED 2026-06-18: securityDomain (TierProposeOnly, REPORT-AND-PROPOSE ONLY — no apply branch, never mutates even on confirm; proven). Checks keystore health, protected/allowed-path drift, sandbox sanity. report-only CLI (no auto-fix) + report-only heartbeat. Authority/ceiling coherence report-only (fixed elsewhere)."
+     "LANDED 2026-06-18 (report-only first slice): securityDomain (TierProposeOnly) checks keystore health, protected/allowed-path drift, sandbox sanity; report-only CLI + heartbeat.",
+     "REVISED 2026-06-18 (operator: REPAIR ON APPROVAL — the report-only contract was incoherent: TierProposeOnly shell semantics = apply-on-confirm, but Repair ignored apply so confirm did nothing). core.ProposedSecurityRepairs/ApplySecurityRepairs (single-source safe-repair detector + backup-then-write, confirmed-only, validated; mirrors config_repair.go). securityDomain now classifies REPAIRABLE (normalize blank entries / tighten fail-open sandbox -> deny_on_empty_allowlist=true) vs MANUAL (keystore/non-absolute/overbroad-'/' — never auto-applied) and applies repairable ones only on Apply+Confirmed. `roboticus mechanic security` now prompts (y/N) for the repairable set, applies on confirm + reports backup path + remaining manual items; prompts nothing when only manual findings exist. Heartbeat passes ConfigPath but stays Apply=false (writes nothing). SAFETY proven: no repair loosens posture (manual overbroad allowlist preserved verbatim; sandbox only fails closed). RED-first proven at core + domain + shell layers (apply-on-confirm tests fail against the old never-applies behavior). go build/vet clean; mechanic/core/admin/daemon tests green."
     ]
    },
    {

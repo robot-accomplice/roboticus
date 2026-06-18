@@ -69,7 +69,7 @@ func selectDomains(deps Deps, filter []string) []DomainRepairer {
 		all = append(all, pluginsSkillsDomain{store: deps.Store, cfg: deps.Config})
 	}
 	if deps.Config != nil {
-		all = append(all, securityDomain{cfg: deps.Config})
+		all = append(all, securityDomain{cfg: deps.Config, path: deps.ConfigPath})
 	}
 
 	if len(filter) == 0 {

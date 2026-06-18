@@ -315,13 +315,14 @@ func (d *Daemon) reportPluginsSkillsAvailable(ctx context.Context) string {
 	return fmt.Sprintf("%d", count)
 }
 
-// reportSecurityFindingsAvailable runs the report-only security domain against
-// the daemon's effective config and returns a short count summary when posture
-// findings exist. REPORT-ONLY by the security domain's hard contract: it NEVER
-// mutates (even under apply), so this only surfaces findings the operator must
-// review via `roboticus mechanic security`. Returns "" when none.
+// reportSecurityFindingsAvailable runs the security domain against the daemon's
+// effective config and returns a short count summary when posture findings
+// exist. REPORT-ONLY on the heartbeat by the runner's risk-tiered choke point:
+// the security domain is TierProposeOnly, so with Apply=false it writes NOTHING
+// (it can only repair via an operator-confirmed `roboticus mechanic security`).
+// This only surfaces findings the operator must review. Returns "" when none.
 func (d *Daemon) reportSecurityFindingsAvailable(ctx context.Context) string {
-	rep, err := mechanic.RunMechanic(ctx, mechanic.Deps{Config: d.cfg}, mechanic.Options{
+	rep, err := mechanic.RunMechanic(ctx, mechanic.Deps{Config: d.cfg, ConfigPath: d.configPath}, mechanic.Options{
 		Domains: []string{mechanic.DomainSecurity},
 		Apply:   false,
 	})

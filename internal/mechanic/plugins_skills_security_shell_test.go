@@ -2,6 +2,7 @@ package mechanic
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -64,19 +65,28 @@ func TestShell_PluginsSkillsSecurity_ReportOnlyNeverMutate(t *testing.T) {
 	}
 }
 
-// TestShell_Security_ApplyConfirmedStillNeverMutates proves the security domain's
-// hard invariant survives the full shell apply path: even Apply=true+Confirmed
-// (the only way a propose-only domain writes) yields NO applied actions for the
-// security domain — it is report-only by construction.
-func TestShell_Security_ApplyConfirmedStillNeverMutates(t *testing.T) {
+// TestShell_Security_ApplyConfirmedRepairsButKeepsManual proves the new
+// repair-on-approval contract through the full shell apply path: Apply=true+
+// Confirmed (the only way a propose-only domain writes) APPLIES the safe
+// repairable findings (the blank protected_paths entry is removed and the
+// fail-open sandbox is failed closed, with a backup written), while MANUAL
+// findings (the overbroad "/" allowlist) are NEVER applied and stay in Proposed.
+func TestShell_Security_ApplyConfirmedRepairsButKeepsManual(t *testing.T) {
 	ctx := context.Background()
 	home := t.TempDir()
+	path := filepath.Join(home, "roboticus.toml")
+	original := "[security]\nprotected_paths = [\"/etc/secrets\", \"\"]\n\n[security.filesystem]\ndeny_on_empty_allowlist = false\ntool_allowed_paths = [\"/\"]\n\n[sandbox]\nenabled = true\nallowed_paths = []\n"
+	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
 
 	cfg := &core.Config{}
 	cfg.Database.Path = filepath.Join(home, "state.db")
-	cfg.Security.ProtectedPaths = []string{"/"}
+	cfg.Security.ProtectedPaths = []string{"/etc/secrets", ""}
+	cfg.Security.Filesystem.ToolAllowedPaths = []string{"/"}
+	cfg.Sandbox.Enabled = true
 
-	rep, err := RunMechanic(ctx, Deps{Config: cfg}, Options{
+	rep, err := RunMechanic(ctx, Deps{Config: cfg, ConfigPath: path}, Options{
 		Domains:   []string{DomainSecurity},
 		Apply:     true,
 		Confirmed: true,
@@ -84,10 +94,72 @@ func TestShell_Security_ApplyConfirmedStillNeverMutates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("RunMechanic: %v", err)
 	}
+	if errs := rep.Errors(); len(errs) > 0 {
+		t.Fatalf("RunMechanic reported errors: %v", errs)
+	}
+
+	// The safe repairs were applied (2: blank-entry normalize + sandbox tighten).
+	applied := rep.AutoApplied()
+	if len(applied) != 2 {
+		t.Fatalf("confirmed apply must apply the 2 safe repairs; got %+v", applied)
+	}
+	// The MANUAL overbroad allowlist must remain in Proposed (never auto-applied).
+	if !actionMentions(rep.Proposed(), "overbroad") {
+		t.Fatalf("manual overbroad finding must stay in Proposed under confirmed apply; got %+v", rep.Proposed())
+	}
+
+	// On disk: blank entry normalized, sandbox failed closed, overbroad allowlist
+	// preserved verbatim (posture only tightened/normalized, never loosened).
+	reloaded, err := core.LoadConfigFromFile(path)
+	if err != nil {
+		t.Fatalf("reload repaired config: %v", err)
+	}
+	if got := reloaded.Security.ProtectedPaths; len(got) != 1 || got[0] != "/etc/secrets" {
+		t.Fatalf("blank entry not normalized on disk: %+v", got)
+	}
+	if !reloaded.Security.Filesystem.DenyOnEmptyAllowlist {
+		t.Fatalf("sandbox was not failed closed on disk")
+	}
+	if got := reloaded.Security.Filesystem.ToolAllowedPaths; len(got) != 1 || got[0] != "/" {
+		t.Fatalf("manual overbroad allowlist must be preserved verbatim, got %+v", got)
+	}
+}
+
+// TestShell_Security_HeartbeatApplyFalseNeverMutates proves the heartbeat path
+// (Apply=false) writes NOTHING even when safe-repairable findings exist: the
+// config is byte-unchanged and the findings surface as Proposed only.
+func TestShell_Security_HeartbeatApplyFalseNeverMutates(t *testing.T) {
+	ctx := context.Background()
+	home := t.TempDir()
+	path := filepath.Join(home, "roboticus.toml")
+	original := "[security]\nprotected_paths = [\"/etc/secrets\", \"\"]\n\n[security.filesystem]\ndeny_on_empty_allowlist = false\n\n[sandbox]\nenabled = true\nallowed_paths = []\n"
+	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+
+	cfg := &core.Config{}
+	cfg.Database.Path = filepath.Join(home, "state.db")
+	cfg.Security.ProtectedPaths = []string{"/etc/secrets", ""}
+	cfg.Sandbox.Enabled = true
+
+	rep, err := RunMechanic(ctx, Deps{Config: cfg, ConfigPath: path}, Options{
+		Domains: []string{DomainSecurity},
+		Apply:   false,
+	})
+	if err != nil {
+		t.Fatalf("RunMechanic: %v", err)
+	}
 	if applied := rep.AutoApplied(); len(applied) != 0 {
-		t.Fatalf("security domain MUST NOT mutate even via confirmed apply; got %+v", applied)
+		t.Fatalf("heartbeat (Apply=false) must mutate nothing, got %+v", applied)
 	}
 	if len(rep.Proposed()) == 0 {
-		t.Fatalf("security domain must keep findings as Proposed under confirmed apply")
+		t.Fatalf("heartbeat must still surface findings as Proposed")
+	}
+	if after, _ := os.ReadFile(path); string(after) != original {
+		t.Fatalf("heartbeat must leave the config byte-unchanged; file now:\n%s", after)
+	}
+	// No backups/ dir created.
+	if entries, _ := os.ReadDir(filepath.Join(home, "backups")); len(entries) != 0 {
+		t.Fatalf("heartbeat created backup files: %v", entries)
 	}
 }
