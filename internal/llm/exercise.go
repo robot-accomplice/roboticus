@@ -50,12 +50,16 @@ const (
 // forcing exact wording. It exists to keep concise contract-satisfying answers
 // from being penalized by generic verbosity or keyword heuristics.
 type ExerciseScoringContract struct {
-	Mode                  ExerciseScoringMode
-	Concision             ExerciseConcisionPolicy
-	ToolExpectation       ExerciseToolExpectation
-	ArtifactExpectation   ExerciseArtifactExpectation
-	ArtifactLanguageHint  string
-	ArtifactEvaluator     ExerciseArtifactEvaluator
+	Mode                 ExerciseScoringMode
+	Concision            ExerciseConcisionPolicy
+	ToolExpectation      ExerciseToolExpectation
+	ArtifactExpectation  ExerciseArtifactExpectation
+	ArtifactLanguageHint string
+	ArtifactEvaluator    ExerciseArtifactEvaluator
+	// CodingAssignmentID, when set, routes this prompt's artifact to the
+	// EXECUTION-GROUNDED coding benchmark (compile/correctness/format-lint via
+	// the real toolchain + oracle) instead of the heuristic artifact evaluator.
+	CodingAssignmentID    string
 	SemanticHints         []string
 	SemanticHintThreshold int
 }
