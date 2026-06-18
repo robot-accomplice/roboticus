@@ -249,44 +249,13 @@ func extractKnowledgeFacts(key, value string) []extractedFact {
 	return facts
 }
 
-// fragmentSubjectStarters are sentence-fragment / prose openers that mark a
-// would-be subject as response prose rather than a graph entity. Lowercase;
-// matched against the lowercased first word of the candidate subject.
-var fragmentSubjectStarters = map[string]struct{}{
-	// First-person / second-person / collective pronouns and their contractions.
-	"i": {}, "i'll": {}, "i'd": {}, "i'm": {}, "i've": {},
-	"we": {}, "we'll": {}, "we'd": {}, "we're": {}, "we've": {},
-	"you": {}, "you'll": {}, "you'd": {}, "you're": {}, "you've": {},
-	"they": {}, "it": {}, "he": {}, "she": {},
-	// Infinitive / clause openers ("To design a memory-bounded LRU ...").
-	"to": {}, "and": {}, "but": {}, "so": {}, "then": {}, "if": {}, "because": {},
-	"let's": {}, "here's": {}, "there's": {}, "that's": {},
-}
-
 // subjectIsEntityShaped reports whether a candidate subject looks like a graph
 // entity rather than a sentence fragment chopped out of response prose. It
-// rejects subjects that open with a pronoun/contraction/clause word (the
-// fragment debris signature) — see extractKnowledgeFacts.
+// delegates to db.EntityShapedSubject so per-document extraction here and the
+// distilled-relation write gate (db.MemoryRepository.StoreKnowledgeFact) enforce
+// one authoritative rule — see extractKnowledgeFacts.
 func subjectIsEntityShaped(subject string) bool {
-	subject = strings.TrimSpace(subject)
-	if subject == "" {
-		return false
-	}
-	// A real graph entity in this codebase is a proper noun / capitalized term
-	// ("Billing Service", "SQLite", "Roboticus"). A subject whose first letter is
-	// lowercase is prose chopped mid-sentence ("two data structures", "the ghola
-	// tool ..."), not an entity.
-	if r := []rune(subject)[0]; r >= 'a' && r <= 'z' {
-		return false
-	}
-	first := subject
-	if i := strings.IndexByte(first, ' '); i >= 0 {
-		first = first[:i]
-	}
-	if _, bad := fragmentSubjectStarters[strings.ToLower(first)]; bad {
-		return false
-	}
-	return true
+	return db.EntityShapedSubject(subject)
 }
 
 func knowledgeFactID(sourceTable, sourceID, subject, relation, object string) string {

@@ -66,6 +66,12 @@ type HygieneReport struct {
 	// Recovery-artifact table cleanup (GAP 1) — `.recover` residue.
 	RecoveryArtifactTablesDropped int64 `json:"recovery_artifact_tables_dropped"`
 	RecoveryArtifactRowsExported  int64 `json:"recovery_artifact_rows_exported"`
+
+	// Recurring-source cleanup passes (v1.3.0):
+	//   - orphaned session-scoped dependents whose session no longer exists;
+	//   - abandoned pending orchestration tasks past the stale-task retention.
+	OrphanedSessionRowsRemoved int64 `json:"orphaned_session_rows_removed"`
+	StaleDeadTasksRemoved      int64 `json:"stale_dead_tasks_removed"`
 }
 
 // RunHygiene runs the operator-grade memory/state hygiene repairs as a single
@@ -115,6 +121,12 @@ func (s *Store) RunHygiene(ctx context.Context, retentionDays int, now time.Time
 		return r, err
 	}
 	if r.AgencyAccretionPruned, r.AgencyChurnQuestionsRemoved, r.AgencyDecisionsPruned, err = s.repairAgencyChurnArtifacts(ctx, retentionDays, now); err != nil {
+		return r, err
+	}
+	if r.OrphanedSessionRowsRemoved, err = s.repairOrphanedSessionRows(ctx); err != nil {
+		return r, err
+	}
+	if r.StaleDeadTasksRemoved, err = s.repairStaleDeadTasks(ctx, now); err != nil {
 		return r, err
 	}
 	return r, nil

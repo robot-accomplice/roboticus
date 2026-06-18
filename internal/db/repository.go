@@ -80,11 +80,16 @@ func (r *SessionRepository) DeleteSession(ctx context.Context, sessionID string)
 // Querier (a *sql.Tx in the normal path), children-first, aborting on the
 // first error. Dependency graph (children → parent):
 //
-//	tool_calls → turns → sessions
+//	tool_calls / context_snapshots / turn_diagnostic_events → turns → sessions
 //	turn_feedback / delegation_outcomes → turns, sessions
-//	context_snapshots → turns
+//	turn_diagnostics / model_selection_events / approval_requests /
+//	  session_model_performance → sessions
 //	consent_requests / context_checkpoints / session_messages → sessions
+//	embeddings(source_table='session_messages') → session_messages
 //	pipeline_traces → sessions (+ react_traces → pipeline_traces)
+//
+// working_memory is intentionally NOT cascaded: its session_id is provenance for
+// agent executive state that must outlive the session.
 func deleteSessionCascade(ctx context.Context, q Querier, sessionID string) error {
 	turnIDs, err := collectTurnIDs(ctx, q, sessionID)
 	if err != nil {
@@ -98,6 +103,20 @@ func deleteSessionCascade(ctx context.Context, q Querier, sessionID string) erro
 		if _, err := q.ExecContext(ctx, `DELETE FROM context_snapshots WHERE turn_id = ?`, turnID); err != nil {
 			return fmt.Errorf("delete context_snapshots: %w", err)
 		}
+		// turn_diagnostic_events is keyed by turn_id (no session_id column); its
+		// event trail must die with its turn or it orphans (recurring-source #1).
+		if _, err := q.ExecContext(ctx, `DELETE FROM turn_diagnostic_events WHERE turn_id = ?`, turnID); err != nil {
+			return fmt.Errorf("delete turn_diagnostic_events: %w", err)
+		}
+	}
+
+	// Embeddings of this session's messages are keyed by (source_table,
+	// source_id); they orphan when the session_messages rows are deleted below.
+	if _, err := q.ExecContext(ctx,
+		`DELETE FROM embeddings
+		  WHERE source_table = 'session_messages'
+		    AND source_id IN (SELECT id FROM session_messages WHERE session_id = ?)`, sessionID); err != nil {
+		return fmt.Errorf("delete session_message embeddings: %w", err)
 	}
 
 	stmts := []struct {
@@ -106,6 +125,17 @@ func deleteSessionCascade(ctx context.Context, q Querier, sessionID string) erro
 	}{
 		{"turn_feedback", `DELETE FROM turn_feedback WHERE session_id = ?`},
 		{"delegation_outcomes", `DELETE FROM delegation_outcomes WHERE session_id = ?`},
+		// session-scoped dependents added after the original cascade. Each was
+		// either silently orphaned (no FK) or — for session_model_performance,
+		// which has a sessions(id) FK — would fail the DELETE FROM sessions below
+		// under foreign_keys=ON if a row existed (recurring-source #1).
+		// working_memory is intentionally excluded: its session_id is provenance,
+		// not ownership, and the agent's executive scratch state must outlive the
+		// session (its lifecycle is owned by repairAgencyChurnArtifacts).
+		{"turn_diagnostics", `DELETE FROM turn_diagnostics WHERE session_id = ?`},
+		{"model_selection_events", `DELETE FROM model_selection_events WHERE session_id = ?`},
+		{"approval_requests", `DELETE FROM approval_requests WHERE session_id = ?`},
+		{"session_model_performance", `DELETE FROM session_model_performance WHERE session_id = ?`},
 		{"turns", `DELETE FROM turns WHERE session_id = ?`},
 		{"session_messages", `DELETE FROM session_messages WHERE session_id = ?`},
 		{"context_checkpoints", `DELETE FROM context_checkpoints WHERE session_id = ?`},
