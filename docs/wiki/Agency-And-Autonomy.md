@@ -39,6 +39,13 @@ legal, or explicitly not-recommended changes require an additional confirmation
 step. Confirmation protects against accidental footguns; it is not a denial of
 operator authority.
 
+Operator authority is the top human trust level (formerly named Creator). It is
+the level allowed to drive operator-level work, distinct from a peer or external
+source. Roboticus recognizes its operator by the configured operator identity, so
+claiming your own channel (`roboticus operator claim`) grants that channel
+operator authority for confirmations and approved execution. See
+[Operator Identity And Authority](Operator-Identity-And-Authority.md).
+
 ## Autonomous Payments
 
 Roboticus can settle pay-per-use endpoints on its own when a task requires one

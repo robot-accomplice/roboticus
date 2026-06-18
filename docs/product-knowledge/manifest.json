@@ -1,6 +1,6 @@
 {
   "schema_version": "0.1.0",
-  "release": "v1.2.0",
+  "release": "v1.3.0",
   "authority": "source_backed",
   "rules": [
     "do_not_store_derivable_content",
@@ -79,6 +79,27 @@
       "audience": "operator",
       "surfaces": ["wiki", "cli", "channels"],
       "categories": ["voice", "camera", "multimodal", "troubleshooting"]
+    },
+    {
+      "id": "wiki-mechanic-maintenance-repair",
+      "path": "docs/wiki/Mechanic-Maintenance-And-Repair.md",
+      "audience": "operator",
+      "surfaces": ["wiki", "cli", "mechanic"],
+      "categories": ["mechanic_multi_domain", "maintenance", "database", "config", "workspace", "skills_plugins", "security", "upgrade_repair", "troubleshooting"]
+    },
+    {
+      "id": "wiki-local-models-hosting",
+      "path": "docs/wiki/Local-Models-And-Hosting.md",
+      "audience": "operator",
+      "surfaces": ["wiki", "cli", "config"],
+      "categories": ["local_hosting", "models", "benchmarks", "providers", "configuration", "troubleshooting"]
+    },
+    {
+      "id": "wiki-operator-identity-authority",
+      "path": "docs/wiki/Operator-Identity-And-Authority.md",
+      "audience": "operator",
+      "surfaces": ["wiki", "cli", "channels"],
+      "categories": ["operator_identity", "authority_policy", "channels", "troubleshooting"]
     },
     {
       "id": "wiki-release-maintenance",
@@ -183,13 +204,16 @@
     "database",
     "installation",
     "integrations",
+    "local_hosting",
     "mail",
     "maintenance",
     "mcp",
+    "mechanic_multi_domain",
     "memory",
     "models",
     "multimodal",
     "observability",
+    "operator_identity",
     "overview",
     "providers",
     "release_gates",

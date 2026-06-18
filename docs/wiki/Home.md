@@ -14,16 +14,22 @@ through one runtime pipeline instead of scattering behavior across connectors.
 - Keep behavior tests and benchmarks isolated from your production
   `~/.roboticus` state.
 
-## Current v1.1.0 Focus
+## Current Focus
 
-The headline work for `v1.1.0` is agency and autonomy: Roboticus should be able
-to identify useful work, classify whether it is allowed, ask when it should ask,
-execute through the normal pipeline when allowed, and leave audit evidence.
+The headline work for `v1.3.0` is the multi-domain mechanic: one maintenance and
+repair plane that inspects and heals Roboticus across database, config,
+workspace, plugins/skills, and security, auto-applying only low-risk database
+hygiene and proposing everything sensitive for operator confirmation.
 
-Supporting `v1.1.0` work includes voice, multimodal input, camera support,
-mail integration, Carbonyl/browser backend evaluation, benchmark readability,
-memory repair, release-CI efficiency, Windows updater repair, and repository
-cleanup.
+Alongside it: local model hosting and per-use-case model recommendations (the
+bundled inference sidecars plus the `roboticus models` family), and a clearer
+operator-identity model (claim your own channel to grant it operator authority,
+with the former `Creator` level renamed to `Operator`).
+
+Earlier releases established the foundations this builds on: agency and autonomy
+(identify useful work, classify whether it is allowed, ask when it should ask,
+execute through the normal pipeline, leave audit evidence), voice, multimodal
+input, camera support, mail integration, browser backends, and memory repair.
 
 ## Important Operator Concepts
 
@@ -41,8 +47,11 @@ cleanup.
 - [Basic Setup](Basic-Setup.md)
 - [Browser And Carbonyl](Browser-And-Carbonyl.md)
 - [Interfaces And Observability](Interfaces-And-Observability.md)
+- [Local Models And Hosting](Local-Models-And-Hosting.md)
 - [Mail And Proton Bridge](Mail-And-Proton-Bridge.md)
+- [Mechanic, Maintenance, And Repair](Mechanic-Maintenance-And-Repair.md)
 - [Memory, Ingestion, And Repair](Memory-Ingestion-And-Repair.md)
+- [Operator Identity And Authority](Operator-Identity-And-Authority.md)
 - [Scheduler And Automation](Scheduler-And-Automation.md)
 - [Skills, Plugins, And MCP](Skills-Plugins-And-MCP.md)
 - [Voice, Multimodal, And Camera](Voice-Multimodal-And-Camera.md)

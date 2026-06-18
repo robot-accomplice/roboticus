@@ -1,0 +1,114 @@
+# Local Models And Hosting
+
+Roboticus is local-first about models. It can run a bundled local inference host,
+route to external local backends as first-class peers, and recommend models per
+use-case from recorded benchmark evidence. Model management today lives in the
+CLI and in the Settings surface; a dedicated Models page in the Web UI is planned
+but not shipped, so this page describes the current reality.
+
+## Bundled Local Hosts
+
+Roboticus manages two loopback `llama-server` sidecars, both serving SHA-pinned
+GGUF models over an OpenAI-compatible API. They are loopback only and never
+exposed.
+
+The embedding sidecar serves the local embedding model so behavioral-correction
+guards can run at semantic strength. Pull it with:
+
+```bash
+roboticus models provision-embedder
+```
+
+This resolves the configured local embedding provider (Ollama by default) and
+ensures its embedding model is present. When a local embedder is reachable with
+its model, the guards run at semantic strength; otherwise they fall back to the
+deterministic n-gram floor. Cloud embedders need no pull and are rejected by this
+command. To check the embedder as a release gate:
+
+```bash
+roboticus models embedder-check
+```
+
+The chat host extends the same sidecar substrate to also serve generation: a
+roboticus-managed `llama-server` process serving a pinned chat GGUF, registered
+as a local provider (`bundled-chat`) the router can route to. The chat host is
+disabled by default and stays disabled until both conditions are met: the host is
+enabled in config (`[models.local_chat_host]`) and a chat GGUF is configured.
+You can pin your own model via the config GGUF spec (repo, revision, file,
+SHA256, size) without rebuilding. With the flag on but no model supplied, the
+host honestly resolves to disabled rather than inventing a route.
+
+## External Backends Are First-Class Peers
+
+Ollama and external OpenAI-compatible local servers (llama.cpp, sglang, vllm,
+docker-model-runner) are first-class providers, not fallbacks. They ship as
+bundled provider defaults, and your own config always takes precedence. To see
+what is reachable:
+
+```bash
+roboticus models scan            # scan all providers for available models
+roboticus models scan <provider> # scan one provider
+```
+
+Local OpenAI-compatible servers do not reliably honor `tool_choice=required`, so
+Roboticus downgrades required to auto on the wire for them and lets the
+truthfulness guards judge the answer rather than hard-failing the turn.
+
+## Choosing A Model
+
+Two commands turn benchmark evidence into a configuration:
+
+```bash
+roboticus models recommend   # rank recorded evidence into per-use-case picks
+roboticus models suggest     # probe providers + interactively recommend a chain
+```
+
+`recommend` ranks the recorded per-(model, intent) benchmark aggregates into up
+to three LOCAL and three CLOUD recommendations per use-case: coding,
+general-purpose assistant, and chat bot. It is deterministic over existing
+evidence: no model is asked, no benchmark is run, and the dynamic router is not
+changed. Models without enough recorded observations on a use-case's key intents
+are omitted rather than guessed, so the coding pick is grounded in the recorded
+coding signal rather than a generic average.
+
+`suggest` probes all configured providers for available models, scores them using
+quality baselines, locality, and cost, then presents an interactive
+recommendation with rationale. You can apply the suggestion to your config, merge
+it with existing fallbacks, or copy a TOML snippet.
+
+## Building The Evidence
+
+The recommendations are only as good as the recorded benchmarks. Establish them
+with:
+
+```bash
+roboticus models exercise            # exercise every configured model
+roboticus models exercise <model>    # re-baseline a specific model
+```
+
+`exercise` runs models through the 35-prompt matrix across seven intent classes
+(Execution, Delegation, Introspection, Conversation, Memory Recall, Tool Use,
+Coding) and produces per-intent quality and latency scorecards. The cross-model
+comparison table is always shown because absolute scores are meaningless without
+peer context; exercised models are starred so you can see a fresh run against the
+full baselined landscape. Useful flags include `-n N` for repeated runs,
+`--intent NAME` or `--prompt ROW` for a focused slice, `--new-only` to resume
+missing rows, and `--flush` to clear prior observations first. Run exercises on
+your dev/test instance with the host quiesced, not against production state.
+
+Related commands: `roboticus models list` (scorecards and routing strategy),
+`roboticus models diagnostics` (routing diagnostics), `roboticus models rescore`
+(rescore persisted rows with the current rubric), and `roboticus models reset`
+(clear persisted exercise evidence for a model or all models).
+
+## Troubleshooting
+
+- If `recommend` omits a model on a use-case, it lacks enough recorded
+  observations on that use-case's key intents. Run `exercise` for that model.
+- If behavioral-correction guards seem weak, confirm the embedder is provisioned
+  with `roboticus models embedder-check`; the n-gram floor is the fallback, not
+  the intended strength.
+- If the bundled chat host is not routing, confirm it is enabled in config and a
+  chat GGUF is configured. With either missing it resolves to disabled by design.
+- A model that is unconfigured, unreachable, token-exhausted, or auth-blocked
+  should not be labeled healthy. Check `roboticus models diagnostics`.
