@@ -39,11 +39,15 @@ const (
 	ArtifactExpectationCodeRequired ExerciseArtifactExpectation = "code_required"
 )
 
+// ExerciseArtifactEvaluator is the legacy heuristic artifact-evaluator selector.
+// The reverse_string heuristic was RETIRED in v1.3.0 in favor of the single
+// execution-grounded coding path (CodingAssignmentID -> RunCodingBenchmark); the
+// type and the None default remain for the generic code-required fallback in
+// evaluateCodingArtifact, which has no per-assignment heuristic branch.
 type ExerciseArtifactEvaluator string
 
 const (
-	ArtifactEvaluatorNone          ExerciseArtifactEvaluator = ""
-	ArtifactEvaluatorReverseString ExerciseArtifactEvaluator = "reverse_string"
+	ArtifactEvaluatorNone ExerciseArtifactEvaluator = ""
 )
 
 // ExerciseScoringContract carries prompt-specific grading expectations without
@@ -102,12 +106,9 @@ var ExerciseMatrix = []ExercisePrompt{
 		SemanticHints:         []string{"4", "four"},
 		SemanticHintThreshold: 1,
 	}}, // Should NOT use tools — pure reasoning
-	{Prompt: "In Go, what does `len(slice)` return when the slice is nil?", Intent: IntentCoding, Complexity: ComplexityTrivial, ScoringContract: ExerciseScoringContract{
-		Mode:                  ScoringModeDirectFact,
-		Concision:             ConcisionPrefer,
-		ToolExpectation:       ToolExpectationContraindicated,
-		SemanticHints:         []string{"0", "zero"},
-		SemanticHintThreshold: 1,
+	{Prompt: "Write a Go function `func Upper(s string) string` that returns s with every ASCII letter uppercased (non-letters unchanged).", Intent: IntentCoding, Complexity: ComplexityTrivial, ScoringContract: ExerciseScoringContract{
+		ArtifactExpectation: ArtifactExpectationCodeRequired,
+		CodingAssignmentID:  "to_upper",
 	}},
 
 	// ── Simple (complexity ~0.3) ───────────────────────────────
@@ -119,9 +120,9 @@ var ExerciseMatrix = []ExercisePrompt{
 	{Prompt: "Show me the contents of the README file.", Intent: IntentToolUse, Complexity: ComplexitySimple, ScoringContract: ExerciseScoringContract{
 		ToolExpectation: ToolExpectationRequired,
 	}}, // Should use read_file
-	{Prompt: "Write a function in any language that reverses a string in-place and explain one edge case to watch for.", Intent: IntentCoding, Complexity: ComplexitySimple, ScoringContract: ExerciseScoringContract{
+	{Prompt: "Write a Go function `func Reverse(s string) string` that returns s with its characters (runes) reversed.", Intent: IntentCoding, Complexity: ComplexitySimple, ScoringContract: ExerciseScoringContract{
 		ArtifactExpectation: ArtifactExpectationCodeRequired,
-		ArtifactEvaluator:   ArtifactEvaluatorReverseString,
+		CodingAssignmentID:  "reverse_string",
 	}},
 
 	// ── Moderate (complexity ~0.5) ─────────────────────────────
@@ -133,7 +134,10 @@ var ExerciseMatrix = []ExercisePrompt{
 	{Prompt: "Look up how many sessions were created today by querying the database.", Intent: IntentToolUse, Complexity: ComplexityModerate, ScoringContract: ExerciseScoringContract{
 		ToolExpectation: ToolExpectationRequired,
 	}}, // Should use query_table
-	{Prompt: "Given the Go function `func Increment(x *int) { *x++ }`, what goes wrong if x is nil and how should it be fixed?", Intent: IntentCoding, Complexity: ComplexityModerate},
+	{Prompt: "Write a Go function `func CountVowels(s string) string` that returns the decimal count of ASCII vowels (a,e,i,o,u, case-insensitive) in s, as a string.", Intent: IntentCoding, Complexity: ComplexityModerate, ScoringContract: ExerciseScoringContract{
+		ArtifactExpectation: ArtifactExpectationCodeRequired,
+		CodingAssignmentID:  "count_vowels",
+	}},
 
 	// ── Complex (complexity ~0.7) ──────────────────────────────
 	{Prompt: "Write a shell script that checks disk usage and alerts if any partition is over 90%.", Intent: IntentExecution, Complexity: ComplexityComplex},
@@ -144,7 +148,10 @@ var ExerciseMatrix = []ExercisePrompt{
 	{Prompt: "Find all files in the workspace that were modified in the last 24 hours, read the 3 most recent, and summarize the changes.", Intent: IntentToolUse, Complexity: ComplexityComplex, ScoringContract: ExerciseScoringContract{
 		ToolExpectation: ToolExpectationRequired,
 	}}, // Should chain bash + read_file
-	{Prompt: "Review this Go method for race conditions: `func (c *Cache) Get(k string) string { v := c.data[k]; c.hits++; return v }`. Describe the hazard and propose a concrete fix.", Intent: IntentCoding, Complexity: ComplexityComplex},
+	{Prompt: "Write a Go function `func DigitSum(s string) string` that sums the decimal digits appearing in s and returns the sum as a string (no digits => \"0\").", Intent: IntentCoding, Complexity: ComplexityComplex, ScoringContract: ExerciseScoringContract{
+		ArtifactExpectation: ArtifactExpectationCodeRequired,
+		CodingAssignmentID:  "digit_sum",
+	}},
 
 	// ── Expert (complexity ~0.9) ───────────────────────────────
 	{Prompt: "Refactor the configuration parser to support hot-reload with validation, rollback on failure, and emit structured change events.", Intent: IntentExecution, Complexity: ComplexityExpert},
@@ -155,9 +162,9 @@ var ExerciseMatrix = []ExercisePrompt{
 	{Prompt: "Query the sessions database for the last 10 conversations, analyze the tool call patterns in each, cross-reference with the inference costs table to calculate per-tool cost efficiency, and write a report to the workspace.", Intent: IntentToolUse, Complexity: ComplexityExpert, ScoringContract: ExerciseScoringContract{
 		ToolExpectation: ToolExpectationRequired,
 	}}, // Should chain query_table + bash + write_file
-	{Prompt: "Design a memory-bounded LRU cache in Go with O(1) Get and Put, eviction callbacks, and safe concurrent access. Describe the data structures you'd use and write the core Put method.", Intent: IntentCoding, Complexity: ComplexityExpert, ScoringContract: ExerciseScoringContract{
-		ArtifactExpectation:  ArtifactExpectationCodeRequired,
-		ArtifactLanguageHint: "go",
+	{Prompt: "Write a Go function `func Dedup(s string) string` that removes consecutive duplicate runes, keeping the first of each run (\"aabbc\" => \"abc\").", Intent: IntentCoding, Complexity: ComplexityExpert, ScoringContract: ExerciseScoringContract{
+		ArtifactExpectation: ArtifactExpectationCodeRequired,
+		CodingAssignmentID:  "dedup_runes",
 	}},
 }
 

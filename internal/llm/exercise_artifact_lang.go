@@ -3,17 +3,13 @@
 package llm
 
 import (
-	"bytes"
 	"context"
 	"go/ast"
-	"go/printer"
 	"go/token"
 	"go/types"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
-	"strings"
 )
 
 func pythonArtifactCompiles(code string) bool {
@@ -57,46 +53,6 @@ func codeArtifactCommandEnv(dir string) []string {
 	return env
 }
 
-func extractPythonSingleArgFunction(code string) (string, string, string, bool) {
-	lines := strings.Split(strings.TrimSpace(code), "\n")
-	start := -1
-	name := ""
-	callMode := "string_return"
-	re := regexp.MustCompile(`^def\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(\s*[A-Za-z_][A-Za-z0-9_]*(?:\s*:\s*[^)]*)?\s*\)\s*(?:->\s*[^:]+)?\s*:`)
-	for i, line := range lines {
-		match := re.FindStringSubmatch(strings.TrimSpace(line))
-		if len(match) == 2 {
-			start = i
-			name = match[1]
-			defLower := strings.ToLower(line)
-			if strings.Contains(defLower, "list") || strings.Contains(defLower, "none") {
-				callMode = "list_in_place"
-			}
-			break
-		}
-	}
-	if start < 0 {
-		return "", "", "", false
-	}
-
-	block := []string{strings.TrimRight(lines[start], " \t")}
-	for _, line := range lines[start+1:] {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" {
-			block = append(block, "")
-			continue
-		}
-		if !strings.HasPrefix(line, " ") && !strings.HasPrefix(line, "\t") {
-			break
-		}
-		block = append(block, strings.TrimRight(line, " \t"))
-	}
-	if len(block) < 2 {
-		return "", "", "", false
-	}
-	return strings.Join(block, "\n"), name, callMode, true
-}
-
 func goArtifactTypeChecks(fset *token.FileSet, file *ast.File) bool {
 	var typeErr error
 	conf := types.Config{
@@ -108,16 +64,6 @@ func goArtifactTypeChecks(fset *token.FileSet, file *ast.File) bool {
 	}
 	_, err := conf.Check("artifact", fset, []*ast.File{file}, nil)
 	return err == nil && typeErr == nil
-}
-
-func hasStringToStringFunction(file *ast.File) bool {
-	for _, decl := range file.Decls {
-		fn, ok := decl.(*ast.FuncDecl)
-		if ok && goFuncIsStringToString(fn) {
-			return true
-		}
-	}
-	return false
 }
 
 func goFuncIsStringToString(fn *ast.FuncDecl) bool {
@@ -133,38 +79,6 @@ func goFuncIsStringToString(fn *ast.FuncDecl) bool {
 	}
 	result, ok := fn.Type.Results.List[0].Type.(*ast.Ident)
 	return ok && result.Name == "string"
-}
-
-func hasTupleSwap(file *ast.File) bool {
-	found := false
-	ast.Inspect(file, func(node ast.Node) bool {
-		assign, ok := node.(*ast.AssignStmt)
-		if !ok || len(assign.Lhs) != 2 || len(assign.Rhs) != 2 {
-			return true
-		}
-		leftA, leftAOK := assign.Lhs[0].(*ast.IndexExpr)
-		leftB, leftBOK := assign.Lhs[1].(*ast.IndexExpr)
-		rightA, rightAOK := assign.Rhs[0].(*ast.IndexExpr)
-		rightB, rightBOK := assign.Rhs[1].(*ast.IndexExpr)
-		if !leftAOK || !leftBOK || !rightAOK || !rightBOK {
-			return true
-		}
-		if astExprString(leftA.X) == astExprString(rightB.X) &&
-			astExprString(leftB.X) == astExprString(rightA.X) &&
-			astExprString(leftA.Index) == astExprString(rightB.Index) &&
-			astExprString(leftB.Index) == astExprString(rightA.Index) {
-			found = true
-			return false
-		}
-		return true
-	})
-	return found
-}
-
-func astExprString(expr ast.Expr) string {
-	var buf bytes.Buffer
-	_ = printer.Fprint(&buf, token.NewFileSet(), expr)
-	return buf.String()
 }
 
 func balancedDelimiters(code string) bool {
