@@ -998,6 +998,21 @@
     "internal/db/agency_repo.go:208 ExecutedAttemptCount outcome='executed' only; internal/daemon/daemon_agency.go:189-215 outcome write-backs",
     "internal/agency/policy.go (autonomy gate); internal/core/agency_types.go (decision drops flags); internal/agency/agency_candidates_repo.go:73 (no relevance floor)"
    ]
+  },
+  {
+   "id": "proactive-recall-followups",
+   "title": "Proactive-recall follow-ups: birthday/scheduling candidate substrate + semantic ranking + vault-write",
+   "summary": "Follow-ups surfaced building proactive-episodic-recall (2026-06-18). DATA-GATED (need substrate first, not buildable without fabrication): (a) birthday-reminder candidate needs a DOB/contact-details field on relationship_memory or a contacts table; (b) scheduling-pattern candidate ('calls during dinner') needs a calendar/event substrate/integration. ENHANCEMENTS to the built providers: (c) semantic candidate ranking (RelationshipProvider/VaultProvider/MemoryProvider currently lexical/recency-ranked; thread the embedder like the skills relevance gate, soak-calibrate the threshold); (d) a vault-WRITE candidate (auto-append/cross-link a note) classified write -> ask_for_writes (the built VaultProvider is read-only surfacing only); (e) ObsidianVault re-scan-on-interval so notes added after agency-service construction surface without a config-change rebuild. All ride the hardened agency controls.",
+   "kind": "feature",
+   "status": "planned",
+   "priority": "low",
+   "section": "Behavioral robustness",
+   "dateAdded": "2026-06-18T00:00:00.000Z",
+   "evidence": [
+    "relationship_memory has no DOB field; no calendar table (verified read-only)",
+    "internal/agency/relationship_provider.go + vault_provider.go (lexical ranking; read-only)",
+    "internal/agent/obsidian.go SearchNotes (lexical)"
+   ]
   }
  ]
 }

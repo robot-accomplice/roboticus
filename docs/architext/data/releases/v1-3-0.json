@@ -578,7 +578,7 @@
     "id": "proactive-episodic-recall",
     "title": "Proactive episodic recall + closure (life-lieutenant), via the agency controls",
     "kind": "feature",
-    "status": "planned",
+    "status": "in-progress",
     "summary": "APPROVED v1.3.0. Extend the existing agency MemoryProvider (CandidateProvider port) to emit RANKED, relevant proactive candidates — unclosed loops, dormant-contact/birthday/scheduling-pattern, vault contradictions — plus a vault provider for live note<->decision cross-ref. NO new gate: degree of self-closure is governed by the existing AgencyLevel/AutonomyLevel/AllowedActionClasses/AllowedScopes/MaxCandidateAttempts; vault edits classify as writes (ask_for_writes). Default always_ask = ranked proposals; dial up for graduated self-closure. Real work = clean ranked candidate generation (relevance+hygiene so the 2829-row unresolved_question churn doesn't swamp). DEPENDS ON agency-autonomy-governance-hardening (D1 read-only-fails-open + D2 anti-churn budget are the safety invariants self-closure leans on).",
     "source": "roadmap",
     "priority": "medium",
@@ -589,7 +589,8 @@
     "evidence": [
      "internal/agency/memory_provider.go (CandidateProvider seam)",
      "governed by internal/core/agency_config.go",
-     "gated on agency-autonomy-governance-hardening"
+     "gated on agency-autonomy-governance-hardening",
+     "BUILT 2026-06-18 (grounded slices, code-complete, soak-gated): on the now-hardened agency controls — (1) ranked unclosed-loops already via MemoryProvider+H1; (2) RelationshipProvider dormant-contact (relationship_memory.last_interaction, salience-ranked, observe/read-only, relationship scope opt-in); (3) VaultProvider note<->open-loop cross-ref (ObsidianVault.SearchNotes via no-cycle ports, observe/read-only, vault scope opt-in). All governed by existing AgencyLevel/AutonomyLevel/scopes/action-classes/MaxCandidateAttempts/H1-cap; propose-only under always_ask. NOT built (data-gated, see follow-up): birthday (no DOB field), scheduling-pattern (no calendar). Enhancement follow-ups: semantic candidate ranking, vault-WRITE (ask_for_writes) candidate, vault re-scan-on-interval, executor re-gate already done."
     ]
    }
   ],
