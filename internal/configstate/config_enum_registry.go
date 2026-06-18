@@ -70,6 +70,14 @@ var configEnumRegistry = map[string]configEnumEntry{
 		canonical: core.ValidSessionScopeModes(),
 		accepts:   core.ValidSessionScopeMode,
 	},
+	"yield.protocol": {
+		canonical: core.ValidYieldProtocols(),
+		accepts:   core.ValidYieldProtocol,
+	},
+	"yield.chain": {
+		canonical: core.ValidYieldChains(),
+		accepts:   core.ValidYieldChain,
+	},
 	"context_budget.channel_minimum": {
 		canonical: core.ValidChannelMinimums(),
 		accepts:   core.ValidChannelMinimum,
@@ -122,9 +130,4 @@ var enumCoherencyExemptions = map[string]string{
 	// unknowns to info (zerolog), so there is no rejecting Config validator to
 	// register against. Tolerant-by-design, not a divergence.
 	"agent.log_level": "tolerant-by-design: ParseLogLevel defaults unknown levels to info; no rejecting validator",
-	// yield.protocol / yield.chain are the L6 follow-up: the yield subsystem has no
-	// config-level validator yet. Deferred (not implemented this pass) because L6
-	// was scoped out; single-sourcing them is tracked as a follow-up.
-	"yield.protocol": "L6 follow-up: yield subsystem has no config validator yet (out of scope this pass)",
-	"yield.chain":    "L6 follow-up: yield subsystem has no config validator yet (out of scope this pass)",
 }

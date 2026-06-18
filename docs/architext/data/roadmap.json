@@ -1,6 +1,22 @@
 {
  "items": [
   {
+   "id": "yield-multi-protocol-chain-support",
+   "title": "Implement additional yield protocols and chains (Compound, Ethereum, Polygon)",
+   "summary": "The yield subsystem (internal/wallet/yield.go) implements ONLY Aave V3 on Base: the IPool supply/withdraw selectors and pool/USDC/aToken wiring are Aave-specific, and there is no chain abstraction. The config previously OFFERED yield.protocol {aave,compound} and yield.chain {base,ethereum,polygon} in the settings UI (configstate knownEnums) with no validator, so an operator could set compound/ethereum/polygon and get non-functional config that silently no-ops. As of the coherency-audit follow-up, knownEnums and the new core validator (core.ValidYieldProtocols/ValidYieldChains, validateYield) are narrowed to the implemented set {aave}/{base}, and unimplemented values are validate-rejected with a clear message (Rule 16: do not offer config that does nothing). This item tracks ACTUALLY implementing the additional protocols/chains: add the protocol adapter abstraction (Compound supply/withdraw calldata), a chain registry (RPC + token addresses for Ethereum/Polygon), and widen the single-source sets so the UI offers them once they function.",
+   "kind": "feature",
+   "status": "planned",
+   "priority": "low",
+   "section": "Wallet & treasury",
+   "dateAdded": "2026-06-18T00:00:00.000Z",
+   "evidence": [
+    "internal/wallet/yield.go (Aave V3 / Base only; hardcoded aaveSupplySelector/aaveWithdrawSelector)",
+    "internal/core/config_enums.go (ValidYieldProtocols/ValidYieldChains scoped to aave/base)",
+    "internal/core/config_validation_financial.go (validateYield rejects unimplemented values)",
+    "internal/configstate/schema.go (knownEnums yield.protocol/yield.chain narrowed to single source)"
+   ]
+  },
+  {
    "id": "contradiction-detection-soak-calibration",
    "title": "Calibrate the contradiction-detection cosine threshold under the pinned, prefixed embedder",
    "summary": "SHIPPED v1.2.0 (status reconciled 2026-06-17). phaseContradictionDetection (internal/agent/memory/consolidation_phases.go) supersedes a semantic memory when cosine similarity > 0.7 AND subject overlap > 0.5. That 0.7 cutoff predates the nomic-task-v1 prefix scheme + ollama 0.30.6 runtime pin and has no dedicated soak anchoring it to that baseline (the comparison is internally consistent — both sides embed with TaskClustering — but the absolute cutoff is unanchored). Add a contradiction-detection soak that observes the cosine distribution of true contradictions vs complementary entries under the pinned, prefixed embedder, and re-derive the threshold with a documented gap, the same way PendingActionAffirmationFloor is calibrated. Surfaced by the embedder-foundation code review (2026-06-06).",

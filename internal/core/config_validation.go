@@ -25,6 +25,7 @@ func (c *Config) Validate() error {
 		c.validateTreasury,
 		c.validateSecurityPaths,
 		c.validateRouting,
+		c.validateYield,
 		c.validateSecurityCeiling,
 		c.validateSecurityAuthorities,
 		c.validateHeartbeat,
@@ -205,22 +206,6 @@ func (c *Config) validateMemory() error {
 }
 
 // validateTreasury checks treasury limits are non-negative.
-func (c *Config) validateTreasury() error {
-	if c.Treasury.DailyCap < 0 {
-		return fmt.Errorf("%w: treasury.daily_cap must be >= 0, got %.2f", ErrConfig, c.Treasury.DailyCap)
-	}
-	if c.Treasury.PerPaymentCap <= 0 {
-		return fmt.Errorf("%w: treasury.per_payment_cap must be > 0", ErrConfig)
-	}
-	if c.Treasury.TransferLimit < 0 {
-		return fmt.Errorf("%w: treasury.transfer_limit must be >= 0, got %.2f", ErrConfig, c.Treasury.TransferLimit)
-	}
-	if c.Treasury.MinimumReserve < 0 {
-		return fmt.Errorf("%w: treasury.minimum_reserve must be >= 0", ErrConfig)
-	}
-	return nil
-}
-
 // validateSecurityPaths checks that script_allowed_paths entries are absolute.
 func (c *Config) validateSecurityPaths() error {
 	for _, p := range c.Security.ScriptAllowedPaths {
@@ -345,18 +330,6 @@ func (c *Config) validateHeartbeat() error {
 }
 
 // validateRevenue checks revenue config when enabled.
-func (c *Config) validateRevenue() error {
-	if c.Revenue.Enabled {
-		if c.Revenue.TaxRate < 0 || c.Revenue.TaxRate > 1 {
-			return fmt.Errorf("%w: revenue.tax_rate must be in [0,1], got %f", ErrConfig, c.Revenue.TaxRate)
-		}
-		if c.Revenue.DestinationWallet == "" {
-			return fmt.Errorf("%w: revenue.destination_wallet is required when revenue is enabled", ErrConfig)
-		}
-	}
-	return nil
-}
-
 // WarnEmptyFilesystemAllowlistFailureOpen logs when deny_on_empty_allowlist is false
 // (fail-open: an empty allowlist does not deny all paths). Default remains true.
 func WarnEmptyFilesystemAllowlistFailureOpen(c *Config) {

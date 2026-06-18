@@ -73,8 +73,13 @@ var knownEnums = map[string][]string{
 	"security.trusted_authority":     core.ValidAuthorityNames(),
 	"security.api_authority":         core.ValidAuthorityNames(),
 	"context_budget.channel_minimum": core.ValidChannelMinimums(),
-	"yield.protocol":                 {"aave", "compound"},
-	"yield.chain":                    {"base", "ethereum", "polygon"},
+	// Settable yield protocol/chain come from core's single source, scoped to the
+	// IMPLEMENTED values (internal/wallet/yield.go is Aave V3 on Base). The old
+	// hand-typed sets offered compound/ethereum/polygon, which had no
+	// implementation — non-functional config (Rule 16). Unimplemented
+	// protocols/chains are roadmapped (yield-multi-protocol-chain-support).
+	"yield.protocol": core.ValidYieldProtocols(),
+	"yield.chain":    core.ValidYieldChains(),
 }
 
 // modelPolicyReasonCodes / modelPolicySources come from the llm runtime single

@@ -12,6 +12,51 @@ func TestConfig_Validate_DefaultPasses(t *testing.T) {
 	}
 }
 
+// TestConfig_Validate_Yield asserts the yield protocol/chain validator accepts
+// only IMPLEMENTED values (aave/base, internal/wallet/yield.go) and rejects the
+// previously-offered but non-functional ones (compound/ethereum/polygon) and
+// typos, with a clear message. Empty is allowed (resolves to the default).
+func TestConfig_Validate_Yield(t *testing.T) {
+	t.Run("implemented values pass", func(t *testing.T) {
+		cfg := DefaultConfig()
+		cfg.Yield.Protocol = "aave"
+		cfg.Yield.Chain = "base"
+		if err := cfg.Validate(); err != nil {
+			t.Fatalf("aave/base should pass, got: %v", err)
+		}
+	})
+	t.Run("empty allowed", func(t *testing.T) {
+		cfg := DefaultConfig()
+		cfg.Yield.Protocol = ""
+		cfg.Yield.Chain = ""
+		if err := cfg.Validate(); err != nil {
+			t.Fatalf("empty yield protocol/chain should pass, got: %v", err)
+		}
+	})
+	t.Run("unimplemented protocol rejected", func(t *testing.T) {
+		cfg := DefaultConfig()
+		cfg.Yield.Protocol = "compound"
+		err := cfg.Validate()
+		if err == nil {
+			t.Fatal("unimplemented protocol 'compound' must be rejected (non-functional config), got nil")
+		}
+		if !strings.Contains(err.Error(), "yield.protocol") {
+			t.Fatalf("error should name yield.protocol; got: %v", err)
+		}
+	})
+	t.Run("unimplemented chain rejected", func(t *testing.T) {
+		cfg := DefaultConfig()
+		cfg.Yield.Chain = "ethereum"
+		err := cfg.Validate()
+		if err == nil {
+			t.Fatal("unimplemented chain 'ethereum' must be rejected (non-functional config), got nil")
+		}
+		if !strings.Contains(err.Error(), "yield.chain") {
+			t.Fatalf("error should name yield.chain; got: %v", err)
+		}
+	})
+}
+
 func TestConfig_Validate_MemoryBudgetMustSumTo100(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Memory.WorkingBudget = 50 // 50+25+20+15+10 = 120
