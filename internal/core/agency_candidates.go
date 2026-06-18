@@ -28,6 +28,20 @@ type AgencyMemoryRow struct {
 	CreatedAt  string
 }
 
+// AgencyDormantContactRow is a relationship_memory entry the agency may surface
+// as a "consider reaching out" observation: a contact interacted with often but
+// not recently. DormancyDays is the computed age of last_interaction in days,
+// carried so the provider can phrase "last interaction N ago" without re-parsing.
+type AgencyDormantContactRow struct {
+	ID               string
+	EntityID         string
+	EntityName       string
+	TrustScore       float64
+	InteractionCount int
+	LastInteraction  string
+	DormancyDays     int
+}
+
 // AgencySchedulerRow is a cron job that appears due or in error.
 type AgencySchedulerRow struct {
 	ID                string

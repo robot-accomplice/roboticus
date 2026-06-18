@@ -39,6 +39,27 @@ const AgencyMemoryCandidateLimit = 20
 // (contradiction-detection-soak-calibration).
 const AgencyMaxCandidatesPerCycle = 25
 
+// AgencyDormantContactDays is the dormancy threshold: a relationship_memory
+// entry whose last_interaction is older than this many days is eligible to be
+// surfaced as a "consider reaching out" candidate. Below it the contact is
+// recent and surfacing would be noise. Conservative default pending soak
+// calibration (contradiction-detection-soak-calibration); the window trades
+// proactive reach for noise suppression and should be re-derived against a tick
+// soak rather than tuned by intuition.
+const AgencyDormantContactDays = 30
+
+// AgencyDormantContactMinInteractions is the minimum interaction_count a contact
+// must have to be surfaced. It excludes never/barely-interacted entries (the
+// table's UNIQUE entity_id default is interaction_count 1) so a one-off contact
+// the operator never built a relationship with is not nagged about. Conservative
+// default pending soak calibration (contradiction-detection-soak-calibration).
+const AgencyDormantContactMinInteractions = 2
+
+// AgencyDormantContactLimit caps rows returned by a single dormant-contacts
+// query, mirroring AgencyMemoryCandidateLimit. Conservative default pending soak
+// calibration (contradiction-detection-soak-calibration).
+const AgencyDormantContactLimit = 20
+
 // DefaultConfig returns a Config with sensible defaults.
 func DefaultConfig() Config {
 	home := homeDir()

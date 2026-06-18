@@ -190,10 +190,43 @@ func TestConfig_Validate_AgencyKnownScopesAndClassesPass(t *testing.T) {
 	// queue_scheduler_job which is a real provider-emitted class even though it
 	// has no executor (the executor gate, not validation, handles that).
 	cfg := DefaultConfig()
-	cfg.Agency.AllowedScopes = []string{"scheduler", "tasks", "memory"}
+	cfg.Agency.AllowedScopes = []string{"scheduler", "tasks", "memory", "relationship"}
 	cfg.Agency.AllowedActionClasses = []string{"observe", "summarize", "diagnose", "queue_scheduler_job"}
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("known scopes/classes should validate: %v", err)
+	}
+}
+
+// TestConfig_Validate_RelationshipScopeKnown proves the new "relationship" scope
+// (dormant-contact provider, proactive episodic recall) is a recognized scope
+// that validates, while an unknown scope still fails. The scope is opt-in: it is
+// NOT in DefaultConfig's AllowedScopes, so the operator must add it explicitly.
+func TestConfig_Validate_RelationshipScopeKnown(t *testing.T) {
+	if !IsKnownAgencyScope("relationship") {
+		t.Fatal("relationship must be a known agency scope")
+	}
+	if IsKnownAgencyScope("relationsihp") {
+		t.Fatal("an unknown scope must not be recognized")
+	}
+
+	// Opt-in: relationship is absent from the default allowed scopes.
+	def := DefaultConfig()
+	for _, s := range def.Agency.AllowedScopes {
+		if s == "relationship" {
+			t.Fatal("relationship must be OFF by default (opt-in)")
+		}
+	}
+
+	cfg := DefaultConfig()
+	cfg.Agency.AllowedScopes = append(cfg.Agency.AllowedScopes, "relationship")
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("relationship scope should validate: %v", err)
+	}
+
+	cfg = DefaultConfig()
+	cfg.Agency.AllowedScopes = append(cfg.Agency.AllowedScopes, "relationsihp")
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("unknown scope should fail validation")
 	}
 }
 

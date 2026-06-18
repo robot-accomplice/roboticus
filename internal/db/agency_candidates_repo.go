@@ -160,6 +160,84 @@ func (r *AgencyCandidateRepository) ProactiveMemory(ctx context.Context) ([]core
 	return out, rows.Err()
 }
 
+// dormantContactsSQL selects relationship_memory entries the agency may surface
+// as a "consider reaching out" observation: contacts interacted with often but
+// not recently. It surfaces SIGNAL, not raw contact volume:
+//
+//   - A dormancy floor: last_interaction must be older than the threshold (a
+//     recent contact needs no nudge) AND non-empty (an entry that was never
+//     interacted with has no dormancy to measure).
+//   - An interaction floor: interaction_count must clear a minimum, so a one-off
+//     contact the operator never built a relationship with is excluded.
+//   - Exclusion of any entry whose dormant-contact candidate already exhausted
+//     its executed-attempt budget or was parked — the SAME accounting the park
+//     gate (ExecutedAttemptCount) uses, keyed on the 'relationship-observe-<id>'
+//     candidate id (action_class 'observe', mirroring relationshipCandidate).
+//
+// Set-based: the exhausted/parked check is a single GROUP BY aggregation over
+// agency_decisions LEFT JOINed once to the candidate rows, not a per-row
+// correlated scan (guarded by TestDormantContacts_PlanHasNoCorrelatedSubquery,
+// mirroring proactiveMemorySQL).
+//
+// Salience ranking is a composite of relationship weight and dormancy depth: a
+// contact interacted with often (trust + interaction_count) that has gone dark
+// the longest ranks highest, so the operator sees the most-missed contact first.
+//
+// Bind order: dormancyDays, minInteractions, maxCandidateAttempts, limit.
+const dormantContactsSQL = `
+WITH candidate AS (
+  SELECT id, entity_id, COALESCE(entity_name, '') AS entity_name, trust_score, interaction_count,
+         last_interaction,
+         CAST((julianday('now') - julianday(last_interaction)) AS INTEGER) AS dormancy_days
+  FROM relationship_memory
+  WHERE last_interaction IS NOT NULL
+    AND TRIM(last_interaction) <> ''
+    AND last_interaction <= datetime('now', '-' || ? || ' days')
+    AND interaction_count >= ?
+),
+attempts AS (
+  SELECT candidate_id,
+         SUM(CASE WHEN outcome IN ('executed', 'execution_failed') THEN 1 ELSE 0 END) AS executed,
+         SUM(CASE WHEN outcome = 'parked' THEN 1 ELSE 0 END) AS parked
+  FROM agency_decisions
+  GROUP BY candidate_id
+)
+SELECT c.id, c.entity_id, c.entity_name, c.trust_score, c.interaction_count, c.last_interaction, c.dormancy_days
+FROM candidate c
+LEFT JOIN attempts a ON a.candidate_id = 'relationship-observe-' || c.id
+WHERE COALESCE(a.executed, 0) < ?
+  AND COALESCE(a.parked, 0) = 0
+ORDER BY
+  (c.trust_score * c.interaction_count * c.dormancy_days) DESC,
+  c.dormancy_days DESC
+LIMIT ?`
+
+// DormantContacts returns relationship_memory entries the agency may surface as a
+// "consider reaching out" observation (interacted with often, not recently),
+// salience-ranked and capped, excluding ones whose candidate already exhausted
+// its attempt budget or was parked.
+func (r *AgencyCandidateRepository) DormantContacts(ctx context.Context) ([]core.AgencyDormantContactRow, error) {
+	rows, err := r.q.QueryContext(ctx, dormantContactsSQL,
+		core.AgencyDormantContactDays,
+		core.AgencyDormantContactMinInteractions,
+		core.DefaultAgencyMaxCandidateAttempts,
+		core.AgencyDormantContactLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []core.AgencyDormantContactRow
+	for rows.Next() {
+		var c core.AgencyDormantContactRow
+		if err := rows.Scan(&c.ID, &c.EntityID, &c.EntityName, &c.TrustScore, &c.InteractionCount, &c.LastInteraction, &c.DormancyDays); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
 // AttentionScheduler returns enabled cron jobs that appear due or in error.
 func (r *AgencyCandidateRepository) AttentionScheduler(ctx context.Context) ([]core.AgencySchedulerRow, error) {
 	rows, err := r.q.QueryContext(ctx, `

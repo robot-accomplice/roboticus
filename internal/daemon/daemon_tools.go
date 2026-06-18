@@ -23,6 +23,7 @@ func newAgencyService(cfg core.AgencyConfig, store *db.Store) *agency.Service {
 		agency.NewSchedulerProvider(candidates),
 		agency.NewTaskProvider(candidates),
 		agency.NewMemoryProvider(candidates),
+		agency.NewRelationshipProvider(candidates),
 	)
 }
 

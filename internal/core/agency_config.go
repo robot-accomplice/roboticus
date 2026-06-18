@@ -9,7 +9,13 @@ import "strings"
 // A scope absent from this set governs nothing, so an AllowedScopes entry
 // outside it is a typo that silently disables proactive work — validation
 // rejects it. A future "vault" scope extends this set by one line.
-var KnownAgencyScopes = []string{"scheduler", "tasks", "memory"}
+//
+// "relationship" gates the dormant-contact provider (proactive episodic recall).
+// It is OFF by default: present here so AllowedScopes validates it and the
+// provider/policy gate on it, but NOT in DefaultConfig's AllowedScopes — the
+// operator opts in, because surfacing personal-relationship suggestions is a
+// privacy-sensitive default-off behavior.
+var KnownAgencyScopes = []string{"scheduler", "tasks", "memory", "relationship"}
 
 // KnownAgencyActionClasses is the authoritative set of action classes the
 // providers emit: the read-only analysis classes (observe/summarize/diagnose)
