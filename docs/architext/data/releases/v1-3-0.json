@@ -167,7 +167,7 @@
     "id": "model-recommendations-by-usecase",
     "title": "Per-use-case model recommendations (up to 3 local + 3 cloud) from benchmark quant/qual/latency",
     "kind": "feature",
-    "status": "planned",
+    "status": "complete",
     "summary": "Turns benchmark output into a decision: up to 3 local + 3 cloud recs per use-case (coding / general-assistant / chatbot), via a deterministic ranking over existing per-(model,intent) AvgQuality + qualitative grade + AvgLatencyMs aggregates (Rule 6: code answers, not the model). ADDITIVE and routing-neutral (the dynamic router is unchanged); honest 'up to three' via a min-evidence threshold. Surfaces both terminal (CLI/scorecard) and the Models page. Precursor: confirm quantitative vs qualitative are independent signals before combining.",
     "source": "roadmap",
     "priority": "medium",
@@ -439,7 +439,7 @@
    "status": "planned",
    "posture": "on-track",
    "summary": "Real coding benchmark + wholesale re-run on the final build + per-use-case recommendations.",
-   "progress": 0,
+   "progress": 33,
    "itemIds": [
     "real-coding-benchmark-execution-grounded",
     "post-v1-2-0-wholesale-benchmark-rerun",

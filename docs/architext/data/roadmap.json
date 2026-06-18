@@ -584,7 +584,7 @@
    "title": "Per-use-case model recommendations (up to 3 local + 3 cloud) from benchmark quant/qual/latency",
    "summary": "Turn benchmark output into a decision instead of leaving users to interpret raw scores: up to 3 LOCAL + 3 CLOUD recommendations per use-case — coding / general-purpose assistant / chat bot — via a deterministic ranking layer over already-recorded per-(model,intent_class) aggregates (AvgQuality quantitative + qualitative grade + AvgLatencyMs), with fixed documented use-case->intent weight maps. Rule 6: code answers, no model-in-the-loop for the ranking. ADDITIVE and routing-neutral — the dynamic router keeps using these numbers per-request; this is the static human-facing projection for users who want to LOCK to a model. Honest 'up to three' via a min-evidence threshold; fail-loud on thin data. Surfaces BOTH terminal (CLI/scorecard) and the E2 Models page. Precursor to verify at build: quantitative vs qualitative must be independent signals (grade currently derived from AvgQuality) before combining, else double-counting. Operator request 2026-06-17.",
    "kind": "feature",
-   "status": "planned",
+   "status": "complete",
    "priority": "medium",
    "section": "Benchmarking",
    "targetReleaseId": "v1-3-0",
