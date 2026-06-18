@@ -428,7 +428,7 @@
     "id": "mechanic-workspace-repairer",
     "title": "Mechanic WORKSPACE repairer (new deterministic Go, NOT subagent dispatch)",
     "kind": "feature",
-    "status": "planned",
+    "status": "in-progress",
     "summary": "WORKSPACE domain (NEW framework code modeled on RunHygiene; verified no existing cron/script handles it — cron_jobs empty, no workspace-hygiene.py, maintenance path is DB-only). The agent spawned 125 dead 'workspace-cleanup' delegated tasks trying to do this — the mechanic does it deterministically instead. Detect + MOVE-TO-QUARANTINE (not delete) stray scratch files, build artifacts, abandoned test fixtures, orphaned vault notes. Default report-only/propose until an action class is enabled; ambiguous file (user working file vs detritus) may use a NARROW propose-only grounding-judge call, never auto-destructive. RED-first on a seeded fixture; typed sub-report; reversible.",
     "source": "roadmap",
     "priority": "high",
@@ -438,7 +438,8 @@
     ],
     "evidence": [
      "operator: 125 dead workspace-cleanup pending tasks",
-     "internal/db/hygiene.go (model)"
+     "internal/db/hygiene.go (model)",
+     "LANDED 2026-06-18: workspaceDomain (TierProposeOnly) — conservative signature-only detritus detection (.DS_Store/Thumbs.db/*~/*.swp/*.tmp...), containment-enforced, propose-only + move-to-quarantine (reversible/idempotent), shell+CLI+heartbeat wired (never auto-moves). Deferred (grounding-judge follow-up): abandoned fixtures + orphaned vault notes."
     ]
    },
    {
