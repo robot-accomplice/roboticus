@@ -516,7 +516,8 @@
     "evidence": [
      "~/.roboticus/state.db 8faa17de (read-only)",
      "internal/pipeline/pipeline_stages_inference_helpers.go:58",
-     "internal/pipeline/turn_diagnostics.go"
+     "internal/pipeline/turn_diagnostics.go",
+     "LANDED 2026-06-18: Rule-14 prerequisite done — bounded assembled-prompt capture persisted to turn_diagnostics.request_messages_json (piggybacks existing per-turn write, 2KB/msg + 32KB/turn caps, additive nullable column). READ: SELECT request_messages_json FROM turn_diagnostics WHERE turn_id=?. REMAINING (blocked on running daemon): live-repro the stale-topic bleed + read the capture to confirm history vs recall vs role-attribution, then the systemic history/topic scoping + session-monolith hygiene fix."
     ]
    }
   ],
