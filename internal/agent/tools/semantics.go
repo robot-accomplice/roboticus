@@ -75,7 +75,11 @@ func bareMCPToolName(name string) string {
 // recognized instead of degrading to Unknown.
 func OperationClassForName(name string) OperationClass {
 	switch bareMCPToolName(strings.TrimSpace(strings.ToLower(name))) {
-	case "obsidian_write", "write_file", "edit_file":
+	case "obsidian_write", "write_file", "edit_file", "compose-skill":
+		// compose-skill creates/updates a runtime skill (RiskDangerous, persists a
+		// skill artifact) — it is a write, not capability inventory. Misclassifying
+		// it read-only let it pass the read-only agency surface (the D1 fail-open
+		// class, on the allowlist side).
 		return OperationArtifactWrite
 	case "read_file":
 		return OperationArtifactRead
@@ -87,16 +91,17 @@ func OperationClassForName(name string) OperationClass {
 		return OperationRuntimeContextRead
 	case "glob_files", "list_directory", "search_files", "inventory_projects":
 		return OperationWorkspaceInspect
-	case "get_channel_health":
+	case "get_channel_health", "read_inbox":
 		return OperationInspection
 	case "task-status", "list-open-tasks", "get_subagent_status":
 		return OperationTaskInspection
 	case "list-subagent-roster", "list-available-skills",
 		"introspect", "introspection",
-		"compose-skill":
+		"request_tools":
 		return OperationCapabilityInventory
 	case "recall_memory", "get_memory_stats",
-		"query_knowledge_graph", "find_workflow":
+		"query_knowledge_graph", "find_workflow",
+		"search_roboticus_product_knowledge":
 		return OperationMemoryRead
 	case "compose-subagent", "orchestrate-subagents", "retry-task":
 		return OperationDelegation

@@ -50,13 +50,18 @@ func (s *Store) repairAgencyChurnArtifacts(ctx context.Context, retentionDays in
 	}
 	accretionPruned, _ = res.RowsAffected()
 
+	// Mirror the park gate's attempt accounting (ExecutedAttemptCount): a
+	// candidate now exhausts its budget via completed runs OR deterministic
+	// failures, so the hygiene cleanup must count both — otherwise a question
+	// parked by repeated 'execution_failed' (not 'executed') would leave its
+	// derivative accretion behind, re-arming the junk this repair removes.
 	const exhaustedQuestions = `
 		SELECT q.id FROM working_memory q
 		 WHERE q.entry_type = 'unresolved_question'
 		   AND (
 		     SELECT COUNT(*) FROM agency_decisions d
 		      WHERE d.candidate_id = 'memory-diagnose-' || q.id
-		        AND d.outcome = 'executed'
+		        AND d.outcome IN ('executed', 'execution_failed')
 		   ) >= ?`
 
 	res, err = s.ExecContext(ctx, `

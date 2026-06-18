@@ -205,11 +205,20 @@ func (r *AgencyRepository) DecisionCount(ctx context.Context, candidateID string
 	return n, err
 }
 
+// ExecutedAttemptCount counts a candidate's fault-bearing execution attempts in
+// the window: completed runs ('executed') AND deterministic failures
+// ('execution_failed'). Counting failures is what lets the park gate stop
+// re-executing (and re-billing) a candidate that fails every cadence tick — the
+// failure-branch re-arm of the v1.1.1 runaway. Transient capacity backpressure
+// ('execution_deferred_capacity') is NOT a candidate fault and is excluded;
+// 'execution_skipped_no_runner' is an environment/config condition (no runner,
+// no provider call) that must surface rather than silently park, so it is also
+// excluded.
 func (r *AgencyRepository) ExecutedAttemptCount(ctx context.Context, candidateID string, since string) (int, error) {
 	var n int
 	err := r.q.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM agency_decisions
-		 WHERE candidate_id = ? AND outcome = 'executed' AND created_at >= ?`,
+		 WHERE candidate_id = ? AND outcome IN ('executed', 'execution_failed') AND created_at >= ?`,
 		candidateID, since).Scan(&n)
 	return n, err
 }

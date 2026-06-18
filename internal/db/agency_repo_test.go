@@ -79,6 +79,45 @@ func TestAgencyRepository_RecordAndListDecision(t *testing.T) {
 	}
 }
 
+// A candidate that fails deterministically every tick records
+// outcome='execution_failed'. Those failures MUST count toward the
+// executed-attempt budget so the park gate eventually stops re-executing (and
+// re-billing) a doomed candidate — the failure-branch re-arm of the v1.1.1
+// runaway. Transient capacity backpressure (execution_deferred_capacity) is NOT
+// a candidate fault and must NOT count.
+func TestAgencyRepository_ExecutedAttemptCount_CountsFailures(t *testing.T) {
+	store := testTempStore(t)
+	repo := NewAgencyRepository(store)
+	ctx := context.Background()
+
+	cfg := core.DefaultConfig().Agency
+	record := func(outcome string) {
+		if _, err := repo.RecordDecision(ctx, agency.Decision{
+			CandidateID: "cand-fail",
+			Summary:     "doomed candidate",
+			Scope:       "memory",
+			ActionClass: "diagnose",
+			Disposition: agency.DispositionExecuteAllowed,
+		}, cfg, outcome); err != nil {
+			t.Fatalf("RecordDecision(%q): %v", outcome, err)
+		}
+	}
+
+	record("executed")
+	record("execution_failed")
+	record("execution_failed")
+	record("execution_deferred_capacity") // transient backpressure: must NOT count
+	record("execution_skipped_no_runner") // env/config condition: must NOT count
+
+	n, err := repo.ExecutedAttemptCount(ctx, "cand-fail", "1970-01-01 00:00:00")
+	if err != nil {
+		t.Fatalf("ExecutedAttemptCount: %v", err)
+	}
+	if n != 3 {
+		t.Fatalf("ExecutedAttemptCount = %d, want 3 (1 executed + 2 execution_failed; deferred_capacity and skipped_no_runner excluded)", n)
+	}
+}
+
 func TestAgencyRepository_RecordAndReadLatestEvaluation(t *testing.T) {
 	store := testTempStore(t)
 	repo := NewAgencyRepository(store)
