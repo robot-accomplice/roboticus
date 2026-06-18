@@ -418,7 +418,8 @@
      "internal/db/hygiene_test.go (pass-test style)",
      "internal/db/mechanic_quarantine.go (QuarantineRows, normalizeMechanicQuarantineTable)",
      "prod state.db 2026-06-18 audit: lost_and_found*, pg:* identity keys, 45 misclassified financial_event, 38 fragment knowledge_facts",
-     "LANDED 2026-06-18: gaps 5/2/3/4 + source fixes (3B classifier gate, 4B extractor gate) in internal/db/hygiene_coverage.go + RunHygiene wiring; 7 RED-first tests green. REMAINING: gap 1 (recovery-artifact-table DDL drop, export-first + dry-run) + 3 recurring sources (entity-extraction validation, session-deletion referential integrity, task idempotency)."
+     "LANDED 2026-06-18: gaps 5/2/3/4 + source fixes (3B classifier gate, 4B extractor gate) in internal/db/hygiene_coverage.go + RunHygiene wiring; 7 RED-first tests green. REMAINING: gap 1 (recovery-artifact-table DDL drop, export-first + dry-run) + 3 recurring sources (entity-extraction validation, session-deletion referential integrity, task idempotency).",
+     "LANDED 2026-06-18: gap 1 (recovery-artifact .recover-signature tables, export-first JSONL artifact then DROP + dry-run mode) — ALL 5 DB hygiene gaps now complete. REMAINING for this item: the 3 recurring sources only (entity-extraction validation [partially covered by gap-4B subjectIsEntityShaped], session-deletion referential integrity, task idempotency/lifecycle)."
     ]
    },
    {
@@ -645,7 +646,7 @@
    "status": "planned",
    "posture": "on-track",
    "summary": "Charter (operator 2026-06-18): the mechanic is the single deterministic, framework-native plane for ALL maintenance/repair across 6 domains, modeled on RunHygiene (pure Go on the maintenance heartbeat, no LLM, no authority negotiation, idempotent, unrefusable). SUPERSEDES the subagent-delegation framing. Largest workstream; sequenced DATABASE -> mechanic shell/MaintenanceReport/safety -> WORKSPACE -> CONFIG -> SKILLS/PLUGINS -> SECURITY.",
-   "progress": 10,
+   "progress": 15,
    "itemIds": [
     "mechanic-framework-native-charter",
     "mechanic-db-hygiene-coverage-gaps",
