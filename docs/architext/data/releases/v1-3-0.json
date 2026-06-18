@@ -557,7 +557,7 @@
     "id": "agency-autonomy-governance-hardening",
     "title": "Agency/autonomy governance hardening (read-only fails-open D1 + anti-churn budget D2 + 4)",
     "kind": "bug-fix",
-    "status": "planned",
+    "status": "in-progress",
     "summary": "Code-verified audit defects in the agency/autonomy controls that self-closure would lean on. D1 CRITICAL: read-only confinement fails OPEN for the unenumerated MCP tool surface (MakesExecutionProgress=false on OperationUnknown) -> a read-only agency action can mutate external state; fix = gate on !IsReadOnlyExploration. D2 HIGH: anti-churn parking counts only outcome='executed', so failing candidates never park and re-bill forever (v1.1.1 runaway re-arm); fix = count execution_failed. D3 risk-flags dropped before execution; D4 executor-less class can execute; D5 unvalidated scopes/action-classes; D6 audit omits risk basis (Rule 14); H1 unresolved_question candidates need relevance ranking (2829-row noise). Sequence D1+D2 -> D3+H1 -> D4/D5/D6. Gates proactive-episodic-recall.",
     "source": "ad-hoc",
     "priority": "high",
@@ -568,7 +568,8 @@
      "internal/pipeline/readonly_tool_filter.go",
      "internal/db/agency_repo.go:208",
      "internal/daemon/daemon_agency.go:210",
-     "internal/agency/policy.go"
+     "internal/agency/policy.go",
+     "PHASE 1 DONE 2026-06-18 (code-complete, soak-gated): D1 read-only confinement now fails CLOSED (both confinement sites gate on !IsReadOnlyExploration; scoped to ReadOnlyToolSurface; +read_inbox/search_roboticus_product_knowledge/request_tools read-only mappings; compose-skill RiskDangerous reclassified CapabilityInventory->ArtifactWrite, an allowlist-side fail-open found in verification). D2 ExecutedAttemptCount now counts execution_failed; hygiene_agency reconciled. RED-first, agent/pipeline/daemon/db green. REMAINING: D3 (persist risk flags through decision->execution), D6 (audit record risk basis + effective levels, Rule 14), H1 (relevance-rank candidates / per-cycle cap), D4 (executor-less class), D5 (validate scopes/action-classes)."
     ]
    },
    {
