@@ -155,6 +155,14 @@ func (d *Daemon) newMaintenanceHeartbeat() (*schedule.HeartbeatDaemon, schedule.
 		// detritus the mechanic could quarantine, WITHOUT moving anything
 		// (prompt-first). The operator runs `roboticus mechanic workspace`.
 		WorkspaceDetritusReport: d.reportWorkspaceDetritusAvailable,
+		// Report-only: surface dead plugins / stale skills the mechanic could
+		// reconcile, WITHOUT acting (prompt-first). The operator runs
+		// `roboticus mechanic plugins-skills`.
+		PluginsSkillsReport: d.reportPluginsSkillsAvailable,
+		// Report-only: surface security posture findings, WITHOUT changing any
+		// security config (the security domain never mutates). The operator runs
+		// `roboticus mechanic security`.
+		SecurityFindingsReport: d.reportSecurityFindingsAvailable,
 	}
 	interval := d.maintenanceHeartbeatInterval()
 	daemon := schedule.NewHeartbeatDaemon(interval, []schedule.HeartbeatTask{task})
@@ -266,6 +274,77 @@ func (d *Daemon) reportWorkspaceDetritusAvailable(ctx context.Context) string {
 		Int("count", count).
 		Str("workspace", root).
 		Msg("workspace_tidy: unambiguous detritus found; run `roboticus mechanic workspace` to quarantine (prompt-first; heartbeat does not move files)")
+	return fmt.Sprintf("%d", count)
+}
+
+// reportPluginsSkillsAvailable runs the propose-only plugins-skills domain
+// against the daemon's effective config + store and returns a short count summary
+// when dead plugins or stale skills are reconcilable. REPORT-ONLY: prompt-first
+// forbids the heartbeat from quarantining plugins or retiring skills, so this
+// never mutates — it logs a nudge and returns a count for the maintenance task
+// message. The risk-tiered choke point in RunMechanic (Apply=false) guarantees
+// the propose-tier domain is not applied here. Returns "" when nothing is found.
+func (d *Daemon) reportPluginsSkillsAvailable(ctx context.Context) string {
+	if d.store == nil {
+		return ""
+	}
+	rep, err := mechanic.RunMechanic(ctx, mechanic.Deps{Store: d.store, Config: d.cfg}, mechanic.Options{
+		Domains: []string{mechanic.DomainPluginsSkills},
+		Apply:   false,
+	})
+	if err != nil {
+		log.Warn().Err(err).Msg("plugins_skills: heartbeat detection failed")
+		return ""
+	}
+	if errs := rep.Errors(); len(errs) > 0 {
+		log.Warn().Err(errs[0]).Msg("plugins_skills: heartbeat detection failed")
+		return ""
+	}
+	var count int
+	for _, dom := range rep.Domains {
+		if dom.Domain == mechanic.DomainPluginsSkills {
+			count = len(dom.Proposed)
+		}
+	}
+	if count == 0 {
+		return ""
+	}
+	log.Warn().
+		Int("count", count).
+		Msg("plugins_skills: dead plugins or stale skills found; run `roboticus mechanic plugins-skills` to reconcile (prompt-first; heartbeat does not act)")
+	return fmt.Sprintf("%d", count)
+}
+
+// reportSecurityFindingsAvailable runs the report-only security domain against
+// the daemon's effective config and returns a short count summary when posture
+// findings exist. REPORT-ONLY by the security domain's hard contract: it NEVER
+// mutates (even under apply), so this only surfaces findings the operator must
+// review via `roboticus mechanic security`. Returns "" when none.
+func (d *Daemon) reportSecurityFindingsAvailable(ctx context.Context) string {
+	rep, err := mechanic.RunMechanic(ctx, mechanic.Deps{Config: d.cfg}, mechanic.Options{
+		Domains: []string{mechanic.DomainSecurity},
+		Apply:   false,
+	})
+	if err != nil {
+		log.Warn().Err(err).Msg("security_audit: heartbeat detection failed")
+		return ""
+	}
+	if errs := rep.Errors(); len(errs) > 0 {
+		log.Warn().Err(errs[0]).Msg("security_audit: heartbeat detection failed")
+		return ""
+	}
+	var count int
+	for _, dom := range rep.Domains {
+		if dom.Domain == mechanic.DomainSecurity {
+			count = len(dom.Proposed)
+		}
+	}
+	if count == 0 {
+		return ""
+	}
+	log.Warn().
+		Int("count", count).
+		Msg("security_audit: posture findings detected; run `roboticus mechanic security` to review (report-only; the mechanic never changes security config)")
 	return fmt.Sprintf("%d", count)
 }
 

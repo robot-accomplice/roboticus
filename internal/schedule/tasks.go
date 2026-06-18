@@ -189,9 +189,20 @@ type MaintenanceLoopTask struct {
 	// the heartbeat must never act — this hook only surfaces a count the operator
 	// can act on by running `roboticus mechanic workspace`. Returns "" when none.
 	WorkspaceDetritusReport func(ctx context.Context) string
-	lastBackup              time.Time
-	lastIntegrity           time.Time
-	lastHygiene             time.Time
+	// PluginsSkillsReport reports how many dead plugins / stale skills the
+	// mechanic could reconcile. REPORT-ONLY by the same prompt-first contract: the
+	// plugins-skills domain quarantines plugins and disables skills, so the
+	// heartbeat must never act — this hook only surfaces a count the operator can
+	// act on by running `roboticus mechanic plugins-skills`. Returns "" when none.
+	PluginsSkillsReport func(ctx context.Context) string
+	// SecurityFindingsReport reports how many security posture findings exist.
+	// REPORT-ONLY by the security domain's hard contract (it NEVER mutates): this
+	// hook only surfaces a count the operator reviews via
+	// `roboticus mechanic security`. Returns "" when none.
+	SecurityFindingsReport func(ctx context.Context) string
+	lastBackup             time.Time
+	lastIntegrity          time.Time
+	lastHygiene            time.Time
 }
 
 func (t *MaintenanceLoopTask) shouldRunHygiene() bool {
@@ -252,6 +263,26 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 		}
 	}
 
+	// Report-only plugins/skills surfacing: prompt-first means the heartbeat never
+	// quarantines plugins or retires skills; this only tells the operator
+	// reconciliation candidates are available via `roboticus mechanic plugins-skills`.
+	var pluginsSkillsMsg string
+	if t.PluginsSkillsReport != nil {
+		if summary := t.PluginsSkillsReport(ctx); summary != "" {
+			pluginsSkillsMsg = " plugins_skills_available=" + summary
+		}
+	}
+
+	// Report-only security surfacing: the security domain NEVER mutates, so this
+	// only tells the operator posture findings exist to review via
+	// `roboticus mechanic security`.
+	var securityMsg string
+	if t.SecurityFindingsReport != nil {
+		if summary := t.SecurityFindingsReport(ctx); summary != "" {
+			securityMsg = " security_findings=" + summary
+		}
+	}
+
 	var integrityMsg string
 	if t.Database != nil && t.shouldRunIntegrity() {
 		t.lastIntegrity = time.Now()
@@ -291,7 +322,7 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 
 	return TaskResult{
 		Success: true,
-		Message: fmt.Sprintf("leases_cleared=%d%s%s%s%s%s", leases, hygieneMsg, configRepairMsg, workspaceDetritusMsg, integrityMsg, backupMsg),
+		Message: fmt.Sprintf("leases_cleared=%d%s%s%s%s%s%s%s", leases, hygieneMsg, configRepairMsg, workspaceDetritusMsg, pluginsSkillsMsg, securityMsg, integrityMsg, backupMsg),
 	}
 }
 

@@ -136,6 +136,8 @@ func init() {
 	mechanicCmd.AddCommand(newMechanicRepairCmd("fix"))
 	mechanicCmd.AddCommand(newMechanicConfigRepairCmd())
 	mechanicCmd.AddCommand(newMechanicWorkspaceCmd())
+	mechanicCmd.AddCommand(newMechanicPluginsSkillsCmd())
+	mechanicCmd.AddCommand(newMechanicSecurityCmd())
 }
 
 func repairLocalInstallLayout(cfg core.Config, configPath string, repair bool) ([]mechanicRepairAction, error) {

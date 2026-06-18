@@ -1,0 +1,276 @@
+// plugins_skills_domain.go — Mechanic PLUGINS/SKILLS domain (v1.3.0).
+//
+// pluginsSkillsDomain is the TierProposeOnly repair domain that reconciles the
+// agent's capability layer: installed plugins vs the loadable registry, and the
+// skills catalog vs the `skills` table. It is sensitive (it can quarantine a
+// plugin install and retire a skill), so it NEVER auto-applies: apply=false
+// proposes only (pure detection, no mutation); apply=true acts only after
+// operator confirmation and only REVERSIBLY (skills enabled=0; plugin dirs MOVED
+// to a quarantine sibling, never hard-deleted).
+//
+// REUSE (no re-parsing of plugin/skill formats here):
+//   - Plugins: pluginstate.ListInstalled(cfg) is the single source of loadable
+//     plugin inventory (it builds the manifest-backed registry the daemon uses).
+//     A plugin DIRECTORY present on disk but absent from that inventory is
+//     "installed but not loadable" — the registry skips unparseable manifests.
+//   - Skills: the `skills` DB table (enabled flag) + the config learning
+//     thresholds (Learning.StaleProceduralDays) decide staleness. Retirement is
+//     the same enabled=0 toggle db.Installer uses, applied here in propose-only
+//     form.
+
+package mechanic
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/plugin"
+	"roboticus/internal/pluginstate"
+)
+
+const (
+	// pluginQuarantineSubdir is the sibling dir (under the plugins dir) where a
+	// dead/unloadable plugin install is MOVED on apply. Mirrors the workspace and
+	// DB-hygiene quarantine precedent so reconciliation is reversible.
+	pluginQuarantineSubdir = "mechanic-quarantine"
+	// skillTimeLayout matches the skills table's text timestamp format.
+	skillTimeLayout = "2006-01-02T15:04:05Z"
+)
+
+// pluginsSkillsDomain reconciles plugins and skills. cfg supplies the plugins
+// dir + learning thresholds; store is the skills table owner.
+type pluginsSkillsDomain struct {
+	store *db.Store
+	cfg   *core.Config
+}
+
+func (d pluginsSkillsDomain) Name() string   { return DomainPluginsSkills }
+func (d pluginsSkillsDomain) Tier() RiskTier { return TierProposeOnly }
+
+// PluginFinding is one reconciliation candidate: a plugin dir on disk that the
+// registry could not load (dead/orphaned).
+type PluginFinding struct {
+	Name string `json:"name"`
+	Dir  string `json:"dir"`
+}
+
+// SkillFinding is one skill flagged for retirement (stale past the threshold).
+type SkillFinding struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	LastUsed string `json:"last_used,omitempty"`
+	Reason   string `json:"reason"`
+}
+
+// PluginsSkillsReport is the typed Detail of a pass: the plugin and skill
+// findings (proposed or, on apply, the ones acted upon).
+type PluginsSkillsReport struct {
+	Plugins []PluginFinding `json:"plugins,omitempty"`
+	Skills  []SkillFinding  `json:"skills,omitempty"`
+}
+
+// Repair detects dead plugins + stale skills. apply=false proposes only and
+// mutates nothing; apply=true (confirmed) quarantines dead plugin dirs and sets
+// enabled=0 on stale skills (both reversible). It is idempotent.
+func (d pluginsSkillsDomain) Repair(ctx context.Context, apply bool) (DomainReport, error) {
+	report := DomainReport{Domain: d.Name(), Tier: d.Tier()}
+
+	deadPlugins, err := d.findDeadPlugins()
+	if err != nil {
+		report.Err = err
+		return report, err
+	}
+	staleSkills, err := d.findStaleSkills(ctx)
+	if err != nil {
+		report.Err = err
+		return report, err
+	}
+
+	if !apply {
+		report.Proposed = proposePluginsSkills(deadPlugins, staleSkills)
+		report.Detail = PluginsSkillsReport{Plugins: deadPlugins, Skills: staleSkills}
+		return report, nil
+	}
+
+	// apply=true reaches here ONLY after the runner verified operator
+	// confirmation. Reconcile reversibly: quarantine dead plugin dirs, disable
+	// stale skills.
+	applied, reconciledPlugins, retiredSkills, err := d.reconcile(ctx, deadPlugins, staleSkills)
+	report.Applied = applied
+	report.Detail = PluginsSkillsReport{Plugins: reconciledPlugins, Skills: retiredSkills}
+	if err != nil {
+		report.Err = err
+		return report, err
+	}
+	return report, nil
+}
+
+// findDeadPlugins compares plugin DIRECTORIES on disk against the loadable
+// registry inventory (pluginstate.ListInstalled). A dir present on disk but
+// absent from the inventory is installed-but-not-loadable. The quarantine dir
+// and dotdirs are skipped.
+func (d pluginsSkillsDomain) findDeadPlugins() ([]PluginFinding, error) {
+	if d.cfg == nil {
+		return nil, nil
+	}
+	dir := strings.TrimSpace(d.cfg.Plugins.Dir)
+	if dir == "" {
+		return nil, nil
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("plugins/skills domain: read plugins dir %q: %w", dir, err)
+	}
+
+	loadable, err := loadablePluginNames(d.cfg)
+	if err != nil {
+		return nil, err
+	}
+
+	var dead []PluginFinding
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if name == pluginQuarantineSubdir || strings.HasPrefix(name, ".") {
+			continue
+		}
+		if _, ok := loadable[name]; ok {
+			continue
+		}
+		dead = append(dead, PluginFinding{Name: name, Dir: filepath.Join(dir, name)})
+	}
+	return dead, nil
+}
+
+// loadablePluginNames returns the set of plugin names the registry successfully
+// loaded, via the shared pluginstate inventory builder (no re-parsing here).
+func loadablePluginNames(cfg *core.Config) (map[string]struct{}, error) {
+	inv, err := pluginstate.ListInstalled(cfg)
+	if err != nil {
+		return nil, fmt.Errorf("plugins/skills domain: list installed plugins: %w", err)
+	}
+	out := make(map[string]struct{})
+	if plugins, ok := inv["plugins"].([]plugin.PluginInfo); ok {
+		for _, p := range plugins {
+			out[p.Name] = struct{}{}
+		}
+	}
+	return out, nil
+}
+
+// findStaleSkills returns skills in the `skills` table that are enabled but have
+// not been used within Learning.StaleProceduralDays. Staleness uses last_used_at
+// (falling back to created_at when never used). A non-positive threshold disables
+// staleness detection (no retirement proposed).
+func (d pluginsSkillsDomain) findStaleSkills(ctx context.Context) ([]SkillFinding, error) {
+	if d.store == nil || d.cfg == nil {
+		return nil, nil
+	}
+	staleDays := d.cfg.Learning.StaleProceduralDays
+	if staleDays <= 0 {
+		return nil, nil
+	}
+	cutoff := time.Now().UTC().AddDate(0, 0, -staleDays).Format(skillTimeLayout)
+
+	rows, err := d.store.QueryContext(ctx,
+		`SELECT id, name, COALESCE(last_used_at, created_at)
+		   FROM skills
+		  WHERE enabled = 1
+		    AND COALESCE(last_used_at, created_at) < ?
+		  ORDER BY name`, cutoff)
+	if err != nil {
+		return nil, fmt.Errorf("plugins/skills domain: query stale skills: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []SkillFinding
+	for rows.Next() {
+		var id, name, lastUsed string
+		if err := rows.Scan(&id, &name, &lastUsed); err != nil {
+			return nil, fmt.Errorf("plugins/skills domain: scan stale skill: %w", err)
+		}
+		out = append(out, SkillFinding{
+			ID:       id,
+			Name:     name,
+			LastUsed: lastUsed,
+			Reason:   fmt.Sprintf("not used in >%d day(s)", staleDays),
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("plugins/skills domain: iterate stale skills: %w", err)
+	}
+	return out, nil
+}
+
+// reconcile applies the proposed actions reversibly. It quarantines each dead
+// plugin dir (MOVE, never delete) and disables each stale skill (enabled=0). It
+// is fail-loud: the first error returns what was already applied.
+func (d pluginsSkillsDomain) reconcile(ctx context.Context, deadPlugins []PluginFinding, staleSkills []SkillFinding) ([]Action, []PluginFinding, []SkillFinding, error) {
+	var applied []Action
+	var reconciledPlugins []PluginFinding
+	var retiredSkills []SkillFinding
+
+	if len(deadPlugins) > 0 {
+		dir := strings.TrimSpace(d.cfg.Plugins.Dir)
+		quarantineDir := filepath.Join(dir, pluginQuarantineSubdir)
+		if err := os.MkdirAll(quarantineDir, 0o700); err != nil {
+			return applied, reconciledPlugins, retiredSkills,
+				fmt.Errorf("plugins/skills domain: create plugin quarantine %q: %w", quarantineDir, err)
+		}
+		for _, p := range deadPlugins {
+			dst := filepath.Join(quarantineDir, p.Name)
+			if err := os.Rename(p.Dir, dst); err != nil {
+				return applied, reconciledPlugins, retiredSkills,
+					fmt.Errorf("plugins/skills domain: quarantine plugin %q: %w", p.Name, err)
+			}
+			applied = append(applied, Action{
+				Summary:  fmt.Sprintf("plugin %s: unloadable install moved to quarantine", p.Name),
+				Reversal: "restore from " + dst,
+			})
+			reconciledPlugins = append(reconciledPlugins, p)
+		}
+	}
+
+	for _, s := range staleSkills {
+		if _, err := d.store.ExecContext(ctx,
+			`UPDATE skills SET enabled = 0 WHERE id = ?`, s.ID); err != nil {
+			return applied, reconciledPlugins, retiredSkills,
+				fmt.Errorf("plugins/skills domain: retire skill %q: %w", s.Name, err)
+		}
+		applied = append(applied, Action{
+			Summary:  fmt.Sprintf("skill %s: retired (enabled=0; %s)", s.Name, s.Reason),
+			Reversal: fmt.Sprintf("re-enable: UPDATE skills SET enabled = 1 WHERE id = %q", s.ID),
+		})
+		retiredSkills = append(retiredSkills, s)
+	}
+	return applied, reconciledPlugins, retiredSkills, nil
+}
+
+// proposePluginsSkills renders dead plugins + stale skills as propose Actions.
+func proposePluginsSkills(deadPlugins []PluginFinding, staleSkills []SkillFinding) []Action {
+	out := make([]Action, 0, len(deadPlugins)+len(staleSkills))
+	for _, p := range deadPlugins {
+		out = append(out, Action{
+			Summary:  fmt.Sprintf("plugin %s: installed but not loadable (orphaned in %s)", p.Name, p.Dir),
+			Reversal: "decline the proposal; nothing is moved until confirmed",
+		})
+	}
+	for _, s := range staleSkills {
+		out = append(out, Action{
+			Summary:  fmt.Sprintf("skill %s: stale (%s); propose retire (enabled=0)", s.Name, s.Reason),
+			Reversal: "decline the proposal; nothing is disabled until confirmed",
+		})
+	}
+	return out
+}

@@ -3,6 +3,7 @@ package mechanic
 import (
 	"context"
 
+	"roboticus/internal/core"
 	"roboticus/internal/db"
 )
 
@@ -121,6 +122,12 @@ type Deps struct {
 	// WorkspaceRoot is the agent's working directory (c.Agent.Workspace, already
 	// tilde-expanded). When set, the propose-only workspace domain is enabled.
 	WorkspaceRoot string
+	// Config is the effective loaded config. When set alongside Store it enables
+	// the propose-only plugins-skills domain; on its own it enables the
+	// report-only security domain. Carried as the loaded struct (not just a path)
+	// because both domains reuse runtime config-driven validators (plugin
+	// registry, keystore, learning thresholds, security posture).
+	Config *core.Config
 }
 
 // Options configures one RunMechanic pass.
