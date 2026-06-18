@@ -59,7 +59,8 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 		guardRun, guardErr := retryWithGuardsDetailed(ctx, p.executor, session, activeGuards, liveRetryPolicy, func() *GuardContext {
 			return p.buildGuardContext(session)
 		}, guardRetryDecisionWithCostCeiling(dr), p.groundingJudgeForgiveFunc(dr),
-			p.widenEnvelopeForCapabilityRetryFunc(ctx, session, policy, dr))
+			p.widenEnvelopeForCapabilityRetryFunc(ctx, session, policy, dr),
+			func() bool { return p.widenEnvelopeForToolNotSelected(ctx, session, policy, dr) })
 		if guardErr != nil {
 			var initErr error
 			var initDone bool

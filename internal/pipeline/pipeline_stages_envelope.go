@@ -186,6 +186,52 @@ func (p *Pipeline) widenEnvelopeForCapabilityRetryFunc(ctx context.Context, sess
 	}
 }
 
+// widenEnvelopeForToolNotSelected widens the turn envelope when the agent loop
+// signaled that a REAL registered tool was blocked tool_not_selected on a
+// per-turn lightweight surface (the GENERAL case of agent-tool-use-consistency,
+// not the capability-falsehood case Defect C already covers). The model
+// deliberately reached for a registered tool the embedding pruner dropped; that
+// is the design's "first pass proved the light surface insufficient" signal the
+// Expanded() valve exists for. It widens via the SAME machinery as the
+// capability hook (Expanded().applyToolPolicy) and records a distinct Rule-14
+// event so an RCA can tell the two widen triggers apart. Returns false (no widen)
+// for non-light / non-expandable envelopes — a full surface already exposes the
+// tool, so there is nothing to widen.
+//
+// Reconciles with widenEnvelopeForCapabilityRetryFunc: that hook fires INSIDE the
+// guard-retry loop when a capability/authority FALSEHOOD guard requested a retry;
+// this fires when NO guard requested a retry but the surface was still starved.
+// The retry loop calls at most one widen per attempt and only one of the two
+// paths applies, so the surface is never double-widened.
+func (p *Pipeline) widenEnvelopeForToolNotSelected(ctx context.Context, session *Session, policy TurnEnvelopePolicy, dr *TurnDiagnosticsRecorder) bool {
+	if session == nil || !policy.AllowRetryExpansion || policy.Weight != TurnWeightLight {
+		return false
+	}
+	blockedTools := append([]string(nil), session.OffSurfaceRealToolBlockedTools()...)
+	if !session.ConsumeOffSurfaceRealToolBlocked() {
+		return false
+	}
+	expanded := policy.Expanded()
+	if _, err := expanded.applyToolPolicy(ctx, session, p.pruner); err != nil {
+		log.Debug().Err(err).Str("session", session.ID).Msg("tool-not-selected envelope expansion tool policy failed")
+	}
+	if dr != nil {
+		dr.RecordEvent("turn_envelope_widened_for_tool_not_selected", "ok",
+			"turn envelope widened after a real tool was blocked off-surface",
+			"The model deliberately called a real registered tool the lightweight per-turn surface had pruned, so the turn was retried on the full tool surface instead of leaving the model hard-blocked. The lightweight band is a per-turn budget, not a capability boundary.",
+			map[string]any{
+				"contract_class":   "tool_not_selected_real_tool",
+				"blocked_tools":    blockedTools,
+				"from_weight":      string(policy.Weight),
+				"to_weight":        string(expanded.Weight),
+				"envelope_widened": true,
+			},
+		)
+		p.storeTurnDiagnostics(ctx, dr)
+	}
+	return true
+}
+
 func latestUserMessageContentForPipeline(session *Session) string {
 	if session == nil {
 		return ""

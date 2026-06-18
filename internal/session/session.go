@@ -4,6 +4,8 @@
 package session
 
 import (
+	"strings"
+
 	"roboticus/internal/core"
 	"roboticus/internal/llm"
 )
@@ -135,6 +137,18 @@ type Session struct {
 	// which capability-denial grounding uses to reject a denial that falsely
 	// claims a PERMANENT capability/authority boundary the agent does not have.
 	catalogToolNames []string
+
+	// offSurfaceRealToolBlocked carries, per turn, the NAMES of REAL registered
+	// tools the model deliberately called but the embedding-pruned selected
+	// surface dropped (blocked tool_not_selected in the agent loop). It is the
+	// cross-layer signal that the per-turn selected surface was INSUFFICIENT for a
+	// tool the model genuinely wanted — distinct from an unknown/spurious call,
+	// which is never recorded here. The pipeline's guard-retry loop reads it to
+	// drive the design's Expanded() envelope-widening retry on a light+expandable
+	// envelope, so the next attempt runs on the wider surface instead of leaving
+	// the model hard-blocked on a starved surface. Unknown tools are excluded so
+	// spurious calls keep the plain block + available-tools enumeration.
+	offSurfaceRealToolBlocked []string
 }
 
 // New creates a session with the given identity.
@@ -302,6 +316,40 @@ func (s *Session) SetCatalogToolNames(names []string) {
 
 // CatalogToolNames returns the catalog-band tool names for the current turn.
 func (s *Session) CatalogToolNames() []string { return s.catalogToolNames }
+
+// NoteOffSurfaceRealToolBlocked records that the model deliberately called a REAL
+// registered tool that the selected surface had pruned (blocked
+// tool_not_selected). Deduplicates so repeated calls of the same tool record one
+// entry. The agent loop is the only writer; the pipeline reads it to decide
+// whether to widen the envelope and retry. Unknown/spurious tool names must NOT
+// be passed here — they keep the plain block.
+func (s *Session) NoteOffSurfaceRealToolBlocked(name string) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return
+	}
+	for _, existing := range s.offSurfaceRealToolBlocked {
+		if strings.EqualFold(existing, name) {
+			return
+		}
+	}
+	s.offSurfaceRealToolBlocked = append(s.offSurfaceRealToolBlocked, name)
+}
+
+// OffSurfaceRealToolBlockedTools returns the real registered tool names blocked
+// tool_not_selected this turn. Empty when none were blocked.
+func (s *Session) OffSurfaceRealToolBlockedTools() []string {
+	return s.offSurfaceRealToolBlocked
+}
+
+// ConsumeOffSurfaceRealToolBlocked returns whether any real registered tool was
+// blocked off-surface this turn and clears the signal, so a single
+// envelope-widening retry is driven per blocked-surface pass rather than looping.
+func (s *Session) ConsumeOffSurfaceRealToolBlocked() bool {
+	blocked := len(s.offSurfaceRealToolBlocked) > 0
+	s.offSurfaceRealToolBlocked = nil
+	return blocked
+}
 
 // Per-turn pipeline context accessors (execution note, task verification hints,
 // required action evidence, perception, agent role, turn envelope/classification,

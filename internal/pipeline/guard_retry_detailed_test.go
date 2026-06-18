@@ -41,7 +41,7 @@ func TestGuardRetryDetailed_RebuildsContextAcrossRetry(t *testing.T) {
 
 	result, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, DefaultRetryPolicy(), func() *GuardContext {
 		return (&Pipeline{}).buildGuardContext(sess)
-	}, nil, nil, nil)
+	}, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -75,7 +75,7 @@ func TestGuardRetryDetailed_SuppressesNarrativeOnlyRetryAfterExecutionProgress(t
 
 	result, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, DefaultRetryPolicy(), func() *GuardContext {
 		return (&Pipeline{}).buildGuardContext(sess)
-	}, decideGuardRetryAfterProgress, nil, nil)
+	}, decideGuardRetryAfterProgress, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -117,7 +117,7 @@ func TestGuardRetryDetailed_ProjectsWebReadEvidenceBeforeRetry(t *testing.T) {
 		ctx.RequiredActionEvidence = []string{string(agenttools.OperationWebRead)}
 		ctx.SelectedToolNames = []string{"http_fetch"}
 		return ctx
-	}, decideGuardRetryAfterProgress, nil, nil)
+	}, decideGuardRetryAfterProgress, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -180,7 +180,7 @@ func TestGuardRetryDetailed_UsesGuardSpecificRetryInstruction(t *testing.T) {
 	sess := NewSession("s", "a", "n")
 	sess.AddUserMessage("schedule the quiet ticker")
 
-	_, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, policy, nil, nil, nil, nil)
+	_, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, policy, nil, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -211,7 +211,7 @@ func TestGuardRetryDetailed_ArtifactWriteDeferralUsesEvidenceSpecificInstruction
 
 	_, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, policy, func() *GuardContext {
 		return guardCtx
-	}, nil, nil, nil)
+	}, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -267,7 +267,7 @@ func TestGuardRetryDetailed_DiscardsRejectedAssistantForRequiredEvidenceRetry(t 
 
 	_, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, policy, func() *GuardContext {
 		return guardCtx
-	}, nil, nil, nil)
+	}, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -333,7 +333,7 @@ func TestGuardRetryDetailed_ArtifactWriteProofSatisfiesTaskDeferralRetry(t *test
 
 	result, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, policy, func() *GuardContext {
 		return (&Pipeline{}).buildGuardContext(sess)
-	}, nil, nil, nil)
+	}, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -393,6 +393,7 @@ func TestRetryWithGuardsDetailed_JudgeForgivesInScopeRetry(t *testing.T) {
 		nil, // no progress-based decideRetry
 		func(r ApplyResult, _ *GuardContext) bool { forgave = true; return guardIsForgivable(firstViolation(r)) },
 		nil,
+		nil,
 	)
 	if err != nil {
 		t.Fatalf("err: %v", err)
@@ -424,6 +425,7 @@ func TestRetryWithGuardsDetailed_JudgeUpheldRetriesIncrementGuardRetryCount(t *t
 		func() *GuardContext { return &GuardContext{} },
 		nil, // no progress-based decideRetry
 		func(_ ApplyResult, _ *GuardContext) bool { upheld++; return false }, // judge upholds (never forgives)
+		nil,
 		nil,
 	)
 	if err != nil {
