@@ -100,14 +100,29 @@ func (s *Service) EvaluateDetailed(ctx context.Context) (EvaluationSummary, erro
 		return EvaluationSummary{}, errors.New("agency service is nil")
 	}
 	var summary EvaluationSummary
+
+	// Phase 1: collect agency-level-passing candidates across all providers,
+	// preserving provider + intra-provider rank order. Per-provider discovery and
+	// agency-level-skip stats are recorded here so the cap below trims a single
+	// ranked aggregate instead of letting each provider's limit stack into a
+	// per-tick flood (~60 candidates with 3 providers — mostly churn).
+	// providerIndex keys back into summary.Record.ProviderEvaluations once that
+	// slice is final, so the gate loop never holds a pointer into a slice that
+	// later appends could reallocate.
+	type rankedCandidate struct {
+		candidate     CandidateAction
+		providerIndex int
+	}
+	var aggregated []rankedCandidate
 	for _, provider := range s.providers {
 		if provider == nil {
 			continue
 		}
-		providerEval := ProviderEvaluation{Provider: providerName(provider)}
+		summary.Record.ProviderEvaluations = append(summary.Record.ProviderEvaluations, ProviderEvaluation{Provider: providerName(provider)})
+		providerIndex := len(summary.Record.ProviderEvaluations) - 1
+		providerEval := &summary.Record.ProviderEvaluations[providerIndex]
 		candidates, err := provider.Candidates(ctx, s.cfg)
 		if err != nil {
-			summary.Record.ProviderEvaluations = append(summary.Record.ProviderEvaluations, providerEval)
 			summary.Record.ProviderCount = len(summary.Record.ProviderEvaluations)
 			summary.Record.CandidateCount = len(summary.Results)
 			summary.Record.Error = err.Error()
@@ -121,30 +136,44 @@ func (s *Service) EvaluateDetailed(ctx context.Context) (EvaluationSummary, erro
 				providerEval.SkippedByAgencyLevel++
 				continue
 			}
-			switch s.candidateBudgetGate(ctx, candidate, &providerEval, &summary) {
-			case gateSkip:
-				continue
-			case gateError:
-				return summary, errors.New("agency decision history lookup failed")
-			}
-			decision := s.policy.Classify(candidate)
-			outcome := outcomeForDisposition(decision.Disposition)
-			auditID := ""
-			if s.audit != nil {
-				id, err := s.audit.RecordDecision(ctx, decision, s.cfg, outcome)
-				if err != nil {
-					return summary, err
-				}
-				auditID = id
-			}
-			providerEval.CandidatesIncluded++
-			summary.Results = append(summary.Results, EvaluationResult{
-				Decision: decision,
-				AuditID:  auditID,
-				Outcome:  outcome,
-			})
+			aggregated = append(aggregated, rankedCandidate{candidate: candidate, providerIndex: providerIndex})
 		}
-		summary.Record.ProviderEvaluations = append(summary.Record.ProviderEvaluations, providerEval)
+	}
+
+	// Per-cycle cap: bound the total candidates that reach evaluation across all
+	// providers, keeping the highest-ranked (each provider emits its rows
+	// pre-ranked, so collection order is rank order). Conservative default pending
+	// soak calibration (core.AgencyMaxCandidatesPerCycle).
+	if core.AgencyMaxCandidatesPerCycle > 0 && len(aggregated) > core.AgencyMaxCandidatesPerCycle {
+		aggregated = aggregated[:core.AgencyMaxCandidatesPerCycle]
+	}
+
+	// Phase 2: gate + classify the capped aggregate. ProviderEvaluations is final
+	// now, so index access is stable.
+	for _, rc := range aggregated {
+		providerEval := &summary.Record.ProviderEvaluations[rc.providerIndex]
+		switch s.candidateBudgetGate(ctx, rc.candidate, providerEval, &summary) {
+		case gateSkip:
+			continue
+		case gateError:
+			return summary, errors.New("agency decision history lookup failed")
+		}
+		decision := s.policy.Classify(rc.candidate)
+		outcome := outcomeForDisposition(decision.Disposition)
+		auditID := ""
+		if s.audit != nil {
+			id, err := s.audit.RecordDecision(ctx, decision, s.cfg, outcome)
+			if err != nil {
+				return summary, err
+			}
+			auditID = id
+		}
+		providerEval.CandidatesIncluded++
+		summary.Results = append(summary.Results, EvaluationResult{
+			Decision: decision,
+			AuditID:  auditID,
+			Outcome:  outcome,
+		})
 	}
 	summary.Record = evaluationRecordFromResults(summary.Record.ProviderEvaluations, summary.Results)
 	if err := s.recordEvaluation(ctx, &summary); err != nil {

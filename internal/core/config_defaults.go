@@ -9,6 +9,36 @@ const DefaultMechanicQuarantineRetentionDays = 30
 // is eligible for hygiene removal (repairAgencyChurnArtifacts).
 const DefaultAgencyMaxCandidateAttempts = 5
 
+// AgencyProactiveMemoryRecencyDays bounds how far back the executive-entry branch
+// (unresolved_question/plan/stopping_criteria) of the proactive-memory candidate
+// query looks. Without it the query surfaced raw backlog volume (production held
+// 2829 unresolved_question rows, the agency-churn accretion class) every cadence
+// tick instead of recent signal. Conservative default pending soak calibration
+// (see roadmap item contradiction-detection-soak-calibration); the window trades
+// proactive reach for noise suppression and should be re-derived against a tick
+// soak rather than tuned by intuition.
+const AgencyProactiveMemoryRecencyDays = 14
+
+// AgencyProactiveMemoryImportanceFloor is the minimum importance an executive
+// memory entry must carry to be surfaced as a proactive candidate, so a tick
+// surfaces signal rather than every open question regardless of weight.
+// Conservative default pending soak calibration (contradiction-detection-soak-calibration).
+const AgencyProactiveMemoryImportanceFloor = 5
+
+// AgencyMemoryCandidateLimit caps rows returned by a single proactive-memory
+// query. Conservative default pending soak calibration
+// (contradiction-detection-soak-calibration).
+const AgencyMemoryCandidateLimit = 20
+
+// AgencyMaxCandidatesPerCycle is the global cap on candidates considered per
+// evaluation cycle across ALL providers, applied after aggregation. Without it
+// three providers each returning their own limit could push ~60 candidates
+// (mostly churn) into per-tick evaluation. The aggregate keeps the
+// highest-ranked candidates (each provider emits its rows pre-ranked).
+// Conservative default pending soak calibration
+// (contradiction-detection-soak-calibration).
+const AgencyMaxCandidatesPerCycle = 25
+
 // DefaultConfig returns a Config with sensible defaults.
 func DefaultConfig() Config {
 	home := homeDir()
