@@ -262,20 +262,21 @@ func loadConfig() (core.Config, error) {
 
 func initLogger() {
 	format := resolveLogFormat()
-	// Daemon operational logs must NOT land on the operator's terminal: the
-	// long-running `serve` process emits ERR/WARN/INFO lines that corrupt
-	// progress spinners and interactive UIs (an LLM-provider-failure ERR row
-	// stomped a soak progress line). Route them to a file in Server.LogDir
-	// instead; the `roboticus logs` command reads that same directory back.
-	// Interactive CLI commands keep stderr — their intentional output goes
-	// through cmdutil/print helpers, not this logger, and they run quiet
-	// (level=error) anyway.
-	if isDaemonInvocation() {
+	// Operational logs must NOT land on a terminal the process owns: the
+	// long-running `serve` daemon AND the interactive `tui` both emit (or
+	// inherit) ERR/WARN/INFO lines that corrupt progress spinners and the
+	// full-screen terminal UI (an LLM-provider-failure ERR row stomped a soak
+	// progress line; the TUI rendered raw log rows into its viewport). Route
+	// them to a file in Server.LogDir instead; the `roboticus logs` command
+	// reads that same directory back. One-shot CLI commands keep stderr — their
+	// intentional output goes through cmdutil/print helpers, not this logger,
+	// and they run quiet (level=error) anyway.
+	if ownsTerminal() {
 		logFile := core.ResolveDaemonLogFilePath(viper.GetString("server.log_dir"))
 		if err := core.ConfigureFileLogger(logFile, format); err != nil {
 			// Fail loud, don't lose logs: ConfigureFileLogger already fell
 			// back to stderr. Tell the operator once, on stderr, why.
-			fmt.Fprintf(os.Stderr, "warning: could not open daemon log file (%v); logging to stderr instead\n", err)
+			fmt.Fprintf(os.Stderr, "warning: could not open log file (%v); logging to stderr instead\n", err)
 		}
 	} else {
 		core.ConfigureLogger(nil, format)
@@ -283,13 +284,14 @@ func initLogger() {
 
 	// Log level priority: ROBOTICUS_LOG_LEVEL env var (any command) > the rule
 	// below. Structured logs are NOT the CLI's output channel — interactive
-	// commands render their own themed output — so only the long-running daemon
-	// (`serve`) logs at the configured level. Every other command runs quiet, so
-	// daemon internals (migrations, store warnings, shutdown noise) don't vomit
-	// raw JSON log lines into command output.
+	// commands render their own themed output — so only the terminal-owning
+	// processes (`serve`, `tui`) log at the configured level, and only because
+	// their logs now go to a FILE (never the terminal). Every one-shot command
+	// runs quiet, so daemon internals (migrations, store warnings, shutdown
+	// noise) don't vomit raw JSON log lines into command output.
 	level := os.Getenv("ROBOTICUS_LOG_LEVEL")
 	if level == "" {
-		if isDaemonInvocation() {
+		if ownsTerminal() {
 			level = viper.GetString("agent.log_level")
 			if level == "" {
 				level = "info"
@@ -321,6 +323,26 @@ func resolveLogFormat() string {
 func isDaemonInvocation() bool {
 	for _, a := range os.Args[1:] {
 		if a == "serve" {
+			return true
+		}
+	}
+	return false
+}
+
+// ownsTerminal reports whether this process owns the terminal for its lifetime
+// and therefore must route operational logs to the file sink instead of
+// stderr: the long-running daemon (`serve`) and the full-screen interactive
+// `tui`. Both would otherwise have ERR/WARN/INFO log lines stomp their UI —
+// the TUI inherits the global console logger via cobra.OnInitialize, so without
+// this any log line emitted mid-session renders straight into its viewport.
+// One-shot CLI commands do not own the terminal: their themed output is the
+// whole of their lifetime and they run quiet, so they keep stderr.
+func ownsTerminal() bool {
+	if isDaemonInvocation() {
+		return true
+	}
+	for _, a := range os.Args[1:] {
+		if a == "tui" {
 			return true
 		}
 	}

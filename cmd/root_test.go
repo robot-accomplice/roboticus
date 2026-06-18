@@ -156,3 +156,32 @@ func TestIsDaemonInvocation(t *testing.T) {
 		}
 	}
 }
+
+// TestOwnsTerminal pins the leak fix: the TUI owns the terminal for its whole
+// session, so it MUST be classified alongside the daemon as a process whose
+// operational logs are routed to the file sink (never stderr, which the TUI
+// renders into its viewport). One-shot CLI commands must NOT be classified that
+// way — they keep stderr and run quiet. If this regresses, log lines escape
+// into the full-screen TUI again.
+func TestOwnsTerminal(t *testing.T) {
+	saved := os.Args
+	defer func() { os.Args = saved }()
+
+	cases := []struct {
+		args []string
+		want bool
+	}{
+		{[]string{"roboticus", "serve"}, true},
+		{[]string{"roboticus", "tui"}, true},
+		{[]string{"roboticus", "tui", "--config", "/x.toml"}, true},
+		{[]string{"roboticus", "models", "list"}, false},
+		{[]string{"roboticus", "daemon", "status"}, false},
+		{[]string{"roboticus"}, false},
+	}
+	for _, tc := range cases {
+		os.Args = tc.args
+		if got := ownsTerminal(); got != tc.want {
+			t.Errorf("ownsTerminal(%v) = %v, want %v", tc.args, got, tc.want)
+		}
+	}
+}
