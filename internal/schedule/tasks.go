@@ -176,9 +176,16 @@ type MaintenanceLoopTask struct {
 	// did not know to invoke them). Returns a short report string.
 	Hygiene         func(ctx context.Context) (string, error)
 	HygieneInterval time.Duration
-	lastBackup      time.Time
-	lastIntegrity   time.Time
-	lastHygiene     time.Time
+	// ConfigRepairsReport reports how many persisted-config repairs are available
+	// (invalid threat_caution_ceiling / claim-authority values that the mechanic
+	// could heal). It is REPORT-ONLY by contract: prompt-first means the heartbeat
+	// must never auto-rewrite the operator's TOML, so this hook only surfaces a
+	// count + short summary the operator can act on by running
+	// `roboticus mechanic config-repair`. Returns "" when nothing is available.
+	ConfigRepairsReport func(ctx context.Context) string
+	lastBackup          time.Time
+	lastIntegrity       time.Time
+	lastHygiene         time.Time
 }
 
 func (t *MaintenanceLoopTask) shouldRunHygiene() bool {
@@ -217,6 +224,15 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 		} else if report != "" {
 			log.Info().Str("report", report).Msg("maintenance loop: hygiene complete")
 			hygieneMsg = " hygiene=" + report
+		}
+	}
+
+	// Report-only config-repair surfacing: prompt-first means the heartbeat never
+	// writes the TOML, so this only tells the operator repairs are available.
+	var configRepairMsg string
+	if t.ConfigRepairsReport != nil {
+		if summary := t.ConfigRepairsReport(ctx); summary != "" {
+			configRepairMsg = " config_repairs_available=" + summary
 		}
 	}
 
@@ -259,7 +275,7 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 
 	return TaskResult{
 		Success: true,
-		Message: fmt.Sprintf("leases_cleared=%d%s%s%s", leases, hygieneMsg, integrityMsg, backupMsg),
+		Message: fmt.Sprintf("leases_cleared=%d%s%s%s%s", leases, hygieneMsg, configRepairMsg, integrityMsg, backupMsg),
 	}
 }
 

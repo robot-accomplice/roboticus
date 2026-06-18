@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -145,6 +146,10 @@ func (d *Daemon) newMaintenanceHeartbeat() (*schedule.HeartbeatDaemon, schedule.
 				report.AgencyAccretionPruned, report.AgencyChurnQuestionsRemoved, report.AgencyDecisionsPruned), nil
 		},
 		HygieneInterval: 24 * time.Hour,
+		// Report-only: surface that the persisted config has invalid values the
+		// mechanic could heal, WITHOUT auto-rewriting (prompt-first). The operator
+		// runs `roboticus mechanic config-repair` to apply the proposal.
+		ConfigRepairsReport: d.reportConfigRepairsAvailable,
 	}
 	interval := d.maintenanceHeartbeatInterval()
 	daemon := schedule.NewHeartbeatDaemon(interval, []schedule.HeartbeatTask{task})
@@ -165,6 +170,37 @@ func (d *Daemon) runTreasuryRefresh(ctx context.Context) {
 	d.runHeartbeatLoop(ctx, d.newTreasuryRefresh, func(intervals schedule.DomainIntervals) {
 		log.Info().Dur("interval", intervals.Financial).Msg("treasury refresh loop started")
 	})
+}
+
+// reportConfigRepairsAvailable runs the single-source config-repair detector
+// against the daemon's effective config path and returns a short summary when
+// the persisted TOML carries invalid values the mechanic could heal. It is
+// REPORT-ONLY: prompt-first (operator decision 2026-06-18) forbids the heartbeat
+// from rewriting the operator's config, so this never writes — it logs a nudge
+// and returns a count/field summary for the maintenance task message. An empty
+// config path (embedded/test boot) or a clean config returns "".
+func (d *Daemon) reportConfigRepairsAvailable(_ context.Context) string {
+	if strings.TrimSpace(d.configPath) == "" {
+		return ""
+	}
+	repairs, err := core.ProposedConfigRepairs(d.configPath)
+	if err != nil {
+		log.Warn().Err(err).Str("path", d.configPath).Msg("config_repair: heartbeat detection failed")
+		return ""
+	}
+	if len(repairs) == 0 {
+		return ""
+	}
+	fields := make([]string, 0, len(repairs))
+	for _, r := range repairs {
+		fields = append(fields, r.Field)
+	}
+	log.Warn().
+		Int("count", len(repairs)).
+		Strs("fields", fields).
+		Str("path", d.configPath).
+		Msg("config_repair: invalid persisted config values found; run `roboticus mechanic config-repair` to heal (prompt-first; heartbeat does not auto-rewrite)")
+	return fmt.Sprintf("%d (%s)", len(repairs), strings.Join(fields, ","))
 }
 
 func (d *Daemon) runMaintenanceHeartbeat(ctx context.Context) {

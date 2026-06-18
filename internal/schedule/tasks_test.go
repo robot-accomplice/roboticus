@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -140,6 +141,48 @@ func TestMaintenanceLoopTask_Run_ExecutesCleanupQueries(t *testing.T) {
 	}
 	if result.Message != "leases_cleared=1" {
 		t.Fatalf("message = %q", result.Message)
+	}
+}
+
+// TestMaintenanceLoopTask_Run_ReportsConfigRepairsAvailableWithoutWriting proves
+// the heartbeat surfaces available config repairs (via the real single-source
+// core detector against a throwaway temp config) and does NOT rewrite the file.
+// Prompt-first is mandatory: the heartbeat reports, it never auto-heals the TOML.
+func TestMaintenanceLoopTask_Run_ReportsConfigRepairsAvailableWithoutWriting(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := dir + "/roboticus.toml"
+	original := "[security]\nthreat_caution_ceiling = \"medium\"\n"
+	if err := os.WriteFile(cfgPath, []byte(original), 0o600); err != nil {
+		t.Fatalf("write temp config: %v", err)
+	}
+
+	store := &stubDB{}
+	task := &MaintenanceLoopTask{
+		Store: store,
+		ConfigRepairsReport: func(ctx context.Context) string {
+			repairs, err := core.ProposedConfigRepairs(cfgPath)
+			if err != nil || len(repairs) == 0 {
+				return ""
+			}
+			return "1"
+		},
+	}
+
+	result := task.Run(context.Background(), &TickContext{})
+	if !result.Success {
+		t.Fatalf("task should succeed: %+v", result)
+	}
+	if !strings.Contains(result.Message, "config_repairs_available=1") {
+		t.Fatalf("expected config_repairs_available in message; got %q", result.Message)
+	}
+
+	// Report-only: the temp config must be byte-for-byte unchanged.
+	after, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatalf("re-read config: %v", err)
+	}
+	if string(after) != original {
+		t.Fatalf("heartbeat rewrote the config (must be report-only); got:\n%s", after)
 	}
 }
 
