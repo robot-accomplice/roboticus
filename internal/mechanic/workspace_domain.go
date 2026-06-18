@@ -64,18 +64,19 @@ var detritusSuffixes = []string{
 	".temp", // generic temporary
 }
 
-// groundingJudgeWorkspaceSeam documents the deferred classes. It is a no-op
-// marker the follow-up will replace with a bounded propose-only grounding-judge
-// escalation; keeping the seam named here (rather than a TODO) records WHY the
-// work is deferred: these classes require judgment, not a deterministic
-// signature, and orphaned-vault detection risks the basalt-orchid over-match.
-const groundingJudgeWorkspaceSeam = "abandoned-test-fixtures and orphaned-vault notes are deferred to the grounding-judge follow-up"
-
 // workspaceDomain tidies the agent workspace root. root is the expanded agent
 // workspace directory (c.Agent.Workspace), already tilde-expanded by the config
 // layer.
+//
+// The AMBIGUOUS classes (abandoned test fixtures, orphaned vault notes) are
+// handled by an optional bounded grounding judge: see workspace_judge.go. When
+// judge is nil the domain is mechanical-only (graceful degradation). vaultRoot is
+// the Obsidian vault path used only for orphaned-note candidacy; empty disables
+// that class.
 type workspaceDomain struct {
-	root string
+	root      string
+	vaultRoot string
+	judge     WorkspaceJudge
 }
 
 func (d workspaceDomain) Name() string   { return DomainWorkspace }
@@ -85,7 +86,7 @@ func (d workspaceDomain) Tier() RiskTier { return TierProposeOnly }
 // only (no mutation); apply=true MOVES each flagged file to the quarantine dir
 // and records Applied actions. It is idempotent: once detritus is moved, a
 // re-run finds nothing.
-func (d workspaceDomain) Repair(_ context.Context, apply bool) (DomainReport, error) {
+func (d workspaceDomain) Repair(ctx context.Context, apply bool) (DomainReport, error) {
 	report := DomainReport{Domain: d.Name(), Tier: d.Tier()}
 
 	candidates, err := d.scan()
@@ -94,8 +95,14 @@ func (d workspaceDomain) Repair(_ context.Context, apply bool) (DomainReport, er
 		return report, err
 	}
 
+	// Ambiguous classes (test fixtures, orphaned vault notes): classify the
+	// structurally-flagged candidates with the bounded grounding judge. Returns
+	// nothing when no judge is wired (graceful degradation) or nothing qualifies.
+	judgeConfirmed := d.judgeDetritus(ctx)
+
 	if !apply {
 		report.Proposed = d.proposeActions(candidates)
+		report.Proposed = append(report.Proposed, d.proposeJudgeActions(judgeConfirmed)...)
 		report.Detail = WorkspaceScanResult{Root: d.root, Detritus: candidates}
 		return report, nil
 	}
@@ -106,9 +113,80 @@ func (d workspaceDomain) Repair(_ context.Context, apply bool) (DomainReport, er
 		report.Err = err
 		return report, err
 	}
-	report.Applied = applied
+	// Judge-confirmed ambiguous files follow the SAME apply path: move to
+	// quarantine (reversible, never deleted) only because the operator confirmed.
+	judgeApplied, err := d.quarantineJudge(judgeConfirmed)
+	report.Applied = append(applied, judgeApplied...)
+	if err != nil {
+		report.Err = err
+		return report, err
+	}
 	report.Detail = WorkspaceScanResult{Root: d.root, Detritus: moved}
 	return report, nil
+}
+
+// judgeDetritus runs each structurally-gathered ambiguous candidate past the
+// bounded judge and returns only those the judge classified as detritus with
+// high confidence. A nil judge yields nil. Working-file, low-confidence, and
+// error verdicts are dropped (fail-safe: keep the operator's file).
+func (d workspaceDomain) judgeDetritus(ctx context.Context) []ambiguousCandidate {
+	cands := d.gatherAmbiguousCandidates()
+	if len(cands) == 0 {
+		return nil
+	}
+	var confirmed []ambiguousCandidate
+	for _, c := range cands {
+		verdict, err := d.judge.ClassifyFile(ctx, c.evidence)
+		if err != nil {
+			continue // fail-safe: a judge error never proposes the file
+		}
+		if verdict.proposeDetritus() {
+			confirmed = append(confirmed, c)
+		}
+	}
+	return confirmed
+}
+
+// proposeJudgeActions renders each judge-confirmed candidate as a propose Action,
+// clearly marked as a grounding-judge classification.
+func (d workspaceDomain) proposeJudgeActions(cands []ambiguousCandidate) []Action {
+	out := make([]Action, 0, len(cands))
+	for _, c := range cands {
+		out = append(out, Action{
+			Summary:  fmt.Sprintf("%s: %s %s — %s", c.evidence.RelPath, judgeProposalMarker, "ambiguous file classified as detritus", c.evidence.WhyFlagged),
+			Reversal: "decline the proposal; nothing is moved until confirmed",
+		})
+	}
+	return out
+}
+
+// quarantineJudge MOVES each judge-confirmed candidate into the WORKSPACE
+// quarantine dir (reversible; never deleted). A vault candidate is moved out of
+// the vault into the workspace quarantine so the move is contained and auditable.
+// Fail-loud: a move error surfaces with whatever was already applied.
+func (d workspaceDomain) quarantineJudge(cands []ambiguousCandidate) ([]Action, error) {
+	if len(cands) == 0 {
+		return nil, nil
+	}
+	quarantineDir := filepath.Join(d.root, workspaceQuarantineSubdir)
+	if err := os.MkdirAll(quarantineDir, 0o700); err != nil {
+		return nil, fmt.Errorf("workspace domain: create quarantine %q: %w", quarantineDir, err)
+	}
+	var applied []Action
+	for _, c := range cands {
+		dst := filepath.Join(quarantineDir, filepath.Base(c.absPath))
+		if !core.IsPathAllowed(dst, d.root, nil) {
+			continue
+		}
+		if err := os.Rename(c.absPath, dst); err != nil {
+			return applied, fmt.Errorf("workspace domain: quarantine judge candidate %q: %w", c.evidence.RelPath, err)
+		}
+		applied = append(applied, Action{
+			Summary:  fmt.Sprintf("%s: %s moved to quarantine (%s)", c.evidence.RelPath, judgeProposalMarker, c.evidence.WhyFlagged),
+			Reversal: "restore from " + dst,
+		})
+	}
+	return applied, nil
 }
 
 // WorkspaceScanResult is the typed Detail of a workspace pass: the scanned root

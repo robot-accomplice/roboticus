@@ -63,7 +63,11 @@ func selectDomains(deps Deps, filter []string) []DomainRepairer {
 		all = append(all, configDomain{path: deps.ConfigPath})
 	}
 	if deps.WorkspaceRoot != "" {
-		all = append(all, workspaceDomain{root: deps.WorkspaceRoot})
+		all = append(all, workspaceDomain{
+			root:      deps.WorkspaceRoot,
+			vaultRoot: deps.WorkspaceVaultRoot,
+			judge:     deps.WorkspaceJudge,
+		})
 	}
 	if deps.Store != nil && deps.Config != nil {
 		all = append(all, pluginsSkillsDomain{store: deps.Store, cfg: deps.Config})

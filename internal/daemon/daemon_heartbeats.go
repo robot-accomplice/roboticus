@@ -249,7 +249,11 @@ func (d *Daemon) reportWorkspaceDetritusAvailable(ctx context.Context) string {
 	if root == "" {
 		return ""
 	}
-	rep, err := mechanic.RunMechanic(ctx, mechanic.Deps{WorkspaceRoot: root}, mechanic.Options{
+	rep, err := mechanic.RunMechanic(ctx, mechanic.Deps{
+		WorkspaceRoot:      root,
+		WorkspaceVaultRoot: strings.TrimSpace(d.cfg.Obsidian.VaultPath),
+		WorkspaceJudge:     newMechanicWorkspaceJudge(d.llm, d.cfg.Agent.GroundingJudgeModel),
+	}, mechanic.Options{
 		Domains: []string{mechanic.DomainWorkspace},
 		Apply:   false,
 	})

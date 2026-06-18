@@ -235,6 +235,14 @@ co-located in `internal/pipeline` but off the guarded inference path:
   never feeds new agent output, and fails to the standing guard verdict on any
   error/timeout. It is behavior-affecting (it can suppress a guard false
   positive), so it is registered here rather than left implicit.
+- `mechanicWorkspaceJudge.ClassifyFile` (`daemon/mechanic_workspace_judge.go`) —
+  a bounded, propose-only file classifier for the mechanic workspace domain's
+  AMBIGUOUS classes (abandoned test fixtures, orphaned vault notes). It reuses
+  the grounding-judge pattern (narrow LLM seam, strict-JSON verdict, bounded
+  timeout) over a small file evidence snippet, never feeds agent output, and can
+  only ADD a propose-only candidate — the move to quarantine still requires the
+  operator's confirm through the mechanic shell. It fails safe to a working-file
+  verdict on any error/timeout, so a file is never proposed on a failed judgment.
 
 The one direct `llm.Complete` caller that is NOT an exemption is the agent
 executor itself (`agent/loop.go`) — that IS the guarded inference path the

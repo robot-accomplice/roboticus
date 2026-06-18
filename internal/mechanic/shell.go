@@ -122,6 +122,15 @@ type Deps struct {
 	// WorkspaceRoot is the agent's working directory (c.Agent.Workspace, already
 	// tilde-expanded). When set, the propose-only workspace domain is enabled.
 	WorkspaceRoot string
+	// WorkspaceVaultRoot is the Obsidian vault path (c.Obsidian.VaultPath, already
+	// tilde-expanded). Used only by the workspace domain's orphaned-vault-note
+	// candidacy. Empty disables that ambiguous class.
+	WorkspaceVaultRoot string
+	// WorkspaceJudge is the OPTIONAL bounded grounding judge for the workspace
+	// domain's ambiguous file classes (abandoned fixtures, orphaned vault notes).
+	// When nil the workspace domain is mechanical-only (graceful degradation); the
+	// judge can only ADD propose-only candidates, never cause an apply by itself.
+	WorkspaceJudge WorkspaceJudge
 	// Config is the effective loaded config. When set alongside Store it enables
 	// the propose-only plugins-skills domain; on its own it enables the
 	// report-only security domain. Carried as the loaded struct (not just a path)
