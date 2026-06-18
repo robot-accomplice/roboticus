@@ -53,6 +53,7 @@ type Config struct {
 	TierAdapt                TierAdaptConfig      `json:"tier_adapt" toml:"tier_adapt" mapstructure:"tier_adapt"`
 	Personality              PersonalityConfig    `json:"personality" toml:"personality" mapstructure:"personality"`
 	Digest                   DigestConfig         `json:"digest" toml:"digest" mapstructure:"digest"`
+	Compaction               CompactionConfig     `json:"compaction" toml:"compaction" mapstructure:"compaction"`
 	Learning                 LearningConfig       `json:"learning" toml:"learning" mapstructure:"learning"`
 	Multimodal               MultimodalConfig     `json:"multimodal" toml:"multimodal" mapstructure:"multimodal"`
 	Voice                    VoiceRuntimeConfig   `json:"voice" toml:"voice" mapstructure:"voice"`

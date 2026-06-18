@@ -162,6 +162,7 @@ func (p *Pipeline) finalizeStandardResponse(ctx context.Context, cfg Config, ses
 		p.bgWorker.Submit("ingestTurn", func(bgCtx context.Context) {
 			p.ingestor.IngestTurn(bgCtx, sess)
 		})
+		p.submitCompactionDigest("compactionDigest", sess)
 	}
 
 	// Post-turn embedding ingest + context checkpoint (background).

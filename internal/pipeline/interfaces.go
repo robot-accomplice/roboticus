@@ -77,6 +77,17 @@ type Ingestor interface {
 	IngestTurn(ctx context.Context, session *session.Session)
 }
 
+// CompactionDigester is an OPTIONAL capability of the post-turn ingestor: it runs
+// the runtime compaction engine over the session's older turns and stores a
+// per-session digest, entirely off the critical path. The pipeline type-asserts
+// the configured Ingestor to this interface; when satisfied (the live
+// *memory.Manager satisfies it), the digest runner is submitted to the
+// background worker alongside IngestTurn. This keeps the always-required Ingestor
+// port narrow while wiring the engine producer with no extra config.
+type CompactionDigester interface {
+	RunCompactionDigest(ctx context.Context, session *session.Session)
+}
+
 // NicknameRefiner generates session nicknames via LLM.
 // Rust equivalent: SessionEnricher trait — provides refine_nickname().
 type NicknameRefiner interface {

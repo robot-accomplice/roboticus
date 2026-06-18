@@ -26,6 +26,14 @@ package compaction
 
 import "roboticus/internal/llm"
 
+// KeepRecentMessages is the boundary, shared between the digest RUNNER (which
+// compacts only the OLDER window, leaving this many recent messages out) and the
+// live consumption SEAM (which preserves exactly this many recent messages
+// verbatim when it consumes a digest). Keeping it here, in the engine's own
+// package, makes the producer/consumer contract a single source of truth so the
+// two sides can never drift.
+const KeepRecentMessages = 4
+
 // Digest is the compact, fact-preserving representation of a source window plus
 // the evidence that the load-bearing guarantee held.
 type Digest struct {

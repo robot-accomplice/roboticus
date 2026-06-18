@@ -8,6 +8,7 @@ import (
 
 	"roboticus/internal/core"
 	"roboticus/internal/llm"
+	"roboticus/internal/session"
 )
 
 // defaultTokenBudget is the target context window size in tokens for compaction.
@@ -62,6 +63,7 @@ func (p *Pipeline) FinalizeStream(ctx context.Context, outcome *Outcome, assembl
 		p.bgWorker.Submit("streamIngestTurn", func(bgCtx context.Context) {
 			p.ingestor.IngestTurn(bgCtx, sess)
 		})
+		p.submitCompactionDigest("streamCompactionDigest", sess)
 	}
 
 	// Post-turn embedding ingest + context checkpoint (background).
@@ -286,4 +288,21 @@ func (p *Pipeline) PrepareForInference(ctx context.Context, session *Session, me
 
 	// 2. Context snapshot for checkpoint persistence (handled by post-turn).
 	// The snapshot is persisted asynchronously in PostTurnIngest → maybeCheckpoint.
+}
+
+// submitCompactionDigest submits the runtime compaction digest producer to the
+// background worker when the configured ingestor also implements the optional
+// CompactionDigester capability. This runs the compaction engine off the
+// critical path (same worker pool as IngestTurn), producing + storing a digest
+// regardless of the soak-gated consumption flag. It is a no-op when the ingestor
+// does not satisfy the capability (e.g. a test fake), so the always-required
+// IngestTurn path is unaffected.
+func (p *Pipeline) submitCompactionDigest(taskName string, sess *session.Session) {
+	digester, ok := p.ingestor.(CompactionDigester)
+	if !ok {
+		return
+	}
+	p.bgWorker.Submit(taskName, func(bgCtx context.Context) {
+		digester.RunCompactionDigest(bgCtx, sess)
+	})
 }

@@ -30,6 +30,7 @@ func (c *Config) Validate() error {
 		c.validateSecurityAuthorities,
 		c.validateHeartbeat,
 		c.validateRevenue,
+		c.validateCompaction,
 	} {
 		if err := validate(); err != nil {
 			return err
@@ -326,6 +327,14 @@ func (c *Config) validateHeartbeat() error {
 	if c.Heartbeat.IntervalSeconds > 0 && c.Heartbeat.IntervalSeconds < 30 {
 		return fmt.Errorf("%w: heartbeat.interval_seconds must be >= 30 if set, got %d", ErrConfig, c.Heartbeat.IntervalSeconds)
 	}
+	return nil
+}
+
+// validateCompaction validates the runtime compaction wiring. UseDigest is a
+// plain soak-gated bool defaulting false; it is always a well-defined value, so
+// validation is a no-op today. The validator exists so the flag is covered by
+// Config.Validate() (and so future cross-checks have a home).
+func (c *Config) validateCompaction() error {
 	return nil
 }
 
