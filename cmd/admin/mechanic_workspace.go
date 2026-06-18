@@ -9,6 +9,8 @@ import (
 	"github.com/spf13/viper"
 
 	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
+	"roboticus/internal/daemon"
 	"roboticus/internal/mechanic"
 )
 
@@ -43,6 +45,15 @@ func runMechanicWorkspace() error {
 	jsonOut := viper.GetBool("json")
 	ctx := context.Background()
 
+	// Live grounding judge for the ambiguous classes (abandoned fixtures, orphaned
+	// vault notes). Built best-effort from config + keystore; nil degrades the domain
+	// to mechanical-only. The judge can only ADD propose-only candidates — the
+	// confirm-then-move flow below is unchanged and still gates every mutation.
+	ks, _ := core.OpenKeystoreMachineForConfig(&cfg)
+	judge := daemon.BuildMechanicWorkspaceJudgeFromConfig(&cfg, ks)
+	vaultRoot := strings.TrimSpace(cfg.Obsidian.VaultPath)
+	deps := mechanic.Deps{WorkspaceRoot: root, WorkspaceVaultRoot: vaultRoot, WorkspaceJudge: judge}
+
 	if !jsonOut {
 		printMechanicSection("Workspace tidy")
 	}
@@ -56,7 +67,7 @@ func runMechanicWorkspace() error {
 	}
 
 	// Propose mode (Apply=false) scans without moving anything.
-	proposeRep, err := mechanic.RunMechanic(ctx, mechanic.Deps{WorkspaceRoot: root}, mechanic.Options{
+	proposeRep, err := mechanic.RunMechanic(ctx, deps, mechanic.Options{
 		Domains: []string{mechanic.DomainWorkspace},
 		Apply:   false,
 	})
@@ -109,7 +120,7 @@ func runMechanicWorkspace() error {
 
 	// Confirmed: route the apply through the shell (Apply+Confirmed) so the same
 	// risk-tiered choke point that protects the heartbeat governs the move.
-	applyRep, err := mechanic.RunMechanic(ctx, mechanic.Deps{WorkspaceRoot: root}, mechanic.Options{
+	applyRep, err := mechanic.RunMechanic(ctx, deps, mechanic.Options{
 		Domains:   []string{mechanic.DomainWorkspace},
 		Apply:     true,
 		Confirmed: true,

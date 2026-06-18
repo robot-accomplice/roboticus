@@ -23,9 +23,46 @@ import (
 	"strings"
 	"time"
 
+	"roboticus/internal/core"
 	"roboticus/internal/llm"
 	"roboticus/internal/mechanic"
 )
+
+// BuildMechanicWorkspaceJudgeFromConfig builds a bounded workspace grounding judge
+// for offline/CLI use (`roboticus mechanic workspace`), backed by a MINIMAL LLM
+// service constructed from config + keystore. It returns nil when no providers are
+// configured or the service cannot be built, so the workspace domain degrades to
+// mechanical-only (the judge is purely additive). Provider keys resolve through the
+// keystore when it is unlocked; a locked keystore or a cloud-only install without
+// keys simply means cloud judge calls fail-safe to working-file verdicts, while
+// local providers (Ollama, the bundled chat host) still classify keyless.
+//
+// It reuses llm.ProvidersFromConfig and the same newMechanicWorkspaceJudge adapter
+// the daemon heartbeat uses, so the CLI and daemon judges are identical.
+func BuildMechanicWorkspaceJudgeFromConfig(cfg *core.Config, ks *core.Keystore) mechanic.WorkspaceJudge {
+	if cfg == nil {
+		return nil
+	}
+	providers, fallbacks := llm.ProvidersFromConfig(cfg)
+	if len(providers) == 0 {
+		return nil
+	}
+	if ks != nil && ks.IsUnlocked() {
+		llm.KeyResolver = func(keystoreKey string) string { return ks.GetOrEmpty(keystoreKey) }
+	}
+	// nil store: the judge needs only Complete routing, not store-backed routing
+	// weights/funding state (NewService guards every store use on non-nil), so this
+	// stays a lightweight, contention-free construction for a one-shot CLI command.
+	svc, err := llm.NewService(llm.ServiceConfig{
+		Providers: providers,
+		Primary:   cfg.Models.Primary,
+		Fallbacks: fallbacks,
+	}, nil)
+	if err != nil {
+		return nil
+	}
+	return newMechanicWorkspaceJudge(svc, cfg.Agent.GroundingJudgeModel)
+}
 
 // workspaceJudgeTimeout bounds one classification call. Mirrors the grounding
 // judge's default; the workspace judge is off the agent turn entirely, so a tight

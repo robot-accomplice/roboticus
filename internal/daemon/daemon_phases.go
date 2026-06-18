@@ -24,42 +24,11 @@ import (
 // wires the keystore into key resolution, builds the routing/policy-aware
 // service, and warm-starts its trackers from DB history. (Boot phase 4.)
 func buildLLMService(cfg *core.Config, store *db.Store, ks *core.Keystore, bgWorker *core.BackgroundWorker, errBus *core.ErrorBus) (*llm.Service, error) {
-	var providers []llm.Provider
-	for name, pc := range cfg.Providers {
-		providers = append(providers, llm.Provider{
-			Name:             name,
-			URL:              pc.URL,
-			Format:           llm.APIFormat(pc.Format),
-			APIKeyRef:        pc.APIKeyRef,
-			ChatPath:         pc.ChatPath,
-			EmbeddingPath:    pc.EmbeddingPath,
-			EmbeddingModel:   pc.EmbeddingModel,
-			IsLocal:          pc.IsLocal,
-			CostPerInputTok:  pc.CostPerInputToken,
-			CostPerOutputTok: pc.CostPerOutputToken,
-			AuthHeader:       pc.AuthHeader,
-			ExtraHeaders:     pc.ExtraHeaders,
-			TPMLimit:         pc.TPMLimit,
-			RPMLimit:         pc.RPMLimit,
-			TimeoutSecs:      pc.TimeoutSecs,
-			Behavior: llm.ProviderBehavior{
-				RequireReasoningContentForToolCalls: pc.Behavior.RequiresReasoningContentForToolCalls(),
-				RejectImageContent:                  pc.Behavior.RejectsImageContent(),
-				RejectRequiredToolChoice:            pc.Behavior.RejectsRequiredToolChoice(),
-			},
-		})
-	}
-	// Register the bundled chat host as a first-class LOCAL routing candidate when
-	// it is enabled and a chat GGUF is configured. The router is built once here
-	// and is immutable afterwards, so the provider must be present at build time
-	// and its model appended to the fallback chain to be routable. The supervised
-	// process starts later (subsystems); until it is healthy the loopback calls
-	// fail and the circuit breaker skips the route — an unavailable local route,
-	// never a fabricated response. Disabled-by-default: no-op for existing installs.
-	fallbacks := cfg.Models.Fallback
+	// Single-source the config->routing-provider mapping (shared with the CLI
+	// mechanic workspace judge). Registers the bundled local chat host as a routing
+	// candidate when enabled; disabled-by-default, so a no-op for existing installs.
+	providers, fallbacks := llm.ProvidersFromConfig(cfg)
 	if _, enabled := llm.EffectiveChatHost(cfg); enabled {
-		providers = append(providers, *llm.SidecarChatProvider(llm.DefaultChatSidecarPort))
-		fallbacks = append(append([]string(nil), fallbacks...), llm.SidecarChatRoutingSpec())
 		log.Info().Str("provider", llm.SidecarChatProviderName).Msg("bundled chat host registered as a local routing candidate")
 	}
 
