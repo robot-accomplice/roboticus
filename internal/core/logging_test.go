@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -73,6 +75,78 @@ func TestConfigureLoggerJSONFormat(t *testing.T) {
 
 	if err := json.Unmarshal(buf.Bytes(), new(map[string]any)); err != nil {
 		t.Fatalf("json format did not produce parseable JSON: %v\nline: %s", err, buf.String())
+	}
+}
+
+// TestConfigureFileLoggerWritesToFile verifies the daemon file sink: operational
+// logs land in the file (off the terminal), the directory is created, and the
+// format selection is honored for the file. The WHY this guards: the operator
+// bug was operational ERR rows polluting the terminal/progress UIs; if the
+// logger silently kept writing to stderr this test must fail.
+func TestConfigureFileLoggerWritesToFile(t *testing.T) {
+	dir := t.TempDir()
+	logFile := filepath.Join(dir, "sub", DaemonLogFileName) // sub/ must be created
+
+	if err := ConfigureFileLogger(logFile, LogFormatJSON); err != nil {
+		t.Fatalf("ConfigureFileLogger returned error: %v", err)
+	}
+	zerolog.SetGlobalLevel(zerolog.InfoLevel)
+
+	LogCtx(context.Background()).Error().Str("k", "v").Msg("measured LLM provider failed")
+
+	data, err := os.ReadFile(logFile)
+	if err != nil {
+		t.Fatalf("log file was not written: %v", err)
+	}
+	if !strings.Contains(string(data), "measured LLM provider failed") {
+		t.Fatalf("operational log did not reach the file sink: %q", string(data))
+	}
+	// JSON format must be honored for the file (aggregator/jq + `roboticus logs`).
+	if err := json.Unmarshal(bytes.TrimSpace(data), new(map[string]any)); err != nil {
+		t.Fatalf("file sink did not honor json format: %v\nline: %s", err, string(data))
+	}
+}
+
+// TestConfigureFileLoggerFallsBackOnOpenError verifies fail-loud behavior: when
+// the log file cannot be opened, the function returns an error (so the caller
+// can warn) AND leaves a working stderr logger rather than silently losing logs.
+func TestConfigureFileLoggerFallsBackOnOpenError(t *testing.T) {
+	dir := t.TempDir()
+	// A path whose parent is a regular file cannot be created as a directory,
+	// forcing MkdirAll to fail deterministically.
+	notADir := filepath.Join(dir, "blocker")
+	if err := os.WriteFile(notADir, []byte("x"), 0o600); err != nil {
+		t.Fatalf("setup: %v", err)
+	}
+	logFile := filepath.Join(notADir, "logs", DaemonLogFileName)
+
+	err := ConfigureFileLogger(logFile, LogFormatJSON)
+	if err == nil {
+		t.Fatal("expected an error when the log file cannot be opened, got nil (silent log loss)")
+	}
+	// Logger must still be usable (pointed at stderr by the fallback). We can't
+	// easily capture stderr here, but emitting must not panic and the global
+	// logger must be set — exercise it to confirm it's wired.
+	zerolog.SetGlobalLevel(zerolog.InfoLevel)
+	LogCtx(context.Background()).Info().Msg("post-fallback")
+}
+
+// TestResolveDaemonLogFilePath verifies the daemon log path resolution: empty
+// falls back to the default logs dir, an explicit dir is honored, and the file
+// name matches what the `roboticus logs` consumer reads.
+func TestResolveDaemonLogFilePath(t *testing.T) {
+	got := ResolveDaemonLogFilePath("/var/roboticus/logs")
+	want := filepath.Join("/var/roboticus/logs", DaemonLogFileName)
+	if got != want {
+		t.Errorf("explicit dir: got %q, want %q", got, want)
+	}
+
+	def := ResolveDaemonLogFilePath("")
+	if filepath.Base(def) != DaemonLogFileName {
+		t.Errorf("empty dir: file name = %q, want %q", filepath.Base(def), DaemonLogFileName)
+	}
+	if !strings.HasSuffix(filepath.Dir(def), filepath.Join(".roboticus", "logs")) {
+		t.Errorf("empty dir did not resolve to default logs dir: %q", def)
 	}
 }
 

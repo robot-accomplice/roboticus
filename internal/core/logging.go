@@ -2,14 +2,22 @@ package core
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/rs/zerolog"
 	"github.com/rs/zerolog/log"
 )
+
+// DaemonLogFileName is the operational log file the daemon writes inside
+// Server.LogDir. The `roboticus logs` command reads *.log files from that same
+// directory, so the producer (this sink) and the consumer (the logs command)
+// agree on one location.
+const DaemonLogFileName = "roboticus.log"
 
 // logging.go centralizes logger construction, level management, and contextual
 // correlation so logging configuration is homogenous: every surface shares ONE
@@ -46,6 +54,47 @@ func ConfigureLogger(out io.Writer, format string) {
 		logger = logger.Output(zerolog.ConsoleWriter{Out: out, TimeFormat: time.RFC3339})
 	}
 	log.Logger = logger
+}
+
+// ResolveDaemonLogFilePath returns the absolute path the daemon should write its
+// operational log to. logDir is the raw Server.LogDir value (which may be empty,
+// or tilde-prefixed). Empty falls back to the same default as DefaultConfig
+// (<dataDir>/logs); a leading ~ is expanded. The file name is DaemonLogFileName,
+// matching what the `roboticus logs` command reads back.
+func ResolveDaemonLogFilePath(logDir string) string {
+	dir := strings.TrimSpace(logDir)
+	if dir == "" {
+		dir = filepath.Join(homeDir(), ".roboticus", "logs")
+	} else {
+		dir = expandTilde(dir)
+	}
+	return filepath.Join(dir, DaemonLogFileName)
+}
+
+// ConfigureFileLogger routes operational logs to a file at logFilePath instead
+// of the terminal. This is the daemon path: the long-running `serve` process
+// must not barf its operational log lines (ERR/WARN/INFO) onto the operator's
+// terminal where they corrupt progress spinners and interactive UIs. The same
+// format selection as ConfigureLogger is honored for the file (LogFormatJSON
+// emits structured JSON; anything else emits the console format).
+//
+// Fail-loud: if the directory or file cannot be created/opened, the logger is
+// left pointing at stderr (via ConfigureLogger) so logs are never silently
+// lost, and the open error is returned for the caller to surface as a single
+// clear warning.
+func ConfigureFileLogger(logFilePath, format string) error {
+	dir := filepath.Dir(logFilePath)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		ConfigureLogger(nil, format)
+		return fmt.Errorf("create log dir %s: %w", dir, err)
+	}
+	f, err := os.OpenFile(logFilePath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	if err != nil {
+		ConfigureLogger(nil, format)
+		return fmt.Errorf("open log file %s: %w", logFilePath, err)
+	}
+	ConfigureLogger(f, format)
+	return nil
 }
 
 // SetLogLevel parses a level name (see ParseLogLevel) and applies it globally.

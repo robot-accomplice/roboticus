@@ -258,7 +258,25 @@ func loadConfig() (core.Config, error) {
 }
 
 func initLogger() {
-	core.ConfigureLogger(nil, resolveLogFormat())
+	format := resolveLogFormat()
+	// Daemon operational logs must NOT land on the operator's terminal: the
+	// long-running `serve` process emits ERR/WARN/INFO lines that corrupt
+	// progress spinners and interactive UIs (an LLM-provider-failure ERR row
+	// stomped a soak progress line). Route them to a file in Server.LogDir
+	// instead; the `roboticus logs` command reads that same directory back.
+	// Interactive CLI commands keep stderr — their intentional output goes
+	// through cmdutil/print helpers, not this logger, and they run quiet
+	// (level=error) anyway.
+	if isDaemonInvocation() {
+		logFile := core.ResolveDaemonLogFilePath(viper.GetString("server.log_dir"))
+		if err := core.ConfigureFileLogger(logFile, format); err != nil {
+			// Fail loud, don't lose logs: ConfigureFileLogger already fell
+			// back to stderr. Tell the operator once, on stderr, why.
+			fmt.Fprintf(os.Stderr, "warning: could not open daemon log file (%v); logging to stderr instead\n", err)
+		}
+	} else {
+		core.ConfigureLogger(nil, format)
+	}
 
 	// Log level priority: ROBOTICUS_LOG_LEVEL env var (any command) > the rule
 	// below. Structured logs are NOT the CLI's output channel — interactive
