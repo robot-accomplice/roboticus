@@ -352,10 +352,35 @@ func TestRunHygiene_CoveragePassesWiredAndReported(t *testing.T) {
 		 VALUES ('kf', 'I''ll', 'uses', 'the ghola tool to fetch a very long chunk of response prose here', 0.75)`); err != nil {
 		t.Fatalf("seed fact: %v", err)
 	}
+	// A recovery-artifact table (GAP 1) with the .recover column signature.
+	if _, err := store.ExecContext(ctx,
+		`CREATE TABLE lost_and_found (rootpgno INTEGER, pgno INTEGER, nfield INTEGER, id INTEGER, c0 TEXT, c1 TEXT, c2 TEXT)`); err != nil {
+		t.Fatalf("seed lost_and_found: %v", err)
+	}
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO lost_and_found (rootpgno, pgno, nfield, id, c0) VALUES (2, 3, 5, 1, 'orphan')`); err != nil {
+		t.Fatalf("seed lost_and_found row: %v", err)
+	}
 
 	rep, err := store.RunHygiene(ctx, 30, time.Now())
 	if err != nil {
 		t.Fatalf("RunHygiene: %v", err)
+	}
+	if rep.RecoveryArtifactTablesDropped < 1 {
+		t.Fatalf("RecoveryArtifactTablesDropped = %d, want >= 1", rep.RecoveryArtifactTablesDropped)
+	}
+	if rep.RecoveryArtifactRowsExported < 1 {
+		t.Fatalf("RecoveryArtifactRowsExported = %d, want >= 1", rep.RecoveryArtifactRowsExported)
+	}
+	// GAP 1 runs AFTER GAP 5 (reconcileSchemaRegistry): the artifact table must be
+	// gone, and (since it was registered then dropped) absent from hippocampus.
+	var lafTable int
+	if err := store.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='lost_and_found'`).Scan(&lafTable); err != nil {
+		t.Fatalf("query lost_and_found after RunHygiene: %v", err)
+	}
+	if lafTable != 0 {
+		t.Fatalf("lost_and_found table count = %d, want 0 (dropped by GAP 1)", lafTable)
 	}
 	if rep.ForeignIdentityResiduePurged < 1 {
 		t.Fatalf("ForeignIdentityResiduePurged = %d, want >= 1", rep.ForeignIdentityResiduePurged)

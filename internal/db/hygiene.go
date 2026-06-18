@@ -62,6 +62,10 @@ type HygieneReport struct {
 	ForeignIdentityResiduePurged int64 `json:"foreign_identity_residue_purged"`
 	MisclassifiedFinancialEvents int64 `json:"misclassified_financial_events"`
 	GarbageKnowledgeFacts        int64 `json:"garbage_knowledge_facts"`
+
+	// Recovery-artifact table cleanup (GAP 1) — `.recover` residue.
+	RecoveryArtifactTablesDropped int64 `json:"recovery_artifact_tables_dropped"`
+	RecoveryArtifactRowsExported  int64 `json:"recovery_artifact_rows_exported"`
 }
 
 // RunHygiene runs the operator-grade memory/state hygiene repairs as a single
@@ -86,6 +90,12 @@ func (s *Store) RunHygiene(ctx context.Context, retentionDays int, now time.Time
 		return r, err
 	}
 	if r.GarbageKnowledgeFacts, err = s.repairGarbageKnowledgeFacts(ctx, retentionDays); err != nil {
+		return r, err
+	}
+	// GAP 1 runs after GAP 5: reconcileSchemaRegistry registers every sqlite_master
+	// table (including `.recover` residue), so this pass must key on the column
+	// signature, then export-first and drop the matched residue tables.
+	if r.RecoveryArtifactTablesDropped, r.RecoveryArtifactRowsExported, err = s.repairRecoveryArtifactTables(ctx, false, now); err != nil {
 		return r, err
 	}
 
