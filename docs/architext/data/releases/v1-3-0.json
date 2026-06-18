@@ -487,6 +487,37 @@
     "evidence": [
      "internal/security; keystore; sandbox config"
     ]
+   },
+   {
+    "id": "telegram-whatsapp-table-codeblock",
+    "title": "Telegram/WhatsApp formatter: wrap Markdown tables in a code block",
+    "kind": "bug-fix",
+    "status": "complete",
+    "summary": "SHIPPED 2026-06-18. Telegram MarkdownV2 / WhatsApp cannot render Markdown tables; both formatters now wrap a detected table block verbatim in a ``` monospace code block (shared detection in formatter_tables.go). RED-first tests + inline-pipe negative guard; channel package green.",
+    "source": "ad-hoc",
+    "priority": "medium",
+    "workstreamId": "v130-contained-fixes",
+    "dependsOn": [],
+    "evidence": [
+     "internal/channel/formatter_telegram.go",
+     "internal/channel/formatter_tables.go"
+    ]
+   },
+   {
+    "id": "roboticus-monolith-session-history-bleed",
+    "title": "Monolithic-session history/recall bleed + assembled-prompt capture gap (Symptom A)",
+    "kind": "bug-fix",
+    "status": "in-progress",
+    "summary": "Answer-fidelity: a stale user line (stale-topic) resurfaces in an unrelated turn from a 709-msg 2-month test-contaminated monolith session (8faa17de). Verbatim recall exonerated; topical recall + raw-history replay are the live hypotheses. PREREQUISITE (Rule-14, fix first): persist a bounded, contention-aware capture of the assembled prompt (today unpersisted: request_messages is a count) so a RED repro is possible. Then live-repro to confirm vector (history vs recall vs role-attribution), then systemic fix = history/topic scoping + session hygiene that segments/ages monoliths for ALL instances (ties mechanic DB/session hygiene). No prod hand-edits; live repro needs the daemon.",
+    "source": "roadmap",
+    "priority": "high",
+    "workstreamId": "v130-mechanic-subsystem",
+    "dependsOn": [],
+    "evidence": [
+     "~/.roboticus/state.db 8faa17de (read-only)",
+     "internal/pipeline/pipeline_stages_inference_helpers.go:58",
+     "internal/pipeline/turn_diagnostics.go"
+    ]
    }
   ],
   "stretch": [],
@@ -532,7 +563,8 @@
    "progress": 100,
    "itemIds": [
     "per-turn-retry-cost-ceiling",
-    "verifier-evidence-recovery-totof-collapse"
+    "verifier-evidence-recovery-totof-collapse",
+    "telegram-whatsapp-table-codeblock"
    ],
    "evidence": []
   },
@@ -653,7 +685,8 @@
     "mechanic-workspace-repairer",
     "mechanic-config-repairer",
     "mechanic-plugins-skills-repairer",
-    "mechanic-security-repairer"
+    "mechanic-security-repairer",
+    "roboticus-monolith-session-history-bleed"
    ],
    "evidence": [
     "internal/db/hygiene.go RunHygiene (proof model)",
