@@ -645,7 +645,7 @@
     "id": "windows-model-resolution-persistence",
     "title": "Model config won't persist / removed model reappears / fallback to unconfigured model",
     "kind": "bug-fix",
-    "status": "planned",
+    "status": "in-progress",
     "summary": "Primary model won't persist; removed model reappears as first; fallback routes to an unconfigured model that errors to screen. Likely downstream of the config-save deadlock (verify after that fix); if an independent defect remains, fix model persistence + ensure fallback only selects configured models.",
     "source": "ad-hoc",
     "priority": "high",
@@ -655,7 +655,8 @@
     ],
     "evidence": [
      "operator 2026-06-18 Windows",
-     "2026-06-18: the fallback-barf portion fixed (presentRunnerError clean message). The persistence portion (primary wont save / removed model reappears) is downstream of config-ceiling-schema-incoherency-and-repair (config saves now validate after the ceiling self-heal) — needs operator Windows re-test to confirm; if an independent persistence/resolution defect remains, fix the write path + ensure fallback only selects configured models."
+     "2026-06-18: the fallback-barf portion fixed (presentRunnerError clean message). The persistence portion (primary wont save / removed model reappears) is downstream of config-ceiling-schema-incoherency-and-repair (config saves now validate after the ceiling self-heal) — needs operator Windows re-test to confirm; if an independent persistence/resolution defect remains, fix the write path + ensure fallback only selects configured models.",
+     "CODE-HARDENED 2026-06-18 (Windows re-test deferred to post-release per operator, so closed from code/recorded-state): (1) barf fixed (presentRunnerError clean message); (2) the FANOUT-to-unconfigured mechanism removed — routing now only attempts CONFIGURED routes (3 blind all-provider fanouts removed in service_complete/service_stream); no configured route -> clean classified no-model-configured error; (3) primary-wont-persist / removed-model-reappears are downstream of the config-save deadlock now fixed (config saves validate again). Unit-proven; Windows scenario confirmed post-release."
     ]
    },
    {
@@ -728,7 +729,8 @@
      "api/dashboard_spa.html:8774 (C4 ceiling help), :8519/:8775 (authority)",
      "internal/llm/profile_select.go (C2 reason codes), internal/llm/model_policy.go:96,108 (C3 source)",
      "internal/llm/client_formats_unmarshal.go (B3 finish reasons)",
-     "LARGELY DONE 2026-06-18: C2/C3 model-policy reason_code/source single-sourced; C4 dashboard help corrected; B3 finish-reason canonical normalization; L1/L2/L4/L5 + models.policy.state + routing.mode single-sourced; yield narrowed to implemented. FORCING FUNCTIONS added: configstate enum-coherency test (schema<->validator<->canonical) + DB-CHECK mirror test + serializer<->endpoint provider-matrix test (would have caught the ollama bug). REMAINING: mechanic durable config write-back; the static-HTML->config-schema-endpoint dynamic wiring (durable C4); L6 fully (yield multi-protocol roadmapped)."
+     "LARGELY DONE 2026-06-18: C2/C3 model-policy reason_code/source single-sourced; C4 dashboard help corrected; B3 finish-reason canonical normalization; L1/L2/L4/L5 + models.policy.state + routing.mode single-sourced; yield narrowed to implemented. FORCING FUNCTIONS added: configstate enum-coherency test (schema<->validator<->canonical) + DB-CHECK mirror test + serializer<->endpoint provider-matrix test (would have caught the ollama bug). REMAINING: mechanic durable config write-back; the static-HTML->config-schema-endpoint dynamic wiring (durable C4); L6 fully (yield multi-protocol roadmapped).",
+     "SERIALIZER<->ENDPOINT GENERALIZED 2026-06-18: ValidAPIFormats() single source + serializerKindForFormat + format_dispatch_coherency_test asserting every format marshals to the endpoint it routes to (the marshal-dispatch coherency, beyond tool messages); matrix/normalization tests now iterate the single source."
     ]
    }
   ],
