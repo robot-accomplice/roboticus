@@ -183,9 +183,15 @@ type MaintenanceLoopTask struct {
 	// count + short summary the operator can act on by running
 	// `roboticus mechanic config-repair`. Returns "" when nothing is available.
 	ConfigRepairsReport func(ctx context.Context) string
-	lastBackup          time.Time
-	lastIntegrity       time.Time
-	lastHygiene         time.Time
+	// WorkspaceDetritusReport reports how many unambiguous workspace-detritus
+	// files the mechanic could quarantine. It is REPORT-ONLY by the same
+	// prompt-first contract: the workspace domain MOVES the operator's files, so
+	// the heartbeat must never act — this hook only surfaces a count the operator
+	// can act on by running `roboticus mechanic workspace`. Returns "" when none.
+	WorkspaceDetritusReport func(ctx context.Context) string
+	lastBackup              time.Time
+	lastIntegrity           time.Time
+	lastHygiene             time.Time
 }
 
 func (t *MaintenanceLoopTask) shouldRunHygiene() bool {
@@ -236,6 +242,16 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 		}
 	}
 
+	// Report-only workspace-detritus surfacing: prompt-first means the heartbeat
+	// never moves the operator's files, so this only tells the operator detritus
+	// is available to quarantine via `roboticus mechanic workspace`.
+	var workspaceDetritusMsg string
+	if t.WorkspaceDetritusReport != nil {
+		if summary := t.WorkspaceDetritusReport(ctx); summary != "" {
+			workspaceDetritusMsg = " workspace_detritus_available=" + summary
+		}
+	}
+
 	var integrityMsg string
 	if t.Database != nil && t.shouldRunIntegrity() {
 		t.lastIntegrity = time.Now()
@@ -275,7 +291,7 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 
 	return TaskResult{
 		Success: true,
-		Message: fmt.Sprintf("leases_cleared=%d%s%s%s%s", leases, hygieneMsg, configRepairMsg, integrityMsg, backupMsg),
+		Message: fmt.Sprintf("leases_cleared=%d%s%s%s%s%s", leases, hygieneMsg, configRepairMsg, workspaceDetritusMsg, integrityMsg, backupMsg),
 	}
 }
 

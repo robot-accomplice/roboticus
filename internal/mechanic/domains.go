@@ -13,8 +13,9 @@ import (
 // Options.Domains filter, the report, and every caller. Centralized so the CLI,
 // heartbeat, and agent tool cannot drift on a literal.
 const (
-	DomainDatabase = "database"
-	DomainConfig   = "config"
+	DomainDatabase  = "database"
+	DomainConfig    = "config"
+	DomainWorkspace = "workspace"
 )
 
 // databaseDomain is the TierAutoApply repair domain wrapping the existing

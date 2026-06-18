@@ -118,6 +118,9 @@ type Deps struct {
 	Store                   *db.Store
 	ConfigPath              string
 	QuarantineRetentionDays int
+	// WorkspaceRoot is the agent's working directory (c.Agent.Workspace, already
+	// tilde-expanded). When set, the propose-only workspace domain is enabled.
+	WorkspaceRoot string
 }
 
 // Options configures one RunMechanic pass.

@@ -151,6 +151,10 @@ func (d *Daemon) newMaintenanceHeartbeat() (*schedule.HeartbeatDaemon, schedule.
 		// mechanic could heal, WITHOUT auto-rewriting (prompt-first). The operator
 		// runs `roboticus mechanic config-repair` to apply the proposal.
 		ConfigRepairsReport: d.reportConfigRepairsAvailable,
+		// Report-only: surface that the agent workspace holds unambiguous
+		// detritus the mechanic could quarantine, WITHOUT moving anything
+		// (prompt-first). The operator runs `roboticus mechanic workspace`.
+		WorkspaceDetritusReport: d.reportWorkspaceDetritusAvailable,
 	}
 	interval := d.maintenanceHeartbeatInterval()
 	daemon := schedule.NewHeartbeatDaemon(interval, []schedule.HeartbeatTask{task})
@@ -222,6 +226,47 @@ func (d *Daemon) reportConfigRepairsAvailable(ctx context.Context) string {
 		Str("path", d.configPath).
 		Msg("config_repair: invalid persisted config values found; run `roboticus mechanic config-repair` to heal (prompt-first; heartbeat does not auto-rewrite)")
 	return fmt.Sprintf("%d (%s)", len(repairs), strings.Join(fields, ","))
+}
+
+// reportWorkspaceDetritusAvailable runs the propose-only workspace domain against
+// the daemon's effective agent workspace and returns a short count summary when
+// unambiguous mechanical detritus is present. It is REPORT-ONLY: prompt-first
+// forbids the heartbeat from MOVING the operator's files, so this never mutates —
+// it logs a nudge and returns a count for the maintenance task message. The
+// risk-tiered choke point in RunMechanic (Apply=false) is what guarantees the
+// propose-tier workspace domain is not applied here. An empty workspace path
+// (embedded/test boot) or a clean workspace returns "".
+func (d *Daemon) reportWorkspaceDetritusAvailable(ctx context.Context) string {
+	root := strings.TrimSpace(d.cfg.Agent.Workspace)
+	if root == "" {
+		return ""
+	}
+	rep, err := mechanic.RunMechanic(ctx, mechanic.Deps{WorkspaceRoot: root}, mechanic.Options{
+		Domains: []string{mechanic.DomainWorkspace},
+		Apply:   false,
+	})
+	if err != nil {
+		log.Warn().Err(err).Str("workspace", root).Msg("workspace_tidy: heartbeat detection failed")
+		return ""
+	}
+	if errs := rep.Errors(); len(errs) > 0 {
+		log.Warn().Err(errs[0]).Str("workspace", root).Msg("workspace_tidy: heartbeat detection failed")
+		return ""
+	}
+	var count int
+	for _, dom := range rep.Domains {
+		if dom.Domain == mechanic.DomainWorkspace {
+			count = len(dom.Proposed)
+		}
+	}
+	if count == 0 {
+		return ""
+	}
+	log.Warn().
+		Int("count", count).
+		Str("workspace", root).
+		Msg("workspace_tidy: unambiguous detritus found; run `roboticus mechanic workspace` to quarantine (prompt-first; heartbeat does not move files)")
+	return fmt.Sprintf("%d", count)
 }
 
 func (d *Daemon) runMaintenanceHeartbeat(ctx context.Context) {

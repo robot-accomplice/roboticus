@@ -62,6 +62,9 @@ func selectDomains(deps Deps, filter []string) []DomainRepairer {
 	if deps.ConfigPath != "" {
 		all = append(all, configDomain{path: deps.ConfigPath})
 	}
+	if deps.WorkspaceRoot != "" {
+		all = append(all, workspaceDomain{root: deps.WorkspaceRoot})
+	}
 
 	if len(filter) == 0 {
 		return all
