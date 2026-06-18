@@ -253,27 +253,25 @@ func (c *Config) validateRouting() error {
 	return nil
 }
 
-// validateSecurityCeiling checks the threat_caution_ceiling is below Creator authority.
+// validateSecurityCeiling checks the threat_caution_ceiling names a known
+// authority strictly below the top (Operator) authority. The settable values
+// come from the single source ValidThreatCautionCeilings(); the top authority
+// (Operator and its legacy alias Creator) is a recognized name but rejected
+// because a ceiling cannot cap at the top.
 func (c *Config) validateSecurityCeiling() error {
-	if c.Security.ThreatCautionCeiling == "" {
+	v := c.Security.ThreatCautionCeiling
+	if v == "" {
 		return nil
 	}
-	validCeilings := map[string]int{
-		"Safe":      0,
-		"Caution":   1,
-		"Dangerous": 2,
-		"External":  3,
-		"Creator":   4,
+	level, known := threatCeilingAuthority[v]
+	if !known {
+		return fmt.Errorf("%w: security.threat_caution_ceiling must be one of %s; got %q",
+			ErrConfig, strings.Join(ValidThreatCautionCeilings(), ", "), v)
 	}
-	level, ok := validCeilings[c.Security.ThreatCautionCeiling]
-	if !ok {
-		return fmt.Errorf("%w: security.threat_caution_ceiling must be one of Safe, Caution, Dangerous, External, Creator; got %q",
-			ErrConfig, c.Security.ThreatCautionCeiling)
+	if level >= AuthorityOperator {
+		return fmt.Errorf("%w: security.threat_caution_ceiling %q must be below Operator authority; valid values: %s",
+			ErrConfig, v, strings.Join(ValidThreatCautionCeilings(), ", "))
 	}
-	if level >= validCeilings["Creator"] {
-		return fmt.Errorf("%w: security.threat_caution_ceiling must be below Creator authority", ErrConfig)
-	}
-	_ = level
 	return nil
 }
 

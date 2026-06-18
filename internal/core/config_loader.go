@@ -71,6 +71,12 @@ func LoadConfigFromFile(path string) (Config, error) {
 	if cfg.Memory.WorkingBudgetPct != 0 {
 		cfg.Memory.WorkingBudget = cfg.Memory.WorkingBudgetPct
 	}
+	// Self-heal a bricked security.threat_caution_ceiling in-memory: an existing
+	// TOML carrying a stale-schema value (e.g. the UI-offered "medium") would
+	// otherwise fail Validate() forever, blocking every config save. Healing here
+	// (the single load entrypoint) unbricks the daemon on next start without the
+	// operator hand-editing TOML; the heal logs loudly what it changed.
+	cfg.healThreatCautionCeiling()
 	cfg.NormalizePaths()
 	return cfg, nil
 }

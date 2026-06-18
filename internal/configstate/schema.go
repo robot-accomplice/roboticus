@@ -41,16 +41,20 @@ var immutableSections = map[string]bool{
 
 // knownEnums maps dotted field paths to valid enum values.
 var knownEnums = map[string][]string{
-	"agent.log_level":                 {"trace", "debug", "info", "warn", "error"},
-	"agent.composition_policy":        {"propose", "sequential", "parallel", "adaptive"},
-	"agent.skill_creation_rigor":      {"generate", "validate", "full"},
-	"agent.output_validation_policy":  {"strict", "sample", "off"},
-	"agency.agency_level":             {"disabled", "conservative", "balanced", "proactive", "aggressive"},
-	"agency.autonomy_level":           {"always_ask", "ask_for_writes", "ask_for_sensitive_actions", "ask_only_on_policy_escalation", "never_ask_not_recommended"},
-	"agency.notification_policy":      {"summary_only", "every_action", "silent_audit"},
-	"models.routing.mode":             {"primary", "fallback", "auto", "routed", "metascore"},
-	"session.scope_mode":              {"agent", "peer", "group"},
-	"security.threat_caution_ceiling": {"low", "medium", "high", "critical"},
+	"agent.log_level":                {"trace", "debug", "info", "warn", "error"},
+	"agent.composition_policy":       {"propose", "sequential", "parallel", "adaptive"},
+	"agent.skill_creation_rigor":     {"generate", "validate", "full"},
+	"agent.output_validation_policy": {"strict", "sample", "off"},
+	"agency.agency_level":            {"disabled", "conservative", "balanced", "proactive", "aggressive"},
+	"agency.autonomy_level":          {"always_ask", "ask_for_writes", "ask_for_sensitive_actions", "ask_only_on_policy_escalation", "never_ask_not_recommended"},
+	"agency.notification_policy":     {"summary_only", "every_action", "silent_audit"},
+	"models.routing.mode":            {"primary", "fallback", "auto", "routed", "metascore"},
+	"session.scope_mode":             {"agent", "peer", "group"},
+	// Settable threat_caution_ceiling values come from core's single source so
+	// the UI can never offer a value core's validator rejects (the dual-schema
+	// brick this replaced: the UI used to offer low/medium/high/critical while
+	// core accepted authority names). Coherency enforced by a configstate test.
+	"security.threat_caution_ceiling": core.ValidThreatCautionCeilings(),
 	// "Operator" is the canonical top human-authority value. "Creator" is
 	// retained as a backward-compat alias for existing roboticus.toml files
 	// written before the Creator->Operator rename; do not remove it.
