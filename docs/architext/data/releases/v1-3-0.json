@@ -407,7 +407,7 @@
     "id": "mechanic-db-hygiene-coverage-gaps",
     "title": "Mechanic DB hygiene: 5 coverage gaps + 3 recurring sources (registry, recovery tables, pg residue, misclassified financial, garbage knowledge_facts)",
     "kind": "bug-fix",
-    "status": "planned",
+    "status": "in-progress",
     "summary": "DATABASE domain (the proof model; absorbs the prior coverage-gap statement). 5 gaps RunHygiene misses (origin: test/coding-exercise sessions run against prod + migration from prior Postgres 'mentat'). SEQUENCING 5->1->2,3,4. GAP 5 (DO FIRST, trust anchor): reconcileSchemaRegistry — ~21 real tables absent from the hippocampus registry (agency_decisions, turn_diagnostics*, wallet_balances, x402_payments, mechanic_quarantine, lost_and_found...); cached row_count wrong (episodic_memory says 2533 vs actual 10218); register every sqlite_master table missing (mark system-owned), refresh all counts, flag neither-system-nor-agent-owned tables for gap-1. GAP 1: repairRecoveryArtifactTables — lost_and_found/_0/_1 (~4.5MB/8400 rows) match the `sqlite3 .recover` signature (rootpgno,pgno,nfield,id,c0..c25) from the Apr/May 2026 corruption recovery; EXPORT-to-quarantine-artifact then DROP; DDL = NEW risk class -> gate behind SIGNATURE match (not 'unregistered'), export-first, dry-run/report mode; NEVER drop legit-unregistered tables (gap-5 registers those first). GAP 2: purgeForeignIdentityResidue — 26 dead 'pg:*' identity keys from the prior Postgres (16 'pg:schema:*' describing tables that DON'T EXIST: memories, audit_findings, exploit_patterns...; one says 'check this first on session start'; a 'Test User'; stale 'pg:kv:financial_status'); HIGH/answer-fidelity (instructs the agent it has tables/data it doesn't — active hallucination source, same family as basalt-orchid); quarantine-then-delete, confirm no live reader of 'pg:*'. GAP 3: repairMisclassifiedFinancialMemories — 45 ACTIVE episodic rows classification='financial_event' with non-financial content (coding answers, capability blurbs, guard-rejection notes); detect missing financial markers, quarantine/re-tag (don't silently delete); SOURCE FIX REQUIRED: fix the memory classifier that mislabels financial_event (not just mop-up). GAP 4: repairLowQualityKnowledgeFacts — all 38 knowledge_facts are fragment triples (truncated subjects, relation almost always 'uses', chunked objects, default 0.75 confidence) from coding-exercise extraction; detect/quarantine fragment/default/dangling-source triples; SOURCE FIX REQUIRED: tighten the knowledge-fact extractor (require entity-shaped subjects / raise confidence bar). Plus 3 RECURRING SOURCES: entity-extraction validation, session-deletion referential integrity, task idempotency/lifecycle. CROSS-CUTTING: quarantine-first (extend normalizeMechanicQuarantineTable allowlist for new targets), typed HygieneReport counters, RED-first test per pass (seed real artifact shape, assert it removes ONLY it), idempotent + bounded + SHORT write tx (contended; corrupted once under long writes), dry-run for the DDL pass. GUARDRAIL (2026-06-18 lesson): match artifact SIGNATURES not NAMES — the basalt-orchid cleanup over-matched the persona name 'Duncan' (an operator persona) and had to be narrowed to the fixture PAYLOAD; never touch operator/agent persona memory, real unregistered tables (register never drop), or old-but-valid memory. Rule-14: each pass records what/why to hygiene_log.",
     "source": "roadmap",
     "priority": "high",
@@ -417,7 +417,8 @@
      "internal/db/hygiene.go:44,62",
      "internal/db/hygiene_test.go (pass-test style)",
      "internal/db/mechanic_quarantine.go (QuarantineRows, normalizeMechanicQuarantineTable)",
-     "prod state.db 2026-06-18 audit: lost_and_found*, pg:* identity keys, 45 misclassified financial_event, 38 fragment knowledge_facts"
+     "prod state.db 2026-06-18 audit: lost_and_found*, pg:* identity keys, 45 misclassified financial_event, 38 fragment knowledge_facts",
+     "LANDED 2026-06-18: gaps 5/2/3/4 + source fixes (3B classifier gate, 4B extractor gate) in internal/db/hygiene_coverage.go + RunHygiene wiring; 7 RED-first tests green. REMAINING: gap 1 (recovery-artifact-table DDL drop, export-first + dry-run) + 3 recurring sources (entity-extraction validation, session-deletion referential integrity, task idempotency)."
     ]
    },
    {
@@ -644,7 +645,7 @@
    "status": "planned",
    "posture": "on-track",
    "summary": "Charter (operator 2026-06-18): the mechanic is the single deterministic, framework-native plane for ALL maintenance/repair across 6 domains, modeled on RunHygiene (pure Go on the maintenance heartbeat, no LLM, no authority negotiation, idempotent, unrefusable). SUPERSEDES the subagent-delegation framing. Largest workstream; sequenced DATABASE -> mechanic shell/MaintenanceReport/safety -> WORKSPACE -> CONFIG -> SKILLS/PLUGINS -> SECURITY.",
-   "progress": 0,
+   "progress": 10,
    "itemIds": [
     "mechanic-framework-native-charter",
     "mechanic-db-hygiene-coverage-gaps",
