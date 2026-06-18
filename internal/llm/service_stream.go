@@ -23,16 +23,18 @@ func (s *Service) buildStreamChain(req *Request) []providerModel {
 	if sModel != "" {
 		streamPrimaryModel = sModel
 		streamChain = append(streamChain, providerModel{sProv, sModel})
+	} else if _, ok := s.providers[sProv]; ok {
+		streamPrimaryModel = sProv
+		streamChain = append(streamChain, providerModel{sProv, sProv})
+	} else if s.primary != "" {
+		// Bare model name — route it through the configured primary provider.
+		streamPrimaryModel = req.Model
+		streamChain = append(streamChain, providerModel{s.primary, streamPrimaryModel})
 	} else {
-		if _, ok := s.providers[sProv]; ok {
-			streamPrimaryModel = sProv
-			streamChain = append(streamChain, providerModel{sProv, sProv})
-		} else {
-			streamPrimaryModel = req.Model
-			for name := range s.providers {
-				streamChain = append(streamChain, providerModel{name, streamPrimaryModel})
-			}
-		}
+		// No configured route for this bare model: leave the chain empty (no
+		// blind fanout across all registered providers). Stream returns a clean
+		// no-providers-available error.
+		streamPrimaryModel = req.Model
 	}
 	return s.appendFallbackChain(req, streamChain, streamPrimaryModel)
 }

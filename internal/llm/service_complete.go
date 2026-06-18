@@ -44,13 +44,16 @@ func (s *Service) SetPaymentHandler(h PaymentHandler) {
 // interactive surface. Each entry pairs a provider with the exact model name to
 // send it.
 //
-// Matching Rust behavior: primary and fallbacks are expected in "provider/model"
-// format (e.g. "openai/gpt-4o"). A bare name (no slash) is handled gracefully: a
-// known provider name is used with the current model; otherwise it's treated as
-// a bare model name and tried on all registered providers. NoEscalate requests
-// (benchmarks / direct measurement) collapse to the single requested route and
-// never fan out; the only error returned is when such an explicit model has no
-// available route.
+// Primary and fallbacks are expected in "provider/model" format (e.g.
+// "openai/gpt-4o"). A bare name (no slash) is handled gracefully: a known
+// provider name is used with the current model; otherwise it's treated as a
+// bare model name and routed through the configured primary provider. If no
+// configured route resolves the chain is left empty (configured routes only —
+// never a blind fanout across all registered providers), and
+// completeWithFallback returns a clean, classified no-model-configured error.
+// NoEscalate requests (benchmarks / direct measurement) collapse to the single
+// requested route and never fan out; the only error returned is when such an
+// explicit model has no available route.
 func (s *Service) buildProviderChain(req *Request) ([]providerModel, error) {
 	var chain []providerModel
 	var primaryModel string
@@ -70,13 +73,14 @@ func (s *Service) buildProviderChain(req *Request) ([]providerModel, error) {
 		primaryModel = req.Model
 		chain = append(chain, providerModel{s.primary, primaryModel})
 	} else {
-		// No configured primary — last-resort fanout across providers.
+		// No configured primary and the bare name is not a known provider:
+		// there is NO configured route for this model. Leave the chain empty
+		// and let completeWithFallback return a clean, classified
+		// no-model-configured error. We must NOT fan out across all registered
+		// providers — attempting an unconfigured model on a provider the
+		// operator never configured for it mostly errors and surfaces as a raw
+		// barf ("fall back to a model that is not configured").
 		primaryModel = req.Model
-		if !req.NoEscalate {
-			for name := range s.providers {
-				chain = append(chain, providerModel{name, primaryModel})
-			}
-		}
 	}
 
 	// NoEscalate must never fan out across providers or silently test fallbacks:
@@ -90,16 +94,18 @@ func (s *Service) buildProviderChain(req *Request) ([]providerModel, error) {
 		return chain[:1], nil
 	}
 
-	// Escalating requests append the configured fallback chain, filter for the
-	// interactive surface, and fan out if still empty.
+	// Escalating requests append the configured fallback chain and filter for
+	// the interactive surface. If no configured route resolves the chain stays
+	// empty (no blind fanout) and completeWithFallback classifies it.
 	return s.appendFallbackChain(req, chain, primaryModel), nil
 }
 
 // appendFallbackChain appends the configured fallback routes (deduplicated)
-// to an already-seeded primary chain, applies the interactive-latency filter,
-// and falls back to a fanout across all providers if the result is empty. It is
+// to an already-seeded primary chain and applies the interactive-latency
+// filter. If no configured route resolves it returns an empty chain rather than
+// fanning out across all registered providers (configured routes only). It is
 // the cascade tail shared by buildProviderChain (escalating path) and
-// buildStreamChain. Behavior-preserving extraction of the duplicated logic.
+// buildStreamChain.
 func (s *Service) appendFallbackChain(req *Request, chain []providerModel, primaryModel string) []providerModel {
 	for _, fb := range s.fallbacks {
 		fbProvider, fbModel := splitModelSpec(fb)
@@ -125,13 +131,10 @@ func (s *Service) appendFallbackChain(req *Request, chain []providerModel, prima
 	}
 	chain = s.filterInteractiveFallbackChain(req, chain)
 
-	// If chain is still empty, try all providers with the original model name.
-	if len(chain) == 0 {
-		for name := range s.providers {
-			chain = append(chain, providerModel{name, req.Model})
-		}
-	}
-
+	// An empty chain here means no configured route resolved. Leave it empty —
+	// completeWithFallback returns a clean, classified no-model-configured
+	// error. We deliberately do NOT fan out across all registered providers:
+	// that attempts unconfigured (model, provider) pairs that mostly error.
 	return chain
 }
 
