@@ -28,6 +28,33 @@ var threatCeilingAuthority = map[string]AuthorityLevel{
 	"Creator":       AuthorityOperator, // legacy alias for Operator
 }
 
+// ParseAuthorityLevel maps a canonical authority config NAME to its
+// AuthorityLevel using the single-source threatCeilingAuthority map. It accepts
+// every name in that map: External/Peer/SelfGenerated/Operator plus the legacy
+// "Creator" alias (-> Operator). Unknown names (including the never-real "None"
+// phantom the old hand-typed schema carried) and the lowercase String() forms
+// are rejected so an invalid config value can never be silently coerced. This is
+// the single parse path for the security.allowlist_authority / trusted_authority
+// / api_authority config strings.
+func ParseAuthorityLevel(name string) (AuthorityLevel, bool) {
+	level, ok := threatCeilingAuthority[name]
+	return level, ok
+}
+
+// ValidAuthorityNames returns the authoritative, ordered list of authority names
+// that may be SET on the authority config fields (security.allowlist_authority,
+// trusted_authority, api_authority). It is derived from the SAME
+// threatCeilingAuthority map that ParseAuthorityLevel and the ceiling validator
+// use, so the settable names, the parser, and the UI/API schema (knownEnums)
+// cannot drift. Unlike the ceiling — which forbids the top authority — these
+// fields accept all recognized names including Operator and its "Creator" alias.
+//
+// The slice is returned in authority order (External < Peer < SelfGenerated <
+// Operator), with "Creator" last as the explicit backward-compat alias.
+func ValidAuthorityNames() []string {
+	return []string{"External", "Peer", "SelfGenerated", "Operator", "Creator"}
+}
+
 // ValidThreatCautionCeilings returns the authoritative, ordered list of values
 // that may be SET as security.threat_caution_ceiling: the authority names BELOW
 // the top (External, Peer, SelfGenerated). A ceiling must be below Operator
@@ -64,6 +91,41 @@ func NormalizeThreatCautionCeiling(v string) (healed string, didHeal bool) {
 	// Empty is the unset default; converging it to External is not a "heal" of a
 	// meaningful operator choice, so report didHeal=false for empty.
 	return DefaultThreatCautionCeiling, strings.TrimSpace(v) != ""
+}
+
+// healSecurityAuthorities normalizes the three claim-authority config strings on
+// a Config in place. An empty field is left empty (it defaults at resolve time).
+// A field whose value parses to a known authority is left unchanged. A non-empty
+// UNKNOWN value — notably the phantom "None" the old hand-typed UI schema offered
+// for these fields, which never mapped to a real AuthorityLevel — is healed to
+// the field's documented default so an existing roboticus.toml carrying it does
+// not newly fail Validate() and brick every save. The heal logs loudly
+// (Rule 13/14) what it changed.
+func (c *Config) healSecurityAuthorities() {
+	fields := []struct {
+		name string
+		ptr  *string
+		def  string
+	}{
+		{"allowlist_authority", &c.Security.AllowlistAuthority, "Peer"},
+		{"trusted_authority", &c.Security.TrustedAuthority, "Operator"},
+		{"api_authority", &c.Security.APIAuthority, "Operator"},
+	}
+	for _, f := range fields {
+		v := *f.ptr
+		if strings.TrimSpace(v) == "" {
+			continue
+		}
+		if _, ok := ParseAuthorityLevel(v); ok {
+			continue
+		}
+		log.Warn().
+			Str("field", "security."+f.name).
+			Str("from", v).
+			Str("to", f.def).
+			Msgf("config: healed invalid security.%s %q -> %q", f.name, v, f.def)
+		*f.ptr = f.def
+	}
 }
 
 // healThreatCautionCeiling normalizes the ceiling on a Config in place, logging

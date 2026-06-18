@@ -16,7 +16,7 @@ func TestResolveSecurityClaim_OperatorIdentity_YieldsOperator(t *testing.T) {
 		SenderInAllowlist: true, AllowlistConfigured: true,
 		OperatorSenderIDs: []string{"8086033392"},
 	}
-	got := ResolveSecurityClaim(AuthorityChannel, claim)
+	got := ResolveSecurityClaim(AuthorityChannel, claim, core.DefaultClaimSecurityConfig())
 	if got.Authority != core.AuthorityOperator {
 		t.Fatalf("operator identity should resolve to Operator, got %v", got.Authority)
 	}
@@ -30,7 +30,7 @@ func TestResolveSecurityClaim_NonOperatorPeer_StaysPeer(t *testing.T) {
 		SenderInAllowlist: true, AllowlistConfigured: true,
 		OperatorSenderIDs: []string{"8086033392"},
 	}
-	got := ResolveSecurityClaim(AuthorityChannel, claim)
+	got := ResolveSecurityClaim(AuthorityChannel, claim, core.DefaultClaimSecurityConfig())
 	if got.Authority != core.AuthorityPeer {
 		t.Fatalf("non-operator allowlisted peer should stay Peer, got %v", got.Authority)
 	}

@@ -294,9 +294,7 @@ func (c Config) ResolveBudget() int {
 	return defaults[tier]
 }
 
-func ResolveSecurityClaim(mode AuthorityMode, claim *ChannelClaimContext) core.SecurityClaim {
-	sec := core.DefaultClaimSecurityConfig()
-
+func ResolveSecurityClaim(mode AuthorityMode, claim *ChannelClaimContext, sec core.ClaimSecurityConfig) core.SecurityClaim {
 	switch mode {
 	case AuthorityAPIKey:
 		return core.ResolveAPIClaim(false, "api", sec)
@@ -335,7 +333,9 @@ func ResolveSecurityClaim(mode AuthorityMode, claim *ChannelClaimContext) core.S
 }
 
 // ResolveAuthority maps AuthorityMode to an AuthorityLevel.
-// Convenience wrapper over ResolveSecurityClaim for callers that only need the level.
+// Convenience wrapper over ResolveSecurityClaim for callers that only need the
+// level. It uses the default claim security config; production turns resolve
+// through the pipeline with the config-derived levels (see stageAuthority).
 func ResolveAuthority(mode AuthorityMode, claim *ChannelClaimContext) core.AuthorityLevel {
-	return ResolveSecurityClaim(mode, claim).Authority
+	return ResolveSecurityClaim(mode, claim, core.DefaultClaimSecurityConfig()).Authority
 }

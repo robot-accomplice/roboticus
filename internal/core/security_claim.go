@@ -109,6 +109,35 @@ func DefaultClaimSecurityConfig() ClaimSecurityConfig {
 	}
 }
 
+// ClaimSecurityConfigFromConfig builds the runtime ClaimSecurityConfig that the
+// claim resolvers consume from the operator's SecurityConfig strings
+// (security.allowlist_authority / trusted_authority / api_authority). It starts
+// from DefaultClaimSecurityConfig() and overrides each authority level only when
+// the corresponding config string is set and parses to a known authority name;
+// an empty or (validation having already rejected unknown values) absent field
+// keeps today's hardcoded default, so behavior is preserved when unconfigured.
+//
+// This is the wiring that makes the three config knobs actually govern runtime
+// authority instead of being stored-but-inert. The threat-caution ceiling and
+// the operator-identity authority are not exposed as their own config strings
+// here and retain their defaults.
+func ClaimSecurityConfigFromConfig(cfg *Config) ClaimSecurityConfig {
+	sec := DefaultClaimSecurityConfig()
+	if cfg == nil {
+		return sec
+	}
+	if level, ok := ParseAuthorityLevel(cfg.Security.AllowlistAuthority); ok {
+		sec.AllowlistAuthority = level
+	}
+	if level, ok := ParseAuthorityLevel(cfg.Security.TrustedAuthority); ok {
+		sec.TrustedAuthority = level
+	}
+	if level, ok := ParseAuthorityLevel(cfg.Security.APIAuthority); ok {
+		sec.APIAuthority = level
+	}
+	return sec
+}
+
 // ResolveChannelClaim resolves a SecurityClaim for a channel-originated message.
 // This is the single authority resolution path for Telegram, Discord, WhatsApp,
 // Signal, and Email messages.

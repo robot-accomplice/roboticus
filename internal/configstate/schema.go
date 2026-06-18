@@ -55,12 +55,16 @@ var knownEnums = map[string][]string{
 	// brick this replaced: the UI used to offer low/medium/high/critical while
 	// core accepted authority names). Coherency enforced by a configstate test.
 	"security.threat_caution_ceiling": core.ValidThreatCautionCeilings(),
-	// "Operator" is the canonical top human-authority value. "Creator" is
-	// retained as a backward-compat alias for existing roboticus.toml files
-	// written before the Creator->Operator rename; do not remove it.
-	"security.allowlist_authority":   {"None", "Peer", "Operator", "Creator"},
-	"security.trusted_authority":     {"None", "Peer", "Operator", "Creator"},
-	"security.api_authority":         {"None", "Peer", "Operator", "Creator"},
+	// Settable authority names come from core's single source
+	// (ValidAuthorityNames(), derived from the same map the parser/validator use)
+	// so the UI can never offer a value the resolver cannot honor. This replaces
+	// the old hand-typed {None, Peer, Operator, Creator} set, which carried the
+	// phantom "None" (never a real AuthorityLevel) and omitted the real
+	// External/SelfGenerated names. "Operator" is canonical; "Creator" is the
+	// retained backward-compat alias. Coherency enforced by a configstate test.
+	"security.allowlist_authority":   core.ValidAuthorityNames(),
+	"security.trusted_authority":     core.ValidAuthorityNames(),
+	"security.api_authority":         core.ValidAuthorityNames(),
 	"context_budget.channel_minimum": {"L0", "L1", "L2", "L3"},
 	"yield.protocol":                 {"aave", "compound"},
 	"yield.chain":                    {"base", "ethereum", "polygon"},

@@ -18,7 +18,7 @@ import (
 
 func (p *Pipeline) stageAuthority(_ context.Context, pc *pipelineContext) {
 	pc.tr.BeginSpan("authority_resolution")
-	pc.secClaim = ResolveSecurityClaim(pc.cfg.AuthorityMode, pc.input.Claim)
+	pc.secClaim = ResolveSecurityClaim(pc.cfg.AuthorityMode, pc.input.Claim, p.securityClaimCfg)
 	if pc.threatCaution && pc.secClaim.Authority == core.AuthorityOperator {
 		pc.secClaim.Authority = core.AuthorityPeer
 		pc.secClaim.ThreatDowngraded = true
