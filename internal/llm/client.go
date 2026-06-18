@@ -159,12 +159,12 @@ func (c *Client) prepareRequest(req *Request, stream bool) (*preparedRequest, er
 	if meta.Disposition == ToolMessageTransformFailed || meta.Disposition == ToolMessageNoQualifiedTransformer {
 		return nil, core.NewError(core.ErrLLM, fmt.Sprintf("provider message normalization failed: %s", meta.Reason))
 	}
-	switch c.provider.Format {
-	case FormatOpenAIResponses:
+	switch serializerKindForFormat(c.provider.Format) {
+	case serializerOpenAIResponses:
 		body, err = c.marshalOpenAIResponsesWithMessages(req, meta.Messages)
-	case FormatAnthropic:
+	case serializerAnthropic:
 		body, err = c.marshalAnthropicWithMessages(req, meta.Messages)
-	case FormatGoogle:
+	case serializerGoogle:
 		body, err = c.marshalGoogleWithMessages(req, meta.Messages)
 	default:
 		body, err = c.marshalOpenAICompatibleWithMessages(req, meta.Messages)

@@ -64,14 +64,7 @@ var endpointToolContracts = map[endpointKind]endpointToolWireShape{
 }
 
 func TestToolMessageNormalization_EndpointContractMatrix(t *testing.T) {
-	formats := []APIFormat{
-		FormatOpenAI,
-		FormatOpenAIResponses,
-		FormatAnthropic,
-		FormatGoogle,
-		FormatOllama,
-	}
-	for _, format := range formats {
+	for _, format := range ValidAPIFormats() {
 		t.Run(string(format), func(t *testing.T) {
 			endpoint := endpointKindForFormat(format)
 			contract, ok := endpointToolContracts[endpoint]

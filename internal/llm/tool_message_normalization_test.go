@@ -197,14 +197,7 @@ func TestToolMessageNormalizationFactory_OpenAICompatible_DowngradesOrphanToolRe
 }
 
 func TestToolMessageNormalizationFactory_AllProviderFormats_DowngradeMalformedToolHistory(t *testing.T) {
-	formats := []APIFormat{
-		FormatOpenAI,
-		FormatOpenAIResponses,
-		FormatAnthropic,
-		FormatGoogle,
-		FormatOllama,
-	}
-	for _, format := range formats {
+	for _, format := range ValidAPIFormats() {
 		t.Run(string(format), func(t *testing.T) {
 			result := NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
 				Format: format,
