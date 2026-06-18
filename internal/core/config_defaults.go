@@ -60,6 +60,33 @@ const AgencyDormantContactMinInteractions = 2
 // calibration (contradiction-detection-soak-calibration).
 const AgencyDormantContactLimit = 20
 
+// AgencyVaultMinTermLength is the minimum length a salient term extracted from an
+// open loop must have to be used as a vault lexical-search query. It excludes
+// stop-word-length fragments ("is", "to", "the") whose lexical match against a
+// note's title/content would be noise rather than a real "this note relates to
+// this loop" signal. Lexical matching only for now: ObsidianVault.SearchNotes is
+// a substring title/content match, so a shorter term over-matches. Semantic
+// ranking (threading the embedder, like the skills relevance gate) is a
+// documented follow-up. Conservative default pending soak calibration
+// (contradiction-detection-soak-calibration).
+const AgencyVaultMinTermLength = 5
+
+// AgencyVaultNotesPerLoop caps how many vault notes a single open loop may match,
+// keeping the highest-quality matches (SearchNotes returns title-or-content hits;
+// the provider ranks them so the strongest relation surfaces first). It bounds a
+// broad loop term from flooding a tick with one note per loop-term cross product.
+// Conservative default pending soak calibration
+// (contradiction-detection-soak-calibration).
+const AgencyVaultNotesPerLoop = 1
+
+// AgencyVaultCandidateLimit caps the total vault-observe candidates a single
+// provider pass emits across all open loops, mirroring AgencyMemoryCandidateLimit
+// and AgencyDormantContactLimit. The per-cycle service cap
+// (AgencyMaxCandidatesPerCycle) still applies on top across all providers.
+// Conservative default pending soak calibration
+// (contradiction-detection-soak-calibration).
+const AgencyVaultCandidateLimit = 20
+
 // DefaultConfig returns a Config with sensible defaults.
 func DefaultConfig() Config {
 	home := homeDir()

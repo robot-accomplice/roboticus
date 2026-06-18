@@ -190,7 +190,7 @@ func TestConfig_Validate_AgencyKnownScopesAndClassesPass(t *testing.T) {
 	// queue_scheduler_job which is a real provider-emitted class even though it
 	// has no executor (the executor gate, not validation, handles that).
 	cfg := DefaultConfig()
-	cfg.Agency.AllowedScopes = []string{"scheduler", "tasks", "memory", "relationship"}
+	cfg.Agency.AllowedScopes = []string{"scheduler", "tasks", "memory", "relationship", "vault"}
 	cfg.Agency.AllowedActionClasses = []string{"observe", "summarize", "diagnose", "queue_scheduler_job"}
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("known scopes/classes should validate: %v", err)
@@ -225,6 +225,40 @@ func TestConfig_Validate_RelationshipScopeKnown(t *testing.T) {
 
 	cfg = DefaultConfig()
 	cfg.Agency.AllowedScopes = append(cfg.Agency.AllowedScopes, "relationsihp")
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("unknown scope should fail validation")
+	}
+}
+
+// TestConfig_Validate_VaultScopeKnown proves the new "vault" scope (vault
+// provider, proactive episodic recall: relate an open loop to an Obsidian note)
+// is a recognized scope that validates, while an unknown scope still fails. The
+// scope is opt-in: it is NOT in DefaultConfig's AllowedScopes, so the operator
+// must add it explicitly.
+func TestConfig_Validate_VaultScopeKnown(t *testing.T) {
+	if !IsKnownAgencyScope("vault") {
+		t.Fatal("vault must be a known agency scope")
+	}
+	if IsKnownAgencyScope("valt") {
+		t.Fatal("an unknown scope must not be recognized")
+	}
+
+	// Opt-in: vault is absent from the default allowed scopes.
+	def := DefaultConfig()
+	for _, s := range def.Agency.AllowedScopes {
+		if s == "vault" {
+			t.Fatal("vault must be OFF by default (opt-in)")
+		}
+	}
+
+	cfg := DefaultConfig()
+	cfg.Agency.AllowedScopes = append(cfg.Agency.AllowedScopes, "vault")
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("vault scope should validate: %v", err)
+	}
+
+	cfg = DefaultConfig()
+	cfg.Agency.AllowedScopes = append(cfg.Agency.AllowedScopes, "valt")
 	if err := cfg.Validate(); err == nil {
 		t.Fatal("unknown scope should fail validation")
 	}

@@ -74,7 +74,7 @@ func (d *Daemon) applyAgencyRuntimeConfig(ctx context.Context, cfg core.AgencyCo
 	defer d.agencyLoopMu.Unlock()
 
 	d.cfg.Agency = cfg
-	d.agencySvc = newAgencyService(cfg, d.store)
+	d.agencySvc = newAgencyService(d.cfg, d.store)
 	if d.agencyLoopCancel != nil {
 		d.agencyLoopCancel()
 		d.agencyLoopCancel = nil

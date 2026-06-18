@@ -15,7 +15,13 @@ import "strings"
 // provider/policy gate on it, but NOT in DefaultConfig's AllowedScopes — the
 // operator opts in, because surfacing personal-relationship suggestions is a
 // privacy-sensitive default-off behavior.
-var KnownAgencyScopes = []string{"scheduler", "tasks", "memory", "relationship"}
+//
+// "vault" gates the vault provider (proactive episodic recall, "your vault is my
+// map"): it connects a live open loop to a related Obsidian note. Like
+// "relationship" it is OFF by default — present here so AllowedScopes validates it
+// and the provider/policy gate on it, but NOT in DefaultConfig's AllowedScopes —
+// because surfacing vault contents is opt-in.
+var KnownAgencyScopes = []string{"scheduler", "tasks", "memory", "relationship", "vault"}
 
 // KnownAgencyActionClasses is the authoritative set of action classes the
 // providers emit: the read-only analysis classes (observe/summarize/diagnose)

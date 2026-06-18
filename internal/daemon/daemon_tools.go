@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"net/url"
 	"strings"
 
@@ -15,16 +16,58 @@ import (
 	"roboticus/internal/pluginstate"
 )
 
-func newAgencyService(cfg core.AgencyConfig, store *db.Store) *agency.Service {
+func newAgencyService(cfg *core.Config, store *db.Store) *agency.Service {
 	candidates := db.NewAgencyCandidateRepository(store)
-	return agency.NewService(
-		cfg,
-		db.NewAgencyRepository(store),
+	providers := []agency.CandidateProvider{
 		agency.NewSchedulerProvider(candidates),
 		agency.NewTaskProvider(candidates),
 		agency.NewMemoryProvider(candidates),
 		agency.NewRelationshipProvider(candidates),
-	)
+	}
+	// Vault provider (proactive episodic recall, "your vault is my map"): wired only
+	// when Obsidian is enabled, with the scanned vault as the lexical-search adapter
+	// and the ProactiveMemory read as the open-loop source. The scope ("vault") is
+	// off by default, so even when wired it stays dormant until the operator opts in.
+	if cfg.Obsidian.Enabled && strings.TrimSpace(cfg.Obsidian.VaultPath) != "" {
+		vault := agent.NewObsidianVault(agent.ObsidianConfig{VaultPath: cfg.Obsidian.VaultPath})
+		if err := vault.Scan(); err != nil {
+			log.Warn().Err(err).Str("vault", vault.Root()).Msg("vault provider disabled: vault scan failed")
+		} else {
+			providers = append(providers, agency.NewVaultProvider(
+				&obsidianVaultSearch{vault: vault},
+				&proactiveOpenLoops{candidates: candidates},
+			))
+		}
+	}
+	return agency.NewService(cfg.Agency, db.NewAgencyRepository(store), providers...)
+}
+
+// obsidianVaultSearch adapts *agent.ObsidianVault to agency.vaultSearch so the
+// agency package relates open loops to vault notes without importing internal/agent
+// (avoiding the agency→agent import cycle). It maps the agent note type to the
+// stdlib-typed agency.VaultNote the port declares.
+type obsidianVaultSearch struct {
+	vault *agent.ObsidianVault
+}
+
+func (a *obsidianVaultSearch) SearchVault(query string, limit int) []agency.VaultNote {
+	notes := a.vault.SearchNotes(query, limit)
+	out := make([]agency.VaultNote, 0, len(notes))
+	for _, n := range notes {
+		out = append(out, agency.VaultNote{Title: n.Title, Path: n.Path})
+	}
+	return out
+}
+
+// proactiveOpenLoops adapts the agency candidate repository's ProactiveMemory read
+// to agency.openLoopSource: the vault provider's open loops are exactly the recent,
+// signal-bearing executive working-memory entries the memory provider already uses.
+type proactiveOpenLoops struct {
+	candidates *db.AgencyCandidateRepository
+}
+
+func (a *proactiveOpenLoops) OpenLoops(ctx context.Context) ([]core.AgencyMemoryRow, error) {
+	return a.candidates.ProactiveMemory(ctx)
 }
 
 func registerWebTools(tools *agent.ToolRegistry, cfg core.WebToolsConfig) {

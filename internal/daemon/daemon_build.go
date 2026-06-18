@@ -311,7 +311,7 @@ func (b *daemonBuilder) phaseSupport() error {
 		b.appState.SetEmbeddingTier(tier)
 		return tier, nil
 	}
-	b.agencySvc = newAgencyService(b.cfg.Agency, b.store)
+	b.agencySvc = newAgencyService(b.cfg, b.store)
 
 	bootStep(11, bootSteps, "Hippocampus, approvals, events ready")
 	log.Info().Msg("[startup 11/12] hippocampus, approvals, events ready")
