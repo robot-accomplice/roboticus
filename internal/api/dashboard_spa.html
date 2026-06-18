@@ -8516,6 +8516,9 @@
 
         if (mode === 'access') {
           var sec = draft.security || {};
+          // Canonical Go source: authLevels must match core.ValidAuthorityNames() settable set {External, Peer, SelfGenerated, Operator}
+          // (Operator is the top; "Creator" is a legacy accepted-but-not-offered alias, deliberately NOT in this dropdown).
+          // ceilLevels must match core.ValidThreatCautionCeilings() {External, Peer, SelfGenerated} (a ceiling must be below Operator). Keep both in sync.
           var authLevels = [['External','External \u2014 safe tools only'],['Peer','Peer \u2014 safe + caution'],['SelfGenerated','SelfGenerated \u2014 safe + caution + dangerous'],['Operator','Operator \u2014 full access']];
           var ceilLevels = [['External','External \u2014 safe tools only'],['Peer','Peer \u2014 safe + caution'],['SelfGenerated','SelfGenerated \u2014 safe + caution + dangerous']];
           var mkOpts = function(levels, cur) { return levels.map(function(l) { return '<option value="' + l[0] + '"' + (cur === l[0] ? ' selected' : '') + '>' + l[1] + '</option>'; }).join(''); };
@@ -8771,8 +8774,11 @@
             'extra_protected_paths': 'Additional protected paths beyond the defaults.',
             'interpreter_allow': 'Script interpreters allowed for tool execution (e.g. python3, node).',
             'script_allowed_paths': 'Paths accessible to script/plugin execution.',
-            'threat_caution_ceiling': 'Maximum threat level before agent refuses action: low, medium, high, critical.',
-            'allowlist_authority': 'Minimum authority to modify allowlists: owner, admin, user, none.',
+            // Canonical Go source: core.ValidThreatCautionCeilings() = {External, Peer, SelfGenerated}.
+            // The ceiling is an AuthorityLevel cap and must be BELOW Operator, so the top authority is excluded. Keep in sync.
+            'threat_caution_ceiling': 'Authority ceiling applied when the threat scanner flags input as Caution: External, Peer, or SelfGenerated. Must be below Operator.',
+            // Canonical Go source: core.ValidAuthorityNames() = {External, Peer, SelfGenerated, Operator} (Creator is a legacy alias, accepted but not offered). Keep in sync.
+            'allowlist_authority': 'Authority granted to senders who pass a channel allow-list check: External, Peer, SelfGenerated, or Operator.',
             'trusted_authority': 'Authority level granted to trusted sender IDs.',
             'api_authority': 'Authority level granted to API key holders.',
             'sandbox_required': 'Require sandboxed execution for all tool invocations.',

@@ -39,6 +39,46 @@ func TestDashboardHandler_ContentType(t *testing.T) {
 	}
 }
 
+// TestDashboardHandler_NoStaleAuthorityEnums guards against the DRY-audit
+// finding: the static SPA hand-listed config enum values that contradicted the
+// Go single sources (core.ValidThreatCautionCeilings / core.ValidAuthorityNames),
+// so an operator following the help text would enter bricking/invalid values.
+// This test fails if the stale vocabularies reappear and confirms the help text
+// names the actually-valid values. WHY it matters: the help text is operator
+// guidance for validated config fields; if it drifts from the validator's
+// accepted set, operators are steered into inputs the load-time validator rejects.
+func TestDashboardHandler_NoStaleAuthorityEnums(t *testing.T) {
+	handler := DashboardHandler()
+	req := httptest.NewRequest("GET", "/", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	body := rec.Body.String()
+
+	// The eliminated threat-ceiling vocabulary (the exact bricking values the
+	// ceiling fix removed) must not reappear in the served dashboard.
+	for _, stale := range []string{"low, medium, high, critical", "owner, admin, user, none"} {
+		if strings.Contains(body, stale) {
+			t.Errorf("dashboard still contains stale enum help text %q", stale)
+		}
+	}
+
+	// The corrected help text must name the canonical valid values so it cannot
+	// silently drift from the Go single source again.
+	for _, v := range core.ValidThreatCautionCeilings() {
+		if !strings.Contains(body, v) {
+			t.Errorf("dashboard missing valid ceiling value %q (core.ValidThreatCautionCeilings)", v)
+		}
+	}
+	for _, v := range core.ValidAuthorityNames() {
+		if v == "Creator" {
+			continue // legacy alias: accepted by the validator but deliberately not offered in the UI
+		}
+		if !strings.Contains(body, v) {
+			t.Errorf("dashboard missing valid authority value %q (core.ValidAuthorityNames)", v)
+		}
+	}
+}
+
 func TestDashboardHandler_CSPHeader(t *testing.T) {
 	handler := DashboardHandler()
 	req := httptest.NewRequest("GET", "/", nil)
