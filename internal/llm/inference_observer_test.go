@@ -274,8 +274,13 @@ func TestServiceComplete_ObserverCapturesProviderEnvelopesAndNormalization(t *te
 		t.Fatalf("tool_message_disposition = %v", got)
 	}
 	reqJSON, _ := startEvent.details["provider_request_json"].(string)
-	if !strings.Contains(reqJSON, `"tool_name":"obsidian_write"`) {
-		t.Fatalf("provider_request_json missing ollama tool_name shape: %s", reqJSON)
+	// FormatOllama targets /v1/chat/completions, so the tool-result message uses
+	// the OpenAI-compatible tool_call_id shape, not the ollama-native tool_name.
+	if !strings.Contains(reqJSON, `"tool_call_id":"call_1"`) {
+		t.Fatalf("provider_request_json missing OpenAI-compat tool_call_id shape: %s", reqJSON)
+	}
+	if strings.Contains(reqJSON, `"tool_name"`) {
+		t.Fatalf("provider_request_json should not carry native ollama tool_name: %s", reqJSON)
 	}
 	var payload map[string]any
 	if err := json.Unmarshal([]byte(reqJSON), &payload); err != nil {

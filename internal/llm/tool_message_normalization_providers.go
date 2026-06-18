@@ -102,15 +102,16 @@ func (ollamaMessageNormalizer) Normalize(input ProviderMessageNormalizationInput
 				continue
 			}
 			delete(structuredToolCalls, m.ToolCallID)
-			toolName := strings.TrimSpace(m.Name)
-			if toolName == "" {
-				return nil, ToolMessageRepaired, fmt.Errorf("ollama tool result message missing tool name for tool_call_id %q", m.ToolCallID)
+			// FormatOllama is sent to the OpenAI-compatible /v1/chat/completions
+			// endpoint (client_url.go), whose tool-result message shape is
+			// {role:"tool", tool_call_id, name, content} — NOT the ollama-native
+			// {role:"tool", tool_name} shape, which that endpoint does not honor.
+			msg["tool_call_id"] = m.ToolCallID
+			msg["content"] = openAICompatibleMessageContent(m)
+			if m.Name != "" {
+				msg["name"] = m.Name
 			}
-			msg["role"] = "tool"
-			msg["tool_name"] = toolName
-			msg["content"] = textOnlyMessageContent(m)
 			msgs = append(msgs, msg)
-			fidelity = ToolMessageRepaired
 			continue
 		}
 		if m.Role == "tool" {

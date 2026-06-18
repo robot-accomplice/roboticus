@@ -80,11 +80,17 @@ func TestMarshalOllama_UsesOllamaToolMessageContract(t *testing.T) {
 		t.Fatalf("ollama tool call arguments string = %q, want serialized object payload", args)
 	}
 	toolMsg := msgs[2].(map[string]any)
-	if toolMsg["tool_name"] != "search" {
-		t.Fatalf("tool_name = %v, want search", toolMsg["tool_name"])
+	// FormatOllama targets the OpenAI-compatible /v1/chat/completions endpoint
+	// (client_url.go), whose tool-result shape is tool_call_id + name, NOT the
+	// ollama-native tool_name field.
+	if toolMsg["tool_call_id"] != "call_1" {
+		t.Fatalf("tool_call_id = %v, want call_1", toolMsg["tool_call_id"])
 	}
-	if _, exists := toolMsg["tool_call_id"]; exists {
-		t.Fatalf("tool_call_id should not be present for ollama tool messages: %v", toolMsg["tool_call_id"])
+	if toolMsg["name"] != "search" {
+		t.Fatalf("name = %v, want search", toolMsg["name"])
+	}
+	if _, exists := toolMsg["tool_name"]; exists {
+		t.Fatalf("native tool_name must not be present for the OpenAI-compatible endpoint: %v", toolMsg)
 	}
 }
 
@@ -332,11 +338,13 @@ func TestMarshalOpenAI_ReplayedToolCallArgumentsAreString(t *testing.T) {
 	}
 }
 
-// Preserve (ollama-specific shaping kept by the fix): the tool-RESULT message
-// still uses the native-ollama shape (role "tool", tool_name set, no
-// tool_call_id). This guards that the args fix did not collapse the
-// genuinely-divergent ollama tool-result handling.
-func TestMarshalOllama_ToolResultShapePreserved(t *testing.T) {
+// B2: the tool-RESULT message uses the OpenAI-compatible shape (role "tool",
+// tool_call_id + name, no native tool_name) because FormatOllama is sent to the
+// /v1/chat/completions endpoint. The ollama normalizer is retained (not
+// collapsed) because the assistant tool_calls path still genuinely diverges:
+// ollamaToolCalls validates+compacts arguments to a string and adds
+// function.index, which openAICompatibleToolCalls does not.
+func TestMarshalOllama_ToolResultShapeIsOpenAICompat(t *testing.T) {
 	result := NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
 		Format: FormatOllama,
 		Messages: []Message{
@@ -356,10 +364,13 @@ func TestMarshalOllama_ToolResultShapePreserved(t *testing.T) {
 	if tool["role"] != "tool" {
 		t.Fatalf("ollama tool result role = %v, want tool", tool["role"])
 	}
-	if tool["tool_name"] != "search" {
-		t.Fatalf("ollama tool result tool_name = %v, want search", tool["tool_name"])
+	if tool["tool_call_id"] != "call_1" {
+		t.Fatalf("ollama tool result tool_call_id = %v, want call_1", tool["tool_call_id"])
 	}
-	if _, exists := tool["tool_call_id"]; exists {
-		t.Fatalf("ollama tool result should not carry tool_call_id: %v", tool)
+	if tool["name"] != "search" {
+		t.Fatalf("ollama tool result name = %v, want search", tool["name"])
+	}
+	if _, exists := tool["tool_name"]; exists {
+		t.Fatalf("ollama tool result must not carry native tool_name: %v", tool)
 	}
 }
