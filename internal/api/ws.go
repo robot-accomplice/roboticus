@@ -204,7 +204,7 @@ func HandleWebSocket(deps WSHandlerDeps) http.HandlerFunc {
 		go c.runReadPump(idleTimeout, idleTimer, clientDone)
 
 		// Write pump — forwards EventBus events to the client.
-		c.runWritePump(sub, pingTicker, jsonPingTicker, idleTimer, clientDone)
+		c.runWritePump(sub, pingTicker, jsonPingTicker, idleTimeout, idleTimer, clientDone)
 	}
 }
 

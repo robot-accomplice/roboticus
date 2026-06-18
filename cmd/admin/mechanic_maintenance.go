@@ -14,6 +14,13 @@ import (
 	"roboticus/internal/mechanic"
 )
 
+// maintenanceRequestTimeout bounds the CLI's wait for a daemon-routed
+// maintenance op. Maintenance is the slowest mechanic step (integrity check,
+// FTS rebuild, prune, incremental vacuum, plus full hygiene), so this is set
+// well above the 90s server idle window to avoid the client abandoning a still
+// running op.
+const maintenanceRequestTimeout = 10 * time.Minute
+
 // mechanicDaemonEndpoint resolves the running daemon's gateway URL the same way
 // the circuit control command does: an explicit gateway.url override, else the
 // configured server bind/port.
@@ -48,7 +55,14 @@ func mechanicDaemonEndpoint(cfg core.Config) string {
 // self-repair tool invokes.
 func runConsolidatedMaintenance(ctx context.Context, store *db.Store, cfg core.Config, report map[string]any, jsonOut bool) (routedViaDaemon bool, localRepair *mechanic.RepairReport) {
 	endpoint := mechanicDaemonEndpoint(cfg)
-	client := daemoncontrol.Client{Endpoint: endpoint, Timeout: 60 * time.Second}
+	// Maintenance runs synchronously on the daemon (RunMaintenance + RunHygiene +
+	// incremental vacuum) and can take minutes on a large or contended state.db.
+	// This timeout bounds the client's wait for that whole op; it must comfortably
+	// exceed the server idle window so the read does not give up before the daemon
+	// finishes. The server side keeps the connection alive across the op (the read
+	// pump marks the command in-flight so the idle timer re-arms instead of firing
+	// the "idle timeout" close frame).
+	client := daemoncontrol.Client{Endpoint: endpoint, Timeout: maintenanceRequestTimeout}
 	pingCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	daemonUp := endpoint != "" && client.Ping(pingCtx) == nil
 	cancel()
