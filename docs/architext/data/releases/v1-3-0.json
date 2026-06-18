@@ -190,14 +190,15 @@
     "id": "product-knowledge-pack-full-refresh",
     "title": "Full-scale product-knowledge pack refresh (all versions, source-backed, current)",
     "kind": "documentation",
-    "status": "planned",
+    "status": "in-progress",
     "summary": "Ground-up refresh of docs/product-knowledge (manifest + source docs): all versions, all surfaces, current to v1.3.0. Proven necessary — the pack has been an afterthought until now, so there are likely sizeable coverage gaps; the refresh AUDITS coverage against the full product surface to surface gaps, then fills them (not a touch-up). Distinct from the per-release incremental checklist update. Preserves source_backed authority.",
     "source": "roadmap",
     "priority": "high",
     "workstreamId": "v130-knowledge-pack-refresh",
     "dependsOn": [],
     "evidence": [
-     "docs/product-knowledge/manifest.json"
+     "docs/product-knowledge/manifest.json",
+     "DONE 2026-06-18: coverage-audited (was ~0/8 of the v1.3.0 net-new surface) then filled. Manifest -> v1.3.0 (22 sources). New source-backed wiki docs: Mechanic-Maintenance-And-Repair, Local-Models-And-Hosting, Operator-Identity-And-Authority (CLI inventory from real --help). Updated Home/Voice/Agency/Interfaces/README; scrubbed Duncan-persona residue; restamped v1.1.0. Honored source_backed authority + gating discipline (compaction/in-progress-fixes/data-gated proactive-recall NOT documented as live; bundled chat host documented as gated). Flag: v1.3.0 release-notes source pending (release-time artifact)."
     ]
    },
    {
