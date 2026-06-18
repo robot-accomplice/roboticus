@@ -2,7 +2,6 @@ package core
 
 import (
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -175,33 +174,51 @@ func ApplySecurityRepairs(path string, confirmed bool) (applied []SecurityRepair
 		return nil, "", fmt.Errorf("backup config before security repair: %w", err)
 	}
 
-	// Apply the safe changes in memory. These mirror exactly what
-	// proposedSecurityRepairsFor detected: normalize blank entries, tighten the
-	// fail-open sandbox. Nothing here can loosen posture.
-	cfg.Security.ProtectedPaths = dropBlankPathEntries(cfg.Security.ProtectedPaths)
-	cfg.Security.Filesystem.ScriptAllowedPaths = dropBlankPathEntries(cfg.Security.Filesystem.ScriptAllowedPaths)
-	cfg.Security.Filesystem.ToolAllowedPaths = dropBlankPathEntries(cfg.Security.Filesystem.ToolAllowedPaths)
-	if cfg.Sandbox.Enabled && len(cfg.Sandbox.AllowedPaths) == 0 && !cfg.Security.Filesystem.DenyOnEmptyAllowlist {
-		cfg.Security.Filesystem.DenyOnEmptyAllowlist = true
+	// Surgically apply each safe change in the raw file text — normalize blank
+	// path entries (REMOVE blank array elements) and tighten the fail-open sandbox
+	// (SET deny_on_empty_allowlist=true) — preserving comments + unrelated keys.
+	// These mirror exactly what proposedSecurityRepairsFor detected; nothing here
+	// can loosen posture.
+	pathListTables := map[string]struct{ table, key string }{
+		"security.protected_paths":                    {"security", "protected_paths"},
+		"security.filesystem.script_allowed_paths":    {"security.filesystem", "script_allowed_paths"},
+		"security.filesystem.tool_allowed_paths":      {"security.filesystem", "tool_allowed_paths"},
+		"security.filesystem.deny_on_empty_allowlist": {"security.filesystem", "deny_on_empty_allowlist"},
+	}
+	edit := func(lines []string) ([]string, error) {
+		for _, r := range repairs {
+			loc, ok := pathListTables[r.Field]
+			if !ok {
+				return nil, fmt.Errorf("security_repair: no surgical edit for field %q", r.Field)
+			}
+			switch r.Kind {
+			case SecurityRepairNormalize:
+				lines, err = removeBlankArrayElements(lines, loc.table, loc.key)
+			case SecurityRepairTighten:
+				lines, err = setScalarValue(lines, loc.table, loc.key, "true")
+			default:
+				return nil, fmt.Errorf("security_repair: unexpected kind %q for %q", r.Kind, r.Field)
+			}
+			if err != nil {
+				return nil, err
+			}
+			log.Warn().
+				Str("field", r.Field).
+				Str("kind", r.Kind).
+				Msgf("security: surgically applied %s repair to %s (%s)", r.Kind, r.Field, r.Detail)
+		}
+		return lines, nil
 	}
 
-	if err := cfg.Validate(); err != nil {
-		return nil, backupPath, fmt.Errorf("repaired config failed validation (refusing to write): %w", err)
-	}
-
-	tomlBytes, err := MarshalTOML(&cfg)
-	if err != nil {
-		return nil, backupPath, fmt.Errorf("marshal repaired config: %w", err)
-	}
-	if err := os.WriteFile(path, tomlBytes, 0o600); err != nil {
-		return nil, backupPath, fmt.Errorf("write repaired config %s: %w", path, err)
+	if err := surgicalRewriteConfig(path, backupPath, edit); err != nil {
+		return nil, backupPath, err
 	}
 
 	log.Warn().
 		Int("applied", len(repairs)).
 		Str("path", path).
 		Str("backup", backupPath).
-		Msg("security_repair: confirmed; backed up original and rewrote tightened/normalized config")
+		Msg("security_repair: confirmed; backed up original and surgically rewrote tightened/normalized config (comments preserved)")
 
 	return repairs, backupPath, nil
 }

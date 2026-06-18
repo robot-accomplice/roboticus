@@ -137,8 +137,8 @@ func runMechanicConfigRepair() error {
 func configDomainRepairs(rep mechanic.MechanicReport) []core.ConfigRepair {
 	for _, d := range rep.Domains {
 		if d.Domain == mechanic.DomainConfig {
-			if repairs, ok := d.Detail.([]core.ConfigRepair); ok {
-				return repairs
+			if res, ok := d.Detail.(mechanic.ConfigProposeResult); ok {
+				return res.Repairs
 			}
 		}
 	}

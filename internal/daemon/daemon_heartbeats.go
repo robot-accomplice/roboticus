@@ -216,8 +216,8 @@ func (d *Daemon) reportConfigRepairsAvailable(ctx context.Context) string {
 	var repairs []core.ConfigRepair
 	for _, dom := range rep.Domains {
 		if dom.Domain == mechanic.DomainConfig {
-			if r, ok := dom.Detail.([]core.ConfigRepair); ok {
-				repairs = r
+			if res, ok := dom.Detail.(mechanic.ConfigProposeResult); ok {
+				repairs = res.Repairs
 			}
 		}
 	}

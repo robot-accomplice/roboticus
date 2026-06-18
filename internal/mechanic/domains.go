@@ -91,27 +91,60 @@ func (d configDomain) Tier() RiskTier { return TierProposeOnly }
 func (d configDomain) Repair(_ context.Context, apply bool) (DomainReport, error) {
 	report := DomainReport{Domain: d.Name(), Tier: d.Tier()}
 
+	// Dead provider/model references are REPORT-ONLY in both modes: a ref can
+	// become live once the operator adds the missing provider/credential, so the
+	// mechanic never auto-removes it. It is surfaced as a manual proposal here and
+	// is deliberately NOT part of the auto-applied heal set.
+	deadRefs, err := core.DeadModelReferences(d.path)
+	if err != nil {
+		report.Err = err
+		return report, err
+	}
+
 	if !apply {
 		repairs, err := core.ProposedConfigRepairs(d.path)
 		if err != nil {
 			report.Err = err
 			return report, err
 		}
-		report.Detail = repairs
-		report.Proposed = configActions(repairs, false)
+		report.Detail = ConfigProposeResult{Repairs: repairs, DeadRefs: deadRefs}
+		report.Proposed = append(configActions(repairs, false), deadRefActions(deadRefs)...)
 		return report, nil
 	}
 
 	// apply=true reaches here ONLY after the runner has verified operator
-	// confirmation. ApplyConfigRepairs(confirmed=true) backs up then rewrites.
+	// confirmation. ApplyConfigRepairs(confirmed=true) backs up then rewrites the
+	// healable fields; dead refs are never applied, only re-surfaced as proposals.
 	applied, backupPath, err := core.ApplyConfigRepairs(d.path, true)
 	if err != nil {
 		report.Err = err
 		return report, err
 	}
-	report.Detail = ConfigApplyResult{Repairs: applied, BackupPath: backupPath}
+	report.Detail = ConfigApplyResult{Repairs: applied, BackupPath: backupPath, DeadRefs: deadRefs}
 	report.Applied = configActions(applied, true, backupPath)
+	report.Proposed = deadRefActions(deadRefs)
 	return report, nil
+}
+
+// ConfigProposeResult is the typed Detail of a config domain PROPOSE: the
+// healable repairs plus the report-only dead model references.
+type ConfigProposeResult struct {
+	Repairs  []core.ConfigRepair `json:"repairs"`
+	DeadRefs []core.DeadModelRef `json:"dead_refs,omitempty"`
+}
+
+// deadRefActions renders dead model references as report-only Proposed actions.
+// Their reversal is explicit: the mechanic never auto-removes them; the operator
+// either configures the missing provider or removes the ref by hand.
+func deadRefActions(refs []core.DeadModelRef) []Action {
+	out := make([]Action, 0, len(refs))
+	for _, r := range refs {
+		out = append(out, Action{
+			Summary:  fmt.Sprintf("%s references dead provider: %s (%s)", r.Field, quote(r.Reference), r.Reason),
+			Reversal: "manual — needs your action; the mechanic never auto-removes a model reference (it may become live once you add the provider)",
+		})
+	}
+	return out
 }
 
 // ConfigApplyResult is the typed Detail of a config domain APPLY: the repairs
@@ -120,6 +153,7 @@ func (d configDomain) Repair(_ context.Context, apply bool) (DomainReport, error
 type ConfigApplyResult struct {
 	Repairs    []core.ConfigRepair `json:"repairs"`
 	BackupPath string              `json:"backup_path"`
+	DeadRefs   []core.DeadModelRef `json:"dead_refs,omitempty"`
 }
 
 // configActions renders config repairs as unified Actions. Applied actions carry
