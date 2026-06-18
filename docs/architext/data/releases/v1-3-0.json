@@ -464,7 +464,7 @@
     "id": "mechanic-plugins-skills-repairer",
     "title": "Mechanic PLUGINS + SKILLS repairers (validate, retire stale, reconcile registry)",
     "kind": "feature",
-    "status": "planned",
+    "status": "in-progress",
     "summary": "PLUGINS: validate installed plugins (manifest/permissions/dead), reconcile registry vs installed (reuse existing plugin validators). SKILLS: validate skills (loadable/well-formed/non-conflicting), retire dead/stale learned skills (enforce config learning.stale_procedural_days / dead_skill thresholds), reconcile catalog vs installed (reuse existing skill validators). Report-only/propose default; reversible; RED-first + typed sub-reports.",
     "source": "roadmap",
     "priority": "medium",
@@ -473,14 +473,15 @@
      "mechanic-framework-native-charter"
     ],
     "evidence": [
-     "existing plugin + skill validators"
+     "existing plugin + skill validators",
+     "LANDED 2026-06-18: pluginsSkillsDomain (TierProposeOnly) — reconciles plugin dirs vs loadable registry (pluginstate.ListInstalled; unloadable -> propose move-to-quarantine, reversible) + retires stale enabled skills past Learning.StaleProceduralDays (propose -> enabled=0, reversible). Reuses existing validators; prompt-first CLI + report-only heartbeat."
     ]
    },
    {
     "id": "mechanic-security-repairer",
     "title": "Mechanic SECURITY repairer (report-and-propose only)",
     "kind": "feature",
-    "status": "planned",
+    "status": "in-progress",
     "summary": "SECURITY domain: surface posture issues for repair/approval — allowlist/authority inconsistencies, protected-path drift, keystore/secret health, sandbox config. REPORT-AND-PROPOSE ONLY; never silently mutate security. RED-first + typed sub-report; the unified report flags these as proposed (needs approval).",
     "source": "roadmap",
     "priority": "medium",
@@ -489,7 +490,8 @@
      "mechanic-framework-native-charter"
     ],
     "evidence": [
-     "internal/security; keystore; sandbox config"
+     "internal/security; keystore; sandbox config",
+     "LANDED 2026-06-18: securityDomain (TierProposeOnly, REPORT-AND-PROPOSE ONLY — no apply branch, never mutates even on confirm; proven). Checks keystore health, protected/allowed-path drift, sandbox sanity. report-only CLI (no auto-fix) + report-only heartbeat. Authority/ceiling coherence report-only (fixed elsewhere)."
     ]
    },
    {
