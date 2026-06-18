@@ -476,9 +476,9 @@
     "bugFixes": 20,
     "workstreams": 12,
     "blockers": 0,
-    "complete": 15,
+    "complete": 16,
     "inProgress": 24,
-    "planned": 6,
+    "planned": 5,
     "stretch": 0
    },
    "file": "v1-3-0.json"

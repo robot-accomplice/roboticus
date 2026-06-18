@@ -285,6 +285,7 @@ func (b *daemonBuilder) phaseSupport() error {
 		TelegramWebhook: b.telegramWebhook,
 		WhatsAppWebhook: b.whatsAppWebhook,
 		InboundMessages: b.inboundDeduper,
+		ChannelTester:   &channelTestSender{router: b.router, cfg: b.cfg},
 		ReloadSkills: func(ctx context.Context) error {
 			_, err := b.skillInv.Reload(ctx)
 			return err

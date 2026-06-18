@@ -97,7 +97,49 @@ type ChannelProbe struct {
 	Platform   string `json:"platform"`
 	Configured bool   `json:"configured"`
 	Enabled    bool   `json:"enabled"`
+	Sent       bool   `json:"sent"`
+	Recipient  string `json:"recipient,omitempty"`
 	Note       string `json:"note,omitempty"`
+}
+
+// ChannelTestSender sends a real round-trip test message through a live channel
+// adapter and returns the recipient it targeted. It is implemented by the daemon
+// (which holds the running adapters and credentials); the interface lives here so
+// the state/orchestration layer can drive a live test without importing the
+// channel/daemon packages.
+type ChannelTestSender interface {
+	SendTestMessage(ctx context.Context, platform string) (recipient string, err error)
+}
+
+// TestChannelLive probes the channel config AND, when a live sender is available
+// and the channel is enabled, sends a real test message and reports whether it was
+// delivered. It is the shared path behind both the HTTP route and the WS control
+// handler so the "Test" button actually does something instead of re-reporting
+// config. It never turns a send failure into a request error: the failure is
+// reported in-band (Sent=false + Note) so the user sees it in the UI (fail-loud,
+// in their channel), exactly as Rule 13 intends.
+func TestChannelLive(ctx context.Context, cfg *core.Config, sender ChannelTestSender, platform string) (ChannelProbe, error) {
+	probe, err := TestChannel(cfg, platform)
+	if err != nil {
+		return probe, err
+	}
+	if !probe.Enabled {
+		probe.Note = "channel is not enabled; nothing sent"
+		return probe, nil
+	}
+	if sender == nil {
+		probe.Note = "live test send unavailable here (run it against the running daemon)"
+		return probe, nil
+	}
+	recipient, sendErr := sender.SendTestMessage(ctx, platform)
+	if sendErr != nil {
+		probe.Note = "test send failed: " + sendErr.Error()
+		return probe, nil
+	}
+	probe.Sent = true
+	probe.Recipient = recipient
+	probe.Note = "test message sent"
+	return probe, nil
 }
 
 func TestChannel(cfg *core.Config, platform string) (ChannelProbe, error) {

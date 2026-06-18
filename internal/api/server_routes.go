@@ -182,7 +182,7 @@ func registerChannelConfigRoutes(r chi.Router, state *AppState) {
 	// Channels.
 	r.Get("/api/channels/status", routes.GetChannelsStatus(state.Config, state.Keystore))
 	r.Get("/api/channels/dead-letter", routes.GetDeadLetters(state.Store))
-	r.Post("/api/channels/{name}/test", routes.TestChannel(state.Config))
+	r.Post("/api/channels/{name}/test", routes.TestChannel(state.Config, state.ChannelTester))
 	r.Post("/api/channels/dead-letter/{id}/replay", routes.ReplayDeadLetter(state.Store))
 
 	// Config.
@@ -400,6 +400,7 @@ func registerWebSocketRoutes(r chi.Router, ctx context.Context, cfg ServerConfig
 		MCPSurface:               mcpToolSurface,
 		ReloadSkills:             state.ReloadSkills,
 		ApplyAgencyRuntimeConfig: state.ApplyAgencyRuntimeConfig,
+		ChannelTester:            state.ChannelTester,
 		Snapshots:                BuildTopicSnapshots(state),
 	}))
 	r.Post("/api/ws-ticket", routes.IssueWSTicket(wsTickets))

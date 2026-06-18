@@ -21,6 +21,7 @@ import (
 	"roboticus/internal/mcpstate"
 	"roboticus/internal/pipeline"
 	"roboticus/internal/plugin"
+	"roboticus/internal/workspacestate"
 )
 
 // EventBus is a publish/subscribe hub for real-time events over WebSocket.
@@ -92,7 +93,8 @@ type WSHandlerDeps struct {
 	MCPSurface               mcpstate.ToolSurface
 	ReloadSkills             func(context.Context) error
 	ApplyAgencyRuntimeConfig func(context.Context, core.AgencyConfig) (map[string]any, error)
-	Snapshots                map[string]TopicSnapshotFunc // topic → snapshot generator
+	ChannelTester            workspacestate.ChannelTestSender // live channel "Test" round-trip sender; nil outside the daemon
+	Snapshots                map[string]TopicSnapshotFunc     // topic → snapshot generator
 }
 
 func effectiveWSConfigPath(deps WSHandlerDeps) string {

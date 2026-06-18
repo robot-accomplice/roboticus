@@ -561,14 +561,18 @@
     "id": "integration-test-buttons-noop",
     "title": "Integration TEST buttons are no-ops — send a real round-trip test message",
     "kind": "bug-fix",
-    "status": "planned",
+    "status": "complete",
     "summary": "Integration TEST buttons do nothing; a real test should send a test message over the configured channel that the user responds to (round-trip proof), surfacing honest success/failure. Locate the TEST handlers (integrations UI -> API -> adapter) and exercise the real path.",
     "source": "roadmap",
     "priority": "medium",
     "workstreamId": "v130-contained-fixes",
     "dependsOn": [],
     "evidence": [
-     "operator 2026-06-18"
+     "internal/workspacestate/state.go (TestChannelLive: shared probe+live-send orchestration; ChannelTestSender interface; ChannelProbe gains Sent/Recipient)",
+     "internal/daemon/channel_test_send.go (channelTestSender: resolves a test recipient from config per channel + sends through the live router adapter; honest error when no recipient/adapter)",
+     "internal/api/{server_state.go,ws.go,server_routes.go} (ChannelTester plumbed into AppState + WSHandlerDeps from the daemon router)",
+     "internal/api/routes/workspace.go + internal/api/ws_control_capabilities.go (both Test entry points now do a real round-trip, report sent/recipient/note)",
+     "DONE 2026-06-18: the integration TEST button now sends a REAL round-trip message instead of re-reporting config (operator: buttons did not appear to do anything). Telegram/WhatsApp/Signal/Email resolve a recipient from the configured allow-list/from-address; Discord/Matrix/etc honestly report no automatic test target rather than a fake success or wrong send. Send failure is reported in-band (Sent=false + note), not a 500 (fail-loud in the UI). nil sender (CLI/non-daemon) falls back to the config probe with a note. Tests: workspacestate orchestration (sends/failure-in-band/disabled/nil-fallback), daemon recipient resolution + send-through-adapter + no-adapter."
     ]
    },
    {

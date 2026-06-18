@@ -23,7 +23,7 @@ func handleChannelTestControl(deps WSHandlerDeps, cmd ControlCommand) ServerMess
 	if strings.TrimSpace(platform) == "" {
 		platform = stringFromPatch(cmd.Patch, "channel")
 	}
-	result, err := workspacestate.TestChannel(deps.Config, platform)
+	result, err := workspacestate.TestChannelLive(context.Background(), deps.Config, deps.ChannelTester, platform)
 	if errors.Is(err, workspacestate.ErrUnknownChannel) {
 		return controlErrorWithRequest("channel.test.error", "unknown_channel", "unknown channel platform", nil, requestID)
 	}
@@ -38,6 +38,9 @@ func handleChannelTestControl(deps WSHandlerDeps, cmd ControlCommand) ServerMess
 			"platform":   result.Platform,
 			"configured": result.Configured,
 			"enabled":    result.Enabled,
+			"sent":       result.Sent,
+			"recipient":  result.Recipient,
+			"note":       result.Note,
 		},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
