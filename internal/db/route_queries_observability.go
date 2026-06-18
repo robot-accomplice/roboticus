@@ -32,6 +32,28 @@ func (rq *RouteQueries) ListToolCallsByTurn(ctx context.Context, turnID string) 
 		 FROM tool_calls WHERE turn_id = ? ORDER BY created_at ASC`, turnID)
 }
 
+// --- Turn Diagnostics: Assembled Prompt Capture ---
+
+// GetTurnAssembledPrompt returns the bounded assembled-prompt capture
+// (request_messages_json) recorded for a single turn. The column may be NULL for
+// turns recorded before the capture existed; callers should COALESCE/handle empty
+// at the read site rather than treating it as an error.
+func (rq *RouteQueries) GetTurnAssembledPrompt(ctx context.Context, turnID string) *sql.Row {
+	return rq.q.QueryRowContext(ctx,
+		`SELECT COALESCE(request_messages_json, '')
+		 FROM turn_diagnostics WHERE turn_id = ?`, turnID)
+}
+
+// ListSessionAssembledPrompts returns the most-recent N turns of a session with
+// their assembled-prompt captures, newest first. Used to walk a session's recent
+// turns when the operator does not have a specific turn_id in hand.
+func (rq *RouteQueries) ListSessionAssembledPrompts(ctx context.Context, sessionID string, limit int) (*sql.Rows, error) {
+	return rq.q.QueryContext(ctx,
+		`SELECT turn_id, created_at, COALESCE(request_messages_json, '')
+		 FROM turn_diagnostics WHERE session_id = ?
+		 ORDER BY created_at DESC LIMIT ?`, sessionID, limit)
+}
+
 // --- Cron Jobs ---
 
 // ListCronJobs returns all cron jobs.

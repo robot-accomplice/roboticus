@@ -19,6 +19,7 @@ import (
 	"roboticus/cmd/schedule"
 	"roboticus/cmd/servecmd"
 	"roboticus/cmd/skills"
+	"roboticus/cmd/traces"
 	"roboticus/cmd/tuicmd"
 	"roboticus/cmd/updatecmd"
 	"roboticus/cmd/wallet"
@@ -114,6 +115,7 @@ func registerSubpackageCommands() {
 	rootCmd.AddCommand(operatorcmd.Commands()...)
 	rootCmd.AddCommand(admin.Commands()...)
 	rootCmd.AddCommand(skills.Commands()...)
+	rootCmd.AddCommand(traces.Commands()...)
 	rootCmd.AddCommand(tuicmd.Commands()...)
 	rootCmd.AddCommand(updatecmd.Commands()...)
 	rootCmd.AddCommand(servecmd.Commands()...)
@@ -157,6 +159,7 @@ func configureRootCommandGroups() {
 		"agents":     cliGroupIntelligence,
 		"agency":     cliGroupIntelligence,
 		"sessions":   cliGroupIntelligence,
+		"traces":     cliGroupIntelligence,
 		"memory":     cliGroupIntelligence,
 		"skills":     cliGroupIntelligence,
 		"plugins":    cliGroupIntelligence,
