@@ -614,14 +614,15 @@
     "id": "logs-escape-to-user-output-tui",
     "title": "Logs leak into user-facing output (TUI + model-fallback barf)",
     "kind": "bug-fix",
-    "status": "planned",
+    "status": "in-progress",
     "summary": "Operational logs escaping into user-facing output in multiple surfaces incl. the TUI; unconfigured-model fallback barfs errors to screen. Extend capture-operational-logs-not-terminal to the TUI + inference/model-fallback error paths; user sees clean messages, raw logs/errs go to the sink.",
     "source": "ad-hoc",
     "priority": "high",
     "workstreamId": "v130-output-hygiene",
     "dependsOn": [],
     "evidence": [
-     "operator 2026-06-18"
+     "operator 2026-06-18",
+     "FIXED 2026-06-18 (code-complete, soak-gated): ownsTerminal() routes TUI logs to LogDir/roboticus.log (was: tui inherited stderr console logger -> lines rendered into the viewport); model-fallback barf fixed at the TUI boundary via presentRunnerError (clean UserVisibleFailureMessage, raw to sink). Swept for other raw stdout/stderr escapes — none (TUI renders via bubbletea). CLI media return-err-to-stderr left as standard cobra one-shot contract (flagged)."
     ]
    },
    {
@@ -651,7 +652,8 @@
      "config-ceiling-schema-incoherency-and-repair"
     ],
     "evidence": [
-     "operator 2026-06-18 Windows"
+     "operator 2026-06-18 Windows",
+     "2026-06-18: the fallback-barf portion fixed (presentRunnerError clean message). The persistence portion (primary wont save / removed model reappears) is downstream of config-ceiling-schema-incoherency-and-repair (config saves now validate after the ceiling self-heal) — needs operator Windows re-test to confirm; if an independent persistence/resolution defect remains, fix the write path + ensure fallback only selects configured models."
     ]
    }
   ],
