@@ -145,14 +145,15 @@
     "id": "real-coding-benchmark-execution-grounded",
     "title": "Execution-grounded real coding capability benchmark",
     "kind": "feature",
-    "status": "in-progress",
+    "status": "complete",
     "summary": "Phase 1 (parallel). Build the long-planned execution-grounded coding benchmark. Feeds the coding use-case of the model-recommendations feature.",
     "source": "roadmap",
     "priority": "high",
     "workstreamId": "v130-benchmarking",
     "dependsOn": [],
     "evidence": [
-     "BUILT + LIVE 2026-06-18: execution-grounded coding benchmark — 3 toolchain-decided axes (compile gate + randomized property/fuzz oracle vs in-process reference over N=200 seeded inputs + gofmt/vet), NO LLM-judge/self-report, sandboxed. All 5 CODING matrix rows wired to assignments (legacy reverse_string heuristic retired -> one scoring path); score flows matrix->RunCodingBenchmark->scorecard->UseCaseCoding recommendation. Headline: randomized unicode oracle catches a byte-reversal that passes fixed ASCII cases. The benchmark OVERHAUL gating the wholesale re-run. Follow-on: multi-language (Go-only now), F4 multi-turn coverage."
+     "BUILT + LIVE 2026-06-18: execution-grounded coding benchmark — 3 toolchain-decided axes (compile gate + randomized property/fuzz oracle vs in-process reference over N=200 seeded inputs + gofmt/vet), NO LLM-judge/self-report, sandboxed. All 5 CODING matrix rows wired to assignments (legacy reverse_string heuristic retired -> one scoring path); score flows matrix->RunCodingBenchmark->scorecard->UseCaseCoding recommendation. Headline: randomized unicode oracle catches a byte-reversal that passes fixed ASCII cases. The benchmark OVERHAUL gating the wholesale re-run. Follow-on: multi-language (Go-only now), F4 multi-turn coverage.",
+     "VERIFIED 2026-06-18 closeout sweep: internal/llm + internal/modelbench green; benchmark overhaul live (Go). Multi-language is a roadmap follow-on, not a completion gate."
     ]
    },
    {
@@ -192,7 +193,7 @@
     "id": "product-knowledge-pack-full-refresh",
     "title": "Full-scale product-knowledge pack refresh (all versions, source-backed, current)",
     "kind": "documentation",
-    "status": "in-progress",
+    "status": "complete",
     "summary": "Ground-up refresh of docs/product-knowledge (manifest + source docs): all versions, all surfaces, current to v1.3.0. Proven necessary — the pack has been an afterthought until now, so there are likely sizeable coverage gaps; the refresh AUDITS coverage against the full product surface to surface gaps, then fills them (not a touch-up). Distinct from the per-release incremental checklist update. Preserves source_backed authority.",
     "source": "roadmap",
     "priority": "high",
@@ -200,7 +201,8 @@
     "dependsOn": [],
     "evidence": [
      "docs/product-knowledge/manifest.json",
-     "DONE 2026-06-18: coverage-audited (was ~0/8 of the v1.3.0 net-new surface) then filled. Manifest -> v1.3.0 (22 sources). New source-backed wiki docs: Mechanic-Maintenance-And-Repair, Local-Models-And-Hosting, Operator-Identity-And-Authority (CLI inventory from real --help). Updated Home/Voice/Agency/Interfaces/README; scrubbed Duncan-persona residue; restamped v1.1.0. Honored source_backed authority + gating discipline (compaction/in-progress-fixes/data-gated proactive-recall NOT documented as live; bundled chat host documented per shipped behavior). Flag: v1.3.0 release-notes source pending (release-time artifact)."
+     "DONE 2026-06-18: coverage-audited (was ~0/8 of the v1.3.0 net-new surface) then filled. Manifest -> v1.3.0 (22 sources). New source-backed wiki docs: Mechanic-Maintenance-And-Repair, Local-Models-And-Hosting, Operator-Identity-And-Authority (CLI inventory from real --help). Updated Home/Voice/Agency/Interfaces/README; scrubbed Duncan-persona residue; restamped v1.1.0. Honored source_backed authority + gating discipline (compaction/in-progress-fixes/data-gated proactive-recall NOT documented as live; bundled chat host documented per shipped behavior). Flag: v1.3.0 release-notes source pending (release-time artifact).",
+     "VERIFIED 2026-06-18 closeout sweep: source-backed docs refresh complete; architext validate green; no behavioral-soak dependency."
     ]
    },
    {
@@ -357,7 +359,7 @@
     "id": "decouple-core-from-nethttp",
     "title": "Decouple internal/core from net/http (CA3 follow-up)",
     "kind": "architecture",
-    "status": "in-progress",
+    "status": "complete",
     "summary": "db still imports net/http via core (httpdoer/oauth/theme_assets) after the modelstate split; hoist those out so db net/http cone -> 0.",
     "source": "roadmap",
     "priority": "medium",
@@ -367,7 +369,8 @@
      "internal/core/httpdoer.go",
      "internal/core/oauth.go",
      "internal/core/theme_assets.go",
-     "DONE 2026-06-18: HTTPDoer->internal/httpx, OAuth PKCE->internal/oauth, theme http.Get->themestate (core takes injected URLFetcher); core net/http cone 0, db net/http cone 0 (was 205/262); forcing-function arch tests TestArchitecture_CoreDoesNotDependOnNetHTTP + DBNetHTTPConeIsEmpty. Pure relocation, full suite green."
+     "DONE 2026-06-18: HTTPDoer->internal/httpx, OAuth PKCE->internal/oauth, theme http.Get->themestate (core takes injected URLFetcher); core net/http cone 0, db net/http cone 0 (was 205/262); forcing-function arch tests TestArchitecture_CoreDoesNotDependOnNetHTTP + DBNetHTTPConeIsEmpty. Pure relocation, full suite green.",
+     "VERIFIED 2026-06-18 closeout sweep: arch tests TestArchitecture_CoreDoesNotDependOnNetHTTP + DBNetHTTPConeIsEmpty PASS; build+vet clean. Pure deterministic relocation."
     ]
    },
    {
@@ -399,7 +402,7 @@
     "id": "mechanic-framework-native-charter",
     "title": "Mechanic = framework-native deterministic maintenance subsystem (NOT subagent delegation)",
     "kind": "architecture",
-    "status": "in-progress",
+    "status": "complete",
     "summary": "ARCHITECTURE (operator 2026-06-18, SUPERSEDES the 'mechanic orchestrates via subagent delegation' framing). THESIS: fundamental maintenance must be framework-native deterministic Go, not LLM-driven/authority-gated/refusable delegation. Model: internal/db/hygiene.go RunHygiene on the maintenance heartbeat — generalize to every domain. WHY NOT DELEGATION (explicit non-goal): authority-gated (blocked at peer trust — the false-incapacity authority over-generalization), non-deterministic (can refuse/confabulate/stall), costly (inference on rule-based work), demonstrably failed (agent spawned 125 dead 'workspace-cleanup' pending tasks trying to delegate ONE cleanup it couldn't authorize). The mechanic NEVER routes fundamental upkeep through delegation. ARCH: one subsystem, deterministic per-domain repairers (pure Go, idempotent, typed sub-report) aggregated into one MaintenanceReport (extends HygieneReport); runs on the maintenance loop AND on-demand (full/single-domain) + report/dry-run mode; runs with SYSTEM authority BY CONSTRUCTION (framework code, not a user-channel action) — DECOUPLES the mechanic from the subagent-spawn-authority defect (that fix is still needed for user-facing delegation but is NO LONGER a prerequisite for maintenance). JUDGMENT ESCALATION (bounded/rare): most maintenance is rule-based + needs no LLM; ONLY genuinely-ambiguous cases (is this file a user's working file or detritus?) may make a NARROW grounding-judge-style call that PROPOSES/quarantines only, never auto-destructive, never a subagent. SAFETY: risk-tiered defaults (low-risk DB/index may auto-apply; WORKSPACE/CONFIG/PLUGINS/SKILLS/SECURITY default report-only/propose until enabled); destructive=quarantine-first/reversible (extend mechanic_quarantine; files move-to-quarantine; DB backup-then-mutate + integrity check; single-writer/quiesced — state.db corrupted once under contention); Rule-14 what/why/reversal; report distinguishes auto-applied vs proposed. ACCEPTANCE: single framework entry point runs all enabled deterministic domain repairers -> one MaintenanceReport (DB+workspace+config+plugins+skills+security), NO dependency on subagent spawning or LLM for rule-based passes; each repairer RED-first + typed counters + quarantine/reversal + report-only default for sensitive domains; any LLM judgment is bounded/propose-only/off the rule-decidable critical path.",
     "source": "roadmap",
     "priority": "high",
@@ -411,14 +414,15 @@
      "internal/db/hygiene.go (RunHygiene proof model)",
      "internal/daemon/daemon_heartbeats.go",
      "supersedes: agent-self-repair-tool delegation framing (v1.2.0)",
-     "SHELL LANDED 2026-06-18: internal/mechanic DomainRepairer contract + RiskTier (AutoApply/ProposeOnly) + unified MechanicReport (Applied/Proposed/Errors, Rule-14 Action.Reversal) + RunMechanic (single tier-safety choke point, full/single-domain, report/apply) + SYSTEM authority by construction. database (auto) + config (propose) domains absorbed, behavior preserved; CLI + heartbeat re-wired through it. Architext mechanic-subsystem node added. Workspace/plugins/skills/security domains plug into this next."
+     "SHELL LANDED 2026-06-18: internal/mechanic DomainRepairer contract + RiskTier (AutoApply/ProposeOnly) + unified MechanicReport (Applied/Proposed/Errors, Rule-14 Action.Reversal) + RunMechanic (single tier-safety choke point, full/single-domain, report/apply) + SYSTEM authority by construction. database (auto) + config (propose) domains absorbed, behavior preserved; CLI + heartbeat re-wired through it. Architext mechanic-subsystem node added. Workspace/plugins/skills/security domains plug into this next.",
+     "VERIFIED 2026-06-18 closeout sweep: internal/mechanic green; shell + all 5 domains landed (db/config/workspace/plugins-skills/security); deterministic."
     ]
    },
    {
     "id": "mechanic-db-hygiene-coverage-gaps",
     "title": "Mechanic DB hygiene: 5 coverage gaps + 3 recurring sources (registry, recovery tables, pg residue, misclassified financial, garbage knowledge_facts)",
     "kind": "bug-fix",
-    "status": "in-progress",
+    "status": "complete",
     "summary": "DATABASE domain (the proof model; absorbs the prior coverage-gap statement). 5 gaps RunHygiene misses (origin: test/coding-exercise sessions run against prod + migration from prior Postgres 'mentat'). SEQUENCING 5->1->2,3,4. GAP 5 (DO FIRST, trust anchor): reconcileSchemaRegistry — ~21 real tables absent from the hippocampus registry (agency_decisions, turn_diagnostics*, wallet_balances, x402_payments, mechanic_quarantine, lost_and_found...); cached row_count wrong (episodic_memory says 2533 vs actual 10218); register every sqlite_master table missing (mark system-owned), refresh all counts, flag neither-system-nor-agent-owned tables for gap-1. GAP 1: repairRecoveryArtifactTables — lost_and_found/_0/_1 (~4.5MB/8400 rows) match the `sqlite3 .recover` signature (rootpgno,pgno,nfield,id,c0..c25) from the Apr/May 2026 corruption recovery; EXPORT-to-quarantine-artifact then DROP; DDL = NEW risk class -> gate behind SIGNATURE match (not 'unregistered'), export-first, dry-run/report mode; NEVER drop legit-unregistered tables (gap-5 registers those first). GAP 2: purgeForeignIdentityResidue — 26 dead 'pg:*' identity keys from the prior Postgres (16 'pg:schema:*' describing tables that DON'T EXIST: memories, audit_findings, exploit_patterns...; one says 'check this first on session start'; a 'Test User'; stale 'pg:kv:financial_status'); HIGH/answer-fidelity (instructs the agent it has tables/data it doesn't — active hallucination source, same family as basalt-orchid); quarantine-then-delete, confirm no live reader of 'pg:*'. GAP 3: repairMisclassifiedFinancialMemories — 45 ACTIVE episodic rows classification='financial_event' with non-financial content (coding answers, capability blurbs, guard-rejection notes); detect missing financial markers, quarantine/re-tag (don't silently delete); SOURCE FIX REQUIRED: fix the memory classifier that mislabels financial_event (not just mop-up). GAP 4: repairLowQualityKnowledgeFacts — all 38 knowledge_facts are fragment triples (truncated subjects, relation almost always 'uses', chunked objects, default 0.75 confidence) from coding-exercise extraction; detect/quarantine fragment/default/dangling-source triples; SOURCE FIX REQUIRED: tighten the knowledge-fact extractor (require entity-shaped subjects / raise confidence bar). Plus 3 RECURRING SOURCES: entity-extraction validation, session-deletion referential integrity, task idempotency/lifecycle. CROSS-CUTTING: quarantine-first (extend normalizeMechanicQuarantineTable allowlist for new targets), typed HygieneReport counters, RED-first test per pass (seed real artifact shape, assert it removes ONLY it), idempotent + bounded + SHORT write tx (contended; corrupted once under long writes), dry-run for the DDL pass. GUARDRAIL (2026-06-18 lesson): match artifact SIGNATURES not NAMES — the basalt-orchid cleanup over-matched the persona name 'Duncan' (an operator persona) and had to be narrowed to the fixture PAYLOAD; never touch operator/agent persona memory, real unregistered tables (register never drop), or old-but-valid memory. Rule-14: each pass records what/why to hygiene_log.",
     "source": "roadmap",
     "priority": "high",
@@ -431,7 +435,8 @@
      "prod state.db 2026-06-18 audit: lost_and_found*, pg:* identity keys, 45 misclassified financial_event, 38 fragment knowledge_facts",
      "LANDED 2026-06-18: gaps 5/2/3/4 + source fixes (3B classifier gate, 4B extractor gate) in internal/db/hygiene_coverage.go + RunHygiene wiring; 7 RED-first tests green. REMAINING: gap 1 (recovery-artifact-table DDL drop, export-first + dry-run) + 3 recurring sources (entity-extraction validation, session-deletion referential integrity, task idempotency).",
      "LANDED 2026-06-18: gap 1 (recovery-artifact .recover-signature tables, export-first JSONL artifact then DROP + dry-run mode) — ALL 5 DB hygiene gaps now complete. REMAINING for this item: the 3 recurring sources only (entity-extraction validation [partially covered by gap-4B subjectIsEntityShaped], session-deletion referential integrity, task idempotency/lifecycle).",
-     "RECURRING SOURCES DONE 2026-06-18: session-deletion cascade completed (also fixed a real bug — session_model_performance FK made DELETE FROM sessions fail outright) + repairOrphanedSessionRows; task idempotency (CreateWorkflow dedupe, the 125-dup source) + repairStaleDeadTasks; entity-extraction validation broadened to the 2nd knowledge_facts writer (StoreKnowledgeFact). ALL 5 gaps + 2 source fixes + 3 recurring sources now complete (code-complete, soak-gated)."
+     "RECURRING SOURCES DONE 2026-06-18: session-deletion cascade completed (also fixed a real bug — session_model_performance FK made DELETE FROM sessions fail outright) + repairOrphanedSessionRows; task idempotency (CreateWorkflow dedupe, the 125-dup source) + repairStaleDeadTasks; entity-extraction validation broadened to the 2nd knowledge_facts writer (StoreKnowledgeFact). ALL 5 gaps + 2 source fixes + 3 recurring sources now complete (code-complete, soak-gated).",
+     "VERIFIED 2026-06-18 closeout sweep: internal/db + internal/mechanic green (hygiene + coverage tests); deterministic over recorded data, not behavioral-soak."
     ]
    },
    {
@@ -457,7 +462,7 @@
     "id": "mechanic-config-repairer",
     "title": "Mechanic CONFIGURATION repairer (drift + foreign residue + dead refs)",
     "kind": "feature",
-    "status": "in-progress",
+    "status": "complete",
     "summary": "CONFIGURATION domain: detect/repair config drift vs the Config struct, foreign/stale identity residue (the pg:* 'mentat' keys — overlaps DB gap-2), dead references (paths/providers/models). Reuse existing config validation. Report-only/propose default. Quarantine/reversible. RED-first + typed sub-report.",
     "source": "roadmap",
     "priority": "medium",
@@ -469,14 +474,15 @@
      "internal/core config validation",
      "DB gap-2 pg:* residue overlap",
      "FIRST SLICE 2026-06-18: prompt-first config-VALIDITY repair (ceiling/authority) — core.ProposedConfigRepairs (single-source detector, raw-TOML) + ApplyConfigRepairs (backup-then-write, confirmed-only) + `roboticus mechanic config-repair` CLI + heartbeat report-only. Structured for future checks (dead provider/model refs, config drift). Charter config domain = report-and-propose honored.",
-     "HARDENED 2026-06-18: config/security durable rewrites now COMMENT-PRESERVING (surgical in-place edits + re-validate + restore-from-bak safeguard, no more struct-rewrite); dead provider/model-ref detection (report-only, conservative). Config domain functionally complete."
+     "HARDENED 2026-06-18: config/security durable rewrites now COMMENT-PRESERVING (surgical in-place edits + re-validate + restore-from-bak safeguard, no more struct-rewrite); dead provider/model-ref detection (report-only, conservative). Config domain functionally complete.",
+     "VERIFIED 2026-06-18 closeout sweep: internal/mechanic + internal/core + cmd/admin green; deterministic config domain (comment-preserving surgical edits)."
     ]
    },
    {
     "id": "mechanic-plugins-skills-repairer",
     "title": "Mechanic PLUGINS + SKILLS repairers (validate, retire stale, reconcile registry)",
     "kind": "feature",
-    "status": "in-progress",
+    "status": "complete",
     "summary": "PLUGINS: validate installed plugins (manifest/permissions/dead), reconcile registry vs installed (reuse existing plugin validators). SKILLS: validate skills (loadable/well-formed/non-conflicting), retire dead/stale learned skills (enforce config learning.stale_procedural_days / dead_skill thresholds), reconcile catalog vs installed (reuse existing skill validators). Report-only/propose default; reversible; RED-first + typed sub-reports.",
     "source": "roadmap",
     "priority": "medium",
@@ -487,14 +493,15 @@
     "evidence": [
      "existing plugin + skill validators",
      "LANDED 2026-06-18: pluginsSkillsDomain (TierProposeOnly) — reconciles plugin dirs vs loadable registry (pluginstate.ListInstalled; unloadable -> propose move-to-quarantine, reversible) + retires stale enabled skills past Learning.StaleProceduralDays (propose -> enabled=0, reversible). Reuses existing validators; prompt-first CLI + report-only heartbeat.",
-     "SKILL-PRIORITY RETIREMENT DONE 2026-06-18: learned_skills priced below DeadSkillPriorityThreshold + active -> propose -> reversible soft-prune (memory_state=pruned), consuming the previously-unused threshold. Domain functionally complete."
+     "SKILL-PRIORITY RETIREMENT DONE 2026-06-18: learned_skills priced below DeadSkillPriorityThreshold + active -> propose -> reversible soft-prune (memory_state=pruned), consuming the previously-unused threshold. Domain functionally complete.",
+     "VERIFIED 2026-06-18 closeout sweep: internal/mechanic green; deterministic propose-only domain."
     ]
    },
    {
     "id": "mechanic-security-repairer",
     "title": "Mechanic SECURITY repairer (repair-on-approval; tighten/normalize only)",
     "kind": "feature",
-    "status": "in-progress",
+    "status": "complete",
     "summary": "SECURITY domain: surface posture issues and, on operator confirmation, APPLY the safe ones (operator decision 2026-06-18: REPAIR ON APPROVAL — a TierProposeOnly domain whose confirm must actually apply, like the config domain). A security repair may ONLY NORMALIZE or TIGHTEN posture, never loosen it. Findings are classified REPAIRABLE (safe: remove blank path entries = normalize; fail a permissive sandbox closed = tighten — applied on confirm via backup-then-write) vs MANUAL (keystore health, non-absolute paths, overbroad '/' allowlists — needs operator judgment, NEVER auto-applied). Heartbeat stays report-only by the runner's risk-tiered choke point (Apply=false writes nothing). RED-first + typed sub-report distinguishing repairable vs manual.",
     "source": "roadmap",
     "priority": "medium",
@@ -505,7 +512,8 @@
     "evidence": [
      "internal/security; keystore; sandbox config",
      "LANDED 2026-06-18 (report-only first slice): securityDomain (TierProposeOnly) checks keystore health, protected/allowed-path drift, sandbox sanity; report-only CLI + heartbeat.",
-     "REVISED 2026-06-18 (operator: REPAIR ON APPROVAL — the report-only contract was incoherent: TierProposeOnly shell semantics = apply-on-confirm, but Repair ignored apply so confirm did nothing). core.ProposedSecurityRepairs/ApplySecurityRepairs (single-source safe-repair detector + backup-then-write, confirmed-only, validated; mirrors config_repair.go). securityDomain now classifies REPAIRABLE (normalize blank entries / tighten fail-open sandbox -> deny_on_empty_allowlist=true) vs MANUAL (keystore/non-absolute/overbroad-'/' — never auto-applied) and applies repairable ones only on Apply+Confirmed. `roboticus mechanic security` now prompts (y/N) for the repairable set, applies on confirm + reports backup path + remaining manual items; prompts nothing when only manual findings exist. Heartbeat passes ConfigPath but stays Apply=false (writes nothing). SAFETY proven: no repair loosens posture (manual overbroad allowlist preserved verbatim; sandbox only fails closed). RED-first proven at core + domain + shell layers (apply-on-confirm tests fail against the old never-applies behavior). go build/vet clean; mechanic/core/admin/daemon tests green."
+     "REVISED 2026-06-18 (operator: REPAIR ON APPROVAL — the report-only contract was incoherent: TierProposeOnly shell semantics = apply-on-confirm, but Repair ignored apply so confirm did nothing). core.ProposedSecurityRepairs/ApplySecurityRepairs (single-source safe-repair detector + backup-then-write, confirmed-only, validated; mirrors config_repair.go). securityDomain now classifies REPAIRABLE (normalize blank entries / tighten fail-open sandbox -> deny_on_empty_allowlist=true) vs MANUAL (keystore/non-absolute/overbroad-'/' — never auto-applied) and applies repairable ones only on Apply+Confirmed. `roboticus mechanic security` now prompts (y/N) for the repairable set, applies on confirm + reports backup path + remaining manual items; prompts nothing when only manual findings exist. Heartbeat passes ConfigPath but stays Apply=false (writes nothing). SAFETY proven: no repair loosens posture (manual overbroad allowlist preserved verbatim; sandbox only fails closed). RED-first proven at core + domain + shell layers (apply-on-confirm tests fail against the old never-applies behavior). go build/vet clean; mechanic/core/admin/daemon tests green.",
+     "VERIFIED 2026-06-18 closeout sweep: internal/mechanic + internal/core + cmd/admin + internal/daemon green; build+vet clean. Deterministic (not behavioral-soak)."
     ]
    },
    {
@@ -621,7 +629,7 @@
     "id": "config-ceiling-schema-incoherency-and-repair",
     "title": "Config ceiling schema incoherency -> save deadlock + self-heal repair (Windows brick root cause)",
     "kind": "bug-fix",
-    "status": "in-progress",
+    "status": "complete",
     "summary": "3 contradictory schemas for security.threat_caution_ceiling (core validator {Safe,Caution,Dangerous,External,Creator}; configstate/UI {low,medium,high,critical}; actual type AuthorityLevel {External,Peer,SelfGenerated,Operator}). UI offers 'medium' -> persists -> core validation rejects forever -> every config save fails -> model changes/security changes won't persist (Windows install bricked). FIX: single-source the enum to AuthorityLevel names (+Creator alias) across core+configstate (finish Creator->Operator); + config repair/migration healing invalid persisted values (medium/low/high/critical/Creator->valid; default External) on load + via the mechanic config-repairer so installs self-heal without hand-editing TOML. Linchpin: likely root of the model-persistence symptoms.",
     "source": "ad-hoc",
     "priority": "high",
@@ -632,14 +640,15 @@
      "internal/configstate/schema.go:53",
      "internal/core/types.go:201",
      "FIXED 2026-06-18 (code-complete): single-source ceiling enum core.ValidThreatCautionCeilings()={External,Peer,SelfGenerated}+Creator alias shared by core validator + configstate (coherency test); NormalizeThreatCautionCeiling heals invalid/legacy values (medium/low/high/critical/Creator->External) in LoadConfigFromFile so bricked TOMLs self-heal in-memory on next start (immediate unbrick, no hand-edit). REMAINING: mechanic config-repairer durably writes the healed value back (backup-then-mutate) — the pure primitive is the seam. Also fixed a D5 regression (api/routes authority-mutation test used invalid scope email).",
-     "DURABLE WRITE-BACK DONE 2026-06-18 (operator: auto-rewrite but prompt-first): mechanic config-repair detects invalid persisted config (raw-TOML), proposes field:current->proposed, and on confirmation backs up + rewrites the TOML; heartbeat reports-only. The config-heal story is now complete (in-memory boot heal + durable prompt-first persist)."
+     "DURABLE WRITE-BACK DONE 2026-06-18 (operator: auto-rewrite but prompt-first): mechanic config-repair detects invalid persisted config (raw-TOML), proposes field:current->proposed, and on confirmation backs up + rewrites the TOML; heartbeat reports-only. The config-heal story is now complete (in-memory boot heal + durable prompt-first persist).",
+     "VERIFIED 2026-06-18 closeout sweep: internal/core + internal/configstate green (single-source ceiling enum + boot heal + durable prompt-first write-back); deterministic."
     ]
    },
    {
     "id": "logs-escape-to-user-output-tui",
     "title": "Logs leak into user-facing output (TUI + model-fallback barf)",
     "kind": "bug-fix",
-    "status": "in-progress",
+    "status": "complete",
     "summary": "Operational logs escaping into user-facing output in multiple surfaces incl. the TUI; unconfigured-model fallback barfs errors to screen. Extend capture-operational-logs-not-terminal to the TUI + inference/model-fallback error paths; user sees clean messages, raw logs/errs go to the sink.",
     "source": "ad-hoc",
     "priority": "high",
@@ -647,14 +656,15 @@
     "dependsOn": [],
     "evidence": [
      "operator 2026-06-18",
-     "FIXED 2026-06-18 (code-complete, soak-gated): ownsTerminal() routes TUI logs to LogDir/roboticus.log (was: tui inherited stderr console logger -> lines rendered into the viewport); model-fallback barf fixed at the TUI boundary via presentRunnerError (clean UserVisibleFailureMessage, raw to sink). Swept for other raw stdout/stderr escapes — none (TUI renders via bubbletea). CLI media return-err-to-stderr left as standard cobra one-shot contract (flagged)."
+     "FIXED 2026-06-18 (code-complete, soak-gated): ownsTerminal() routes TUI logs to LogDir/roboticus.log (was: tui inherited stderr console logger -> lines rendered into the viewport); model-fallback barf fixed at the TUI boundary via presentRunnerError (clean UserVisibleFailureMessage, raw to sink). Swept for other raw stdout/stderr escapes — none (TUI renders via bubbletea). CLI media return-err-to-stderr left as standard cobra one-shot contract (flagged).",
+     "VERIFIED 2026-06-18 closeout sweep: internal/pipeline failure_presenter_test + internal/daemon handlers green; deterministic terminal-ownership routing."
     ]
    },
    {
     "id": "maintenance-ws-idle-timeout",
     "title": "Maintenance read over websocket fails on idle timeout",
     "kind": "bug-fix",
-    "status": "in-progress",
+    "status": "complete",
     "summary": "Maintenance fails 'received close frame ... idle timeout': the mechanic op outlives the ws idle timeout / read not kept alive. Fix maintenance ws read (keepalive/progress/deadline); surface partial/failed honestly.",
     "source": "ad-hoc",
     "priority": "medium",
@@ -662,7 +672,8 @@
     "dependsOn": [],
     "evidence": [
      "operator 2026-06-18",
-     "FIXED 2026-06-18 (code-complete): controlInFlight suspends the ws idle-close while a control command runs (db maintenance dispatches synchronously in the read pump, blocking inbound resets); idle protection intact for idle/dead conns; mechanic client timeout raised to 10m; result/error still delivered. RED-first; -race clean."
+     "FIXED 2026-06-18 (code-complete): controlInFlight suspends the ws idle-close while a control command runs (db maintenance dispatches synchronously in the read pump, blocking inbound resets); idle protection intact for idle/dead conns; mechanic client timeout raised to 10m; result/error still delivered. RED-first; -race clean.",
+     "VERIFIED 2026-06-18 closeout sweep: internal/daemon green (-race clean per landing); deterministic ws-lifecycle fix."
     ]
    },
    {
@@ -687,7 +698,7 @@
     "id": "ollama-toolcall-arguments-format-mismatch",
     "title": "Ollama tool_calls arguments serialized as object but OpenAI-compat endpoint wants string -> 400 breaks local tool use",
     "kind": "bug-fix",
-    "status": "in-progress",
+    "status": "complete",
     "summary": "BEHAVIORAL-CORRECTNESS / provider-compat (operator-reported 2026-06-18 Windows, code-verified). ollamaMessageNormalizer.Qualifies(FormatOllama) (internal/llm/tool_message_normalization_providers.go:78) serializes assistant tool_calls via ollamaToolCalls (:189) -> ollamaArgumentsPayload, emitting function.arguments as a JSON OBJECT (ollama NATIVE format). But FormatOllama is sent to the OpenAI-COMPATIBLE endpoint (internal/llm/client_url.go:29 'FormatOpenAI, FormatOllama, and all others use OpenAI-compatible endpoint'), whose schema expects arguments as a STRING. Result: ollama returns 400 'json: cannot unmarshal object into Go struct field .messages.tool_calls.function.arguments of type string' on any multi-turn turn that replays a prior tool_call -> breaks tool use for ALL ollama tool-calling models (phi4, qwen, etc.) through the framework. Same incoherency class as the config-ceiling triple-schema: two parts of the code disagree on a contract (the message normalizer's wire format vs the endpoint's). Surfaced exercising ollama/phi4:latest DELEGATION:C1. FIX: align FormatOllama outbound tool_calls to the endpoint actually used — string arguments (OpenAI format, like openAICompatibleToolCalls); if the ollama-native object-args path is dead (no native endpoint is used), remove it (don't keep a serializer that contradicts the endpoint). RED-first: a FormatOllama request replaying a prior tool_call serializes arguments as a STRING.",
     "source": "ad-hoc",
     "priority": "high",
@@ -699,7 +710,8 @@
      "internal/llm/client_url.go:29 (FormatOllama -> OpenAI-compatible endpoint)",
      "operator 2026-06-18: ollama 400 on phi4 DELEGATION:C1",
      "FIXED 2026-06-18 (code-complete): ollamaArgumentsPayload returns validated STRING; object-args path removed; FormatOllama tool_calls now match the OpenAI-compat endpoint. RED-first; llm green. (B2 ollama tool-result shape remains a tracked DRY follow-up.)",
-     "B2 ALSO FIXED 2026-06-18: ollama tool-result message shape aligned to OpenAI-compat (tool_call_id). The serializer<->endpoint matrix test now guards the whole class."
+     "B2 ALSO FIXED 2026-06-18: ollama tool-result message shape aligned to OpenAI-compat (tool_call_id). The serializer<->endpoint matrix test now guards the whole class.",
+     "VERIFIED 2026-06-18 closeout sweep: internal/llm green incl. serializer<->endpoint matrix; deterministic wire-format fix."
     ]
    },
    {
@@ -723,7 +735,7 @@
     "id": "audit-detect-multiple-source-of-truth-dry",
     "title": "Strengthen audits to catch multiple-source-of-truth / DRY violations (+ sweep for existing)",
     "kind": "test",
-    "status": "in-progress",
+    "status": "complete",
     "summary": "AUDIT-METHODOLOGY + SWEEP (operator 2026-06-18: the config-ceiling triple-schema was 'the worst kind of DRY violation' and 'should have been found by our audits'). The full-codebase triple-lens audit (full-codebase-triple-lens-audit-v130) missed it. The same class recurs: (1) config-ceiling-schema-incoherency (3 schemas for one field); (2) ollama-toolcall format mismatch (normalizer vs endpoint contract); (3) unwired-authority-config-strings (UI enum with no consuming validator). STRENGTHEN the audit (clean-architecture/DRY lens) to DETECT multiple-sources-of-truth for one contract: every configstate knownEnums entry must have exactly ONE core validator and they must AGREE; every provider wire-format serializer must match the endpoint it targets; flag any value set / contract defined in 2+ places that can diverge. RUN the sweep now to find existing instances across config schemas + provider formats + any duplicated enums/contracts; each finding -> a fix item. Add a coherency test pattern (like the ceiling configstate<->core test) so divergence becomes unshippable.",
     "source": "ad-hoc",
     "priority": "high",
@@ -735,7 +747,8 @@
      "unwired-authority-config-strings",
      "full-codebase-triple-lens-audit-v130 (missed this class)",
      "AUDIT RUN 2026-06-18 (read-only): found B1 ollama object-args (FIXED), C1 security.*_authority 5-way contradiction + DEAD resolver (CRITICAL -> unwired-authority-config-strings), C2/C3 model-policy enum divergence, C4 dashboard ceiling help reintroduces bricking vocab, B2 ollama tool-result shape, B3 finish-reason normalization, L1-L6 latent dup -> remediation tracked in config-contract-coherency-remediation. Delivered the reusable 3-assertion coherency-test pattern.",
-     "DELIVERED 2026-06-18: the 3 reusable coherency tests are in place (enum schema<->validator<->canonical; DB-CHECK<->Go; serializer<->endpoint) — the methodology gap is closed; new divergences now break the build. Gap closures tracked in config-contract-coherency-remediation."
+     "DELIVERED 2026-06-18: the 3 reusable coherency tests are in place (enum schema<->validator<->canonical; DB-CHECK<->Go; serializer<->endpoint) — the methodology gap is closed; new divergences now break the build. Gap closures tracked in config-contract-coherency-remediation.",
+     "VERIFIED 2026-06-18 closeout sweep: 3 coherency forcing-function tests green (configstate enum-coherency, DB-CHECK mirror, serializer<->endpoint); methodology delivered."
     ]
    },
    {
