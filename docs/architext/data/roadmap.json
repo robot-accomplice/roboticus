@@ -931,6 +931,37 @@
     "internal/pipeline/turn_diagnostics.go:25 (RequestMessages int)",
     "relates: mechanic-db-hygiene session/topic scoping"
    ]
+  },
+  {
+   "id": "instruction-skill-body-returned-as-response",
+   "title": "Instruction skills return raw body AS the response (skill-first), bypassing the model — answer-fidelity defect",
+   "summary": "BEHAVIORAL-CORRECTNESS / answer-fidelity (operator-reported 2026-06-18; PROVEN from code + instance, read-only). SYMPTOM: in the operator's Telegram conversation, a ghola CLI usage block ('Use ghola as the default CLI for URL/HTTP requests...') is emitted as the assistant reply on nearly every turn, replacing the real answer (e.g. asked to 'fetch up to date headlines on Iran', it dumped the ghola how-to instead of fetching). ROOT CAUSE (proven): skillAdapter.TryMatch (internal/daemon/daemon_adapters_execution.go:217-224) returns an Instruction skill's raw markdown Body DIRECTLY as the Outcome.Content (the assistant response), and trySkillFirst (internal/pipeline/pipeline_stages_synthesis.go:72) runs this BEFORE inference for Operator-authority turns. So any trigger-keyword match short-circuits the model and emits the canned skill text. The installed skill ~/.roboticus/skills/ghola.md (enabled=1) has absurdly broad trigger keywords [ghola, url, REST, http, api, download, fetch, request, endpoint] — all common words — so it fires constantly. This DIRECTLY violates the design north-star (the framework must PRESERVE the model's cognition, never replace a correct answer with canned text) and feedback_canned_responses_panic_only. CORRECTION: an earlier session WRONGLY attributed this to a Claude Code environment injection by mistaking the operator's pasted EVIDENCE in Claude Code transcripts for a live injection; it is a Roboticus defect. FIX DIRECTION (proposed): Instruction skills must STEER the model (inject the body as guidance into the model's context) rather than be returned verbatim as the response; never short-circuit inference with a skill body. Separately, keyword activation is substring-loose and should require relevance, not bare common-word matches. RULE 17: proven from the actual source + the enabled skill file, not plausibility.",
+   "kind": "bug-fix",
+   "status": "planned",
+   "priority": "high",
+   "section": "Behavioral correctness",
+   "targetReleaseId": "v1-3-0",
+   "dateAdded": "2026-06-18T00:00:00.000Z",
+   "evidence": [
+    "internal/daemon/daemon_adapters_execution.go:217-224 (Instruction skill Body returned as Outcome.Content)",
+    "internal/pipeline/pipeline_stages_synthesis.go:72 (trySkillFirst before inference, Operator authority)",
+    "internal/agent/skills/loader.go:253 (Match by trigger keywords)",
+    "~/.roboticus/skills/ghola.md (enabled=1; keywords incl. fetch/url/http/api/request/download/endpoint)"
+   ]
+  },
+  {
+   "id": "integration-test-buttons-noop",
+   "title": "Integration TEST buttons do nothing — a real test should send a verifiable test message",
+   "summary": "UX/correctness (operator-reported 2026-06-18). The TEST buttons for integrations in the UI 'don't appear to do anything'. A real test must actually exercise the integration path: send a test message over the configured channel that the user is asked to respond to (round-trip proof the integration is usable), not a no-op or a shallow config check. Scope: locate the integration TEST button handlers (settings/integrations UI -> API -> channel adapter), make each send a genuine round-trip test through the real adapter and surface success/failure honestly (Rule 13/no-silent-failures).",
+   "kind": "bug-fix",
+   "status": "planned",
+   "priority": "medium",
+   "section": "Behavioral correctness",
+   "targetReleaseId": "v1-3-0",
+   "dateAdded": "2026-06-18T00:00:00.000Z",
+   "evidence": [
+    "operator 2026-06-18: integration TEST buttons are no-ops"
+   ]
   }
  ]
 }

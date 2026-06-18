@@ -519,6 +519,36 @@
      "internal/pipeline/turn_diagnostics.go",
      "LANDED 2026-06-18: Rule-14 prerequisite done — bounded assembled-prompt capture persisted to turn_diagnostics.request_messages_json (piggybacks existing per-turn write, 2KB/msg + 32KB/turn caps, additive nullable column). READ: SELECT request_messages_json FROM turn_diagnostics WHERE turn_id=?. REMAINING (blocked on running daemon): live-repro the stale-topic bleed + read the capture to confirm history vs recall vs role-attribution, then the systemic history/topic scoping + session-monolith hygiene fix."
     ]
+   },
+   {
+    "id": "instruction-skill-body-returned-as-response",
+    "title": "Instruction skills return raw body as the response (skill-first) — answer-fidelity defect",
+    "kind": "bug-fix",
+    "status": "planned",
+    "summary": "PROVEN root cause of the 'ghola block every turn' symptom (corrects an earlier wrong Claude-Code-env attribution). skillAdapter.TryMatch returns an Instruction skill's markdown Body as Outcome.Content (the reply), and trySkillFirst runs it before inference for Operator turns; ghola.md (enabled) has common-word triggers (fetch/url/http/api/...) so it fires constantly and replaces the model's answer (asked to fetch Iran headlines -> dumped the ghola how-to). Violates the design north-star (preserve model cognition) + canned-responses-panic-only. FIX: instruction skills STEER the model via context injection, never returned-as-response / never short-circuit inference; tighten activation from loose substring keywords to relevance. RED-first behavioral test. Systemic (heals all instances; no prod skill hand-edits).",
+    "source": "roadmap",
+    "priority": "high",
+    "workstreamId": "v130-contained-fixes",
+    "dependsOn": [],
+    "evidence": [
+     "internal/daemon/daemon_adapters_execution.go:217-224",
+     "internal/pipeline/pipeline_stages_synthesis.go:72",
+     "~/.roboticus/skills/ghola.md"
+    ]
+   },
+   {
+    "id": "integration-test-buttons-noop",
+    "title": "Integration TEST buttons are no-ops — send a real round-trip test message",
+    "kind": "bug-fix",
+    "status": "planned",
+    "summary": "Integration TEST buttons do nothing; a real test should send a test message over the configured channel that the user responds to (round-trip proof), surfacing honest success/failure. Locate the TEST handlers (integrations UI -> API -> adapter) and exercise the real path.",
+    "source": "roadmap",
+    "priority": "medium",
+    "workstreamId": "v130-contained-fixes",
+    "dependsOn": [],
+    "evidence": [
+     "operator 2026-06-18"
+    ]
    }
   ],
   "stretch": [],
@@ -565,7 +595,9 @@
    "itemIds": [
     "per-turn-retry-cost-ceiling",
     "verifier-evidence-recovery-totof-collapse",
-    "telegram-whatsapp-table-codeblock"
+    "telegram-whatsapp-table-codeblock",
+    "instruction-skill-body-returned-as-response",
+    "integration-test-buttons-noop"
    ],
    "evidence": []
   },
