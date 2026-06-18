@@ -55,6 +55,32 @@ func ValidAuthorityNames() []string {
 	return []string{"External", "Peer", "SelfGenerated", "Operator", "Creator"}
 }
 
+// legacyAuthorityAliases are recognized authority NAMES accepted for backward
+// compatibility but NOT offered in the UI/API schema: they are duplicate names for
+// a canonical level. "Creator" is the pre-rename alias for "Operator". This is the
+// single source for "which recognized names are aliases", so the offered set and the
+// accepted set cannot drift.
+var legacyAuthorityAliases = map[string]bool{"Creator": true}
+
+// SettableAuthorityNames returns the authority names the UI/API config schema may
+// OFFER: the recognized names (ValidAuthorityNames) minus legacy aliases. The
+// validator still ACCEPTS the aliases so existing configs keep loading, but the
+// dashboard must never offer a retired alias (the Creator->Operator rename). It is
+// derived from ValidAuthorityNames so the offered set cannot drift from the
+// recognized set; it is the single source the configstate schema and the dashboard
+// authority dropdowns are pinned to.
+func SettableAuthorityNames() []string {
+	names := ValidAuthorityNames()
+	out := make([]string, 0, len(names))
+	for _, n := range names {
+		if legacyAuthorityAliases[n] {
+			continue
+		}
+		out = append(out, n)
+	}
+	return out
+}
+
 // ValidThreatCautionCeilings returns the authoritative, ordered list of values
 // that may be SET as security.threat_caution_ceiling: the authority names BELOW
 // the top (External, Peer, SelfGenerated). A ceiling must be below Operator

@@ -62,16 +62,17 @@ var knownEnums = map[string][]string{
 	// brick this replaced: the UI used to offer low/medium/high/critical while
 	// core accepted authority names). Coherency enforced by a configstate test.
 	"security.threat_caution_ceiling": core.ValidThreatCautionCeilings(),
-	// Settable authority names come from core's single source
-	// (ValidAuthorityNames(), derived from the same map the parser/validator use)
-	// so the UI can never offer a value the resolver cannot honor. This replaces
-	// the old hand-typed {None, Peer, Operator, Creator} set, which carried the
-	// phantom "None" (never a real AuthorityLevel) and omitted the real
-	// External/SelfGenerated names. "Operator" is canonical; "Creator" is the
-	// retained backward-compat alias. Coherency enforced by a configstate test.
-	"security.allowlist_authority":   core.ValidAuthorityNames(),
-	"security.trusted_authority":     core.ValidAuthorityNames(),
-	"security.api_authority":         core.ValidAuthorityNames(),
+	// OFFERED authority names come from core's single source for the SETTABLE set
+	// (SettableAuthorityNames(): the recognized names minus legacy aliases) so the
+	// UI/API schema never offers a retired alias. The validator still ACCEPTS the
+	// alias (IsValidAuthorityName) for back-compat, so existing configs keep loading;
+	// the dashboard authority dropdowns are pinned to this same source. This replaces
+	// the old hand-typed {None, Peer, Operator, Creator} set (phantom "None", missing
+	// External/SelfGenerated) and stops offering "Creator" post-rename. Coherency
+	// enforced by configstate + api tests.
+	"security.allowlist_authority":   core.SettableAuthorityNames(),
+	"security.trusted_authority":     core.SettableAuthorityNames(),
+	"security.api_authority":         core.SettableAuthorityNames(),
 	"context_budget.channel_minimum": core.ValidChannelMinimums(),
 	// Settable yield protocol/chain come from core's single source, scoped to the
 	// IMPLEMENTED values (internal/wallet/yield.go is Aave V3 on Base). The old

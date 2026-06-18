@@ -86,16 +86,20 @@ var configEnumRegistry = map[string]configEnumEntry{
 		canonical: core.ValidThreatCautionCeilings(),
 		accepts:   core.IsSettableThreatCautionCeiling,
 	},
+	// canonical = the OFFERED (settable) set; accepts = the RECOGNIZED set (incl the
+	// legacy "Creator" alias) so existing configs keep validating. The generic
+	// coherency test requires accepts(every canonical) but not the reverse, so an
+	// accepted-but-not-offered alias is correct here.
 	"security.allowlist_authority": {
-		canonical: core.ValidAuthorityNames(),
+		canonical: core.SettableAuthorityNames(),
 		accepts:   core.IsValidAuthorityName,
 	},
 	"security.trusted_authority": {
-		canonical: core.ValidAuthorityNames(),
+		canonical: core.SettableAuthorityNames(),
 		accepts:   core.IsValidAuthorityName,
 	},
 	"security.api_authority": {
-		canonical: core.ValidAuthorityNames(),
+		canonical: core.SettableAuthorityNames(),
 		accepts:   core.IsValidAuthorityName,
 	},
 	// models.policy.* are object-field enums (objectFieldSchemas), single-sourced

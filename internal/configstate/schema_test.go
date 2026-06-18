@@ -38,12 +38,13 @@ func TestBuildSchema_MarksEmbeddingFieldsCritical(t *testing.T) {
 	}
 }
 
-// The top human authority was renamed Creator -> Operator. Existing
-// roboticus.toml files still carry the legacy "Creator" value, so the schema
-// must keep "Creator" as an accepted enum alias alongside the canonical
-// "Operator". This test fails if either value is dropped from any authority
-// config field, which would break backward-compat for an old config.
-func TestKnownEnums_AuthorityKeepsCreatorAliasAndOperatorCanonical(t *testing.T) {
+// The top human authority was renamed Creator -> Operator. The schema now OFFERS
+// only the settable set: it must offer the canonical "Operator" and must NOT offer
+// the retired "Creator" alias (the dashboard should never present it post-rename).
+// Backward-compat for existing roboticus.toml files carrying "Creator" is preserved
+// by the VALIDATOR accepting the alias, not by offering it — that contract is pinned
+// in TestAuthority_LegacyAliasAcceptedButNotOffered.
+func TestKnownEnums_AuthorityOffersOperatorNotCreatorAlias(t *testing.T) {
 	authorityFields := []string{
 		"security.allowlist_authority",
 		"security.trusted_authority",
@@ -64,10 +65,10 @@ func TestKnownEnums_AuthorityKeepsCreatorAliasAndOperatorCanonical(t *testing.T)
 			}
 		}
 		if !hasOperator {
-			t.Errorf("%q must accept canonical \"Operator\"; got %v", path, enums)
+			t.Errorf("%q must offer canonical \"Operator\"; got %v", path, enums)
 		}
-		if !hasCreator {
-			t.Errorf("%q must keep \"Creator\" as a backward-compat alias; got %v", path, enums)
+		if hasCreator {
+			t.Errorf("%q must NOT offer the retired \"Creator\" alias (accepted-not-offered); got %v", path, enums)
 		}
 	}
 }
