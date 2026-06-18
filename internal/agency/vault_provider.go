@@ -45,18 +45,34 @@ type openLoopSource interface {
 // candidate carries no write/external/sensitive intent, so under the default
 // always_ask autonomy it is propose-only and the operator decides whether to act.
 //
-// Lexical matching only for now (ObsidianVault.SearchNotes is a substring
-// title/content match). Semantic embedding ranking — threading the embedder like
-// the skills relevance gate (skills.RelevanceEmbedder) — is a documented
-// follow-up, not built here. Vault writes/auto-edits are out of scope (a separate
+// Matching is SEMANTIC when an embedder is wired (the default in the daemon):
+// the lexical vault search is kept as a cheap PRE-FILTER that bounds how many
+// notes are embedded, then candidate notes are ranked by embedding cosine to the
+// open loop and only those at/above VaultSemanticSimilarityThreshold are
+// proposed (catches paraphrase, rejects incidental term overlap). Threading the
+// embedder mirrors the skills relevance gate (skills.RelevanceEmbedder). With no
+// embedder the provider DEGRADES GRACEFULLY to the original lexical-only match,
+// exactly as before. Vault writes/auto-edits remain out of scope (a separate
 // ask_for_writes candidate later).
 type VaultProvider struct {
-	vault vaultSearch
-	loops openLoopSource
+	vault    vaultSearch
+	loops    openLoopSource
+	embedder agencyEmbedder
 }
 
 func NewVaultProvider(vault vaultSearch, loops openLoopSource) *VaultProvider {
 	return &VaultProvider{vault: vault, loops: loops}
+}
+
+// SetEmbedder injects (or clears) the semantic relevance embedder. Wiring it
+// after construction lets the daemon activate the semantic tier once the
+// embedding client is ready, mirroring skills.Matcher.SetEmbedder and the late
+// embedder binding elsewhere. A nil embedder keeps the lexical-only behavior.
+func (p *VaultProvider) SetEmbedder(embedder agencyEmbedder) {
+	if p == nil {
+		return
+	}
+	p.embedder = embedder
 }
 
 func (p *VaultProvider) ProviderName() string {
@@ -80,27 +96,58 @@ func (p *VaultProvider) Candidates(ctx context.Context, cfg core.AgencyConfig) (
 		if len(candidates) >= core.AgencyVaultCandidateLimit {
 			break
 		}
-		seen := make(map[string]bool) // dedupe notes within a single loop by path
-		matched := 0
-		for _, term := range salientTerms(loop.Content) {
-			if matched >= core.AgencyVaultNotesPerLoop {
+		for _, note := range p.matchedNotes(ctx, loop) {
+			candidates = append(candidates, vaultCandidate(loop, note))
+			if len(candidates) >= core.AgencyVaultCandidateLimit {
 				break
-			}
-			for _, note := range p.vault.SearchVault(term, core.AgencyVaultNotesPerLoop) {
-				path := strings.TrimSpace(note.Path)
-				if path == "" || seen[path] {
-					continue
-				}
-				seen[path] = true
-				candidates = append(candidates, vaultCandidate(loop, note))
-				matched++
-				if matched >= core.AgencyVaultNotesPerLoop || len(candidates) >= core.AgencyVaultCandidateLimit {
-					break
-				}
 			}
 		}
 	}
 	return candidates, nil
+}
+
+// matchedNotes returns the notes to surface for one open loop, capped at
+// AgencyVaultNotesPerLoop. The lexical vault search is the cheap PRE-FILTER: it
+// gathers the loop's candidate notes (deduped by path) across the loop's salient
+// terms — wide enough that a paraphrase note reachable via any salient term is a
+// candidate even when its lexical overlap with the loop is low. When an embedder
+// is wired, those candidates are RANKED by embedding cosine to the loop and only
+// the semantically-relevant ones survive (rejecting incidental term overlap).
+// With no embedder (nil, blank loop, or embedding failure) the lexical candidate
+// order is kept, capped — identical to the original lexical-only behavior.
+func (p *VaultProvider) matchedNotes(ctx context.Context, loop core.AgencyMemoryRow) []VaultNote {
+	candidates := p.lexicalCandidates(loop.Content)
+	if len(candidates) == 0 {
+		return nil
+	}
+	if ranked, decided := p.semanticRank(ctx, loop.Content, candidates, core.AgencyVaultNotesPerLoop); decided {
+		return ranked
+	}
+	if len(candidates) > core.AgencyVaultNotesPerLoop {
+		return candidates[:core.AgencyVaultNotesPerLoop]
+	}
+	return candidates
+}
+
+// lexicalCandidates gathers the pre-filter note set for a loop: the union of
+// lexical search hits across the loop's salient terms, deduped by path and order
+// preserved (strongest first-mentioned terms first). Per term it fetches up to
+// AgencyVaultNotesPerLoop hits so the pool stays bounded but wide enough for the
+// semantic ranker to choose among paraphrase candidates.
+func (p *VaultProvider) lexicalCandidates(content string) []VaultNote {
+	seen := make(map[string]bool)
+	var notes []VaultNote
+	for _, term := range salientTerms(content) {
+		for _, note := range p.vault.SearchVault(term, core.AgencyVaultNotesPerLoop) {
+			path := strings.TrimSpace(note.Path)
+			if path == "" || seen[path] {
+				continue
+			}
+			seen[path] = true
+			notes = append(notes, note)
+		}
+	}
+	return notes
 }
 
 func vaultCandidate(loop core.AgencyMemoryRow, note VaultNote) CandidateAction {

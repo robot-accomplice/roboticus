@@ -12,11 +12,12 @@ import (
 	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
+	"roboticus/internal/llm"
 	"roboticus/internal/plugin"
 	"roboticus/internal/pluginstate"
 )
 
-func newAgencyService(cfg *core.Config, store *db.Store) *agency.Service {
+func newAgencyService(cfg *core.Config, store *db.Store, embedClient *llm.EmbeddingClient) *agency.Service {
 	candidates := db.NewAgencyCandidateRepository(store)
 	providers := []agency.CandidateProvider{
 		agency.NewSchedulerProvider(candidates),
@@ -33,13 +34,34 @@ func newAgencyService(cfg *core.Config, store *db.Store) *agency.Service {
 		if err := vault.Scan(); err != nil {
 			log.Warn().Err(err).Str("vault", vault.Root()).Msg("vault provider disabled: vault scan failed")
 		} else {
-			providers = append(providers, agency.NewVaultProvider(
+			vaultProvider := agency.NewVaultProvider(
 				&obsidianVaultSearch{vault: vault},
 				&proactiveOpenLoops{candidates: candidates},
-			))
+			)
+			// Upgrade open-loop↔note matching from lexical to embedding-semantic
+			// relevance when the embedding client is wired (mirrors the skills
+			// relevance gate). A nil client leaves the provider lexical-only.
+			if embedClient != nil {
+				vaultProvider.SetEmbedder(&agencyVaultEmbedder{ec: embedClient})
+			}
+			providers = append(providers, vaultProvider)
 		}
 	}
 	return agency.NewService(cfg.Agency, db.NewAgencyRepository(store), providers...)
+}
+
+// agencyVaultEmbedder adapts *llm.EmbeddingClient to agency.agencyEmbedder so the
+// agency package can rank open-loop↔note relevance semantically without importing
+// internal/llm (which would risk an import cycle). It embeds with
+// TaskClassification — the same task the skills relevance gate and the guard
+// semantic classifier use — so the loop↔note comparison is symmetric and
+// in-distribution for the pinned, task-prefixed embedder.
+type agencyVaultEmbedder struct {
+	ec *llm.EmbeddingClient
+}
+
+func (e *agencyVaultEmbedder) Embed(ctx context.Context, text string) ([]float32, error) {
+	return e.ec.EmbedSingle(ctx, text, llm.TaskClassification)
 }
 
 // obsidianVaultSearch adapts *agent.ObsidianVault to agency.vaultSearch so the
