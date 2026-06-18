@@ -517,7 +517,8 @@
      "~/.roboticus/state.db 8faa17de (read-only)",
      "internal/pipeline/pipeline_stages_inference_helpers.go:58",
      "internal/pipeline/turn_diagnostics.go",
-     "LANDED 2026-06-18: Rule-14 prerequisite done — bounded assembled-prompt capture persisted to turn_diagnostics.request_messages_json (piggybacks existing per-turn write, 2KB/msg + 32KB/turn caps, additive nullable column). READ: SELECT request_messages_json FROM turn_diagnostics WHERE turn_id=?. REMAINING (blocked on running daemon): live-repro the stale-topic bleed + read the capture to confirm history vs recall vs role-attribution, then the systemic history/topic scoping + session-monolith hygiene fix."
+     "LANDED 2026-06-18: Rule-14 prerequisite done — bounded assembled-prompt capture persisted to turn_diagnostics.request_messages_json (piggybacks existing per-turn write, 2KB/msg + 32KB/turn caps, additive nullable column). READ: SELECT request_messages_json FROM turn_diagnostics WHERE turn_id=?. REMAINING (blocked on running daemon): live-repro the stale-topic bleed + read the capture to confirm history vs recall vs role-attribution, then the systemic history/topic scoping + session-monolith hygiene fix.",
+     "READ PATH 2026-06-18: `roboticus traces prompt <turn_id>` / `--session <id> --limit N` renders the captured assembled prompt (role+content, truncation/clip markers) — no raw SQL. Symptom-A repro now operator-runnable on the daemon: reproduce the bleed, run the command, read the role to prove raw-history vs recall. REMAINING: the live repro + the systemic scoping/session-hygiene fix."
     ]
    },
    {
@@ -534,7 +535,8 @@
      "internal/daemon/daemon_adapters_execution.go:217-224",
      "internal/pipeline/pipeline_stages_synthesis.go:72",
      "~/.roboticus/skills/ghola.md",
-     "FIXED 2026-06-18 (code-complete, soak-gated): SkillDispatch{Outcome,Guidance} contract — instruction skills steer via session.SetSkillGuidance -> PromptConfig.SkillGuidance -> ## Active Skill Guidance, fall through to inference; structured tool-chains keep short-circuit. Matcher relevance-gated (whole-word: name OR distinctive OR >=2 hits; lone common word insufficient) — Iran fetch case inert. Lexical not semantic (no embedder at matcher boundary); semantic upgrade is a follow-up. RED-first across skills/pipeline/daemon/agent. in-progress pending release-soak (hot behavioral path)."
+     "FIXED 2026-06-18 (code-complete, soak-gated): SkillDispatch{Outcome,Guidance} contract — instruction skills steer via session.SetSkillGuidance -> PromptConfig.SkillGuidance -> ## Active Skill Guidance, fall through to inference; structured tool-chains keep short-circuit. Matcher relevance-gated (whole-word: name OR distinctive OR >=2 hits; lone common word insufficient) — Iran fetch case inert. Lexical not semantic (no embedder at matcher boundary); semantic upgrade is a follow-up. RED-first across skills/pipeline/daemon/agent. in-progress pending release-soak (hot behavioral path).",
+     "SEMANTIC ACTIVATION 2026-06-18: lexical pre-filter + embedding-semantic confirm (skills.RelevanceEmbedder injected; cosine vs skill description >= 0.62 named constant, calibration-pending; graceful nil-embedder degradation to lexical). RED-first. Activation fully upgraded per operator; threshold calibration is the remaining soak item."
     ]
    },
    {
