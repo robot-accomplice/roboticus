@@ -439,7 +439,8 @@
     "evidence": [
      "operator: 125 dead workspace-cleanup pending tasks",
      "internal/db/hygiene.go (model)",
-     "LANDED 2026-06-18: workspaceDomain (TierProposeOnly) — conservative signature-only detritus detection (.DS_Store/Thumbs.db/*~/*.swp/*.tmp...), containment-enforced, propose-only + move-to-quarantine (reversible/idempotent), shell+CLI+heartbeat wired (never auto-moves). Deferred (grounding-judge follow-up): abandoned fixtures + orphaned vault notes."
+     "LANDED 2026-06-18: workspaceDomain (TierProposeOnly) — conservative signature-only detritus detection (.DS_Store/Thumbs.db/*~/*.swp/*.tmp...), containment-enforced, propose-only + move-to-quarantine (reversible/idempotent), shell+CLI+heartbeat wired (never auto-moves). Deferred (grounding-judge follow-up): abandoned fixtures + orphaned vault notes.",
+     "GROUNDING-JUDGE DONE 2026-06-18: bounded propose-only LLM escalation for ambiguous classes (abandoned fixtures, orphaned vault notes) — structural candidacy only (no name/codename), high-confidence-only (>=0.85), nil-degrades to mechanical-only, never auto-applies, reversible quarantine. Workspace domain functionally complete (CLI live-judge wiring is the one flagged follow-on)."
     ]
    },
    {
@@ -457,7 +458,8 @@
     "evidence": [
      "internal/core config validation",
      "DB gap-2 pg:* residue overlap",
-     "FIRST SLICE 2026-06-18: prompt-first config-VALIDITY repair (ceiling/authority) — core.ProposedConfigRepairs (single-source detector, raw-TOML) + ApplyConfigRepairs (backup-then-write, confirmed-only) + `roboticus mechanic config-repair` CLI + heartbeat report-only. Structured for future checks (dead provider/model refs, config drift). Charter config domain = report-and-propose honored."
+     "FIRST SLICE 2026-06-18: prompt-first config-VALIDITY repair (ceiling/authority) — core.ProposedConfigRepairs (single-source detector, raw-TOML) + ApplyConfigRepairs (backup-then-write, confirmed-only) + `roboticus mechanic config-repair` CLI + heartbeat report-only. Structured for future checks (dead provider/model refs, config drift). Charter config domain = report-and-propose honored.",
+     "HARDENED 2026-06-18: config/security durable rewrites now COMMENT-PRESERVING (surgical in-place edits + re-validate + restore-from-bak safeguard, no more struct-rewrite); dead provider/model-ref detection (report-only, conservative). Config domain functionally complete."
     ]
    },
    {
@@ -474,7 +476,8 @@
     ],
     "evidence": [
      "existing plugin + skill validators",
-     "LANDED 2026-06-18: pluginsSkillsDomain (TierProposeOnly) — reconciles plugin dirs vs loadable registry (pluginstate.ListInstalled; unloadable -> propose move-to-quarantine, reversible) + retires stale enabled skills past Learning.StaleProceduralDays (propose -> enabled=0, reversible). Reuses existing validators; prompt-first CLI + report-only heartbeat."
+     "LANDED 2026-06-18: pluginsSkillsDomain (TierProposeOnly) — reconciles plugin dirs vs loadable registry (pluginstate.ListInstalled; unloadable -> propose move-to-quarantine, reversible) + retires stale enabled skills past Learning.StaleProceduralDays (propose -> enabled=0, reversible). Reuses existing validators; prompt-first CLI + report-only heartbeat.",
+     "SKILL-PRIORITY RETIREMENT DONE 2026-06-18: learned_skills priced below DeadSkillPriorityThreshold + active -> propose -> reversible soft-prune (memory_state=pruned), consuming the previously-unused threshold. Domain functionally complete."
     ]
    },
    {
@@ -909,7 +912,7 @@
    "status": "planned",
    "posture": "on-track",
    "summary": "Charter (operator 2026-06-18): the mechanic is the single deterministic, framework-native plane for ALL maintenance/repair across 6 domains, modeled on RunHygiene (pure Go on the maintenance heartbeat, no LLM, no authority negotiation, idempotent, unrefusable). SUPERSEDES the subagent-delegation framing. Largest workstream; sequenced DATABASE -> mechanic shell/MaintenanceReport/safety -> WORKSPACE -> CONFIG -> SKILLS/PLUGINS -> SECURITY.",
-   "progress": 15,
+   "progress": 90,
    "itemIds": [
     "mechanic-framework-native-charter",
     "mechanic-db-hygiene-coverage-gaps",
