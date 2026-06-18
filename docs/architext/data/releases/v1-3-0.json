@@ -389,7 +389,7 @@
     "id": "mechanic-framework-native-charter",
     "title": "Mechanic = framework-native deterministic maintenance subsystem (NOT subagent delegation)",
     "kind": "architecture",
-    "status": "planned",
+    "status": "in-progress",
     "summary": "ARCHITECTURE (operator 2026-06-18, SUPERSEDES the 'mechanic orchestrates via subagent delegation' framing). THESIS: fundamental maintenance must be framework-native deterministic Go, not LLM-driven/authority-gated/refusable delegation. Model: internal/db/hygiene.go RunHygiene on the maintenance heartbeat — generalize to every domain. WHY NOT DELEGATION (explicit non-goal): authority-gated (blocked at peer trust — the false-incapacity authority over-generalization), non-deterministic (can refuse/confabulate/stall), costly (inference on rule-based work), demonstrably failed (agent spawned 125 dead 'workspace-cleanup' pending tasks trying to delegate ONE cleanup it couldn't authorize). The mechanic NEVER routes fundamental upkeep through delegation. ARCH: one subsystem, deterministic per-domain repairers (pure Go, idempotent, typed sub-report) aggregated into one MaintenanceReport (extends HygieneReport); runs on the maintenance loop AND on-demand (full/single-domain) + report/dry-run mode; runs with SYSTEM authority BY CONSTRUCTION (framework code, not a user-channel action) — DECOUPLES the mechanic from the subagent-spawn-authority defect (that fix is still needed for user-facing delegation but is NO LONGER a prerequisite for maintenance). JUDGMENT ESCALATION (bounded/rare): most maintenance is rule-based + needs no LLM; ONLY genuinely-ambiguous cases (is this file a user's working file or detritus?) may make a NARROW grounding-judge-style call that PROPOSES/quarantines only, never auto-destructive, never a subagent. SAFETY: risk-tiered defaults (low-risk DB/index may auto-apply; WORKSPACE/CONFIG/PLUGINS/SKILLS/SECURITY default report-only/propose until enabled); destructive=quarantine-first/reversible (extend mechanic_quarantine; files move-to-quarantine; DB backup-then-mutate + integrity check; single-writer/quiesced — state.db corrupted once under contention); Rule-14 what/why/reversal; report distinguishes auto-applied vs proposed. ACCEPTANCE: single framework entry point runs all enabled deterministic domain repairers -> one MaintenanceReport (DB+workspace+config+plugins+skills+security), NO dependency on subagent spawning or LLM for rule-based passes; each repairer RED-first + typed counters + quarantine/reversal + report-only default for sensitive domains; any LLM judgment is bounded/propose-only/off the rule-decidable critical path.",
     "source": "roadmap",
     "priority": "high",
@@ -400,7 +400,8 @@
     "evidence": [
      "internal/db/hygiene.go (RunHygiene proof model)",
      "internal/daemon/daemon_heartbeats.go",
-     "supersedes: agent-self-repair-tool delegation framing (v1.2.0)"
+     "supersedes: agent-self-repair-tool delegation framing (v1.2.0)",
+     "SHELL LANDED 2026-06-18: internal/mechanic DomainRepairer contract + RiskTier (AutoApply/ProposeOnly) + unified MechanicReport (Applied/Proposed/Errors, Rule-14 Action.Reversal) + RunMechanic (single tier-safety choke point, full/single-domain, report/apply) + SYSTEM authority by construction. database (auto) + config (propose) domains absorbed, behavior preserved; CLI + heartbeat re-wired through it. Architext mechanic-subsystem node added. Workspace/plugins/skills/security domains plug into this next."
     ]
    },
    {
