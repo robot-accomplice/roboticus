@@ -127,7 +127,7 @@
     "id": "intelligent-parallel-compaction-engine",
     "title": "Intelligent parallel compaction engine (off-critical-path wheat/chaff sift)",
     "kind": "architecture",
-    "status": "planned",
+    "status": "in-progress",
     "summary": "Phase 2. Sift chaff from wheat OFF the critical path, routing the wheat to long-term persistence AND runtime context reduction. Correctness-critical (compression = correctness); validated via the soak harness.",
     "source": "roadmap",
     "priority": "high",
@@ -135,7 +135,9 @@
     "dependsOn": [
      "release-soak-orchestration-harness"
     ],
-    "evidence": []
+    "evidence": [
+     "BUILT 2026-06-18 (cutover soak-gated per operator): engine core internal/compaction (structured wheat/chaff spine + optional cheap-model chaff pass + fact-preservation proof with self-repair -> MODEL-INDEPENDENT load-bearing guarantee, proven over 300 randomized cases + hostile summarizer); async runner off the critical path (same bgWorker as IngestTurn) producing per-session digests; session_digests storage; gated consumption seam + core.Compaction.UseDigest flag DEFAULT OFF (gate-off byte-for-byte today). Dual-route = compaction(runtime) + consolidation(persistence). LIVE cutover (wiring the digest into the agent ContextBuilder + flipping the flag) is the post-soak step — engine produces digests now so quality can be soak-evaluated. ChaffSummarizer nil (structured-only, deterministic)."
+    ]
    },
    {
     "id": "real-coding-benchmark-execution-grounded",
