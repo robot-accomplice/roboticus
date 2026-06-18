@@ -31,12 +31,19 @@ roboticus models embedder-check
 
 The chat host extends the same sidecar substrate to also serve generation: a
 roboticus-managed `llama-server` process serving a pinned chat GGUF, registered
-as a local provider (`bundled-chat`) the router can route to. The chat host is
-disabled by default and stays disabled until both conditions are met: the host is
-enabled in config (`[models.local_chat_host]`) and a chat GGUF is configured.
-You can pin your own model via the config GGUF spec (repo, revision, file,
-SHA256, size) without rebuilding. With the flag on but no model supplied, the
-host honestly resolves to disabled rather than inventing a route.
+as a local provider (`bundled-chat`) the router can route to. It ships with a
+SHA-pinned default chat model (Phi-3.5-mini-instruct, Q4_K_M, MIT-licensed, about
+2.4GB) so it works with no Ollama and no API key. The model downloads and is
+SHA-verified on first start.
+
+`roboticus setup` suggests this local chat model and, when you accept, enables it
+(`[models.local_chat_host] enable = true`). Enabling needs only that flag: the
+bundled default backs it, so there is nothing else to configure. The host is off
+until enabled, so existing installs are unaffected until you opt in. You can pin a
+different model via the config GGUF spec (repo, revision, file, SHA256, size)
+without rebuilding, which takes precedence over the default. If a build ever ships
+without a packaged default and you supply no model, the host honestly resolves to
+disabled rather than inventing a route.
 
 ## External Backends Are First-Class Peers
 
@@ -108,7 +115,9 @@ Related commands: `roboticus models list` (scorecards and routing strategy),
 - If behavioral-correction guards seem weak, confirm the embedder is provisioned
   with `roboticus models embedder-check`; the n-gram floor is the fallback, not
   the intended strength.
-- If the bundled chat host is not routing, confirm it is enabled in config and a
-  chat GGUF is configured. With either missing it resolves to disabled by design.
+- If the bundled chat host is not routing, confirm it is enabled in config
+  (`[models.local_chat_host] enable = true`). The default model downloads on first
+  start, so a new install may still be fetching or verifying it; check the logs.
+  If disabled, it resolves to no route by design rather than inventing one.
 - A model that is unconfigured, unreachable, token-exhausted, or auth-blocked
   should not be labeled healthy. Check `roboticus models diagnostics`.

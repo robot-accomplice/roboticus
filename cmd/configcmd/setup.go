@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 var setupCmd = &cobra.Command{
@@ -56,6 +57,9 @@ var setupCmd = &cobra.Command{
 			}
 		}
 
+		// 4. Suggest the bundled local chat model and enable it on acceptance.
+		enableLocalChat := promptEnableLocalChatHost(scanner)
+
 		// Write config.
 		configDir := core.ConfigDir()
 		if err := os.MkdirAll(configDir, 0o700); err != nil {
@@ -63,7 +67,7 @@ var setupCmd = &cobra.Command{
 		}
 
 		configPath := filepath.Join(configDir, "roboticus.toml")
-		content := buildConfigTOML(agentName, provider, apiKey)
+		content := buildConfigTOML(agentName, provider, apiKey) + localChatHostTOML(enableLocalChat)
 
 		if err := os.WriteFile(configPath, []byte(content), 0o600); err != nil {
 			return fmt.Errorf("failed to write config: %w", err)
@@ -81,9 +85,49 @@ var setupCmd = &cobra.Command{
 
 		fmt.Printf("\nConfiguration written to %s\n", configPath)
 		fmt.Printf("Agent: %s | Provider: %s\n", agentName, provider)
+		if enableLocalChat {
+			fmt.Printf("Local chat model: %s (downloads on first start)\n", llm.BundledChatGGUF.File)
+		}
 		fmt.Println("Run 'roboticus serve' to start.")
 		return nil
 	},
+}
+
+// promptEnableLocalChatHost suggests the bundled, SHA-pinned local chat model and
+// returns whether the operator accepted. It only offers the suggestion when a real
+// bundled default is packaged; with no packaged default there is nothing to enable,
+// so it stays silent rather than offering a dead route. Defaults to yes (Enter or
+// y) — the suggestion is the recommended path to a working local chat model with no
+// Ollama and no API key.
+func promptEnableLocalChatHost(scanner *bufio.Scanner) bool {
+	spec := llm.BundledChatGGUF
+	if !spec.IsConfigured() {
+		return false
+	}
+	sizeGB := float64(spec.Size) / (1 << 30)
+	fmt.Printf("\nEnable a bundled local chat model (%s, ~%.1fGB, MIT-licensed)?\n", spec.File, sizeGB)
+	fmt.Println("It runs locally with no Ollama and no API key, and downloads on first start.")
+	fmt.Print("Enable local chat model [Y/n]: ")
+	if !scanner.Scan() {
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(scanner.Text())) {
+	case "", "y", "yes":
+		return true
+	default:
+		return false
+	}
+}
+
+// localChatHostTOML returns the [models.local_chat_host] block that turns on the
+// bundled local chat host, or an empty string when declined. Enabling needs only
+// this flag: EffectiveChatHost falls back to the SHA-pinned BundledChatGGUF default
+// (which auto-provisions on first serve), so no GGUF needs to be written here.
+func localChatHostTOML(enable bool) string {
+	if !enable {
+		return ""
+	}
+	return "\n[models.local_chat_host]\nenable = true\n"
 }
 
 func buildConfigTOML(name, provider, apiKey string) string {

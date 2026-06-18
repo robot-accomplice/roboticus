@@ -21,93 +21,104 @@ var validChatGGUF = core.GGUFSpecConfig{
 	Size:     123,
 }
 
-func TestEffectiveChatHost_DisabledByDefault(t *testing.T) {
+// TestEffectiveChatHost_DisabledUntilEnabled pins the degrade-not-regress
+// invariant: the host stays OFF unless Enable is set, regardless of the bundled
+// default or a config GGUF. This is what guarantees existing installs (Enable
+// defaults false) see no behavior change after the bundled default was populated.
+func TestEffectiveChatHost_DisabledUntilEnabled(t *testing.T) {
 	tests := []struct {
-		name        string
-		cfg         *core.Config
-		wantEnabled bool
+		name string
+		cfg  *core.Config
 	}{
-		{
-			name:        "nil config -> disabled",
-			cfg:         nil,
-			wantEnabled: false,
-		},
-		{
-			name:        "zero config (fresh install) -> disabled",
-			cfg:         &core.Config{},
-			wantEnabled: false,
-		},
-		{
-			name: "flag on but no GGUF configured -> disabled (documented no-model path)",
-			cfg: &core.Config{Models: core.ModelsConfig{
-				LocalChatHost: core.LocalChatHostConfig{Enable: true},
-			}},
-			wantEnabled: false,
-		},
+		{name: "nil config -> disabled", cfg: nil},
+		{name: "zero config (fresh install, Enable defaults false) -> disabled", cfg: &core.Config{}},
 		{
 			name: "GGUF configured but flag off -> disabled",
 			cfg: &core.Config{Models: core.ModelsConfig{
 				LocalChatHost: core.LocalChatHostConfig{Enable: false, GGUF: validChatGGUF},
 			}},
-			wantEnabled: false,
-		},
-		{
-			name: "partial GGUF (missing sha) + flag on -> disabled",
-			cfg: &core.Config{Models: core.ModelsConfig{
-				LocalChatHost: core.LocalChatHostConfig{
-					Enable: true,
-					GGUF:   core.GGUFSpecConfig{Repo: "r", Revision: "v", File: "f"},
-				},
-			}},
-			wantEnabled: false,
-		},
-		{
-			name: "flag on AND full GGUF configured -> enabled",
-			cfg: &core.Config{Models: core.ModelsConfig{
-				LocalChatHost: core.LocalChatHostConfig{Enable: true, GGUF: validChatGGUF},
-			}},
-			wantEnabled: true,
 		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			spec, enabled := EffectiveChatHost(tc.cfg)
-			if enabled != tc.wantEnabled {
-				t.Fatalf("enabled = %v, want %v", enabled, tc.wantEnabled)
+			if enabled {
+				t.Fatalf("Enable is off; host must be disabled, got enabled with spec %+v", spec)
 			}
-			if enabled && !spec.IsConfigured() {
-				t.Fatalf("enabled host returned an unconfigured spec: %+v", spec)
-			}
-			if !enabled && spec.IsConfigured() {
+			if spec.IsConfigured() {
 				t.Fatalf("disabled host returned a configured spec: %+v", spec)
 			}
 		})
 	}
 }
 
-func TestEffectiveChatHost_BundledDefaultActivatesWhenPopulated(t *testing.T) {
-	// The operator seam: with the flag on and no config-supplied GGUF, the
-	// BundledChatGGUF package default decides activation. It ships empty (disabled)
-	// and activates only once populated.
+// TestBundledChatGGUF_IsWellFormedPin guards the shipped default: it must be a
+// fully-specified, real pin (commit-SHA revision + 64-hex content SHA256 + a
+// positive size), not a placeholder. A malformed or accidentally-cleared default
+// would silently turn the "install suggests a working local model" path into a
+// dead route, so this is a hard invariant.
+func TestBundledChatGGUF_IsWellFormedPin(t *testing.T) {
+	s := BundledChatGGUF
+	if !s.IsConfigured() {
+		t.Fatalf("BundledChatGGUF must ship as a configured pin, got %+v", s)
+	}
+	if len(s.Revision) != 40 || !isLowerHex(s.Revision) {
+		t.Errorf("Revision must be a 40-char lowercase-hex commit SHA, got %q", s.Revision)
+	}
+	if len(s.SHA256) != 64 || !isLowerHex(s.SHA256) {
+		t.Errorf("SHA256 must be a 64-char lowercase-hex content hash, got %q", s.SHA256)
+	}
+	if s.Size <= 0 {
+		t.Errorf("Size must be positive (pre-hash sanity check), got %d", s.Size)
+	}
+}
+
+func isLowerHex(s string) bool {
+	for _, r := range s {
+		if !((r >= '0' && r <= '9') || (r >= 'a' && r <= 'f')) {
+			return false
+		}
+	}
+	return s != ""
+}
+
+// TestEffectiveChatHost_BundledDefaultActivatesOnEnable verifies that with the
+// flag on and no config-supplied GGUF, the shipped BundledChatGGUF default is what
+// activates the host — so accepting the install suggestion (which only sets
+// Enable=true) yields a working local route without any further config.
+func TestEffectiveChatHost_BundledDefaultActivatesOnEnable(t *testing.T) {
 	cfg := &core.Config{Models: core.ModelsConfig{
 		LocalChatHost: core.LocalChatHostConfig{Enable: true},
 	}}
-
-	if _, enabled := EffectiveChatHost(cfg); enabled {
-		t.Fatal("with empty BundledChatGGUF and no config GGUF, host must be disabled")
-	}
-
-	orig := BundledChatGGUF
-	t.Cleanup(func() { BundledChatGGUF = orig })
-	BundledChatGGUF = GGUFSpec{
-		Repo: "example/bundled", Revision: "rev", File: "m.gguf", SHA256: "abc", Size: 1,
-	}
 	spec, enabled := EffectiveChatHost(cfg)
 	if !enabled {
-		t.Fatal("with BundledChatGGUF populated and flag on, host must be enabled")
+		t.Fatal("flag on + no config GGUF must enable via the bundled default")
 	}
-	if spec.Repo != "example/bundled" {
-		t.Fatalf("expected bundled default spec, got %+v", spec)
+	if spec.Repo != BundledChatGGUF.Repo || spec.SHA256 != BundledChatGGUF.SHA256 {
+		t.Fatalf("expected the bundled default spec, got %+v", spec)
+	}
+}
+
+// TestEffectiveChatHost_HonestDegradeWhenNoModel covers the documented
+// "no chat model configured -> host disabled" path: if a build ever ships without
+// a bundled default AND the operator supplies no (or only a partial) config GGUF,
+// the host degrades to disabled rather than advertising a route it cannot serve.
+func TestEffectiveChatHost_HonestDegradeWhenNoModel(t *testing.T) {
+	orig := BundledChatGGUF
+	t.Cleanup(func() { BundledChatGGUF = orig })
+	BundledChatGGUF = GGUFSpec{} // simulate a build with no packaged default
+
+	cases := map[string]core.LocalChatHostConfig{
+		"flag on, no GGUF":      {Enable: true},
+		"flag on, partial GGUF": {Enable: true, GGUF: core.GGUFSpecConfig{Repo: "r", Revision: "v", File: "f"}},
+	}
+	for name, host := range cases {
+		t.Run(name, func(t *testing.T) {
+			cfg := &core.Config{Models: core.ModelsConfig{LocalChatHost: host}}
+			if _, enabled := EffectiveChatHost(cfg); enabled {
+				t.Fatal("with no usable model, host must degrade to disabled")
+			}
+		})
 	}
 }
 

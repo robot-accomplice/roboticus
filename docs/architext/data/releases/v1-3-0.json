@@ -104,7 +104,8 @@
     "dependsOn": [],
     "evidence": [
      "internal/daemon/embedder_sidecar.go",
-     "internal/llm/embedder_sidecar.go"
+     "internal/llm/embedder_sidecar.go",
+     "DONE 2026-06-18: un-gated the bundled chat host with a real SHA-pinned default (Phi-3.5-mini-instruct Q4_K_M, MIT, ~2.4GB) resolved+validated from HF (method reproduces the known-good nomic pin). internal/llm/chat_sidecar.go BundledChatGGUF. Install now SUGGESTS+ENABLES it: roboticus setup offers the local chat model and writes [models.local_chat_host] enable=true on acceptance; the model auto-downloads+SHA-verifies on first serve. Still off until enabled (existing installs unaffected). Tests: chat_sidecar_test.go (well-formed-pin invariant, enable-activates-default, honest-degrade), setup_test.go (enable round-trips via real loader to EffectiveChatHost enabled; declined leaves disabled). Resolves the prior empty-seam Rule-16 deferral per operator directive."
     ]
    },
    {
@@ -198,7 +199,7 @@
     "dependsOn": [],
     "evidence": [
      "docs/product-knowledge/manifest.json",
-     "DONE 2026-06-18: coverage-audited (was ~0/8 of the v1.3.0 net-new surface) then filled. Manifest -> v1.3.0 (22 sources). New source-backed wiki docs: Mechanic-Maintenance-And-Repair, Local-Models-And-Hosting, Operator-Identity-And-Authority (CLI inventory from real --help). Updated Home/Voice/Agency/Interfaces/README; scrubbed Duncan-persona residue; restamped v1.1.0. Honored source_backed authority + gating discipline (compaction/in-progress-fixes/data-gated proactive-recall NOT documented as live; bundled chat host documented as gated). Flag: v1.3.0 release-notes source pending (release-time artifact)."
+     "DONE 2026-06-18: coverage-audited (was ~0/8 of the v1.3.0 net-new surface) then filled. Manifest -> v1.3.0 (22 sources). New source-backed wiki docs: Mechanic-Maintenance-And-Repair, Local-Models-And-Hosting, Operator-Identity-And-Authority (CLI inventory from real --help). Updated Home/Voice/Agency/Interfaces/README; scrubbed Duncan-persona residue; restamped v1.1.0. Honored source_backed authority + gating discipline (compaction/in-progress-fixes/data-gated proactive-recall NOT documented as live; bundled chat host documented per shipped behavior). Flag: v1.3.0 release-notes source pending (release-time artifact)."
     ]
    },
    {

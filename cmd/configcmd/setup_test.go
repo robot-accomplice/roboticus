@@ -1,8 +1,13 @@
 package configcmd
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 func TestBuildConfigTOML_Ollama(t *testing.T) {
@@ -88,6 +93,50 @@ func TestBuildConfigTOML_DeepSeek(t *testing.T) {
 	}
 	if strings.Contains(out, "sk-deepseek") {
 		t.Error("config output must not include raw DeepSeek API key")
+	}
+}
+
+// TestSetupConfig_LocalChatHostEnabledRoundTrips proves that accepting the local
+// chat suggestion produces VALID TOML that round-trips through the real config
+// loader to Enable=true — so a fresh install actually gets a working local chat
+// route, not just a string that looks right.
+func TestSetupConfig_LocalChatHostEnabledRoundTrips(t *testing.T) {
+	content := buildConfigTOML("Bot", "ollama", "") + localChatHostTOML(true)
+	path := filepath.Join(t.TempDir(), "roboticus.toml")
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := core.LoadConfigFromFile(path)
+	if err != nil {
+		t.Fatalf("generated config must be valid TOML: %v\n%s", err, content)
+	}
+	if !cfg.Models.LocalChatHost.Enable {
+		t.Fatalf("local_chat_host.enable should round-trip to true, got %+v", cfg.Models.LocalChatHost)
+	}
+	// Enabling needs only the flag: EffectiveChatHost backs it with the bundled
+	// default, so the accepted suggestion yields an enabled host with no GGUF block.
+	if _, enabled := llm.EffectiveChatHost(&cfg); !enabled {
+		t.Fatal("accepted suggestion must yield an enabled chat host via the bundled default")
+	}
+}
+
+// TestSetupConfig_LocalChatHostDeclined verifies declining writes no host block
+// and leaves the host disabled (degrade-not-regress for users who say no).
+func TestSetupConfig_LocalChatHostDeclined(t *testing.T) {
+	content := buildConfigTOML("Bot", "ollama", "") + localChatHostTOML(false)
+	if strings.Contains(content, "local_chat_host") {
+		t.Errorf("declined suggestion must not write a local_chat_host block:\n%s", content)
+	}
+	path := filepath.Join(t.TempDir(), "roboticus.toml")
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := core.LoadConfigFromFile(path)
+	if err != nil {
+		t.Fatalf("config must be valid TOML: %v", err)
+	}
+	if _, enabled := llm.EffectiveChatHost(&cfg); enabled {
+		t.Error("declined suggestion must leave the chat host disabled")
 	}
 }
 

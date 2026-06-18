@@ -37,22 +37,30 @@ const (
 	sidecarChatCompletionsPath = "/v1/chat/completions"
 )
 
-// BundledChatGGUF is the SHA-pinned chat model the host serves. It is the
-// OPERATOR SEAM: it is intentionally a zero-value GGUFSpec because choosing which
-// chat model to bundle (which architecture, size, license, and quantization) is
-// an operator/release decision, not something this code should guess. The host
-// stays DISABLED until this is populated with a real pinned spec (Repo +
-// Revision + File + SHA256 + Size) AND ChatHostConfig.Enable is set — see
-// EffectiveChatHost. Populate this var (or supply a spec via config wiring) to
-// activate the host; ProvisionGGUF then fetches and SHA-verifies it exactly like
-// BundledNomicGGUF.
+// BundledChatGGUF is the SHA-pinned chat model the host serves out of the box:
+// Phi-3.5-mini-instruct in Q4_K_M (~2.4GB). It is chosen as the default suggestion
+// for a self-contained local chat route because it is small enough to download and
+// run on a typical machine, MIT-licensed (the cleanest license for a default
+// download, no commercial restrictions), and strong for its size. The values are
+// the real pinned HuggingFace metadata — the immutable commit revision plus the
+// Git-LFS content SHA256 — resolved from the HF API and validated against the same
+// method that produces the working BundledNomicGGUF embedder pin. ProvisionGGUF
+// fetches and SHA-verifies it exactly like the embedder, so it is reproducible and
+// tamper-evident.
 //
-// Deferred deliberately (Rule 16): the GGUF identity is a licensing/sizing
-// decision the operator owns and the release workflow packages, so encoding a
-// guessed model here would ship an unreviewed trust boundary (a download URL +
-// hash) and bloat default installs. The mechanism is complete; only the model
-// identity is left for the operator to supply.
-var BundledChatGGUF = GGUFSpec{}
+// Populating this default does NOT enable the host on its own: EffectiveChatHost
+// still requires ChatHostConfig.Enable, which defaults false, so existing installs
+// are unaffected (degrade-not-regress). `roboticus setup` SUGGESTS this model and,
+// when the operator accepts, writes Enable=true — install offers a working local
+// chat model rather than leaving it gated. An operator can pin a different chat
+// model via cfg.Models.LocalChatHost.GGUF, which takes precedence over this default.
+var BundledChatGGUF = GGUFSpec{
+	Repo:     "bartowski/Phi-3.5-mini-instruct-GGUF",
+	Revision: "6d70da17e749a471ccb62ade694486011a75cda3",
+	File:     "Phi-3.5-mini-instruct-Q4_K_M.gguf",
+	SHA256:   "e4165e3a71af97f1b4820da61079826d8752a2088e313af0c7d346796c38eff5",
+	Size:     2393232672,
+}
 
 // IsConfigured reports whether a GGUFSpec has been populated with the minimum
 // fields needed to provision it. A zero/partial spec means "no chat model
