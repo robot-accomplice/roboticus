@@ -660,7 +660,7 @@
     "id": "ollama-toolcall-arguments-format-mismatch",
     "title": "Ollama tool_calls arguments serialized as object but OpenAI-compat endpoint wants string -> 400 breaks local tool use",
     "kind": "bug-fix",
-    "status": "planned",
+    "status": "in-progress",
     "summary": "BEHAVIORAL-CORRECTNESS / provider-compat (operator-reported 2026-06-18 Windows, code-verified). ollamaMessageNormalizer.Qualifies(FormatOllama) (internal/llm/tool_message_normalization_providers.go:78) serializes assistant tool_calls via ollamaToolCalls (:189) -> ollamaArgumentsPayload, emitting function.arguments as a JSON OBJECT (ollama NATIVE format). But FormatOllama is sent to the OpenAI-COMPATIBLE endpoint (internal/llm/client_url.go:29 'FormatOpenAI, FormatOllama, and all others use OpenAI-compatible endpoint'), whose schema expects arguments as a STRING. Result: ollama returns 400 'json: cannot unmarshal object into Go struct field .messages.tool_calls.function.arguments of type string' on any multi-turn turn that replays a prior tool_call -> breaks tool use for ALL ollama tool-calling models (phi4, qwen, etc.) through the framework. Same incoherency class as the config-ceiling triple-schema: two parts of the code disagree on a contract (the message normalizer's wire format vs the endpoint's). Surfaced exercising ollama/phi4:latest DELEGATION:C1. FIX: align FormatOllama outbound tool_calls to the endpoint actually used — string arguments (OpenAI format, like openAICompatibleToolCalls); if the ollama-native object-args path is dead (no native endpoint is used), remove it (don't keep a serializer that contradicts the endpoint). RED-first: a FormatOllama request replaying a prior tool_call serializes arguments as a STRING.",
     "source": "ad-hoc",
     "priority": "high",
@@ -670,14 +670,15 @@
      "internal/llm/tool_message_normalization_providers.go:78,138,189 (ollamaToolCalls object args)",
      "internal/llm/tool_message_normalization_providers.go:173 (openAICompatibleToolCalls string args)",
      "internal/llm/client_url.go:29 (FormatOllama -> OpenAI-compatible endpoint)",
-     "operator 2026-06-18: ollama 400 on phi4 DELEGATION:C1"
+     "operator 2026-06-18: ollama 400 on phi4 DELEGATION:C1",
+     "FIXED 2026-06-18 (code-complete): ollamaArgumentsPayload returns validated STRING; object-args path removed; FormatOllama tool_calls now match the OpenAI-compat endpoint. RED-first; llm green. (B2 ollama tool-result shape remains a tracked DRY follow-up.)"
     ]
    },
    {
     "id": "benchmark-approach-full-audit-through-framework",
     "title": "Full audit of the benchmarking approach — exercise models THROUGH the framework, not bypassing it",
     "kind": "test",
-    "status": "planned",
+    "status": "in-progress",
     "summary": "AUDIT (operator-directed 2026-06-18, folded into v1.3.0). We've made substantial changes to how agent correctness is managed; stale/incorrect/inadequate benchmarks must not present a false image of model performance. SPECIFICALLY ensure benchmarks/model-exercise run models THROUGH the real framework pipeline (config resolution, message normalization, guards, routing) — NOT via direct/bypassing LLM calls (feedback_verify_by_running_real_app: 'test it' = the REAL app via real config resolution; direct construction misses real bugs). EVIDENCE this matters: the ollama tool_calls 400 (ollama-toolcall-arguments-format-mismatch) is a real provider-compat defect that ONLY a through-framework exercise surfaces — a direct-API benchmark would miss it and over-report phi4. AUDIT SCOPE: enumerate every benchmark/exercise/baseline path (internal/llm/exercise_baselines.go, modelbench, the exercise/eval runners, soak harness); for each, determine whether it exercises the full framework path or bypasses it; flag stale baselines, metrics that can't fail when correctness regresses (Rule 10), and coverage gaps (e.g. multi-turn tool-use, delegation, the through-framework provider-compat surface). Ties post-v1-2-0-wholesale-benchmark-rerun + real-coding-benchmark-execution-grounded + model-recommendations-by-usecase. Produce a findings report -> remediation items.",
     "source": "ad-hoc",
     "priority": "high",
@@ -686,14 +687,15 @@
     "evidence": [
      "operator 2026-06-18: audit benchmarking; exercise models THROUGH the framework",
      "ollama-toolcall-arguments-format-mismatch (through-framework-only defect)",
-     "internal/llm/exercise_baselines.go; internal/modelbench"
+     "internal/llm/exercise_baselines.go; internal/modelbench",
+     "AUDIT RUN 2026-06-18 (read-only): CONCLUSION = benchmark/exercise paths ARE through-framework (modelbench.PipelinePromptSender -> RunPipeline(PresetBenchmark); soaks drive the real binary; quality cap reads ACTUAL recorded tool executions so confabulation scores low not over-reports; the ollama bug WOULD surface here). FINDINGS: F1 stale CommonIntentBaselines (hand-guesses, possibly-nonexistent models); F2 scorecard read ignores git_revision/config_fingerprint (can blend pre/post-v1.2.0 rows); F3 hardcoded soak model ids (qwen3:14b contradicts benchmark-determined-model rule); F4 single-turn exercise under-tests multi-turn tool chains; F5 dead RunExercise bypass -> delete. PRE-WHOLESALE-RERUN: reset+re-exercise on one HEAD, add git_revision scorecard filter, regenerate/relabel baselines, pin soak models from config, delete dead RunExercise."
     ]
    },
    {
     "id": "audit-detect-multiple-source-of-truth-dry",
     "title": "Strengthen audits to catch multiple-source-of-truth / DRY violations (+ sweep for existing)",
     "kind": "test",
-    "status": "planned",
+    "status": "in-progress",
     "summary": "AUDIT-METHODOLOGY + SWEEP (operator 2026-06-18: the config-ceiling triple-schema was 'the worst kind of DRY violation' and 'should have been found by our audits'). The full-codebase triple-lens audit (full-codebase-triple-lens-audit-v130) missed it. The same class recurs: (1) config-ceiling-schema-incoherency (3 schemas for one field); (2) ollama-toolcall format mismatch (normalizer vs endpoint contract); (3) unwired-authority-config-strings (UI enum with no consuming validator). STRENGTHEN the audit (clean-architecture/DRY lens) to DETECT multiple-sources-of-truth for one contract: every configstate knownEnums entry must have exactly ONE core validator and they must AGREE; every provider wire-format serializer must match the endpoint it targets; flag any value set / contract defined in 2+ places that can diverge. RUN the sweep now to find existing instances across config schemas + provider formats + any duplicated enums/contracts; each finding -> a fix item. Add a coherency test pattern (like the ceiling configstate<->core test) so divergence becomes unshippable.",
     "source": "ad-hoc",
     "priority": "high",
@@ -703,7 +705,25 @@
      "config-ceiling-schema-incoherency-and-repair",
      "ollama-toolcall-arguments-format-mismatch",
      "unwired-authority-config-strings",
-     "full-codebase-triple-lens-audit-v130 (missed this class)"
+     "full-codebase-triple-lens-audit-v130 (missed this class)",
+     "AUDIT RUN 2026-06-18 (read-only): found B1 ollama object-args (FIXED), C1 security.*_authority 5-way contradiction + DEAD resolver (CRITICAL -> unwired-authority-config-strings), C2/C3 model-policy enum divergence, C4 dashboard ceiling help reintroduces bricking vocab, B2 ollama tool-result shape, B3 finish-reason normalization, L1-L6 latent dup -> remediation tracked in config-contract-coherency-remediation. Delivered the reusable 3-assertion coherency-test pattern."
+    ]
+   },
+   {
+    "id": "config-contract-coherency-remediation",
+    "title": "Single-source the divergent config/contract enums found by the DRY audit (+ coherency tests)",
+    "kind": "bug-fix",
+    "status": "planned",
+    "summary": "Remediation of the live + latent multiple-source-of-truth findings from the DRY audit (operator: 'should have been found by our audits'). LIVE DISAGREEMENTS: C4 (HIGH) dashboard help text (api/dashboard_spa.html:8774) STILL tells operators to enter low/medium/high/critical for threat_caution_ceiling — the exact bricking vocabulary the ceiling fix eliminated; an operator following the help re-bricks. C2 (HIGH) models.policy.primary_reason_code: UI offers 6 codes, runtime acts on 3 DIFFERENT ones (profile_select.go) -> set-but-inert / valid-but-rejected. C3 (HIGH) models.policy.source: runtime writes 'persisted_policy'/'default' not in the schema -> strict UI rejects legit API responses. B3 (HIGH latent) finish/stop-reason not normalized across providers (Anthropic 'max_tokens'/Google raw vs scorer keying on OpenAI 'length') -> truncated Anthropic output escapes the truncation quality penalty (cross-provider scoring bug). LATENT DUP (will drift): agency level/autonomy/notification literals re-typed in schema.go vs core consts; session.scope_mode 3 copies (incl operator/candidates.go); models.policy.state 3 copies incl SQL CHECK; context_budget.channel_minimum schema+DDL+struct no validator; composition_policy/skill_creation_rigor/output_validation_policy enum w/ no validator; yield protocol/chain offer unimplemented values. FIX: one Go accessor per contract referenced by knownEnums + validators + DDL + UI + help; add the 3 reusable coherency tests (schema<->validator<->typed-enum table test; DB-CHECK<->Go-enum test; serializer<->endpoint matrix test) so divergence is unshippable. Drive help/placeholder text from the source (never hand-restate enum values).",
+    "source": "ad-hoc",
+    "priority": "high",
+    "workstreamId": "v130-triple-lens-audit",
+    "dependsOn": [],
+    "evidence": [
+     "DRY audit 2026-06-18 (read-only, code-verified)",
+     "api/dashboard_spa.html:8774 (C4 ceiling help), :8519/:8775 (authority)",
+     "internal/llm/profile_select.go (C2 reason codes), internal/llm/model_policy.go:96,108 (C3 source)",
+     "internal/llm/client_formats_unmarshal.go (B3 finish reasons)"
     ]
    }
   ],
@@ -722,7 +742,8 @@
    "progress": 0,
    "itemIds": [
     "full-codebase-triple-lens-audit-v130",
-    "audit-detect-multiple-source-of-truth-dry"
+    "audit-detect-multiple-source-of-truth-dry",
+    "config-contract-coherency-remediation"
    ],
    "evidence": []
   },

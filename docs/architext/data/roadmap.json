@@ -1139,6 +1139,23 @@
     "unwired-authority-config-strings",
     "full-codebase-triple-lens-audit-v130 (missed this class)"
    ]
+  },
+  {
+   "id": "config-contract-coherency-remediation",
+   "title": "Single-source the divergent config/contract enums found by the DRY audit (+ coherency tests)",
+   "summary": "Remediation of the live + latent multiple-source-of-truth findings from the DRY audit (operator: 'should have been found by our audits'). LIVE DISAGREEMENTS: C4 (HIGH) dashboard help text (api/dashboard_spa.html:8774) STILL tells operators to enter low/medium/high/critical for threat_caution_ceiling — the exact bricking vocabulary the ceiling fix eliminated; an operator following the help re-bricks. C2 (HIGH) models.policy.primary_reason_code: UI offers 6 codes, runtime acts on 3 DIFFERENT ones (profile_select.go) -> set-but-inert / valid-but-rejected. C3 (HIGH) models.policy.source: runtime writes 'persisted_policy'/'default' not in the schema -> strict UI rejects legit API responses. B3 (HIGH latent) finish/stop-reason not normalized across providers (Anthropic 'max_tokens'/Google raw vs scorer keying on OpenAI 'length') -> truncated Anthropic output escapes the truncation quality penalty (cross-provider scoring bug). LATENT DUP (will drift): agency level/autonomy/notification literals re-typed in schema.go vs core consts; session.scope_mode 3 copies (incl operator/candidates.go); models.policy.state 3 copies incl SQL CHECK; context_budget.channel_minimum schema+DDL+struct no validator; composition_policy/skill_creation_rigor/output_validation_policy enum w/ no validator; yield protocol/chain offer unimplemented values. FIX: one Go accessor per contract referenced by knownEnums + validators + DDL + UI + help; add the 3 reusable coherency tests (schema<->validator<->typed-enum table test; DB-CHECK<->Go-enum test; serializer<->endpoint matrix test) so divergence is unshippable. Drive help/placeholder text from the source (never hand-restate enum values).",
+   "kind": "bug-fix",
+   "status": "planned",
+   "priority": "high",
+   "section": "Code quality",
+   "targetReleaseId": "v1-3-0",
+   "dateAdded": "2026-06-18T00:00:00.000Z",
+   "evidence": [
+    "DRY audit 2026-06-18 (read-only, code-verified)",
+    "api/dashboard_spa.html:8774 (C4 ceiling help), :8519/:8775 (authority)",
+    "internal/llm/profile_select.go (C2 reason codes), internal/llm/model_policy.go:96,108 (C3 source)",
+    "internal/llm/client_formats_unmarshal.go (B3 finish reasons)"
+   ]
   }
  ]
 }
