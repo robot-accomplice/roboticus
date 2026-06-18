@@ -239,7 +239,8 @@
      "internal/pipeline/pipeline_stages_envelope.go (widenEnvelopeForToolNotSelected: Expanded() widen + Rule-14 turn_envelope_widened_for_tool_not_selected)",
      "internal/pipeline/guard_retry.go (retryWithGuardsDetailed widenForToolNotSelected no-guard widen+retry hook)",
      "internal/agent/loop_act_guards_tool_not_selected_test.go, internal/pipeline/tool_not_selected_widen_test.go (RED-first)",
-     "state.db turn_diagnostic_events"
+     "state.db turn_diagnostic_events",
+     "CODE-COMPLETE, CONFIRMATION SOAK-GATED 2026-06-18 closeout: the fix is in + unit-green (loop_act_guards off-surface signal; pipeline widen-for-tool-not-selected envelope + guard-retry hook; tests pass in internal/agent + internal/pipeline). Root cause (operator channel mis-attributed as Peer, narrowing the tool surface) is fixed by operator-channel-authority-recognition (complete). What remains is empirical CONFIRMATION that the inconsistency no longer reproduces, which needs recorded turn_diagnostic_events from a POST-FIX live/soak run on the operator host (pre-fix prod rows show the old behavior and cannot confirm resolution). Bucketed with the behavioral-soak-gated items; not closeable from code alone."
     ]
    },
    {
