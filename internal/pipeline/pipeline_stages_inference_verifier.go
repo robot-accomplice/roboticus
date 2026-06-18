@@ -60,6 +60,19 @@ func (p *Pipeline) runVerifierPass(ctx context.Context, cfg Config, session *Ses
 		)
 		p.storeTurnDiagnostics(ctx, dr)
 	}
+	// Per-turn retry cost ceiling (Rule 7): if this turn has already spent its
+	// retry token budget on earlier repair attempts, refuse the verifier retry and
+	// preserve the best-available answer rather than spending another paid model
+	// call. Fail closed by flipping the disposition so the existing suppression
+	// path owns the rest; the breach is surfaced as its own diagnostic event.
+	if !verifyResult.Passed && verifyRetryDisposition.Allow && retryTokenCeilingBreached(dr) {
+		recordRetryTokenCeilingBreach(dr, "verifier")
+		p.storeTurnDiagnostics(ctx, dr)
+		verifyRetryDisposition = RetryDisposition{
+			Allow:  false,
+			Reason: "per-turn retry token ceiling reached; preserved best-available answer instead of spending more on paid retries",
+		}
+	}
 	if !verifyResult.Passed && verifyRetryDisposition.Allow {
 		return p.executeVerifierRetry(ctx, cfg, session, policy, result, msgID, turnID, turns, guardRetried, finalGuardResult, verifyCtx, verifyResult, verifySummary, verifyRetryDisposition, activeGuards, tr, dr)
 	} else if !verifyResult.Passed && dr != nil && !verifierRecoveredFromEvidence {
@@ -210,7 +223,7 @@ func (p *Pipeline) executeVerifierRetry(ctx context.Context, cfg Config, session
 // verbatim from runVerifierPass (~120-line function cap).
 func (p *Pipeline) recoverVerifierFromEvidence(ctx context.Context, session *Session, result string, finalGuardResult ApplyResult, verifyResult VerificationResult, verifySummary VerifierSummary, verifyRetryDisposition RetryDisposition, activeGuards *GuardChain, dr *TurnDiagnosticsRecorder) (string, ApplyResult, bool, RetryDisposition, error, bool) {
 	guardCtx := p.buildGuardContext(session)
-	recovered, ok := recoveredOutcomeForVerifierFailure(verifyResult, guardCtx)
+	recovered, ok := recoveredOutcomeForVerifierFailureWithCurrent(verifyResult, guardCtx, result)
 	if !ok {
 		// RCA (Rule 14): when evidence recovery declines, record WHAT it had to
 		// work with. The ADV-VAULT-EVIDENCE-DELIVERY canned-exhaustion turned out

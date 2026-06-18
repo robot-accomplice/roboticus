@@ -70,9 +70,16 @@ type TurnDiagnosticsRecorder struct {
 	activeAttempt     *diagnosticAttemptState
 	completedAttempts int
 	lastRetryKind     string
-	summary           TurnDiagnosticSummary
-	events            []TurnDiagnosticEvent
-	recommendations   []TurnRecommendation
+	// retryTokenSpend accumulates the input+output tokens of every model attempt
+	// that completed AFTER the turn's first answer (i.e. guard/verifier/react
+	// retries). It is the observable per-turn retry token spend the cost ceiling
+	// gates on (Rule 7: token budgets are not advisory). Derived from the
+	// model_attempt_finished lifecycle events the recorder already receives as the
+	// inference observer — no DB round-trip, no new concurrency.
+	retryTokenSpend int
+	summary         TurnDiagnosticSummary
+	events          []TurnDiagnosticEvent
+	recommendations []TurnRecommendation
 }
 
 type diagnosticAttemptState struct {
@@ -406,6 +413,14 @@ func (r *TurnDiagnosticsRecorder) applyLifecycleEvent(eventType, status string, 
 			Started:  started,
 		}
 	case "model_attempt_finished":
+		// Accumulate retry token spend BEFORE clearing the active attempt: a
+		// repair-purpose attempt (guard/verifier repair or provider fallback) is a
+		// retry-cycle paid call, so its tokens count against the per-turn ceiling.
+		// initial_answer and multi_step_followup attempts are NOT retries and are
+		// excluded. The active attempt carries the purpose captured at start.
+		if r.activeAttempt != nil && modelCallPurposeIsRetry(r.activeAttempt.Purpose) {
+			r.retryTokenSpend += diagnosticToInt(details["tokens_in"]) + diagnosticToInt(details["tokens_out"])
+		}
 		if r.activeAttempt != nil {
 			r.activeAttempt = nil
 		}
