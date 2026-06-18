@@ -156,6 +156,13 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	// daemon's own connection.
 	tools.Register(agenttools.NewMechanicRepairTool(store, cfg.Mechanic.QuarantineRetentionDays))
 
+	// Local-model concierge (grounded): recommend_local_model reports detected
+	// hardware + the catalog so advice about which local model to run is grounded,
+	// not guessed; set_local_model switches the bundled chat host to a catalog model
+	// (user-directed) via the canonical validated config path.
+	tools.Register(agenttools.NewRecommendLocalModelTool())
+	tools.Register(agenttools.NewSetLocalModelTool(store))
+
 	// Memory tools.
 	tools.Register(agenttools.NewMemoryRecallTool(store))
 	tools.Register(agenttools.NewGraphQueryTool(store))

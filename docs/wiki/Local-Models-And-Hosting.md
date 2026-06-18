@@ -34,17 +34,27 @@ roboticus-managed `llama-server` process serving a SHA-pinned chat GGUF, registe
 as a local provider (`bundled-chat`) the router can route to. It runs with no Ollama
 and no API key. The model downloads and is SHA-verified on first start.
 
-`roboticus setup` makes a HARDWARE-AWARE suggestion rather than a single arbitrary
-default: it detects the machine's RAM and suggests the largest model from a curated
-catalog that comfortably fits, then enables it when you accept (writing
-`[models.local_chat_host]` with the chosen pin). The catalog spans clean-license
-(Apache-2.0 / MIT) instruct models in Q4_K_M, from a ~1GB floor for low-RAM machines
-up through larger models for workstations. The host is off until enabled, so existing
-installs are unaffected until you opt in. You can pin a different model via the config
-GGUF spec (repo, revision, file, SHA256, size) without rebuilding, which takes
-precedence over the suggestion. If you enable the host without a configured model, it
-falls back to the safe floor model; if no model is resolvable at all, it honestly
-resolves to disabled rather than inventing a route.
+`roboticus setup` offers to install an always-runnable FLOOR model (~1GB, runs on
+any machine) as a local bootstrap, writing `[models.local_chat_host]` when you
+accept. Once roboticus is running, the agent itself helps you choose a model suited
+to your hardware, GROUNDED in real facts rather than guesswork:
+
+- `recommend_local_model` (read-only) reports detected RAM and CPU plus the curated
+  catalog (each model's size, the RAM it needs, and whether it fits this machine)
+  and the deterministic best fit. The model uses this to advise; it does not invent
+  model names or sizes.
+- `set_local_model` switches the bundled chat host to a catalog model and enables it,
+  only when you ask. It writes through the validated config path and is constrained
+  to catalog entries, so the agent cannot pin an arbitrary or unverified download.
+
+The catalog spans clean-license (Apache-2.0 / MIT) Q4_K_M instruct models, from the
+~1GB floor up through larger models for workstations. The host is off until enabled,
+so existing installs are unaffected until you opt in. A switch takes effect on the
+next restart (the router and host are built once at boot); the chosen model downloads
+and is SHA-verified on first start. You can still pin any model directly via the
+config GGUF spec, which takes precedence; if the host is enabled without a configured
+model it falls back to the floor, and if no model is resolvable it honestly resolves
+to disabled rather than inventing a route.
 
 ## External Backends Are First-Class Peers
 

@@ -2,7 +2,6 @@ package configcmd
 
 import (
 	"bufio"
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -11,7 +10,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"roboticus/internal/core"
-	"roboticus/internal/hostresources"
 	"roboticus/internal/llm"
 )
 
@@ -59,8 +57,9 @@ var setupCmd = &cobra.Command{
 			}
 		}
 
-		// 4. Suggest a hardware-appropriate local chat model and enable it on acceptance.
-		chatChoice := promptLocalChatModel(cmd.Context(), scanner)
+		// 4. Offer the always-runnable local chat bootstrap; the running agent then
+		// helps the user pick a hardware-appropriate model (recommend_local_model).
+		chatChoice := promptLocalChatModel(scanner)
 
 		// Write config.
 		configDir := core.ConfigDir()
@@ -89,37 +88,32 @@ var setupCmd = &cobra.Command{
 		fmt.Printf("Agent: %s | Provider: %s\n", agentName, provider)
 		if chatChoice != nil {
 			fmt.Printf("Local chat model: %s (downloads on first start)\n", chatChoice.File)
+			fmt.Println("Once running, ask the agent to recommend a local model for your hardware and it can switch for you.")
 		}
 		fmt.Println("Run 'roboticus serve' to start.")
 		return nil
 	},
 }
 
-// promptLocalChatModel detects the machine's RAM, selects the largest catalog chat
-// model that comfortably fits, suggests it, and returns the chosen spec when the
-// operator accepts (nil when declined). The suggestion is HARDWARE-AWARE, not a
-// single arbitrary default. Defaults to yes (Enter or y) — it is the recommended
-// path to a working local chat model with no Ollama and no API key.
-func promptLocalChatModel(ctx context.Context, scanner *bufio.Scanner) *llm.GGUFSpec {
-	snap := hostresources.Sample(ctx)
-	choice := llm.SelectChatModel(snap.MemoryTotalBytes)
-	sizeGB := float64(choice.GGUF.Size) / (1 << 30)
-	if snap.MemoryTotalBytes > 0 {
-		fmt.Printf("\nDetected ~%.1fGB RAM. Suggested local chat model: %s (~%.1fGB).\n",
-			float64(snap.MemoryTotalBytes)/(1<<30), choice.Label, sizeGB)
-	} else {
-		fmt.Printf("\nCould not detect system RAM; suggesting the safe floor model: %s (~%.1fGB).\n",
-			choice.Label, sizeGB)
-	}
-	fmt.Println("It runs locally with no Ollama and no API key, and downloads on first start.")
-	fmt.Print("Enable this local chat model [Y/n]: ")
+// promptLocalChatModel offers to install the always-runnable FLOOR chat model as a
+// local bootstrap and returns its spec when the operator accepts (nil when
+// declined). The floor runs on any machine; once roboticus is running, the agent
+// grounds a hardware-appropriate recommendation via recommend_local_model and can
+// switch with set_local_model. Defaults to yes (Enter or y) — it is the recommended
+// path to a working local model with no Ollama and no API key.
+func promptLocalChatModel(scanner *bufio.Scanner) *llm.GGUFSpec {
+	floor := llm.FloorChatModel()
+	sizeGB := float64(floor.GGUF.Size) / (1 << 30)
+	fmt.Printf("\nInstall a local chat assistant to start with (%s, ~%.1fGB, runs on any machine)?\n", floor.Label, sizeGB)
+	fmt.Println("It needs no Ollama and no API key, downloads on first start, and can then help you")
+	fmt.Println("pick a model suited to your hardware.")
+	fmt.Print("Install local chat assistant [Y/n]: ")
+	gguf := floor.GGUF
 	if !scanner.Scan() {
-		gguf := choice.GGUF
 		return &gguf
 	}
 	switch strings.ToLower(strings.TrimSpace(scanner.Text())) {
 	case "", "y", "yes":
-		gguf := choice.GGUF
 		return &gguf
 	default:
 		return nil

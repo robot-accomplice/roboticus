@@ -27,6 +27,7 @@ const (
 	OperationExecution           OperationClass = "execution"
 	OperationMemoryRead          OperationClass = "memory_read"
 	OperationDelegation          OperationClass = "delegation"
+	OperationConfigWrite         OperationClass = "config_write"
 	// OperationDataRead covers reads against the hippocampus / structured
 	// data store (e.g. query_table). Treated as read-only exploration for
 	// replay and admission purposes.
@@ -91,8 +92,10 @@ func OperationClassForName(name string) OperationClass {
 		return OperationRuntimeContextRead
 	case "glob_files", "list_directory", "search_files", "inventory_projects":
 		return OperationWorkspaceInspect
-	case "get_channel_health", "read_inbox":
+	case "get_channel_health", "read_inbox", "recommend_local_model":
 		return OperationInspection
+	case "set_local_model":
+		return OperationConfigWrite
 	case "task-status", "list-open-tasks", "get_subagent_status":
 		return OperationTaskInspection
 	case "list-subagent-roster", "list-available-skills",
@@ -282,7 +285,8 @@ func MakesExecutionProgress(name string) bool {
 		OperationScheduling,
 		OperationExecution,
 		OperationDelegation,
-		OperationDataWrite:
+		OperationDataWrite,
+		OperationConfigWrite:
 		return true
 	default:
 		return false

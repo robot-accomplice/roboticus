@@ -15,8 +15,11 @@ const GiB = 1 << 30
 
 // ChatModel is a curated local chat model plus the hardware it suits.
 type ChatModel struct {
-	// Label is the human-facing name shown in the setup suggestion, including the
-	// license (e.g. "Qwen2.5 7B Instruct (Apache-2.0)").
+	// ID is the stable, human-typable identifier the advisor tool and CLI use to
+	// reference this model (e.g. "qwen2.5-7b").
+	ID string
+	// Label is the human-facing name shown in the suggestion, including the license
+	// (e.g. "Qwen2.5 7B Instruct (Apache-2.0)").
 	Label string
 	// MinRAMBytes is the minimum total system RAM at which this model is suggested.
 	MinRAMBytes uint64
@@ -28,6 +31,7 @@ type ChatModel struct {
 // relies on that ordering.
 var chatModelCatalog = []ChatModel{
 	{
+		ID:          "qwen2.5-1.5b",
 		Label:       "Qwen2.5 1.5B Instruct (Apache-2.0)",
 		MinRAMBytes: 4 * GiB,
 		GGUF: GGUFSpec{
@@ -39,6 +43,7 @@ var chatModelCatalog = []ChatModel{
 		},
 	},
 	{
+		ID:          "phi-3.5-mini",
 		Label:       "Phi-3.5-mini Instruct (MIT)",
 		MinRAMBytes: 8 * GiB,
 		GGUF: GGUFSpec{
@@ -50,6 +55,7 @@ var chatModelCatalog = []ChatModel{
 		},
 	},
 	{
+		ID:          "qwen2.5-7b",
 		Label:       "Qwen2.5 7B Instruct (Apache-2.0)",
 		MinRAMBytes: 16 * GiB,
 		GGUF: GGUFSpec{
@@ -61,6 +67,7 @@ var chatModelCatalog = []ChatModel{
 		},
 	},
 	{
+		ID:          "qwen2.5-14b",
 		Label:       "Qwen2.5 14B Instruct (Apache-2.0)",
 		MinRAMBytes: 32 * GiB,
 		GGUF: GGUFSpec{
@@ -71,6 +78,34 @@ var chatModelCatalog = []ChatModel{
 			Size:     8988110976,
 		},
 	},
+}
+
+// ChatCatalog returns the curated local chat-model catalog (a copy, floor first).
+// The advisor tool and CLI surface use it to ground recommendations in real,
+// pinned options instead of model guesswork.
+func ChatCatalog() []ChatModel {
+	return append([]ChatModel(nil), chatModelCatalog...)
+}
+
+// FloorChatModel returns the safe floor model: the smallest, most-widely-runnable
+// catalog entry. setup installs it as the always-runnable bootstrap, after which the
+// running model helps the user pick a hardware-appropriate upgrade.
+func FloorChatModel() ChatModel { return chatModelCatalog[0] }
+
+// ChatModelByID looks up a catalog entry by its stable ID.
+func ChatModelByID(id string) (ChatModel, bool) {
+	for _, m := range chatModelCatalog {
+		if m.ID == id {
+			return m, true
+		}
+	}
+	return ChatModel{}, false
+}
+
+// FitsRAM reports whether this model's RAM tier is met by the given total system
+// RAM (the floor always "fits" so the catalog can still recommend something).
+func (m ChatModel) FitsRAM(totalRAMBytes uint64) bool {
+	return totalRAMBytes >= m.MinRAMBytes || m.ID == chatModelCatalog[0].ID
 }
 
 // BundledChatGGUF is the safe FLOOR: the smallest catalog model, runnable on
