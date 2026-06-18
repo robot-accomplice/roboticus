@@ -570,6 +570,24 @@
      "internal/daemon/daemon_agency.go:210",
      "internal/agency/policy.go"
     ]
+   },
+   {
+    "id": "proactive-episodic-recall",
+    "title": "Proactive episodic recall + closure (life-lieutenant), via the agency controls",
+    "kind": "feature",
+    "status": "planned",
+    "summary": "APPROVED v1.3.0. Extend the existing agency MemoryProvider (CandidateProvider port) to emit RANKED, relevant proactive candidates — unclosed loops, dormant-contact/birthday/scheduling-pattern, vault contradictions — plus a vault provider for live note<->decision cross-ref. NO new gate: degree of self-closure is governed by the existing AgencyLevel/AutonomyLevel/AllowedActionClasses/AllowedScopes/MaxCandidateAttempts; vault edits classify as writes (ask_for_writes). Default always_ask = ranked proposals; dial up for graduated self-closure. Real work = clean ranked candidate generation (relevance+hygiene so the 2829-row unresolved_question churn doesn't swamp). DEPENDS ON agency-autonomy-governance-hardening (D1 read-only-fails-open + D2 anti-churn budget are the safety invariants self-closure leans on).",
+    "source": "roadmap",
+    "priority": "medium",
+    "workstreamId": "v130-proactive-memory",
+    "dependsOn": [
+     "agency-autonomy-governance-hardening"
+    ],
+    "evidence": [
+     "internal/agency/memory_provider.go (CandidateProvider seam)",
+     "governed by internal/core/agency_config.go",
+     "gated on agency-autonomy-governance-hardening"
+    ]
    }
   ],
   "stretch": [],
@@ -746,6 +764,21 @@
    "evidence": [
     "internal/db/hygiene.go RunHygiene (proof model)",
     "internal/daemon/daemon_heartbeats.go maintenance heartbeat"
+   ]
+  },
+  {
+   "id": "v130-proactive-memory",
+   "name": "Proactive episodic recall + closure (life-lieutenant), governed by agency controls",
+   "owner": "maintainer",
+   "status": "planned",
+   "posture": "on-track",
+   "summary": "Extend the agency MemoryProvider with ranked proactive candidates (unclosed loops, contact/birthday/scheduling patterns, vault contradictions) + a vault provider, governed entirely by the existing agency/autonomy controls. Gated on agency-autonomy-governance-hardening (D1/D2).",
+   "progress": 0,
+   "itemIds": [
+    "proactive-episodic-recall"
+   ],
+   "evidence": [
+    "internal/agency/memory_provider.go"
    ]
   }
  ],
