@@ -176,6 +176,12 @@ func buildContextSystemPrompt(ctx context.Context, store *db.Store, sess *sessio
 	// carried on the session; the prompt injects it as model-facing steering so
 	// the model produces the answer informed by the skill. Never the user answer.
 	cfg.SkillGuidance = sess.SkillGuidance()
+	// One-time onboarding nudge (operator-facing turns only): if the agent is still
+	// on the floor bootstrap local model and the hardware can run a better one, steer
+	// it to offer the upgrade once. Subagents never onboard.
+	if !cfg.IsSubagent {
+		cfg.OnboardingGuidance = localModelOnboardingGuidance(ctx, store)
+	}
 	cfg.InspectionTarget = sess.InspectionTargetSummary()
 	cfg.FailedSources = sess.PriorFailedSourcesSummary()
 	cfg.DestinationTarget = sess.DestinationTargetSummary()

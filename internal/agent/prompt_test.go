@@ -81,6 +81,23 @@ func TestBuildSystemPrompt_OmitsActiveSkillGuidanceWhenUnset(t *testing.T) {
 	}
 }
 
+func TestBuildSystemPrompt_OnboardingGuidance(t *testing.T) {
+	// Intent: the one-time onboarding nudge reaches the MODEL as steering (so it can
+	// proactively offer a hardware-suitable local model), under its own section, and
+	// is absent when unset.
+	const guidance = "Offer to switch to a more capable local model with set_local_model."
+	prompt := BuildSystemPrompt(PromptConfig{AgentName: "Roboticus", OnboardingGuidance: guidance})
+	if !strings.Contains(prompt, "## Onboarding") {
+		t.Error("onboarding guidance should be injected under its own section header")
+	}
+	if !strings.Contains(prompt, guidance) {
+		t.Error("model prompt must carry the onboarding nudge as steering")
+	}
+	if strings.Contains(BuildSystemPrompt(PromptConfig{AgentName: "Roboticus"}), "## Onboarding") {
+		t.Error("onboarding section must be absent when unset")
+	}
+}
+
 func TestBuildSystemPrompt_ContainsPreviouslyFailedSources(t *testing.T) {
 	// Intent: a web source that already failed permanently in earlier turns must
 	// reach the MODEL as grounding so it stops re-attempting the dead URL and can

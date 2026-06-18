@@ -36,8 +36,11 @@ and no API key. The model downloads and is SHA-verified on first start.
 
 `roboticus setup` offers to install an always-runnable FLOOR model (~1GB, runs on
 any machine) as a local bootstrap, writing `[models.local_chat_host]` when you
-accept. Once roboticus is running, the agent itself helps you choose a model suited
-to your hardware, GROUNDED in real facts rather than guesswork:
+accept. Once roboticus is running, the agent helps you choose a model suited to your
+hardware, GROUNDED in real facts rather than guesswork. While it is still on the
+floor bootstrap and your machine can run something better, it will proactively offer
+the upgrade once on a normal turn (not nagging every turn); you can also just ask. It
+uses two tools:
 
 - `recommend_local_model` (read-only) reports detected RAM and CPU plus the curated
   catalog (each model's size, the RAM it needs, and whether it fits this machine)

@@ -36,6 +36,7 @@ type PromptConfig struct {
 	CapabilitySummary       string               // compact runtime-owned capability snapshot for introspection-shaped turns
 	ConfiguredAccessSummary string               // authoritative configured-access facts for integration-access turns (grounds the model; never the user answer)
 	SkillGuidance           string               // matched instruction-skill body for the turn; steers the model (grounds it; never the user answer)
+	OnboardingGuidance      string               // one-time runtime-owned onboarding nudge (e.g. offer a hardware-suitable local model); steers the model, never the user answer
 	InspectionTarget        string               // authoritative inspection-target hint for focused inspection turns
 	FailedSources           string               // web sources that failed permanently in earlier turns; model-facing "do not re-attempt" grounding
 	DestinationTarget       string               // authoritative destination hint for focused filesystem authoring turns
@@ -163,6 +164,13 @@ func buildTargetedSections(cfg PromptConfig, isSubagent bool) []string {
 	// is the design north-star applied to skills: steer, never replace.
 	if strings.TrimSpace(cfg.SkillGuidance) != "" {
 		sections = append(sections, "## Active Skill Guidance\n"+strings.TrimSpace(cfg.SkillGuidance)+"\n")
+	}
+
+	// 6a-bis. One-time onboarding nudge (runtime-owned): e.g. the agent is running
+	// the small bootstrap local model and the machine can run a better one — steer
+	// the model to offer the upgrade once, never replace the user's turn with it.
+	if strings.TrimSpace(cfg.OnboardingGuidance) != "" {
+		sections = append(sections, "## Onboarding\n"+strings.TrimSpace(cfg.OnboardingGuidance)+"\n")
 	}
 
 	// 6b. Inspection-target hint for focused filesystem inspection turns.
