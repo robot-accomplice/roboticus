@@ -524,7 +524,7 @@
     "id": "instruction-skill-body-returned-as-response",
     "title": "Instruction skills return raw body as the response (skill-first) — answer-fidelity defect",
     "kind": "bug-fix",
-    "status": "planned",
+    "status": "in-progress",
     "summary": "PROVEN root cause of the 'ghola block every turn' symptom (corrects an earlier wrong Claude-Code-env attribution). skillAdapter.TryMatch returns an Instruction skill's markdown Body as Outcome.Content (the reply), and trySkillFirst runs it before inference for Operator turns; ghola.md (enabled) has common-word triggers (fetch/url/http/api/...) so it fires constantly and replaces the model's answer (asked to fetch Iran headlines -> dumped the ghola how-to). Violates the design north-star (preserve model cognition) + canned-responses-panic-only. FIX: instruction skills STEER the model via context injection, never returned-as-response / never short-circuit inference; tighten activation from loose substring keywords to relevance. RED-first behavioral test. Systemic (heals all instances; no prod skill hand-edits).",
     "source": "roadmap",
     "priority": "high",
@@ -533,7 +533,8 @@
     "evidence": [
      "internal/daemon/daemon_adapters_execution.go:217-224",
      "internal/pipeline/pipeline_stages_synthesis.go:72",
-     "~/.roboticus/skills/ghola.md"
+     "~/.roboticus/skills/ghola.md",
+     "FIXED 2026-06-18 (code-complete, soak-gated): SkillDispatch{Outcome,Guidance} contract — instruction skills steer via session.SetSkillGuidance -> PromptConfig.SkillGuidance -> ## Active Skill Guidance, fall through to inference; structured tool-chains keep short-circuit. Matcher relevance-gated (whole-word: name OR distinctive OR >=2 hits; lone common word insufficient) — Iran fetch case inert. Lexical not semantic (no embedder at matcher boundary); semantic upgrade is a follow-up. RED-first across skills/pipeline/daemon/agent. in-progress pending release-soak (hot behavioral path)."
     ]
    },
    {
