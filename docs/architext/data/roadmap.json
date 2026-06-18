@@ -1013,6 +1013,67 @@
     "internal/agency/relationship_provider.go + vault_provider.go (lexical ranking; read-only)",
     "internal/agent/obsidian.go SearchNotes (lexical)"
    ]
+  },
+  {
+   "id": "config-ceiling-schema-incoherency-and-repair",
+   "title": "security.threat_caution_ceiling has 3 contradictory schemas -> config-save deadlock (bricks installs); + self-heal repair",
+   "summary": "BEHAVIORAL-CORRECTNESS / security-config (operator-reported 2026-06-18 Windows install, code-verified). ThreatCautionCeiling is an AuthorityLevel (security_claim.go:107 default AuthorityExternal; names External/Peer/SelfGenerated/Operator per types.go:201). But validation is INCOHERENT across THREE schemas: core/config_validation.go validateSecurityCeiling accepts {Safe,Caution,Dangerous,External,Creator} (stale Creator not Operator; not the authority set); configstate/schema.go knownEnums (drives the UI/API config schema) declares {low,medium,high,critical}; neither matches the AuthorityLevel type. RESULT (deadlock): the UI offers low/medium/high/critical, the operator picks 'medium', it persists, and core validation rejects it forever -> EVERY config save fails validation -> primary model can't persist, a removed model reappears, security options can't be changed (the operator's Windows install: 'TOML borked around security options such that I cannot make changes'). FIX: single-source the ceiling enum to the AuthorityLevel names {External,Peer,SelfGenerated,Operator} (+ 'Creator' backward-compat alias, matching the other authority fields) shared by BOTH core validation AND configstate so the UI stops offering invalid values; complete the Creator->Operator rename here. PLUS a config repair/migration that heals existing TOMLs with an invalid ceiling value (medium/low/high/critical/Creator) -> a valid value (External default; Creator->Operator) on load AND via the mechanic config-repairer, so installs self-heal WITHOUT hand-editing TOML (operator: 'the mechanic should detect and repair'; no production surgery). Likely the root of the model-persistence symptoms (verify those resolve once saves validate again).",
+   "kind": "bug-fix",
+   "status": "planned",
+   "priority": "high",
+   "section": "Behavioral correctness",
+   "targetReleaseId": "v1-3-0",
+   "dateAdded": "2026-06-18T00:00:00.000Z",
+   "evidence": [
+    "internal/core/config_validation.go:256-277 (validateSecurityCeiling {Safe,Caution,Dangerous,External,Creator})",
+    "internal/configstate/schema.go:53 (knownEnums {low,medium,high,critical})",
+    "internal/core/types.go:201-215 (AuthorityLevel External/Peer/SelfGenerated/Operator); security_claim.go:107",
+    "feeds mechanic-config-repairer"
+   ]
+  },
+  {
+   "id": "logs-escape-to-user-output-tui",
+   "title": "Operational logs leak into user-facing output in multiple locations incl. the TUI",
+   "summary": "OUTPUT-HYGIENE (operator-reported 2026-06-18; recurring class). Logs are escaping into user-facing output in multiple surfaces, now including the TUI, and an unconfigured-model fallback 'barfs errors on the screen'. Extends capture-operational-logs-not-terminal (which routed daemon logs to LogDir) to the remaining leak sites: the TUI render path and any inference/model-fallback error that prints raw to the user channel. Audit all user-facing surfaces (TUI, channel replies, CLI) for raw log/error escape; route to the log sink; user sees a clean message, not a stack/err dump (Rule 13 surfaced honestly, but as a user message not a log line).",
+   "kind": "bug-fix",
+   "status": "planned",
+   "priority": "high",
+   "section": "Behavioral correctness",
+   "targetReleaseId": "v1-3-0",
+   "dateAdded": "2026-06-18T00:00:00.000Z",
+   "evidence": [
+    "operator 2026-06-18: logs in TUI + unconfigured-model fallback barfs errors",
+    "relates: capture-operational-logs-not-terminal"
+   ]
+  },
+  {
+   "id": "maintenance-ws-idle-timeout",
+   "title": "Mechanic/maintenance read over websocket fails on idle timeout",
+   "summary": "BUG (operator-reported 2026-06-18 Windows). Maintenance activities fail with 'read db maintenance response: failed to get read: failed to get read: received close frame: status = StatusNormalClosure and reason = idle timeout'. The maintenance (mechanic) operation runs longer than the websocket idle timeout (or the read isn't kept alive), so the server closes the connection mid-operation. Fix the maintenance ws read path: keepalive/ping during long maintenance, stream progress, or raise the read deadline for maintenance ops; surface partial/failed maintenance honestly (no silent).",
+   "kind": "bug-fix",
+   "status": "planned",
+   "priority": "medium",
+   "section": "Behavioral correctness",
+   "targetReleaseId": "v1-3-0",
+   "dateAdded": "2026-06-18T00:00:00.000Z",
+   "evidence": [
+    "operator 2026-06-18: 'received close frame ... idle timeout' on maintenance read"
+   ]
+  },
+  {
+   "id": "windows-model-resolution-persistence",
+   "title": "Model config won't persist / removed model reappears / fallback to unconfigured model",
+   "summary": "BUG (operator-reported 2026-06-18 Windows). (a) Can't persist changes to primary model; (b) a model removed in the UI keeps reappearing as the first model; (c) when it flounders, fallback routes to a model NOT in config which errors to screen. LIKELY DOWNSTREAM of config-ceiling-schema-incoherency-and-repair (every config save fails validation -> model changes never persist -> removed model stays -> resolution falls back oddly). VERIFY these resolve once config saves validate again; if an independent model-persistence/resolution defect remains (e.g. write path drops the model list, or fallback selects an unconfigured model), fix the persistence + resolution path so fallback only ever selects a configured model and removals stick. Ties output-hygiene (the fallback error barf).",
+   "kind": "bug-fix",
+   "status": "planned",
+   "priority": "high",
+   "section": "Behavioral correctness",
+   "targetReleaseId": "v1-3-0",
+   "dateAdded": "2026-06-18T00:00:00.000Z",
+   "evidence": [
+    "operator 2026-06-18 Windows symptoms",
+    "depends on: config-ceiling-schema-incoherency-and-repair"
+   ]
   }
  ]
 }

@@ -592,6 +592,66 @@
      "gated on agency-autonomy-governance-hardening",
      "BUILT 2026-06-18 (grounded slices, code-complete, soak-gated): on the now-hardened agency controls — (1) ranked unclosed-loops already via MemoryProvider+H1; (2) RelationshipProvider dormant-contact (relationship_memory.last_interaction, salience-ranked, observe/read-only, relationship scope opt-in); (3) VaultProvider note<->open-loop cross-ref (ObsidianVault.SearchNotes via no-cycle ports, observe/read-only, vault scope opt-in). All governed by existing AgencyLevel/AutonomyLevel/scopes/action-classes/MaxCandidateAttempts/H1-cap; propose-only under always_ask. NOT built (data-gated, see follow-up): birthday (no DOB field), scheduling-pattern (no calendar). Enhancement follow-ups: semantic candidate ranking, vault-WRITE (ask_for_writes) candidate, vault re-scan-on-interval, executor re-gate already done."
     ]
+   },
+   {
+    "id": "config-ceiling-schema-incoherency-and-repair",
+    "title": "Config ceiling schema incoherency -> save deadlock + self-heal repair (Windows brick root cause)",
+    "kind": "bug-fix",
+    "status": "planned",
+    "summary": "3 contradictory schemas for security.threat_caution_ceiling (core validator {Safe,Caution,Dangerous,External,Creator}; configstate/UI {low,medium,high,critical}; actual type AuthorityLevel {External,Peer,SelfGenerated,Operator}). UI offers 'medium' -> persists -> core validation rejects forever -> every config save fails -> model changes/security changes won't persist (Windows install bricked). FIX: single-source the enum to AuthorityLevel names (+Creator alias) across core+configstate (finish Creator->Operator); + config repair/migration healing invalid persisted values (medium/low/high/critical/Creator->valid; default External) on load + via the mechanic config-repairer so installs self-heal without hand-editing TOML. Linchpin: likely root of the model-persistence symptoms.",
+    "source": "ad-hoc",
+    "priority": "high",
+    "workstreamId": "v130-mechanic-subsystem",
+    "dependsOn": [],
+    "evidence": [
+     "internal/core/config_validation.go:256",
+     "internal/configstate/schema.go:53",
+     "internal/core/types.go:201"
+    ]
+   },
+   {
+    "id": "logs-escape-to-user-output-tui",
+    "title": "Logs leak into user-facing output (TUI + model-fallback barf)",
+    "kind": "bug-fix",
+    "status": "planned",
+    "summary": "Operational logs escaping into user-facing output in multiple surfaces incl. the TUI; unconfigured-model fallback barfs errors to screen. Extend capture-operational-logs-not-terminal to the TUI + inference/model-fallback error paths; user sees clean messages, raw logs/errs go to the sink.",
+    "source": "ad-hoc",
+    "priority": "high",
+    "workstreamId": "v130-output-hygiene",
+    "dependsOn": [],
+    "evidence": [
+     "operator 2026-06-18"
+    ]
+   },
+   {
+    "id": "maintenance-ws-idle-timeout",
+    "title": "Maintenance read over websocket fails on idle timeout",
+    "kind": "bug-fix",
+    "status": "planned",
+    "summary": "Maintenance fails 'received close frame ... idle timeout': the mechanic op outlives the ws idle timeout / read not kept alive. Fix maintenance ws read (keepalive/progress/deadline); surface partial/failed honestly.",
+    "source": "ad-hoc",
+    "priority": "medium",
+    "workstreamId": "v130-contained-fixes",
+    "dependsOn": [],
+    "evidence": [
+     "operator 2026-06-18"
+    ]
+   },
+   {
+    "id": "windows-model-resolution-persistence",
+    "title": "Model config won't persist / removed model reappears / fallback to unconfigured model",
+    "kind": "bug-fix",
+    "status": "planned",
+    "summary": "Primary model won't persist; removed model reappears as first; fallback routes to an unconfigured model that errors to screen. Likely downstream of the config-save deadlock (verify after that fix); if an independent defect remains, fix model persistence + ensure fallback only selects configured models.",
+    "source": "ad-hoc",
+    "priority": "high",
+    "workstreamId": "v130-contained-fixes",
+    "dependsOn": [
+     "config-ceiling-schema-incoherency-and-repair"
+    ],
+    "evidence": [
+     "operator 2026-06-18 Windows"
+    ]
    }
   ],
   "stretch": [],
@@ -640,7 +700,9 @@
     "verifier-evidence-recovery-totof-collapse",
     "telegram-whatsapp-table-codeblock",
     "instruction-skill-body-returned-as-response",
-    "integration-test-buttons-noop"
+    "integration-test-buttons-noop",
+    "maintenance-ws-idle-timeout",
+    "windows-model-resolution-persistence"
    ],
    "evidence": []
   },
@@ -744,7 +806,8 @@
    "summary": "User-facing output discipline: operational/handled logs are captured to a sink, not barfed onto the terminal where they corrupt progress UIs and confuse users.",
    "progress": 100,
    "itemIds": [
-    "capture-operational-logs-not-terminal"
+    "capture-operational-logs-not-terminal",
+    "logs-escape-to-user-output-tui"
    ],
    "evidence": []
   },
@@ -763,7 +826,8 @@
     "mechanic-config-repairer",
     "mechanic-plugins-skills-repairer",
     "mechanic-security-repairer",
-    "roboticus-monolith-session-history-bleed"
+    "roboticus-monolith-session-history-bleed",
+    "config-ceiling-schema-incoherency-and-repair"
    ],
    "evidence": [
     "internal/db/hygiene.go RunHygiene (proof model)",
