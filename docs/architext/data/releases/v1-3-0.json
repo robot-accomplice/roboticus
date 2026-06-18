@@ -629,14 +629,15 @@
     "id": "maintenance-ws-idle-timeout",
     "title": "Maintenance read over websocket fails on idle timeout",
     "kind": "bug-fix",
-    "status": "planned",
+    "status": "in-progress",
     "summary": "Maintenance fails 'received close frame ... idle timeout': the mechanic op outlives the ws idle timeout / read not kept alive. Fix maintenance ws read (keepalive/progress/deadline); surface partial/failed honestly.",
     "source": "ad-hoc",
     "priority": "medium",
     "workstreamId": "v130-contained-fixes",
     "dependsOn": [],
     "evidence": [
-     "operator 2026-06-18"
+     "operator 2026-06-18",
+     "FIXED 2026-06-18 (code-complete): controlInFlight suspends the ws idle-close while a control command runs (db maintenance dispatches synchronously in the read pump, blocking inbound resets); idle protection intact for idle/dead conns; mechanic client timeout raised to 10m; result/error still delivered. RED-first; -race clean."
     ]
    },
    {
