@@ -672,7 +672,8 @@
      "internal/llm/tool_message_normalization_providers.go:173 (openAICompatibleToolCalls string args)",
      "internal/llm/client_url.go:29 (FormatOllama -> OpenAI-compatible endpoint)",
      "operator 2026-06-18: ollama 400 on phi4 DELEGATION:C1",
-     "FIXED 2026-06-18 (code-complete): ollamaArgumentsPayload returns validated STRING; object-args path removed; FormatOllama tool_calls now match the OpenAI-compat endpoint. RED-first; llm green. (B2 ollama tool-result shape remains a tracked DRY follow-up.)"
+     "FIXED 2026-06-18 (code-complete): ollamaArgumentsPayload returns validated STRING; object-args path removed; FormatOllama tool_calls now match the OpenAI-compat endpoint. RED-first; llm green. (B2 ollama tool-result shape remains a tracked DRY follow-up.)",
+     "B2 ALSO FIXED 2026-06-18: ollama tool-result message shape aligned to OpenAI-compat (tool_call_id). The serializer<->endpoint matrix test now guards the whole class."
     ]
    },
    {
@@ -707,14 +708,15 @@
      "ollama-toolcall-arguments-format-mismatch",
      "unwired-authority-config-strings",
      "full-codebase-triple-lens-audit-v130 (missed this class)",
-     "AUDIT RUN 2026-06-18 (read-only): found B1 ollama object-args (FIXED), C1 security.*_authority 5-way contradiction + DEAD resolver (CRITICAL -> unwired-authority-config-strings), C2/C3 model-policy enum divergence, C4 dashboard ceiling help reintroduces bricking vocab, B2 ollama tool-result shape, B3 finish-reason normalization, L1-L6 latent dup -> remediation tracked in config-contract-coherency-remediation. Delivered the reusable 3-assertion coherency-test pattern."
+     "AUDIT RUN 2026-06-18 (read-only): found B1 ollama object-args (FIXED), C1 security.*_authority 5-way contradiction + DEAD resolver (CRITICAL -> unwired-authority-config-strings), C2/C3 model-policy enum divergence, C4 dashboard ceiling help reintroduces bricking vocab, B2 ollama tool-result shape, B3 finish-reason normalization, L1-L6 latent dup -> remediation tracked in config-contract-coherency-remediation. Delivered the reusable 3-assertion coherency-test pattern.",
+     "DELIVERED 2026-06-18: the 3 reusable coherency tests are in place (enum schema<->validator<->canonical; DB-CHECK<->Go; serializer<->endpoint) — the methodology gap is closed; new divergences now break the build. Gap closures tracked in config-contract-coherency-remediation."
     ]
    },
    {
     "id": "config-contract-coherency-remediation",
     "title": "Single-source the divergent config/contract enums found by the DRY audit (+ coherency tests)",
     "kind": "bug-fix",
-    "status": "planned",
+    "status": "in-progress",
     "summary": "Remediation of the live + latent multiple-source-of-truth findings from the DRY audit (operator: 'should have been found by our audits'). LIVE DISAGREEMENTS: C4 (HIGH) dashboard help text (api/dashboard_spa.html:8774) STILL tells operators to enter low/medium/high/critical for threat_caution_ceiling — the exact bricking vocabulary the ceiling fix eliminated; an operator following the help re-bricks. C2 (HIGH) models.policy.primary_reason_code: UI offers 6 codes, runtime acts on 3 DIFFERENT ones (profile_select.go) -> set-but-inert / valid-but-rejected. C3 (HIGH) models.policy.source: runtime writes 'persisted_policy'/'default' not in the schema -> strict UI rejects legit API responses. B3 (HIGH latent) finish/stop-reason not normalized across providers (Anthropic 'max_tokens'/Google raw vs scorer keying on OpenAI 'length') -> truncated Anthropic output escapes the truncation quality penalty (cross-provider scoring bug). LATENT DUP (will drift): agency level/autonomy/notification literals re-typed in schema.go vs core consts; session.scope_mode 3 copies (incl operator/candidates.go); models.policy.state 3 copies incl SQL CHECK; context_budget.channel_minimum schema+DDL+struct no validator; composition_policy/skill_creation_rigor/output_validation_policy enum w/ no validator; yield protocol/chain offer unimplemented values. FIX: one Go accessor per contract referenced by knownEnums + validators + DDL + UI + help; add the 3 reusable coherency tests (schema<->validator<->typed-enum table test; DB-CHECK<->Go-enum test; serializer<->endpoint matrix test) so divergence is unshippable. Drive help/placeholder text from the source (never hand-restate enum values).",
     "source": "ad-hoc",
     "priority": "high",
@@ -724,7 +726,8 @@
      "DRY audit 2026-06-18 (read-only, code-verified)",
      "api/dashboard_spa.html:8774 (C4 ceiling help), :8519/:8775 (authority)",
      "internal/llm/profile_select.go (C2 reason codes), internal/llm/model_policy.go:96,108 (C3 source)",
-     "internal/llm/client_formats_unmarshal.go (B3 finish reasons)"
+     "internal/llm/client_formats_unmarshal.go (B3 finish reasons)",
+     "LARGELY DONE 2026-06-18: C2/C3 model-policy reason_code/source single-sourced; C4 dashboard help corrected; B3 finish-reason canonical normalization; L1/L2/L4/L5 + models.policy.state + routing.mode single-sourced; yield narrowed to implemented. FORCING FUNCTIONS added: configstate enum-coherency test (schema<->validator<->canonical) + DB-CHECK mirror test + serializer<->endpoint provider-matrix test (would have caught the ollama bug). REMAINING: mechanic durable config write-back; the static-HTML->config-schema-endpoint dynamic wiring (durable C4); L6 fully (yield multi-protocol roadmapped)."
     ]
    }
   ],
