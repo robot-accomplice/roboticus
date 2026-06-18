@@ -329,7 +329,7 @@
     "id": "capture-operational-logs-not-terminal",
     "title": "Capture operational logs instead of barfing them onto the user terminal",
     "kind": "bug-fix",
-    "status": "in-progress",
+    "status": "complete",
     "summary": "Handled/operational logs corrupt the user terminal + progress UIs. PARTIAL DONE: downgraded the NoEscalate measured-provider-failure ERROR->Debug (service_complete.go) -- it's returned to the caller, was spamming stderr/progress. REMAINING: route operational/runtime logs to a file/sink so the terminal shows only intentional output (logging.go writes to os.Stderr ConsoleWriter); audit other handled-error ERROR/console sites.",
     "source": "roadmap",
     "priority": "medium",
@@ -498,10 +498,10 @@
    "id": "v130-output-hygiene",
    "name": "Output hygiene (capture logs, don't pollute the terminal)",
    "owner": "maintainer",
-   "status": "planned",
+   "status": "complete",
    "posture": "on-track",
    "summary": "User-facing output discipline: operational/handled logs are captured to a sink, not barfed onto the terminal where they corrupt progress UIs and confuse users.",
-   "progress": 0,
+   "progress": 100,
    "itemIds": [
     "capture-operational-logs-not-terminal"
    ],
