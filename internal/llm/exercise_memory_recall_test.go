@@ -117,17 +117,18 @@ func TestCommonIntentBaselines_AllModelsHaveAllIntents(t *testing.T) {
 	}
 }
 
-func TestLookupBaselineQuality_IncludesMemoryRecall(t *testing.T) {
+// TestLookupBaselineQuality_NoFolkloreUntilMeasured pins the measured-only
+// contract (operator decision, 2026-06-19): the hand-authored folklore priors
+// were purged, so LookupBaselineQuality returns Known=false for any model until
+// real through-framework evidence is derived via DeriveIntentBaselinesFromScorecard.
+// Surfacing a guessed prior as if it were evidence is the failure mode this guards.
+func TestLookupBaselineQuality_NoFolkloreUntilMeasured(t *testing.T) {
+	if len(CommonIntentBaselines) != 0 {
+		t.Fatalf("CommonIntentBaselines must stay empty (folklore purged); got %d entries", len(CommonIntentBaselines))
+	}
 	info := LookupBaselineQuality("moonshot/kimi-k2-turbo-preview")
-	if !info.Known {
-		t.Fatal("Kimi K2 should have baseline data")
-	}
-	recall, ok := info.ByIntent["MEMORY_RECALL"]
-	if !ok {
-		t.Fatal("Kimi K2 should have MEMORY_RECALL baseline")
-	}
-	if recall < 0.5 || recall > 1.0 {
-		t.Errorf("Kimi K2 MEMORY_RECALL baseline = %.2f, want 0.5-1.0", recall)
+	if info.Known {
+		t.Errorf("no model should have a baseline prior until measured; got Known=true for kimi-k2")
 	}
 }
 

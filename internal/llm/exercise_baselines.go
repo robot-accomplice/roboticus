@@ -38,94 +38,19 @@ type IntentBaseline struct {
 	Quality     float64
 }
 
-// CommonIntentBaselines provides cold-start per-(model, intent_class) quality
-// estimates. These are seeded into the IntentQualityTracker at startup so the
-// metascore router has differentiated priors instead of a flat 0.5 default.
-// Matches Rust's exercise::COMMON_MODEL_BASELINES.
-var CommonIntentBaselines = []IntentBaseline{
-	// GPT-4o-mini: good at simple tasks, weaker on complex delegation
-	{Model: "openai/gpt-4o-mini", IntentClass: "EXECUTION", Quality: 0.70},
-	{Model: "openai/gpt-4o-mini", IntentClass: "DELEGATION", Quality: 0.50},
-	{Model: "openai/gpt-4o-mini", IntentClass: "INTROSPECTION", Quality: 0.65},
-	{Model: "openai/gpt-4o-mini", IntentClass: "CONVERSATION", Quality: 0.80},
-	{Model: "openai/gpt-4o-mini", IntentClass: "MEMORY_RECALL", Quality: 0.65},
-	{Model: "openai/gpt-4o-mini", IntentClass: "TOOL_USE", Quality: 0.60},
-	// GPT-4o: strong across the board
-	{Model: "openai/gpt-4o", IntentClass: "EXECUTION", Quality: 0.85},
-	{Model: "openai/gpt-4o", IntentClass: "DELEGATION", Quality: 0.80},
-	{Model: "openai/gpt-4o", IntentClass: "INTROSPECTION", Quality: 0.80},
-	{Model: "openai/gpt-4o", IntentClass: "CONVERSATION", Quality: 0.90},
-	{Model: "openai/gpt-4o", IntentClass: "MEMORY_RECALL", Quality: 0.80},
-	{Model: "openai/gpt-4o", IntentClass: "TOOL_USE", Quality: 0.85},
-	// Claude Sonnet: very strong at complex tasks
-	{Model: "anthropic/claude-sonnet", IntentClass: "EXECUTION", Quality: 0.85},
-	{Model: "anthropic/claude-sonnet", IntentClass: "DELEGATION", Quality: 0.85},
-	{Model: "anthropic/claude-sonnet", IntentClass: "INTROSPECTION", Quality: 0.80},
-	{Model: "anthropic/claude-sonnet", IntentClass: "CONVERSATION", Quality: 0.90},
-	{Model: "anthropic/claude-sonnet", IntentClass: "MEMORY_RECALL", Quality: 0.85},
-	{Model: "anthropic/claude-sonnet", IntentClass: "TOOL_USE", Quality: 0.90},
-	// Qwen 2.5 32B: solid local model
-	{Model: "ollama/qwen2.5:32b", IntentClass: "EXECUTION", Quality: 0.75},
-	{Model: "ollama/qwen2.5:32b", IntentClass: "DELEGATION", Quality: 0.60},
-	{Model: "ollama/qwen2.5:32b", IntentClass: "INTROSPECTION", Quality: 0.70},
-	{Model: "ollama/qwen2.5:32b", IntentClass: "CONVERSATION", Quality: 0.75},
-	{Model: "ollama/qwen2.5:32b", IntentClass: "MEMORY_RECALL", Quality: 0.55},
-	{Model: "ollama/qwen2.5:32b", IntentClass: "TOOL_USE", Quality: 0.65},
-	// Qwen 3.5 35B: capable local model
-	{Model: "ollama/qwen3.5:35b-a3b", IntentClass: "EXECUTION", Quality: 0.70},
-	{Model: "ollama/qwen3.5:35b-a3b", IntentClass: "DELEGATION", Quality: 0.55},
-	{Model: "ollama/qwen3.5:35b-a3b", IntentClass: "INTROSPECTION", Quality: 0.65},
-	{Model: "ollama/qwen3.5:35b-a3b", IntentClass: "CONVERSATION", Quality: 0.70},
-	{Model: "ollama/qwen3.5:35b-a3b", IntentClass: "MEMORY_RECALL", Quality: 0.50},
-	{Model: "ollama/qwen3.5:35b-a3b", IntentClass: "TOOL_USE", Quality: 0.55},
-	// Gemma 3 13B: lightweight local — weak tool selection
-	{Model: "ollama/gemma3:13b", IntentClass: "EXECUTION", Quality: 0.60},
-	{Model: "ollama/gemma3:13b", IntentClass: "DELEGATION", Quality: 0.40},
-	{Model: "ollama/gemma3:13b", IntentClass: "INTROSPECTION", Quality: 0.55},
-	{Model: "ollama/gemma3:13b", IntentClass: "CONVERSATION", Quality: 0.65},
-	{Model: "ollama/gemma3:13b", IntentClass: "MEMORY_RECALL", Quality: 0.30},
-	{Model: "ollama/gemma3:13b", IntentClass: "TOOL_USE", Quality: 0.35},
-	// Mixtral 8x7B: good reasoning, moderate tool use
-	{Model: "ollama/mixtral:8x7b", IntentClass: "EXECUTION", Quality: 0.65},
-	{Model: "ollama/mixtral:8x7b", IntentClass: "DELEGATION", Quality: 0.50},
-	{Model: "ollama/mixtral:8x7b", IntentClass: "INTROSPECTION", Quality: 0.60},
-	{Model: "ollama/mixtral:8x7b", IntentClass: "CONVERSATION", Quality: 0.70},
-	{Model: "ollama/mixtral:8x7b", IntentClass: "MEMORY_RECALL", Quality: 0.45},
-	{Model: "ollama/mixtral:8x7b", IntentClass: "TOOL_USE", Quality: 0.50},
-	// Kimi K2: capable cloud model — good at tool calls, memory recall proven
-	{Model: "moonshot/kimi-k2-turbo-preview", IntentClass: "EXECUTION", Quality: 0.75},
-	{Model: "moonshot/kimi-k2-turbo-preview", IntentClass: "DELEGATION", Quality: 0.60},
-	{Model: "moonshot/kimi-k2-turbo-preview", IntentClass: "INTROSPECTION", Quality: 0.65},
-	{Model: "moonshot/kimi-k2-turbo-preview", IntentClass: "CONVERSATION", Quality: 0.75},
-	{Model: "moonshot/kimi-k2-turbo-preview", IntentClass: "MEMORY_RECALL", Quality: 0.70},
-	{Model: "moonshot/kimi-k2-turbo-preview", IntentClass: "TOOL_USE", Quality: 0.70},
-	// Gemma 4: primary local model — confabulates instead of calling tools
-	{Model: "ollama/gemma4", IntentClass: "EXECUTION", Quality: 0.65},
-	{Model: "ollama/gemma4", IntentClass: "DELEGATION", Quality: 0.45},
-	{Model: "ollama/gemma4", IntentClass: "INTROSPECTION", Quality: 0.60},
-	{Model: "ollama/gemma4", IntentClass: "CONVERSATION", Quality: 0.70},
-	{Model: "ollama/gemma4", IntentClass: "MEMORY_RECALL", Quality: 0.25},
-	{Model: "ollama/gemma4", IntentClass: "TOOL_USE", Quality: 0.30},
-
-	// ── CODING priors (v1.0.6+) ──────────────────────────────────────
-	// Conservative cold-start estimates per model. These are PRIORS,
-	// not measurements — the router's per-turn observations overwrite
-	// them as real data accrues. Calibrated against each model's
-	// publicly-known strength on coding benchmarks (HumanEval,
-	// MBPP-style tasks), scaled to the 0-1 range the metascore uses.
-	// Unknown local models (including TurboQuant variants) inherit
-	// the flat-0.5 default so their first baseline run is genuinely
-	// exploratory, not biased by a guessed prior.
-	{Model: "openai/gpt-4o-mini", IntentClass: "CODING", Quality: 0.70},
-	{Model: "openai/gpt-4o", IntentClass: "CODING", Quality: 0.85},
-	{Model: "anthropic/claude-sonnet", IntentClass: "CODING", Quality: 0.90},
-	{Model: "ollama/qwen2.5:32b", IntentClass: "CODING", Quality: 0.70},
-	{Model: "ollama/qwen3.5:35b-a3b", IntentClass: "CODING", Quality: 0.65},
-	{Model: "ollama/gemma3:13b", IntentClass: "CODING", Quality: 0.45},
-	{Model: "ollama/mixtral:8x7b", IntentClass: "CODING", Quality: 0.60},
-	{Model: "moonshot/kimi-k2-turbo-preview", IntentClass: "CODING", Quality: 0.75},
-	{Model: "ollama/gemma4", IntentClass: "CODING", Quality: 0.55},
-}
+// CommonIntentBaselines is intentionally EMPTY (operator decision, 2026-06-19):
+// the per-(model, intent_class) cold-start priors were hand-authored FOLKLORE
+// (F1) — guessed quality numbers and stale/nonexistent models. Surfacing guesses
+// as if they were evidence is worse than having none, so they were purged. The
+// metascore router now cold-starts at the flat 0.5 default and learns from real
+// per-turn observations, and `models recommend` surfaces ONLY models with measured
+// ExerciseScorecard evidence (unmeasured models are honestly shown as having none).
+//
+// To re-seed DIFFERENTIATED priors, run a through-framework benchmark and apply
+// DeriveIntentBaselinesFromScorecard — measured per-(model, intent) averages, never
+// guessed. The seeding machinery (SeedIntentBaselines) is retained and simply seeds
+// nothing while this is empty.
+var CommonIntentBaselines = []IntentBaseline{}
 
 // CommonModelBaselines provides the legacy 6-axis view for display purposes.
 // Derived from CommonIntentBaselines by averaging intent-class quality scores.
