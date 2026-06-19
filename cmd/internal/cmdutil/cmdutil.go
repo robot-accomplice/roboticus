@@ -197,11 +197,26 @@ func EffectiveConfigPath() string {
 	if cf := os.Getenv("ROBOTICUS_CONFIG"); cf != "" {
 		return cf
 	}
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return filepath.Join(".roboticus", "roboticus.toml")
+	base := ".roboticus"
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		base = filepath.Join(home, ".roboticus")
 	}
-	return filepath.Join(home, ".roboticus", "roboticus.toml")
+	// A profile (installed via `apps install`) lives at its own config under
+	// <base>/profiles/<name>/roboticus.toml. Mirrors the --profile resolution in
+	// the root initConfig so derived paths (the hot-reload watcher, service-install
+	// args) match the config the daemon actually loads.
+	if p := profileFlag(); p != "" {
+		return filepath.Join(base, "profiles", p, "roboticus.toml")
+	}
+	return filepath.Join(base, "roboticus.toml")
+}
+
+// profileFlag returns the selected profile name from --profile or ROBOTICUS_PROFILE.
+func profileFlag() string {
+	if p := strings.TrimSpace(viper.GetString("profile")); p != "" {
+		return p
+	}
+	return strings.TrimSpace(os.Getenv("ROBOTICUS_PROFILE"))
 }
 
 // EffectiveConfigPathAbs returns the config path absolutized against the
