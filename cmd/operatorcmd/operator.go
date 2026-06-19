@@ -16,7 +16,6 @@ import (
 
 	"roboticus/cmd/internal/cmdutil"
 	"roboticus/internal/core"
-	"roboticus/internal/db"
 	"roboticus/internal/operator"
 )
 
@@ -82,15 +81,11 @@ func runOperatorClaim(ctx context.Context, explicitID string) error {
 // history, and returns the dominant one. It refuses to guess when the result is
 // ambiguous (more than one strong candidate) — the operator passes --id then.
 func detectOperatorID(ctx context.Context, cfg core.Config) (string, error) {
-	dbPath := cfg.Database.Path
-	if dbPath == "" {
-		dbPath = core.DefaultConfig().Database.Path
-	}
-	store, err := db.Open(dbPath)
+	store, closeStore, err := cmdutil.OpenStore()
 	if err != nil {
-		return "", fmt.Errorf("open database: %w", err)
+		return "", err
 	}
-	defer func() { _ = store.Close() }()
+	defer closeStore()
 
 	candidates, err := operator.DetectCandidates(ctx, store, cfg.Agent.ID)
 	if err != nil {
