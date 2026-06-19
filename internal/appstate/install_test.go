@@ -9,6 +9,7 @@ import (
 
 	"roboticus/internal/core"
 	"roboticus/internal/db"
+	"roboticus/internal/themestate"
 )
 
 func writeFixtureApp(t *testing.T, dir string) {
@@ -21,6 +22,7 @@ func writeFixtureApp(t *testing.T, dir string) {
 	}
 	must(os.MkdirAll(filepath.Join(dir, "skills"), 0o755))
 	must(os.MkdirAll(filepath.Join(dir, "subagents"), 0o755))
+	must(os.MkdirAll(filepath.Join(dir, "themes"), 0o755))
 	must(os.MkdirAll(filepath.Join(dir, "workspace"), 0o755))
 	must(os.WriteFile(filepath.Join(dir, "manifest.toml"), []byte(`
 [package]
@@ -30,10 +32,12 @@ description = "fixture"
 [profile]
 agent_name = "Fixture Agent"
 agent_id = "fixture"
-default_theme = "ai-purple"
+default_theme = "fixture-theme"
 [requirements]
 delegation_enabled = true
 `), 0o644))
+	must(os.WriteFile(filepath.Join(dir, "themes", "fixture-theme.json"),
+		[]byte(`{"id":"fixture-theme","name":"Fixture Theme","variables":{"--bg":"#000000"}}`), 0o644))
 	must(os.WriteFile(filepath.Join(dir, "config-overrides.toml"), []byte(`
 [agent]
 composition_policy = "propose"
@@ -66,7 +70,7 @@ func TestInstallFromDir_MaterializesProfile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("install: %v", err)
 	}
-	if res.Name != "test-app" || res.SkillsCount != 2 || res.SubagentsCount != 1 {
+	if res.Name != "test-app" || res.SkillsCount != 2 || res.SubagentsCount != 1 || res.ThemesCount != 1 {
 		t.Fatalf("unexpected result: %+v", res)
 	}
 
@@ -101,6 +105,12 @@ func TestInstallFromDir_MaterializesProfile(t *testing.T) {
 	}
 	if sa.Model != "auto" {
 		t.Errorf("subagent model = %q, want auto", sa.Model)
+	}
+
+	// The app-bundled custom theme must install AND resolve as the active theme —
+	// proving DB-content theme resolution (not limited to the hardcoded catalog).
+	if active := themestate.ActiveTheme(context.Background(), store); active.ID != "fixture-theme" {
+		t.Errorf("active theme = %q, want fixture-theme", active.ID)
 	}
 
 	apps, err := ReadRegistry(profilesRoot)

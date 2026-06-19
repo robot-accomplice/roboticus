@@ -75,7 +75,32 @@ func FindThemeByID(ctx context.Context, store *db.Store, id string) (ThemeManife
 			return t, true
 		}
 	}
+	// Any other installed theme (e.g. an app-bundled custom theme) is resolved
+	// from its stored JSON content, so resolution isn't limited to the catalog.
+	if t, ok := installedThemeManifest(ctx, store, id); ok {
+		return t, true
+	}
 	return ThemeManifest{}, false
+}
+
+// installedThemeManifest loads an installed theme's manifest from its stored JSON
+// content in the profile/instance DB.
+func installedThemeManifest(ctx context.Context, store *db.Store, id string) (ThemeManifest, bool) {
+	if store == nil {
+		return ThemeManifest{}, false
+	}
+	content, err := db.NewRouteQueries(store).GetThemeContent(ctx, id)
+	if err != nil || strings.TrimSpace(content) == "" {
+		return ThemeManifest{}, false
+	}
+	var t ThemeManifest
+	if json.Unmarshal([]byte(content), &t) != nil {
+		return ThemeManifest{}, false
+	}
+	if strings.TrimSpace(t.ID) == "" {
+		t.ID = id
+	}
+	return t, true
 }
 
 func Catalog(ctx context.Context, store *db.Store) []map[string]any {

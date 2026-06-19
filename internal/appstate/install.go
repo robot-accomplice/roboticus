@@ -2,6 +2,7 @@ package appstate
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -30,6 +31,7 @@ type InstallResult struct {
 	ConfigPath     string
 	SkillsCount    int
 	SubagentsCount int
+	ThemesCount    int
 	Manifest       *Manifest
 }
 
@@ -93,8 +95,13 @@ func InstallFromDir(ctx context.Context, opts InstallOptions) (*InstallResult, e
 	if err != nil {
 		return nil, err
 	}
-	// Catalog themes (e.g. "ai-purple") apply now; app-bundled JSON themes are a
-	// follow-up. An unknown theme falls back gracefully at render time.
+	themeCount, err := installThemes(ctx, store, filepath.Join(opts.SourceDir, "themes"))
+	if err != nil {
+		return nil, err
+	}
+	// Set the app's default theme. Built-in/catalog themes and the app's own
+	// just-installed themes both resolve via FindThemeByID; an unknown theme falls
+	// back gracefully at render time.
 	if t := strings.TrimSpace(manifest.Profile.DefaultTheme); t != "" {
 		_ = themestate.SetActiveTheme(ctx, store, t)
 	}
@@ -109,8 +116,47 @@ func InstallFromDir(ctx context.Context, opts InstallOptions) (*InstallResult, e
 		ConfigPath:     configPath,
 		SkillsCount:    skillCount,
 		SubagentsCount: subCount,
+		ThemesCount:    themeCount,
 		Manifest:       manifest,
 	}, nil
+}
+
+// installThemes installs an app's bundled themes/*.json into the profile store.
+func installThemes(ctx context.Context, store *db.Store, themesSrc string) (int, error) {
+	entries, err := os.ReadDir(themesSrc)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return 0, nil
+		}
+		return 0, fmt.Errorf("read themes dir: %w", err)
+	}
+	rq := db.NewRouteQueries(store)
+	count := 0
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(themesSrc, e.Name()))
+		if err != nil {
+			return count, fmt.Errorf("read theme %s: %w", e.Name(), err)
+		}
+		var meta struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		}
+		if err := json.Unmarshal(data, &meta); err != nil {
+			return count, fmt.Errorf("parse theme %s: %w", e.Name(), err)
+		}
+		id := strings.TrimSpace(meta.ID)
+		if id == "" {
+			id = strings.TrimSuffix(e.Name(), ".json")
+		}
+		if err := rq.InstallTheme(ctx, id, meta.Name, string(data)); err != nil {
+			return count, fmt.Errorf("install theme %s: %w", id, err)
+		}
+		count++
+	}
+	return count, nil
 }
 
 // writeProfileConfig builds the profile's roboticus.toml: the default config with
