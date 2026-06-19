@@ -20,7 +20,7 @@ import (
 func TestGuardOutcome_NoGuards(t *testing.T) {
 	pipe := &Pipeline{}
 	outcome := &Outcome{Content: "hello"}
-	result := pipe.guardOutcome(Config{GuardSet: GuardSetFull}, nil, outcome)
+	result := pipe.guardOutcome(&pipelineContext{cfg: Config{GuardSet: GuardSetFull}}, outcome)
 	if result.Content != "hello" {
 		t.Error("no guards should pass through")
 	}
@@ -29,7 +29,7 @@ func TestGuardOutcome_NoGuards(t *testing.T) {
 func TestGuardOutcome_WithGuards(t *testing.T) {
 	pipe := &Pipeline{guards: DefaultGuardChain()}
 	outcome := &Outcome{Content: "valid response"}
-	result := pipe.guardOutcome(Config{GuardSet: GuardSetFull}, nil, outcome)
+	result := pipe.guardOutcome(&pipelineContext{cfg: Config{GuardSet: GuardSetFull}}, outcome)
 	if result == nil {
 		t.Fatal("should return outcome")
 	}
@@ -38,7 +38,7 @@ func TestGuardOutcome_WithGuards(t *testing.T) {
 func TestGuardOutcome_GuardSetNone(t *testing.T) {
 	pipe := &Pipeline{guards: DefaultGuardChain()}
 	outcome := &Outcome{Content: "anything"}
-	result := pipe.guardOutcome(Config{GuardSet: GuardSetNone}, nil, outcome)
+	result := pipe.guardOutcome(&pipelineContext{cfg: Config{GuardSet: GuardSetNone}}, outcome)
 	if result.Content != "anything" {
 		t.Error("GuardSetNone should pass through")
 	}
@@ -46,7 +46,7 @@ func TestGuardOutcome_GuardSetNone(t *testing.T) {
 
 func TestGuardOutcome_NilOutcome(t *testing.T) {
 	pipe := &Pipeline{guards: DefaultGuardChain()}
-	result := pipe.guardOutcome(Config{GuardSet: GuardSetFull}, nil, nil)
+	result := pipe.guardOutcome(&pipelineContext{cfg: Config{GuardSet: GuardSetFull}}, nil)
 	if result != nil {
 		t.Error("nil outcome should return nil")
 	}
