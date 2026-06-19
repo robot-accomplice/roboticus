@@ -590,6 +590,10 @@
     .hint-pref-title { font-family: var(--font-headline); font-size: 1.125rem; font-weight: 700; margin-bottom: 0.45rem; letter-spacing: 0.05em; }
     .hint-pref-copy { font-size: 0.8125rem; color: var(--muted); margin-bottom: 0.85rem; }
     .hint-pref-actions { display: flex; justify-content: flex-end; gap: 0.5rem; }
+    /* In-flow hint preference prompt: lives between header and content so it never
+       occludes a control or table row (remediation B2). */
+    .hint-pref-inline { margin: 0.75rem 1.5rem 0; padding: 0.65rem 0.9rem; background: linear-gradient(100deg, var(--accent-dim), transparent); border: 1px solid var(--border-ghost); border-radius: var(--radius); display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; }
+    .hint-pref-inline .hint-pref-inline-text { font-size: 0.8125rem; color: var(--muted); }
     .hint-help-wiki-block {
       margin-bottom: 1rem;
       padding-bottom: 1rem;
@@ -1130,6 +1134,7 @@
           </div>
         </div>
       </header>
+      <div id="hint-pref-slot"></div>
       <main class="content" id="content"></main>
     </div>
   </div>
@@ -3155,29 +3160,27 @@
       + '</div>';
   }
   function maybePromptHintPreference() {
+    var slot = document.getElementById('hint-pref-slot');
+    if (!slot) return;
     var prompted = false;
     try { prompted = window.localStorage.getItem(HINTS_PROMPTED_KEY) === '1'; } catch (_) {}
-    if (prompted) return;
-    if (document.getElementById('hint-pref-overlay')) return;
-    var overlay = document.createElement('div');
-    overlay.id = 'hint-pref-overlay';
-    overlay.className = 'hint-pref-toast';
-    overlay.innerHTML = '<div class="hint-pref-modal">'
-      + '<div class="hint-pref-title">Show hints?</div>'
-      + '<div class="hint-pref-copy">Hints call out useful next steps. You can change this anytime with the <strong>Help</strong> item in the sidebar (or header on small screens).</div>'
+    // Show once, persisted; render in-flow (between header and content) so it never
+    // covers a control or table row, unlike the old fixed corner toast (B2).
+    if (prompted) { slot.innerHTML = ''; return; }
+    slot.innerHTML = '<div class="hint-pref-inline">'
+      + '<div class="hint-pref-inline-text"><strong>Show hints?</strong> Hints call out useful next steps. Change this anytime with the <strong>Help</strong> item in the sidebar (or header on small screens).</div>'
       + '<div class="hint-pref-actions">'
       + '<button class="btn secondary" id="hint-pref-no">No</button>'
       + '<button class="btn" id="hint-pref-yes">Yes</button>'
       + '</div></div>';
-    document.body.appendChild(overlay);
     function finalize(enableHints) {
       try { window.localStorage.setItem(HINTS_PROMPTED_KEY, '1'); } catch (_) {}
       if (enableHints) setHintsEnabled(true); else disableAndClearHints();
-      overlay.remove();
+      slot.innerHTML = '';
       if (App && App.page) App.navigate(App.page);
     }
-    var noBtn = overlay.querySelector('#hint-pref-no');
-    var yesBtn = overlay.querySelector('#hint-pref-yes');
+    var noBtn = slot.querySelector('#hint-pref-no');
+    var yesBtn = slot.querySelector('#hint-pref-yes');
     if (noBtn) noBtn.addEventListener('click', function() { finalize(false); });
     if (yesBtn) yesBtn.addEventListener('click', function() { finalize(true); });
   }
