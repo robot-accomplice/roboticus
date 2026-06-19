@@ -7667,11 +7667,15 @@
         ? '<div style="padding:18px;color:var(--muted);font-size:0.8rem">No providers configured.</div>'
         : models.map(function(p) {
             var health = p.health_state || (p.credit_tripped ? 'credit-paused' : '');
+            var resettable = String(p.state || '').toLowerCase().indexOf('open') >= 0; // open or half-open
+            var healthCell = '<span style="display:flex;gap:8px;justify-content:flex-end;align-items:center">'
+              + (resettable ? '<button class="model-order-btn" data-models-breaker-reset="' + esc(p.name || '') + '" title="Reset circuit breaker" style="font-size:0.55rem;text-transform:uppercase;letter-spacing:0.05em">Reset</button>' : '')
+              + '<span style="color:var(--muted);font-size:0.74rem">' + esc(health || '—') + '</span></span>';
             return '<div style="display:grid;grid-template-columns:2fr 0.8fr 1fr 1.4fr;gap:12px;padding:13px 18px;border-top:1px solid var(--border-ghost);align-items:center;font-size:0.8rem">'
               + '<span style="font-family:var(--font-mono);font-size:0.78rem">' + esc(p.name || '') + '</span>'
               + '<span style="color:var(--muted)">' + (p.is_local ? 'local' : 'cloud') + '</span>'
               + '<span>' + brkBadge(p.state) + '</span>'
-              + '<span style="text-align:right;color:var(--muted);font-size:0.74rem">' + esc(health || '—') + '</span></div>';
+              + healthCell + '</div>';
           }).join('');
       var table = '<div class="card" style="padding:0;overflow:hidden">' + headRow + rows + '</div>';
       var info = '<div style="font-size:0.74rem;color:var(--muted);margin-top:12px;display:flex;align-items:center;gap:7px"><span style="color:var(--accent)">ℹ</span>Keys live in the encrypted keystore, never the config file. BYO wallet / self-custody is supported for x402 paid routes. Breaker telemetry migrated from <b style="color:var(--text);font-weight:500">Observability</b>.</div>';
@@ -12085,6 +12089,18 @@
         var moved = pmChain.splice(pmIdx, 1)[0]; pmChain.unshift(moved);
         App._applyRoutingOrder(pmChain);
       }
+      return;
+    }
+    var breakerResetBtn = e.target.closest('[data-models-breaker-reset]');
+    if (breakerResetBtn) {
+      var bpName = breakerResetBtn.getAttribute('data-models-breaker-reset');
+      breakerResetBtn.disabled = true;
+      App._wsControlRequest('routing.breaker.reset', { provider: bpName }, 30000).then(function() {
+        toast('Reset breaker for ' + bpName, 'success');
+      }).catch(function(err) {
+        toast('Reset failed: ' + ((err && err.message) || err), 'error');
+        breakerResetBtn.disabled = false;
+      });
       return;
     }
     var modelsEnableBtn = e.target.closest('[data-models-enable]');
