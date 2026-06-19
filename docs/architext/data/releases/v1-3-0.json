@@ -147,7 +147,7 @@
     "id": "real-coding-benchmark-execution-grounded",
     "title": "Execution-grounded real coding capability benchmark",
     "kind": "feature",
-    "status": "complete",
+    "status": "in-progress",
     "summary": "Phase 1 (parallel). Build the long-planned execution-grounded coding benchmark. Feeds the coding use-case of the model-recommendations feature.",
     "source": "roadmap",
     "priority": "high",
@@ -155,7 +155,8 @@
     "dependsOn": [],
     "evidence": [
      "BUILT + LIVE 2026-06-18: execution-grounded coding benchmark — 3 toolchain-decided axes (compile gate + randomized property/fuzz oracle vs in-process reference over N=200 seeded inputs + gofmt/vet), NO LLM-judge/self-report, sandboxed. All 5 CODING matrix rows wired to assignments (legacy reverse_string heuristic retired -> one scoring path); score flows matrix->RunCodingBenchmark->scorecard->UseCaseCoding recommendation. Headline: randomized unicode oracle catches a byte-reversal that passes fixed ASCII cases. The benchmark OVERHAUL gating the wholesale re-run. Follow-on: multi-language (Go-only now), F4 multi-turn coverage.",
-     "VERIFIED 2026-06-18 closeout sweep: internal/llm + internal/modelbench green; benchmark overhaul live (Go). Multi-language is a roadmap follow-on, not a completion gate."
+     "VERIFIED 2026-06-18 closeout sweep: internal/llm + internal/modelbench green; benchmark overhaul live (Go). Multi-language is a roadmap follow-on, not a completion gate.",
+     "REOPENED 2026-06-19 (operator: coding benchmark still not done): the execution-grounded HARNESS is built+wired+tested (exercise_scoring.go:44 -> RunCodingBenchmark: compile gate + property/fuzz oracle vs in-process reference + gofmt/vet; 5 CODING prompts name assignments). But the realized improvement is NOT done: (1) the 6 assignments are trivial intro string funcs (reverse_string/to_upper/count_vowels/digit_sum/dedup_runes/sort_chars) -- a sound harness over a weak task set; (2) it has NEVER been run, so coding scores are still hand-authored folklore in exercise_baselines.go; (3) DeepSeek (the primary) has no baseline at all, and the priors reference stale models (qwen2.5:32b, qwen3.5:35b-a3b, gemma3:13b, mixtral:8x7b). Remaining: representative/harder coding tasks + a real run (purge stale + DeepSeek rerun) to replace folklore with measured data."
     ]
    },
    {
