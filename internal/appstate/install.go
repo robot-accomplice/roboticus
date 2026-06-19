@@ -151,6 +151,13 @@ func installThemes(ctx context.Context, store *db.Store, themesSrc string) (int,
 		if id == "" {
 			id = strings.TrimSuffix(e.Name(), ".json")
 		}
+		// Theme ids share one namespace and builtin/catalog ids resolve ahead of
+		// installed content, so a colliding app theme would be silently shadowed.
+		// Reject it loudly: the app must pick a unique id rather than ship a theme
+		// that can never render.
+		if themestate.IsReservedThemeID(id) {
+			return count, fmt.Errorf("theme %s: id %q collides with a builtin/catalog theme; choose a unique id", e.Name(), id)
+		}
 		if err := rq.InstallTheme(ctx, id, meta.Name, string(data)); err != nil {
 			return count, fmt.Errorf("install theme %s: %w", id, err)
 		}
