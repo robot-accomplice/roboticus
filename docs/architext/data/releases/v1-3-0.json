@@ -159,20 +159,6 @@
     ]
    },
    {
-    "id": "post-v1-2-0-wholesale-benchmark-rerun",
-    "title": "Wholesale model benchmark re-run on the shipped build (incl. local-host route)",
-    "kind": "test",
-    "status": "planned",
-    "summary": "Phase 3. Re-run the full model benchmark suite against the final v1.3.0 build; now also exercises the bundled local-host route and HuggingFace-installed models.",
-    "source": "roadmap",
-    "priority": "high",
-    "workstreamId": "v130-benchmarking",
-    "dependsOn": [
-     "embedded-llamacpp-local-llm-host"
-    ],
-    "evidence": []
-   },
-   {
     "id": "model-recommendations-by-usecase",
     "title": "Per-use-case model recommendations (up to 3 local + 3 cloud) from benchmark quant/qual/latency",
     "kind": "feature",
@@ -803,7 +789,24 @@
    }
   ],
   "stretch": [],
-  "deferred": [],
+  "deferred": [
+   {
+    "id": "post-v1-2-0-wholesale-benchmark-rerun",
+    "title": "Wholesale model benchmark re-run on the shipped build (incl. local-host route)",
+    "kind": "test",
+    "status": "deferred",
+    "summary": "Phase 3. Re-run the full model benchmark suite against the final v1.3.0 build; now also exercises the bundled local-host route and HuggingFace-installed models.",
+    "source": "roadmap",
+    "priority": "high",
+    "workstreamId": "v130-benchmarking",
+    "dependsOn": [
+     "embedded-llamacpp-local-llm-host"
+    ],
+    "evidence": [
+     "DEFERRED 2026-06-19 (operator decision): NOT doing the wholesale benchmark re-run in v1.3.0. Why: the benchmark METHODOLOGY overhaul shipped (execution-grounded coding benchmark; through-framework audit), which was the prerequisite — but a full re-run across all models is costly (host + DeepSeek time) and is not a release gate. Revisit in a future cycle if/when warranted."
+    ]
+   }
+  ],
   "outOfScope": []
  },
  "workstreams": [
