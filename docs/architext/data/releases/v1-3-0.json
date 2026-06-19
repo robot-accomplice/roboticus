@@ -802,14 +802,15 @@
     "id": "self-hosted-favicon-purple-mascot",
     "title": "Self-hosted dashboard favicon: purple mascot (from roboticus-site, recolored)",
     "kind": "chore",
-    "status": "planned",
+    "status": "complete",
     "summary": "The self-hosted roboticus dashboard currently has no favicon. Adopt the roboticus-site mascot mark for the self-hosted web UI but recolor it from the site GREEN (#00ff88) to roboticus PURPLE (the ai-purple default theme accent) so a self-hosted instance is visually distinct from the public website. Source the SVG from roboticus-site/public/favicon.svg (antenna + rounded head + square eyes + mouth bar + base bar; the same RobotMark is inline in roboticus-site/src/components/Navbar.tsx). Add it to the self-hosted dashboard (internal/api/dashboard_spa.html) as an inline SVG <link rel=icon> data URI or served asset. Pairs with the mascot boot-banner work (2026-06-19).",
     "source": "ad-hoc",
     "priority": "low",
     "evidence": [
      "source: roboticus-site/public/favicon.svg + src/components/Navbar.tsx RobotMark",
      "target: internal/api/dashboard_spa.html (no favicon today)",
-     "recolor: site green #00ff88 -> roboticus ai-purple accent"
+     "recolor: site green #00ff88 -> roboticus ai-purple accent",
+     "DONE 2026-06-19: dashboard_spa.html favicon swapped to the site mascot mark recolored to ai-purple #c180ff (distinct from the website green). Build green; no favicon test pinned."
     ]
    }
   ],
