@@ -406,7 +406,8 @@
      "cmd/root.go (renderCommandError; SilenceErrors/SilenceUsage on rootCmd; ExecuteC in Execute)",
      "cmd/render_command_error_test.go (stands-alone + red-when-color-enabled)",
      "DONE 2026-06-19: verified by running a real failing command (blank line, red Error, blank line, usage). Systemic -- every command inherits it."
-    ]
+    ],
+    "kind": "feature"
    }
   ],
   "planned": [
