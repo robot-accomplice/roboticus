@@ -6,14 +6,14 @@ import (
 	"roboticus/internal/agentstate"
 	"roboticus/internal/api/routes"
 	"roboticus/internal/approvalstate"
-	"roboticus/internal/breakerstate"
+	"roboticus/internal/breakerview"
 	"roboticus/internal/mcpstate"
 	"roboticus/internal/mediadevices"
 	"roboticus/internal/pluginstate"
-	"roboticus/internal/providerstate"
-	"roboticus/internal/routingstate"
-	"roboticus/internal/statsstate"
-	"roboticus/internal/statusstate"
+	"roboticus/internal/providerview"
+	"roboticus/internal/routingview"
+	"roboticus/internal/statsview"
+	"roboticus/internal/statusview"
 	"roboticus/internal/themestate"
 )
 
@@ -24,11 +24,11 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 	snapshots := make(map[string]TopicSnapshotFunc, 32)
 
 	snapshots[TopicAgentStatus] = func() any {
-		return statusstate.ReadAgentStatus(state.LLM, state.Config, routes.ProcessStartTime(), state.CurrentEmbeddingTier())
+		return statusview.ReadAgentStatus(state.LLM, state.Config, routes.ProcessStartTime(), state.CurrentEmbeddingTier())
 	}
 
 	snapshots[TopicModels] = func() any {
-		return providerstate.ReadAvailableModels(state.LLM)
+		return providerview.ReadAvailableModels(state.LLM)
 	}
 
 	snapshots[TopicRoster] = func() any {
@@ -68,7 +68,7 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 	snapshots[TopicServices] = buildServicesSnapshot(state)
 
 	snapshots[TopicBreakers] = func() any {
-		return breakerstate.ReadStatus(state.LLM)
+		return breakerview.ReadStatus(state.LLM)
 	}
 
 	// Composite stats snapshot.
@@ -83,8 +83,8 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 	// Routing composite.
 	snapshots[TopicRouting] = func() any {
 		return map[string]any{
-			"breakers":    breakerstate.ReadRoutingBreakers(state.LLM),
-			"diagnostics": routingstate.ReadDiagnostics(context.Background(), state.Store, state.Config, state.LLM),
+			"breakers":    breakerview.ReadRoutingBreakers(state.LLM),
+			"diagnostics": routingview.ReadDiagnostics(context.Background(), state.Store, state.Config, state.LLM),
 		}
 	}
 
@@ -114,7 +114,7 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 	}
 
 	snapshots[TopicRecommendations] = func() any {
-		payload, err := statsstate.ReadRecommendations(context.Background(), state.Store, "")
+		payload, err := statsview.ReadRecommendations(context.Background(), state.Store, "")
 		if err != nil {
 			return map[string]any{"error": err.Error(), "recommendations": []any{}, "count": 0}
 		}

@@ -10,13 +10,13 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"roboticus/internal/agentstate"
-	"roboticus/internal/breakerstate"
+	"roboticus/internal/breakerview"
 	"roboticus/internal/channelstate"
 	"roboticus/internal/configstate"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
-	"roboticus/internal/providerstate"
+	"roboticus/internal/providerview"
 )
 
 // --- Models ---
@@ -39,7 +39,7 @@ func RunRoutingEval(llmSvc *llm.Service) http.HandlerFunc {
 // GetAvailableModels returns configured LLM providers.
 func GetAvailableModels(llmSvc *llm.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, providerstate.ReadAvailableModels(llmSvc))
+		writeJSON(w, http.StatusOK, providerview.ReadAvailableModels(llmSvc))
 	}
 }
 
@@ -197,7 +197,7 @@ func GetCapabilities() http.HandlerFunc {
 // BreakerStatus returns circuit breaker status for all providers with a summary note.
 func BreakerStatus(llmSvc *llm.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, breakerstate.ReadStatus(llmSvc))
+		writeJSON(w, http.StatusOK, breakerview.ReadStatus(llmSvc))
 	}
 }
 

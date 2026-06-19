@@ -6,7 +6,7 @@ import (
 	"roboticus/cmd/internal/testhelp"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
-	"roboticus/internal/statusstate"
+	"roboticus/internal/statusview"
 	"strings"
 	"testing"
 
@@ -83,7 +83,7 @@ func TestStatusCmd_UsesSharedOutputGrammar(t *testing.T) {
 	}
 }
 
-func hasStatusProvider(providers []statusstate.ProviderStatus, name string, state string) bool {
+func hasStatusProvider(providers []statusview.ProviderStatus, name string, state string) bool {
 	for _, provider := range providers {
 		if provider.Name == name && provider.State == state {
 			return true

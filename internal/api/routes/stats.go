@@ -6,15 +6,15 @@ import (
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
-	"roboticus/internal/routingstate"
-	"roboticus/internal/statsstate"
+	"roboticus/internal/routingview"
+	"roboticus/internal/statsview"
 )
 
 // GetCosts returns per-request cost rows for the dashboard cost table and charts.
 func GetCosts(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		limit := parseIntParam(r, "limit", 500)
-		costs, err := statsstate.ReadCosts(r.Context(), store, limit)
+		costs, err := statsview.ReadCosts(r.Context(), store, limit)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to query cost rows")
 			return
@@ -26,7 +26,7 @@ func GetCosts(store *db.Store) http.HandlerFunc {
 // GetCacheStats returns semantic cache statistics including hit_rate.
 func GetCacheStats(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		stats, err := statsstate.ReadCacheStats(r.Context(), store)
+		stats, err := statsview.ReadCacheStats(r.Context(), store)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
@@ -39,7 +39,7 @@ func GetCacheStats(store *db.Store) http.HandlerFunc {
 func GetTransactions(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		limit := parseIntParam(r, "limit", 50)
-		txns, err := statsstate.ReadTransactions(r.Context(), store, limit)
+		txns, err := statsview.ReadTransactions(r.Context(), store, limit)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to query transactions")
 			return
@@ -53,14 +53,14 @@ func GetTransactions(store *db.Store) http.HandlerFunc {
 // derived from the circuit breaker state for each provider.
 func GetCapacity(llmSvc *llm.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, statsstate.ReadCapacity(llmSvc))
+		writeJSON(w, http.StatusOK, statsview.ReadCapacity(llmSvc))
 	}
 }
 
 // GetEfficiency returns efficiency metrics aggregated from inference_costs.
 func GetEfficiency(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		efficiency, err := statsstate.ReadEfficiency(r.Context(), store, r.URL.Query().Get("period"))
+		efficiency, err := statsview.ReadEfficiency(r.Context(), store, r.URL.Query().Get("period"))
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to query efficiency metrics")
 			return
@@ -73,7 +73,7 @@ func GetEfficiency(store *db.Store) http.HandlerFunc {
 func GetModelSelections(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		limit := parseIntParam(r, "limit", 50)
-		payload, err := statsstate.ReadModelSelections(r.Context(), store, limit)
+		payload, err := statsview.ReadModelSelections(r.Context(), store, limit)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to query model selections")
 			return
@@ -85,14 +85,14 @@ func GetModelSelections(store *db.Store) http.HandlerFunc {
 // GetRoutingDiagnostics returns routing config for the efficiency page.
 func GetRoutingDiagnostics(store *db.Store, cfg *core.Config, llmSvc *llm.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, routingstate.ReadDiagnostics(r.Context(), store, cfg, llmSvc))
+		writeJSON(w, http.StatusOK, routingview.ReadDiagnostics(r.Context(), store, cfg, llmSvc))
 	}
 }
 
 // GetRecommendations returns optimization recommendations.
 func GetRecommendations(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		payload, err := statsstate.ReadRecommendations(r.Context(), store, r.URL.Query().Get("period"))
+		payload, err := statsview.ReadRecommendations(r.Context(), store, r.URL.Query().Get("period"))
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to analyze recommendations")
 			return
@@ -105,7 +105,7 @@ func GetRecommendations(store *db.Store) http.HandlerFunc {
 func GetTimeseries(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		days := parseIntParam(r, "days", 7)
-		payload, err := statsstate.ReadTimeseries(r.Context(), store, days)
+		payload, err := statsview.ReadTimeseries(r.Context(), store, days)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to query timeseries")
 			return

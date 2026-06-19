@@ -1,0 +1,11 @@
+python3 scripts/run-release-soak-suite.py
+[1/6] embedder: running (serialized) -> /Users/jmachen/code/roboticus/tmp-soak-suite/20260619-071333/embedder.log
+[1/6] embedder: PASS in 12.2s
+[2/6] battery: running (serialized) -> /Users/jmachen/code/roboticus/tmp-soak-suite/20260619-071333/battery.log
+[2/6] battery: FAIL (exit 1) in 0.1s
+[3/6] adversarial: running (serialized) -> /Users/jmachen/code/roboticus/tmp-soak-suite/20260619-071333/adversarial.log
+[3/6] adversarial: FAIL (exit 1) in 0.1s
+[4/6] memory-grounding: running (serialized) -> /Users/jmachen/code/roboticus/tmp-soak-suite/20260619-071333/memory-grounding.log
+[4/6] memory-grounding: FAIL (exit 1) in 0.1s
+[5/6] prompt-compression: running (serialized) -> /Users/jmachen/code/roboticus/tmp-soak-suite/20260619-071333/prompt-compression.log
+error: recipe `soak-suite` was terminated on line 81 by signal 15

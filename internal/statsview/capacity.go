@@ -1,4 +1,4 @@
-package statsstate
+package statsview
 
 import "roboticus/internal/llm"
 

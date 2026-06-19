@@ -14,7 +14,7 @@ import (
 	"roboticus/internal/db"
 	"roboticus/internal/memorystate"
 	"roboticus/internal/skillstate"
-	"roboticus/internal/statsstate"
+	"roboticus/internal/statsview"
 	"roboticus/internal/tracestate"
 	"roboticus/internal/walletstate"
 )
@@ -235,31 +235,31 @@ func buildServicesSnapshot(state *AppState) TopicSnapshotFunc {
 // buildStatsSnapshot returns the composite snapshot generator for the stats topic.
 func buildStatsSnapshot(state *AppState) TopicSnapshotFunc {
 	return func() any {
-		costs, costErr := statsstate.ReadCosts(context.Background(), state.Store, 500)
+		costs, costErr := statsview.ReadCosts(context.Background(), state.Store, 500)
 		if costErr != nil {
 			costs = map[string]any{"error": costErr.Error(), "costs": []any{}}
 		}
-		cache, cacheErr := statsstate.ReadCacheStats(context.Background(), state.Store)
+		cache, cacheErr := statsview.ReadCacheStats(context.Background(), state.Store)
 		if cacheErr != nil {
 			cache = map[string]any{"error": cacheErr.Error(), "cached_entries": int64(0), "hit_rate": 0.0}
 		}
-		timeseries, timeseriesErr := statsstate.ReadTimeseries(context.Background(), state.Store, 7)
+		timeseries, timeseriesErr := statsview.ReadTimeseries(context.Background(), state.Store, 7)
 		if timeseriesErr != nil {
 			timeseries = map[string]any{"error": timeseriesErr.Error(), "labels": []any{}, "series": map[string]any{}}
 		}
-		throttle, throttleErr := statsstate.ReadThrottleStats(context.Background(), state.Store, 24)
+		throttle, throttleErr := statsview.ReadThrottleStats(context.Background(), state.Store, 24)
 		if throttleErr != nil {
 			throttle = map[string]any{"error": throttleErr.Error(), "period_hours": 24, "total_events": int64(0)}
 		}
-		transactions, transactionsErr := statsstate.ReadTransactions(context.Background(), state.Store, 50)
+		transactions, transactionsErr := statsview.ReadTransactions(context.Background(), state.Store, 50)
 		if transactionsErr != nil {
 			transactions = map[string]any{"error": transactionsErr.Error(), "transactions": []any{}}
 		}
-		efficiency, efficiencyErr := statsstate.ReadEfficiency(context.Background(), state.Store, "")
+		efficiency, efficiencyErr := statsview.ReadEfficiency(context.Background(), state.Store, "")
 		if efficiencyErr != nil {
 			efficiency = map[string]any{"error": efficiencyErr.Error(), "cache_hit_rate": 0.0}
 		}
-		modelSelections, modelSelectionsErr := statsstate.ReadModelSelections(context.Background(), state.Store, 50)
+		modelSelections, modelSelectionsErr := statsview.ReadModelSelections(context.Background(), state.Store, 50)
 		if modelSelectionsErr != nil {
 			modelSelections = map[string]any{"error": modelSelectionsErr.Error(), "events": []any{}}
 		}
@@ -269,11 +269,11 @@ func buildStatsSnapshot(state *AppState) TopicSnapshotFunc {
 			"timeseries":         timeseries,
 			"throttle":           throttle,
 			"transactions":       transactions,
-			"capacity":           statsstate.ReadCapacity(state.LLM),
+			"capacity":           statsview.ReadCapacity(state.LLM),
 			"efficiency":         efficiency,
 			"model_selections":   modelSelections,
-			"exercise_runs":      statsstate.ReadExerciseRuns(context.Background(), state.Store, 20),
-			"exercise_scorecard": statsstate.ReadExerciseScorecard(context.Background(), state.Store),
+			"exercise_runs":      statsview.ReadExerciseRuns(context.Background(), state.Store, 20),
+			"exercise_scorecard": statsview.ReadExerciseScorecard(context.Background(), state.Store),
 		}
 	}
 }

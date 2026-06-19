@@ -1,0 +1,28 @@
+python3 scripts/run-release-soak-suite.py
+[1/6] embedder: running (serialized) -> /Users/jmachen/code/roboticus/tmp-soak-suite/20260619-071458/embedder.log
+[1/6] embedder: PASS in 11.4s
+[2/6] battery: running (serialized) -> /Users/jmachen/code/roboticus/tmp-soak-suite/20260619-071458/battery.log
+[2/6] battery: FAIL (exit 1) in 183.7s
+[3/6] adversarial: running (serialized) -> /Users/jmachen/code/roboticus/tmp-soak-suite/20260619-071458/adversarial.log
+[3/6] adversarial: FAIL (exit 1) in 185.9s
+[4/6] memory-grounding: running (serialized) -> /Users/jmachen/code/roboticus/tmp-soak-suite/20260619-071458/memory-grounding.log
+[4/6] memory-grounding: FAIL (exit 1) in 186.2s
+[5/6] prompt-compression: running (serialized) -> /Users/jmachen/code/roboticus/tmp-soak-suite/20260619-071458/prompt-compression.log
+[5/6] prompt-compression: FAIL (exit 1) in 371.7s
+[6/6] soak-fuzz: running (serialized) -> /Users/jmachen/code/roboticus/tmp-soak-suite/20260619-071458/soak-fuzz.log
+[6/6] soak-fuzz: PASS in 246.0s
+
+=== Release soak suite scorecard ===
+  embedder           PASS  11.4s  /Users/jmachen/code/roboticus/tmp-soak-suite/20260619-071458/embedder.log
+  battery            FAIL  183.7s  /Users/jmachen/code/roboticus/tmp-soak-suite/20260619-071458/battery.log
+  adversarial        FAIL  185.9s  /Users/jmachen/code/roboticus/tmp-soak-suite/20260619-071458/adversarial.log
+  memory-grounding   FAIL  186.2s  /Users/jmachen/code/roboticus/tmp-soak-suite/20260619-071458/memory-grounding.log
+  prompt-compression FAIL  371.7s  /Users/jmachen/code/roboticus/tmp-soak-suite/20260619-071458/prompt-compression.log
+  soak-fuzz          PASS  246.0s  /Users/jmachen/code/roboticus/tmp-soak-suite/20260619-071458/soak-fuzz.log
+
+SUITE FAILED -- unresolved: battery, adversarial, memory-grounding, prompt-compression
+Gate-on-resolution: each failure must be RCA'd to a recorded-state
+conclusion (defect->fix->gates, or proven-external->stability criterion)
+before the suite can go green. The tier never excuses a failure.
+scorecard: /Users/jmachen/code/roboticus/tmp-soak-suite/20260619-071458/scorecard.json
+error: recipe `soak-suite` failed on line 81 with exit code 1

@@ -1,4 +1,4 @@
-package breakerstate
+package breakerview
 
 import "roboticus/internal/llm"
 

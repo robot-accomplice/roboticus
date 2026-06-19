@@ -1,4 +1,4 @@
-package providerstate
+package providerview
 
 import (
 	"roboticus/internal/llm"

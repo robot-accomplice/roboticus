@@ -6,7 +6,7 @@ import (
 	"roboticus/cmd/internal/cmdutil"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
-	"roboticus/internal/statusstate"
+	"roboticus/internal/statusview"
 
 	"github.com/spf13/cobra"
 )
@@ -68,13 +68,13 @@ var statusCmd = &cobra.Command{
 	},
 }
 
-func readLocalStatusSnapshot(ctx context.Context) (statusstate.Snapshot, error) {
+func readLocalStatusSnapshot(ctx context.Context) (statusview.Snapshot, error) {
 	cfg, store, closeStore, err := openStatusStore()
 	if err != nil {
-		return statusstate.Snapshot{}, err
+		return statusview.Snapshot{}, err
 	}
 	defer closeStore()
-	return statusstate.BuildSnapshot(ctx, store, &cfg)
+	return statusview.BuildSnapshot(ctx, store, &cfg)
 }
 
 // openStatusStore opens the optional state store (nil when absent) plus the

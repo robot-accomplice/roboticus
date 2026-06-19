@@ -5,14 +5,14 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"roboticus/internal/breakerstate"
+	"roboticus/internal/breakerview"
 	"roboticus/internal/llm"
 )
 
 // GetBreakers returns the status of all circuit breakers.
 func GetBreakers(svc *llm.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, breakerstate.ReadRoutingBreakers(svc))
+		writeJSON(w, http.StatusOK, breakerview.ReadRoutingBreakers(svc))
 	}
 }
 

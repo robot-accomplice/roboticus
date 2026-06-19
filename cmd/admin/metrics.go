@@ -5,7 +5,7 @@ import (
 	"sort"
 
 	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/statsstate"
+	"roboticus/internal/statsview"
 
 	"github.com/spf13/cobra"
 )
@@ -73,7 +73,7 @@ func readLocalCosts(ctx context.Context, limit int) (map[string]any, error) {
 		return nil, err
 	}
 	defer closeStore()
-	return statsstate.ReadCosts(ctx, store, limit)
+	return statsview.ReadCosts(ctx, store, limit)
 }
 
 func readLocalCacheStats(ctx context.Context) (map[string]any, error) {
@@ -82,7 +82,7 @@ func readLocalCacheStats(ctx context.Context) (map[string]any, error) {
 		return nil, err
 	}
 	defer closeStore()
-	return statsstate.ReadCacheStats(ctx, store)
+	return statsview.ReadCacheStats(ctx, store)
 }
 
 func readLocalTransactions(ctx context.Context, limit int) (map[string]any, error) {
@@ -91,7 +91,7 @@ func readLocalTransactions(ctx context.Context, limit int) (map[string]any, erro
 		return nil, err
 	}
 	defer closeStore()
-	return statsstate.ReadTransactions(ctx, store, limit)
+	return statsview.ReadTransactions(ctx, store, limit)
 }
 
 func readLocalCapacity() (map[string]any, error) {
@@ -132,7 +132,7 @@ func readLocalEfficiency(ctx context.Context, period string) (map[string]any, er
 		return nil, err
 	}
 	defer closeStore()
-	return statsstate.ReadEfficiency(ctx, store, period)
+	return statsview.ReadEfficiency(ctx, store, period)
 }
 
 func init() {

@@ -1,5 +1,5 @@
-// Code organization: part of package statsstate, split from state.go (~500-line cap).
-package statsstate
+// Code organization: part of package statsview, split from state.go (~500-line cap).
+package statsview
 
 import (
 	"context"

@@ -1,4 +1,4 @@
-package statusstate
+package statusview
 
 import (
 	"testing"

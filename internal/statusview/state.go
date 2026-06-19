@@ -1,4 +1,4 @@
-package statusstate
+package statusview
 
 import (
 	"context"
@@ -10,7 +10,7 @@ import (
 	"roboticus/internal/cronstate"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
-	"roboticus/internal/statsstate"
+	"roboticus/internal/statsview"
 	buildversion "roboticus/internal/version"
 	"roboticus/internal/walletstate"
 )
@@ -93,7 +93,7 @@ func BuildSnapshot(ctx context.Context, store *db.Store, cfg *core.Config) (Snap
 		return snap, err
 	}
 	snap.CronJobs, snap.CronFailed = cronCounts(cron)
-	cache, err := statsstate.ReadCacheStats(ctx, store)
+	cache, err := statsview.ReadCacheStats(ctx, store)
 	if err != nil {
 		return snap, err
 	}

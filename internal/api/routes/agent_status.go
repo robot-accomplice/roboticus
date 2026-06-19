@@ -5,7 +5,7 @@ import (
 
 	"roboticus/internal/core"
 	"roboticus/internal/llm"
-	"roboticus/internal/statusstate"
+	"roboticus/internal/statusview"
 )
 
 // AgentStatus returns agent diagnostics matching the Rust response shape. The
@@ -17,6 +17,6 @@ func AgentStatus(llmSvc *llm.Service, cfg *core.Config, tierFn func() llm.Embedd
 		if tierFn != nil {
 			tier = tierFn()
 		}
-		writeJSON(w, http.StatusOK, statusstate.ReadAgentStatus(llmSvc, cfg, processStartTime, tier))
+		writeJSON(w, http.StatusOK, statusview.ReadAgentStatus(llmSvc, cfg, processStartTime, tier))
 	}
 }

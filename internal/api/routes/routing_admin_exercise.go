@@ -20,7 +20,7 @@ import (
 	"roboticus/internal/modelsampler"
 	"roboticus/internal/modelstate"
 	"roboticus/internal/pipeline"
-	"roboticus/internal/statsstate"
+	"roboticus/internal/statsview"
 )
 
 type baselineRunStartRequest struct {
@@ -205,7 +205,7 @@ func ListExerciseRuns(store *db.Store) http.HandlerFunc {
 				limit = parsed
 			}
 		}
-		writeJSON(w, http.StatusOK, statsstate.ReadExerciseRuns(r.Context(), store, limit))
+		writeJSON(w, http.StatusOK, statsview.ReadExerciseRuns(r.Context(), store, limit))
 	}
 }
 
@@ -322,6 +322,6 @@ func GetExerciseStatus(store *db.Store) http.HandlerFunc {
 // quality matrix in the Model Scorecard card.
 func GetExerciseScorecard(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, statsstate.ReadExerciseScorecard(r.Context(), store))
+		writeJSON(w, http.StatusOK, statsview.ReadExerciseScorecard(r.Context(), store))
 	}
 }
