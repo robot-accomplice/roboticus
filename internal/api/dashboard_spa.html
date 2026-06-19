@@ -7580,6 +7580,24 @@
         + '<div class="model-order-add" style="margin-top:0.5rem"><input id="revenue-swap-chain-add" class="settings-input" type="text" placeholder="Add chain (e.g. ETH, SOLANA, BSC, ARBITRUM)"><button class="btn secondary" id="revenue-swap-chain-add-btn">Add chain</button></div>'
         + '</div>';
     },
+    _modelsRoutingChain: function() {
+      if (this._routingOrderPending) return this._routingOrderPending.slice();
+      var rs = this._routingSnapshot;
+      var rconf = (rs && rs.diagnostics && rs.diagnostics.config) || {};
+      var chain = [];
+      if (rconf.primary) chain.push(rconf.primary);
+      (rconf.fallbacks || []).forEach(function(m) { if (m) chain.push(m); });
+      return chain;
+    },
+    _applyRoutingOrder: function(chain) {
+      this._routingOrderPending = chain.slice();
+      this.navigate('models');
+      App._wsControlRequest('models.routing.set_order', { primary: chain[0], fallbacks: chain.slice(1) }, 30000).then(function() {
+        toast('Routing order saved — restart to apply', 'success');
+      }).catch(function(err) {
+        toast('Save failed: ' + ((err && err.message) || err), 'error');
+      });
+    },
     _renderModelsRouting: function() {
       var self = this;
       var rs = self._routingSnapshot;
@@ -7587,9 +7605,14 @@
       var rconf = (rs.diagnostics && rs.diagnostics.config) || {};
       var brk = (rs.breakers && rs.breakers.breakers) || {};
       var roleElig = rconf.role_eligibility || {};
-      var chain = [];
-      if (rconf.primary) chain.push(rconf.primary);
-      (rconf.fallbacks || []).forEach(function(m) { if (m) chain.push(m); });
+      var snapChain = [];
+      if (rconf.primary) snapChain.push(rconf.primary);
+      (rconf.fallbacks || []).forEach(function(m) { if (m) snapChain.push(m); });
+      // A saved reorder is restart-applied; show it as the pending chain until the
+      // live snapshot catches up (post-restart), then drop the pending state.
+      if (self._routingOrderPending && self._routingOrderPending.join('') === snapChain.join('')) self._routingOrderPending = null;
+      var pending = !!self._routingOrderPending;
+      var chain = pending ? self._routingOrderPending.slice() : snapChain;
 
       function brkBadge(model) {
         var b = brk[model];
@@ -7606,20 +7629,27 @@
             if (re) { if (re.orchestrator) chips.push('orchestrator'); if (re.subagent) chips.push('subagent'); }
             var roleHtml = chips.map(function(c) { return '<span style="padding:2px 9px;border-radius:999px;border:1px solid var(--border-ghost);font-size:0.6rem;color:var(--muted)">' + esc(c) + '</span>'; }).join(' ');
             var rank = idx === 0 ? '<span class="badge" style="font-size:0.55rem;background:var(--accent-dim);color:var(--accent)">PRIMARY</span>' : '<span style="font-family:var(--font-headline);font-weight:700;font-size:0.66rem;color:var(--muted)">#' + (idx + 1) + '</span>';
-            return '<div style="display:grid;grid-template-columns:74px minmax(160px,1fr) auto auto;gap:14px;align-items:center;padding:13px 16px;border:1px solid var(--border-ghost);border-radius:5px;background:var(--surface-2);margin-bottom:9px">'
+            var actions = '<span style="display:flex;gap:5px;justify-content:flex-end;align-items:center">'
+              + (idx !== 0 ? '<button class="model-order-btn" data-models-route-primary="' + idx + '" title="Make primary" style="font-size:0.55rem;text-transform:uppercase;letter-spacing:0.05em">Primary</button>' : '')
+              + '<button class="model-order-btn" data-models-route-move="1" data-idx="' + idx + '" data-dir="up" title="Move up"' + (idx === 0 ? ' disabled' : '') + '>▲</button>'
+              + '<button class="model-order-btn" data-models-route-move="1" data-idx="' + idx + '" data-dir="down" title="Move down"' + (idx === chain.length - 1 ? ' disabled' : '') + '>▼</button>'
+              + '</span>';
+            return '<div style="display:grid;grid-template-columns:74px minmax(150px,1fr) auto auto 128px;gap:14px;align-items:center;padding:13px 16px;border:1px solid var(--border-ghost);border-radius:5px;background:var(--surface-2);margin-bottom:9px">'
               + '<span>' + rank + '</span>'
               + '<span style="font-family:var(--font-mono);font-size:0.82rem">' + esc(model) + '</span>'
               + '<span style="display:flex;gap:6px;flex-wrap:wrap">' + roleHtml + '</span>'
-              + '<span style="text-align:right">' + brkBadge(model) + '</span></div>';
+              + '<span style="text-align:right">' + brkBadge(model) + '</span>'
+              + actions + '</div>';
           }).join('');
+      var pendingBanner = pending ? '<div style="padding:10px 14px;border:1px solid var(--warning);border-radius:5px;background:rgba(234,179,8,0.12);color:var(--warning);font-size:0.74rem;margin-bottom:12px;display:flex;align-items:center;gap:7px"><span>↻</span>Routing order saved — restart to apply. The chain below is the saved (pending) order.</div>' : '';
 
       var policyCard = '<div class="card" style="padding:18px;margin-top:1.25rem"><div style="font-family:var(--font-headline);font-size:0.62rem;letter-spacing:0.12em;color:var(--muted);text-transform:uppercase;margin-bottom:12px">Routing policy</div>'
         + '<div style="display:flex;justify-content:space-between;padding:7px 0;font-size:0.8rem;border-bottom:1px solid var(--border-ghost)"><span style="color:var(--muted)">Mode</span><b style="font-family:var(--font-mono);font-size:0.76rem">' + esc(rconf.routing_mode || '—') + '</b></div>'
         + '<div style="display:flex;justify-content:space-between;padding:7px 0;font-size:0.8rem;border-bottom:1px solid var(--border-ghost)"><span style="color:var(--muted)">Cost-aware</span><b style="font-family:var(--font-mono);font-size:0.76rem">' + (rconf.cost_aware ? 'enabled' : 'off') + '</b></div>'
         + '<div style="display:flex;justify-content:space-between;padding:7px 0;font-size:0.8rem"><span style="color:var(--muted)">Fallbacks</span><b style="font-family:var(--font-mono);font-size:0.76rem">' + Math.max(0, chain.length - 1) + '</b></div></div>';
-      var info = '<div style="font-size:0.74rem;color:var(--muted);margin-bottom:14px;display:flex;align-items:center;gap:7px"><span style="color:var(--accent)">ℹ</span>Primary + ordered fallbacks; the local floor always answers, even offline. Migrated from <b style="color:var(--text);font-weight:500">Settings → Model Order</b>. Drag-reorder + make-primary land next.</div>';
+      var info = '<div style="font-size:0.74rem;color:var(--muted);margin-bottom:14px;display:flex;align-items:center;gap:7px"><span style="color:var(--accent)">ℹ</span>Reorder with the arrows or make a model primary; the local floor always answers, even offline. Migrated from <b style="color:var(--text);font-weight:500">Settings → Model Order</b>. Order changes apply on restart.</div>';
       var head = '<div style="display:flex;align-items:baseline;gap:10px;margin-bottom:6px"><span style="font-family:var(--font-headline);font-size:1rem;font-weight:600">Routing chain</span><span style="color:var(--muted);font-size:0.78rem">primary + ordered fallbacks · mode: ' + esc(rconf.routing_mode || '—') + '</span></div>';
-      return head + info + rows + policyCard;
+      return head + info + pendingBanner + rows + policyCard;
     },
     _renderModelsProviders: function() {
       var self = this;
@@ -12035,6 +12065,28 @@
     if (metricsTabBtn) { App._metricsTab = metricsTabBtn.getAttribute('data-metrics-tab') || 'overview'; App.navigate('metrics'); return; }
     var modelsTabBtn = e.target.closest('[data-models-tab]');
     if (modelsTabBtn) { App._modelsTab = modelsTabBtn.getAttribute('data-models-tab') || 'local'; App.navigate('models'); return; }
+    var routeMoveBtn = e.target.closest('[data-models-route-move]');
+    if (routeMoveBtn) {
+      var mvIdx = parseInt(routeMoveBtn.getAttribute('data-idx'), 10);
+      var mvDir = routeMoveBtn.getAttribute('data-dir');
+      var mvChain = App._modelsRoutingChain();
+      var swap = mvDir === 'up' ? mvIdx - 1 : mvIdx + 1;
+      if (mvIdx >= 0 && mvIdx < mvChain.length && swap >= 0 && swap < mvChain.length) {
+        var tmp = mvChain[mvIdx]; mvChain[mvIdx] = mvChain[swap]; mvChain[swap] = tmp;
+        App._applyRoutingOrder(mvChain);
+      }
+      return;
+    }
+    var routePrimaryBtn = e.target.closest('[data-models-route-primary]');
+    if (routePrimaryBtn) {
+      var pmIdx = parseInt(routePrimaryBtn.getAttribute('data-models-route-primary'), 10);
+      var pmChain = App._modelsRoutingChain();
+      if (pmIdx > 0 && pmIdx < pmChain.length) {
+        var moved = pmChain.splice(pmIdx, 1)[0]; pmChain.unshift(moved);
+        App._applyRoutingOrder(pmChain);
+      }
+      return;
+    }
     var modelsEnableBtn = e.target.closest('[data-models-enable]');
     if (modelsEnableBtn) {
       var enableId = modelsEnableBtn.getAttribute('data-models-enable');

@@ -172,6 +172,40 @@ func handleLocalChatHostSetControl(ctx context.Context, deps WSHandlerDeps, cmd 
 	}
 }
 
+// handleModelSetOrderControl persists a reordered routing chain (primary + ordered
+// fallbacks) from the Models page via the canonical core.SetModelOrder. Model order
+// is immutable at runtime (the router builds at boot), so the response flags
+// restart_required.
+func handleModelSetOrderControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	primary := stringFromPatch(cmd.Patch, "primary")
+	if primary == "" {
+		return controlErrorWithRequest("models.routing.set_order.error", "missing_primary", "a primary model is required", nil, requestID)
+	}
+	var fallbacks []string
+	if arr, ok := cmd.Patch["fallbacks"].([]any); ok {
+		for _, v := range arr {
+			if s, ok := v.(string); ok && s != "" {
+				fallbacks = append(fallbacks, s)
+			}
+		}
+	}
+	if deps.Store == nil {
+		return controlErrorWithRequest("models.routing.set_order.error", "store_unavailable", "state store unavailable", nil, requestID)
+	}
+	if _, err := core.SetModelOrder(ctx, deps.Store, primary, fallbacks); err != nil {
+		return controlErrorWithRequest("models.routing.set_order.error", "set_failed", err.Error(), nil, requestID)
+	}
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicRouting)
+	}
+	return ServerMessage{
+		Type:      "models.routing.set_order.response",
+		Data:      map[string]any{"request_id": requestID, "primary": primary, "fallbacks": fallbacks, "restart_required": true},
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
 func handleSkillsReloadControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
 	requestID, _ := cmd.Patch["request_id"].(string)
 	if deps.ReloadSkills == nil {

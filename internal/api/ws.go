@@ -277,6 +277,7 @@ const (
 	controlRosterModelPatch  = "roster.model.patch"
 	controlProvisionEmbedder = "models.provision-embedder"
 	controlLocalChatHostSet  = "local_runtime.set_model"
+	controlModelSetOrder     = "models.routing.set_order"
 	controlPluginInstall     = "plugin.catalog.install"
 	controlAppInstall        = "app.catalog.install"
 	controlSkillsReload      = "skills.reload"

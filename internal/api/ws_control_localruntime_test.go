@@ -29,3 +29,19 @@ func TestLocalChatHostSet_KnownModelNeedsStore(t *testing.T) {
 		t.Fatalf("nil store should fail closed, got type %q", msg.Type)
 	}
 }
+
+func TestModelSetOrder_RequiresPrimary(t *testing.T) {
+	cmd := ControlCommand{Command: controlModelSetOrder, Patch: map[string]any{"fallbacks": []any{"a", "b"}, "request_id": "r3"}}
+	msg := handleModelSetOrderControl(context.Background(), WSHandlerDeps{}, cmd)
+	if msg.Type != "models.routing.set_order.error" {
+		t.Fatalf("missing primary should error, got type %q", msg.Type)
+	}
+}
+
+func TestModelSetOrder_NeedsStore(t *testing.T) {
+	cmd := ControlCommand{Command: controlModelSetOrder, Patch: map[string]any{"primary": "deepseek/deepseek-v4-pro", "request_id": "r4"}}
+	msg := handleModelSetOrderControl(context.Background(), WSHandlerDeps{}, cmd)
+	if msg.Type != "models.routing.set_order.error" {
+		t.Fatalf("nil store should fail closed, got type %q", msg.Type)
+	}
+}
