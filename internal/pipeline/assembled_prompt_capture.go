@@ -28,10 +28,17 @@ const (
 // capture: role + (clipped) content, plus markers a reader uses to know whether
 // the content was clipped and how large the original was.
 type capturedMessage struct {
-	Role       string `json:"role"`
-	Content    string `json:"content"`
-	Truncated  bool   `json:"truncated,omitempty"`
-	TotalBytes int    `json:"total_bytes"`
+	Role string `json:"role"`
+	// ContextKind disambiguates HOW the content entered the prompt — role alone
+	// cannot (a "system" message may be the preamble, memory, or a topic summary;
+	// a "user"/"assistant" line may be raw history or the current turn). This is
+	// the load-bearing field for a history-bleed RCA: a stale line tagged
+	// "history" entered via raw replay, "topic_summary" via off-topic summary,
+	// "memory" via recall.
+	ContextKind string `json:"context_kind,omitempty"`
+	Content     string `json:"content"`
+	Truncated   bool   `json:"truncated,omitempty"`
+	TotalBytes  int    `json:"total_bytes"`
 }
 
 // capturedPrompt is the bounded capture of the messages array actually assembled
@@ -72,10 +79,11 @@ func captureAssembledPrompt(msgs []llm.Message) string {
 		}
 		budget -= len(content)
 		out.Messages = append(out.Messages, capturedMessage{
-			Role:       m.Role,
-			Content:    content,
-			Truncated:  truncated,
-			TotalBytes: total,
+			Role:        m.Role,
+			ContextKind: m.ContextKind,
+			Content:     content,
+			Truncated:   truncated,
+			TotalBytes:  total,
 		})
 	}
 	if len(out.Messages) < len(msgs) {

@@ -69,6 +69,38 @@ func TestCaptureAssembledPrompt_PersistsOrderedRolesAndDistinctiveLine(t *testin
 	}
 }
 
+// TestCaptureAssembledPrompt_PreservesContextKindForBleedRCA locks the Rule-14
+// instrumentation that makes a history-bleed RCA possible: each captured message
+// carries its ContextKind, so a reader can tell whether a stale line entered via
+// raw history (history) vs an off-topic summary (topic_summary) vs recall
+// (memory) — role alone is ambiguous. A refactor that drops the field would
+// re-blind this RCA, exactly the gap that kept the monolith bleed undiagnosable.
+func TestCaptureAssembledPrompt_PreservesContextKindForBleedRCA(t *testing.T) {
+	msgs := []llm.Message{
+		{Role: "system", Content: "preamble", ContextKind: llm.ContextKindSystem},
+		{Role: "system", Content: "[earlier topic summary]", ContextKind: llm.ContextKindTopicSummary},
+		{Role: "user", Content: "stale stale-topic line", ContextKind: llm.ContextKindHistory},
+		{Role: "user", Content: "current request", ContextKind: llm.ContextKindCurrentUser},
+	}
+
+	var cap capturedPrompt
+	if err := json.Unmarshal([]byte(captureAssembledPrompt(msgs)), &cap); err != nil {
+		t.Fatalf("decode captured prompt: %v", err)
+	}
+	if len(cap.Messages) != len(msgs) {
+		t.Fatalf("captured %d messages, want %d", len(cap.Messages), len(msgs))
+	}
+	wantKinds := []string{
+		llm.ContextKindSystem, llm.ContextKindTopicSummary,
+		llm.ContextKindHistory, llm.ContextKindCurrentUser,
+	}
+	for i, want := range wantKinds {
+		if cap.Messages[i].ContextKind != want {
+			t.Fatalf("message[%d] context_kind = %q, want %q (bleed RCA re-blinded)", i, cap.Messages[i].ContextKind, want)
+		}
+	}
+}
+
 // TestCaptureAssembledPrompt_BoundsOversizedContentAndMarksTruncated asserts that
 // an oversized message is clipped to the per-message cap, marked truncated with a
 // total-bytes marker, and that the whole capture is bounded by the per-turn cap

@@ -28,10 +28,11 @@ const defaultSessionLimit = 5
 // pipeline (internal/pipeline/assembled_prompt_capture.go). Decoded here for
 // read-only rendering; the writer owns the canonical type.
 type capturedMessage struct {
-	Role       string `json:"role"`
-	Content    string `json:"content"`
-	Truncated  bool   `json:"truncated"`
-	TotalBytes int    `json:"total_bytes"`
+	Role        string `json:"role"`
+	ContextKind string `json:"context_kind"`
+	Content     string `json:"content"`
+	Truncated   bool   `json:"truncated"`
+	TotalBytes  int    `json:"total_bytes"`
 }
 
 // capturedPrompt mirrors the bounded per-turn capture shape written by the
@@ -173,6 +174,12 @@ func renderCapture(raw string) {
 
 	for i, m := range decoded.Messages {
 		header := fmt.Sprintf("[%d] %s", i, t.CLIRoleLabel(m.Role))
+		if m.ContextKind != "" {
+			// The context kind is the load-bearing signal for a history-bleed RCA:
+			// it says HOW the line entered (history=raw replay, topic_summary=
+			// off-topic summary, memory=recall) — role alone is ambiguous.
+			header += " " + t.CLIMuted("("+m.ContextKind+")")
+		}
 		fmt.Printf("\n  %s\n", header)
 		if m.Truncated {
 			cmdutil.PrintWarn("content truncated to %d of %d bytes", len(m.Content), m.TotalBytes)
