@@ -125,7 +125,8 @@
     ],
     "evidence": [
      "internal/api ws topics + dashboard SPA Settings page",
-     "DESIGN TOOLING 2026-06-19 (operator): when the design cycle starts, use https://claude.ai/design as the design surface rather than hand-rolling mockups. Still planned; needs a visual-design pass with the operator before implementation."
+     "DESIGN TOOLING 2026-06-19 (operator): when the design cycle starts, use https://claude.ai/design as the design surface rather than hand-rolling mockups. Still planned; needs a visual-design pass with the operator before implementation.",
+     "SCOPE 2026-06-19 (operator): the HuggingFace catalog is promoted from future to THIS release — the Models page ships with a live browse + install surface (search HF GGUF models, hardware-filter to fit RAM, SHA256-verified download into the bundled runtime), alongside Local runtime (hero), Routing chain, Comparison & recommendations, and Providers & health. Mission: migrate ALL model management out of the monolithic Settings + Prompt Performance into one dedicated Models nav page. DESIGN PACKET built for claude.ai/design (working artifacts, uncommitted): tmp-models-page-mockup.html (grounded first-draft in the dashboard ai-purple aesthetic), tmp-models-page-design-brief.md, and per-screen screenshots, bundled as tmp-models-page-packet.zip. Next: claude.ai/design refinement, then implement the #models route in the dashboard SPA."
     ]
    },
    {
