@@ -7,6 +7,7 @@ import (
 	"roboticus/internal/api/routes"
 	"roboticus/internal/approvalstate"
 	"roboticus/internal/breakerview"
+	"roboticus/internal/localruntimeview"
 	"roboticus/internal/mcpstate"
 	"roboticus/internal/mediadevices"
 	"roboticus/internal/pluginstate"
@@ -29,6 +30,14 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 
 	snapshots[TopicModels] = func() any {
 		return providerview.ReadAvailableModels(state.LLM)
+	}
+
+	snapshots[TopicLocalRuntime] = func() any {
+		var sidecar *localruntimeview.SidecarStatus
+		if state.LocalRuntimeStatus != nil {
+			sidecar = state.LocalRuntimeStatus()
+		}
+		return localruntimeview.ReadLocalRuntime(context.Background(), state.Config, sidecar)
 	}
 
 	snapshots[TopicRoster] = func() any {

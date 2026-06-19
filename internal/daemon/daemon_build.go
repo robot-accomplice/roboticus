@@ -17,6 +17,7 @@ import (
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
+	"roboticus/internal/localruntimeview"
 	"roboticus/internal/mailruntime"
 	"roboticus/internal/mcp"
 	"roboticus/internal/pipeline"
@@ -295,6 +296,15 @@ func (b *daemonBuilder) phaseSupport() error {
 				return nil, errors.New("daemon runtime unavailable")
 			}
 			return b.daemonRef.applyAgencyRuntimeConfig(ctx, agencyCfg)
+		},
+		LocalRuntimeStatus: func() *localruntimeview.SidecarStatus {
+			if b.daemonRef == nil {
+				return nil
+			}
+			return &localruntimeview.SidecarStatus{
+				Chat:     b.daemonRef.ChatSidecarState(),
+				Embedder: b.daemonRef.EmbedderSidecarState(),
+			}
 		},
 	}
 	b.appState.SetEmbeddingTier(b.embedTier)

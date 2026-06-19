@@ -17,6 +17,7 @@ const (
 	TopicAgentStatus     = "agent.status"
 	TopicWorkspace       = "workspace"
 	TopicModels          = "models"
+	TopicLocalRuntime    = "local_runtime"
 	TopicSessions        = "sessions"
 	TopicMemory          = "memory"
 	TopicStats           = "stats"
