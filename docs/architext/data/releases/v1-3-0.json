@@ -322,11 +322,12 @@
     "title": "Audit architecture remediation (layer/boundary moves + dead-planner decision)",
     "summary": "AUDIT architecture findings (operator: ALL this cycle). DONE: H1 dead-planner removed; CA3 modelstate split; A1 grounding-judge off-pipeline marker + registry + fitness test. REMAINING: CA1 turnstate orchestration->pipeline; CA2 CLI->db decoupling (11 cmd pkgs); CA4 *state presentation relocation; CA5 api/daemon god-package containment; decouple-core-from-nethttp (separate item). All large refactors.",
     "kind": "architecture",
-    "status": "planned",
+    "status": "in-progress",
     "priority": "medium",
     "dependsOn": [],
     "evidence": [
-     "docs/plans/v1.3.0-audit-findings.md"
+     "docs/plans/v1.3.0-audit-findings.md",
+     "CA1 DONE 2026-06-19 (commit 3df1082d): moved off-pipeline turn-analysis inference out of turnstate (a persistence package) into pipeline.AnalyzeRecordedTurn (the guarded-path package). turnstate.Analyze keeps its signature + DB reads, builds pipeline.TurnData, and delegates; AnalysisResult aliased to the moved pipeline type; RecommendationsFromTips moved with the orchestration; the off-pipeline LLM-caller registry in ARCHITECTURE.md + architecture_rules.md repointed at pipeline.AnalyzeRecordedTurn. Build, turnstate/pipeline/routes tests, and all TestArchitecture fitness tests green; vet clean. Remaining CA moves (CA2 CLI->db direct-read removals, *state presentation relocation, api/daemon god-package containment) tracked in docs/plans/v1.3.0-audit-findings.md."
     ],
     "source": "roadmap"
    },
