@@ -4013,7 +4013,7 @@
       if (ovMeta) {
         var staleBadge = failures.length > 0
           ? '<span class="badge warning">Partial data (' + failures.length + ' source' + (failures.length > 1 ? 's' : '') + ' unavailable)</span>'
-          : '<span class="badge success">All sources healthy</span>';
+          : '<span class="badge success">All data sources loaded</span>';
         var updated = meta.updated_at ? esc(meta.updated_at) : 'unknown';
         setHtml(ovMeta, staleBadge + '<span class="badge muted">Last updated: ' + updated + '</span>');
       }
@@ -4344,7 +4344,12 @@
         var cardLatency = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Request Latency</div><div class="cc-value">' + Math.round(latLast) + 'ms</div><div class="cc-sub">p50 current</div></div><div class="cc-right">' + deltaHtml(latPrev, latLast) + '</div></div>' + renderSparkCanvas(TS.requestLatency, { color: '#06b6d4' }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">Avg</div><div class="cc-stat-value">' + Math.round(seriesAvg(TS.requestLatency)) + 'ms</div></div><div class="cc-stat"><div class="cc-stat-label">p99</div><div class="cc-stat-value">' + Math.round(seriesMax(TS.requestLatency)) + 'ms</div></div></div></div>';
         var cardSessions = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Sessions</div><div class="cc-value">' + sessionCount + ' active</div></div><div class="cc-right"><span class="cc-delta flat">' + sessionCount + ' open</span></div></div>' + renderSparkCanvas(TS.sessionsPerHour, { color: '#ec4899' }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">Skills</div><div class="cc-stat-value">' + enabledSkills + '/' + skillCount + '</div></div><div class="cc-stat"><div class="cc-stat-label">Cron jobs</div><div class="cc-stat-value">' + jobCount + '</div></div></div></div>';
         var healthStatus = String(health.status || 'unknown').toLowerCase();
-        var healthClass = healthStatus === 'ok' || healthStatus === 'healthy' ? 'success' : (healthStatus === 'warning' ? 'warning' : 'error');
+        // "unknown" / unprobed health is NEUTRAL, not an error — a cold or idle
+        // system has not failed (remediation A1 status vocabulary + A5 empty state).
+        var healthClass = (healthStatus === 'ok' || healthStatus === 'healthy') ? 'success'
+          : (healthStatus === 'warning' || healthStatus === 'degraded') ? 'warning'
+          : (healthStatus === 'error' || healthStatus === 'down' || healthStatus === 'unhealthy' || healthStatus === 'critical') ? 'error'
+          : 'muted';
         var breakerState = String(breaker.note || 'closed').toLowerCase();
         var breakerClass = breakerState.indexOf('open') >= 0 ? 'error' : (breakerState.indexOf('half') >= 0 ? 'warning' : 'success');
         var embed = agent.embedding || {};
@@ -4402,7 +4407,7 @@
         if (failures.length > 0) attention.push(failures.length + ' data source(s) unavailable: ' + failures.map(function(f) { return f.label; }).join(', '));
         if (cronErrors > 0) attention.push('Cron has ' + cronErrors + ' consecutive error(s)');
         if (breakerClass !== 'success') attention.push('Circuit breaker is ' + (breaker.note || 'not closed'));
-        if (healthClass !== 'success') attention.push('System health reports "' + (health.status || 'unknown') + '"');
+        if (healthClass === 'error' || healthClass === 'warning') attention.push('System health reports "' + (health.status || 'unknown') + '"');
         if (embedMode && !embedSemantic) attention.push(embedDetail ? ('Behavioral correction on n-gram fallback (' + embedDetail + ') — run `roboticus models provision-embedder`') : 'Behavioral correction running on n-gram fallback — configure an embedding model for semantic-strength guards');
 
         return {
