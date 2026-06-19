@@ -105,6 +105,7 @@ func DefaultConfig() Config {
 		Session:        SessionConfig{ScopeMode: "peer", TTLSeconds: 86400},
 		Wallet:         defaultWalletConfig(dataDir),
 		Plugins:        defaultPluginsConfig(dataDir),
+		Apps:           defaultAppsConfig(),
 		Security:       defaultSecurityConfig(),
 		Skills:         defaultSkillsConfig(),
 		CORS:           CORSConfig{AllowedOrigins: []string{"*"}, MaxAgeSeconds: 3600},
@@ -275,6 +276,16 @@ func defaultPluginsConfig(dataDir string) PluginsConfig {
 		StrictPermissions: true,
 		CatalogURL:        "https://roboticus.ai/registry/plugins.json",
 	}
+}
+
+// DefaultAppsSourceURL is the default source archive for installable app packages
+// (the roboticus-apps collection). Operators can override Apps.Source with another
+// archive URL or a local checkout directory.
+const DefaultAppsSourceURL = "https://github.com/robot-accomplice/roboticus-apps/archive/refs/heads/main.tar.gz"
+
+// defaultAppsConfig returns the default AppsConfig sub-struct.
+func defaultAppsConfig() AppsConfig {
+	return AppsConfig{Source: DefaultAppsSourceURL}
 }
 
 // defaultSecurityConfig returns the default SecurityConfig sub-struct.

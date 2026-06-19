@@ -26,6 +26,7 @@ type Config struct {
 	Session       SessionConfig       `json:"session" toml:"session" mapstructure:"session"`
 	Wallet        WalletConfig        `json:"wallet" toml:"wallet" mapstructure:"wallet"`
 	Plugins       PluginsConfig       `json:"plugins" toml:"plugins" mapstructure:"plugins"`
+	Apps          AppsConfig          `json:"apps" toml:"apps" mapstructure:"apps"`
 	Approvals     ApprovalsConfig     `json:"approvals" toml:"approvals" mapstructure:"approvals"`
 	Abuse         AbuseConfig         `json:"abuse" toml:"abuse" mapstructure:"abuse"`
 	RateLimit     RateLimitConfig     `json:"rate_limit" toml:"rate_limit" mapstructure:"rate_limit"`

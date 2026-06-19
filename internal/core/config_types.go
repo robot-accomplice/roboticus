@@ -213,6 +213,13 @@ type PluginsConfig struct {
 	CatalogURL        string   `json:"catalog_url" toml:"catalog_url" mapstructure:"catalog_url"`
 }
 
+// AppsConfig holds the source for installable app packages (the roboticus-apps
+// collection). Source is either an archive URL (.tar.gz/.zip, the default) or a
+// local checkout directory; `apps install <name>` resolves the named app against it.
+type AppsConfig struct {
+	Source string `json:"source" toml:"source" mapstructure:"source"`
+}
+
 // SecurityConfig holds filesystem and sandbox settings.
 // NOTE: workspace_only and deny_on_empty_allowlist live ONLY in Filesystem sub-config.
 // Top-level fields removed to eliminate contradictory dual-config.

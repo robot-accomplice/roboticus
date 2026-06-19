@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"roboticus/cmd/internal/cmdutil"
 	"roboticus/internal/appstate"
 	"roboticus/internal/core"
 )
@@ -32,25 +33,38 @@ Provide a local app directory path, or an app name resolved against --source
 	RunE: func(cmd *cobra.Command, args []string) error {
 		source, _ := cmd.Flags().GetString("source")
 		force, _ := cmd.Flags().GetBool("force")
-
-		sourceDir, err := resolveAppSource(args[0], source)
-		if err != nil {
-			return err
-		}
+		arg := args[0]
 		profilesRoot := filepath.Join(core.ConfigDir(), "profiles")
-		res, err := appstate.InstallFromDir(context.Background(), appstate.InstallOptions{
-			SourceDir:    sourceDir,
-			ProfilesRoot: profilesRoot,
-			Force:        force,
-		})
-		if err != nil {
-			return err
+
+		// A direct local app directory (contains manifest.toml) installs as-is.
+		if info, err := os.Stat(arg); err == nil && info.IsDir() {
+			if _, err := os.Stat(filepath.Join(arg, "manifest.toml")); err == nil {
+				res, err := appstate.InstallFromDir(context.Background(), appstate.InstallOptions{
+					SourceDir: arg, ProfilesRoot: profilesRoot, Force: force,
+				})
+				return reportInstall(res, err)
+			}
 		}
-		fmt.Printf("Installed %q (v%s) as profile %q\n", res.Name, res.Manifest.Package.Version, res.Name)
-		fmt.Printf("  %d skills, %d subagents · %s\n", res.SkillsCount, res.SubagentsCount, res.ProfileDir)
-		fmt.Printf("  run it: roboticus serve --profile %s\n", res.Name)
-		return nil
+		// Otherwise resolve the name against --source, else the configured apps.source.
+		if source == "" {
+			cfg, _ := cmdutil.LoadConfig()
+			source = cfg.Apps.Source
+		}
+		res, err := appstate.InstallByName(context.Background(), appstate.InstallByNameOptions{
+			Name: arg, Source: source, ProfilesRoot: profilesRoot, Force: force,
+		})
+		return reportInstall(res, err)
 	},
+}
+
+func reportInstall(res *appstate.InstallResult, err error) error {
+	if err != nil {
+		return err
+	}
+	fmt.Printf("Installed %q (v%s) as profile %q\n", res.Name, res.Manifest.Package.Version, res.Name)
+	fmt.Printf("  %d skills, %d subagents · %s\n", res.SkillsCount, res.SubagentsCount, res.ProfileDir)
+	fmt.Printf("  run it: roboticus serve --profile %s\n", res.Name)
+	return nil
 }
 
 var appsListCmd = &cobra.Command{
@@ -91,28 +105,8 @@ var appsUninstallCmd = &cobra.Command{
 	},
 }
 
-// resolveAppSource returns the app package directory for an install. The arg may
-// be a path to a local app dir (containing manifest.toml), or an app name resolved
-// against --source (a local roboticus-apps checkout). Remote install by name
-// (fetching from the roboticus-apps repo) is wired in a later step.
-func resolveAppSource(arg, source string) (string, error) {
-	if info, err := os.Stat(arg); err == nil && info.IsDir() {
-		if _, err := os.Stat(filepath.Join(arg, "manifest.toml")); err == nil {
-			return arg, nil
-		}
-	}
-	if source != "" {
-		dir := filepath.Join(source, arg)
-		if _, err := os.Stat(filepath.Join(dir, "manifest.toml")); err == nil {
-			return dir, nil
-		}
-		return "", fmt.Errorf("app %q not found under --source %s", arg, source)
-	}
-	return "", fmt.Errorf("provide a local app directory path, or an app name with --source <roboticus-apps checkout> (remote install by name lands in a later step)")
-}
-
 func init() {
-	appsInstallCmd.Flags().String("source", "", "local roboticus-apps checkout to resolve an app name against")
+	appsInstallCmd.Flags().String("source", "", "override the apps source (archive URL or local roboticus-apps checkout); defaults to apps.source config")
 	appsInstallCmd.Flags().Bool("force", false, "overwrite an existing profile of the same name")
 	appsCmd.AddCommand(appsInstallCmd, appsListCmd, appsUninstallCmd)
 }
