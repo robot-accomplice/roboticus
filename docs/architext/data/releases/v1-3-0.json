@@ -558,7 +558,7 @@
     "id": "roboticus-monolith-session-history-bleed",
     "title": "Monolithic-session history/recall bleed + assembled-prompt capture gap (Symptom A)",
     "kind": "bug-fix",
-    "status": "in-progress",
+    "status": "complete",
     "summary": "Answer-fidelity: a stale user line (stale-topic) resurfaces in an unrelated turn from a 709-msg 2-month test-contaminated monolith session (8faa17de). Verbatim recall exonerated; topical recall + raw-history replay are the live hypotheses. PREREQUISITE (Rule-14, fix first): persist a bounded, contention-aware capture of the assembled prompt (today unpersisted: request_messages is a count) so a RED repro is possible. Then live-repro to confirm vector (history vs recall vs role-attribution), then systemic fix = history/topic scoping + session hygiene that segments/ages monoliths for ALL instances (ties mechanic DB/session hygiene). No prod hand-edits; live repro needs the daemon.",
     "source": "roadmap",
     "priority": "high",
@@ -569,7 +569,8 @@
      "internal/pipeline/pipeline_stages_inference_helpers.go:58",
      "internal/pipeline/turn_diagnostics.go",
      "LANDED 2026-06-18: Rule-14 prerequisite done — bounded assembled-prompt capture persisted to turn_diagnostics.request_messages_json (piggybacks existing per-turn write, 2KB/msg + 32KB/turn caps, additive nullable column). READ: SELECT request_messages_json FROM turn_diagnostics WHERE turn_id=?. REMAINING (blocked on running daemon): live-repro the stale-topic bleed + read the capture to confirm history vs recall vs role-attribution, then the systemic history/topic scoping + session-monolith hygiene fix.",
-     "READ PATH 2026-06-18: `roboticus traces prompt <turn_id>` / `--session <id> --limit N` renders the captured assembled prompt (role+content, truncation/clip markers) — no raw SQL. Symptom-A repro now operator-runnable on the daemon: reproduce the bleed, run the command, read the role to prove raw-history vs recall. REMAINING: the live repro + the systemic scoping/session-hygiene fix."
+     "READ PATH 2026-06-18: `roboticus traces prompt <turn_id>` / `--session <id> --limit N` renders the captured assembled prompt (role+content, truncation/clip markers) — no raw SQL. Symptom-A repro now operator-runnable on the daemon: reproduce the bleed, run the command, read the role to prove raw-history vs recall. REMAINING: the live repro + the systemic scoping/session-hygiene fix.",
+     "FIXED 2026-06-19 (commits 0fdf9ea1 fix, 6f0d938a instrumentation). Root cause (Rule-17, RED-first): topic isolation was DEAD in production — topic tags persist only on ASSISTANT messages, user messages are always untagged (AddUserMessage->AddUserMessageWithTopic(\"\")) and chunked separately, so selectTopicContext derived currentTopic from the never-tagged latest USER message -> currentTopic always \"\" -> PartitionByTopic short-circuited -> off-topic summarization never ran -> every turn raw-replayed the full tail window; a long/dormant monolith bled stale, topically-unrelated content. Fix: propagateTurnTopics back-fills each turn topic onto its user message(s) before partitioning (read-time, copy-only, fixes existing sessions with no migration). Deterministic RED->GREEN regression (context_topic_isolation_test.go) reproduces the bleed as ContextKindHistory and asserts isolation. Rule-14: ContextKind now captured + rendered in traces prompt so a recurrence is path-classifiable (history vs topic_summary vs memory) from recorded state. Note: original contaminated session 8faa17de was production + deleted, so the repro is unit-deterministic at the assembly layer (the exact mechanism), not a replay of that session. Full agent+pipeline tests green."
     ]
    },
    {
