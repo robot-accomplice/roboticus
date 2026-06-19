@@ -2,14 +2,10 @@ package wallet
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"os"
 	"roboticus/cmd/internal/cmdutil"
 	"roboticus/internal/core"
-	"roboticus/internal/db"
 	"roboticus/internal/walletstate"
-	"strings"
 
 	"github.com/spf13/cobra"
 )
@@ -92,7 +88,7 @@ func printWalletField(label, value string) {
 }
 
 func readLocalWalletBalance(ctx context.Context) (walletstate.Balance, error) {
-	store, closeStore, err := openWalletStore()
+	store, closeStore, err := cmdutil.OpenStoreOptional()
 	if err != nil {
 		return walletstate.EmptyBalance(), err
 	}
@@ -101,7 +97,7 @@ func readLocalWalletBalance(ctx context.Context) (walletstate.Balance, error) {
 }
 
 func readLocalWalletAddress(ctx context.Context) (walletstate.Address, error) {
-	store, closeStore, err := openWalletStore()
+	store, closeStore, err := cmdutil.OpenStoreOptional()
 	if err != nil {
 		return walletstate.EmptyAddress(), err
 	}
@@ -114,7 +110,7 @@ func readLocalWalletSummary(ctx context.Context) (walletstate.Balance, walletsta
 	if err != nil {
 		return walletstate.EmptyBalance(), walletstate.EmptyAddress(), core.TreasuryConfig{}, err
 	}
-	store, closeStore, err := openWalletStore()
+	store, closeStore, err := cmdutil.OpenStoreOptional()
 	if err != nil {
 		return walletstate.EmptyBalance(), walletstate.EmptyAddress(), cfg.Treasury, err
 	}
@@ -125,28 +121,6 @@ func readLocalWalletSummary(ctx context.Context) (walletstate.Balance, walletsta
 	}
 	address, err := walletstate.ReadAddress(ctx, store)
 	return balance, address, cfg.Treasury, err
-}
-
-func openWalletStore() (*db.Store, func(), error) {
-	cfg, err := cmdutil.LoadConfig()
-	if err != nil {
-		return nil, func() {}, err
-	}
-	dbPath := strings.TrimSpace(cfg.Database.Path)
-	if dbPath == "" {
-		return nil, func() {}, nil
-	}
-	if _, err := os.Stat(dbPath); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, func() {}, nil
-		}
-		return nil, func() {}, fmt.Errorf("read wallet state database: %w", err)
-	}
-	store, err := db.Open(dbPath)
-	if err != nil {
-		return nil, func() {}, fmt.Errorf("open wallet state database: %w", err)
-	}
-	return store, func() { _ = store.Close() }, nil
 }
 
 func init() {

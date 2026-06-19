@@ -12,13 +12,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/core"
 	"roboticus/internal/db"
 )
 
@@ -91,7 +89,7 @@ func runPrompt(ctx context.Context, turnID, sessionID string, limit int) error {
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	store, closeStore, err := openStore()
+	store, closeStore, err := cmdutil.OpenStore()
 	if err != nil {
 		return err
 	}
@@ -105,27 +103,6 @@ func runPrompt(ctx context.Context, turnID, sessionID string, limit int) error {
 		limit = defaultSessionLimit
 	}
 	return renderSession(ctx, rq, sessionID, limit)
-}
-
-// openStore opens the configured state DB. Read-only at the call site (only
-// SELECTs are issued); failures are surfaced, never swallowed.
-func openStore() (*db.Store, func(), error) {
-	cfg, err := cmdutil.LoadConfig()
-	if err != nil {
-		return nil, func() {}, err
-	}
-	dbPath := strings.TrimSpace(cfg.Database.Path)
-	if dbPath == "" {
-		dbPath = core.DefaultConfig().Database.Path
-	}
-	if _, err := os.Stat(dbPath); err != nil {
-		return nil, func() {}, fmt.Errorf("state database not found at %s: %w", dbPath, err)
-	}
-	store, err := db.Open(dbPath)
-	if err != nil {
-		return nil, func() {}, fmt.Errorf("open database: %w", err)
-	}
-	return store, func() { _ = store.Close() }, nil
 }
 
 // renderTurn prints one turn's assembled-prompt capture.
