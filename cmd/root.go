@@ -59,9 +59,28 @@ func Execute() {
 	security.HandleLandlockReexec()
 
 	configureRootCommandGroups()
-	if err := rootCmd.Execute(); err != nil {
+	// ExecuteC returns the command that actually ran/failed so the error can be
+	// rendered in the CLI design language (see renderCommandError). cobra's own
+	// error + usage printing is silenced in init() so it does not also print them.
+	cmd, err := rootCmd.ExecuteC()
+	if err != nil {
+		renderCommandError(cmd, err)
 		os.Exit(1)
 	}
+}
+
+// renderCommandError prints a failed command's error in the CLI design language:
+// the error line STANDS ALONE — a blank line before and after, in the error (red)
+// color — so it never butts against the command's own output or the usage block.
+// This is the single systemic enforcement point: cobra's default error/usage
+// printing is silenced on rootCmd, so every command error renders this way. Usage
+// still follows (cobra's on-error behavior, preserved), now cleanly separated from
+// the error by the trailing blank line. Errors go to stderr, like cobra's default.
+func renderCommandError(cmd *cobra.Command, err error) {
+	out := cmd.ErrOrStderr()
+	theme := cmdutil.CLITheme()
+	fmt.Fprintf(out, "\n%s\n\n", theme.CLIError("Error: "+err.Error()))
+	fmt.Fprint(out, cmd.UsageString())
 }
 
 func init() {
@@ -97,6 +116,14 @@ func init() {
 	rootCmd.PersistentPostRun = func(cmd *cobra.Command, args []string) {
 		_, _ = fmt.Fprintln(os.Stdout)
 	}
+
+	// CLI design language: replace cobra's default error rendering (a plain
+	// "Error:" line butted directly against prior output, then usage) with the
+	// single systemic renderer in renderCommandError (red, blank line before and
+	// after). Silence cobra's built-in error + usage printing so it does not also
+	// print them; the renderer reproduces usage-on-error after the error block.
+	rootCmd.SilenceErrors = true
+	rootCmd.SilenceUsage = true
 
 	// Register commands from domain subpackages.
 	registerSubpackageCommands()
