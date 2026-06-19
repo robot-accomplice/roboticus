@@ -7621,10 +7621,38 @@
       var head = '<div style="display:flex;align-items:baseline;gap:10px;margin-bottom:6px"><span style="font-family:var(--font-headline);font-size:1rem;font-weight:600">Routing chain</span><span style="color:var(--muted);font-size:0.78rem">primary + ordered fallbacks · mode: ' + esc(rconf.routing_mode || '—') + '</span></div>';
       return head + info + rows + policyCard;
     },
+    _renderModelsProviders: function() {
+      var self = this;
+      var models = self._cachedModels;
+      if (!models) return '<div class="skeleton" style="height:80px;margin-bottom:1rem"></div><div class="skeleton" style="height:200px"></div>';
+      function brkBadge(state) {
+        var st = String(state || '').toLowerCase();
+        if (st.indexOf('half') >= 0) return '<span class="badge warning" style="font-size:0.6rem">half-open</span>';
+        if (st.indexOf('open') >= 0) return '<span class="badge error" style="font-size:0.6rem">open</span>';
+        if (st.indexOf('closed') >= 0) return '<span class="badge success" style="font-size:0.6rem">healthy</span>';
+        return '<span class="badge neutral" style="font-size:0.6rem">' + esc(state || 'unknown') + '</span>';
+      }
+      var headRow = '<div style="display:grid;grid-template-columns:2fr 0.8fr 1fr 1.4fr;gap:12px;padding:11px 18px;background:var(--surface);font-family:var(--font-headline);font-size:0.58rem;letter-spacing:0.12em;color:var(--muted);text-transform:uppercase"><span>Provider</span><span>Type</span><span>Breaker</span><span style="text-align:right">Health</span></div>';
+      var rows = (models.length === 0)
+        ? '<div style="padding:18px;color:var(--muted);font-size:0.8rem">No providers configured.</div>'
+        : models.map(function(p) {
+            var health = p.health_state || (p.credit_tripped ? 'credit-paused' : '');
+            return '<div style="display:grid;grid-template-columns:2fr 0.8fr 1fr 1.4fr;gap:12px;padding:13px 18px;border-top:1px solid var(--border-ghost);align-items:center;font-size:0.8rem">'
+              + '<span style="font-family:var(--font-mono);font-size:0.78rem">' + esc(p.name || '') + '</span>'
+              + '<span style="color:var(--muted)">' + (p.is_local ? 'local' : 'cloud') + '</span>'
+              + '<span>' + brkBadge(p.state) + '</span>'
+              + '<span style="text-align:right;color:var(--muted);font-size:0.74rem">' + esc(health || '—') + '</span></div>';
+          }).join('');
+      var table = '<div class="card" style="padding:0;overflow:hidden">' + headRow + rows + '</div>';
+      var info = '<div style="font-size:0.74rem;color:var(--muted);margin-top:12px;display:flex;align-items:center;gap:7px"><span style="color:var(--accent)">ℹ</span>Keys live in the encrypted keystore, never the config file. BYO wallet / self-custody is supported for x402 paid routes. Breaker telemetry migrated from <b style="color:var(--text);font-weight:500">Observability</b>.</div>';
+      var head = '<div style="display:flex;align-items:baseline;gap:10px;margin-bottom:16px"><span style="font-family:var(--font-headline);font-size:1rem;font-weight:600">Providers &amp; health</span><span style="color:var(--muted);font-size:0.78rem">routes &amp; circuit breakers</span></div>';
+      return head + table + info;
+    },
     renderModels: function() {
       var self = this;
       if (!self._localRuntimeSnapshot) self._wsSubscribe(['local_runtime']);
       if (!self._routingSnapshot) self._wsSubscribe(['routing']);
+      if (!self._cachedModels) self._wsSubscribe(['models']);
       var tab = self._modelsTab || 'local';
       var d = self._localRuntimeSnapshot;
 
@@ -7654,6 +7682,8 @@
       var body;
       if (tab === 'routing') {
         body = self._renderModelsRouting();
+      } else if (tab === 'providers') {
+        body = self._renderModelsProviders();
       } else if (tab !== 'local') {
         body = '<div class="card" style="color:var(--muted)">This tab is being built for v1.3.0.</div>';
       } else if (!d) {
@@ -14223,7 +14253,7 @@
       efficiency: ['stats', 'routing', 'recommendations', 'models', 'config'],
       recommendations: ['recommendations'],
       wallet: ['wallet', 'services', 'stats'],
-      models: ['local_runtime', 'routing'],
+      models: ['local_runtime', 'routing', 'models', 'breakers'],
       settings: ['config', 'models', 'media.devices'],
       workspace: ['workspace']
     };
@@ -14247,6 +14277,7 @@
     'models.snapshot': function(data) {
       if (data && data.models) App._cachedModels = data.models;
       if (App.page === 'settings' && App._settingsMode === 'models') App.navigate('settings');
+      if (App.page === 'models' && (App._modelsTab || 'local') === 'providers') App.navigate('models');
     },
     'config.snapshot': function(data) {
       App._configSnapshot = data || { config: {}, capabilities: {}, schema: { fields: [] }, keystore: {} };
