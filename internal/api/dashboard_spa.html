@@ -7645,6 +7645,7 @@
           + '<div style="font-size:1.05rem;font-weight:600">' + esc(hwLabel) + '</div>'
           + (recTier ? '<div style="display:flex;align-items:center;gap:6px;font-size:0.74rem;color:var(--muted);margin-top:10px"><span style="color:var(--accent)">↳</span> recommended for your hardware</div>'
               + '<div style="font-family:var(--font-mono);font-size:0.9rem;color:var(--accent);font-weight:600;margin-top:3px">' + esc(recTier.label || recTier.id) + '</div>' : '')
+          + (recTier && !recTier.current ? '<div style="margin-top:14px"><button class="btn" data-models-enable="' + esc(recTier.id) + '" style="font-size:0.62rem;letter-spacing:0.08em;text-transform:uppercase">Enable &amp; download</button></div>' : '')
           + '</div>';
 
         var cards = '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin-bottom:18px">' + chatCard + embCard + hwCard + '</div>';
@@ -7654,9 +7655,9 @@
         var rows = tiers.map(function(m) {
           var status;
           if (m.current) status = '<span class="badge success" style="font-size:0.6rem">active</span>';
-          else if (m.recommended) status = '<span class="badge" style="font-size:0.6rem;background:var(--accent-dim);color:var(--accent)">recommended</span>';
           else if (!m.fits) status = '<span class="badge neutral" style="font-size:0.6rem">needs ' + esc(m.min_ram_gb) + 'GB</span>';
-          else status = '<span style="font-size:0.66rem;color:var(--muted)">available</span>';
+          else status = (m.recommended ? '<span class="badge" style="font-size:0.6rem;background:var(--accent-dim);color:var(--accent);margin-right:0.4rem">recommended</span>' : '')
+            + '<button class="btn secondary" data-models-enable="' + esc(m.id) + '" style="font-size:0.6rem;padding:0.25rem 0.6rem;text-transform:uppercase;letter-spacing:0.05em">Enable</button>';
           return '<div style="display:grid;grid-template-columns:2fr 0.9fr 0.9fr 1.4fr;gap:12px;padding:13px 18px;border-top:1px solid var(--border-ghost);align-items:center;font-size:0.8rem">'
             + '<span style="font-family:var(--font-mono);font-size:0.78rem">' + esc(m.label || m.id) + '</span>'
             + '<span style="color:var(--muted)">' + esc(m.min_ram_gb) + ' GB</span>'
@@ -11922,6 +11923,18 @@
     if (metricsTabBtn) { App._metricsTab = metricsTabBtn.getAttribute('data-metrics-tab') || 'overview'; App.navigate('metrics'); return; }
     var modelsTabBtn = e.target.closest('[data-models-tab]');
     if (modelsTabBtn) { App._modelsTab = modelsTabBtn.getAttribute('data-models-tab') || 'local'; App.navigate('models'); return; }
+    var modelsEnableBtn = e.target.closest('[data-models-enable]');
+    if (modelsEnableBtn) {
+      var enableId = modelsEnableBtn.getAttribute('data-models-enable');
+      modelsEnableBtn.disabled = true;
+      App._wsControlRequest('local_runtime.set_model', { id: enableId }, 60000).then(function(r) {
+        toast('Pinned ' + ((r && r.label) || enableId) + ' — restart to download & apply', 'success');
+      }).catch(function(err) {
+        toast('Enable failed: ' + ((err && err.message) || err), 'error');
+        modelsEnableBtn.disabled = false;
+      });
+      return;
+    }
 
     // Pipeline Traces: turn row click — toggle waterfall.
     // A copy-id button lives inside the row; let its click fall through to the

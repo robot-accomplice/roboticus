@@ -276,6 +276,7 @@ const (
 	controlBreakerReset      = "routing.breaker.reset"
 	controlRosterModelPatch  = "roster.model.patch"
 	controlProvisionEmbedder = "models.provision-embedder"
+	controlLocalChatHostSet  = "local_runtime.set_model"
 	controlPluginInstall     = "plugin.catalog.install"
 	controlAppInstall        = "app.catalog.install"
 	controlSkillsReload      = "skills.reload"

@@ -1,0 +1,31 @@
+package api
+
+import (
+	"context"
+	"testing"
+
+	"roboticus/internal/llm"
+)
+
+// The happy-path write (core.SetLocalChatHostModel) is covered by
+// config_local_chat_host_test; here we lock the handler's catalog lookup + error
+// contract without touching any config path (the unknown-model branch returns
+// before the write, so it needs no store — and crucially never escapes to prod).
+func TestLocalChatHostSet_UnknownModel(t *testing.T) {
+	cmd := ControlCommand{Command: controlLocalChatHostSet, Patch: map[string]any{"id": "no-such-model", "request_id": "r1"}}
+	msg := handleLocalChatHostSetControl(context.Background(), WSHandlerDeps{}, cmd)
+	if msg.Type != "local_runtime.set_model.error" {
+		t.Fatalf("unknown model should error, got type %q", msg.Type)
+	}
+}
+
+func TestLocalChatHostSet_KnownModelNeedsStore(t *testing.T) {
+	// A real catalog id passes the lookup; with no store it must fail closed at the
+	// store check (never panic, never silently no-op).
+	floor := llm.FloorChatModel()
+	cmd := ControlCommand{Command: controlLocalChatHostSet, Patch: map[string]any{"id": floor.ID, "request_id": "r2"}}
+	msg := handleLocalChatHostSetControl(context.Background(), WSHandlerDeps{}, cmd)
+	if msg.Type != "local_runtime.set_model.error" {
+		t.Fatalf("nil store should fail closed, got type %q", msg.Type)
+	}
+}

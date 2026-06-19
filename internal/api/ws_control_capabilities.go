@@ -8,7 +8,9 @@ import (
 	"errors"
 	"roboticus/internal/agentstate"
 	"roboticus/internal/channelstate"
+	"roboticus/internal/core"
 	"roboticus/internal/db"
+	"roboticus/internal/llm"
 	"roboticus/internal/mcpstate"
 	"roboticus/internal/skillstate"
 	"roboticus/internal/themestate"
@@ -133,6 +135,39 @@ func handleProvisionEmbedderControl(ctx context.Context, deps WSHandlerDeps, cmd
 	return ServerMessage{
 		Type:      "models.provision-embedder.response",
 		Data:      map[string]any{"request_id": requestID, "embedding": tier},
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+// handleLocalChatHostSetControl enables the bundled local chat host and pins it to
+// a catalog tier chosen on the Models page. It persists the SHA-pinned GGUF via the
+// canonical core.SetLocalChatHostModel; the switch is effective on restart (the
+// model auto-downloads + SHA-verifies then), so the response flags restart_required.
+func handleLocalChatHostSetControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	id := stringFromPatch(cmd.Patch, "id")
+	model, ok := llm.ChatModelByID(id)
+	if !ok {
+		return controlErrorWithRequest("local_runtime.set_model.error", "unknown_model", "unknown local chat model: "+id, nil, requestID)
+	}
+	if deps.Store == nil {
+		return controlErrorWithRequest("local_runtime.set_model.error", "store_unavailable", "state store unavailable", nil, requestID)
+	}
+	if _, err := core.SetLocalChatHostModel(ctx, deps.Store, core.GGUFSpecConfig{
+		Repo:     model.GGUF.Repo,
+		Revision: model.GGUF.Revision,
+		File:     model.GGUF.File,
+		SHA256:   model.GGUF.SHA256,
+		Size:     model.GGUF.Size,
+	}); err != nil {
+		return controlErrorWithRequest("local_runtime.set_model.error", "set_failed", err.Error(), nil, requestID)
+	}
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicLocalRuntime)
+	}
+	return ServerMessage{
+		Type:      "local_runtime.set_model.response",
+		Data:      map[string]any{"request_id": requestID, "id": model.ID, "label": model.Label, "restart_required": true},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }

@@ -43,6 +43,8 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleRosterModelControl(ctx, deps, cmd)
 	case controlProvisionEmbedder:
 		return handleProvisionEmbedderControl(ctx, deps, cmd)
+	case controlLocalChatHostSet:
+		return handleLocalChatHostSetControl(ctx, deps, cmd)
 	case controlDBMaintenance:
 		return handleDBMaintenanceControl(ctx, deps, cmd)
 	case controlPluginInstall:
