@@ -123,7 +123,8 @@
      "embedded-llamacpp-local-llm-host"
     ],
     "evidence": [
-     "internal/api ws topics + dashboard SPA Settings page"
+     "internal/api ws topics + dashboard SPA Settings page",
+     "DESIGN TOOLING 2026-06-19 (operator): when the design cycle starts, use https://claude.ai/design as the design surface rather than hand-rolling mockups. Still planned; needs a visual-design pass with the operator before implementation."
     ]
    },
    {
