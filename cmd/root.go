@@ -271,7 +271,7 @@ func initLogger() {
 	// reads that same directory back. One-shot CLI commands keep stderr — their
 	// intentional output goes through cmdutil/print helpers, not this logger,
 	// and they run quiet (level=error) anyway.
-	if ownsTerminal() {
+	if shouldRouteLogsToFile() {
 		logFile := core.ResolveDaemonLogFilePath(viper.GetString("server.log_dir"))
 		if err := core.ConfigureFileLogger(logFile, format); err != nil {
 			// Fail loud, don't lose logs: ConfigureFileLogger already fell
@@ -347,6 +347,31 @@ func ownsTerminal() bool {
 		}
 	}
 	return false
+}
+
+// shouldRouteLogsToFile reports whether operational logs must be diverted to the
+// file sink instead of stderr. That is needed ONLY when this process both owns the
+// terminal (serve/tui) AND is actually attached to a live terminal: a log line only
+// stomps a UI when there is a live UI to stomp. A daemon whose stderr is a captured
+// pipe/file — a service manager, `roboticus serve | tee`, or the behavioral-soak
+// harness that reads the server's output — is NOT stomping anything, so its logs
+// must stay on stderr where the consumer can capture them. Diverting them to a file
+// there silently strips operational logs from every captured-serve consumer (it
+// broke the soak's sidecar-bind detection, and hides logs from launchd/journald) —
+// an observability regression (Rule 14). ownsTerminal() still governs log LEVEL, so
+// a non-TTY daemon keeps logging at the configured level, just on stderr.
+func shouldRouteLogsToFile() bool {
+	return ownsTerminal() && stderrIsTerminal()
+}
+
+// stderrIsTerminal reports whether stderr is a live terminal (character device)
+// rather than a pipe or regular file. Dependency-free isatty.
+func stderrIsTerminal() bool {
+	fi, err := os.Stderr.Stat()
+	if err != nil {
+		return false
+	}
+	return fi.Mode()&os.ModeCharDevice != 0
 }
 
 // ensureParentDir creates the parent directory for a file path.
