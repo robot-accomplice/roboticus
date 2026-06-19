@@ -2,14 +2,11 @@ package agent
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"os"
 	"roboticus/cmd/internal/cmdutil"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/statusstate"
-	"strings"
 
 	"github.com/spf13/cobra"
 )
@@ -80,24 +77,10 @@ func readLocalStatusSnapshot(ctx context.Context) (statusstate.Snapshot, error) 
 	return statusstate.BuildSnapshot(ctx, store, &cfg)
 }
 
+// openStatusStore opens the optional state store (nil when absent) plus the
+// resolved config the status snapshot needs. Delegates to the shared cmdutil
+// helper (CA2); the (config, store) return order keeps the caller unchanged.
 func openStatusStore() (core.Config, *db.Store, func(), error) {
-	cfg, err := cmdutil.LoadConfig()
-	if err != nil {
-		return core.Config{}, nil, func() {}, err
-	}
-	dbPath := strings.TrimSpace(cfg.Database.Path)
-	if dbPath == "" {
-		return cfg, nil, func() {}, nil
-	}
-	if _, err := os.Stat(dbPath); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return cfg, nil, func() {}, nil
-		}
-		return cfg, nil, func() {}, fmt.Errorf("read status database: %w", err)
-	}
-	store, err := db.Open(dbPath)
-	if err != nil {
-		return cfg, nil, func() {}, fmt.Errorf("open status database: %w", err)
-	}
-	return cfg, store, func() { _ = store.Close() }, nil
+	store, cfg, closeStore, err := cmdutil.OpenStoreOptionalWithConfig()
+	return cfg, store, closeStore, err
 }

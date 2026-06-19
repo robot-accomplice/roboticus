@@ -74,18 +74,19 @@ func runIngest(cmd *cobra.Command, args []string) error {
 
 	printAgentField("Files", fmt.Sprintf("%d", len(files)))
 
-	// Open database for persistence (unless dry-run).
+	// Open (creating if absent) the database for persistence (unless dry-run).
 	var store *db.Store
 	if !dryRun {
 		cfg, err := cmdutil.LoadConfig()
 		if err != nil {
 			return fmt.Errorf("load config: %w", err)
 		}
-		store, err = db.Open(cfg.Database.Path)
+		var closeStore func()
+		store, closeStore, err = cmdutil.OpenRuntimeStore(&cfg)
 		if err != nil {
-			return fmt.Errorf("open database: %w", err)
+			return err
 		}
-		defer func() { _ = store.Close() }()
+		defer closeStore()
 	}
 
 	totalChunks := 0

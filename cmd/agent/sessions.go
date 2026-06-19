@@ -2,13 +2,9 @@ package agent
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"os"
 	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/db"
 	"roboticus/internal/sessionstate"
-	"strings"
 
 	"github.com/spf13/cobra"
 )
@@ -164,7 +160,7 @@ func init() {
 }
 
 func readLocalSessions(ctx context.Context, limit int) (map[string]any, error) {
-	store, closeStore, err := openSessionStore()
+	store, closeStore, err := cmdutil.OpenStoreOptional()
 	if err != nil {
 		return nil, err
 	}
@@ -173,7 +169,7 @@ func readLocalSessions(ctx context.Context, limit int) (map[string]any, error) {
 }
 
 func readLocalSession(ctx context.Context, id string) (map[string]any, error) {
-	store, closeStore, err := openSessionStore()
+	store, closeStore, err := cmdutil.OpenStoreOptional()
 	if err != nil {
 		return nil, err
 	}
@@ -182,7 +178,7 @@ func readLocalSession(ctx context.Context, id string) (map[string]any, error) {
 }
 
 func readLocalSessionMessages(ctx context.Context, id string, limit int) (map[string]any, error) {
-	store, closeStore, err := openSessionStore()
+	store, closeStore, err := cmdutil.OpenStoreOptional()
 	if err != nil {
 		return nil, err
 	}
@@ -191,7 +187,7 @@ func readLocalSessionMessages(ctx context.Context, id string, limit int) (map[st
 }
 
 func createLocalSession(ctx context.Context, agentID, scopeKey string) (map[string]any, error) {
-	store, closeStore, err := openSessionStore()
+	store, closeStore, err := cmdutil.OpenStoreOptional()
 	if err != nil {
 		return nil, err
 	}
@@ -200,7 +196,7 @@ func createLocalSession(ctx context.Context, agentID, scopeKey string) (map[stri
 }
 
 func deleteLocalSession(ctx context.Context, id string) error {
-	store, closeStore, err := openSessionStore()
+	store, closeStore, err := cmdutil.OpenStoreOptional()
 	if err != nil {
 		return err
 	}
@@ -209,32 +205,10 @@ func deleteLocalSession(ctx context.Context, id string) error {
 }
 
 func backfillLocalSessionNicknames(ctx context.Context) (sessionstate.NicknameBackfillResult, error) {
-	store, closeStore, err := openSessionStore()
+	store, closeStore, err := cmdutil.OpenStoreOptional()
 	if err != nil {
 		return sessionstate.NicknameBackfillResult{}, err
 	}
 	defer closeStore()
 	return sessionstate.BackfillNicknames(ctx, store)
-}
-
-func openSessionStore() (*db.Store, func(), error) {
-	cfg, err := cmdutil.LoadConfig()
-	if err != nil {
-		return nil, func() {}, err
-	}
-	dbPath := strings.TrimSpace(cfg.Database.Path)
-	if dbPath == "" {
-		return nil, func() {}, nil
-	}
-	if _, err := os.Stat(dbPath); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, func() {}, nil
-		}
-		return nil, func() {}, fmt.Errorf("read sessions database: %w", err)
-	}
-	store, err := db.Open(dbPath)
-	if err != nil {
-		return nil, func() {}, fmt.Errorf("open sessions database: %w", err)
-	}
-	return store, func() { _ = store.Close() }, nil
 }

@@ -2,14 +2,11 @@ package agent
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"os"
 	"roboticus/cmd/internal/cmdutil"
 	"roboticus/internal/agentstate"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
-	"strings"
 
 	"github.com/spf13/cobra"
 )
@@ -93,24 +90,13 @@ func setLocalAgentEnabled(ctx context.Context, idOrName string, enabled bool) er
 	return db.NewAgentsRepository(store).SetEnabledByNameOrID(ctx, idOrName, enabled)
 }
 
+// openAgentStore opens the required state store and returns the resolved config
+// the agent commands need alongside it. Delegates to the shared cmdutil
+// store-lifecycle helper (CA2); the *core.Config return keeps callers unchanged.
 func openAgentStore() (*db.Store, *core.Config, func(), error) {
-	cfg, err := cmdutil.LoadConfig()
+	store, cfg, closeStore, err := cmdutil.OpenStoreWithConfig()
 	if err != nil {
-		return nil, nil, func() {}, err
+		return nil, nil, closeStore, err
 	}
-	dbPath := strings.TrimSpace(cfg.Database.Path)
-	if dbPath == "" {
-		return nil, nil, func() {}, fmt.Errorf("database path is not configured")
-	}
-	if _, err := os.Stat(dbPath); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil, func() {}, fmt.Errorf("agent registry database not found at %s", dbPath)
-		}
-		return nil, nil, func() {}, fmt.Errorf("read agent registry database: %w", err)
-	}
-	store, err := db.Open(dbPath)
-	if err != nil {
-		return nil, nil, func() {}, fmt.Errorf("open agent registry database: %w", err)
-	}
-	return store, &cfg, func() { _ = store.Close() }, nil
+	return store, &cfg, closeStore, nil
 }
