@@ -56,7 +56,7 @@
     "id": "answer-fidelity-audit-v121",
     "title": "Answer-fidelity correct-answer-survival adversarial inverse-soak (v1.3.0 remainder)",
     "kind": "test",
-    "status": "planned",
+    "status": "in-progress",
     "summary": "Only the regression-guard remainder: the audit + ~20 fixes shipped in v1.2.0 (commit b92792af, 38/38). This adds the inverse-soak (feed conditions where the model produces a CORRECT answer a guard/recovery/finalize might wrongly degrade, assert it survives) + leftover direct-stage content_head instrumentation. Hosted by the soak harness.",
     "source": "roadmap",
     "priority": "high",
@@ -65,7 +65,8 @@
      "release-soak-orchestration-harness"
     ],
     "evidence": [
-     "v1.2.0 commit b92792af (audit + fixes shipped)"
+     "v1.2.0 commit b92792af (audit + fixes shipped)",
+     "INSTRUMENTATION HALF DONE 2026-06-19 (commits 6f0d938a, a45dcd92): the leftover direct-stage content_head instrumentation is in place. The assembled-prompt capture now records ContextKind (history vs topic_summary vs memory), and the direct-path guard application records a guard_content_rewrite turn-diagnostics event (content_head before/after + fired guards) whenever the guard chain alters a direct-path answer. This is the DETECTION FOUNDATION the inverse-soak needs: a guard/finalize degrading a CORRECT answer is now provable from recorded state. REMAINING (soak-window): the correct-answer-survival inverse-soak RUNNER, a thin runner over run-agent-behavior-soak.py (same pattern as run-adversarial-soak.py: reuse managed-server + send_message) driven by a CURATED correct-answer-survival scenario set derived from the v1.2.0 audit defects and the false-capability-denial case, asserting a correct model answer survives guard/recovery/finalize. It registers in run-release-soak-suite.py (the suite doc already anticipates it) and must be LIVE-validated in the pre-release soak window (minimize-soak-runs). Writing scenarios blind risks non-reproducing cases (false confidence), so it is built and validated as soak prep, not now."
     ]
    },
    {
