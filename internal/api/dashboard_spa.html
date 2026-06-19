@@ -3722,13 +3722,57 @@
     if (h > 0) return h + 'h ' + m + 'm';
     return m + 'm';
   }
-  function formatTimestampLabel(value) {
-    if (!value) return '\u2014';
+  function formatTimestampLabel(value) { return formatTime(value); }
+  // --- Shared formatters (remediation A2): one rule per kind. Route every display
+  // through these so timestamps, hashes, money, and counts read consistently. ---
+  function parseTs(value) {
+    if (!value) return null;
     var normalized = String(value).replace(' ', 'T');
     if (!/[zZ]|[+-]\d\d:\d\d$/.test(normalized)) normalized += 'Z';
-    var parsed = new Date(normalized);
-    if (Number.isNaN(parsed.getTime())) return String(value);
-    return parsed.toLocaleString();
+    var d = new Date(normalized);
+    return Number.isNaN(d.getTime()) ? null : d;
+  }
+  function formatTime(value) {
+    // Absolute timestamp, local: YYYY-MM-DD HH:MM:SS (render in JetBrains Mono).
+    if (!value) return '\u2014';
+    var d = parseTs(value);
+    if (!d) return String(value);
+    var p = function(n) { return (n < 10 ? '0' : '') + n; };
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+  }
+  function formatRelative(value) {
+    // Recency feeds/columns: now / 12s / 4m / 3h / 2d.
+    if (!value) return '\u2014';
+    var d = parseTs(value);
+    if (!d) return String(value);
+    var s = Math.max(0, Math.floor((Date.now() - d.getTime()) / 1000));
+    if (s < 5) return 'now';
+    if (s < 60) return s + 's';
+    var m = Math.floor(s / 60); if (m < 60) return m + 'm';
+    var h = Math.floor(m / 60); if (h < 24) return h + 'h';
+    return Math.floor(h / 24) + 'd';
+  }
+  function truncateHash(s) {
+    // Long hex (addresses, hashes, IDs): 0x26e8\u2026F9aA6 (first 6 + last 4). Caller
+    // supplies the full value via title=/copy.
+    var v = String(s == null ? '' : s);
+    return v.length <= 12 ? v : v.slice(0, 6) + '\u2026' + v.slice(-4);
+  }
+  function formatMoney(value, isTotal) {
+    // $0.0000 for per-token/sub-cent rates; $0.00 for totals. True zero shows
+    // $0.00 / $0.0000, never blank.
+    var n = Number(value);
+    if (!isFinite(n)) n = 0;
+    return '$' + n.toFixed(isTotal ? 2 : 4);
+  }
+  function formatCount(value) {
+    // 1.2k / 3.27M above 1,000; plain integer below.
+    var n = Number(value);
+    if (!isFinite(n)) return '0';
+    var abs = Math.abs(n);
+    if (abs >= 1e6) return (n / 1e6).toFixed(2) + 'M';
+    if (abs >= 1e3) return (n / 1e3).toFixed(1) + 'k';
+    return String(Math.round(n));
   }
   function sessionTraceLabel(session) {
     var s = session || {};
