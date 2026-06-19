@@ -204,9 +204,13 @@ model available (the direct LLM call only upgrades it to prose):
 
 - `AnalyzeSession` (`routes/sessions.go`) — LLM-enhanced session analysis
 - `AnalyzeTurn` (`routes/turn_detail.go`) — LLM-enhanced turn analysis (REST)
-- `turnstate.Analyze` (`turnstate/state.go`) — the shared turn-analysis core,
-  reached by the REST route above and by the WebSocket `turn.analyze` control
-  (`handleTurnAnalyzeControl` in `api/ws.go`)
+- `pipeline.AnalyzeRecordedTurn` (`pipeline/turn_analysis.go`) — the shared
+  turn-analysis core that owns the off-pipeline `llm.Complete` prose upgrade. It
+  is reached via `turnstate.Analyze` (`turnstate/state.go`), which reads the
+  recorded turn from the DB, builds the `pipeline.TurnData`, and delegates — the
+  persistence layer performs no inference. Both the REST route above and the
+  WebSocket `turn.analyze` control (`handleTurnAnalyzeControl` in `api/ws.go`)
+  reach it through `turnstate.Analyze`.
 
 **Cosmetic decoration** — non-API, daemon-side direct LLM callers that produce
 display-only text with no behavioral effect:

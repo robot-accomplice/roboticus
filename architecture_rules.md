@@ -713,6 +713,9 @@ via `pipeline.ContextAnalyzer` and MUST NOT evolve into agent-turn paths:
 
 - `AnalyzeSession` (`routes/sessions.go`)
 - `AnalyzeTurn` (`routes/turn_detail.go`)
+- `pipeline.AnalyzeRecordedTurn` (`pipeline/turn_analysis.go`) — the shared
+  turn-analysis core both reach via `turnstate.Analyze`, which reads the recorded
+  turn and delegates (the persistence layer performs no inference)
 
 **Guard adjudication** — a forgive-only judge over already-completed responses,
 co-located in `internal/pipeline` but off the guarded inference path. It calls
