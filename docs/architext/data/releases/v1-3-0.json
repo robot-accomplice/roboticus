@@ -396,6 +396,17 @@
      "state.db session 8faa17de turn 97f03864",
      "soak-gated: code-complete; release gate is behavioral-soak resolution"
     ]
+   },
+   {
+    "id": "cli-error-design-language",
+    "title": "Command errors render in the CLI design language (red, standalone)",
+    "status": "complete",
+    "summary": "cobra printed the Error line plain, butted against prior output, then usage. Operator: make the Error line red with a blank line before and after, as a design-language standard whenever a command errors. Centralized in cmd/root.go: cobra error+usage silenced on rootCmd; Execute uses ExecuteC + renderCommandError (theme.CLIError + blank line before/after); usage still follows. Respects --color/--theme.",
+    "evidence": [
+     "cmd/root.go (renderCommandError; SilenceErrors/SilenceUsage on rootCmd; ExecuteC in Execute)",
+     "cmd/render_command_error_test.go (stands-alone + red-when-color-enabled)",
+     "DONE 2026-06-19: verified by running a real failing command (blank line, red Error, blank line, usage). Systemic -- every command inherits it."
+    ]
    }
   ],
   "planned": [
@@ -659,7 +670,8 @@
     "evidence": [
      "operator 2026-06-18",
      "FIXED 2026-06-18 (code-complete, soak-gated): ownsTerminal() routes TUI logs to LogDir/roboticus.log (was: tui inherited stderr console logger -> lines rendered into the viewport); model-fallback barf fixed at the TUI boundary via presentRunnerError (clean UserVisibleFailureMessage, raw to sink). Swept for other raw stdout/stderr escapes — none (TUI renders via bubbletea). CLI media return-err-to-stderr left as standard cobra one-shot contract (flagged).",
-     "VERIFIED 2026-06-18 closeout sweep: internal/pipeline failure_presenter_test + internal/daemon handlers green; deterministic terminal-ownership routing."
+     "VERIFIED 2026-06-18 closeout sweep: internal/pipeline failure_presenter_test + internal/daemon handlers green; deterministic terminal-ownership routing.",
+     "REFINED 2026-06-19 (surfaced by running the release soak): ownsTerminal() diverted logs to the LogDir for EVERY serve, including when stderr is a captured pipe (a service manager, serve piped/teed, the soak harness) -- stripping operational logs from every non-TTY consumer (observability regression, Rule 14) and breaking the soak bundled-sidecar-bind detection (the marker lived only in the LogDir; the harness greps stdout). Fix (461b5f39): gate file-routing on an actual TTY (stderrIsTerminal isatty); interactive serve/tui still get the clean terminal, non-TTY daemons keep logs on stderr. ownsTerminal() still governs log level. Unit-tested + proven in the harness (battery cleared the sidecar gate)."
     ]
    },
    {
