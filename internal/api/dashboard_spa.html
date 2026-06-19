@@ -1182,8 +1182,8 @@
 (function() {
   var setHtml = function(el, html) { if (el) el.innerHTML = html; };
   var BASE = '';
-  var pages = ['overview','sessions','context','memory','skills','agents','scheduler','tasks','integrations','metrics','efficiency','recommendations','wallet','settings','workspace'];
-  var titles = { overview: 'Overview', sessions: 'Sessions', context: 'Context', memory: 'Memory', skills: 'Skills & Plugins', agents: 'Agents', scheduler: 'Scheduler', tasks: 'Tasks', integrations: 'Integrations', metrics: 'Observability', efficiency: 'Prompt Performance', wallet: 'Wallet', settings: 'Settings', workspace: 'Workspace' };
+  var pages = ['overview','sessions','context','memory','skills','agents','scheduler','tasks','integrations','metrics','efficiency','recommendations','wallet','models','settings','workspace'];
+  var titles = { overview: 'Overview', sessions: 'Sessions', context: 'Context', memory: 'Memory', skills: 'Skills & Plugins', agents: 'Agents', scheduler: 'Scheduler', tasks: 'Tasks', integrations: 'Integrations', metrics: 'Observability', efficiency: 'Prompt Performance', wallet: 'Wallet', models: 'Models', settings: 'Settings', workspace: 'Workspace' };
 
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
   function plainTooltipText(s) {
@@ -7580,6 +7580,97 @@
         + '<div class="model-order-add" style="margin-top:0.5rem"><input id="revenue-swap-chain-add" class="settings-input" type="text" placeholder="Add chain (e.g. ETH, SOLANA, BSC, ARBITRUM)"><button class="btn secondary" id="revenue-swap-chain-add-btn">Add chain</button></div>'
         + '</div>';
     },
+    renderModels: function() {
+      var self = this;
+      if (!self._localRuntimeSnapshot) self._wsSubscribe(['local_runtime']);
+      var tab = self._modelsTab || 'local';
+      var d = self._localRuntimeSnapshot;
+
+      // C1 build: Local runtime tab is live (read-only this increment; Enable/download
+      // actions + the other tabs land in following increments). The nav entry is
+      // withheld until the whole page is real, so users never see a partial page.
+      var tabs = [['local', 'Local runtime'], ['routing', 'Routing'], ['comparison', 'Comparison'], ['providers', 'Providers'], ['catalog', 'Catalog']];
+      var tabNav = '<div class="tabs" style="margin-bottom:1.25rem">' + tabs.map(function(t) {
+        return '<button class="' + (tab === t[0] ? 'active' : '') + '" data-models-tab="' + t[0] + '">' + esc(t[1]) + '</button>';
+      }).join('') + '</div>';
+
+      function dotFor(stateStr) {
+        var s = String(stateStr || '').toLowerCase();
+        var live = /run|ready|healthy|ok|bound|serv/.test(s);
+        var cls = live ? ' live' : (s && /stop|down|fail|error|unhealthy/.test(s) ? ' error' : ' neutral');
+        return '<span class="status-dot' + cls + '"></span>';
+      }
+
+      var header = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1.25rem;flex-wrap:wrap;gap:0.75rem">'
+        + '<div><div style="font-family:var(--font-headline);font-size:1.3rem;font-weight:600">Models</div>'
+        + '<div style="font-size:0.8125rem;color:var(--muted);margin-top:0.15rem">Local runtime, routing, comparison, providers, and the model catalog.</div></div>'
+        + (d && d.sidecar ? '<div style="display:flex;align-items:center;gap:1rem;font-family:var(--font-headline);font-size:0.625rem;letter-spacing:0.1em;text-transform:uppercase;color:var(--muted)">'
+            + '<span style="display:inline-flex;align-items:center;gap:0.4rem">' + dotFor(d.sidecar.chat) + 'Chat host</span>'
+            + '<span style="display:inline-flex;align-items:center;gap:0.4rem">' + dotFor(d.sidecar.embedder) + 'Embedder</span></div>' : '')
+        + '</div>';
+
+      var body;
+      if (tab !== 'local') {
+        body = '<div class="card" style="color:var(--muted)">This tab is being built for v1.3.0.</div>';
+      } else if (!d) {
+        body = '<div class="skeleton" style="height:120px;margin-bottom:1rem"></div><div class="skeleton" style="height:200px"></div>';
+      } else {
+        var host = d.chat_host || {};
+        var hw = d.hardware || {};
+        var tiers = d.tiers || [];
+        var engine = d.embedding_engine || '—';
+
+        // restrained hero banner
+        var hero = '<div style="display:flex;justify-content:space-between;align-items:center;gap:20px;padding:18px 22px;background:var(--surface-2);border:1px solid var(--border-ghost);border-left:3px solid var(--accent);border-radius:6px;margin-bottom:1.5rem">'
+          + '<div><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span style="font-family:var(--font-headline);font-size:1.05rem;font-weight:600">Runs on the bundled sidecar</span>'
+          + '<span class="badge success" style="font-size:0.6rem">no Ollama required</span></div>'
+          + '<div style="color:var(--muted);font-size:0.82rem;margin-top:5px;max-width:60ch">The chat-host and embedder run inside the binary on llama.cpp. Uninstall Ollama and Roboticus still serves locally — cloud routes are optional.</div></div></div>';
+
+        // chat host + embedder + hardware cards
+        function kv(k, v) { return '<div style="display:flex;justify-content:space-between;padding:5px 0;font-size:0.78rem;color:var(--muted)"><span>' + esc(k) + '</span><b style="font-family:var(--font-mono);color:var(--text);font-weight:500;font-size:0.76rem">' + esc(v) + '</b></div>'; }
+        var chatBadge = host.enabled ? '<span class="badge success" style="font-size:0.6rem">enabled</span>' : '<span class="badge neutral" style="font-size:0.6rem">off</span>';
+        var chatCard = '<div class="card" style="padding:18px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><span style="font-family:var(--font-headline);font-weight:600;font-size:0.86rem">Chat host</span>' + chatBadge + '</div>'
+          + kv('model', host.current_id || (host.enabled ? (host.current_repo || 'custom') : 'not set'))
+          + (d.sidecar ? kv('supervisor', d.sidecar.chat || '—') : '')
+          + '</div>';
+        var embCard = '<div class="card" style="padding:18px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><span style="font-family:var(--font-headline);font-weight:600;font-size:0.86rem">Embedder</span><span class="badge ' + (engine === 'bundled' ? 'success' : 'neutral') + '" style="font-size:0.6rem">' + esc(engine) + '</span></div>'
+          + kv('engine', engine)
+          + (d.sidecar ? kv('supervisor', d.sidecar.embedder || '—') : '')
+          + '</div>';
+        var recTier = null;
+        tiers.forEach(function(t) { if (t.recommended) recTier = t; });
+        var hwLabel = hw.ram_detected ? (hw.ram_total_gb + ' GB RAM · ' + hw.cpu_count + ' CPU') : 'hardware not detected';
+        var hwCard = '<div class="card" style="padding:18px;border-color:var(--accent-glow);background:linear-gradient(150deg,var(--accent-dim),transparent);display:flex;flex-direction:column">'
+          + '<div style="font-family:var(--font-headline);font-size:0.62rem;letter-spacing:0.13em;color:var(--muted);text-transform:uppercase;margin-bottom:6px">Your hardware</div>'
+          + '<div style="font-size:1.05rem;font-weight:600">' + esc(hwLabel) + '</div>'
+          + (recTier ? '<div style="display:flex;align-items:center;gap:6px;font-size:0.74rem;color:var(--muted);margin-top:10px"><span style="color:var(--accent)">↳</span> recommended for your hardware</div>'
+              + '<div style="font-family:var(--font-mono);font-size:0.9rem;color:var(--accent);font-weight:600;margin-top:3px">' + esc(recTier.label || recTier.id) + '</div>' : '')
+          + '</div>';
+
+        var cards = '<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px;margin-bottom:18px">' + chatCard + embCard + hwCard + '</div>';
+
+        // catalog table
+        var headRow = '<div style="display:grid;grid-template-columns:2fr 0.9fr 0.9fr 1.4fr;gap:12px;padding:11px 18px;background:var(--surface);font-family:var(--font-headline);font-size:0.58rem;letter-spacing:0.12em;color:var(--muted);text-transform:uppercase"><span>Local model</span><span>RAM tier</span><span>Size</span><span style="text-align:right">Status</span></div>';
+        var rows = tiers.map(function(m) {
+          var status;
+          if (m.current) status = '<span class="badge success" style="font-size:0.6rem">active</span>';
+          else if (m.recommended) status = '<span class="badge" style="font-size:0.6rem;background:var(--accent-dim);color:var(--accent)">recommended</span>';
+          else if (!m.fits) status = '<span class="badge neutral" style="font-size:0.6rem">needs ' + esc(m.min_ram_gb) + 'GB</span>';
+          else status = '<span style="font-size:0.66rem;color:var(--muted)">available</span>';
+          return '<div style="display:grid;grid-template-columns:2fr 0.9fr 0.9fr 1.4fr;gap:12px;padding:13px 18px;border-top:1px solid var(--border-ghost);align-items:center;font-size:0.8rem">'
+            + '<span style="font-family:var(--font-mono);font-size:0.78rem">' + esc(m.label || m.id) + '</span>'
+            + '<span style="color:var(--muted)">' + esc(m.min_ram_gb) + ' GB</span>'
+            + '<span style="color:var(--muted)">' + esc(m.size_gb) + ' GB</span>'
+            + '<span style="text-align:right">' + status + '</span></div>';
+        }).join('');
+        var table = '<div class="card" style="padding:0;overflow:hidden">' + headRow + rows + '</div>';
+        var info = '<div style="font-size:0.74rem;color:var(--muted);margin-top:12px;display:flex;align-items:center;gap:7px"><span style="color:var(--accent)">ℹ</span>Migrated from <b style="color:var(--text);font-weight:500">Settings → embedding provider</b>. Bigger tiers download GGUF weights into the bundled runtime; the active model binds the chat host.</div>';
+
+        body = hero + cards + table + info;
+      }
+
+      return Promise.resolve(header + tabNav + body);
+    },
     renderWallet: function() {
       var self = this;
       if (!self._walletSnapshot) self._wsSubscribe(['wallet']);
@@ -11829,6 +11920,8 @@
 
     var metricsTabBtn = e.target.closest('[data-metrics-tab]');
     if (metricsTabBtn) { App._metricsTab = metricsTabBtn.getAttribute('data-metrics-tab') || 'overview'; App.navigate('metrics'); return; }
+    var modelsTabBtn = e.target.closest('[data-models-tab]');
+    if (modelsTabBtn) { App._modelsTab = modelsTabBtn.getAttribute('data-models-tab') || 'local'; App.navigate('models'); return; }
 
     // Pipeline Traces: turn row click — toggle waterfall.
     // A copy-id button lives inside the row; let its click fall through to the
@@ -14073,6 +14166,7 @@
       efficiency: ['stats', 'routing', 'recommendations', 'models', 'config'],
       recommendations: ['recommendations'],
       wallet: ['wallet', 'services', 'stats'],
+      models: ['local_runtime'],
       settings: ['config', 'models', 'media.devices'],
       workspace: ['workspace']
     };
@@ -14147,6 +14241,10 @@
     'wallet.snapshot': function(data) {
       App._walletSnapshot = data || { balance: {}, address: {} };
       if (App.page === 'wallet') App.navigate('wallet');
+    },
+    'local_runtime.snapshot': function(data) {
+      App._localRuntimeSnapshot = data || { tiers: [] };
+      if (App.page === 'models') App.navigate('models');
     },
     'memory.snapshot': function(data) {
       App._memorySnapshot = data || { analytics: {}, working: { entries: [] }, episodic: { entries: [] }, semantic: { entries: [] }, categories: [] };
