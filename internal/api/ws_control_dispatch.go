@@ -47,6 +47,8 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleDBMaintenanceControl(ctx, deps, cmd)
 	case controlPluginInstall:
 		return handlePluginInstallControl(ctx, deps, cmd)
+	case controlAppInstall:
+		return handleAppInstallControl(ctx, deps, cmd)
 	case controlSkillsReload:
 		return handleSkillsReloadControl(ctx, deps, cmd)
 	case controlSkillInstall:

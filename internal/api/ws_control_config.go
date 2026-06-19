@@ -4,12 +4,52 @@ package api
 import (
 	"context"
 	"errors"
+	"path/filepath"
+	"roboticus/internal/appstate"
 	"roboticus/internal/core"
 	"roboticus/internal/pluginstate"
 	corewallet "roboticus/internal/wallet"
 	"strings"
 	"time"
 )
+
+// handleAppInstallControl installs an app package (by name) from the configured
+// apps source as an isolated profile. The install is not hot-applied to the running
+// daemon — the response tells the operator to start it with `serve --profile <name>`.
+func handleAppInstallControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	name := strings.TrimSpace(stringFromPatch(cmd.Patch, "name"))
+	if name == "" {
+		return controlErrorWithRequest("app.install.error", "invalid_request", "app name is required", nil, requestID)
+	}
+	source := ""
+	if deps.Config != nil {
+		source = deps.Config.Apps.Source
+	}
+	res, err := appstate.InstallByName(ctx, appstate.InstallByNameOptions{
+		Name:         name,
+		Source:       source,
+		ProfilesRoot: filepath.Join(core.ConfigDir(), "profiles"),
+	})
+	if err != nil {
+		return controlErrorWithRequest("app.install.error", "install_failed", err.Error(), nil, requestID)
+	}
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicSkills) // apps surface in the skills/apps catalog topic
+	}
+	return ServerMessage{
+		Type: "app.install.updated",
+		Data: map[string]any{
+			"request_id": requestID,
+			"status":     "installed",
+			"name":       res.Name,
+			"profile":    res.Name,
+			"skills":     res.SkillsCount,
+			"subagents":  res.SubagentsCount,
+		},
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
 
 func handlePluginInstallControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
 	requestID, _ := cmd.Patch["request_id"].(string)

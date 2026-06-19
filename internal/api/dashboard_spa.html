@@ -5083,7 +5083,9 @@
               + (a.min_model_params ? ' \u00b7 min ' + a.min_model_params : '')
               + '</div>'
               + '</div>'
-              + '<button class="btn secondary" style="font-size:0.75rem;padding:0.3rem 0.6rem;white-space:nowrap">' + uiBtnLabel('download', 'Install') + '</button>'
+              + (a.installed
+                  ? '<span class="badge success" style="font-size:0.62rem;padding:0.08rem 0.35rem;align-self:center;white-space:nowrap">installed</span>'
+                  : '<button class="btn secondary" data-app-install="' + esc(name) + '" style="font-size:0.75rem;padding:0.3rem 0.6rem;white-space:nowrap">' + uiBtnLabel('download', 'Install') + '</button>')
               + '</div>';
           }).join('');
           appsHtml = ''
@@ -11493,6 +11495,28 @@
         pluginInstallBtn.textContent = 'Install';
         App._pendingPluginInstallButton = null;
         toast(err.message || 'Plugin install failed');
+      });
+      return;
+    }
+    // App install button: installs an app package as an isolated profile. Slow
+    // (remote fetch + DB init + capability install), hence the long timeout. The
+    // running daemon is not hot-switched — the toast says how to start the profile.
+    var appInstallBtn = e.target.closest('[data-app-install]');
+    if (appInstallBtn) {
+      var appName = appInstallBtn.getAttribute('data-app-install');
+      if (!appName) { toast('Missing app name'); return; }
+      appInstallBtn.disabled = true;
+      appInstallBtn.textContent = 'Installing...';
+      App._wsControlRequest('app.catalog.install', { name: appName }, 180000).then(function(resp) {
+        appInstallBtn.disabled = false;
+        appInstallBtn.textContent = 'Installed';
+        var profile = (resp && resp.profile) ? resp.profile : appName;
+        toast('Installed as profile "' + profile + '" — run it with: serve --profile ' + profile);
+        App.refreshSkills();
+      }).catch(function(err) {
+        appInstallBtn.disabled = false;
+        appInstallBtn.textContent = 'Install';
+        toast(err.message || 'App install failed');
       });
       return;
     }

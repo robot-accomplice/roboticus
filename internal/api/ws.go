@@ -277,6 +277,7 @@ const (
 	controlRosterModelPatch  = "roster.model.patch"
 	controlProvisionEmbedder = "models.provision-embedder"
 	controlPluginInstall     = "plugin.catalog.install"
+	controlAppInstall        = "app.catalog.install"
 	controlSkillsReload      = "skills.reload"
 	controlSkillInstall      = "skill.catalog.install"
 	controlSkillActivate     = "skill.catalog.activate"
