@@ -7580,9 +7580,51 @@
         + '<div class="model-order-add" style="margin-top:0.5rem"><input id="revenue-swap-chain-add" class="settings-input" type="text" placeholder="Add chain (e.g. ETH, SOLANA, BSC, ARBITRUM)"><button class="btn secondary" id="revenue-swap-chain-add-btn">Add chain</button></div>'
         + '</div>';
     },
+    _renderModelsRouting: function() {
+      var self = this;
+      var rs = self._routingSnapshot;
+      if (!rs || !rs.diagnostics) return '<div class="skeleton" style="height:80px;margin-bottom:1rem"></div><div class="skeleton" style="height:240px"></div>';
+      var rconf = (rs.diagnostics && rs.diagnostics.config) || {};
+      var brk = (rs.breakers && rs.breakers.breakers) || {};
+      var roleElig = rconf.role_eligibility || {};
+      var chain = [];
+      if (rconf.primary) chain.push(rconf.primary);
+      (rconf.fallbacks || []).forEach(function(m) { if (m) chain.push(m); });
+
+      function brkBadge(model) {
+        var b = brk[model];
+        if (!b) return '<span class="badge neutral" style="font-size:0.6rem">no data</span>';
+        var st = String(b.state || '').toLowerCase();
+        if (st.indexOf('half') >= 0) return '<span class="badge warning" style="font-size:0.6rem">half-open</span>';
+        if (st.indexOf('open') >= 0) return '<span class="badge error" style="font-size:0.6rem">open</span>';
+        return '<span class="badge success" style="font-size:0.6rem">healthy</span>';
+      }
+      var rows = chain.length === 0
+        ? '<div class="card" style="color:var(--muted)">No routing chain configured.</div>'
+        : chain.map(function(model, idx) {
+            var re = roleElig[model], chips = [];
+            if (re) { if (re.orchestrator) chips.push('orchestrator'); if (re.subagent) chips.push('subagent'); }
+            var roleHtml = chips.map(function(c) { return '<span style="padding:2px 9px;border-radius:999px;border:1px solid var(--border-ghost);font-size:0.6rem;color:var(--muted)">' + esc(c) + '</span>'; }).join(' ');
+            var rank = idx === 0 ? '<span class="badge" style="font-size:0.55rem;background:var(--accent-dim);color:var(--accent)">PRIMARY</span>' : '<span style="font-family:var(--font-headline);font-weight:700;font-size:0.66rem;color:var(--muted)">#' + (idx + 1) + '</span>';
+            return '<div style="display:grid;grid-template-columns:74px minmax(160px,1fr) auto auto;gap:14px;align-items:center;padding:13px 16px;border:1px solid var(--border-ghost);border-radius:5px;background:var(--surface-2);margin-bottom:9px">'
+              + '<span>' + rank + '</span>'
+              + '<span style="font-family:var(--font-mono);font-size:0.82rem">' + esc(model) + '</span>'
+              + '<span style="display:flex;gap:6px;flex-wrap:wrap">' + roleHtml + '</span>'
+              + '<span style="text-align:right">' + brkBadge(model) + '</span></div>';
+          }).join('');
+
+      var policyCard = '<div class="card" style="padding:18px;margin-top:1.25rem"><div style="font-family:var(--font-headline);font-size:0.62rem;letter-spacing:0.12em;color:var(--muted);text-transform:uppercase;margin-bottom:12px">Routing policy</div>'
+        + '<div style="display:flex;justify-content:space-between;padding:7px 0;font-size:0.8rem;border-bottom:1px solid var(--border-ghost)"><span style="color:var(--muted)">Mode</span><b style="font-family:var(--font-mono);font-size:0.76rem">' + esc(rconf.routing_mode || '—') + '</b></div>'
+        + '<div style="display:flex;justify-content:space-between;padding:7px 0;font-size:0.8rem;border-bottom:1px solid var(--border-ghost)"><span style="color:var(--muted)">Cost-aware</span><b style="font-family:var(--font-mono);font-size:0.76rem">' + (rconf.cost_aware ? 'enabled' : 'off') + '</b></div>'
+        + '<div style="display:flex;justify-content:space-between;padding:7px 0;font-size:0.8rem"><span style="color:var(--muted)">Fallbacks</span><b style="font-family:var(--font-mono);font-size:0.76rem">' + Math.max(0, chain.length - 1) + '</b></div></div>';
+      var info = '<div style="font-size:0.74rem;color:var(--muted);margin-bottom:14px;display:flex;align-items:center;gap:7px"><span style="color:var(--accent)">ℹ</span>Primary + ordered fallbacks; the local floor always answers, even offline. Migrated from <b style="color:var(--text);font-weight:500">Settings → Model Order</b>. Drag-reorder + make-primary land next.</div>';
+      var head = '<div style="display:flex;align-items:baseline;gap:10px;margin-bottom:6px"><span style="font-family:var(--font-headline);font-size:1rem;font-weight:600">Routing chain</span><span style="color:var(--muted);font-size:0.78rem">primary + ordered fallbacks · mode: ' + esc(rconf.routing_mode || '—') + '</span></div>';
+      return head + info + rows + policyCard;
+    },
     renderModels: function() {
       var self = this;
       if (!self._localRuntimeSnapshot) self._wsSubscribe(['local_runtime']);
+      if (!self._routingSnapshot) self._wsSubscribe(['routing']);
       var tab = self._modelsTab || 'local';
       var d = self._localRuntimeSnapshot;
 
@@ -7610,7 +7652,9 @@
         + '</div>';
 
       var body;
-      if (tab !== 'local') {
+      if (tab === 'routing') {
+        body = self._renderModelsRouting();
+      } else if (tab !== 'local') {
         body = '<div class="card" style="color:var(--muted)">This tab is being built for v1.3.0.</div>';
       } else if (!d) {
         body = '<div class="skeleton" style="height:120px;margin-bottom:1rem"></div><div class="skeleton" style="height:200px"></div>';
@@ -14179,7 +14223,7 @@
       efficiency: ['stats', 'routing', 'recommendations', 'models', 'config'],
       recommendations: ['recommendations'],
       wallet: ['wallet', 'services', 'stats'],
-      models: ['local_runtime'],
+      models: ['local_runtime', 'routing'],
       settings: ['config', 'models', 'media.devices'],
       workspace: ['workspace']
     };
@@ -14281,6 +14325,7 @@
     'routing.snapshot': function(data) {
       App._routingSnapshot = data || { breakers: {}, diagnostics: {} };
       if (App.page === 'efficiency') App.navigate('efficiency');
+      if (App.page === 'models' && (App._modelsTab || 'local') === 'routing') App.navigate('models');
     },
     'recommendations.snapshot': function(data) {
       App._recommendationsSnapshot = data || { recommendations: [] };
