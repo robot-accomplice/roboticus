@@ -115,7 +115,7 @@ var skillsImportCmd = &cobra.Command{
 		}
 
 		imported := 0
-		store, closeStore, err := openSkillsStore()
+		store, closeStore, err := cmdutil.OpenStoreOptional()
 		if err != nil {
 			return err
 		}

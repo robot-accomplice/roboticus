@@ -37,6 +37,30 @@ func OpenStore() (*db.Store, func(), error) {
 	return store, func() { _ = store.Close() }, nil
 }
 
+// OpenRuntimeStore opens — CREATING if absent — the state database for commands
+// that boot a local pipeline runtime, ensuring the parent directory exists
+// first (except for the :memory: sentinel). The caller supplies the resolved
+// config (it typically also passes cfg to daemon.NewLocalPipelineRuntime).
+// Unlike OpenStore, a missing database is created rather than an error, because
+// these commands legitimately bring up a fresh runtime. The returned close func
+// is always safe to call.
+func OpenRuntimeStore(cfg *core.Config) (*db.Store, func(), error) {
+	noop := func() {}
+	if cfg == nil {
+		return nil, noop, fmt.Errorf("open runtime database: nil config")
+	}
+	if cfg.Database.Path != ":memory:" {
+		if err := EnsureParentDir(cfg.Database.Path); err != nil {
+			return nil, noop, fmt.Errorf("prepare runtime database path: %w", err)
+		}
+	}
+	store, err := db.Open(cfg.Database.Path)
+	if err != nil {
+		return nil, noop, fmt.Errorf("open runtime database: %w", err)
+	}
+	return store, func() { _ = store.Close() }, nil
+}
+
 // OpenStoreOptional behaves like OpenStore but treats an absent database as a
 // non-error: read surfaces that render an empty state get (nil, no-op, nil) when
 // no path is configured or the file does not exist. Other stat/open failures are

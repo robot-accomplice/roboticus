@@ -14,7 +14,6 @@ import (
 	"roboticus/internal/camera"
 	"roboticus/internal/core"
 	"roboticus/internal/daemon"
-	"roboticus/internal/db"
 	"roboticus/internal/llm"
 	"roboticus/internal/mediadevices"
 	"roboticus/internal/pipeline"
@@ -146,16 +145,11 @@ var cameraDescribeCmd = &cobra.Command{
 		if err := os.WriteFile(outputPath, result.Frame.Data, 0o600); err != nil {
 			return fmt.Errorf("write captured frame: %w", err)
 		}
-		if cfg.Database.Path != ":memory:" {
-			if err := cmdutil.EnsureParentDir(cfg.Database.Path); err != nil {
-				return fmt.Errorf("prepare runtime database path: %w", err)
-			}
-		}
-		store, err := db.Open(cfg.Database.Path)
+		store, closeStore, err := cmdutil.OpenRuntimeStore(&cfg)
 		if err != nil {
-			return fmt.Errorf("open runtime database: %w", err)
+			return err
 		}
-		defer func() { _ = store.Close() }()
+		defer closeStore()
 
 		ctx, cancel := context.WithTimeout(cmd.Context(), 10*defaultCameraProofTimeout)
 		defer cancel()

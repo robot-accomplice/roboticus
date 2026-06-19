@@ -43,18 +43,13 @@ func newLocalRunner(cmd *cobra.Command) (*localRunner, func(), error) {
 	if err != nil {
 		return nil, func() {}, err
 	}
-	if cfg.Database.Path != ":memory:" {
-		if err := cmdutil.EnsureParentDir(cfg.Database.Path); err != nil {
-			return nil, func() {}, err
-		}
-	}
-	store, err := db.Open(cfg.Database.Path)
+	store, closeStore, err := cmdutil.OpenRuntimeStore(&cfg)
 	if err != nil {
 		return nil, func() {}, err
 	}
 	runtime, err := daemon.NewLocalPipelineRuntime(cmd.Context(), &cfg, store)
 	if err != nil {
-		_ = store.Close()
+		closeStore()
 		return nil, func() {}, err
 	}
 	agentID := strings.TrimSpace(cfg.Agent.ID)
@@ -67,7 +62,7 @@ func newLocalRunner(cmd *cobra.Command) (*localRunner, func(), error) {
 	}
 	closeRunner := func() {
 		runtime.Close()
-		_ = store.Close()
+		closeStore()
 	}
 	return &localRunner{
 		agentID:   agentID,
