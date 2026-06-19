@@ -205,6 +205,19 @@ func (cb *ContextBuilder) resolveTrailingOverlay(session *Session, trailingSyste
 func (cb *ContextBuilder) selectTopicContext(messages []llm.Message, st *buildState) (currentTopicMsgs, topicAnchors, topicSummaries []llm.Message) {
 	// Topic-aware compression (Rust parity): partition messages by topic.
 	// Off-topic blocks get summarized; current-topic messages kept in full.
+	// Propagate each turn's topic onto its untagged user message(s). In
+	// production only ASSISTANT messages are topic-tagged (user messages are
+	// added with an empty tag via AddUserMessage), and chunkConversationMessages
+	// chunks each message separately — so the user half of every turn is an
+	// untagged chunk, and PartitionByTopic (which treats untagged chunks as
+	// current-topic) could NEVER isolate a stale user line. That dead isolation
+	// is the monolith-session history-bleed root cause: a long/dormant session
+	// raw-replayed stale, topically-unrelated user content into unrelated turns.
+	// With each turn's topic propagated onto its user message, off-topic blocks
+	// summarize correctly. The trailing current-turn user message has no response
+	// yet and stays untagged (correctly treated as current-topic).
+	messages = propagateTurnTopics(messages)
+
 	currentTopic := ""
 	for i := len(messages) - 1; i >= 0; i-- {
 		if messages[i].Role == "user" && messages[i].TopicTag != "" {

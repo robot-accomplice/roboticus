@@ -102,6 +102,35 @@ type conversationChunk struct {
 	Messages []llm.Message
 }
 
+// propagateTurnTopics returns a copy of messages in which each untagged user
+// message inherits the topic tag of the assistant response it elicited (the next
+// tagged message before the following user message). Topic classification runs
+// during the assistant turn and is persisted only on the assistant message, so
+// user messages are always untagged; without this back-fill PartitionByTopic
+// (which treats untagged chunks as current-topic) can never isolate a stale user
+// line. The input slice is never mutated (a copy is returned) because callers
+// pass the session's live message slice. The trailing current-turn user message
+// has no response yet and is intentionally left untagged (current-topic).
+func propagateTurnTopics(messages []llm.Message) []llm.Message {
+	out := make([]llm.Message, len(messages))
+	copy(out, messages)
+	for i := range out {
+		if out[i].Role != "user" || strings.TrimSpace(out[i].TopicTag) != "" {
+			continue
+		}
+		for j := i + 1; j < len(out); j++ {
+			if out[j].Role == "user" {
+				break // turn boundary: the next user message starts a new turn
+			}
+			if tag := strings.TrimSpace(out[j].TopicTag); tag != "" {
+				out[i].TopicTag = out[j].TopicTag
+				break
+			}
+		}
+	}
+	return out
+}
+
 // PartitionByTopic splits messages into current-topic (kept in full) and
 // off-topic blocks (summarized). Matches Rust's partition_by_topic().
 //
