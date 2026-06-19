@@ -187,6 +187,11 @@ func extractTarGz(archive, dest string) error {
 			return err
 		}
 		switch hdr.Typeflag {
+		case tar.TypeSymlink, tar.TypeLink:
+			// Links are not permitted in package archives: a link target is not
+			// covered by safeArchiveTarget (which only validates the entry path),
+			// so a link could point outside the extract dir. Reject explicitly.
+			return fmt.Errorf("links not permitted in package archive: %s", hdr.Name)
 		case tar.TypeDir:
 			if err := os.MkdirAll(target, 0o755); err != nil {
 				return err

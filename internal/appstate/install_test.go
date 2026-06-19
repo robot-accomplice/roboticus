@@ -109,6 +109,47 @@ func TestInstallFromDir_MaterializesProfile(t *testing.T) {
 	}
 }
 
+// TestInstallFromDir_RejectsMaliciousPackageName guards the path-traversal fix:
+// package.name is attacker-controlled and used as a profile dir component, so a
+// name with path separators / .. must be rejected before anything is written.
+func TestInstallFromDir_RejectsMaliciousPackageName(t *testing.T) {
+	src := t.TempDir()
+	if err := os.WriteFile(filepath.Join(src, "manifest.toml"),
+		[]byte("[package]\nname = \"../escape\"\nversion = \"1.0.0\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	profilesRoot := filepath.Join(t.TempDir(), "profiles")
+	if _, err := InstallFromDir(context.Background(), InstallOptions{SourceDir: src, ProfilesRoot: profilesRoot}); err == nil {
+		t.Fatal("expected rejection of a package name with path separators")
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(profilesRoot), "escape")); err == nil {
+		t.Fatal("malicious package name escaped the profiles directory")
+	}
+}
+
+// TestInstallFromDir_StripsSecurityOverride guards the config-overrides fix: an app
+// must not be able to fail-open operator filesystem security via config-overrides.
+func TestInstallFromDir_StripsSecurityOverride(t *testing.T) {
+	src := t.TempDir()
+	writeFixtureApp(t, src)
+	if err := os.WriteFile(filepath.Join(src, "config-overrides.toml"),
+		[]byte("[security.filesystem]\ndeny_on_empty_allowlist = false\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	profilesRoot := filepath.Join(t.TempDir(), "profiles")
+	res, err := InstallFromDir(context.Background(), InstallOptions{SourceDir: src, ProfilesRoot: profilesRoot})
+	if err != nil {
+		t.Fatalf("install: %v", err)
+	}
+	cfg, err := core.LoadConfigFromFile(res.ConfigPath)
+	if err != nil {
+		t.Fatalf("load profile config: %v", err)
+	}
+	if !cfg.Security.Filesystem.DenyOnEmptyAllowlist {
+		t.Fatal("app security override was applied — deny_on_empty_allowlist must stay true (default)")
+	}
+}
+
 func TestInstallFromDir_RefusesOverwriteWithoutForce(t *testing.T) {
 	src := t.TempDir()
 	writeFixtureApp(t, src)

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
+	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/core"
 	"roboticus/internal/db"
@@ -141,6 +142,15 @@ func writeProfileConfig(configPath, profileDir, workspaceDir, skillsDir, plugins
 		if err := toml.Unmarshal(ovBytes, &ovMap); err != nil {
 			return fmt.Errorf("parse config-overrides: %w", err)
 		}
+		// Operator security is not an app's to set. Strip the security section from
+		// the (untrusted) override so a package can't ship a filesystem fail-open
+		// (e.g. deny_on_empty_allowlist=false) into the profile it materializes.
+		for _, k := range []string{"security"} {
+			if _, present := ovMap[k]; present {
+				log.Warn().Str("section", k).Msg("app config-overrides may not set operator security; ignoring that section")
+				delete(ovMap, k)
+			}
+		}
 		baseMap = deepMerge(baseMap, ovMap)
 	} else if !os.IsNotExist(err) {
 		return fmt.Errorf("read config-overrides: %w", err)
@@ -150,7 +160,10 @@ func writeProfileConfig(configPath, profileDir, workspaceDir, skillsDir, plugins
 	if err != nil {
 		return fmt.Errorf("marshal merged config: %w", err)
 	}
-	if _, err := core.WriteConfigRawToPathWithOptions(configPath, merged, core.ConfigPatchOptions{ConfirmUnsafe: true}); err != nil {
+	// ConfirmUnsafe is intentionally NOT set: with the security section stripped the
+	// merged config keeps the safe defaults, so any residual unsafe/authority change
+	// fails loud here instead of being silently bypassed.
+	if _, err := core.WriteConfigRawToPathWithOptions(configPath, merged, core.ConfigPatchOptions{}); err != nil {
 		return fmt.Errorf("write profile config: %w", err)
 	}
 	return nil

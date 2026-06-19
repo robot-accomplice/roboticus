@@ -8,6 +8,7 @@ package appstate
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/pelletier/go-toml/v2"
 )
@@ -66,10 +67,24 @@ func ReadManifest(path string) (*Manifest, error) {
 	if err := toml.Unmarshal(data, &m); err != nil {
 		return nil, fmt.Errorf("parse manifest: %w", err)
 	}
-	if m.Package.Name == "" {
-		return nil, fmt.Errorf("manifest missing package.name")
+	if err := validatePackageName(m.Package.Name); err != nil {
+		return nil, err
 	}
 	return &m, nil
+}
+
+// validatePackageName rejects app names that could escape the profiles directory.
+// package.name is attacker-controlled (read from an untrusted manifest inside a
+// fetched archive) and is used as a profile directory component, so it must be a
+// single safe path segment: no separators, not "."/"..", no leading dot.
+func validatePackageName(name string) error {
+	if name == "" || name == "." || name == ".." {
+		return fmt.Errorf("invalid package.name %q", name)
+	}
+	if strings.ContainsAny(name, `/\`) || strings.HasPrefix(name, ".") {
+		return fmt.Errorf("package.name must be a single path segment without separators or a leading dot: %q", name)
+	}
+	return nil
 }
 
 // subagentFile is the parsed shape of a subagents/*.toml in an app package.
