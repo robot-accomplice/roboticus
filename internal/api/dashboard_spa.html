@@ -7648,11 +7648,47 @@
       var head = '<div style="display:flex;align-items:baseline;gap:10px;margin-bottom:16px"><span style="font-family:var(--font-headline);font-size:1rem;font-weight:600">Providers &amp; health</span><span style="color:var(--muted);font-size:0.78rem">routes &amp; circuit breakers</span></div>';
       return head + table + info;
     },
+    _renderModelsComparison: function() {
+      var self = this;
+      var c = self._comparisonSnapshot;
+      if (!c) return '<div class="skeleton" style="height:80px;margin-bottom:1rem"></div><div class="skeleton" style="height:200px"></div>';
+      var models = c.models || [];
+      function gradeColor(g) {
+        if (!g) return 'var(--outline)';
+        var L = String(g).charAt(0);
+        return L === 'A' ? 'var(--success)' : L === 'B' ? 'var(--text)' : L === 'C' ? 'var(--muted)' : 'var(--warning)';
+      }
+      var head = '<div style="display:flex;align-items:baseline;gap:10px;margin-bottom:6px"><span style="font-family:var(--font-headline);font-size:1rem;font-weight:600">Comparison &amp; recommendations</span><span style="color:var(--muted);font-size:0.78rem">measured through-framework evidence</span></div>';
+      var warn = '<div style="font-size:0.74rem;color:var(--warning);margin-bottom:16px;display:flex;align-items:center;gap:7px"><span>⚠</span>Measured-only. Uncalibrated cold-start priors were purged — unmeasured models show no grade until exercised through the real pipeline. (Run-exercise lands next.)</div>';
+      if (models.length === 0) {
+        return head + warn + '<div class="card" style="color:var(--muted)">No measured models yet. Run a model exercise to populate the scorecard.</div>';
+      }
+      var rows = models.map(function(m) {
+        var star = m.recommended ? '<span style="color:var(--accent)">★</span> ' : '';
+        var oq = (m.avg_quality != null) ? (Math.round(m.avg_quality * 100) + '%') : '—';
+        var axisChips = (m.axes || []).map(function(a) {
+          return '<span style="font-size:0.64rem;color:var(--muted);white-space:nowrap">' + esc(a.intent) + ' <b style="font-family:var(--font-mono);color:' + gradeColor(a.grade) + '">' + esc(a.grade || '—') + '</b></span>';
+        }).join('<span style="color:var(--border-ghost);margin:0 2px">·</span>');
+        return '<div class="card" style="padding:14px 16px;margin-bottom:0.6rem">'
+          + '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">'
+          + '<span style="font-family:var(--font-mono);font-size:0.82rem">' + star + esc(m.model) + '</span>'
+          + '<span style="display:flex;gap:1.1rem;align-items:center;font-size:0.74rem;color:var(--muted)">'
+          + '<span>overall <b style="font-family:var(--font-mono);color:' + gradeColor(m.grade) + '">' + esc(m.grade || '—') + '</b></span>'
+          + '<span>quality <b style="font-family:var(--font-mono);color:var(--text)">' + oq + '</b></span>'
+          + '<span>evidence <b style="font-family:var(--font-mono);color:var(--text)">' + (m.evidence || 0) + '</b></span>'
+          + '<span>latency <b style="font-family:var(--font-mono);color:var(--text)">' + (m.avg_latency_ms || 0) + 'ms</b></span>'
+          + '</span></div>'
+          + (axisChips ? '<div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">' + axisChips + '</div>' : '')
+          + '</div>';
+      }).join('');
+      return head + warn + rows;
+    },
     renderModels: function() {
       var self = this;
       if (!self._localRuntimeSnapshot) self._wsSubscribe(['local_runtime']);
       if (!self._routingSnapshot) self._wsSubscribe(['routing']);
       if (!self._cachedModels) self._wsSubscribe(['models']);
+      if (!self._comparisonSnapshot) self._wsSubscribe(['comparison']);
       var tab = self._modelsTab || 'local';
       var d = self._localRuntimeSnapshot;
 
@@ -7684,6 +7720,8 @@
         body = self._renderModelsRouting();
       } else if (tab === 'providers') {
         body = self._renderModelsProviders();
+      } else if (tab === 'comparison') {
+        body = self._renderModelsComparison();
       } else if (tab !== 'local') {
         body = '<div class="card" style="color:var(--muted)">This tab is being built for v1.3.0.</div>';
       } else if (!d) {
@@ -14253,7 +14291,7 @@
       efficiency: ['stats', 'routing', 'recommendations', 'models', 'config'],
       recommendations: ['recommendations'],
       wallet: ['wallet', 'services', 'stats'],
-      models: ['local_runtime', 'routing', 'models', 'breakers'],
+      models: ['local_runtime', 'routing', 'models', 'breakers', 'comparison'],
       settings: ['config', 'models', 'media.devices'],
       workspace: ['workspace']
     };
@@ -14333,6 +14371,10 @@
     'local_runtime.snapshot': function(data) {
       App._localRuntimeSnapshot = data || { tiers: [] };
       if (App.page === 'models') App.navigate('models');
+    },
+    'comparison.snapshot': function(data) {
+      App._comparisonSnapshot = data || { models: [], intents: [], measured_only: true };
+      if (App.page === 'models' && (App._modelsTab || 'local') === 'comparison') App.navigate('models');
     },
     'memory.snapshot': function(data) {
       App._memorySnapshot = data || { analytics: {}, working: { entries: [] }, episodic: { entries: [] }, semantic: { entries: [] }, categories: [] };

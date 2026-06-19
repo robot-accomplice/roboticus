@@ -7,6 +7,7 @@ import (
 	"roboticus/internal/api/routes"
 	"roboticus/internal/approvalstate"
 	"roboticus/internal/breakerview"
+	"roboticus/internal/comparisonview"
 	"roboticus/internal/localruntimeview"
 	"roboticus/internal/mcpstate"
 	"roboticus/internal/mediadevices"
@@ -38,6 +39,10 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 			sidecar = state.LocalRuntimeStatus()
 		}
 		return localruntimeview.ReadLocalRuntime(context.Background(), state.Config, sidecar)
+	}
+
+	snapshots[TopicComparison] = func() any {
+		return comparisonview.ReadComparison(context.Background(), state.Store)
 	}
 
 	snapshots[TopicRoster] = func() any {

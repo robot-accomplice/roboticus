@@ -18,6 +18,7 @@ const (
 	TopicWorkspace       = "workspace"
 	TopicModels          = "models"
 	TopicLocalRuntime    = "local_runtime"
+	TopicComparison      = "comparison"
 	TopicSessions        = "sessions"
 	TopicMemory          = "memory"
 	TopicStats           = "stats"
