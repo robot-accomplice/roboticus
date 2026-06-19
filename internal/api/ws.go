@@ -279,6 +279,7 @@ const (
 	controlLocalChatHostSet      = "local_runtime.set_model"
 	controlModelSetOrder         = "models.routing.set_order"
 	controlComparisonRunExercise = "models.comparison.run_exercise"
+	controlCatalogSearch         = "models.catalog.search"
 	controlPluginInstall         = "plugin.catalog.install"
 	controlAppInstall            = "app.catalog.install"
 	controlSkillsReload          = "skills.reload"

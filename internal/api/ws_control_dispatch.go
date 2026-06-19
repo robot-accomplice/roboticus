@@ -49,6 +49,8 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleModelSetOrderControl(ctx, deps, cmd)
 	case controlComparisonRunExercise:
 		return handleComparisonRunExerciseControl(deps, cmd)
+	case controlCatalogSearch:
+		return handleCatalogSearchControl(ctx, deps, cmd)
 	case controlDBMaintenance:
 		return handleDBMaintenanceControl(ctx, deps, cmd)
 	case controlPluginInstall:

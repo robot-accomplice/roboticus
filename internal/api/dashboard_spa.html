@@ -7725,6 +7725,31 @@
       }).join('');
       return head + warn + rows;
     },
+    _renderModelsCatalog: function() {
+      var self = this;
+      var q = self._catalogQuery || '';
+      var head = '<div style="display:flex;align-items:baseline;gap:10px;margin-bottom:12px"><span style="font-family:var(--font-headline);font-size:1rem;font-weight:600">HuggingFace catalog</span><span style="color:var(--muted);font-size:0.78rem">browse &amp; install GGUF models into the bundled runtime</span></div>';
+      var searchBar = '<div style="margin-bottom:1rem;display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap"><input type="text" id="catalog-search-q" placeholder="Search HuggingFace GGUF models" value="' + esc(q) + '" style="flex:1;min-width:240px;max-width:420px;background:var(--surface);border:1px solid var(--border-ghost);border-radius:4px;color:var(--text);padding:0.5rem 0.85rem;font-size:0.84rem"><button class="btn" id="catalog-search-btn" style="font-size:0.7rem">' + uiBtnLabel('search', 'Search') + '</button></div>';
+      var sha = '<div style="font-size:0.74rem;color:var(--muted);margin-top:14px;display:flex;align-items:center;gap:7px"><span style="color:var(--accent)">ℹ</span>Every install is SHA256-verified (HF lfs.oid + commit revision) before it joins the bundled runtime — the same provenance pin as the shipped models. (Install lands next.)</div>';
+      var body;
+      if (self._catalogSearching) {
+        body = '<div class="card" style="color:var(--muted);display:flex;align-items:center;gap:8px"><span class="mini-spin"></span>Searching HuggingFace…</div>';
+      } else if (!self._catalogResults) {
+        body = '<div class="card" style="color:var(--muted)">Search HuggingFace for GGUF models to install into the bundled runtime.</div>';
+      } else if (self._catalogResults.length === 0) {
+        body = '<div class="card" style="color:var(--muted)">No GGUF models match “' + esc(q) + '”.</div>';
+      } else {
+        var headRow = '<div style="display:grid;grid-template-columns:2.4fr 0.8fr 0.8fr;gap:12px;padding:11px 18px;background:var(--surface);font-family:var(--font-headline);font-size:0.58rem;letter-spacing:0.12em;color:var(--muted);text-transform:uppercase"><span>Repository</span><span style="text-align:right">Downloads</span><span style="text-align:right">Likes</span></div>';
+        var rows = self._catalogResults.map(function(m) {
+          return '<div style="display:grid;grid-template-columns:2.4fr 0.8fr 0.8fr;gap:12px;padding:12px 18px;border-top:1px solid var(--border-ghost);align-items:center;font-size:0.8rem">'
+            + '<a href="https://huggingface.co/' + esc(m.repo) + '" target="_blank" rel="noopener" style="font-family:var(--font-mono);font-size:0.78rem;color:var(--accent);text-decoration:none">' + esc(m.repo) + '</a>'
+            + '<span style="text-align:right;color:var(--muted);font-family:var(--font-mono);font-size:0.74rem">' + formatCount(m.downloads || 0) + '</span>'
+            + '<span style="text-align:right;color:var(--muted);font-family:var(--font-mono);font-size:0.74rem">' + formatCount(m.likes || 0) + '</span></div>';
+        }).join('');
+        body = '<div class="card" style="padding:0;overflow:hidden">' + headRow + rows + '</div>';
+      }
+      return head + searchBar + body + sha;
+    },
     renderModels: function() {
       var self = this;
       if (!self._localRuntimeSnapshot) self._wsSubscribe(['local_runtime']);
@@ -7764,6 +7789,8 @@
         body = self._renderModelsProviders();
       } else if (tab === 'comparison') {
         body = self._renderModelsComparison();
+      } else if (tab === 'catalog') {
+        body = self._renderModelsCatalog();
       } else if (tab !== 'local') {
         body = '<div class="card" style="color:var(--muted)">This tab is being built for v1.3.0.</div>';
       } else if (!d) {
@@ -12111,6 +12138,21 @@
       });
       return;
     }
+    var catalogSearchBtn = e.target.closest('#catalog-search-btn');
+    if (catalogSearchBtn) {
+      var cq = document.getElementById('catalog-search-q');
+      App._catalogQuery = cq ? cq.value.trim() : '';
+      if (!App._catalogQuery) return;
+      App._catalogSearching = true; App.navigate('models');
+      App._wsControlRequest('models.catalog.search', { query: App._catalogQuery }, 30000).then(function(r) {
+        App._catalogResults = (r && r.results) || [];
+        App._catalogSearching = false; App.navigate('models');
+      }).catch(function(err) {
+        App._catalogSearching = false; App._catalogResults = []; App.navigate('models');
+        toast('HuggingFace search failed: ' + ((err && err.message) || err), 'error');
+      });
+      return;
+    }
     var exerciseBtn = e.target.closest('[data-models-exercise]');
     if (exerciseBtn) {
       var exModel = exerciseBtn.getAttribute('data-models-exercise');
@@ -13350,6 +13392,7 @@
     if (e.target.id === 'session-msg-input' && e.key === 'Enter') { if (e.shiftKey) return; e.preventDefault(); if (App._sendingMessage) return; var btn = document.getElementById('btn-send-msg'); if (btn && !btn.disabled) btn.click(); return; }
     if (e.target.id === 'model-order-add-input' && e.key === 'Enter') { e.preventDefault(); var addBtn = document.getElementById('model-order-add-btn'); if (addBtn) addBtn.click(); return; }
     if (e.target.id === 'sess-search-q' && e.key === 'Enter') { e.preventDefault(); var sessSearchBtn = document.getElementById('sess-search-btn'); if (sessSearchBtn) sessSearchBtn.click(); return; }
+    if (e.target.id === 'catalog-search-q' && e.key === 'Enter') { e.preventDefault(); var catSearchBtn = document.getElementById('catalog-search-btn'); if (catSearchBtn) catSearchBtn.click(); return; }
     if (e.target.id === 'revenue-swap-chain-add' && e.key === 'Enter') { e.preventDefault(); var addRevenueSwapChainBtn = document.getElementById('revenue-swap-chain-add-btn'); if (addRevenueSwapChainBtn) addRevenueSwapChainBtn.click(); return; }
     if (e.target.id === 'add-provider-input' && e.key === 'Enter') { e.preventDefault(); var addProviderBtn = document.getElementById('add-provider'); if (addProviderBtn) addProviderBtn.click(); return; }
     if (e.target.id === 'trusted-sender-input' && e.key === 'Enter') { e.preventDefault(); var addSenderBtn = document.getElementById('trusted-sender-add'); if (addSenderBtn) addSenderBtn.click(); return; }

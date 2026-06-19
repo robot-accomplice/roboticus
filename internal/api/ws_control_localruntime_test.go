@@ -46,6 +46,14 @@ func TestModelSetOrder_NeedsStore(t *testing.T) {
 	}
 }
 
+func TestCatalogSearch_RequiresQuery(t *testing.T) {
+	cmd := ControlCommand{Command: controlCatalogSearch, Patch: map[string]any{"request_id": "c1"}}
+	msg := handleCatalogSearchControl(context.Background(), WSHandlerDeps{}, cmd)
+	if msg.Type != "models.catalog.search.error" {
+		t.Fatalf("missing query should error, got type %q", msg.Type)
+	}
+}
+
 func TestComparisonRunExercise_RequiresModel(t *testing.T) {
 	cmd := ControlCommand{Command: controlComparisonRunExercise, Patch: map[string]any{"request_id": "r5"}}
 	msg := handleComparisonRunExerciseControl(WSHandlerDeps{}, cmd)
