@@ -7522,7 +7522,7 @@
 
         // Network & address card
         var networkBadge = '<span class="badge success" style="font-size:0.625rem;vertical-align:middle">' + esc(network) + '</span>';
-        var addrSection = '<div class="card" style="margin-bottom:1rem"><div class="card-title">Wallet ' + networkBadge + '</div><div style="font-size:0.6875rem;color:var(--muted);margin-bottom:0.5rem">Chain ID: ' + chainId + '</div><div class="card-mono" style="word-break:break-all" id="wallet-addr">' + esc(addrStr) + '</div><div style="display:flex;gap:0.5rem;margin-top:8px"><button class="btn secondary" id="copy-address" style="font-size:0.75rem;padding:0.3rem 0.75rem">Copy</button></div><p style="font-size:0.6875rem;color:var(--muted);margin-top:0.5rem">Wallet settings are immutable at runtime. Update `roboticus.toml` and restart to change address or chain.</p></div>';
+        var addrSection = '<div class="card" style="margin-bottom:1rem"><div class="card-title">Wallet ' + networkBadge + '</div><div style="font-size:0.6875rem;color:var(--muted);margin-bottom:0.5rem">Chain ID: ' + chainId + '</div><div class="card-mono" style="word-break:break-all" id="wallet-addr">' + esc(addrStr) + '</div><div style="display:flex;gap:0.5rem;margin-top:8px"><button class="btn secondary" id="copy-address" style="font-size:0.75rem;padding:0.3rem 0.75rem">Copy</button></div><p style="font-size:0.6875rem;color:var(--muted);margin-top:0.5rem">Chain, RPC, and USDC settings are editable in Settings (restart required to apply). The address is derived from the imported wallet key.</p></div>';
 
         // Token balances card
         var tokenRows = '';
@@ -7599,7 +7599,7 @@
     _buildMutableConfigPatch: function(draft) {
       var caps = this._configCapabilities || {};
       var immutable = {};
-      (caps.immutable_sections || ['server', 'a2a', 'wallet']).forEach(function(k) { immutable[k] = true; });
+      (caps.immutable_sections || ['server', 'a2a']).forEach(function(k) { immutable[k] = true; });
       var patch = {};
       Object.keys(draft || {}).forEach(function(k) {
         if (!immutable[k]) patch[k] = draft[k];
@@ -8440,7 +8440,7 @@
       return Promise.resolve(self._configSnapshot).then(function(snapshot) {
         var schemaData = snapshot.schema || {};
         var cfg = normalizeDashboardConfig(snapshot.config || {}, schemaData);
-        var caps = snapshot.capabilities || { immutable_sections: ['server', 'a2a', 'wallet'] };
+        var caps = snapshot.capabilities || { immutable_sections: ['server', 'a2a'] };
         var rawToml = mode === 'raw' ? (snapshot.raw || '') : null;
         var keystoreStatus = snapshot.keystore || {};
         // Build a lookup index: dotted path -> schema field info.

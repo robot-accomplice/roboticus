@@ -9,6 +9,43 @@ import (
 	"testing"
 )
 
+// TestApplyConfigPatch_WalletSectionPersists proves the wallet section now persists
+// through config.patch. The dashboard previously stripped `wallet` from the patch
+// (treating it as immutable), so wallet edits silently vanished; the section is now
+// sent like any other and must round-trip to disk. The dashboard always sends the
+// full section, so this also confirms sibling fields survive the shallow merge.
+func TestApplyConfigPatch_WalletSectionPersists(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	writeDefaultConfigForServiceTest(t)
+
+	patch := map[string]any{
+		"wallet": map[string]any{
+			"chain_id":             uint64(1),
+			"rpc_url":              "https://eth.example/rpc",
+			"usdc_address":         "0xUSDC",
+			"balance_poll_seconds": 30,
+		},
+	}
+	path, err := ApplyConfigPatchWithOptions(context.Background(), nil, patch, ConfigPatchOptions{ConfirmUnsafe: true})
+	if err != nil {
+		t.Fatalf("apply wallet patch: %v", err)
+	}
+	loaded, err := LoadConfigFromFile(path)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if loaded.Wallet.ChainID != 1 {
+		t.Fatalf("chain_id = %d, want 1 (wallet edit did not persist)", loaded.Wallet.ChainID)
+	}
+	if loaded.Wallet.RPCURL != "https://eth.example/rpc" {
+		t.Fatalf("rpc_url = %q, want persisted value", loaded.Wallet.RPCURL)
+	}
+	if loaded.Wallet.USDCAddress != "0xUSDC" {
+		t.Fatalf("usdc_address = %q, want persisted", loaded.Wallet.USDCAddress)
+	}
+}
+
 func TestApplyConfigPatch_UnsafeFailOpenRequiresConfirmation(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)

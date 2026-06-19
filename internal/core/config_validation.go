@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -23,6 +24,7 @@ func (c *Config) Validate() error {
 		c.validateContextBudget,
 		c.validateMemory,
 		c.validateTreasury,
+		c.validateWallet,
 		c.validateSecurityPaths,
 		c.validateRouting,
 		c.validateYield,
@@ -65,6 +67,29 @@ func (c *Config) validateServer() error {
 	}
 	if c.Server.CronMaxConcurrency < 1 || c.Server.CronMaxConcurrency > 16 {
 		return fmt.Errorf("%w: server.cron_max_concurrency must be 1-16, got %d", ErrConfig, c.Server.CronMaxConcurrency)
+	}
+	return nil
+}
+
+// validateWallet checks wallet RPC/chain settings. The dashboard config patch
+// can now write the wallet section to disk, so the RPC URL is validated to reject
+// non-RPC schemes (file://, etc.) before it is used to construct the chain client.
+func (c *Config) validateWallet() error {
+	rpc := strings.TrimSpace(c.Wallet.RPCURL)
+	if rpc == "" {
+		return nil
+	}
+	u, err := url.Parse(rpc)
+	if err != nil {
+		return fmt.Errorf("%w: wallet.rpc_url is not a valid URL: %v", ErrConfig, err)
+	}
+	switch u.Scheme {
+	case "http", "https", "ws", "wss":
+	default:
+		return fmt.Errorf("%w: wallet.rpc_url must use http(s) or ws(s), got %q", ErrConfig, u.Scheme)
+	}
+	if u.Host == "" {
+		return fmt.Errorf("%w: wallet.rpc_url must include a host", ErrConfig)
 	}
 	return nil
 }
