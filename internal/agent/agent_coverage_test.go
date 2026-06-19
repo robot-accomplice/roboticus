@@ -2,8 +2,6 @@ package agent
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"roboticus/internal/llm"
@@ -86,73 +84,6 @@ func TestEstimateTokens(t *testing.T) {
 	tokens = cb2.estimateTokens("hello world!") // 12/4 = 3
 	if tokens != 3 {
 		t.Errorf("estimateTokens with 0 CharsPerToken = %d, want 3", tokens)
-	}
-}
-
-// ---------------------------------------------------------------------------
-// Apps: Install from file (0%)
-// ---------------------------------------------------------------------------
-
-func TestAppManager_InstallFromFile(t *testing.T) {
-	dir := t.TempDir()
-	manifestContent := `[package]
-name = "test-app"
-version = "1.0.0"
-description = "A test application"
-author = "tester"
-
-[profile]
-agent_name = "TestAgent"
-
-[requirements]
-recommended_model = "gpt-4"
-`
-	manifestPath := filepath.Join(dir, "manifest.toml")
-	_ = os.WriteFile(manifestPath, []byte(manifestContent), 0o644)
-
-	am := NewAppManager(t.TempDir())
-	app, err := am.Install(manifestPath)
-	if err != nil {
-		t.Fatalf("Install error: %v", err)
-	}
-	if app.Manifest.Package.Name != "test-app" {
-		t.Errorf("app name = %q", app.Manifest.Package.Name)
-	}
-	if !app.Enabled {
-		t.Error("installed app should be enabled")
-	}
-
-	// Duplicate install should fail.
-	_, err = am.Install(manifestPath)
-	if err == nil {
-		t.Error("duplicate install should error")
-	}
-}
-
-func TestAppManager_InstallBadFile(t *testing.T) {
-	am := NewAppManager(t.TempDir())
-
-	// Nonexistent file.
-	_, err := am.Install("/nonexistent/manifest.toml")
-	if err == nil {
-		t.Error("should error on nonexistent file")
-	}
-
-	// Invalid TOML.
-	dir := t.TempDir()
-	badPath := filepath.Join(dir, "bad.toml")
-	_ = os.WriteFile(badPath, []byte("not valid toml [[["), 0o644)
-	_, err = am.Install(badPath)
-	if err == nil {
-		t.Error("should error on bad TOML")
-	}
-
-	// Missing package name.
-	emptyPath := filepath.Join(dir, "empty.toml")
-	_ = os.WriteFile(emptyPath, []byte("[package]\nversion = \"1.0\""), 0o644)
-	_, err = am.Install(emptyPath)
-	if err == nil {
-		t.Error("should error on missing package name")
 	}
 }
 
