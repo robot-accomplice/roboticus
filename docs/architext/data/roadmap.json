@@ -1189,6 +1189,22 @@
     "internal/agent/tools/local_model_advisor.go (recommend_local_model/set_local_model would source from the dynamic catalog)",
     "internal/modelbench (potential quality ranking of discovered candidates)"
    ]
+  },
+  {
+   "id": "ca5-daemon-api-godpackage-containment",
+   "title": "CA5: contain daemon + api god-packages (extract runtime loops; inject api service interfaces)",
+   "summary": "Audit CA5, deferred from v1.3.0 (justified: highest blast-radius packages, structural-debt not behavioral-defect, pre-release soak-gate risk). daemon (35 files / 13.5k LOC / 49 types) and api (44 distinct internal imports) are broad god-packages but already split by responsibility with every file <=500 LOC (no monolith). daemon is NOT wiring-only: it hosts runtime business logic (agency loop daemon_agency.go, heartbeats, pollers, standing-block, tool-pruning adapter) alongside legitimate composition-root wiring (build/phases/subsystems/adapters). Work: (a) extract the daemon runtime loops (agency, heartbeats/pollers, standing-block) into dedicated packages so the daemon trends to wiring-only; (b) introduce api service interfaces (injected deps) to contain the 44-import coupling. Sequence EARLY in the next cycle with its own behavioral-soak coverage, one self-contained extraction per change (e.g. standing-block first), never as a big-bang.",
+   "kind": "architecture",
+   "status": "planned",
+   "priority": "medium",
+   "section": "Architecture debt",
+   "dateAdded": "2026-06-19T00:00:00.000Z",
+   "evidence": [
+    "internal/daemon/daemon_agency.go (agency runtime loop, extraction candidate)",
+    "internal/daemon/daemon_heartbeats.go + pollers (runtime loops)",
+    "internal/api (44 distinct internal imports; no injected-interface seam)",
+    "audit source: docs/plans/v1.3.0-audit-findings.md CA5; assessment recorded in releases/v1-3-0.json audit-rem-architecture-moves"
+   ]
   }
  ]
 }
