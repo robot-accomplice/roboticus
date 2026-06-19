@@ -5,9 +5,9 @@
  "status": "planned",
  "posture": "on-track",
  "targetWindow": "Planning crystallized 2026-06-17 from the approved brainstorm sketch; work not yet started. Audit-first, dependency-ordered (Phase 0 open -> Phase 3 validate/close). No firm target date set.",
- "lastUpdated": "2026-06-18T00:00:00Z",
+ "lastUpdated": "2026-06-19T00:00:00Z",
  "updateSource": "Crystallized from the parked v1.3.0 brainstorm sketch (/tmp/v1.3.0-sketch.md) after v1.2.0 shipped; operator-approved scope 2026-06-17. No theme: chunky-and-complete, selected by priority + readiness.",
- "summary": "Feature-tier release (minor, not a patch): promote the v1.2.0 bundled llama.cpp sidecar from embeddings-only to a first-class local LLM host, and stand up a dedicated Models page (model config decomposed out of monolithic Settings, local-host management UI, HuggingFace discover/compat/download/SHA-pin/install/activate flow, BYO-GGUF-URL path) that manages embedded AND external local backends as first-class peers (additive: external llama.cpp/Ollama support is NOT removed). Alongside: an intelligent parallel compaction engine (wheat/chaff off the critical path -> persistence + runtime context reduction), the long-planned execution-grounded real coding benchmark, a post-v1.2.0 wholesale benchmark re-run (now also exercising the local-host route), per-use-case model recommendations turning benchmark scores into a decision (up to 3 local + 3 cloud for coding/general-assistant/chatbot, deterministic over quant/qual/latency, additive and routing-neutral), a fresh cycle-opening triple-lens code audit, soak infrastructure (orchestration harness + gate-on-resolution + the answer-fidelity correct-answer-survival inverse-soak), two contained correctness fixes (per-turn retry-cost ceiling, verifier evidence recovery on TOTOF-collapse), and a full-scale product-knowledge pack refresh (all versions, source-backed, current). Also folds in the Mechanic: a framework-native, deterministic maintenance/repair subsystem (modeled on RunHygiene, no LLM/no authority negotiation, idempotent) that supersedes the subagent-delegation framing and generalizes self-heal across DATABASE (5 hygiene coverage gaps + 3 recurring sources, with source fixes), WORKSPACE, CONFIGURATION, PLUGINS, SKILLS, and SECURITY (sensitive domains report-and-propose only); per the v1.3.0+ charter the tail domains may extend past v1.3.0.",
+ "summary": "Feature-tier release (minor, not a patch): promote the v1.2.0 bundled llama.cpp sidecar from embeddings-only to a first-class local LLM host, and stand up a dedicated Models page (model config decomposed out of monolithic Settings, local-host management UI, HuggingFace discover/compat/download/SHA-pin/install/activate flow, BYO-GGUF-URL path) that manages embedded AND external local backends as first-class peers (additive: external llama.cpp/Ollama support is NOT removed). Alongside: a whole-UI dashboard remediation + redesign from the approved design handoff (P0 correctness, A1-A6 primitives, Models/Settings/Observability redesigns, command palette, polish), an intelligent parallel compaction engine (wheat/chaff off the critical path -> persistence + runtime context reduction), the long-planned execution-grounded real coding benchmark, a post-v1.2.0 wholesale benchmark re-run (now also exercising the local-host route), per-use-case model recommendations turning benchmark scores into a decision (up to 3 local + 3 cloud for coding/general-assistant/chatbot, deterministic over quant/qual/latency, additive and routing-neutral), a fresh cycle-opening triple-lens code audit, soak infrastructure (orchestration harness + gate-on-resolution + the answer-fidelity correct-answer-survival inverse-soak), two contained correctness fixes (per-turn retry-cost ceiling, verifier evidence recovery on TOTOF-collapse), and a full-scale product-knowledge pack refresh (all versions, source-backed, current). Also folds in the Mechanic: a framework-native, deterministic maintenance/repair subsystem (modeled on RunHygiene, no LLM/no authority negotiation, idempotent) that supersedes the subagent-delegation framing and generalizes self-heal across DATABASE (5 hygiene coverage gaps + 3 recurring sources, with source fixes), WORKSPACE, CONFIGURATION, PLUGINS, SKILLS, and SECURITY (sensitive domains report-and-propose only); per the v1.3.0+ charter the tail domains may extend past v1.3.0.",
  "scope": {
   "required": [
    {
@@ -419,6 +419,24 @@
      "scripts/run-local-sidecar-soak.sh",
      "justfile (local-sidecar-soak target)",
      "VERIFIED PASS 2026-06-19: turns seen=5/5 ok(bundled-chat)=5 failed=0 non-local-route=0; embedder binds=1 fallbacks=0; no collapse."
+    ]
+   },
+   {
+    "id": "dashboard-ui-remediation-redesign-v130",
+    "title": "Whole-UI dashboard remediation + redesign (design handoff: P0 fixes, A1-A6 primitives, Models/Settings/Observability redesigns, command palette, polish)",
+    "kind": "feature",
+    "status": "in-progress",
+    "summary": "Implements the operator-approved claude.ai/design handoff (REMEDIATION-BRIEF.md + Design Language.dc.html) to the letter -- any divergence from the design requires operator approval. Whole-dashboard remediation in brief-priority order: P0 correctness (A5 empty/loading states, B1 status source-of-truth, B2 hints), A1-A4/A6 cross-cutting primitives (one status primitive, shared formatters, one table shell, detail-disclosure consistency, accessibility floor), then the C1 Models / C2 Settings / C3 Observability redesigns (live heroes recreated, not static frames), D1-D2 (overview/wallet), E1 command palette, and B3 + D3-D5 polish. Folds the Models page (see models-management-page) design into C1. SCOPE RULING (operator 2026-06-19): ALL of it ships in v1.3.0, no deferrals.",
+    "source": "roadmap",
+    "priority": "high",
+    "workstreamId": "v130-dashboard-redesign",
+    "dependsOn": [],
+    "evidence": [
+     "design handoff: REMEDIATION-BRIEF.md + Design Language.dc.html (claude.ai/design; working artifacts under /tmp/ai-ux-redesign-v2, uncommitted per no-ephemeral-docs)",
+     "internal/api/dashboard_spa.html",
+     "DONE 2026-06-19 (P0 + primitives phase, branch c/v1.3.0-kickoff): D0 design tokens (988df984); A5 -- Error Rate no longer reports 100% on idle + Cache Hit shows em-dash on no activity (9630b0d2, 81a2ad09); B2 hints moved to an in-flow slot, not a fixed toast (1dd99279); B1 health source-of-truth -- unknown=neutral (not error), badge relabeled 'All data sources loaded' (afc40fc9); A2 shared formatters formatTime/formatRelative/truncateHash/formatMoney/formatCount + canonical timestamps, unit-tested (14 cases) + applied to Overview KPIs (b56b8ab1, 2f94494d); A1 one status primitive -- pulse=live heartbeat (operator-corrected from an over-applied 'no pulse on connected'), neutral hollow-circle state added, status carried by glyph+label not color alone (be95f376, 50cced94); A3 table shell -- sticky headers (th sticky) + pagination already present, Sessions search added + clone-verified interactive end-to-end (f37f5dc1); A6 accessibility floor -- all 10 --outline uses audited, sidebar footer raised to 12px (d2031bfc). Verified on an isolated clone (never prod) via a fast standalone JS-validity loop + a live interactive cluster check.",
+     "WOVEN INTO THE REDESIGNS (not applied to soon-replaced markup, to avoid wasted edits/conflicts): A2 truncateHash on addresses -> C2 Settings / C3 Observability / D2 Wallet; A3 unbounded dumps (Request Log, Model Selection Log, Wallet transactions) -> C3 / D2; A4 detail-disclosure consistency (inline expand vs right drawer vs fixed rail) -> C1-C3.",
+     "REMAINING: C1 Models (folds models-management-page) -> C2 Settings -> C3 Observability (the live-hero redesigns, each driving its prototype's live behavior), then D1-D2, E1 command palette, B3 + D3-D5 polish."
     ]
    }
   ],
@@ -839,6 +857,19 @@
   "outOfScope": []
  },
  "workstreams": [
+  {
+   "id": "v130-dashboard-redesign",
+   "name": "Whole-UI dashboard remediation + redesign (design handoff)",
+   "owner": "maintainer",
+   "status": "in-progress",
+   "posture": "on-track",
+   "summary": "P0 correctness + A1-A6 cross-cutting primitives done + clone-verified; the C1-C3 live-hero redesigns + D1-D2 + E1 command palette + B3/D3-D5 polish remain.",
+   "progress": 30,
+   "itemIds": [
+    "dashboard-ui-remediation-redesign-v130"
+   ],
+   "evidence": []
+  },
   {
    "id": "v130-triple-lens-audit",
    "name": "Cycle-opening triple-lens audit + remediation",
