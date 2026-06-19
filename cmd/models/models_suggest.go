@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/db"
 	"roboticus/internal/llm"
 	"roboticus/internal/modelbench"
 	"sort"
@@ -260,15 +259,11 @@ var modelsResetCmd = &cobra.Command{
 	Short: "Reset persisted exercise scorecard evidence for a model (or all models)",
 	Args:  cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		cfg, err := cmdutil.LoadConfig()
+		store, closeStore, err := cmdutil.OpenStore()
 		if err != nil {
 			return err
 		}
-		store, err := db.Open(cfg.Database.Path)
-		if err != nil {
-			return err
-		}
-		defer func() { _ = store.Close() }()
+		defer closeStore()
 
 		model := ""
 		if len(args) > 0 {
@@ -300,18 +295,14 @@ Examples:
  roboticus models rescore --run-id <run_id>`,
 	Args: cobra.ArbitraryArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		cfg, err := cmdutil.LoadConfig()
-		if err != nil {
-			return err
-		}
 		runID, _ := cmd.Flags().GetString("run-id")
 		dryRun, _ := cmd.Flags().GetBool("dry-run")
 
-		store, err := db.Open(cfg.Database.Path)
+		store, closeStore, err := cmdutil.OpenStore()
 		if err != nil {
 			return err
 		}
-		defer func() { _ = store.Close() }()
+		defer closeStore()
 
 		result, err := modelbench.RescoreExerciseResults(cmd.Context(), store, modelbench.RescoreRequest{
 			Models: args,

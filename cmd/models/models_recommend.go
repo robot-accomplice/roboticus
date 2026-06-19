@@ -4,7 +4,6 @@ package models
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -58,20 +57,14 @@ func recommendScorecardEntries(ctx context.Context, cfg core.Config) ([]db.Exerc
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if strings.TrimSpace(cfg.Database.Path) == "" {
+	store, closeStore, err := cmdutil.OpenStoreFromConfig(cfg, false)
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	if store == nil {
 		return nil, nil
 	}
-	if _, err := os.Stat(cfg.Database.Path); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
-		}
-		return nil, fmt.Errorf("read model scorecard database: %w", err)
-	}
-	store, err := db.Open(cfg.Database.Path)
-	if err != nil {
-		return nil, fmt.Errorf("open model scorecard database: %w", err)
-	}
-	defer func() { _ = store.Close() }()
 	return db.ExerciseScorecard(ctx, store), nil
 }
 

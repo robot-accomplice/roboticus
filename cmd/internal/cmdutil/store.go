@@ -41,6 +41,14 @@ func openResolved(cfg core.Config, required bool) (*db.Store, func(), error) {
 	return store, func() { _ = store.Close() }, nil
 }
 
+// OpenStoreFromConfig opens the state store from an ALREADY-loaded config — for
+// internal helpers that receive cfg as a parameter and must honor that exact cfg
+// rather than re-loading it. required selects error-on-missing (with default-path
+// fallback) vs nil-on-absent. The returned close func is always safe to call.
+func OpenStoreFromConfig(cfg core.Config, required bool) (*db.Store, func(), error) {
+	return openResolved(cfg, required)
+}
+
 // OpenStore opens the configured state database for commands that REQUIRE it.
 // The path is resolved from config, falling back to the default when unset, and
 // a missing database is a clean error rather than a silently-created empty file.

@@ -116,11 +116,11 @@ scored latency averages. Cloud models skip warm-up.`,
 		}
 		config := exerciseConfigMap(cfg)
 		exerciseCfg := &cfg
-		store, err := db.Open(cfg.Database.Path)
+		store, closeStore, err := cmdutil.OpenRuntimeStore(&cfg)
 		if err != nil {
-			return fmt.Errorf("open exercise store: %w", err)
+			return err
 		}
-		defer func() { _ = store.Close() }()
+		defer closeStore()
 
 		plans, err := resolveExercisePlan(cmd.Context(), cfg, store, args, newOnly, intentFilter, promptFilter)
 		if err != nil {
