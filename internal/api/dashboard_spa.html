@@ -4802,7 +4802,7 @@
               ? '<span class="badge success" style="font-size:0.62rem;padding:0.08rem 0.35rem">installed</span>'
               : '';
             return '<label data-catalog-row="1" data-catalog-search="' + esc(searchText) + '" style="display:flex;align-items:flex-start;gap:0.6rem;padding:0.6rem 0.65rem;border:1px solid var(--border-soft);border-radius:6px;background:rgba(255,255,255,0.01)">'
-              + '<input type="checkbox" class="cat-skill-check" value="' + esc(name) + '"' + (isInstalled ? ' checked' : '') + ' data-installed="' + (isInstalled ? '1' : '0') + ' data-content="' + esc(item.content || item.source_content || '') + '">'
+              + '<input type="checkbox" class="cat-skill-check" value="' + esc(name) + '"' + (isInstalled ? ' checked' : '') + ' data-installed="' + (isInstalled ? '1' : '0') + '" data-content="' + esc(item.content || item.source_content || '') + '">'
               + '<div style="min-width:0;flex:1">'
               + '<div style="display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap">'
               + '<span style="font-family:var(--font-mono);font-size:0.82rem;color:var(--text)">' + esc(name) + '</span>'
@@ -10639,9 +10639,7 @@
       return;
     }
     if (e.target.closest('#routing-profile-reset')) {
-      App._routingProfileDraft = normalizeRoutingProfile(App._routingProfileDefaults
-        ? { correctness: App._routingProfileDefaults.correctness, cost: App._routingProfileDefaults.cost, speed: App._routingProfileDefaults.speed }
-        : { correctness: 0.0, cost: 0.0, speed: 0.0 });
+      App._routingProfileDraft = normalizeRoutingProfile(App._routingProfileDefaults || {});
       App.navigate('efficiency');
       return;
     }
@@ -10654,7 +10652,7 @@
       configPatch.models.routing.profile = {};
       ROUTING_KEYS.forEach(function(k) { configPatch.models.routing.profile[k] = round2(draft[k] || 0); });
       App._wsControlRequest('config.patch', configPatch, 30000).then(function(resp) {
-        App._routingProfileDefaults = normalizeRoutingProfile(App._routingProfileDraft || App._routingProfileDefaults || { correctness: 0, cost: 0, speed: 0 });
+        App._routingProfileDefaults = normalizeRoutingProfile(App._routingProfileDraft || App._routingProfileDefaults || {});
         App._routingProfileDraft = normalizeRoutingProfile(App._routingProfileDefaults);
         App._routingProfilePersistedAt = new Date().toISOString();
         App._routingProfilePersisted = !!(resp && resp.persisted);
@@ -11713,8 +11711,10 @@
     var metricsTabBtn = e.target.closest('[data-metrics-tab]');
     if (metricsTabBtn) { App._metricsTab = metricsTabBtn.getAttribute('data-metrics-tab') || 'overview'; App.navigate('metrics'); return; }
 
-    // Pipeline Traces: turn row click — toggle waterfall
-    var traceRow = e.target.closest('.traces-turn-row');
+    // Pipeline Traces: turn row click — toggle waterfall.
+    // A copy-id button lives inside the row; let its click fall through to the
+    // dedicated copy-id branch below instead of being captured as a row toggle.
+    var traceRow = e.target.closest('.copy-id-btn') ? null : e.target.closest('.traces-turn-row');
     if (traceRow) {
       hideRcaFloatingTooltip();
       var tId = traceRow.getAttribute('data-turn-id');
