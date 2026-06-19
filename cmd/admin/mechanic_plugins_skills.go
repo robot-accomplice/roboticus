@@ -8,8 +8,6 @@ import (
 	"github.com/spf13/viper"
 
 	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/core"
-	"roboticus/internal/db"
 	"roboticus/internal/mechanic"
 )
 
@@ -36,19 +34,11 @@ func newMechanicPluginsSkillsCmd() *cobra.Command {
 }
 
 func runMechanicPluginsSkills() error {
-	cfg, err := cmdutil.LoadConfig()
+	store, cfg, closeStore, err := cmdutil.OpenStoreWithConfig()
 	if err != nil {
 		return err
 	}
-	dbPath := cfg.Database.Path
-	if dbPath == "" {
-		dbPath = core.DefaultConfig().Database.Path
-	}
-	store, err := db.Open(dbPath)
-	if err != nil {
-		return fmt.Errorf("failed to open database: %w", err)
-	}
-	defer func() { _ = store.Close() }()
+	defer closeStore()
 
 	jsonOut := viper.GetBool("json")
 	ctx := context.Background()

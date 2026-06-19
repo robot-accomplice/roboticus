@@ -13,7 +13,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"roboticus/internal/core"
-	"roboticus/internal/db"
 )
 
 var migrateCmd = &cobra.Command{
@@ -39,15 +38,12 @@ func runMigrate(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	if err := cmdutil.EnsureParentDir(cfg.Database.Path); err != nil {
-		return fmt.Errorf("failed to create database directory: %w", err)
-	}
-
-	store, err := db.Open(cfg.Database.Path)
+	// Opening runs migrations as a side effect; the store is not otherwise used.
+	_, closeStore, err := cmdutil.OpenRuntimeStore(&cfg)
 	if err != nil {
-		return fmt.Errorf("failed to open database: %w", err)
+		return err
 	}
-	defer func() { _ = store.Close() }()
+	defer closeStore()
 
 	log.Info().Str("path", cfg.Database.Path).Msg("migrations complete")
 	return nil
