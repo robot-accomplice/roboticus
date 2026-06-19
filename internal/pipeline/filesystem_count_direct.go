@@ -145,7 +145,7 @@ func (p *Pipeline) stageFilesystemCountDirect(ctx context.Context, pc *pipelineC
 	if !req.countOnly {
 		content = fmt.Sprintf("%d markdown files found under %s using recursive runtime filesystem enumeration with pattern **/*.md.", count, resolved)
 	}
-	return p.guardOutcome(pc.cfg, pc.session, &Outcome{
+	return p.guardOutcome(pc, &Outcome{
 		SessionID: pc.session.ID,
 		MessageID: pc.msgID,
 		TurnID:    pc.turnID,

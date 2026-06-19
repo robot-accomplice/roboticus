@@ -137,7 +137,7 @@ func (p *Pipeline) finishDirectFilesystemListing(ctx context.Context, pc *pipeli
 	p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
 	p.storeTurnDiagnostics(ctx, pc.dr)
 	p.tasks.Complete(pc.taskID)
-	return p.guardOutcome(pc.cfg, pc.session, &Outcome{
+	return p.guardOutcome(pc, &Outcome{
 		SessionID: pc.session.ID,
 		MessageID: pc.msgID,
 		TurnID:    pc.turnID,

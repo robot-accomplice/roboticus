@@ -79,7 +79,7 @@ func (p *Pipeline) stageToolActionDirect(ctx context.Context, pc *pipelineContex
 	p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
 	p.storeTurnDiagnostics(ctx, pc.dr)
 	p.tasks.Complete(pc.taskID)
-	return p.guardOutcome(pc.cfg, pc.session, &Outcome{
+	return p.guardOutcome(pc, &Outcome{
 		SessionID: pc.session.ID,
 		MessageID: pc.msgID,
 		TurnID:    pc.turnID,

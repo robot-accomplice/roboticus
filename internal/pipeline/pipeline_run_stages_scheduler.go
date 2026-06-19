@@ -31,7 +31,7 @@ func (p *Pipeline) stageDelegation(ctx context.Context, pc *pipelineContext) (*O
 				// before runDirectStages/finalizeStandardResponse — so it must
 				// persist + guard + instrument here, or a correct delegated answer
 				// is dropped from durable history (audit Group A/E, 2026-06-17).
-				out := p.guardOutcome(pc.cfg, pc.session, &Outcome{
+				out := p.guardOutcome(pc, &Outcome{
 					SessionID:  pc.session.ID,
 					MessageID:  pc.msgID,
 					Content:    delegOutcome.Content,
@@ -108,7 +108,7 @@ func (p *Pipeline) stageSkillFirst(ctx context.Context, pc *pipelineContext) (*O
 	p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
 	p.storeTurnDiagnostics(ctx, pc.dr)
 	p.tasks.Complete(pc.taskID)
-	return p.guardOutcome(pc.cfg, pc.session, dispatch.Outcome), nil
+	return p.guardOutcome(pc, dispatch.Outcome), nil
 }
 
 // ── Stage 11: Shortcut dispatch ────────────────────────────────────────
@@ -130,7 +130,7 @@ func (p *Pipeline) stageShortcut(ctx context.Context, pc *pipelineContext) (*Out
 			p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
 			p.storeTurnDiagnostics(ctx, pc.dr)
 			p.tasks.Complete(pc.taskID)
-			return p.guardOutcome(pc.cfg, pc.session, result), nil
+			return p.guardOutcome(pc, result), nil
 		}
 	}
 	pc.tr.EndSpan("skipped")
@@ -185,7 +185,7 @@ func (p *Pipeline) stageSchedulerDirectMutation(ctx context.Context, pc *pipelin
 			p.storeTurnDiagnostics(ctx, pc.dr)
 			p.tasks.Complete(pc.taskID)
 			blocked := fmt.Sprintf("I couldn't schedule `%s` — it produces output but has no delivery channel, so its report would be silently dropped. Tell me which channel and recipient to deliver it to and I'll set it up.", intent.Name)
-			return p.guardOutcome(pc.cfg, pc.session, &Outcome{
+			return p.guardOutcome(pc, &Outcome{
 				SessionID: pc.session.ID,
 				MessageID: pc.msgID,
 				TurnID:    pc.turnID,
@@ -219,7 +219,7 @@ func (p *Pipeline) stageSchedulerDirectMutation(ctx context.Context, pc *pipelin
 	p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
 	p.storeTurnDiagnostics(ctx, pc.dr)
 	p.tasks.Complete(pc.taskID)
-	return p.guardOutcome(pc.cfg, pc.session, &Outcome{
+	return p.guardOutcome(pc, &Outcome{
 		SessionID: pc.session.ID,
 		MessageID: pc.msgID,
 		TurnID:    pc.turnID,
@@ -306,7 +306,7 @@ func (p *Pipeline) runDirectSchedulerInventory(ctx context.Context, pc *pipeline
 	p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
 	p.storeTurnDiagnostics(ctx, pc.dr)
 	p.tasks.Complete(pc.taskID)
-	return p.guardOutcome(pc.cfg, pc.session, &Outcome{
+	return p.guardOutcome(pc, &Outcome{
 		SessionID: pc.session.ID,
 		MessageID: pc.msgID,
 		TurnID:    pc.turnID,
