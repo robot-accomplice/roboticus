@@ -45,3 +45,20 @@ func TestModelSetOrder_NeedsStore(t *testing.T) {
 		t.Fatalf("nil store should fail closed, got type %q", msg.Type)
 	}
 }
+
+func TestComparisonRunExercise_RequiresModel(t *testing.T) {
+	cmd := ControlCommand{Command: controlComparisonRunExercise, Patch: map[string]any{"request_id": "r5"}}
+	msg := handleComparisonRunExerciseControl(WSHandlerDeps{}, cmd)
+	if msg.Type != "models.comparison.run_exercise.error" {
+		t.Fatalf("missing model should error, got type %q", msg.Type)
+	}
+}
+
+func TestComparisonRunExercise_NeedsRunner(t *testing.T) {
+	// A model is given but no pipeline/store -> must fail closed before spawning a run.
+	cmd := ControlCommand{Command: controlComparisonRunExercise, Patch: map[string]any{"model": "deepseek/deepseek-v4-pro", "request_id": "r6"}}
+	msg := handleComparisonRunExerciseControl(WSHandlerDeps{}, cmd)
+	if msg.Type != "models.comparison.run_exercise.error" {
+		t.Fatalf("nil runner should fail closed, got type %q", msg.Type)
+	}
+}

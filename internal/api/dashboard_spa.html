@@ -111,6 +111,8 @@
     .status-dot.neutral { background: transparent; border: 1.5px solid var(--outline); animation: none; }
     .status-dot.live { animation: statusPulse 1.6s ease-in-out infinite; }
     @keyframes statusPulse { 0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(125,233,255,0.4); } 50% { opacity: 0.7; box-shadow: 0 0 8px 2px rgba(125,233,255,0.3); } }
+    @keyframes spin { to { transform: rotate(360deg); } }
+    .mini-spin { display: inline-block; width: 11px; height: 11px; border: 2px solid var(--accent); border-top-color: transparent; border-radius: 50%; animation: spin 0.7s linear infinite; vertical-align: middle; }
     .sidebar-nav { flex: 1; overflow-y: auto; padding: 0.75rem 0; }
     .sidebar-nav a { display: flex; align-items: center; gap: 0.75rem; padding: 0.75rem 1.5rem; color: rgba(222, 229, 255, 0.4); text-decoration: none; font-family: var(--font-headline); font-size: 0.6875rem; font-weight: 500; text-transform: uppercase; letter-spacing: 0.15em; transition: color 0.2s, background 0.2s; cursor: pointer; white-space: nowrap; overflow: hidden; }
     .sidebar.collapsed .sidebar-nav a { justify-content: center; padding: 0.5rem 0; }
@@ -7687,6 +7689,8 @@
       var c = self._comparisonSnapshot;
       if (!c) return '<div class="skeleton" style="height:80px;margin-bottom:1rem"></div><div class="skeleton" style="height:200px"></div>';
       var models = c.models || [];
+      var running = {};
+      (c.running || []).forEach(function(m) { running[m] = true; });
       function gradeColor(g) {
         if (!g) return 'var(--outline)';
         var L = String(g).charAt(0);
@@ -7700,6 +7704,9 @@
       var rows = models.map(function(m) {
         var star = m.recommended ? '<span style="color:var(--accent)">★</span> ' : '';
         var oq = (m.avg_quality != null) ? (Math.round(m.avg_quality * 100) + '%') : '—';
+        var action = running[m.model]
+          ? '<span style="display:inline-flex;align-items:center;gap:6px;color:var(--accent);font-size:0.7rem"><span class="mini-spin"></span>exercising…</span>'
+          : '<button class="model-order-btn" data-models-exercise="' + esc(m.model) + '" style="font-size:0.55rem;text-transform:uppercase;letter-spacing:0.05em">Exercise</button>';
         var axisChips = (m.axes || []).map(function(a) {
           return '<span style="font-size:0.64rem;color:var(--muted);white-space:nowrap">' + esc(a.intent) + ' <b style="font-family:var(--font-mono);color:' + gradeColor(a.grade) + '">' + esc(a.grade || '—') + '</b></span>';
         }).join('<span style="color:var(--border-ghost);margin:0 2px">·</span>');
@@ -7711,6 +7718,7 @@
           + '<span>quality <b style="font-family:var(--font-mono);color:var(--text)">' + oq + '</b></span>'
           + '<span>evidence <b style="font-family:var(--font-mono);color:var(--text)">' + (m.evidence || 0) + '</b></span>'
           + '<span>latency <b style="font-family:var(--font-mono);color:var(--text)">' + (m.avg_latency_ms || 0) + 'ms</b></span>'
+          + action
           + '</span></div>'
           + (axisChips ? '<div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">' + axisChips + '</div>' : '')
           + '</div>';
@@ -12100,6 +12108,22 @@
       }).catch(function(err) {
         toast('Reset failed: ' + ((err && err.message) || err), 'error');
         breakerResetBtn.disabled = false;
+      });
+      return;
+    }
+    var exerciseBtn = e.target.closest('[data-models-exercise]');
+    if (exerciseBtn) {
+      var exModel = exerciseBtn.getAttribute('data-models-exercise');
+      requestDashboardConfirmation(
+        'Exercising "' + exModel + '" runs the full benchmark matrix through the real pipeline.\n\nThis is host-disruptive and incurs real inference cost — quiesce other heavy work first. It runs in the background; grades update when it finishes.',
+        { title: 'Run model exercise', confirmLabel: 'Run exercise' }
+      ).then(function(ok) {
+        if (!ok) return;
+        App._wsControlRequest('models.comparison.run_exercise', { model: exModel }, 30000).then(function() {
+          toast('Exercise started for ' + exModel + ' — grades update when it finishes', 'success');
+        }).catch(function(err) {
+          toast('Exercise failed to start: ' + ((err && err.message) || err), 'error');
+        });
       });
       return;
     }

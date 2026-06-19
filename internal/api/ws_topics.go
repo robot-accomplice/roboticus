@@ -42,7 +42,9 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 	}
 
 	snapshots[TopicComparison] = func() any {
-		return comparisonview.ReadComparison(context.Background(), state.Store)
+		snap := comparisonview.ReadComparison(context.Background(), state.Store)
+		snap["running"] = exerciseRuns.list()
+		return snap
 	}
 
 	snapshots[TopicRoster] = func() any {
