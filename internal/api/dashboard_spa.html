@@ -4604,6 +4604,14 @@
         var archivedSessions = sessions.filter(function(s) { return s.status === 'archived'; });
         var displaySessions = showArchived ? sessions : activeSessions;
 
+        // A3: search across topic/agent/id/status, then paginate the matches.
+        var sessQuery = (self._sessionsQuery || '').toLowerCase().trim();
+        if (sessQuery) {
+          displaySessions = displaySessions.filter(function(s) {
+            return ((s.nickname || '') + ' ' + (s.agent_id || '') + ' ' + (s.id || '') + ' ' + (s.status || '')).toLowerCase().indexOf(sessQuery) > -1;
+          });
+        }
+
         var PAGE_SIZE = 25;
         var page = self._sessionsPage || 0;
         var totalPages = Math.ceil(displaySessions.length / PAGE_SIZE) || 1;
@@ -4632,7 +4640,9 @@
         var archiveToggle = archivedSessions.length > 0
           ? '<button class="btn secondary" id="toggle-archived" style="font-size:0.7rem;padding:0.25rem 0.6rem">' + (showArchived ? 'Hide archived (' + archivedSessions.length + ')' : 'Show archived (' + archivedSessions.length + ')') + '</button>'
           : '';
-        return sessionTabs + '<div style="display:flex;gap:0.75rem;align-items:center"><button class="btn" id="btn-new-session">' + uiBtnLabel('plus', 'New session') + '</button><span style="font-size:0.8125rem;color:var(--muted)">' + activeSessions.length + ' active</span>' + archiveToggle + '</div><div class="table-wrap" style="margin-top:1rem;max-height:calc(100vh - 56px - 8rem);overflow-y:auto"><table><thead><tr><th>Topic</th><th>Agent</th><th>Status</th><th>Created</th><th>Updated</th><th>Action</th></tr></thead><tbody>' + rows + '</tbody></table></div>' + pager + emptyHint;
+        var sessSearchBar = '<div style="margin-top:1rem;display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap"><input type="text" id="sess-search-q" placeholder="Search sessions…" value="' + esc(self._sessionsQuery || '') + '" style="padding:0.4rem 0.75rem;background:var(--surface);border:1px solid var(--border);border-radius:4px;color:var(--text);width:100%;max-width:320px;font-family:var(--font);font-size:0.8125rem"><button class="btn secondary" id="sess-search-btn" style="font-size:0.75rem;padding:0.3rem 0.7rem">' + uiBtnLabel('search', 'Search') + '</button>' + (sessQuery ? '<button class="btn secondary" id="sess-search-clear" style="font-size:0.75rem;padding:0.3rem 0.7rem">Clear</button><span style="font-size:0.75rem;color:var(--muted)">' + displaySessions.length + ' match' + (displaySessions.length === 1 ? '' : 'es') + '</span>' : '') + '</div>';
+        var searchEmptyHint = (sessQuery && displaySessions.length === 0) ? '<div class="card" style="margin-top:1rem;color:var(--muted)">No sessions match “' + esc(self._sessionsQuery || '') + '”.</div>' : '';
+        return sessionTabs + '<div style="display:flex;gap:0.75rem;align-items:center"><button class="btn" id="btn-new-session">' + uiBtnLabel('plus', 'New session') + '</button><span style="font-size:0.8125rem;color:var(--muted)">' + activeSessions.length + ' active</span>' + archiveToggle + '</div>' + sessSearchBar + '<div class="table-wrap" style="margin-top:0.75rem;max-height:calc(100vh - 56px - 11rem);overflow-y:auto"><table><thead><tr><th>Topic</th><th>Agent</th><th>Status</th><th>Created</th><th>Updated</th><th>Action</th></tr></thead><tbody>' + rows + '</tbody></table></div>' + pager + (searchEmptyHint || emptyHint);
       });
     },
 
@@ -10868,6 +10878,8 @@
     }
     if (e.target.closest('#sess-prev')) { App._sessionsPage = Math.max(0, (App._sessionsPage || 0) - 1); App.navigate('sessions'); return; }
     if (e.target.closest('#sess-next')) { App._sessionsPage = (App._sessionsPage || 0) + 1; App.navigate('sessions'); return; }
+    if (e.target.closest('#sess-search-btn')) { var sq = document.getElementById('sess-search-q'); App._sessionsQuery = sq ? sq.value : ''; App._sessionsPage = 0; App.navigate('sessions'); return; }
+    if (e.target.closest('#sess-search-clear')) { App._sessionsQuery = ''; App._sessionsPage = 0; App.navigate('sessions'); return; }
     if (e.target.closest('#toggle-archived')) { App._showArchivedSessions = !App._showArchivedSessions; App._sessionsPage = 0; App.navigate('sessions'); return; }
     if (e.target.closest('#mem-prev')) { App._memoryPage = Math.max(0, (App._memoryPage || 0) - 1); App.navigate('memory'); return; }
     if (e.target.closest('#mem-next')) { App._memoryPage = (App._memoryPage || 0) + 1; App.navigate('memory'); return; }
@@ -13027,6 +13039,7 @@
   if (content) content.addEventListener('keydown', function(e) {
     if (e.target.id === 'session-msg-input' && e.key === 'Enter') { if (e.shiftKey) return; e.preventDefault(); if (App._sendingMessage) return; var btn = document.getElementById('btn-send-msg'); if (btn && !btn.disabled) btn.click(); return; }
     if (e.target.id === 'model-order-add-input' && e.key === 'Enter') { e.preventDefault(); var addBtn = document.getElementById('model-order-add-btn'); if (addBtn) addBtn.click(); return; }
+    if (e.target.id === 'sess-search-q' && e.key === 'Enter') { e.preventDefault(); var sessSearchBtn = document.getElementById('sess-search-btn'); if (sessSearchBtn) sessSearchBtn.click(); return; }
     if (e.target.id === 'revenue-swap-chain-add' && e.key === 'Enter') { e.preventDefault(); var addRevenueSwapChainBtn = document.getElementById('revenue-swap-chain-add-btn'); if (addRevenueSwapChainBtn) addRevenueSwapChainBtn.click(); return; }
     if (e.target.id === 'add-provider-input' && e.key === 'Enter') { e.preventDefault(); var addProviderBtn = document.getElementById('add-provider'); if (addProviderBtn) addProviderBtn.click(); return; }
     if (e.target.id === 'trusted-sender-input' && e.key === 'Enter') { e.preventDefault(); var addSenderBtn = document.getElementById('trusted-sender-add'); if (addSenderBtn) addSenderBtn.click(); return; }
