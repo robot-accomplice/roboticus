@@ -4301,7 +4301,14 @@
         if (TS.requestLatency.length === 0) TS.requestLatency = repeatedSeries(buckets, 0);
         if (TS.sessionsPerHour.length === 0) TS.sessionsPerHour = repeatedSeries(buckets, sessionCount);
         if (TS.cronSuccess.length === 0) TS.cronSuccess = repeatedSeries(buckets, cronSuccessVal);
-        TS.errorRate = TS.cronSuccess.map(function(v) { return Math.max(0, 1 - v); });
+        // Error Rate reflects real inference activity (errors / requests), not cron
+        // success. With no requests it is unknown — rendered "—", never a computed
+        // 100% that implies a healthy idle system is failing (remediation A5).
+        var totalRequests = costs.length;
+        var totalInferenceErrors = costs.filter(function(c) { return c.error; }).length;
+        var hasErrReq = totalRequests > 0;
+        var errRateVal = hasErrReq ? totalInferenceErrors / totalRequests : 0;
+        TS.errorRate = repeatedSeries(buckets, errRateVal);
         pushFleetSnapshot(agents, agentActivity);
         TS.agentLoadByAgent = {};
         var agentCount = agents.length;
@@ -4343,9 +4350,11 @@
         var errLast = seriesLast(TS.errorRate), errPrev = seriesPrev(TS.errorRate);
         var errPeak = seriesMax(TS.errorRate);
         var errAvg = seriesAvg(TS.errorRate);
-        var totalInferenceErrors = costs.filter(function(c) { return c.error; }).length;
-        var errColor = errLast > 0.05 ? '#ef4444' : '#22c55e';
-        var cardErrors = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Error Rate</div><div class="cc-value">' + (errLast * 100).toFixed(1) + '%</div><div class="cc-sub">' + (errAvg * 100).toFixed(1) + '% avg over 24h</div></div><div class="cc-right">' + deltaHtml(errPrev, errLast) + '</div></div>' + renderSparkCanvas(TS.errorRate, { color: errColor }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">Peak</div><div class="cc-stat-value">' + (errPeak * 100).toFixed(1) + '%</div></div><div class="cc-stat"><div class="cc-stat-label">Inference errs</div><div class="cc-stat-value">' + totalInferenceErrors + '</div></div><div class="cc-stat"><div class="cc-stat-label">Cron errs</div><div class="cc-stat-value">' + cronErrors + '</div></div></div></div>';
+        var errColor = (hasErrReq && errLast > 0.05) ? '#ef4444' : '#22c55e';
+        var errValDisp = hasErrReq ? (errLast * 100).toFixed(1) + '%' : '—';
+        var errAvgDisp = hasErrReq ? (errAvg * 100).toFixed(1) + '% avg over 24h' : 'no requests in 24h';
+        var errPeakDisp = hasErrReq ? (errPeak * 100).toFixed(1) + '%' : '—';
+        var cardErrors = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Error Rate</div><div class="cc-value">' + errValDisp + '</div><div class="cc-sub">' + errAvgDisp + '</div></div><div class="cc-right">' + deltaHtml(errPrev, errLast) + '</div></div>' + renderSparkCanvas(TS.errorRate, { color: errColor }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">Peak</div><div class="cc-stat-value">' + errPeakDisp + '</div></div><div class="cc-stat"><div class="cc-stat-label">Inference errs</div><div class="cc-stat-value">' + totalInferenceErrors + '</div></div><div class="cc-stat"><div class="cc-stat-label">Cron errs</div><div class="cc-stat-value">' + cronErrors + '</div></div></div></div>';
         var cardFleet = '';
 
         if (agents.length > 0) {
