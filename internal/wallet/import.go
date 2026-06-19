@@ -21,6 +21,44 @@ func GeneratePassphrase() (string, error) {
 	return generatePassphrase()
 }
 
+// PassphraseStore is the minimal keystore surface ImportSelfCustodyKey needs to
+// resolve (or create) the wallet-encryption passphrase. *core.Keystore satisfies
+// it; the interface keeps this package free of an import cycle on core.
+type PassphraseStore interface {
+	GetOrEmpty(name string) string
+	Set(name, value string) error
+	Save() error
+}
+
+// ImportSelfCustodyKey resolves the wallet-encryption passphrase from the keystore
+// (generating and persisting a fresh one if none exists yet), then imports the
+// user-supplied private key. It centralizes the self-custody import flow shared by
+// the `wallet import` CLI and the dashboard wallet.key.import control so the
+// passphrase handling lives in exactly one place.
+func ImportSelfCustodyKey(ks PassphraseStore, cfg WalletConfig, privKeyHex string) (*Wallet, error) {
+	if ks == nil {
+		return nil, fmt.Errorf("wallet: keystore required to import a key")
+	}
+	if cfg.Passphrase == "" {
+		passphrase := ks.GetOrEmpty("wallet_passphrase")
+		if passphrase == "" {
+			var err error
+			passphrase, err = generatePassphrase()
+			if err != nil {
+				return nil, fmt.Errorf("wallet: generate passphrase: %w", err)
+			}
+			if err := ks.Set("wallet_passphrase", passphrase); err != nil {
+				return nil, fmt.Errorf("wallet: store passphrase: %w", err)
+			}
+			if err := ks.Save(); err != nil {
+				return nil, fmt.Errorf("wallet: persist keystore: %w", err)
+			}
+		}
+		cfg.Passphrase = passphrase
+	}
+	return ImportPrivateKey(cfg, privKeyHex)
+}
+
 // ImportPrivateKey imports a user-supplied secp256k1 private key (hex, with or
 // without 0x), derives its address, encrypts it with the configured passphrase,
 // and saves it at cfg.Path. It returns the resulting wallet (with the derived

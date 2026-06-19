@@ -267,6 +267,7 @@ const (
 	controlKeystoreUnlock    = "keystore.unlock"
 	controlProviderKeySet    = "provider.key.set"
 	controlProviderKeyDelete = "provider.key.delete"
+	controlWalletKeyImport   = "wallet.key.import"
 	controlChannelTest       = "channel.test"
 	controlDeadLetterReplay  = "dead_letter.replay"
 	controlMCPCatalogList    = "mcp.catalog.list"

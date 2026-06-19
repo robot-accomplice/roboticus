@@ -6,6 +6,7 @@ import (
 	"errors"
 	"roboticus/internal/core"
 	"roboticus/internal/pluginstate"
+	corewallet "roboticus/internal/wallet"
 	"strings"
 	"time"
 )
@@ -216,6 +217,44 @@ func handleProviderKeySetControl(deps WSHandlerDeps, cmd ControlCommand) ServerM
 	return ServerMessage{
 		Type:      "provider.key.updated",
 		Data:      map[string]any{"request_id": requestID, "status": "saved", "provider": provider, "key_ref": secretName},
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+// handleWalletKeyImportControl imports a user-supplied wallet private key
+// (BYO/self-custody) into the encrypted keystore-backed wallet file. The key is
+// taken from the control payload, never echoed back or logged; only the derived
+// address is returned. It refuses to overwrite an existing wallet (ImportPrivateKey
+// guards that) so funds in a prior key are never silently orphaned.
+func handleWalletKeyImportControl(deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	key := strings.TrimSpace(stringFromPatch(cmd.Patch, "key"))
+	if deps.Keystore == nil {
+		return controlErrorWithRequest("wallet.key.error", "keystore_unavailable", "keystore not initialized", nil, requestID)
+	}
+	if !deps.Keystore.IsUnlocked() {
+		return controlErrorWithRequest("wallet.key.error", "keystore_locked", "keystore is locked — unlock it before importing a wallet key", nil, requestID)
+	}
+	if key == "" {
+		return controlErrorWithRequest("wallet.key.error", "invalid_request", "private key is required", nil, requestID)
+	}
+	if deps.Config == nil || strings.TrimSpace(deps.Config.Wallet.Path) == "" {
+		return controlErrorWithRequest("wallet.key.error", "no_wallet_path", "no wallet.path configured", nil, requestID)
+	}
+	w, err := corewallet.ImportSelfCustodyKey(deps.Keystore, corewallet.WalletConfig{
+		Path:    deps.Config.Wallet.Path,
+		ChainID: int64(deps.Config.Wallet.ChainID),
+		RPCURL:  deps.Config.Wallet.RPCURL,
+	}, key)
+	if err != nil {
+		return controlErrorWithRequest("wallet.key.error", "import_failed", err.Error(), nil, requestID)
+	}
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicWallet)
+	}
+	return ServerMessage{
+		Type:      "wallet.key.updated",
+		Data:      map[string]any{"request_id": requestID, "status": "imported", "address": w.Address()},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }

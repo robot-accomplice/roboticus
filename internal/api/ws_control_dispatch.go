@@ -25,6 +25,8 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleProviderKeySetControl(deps, cmd)
 	case controlProviderKeyDelete:
 		return handleProviderKeyDeleteControl(deps, cmd)
+	case controlWalletKeyImport:
+		return handleWalletKeyImportControl(deps, cmd)
 	case controlChannelTest:
 		return handleChannelTestControl(deps, cmd)
 	case controlDeadLetterReplay:

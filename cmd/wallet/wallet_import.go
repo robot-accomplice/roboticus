@@ -42,33 +42,16 @@ the encrypted file at wallet.path.`,
 			return fmt.Errorf("wallet import: keystore is locked — cannot manage the wallet passphrase")
 		}
 
-		// Resolve the wallet encryption passphrase: reuse the keystore's if one
-		// exists, otherwise generate and persist a fresh one.
-		passphrase := ks.GetOrEmpty("wallet_passphrase")
-		if passphrase == "" {
-			passphrase, err = corewallet.GeneratePassphrase()
-			if err != nil {
-				return fmt.Errorf("wallet import: generate passphrase: %w", err)
-			}
-			if err := ks.Set("wallet_passphrase", passphrase); err != nil {
-				return fmt.Errorf("wallet import: store passphrase: %w", err)
-			}
-			if err := ks.Save(); err != nil {
-				return fmt.Errorf("wallet import: persist keystore: %w", err)
-			}
-		}
-
 		key, err := readImportKey(cmd)
 		if err != nil {
 			return err
 		}
 
 		cmdutil.PrintSection("Wallet · import (self-custody)")
-		w, err := corewallet.ImportPrivateKey(corewallet.WalletConfig{
-			Path:       cfg.Wallet.Path,
-			ChainID:    int64(cfg.Wallet.ChainID),
-			RPCURL:     cfg.Wallet.RPCURL,
-			Passphrase: passphrase,
+		w, err := corewallet.ImportSelfCustodyKey(ks, corewallet.WalletConfig{
+			Path:    cfg.Wallet.Path,
+			ChainID: int64(cfg.Wallet.ChainID),
+			RPCURL:  cfg.Wallet.RPCURL,
 		}, key)
 		if err != nil {
 			return err

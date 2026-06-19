@@ -9641,6 +9641,13 @@
               if (key === 'private_key' || key === 'mnemonic') return;
               _renderSettingsField(key, sectionData[key], 'wallet.' + key, tooltipSpan(key, 'wallet.' + key));
             });
+            // BYO / self-custody: import your own private key. The key goes
+            // straight to the encrypted keystore via wallet.key.import — it is
+            // never placed in the settings draft, the config, or any topic.
+            html += '<div class="settings-row"><div class="settings-label">Self-custody key</div><div style="width:100%">'
+              + '<input type="password" id="wallet-key-import-input" class="settings-input" autocomplete="off" spellcheck="false" placeholder="0x… private key (stored encrypted; shown once)" style="width:100%;font-family:var(--font-mono);font-size:0.75rem">'
+              + '<div style="display:flex;gap:0.5rem;align-items:center;margin-top:0.4rem"><button class="btn secondary" id="wallet-key-import-btn" style="font-size:0.75rem;padding:0.3rem 0.75rem">Import key</button>'
+              + '<span style="font-size:0.6875rem;color:var(--muted)">Bring your own wallet. Stored encrypted at wallet.path; refuses to overwrite an existing wallet.</span></div></div></div>';
             html += '</div>';
             return;
           }
@@ -12249,6 +12256,25 @@
     if (mcpTestBtn) { App._mcpTestServer(mcpTestBtn.getAttribute('data-mcp-test')); return; }
     var mcpRefBtn = e.target.closest('[data-mcp-refresh]');
     if (mcpRefBtn) { App._mcpRefreshTools(mcpRefBtn.getAttribute('data-mcp-refresh')); return; }
+    if (e.target.closest('#wallet-key-import-btn')) {
+      var keyInput = document.getElementById('wallet-key-import-input');
+      var keyVal = keyInput ? keyInput.value.trim() : '';
+      if (!keyVal) { toast('Enter a private key to import'); return; }
+      var keyBtn = e.target.closest('#wallet-key-import-btn');
+      keyBtn.disabled = true; keyBtn.textContent = 'Importing…';
+      App._wsControlRequest('wallet.key.import', { key: keyVal }, 30000).then(function(resp) {
+        if (keyInput) keyInput.value = '';  // never retain the key in the DOM
+        var addr = (resp && resp.address) ? resp.address : '';
+        toast(addr ? ('Wallet imported — signing from ' + addr) : 'Wallet imported');
+        keyBtn.disabled = false; keyBtn.textContent = 'Import key';
+        App.navigate('wallet');
+      }).catch(function(err) {
+        if (keyInput) keyInput.value = '';
+        keyBtn.disabled = false; keyBtn.textContent = 'Import key';
+        toast(err.message || 'Wallet key import failed');
+      });
+      return;
+    }
     var chainBtn = e.target.closest('[data-chain-preset]');
     if (chainBtn) {
       var name = chainBtn.getAttribute('data-chain-preset');
