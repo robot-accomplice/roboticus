@@ -280,6 +280,7 @@ const (
 	controlModelSetOrder         = "models.routing.set_order"
 	controlComparisonRunExercise = "models.comparison.run_exercise"
 	controlCatalogSearch         = "models.catalog.search"
+	controlCatalogInstall        = "models.catalog.install"
 	controlPluginInstall         = "plugin.catalog.install"
 	controlAppInstall            = "app.catalog.install"
 	controlSkillsReload          = "skills.reload"

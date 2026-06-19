@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"roboticus/internal/core"
 	"roboticus/internal/hfcatalog"
 )
 
@@ -30,6 +31,53 @@ func handleCatalogSearchControl(ctx context.Context, deps WSHandlerDeps, cmd Con
 	return ServerMessage{
 		Type:      "models.catalog.search.response",
 		Data:      map[string]any{"request_id": requestID, "query": query, "results": items},
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+// handleCatalogInstallControl installs an arbitrary HuggingFace GGUF: it resolves the
+// repo to a SHA-pinned spec (commit revision + LFS content hash, preferring Q4_K_M)
+// and pins it as the local chat host via the canonical core.SetLocalChatHostModel —
+// the same mechanism as the Local-runtime Enable action, just with a resolved
+// arbitrary spec instead of a curated catalog id (the BYO-GGUF path). The bundled
+// sidecar downloads + SHA-verifies it on the next start, so the response flags
+// restart_required. (An arbitrary HF model has no other activation path, so install
+// pins rather than orphaning the download.)
+func handleCatalogInstallControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	repo := strings.TrimSpace(stringFromPatch(cmd.Patch, "repo"))
+	if repo == "" {
+		return controlErrorWithRequest("models.catalog.install.error", "missing_repo", "a repo is required", nil, requestID)
+	}
+	if deps.Store == nil {
+		return controlErrorWithRequest("models.catalog.install.error", "store_unavailable", "state store unavailable", nil, requestID)
+	}
+	resolved, err := hfcatalog.Resolve(ctx, nil, repo)
+	if err != nil {
+		return controlErrorWithRequest("models.catalog.install.error", "resolve_failed", err.Error(), nil, requestID)
+	}
+	if _, err := core.SetLocalChatHostModel(ctx, deps.Store, core.GGUFSpecConfig{
+		Repo:     resolved.Repo,
+		Revision: resolved.Revision,
+		File:     resolved.File,
+		SHA256:   resolved.SHA256,
+		Size:     resolved.Size,
+	}); err != nil {
+		return controlErrorWithRequest("models.catalog.install.error", "install_failed", err.Error(), nil, requestID)
+	}
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicLocalRuntime)
+	}
+	return ServerMessage{
+		Type: "models.catalog.install.response",
+		Data: map[string]any{
+			"request_id":       requestID,
+			"repo":             resolved.Repo,
+			"file":             resolved.File,
+			"quant":            resolved.Quant,
+			"size":             resolved.Size,
+			"restart_required": true,
+		},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }
