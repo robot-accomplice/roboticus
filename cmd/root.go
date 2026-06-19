@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
@@ -176,6 +177,7 @@ func configureRootCommandGroups() {
 		"setup":      cliGroupConfig,
 		"config":     cliGroupConfig,
 		"profile":    cliGroupConfig,
+		"apps":       cliGroupConfig,
 		"auth":       cliGroupConfig,
 		"keystore":   cliGroupConfig,
 		"security":   cliGroupConfig,
@@ -233,6 +235,14 @@ func initConfig() {
 		envCfg := os.Getenv("ROBOTICUS_CONFIG")
 		viper.SetConfigFile(envCfg)
 		searchSource = "ROBOTICUS_CONFIG env: " + envCfg
+	case profileName() != "":
+		// A profile (installed via `apps install`) lives at its own isolated
+		// config under <configDir>/profiles/<name>/roboticus.toml. An explicit
+		// --config / ROBOTICUS_CONFIG above always wins over --profile.
+		name := profileName()
+		profileCfg := filepath.Join(core.ConfigDir(), "profiles", name, "roboticus.toml")
+		viper.SetConfigFile(profileCfg)
+		searchSource = "--profile " + name + ": " + profileCfg
 	default:
 		configDir := core.ConfigDir()
 		viper.AddConfigPath(configDir)
@@ -279,6 +289,15 @@ func initConfig() {
 	// Successfully loaded. Commands that need to surface config provenance
 	// should do so inside their own output contract rather than emitting a
 	// global line before the command renderer starts.
+}
+
+// profileName returns the selected profile name from the --profile flag or the
+// ROBOTICUS_PROFILE env var (empty if neither is set).
+func profileName() string {
+	if p := strings.TrimSpace(viper.GetString("profile")); p != "" {
+		return p
+	}
+	return strings.TrimSpace(os.Getenv("ROBOTICUS_PROFILE"))
 }
 
 // loadConfig unmarshals viper config into a core.Config struct.

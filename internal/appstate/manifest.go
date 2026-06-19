@@ -1,0 +1,85 @@
+// Package appstate installs roboticus "app" packages (from the roboticus-apps
+// collection) by materializing each into an isolated profile: its own config,
+// database, workspace/persona, skills, and subagents. An app is a complete agent
+// configuration package; installing one is creating a switchable profile, not an
+// additive install into the running instance.
+package appstate
+
+import (
+	"fmt"
+	"os"
+
+	"github.com/pelletier/go-toml/v2"
+)
+
+// Manifest is the parsed manifest.toml of an app package.
+type Manifest struct {
+	Package      Package      `toml:"package"`
+	Profile      Profile      `toml:"profile"`
+	Requirements Requirements `toml:"requirements"`
+	Tested       []TestResult `toml:"tested"`
+}
+
+// Package holds the app identity/metadata.
+type Package struct {
+	Name        string `toml:"name"`
+	Version     string `toml:"version"`
+	Description string `toml:"description"`
+	Author      string `toml:"author"`
+	License     string `toml:"license"`
+	MinVersion  string `toml:"min_roboticus_version"`
+	Homepage    string `toml:"homepage"`
+	Repository  string `toml:"repository"`
+}
+
+// Profile holds the agent identity the app installs.
+type Profile struct {
+	AgentName    string `toml:"agent_name"`
+	AgentID      string `toml:"agent_id"`
+	DefaultTheme string `toml:"default_theme"`
+}
+
+// Requirements holds the model/feature requirements declared by the app.
+type Requirements struct {
+	MinModelParams    string `toml:"min_model_params"`
+	RecommendedModel  string `toml:"recommended_model"`
+	EmbeddingModel    string `toml:"embedding_model"`
+	DelegationEnabled bool   `toml:"delegation_enabled"`
+}
+
+// TestResult is one row of the app's [[tested]] compatibility matrix.
+type TestResult struct {
+	Model            string  `toml:"model"`
+	Hardware         string  `toml:"hardware"`
+	BehaviorPassRate float64 `toml:"behavior_pass_rate"`
+	GMPassRate       float64 `toml:"gm_pass_rate"`
+	Notes            string  `toml:"notes"`
+}
+
+// ReadManifest reads and parses an app manifest.toml.
+func ReadManifest(path string) (*Manifest, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read manifest: %w", err)
+	}
+	var m Manifest
+	if err := toml.Unmarshal(data, &m); err != nil {
+		return nil, fmt.Errorf("parse manifest: %w", err)
+	}
+	if m.Package.Name == "" {
+		return nil, fmt.Errorf("manifest missing package.name")
+	}
+	return &m, nil
+}
+
+// subagentFile is the parsed shape of a subagents/*.toml in an app package.
+type subagentFile struct {
+	Subagent struct {
+		Name        string   `toml:"name"`
+		DisplayName string   `toml:"display_name"`
+		Role        string   `toml:"role"`
+		Model       string   `toml:"model"`
+		Description string   `toml:"description"`
+		Skills      []string `toml:"skills"`
+	} `toml:"subagent"`
+}
