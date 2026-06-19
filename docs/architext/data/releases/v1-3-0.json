@@ -1044,6 +1044,22 @@
    "itemIds": [
     "windows-model-resolution-persistence"
    ]
+  },
+  {
+   "id": "v130-blocker-targeted-rebenchmark",
+   "title": "Targeted re-benchmark to replace purged folklore priors (pre-release, final HEAD)",
+   "severity": "medium",
+   "status": "in-progress",
+   "owner": "maintainer",
+   "summary": "The folklore CommonIntentBaselines were purged (measured-only), so the metascore router cold-starts flat-0.5 and models recommend surfaces only measured models until real data exists. The targeted re-benchmark that repopulates measured priors runs ONLY at the end (pre-release), on the FINAL HEAD, alongside the behavioral soak. Deferred to the end deliberately: HEAD is still changing via the CA architecture refactors, so benchmarking now would be superseded and waste DeepSeek cost (a premature DeepSeek run was launched 2026-06-19 and killed for this reason). This also realizes the reopened coding benchmark (the CODING matrix rows route through the execution-grounded oracle during the run).",
+   "dependency": "Final pre-release HEAD frozen (CA refactors landed); dev instance with the DeepSeek key.",
+   "nextAction": "Pre-release, on the final HEAD, on the dev instance: run roboticus models exercise for the targeted set (deepseek/deepseek-v4-pro primary + bundled chat catalog Qwen2.5-1.5B/Phi-3.5-mini/Qwen2.5-7B/Qwen2.5-14B + the embedder), then apply DeriveIntentBaselinesFromScorecard to regenerate measured priors. Confirm the CODING row produced a real oracle score.",
+   "evidenceNeeded": [
+    "Measured ExerciseScorecard rows at the final HEAD for the targeted models, including a real CODING oracle score"
+   ],
+   "itemIds": [
+    "real-coding-benchmark-execution-grounded"
+   ]
   }
  ],
  "milestones": [],
