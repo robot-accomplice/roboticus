@@ -1006,7 +1006,45 @@
    ]
   }
  ],
- "blockers": [],
+ "blockers": [
+  {
+   "id": "v130-blocker-behavioral-soak",
+   "title": "Pre-release behavioral soak (DeepSeek) not yet run green",
+   "severity": "high",
+   "status": "in-progress",
+   "owner": "maintainer",
+   "summary": "These items are CODE-COMPLETE but cannot be verified or closed until the release behavioral soak (just soak-suite, DeepSeek-routed, gate-on-resolution) runs green. The soak is the agent-behavior gate that proves each fix holds under real load, and is deliberately the LAST pre-release step. The earlier run surfaced and fixed a TTY log-routing regression (461b5f39) and has not been re-run to green since. Until then these are blocked-on-soak, not actively in progress.",
+   "dependency": "A green DeepSeek behavioral soak (battery + adversarial + memory-grounding + prompt-compression) with every behavioral failure resolved to a recorded-state conclusion.",
+   "nextAction": "Pre-release: restart Ollama (its embedder runner needs it up), run just soak-suite, resolve failures, then close the gated items. Also settle the two threshold calibrations (skill-activation 0.62, compaction quality).",
+   "evidenceNeeded": [
+    "Green release behavioral-soak scorecard exercising the gated behaviors"
+   ],
+   "itemIds": [
+    "false-capability-denial-guard-suppression",
+    "instruction-skill-body-returned-as-response",
+    "agency-autonomy-governance-hardening",
+    "proactive-episodic-recall",
+    "intelligent-parallel-compaction-engine",
+    "agent-tool-use-consistency-rca"
+   ]
+  },
+  {
+   "id": "v130-blocker-windows-retest",
+   "title": "Windows model-persistence retest (post-release, host-gated)",
+   "severity": "medium",
+   "status": "in-progress",
+   "owner": "operator",
+   "summary": "windows-model-resolution-persistence is code-hardened (fanout-to-unconfigured route removed; config-save deadlock fixed; clean no-model-configured error) but the original Windows symptom (primary will not persist; removed model reappears) can only be confirmed on the operator Windows host. Deferred to post-release per operator.",
+   "dependency": "Operator Windows host available for the retest.",
+   "nextAction": "Post-release: re-run the persistence scenario on Windows; if an independent defect remains, fix the write path.",
+   "evidenceNeeded": [
+    "Windows retest of primary persistence and removed-model behavior"
+   ],
+   "itemIds": [
+    "windows-model-resolution-persistence"
+   ]
+  }
+ ],
  "milestones": [],
  "dependencies": [],
  "evidence": []
