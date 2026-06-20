@@ -7743,6 +7743,50 @@
       }
       return head + searchBar + body + sha;
     },
+    _conciergePriority: 'balanced',
+    _openConcierge: function() {
+      var self = this;
+      var d = self._localRuntimeSnapshot;
+      if (!d || !(d.tiers || []).length) { toast('Local runtime not loaded yet'); return; }
+      var tiers = d.tiers || [];
+      var hw = d.hardware || {};
+      function recommend(priority) {
+        var fitting = tiers.filter(function(t) { return t.fits; });
+        if (fitting.length === 0) fitting = tiers.slice(0, 1);
+        if (priority === 'speed') return { pick: fitting[0], why: 'Smallest model — lowest latency, always runnable even on light hardware.' };
+        if (priority === 'quality') return { pick: fitting[fitting.length - 1], why: 'Largest model your RAM supports — highest quality, more latency.' };
+        if (priority === 'local') return { pick: fitting[fitting.length - 1], why: 'Runs fully offline on the bundled runtime — no cloud, no Ollama.' };
+        var r = null; tiers.forEach(function(t) { if (t.recommended) r = t; });
+        return { pick: r || fitting[fitting.length - 1], why: 'Best fit for your hardware — the strongest model that runs comfortably.' };
+      }
+      var overlay = document.createElement('div');
+      overlay.id = 'concierge-overlay';
+      overlay.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,0.62);display:flex;align-items:center;justify-content:center;padding:1rem';
+      var panel = document.createElement('div');
+      panel.style.cssText = 'max-width:30rem;width:min(30rem,100%);background:var(--surface);border:1px solid var(--border);box-shadow:0 20px 70px rgba(0,0,0,0.45);border-radius:var(--radius);padding:1.25rem;color:var(--text)';
+      function rec() {
+        var r = recommend(self._conciergePriority);
+        var name = r.pick ? (r.pick.label || r.pick.id) : '—';
+        var opts = [['balanced', 'Balanced — quality and speed'], ['quality', 'Best quality'], ['speed', 'Lowest latency'], ['local', 'Local-only / fully offline']];
+        return '<div style="font-family:var(--font-headline);font-size:1rem;font-weight:600;margin-bottom:6px">Help me choose a model</div>'
+          + '<p style="font-size:0.84rem;color:var(--muted);margin:0 0 14px">Tuned to your hardware (' + esc(hw.ram_detected ? hw.ram_total_gb + ' GB RAM' : 'hardware undetected') + '). What matters most?</p>'
+          + '<select id="concierge-priority" style="width:100%;background:var(--surface-2);border:1px solid var(--border-ghost);color:var(--text);border-radius:3px;padding:10px 12px;font-size:0.84rem;margin-bottom:16px">'
+          + opts.map(function(o) { return '<option value="' + o[0] + '"' + (self._conciergePriority === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('')
+          + '</select>'
+          + '<div style="background:var(--surface-2);border:1px solid var(--accent-glow);border-radius:4px;padding:14px 16px;margin-bottom:18px"><div style="font-family:var(--font-headline);font-size:0.58rem;letter-spacing:0.12em;color:var(--muted);text-transform:uppercase;margin-bottom:6px">Recommendation</div>'
+          + '<div style="font-family:var(--font-mono);font-size:0.88rem;color:var(--accent);font-weight:600">' + esc(name) + '</div>'
+          + '<div style="font-size:0.78rem;color:var(--muted);margin-top:6px">' + esc(r.why) + '</div>'
+          + '<div style="font-size:0.7rem;color:var(--outline);margin-top:8px">Enable it from the catalog below.</div></div>'
+          + '<div style="display:flex;gap:10px;justify-content:flex-end"><button class="btn secondary" id="concierge-close" style="font-size:0.66rem">Close</button></div>';
+      }
+      panel.innerHTML = rec();
+      overlay.appendChild(panel);
+      document.body.appendChild(overlay);
+      function close() { if (overlay.parentNode) overlay.parentNode.removeChild(overlay); }
+      overlay.addEventListener('click', function(e) { if (e.target === overlay) close(); });
+      panel.addEventListener('change', function(e) { if (e.target.id === 'concierge-priority') { self._conciergePriority = e.target.value; panel.innerHTML = rec(); } });
+      panel.addEventListener('click', function(e) { if (e.target.id === 'concierge-close') close(); });
+    },
     renderModels: function() {
       var self = this;
       if (!self._localRuntimeSnapshot) self._wsSubscribe(['local_runtime']);
@@ -7798,7 +7842,7 @@
         var hero = '<div style="display:flex;justify-content:space-between;align-items:center;gap:20px;padding:18px 22px;background:var(--surface-2);border:1px solid var(--border-ghost);border-left:3px solid var(--accent);border-radius:6px;margin-bottom:1.5rem">'
           + '<div><div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap"><span style="font-family:var(--font-headline);font-size:1.05rem;font-weight:600">Runs on the bundled sidecar</span>'
           + '<span class="badge success" style="font-size:0.6rem">no Ollama required</span></div>'
-          + '<div style="color:var(--muted);font-size:0.82rem;margin-top:5px;max-width:60ch">The chat-host and embedder run inside the binary on llama.cpp. Uninstall Ollama and Roboticus still serves locally — cloud routes are optional.</div></div></div>';
+          + '<div style="color:var(--muted);font-size:0.82rem;margin-top:5px;max-width:60ch">The chat-host and embedder run inside the binary on llama.cpp. Uninstall Ollama and Roboticus still serves locally — cloud routes are optional.</div></div><button class="btn" id="concierge-open" style="white-space:nowrap;font-size:0.64rem;align-self:center">Help me choose</button></div>';
 
         // chat host + embedder + hardware cards
         function kv(k, v) { return '<div style="display:flex;justify-content:space-between;padding:5px 0;font-size:0.78rem;color:var(--muted)"><span>' + esc(k) + '</span><b style="font-family:var(--font-mono);color:var(--text);font-weight:500;font-size:0.76rem">' + esc(v) + '</b></div>'; }
@@ -12132,6 +12176,7 @@
       });
       return;
     }
+    if (e.target.closest('#concierge-open')) { App._openConcierge(); return; }
     var catalogSearchBtn = e.target.closest('#catalog-search-btn');
     if (catalogSearchBtn) {
       var cq = document.getElementById('catalog-search-q');
