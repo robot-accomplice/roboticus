@@ -92,16 +92,23 @@
       box-shadow: 10px 0 30px rgba(0,0,0,0.5);
     }
     .sidebar.collapsed { width: 56px; min-width: 56px; }
-    .sidebar-header { padding: 1.25rem; border-bottom: 1px solid var(--border-ghost); display: flex; align-items: flex-start; gap: 0.75rem; white-space: normal; overflow: hidden; transition: padding 0.2s, justify-content 0.2s; }
+    /* Header height is locked to the content header-bar (56px) so the brand block
+       never sits taller than the page header (design-language app-shell baseline). */
+    .sidebar-header { padding: 0 1rem; height: 56px; min-height: 56px; max-height: 56px; border-bottom: 1px solid var(--border-ghost); display: flex; align-items: center; gap: 0.6rem; white-space: normal; overflow: hidden; transition: padding 0.2s, justify-content 0.2s; }
     .sidebar.collapsed .sidebar-header { padding: 0; justify-content: center; align-items: center; gap: 0; height: 56px; min-height: 56px; max-height: 56px; overflow: hidden; }
     .sidebar-brand { display: flex; flex-direction: column; min-width: 0; overflow: hidden; transition: width 0.2s, opacity 0.2s; }
     .sidebar.collapsed .sidebar-brand { opacity: 0; width: 0; overflow: hidden; margin: 0; padding: 0; }
-    .sidebar-title { font-family: var(--font-headline); font-size: 1.125rem; font-weight: 700; margin-bottom: 0.25rem; letter-spacing: 0.2em; text-transform: uppercase; color: var(--accent); text-shadow: 0 0 12px var(--accent-glow); }
+    .sidebar-title { font-family: var(--font-headline); font-size: 0.95rem; font-weight: 700; margin-bottom: 0; line-height: 1.1; letter-spacing: 0.2em; text-transform: uppercase; color: var(--accent); text-shadow: 0 0 12px var(--accent-glow); }
     .sidebar-subtitle { font-family: var(--font-headline); font-size: 0.625rem; line-height: 1.25; color: var(--muted); letter-spacing: 0.2em; text-transform: uppercase; white-space: normal; overflow-wrap: anywhere; opacity: 0.6; }
-    .robot-icon { flex-shrink: 0; margin-top: 2px; transition: width 0.2s, height 0.2s; }
+    .robot-icon { flex-shrink: 0; width: 28px; height: 28px; transition: width 0.2s, height 0.2s; }
     .sidebar.collapsed .robot-icon { width: 20px; height: 20px; }
     .agent-badge { display: inline-flex; align-items: center; gap: 0.375rem; margin-top: 0.75rem; padding: 0.375rem 0.75rem; max-width: 100%; background: var(--accent-dim); border-radius: var(--radius-sm); font-family: var(--font-headline); font-size: 0.625rem; letter-spacing: 0.1em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: opacity 0.15s, max-height 0.2s, margin 0.2s, padding 0.2s; max-height: 40px; }
     .sidebar.collapsed .agent-badge { opacity: 0; max-height: 0; margin: 0; padding: 0; overflow: hidden; pointer-events: none; }
+    /* Agent run-state strip: relocated out of the 56px header so it stays visible
+       without forcing the header taller than the content header. */
+    .sidebar-agent { display: flex; align-items: center; padding: 0.5rem 1rem; border-bottom: 1px solid var(--border-ghost); overflow: hidden; transition: padding 0.2s, max-height 0.2s, opacity 0.2s; max-height: 44px; }
+    .sidebar-agent .agent-badge { margin-top: 0; }
+    .sidebar.collapsed .sidebar-agent { max-height: 0; padding: 0; opacity: 0; border: none; overflow: hidden; }
     /* A1 status primitive: pulse means LIVE. A live connection / running agent is a
        live heartbeat (2.4s); an active data stream pulses faster (1.6s, .live).
        Problem + neutral states are solid (not decoration). */
@@ -177,6 +184,14 @@
     .badge.error::before { content: '×'; font-size: 0.7rem; line-height: 1; }
     .badge.neutral { background: rgba(120, 130, 160, 0.16); color: var(--muted); }
     .badge.neutral::before { content: '○'; font-size: 0.6rem; line-height: 1; }
+    .empty-state { margin: 0.5rem 0 0; padding: 0.75rem 0.9rem; border: 1px dashed var(--border-ghost); border-radius: 4px; color: var(--muted); font-size: 0.8125rem; background: rgba(0,0,0,0.12); }
+    /* Shared data-table primitive (design language §10 A3). Replaces ad-hoc and
+       undefined table classes; long tables add a filter + pagination via JS. */
+    .dt { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+    .dt thead th { text-align: left; padding: 0.5rem 0.6rem; background: var(--surface); color: var(--muted); font-family: var(--font-headline); font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.08em; border-bottom: 1px solid var(--border-ghost); white-space: nowrap; }
+    .dt tbody td { padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--border-ghost); }
+    .dt tbody tr:hover { background: var(--surface-2); }
+    .dt tbody td.dt-mono { font-family: var(--font-mono); }
     .rca-shell { display: flex; flex-direction: column; gap: 0.8rem; width: 100%; min-width: 0; }
     .wf-content { width: 100%; max-width: 100%; overflow-x: hidden; overflow-y: visible; color: var(--muted); font-size: 0.8125rem; }
     .rca-summary-bar { display: flex; flex-wrap: wrap; gap: 0.38rem; align-items: center; margin-bottom: 0.65rem; padding: 0.5rem 0.55rem; background: rgba(255,255,255,0.03); border: 1px solid var(--border-ghost); border-radius: 8px; }
@@ -1120,10 +1135,12 @@
         <div class="sidebar-brand">
           <div class="sidebar-title glow-text">ROBOTICUS</div>
           <div class="sidebar-subtitle">AI MANAGEMENT</div>
-          <div class="agent-badge" id="agent-badge">
-            <div class="status-dot" id="agent-dot"></div>
-            <span id="agent-state">&mdash;</span>
-          </div>
+        </div>
+      </div>
+      <div class="sidebar-agent">
+        <div class="agent-badge" id="agent-badge">
+          <div class="status-dot" id="agent-dot"></div>
+          <span id="agent-state">&mdash;</span>
         </div>
       </div>
       <nav class="sidebar-nav">
@@ -1212,6 +1229,45 @@
   var titles = { overview: 'Overview', sessions: 'Sessions', context: 'Context', memory: 'Memory', skills: 'Skills & Plugins', agents: 'Agents', scheduler: 'Scheduler', tasks: 'Tasks', integrations: 'Integrations', metrics: 'Observability', efficiency: 'Prompt Performance', wallet: 'Wallet', models: 'Models', settings: 'Settings', workspace: 'Workspace' };
 
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+  // Shared status primitive: a .badge always carries its mandatory glyph (✓ ! × ○)
+  // via CSS ::before, so status is never conveyed by color alone (design language
+  // §08/§12, a11y A6). kind synonyms are normalized; label is escaped.
+  function statusBadgeHTML(kind, label) {
+    var k = ({ success:'success', ok:'success', healthy:'success', connected:'success', enabled:'success', pass:'success',
+               warning:'warning', degraded:'warning', slow:'warning', 'half-open':'warning', pending:'warning',
+               error:'error', failed:'error', fail:'error', down:'error', open:'error', disconnected:'error',
+               neutral:'neutral', unknown:'neutral', idle:'neutral', disabled:'neutral', muted:'muted'
+             })[String(kind || '').toLowerCase()] || 'neutral';
+    return '<span class="badge ' + k + '">' + esc(label != null ? label : kind) + '</span>';
+  }
+  // Shared empty / not-configured state (design language §14) — visually distinct
+  // from a loading or error state, which callers render separately.
+  function emptyState(msg) {
+    return '<div class="empty-state">' + esc(msg || 'Nothing here yet.') + '</div>';
+  }
+  // Single source of truth for a channel adapter's status, used by BOTH the Overview
+  // mini and the Integrations page so they can never disagree (was: overview keyed on
+  // ch.connected, integrations on ch.health). A channel present in the live router
+  // snapshot is already configured + enabled; health reflects recent activity, so a
+  // configured-but-idle channel reads "enabled, idle" — never a scary red "disconnected".
+  function channelStatus(ch) {
+    if (!ch) return { kind: 'neutral', label: 'unknown' };
+    if (ch.health === 2) return { kind: 'error', label: 'unreachable' };
+    if (ch.health === 1) return { kind: 'warning', label: 'degraded' };
+    if (ch.last_activity) return { kind: 'success', label: 'active' };
+    return { kind: 'neutral', label: 'enabled, idle' };
+  }
+  // On-design subagent avatar (replaces the robot emoji): the Roboticus robot mark
+  // in the accent palette, sized in px. Status/identity is never an emoji (§08/§12).
+  function robotAvatar(px) {
+    var s = px || 20;
+    return '<svg viewBox="0 0 32 32" width="' + s + '" height="' + s + '" style="vertical-align:middle;flex-shrink:0" aria-hidden="true">'
+      + '<rect width="32" height="32" rx="6" fill="var(--accent-dim)"/>'
+      + '<rect x="10" y="6" width="12" height="16" rx="1.5" fill="none" stroke="var(--accent)" stroke-width="2"/>'
+      + '<circle cx="13.6" cy="12" r="1.4" fill="var(--accent)"/><circle cx="18.4" cy="12" r="1.4" fill="var(--accent)"/>'
+      + '<rect x="13.6" y="16.6" width="4.8" height="1.4" rx="0.7" fill="var(--accent)"/>'
+      + '<rect x="15" y="22" width="2" height="3.2" fill="var(--accent)"/></svg>';
+  }
   function plainTooltipText(s) {
     return String(s || '')
       .replace(/```[\s\S]*?```/g, ' code block ')
@@ -3808,7 +3864,7 @@
           + '<button class="btn secondary" data-skill-delete="' + esc(s.id || '') + '" data-skill-name="' + esc(s.name || '') + '" style="border-color:var(--error);color:var(--error);font-size:0.75rem;padding:0.25rem 0.6rem">' + uiBtnLabel('trash', 'Delete') + '</button>'
           + '</div>';
       }
-      var usageCount = s.usage_count != null ? s.usage_count : 0;
+      var usageCount = s.usage_count != null ? String(s.usage_count) : '—';
       var lastUsedLabel = formatTimestampLabel(s.last_used_at);
       var toggleHtml = builtIn
         ? '<span class="badge" style="background:var(--success);color:#fff;font-size:0.7rem;padding:0.15rem 0.5rem;border-radius:0.25rem">ALWAYS ON</span>'
@@ -5928,9 +5984,8 @@
         } else {
           html += '<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:1rem">';
           channels.forEach(function(ch) {
-            var health = ch.health === 2 ? 'disconnected' : ch.health === 1 ? 'degraded' : 'connected';
-            var icon = ch.health === 2 ? '\u274c' : ch.health === 1 ? '\u26a0\ufe0f' : '\u2705';
-            var badge = ch.connected ? '<span class="badge badge-ok">' + icon + ' ' + health + '</span>' : '<span class="badge badge-err">' + icon + ' ' + health + '</span>';
+            var st = channelStatus(ch);
+            var badge = statusBadgeHTML(st.kind, st.label);
             html += '<div class="card">';
             html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem">';
             html += '<strong style="font-size:1.1rem;text-transform:capitalize">' + esc(ch.name) + '</strong>' + badge;
@@ -5952,7 +6007,7 @@
           var dls = res.dead_letters || [];
           if (dls.length) {
             html += '<h4 style="margin-top:2rem">Dead Letter Queue (' + dls.length + ')</h4>';
-            html += '<table class="data-table"><thead><tr><th>Channel</th><th>Recipient</th><th>Error</th><th>Created</th><th></th></tr></thead><tbody>';
+            html += '<table class="dt"><thead><tr><th>Channel</th><th>Recipient</th><th>Error</th><th>Created</th><th></th></tr></thead><tbody>';
             dls.forEach(function(dl) {
               html += '<tr>';
               html += '<td>' + esc(dl.channel || '') + '</td>';
@@ -7732,7 +7787,7 @@
           c += '<div class="card" style="margin-bottom:0.75rem;opacity:' + (a.enabled ? '1' : '0.6') + '">';
           c += '<div style="display:flex;align-items:center;justify-content:space-between">';
           c += '<div style="display:flex;align-items:center;gap:0.5rem">';
-          c += '<span style="font-size:1.25rem">\uD83E\uDD16</span>';
+          c += robotAvatar(22);
           c += '<div>';
           c += '<div style="font-weight:600;color:var(--text)">' + esc(a.display_name || a.name) + '</div>';
           c += '<div style="font-size:0.6875rem;color:var(--muted);font-family:var(--font-mono)">' + esc(a.name) + '</div>';
@@ -7787,7 +7842,7 @@
         }
 
         if (specialists.length === 0) {
-          html += '<div class="card" style="text-align:center;padding:3rem"><div style="font-size:2rem;margin-bottom:0.5rem">\uD83E\uDD16</div>';
+          html += '<div class="card" style="text-align:center;padding:3rem"><div style="margin-bottom:0.5rem">' + robotAvatar(34) + '</div>';
           html += '<div style="color:var(--muted)">No taskable sub-agents configured</div>';
           html += '<div style="font-size:0.75rem;color:var(--muted);margin-top:0.5rem">Import a prior agent export with <code style="background:var(--surface);padding:0.1rem 0.4rem;border-radius:4px">roboticus migrate import &lt;export-root&gt; --areas agents</code> or add one below</div>';
           html += '</div>';
@@ -8234,10 +8289,10 @@
             + '<table style="width:100%;font-size:0.72rem;border-collapse:collapse">'
             + '<thead><tr style="border-bottom:1px solid var(--border)"><th style="text-align:left;padding:0.35rem 0.5rem">Level</th><th style="text-align:center;padding:0.35rem">Safe</th><th style="text-align:center;padding:0.35rem">Caution</th><th style="text-align:center;padding:0.35rem">Dangerous</th><th style="text-align:center;padding:0.35rem">Forbidden</th></tr></thead>'
             + '<tbody>'
-            + '<tr style="border-bottom:1px solid var(--border)"><td style="padding:0.35rem 0.5rem"><strong>Operator</strong></td><td style="text-align:center">\u2705</td><td style="text-align:center">\u2705</td><td style="text-align:center">\u2705</td><td style="text-align:center">\u274c</td></tr>'
-            + '<tr style="border-bottom:1px solid var(--border)"><td style="padding:0.35rem 0.5rem"><strong>SelfGenerated</strong></td><td style="text-align:center">\u2705</td><td style="text-align:center">\u2705</td><td style="text-align:center">\u2705</td><td style="text-align:center">\u274c</td></tr>'
-            + '<tr style="border-bottom:1px solid var(--border)"><td style="padding:0.35rem 0.5rem"><strong>Peer</strong></td><td style="text-align:center">\u2705</td><td style="text-align:center">\u2705</td><td style="text-align:center">\u274c</td><td style="text-align:center">\u274c</td></tr>'
-            + '<tr><td style="padding:0.35rem 0.5rem"><strong>External</strong></td><td style="text-align:center">\u2705</td><td style="text-align:center">\u274c</td><td style="text-align:center">\u274c</td><td style="text-align:center">\u274c</td></tr>'
+            + '<tr style="border-bottom:1px solid var(--border)"><td style="padding:0.35rem 0.5rem"><strong>Operator</strong></td><td style="text-align:center"><span style="color:var(--success)" title="granted">\u2713</span></td><td style="text-align:center"><span style="color:var(--success)" title="granted">\u2713</span></td><td style="text-align:center"><span style="color:var(--success)" title="granted">\u2713</span></td><td style="text-align:center"><span style="color:var(--outline)" title="not granted">\u2715</span></td></tr>'
+            + '<tr style="border-bottom:1px solid var(--border)"><td style="padding:0.35rem 0.5rem"><strong>SelfGenerated</strong></td><td style="text-align:center"><span style="color:var(--success)" title="granted">\u2713</span></td><td style="text-align:center"><span style="color:var(--success)" title="granted">\u2713</span></td><td style="text-align:center"><span style="color:var(--success)" title="granted">\u2713</span></td><td style="text-align:center"><span style="color:var(--outline)" title="not granted">\u2715</span></td></tr>'
+            + '<tr style="border-bottom:1px solid var(--border)"><td style="padding:0.35rem 0.5rem"><strong>Peer</strong></td><td style="text-align:center"><span style="color:var(--success)" title="granted">\u2713</span></td><td style="text-align:center"><span style="color:var(--success)" title="granted">\u2713</span></td><td style="text-align:center"><span style="color:var(--outline)" title="not granted">\u2715</span></td><td style="text-align:center"><span style="color:var(--outline)" title="not granted">\u2715</span></td></tr>'
+            + '<tr><td style="padding:0.35rem 0.5rem"><strong>External</strong></td><td style="text-align:center"><span style="color:var(--success)" title="granted">\u2713</span></td><td style="text-align:center"><span style="color:var(--outline)" title="not granted">\u2715</span></td><td style="text-align:center"><span style="color:var(--outline)" title="not granted">\u2715</span></td><td style="text-align:center"><span style="color:var(--outline)" title="not granted">\u2715</span></td></tr>'
             + '</tbody></table>'
             + '<div style="font-size:0.68rem;color:var(--muted);margin-top:0.5rem">'
             + '<strong>Safe:</strong> conversation, summarization, web search. '
