@@ -7316,6 +7316,247 @@
       var head = '<div style="display:flex;align-items:baseline;gap:10px;margin-bottom:6px"><span style="font-family:var(--font-headline);font-size:1rem;font-weight:600">Routing chain</span><span style="color:var(--muted);font-size:0.78rem">primary + ordered fallbacks · mode: ' + esc(rconf.routing_mode || '—') + '</span></div>';
       return head + info + pendingBanner + rows + addRow + policyCard + metaCard;
     },
+    // ── Reusable sticky save-bar (E4) ─────────────────────────────────────────
+    // Extracted from renderSettings so any config-bearing page (Settings, Models)
+    // renders the identical save-bar. It computes dirty + the changed-leaf count
+    // from _getSettingsDraft() vs _cachedConfig, exactly as renderSettings did
+    // inline. The action buttons keep their canonical ids (#settings-save /
+    // #settings-apply / #settings-cancel / #settings-apply-trigger) so the global
+    // delegated handlers drive them unchanged from whatever page rendered the bar.
+    _renderSettingsSaveBar: function() {
+      var self = this;
+      var draft = self._getSettingsDraft() || {};
+      var dirty = !!self._settingsDirty;
+      var dirtyCount = (function() {
+        var n = 0;
+        var walk = function(a, b) {
+          var keys = {};
+          if (a && typeof a === 'object') Object.keys(a).forEach(function(k) { keys[k] = true; });
+          if (b && typeof b === 'object') Object.keys(b).forEach(function(k) { keys[k] = true; });
+          Object.keys(keys).forEach(function(k) {
+            if (k.charAt(0) === '_') return; // internal annotations (_key_status etc.)
+            var av = a ? a[k] : undefined, bv = b ? b[k] : undefined;
+            var aObj = av && typeof av === 'object' && !Array.isArray(av);
+            var bObj = bv && typeof bv === 'object' && !Array.isArray(bv);
+            if (aObj || bObj) { walk(aObj ? av : {}, bObj ? bv : {}); }
+            else if (JSON.stringify(av) !== JSON.stringify(bv)) { n++; }
+          });
+        };
+        walk(draft, _cachedConfig || {});
+        return n;
+      })();
+      var savebarBtnBase = 'padding:0.5rem 0.9rem;border-radius:var(--radius);font-family:var(--font-headline);font-size:0.64rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;cursor:pointer;white-space:nowrap;';
+      var dirtyText = dirty ? (dirtyCount + (dirtyCount === 1 ? ' unsaved change' : ' unsaved changes')) : 'No unsaved changes';
+      return '<div class="settings-savebar" style="position:sticky;bottom:0;z-index:30;margin-top:1.25rem;max-width:1080px;background:rgba(8,19,41,0.95);backdrop-filter:blur(7px);border:1px solid var(--accent-glow);border-radius:var(--radius);padding:0.7rem 1rem;display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;box-shadow:0 -10px 34px rgba(0,0,0,0.45)">'
+        + '<span style="display:flex;align-items:center;gap:0.6rem;font-size:0.82rem;color:' + (dirty ? 'var(--text)' : 'var(--muted)') + '"><span class="settings-dirty-dot" style="margin-left:0;' + (dirty ? '' : 'background:var(--outline);box-shadow:none;') + '"></span><span id="settings-dirty-label">' + esc(dirtyText) + '</span></span>'
+        + '<div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap">'
+        + '<div id="settings-status" style="display:none;min-width:180px"></div>'
+        + '<div id="settings-apply-confirm" style="display:none;align-items:center;gap:0.5rem">'
+        +   '<span style="font-size:0.72rem;color:var(--warning)">Apply ' + dirtyCount + ' change' + (dirtyCount === 1 ? '' : 's') + ' to the live runtime?</span>'
+        +   '<button class="btn" id="settings-apply" style="' + savebarBtnBase + 'background:var(--accent);color:#0a0a14;border:none">Apply now</button>'
+        +   '<button type="button" class="btn secondary" style="' + savebarBtnBase + 'background:transparent;border:1px solid var(--border-ghost);color:var(--muted)" onclick="var c=document.getElementById(\'settings-apply-confirm\'),p=document.getElementById(\'settings-savebar-primary\');if(c)c.style.display=\'none\';if(p)p.style.display=\'flex\';">Back</button>'
+        + '</div>'
+        + '<div id="settings-savebar-primary" style="display:flex;align-items:center;gap:0.5rem">'
+        +   '<button class="btn secondary" id="settings-cancel" style="' + savebarBtnBase + 'background:transparent;border:1px solid var(--border-ghost);color:var(--muted)" ' + (dirty ? '' : 'disabled') + '>Discard</button>'
+        +   '<button class="btn secondary" id="settings-save" style="' + savebarBtnBase + 'background:transparent;border:1px solid var(--accent);color:var(--accent)" ' + (dirty ? '' : 'disabled') + '>Save to disk</button>'
+        +   '<button type="button" class="btn" id="settings-apply-trigger" style="' + savebarBtnBase + 'background:var(--accent);color:#0a0a14;border:none' + (dirty ? '' : ';opacity:0.4') + '" onclick="var s=document.getElementById(\'settings-save\');if(s&&s.disabled){return;}var c=document.getElementById(\'settings-apply-confirm\'),p=document.getElementById(\'settings-savebar-primary\');if(c)c.style.display=\'flex\';if(p)p.style.display=\'none\';">Apply to runtime</button>'
+        + '</div>'
+        + '</div></div>';
+    },
+    // Re-render whichever config-bearing page is currently shown. Provider/embedding
+    // editors and the global save handlers live on both Settings and Models now;
+    // after a mutation they must refresh the page the user is actually on rather
+    // than always yanking to Settings.
+    _rerenderConfigPage: function() {
+      this.navigate(this.page === 'models' ? 'models' : 'settings');
+    },
+    // Defensive tooltip span for the relocated provider editor. Mirrors the
+    // renderSettings-local tooltipSpan but reads window.fieldTooltips guardedly so
+    // it degrades to no (?) trigger if Settings has not populated the table yet.
+    _settingsTooltipSpan: function(key, fullPath) {
+      var tips = window.fieldTooltips;
+      if (!tips) return '';
+      var tipKey = (fullPath && tips[fullPath]) ? fullPath : key;
+      if (!tips[tipKey]) return '';
+      return ' <span class="settings-help-trigger" data-tooltip-key="' + esc(tipKey) + '">(?)</span>';
+    },
+    // ── Reusable embedding config card ────────────────────────────────────────
+    // Extracted from the renderSettings form-mode IIFE so it can render on the
+    // Models page. Reads/writes the shared draft (memory.embedding_* +
+    // draft.providers) via data-settings-path — no forked draft. The "no Ollama /
+    // bundled sidecar" copy is preserved verbatim.
+    _renderEmbeddingConfigCard: function() {
+      var self = this;
+      var draft = self._getSettingsDraft() || {};
+      var ERR_FILL = 'rgba(253,111,133,0.1)';
+      var ERR_BORDER = 'rgba(253,111,133,0.35)';
+      var mem = (draft && draft.memory) || {};
+      var ep = mem.embedding_provider || '';
+      var em = mem.embedding_model || '';
+      var provs = Object.keys((draft && draft.providers) || {}).sort();
+      var effProvider = ep;
+      var sel = null;
+      if (ep && draft.providers) {
+        sel = draft.providers[ep];
+      } else if (draft.providers) {
+        for (var li = 0; li < provs.length && !sel; li++) {
+          var lpc = draft.providers[provs[li]];
+          if (lpc && lpc.is_local && (lpc.embedding_path || lpc.embedding_model)) { effProvider = provs[li]; sel = lpc; }
+        }
+        for (var ci = 0; ci < provs.length && !sel; ci++) {
+          var cpc = draft.providers[provs[ci]];
+          if (cpc && (cpc.embedding_path || cpc.embedding_model)) { effProvider = provs[ci]; sel = cpc; }
+        }
+      }
+      var configuredSemantic = !!(sel && (sel.embedding_path || sel.embedding_model));
+      var badge = configuredSemantic
+        ? statusBadgeHTML('success', 'semantic configured')
+        : statusBadgeHTML('warning', 'n-gram floor');
+      var opts = '<option value=""' + (ep === '' ? ' selected' : '') + '>(auto-detect: local-first)</option>';
+      provs.forEach(function(p) {
+        var loc = draft.providers[p] && draft.providers[p].is_local ? ' • local' : '';
+        opts += '<option value="' + esc(p) + '"' + (p === ep ? ' selected' : '') + '>' + esc(p) + loc + '</option>';
+      });
+      var criticalBadge = '<span class="badge" style="background:' + ERR_FILL + ';color:var(--error);border:1px solid ' + ERR_BORDER + ';font-size:0.55rem;vertical-align:middle">critical</span>';
+      var warn = configuredSemantic ? '' :
+        '<div style="background:' + ERR_FILL + ';border:1px solid ' + ERR_BORDER + ';border-radius:var(--radius);padding:0.6rem 0.8rem;margin:0.6rem 0;font-size:0.78rem;color:var(--error);line-height:1.5">'
+        + '<span aria-hidden="true">⚠</span> Behavioral correction is the framework’s foundational correctness layer. With no local embedding model it runs at the deterministic <strong>n-gram floor</strong> (misses paraphrases). Select a local provider and provision its model to run at semantic strength.</div>';
+      return '<div style="margin-bottom:1.25rem;background:var(--surface-2);border:1px solid var(--accent-glow);border-radius:var(--radius);padding:1rem 1.25rem 1.1rem">'
+        + '<div style="display:flex;align-items:baseline;justify-content:space-between;gap:0.75rem;flex-wrap:wrap">'
+        + '<div class="settings-section-title" style="margin-bottom:0.35rem">Behavioral Correction — Embedding</div>' + badge + '</div>'
+        + '<div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--muted);margin-bottom:0.5rem">' + (configuredSemantic ? esc(effProvider + ' / ' + (em || sel.embedding_model || '')) : 'no local embedding model selected') + '</div>'
+        + warn
+        + '<div class="settings-row"><div class="settings-label">Embedding provider ' + criticalBadge + '<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">memory.embedding_provider</div></div>'
+        + '<select class="settings-input" data-settings-path="memory.embedding_provider" style="min-width:200px">' + opts + '</select></div>'
+        + '<div class="settings-row"><div class="settings-label">Embedding model<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">memory.embedding_model</div></div>'
+        + '<input class="settings-input" type="text" data-settings-path="memory.embedding_model" value="' + esc(em) + '" placeholder="' + esc(sel && sel.embedding_model ? sel.embedding_model : 'nomic-embed-text') + '"></div>'
+        + '<div style="display:flex;align-items:center;gap:0.75rem;margin-top:0.6rem;flex-wrap:wrap">'
+        + '<button class="btn secondary" id="embed-provision-btn" style="font-size:0.75rem">Provision &amp; activate local model</button>'
+        + '<span style="font-size:0.72rem;color:var(--muted);line-height:1.45">Downloads the GGUF into the bundled sidecar runtime and hot-swaps the live embedder — no restart, no Ollama. Live tier also shows in Overview → System Health.</span></div>'
+        + '</div>';
+    },
+    // ── Reusable editable provider config ─────────────────────────────────────
+    // Extracted from the renderSettings providers section so the Models Providers
+    // tab shows live health AND editable config in one place. Reads/writes the
+    // shared draft (draft.providers) via data-settings-path; key-manage rows and
+    // add/remove-provider hooks are the same global delegated handlers. A
+    // self-contained field renderer (returns strings) replaces the closure-bound
+    // _renderSettingsField so this stands alone outside renderSettings.
+    _renderProviderConfigEditor: function() {
+      var self = this;
+      var draft = self._getSettingsDraft() || {};
+      var sectionData = (draft && draft.providers) || {};
+      var keystoreLocked = !!(_cachedConfig && _cachedConfig._keystore_locked);
+      var ERR_FILL = 'rgba(253,111,133,0.1)';
+      var ERR_BORDER = 'rgba(253,111,133,0.35)';
+      var WARN_FILL = 'rgba(234,179,8,0.1)';
+      var WARN_BORDER = 'rgba(234,179,8,0.4)';
+      var schemaIdx = self._schemaIndex || {};
+      var prettyLabel = function(key) {
+        var k = String(key == null ? '' : key);
+        if (!k) return k;
+        return k.replace(/[_\-.]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/\b([a-z])/g, function(m, c) { return c.toUpperCase(); });
+      };
+      // Self-contained field renderer (string-returning twin of the renderSettings
+      // closure). Drives the same data-settings-path inputs → shared draft.
+      var fieldHtml = function(key, val, path, tooltipHtml) {
+        var sf = schemaIdx[path];
+        if (sf && sf.description && !tooltipHtml) {
+          tooltipHtml = ' <span class="settings-help-trigger" data-tooltip-text="' + esc(sf.description) + '">(?)</span>';
+        }
+        var immutableHint = (sf && sf.immutable) ? ' <span class="badge muted" style="font-size:0.55rem;vertical-align:middle">restart</span>' : '';
+        if (sf && sf.critical) {
+          immutableHint += ' <span class="badge" style="background:' + ERR_FILL + ';color:var(--error);border:1px solid ' + ERR_BORDER + ';font-size:0.55rem;vertical-align:middle" title="Foundational setting — a correct value is critical to behavioral correctness">critical</span>';
+        }
+        var labelCell = '<div class="settings-label">' + esc(prettyLabel(key)) + (tooltipHtml || '') + immutableHint
+          + '<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">' + esc(key) + '</div></div>';
+        var placeholder = 'none';
+        if (sf && sf['default'] != null && sf['default'] !== '') placeholder = String(sf['default']);
+        var enumValues = (sf && sf['enum'] && sf['enum'].length) ? sf['enum'] : null;
+        if (typeof val === 'boolean') {
+          return '<div class="settings-row">' + labelCell + '<div class="settings-toggle-wrap"><label class="toggle"><input type="checkbox" data-settings-path="' + esc(path) + '"' + (val ? ' checked' : '') + '><span class="toggle-track"></span></label><span class="settings-toggle-label">' + (val ? 'On' : 'Off') + '</span></div></div>';
+        } else if (enumValues) {
+          var selHtml = '<select class="settings-input" data-settings-path="' + esc(path) + '" style="min-width:160px">';
+          enumValues.forEach(function(o) { selHtml += '<option value="' + esc(o) + '"' + (String(val) === o ? ' selected' : '') + '>' + esc(o) + '</option>'; });
+          selHtml += '</select>';
+          return '<div class="settings-row">' + labelCell + selHtml + '</div>';
+        } else if (Array.isArray(val)) {
+          var joined = val.join('\n');
+          return '<div class="settings-row">' + labelCell
+            + '<textarea class="settings-input" data-settings-path="' + esc(path) + '" data-settings-array="1" '
+            + 'rows="' + Math.max(2, Math.min(6, val.length + 1)) + '" placeholder="One entry per line" style="font-family:var(--font-mono);font-size:0.75rem">' + esc(joined) + '</textarea></div>';
+        } else if (typeof val === 'object' && val !== null) {
+          var out = '<div class="settings-nested"><div style="font-family:var(--font-headline);font-size:0.625rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);margin-bottom:0.5rem">' + esc(prettyLabel(key)) + '</div>';
+          Object.keys(val).forEach(function(subKey) {
+            out += fieldHtml(subKey, val[subKey], path + '.' + subKey, self._settingsTooltipSpan(subKey, path + '.' + subKey));
+          });
+          return out + '</div>';
+        }
+        var type = (sf && (sf.type === 'integer' || sf.type === 'float')) ? 'number' : (typeof val === 'number' ? 'number' : 'text');
+        var sv = (val == null || val === '') ? '' : esc(String(val));
+        var step = (sf && sf.type === 'float') ? ' step="any"' : '';
+        return '<div class="settings-row">' + labelCell + '<input class="settings-input" type="' + type + '" data-settings-path="' + esc(path) + '" value="' + sv + '" placeholder="' + esc(placeholder) + '"' + step + '></div>';
+      };
+      var html = '<div class="settings-form" style="max-width:1080px"><div class="settings-section"><div class="settings-section-title">Provider configuration</div>';
+      html += self._renderProviderDiscoveryAlerts();
+      if (keystoreLocked) {
+        html += '<div style="background:' + WARN_FILL + ';border:1px solid ' + WARN_BORDER + ';border-radius:var(--radius);padding:0.75rem 1rem;margin-bottom:1rem;display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap">'
+          + '<span style="font-size:0.8rem;color:var(--warning)">⚠ Keystore is locked — key status may be inaccurate and saves will fail.</span>'
+          + '<button class="btn secondary" id="keystore-unlock-btn" style="font-size:0.7rem;padding:0.25rem 0.75rem">Unlock keystore</button>'
+          + '</div>';
+      }
+      var providerKeys = Object.keys(sectionData);
+      var knownProviders = ['anthropic', 'openai', 'google', 'ollama', 'mistral', 'cohere', 'deepseek', 'venice', 'groq', 'xai', 'together', 'openrouter'];
+      providerKeys.forEach(function(pName) {
+        var pData = sectionData[pName];
+        if (typeof pData !== 'object' || pData === null) return;
+        var keyStatus = pData._key_status || 'missing';
+        var keySource = pData._key_source || 'unknown';
+        var keyBadge = '';
+        if (keystoreLocked && keyStatus === 'missing') {
+          keyBadge = statusBadgeHTML('warning', 'Locked');
+        } else if (keyStatus === 'configured') {
+          keyBadge = statusBadgeHTML('success', 'Key: ' + keySource);
+        } else if (keyStatus === 'not_required') {
+          keyBadge = statusBadgeHTML('neutral', 'Local');
+        } else {
+          keyBadge = statusBadgeHTML('error', 'Key missing');
+        }
+        html += '<div class="settings-provider-card" style="background:var(--surface-2)"><div class="settings-provider-header"><span class="settings-provider-name">' + esc(pName) + '</span>'
+          + '<span style="margin-left:0.5rem">' + keyBadge + '</span>'
+          + '<button class="btn secondary remove-provider-btn" data-provider="' + esc(pName) + '" style="margin-left:auto;font-size:0.7rem;padding:0.2rem 0.55rem;border-color:' + ERR_BORDER + ';color:var(--error)" title="Remove provider">✕ Remove</button>'
+          + '</div>';
+        Object.keys(pData).forEach(function(pKey) {
+          if (pKey.charAt(0) === '_') return;
+          var pVal = pData[pKey]; var pPath = 'providers.' + pName + '.' + pKey;
+          html += fieldHtml(pKey, pVal, pPath, self._settingsTooltipSpan(pKey, pPath));
+        });
+        if (keyStatus === 'missing' && !keystoreLocked) {
+          html += '<div class="key-manage-row" data-provider="' + esc(pName) + '">'
+            + '<input type="password" placeholder="Paste API key…" class="key-input" autocomplete="off">'
+            + '<button class="key-manage-btn save" data-action="save-key">Save to keystore</button>'
+            + '<span class="key-manage-msg"></span></div>';
+        } else if (keyStatus === 'configured' && keySource === 'keystore') {
+          html += '<div class="key-manage-row" data-provider="' + esc(pName) + '">'
+            + '<span style="font-size:0.7rem;color:var(--muted)">Key stored in encrypted keystore</span>'
+            + '<button class="key-manage-btn remove" data-action="remove-key">Remove</button>'
+            + '<span class="key-manage-msg"></span></div>';
+        }
+        html += '</div>';
+      });
+      var providerSuggestions = {};
+      knownProviders.forEach(function(name) { providerSuggestions[name] = true; });
+      providerKeys.forEach(function(name) { providerSuggestions[name] = true; });
+      var providerOptions = Object.keys(providerSuggestions).sort().map(function(name) {
+        return '<option value="' + esc(name) + '"></option>';
+      }).join('');
+      html += '<div class="model-order-add" style="margin-top:0.5rem">'
+        + '<input id="add-provider-input" class="settings-input" list="provider-known-list" type="text" placeholder="Add provider (e.g. mistral, venice, deepseek)">'
+        + '<datalist id="provider-known-list">' + providerOptions + '</datalist>'
+        + '<button class="btn secondary" id="add-provider">Add Provider</button>'
+        + '</div></div></div>';
+      return html;
+    },
     _renderModelsProviders: function() {
       var self = this;
       var models = self._cachedModels;
@@ -7343,9 +7584,15 @@
               + healthCell + '</div>';
           }).join('');
       var table = '<div class="card" style="padding:0;overflow:hidden">' + headRow + rows + '</div>';
-      var info = '<div style="font-size:0.74rem;color:var(--muted);margin-top:12px;display:flex;align-items:center;gap:7px"><span style="color:var(--accent)">ℹ</span>This tab shows live provider health and circuit-breaker state. Keys live in the encrypted keystore, never the config file. BYO wallet / self-custody is supported for x402 paid routes. Provider routes, keys, and cost config still live in <b style="color:var(--text);font-weight:500">Settings</b> for now.</div>';
+      var info = '<div style="font-size:0.74rem;color:var(--muted);margin-top:12px;display:flex;align-items:center;gap:7px"><span style="color:var(--accent)">ℹ</span>This tab shows live provider health and circuit-breaker state, then the editable provider configuration below. Keys live in the encrypted keystore, never the config file. BYO wallet / self-custody is supported for x402 paid routes.</div>';
       var head = '<div style="display:flex;align-items:baseline;gap:10px;margin-bottom:16px"><span style="font-family:var(--font-headline);font-size:1rem;font-weight:600">Providers &amp; health</span><span style="color:var(--muted);font-size:0.78rem">live health &amp; circuit breakers</span></div>';
-      return head + table + info;
+      // Editable provider config now lives here too (operator IA: everything model-
+      // related, including configuration, belongs on Models). Both health and config
+      // read the same shared draft; the save-bar persists edits without leaving Models.
+      var configEditor = (typeof _cachedConfig !== 'undefined' && _cachedConfig)
+        ? '<div style="margin-top:1.5rem">' + self._renderProviderConfigEditor() + '</div>' + self._renderSettingsSaveBar()
+        : '<div style="margin-top:1.5rem"><div class="skeleton" style="height:120px"></div></div>';
+      return head + table + info + configEditor;
     },
     // §12 grade cells: A→success/green, B→tertiary/cyan, C→warning/amber, D→error/red.
     // Returns a filled, tokened grade chip (never a hardcoded off-palette color).
@@ -7568,6 +7815,9 @@
       if (!self._routingSnapshot) self._wsSubscribe(['routing']);
       if (!self._cachedModels) self._wsSubscribe(['models']);
       if (!self._comparisonSnapshot) self._wsSubscribe(['comparison']);
+      // Provider + embedding config now render on Models, so the page needs the
+      // config snapshot (draft source, schema, keystore status) like Settings does.
+      if (!self._configSnapshot) self._wsSubscribe(['config']);
       var tab = self._modelsTab || 'local';
       var d = self._localRuntimeSnapshot;
 
@@ -7670,9 +7920,15 @@
             + '<span style="text-align:right">' + status + '</span></div>';
         }).join('');
         var table = '<div class="card" style="padding:0;overflow:hidden">' + headRow + rows + '</div>';
-        var info = '<div style="font-size:0.74rem;color:var(--muted);margin-top:12px;display:flex;align-items:center;gap:7px"><span style="color:var(--accent)">ℹ</span>This tab shows local-runtime health and the curated chat-model tiers. Bigger tiers download GGUF weights into the bundled runtime; the active model binds the chat host on restart. Embedding provider/model config still lives in <b style="color:var(--text);font-weight:500">Settings</b> for now.</div>';
+        var info = '<div style="font-size:0.74rem;color:var(--muted);margin-top:12px;display:flex;align-items:center;gap:7px"><span style="color:var(--accent)">ℹ</span>This tab shows local-runtime health and the curated chat-model tiers. Bigger tiers download GGUF weights into the bundled runtime; the active model binds the chat host on restart. Embedding provider/model config lives in the section below.</div>';
 
-        body = hero + cards + table + info;
+        // Embedding config now lives on Models too (operator IA). It reads/writes the
+        // same shared draft as Settings did; the save-bar persists edits in place.
+        var embedSection = (typeof _cachedConfig !== 'undefined' && _cachedConfig)
+          ? '<div style="margin-top:1.5rem">' + self._renderEmbeddingConfigCard() + '</div>' + self._renderSettingsSaveBar()
+          : '<div style="margin-top:1.5rem"><div class="skeleton" style="height:120px"></div></div>';
+
+        body = hero + cards + table + info + embedSection;
       }
 
       return Promise.resolve(header + tabNav + body);
@@ -8768,7 +9024,7 @@
         var infoStrip = self._settingsInfoDismissed
           ? ''
           : '<div id="settings-info-strip" style="margin-bottom:1.1rem;padding:0.75rem 1rem;background:linear-gradient(100deg,var(--accent-dim),transparent);border:1px solid var(--border-ghost);border-radius:var(--radius);display:flex;align-items:center;justify-content:space-between;gap:0.75rem">'
-            + '<div style="display:flex;align-items:center;gap:0.7rem;font-size:0.8rem;color:var(--muted)"><span style="width:18px;height:18px;border-radius:50%;border:1.4px solid var(--accent);color:var(--accent);display:flex;align-items:center;justify-content:center;font-size:0.7rem;flex-shrink:0">i</span><span>Edit runtime configuration safely. Identity, runtime, access &amp; agency live here; model routing &amp; order live on the <a href="#models" style="color:var(--text);font-weight:600;text-decoration:none">Models</a> page.</span></div>'
+            + '<div style="display:flex;align-items:center;gap:0.7rem;font-size:0.8rem;color:var(--muted)"><span style="width:18px;height:18px;border-radius:50%;border:1.4px solid var(--accent);color:var(--accent);display:flex;align-items:center;justify-content:center;font-size:0.7rem;flex-shrink:0">i</span><span>Edit runtime configuration safely. Identity, runtime, access &amp; agency live here; model routing, providers &amp; embedding config live on the <a href="#models" style="color:var(--text);font-weight:600;text-decoration:none">Models</a> page.</span></div>'
             + '<button type="button" aria-label="Dismiss" style="background:none;border:none;color:var(--outline);font-size:1rem;line-height:1;padding:0.2rem 0.4rem;cursor:pointer" onclick="App._settingsInfoDismissed=true;var s=document.getElementById(\'settings-info-strip\');if(s)s.remove();">✕</button>'
             + '</div>';
         // Cap content width to 1080px (hero) and align top with the nav (no leading
@@ -9302,62 +9558,10 @@
           return ' <span class="settings-help-trigger" data-tooltip-key="' + esc(tipKey) + '">(?)</span>';
         }
         var html = tabs + '<div class="settings-form" style="max-width:1080px">';
-        // Pinned embedding panel — elevates the foundational behavioral-correction
-        // dependency above ordinary settings. Provider/model use data-settings-path
-        // so they ride the existing draft/save flow; the provision button hot-swaps
-        // the live embedder via the models.provision-embedder websocket control.
-        (function() {
-          var mem = (draft && draft.memory) || {};
-          var ep = mem.embedding_provider || '';
-          var em = mem.embedding_model || '';
-          var provs = Object.keys((draft && draft.providers) || {}).sort();
-          // Resolve the effective provider the way the server does: explicit
-          // memory.embedding_provider, else local-first auto-detect (a local
-          // provider with embedding config), else any with embedding config.
-          var effProvider = ep;
-          var sel = null;
-          if (ep && draft.providers) {
-            sel = draft.providers[ep];
-          } else if (draft.providers) {
-            for (var li = 0; li < provs.length && !sel; li++) {
-              var lpc = draft.providers[provs[li]];
-              if (lpc && lpc.is_local && (lpc.embedding_path || lpc.embedding_model)) { effProvider = provs[li]; sel = lpc; }
-            }
-            for (var ci = 0; ci < provs.length && !sel; ci++) {
-              var cpc = draft.providers[provs[ci]];
-              if (cpc && (cpc.embedding_path || cpc.embedding_model)) { effProvider = provs[ci]; sel = cpc; }
-            }
-          }
-          var configuredSemantic = !!(sel && (sel.embedding_path || sel.embedding_model));
-          var badge = configuredSemantic
-            ? statusBadgeHTML('success', 'semantic configured')
-            : statusBadgeHTML('warning', 'n-gram floor');
-          var opts = '<option value=""' + (ep === '' ? ' selected' : '') + '>(auto-detect: local-first)</option>';
-          provs.forEach(function(p) {
-            var loc = draft.providers[p] && draft.providers[p].is_local ? ' • local' : '';
-            opts += '<option value="' + esc(p) + '"' + (p === ep ? ' selected' : '') + '>' + esc(p) + loc + '</option>';
-          });
-          // Critical-field marker, tokenised (no off-palette hex).
-          var criticalBadge = '<span class="badge" style="background:' + ERR_FILL + ';color:var(--error);border:1px solid ' + ERR_BORDER + ';font-size:0.55rem;vertical-align:middle">critical</span>';
-          var warn = configuredSemantic ? '' :
-            '<div style="background:' + ERR_FILL + ';border:1px solid ' + ERR_BORDER + ';border-radius:var(--radius);padding:0.6rem 0.8rem;margin:0.6rem 0;font-size:0.78rem;color:var(--error);line-height:1.5">'
-            + '<span aria-hidden="true">⚠</span> Behavioral correction is the framework’s foundational correctness layer. With no local embedding model it runs at the deterministic <strong>n-gram floor</strong> (misses paraphrases). Select a local provider and provision its model to run at semantic strength.</div>';
-          // On-design card: --surface-2 + accent-glow border + accent eyebrow.
-          // (Was the Overview composite-card primitive bolted in — impl-note §03 forbids it.)
-          html += '<div style="margin-bottom:1.25rem;background:var(--surface-2);border:1px solid var(--accent-glow);border-radius:var(--radius);padding:1rem 1.25rem 1.1rem">'
-            + '<div style="display:flex;align-items:baseline;justify-content:space-between;gap:0.75rem;flex-wrap:wrap">'
-            + '<div class="settings-section-title" style="margin-bottom:0.35rem">Behavioral Correction — Embedding</div>' + badge + '</div>'
-            + '<div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--muted);margin-bottom:0.5rem">' + (configuredSemantic ? esc(effProvider + ' / ' + (em || sel.embedding_model || '')) : 'no local embedding model selected') + '</div>'
-            + warn
-            + '<div class="settings-row"><div class="settings-label">Embedding provider ' + criticalBadge + '<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">memory.embedding_provider</div></div>'
-            + '<select class="settings-input" data-settings-path="memory.embedding_provider" style="min-width:200px">' + opts + '</select></div>'
-            + '<div class="settings-row"><div class="settings-label">Embedding model<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">memory.embedding_model</div></div>'
-            + '<input class="settings-input" type="text" data-settings-path="memory.embedding_model" value="' + esc(em) + '" placeholder="' + esc(sel && sel.embedding_model ? sel.embedding_model : 'nomic-embed-text') + '"></div>'
-            + '<div style="display:flex;align-items:center;gap:0.75rem;margin-top:0.6rem;flex-wrap:wrap">'
-            + '<button class="btn secondary" id="embed-provision-btn" style="font-size:0.75rem">Provision &amp; activate local model</button>'
-            + '<span style="font-size:0.72rem;color:var(--muted);line-height:1.45">Downloads the GGUF into the bundled sidecar runtime and hot-swaps the live embedder — no restart, no Ollama. Live tier also shows in Overview → System Health.</span></div>'
-            + '</div>';
-        })();
+        // The embedding config card + provider config editor moved to the Models page
+        // (operator IA: everything model-related, including configuration, lives on
+        // Models). See App._renderEmbeddingConfigCard / _renderProviderConfigEditor.
+        // A pointer to Models renders below in place of the providers section.
         var specialSections = ['models', 'providers', 'wallet'];
         var defaultEditableSections = {
           channels: {}
@@ -9662,64 +9866,11 @@
           }
 
           if (section === 'providers') {
-            var keystoreLocked = !!cfg._keystore_locked;
-            html += '<div class="settings-section"><div class="settings-section-title">Providers</div>';
-            if (keystoreLocked) {
-              html += '<div style="background:' + WARN_FILL + ';border:1px solid ' + WARN_BORDER + ';border-radius:var(--radius);padding:0.75rem 1rem;margin-bottom:1rem;display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap">'
-                + '<span style="font-size:0.8rem;color:var(--warning)">\u26a0 Keystore is locked \u2014 key status may be inaccurate and saves will fail.</span>'
-                + '<button class="btn secondary" id="keystore-unlock-btn" style="font-size:0.7rem;padding:0.25rem 0.75rem">Unlock keystore</button>'
-                + '</div>';
-            }
-            var providerKeys = Object.keys(sectionData);
-            var knownProviders = ['anthropic', 'openai', 'google', 'ollama', 'mistral', 'cohere', 'deepseek', 'venice', 'groq', 'xai', 'together', 'openrouter'];
-            providerKeys.forEach(function(pName) {
-              var pData = sectionData[pName];
-              if (typeof pData !== 'object' || pData === null) return;
-              var keyStatus = pData._key_status || 'missing';
-              var keySource = pData._key_source || 'unknown';
-              var keyBadge = '';
-              if (keystoreLocked && keyStatus === 'missing') {
-                keyBadge = statusBadgeHTML('warning', 'Locked');
-              } else if (keyStatus === 'configured') {
-                keyBadge = statusBadgeHTML('success', 'Key: ' + keySource);
-              } else if (keyStatus === 'not_required') {
-                keyBadge = statusBadgeHTML('neutral', 'Local');
-              } else {
-                keyBadge = statusBadgeHTML('error', 'Key missing');
-              }
-              html += '<div class="settings-provider-card" style="background:var(--surface-2)"><div class="settings-provider-header"><span class="settings-provider-name">' + esc(pName) + '</span>'
-                + '<span style="margin-left:0.5rem">' + keyBadge + '</span>'
-                + '<button class="btn secondary remove-provider-btn" data-provider="' + esc(pName) + '" style="margin-left:auto;font-size:0.7rem;padding:0.2rem 0.55rem;border-color:' + ERR_BORDER + ';color:var(--error)" title="Remove provider">\u2715 Remove</button>'
-                + '</div>';
-              Object.keys(pData).forEach(function(pKey) {
-                if (pKey.charAt(0) === '_') return;
-                var pVal = pData[pKey]; var pPath = 'providers.' + pName + '.' + pKey;
-                _renderSettingsField(pKey, pVal, pPath, tooltipSpan(pKey, pPath));
-              });
-              if (keyStatus === 'missing' && !keystoreLocked) {
-                html += '<div class="key-manage-row" data-provider="' + esc(pName) + '">'
-                  + '<input type="password" placeholder="Paste API key\u2026" class="key-input" autocomplete="off">'
-                  + '<button class="key-manage-btn save" data-action="save-key">Save to keystore</button>'
-                  + '<span class="key-manage-msg"></span></div>';
-              } else if (keyStatus === 'configured' && keySource === 'keystore') {
-                html += '<div class="key-manage-row" data-provider="' + esc(pName) + '">'
-                  + '<span style="font-size:0.7rem;color:var(--muted)">Key stored in encrypted keystore</span>'
-                  + '<button class="key-manage-btn remove" data-action="remove-key">Remove</button>'
-                  + '<span class="key-manage-msg"></span></div>';
-              }
-              html += '</div>';
-            });
-            var providerSuggestions = {};
-            knownProviders.forEach(function(name) { providerSuggestions[name] = true; });
-            providerKeys.forEach(function(name) { providerSuggestions[name] = true; });
-            var providerOptions = Object.keys(providerSuggestions).sort().map(function(name) {
-              return '<option value="' + esc(name) + '"></option>';
-            }).join('');
-            html += '<div class="model-order-add" style="margin-top:0.5rem">'
-              + '<input id="add-provider-input" class="settings-input" list="provider-known-list" type="text" placeholder="Add provider (e.g. mistral, venice, deepseek)">'
-              + '<datalist id="provider-known-list">' + providerOptions + '</datalist>'
-              + '<button class="btn secondary" id="add-provider">Add Provider</button>'
-              + '</div></div>';
+            // Provider configuration (routes, keys, add/remove) moved to the Models
+            // page Providers tab, alongside live provider health (operator IA:
+            // everything model-related, including configuration, lives on Models).
+            html += '<div class="settings-section"><div class="settings-section-title">Providers</div>'
+              + '<div style="padding:14px 16px;border:1px solid var(--accent-glow);background:var(--accent-dim);border-radius:5px;font-size:0.84rem;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span style="color:var(--accent);font-size:1rem">\u2933</span><span style="flex:1;min-width:220px">Provider configuration moved to the <a href="#models" style="color:var(--accent);font-weight:600;text-decoration:none">Models</a> page \u2014 the Providers tab shows live health plus editable routes, keys (encrypted keystore), and add/remove, all in one place.</span><a href="#models" class="btn" style="font-size:0.64rem;text-decoration:none">Open Models</a></div></div>';
             return;
           }
 
@@ -11030,7 +11181,7 @@
           toast('Embedder now: ' + (t.mode || 'unknown') + (t.model ? ' (' + t.model + ')' : ''));
         })
         .catch(function(err) { toast('Provision failed: ' + ((err && err.message) ? err.message : err)); })
-        .then(function() { App.navigate('settings'); });
+        .then(function() { App._rerenderConfigPage(); });
       return;
     }
     var mediaSelectBtn = e.target.closest('[data-media-select-path]');
@@ -12697,7 +12848,7 @@
           App._settingsDirty = false;
           App._settingsRawText = null;
           toast(isApply ? 'Configuration applied from TOML' : 'Configuration saved from TOML');
-          App.navigate('settings');
+          App._rerenderConfigPage();
         }).catch(function(err) { toast(err.message || 'Save failed'); });
         return;
       }
@@ -12719,7 +12870,7 @@
         App._settingsDirty = false; App._settingsRawText = null;
         if (statusEl) { statusEl.textContent = ''; statusEl.style.display = 'none'; }
         toast(isApply ? 'Configuration applied' : 'Configuration saved');
-        App.navigate('settings');
+        App._rerenderConfigPage();
       }).catch(function(err) {
         var msg = err.message || 'Save failed';
         if (statusEl) {
@@ -12739,7 +12890,7 @@
     }
     if (e.target.closest('#settings-cancel')) {
       App._settingsDraft = null; App._settingsRawText = null; App._settingsDirty = false;
-      toast('Changes discarded'); App.navigate('settings'); return;
+      toast('Changes discarded'); App._rerenderConfigPage(); return;
     }
     // --- MCP Server management event handlers ---
     if (e.target.closest('[data-mcp-browse-catalog]')) { App._mcpBrowseCatalog(); return; }
@@ -12798,14 +12949,14 @@
       draft.providers[name] = { url: '', tier: 'T2', format: 'openai', chat_path: '/v1/chat/completions' };
       if (providerInput) providerInput.value = '';
       App._settingsDirty = true; App._settingsRawText = null;
-      App.navigate('settings');
+      App._rerenderConfigPage();
       return;
     }
     if (e.target.id === 'keystore-unlock-btn') {
       e.target.disabled = true; e.target.textContent = 'Unlocking\u2026';
       App._wsControlRequest('keystore.unlock', {}, 30000).then(function(res) {
         toast(res.action === 'already_unlocked' ? 'Keystore already unlocked' : 'Keystore unlocked');
-        App._settingsCache = null; App.navigate('settings');
+        App._settingsCache = null; App._rerenderConfigPage();
       }).catch(function(err) {
         toast('Unlock failed: ' + (err.message || 'unknown error'));
         e.target.disabled = false; e.target.textContent = 'Unlock keystore';
@@ -12826,7 +12977,7 @@
         keyBtn.disabled = true; keyBtn.textContent = 'Saving\u2026';
         App._wsControlRequest('provider.key.set', { provider: provName, key: val }, 30000).then(function() {
           toast('Key saved for ' + provName);
-          App._settingsCache = null; App.navigate('settings');
+          App._settingsCache = null; App._rerenderConfigPage();
         }).catch(function(err) {
           var msg = (err.message || 'Save failed');
           if (msg.indexOf('locked') !== -1) msg = 'Keystore is locked \u2014 unlock it first';
@@ -12839,7 +12990,7 @@
           keyBtn.disabled = true; keyBtn.textContent = 'Removing\u2026';
           App._wsControlRequest('provider.key.delete', { provider: provName }, 30000).then(function() {
             toast('Key removed for ' + provName);
-            App._settingsCache = null; App.navigate('settings');
+            App._settingsCache = null; App._rerenderConfigPage();
           }).catch(function(err) {
             if (msgEl) { msgEl.textContent = err.message || 'Remove failed'; msgEl.style.color = 'var(--error)'; }
             keyBtn.disabled = false; keyBtn.textContent = 'Remove';
@@ -12876,7 +13027,7 @@
         App._settingsDirty = true;
         App._wsControlRequest('config.patch', App._buildMutableConfigPatch(providerDraft), 30000).then(function() {
           toast('Removed provider "' + provName + '"');
-          App.navigate('settings');
+          App._rerenderConfigPage();
         }).catch(function(err) {
           toast('Failed to remove: ' + (err.message || err));
         });
@@ -14451,7 +14602,7 @@
       integrations: ['channels'],
       metrics: ['stats', 'sessions', 'traces', 'routing', 'breakers'],
       wallet: ['wallet', 'services', 'stats'],
-      models: ['local_runtime', 'routing', 'models', 'breakers', 'comparison'],
+      models: ['local_runtime', 'routing', 'models', 'breakers', 'comparison', 'config'],
       settings: ['config', 'models', 'media.devices'],
       workspace: ['workspace']
     };
@@ -14482,6 +14633,15 @@
       var normalized = normalizeDashboardConfig(App._configSnapshot.config || {}, App._configSnapshot.schema || {});
       App._configSnapshot.config = normalized;
       _cachedConfig = normalized;
+      // Build the schema lookup + capabilities here (not only in renderSettings) so
+      // config editors on ANY page (Models providers/embedding) get enum dropdowns,
+      // critical/restart badges, and immutable-section gating on first visit.
+      var _sd = App._configSnapshot.schema || {};
+      var _si = {};
+      (_sd.fields || []).forEach(function(f) { _si[f.name] = f; });
+      App._schemaIndex = _si;
+      App._schemaFields = _sd.fields || [];
+      App._configCapabilities = App._configSnapshot.capabilities || { immutable_sections: ['server', 'a2a'] };
       if (!App._settingsDirty) {
         App._settingsDraft = null;
         App._settingsModelOrder = null;
@@ -14489,7 +14649,9 @@
       if (!App._agencyDirty) {
         App._agencyDraft = null;
       }
-      if (App.page === 'settings') App.navigate('settings');
+      // Settings and Models both render config-bearing editors; refresh whichever
+      // is showing so a fresh snapshot repaints the live provider/embedding state.
+      if (App.page === 'settings' || App.page === 'models') App.navigate(App.page);
     },
     'media.devices.snapshot': function(data) {
       App._mediaDevicesSnapshot = data || { devices: [], selected: {} };
