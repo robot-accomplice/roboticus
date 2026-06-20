@@ -7554,7 +7554,7 @@
       var tab = self._agentsTab || 'roster';
       var tabs = '<div class="tabs agents-tabs" style="margin-bottom:1rem;flex-shrink:0">'
         + '<button class="' + (tab === 'roster' ? 'active' : '') + '" data-agents-tab="roster">Roster</button>'
-        + '<button class="' + (tab === 'list' ? 'active' : '') + '" data-agents-tab="list">List</button>'
+        + '<button class="' + (tab === 'list' ? 'active' : '') + '" data-agents-tab="list">Subagents</button>'
         + '<button class="' + (tab === 'workspace' ? 'active' : '') + '" data-agents-tab="workspace">Workspace</button>'
         + '</div>';
       var render = tab === 'workspace' ? self.renderWorkspace() : (tab === 'list' ? self._renderListTab() : self._renderRosterTab());
@@ -13273,6 +13273,7 @@
   WorkspaceEngine.prototype.render = function() {
     var ctx = this.ctx, W = this.W, H = this.H;
     if (!W || !H) return;
+    this._labelRects = []; // D5: per-frame greedy label placement (collision-free name tags)
     var tc = this._themeColors || parseThemeColors(); var aR = tc.aR, aG = tc.aG, aB = tc.aB;
     this._themeColors = tc;
     ctx.clearRect(0, 0, W, H); ctx.fillStyle = tc.bg; ctx.fillRect(0, 0, W, H);
@@ -13587,13 +13588,28 @@
     var tagY = -bodyH * 0.3 - (isAgent ? 30 : 20) - (isAgent && bot.subordinates && bot.subordinates.length > 0 ? 10 : 0);
     ctx.font = 'bold 10px ' + getComputedStyle(document.body).fontFamily; ctx.textAlign = 'center';
     var nameW = ctx.measureText(bot.name).width + 12;
-    ctx.globalAlpha = 0.88; ctx.fillStyle = tc.surface;
-    ctx.beginPath(); ctx.roundRect(-nameW / 2, tagY - 7, nameW, 14, 7); ctx.fill();
-    ctx.globalAlpha = 1; ctx.strokeStyle = bot.color + '66'; ctx.lineWidth = 1; ctx.stroke();
-    ctx.fillStyle = tc.text; ctx.fillText(bot.name, 0, tagY + 3);
-    var stateKey = String(bot.state || '').toLowerCase();
-    var dotColor = (stateKey === 'running' || stateKey === 'working') ? '#22c55e' : ((stateKey === 'error' || stateKey === 'failed') ? '#ef4444' : '#eab308');
-    ctx.fillStyle = dotColor; ctx.beginPath(); ctx.arc(nameW / 2 - 4, tagY, 3, 0, Math.PI * 2); ctx.fill();
+    // D5: collision-free + edge-clamped name tags. Compute the tag's screen rect, clamp
+    // inside the canvas (no clipping), and skip it when it would overlap a tag already
+    // drawn this frame (the selected bot always keeps its tag).
+    var tagScreenY = py + walkBob + tagY * scale;
+    var halfW = (nameW / 2) * scale;
+    var cxScreen = Math.max(halfW + 2, Math.min(W - halfW - 2, px));
+    var tagRect = { x: cxScreen - halfW, y: tagScreenY - 9, w: nameW * scale, h: 18 };
+    var isSel = this.selectedBotId === bot.id;
+    var rects = this._labelRects || (this._labelRects = []);
+    var collides = false;
+    if (!isSel) { for (var ri = 0; ri < rects.length; ri++) { var o = rects[ri]; if (tagRect.x < o.x + o.w && tagRect.x + tagRect.w > o.x && tagRect.y < o.y + o.h && tagRect.y + tagRect.h > o.y) { collides = true; break; } } }
+    if (!collides) {
+      rects.push(tagRect);
+      var localCx = (cxScreen - px) / scale;
+      ctx.globalAlpha = 0.88; ctx.fillStyle = tc.surface;
+      ctx.beginPath(); ctx.roundRect(localCx - nameW / 2, tagY - 7, nameW, 14, 7); ctx.fill();
+      ctx.globalAlpha = 1; ctx.strokeStyle = bot.color + '66'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.fillStyle = tc.text; ctx.fillText(bot.name, localCx, tagY + 3);
+      var stateKey = String(bot.state || '').toLowerCase();
+      var dotColor = (stateKey === 'running' || stateKey === 'working') ? '#22c55e' : ((stateKey === 'error' || stateKey === 'failed') ? '#ef4444' : '#eab308');
+      ctx.fillStyle = dotColor; ctx.beginPath(); ctx.arc(localCx + nameW / 2 - 4, tagY, 3, 0, Math.PI * 2); ctx.fill();
+    }
     ctx.restore();
 
     if (bot.activeSkill && bot.skillFade > 0) {
