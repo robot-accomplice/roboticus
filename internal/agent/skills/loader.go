@@ -137,6 +137,24 @@ func (sl *Loader) loadFile(path string) (*Skill, error) {
 	}
 }
 
+// Validate parses a skill definition exactly as the loader does and additionally
+// enforces required fields, returning a descriptive error when the definition is
+// unsound. The mechanic uses this to surface broken skills the loader would
+// otherwise SILENTLY SKIP at load time, so an operator never learns they're broken.
+func Validate(path string) error {
+	sk, err := NewLoader().loadFile(path)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(sk.Manifest.Name) == "" {
+		return fmt.Errorf("missing required field: name")
+	}
+	if sk.Type == Instruction && strings.TrimSpace(sk.Manifest.Description) == "" {
+		return fmt.Errorf("missing required field: description")
+	}
+	return nil
+}
+
 // loadInstruction parses a markdown file with YAML frontmatter.
 func (sl *Loader) loadInstruction(path string) (*Skill, error) {
 	data, err := os.ReadFile(path)

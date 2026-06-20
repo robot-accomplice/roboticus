@@ -173,6 +173,11 @@ func runMechanicRepairPhase(ctx context.Context, store *db.Store, cfg core.Confi
 	}
 	resolveSkillsAlignment(cfg, report, jsonOut)
 
+	if !jsonOut {
+		printMechanicSection("Capability validation")
+	}
+	resolveCapabilityValidation(cfg, report, jsonOut)
+
 	toolchainActions := repairToolchainHelpers(ctx, !jsonOut && isInteractiveStdin())
 	report["toolchain_helpers"] = toolchainActions
 	if !jsonOut {
