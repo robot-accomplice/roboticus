@@ -51,7 +51,12 @@ func TestDashboard_SettingsModelOrderUsesModelSnapshot(t *testing.T) {
 	for _, needle := range []string{
 		"settings: ['config', 'models', 'media.devices']",
 		"self._wsSubscribe(self._wsTopicsForPage ? self._wsTopicsForPage('settings') : ['config', 'models', 'media.devices']);",
-		"discoveredModels: self._cachedModels || []",
+		// The model-order editor moved from Settings to the Models page (C2:
+		// "retire Settings -> Model Order"); the routing-chain add field still
+		// sources its known-model options from the cached model snapshot rather
+		// than a blocking fetch. Same intent as the retired Settings editor's
+		// "discoveredModels: self._cachedModels || []".
+		"var knownOpts = (self._cachedModels || []).map(function(p) { return '<option value=\"' + esc(p.name || '') + '\">'; }).join('');",
 		"if (App.page === 'settings' && App._settingsMode === 'models') App.navigate('settings');",
 		"Configured order is the active preference list.",
 		"Detected and catalog models remain available through the Add model field.",
@@ -131,7 +136,12 @@ func TestDashboard_SettingsChannelsRenderFullDefaultFieldShapes(t *testing.T) {
 		"typeof fallback === 'string' && fallback !== '' && current === ''",
 		"typeof fallback === 'number' && fallback !== 0 && Number(current) === 0",
 		"Default fields shown. Saving creates this channel configuration.",
-		"<span class=\"badge muted\">not configured</span>",
+		// Channel not-configured marker is now emitted via the shared
+		// statusBadgeHTML('neutral', 'not configured') helper, which renders
+		// a "badge neutral" span (was a hardcoded "badge muted" span). Same
+		// intent: a configured channel shows enabled/disabled, an unconfigured
+		// one shows the not-configured marker.
+		"statusBadgeHTML('neutral', 'not configured')",
 		"chData = Object.assign({}, CHANNEL_DEFAULTS[ch] || { enabled: false });",
 		"chData = mergeChannelDefaults(ch, chData);",
 	} {
@@ -252,9 +262,15 @@ func TestDashboard_HintPreferencePromptDoesNotBlockPageControls(t *testing.T) {
 	content := string(data)
 
 	for _, needle := range []string{
-		".hint-pref-toast",
-		".hint-pref-toast .hint-pref-modal",
-		"overlay.className = 'hint-pref-toast';",
+		// Startup hint prompt is now rendered in-flow into #hint-pref-slot as a
+		// .hint-pref-inline element (remediation B2), replacing the old fixed
+		// corner .hint-pref-toast. The in-flow prompt sits between header and
+		// content so it can never occlude a control or table row.
+		".hint-pref-inline",
+		`<div id="hint-pref-slot"></div>`,
+		"slot.innerHTML = '<div class=\"hint-pref-inline\">'",
+		// The sidebar Help modal (a separate, deliberate dialog) still uses the
+		// overlay/modal styling and ARIA dialog semantics.
 		`id="sidebar-help-overlay" class="hint-pref-overlay"`,
 		`role="dialog" aria-modal="true"`,
 	} {
@@ -272,8 +288,13 @@ func TestDashboard_HintPreferencePromptDoesNotBlockPageControls(t *testing.T) {
 		t.Fatal("maybePromptHintPreference block end not found")
 	}
 	block := content[start : start+end]
-	if strings.Contains(block, "overlay.className = 'hint-pref-overlay';") {
-		t.Fatal("startup hint preference prompt must be non-modal so it cannot block page controls")
+	// The startup prompt must never be a full-screen overlay/modal that blocks
+	// page controls. It renders in-flow into the slot instead.
+	if strings.Contains(block, "hint-pref-overlay") || strings.Contains(block, "hint-pref-toast") {
+		t.Fatal("startup hint preference prompt must render in-flow (slot), never as a fixed overlay/toast that can block page controls")
+	}
+	if !strings.Contains(block, "getElementById('hint-pref-slot')") {
+		t.Fatal("startup hint preference prompt must render into the in-flow #hint-pref-slot")
 	}
 }
 
@@ -289,9 +310,14 @@ func TestDashboard_TraceDetailUsesSnapshotData(t *testing.T) {
 		"function traceSnapshotByTurn(turnId)",
 		"if (traceStageList(traces[i]).length > 0) return traces[i];",
 		"if (traceStageList(rawTraces[j]).length > 0) return rawTraces[j];",
+		// Trace detail opens snapshot-backed data on row click: the inline
+		// waterfall handler (tId) and the flow-view handler (flowTurn) both pull
+		// from traceSnapshotByTurn, never a REST fallback. The same-day
+		// Observability rebuild (F1-F4, commit 494c4d15) folded the old
+		// dedicated detail handler (which used a `turnId` local) into this inline
+		// waterfall, so that third call site no longer exists.
 		"var trace = traceSnapshotByTurn(tId) || {};",
 		"var fd = traceSnapshotByTurn(flowTurn) || {};",
-		"var trace = traceSnapshotByTurn(turnId) || {};",
 		"var label = sessionTraceLabel(s);",
 		"_wsControlRequest('turn.detail'",
 		"Trace stage details are missing from this dashboard snapshot.",
