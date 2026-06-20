@@ -1663,18 +1663,6 @@
       }
     };
   }
-  function normalizeContextBudget(budget) {
-    var levels = ['L0', 'L1', 'L2', 'L3'];
-    var normalized = {
-      l0: Math.max(1000, parseInt(budget && budget.l0, 10) || 4000),
-      l1: Math.max(2000, parseInt(budget && budget.l1, 10) || 8000),
-      l2: Math.max(4000, parseInt(budget && budget.l2, 10) || 16000),
-      l3: Math.max(8000, parseInt(budget && budget.l3, 10) || 32000),
-      channel_minimum: String((budget && budget.channel_minimum) || 'L1').toUpperCase()
-    };
-    if (levels.indexOf(normalized.channel_minimum) === -1) normalized.channel_minimum = 'L1';
-    return normalized;
-  }
   function renderRoutingSpiderSvg(profile) {
     var N = 6;
     var values = [
@@ -2962,167 +2950,6 @@
       row.style.display = 'none';
     });
   }
-  function renderModelPolicyCard(routingConfig) {
-    var effective = Array.isArray(routingConfig && routingConfig.effective_policy) ? routingConfig.effective_policy.slice() : [];
-    var persisted = Array.isArray(routingConfig && routingConfig.persisted_policy) ? routingConfig.persisted_policy : [];
-    if (!effective.length && !persisted.length) {
-      return '<div class="card" style="margin-bottom:1rem"><div class="card-title">Model Lifecycle Policy</div><div style="color:var(--muted)">No explicit lifecycle policy is configured yet.</div></div>';
-    }
-    effective.sort(function(a, b) { return String(a.model || '').localeCompare(String(b.model || '')); });
-    var persistedMap = {};
-    persisted.forEach(function(row) { persistedMap[String(row.model || '').toLowerCase()] = row; });
-    var rows = effective.map(function(row) {
-      var model = String(row.model || '');
-      var persistedRow = persistedMap[model.toLowerCase()] || null;
-      var reason = String(row.human_reason || row.primary_reason_code || '').trim();
-      var reasonCodes = Array.isArray(row.reason_codes) ? row.reason_codes : [];
-      var evidence = Array.isArray(row.evidence_refs) ? row.evidence_refs : [];
-      var eligibility = []
-      if (row.live_routable) eligibility.push('live');
-      if (row.benchmark_eligible) eligibility.push('benchmark');
-      var source = String(row.source || '').trim() || 'default';
-      var detail = reason ? reason : (reasonCodes.length ? reasonCodes.join(', ') : 'no explicit rationale');
-      var refs = evidence.length ? '<div style="font-size:0.625rem;color:var(--muted);margin-top:0.15rem">Evidence: ' + esc(evidence.join(', ')) + '</div>' : '';
-      var persistedFlag = persistedRow ? '<div style="font-size:0.625rem;color:var(--muted);margin-top:0.15rem">Persisted override active</div>' : '';
-      return '<tr>'
-        + '<td style="padding:0.45rem 0.5rem;font-size:0.76rem;font-family:var(--font-mono)">' + esc(model) + '</td>'
-        + '<td style="padding:0.45rem 0.5rem">' + renderPolicyStateBadge(row.state, source) + '</td>'
-        + '<td style="padding:0.45rem 0.5rem;font-size:0.7rem;color:var(--muted)">' + esc(eligibility.join(' + ') || 'none') + '</td>'
-        + '<td style="padding:0.45rem 0.5rem;font-size:0.72rem"><div>' + esc(detail) + '</div>' + refs + persistedFlag + '</td>'
-        + '</tr>';
-    }).join('');
-    return '<div class="card" style="margin-bottom:1rem;padding-bottom:0.75rem">'
-      + '<div class="card-title">Model Lifecycle Policy</div>'
-      + '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.65rem">Central live-routing and benchmark eligibility policy for this runtime. Policy filters apply before metascore ranking.</div>'
-      + '<table style="width:100%;border-collapse:collapse;font-size:0.8rem"><thead><tr style="border-bottom:1px solid var(--border)">'
-      + '<th style="text-align:left;padding:0.35rem 0.5rem;font-size:0.625rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--muted);font-weight:500">Model</th>'
-      + '<th style="text-align:left;padding:0.35rem 0.5rem;font-size:0.625rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--muted);font-weight:500">State</th>'
-      + '<th style="text-align:left;padding:0.35rem 0.5rem;font-size:0.625rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--muted);font-weight:500">Eligible for</th>'
-      + '<th style="text-align:left;padding:0.35rem 0.5rem;font-size:0.625rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--muted);font-weight:500">Reason</th>'
-      + '</tr></thead><tbody>' + rows + '</tbody></table>'
-      + '</div>';
-  }
-  function renderModelDecisionGraph(events, focusTurnId) {
-    var rows = Array.isArray(events) ? events.slice() : [];
-    if (!rows.length) {
-      return '<div class="card" style="margin-bottom:1rem"><div class="card-title">Model Routing Decision</div><div style="color:var(--muted)">No model selection events yet.</div></div>';
-    }
-    var byTurn = {};
-    rows.forEach(function(ev) {
-      var tid = String((ev && ev.turn_id) || '').trim();
-      if (!tid) return;
-      byTurn[tid] = ev;
-    });
-    var selectedTurn = focusTurnId && byTurn[focusTurnId] ? focusTurnId : String(rows[0].turn_id || '');
-    var ev = byTurn[selectedTurn] || rows[0] || {};
-    var selectedModel = String(ev.selected_model || '').trim();
-    var strategy = String(ev.strategy || 'unknown');
-    var complexity = typeof ev.complexity === 'number' ? ev.complexity.toFixed(2) : '—';
-    var candidates = Array.isArray(ev.candidates) ? ev.candidates : [];
-
-    // Deduplicate candidates by model name, keeping the one with the higher metascore.
-    var seen = {};
-    var deduped = [];
-    candidates.forEach(function(c) {
-      var m = String(c.model || '');
-      if (!m) return;
-      if (!seen[m] || (typeof c.metascore === 'number' && c.metascore > (seen[m].metascore || 0))) {
-        seen[m] = c;
-      }
-    });
-    Object.keys(seen).forEach(function(m) { deduped.push(seen[m]); });
-    // Sort: selected first, then by metascore descending.
-    deduped.sort(function(a, b) {
-      if (a.model === selectedModel) return -1;
-      if (b.model === selectedModel) return 1;
-      return (b.metascore || 0) - (a.metascore || 0);
-    });
-
-    // Turn selector.
-    var options = rows.slice(0, 80).map(function(r) {
-      var tid = String(r.turn_id || '');
-      var stamp = String(r.created_at || '').replace('T', ' ').replace('Z', '').substring(0, 19);
-      var label = truncate(tid, 8) + ' · ' + stamp;
-      return '<option value="' + esc(tid) + '"' + (tid === selectedTurn ? ' selected' : '') + '>' + esc(label) + '</option>';
-    }).join('');
-
-    // Strategy + complexity header.
-    var stratBadge = '<span class="badge" style="font-size:0.625rem;padding:0.1rem 0.4rem">' + esc(strategy.replace(/_/g, ' ')) + '</span>';
-    var header = '<div style="display:flex;gap:0.75rem;align-items:center;flex-wrap:wrap;margin-bottom:0.65rem">'
-      + '<div><span style="font-size:0.7rem;color:var(--muted)">Strategy</span> ' + stratBadge + '</div>'
-      + '<div><span style="font-size:0.7rem;color:var(--muted)">Complexity</span> <span style="font-weight:600;font-size:0.8rem">' + complexity + '</span></div>'
-      + '<div><span style="font-size:0.7rem;color:var(--muted)">Candidates</span> <span style="font-weight:600;font-size:0.8rem">' + deduped.length + '</span></div>'
-      + '</div>';
-
-    // Candidate table.
-    var maxScore = 0;
-    deduped.forEach(function(c) { if (typeof c.metascore === 'number' && c.metascore > maxScore) maxScore = c.metascore; });
-    if (maxScore === 0) maxScore = 1;
-
-    var tableRows = deduped.map(function(c) {
-      var model = String(c.model || '');
-      var short = model.split('/').pop() || model;
-      var provider = model.split('/')[0] || '';
-      var score = typeof c.metascore === 'number' ? c.metascore : 0;
-      var isSelected = model === selectedModel;
-      var blocked = c.breaker_blocked;
-      var gated = c.quality_gated;
-      var usable = c.usable !== false && !blocked && !gated;
-      var policyState = String(c.state || 'enabled');
-      var primaryReason = String(c.human_reason || c.primary_reason_code || c.note || '');
-      var source = String(c.policy_source || '');
-      var note = primaryReason;
-
-      // Status badge.
-      var status;
-      if (isSelected) {
-        status = '<span class="badge success" style="font-size:0.5625rem;padding:0.1rem 0.35rem">Selected</span>';
-      } else if (blocked) {
-        status = '<span class="badge error" style="font-size:0.5625rem;padding:0.1rem 0.35rem">Blocked</span>';
-      } else if (gated) {
-        status = '<span class="badge" style="font-size:0.5625rem;padding:0.1rem 0.35rem;background:var(--warning,#f59e0b);color:#000">\u26a0 Gated</span>';
-      } else if (usable) {
-        status = '<span class="badge muted" style="font-size:0.5625rem;padding:0.1rem 0.35rem">Candidate</span>';
-      } else {
-        status = '<span class="badge muted" style="font-size:0.5625rem;padding:0.1rem 0.35rem">Unavailable</span>';
-      }
-      status += ' ' + renderPolicyStateBadge(policyState, source);
-
-      // Score bar.
-      var barPct = maxScore > 0 ? Math.round((score / maxScore) * 100) : 0;
-      var barColor = isSelected ? 'var(--accent)' : (blocked || gated ? 'var(--error,#ef4444)' : 'var(--muted)');
-      var barOpacity = isSelected ? '1' : (usable ? '0.6' : '0.25');
-      var bar = '<div style="display:flex;align-items:center;gap:0.4rem;min-width:120px">'
-        + '<div style="flex:1;height:6px;background:var(--surface-2);border-radius:3px;overflow:hidden">'
-        + '<div style="width:' + barPct + '%;height:100%;background:' + barColor + ';opacity:' + barOpacity + ';border-radius:3px"></div></div>'
-        + '<span style="font-family:var(--font-mono);font-size:0.6875rem;min-width:2.5rem;text-align:right">' + score.toFixed(3) + '</span></div>';
-
-      var rowBg = isSelected ? 'background:rgba(193,128,255,0.08)' : '';
-      var rowOpacity = (blocked || gated) && !isSelected ? 'opacity:0.55' : '';
-
-      return '<tr style="' + rowBg + ';' + rowOpacity + '">'
-        + '<td style="padding:0.35rem 0.5rem;font-size:0.78rem;font-weight:' + (isSelected ? '600' : '400') + '">' + esc(short) + '<div style="font-size:0.625rem;color:var(--muted)">' + esc(provider) + '</div></td>'
-        + '<td style="padding:0.35rem 0.5rem">' + bar + '</td>'
-        + '<td style="padding:0.35rem 0.5rem">' + status + '</td>'
-        + '<td style="padding:0.35rem 0.5rem;font-size:0.6875rem;color:var(--muted);max-width:220px">' + esc(note) + (source ? '<div style="font-size:0.6rem;margin-top:0.1rem">source: ' + esc(source) + '</div>' : '') + '</td>'
-        + '</tr>';
-    }).join('');
-
-    var table = '<table style="width:100%;border-collapse:collapse;font-size:0.8rem">'
-      + '<thead><tr style="border-bottom:1px solid var(--border)">'
-      + '<th style="text-align:left;padding:0.3rem 0.5rem;font-size:0.625rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--muted);font-weight:500">Model</th>'
-      + '<th style="text-align:left;padding:0.3rem 0.5rem;font-size:0.625rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--muted);font-weight:500">Metascore</th>'
-      + '<th style="text-align:left;padding:0.3rem 0.5rem;font-size:0.625rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--muted);font-weight:500">Status</th>'
-      + '<th style="text-align:left;padding:0.3rem 0.5rem;font-size:0.625rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--muted);font-weight:500">Reason</th>'
-      + '</tr></thead><tbody>' + tableRows + '</tbody></table>';
-
-    return '<div class="card" style="margin-bottom:1rem;padding-bottom:0.75rem">'
-      + '<div class="card-title">Model Routing Decision</div>'
-      + '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.5rem">How the router chose a model for this task. Each candidate is scored and filtered.</div>'
-      + '<div style="display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap;margin-bottom:0.55rem"><label for="model-graph-task-select" style="font-size:0.75rem;color:var(--muted)">Task turn</label><select id="model-graph-task-select" class="select" style="min-width:320px;max-width:100%">' + options + '</select></div>'
-      + header + table
-      + '</div>';
-  }
   var HINTS_ENABLED_KEY = 'ic_hints_enabled';
   var HINTS_PROMPTED_KEY = 'ic_hints_prompted';
   var HINTS_DISMISSED_KEY = 'ic_hints_dismissed';
@@ -3995,12 +3822,6 @@
     _memorySessionId: '',
     _routingProfileDraft: null,
     _routingProfileDefaults: null,
-    _contextBudgetDraft: null,
-    _contextBudgetDefaults: null,
-    _modelGraphFocusTurn: null,
-    _modelGraphFocusModel: null,
-    _modelGraphFocusEdge: null,
-    _effTab: 'performance',
     ws: null,
     _agentStatus: null,
     _sessionsSnapshot: null,
@@ -4247,8 +4068,6 @@
               scheduler: { id: 'scheduler-helper', text: 'Manage recurring jobs and inspect run outcomes.' },
               integrations: { id: 'integrations-helper', text: 'Monitor channel health, message counts, and manage dead letters.' },
               metrics: { id: 'metrics-helper', text: 'Track costs, throughput, and provider capacity.' },
-              efficiency: { id: 'efficiency-helper', text: 'Find prompt and token optimization opportunities.' },
-              recommendations: { id: 'recommendations-helper', text: 'Generate and review improvement suggestions.' },
               wallet: { id: 'wallet-helper', text: 'Inspect treasury balances and token positions.' },
               workspace: { id: 'workspace-helper', text: 'See live runtime activity across systems.' },
               settings: { id: 'settings-helper', text: 'Edit runtime configuration safely.' }
@@ -10028,7 +9847,6 @@
     a.addEventListener('click', function(ev) {
       ev.preventDefault();
       var p = a.getAttribute('data-page');
-      if (p === 'efficiency') App._effTab = 'performance';
       if (p === 'sessions') App._sessionsTab = 'list';
       if (p) window.location.hash = p;
       if (p === App.page) App.navigate(p);
@@ -10391,63 +10209,11 @@
 
   var content = document.getElementById('content');
   if (content) content.addEventListener('click', async function(e) {
-    var evidenceToggleBtn = e.target.closest('[data-rec-evidence-toggle]');
-    if (evidenceToggleBtn) {
-      var evidenceId = evidenceToggleBtn.getAttribute('data-rec-evidence-toggle');
-      var evidenceEl = evidenceId ? document.getElementById(evidenceId) : null;
-      if (!evidenceEl) return;
-      var isOpen = evidenceEl.style.display !== 'none';
-      evidenceEl.style.display = isOpen ? 'none' : 'block';
-      evidenceToggleBtn.setAttribute('aria-expanded', isOpen ? 'false' : 'true');
-      evidenceToggleBtn.textContent = (isOpen ? '\u25b6' : '\u25bc') + evidenceToggleBtn.textContent.slice(1);
-      return;
-    }
-    var enableCacheBtn = e.target.closest('[data-action="enable-semantic-cache"]');
-    if (enableCacheBtn) {
-      if (enableCacheBtn.disabled) return;
-      var modelName = enableCacheBtn.getAttribute('data-model') || 'model';
-      var oldText = enableCacheBtn.textContent;
-      enableCacheBtn.disabled = true;
-      enableCacheBtn.textContent = 'Applying...';
-      App._wsControlRequest('config.patch', { cache: { enabled: true } }, 30000).then(function() {
-        if (!_cachedConfig) _cachedConfig = {};
-        if (!_cachedConfig.cache) _cachedConfig.cache = {};
-        _cachedConfig.cache.enabled = true;
-        toast('Semantic caching enabled for runtime (' + modelName + ').');
-        enableCacheBtn.textContent = 'Enabled';
-      }).catch(function(err) {
-        enableCacheBtn.disabled = false;
-        enableCacheBtn.textContent = oldText;
-        toast(err.message || 'Failed to enable semantic caching');
-      });
-      return;
-    }
     var navBtn = e.target.closest('[data-page-nav]');
     if (navBtn) {
       var nextPage = navBtn.getAttribute('data-page-nav');
-      if (nextPage === 'efficiency') App._effTab = 'performance';
       if (nextPage === 'sessions') App._sessionsTab = 'list';
       App.navigate(nextPage);
-      return;
-    }
-    var graphNode = e.target.closest('[data-node-model]');
-    if (graphNode) {
-      App._modelGraphFocusModel = graphNode.getAttribute('data-node-model');
-      App._modelGraphFocusEdge = null;
-      App.navigate('efficiency');
-      return;
-    }
-    var graphEdge = e.target.closest('[data-edge-key]');
-    if (graphEdge) {
-      App._modelGraphFocusEdge = graphEdge.getAttribute('data-edge-key');
-      App._modelGraphFocusModel = null;
-      App.navigate('efficiency');
-      return;
-    }
-    if (e.target.closest('#model-graph-clear-focus')) {
-      App._modelGraphFocusModel = null;
-      App._modelGraphFocusEdge = null;
-      App.navigate('efficiency');
       return;
     }
     if (e.target.closest('#routing-profile-reset')) {
@@ -10473,44 +10239,6 @@
       }).catch(function(err) {
         if (applyBtn) { applyBtn.disabled = false; applyBtn.textContent = 'Apply profile'; }
         toast(err.message || 'Failed to apply routing profile');
-      });
-      return;
-    }
-    if (e.target.closest('#btn-reset-all-breakers')) {
-      App._wsControlRequest('routing.breaker.reset', {}, 30000).then(function(resp) {
-        toast('All circuit breakers reset (' + (resp.count || 0) + ' providers)');
-        App.navigate('efficiency');
-      }).catch(function(err) { toast(err.message || 'Failed to reset breakers'); });
-      return;
-    }
-    if (e.target.closest('.breaker-reset-btn')) {
-      var provider = e.target.closest('.breaker-reset-btn').getAttribute('data-breaker-provider');
-      App._wsControlRequest('routing.breaker.reset', { provider: provider }, 30000).then(function() {
-        toast('Breaker reset for ' + provider);
-        App.navigate('efficiency');
-      }).catch(function(err) { toast(err.message || 'Failed to reset breaker'); });
-      return;
-    }
-    if (e.target.closest('#budget-reset')) {
-      App._contextBudgetDraft = normalizeContextBudget(App._contextBudgetDefaults || {});
-      App.navigate('efficiency');
-      return;
-    }
-    if (e.target.closest('#budget-apply')) {
-      var bApplyBtn = e.target.closest('#budget-apply');
-      if (bApplyBtn) { bApplyBtn.disabled = true; bApplyBtn.textContent = 'Applying...'; }
-      var budgetDraft = normalizeContextBudget(App._contextBudgetDraft || App._contextBudgetDefaults || {});
-      var bPatch = { context_budget: budgetDraft };
-      App._wsControlRequest('config.patch', bPatch, 30000).then(function(resp) {
-        App._contextBudgetDefaults = normalizeContextBudget(budgetDraft);
-        App._contextBudgetDraft = normalizeContextBudget(budgetDraft);
-        App._contextBudgetPersistedAt = new Date().toISOString();
-        App._contextBudgetPersisted = !!(resp && resp.persisted);
-        toast(App._contextBudgetPersisted ? 'Context budget applied and persisted.' : 'Context budget applied.');
-        App.navigate('efficiency');
-      }).catch(function(err) {
-        if (bApplyBtn) { bApplyBtn.disabled = false; bApplyBtn.textContent = 'Apply budget'; }
-        toast(err.message || 'Failed to apply context budget');
       });
       return;
     }
@@ -11517,10 +11245,6 @@
     if (memCatBtn) { App._memoryCategory = memCatBtn.getAttribute('data-mem-cat'); App._memoryPage = 0; App.navigate('memory'); return; }
     var memSessBtn = e.target.closest('[data-mem-session]');
     if (memSessBtn) { App._memorySessionId = memSessBtn.getAttribute('data-mem-session'); App.navigate('memory'); return; }
-    var effTabBtn = e.target.closest('[data-eff-tab]');
-    if (effTabBtn) { App._effTab = effTabBtn.getAttribute('data-eff-tab') || 'performance'; App.navigate('efficiency'); return; }
-    var effPeriodBtn = e.target.closest('[data-eff-period]');
-    if (effPeriodBtn) { App._effPeriod = effPeriodBtn.getAttribute('data-eff-period'); App.navigate('efficiency'); return; }
 
     var sessionsTab = e.target.closest('[data-sessions-tab]');
     if (sessionsTab) { App._sessionsTab = sessionsTab.getAttribute('data-sessions-tab') || 'list'; App.navigate('sessions'); return; }
@@ -12704,17 +12428,6 @@
     if (e.target && e.target.id === 'traces-session-select') { App._tracesSessionId = e.target.value; App.navigate('metrics'); return; }
     if (e.target && e.target.id === 'flight-session-select') { App._flightSessionId = e.target.value; App._flightTurnId = ''; App.navigate('metrics'); return; }
     if (e.target && e.target.id === 'flight-turn-select') { App._flightTurnId = e.target.value; App.navigate('metrics'); return; }
-    if (e.target && e.target.id === 'budget-channel-min') {
-      var draft = normalizeContextBudget(App._contextBudgetDraft || App._contextBudgetDefaults || {});
-      draft.channel_minimum = String(e.target.value || 'L1').toUpperCase();
-      App._contextBudgetDraft = normalizeContextBudget(draft);
-      return;
-    }
-    if (!e.target || e.target.id !== 'model-graph-task-select') return;
-    App._modelGraphFocusTurn = e.target.value || null;
-    App._modelGraphFocusModel = null;
-    App._modelGraphFocusEdge = null;
-    App.navigate('efficiency');
   });
   if (content) content.addEventListener('input', function(e) {
     var slider = e.target.closest('[data-routing-slider]');
@@ -12743,18 +12456,6 @@
     }
     var spiderHost = document.getElementById('routing-profile-spider-host');
     if (spiderHost) spiderHost.innerHTML = renderRoutingSpiderSvg(App._routingProfileDraft);
-  });
-  // Context budget slider handler
-  if (content) content.addEventListener('input', function(e) {
-    var bSlider = e.target.closest('[data-budget-slider]');
-    if (!bSlider) return;
-    var bKey = bSlider.getAttribute('data-budget-slider');
-    if (!bKey) return;
-    var draft = normalizeContextBudget(App._contextBudgetDraft || App._contextBudgetDefaults || {});
-    draft[bKey] = parseInt(bSlider.value, 10) || draft[bKey];
-    App._contextBudgetDraft = normalizeContextBudget(draft);
-    var valEl = document.getElementById('budget-' + bKey + '-val');
-    if (valEl) valEl.textContent = App._contextBudgetDraft[bKey];
   });
   if (content) content.addEventListener('input', function(e) {
     var agencySlider = e.target.closest('[data-agency-slider]');
@@ -13923,8 +13624,6 @@
       tasks: ['tasks'],
       integrations: ['channels'],
       metrics: ['stats', 'sessions', 'traces', 'routing', 'breakers'],
-      efficiency: ['stats', 'routing', 'recommendations', 'models', 'config'],
-      recommendations: ['recommendations'],
       wallet: ['wallet', 'services', 'stats'],
       models: ['local_runtime', 'routing', 'models', 'breakers', 'comparison'],
       settings: ['config', 'models', 'media.devices'],
@@ -14036,12 +13735,10 @@
     },
     'routing.snapshot': function(data) {
       App._routingSnapshot = data || { breakers: {}, diagnostics: {} };
-      if (App.page === 'efficiency') App.navigate('efficiency');
       if (App.page === 'models' && (App._modelsTab || 'local') === 'routing') App.navigate('models');
     },
     'recommendations.snapshot': function(data) {
       App._recommendationsSnapshot = data || { recommendations: [] };
-      if (App.page === 'efficiency' && App._effTab === 'recommendations') App.navigate('efficiency');
       if (App.page === 'metrics' && (App._metricsTab || 'traces') === 'overview') App.navigate('metrics');
     },
     'mcp.snapshot': function(data) {
@@ -14066,11 +13763,11 @@
     },
     'stats.changed': function() {
       App._wsStatsCache = null;
-      if (App.page === 'overview' || App.page === 'efficiency' || App.page === 'wallet') App._wsSubscribe(['stats']);
+      if (App.page === 'overview' || App.page === 'wallet') App._wsSubscribe(['stats']);
     },
     'config.changed': function() {
       App._configSnapshot = null;
-      if (App.page === 'settings' || App.page === 'efficiency') App._wsSubscribe(['config']);
+      if (App.page === 'settings') App._wsSubscribe(['config']);
     },
     'sessions.changed': function() {
       App._sessionsSnapshot = null;
@@ -14243,9 +13940,7 @@
               toast(shiftMsg, shift.degraded ? 'warning' : undefined);
             }
           }
-          if (App.page === 'efficiency') {
-            App.navigate('efficiency');
-          } else if (isContextExplorerActive() && App._ctxActiveTurn && ((event.data && event.data.turn_id) || event.turn_id) === App._ctxActiveTurn.id) {
+          if (isContextExplorerActive() && App._ctxActiveTurn && ((event.data && event.data.turn_id) || event.turn_id) === App._ctxActiveTurn.id) {
             navigateContextExplorer();
           }
         }
