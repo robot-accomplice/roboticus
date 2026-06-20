@@ -6093,7 +6093,7 @@
       });
     },
 
-    _metricsTab: 'overview',
+    _metricsTab: 'traces',
     renderMetrics: function() {
       var metricsTab = App._metricsTab || 'traces';
       // C3: Observability adopts the Settings.dc.html four-tab structure (Live Traces ·
@@ -6246,16 +6246,17 @@
           var label = sessionTraceLabel(s);
           return '<option value="' + esc(sid) + '"' + (selectedSession === sid ? ' selected' : '') + '>' + esc(label) + '</option>';
         }).join('');
-        var sessionSelector = '<div style="margin-bottom:1rem;display:flex;align-items:center;gap:0.75rem">'
+        var live = self._tracesLive !== false;
+        var liveChip = '<span style="display:inline-flex;align-items:center;gap:7px;padding:5px 11px;background:var(--surface-3);border:1px solid var(--border-ghost);border-radius:3px;font-family:var(--font-headline);font-size:0.58rem;letter-spacing:0.1em;color:' + (live ? 'var(--success)' : 'var(--muted)') + '"><span class="status-dot' + (live ? ' live' : ' neutral') + '"></span>' + (live ? 'LIVE' : 'PAUSED') + '</span>';
+        var sessionSelector = '<div style="margin-bottom:1rem;display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap">'
           + '<label style="font-size:0.8125rem;color:var(--muted)">Session:</label>'
           + '<select id="traces-session-select" style="font-size:0.8125rem;padding:0.3rem 0.6rem;border:1px solid var(--border);border-radius:4px;background:var(--surface);color:var(--text)">'
-          + '<option value="">-- select session --</option>'
+          + '<option value="">All sessions</option>'
           + sessionOpts
           + '</select>'
+          + '<button class="btn secondary" data-traces-live-toggle="1" style="font-size:0.7rem;padding:0.3rem 0.7rem">' + (live ? 'Pause' : 'Resume') + ' stream</button>'
+          + liveChip
           + '</div>';
-        if (!selectedSession) {
-          return tabBar + sessionSelector + '<p style="color:var(--muted);font-size:0.875rem">Select a session to view pipeline traces.</p>';
-        }
         return Promise.resolve(App._tracesSnapshot || { traces: [] }).then(function(td) {
           var traces = (td.traces || []).filter(function(t) { return !selectedSession || t.session_id === selectedSession; }).slice(0, 20);
           var rows = traces.map(function(t) {
@@ -6270,7 +6271,7 @@
               + '<tr class="traces-waterfall-row" id="wf-' + esc(t.turn_id || '') + '" data-has-diagnostics="' + hasDiagnostics + '" style="display:none"><td colspan="5" style="padding:0.5rem 1rem 0.75rem;background:var(--surface-alt,var(--surface))"><div class="wf-content" style="color:var(--muted);font-size:0.8125rem">Loading\u2026</div></td></tr>';
           }).join('');
           var table = '<div class="table-wrap" style="margin-bottom:1.25rem"><table><thead><tr><th>Turn ID</th><th>Channel</th><th>Duration</th><th>Stages</th><th>Time</th></tr></thead><tbody>'
-            + (rows || '<tr><td colspan="5" style="color:var(--muted)">No traces found for this session.</td></tr>')
+            + (rows || '<tr><td colspan="5" style="color:var(--muted)">No traces recorded yet.</td></tr>')
             + '</tbody></table></div>';
           return tabBar + sessionSelector + table;
         });
@@ -12128,6 +12129,7 @@
 
     var metricsTabBtn = e.target.closest('[data-metrics-tab]');
     if (metricsTabBtn) { App._metricsTab = metricsTabBtn.getAttribute('data-metrics-tab') || 'traces'; App.navigate('metrics'); return; }
+    if (e.target.closest('[data-traces-live-toggle]')) { App._tracesLive = (App._tracesLive === false); App.navigate('metrics'); return; }
     var modelsTabBtn = e.target.closest('[data-models-tab]');
     if (modelsTabBtn) { App._modelsTab = modelsTabBtn.getAttribute('data-models-tab') || 'local'; App.navigate('models'); return; }
     var routeMoveBtn = e.target.closest('[data-models-route-move]');
@@ -14600,7 +14602,11 @@
     },
     'traces.snapshot': function(data) {
       App._tracesSnapshot = data || { traces: [] };
-      if (App.page === 'metrics' && (App._metricsTab === 'traces' || App._metricsTab === 'flight')) App.navigate('metrics');
+      // Live Traces honors the LIVE/PAUSED toggle: when paused, keep the latest data
+      // but don't re-render (freeze the view); Errors & Logs always refreshes.
+      if (App.page !== 'metrics') return;
+      if (App._metricsTab === 'flight') { App.navigate('metrics'); return; }
+      if (App._metricsTab === 'traces' && App._tracesLive !== false) App.navigate('metrics');
     },
     'routing.snapshot': function(data) {
       App._routingSnapshot = data || { breakers: {}, diagnostics: {} };
