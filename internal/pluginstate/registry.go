@@ -27,7 +27,7 @@ var (
 	ErrPluginAlreadyExists   = errors.New("plugin already installed")
 )
 
-var pluginManifestFiles = []string{"manifest.toml", "manifest.yaml", "manifest.yml"}
+var pluginManifestFiles = []string{"manifest.toml", "manifest.yaml", "manifest.yml", "plugin.toml", "plugin.yaml", "plugin.yml"}
 
 // ToolSurfaceSyncer is the narrow runtime seam needed after a hot plugin
 // install/control command changes the active plugin registry.
