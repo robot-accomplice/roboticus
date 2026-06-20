@@ -6095,14 +6095,17 @@
 
     _metricsTab: 'overview',
     renderMetrics: function() {
-      var metricsTab = App._metricsTab || 'overview';
+      var metricsTab = App._metricsTab || 'traces';
+      // C3: Observability adopts the Settings.dc.html four-tab structure (Live Traces ·
+      // Performance · Delegation · Errors & Logs). Tab values keep their internal names
+      // (traces/overview/delegation/flight) so the existing renderers are reused; the
+      // old Model-Selection-Log / Request-Log dump tabs are retired (folded into Live
+      // Traces + the per-turn trace drawer).
       var tabBar = '<div class="tabs" style="margin-bottom:1rem">'
-        + '<button class="' + (metricsTab === 'overview' ? 'active' : '') + '" data-metrics-tab="overview">Overview</button>'
-        + '<button class="' + (metricsTab === 'selection' ? 'active' : '') + '" data-metrics-tab="selection">Model Selection Log</button>'
-        + '<button class="' + (metricsTab === 'requests' ? 'active' : '') + '" data-metrics-tab="requests">Request Log</button>'
-        + '<button class="' + (metricsTab === 'traces' ? 'active' : '') + '" data-metrics-tab="traces">Pipeline Traces</button>'
-        + '<button class="' + (metricsTab === 'flight' ? 'active' : '') + '" data-metrics-tab="flight">Flight Recorder</button>'
-        + '<button class="' + (metricsTab === 'delegation' ? 'active' : '') + '" data-metrics-tab="delegation">Delegation Outcomes</button>'
+        + '<button class="' + (metricsTab === 'traces' ? 'active' : '') + '" data-metrics-tab="traces">Live Traces</button>'
+        + '<button class="' + (metricsTab === 'overview' ? 'active' : '') + '" data-metrics-tab="overview">Performance</button>'
+        + '<button class="' + (metricsTab === 'delegation' ? 'active' : '') + '" data-metrics-tab="delegation">Delegation</button>'
+        + '<button class="' + (metricsTab === 'flight' ? 'active' : '') + '" data-metrics-tab="flight">Errors &amp; Logs</button>'
         + '</div>';
       if (metricsTab === 'traces') { return App.renderMetricsTraces(tabBar); }
       if (metricsTab === 'flight') { return App.renderMetricsFlight(tabBar); }
@@ -12124,7 +12127,7 @@
     if (skillsTab) { App._skillsTab = skillsTab.getAttribute('data-skills-tab'); App.navigate('skills'); return; }
 
     var metricsTabBtn = e.target.closest('[data-metrics-tab]');
-    if (metricsTabBtn) { App._metricsTab = metricsTabBtn.getAttribute('data-metrics-tab') || 'overview'; App.navigate('metrics'); return; }
+    if (metricsTabBtn) { App._metricsTab = metricsTabBtn.getAttribute('data-metrics-tab') || 'traces'; App.navigate('metrics'); return; }
     var modelsTabBtn = e.target.closest('[data-models-tab]');
     if (modelsTabBtn) { App._modelsTab = modelsTabBtn.getAttribute('data-models-tab') || 'local'; App.navigate('models'); return; }
     var routeMoveBtn = e.target.closest('[data-models-route-move]');
