@@ -85,7 +85,7 @@ func InstallFromDir(ctx context.Context, opts InstallOptions) (*InstallResult, e
 	if err != nil {
 		return nil, fmt.Errorf("open profile db: %w", err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 
 	skillCount, err := installSkills(ctx, store, &cfg, filepath.Join(opts.SourceDir, "skills"))
 	if err != nil {

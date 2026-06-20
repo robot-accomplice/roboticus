@@ -80,8 +80,8 @@ func Execute() {
 func renderCommandError(cmd *cobra.Command, err error) {
 	out := cmd.ErrOrStderr()
 	theme := cmdutil.CLITheme()
-	fmt.Fprintf(out, "\n%s\n\n", theme.CLIError("Error: "+err.Error()))
-	fmt.Fprint(out, cmd.UsageString())
+	_, _ = fmt.Fprintf(out, "\n%s\n\n", theme.CLIError("Error: "+err.Error()))
+	_, _ = fmt.Fprint(out, cmd.UsageString())
 }
 
 func init() {

@@ -219,7 +219,7 @@ func salientTerms(content string) []string {
 	var terms []string
 	for _, field := range strings.Fields(strings.ToLower(content)) {
 		term := strings.TrimFunc(field, func(r rune) bool {
-			return !(r >= 'a' && r <= 'z') && !(r >= '0' && r <= '9')
+			return (r < 'a' || r > 'z') && (r < '0' || r > '9')
 		})
 		if len(term) < core.AgencyVaultMinTermLength || seen[term] {
 			continue

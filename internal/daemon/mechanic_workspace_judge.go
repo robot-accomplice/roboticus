@@ -106,7 +106,7 @@ func (j *mechanicWorkspaceJudge) ClassifyFile(ctx context.Context, ev mechanic.F
 
 	var b strings.Builder
 	b.WriteString("File: " + ev.Name + "\n")
-	b.WriteString(fmt.Sprintf("Size: %d bytes\n", ev.SizeBytes))
+	_, _ = fmt.Fprintf(&b, "Size: %d bytes\n", ev.SizeBytes)
 	b.WriteString("Last modified: " + ev.ModTime.Format(time.RFC3339) + "\n")
 	b.WriteString("Why flagged: " + ev.WhyFlagged + "\n\n")
 	b.WriteString("Content snippet:\n" + ev.Snippet + "\n\n")

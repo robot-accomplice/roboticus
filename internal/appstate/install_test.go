@@ -98,7 +98,7 @@ func TestInstallFromDir_MaterializesProfile(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open profile db: %v", err)
 	}
-	defer store.Close()
+	defer func() { _ = store.Close() }()
 	sa, err := db.NewSubagentCompositionRepository(store).GetByName(context.Background(), "helper")
 	if err != nil || sa == nil {
 		t.Fatalf("subagent not imported: %v", err)

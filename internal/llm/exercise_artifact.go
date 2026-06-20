@@ -3,11 +3,8 @@
 package llm
 
 import (
-	"bytes"
 	"context"
-	"go/ast"
 	"go/parser"
-	"go/printer"
 	"go/token"
 	"os"
 	"path/filepath"
@@ -227,22 +224,4 @@ func runGoVetOnArtifact(src string) bool {
 	cmd := newCodeArtifactCommand(ctx, dir, "go", "vet", ".")
 	cmd.Env = append(cmd.Env, "GO111MODULE=off")
 	return cmd.Run() == nil
-}
-
-func extractGoStringToStringFunction(fset *token.FileSet, file *ast.File) (string, string, bool) {
-	for _, decl := range file.Decls {
-		fn, ok := decl.(*ast.FuncDecl)
-		if !ok || fn.Recv != nil || fn.Name == nil || fn.Type == nil || fn.Body == nil {
-			continue
-		}
-		if !goFuncIsStringToString(fn) {
-			continue
-		}
-		var buf bytes.Buffer
-		if err := printer.Fprint(&buf, fset, fn); err != nil {
-			continue
-		}
-		return fn.Name.Name, buf.String(), true
-	}
-	return "", "", false
 }

@@ -52,9 +52,9 @@ func printMechanicActionBodyTo(w io.Writer, action mechanicRepairAction) {
 	icon := mechanicStatusIcon(status)
 	name := theme.CLIFieldLabel(mechanicActionDisplayName(action.Name), mechanicActionNameWidth)
 	value := mechanicStatusText(status) + " " + action.Detail
-	fmt.Fprintf(w, "%s%s %s\n", icon, name, value)
+	_, _ = fmt.Fprintf(w, "%s%s %s\n", icon, name, value)
 	if action.SuggestedCommand != "" {
-		fmt.Fprintln(w, theme.CLIFieldLine("    ", "Suggested", action.SuggestedCommand, 12))
+		_, _ = fmt.Fprintln(w, theme.CLIFieldLine("    ", "Suggested", action.SuggestedCommand, 12))
 	}
 }
 
@@ -77,7 +77,7 @@ func mechanicStepTo(w io.Writer, jsonOut bool, name string, work func() mechanic
 	if jsonOut {
 		return work()
 	}
-	fmt.Fprint(w, "  ")
+	_, _ = fmt.Fprint(w, "  ")
 	stop := core.SpinWhileBlocking(w)
 	action := work()
 	stop()

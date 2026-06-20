@@ -112,20 +112,6 @@ func countBlankPathEntries(paths []string) int {
 	return n
 }
 
-// dropBlankPathEntries returns the list with blank/empty entries removed,
-// preserving order. Non-blank entries are returned verbatim (no trimming or
-// resolution — narrowing/resolving a path is the operator's manual call).
-func dropBlankPathEntries(paths []string) []string {
-	out := make([]string, 0, len(paths))
-	for _, p := range paths {
-		if strings.TrimSpace(p) == "" {
-			continue
-		}
-		out = append(out, p)
-	}
-	return out
-}
-
 // ApplySecurityRepairs applies the safe (normalize/tighten) security repairs to
 // the persisted config at path and rewrites it, prompt-first by contract: it
 // writes ONLY when confirmed is true. On confirm it (1) backs up the current
