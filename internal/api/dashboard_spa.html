@@ -181,7 +181,7 @@
     .badge.muted { background: rgba(113, 113, 122, 0.2); color: var(--muted); }
     .badge.success::before { content: '✓'; font-size: 0.68rem; line-height: 1; }
     .badge.warning::before { content: '!'; font-size: 0.68rem; line-height: 1; }
-    .badge.error::before { content: '×'; font-size: 0.7rem; line-height: 1; }
+    .badge.error::before { content: '✕'; font-size: 0.7rem; line-height: 1; }
     .badge.neutral { background: rgba(120, 130, 160, 0.16); color: var(--muted); }
     .badge.neutral::before { content: '○'; font-size: 0.6rem; line-height: 1; }
     .empty-state { margin: 0.5rem 0 0; padding: 0.75rem 0.9rem; border: 1px dashed var(--border-ghost); border-radius: 4px; color: var(--muted); font-size: 0.8125rem; background: rgba(0,0,0,0.12); }
@@ -336,7 +336,7 @@
     .table-wrap table { background: transparent; }
     table { width: 100%; border-collapse: collapse; font-size: 0.8125rem; }
     th, td { padding: 0.75rem 1rem; text-align: left; border-bottom: 1px solid var(--border-ghost); }
-    th { background: var(--surface-2); color: var(--muted); font-family: var(--font-headline); font-weight: 500; font-size: 0.625rem; text-transform: uppercase; letter-spacing: 0.1em; position: sticky; top: 0; }
+    th { background: var(--surface); color: var(--muted); font-family: var(--font-headline); font-weight: 500; font-size: 0.625rem; text-transform: uppercase; letter-spacing: 0.1em; position: sticky; top: 0; }
     tbody td { background: var(--surface-2); }
     tbody tr:nth-child(even) td { background: var(--surface); }
     tr:last-child td { border-bottom: none; }
@@ -399,7 +399,7 @@
     .skill-meta-card {
       padding: 0.55rem 0.65rem;
       background: var(--surface);
-      border: 1px solid var(--border-soft);
+      border: 1px solid var(--border-ghost);
       border-radius: 6px;
     }
     .skill-meta-label {
@@ -717,7 +717,7 @@
     }
     .json-highlight .jh-key { color: var(--tertiary); }
     .json-highlight .jh-str { color: var(--success); }
-    .json-highlight .jh-num { color: var(--secondary); }
+    .json-highlight .jh-num { color: var(--tok-num); }
     .json-highlight .jh-bool { color: var(--accent); }
     .json-highlight .jh-null { color: var(--outline); font-style: italic; }
     .json-highlight .jh-brace { color: var(--muted); }
@@ -1076,11 +1076,6 @@
     .task-list-table th { text-align: left; padding: 0.5rem 0.7rem; color: var(--muted); font-weight: 600; font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.03em; border-bottom: 1px solid var(--border-ghost); }
     .task-list-table td { padding: 0.5rem 0.7rem; border-bottom: 1px solid var(--border-ghost); color: var(--text); }
     .task-list-title { font-weight: 500; }
-    .task-status-pill { font-size: 0.66rem; padding: 0.12rem 0.5rem; border-radius: 999px; background: rgba(155, 170, 214, 0.15); color: var(--muted); }
-    .task-status-pill.task-status-in_progress { background: rgba(234, 179, 8, 0.18); color: var(--warning); }
-    .task-status-pill.task-status-done { background: rgba(34, 197, 94, 0.18); color: var(--success); }
-    .task-status-pill.task-status-failed, .task-status-pill.task-status-error { background: rgba(253, 111, 133, 0.18); color: var(--error); }
-    .task-status-pill.task-status-pending { background: rgba(193, 128, 255, 0.18); color: var(--accent); }
     .task-list-summary { color: var(--muted); max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .task-list-table .task-num { text-align: right; }
     .task-gantt { display: flex; flex-direction: column; gap: 0.5rem; overflow-y: auto; }
