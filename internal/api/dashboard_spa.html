@@ -8549,6 +8549,28 @@
     renderSettings: function() {
       var self = this;
       var mode = self._settingsMode;
+      // ── Design-language helpers (scoped to Settings) ───────────────────────
+      // Off-palette colors are banned (§01): error fills use --error at low alpha,
+      // caution uses --warning at low alpha. There is no --warning-dim.
+      var ERR_FILL = 'rgba(253,111,133,0.1)';     // --error #fd6f85 @ .10
+      var ERR_BORDER = 'rgba(253,111,133,0.35)';  // --error @ .35
+      var WARN_FILL = 'rgba(234,179,8,0.1)';      // --warning #eab308 @ .10
+      var WARN_BORDER = 'rgba(234,179,8,0.4)';    // --warning @ .40
+      // Human-readable label from a snake_case / lowercase config key. The raw key
+      // is preserved separately (mono sublabel / tooltip) for the power user.
+      var prettyLabel = function(key) {
+        var k = String(key == null ? '' : key);
+        if (!k) return k;
+        return k.replace(/[_\-.]+/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .replace(/\b([a-z])/g, function(m, c) { return c.toUpperCase(); });
+      };
+      // Caution (warning) banner — used for security-affecting sections.
+      var warnBanner = function(text) {
+        return '<div style="background:' + WARN_FILL + ';border:1px solid ' + WARN_BORDER + ';border-radius:var(--radius);padding:0.55rem 0.8rem;margin-bottom:0.75rem;font-size:0.78rem;color:var(--warning);display:flex;align-items:center;gap:0.5rem">'
+          + '<span aria-hidden="true">⚠</span><span>' + text + '</span></div>';
+      };
       if (!self._configSnapshot) {
         self._wsSubscribe(self._wsTopicsForPage ? self._wsTopicsForPage('settings') : ['config', 'models', 'media.devices']);
         return Promise.resolve(renderTopicLoadingCard('config', 'runtime settings'));
@@ -8572,9 +8594,66 @@
         if (!self._settingsDraft) self._settingsDraft = deepClone(cfg);
         var draft = self._getSettingsDraft();
         var dirty = self._settingsDirty;
-        var dirtyDot = dirty ? '<span class="settings-dirty-dot" title="Unsaved changes"></span>' : '';
+        // Count the changed leaf paths so the save bar can report "N unsaved changes"
+        // (E4). Walks draft vs the disk-backed cached config in parallel.
+        var dirtyCount = (function() {
+          if (mode === 'raw') return dirty ? 1 : 0;
+          var n = 0;
+          var walk = function(a, b) {
+            var keys = {};
+            if (a && typeof a === 'object') Object.keys(a).forEach(function(k) { keys[k] = true; });
+            if (b && typeof b === 'object') Object.keys(b).forEach(function(k) { keys[k] = true; });
+            Object.keys(keys).forEach(function(k) {
+              if (k.charAt(0) === '_') return; // internal annotations (_key_status etc.)
+              var av = a ? a[k] : undefined, bv = b ? b[k] : undefined;
+              var aObj = av && typeof av === 'object' && !Array.isArray(av);
+              var bObj = bv && typeof bv === 'object' && !Array.isArray(bv);
+              if (aObj || bObj) { walk(aObj ? av : {}, bObj ? bv : {}); }
+              else if (JSON.stringify(av) !== JSON.stringify(bv)) { n++; }
+            });
+          };
+          walk(draft, _cachedConfig || {});
+          return n;
+        })();
         var tabs = '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1rem;flex-wrap:wrap;gap:0.5rem"><div class="tabs" style="margin-bottom:0"><button class="' + (mode === 'form' ? 'active' : '') + '" data-settings-mode="form">Form</button><button class="' + (mode === 'access' ? 'active' : '') + '" data-settings-mode="access">Access Control</button><button class="' + (mode === 'agency' ? 'active' : '') + '" data-settings-mode="agency">Agency</button></div><div style="display:flex;background:var(--surface-2);border:1px solid var(--border-ghost);border-radius:9999px;padding:2px;gap:0"><button data-settings-mode="' + (mode === 'raw' ? 'form' : 'raw') + '" style="padding:0.375rem 1rem;border-radius:9999px;border:none;font-family:var(--font-headline);font-size:0.625rem;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;cursor:pointer;transition:all 0.2s;' + (mode !== 'raw' ? 'background:var(--accent);color:#000;' : 'background:transparent;color:var(--outline);') + '">Form</button><button data-settings-mode="raw" style="padding:0.375rem 1rem;border-radius:9999px;border:none;font-family:var(--font-headline);font-size:0.625rem;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;cursor:pointer;transition:all 0.2s;' + (mode === 'raw' ? 'background:var(--accent);color:#000;' : 'background:transparent;color:var(--outline);') + '">TOML</button></div></div>';
-        var actions = '<div class="settings-actions" style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap"><button class="btn" id="settings-save" ' + (dirty ? '' : 'disabled style="opacity:0.4;pointer-events:none"') + '>Save</button><button class="btn secondary" id="settings-apply" ' + (dirty ? '' : 'disabled style="opacity:0.4;pointer-events:none"') + '>Apply</button><button class="btn secondary" id="settings-cancel" ' + (dirty ? '' : 'disabled style="opacity:0.4;pointer-events:none"') + '>Cancel</button>' + dirtyDot + '<div id="settings-status" style="display:none;flex:1;min-width:200px"></div></div>';
+        // ── Signature sticky save bar (E4) ────────────────────────────────────
+        // Appears only when dirty; reports the pending-change count and offers
+        // Discard / Save to disk / Apply to runtime. Apply runs a confirm step
+        // first. The action buttons keep their canonical ids (#settings-save /
+        // #settings-apply / #settings-cancel) so the existing delegated handlers
+        // and the live enable/disable logic continue to drive them unchanged.
+        var savebarBtnBase = 'padding:0.5rem 0.9rem;border-radius:var(--radius);font-family:var(--font-headline);font-size:0.64rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;cursor:pointer;white-space:nowrap;';
+        var dirtyText = dirty ? dirtyText0(dirtyCount) : 'No unsaved changes';
+        function dirtyText0(n) { return n + (n === 1 ? ' unsaved change' : ' unsaved changes'); }
+        var actions = '<div class="settings-savebar" style="position:sticky;bottom:0;z-index:30;margin-top:1.25rem;max-width:1080px;background:rgba(8,19,41,0.95);backdrop-filter:blur(7px);border:1px solid var(--accent-glow);border-radius:var(--radius);padding:0.7rem 1rem;display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;box-shadow:0 -10px 34px rgba(0,0,0,0.45)">'
+          + '<span style="display:flex;align-items:center;gap:0.6rem;font-size:0.82rem;color:' + (dirty ? 'var(--text)' : 'var(--muted)') + '"><span class="settings-dirty-dot" style="margin-left:0;' + (dirty ? '' : 'background:var(--outline);box-shadow:none;') + '"></span><span id="settings-dirty-label">' + esc(dirtyText) + '</span></span>'
+          + '<div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap">'
+          + '<div id="settings-status" style="display:none;min-width:180px"></div>'
+          + '<div id="settings-apply-confirm" style="display:none;align-items:center;gap:0.5rem">'
+          +   '<span style="font-size:0.72rem;color:var(--warning)">Apply ' + dirtyCount + ' change' + (dirtyCount === 1 ? '' : 's') + ' to the live runtime?</span>'
+          +   '<button class="btn" id="settings-apply" style="' + savebarBtnBase + 'background:var(--accent);color:#0a0a14;border:none">Apply now</button>'
+          +   '<button type="button" class="btn secondary" style="' + savebarBtnBase + 'background:transparent;border:1px solid var(--border-ghost);color:var(--muted)" onclick="var c=document.getElementById(\'settings-apply-confirm\'),p=document.getElementById(\'settings-savebar-primary\');if(c)c.style.display=\'none\';if(p)p.style.display=\'flex\';">Back</button>'
+          + '</div>'
+          + '<div id="settings-savebar-primary" style="display:flex;align-items:center;gap:0.5rem">'
+          +   '<button class="btn secondary" id="settings-cancel" style="' + savebarBtnBase + 'background:transparent;border:1px solid var(--border-ghost);color:var(--muted)" ' + (dirty ? '' : 'disabled') + '>Discard</button>'
+          +   '<button class="btn secondary" id="settings-save" style="' + savebarBtnBase + 'background:transparent;border:1px solid var(--accent);color:var(--accent)" ' + (dirty ? '' : 'disabled') + '>Save to disk</button>'
+          +   '<button type="button" class="btn" id="settings-apply-trigger" style="' + savebarBtnBase + 'background:var(--accent);color:#0a0a14;border:none' + (dirty ? '' : ';opacity:0.4') + '" onclick="var s=document.getElementById(\'settings-save\');if(s&&s.disabled){return;}var c=document.getElementById(\'settings-apply-confirm\'),p=document.getElementById(\'settings-savebar-primary\');if(c)c.style.display=\'flex\';if(p)p.style.display=\'none\';">Apply to runtime</button>'
+          + '</div>'
+          + '</div></div>';
+
+        // ── Page info strip (D1) ──────────────────────────────────────────────
+        // The shell header breadcrumb already reads SETTINGS, so the page does not
+        // repeat a large title (it would render twice). It opens with a single
+        // dismissible info strip matching the hero, and caps content at 1080px.
+        var infoStrip = self._settingsInfoDismissed
+          ? ''
+          : '<div id="settings-info-strip" style="margin-bottom:1.1rem;padding:0.75rem 1rem;background:linear-gradient(100deg,var(--accent-dim),transparent);border:1px solid var(--border-ghost);border-radius:var(--radius);display:flex;align-items:center;justify-content:space-between;gap:0.75rem">'
+            + '<div style="display:flex;align-items:center;gap:0.7rem;font-size:0.8rem;color:var(--muted)"><span style="width:18px;height:18px;border-radius:50%;border:1.4px solid var(--accent);color:var(--accent);display:flex;align-items:center;justify-content:center;font-size:0.7rem;flex-shrink:0">i</span><span>Edit runtime configuration safely. Identity, runtime, access &amp; agency live here; model routing &amp; order live on the <a href="#models" style="color:var(--text);font-weight:600;text-decoration:none">Models</a> page.</span></div>'
+            + '<button type="button" aria-label="Dismiss" style="background:none;border:none;color:var(--outline);font-size:1rem;line-height:1;padding:0.2rem 0.4rem;cursor:pointer" onclick="App._settingsInfoDismissed=true;var s=document.getElementById(\'settings-info-strip\');if(s)s.remove();">✕</button>'
+            + '</div>';
+        // Cap content width to 1080px (hero) and align top with the nav (no leading
+        // spacer). Prepend the info strip to the tab row for all sub-views.
+        tabs = '<div style="max-width:1080px">' + infoStrip + tabs + '</div>';
 
         if (mode === 'raw') {
           var rawText = self._settingsRawText != null ? self._settingsRawText : String(rawToml || '');
@@ -8585,7 +8664,7 @@
           // Retired (C2): model management moved to the dedicated Models page. Redirect
           // instead of the old editor (no capability lost — Models → Routing covers
           // reorder/make-primary/add/remove + metascore; Providers covers sources).
-          return tabs + '<div class="settings-form"><div class="settings-section"><div class="settings-section-title">Model management</div><div style="padding:14px 16px;border:1px solid var(--accent-glow);background:var(--accent-dim);border-radius:5px;font-size:0.84rem;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span style="color:var(--accent);font-size:1rem">⤳</span><span style="flex:1;min-width:220px">Model management has moved to the <a href="#models" style="color:var(--accent);font-weight:600;text-decoration:none">Models</a> page — routing (reorder, make-primary, add/remove, metascore weights), local runtime, comparison, providers, and the HuggingFace catalog.</span><a href="#models" class="btn" style="font-size:0.64rem;text-decoration:none">Open Models</a></div></div></div>';
+          return tabs + '<div class="settings-form" style="max-width:1080px"><div class="settings-section"><div class="settings-section-title">Model management</div><div style="padding:14px 16px;border:1px solid var(--accent-glow);background:var(--accent-dim);border-radius:5px;font-size:0.84rem;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span style="color:var(--accent);font-size:1rem">⤳</span><span style="flex:1;min-width:220px">Model management has moved to the <a href="#models" style="color:var(--accent);font-weight:600;text-decoration:none">Models</a> page — routing (reorder, make-primary, add/remove, metascore weights), local runtime, comparison, providers, and the HuggingFace catalog.</span><a href="#models" class="btn" style="font-size:0.64rem;text-decoration:none">Open Models</a></div></div></div>';
         }
 
         if (mode === 'access') {
@@ -8613,8 +8692,7 @@
             + '<strong>Dangerous:</strong> run_script, shell execution.'
             + '</div></div>';
           accHtml += '<div class="settings-section"><div class="settings-section-title">Security Policy</div>'
-            + '<div style="background:rgba(239,68,68,0.1);border:1px solid rgba(239,68,68,0.3);border-radius:6px;padding:0.5rem 0.75rem;margin-bottom:0.75rem;font-size:0.75rem;color:#fca5a5">'
-            + '\u26a0 Changes to this section affect system security. Review carefully before saving.</div>'
+            + warnBanner('Changes here affect system security. Review carefully before you Save to disk or Apply to runtime.')
             + '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.75rem">'
             + 'Authority resolution: effective = min(max(positive grants\u2026), min(negative ceilings\u2026))'
             + '</div>';
@@ -8625,35 +8703,35 @@
             + '<input type="checkbox" data-settings-path="security.filesystem.deny_on_empty_allowlist"' + (denyEmpty ? ' checked' : '') + '>'
             + '<span class="toggle-track"></span></label>'
             + '<span class="settings-toggle-label">' + (denyEmpty ? 'On' : 'Off') + '</span></div></div>'
-            + '<div style="font-size:0.68rem;color:var(--muted);margin:-0.25rem 0 0.6rem 0;padding-left:0.5rem">'
+            + '<div style="font-size:0.72rem;color:var(--muted);margin:0.25rem 0 0.7rem 0;line-height:1.45">'
             + 'When enabled, channels with no allow-list entries reject all messages (secure default). When disabled, empty allow-lists permit all senders.'
             + '</div>';
           var alAuth = sec.allowlist_authority || 'Peer';
           accHtml += '<div class="settings-row"><div class="settings-label">Allow-list authority</div>'
             + '<select class="settings-input" data-settings-path="security.allowlist_authority" style="max-width:280px">'
             + mkOpts(authLevels, alAuth) + '</select></div>'
-            + '<div style="font-size:0.68rem;color:var(--muted);margin:-0.25rem 0 0.6rem 0;padding-left:0.5rem">'
+            + '<div style="font-size:0.72rem;color:var(--muted);margin:0.25rem 0 0.7rem 0;line-height:1.45">'
             + 'Authority granted to senders who pass a channel\u2019s allow-list check.'
             + '</div>';
           var trAuth = sec.trusted_authority || 'Operator';
           accHtml += '<div class="settings-row"><div class="settings-label">Trusted sender authority</div>'
             + '<select class="settings-input" data-settings-path="security.trusted_authority" style="max-width:280px">'
             + mkOpts(authLevels, trAuth) + '</select></div>'
-            + '<div style="font-size:0.68rem;color:var(--muted);margin:-0.25rem 0 0.6rem 0;padding-left:0.5rem">'
+            + '<div style="font-size:0.72rem;color:var(--muted);margin:0.25rem 0 0.7rem 0;line-height:1.45">'
             + 'Authority granted to senders listed in channels.trusted_sender_ids.'
             + '</div>';
           var apiAuth = sec.api_authority || 'Operator';
           accHtml += '<div class="settings-row"><div class="settings-label">API authority</div>'
             + '<select class="settings-input" data-settings-path="security.api_authority" style="max-width:280px">'
             + mkOpts(authLevels, apiAuth) + '</select></div>'
-            + '<div style="font-size:0.68rem;color:var(--muted);margin:-0.25rem 0 0.6rem 0;padding-left:0.5rem">'
+            + '<div style="font-size:0.72rem;color:var(--muted);margin:0.25rem 0 0.7rem 0;line-height:1.45">'
             + 'Authority for HTTP API and WebSocket requests.'
             + '</div>';
           var threatCeil = sec.threat_caution_ceiling || 'External';
           accHtml += '<div class="settings-row"><div class="settings-label">Threat scanner ceiling</div>'
             + '<select class="settings-input" data-settings-path="security.threat_caution_ceiling" style="max-width:280px">'
             + mkOpts(ceilLevels, threatCeil) + '</select></div>'
-            + '<div style="font-size:0.68rem;color:var(--muted);margin:-0.25rem 0 0.6rem 0;padding-left:0.5rem">'
+            + '<div style="font-size:0.72rem;color:var(--muted);margin:0.25rem 0 0.7rem 0;line-height:1.45">'
             + 'Maximum authority when the threat scanner flags input as Caution. Must be below Operator.'
             + '</div>';
           accHtml += '</div>';
@@ -8676,7 +8754,7 @@
             + '<input type="checkbox" data-settings-path="security.filesystem.workspace_only"' + (wsOnly ? ' checked' : '') + '>'
             + '<span class="toggle-track"></span></label>'
             + '<span class="settings-toggle-label">' + (wsOnly ? 'On' : 'Off') + '</span></div></div>'
-            + '<div style="font-size:0.68rem;color:var(--muted);margin:-0.25rem 0 0.6rem 0;padding-left:0.5rem">'
+            + '<div style="font-size:0.72rem;color:var(--muted);margin:0.25rem 0 0.7rem 0;line-height:1.45">'
             + 'Restrict agent file tools to the workspace directory. Absolute paths outside workspace are denied.'
             + '</div>';
 
@@ -8685,7 +8763,7 @@
             + '<input type="checkbox" data-settings-path="security.filesystem.script_fs_confinement"' + (scriptConf ? ' checked' : '') + '>'
             + '<span class="toggle-track"></span></label>'
             + '<span class="settings-toggle-label">' + (scriptConf ? 'On' : 'Off') + '</span></div></div>'
-            + '<div style="font-size:0.68rem;color:var(--muted);margin:-0.25rem 0 0.6rem 0;padding-left:0.5rem">'
+            + '<div style="font-size:0.72rem;color:var(--muted);margin:0.25rem 0 0.7rem 0;line-height:1.45">'
             + 'OS-level sandbox for skill scripts (macOS sandbox-exec). Confines writes to workspace + /tmp.'
             + '</div>';
 
@@ -8693,7 +8771,7 @@
             + '<textarea class="settings-input" data-settings-path="security.filesystem.protected_paths" data-settings-array="1" '
             + 'rows="6" style="font-family:var(--font-mono);font-size:0.7rem;resize:vertical"'
             + ' placeholder="One pattern per line">' + esc(protectedPaths) + '</textarea></div>'
-            + '<div style="font-size:0.68rem;color:var(--muted);margin:-0.25rem 0 0.6rem 0;padding-left:0.5rem">'
+            + '<div style="font-size:0.72rem;color:var(--muted);margin:0.25rem 0 0.7rem 0;line-height:1.45">'
             + 'Blacklisted path patterns (case-insensitive substring match). One per line.'
             + '</div>';
 
@@ -8701,7 +8779,7 @@
             + '<textarea class="settings-input" data-settings-path="security.filesystem.extra_protected_paths" data-settings-array="1" '
             + 'rows="3" style="font-family:var(--font-mono);font-size:0.7rem;resize:vertical"'
             + ' placeholder="Your custom patterns (merged with defaults)">' + esc(extraProtected) + '</textarea></div>'
-            + '<div style="font-size:0.68rem;color:var(--muted);margin:-0.25rem 0 0.6rem 0;padding-left:0.5rem">'
+            + '<div style="font-size:0.72rem;color:var(--muted);margin:0.25rem 0 0.7rem 0;line-height:1.45">'
             + 'Additional patterns merged with the default list above.'
             + '</div>';
 
@@ -8709,7 +8787,7 @@
             + '<textarea class="settings-input" data-settings-path="security.filesystem.script_allowed_paths" data-settings-array="1" '
             + 'rows="2" style="font-family:var(--font-mono);font-size:0.7rem;resize:vertical"'
             + ' placeholder="Absolute paths scripts may write to (one per line)">' + esc(scriptAllowed) + '</textarea></div>'
-            + '<div style="font-size:0.68rem;color:var(--muted);margin:-0.25rem 0 0.6rem 0;padding-left:0.5rem">'
+            + '<div style="font-size:0.72rem;color:var(--muted);margin:0.25rem 0 0.7rem 0;line-height:1.45">'
             + 'Additional absolute paths that sandboxed scripts may access for writing. One per line.'
             + '</div>';
 
@@ -8723,7 +8801,7 @@
             + '<span style="color:var(--muted)">\u2022 Threat scanner (Caution) \u2192 threat ceiling</span><br><br>'
             + '<strong>Final authority</strong> = min(best grant, strictest ceiling)'
             + '</div></div>';
-          return tabs + '<div class="settings-form">' + accHtml + '</div>' + actions;
+          return tabs + '<div class="settings-form" style="max-width:1080px">' + accHtml + '</div>' + actions;
         }
 
         if (mode === 'agency') {
@@ -9103,7 +9181,7 @@
           if (!window.fieldTooltips[tipKey]) return '';
           return ' <span class="settings-help-trigger" data-tooltip-key="' + esc(tipKey) + '">(?)</span>';
         }
-        var html = tabs + '<div class="settings-form">';
+        var html = tabs + '<div class="settings-form" style="max-width:1080px">';
         // Pinned embedding panel — elevates the foundational behavioral-correction
         // dependency above ordinary settings. Provider/model use data-settings-path
         // so they ride the existing draft/save flow; the provision button hot-swaps
@@ -9132,28 +9210,32 @@
           }
           var configuredSemantic = !!(sel && (sel.embedding_path || sel.embedding_model));
           var badge = configuredSemantic
-            ? '<span class="badge success" style="font-size:0.65rem">semantic configured</span>'
-            : '<span class="badge warning" style="font-size:0.65rem">n-gram floor</span>';
+            ? statusBadgeHTML('success', 'semantic configured')
+            : statusBadgeHTML('warning', 'n-gram floor');
           var opts = '<option value=""' + (ep === '' ? ' selected' : '') + '>(auto-detect: local-first)</option>';
           provs.forEach(function(p) {
             var loc = draft.providers[p] && draft.providers[p].is_local ? ' • local' : '';
             opts += '<option value="' + esc(p) + '"' + (p === ep ? ' selected' : '') + '>' + esc(p) + loc + '</option>';
           });
+          // Critical-field marker, tokenised (no off-palette hex).
+          var criticalBadge = '<span class="badge" style="background:' + ERR_FILL + ';color:var(--error);border:1px solid ' + ERR_BORDER + ';font-size:0.55rem;vertical-align:middle">critical</span>';
           var warn = configuredSemantic ? '' :
-            '<div style="background:rgba(239,68,68,0.12);border:1px solid rgba(239,68,68,0.35);border-radius:0.5rem;padding:0.6rem 0.8rem;margin:0.6rem 0;font-size:0.78rem;color:#fca5a5">'
-            + '⚠ Behavioral correction is the framework’s foundational correctness layer. With no local embedding model it runs at the deterministic <strong>n-gram floor</strong> (misses paraphrases). Select a local provider and provision its model to run at semantic strength.</div>';
-          html += '<div class="card composite-card" style="margin-bottom:1.25rem;border:1px solid var(--accent);padding:16px 20px 18px">'
-            + '<div class="cc-header" style="padding:0"><div class="cc-left"><div class="cc-label">Behavioral Correction — Embedding</div>'
-            + '<div class="cc-value" style="display:flex;align-items:center;gap:0.5rem">' + badge + '</div>'
-            + '<div class="cc-sub">' + (configuredSemantic ? esc(effProvider + ' / ' + (em || sel.embedding_model || '')) : 'no local embedding model selected') + '</div></div></div>'
+            '<div style="background:' + ERR_FILL + ';border:1px solid ' + ERR_BORDER + ';border-radius:var(--radius);padding:0.6rem 0.8rem;margin:0.6rem 0;font-size:0.78rem;color:var(--error);line-height:1.5">'
+            + '<span aria-hidden="true">⚠</span> Behavioral correction is the framework’s foundational correctness layer. With no local embedding model it runs at the deterministic <strong>n-gram floor</strong> (misses paraphrases). Select a local provider and provision its model to run at semantic strength.</div>';
+          // On-design card: --surface-2 + accent-glow border + accent eyebrow.
+          // (Was the Overview composite-card primitive bolted in — impl-note §03 forbids it.)
+          html += '<div style="margin-bottom:1.25rem;background:var(--surface-2);border:1px solid var(--accent-glow);border-radius:var(--radius);padding:1rem 1.25rem 1.1rem">'
+            + '<div style="display:flex;align-items:baseline;justify-content:space-between;gap:0.75rem;flex-wrap:wrap">'
+            + '<div class="settings-section-title" style="margin-bottom:0.35rem">Behavioral Correction — Embedding</div>' + badge + '</div>'
+            + '<div style="font-family:var(--font-mono);font-size:0.72rem;color:var(--muted);margin-bottom:0.5rem">' + (configuredSemantic ? esc(effProvider + ' / ' + (em || sel.embedding_model || '')) : 'no local embedding model selected') + '</div>'
             + warn
-            + '<div class="settings-row"><div class="settings-label">Embedding provider <span class="badge" style="background:rgba(239,68,68,0.15);color:#fca5a5;border:1px solid rgba(239,68,68,0.3);font-size:0.55rem">critical</span></div>'
+            + '<div class="settings-row"><div class="settings-label">Embedding provider ' + criticalBadge + '<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">memory.embedding_provider</div></div>'
             + '<select class="settings-input" data-settings-path="memory.embedding_provider" style="min-width:200px">' + opts + '</select></div>'
-            + '<div class="settings-row"><div class="settings-label">Embedding model</div>'
+            + '<div class="settings-row"><div class="settings-label">Embedding model<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">memory.embedding_model</div></div>'
             + '<input class="settings-input" type="text" data-settings-path="memory.embedding_model" value="' + esc(em) + '" placeholder="' + esc(sel && sel.embedding_model ? sel.embedding_model : 'nomic-embed-text') + '"></div>'
             + '<div style="display:flex;align-items:center;gap:0.75rem;margin-top:0.6rem;flex-wrap:wrap">'
             + '<button class="btn secondary" id="embed-provision-btn" style="font-size:0.75rem">Provision &amp; activate local model</button>'
-            + '<span style="font-size:0.7rem;color:var(--muted)">Pulls the model via Ollama and hot-swaps the live embedder — no restart. Live tier also shows in Overview → System Health.</span></div>'
+            + '<span style="font-size:0.72rem;color:var(--muted);line-height:1.45">Downloads the GGUF into the bundled sidecar runtime and hot-swaps the live embedder — no restart, no Ollama. Live tier also shows in Overview → System Health.</span></div>'
             + '</div>';
         })();
         var specialSections = ['models', 'providers', 'wallet'];
@@ -9212,31 +9294,38 @@
           var htmlOut = '<div class="settings-section"><div class="settings-section-title">Runtime Media Devices</div>'
             + '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.75rem">Device discovery is runtime-owned. Selecting a device here writes the same config fields as the form below; saving still goes through the central settings path.</div>';
           if (snapshot.error) {
-            htmlOut += '<div class="card" style="padding:0.7rem 0.85rem;margin-bottom:0.75rem;border-color:rgba(239,68,68,0.35);color:#fca5a5">Device inventory unavailable: ' + esc(snapshot.error) + '</div>';
+            htmlOut += '<div class="card" style="padding:0.7rem 0.85rem;margin-bottom:0.75rem;border-color:' + ERR_BORDER + ';color:var(--error)">Device inventory unavailable: ' + esc(snapshot.error) + '</div>';
           }
+          // One on-design card per device group; a .dt table for discovered devices,
+          // emptyState() when none. State / selected use statusBadgeHTML (no color-only,
+          // no sub-12px badges).
           Object.keys(groupedDevices).forEach(function(kind) {
             var rows = groupedDevices[kind];
             var targetPath = pathForKind(kind);
             var activeID = selectedForKind(kind);
-            htmlOut += '<div class="settings-nested"><div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.5rem">'
-              + '<div style="font-size:0.625rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--muted)">' + esc(labelForKind(kind)) + '</div>'
-              + '<span class="badge muted" style="font-size:0.55rem">' + rows.length + ' found</span>'
+            htmlOut += '<div style="margin-top:0.75rem;padding:0.875rem 1rem;background:var(--surface-2);border:1px solid var(--border-ghost);border-radius:var(--radius)">'
+              + '<div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.6rem">'
+              + '<div style="font-family:var(--font-headline);font-size:0.625rem;text-transform:uppercase;letter-spacing:0.08em;color:var(--accent)">' + esc(labelForKind(kind)) + '</div>'
+              + statusBadgeHTML('neutral', rows.length + ' found')
               + '</div>';
             if (!rows.length) {
-              htmlOut += '<div style="font-size:0.72rem;color:var(--muted);margin-bottom:0.5rem">No ' + esc(labelForKind(kind).toLowerCase()) + ' discovered on this host.</div>';
+              htmlOut += emptyState('No ' + labelForKind(kind).toLowerCase() + ' discovered on this host.');
+            } else {
+              htmlOut += '<table class="dt"><thead><tr><th>Device</th><th>Provider</th><th>State</th><th></th></tr></thead><tbody>';
+              rows.forEach(function(device) {
+                var isSelected = activeID && activeID === device.id;
+                var stateBadge = device.state === 'selected'
+                  ? statusBadgeHTML('success', 'system default')
+                  : statusBadgeHTML(device.state === 'available' || !device.state ? 'neutral' : 'neutral', device.state || 'available');
+                htmlOut += '<tr>'
+                  + '<td><div style="color:var(--text)">' + esc(device.name || device.id) + '</div><div class="dt-mono" style="font-size:0.62rem;color:var(--outline)">' + esc(device.id || '') + '</div></td>'
+                  + '<td style="color:var(--muted)">' + esc(device.provider || '—') + '</td>'
+                  + '<td>' + stateBadge + (isSelected ? ' ' + statusBadgeHTML('success', 'selected') : '') + '</td>'
+                  + '<td style="text-align:right"><button class="btn secondary" data-media-select-path="' + esc(targetPath) + '" data-media-select-id="' + esc(device.id || '') + '" style="font-size:0.68rem;padding:0.22rem 0.6rem"' + (targetPath ? '' : ' disabled') + '>Use</button></td>'
+                  + '</tr>';
+              });
+              htmlOut += '</tbody></table>';
             }
-            rows.forEach(function(device) {
-              var isSelected = activeID && activeID === device.id;
-              var stateBadge = device.state === 'selected'
-                ? '<span class="badge success" style="font-size:0.55rem">system default</span>'
-                : '<span class="badge muted" style="font-size:0.55rem">' + esc(device.state || 'available') + '</span>';
-              htmlOut += '<div style="display:grid;grid-template-columns:minmax(10rem,1.2fr) minmax(8rem,0.8fr) minmax(7rem,0.7fr) auto;gap:0.6rem;align-items:center;border-top:1px solid var(--border);padding:0.45rem 0">'
-                + '<div><div style="color:var(--text);font-size:0.78rem">' + esc(device.name || device.id) + '</div><div class="card-mono" style="font-size:0.62rem;color:var(--muted)">' + esc(device.id || '') + '</div></div>'
-                + '<div style="font-size:0.68rem;color:var(--muted)">' + esc(device.provider || '') + '</div>'
-                + '<div>' + stateBadge + (isSelected ? ' <span class="badge success" style="font-size:0.55rem">selected</span>' : '') + '</div>'
-                + '<button class="btn secondary" data-media-select-path="' + esc(targetPath) + '" data-media-select-id="' + esc(device.id || '') + '" style="font-size:0.62rem;padding:0.22rem 0.55rem"' + (targetPath ? '' : ' disabled') + '>Use</button>'
-                + '</div>';
-            });
             htmlOut += '</div>';
           });
           htmlOut += '</div>';
@@ -9282,6 +9371,13 @@
 
         // Schema-driven field renderer — defined before sectionGroups loop so immutable sections can use it.
         var _schemaIdx = self._schemaIndex || {};
+        // Field label cell: human Title-Case primary + mono raw-key sublabel (§3).
+        // The raw key/path stays visible (mono, --outline) for the power user, and
+        // the (?) help trigger and restart/critical badges sit beside the label.
+        var _fieldLabelCell = function(displayKey, rawKey, tooltipHtml, badges) {
+          return '<div class="settings-label">' + esc(prettyLabel(displayKey)) + (tooltipHtml || '') + (badges || '')
+            + '<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">' + esc(rawKey) + '</div></div>';
+        };
         var _renderSettingsField = function(key, val, path, tooltipHtml) {
           var displayKey = _fieldDisplayNames[path] || key;
           var sf = _schemaIdx[path];
@@ -9294,8 +9390,9 @@
           // Critical field hint — foundational settings (e.g. the embedder) get
           // elevated so their importance is visible, not buried as a plain field.
           if (sf && sf.critical) {
-            immutableHint += ' <span class="badge" style="background:rgba(239,68,68,0.15);color:#fca5a5;border:1px solid rgba(239,68,68,0.3);font-size:0.55rem;vertical-align:middle" title="Foundational setting — a correct value is critical to behavioral correctness">critical</span>';
+            immutableHint += ' <span class="badge" style="background:' + ERR_FILL + ';color:var(--error);border:1px solid ' + ERR_BORDER + ';font-size:0.55rem;vertical-align:middle" title="Foundational setting — a correct value is critical to behavioral correctness">critical</span>';
           }
+          var labelCell = _fieldLabelCell(displayKey, key, tooltipHtml, immutableHint);
           // Placeholder from schema default.
           var placeholder = 'none';
           if (sf && sf['default'] != null && sf['default'] !== '') {
@@ -9305,19 +9402,19 @@
           var enumValues = (sf && sf['enum'] && sf['enum'].length) ? sf['enum'] : null;
 
           if (typeof val === 'boolean') {
-            html += '<div class="settings-row"><div class="settings-label">' + esc(displayKey) + tooltipHtml + immutableHint + '</div><div class="settings-toggle-wrap"><label class="toggle"><input type="checkbox" data-settings-path="' + esc(path) + '"' + (val ? ' checked' : '') + '><span class="toggle-track"></span></label><span class="settings-toggle-label">' + (val ? 'On' : 'Off') + '</span></div></div>';
+            html += '<div class="settings-row">' + labelCell + '<div class="settings-toggle-wrap"><label class="toggle"><input type="checkbox" data-settings-path="' + esc(path) + '"' + (val ? ' checked' : '') + '><span class="toggle-track"></span></label><span class="settings-toggle-label">' + (val ? 'On' : 'Off') + '</span></div></div>';
           } else if (enumValues) {
             var selHtml = '<select class="settings-input" data-settings-path="' + esc(path) + '" style="min-width:160px">';
             enumValues.forEach(function(o) { selHtml += '<option value="' + esc(o) + '"' + (String(val) === o ? ' selected' : '') + '>' + esc(o) + '</option>'; });
             selHtml += '</select>';
-            html += '<div class="settings-row"><div class="settings-label">' + esc(displayKey) + tooltipHtml + immutableHint + '</div>' + selHtml + '</div>';
+            html += '<div class="settings-row">' + labelCell + selHtml + '</div>';
           } else if (Array.isArray(val)) {
             var joined = val.join('\n');
-            html += '<div class="settings-row"><div class="settings-label">' + esc(displayKey) + tooltipHtml + immutableHint + '</div>'
+            html += '<div class="settings-row">' + labelCell
               + '<textarea class="settings-input" data-settings-path="' + esc(path) + '" data-settings-array="1" '
               + 'rows="' + Math.max(2, Math.min(6, val.length + 1)) + '" placeholder="One entry per line" style="font-family:var(--font-mono);font-size:0.75rem">' + esc(joined) + '</textarea></div>';
           } else if (typeof val === 'object' && val !== null) {
-            html += '<div class="settings-nested"><div style="font-size:0.625rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);margin-bottom:0.5rem">' + esc(key) + '</div>';
+            html += '<div class="settings-nested"><div style="font-family:var(--font-headline);font-size:0.625rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);margin-bottom:0.5rem">' + esc(prettyLabel(key)) + '</div>';
             Object.keys(val).forEach(function(subKey) {
               var subVal = val[subKey]; var subPath = path + '.' + subKey;
               var subTooltipHtml = tooltipSpan(subKey, subPath);
@@ -9328,7 +9425,7 @@
             var type = (sf && (sf.type === 'integer' || sf.type === 'float')) ? 'number' : (typeof val === 'number' ? 'number' : 'text');
             var sv = (val == null || val === '') ? '' : esc(String(val));
             var step = (sf && sf.type === 'float') ? ' step="any"' : '';
-            html += '<div class="settings-row"><div class="settings-label">' + esc(displayKey) + tooltipHtml + immutableHint + '</div><input class="settings-input" type="' + type + '" data-settings-path="' + esc(path) + '" value="' + sv + '" placeholder="' + esc(placeholder) + '"' + step + '></div>';
+            html += '<div class="settings-row">' + labelCell + '<input class="settings-input" type="' + type + '" data-settings-path="' + esc(path) + '" value="' + sv + '" placeholder="' + esc(placeholder) + '"' + step + '></div>';
           }
         };
 
@@ -9355,8 +9452,8 @@
           return draft[s] && typeof draft[s] === 'object' && !hiddenSections[s];
         });
         if (!groupSections.length) return;
-        // Group label rendered only as a spacer between groups — the title lives inside the card.
-        html += '<div style="margin-top:1.25rem"></div>';
+        // Master-detail renders one active group at a time; the section card carries
+        // its own spacing, so no leading spacer (it would push content below the nav top).
         if (group.label === 'Media Devices') {
           html += renderMediaDeviceInventory();
         }
@@ -9384,7 +9481,7 @@
           advancedSections.forEach(function(subSec) {
             var subData = draft[subSec];
             if (!subData || typeof subData !== 'object') return;
-            html += '<div class="settings-nested"><div style="font-size:0.625rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);margin-bottom:0.5rem">' + esc(subSec) + '</div>';
+            html += '<div class="settings-nested"><div style="font-family:var(--font-headline);font-size:0.625rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);margin-bottom:0.5rem">' + esc(prettyLabel(subSec)) + '</div>';
             Object.keys(subData).forEach(function(key) {
               _renderSettingsField(key, subData[key], subSec + '.' + key, tooltipSpan(key, subSec + '.' + key));
             });
@@ -9400,7 +9497,7 @@
           var isImmutableSection = !!immutableSet[section];
 
           if (isImmutableSection) {
-            var immSectionTitle = sectionDisplayLabels[section] || (groupSections.length === 1 ? group.label : section);
+            var immSectionTitle = sectionDisplayLabels[section] || (groupSections.length === 1 ? group.label : prettyLabel(section));
             html += '<div class="settings-section"><div class="settings-section-title">' + esc(immSectionTitle) + ' <span class="badge muted" style="font-size:0.6rem">restart required</span></div>'
               + '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.5rem">This section is immutable at runtime. Edit &#96;roboticus.toml&#96; and restart.</div>';
             // Render as editable fields — changes save to TOML but require restart.
@@ -9448,8 +9545,8 @@
             var keystoreLocked = !!cfg._keystore_locked;
             html += '<div class="settings-section"><div class="settings-section-title">Providers</div>';
             if (keystoreLocked) {
-              html += '<div style="background:var(--surface-2);border:1px solid var(--warning, #f59e0b);border-radius:0.5rem;padding:0.75rem 1rem;margin-bottom:1rem;display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap">'
-                + '<span style="font-size:0.8rem;color:var(--warning, #f59e0b)">\u26a0 Keystore is locked \u2014 key status may be inaccurate and saves will fail.</span>'
+              html += '<div style="background:' + WARN_FILL + ';border:1px solid ' + WARN_BORDER + ';border-radius:var(--radius);padding:0.75rem 1rem;margin-bottom:1rem;display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap">'
+                + '<span style="font-size:0.8rem;color:var(--warning)">\u26a0 Keystore is locked \u2014 key status may be inaccurate and saves will fail.</span>'
                 + '<button class="btn secondary" id="keystore-unlock-btn" style="font-size:0.7rem;padding:0.25rem 0.75rem">Unlock keystore</button>'
                 + '</div>';
             }
@@ -9462,17 +9559,17 @@
               var keySource = pData._key_source || 'unknown';
               var keyBadge = '';
               if (keystoreLocked && keyStatus === 'missing') {
-                keyBadge = '<span class="badge" style="font-size:0.6rem;padding:0.1rem 0.4rem;background:var(--warning, #f59e0b);color:#000">Locked</span>';
+                keyBadge = statusBadgeHTML('warning', 'Locked');
               } else if (keyStatus === 'configured') {
-                keyBadge = '<span class="badge success" style="font-size:0.6rem;padding:0.1rem 0.4rem">Key: ' + esc(keySource) + '</span>';
+                keyBadge = statusBadgeHTML('success', 'Key: ' + keySource);
               } else if (keyStatus === 'not_required') {
-                keyBadge = '<span class="badge muted" style="font-size:0.6rem;padding:0.1rem 0.4rem">Local</span>';
+                keyBadge = statusBadgeHTML('neutral', 'Local');
               } else {
-                keyBadge = '<span class="badge error" style="font-size:0.6rem;padding:0.1rem 0.4rem">Key missing</span>';
+                keyBadge = statusBadgeHTML('error', 'Key missing');
               }
-              html += '<div class="settings-provider-card"><div class="settings-provider-header"><span class="settings-provider-name">' + esc(pName) + '</span>'
+              html += '<div class="settings-provider-card" style="background:var(--surface-2)"><div class="settings-provider-header"><span class="settings-provider-name">' + esc(pName) + '</span>'
                 + '<span style="margin-left:0.5rem">' + keyBadge + '</span>'
-                + '<button class="btn secondary remove-provider-btn" data-provider="' + esc(pName) + '" style="margin-left:auto;font-size:0.65rem;padding:0.15rem 0.5rem;color:var(--error, #ef4444)" title="Remove provider">\u2715 Remove</button>'
+                + '<button class="btn secondary remove-provider-btn" data-provider="' + esc(pName) + '" style="margin-left:auto;font-size:0.7rem;padding:0.2rem 0.55rem;border-color:' + ERR_BORDER + ';color:var(--error)" title="Remove provider">\u2715 Remove</button>'
                 + '</div>';
               Object.keys(pData).forEach(function(pKey) {
                 if (pKey.charAt(0) === '_') return;
@@ -9507,7 +9604,7 @@
           }
 
           if (section === 'channels') {
-            html += '<div class="settings-section"><div class="settings-section-title">channels</div>';
+            html += '<div class="settings-section"><div class="settings-section-title">Channels</div>';
 
             // ── Channel metadata: the ONLY place channel-specific formatting lives ──
             var CHANNEL_META = {
@@ -9548,6 +9645,15 @@
             };
 
             // ── Shared list-editor renderer (unchanged logic, channel-agnostic) ──
+            // Chip with a design-language ✕ remove control (≥ usable hit target).
+            // extraAttrs carries the handler hooks (class + data-*) so the existing
+            // remove handlers continue to fire.
+            var chipHtml = function(value, extraAttrs) {
+              return '<span class="badge muted" style="display:inline-flex;align-items:center;gap:0.35rem;margin:0.15rem 0.25rem 0.15rem 0;padding:0.2rem 0.45rem">'
+                + '<span>' + esc(value) + '</span>'
+                + '<button type="button" ' + extraAttrs + ' style="background:none;border:none;color:var(--muted);font-size:0.78rem;line-height:1;padding:0 0.1rem;cursor:pointer" title="Remove" aria-label="Remove ' + esc(value) + '">✕</button>'
+                + '</span>';
+            };
             var renderListEditor = function(channel, listField, values, suggestions, label, placeholder) {
               var uniqMap = {};
               (Array.isArray(values) ? values : []).forEach(function(v) {
@@ -9563,10 +9669,7 @@
               vals.forEach(function(v) { suggMap[v] = true; });
               var optionHtml = Object.keys(suggMap).sort().map(function(v) { return '<option value="' + esc(v) + '"></option>'; }).join('');
               var chipsHtml = vals.map(function(v) {
-                return '<span class="badge muted" style="display:inline-flex;align-items:center;gap:0.3rem;margin:0.15rem 0.25rem 0.15rem 0">'
-                  + '<span>' + esc(v) + '</span>'
-                  + '<button class="btn secondary ch-list-remove" data-ch-name="' + esc(channel) + '" data-ch-field="' + esc(listField) + '" data-ch-value="' + esc(v) + '" style="font-size:0.6rem;padding:0.05rem 0.25rem;line-height:1">x</button>'
-                  + '</span>';
+                return chipHtml(v, 'class="ch-list-remove" data-ch-name="' + esc(channel) + '" data-ch-field="' + esc(listField) + '" data-ch-value="' + esc(v) + '"');
               }).join('');
               return '<div class="settings-row"><div class="settings-label">' + esc(label) + '</div><div>'
                 + '<div class="model-order-add" style="margin-bottom:0.35rem">'
@@ -9588,7 +9691,7 @@
             var startupChecks = startupKnown.map(function(ch) {
               return '<label style="display:inline-flex;align-items:center;gap:0.35rem;margin:0.2rem 0.5rem 0.2rem 0"><input type="checkbox" class="startup-ann-check" data-startup-channel="' + esc(ch) + '"' + (startupSet[ch] ? ' checked' : '') + '> <span style="font-size:0.75rem">' + esc(ch) + '</span></label>';
             }).join('');
-            html += '<div class="settings-row"><div class="settings-label">startup_announcements</div><div>'
+            html += '<div class="settings-row"><div class="settings-label">Startup Announcements<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">channels.startup_announcements</div></div><div>'
               + '<div style="display:flex;flex-wrap:wrap">' + startupChecks + '</div>'
               + '<div style="font-size:0.7rem;color:var(--muted);margin-top:0.35rem">Select channels to announce on startup. Leave all unchecked to disable announcements.</div>'
               + '</div></div>';
@@ -9605,12 +9708,9 @@
             });
             var suggestionOptions = Object.keys(suggestionSet).sort().map(function(v) { return '<option value="' + esc(v) + '"></option>'; }).join('');
             var trustedBadges = trustedList.map(function(v) {
-              return '<span class="badge muted" style="display:inline-flex;align-items:center;gap:0.3rem;margin:0.15rem 0.25rem 0.15rem 0">'
-                + '<span>' + esc(v) + '</span>'
-                + '<button class="btn secondary trusted-sender-remove" data-trusted-sender="' + esc(v) + '" style="font-size:0.6rem;padding:0.05rem 0.25rem;line-height:1">x</button>'
-                + '</span>';
+              return chipHtml(v, 'class="trusted-sender-remove" data-trusted-sender="' + esc(v) + '"');
             }).join('');
-            html += '<div class="settings-row"><div class="settings-label">trusted_sender_ids</div><div>'
+            html += '<div class="settings-row"><div class="settings-label">Trusted Sender IDs<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">channels.trusted_sender_ids</div></div><div>'
               + '<div class="model-order-add" style="margin-bottom:0.35rem">'
               + '<input id="trusted-sender-input" class="settings-input" list="trusted-sender-known-list" type="text" placeholder="Add sender id and click Add">'
               + '<datalist id="trusted-sender-known-list">' + suggestionOptions + '</datalist>'
@@ -9633,7 +9733,7 @@
               // Web and TUI are always-on channels with no config entries.
               if (ch === 'web' || ch === 'tui') {
                 html += '<div class="channel-subsection">'
-                  + '<div class="channel-subsection-title">' + esc(ch) + ' <span class="badge success">always on</span></div>'
+                  + '<div class="channel-subsection-title">' + esc(prettyLabel(ch)) + ' ' + statusBadgeHTML('success', 'always on') + '</div>'
                   + '<div style="font-size:0.72rem;color:var(--muted);padding:0.25rem 0">Built-in channel \u2014 no configuration required.</div>'
                   + '</div>';
                 return;
@@ -9655,17 +9755,17 @@
 
               var chEnabled = chData.enabled !== false;
               var statusBadge = configured === 'legacy'
-                ? '<span class="badge success">legacy config</span>'
+                ? statusBadgeHTML('success', 'legacy config')
                 : configured
-                  ? '<span class="badge ' + (chEnabled ? 'success' : 'muted') + '">' + (chEnabled ? 'enabled' : 'disabled') + '</span>'
-                  : '<span class="badge muted">not configured</span>';
+                  ? statusBadgeHTML(chEnabled ? 'success' : 'neutral', chEnabled ? 'enabled' : 'disabled')
+                  : statusBadgeHTML('neutral', 'not configured');
               html += '<div class="channel-subsection">'
                 + '<div class="channel-subsection-title" style="display:flex;align-items:center;gap:0.75rem;justify-content:space-between;flex-wrap:wrap">'
-                + '<span>' + esc(ch) + '</span>' + statusBadge
+                + '<span>' + esc(prettyLabel(ch)) + '</span>' + statusBadge
                 + '<div class="settings-toggle-wrap" style="margin-left:auto"><label class="toggle"><input type="checkbox" data-settings-path="channels.' + esc(ch) + '.enabled"' + (chEnabled ? ' checked' : '') + '><span class="toggle-track"></span></label><span class="settings-toggle-label">' + (chEnabled ? 'On' : 'Off') + '</span></div>'
                 + '</div>';
               if (!configured) {
-                html += '<div style="font-size:0.7rem;color:var(--muted);margin:-0.25rem 0 0.65rem">Default fields shown. Saving creates this channel configuration.</div>';
+                html += '<div style="font-size:0.72rem;color:var(--muted);margin:0.25rem 0 0.65rem">Default fields shown. Saving creates this channel configuration.</div>';
               }
 
               // Render the allow-list editor if this channel type has one
@@ -9682,11 +9782,12 @@
                   if (meta.listField && subKey === meta.listField) return;
                   var subVal = chData[subKey]; var subPath = 'channels.' + ch + '.' + subKey;
                   var type = typeof subVal === 'number' ? 'number' : 'text';
+                  var chLabelCell = _fieldLabelCell(subKey, subKey, tooltipSpan(subKey, subPath), '');
                   if (typeof subVal === 'boolean') {
-                    html += '<div class="settings-row"><div class="settings-label">' + esc(subKey) + '</div><div class="settings-toggle-wrap"><label class="toggle"><input type="checkbox" data-settings-path="' + esc(subPath) + '"' + (subVal ? ' checked' : '') + '><span class="toggle-track"></span></label><span class="settings-toggle-label">' + (subVal ? 'On' : 'Off') + '</span></div></div>';
+                    html += '<div class="settings-row">' + chLabelCell + '<div class="settings-toggle-wrap"><label class="toggle"><input type="checkbox" data-settings-path="' + esc(subPath) + '"' + (subVal ? ' checked' : '') + '><span class="toggle-track"></span></label><span class="settings-toggle-label">' + (subVal ? 'On' : 'Off') + '</span></div></div>';
                   } else if (subVal !== null && typeof subVal !== 'object') {
                     var ssv = (subVal == null || subVal === '') ? '' : esc(String(subVal));
-                    html += '<div class="settings-row"><div class="settings-label">' + esc(subKey) + '</div><input class="settings-input" type="' + type + '" data-settings-path="' + esc(subPath) + '" value="' + ssv + '" placeholder="none"></div>';
+                    html += '<div class="settings-row">' + chLabelCell + '<input class="settings-input" type="' + type + '" data-settings-path="' + esc(subPath) + '" value="' + ssv + '" placeholder="none"></div>';
                   }
                 });
               }
@@ -9701,7 +9802,7 @@
               var path = section + '.' + key;
               if (typeof val === 'object' && val !== null) {
                 html += '<div class="channel-subsection">';
-                html += '<div class="channel-subsection-title">' + esc(key) + '</div>';
+                html += '<div class="channel-subsection-title">' + esc(prettyLabel(key)) + '</div>';
                 Object.keys(val).forEach(function(subKey) {
                   _renderSettingsField(subKey, val[subKey], path + '.' + subKey, tooltipSpan(subKey, path + '.' + subKey));
                 });
@@ -9716,8 +9817,7 @@
 
           if (section === 'wallet') {
             html += '<div class="settings-section"><div class="settings-section-title">Wallet</div>';
-            html += '<div style="background:rgba(239,68,68,0.1);border:1px solid rgba(239,68,68,0.3);border-radius:6px;padding:0.5rem 0.75rem;margin-bottom:0.75rem;font-size:0.75rem;color:#fca5a5">'
-              + '\u26a0 Changes to this section affect system security. Review carefully before saving.</div>';
+            html += warnBanner('Changes here affect system security. Full treasury management lives on the Wallet page. Review carefully before you Save to disk or Apply to runtime.');
             var chainPresetBtns = '<div style="display:flex;gap:0.375rem;flex-wrap:wrap;margin-bottom:0.75rem">';
             Object.keys(self._CHAIN_PRESETS).forEach(function(name) {
               var preset = self._CHAIN_PRESETS[name];
@@ -9770,7 +9870,7 @@
               servers.forEach(function(srv, idx) {
                 var name = srv.name || 'server-' + idx;
                 var enabledBadge = srv.enabled ? '<span class="badge success">enabled</span>' : '<span class="badge muted">disabled</span>';
-                var transportBadge = '<span class="badge" style="background:rgba(59,130,246,0.15);color:var(--accent)">' + esc(srv.transport || 'stdio') + '</span>';
+                var transportBadge = '<span class="badge" style="background:var(--accent-dim);color:var(--accent);border:1px solid var(--accent-glow)">' + esc(srv.transport || 'stdio') + '</span>';
                 html += '<div class="card" style="margin-bottom:0.75rem;border-left:3px solid ' + (srv.enabled ? 'var(--success)' : 'var(--border)') + '">'
                   + '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem;flex-wrap:wrap;gap:0.35rem">'
                   + '<div style="display:flex;align-items:center;gap:0.5rem"><strong>' + esc(name) + '</strong> ' + transportBadge + ' ' + enabledBadge
@@ -9930,8 +10030,7 @@
           if (section === 'security') {
             var secData = draft.security || {};
             html += '<div class="settings-section"><div class="settings-section-title">' + esc(group.label) + '</div>';
-            html += '<div style="background:rgba(239,68,68,0.1);border:1px solid rgba(239,68,68,0.3);border-radius:6px;padding:0.5rem 0.75rem;margin-bottom:0.75rem;font-size:0.75rem;color:#fca5a5">'
-              + '\u26a0 Changes to this section affect system security. Review carefully before saving.</div>';
+            html += warnBanner('Changes here affect system security. Review carefully before you Save to disk or Apply to runtime.');
             html += '<div style="font-size:0.72rem;color:var(--muted);margin-bottom:0.75rem">Core security policy. For the full authority matrix, see the <strong>Access Control</strong> tab.</div>';
             var secFields = [
               'threat_caution_ceiling', 'allowlist_authority', 'trusted_authority',
@@ -9952,7 +10051,7 @@
             // Filesystem subsection
             if (secData.filesystem && typeof secData.filesystem === 'object') {
               secRendered.filesystem = true;
-              html += '<div class="settings-nested"><div style="font-size:0.625rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);margin-bottom:0.5rem">filesystem</div>';
+              html += '<div class="settings-nested"><div style="font-family:var(--font-headline);font-size:0.625rem;text-transform:uppercase;letter-spacing:0.06em;color:var(--muted);margin-bottom:0.5rem">Filesystem</div>';
               var fsFields = ['workspace_only', 'deny_on_empty_allowlist', 'script_fs_confinement', 'protected_paths', 'extra_protected_paths', 'script_allowed_paths', 'tool_allowed_paths'];
               var fsRendered = {};
               var fsData = secData.filesystem;
@@ -9980,7 +10079,7 @@
           // Advanced group is handled above the forEach loop — skip here.
 
           // ── Fallback: generic section rendering for any unhandled section ──
-          var sectionTitle = sectionDisplayLabels[section] || (groupSections.length === 1 ? group.label : section);
+          var sectionTitle = sectionDisplayLabels[section] || (groupSections.length === 1 ? group.label : prettyLabel(section));
           html += '<div class="settings-section"><div class="settings-section-title">' + esc(sectionTitle) + '</div>';
           Object.keys(sectionData).forEach(function(key) {
             var val = sectionData[key];
@@ -10071,7 +10170,7 @@
           + '<div><div class="settings-label">Candidates</div><div style="font-family:var(--font-mono);font-size:0.8rem">' + esc(String(evaluation.candidate_count || 0)) + '</div></div>'
           + '<div><div class="settings-label">Providers</div><div style="font-family:var(--font-mono);font-size:0.8rem">' + esc(String(evaluation.provider_count || 0)) + '</div></div>'
           + '</div>'
-          + (evaluation.error ? '<div style="font-size:0.74rem;color:var(--danger);margin-bottom:0.65rem">' + esc(evaluation.error) + '</div>' : '')
+          + (evaluation.error ? '<div style="font-size:0.74rem;color:var(--error);margin-bottom:0.65rem">' + esc(evaluation.error) + '</div>' : '')
           + '<table class="table compact"><thead><tr><th>Provider</th><th>Found</th><th>Included</th><th>Skipped</th></tr></thead><tbody>' + providerRows + '</tbody></table>'
           + '</div>';
       }
@@ -10079,12 +10178,14 @@
       var agencyLevel = agency.agency_level || 'disabled';
       var autonomyLevel = agency.autonomy_level || 'always_ask';
       var statusBadge = enabled
-        ? '<span class="badge success" style="font-size:0.62rem">enabled</span>'
-        : '<span class="badge muted" style="font-size:0.62rem">disabled</span>';
+        ? statusBadgeHTML('success', 'enabled')
+        : statusBadgeHTML('neutral', 'disabled');
       var saveDisabled = this._agencyDirty ? '' : ' disabled style="opacity:0.4;pointer-events:none"';
-      var html = '<div class="settings-form agency-authority-readonly">'
-        + '<div class="settings-section" style="border-color:rgba(245,158,11,0.35);background:rgba(245,158,11,0.08)">'
-        + '<div class="settings-section-title">Agency Authority</div>'
+      // Live phrase-match status mirroring the hero ("✓ phrase matches").
+      var confirmPhrase = 'CONFIRM AGENCY AUTHORITY CHANGE';
+      var html = '<div class="settings-form agency-authority-readonly" style="max-width:1080px">'
+        + '<div class="settings-section" style="border-color:rgba(234,179,8,0.4);background:linear-gradient(100deg,rgba(234,179,8,0.08),transparent)">'
+        + '<div class="settings-section-title" style="color:var(--warning)">Agency Authority</div>'
         + '<div style="font-size:0.78rem;line-height:1.55;color:var(--text);margin-bottom:0.65rem">'
         + 'Agency and autonomy are authority-bearing runtime controls. This panel renders finite persisted controls and intentionally does not save through ordinary config routes.'
         + '</div>'
@@ -10112,12 +10213,15 @@
         + '<label class="settings-label" for="agency-cloud-token-daily-limit">Daily token limit</label>'
         + '<input class="settings-input" id="agency-cloud-token-daily-limit" data-agency-number="cloud_token_daily_limit" type="number" min="0" step="1" value="' + esc(String(agency.cloud_token_daily_limit || 0)) + '" style="max-width:14rem">'
         + '</div>'
-        + '<div class="settings-section" style="border-color:rgba(59,130,246,0.35);background:rgba(59,130,246,0.08)">'
+        + '<div class="settings-section" style="border-color:' + (this._agencyDirty ? 'var(--accent-glow)' : 'var(--border-ghost)') + '">'
         + '<div class="settings-section-title">Mutation Path</div>'
         + '<div style="font-size:0.74rem;line-height:1.55;color:var(--muted)">No agency-specific REST endpoint is used here. Raising agency or autonomy through generic settings is blocked by the central config service. This tab applies changes only as a confirmed websocket/control-channel command.</div>'
         + '<div style="margin-top:0.85rem;display:grid;gap:0.55rem">'
         + '<label style="display:flex;align-items:center;gap:0.5rem;font-size:0.74rem;color:var(--text)"><input type="checkbox" id="agency-confirm-authority"> I understand this changes what the runtime may do proactively or without asking.</label>'
-        + '<input class="settings-input" id="agency-confirm-text" type="text" placeholder="Type CONFIRM AGENCY AUTHORITY CHANGE to apply authority changes" style="max-width:30rem">'
+        + '<div style="margin-top:0.1rem;font-size:0.72rem;color:var(--muted)">Type the confirmation phrase exactly:</div>'
+        + '<div style="display:inline-block;font-family:var(--font-mono);font-size:0.78rem;letter-spacing:0.04em;color:var(--accent);background:var(--surface-2);border:1px dashed var(--accent-glow);border-radius:var(--radius);padding:0.45rem 0.7rem;user-select:all">' + confirmPhrase + '</div>'
+        + '<input class="settings-input" id="agency-confirm-text" type="text" placeholder="Type the phrase above here" style="max-width:30rem" oninput="var m=this.value===\'' + confirmPhrase + '\',s=document.getElementById(\'agency-confirm-match\');if(s){s.textContent=this.value?(m?\'✓ phrase matches\':\'phrase does not match yet\'):\'\';s.style.color=m?\'var(--success)\':\'var(--warning)\';}">'
+        + '<div id="agency-confirm-match" style="font-family:var(--font-mono);font-size:0.72rem;min-height:1rem"></div>'
         + '<div style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap"><button class="btn" id="agency-control-save"' + saveDisabled + '>Apply Agency Controls</button><button class="btn secondary" id="agency-control-cancel"' + saveDisabled + '>Cancel</button><div id="agency-control-status" style="font-size:0.74rem;color:var(--muted)"></div></div>'
         + '</div>'
         + '</div>'
