@@ -5590,6 +5590,7 @@
       return Promise.resolve(self._cronSnapshot || { jobs: [], runs: [] }).then(function(data) {
         var jobs = (data && data.jobs) || [];
         var runs = (data && data.runs) || [];
+        var systemJobs = (data && data.system_jobs) || [];
         jobs.forEach(function(j) { j.color = self._colorForJob(j.id || j.name || 'job'); });
         _cachedCronJobs = jobs;
         var now = new Date();
@@ -5708,6 +5709,20 @@
           } else { detail = '<div class="cal-detail"><div class="cal-detail-title">' + esc(self._calSelected) + '</div><div style="color:var(--muted);font-size:0.75rem">No runs on this day</div></div>'; }
         }
 
+        // System jobs: the daemon's OWN config-driven recurring heartbeats
+        // (memory curation, treasury refresh, maintenance). Distinct from the
+        // user cron jobs above — these are not editable here and carry an honest
+        // cadence ("every Xm") rather than a fabricated next-run timestamp.
+        var sysJobsHtml = '';
+        if (systemJobs.length > 0) {
+          var sysRows = systemJobs.map(function(sj) {
+            var st = sj.enabled ? statusBadgeHTML('success', 'enabled') : statusBadgeHTML('neutral', 'disabled');
+            var cadence = sj.enabled && sj.cadence ? esc(sj.cadence) : '—';
+            return '<div class="cal-legend-item"><div class="cal-legend-info"><div class="cal-legend-name">' + esc(sj.name) + '</div><div class="cal-legend-sched" title="' + esc(sj.description || '') + '">cadence: ' + cadence + '</div></div><div class="cal-legend-actions"><span style="font-size:0.5625rem">' + st + '</span></div></div>';
+          }).join('');
+          sysJobsHtml = '<div class="cal-sidebar-section"><div class="cal-sidebar-title">System jobs (' + systemJobs.length + ')</div>' + sysRows + '</div>';
+        }
+
         var modal = '';
         if (self._calModalMode) {
           var job = self._calEditJob || { name: '', description: '', schedule_kind: 'cron', schedule_expr: '' };
@@ -5728,7 +5743,7 @@
           modal = '<div class="cal-modal-overlay" data-cal-overlay><div class="cal-modal"><div class="cal-modal-header"><h3>' + titleText + '</h3><button class="cal-modal-close" data-cal-modal-close>\u2715</button></div><div class="cal-modal-body">' + editNotice + '<div class="cal-modal-row"><label class="cal-modal-label">Name</label><input class="cal-modal-input" id="cal-job-name" value="' + esc(job.name) + '" placeholder="e.g. health-check"></div><div class="cal-modal-row"><label class="cal-modal-label">Intent</label><input class="cal-modal-input" id="cal-job-description" value="' + esc(job.description || '') + '" placeholder="e.g. summarize overnight events and pending tasks"></div><div class="cal-modal-row"><label class="cal-modal-label">Recurrence</label>' + freqSelect + '</div>' + intervalRow + timeRow + daysRow + '<div class="cal-sched-summary" id="cal-sched-summary">' + esc(summary) + '</div></div><div class="cal-modal-footer"><button class="btn secondary" data-cal-modal-close>Cancel</button><button class="btn" id="cal-modal-save">' + (self._calModalMode === 'add' ? 'Add Job' : 'Save') + '</button></div></div></div>';
         }
 
-        return '<div class="cal-wrap"><div class="cal-header"><div class="cal-header-left"><div class="cal-title">' + months[month] + ' ' + year + '</div><div class="cal-nav"><button data-cal-nav="prev">\u25c0</button><button data-cal-nav="today">\u25cf</button><button data-cal-nav="next">\u25b6</button></div></div><div class="cal-header-right"><button class="btn" style="font-size:0.75rem;padding:0.3rem 0.75rem" data-cal-add>+ Add Job</button></div></div><div class="cal-body"><div class="cal-grid-wrap"><div class="cal-dow-row">' + dowHeaders + '</div><div class="cal-grid">' + calCells + '</div></div><div class="cal-sidebar"><div class="cal-sidebar-section"><div class="cal-sidebar-title">Scheduled Jobs (' + jobs.length + ')</div>' + legend + '</div>' + (detail ? '<div class="cal-sidebar-section">' + detail + '</div>' : '') + '</div></div>' + modal + '</div>';
+        return '<div class="cal-wrap"><div class="cal-header"><div class="cal-header-left"><div class="cal-title">' + months[month] + ' ' + year + '</div><div class="cal-nav"><button data-cal-nav="prev">\u25c0</button><button data-cal-nav="today">\u25cf</button><button data-cal-nav="next">\u25b6</button></div></div><div class="cal-header-right"><button class="btn" style="font-size:0.75rem;padding:0.3rem 0.75rem" data-cal-add>+ Add Job</button></div></div><div class="cal-body"><div class="cal-grid-wrap"><div class="cal-dow-row">' + dowHeaders + '</div><div class="cal-grid">' + calCells + '</div></div><div class="cal-sidebar"><div class="cal-sidebar-section"><div class="cal-sidebar-title">Scheduled Jobs (' + jobs.length + ')</div>' + legend + '</div>' + sysJobsHtml + (detail ? '<div class="cal-sidebar-section">' + detail + '</div>' : '') + '</div></div>' + modal + '</div>';
       });
     },
 

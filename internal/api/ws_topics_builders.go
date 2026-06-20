@@ -111,8 +111,9 @@ func buildCronSnapshot(state *AppState) TopicSnapshotFunc {
 			runs = map[string]any{"error": err.Error(), "runs": []any{}}
 		}
 		return map[string]any{
-			"jobs": jobs["jobs"],
-			"runs": runs["runs"],
+			"jobs":        jobs["jobs"],
+			"runs":        runs["runs"],
+			"system_jobs": configstate.EnumerateSystemJobs(state.Config),
 		}
 	}
 }
