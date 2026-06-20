@@ -121,11 +121,11 @@ func mechanicStatusIcon(status string) string {
 	case "repaired":
 		return theme.IconGear()
 	case "needs_manual_action":
-		return core.StatusHalfOpen
+		return theme.IconWarn()
 	case "failed":
-		return core.StatusOpen
+		return theme.IconError()
 	default:
-		return core.StatusNeutral
+		return theme.CLIGrayText(core.GlyphNeutral)
 	}
 }
 
