@@ -3,11 +3,11 @@
  "version": "1.3.0",
  "name": "v1.3.0 local LLM hosting + Models page, compaction engine, audit + soak infra",
  "status": "planned",
- "posture": "on-track",
+ "posture": "at-risk",
  "targetWindow": "Planning crystallized 2026-06-17 from the approved brainstorm sketch; work not yet started. Audit-first, dependency-ordered (Phase 0 open -> Phase 3 validate/close). No firm target date set.",
- "lastUpdated": "2026-06-19T00:00:00Z",
- "updateSource": "Crystallized from the parked v1.3.0 brainstorm sketch (/tmp/v1.3.0-sketch.md) after v1.2.0 shipped; operator-approved scope 2026-06-17. No theme: chunky-and-complete, selected by priority + readiness.",
- "summary": "Feature-tier release (minor, not a patch): promote the v1.2.0 bundled llama.cpp sidecar from embeddings-only to a first-class local LLM host, and stand up a dedicated Models page (model config decomposed out of monolithic Settings, local-host management UI, HuggingFace discover/compat/download/SHA-pin/install/activate flow, BYO-GGUF-URL path) that manages embedded AND external local backends as first-class peers (additive: external llama.cpp/Ollama support is NOT removed). Alongside: a whole-UI dashboard remediation + redesign from the approved design handoff (P0 correctness, A1-A6 primitives, Models/Settings/Observability redesigns, command palette, polish), an intelligent parallel compaction engine (wheat/chaff off the critical path -> persistence + runtime context reduction), the long-planned execution-grounded real coding benchmark, a post-v1.2.0 wholesale benchmark re-run (now also exercising the local-host route), per-use-case model recommendations turning benchmark scores into a decision (up to 3 local + 3 cloud for coding/general-assistant/chatbot, deterministic over quant/qual/latency, additive and routing-neutral), a fresh cycle-opening triple-lens code audit, soak infrastructure (orchestration harness + gate-on-resolution + the answer-fidelity correct-answer-survival inverse-soak), two contained correctness fixes (per-turn retry-cost ceiling, verifier evidence recovery on TOTOF-collapse), and a full-scale product-knowledge pack refresh (all versions, source-backed, current). Also folds in the Mechanic: a framework-native, deterministic maintenance/repair subsystem (modeled on RunHygiene, no LLM/no authority negotiation, idempotent) that supersedes the subagent-delegation framing and generalizes self-heal across DATABASE (5 hygiene coverage gaps + 3 recurring sources, with source fixes), WORKSPACE, CONFIGURATION, PLUGINS, SKILLS, and SECURITY (sensitive domains report-and-propose only); per the v1.3.0+ charter the tail domains may extend past v1.3.0.",
+ "lastUpdated": "2026-06-20",
+ "updateSource": "operator dogfooding 2026-06-20",
+ "summary": "Feature-tier release (minor, not a patch): promote the v1.2.0 bundled llama.cpp sidecar from embeddings-only to a first-class local LLM host, and stand up a dedicated Models page (model config decomposed out of monolithic Settings, local-host management UI, HuggingFace discover/compat/download/SHA-pin/install/activate flow, BYO-GGUF-URL path) that manages embedded AND external local backends as first-class peers (additive: external llama.cpp/Ollama support is NOT removed). Alongside: a whole-UI dashboard remediation + redesign from the approved design handoff (P0 correctness, A1-A6 primitives, Models/Settings/Observability redesigns, command palette, polish), an intelligent parallel compaction engine (wheat/chaff off the critical path -> persistence + runtime context reduction), the long-planned execution-grounded real coding benchmark, a post-v1.2.0 wholesale benchmark re-run (now also exercising the local-host route), per-use-case model recommendations turning benchmark scores into a decision (up to 3 local + 3 cloud for coding/general-assistant/chatbot, deterministic over quant/qual/latency, additive and routing-neutral), a fresh cycle-opening triple-lens code audit, soak infrastructure (orchestration harness + gate-on-resolution + the answer-fidelity correct-answer-survival inverse-soak), two contained correctness fixes (per-turn retry-cost ceiling, verifier evidence recovery on TOTOF-collapse), and a full-scale product-knowledge pack refresh (all versions, source-backed, current). Also folds in the Mechanic: a framework-native, deterministic maintenance/repair subsystem (modeled on RunHygiene, no LLM/no authority negotiation, idempotent) that supersedes the subagent-delegation framing and generalizes self-heal across DATABASE (5 hygiene coverage gaps + 3 recurring sources, with source fixes), WORKSPACE, CONFIGURATION, PLUGINS, SKILLS, and SECURITY (sensitive domains report-and-propose only); per the v1.3.0+ charter the tail domains may extend past v1.3.0. HELD 2026-06-20 for a 16-item dashboard-fidelity review (operator dogfooding): every surface must be truthful, self-explanatory, and actionable. Correctness cluster first. See scope dashboard-fidelity-review-v130.",
  "scope": {
   "required": [
    {
@@ -443,6 +443,42 @@
      "C2 COMPLETE 2026-06-19: Settings Configuration redesigned to the Settings.dc.html master-detail — a left section-nav (17 groups: Agent & Identity / Models & Routing / Security / Memory / Context Budget / Session / Cache / Channels / Media Devices / MCP / Plugins / Skills / Server / Wallet / Treasury / Advanced / Other) with per-section dirty dots, rendering only the active group's content (guarded the existing struct-driven loop so every per-section special case is preserved), save bar below, pinned embedding panel on top. Context Budget is a first-class Configuration section (Tuning->Context-budget migration). Access Control (Authority Matrix + Security Policy + Filesystem) and Agency (authority-bearing typed-confirm 'CONFIRM AGENCY AUTHORITY CHANGE' + apply-through-runtime-control-channel) already matched the design and were verified rendering. Clone-verified: 17-group nav, section switching swaps content with no fields lost, Access/Agency tabs render, no JS errors, prod untouched. C2 CLOSED; C3 Observability (the live-hero redesign) next per the brief order. Optional later polish: pixel-match Access/Agency to the prototype's exact matrix/stepper styling (functionally aligned already).",
      "C3 CORE DONE 2026-06-19 (Observability adopts Observability.dc.html + folds Prompt Performance): the metrics page now has the design's 4 tabs — Live Traces (default) / Performance / Delegation / Errors & Logs — retiring the old Model-Selection-Log + Request-Log dump tabs. Live Traces is a global trace stream (session = optional filter, not a gate) with the marquee LIVE/PAUSED stream toggle (LIVE re-renders on traces.snapshot; PAUSED freezes the view, keeps latest data) using the A1 pulsing live dot; per-turn trace detail via the existing inline span-waterfall expand. Prompt Performance folded: nav item tagged MERGED + a folding banner routes its content to its new homes — live telemetry + advisories -> Observability Performance, per-model measured grades -> Models Comparison (shipped C1), routing weights -> Models Routing (migrated C2). Content retained during the MERGED transition (no loss). All clone-verified (4 tabs render+switch, live toggle LIVE->PAUSED, MERGED nav + banner), no JS errors, prod untouched. C3 COMPLETE 2026-06-20: the Advisories block (recommendations) is folded into Performance with the rehomed Generate-analysis action (recommendations.generate); the Prompt Performance page is fully removed — nav item gone, #efficiency / #recommendations redirect to Observability Performance via onHash, every capability confirmed rehomed (advisories + generate -> Performance, per-model grades -> Models Comparison, routing weights -> Models Routing, context budget -> Settings Configuration, breaker reset -> Models Providers, cache -> Settings Cache) with NO feature loss. ~836 lines of dead code removed across 3 cleanup commits (renderEfficiency + renderRecommendations + model policy/decision-graph renderers + all interleaved inert handlers/state/helpers); live routing-profile sliders + Providers breaker reset preserved. Final clone-verify GREEN: Models Routing (6 sliders), Providers, Settings (17 config sections incl Context Budget), Observability (4 tabs + live toggle), #efficiency redirect, Performance Generate-analysis all intact; no JS errors; prod config untouched. C1+C2+C3 (the three Models/Settings/Observability redesigns) all COMPLETE. Optional later polish only: A4 slide-in drawer for trace detail (inline span-waterfall expand already covers per-turn detail incl. routing decision) + exact Errors & Logs error-group/log-tail styling. Remaining dashboard remediation: D1 Scheduler calendar, D2 Wallet, E1 command palette, B3 notification priority, D3-D5 (Tasks/Themes/Workspace) polish.",
      "REMEDIATION-BRIEF COMPLETE 2026-06-20 (D-tier + E1 + B3 — every brief item now shipped): D1 Scheduler — month grid renders compact per-day colored dots (not the same ~6 job labels repeated in every cell) with an error-day corner marker; full per-day list stays in the sidebar (180 dots, 0 old labels, clone-verified). D2 Wallet — leads with balances + treasury caps; the 8 revenue/seed/strategy/swap/tax panels collapse to a single 'Not configured' card when inactive (or a Show-details toggle when active); the ledger gets A3 filter + 25/page pagination instead of an unbounded dump (clone-verified). D3 Tasks — kanban brought into the system language: neutral column headers + A1 status dots (added static .status-dot.success), --border-ghost cards with a dot accent (dropped green/yellow left-bars), squared OPERATOR/AGENT chips, and runs of identical auto-generated tasks collapsed into one card with an N× count (8 col dots, 18 card dots, 5 collapsed; clone-verified). D4 Themes — theme-catalog card text now sits on a scrim from the theme's OWN bg at 0.86 alpha, guaranteeing the A6 contrast floor over photographic themes (Parchment/Tokyo/Ancient Cosmic) while artwork still shows (11 cards, 16 scrims; clone-verified). D5 Agents — WorkspaceEngine does greedy per-frame label placement (rects clamped in-canvas, skipped on overlap) for collision-free, unclipped labels (screenshot-verified); the ambiguous 'List' tab renamed 'Subagents' (distinct subagent skill/model management vs the Roster cards) so views are differentiated without losing capability. E1 NEW CAPABILITY — global command palette (Cmd/Ctrl-K + header Search button) indexing every page/model/session/agent/skill, live-filter, keyboard-driven (↑↓/↵/esc); Enter jumps to the target (verified: ⌘K opens 60 items, 'wallet' filters to 1, Enter navigates). B3 — guidance priority enforced: the page info strip plus AT MOST one of {attention banner (P1), hints prompt (P3)} — never three; the hints prompt defers (idempotently) while the attention banner is up (verified on an attention-bearing overview). WHOLE v1.3.0 dashboard remediation (A1-A6 + B1-B3 + C1-C3 + D1-D5 + E1) COMPLETE — every item to the letter, ~70 commits, every read-view clone-verified on a ~/.roboticus-dev clone, every write/cost control unit-tested + confirm-gated (never clone-fired), production config untouched throughout (the one earlier prod-config write was reverted + a guard memory recorded). Only OPTIONAL polish deferred (justified, non-blocking): A4 trace-detail slide-in drawer (inline span-waterfall already covers per-turn detail) + exact Errors & Logs error-group/log-tail styling."
+    ]
+   },
+   {
+    "id": "dashboard-fidelity-review-v130",
+    "title": "Dashboard fidelity review (dogfooding): truthful, self-explanatory, actionable surfaces",
+    "kind": "bug-fix",
+    "status": "in-progress",
+    "summary": "Operator dogfooding of the self-hosted dashboard surfaced 16 fidelity defects. Through-line: every surface must tell the truth (no contradictory/zero/stale data), explain itself (no unlabeled glyphs/metrics/timeframes), and offer real actions (no no-op buttons). Operator decision 2026-06-20: HOLD v1.3.0 until the whole batch is resolved; correctness cluster first. Items grouped in evidence; several need backend/data wiring, not just UI.",
+    "source": "ad-hoc",
+    "priority": "high",
+    "workstreamId": "v130-dashboard-fidelity",
+    "dependsOn": [
+     "dashboard-ui-remediation-redesign-v130"
+    ],
+    "evidence": [
+     "A. CORRECTNESS (UI showing wrong/contradictory data) — execute first:",
+     "(3) Integrations status contradicts itself: overview mini shows Telegram/WhatsApp/Discord/Signal Disconnected; Integrations page shows all connected; TEST reports configured+enabled. One source lies; needs a single accurate status distinguishing configured/enabled vs live/reachable.",
+     "(5) Skill usage = 0 and last-used '—' for every skill though the orchestrator shows 47/53 skills — usage not recorded or not surfaced.",
+     "(8) Tasks board is populated from chat content, not work-product tasks (a task has a work product beyond chat). Titles must name the task; bodies must summarize the work (with file links) or state why it could not be done.",
+     "(12) Delegation tab shows zero delegations ever though the orchestrator delegates to subagents (Tasks shows '[Delegated to agency]') — delegation outcomes not wired to the view.",
+     "(15) Routing 'restart to apply' toast — verify routing/profile changes apply live; if no restart is needed, fix the message (or make it apply live).",
+     "(16) Models Comparison shows only the one exercised model (openrouter/gpt-4o-mini); omits benchmark grades for unexercised models and does not match the design.",
+     "B. CONTEXT / LABELING (not self-explanatory or mislabeled):",
+     "(2) Overview 'Attention needed' banner is uninformative + unactionable and lacks a warning icon; each item needs plain meaning + a one-click action.",
+     "(4) Overview Retrieval health 0.0% needs context: is it correct, why zero, over what timeframe, and what should the user do.",
+     "(11) Observability Performance tab shows cost + token-volume graphs, which are not performance (latency/throughput/queue depth would be).",
+     "(6) Agents roster: dimmed cards and yellow dots are unexplained; must be self-evident (legend/labels).",
+     "(10) Observability Live Traces should lead with a human-readable topic/title, not a raw turn id.",
+     "(14) Models Local runtime: show a green 'active' pill on YOUR HARDWARE when the recommended model is already active, and recast HELP ME CHOOSE so it does not imply action is needed.",
+     "C. MISSING CAPABILITY / off-design:",
+     "(13) Observability Errors & Logs is a turn-picker, not the live log feed the design calls for.",
+     "(7) Scheduler does not represent the system's own recurring jobs (heartbeats/maintenance/pollers); show them read-only and/or surface current/last/next run moving through Durable tasks (not repeated).",
+     "(9) Integrations TEST must prove the channel: send a message, ask the user to reply, confirm receipt.",
+     "D. INTERACTION / LAYOUT:",
+     "(1) Sessions: add a session-timeout column; a multi-select with archive/delete in the action header; put New Session + count + Show Archived + Search on one line.",
+     "Source: operator dogfooding screenshots 2026-06-20."
     ]
    }
   ],
@@ -1069,6 +1105,19 @@
    "evidence": [
     "internal/agency/memory_provider.go"
    ]
+  },
+  {
+   "id": "v130-dashboard-fidelity",
+   "name": "Dashboard fidelity review (truthful / self-explanatory / actionable)",
+   "owner": "maintainer",
+   "status": "in-progress",
+   "posture": "at-risk",
+   "summary": "16 dogfooding-found fidelity defects; release held until resolved; correctness cluster first.",
+   "progress": 0,
+   "itemIds": [
+    "dashboard-fidelity-review-v130"
+   ],
+   "evidence": []
   }
  ],
  "blockers": [
@@ -1124,6 +1173,14 @@
    "itemIds": [
     "real-coding-benchmark-execution-grounded"
    ]
+  },
+  {
+   "id": "v130-blocker-dashboard-fidelity",
+   "title": "Dashboard fidelity batch (16 dogfooding defects) must be resolved before v1.3.0",
+   "severity": "high",
+   "status": "in-progress",
+   "owner": "maintainer",
+   "summary": "Operator decision 2026-06-20: hold v1.3.0 until the dashboard-fidelity review (scope dashboard-fidelity-review-v130) is complete; correctness cluster first."
   }
  ],
  "milestones": [],
