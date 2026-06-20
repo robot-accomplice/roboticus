@@ -7223,76 +7223,178 @@
               + healthCell + '</div>';
           }).join('');
       var table = '<div class="card" style="padding:0;overflow:hidden">' + headRow + rows + '</div>';
-      var info = '<div style="font-size:0.74rem;color:var(--muted);margin-top:12px;display:flex;align-items:center;gap:7px"><span style="color:var(--accent)">ℹ</span>Keys live in the encrypted keystore, never the config file. BYO wallet / self-custody is supported for x402 paid routes. Breaker telemetry migrated from <b style="color:var(--text);font-weight:500">Observability</b>.</div>';
-      var head = '<div style="display:flex;align-items:baseline;gap:10px;margin-bottom:16px"><span style="font-family:var(--font-headline);font-size:1rem;font-weight:600">Providers &amp; health</span><span style="color:var(--muted);font-size:0.78rem">routes &amp; circuit breakers</span></div>';
+      var info = '<div style="font-size:0.74rem;color:var(--muted);margin-top:12px;display:flex;align-items:center;gap:7px"><span style="color:var(--accent)">ℹ</span>This tab shows live provider health and circuit-breaker state. Keys live in the encrypted keystore, never the config file. BYO wallet / self-custody is supported for x402 paid routes. Provider routes, keys, and cost config still live in <b style="color:var(--text);font-weight:500">Settings</b> for now.</div>';
+      var head = '<div style="display:flex;align-items:baseline;gap:10px;margin-bottom:16px"><span style="font-family:var(--font-headline);font-size:1rem;font-weight:600">Providers &amp; health</span><span style="color:var(--muted);font-size:0.78rem">live health &amp; circuit breakers</span></div>';
       return head + table + info;
+    },
+    // §12 grade cells: A→success/green, B→tertiary/cyan, C→warning/amber, D→error/red.
+    // Returns a filled, tokened grade chip (never a hardcoded off-palette color).
+    _gradeChip: function(g) {
+      if (!g) return '<span style="display:inline-block;min-width:1.6rem;text-align:center;padding:2px 7px;border-radius:3px;font-family:var(--font-mono);font-size:0.66rem;font-weight:600;background:var(--surface-3);color:var(--outline)">—</span>';
+      var L = String(g).charAt(0);
+      var palette = { A: ['var(--success)', 'rgba(34,197,94,0.16)'], B: ['var(--tertiary)', 'rgba(125,233,255,0.14)'], C: ['var(--warning)', 'rgba(234,179,8,0.16)'], D: ['var(--error)', 'rgba(253,111,133,0.16)'] };
+      var c = palette[L] || ['var(--muted)', 'var(--surface-3)'];
+      return '<span style="display:inline-block;min-width:1.6rem;text-align:center;padding:2px 7px;border-radius:3px;font-family:var(--font-mono);font-size:0.66rem;font-weight:600;color:' + c[0] + ';background:' + c[1] + '">' + esc(g) + '</span>';
     },
     _renderModelsComparison: function() {
       var self = this;
       var c = self._comparisonSnapshot;
       if (!c) return '<div class="skeleton" style="height:80px;margin-bottom:1rem"></div><div class="skeleton" style="height:200px"></div>';
-      var models = c.models || [];
+      var measured = c.models || [];
       var running = {};
       (c.running || []).forEach(function(m) { running[m] = true; });
-      function gradeColor(g) {
-        if (!g) return 'var(--outline)';
-        var L = String(g).charAt(0);
-        return L === 'A' ? 'var(--success)' : L === 'B' ? 'var(--text)' : L === 'C' ? 'var(--muted)' : 'var(--warning)';
-      }
+
+      // The backend comparison snapshot is measured-only: it carries every model that
+      // has exercise evidence, with per-intent grades. Models that have never been
+      // exercised through the real pipeline are absent by design. To answer "where are
+      // the other models?", merge in known routing-chain models that have no measured
+      // row yet so they are visible and individually exercisable.
+      var measuredNames = {};
+      measured.forEach(function(m) { measuredNames[m.model] = true; });
+      var unmeasured = self._modelsRoutingChain().filter(function(name) { return name && !measuredNames[name]; });
+
       var head = '<div style="display:flex;align-items:baseline;gap:10px;margin-bottom:6px"><span style="font-family:var(--font-headline);font-size:1rem;font-weight:600">Comparison &amp; recommendations</span><span style="color:var(--muted);font-size:0.78rem">measured through-framework evidence</span></div>';
-      var warn = '<div style="font-size:0.74rem;color:var(--warning);margin-bottom:16px;display:flex;align-items:center;gap:7px"><span>⚠</span>Measured-only. Uncalibrated cold-start priors were purged — unmeasured models show no grade until exercised through the real pipeline. (Run-exercise lands next.)</div>';
-      if (models.length === 0) {
-        return head + warn + '<div class="card" style="color:var(--muted)">No measured models yet. Run a model exercise to populate the scorecard.</div>';
+      var warn = '<div style="font-size:0.74rem;color:var(--warning);margin-bottom:16px;display:flex;align-items:center;gap:7px"><span>⚠</span>Measured-only. Uncalibrated cold-start priors were purged: a model shows no grade until it is exercised through the real pipeline.</div>';
+
+      // Per-use-case recommendation: for each intent class, the highest-grade measured
+      // model on that axis. Derived from real axis grades, never invented.
+      function gradeRank(g) { if (!g) return -1; var ord = { A: 4, B: 3, C: 2, D: 1, F: 0 }; return (ord[String(g).charAt(0)] != null ? ord[String(g).charAt(0)] : 0) + (String(g).indexOf('+') >= 0 ? 0.3 : String(g).indexOf('-') >= 0 ? -0.3 : 0); }
+      function bestFor(intent) {
+        var best = null, bestR = -1;
+        measured.forEach(function(m) {
+          (m.axes || []).forEach(function(a) {
+            if (a.intent === intent && a.grade != null) {
+              var r = gradeRank(a.grade);
+              if (r > bestR) { bestR = r; best = { model: m.model, grade: a.grade }; }
+            }
+          });
+        });
+        return best;
       }
-      var rows = models.map(function(m) {
-        var star = m.recommended ? '<span style="color:var(--accent)">★</span> ' : '';
-        var oq = (m.avg_quality != null) ? (Math.round(m.avg_quality * 100) + '%') : '—';
-        var action = running[m.model]
+      function useRow(label, intent) {
+        var b = bestFor(intent);
+        var val = b ? ('<span style="font-family:var(--font-mono);font-size:0.74rem">' + esc(b.model) + '</span> ' + self._gradeChip(b.grade)) : '<span style="color:var(--outline);font-size:0.74rem">not measured yet</span>';
+        return '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;font-size:0.8rem;border-bottom:1px solid var(--border-ghost)"><span style="color:var(--muted)">' + label + '</span><span style="display:flex;align-items:center;gap:7px">' + val + '</span></div>';
+      }
+      var anyRunning = (c.running || []).length > 0;
+      var recCard = '<div class="card" style="padding:18px"><div style="font-family:var(--font-headline);font-size:0.62rem;letter-spacing:0.12em;color:var(--muted);text-transform:uppercase;margin-bottom:12px">Recommended per use case</div>'
+        + useRow('Coding', 'CODING') + useRow('Tool use', 'TOOL_USE') + useRow('Conversation', 'CONVERSATION')
+        + '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;font-size:0.8rem"><span style="color:var(--muted)">Local / offline</span><span style="font-family:var(--font-mono);font-size:0.74rem">bundled-chat/bundled-local <span style="color:var(--muted);font-weight:400">(local floor)</span></span></div></div>';
+      var refreshCard = '<div class="card" style="padding:18px;display:flex;flex-direction:column;gap:9px;justify-content:center"><div style="font-family:var(--font-headline);font-size:0.62rem;letter-spacing:0.12em;color:var(--muted);text-transform:uppercase">Refresh evidence</div>'
+        + '<p style="font-size:0.8rem;color:var(--muted);margin:0">Exercise the routing-chain models through the real pipeline to regenerate measured grades. Host-disruptive and inference-costly: it runs in the background and grades update when each finishes.</p>'
+        + '<button class="btn" id="models-exercise-all" style="align-self:flex-start;margin-top:4px;font-size:0.64rem;letter-spacing:0.08em;text-transform:uppercase"' + (anyRunning ? ' disabled' : '') + '>' + (anyRunning ? '<span class="mini-spin"></span> Exercising…' : 'Run exercise') + '</button></div>';
+      var summary = '<div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:20px">' + recCard + refreshCard + '</div>';
+
+      function modelCard(name, m) {
+        var star = (m && m.recommended) ? '<span style="color:var(--accent)">★</span> ' : '';
+        var oq = (m && m.avg_quality != null) ? (Math.round(m.avg_quality * 100) + '%') : '—';
+        var action = running[name]
           ? '<span style="display:inline-flex;align-items:center;gap:6px;color:var(--accent);font-size:0.7rem"><span class="mini-spin"></span>exercising…</span>'
-          : '<button class="model-order-btn" data-models-exercise="' + esc(m.model) + '" style="font-size:0.55rem;text-transform:uppercase;letter-spacing:0.05em">Exercise</button>';
+          : '<button class="model-order-btn" data-models-exercise="' + esc(name) + '" style="font-size:0.55rem;text-transform:uppercase;letter-spacing:0.05em">Exercise</button>';
+        if (!m) {
+          return '<div class="card" style="padding:14px 16px;margin-bottom:0.6rem">'
+            + '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">'
+            + '<span style="font-family:var(--font-mono);font-size:0.82rem">' + esc(name) + '</span>'
+            + '<span style="display:flex;gap:1.1rem;align-items:center;font-size:0.74rem;color:var(--outline)"><span>not measured yet</span>' + action + '</span></div></div>';
+        }
         var axisChips = (m.axes || []).map(function(a) {
-          return '<span style="font-size:0.64rem;color:var(--muted);white-space:nowrap">' + esc(a.intent) + ' <b style="font-family:var(--font-mono);color:' + gradeColor(a.grade) + '">' + esc(a.grade || '—') + '</b></span>';
-        }).join('<span style="color:var(--border-ghost);margin:0 2px">·</span>');
+          return '<span style="display:inline-flex;align-items:center;gap:5px;font-size:0.64rem;color:var(--muted);white-space:nowrap">' + esc(a.intent) + ' ' + self._gradeChip(a.grade) + '</span>';
+        }).join('');
         return '<div class="card" style="padding:14px 16px;margin-bottom:0.6rem">'
           + '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">'
-          + '<span style="font-family:var(--font-mono);font-size:0.82rem">' + star + esc(m.model) + '</span>'
+          + '<span style="font-family:var(--font-mono);font-size:0.82rem">' + star + esc(name) + '</span>'
           + '<span style="display:flex;gap:1.1rem;align-items:center;font-size:0.74rem;color:var(--muted)">'
-          + '<span>overall <b style="font-family:var(--font-mono);color:' + gradeColor(m.grade) + '">' + esc(m.grade || '—') + '</b></span>'
+          + '<span>overall ' + self._gradeChip(m.grade) + '</span>'
           + '<span>quality <b style="font-family:var(--font-mono);color:var(--text)">' + oq + '</b></span>'
           + '<span>evidence <b style="font-family:var(--font-mono);color:var(--text)">' + (m.evidence || 0) + '</b></span>'
           + '<span>latency <b style="font-family:var(--font-mono);color:var(--text)">' + (m.avg_latency_ms || 0) + 'ms</b></span>'
           + action
           + '</span></div>'
-          + (axisChips ? '<div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;align-items:center">' + axisChips + '</div>' : '')
+          + (axisChips ? '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">' + axisChips + '</div>' : '')
           + '</div>';
-      }).join('');
-      return head + warn + rows;
+      }
+
+      var rows = measured.map(function(m) { return modelCard(m.model, m); }).join('');
+      var unmeasuredRows = unmeasured.map(function(name) { return modelCard(name, null); }).join('');
+      var body;
+      if (measured.length === 0 && unmeasured.length === 0) {
+        body = '<div class="card" style="color:var(--muted)">No models to compare yet. Add models to the routing chain or run an exercise to populate the scorecard.</div>';
+      } else {
+        body = rows + (unmeasuredRows ? '<div style="font-family:var(--font-headline);font-size:0.58rem;letter-spacing:0.12em;color:var(--muted);text-transform:uppercase;margin:14px 0 8px">Not yet measured</div>' + unmeasuredRows : '');
+      }
+      return head + warn + body + summary;
+    },
+    // Estimate the params billions from a HF repo name (e.g. "...-14B-..." -> 14). HF
+    // search results carry no size/params/RAM fields (only repo/downloads/likes), so a
+    // per-result hardware fit is ESTIMATED from the params token in the repo name. It is
+    // labeled "est." and never presented as a verified size; the real GGUF size + SHA are
+    // resolved at install time. Returns null when no params token is present.
+    _catalogParamsB: function(repo) {
+      var m = String(repo || '').match(/(\d+(?:\.\d+)?)\s*[bB](?![a-zA-Z])/);
+      return m ? parseFloat(m[1]) : null;
+    },
+    // Heuristic min-RAM for a params count at Q4: ~0.7 GB/B weights + ~2 GB overhead.
+    _catalogEstMinRamGb: function(paramsB) {
+      if (paramsB == null) return null;
+      return Math.max(4, Math.ceil(paramsB * 0.7 + 2));
     },
     _renderModelsCatalog: function() {
       var self = this;
       var q = self._catalogQuery || '';
-      var head = '<div style="display:flex;align-items:baseline;gap:10px;margin-bottom:12px"><span style="font-family:var(--font-headline);font-size:1rem;font-weight:600">HuggingFace catalog</span><span style="color:var(--muted);font-size:0.78rem">browse &amp; install GGUF models into the bundled runtime</span></div>';
-      var searchBar = '<div style="margin-bottom:1rem;display:flex;gap:0.5rem;align-items:center;flex-wrap:wrap"><input type="text" id="catalog-search-q" placeholder="Search HuggingFace GGUF models" value="' + esc(q) + '" style="flex:1;min-width:240px;max-width:420px;background:var(--surface);border:1px solid var(--border-ghost);border-radius:4px;color:var(--text);padding:0.5rem 0.85rem;font-size:0.84rem"><button class="btn" id="catalog-search-btn" style="font-size:0.7rem">' + uiBtnLabel('search', 'Search') + '</button></div>';
-      var sha = '<div style="font-size:0.74rem;color:var(--muted);margin-top:14px;display:flex;align-items:center;gap:7px"><span style="color:var(--accent)">ℹ</span>Every install is SHA256-verified (HF lfs.oid + commit revision) before it joins the bundled runtime — the same provenance pin as the shipped models. (Install lands next.)</div>';
+      var lr = self._localRuntimeSnapshot || {};
+      var hw = lr.hardware || {};
+      var ramGb = hw.ram_detected ? parseInt(hw.ram_total_gb, 10) : null;
+      var hwLabel = ramGb != null ? (ramGb + ' GB') : 'RAM undetected';
+      var fitsOnly = !!self._catalogFitsOnly;
+
+      // Header with the search input ON THE SAME LINE (item 4).
+      var fitsBtn = '<button class="btn secondary" id="catalog-fits-toggle" style="font-size:0.7rem;white-space:nowrap"' + (ramGb == null ? ' disabled title="Hardware RAM not detected"' : '') + '>'
+        + (fitsOnly ? '☑' : '☐') + ' Fits my hardware (' + esc(hwLabel) + ')</button>';
+      var head = '<div style="display:flex;align-items:center;gap:12px;margin-bottom:14px;flex-wrap:wrap">'
+        + '<span style="font-family:var(--font-headline);font-size:1rem;font-weight:600;white-space:nowrap">HuggingFace catalog</span>'
+        + '<input type="text" id="catalog-search-q" placeholder="Search HuggingFace GGUF models" value="' + esc(q) + '" style="flex:1;min-width:200px;max-width:360px;background:var(--surface);border:1px solid var(--border-ghost);border-radius:4px;color:var(--text);padding:0.5rem 0.85rem;font-size:0.84rem">'
+        + '<button class="btn" id="catalog-search-btn" style="font-size:0.7rem">' + uiBtnLabel('search', 'Search') + '</button>'
+        + fitsBtn + '</div>';
+      var sha = '<div style="font-size:0.74rem;color:var(--muted);margin-top:14px;display:flex;align-items:flex-start;gap:7px"><span style="color:var(--accent)">ℹ</span><span>Every install is SHA256-verified (HF lfs.oid + commit revision) before it joins the bundled runtime, the same provenance pin as the shipped models. The bundled runtime downloads &amp; verifies it on the next restart, then it binds. Fit is estimated from the model name; the exact GGUF size is resolved at install time.</span></div>';
       var body;
       if (self._catalogSearching) {
         body = '<div class="card" style="color:var(--muted);display:flex;align-items:center;gap:8px"><span class="mini-spin"></span>Searching HuggingFace…</div>';
       } else if (!self._catalogResults) {
         body = '<div class="card" style="color:var(--muted)">Search HuggingFace for GGUF models to install into the bundled runtime.</div>';
       } else if (self._catalogResults.length === 0) {
-        body = '<div class="card" style="color:var(--muted)">No GGUF models match “' + esc(q) + '”.</div>';
+        body = emptyState('No GGUF models match “' + q + '”.');
       } else {
-        var headRow = '<div style="display:grid;grid-template-columns:2.4fr 0.7fr 0.7fr auto;gap:12px;padding:11px 18px;background:var(--surface);font-family:var(--font-headline);font-size:0.58rem;letter-spacing:0.12em;color:var(--muted);text-transform:uppercase"><span>Repository</span><span style="text-align:right">Downloads</span><span style="text-align:right">Likes</span><span></span></div>';
-        var rows = self._catalogResults.map(function(m) {
-          return '<div style="display:grid;grid-template-columns:2.4fr 0.7fr 0.7fr auto;gap:12px;padding:12px 18px;border-top:1px solid var(--border-ghost);align-items:center;font-size:0.8rem">'
-            + '<a href="https://huggingface.co/' + esc(m.repo) + '" target="_blank" rel="noopener" style="font-family:var(--font-mono);font-size:0.78rem;color:var(--accent);text-decoration:none">' + esc(m.repo) + '</a>'
-            + '<span style="text-align:right;color:var(--muted);font-family:var(--font-mono);font-size:0.74rem">' + formatCount(m.downloads || 0) + '</span>'
-            + '<span style="text-align:right;color:var(--muted);font-family:var(--font-mono);font-size:0.74rem">' + formatCount(m.likes || 0) + '</span>'
-            + '<button class="model-order-btn" data-models-install="' + esc(m.repo) + '" style="font-size:0.55rem;text-transform:uppercase;letter-spacing:0.05em">Install</button></div>';
-        }).join('');
-        body = '<div class="card" style="padding:0;overflow:hidden">' + headRow + rows + '</div>';
+        var results = self._catalogResults.map(function(m) {
+          var pB = self._catalogParamsB(m.repo);
+          var minRam = self._catalogEstMinRamGb(pB);
+          var fits = (ramGb != null && minRam != null) ? (minRam <= ramGb) : null;
+          return { repo: m.repo, downloads: m.downloads || 0, likes: m.likes || 0, paramsB: pB, minRam: minRam, fits: fits };
+        });
+        var shown = fitsOnly ? results.filter(function(r) { return r.fits !== false; }) : results;
+        if (shown.length === 0) {
+          body = emptyState('No results fit your hardware (' + hwLabel + '). Turn off the fit filter to see all results.');
+        } else {
+          var cards = shown.map(function(r) {
+            var fitChip;
+            if (r.fits === true) fitChip = statusBadgeHTML('success', '✓ fits · est. ' + r.minRam + ' GB');
+            else if (r.fits === false) fitChip = statusBadgeHTML('warning', 'needs est. ' + r.minRam + ' GB');
+            else fitChip = statusBadgeHTML('neutral', 'size unknown');
+            var dim = (r.fits === false) ? 'opacity:0.6;' : '';
+            var paramsLbl = r.paramsB != null ? (r.paramsB + 'B') : '—';
+            return '<div class="card" style="padding:16px;display:flex;flex-direction:column;' + dim + '">'
+              + '<a href="https://huggingface.co/' + esc(r.repo) + '" target="_blank" rel="noopener" style="font-family:var(--font-mono);font-size:0.74rem;margin-bottom:11px;line-height:1.45;color:var(--accent);text-decoration:none;word-break:break-all">' + esc(r.repo) + '</a>'
+              + '<div style="display:flex;justify-content:space-between;padding:4px 0;font-size:0.76rem;color:var(--muted)"><span>params (est.)</span><b style="font-family:var(--font-mono);font-size:0.72rem;color:var(--text);font-weight:500">' + paramsLbl + '</b></div>'
+              + '<div style="display:flex;justify-content:space-between;padding:4px 0;font-size:0.76rem;color:var(--muted)"><span>downloads</span><b style="font-family:var(--font-mono);font-size:0.72rem;color:var(--text);font-weight:500">' + formatCount(r.downloads) + '</b></div>'
+              + '<div style="display:flex;justify-content:space-between;padding:4px 0;font-size:0.76rem;color:var(--muted)"><span>likes</span><b style="font-family:var(--font-mono);font-size:0.72rem;color:var(--text);font-weight:500">' + formatCount(r.likes) + '</b></div>'
+              + '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:13px;gap:8px">'
+              + '<span style="font-size:0.63rem">' + fitChip + '</span>'
+              + '<button class="model-order-btn" data-models-install="' + esc(r.repo) + '" style="font-size:0.55rem;text-transform:uppercase;letter-spacing:0.05em">Install</button></div>'
+              + '</div>';
+          }).join('');
+          body = '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px">' + cards + '</div>';
+        }
       }
-      return head + searchBar + body + sha;
+      return head + body + sha;
     },
     _conciergePriority: 'balanced',
     _openConcierge: function() {
@@ -7312,19 +7414,21 @@
       }
       var overlay = document.createElement('div');
       overlay.id = 'concierge-overlay';
-      overlay.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,0.62);display:flex;align-items:center;justify-content:center;padding:1rem';
+      // Standard modal treatment (§11 / Models hero): surface-2 panel, accent-glow
+      // border, deep shadow, blurred dark scrim.
+      overlay.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(4,9,20,0.72);backdrop-filter:blur(3px);display:flex;align-items:center;justify-content:center;padding:1.5rem';
       var panel = document.createElement('div');
-      panel.style.cssText = 'max-width:30rem;width:min(30rem,100%);background:var(--surface);border:1px solid var(--border);box-shadow:0 20px 70px rgba(0,0,0,0.45);border-radius:var(--radius);padding:1.25rem;color:var(--text)';
+      panel.style.cssText = 'max-width:30rem;width:min(30rem,100%);background:var(--surface-2);border:1px solid var(--accent-glow);box-shadow:0 24px 70px rgba(0,0,0,0.6);border-radius:8px;padding:1.5rem;color:var(--text)';
       function rec() {
         var r = recommend(self._conciergePriority);
         var name = r.pick ? (r.pick.label || r.pick.id) : '—';
         var opts = [['balanced', 'Balanced — quality and speed'], ['quality', 'Best quality'], ['speed', 'Lowest latency'], ['local', 'Local-only / fully offline']];
         return '<div style="font-family:var(--font-headline);font-size:1rem;font-weight:600;margin-bottom:6px">Help me choose a model</div>'
           + '<p style="font-size:0.84rem;color:var(--muted);margin:0 0 14px">Tuned to your hardware (' + esc(hw.ram_detected ? hw.ram_total_gb + ' GB RAM' : 'hardware undetected') + '). What matters most?</p>'
-          + '<select id="concierge-priority" style="width:100%;background:var(--surface-2);border:1px solid var(--border-ghost);color:var(--text);border-radius:3px;padding:10px 12px;font-size:0.84rem;margin-bottom:16px">'
+          + '<select id="concierge-priority" style="width:100%;background:var(--surface);border:1px solid var(--border-ghost);color:var(--text);border-radius:3px;padding:10px 12px;font-size:0.84rem;margin-bottom:16px">'
           + opts.map(function(o) { return '<option value="' + o[0] + '"' + (self._conciergePriority === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('')
           + '</select>'
-          + '<div style="background:var(--surface-2);border:1px solid var(--accent-glow);border-radius:4px;padding:14px 16px;margin-bottom:18px"><div style="font-family:var(--font-headline);font-size:0.58rem;letter-spacing:0.12em;color:var(--muted);text-transform:uppercase;margin-bottom:6px">Recommendation</div>'
+          + '<div style="background:var(--surface);border:1px solid var(--accent-glow);border-radius:4px;padding:14px 16px;margin-bottom:18px"><div style="font-family:var(--font-headline);font-size:0.58rem;letter-spacing:0.12em;color:var(--muted);text-transform:uppercase;margin-bottom:6px">Recommendation</div>'
           + '<div style="font-family:var(--font-mono);font-size:0.88rem;color:var(--accent);font-weight:600">' + esc(name) + '</div>'
           + '<div style="font-size:0.78rem;color:var(--muted);margin-top:6px">' + esc(r.why) + '</div>'
           + '<div style="font-size:0.7rem;color:var(--outline);margin-top:8px">Enable it from the catalog below.</div></div>'
@@ -7362,9 +7466,11 @@
         return '<span class="status-dot' + cls + '"></span>';
       }
 
-      var header = '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:1.25rem;flex-wrap:wrap;gap:0.75rem">'
-        + '<div><div style="font-family:var(--font-headline);font-size:1.3rem;font-weight:600">Models</div>'
-        + '<div style="font-size:0.8125rem;color:var(--muted);margin-top:0.15rem">Local runtime, routing, comparison, providers, and the model catalog.</div></div>'
+      // The shell header breadcrumb already says MODELS, so the page does not repeat a
+      // large in-content title (it would render "MODELS" twice). It opens with a single
+      // dismissible info strip + the live sidecar status row, per the Models hero.
+      var header = '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:1.25rem;flex-wrap:wrap">'
+        + '<div style="display:flex;align-items:center;gap:11px;font-size:0.82rem;color:var(--muted);flex:1;min-width:240px"><span style="width:18px;height:18px;border-radius:50%;border:1.4px solid var(--accent);color:var(--accent);display:flex;align-items:center;justify-content:center;font-size:0.7rem;flex-shrink:0">i</span>Local runtime, routing, measured comparison, providers, and the live model catalog: all model management, in one place.</div>'
         + (d && d.sidecar ? '<div style="display:flex;align-items:center;gap:1rem;font-family:var(--font-headline);font-size:0.625rem;letter-spacing:0.1em;text-transform:uppercase;color:var(--muted)">'
             + '<span style="display:inline-flex;align-items:center;gap:0.4rem">' + dotFor(d.sidecar.chat) + 'Chat host</span>'
             + '<span style="display:inline-flex;align-items:center;gap:0.4rem">' + dotFor(d.sidecar.embedder) + 'Embedder</span></div>' : '')
@@ -7444,7 +7550,7 @@
             + '<span style="text-align:right">' + status + '</span></div>';
         }).join('');
         var table = '<div class="card" style="padding:0;overflow:hidden">' + headRow + rows + '</div>';
-        var info = '<div style="font-size:0.74rem;color:var(--muted);margin-top:12px;display:flex;align-items:center;gap:7px"><span style="color:var(--accent)">ℹ</span>Migrated from <b style="color:var(--text);font-weight:500">Settings → embedding provider</b>. Bigger tiers download GGUF weights into the bundled runtime; the active model binds the chat host.</div>';
+        var info = '<div style="font-size:0.74rem;color:var(--muted);margin-top:12px;display:flex;align-items:center;gap:7px"><span style="color:var(--accent)">ℹ</span>This tab shows local-runtime health and the curated chat-model tiers. Bigger tiers download GGUF weights into the bundled runtime; the active model binds the chat host on restart. Embedding provider/model config still lives in <b style="color:var(--text);font-weight:500">Settings</b> for now.</div>';
 
         body = hero + cards + table + info;
       }
@@ -10991,7 +11097,12 @@
         var isCmd = agent.role === 'orchestrator';
         var color = agent.color || 'var(--accent)';
         var displayName = agent.display_name || agent.name;
-        var stateColor = agent.state === 'Running' ? '#22c55e' : (agent.state === 'Error' ? '#ef4444' : (agent.state === 'Disabled' ? '#9baad6' : '#eab308'));
+        // State carries a glyph + label via the shared status primitive, never color
+        // alone (§12/§15 A6), matching the roster card grid in _renderRosterTab.
+        // Running->success ✓, Error->error ×, everything else (idle / disabled /
+        // unknown) is the neutral ○ — yellow/--warning means caution, not idle.
+        var stateKind = agent.state === 'Running' ? 'success' : (agent.state === 'Error' ? 'error' : 'neutral');
+        var stateLabel = agent.state === 'Running' ? 'running' : (agent.state === 'Error' ? 'error' : (agent.state === 'Disabled' ? 'disabled' : 'idle'));
         var roleLabel = isCmd ? 'ORCHESTRATOR' : (agent.role === 'model-proxy' ? 'MODEL PROXY' : 'SUBAGENT');
         var orchestratorOrder = [];
         var orchestratorOrderState = [];
@@ -11169,7 +11280,7 @@
           + '<div style="background:linear-gradient(135deg,' + color + '22,' + color + '08);padding:1.5rem;border-bottom:1px solid var(--border);position:relative">'
           + '<button id="roster-modal-close" style="position:absolute;top:12px;right:12px;background:none;border:none;color:var(--muted);cursor:pointer;font-size:1.2rem">\u2715</button>'
           + '<div style="display:flex;align-items:center;gap:0.5rem;margin-bottom:0.25rem">'
-          + '<span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:' + stateColor + '"></span>'
+          + '<span style="font-size:0.5625rem">' + statusBadgeHTML(stateKind, stateLabel) + '</span>'
           + '<span style="font-size:0.65rem;font-weight:600;letter-spacing:0.05em;color:' + color + '">' + roleLabel + '</span>'
           + '</div>'
           + '<div style="font-size:1.5rem;font-weight:800;color:var(--text);margin-bottom:0.25rem">' + esc(displayName) + '</div>'
@@ -11793,6 +11904,11 @@
       return;
     }
     if (e.target.closest('#concierge-open')) { App._openConcierge(); return; }
+    if (e.target.closest('#catalog-fits-toggle')) {
+      App._catalogFitsOnly = !App._catalogFitsOnly;
+      App.navigate('models');
+      return;
+    }
     var catalogSearchBtn = e.target.closest('#catalog-search-btn');
     if (catalogSearchBtn) {
       var cq = document.getElementById('catalog-search-q');
@@ -11823,6 +11939,29 @@
           toast('Install failed: ' + ((err && err.message) || err), 'error');
           installBtn.disabled = false;
         });
+      });
+      return;
+    }
+    var exerciseAllBtn = e.target.closest('#models-exercise-all');
+    if (exerciseAllBtn) {
+      // The backend exercise control is per-model (there is no all-models control), so
+      // the global "Run exercise" fires the per-model exercise for each routing-chain
+      // model. Each runs in the background; grades update independently as they finish.
+      var allModels = App._modelsRoutingChain().filter(function(n) { return !!n; });
+      if (allModels.length === 0) { toast('No routing-chain models to exercise'); return; }
+      requestDashboardConfirmation(
+        'Exercise all ' + allModels.length + ' routing-chain model(s) through the real pipeline?\n\nThis is host-disruptive and incurs real inference cost for each model — quiesce other heavy work first. Each runs in the background; grades update as they finish.',
+        { title: 'Run exercise (all models)', confirmLabel: 'Run exercise' }
+      ).then(function(ok) {
+        if (!ok) return;
+        exerciseAllBtn.disabled = true;
+        var started = 0;
+        allModels.forEach(function(mName) {
+          App._wsControlRequest('models.comparison.run_exercise', { model: mName }, 30000).then(function() {
+            started++;
+          }).catch(function() {});
+        });
+        toast('Exercise started for ' + allModels.length + ' model(s) — grades update as they finish', 'success');
       });
       return;
     }
