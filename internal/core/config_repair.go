@@ -208,6 +208,32 @@ func ApplyConfigRepairs(path string, confirmed bool) (applied []ConfigRepair, ba
 	return repairs, backupPath, nil
 }
 
+// SetConfigSkillsDirectory comment-preservingly rewrites [skills].directory at
+// path to value, backing up the original and validating the result (restoring on
+// failure, like every config repair). An empty value clears the override so the
+// loader falls back to the canonical instance skills directory. Used by the
+// mechanic's skills-dir alignment repair, which must not strip the operator's
+// config comments the way a struct-marshal rewrite would.
+func SetConfigSkillsDirectory(path, value string) (backupPath string, err error) {
+	path = selectedConfigPath(path)
+	backupPath, err = BackupConfigFile(path, configRepairBackupMaxCount, configRepairBackupMaxAgeDays)
+	if err != nil {
+		return "", fmt.Errorf("backup config before skills-dir repair: %w", err)
+	}
+	edit := func(lines []string) ([]string, error) {
+		return setScalarValue(lines, "skills", "directory", quoteTOML(value))
+	}
+	if err := surgicalRewriteConfig(path, backupPath, edit); err != nil {
+		return backupPath, err
+	}
+	log.Warn().
+		Str("path", path).
+		Str("skills_directory", value).
+		Str("backup", backupPath).
+		Msg("config: surgically rewrote [skills].directory (comments preserved)")
+	return backupPath, nil
+}
+
 // quoteTOML renders a string as a TOML double-quoted scalar. The repaired
 // authority/ceiling values are simple identifiers (no quotes/backslashes), so a
 // plain double-quote wrap is exact; %q would also escape correctly if they ever

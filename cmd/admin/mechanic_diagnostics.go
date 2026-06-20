@@ -168,6 +168,11 @@ func runMechanicRepairPhase(ctx context.Context, store *db.Store, cfg core.Confi
 		}
 	}
 
+	if !jsonOut {
+		printMechanicSection("Skills directory alignment")
+	}
+	resolveSkillsAlignment(cfg, report, jsonOut)
+
 	toolchainActions := repairToolchainHelpers(ctx, !jsonOut && isInteractiveStdin())
 	report["toolchain_helpers"] = toolchainActions
 	if !jsonOut {
