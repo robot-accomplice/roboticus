@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"roboticus/cmd/internal/cmdutil"
 	"roboticus/cmd/updatecmd"
+	"strings"
 
 	"roboticus/internal/core"
 	"roboticus/internal/db"
@@ -117,21 +118,41 @@ func runMechanicRepairPhase(ctx context.Context, store *db.Store, cfg core.Confi
 		printMechanicSection("Integrity recheck")
 	}
 	if localRepair != nil {
-		report["integrity_recheck"] = map[string]string{"status": localRepair.IntegrityRecheck}
+		// fail loud: classify on the disambiguated recheck health, not a hardcoded
+		// "healthy". A real fts5/integrity failure must render red; a transient live
+		// FTS/WAL read race (already verified clean against a snapshot) renders green
+		// with a note instead of a scary checksum-mismatch line.
+		recheckStatus := "healthy"
+		if !localRepair.IntegrityRecheckHealthy {
+			recheckStatus = "failed"
+		}
+		detail := localRepair.IntegrityRecheck
+		if localRepair.IntegrityRecheckTransient {
+			detail = "ok (transient live FTS/WAL read race disambiguated against a clean snapshot)"
+		}
+		report["integrity_recheck"] = map[string]string{"status": recheckStatus, "detail": detail}
 		if !jsonOut {
-			printMechanicAction(mechanicRepairAction{Name: "database_integrity", Status: "healthy", Detail: localRepair.IntegrityRecheck})
+			printMechanicAction(mechanicRepairAction{Name: "database_integrity", Status: recheckStatus, Detail: detail})
 		}
 	} else {
-		// No precomputed recheck: run PRAGMA integrity_check live (whole-DB
-		// scan), so it spins.
+		// No precomputed recheck: run the deep recheck live (whole-DB scan with the
+		// same transient-race disambiguation), so it spins.
 		mechanicStep(jsonOut, "database_integrity", func() mechanicRepairAction {
-			var result string
-			if err := store.QueryRowContext(ctx, `PRAGMA integrity_check`).Scan(&result); err != nil {
+			rep, err := store.DeepIntegrityRecheck(ctx)
+			if err != nil {
 				report["integrity_recheck"] = map[string]string{"status": "failed", "detail": err.Error()}
 				return mechanicRepairAction{Name: "database_integrity", Status: "failed", Detail: err.Error()}
 			}
-			report["integrity_recheck"] = map[string]string{"status": result}
-			return mechanicRepairAction{Name: "database_integrity", Status: "healthy", Detail: result}
+			status := "healthy"
+			if !rep.Healthy {
+				status = "failed"
+			}
+			detail := strings.Join(rep.Lines, "; ")
+			if rep.Transient {
+				detail = "ok (transient live FTS/WAL read race disambiguated against a clean snapshot)"
+			}
+			report["integrity_recheck"] = map[string]string{"status": status, "detail": detail}
+			return mechanicRepairAction{Name: "database_integrity", Status: status, Detail: detail}
 		})
 	}
 
