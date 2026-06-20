@@ -1374,7 +1374,7 @@
     var indent = depth > 0 ? 'margin-left:' + (depth * 8) + 'px;' : '';
     return '<table style="border-collapse:collapse;font-size:0.78rem;width:100%;' + indent + '">' + keys.map(function(k) {
       return '<tr style="border-bottom:1px solid var(--border-ghost)">'
-        + '<td style="padding:3px 10px 3px 0;color:var(--accent);font-family:var(--mono);white-space:nowrap;vertical-align:top;font-size:0.75rem">' + esc(k) + '</td>'
+        + '<td style="padding:3px 10px 3px 0;color:var(--accent);font-family:var(--font-mono);white-space:nowrap;vertical-align:top;font-size:0.75rem">' + esc(k) + '</td>'
         + '<td style="padding:3px 0;color:var(--text);word-break:break-word">' + formatMemValue(val[k], depth + 1) + '</td>'
         + '</tr>';
     }).join('') + '</table>';
@@ -2318,7 +2318,7 @@
       + rows.map(function(row) {
         return '<div style="padding:0.35rem 0.45rem;background:rgba(0,0,0,0.15);border:1px solid var(--border-ghost);border-radius:4px">'
           + '<div style="font-size:0.58rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em">' + esc(row[0]) + '</div>'
-          + '<div style="font-size:0.72rem;color:var(--text);font-family:var(--mono);margin-top:0.15rem">' + esc(row[1]) + '</div>'
+          + '<div style="font-size:0.72rem;color:var(--text);font-family:var(--font-mono);margin-top:0.15rem">' + esc(row[1]) + '</div>'
           + '</div>';
       }).join('')
       + '</div>';
@@ -3853,7 +3853,10 @@
       return String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' });
     });
     var cards = sortedSkills.map(function(s) {
-      var kindColor = s.kind === 'tool' ? 'var(--accent)' : s.kind === 'cognitive' ? 'var(--success)' : s.kind === 'multimodal' ? 'var(--warning)' : 'var(--muted)';
+      // Kind is a taxonomy descriptor, not a status — don't overload --success/--warning
+      // (a green "cognitive" reads "healthy", a yellow "multimodal" reads "caution").
+      // The kind text label already carries the signal; render it as neutral meta.
+      var kindColor = 'var(--muted)';
       var actions = '';
       var builtIn = !!s.built_in || String(s.kind || '').toLowerCase() === 'builtin';
       var kindLabel = builtIn ? 'builtin' : (s.kind || '');
@@ -3867,7 +3870,7 @@
       var usageCount = s.usage_count != null ? String(s.usage_count) : '—';
       var lastUsedLabel = formatTimestampLabel(s.last_used_at);
       var toggleHtml = builtIn
-        ? '<span class="badge" style="background:var(--success);color:#fff;font-size:0.7rem;padding:0.15rem 0.5rem;border-radius:0.25rem">ALWAYS ON</span>'
+        ? statusBadgeHTML('success', 'always on')
         : '<label class="' + toggleClass + '"><input type="checkbox" data-skill-toggle="' + esc(s.id || '') + '" data-skill-name="' + esc(s.name || '') + '"' + (s.enabled ? ' checked' : '') + '><span class="toggle-track"></span></label>';
       return '<div class="card skill-card" data-skill-open="' + esc(s.id || '') + '" data-skill-name="' + esc(s.name || '') + '">'
         + '<div class="skill-header"><div class="skill-info"><div class="card-title" style="color:' + kindColor + '">' + esc(kindLabel) + '</div><div class="card-value">' + esc(s.name || '') + '</div></div>' + toggleHtml + '</div>'
@@ -4727,7 +4730,7 @@
           if (sessionIds.length > 1 || (sessionIds.length === 1 && !sessionId)) {
             filterHtml = '<div style="margin-bottom:1rem;display:flex;align-items:center;gap:0.5rem">'
               + '<label style="font-size:0.8rem;color:var(--muted)">Session:</label>'
-              + '<select id="mem-session-select" style="flex:1;max-width:400px;padding:0.4rem;border:1px solid var(--border);border-radius:4px;background:var(--surface);color:var(--text);font-family:var(--mono);font-size:0.8rem">'
+              + '<select id="mem-session-select" style="flex:1;max-width:400px;padding:0.4rem;border:1px solid var(--border);border-radius:4px;background:var(--surface);color:var(--text);font-family:var(--font-mono);font-size:0.8rem">'
               + '<option value="">All sessions (' + sessionIds.length + ')</option>';
             sessionIds.forEach(function(sid) {
               var firstEntry = entries.find(function(e) { return e.session_id === sid; });
@@ -4847,7 +4850,7 @@
             var installedMark = isInstalled
               ? '<span class="badge success" style="font-size:0.62rem;padding:0.08rem 0.35rem">installed</span>'
               : '';
-            return '<label data-catalog-row="1" data-catalog-search="' + esc(searchText) + '" style="display:flex;align-items:flex-start;gap:0.6rem;padding:0.6rem 0.65rem;border:1px solid var(--border-soft);border-radius:6px;background:rgba(255,255,255,0.01)">'
+            return '<label data-catalog-row="1" data-catalog-search="' + esc(searchText) + '" style="display:flex;align-items:flex-start;gap:0.6rem;padding:0.6rem 0.65rem;border:1px solid var(--border-ghost);border-radius:6px;background:rgba(255,255,255,0.01)">'
               + '<input type="checkbox" class="cat-skill-check" value="' + esc(name) + '"' + (isInstalled ? ' checked' : '') + ' data-installed="' + (isInstalled ? '1' : '0') + '" data-content="' + esc(item.content || item.source_content || '') + '">'
               + '<div style="min-width:0;flex:1">'
               + '<div style="display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap">'
@@ -4927,11 +4930,11 @@
             var author = p.author || '';
             var installable = !!(p.source_url || p.source_path || p.content);
             var tierBadge = tier === 'official'
-              ? '<span class="badge success" style="font-size:0.62rem;padding:0.08rem 0.35rem">official</span>'
+              ? statusBadgeHTML('success', 'official')
               : tier === 'community'
-                ? '<span class="badge" style="font-size:0.62rem;padding:0.08rem 0.35rem;background:var(--accent);color:#fff">community</span>'
-                : '<span class="badge" style="font-size:0.62rem;padding:0.08rem 0.35rem">' + esc(tier) + '</span>';
-            return '<div style="display:flex;align-items:flex-start;gap:0.6rem;padding:0.6rem 0.65rem;border:1px solid var(--border-soft);border-radius:6px;background:rgba(255,255,255,0.01)">'
+                ? statusBadgeHTML('neutral', 'community')
+                : statusBadgeHTML('neutral', tier);
+            return '<div style="display:flex;align-items:flex-start;gap:0.6rem;padding:0.6rem 0.65rem;border:1px solid var(--border-ghost);border-radius:6px;background:rgba(255,255,255,0.01)">'
               + '<div style="min-width:0;flex:1">'
               + '<div style="display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap">'
               + '<span style="font-family:var(--font-mono);font-size:0.82rem;color:var(--text)">' + esc(name) + '</span>'
@@ -4985,9 +4988,9 @@
               ? '<span class="badge success" style="font-size:0.62rem;padding:0.08rem 0.35rem">installed</span>'
               : '';
             var sourceBadge = source === 'builtin'
-              ? '<span class="badge" style="font-size:0.62rem;padding:0.08rem 0.35rem">builtin</span>'
+              ? '<span class="badge neutral" style="font-size:0.62rem;padding:0.08rem 0.35rem">builtin</span>'
               : source === 'catalog'
-                ? '<span class="badge" style="font-size:0.62rem;padding:0.08rem 0.35rem;background:var(--accent-dim);color:var(--text)">catalog</span>'
+                ? '<span class="badge neutral" style="font-size:0.62rem;padding:0.08rem 0.35rem;background:var(--accent-dim);color:var(--text)">catalog</span>'
                 : '';
             var vars = th.variables || {};
             var textures = th.textures || {};
@@ -5122,8 +5125,8 @@
             var tier = a.tier || '';
             var tierBadge = tier === 'official'
               ? '<span class="badge success" style="font-size:0.62rem;padding:0.08rem 0.35rem">official</span>'
-              : '<span class="badge" style="font-size:0.62rem;padding:0.08rem 0.35rem">' + esc(tier) + '</span>';
-            return '<div style="display:flex;align-items:flex-start;gap:0.6rem;padding:0.6rem 0.65rem;border:1px solid var(--border-soft);border-radius:6px;background:rgba(255,255,255,0.01)">'
+              : '<span class="badge neutral" style="font-size:0.62rem;padding:0.08rem 0.35rem">' + esc(tier) + '</span>';
+            return '<div style="display:flex;align-items:flex-start;gap:0.6rem;padding:0.6rem 0.65rem;border:1px solid var(--border-ghost);border-radius:6px;background:rgba(255,255,255,0.01)">'
               + '<div style="min-width:0;flex:1">'
               + '<div style="display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap">'
               + '<span style="font-family:var(--font-mono);font-size:0.82rem;color:var(--text)">' + esc(name) + '</span>'
@@ -6298,7 +6301,7 @@
           }).join('');
           var turnRow = '<div style="margin-bottom:1rem;display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap">'
             + '<label style="font-size:0.8125rem;color:var(--muted)">Turn:</label>'
-            + '<select id="flight-turn-select" style="font-size:0.8125rem;padding:0.3rem 0.6rem;border:1px solid var(--border);border-radius:4px;background:var(--surface);color:var(--text);max-width:28rem;font-family:var(--mono)">'
+            + '<select id="flight-turn-select" style="font-size:0.8125rem;padding:0.3rem 0.6rem;border:1px solid var(--border);border-radius:4px;background:var(--surface);color:var(--text);max-width:28rem;font-family:var(--font-mono)">'
             + '<option value="">-- select turn --</option>'
             + turnOpts
             + '</select>'
@@ -7344,7 +7347,7 @@
           var amtStr = (typeof t.amount === 'number' ? t.amount.toFixed(2) : t.amount) + ' ' + (t.currency || '');
           var dateStr = t.created_at || '';
           if (dateStr.length > 19) dateStr = dateStr.substring(0, 19).replace('T', ' ');
-          return '<tr><td>' + esc(label) + '</td><td style="font-family:var(--mono)">' + esc(amtStr) + '</td><td>' + esc(t.counterparty || '') + '</td><td style="color:var(--muted)">' + esc(dateStr) + '</td></tr>';
+          return '<tr><td>' + esc(label) + '</td><td style="font-family:var(--font-mono)">' + esc(amtStr) + '</td><td>' + esc(t.counterparty || '') + '</td><td style="color:var(--muted)">' + esc(dateStr) + '</td></tr>';
         }).join('');
 
         // Network & address card
@@ -7686,8 +7689,12 @@
         var grid = roster.map(function(agent) {
           var isCmd = agent.role === 'orchestrator';
           var borderColor = agent.color || 'var(--accent)';
-          var stateColor = agent.state === 'Running' ? '#22c55e' : (agent.state === 'Error' ? '#ef4444' : (agent.state === 'Disabled' ? '#9baad6' : '#eab308'));
-          var stateDot = '<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:' + stateColor + ';margin-right:6px"></span>';
+          // State carries a glyph + label via the shared status primitive, never color
+          // alone (§12/§15 A6). Running->success, Error->error, everything else (idle /
+          // disabled / unknown) is the neutral ○ — yellow/--warning means caution, not idle.
+          var stateKind = agent.state === 'Running' ? 'success' : (agent.state === 'Error' ? 'error' : 'neutral');
+          var stateLabel = agent.state === 'Running' ? 'running' : (agent.state === 'Error' ? 'error' : (agent.state === 'Disabled' ? 'disabled' : 'idle'));
+          var stateBadge = statusBadgeHTML(stateKind, stateLabel);
           var displayName = agent.display_name || agent.name;
           var model = agent.model || '—';
           var modelShort = model.length > 28 ? model.substring(model.lastIndexOf('/') + 1) : model;
@@ -7695,18 +7702,20 @@
           var lastUsedLabel = formatTimestampLabel(agent.last_used_at);
 
           var roleLabel = isCmd ? 'ORCHESTRATOR' : 'SUBAGENT';
-          var roleBg = isCmd ? 'rgba(234,179,8,0.15)' : 'rgba(193,128,255,0.15)';
-          var roleColor = isCmd ? '#eab308' : borderColor;
+          var roleBg = isCmd ? 'rgba(234,179,8,0.15)' : 'var(--accent-dim)';
+          var roleColor = isCmd ? 'var(--warning)' : borderColor;
+          // Disabled is conveyed by an explicit neutral badge, not by dimming alone (§15 A6).
+          var disabledBadge = !agent.enabled ? statusBadgeHTML('neutral', 'disabled') : '';
 
           var card = '<div class="card roster-card" data-roster-id="' + esc(agent.name || agent.id) + '" style="cursor:pointer;border-left:3px solid ' + borderColor + ';padding:1rem;transition:transform 0.15s,box-shadow 0.15s' + (!agent.enabled ? ';opacity:0.5' : '') + '">'
             + '<div style="display:flex;align-items:flex-start;justify-content:space-between;gap:0.75rem;margin-bottom:0.5rem">'
             + '<div style="display:flex;align-items:flex-start;gap:0.5rem;flex:1;min-width:0">'
-            + stateDot
             + '<span style="font-weight:700;font-size:1rem;line-height:1.2;color:var(--text);display:block;min-width:0;overflow-wrap:anywhere;word-break:break-word">' + esc(displayName) + '</span>'
             + '</div>'
-            + '<span style="font-size:0.65rem;font-weight:600;letter-spacing:0.05em;padding:2px 8px;border-radius:3px;background:' + roleBg + ';color:' + roleColor + ';flex:0 0 auto;white-space:nowrap;align-self:flex-start">' + roleLabel + '</span>'
+            + '<span style="font-size:0.75rem;font-weight:600;letter-spacing:0.05em;padding:2px 8px;border-radius:3px;background:' + roleBg + ';color:' + roleColor + ';flex:0 0 auto;white-space:nowrap;align-self:flex-start">' + roleLabel + '</span>'
             + '</div>'
-            + '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.4rem;font-family:var(--mono)">' + esc(modelShort) + '</div>'
+            + '<div style="display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap;margin-bottom:0.5rem">' + stateBadge + disabledBadge + '</div>'
+            + '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.4rem;font-family:var(--font-mono)">' + esc(modelShort) + '</div>'
             + '<div style="display:flex;gap:1rem;font-size:0.75rem;color:var(--muted);flex-wrap:wrap">'
             + (function() {
                 var sk = agent.skills || [];
@@ -7714,9 +7723,9 @@
                 var maxShow = 3;
                 var shown = sk.slice(0, maxShow).map(function(s) {
                   var name = typeof s === 'string' ? s : (s.name || String(s));
-                  return '<span class="badge muted" style="font-size:0.6rem">' + esc(name) + '</span>';
+                  return '<span class="badge muted" style="font-size:0.75rem">' + esc(name) + '</span>';
                 }).join(' ');
-                var overflow = sk.length > maxShow ? ' <span style="font-size:0.6rem;color:var(--muted)">+' + (sk.length - maxShow) + '</span>' : '';
+                var overflow = sk.length > maxShow ? ' <span style="font-size:0.75rem;color:var(--muted)">+' + (sk.length - maxShow) + '</span>' : '';
                 return shown + overflow;
               })()
             + '<span>' + sessionCount + ' sessions</span>'
@@ -7729,16 +7738,16 @@
                   var vAttrs = [v.formality, v.proactiveness, v.verbosity, v.humor, v.domain].filter(Boolean);
                   extras += '<div style="display:flex;flex-wrap:wrap;gap:3px;margin-top:0.4rem">';
                   vAttrs.forEach(function(va) {
-                    extras += '<span style="font-size:0.5625rem;padding:1px 5px;border-radius:3px;background:rgba(139,92,246,0.12);color:#a78bfa;font-family:var(--font-mono)">' + esc(va) + '</span>';
+                    extras += '<span style="font-size:0.75rem;padding:1px 5px;border-radius:3px;background:var(--accent-dim);color:var(--accent);font-family:var(--font-mono)">' + esc(va) + '</span>';
                   });
                   extras += '</div>';
                 }
                 var badges = [];
-                if (agent.missions && agent.missions.length) badges.push('<span style="font-size:0.625rem;color:var(--muted)">' + agent.missions.length + ' mission' + (agent.missions.length > 1 ? 's' : '') + '</span>');
-                if (agent.firmware_rules && agent.firmware_rules.length) badges.push('<span style="font-size:0.625rem;color:var(--muted)">' + agent.firmware_rules.length + ' rule' + (agent.firmware_rules.length > 1 ? 's' : '') + '</span>');
+                if (agent.missions && agent.missions.length) badges.push('<span style="font-size:0.75rem;color:var(--muted)">' + agent.missions.length + ' mission' + (agent.missions.length > 1 ? 's' : '') + '</span>');
+                if (agent.firmware_rules && agent.firmware_rules.length) badges.push('<span style="font-size:0.75rem;color:var(--muted)">' + agent.firmware_rules.length + ' rule' + (agent.firmware_rules.length > 1 ? 's' : '') + '</span>');
                 var st = agent.stats;
-                if (st && st.total_skills != null) badges.push('<span style="font-size:0.625rem;color:var(--muted)">' + (st.enabled_skills || 0) + '/' + st.total_skills + ' skills</span>');
-                if (st && st.subordinate_count) badges.push('<span style="font-size:0.625rem;color:var(--muted)">' + st.subordinate_count + ' subs</span>');
+                if (st && st.total_skills != null) badges.push('<span style="font-size:0.75rem;color:var(--muted)">' + (st.enabled_skills || 0) + '/' + st.total_skills + ' skills</span>');
+                if (st && st.subordinate_count) badges.push('<span style="font-size:0.75rem;color:var(--muted)">' + st.subordinate_count + ' subs</span>');
                 if (badges.length) extras += '<div style="display:flex;gap:0.5rem;margin-top:0.3rem;flex-wrap:wrap">' + badges.join('') + '</div>';
                 return extras;
               })()
@@ -7748,10 +7757,18 @@
 
         var cmdCount = roster.filter(function(a) { return a.role === 'orchestrator'; }).length;
         var specCount = roster.filter(function(a) { return a.role === 'subagent'; }).length;
-        var header = '<div style="display:flex;align-items:baseline;gap:1rem;margin-bottom:1rem;flex-wrap:wrap">'
+        var header = '<div style="display:flex;align-items:baseline;gap:1rem;margin-bottom:0.5rem;flex-wrap:wrap">'
           + '<span style="font-size:0.8125rem;color:var(--muted)">' + roster.length + ' taskable agents</span>'
-          + '<span class="badge">' + cmdCount + ' orchestrator</span>'
-          + '<span class="badge">' + specCount + ' subagents</span>'
+          + statusBadgeHTML('neutral', cmdCount + ' orchestrator')
+          + statusBadgeHTML('neutral', specCount + ' subagents')
+          + '</div>'
+          // State legend so the per-card status glyphs are self-evident (§15 A6).
+          + '<div style="display:flex;align-items:center;gap:0.75rem;margin-bottom:1rem;flex-wrap:wrap;font-size:0.75rem;color:var(--muted)">'
+          + '<span style="color:var(--outline)">state:</span>'
+          + statusBadgeHTML('success', 'running')
+          + statusBadgeHTML('neutral', 'idle')
+          + statusBadgeHTML('error', 'error')
+          + statusBadgeHTML('neutral', 'disabled')
           + '</div>';
 
         return header
@@ -7827,16 +7844,16 @@
           var fixedSkillCount = skills.length;
           var lastUsedLabel = formatTimestampLabel(a.last_used_at);
           var statusBadge = a.enabled
-            ? '<span class="badge success">enabled</span>'
-            : '<span class="badge" style="background:var(--surface);color:var(--muted)">disabled</span>';
-          var roleBadge = '<span class="badge" style="background:rgba(193,128,255,0.15);color:#818cf8;margin-left:0.25rem">' + esc(a.role) + '</span>';
+            ? statusBadgeHTML('success', 'enabled')
+            : statusBadgeHTML('neutral', 'disabled');
+          var roleBadge = '<span class="badge" style="background:var(--accent-dim);color:var(--accent);margin-left:0.25rem">' + esc(a.role) + '</span>';
           c += '<div class="card" style="margin-bottom:0.75rem;opacity:' + (a.enabled ? '1' : '0.6') + '">';
           c += '<div style="display:flex;align-items:center;justify-content:space-between">';
           c += '<div style="display:flex;align-items:center;gap:0.5rem">';
           c += robotAvatar(22);
           c += '<div>';
           c += '<div style="font-weight:600;color:var(--text)">' + esc(a.display_name || a.name) + '</div>';
-          c += '<div style="font-size:0.6875rem;color:var(--muted);font-family:var(--font-mono)">' + esc(a.name) + '</div>';
+          c += '<div style="font-size:0.75rem;color:var(--muted);font-family:var(--font-mono)">' + esc(a.name) + '</div>';
           c += '</div>';
           c += '</div>';
           c += '<div style="display:flex;align-items:center;gap:0.5rem">' + statusBadge + roleBadge + '</div>';
@@ -7863,7 +7880,7 @@
             c += '<div style="display:flex;flex-wrap:wrap;gap:3px">';
             skills.forEach(function(s) {
               var name = typeof s === 'string' ? s : (s.name || String(s));
-              c += '<span class="badge muted" style="font-size:0.6rem">' + esc(name) + '</span>';
+              c += '<span class="badge muted" style="font-size:0.75rem">' + esc(name) + '</span>';
             });
             c += '</div>';
           }
@@ -8166,7 +8183,7 @@
               var candidates = modelSel.candidates || [];
               detailHtml += '<details class="ctx-section" open><summary>Model Selection Forensics</summary>';
               detailHtml += '<div style="font-size:0.75rem;color:var(--muted);margin:0.35rem 0 0.5rem">'
-                + 'Selected <span style="color:var(--text);font-family:var(--mono)">' + esc(modelSel.selected_model || '—') + '</span>'
+                + 'Selected <span style="color:var(--text);font-family:var(--font-mono)">' + esc(modelSel.selected_model || '—') + '</span>'
                 + ' via <span class="badge muted" style="font-size:0.6rem">' + esc(modelSel.strategy || 'unknown') + '</span>'
                 + (modelSel.complexity ? ' · complexity ' + esc(modelSel.complexity) : '')
                 + '</div>';
@@ -11012,9 +11029,9 @@
           + '<span style="font-size:0.65rem;font-weight:600;letter-spacing:0.05em;color:' + color + '">' + roleLabel + '</span>'
           + '</div>'
           + '<div style="font-size:1.5rem;font-weight:800;color:var(--text);margin-bottom:0.25rem">' + esc(displayName) + '</div>'
-          + '<div style="font-family:var(--mono);font-size:0.75rem;color:var(--muted)">' + esc(agent.name || '') + '</div>'
+          + '<div style="font-family:var(--font-mono);font-size:0.75rem;color:var(--muted)">' + esc(agent.name || '') + '</div>'
           + '<div id="roster-model-display" style="display:flex;align-items:center;gap:0.5rem;margin-top:0.5rem">'
-          + '<span style="font-family:var(--mono);font-size:0.75rem;color:' + color + '">' + esc(agent.model || '—') + '</span>'
+          + '<span style="font-family:var(--font-mono);font-size:0.75rem;color:' + color + '">' + esc(agent.model || '—') + '</span>'
           + '<button id="roster-change-model-btn" style="font-size:0.6rem;padding:1px 6px;border-radius:3px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.15);color:var(--muted);cursor:pointer" title="Change model">change</button>'
           + (!isCmd ? '<button id="roster-edit-subagent-btn" style="font-size:0.6rem;padding:1px 6px;border-radius:3px;background:rgba(255,255,255,0.08);border:1px solid rgba(255,255,255,0.15);color:var(--muted);cursor:pointer" title="Edit agent">edit</button>' : '')
           + '</div>'
@@ -11032,12 +11049,12 @@
               return '<div style="font-size:0.6875rem;color:var(--muted);margin-bottom:0.375rem">Model order (top = primary, next = fallback sequence)</div>'
                 + '<div class="model-order-list" id="roster-model-order-list">' + renderOrchestratorOrderRows(orchestratorOrderState) + '</div>'
                 + '<div style="display:flex;gap:0.4rem;align-items:center;margin-top:6px">'
-                + '<select id="roster-model-select" style="flex:1;font-size:0.75rem;font-family:var(--mono);padding:4px 6px;border-radius:4px;background:var(--surface);color:var(--text);border:1px solid var(--border)">'
+                + '<select id="roster-model-select" style="flex:1;font-size:0.75rem;font-family:var(--font-mono);padding:4px 6px;border-radius:4px;background:var(--surface);color:var(--text);border:1px solid var(--border)">'
                 + '<option value="">-- quick add known model --</option>' + opts + '</select>'
                 + '<button id="roster-model-order-add" class="btn secondary roster-model-add-btn" style="font-size:0.7rem;padding:3px 8px">Add</button>'
                 + '</div>'
                 + '<div style="display:flex;gap:0.4rem;align-items:center;margin-top:4px">'
-                + '<input id="roster-model-custom" type="text" placeholder="or type provider/model and click Add" style="flex:1;font-size:0.75rem;font-family:var(--mono);padding:4px 6px;border-radius:4px;background:var(--surface);color:var(--text);border:1px solid var(--border)">'
+                + '<input id="roster-model-custom" type="text" placeholder="or type provider/model and click Add" style="flex:1;font-size:0.75rem;font-family:var(--font-mono);padding:4px 6px;border-radius:4px;background:var(--surface);color:var(--text);border:1px solid var(--border)">'
                 + '<button class="btn secondary roster-model-add-btn" style="font-size:0.7rem;padding:3px 8px">Add</button>'
                 + '</div>'
                 + '<div style="display:flex;gap:0.4rem;margin-top:6px">'
@@ -11057,11 +11074,11 @@
               return '<option value="' + esc(entry.value) + '"' + sel + '>' + esc(entry.label) + '</option>';
             }).join('');
             return '<div style="display:flex;gap:0.4rem;align-items:center">'
-              + '<select id="roster-model-select" style="flex:1;font-size:0.75rem;font-family:var(--mono);padding:4px 6px;border-radius:4px;background:var(--surface);color:var(--text);border:1px solid var(--border)">'
+              + '<select id="roster-model-select" style="flex:1;font-size:0.75rem;font-family:var(--font-mono);padding:4px 6px;border-radius:4px;background:var(--surface);color:var(--text);border:1px solid var(--border)">'
               + '<option value="">-- select model --</option>' + singleOpts + '</select>'
               + '</div>'
               + '<div style="display:flex;gap:0.4rem;align-items:center;margin-top:4px">'
-              + '<input id="roster-model-custom" type="text" placeholder="or type provider/model" style="flex:1;font-size:0.75rem;font-family:var(--mono);padding:4px 6px;border-radius:4px;background:var(--surface);color:var(--text);border:1px solid var(--border)">'
+              + '<input id="roster-model-custom" type="text" placeholder="or type provider/model" style="flex:1;font-size:0.75rem;font-family:var(--font-mono);padding:4px 6px;border-radius:4px;background:var(--surface);color:var(--text);border:1px solid var(--border)">'
               + '</div>'
               + '<div style="display:flex;gap:0.4rem;margin-top:6px">'
               + '<button id="roster-model-save" class="btn" style="font-size:0.7rem;padding:3px 10px">Apply</button>'
