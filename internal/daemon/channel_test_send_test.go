@@ -61,15 +61,23 @@ func TestChannelTestSender_SendsThroughAdapter(t *testing.T) {
 	router.Register(adapter)
 
 	sender := &channelTestSender{router: router, cfg: &cfg}
-	recipient, err := sender.SendTestMessage(context.Background(), "telegram")
+	recipient, token, err := sender.SendTestMessage(context.Background(), "telegram")
 	if err != nil {
 		t.Fatalf("send: %v", err)
 	}
 	if recipient != "42" {
 		t.Errorf("recipient = %q, want 42", recipient)
 	}
-	if !adapter.sent || adapter.last.RecipientID != "42" || adapter.last.Content != testMessageContent {
+	if token == "" {
+		t.Error("expected a correlation token")
+	}
+	if !adapter.sent || adapter.last.RecipientID != "42" || adapter.last.Content != testMessageBody(token) {
 		t.Fatalf("adapter did not receive the test message correctly: %+v", adapter.last)
+	}
+	// The async test must register an awaiting pending test for later correlation.
+	pt, ok := router.PendingTests().Snapshot()["telegram"]
+	if !ok || pt.Status != channel.TestAwaiting || pt.Token != token {
+		t.Fatalf("expected an awaiting pending test for telegram with token %q, got %+v (ok=%v)", token, pt, ok)
 	}
 }
 
@@ -77,7 +85,7 @@ func TestChannelTestSender_NoAdapterRunning(t *testing.T) {
 	cfg := core.DefaultConfig()
 	cfg.Channels.Telegram = &core.TelegramConfig{Enabled: true, AllowedChatIDs: []int64{42}}
 	sender := &channelTestSender{router: channel.NewRouter(nil), cfg: &cfg}
-	if _, err := sender.SendTestMessage(context.Background(), "telegram"); err == nil {
+	if _, _, err := sender.SendTestMessage(context.Background(), "telegram"); err == nil {
 		t.Error("expected an error when no adapter is registered")
 	}
 }

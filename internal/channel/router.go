@@ -52,18 +52,25 @@ type channelEntry struct {
 
 // Router dispatches messages to/from channel adapters.
 type Router struct {
-	mu       sync.Mutex
-	channels map[string]*channelEntry
-	queue    *DeliveryQueue
+	mu           sync.Mutex
+	channels     map[string]*channelEntry
+	queue        *DeliveryQueue
+	pendingTests *PendingTestRegistry
 }
 
 // NewRouter creates a channel router with a delivery queue.
 func NewRouter(queue *DeliveryQueue) *Router {
 	return &Router{
-		channels: make(map[string]*channelEntry),
-		queue:    queue,
+		channels:     make(map[string]*channelEntry),
+		queue:        queue,
+		pendingTests: NewPendingTestRegistry(),
 	}
 }
+
+// PendingTests returns the registry of in-flight round-trip channel tests so the
+// async "Test" button (sender), the dashboard (status/cancel), and the inbound
+// poll loop (correlation) share one concurrency-safe source of truth.
+func (r *Router) PendingTests() *PendingTestRegistry { return r.pendingTests }
 
 // Register adds a channel adapter.
 func (r *Router) Register(adapter Adapter) {
@@ -116,9 +123,17 @@ func (r *Router) PollAll(ctx context.Context) []InboundMessage {
 			r.mu.Unlock()
 
 			msg.Platform = name
+			// Observational correlation: if this inbound matches an awaiting
+			// round-trip test, mark the test confirmed. This never consumes or
+			// alters the message — it still flows to the pipeline below — so a
+			// real user message is never swallowed by the test machinery.
+			r.pendingTests.Correlate(*msg)
 			messages = append(messages, *msg)
 		}
 	}
+	// Resolve tests the operator never replied to so they don't sit "awaiting"
+	// forever; the dashboard reads the resulting status from the channels snapshot.
+	r.pendingTests.ExpireStale()
 	return messages
 }
 

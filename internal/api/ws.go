@@ -269,6 +269,7 @@ const (
 	controlProviderKeyDelete     = "provider.key.delete"
 	controlWalletKeyImport       = "wallet.key.import"
 	controlChannelTest           = "channel.test"
+	controlChannelTestCancel     = "channel.test.cancel"
 	controlDeadLetterReplay      = "dead_letter.replay"
 	controlMCPCatalogList        = "mcp.catalog.list"
 	controlMCPServerTest         = "mcp.server.test"

@@ -10,13 +10,20 @@ import (
 
 type fakeSender struct {
 	recipient string
+	token     string
 	err       error
 	called    bool
+	cancelled string
 }
 
-func (f *fakeSender) SendTestMessage(_ context.Context, _ string) (string, error) {
+func (f *fakeSender) SendTestMessage(_ context.Context, _ string) (string, string, error) {
 	f.called = true
-	return f.recipient, f.err
+	return f.recipient, f.token, f.err
+}
+
+func (f *fakeSender) CancelTest(platform string) bool {
+	f.cancelled = platform
+	return true
 }
 
 func enabledTelegramCfg() *core.Config {
@@ -25,10 +32,12 @@ func enabledTelegramCfg() *core.Config {
 	return &cfg
 }
 
-// TestTestChannelLive_SendsWhenEnabled proves the Test button does a real send: an
-// enabled channel + a live sender yields Sent=true and the targeted recipient.
+// TestTestChannelLive_SendsWhenEnabled proves the Test button does a real ASYNC
+// send: an enabled channel + a live sender yields Sent=true, the targeted
+// recipient, and Awaiting=true with the correlation token surfaced so the
+// dashboard can show "waiting for your reply" instead of blocking.
 func TestTestChannelLive_SendsWhenEnabled(t *testing.T) {
-	sender := &fakeSender{recipient: "123"}
+	sender := &fakeSender{recipient: "123", token: "abcd1234"}
 	probe, err := TestChannelLive(context.Background(), enabledTelegramCfg(), sender, "telegram")
 	if err != nil {
 		t.Fatal(err)
@@ -38,6 +47,9 @@ func TestTestChannelLive_SendsWhenEnabled(t *testing.T) {
 	}
 	if !probe.Sent || probe.Recipient != "123" {
 		t.Fatalf("expected Sent=true recipient=123, got %+v", probe)
+	}
+	if !probe.Awaiting || probe.Token != "abcd1234" {
+		t.Fatalf("expected Awaiting=true token=abcd1234, got %+v", probe)
 	}
 }
 

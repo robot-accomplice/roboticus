@@ -7,6 +7,7 @@ import (
 	"roboticus/internal/agentstate"
 	"roboticus/internal/api/routes"
 	"roboticus/internal/catalogstate"
+	"roboticus/internal/channel"
 	"roboticus/internal/channelstate"
 	"roboticus/internal/configstate"
 	"roboticus/internal/core"
@@ -180,20 +181,44 @@ func buildConfigSnapshot(state *AppState) TopicSnapshotFunc {
 // buildChannelsSnapshot returns the snapshot generator for the channels topic.
 func buildChannelsSnapshot(state *AppState) TopicSnapshotFunc {
 	return func() any {
+		pending := channelPendingTests(state)
 		deadLetters, err := channelstate.ReadDeadLetters(context.Background(), state.Store, 50)
 		if err != nil {
 			return map[string]any{
-				"channels":     channelstate.Channels(state.Config, state.Keystore),
-				"dead_letters": []any{},
-				"error":        err.Error(),
+				"channels":      channelstate.Channels(state.Config, state.Keystore),
+				"dead_letters":  []any{},
+				"pending_tests": pending,
+				"error":         err.Error(),
 			}
 		}
 		return map[string]any{
-			"channels":     channelstate.Channels(state.Config, state.Keystore),
-			"dead_letters": deadLetters.Entries,
-			"count":        deadLetters.Count,
+			"channels":      channelstate.Channels(state.Config, state.Keystore),
+			"dead_letters":  deadLetters.Entries,
+			"count":         deadLetters.Count,
+			"pending_tests": pending,
 		}
 	}
+}
+
+// channelPendingTests returns the live round-trip channel test state keyed by
+// platform, so the dashboard can render the "waiting for your reply" annotation,
+// the Cancel button, and the eventual confirmed/timeout/cancelled result. It is
+// empty (not nil) when no tests exist or the live tester is unavailable, so the
+// frontend can read it uniformly.
+func channelPendingTests(state *AppState) map[string]channel.PendingTest {
+	if state == nil || state.ChannelTester == nil {
+		return map[string]channel.PendingTest{}
+	}
+	reporter, ok := state.ChannelTester.(interface {
+		PendingTests() map[string]channel.PendingTest
+	})
+	if !ok {
+		return map[string]channel.PendingTest{}
+	}
+	if pending := reporter.PendingTests(); pending != nil {
+		return pending
+	}
+	return map[string]channel.PendingTest{}
 }
 
 // buildWalletSnapshot returns the snapshot generator for the wallet topic.

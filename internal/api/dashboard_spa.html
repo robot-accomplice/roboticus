@@ -1252,6 +1252,30 @@
     if (ch.last_activity) return { kind: 'success', label: 'active' };
     return { kind: 'neutral', label: 'enabled, idle' };
   }
+  // Renders the round-trip channel-test control for one channel from its live
+  // pending-test state (channels snapshot `pending_tests[platform]`). The send is
+  // asynchronous: on `awaiting` we annotate "waiting for your reply" (a neutral
+  // live badge, never an emoji-as-status) plus a Cancel button; a confirmed reply
+  // shows success, an expired window shows warning, and a cancel clears back to the
+  // plain Test button. Status comes only from the snapshot, so it updates live as
+  // the daemon correlates the operator's reply.
+  function channelTestControlHTML(name, pt) {
+    var status = pt && pt.status;
+    if (status === 'awaiting') {
+      return '<div style="margin-top:0.75rem;display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap">'
+        + statusBadgeHTML('neutral', 'waiting for your reply')
+        + '<button class="btn secondary" style="font-size:0.75rem" data-channel-test-cancel="' + esc(name) + '">Cancel</button>'
+        + '</div>';
+    }
+    var resultBadge = '';
+    if (status === 'confirmed') resultBadge = statusBadgeHTML('success', 'two-way confirmed');
+    else if (status === 'timeout') resultBadge = statusBadgeHTML('warning', 'no reply');
+    // 'cancelled' (and no prior test) fall through to just the Test button.
+    return '<div style="margin-top:0.75rem;display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap">'
+      + '<button class="btn secondary" style="font-size:0.75rem" data-channel-test-inline="' + esc(name) + '">Test</button>'
+      + resultBadge
+      + '</div>';
+  }
   // On-design subagent avatar (replaces the robot emoji): the Roboticus robot mark
   // in the accent palette, sized in px. Status/identity is never an emoji (§08/§12).
   function robotAvatar(px) {
@@ -6202,6 +6226,7 @@
       if (!this._configSnapshot) this._wsSubscribe(['config']);
       return Promise.resolve(this._channelsSnapshot || { channels: [], dead_letters: [] }).then(function(res) {
         var channels = res.channels || [];
+        var pendingTests = res.pending_tests || {};
         var html = '<h3>Integrations</h3><p style="color:var(--muted);font-size:0.875rem;margin-bottom:1rem">Channel adapters, health status, and message statistics.</p>';
         if (!channels.length) {
           html += '<div class="card"><p style="color:var(--muted)">No channel integrations configured.</p></div>';
@@ -6220,7 +6245,7 @@
             if (ch.error_count) html += '<span>Errors: ' + ch.error_count + '</span>';
             if (ch.last_error) html += '<span style="color:var(--error);grid-column:1/-1;font-size:0.8rem;word-break:break-all">' + esc(ch.last_error) + '</span>';
             html += '</div>';
-            html += '<div style="margin-top:0.75rem"><button class="btn secondary" style="font-size:0.75rem" data-channel-test-inline="' + esc(ch.name) + '">Test</button></div>';
+            html += channelTestControlHTML(ch.name, pendingTests[ch.name]);
             html += '</div>';
           });
           html += '</div>';
@@ -11344,10 +11369,16 @@
       var testBtn = e.target.closest('.channel-test-btn');
       var channelName = testBtn.getAttribute('data-test-channel');
       if (!channelName) return;
-      testBtn.disabled = true; testBtn.textContent = 'Testing...';
+      testBtn.disabled = true; testBtn.textContent = 'Sending...';
+      // Async round-trip: surface the awaiting/no-send result. The Integrations page
+      // carries the live "waiting for your reply" annotation + Cancel; this overview
+      // mini just kicks off the test and reports its immediate state.
       App._wsControlRequest('channel.test', { platform: channelName }, 30000).then(function(resp) {
-        var label = channelName + ': ' + ((resp && resp.configured) ? 'configured' : 'not configured') + ', ' + ((resp && resp.enabled) ? 'enabled' : 'disabled');
-        toast(label);
+        if (resp && resp.awaiting) {
+          toast(channelName + ': test sent — waiting for your reply (see Integrations)');
+        } else {
+          toast(channelName + ': ' + ((resp && resp.note) ? resp.note : 'no test sent'));
+        }
       }).catch(function(err) {
         toast(err.message || 'Channel test failed');
       }).finally(function() {
@@ -12341,15 +12372,38 @@
       var inlineChannel = channelInlineBtn.getAttribute('data-channel-test-inline');
       if (!inlineChannel) return;
       channelInlineBtn.disabled = true;
-      channelInlineBtn.textContent = 'Testing...';
+      channelInlineBtn.textContent = 'Sending...';
+      // Async round-trip: on `awaiting` the daemon has sent the message and is now
+      // waiting for the operator's reply. The channels snapshot push re-renders this
+      // card with the "waiting for your reply" annotation + Cancel button, so we just
+      // toast the state here. On a non-send (disabled / unsupported) we toast why.
       App._wsControlRequest('channel.test', { platform: inlineChannel }, 30000).then(function(resp) {
-        var label = inlineChannel + ': ' + ((resp && resp.configured) ? 'configured' : 'not configured') + ', ' + ((resp && resp.enabled) ? 'enabled' : 'disabled');
-        toast(label);
+        if (resp && resp.awaiting) {
+          toast(inlineChannel + ': test sent — waiting for your reply');
+        } else {
+          toast(inlineChannel + ': ' + ((resp && resp.note) ? resp.note : 'no test sent'));
+        }
       }).catch(function(err) {
         toast(err.message || 'Channel test failed');
-      }).finally(function() {
         channelInlineBtn.disabled = false;
         channelInlineBtn.textContent = 'Test';
+      });
+      return;
+    }
+    var channelCancelBtn = e.target.closest('[data-channel-test-cancel]');
+    if (channelCancelBtn) {
+      var cancelChannel = channelCancelBtn.getAttribute('data-channel-test-cancel');
+      if (!cancelChannel) return;
+      channelCancelBtn.disabled = true;
+      channelCancelBtn.textContent = 'Cancelling...';
+      // The cancel pushes a channels snapshot (cancelled state), which re-renders
+      // this card back to the plain Test button.
+      App._wsControlRequest('channel.test.cancel', { platform: cancelChannel }, 30000).then(function() {
+        toast(cancelChannel + ': test cancelled');
+      }).catch(function(err) {
+        toast(err.message || 'Cancel failed');
+        channelCancelBtn.disabled = false;
+        channelCancelBtn.textContent = 'Cancel';
       });
       return;
     }

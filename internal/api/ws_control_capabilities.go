@@ -14,39 +14,8 @@ import (
 	"roboticus/internal/mcpstate"
 	"roboticus/internal/skillstate"
 	"roboticus/internal/themestate"
-	"roboticus/internal/workspacestate"
-	"strings"
 	"time"
 )
-
-func handleChannelTestControl(deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
-	platform := stringFromPatch(cmd.Patch, "platform")
-	if strings.TrimSpace(platform) == "" {
-		platform = stringFromPatch(cmd.Patch, "channel")
-	}
-	result, err := workspacestate.TestChannelLive(context.Background(), deps.Config, deps.ChannelTester, platform)
-	if errors.Is(err, workspacestate.ErrUnknownChannel) {
-		return controlErrorWithRequest("channel.test.error", "unknown_channel", "unknown channel platform", nil, requestID)
-	}
-	if err != nil {
-		return controlErrorWithRequest("channel.test.error", "test_failed", err.Error(), nil, requestID)
-	}
-	return ServerMessage{
-		Type: "channel.test.response",
-		Data: map[string]any{
-			"request_id": requestID,
-			"result":     result,
-			"platform":   result.Platform,
-			"configured": result.Configured,
-			"enabled":    result.Enabled,
-			"sent":       result.Sent,
-			"recipient":  result.Recipient,
-			"note":       result.Note,
-		},
-		Timestamp: time.Now().UTC().Format(time.RFC3339),
-	}
-}
 
 func handleDeadLetterReplayControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
 	requestID, _ := cmd.Patch["request_id"].(string)
