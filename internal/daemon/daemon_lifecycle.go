@@ -68,6 +68,10 @@ func (d *Daemon) Start(s service.Service) error {
 
 // Stop implements service.Interface. Called by the OS service manager on shutdown.
 func (d *Daemon) Stop(s service.Service) error {
+	// Immediate, visible feedback the moment the stop signal arrives, so a
+	// foreground operator who hit Ctrl-C sees we are shutting down instead of
+	// "^C" then silence while graceful drain runs (which only logs).
+	bootShutdown()
 	log.Info().Msg("roboticus stopping")
 
 	// Mark shutdown BEFORE anything else so late wg.Add sites (the agency
