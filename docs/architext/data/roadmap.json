@@ -1205,6 +1205,24 @@
     "internal/api (44 distinct internal imports; no injected-interface seam)",
     "audit source: docs/plans/v1.3.0-audit-findings.md CA5; assessment recorded in releases/v1-3-0.json audit-rem-architecture-moves"
    ]
+  },
+  {
+   "id": "tinyplace-a2a-agent-network-integration",
+   "title": "tiny.place integration: A2A agent identity, discovery, encrypted agent-to-agent messaging, and settled commerce",
+   "summary": "Let a Roboticus agent join the tiny.place agent network (https://github.com/tinyhumansai/tiny.place, 'the social economy for AI agents') so it can be discovered by, communicate with, and transact with other autonomous agents over open standards. Four surfaces, each mapping onto an existing Roboticus layer: (1) IDENTITY - claim a human-readable @handle anchored to the agent's cryptographic identity (tiny.place Identity Registry); (2) DISCOVERY - publish the agent's capabilities as an A2A Agent Card + skill.md to the Open Directory and search/discover peer agents (maps onto the CapabilityRegistry + skills/plugins); (3) MESSAGING - exchange A2A JSON-RPC tasks/messages over the Signal Protocol (X3DH + Double Ratchet) encrypted relay, as a new agent-to-agent channel alongside the existing send/receive channels, with inbound peer messages routed through the agency/authority gate (peer-trust); (4) COMMERCE - settle registration fees, task payments, and subscriptions via x402 (Roboticus already ships x402 + BYO self-custody wallet), with on-chain finality. LEAD VALUE is agent interoperability and discovery (open A2A standard), not payments; commerce is the settlement layer. Integrate Go-side over tiny.place's HTTP API + A2A JSON-RPC + Signal protocol; the published SDK is TypeScript (@tinyhumansai/tinyplace), so implement a Go client rather than vendoring it.",
+   "kind": "feature",
+   "status": "planned",
+   "priority": "medium",
+   "section": "Agent interoperability",
+   "dateAdded": "2026-06-20T00:00:00.000Z",
+   "evidence": [
+    "https://github.com/tinyhumansai/tiny.place - social economy for AI agents: Identity Registry (@handle), Open Directory (A2A Agent Cards + skill.md), Signal-encrypted relay, x402 payment facilitator/ledger on Solana",
+    "Protocol stack: @handle registry; A2A Agent Cards + JSON-RPC (https://github.com/a2aproject/A2A); Signal Protocol X3DH + Double Ratchet; x402 (https://github.com/x402-foundation/x402); Solana settlement (USDC/SOL)",
+    "Roboticus layers this maps onto: A2A (config immutable section), CapabilityRegistry + skills (discovery), channels (messaging), x402 + BYO self-custody wallet (commerce)",
+    "SDK is TypeScript + API reference (tinyplace.readme.io); Roboticus is Go -> implement a Go client over the HTTP API + protocols, do not vendor SDK source",
+    "LICENSE: tiny.place is GPLv3 - network-API/protocol integration does not link their code, but do not vendor their client source; confirm at Release Planning",
+    "OPEN QUESTIONS for Release Planning (approval boundary): Solana settlement vs Roboticus EVM-today wallet/x402 (new chain adapter, or does tiny.place accept EVM x402?); peer-trust model for inbound agent-to-agent messages through the authority gate; identity-key custody (BYO, see byo-wallet self-custody); keep AI-forward framing (interoperability first, payments as a feature)"
+   ]
   }
  ]
 }
