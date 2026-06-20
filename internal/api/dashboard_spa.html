@@ -6264,8 +6264,12 @@
           providerTokens[p][bucket] += tokVal;
         });
 
-        var FALLBACK_COLORS = ['#9baad6','#fb923c','#34d399','#f472b6','#facc15','#38bdf8','#c084fc','#a3e635'];
-        function pColor(p) { return PROVIDER_COLORS[p] || FALLBACK_COLORS[activeProviders.indexOf(p) % FALLBACK_COLORS.length] || '#9baad6'; }
+        // §01 in-palette fallback hues (resolved to hex for canvas, which can't read
+        // CSS vars). Tracks theme reassignment via getComputedStyle.
+        var _perfCS = getComputedStyle(document.documentElement);
+        function _perfTok(n, fb) { return (_perfCS.getPropertyValue(n).trim() || fb); }
+        var FALLBACK_COLORS = [_perfTok('--accent', '#c180ff'), _perfTok('--tertiary', '#7de9ff'), _perfTok('--success', '#22c55e'), _perfTok('--warning', '#eab308'), _perfTok('--error', '#fd6f85'), _perfTok('--outline', '#65759e')];
+        function pColor(p) { return PROVIDER_COLORS[p] || FALLBACK_COLORS[activeProviders.indexOf(p) % FALLBACK_COLORS.length] || _perfTok('--outline', '#9baad6'); }
         var providerTotals = {}; var providerTotalTokens = {};
         activeProviders.forEach(function(p) {
           providerTotals[p] = providerCosts[p].reduce(function(a, b) { return a + b; }, 0);
@@ -6290,6 +6294,64 @@
         var statGrid = '<div class="metrics-summary-grid"><div class="metrics-stat"><div class="metrics-stat-label">Avg / request</div><div class="metrics-stat-value">$' + avgCost + '</div></div>';
         chartProviders.forEach(function(p) { statGrid += '<div class="metrics-stat"><div class="metrics-stat-label">' + p + ' share</div><div class="metrics-stat-value" style="color:' + pColor(p) + '">' + (totalCost > 0 ? (providerTotals[p] / totalCost * 100).toFixed(0) : '0') + '%</div></div>'; });
         statGrid += '</div>';
+
+        // --- Performance KPIs from real per-request latency (F1) ------------------
+        // costs[].latency_ms is the only per-request latency the snapshot carries.
+        // Lead with latency/throughput; cost stays as a clearly-labeled section below.
+        function pctile(sorted, q) {
+          if (!sorted.length) return 0;
+          var idx = Math.min(sorted.length - 1, Math.floor(q * (sorted.length - 1)));
+          return sorted[idx];
+        }
+        var lats = costs.map(function(c) { return Number(c.latency_ms) || 0; }).filter(function(v) { return v > 0; }).sort(function(a, b) { return a - b; });
+        var hasLat = lats.length > 0;
+        var p50 = pctile(lats, 0.5), p95 = pctile(lats, 0.95);
+        function fmtMs(ms) { return ms >= 1000 ? (ms / 1000).toFixed(ms >= 10000 ? 0 : 2) + 's' : Math.round(ms) + 'ms'; }
+        // Throughput: requests in the last hour from created_at.
+        var lastHour = 0;
+        costs.forEach(function(c) { var d = c.created_at ? new Date(c.created_at) : null; if (d && !isNaN(d.getTime()) && (now.getTime() - d.getTime()) <= 3600000) lastHour++; });
+        var kpiDefs = [
+          ['p50 latency', hasLat ? fmtMs(p50) : 'n/a', hasLat ? 'var(--text)' : 'var(--outline)'],
+          ['p95 latency', hasLat ? fmtMs(p95) : 'n/a', hasLat ? (p95 > 2800 ? 'var(--error)' : p95 > 1800 ? 'var(--warning)' : 'var(--text)') : 'var(--outline)'],
+          ['Throughput', lastHour + '/hr', 'var(--text)'],
+          ['Requests (24h)', formatCount(costs.length), 'var(--text)'],
+          ['Tokens (24h)', formatCount(totalTokens), 'var(--text)'],
+          ['Cost (24h)', '$' + totalCost.toFixed(2), 'var(--text)']
+        ];
+        var kpiStrip = '<div class="metrics-summary-grid" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr))">'
+          + kpiDefs.map(function(k) { return '<div class="metrics-stat"><div class="metrics-stat-label">' + k[0] + '</div><div class="metrics-stat-value" style="color:' + k[2] + '">' + esc(k[1]) + '</div></div>'; }).join('')
+          + '</div>';
+
+        // Per-model breakdown: share / p50 / p95 / cost. Error-rate column is omitted
+        // because the costs table records no per-request success/error flag.
+        var byModel = {};
+        costs.forEach(function(c) {
+          var key = (c.model || c.provider || 'unknown');
+          var m = byModel[key] || (byModel[key] = { model: key, provider: (c.provider || '').toLowerCase(), count: 0, cost: 0, lats: [] });
+          m.count++; m.cost += Number(c.cost) || 0;
+          var l = Number(c.latency_ms) || 0; if (l > 0) m.lats.push(l);
+        });
+        var modelList = Object.keys(byModel).map(function(k) { return byModel[k]; }).sort(function(a, b) { return b.count - a.count; });
+        var maxModelCount = modelList.reduce(function(mx, m) { return Math.max(mx, m.count); }, 1);
+        var modelRows = modelList.map(function(m) {
+          m.lats.sort(function(a, b) { return a - b; });
+          var mp50 = pctile(m.lats, 0.5), mp95 = pctile(m.lats, 0.95);
+          var loc = (m.provider === 'ollama' || m.provider === 'local' || m.provider === 'localruntime' || m.provider === 'llamacpp') ? 'local' : 'cloud';
+          var shareW = Math.round(m.count / maxModelCount * 100);
+          var sharePct = costs.length ? Math.round(m.count / costs.length * 100) : 0;
+          return '<tr>'
+            + '<td><span style="display:inline-flex;align-items:center;gap:7px"><span class="status-dot ' + (loc === 'local' ? 'success' : 'neutral') + '" style="background:' + (loc === 'local' ? 'var(--tertiary)' : 'var(--accent)') + '"></span><span class="dt-mono">' + esc(m.model) + '</span></span></td>'
+            + '<td><span style="display:flex;align-items:center;gap:8px"><span style="flex:1;min-width:50px;height:6px;border-radius:3px;background:var(--surface-4);overflow:hidden"><span style="display:block;height:6px;border-radius:3px;width:' + shareW + '%;background:var(--accent)"></span></span><span class="dt-mono" style="color:var(--muted);width:34px;text-align:right">' + sharePct + '%</span></span></td>'
+            + '<td style="text-align:right" class="dt-mono">' + (m.lats.length ? fmtMs(mp50) : '—') + '</td>'
+            + '<td style="text-align:right" class="dt-mono" style="color:' + (mp95 > 2800 ? 'var(--error)' : 'var(--muted)') + '">' + (m.lats.length ? fmtMs(mp95) : '—') + '</td>'
+            + '<td style="text-align:right" class="dt-mono">$' + m.cost.toFixed(3) + '</td>'
+            + '</tr>';
+        }).join('');
+        var modelBreakdown = '<div class="card" style="margin-bottom:1.25rem"><div class="card-title">Per-model breakdown</div>'
+          + '<p style="color:var(--muted);font-size:0.78rem;margin:0.25rem 0 0.75rem">Traffic share, latency and spend by model (24h). Routing order is set on the Models page.</p>'
+          + '<div class="table-wrap"><table class="dt"><thead><tr><th>Model</th><th>Share</th><th style="text-align:right">p50</th><th style="text-align:right">p95</th><th style="text-align:right">Cost</th></tr></thead><tbody>'
+          + (modelRows || '<tr><td colspan="5">' + emptyState('No request metrics yet.') + '</td></tr>')
+          + '</tbody></table></div></div>';
 
         var txRows = txs.map(function(t) { return '<tr><td class="card-mono">' + esc(t.tx_type || '') + '</td><td>' + esc((t.amount || '') + ' ' + (t.currency || '')) + '</td><td>' + esc(t.counterparty || '') + '</td><td>' + esc(t.created_at || '') + '</td></tr>'; }).join('');
         var costRows = costs.slice(0, 20).map(function(c) { var pColor = PROVIDER_COLORS[(c.provider || '').toLowerCase()] || '#9baad6'; return '<tr><td class="card-mono">' + esc(truncate(c.id, 10)) + '</td><td>' + esc(c.model || '') + '</td><td><span style="color:' + pColor + '">' + esc(c.provider || '') + '</span></td><td>' + (c.tokens_in || 0) + '</td><td>' + (c.tokens_out || 0) + '</td><td>$' + Number(c.cost || 0).toFixed(6) + '</td><td>' + esc(c.created_at || '') + '</td></tr>'; }).join('');
@@ -6356,19 +6418,57 @@
             ? recs.map(function(r) { return '<div style="padding:8px 0;border-top:1px solid var(--border-ghost);display:flex;gap:10px;align-items:flex-start"><span class="badge" style="font-size:0.55rem;background:' + advBg(r.priority) + ';color:' + advFg(r.priority) + ';flex-shrink:0;text-transform:uppercase">' + esc(r.priority || 'info') + '</span><div style="min-width:0"><div style="font-size:0.82rem;color:var(--text)">' + esc(r.title || '') + '</div>' + (r.action ? '<div style="font-size:0.74rem;color:var(--muted);margin-top:2px">' + esc(r.action) + '</div>' : '') + '</div></div>'; }).join('')
             : '<div style="padding:8px 0;border-top:1px solid var(--border-ghost);color:var(--muted);font-size:0.78rem">No advisories yet. Generate an analysis from current prompt-performance metrics.</div>';
           var advisoriesBlock = '<div class="card" style="margin-bottom:1.25rem"><div class="card-title" style="display:flex;align-items:center;justify-content:space-between;gap:8px">Advisories <button class="btn secondary" data-perf-gen-advisories="1" style="font-size:0.62rem;padding:0.25rem 0.6rem">Generate analysis</button></div>' + advItems + '</div>';
-          tabContent = advisoriesBlock + costChart + tokenChart + statGrid + capacityTable;
+          // Lead with latency/throughput KPIs + per-model latency breakdown (F1).
+          // The hero's prompt scorecard has no backend source yet, so it is omitted
+          // (see report) rather than faked. Cost/token spend is demoted to a clearly
+          // labeled section below — it is real data, just not "performance".
+          var spendHeading = '<p style="margin:0.5rem 0 0.5rem;color:var(--muted);font-size:0.7rem;text-transform:uppercase;letter-spacing:0.08em">Spend & tokens</p>';
+          tabContent = '<div style="max-width:1120px">' + kpiStrip + modelBreakdown + advisoriesBlock + spendHeading + costChart + tokenChart + statGrid + capacityTable + '</div>';
         }
         return tabBar + tabContent;
       });
     },
 
+    // --- Live Traces helpers (F2/F3) ------------------------------------------
+    // Resolve a route (provider/model) for a trace from its inference-stage
+    // metadata. The runtime records inference.model / inference.provider on the
+    // inference stage (same keys the Decision-Flow detail view reads). Returns
+    // {label, loc} where loc is 'local' for ollama/local providers, else 'cloud'.
+    _traceRoute: function(trace) {
+      var stages = traceStageList(trace);
+      for (var i = 0; i < stages.length; i++) {
+        var meta = (stages[i] && stages[i].metadata) || {};
+        var model = meta['inference.model'] || '';
+        if (!model) continue;
+        var provider = String(meta['inference.provider'] || '').toLowerCase();
+        var loc = (provider === 'ollama' || provider === 'local' || provider === 'localruntime' || provider === 'llamacpp') ? 'local' : 'cloud';
+        return { label: (provider ? provider + '/' : '') + model, loc: loc };
+      }
+      return null;
+    },
+    // Trace status from recorded stage outcomes (mirrors server HealthFromStages):
+    // any failed stage -> error; otherwise slow if over the latency budget; else ok.
+    _traceStatus: function(trace) {
+      var stages = traceStageList(trace);
+      for (var i = 0; i < stages.length; i++) {
+        var oc = String((stages[i] && (stages[i].outcome || stages[i].status)) || '').toLowerCase();
+        if (oc === 'error' || oc === 'failed' || oc === 'fail' || oc === 'timeout') return 'error';
+      }
+      var ms = Number(trace && trace.total_ms) || 0;
+      return ms > 2800 ? 'slow' : 'ok';
+    },
+
     renderMetricsTraces: function(tabBar) {
       var self = this;
       var selectedSession = App._tracesSessionId || '';
+      var filter = App._tracesFilter || 'all';
       if (!App._sessionsSnapshot) App._wsSubscribe(['sessions']);
       if (!App._tracesSnapshot) App._wsSubscribe(['traces']);
       return Promise.resolve(App._sessionsSnapshot || { sessions: [] }).then(function(data) {
         var sessions = data.sessions || [];
+        // Index sessions so a trace row can resolve a human topic via sessionTraceLabel (F2).
+        var sessionById = {};
+        sessions.forEach(function(s) { sessionById[s.id || s.session_id || ''] = s; });
         var sessionOpts = sessions.map(function(s) {
           var sid = s.id || s.session_id || '';
           var label = sessionTraceLabel(s);
@@ -6376,151 +6476,119 @@
         }).join('');
         var live = self._tracesLive !== false;
         var liveChip = '<span style="display:inline-flex;align-items:center;gap:7px;padding:5px 11px;background:var(--surface-3);border:1px solid var(--border-ghost);border-radius:3px;font-family:var(--font-headline);font-size:0.58rem;letter-spacing:0.1em;color:' + (live ? 'var(--success)' : 'var(--muted)') + '"><span class="status-dot' + (live ? ' live' : ' neutral') + '"></span>' + (live ? 'LIVE' : 'PAUSED') + '</span>';
-        var sessionSelector = '<div style="margin-bottom:1rem;display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap">'
-          + '<label style="font-size:0.8125rem;color:var(--muted)">Session:</label>'
-          + '<select id="traces-session-select" style="font-size:0.8125rem;padding:0.3rem 0.6rem;border:1px solid var(--border);border-radius:4px;background:var(--surface);color:var(--text)">'
-          + '<option value="">All sessions</option>'
-          + sessionOpts
-          + '</select>'
-          + '<button class="btn secondary" data-traces-live-toggle="1" style="font-size:0.7rem;padding:0.3rem 0.7rem">' + (live ? 'Pause' : 'Resume') + ' stream</button>'
-          + liveChip
-          + '</div>';
+        // Hero filter chips (All / OK / Slow / Errors) \u2014 pill row, \u00a708.
+        var chipDefs = [['all', 'All'], ['ok', 'OK'], ['slow', 'Slow'], ['error', 'Errors']];
+        var chips = chipDefs.map(function(c) {
+          var on = filter === c[0];
+          return '<button data-traces-filter="' + c[0] + '" style="padding:5px 13px;border-radius:999px;border:1px solid ' + (on ? 'var(--accent)' : 'var(--border-ghost)') + ';background:' + (on ? 'var(--accent-dim)' : 'transparent') + ';color:' + (on ? 'var(--accent)' : 'var(--muted)') + ';font-family:var(--font-headline);font-size:0.62rem;font-weight:' + (on ? '600' : '500') + ';letter-spacing:0.04em;cursor:pointer">' + c[1] + '</button>';
+        }).join('');
         return Promise.resolve(App._tracesSnapshot || { traces: [] }).then(function(td) {
-          var traces = (td.traces || []).filter(function(t) { return !selectedSession || t.session_id === selectedSession; }).slice(0, 20);
+          var traces = (td.traces || []).filter(function(t) { return !selectedSession || t.session_id === selectedSession; });
+          traces = traces.filter(function(t) { return filter === 'all' || self._traceStatus(t) === filter; }).slice(0, 30);
+          var maxLat = 1;
+          traces.forEach(function(t) { maxLat = Math.max(maxLat, Number(t.total_ms) || 0); });
+          var headerRow = '<div style="display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:1rem">'
+            + '<div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center">'
+            + '<label style="font-size:0.8125rem;color:var(--muted);margin-right:0.25rem">Session:</label>'
+            + '<select id="traces-session-select" style="font-size:0.8125rem;padding:0.3rem 0.6rem;border:1px solid var(--border-ghost);border-radius:4px;background:var(--surface);color:var(--text);font-family:var(--font-mono);max-width:22rem"><option value="">All sessions</option>' + sessionOpts + '</select>'
+            + chips
+            + '</div>'
+            + '<div style="display:flex;align-items:center;gap:10px">'
+            + '<span style="font-family:var(--font-mono);font-size:0.7rem;color:var(--outline)">' + traces.length + ' traces</span>'
+            + '<button class="btn secondary" data-traces-live-toggle="1" style="font-size:0.7rem;padding:0.3rem 0.7rem">' + (live ? 'Pause' : 'Resume') + '</button>'
+            + liveChip
+            + '</div></div>';
           var rows = traces.map(function(t) {
             var hasDiagnostics = t.has_diagnostics ? '1' : '0';
+            var sess = sessionById[t.session_id || ''] || {};
+            // Source: human subject (nickname/topic/title/agent) + channel \u00b7 turn.
+            var subject = sess.nickname || sess.topic || sess.title || sess.agent_id || (t.channel || 'session');
+            var route = self._traceRoute(t);
+            var st = self._traceStatus(t);
+            var ms = Number(t.total_ms) || 0;
+            var latColor = st === 'error' ? 'var(--error)' : (ms > 2800 ? 'var(--error)' : ms > 1800 ? 'var(--warning)' : 'var(--accent)');
+            var latW = Math.max(4, Math.round(ms / maxLat * 100));
+            var routeCell = route
+              ? '<div style="display:flex;align-items:center;gap:7px"><span class="status-dot ' + (route.loc === 'local' ? 'success' : 'neutral') + '" style="background:' + (route.loc === 'local' ? 'var(--tertiary)' : 'var(--accent)') + '"></span><span style="font-family:var(--font-mono);font-size:0.72rem;color:var(--text)">' + esc(route.label) + '</span></div>'
+              : '<span style="color:var(--outline);font-size:0.72rem">route n/a</span>';
+            routeCell += '<div style="margin-top:5px;height:4px;border-radius:2px;background:var(--surface-4);position:relative;overflow:hidden"><div style="position:absolute;left:0;top:0;height:4px;border-radius:2px;width:' + latW + '%;background:' + latColor + '"></div></div>';
+            var badge = statusBadgeHTML(st, st === 'ok' ? 'OK' : st === 'slow' ? 'SLOW' : 'ERROR');
             return '<tr class="traces-turn-row" data-turn-id="' + esc(t.turn_id || '') + '" data-has-diagnostics="' + hasDiagnostics + '" style="cursor:pointer">'
-              + '<td class="card-mono" title="' + esc(t.turn_id || '') + '"><span>' + esc(truncate(t.turn_id || '', 12)) + '</span>' + copyIdBtn(t.turn_id || '', 'Copy turn ID') + '</td>'
-              + '<td>' + esc(t.channel || '') + '</td>'
-              + '<td>' + (t.total_ms || 0) + 'ms</td>'
-              + '<td>' + traceStageCount(t) + '</td>'
-              + '<td>' + esc(t.created_at || '') + '</td>'
+              + '<td style="white-space:nowrap;color:var(--outline);font-family:var(--font-mono)">' + esc(formatRelative(t.created_at)) + '</td>'
+              + '<td><div style="font-size:0.82rem;color:var(--text)">' + esc(truncate(String(subject), 32)) + '</div><div style="font-family:var(--font-mono);font-size:0.66rem;color:var(--muted);margin-top:1px">' + esc(t.channel || 'session') + ' \u00b7 ' + esc(truncate(t.turn_id || '', 10)) + '</div></td>'
+              + '<td style="min-width:170px">' + routeCell + '</td>'
+              + '<td style="text-align:right;font-family:var(--font-mono);color:var(--muted)">' + ms + 'ms</td>'
+              + '<td style="text-align:right">' + badge + '</td>'
               + '</tr>'
               + '<tr class="traces-waterfall-row" id="wf-' + esc(t.turn_id || '') + '" data-has-diagnostics="' + hasDiagnostics + '" style="display:none"><td colspan="5" style="padding:0.5rem 1rem 0.75rem;background:var(--surface-alt,var(--surface))"><div class="wf-content" style="color:var(--muted);font-size:0.8125rem">Loading\u2026</div></td></tr>';
           }).join('');
-          var table = '<div class="table-wrap" style="margin-bottom:1.25rem"><table><thead><tr><th>Turn ID</th><th>Channel</th><th>Duration</th><th>Stages</th><th>Time</th></tr></thead><tbody>'
-            + (rows || '<tr><td colspan="5" style="color:var(--muted)">No traces recorded yet.</td></tr>')
+          // Tokens & Cost columns from the hero are intentionally omitted: the traces
+          // snapshot has no per-turn token/cost figures (the costs table is not joined
+          // to turn_id). The drawer/Performance tab carries the cost story instead.
+          var table = '<div class="table-wrap" style="margin-bottom:1.25rem"><table class="dt"><thead><tr><th>When</th><th>Source</th><th>Route / latency</th><th style="text-align:right">Latency</th><th style="text-align:right">Status</th></tr></thead><tbody>'
+            + (rows || '<tr><td colspan="5">' + emptyState('No traces recorded yet. Turns appear here as the agent runs.') + '</td></tr>')
             + '</tbody></table></div>';
-          return tabBar + sessionSelector + table;
+          return tabBar + headerRow + table;
         });
       });
     },
 
+    // Errors & Logs (F4). Hero shape: left = grouped failures, right = live log tail.
+    //
+    // Error groups: derived from RECORDED trace stage failures (real data reachable
+    // via the traces WS topic). A dedicated error-aggregator source (the in-memory
+    // core.RingBufferSubscriber error bus) exists in the runtime but is NOT exposed
+    // through any WS topic or SPA-reachable endpoint, so it is not used here.
+    //
+    // Log tail: the runtime DOES capture a structured log ring buffer, but it is only
+    // served over HTTP at /api/logs -- which the SPA's fetch shim deliberately blocks --
+    // and there is no `logs` WebSocket topic. So a live log tail is not yet SPA-reachable;
+    // that pane renders an honest "not yet available" state naming the missing wiring.
     renderMetricsFlight: function(tabBar) {
       var self = this;
-      var turnId = App._flightTurnId || '';
-      var selectedSession = App._flightSessionId || '';
-      if (!App._sessionsSnapshot) App._wsSubscribe(['sessions']);
       if (!App._tracesSnapshot) App._wsSubscribe(['traces']);
-      return Promise.resolve(App._sessionsSnapshot || { sessions: [] }).then(function(sessData) {
-        var traceSessions = {};
-        ((App._tracesSnapshot || {}).traces || []).forEach(function(t) { if (t.session_id) traceSessions[t.session_id] = true; });
-        var sessions = (sessData.sessions || []).filter(function(s) { return traceSessions[s.id || s.session_id || '']; });
-        var sessionOpts = sessions.map(function(s) {
-          var sid = s.id || s.session_id || '';
-          var label = sessionTraceLabel(s);
-          return '<option value="' + esc(sid) + '"' + (selectedSession === sid ? ' selected' : '') + '>' + esc(label) + '</option>';
-        }).join('');
-        var selectorRow = '<div style="margin-bottom:0.75rem;display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap">'
-          + '<label style="font-size:0.8125rem;color:var(--muted)">Session:</label>'
-          + '<select id="flight-session-select" style="font-size:0.8125rem;padding:0.3rem 0.6rem;border:1px solid var(--border);border-radius:4px;background:var(--surface);color:var(--text)">'
-          + '<option value="">-- select session --</option>'
-          + sessionOpts
-          + '</select>'
-          + '</div>';
-        if (!selectedSession) {
-          return tabBar + selectorRow + '<p style="color:var(--muted);font-size:0.875rem">Select a session to browse its turns in the flight recorder.</p>';
-        }
-        return Promise.resolve(App._tracesSnapshot || { traces: [] }).then(function(td) {
-          var traces = (td.traces || []).filter(function(t) { return t.session_id === selectedSession; }).slice(0, 100);
-          var turnOpts = traces.map(function(t) {
-            var tid = t.turn_id || '';
-            var label = [formatTimestampLabel(t.created_at), t.channel || '', (t.total_ms ? t.total_ms + 'ms' : ''), traceStageCount(t) + ' stages'].filter(Boolean).join(' · ');
-            return '<option value="' + esc(tid) + '"' + (turnId === tid ? ' selected' : '') + '>' + esc(label) + '</option>';
-          }).join('');
-          var turnRow = '<div style="margin-bottom:1rem;display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap">'
-            + '<label style="font-size:0.8125rem;color:var(--muted)">Turn:</label>'
-            + '<select id="flight-turn-select" style="font-size:0.8125rem;padding:0.3rem 0.6rem;border:1px solid var(--border);border-radius:4px;background:var(--surface);color:var(--text);max-width:28rem;font-family:var(--font-mono)">'
-            + '<option value="">-- select turn --</option>'
-            + turnOpts
-            + '</select>'
-            + '<button class="btn" id="flight-load-btn" style="font-size:0.75rem;padding:0.3rem 0.7rem">Load</button>'
-            + '</div>';
-          if (!turnId) {
-            var hint = traces.length
-              ? '<p style="color:var(--muted);font-size:0.875rem">Select a turn to view its flight recorder trace.</p>'
-              : '<p style="color:var(--muted);font-size:0.875rem">No traces found for this session.</p>';
-            return tabBar + selectorRow + turnRow + hint;
+      return Promise.resolve(App._tracesSnapshot || { traces: [] }).then(function(td) {
+        var traces = (td.traces || []);
+        // Group failing turns by the first failed stage name.
+        var groups = {};
+        traces.forEach(function(t) {
+          var stages = traceStageList(t);
+          var failed = null;
+          for (var i = 0; i < stages.length; i++) {
+            var oc = String((stages[i] && (stages[i].outcome || stages[i].status)) || '').toLowerCase();
+            if (oc === 'error' || oc === 'failed' || oc === 'fail' || oc === 'timeout') { failed = stages[i]; break; }
           }
-          var trace = traceSnapshotByTurn(turnId) || {};
-          var steps = traceStageList(trace).map(function(stage) {
-            var s = Object.assign({}, stage || {});
-            s.step_type = s.step_type || s.type || 'PipelineStage';
-            s.duration_ms = s.duration_ms != null ? s.duration_ms : (s.durationMs != null ? s.durationMs : 0);
-            if (s.success == null && s.outcome) s.success = s.outcome === 'ok' || s.outcome === 'pass' || s.outcome === 'hit';
-            return s;
-          });
-        function stepColor(type) {
-          if (type === 'ToolCall') return '#3b82f6';
-          if (type === 'Retrieval') return '#22c55e';
-          if (type === 'Guard') return '#f97316';
-          if (type === 'Normalization') return '#ef4444';
-          return '#9baad6';
-        }
-        function stepDetail(s) {
-          var parts = [];
-          if (s.tool_name) parts.push('tool: ' + esc(s.tool_name));
-          if (s.duration_ms != null) parts.push(s.duration_ms + 'ms');
-          if (s.success != null) parts.push(s.success ? 'ok' : 'fail');
-          if (s.candidates != null) parts.push('candidates: ' + s.candidates);
-          if (s.similarity != null) parts.push('sim: ' + Number(s.similarity).toFixed(3));
-          if (s.name) parts.push(esc(s.name));
-          if (s.fired != null) parts.push(s.fired ? 'fired' : 'pass');
-          if (s.action) parts.push(esc(s.action));
-          if (s.pattern) parts.push('pattern: ' + esc(truncate(s.pattern, 30)));
-          if (s.retry != null) parts.push('retry: ' + s.retry);
-          return parts.join(' \u00b7 ');
-        }
-        var maxStepMs = Math.max.apply(null, steps.map(function(s) { return s.duration_ms || 1; }).concat([1]));
-        var timeline = steps.map(function(s, i) {
-          var type = s.step_type || s.type || s.kind || 'Unknown';
-          var color = stepColor(type);
-          var durMs = s.duration_ms || 0;
-          var durPct = Math.max(Math.round((durMs / maxStepMs) * 100), 2);
-          var toolName = s.tool_name || s.name || '';
-          var successBadge = s.success != null
-            ? (s.success ? '<span style="font-size:0.5625rem;padding:1px 5px;border-radius:3px;background:rgba(34,197,94,0.15);color:#22c55e;font-weight:600">OK</span>'
-                         : '<span style="font-size:0.5625rem;padding:1px 5px;border-radius:3px;background:rgba(239,68,68,0.15);color:#ef4444;font-weight:600">FAIL</span>')
-            : '';
-          var hasIO = (s.input && s.input.length > 0) || (s.output && s.output.length > 0);
-          var ioHtml = '';
-          if (hasIO) {
-            ioHtml = '<details style="margin-top:0.3rem"><summary style="cursor:pointer;font-size:0.625rem;color:var(--muted)">I/O</summary>'
-              + '<div style="margin-top:0.25rem;font-size:0.6875rem;font-family:var(--font-mono)">';
-            if (s.input) ioHtml += '<div style="margin-bottom:0.2rem"><span style="color:var(--muted);font-size:0.5625rem">INPUT</span><pre style="margin:2px 0;padding:0.3rem;background:var(--surface-2,var(--bg));border:1px solid var(--border-ghost);border-radius:3px;white-space:pre-wrap;word-break:break-all;max-height:8rem;overflow:auto;font-size:0.625rem;color:var(--text)">' + esc(s.input) + '</pre></div>';
-            if (s.output) ioHtml += '<div><span style="color:var(--muted);font-size:0.5625rem">OUTPUT</span><pre style="margin:2px 0;padding:0.3rem;background:var(--surface-2,var(--bg));border:1px solid var(--border-ghost);border-radius:3px;white-space:pre-wrap;word-break:break-all;max-height:8rem;overflow:auto;font-size:0.625rem;color:var(--text)">' + esc(s.output) + '</pre></div>';
-            ioHtml += '</div></details>';
+          if (!failed) return;
+          var key = (failed.name || failed.step_type || failed.type || 'failure');
+          var g = groups[key] || (groups[key] = { title: key, count: 0, lastSeen: '', sample: '', channel: t.channel || '' });
+          g.count++;
+          if (!g.lastSeen || (t.created_at && t.created_at > g.lastSeen)) {
+            g.lastSeen = t.created_at || g.lastSeen;
+            g.sample = String(failed.output || failed.input || failed.action || failed.name || key);
           }
-          return '<div style="display:flex;align-items:flex-start;gap:0.75rem;margin-bottom:0.6rem">'
-            + '<div style="min-width:3.5rem;text-align:right;font-size:0.6875rem;color:var(--muted);padding-top:0.2rem">' + (i + 1) + '</div>'
-            + '<div style="width:2px;background:var(--border);align-self:stretch;min-height:1.5rem"></div>'
-            + '<div style="flex:1;background:var(--surface);border:1px solid var(--border);border-left:3px solid ' + color + ';border-radius:4px;padding:0.35rem 0.65rem">'
-            + '<div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap">'
-            + '<span style="font-size:0.75rem;font-weight:600;color:' + color + '">' + esc(type) + '</span>'
-            + (toolName ? '<span style="font-size:0.6875rem;font-family:var(--font-mono);color:var(--text)">' + esc(toolName) + '</span>' : '')
-            + successBadge
-            + '<span style="font-size:0.625rem;color:var(--muted);font-family:var(--font-mono)">' + durMs + 'ms</span>'
-            + '</div>'
-            + '<div style="margin-top:0.25rem;height:4px;background:var(--surface-2,var(--bg));border-radius:2px;overflow:hidden"><div style="width:' + durPct + '%;height:100%;background:' + color + ';border-radius:2px;opacity:0.7"></div></div>'
-            + ioHtml
-            + '</div>'
-            + '</div>';
-        }).join('');
-        var content = steps.length
-          ? '<div style="padding:0.25rem 0">' + timeline + '</div>'
-          : '<p style="color:var(--muted);font-size:0.875rem">No pipeline stages were persisted for this turn.</p>';
-        return tabBar + selectorRow + turnRow + content;
         });
+        var groupList = Object.keys(groups).map(function(k) { return groups[k]; }).sort(function(a, b) { return b.count - a.count; });
+        var groupCards = groupList.map(function(g) {
+          return '<div style="padding:0.8rem 0.9rem;background:var(--surface);border:1px solid var(--border-ghost);border-left:2px solid var(--error);border-radius:4px;margin-bottom:0.7rem">'
+            + '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><span style="font-size:0.82rem;color:var(--text)">' + esc(g.title) + '</span>' + statusBadgeHTML('error', String(g.count)) + '</div>'
+            + (g.sample ? '<div style="font-family:var(--font-mono);font-size:0.68rem;color:var(--outline);margin-top:0.45rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(truncate(g.sample, 110)) + '</div>' : '')
+            + '<div style="font-family:var(--font-headline);font-size:0.62rem;color:var(--muted);margin-top:0.4rem">last seen ' + esc(formatRelative(g.lastSeen)) + (g.channel ? ' / ' + esc(g.channel) : '') + '</div>'
+            + '</div>';
+        }).join('');
+        var errorPane = '<div class="card">'
+          + '<div class="card-title" style="color:var(--error)">Error groups</div>'
+          + '<p style="color:var(--muted);font-size:0.78rem;margin:0.25rem 0 0.85rem">Grouped failures from recorded pipeline traces. Counts reflect the traces currently in the snapshot.</p>'
+          + (groupCards || emptyState('No trace failures in the current snapshot. Failing turns are grouped here by the stage that failed.'))
+          + '</div>';
+
+        // Live log tail -- honest not-yet-available state (see function comment).
+        var liveChip = '<span style="display:inline-flex;align-items:center;gap:7px;font-family:var(--font-headline);font-size:0.56rem;letter-spacing:0.1em;color:var(--muted)"><span class="status-dot neutral"></span>OFFLINE</span>';
+        var logPane = '<div class="card" style="display:flex;flex-direction:column">'
+          + '<div style="display:flex;align-items:center;justify-content:space-between"><div class="card-title" style="margin-bottom:0">Log tail</div>' + liveChip + '</div>'
+          + '<div style="margin-top:0.85rem">' + emptyState('Live log tail is not yet wired to this dashboard. The runtime captures a structured log ring buffer, but it is only served over HTTP at /api/logs (blocked by the SPA fetch shim) and there is no logs WebSocket topic. Wiring needed: register a logs WS topic backed by the LogRingBuffer (internal/api/logbuffer.go) so the tail can stream here.') + '</div>'
+          + '</div>';
+
+        return tabBar + '<div style="max-width:1120px;display:grid;grid-template-columns:1fr 1fr;gap:1rem;align-items:start">' + errorPane + logPane + '</div>';
       });
     },
 
@@ -6533,36 +6601,77 @@
       ]).then(function(arr) {
         var outcomes = arr[0].outcomes || [];
         var stats = arr[1] || {};
-        function qualColor(q) {
-          var v = Number(q) || 0;
-          return v > 0.7 ? '#22c55e' : v >= 0.4 ? '#facc15' : '#ef4444';
-        }
         var totalDels = stats.total_delegations || outcomes.length;
-        var successRate = stats.success_rate != null ? (Number(stats.success_rate) * 100).toFixed(0) + '%' : 'n/a';
-        var avgQuality = stats.avg_quality != null ? Number(stats.avg_quality).toFixed(3) : 'n/a';
-        var summaryRow = '<div class="metrics-summary-grid" style="margin-bottom:1rem">'
-          + '<div class="metrics-stat"><div class="metrics-stat-label">Total delegations</div><div class="metrics-stat-value">' + totalDels + '</div></div>'
-          + '<div class="metrics-stat"><div class="metrics-stat-label">Success rate (24h)</div><div class="metrics-stat-value">' + esc(successRate) + '</div></div>'
-          + '<div class="metrics-stat"><div class="metrics-stat-label">Avg quality (24h)</div><div class="metrics-stat-value">' + esc(avgQuality) + '</div></div>'
-          + '</div>';
-        var rows = outcomes.map(function(o) {
-          var agents = '';
-          try { var ag = JSON.parse(o.assigned_agents_json || '[]'); agents = ag.join(', '); } catch(e) { agents = o.assigned_agents_json || ''; }
-          var q = Number(o.quality_score) || 0;
+
+        // Honest empty state: no delegations recorded yet (design §14) — not a fake
+        // zero dashboard.
+        if (!totalDels && !outcomes.length) {
+          return tabBar + '<div style="max-width:1120px">' + emptyState('No delegations recorded yet. When the orchestrator hands a task to a delegate agent, the outcome (completed / failed), per-agent success rate, and the chain appear here.') + '</div>';
+        }
+
+        // Outcome bar. The backend records only success (bool); there is no
+        // "escalated" classification, so the bar is honestly two-segment
+        // (Completed / Failed) rather than inventing a third category.
+        var successful = stats.successful != null ? Number(stats.successful) : outcomes.filter(function(o) { return o.success; }).length;
+        var failed = Math.max(0, totalDels - successful);
+        var sucPct = totalDels ? Math.round(successful / totalDels * 100) : 0;
+        var failPct = totalDels ? 100 - sucPct : 0;
+        var outcomeBar = '<div class="card" style="margin-bottom:1rem"><div class="card-title" style="display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap"><span>Delegation outcomes</span><span style="font-family:var(--font-mono);font-size:0.7rem;color:var(--outline);font-weight:400">' + totalDels + ' delegated</span></div>'
+          + '<div style="display:flex;height:14px;border-radius:4px;overflow:hidden;margin-top:0.75rem;background:var(--surface-4)">'
+          + (successful ? '<div style="height:14px;width:' + sucPct + '%;background:var(--success)"></div>' : '')
+          + (failed ? '<div style="height:14px;width:' + failPct + '%;background:var(--error)"></div>' : '')
+          + '</div>'
+          + '<div style="display:flex;gap:22px;margin-top:0.85rem;flex-wrap:wrap">'
+          + '<div style="display:flex;align-items:center;gap:8px"><span class="status-dot success"></span><span style="font-size:0.78rem;color:var(--text)">Completed</span><span style="font-family:var(--font-mono);font-size:0.74rem;color:var(--muted)">' + successful + ' · ' + sucPct + '%</span></div>'
+          + '<div style="display:flex;align-items:center;gap:8px"><span class="status-dot error"></span><span style="font-size:0.78rem;color:var(--text)">Failed</span><span style="font-family:var(--font-mono);font-size:0.74rem;color:var(--muted)">' + failed + ' · ' + failPct + '%</span></div>'
+          + '</div></div>';
+
+        // By delegate agent: success bars aggregated from assigned_agents_json.
+        var agentAgg = {};
+        outcomes.forEach(function(o) {
+          var ags = [];
+          try { ags = JSON.parse(o.assigned_agents_json || '[]'); } catch (e) { ags = (o.assigned_agents_json ? [o.assigned_agents_json] : []); }
+          if (!ags.length) ags = ['(unassigned)'];
+          ags.forEach(function(a) {
+            var rec = agentAgg[a] || (agentAgg[a] = { name: a, total: 0, ok: 0 });
+            rec.total++; if (o.success) rec.ok++;
+          });
+        });
+        var agentList = Object.keys(agentAgg).map(function(k) { return agentAgg[k]; }).sort(function(a, b) { return b.total - a.total; });
+        var agentBars = agentList.map(function(a) {
+          var pct = a.total ? Math.round(a.ok / a.total * 100) : 0;
+          var color = pct >= 80 ? 'var(--success)' : pct >= 50 ? 'var(--warning)' : 'var(--error)';
+          return '<div style="display:grid;grid-template-columns:140px 1fr 120px;gap:14px;align-items:center;margin-bottom:0.7rem">'
+            + '<span style="font-size:0.82rem;color:var(--text)">' + esc(truncate(a.name, 18)) + '</span>'
+            + '<span style="height:8px;border-radius:4px;background:var(--surface-4);overflow:hidden"><span style="display:block;height:8px;border-radius:4px;width:' + pct + '%;background:' + color + '"></span></span>'
+            + '<span style="font-family:var(--font-mono);font-size:0.72rem;color:var(--muted);text-align:right">' + a.total + ' · ' + pct + '% ok</span>'
+            + '</div>';
+        }).join('');
+        var agentCard = agentList.length
+          ? '<div class="card" style="margin-bottom:1rem"><div class="card-title">By delegate agent</div><div style="margin-top:0.85rem">' + agentBars + '</div></div>'
+          : '';
+
+        // Recent delegations: chain + outcome badge (hero shape). Quality, when
+        // recorded, is shown as a secondary mono detail.
+        var rows = outcomes.slice(0, 30).map(function(o) {
+          var ags = [];
+          try { ags = JSON.parse(o.assigned_agents_json || '[]'); } catch (e) { ags = (o.assigned_agents_json ? [o.assigned_agents_json] : []); }
+          var chain = ags.length ? ags.join(' → ') : '—';
+          var q = (o.quality_score != null) ? Number(o.quality_score).toFixed(2) : '';
+          var badge = statusBadgeHTML(o.success ? 'success' : 'error', o.success ? 'Completed' : 'Failed');
           return '<tr>'
-            + '<td>' + esc(truncate(o.task_description || '', 60)) + '</td>'
-            + '<td>' + (o.subtask_count || 0) + '</td>'
-            + '<td class="card-mono" style="font-size:0.75rem">' + esc(truncate(agents, 40)) + '</td>'
-            + '<td>' + (o.duration_ms || 0) + 'ms</td>'
-            + '<td><span style="color:' + qualColor(q) + ';font-weight:600">' + q.toFixed(3) + '</span></td>'
-            + '<td>' + (o.retry_count || 0) + '</td>'
-            + '<td>' + esc(o.created_at || '') + '</td>'
+            + '<td style="white-space:nowrap;color:var(--outline);font-family:var(--font-mono)">' + esc(formatRelative(o.created_at)) + '</td>'
+            + '<td class="dt-mono" style="font-size:0.72rem">' + esc(truncate(chain, 36)) + '</td>'
+            + '<td>' + esc(truncate(o.task_description || '', 56)) + (q ? '<span style="color:var(--outline);font-size:0.66rem;margin-left:6px">q ' + q + '</span>' : '') + '</td>'
+            + '<td style="text-align:right">' + badge + '</td>'
+            + '<td style="text-align:right" class="dt-mono">' + (o.duration_ms || 0) + 'ms</td>'
             + '</tr>';
         }).join('');
-        var table = '<div class="table-wrap"><table><thead><tr><th>Task</th><th>Subtasks</th><th>Agents</th><th>Duration</th><th>Quality</th><th>Retries</th><th>Time</th></tr></thead><tbody>'
-          + (rows || '<tr><td colspan="7" style="color:var(--muted)">No delegation outcomes recorded yet.</td></tr>')
-          + '</tbody></table></div>';
-        return tabBar + summaryRow + table;
+        var table = '<div class="card" style="margin-bottom:1.25rem"><div class="card-title">Recent delegations</div>'
+          + '<div class="table-wrap" style="margin-top:0.5rem"><table class="dt"><thead><tr><th>When</th><th>Chain</th><th>Task</th><th style="text-align:right">Outcome</th><th style="text-align:right">Dur</th></tr></thead><tbody>'
+          + (rows || '<tr><td colspan="5">' + emptyState('No delegation outcomes recorded yet.') + '</td></tr>')
+          + '</tbody></table></div></div>';
+        return tabBar + '<div style="max-width:1120px">' + outcomeBar + agentCard + table + '</div>';
       });
     },
 
@@ -11942,6 +12051,8 @@
     var metricsTabBtn = e.target.closest('[data-metrics-tab]');
     if (metricsTabBtn) { App._metricsTab = metricsTabBtn.getAttribute('data-metrics-tab') || 'traces'; App.navigate('metrics'); return; }
     if (e.target.closest('[data-traces-live-toggle]')) { App._tracesLive = (App._tracesLive === false); App.navigate('metrics'); return; }
+    var tracesFilterBtn = e.target.closest('[data-traces-filter]');
+    if (tracesFilterBtn) { App._tracesFilter = tracesFilterBtn.getAttribute('data-traces-filter') || 'all'; App.navigate('metrics'); return; }
     var genAdvBtn = e.target.closest('[data-perf-gen-advisories]');
     if (genAdvBtn) {
       genAdvBtn.disabled = true; genAdvBtn.textContent = 'Generating…';
@@ -12347,16 +12458,6 @@
         var wfRow = document.getElementById('wf-' + flowTurn);
         if (wfRow) { var wfC = wfRow.querySelector('.wf-content'); if (wfC) wfC.appendChild(frag); }
       }).catch(function() { toast('Flow data unavailable'); });
-      return;
-    }
-
-    // Flight Recorder: load button
-    if (e.target.closest('#flight-load-btn')) {
-      var flSelect = document.getElementById('flight-turn-select');
-      var flTurn = (flSelect && flSelect.value || '').trim();
-      if (!flTurn) { toast('Select a turn first'); return; }
-      App._flightTurnId = flTurn;
-      App.navigate('metrics');
       return;
     }
 
@@ -13126,8 +13227,6 @@
     if (e.target && e.target.id === 'mem-session-select') { App._memorySessionId = e.target.value; App._memoryPage = 0; App.navigate('memory'); return; }
     if (e.target && e.target.id === 'wallet-tx-filter') { App._walletTxFilter = e.target.value; App._walletTxPage = 0; App.navigate('wallet'); return; }
     if (e.target && e.target.id === 'traces-session-select') { App._tracesSessionId = e.target.value; App.navigate('metrics'); return; }
-    if (e.target && e.target.id === 'flight-session-select') { App._flightSessionId = e.target.value; App._flightTurnId = ''; App.navigate('metrics'); return; }
-    if (e.target && e.target.id === 'flight-turn-select') { App._flightTurnId = e.target.value; App.navigate('metrics'); return; }
   });
   if (content) content.addEventListener('input', function(e) {
     var slider = e.target.closest('[data-routing-slider]');
