@@ -40,20 +40,55 @@ const (
 	LogFieldTurnID    = "turn_id"
 )
 
+// logOut/logFormat/logSink remember the configured destination + format so an
+// in-memory sink can be attached AFTER the logger is first configured (the
+// dashboard LogRingBuffer is created later in boot) without losing the original
+// file/console output.
+var (
+	logOut    io.Writer = os.Stderr
+	logFormat string
+	logSink   io.Writer
+)
+
 // ConfigureLogger installs the canonical roboticus logger as the global logger.
 // This is the only place the logger is constructed. Pass nil for the default
 // destination (os.Stderr). format selects the encoding: LogFormatJSON emits
 // structured JSON; anything else (the default) emits the human-readable console
-// format with timestamps and caller info.
+// format with timestamps and caller info. A sink attached via AttachLogSink is
+// preserved across reconfiguration.
 func ConfigureLogger(out io.Writer, format string) {
 	if out == nil {
 		out = os.Stderr
 	}
-	logger := zerolog.New(out).With().Timestamp().Caller().Logger()
-	if !strings.EqualFold(strings.TrimSpace(format), LogFormatJSON) {
-		logger = logger.Output(zerolog.ConsoleWriter{Out: out, TimeFormat: time.RFC3339})
+	logOut = out
+	logFormat = format
+	rebuildLogger()
+}
+
+// AttachLogSink tees every log event (as JSON) to an additional writer on top of
+// the configured file/console output. The dashboard's in-memory LogRingBuffer is
+// attached here so the Observability "Errors & Logs" live tail actually receives
+// logs; without this the buffer never fills (it implements io.Writer but nothing
+// wrote to it). Pass nil to detach.
+func AttachLogSink(sink io.Writer) {
+	logSink = sink
+	rebuildLogger()
+}
+
+// rebuildLogger reconstructs the global logger from the stored destination/format
+// plus the optional in-memory sink. zerolog emits JSON to every writer in the
+// MultiLevelWriter; the ConsoleWriter reformats it for the terminal/file while the
+// sink (e.g. LogRingBuffer) receives the raw JSON it can parse.
+func rebuildLogger() {
+	var primary io.Writer = logOut
+	if !strings.EqualFold(strings.TrimSpace(logFormat), LogFormatJSON) {
+		primary = zerolog.ConsoleWriter{Out: logOut, TimeFormat: time.RFC3339}
 	}
-	log.Logger = logger
+	var w io.Writer = primary
+	if logSink != nil {
+		w = zerolog.MultiLevelWriter(primary, logSink)
+	}
+	log.Logger = zerolog.New(w).With().Timestamp().Caller().Logger()
 }
 
 // ResolveDaemonLogFilePath returns the absolute path the daemon should write its

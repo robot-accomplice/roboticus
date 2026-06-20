@@ -308,6 +308,9 @@ func (b *daemonBuilder) phaseSupport() error {
 		},
 	}
 	b.appState.LogBuf = logBuf
+	// Tee the global logger into the ring buffer so the Observability live log tail
+	// receives logs (the buffer implements io.Writer but nothing wrote to it before).
+	core.AttachLogSink(logBuf)
 	b.appState.SetEmbeddingTier(b.embedTier)
 	// Reprovision: pull the local model if missing, then rebind the one shared
 	// embedClient in place. Every consumer — memory ingestion/retrieval, the
