@@ -3033,6 +3033,12 @@
     // Show once, persisted; render in-flow (between header and content) so it never
     // covers a control or table row, unlike the old fixed corner toast (B2).
     if (prompted) { slot.innerHTML = ''; return; }
+    // B3 priority: never stack three guidance elements. The attention banner (priority 1)
+    // outranks the hints prompt (priority 3) — defer the prompt while it is visible so a
+    // page shows at most its info strip + one of {attention, hints}, never all three.
+    var attEl = document.getElementById('ov-attention');
+    if (attEl && attEl.style.display !== 'none' && (attEl.innerHTML || '').trim()) { slot.innerHTML = ''; return; }
+    if (slot.querySelector('.hint-pref-inline')) return; // already shown — idempotent, no rebuild/flicker
     slot.innerHTML = '<div class="hint-pref-inline">'
       + '<div class="hint-pref-inline-text"><strong>Show hints?</strong> Hints call out useful next steps. Change this anytime with the <strong>Help</strong> item in the sidebar (or header on small screens).</div>'
       + '<div class="hint-pref-actions">'
@@ -3932,6 +3938,9 @@
         } else {
           ovAttention.style.display = 'none';
         }
+        // B3: re-apply guidance priority now that the attention state is known —
+        // suppress the hints prompt while the attention banner is up, restore it otherwise.
+        maybePromptHintPreference();
       }
       var ovOnboarding = document.getElementById('ov-onboarding');
       if (ovOnboarding && hintsEnabled() && !window.localStorage.getItem('ic_dash_onboarding_dismissed')) {
