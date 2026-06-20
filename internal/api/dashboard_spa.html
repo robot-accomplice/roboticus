@@ -4630,15 +4630,24 @@
         var memTotalPages = Math.ceil(entries.length / MEM_PAGE_SIZE) || 1;
         if (memPage >= memTotalPages) memPage = 0;
         var memPaged = entries.slice(memPage * MEM_PAGE_SIZE, (memPage + 1) * MEM_PAGE_SIZE);
-        function memFilterBar() { return '<div style="margin-bottom:0.75rem"><input type="text" id="mem-filter-input" placeholder="Filter entries\u2026" value="' + esc(self._memoryFilter || '') + '" style="padding:0.4rem 0.75rem;background:var(--surface);border:1px solid var(--border);border-radius:4px;color:var(--text);width:100%;max-width:300px;font-family:var(--font);font-size:0.8125rem"></div>'; }
+        function memFilterBar() { return '<div style="margin-bottom:0.75rem"><input type="text" id="mem-filter-input" placeholder="Filter entries\u2026" value="' + esc(self._memoryFilter || '') + '" style="padding:0.4rem 0.75rem;background:var(--surface);border:1px solid var(--border-ghost);border-radius:4px;color:var(--text);width:100%;max-width:300px;font-family:var(--font);font-size:0.8125rem"></div>'; }
+        // M-4: confidence/importance are floats; format present values to fixed precision,
+        // keep "—" for null/missing (A5). Non-numeric values pass through escaped.
+        function memNumOrDash(v) {
+          if (v == null || v === '') return '—';
+          var n = Number(v);
+          return isNaN(n) ? esc(String(v)) : n.toFixed(2);
+        }
         function memPager() { if (memTotalPages <= 1) return ''; return '<div style="display:flex;gap:0.5rem;align-items:center;margin-top:0.75rem;justify-content:center"><button class="btn secondary" id="mem-prev" style="font-size:0.75rem;padding:0.2rem 0.6rem"' + (memPage === 0 ? ' disabled' : '') + '>\u2190 Prev</button><span style="font-size:0.75rem;color:var(--muted)">Page ' + (memPage + 1) + ' of ' + memTotalPages + ' (' + entries.length + ' entries)</span><button class="btn secondary" id="mem-next" style="font-size:0.75rem;padding:0.2rem 0.6rem"' + (memPage >= memTotalPages - 1 ? ' disabled' : '') + '>Next \u2192</button></div>'; }
 
         var snapshotErrors = ['analytics_error', 'working_error', 'episodic_error', 'semantic_error', 'categories_error'].filter(function(k) { return snapshot[k]; });
         var snapshotErrorHtml = snapshotErrors.length ? '<div class="card" style="margin-bottom:0.75rem;color:var(--error)">Memory data is degraded: ' + esc(snapshotErrors.map(function(k) { return snapshot[k]; }).join(' | ')) + '</div>' : '';
 
         // ── Retrieval Health strip ────────────────────────────────────────────
+        // M-6: when the snapshot-error card is shown, suppress the health strip so the
+        // blocking error + tab bar don't stack a third persistent band (\u00a713 B3).
         var healthStripHtml = '';
-        if (analytics && (analytics.total_turns != null)) {
+        if (!snapshotErrorHtml && analytics && (analytics.total_turns != null)) {
           var hitRatePct = analytics.hit_rate != null ? (analytics.hit_rate * 100).toFixed(1) + '%' : '\u2014';
           var avgSim = analytics.avg_similarity != null ? Number(analytics.avg_similarity).toFixed(3) : '\u2014';
           var budgetPct = analytics.avg_budget_utilization != null ? (analytics.avg_budget_utilization * 100).toFixed(1) + '%' : '\u2014';
@@ -4647,14 +4656,22 @@
           var tierItems = tierKeys.map(function(k) {
             var v = tierDist[k];
             return v != null ? '<span style="font-size:0.6875rem;color:var(--muted)">' + k + ': <strong style="color:var(--text)">' + v + '</strong></span>' : null;
-          }).filter(Boolean).join('<span style="color:var(--border);margin:0 0.25rem">/</span>');
-          healthStripHtml = '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:1rem;padding:0.6rem 0.85rem;margin-bottom:0.85rem;background:var(--surface-2);border:1px solid var(--border-ghost);border-radius:var(--radius)">'
+          }).filter(Boolean).join('<span style="color:var(--border-ghost);margin:0 0.25rem">/</span>');
+          // M-3: render the three rates as KPI stat blocks (uppercase --muted eyebrow above a
+          // large headline value). M-2: Budget Util uses --accent (was off-system --secondary).
+          var memKpi = function(value, label, valColor) {
+            return '<div style="display:flex;flex-direction:column;gap:0.15rem">'
+              + '<span style="font-family:var(--font-headline);font-size:0.6rem;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;color:var(--muted)">' + label + '</span>'
+              + '<span style="font-family:var(--font-headline);font-size:1.25rem;font-weight:700;line-height:1;color:' + valColor + '">' + value + '</span>'
+              + '</div>';
+          };
+          healthStripHtml = '<div style="display:flex;flex-wrap:wrap;align-items:center;gap:1.5rem;padding:0.75rem 0.95rem;margin-bottom:0.85rem;background:var(--surface-2);border:1px solid var(--border-ghost);border-radius:var(--radius)">'
             + '<span style="font-family:var(--font-headline);font-size:0.5625rem;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;color:var(--muted);white-space:nowrap">Retrieval Health</span>'
-            + '<div style="display:flex;flex-wrap:wrap;gap:1.25rem;align-items:center">'
-            + '<div style="display:flex;flex-direction:column;align-items:center"><span style="font-size:0.9375rem;font-weight:700;color:var(--accent)">' + hitRatePct + '</span><span style="font-size:0.625rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.1em">Hit Rate</span></div>'
-            + '<div style="display:flex;flex-direction:column;align-items:center"><span style="font-size:0.9375rem;font-weight:700;color:var(--tertiary)">' + avgSim + '</span><span style="font-size:0.625rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.1em">Avg Similarity</span></div>'
-            + '<div style="display:flex;flex-direction:column;align-items:center"><span style="font-size:0.9375rem;font-weight:700;color:var(--secondary)">' + budgetPct + '</span><span style="font-size:0.625rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.1em">Budget Util</span></div>'
-            + (tierItems ? '<div style="display:flex;flex-direction:column"><span style="font-size:0.625rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.1em;margin-bottom:0.2rem">Tier Breakdown</span><div style="display:flex;flex-wrap:wrap;gap:0.4rem;align-items:center">' + tierItems + '</div></div>' : '')
+            + '<div style="display:flex;flex-wrap:wrap;gap:1.75rem;align-items:flex-end">'
+            + memKpi(hitRatePct, 'Hit Rate', 'var(--accent)')
+            + memKpi(avgSim, 'Avg Similarity', 'var(--tertiary)')
+            + memKpi(budgetPct, 'Budget Util', 'var(--accent)')
+            + (tierItems ? '<div style="display:flex;flex-direction:column;gap:0.2rem"><span style="font-family:var(--font-headline);font-size:0.6rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:0.12em">Tier Breakdown</span><div style="display:flex;flex-wrap:wrap;gap:0.4rem;align-items:center">' + tierItems + '</div></div>' : '')
             + '</div></div>';
         }
 
@@ -4663,13 +4680,13 @@
         if (mode === 'semantic' && data.categories && data.categories.length > 0) {
           var cats = data.categories;
           var totalEntries = cats.reduce(function(s, c) { return s + c.count; }, 0);
-          var navRows = '<div data-mem-cat="" style="cursor:pointer;padding:0.65rem 0.8rem;border:1px solid ' + (!cat ? 'var(--accent)' : 'var(--border-soft)') + ';border-radius:6px;background:' + (!cat ? 'var(--accent-dim)' : 'rgba(255,255,255,0.01)') + ';display:flex;justify-content:space-between;align-items:center;gap:0.75rem">'
+          var navRows = '<div data-mem-cat="" style="cursor:pointer;padding:0.65rem 0.8rem;border:1px solid ' + (!cat ? 'var(--accent)' : 'var(--border-ghost)') + ';border-radius:6px;background:' + (!cat ? 'var(--accent-dim)' : 'var(--surface-2)') + ';display:flex;justify-content:space-between;align-items:center;gap:0.75rem">'
             + '<div><div style="font-size:0.78rem;font-weight:600;color:var(--text)">All Categories</div><div style="font-size:0.68rem;color:var(--muted)">Browse the full semantic memory set</div></div>'
             + '<span class="badge ' + (!cat ? 'active' : 'muted') + '" style="white-space:nowrap">' + totalEntries + '</span>'
             + '</div>';
           cats.forEach(function(c) {
             var active = cat === c.category;
-            navRows += '<div data-mem-cat="' + esc(c.category) + '" style="cursor:pointer;padding:0.65rem 0.8rem;border:1px solid ' + (active ? 'var(--accent)' : 'var(--border-soft)') + ';border-radius:6px;background:' + (active ? 'var(--accent-dim)' : 'rgba(255,255,255,0.01)') + ';display:flex;justify-content:space-between;align-items:center;gap:0.75rem">'
+            navRows += '<div data-mem-cat="' + esc(c.category) + '" style="cursor:pointer;padding:0.65rem 0.8rem;border:1px solid ' + (active ? 'var(--accent)' : 'var(--border-ghost)') + ';border-radius:6px;background:' + (active ? 'var(--accent-dim)' : 'var(--surface-2)') + ';display:flex;justify-content:space-between;align-items:center;gap:0.75rem">'
               + '<div><div style="font-size:0.78rem;font-weight:600;color:var(--text)">' + esc(c.category) + '</div><div style="font-size:0.68rem;color:var(--muted)">Semantic category</div></div>'
               + '<span class="badge ' + (active ? 'active' : 'muted') + '" style="white-space:nowrap">' + c.count + '</span>'
               + '</div>';
@@ -4685,11 +4702,11 @@
           var list = memPaged.map(function(e) {
             return '<div class="card" style="margin-bottom:0.5rem">'
               + '<div style="display:flex;justify-content:space-between;align-items:baseline">'
-              + '<strong style="color:var(--text);font-size:0.875rem">' + esc(e.key || '') + '</strong>'
+              + '<strong style="color:var(--text);font-size:0.875rem;font-family:var(--font-mono)">' + esc(e.key || '') + '</strong>'
               + '<span class="badge muted" style="font-size:0.7rem">' + esc(e.category || '') + '</span>'
               + '</div>'
               + '<div style="margin-top:4px">' + formatMemContent(e.value || e.content || '') + '</div>'
-              + '<div style="margin-top:6px"><span class="badge">conf: ' + esc(String(e.confidence != null ? e.confidence : '—')) + '</span></div>'
+              + '<div style="margin-top:6px">' + statusBadgeHTML('neutral', 'conf ' + memNumOrDash(e.confidence)) + '</div>'
               + '</div>';
           }).join('') || '<p style="color:var(--muted)">No entries' + (cat ? ' in "' + esc(cat) + '"' : '') + '. Try a different category filter.</p>';
           var contentHtml = '<div>'
@@ -4727,8 +4744,8 @@
               + '<div>' + formatMemContent(e.content || '') + '</div>'
               + '<div style="margin-top:6px">'
               + '<span class="badge muted">' + esc(e.entry_type || '—') + '</span> '
-              + '<span class="badge">imp: ' + esc(String(e.importance != null ? e.importance : '—')) + '</span> '
-              + '<span style="font-size:0.7rem;color:var(--muted)">' + esc((e.session_id || '').substring(0, 8)) + '</span>'
+              + statusBadgeHTML('neutral', 'imp ' + memNumOrDash(e.importance)) + ' '
+              + '<span style="font-size:0.7rem;color:var(--muted);font-family:var(--font-mono)">' + esc((e.session_id || '').substring(0, 8)) + '</span>'
               + (ts ? ' <span style="font-size:0.7rem;color:var(--muted)">' + esc(ts) + '</span>' : '')
               + '</div></div>';
           }).join('') || '<p style="color:var(--muted)">No working memory entries. Open a session and send a message to populate this view.</p>';
@@ -4736,18 +4753,31 @@
         }
 
         if (mode === 'search') {
-          var searchHtml = '<div style="margin-bottom:1rem"><input type="text" id="memory-search-q" placeholder="Search across all memory\u2026" style="padding:0.5rem 1rem;background:var(--surface);border:1px solid var(--border);border-radius:4px;color:var(--text);width:100%;max-width:400px;font-family:var(--font)"><button class="btn" style="margin-left:8px" id="memory-search-btn">' + uiBtnLabel('search', 'Search') + '</button></div>';
+          var searchHtml = '<div style="margin-bottom:1rem"><input type="text" id="memory-search-q" placeholder="Search across all memory\u2026" style="padding:0.5rem 1rem;background:var(--surface);border:1px solid var(--border);border-radius:4px;color:var(--text);width:100%;max-width:400px;font-family:var(--font)"><button class="btn secondary" style="margin-left:8px" id="memory-search-btn">' + uiBtnLabel('search', 'Search') + '</button></div>';
           return snapshotErrorHtml + healthStripHtml + tabButtons + searchHtml + '<div id="memory-search-results"><p style="color:var(--muted)">Enter a query and click Search (example: <code>token budget</code>).</p></div>';
         }
 
         var list = memPaged.map(function(e) {
           var type = e.entry_type || e.classification || e.category || '\u2014';
-          var imp = e.importance != null ? e.importance : (e.confidence != null ? e.confidence : '\u2014');
-          var content = e.content || e.value || '';
-          if (!content && e.key) content = e.key + ': ' + (e.summary || '');
-          if (!content) { try { var ek = Object.keys(e).filter(function(k) { return k !== 'id' && k !== 'created_at' && k !== 'updated_at'; }); content = ek.map(function(k) { return k + ': ' + String(e[k] || ''); }).join(' | '); } catch(_) { content = '(no content)'; } }
+          var imp = e.importance != null ? e.importance : (e.confidence != null ? e.confidence : null);
+          // M-1: never String(obj) (yields [object Object]). Prefer a string content field and
+          // format it via formatMemContent; otherwise render the remaining fields as a structured
+          // table via formatMemValue. Only when there is truly nothing do we show "(no content)".
+          var contentHtml;
+          var strContent = e.content || e.value || '';
+          if (!strContent && e.key) strContent = e.key + ': ' + (e.summary || '');
+          if (strContent) {
+            contentHtml = formatMemContent(strContent);
+          } else {
+            var rest = {};
+            Object.keys(e).forEach(function(k) {
+              if (k === 'id' || k === 'created_at' || k === 'updated_at' || k === 'tier' || k === 'entry_type' || k === 'importance' || k === 'confidence') return;
+              if (e[k] != null && e[k] !== '') rest[k] = e[k];
+            });
+            contentHtml = Object.keys(rest).length ? formatMemValue(rest, 0) : '<span style="color:var(--muted)">(no content)</span>';
+          }
           var ts = e.created_at ? e.created_at.substring(0, 16).replace('T', ' ') : (e.updated_at ? e.updated_at.substring(0, 16).replace('T', ' ') : '');
-          return '<div class="card" style="margin-bottom:0.5rem"><div>' + formatMemContent(content) + '</div><div style="margin-top:6px"><span class="badge muted">' + esc(type) + '</span> <span class="badge">imp: ' + esc(String(imp)) + '</span>' + (ts ? ' <span style="font-size:0.7rem;color:var(--muted)">' + esc(ts) + '</span>' : '') + '</div></div>';
+          return '<div class="card" style="margin-bottom:0.5rem"><div>' + contentHtml + '</div><div style="margin-top:6px"><span class="badge muted">' + esc(type) + '</span> ' + statusBadgeHTML('neutral', 'imp ' + memNumOrDash(imp)) + (ts ? ' <span style="font-size:0.7rem;color:var(--muted)">' + esc(ts) + '</span>' : '') + '</div></div>';
         }).join('') || '<p style="color:var(--muted)">No entries found for this memory view yet.</p>';
         return snapshotErrorHtml + healthStripHtml + tabButtons + memFilterBar() + '<div id="memory-list">' + list + '</div>' + memPager();
       });
