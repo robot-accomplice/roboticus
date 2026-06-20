@@ -3501,6 +3501,21 @@
   var PROVIDERS = ['anthropic', 'openai', 'google'];
 
   var sparklineId = 0;
+  // Build a valid rgba() from a base color + alpha (0..1), accepting BOTH #rrggbb
+  // and rgb(...)/rgba(...) inputs. getComputedStyle returns rgb(...) for tokens, so the
+  // old `color + 'hexAlpha'` concatenation produced invalid colors (canvas addColorStop threw).
+  function colorWithAlpha(color, a) {
+    color = String(color || '').trim();
+    if (color.charAt(0) === '#') {
+      var h = color.slice(1);
+      if (h.length === 3) h = h.charAt(0) + h.charAt(0) + h.charAt(1) + h.charAt(1) + h.charAt(2) + h.charAt(2);
+      var r = parseInt(h.slice(0, 2), 16), g = parseInt(h.slice(2, 4), 16), b = parseInt(h.slice(4, 6), 16);
+      return 'rgba(' + r + ',' + g + ',' + b + ',' + a + ')';
+    }
+    var m = color.match(/^rgba?\(([^)]+)\)/);
+    if (m) { var pp = m[1].split(',').map(function(x) { return x.trim(); }); return 'rgba(' + pp[0] + ',' + pp[1] + ',' + pp[2] + ',' + a + ')'; }
+    return color;
+  }
   function renderSparkCanvas(series, opts) {
     opts = opts || {};
     var id = 'spark-' + (++sparklineId);
@@ -3534,8 +3549,8 @@
         return padTop + usableH - n * usableH;
       }
       var grad = ctx.createLinearGradient(0, padTop, 0, H);
-      grad.addColorStop(0, color + Math.round(fillFrom * 255).toString(16).padStart(2, '0'));
-      grad.addColorStop(1, color + '00');
+      grad.addColorStop(0, colorWithAlpha(color, fillFrom));
+      grad.addColorStop(1, colorWithAlpha(color, 0));
       ctx.beginPath(); ctx.moveTo(toX(0), H);
       for (var i = 0; i < series.length; i++) {
         if (i === 0) ctx.lineTo(toX(0), toY(series[0]));
@@ -3590,7 +3605,7 @@
       for (var k = keys.length - 1; k >= 0; k--) {
         var color = colors[keys[k]] || '#9baad6';
         var grad = ctx.createLinearGradient(0, padTop, 0, H - padBot);
-        grad.addColorStop(0, color + '55'); grad.addColorStop(1, color + '08');
+        grad.addColorStop(0, colorWithAlpha(color, 0.33)); grad.addColorStop(1, colorWithAlpha(color, 0.03));
         ctx.beginPath(); ctx.moveTo(toX(0), toY(0));
         for (var i = 0; i < len; i++) {
           var topVal = stacked[i].layers[k].top;
