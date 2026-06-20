@@ -720,6 +720,15 @@
     .settings-lint.err { color: var(--error); }
     .settings-form { display: flex; flex-direction: column; gap: 1.25rem; }
     .settings-section { background: var(--surface-2); border: 1px solid var(--border-ghost); border-radius: var(--radius); padding: 1.25rem; }
+    /* C2: Configuration master-detail — left section-nav + active-section content. */
+    .settings-config-layout { display: grid; grid-template-columns: 210px minmax(0,1fr); gap: 1.25rem; align-items: start; }
+    .settings-section-nav { display: flex; flex-direction: column; gap: 0.15rem; position: sticky; top: 0; }
+    .settings-section-nav button { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; width: 100%; text-align: left; background: transparent; border: 1px solid transparent; border-radius: var(--radius-sm); color: var(--muted); font-family: var(--font-headline); font-size: 0.72rem; padding: 0.5rem 0.7rem; cursor: pointer; transition: all 0.15s; }
+    .settings-section-nav button:hover { color: var(--text); background: var(--surface-2); }
+    .settings-section-nav button.active { color: var(--accent); background: var(--surface-4); border-color: var(--border-ghost); font-weight: 600; }
+    .settings-section-nav .sec-dirty-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--warning); box-shadow: 0 0 6px var(--warning); flex-shrink: 0; }
+    .settings-config-content { min-width: 0; }
+    @media (max-width: 860px) { .settings-config-layout { grid-template-columns: 1fr; } .settings-section-nav { flex-direction: row; flex-wrap: wrap; position: static; } }
     .settings-section-title { font-family: var(--font-headline); font-size: 0.6875rem; text-transform: uppercase; letter-spacing: 0.15em; color: var(--accent); margin-bottom: 0.75rem; font-weight: 600; }
     .settings-row { display: grid; grid-template-columns: 320px 1fr; gap: 0.75rem; align-items: center; margin-bottom: 0.5rem; }
     .settings-row:last-child { margin-bottom: 0; }
@@ -9618,7 +9627,25 @@
           }
         };
 
+        // C2 master-detail: a left section-nav, then only the active group's content.
+        var _renderableGroups = sectionGroups.filter(function(g) {
+          return g.sections.some(function(s) { return draft[s] && typeof draft[s] === 'object' && !hiddenSections[s]; });
+        });
+        var _activeSection = self._settingsActiveSection;
+        if (!_renderableGroups.some(function(g) { return g.label === _activeSection; })) {
+          _activeSection = _renderableGroups.length ? _renderableGroups[0].label : null;
+        }
+        self._settingsActiveSection = _activeSection;
+        var _groupDirty = function(g) {
+          return _cachedConfig && g.sections.some(function(s) { return JSON.stringify(draft[s]) !== JSON.stringify(_cachedConfig[s]); });
+        };
+        html += '<div class="settings-config-layout"><div class="settings-section-nav">'
+          + _renderableGroups.map(function(g) {
+              return '<button data-settings-section="' + esc(g.label) + '" class="' + (g.label === _activeSection ? 'active' : '') + '"><span>' + esc(g.label) + '</span>' + (_groupDirty(g) ? '<span class="sec-dirty-dot" title="Unsaved changes in this section"></span>' : '') + '</button>';
+            }).join('')
+          + '</div><div class="settings-config-content">';
         sectionGroups.forEach(function(group) {
+        if (_activeSection && group.label !== _activeSection) return;
         var groupSections = group.sections.filter(function(s) {
           return draft[s] && typeof draft[s] === 'object' && !hiddenSections[s];
         });
@@ -10259,7 +10286,7 @@
           html += '</div>';
         });
         }); // end sectionGroups.forEach
-        html += '</div>' + actions;
+        html += '</div></div></div>' + actions;
         return html;
       });
     },
@@ -12486,6 +12513,12 @@
       if (App._settingsMode === 'raw' && newMode !== 'raw') App._settingsRawText = null;
       if (newMode === 'models') App._initModelOrderFromDraft();
       App._settingsMode = newMode; App.navigate('settings'); return;
+    }
+    var settingsSection = e.target.closest('[data-settings-section]');
+    if (settingsSection) {
+      App._settingsActiveSection = settingsSection.getAttribute('data-settings-section');
+      App.navigate('settings');
+      return;
     }
     if (e.target.closest('[data-settings-toggle-advanced]')) {
       App._settingsAdvancedExpanded = !App._settingsAdvancedExpanded;
