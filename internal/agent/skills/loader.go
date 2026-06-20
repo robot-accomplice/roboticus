@@ -28,6 +28,28 @@ type Trigger struct {
 	Keywords []string `yaml:"keywords" json:"keywords"`
 }
 
+// UnmarshalYAML accepts BOTH the natural shorthand `triggers: [a, b]` (a sequence
+// of keyword strings) AND the explicit `triggers: {keywords: [a, b]}` form. Skill
+// authors (and a whole shipped pack) write the list form; without this the loader
+// silently dropped those skills (yaml: cannot unmarshal !!seq into skills.Trigger).
+func (t *Trigger) UnmarshalYAML(value *yaml.Node) error {
+	if value.Kind == yaml.SequenceNode {
+		var kws []string
+		if err := value.Decode(&kws); err != nil {
+			return err
+		}
+		t.Keywords = kws
+		return nil
+	}
+	type triggerAlias Trigger
+	var a triggerAlias
+	if err := value.Decode(&a); err != nil {
+		return err
+	}
+	*t = Trigger(a)
+	return nil
+}
+
 // ToolChainStep defines a single tool invocation within a structured skill.
 type ToolChainStep struct {
 	ToolName string            `yaml:"tool" json:"tool"`
