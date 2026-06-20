@@ -148,3 +148,33 @@ func firstExistingFile(paths ...string) string {
 	}
 	return ""
 }
+
+// RemediateUnsoundDefinition fixes an unsound skill/plugin definition by either
+// quarantining it (reversible: moved under <instance>/quarantine/<kind>, a location
+// no loader or validator scans) or deleting it. Quarantine is the safe default per
+// the mechanic safety model; delete is offered for definitively-unwanted definitions.
+// Apps are registry-managed and not file-quarantinable here.
+func RemediateUnsoundDefinition(cfg *core.Config, issue ValidationIssue, del bool) (action string, reversal string, err error) {
+	if issue.Kind == "app" {
+		return "", "", fmt.Errorf("app %q is registry-managed; use `roboticus app remove %s`", issue.Name, issue.Name)
+	}
+	unit := issue.Path
+	if b := strings.ToLower(filepath.Base(unit)); b == "skill.md" || b == "manifest.toml" || b == "manifest.yaml" || b == "manifest.yml" || b == "plugin.toml" || b == "plugin.yaml" || b == "plugin.yml" {
+		unit = filepath.Dir(unit) // structured skill / plugin: the whole definition dir
+	}
+	if del {
+		if err := os.RemoveAll(unit); err != nil {
+			return "", "", fmt.Errorf("delete %s: %w", unit, err)
+		}
+		return fmt.Sprintf("%s %s: deleted (%s)", issue.Kind, issue.Name, unit), "", nil
+	}
+	qroot := filepath.Join(core.InstanceDir(cfg), "quarantine", issue.Kind)
+	if err := os.MkdirAll(qroot, 0o700); err != nil {
+		return "", "", fmt.Errorf("create quarantine %s: %w", qroot, err)
+	}
+	dst := filepath.Join(qroot, filepath.Base(unit))
+	if err := os.Rename(unit, dst); err != nil {
+		return "", "", fmt.Errorf("quarantine %s: %w", unit, err)
+	}
+	return fmt.Sprintf("%s %s: quarantined", issue.Kind, issue.Name), "restore from " + dst, nil
+}
