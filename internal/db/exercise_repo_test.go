@@ -361,3 +361,48 @@ func TestExerciseEvidenceCountByModel_IgnoresAllZeroPlaceholders(t *testing.T) {
 		t.Fatalf("classified zero-quality evidence count = %d, want 1", counts["model-evidence"])
 	}
 }
+
+// TestExerciseScorecard_SingleModelExerciseDoesNotHideOthers is the regression for
+// the reported bug: exercising ONE model wiped all other benchmark results from the
+// comparison. Cause was a GLOBAL single-revision pin (the most-recent run's revision
+// for all models); a single-model exercise at a new revision orphaned every other
+// model. The per-model pin must keep each model at its own latest revision.
+func TestExerciseScorecard_SingleModelExerciseDoesNotHideOthers(t *testing.T) {
+	store := testTempStore(t)
+	ctx := context.Background()
+
+	// model-a benchmarked at an OLDER revision; model-b later exercised ALONE at a NEWER one.
+	if err := InsertBaselineRun(ctx, store, BaselineRunRow{
+		RunID: "run-a", Initiator: "test", Status: "completed",
+		ModelCount: 1, Models: []string{"model-a"}, Iterations: 1,
+		GitRevision: "revOLD", StartedAt: "2026-06-01T00:00:00Z",
+	}); err != nil {
+		t.Fatalf("InsertBaselineRun run-a: %v", err)
+	}
+	if err := InsertBaselineRun(ctx, store, BaselineRunRow{
+		RunID: "run-b", Initiator: "test", Status: "completed",
+		ModelCount: 1, Models: []string{"model-b"}, Iterations: 1,
+		GitRevision: "revNEW", StartedAt: "2026-06-20T00:00:00Z",
+	}); err != nil {
+		t.Fatalf("InsertBaselineRun run-b: %v", err)
+	}
+	for _, row := range []ExerciseResultRow{
+		{ID: "a-coding", RunID: "run-a", Model: "model-a", IntentClass: "CODING", Complexity: "trivial", Prompt: "p", Content: "ok", Quality: 0.5, LatencyMs: 100, Passed: true},
+		{ID: "b-coding", RunID: "run-b", Model: "model-b", IntentClass: "CODING", Complexity: "trivial", Prompt: "p", Content: "ok", Quality: 0.7, LatencyMs: 100, Passed: true},
+	} {
+		if err := InsertExerciseResult(ctx, store, row); err != nil {
+			t.Fatalf("InsertExerciseResult %s: %v", row.ID, err)
+		}
+	}
+
+	models := map[string]bool{}
+	for _, e := range ExerciseScorecard(ctx, store) {
+		models[e.Model] = true
+	}
+	if !models["model-a"] {
+		t.Fatalf("model-a (older revision) was hidden by exercising model-b at a newer revision")
+	}
+	if !models["model-b"] {
+		t.Fatalf("model-b missing from scorecard")
+	}
+}

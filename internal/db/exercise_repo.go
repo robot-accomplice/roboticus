@@ -299,49 +299,54 @@ type ExerciseScorecardEntry struct {
 // no-op and all rows remain eligible, preserving historical evidence.
 func ExerciseScorecard(ctx context.Context, store *Store) []ExerciseScorecardEntry {
 	rows, err := store.QueryContext(ctx,
-		`WITH target_revision AS (
-		   SELECT git_revision AS rev
-		   FROM baseline_runs
-		   WHERE COALESCE(TRIM(git_revision), '') <> ''
-		   ORDER BY started_at DESC, rowid DESC
-		   LIMIT 1
+		`WITH model_pinned_rev AS (
+		   -- F2 single-revision soundness enforced PER MODEL (not globally): each
+		   -- model's score is pinned to the git_revision of THAT model's most-recently
+		   -- started run (a revisioned run wins over an unknown-revision one; '' only
+		   -- when the model has no revisioned run, preserving legacy evidence). Doing
+		   -- this per-model means exercising ONE model never excludes every OTHER model
+		   -- (whose last run was at an older revision) from the scorecard/comparison.
+		   SELECT model, rev FROM (
+		     SELECT e.model AS model,
+		            COALESCE(TRIM(br.git_revision), '') AS rev,
+		            ROW_NUMBER() OVER (
+		              PARTITION BY e.model
+		              ORDER BY (CASE WHEN COALESCE(TRIM(br.git_revision), '') <> '' THEN 0 ELSE 1 END) ASC,
+		                       COALESCE(br.started_at, e.created_at) DESC, e.rowid DESC
+		            ) AS rn
+		     FROM exercise_results e
+		     LEFT JOIN baseline_runs br ON br.run_id = e.run_id
+		   ) WHERE rn = 1
 		 ),
 		 revision_runs AS (
-		   -- Eligible exercise-result runs (F2 single-revision pin). A run's
-		   -- effective revision is its baseline_runs.git_revision, or '' when
-		   -- unknown (no baseline_runs row, or empty git_revision). A run is
-		   -- eligible when its revision matches the target revision OR is unknown.
-		   -- When NO run anywhere records a revision the target is empty and the
-		   -- pin is a no-op, preserving legacy evidence.
-		   SELECT DISTINCT e.run_id
+		   -- (model, run) pairs eligible under each model's own pinned revision.
+		   SELECT DISTINCT e.model AS model, e.run_id AS run_id
 		   FROM exercise_results e
 		   LEFT JOIN baseline_runs br ON br.run_id = e.run_id
-		   WHERE COALESCE(TRIM(br.git_revision), '') = COALESCE((SELECT rev FROM target_revision), '')
-		      OR COALESCE(TRIM(br.git_revision), '') = ''
+		   JOIN model_pinned_rev mpr ON mpr.model = e.model
+		   WHERE COALESCE(TRIM(br.git_revision), '') = mpr.rev
 		 ),
 		 latest_intent_runs AS (
-		   SELECT model, intent_class, run_id
-		   FROM (
-		     SELECT model, intent_class, run_id,
+		   SELECT model, intent_class, run_id FROM (
+		     SELECT er.model, er.intent_class, er.run_id,
 		            ROW_NUMBER() OVER (
-		              PARTITION BY model, intent_class
-		              ORDER BY created_at DESC, rowid DESC
+		              PARTITION BY er.model, er.intent_class
+		              ORDER BY er.created_at DESC, er.rowid DESC
 		            ) AS rn
-		     FROM exercise_results
-		     WHERE run_id IN (SELECT run_id FROM revision_runs)
-		       AND NOT (
-		       COALESCE(result_class, '') IN ('transport_error', 'provider_timeout', 'provider_unreachable', 'model_unavailable', 'invalid_request', 'provider_server_error', 'provider_selection_failure', 'runner_failure', 'validity_ambiguous')
-		       OR (COALESCE(result_class, '') = '' AND TRIM(COALESCE(error_msg, '')) <> '')
+		     FROM exercise_results er
+		     JOIN revision_runs rr ON rr.run_id = er.run_id AND rr.model = er.model
+		     WHERE NOT (
+		       COALESCE(er.result_class, '') IN ('transport_error', 'provider_timeout', 'provider_unreachable', 'model_unavailable', 'invalid_request', 'provider_server_error', 'provider_selection_failure', 'runner_failure', 'validity_ambiguous')
+		       OR (COALESCE(er.result_class, '') = '' AND TRIM(COALESCE(er.error_msg, '')) <> '')
 		       OR (
-		         COALESCE(result_class, '') = ''
-		         AND TRIM(COALESCE(error_msg, '')) = ''
-		         AND TRIM(COALESCE(content, '')) = ''
-		         AND COALESCE(passed, 0) = 0
-		         AND COALESCE(quality, 0) = 0
+		         COALESCE(er.result_class, '') = ''
+		         AND TRIM(COALESCE(er.error_msg, '')) = ''
+		         AND TRIM(COALESCE(er.content, '')) = ''
+		         AND COALESCE(er.passed, 0) = 0
+		         AND COALESCE(er.quality, 0) = 0
 		       )
 		     )
-		   )
-		   WHERE rn = 1
+		   ) WHERE rn = 1
 		 )
 		 SELECT e.model, e.intent_class, AVG(e.quality),
 		        CAST(AVG(CASE
