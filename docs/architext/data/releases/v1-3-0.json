@@ -7,7 +7,7 @@
  "targetWindow": "Planning crystallized 2026-06-17 from the approved brainstorm sketch; work not yet started. Audit-first, dependency-ordered (Phase 0 open -> Phase 3 validate/close). No firm target date set.",
  "lastUpdated": "2026-06-20",
  "updateSource": "operator dogfooding 2026-06-20",
- "summary": "Feature-tier release (minor, not a patch): promote the v1.2.0 bundled llama.cpp sidecar from embeddings-only to a first-class local LLM host, and stand up a dedicated Models page (model config decomposed out of monolithic Settings, local-host management UI, HuggingFace discover/compat/download/SHA-pin/install/activate flow, BYO-GGUF-URL path) that manages embedded AND external local backends as first-class peers (additive: external llama.cpp/Ollama support is NOT removed). Alongside: a whole-UI dashboard remediation + redesign from the approved design handoff (P0 correctness, A1-A6 primitives, Models/Settings/Observability redesigns, command palette, polish), an intelligent parallel compaction engine (wheat/chaff off the critical path -> persistence + runtime context reduction), the long-planned execution-grounded real coding benchmark, a post-v1.2.0 wholesale benchmark re-run (now also exercising the local-host route), per-use-case model recommendations turning benchmark scores into a decision (up to 3 local + 3 cloud for coding/general-assistant/chatbot, deterministic over quant/qual/latency, additive and routing-neutral), a fresh cycle-opening triple-lens code audit, soak infrastructure (orchestration harness + gate-on-resolution + the answer-fidelity correct-answer-survival inverse-soak), two contained correctness fixes (per-turn retry-cost ceiling, verifier evidence recovery on TOTOF-collapse), and a full-scale product-knowledge pack refresh (all versions, source-backed, current). Also folds in the Mechanic: a framework-native, deterministic maintenance/repair subsystem (modeled on RunHygiene, no LLM/no authority negotiation, idempotent) that supersedes the subagent-delegation framing and generalizes self-heal across DATABASE (5 hygiene coverage gaps + 3 recurring sources, with source fixes), WORKSPACE, CONFIGURATION, PLUGINS, SKILLS, and SECURITY (sensitive domains report-and-propose only); per the v1.3.0+ charter the tail domains may extend past v1.3.0. HELD 2026-06-20 for a 16-item dashboard-fidelity review (operator dogfooding): every surface must be truthful, self-explanatory, and actionable. Correctness cluster first. See scope dashboard-fidelity-review-v130.",
+ "summary": "Feature-tier release (minor, not a patch): promote the v1.2.0 bundled llama.cpp sidecar from embeddings-only to a first-class local LLM host, and stand up a dedicated Models page (model config decomposed out of monolithic Settings, local-host management UI, HuggingFace discover/compat/download/SHA-pin/install/activate flow, BYO-GGUF-URL path) that manages embedded AND external local backends as first-class peers (additive: external llama.cpp/Ollama support is NOT removed). Alongside: a whole-UI dashboard remediation + redesign from the approved design handoff (P0 correctness, A1-A6 primitives, Models/Settings/Observability redesigns, command palette, polish), an intelligent parallel compaction engine (wheat/chaff off the critical path -> persistence + runtime context reduction), the long-planned execution-grounded real coding benchmark, a post-v1.2.0 wholesale benchmark re-run (now also exercising the local-host route), per-use-case model recommendations turning benchmark scores into a decision (up to 3 local + 3 cloud for coding/general-assistant/chatbot, deterministic over quant/qual/latency, additive and routing-neutral), a fresh cycle-opening triple-lens code audit, soak infrastructure (orchestration harness + gate-on-resolution + the answer-fidelity correct-answer-survival inverse-soak), two contained correctness fixes (per-turn retry-cost ceiling, verifier evidence recovery on TOTOF-collapse), and a full-scale product-knowledge pack refresh (all versions, source-backed, current). Also folds in the Mechanic: a framework-native, deterministic maintenance/repair subsystem (modeled on RunHygiene, no LLM/no authority negotiation, idempotent) that supersedes the subagent-delegation framing and generalizes self-heal across DATABASE (5 hygiene coverage gaps + 3 recurring sources, with source fixes), WORKSPACE, CONFIGURATION, PLUGINS, SKILLS, and SECURITY (sensitive domains report-and-propose only); per the v1.3.0+ charter the tail domains may extend past v1.3.0. HELD 2026-06-20 for a ongoing dashboard-fidelity review (24+ items) (operator dogfooding): every surface must be truthful, self-explanatory, and actionable. Correctness cluster first. See scope dashboard-fidelity-review-v130.",
  "scope": {
   "required": [
    {
@@ -450,7 +450,7 @@
     "title": "Dashboard fidelity review (dogfooding): truthful, self-explanatory, actionable surfaces",
     "kind": "bug-fix",
     "status": "in-progress",
-    "summary": "Operator dogfooding of the self-hosted dashboard surfaced 16 fidelity defects. Through-line: every surface must tell the truth (no contradictory/zero/stale data), explain itself (no unlabeled glyphs/metrics/timeframes), and offer real actions (no no-op buttons). Operator decision 2026-06-20: HOLD v1.3.0 until the whole batch is resolved; correctness cluster first. Items grouped in evidence; several need backend/data wiring, not just UI.",
+    "summary": "Operator dogfooding of the self-hosted dashboard surfaced 24+ fidelity defects (ongoing dogfooding review). Through-line: every surface must tell the truth (no contradictory/zero/stale data), explain itself (no unlabeled glyphs/metrics/timeframes), and offer real actions (no no-op buttons). Operator decision 2026-06-20: HOLD v1.3.0 until the whole batch is resolved; correctness cluster first. Items grouped in evidence; several need backend/data wiring, not just UI.",
     "source": "ad-hoc",
     "priority": "high",
     "workstreamId": "v130-dashboard-fidelity",
@@ -478,7 +478,20 @@
      "(9) Integrations TEST must prove the channel: send a message, ask the user to reply, confirm receipt.",
      "D. INTERACTION / LAYOUT:",
      "(1) Sessions: add a session-timeout column; a multi-select with archive/delete in the action header; put New Session + count + Show Archived + Search on one line.",
-     "Source: operator dogfooding screenshots 2026-06-20."
+     "Source: operator dogfooding screenshots 2026-06-20.",
+     "E. INFORMATION ARCHITECTURE / CONSOLIDATION (domain config belongs with its domain, not scattered in Settings):",
+     "(18) Models -> Providers must own provider configuration (keys, URLs, paths, tiers); everything model-related belongs on the Models page, not Settings -> Models & Routing.",
+     "(20) Settings 'Behavioral correction — embedding' belongs under Models, must reflect the bundled SIDECAR (card copy is stale: says 'Pulls via Ollama'), read clearly, and its text is visually bunched/broken.",
+     "(21) Settings: drop the Models & Routing section (belongs on Models); the content box also does not align with the top of the nav (layout).",
+     "(23) Settings -> Channels (telegram/whatsapp/signal/discord/email/web/tui/voice) belongs under Integrations.",
+     "F. RESTART-NOT-NEEDED (audit + stop telling users to restart when changes apply live): (17) Catalog install should not require restart; (15) routing order; verify each 'restart required' claim (wallet/chain, embedding, providers) and remove the false ones.",
+     "G. SETTINGS-FORM TRUST + POLISH (CORRECTNESS): (22) the Settings provider/config UI is off-design + ugly AND the operator has no confidence in the controls' accuracy ('things that can't possibly be true') — audit the struct-driven form for values that don't match real config.",
+     "(17) Models Catalog: put the search bar on the same line as the 'HuggingFace catalog' header.",
+     "(19) Wallet: Copy copies an empty address (only a '—'); hide/disable Copy when no wallet address is configured and show a clear not-configured state.",
+     "2026-06-20 batch 2: items 17-23 added from continued dogfooding; total now 23.",
+     "(24) Settings -> Media Devices list is off-design and reads as a messy list of garbage; bring it into the design language.",
+     "SYSTEMIC: the violations cluster in the Settings INNER-FORM rendering (providers, media devices, embedding card, channels) — the struct-driven form was never brought into the C2 design language; that inner rendering + the IA consolidation (model config -> Models, channels -> Integrations) are the core of this batch.",
+     "2026-06-20 batch 3: item 24 added; review is ONGOING (count open)."
     ]
    }
   ],
@@ -1112,7 +1125,7 @@
    "owner": "maintainer",
    "status": "in-progress",
    "posture": "at-risk",
-   "summary": "16 dogfooding-found fidelity defects; release held until resolved; correctness cluster first.",
+   "summary": "24+ dogfooding-found fidelity defects; release held until resolved; correctness cluster first.",
    "progress": 0,
    "itemIds": [
     "dashboard-fidelity-review-v130"
@@ -1176,7 +1189,7 @@
   },
   {
    "id": "v130-blocker-dashboard-fidelity",
-   "title": "Dashboard fidelity batch (16 dogfooding defects) must be resolved before v1.3.0",
+   "title": "Dashboard fidelity batch (24+ dogfooding defects (ongoing)) must be resolved before v1.3.0",
    "severity": "high",
    "status": "in-progress",
    "owner": "maintainer",
