@@ -117,7 +117,13 @@ func TestDashboard_SessionSendSupportsMediaOverWebsocketControl(t *testing.T) {
 	}
 }
 
-func TestDashboard_SettingsChannelsRenderFullDefaultFieldShapes(t *testing.T) {
+// The channel config editor moved from Settings to the Integrations page (operator
+// IA: all channel configuration lives under Integrations, alongside live health).
+// The full default field-shape contract below is unchanged by the move — these are
+// content-presence checks on the channel editor, not page-location checks — so the
+// intent (a rich default-field editor, never a legacy one-button placeholder) is
+// preserved; only its home changed.
+func TestDashboard_IntegrationsChannelsRenderFullDefaultFieldShapes(t *testing.T) {
 	data, err := os.ReadFile("dashboard_spa.html")
 	if err != nil {
 		t.Skipf("dashboard_spa.html not found: %v", err)
@@ -146,7 +152,7 @@ func TestDashboard_SettingsChannelsRenderFullDefaultFieldShapes(t *testing.T) {
 		"chData = mergeChannelDefaults(ch, chData);",
 	} {
 		if !strings.Contains(content, needle) {
-			t.Fatalf("settings channel default field-shape contract missing %q", needle)
+			t.Fatalf("integrations channel default field-shape contract missing %q", needle)
 		}
 	}
 	for _, forbidden := range []string{
@@ -155,7 +161,7 @@ func TestDashboard_SettingsChannelsRenderFullDefaultFieldShapes(t *testing.T) {
 		"token_env: 'TELEGRAM_BOT_TOKEN'",
 	} {
 		if strings.Contains(content, forbidden) {
-			t.Fatalf("settings channels must not regress to one-button legacy placeholder path containing %q", forbidden)
+			t.Fatalf("integrations channels must not regress to one-button legacy placeholder path containing %q", forbidden)
 		}
 	}
 }

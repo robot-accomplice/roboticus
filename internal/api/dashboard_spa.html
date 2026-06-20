@@ -6163,7 +6163,13 @@
     },
 
     renderIntegrations: function() {
+      var self = this;
       if (!this._channelsSnapshot) this._wsSubscribe(['channels']);
+      // Channel CONFIG now lives on Integrations alongside live health (operator IA),
+      // so the page needs the config snapshot (shared draft source + schema) like
+      // Settings does. Subscribe to 'config' so draft.channels.* and the schema are
+      // present for the relocated editor + save-bar.
+      if (!this._configSnapshot) this._wsSubscribe(['config']);
       return Promise.resolve(this._channelsSnapshot || { channels: [], dead_letters: [] }).then(function(res) {
         var channels = res.channels || [];
         var html = '<h3>Integrations</h3><p style="color:var(--muted);font-size:0.875rem;margin-bottom:1rem">Channel adapters, health status, and message statistics.</p>';
@@ -6206,6 +6212,16 @@
               html += '</tr>';
             });
             html += '</tbody></table>';
+          }
+          // ── Relocated channel configuration editor (operator IA) ──
+          // Editable channel config moved here from Settings. It reads/writes the same
+          // shared draft as Settings did; the save-bar persists edits in place so the
+          // user never has to leave Integrations. Render only once the config snapshot
+          // is present (the editor reads the shared draft + schema).
+          if (typeof _cachedConfig !== 'undefined' && _cachedConfig) {
+            html += '<div style="margin-top:2rem">' + self._renderChannelConfigEditor() + '</div>' + self._renderSettingsSaveBar();
+          } else {
+            html += '<div style="margin-top:2rem"><div class="skeleton" style="height:160px"></div></div>';
           }
           return html;
         });
@@ -7368,7 +7384,10 @@
     // after a mutation they must refresh the page the user is actually on rather
     // than always yanking to Settings.
     _rerenderConfigPage: function() {
-      this.navigate(this.page === 'models' ? 'models' : 'settings');
+      // Config-bearing editors now render on Settings, Models, and Integrations
+      // (channels). Refresh whichever the user is actually on rather than always
+      // yanking to Settings.
+      this.navigate((this.page === 'models' || this.page === 'integrations') ? this.page : 'settings');
     },
     // Defensive tooltip span for the relocated provider editor. Mirrors the
     // renderSettings-local tooltipSpan but reads window.fieldTooltips guardedly so
@@ -7555,6 +7574,267 @@
         + '<datalist id="provider-known-list">' + providerOptions + '</datalist>'
         + '<button class="btn secondary" id="add-provider">Add Provider</button>'
         + '</div></div></div>';
+      return html;
+    },
+    // ── Reusable editable channel config ──────────────────────────────────────
+    // Extracted from the renderSettings channels section so the Integrations page
+    // shows live channel health AND editable channel config in one place (operator
+    // IA: all channel configuration belongs under Integrations). Reads/writes the
+    // shared draft (draft.channels.*) via data-settings-path; the startup-announce,
+    // trusted-sender, allow-list, and toggle hooks are the same global delegated
+    // handlers. A self-contained field renderer (returns strings) replaces the
+    // closure-bound _renderSettingsField/tooltipSpan so this stands alone outside
+    // renderSettings.
+    _renderChannelConfigEditor: function() {
+      var self = this;
+      var draft = self._getSettingsDraft() || {};
+      var sectionData = (draft && draft.channels) || {};
+      var ERR_FILL = 'rgba(253,111,133,0.1)';
+      var ERR_BORDER = 'rgba(253,111,133,0.35)';
+      var schemaIdx = self._schemaIndex || {};
+      var prettyLabel = function(key) {
+        var k = String(key == null ? '' : key);
+        if (!k) return k;
+        return k.replace(/[_\-.]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/\b([a-z])/g, function(m, c) { return c.toUpperCase(); });
+      };
+      var fieldLabelCell = function(displayKey, rawKey, tooltipHtml, badges) {
+        return '<div class="settings-label">' + esc(prettyLabel(displayKey)) + (tooltipHtml || '') + (badges || '')
+          + '<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">' + esc(rawKey) + '</div></div>';
+      };
+      // String-returning twin of the renderSettings closure field renderer (used for
+      // the generic non-channel keys tail). Drives the same data-settings-path
+      // inputs → shared draft.
+      var fieldHtml = function(key, val, path, tooltipHtml) {
+        var sf = schemaIdx[path];
+        if (sf && sf.description && !tooltipHtml) {
+          tooltipHtml = ' <span class="settings-help-trigger" data-tooltip-text="' + esc(sf.description) + '">(?)</span>';
+        }
+        var immutableHint = (sf && sf.immutable) ? ' <span class="badge muted" style="font-size:0.55rem;vertical-align:middle">restart</span>' : '';
+        if (sf && sf.critical) {
+          immutableHint += ' <span class="badge" style="background:' + ERR_FILL + ';color:var(--error);border:1px solid ' + ERR_BORDER + ';font-size:0.55rem;vertical-align:middle" title="Foundational setting — a correct value is critical to behavioral correctness">critical</span>';
+        }
+        var labelCell = fieldLabelCell(key, key, tooltipHtml, immutableHint);
+        var enumValues = (sf && sf['enum'] && sf['enum'].length) ? sf['enum'] : null;
+        if (typeof val === 'boolean') {
+          return '<div class="settings-row">' + labelCell + '<div class="settings-toggle-wrap"><label class="toggle"><input type="checkbox" data-settings-path="' + esc(path) + '"' + (val ? ' checked' : '') + '><span class="toggle-track"></span></label><span class="settings-toggle-label">' + (val ? 'On' : 'Off') + '</span></div></div>';
+        } else if (enumValues) {
+          var selHtml = '<select class="settings-input" data-settings-path="' + esc(path) + '" style="min-width:160px">';
+          enumValues.forEach(function(o) { selHtml += '<option value="' + esc(o) + '"' + (String(val) === o ? ' selected' : '') + '>' + esc(o) + '</option>'; });
+          selHtml += '</select>';
+          return '<div class="settings-row">' + labelCell + selHtml + '</div>';
+        }
+        var type = (sf && (sf.type === 'integer' || sf.type === 'float')) ? 'number' : (typeof val === 'number' ? 'number' : 'text');
+        var sv = (val == null || val === '') ? '' : esc(String(val));
+        return '<div class="settings-row">' + labelCell + '<input class="settings-input" type="' + type + '" data-settings-path="' + esc(path) + '" value="' + sv + '" placeholder="none"></div>';
+      };
+
+      var html = '<div class="settings-form" style="max-width:1080px"><div class="settings-section"><div class="settings-section-title">Channel configuration</div>';
+
+      // ── Channel metadata: the ONLY place channel-specific formatting lives ──
+      var CHANNEL_META = {
+        telegram:  { listField: 'allowed_chat_ids',   listLabel: 'Allowed Chat IDs',   placeholder: 'Add chat id (e.g. 123456789)',    validate: function(v) { return /^-?[0-9]+$/.test(v) ? null : 'Chat id must be an integer'; }, coerce: Number },
+        whatsapp:  { listField: 'allowed_numbers',    listLabel: 'Allowed Numbers',    placeholder: 'Add number (e.g. +15551234567)',  validate: null, coerce: String },
+        signal:    { listField: 'allowed_numbers',    listLabel: 'Allowed Numbers',    placeholder: 'Add number (e.g. +15551234567)',  validate: null, coerce: String },
+        discord:   { listField: 'allowed_guild_ids',  listLabel: 'Allowed Guild IDs',  placeholder: 'Add guild id',                    validate: null, coerce: String },
+        email:     { listField: 'allowed_senders',    listLabel: 'Allowed Senders',    placeholder: 'Add sender email',                validate: null, coerce: String },
+        web:       { listField: null },
+        tui:       { listField: null },
+        voice:     { listField: null }
+      };
+      var CHANNEL_DEFAULTS = {
+        telegram: { enabled: false, token_ref: 'TELEGRAM_BOT_TOKEN', allowed_chat_ids: [], poll_timeout_seconds: 60, webhook_mode: false, webhook_path: '/webhooks/telegram', webhook_secret: '' },
+        whatsapp: { enabled: false, token_ref: 'WHATSAPP_TOKEN', phone_number_id: '', verify_token: '', allowed_numbers: [], app_secret: '' },
+        signal: { enabled: false, phone_number: '', daemon_url: 'http://localhost:8080', allowed_numbers: [] },
+        discord: { enabled: false, token_ref: 'DISCORD_BOT_TOKEN', application_id: '', allowed_guild_ids: [] },
+        email: { enabled: false, imap_host: '', imap_port: 993, imap_security: 'auto', pop3_host: '', pop3_port: 995, pop3_security: 'auto', smtp_host: '', smtp_port: 587, username: '', from_address: '', allowed_senders: [], poll_interval_seconds: 300, oauth2_token_env: '', use_oauth2: false, imap_idle_enabled: false },
+        voice: { enabled: false, stt_backend: 'whisper.cpp', tts_backend: 'system', stt_model: '', tts_model: '', tts_voice: '', whisper_path: '', whisper_model_path: '' }
+      };
+      var mergeChannelDefaults = function(channel, data) {
+        var defaults = CHANNEL_DEFAULTS[channel] || {};
+        var merged = Object.assign({}, defaults, data || {});
+        Object.keys(defaults).forEach(function(key) {
+          var fallback = defaults[key];
+          var current = merged[key];
+          if (current == null) {
+            merged[key] = fallback;
+          } else if (typeof fallback === 'string' && fallback !== '' && current === '') {
+            merged[key] = fallback;
+          } else if (typeof fallback === 'number' && fallback !== 0 && Number(current) === 0) {
+            merged[key] = fallback;
+          } else if (Array.isArray(fallback) && !Array.isArray(current)) {
+            merged[key] = fallback.slice();
+          }
+        });
+        return merged;
+      };
+
+      // ── Shared list-editor renderer (unchanged logic, channel-agnostic) ──
+      // Chip with a design-language ✕ remove control (≥ usable hit target).
+      // extraAttrs carries the handler hooks (class + data-*) so the existing
+      // remove handlers continue to fire.
+      var chipHtml = function(value, extraAttrs) {
+        return '<span class="badge muted" style="display:inline-flex;align-items:center;gap:0.35rem;margin:0.15rem 0.25rem 0.15rem 0;padding:0.2rem 0.45rem">'
+          + '<span>' + esc(value) + '</span>'
+          + '<button type="button" ' + extraAttrs + ' style="background:none;border:none;color:var(--muted);font-size:0.78rem;line-height:1;padding:0 0.1rem;cursor:pointer" title="Remove" aria-label="Remove ' + esc(value) + '">✕</button>'
+          + '</span>';
+      };
+      var renderListEditor = function(channel, listField, values, suggestions, label, placeholder) {
+        var uniqMap = {};
+        (Array.isArray(values) ? values : []).forEach(function(v) {
+          var asStr = String(v == null ? '' : v).trim();
+          if (asStr) uniqMap[asStr] = true;
+        });
+        var vals = Object.keys(uniqMap);
+        var suggMap = {};
+        (Array.isArray(suggestions) ? suggestions : []).forEach(function(v) {
+          var asStr = String(v == null ? '' : v).trim();
+          if (asStr) suggMap[asStr] = true;
+        });
+        vals.forEach(function(v) { suggMap[v] = true; });
+        var chipsHtml = vals.map(function(v) {
+          return chipHtml(v, 'class="ch-list-remove" data-ch-name="' + esc(channel) + '" data-ch-field="' + esc(listField) + '" data-ch-value="' + esc(v) + '"');
+        }).join('');
+        return '<div class="settings-row"><div class="settings-label">' + esc(label) + '</div><div>'
+          + '<div class="model-order-add" style="margin-bottom:0.35rem">'
+          + '<input class="settings-input ch-list-input" data-ch-name="' + esc(channel) + '" data-ch-field="' + esc(listField) + '" type="text" placeholder="' + esc(placeholder || 'Add item') + '">'
+          + '<button class="btn secondary ch-list-add" data-ch-name="' + esc(channel) + '" data-ch-field="' + esc(listField) + '">Add</button>'
+          + '</div>'
+          + '<div>' + (chipsHtml || '<span style="font-size:0.72rem;color:var(--muted)">No values configured.</span>') + '</div>'
+          + '</div></div>';
+      };
+
+      // ── Global channel settings: startup announcements ──
+      var startupRaw = sectionData.startup_announcements;
+      var startupSelected = [];
+      if (Array.isArray(startupRaw)) startupSelected = startupRaw.map(function(v) { return String(v || '').trim().toLowerCase(); }).filter(Boolean);
+      else if (typeof startupRaw === 'string') startupSelected = startupRaw.split(',').map(function(v) { return String(v || '').trim().toLowerCase(); }).filter(Boolean);
+      var startupSet = {};
+      startupSelected.forEach(function(v) { startupSet[v] = true; });
+      var startupKnown = Object.keys(CHANNEL_META);
+      var startupChecks = startupKnown.map(function(ch) {
+        return '<label style="display:inline-flex;align-items:center;gap:0.35rem;margin:0.2rem 0.5rem 0.2rem 0"><input type="checkbox" class="startup-ann-check" data-startup-channel="' + esc(ch) + '"' + (startupSet[ch] ? ' checked' : '') + '> <span style="font-size:0.75rem">' + esc(ch) + '</span></label>';
+      }).join('');
+      html += '<div class="settings-row"><div class="settings-label">Startup Announcements<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">channels.startup_announcements</div></div><div>'
+        + '<div style="display:flex;flex-wrap:wrap">' + startupChecks + '</div>'
+        + '<div style="font-size:0.7rem;color:var(--muted);margin-top:0.35rem">Select channels to announce on startup. Leave all unchecked to disable announcements.</div>'
+        + '</div></div>';
+
+      // ── Global channel settings: trusted sender IDs ──
+      var trustedList = Array.isArray(sectionData.trusted_sender_ids) ? sectionData.trusted_sender_ids.map(function(v) { return String(v || '').trim(); }).filter(Boolean) : [];
+      var suggestionSet = {};
+      Object.keys(CHANNEL_META).forEach(function(ch) {
+        var chData = sectionData[ch] || {};
+        var meta = CHANNEL_META[ch];
+        if (meta && meta.listField && Array.isArray(chData[meta.listField])) {
+          chData[meta.listField].forEach(function(v) { suggestionSet[String(v)] = true; });
+        }
+      });
+      var suggestionOptions = Object.keys(suggestionSet).sort().map(function(v) { return '<option value="' + esc(v) + '"></option>'; }).join('');
+      var trustedBadges = trustedList.map(function(v) {
+        return chipHtml(v, 'class="trusted-sender-remove" data-trusted-sender="' + esc(v) + '"');
+      }).join('');
+      html += '<div class="settings-row"><div class="settings-label">Trusted Sender IDs<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">channels.trusted_sender_ids</div></div><div>'
+        + '<div class="model-order-add" style="margin-bottom:0.35rem">'
+        + '<input id="trusted-sender-input" class="settings-input" list="trusted-sender-known-list" type="text" placeholder="Add sender id and click Add">'
+        + '<datalist id="trusted-sender-known-list">' + suggestionOptions + '</datalist>'
+        + '<button class="btn secondary" id="trusted-sender-add">Add</button>'
+        + '</div>'
+        + '<div id="trusted-sender-chiplist">' + (trustedBadges || '<span style="font-size:0.72rem;color:var(--muted)">No trusted senders configured.</span>') + '</div>'
+        + '</div></div>';
+
+      html += '<hr class="channels-divider">';
+
+      // ── Per-channel subsections: one unified loop ──
+      var handledChannelKeys = {};
+      var knownChannels = Object.keys(CHANNEL_META);
+      knownChannels.forEach(function(ch) {
+        handledChannelKeys[ch] = true;
+        var meta = CHANNEL_META[ch];
+        var chData = sectionData[ch];
+        var configured = chData && typeof chData === 'object';
+
+        // Web and TUI are always-on channels with no config entries.
+        if (ch === 'web' || ch === 'tui') {
+          html += '<div class="channel-subsection">'
+            + '<div class="channel-subsection-title">' + esc(prettyLabel(ch)) + ' ' + statusBadgeHTML('success', 'always on') + '</div>'
+            + '<div style="font-size:0.72rem;color:var(--muted);padding:0.25rem 0">Built-in channel — no configuration required.</div>'
+            + '</div>';
+          return;
+        }
+
+        // Check for legacy flat-field config if rich sub-config is absent.
+        if (!configured) {
+          var legacyTokenKey = ch + '_token_env';
+          var legacyToken = sectionData[legacyTokenKey];
+          if (legacyToken) {
+            chData = Object.assign({}, CHANNEL_DEFAULTS[ch] || { enabled: true }, { enabled: true, token_ref: String(legacyToken) });
+            configured = 'legacy';
+          } else {
+            chData = Object.assign({}, CHANNEL_DEFAULTS[ch] || { enabled: false });
+            configured = false;
+          }
+        }
+        chData = mergeChannelDefaults(ch, chData);
+
+        var chEnabled = chData.enabled !== false;
+        var statusBadge = configured === 'legacy'
+          ? statusBadgeHTML('success', 'legacy config')
+          : configured
+            ? statusBadgeHTML(chEnabled ? 'success' : 'neutral', chEnabled ? 'enabled' : 'disabled')
+            : statusBadgeHTML('neutral', 'not configured');
+        html += '<div class="channel-subsection">'
+          + '<div class="channel-subsection-title" style="display:flex;align-items:center;gap:0.75rem;justify-content:space-between;flex-wrap:wrap">'
+          + '<span>' + esc(prettyLabel(ch)) + '</span>' + statusBadge
+          + '<div class="settings-toggle-wrap" style="margin-left:auto"><label class="toggle"><input type="checkbox" data-settings-path="channels.' + esc(ch) + '.enabled"' + (chEnabled ? ' checked' : '') + '><span class="toggle-track"></span></label><span class="settings-toggle-label">' + (chEnabled ? 'On' : 'Off') + '</span></div>'
+          + '</div>';
+        if (!configured) {
+          html += '<div style="font-size:0.72rem;color:var(--muted);margin:0.25rem 0 0.65rem">Default fields shown. Saving creates this channel configuration.</div>';
+        }
+
+        // Render the allow-list editor if this channel type has one
+        if (meta.listField && chData) {
+          var listVals = Array.isArray(chData[meta.listField]) ? chData[meta.listField] : [];
+          var listSuggestions = trustedList.concat(listVals.map(function(v) { return String(v); }));
+          html += renderListEditor(ch, meta.listField, listVals, listSuggestions, meta.listLabel, meta.placeholder);
+        }
+
+        // Render all other properties generically
+        if (chData) {
+          Object.keys(chData).forEach(function(subKey) {
+            if (subKey === 'enabled') return; // rendered in subsection header
+            if (meta.listField && subKey === meta.listField) return;
+            var subVal = chData[subKey]; var subPath = 'channels.' + ch + '.' + subKey;
+            var type = typeof subVal === 'number' ? 'number' : 'text';
+            var chLabelCell = fieldLabelCell(subKey, subKey, self._settingsTooltipSpan(subKey, subPath), '');
+            if (typeof subVal === 'boolean') {
+              html += '<div class="settings-row">' + chLabelCell + '<div class="settings-toggle-wrap"><label class="toggle"><input type="checkbox" data-settings-path="' + esc(subPath) + '"' + (subVal ? ' checked' : '') + '><span class="toggle-track"></span></label><span class="settings-toggle-label">' + (subVal ? 'On' : 'Off') + '</span></div></div>';
+            } else if (subVal !== null && typeof subVal !== 'object') {
+              var ssv = (subVal == null || subVal === '') ? '' : esc(String(subVal));
+              html += '<div class="settings-row">' + chLabelCell + '<input class="settings-input" type="' + type + '" data-settings-path="' + esc(subPath) + '" value="' + ssv + '" placeholder="none"></div>';
+            }
+          });
+        }
+
+        html += '</div>';
+      });
+
+      // Render any remaining non-channel keys in the channels section (with tooltips).
+      Object.keys(sectionData).forEach(function(key) {
+        if (key === 'startup_announcements' || key === 'trusted_sender_ids' || handledChannelKeys[key]) return;
+        var val = sectionData[key];
+        var path = 'channels.' + key;
+        if (typeof val === 'object' && val !== null) {
+          html += '<div class="channel-subsection">';
+          html += '<div class="channel-subsection-title">' + esc(prettyLabel(key)) + '</div>';
+          Object.keys(val).forEach(function(subKey) {
+            html += fieldHtml(subKey, val[subKey], path + '.' + subKey, self._settingsTooltipSpan(subKey, path + '.' + subKey));
+          });
+          html += '</div>';
+        } else {
+          html += fieldHtml(key, val, path, self._settingsTooltipSpan(key, path));
+        }
+      });
+      html += '</div></div>';
       return html;
     },
     _renderModelsProviders: function() {
@@ -9875,214 +10155,12 @@
           }
 
           if (section === 'channels') {
-            html += '<div class="settings-section"><div class="settings-section-title">Channels</div>';
-
-            // ── Channel metadata: the ONLY place channel-specific formatting lives ──
-            var CHANNEL_META = {
-              telegram:  { listField: 'allowed_chat_ids',   listLabel: 'Allowed Chat IDs',   placeholder: 'Add chat id (e.g. 123456789)',    validate: function(v) { return /^-?[0-9]+$/.test(v) ? null : 'Chat id must be an integer'; }, coerce: Number },
-              whatsapp:  { listField: 'allowed_numbers',    listLabel: 'Allowed Numbers',    placeholder: 'Add number (e.g. +15551234567)',  validate: null, coerce: String },
-              signal:    { listField: 'allowed_numbers',    listLabel: 'Allowed Numbers',    placeholder: 'Add number (e.g. +15551234567)',  validate: null, coerce: String },
-              discord:   { listField: 'allowed_guild_ids',  listLabel: 'Allowed Guild IDs',  placeholder: 'Add guild id',                    validate: null, coerce: String },
-              email:     { listField: 'allowed_senders',    listLabel: 'Allowed Senders',    placeholder: 'Add sender email',                validate: null, coerce: String },
-              web:       { listField: null },
-              tui:       { listField: null },
-              voice:     { listField: null }
-            };
-            var CHANNEL_DEFAULTS = {
-              telegram: { enabled: false, token_ref: 'TELEGRAM_BOT_TOKEN', allowed_chat_ids: [], poll_timeout_seconds: 60, webhook_mode: false, webhook_path: '/webhooks/telegram', webhook_secret: '' },
-              whatsapp: { enabled: false, token_ref: 'WHATSAPP_TOKEN', phone_number_id: '', verify_token: '', allowed_numbers: [], app_secret: '' },
-              signal: { enabled: false, phone_number: '', daemon_url: 'http://localhost:8080', allowed_numbers: [] },
-              discord: { enabled: false, token_ref: 'DISCORD_BOT_TOKEN', application_id: '', allowed_guild_ids: [] },
-              email: { enabled: false, imap_host: '', imap_port: 993, imap_security: 'auto', pop3_host: '', pop3_port: 995, pop3_security: 'auto', smtp_host: '', smtp_port: 587, username: '', from_address: '', allowed_senders: [], poll_interval_seconds: 300, oauth2_token_env: '', use_oauth2: false, imap_idle_enabled: false },
-              voice: { enabled: false, stt_backend: 'whisper.cpp', tts_backend: 'system', stt_model: '', tts_model: '', tts_voice: '', whisper_path: '', whisper_model_path: '' }
-            };
-            var mergeChannelDefaults = function(channel, data) {
-              var defaults = CHANNEL_DEFAULTS[channel] || {};
-              var merged = Object.assign({}, defaults, data || {});
-              Object.keys(defaults).forEach(function(key) {
-                var fallback = defaults[key];
-                var current = merged[key];
-                if (current == null) {
-                  merged[key] = fallback;
-                } else if (typeof fallback === 'string' && fallback !== '' && current === '') {
-                  merged[key] = fallback;
-                } else if (typeof fallback === 'number' && fallback !== 0 && Number(current) === 0) {
-                  merged[key] = fallback;
-                } else if (Array.isArray(fallback) && !Array.isArray(current)) {
-                  merged[key] = fallback.slice();
-                }
-              });
-              return merged;
-            };
-
-            // ── Shared list-editor renderer (unchanged logic, channel-agnostic) ──
-            // Chip with a design-language ✕ remove control (≥ usable hit target).
-            // extraAttrs carries the handler hooks (class + data-*) so the existing
-            // remove handlers continue to fire.
-            var chipHtml = function(value, extraAttrs) {
-              return '<span class="badge muted" style="display:inline-flex;align-items:center;gap:0.35rem;margin:0.15rem 0.25rem 0.15rem 0;padding:0.2rem 0.45rem">'
-                + '<span>' + esc(value) + '</span>'
-                + '<button type="button" ' + extraAttrs + ' style="background:none;border:none;color:var(--muted);font-size:0.78rem;line-height:1;padding:0 0.1rem;cursor:pointer" title="Remove" aria-label="Remove ' + esc(value) + '">✕</button>'
-                + '</span>';
-            };
-            var renderListEditor = function(channel, listField, values, suggestions, label, placeholder) {
-              var uniqMap = {};
-              (Array.isArray(values) ? values : []).forEach(function(v) {
-                var asStr = String(v == null ? '' : v).trim();
-                if (asStr) uniqMap[asStr] = true;
-              });
-              var vals = Object.keys(uniqMap);
-              var suggMap = {};
-              (Array.isArray(suggestions) ? suggestions : []).forEach(function(v) {
-                var asStr = String(v == null ? '' : v).trim();
-                if (asStr) suggMap[asStr] = true;
-              });
-              vals.forEach(function(v) { suggMap[v] = true; });
-              var optionHtml = Object.keys(suggMap).sort().map(function(v) { return '<option value="' + esc(v) + '"></option>'; }).join('');
-              var chipsHtml = vals.map(function(v) {
-                return chipHtml(v, 'class="ch-list-remove" data-ch-name="' + esc(channel) + '" data-ch-field="' + esc(listField) + '" data-ch-value="' + esc(v) + '"');
-              }).join('');
-              return '<div class="settings-row"><div class="settings-label">' + esc(label) + '</div><div>'
-                + '<div class="model-order-add" style="margin-bottom:0.35rem">'
-                + '<input class="settings-input ch-list-input" data-ch-name="' + esc(channel) + '" data-ch-field="' + esc(listField) + '" type="text" placeholder="' + esc(placeholder || 'Add item') + '">'
-                + '<button class="btn secondary ch-list-add" data-ch-name="' + esc(channel) + '" data-ch-field="' + esc(listField) + '">Add</button>'
-                + '</div>'
-                + '<div>' + (chipsHtml || '<span style="font-size:0.72rem;color:var(--muted)">No values configured.</span>') + '</div>'
-                + '</div></div>';
-            };
-
-            // ── Global channel settings: startup announcements ──
-            var startupRaw = sectionData.startup_announcements;
-            var startupSelected = [];
-            if (Array.isArray(startupRaw)) startupSelected = startupRaw.map(function(v) { return String(v || '').trim().toLowerCase(); }).filter(Boolean);
-            else if (typeof startupRaw === 'string') startupSelected = startupRaw.split(',').map(function(v) { return String(v || '').trim().toLowerCase(); }).filter(Boolean);
-            var startupSet = {};
-            startupSelected.forEach(function(v) { startupSet[v] = true; });
-            var startupKnown = Object.keys(CHANNEL_META);
-            var startupChecks = startupKnown.map(function(ch) {
-              return '<label style="display:inline-flex;align-items:center;gap:0.35rem;margin:0.2rem 0.5rem 0.2rem 0"><input type="checkbox" class="startup-ann-check" data-startup-channel="' + esc(ch) + '"' + (startupSet[ch] ? ' checked' : '') + '> <span style="font-size:0.75rem">' + esc(ch) + '</span></label>';
-            }).join('');
-            html += '<div class="settings-row"><div class="settings-label">Startup Announcements<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">channels.startup_announcements</div></div><div>'
-              + '<div style="display:flex;flex-wrap:wrap">' + startupChecks + '</div>'
-              + '<div style="font-size:0.7rem;color:var(--muted);margin-top:0.35rem">Select channels to announce on startup. Leave all unchecked to disable announcements.</div>'
-              + '</div></div>';
-
-            // ── Global channel settings: trusted sender IDs ──
-            var trustedList = Array.isArray(sectionData.trusted_sender_ids) ? sectionData.trusted_sender_ids.map(function(v) { return String(v || '').trim(); }).filter(Boolean) : [];
-            var suggestionSet = {};
-            Object.keys(CHANNEL_META).forEach(function(ch) {
-              var chData = sectionData[ch] || {};
-              var meta = CHANNEL_META[ch];
-              if (meta && meta.listField && Array.isArray(chData[meta.listField])) {
-                chData[meta.listField].forEach(function(v) { suggestionSet[String(v)] = true; });
-              }
-            });
-            var suggestionOptions = Object.keys(suggestionSet).sort().map(function(v) { return '<option value="' + esc(v) + '"></option>'; }).join('');
-            var trustedBadges = trustedList.map(function(v) {
-              return chipHtml(v, 'class="trusted-sender-remove" data-trusted-sender="' + esc(v) + '"');
-            }).join('');
-            html += '<div class="settings-row"><div class="settings-label">Trusted Sender IDs<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">channels.trusted_sender_ids</div></div><div>'
-              + '<div class="model-order-add" style="margin-bottom:0.35rem">'
-              + '<input id="trusted-sender-input" class="settings-input" list="trusted-sender-known-list" type="text" placeholder="Add sender id and click Add">'
-              + '<datalist id="trusted-sender-known-list">' + suggestionOptions + '</datalist>'
-              + '<button class="btn secondary" id="trusted-sender-add">Add</button>'
-              + '</div>'
-              + '<div id="trusted-sender-chiplist">' + (trustedBadges || '<span style="font-size:0.72rem;color:var(--muted)">No trusted senders configured.</span>') + '</div>'
-              + '</div></div>';
-
-            html += '<hr class="channels-divider">';
-
-            // ── Per-channel subsections: one unified loop ──
-            var handledChannelKeys = {};
-            var knownChannels = Object.keys(CHANNEL_META);
-            knownChannels.forEach(function(ch) {
-              handledChannelKeys[ch] = true;
-              var meta = CHANNEL_META[ch];
-              var chData = sectionData[ch];
-              var configured = chData && typeof chData === 'object';
-
-              // Web and TUI are always-on channels with no config entries.
-              if (ch === 'web' || ch === 'tui') {
-                html += '<div class="channel-subsection">'
-                  + '<div class="channel-subsection-title">' + esc(prettyLabel(ch)) + ' ' + statusBadgeHTML('success', 'always on') + '</div>'
-                  + '<div style="font-size:0.72rem;color:var(--muted);padding:0.25rem 0">Built-in channel \u2014 no configuration required.</div>'
-                  + '</div>';
-                return;
-              }
-
-              // Check for legacy flat-field config if rich sub-config is absent.
-              if (!configured) {
-                var legacyTokenKey = ch + '_token_env';
-                var legacyToken = sectionData[legacyTokenKey];
-                if (legacyToken) {
-                  chData = Object.assign({}, CHANNEL_DEFAULTS[ch] || { enabled: true }, { enabled: true, token_ref: String(legacyToken) });
-                  configured = 'legacy';
-                } else {
-                  chData = Object.assign({}, CHANNEL_DEFAULTS[ch] || { enabled: false });
-                  configured = false;
-                }
-              }
-              chData = mergeChannelDefaults(ch, chData);
-
-              var chEnabled = chData.enabled !== false;
-              var statusBadge = configured === 'legacy'
-                ? statusBadgeHTML('success', 'legacy config')
-                : configured
-                  ? statusBadgeHTML(chEnabled ? 'success' : 'neutral', chEnabled ? 'enabled' : 'disabled')
-                  : statusBadgeHTML('neutral', 'not configured');
-              html += '<div class="channel-subsection">'
-                + '<div class="channel-subsection-title" style="display:flex;align-items:center;gap:0.75rem;justify-content:space-between;flex-wrap:wrap">'
-                + '<span>' + esc(prettyLabel(ch)) + '</span>' + statusBadge
-                + '<div class="settings-toggle-wrap" style="margin-left:auto"><label class="toggle"><input type="checkbox" data-settings-path="channels.' + esc(ch) + '.enabled"' + (chEnabled ? ' checked' : '') + '><span class="toggle-track"></span></label><span class="settings-toggle-label">' + (chEnabled ? 'On' : 'Off') + '</span></div>'
-                + '</div>';
-              if (!configured) {
-                html += '<div style="font-size:0.72rem;color:var(--muted);margin:0.25rem 0 0.65rem">Default fields shown. Saving creates this channel configuration.</div>';
-              }
-
-              // Render the allow-list editor if this channel type has one
-              if (meta.listField && chData) {
-                var listVals = Array.isArray(chData[meta.listField]) ? chData[meta.listField] : [];
-                var listSuggestions = trustedList.concat(listVals.map(function(v) { return String(v); }));
-                html += renderListEditor(ch, meta.listField, listVals, listSuggestions, meta.listLabel, meta.placeholder);
-              }
-
-              // Render all other properties generically
-              if (chData) {
-                Object.keys(chData).forEach(function(subKey) {
-                  if (subKey === 'enabled') return; // rendered in subsection header
-                  if (meta.listField && subKey === meta.listField) return;
-                  var subVal = chData[subKey]; var subPath = 'channels.' + ch + '.' + subKey;
-                  var type = typeof subVal === 'number' ? 'number' : 'text';
-                  var chLabelCell = _fieldLabelCell(subKey, subKey, tooltipSpan(subKey, subPath), '');
-                  if (typeof subVal === 'boolean') {
-                    html += '<div class="settings-row">' + chLabelCell + '<div class="settings-toggle-wrap"><label class="toggle"><input type="checkbox" data-settings-path="' + esc(subPath) + '"' + (subVal ? ' checked' : '') + '><span class="toggle-track"></span></label><span class="settings-toggle-label">' + (subVal ? 'On' : 'Off') + '</span></div></div>';
-                  } else if (subVal !== null && typeof subVal !== 'object') {
-                    var ssv = (subVal == null || subVal === '') ? '' : esc(String(subVal));
-                    html += '<div class="settings-row">' + chLabelCell + '<input class="settings-input" type="' + type + '" data-settings-path="' + esc(subPath) + '" value="' + ssv + '" placeholder="none"></div>';
-                  }
-                });
-              }
-
-              html += '</div>';
-            });
-
-            // Render any remaining non-channel keys in the channels section (with tooltips).
-            Object.keys(sectionData).forEach(function(key) {
-              if (key === 'startup_announcements' || key === 'trusted_sender_ids' || handledChannelKeys[key]) return;
-              var val = sectionData[key];
-              var path = section + '.' + key;
-              if (typeof val === 'object' && val !== null) {
-                html += '<div class="channel-subsection">';
-                html += '<div class="channel-subsection-title">' + esc(prettyLabel(key)) + '</div>';
-                Object.keys(val).forEach(function(subKey) {
-                  _renderSettingsField(subKey, val[subKey], path + '.' + subKey, tooltipSpan(subKey, path + '.' + subKey));
-                });
-                html += '</div>';
-              } else {
-                _renderSettingsField(key, val, path, tooltipSpan(key, path));
-              }
-            });
-            html += '</div>';
+            // Channel configuration (startup announcements, trusted senders, and
+            // per-channel adapters: telegram/whatsapp/signal/discord/email/voice)
+            // moved to the Integrations page, alongside live channel health (operator
+            // IA: all channel configuration lives under Integrations).
+            html += '<div class="settings-section"><div class="settings-section-title">Channels</div>'
+              + '<div style="padding:14px 16px;border:1px solid var(--accent-glow);background:var(--accent-dim);border-radius:5px;font-size:0.84rem;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span style="color:var(--accent);font-size:1rem">\u2933</span><span style="flex:1;min-width:220px">Channel configuration moved to the <a href="#integrations" style="color:var(--accent);font-weight:600;text-decoration:none">Integrations</a> page \u2014 it shows live channel health plus editable startup announcements, trusted senders, and per-channel adapter config, all in one place.</span><a href="#integrations" class="btn" style="font-size:0.64rem;text-decoration:none">Open Integrations</a></div></div>';
             return;
           }
 
@@ -12669,7 +12747,7 @@
       draftTs.channels.trusted_sender_ids = curTs;
       if (senderInput) senderInput.value = '';
       App._settingsDirty = JSON.stringify(draftTs) !== JSON.stringify(_cachedConfig); App._settingsRawText = null;
-      App.navigate('settings');
+      App._rerenderConfigPage();
       return;
     }
     var removeTrustedSenderBtn = e.target.closest('.trusted-sender-remove[data-trusted-sender]');
@@ -12680,7 +12758,7 @@
       var curTr = Array.isArray(draftTr.channels.trusted_sender_ids) ? draftTr.channels.trusted_sender_ids.slice() : [];
       draftTr.channels.trusted_sender_ids = curTr.filter(function(v) { return String(v) !== String(senderVal); });
       App._settingsDirty = JSON.stringify(draftTr) !== JSON.stringify(_cachedConfig); App._settingsRawText = null;
-      App.navigate('settings');
+      App._rerenderConfigPage();
       return;
     }
     // ── Generic channel allow-list add/remove handlers ──
@@ -12711,7 +12789,7 @@
       draftCh.channels[chName][chField] = chList;
       if (chInput) chInput.value = '';
       App._settingsDirty = JSON.stringify(draftCh) !== JSON.stringify(_cachedConfig); App._settingsRawText = null;
-      App.navigate('settings');
+      App._rerenderConfigPage();
       return;
     }
     var chRemoveBtn = e.target.closest('.ch-list-remove[data-ch-name]');
@@ -12725,7 +12803,7 @@
       var chCur = Array.isArray(draftChR.channels[chName][chField]) ? draftChR.channels[chName][chField].slice() : [];
       draftChR.channels[chName][chField] = chCur.filter(function(v) { return String(v) !== String(chRemoveVal); });
       App._settingsDirty = JSON.stringify(draftChR) !== JSON.stringify(_cachedConfig); App._settingsRawText = null;
-      App.navigate('settings');
+      App._rerenderConfigPage();
       return;
     }
     if (e.target.closest('#model-order-add-btn')) {
@@ -14599,7 +14677,7 @@
       agents: ['roster', 'subagents', 'workspace'],
       scheduler: ['cron'],
       tasks: ['tasks'],
-      integrations: ['channels'],
+      integrations: ['channels', 'config'],
       metrics: ['stats', 'sessions', 'traces', 'routing', 'breakers'],
       wallet: ['wallet', 'services', 'stats'],
       models: ['local_runtime', 'routing', 'models', 'breakers', 'comparison', 'config'],
@@ -14649,9 +14727,10 @@
       if (!App._agencyDirty) {
         App._agencyDraft = null;
       }
-      // Settings and Models both render config-bearing editors; refresh whichever
-      // is showing so a fresh snapshot repaints the live provider/embedding state.
-      if (App.page === 'settings' || App.page === 'models') App.navigate(App.page);
+      // Settings, Models, and Integrations all render config-bearing editors; refresh
+      // whichever is showing so a fresh snapshot repaints the live provider/embedding/
+      // channel state.
+      if (App.page === 'settings' || App.page === 'models' || App.page === 'integrations') App.navigate(App.page);
     },
     'media.devices.snapshot': function(data) {
       App._mediaDevicesSnapshot = data || { devices: [], selected: {} };
