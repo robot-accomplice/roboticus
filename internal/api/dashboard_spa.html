@@ -6477,36 +6477,7 @@
           return (models[b].cost.total || 0) - (models[a].cost.total || 0);
         });
 
-        var spider = renderRoutingSpiderSvg(App._routingProfileDraft || routingProfile);
-        var persistedLabel = '';
-        if (App._routingProfilePersistedAt) {
-          var savedAt = new Date(App._routingProfilePersistedAt);
-          var savedText = Number.isNaN(savedAt.getTime()) ? App._routingProfilePersistedAt : savedAt.toLocaleString();
-          persistedLabel = '<div style="margin-top:0.45rem;font-size:0.6875rem;color:var(--muted)">'
-            + (App._routingProfilePersisted ? 'Saved to config: ' : 'Applied: ')
-            + esc(savedText)
-            + '</div>';
-        }
-        var rpd = App._routingProfileDraft || routingProfile;
-        function rpSlider(id, label) {
-          var val = round2(rpd[id] || 0).toFixed(2);
-          return '<div class="routing-slider-row"><label for="routing-slider-' + id + '"><span>' + label + '</span><span id="routing-slider-' + id + '-val">' + val + '</span></label><input id="routing-slider-' + id + '" data-routing-slider="' + id + '" type="range" min="0" max="1" step="0.01" value="' + val + '"></div>';
-        }
-        var profileCard = '<div class="card" style="margin-bottom:1rem;padding-bottom:0.75rem"><div class="card-title">Routing Weights (6-axis Metascore Profile)</div>'
-          + '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.65rem">Adjust the six metascore dimensions to control model routing. Weights are normalized to sum to 1.0.</div>'
-          + '<div class="routing-profile-grid">'
-          + '<div id="routing-profile-spider-host">' + spider + '</div>'
-          + '<div>'
-          + rpSlider('efficacy', 'Efficacy')
-          + rpSlider('cost', 'Cost')
-          + rpSlider('availability', 'Availability')
-          + rpSlider('locality', 'Locality')
-          + rpSlider('confidence', 'Confidence')
-          + rpSlider('speed', 'Speed')
-          + '<div style="font-size:0.72rem;color:var(--muted);margin-top:0.35rem">Total: <span id="routing-slider-total">' + routingProfileTotal(rpd).toFixed(2) + '</span> / 1.00</div>'
-          + '<div class="routing-profile-actions"><button class="btn" id="routing-profile-apply" style="font-size:0.6875rem;padding:0.3rem 0.7rem">Apply profile</button><button class="btn secondary" id="routing-profile-reset" style="font-size:0.6875rem;padding:0.3rem 0.7rem">Reset</button></div>'
-          + persistedLabel
-          + '</div></div></div>';
+        var profileCard = '<div class="card" style="margin-bottom:1rem;padding:14px 16px;border:1px solid var(--accent-glow);background:var(--accent-dim)"><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:0.8rem"><span style="color:var(--accent)">⤳</span><span style="flex:1;min-width:200px">Routing weights (the 6-axis metascore profile) moved to the <a href="#models" style="color:var(--accent);font-weight:600;text-decoration:none">Models → Routing</a> tab, alongside the chain, providers, comparison &amp; catalog.</span><span class="badge" style="font-size:0.5rem;background:var(--surface-3);color:var(--muted)">MERGED</span></div></div>';
 
         // Context budget card
         App._contextBudgetDefaults = normalizeContextBudget((configData && configData.context_budget) || {});
@@ -7651,9 +7622,28 @@
         + '<div style="display:flex;justify-content:space-between;padding:7px 0;font-size:0.8rem;border-bottom:1px solid var(--border-ghost)"><span style="color:var(--muted)">Mode</span><b style="font-family:var(--font-mono);font-size:0.76rem">' + esc(rconf.routing_mode || '—') + '</b></div>'
         + '<div style="display:flex;justify-content:space-between;padding:7px 0;font-size:0.8rem;border-bottom:1px solid var(--border-ghost)"><span style="color:var(--muted)">Cost-aware</span><b style="font-family:var(--font-mono);font-size:0.76rem">' + (rconf.cost_aware ? 'enabled' : 'off') + '</b></div>'
         + '<div style="display:flex;justify-content:space-between;padding:7px 0;font-size:0.8rem"><span style="color:var(--muted)">Fallbacks</span><b style="font-family:var(--font-mono);font-size:0.76rem">' + Math.max(0, chain.length - 1) + '</b></div></div>';
+
+      // Metascore weights (6-axis profile) — migrated from Prompt Performance → Tuning.
+      var persistedProfile = rconf.profile;
+      var routingProfile = (persistedProfile && typeof persistedProfile === 'object' && persistedProfile.efficacy != null) ? normalizeRoutingProfile(persistedProfile) : deriveRoutingProfile(rconf);
+      self._routingProfileDefaults = normalizeRoutingProfile(routingProfile);
+      if (!self._routingProfileDraft) self._routingProfileDraft = normalizeRoutingProfile(routingProfile);
+      self._routingProfileDraft = normalizeRoutingProfile(self._routingProfileDraft);
+      var rpd = self._routingProfileDraft || routingProfile;
+      function rpSlider(id, label) {
+        var val = round2(rpd[id] || 0).toFixed(2);
+        return '<div class="routing-slider-row"><label for="routing-slider-' + id + '"><span>' + label + '</span><span id="routing-slider-' + id + '-val">' + val + '</span></label><input id="routing-slider-' + id + '" data-routing-slider="' + id + '" type="range" min="0" max="1" step="0.01" value="' + val + '"></div>';
+      }
+      var metaCard = '<div class="card" style="margin-top:1.25rem;padding-bottom:0.75rem"><div class="card-title">Metascore weights · 6-axis profile</div>'
+        + '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.65rem">Adjust the six metascore dimensions to control model routing. Migrated from Prompt Performance → Tuning. Weights normalize to sum to 1.0.</div>'
+        + '<div class="routing-profile-grid"><div id="routing-profile-spider-host">' + renderRoutingSpiderSvg(rpd) + '</div><div>'
+        + rpSlider('efficacy', 'Efficacy') + rpSlider('cost', 'Cost') + rpSlider('availability', 'Availability') + rpSlider('locality', 'Locality') + rpSlider('confidence', 'Confidence') + rpSlider('speed', 'Speed')
+        + '<div style="font-size:0.72rem;color:var(--muted);margin-top:0.35rem">Total: <span id="routing-slider-total">' + routingProfileTotal(rpd).toFixed(2) + '</span> / 1.00</div>'
+        + '<div class="routing-profile-actions"><button class="btn" id="routing-profile-apply" style="font-size:0.6875rem;padding:0.3rem 0.7rem">Apply profile</button><button class="btn secondary" id="routing-profile-reset" style="font-size:0.6875rem;padding:0.3rem 0.7rem">Reset</button></div>'
+        + '</div></div></div>';
       var info = '<div style="font-size:0.74rem;color:var(--muted);margin-bottom:14px;display:flex;align-items:center;gap:7px"><span style="color:var(--accent)">ℹ</span>Reorder with the arrows or make a model primary; the local floor always answers, even offline. Migrated from <b style="color:var(--text);font-weight:500">Settings → Model Order</b>. Order changes apply on restart.</div>';
       var head = '<div style="display:flex;align-items:baseline;gap:10px;margin-bottom:6px"><span style="font-family:var(--font-headline);font-size:1rem;font-weight:600">Routing chain</span><span style="color:var(--muted);font-size:0.78rem">primary + ordered fallbacks · mode: ' + esc(rconf.routing_mode || '—') + '</span></div>';
-      return head + info + pendingBanner + rows + policyCard;
+      return head + info + pendingBanner + rows + policyCard + metaCard;
     },
     _renderModelsProviders: function() {
       var self = this;
@@ -11012,7 +11002,7 @@
     }
     if (e.target.closest('#routing-profile-reset')) {
       App._routingProfileDraft = normalizeRoutingProfile(App._routingProfileDefaults || {});
-      App.navigate('efficiency');
+      App.navigate(App.page || 'models');
       return;
     }
     if (e.target.closest('#routing-profile-apply')) {
@@ -11029,7 +11019,7 @@
         App._routingProfilePersistedAt = new Date().toISOString();
         App._routingProfilePersisted = !!(resp && resp.persisted);
         toast(App._routingProfilePersisted ? 'Routing profile applied and persisted.' : 'Routing profile applied.');
-        App.navigate('efficiency');
+        App.navigate(App.page || 'models');
       }).catch(function(err) {
         if (applyBtn) { applyBtn.disabled = false; applyBtn.textContent = 'Apply profile'; }
         toast(err.message || 'Failed to apply routing profile');

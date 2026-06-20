@@ -40,6 +40,7 @@ func ReadDiagnostics(ctx context.Context, store *db.Store, cfg *core.Config, _ *
 			"persisted_policy":  persistedPolicy,
 			"cost_aware":        cfg.Models.Routing.CostAware,
 			"cost_weight":       cfg.Models.Routing.CostWeight,
+			"profile":           cfg.Models.Routing.Profile,
 			"role_eligibility":  cfg.Models.RoleEligibility,
 			"effective_policy":  llm.EffectiveModelPolicy(specs, policies),
 			"effective_targets": llm.EffectiveRoleEligibility(specs, overrides),
