@@ -103,6 +103,12 @@ SUITE: List[SoakRunner] = [
         argv=["bash", os.path.join(SCRIPTS, "run-answer-fidelity-soak.sh")],
         env={},
     ),
+    SoakRunner(
+        name="answer-fidelity-live",
+        title="Answer-fidelity LIVE-integration inverse soak (curated correct answers end-to-end through the clone; DeepSeek)",
+        argv=["python3", os.path.join(SCRIPTS, "run-answer-fidelity-live-soak.py")],
+        env=DEEPSEEK_ENV,
+    ),
 ]
 
 
