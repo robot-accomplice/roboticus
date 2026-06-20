@@ -77,6 +77,11 @@ func ReadLocalRuntime(ctx context.Context, cfg *core.Config, sidecar *SidecarSta
 			"ram_detected": ram > 0,
 			"ram_total_gb": fmt.Sprintf("%.0f", float64(ram)/gib),
 			"cpu_count":    runtime.NumCPU(),
+			// Apple Silicon shares one memory pool, so the RAM-based recommendation IS
+			// the binding constraint. On split-memory systems (a discrete GPU) VRAM is
+			// usually the real limit, so the UI must caveat the RAM-based pick rather
+			// than present it as definitively "recommended for your hardware".
+			"unified_memory": runtime.GOOS == "darwin" && runtime.GOARCH == "arm64",
 		},
 		"recommended_id": recommended.ID,
 		"tiers":          tiers,

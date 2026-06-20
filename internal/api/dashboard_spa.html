@@ -7166,11 +7166,21 @@
         var recTier = null;
         tiers.forEach(function(t) { if (t.recommended) recTier = t; });
         var hwLabel = hw.ram_detected ? (hw.ram_total_gb + ' GB RAM · ' + hw.cpu_count + ' CPU') : 'hardware not detected';
+        // On split-memory systems (a discrete GPU) VRAM, not system RAM, is usually
+        // the binding constraint, so the RAM-based pick is only a starting point — say
+        // so instead of presenting it as definitive. Apple Silicon shares one pool, so
+        // there the RAM-based recommendation is accurate.
+        var splitMemory = hw.unified_memory === false;
+        var recLabel = splitMemory ? 'recommended by system RAM' : 'recommended for your hardware';
+        var vramCaveat = splitMemory
+          ? '<div style="font-size:0.66rem;color:var(--warning);margin-top:7px;line-height:1.4">On a discrete GPU, VRAM is the limit, not system RAM. Use this as a starting point and pick a tier that fits your GPU’s VRAM.</div>'
+          : '';
         var hwCard = '<div class="card" style="padding:18px;border-color:var(--accent-glow);background:linear-gradient(150deg,var(--accent-dim),transparent);display:flex;flex-direction:column">'
           + '<div style="font-family:var(--font-headline);font-size:0.62rem;letter-spacing:0.13em;color:var(--muted);text-transform:uppercase;margin-bottom:6px">Your hardware</div>'
           + '<div style="font-size:1.05rem;font-weight:600">' + esc(hwLabel) + '</div>'
-          + (recTier ? '<div style="display:flex;align-items:center;gap:6px;font-size:0.74rem;color:var(--muted);margin-top:10px"><span style="color:var(--accent)">↳</span> recommended for your hardware</div>'
-              + '<div style="font-family:var(--font-mono);font-size:0.9rem;color:var(--accent);font-weight:600;margin-top:3px">' + esc(recTier.label || recTier.id) + '</div>' : '')
+          + (recTier ? '<div style="display:flex;align-items:center;gap:6px;font-size:0.74rem;color:var(--muted);margin-top:10px"><span style="color:var(--accent)">↳</span> ' + recLabel + '</div>'
+              + '<div style="font-family:var(--font-mono);font-size:0.9rem;color:var(--accent);font-weight:600;margin-top:3px">' + esc(recTier.label || recTier.id) + '</div>'
+              + vramCaveat : '')
           + (recTier && !recTier.current ? '<div style="margin-top:14px"><button class="btn" data-models-enable="' + esc(recTier.id) + '" style="font-size:0.62rem;letter-spacing:0.08em;text-transform:uppercase">Enable &amp; download</button></div>' : '')
           + '</div>';
 
