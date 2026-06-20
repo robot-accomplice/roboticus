@@ -262,6 +262,31 @@ func (r *SubagentOrchestrationRepository) MarkCompleted(ctx context.Context, wor
 	})
 }
 
+// RetireChatOnlyWorkflow removes an orchestration task whose delegation produced
+// no work product (only a chat/text answer). Per the operator data-contract, such
+// a delegation is NOT a task and must never surface on the board. This deletes the
+// task row and its delegation outcomes; the workflow_event trail is retained for
+// RCA (it is keyed by task_id but lives in task_events and is not surfaced on the
+// board). Called at COMPLETION, when the result is known, instead of MarkCompleted.
+func (r *SubagentOrchestrationRepository) RetireChatOnlyWorkflow(ctx context.Context, workflowID string) error {
+	if err := r.appendWorkflowEvent(ctx, workflowID, "", "workflow_retired_chat_only", map[string]any{
+		"reason": "delegation produced no work product (chat-only result); not a board task",
+	}); err != nil {
+		return err
+	}
+	if _, err := r.q.ExecContext(ctx,
+		`DELETE FROM agent_delegation_outcomes WHERE parent_task_id = ?`, workflowID,
+	); err != nil {
+		return err
+	}
+	if _, err := r.q.ExecContext(ctx,
+		`DELETE FROM tasks WHERE id = ? AND source = 'orchestrate-subagents'`, workflowID,
+	); err != nil {
+		return err
+	}
+	return nil
+}
+
 func (r *SubagentOrchestrationRepository) MarkFailed(ctx context.Context, workflowID, errMsg string) error {
 	if _, err := r.q.ExecContext(ctx,
 		`UPDATE tasks SET status = 'failed', updated_at = datetime('now') WHERE id = ?`,

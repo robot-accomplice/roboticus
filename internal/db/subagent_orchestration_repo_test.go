@@ -108,3 +108,45 @@ func TestSubagentOrchestrationRepository_WorkflowLifecycle(t *testing.T) {
 		t.Fatalf("unexpected outcome update: status=%q summary=%q", outcomeStatus, outcomeSummary)
 	}
 }
+
+// TestSubagentOrchestrationRepository_RetireChatOnlyWorkflow proves a delegation
+// that produced no work product (chat-only result) is removed from the board:
+// the task row and its outcomes are deleted (so it never surfaces), while the
+// RCA event trail is retained.
+func TestSubagentOrchestrationRepository_RetireChatOnlyWorkflow(t *testing.T) {
+	store := testutil.TempStore(t)
+	seedOrchestrationSubagent(t, store, "sa-1", "researcher", `["research"]`)
+	ctx := context.Background()
+
+	repo := db.NewSubagentOrchestrationRepository(store)
+	workflow, err := repo.CreateWorkflow(ctx, db.OrchestrationPlanSpec{
+		Subtasks: []db.OrchestrationSubtaskSpec{{Description: "What is the weather?"}},
+	})
+	if err != nil {
+		t.Fatalf("CreateWorkflow: %v", err)
+	}
+
+	if err := repo.RetireChatOnlyWorkflow(ctx, workflow.WorkflowID); err != nil {
+		t.Fatalf("RetireChatOnlyWorkflow: %v", err)
+	}
+
+	var taskCount, outcomeCount, eventCount int
+	if err := store.QueryRowContext(ctx, `SELECT COUNT(*) FROM tasks WHERE id = ?`, workflow.WorkflowID).Scan(&taskCount); err != nil {
+		t.Fatalf("count tasks: %v", err)
+	}
+	if err := store.QueryRowContext(ctx, `SELECT COUNT(*) FROM agent_delegation_outcomes WHERE parent_task_id = ?`, workflow.WorkflowID).Scan(&outcomeCount); err != nil {
+		t.Fatalf("count outcomes: %v", err)
+	}
+	if err := store.QueryRowContext(ctx, `SELECT COUNT(*) FROM task_events WHERE task_id = ?`, workflow.WorkflowID).Scan(&eventCount); err != nil {
+		t.Fatalf("count events: %v", err)
+	}
+	if taskCount != 0 {
+		t.Errorf("retired chat-only task row must be deleted, got %d", taskCount)
+	}
+	if outcomeCount != 0 {
+		t.Errorf("retired chat-only outcomes must be deleted, got %d", outcomeCount)
+	}
+	if eventCount == 0 {
+		t.Error("RCA event trail must be retained after retirement, got 0 events")
+	}
+}

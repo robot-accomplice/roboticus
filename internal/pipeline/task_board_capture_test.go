@@ -72,6 +72,63 @@ func TestTurnWorkProductOutcome(t *testing.T) {
 	})
 }
 
+// TestDelegationProducedWorkProduct proves the completion gate enforces the
+// operator data-contract for delegations: a delegation whose subtasks ran a real
+// work-product op (file write, deploy) counts as a task; a delegation whose only
+// output is a chat answer (the orchestrate-subagents call itself plus a text
+// reply) does NOT — so the chat-only "Delegated workflow" board pollution stops.
+func TestDelegationProducedWorkProduct(t *testing.T) {
+	t.Run("subtask_work_product_is_a_task", func(t *testing.T) {
+		s := NewSession("d1", "a1", "Bot")
+		s.AddUserMessage("decompose and deploy: write the rollout config")
+		// The delegation act itself runs orchestrate-subagents...
+		s.AddToolResult("c1", "orchestrate-subagents", `{"workflow":"started"}`, false)
+		// ...and a subtask actually writes a file (a real work product).
+		s.AddToolResult("c2", "write_file", `{"path":"tmp/rollout-config.json","status":"ok"}`, false)
+		s.AddAssistantMessage("Rollout config written.", nil)
+		if !delegationProducedWorkProduct(s) {
+			t.Error("a delegation with a successful subtask write_file must count as a work product")
+		}
+	})
+
+	t.Run("chat_only_delegation_is_not_a_task", func(t *testing.T) {
+		s := NewSession("d2", "a1", "Bot")
+		s.AddUserMessage("what's the weather in Geneva?")
+		// Only the delegation act ran; the subtask just answered with text.
+		s.AddToolResult("c1", "orchestrate-subagents", `{"workflow":"started"}`, false)
+		s.AddAssistantMessage("Current conditions in Geneva: sunny, 22C.", nil)
+		if delegationProducedWorkProduct(s) {
+			t.Error("orchestrate-subagents alone (chat-only result) must NOT count as a work product (circular)")
+		}
+	})
+
+	t.Run("failed_subtask_op_is_not_a_work_product", func(t *testing.T) {
+		s := NewSession("d3", "a1", "Bot")
+		s.AddUserMessage("deploy the service")
+		s.AddToolResult("c1", "orchestrate-subagents", `{"workflow":"started"}`, false)
+		s.AddToolResult("c2", "write_file", "permission denied", true) // -> "Error: ..."
+		s.AddAssistantMessage("The deploy could not be completed.", nil)
+		if delegationProducedWorkProduct(s) {
+			t.Error("a failed (Error:) subtask op must not count as a delivered work product")
+		}
+	})
+
+	t.Run("prior_turn_subtask_op_does_not_leak", func(t *testing.T) {
+		s := NewSession("d4", "a1", "Bot")
+		s.AddUserMessage("write the config")
+		s.AddToolResult("c1", "orchestrate-subagents", `{"workflow":"started"}`, false)
+		s.AddToolResult("c2", "write_file", `{"path":"cfg.json","status":"ok"}`, false)
+		s.AddAssistantMessage("Config written.", nil)
+		// New chat-only delegation turn.
+		s.AddUserMessage("now tell me who Jon is")
+		s.AddToolResult("c3", "orchestrate-subagents", `{"workflow":"started"}`, false)
+		s.AddAssistantMessage("Jon is a developer in Geneva.", nil)
+		if delegationProducedWorkProduct(s) {
+			t.Error("a prior turn's subtask work product must not leak into a later chat-only delegation turn")
+		}
+	})
+}
+
 // TestDeriveTaskTitleAndDescription_TitleIsRequestNotOutcome proves the title is
 // the TASK (the user's request) and never the outcome — it must be identical for
 // a delivered and a failed turn of the same request; the description carries the

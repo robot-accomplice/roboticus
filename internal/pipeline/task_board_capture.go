@@ -87,6 +87,47 @@ func turnWorkProductOutcome(session *Session) workProductOutcome {
 	return out
 }
 
+// delegationProducedWorkProduct reports whether the delegated subtasks of the
+// CURRENT turn ran at least one SUCCESSFUL work-product tool op — i.e. the
+// delegation did something beyond returning a chat/text answer. It reuses the
+// shared agenttools.OperationClass taxonomy (same gate as turnWorkProductOutcome)
+// but EXCLUDES the OperationDelegation class itself: the orchestrate-subagents /
+// compose-subagent / retry-task tools are the delegation ACT, not subtask output,
+// so counting them would make every delegation a work product (circular). The
+// signal reaches the completion path because delegated subtasks execute through
+// executor.RunLoop on the SAME session, appending their tool messages to it.
+//
+// Enforces the operator's data-contract: a delegation whose only output is a chat
+// message is NOT a task and must not surface on the board.
+func delegationProducedWorkProduct(session *Session) bool {
+	if session == nil {
+		return false
+	}
+	msgs := session.Messages()
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role == "user" {
+			break // reached the start of the current turn
+		}
+		if msgs[i].Role != "tool" {
+			continue
+		}
+		opClass := agenttools.OperationClassForName(msgs[i].Name)
+		if opClass == agenttools.OperationDelegation {
+			continue // the delegation act itself, not subtask work product
+		}
+		if !workProductOperationClasses[opClass] {
+			continue
+		}
+		// A tool result prefixed "Error:" is a failed op (AddToolResultWithMetadata
+		// convention) — an attempt, not a delivered work product.
+		if strings.HasPrefix(strings.TrimSpace(msgs[i].Content), "Error:") {
+			continue
+		}
+		return true
+	}
+	return false
+}
+
 const (
 	workOutputTitleMaxLen = 80
 	workOutputDescMaxLen  = 1000

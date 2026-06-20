@@ -90,7 +90,15 @@ func (p *Pipeline) executeDelegation(ctx context.Context, session *Session, deco
 
 	if workflowID != "" {
 		if quality.Score >= 50 {
-			_ = p.markDelegationWorkflowCompleted(ctx, workflowID, result)
+			// Enforce the work-product data-contract at completion (the result is
+			// now known): a delegation whose subtasks produced only a chat answer is
+			// NOT a board task — retire it so it never surfaces. A delegation that ran
+			// a real work-product op (file write, deploy, etc.) is kept as a task.
+			if delegationProducedWorkProduct(session) {
+				_ = p.markDelegationWorkflowCompleted(ctx, workflowID, result)
+			} else {
+				_ = p.retireChatOnlyDelegationWorkflow(ctx, workflowID)
+			}
 		} else {
 			_ = p.markDelegationWorkflowThreaded(ctx, workflowID, quality.Reason)
 		}
@@ -148,6 +156,13 @@ func (p *Pipeline) markDelegationWorkflowCompleted(ctx context.Context, workflow
 		return nil
 	}
 	return db.NewSubagentOrchestrationRepository(p.store).MarkCompleted(ctx, workflowID, summarizeDelegationResult(summary))
+}
+
+func (p *Pipeline) retireChatOnlyDelegationWorkflow(ctx context.Context, workflowID string) error {
+	if p.store == nil || workflowID == "" {
+		return nil
+	}
+	return db.NewSubagentOrchestrationRepository(p.store).RetireChatOnlyWorkflow(ctx, workflowID)
 }
 
 func (p *Pipeline) markDelegationWorkflowFailed(ctx context.Context, workflowID, errMsg string) error {
