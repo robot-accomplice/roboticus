@@ -9811,7 +9811,7 @@
     function cmdkBuild(q) {
       q = (q || '').toLowerCase().trim();
       var out = [];
-      Object.keys(titles).forEach(function(p) { out.push({ type: 'Page', label: titles[p], hint: '#' + p, run: function() { App.navigate(p); } }); });
+      Object.keys(titles).forEach(function(p) { if (p === 'efficiency' || p === 'recommendations') return; /* retired routes (redirect only) */ out.push({ type: 'Page', label: titles[p], hint: '#' + p, run: function() { App.navigate(p); } }); });
       ((App._cachedModels) || []).forEach(function(m) { var n = m.name || m.id || m.model; if (n) out.push({ type: 'Model', label: n, hint: m.provider || m.source || '', run: function() { App.navigate('models'); } }); });
       ((App._sessionsSnapshot && App._sessionsSnapshot.sessions) || []).forEach(function(s) { var sid = s.id || s.session_id || ''; out.push({ type: 'Session', label: sessionTraceLabel(s), hint: String(sid).slice(0, 8), run: function() { App._tracesSessionId = sid; App._metricsTab = 'traces'; App.navigate('metrics'); } }); });
       ((App._subagentsSnapshot && App._subagentsSnapshot.agents) || []).forEach(function(a) { var n = a.name || a.id || a.agent_id; if (n) out.push({ type: 'Agent', label: n, hint: a.status || a.state || '', run: function() { App.navigate('agents'); } }); });
