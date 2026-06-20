@@ -21,10 +21,25 @@ type buildState struct {
 	sysTokCount     int
 	memTokCount     int
 	toolTokCount    int
+	digestConsumed  bool // a runtime compaction digest replaced the older history
 }
 
 func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []llm.Message, trailingSystemOverlay []string) *llm.Request {
 	st := cb.injectPreamble(session, trailingSystemOverlay)
+
+	// Runtime compaction digest consumption (intelligent-parallel-compaction-engine):
+	// when a fresh per-session digest is available, replace the older history with the
+	// proof-backed digest (load-bearing facts guaranteed) and keep every message after
+	// the covered prefix verbatim. This reduces runtime context with the engine's
+	// fact-preservation guarantee instead of the lossy SmartCompress fallback.
+	if cb.digestProvider != nil && session != nil {
+		if dg, srcCount, ok := cb.digestProvider(session.ID); ok {
+			if spliced, used := consumeDigest(messages, dg, srcCount); used {
+				messages = spliced
+				st.digestConsumed = true
+			}
+		}
+	}
 
 	currentTopicMsgs, topicAnchors, topicSummaries := cb.selectTopicContext(messages, st)
 
@@ -457,7 +472,7 @@ func (cb *ContextBuilder) assembleRequest(session *Session, st *buildState, topi
 	// operators who flip on PromptCompression without tuning the
 	// ratio get a sensible default rather than the "clamp to 0.1"
 	// floor SmartCompress would otherwise apply.
-	if cb.config.PromptCompression {
+	if cb.config.PromptCompression && !st.digestConsumed {
 		ratio := cb.config.CompressionTargetRatio
 		if ratio <= 0 {
 			ratio = 0.6

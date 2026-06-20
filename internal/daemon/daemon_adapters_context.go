@@ -3,6 +3,7 @@ package daemon
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -62,7 +63,7 @@ func applyPromptProfileForSession(ctx context.Context, store *db.Store, sess *se
 // back to always_include + the tool set sorted by registration order
 // within budget — callers still get a bounded tool surface, just
 // without query-relevance ranking.
-func buildAgentContext(ctx context.Context, sess *session.Session, store *db.Store, tools *agent.ToolRegistry, embedClient *llm.EmbeddingClient, toolSearchCfg agenttools.ToolSearchConfig, promptCfg agent.PromptConfig, budgetCfg *core.ContextBudgetConfig, cacheCfg *core.CacheConfig) *agent.ContextBuilder {
+func buildAgentContext(ctx context.Context, sess *session.Session, store *db.Store, tools *agent.ToolRegistry, embedClient *llm.EmbeddingClient, toolSearchCfg agenttools.ToolSearchConfig, promptCfg agent.PromptConfig, budgetCfg *core.ContextBudgetConfig, cacheCfg *core.CacheConfig, useDigest bool) *agent.ContextBuilder {
 	ccfg := agent.DefaultContextConfig()
 	if budgetCfg != nil {
 		ccfg.BudgetConfig = budgetCfg
@@ -77,6 +78,24 @@ func buildAgentContext(ctx context.Context, sess *session.Session, store *db.Sto
 		ccfg.CompressionTargetRatio = cacheCfg.CompressionTargetRatio
 	}
 	ctxBuilder := agent.NewContextBuilder(ccfg)
+
+	// Runtime compaction digest provider (enabled by Compaction.UseDigest): supply the
+	// proof-backed per-session digest so BuildRequest reduces older history with the
+	// fact-preservation guarantee instead of the lossy SmartCompress fallback.
+	if useDigest && store != nil {
+		digestStore := store
+		ctxBuilder.SetDigestProvider(func(sid string) ([]llm.Message, int, bool) {
+			rec, err := db.NewSessionDigestRepository(digestStore).LoadLatest(context.Background(), sid)
+			if err != nil || rec == nil || !rec.AllPreserved || rec.SourceMessages <= 0 || strings.TrimSpace(rec.DigestMessagesJSON) == "" {
+				return nil, 0, false
+			}
+			var msgs []llm.Message
+			if err := json.Unmarshal([]byte(rec.DigestMessagesJSON), &msgs); err != nil || len(msgs) == 0 {
+				return nil, 0, false
+			}
+			return msgs, rec.SourceMessages, true
+		})
+	}
 
 	selectedDefs, searchStats, searchSource, selectedSet := selectContextTools(ctx, sess, tools, embedClient, toolSearchCfg, ctxBuilder)
 

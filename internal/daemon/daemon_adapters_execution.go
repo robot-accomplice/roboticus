@@ -46,6 +46,7 @@ type executorAdapter struct {
 	promptConfig    agent.PromptConfig
 	budgetCfg       *core.ContextBudgetConfig
 	cacheCfg        *core.CacheConfig
+	useDigest       bool
 	maxTurnDuration time.Duration
 	toolRecorder    agent.ToolCallRecorder
 	skillNames      func() []string
@@ -56,7 +57,7 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	if a.skillNames != nil {
 		promptCfg.Skills = a.skillNames()
 	}
-	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg)
+	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg, a.useDigest)
 	ctxBuilder.SetModelContextWindow(llm.ContextWindowForModel(a.llmSvc.Primary()))
 
 	loopCfg := agent.DefaultLoopConfig()
@@ -350,6 +351,7 @@ type streamAdapter struct {
 	promptConfig  agent.PromptConfig
 	budgetCfg     *core.ContextBudgetConfig
 	cacheCfg      *core.CacheConfig
+	useDigest     bool
 	skillNames    func() []string
 }
 
@@ -358,7 +360,7 @@ func (a *streamAdapter) PrepareStream(ctx context.Context, sess *session.Session
 	if a.skillNames != nil {
 		promptCfg.Skills = a.skillNames()
 	}
-	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg)
+	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg, a.useDigest)
 	ctxBuilder.SetModelContextWindow(llm.ContextWindowForModel(a.llmSvc.Primary()))
 	req := ctxBuilder.BuildRequest(sess)
 	req.Stream = true

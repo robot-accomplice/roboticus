@@ -105,6 +105,7 @@ func (mm *Manager) RunCompactionDigest(ctx context.Context, session *session.Ses
 		AllPreserved:       digest.Proof.AllPreserved,
 		SourceTokens:       digest.SourceTokens,
 		DigestTokens:       digest.DigestTokens,
+		SourceMessages:     len(window),
 	}
 	if err := db.NewSessionDigestRepository(mm.store).Save(ctx, rec); err != nil {
 		if mm.errBus != nil {

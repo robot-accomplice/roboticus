@@ -19,6 +19,7 @@ type SessionDigestRecord struct {
 	AllPreserved       bool
 	SourceTokens       int
 	DigestTokens       int
+	SourceMessages     int // count of leading source messages this digest represents (coverage boundary)
 }
 
 // SessionDigestRepository persists per-session runtime compaction digests.
@@ -41,8 +42,8 @@ func (r *SessionDigestRepository) Save(ctx context.Context, rec SessionDigestRec
 	}
 	_, err := r.q.ExecContext(ctx,
 		`INSERT INTO session_digests
-		     (id, session_id, digest_messages_json, proof_summary, all_preserved, source_tokens, digest_tokens)
-		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		     (id, session_id, digest_messages_json, proof_summary, all_preserved, source_tokens, digest_tokens, source_messages)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
 		NewID(),
 		rec.SessionID,
 		rec.DigestMessagesJSON,
@@ -50,6 +51,7 @@ func (r *SessionDigestRepository) Save(ctx context.Context, rec SessionDigestRec
 		allPreserved,
 		rec.SourceTokens,
 		rec.DigestTokens,
+		rec.SourceMessages,
 	)
 	return err
 }
@@ -63,7 +65,8 @@ func (r *SessionDigestRepository) LoadLatest(ctx context.Context, sessionID stri
 		        proof_summary,
 		        all_preserved,
 		        source_tokens,
-		        digest_tokens
+		        digest_tokens,
+		        source_messages
 		   FROM session_digests
 		  WHERE session_id = ?
 		  ORDER BY created_at DESC, rowid DESC
@@ -79,6 +82,7 @@ func (r *SessionDigestRepository) LoadLatest(ctx context.Context, sessionID stri
 		&allPreserved,
 		&rec.SourceTokens,
 		&rec.DigestTokens,
+		&rec.SourceMessages,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil

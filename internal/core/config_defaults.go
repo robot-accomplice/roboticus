@@ -123,7 +123,7 @@ func DefaultConfig() Config {
 		Update:         UpdateConfig{Enabled: true, CheckIntervalHours: 24},
 		TierAdapt:      TierAdaptConfig{Enabled: false, T2DefaultPreamble: "Be concise and direct. Focus on accuracy.", T3T4Passthrough: true},
 		Digest:         DigestConfig{Enabled: true, MinTurns: 3, MaxTokens: 512, DecayHalfLifeDays: 7.0},
-		Compaction:     CompactionConfig{UseDigest: false}, // soak-gated cutover: OFF by default
+		Compaction:     CompactionConfig{UseDigest: true}, // runtime digest consumption wired + tested; ON by default, validated by the pre-release behavioral soak
 
 		Learning:      defaultLearningConfig(),
 		Multimodal:    defaultMultimodalConfig(),

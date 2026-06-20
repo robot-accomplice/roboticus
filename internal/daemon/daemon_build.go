@@ -180,6 +180,7 @@ func (b *daemonBuilder) phasePipeline() {
 			promptConfig:    b.basePromptCfg,
 			budgetCfg:       &b.cfg.ContextBudget,
 			cacheCfg:        &b.cfg.Cache,
+			useDigest:       b.cfg.Compaction.UseDigest,
 			maxTurnDuration: time.Duration(b.cfg.Agent.AutonomyMaxTurnDurationSecs) * time.Second,
 			toolRecorder:    &toolCallRecorderAdapter{store: b.store},
 			skillNames:      b.skillInv.Names,
@@ -195,6 +196,7 @@ func (b *daemonBuilder) phasePipeline() {
 			promptConfig:  b.basePromptCfg,
 			budgetCfg:     &b.cfg.ContextBudget,
 			cacheCfg:      &b.cfg.Cache,
+			useDigest:     b.cfg.Compaction.UseDigest,
 			skillNames:    b.skillInv.Names,
 		},
 		Pruner: &prunerAdapter{

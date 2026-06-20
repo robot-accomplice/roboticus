@@ -2,13 +2,13 @@ package core
 
 import "testing"
 
-// TestCompactionConfig_DefaultsOff proves the soak-gated cutover flag defaults
-// OFF — with no operator override, the live-turn digest consumption is never
-// active (zero live change by default).
-func TestCompactionConfig_DefaultsOff(t *testing.T) {
+// TestCompactionConfig_DefaultsOn proves live-turn digest consumption is enabled
+// by default now that it is wired + tested (the pre-release behavioral soak is the
+// validation gate, per gate-on-resolution). Operators can still disable it.
+func TestCompactionConfig_DefaultsOn(t *testing.T) {
 	cfg := DefaultConfig()
-	if cfg.Compaction.UseDigest {
-		t.Fatalf("compaction.use_digest must default to false (soak-gated cutover), got true")
+	if !cfg.Compaction.UseDigest {
+		t.Fatalf("compaction.use_digest must default to true (consumption wired + soak-validated), got false")
 	}
 }
 
