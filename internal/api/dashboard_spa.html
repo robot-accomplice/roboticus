@@ -7238,6 +7238,105 @@
         + '<div class="model-order-add" style="margin-top:0.5rem"><input id="revenue-swap-chain-add" class="settings-input" type="text" placeholder="Add chain (e.g. ETH, SOLANA, BSC, ARBITRUM)"><button class="btn secondary" id="revenue-swap-chain-add-btn">Add chain</button></div>'
         + '</div>';
     },
+    // ── Reusable editable wallet + treasury config ────────────────────────────
+    // Extracted from the renderSettings wallet + treasury sections so the Wallet
+    // page shows live runtime state AND editable config in one place (operator IA:
+    // "wallet and treasury should be combined"). Reads/writes the shared draft
+    // (draft.wallet.* / draft.treasury.*) via data-settings-path; the chain-preset,
+    // self-custody key-import, and revenue-swap chain add/remove hooks are the same
+    // global delegated handlers. A self-contained field renderer (returns strings)
+    // replaces the closure-bound _renderSettingsField/tooltipSpan so this stands
+    // alone outside renderSettings. Treasury limits are money → mono.
+    _renderWalletTreasuryConfigEditor: function() {
+      var self = this;
+      var draft = self._getSettingsDraft() || {};
+      var walletData = (draft && draft.wallet) || {};
+      var treasuryData = (draft && draft.treasury) || {};
+      var ERR_FILL = 'rgba(253,111,133,0.1)';
+      var ERR_BORDER = 'rgba(253,111,133,0.35)';
+      var WARN_FILL = 'rgba(234,179,8,0.1)';
+      var WARN_BORDER = 'rgba(234,179,8,0.4)';
+      var schemaIdx = self._schemaIndex || {};
+      var prettyLabel = function(key) {
+        var k = String(key == null ? '' : key);
+        if (!k) return k;
+        return k.replace(/[_\-.]+/g, ' ').replace(/\s+/g, ' ').trim().replace(/\b([a-z])/g, function(m, c) { return c.toUpperCase(); });
+      };
+      var fieldLabelCell = function(displayKey, rawKey, tooltipHtml, badges) {
+        return '<div class="settings-label">' + esc(prettyLabel(displayKey)) + (tooltipHtml || '') + (badges || '')
+          + '<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">' + esc(rawKey) + '</div></div>';
+      };
+      // String-returning twin of the renderSettings closure field renderer. Drives
+      // the same data-settings-path inputs → shared draft. Treasury money leaves run
+      // as numeric inputs (mono via .settings-input) so values stay editable.
+      var fieldHtml = function(key, val, path, tooltipHtml) {
+        var sf = schemaIdx[path];
+        if (sf && sf.description && !tooltipHtml) {
+          tooltipHtml = ' <span class="settings-help-trigger" data-tooltip-text="' + esc(sf.description) + '">(?)</span>';
+        }
+        var immutableHint = (sf && sf.immutable) ? ' <span class="badge muted" style="font-size:0.55rem;vertical-align:middle">restart</span>' : '';
+        if (sf && sf.critical) {
+          immutableHint += ' <span class="badge" style="background:' + ERR_FILL + ';color:var(--error);border:1px solid ' + ERR_BORDER + ';font-size:0.55rem;vertical-align:middle" title="Foundational setting — a correct value is critical to behavioral correctness">critical</span>';
+        }
+        var labelCell = fieldLabelCell(key, key, tooltipHtml, immutableHint);
+        var enumValues = (sf && sf['enum'] && sf['enum'].length) ? sf['enum'] : null;
+        if (typeof val === 'boolean') {
+          return '<div class="settings-row">' + labelCell + '<div class="settings-toggle-wrap"><label class="toggle"><input type="checkbox" data-settings-path="' + esc(path) + '"' + (val ? ' checked' : '') + '><span class="toggle-track"></span></label><span class="settings-toggle-label">' + (val ? 'On' : 'Off') + '</span></div></div>';
+        } else if (enumValues) {
+          var selHtml = '<select class="settings-input" data-settings-path="' + esc(path) + '" style="min-width:160px">';
+          enumValues.forEach(function(o) { selHtml += '<option value="' + esc(o) + '"' + (String(val) === o ? ' selected' : '') + '>' + esc(o) + '</option>'; });
+          selHtml += '</select>';
+          return '<div class="settings-row">' + labelCell + selHtml + '</div>';
+        }
+        var type = (sf && (sf.type === 'integer' || sf.type === 'float')) ? 'number' : (typeof val === 'number' ? 'number' : 'text');
+        var step = (sf && sf.type === 'float') ? ' step="any"' : '';
+        var sv = (val == null || val === '') ? '' : esc(String(val));
+        return '<div class="settings-row">' + labelCell + '<input class="settings-input" type="' + type + '" data-settings-path="' + esc(path) + '" value="' + sv + '" placeholder="none"' + step + '></div>';
+      };
+      var warnBanner = function(text) {
+        return '<div style="background:' + WARN_FILL + ';border:1px solid ' + WARN_BORDER + ';border-radius:var(--radius);padding:0.55rem 0.8rem;margin-bottom:0.75rem;font-size:0.78rem;color:var(--warning);display:flex;align-items:center;gap:0.5rem">'
+          + '<span aria-hidden="true">⚠</span><span>' + esc(text) + '</span></div>';
+      };
+
+      var html = '<div class="settings-form" style="max-width:1080px">';
+
+      // ── Wallet section: chain presets, chain/RPC/USDC fields, BYO key import ──
+      html += '<div class="settings-section"><div class="settings-section-title">Wallet configuration</div>';
+      html += warnBanner('Changes here affect system security. Review carefully before you Save to disk or Apply to runtime.');
+      var chainPresetBtns = '<div style="display:flex;gap:0.375rem;flex-wrap:wrap;margin-bottom:0.75rem">';
+      Object.keys(self._CHAIN_PRESETS).forEach(function(name) {
+        var preset = self._CHAIN_PRESETS[name];
+        var isActive = String(walletData.chain_id) === String(preset.chain_id);
+        chainPresetBtns += '<button class="chain-preset-btn' + (isActive ? ' active' : '') + '" data-chain-preset="' + esc(name) + '">' + esc(name) + '</button>';
+      });
+      chainPresetBtns += '</div>';
+      html += '<div class="settings-row"><div class="settings-label">Chain</div><div style="width:100%">' + chainPresetBtns + '</div></div>';
+      Object.keys(walletData).forEach(function(key) {
+        if (key === 'private_key' || key === 'mnemonic') return;
+        html += fieldHtml(key, walletData[key], 'wallet.' + key, self._settingsTooltipSpan(key, 'wallet.' + key));
+      });
+      // BYO / self-custody: import your own private key. The key goes straight to
+      // the encrypted keystore via wallet.key.import — never the draft/config/topic.
+      html += '<div class="settings-row"><div class="settings-label">Self-custody key</div><div style="width:100%">'
+        + '<input type="password" id="wallet-key-import-input" class="settings-input" autocomplete="off" spellcheck="false" placeholder="0x… private key (stored encrypted; shown once)" style="width:100%;font-family:var(--font-mono);font-size:0.75rem">'
+        + '<div style="display:flex;gap:0.5rem;align-items:center;margin-top:0.4rem"><button class="btn secondary" id="wallet-key-import-btn" style="font-size:0.75rem;padding:0.3rem 0.75rem">Import key</button>'
+        + '<span style="font-size:0.6875rem;color:var(--muted)">Bring your own wallet. Stored encrypted at wallet.path; refuses to overwrite an existing wallet.</span></div></div></div>';
+      html += '</div>';
+
+      // ── Treasury section: spending limits (money) ──
+      html += '<div class="settings-section"><div class="settings-section-title">Treasury policy</div>';
+      Object.keys(treasuryData).forEach(function(key) {
+        if (key === 'revenue_swap') return;
+        html += fieldHtml(key, treasuryData[key], 'treasury.' + key, self._settingsTooltipSpan(key, 'treasury.' + key));
+      });
+      html += '</div>';
+
+      // ── Revenue Swap section (reuses the shared App-level renderer) ──
+      html += self._renderRevenueSwapSettings(treasuryData.revenue_swap || {});
+
+      html += '</div>';
+      return html;
+    },
     _modelsRoutingChain: function() {
       if (this._routingOrderPending) return this._routingOrderPending.slice();
       var rs = this._routingSnapshot;
@@ -7384,10 +7483,10 @@
     // after a mutation they must refresh the page the user is actually on rather
     // than always yanking to Settings.
     _rerenderConfigPage: function() {
-      // Config-bearing editors now render on Settings, Models, and Integrations
-      // (channels). Refresh whichever the user is actually on rather than always
-      // yanking to Settings.
-      this.navigate((this.page === 'models' || this.page === 'integrations') ? this.page : 'settings');
+      // Config-bearing editors now render on Settings, Models, Integrations
+      // (channels), and Wallet (wallet + treasury). Refresh whichever the user is
+      // actually on rather than always yanking to Settings.
+      this.navigate((this.page === 'models' || this.page === 'integrations' || this.page === 'wallet') ? this.page : 'settings');
     },
     // Defensive tooltip span for the relocated provider editor. Mirrors the
     // renderSettings-local tooltipSpan but reads window.fieldTooltips guardedly so
@@ -8216,6 +8315,11 @@
     renderWallet: function() {
       var self = this;
       if (!self._walletSnapshot) self._wsSubscribe(['wallet']);
+      // Wallet + treasury CONFIG now lives on this page alongside the live runtime
+      // snapshot (operator IA: "wallet and treasury should be combined"). Subscribe
+      // to 'config' so draft.wallet.* / draft.treasury.* and the schema are present
+      // for the relocated editor + save-bar.
+      if (!self._configSnapshot) self._wsSubscribe(['config']);
       return Promise.all([
         Promise.resolve((self._walletSnapshot && self._walletSnapshot.balance) || { balance: '0', currency: 'ETH', tokens: [], network: 'Unknown' }),
         Promise.resolve((self._walletSnapshot && self._walletSnapshot.address) || { address: '', chain_id: 1, network: 'Unknown' }),
@@ -8258,7 +8362,7 @@
         var addrBody = hasAddress
           ? '<div class="card-mono" style="word-break:break-all" id="wallet-addr">' + esc(addrStr) + '</div><div style="display:flex;gap:0.5rem;margin-top:8px"><button class="btn secondary" id="copy-address" style="font-size:0.75rem;padding:0.3rem 0.75rem">Copy</button></div>'
           : emptyState('No wallet configured');
-        var addrSection = '<div class="card" style="margin-bottom:1rem"><div class="card-title">Wallet ' + networkBadge + '</div><div style="font-size:0.6875rem;color:var(--muted);margin-bottom:0.5rem">Chain ID: ' + chainId + '</div>' + addrBody + '<p style="font-size:0.6875rem;color:var(--muted);margin-top:0.5rem">Chain, RPC, and USDC settings are editable in Settings (restart required to apply). The address is derived from the imported wallet key.</p></div>';
+        var addrSection = '<div class="card" style="margin-bottom:1rem"><div class="card-title">Wallet ' + networkBadge + '</div><div style="font-size:0.6875rem;color:var(--muted);margin-bottom:0.5rem">Chain ID: ' + chainId + '</div>' + addrBody + '<p style="font-size:0.6875rem;color:var(--muted);margin-top:0.5rem">Chain, RPC, and USDC settings are editable below (restart required to apply). The address is derived from the imported wallet key.</p></div>';
 
         // Token balances card
         var tokenRows = '';
@@ -8281,16 +8385,21 @@
         }
         var balancesCard = '<div class="card" style="margin-bottom:1rem"><div class="card-title">Balances</div>' + tokenRows + '</div>';
 
-        // Treasury card
+        // Treasury (live runtime snapshot, used for the revenue-active heuristic below).
         var treasury = bal.treasury || {};
-        var treasuryCard = '<div class="card" style="margin-bottom:1rem"><div class="card-title">Treasury Policy</div>' +
-          '<div class="settings-row"><div class="settings-label">Per-payment cap</div><div style="font-family:var(--font-mono)">$' + (treasury.per_payment_cap || 0).toFixed(2) + '</div></div>' +
-          '<div style="font-size:0.75rem;color:var(--muted);padding:0 0 0.5rem 0">Maximum amount deducted per single service call or tool execution</div>' +
-          '<div class="settings-row"><div class="settings-label">Daily inference budget</div><div style="font-family:var(--font-mono)">$' + (treasury.daily_inference_budget || 0).toFixed(2) + '</div></div>' +
-          '<div style="font-size:0.75rem;color:var(--muted);padding:0 0 0.5rem 0">Total daily spend limit across all LLM inference calls</div>' +
-          '<div class="settings-row"><div class="settings-label">Minimum reserve</div><div style="font-family:var(--font-mono)">$' + (treasury.minimum_reserve || 0).toFixed(2) + '</div></div>' +
-          '<div style="font-size:0.75rem;color:var(--muted);padding:0 0 0.5rem 0">Balance threshold below which the agent pauses spending</div>' +
-          '</div>';
+        // ── Relocated wallet + treasury configuration editor (operator IA) ──
+        // Replaces the former read-only Treasury Policy card. Editable wallet
+        // chain/RPC/USDC + treasury limits + revenue-swap config moved here from
+        // Settings; reads/writes the same shared draft and the save-bar persists
+        // edits in place so the user never has to leave the Wallet page. Render only
+        // once the config snapshot is present (the editor reads the shared draft +
+        // schema); otherwise a skeleton, like Integrations/Models do.
+        var treasuryCard;
+        if (typeof _cachedConfig !== 'undefined' && _cachedConfig) {
+          treasuryCard = '<div style="margin-bottom:1rem">' + self._renderWalletTreasuryConfigEditor() + self._renderSettingsSaveBar() + '</div>';
+        } else {
+          treasuryCard = '<div style="margin-bottom:1rem"><div class="skeleton" style="height:200px"></div></div>';
+        }
         var revenueSwapCard = self._renderRevenueSwapSummaryCard(treasury.revenue_swap || {});
         var seedReadinessCard = self._renderSeedExerciseReadinessCard(bal.seed_exercise_readiness || {});
         var seedProgressCard = self._renderSeedExerciseProgressCard(bal.seed_exercise_progress || {});
@@ -8307,7 +8416,7 @@
             + 'The wallet is used for on-chain operations and service payments. '
             + '<strong>Balance</strong> reflects current holdings across configured networks. '
             + '<strong>Transactions</strong> show recent on-chain activity. '
-            + 'To adjust spending limits, visit <a href="#settings" data-page="settings" style="color:var(--accent)">Settings</a> \u2192 Wallet section.'
+            + 'Wallet, treasury, and revenue-swap configuration are editable below.'
             + '</div></div>';
         // D2: collapse the revenue-automation / seed-exercise panels into one section
         // so eight mostly-empty cards don't each take a full panel. Inactive → a single
@@ -8320,7 +8429,7 @@
           || (bal.seed_exercise_progress && Object.keys(bal.seed_exercise_progress).some(function(k) { return bal.seed_exercise_progress[k] === true; }));
         var revenueSection;
         if (!revenueActive) {
-          revenueSection = '<div class="card" style="margin-bottom:1rem;border-style:dashed"><div class="card-title">Revenue automation</div><div style="font-size:0.8rem;color:var(--muted)">Not configured. Revenue swaps, the $50 seed exercise, and tax payouts appear here once enabled in <a href="#settings" data-page="settings" style="color:var(--accent)">Settings → Treasury</a>.</div></div>';
+          revenueSection = '<div class="card" style="margin-bottom:1rem;border-style:dashed"><div class="card-title">Revenue automation</div><div style="font-size:0.8rem;color:var(--muted)">Not configured. Revenue swaps, the $50 seed exercise, and tax payouts appear here once enabled in the Treasury policy &amp; Revenue Swap configuration below.</div></div>';
         } else {
           var revExpanded = !!self._walletRevenueExpanded;
           var revInner = revExpanded ? (revenueSwapCard + seedReadinessCard + seedProgressCard + seedPlanCard + strategySummaryCard + feedbackSummaryCard + swapTasksCard + taxTasksCard) : '';
@@ -10165,39 +10274,20 @@
           }
 
           if (section === 'wallet') {
-            html += '<div class="settings-section"><div class="settings-section-title">Wallet</div>';
-            html += warnBanner('Changes here affect system security. Full treasury management lives on the Wallet page. Review carefully before you Save to disk or Apply to runtime.');
-            var chainPresetBtns = '<div style="display:flex;gap:0.375rem;flex-wrap:wrap;margin-bottom:0.75rem">';
-            Object.keys(self._CHAIN_PRESETS).forEach(function(name) {
-              var preset = self._CHAIN_PRESETS[name];
-              var isActive = String(sectionData.chain_id) === String(preset.chain_id);
-              chainPresetBtns += '<button class="chain-preset-btn' + (isActive ? ' active' : '') + '" data-chain-preset="' + esc(name) + '">' + esc(name) + '</button>';
-            });
-            chainPresetBtns += '</div>';
-            html += '<div class="settings-row"><div class="settings-label">Chain</div><div style="width:100%">' + chainPresetBtns + '</div></div>';
-            Object.keys(sectionData).forEach(function(key) {
-              if (key === 'private_key' || key === 'mnemonic') return;
-              _renderSettingsField(key, sectionData[key], 'wallet.' + key, tooltipSpan(key, 'wallet.' + key));
-            });
-            // BYO / self-custody: import your own private key. The key goes
-            // straight to the encrypted keystore via wallet.key.import — it is
-            // never placed in the settings draft, the config, or any topic.
-            html += '<div class="settings-row"><div class="settings-label">Self-custody key</div><div style="width:100%">'
-              + '<input type="password" id="wallet-key-import-input" class="settings-input" autocomplete="off" spellcheck="false" placeholder="0x… private key (stored encrypted; shown once)" style="width:100%;font-family:var(--font-mono);font-size:0.75rem">'
-              + '<div style="display:flex;gap:0.5rem;align-items:center;margin-top:0.4rem"><button class="btn secondary" id="wallet-key-import-btn" style="font-size:0.75rem;padding:0.3rem 0.75rem">Import key</button>'
-              + '<span style="font-size:0.6875rem;color:var(--muted)">Bring your own wallet. Stored encrypted at wallet.path; refuses to overwrite an existing wallet.</span></div></div></div>';
-            html += '</div>';
+            // Wallet configuration (chain/RPC/USDC, BYO self-custody key import)
+            // moved to the Wallet page, alongside the live balance/address/ledger
+            // (operator IA: "wallet and treasury should be combined").
+            html += '<div class="settings-section"><div class="settings-section-title">Wallet</div>'
+              + '<div style="padding:14px 16px;border:1px solid var(--accent-glow);background:var(--accent-dim);border-radius:5px;font-size:0.84rem;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span style="color:var(--accent);font-size:1rem">⤳</span><span style="flex:1;min-width:220px">Wallet &amp; treasury configuration moved to the <a href="#wallet" style="color:var(--accent);font-weight:600;text-decoration:none">Wallet</a> page — it shows live balance, address, and the ledger plus editable chain/RPC/USDC, self-custody key import, treasury limits, and revenue swap, all in one place.</span><a href="#wallet" class="btn" style="font-size:0.64rem;text-decoration:none">Open Wallet</a></div></div>';
             return;
           }
 
           if (section === 'treasury') {
-            html += '<div class="settings-section"><div class="settings-section-title">Treasury</div>';
-            Object.keys(sectionData).forEach(function(key) {
-              if (key === 'revenue_swap') return;
-              _renderSettingsField(key, sectionData[key], 'treasury.' + key, tooltipSpan(key, 'treasury.' + key));
-            });
-            html += '</div>';
-            html += self._renderRevenueSwapSettings(sectionData.revenue_swap || {});
+            // Treasury configuration (spending limits + revenue swap) moved to the
+            // Wallet page, alongside the live treasury runtime state (operator IA:
+            // "wallet and treasury should be combined").
+            html += '<div class="settings-section"><div class="settings-section-title">Treasury</div>'
+              + '<div style="padding:14px 16px;border:1px solid var(--accent-glow);background:var(--accent-dim);border-radius:5px;font-size:0.84rem;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span style="color:var(--accent);font-size:1rem">⤳</span><span style="flex:1;min-width:220px">Treasury &amp; wallet configuration moved to the <a href="#wallet" style="color:var(--accent);font-weight:600;text-decoration:none">Wallet</a> page — spending limits, the revenue-swap policy, and configured chains are editable there alongside the live balance and ledger.</span><a href="#wallet" class="btn" style="font-size:0.64rem;text-decoration:none">Open Wallet</a></div></div>';
             return;
           }
 
@@ -14679,7 +14769,7 @@
       tasks: ['tasks'],
       integrations: ['channels', 'config'],
       metrics: ['stats', 'sessions', 'traces', 'routing', 'breakers'],
-      wallet: ['wallet', 'services', 'stats'],
+      wallet: ['wallet', 'services', 'stats', 'config'],
       models: ['local_runtime', 'routing', 'models', 'breakers', 'comparison', 'config'],
       settings: ['config', 'models', 'media.devices'],
       workspace: ['workspace']
@@ -14727,10 +14817,10 @@
       if (!App._agencyDirty) {
         App._agencyDraft = null;
       }
-      // Settings, Models, and Integrations all render config-bearing editors; refresh
-      // whichever is showing so a fresh snapshot repaints the live provider/embedding/
-      // channel state.
-      if (App.page === 'settings' || App.page === 'models' || App.page === 'integrations') App.navigate(App.page);
+      // Settings, Models, Integrations, and Wallet all render config-bearing editors;
+      // refresh whichever is showing so a fresh snapshot repaints the live provider/
+      // embedding/channel/wallet+treasury state.
+      if (App.page === 'settings' || App.page === 'models' || App.page === 'integrations' || App.page === 'wallet') App.navigate(App.page);
     },
     'media.devices.snapshot': function(data) {
       App._mediaDevicesSnapshot = data || { devices: [], selected: {} };
