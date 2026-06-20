@@ -467,8 +467,8 @@
       "version": "1.3.0",
       "name": "v1.3.0 local LLM hosting + Models page, compaction engine, audit + soak infra",
       "status": "planned",
-      "posture": "at-risk",
-      "targetWindow": "Planning crystallized 2026-06-17 from the approved brainstorm sketch; work not yet started. Audit-first, dependency-ordered (Phase 0 open -> Phase 3 validate/close). No firm target date set.",
+      "posture": "on-track",
+      "targetWindow": "Reconciled 2026-06-20. Substantial scope delivered: dashboard fidelity+redesign (all pages, IA consolidation, Observability/Models heros, live log feed), mechanic capability validate+fix, triple-lens audit + remediation, local-LLM host + Models page, soak harness, knowledge-pack refresh, authority recognition + terminology, CLI design language. CODE-COMPLETE, SOAK-GATED (await the pre-release behavioral soak per gate-on-resolution): agent-tool-use-consistency, false-capability-denial-guard-suppression. REMAINING feature work: intelligent-parallel-compaction-engine and real-coding-benchmark (both have substantial code in internal/compaction + internal/llm; completeness not yet verified against spec), answer-fidelity inverse-soak, proactive-memory (gated). SHIP SEQUENCE: pre-release behavioral soak on frozen HEAD + targeted re-benchmark (both open blockers) -> release notes + product-knowledge audit + announcement + ceremony. No firm date.",
       "lastUpdated": "2026-06-20",
       "summary": "Feature-tier release (minor, not a patch): promote the v1.2.0 bundled llama.cpp sidecar from embeddings-only to a first-class local LLM host, and stand up a dedicated Models page (model config decomposed out of monolithic Settings, local-host management UI, HuggingFace discover/compat/download/SHA-pin/install/activate flow, BYO-GGUF-URL path) that manages embedded AND external local backends as first-class peers (additive: external llama.cpp/Ollama support is NOT removed). Alongside: a whole-UI dashboard remediation + redesign from the approved design handoff (P0 correctness, A1-A6 primitives, Models/Settings/Observability redesigns, command palette, polish), an intelligent parallel compaction engine (wheat/chaff off the critical path -> persistence + runtime context reduction), the long-planned execution-grounded real coding benchmark, a post-v1.2.0 wholesale benchmark re-run (now also exercising the local-host route), per-use-case model recommendations turning benchmark scores into a decision (up to 3 local + 3 cloud for coding/general-assistant/chatbot, deterministic over quant/qual/latency, additive and routing-neutral), a fresh cycle-opening triple-lens code audit, soak infrastructure (orchestration harness + gate-on-resolution + the answer-fidelity correct-answer-survival inverse-soak), two contained correctness fixes (per-turn retry-cost ceiling, verifier evidence recovery on TOTOF-collapse), and a full-scale product-knowledge pack refresh (all versions, source-backed, current). Also folds in the Mechanic: a framework-native, deterministic maintenance/repair subsystem (modeled on RunHygiene, no LLM/no authority negotiation, idempotent) that supersedes the subagent-delegation framing and generalizes self-heal across DATABASE (5 hygiene coverage gaps + 3 recurring sources, with source fixes), WORKSPACE, CONFIGURATION, PLUGINS, SKILLS, and SECURITY (sensitive domains report-and-propose only); per the v1.3.0+ charter the tail domains may extend past v1.3.0. HELD 2026-06-20 for a dashboard-fidelity review COMPLETE (design/IA/heros/correctness + round-trip TEST + task data-contract all shipped; full go test + playwright render-verify green). Minor backend follow-ups tracked. (operator dogfooding): every surface must be truthful, self-explanatory, and actionable. Correctness cluster first. See scope dashboard-fidelity-review-v130.",
       "counts": {
@@ -476,9 +476,9 @@
         "bugFixes": 21,
         "workstreams": 14,
         "blockers": 4,
-        "complete": 37,
-        "inProgress": 10,
-        "planned": 1,
+        "complete": 39,
+        "inProgress": 9,
+        "planned": 0,
         "stretch": 0
       },
       "file": "v1-3-0.json"
