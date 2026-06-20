@@ -3977,16 +3977,29 @@
         var staleBadge = failures.length > 0
           ? '<span class="badge warning">Partial data (' + failures.length + ' source' + (failures.length > 1 ? 's' : '') + ' unavailable)</span>'
           : '<span class="badge success">All data sources loaded</span>';
-        var updated = meta.updated_at ? esc(meta.updated_at) : 'unknown';
-        setHtml(ovMeta, staleBadge + '<span class="badge muted">Last updated: ' + updated + '</span>');
+        // §15/A2: relative time on the badge, absolute (YYYY-MM-DD HH:MM:SS) as the title.
+        var updated = meta.updated_at ? esc(formatRelative(meta.updated_at)) : 'unknown';
+        var updatedAbs = meta.updated_at ? esc(formatTime(meta.updated_at)) : '';
+        setHtml(ovMeta, staleBadge + '<span class="badge muted" title="' + updatedAbs + '">Last updated: ' + updated + '</span>');
       }
       var ovAttention = document.getElementById('ov-attention');
       if (ovAttention) {
         if (attention.length > 0) {
           var items = attention.map(function(item) {
-            return '<li>' + esc(item) + '</li>';
+            // Tolerate legacy plain-string items, but each item should carry one
+            // affordance: deep-link (nav), exact command (cmd), or a plain note.
+            if (typeof item === 'string') item = { text: item };
+            var action = '';
+            if (item.nav) action = ' <button class="btn secondary" data-page-nav="' + esc(item.nav) + '" style="font-size:0.75rem;padding:0.15rem 0.5rem;margin-left:0.4rem">' + esc(item.navLabel || 'Open') + '</button>';
+            else if (item.cmd) action = ' <code style="font-family:var(--font-mono);font-size:0.75rem;background:var(--surface-2);padding:0.1rem 0.35rem;border-radius:3px">' + esc(item.cmd) + '</code>';
+            else if (item.note) action = ' <span style="color:var(--muted)">' + esc(item.note) + '</span>';
+            return '<li style="margin-bottom:0.25rem">' + esc(item.text) + action + '</li>';
           }).join('');
-          setHtml(ovAttention, '<strong>Attention needed</strong><ul style="margin:0.5rem 0 0 1rem">' + items + '</ul>');
+          // §12/§13/§14: priority alert, not a plain card — ⚠ glyph + warning fill/border
+          // + spaced-uppercase eyebrow (§03).
+          ovAttention.style.borderColor = 'var(--warning)';
+          ovAttention.style.background = 'rgba(234, 179, 8, 0.10)';
+          setHtml(ovAttention, '<div style="display:flex;align-items:center;gap:0.5rem"><span style="color:var(--warning);font-size:1.1rem" aria-hidden="true">⚠</span><span style="text-transform:uppercase;letter-spacing:0.08em;font-size:0.75rem;font-weight:700;color:var(--warning)">Attention needed</span></div><ul style="margin:0.5rem 0 0 1rem">' + items + '</ul>');
           ovAttention.style.display = '';
         } else {
           ovAttention.style.display = 'none';
@@ -4000,8 +4013,8 @@
         setHtml(
           ovOnboarding,
           '<div style="display:flex;justify-content:space-between;gap:1rem;align-items:flex-start">'
-            + '<div><strong>Quick Start</strong><div style="margin-top:0.35rem;color:var(--muted);font-size:0.85rem">1) Open <em>Sessions</em> and start a conversation. 2) Use <em>Context</em> to inspect token and reasoning traces. 3) Use <em>Prompt Performance</em> to tune latency/cost.</div></div>'
-            + '<button class="btn secondary" id="dismiss-onboarding" title="Dismiss hint" aria-label="Dismiss hint">x</button>'
+            + '<div><strong>Quick Start</strong><div style="margin-top:0.35rem;color:var(--muted);font-size:0.85rem">1) Open <em>Sessions</em> and start a conversation. 2) Use <em>Context</em> to inspect token and reasoning traces. 3) Use <em>Observability &rarr; Performance</em> to tune latency/cost.</div></div>'
+            + '<button class="btn secondary" id="dismiss-onboarding" title="Dismiss hint" aria-label="Dismiss hint">✕</button>'
             + '</div>'
         );
         ovOnboarding.style.display = '';
@@ -4028,18 +4041,21 @@
         if (Array.isArray(chStatuses) && chStatuses.length > 0) {
           intHtml += '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:0.75rem">';
           chStatuses.forEach(function(ch) {
-            var dot = ch.connected ? 'background:#22c55e' : 'background:#ef4444';
-            var statusText = ch.connected ? 'Connected' : (ch.last_error || 'Disconnected');
+            // Single source of truth: same channel status the Integrations page uses,
+            // so the two surfaces can never disagree (B1). Glyph+color via the shared
+            // badge primitive, never a color-only dot.
+            var st = channelStatus(ch);
             var stats = '';
-            if (ch.messages_received != null) stats += '<div style="font-size:0.65rem;color:var(--muted)">In: ' + (ch.messages_received || 0) + ' / Out: ' + (ch.messages_sent || 0) + '</div>';
+            if (ch.messages_received != null) stats += '<div style="font-size:0.75rem;color:var(--muted);font-family:var(--font-mono)">In: ' + (ch.messages_received || 0) + ' / Out: ' + (ch.messages_sent || 0) + '</div>';
+            var errLine = ch.last_error ? '<div style="font-size:0.75rem;color:var(--error);word-break:break-all">' + esc(String(ch.last_error).substring(0, 80)) + '</div>' : '';
             intHtml += '<div style="padding:0.65rem;border:1px solid var(--border);border-radius:6px">'
-              + '<div style="display:flex;align-items:center;gap:0.4rem;margin-bottom:0.3rem">'
-              + '<span style="width:8px;height:8px;border-radius:50%;display:inline-block;' + dot + '"></span>'
+              + '<div style="display:flex;align-items:center;justify-content:space-between;gap:0.4rem;margin-bottom:0.3rem">'
               + '<span style="font-weight:600;font-size:0.8rem">' + esc(ch.name || 'unknown') + '</span>'
+              + statusBadgeHTML(st.kind, st.label)
               + '</div>'
-              + '<div style="font-size:0.7rem;color:' + (ch.connected ? 'var(--text)' : 'var(--warning, #f59e0b)') + '">' + esc(statusText.substring(0, 80)) + '</div>'
+              + errLine
               + stats
-              + '<button class="btn secondary channel-test-btn" data-test-channel="' + esc(ch.name || '') + '" style="font-size:0.65rem;padding:0.2rem 0.5rem;margin-top:0.35rem">Test</button>'
+              + '<button class="btn secondary channel-test-btn" data-test-channel="' + esc(ch.name || '') + '" style="font-size:0.75rem;padding:0.25rem 0.6rem;margin-top:0.35rem">Test</button>'
               + '</div>';
           });
           intHtml += '</div>';
@@ -4056,7 +4072,7 @@
         var gCount = Number(thr.global_count) || 0;
         var gCap = Number(thr.global_capacity) || 1;
         var pct = Math.min(100, Math.round((gCount / gCap) * 100));
-        var barColor = pct >= 90 ? '#ef4444' : (pct >= 70 ? '#f59e0b' : '#22c55e');
+        var barColor = pct >= 90 ? 'var(--error)' : (pct >= 70 ? 'var(--warning)' : 'var(--success)');
         thrHtml += '<div style="margin-bottom:0.75rem">'
           + '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.25rem">Window utilization (' + esc(String(gCount)) + ' / ' + esc(String(gCap)) + ')</div>'
           + '<div style="background:var(--border);border-radius:4px;height:8px;overflow:hidden">'
@@ -4068,38 +4084,38 @@
         var throttledGlobal = Number(thr.throttled_global) || 0;
         var windowSecs = Number(thr.window_secs) || 60;
         thrHtml += '<div style="display:flex;gap:1.5rem;margin-bottom:0.75rem;font-size:0.75rem">'
-          + '<div><span style="color:var(--muted)">Active IPs:</span> ' + esc(String(activeIps)) + '</div>'
-          + '<div><span style="color:var(--muted)">Active Actors:</span> ' + esc(String(activeActors)) + '</div>'
-          + '<div><span style="color:var(--muted)">Throttled (global):</span> ' + esc(String(throttledGlobal)) + '</div>'
-          + '<div><span style="color:var(--muted)">Window:</span> ' + esc(String(windowSecs)) + 's</div>'
+          + '<div><span style="color:var(--muted)">Active IPs:</span> <span style="font-family:var(--font-mono)">' + esc(String(activeIps)) + '</span></div>'
+          + '<div><span style="color:var(--muted)">Active Actors:</span> <span style="font-family:var(--font-mono)">' + esc(String(activeActors)) + '</span></div>'
+          + '<div><span style="color:var(--muted)">Throttled (global):</span> <span style="font-family:var(--font-mono)">' + esc(String(throttledGlobal)) + '</span></div>'
+          + '<div><span style="color:var(--muted)">Window:</span> <span style="font-family:var(--font-mono)">' + esc(String(windowSecs)) + 's</span></div>'
           + '</div>';
         var topIps = Array.isArray(thr.top_throttled_ips) ? thr.top_throttled_ips : [];
         var topActors = Array.isArray(thr.top_throttled_actors) ? thr.top_throttled_actors : [];
         thrHtml += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:1rem">';
         thrHtml += '<div>';
-        thrHtml += '<div style="font-size:0.7rem;font-weight:600;margin-bottom:0.35rem">Top Throttled IPs</div>';
+        thrHtml += '<div style="font-size:0.75rem;font-weight:600;margin-bottom:0.35rem">Top Throttled IPs</div>';
         if (topIps.length > 0) {
-          thrHtml += '<table style="width:100%;font-size:0.7rem;border-collapse:collapse">';
+          thrHtml += '<table style="width:100%;font-size:0.75rem;border-collapse:collapse">';
           thrHtml += '<tr style="color:var(--muted)"><td style="padding:0.15rem 0.5rem 0.15rem 0">IP</td><td style="padding:0.15rem 0;text-align:right">Count</td></tr>';
           topIps.forEach(function(entry) {
-            thrHtml += '<tr><td style="padding:0.15rem 0.5rem 0.15rem 0">' + esc(String(entry[0])) + '</td><td style="padding:0.15rem 0;text-align:right">' + esc(String(entry[1])) + '</td></tr>';
+            thrHtml += '<tr><td style="padding:0.15rem 0.5rem 0.15rem 0;font-family:var(--font-mono)">' + esc(String(entry[0])) + '</td><td style="padding:0.15rem 0;text-align:right;font-family:var(--font-mono)">' + esc(String(entry[1])) + '</td></tr>';
           });
           thrHtml += '</table>';
         } else {
-          thrHtml += '<div style="font-size:0.7rem;color:var(--muted)">No throttled IPs</div>';
+          thrHtml += '<div style="font-size:0.75rem;color:var(--muted)">No throttled IPs</div>';
         }
         thrHtml += '</div>';
         thrHtml += '<div>';
-        thrHtml += '<div style="font-size:0.7rem;font-weight:600;margin-bottom:0.35rem">Top Throttled Actors</div>';
+        thrHtml += '<div style="font-size:0.75rem;font-weight:600;margin-bottom:0.35rem">Top Throttled Actors</div>';
         if (topActors.length > 0) {
-          thrHtml += '<table style="width:100%;font-size:0.7rem;border-collapse:collapse">';
+          thrHtml += '<table style="width:100%;font-size:0.75rem;border-collapse:collapse">';
           thrHtml += '<tr style="color:var(--muted)"><td style="padding:0.15rem 0.5rem 0.15rem 0">Actor</td><td style="padding:0.15rem 0;text-align:right">Count</td></tr>';
           topActors.forEach(function(entry) {
-            thrHtml += '<tr><td style="padding:0.15rem 0.5rem 0.15rem 0">' + esc(String(entry[0])) + '</td><td style="padding:0.15rem 0;text-align:right">' + esc(String(entry[1])) + '</td></tr>';
+            thrHtml += '<tr><td style="padding:0.15rem 0.5rem 0.15rem 0;font-family:var(--font-mono)">' + esc(String(entry[0])) + '</td><td style="padding:0.15rem 0;text-align:right;font-family:var(--font-mono)">' + esc(String(entry[1])) + '</td></tr>';
           });
           thrHtml += '</table>';
         } else {
-          thrHtml += '<div style="font-size:0.7rem;color:var(--muted)">No throttled actors</div>';
+          thrHtml += '<div style="font-size:0.75rem;color:var(--muted)">No throttled actors</div>';
         }
         thrHtml += '</div>';
         thrHtml += '</div>';
@@ -4210,6 +4226,19 @@
         Promise.resolve({ ok: true, data: (this._wsStatsCache && this._wsStatsCache.throttle) || {} })
       ]).then(function(arr) {
         sparklineId = 0; stackedId = 0;
+        // Sparklines draw to <canvas> (renderSparkCanvas does hex math on the color for
+        // its gradient), so CSS vars cannot resolve there. Resolve the §01 tokens to
+        // their computed hex once per render so the charts still track theme reassignment
+        // (§02). Multi-series uses in-palette hues only: accent, tertiary, success.
+        var _cs = getComputedStyle(document.documentElement);
+        function tok(name, fallback) { return (_cs.getPropertyValue(name).trim() || fallback); }
+        var TOK = {
+          accent: tok('--accent', '#c180ff'),
+          tertiary: tok('--tertiary', '#7de9ff'),
+          success: tok('--success', '#22c55e'),
+          warning: tok('--warning', '#eab308'),
+          error: tok('--error', '#fd6f85')
+        };
         var failures = arr.filter(function(r) { return !r.ok; });
         var agent = arr[0].data, health = arr[1].data, sessions = arr[2].data, skills = arr[3].data;
         var cron = arr[4].data, cache = arr[5].data, timeseries = arr[6].data, wallet = arr[7].data, breaker = arr[8].data;
@@ -4300,17 +4329,17 @@
         var latLast = seriesLast(TS.requestLatency), latPrev = seriesPrev(TS.requestLatency);
         var memLast = seriesLast(TS.memoryEntries);
 
-        var cardCost = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Inference Cost (24h)</div><div class="cc-value">' + formatMoney(totalCost, true) + '</div><div class="cc-sub">' + formatMoney(costLast, false) + '/hr current</div></div><div class="cc-right">' + deltaHtml(costLast, costPrev) + '</div></div>' + renderSparkCanvas(TS.costPerHour, { color: '#c180ff' }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">Avg / hr</div><div class="cc-stat-value">' + formatMoney(seriesAvg(TS.costPerHour), false) + '</div></div><div class="cc-stat"><div class="cc-stat-label">Peak</div><div class="cc-stat-value">' + formatMoney(seriesMax(TS.costPerHour), false) + '</div></div><div class="cc-stat"><div class="cc-stat-label">Requests</div><div class="cc-stat-value">' + formatCount(costs.length) + '</div></div></div></div>';
-        var cardTokens = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Token Throughput</div><div class="cc-value">' + formatCount(tokLast) + '</div><div class="cc-sub">tokens/hr current</div></div><div class="cc-right">' + deltaHtml(tokLast, tokPrev) + '</div></div>' + renderSparkCanvas(TS.tokensPerHour, { color: '#8b5cf6' }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">Avg / hr</div><div class="cc-stat-value">' + formatCount(seriesAvg(TS.tokensPerHour)) + '</div></div><div class="cc-stat"><div class="cc-stat-label">Peak</div><div class="cc-stat-value">' + formatCount(seriesMax(TS.tokensPerHour)) + '</div></div><div class="cc-stat"><div class="cc-stat-label">Total (24h)</div><div class="cc-stat-value">' + formatCount(totalTokens) + '</div></div></div></div>';
+        var cardCost = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Inference Cost (24h)</div><div class="cc-value">' + formatMoney(totalCost, true) + '</div><div class="cc-sub">' + formatMoney(costLast, false) + '/hr current</div></div><div class="cc-right">' + deltaHtml(costLast, costPrev) + '</div></div>' + renderSparkCanvas(TS.costPerHour, { color: TOK.accent }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">Avg / hr</div><div class="cc-stat-value">' + formatMoney(seriesAvg(TS.costPerHour), false) + '</div></div><div class="cc-stat"><div class="cc-stat-label">Peak</div><div class="cc-stat-value">' + formatMoney(seriesMax(TS.costPerHour), false) + '</div></div><div class="cc-stat"><div class="cc-stat-label">Requests</div><div class="cc-stat-value">' + formatCount(costs.length) + '</div></div></div></div>';
+        var cardTokens = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Token Throughput</div><div class="cc-value">' + formatCount(tokLast) + '</div><div class="cc-sub">tokens/hr current</div></div><div class="cc-right">' + deltaHtml(tokLast, tokPrev) + '</div></div>' + renderSparkCanvas(TS.tokensPerHour, { color: TOK.tertiary }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">Avg / hr</div><div class="cc-stat-value">' + formatCount(seriesAvg(TS.tokensPerHour)) + '</div></div><div class="cc-stat"><div class="cc-stat-label">Peak</div><div class="cc-stat-value">' + formatCount(seriesMax(TS.tokensPerHour)) + '</div></div><div class="cc-stat"><div class="cc-stat-label">Total (24h)</div><div class="cc-stat-value">' + formatCount(totalTokens) + '</div></div></div></div>';
         var hasCacheData = cache.hit_rate != null && hasErrReq;
         var hitValDisp = hasCacheData ? (hitLast * 100).toFixed(1) + '%' : '—';
         var hitAvgDisp = hasCacheData ? (seriesAvg(TS.cacheHitRate) * 100).toFixed(1) + '% avg over 24h' : 'no cache activity';
         var hitFloorDisp = hasCacheData ? (Math.min.apply(null, TS.cacheHitRate) * 100).toFixed(1) + '%' : '—';
         var hitCeilDisp = hasCacheData ? (seriesMax(TS.cacheHitRate) * 100).toFixed(1) + '%' : '—';
-        var cardCache = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Cache Hit Rate</div><div class="cc-value">' + hitValDisp + '</div><div class="cc-sub">' + hitAvgDisp + '</div></div><div class="cc-right">' + deltaHtml(hitLast, hitPrev) + '</div></div>' + renderSparkCanvas(TS.cacheHitRate, { color: '#22c55e' }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">Floor</div><div class="cc-stat-value">' + hitFloorDisp + '</div></div><div class="cc-stat"><div class="cc-stat-label">Ceiling</div><div class="cc-stat-value">' + hitCeilDisp + '</div></div></div></div>';
-        var cardWallet = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Wallet Balance</div><div class="cc-value">' + balLast.toFixed(3) + ' ' + esc(wallet.currency || 'SOL') + '</div><div class="cc-sub">managed wallet</div></div><div class="cc-right">' + deltaHtml(balLast, balPrev) + '</div></div>' + renderSparkCanvas(TS.walletBalance, { color: '#f59e0b' }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">24h Low</div><div class="cc-stat-value">' + Math.min.apply(null, TS.walletBalance).toFixed(3) + '</div></div><div class="cc-stat"><div class="cc-stat-label">24h High</div><div class="cc-stat-value">' + seriesMax(TS.walletBalance).toFixed(3) + '</div></div></div></div>';
-        var cardLatency = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Request Latency</div><div class="cc-value">' + Math.round(latLast) + 'ms</div><div class="cc-sub">p50 current</div></div><div class="cc-right">' + deltaHtml(latPrev, latLast) + '</div></div>' + renderSparkCanvas(TS.requestLatency, { color: '#06b6d4' }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">Avg</div><div class="cc-stat-value">' + Math.round(seriesAvg(TS.requestLatency)) + 'ms</div></div><div class="cc-stat"><div class="cc-stat-label">p99</div><div class="cc-stat-value">' + Math.round(seriesMax(TS.requestLatency)) + 'ms</div></div></div></div>';
-        var cardSessions = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Sessions</div><div class="cc-value">' + sessionCount + ' active</div></div><div class="cc-right"><span class="cc-delta flat">' + sessionCount + ' open</span></div></div>' + renderSparkCanvas(TS.sessionsPerHour, { color: '#ec4899' }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">Skills</div><div class="cc-stat-value">' + enabledSkills + '/' + skillCount + '</div></div><div class="cc-stat"><div class="cc-stat-label">Cron jobs</div><div class="cc-stat-value">' + jobCount + '</div></div></div></div>';
+        var cardCache = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Cache Hit Rate</div><div class="cc-value">' + hitValDisp + '</div><div class="cc-sub">' + hitAvgDisp + '</div></div><div class="cc-right">' + deltaHtml(hitLast, hitPrev) + '</div></div>' + renderSparkCanvas(TS.cacheHitRate, { color: TOK.success }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">Floor</div><div class="cc-stat-value">' + hitFloorDisp + '</div></div><div class="cc-stat"><div class="cc-stat-label">Ceiling</div><div class="cc-stat-value">' + hitCeilDisp + '</div></div></div></div>';
+        var cardWallet = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Wallet Balance</div><div class="cc-value">' + balLast.toFixed(3) + ' ' + esc(wallet.currency || 'SOL') + '</div><div class="cc-sub">managed wallet</div></div><div class="cc-right">' + deltaHtml(balLast, balPrev) + '</div></div>' + renderSparkCanvas(TS.walletBalance, { color: TOK.warning }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">24h Low</div><div class="cc-stat-value">' + Math.min.apply(null, TS.walletBalance).toFixed(3) + '</div></div><div class="cc-stat"><div class="cc-stat-label">24h High</div><div class="cc-stat-value">' + seriesMax(TS.walletBalance).toFixed(3) + '</div></div></div></div>';
+        var cardLatency = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Request Latency</div><div class="cc-value">' + Math.round(latLast) + 'ms</div><div class="cc-sub">p50 current</div></div><div class="cc-right">' + deltaHtml(latPrev, latLast) + '</div></div>' + renderSparkCanvas(TS.requestLatency, { color: TOK.tertiary }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">Avg</div><div class="cc-stat-value">' + Math.round(seriesAvg(TS.requestLatency)) + 'ms</div></div><div class="cc-stat"><div class="cc-stat-label">p99</div><div class="cc-stat-value">' + Math.round(seriesMax(TS.requestLatency)) + 'ms</div></div></div></div>';
+        var cardSessions = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Sessions</div><div class="cc-value">' + sessionCount + ' active</div></div><div class="cc-right"><span class="cc-delta flat">' + sessionCount + ' open</span></div></div>' + renderSparkCanvas(TS.sessionsPerHour, { color: TOK.accent }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">Skills</div><div class="cc-stat-value">' + enabledSkills + '/' + skillCount + '</div></div><div class="cc-stat"><div class="cc-stat-label">Cron jobs</div><div class="cc-stat-value">' + jobCount + '</div></div></div></div>';
         var healthStatus = String(health.status || 'unknown').toLowerCase();
         // "unknown" / unprobed health is NEUTRAL, not an error — a cold or idle
         // system has not failed (remediation A1 status vocabulary + A5 empty state).
@@ -4327,11 +4356,11 @@
         var embedLabel = embedSemantic ? 'semantic' : (embedMode ? 'n-gram fallback' : 'unknown');
         var embedDetail = embed.detail ? String(embed.detail) : '';
         var embedTitle = embedSemantic && embed.model ? esc(String(embed.model)) : esc(embedDetail || 'no embedding model configured — behavioral correction runs on the n-gram floor');
-        var cardSystem ='<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">System Health</div><div class="cc-value"><span class="badge ' + healthClass + '">' + esc(health.status || 'unknown') + '</span></div><div class="cc-sub">uptime ' + formatUptime(health.uptime_seconds) + '</div></div><div class="cc-right"><span class="cc-delta up">' + (seriesLast(TS.cronSuccess) * 100).toFixed(0) + '% cron</span></div></div>' + renderSparkCanvas(TS.cronSuccess, { color: '#22c55e' }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">Breaker</div><div class="cc-stat-value"><span class="badge ' + breakerClass + '" style="font-size:0.6875rem">' + esc(breaker.note || 'closed') + '</span></div></div><div class="cc-stat"><div class="cc-stat-label">Correction</div><div class="cc-stat-value"><span class="badge ' + embedClass + '" style="font-size:0.6875rem" title="' + embedTitle + '">' + embedLabel + '</span></div></div><div class="cc-stat"><div class="cc-stat-label">Cron errors</div><div class="cc-stat-value">' + cronErrors + '</div></div></div></div>';
+        var cardSystem ='<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">System Health</div><div class="cc-value"><span class="badge ' + healthClass + '">' + esc(health.status || 'unknown') + '</span></div><div class="cc-sub">uptime ' + formatUptime(health.uptime_seconds) + '</div></div><div class="cc-right"><span class="cc-delta up">' + (seriesLast(TS.cronSuccess) * 100).toFixed(0) + '% cron</span></div></div>' + renderSparkCanvas(TS.cronSuccess, { color: TOK.success }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">Breaker</div><div class="cc-stat-value"><span class="badge ' + breakerClass + '" style="font-size:0.6875rem">' + esc(breaker.note || 'closed') + '</span></div></div><div class="cc-stat"><div class="cc-stat-label">Correction</div><div class="cc-stat-value"><span class="badge ' + embedClass + '" style="font-size:0.6875rem" title="' + embedTitle + '">' + embedLabel + '</span></div></div><div class="cc-stat"><div class="cc-stat-label">Cron errors</div><div class="cc-stat-value">' + cronErrors + '</div></div></div></div>';
         var errLast = seriesLast(TS.errorRate), errPrev = seriesPrev(TS.errorRate);
         var errPeak = seriesMax(TS.errorRate);
         var errAvg = seriesAvg(TS.errorRate);
-        var errColor = (hasErrReq && errLast > 0.05) ? '#ef4444' : '#22c55e';
+        var errColor = (hasErrReq && errLast > 0.05) ? TOK.error : TOK.success;
         var errValDisp = hasErrReq ? (errLast * 100).toFixed(1) + '%' : '—';
         var errAvgDisp = hasErrReq ? (errAvg * 100).toFixed(1) + '% avg over 24h' : 'no requests in 24h';
         var errPeakDisp = hasErrReq ? (errPeak * 100).toFixed(1) + '%' : '—';
@@ -4371,12 +4400,15 @@
           cardFleet = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Agent Fleet Activity</div><div class="cc-value">' + (seriesLast(TS.agentLoad) * 100).toFixed(0) + '% active load</div><div class="cc-sub">' + agentActiveNow + ' / ' + agents.length + ' agents active now</div></div><div class="cc-right">' + deltaHtml(seriesLast(TS.agentLoad), seriesPrev(TS.agentLoad)) + '</div></div>' + fleetChart + '<div class="fleet-legend-grid">' + fleetLegend + '</div></div>';
         }
 
+        // Each attention item carries a consistent next-step affordance: a deep-link
+        // to the page that resolves it (nav), an exact command to run (cmd), or a plain
+        // note when no in-app action exists — never a bare condition (§14 actionable).
         var attention = [];
-        if (failures.length > 0) attention.push(failures.length + ' data source(s) unavailable: ' + failures.map(function(f) { return f.label; }).join(', '));
-        if (cronErrors > 0) attention.push('Cron has ' + cronErrors + ' consecutive error(s)');
-        if (breakerClass !== 'success') attention.push('Circuit breaker is ' + (breaker.note || 'not closed'));
-        if (healthClass === 'error' || healthClass === 'warning') attention.push('System health reports "' + (health.status || 'unknown') + '"');
-        if (embedMode && !embedSemantic) attention.push(embedDetail ? ('Behavioral correction on n-gram fallback (' + embedDetail + ') — run `roboticus models provision-embedder`') : 'Behavioral correction running on n-gram fallback — configure an embedding model for semantic-strength guards');
+        if (failures.length > 0) attention.push({ text: failures.length + ' data source(s) unavailable: ' + failures.map(function(f) { return f.label; }).join(', '), note: 'Retries automatically on the next refresh.' });
+        if (cronErrors > 0) attention.push({ text: 'Cron has ' + cronErrors + ' consecutive error(s)', nav: 'scheduler', navLabel: 'Open Scheduler' });
+        if (breakerClass !== 'success') attention.push({ text: 'Circuit breaker is ' + (breaker.note || 'not closed'), nav: 'metrics', navLabel: 'View Observability' });
+        if (healthClass === 'error' || healthClass === 'warning') attention.push({ text: 'System health reports "' + (health.status || 'unknown') + '"', nav: 'metrics', navLabel: 'View Observability' });
+        if (embedMode && !embedSemantic) attention.push({ text: embedDetail ? ('Behavioral correction on n-gram fallback (' + embedDetail + ')') : 'Behavioral correction running on n-gram fallback — configure an embedding model for semantic-strength guards', cmd: 'roboticus models provision-embedder' });
 
         return {
           cost: cardCost,
@@ -4390,7 +4422,7 @@
           fleet: cardFleet,
           __attention: attention,
           __failures: failures,
-          __meta: { updated_at: new Date().toLocaleTimeString() },
+          __meta: { updated_at: new Date().toISOString() },
           __channelStatuses: channelStatuses,
           __throttle: throttleData
         };
