@@ -5555,7 +5555,11 @@
     renderScheduler: function() {
       var self = this;
       var year = self._calYear, month = self._calMonth;
-      if (!self._cronSnapshot) self._wsSubscribe(['cron']);
+      var loading = !self._cronSnapshot; // S6 (A5): loading ≠ empty — show a skeleton
+      if (loading) self._wsSubscribe(['cron']);
+      if (loading) {
+        return Promise.resolve('<div class="cal-wrap" style="padding:1.5rem"><div class="skeleton" style="height:42px;margin-bottom:1rem;max-width:320px"></div><div class="skeleton" style="height:360px"></div></div>');
+      }
       return Promise.resolve(self._cronSnapshot || { jobs: [], runs: [] }).then(function(data) {
         var jobs = (data && data.jobs) || [];
         var runs = (data && data.runs) || [];
@@ -5643,7 +5647,7 @@
           var evtHtml = '';
           if (dayRuns.length > 0) {
             var dots = dayRuns.slice(0, 6).map(function(r) {
-              var job = jobMap[r.job_id || r.job]; var color = job ? job.color : '#9baad6';
+              var job = jobMap[r.job_id || r.job]; var color = job ? job.color : 'var(--muted)'; // §01 token, was hardcoded #9baad6
               var dotCls = 'cal-dot' + (r.status === 'error' ? ' err' : (r.status === 'scheduled' ? ' sched' : ''));
               var statusText = r.status === 'scheduled' ? 'scheduled' : (r.count + ' runs, ' + r.status);
               return '<span class="' + dotCls + '" style="--cal-dot:' + color + '" title="' + esc(r.job) + ' (' + statusText + ')"' + (isPast ? ' data-past="true"' : '') + ' data-evt-job="' + esc(r.job) + '"></span>';
@@ -5656,7 +5660,10 @@
 
         var dowHeaders = dows.map(function(d) { return '<div class="cal-dow">' + d + '</div>'; }).join('');
         var legend = jobs.map(function(j, idx) {
-          var ls = (j.last_status || '').toLowerCase(); var stBadge = ls === 'success' ? '<span class="badge success" style="font-size:0.5625rem">ok</span>' : (ls === 'error' ? '<span class="badge error" style="font-size:0.5625rem">err</span>' : '<span class="badge" style="font-size:0.5625rem;background:rgba(113,113,122,0.2);color:#a1a1aa">idle</span>');
+          // S2/S3: render last-run status via the shared status primitive (glyph + token
+          // color: ✓ ok / × err / ○ idle) instead of a hand-rolled, class-less, off-palette
+          // grey chip. Wrapped in a compact-font span to fit the legend row.
+          var ls = (j.last_status || '').toLowerCase(); var stBadge = '<span style="font-size:0.5625rem">' + (ls === 'success' ? statusBadgeHTML('success', 'ok') : (ls === 'error' ? statusBadgeHTML('error', 'err') : statusBadgeHTML('neutral', 'idle'))) + '</span>';
           return '<div class="cal-legend-item"><div class="cal-legend-dot" style="background:' + j.color + '"></div><div class="cal-legend-info"><div class="cal-legend-name">' + esc(j.name) + '</div><div class="cal-legend-sched">' + esc(j.schedule_expr && j.schedule_expr.toLowerCase().indexOf((j.schedule_kind || '').toLowerCase()) === 0 ? j.schedule_expr : ((j.schedule_kind || '') + ' ' + (j.schedule_expr || '')).trim()) + '</div></div><div class="cal-legend-actions">' + stBadge + '<button class="cal-legend-btn" data-cal-run="' + idx + '" title="Run now">\u25b6</button><button class="cal-legend-btn" data-cal-edit="' + idx + '" title="Edit">\u270e</button><button class="cal-legend-btn danger" data-cal-delete="' + idx + '" title="Delete">\u2715</button></div></div>';
         }).join('');
 
@@ -5666,7 +5673,10 @@
           var selRuns = cronRuns[self._calSelected] || [];
           if (selRuns.length > 0) {
             var histLabel = selIsPast ? '<div style="font-size:0.625rem;color:var(--muted);margin-bottom:0.375rem;text-transform:uppercase;letter-spacing:0.06em">Historical runs</div>' : '';
-            var runItems = selRuns.map(function(r) { var job = jobMap[r.job_id || r.job]; var color = job ? job.color : '#9baad6'; var stCls = r.status === 'error' ? 'error' : (r.status === 'scheduled' ? 'muted' : 'success'); var countLabel = r.status === 'scheduled' ? 'planned' : (r.count + 'x'); return '<div class="cal-detail-run"><div class="cal-detail-dot" style="background:' + color + '"></div><span style="flex:1">' + esc(r.job) + '</span><span class="card-mono" style="color:var(--muted)">' + countLabel + '</span><span class="badge ' + stCls + '" style="font-size:0.5625rem">' + r.status + '</span></div>'; }).join('');
+            // S2/S4: token color (--muted) for the unknown-job dot default (was hardcoded
+            // #9baad6); run status via the shared status primitive (error→× error,
+            // scheduled→○ neutral, else→✓ success) instead of a class-less hand-rolled badge.
+            var runItems = selRuns.map(function(r) { var job = jobMap[r.job_id || r.job]; var color = job ? job.color : 'var(--muted)'; var stKind = r.status === 'error' ? 'error' : (r.status === 'scheduled' ? 'neutral' : 'success'); var countLabel = r.status === 'scheduled' ? 'planned' : (r.count + 'x'); return '<div class="cal-detail-run"><div class="cal-detail-dot" style="background:' + color + '"></div><span style="flex:1">' + esc(r.job) + '</span><span class="card-mono" style="color:var(--muted)">' + countLabel + '</span><span style="font-size:0.5625rem">' + statusBadgeHTML(stKind, r.status) + '</span></div>'; }).join('');
             detail = '<div class="cal-detail"><div class="cal-detail-title">' + esc(self._calSelected) + '</div>' + histLabel + runItems + '</div>';
           } else { detail = '<div class="cal-detail"><div class="cal-detail-title">' + esc(self._calSelected) + '</div><div style="color:var(--muted);font-size:0.75rem">No runs on this day</div></div>'; }
         }
@@ -5688,7 +5698,7 @@
           var summary = self._schedSummary(sched);
           var editNotice = '';
           if (self._calModalMode === 'edit') { editNotice = '<div class="cal-edit-info"><strong>Note:</strong> Changes to the schedule will only apply to <strong>future</strong> executions. Historical run records are preserved as-is and cannot be modified.</div>'; }
-          modal = '<div class="cal-modal-overlay" data-cal-overlay><div class="cal-modal"><div class="cal-modal-header"><h3>' + titleText + '</h3><button class="cal-modal-close" data-cal-modal-close>\u00d7</button></div><div class="cal-modal-body">' + editNotice + '<div class="cal-modal-row"><label class="cal-modal-label">Name</label><input class="cal-modal-input" id="cal-job-name" value="' + esc(job.name) + '" placeholder="e.g. health-check"></div><div class="cal-modal-row"><label class="cal-modal-label">Intent</label><input class="cal-modal-input" id="cal-job-description" value="' + esc(job.description || '') + '" placeholder="e.g. summarize overnight events and pending tasks"></div><div class="cal-modal-row"><label class="cal-modal-label">Recurrence</label>' + freqSelect + '</div>' + intervalRow + timeRow + daysRow + '<div class="cal-sched-summary" id="cal-sched-summary">' + esc(summary) + '</div></div><div class="cal-modal-footer"><button class="btn secondary" data-cal-modal-close>Cancel</button><button class="btn" id="cal-modal-save">' + (self._calModalMode === 'add' ? 'Add Job' : 'Save') + '</button></div></div></div>';
+          modal = '<div class="cal-modal-overlay" data-cal-overlay><div class="cal-modal"><div class="cal-modal-header"><h3>' + titleText + '</h3><button class="cal-modal-close" data-cal-modal-close>\u2715</button></div><div class="cal-modal-body">' + editNotice + '<div class="cal-modal-row"><label class="cal-modal-label">Name</label><input class="cal-modal-input" id="cal-job-name" value="' + esc(job.name) + '" placeholder="e.g. health-check"></div><div class="cal-modal-row"><label class="cal-modal-label">Intent</label><input class="cal-modal-input" id="cal-job-description" value="' + esc(job.description || '') + '" placeholder="e.g. summarize overnight events and pending tasks"></div><div class="cal-modal-row"><label class="cal-modal-label">Recurrence</label>' + freqSelect + '</div>' + intervalRow + timeRow + daysRow + '<div class="cal-sched-summary" id="cal-sched-summary">' + esc(summary) + '</div></div><div class="cal-modal-footer"><button class="btn secondary" data-cal-modal-close>Cancel</button><button class="btn" id="cal-modal-save">' + (self._calModalMode === 'add' ? 'Add Job' : 'Save') + '</button></div></div></div>';
         }
 
         return '<div class="cal-wrap"><div class="cal-header"><div class="cal-header-left"><div class="cal-title">' + months[month] + ' ' + year + '</div><div class="cal-nav"><button data-cal-nav="prev">\u25c0</button><button data-cal-nav="today">\u25cf</button><button data-cal-nav="next">\u25b6</button></div></div><div class="cal-header-right"><button class="btn" style="font-size:0.75rem;padding:0.3rem 0.75rem" data-cal-add>+ Add Job</button></div></div><div class="cal-body"><div class="cal-grid-wrap"><div class="cal-dow-row">' + dowHeaders + '</div><div class="cal-grid">' + calCells + '</div></div><div class="cal-sidebar"><div class="cal-sidebar-section"><div class="cal-sidebar-title">Scheduled Jobs (' + jobs.length + ')</div>' + legend + '</div>' + (detail ? '<div class="cal-sidebar-section">' + detail + '</div>' : '') + '</div></div>' + modal + '</div>';
@@ -5701,6 +5711,18 @@
     _tasksSourceFilter: {}, // empty = all durable sources
     _tasksSourceMenuOpen: false,
     _tasksLaneState: { agent_work: 'normal', durable: 'normal' }, // normal | minimized | maximized
+    _tasksListFilter: '', // List view free-text filter (title/summary/actor) — A3
+    _tasksListLimit: 50,   // List view page size — A3, never an unbounded dump
+
+    _setTasksListFilter: function(v) {
+      this._tasksListFilter = v || '';
+      this._tasksListLimit = 50; // reset paging when the filter changes
+      this.navigate('tasks');
+    },
+    _showMoreTasksList: function() {
+      this._tasksListLimit += 50;
+      this.navigate('tasks');
+    },
 
     _setTasksLaneState: function(key, state) {
       this._tasksLaneState[key] = state;
@@ -5778,8 +5800,16 @@
 
     renderTasks: function() {
       var self = this;
-      if (!self._tasksSnapshot) self._wsSubscribe(['tasks']);
+      var loading = !self._tasksSnapshot; // WS topic not yet arrived (A5: loading ≠ empty)
+      if (loading) self._wsSubscribe(['tasks']);
       return Promise.resolve(self._tasksSnapshot || { lanes: [], sources: [] }).then(function(snap) {
+        // A5: three distinct states — loading (skeleton), error (failed fetch), empty (no tasks).
+        if (loading) {
+          return '<div class="tasks-wrap"><div class="skeleton" style="height:48px;margin-bottom:1rem"></div><div class="skeleton" style="height:320px"></div></div>';
+        }
+        if (snap && snap.error) {
+          return '<div class="tasks-wrap"><div class="empty-state" style="color:var(--error);border-color:var(--error)">Could not load tasks: ' + esc(String(snap.error)) + '</div></div>';
+        }
         var all = self._tasksFlatten(snap);
         var shown = self._tasksApplyFilters(all);
         var toolbar = self._renderTasksToolbar(snap, shown.length, all.length);
@@ -5826,12 +5856,39 @@
       var cls = c === 'failed' ? 'error' : (c === 'in_progress' ? 'live' : (c === 'done' ? 'success' : 'neutral'));
       return '<span class="status-dot ' + cls + '"></span>';
     },
+    // ONE shared task-status primitive (T2/T3): every view (Kanban, List, Timeline,
+    // Gantt) renders status through this so a given state looks identical and ALWAYS
+    // carries a glyph (never color-only). In-progress gets ONE treatment app-wide —
+    // the live pulsing dot (matching the Kanban dot) — never amber caution; amber/!
+    // is reserved for genuine caution per §12. Terminal/pending states use the shared
+    // .badge primitive (✓ done, ✕ failed, ○ pending).
+    _taskStatusBadge: function(status) {
+      var c = this._normTaskCol(status);
+      var label = this._taskColLabel(c);
+      if (c === 'in_progress') {
+        return '<span class="badge neutral" style="gap:0.3rem"><span class="status-dot live"></span>' + esc(label) + '</span>';
+      }
+      var kind = c === 'failed' ? 'error' : (c === 'done' ? 'success' : 'neutral');
+      return statusBadgeHTML(kind, label);
+    },
+    // Geometric status markers (timeline rail node, gantt bar) carry a status COLOR
+    // only and cannot host a glyph; the authoritative glyphed status lives in the
+    // adjacent shared badge / tooltip. Return a color class that never resolves to
+    // amber for in-progress (amber = caution, T3); in-progress falls back to the
+    // neutral base color so it never reads as caution.
+    _taskStatusMarkerClass: function(status) {
+      var c = this._normTaskCol(status);
+      if (c === 'failed') return 'task-status-failed';
+      if (c === 'done') return 'task-status-done';
+      if (c === 'pending') return 'task-status-pending';
+      return ''; // in_progress / unknown → neutral base color
+    },
     _taskCard: function(t, count) {
       var src = this._taskActor(t);
       var desc = t.description ? '<div class="task-card-desc">' + esc(String(t.description).slice(0, 140)) + '</div>' : '';
       var countBadge = (count && count > 1) ? '<span class="task-card-count" title="' + count + ' identical tasks">' + count + '×</span>' : '';
       return '<div class="task-card task-status-' + esc((t.status || '').toLowerCase()) + '">'
-        + '<div class="task-card-title">' + this._taskStatusDot(t.status) + esc(t.title || '(untitled)') + countBadge + '</div>'
+        + '<div class="task-card-title">' + this._taskStatusDot(t.status) + esc(this._taskTitle(t)) + countBadge + '</div>'
         + desc
         + '<div class="task-card-meta"><span class="task-src-badge">' + esc(src) + '</span><span class="task-card-time">' + esc(this._taskTimeAgo(t.updated_at)) + '</span></div>'
         + '</div>';
@@ -5844,6 +5901,21 @@
       // Four lifecycle columns only: cancelled/dismissed fold into Failed for now.
       if (c === 'canceled' || c === 'cancelled' || c === 'dismissed') c = 'failed';
       return c;
+    },
+
+    // _taskTitle renders a task title gracefully (T1, frontend half): prefer a real
+    // title field, fall back to a name/summary if the source carried one, and only
+    // then show a calm '(untitled task)' placeholder — never a scary blank or '(untitled)'.
+    // The data-contract fix (what counts as a task) is backend-owned; this just keeps
+    // the UI calm when the source emits a titleless row.
+    _taskTitle: function(t) {
+      var title = (t && (t.title || t.name)) || '';
+      title = String(title).trim();
+      if (title) return title;
+      var summary = (t && (t.summary || t.description)) || '';
+      summary = String(summary).trim();
+      if (summary) return summary.slice(0, 80);
+      return '(untitled task)';
     },
 
     // _taskActor returns who originated the task. Heuristic for now (agent-produced
@@ -5903,9 +5975,12 @@
         var state = (self._tasksLaneState && self._tasksLaneState[lane[0]]) || 'normal';
         var minimized = state === 'minimized';
         var maximized = state === 'maximized';
+        // T4: consistent, platform-stable control glyphs (was a mix of ASCII '–' with
+        // flaky '▣'/'❐'). Minimize toggles '–' (collapse) / '+' (restore); maximize
+        // toggles '□' (expand) / '+' (restore).
         var ctrls = '<span class="task-lane-ctrls">'
-          + '<button class="task-lane-ctrl" data-tasks-lane-min="' + lane[0] + '" title="' + (minimized ? 'Restore' : 'Minimize') + '">' + (minimized ? '▣' : '–') + '</button>'
-          + '<button class="task-lane-ctrl" data-tasks-lane-max="' + lane[0] + '" title="' + (maximized ? 'Restore' : 'Maximize') + '">' + (maximized ? '❐' : '□') + '</button>'
+          + '<button class="task-lane-ctrl" data-tasks-lane-min="' + lane[0] + '" title="' + (minimized ? 'Restore' : 'Minimize') + '">' + (minimized ? '+' : '–') + '</button>'
+          + '<button class="task-lane-ctrl" data-tasks-lane-max="' + lane[0] + '" title="' + (maximized ? 'Restore' : 'Maximize') + '">' + (maximized ? '+' : '□') + '</button>'
           + '</span>';
         var head = '<div class="task-lane-head">' + esc(lane[1]) + ' <span class="task-lane-count">' + laneTasks.length + '</span>' + ctrls + '</div>';
         var body = minimized ? '' : '<div class="task-lane-cols">' + cols + '</div>';
@@ -5917,19 +5992,48 @@
 
     _renderTasksList: function(tasks) {
       var self = this;
-      if (!tasks.length) return self._tasksEmpty();
-      var sorted = tasks.slice().sort(function(a, b) { return self._taskParseTime(b.updated_at) - self._taskParseTime(a.updated_at); });
-      var rows = sorted.map(function(t) {
+      // A3 (T5): the List view gets a free-text filter + pagination so it is never an
+      // unbounded dump. The filter input mirrors the file's existing filter pattern
+      // (mem-filter-input / wallet-tx-filter): inline oninput → state → re-render.
+      var q = (self._tasksListFilter || '').toLowerCase().trim();
+      var filterBar = '<div class="task-list-filterbar" style="margin-bottom:0.6rem"><input type="text" class="task-list-filter" placeholder="Filter tasks…" value="' + esc(self._tasksListFilter || '') + '" oninput="App._setTasksListFilter(this.value)" style="padding:0.4rem 0.75rem;background:var(--surface);border:1px solid var(--border-ghost);border-radius:4px;color:var(--text);width:100%;max-width:300px;font-family:var(--font);font-size:0.8125rem"></div>';
+
+      var matched = tasks;
+      if (q) {
+        matched = tasks.filter(function(t) {
+          var hay = (self._taskTitle(t) + ' ' + (t.description || '') + ' ' + self._taskActor(t)).toLowerCase();
+          return hay.indexOf(q) !== -1;
+        });
+      }
+      var sorted = matched.slice().sort(function(a, b) { return self._taskParseTime(b.updated_at) - self._taskParseTime(a.updated_at); });
+
+      // A5: empty must read distinctly. With a filter active, say so calmly; otherwise
+      // fall back to the shared empty state. (Loading/error are handled in renderTasks.)
+      if (!sorted.length) {
+        var emptyBody = q
+          ? '<div class="empty-state">No tasks match “' + esc(self._tasksListFilter) + '”.</div>'
+          : self._tasksEmpty();
+        return '<div class="task-list-wrap">' + filterBar + emptyBody + '</div>';
+      }
+
+      var limit = self._tasksListLimit || 50;
+      var page = sorted.slice(0, limit);
+      var rows = page.map(function(t) {
         var actor = self._taskActor(t);
         var summary = t.description ? String(t.description).slice(0, 90) : '';
-        return '<tr><td class="task-list-title">' + esc(t.title || '(untitled)') + '</td>'
+        return '<tr><td class="task-list-title">' + esc(self._taskTitle(t)) + '</td>'
           + '<td>' + esc(actor) + '</td>'
           + '<td class="task-list-summary">' + esc(summary) + '</td>'
-          + '<td><span class="task-status-pill task-status-' + esc(self._normTaskCol(t.status)) + '">' + esc(self._taskColLabel(self._normTaskCol(t.status))) + '</span></td>'
-          + '<td class="task-num">' + (t.priority || 0) + '</td>'
+          + '<td>' + self._taskStatusBadge(t.status) + '</td>'
+          + '<td class="task-num" style="font-family:var(--font-mono)">' + (t.priority || 0) + '</td>'
           + '<td>' + esc(self._taskTimeAgo(t.updated_at)) + '</td></tr>';
       }).join('');
-      return '<div class="task-list-wrap"><table class="task-list-table"><thead><tr><th>Title</th><th>Source</th><th>Summary</th><th>Status</th><th class="task-num">Priority</th><th>Updated</th></tr></thead><tbody>' + rows + '</tbody></table></div>';
+      var more = sorted.length > limit
+        ? '<div class="task-list-more" style="text-align:center;padding:0.6rem 0"><button class="btn secondary" style="font-size:0.7rem;padding:0.3rem 0.7rem" onclick="App._showMoreTasksList()">Show more (' + (sorted.length - limit) + ')</button></div>'
+        : '';
+      var countNote = '<div class="task-list-countnote" style="font-size:0.66rem;color:var(--muted);padding:0.3rem 0 0.4rem">Showing ' + Math.min(limit, sorted.length) + ' of ' + sorted.length + (q ? ' matching' : '') + '</div>';
+      // T8: header reads "Actor" to match the cell value (was "Source", a label/value mismatch).
+      return '<div class="task-list-wrap">' + filterBar + countNote + '<table class="task-list-table"><thead><tr><th>Title</th><th>Actor</th><th>Summary</th><th>Status</th><th class="task-num">Priority</th><th>Updated</th></tr></thead><tbody>' + rows + '</tbody></table>' + more + '</div>';
     },
 
     _renderTasksTimeline: function(tasks) {
@@ -5955,14 +6059,16 @@
       }
       var html = '<div class="task-tl-head"><span class="task-tl-nowdot"></span> now</div>';
       sorted.forEach(function(t, i) {
-        var sc = (t.status || '').toLowerCase();
+        // T2/T3: authoritative status = shared glyphed badge; the rail node carries
+        // a color only (never amber for in-progress, via _taskStatusMarkerClass).
+        var markerCls = self._taskStatusMarkerClass(t.status);
         html += '<div class="task-tl-event">'
-          + '<span class="task-tl-node task-status-' + esc(sc) + '"></span>'
+          + '<span class="task-tl-node' + (markerCls ? ' ' + markerCls : '') + '"></span>'
           + '<div class="task-tl-card">'
           +   '<div class="task-tl-when">' + esc(self._taskTimeAgo(t.updated_at)) + '</div>'
-          +   '<div class="task-tl-title">' + esc(t.title || '(untitled)') + '</div>'
+          +   '<div class="task-tl-title">' + esc(self._taskTitle(t)) + '</div>'
           +   (t.description ? '<div class="task-tl-desc">' + esc(String(t.description).slice(0, 120)) + '</div>' : '')
-          +   '<div class="task-tl-tags"><span class="task-tl-actor">' + esc(self._taskActor(t)) + '</span><span class="task-status-pill task-status-' + esc(sc) + '">' + esc(self._taskColLabel(sc)) + '</span></div>'
+          +   '<div class="task-tl-tags"><span class="task-tl-actor">' + esc(self._taskActor(t)) + '</span>' + self._taskStatusBadge(t.status) + '</div>'
           + '</div></div>';
         if (i < sorted.length - 1) {
           html += '<div class="task-tl-gap" style="height:' + gapPx(gaps[i]) + 'px"><span class="task-tl-gaplabel">' + esc(gapText(gaps[i])) + '</span></div>';
@@ -5999,17 +6105,23 @@
         var en = self._taskParseTime(t.updated_at) || st;
         if (en < st) en = st;
         var left = pct(st), width = Math.max(0.7, pct(en) - left); // min width so instant tasks stay visible
-        var sc = (t.status || '').toLowerCase();
+        // T2/T3: the bar carries a status COLOR only (no glyph host); use the shared
+        // marker class so the same state colors identically here, in the timeline and
+        // in Kanban, and in-progress never reads as amber caution. The glyphed status
+        // label lives in the hover tooltip.
+        var markerCls = self._taskStatusMarkerClass(t.status);
+        var statusLabel = self._taskColLabel(self._normTaskCol(t.status));
+        var title = self._taskTitle(t);
         var dur = durText(en - st);
-        var tip = (t.title || '(untitled)') + '\n' + self._taskActor(t) + ' · ' + self._taskColLabel(sc) + ' · ' + dur
+        var tip = title + '\n' + self._taskActor(t) + ' · ' + statusLabel + ' · ' + dur
           + (t.description ? '\n\n' + String(t.description).slice(0, 240) : '');
         // Only print the duration inside the bar when the bar is wide enough to
         // show it in full (≈0.7% per char + padding); otherwise the tooltip carries it.
         var showDur = width >= (dur.length * 0.7 + 1.5);
         return '<div class="task-gantt-row">'
-          + '<div class="task-gantt-label" data-tip="' + esc(tip) + '">' + esc(t.title || '(untitled)') + '</div>'
+          + '<div class="task-gantt-label" data-tip="' + esc(tip) + '">' + esc(title) + '</div>'
           + '<div class="task-gantt-track">'
-          + '<div class="task-gantt-bar task-status-' + esc(sc) + '" style="left:' + left.toFixed(2) + '%;width:' + width.toFixed(2) + '%" data-tip="' + esc(tip) + '">' + (showDur ? '<span class="task-gantt-dur">' + esc(dur) + '</span>' : '') + '</div>'
+          + '<div class="task-gantt-bar' + (markerCls ? ' ' + markerCls : '') + '" style="left:' + left.toFixed(2) + '%;width:' + width.toFixed(2) + '%" data-tip="' + esc(tip) + '">' + (showDur ? '<span class="task-gantt-dur">' + esc(dur) + '</span>' : '') + '</div>'
           + '</div></div>';
       }).join('');
       var header = '<div class="task-gantt-head"><span>' + esc(new Date(minT).toLocaleString()) + '</span>'
