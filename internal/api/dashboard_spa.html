@@ -7622,7 +7622,8 @@
       var policyCard = '<div class="card" style="padding:18px;margin-top:1.25rem"><div style="font-family:var(--font-headline);font-size:0.62rem;letter-spacing:0.12em;color:var(--muted);text-transform:uppercase;margin-bottom:12px">Routing policy</div>'
         + '<div style="display:flex;justify-content:space-between;padding:7px 0;font-size:0.8rem;border-bottom:1px solid var(--border-ghost)"><span style="color:var(--muted)">Mode</span><b style="font-family:var(--font-mono);font-size:0.76rem">' + esc(rconf.routing_mode || '—') + '</b></div>'
         + '<div style="display:flex;justify-content:space-between;padding:7px 0;font-size:0.8rem;border-bottom:1px solid var(--border-ghost)"><span style="color:var(--muted)">Cost-aware</span><b style="font-family:var(--font-mono);font-size:0.76rem">' + (rconf.cost_aware ? 'enabled' : 'off') + '</b></div>'
-        + '<div style="display:flex;justify-content:space-between;padding:7px 0;font-size:0.8rem"><span style="color:var(--muted)">Fallbacks</span><b style="font-family:var(--font-mono);font-size:0.76rem">' + Math.max(0, chain.length - 1) + '</b></div></div>';
+        + '<div style="display:flex;justify-content:space-between;padding:7px 0;font-size:0.8rem;border-bottom:1px solid var(--border-ghost)"><span style="color:var(--muted)">Fallbacks</span><b style="font-family:var(--font-mono);font-size:0.76rem">' + Math.max(0, chain.length - 1) + '</b></div>'
+        + '<div style="display:flex;justify-content:space-between;padding:7px 0;font-size:0.8rem"><span style="color:var(--muted)">Sources available</span><b style="font-family:var(--font-mono);font-size:0.76rem">' + ((self._cachedModels || []).length) + ' <span style="color:var(--muted);font-weight:400">(see Providers)</span></b></div></div>';
 
       // Metascore weights (6-axis profile) — migrated from Prompt Performance → Tuning.
       var persistedProfile = rconf.profile;
@@ -8858,7 +8859,7 @@
         var draft = self._getSettingsDraft();
         var dirty = self._settingsDirty;
         var dirtyDot = dirty ? '<span class="settings-dirty-dot" title="Unsaved changes"></span>' : '';
-        var tabs = '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1rem;flex-wrap:wrap;gap:0.5rem"><div class="tabs" style="margin-bottom:0"><button class="' + (mode === 'form' ? 'active' : '') + '" data-settings-mode="form">Form</button><button class="' + (mode === 'models' ? 'active' : '') + '" data-settings-mode="models">Model Order</button><button class="' + (mode === 'access' ? 'active' : '') + '" data-settings-mode="access">Access Control</button><button class="' + (mode === 'agency' ? 'active' : '') + '" data-settings-mode="agency">Agency</button></div><div style="display:flex;background:var(--surface-2);border:1px solid var(--border-ghost);border-radius:9999px;padding:2px;gap:0"><button data-settings-mode="' + (mode === 'raw' ? 'form' : 'raw') + '" style="padding:0.375rem 1rem;border-radius:9999px;border:none;font-family:var(--font-headline);font-size:0.625rem;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;cursor:pointer;transition:all 0.2s;' + (mode !== 'raw' ? 'background:var(--accent);color:#000;' : 'background:transparent;color:var(--outline);') + '">Form</button><button data-settings-mode="raw" style="padding:0.375rem 1rem;border-radius:9999px;border:none;font-family:var(--font-headline);font-size:0.625rem;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;cursor:pointer;transition:all 0.2s;' + (mode === 'raw' ? 'background:var(--accent);color:#000;' : 'background:transparent;color:var(--outline);') + '">TOML</button></div></div>';
+        var tabs = '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1rem;flex-wrap:wrap;gap:0.5rem"><div class="tabs" style="margin-bottom:0"><button class="' + (mode === 'form' ? 'active' : '') + '" data-settings-mode="form">Form</button><button class="' + (mode === 'access' ? 'active' : '') + '" data-settings-mode="access">Access Control</button><button class="' + (mode === 'agency' ? 'active' : '') + '" data-settings-mode="agency">Agency</button></div><div style="display:flex;background:var(--surface-2);border:1px solid var(--border-ghost);border-radius:9999px;padding:2px;gap:0"><button data-settings-mode="' + (mode === 'raw' ? 'form' : 'raw') + '" style="padding:0.375rem 1rem;border-radius:9999px;border:none;font-family:var(--font-headline);font-size:0.625rem;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;cursor:pointer;transition:all 0.2s;' + (mode !== 'raw' ? 'background:var(--accent);color:#000;' : 'background:transparent;color:var(--outline);') + '">Form</button><button data-settings-mode="raw" style="padding:0.375rem 1rem;border-radius:9999px;border:none;font-family:var(--font-headline);font-size:0.625rem;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;cursor:pointer;transition:all 0.2s;' + (mode === 'raw' ? 'background:var(--accent);color:#000;' : 'background:transparent;color:var(--outline);') + '">TOML</button></div></div>';
         var actions = '<div class="settings-actions" style="display:flex;align-items:center;gap:0.75rem;flex-wrap:wrap"><button class="btn" id="settings-save" ' + (dirty ? '' : 'disabled style="opacity:0.4;pointer-events:none"') + '>Save</button><button class="btn secondary" id="settings-apply" ' + (dirty ? '' : 'disabled style="opacity:0.4;pointer-events:none"') + '>Apply</button><button class="btn secondary" id="settings-cancel" ' + (dirty ? '' : 'disabled style="opacity:0.4;pointer-events:none"') + '>Cancel</button>' + dirtyDot + '<div id="settings-status" style="display:none;flex:1;min-width:200px"></div></div>';
 
         if (mode === 'raw') {
@@ -8867,56 +8868,10 @@
         }
 
         if (mode === 'models') {
-          if (!self._settingsModelOrder) self._initModelOrderFromDraft();
-          var modelOrder = (self._settingsModelOrder || []).slice();
-          var modelsImmutable = !!immutableSet.models;
-          var modelRows = modelOrder.map(function(name, idx) {
-            var roleBadge = idx === 0
-              ? '<span class="badge success" style="font-size:0.6rem">Primary</span>'
-              : '<span class="badge muted" style="font-size:0.6rem">Fallback ' + idx + '</span>';
-            var makePrimaryBtn = idx === 0 ? '' : '<button class="model-order-btn" data-model-order-make-primary="' + idx + '">Make primary</button>';
-            var removeBtn = '<button class="model-order-btn" data-model-order-remove="' + idx + '">Remove</button>';
-            var dragAttrs = modelsImmutable ? '' : (' draggable="true" data-model-order-item="' + idx + '"');
-            return '<div class="model-order-item"' + dragAttrs + '>'
-              + '<div class="model-order-handle" title="' + (modelsImmutable ? 'Read only' : 'Drag to reorder') + '">\u22ee\u22ee</div>'
-              + '<div class="model-order-name" title="' + esc(name) + '">' + esc(name) + '</div>'
-              + roleBadge
-              + '<div class="model-order-actions">' + makePrimaryBtn + '</div>'
-              + (modelsImmutable ? '' : removeBtn)
-              + '</div>';
-          }).join('');
-          if (!modelRows) modelRows = '<div class="card" style="padding:0.75rem;color:var(--muted)">No models configured. Add one below to set a primary model.</div>';
-          var modelOptionEntries = self._buildModelOptionEntries({
-            config: draft,
-            discoveredModels: self._cachedModels || [],
-            includeControlModes: false
-          });
-          var knownModelOptions = modelOptionEntries.map(function(entry) {
-            return '<option value="' + esc(entry.value) + '">' + esc(entry.label) + '</option>';
-          }).join('');
-          var modelDiscoverySummary = self._renderModelDiscoverySummary(modelOptionEntries);
-          var immutableNote = modelsImmutable
-            ? '<div style="font-size:0.75rem;color:var(--muted);margin:0.35rem 0 0.85rem">Model order is immutable at runtime for this instance. Edit `roboticus.toml` and restart.</div>'
-            : '<div style="font-size:0.75rem;color:var(--muted);margin:0.35rem 0 0.85rem">Drag rows to reorder preference. Top row is primary; all others are fallback order.</div>';
-          var addRow = modelsImmutable ? '' : ('<div class="model-order-add"><input id="model-order-add-input" class="settings-input" list="model-order-known-list" type="text" placeholder="Add model (provider/name)"><datalist id="model-order-known-list">' + knownModelOptions + '</datalist><button class="btn secondary" id="model-order-add-btn">Add model</button></div>');
-          var providerAlerts = self._renderProviderDiscoveryAlerts();
-          var autoOrder = draft.models && draft.models.auto_order;
-          var autoCheckbox = '<div style="margin-top:0.75rem;display:flex;align-items:center;gap:0.5rem">'
-            + '<input type="checkbox" id="model-order-auto"' + (autoOrder ? ' checked' : '') + '>'
-            + '<label for="model-order-auto" style="font-size:0.8125rem;color:var(--text)">Auto</label>'
-            + '<span class="settings-help-trigger" data-tooltip-text="When enabled, the model order is treated as a default and may be adjusted dynamically at runtime based on availability and performance.">(?)</span>'
-            + '</div>';
-          return tabs
-            + '<div class="settings-form"><div class="settings-section"><div class="settings-section-title">Model Order</div>'
-            + '<div style="padding:12px 14px;border:1px solid var(--accent-glow);background:var(--accent-dim);border-radius:5px;margin-bottom:0.85rem;font-size:0.8rem;display:flex;align-items:center;gap:8px;flex-wrap:wrap"><span style="color:var(--accent)">⤳</span><span style="flex:1;min-width:200px">Model management has moved to the <a href="#models" style="color:var(--accent);font-weight:600;text-decoration:none">Models</a> page — routing reorder/make-primary, local runtime, comparison, providers &amp; the HuggingFace catalog, all in one place.</span><span class="badge" style="font-size:0.5rem;background:var(--surface-3);color:var(--muted)">MERGED</span></div>'
-            + providerAlerts
-            + immutableNote
-            + modelDiscoverySummary
-            + '<div class="model-order-list" id="model-order-list">' + modelRows + '</div>'
-            + addRow
-            + autoCheckbox
-            + '</div></div>'
-            + actions;
+          // Retired (C2): model management moved to the dedicated Models page. Redirect
+          // instead of the old editor (no capability lost — Models → Routing covers
+          // reorder/make-primary/add/remove + metascore; Providers covers sources).
+          return tabs + '<div class="settings-form"><div class="settings-section"><div class="settings-section-title">Model management</div><div style="padding:14px 16px;border:1px solid var(--accent-glow);background:var(--accent-dim);border-radius:5px;font-size:0.84rem;display:flex;align-items:center;gap:10px;flex-wrap:wrap"><span style="color:var(--accent);font-size:1rem">⤳</span><span style="flex:1;min-width:220px">Model management has moved to the <a href="#models" style="color:var(--accent);font-weight:600;text-decoration:none">Models</a> page — routing (reorder, make-primary, add/remove, metascore weights), local runtime, comparison, providers, and the HuggingFace catalog.</span><a href="#models" class="btn" style="font-size:0.64rem;text-decoration:none">Open Models</a></div></div></div>';
         }
 
         if (mode === 'access') {
