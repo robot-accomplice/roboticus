@@ -1,0 +1,52 @@
+2026-06-19T14:31:10+0200 [behavior-soak] WARNING: non-local model route allowed for diagnostic run; this is not release evidence.
+2026-06-19T14:31:20+0200 [behavior-soak] bundled embedder sidecar bound — validating against the real sidecar
+MANAGED_UP http://localhost:18790
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/01-overview.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/02-sessions.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/03-sessions-list.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/04-sessions-context.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/05-context.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/06-context-list.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/07-context-context.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/08-memory.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/09-memory-working.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/10-memory-episodic.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/11-memory-semantic.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/12-memory-search.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/13-skills.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/14-skills-installed.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/15-skills-catalog.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/16-agents.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/17-agents-roster.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/18-agents-list.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/19-agents-workspace.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/20-scheduler.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/21-tasks.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/22-integrations.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/23-metrics.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/24-metrics-overview.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/25-metrics-model-selection-log.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/26-metrics-request-log.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/27-metrics-pipeline-traces.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/28-metrics-flight-recorder.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/29-metrics-delegation-outcomes.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/30-efficiency.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/31-efficiency-performance.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/32-efficiency-recommendations.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/33-efficiency-tuning.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/34-recommendations.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/35-recommendations-performance.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/36-recommendations-recommendations.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/37-recommendations-tuning.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/38-wallet.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/39-settings.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/40-settings-form.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/41-settings-model-order.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/42-settings-access-control.png
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/43-settings-agency.png
+MODAL_ERR agents-modal-add-subagent locator.click: Timeout 3500ms exceeded.
+OK /Users/jmachen/code/roboticus/tmp-ui-screens/44-scheduler-modal-add-job.png
+HELP_ERR locator.click: Timeout 3000ms exceeded.
+TOTAL_SHOTS 44
+CAPTURE_RC 0
+CLEANED

@@ -72,4 +72,3 @@ func TestPipeline_Run_PostDeferralFalseCapabilityDenialFailsClosed(t *testing.T)
 		t.Fatalf("executor calls = %d, want at least 2 bounded attempts", exec.calls)
 	}
 }
-

@@ -3,7 +3,6 @@
 // FIRMWARE/Immutable User-Agent Contract).
 package agent
 
-
 // buildBehavioralContract returns the behavioral contract block.
 // Rust parity: behavioral_contract_compact() for L0/L1, behavioral_contract_block() for L2+.
 // These rules directly prevent Duncan's failure modes (claiming no memories, echoing user).
