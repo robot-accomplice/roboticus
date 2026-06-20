@@ -181,6 +181,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     os.makedirs(report_dir, exist_ok=True)
 
     base_env = dict(os.environ)
+    # The suite is the NON-INTERACTIVE, serialized orchestrator: it runs every
+    # runner unattended (CI / background), so the battery + prompt-compression
+    # runners' interactive resource-contention prompt can never be answered here
+    # and would fast-fail the gate in 0.1s. Assert quiesce for the child runners
+    # (the suite already serializes runs and prints the quiesce recommendation;
+    # the adversarial / memory-grounding / answer-fidelity-live runners already
+    # self-set this). An operator who wants the prompt can export
+    # SOAK_ASSUME_QUIESCED=0.
+    base_env.setdefault("SOAK_ASSUME_QUIESCED", "1")
     if args.instance:
         base_env["ROBOTICUS_SOAK_INSTANCE"] = args.instance
 
