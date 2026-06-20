@@ -4950,7 +4950,14 @@
               actionBtn = '<button data-theme-install="' + esc(th.id) + '" style="width:100%;padding:0.4rem;font-size:0.72rem;background:' + v.accent + ';border:none;border-radius:4px;color:' + v.bg + ';cursor:pointer;font-weight:600">Install</button>';
             }
 
+            // D4: scrim behind the text using the theme's OWN bg color (alpha) so
+            // name/description meet the A6 contrast floor over busy photographic
+            // backgrounds (Parchment/Tokyo/Ancient Cosmic), while the artwork still
+            // shows through faintly and around the card.
+            var scrim = (function(c) { c = String(c || '').trim(); var m = c.match(/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/); if (!m) return c; var h = m[1]; if (h.length === 3) h = h.replace(/(.)/g, '$1$1'); var r = parseInt(h.slice(0, 2), 16), g = parseInt(h.slice(2, 4), 16), b = parseInt(h.slice(4, 6), 16); return 'rgba(' + r + ',' + g + ',' + b + ',0.86)'; })(v.bg);
             return '<div style="display:flex;flex-direction:column;gap:0.4rem;padding:0.75rem;border:1px solid ' + v.border + ';border-radius:8px;' + bgStyle + ';' + fontStyle + ';min-height:180px">'
+              // Text sits on a theme-bg scrim for legibility over artwork.
+              + '<div style="background:' + scrim + ';border-radius:6px;padding:0.55rem 0.65rem;display:flex;flex-direction:column;gap:0.4rem;flex:1">'
               // Title row: name + badge.
               + '<div style="display:flex;align-items:center;gap:0.4rem;flex-wrap:wrap">'
               + '<span style="font-size:0.9rem;font-weight:700;color:' + v.text + ';letter-spacing:0.01em">' + esc(name) + '</span>'
@@ -4962,12 +4969,13 @@
               + '<div style="font-size:0.78rem;color:' + v.muted + ';line-height:1.4;flex:1">' + esc(desc) + '</div>'
               // Font name.
               + '<div style="font-size:0.62rem;color:' + v.accent + ';opacity:0.8">'
-              + (thFonts.length > 0 ? 'Font: ' + esc((thFonts[0].match(/family=([^:&]+)/) || ['','System'])[1].replace(/\+/g, ' ')) : 'Font: System Default')
+              + (thFonts.length > 0 ? 'Font: ' + esc((thFonts[0].match(/family=([^:&]+)/) || ['', 'System'])[1].replace(/\+/g, ' ')) : 'Font: System Default')
               + '</div>'
               // Author.
               + (author ? '<div style="font-size:0.62rem;color:' + v.muted + ';opacity:0.7">by ' + esc(author) + '</div>' : '')
-              // Install button at bottom, themed.
-              + '<div style="margin-top:auto;padding-top:0.3rem">' + actionBtn + '</div>'
+              + '</div>'
+              // Install button at bottom, themed (outside the scrim).
+              + '<div style="margin-top:auto;padding-top:0.5rem">' + actionBtn + '</div>'
               + '</div>';
           }).join('');
           themesHtml = ''
