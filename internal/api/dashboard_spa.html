@@ -6540,13 +6540,12 @@
     // core.RingBufferSubscriber error bus) exists in the runtime but is NOT exposed
     // through any WS topic or SPA-reachable endpoint, so it is not used here.
     //
-    // Log tail: the runtime DOES capture a structured log ring buffer, but it is only
-    // served over HTTP at /api/logs -- which the SPA's fetch shim deliberately blocks --
-    // and there is no `logs` WebSocket topic. So a live log tail is not yet SPA-reachable;
-    // that pane renders an honest "not yet available" state naming the missing wiring.
+    // Log tail: streamed from the `logs` WS topic, backed by the in-process
+    // LogRingBuffer (internal/api/logbuffer.go) captured from the zerolog pipeline.
     renderMetricsFlight: function(tabBar) {
       var self = this;
       if (!App._tracesSnapshot) App._wsSubscribe(['traces']);
+      if (!App._logsSnapshot) App._wsSubscribe(['logs']);
       return Promise.resolve(App._tracesSnapshot || { traces: [] }).then(function(td) {
         var traces = (td.traces || []);
         // Group failing turns by the first failed stage name.
@@ -6581,11 +6580,23 @@
           + (groupCards || emptyState('No trace failures in the current snapshot. Failing turns are grouped here by the stage that failed.'))
           + '</div>';
 
-        // Live log tail -- honest not-yet-available state (see function comment).
-        var liveChip = '<span style="display:inline-flex;align-items:center;gap:7px;font-family:var(--font-headline);font-size:0.56rem;letter-spacing:0.1em;color:var(--muted)"><span class="status-dot neutral"></span>OFFLINE</span>';
+        // Live log tail -- streamed from the logs WS topic (LogRingBuffer).
+        var logEntries = ((App._logsSnapshot || {}).entries) || [];
+        var liveChip = App._logsSnapshot
+          ? '<span style="display:inline-flex;align-items:center;gap:7px;font-family:var(--font-headline);font-size:0.56rem;letter-spacing:0.1em;color:var(--muted)"><span class="status-dot live"></span>LIVE</span>'
+          : '<span style="display:inline-flex;align-items:center;gap:7px;font-family:var(--font-headline);font-size:0.56rem;letter-spacing:0.1em;color:var(--muted)"><span class="status-dot neutral"></span>CONNECTING</span>';
+        var logRows = logEntries.map(function(le) {
+          var lvl = String(le.level || '').toLowerCase();
+          var lc = (lvl === 'error' || lvl === 'fatal' || lvl === 'panic') ? 'var(--error)' : (lvl === 'warn' || lvl === 'warning') ? 'var(--warning)' : (lvl === 'debug' || lvl === 'trace') ? 'var(--outline)' : 'var(--text)';
+          return '<div style="display:flex;gap:0.6rem;padding:0.2rem 0;border-bottom:1px solid var(--border-ghost);font-family:var(--font-mono);font-size:0.68rem;line-height:1.45">'
+            + '<span style="color:var(--outline);flex-shrink:0">' + esc(formatTime(le.timestamp)) + '</span>'
+            + '<span style="color:' + lc + ';flex-shrink:0;text-transform:uppercase;font-size:0.6rem;width:42px">' + esc(String(le.level || '')) + '</span>'
+            + '<span style="color:var(--text);min-width:0;word-break:break-word">' + esc(String(le.message || '')) + '</span>'
+            + '</div>';
+        }).join('');
         var logPane = '<div class="card" style="display:flex;flex-direction:column">'
           + '<div style="display:flex;align-items:center;justify-content:space-between"><div class="card-title" style="margin-bottom:0">Log tail</div>' + liveChip + '</div>'
-          + '<div style="margin-top:0.85rem">' + emptyState('Live log tail is not yet wired to this dashboard. The runtime captures a structured log ring buffer, but it is only served over HTTP at /api/logs (blocked by the SPA fetch shim) and there is no logs WebSocket topic. Wiring needed: register a logs WS topic backed by the LogRingBuffer (internal/api/logbuffer.go) so the tail can stream here.') + '</div>'
+          + '<div style="margin-top:0.7rem;max-height:440px;overflow-y:auto">' + (logRows || emptyState('No log entries captured yet.')) + '</div>'
           + '</div>';
 
         return tabBar + '<div style="max-width:1120px;display:grid;grid-template-columns:1fr 1fr;gap:1rem;align-items:start">' + errorPane + logPane + '</div>';
@@ -14520,6 +14531,10 @@
     'local_runtime.snapshot': function(data) {
       App._localRuntimeSnapshot = data || { tiers: [] };
       if (App.page === 'models') App.navigate('models');
+    },
+    'logs.snapshot': function(data) {
+      App._logsSnapshot = data || { entries: [] };
+      if (App.page === 'metrics' && (App._metricsTab || 'traces') === 'flight') App.navigate('metrics');
     },
     'comparison.snapshot': function(data) {
       App._comparisonSnapshot = data || { models: [], intents: [], measured_only: true };

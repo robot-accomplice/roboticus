@@ -232,6 +232,18 @@ func buildServicesSnapshot(state *AppState) TopicSnapshotFunc {
 	}
 }
 
+// buildLogsSnapshot returns the recent structured-log tail for the Observability
+// "Errors & Logs" live pane, backed by the in-process LogRingBuffer (captured from
+// the zerolog pipeline). No /api/ fetch needed; nil-safe outside the daemon.
+func buildLogsSnapshot(state *AppState) TopicSnapshotFunc {
+	return func() any {
+		if state.LogBuf == nil {
+			return map[string]any{"entries": []any{}}
+		}
+		return map[string]any{"entries": state.LogBuf.Tail(200, "")}
+	}
+}
+
 // buildStatsSnapshot returns the composite snapshot generator for the stats topic.
 func buildStatsSnapshot(state *AppState) TopicSnapshotFunc {
 	return func() any {

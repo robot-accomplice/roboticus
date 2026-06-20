@@ -92,6 +92,8 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 
 	snapshots[TopicTraces] = buildTracesSnapshot(state)
 
+	snapshots[TopicLogs] = buildLogsSnapshot(state)
+
 	snapshots[TopicMCP] = func() any {
 		return mcpstate.ReadServers(state.Config, state.MCP)
 	}

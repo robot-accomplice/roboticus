@@ -44,6 +44,7 @@ type AppState struct {
 	ApplyAgencyRuntimeConfig func(context.Context, core.AgencyConfig) (map[string]any, error)
 	ChannelTester            workspacestate.ChannelTestSender       // live channel "Test" round-trip sender; nil outside the daemon
 	LocalRuntimeStatus       func() *localruntimeview.SidecarStatus // live bundled-sidecar supervisor state; nil outside the daemon
+	LogBuf                   *LogRingBuffer                         // in-process structured-log ring buffer for the Observability log tail; nil outside the daemon
 }
 
 // SetEmbeddingTier stores the post-probe embedding tier for the status surfaces.

@@ -307,6 +307,7 @@ func (b *daemonBuilder) phaseSupport() error {
 			}
 		},
 	}
+	b.appState.LogBuf = logBuf
 	b.appState.SetEmbeddingTier(b.embedTier)
 	// Reprovision: pull the local model if missing, then rebind the one shared
 	// embedClient in place. Every consumer — memory ingestion/retrieval, the
