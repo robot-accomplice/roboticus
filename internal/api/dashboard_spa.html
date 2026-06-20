@@ -886,6 +886,18 @@
     .cal-dot.err { background: var(--error); box-shadow: 0 0 0 1.5px rgba(253,111,133,0.35); }
     .cal-dot-more { font-size: 0.5rem; color: var(--muted); line-height: 1; margin-left: 1px; }
     .cal-day.has-error::after { content: ''; position: absolute; top: 4px; right: 4px; width: 5px; height: 5px; border-radius: 50%; background: var(--error); box-shadow: 0 0 4px rgba(253,111,133,0.6); }
+    /* E1: command palette (Cmd/Ctrl-K) */
+    .cmdk-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.5); backdrop-filter: blur(2px); display: flex; align-items: flex-start; justify-content: center; padding-top: 12vh; z-index: 1000; }
+    .cmdk-panel { width: 92%; max-width: 600px; max-height: 70vh; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; box-shadow: 0 20px 60px rgba(0,0,0,0.5); display: flex; flex-direction: column; overflow: hidden; }
+    .cmdk-input { padding: 15px 18px; font-size: 0.95rem; background: transparent; border: none; border-bottom: 1px solid var(--border-ghost); color: var(--text); outline: none; font-family: var(--font); }
+    .cmdk-results { overflow-y: auto; padding: 6px; flex: 1; }
+    .cmdk-item { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 6px; cursor: pointer; }
+    .cmdk-item.active, .cmdk-item:hover { background: var(--accent-dim); }
+    .cmdk-type { font-size: 0.55rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); background: var(--surface-3); padding: 2px 6px; border-radius: 3px; flex-shrink: 0; min-width: 54px; text-align: center; }
+    .cmdk-label { flex: 1; font-size: 0.85rem; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .cmdk-hint { font-size: 0.7rem; color: var(--muted); font-family: var(--font-mono); flex-shrink: 0; max-width: 30%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .cmdk-empty { padding: 22px; text-align: center; color: var(--muted); font-size: 0.85rem; }
+    .cmdk-foot { padding: 8px 14px; border-top: 1px solid var(--border-ghost); font-size: 0.68rem; color: var(--muted); }
     .cal-edit-info { font-size: 0.6875rem; color: var(--muted); background: rgba(193,128,255,0.08); border: 1px solid var(--border-ghost); border-radius: 4px; padding: 0.5rem 0.625rem; line-height: 1.4; }
     .cal-edit-info strong { color: var(--text); font-weight: 600; }
     .cal-legend-btn.disabled { opacity: 0.3; pointer-events: none; cursor: not-allowed; }
@@ -1145,6 +1157,7 @@
       <header class="header-bar">
         <span class="breadcrumb" id="breadcrumb">Overview</span>
         <div style="display:flex;align-items:center;gap:0.75rem">
+          <button type="button" id="cmdk-open" title="Search & jump (Cmd/Ctrl-K)" style="display:flex;align-items:center;gap:7px;padding:5px 10px;background:var(--surface);border:1px solid var(--border);border-radius:5px;color:var(--muted);cursor:pointer;font-family:var(--font)"><svg viewBox="0 0 16 16" width="13" height="13"><circle cx="7" cy="7" r="5" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="10.8" y1="10.8" x2="14.5" y2="14.5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg><span style="font-size:0.72rem">Search</span><kbd style="font-size:0.6rem;background:var(--surface-3);border:1px solid var(--border-ghost);border-radius:3px;padding:1px 5px;font-family:var(--font-mono)">⌘K</kbd></button>
           <div class="theme-picker">
             <span style="font-size:0.6875rem;color:var(--muted);text-transform:uppercase;letter-spacing:0.06em">Theme</span>
             <button class="theme-btn" id="theme-toggle"><div class="theme-swatch"></div><span id="theme-name">AI Purple (Default)</span></button>
@@ -9766,6 +9779,58 @@
         closeHelpModal();
       }
     });
+
+    // E1: global command palette (Cmd/Ctrl-K) — jump to any page, model, session,
+    // agent, or skill from one keyboard-accessible entry point.
+    var _cmdkItems = [], _cmdkIndex = 0;
+    function cmdkBuild(q) {
+      q = (q || '').toLowerCase().trim();
+      var out = [];
+      Object.keys(titles).forEach(function(p) { out.push({ type: 'Page', label: titles[p], hint: '#' + p, run: function() { App.navigate(p); } }); });
+      ((App._cachedModels) || []).forEach(function(m) { var n = m.name || m.id || m.model; if (n) out.push({ type: 'Model', label: n, hint: m.provider || m.source || '', run: function() { App.navigate('models'); } }); });
+      ((App._sessionsSnapshot && App._sessionsSnapshot.sessions) || []).forEach(function(s) { var sid = s.id || s.session_id || ''; out.push({ type: 'Session', label: sessionTraceLabel(s), hint: String(sid).slice(0, 8), run: function() { App._tracesSessionId = sid; App._metricsTab = 'traces'; App.navigate('metrics'); } }); });
+      ((App._subagentsSnapshot && App._subagentsSnapshot.agents) || []).forEach(function(a) { var n = a.name || a.id || a.agent_id; if (n) out.push({ type: 'Agent', label: n, hint: a.status || a.state || '', run: function() { App.navigate('agents'); } }); });
+      ((App._skillsSnapshot && App._skillsSnapshot.skills) || []).forEach(function(sk) { var n = sk.name || sk.id; if (n) out.push({ type: 'Skill', label: n, hint: sk.enabled === false ? 'disabled' : '', run: function() { App.navigate('skills'); } }); });
+      if (q) out = out.filter(function(it) { return (it.label + ' ' + it.type + ' ' + (it.hint || '')).toLowerCase().indexOf(q) !== -1; });
+      return out.slice(0, 60);
+    }
+    function cmdkRender() {
+      var input = document.getElementById('cmdk-input'), results = document.getElementById('cmdk-results');
+      if (!results) return;
+      _cmdkItems = cmdkBuild(input ? input.value : '');
+      if (_cmdkIndex >= _cmdkItems.length) _cmdkIndex = Math.max(0, _cmdkItems.length - 1);
+      results.innerHTML = _cmdkItems.length
+        ? _cmdkItems.map(function(it, i) { return '<div class="cmdk-item' + (i === _cmdkIndex ? ' active' : '') + '" data-cmdk-i="' + i + '"><span class="cmdk-type">' + esc(it.type) + '</span><span class="cmdk-label">' + esc(it.label) + '</span>' + (it.hint ? '<span class="cmdk-hint">' + esc(it.hint) + '</span>' : '') + '</div>'; }).join('')
+        : '<div class="cmdk-empty">No matches</div>';
+      var act = results.querySelector('.cmdk-item.active'); if (act && act.scrollIntoView) act.scrollIntoView({ block: 'nearest' });
+    }
+    function cmdkSelect() { var it = _cmdkItems[_cmdkIndex]; cmdkClose(); if (it) { try { it.run(); } catch (e) {} } }
+    function cmdkClose() { var ov = document.getElementById('cmdk-overlay'); if (ov && ov.parentNode) ov.parentNode.removeChild(ov); }
+    function cmdkOpen() {
+      if (document.getElementById('cmdk-overlay')) return;
+      if (App._wsSubscribe) App._wsSubscribe(['models', 'sessions', 'subagents', 'skills']);
+      _cmdkIndex = 0;
+      var ov = document.createElement('div'); ov.className = 'cmdk-overlay'; ov.id = 'cmdk-overlay';
+      ov.innerHTML = '<div class="cmdk-panel"><input class="cmdk-input" id="cmdk-input" placeholder="Search pages, models, sessions, agents, skills…" autocomplete="off" spellcheck="false"><div class="cmdk-results" id="cmdk-results"></div><div class="cmdk-foot">↑↓ navigate · ↵ open · esc close</div></div>';
+      document.body.appendChild(ov);
+      ov.addEventListener('click', function(e) { if (e.target === ov) cmdkClose(); });
+      var input = document.getElementById('cmdk-input');
+      input.addEventListener('input', function() { _cmdkIndex = 0; cmdkRender(); });
+      document.getElementById('cmdk-results').addEventListener('click', function(e) { var row = e.target.closest('[data-cmdk-i]'); if (!row) return; _cmdkIndex = parseInt(row.getAttribute('data-cmdk-i'), 10) || 0; cmdkSelect(); });
+      cmdkRender();
+      setTimeout(function() { input.focus(); }, 10);
+    }
+    var cmdkBtn = document.getElementById('cmdk-open');
+    if (cmdkBtn) cmdkBtn.addEventListener('click', cmdkOpen);
+    document.addEventListener('keydown', function(e) {
+      if ((e.key === 'k' || e.key === 'K') && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (document.getElementById('cmdk-overlay')) cmdkClose(); else cmdkOpen(); return; }
+      if (!document.getElementById('cmdk-overlay')) return;
+      if (e.key === 'Escape') { e.preventDefault(); cmdkClose(); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); _cmdkIndex = Math.min(_cmdkItems.length - 1, _cmdkIndex + 1); cmdkRender(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); _cmdkIndex = Math.max(0, _cmdkIndex - 1); cmdkRender(); }
+      else if (e.key === 'Enter') { e.preventDefault(); cmdkSelect(); }
+    });
+
     var modalHints = document.getElementById('modal-hints-toggle');
     if (modalHints) {
       modalHints.addEventListener('change', function() {
