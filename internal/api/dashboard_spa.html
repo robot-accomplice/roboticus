@@ -6111,6 +6111,7 @@
       if (metricsTab === 'flight') { return App.renderMetricsFlight(tabBar); }
       if (metricsTab === 'delegation') { return App.renderMetricsDelegation(tabBar); }
       if (!App._wsStatsCache) App._wsSubscribe(['stats']);
+      if (!App._recommendationsSnapshot) App._wsSubscribe(['recommendations']);
       return Promise.all([
         Promise.resolve((App._wsStatsCache && App._wsStatsCache.costs) || { costs: [] }),
         Promise.resolve((App._wsStatsCache && App._wsStatsCache.transactions) || { transactions: [] }),
@@ -6228,7 +6229,14 @@
           tabContent = '<p style="margin:1.25rem 0 0.5rem;color:var(--muted);font-size:0.75rem;text-transform:uppercase;letter-spacing:0.06em">Transactions</p><div class="table-wrap" style="margin-bottom:1.25rem"><table><thead><tr><th>Type</th><th>Amount</th><th>Counterparty</th><th>Time</th></tr></thead><tbody>' + txRows + '</tbody></table></div>'
             + '<p style="margin-bottom:0.5rem;color:var(--muted);font-size:0.75rem;text-transform:uppercase;letter-spacing:0.06em">Request log</p><div class="table-wrap"><table><thead><tr><th>ID</th><th>Model</th><th>Provider</th><th>In</th><th>Out</th><th>Cost</th><th>Time</th></tr></thead><tbody>' + costRows + '</tbody></table></div>';
         } else {
-          tabContent = costChart + tokenChart + statGrid + capacityTable;
+          // Advisories — folded from Prompt Performance → Recommendations (C3).
+          var recs = ((App._recommendationsSnapshot || {}).recommendations) || [];
+          var advFg = function(p) { p = String(p || '').toLowerCase(); return (p === 'high' || p === 'critical') ? 'var(--error)' : p === 'medium' ? 'var(--warning)' : 'var(--muted)'; };
+          var advBg = function(p) { p = String(p || '').toLowerCase(); return (p === 'high' || p === 'critical') ? 'rgba(253,111,133,0.14)' : p === 'medium' ? 'rgba(234,179,8,0.14)' : 'rgba(120,130,160,0.14)'; };
+          var advisoriesBlock = recs.length ? ('<div class="card" style="margin-bottom:1.25rem"><div class="card-title">Advisories <span class="badge" style="font-size:0.5rem;background:var(--surface-3);color:var(--muted)">FROM PROMPT PERF.</span></div>'
+            + recs.map(function(r) { return '<div style="padding:8px 0;border-top:1px solid var(--border-ghost);display:flex;gap:10px;align-items:flex-start"><span class="badge" style="font-size:0.55rem;background:' + advBg(r.priority) + ';color:' + advFg(r.priority) + ';flex-shrink:0;text-transform:uppercase">' + esc(r.priority || 'info') + '</span><div style="min-width:0"><div style="font-size:0.82rem;color:var(--text)">' + esc(r.title || '') + '</div>' + (r.action ? '<div style="font-size:0.74rem;color:var(--muted);margin-top:2px">' + esc(r.action) + '</div>' : '') + '</div></div>'; }).join('')
+            + '</div>') : '';
+          tabContent = advisoriesBlock + costChart + tokenChart + statGrid + capacityTable;
         }
         return tabBar + tabContent;
       });
@@ -14617,6 +14625,7 @@
     'recommendations.snapshot': function(data) {
       App._recommendationsSnapshot = data || { recommendations: [] };
       if (App.page === 'efficiency' && App._effTab === 'recommendations') App.navigate('efficiency');
+      if (App.page === 'metrics' && (App._metricsTab || 'traces') === 'overview') App.navigate('metrics');
     },
     'mcp.snapshot': function(data) {
       App._mcpSnapshot = data || { servers: [] };
