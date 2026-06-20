@@ -97,8 +97,12 @@ SUITE: List[SoakRunner] = [
         argv=["bash", os.path.join(SCRIPTS, "run-soak-fuzz.sh")],
         env={"SOAK_ROUNDS": "2", "FUZZ_SECONDS": "20"},
     ),
-    # FUTURE (answer-fidelity item): register the correct-answer-survival
-    # inverse-soak here; gate_on_resolution=True already applies.
+    SoakRunner(
+        name="answer-fidelity",
+        title="Answer-fidelity inverse soak (correct-answer survival through persist/guard/finalize/compaction; deterministic, no model; SKIP=FAIL)",
+        argv=["bash", os.path.join(SCRIPTS, "run-answer-fidelity-soak.sh")],
+        env={},
+    ),
 ]
 
 
