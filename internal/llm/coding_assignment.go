@@ -15,8 +15,8 @@
 //	many generated inputs — there is no model-reported field and no
 //	LLM-judge anywhere in the pipeline.
 //
-// All starter assignments use a `func(string) string` contract so the
-// existing sandboxed extraction/execution infra (extractGoStringToStringFunction,
+// All assignments use a `func(string) string` contract so the existing
+// sandboxed extraction/execution infra (extractNamedGoStringFunction,
 // newCodeArtifactCommand) is reused unchanged. Other languages and richer
 // signatures slot in later behind the same CodingAssignment shape.
 package llm
@@ -56,19 +56,15 @@ type CodingAssignment struct {
 // staying inside codeArtifactEvalTimeout on a cold cache.
 const codingBenchmarkN = 200
 
-// codingAssignments is the starter set: small but real (string / number /
-// slice ops expressed over the string contract), enough to be a signal, not
-// 50. Each oracle is deliberately written DIFFERENTLY from any obvious model
-// answer so equality is the test, not source identity.
+// codingAssignments is the active set, GRADED by difficulty so the benchmark
+// discriminates strong from weak coders rather than only confirming intro
+// competence. The five tiers ramp: ASCII transform (trivial) -> unicode-correct
+// reversal (simple) -> stack-based bracket matcher (moderate) -> run-length
+// decoder with multi-digit counts (complex) -> recursive-descent arithmetic
+// evaluator with precedence, parentheses, and integer division (expert). Each
+// oracle is written DIFFERENTLY from any obvious model answer so equality is the
+// test, not source identity. The exercise matrix wires one tier per complexity.
 var codingAssignments = []CodingAssignment{
-	{
-		ID:        "reverse_string",
-		Prompt:    "Write a Go function `func Reverse(s string) string` that returns s with its characters (runes) reversed.",
-		FuncName:  "Reverse",
-		Signature: "func Reverse(string) string",
-		Oracle:    oracleReverse,
-		GenInput:  genUnicodeString,
-	},
 	{
 		ID:        "to_upper",
 		Prompt:    "Write a Go function `func Upper(s string) string` that returns s with every ASCII letter uppercased (non-letters unchanged).",
@@ -78,40 +74,40 @@ var codingAssignments = []CodingAssignment{
 		GenInput:  genASCIIMixedString,
 	},
 	{
-		ID:        "count_vowels",
-		Prompt:    "Write a Go function `func CountVowels(s string) string` that returns the decimal count of ASCII vowels (a,e,i,o,u, case-insensitive) in s, as a string.",
-		FuncName:  "CountVowels",
-		Signature: "func CountVowels(string) string",
-		Oracle:    oracleCountVowels,
-		GenInput:  genASCIIMixedString,
+		ID:        "reverse_string",
+		Prompt:    "Write a Go function `func Reverse(s string) string` that returns s with its characters (runes) reversed.",
+		FuncName:  "Reverse",
+		Signature: "func Reverse(string) string",
+		Oracle:    oracleReverse,
+		GenInput:  genUnicodeString,
 	},
 	{
-		ID:        "digit_sum",
-		Prompt:    "Write a Go function `func DigitSum(s string) string` that sums the decimal digits appearing in s and returns the sum as a string (no digits => \"0\").",
-		FuncName:  "DigitSum",
-		Signature: "func DigitSum(string) string",
-		Oracle:    oracleDigitSum,
-		GenInput:  genDigitHeavyString,
+		ID:        "balanced_brackets",
+		Prompt:    "Write a Go function `func Balanced(s string) string` that returns \"true\" if every (), [], and {} in s is correctly matched and nested, otherwise \"false\". Ignore all other characters.",
+		FuncName:  "Balanced",
+		Signature: "func Balanced(string) string",
+		Oracle:    oracleBalanced,
+		GenInput:  genBracketString,
 	},
 	{
-		ID:        "dedup_runes",
-		Prompt:    "Write a Go function `func Dedup(s string) string` that removes consecutive duplicate runes, keeping the first of each run (\"aabbc\" => \"abc\").",
-		FuncName:  "Dedup",
-		Signature: "func Dedup(string) string",
-		Oracle:    oracleDedupConsecutive,
-		GenInput:  genRepeatyString,
+		ID:        "rle_decode",
+		Prompt:    "Write a Go function `func RLDecode(s string) string` that decodes run-length encoding where each run is a single lowercase letter followed by a decimal count >= 1, e.g. \"a3b12c1\" => \"aaabbbbbbbbbbbbc\". Input is well-formed; empty input => empty output.",
+		FuncName:  "RLDecode",
+		Signature: "func RLDecode(string) string",
+		Oracle:    oracleRLDecode,
+		GenInput:  genRLEncoded,
 	},
 	{
-		ID:        "sort_chars",
-		Prompt:    "Write a Go function `func SortChars(s string) string` that returns the bytes of s sorted ascending (operate on bytes, not runes).",
-		FuncName:  "SortChars",
-		Signature: "func SortChars(string) string",
-		Oracle:    oracleSortBytes,
-		GenInput:  genASCIIMixedString,
+		ID:        "expr_eval",
+		Prompt:    "Write a Go function `func Eval(s string) string` that evaluates an integer arithmetic expression of non-negative integers with the binary operators + - * / and parentheses, honoring standard precedence and left-associativity, and returns the result as a decimal string. Division is integer division truncating toward zero; the input has no spaces, is well-formed, and never divides by zero.",
+		FuncName:  "Eval",
+		Signature: "func Eval(string) string",
+		Oracle:    oracleEval,
+		GenInput:  genArithExpr,
 	},
 }
 
-// CodingAssignments returns the starter assignment set. Returned by value so
+// CodingAssignments returns the active assignment set. Returned by value so
 // callers cannot mutate the package-level oracle definitions.
 func CodingAssignments() []CodingAssignment {
 	out := make([]CodingAssignment, len(codingAssignments))
@@ -151,51 +147,117 @@ func oracleUpperASCII(s string) string {
 	return string(b)
 }
 
-func oracleCountVowels(s string) string {
-	count := 0
+// oracleBalanced decides bracket matching with an explicit stack; any close that
+// does not match the most recent open (or a leftover open at end) is unbalanced.
+func oracleBalanced(s string) string {
+	pair := map[rune]rune{')': '(', ']': '[', '}': '{'}
+	var stack []rune
 	for _, c := range s {
 		switch c {
-		case 'a', 'e', 'i', 'o', 'u', 'A', 'E', 'I', 'O', 'U':
-			count++
+		case '(', '[', '{':
+			stack = append(stack, c)
+		case ')', ']', '}':
+			if len(stack) == 0 || stack[len(stack)-1] != pair[c] {
+				return "false"
+			}
+			stack = stack[:len(stack)-1]
 		}
 	}
-	return itoa(count)
-}
-
-func oracleDigitSum(s string) string {
-	sum := 0
-	for _, c := range s {
-		if c >= '0' && c <= '9' {
-			sum += int(c - '0')
-		}
+	if len(stack) == 0 {
+		return "true"
 	}
-	return itoa(sum)
+	return "false"
 }
 
-func oracleDedupConsecutive(s string) string {
-	out := make([]rune, 0, len(s))
-	var prev rune
-	have := false
-	for _, c := range s {
-		if have && c == prev {
-			continue
+// oracleRLDecode expands "<letter><count>" runs. Counts are multi-digit; the
+// input is assumed well-formed (every letter is followed by at least one digit).
+func oracleRLDecode(s string) string {
+	b := []byte(s)
+	out := make([]byte, 0, len(b))
+	i := 0
+	for i < len(b) {
+		ch := b[i]
+		i++
+		n := 0
+		for i < len(b) && b[i] >= '0' && b[i] <= '9' {
+			n = n*10 + int(b[i]-'0')
+			i++
 		}
-		out = append(out, c)
-		prev = c
-		have = true
+		for k := 0; k < n; k++ {
+			out = append(out, ch)
+		}
 	}
 	return string(out)
 }
 
-func oracleSortBytes(s string) string {
-	b := []byte(s)
-	// Insertion sort — deliberately not the obvious sort.Slice call.
-	for i := 1; i < len(b); i++ {
-		for j := i; j > 0 && b[j-1] > b[j]; j-- {
-			b[j-1], b[j] = b[j], b[j-1]
+// oracleEval evaluates the expression via a small recursive-descent parser:
+// expr = term (('+'|'-') term)*, term = factor (('*'|'/') factor)*,
+// factor = number | '(' expr ')'. Go's integer '/' truncates toward zero, which
+// matches the contract; left-associativity falls out of the loops.
+func oracleEval(s string) string {
+	p := &exprParser{src: s}
+	return itoa(p.parseExpr())
+}
+
+type exprParser struct {
+	src string
+	pos int
+}
+
+func (p *exprParser) peek() byte {
+	if p.pos < len(p.src) {
+		return p.src[p.pos]
+	}
+	return 0
+}
+
+func (p *exprParser) parseExpr() int {
+	v := p.parseTerm()
+	for {
+		switch p.peek() {
+		case '+':
+			p.pos++
+			v += p.parseTerm()
+		case '-':
+			p.pos++
+			v -= p.parseTerm()
+		default:
+			return v
 		}
 	}
-	return string(b)
+}
+
+func (p *exprParser) parseTerm() int {
+	v := p.parseFactor()
+	for {
+		switch p.peek() {
+		case '*':
+			p.pos++
+			v *= p.parseFactor()
+		case '/':
+			p.pos++
+			v /= p.parseFactor()
+		default:
+			return v
+		}
+	}
+}
+
+func (p *exprParser) parseFactor() int {
+	if p.peek() == '(' {
+		p.pos++
+		v := p.parseExpr()
+		if p.peek() == ')' {
+			p.pos++
+		}
+		return v
+	}
+	n := 0
+	for c := p.peek(); c >= '0' && c <= '9'; c = p.peek() {
+		n = n*10 + int(c-'0')
+		p.pos++
+	}
+	return n
 }
 
 // itoa avoids pulling strconv into the oracle set for one call site.
@@ -251,31 +313,63 @@ func genASCIIMixedString(r *rand.Rand) string {
 	return string(out)
 }
 
-func genDigitHeavyString(r *rand.Rand) string {
-	n := r.Intn(16)
-	if r.Intn(10) == 0 {
+// genBracketString produces brackets interleaved with filler so both balanced
+// and unbalanced cases occur (the empty and filler-only cases are balanced).
+func genBracketString(r *rand.Rand) string {
+	if r.Intn(8) == 0 {
 		return ""
 	}
-	const pool = "0123456789 abc"
+	brackets := []byte{'(', ')', '[', ']', '{', '}'}
+	const filler = "ab 12"
+	n := r.Intn(14) + 1
 	out := make([]byte, 0, n)
 	for i := 0; i < n; i++ {
-		out = append(out, pool[r.Intn(len(pool))])
+		if r.Intn(3) == 0 {
+			out = append(out, filler[r.Intn(len(filler))])
+		} else {
+			out = append(out, brackets[r.Intn(len(brackets))])
+		}
 	}
 	return string(out)
 }
 
-func genRepeatyString(r *rand.Rand) string {
-	// Produces runs of repeated runes so consecutive-dedup edges are exercised.
+// genRLEncoded builds well-formed run-length input (letter + count 1..15), so
+// multi-digit counts and the empty case are exercised.
+func genRLEncoded(r *rand.Rand) string {
 	if r.Intn(10) == 0 {
 		return ""
 	}
-	pool := []rune{'a', 'b', 'c', '世', '🙂'}
-	out := make([]rune, 0, 16)
-	for i := 0; i < r.Intn(6)+1; i++ {
-		c := pool[r.Intn(len(pool))]
-		for j := 0; j < r.Intn(3)+1; j++ {
-			out = append(out, c)
-		}
+	runs := r.Intn(5) + 1
+	out := make([]byte, 0, runs*3)
+	for i := 0; i < runs; i++ {
+		out = append(out, byte('a'+r.Intn(6)))
+		out = append(out, []byte(itoa(r.Intn(15)+1))...)
 	}
 	return string(out)
+}
+
+// genArithExpr builds a well-formed, space-free arithmetic expression with
+// bounded depth. Every '/' divisor is a nonzero literal (1..9), so the
+// expression is guaranteed never to divide by zero.
+func genArithExpr(r *rand.Rand) string {
+	var build func(depth int) string
+	build = func(depth int) string {
+		if depth <= 0 || r.Intn(3) == 0 {
+			return itoa(r.Intn(50))
+		}
+		op := []byte{'+', '-', '*', '/'}[r.Intn(4)]
+		left := build(depth - 1)
+		var right string
+		if op == '/' {
+			right = itoa(r.Intn(9) + 1) // 1..9, never zero
+		} else {
+			right = build(depth - 1)
+		}
+		expr := left + string(op) + right
+		if r.Intn(2) == 0 {
+			expr = "(" + expr + ")"
+		}
+		return expr
+	}
+	return build(r.Intn(3) + 1)
 }

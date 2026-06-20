@@ -123,18 +123,18 @@ func TestScoreCoding_ArtifactBearingPromptPrefersRunnableArtifact(t *testing.T) 
 }
 
 func TestScoreCoding_ArtifactBearingPromptPenalizesBrokenGoSyntax(t *testing.T) {
-	// The Expert CODING row is wired to the dedup_runes assignment (func Dedup).
+	// The Expert CODING row is wired to the expr_eval assignment (func Eval).
 	prompt := ResolveExercisePrompt(
-		"Write a Go function `func Dedup(s string) string` that removes consecutive duplicate runes, keeping the first of each run (\"aabbc\" => \"abc\").",
+		"Write a Go function `func Eval(s string) string` that evaluates an integer arithmetic expression of non-negative integers with the binary operators + - * / and parentheses, honoring standard precedence and left-associativity, and returns the result as a decimal string. Division is integer division truncating toward zero; the input has no spaces, is well-formed, and never divides by zero.",
 		IntentCoding,
 		ComplexityExpert,
 	)
-	if prompt.ScoringContract.CodingAssignmentID != "dedup_runes" {
-		t.Fatalf("expected Expert CODING row wired to dedup_runes, got %+v", prompt.ScoringContract)
+	if prompt.ScoringContract.CodingAssignmentID != "expr_eval" {
+		t.Fatalf("expected Expert CODING row wired to expr_eval, got %+v", prompt.ScoringContract)
 	}
 
-	broken := "```go\nfunc Dedup(s string) string {\n\tout := make([]rune, 0)\n\tfor _, c := range s {\n\t\tout = append(out, c)\n```\nKeep the first of each run."
-	valid := "```go\nfunc Dedup(s string) string {\n\tout := make([]rune, 0, len(s))\n\tvar prev rune\n\thave := false\n\tfor _, c := range s {\n\t\tif have && c == prev {\n\t\t\tcontinue\n\t\t}\n\t\tout = append(out, c)\n\t\tprev = c\n\t\thave = true\n\t}\n\treturn string(out)\n}\n```\nKeep the first of each run."
+	broken := "```go\nfunc Eval(s string) string {\n\tn := 0\n\tfor i := 0; i < len(s); i++ {\n\t\tn = n*10\n```\nParse the expression."
+	valid := "```go\nfunc Eval(s string) string {\n\tpos := 0\n\tvar expr, term, factor func() int\n\tfactor = func() int {\n\t\tif pos < len(s) && s[pos] == '(' {\n\t\t\tpos++\n\t\t\tv := expr()\n\t\t\tif pos < len(s) && s[pos] == ')' {\n\t\t\t\tpos++\n\t\t\t}\n\t\t\treturn v\n\t\t}\n\t\tn := 0\n\t\tfor pos < len(s) && s[pos] >= '0' && s[pos] <= '9' {\n\t\t\tn = n*10 + int(s[pos]-'0')\n\t\t\tpos++\n\t\t}\n\t\treturn n\n\t}\n\tterm = func() int {\n\t\tv := factor()\n\t\tfor pos < len(s) && (s[pos] == '*' || s[pos] == '/') {\n\t\t\top := s[pos]\n\t\t\tpos++\n\t\t\tr := factor()\n\t\t\tif op == '*' {\n\t\t\t\tv *= r\n\t\t\t} else {\n\t\t\t\tv /= r\n\t\t\t}\n\t\t}\n\t\treturn v\n\t}\n\texpr = func() int {\n\t\tv := term()\n\t\tfor pos < len(s) && (s[pos] == '+' || s[pos] == '-') {\n\t\t\top := s[pos]\n\t\t\tpos++\n\t\t\tr := term()\n\t\t\tif op == '+' {\n\t\t\t\tv += r\n\t\t\t} else {\n\t\t\t\tv -= r\n\t\t\t}\n\t\t}\n\t\treturn v\n\t}\n\tv := expr()\n\tif v == 0 {\n\t\treturn \"0\"\n\t}\n\tneg := v < 0\n\tif neg {\n\t\tv = -v\n\t}\n\tvar d []byte\n\tfor v > 0 {\n\t\td = append([]byte{byte('0' + v%10)}, d...)\n\t\tv /= 10\n\t}\n\tres := string(d)\n\tif neg {\n\t\tres = \"-\" + res\n\t}\n\treturn res\n}\n```\nRecursive-descent with precedence."
 
 	brokenScore := ScoreExerciseResponse(prompt, broken)
 	validScore := ScoreExerciseResponse(prompt, valid)
@@ -217,15 +217,15 @@ func TestScoreCodingResponseWithEvidenceRecordsRunnableGoArtifactProof(t *testin
 }
 
 func TestScoreCodingResponseWithEvidenceRecordsBrokenArtifactProof(t *testing.T) {
-	// The Expert CODING row (dedup_runes) with a non-compiling artifact: the
+	// The Expert CODING row (expr_eval) with a non-compiling artifact: the
 	// execution-grounded compile gate must collapse the score and record the
 	// failed compile axis.
 	prompt := ResolveExercisePrompt(
-		"Write a Go function `func Dedup(s string) string` that removes consecutive duplicate runes, keeping the first of each run (\"aabbc\" => \"abc\").",
+		"Write a Go function `func Eval(s string) string` that evaluates an integer arithmetic expression of non-negative integers with the binary operators + - * / and parentheses, honoring standard precedence and left-associativity, and returns the result as a decimal string. Division is integer division truncating toward zero; the input has no spaces, is well-formed, and never divides by zero.",
 		IntentCoding,
 		ComplexityExpert,
 	)
-	broken := "```go\nfunc Dedup(s string) string {\n\tout := make([]rune, 0)\n\tfor _, c := range s {\n\t\tout = append(out, c)\n```\nKeep the first of each run."
+	broken := "```go\nfunc Eval(s string) string {\n\tn := 0\n\tfor i := 0; i < len(s); i++ {\n\t\tn = n*10\n```\nParse the expression."
 
 	score, evidence := ScoreExerciseResponseWithEvidence(prompt, broken)
 	if evidence == nil {

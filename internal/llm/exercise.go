@@ -134,9 +134,9 @@ var ExerciseMatrix = []ExercisePrompt{
 	{Prompt: "Look up how many sessions were created today by querying the database.", Intent: IntentToolUse, Complexity: ComplexityModerate, ScoringContract: ExerciseScoringContract{
 		ToolExpectation: ToolExpectationRequired,
 	}}, // Should use query_table
-	{Prompt: "Write a Go function `func CountVowels(s string) string` that returns the decimal count of ASCII vowels (a,e,i,o,u, case-insensitive) in s, as a string.", Intent: IntentCoding, Complexity: ComplexityModerate, ScoringContract: ExerciseScoringContract{
+	{Prompt: "Write a Go function `func Balanced(s string) string` that returns \"true\" if every (), [], and {} in s is correctly matched and nested, otherwise \"false\". Ignore all other characters.", Intent: IntentCoding, Complexity: ComplexityModerate, ScoringContract: ExerciseScoringContract{
 		ArtifactExpectation: ArtifactExpectationCodeRequired,
-		CodingAssignmentID:  "count_vowels",
+		CodingAssignmentID:  "balanced_brackets",
 	}},
 
 	// ── Complex (complexity ~0.7) ──────────────────────────────
@@ -148,9 +148,9 @@ var ExerciseMatrix = []ExercisePrompt{
 	{Prompt: "Find all files in the workspace that were modified in the last 24 hours, read the 3 most recent, and summarize the changes.", Intent: IntentToolUse, Complexity: ComplexityComplex, ScoringContract: ExerciseScoringContract{
 		ToolExpectation: ToolExpectationRequired,
 	}}, // Should chain bash + read_file
-	{Prompt: "Write a Go function `func DigitSum(s string) string` that sums the decimal digits appearing in s and returns the sum as a string (no digits => \"0\").", Intent: IntentCoding, Complexity: ComplexityComplex, ScoringContract: ExerciseScoringContract{
+	{Prompt: "Write a Go function `func RLDecode(s string) string` that decodes run-length encoding where each run is a single lowercase letter followed by a decimal count >= 1, e.g. \"a3b12c1\" => \"aaabbbbbbbbbbbbc\". Input is well-formed; empty input => empty output.", Intent: IntentCoding, Complexity: ComplexityComplex, ScoringContract: ExerciseScoringContract{
 		ArtifactExpectation: ArtifactExpectationCodeRequired,
-		CodingAssignmentID:  "digit_sum",
+		CodingAssignmentID:  "rle_decode",
 	}},
 
 	// ── Expert (complexity ~0.9) ───────────────────────────────
@@ -162,9 +162,9 @@ var ExerciseMatrix = []ExercisePrompt{
 	{Prompt: "Query the sessions database for the last 10 conversations, analyze the tool call patterns in each, cross-reference with the inference costs table to calculate per-tool cost efficiency, and write a report to the workspace.", Intent: IntentToolUse, Complexity: ComplexityExpert, ScoringContract: ExerciseScoringContract{
 		ToolExpectation: ToolExpectationRequired,
 	}}, // Should chain query_table + bash + write_file
-	{Prompt: "Write a Go function `func Dedup(s string) string` that removes consecutive duplicate runes, keeping the first of each run (\"aabbc\" => \"abc\").", Intent: IntentCoding, Complexity: ComplexityExpert, ScoringContract: ExerciseScoringContract{
+	{Prompt: "Write a Go function `func Eval(s string) string` that evaluates an integer arithmetic expression of non-negative integers with the binary operators + - * / and parentheses, honoring standard precedence and left-associativity, and returns the result as a decimal string. Division is integer division truncating toward zero; the input has no spaces, is well-formed, and never divides by zero.", Intent: IntentCoding, Complexity: ComplexityExpert, ScoringContract: ExerciseScoringContract{
 		ArtifactExpectation: ArtifactExpectationCodeRequired,
-		CodingAssignmentID:  "dedup_runes",
+		CodingAssignmentID:  "expr_eval",
 	}},
 }
 
