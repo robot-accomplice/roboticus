@@ -7467,7 +7467,8 @@
         Promise.resolve((self._servicesSnapshot && self._servicesSnapshot.tax_payouts) || { tax_tasks: [] })
       ]).then(function(arr) {
         var bal = arr[0], addr = arr[1], txs = (arr[2].transactions || []), swaps = (arr[3].swap_tasks || []), taxTasks = (arr[4].tax_tasks || []);
-        var addrStr = (addr.address != null && addr.address !== '') ? addr.address : (addr.note || '\u2014');
+        var hasAddress = (addr.address != null && String(addr.address).trim() !== '');
+        var addrStr = hasAddress ? addr.address : (addr.note || '');
         var network = bal.network || addr.network || 'Unknown';
         var chainId = addr.chain_id || bal.chain_id || 1;
         var tokens = bal.tokens || [];
@@ -7495,8 +7496,12 @@
         }).join('');
 
         // Network & address card
-        var networkBadge = '<span class="badge success" style="font-size:0.625rem;vertical-align:middle">' + esc(network) + '</span>';
-        var addrSection = '<div class="card" style="margin-bottom:1rem"><div class="card-title">Wallet ' + networkBadge + '</div><div style="font-size:0.6875rem;color:var(--muted);margin-bottom:0.5rem">Chain ID: ' + chainId + '</div><div class="card-mono" style="word-break:break-all" id="wallet-addr">' + esc(addrStr) + '</div><div style="display:flex;gap:0.5rem;margin-top:8px"><button class="btn secondary" id="copy-address" style="font-size:0.75rem;padding:0.3rem 0.75rem">Copy</button></div><p style="font-size:0.6875rem;color:var(--muted);margin-top:0.5rem">Chain, RPC, and USDC settings are editable in Settings (restart required to apply). The address is derived from the imported wallet key.</p></div>';
+        var networkKnown = network && String(network).toLowerCase() !== 'unknown';
+        var networkBadge = '<span style="font-size:0.625rem;vertical-align:middle">' + statusBadgeHTML(networkKnown ? 'success' : 'neutral', network) + '</span>';
+        var addrBody = hasAddress
+          ? '<div class="card-mono" style="word-break:break-all" id="wallet-addr">' + esc(addrStr) + '</div><div style="display:flex;gap:0.5rem;margin-top:8px"><button class="btn secondary" id="copy-address" style="font-size:0.75rem;padding:0.3rem 0.75rem">Copy</button></div>'
+          : emptyState('No wallet configured');
+        var addrSection = '<div class="card" style="margin-bottom:1rem"><div class="card-title">Wallet ' + networkBadge + '</div><div style="font-size:0.6875rem;color:var(--muted);margin-bottom:0.5rem">Chain ID: ' + chainId + '</div>' + addrBody + '<p style="font-size:0.6875rem;color:var(--muted);margin-top:0.5rem">Chain, RPC, and USDC settings are editable in Settings (restart required to apply). The address is derived from the imported wallet key.</p></div>';
 
         // Token balances card
         var tokenRows = '';
@@ -7511,7 +7516,7 @@
               var explorerUrl = self._explorerUrl(chainId, t.contract);
               contractLink = ' <a href="' + explorerUrl + '" target="_blank" rel="noopener" style="font-size:0.5625rem;color:var(--accent);text-decoration:none" title="' + esc(t.contract) + '">\u2197</a>';
             }
-            var dimClass = bal === 0 ? ' style="opacity:0.4"' : '';
+            var dimClass = bal === 0 ? ' style="color:var(--muted)"' : '';
             tokenRows += '<div class="settings-row"' + dimClass + '><div style="display:flex;align-items:center;gap:0.5rem;min-width:120px"><span style="font-size:1.1rem;width:1.5rem;text-align:center">' + icon + '</span><div><div style="font-weight:600;font-size:0.8125rem">' + esc(t.symbol) + nativeBadge + contractLink + '</div><div style="font-size:0.625rem;color:var(--muted)">' + esc(t.name) + '</div></div></div><div style="text-align:right;font-family:var(--font-mono);font-size:0.875rem;font-weight:500">' + esc(formatted) + '</div></div>';
           });
         } else {
@@ -7538,7 +7543,7 @@
         var swapTasksCard = self._renderRevenueSwapTasksCard(swaps);
         var taxTasksCard = self._renderRevenueTaxTasksCard(taxTasks);
 
-        var guidanceBanner = '<div class="card" style="margin-bottom:1rem;background:linear-gradient(135deg,var(--surface) 0%,rgba(96,165,250,0.08) 100%);border-left:3px solid var(--accent)">'
+        var guidanceBanner = '<div class="card" style="margin-bottom:1rem;background:linear-gradient(135deg,var(--surface) 0%,var(--accent-dim) 100%);border-left:3px solid var(--accent)">'
             + '<div style="font-weight:600;margin-bottom:0.5rem">Wallet Overview</div>'
             + '<div style="font-size:0.8125rem;color:var(--muted);line-height:1.5">'
             + 'This page shows your agent\'s treasury balance and transaction history. '
@@ -11580,7 +11585,11 @@
     }
     if (e.target.closest('#copy-address')) {
       var pre = document.getElementById('wallet-addr');
-      if (pre && pre.textContent) navigator.clipboard.writeText(pre.textContent).then(function() { toast('Address copied'); });
+      var addrVal = pre ? (pre.textContent || '').trim() : '';
+      // Refuse placeholder/empty values so we never copy "—" with a false success toast.
+      if (addrVal && addrVal !== '—') {
+        navigator.clipboard.writeText(addrVal).then(function() { toast('Address copied'); });
+      }
       return;
     }
     if (e.target.closest('[data-wallet-revenue-toggle]')) { App._walletRevenueExpanded = !App._walletRevenueExpanded; App.navigate('wallet'); return; }
