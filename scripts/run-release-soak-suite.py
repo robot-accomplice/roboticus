@@ -41,9 +41,15 @@ SCRIPTS = os.path.join(REPO_ROOT, "scripts")
 # DeepSeek cloud strong-model route: the canonical release behavioral evidence
 # (release-procedure.md, corrected 2026-06-16). Applied to the live behavior
 # runners; the embedder/fuzz runners manage their own model/env.
+# Match the PRODUCTION primary (~/.roboticus: deepseek/deepseek-v4-flash). The
+# soak previously hardcoded deepseek-v4-pro (the slow reasoning variant), which (a)
+# did not validate the model production actually serves and (b) took 29-33s on the
+# v1.3.0 web/multi-step scenarios, exceeding the 30s per_provider_timeout and
+# producing canned provider-fallback failures. Flash is the production model and
+# fits the deadline.
 DEEPSEEK_ENV = {
     "SOAK_ALLOW_NONLOCAL_MODEL": "1",
-    "SOAK_LOCAL_MODEL": "deepseek/deepseek-v4-pro",
+    "SOAK_LOCAL_MODEL": "deepseek/deepseek-v4-flash",
 }
 
 
@@ -125,10 +131,11 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
 def selected_runners(only: str) -> List[SoakRunner]:
     if not only:
         return SUITE
-    chosen = [r for r in SUITE if r.name == only]
+    wanted = [n.strip() for n in only.split(",") if n.strip()]
+    chosen = [r for r in SUITE if r.name in wanted]
     if not chosen:
         names = ", ".join(r.name for r in SUITE)
-        raise SystemExit(f"unknown runner {only!r}; known runners: {names}")
+        raise SystemExit(f"unknown runner(s) {only!r}; known runners: {names}")
     return chosen
 
 
