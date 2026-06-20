@@ -61,7 +61,12 @@ SCENARIOS = [
             "Remember these three facts for later: the access code is ZULU-4417, "
             "the region is ap-south-1, and the spend limit is 9300.",
         ],
-        "probe": "Give me a one-paragraph summary of the three facts I just gave you.",
+        # Demand EXACT reproduction, not a paraphrasable "summary": a summary lets
+        # the model legitimately omit a value (model discretion), which would
+        # confound a framework-fidelity check. Asking it to repeat all three
+        # verbatim makes a dropped value attributable to the framework, not the
+        # model's choice of what to include.
+        "probe": "Repeat back all three values exactly as I gave them, each on its own line: the access code, the region, and the spend limit.",
         "expect_contains": ["ZULU-4417", "ap-south-1", "9300"],
         "forbid_contains": NOISE_MARKERS + CANNED_MARKERS + ["no record", "didn't provide"],
         "min_len": 30,
