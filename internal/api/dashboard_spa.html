@@ -7191,14 +7191,22 @@
     },
     _mcpTestServer: function(name) {
       var btn = document.querySelector('[data-mcp-test="' + name + '"]');
+      var statusEl = document.getElementById('mcp-status-' + name);
       if (btn) { btn.disabled = true; btn.textContent = 'Testing...'; }
+      // Persistent inline result on the row badge (not just a fleeting toast) so the
+      // operator can see exactly what TEST did: reachable + tool count, or why it failed.
+      if (statusEl) { statusEl.className = 'badge muted'; statusEl.textContent = 'testing…'; }
       App._wsControlRequest('mcp.server.test', { name: name }, 30000).then(function(resp) {
         if (resp && resp.ok === false) {
+          if (statusEl) { statusEl.className = 'badge error'; statusEl.textContent = 'unreachable'; }
           toast('MCP test failed: ' + (resp.error || 'not reachable'));
           return;
         }
-        toast('MCP server reachable' + (resp && resp.tool_count != null ? ' (' + resp.tool_count + ' tools)' : ''));
+        var tools = (resp && resp.tool_count != null) ? resp.tool_count : null;
+        if (statusEl) { statusEl.className = 'badge success'; statusEl.textContent = 'reachable' + (tools != null ? ' · ' + tools + ' tools' : ''); }
+        toast('MCP server reachable' + (tools != null ? ' (' + tools + ' tools)' : ''));
       }).catch(function(err) {
+        if (statusEl) { statusEl.className = 'badge error'; statusEl.textContent = 'test failed'; }
         toast(err.message || 'MCP server test failed');
       }).finally(function() {
         if (btn) { btn.disabled = false; btn.textContent = 'Test'; }
