@@ -107,6 +107,7 @@
        Problem + neutral states are solid (not decoration). */
     .status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--success); flex-shrink: 0; animation: statusPulse 2.4s ease-in-out infinite; }
     .status-dot.warning { background: var(--warning); animation: none; }
+    .status-dot.success { background: var(--success); animation: none; }
     .status-dot.error { background: var(--error); animation: none; }
     .status-dot.neutral { background: transparent; border: 1.5px solid var(--outline); animation: none; }
     .status-dot.live { animation: statusPulse 1.6s ease-in-out infinite; }
@@ -1035,14 +1036,9 @@
     .task-lane-ctrls { margin-left: auto; display: inline-flex; gap: 0.15rem; }
     .task-lane-ctrl { background: transparent; border: none; color: var(--muted); cursor: pointer; font-size: 0.9rem; line-height: 1; padding: 0 0.3rem; border-radius: 3px; }
     .task-lane-ctrl:hover { color: var(--text); background: rgba(155, 170, 214, 0.12); }
-    .task-colstatus-pending { border-top: 3px solid var(--muted); }
-    .task-colstatus-pending .task-col-name { color: var(--muted); }
-    .task-colstatus-in_progress { border-top: 3px solid var(--warning); }
-    .task-colstatus-in_progress .task-col-name { color: var(--warning); }
-    .task-colstatus-done { border-top: 3px solid var(--success); }
-    .task-colstatus-done .task-col-name { color: var(--success); }
-    .task-colstatus-failed { border-top: 3px solid var(--error); }
-    .task-colstatus-failed .task-col-name { color: var(--error); }
+    /* D3: neutral column headers — column state is shown via the A1 status dot, not a colored bar */
+    .task-colstatus-pending, .task-colstatus-in_progress, .task-colstatus-done, .task-colstatus-failed { border-top: 3px solid var(--border-ghost); }
+    .task-col-head .status-dot { margin-right: 0.4rem; }
     .task-lane-head { font-size: 0.8rem; font-weight: 700; color: var(--text); margin-bottom: 0.5rem; letter-spacing: 0.02em; display: flex; align-items: center; gap: 0.4rem; flex-shrink: 0; }
     .task-lane-count { color: var(--muted); font-weight: 400; }
     .task-lane-cols { display: flex; gap: 0.7rem; overflow-x: auto; padding-bottom: 0.3rem; flex: 1; min-height: 0; }
@@ -1052,16 +1048,14 @@
     .task-col-count { font-size: 0.7rem; color: var(--muted); }
     .task-col-body { padding: 0.5rem; display: flex; flex-direction: column; gap: 0.5rem; overflow-y: auto; min-height: 56px; flex: 1; }
     .task-col-empty { color: var(--border-ghost); text-align: center; padding: 0.9rem 0; font-size: 1rem; user-select: none; }
-    .task-card { background: var(--bg); border: 1px solid var(--border-ghost); border-left: 3px solid var(--muted); border-radius: var(--radius); padding: 0.55rem 0.6rem; }
+    .task-card { background: var(--bg); border: 1px solid var(--border-ghost); border-radius: var(--radius); padding: 0.55rem 0.6rem; }
+    .task-card-title .status-dot { margin-right: 0.4rem; vertical-align: middle; }
+    .task-card-count { font-size: 0.62rem; font-weight: 700; color: var(--accent); background: var(--accent-dim); border-radius: 3px; padding: 1px 5px; margin-left: 0.4rem; vertical-align: middle; }
     .task-card-title { font-size: 0.8rem; color: var(--text); font-weight: 500; line-height: 1.3; }
     .task-card-desc { font-size: 0.72rem; color: var(--muted); margin-top: 0.25rem; line-height: 1.35; }
     .task-card-meta { display: flex; justify-content: space-between; align-items: center; margin-top: 0.45rem; }
-    .task-src-badge { font-size: 0.64rem; text-transform: uppercase; letter-spacing: 0.03em; color: var(--muted); background: rgba(155, 170, 214, 0.12); padding: 0.1rem 0.4rem; border-radius: 999px; }
+    .task-src-badge { font-size: 0.58rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); background: var(--surface-3); padding: 1px 6px; border-radius: 3px; }
     .task-card-time { font-size: 0.66rem; color: var(--muted); }
-    .task-card.task-status-in_progress { border-left-color: var(--warning); }
-    .task-card.task-status-done, .task-card.task-status-completed, .task-card.task-status-finished { border-left-color: var(--success); }
-    .task-card.task-status-failed, .task-card.task-status-error { border-left-color: var(--error); }
-    .task-card.task-status-pending { border-left-color: var(--accent); }
     .task-list-wrap { overflow-x: auto; border: 1px solid var(--border-ghost); border-radius: var(--radius); }
     .task-list-table { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
     .task-list-table th { text-align: left; padding: 0.5rem 0.7rem; color: var(--muted); font-weight: 600; font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.03em; border-bottom: 1px solid var(--border-ghost); }
@@ -5714,11 +5708,17 @@
         + '</div>';
     },
 
-    _taskCard: function(t) {
+    _taskStatusDot: function(status) {
+      var c = this._normTaskCol(status);
+      var cls = c === 'failed' ? 'error' : (c === 'in_progress' ? 'live' : (c === 'done' ? 'success' : 'neutral'));
+      return '<span class="status-dot ' + cls + '"></span>';
+    },
+    _taskCard: function(t, count) {
       var src = this._taskActor(t);
       var desc = t.description ? '<div class="task-card-desc">' + esc(String(t.description).slice(0, 140)) + '</div>' : '';
+      var countBadge = (count && count > 1) ? '<span class="task-card-count" title="' + count + ' identical tasks">' + count + '×</span>' : '';
       return '<div class="task-card task-status-' + esc((t.status || '').toLowerCase()) + '">'
-        + '<div class="task-card-title">' + esc(t.title || '(untitled)') + '</div>'
+        + '<div class="task-card-title">' + this._taskStatusDot(t.status) + esc(t.title || '(untitled)') + countBadge + '</div>'
         + desc
         + '<div class="task-card-meta"><span class="task-src-badge">' + esc(src) + '</span><span class="task-card-time">' + esc(this._taskTimeAgo(t.updated_at)) + '</span></div>'
         + '</div>';
@@ -5774,10 +5774,18 @@
         });
         var cols = columns.map(function(c) {
           var list = byCol[c] || [];
-          var cards = list.length
-            ? list.map(function(t) { return self._taskCard(t); }).join('')
+          // D3: collapse runs of identical auto-generated tasks into one card with an Nx count.
+          var grouped = [], seen = {};
+          list.forEach(function(t) {
+            var key = (t.title || '') + '|' + (t.description || '');
+            if (seen[key] != null) { grouped[seen[key]].count++; }
+            else { seen[key] = grouped.length; grouped.push({ task: t, count: 1 }); }
+          });
+          var cards = grouped.length
+            ? grouped.map(function(g) { return self._taskCard(g.task, g.count); }).join('')
             : '<div class="task-col-empty">—</div>';
-          return '<div class="task-col task-colstatus-' + c + '"><div class="task-col-head"><span class="task-col-name">' + esc(self._taskColLabel(c)) + '</span><span class="task-col-count">' + list.length + '</span></div><div class="task-col-body">' + cards + '</div></div>';
+          var dotCls = c === 'failed' ? 'error' : (c === 'in_progress' ? 'live' : (c === 'done' ? 'success' : 'neutral'));
+          return '<div class="task-col task-colstatus-' + c + '"><div class="task-col-head"><span style="display:inline-flex;align-items:center"><span class="status-dot ' + dotCls + '"></span><span class="task-col-name">' + esc(self._taskColLabel(c)) + '</span></span><span class="task-col-count">' + list.length + '</span></div><div class="task-col-body">' + cards + '</div></div>';
         }).join('');
         var state = (self._tasksLaneState && self._tasksLaneState[lane[0]]) || 'normal';
         var minimized = state === 'minimized';
