@@ -495,7 +495,9 @@
      "(25) Settings -> MCP Servers TEST gives no clear feedback ('no idea what TEST did'); like the integrations TEST (item 9), every TEST must report a clear, meaningful outcome.",
      "(26) Wallet page and Settings -> Treasury should be combined into one place (IA consolidation).",
      "META (operator 2026-06-20): the Settings overhaul (C2) was superficial ('really lazy') — it redid the master-detail shell but not the inner-form rendering. The real work: (a) bring the Settings inner-form fully into the design language, and (b) IA consolidation so Settings sheds Models&Routing->Models, Channels->Integrations, Treasury->Wallet (combined), embedding->Models.",
-     "(27) Layout: the navbar/sidebar header (ROBOTICUS logo block) must be no taller than the content/top header; align their heights (same family as item 21's content-box vs nav-top misalignment)."
+     "(27) Layout: the navbar/sidebar header (ROBOTICUS logo block) must be no taller than the content/top header; align their heights (same family as item 21's content-box vs nav-top misalignment).",
+     "(28) CLI/serve: Ctrl-C during `go run . serve` shows no immediate 'shutting down…' feedback (just ^C then silence) before graceful shutdown completes; print an immediate shutdown indicator on SIGINT. [CLI/runtime, not dashboard.]",
+     "ACTION 2026-06-20: operator requested a FULL design-conformance audit of every screen vs the Design Language spec + the hero mockups (Models/Settings/Observability heros); a fan-out audit is running, findings to be folded in as the design-conformance punch-list."
     ]
    }
   ],
