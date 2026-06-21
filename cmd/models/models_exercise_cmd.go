@@ -137,10 +137,12 @@ scored latency averages. Cloud models skip warm-up.`,
 			return nil
 		}
 
-		// Cross-process duplicate guard: the dashboard UI (and other CLI runs) record
-		// a running baseline_run in the shared DB. Refuse to benchmark a model already
-		// being exercised elsewhere — concurrent runs of the same model interleave
-		// scorecard writes. Skip duplicates and exercise the rest.
+		// Close any orphaned (aborted/crashed) runs first so a stale 'running' row
+		// can't falsely block, then apply the cross-process duplicate guard: the
+		// dashboard UI (and other CLI runs) record a running baseline_run in the shared
+		// DB. Refuse to benchmark a model already being exercised elsewhere — concurrent
+		// runs of the same model interleave scorecard writes. Skip duplicates, run the rest.
+		_, _ = db.CloseOrphanedBenchmarks(cmd.Context(), store, db.DefaultBenchmarkStaleAfter)
 		if running, err := db.RunningBenchmarks(cmd.Context(), store, db.DefaultBenchmarkStaleAfter); err == nil && len(running) > 0 {
 			kept := plans[:0]
 			for _, p := range plans {

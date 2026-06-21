@@ -47,3 +47,51 @@ func TestRunningBenchmarks_CrossProcessDedup(t *testing.T) {
 		t.Error("a stale (crashed) running row (model-c) must be excluded so it doesn't block forever")
 	}
 }
+
+// TestCloseOrphanedBenchmarks_ClosesAbortedRuns pins the close-out corollary of the
+// dedup: a 'running' row left by a crashed/aborted process (older than the staleness
+// window) is finalized as 'canceled' so it stops blocking dedup and polluting history,
+// while a recent in-flight run and an already-finished run are left untouched.
+func TestCloseOrphanedBenchmarks_ClosesAbortedRuns(t *testing.T) {
+	store := testTempStore(t)
+	ctx := context.Background()
+
+	insert := func(runID, status, startedAt string) {
+		t.Helper()
+		if err := InsertBaselineRun(ctx, store, BaselineRunRow{
+			RunID: runID, Initiator: "test", Status: status, ModelCount: 1,
+			Models: []string{"m-" + runID}, Iterations: 1, StartedAt: startedAt,
+		}); err != nil {
+			t.Fatalf("InsertBaselineRun %s: %v", runID, err)
+		}
+	}
+	insert("live", "running", "")                      // recent, in-flight
+	insert("done", "completed", "")                    // finished
+	insert("orphan", "running", "2000-01-01 00:00:00") // aborted long ago
+
+	n, err := CloseOrphanedBenchmarks(ctx, store, DefaultBenchmarkStaleAfter)
+	if err != nil {
+		t.Fatalf("CloseOrphanedBenchmarks: %v", err)
+	}
+	if n != 1 {
+		t.Fatalf("expected exactly 1 orphan closed, got %d", n)
+	}
+
+	status := func(runID string) string {
+		t.Helper()
+		var s string
+		if err := store.QueryRowContext(ctx, `SELECT status FROM baseline_runs WHERE run_id=?`, runID).Scan(&s); err != nil {
+			t.Fatalf("query %s: %v", runID, err)
+		}
+		return s
+	}
+	if got := status("orphan"); got != "canceled" {
+		t.Errorf("aborted/orphaned run must be closed as canceled, got %q", got)
+	}
+	if got := status("live"); got != "running" {
+		t.Errorf("a recent in-flight run must NOT be closed out from under itself, got %q", got)
+	}
+	if got := status("done"); got != "completed" {
+		t.Errorf("a finished run must be untouched, got %q", got)
+	}
+}

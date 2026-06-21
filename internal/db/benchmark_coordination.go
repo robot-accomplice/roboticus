@@ -24,6 +24,31 @@ type RunningBenchmark struct {
 	StartedAt string `json:"started_at"`
 }
 
+// CloseOrphanedBenchmarks finalizes baseline runs left in 'running' by an aborted
+// process (crash, SIGKILL, daemon restart) — those never ran their CompleteBaselineRun
+// cleanup, so without this they linger as a false in-flight run that the cross-process
+// dedup would (until they age out) block on, and they pollute the run history. A
+// 'running' row older than staleAfter is marked 'canceled' with a note. Returns the
+// number closed. Safe to call from any process: it only touches rows older than the
+// staleness window, so a genuinely in-flight run (recent) is never closed out from
+// under itself. (A heartbeat would let this be tighter; staleness is the current bound.)
+func CloseOrphanedBenchmarks(ctx context.Context, store *Store, staleAfter time.Duration) (int64, error) {
+	res, err := store.ExecContext(ctx,
+		`UPDATE baseline_runs
+		    SET status = 'canceled',
+		        finished_at = datetime('now'),
+		        notes = TRIM(COALESCE(notes, '') || ' [auto-closed: aborted/orphaned — process did not finalize]')
+		  WHERE status = 'running'
+		    AND started_at < datetime('now', ?)`,
+		fmt.Sprintf("-%d seconds", int(staleAfter.Seconds())),
+	)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}
+
 // RunningBenchmarks returns, keyed by model, the in-flight (non-stale) baseline run
 // that includes it — shared cross-process state so the UI and CLI can see each
 // other's benchmarks and reject a duplicate. A 'running' row older than staleAfter is
