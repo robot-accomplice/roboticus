@@ -130,6 +130,12 @@ func PresetAPI() Config {
 func PresetBenchmark() Config {
 	cfg := PresetAPI()
 	cfg.ChannelLabel = "benchmark"
+	// Benchmark turns DELIBERATELY repeat the same prompt across models, iterations,
+	// and (with parallel exercise) concurrently — that is the measurement, not a
+	// double-submission. In-flight dedup would reject concurrent same-prompt turns
+	// from different models as "duplicate request" (surfaced by parallel exercise),
+	// so it must be off here.
+	cfg.DedupTracking = false
 	return cfg
 }
 

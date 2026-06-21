@@ -15,6 +15,7 @@ import (
 	"roboticus/internal/modelsampler"
 	"roboticus/internal/modelstate"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -106,6 +107,10 @@ scored latency averages. Cloud models skip warm-up.`,
 			}
 		}
 		assumeQuiesced, _ := cmd.Flags().GetBool("assume-quiesced")
+		cloudParallelism, _ := cmd.Flags().GetInt("cloud-parallelism")
+		if cloudParallelism < 1 {
+			cloudParallelism = 1
+		}
 		if err := confirmBenchmarkQuiescedEnvironment(cmd, assumeQuiesced); err != nil {
 			return err
 		}
@@ -180,24 +185,54 @@ scored latency averages. Cloud models skip warm-up.`,
 			}
 		}()
 
-		var persistErr error
-		report := llm.ExerciseReport{}
+		// Concurrency policy (see --cloud-parallelism): CLOUD models exercise in
+		// parallel — they are remote compute, bounded only so the local scoring/DB
+		// writer isn't swamped; LOCAL models exercise one at a time — they contend
+		// for the same GPU/CPU; a local model MAY overlap with cloud models. So a
+		// slow local leg runs alongside the cloud leg instead of blocking it.
+		var (
+			mu         sync.Mutex // guards persistErr, report.Models, and the progress/scorecard writer
+			persistErr error
+			report     = llm.ExerciseReport{}
+		)
+		// unreachableLocalProviders is touched only by the serialized local lane
+		// (cloud models skip the IsLocal-gated unreachable path), so it needs no lock.
 		unreachableLocalProviders := make(map[string]struct{})
-		for _, plan := range plans {
-			req := llm.ExerciseRequest{
+
+		runCtx, cancelRun := context.WithCancel(cmd.Context())
+		defer cancelRun()
+		var (
+			errOnce  sync.Once
+			firstErr error
+		)
+		recordErr := func(err error) {
+			if err == nil {
+				return
+			}
+			errOnce.Do(func() { firstErr = err; cancelRun() })
+		}
+
+		buildReq := func(plan exerciseModelPlan) llm.ExerciseRequest {
+			return llm.ExerciseRequest{
 				Models:        []string{plan.Model},
 				PromptFilters: plan.PromptFilters,
 				Iterations:    iterations,
 				SendPrompt:    modelbench.PipelinePromptSender(runtime.Pipeline, store, cfg.Agent.Name),
 				SendWarmup:    modelbench.PipelineWarmupSender(runtime.Pipeline, store, cfg.Agent.Name),
 				OnPromptHeader: func(totalPrompts int) {
+					mu.Lock()
+					defer mu.Unlock()
 					renderPromptProgressHeader(totalPrompts)
 				},
 				OnPrompt: func(o llm.PromptOutcome) {
+					mu.Lock()
+					defer mu.Unlock()
 					renderPromptProgress(o)
 					if persistErr != nil {
 						return
 					}
+					// Persist on cmd.Context(), not runCtx: a cancellation must not
+					// drop rows already scored before the abort.
 					if err := appendExerciseRunResult(cmd.Context(), store, runID, o); err != nil {
 						persistErr = err
 					}
@@ -215,17 +250,72 @@ scored latency averages. Cloud models skip warm-up.`,
 				ModelTimeout:              func(m string) time.Duration { return llm.ExerciseModelTimeout(exerciseCfg, m) },
 				UnreachableLocalProviders: unreachableLocalProviders,
 			}
-			partial, err := llm.ExerciseModels(cmd.Context(), req)
+		}
+		runPlan := func(plan exerciseModelPlan) error {
+			partial, err := llm.ExerciseModels(runCtx, buildReq(plan))
 			if err != nil {
-				if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-					runStatus = "canceled"
-				} else {
-					runStatus = "failed"
-				}
-				runNotes = err.Error()
-				return fmt.Errorf("exercise: %w", err)
+				return err
 			}
+			mu.Lock()
 			report.Models = append(report.Models, partial.Models...)
+			mu.Unlock()
+			return nil
+		}
+
+		var localPlans, cloudPlans []exerciseModelPlan
+		for _, plan := range plans {
+			if llm.ExerciseModelIsLocal(exerciseCfg, plan.Model) {
+				localPlans = append(localPlans, plan)
+			} else {
+				cloudPlans = append(cloudPlans, plan)
+			}
+		}
+
+		var wg sync.WaitGroup
+		// Local lane: strictly one at a time.
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for _, plan := range localPlans {
+				if runCtx.Err() != nil {
+					return
+				}
+				if err := runPlan(plan); err != nil {
+					recordErr(err)
+					return
+				}
+			}
+		}()
+		// Cloud lane: up to cloudParallelism concurrently, overlapping the local lane.
+		sem := make(chan struct{}, cloudParallelism)
+		for _, plan := range cloudPlans {
+			wg.Add(1)
+			go func(plan exerciseModelPlan) {
+				defer wg.Done()
+				select {
+				case sem <- struct{}{}:
+				case <-runCtx.Done():
+					return
+				}
+				defer func() { <-sem }()
+				if runCtx.Err() != nil {
+					return
+				}
+				if err := runPlan(plan); err != nil {
+					recordErr(err)
+				}
+			}(plan)
+		}
+		wg.Wait()
+
+		if firstErr != nil {
+			if errors.Is(firstErr, context.Canceled) || errors.Is(firstErr, context.DeadlineExceeded) {
+				runStatus = "canceled"
+			} else {
+				runStatus = "failed"
+			}
+			runNotes = firstErr.Error()
+			return fmt.Errorf("exercise: %w", firstErr)
 		}
 		if persistErr != nil {
 			runStatus = "failed"
