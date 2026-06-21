@@ -1,0 +1,64 @@
+package db
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"time"
+)
+
+// DefaultBenchmarkStaleAfter bounds how long a 'running' baseline_run is treated as
+// genuinely in-flight. There is no heartbeat yet, so a crashed process can leave a
+// 'running' row forever; a row older than this is assumed abandoned and ignored by
+// the cross-process duplicate check. Generous enough for a normal per-model exercise.
+const DefaultBenchmarkStaleAfter = 30 * time.Minute
+
+// RunningBenchmark identifies an in-flight exercise run for a model. Because both
+// the daemon (dashboard UI) and the `models exercise` CLI write baseline_runs, this
+// is visible across processes — the basis for refusing a duplicate concurrent run of
+// the same model (which would interleave scorecard writes).
+type RunningBenchmark struct {
+	Model     string `json:"model"`
+	RunID     string `json:"run_id"`
+	Initiator string `json:"initiator"` // "api" (UI) | "cli" | ...
+	StartedAt string `json:"started_at"`
+}
+
+// RunningBenchmarks returns, keyed by model, the in-flight (non-stale) baseline run
+// that includes it — shared cross-process state so the UI and CLI can see each
+// other's benchmarks and reject a duplicate. A 'running' row older than staleAfter is
+// treated as abandoned (crashed process) and excluded; pass DefaultBenchmarkStaleAfter
+// for the standard window. When two non-stale runs cover the same model, the most
+// recent wins (newest started_at).
+func RunningBenchmarks(ctx context.Context, store *Store, staleAfter time.Duration) (map[string]RunningBenchmark, error) {
+	rows, err := store.QueryContext(ctx,
+		`SELECT run_id, initiator, models_json, started_at
+		   FROM baseline_runs
+		  WHERE status = 'running'
+		    AND started_at >= datetime('now', ?)
+		  ORDER BY started_at ASC`,
+		fmt.Sprintf("-%d seconds", int(staleAfter.Seconds())),
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	out := map[string]RunningBenchmark{}
+	for rows.Next() {
+		var runID, initiator, modelsJSON, startedAt string
+		if err := rows.Scan(&runID, &initiator, &modelsJSON, &startedAt); err != nil {
+			return nil, err
+		}
+		var models []string
+		if err := json.Unmarshal([]byte(modelsJSON), &models); err != nil {
+			continue // a malformed row should not break duplicate detection
+		}
+		for _, m := range models {
+			// ORDER BY started_at ASC means a later (newer) run overwrites here, so
+			// the retained entry is the most recent in-flight run for the model.
+			out[m] = RunningBenchmark{Model: m, RunID: runID, Initiator: initiator, StartedAt: startedAt}
+		}
+	}
+	return out, rows.Err()
+}

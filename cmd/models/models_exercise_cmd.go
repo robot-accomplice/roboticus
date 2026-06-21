@@ -137,6 +137,27 @@ scored latency averages. Cloud models skip warm-up.`,
 			return nil
 		}
 
+		// Cross-process duplicate guard: the dashboard UI (and other CLI runs) record
+		// a running baseline_run in the shared DB. Refuse to benchmark a model already
+		// being exercised elsewhere — concurrent runs of the same model interleave
+		// scorecard writes. Skip duplicates and exercise the rest.
+		if running, err := db.RunningBenchmarks(cmd.Context(), store, db.DefaultBenchmarkStaleAfter); err == nil && len(running) > 0 {
+			kept := plans[:0]
+			for _, p := range plans {
+				if rb, ok := running[p.Model]; ok {
+					fmt.Fprintf(os.Stderr, "  skipping %s: a benchmark is already underway (run %s, started by %s at %s) — let it finish or cancel it first\n", p.Model, rb.RunID, rb.Initiator, rb.StartedAt)
+					continue
+				}
+				kept = append(kept, p)
+			}
+			plans = kept
+			models = exercisePlanModels(plans)
+			if len(models) == 0 {
+				fmt.Println("  All requested models are already being benchmarked elsewhere; nothing to do.")
+				return nil
+			}
+		}
+
 		totalPromptRows := exercisePlanPromptRows(plans)
 		totalScoredCalls := totalPromptRows * iterations
 		printExercisePlanSummary(os.Stdout, exercisePlanSummary{

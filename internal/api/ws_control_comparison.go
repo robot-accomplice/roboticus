@@ -3,12 +3,14 @@ package api
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/api/routes"
+	"roboticus/internal/db"
 )
 
 // handleComparisonRunExerciseControl starts a background exercise of one model
@@ -27,6 +29,15 @@ func handleComparisonRunExerciseControl(deps WSHandlerDeps, cmd ControlCommand) 
 	}
 	if deps.Pipeline == nil || deps.Store == nil {
 		return controlErrorWithRequest("models.comparison.run_exercise.error", "unavailable", "the exercise runner is unavailable", nil, requestID)
+	}
+	// Cross-process duplicate guard: a `models exercise` CLI run (or another daemon)
+	// records a running baseline_run in the shared DB; refuse to start a second
+	// concurrent benchmark of the same model, which would interleave scorecard writes.
+	if running, err := db.RunningBenchmarks(context.Background(), deps.Store, db.DefaultBenchmarkStaleAfter); err == nil {
+		if rb, ok := running[model]; ok {
+			return controlErrorWithRequest("models.comparison.run_exercise.error", "already_running",
+				fmt.Sprintf("a benchmark for %s is already underway (run %s, started by %s at %s) — let it finish or cancel it first", model, rb.RunID, rb.Initiator, rb.StartedAt), nil, requestID)
+		}
 	}
 	if !exerciseRuns.start(model) {
 		return controlErrorWithRequest("models.comparison.run_exercise.error", "already_running", "an exercise for this model is already running", nil, requestID)
