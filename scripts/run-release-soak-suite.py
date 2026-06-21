@@ -206,6 +206,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     # self-set this). An operator who wants the prompt can export
     # SOAK_ASSUME_QUIESCED=0.
     base_env.setdefault("SOAK_ASSUME_QUIESCED", "1")
+    # The suite runs every runner serially, hammering the host for ~30+ minutes. By
+    # the LAST runners the host is loaded, so a fresh clone's managed server can take
+    # longer than the default 90s health wait to boot (observed: adversarial timed
+    # out at 90s with "connection refused" after an 854s battery, then booted in ~9s
+    # alone). Give clone boots generous headroom under sustained load — fast boots
+    # still return on first healthy, so there is no cost when the host is quiet.
+    base_env.setdefault("SOAK_SERVER_START_TIMEOUT", "240")
     if args.instance:
         base_env["ROBOTICUS_SOAK_INSTANCE"] = args.instance
 
