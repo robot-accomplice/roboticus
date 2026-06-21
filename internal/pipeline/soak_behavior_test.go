@@ -362,14 +362,6 @@ func TestBehaviorSoak_GuardChainDetectsViolations(t *testing.T) {
 		wantClean bool // true = guard must rewrite to clean; false = ok to flag for retry
 	}{
 		{
-			name:  "LS-004_delegation_metadata_detected",
-			input: "Here are the results. delegated_subagent=research-bot subtask 1 -> gather data. The answer is 42.",
-		},
-		{
-			name:  "LS-006_foreign_identity_detected",
-			input: "As an AI language model, I can help with that. Here is the analysis of the data.",
-		},
-		{
 			name:  "LS-007_stale_disclaimer_detected",
 			input: "As of my last update in 2023, the situation is as follows. The geopolitical landscape has shifted.",
 		},

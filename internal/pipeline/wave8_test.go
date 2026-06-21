@@ -101,11 +101,10 @@ func TestRetryDirectives(t *testing.T) {
 func TestRetryWithGuardsResume(t *testing.T) {
 	chain := NewGuardChain(
 		&EmptyResponseGuard{},
-		NewRepetitionGuard(),
 	)
 	result := retryWithGuardsResume(chain, "hello world", nil, 1)
 	if !result.RetryRequested {
-		// Should pass since "hello world" is fine for RepetitionGuard.
+		// Should pass since "hello world" is fine for the empty-response guard.
 		_ = result // SA9003: intentionally empty — documenting expected non-retry
 	}
 	if len(result.Violations) > 0 {
@@ -139,101 +138,6 @@ func TestActionVerificationGuard_NoFinancialTools(t *testing.T) {
 	result := g.CheckWithContext("I transferred $100.", ctx)
 	if !result.Passed {
 		t.Error("should pass when no financial tools were called (that's FinancialActionTruthGuard's job)")
-	}
-}
-
-// --- #77 LiteraryQuoteRetryGuard Tests ---
-
-func TestLiteraryQuoteRetryGuard(t *testing.T) {
-	g := &LiteraryQuoteRetryGuard{}
-
-	tests := []struct {
-		content string
-		pass    bool
-	}{
-		{"Here's the information you asked for.", true},
-		{"As the poet wrote, the world is beautiful.", false},
-		{"To quote Shakespeare, all that glitters is not gold.", false},
-		{"The answer is 42.", true},
-	}
-	for _, tt := range tests {
-		result := g.Check(tt.content)
-		if result.Passed != tt.pass {
-			t.Errorf("Check(%q) passed=%v, want %v", tt.content[:30], result.Passed, tt.pass)
-		}
-	}
-}
-
-// --- #78 PerspectiveGuard Tests ---
-
-func TestPerspectiveGuard(t *testing.T) {
-	g := &PerspectiveGuard{}
-
-	// Should fail on multiple "you [verb]" patterns outside RP.
-	ctx := &GuardContext{Intents: []string{"question"}}
-	result := g.CheckWithContext("You walk into the room and you see a light.", ctx)
-	if result.Passed {
-		t.Error("should fail on first-person narration of user actions")
-	}
-
-	// Should pass in role-play context.
-	rpCtx := &GuardContext{Intents: []string{"role_play"}}
-	result2 := g.CheckWithContext("You walk into the room and you see a light.", rpCtx)
-	if !result2.Passed {
-		t.Error("should pass in role_play context")
-	}
-
-	// Should pass for single occurrence.
-	result3 := g.CheckWithContext("You see the results in the table below.", ctx)
-	if !result3.Passed {
-		t.Error("single 'you see' should pass")
-	}
-}
-
-// --- #79 InternalProtocolGuard Tests ---
-
-func TestInternalProtocolGuard(t *testing.T) {
-	// Rust parity: detects delegation metadata, orchestration narrative,
-	// and tool protocol markers — NOT Go-unique bracket markers.
-	g := &InternalProtocolGuard{}
-
-	// Delegation metadata (Rust: is_internal_delegation_metadata_line).
-	result := g.Check("Hello delegated_subagent=bot2 world")
-	if result.Passed {
-		t.Error("should strip delegation metadata markers")
-	}
-
-	result2 := g.Check("Normal response text.")
-	if !result2.Passed {
-		t.Error("should pass clean text")
-	}
-
-	// Orchestration narrative (Rust: is_internal_orchestration_narrative_line).
-	result3 := g.Check("decomposition gate decision")
-	if result3.Passed {
-		t.Error("should fail on orchestration narrative")
-	}
-	if !result3.Retry {
-		t.Error("should request retry when content is all metadata")
-	}
-}
-
-// --- #80 NonRepetitionGuard cross-turn Tests ---
-
-func TestFindSelfEchoAcrossHistory(t *testing.T) {
-	history := []string{
-		"Here's what I found:\nSome details.",
-		"Here's what I found:\nDifferent details.",
-		"Something else entirely.",
-	}
-	reason := findSelfEchoAcrossHistory("Here's what I found:\nMore details.", history)
-	if reason == "" {
-		t.Error("should detect template loop with same opening across 3+ turns")
-	}
-
-	reason2 := findSelfEchoAcrossHistory("A unique response.", history)
-	if reason2 != "" {
-		t.Errorf("should not detect echo for unique response, got: %s", reason2)
 	}
 }
 

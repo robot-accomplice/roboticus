@@ -15,34 +15,20 @@ func NewDefaultGuardRegistry() *GuardRegistry {
 	r := NewGuardRegistry()
 
 	// Rust-aligned guards (order matches Rust reference chain).
-	r.Register(&EmptyResponseGuard{})           // 1
-	r.Register(&CodeAuditEvidenceOrderGuard{})  // behavior hardening
-	r.Register(&NamedTopicContinuityGuard{})    // behavior hardening
-	r.Register(&SubagentClaimGuard{})           // 2
-	r.Register(&ExecutionTruthGuard{})          // 3
-	r.Register(&ActionVerificationGuard{})      // 4
-	r.Register(&TaskDeferralGuard{})            // 5
-	r.Register(&ClarificationDeflectionGuard{}) // 6
-	r.Register(&OutputContractGuard{})          // 7
-	r.Register(&ModelIdentityTruthGuard{})      // 8
-	r.Register(&CurrentEventsTruthGuard{})      // 9
-	r.Register(&LiteraryQuoteRetryGuard{})      // 10
-	r.Register(&PersonalityIntegrityGuard{})    // 11
-	r.Register(&NonRepetitionGuardV2{})         // 13
-	r.Register(&LowValueParrotingGuard{})       // 14
-	r.Register(&PerspectiveGuard{})             // 15
-	r.Register(&DeclaredActionGuard{})          // 16
-	r.Register(&UserEchoGuard{})                // 17
-	r.Register(&InternalProtocolGuard{})        // 18
+	r.Register(&EmptyResponseGuard{})          // 1
+	r.Register(&CodeAuditEvidenceOrderGuard{}) // behavior hardening
+	r.Register(&NamedTopicContinuityGuard{})   // behavior hardening
+	r.Register(&SubagentClaimGuard{})          // 2
+	r.Register(&ExecutionTruthGuard{})         // 3
+	r.Register(&ActionVerificationGuard{})     // 4
+	r.Register(&TaskDeferralGuard{})           // 5
+	r.Register(&OutputContractGuard{})         // 7
+	r.Register(&ModelIdentityTruthGuard{})     // 8
+	r.Register(&CurrentEventsTruthGuard{})     // 9
 
 	// Go-only guards (additive, appended after Rust-aligned set).
-	r.Register(&PlaceholderContentGuard{})
-	r.Register(NewContentClassificationGuard())
-	r.Register(NewRepetitionGuard())
 	r.Register(NewSystemPromptLeakGuard())
-	r.Register(NewInternalMarkerGuard())
 	r.Register(&ExecutionBlockGuard{})
-	r.Register(&DelegationMetadataGuard{})
 	r.Register(&FilesystemDenialGuard{})
 	r.Register(&ConfigProtectionGuard{})
 	r.Register(&FinancialActionTruthGuard{}) // Financial fabrication detection
@@ -69,26 +55,20 @@ func (r *GuardRegistry) Chain(preset GuardSetPreset) *GuardChain {
 	switch preset {
 	case GuardSetFull:
 		return r.chainFromNames(
-			// Rust-aligned order (1–17).
+			// Grounded correctness/truth verification only. Reactive style/voice and
+			// infra-jargon shaping guards were removed; a guard earns reinstatement
+			// only by proof that shaping is inadequate and its absence does real harm.
 			"empty_response", "code_audit_evidence_order", "named_topic_continuity", "subagent_claim", "execution_truth",
-			"action_verification", "task_deferral", "clarification_deflection", "output_contract",
-			"model_identity_truth", "current_events_truth", "literary_quote_retry",
-			"personality_integrity", "non_repetition_v2",
-			"low_value_parroting", "perspective", "declared_action",
-			"user_echo", "internal_protocol",
-			// Go-only guards (additive).
-			"placeholder_content", "content_classification", "repetition", "system_prompt_leak",
-			"internal_marker", "execution_block", "delegation_metadata",
+			"action_verification", "task_deferral", "output_contract",
+			"model_identity_truth", "current_events_truth",
+			"system_prompt_leak", "execution_block",
 			"filesystem_denial", "config_protection", "financial_action_truth",
-			// Floor/backstop, last: convert a tool-required turn that produced no
-			// tool evidence and no runtime-grounded blocker into an honest blocker.
 			"weak_model_floor",
 		)
 	case GuardSetStream:
 		// Rust streaming chain plus output-contract finalization parity.
 		return r.chainFromNames(
-			"subagent_claim", "current_events_truth", "personality_integrity",
-			"non_repetition_v2", "clarification_deflection", "output_contract", "internal_protocol",
+			"subagent_claim", "current_events_truth", "output_contract",
 		)
 	case GuardSetNone:
 		return NewGuardChain()

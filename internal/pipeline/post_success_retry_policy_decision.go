@@ -132,20 +132,15 @@ func retryReasonIsCapabilityOrAuthorityFalsehood(result ApplyResult) bool {
 func guardRetryRemainsBlockingAfterProgress(name string) bool {
 	switch strings.TrimSpace(strings.SplitN(name, ":", 2)[0]) {
 	case "empty_response",
-		"internal_protocol",
 		"named_topic_continuity",
 		"subagent_claim",
 		"execution_truth",
 		"action_verification",
 		"task_deferral",
-		"clarification_deflection",
 		"output_contract",
 		"model_identity_truth",
 		"current_events_truth",
-		"declared_action",
-		"placeholder_content",
 		"execution_block",
-		"delegation_metadata",
 		"filesystem_denial",
 		"config_protection",
 		"financial_action_truth":
@@ -159,7 +154,6 @@ func guardExhaustionMustFailClosed(violations []string) bool {
 	for _, violation := range violations {
 		switch strings.TrimSpace(strings.SplitN(violation, ":", 2)[0]) {
 		case "named_topic_continuity",
-			"internal_protocol",
 			"execution_truth",
 			"filesystem_denial",
 			"task_deferral",

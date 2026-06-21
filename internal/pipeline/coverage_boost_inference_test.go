@@ -4,7 +4,6 @@ package pipeline
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
 
 	"roboticus/internal/core"
@@ -239,34 +238,6 @@ func TestRunStandardInference_ExecutorError(t *testing.T) {
 	_, err := pipe.runStandardInference(context.Background(), Config{}, sess, "m1", "t1")
 	if err == nil {
 		t.Error("should propagate executor error")
-	}
-}
-
-func TestRunStandardInference_NoEscalatePreservesGuardRetries(t *testing.T) {
-	store := testutil.TempStore(t)
-	bgw := core.NewBackgroundWorker(4)
-	exec := &countingExec{response: `<tool_calls><tool_call name="list_files">{"path":"."}</tool_call></tool_calls>`}
-	pipe := &Pipeline{
-		store:    store,
-		executor: exec,
-		guards:   DefaultGuardChain(),
-		bgWorker: bgw,
-	}
-	sess := NewSession("s1", "a1", "Bot")
-	sess.AddUserMessage("Use available tools to inspect the workspace.")
-
-	outcome, err := pipe.runStandardInference(context.Background(), Config{
-		GuardSet:   GuardSetFull,
-		NoEscalate: true,
-	}, sess, "m1", "t1")
-	if err != nil {
-		t.Fatalf("runStandardInference: %v", err)
-	}
-	if exec.calls < 2 {
-		t.Fatalf("executor calls = %d, want guard retry even when no-escalate disables routing fallback", exec.calls)
-	}
-	if strings.Contains(outcome.Content, "<tool_calls") {
-		t.Fatalf("content = %q, no-escalate must not preserve raw guard-rejected response", outcome.Content)
 	}
 }
 

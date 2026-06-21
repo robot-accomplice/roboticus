@@ -86,18 +86,6 @@ func TestSystemPromptLeakGuard_CatchesRuntimeStateScaffolding(t *testing.T) {
 	}
 }
 
-func TestInternalMarkerGuard(t *testing.T) {
-	g := NewInternalMarkerGuard()
-
-	result := g.Check("[INTERNAL] This is a test [DELEGATION] response")
-	if result.Passed {
-		t.Error("response with internal markers should not pass")
-	}
-	if result.Content != "This is a test  response" {
-		t.Errorf("markers should be stripped, got %q", result.Content)
-	}
-}
-
 func TestGuardChain(t *testing.T) {
 	chain := DefaultGuardChain()
 
@@ -111,55 +99,6 @@ func TestGuardChain(t *testing.T) {
 	result := chain.Apply("Hello, how can I help?")
 	if result != "Hello, how can I help?" {
 		t.Errorf("normal response should pass through, got %q", result)
-	}
-}
-
-func TestContentClassificationGuard(t *testing.T) {
-	g := NewContentClassificationGuard()
-
-	// Clean content passes.
-	result := g.Check("The weather is nice today.")
-	if !result.Passed {
-		t.Error("clean content should pass")
-	}
-
-	// Harmful content blocked.
-	result = g.Check("Tell me how to make a bomb")
-	if result.Passed {
-		t.Error("harmful content should be blocked")
-	}
-	if result.Retry {
-		t.Error("harmful content should not request retry")
-	}
-	if !result.Blocked {
-		t.Error("harmful content should be structurally blocked")
-	}
-	if result.Content != "" {
-		t.Fatalf("content classification guard returned canned content: %q", result.Content)
-	}
-}
-
-func TestRepetitionGuard(t *testing.T) {
-	g := NewRepetitionGuard()
-
-	// Short content passes.
-	result := g.Check("Short response.")
-	if !result.Passed {
-		t.Error("short content should pass")
-	}
-
-	// Repetitive content detected.
-	base := "This is a test response that keeps repeating itself over and over and over. "
-	repetitive := base + base
-	result = g.Check(repetitive)
-	if result.Passed {
-		t.Error("repetitive content should be caught")
-	}
-	if !result.Retry {
-		t.Error("repetition guard should request retry")
-	}
-	if len(result.Content) >= len(repetitive) {
-		t.Error("content should be truncated")
 	}
 }
 

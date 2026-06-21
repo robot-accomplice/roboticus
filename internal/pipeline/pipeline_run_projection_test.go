@@ -13,54 +13,6 @@ import (
 	"roboticus/testutil"
 )
 
-func TestPipeline_Run_VerifierRetryCannotFinalizeGuardRejectedProtocolLeak(t *testing.T) {
-	store := testutil.TempStore(t)
-	exec := &sequencedExecutor{responses: []string{
-		"The root cause was a stale cache entry in billing.",
-		`[assistant message]<|tool_call|>[{"name":"ghola","arguments":{"url":"https://example.com"}}]`,
-	}}
-
-	pipe := New(PipelineDeps{
-		Store:    store,
-		Executor: exec,
-		Guards:   DefaultGuardChain(),
-	})
-
-	cfg := PresetAPI()
-	cfg.DecompositionGate = false
-	cfg.DelegatedExecution = false
-	cfg.PostTurnIngest = false
-	cfg.NicknameRefinement = false
-	cfg.TaskOperatingState = "test"
-
-	outcome, err := pipe.Run(context.Background(), cfg, Input{
-		Content: "Explain the root cause and propose a remediation plan",
-		AgentID: "test-agent",
-	})
-	if err != nil {
-		t.Fatalf("run: %v", err)
-	}
-	if exec.calls != 2 {
-		t.Fatalf("expected verifier to trigger exactly one retry, got %d calls", exec.calls)
-	}
-	if strings.Contains(outcome.Content, "tool_call") || strings.Contains(outcome.Content, "<|") {
-		t.Fatalf("guard-rejected verifier retry leaked into final output: %q", outcome.Content)
-	}
-	if !strings.Contains(outcome.Content, "the model kept returning unusable internal output") {
-		t.Fatalf("expected framework-originated blocked outcome, got %q", outcome.Content)
-	}
-
-	var stored string
-	if err := store.QueryRowContext(context.Background(),
-		`SELECT content FROM session_messages WHERE session_id = ? AND role = 'assistant' ORDER BY created_at DESC LIMIT 1`, outcome.SessionID,
-	).Scan(&stored); err != nil {
-		t.Fatalf("query stored assistant message: %v", err)
-	}
-	if strings.Contains(stored, "tool_call") || strings.Contains(stored, "<|") {
-		t.Fatalf("stored assistant message leaked guard-rejected verifier retry: %q", stored)
-	}
-}
-
 func TestPipeline_Run_VerifierRequestsRevisionForUnsupportedSubgoalEvidence(t *testing.T) {
 	store := testutil.TempStore(t)
 	exec := &sequencedExecutor{responses: []string{

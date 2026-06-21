@@ -131,36 +131,6 @@ func TestTokenOverlapRatio_EmptyInputs(t *testing.T) {
 	}
 }
 
-func TestCommonPrefixRatio_EmptyInputs(t *testing.T) {
-	if commonPrefixRatio("", "hello") != 0 {
-		t.Error("empty a should return 0")
-	}
-	if commonPrefixRatio("hello", "") != 0 {
-		t.Error("empty b should return 0")
-	}
-	if commonPrefixRatio("", "") != 0 {
-		t.Error("both empty should return 0")
-	}
-}
-
-// ---------------------------------------------------------------------------
-// guards_truthfulness.go — PersonalityIntegrityGuard.CheckWithContext
-// ---------------------------------------------------------------------------
-
-func TestPersonalityIntegrityGuard_CheckWithContext(t *testing.T) {
-	g := &PersonalityIntegrityGuard{}
-	ctx := &GuardContext{}
-	result := g.CheckWithContext("Normal response about coding", ctx)
-	if !result.Passed {
-		t.Error("normal response should pass")
-	}
-
-	result = g.CheckWithContext("As an AI developed by OpenAI, I can help", ctx)
-	if result.Passed {
-		t.Error("foreign identity should be caught by Check, forwarded by CheckWithContext")
-	}
-}
-
 // ---------------------------------------------------------------------------
 // config.go — ResolveAuthority with claim
 // ---------------------------------------------------------------------------
