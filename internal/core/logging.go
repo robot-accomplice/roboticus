@@ -80,11 +80,11 @@ func AttachLogSink(sink io.Writer) {
 // MultiLevelWriter; the ConsoleWriter reformats it for the terminal/file while the
 // sink (e.g. LogRingBuffer) receives the raw JSON it can parse.
 func rebuildLogger() {
-	var primary io.Writer = logOut
+	primary := logOut
 	if !strings.EqualFold(strings.TrimSpace(logFormat), LogFormatJSON) {
 		primary = zerolog.ConsoleWriter{Out: logOut, TimeFormat: time.RFC3339}
 	}
-	var w io.Writer = primary
+	w := primary
 	if logSink != nil {
 		w = zerolog.MultiLevelWriter(primary, logSink)
 	}

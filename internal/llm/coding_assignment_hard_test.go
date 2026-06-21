@@ -94,7 +94,7 @@ func TestGenArithExpr_NeverDividesByZero(t *testing.T) {
 func TestGenBracketString_ProducesBothOutcomes(t *testing.T) {
 	r := rand.New(rand.NewSource(int64(20260620)))
 	var sawTrue, sawFalse bool
-	for i := 0; i < 1000 && !(sawTrue && sawFalse); i++ {
+	for i := 0; i < 1000 && (!sawTrue || !sawFalse); i++ {
 		switch oracleBalanced(genBracketString(r)) {
 		case "true":
 			sawTrue = true

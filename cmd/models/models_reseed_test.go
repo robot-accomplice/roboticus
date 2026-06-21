@@ -31,7 +31,7 @@ func TestFormatBaselinesLiteral_DeterministicAndPasteable(t *testing.T) {
 	if iDeep < 0 || iPhiCoding < 0 || iPhiTool < 0 {
 		t.Fatalf("expected entries missing:\n%s", out)
 	}
-	if !(iDeep < iPhiCoding && iPhiCoding < iPhiTool) {
+	if iDeep >= iPhiCoding || iPhiCoding >= iPhiTool {
 		t.Fatalf("entries not in deterministic (model, intent) order:\n%s", out)
 	}
 	// Fixed precision (4 dp) so the diff is stable.

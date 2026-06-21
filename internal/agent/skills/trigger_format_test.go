@@ -12,7 +12,9 @@ import (
 func TestValidate_TriggersListShorthand(t *testing.T) {
 	dir := t.TempDir()
 	list := filepath.Join(dir, "list.md")
-	os.WriteFile(list, []byte("---\nname: dice-rolling\ndescription: dice mechanics\ntriggers:\n  - \"roll dice\"\n  - \"advantage\"\n---\nbody"), 0o644)
+	if err := os.WriteFile(list, []byte("---\nname: dice-rolling\ndescription: dice mechanics\ntriggers:\n  - \"roll dice\"\n  - \"advantage\"\n---\nbody"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if err := Validate(list); err != nil {
 		t.Fatalf("list-form triggers should be valid, got: %v", err)
 	}
@@ -25,7 +27,9 @@ func TestValidate_TriggersListShorthand(t *testing.T) {
 	}
 
 	nested := filepath.Join(dir, "nested.md")
-	os.WriteFile(nested, []byte("---\nname: n\ndescription: d\ntriggers:\n  keywords:\n    - foo\n---\nbody"), 0o644)
+	if err := os.WriteFile(nested, []byte("---\nname: n\ndescription: d\ntriggers:\n  keywords:\n    - foo\n---\nbody"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	sk2, err := NewLoader().loadFile(nested)
 	if err != nil {
 		t.Fatalf("nested-form should still load: %v", err)

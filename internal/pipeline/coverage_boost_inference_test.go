@@ -209,17 +209,6 @@ func (s *stubExec) RunLoop(_ context.Context, sess *Session) (string, int, error
 	return s.response, 1, nil
 }
 
-type countingExec struct {
-	response string
-	calls    int
-}
-
-func (c *countingExec) RunLoop(_ context.Context, sess *Session) (string, int, error) {
-	c.calls++
-	sess.AddAssistantMessage(c.response, nil)
-	return c.response, 1, nil
-}
-
 type errorExec struct{}
 
 func (e *errorExec) RunLoop(_ context.Context, _ *Session) (string, int, error) {
