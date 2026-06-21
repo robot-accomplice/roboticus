@@ -74,6 +74,15 @@ SUITE: List[SoakRunner] = [
         env={},
     ),
     SoakRunner(
+        name="local-chat-host",
+        title="Bundled chat host serves generation locally end-to-end (sustained + burst; every turn via bundled-chat, no Ollama/cloud)",
+        argv=["bash", os.path.join(SCRIPTS, "run-local-sidecar-soak.sh")],
+        # Local-only: builds its own binary, isolated instance, no cloud route. The
+        # route verdict (non-local-route=0) is the gate; it coexists with the
+        # Ollama-up embedder runner via SOAK_LOCAL_STRICT_NO_OLLAMA defaulting off.
+        env={},
+    ),
+    SoakRunner(
         name="battery",
         title="Primary live behavior battery (DeepSeek) -- precondition-10 scorecard artifact",
         argv=["python3", os.path.join(SCRIPTS, "run-agent-behavior-soak.py")],

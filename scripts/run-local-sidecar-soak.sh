@@ -46,13 +46,26 @@ fail() { echo ""; echo "LOCAL-SIDECAR SOAK: FAIL — $1" >&2; exit 1; }
 
 echo "Local-sidecar soak: sustained=${SUSTAINED} burst=${BURST}, port ${PORT}"
 
-# ── 0) Precondition: Ollama must be down ─────────────────────────
+# ── 0) Precondition: local-only routing ──────────────────────────
+# The substantive proof is the route verification in step 5 (every turn served by
+# bundled-chat, non-local-route=0): the isolated instance is configured with NO
+# Ollama/cloud provider, so the host's Ollama state cannot change routing. A
+# reachable host Ollama is therefore only a concern for the stricter standalone
+# claim "you can uninstall Ollama entirely" — gated behind SOAK_LOCAL_STRICT_NO_OLLAMA
+# so this soak can also run inside the release suite (where the embedder runner
+# requires Ollama UP). Default: warn, then let the route verdict gate it.
 echo ""
-echo "0) Precondition: Ollama unreachable (local-only)"
+echo "0) Precondition: local-only routing"
+STRICT_NO_OLLAMA="${SOAK_LOCAL_STRICT_NO_OLLAMA:-0}"
 if curl -fsS --max-time 3 "http://localhost:11434/api/tags" >/dev/null 2>&1; then
-  fail "Ollama is reachable on :11434 — this soak proves local-only operation; stop Ollama and re-run."
+  if [ "$STRICT_NO_OLLAMA" = "1" ]; then
+    fail "Ollama is reachable on :11434 and SOAK_LOCAL_STRICT_NO_OLLAMA=1 — stop Ollama and re-run to prove uninstallability."
+  fi
+  echo "  - WARNING: Ollama is reachable on :11434, but the isolated instance has no"
+  echo "    Ollama/cloud route; the step-5 route verdict (non-local-route=0) is the gate."
+else
+  echo "  - Ollama is down ✓"
 fi
-echo "  - Ollama is down ✓"
 
 for p in 11435 11436 "$PORT"; do
   pid="$(lsof -nP -iTCP:"$p" -sTCP:LISTEN 2>/dev/null | awk 'NR>1{print $2}' | head -1)"
