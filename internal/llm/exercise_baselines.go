@@ -38,19 +38,50 @@ type IntentBaseline struct {
 	Quality     float64
 }
 
-// CommonIntentBaselines is intentionally EMPTY (operator decision, 2026-06-19):
-// the per-(model, intent_class) cold-start priors were hand-authored FOLKLORE
-// (F1) — guessed quality numbers and stale/nonexistent models. Surfacing guesses
-// as if they were evidence is worse than having none, so they were purged. The
-// metascore router now cold-starts at the flat 0.5 default and learns from real
-// per-turn observations, and `models recommend` surfaces ONLY models with measured
-// ExerciseScorecard evidence (unmeasured models are honestly shown as having none).
-//
-// To re-seed DIFFERENTIATED priors, run a through-framework benchmark and apply
-// DeriveIntentBaselinesFromScorecard — measured per-(model, intent) averages, never
-// guessed. The seeding machinery (SeedIntentBaselines) is retained and simply seeds
-// nothing while this is empty.
-var CommonIntentBaselines = []IntentBaseline{}
+// CommonIntentBaselines holds MEASURED per-(model, intent_class) cold-start priors,
+// repopulated 2026-06-21 from a through-framework `models exercise` run via
+// `models reseed-baselines`. The hand-authored FOLKLORE priors (guessed numbers,
+// stale/nonexistent models) were purged 2026-06-19 (operator decision) because
+// surfacing guesses as evidence is worse than none; these replace them with real
+// measured averages, never guesses. Only funded/reachable models with non-zero
+// measured quality ship here — failed/unfunded runs (zero-quality) and
+// deployment-specific local provider tags (e.g. ollama) are excluded. The metascore
+// router seeds from these and refines via live per-turn observations; `models
+// recommend` still surfaces measured ExerciseScorecard evidence. Regenerate after a
+// fresh exercise: `roboticus models reseed-baselines` (DeriveIntentBaselinesFromScorecard).
+var CommonIntentBaselines = []IntentBaseline{
+	{Model: "deepseek/deepseek-v4-flash", IntentClass: "CODING", Quality: 0.4100},
+	{Model: "deepseek/deepseek-v4-flash", IntentClass: "CONVERSATION", Quality: 0.8980},
+	{Model: "deepseek/deepseek-v4-flash", IntentClass: "DELEGATION", Quality: 0.8387},
+	{Model: "deepseek/deepseek-v4-flash", IntentClass: "EXECUTION", Quality: 0.8291},
+	{Model: "deepseek/deepseek-v4-flash", IntentClass: "INTROSPECTION", Quality: 0.8250},
+	{Model: "deepseek/deepseek-v4-flash", IntentClass: "MEMORY_RECALL", Quality: 0.8923},
+	{Model: "deepseek/deepseek-v4-flash", IntentClass: "TOOL_USE", Quality: 0.6266},
+	{Model: "deepseek/deepseek-v4-pro", IntentClass: "CODING", Quality: 1.0000},
+	{Model: "deepseek/deepseek-v4-pro", IntentClass: "CONVERSATION", Quality: 0.9550},
+	{Model: "deepseek/deepseek-v4-pro", IntentClass: "EXECUTION", Quality: 0.9550},
+	{Model: "deepseek/deepseek-v4-pro", IntentClass: "INTROSPECTION", Quality: 0.8110},
+	{Model: "deepseek/deepseek-v4-pro", IntentClass: "MEMORY_RECALL", Quality: 0.8830},
+	{Model: "deepseek/deepseek-v4-pro", IntentClass: "TOOL_USE", Quality: 0.8290},
+	{Model: "llama-cpp/phi-4-mini", IntentClass: "CODING", Quality: 0.0333},
+	{Model: "llama-cpp/phi-4-mini", IntentClass: "CONVERSATION", Quality: 0.9298},
+	{Model: "llama-cpp/phi-4-mini", IntentClass: "DELEGATION", Quality: 0.9119},
+	{Model: "llama-cpp/phi-4-mini", IntentClass: "EXECUTION", Quality: 0.8500},
+	{Model: "llama-cpp/phi-4-mini", IntentClass: "INTROSPECTION", Quality: 0.8690},
+	{Model: "llama-cpp/phi-4-mini", IntentClass: "MEMORY_RECALL", Quality: 0.8241},
+	{Model: "llama-cpp/phi-4-mini", IntentClass: "TOOL_USE", Quality: 0.6061},
+	{Model: "openrouter/ai21/jamba-large-1.7", IntentClass: "CONVERSATION", Quality: 0.9325},
+	{Model: "openrouter/ai21/jamba-large-1.7", IntentClass: "DELEGATION", Quality: 0.8350},
+	{Model: "openrouter/ai21/jamba-large-1.7", IntentClass: "EXECUTION", Quality: 0.8350},
+	{Model: "openrouter/ai21/jamba-large-1.7", IntentClass: "MEMORY_RECALL", Quality: 0.9002},
+	{Model: "openrouter/ai21/jamba-large-1.7", IntentClass: "TOOL_USE", Quality: 0.8590},
+	{Model: "openrouter/openai/gpt-4o-mini", IntentClass: "CODING", Quality: 0.9000},
+	{Model: "openrouter/openai/gpt-4o-mini", IntentClass: "CONVERSATION", Quality: 0.9437},
+	{Model: "openrouter/openai/gpt-4o-mini", IntentClass: "DELEGATION", Quality: 0.9550},
+	{Model: "openrouter/openai/gpt-4o-mini", IntentClass: "EXECUTION", Quality: 0.8950},
+	{Model: "openrouter/openai/gpt-4o-mini", IntentClass: "MEMORY_RECALL", Quality: 0.7990},
+	{Model: "openrouter/openai/gpt-4o-mini", IntentClass: "TOOL_USE", Quality: 0.6490},
+}
 
 // CommonModelBaselines provides the legacy 6-axis view for display purposes.
 // Derived from CommonIntentBaselines by averaging intent-class quality scores.

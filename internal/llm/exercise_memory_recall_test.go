@@ -117,18 +117,30 @@ func TestCommonIntentBaselines_AllModelsHaveAllIntents(t *testing.T) {
 	}
 }
 
-// TestLookupBaselineQuality_NoFolkloreUntilMeasured pins the measured-only
-// contract (operator decision, 2026-06-19): the hand-authored folklore priors
-// were purged, so LookupBaselineQuality returns Known=false for any model until
-// real through-framework evidence is derived via DeriveIntentBaselinesFromScorecard.
-// Surfacing a guessed prior as if it were evidence is the failure mode this guards.
-func TestLookupBaselineQuality_NoFolkloreUntilMeasured(t *testing.T) {
-	if len(CommonIntentBaselines) != 0 {
-		t.Fatalf("CommonIntentBaselines must stay empty (folklore purged); got %d entries", len(CommonIntentBaselines))
+// TestBaselines_MeasuredOnly_NoFolkloreNoZeros pins the measured-only contract:
+// CommonIntentBaselines carries ONLY real measured priors (derived from the
+// ExerciseScorecard via reseed-baselines / DeriveIntentBaselinesFromScorecard),
+// never hand-guessed folklore and never zero-quality rows. A 0.0 from a failed or
+// unfunded run is "worse than none" — it tells the router a model is worthless —
+// so it must never ship; a model with no measured evidence (e.g. an unfunded
+// provider) has no prior at all rather than a guessed one. (The priors were purged
+// to empty 2026-06-19 and repopulated from measured evidence 2026-06-21.)
+func TestBaselines_MeasuredOnly_NoFolkloreNoZeros(t *testing.T) {
+	for _, b := range CommonIntentBaselines {
+		if b.Quality <= 0 || b.Quality > 1 {
+			t.Errorf("baseline %s/%s has quality %.4f outside (0,1]; zero/failed rows must not ship", b.Model, b.IntentClass, b.Quality)
+		}
+		if intent := ParseIntentClass(b.IntentClass); !IsValidIntentClass(intent) {
+			t.Errorf("baseline %s has invalid intent class %q", b.Model, b.IntentClass)
+		}
 	}
-	info := LookupBaselineQuality("moonshot/kimi-k2-turbo-preview")
-	if info.Known {
-		t.Errorf("no model should have a baseline prior until measured; got Known=true for kimi-k2")
+	// An unfunded/unmeasured model has no prior (no folklore fallback).
+	if info := LookupBaselineQuality("moonshot/kimi-k2-turbo-preview"); info.Known {
+		t.Errorf("unmeasured model must have no baseline prior; got Known=true for kimi-k2-turbo")
+	}
+	// A measured model DOES surface its prior.
+	if info := LookupBaselineQuality("deepseek/deepseek-v4-flash"); !info.Known {
+		t.Errorf("measured model should have a baseline prior; got Known=false for deepseek-v4-flash")
 	}
 }
 
