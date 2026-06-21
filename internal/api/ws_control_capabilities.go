@@ -141,6 +141,28 @@ func handleLocalChatHostSetControl(ctx context.Context, deps WSHandlerDeps, cmd 
 	}
 }
 
+// handleLocalChatHostDisableControl turns the bundled local chat host OFF from the
+// Models page (preserving the pinned GGUF so re-enabling restores the same model),
+// via the canonical core.DisableLocalChatHost. Effective on restart (the chat host
+// and router are built once at boot), so the response flags restart_required.
+func handleLocalChatHostDisableControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	if deps.Store == nil {
+		return controlErrorWithRequest("local_runtime.disable_model.error", "store_unavailable", "state store unavailable", nil, requestID)
+	}
+	if _, err := core.DisableLocalChatHost(ctx, deps.Store); err != nil {
+		return controlErrorWithRequest("local_runtime.disable_model.error", "disable_failed", err.Error(), nil, requestID)
+	}
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicLocalRuntime)
+	}
+	return ServerMessage{
+		Type:      "local_runtime.disable_model.response",
+		Data:      map[string]any{"request_id": requestID, "restart_required": true},
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
 // handleModelSetOrderControl persists a reordered routing chain (primary + ordered
 // fallbacks) from the Models page via the canonical core.SetModelOrder. Model order
 // is immutable at runtime (the router builds at boot), so the response flags

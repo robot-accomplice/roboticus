@@ -35,14 +35,40 @@ func handleCatalogSearchControl(ctx context.Context, deps WSHandlerDeps, cmd Con
 	}
 }
 
-// handleCatalogInstallControl installs an arbitrary HuggingFace GGUF: it resolves the
-// repo to a SHA-pinned spec (commit revision + LFS content hash, preferring Q4_K_M)
-// and pins it as the local chat host via the canonical core.SetLocalChatHostModel —
-// the same mechanism as the Local-runtime Enable action, just with a resolved
-// arbitrary spec instead of a curated catalog id (the BYO-GGUF path). The bundled
-// sidecar downloads + SHA-verifies it on the next start, so the response flags
-// restart_required. (An arbitrary HF model has no other activation path, so install
-// pins rather than orphaning the download.)
+// handleCatalogFilesControl lists every LFS-backed GGUF file (all quants) in a HF
+// repo with its REAL on-disk size, so the Models page can show all installable
+// entries and compute an accurate hardware-fit from the actual file size rather than
+// guessing from the model name. Read-only; install is a separate control.
+func handleCatalogFilesControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	repo := strings.TrimSpace(stringFromPatch(cmd.Patch, "repo"))
+	if repo == "" {
+		return controlErrorWithRequest("models.catalog.files.error", "missing_repo", "a repo is required", nil, requestID)
+	}
+	files, err := hfcatalog.ListGGUFs(ctx, nil, repo)
+	if err != nil {
+		return controlErrorWithRequest("models.catalog.files.error", "list_failed", err.Error(), nil, requestID)
+	}
+	items := make([]map[string]any, 0, len(files))
+	for _, f := range files {
+		items = append(items, map[string]any{"file": f.File, "quant": f.Quant, "size": f.Size})
+	}
+	return ServerMessage{
+		Type:      "models.catalog.files.response",
+		Data:      map[string]any{"request_id": requestID, "repo": repo, "files": items},
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+// handleCatalogInstallControl installs a HuggingFace GGUF: it resolves the repo (and,
+// if a specific file is given, that exact quant — otherwise it prefers Q4_K_M) to a
+// SHA-pinned spec (commit revision + LFS content hash) and pins it as the local chat
+// host via the canonical core.SetLocalChatHostModel — the same mechanism as the
+// Local-runtime Enable action, just with a resolved arbitrary spec instead of a
+// curated catalog id (the BYO-GGUF path). The bundled sidecar downloads +
+// SHA-verifies it on the next start, so the response flags restart_required. (An
+// arbitrary HF model has no other activation path, so install pins rather than
+// orphaning the download.)
 func handleCatalogInstallControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
 	requestID, _ := cmd.Patch["request_id"].(string)
 	repo := strings.TrimSpace(stringFromPatch(cmd.Patch, "repo"))
@@ -52,7 +78,14 @@ func handleCatalogInstallControl(ctx context.Context, deps WSHandlerDeps, cmd Co
 	if deps.Store == nil {
 		return controlErrorWithRequest("models.catalog.install.error", "store_unavailable", "state store unavailable", nil, requestID)
 	}
-	resolved, err := hfcatalog.Resolve(ctx, nil, repo)
+	file := strings.TrimSpace(stringFromPatch(cmd.Patch, "file"))
+	var resolved hfcatalog.ResolvedGGUF
+	var err error
+	if file != "" {
+		resolved, err = hfcatalog.ResolveFile(ctx, nil, repo, file)
+	} else {
+		resolved, err = hfcatalog.Resolve(ctx, nil, repo)
+	}
 	if err != nil {
 		return controlErrorWithRequest("models.catalog.install.error", "resolve_failed", err.Error(), nil, requestID)
 	}

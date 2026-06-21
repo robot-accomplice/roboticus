@@ -47,12 +47,16 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleProvisionEmbedderControl(ctx, deps, cmd)
 	case controlLocalChatHostSet:
 		return handleLocalChatHostSetControl(ctx, deps, cmd)
+	case controlLocalChatHostDisable:
+		return handleLocalChatHostDisableControl(ctx, deps, cmd)
 	case controlModelSetOrder:
 		return handleModelSetOrderControl(ctx, deps, cmd)
 	case controlComparisonRunExercise:
 		return handleComparisonRunExerciseControl(deps, cmd)
 	case controlCatalogSearch:
 		return handleCatalogSearchControl(ctx, deps, cmd)
+	case controlCatalogFiles:
+		return handleCatalogFilesControl(ctx, deps, cmd)
 	case controlCatalogInstall:
 		return handleCatalogInstallControl(ctx, deps, cmd)
 	case controlDBMaintenance:

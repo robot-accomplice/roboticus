@@ -24,7 +24,26 @@ func SetLocalChatHostModel(ctx context.Context, store DBExecer, gguf GGUFSpecCon
 		return "", fmt.Errorf("load config: %w", err)
 	}
 	cfg.Models.LocalChatHost = LocalChatHostConfig{Enable: true, GGUF: gguf}
+	return writeModelsConfig(ctx, store, cfg)
+}
 
+// DisableLocalChatHost turns the bundled local chat host OFF, preserving all other
+// models configuration (and the pinned GGUF, so re-enabling restores the same
+// model). Mirror of SetLocalChatHostModel for the Models-page disable control; the
+// change takes effect on the next daemon start.
+func DisableLocalChatHost(ctx context.Context, store DBExecer) (string, error) {
+	cfg, err := LoadConfigFromFile(ConfigFilePath())
+	if err != nil {
+		return "", fmt.Errorf("load config: %w", err)
+	}
+	cfg.Models.LocalChatHost.Enable = false
+	return writeModelsConfig(ctx, store, cfg)
+}
+
+// writeModelsConfig marshals the complete [models] table and patches it back,
+// shallow-merge-safe (ApplyConfigPatch overlays top-level keys, so a partial models
+// patch would drop primary/fallbacks). Shared by the enable/disable paths.
+func writeModelsConfig(ctx context.Context, store DBExecer, cfg Config) (string, error) {
 	raw, err := json.Marshal(cfg.Models)
 	if err != nil {
 		return "", fmt.Errorf("marshal models config: %w", err)

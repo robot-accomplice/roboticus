@@ -8144,14 +8144,18 @@
     // per-result hardware fit is ESTIMATED from the params token in the repo name. It is
     // labeled "est." and never presented as a verified size; the real GGUF size + SHA are
     // resolved at install time. Returns null when no params token is present.
-    _catalogParamsB: function(repo) {
-      var m = String(repo || '').match(/(\d+(?:\.\d+)?)\s*[bB](?![a-zA-Z])/);
-      return m ? parseFloat(m[1]) : null;
+    _ggufSizeGb: function(sizeBytes) {
+      var n = Number(sizeBytes) || 0;
+      return n > 0 ? (n / 1e9) : null;
     },
-    // Heuristic min-RAM for a params count at Q4: ~0.7 GB/B weights + ~2 GB overhead.
-    _catalogEstMinRamGb: function(paramsB) {
-      if (paramsB == null) return null;
-      return Math.max(4, Math.ceil(paramsB * 0.7 + 2));
+    // Min-RAM from the REAL GGUF download size (not a guess from the model name):
+    // weights ≈ file size, plus KV-cache + runtime overhead. The ~3.6x factor is
+    // calibrated to the bundled catalog's own size→RAM tiers (0.99GB→4, 4.7GB→16,
+    // 9.0GB→32). Floored at 4 GB.
+    _ggufMinRamGb: function(sizeBytes) {
+      var gb = this._ggufSizeGb(sizeBytes);
+      if (gb == null) return null;
+      return Math.max(4, Math.ceil(gb * 3.6));
     },
     _renderModelsCatalog: function() {
       var self = this;
@@ -8170,7 +8174,7 @@
         + '<input type="text" id="catalog-search-q" placeholder="Search HuggingFace GGUF models" value="' + esc(q) + '" style="flex:1;min-width:200px;max-width:360px;background:var(--surface);border:1px solid var(--border-ghost);border-radius:4px;color:var(--text);padding:0.5rem 0.85rem;font-size:0.84rem">'
         + '<button class="btn" id="catalog-search-btn" style="font-size:0.7rem">' + uiBtnLabel('search', 'Search') + '</button>'
         + fitsBtn + '</div>';
-      var sha = '<div style="font-size:0.74rem;color:var(--muted);margin-top:14px;display:flex;align-items:flex-start;gap:7px"><span style="color:var(--accent)">ℹ</span><span>Every install is SHA256-verified (HF lfs.oid + commit revision) before it joins the bundled runtime, the same provenance pin as the shipped models. The bundled runtime downloads &amp; verifies it on the next restart, then it binds. Fit is estimated from the model name; the exact GGUF size is resolved at install time.</span></div>';
+      var sha = '<div style="font-size:0.74rem;color:var(--muted);margin-top:14px;display:flex;align-items:flex-start;gap:7px"><span style="color:var(--accent)">ℹ</span><span>Every install is SHA256-verified (HF lfs.oid + commit revision) before it joins the bundled runtime, the same provenance pin as the shipped models. The bundled runtime downloads &amp; verifies it on the next restart, then it binds. View a repo&#39;s GGUF files to install any quant; the hardware-fit is computed from the real download size.</span></div>';
       var body;
       if (self._catalogSearching) {
         body = '<div class="card" style="color:var(--muted);display:flex;align-items:center;gap:8px"><span class="mini-spin"></span>Searching HuggingFace…</div>';
@@ -8179,35 +8183,47 @@
       } else if (self._catalogResults.length === 0) {
         body = emptyState('No GGUF models match “' + q + '”.');
       } else {
-        var results = self._catalogResults.map(function(m) {
-          var pB = self._catalogParamsB(m.repo);
-          var minRam = self._catalogEstMinRamGb(pB);
-          var fits = (ramGb != null && minRam != null) ? (minRam <= ramGb) : null;
-          return { repo: m.repo, downloads: m.downloads || 0, likes: m.likes || 0, paramsB: pB, minRam: minRam, fits: fits };
-        });
-        var shown = fitsOnly ? results.filter(function(r) { return r.fits !== false; }) : results;
-        if (shown.length === 0) {
-          body = emptyState('No results fit your hardware (' + hwLabel + '). Turn off the fit filter to see all results.');
-        } else {
-          var cards = shown.map(function(r) {
-            var fitChip;
-            if (r.fits === true) fitChip = statusBadgeHTML('success', '✓ fits · est. ' + r.minRam + ' GB');
-            else if (r.fits === false) fitChip = statusBadgeHTML('warning', 'needs est. ' + r.minRam + ' GB');
-            else fitChip = statusBadgeHTML('neutral', 'size unknown');
-            var dim = (r.fits === false) ? 'opacity:0.6;' : '';
-            var paramsLbl = r.paramsB != null ? (r.paramsB + 'B') : '—';
-            return '<div class="card" style="padding:16px;display:flex;flex-direction:column;' + dim + '">'
-              + '<a href="https://huggingface.co/' + esc(r.repo) + '" target="_blank" rel="noopener" style="font-family:var(--font-mono);font-size:0.74rem;margin-bottom:11px;line-height:1.45;color:var(--accent);text-decoration:none;word-break:break-all">' + esc(r.repo) + '</a>'
-              + '<div style="display:flex;justify-content:space-between;padding:4px 0;font-size:0.76rem;color:var(--muted)"><span>params (est.)</span><b style="font-family:var(--font-mono);font-size:0.72rem;color:var(--text);font-weight:500">' + paramsLbl + '</b></div>'
-              + '<div style="display:flex;justify-content:space-between;padding:4px 0;font-size:0.76rem;color:var(--muted)"><span>downloads</span><b style="font-family:var(--font-mono);font-size:0.72rem;color:var(--text);font-weight:500">' + formatCount(r.downloads) + '</b></div>'
-              + '<div style="display:flex;justify-content:space-between;padding:4px 0;font-size:0.76rem;color:var(--muted)"><span>likes</span><b style="font-family:var(--font-mono);font-size:0.72rem;color:var(--text);font-weight:500">' + formatCount(r.likes) + '</b></div>'
-              + '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:13px;gap:8px">'
-              + '<span style="font-size:0.63rem">' + fitChip + '</span>'
-              + '<button class="model-order-btn" data-models-install="' + esc(r.repo) + '" style="font-size:0.55rem;text-transform:uppercase;letter-spacing:0.05em">Install</button></div>'
-              + '</div>';
-          }).join('');
-          body = '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px">' + cards + '</div>';
-        }
+        var cards = self._catalogResults.map(function(m) {
+          var repo = m.repo;
+          var files = (self._catalogFiles || {})[repo];
+          var filesHtml;
+          if (self._catalogFilesLoading === repo) {
+            filesHtml = '<div style="margin-top:11px;color:var(--muted);font-size:0.74rem;display:flex;align-items:center;gap:7px"><span class="mini-spin"></span>Listing GGUF files…</div>';
+          } else if (files) {
+            var rows = files.map(function(f) {
+              var minRam = self._ggufMinRamGb(f.size);
+              var fits = (ramGb != null && minRam != null) ? (minRam <= ramGb) : null;
+              var sizeGb = self._ggufSizeGb(f.size);
+              var chip;
+              if (fits === true) chip = statusBadgeHTML('success', '✓ needs ~' + minRam + ' GB');
+              else if (fits === false) chip = statusBadgeHTML('warning', 'needs ~' + minRam + ' GB');
+              else chip = statusBadgeHTML('neutral', minRam != null ? ('~' + minRam + ' GB') : 'size unknown');
+              return { file: f.file, quant: f.quant || '', sizeGb: sizeGb, fits: fits, chip: chip };
+            });
+            var shownRows = fitsOnly ? rows.filter(function(r) { return r.fits !== false; }) : rows;
+            if (shownRows.length === 0) {
+              filesHtml = '<div style="margin-top:11px;color:var(--muted);font-size:0.74rem">No GGUF files here fit your hardware (' + esc(hwLabel) + ').</div>';
+            } else {
+              filesHtml = '<div style="margin-top:11px;display:flex;flex-direction:column;gap:7px">' + shownRows.map(function(r) {
+                var dim = (r.fits === false) ? 'opacity:0.6;' : '';
+                return '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 9px;background:var(--surface);border:1px solid var(--border-ghost);border-radius:4px;' + dim + '">'
+                  + '<div style="min-width:0"><div style="font-family:var(--font-mono);font-size:0.68rem;color:var(--text);word-break:break-all">' + esc(r.quant || r.file) + '</div>'
+                  + '<div style="font-size:0.64rem;color:var(--muted);margin-top:2px">' + (r.sizeGb != null ? r.sizeGb.toFixed(1) + ' GB download' : 'size unknown') + ' · <span style="font-size:0.95em">' + r.chip + '</span></div></div>'
+                  + '<button class="model-order-btn" data-mif-repo="' + esc(repo) + '" data-mif-file="' + esc(r.file) + '" style="font-size:0.55rem;text-transform:uppercase;letter-spacing:0.05em;flex-shrink:0">Install</button>'
+                  + '</div>';
+              }).join('') + '</div>';
+            }
+          } else {
+            filesHtml = '<div style="margin-top:13px"><button class="model-order-btn" data-models-files="' + esc(repo) + '" style="font-size:0.55rem;text-transform:uppercase;letter-spacing:0.05em">View GGUF files</button></div>';
+          }
+          return '<div class="card" style="padding:16px;display:flex;flex-direction:column">'
+            + '<a href="https://huggingface.co/' + esc(repo) + '" target="_blank" rel="noopener" style="font-family:var(--font-mono);font-size:0.74rem;margin-bottom:11px;line-height:1.45;color:var(--accent);text-decoration:none;word-break:break-all">' + esc(repo) + '</a>'
+            + '<div style="display:flex;justify-content:space-between;padding:4px 0;font-size:0.76rem;color:var(--muted)"><span>downloads</span><b style="font-family:var(--font-mono);font-size:0.72rem;color:var(--text);font-weight:500">' + formatCount(m.downloads || 0) + '</b></div>'
+            + '<div style="display:flex;justify-content:space-between;padding:4px 0;font-size:0.76rem;color:var(--muted)"><span>likes</span><b style="font-family:var(--font-mono);font-size:0.72rem;color:var(--text);font-weight:500">' + formatCount(m.likes || 0) + '</b></div>'
+            + filesHtml
+            + '</div>';
+        }).join('');
+        body = '<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px">' + cards + '</div>';
       }
       return head + body + sha;
     },
@@ -8325,6 +8341,7 @@
         var chatCard = '<div class="card" style="padding:18px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><span style="font-family:var(--font-headline);font-weight:600;font-size:0.86rem">Chat host</span>' + chatBadge + '</div>'
           + kv('model', host.current_id || (host.enabled ? (host.current_repo || 'custom') : 'not set'))
           + (d.sidecar ? kv('supervisor', d.sidecar.chat || '—') : '')
+          + (host.enabled ? '<div style="margin-top:12px;display:flex;justify-content:flex-end"><button class="btn secondary" id="chat-host-disable" style="font-size:0.58rem;text-transform:uppercase;letter-spacing:0.05em">Disable</button></div>' : '')
           + '</div>';
         var embCard = '<div class="card" style="padding:18px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><span style="font-family:var(--font-headline);font-weight:600;font-size:0.86rem">Embedder</span><span class="badge ' + (engine === 'bundled' ? 'success' : 'neutral') + '" style="font-size:0.6rem">' + esc(engine) + '</span></div>'
           + kv('engine', engine)
@@ -12567,6 +12584,39 @@
       });
       return;
     }
+    var filesBtn = e.target.closest('[data-models-files]');
+    if (filesBtn) {
+      var filesRepo = filesBtn.getAttribute('data-models-files');
+      App._catalogFiles = App._catalogFiles || {};
+      App._catalogFilesLoading = filesRepo; App.navigate('models');
+      App._wsControlRequest('models.catalog.files', { repo: filesRepo }, 30000).then(function(r) {
+        App._catalogFiles[filesRepo] = (r && r.files) || [];
+        App._catalogFilesLoading = null; App.navigate('models');
+      }).catch(function(err) {
+        App._catalogFilesLoading = null; App.navigate('models');
+        toast('Could not list GGUF files: ' + ((err && err.message) || err), 'error');
+      });
+      return;
+    }
+    var mifBtn = e.target.closest('[data-mif-repo]');
+    if (mifBtn) {
+      var mifRepo = mifBtn.getAttribute('data-mif-repo');
+      var mifFile = mifBtn.getAttribute('data-mif-file');
+      requestDashboardConfirmation(
+        'Install "' + mifFile + '" from ' + mifRepo + '?\n\nThis SHA256-verifies the GGUF and pins it as the local chat host. The bundled runtime downloads + verifies it on the next restart, then it binds.',
+        { title: 'Install GGUF', confirmLabel: 'Install' }
+      ).then(function(ok) {
+        if (!ok) return;
+        mifBtn.disabled = true;
+        App._wsControlRequest('models.catalog.install', { repo: mifRepo, file: mifFile }, 30000).then(function(r) {
+          toast('Installed ' + ((r && r.file) || mifFile) + ' — restart to download & activate', 'success');
+        }).catch(function(err) {
+          toast('Install failed: ' + ((err && err.message) || err), 'error');
+          mifBtn.disabled = false;
+        });
+      });
+      return;
+    }
     var installBtn = e.target.closest('[data-models-install]');
     if (installBtn) {
       var instRepo = installBtn.getAttribute('data-models-install');
@@ -12620,6 +12670,23 @@
           toast('Exercise started for ' + exModel + ' — grades update when it finishes', 'success');
         }).catch(function(err) {
           toast('Exercise failed to start: ' + ((err && err.message) || err), 'error');
+        });
+      });
+      return;
+    }
+    if (e.target.closest('#chat-host-disable')) {
+      var disableBtn = e.target.closest('#chat-host-disable');
+      requestDashboardConfirmation(
+        'Disable the bundled local chat host?\n\nThe pinned model is kept, so you can re-enable it later. Takes effect after a restart.',
+        { title: 'Disable local chat host', confirmLabel: 'Disable' }
+      ).then(function(ok) {
+        if (!ok) return;
+        disableBtn.disabled = true;
+        App._wsControlRequest('local_runtime.disable_model', {}, 30000).then(function() {
+          toast('Local chat host disabled — restart to apply', 'success');
+        }).catch(function(err) {
+          toast('Disable failed: ' + ((err && err.message) || err), 'error');
+          disableBtn.disabled = false;
         });
       });
       return;

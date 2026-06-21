@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 )
@@ -27,57 +28,10 @@ type ResolvedGGUF struct {
 // Read-only (no auth). It errors if the repo has no GGUF, or the chosen file is not
 // LFS-backed (no content hash to verify against).
 func Resolve(ctx context.Context, client *http.Client, repo string) (ResolvedGGUF, error) {
-	if client == nil {
-		client = &http.Client{Timeout: 20 * time.Second}
+	revision, ggufs, err := fetchGGUFCandidates(ctx, client, repo)
+	if err != nil {
+		return ResolvedGGUF{}, err
 	}
-	repo = strings.Trim(strings.TrimSpace(repo), "/")
-	if repo == "" {
-		return ResolvedGGUF{}, fmt.Errorf("repo is required")
-	}
-
-	var info struct {
-		SHA string `json:"sha"`
-	}
-	if err := getJSON(ctx, client, "https://huggingface.co/api/models/"+repo, &info); err != nil {
-		return ResolvedGGUF{}, fmt.Errorf("huggingface model info: %w", err)
-	}
-	if info.SHA == "" {
-		return ResolvedGGUF{}, fmt.Errorf("huggingface repo %q has no resolvable commit", repo)
-	}
-
-	var tree []struct {
-		Path string `json:"path"`
-		Size int64  `json:"size"`
-		Type string `json:"type"`
-		LFS  *struct {
-			OID  string `json:"oid"`
-			Size int64  `json:"size"`
-		} `json:"lfs"`
-	}
-	if err := getJSON(ctx, client, "https://huggingface.co/api/models/"+repo+"/tree/"+info.SHA+"?recursive=true", &tree); err != nil {
-		return ResolvedGGUF{}, fmt.Errorf("huggingface file tree: %w", err)
-	}
-
-	type cand struct {
-		path string
-		size int64
-		oid  string
-	}
-	var ggufs []cand
-	for _, f := range tree {
-		if f.Type == "directory" || !strings.HasSuffix(strings.ToLower(f.Path), ".gguf") {
-			continue
-		}
-		oid, size := "", f.Size
-		if f.LFS != nil {
-			oid, size = f.LFS.OID, f.LFS.Size
-		}
-		ggufs = append(ggufs, cand{path: f.Path, size: size, oid: oid})
-	}
-	if len(ggufs) == 0 {
-		return ResolvedGGUF{}, fmt.Errorf("repo %q contains no GGUF files", repo)
-	}
-
 	// Prefer the bundled-standard quant, then any Q4, else the first GGUF.
 	pick := ggufs[0]
 	for _, pref := range []string{"q4_k_m", "q4_k", "q4"} {
@@ -92,18 +46,124 @@ func Resolve(ctx context.Context, client *http.Client, repo string) (ResolvedGGU
 			break
 		}
 	}
-	if pick.oid == "" {
-		return ResolvedGGUF{}, fmt.Errorf("GGUF %q in %q is not LFS-backed (no content hash to verify)", pick.path, repo)
-	}
+	return resolvedFrom(repo, revision, pick)
+}
 
+// ResolveFile resolves a SPECIFIC GGUF file in a repo (any quant the repo
+// publishes), so a user can install any catalog entry, not only the Q4_K_M default
+// Resolve picks. The file must be one of the repo's GGUF files and LFS-backed.
+func ResolveFile(ctx context.Context, client *http.Client, repo, file string) (ResolvedGGUF, error) {
+	file = strings.TrimSpace(file)
+	if file == "" {
+		return ResolvedGGUF{}, fmt.Errorf("file is required")
+	}
+	revision, ggufs, err := fetchGGUFCandidates(ctx, client, repo)
+	if err != nil {
+		return ResolvedGGUF{}, err
+	}
+	for _, g := range ggufs {
+		if g.path == file {
+			return resolvedFrom(repo, revision, g)
+		}
+	}
+	return ResolvedGGUF{}, fmt.Errorf("repo %q has no GGUF file %q", repo, file)
+}
+
+// ListGGUFs returns every LFS-backed GGUF file in a repo, sorted smallest-first, so
+// the UI can show all installable entries with their REAL on-disk size (the basis
+// for an accurate hardware-fit check) instead of guessing from the model name.
+// Non-LFS files are omitted: with no content hash they cannot be tamper-verified on
+// download.
+func ListGGUFs(ctx context.Context, client *http.Client, repo string) ([]ResolvedGGUF, error) {
+	revision, ggufs, err := fetchGGUFCandidates(ctx, client, repo)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ResolvedGGUF, 0, len(ggufs))
+	for _, g := range ggufs {
+		if g.oid == "" {
+			continue
+		}
+		r, _ := resolvedFrom(repo, revision, g)
+		out = append(out, r)
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("repo %q has no verifiable (LFS-backed) GGUF files", repo)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Size < out[j].Size })
+	return out, nil
+}
+
+type ggufCandidate struct {
+	path string
+	size int64
+	oid  string
+}
+
+func resolvedFrom(repo, revision string, c ggufCandidate) (ResolvedGGUF, error) {
+	if c.oid == "" {
+		return ResolvedGGUF{}, fmt.Errorf("GGUF %q in %q is not LFS-backed (no content hash to verify)", c.path, repo)
+	}
 	return ResolvedGGUF{
 		Repo:     repo,
-		Revision: info.SHA,
-		File:     pick.path,
-		SHA256:   pick.oid,
-		Size:     pick.size,
-		Quant:    extractQuant(pick.path),
+		Revision: revision,
+		File:     c.path,
+		SHA256:   c.oid,
+		Size:     c.size,
+		Quant:    extractQuant(c.path),
 	}, nil
+}
+
+// fetchGGUFCandidates resolves a repo to its immutable commit revision and the GGUF
+// files it contains (LFS content hash + size where available). Shared by Resolve,
+// ResolveFile, and ListGGUFs so the HF info+tree fetch lives in one place.
+func fetchGGUFCandidates(ctx context.Context, client *http.Client, repo string) (string, []ggufCandidate, error) {
+	if client == nil {
+		client = &http.Client{Timeout: 20 * time.Second}
+	}
+	repo = strings.Trim(strings.TrimSpace(repo), "/")
+	if repo == "" {
+		return "", nil, fmt.Errorf("repo is required")
+	}
+
+	var info struct {
+		SHA string `json:"sha"`
+	}
+	if err := getJSON(ctx, client, "https://huggingface.co/api/models/"+repo, &info); err != nil {
+		return "", nil, fmt.Errorf("huggingface model info: %w", err)
+	}
+	if info.SHA == "" {
+		return "", nil, fmt.Errorf("huggingface repo %q has no resolvable commit", repo)
+	}
+
+	var tree []struct {
+		Path string `json:"path"`
+		Size int64  `json:"size"`
+		Type string `json:"type"`
+		LFS  *struct {
+			OID  string `json:"oid"`
+			Size int64  `json:"size"`
+		} `json:"lfs"`
+	}
+	if err := getJSON(ctx, client, "https://huggingface.co/api/models/"+repo+"/tree/"+info.SHA+"?recursive=true", &tree); err != nil {
+		return "", nil, fmt.Errorf("huggingface file tree: %w", err)
+	}
+
+	var ggufs []ggufCandidate
+	for _, f := range tree {
+		if f.Type == "directory" || !strings.HasSuffix(strings.ToLower(f.Path), ".gguf") {
+			continue
+		}
+		oid, size := "", f.Size
+		if f.LFS != nil {
+			oid, size = f.LFS.OID, f.LFS.Size
+		}
+		ggufs = append(ggufs, ggufCandidate{path: f.Path, size: size, oid: oid})
+	}
+	if len(ggufs) == 0 {
+		return "", nil, fmt.Errorf("repo %q contains no GGUF files", repo)
+	}
+	return info.SHA, ggufs, nil
 }
 
 func getJSON(ctx context.Context, client *http.Client, url string, out any) error {
