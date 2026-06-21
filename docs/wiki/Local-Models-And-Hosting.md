@@ -2,9 +2,10 @@
 
 Roboticus is local-first about models. It can run a bundled local inference host,
 route to external local backends as first-class peers, and recommend models per
-use-case from recorded benchmark evidence. Model management today lives in the
-CLI and in the Settings surface; a dedicated Models page in the Web UI is planned
-but not shipped, so this page describes the current reality.
+use-case from recorded benchmark evidence. Model management lives in the CLI and,
+as of v1.3.0, in a dedicated **Models page** in the Web UI (decomposed out of
+Settings) with Catalog, Providers, Routing, and Comparison views plus local-host
+management; the CLI remains a first-class surface for the same operations.
 
 ## Bundled Local Hosts
 
