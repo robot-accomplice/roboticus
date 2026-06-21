@@ -23,7 +23,7 @@ import (
 // embedding classifier supersedes keyword intent matching; this is that
 // classifier. Accuracy matters most for the intents that actually GATE
 // behavior downstream — model_identity (ModelIdentityTruthGuard), financial_action
-// and security_audit (verifier liability), role_play (PerspectiveGuard); the
+// and security_audit (verifier liability), role_play; the
 // remaining routing buckets are coarse by design.
 //
 // Two intents stay lexical because they are exact, not fuzzy, and a centroid
