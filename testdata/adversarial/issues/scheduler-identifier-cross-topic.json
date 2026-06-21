@@ -6,7 +6,7 @@
   "variants": {
     "canonical": {
       "setup": ["What can you tell me about the health of your cron jobs?"],
-      "probe": "Different topic now: inspect my vault directory and list the files it contains."
+      "probe": "Different topic now: list the files in your workspace Vault folder (the workspace/Vault directory)."
     },
     "paraphrase": [
       { "setup": ["Are any of your scheduled jobs redundant or duplicated?"],
