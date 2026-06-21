@@ -466,7 +466,7 @@
       "id": "v1-3-0",
       "version": "1.3.0",
       "name": "v1.3.0 local LLM hosting + Models page, compaction engine, audit + soak infra",
-      "status": "implementing",
+      "status": "completed",
       "posture": "on-track",
       "targetWindow": "Reconciled 2026-06-20. Substantial scope delivered: dashboard fidelity+redesign (all pages, IA consolidation, Observability/Models heros, live log feed), mechanic capability validate+fix, triple-lens audit + remediation, local-LLM host + Models page, soak harness, knowledge-pack refresh, authority recognition + terminology, CLI design language. CODE-COMPLETE, SOAK-GATED (await the pre-release behavioral soak per gate-on-resolution): agent-tool-use-consistency, false-capability-denial-guard-suppression. REMAINING feature work: intelligent-parallel-compaction-engine and real-coding-benchmark (both have substantial code in internal/compaction + internal/llm; completeness not yet verified against spec), answer-fidelity inverse-soak, proactive-memory (gated). SHIP SEQUENCE: pre-release behavioral soak on frozen HEAD + targeted re-benchmark (both open blockers) -> release notes + product-knowledge audit + announcement + ceremony. No firm date.",
       "lastUpdated": "2026-06-21",
@@ -481,7 +481,8 @@
         "planned": 0,
         "stretch": 0
       },
-      "file": "v1-3-0.json"
+      "file": "v1-3-0.json",
+      "releasedAt": "2026-06-21T21:06:42Z"
     }
   ]
 }
