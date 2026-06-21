@@ -32,8 +32,12 @@ os.environ.setdefault("SOAK_ASSUME_QUIESCED", "1")
 # preferred local model. Override with SOAK_LOCAL_MODEL=ollama/<model>.)
 os.environ.setdefault("SOAK_LOCAL_MODEL", "ollama/qwen3:14b")
 assert "18789" not in os.environ["BASE_URL"], "refusing to target production :18789"
-assert os.environ["SOAK_SERVER_MODE"] == "clone", \
-    f"adversarial runner requires clone mode; refusing SOAK_SERVER_MODE={os.environ['SOAK_SERVER_MODE']!r}"
+# Default to clone (regression over the dev instance), but allow fresh: both are
+# isolated, disposable homes (never the real instance), and a fresh clean-memory
+# run is how we prove a clone failure is dev-memory pollution vs. a product
+# defect. SOAK_SERVER_MODE=fresh opts in.
+assert os.environ["SOAK_SERVER_MODE"] in ("clone", "fresh"), \
+    f"adversarial runner requires clone or fresh (isolated) mode; refusing SOAK_SERVER_MODE={os.environ['SOAK_SERVER_MODE']!r}"
 
 sys.path.insert(0, str(SCRIPTS))
 _spec = importlib.util.spec_from_file_location("bsoak", SCRIPTS / "run-agent-behavior-soak.py")
