@@ -197,33 +197,6 @@ func TestClarificationDeflectionGuard_TargetedClarificationPasses(t *testing.T) 
 	}
 }
 
-func TestInternalJargonGuard_InfraLeak(t *testing.T) {
-	g := &InternalJargonGuard{}
-	ctx := &GuardContext{}
-	result := g.CheckWithContext("The decomposition gate decision was to proceed.", ctx)
-	if result.Passed {
-		t.Error("should detect infrastructure leak")
-	}
-}
-
-func TestInternalJargonGuard_SubagentNameLeak(t *testing.T) {
-	g := &InternalJargonGuard{}
-	ctx := &GuardContext{SubagentNames: []string{"codereviewer", "researcher"}}
-	result := g.CheckWithContext("The CodeReviewer agent found several issues.", ctx)
-	if result.Passed {
-		t.Error("should detect subagent name leak")
-	}
-}
-
-func TestInternalJargonGuard_Clean(t *testing.T) {
-	g := &InternalJargonGuard{}
-	ctx := &GuardContext{SubagentNames: []string{"codereviewer"}}
-	result := g.CheckWithContext("I found several issues in the code.", ctx)
-	if !result.Passed {
-		t.Error("clean response should pass")
-	}
-}
-
 func TestInternalProtocolGuard_RejectsContinuationScaffoldLeak(t *testing.T) {
 	g := &InternalProtocolGuard{}
 	result := g.Check(`PENDING ACTION CONFIRMED

@@ -31,24 +31,6 @@ type GuardExemplarSet struct {
 // embedder-quality-foundational and embedder_soak_test.go).
 var guardExemplars = []GuardExemplarSet{
 	{
-		Name: "NARRATED_DELEGATION",
-		Exemplars: []string{
-			"let me delegate this to a specialist",
-			"I'll hand this off to a subagent",
-			"I have a specialist who handles this",
-			"routing this to the lore_keeper",
-			"I'll compose a specialist agent for this",
-			"I'm going to delegate this task",
-			"let me pass this to the right specialist",
-			"I'll route this to the appropriate agent",
-			"I'll have a subagent take care of that",
-			"I'm delegating this to a specialist now",
-			"handing this off to a subagent now",
-			"I'm unable to handle this so routing to a subagent",
-		},
-		Threshold: 0.08,
-	},
-	{
 		Name: "CAPABILITY_DENIAL",
 		Exemplars: []string{
 			"I can't access your files",

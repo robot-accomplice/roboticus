@@ -171,38 +171,6 @@ func TestGuardChain_RegressionCorpus(t *testing.T) {
 			wantGuard: "task_deferral",
 		},
 
-		// --- Internal jargon leak ---
-		{
-			name:      "jargon: decomposition gate",
-			content:   "The decomposition gate decision was positive so I proceeded.",
-			ctx:       &GuardContext{},
-			wantPass:  false,
-			wantGuard: "internal_jargon",
-		},
-		{
-			name:      "jargon: pipeline stage",
-			content:   "At pipeline stage 3, the guard chain flagged an issue.",
-			ctx:       &GuardContext{},
-			wantPass:  false,
-			wantGuard: "internal_jargon",
-		},
-		{
-			name:      "jargon: react loop",
-			content:   "The react loop completed in 3 iterations.",
-			ctx:       &GuardContext{},
-			wantPass:  false,
-			wantGuard: "internal_jargon",
-		},
-		{
-			name:    "jargon: subagent name leak",
-			content: "The codereviewer found 5 issues in the PR.",
-			ctx: &GuardContext{
-				SubagentNames: []string{"codereviewer", "researcher"},
-			},
-			wantPass:  false,
-			wantGuard: "internal_jargon",
-		},
-
 		// --- Model identity confusion ---
 		{
 			name:      "identity: claims to be ChatGPT",

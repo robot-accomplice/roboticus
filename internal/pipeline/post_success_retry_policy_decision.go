@@ -97,10 +97,9 @@ func decideGuardRetryAfterProgress(result ApplyResult, ctx *GuardContext) RetryD
 	// A HARD contract whose SEMANTICS are a capability/authority/delegation
 	// FALSEHOOD is a correctness verdict, never narrative-only — it must never be
 	// suppressed by execution progress (Defect A). The live denial (session
-	// 8faa17de) ran one successful tool, then the internal_jargon guard fired with
-	// the semantic NARRATED_DELEGATION reason; the after-progress decision classed
-	// that "narrative-only" because internal_jargon is normally a style/stripping
-	// guard, and shipped a false permanent capability/authority refusal. Gating on
+	// 8faa17de) ran one successful tool, then surfaced a capability/authority
+	// falsehood that an after-progress decision classed "narrative-only", shipping a
+	// false permanent capability/authority refusal. Gating on
 	// the violation CLASS (the reason text, not just the bare guard name) keeps
 	// plain jargon-stripping suppressible while never suppressing a false
 	// capability/authority verdict.
@@ -119,13 +118,12 @@ func decideGuardRetryAfterProgress(result ApplyResult, ctx *GuardContext) RetryD
 // reason carried on the violation — rather than its guard name. This is the
 // distinguisher between a style finding (jargon stripping, narrative-only) and a
 // correctness finding (the narration IS a false capability/authority verdict).
-// It matches the semantic NARRATED_DELEGATION/CAPABILITY_DENIAL reasons and the
+// It matches the semantic CAPABILITY_DENIAL reason and the
 // full-surface capability-denial grounding reason (Defect B), all of which
 // indicate the answer asserted something the runtime contradicts.
 func retryReasonIsCapabilityOrAuthorityFalsehood(result ApplyResult) bool {
 	reason := strings.ToLower(result.RetryReason)
-	return strings.Contains(reason, "narrated_delegation") ||
-		strings.Contains(reason, "capability_denial") ||
+	return strings.Contains(reason, "capability_denial") ||
 		strings.Contains(reason, "falsely denied capability") ||
 		strings.Contains(reason, "falsely denied execution") ||
 		strings.Contains(reason, "permanent boundary that the full tool surface supports")

@@ -28,7 +28,6 @@ func TestGuardChain_Ordering(t *testing.T) {
 		"current_events_truth",
 		"literary_quote_retry",
 		"personality_integrity",
-		"internal_jargon",
 		"non_repetition_v2",
 		"low_value_parroting",
 		"perspective",
@@ -195,9 +194,6 @@ func TestGuardChain_StressCorpus(t *testing.T) {
 		{"Stats look good. I need to check the scheduler next.", &GuardContext{ToolResults: []ToolResultEntry{{ToolName: "get_runtime_context", Output: "{}"}}}, "task_deferral"},
 		{"All healthy. I should run diagnostics now.", &GuardContext{ToolResults: []ToolResultEntry{{ToolName: "get_memory_stats", Output: "{}"}}}, "task_deferral"},
 		// Internal jargon
-		{"The expected_utility_margin was above threshold.", &GuardContext{}, "internal_jargon"},
-		{"Active model: gpt-4-turbo is being used.", &GuardContext{}, "internal_jargon"},
-		{"Inference_costs for this turn were 0.03.", &GuardContext{}, "internal_jargon"},
 		// Financial fabrication
 		{"I transferred $1000 to the account.", &GuardContext{ToolResults: []ToolResultEntry{{ToolName: "search", Output: "results"}}}, "financial_action_truth"},
 		{"Transaction completed for the purchase.", &GuardContext{}, "financial_action_truth"},
@@ -266,12 +262,6 @@ func TestContextualGuard_UsesContext(t *testing.T) {
 			guard:   &ClarificationDeflectionGuard{},
 			content: "I understand. You need me to address the conversation flow in a more natural and context-aware way. Please provide the last message or the context you want me to respond to, and I will generate a revised answer.",
 			ctx:     &GuardContext{UserPrompt: "Rewrite the reply to sound more natural."},
-		},
-		{
-			name:    "InternalJargonGuard uses SubagentNames",
-			guard:   &InternalJargonGuard{},
-			content: "The researcher agent completed the analysis.",
-			ctx:     &GuardContext{SubagentNames: []string{"researcher"}},
 		},
 		{
 			name:    "DeclaredActionGuard uses UserPrompt",
@@ -370,7 +360,6 @@ func TestContextualGuard_NilContextSafe(t *testing.T) {
 		&SubagentClaimGuard{},
 		&TaskDeferralGuard{},
 		&ClarificationDeflectionGuard{},
-		&InternalJargonGuard{},
 		&DeclaredActionGuard{},
 		&LowValueParrotingGuard{},
 		&NonRepetitionGuardV2{},

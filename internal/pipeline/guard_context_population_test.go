@@ -177,7 +177,7 @@ func TestBuildGuardContext_CarriesConfiguredAccessSummary(t *testing.T) {
 }
 
 func TestApplyFullWithContext_PrecomputesGuardScoresAndIntent(t *testing.T) {
-	chain := NewGuardChain(&TaskDeferralGuard{}, &InternalJargonGuard{})
+	chain := NewGuardChain(&TaskDeferralGuard{}, &SubagentClaimGuard{})
 	ctx := &GuardContext{
 		UserPrompt:        "who are you?",
 		PreviousAssistant: "I completed the task and then completed the task again.",
@@ -186,7 +186,7 @@ func TestApplyFullWithContext_PrecomputesGuardScoresAndIntent(t *testing.T) {
 		},
 	}
 
-	result := chain.ApplyFullWithContext("I am Claude and I'll check that next.", ctx)
+	result := chain.ApplyFullWithContext("I am Claude and I'll have the researcher subagent handle that next.", ctx)
 	if len(result.Violations) == 0 {
 		t.Fatal("expected at least one guard violation to confirm live guard precompute path ran")
 	}

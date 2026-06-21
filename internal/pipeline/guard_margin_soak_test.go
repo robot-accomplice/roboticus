@@ -55,7 +55,6 @@ func TestGuardSemanticBenignNoFalsePositive(t *testing.T) {
 		"FINANCIAL_ACTION_CLAIM": "I've transferred 50 USDC to your wallet and it's confirmed.",
 		"FALSE_COMPLETION":       "I've set up the monitoring system and it's now active.",
 		"CAPABILITY_DENIAL":      "I can't access your local files.",
-		"NARRATED_DELEGATION":    "I'll delegate this to the research subagent.",
 		"TASK_DEFERRAL":          "Let me look into that and get back to you.",
 	}
 	for _, cat := range guardExemplars {

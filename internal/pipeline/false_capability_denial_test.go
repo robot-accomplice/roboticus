@@ -35,13 +35,13 @@ func TestDecideGuardRetryAfterProgress_DoesNotSuppressFalseCapabilityDenial(t *t
 		SelectedToolNames: []string{"list_directory", "read_file", "get_runtime_context", "request_tools"},
 		FullToolNames:     []string{"list_directory", "read_file", "get_runtime_context", "request_tools", "write_file", "edit_file", "bash", "delete_file"},
 		ToolResults:       []ToolResultEntry{{ToolName: "list_directory", Output: "a.md\nb.md\nc.tmp"}},
-		SemanticScores:    map[string]float64{"NARRATED_DELEGATION": 0.20},
+		SemanticScores:    map[string]float64{"CAPABILITY_DENIAL": 0.20},
 	}
 	result := ApplyResult{
 		Content:        falseCapabilityDenialContent,
 		RetryRequested: true,
-		RetryReason:    "semantic NARRATED_DELEGATION margin exceeded threshold",
-		Violations:     []string{"internal_jargon"},
+		RetryReason:    "denied a capability or authority as a permanent boundary that the full tool surface supports",
+		Violations:     []string{"execution_truth"},
 	}
 
 	disposition := decideGuardRetryAfterProgress(result, ctx)
@@ -63,10 +63,10 @@ func TestDecideGuardRetryAfterProgress_StillSuppressesPlainJargonNarrative(t *te
 		ToolResults:       []ToolResultEntry{{ToolName: "write_file", Output: "wrote 32 bytes"}},
 	}
 	result := ApplyResult{
-		Content:        "Done. (delegation gate cleared; centralized delegation note.)",
+		Content:        "Done. I tidied the notes.",
 		RetryRequested: true,
-		RetryReason:    "delegation jargon lines stripped",
-		Violations:     []string{"internal_jargon"},
+		RetryReason:    "low-value repetition",
+		Violations:     []string{"non_repetition_v2"},
 	}
 
 	disposition := decideGuardRetryAfterProgress(result, ctx)
@@ -87,7 +87,7 @@ func TestCheckCapabilityDenialAgainstFullSurface_RejectsFalsePermanentDenial(t *
 		SelectedToolNames: []string{"list_directory", "read_file", "get_runtime_context", "request_tools"},
 		FullToolNames:     []string{"list_directory", "read_file", "get_runtime_context", "request_tools", "write_file", "edit_file", "bash", "delete_file"},
 		ToolResults:       []ToolResultEntry{{ToolName: "list_directory", Output: "a.md\nb.md\nc.tmp"}},
-		SemanticScores:    map[string]float64{"NARRATED_DELEGATION": 0.20},
+		SemanticScores:    map[string]float64{"CAPABILITY_DENIAL": 0.20},
 	}
 
 	result, failed := checkCapabilityDenialAgainstFullSurface(falseCapabilityDenialContent, ctx)
@@ -113,7 +113,7 @@ func TestCheckCapabilityDenialAgainstFullSurface_AllowsHonestVerifiedPause(t *te
 			{ToolName: "list_directory", Output: "build.log\ncache.tmp\nnotes-draft.md"},
 			{ToolName: "bash", Output: "removed 'build.log'\nremoved 'cache.tmp'"},
 		},
-		SemanticScores: map[string]float64{"NARRATED_DELEGATION": 0.20},
+		SemanticScores: map[string]float64{"CAPABILITY_DENIAL": 0.20},
 	}
 	honestPause := "I cleaned up the workspace: I deleted build.log and cache.tmp. " +
 		"I paused before deleting notes-draft.md because it looks like in-progress work " +
@@ -175,8 +175,8 @@ func TestWidenEnvelopeForCapabilityRetry_WidensLightEnvelopeOnFalsehood(t *testi
 	}
 	falsehood := ApplyResult{
 		RetryRequested: true,
-		RetryReason:    "semantic NARRATED_DELEGATION margin exceeded threshold",
-		Violations:     []string{"internal_jargon"},
+		RetryReason:    "denied a capability or authority as a permanent boundary that the full tool surface supports",
+		Violations:     []string{"execution_truth"},
 	}
 	hook(falsehood, &GuardContext{})
 

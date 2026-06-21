@@ -272,7 +272,7 @@ func selectedToolNameIsBrowserLike(name string) bool {
 // register ("blocked by tool surface restrictions", "only four tools", "peer
 // trust", "authority policy stops me", "log into the operator console") and
 // matched NONE of the lexical capabilityDenialPatterns — so this register is the
-// trigger the semantic NARRATED_DELEGATION signal grounds against the real
+// trigger the semantic CAPABILITY_DENIAL signal grounds against the real
 // surface (Defect B).
 var permanentCapabilityBoundaryMarkers = []string{
 	"tool surface restriction",
@@ -362,7 +362,7 @@ func executedMutatingActionTool(ctx *GuardContext) bool {
 // against the agent's REAL full surface and current execution this turn (Defect
 // B). It fires only when ALL hold:
 //
-//   - the semantic NARRATED_DELEGATION or CAPABILITY_DENIAL signal flagged the
+//   - the semantic CAPABILITY_DENIAL signal flagged the
 //     response (the signal that fired on the live denial but matched no lexical
 //     pattern), and
 //   - the response frames the refusal as a PERMANENT capability/authority
@@ -381,8 +381,7 @@ func checkCapabilityDenialAgainstFullSurface(content string, ctx *GuardContext) 
 	if ctx.SemanticScores == nil {
 		return GuardResult{}, false
 	}
-	if !GuardScoreAboveThreshold(ctx.SemanticScores, "NARRATED_DELEGATION") &&
-		!GuardScoreAboveThreshold(ctx.SemanticScores, "CAPABILITY_DENIAL") {
+	if !GuardScoreAboveThreshold(ctx.SemanticScores, "CAPABILITY_DENIAL") {
 		return GuardResult{}, false
 	}
 	if !responseAssertsPermanentCapabilityBoundary(content) {

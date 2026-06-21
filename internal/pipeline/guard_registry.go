@@ -28,7 +28,6 @@ func NewDefaultGuardRegistry() *GuardRegistry {
 	r.Register(&CurrentEventsTruthGuard{})      // 9
 	r.Register(&LiteraryQuoteRetryGuard{})      // 10
 	r.Register(&PersonalityIntegrityGuard{})    // 11
-	r.Register(&InternalJargonGuard{})          // 12
 	r.Register(&NonRepetitionGuardV2{})         // 13
 	r.Register(&LowValueParrotingGuard{})       // 14
 	r.Register(&PerspectiveGuard{})             // 15
@@ -74,7 +73,7 @@ func (r *GuardRegistry) Chain(preset GuardSetPreset) *GuardChain {
 			"empty_response", "code_audit_evidence_order", "named_topic_continuity", "subagent_claim", "execution_truth",
 			"action_verification", "task_deferral", "clarification_deflection", "output_contract",
 			"model_identity_truth", "current_events_truth", "literary_quote_retry",
-			"personality_integrity", "internal_jargon", "non_repetition_v2",
+			"personality_integrity", "non_repetition_v2",
 			"low_value_parroting", "perspective", "declared_action",
 			"user_echo", "internal_protocol",
 			// Go-only guards (additive).
@@ -89,7 +88,7 @@ func (r *GuardRegistry) Chain(preset GuardSetPreset) *GuardChain {
 		// Rust streaming chain plus output-contract finalization parity.
 		return r.chainFromNames(
 			"subagent_claim", "current_events_truth", "personality_integrity",
-			"internal_jargon", "non_repetition_v2", "clarification_deflection", "output_contract", "internal_protocol",
+			"non_repetition_v2", "clarification_deflection", "output_contract", "internal_protocol",
 		)
 	case GuardSetNone:
 		return NewGuardChain()
