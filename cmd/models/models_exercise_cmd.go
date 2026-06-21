@@ -7,6 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/signal"
+	"syscall"
+
 	"roboticus/cmd/internal/cmdutil"
 	"roboticus/internal/daemon"
 	"roboticus/internal/db"
@@ -222,7 +225,14 @@ scored latency averages. Cloud models skip warm-up.`,
 		// (cloud models skip the IsLocal-gated unreachable path), so it needs no lock.
 		unreachableLocalProviders := make(map[string]struct{})
 
-		runCtx, cancelRun := context.WithCancel(cmd.Context())
+		// Signal-aware run context: SIGINT/SIGTERM (Ctrl-C, `timeout`, `kill`) cancels
+		// the loop instead of killing the process, so the deferred completeExerciseRun
+		// still fires and the baseline_run is closed as 'canceled' (line ~335 maps
+		// context.Canceled -> "canceled") rather than orphaned 'running'. Only SIGKILL
+		// can still orphan a run; the staleness hygiene is the backstop for that.
+		sigCtx, stopSignals := signal.NotifyContext(cmd.Context(), os.Interrupt, syscall.SIGTERM)
+		defer stopSignals()
+		runCtx, cancelRun := context.WithCancel(sigCtx)
 		defer cancelRun()
 		var (
 			errOnce  sync.Once
