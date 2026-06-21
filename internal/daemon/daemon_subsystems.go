@@ -14,6 +14,7 @@ import (
 	"roboticus/internal/api"
 	"roboticus/internal/channel"
 	"roboticus/internal/core"
+	"roboticus/internal/db"
 	"roboticus/internal/mcp"
 	"roboticus/internal/pipeline"
 	"roboticus/internal/schedule"
@@ -35,6 +36,17 @@ func (d *Daemon) run(ctx context.Context) {
 	}
 
 	d.startMCPSubsystem(ctx)
+
+	// Close benchmark runs orphaned by a previous daemon instance: the dashboard
+	// exercise goroutine runs on a background context, so a restart/crash mid-exercise
+	// leaves the baseline_run 'running'. Only the daemon writes 'api'-initiated runs
+	// per state.db, so on startup every such row is from a dead daemon (a concurrent
+	// CLI run is 'cli'-initiated and untouched).
+	if n, err := db.CloseDaemonOrphanedBenchmarks(ctx, d.store); err != nil {
+		log.Warn().Err(err).Msg("startup: failed to close benchmark runs orphaned by a previous daemon")
+	} else if n > 0 {
+		log.Info().Int64("closed", n).Msg("startup: closed benchmark runs orphaned by a previous daemon")
+	}
 
 	// ── Startup Phase: Sub-agent registry (Rust parity) ──────────────────
 	// Load enabled sub-agents from DB and register them.

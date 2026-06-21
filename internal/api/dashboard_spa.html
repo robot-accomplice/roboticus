@@ -15103,6 +15103,13 @@
     'models.changed': function() {
       App._wsSubscribe(['models']);
     },
+    'comparison.changed': function() {
+      // Bare per-exercise notification (start/progress/finish/fail). Re-fetch the
+      // comparison snapshot so the per-model progress bar + failed badge render and
+      // advance; without this handler the only comparison data is the on-subscribe
+      // snapshot and live run-state never reaches the card.
+      if (App.page === 'models' && (App._modelsTab || 'local') === 'comparison') App._wsSubscribe(['comparison']);
+    },
     'stats.changed': function() {
       App._wsStatsCache = null;
       if (App.page === 'overview' || App.page === 'wallet') App._wsSubscribe(['stats']);

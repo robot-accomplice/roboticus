@@ -49,6 +49,27 @@ func CloseOrphanedBenchmarks(ctx context.Context, store *Store, staleAfter time.
 	return n, nil
 }
 
+// CloseDaemonOrphanedBenchmarks closes baseline runs left 'running' by a previous
+// daemon instance. The dashboard exercise goroutine runs on a background context, so a
+// daemon restart or crash mid-exercise orphans the run regardless of age (the
+// staleness-based CloseOrphanedBenchmarks would not catch it for 30m). Within one
+// state.db only the daemon writes 'api'-initiated runs, so at startup every 'api'
+// 'running' row is from a dead daemon and safe to close immediately; a concurrent CLI
+// run is 'cli'-initiated and left untouched. Call once at daemon startup.
+func CloseDaemonOrphanedBenchmarks(ctx context.Context, store *Store) (int64, error) {
+	res, err := store.ExecContext(ctx,
+		`UPDATE baseline_runs
+		    SET status = 'canceled',
+		        finished_at = datetime('now'),
+		        notes = TRIM(COALESCE(notes, '') || ' [auto-closed: daemon restart — exercise did not finalize]')
+		  WHERE status = 'running' AND initiator = 'api'`)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}
+
 // RunningBenchmarks returns, keyed by model, the in-flight (non-stale) baseline run
 // that includes it — shared cross-process state so the UI and CLI can see each
 // other's benchmarks and reject a duplicate. A 'running' row older than staleAfter is

@@ -95,3 +95,51 @@ func TestCloseOrphanedBenchmarks_ClosesAbortedRuns(t *testing.T) {
 		t.Errorf("a finished run must be untouched, got %q", got)
 	}
 }
+
+// TestCloseDaemonOrphanedBenchmarks pins the daemon-restart close-out: 'api'-initiated
+// running rows (the daemon's own, orphaned by restart since the dashboard exercise
+// goroutine uses a background context) are closed regardless of age, while a concurrent
+// 'cli' run and finished runs are left untouched.
+func TestCloseDaemonOrphanedBenchmarks(t *testing.T) {
+	store := testTempStore(t)
+	ctx := context.Background()
+
+	ins := func(runID, status, initiator string) {
+		t.Helper()
+		if err := InsertBaselineRun(ctx, store, BaselineRunRow{
+			RunID: runID, Initiator: initiator, Status: status, ModelCount: 1,
+			Models: []string{"m-" + runID}, Iterations: 1,
+		}); err != nil {
+			t.Fatalf("InsertBaselineRun %s: %v", runID, err)
+		}
+	}
+	ins("api-orphan", "running", "api") // daemon's own, orphaned by restart
+	ins("cli-live", "running", "cli")   // a concurrent CLI run — must survive
+	ins("api-done", "completed", "api") // already finished
+
+	n, err := CloseDaemonOrphanedBenchmarks(ctx, store)
+	if err != nil {
+		t.Fatalf("CloseDaemonOrphanedBenchmarks: %v", err)
+	}
+	if n != 1 {
+		t.Fatalf("expected exactly 1 api orphan closed, got %d", n)
+	}
+
+	st := func(id string) string {
+		t.Helper()
+		var s string
+		if err := store.QueryRowContext(ctx, `SELECT status FROM baseline_runs WHERE run_id=?`, id).Scan(&s); err != nil {
+			t.Fatalf("query %s: %v", id, err)
+		}
+		return s
+	}
+	if got := st("api-orphan"); got != "canceled" {
+		t.Errorf("daemon's own orphan must be closed as canceled, got %q", got)
+	}
+	if got := st("cli-live"); got != "running" {
+		t.Errorf("a concurrent CLI run must NOT be closed by daemon startup, got %q", got)
+	}
+	if got := st("api-done"); got != "completed" {
+		t.Errorf("a finished run must be untouched, got %q", got)
+	}
+}
