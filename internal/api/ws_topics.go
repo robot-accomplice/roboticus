@@ -43,7 +43,9 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 
 	snapshots[TopicComparison] = func() any {
 		snap := comparisonview.ReadComparison(context.Background(), state.Store)
-		snap["running"] = exerciseRuns.list()
+		// Per-model run state: {model, done, total, status, error} — drives the
+		// Comparison progress bar and surfaces a failed run's reason.
+		snap["running"] = exerciseRuns.snapshot()
 		return snap
 	}
 

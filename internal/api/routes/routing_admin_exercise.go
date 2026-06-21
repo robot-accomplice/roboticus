@@ -220,7 +220,7 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 		if !ok {
 			return
 		}
-		summary, err := runModelExerciseCore(r.Context(), p, store, cfg, agentName, params, notifier)
+		summary, err := runModelExerciseCore(r.Context(), p, store, cfg, agentName, params, notifier, nil)
 		if err != nil {
 			status := http.StatusInternalServerError
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -237,7 +237,7 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 // (the same path the CLI uses), records the baseline-run lifecycle + per-prompt
 // results, and returns the summary. Shared by the HTTP ExerciseModel route and the
 // dashboard's async run-exercise control so both go through one tested path.
-func runModelExerciseCore(ctx context.Context, p pipeline.Runner, store *db.Store, cfg *core.Config, agentName string, params exerciseModelParams, notifier topicNotifier) (map[string]any, error) {
+func runModelExerciseCore(ctx context.Context, p pipeline.Runner, store *db.Store, cfg *core.Config, agentName string, params exerciseModelParams, notifier topicNotifier, onProgress func(done, total int)) (map[string]any, error) {
 	if err := db.InsertBaselineRun(ctx, store, db.BaselineRunRow{
 		RunID:            params.RunID,
 		Initiator:        "api",
@@ -270,6 +270,9 @@ func runModelExerciseCore(ctx context.Context, p pipeline.Runner, store *db.Stor
 
 	collector := newExerciseResultCollector(store, params, notifier)
 
+	// Live progress: the header carries the matrix size; each completed prompt
+	// advances the bar. onProgress is nil for callers that don't render progress.
+	var promptsTotal, promptsDone int
 	report, err := llm.ExerciseModels(ctx, llm.ExerciseRequest{
 		Models:       []string{params.Model},
 		IntentFilter: params.IntentFilter,
@@ -277,7 +280,19 @@ func runModelExerciseCore(ctx context.Context, p pipeline.Runner, store *db.Stor
 		Iterations:   params.Iterations,
 		SendPrompt:   modelbench.PipelinePromptSender(p, store, agentName),
 		SendWarmup:   modelbench.PipelineWarmupSender(p, store, agentName),
-		OnPrompt:     collector.onPrompt,
+		OnPromptHeader: func(total int) {
+			promptsTotal = total
+			if onProgress != nil {
+				onProgress(0, total)
+			}
+		},
+		OnPrompt: func(o llm.PromptOutcome) {
+			collector.onPrompt(o)
+			promptsDone++
+			if onProgress != nil {
+				onProgress(promptsDone, promptsTotal)
+			}
+		},
 		SampleModelState: func(ctx context.Context, model string) *modelstate.Snapshot {
 			snapshot := modelsampler.Sample(ctx, cfg, model)
 			if snapshot.Empty() {
@@ -320,13 +335,16 @@ func runModelExerciseCore(ctx context.Context, p pipeline.Runner, store *db.Stor
 // pipeline. Exported for the dashboard's async run-exercise control, which calls it
 // in a background goroutine. The change is recorded as a baseline run; results feed
 // the comparison scorecard.
-func RunModelExercise(ctx context.Context, p pipeline.Runner, store *db.Store, cfg *core.Config, agentName, model string, notifier topicNotifier) (map[string]any, error) {
+// RunModelExercise exercises one model through the real pipeline. onProgress, if
+// non-nil, is called with (promptsDone, promptsTotal) as the matrix advances, so a
+// caller can render a live per-model progress bar.
+func RunModelExercise(ctx context.Context, p pipeline.Runner, store *db.Store, cfg *core.Config, agentName, model string, notifier topicNotifier, onProgress func(done, total int)) (map[string]any, error) {
 	return runModelExerciseCore(ctx, p, store, cfg, agentName, exerciseModelParams{
 		Model:      model,
 		RunID:      db.NewID(),
 		Iterations: 1,
 		WarmupMode: llm.ExerciseWarmupAuto,
-	}, notifier)
+	}, notifier, onProgress)
 }
 
 // GetExerciseStatus returns which models have usable exercise evidence and how

@@ -8056,8 +8056,10 @@
       var c = self._comparisonSnapshot;
       if (!c) return '<div class="skeleton" style="height:80px;margin-bottom:1rem"></div><div class="skeleton" style="height:200px"></div>';
       var measured = c.models || [];
-      var running = {};
-      (c.running || []).forEach(function(m) { running[m] = true; });
+      // c.running carries per-model run state {model, done, total, status, error}:
+      // status "running" drives the progress bar, "failed" surfaces the reason.
+      var runByModel = {};
+      (c.running || []).forEach(function(r) { if (r && r.model) runByModel[r.model] = r; });
 
       // The backend comparison snapshot is measured-only: it carries every model that
       // has exercise evidence, with per-intent grades. Models that have never been
@@ -8091,7 +8093,7 @@
         var val = b ? ('<span style="font-family:var(--font-mono);font-size:0.74rem">' + esc(b.model) + '</span> ' + self._gradeChip(b.grade)) : '<span style="color:var(--outline);font-size:0.74rem">not measured yet</span>';
         return '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;font-size:0.8rem;border-bottom:1px solid var(--border-ghost)"><span style="color:var(--muted)">' + label + '</span><span style="display:flex;align-items:center;gap:7px">' + val + '</span></div>';
       }
-      var anyRunning = (c.running || []).length > 0;
+      var anyRunning = (c.running || []).some(function(r) { return r && r.status === 'running'; });
       var recCard = '<div class="card" style="padding:18px"><div style="font-family:var(--font-headline);font-size:0.62rem;letter-spacing:0.12em;color:var(--muted);text-transform:uppercase;margin-bottom:12px">Recommended per use case</div>'
         + useRow('Coding', 'CODING') + useRow('Tool use', 'TOOL_USE') + useRow('Conversation', 'CONVERSATION')
         + '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;font-size:0.8rem"><span style="color:var(--muted)">Local / offline</span><span style="font-family:var(--font-mono);font-size:0.74rem">bundled-chat/bundled-local <span style="color:var(--muted);font-weight:400">(local floor)</span></span></div></div>';
@@ -8103,9 +8105,23 @@
       function modelCard(name, m) {
         var star = (m && m.recommended) ? '<span style="color:var(--accent)">★</span> ' : '';
         var oq = (m && m.avg_quality != null) ? (Math.round(m.avg_quality * 100) + '%') : '—';
-        var action = running[name]
-          ? '<span style="display:inline-flex;align-items:center;gap:6px;color:var(--accent);font-size:0.7rem"><span class="mini-spin"></span>exercising…</span>'
-          : '<button class="model-order-btn" data-models-exercise="' + esc(name) + '" style="font-size:0.55rem;text-transform:uppercase;letter-spacing:0.05em">Exercise</button>';
+        var run = runByModel[name];
+        var action;
+        if (run && run.status === 'running') {
+          var total = run.total || 0, done = run.done || 0;
+          var pct = total > 0 ? Math.min(100, Math.round(done / total * 100)) : 0;
+          var lbl = total > 0 ? ('exercising… ' + done + '/' + total) : 'starting…';
+          action = '<div style="min-width:140px">'
+            + '<div style="font-size:0.62rem;color:var(--accent);margin-bottom:3px;display:flex;align-items:center;gap:5px"><span class="mini-spin"></span>' + lbl + '</div>'
+            + '<div style="height:5px;background:var(--surface-2);border-radius:3px;overflow:hidden"><div style="height:100%;width:' + pct + '%;background:var(--accent);transition:width 0.3s ease"></div></div></div>';
+        } else if (run && run.status === 'failed') {
+          action = '<div style="display:flex;flex-direction:column;gap:4px;align-items:flex-end;max-width:220px">'
+            + statusBadgeHTML('error', '✕ exercise failed')
+            + '<span style="font-size:0.6rem;color:var(--muted);text-align:right;word-break:break-word" title="' + esc(run.error || '') + '">' + esc((run.error || '').slice(0, 80)) + '</span>'
+            + '<button class="model-order-btn" data-models-exercise="' + esc(name) + '" style="font-size:0.55rem;text-transform:uppercase;letter-spacing:0.05em">Retry</button></div>';
+        } else {
+          action = '<button class="model-order-btn" data-models-exercise="' + esc(name) + '" style="font-size:0.55rem;text-transform:uppercase;letter-spacing:0.05em">Exercise</button>';
+        }
         if (!m) {
           return '<div class="card" style="padding:14px 16px;margin-bottom:0.6rem">'
             + '<div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">'

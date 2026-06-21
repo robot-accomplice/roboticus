@@ -35,18 +35,33 @@ func handleComparisonRunExerciseControl(deps WSHandlerDeps, cmd ControlCommand) 
 		deps.Bus.NotifyTopicChanged(TopicComparison)
 	}
 
+	// Each completed prompt advances the per-model progress bar (pushed live).
+	onProgress := func(done, total int) {
+		exerciseRuns.progress(model, done, total)
+		if deps.Bus != nil {
+			deps.Bus.NotifyTopicChanged(TopicComparison)
+		}
+	}
 	go func() {
 		defer func() {
-			exerciseRuns.finish(model)
-			if deps.Bus != nil {
-				deps.Bus.NotifyTopicChanged(TopicComparison)
-			}
 			if rec := recover(); rec != nil {
+				exerciseRuns.fail(model, "exercise panicked")
+				if deps.Bus != nil {
+					deps.Bus.NotifyTopicChanged(TopicComparison)
+				}
 				log.Error().Interface("panic", rec).Str("model", model).Msg("run-exercise: panic in background exercise")
 			}
 		}()
-		if _, err := routes.RunModelExercise(context.Background(), deps.Pipeline, deps.Store, deps.Config, deps.AgentName, model, deps.Bus); err != nil {
+		// On failure, keep a failed entry (with reason) so the UI surfaces it rather
+		// than the spinner silently clearing (no-silent-failures); on success, clear.
+		if _, err := routes.RunModelExercise(context.Background(), deps.Pipeline, deps.Store, deps.Config, deps.AgentName, model, deps.Bus, onProgress); err != nil {
+			exerciseRuns.fail(model, err.Error())
 			log.Warn().Err(err).Str("model", model).Msg("run-exercise: background exercise failed")
+		} else {
+			exerciseRuns.finish(model)
+		}
+		if deps.Bus != nil {
+			deps.Bus.NotifyTopicChanged(TopicComparison)
 		}
 	}()
 
