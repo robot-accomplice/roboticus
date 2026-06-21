@@ -81,6 +81,13 @@ var CommonIntentBaselines = []IntentBaseline{
 	{Model: "openrouter/openai/gpt-4o-mini", IntentClass: "EXECUTION", Quality: 0.8950},
 	{Model: "openrouter/openai/gpt-4o-mini", IntentClass: "MEMORY_RECALL", Quality: 0.7990},
 	{Model: "openrouter/openai/gpt-4o-mini", IntentClass: "TOOL_USE", Quality: 0.6490},
+	{Model: "moonshot/kimi-k2.6", IntentClass: "CODING", Quality: 0.4100},
+	{Model: "moonshot/kimi-k2.6", IntentClass: "CONVERSATION", Quality: 0.9344},
+	{Model: "moonshot/kimi-k2.6", IntentClass: "DELEGATION", Quality: 0.9205},
+	{Model: "moonshot/kimi-k2.6", IntentClass: "EXECUTION", Quality: 0.8380},
+	{Model: "moonshot/kimi-k2.6", IntentClass: "INTROSPECTION", Quality: 0.8160},
+	{Model: "moonshot/kimi-k2.6", IntentClass: "MEMORY_RECALL", Quality: 0.8005},
+	{Model: "moonshot/kimi-k2.6", IntentClass: "TOOL_USE", Quality: 0.6327},
 }
 
 // CommonModelBaselines provides the legacy 6-axis view for display purposes.
