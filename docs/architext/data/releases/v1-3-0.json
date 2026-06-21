@@ -1037,7 +1037,7 @@
         "intelligent-parallel-compaction-engine"
       ],
       "evidence": [
-        "tmp-soak-suite/gate-authority/scorecard.json"
+        "docs/releases/v1.3.0-soak-scorecard.json"
       ]
     },
     {
@@ -1055,7 +1055,7 @@
         "benchmark-approach-full-audit-through-framework"
       ],
       "evidence": [
-        "tmp-soak-suite/gate-authority/scorecard.json"
+        "docs/releases/v1.3.0-soak-scorecard.json"
       ]
     },
     {
@@ -1086,7 +1086,7 @@
         "agency-autonomy-governance-hardening"
       ],
       "evidence": [
-        "tmp-soak-suite/gate-authority/scorecard.json"
+        "docs/releases/v1.3.0-soak-scorecard.json"
       ]
     },
     {
@@ -1144,7 +1144,7 @@
       "evidence": [
         "internal/db/hygiene.go RunHygiene (proof model)",
         "internal/daemon/daemon_heartbeats.go maintenance heartbeat",
-        "tmp-soak-suite/gate-authority/scorecard.json"
+        "docs/releases/v1.3.0-soak-scorecard.json"
       ]
     },
     {
@@ -1160,7 +1160,7 @@
       ],
       "evidence": [
         "internal/agency/memory_provider.go",
-        "tmp-soak-suite/gate-authority/scorecard.json"
+        "docs/releases/v1.3.0-soak-scorecard.json"
       ]
     },
     {
@@ -1198,7 +1198,7 @@
         "intelligent-parallel-compaction-engine",
         "agent-tool-use-consistency-rca"
       ],
-      "resolution": "Green 9/9 release behavioral soak on frozen HEAD e1741b11 (gate-on-resolution, DeepSeek-flash, Ollama uninstalled): embedder/local-chat-host/battery/adversarial/memory-grounding/prompt-compression/soak-fuzz/answer-fidelity/answer-fidelity-live all PASS. Scorecard: tmp-soak-suite/gate-authority/scorecard.json"
+      "resolution": "Green 9/9 release behavioral soak on the frozen ship HEAD f51af11c (gate-on-resolution, DeepSeek-flash, Ollama uninstalled): all nine runners PASS. Durable scorecard: docs/releases/v1.3.0-soak-scorecard.json"
     },
     {
       "id": "v130-blocker-windows-retest",
@@ -1248,10 +1248,10 @@
   "evidence": [
     {
       "id": "v130-behavioral-soak-green",
-      "label": "Green 9/9 release behavioral soak (frozen HEAD e1741b11)",
+      "label": "Green 9/9 release behavioral soak (frozen ship HEAD f51af11c)",
       "kind": "document",
       "status": "complete",
-      "href": "tmp-soak-suite/gate-authority/scorecard.json"
+      "href": "docs/releases/v1.3.0-soak-scorecard.json"
     }
   ]
 }
