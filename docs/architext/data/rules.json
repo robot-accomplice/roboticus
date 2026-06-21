@@ -844,6 +844,24 @@
     "edit": true,
     "delete": true
    }
+  },
+  {
+   "id": "reactive-guards-default-off-earn-reinstatement",
+   "title": "Reactive guards are default-off; they earn reinstatement only by proof shaping is inadequate AND absence does real harm",
+   "category": "Design",
+   "criticality": "high",
+   "order": 332,
+   "source": "operator",
+   "summary": "Reactive output guards are brittle shaping (they collapse outside their exact scenario) and token-burning (every false fire is a paid retry round-trip). Default is NO reactive guard. A removed guard earns reinstatement ONLY by proof that (1) preemptive shaping cannot produce the right output at generation time AND (2) real harm results from its absence (a recorded-state RED, not a hypothetical). Grounded correctness/truth verification that checks output against recorded execution/state is NOT brittle shaping and is kept (financial/action/execution-truth, weak-model floor, etc.). The v1.3.0 cull reduced the pipeline guard layer 30->16.",
+   "rationale": "A guard that fires is shaping that already failed (the v1.2.0 preemptive-shaping thesis); quality and cost point the same way. Proven: the internal_jargon NARRATED_DELEGATION guard inverted on a legitimate introspection request, canning a correct answer after 4 model calls.",
+   "appliesTo": [
+    "internal/pipeline guard layer",
+    "behavioral correctness"
+   ],
+   "protection": {
+    "edit": true,
+    "delete": true
+   }
   }
  ]
 }
