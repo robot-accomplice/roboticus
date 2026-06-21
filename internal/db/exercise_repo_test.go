@@ -406,3 +406,42 @@ func TestExerciseScorecard_SingleModelExerciseDoesNotHideOthers(t *testing.T) {
 		t.Fatalf("model-b missing from scorecard")
 	}
 }
+
+// TestExerciseScorecard_ExcludesAccessFailures pins the fix for the "unreachable
+// model reads as F 0%" wart: a model whose only evidence is access failures
+// (auth/credit/circuit — not quality verdicts) must be EXCLUDED from the scorecard
+// (shows "not measured"), while a real quality-assessed result is included.
+func TestExerciseScorecard_ExcludesAccessFailures(t *testing.T) {
+	store := testTempStore(t)
+	ctx := context.Background()
+	if err := InsertBaselineRun(ctx, store, BaselineRunRow{
+		RunID: "run-access", Initiator: "test", Status: "completed",
+		ModelCount: 2, Models: []string{"prov/unreachable", "prov/real"}, Iterations: 1,
+	}); err != nil {
+		t.Fatalf("InsertBaselineRun: %v", err)
+	}
+	mk := func(id, model, rc string, q float64, passed bool) {
+		t.Helper()
+		if err := InsertExerciseResult(ctx, store, ExerciseResultRow{
+			ID: id, RunID: "run-access", Model: model, IntentClass: "CODING",
+			Complexity: "simple", Prompt: "p", Quality: q, LatencyMs: 10,
+			ResultClass: rc, Passed: passed,
+		}); err != nil {
+			t.Fatalf("InsertExerciseResult %s: %v", id, err)
+		}
+	}
+	mk("a1", "prov/unreachable", "provider_authentication_failure", 0, false)
+	mk("a2", "prov/unreachable", "provider_credit_exhausted", 0, false)
+	mk("r1", "prov/real", "clean_pass", 0.9, true)
+
+	models := map[string]bool{}
+	for _, e := range ExerciseScorecard(ctx, store) {
+		models[e.Model] = true
+	}
+	if models["prov/unreachable"] {
+		t.Error("a model with only access failures (auth/credit) must be excluded, not graded F 0%")
+	}
+	if !models["prov/real"] {
+		t.Error("a quality-assessed model must be present in the scorecard")
+	}
+}
