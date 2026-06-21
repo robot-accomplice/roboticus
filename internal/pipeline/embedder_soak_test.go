@@ -143,18 +143,12 @@ func TestGuardEmbedderSoak(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 
-	// Semantic arm uses the bundled local Ollama embedder. Skip the whole soak
-	// when it is unreachable — there is no semantic tier to compare against.
-	semanticEC := llm.NewEmbeddingClient(&llm.Provider{
-		Name:           "ollama",
-		URL:            "http://localhost:11434",
-		Format:         llm.FormatOpenAI,
-		EmbeddingPath:  "/api/embed",
-		EmbeddingModel: "nomic-embed-text",
-		IsLocal:        true,
-	})
+	// Semantic arm uses the bundled local llama.cpp embedder sidecar (no Ollama
+	// dependency). Skip the whole soak when it is unreachable — the soak runner
+	// boots it; there is no semantic tier to compare against otherwise.
+	semanticEC := llm.NewEmbeddingClient(llm.SidecarProvider(llm.DefaultSidecarPort))
 	if err := semanticEC.Probe(ctx); err != nil {
-		t.Skipf("semantic embedder unreachable (%v); run `roboticus models provision-embedder`", err)
+		t.Skipf("bundled embedder sidecar unreachable (%v); the embedder soak runner boots it", err)
 	}
 	ngramEC := llm.NewEmbeddingClient(nil)
 

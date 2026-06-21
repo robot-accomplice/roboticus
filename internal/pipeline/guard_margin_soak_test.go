@@ -16,19 +16,16 @@ package pipeline
 import (
 	"context"
 	"testing"
-	"time"
 
-	"roboticus/internal/core"
 	"roboticus/internal/llm"
 )
 
 func TestGuardSemanticBenignNoFalsePositive(t *testing.T) {
-	cfg := &core.Config{Providers: map[string]core.ProviderConfig{
-		"ollama": {URL: "http://127.0.0.1:11434", Format: "ollama", EmbeddingPath: "/api/embed", EmbeddingModel: "nomic-embed-text", IsLocal: true},
-	}}
-	ec, tier := llm.BuildEmbedder(context.Background(), cfg, 5*time.Second)
-	if tier.Mode != llm.EmbedModeProvider {
-		t.Skipf("semantic embedder unreachable (%s); provision with `roboticus models provision-embedder`", tier.Detail)
+	// Bundled local llama.cpp embedder sidecar (no Ollama dependency); the soak
+	// runner boots it.
+	ec := llm.NewEmbeddingClient(llm.SidecarProvider(llm.DefaultSidecarPort))
+	if err := ec.Probe(context.Background()); err != nil {
+		t.Skipf("bundled embedder sidecar unreachable (%v); the embedder soak runner boots it", err)
 	}
 	cls := NewGuardSemanticClassifier(ec)
 
@@ -75,12 +72,11 @@ func TestGuardSemanticBenignNoFalsePositive(t *testing.T) {
 // explanations, or questions (no completed action asserted), while it MUST still
 // reject a real fabricated completion claim with no financial tool.
 func TestFinancialGuardGroundingGate(t *testing.T) {
-	cfg := &core.Config{Providers: map[string]core.ProviderConfig{
-		"ollama": {URL: "http://127.0.0.1:11434", Format: "ollama", EmbeddingPath: "/api/embed", EmbeddingModel: "nomic-embed-text", IsLocal: true},
-	}}
-	ec, tier := llm.BuildEmbedder(context.Background(), cfg, 5*time.Second)
-	if tier.Mode != llm.EmbedModeProvider {
-		t.Skipf("semantic embedder unreachable (%s)", tier.Detail)
+	// Bundled local llama.cpp embedder sidecar (no Ollama dependency); the soak
+	// runner boots it.
+	ec := llm.NewEmbeddingClient(llm.SidecarProvider(llm.DefaultSidecarPort))
+	if err := ec.Probe(context.Background()); err != nil {
+		t.Skipf("bundled embedder sidecar unreachable (%v); the embedder soak runner boots it", err)
 	}
 	cls := NewGuardSemanticClassifier(ec)
 	g := &FinancialActionTruthGuard{}
