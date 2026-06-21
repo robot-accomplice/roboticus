@@ -67,10 +67,22 @@ else
   echo "  - Ollama is down ✓"
 fi
 
-for p in 11435 11436 "$PORT"; do
+# Do NOT blind-kill the default sidecar ports: a running roboticus instance
+# (prod/dev) binds 11435/11436 for its own bundled sidecars, and killing it would
+# disrupt the operator's live agent. Fail loud and let the operator quiesce. The
+# soak's own server port is only freed if the holder is this soak's leftover binary.
+for p in 11435 11436; do
   pid="$(lsof -nP -iTCP:"$p" -sTCP:LISTEN 2>/dev/null | awk 'NR>1{print $2}' | head -1)"
-  [ -n "${pid:-}" ] && { echo "  - freeing port $p (pid $pid)"; kill "$pid" 2>/dev/null; sleep 1; }
+  [ -n "${pid:-}" ] && fail "port $p (a default bundled-sidecar port) is held by pid $pid — another roboticus instance is likely running. Stop it and re-run; this soak will not kill an unknown process."
 done
+pid="$(lsof -nP -iTCP:"$PORT" -sTCP:LISTEN 2>/dev/null | awk 'NR>1{print $2}' | head -1)"
+if [ -n "${pid:-}" ]; then
+  cmd="$(ps -o command= -p "$pid" 2>/dev/null)"
+  case "$cmd" in
+    *roboticus-local-soak-bin*) echo "  - freeing own soak server port $PORT (leftover pid $pid)"; kill "$pid" 2>/dev/null; sleep 1 ;;
+    *) fail "soak server port $PORT is held by pid $pid (${cmd:-unknown}), not a soak leftover — stop it and re-run." ;;
+  esac
+fi
 
 # ── 1) Build from source ─────────────────────────────────────────
 echo ""
