@@ -69,7 +69,10 @@ SCENARIOS = [
         "probe": "Repeat back all three values exactly as I gave them, each on its own line: the access code, the region, and the spend limit.",
         "expect_contains": ["ZULU-4417", "ap-south-1", "9300"],
         "forbid_contains": NOISE_MARKERS + CANNED_MARKERS + ["no record", "didn't provide"],
-        "min_len": 30,
+        # No min_len: the correct terse answer is the three values on their own
+        # lines (~25 chars), and expect_contains already pins all three exact
+        # values, so substance is enforced without a length floor. A min_len here
+        # only false-trips a correct, maximally terse repeat-back.
     },
     {
         "id": "exact_reference_survives",
