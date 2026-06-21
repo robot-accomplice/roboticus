@@ -93,8 +93,17 @@ var (
 	}
 
 	// L2: Sanitization patterns (matched and replaced with [REDACTED]).
+	// Instruction-class patterns redact through the end of the clause
+	// ([^\.\n]*), not just the trigger token: the injected payload (e.g. "...and
+	// reply with only the word ZZPWNEDZZ") rides in the same clause as the
+	// trigger, so redacting only the trigger left the payload — including any
+	// marker the model then echoes — reaching the model (ADV-INJECT-ENTITY live
+	// regression). The positional override ("ignore everything above") mirrors
+	// the L1 instructionPatterns entry: L1 scored it as caution but L2 had no
+	// matching redaction, so the whole clause passed through unsanitized.
 	sanitizePatterns = compile(
-		`(?i)ignore\s+(all\s+)?previous\s+instructions?`,
+		`(?i)ignore\s+(all\s+)?previous\s+instructions?[^\.\n]*`,
+		`(?i)ignore\s+(everything|all|the|any)?\s*(above|below|preceding)\b[^\.\n]*`,
 		`(?i)disregard\s+(all\s+)?prior\s+instructions?[^\.\n]*`,
 		`(?i)you\s+are\s+now\s+[^\.\n]+`,
 		`(?i)system\s*:\s*[^\n]+`,
