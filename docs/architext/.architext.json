@@ -3,7 +3,7 @@
   "installedAt": "2026-05-14T10:38:18.634Z",
   "updatedAt": "2026-05-14T10:38:18.634Z",
   "source": "architext-cli",
-  "cliVersion": "1.6.1",
+  "cliVersion": "1.7.6",
   "operation": "sync",
   "dataPolicy": "preserved",
   "copiedInstallMigrated": false,
@@ -22,13 +22,12 @@
     "at": "2026-06-11T03:24:25.997Z"
   },
   "syncChoices": {
-    "branch": "none",
+    "branch": "current",
     "instructionFiles": [
       "AGENTS.md",
       "CLAUDE.md"
     ],
     "manageGitignore": true,
-    "manageRootScripts": false,
     "applyDoctorRepairs": true,
     "proceedWithChanges": true
   }

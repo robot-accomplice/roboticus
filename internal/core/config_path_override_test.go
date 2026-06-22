@@ -15,6 +15,7 @@ import (
 func TestApplyConfigPatch_HonorsConfigFilePathOverride(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)   // Windows: os.UserHomeDir reads %USERPROFILE%, not $HOME
 	defaultPath := ConfigFilePath() // no override yet -> <home>/.roboticus/roboticus.toml
 
 	instanceDir := t.TempDir()
@@ -58,6 +59,7 @@ func TestApplyConfigPatch_HonorsConfigFilePathOverride(t *testing.T) {
 func TestConfigFilePath_FallsBackToDefaultWhenNoOverride(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // Windows: os.UserHomeDir reads %USERPROFILE%, not $HOME
 	SetConfigFilePathOverride("")
 	want := filepath.Join(home, ".roboticus", "roboticus.toml")
 	if got := ConfigFilePath(); got != want {

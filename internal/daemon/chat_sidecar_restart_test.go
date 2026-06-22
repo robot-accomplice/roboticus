@@ -47,7 +47,9 @@ func TestRestartChatSidecar_EnabledWithoutBinaryErrors(t *testing.T) {
 	cfgPath := filepath.Join(dir, "roboticus.toml")
 	// enable=true with no GGUF falls back to the bundled floor spec, so the host is
 	// "enabled"; the binary lives under the (nonexistent) instance dir, so Stat fails.
-	if err := os.WriteFile(cfgPath, []byte("[database]\npath = \""+filepath.Join(dir, "state.db")+"\"\n\n[models.local_chat_host]\nenable = true\n"), 0o600); err != nil {
+	// Single-quoted TOML literal string: a Windows path (C:\Users\...) in a double-quoted
+	// string would parse backslashes as escapes (\U -> "non-hex character").
+	if err := os.WriteFile(cfgPath, []byte("[database]\npath = '"+filepath.Join(dir, "state.db")+"'\n\n[models.local_chat_host]\nenable = true\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	core.SetConfigFilePathOverride(cfgPath)
