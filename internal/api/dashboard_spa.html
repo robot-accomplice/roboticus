@@ -8066,8 +8066,8 @@
         var st = String(state || '').toLowerCase();
         if (st.indexOf('half') >= 0) return '<span class="badge warning" style="font-size:0.6rem">half-open</span>';
         if (st.indexOf('open') >= 0) return '<span class="badge error" style="font-size:0.6rem">open</span>';
-        if (st.indexOf('closed') >= 0) return '<span class="badge success" style="font-size:0.6rem">healthy</span>';
-        return '<span class="badge neutral" style="font-size:0.6rem">' + esc(state || 'unknown') + '</span>';
+        // Not open or half-open => closed. There is no "unknown" breaker state.
+        return '<span class="badge success" style="font-size:0.6rem">healthy</span>';
       }
       var headRow = '<div style="display:grid;grid-template-columns:2fr 0.8fr 1fr 1.4fr;gap:12px;padding:11px 18px;background:var(--surface);font-family:var(--font-headline);font-size:0.58rem;letter-spacing:0.12em;color:var(--muted);text-transform:uppercase"><span>Provider</span><span>Type</span><span>Breaker</span><span style="text-align:right">Health</span></div>';
       var rows = (models.length === 0)
@@ -8121,7 +8121,12 @@
       // row yet so they are visible and individually exercisable.
       var measuredNames = {};
       measured.forEach(function(m) { measuredNames[m.model] = true; });
-      var unmeasured = self._modelsRoutingChain().filter(function(name) { return name && !measuredNames[name]; });
+      // Candidate source: the backend's routable list (router targets — includes the
+      // bundled local chat host + any newly-added model), falling back to the configured
+      // routing chain. Anything without a measured row is shown as "not yet measured" +
+      // exercisable, so a new model is visible immediately, never hidden until benchmarked.
+      var routable = (c.candidates && c.candidates.length) ? c.candidates : self._modelsRoutingChain();
+      var unmeasured = (routable || []).filter(function(name) { return name && !measuredNames[name]; });
 
       var head = '<div style="display:flex;align-items:baseline;gap:10px;margin-bottom:6px"><span style="font-family:var(--font-headline);font-size:1rem;font-weight:600">Comparison &amp; recommendations</span><span style="color:var(--muted);font-size:0.78rem">measured through-framework evidence</span></div>';
       var warn = '<div style="font-size:0.74rem;color:var(--warning);margin-bottom:16px;display:flex;align-items:center;gap:7px"><span>⚠</span>Measured-only. Uncalibrated cold-start priors were purged: a model shows no grade until it is exercised through the real pipeline.</div>';
