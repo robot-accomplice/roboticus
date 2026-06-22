@@ -8211,7 +8211,7 @@
               var fits = (ramGb != null && minRam != null) ? (minRam <= ramGb) : null;
               var sizeGb = self._ggufSizeGb(f.size);
               var chip;
-              if (fits === true) chip = statusBadgeHTML('success', '✓ needs ~' + minRam + ' GB');
+              if (fits === true) chip = statusBadgeHTML('success', 'needs ~' + minRam + ' GB');
               else if (fits === false) chip = statusBadgeHTML('warning', 'needs ~' + minRam + ' GB');
               else chip = statusBadgeHTML('neutral', minRam != null ? ('~' + minRam + ' GB') : 'size unknown');
               return { file: f.file, quant: f.quant || '', sizeGb: sizeGb, fits: fits, chip: chip };
@@ -8229,6 +8229,7 @@
                   + '</div>';
               }).join('') + '</div>';
             }
+            filesHtml += '<div style="margin-top:9px"><button class="model-order-btn" data-models-files-hide="' + esc(repo) + '" style="font-size:0.55rem;text-transform:uppercase;letter-spacing:0.05em">Hide GGUF files</button></div>';
           } else {
             filesHtml = '<div style="margin-top:13px"><button class="model-order-btn" data-models-files="' + esc(repo) + '" style="font-size:0.55rem;text-transform:uppercase;letter-spacing:0.05em">View GGUF files</button></div>';
           }
@@ -12598,6 +12599,13 @@
         App._catalogSearching = false; App._catalogResults = []; App.navigate('models');
         toast('HuggingFace search failed: ' + ((err && err.message) || err), 'error');
       });
+      return;
+    }
+    var hideFilesBtn = e.target.closest('[data-models-files-hide]');
+    if (hideFilesBtn) {
+      var hideRepo = hideFilesBtn.getAttribute('data-models-files-hide');
+      if (App._catalogFiles) delete App._catalogFiles[hideRepo];
+      App.navigate('models');
       return;
     }
     var filesBtn = e.target.closest('[data-models-files]');
