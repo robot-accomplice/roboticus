@@ -6638,10 +6638,24 @@
           var key = (failed.name || failed.step_type || failed.type || 'failure');
           var g = groups[key] || (groups[key] = { title: key, count: 0, lastSeen: '', sample: '', channel: t.channel || '', items: [] });
           g.count++;
-          g.items.push({ time: t.created_at || '', channel: t.channel || '', detail: String(failed.output || failed.input || failed.action || failed.name || key) });
+          // Capture the real per-failure context the trace records: the failure kind
+          // (error/timeout), latency, the turn id, and any stage output. Stages don't
+          // persist a rich error string (the RCA fallback notes canonical diagnostics
+          // aren't kept), so when there's no output we say so and offer the trace drill-in
+          // rather than repeating the stage name (which read as anemic).
+          var fdetail = String(failed.output || failed.input || failed.action || '');
+          g.items.push({
+            time: t.created_at || '',
+            channel: t.channel || '',
+            turnId: t.turn_id || '',
+            sessionId: t.session_id || '',
+            outcome: String(failed.outcome || failed.status || '').toLowerCase(),
+            durMs: (failed.duration_ms != null ? failed.duration_ms : null),
+            detail: fdetail
+          });
           if (!g.lastSeen || (t.created_at && t.created_at > g.lastSeen)) {
             g.lastSeen = t.created_at || g.lastSeen;
-            g.sample = String(failed.output || failed.input || failed.action || failed.name || key);
+            g.sample = fdetail || ('outcome: ' + (failed.outcome || failed.status || 'failure'));
           }
         });
         var groupList = Object.keys(groups).map(function(k) { return groups[k]; }).sort(function(a, b) { return b.count - a.count; });
@@ -6650,11 +6664,25 @@
           var isOpen = !!_egOpen[g.title];
           var itemsHtml = '';
           if (isOpen) {
-            itemsHtml = '<div style="margin-top:0.6rem;border-top:1px solid var(--border-ghost);padding-top:0.5rem;display:flex;flex-direction:column;gap:0.45rem;max-height:280px;overflow-y:auto">'
+            itemsHtml = '<div style="margin-top:0.6rem;border-top:1px solid var(--border-ghost);padding-top:0.5rem;display:flex;flex-direction:column;gap:0.5rem;max-height:300px;overflow-y:auto">'
               + g.items.slice().reverse().map(function(it) {
-                  return '<div style="font-family:var(--font-mono);font-size:0.64rem;line-height:1.4">'
-                    + '<div style="color:var(--outline)">' + esc(formatRelative(it.time)) + (it.channel ? ' / ' + esc(it.channel) : '') + '</div>'
-                    + '<div style="color:var(--text);word-break:break-word;white-space:pre-wrap">' + esc(truncate(it.detail, 400)) + '</div></div>';
+                  var meta = [];
+                  if (it.outcome) meta.push(it.outcome);
+                  if (it.durMs != null) meta.push(it.durMs + 'ms');
+                  if (it.turnId) meta.push('turn ' + String(it.turnId).slice(0, 8));
+                  var clickable = it.sessionId ? ' data-errjump-session="' + esc(it.sessionId) + '" title="Open this turn in Live Traces"' : '';
+                  var cursor = it.sessionId ? 'cursor:pointer;' : '';
+                  var body = it.detail
+                    ? '<div style="color:var(--text);word-break:break-word;white-space:pre-wrap;margin-top:3px">' + esc(truncate(it.detail, 400)) + '</div>'
+                    : '<div style="color:var(--muted);font-style:italic;margin-top:3px">no stage detail recorded — open the turn trace for full RCA</div>';
+                  return '<div' + clickable + ' style="' + cursor + 'font-family:var(--font-mono);font-size:0.64rem;line-height:1.4;border-left:2px solid var(--error);padding:1px 0 1px 0.55rem">'
+                    + '<div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline">'
+                    + '<span style="color:var(--outline)">' + esc(formatRelative(it.time)) + (it.channel ? ' / ' + esc(it.channel) : '') + '</span>'
+                    + (meta.length ? '<span style="color:var(--error);font-size:0.6rem;text-transform:uppercase;letter-spacing:0.04em">' + esc(meta.join(' · ')) + '</span>' : '')
+                    + '</div>'
+                    + body
+                    + (it.sessionId ? '<div style="color:var(--accent);font-size:0.6rem;margin-top:2px">open trace →</div>' : '')
+                    + '</div>';
                 }).join('')
               + '</div>';
           }
@@ -12786,6 +12814,14 @@
         toast('Enable failed: ' + ((err && err.message) || err), 'error');
         modelsEnableBtn.disabled = false;
       });
+      return;
+    }
+    // An error-group ITEM drills into its turn's Live Trace (checked before the group
+    // toggle, since items live inside the group card).
+    var errJump = e.target.closest('[data-errjump-session]');
+    if (errJump) {
+      App._tracesSessionId = errJump.getAttribute('data-errjump-session') || '';
+      setActiveTab('metrics', 'traces');
       return;
     }
     var errGroupEl = e.target.closest('[data-errgroup]');
