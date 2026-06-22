@@ -107,6 +107,16 @@ func requiredActionEvidenceForTurnPolicy(policy TurnEnvelopePolicy) []string {
 	if policy.ToolProfile == ToolProfileFocusedMemoryAction {
 		evidence = append(evidence, string(agenttools.OperationMemoryRead))
 	}
+	// A delegation-imperative turn requires delegation evidence so the delegation-phase
+	// shaping fires: without this the turn retains orchestration tools but the model is
+	// never steered to invoke orchestrate-subagents, so it introspects and tries to do the
+	// work itself instead of delegating (observed 2026-06-22: an explicit "have a subagent
+	// do X" turn never delegated because RequiredActionEvidence was empty here). Keyed on
+	// RequireDelegation (a COMMAND to a subagent), not the profile, so a capability/
+	// introspection query about subagents — same profile — is not forced to delegate.
+	if policy.RequireDelegation {
+		evidence = append(evidence, string(agenttools.OperationDelegation))
+	}
 	return evidence
 }
 

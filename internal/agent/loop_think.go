@@ -162,6 +162,13 @@ func (l *Loop) buildThinkRequest(ctx context.Context, session *Session) *llm.Req
 			Role:    "system",
 			Content: phaseInstruction,
 		})
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("delegation_phase_shaped", "info",
+				"pinned orchestrate-subagents and steered the turn to delegate",
+				"The turn required delegation evidence but had not yet invoked orchestrate-subagents, so the framework pinned that tool into the request and instructed the model to invoke it rather than narrate or do the work itself.",
+				map[string]any{"source": "delegation_phase"},
+			)
+		}
 	}
 	return req
 }

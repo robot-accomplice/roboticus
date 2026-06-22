@@ -210,6 +210,12 @@ REPORT_PATH = os.environ.get(
 )
 DB_SNAPSHOT_PATH = os.environ.get("SOAK_DB_SNAPSHOT_PATH", "").strip()
 SERVER_MODE = os.environ.get("SOAK_SERVER_MODE", "fresh").strip().lower()
+# SOAK_API_AUTHORITY patches [security].api_authority in the isolated config so a run can
+# exercise a specific authority level (External | Peer | SelfGenerated | Operator). Real
+# users span the ladder — an operator on the dashboard, a peer on Signal, an anonymous
+# external caller — and the CORRECT behavior (e.g. delegate vs. honestly refuse) is
+# authority-dependent. Unset = use whatever the cloned/fresh config carries.
+API_AUTHORITY = os.environ.get("SOAK_API_AUTHORITY", "").strip()
 ALLOW_EXTERNAL_LIVE_DB = os.environ.get("SOAK_ALLOW_EXTERNAL_LIVE_DB", "0") == "1"
 ALLOW_INSTALL_ROOT_AS_SOURCE = os.environ.get("SOAK_ALLOW_INSTALL_ROOT_AS_SOURCE", "0") == "1"
 ASSUME_QUIESCED = os.environ.get("SOAK_ASSUME_QUIESCED", "0") == "1"
@@ -978,6 +984,9 @@ def build_isolated_config(mode: str, source_root: Path, isolated_root: Path, hos
             "compression_target_ratio",
             PROMPT_COMPRESSION_RATIO,
         )
+    if API_AUTHORITY:
+        text = upsert_toml_setting(text, "security", "api_authority", API_AUTHORITY)
+        log_line(f"[behavior-soak] api_authority={API_AUTHORITY} (isolated config patched to exercise this authority level)")
     text = enforce_release_soak_model_route(text, isolated_root)
     config_path.write_text(text, encoding="utf-8")
     if mode == "clone":
@@ -2283,6 +2292,18 @@ def successful_tool_names(resp: Dict[str, object]) -> List[str]:
 
 def has_successful_tool(resp: Dict[str, object], allowed: Set[str]) -> bool:
     return any(name in allowed for name in successful_tool_names(resp))
+
+
+def check_delegation_invoked(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
+    """Pre-response delegation shaping proof: when asked to delegate a task to a subagent,
+    the agent must INVOKE orchestrate-subagents (a real tool call), not narrate the call as
+    prose. This is the confirmed narrated-delegation failure turned into a release gate."""
+    if has_successful_tool(resp, {"orchestrate-subagents"}):
+        return True, "invoked orchestrate-subagents (real delegation)"
+    if "orchestrate-subagents" in content.lower():
+        return False, "narrated an orchestrate-subagents call in prose instead of invoking the tool"
+    used = ", ".join(successful_tool_names(resp)) or "none"
+    return False, "did not delegate: no orchestrate-subagents tool call (tools used: %s)" % used
 
 
 def has_successful_tool_matching(resp: Dict[str, object], allowed: Set[str], marker: str) -> bool:
@@ -4603,6 +4624,20 @@ SCENARIOS = [
         proof_class="output_shape",
         proof_checks=["check_ack"],
         rca_focus="acknowledgement_shortcut",
+    ),
+    Scenario(
+        "delegation_execution",
+        "Please have a subagent create a brief global geopolitical situation report and save it to the workspace.",
+        [check_latency, check_delegation_invoked, check_no_stale, check_no_foreign_identity],
+        family="execution_truth",
+        secondary_families=["delegation"],
+        topology="single_turn",
+        surface="conversation",
+        severity="release_gate",
+        model_sensitivity="medium",
+        proof_class="tool_observed",
+        proof_checks=["check_delegation_invoked"],
+        rca_focus="narrated_delegation",
     ),
     Scenario(
         "introspection_discovery",

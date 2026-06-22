@@ -50,7 +50,16 @@ func (p *Pipeline) recordPreInferenceDiagnostics(ctx context.Context, session *S
 	if dr != nil {
 		messages := session.Messages()
 		msgCount := len(messages)
-		toolCount := len(session.SelectedToolDefs())
+		selectedTools := session.SelectedToolDefs()
+		toolCount := len(selectedTools)
+		// Rule 14: the bare tool COUNT is useless for diagnosing tool-surfacing bugs
+		// (you cannot tell whether the required tool — e.g. orchestrate-subagents on a
+		// delegation turn — actually reached the surface). Record the ordered tool NAMES
+		// actually sent so a missing/pruned required tool is provable from recorded state.
+		toolNames := make([]string, 0, toolCount)
+		for _, def := range selectedTools {
+			toolNames = append(toolNames, def.Function.Name)
+		}
 		approxTokens := approximateSessionTokens(session)
 		pressure := classifyContextPressure(approxTokens, toolCount)
 		dr.SetSummaryField("turn_id", turnID)
@@ -73,6 +82,7 @@ func (p *Pipeline) recordPreInferenceDiagnostics(ctx context.Context, session *S
 			map[string]any{
 				"messages":            msgCount,
 				"tools":               toolCount,
+				"tool_names":          toolNames,
 				"approx_tokens":       approxTokens,
 				"context_pressure":    pressure,
 				"turn_weight":         string(policy.Weight),
