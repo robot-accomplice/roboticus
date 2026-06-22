@@ -55,7 +55,7 @@ func (d *Daemon) runEmbedderSidecar(ctx context.Context, binPath string) {
 	ggufPath := llm.BundledGGUFPath(d.cfg, spec)
 	if err := llm.ProvisionGGUF(ctx, spec, ggufPath, provisionHTTPClient(), func(msg string) {
 		log.Info().Str("embedder", "provision").Msg(msg)
-	}); err != nil {
+	}, nil); err != nil {
 		log.Error().Err(err).Msg("embedder GGUF provisioning failed; staying on the config-resolved embedder")
 		return
 	}

@@ -38,7 +38,13 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 		if state.LocalRuntimeStatus != nil {
 			sidecar = state.LocalRuntimeStatus()
 		}
-		return localruntimeview.ReadLocalRuntime(context.Background(), state.Config, sidecar)
+		snap := localruntimeview.ReadLocalRuntime(context.Background(), state.Config, sidecar)
+		// Live catalog-install download state ({repo, file, pct, status, error}) so the
+		// Models page shows a progress bar / "restart to activate" reminder / failure.
+		if dl := chatDownloads.snapshot(); dl != nil {
+			snap["chat_download"] = dl
+		}
+		return snap
 	}
 
 	snapshots[TopicComparison] = func() any {

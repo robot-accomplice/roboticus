@@ -8428,7 +8428,21 @@
         body = hero + cards + table + info + embedSection;
       }
 
-      return Promise.resolve(header + tabNav + body);
+      var cd = (d && d.chat_download) || null;
+      var dlBanner = '';
+      if (cd && cd.status === 'downloading') {
+        dlBanner = '<div style="margin-bottom:1.25rem;padding:14px 18px;background:var(--surface-2);border:1px solid var(--accent-glow);border-radius:6px">'
+          + '<div style="display:flex;justify-content:space-between;align-items:center;font-size:0.8rem;color:var(--text);margin-bottom:9px"><span>Downloading <b style="font-family:var(--font-mono)">' + esc(cd.file || cd.repo || 'model') + '</b></span><span style="font-family:var(--font-mono);color:var(--accent)">' + (cd.pct || 0) + '%</span></div>'
+          + '<div style="height:8px;background:var(--surface);border-radius:4px;overflow:hidden"><div style="height:100%;width:' + (cd.pct || 0) + '%;background:var(--accent);transition:width 0.3s"></div></div></div>';
+      } else if (cd && cd.status === 'done') {
+        dlBanner = '<div style="margin-bottom:1.25rem;padding:14px 18px;background:var(--surface-2);border:1px solid var(--border-ghost);border-left:3px solid var(--accent);border-radius:6px;font-size:0.82rem;color:var(--text)"><span class="badge success" style="font-size:0.6rem;margin-right:8px">downloaded</span><b style="font-family:var(--font-mono)">' + esc(cd.file || cd.repo || 'model') + '</b> is downloaded and pinned. Restart Roboticus to activate it.</div>';
+      } else if (cd && cd.status === 'failed') {
+        dlBanner = '<div style="margin-bottom:1.25rem;padding:14px 18px;background:var(--surface-2);border:1px solid var(--error);border-radius:6px">'
+          + '<div style="font-size:0.82rem;color:var(--error)"><span class="badge error" style="font-size:0.6rem;margin-right:8px">download failed</span>' + esc(cd.file || cd.repo || 'model') + '</div>'
+          + (cd.error ? '<div style="font-family:var(--font-mono);font-size:0.68rem;color:var(--outline);margin-top:6px;word-break:break-word">' + esc(cd.error) + '</div>' : '')
+          + '<div style="font-size:0.72rem;color:var(--muted);margin-top:6px">Click Install again on the Catalog tab to retry.</div></div>';
+      }
+      return Promise.resolve(header + tabNav + dlBanner + body);
     },
     renderWallet: function() {
       var self = this;
@@ -12643,13 +12657,13 @@
       var mifRepo = mifBtn.getAttribute('data-mif-repo');
       var mifFile = mifBtn.getAttribute('data-mif-file');
       requestDashboardConfirmation(
-        'Install "' + mifFile + '" from ' + mifRepo + '?\n\nThis SHA256-verifies the GGUF and pins it as the local chat host. The bundled runtime downloads + verifies it on the next restart, then it binds.',
+        'Install "' + mifFile + '" from ' + mifRepo + '?\n\nThis SHA256-verifies and downloads the GGUF now (watch the progress bar), then pins it as the local chat host. Restart to activate it.',
         { title: 'Install GGUF', confirmLabel: 'Install' }
       ).then(function(ok) {
         if (!ok) return;
         mifBtn.disabled = true;
         App._wsControlRequest('models.catalog.install', { repo: mifRepo, file: mifFile }, 30000).then(function(r) {
-          toast('Installed ' + ((r && r.file) || mifFile) + ' — restart to download & activate', 'success');
+          toast('Downloading ' + ((r && r.file) || mifFile) + '\u2026 watch the progress bar', 'success'); App._wsSubscribe(['local_runtime']);
         }).catch(function(err) {
           toast('Install failed: ' + ((err && err.message) || err), 'error');
           mifBtn.disabled = false;
@@ -12661,13 +12675,13 @@
     if (installBtn) {
       var instRepo = installBtn.getAttribute('data-models-install');
       requestDashboardConfirmation(
-        'Install "' + instRepo + '" from HuggingFace?\n\nThis resolves the GGUF (preferring Q4_K_M), SHA256-verifies it, and pins it as the local chat host. The bundled runtime downloads + verifies it on the next restart, then it binds — the same provenance pin as the shipped models.',
+        'Install "' + instRepo + '" from HuggingFace?\n\nThis resolves the GGUF (preferring Q4_K_M), SHA256-verifies it, and downloads it now (watch the progress bar), then pins it as the local chat host. Restart to activate it.',
         { title: 'Install from HuggingFace', confirmLabel: 'Install' }
       ).then(function(ok) {
         if (!ok) return;
         installBtn.disabled = true;
         App._wsControlRequest('models.catalog.install', { repo: instRepo }, 30000).then(function(r) {
-          toast('Installed ' + ((r && r.file) || instRepo) + ((r && r.quant) ? ' (' + r.quant + ')' : '') + ' — restart to download & activate', 'success');
+          toast('Downloading ' + ((r && r.file) || instRepo) + ((r && r.quant) ? ' (' + r.quant + ')' : '') + '\u2026 watch the progress bar', 'success'); App._wsSubscribe(['local_runtime']);
         }).catch(function(err) {
           toast('Install failed: ' + ((err && err.message) || err), 'error');
           installBtn.disabled = false;

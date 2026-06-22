@@ -59,7 +59,7 @@ func (d *Daemon) runChatSidecar(ctx context.Context, binPath string, spec llm.GG
 	ggufPath := llm.BundledGGUFPath(d.cfg, spec)
 	if err := llm.ProvisionGGUF(ctx, spec, ggufPath, provisionHTTPClient(), func(msg string) {
 		log.Info().Str("chat_host", "provision").Msg(msg)
-	}); err != nil {
+	}, nil); err != nil {
 		log.Error().Err(err).Msg("chat host GGUF provisioning failed; local chat route stays unavailable")
 		return
 	}
