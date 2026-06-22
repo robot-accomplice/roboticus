@@ -108,3 +108,32 @@ func TestReadLocalRuntime_PinnedCurrentAndSidecar(t *testing.T) {
 		t.Errorf("sidecar live state not surfaced: %v", out["sidecar"])
 	}
 }
+
+// A disabled host is not actively serving any tier: even though the pinned GGUF SHA
+// still matches a catalog entry, no tier should be marked "current" (the row's "active"
+// badge) — it should offer "Enable" to re-activate instead. current_id still resolves so
+// the chat-host card can show which model is configured.
+func TestReadLocalRuntime_DisabledHostDropsCurrentBadge(t *testing.T) {
+	floor := llm.FloorChatModel()
+	cfg := &core.Config{}
+	cfg.Models.LocalChatHost = core.LocalChatHostConfig{
+		Enable: false,
+		GGUF: core.GGUFSpecConfig{
+			Repo:     floor.GGUF.Repo,
+			Revision: floor.GGUF.Revision,
+			File:     floor.GGUF.File,
+			SHA256:   floor.GGUF.SHA256,
+			Size:     floor.GGUF.Size,
+		},
+	}
+	out := ReadLocalRuntime(context.Background(), cfg, nil)
+
+	if out["chat_host"].(map[string]any)["enabled"].(bool) {
+		t.Error("chat_host.enabled should be false")
+	}
+	for _, tr := range out["tiers"].([]map[string]any) {
+		if tr["current"].(bool) {
+			t.Errorf("tier %q marked current while host disabled; expected none", tr["id"])
+		}
+	}
+}

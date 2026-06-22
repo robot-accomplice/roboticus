@@ -61,7 +61,10 @@ func ReadLocalRuntime(ctx context.Context, cfg *core.Config, sidecar *SidecarSta
 			"min_ram_gb":  fmt.Sprintf("%.0f", float64(m.MinRAMBytes)/gib),
 			"fits":        m.FitsRAM(ram),
 			"recommended": m.ID == recommended.ID,
-			"current":     m.ID == currentID,
+			// "current" drives the row's "active" badge / suppresses its Enable button.
+			// Gate it on host.Enable: a disabled host is not actively serving any tier,
+			// so a disabled-but-pinned tier shows "Enable" (to re-activate), not "active".
+			"current": m.ID == currentID && host.Enable,
 		})
 	}
 
