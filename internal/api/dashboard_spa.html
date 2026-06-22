@@ -12813,13 +12813,17 @@
     if (e.target.closest('#chat-host-disable')) {
       var disableBtn = e.target.closest('#chat-host-disable');
       requestDashboardConfirmation(
-        'Disable the bundled local chat host?\n\nThe pinned model is kept, so you can re-enable it later. Takes effect after a restart.',
+        'Disable the bundled local chat host?\n\nThe pinned model is kept, so you can re-enable it later. The sidecar stops immediately — no restart needed.',
         { title: 'Disable local chat host', confirmLabel: 'Disable' }
       ).then(function(ok) {
         if (!ok) return;
         disableBtn.disabled = true;
         App._wsControlRequest('local_runtime.disable_model', {}, 30000).then(function() {
           toast('Local chat host disabled', 'success');
+          // Re-subscribe to force a fresh local_runtime snapshot (a reliable direct push)
+          // so the card/row flip to "off" live. The change-notify bus push is non-blocking
+          // and can drop during the sidecar-stop churn, leaving a stale "active" badge.
+          App._wsSubscribe(['local_runtime']);
         }).catch(function(err) {
           toast('Disable failed: ' + ((err && err.message) || err), 'error');
           disableBtn.disabled = false;
