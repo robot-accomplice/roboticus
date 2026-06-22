@@ -9,25 +9,33 @@ import (
 	"github.com/pelletier/go-toml/v2"
 )
 
+// loadTOMLConfig reads and parses a TOML personality file. A missing file
+// yields the supplied fallback with no error; any other read or parse failure
+// returns the zero value of T and an error labeled with kind (e.g. "OS").
+func loadTOMLConfig[T any](workspaceDir, filename, kind string, fallback T) (T, error) {
+	var zero T
+	path := filepath.Join(workspaceDir, filename)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return fallback, nil
+		}
+		return zero, fmt.Errorf("read %s config: %w", kind, err)
+	}
+
+	var cfg T
+	if err := toml.Unmarshal(data, &cfg); err != nil {
+		return zero, fmt.Errorf("parse %s config %s: %w", kind, path, err)
+	}
+	return cfg, nil
+}
+
 // LoadOsConfig reads and parses an OS personality file (OS.toml).
 func LoadOsConfig(workspaceDir, filename string) (OsConfig, error) {
 	if filename == "" {
 		filename = "OS.toml"
 	}
-	path := filepath.Join(workspaceDir, filename)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return DefaultOsConfig(), nil
-		}
-		return OsConfig{}, fmt.Errorf("read OS config: %w", err)
-	}
-
-	var cfg OsConfig
-	if err := toml.Unmarshal(data, &cfg); err != nil {
-		return OsConfig{}, fmt.Errorf("parse OS config %s: %w", path, err)
-	}
-	return cfg, nil
+	return loadTOMLConfig(workspaceDir, filename, "OS", DefaultOsConfig())
 }
 
 // LoadFirmwareConfig reads and parses a firmware file (FIRMWARE.toml).
@@ -35,20 +43,7 @@ func LoadFirmwareConfig(workspaceDir, filename string) (FirmwareConfig, error) {
 	if filename == "" {
 		filename = "FIRMWARE.toml"
 	}
-	path := filepath.Join(workspaceDir, filename)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return DefaultFirmwareConfig(), nil
-		}
-		return FirmwareConfig{}, fmt.Errorf("read firmware config: %w", err)
-	}
-
-	var cfg FirmwareConfig
-	if err := toml.Unmarshal(data, &cfg); err != nil {
-		return FirmwareConfig{}, fmt.Errorf("parse firmware config %s: %w", path, err)
-	}
-	return cfg, nil
+	return loadTOMLConfig(workspaceDir, filename, "firmware", DefaultFirmwareConfig())
 }
 
 // FormatFirmwareRules renders firmware rules as a prompt section.
@@ -217,20 +212,7 @@ func LoadOperatorConfig(workspaceDir, filename string) (OperatorConfig, error) {
 	if filename == "" {
 		filename = "OPERATOR.toml"
 	}
-	path := filepath.Join(workspaceDir, filename)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return DefaultOperatorConfig(), nil
-		}
-		return OperatorConfig{}, fmt.Errorf("read operator config: %w", err)
-	}
-
-	var cfg OperatorConfig
-	if err := toml.Unmarshal(data, &cfg); err != nil {
-		return OperatorConfig{}, fmt.Errorf("parse operator config %s: %w", path, err)
-	}
-	return cfg, nil
+	return loadTOMLConfig(workspaceDir, filename, "operator", DefaultOperatorConfig())
 }
 
 // LoadDirectivesConfig reads and parses a directives file (DIRECTIVES.toml).
@@ -238,20 +220,7 @@ func LoadDirectivesConfig(workspaceDir, filename string) (DirectivesConfig, erro
 	if filename == "" {
 		filename = "DIRECTIVES.toml"
 	}
-	path := filepath.Join(workspaceDir, filename)
-	data, err := os.ReadFile(path)
-	if err != nil {
-		if os.IsNotExist(err) {
-			return DefaultDirectivesConfig(), nil
-		}
-		return DirectivesConfig{}, fmt.Errorf("read directives config: %w", err)
-	}
-
-	var cfg DirectivesConfig
-	if err := toml.Unmarshal(data, &cfg); err != nil {
-		return DirectivesConfig{}, fmt.Errorf("parse directives config %s: %w", path, err)
-	}
-	return cfg, nil
+	return loadTOMLConfig(workspaceDir, filename, "directives", DefaultDirectivesConfig())
 }
 
 // FormatOperatorContext renders the operator profile as a prompt section.

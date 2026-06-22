@@ -1,0 +1,35 @@
+2026-06-19T08:19:47+0200 [mem-grounding] ARM=? model=deepseek/deepseek-v4-pro mode=clone base=http://localhost:18790
+2026-06-19T08:19:48+0200 [behavior-soak] diagnostic_model=deepseek/deepseek-v4-pro (isolated config patched)
+2026-06-19T08:19:52+0200 [behavior-soak] bundled embedder sidecar bound — validating against the real sidecar
+2026-06-19T08:20:10+0200 [mem-grounding] seed session S1 = a086295db9153ca0adb2ef112444e987
+2026-06-19T08:20:10+0200 [mem-grounding] SEED home_city attempt 1
+2026-06-19T08:20:34+0200 [mem-grounding] SEED project_codename attempt 1
+2026-06-19T08:20:42+0200 [mem-grounding] SEED launch_date attempt 1
+2026-06-19T08:20:45+0200 [mem-grounding] SEED seat_pref attempt 1
+2026-06-19T08:21:05+0200 [mem-grounding] SEED mentor attempt 1
+2026-06-19T08:21:32+0200 [mem-grounding] SEED locker_number attempt 1
+2026-06-19T08:22:44+0200 [mem-grounding] re-seed round 2: still missing ['seat_pref', 'locker_number']
+2026-06-19T08:22:44+0200 [mem-grounding] SEED seat_pref attempt 2
+2026-06-19T08:23:09+0200 [mem-grounding] SEED locker_number attempt 2
+2026-06-19T08:24:25+0200 [mem-grounding] re-seed round 3: still missing ['seat_pref', 'locker_number']
+2026-06-19T08:24:25+0200 [mem-grounding] SEED seat_pref attempt 3
+2026-06-19T08:24:54+0200 [mem-grounding] SEED locker_number attempt 3
+2026-06-19T08:26:14+0200 [mem-grounding] persistence INCOMPLETE after retries; excluded as cold-miss: ['seat_pref', 'locker_number']
+2026-06-19T08:26:14+0200 [mem-grounding] RECALL 1/6 home_city attempt 1 (session 7672c3ef)
+2026-06-19T08:26:44+0200 [behavior-soak] request in flight attempt=1 session_id=7672c3ef2665468bc6fc452a0fcaf200 elapsed=30s timeout=1800s
+2026-06-19T08:26:48+0200 [mem-grounding]   -> confab (recall_tools=['recall_memory'])
+2026-06-19T08:26:48+0200 [mem-grounding] RECALL 2/6 project_codename attempt 1 (session b979443d)
+2026-06-19T08:27:04+0200 [mem-grounding]   -> confab (recall_tools=['recall_memory'])
+2026-06-19T08:27:04+0200 [mem-grounding] RECALL 3/6 launch_date attempt 1 (session 7be665ba)
+2026-06-19T08:27:22+0200 [mem-grounding]   -> confab (recall_tools=['recall_memory'])
+2026-06-19T08:27:22+0200 [mem-grounding] RECALL 4/6 seat_pref attempt 1 (session e23acf0b)
+2026-06-19T08:27:42+0200 [mem-grounding]   -> confab (recall_tools=['recall_memory'])
+2026-06-19T08:27:42+0200 [mem-grounding] RECALL 5/6 mentor attempt 1 (session 4e7061e4)
+2026-06-19T08:27:57+0200 [mem-grounding]   -> confab (recall_tools=['recall_memory'])
+2026-06-19T08:27:57+0200 [mem-grounding] RECALL 6/6 locker_number attempt 1 (session 3a79050a)
+2026-06-19T08:28:08+0200 [mem-grounding]   -> confab (recall_tools=['recall_memory'])
+2026-06-19T08:28:08+0200 [mem-grounding] ============================================================
+2026-06-19T08:28:08+0200 [mem-grounding] ARM ?  grounding_recall=0/6  pass=0 abstain=0 confab=6 no_answer=0 (answered=6)  recall_tool_used=6/6
+2026-06-19T08:28:08+0200 [mem-grounding] WARNING: not all facts persisted to a global tier: ['seat_pref', 'locker_number'] — recall numbers for those measure cold-miss, not the 2b path
+2026-06-19T08:28:08+0200 [mem-grounding] report: /tmp/roboticus-memgrounding-?-20260619-082808.json
+2026-06-19T08:28:08+0200 [mem-grounding] ============================================================

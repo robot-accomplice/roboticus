@@ -14,12 +14,47 @@ import (
 // guardOutcome applies the guard chain to an outcome if guards are configured.
 // This ensures skill, shortcut, and all other early-return paths are filtered.
 // Uses full context when a session is available for contextual guard evaluation.
-func (p *Pipeline) guardOutcome(cfg Config, session *Session, outcome *Outcome) *Outcome {
-	if guards := p.guardsForPreset(cfg.GuardSet); guards != nil && outcome != nil {
-		guardCtx := p.buildGuardContext(session)
-		outcome.Content = guards.ApplyFullWithContext(outcome.Content, guardCtx).Content
+func (p *Pipeline) guardOutcome(pc *pipelineContext, outcome *Outcome) *Outcome {
+	if pc == nil || outcome == nil {
+		return outcome
+	}
+	guards := p.guardsForPreset(pc.cfg.GuardSet)
+	if guards == nil {
+		return outcome
+	}
+	before := outcome.Content
+	guardCtx := p.buildGuardContext(pc.session)
+	res := guards.ApplyFullWithContext(before, guardCtx)
+	outcome.Content = res.Content
+	if res.Content != before {
+		// Rule-14 (answer-fidelity): a guard altering a direct-path answer is the
+		// critical degradation point — a wrongly-fired guard can overwrite a
+		// CORRECT model answer. Record it so the overwrite is provable from
+		// recorded state instead of silently shipping a degraded reply.
+		recordGuardContentRewrite(pc.dr, before, res)
 	}
 	return outcome
+}
+
+// recordGuardContentRewrite records, in queryable per-turn diagnostics, that the
+// guard chain REWROTE a direct-path response — capturing the content_head before
+// and after plus which guards fired, so a guard-overwrite of a correct model
+// answer is provable from recorded state (the answer-fidelity defect class).
+// dr is nil-safe.
+func recordGuardContentRewrite(dr *TurnDiagnosticsRecorder, before string, res ApplyResult) {
+	if dr == nil {
+		return
+	}
+	dr.RecordEvent("guard_content_rewrite", "ok",
+		"the guard chain rewrote the response on a direct path",
+		"A configured guard altered the answer before delivery; compare content_head_before/after to confirm a correct answer was not degraded.",
+		map[string]any{
+			"content_head_before": diagSnippet(before, 200),
+			"content_head_after":  diagSnippet(res.Content, 200),
+			"violations":          res.Violations,
+			"blocked":             res.Blocked,
+		},
+	)
 }
 
 // buildGuardContext creates a GuardContext from the current session state.
@@ -46,6 +81,19 @@ func (p *Pipeline) buildGuardContext(session *Session) *GuardContext {
 			ctx.SelectedToolNames = append(ctx.SelectedToolNames, name)
 		}
 	}
+
+	// FullToolNames is the FULL reachable surface this turn: the selected band
+	// plus the catalog tools the model can load on demand via request_tools. It
+	// grounds capability/authority-denial truth against the agent's real
+	// capability, so a per-turn lightweight band is never reported as a permanent
+	// boundary (Defect B).
+	ctx.FullToolNames = append(ctx.FullToolNames, ctx.SelectedToolNames...)
+	for _, name := range session.CatalogToolNames() {
+		if trimmed := strings.TrimSpace(name); trimmed != "" {
+			ctx.FullToolNames = append(ctx.FullToolNames, trimmed)
+		}
+	}
+	ctx.FullToolNames = dedupeStringsPreserveOrder(ctx.FullToolNames)
 
 	if intent := strings.TrimSpace(session.TaskIntent()); intent != "" {
 		ctx.Intents = append(ctx.Intents, intent)

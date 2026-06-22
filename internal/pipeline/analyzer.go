@@ -56,7 +56,7 @@ func NewContextAnalyzer() *ContextAnalyzer {
 func (a *ContextAnalyzer) AnalyzeTurn(td *TurnData) []Tip {
 	budget := td.TokenBudget
 	if budget == 0 {
-		budget = 8192 // default assumption
+		budget = defaultTokenBudget // default assumption
 	}
 	tips := analyzeTurnContextRules(td, budget)
 	tips = append(tips, analyzeTurnCostRules(td, budget)...)

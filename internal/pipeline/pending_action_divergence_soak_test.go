@@ -25,16 +25,11 @@ func TestPendingActionTopicDivergenceSoak(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 
-	ec := llm.NewEmbeddingClient(&llm.Provider{
-		Name:           "ollama",
-		URL:            "http://localhost:11434",
-		Format:         llm.FormatOpenAI,
-		EmbeddingPath:  "/api/embed",
-		EmbeddingModel: "nomic-embed-text",
-		IsLocal:        true,
-	})
+	// Bundled local llama.cpp embedder sidecar (no Ollama dependency). The soak
+	// runner boots it; skip if unreachable.
+	ec := llm.NewEmbeddingClient(llm.SidecarProvider(llm.DefaultSidecarPort))
 	if err := ec.Probe(ctx); err != nil {
-		t.Skipf("semantic embedder unreachable (%v); run `roboticus models provision-embedder`", err)
+		t.Skipf("bundled embedder sidecar unreachable (%v); the embedder soak runner boots it", err)
 	}
 	classifier := NewGuardSemanticClassifier(ec)
 

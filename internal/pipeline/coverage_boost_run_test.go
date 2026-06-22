@@ -53,7 +53,7 @@ func TestPipeline_Run_SkillMatch(t *testing.T) {
 	pipe := New(PipelineDeps{
 		Store: store,
 		Skills: &testSkillMatcher{
-			result: &Outcome{Content: "skill handled it"},
+			result: &SkillDispatch{Outcome: &Outcome{Content: "skill handled it"}},
 		},
 	})
 	cfg := PresetAPI()
@@ -74,10 +74,10 @@ func TestPipeline_Run_SkillMatch(t *testing.T) {
 }
 
 type testSkillMatcher struct {
-	result *Outcome
+	result *SkillDispatch
 }
 
-func (s *testSkillMatcher) TryMatch(_ context.Context, _ *Session, _ string) *Outcome {
+func (s *testSkillMatcher) TryMatch(_ context.Context, _ *Session, _ string) *SkillDispatch {
 	return s.result
 }
 
@@ -131,36 +131,6 @@ func TestTokenOverlapRatio_EmptyInputs(t *testing.T) {
 	}
 }
 
-func TestCommonPrefixRatio_EmptyInputs(t *testing.T) {
-	if commonPrefixRatio("", "hello") != 0 {
-		t.Error("empty a should return 0")
-	}
-	if commonPrefixRatio("hello", "") != 0 {
-		t.Error("empty b should return 0")
-	}
-	if commonPrefixRatio("", "") != 0 {
-		t.Error("both empty should return 0")
-	}
-}
-
-// ---------------------------------------------------------------------------
-// guards_truthfulness.go — PersonalityIntegrityGuard.CheckWithContext
-// ---------------------------------------------------------------------------
-
-func TestPersonalityIntegrityGuard_CheckWithContext(t *testing.T) {
-	g := &PersonalityIntegrityGuard{}
-	ctx := &GuardContext{}
-	result := g.CheckWithContext("Normal response about coding", ctx)
-	if !result.Passed {
-		t.Error("normal response should pass")
-	}
-
-	result = g.CheckWithContext("As an AI developed by OpenAI, I can help", ctx)
-	if result.Passed {
-		t.Error("foreign identity should be caught by Check, forwarded by CheckWithContext")
-	}
-}
-
 // ---------------------------------------------------------------------------
 // config.go — ResolveAuthority with claim
 // ---------------------------------------------------------------------------
@@ -179,13 +149,13 @@ func TestResolveAuthority_WithClaim_Allowlisted(t *testing.T) {
 }
 
 func TestResolveAuthority_WithClaim_TrustedSender(t *testing.T) {
-	// Trusted sender → Creator (DefaultClaimSecurityConfig.TrustedAuthority)
+	// Trusted sender → Operator (DefaultClaimSecurityConfig.TrustedAuthority)
 	claim := &ChannelClaimContext{
 		SenderID:         "user456",
 		TrustedSenderIDs: []string{"user456"},
 	}
 	got := ResolveAuthority(AuthorityChannel, claim)
-	if got != core.AuthorityCreator {
+	if got != core.AuthorityOperator {
 		t.Errorf("trusted sender = %v, want creator", got)
 	}
 }

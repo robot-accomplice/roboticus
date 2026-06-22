@@ -13,6 +13,40 @@ type ModelsConfig struct {
 	Timeouts        map[string]int               `json:"timeouts,omitempty" toml:"timeouts" mapstructure:"timeouts"`
 	ToolBlocklist   []string                     `json:"tool_blocklist,omitempty" toml:"tool_blocklist" mapstructure:"tool_blocklist"`
 	ToolAllowlist   []string                     `json:"tool_allowlist,omitempty" toml:"tool_allowlist" mapstructure:"tool_allowlist"`
+	LocalChatHost   LocalChatHostConfig          `json:"local_chat_host,omitempty" toml:"local_chat_host" mapstructure:"local_chat_host"`
+}
+
+// LocalChatHostConfig configures the bundled llama.cpp chat sidecar — a
+// self-contained local chat-generation route that needs no Ollama. It is the
+// chat-generation counterpart to memory.embedding_engine="bundled".
+//
+// DISABLED BY DEFAULT: Enable is false and GGUF is empty in fresh installs, so
+// existing installs are unaffected. The host activates only when Enable is true
+// AND a chat GGUF is configured (here, or via the BundledChatGGUF package
+// default the operator/release populates). With the flag on but no GGUF
+// supplied, the host stays disabled — the documented "no chat model configured
+// -> host disabled" path.
+type LocalChatHostConfig struct {
+	// Enable turns the chat host on. Off by default; on its own it does nothing
+	// until a chat GGUF is also configured.
+	Enable bool `json:"enable,omitempty" toml:"enable" mapstructure:"enable"`
+	// GGUF is the OPERATOR SEAM for pinning a chat model without rebuilding. Any
+	// fully-specified spec (repo + revision + file + sha256) takes precedence over
+	// the BundledChatGGUF package default. Pinning the immutable revision + the
+	// content SHA256 makes the model reproducible and tamper-evident, exactly like
+	// the bundled embedder GGUF.
+	GGUF GGUFSpecConfig `json:"gguf,omitempty" toml:"gguf" mapstructure:"gguf"`
+}
+
+// GGUFSpecConfig is the config-surface form of a SHA-pinned GGUF model file. It
+// mirrors llm.GGUFSpec; it lives in core to avoid a core->llm import. The daemon
+// maps it onto llm.GGUFSpec when building the host.
+type GGUFSpecConfig struct {
+	Repo     string `json:"repo,omitempty" toml:"repo" mapstructure:"repo"`             // HuggingFace repo id
+	Revision string `json:"revision,omitempty" toml:"revision" mapstructure:"revision"` // immutable commit SHA (NOT a branch)
+	File     string `json:"file,omitempty" toml:"file" mapstructure:"file"`             // file name within the repo
+	SHA256   string `json:"sha256,omitempty" toml:"sha256" mapstructure:"sha256"`       // lowercase hex SHA256 of the file content
+	Size     int64  `json:"size,omitempty" toml:"size" mapstructure:"size"`             // expected byte size (pre-hash sanity check)
 }
 
 // ModelRoleConfig controls whether a configured model is eligible for the

@@ -75,6 +75,24 @@ parity-audit:
 soak-fuzz:
     SOAK_ROUNDS=2 FUZZ_SECONDS=20 bash scripts/run-soak-fuzz.sh
 
+# Full release behavioral-soak suite: serialized, DeepSeek-routed, gate-on-resolution,
+# unified scorecard. Local-only (needs Ollama + the dev/test instance). The release gate.
+soak-suite:
+    python3 scripts/run-release-soak-suite.py
+
+# Print the serialized soak-suite plan without running anything.
+soak-suite-plan:
+    python3 scripts/run-release-soak-suite.py --dry-run
+
+# Local-only core-functionality soak: the agent runs on NOTHING but the bundled
+# sidecars (embedder + chat host) — Ollama uninstalled/down, no cloud — under
+# sustained + concurrent turn pressure, asserting it does not fall back or collapse.
+# Distinct from soak-suite (which routes to DeepSeek and needs Ollama for its embedder
+# runner); this one REQUIRES Ollama stopped. The "uninstall Ollama, still run locally"
+# gate.
+local-sidecar-soak:
+    bash scripts/run-local-sidecar-soak.sh
+
 # Static linux/amd64 binary + version check; matches `build` job in ci.yml
 build-ci:
     #!/usr/bin/env bash

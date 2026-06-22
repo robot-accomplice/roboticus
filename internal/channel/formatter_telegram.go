@@ -35,7 +35,9 @@ func (f *TelegramFormatter) Format(content string) string {
 	var out []string
 	inFence := false
 
-	for _, line := range strings.Split(content, "\n") {
+	lines := strings.Split(content, "\n")
+	for i := 0; i < len(lines); i++ {
+		line := lines[i]
 		trimmed := strings.TrimSpace(line)
 
 		// Code fence boundaries.
@@ -53,6 +55,19 @@ func (f *TelegramFormatter) Format(content string) string {
 		if inFence {
 			// Inside code block — no escaping, no conversion.
 			out = append(out, line)
+			continue
+		}
+
+		// Markdown table → wrap verbatim in a code block. Telegram MarkdownV2 has
+		// no table support, so an un-wrapped table's | and - get escaped into an
+		// unreadable inline run; a monospace code block preserves column alignment.
+		if end := tableBlockEnd(lines, i); end > i {
+			out = append(out, "```")
+			for _, t := range lines[i:end] {
+				out = append(out, strings.TrimRight(t, " \t"))
+			}
+			out = append(out, "```")
+			i = end - 1
 			continue
 		}
 

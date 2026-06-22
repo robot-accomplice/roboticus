@@ -14,6 +14,7 @@ import (
 	"roboticus/internal/api"
 	"roboticus/internal/channel"
 	"roboticus/internal/core"
+	"roboticus/internal/db"
 	"roboticus/internal/mcp"
 	"roboticus/internal/pipeline"
 	"roboticus/internal/schedule"
@@ -36,6 +37,17 @@ func (d *Daemon) run(ctx context.Context) {
 
 	d.startMCPSubsystem(ctx)
 
+	// Close benchmark runs orphaned by a previous daemon instance: the dashboard
+	// exercise goroutine runs on a background context, so a restart/crash mid-exercise
+	// leaves the baseline_run 'running'. Only the daemon writes 'api'-initiated runs
+	// per state.db, so on startup every such row is from a dead daemon (a concurrent
+	// CLI run is 'cli'-initiated and untouched).
+	if n, err := db.CloseDaemonOrphanedBenchmarks(ctx, d.store); err != nil {
+		log.Warn().Err(err).Msg("startup: failed to close benchmark runs orphaned by a previous daemon")
+	} else if n > 0 {
+		log.Info().Int64("closed", n).Msg("startup: closed benchmark runs orphaned by a previous daemon")
+	}
+
 	// ── Startup Phase: Sub-agent registry (Rust parity) ──────────────────
 	// Load enabled sub-agents from DB and register them.
 	d.loadSubAgents(ctx)
@@ -48,6 +60,10 @@ func (d *Daemon) run(ctx context.Context) {
 	// One-time, plain-language notice for operators still on the legacy external
 	// embedder, inviting them to the built-in engine that ships with this release.
 	d.maybePromptEmbedderUpgrade(ctx)
+
+	// One-time nudge for existing instances with channel history that have not
+	// yet claimed an operator identity (v1.3.0 operator-identity recognition).
+	d.maybeNoticeOperatorIdentity(ctx)
 
 	// API server. Fail-loud on bind failure aborts the rest of startup.
 	if !d.startAPIServer(ctx) {
@@ -139,6 +155,10 @@ func (d *Daemon) run(ctx context.Context) {
 	// Bundled embedder sidecar — no-op unless the engine is selected and the
 	// llama-server binary is provisioned; manages its own WaitGroup entry.
 	d.startEmbedderSidecar(ctx)
+
+	// Bundled chat host sidecar — no-op unless enabled, a chat GGUF is configured,
+	// and the llama-server binary is provisioned; manages its own WaitGroup entry.
+	d.startChatSidecar(ctx)
 
 	log.Info().Msg("all subsystems started")
 }

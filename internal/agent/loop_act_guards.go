@@ -28,6 +28,18 @@ func (l *Loop) blockToolNotOnSurface(ctx context.Context, session *Session, tc l
 		return false
 	}
 	l.resetReadOnlyExploration()
+	// A REAL registered tool the model deliberately called but the embedding
+	// pruner dropped is the genuine "selected surface was insufficient" signal
+	// that the design's Expanded() widening valve exists for. Record it on the
+	// session so the pipeline can drive an envelope-widening retry whose next
+	// surface includes the tool, rather than leaving the model hard-blocked on a
+	// starved surface (general case of agent-tool-use-consistency). An unknown /
+	// spurious call (Get == nil) is NOT recorded — it keeps the plain block + the
+	// available-tools enumeration so a weaker model pivots to a real equivalent.
+	isRealRegisteredTool := l.tools != nil && l.tools.Get(execToolName) != nil
+	if isRealRegisteredTool {
+		session.NoteOffSurfaceRealToolBlocked(execToolName)
+	}
 	output := fmt.Sprintf("[Tool %s rejected]: this tool is not on the selected tool surface for this turn.", tc.Function.Name)
 	if avail := selectedToolNamesForTurnSurface(session); len(avail) > 0 {
 		output += " Use one of the tools available this turn instead: " + strings.Join(avail, ", ") + "."
@@ -37,9 +49,11 @@ func (l *Loop) blockToolNotOnSurface(ctx context.Context, session *Session, tc l
 			"tool call blocked outside the selected tool surface",
 			"The framework rejected a tool call because the model asked for a tool that was not on the selected tool surface for this turn.",
 			map[string]any{
-				"tool_call_id": tc.ID,
-				"tool_name":    tc.Function.Name,
-				"reason_code":  "tool_not_selected",
+				"tool_call_id":           tc.ID,
+				"tool_name":              tc.Function.Name,
+				"reason_code":            "tool_not_selected",
+				"real_registered_tool":   isRealRegisteredTool,
+				"surface_widen_signaled": isRealRegisteredTool,
 			},
 		)
 	}

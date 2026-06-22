@@ -20,11 +20,17 @@ const (
 	mechanicQuarantineTimestampFormat = time.RFC3339
 )
 
-var mechanicQuarantineTables = map[string]struct{}{
-	"episodic_memory": {},
-	"semantic_memory": {},
-	"knowledge_facts": {},
-	"memory_index":    {},
+// mechanicQuarantineTables is the allowlist of tables the mechanic may quarantine
+// rows from, mapping each to its primary-key column. Most rows are keyed by "id";
+// the identity table is a key/value store keyed by "key". The key column is used
+// for the row-snapshot lookup and the restore existence check; the row payload
+// itself carries every column, so restore re-inserts the full row regardless.
+var mechanicQuarantineTables = map[string]string{
+	"episodic_memory": "id",
+	"semantic_memory": "id",
+	"knowledge_facts": "id",
+	"memory_index":    "id",
+	"identity":        "key",
 }
 
 type MechanicQuarantineOptions struct {
@@ -52,7 +58,7 @@ type MechanicQuarantineRecord struct {
 }
 
 func (s *Store) QuarantineRows(ctx context.Context, opts MechanicQuarantineOptions) ([]MechanicQuarantineRecord, error) {
-	table, err := normalizeMechanicQuarantineTable(opts.SourceTable)
+	table, keyColumn, err := normalizeMechanicQuarantineTable(opts.SourceTable)
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +86,7 @@ func (s *Store) QuarantineRows(ctx context.Context, opts MechanicQuarantineOptio
 	defer func() { _ = tx.Rollback() }()
 
 	for _, sourceID := range uniqueNonEmptyStrings(opts.SourceIDs) {
-		payload, err := scanTableRowPayload(ctx, tx, table, sourceID)
+		payload, err := scanTableRowPayload(ctx, tx, table, keyColumn, sourceID)
 		if err != nil {
 			return nil, err
 		}
@@ -121,12 +127,12 @@ func (s *Store) RestoreQuarantinedRow(ctx context.Context, quarantineID string) 
 	if err != nil {
 		return "", err
 	}
-	table, err := normalizeMechanicQuarantineTable(record.SourceTable)
+	table, keyColumn, err := normalizeMechanicQuarantineTable(record.SourceTable)
 	if err != nil {
 		return "", err
 	}
 	var existing int
-	if err := s.writeDB.QueryRowContext(ctx, fmt.Sprintf(`SELECT COUNT(*) FROM %s WHERE id = ?`, table), record.SourceID).Scan(&existing); err != nil {
+	if err := s.writeDB.QueryRowContext(ctx, fmt.Sprintf(`SELECT COUNT(*) FROM %s WHERE %s = ?`, table, keyColumn), record.SourceID).Scan(&existing); err != nil {
 		return "", err
 	}
 	if existing > 0 {
@@ -241,16 +247,19 @@ func (s *Store) markQuarantineRestoreResult(ctx context.Context, id, result stri
 	return err
 }
 
-func normalizeMechanicQuarantineTable(table string) (string, error) {
+// normalizeMechanicQuarantineTable validates the table against the allowlist and
+// returns the canonical table name plus its primary-key column.
+func normalizeMechanicQuarantineTable(table string) (string, string, error) {
 	table = strings.TrimSpace(table)
-	if _, ok := mechanicQuarantineTables[table]; !ok {
-		return "", fmt.Errorf("mechanic quarantine table %q is not allowlisted", table)
+	keyColumn, ok := mechanicQuarantineTables[table]
+	if !ok {
+		return "", "", fmt.Errorf("mechanic quarantine table %q is not allowlisted", table)
 	}
-	return table, nil
+	return table, keyColumn, nil
 }
 
-func scanTableRowPayload(ctx context.Context, tx *sql.Tx, table, id string) (string, error) {
-	rows, err := tx.QueryContext(ctx, fmt.Sprintf(`SELECT * FROM %s WHERE id = ?`, table), id)
+func scanTableRowPayload(ctx context.Context, tx *sql.Tx, table, keyColumn, id string) (string, error) {
+	rows, err := tx.QueryContext(ctx, fmt.Sprintf(`SELECT * FROM %s WHERE %s = ?`, table, keyColumn), id)
 	if err != nil {
 		return "", err
 	}

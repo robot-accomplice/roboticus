@@ -295,6 +295,12 @@ func TestRunAgencyEvaluation_BoundsExecutionsByConfiguredConcurrency(t *testing.
 func TestExecuteAgencyDecision_PublishesRuntimeOutcomeEvent(t *testing.T) {
 	cfg := core.DefaultConfig()
 	cfg.Agency.NotificationPolicy = core.AgencyNotificationSummaryOnly
+	// The execute boundary re-gates against current config (D3 payoff), so the
+	// daemon config must admit this diagnose/tasks decision for it to reach the
+	// runner and surface the execution_failed outcome this test verifies.
+	cfg.Agency.Enabled = true
+	cfg.Agency.AgencyLevel = core.AgencyLevelBalanced
+	cfg.Agency.AutonomyLevel = core.AutonomyLevelAskForWrites
 	bus := api.NewEventBus(4)
 	events := bus.Subscribe()
 	defer bus.Unsubscribe(events)

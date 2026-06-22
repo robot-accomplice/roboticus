@@ -67,24 +67,83 @@ LIMIT 20`, cooldown, maxDelegations)
 	return out, rows.Err()
 }
 
-// ProactiveMemory returns executive/high-importance working-memory entries the
-// agency may turn into safe proactive candidates.
-func (r *AgencyCandidateRepository) ProactiveMemory(ctx context.Context) ([]core.AgencyMemoryRow, error) {
-	rows, err := r.q.QueryContext(ctx, `
-SELECT id, session_id, entry_type, content, importance, COALESCE(task_id, ''), created_at
-FROM working_memory
-WHERE entry_type IN ('unresolved_question', 'plan', 'stopping_criteria')
-   OR (importance >= 8 AND created_at <= datetime('now', '-1 day'))
+// proactiveMemorySQL selects executive/high-importance working-memory entries the
+// agency may turn into safe proactive candidates. It surfaces SIGNAL, not raw
+// backlog volume:
+//
+//   - The executive-entry branch (unresolved_question / plan / stopping_criteria)
+//     now requires recency within a window AND an importance floor. Before this it
+//     was UNCONDITIONAL and surfaced the raw top-N by importance, so 2829 stale
+//     unresolved_question rows nagged every cadence tick (RCA 2026-06-11).
+//   - The high-importance branch (any other entry type, importance >= 8, older than
+//     a day) is preserved from the original query — a distinct durable-fact signal
+//     class, already bounded by importance.
+//   - BOTH branches exclude any entry whose agency candidate already exhausted its
+//     executed-attempt budget or was parked — the same accounting the park gate
+//     (ExecutedAttemptCount) and repairAgencyChurnArtifacts use, keyed on the
+//     'memory-<action_class>-<id>' candidate id (action_class is 'diagnose' for
+//     unresolved_question, 'summarize' otherwise, mirroring memoryCandidate).
+//
+// Set-based: the exhausted/parked check is a single GROUP BY aggregation over
+// agency_decisions joined once to the candidate rows, not a per-row correlated
+// scan on the large, contended working_memory table (guarded by
+// TestProactiveMemory_PlanHasNoCorrelatedSubquery, mirroring the window-function
+// discipline in dedupToolFactAccretionSQL).
+//
+// Ranking is a composite recency+importance signal, not raw importance alone, so a
+// fresh moderately-important entry outranks a near-stale very-important one.
+//
+// Bind order: importanceFloor, recencyDays, maxCandidateAttempts, limit.
+const proactiveMemorySQL = `
+WITH candidate AS (
+  SELECT id, session_id, entry_type, content, importance, COALESCE(task_id, '') AS task_id, created_at,
+         CASE WHEN entry_type = 'unresolved_question' THEN 'diagnose' ELSE 'summarize' END AS action_class,
+         CAST((julianday('now') - julianday(created_at)) AS REAL) AS age_days
+  FROM working_memory
+  WHERE (
+          entry_type IN ('unresolved_question', 'plan', 'stopping_criteria')
+          AND importance >= ?
+          AND created_at >= datetime('now', '-' || ? || ' days')
+        )
+     OR (
+          entry_type NOT IN ('unresolved_question', 'plan', 'stopping_criteria')
+          AND importance >= 8
+          AND created_at <= datetime('now', '-1 day')
+        )
+),
+attempts AS (
+  SELECT candidate_id,
+         SUM(CASE WHEN outcome IN ('executed', 'execution_failed') THEN 1 ELSE 0 END) AS executed,
+         SUM(CASE WHEN outcome = 'parked' THEN 1 ELSE 0 END) AS parked
+  FROM agency_decisions
+  GROUP BY candidate_id
+)
+SELECT c.id, c.session_id, c.entry_type, c.content, c.importance, c.task_id, c.created_at
+FROM candidate c
+LEFT JOIN attempts a ON a.candidate_id = 'memory-' || c.action_class || '-' || c.id
+WHERE COALESCE(a.executed, 0) < ?
+  AND COALESCE(a.parked, 0) = 0
 ORDER BY
-  CASE entry_type
+  CASE c.entry_type
     WHEN 'unresolved_question' THEN 0
     WHEN 'plan' THEN 1
     WHEN 'stopping_criteria' THEN 2
     ELSE 3
   END,
-  importance DESC,
-  created_at ASC
-LIMIT 20`)
+  (c.importance - c.age_days) DESC,
+  c.created_at DESC
+LIMIT ?`
+
+// ProactiveMemory returns recent, signal-bearing executive working-memory entries
+// (plus durable high-importance facts) the agency may turn into safe proactive
+// candidates, excluding ones whose candidate already exhausted its attempt budget
+// or was parked.
+func (r *AgencyCandidateRepository) ProactiveMemory(ctx context.Context) ([]core.AgencyMemoryRow, error) {
+	rows, err := r.q.QueryContext(ctx, proactiveMemorySQL,
+		core.AgencyProactiveMemoryImportanceFloor,
+		core.AgencyProactiveMemoryRecencyDays,
+		core.DefaultAgencyMaxCandidateAttempts,
+		core.AgencyMemoryCandidateLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -97,6 +156,84 @@ LIMIT 20`)
 			return nil, err
 		}
 		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
+// dormantContactsSQL selects relationship_memory entries the agency may surface
+// as a "consider reaching out" observation: contacts interacted with often but
+// not recently. It surfaces SIGNAL, not raw contact volume:
+//
+//   - A dormancy floor: last_interaction must be older than the threshold (a
+//     recent contact needs no nudge) AND non-empty (an entry that was never
+//     interacted with has no dormancy to measure).
+//   - An interaction floor: interaction_count must clear a minimum, so a one-off
+//     contact the operator never built a relationship with is excluded.
+//   - Exclusion of any entry whose dormant-contact candidate already exhausted
+//     its executed-attempt budget or was parked — the SAME accounting the park
+//     gate (ExecutedAttemptCount) uses, keyed on the 'relationship-observe-<id>'
+//     candidate id (action_class 'observe', mirroring relationshipCandidate).
+//
+// Set-based: the exhausted/parked check is a single GROUP BY aggregation over
+// agency_decisions LEFT JOINed once to the candidate rows, not a per-row
+// correlated scan (guarded by TestDormantContacts_PlanHasNoCorrelatedSubquery,
+// mirroring proactiveMemorySQL).
+//
+// Salience ranking is a composite of relationship weight and dormancy depth: a
+// contact interacted with often (trust + interaction_count) that has gone dark
+// the longest ranks highest, so the operator sees the most-missed contact first.
+//
+// Bind order: dormancyDays, minInteractions, maxCandidateAttempts, limit.
+const dormantContactsSQL = `
+WITH candidate AS (
+  SELECT id, entity_id, COALESCE(entity_name, '') AS entity_name, trust_score, interaction_count,
+         last_interaction,
+         CAST((julianday('now') - julianday(last_interaction)) AS INTEGER) AS dormancy_days
+  FROM relationship_memory
+  WHERE last_interaction IS NOT NULL
+    AND TRIM(last_interaction) <> ''
+    AND last_interaction <= datetime('now', '-' || ? || ' days')
+    AND interaction_count >= ?
+),
+attempts AS (
+  SELECT candidate_id,
+         SUM(CASE WHEN outcome IN ('executed', 'execution_failed') THEN 1 ELSE 0 END) AS executed,
+         SUM(CASE WHEN outcome = 'parked' THEN 1 ELSE 0 END) AS parked
+  FROM agency_decisions
+  GROUP BY candidate_id
+)
+SELECT c.id, c.entity_id, c.entity_name, c.trust_score, c.interaction_count, c.last_interaction, c.dormancy_days
+FROM candidate c
+LEFT JOIN attempts a ON a.candidate_id = 'relationship-observe-' || c.id
+WHERE COALESCE(a.executed, 0) < ?
+  AND COALESCE(a.parked, 0) = 0
+ORDER BY
+  (c.trust_score * c.interaction_count * c.dormancy_days) DESC,
+  c.dormancy_days DESC
+LIMIT ?`
+
+// DormantContacts returns relationship_memory entries the agency may surface as a
+// "consider reaching out" observation (interacted with often, not recently),
+// salience-ranked and capped, excluding ones whose candidate already exhausted
+// its attempt budget or was parked.
+func (r *AgencyCandidateRepository) DormantContacts(ctx context.Context) ([]core.AgencyDormantContactRow, error) {
+	rows, err := r.q.QueryContext(ctx, dormantContactsSQL,
+		core.AgencyDormantContactDays,
+		core.AgencyDormantContactMinInteractions,
+		core.DefaultAgencyMaxCandidateAttempts,
+		core.AgencyDormantContactLimit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []core.AgencyDormantContactRow
+	for rows.Next() {
+		var c core.AgencyDormantContactRow
+		if err := rows.Scan(&c.ID, &c.EntityID, &c.EntityName, &c.TrustScore, &c.InteractionCount, &c.LastInteraction, &c.DormancyDays); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
 	}
 	return out, rows.Err()
 }

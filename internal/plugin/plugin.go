@@ -335,7 +335,7 @@ func (r *Registry) ScanDirectory(dir string) (int, error) {
 			return walkErr
 		}
 		base := strings.ToLower(info.Name())
-		if base != "manifest.toml" && base != "manifest.yaml" && base != "manifest.yml" {
+		if base != "manifest.toml" && base != "manifest.yaml" && base != "manifest.yml" && base != "plugin.toml" && base != "plugin.yaml" && base != "plugin.yml" {
 			return nil
 		}
 

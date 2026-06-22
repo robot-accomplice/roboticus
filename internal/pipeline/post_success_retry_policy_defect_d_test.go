@@ -80,4 +80,3 @@ func TestGuardExhaustionBlockedDiagnostics_LabelsContractNotArtifact(t *testing.
 		t.Fatalf("diagnostic must record the actual violations for RCA, got %v", details["violations"])
 	}
 }
-

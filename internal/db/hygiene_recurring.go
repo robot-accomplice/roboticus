@@ -1,0 +1,111 @@
+// hygiene_recurring.go — Mechanic DB-hygiene cleanup passes for recurring
+// detritus SOURCES (v1.3.0). These complement the source-side fixes that stop
+// new detritus from forming:
+//
+//   - repairOrphanedSessionRows: dependents whose session_id no longer resolves
+//     to a parent session. The source fix is deleteSessionCascade (repository.go)
+//     deleting every session-scoped dependent; this pass heals instances that
+//     accreted orphans before the cascade covered those tables.
+//   - repairStaleDeadTasks: abandoned pending orchestration tasks past a
+//     retention bound. The source fix is CreateWorkflow idempotency
+//     (subagent_orchestration_repo.go) refusing to mint a duplicate open task for
+//     the same logical work; this pass removes the dead pending rows a prior
+//     non-idempotent creator already accreted.
+//
+// Both passes are set-based (no correlated per-row scans), short-write, and
+// conservative: an orphan is only a row whose non-empty session_id has no parent
+// session, and a stale task is only an old pending orchestration task.
+
+package db
+
+import (
+	"context"
+	"time"
+)
+
+// sessionScopedOrphanTables are the dependent tables keyed by a non-empty
+// session_id that the cascade may have missed on instances upgraded before the
+// cascade covered them. Each row whose session_id does not resolve to a parent
+// session is an orphan. Tables whose session_id column defaults to ” carry that
+// sentinel for "no session"; the sweep excludes the empty string so it never
+// treats a deliberately-session-less row as an orphan.
+//
+// working_memory is deliberately NOT in this list: it holds the agent's
+// executive scratch state (unresolved_question/plan/stopping_criteria) whose
+// session_id is provenance, not ownership. That state legitimately outlives the
+// session that spawned it, so its lifecycle is owned by
+// repairAgencyChurnArtifacts (attempt-budget exhaustion), not by session
+// existence.
+var sessionScopedOrphanTables = []string{
+	"turn_diagnostics",
+	"model_selection_events",
+	"approval_requests",
+	"session_model_performance",
+}
+
+// staleDeadTaskRetentionDays bounds how long an abandoned pending orchestration
+// task may linger before the mechanic removes it. Mirrors the agency
+// exhausted-attempt cleanup intent: a creator that never advanced the task past
+// 'pending' within this window has abandoned it. Distinct from the quarantine
+// retention (which governs reversible row snapshots).
+const staleDeadTaskRetentionDays = 14
+
+// staleDeadTaskSource scopes the stale-task sweep to the orchestration creator
+// that accreted the duplicate pending tasks (the 125-duplicate accretion). Other
+// task sources (cron/bounty/revenue/agency) have their own lifecycles and are not
+// swept here.
+const staleDeadTaskSource = "orchestrate-subagents"
+
+// repairOrphanedSessionRows deletes dependent rows whose non-empty session_id has
+// no parent in sessions. Set-based per table (one anti-join DELETE each), so the
+// single SQLite WAL writer is held only for the duration of each short statement.
+func (s *Store) repairOrphanedSessionRows(ctx context.Context) (int64, error) {
+	var removed int64
+	for _, table := range sessionScopedOrphanTables {
+		res, err := s.ExecContext(ctx,
+			`DELETE FROM `+table+`
+			  WHERE session_id IS NOT NULL
+			    AND session_id != ''
+			    AND session_id NOT IN (SELECT id FROM sessions)`)
+		if err != nil {
+			return removed, err
+		}
+		if n, cErr := res.RowsAffected(); cErr == nil {
+			removed += n
+		}
+	}
+
+	// turn_diagnostic_events is keyed by turn_id (no session_id column). A row is
+	// orphaned when its turn no longer exists — the state the session cascade
+	// leaves if it deleted the turns but not their event trail.
+	res, err := s.ExecContext(ctx,
+		`DELETE FROM turn_diagnostic_events
+		  WHERE turn_id IS NOT NULL
+		    AND turn_id != ''
+		    AND turn_id NOT IN (SELECT id FROM turns)`)
+	if err != nil {
+		return removed, err
+	}
+	if n, cErr := res.RowsAffected(); cErr == nil {
+		removed += n
+	}
+	return removed, nil
+}
+
+// repairStaleDeadTasks removes abandoned pending orchestration tasks older than
+// staleDeadTaskRetentionDays. Conservative: only 'pending' tasks of the
+// orchestration source past the cutoff — a task that advanced to any terminal or
+// in-progress status, or that is recent, is left alone. Set-based single DELETE.
+func (s *Store) repairStaleDeadTasks(ctx context.Context, now time.Time) (int64, error) {
+	cutoff := now.AddDate(0, 0, -staleDeadTaskRetentionDays).UTC().Format("2006-01-02 15:04:05")
+	res, err := s.ExecContext(ctx,
+		`DELETE FROM tasks
+		  WHERE source = ?
+		    AND status = 'pending'
+		    AND created_at < ?`,
+		staleDeadTaskSource, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}

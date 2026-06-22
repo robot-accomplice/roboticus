@@ -24,13 +24,10 @@ func localRoutingDiagnostics(ctx context.Context, cfg core.Config) map[string]an
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	var store *db.Store
-	if strings.TrimSpace(cfg.Database.Path) != "" {
-		if opened, err := db.Open(cfg.Database.Path); err == nil {
-			store = opened
-			defer func() { _ = store.Close() }()
-		}
-	}
+	// Best-effort: routing diagnostics/config-apply work with a nil store when no
+	// state DB is present, so any open failure is ignored.
+	store, closeStore, _ := cmdutil.OpenStoreFromConfig(cfg, false)
+	defer closeStore()
 	specs := make([]string, 0, 1+len(cfg.Models.Fallback))
 	if strings.TrimSpace(cfg.Models.Primary) != "" {
 		specs = append(specs, cfg.Models.Primary)
@@ -162,13 +159,10 @@ func providerURLsFromCore(cfg core.Config) map[string]string {
 }
 
 func applyModelChainConfig(ctx context.Context, cfg core.Config, primary string, fallbacks []string) (string, error) {
-	var store *db.Store
-	if strings.TrimSpace(cfg.Database.Path) != "" {
-		if opened, err := db.Open(cfg.Database.Path); err == nil {
-			store = opened
-			defer func() { _ = store.Close() }()
-		}
-	}
+	// Best-effort: routing diagnostics/config-apply work with a nil store when no
+	// state DB is present, so any open failure is ignored.
+	store, closeStore, _ := cmdutil.OpenStoreFromConfig(cfg, false)
+	defer closeStore()
 	return core.ApplyConfigPatch(ctx, store, map[string]any{
 		"models": map[string]any{
 			"primary":   primary,

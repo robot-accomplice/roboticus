@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 
+	"roboticus/internal/core"
 	"roboticus/internal/llm"
 )
 
@@ -91,6 +92,16 @@ func classifyTurn(messages []llm.Message) TurnType {
 	}
 
 	return TurnReasoning
+}
+
+// contentIsFinancial reports whether the given memory content carries a financial
+// signal, gating the 'financial_event' episodic label. See manager.go: the turn
+// is tagged TurnFinancial from the user's wording, but the persisted row is the
+// assistant reply, which may carry no financial signal at all. Shares core's
+// single marker list with the db hygiene pass that quarantines pre-existing
+// misclassified rows.
+func contentIsFinancial(content string) bool {
+	return core.ContentHasFinancialMarker(content)
 }
 
 // isToolFailure checks if tool output indicates an error.

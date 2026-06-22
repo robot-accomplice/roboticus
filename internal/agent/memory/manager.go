@@ -268,7 +268,16 @@ func (mm *Manager) IngestTurn(ctx context.Context, session *session.Session) {
 	}
 
 	// Episodic: financial interactions (importance=8).
-	if turnType == TurnFinancial {
+	//
+	// The turn is tagged TurnFinancial from the USER message's wording, but the
+	// row we persist is the ASSISTANT reply. A user can mention a wallet/balance
+	// in a turn whose answer is a coding explanation or capability blurb, which
+	// would then be mislabeled 'financial_event' (45 such active rows found in
+	// production: string-reversal answers, "I'm an autonomous AI agent...", guard
+	// rejections). Gate the label on the stored content itself carrying a
+	// financial signal, so non-financial replies fall through to the
+	// reasoning/creative path instead of being miscategorized.
+	if turnType == TurnFinancial && contentIsFinancial(last.Content) {
 		content := safeUTF8Truncate(last.Content, 300)
 		if !mm.episodicContentExists(ctx, content) {
 			mm.storeEpisodicMemoryWithImportance(ctx, "financial_event", content, 8)

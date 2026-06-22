@@ -8,6 +8,48 @@ import (
 	"roboticus/internal/core"
 )
 
+// serializerKind classifies which wire SERIALIZER marshalRequest uses for an
+// APIFormat. It is the single source for the format->serializer decision, the same
+// way endpointKindForFormat (client_url.go) is the single source for the
+// format->endpoint decision. prepareRequest dispatches on it, and the
+// serializer<->endpoint coherency test (format_dispatch_coherency_test.go) pairs
+// each serializer against the endpoint each format routes to. A format whose
+// serializer and endpoint disagree would marshal one provider's wire shape and
+// POST it to a different provider's endpoint; routing BOTH decisions through
+// single-source functions makes that divergence a build failure, not a runtime
+// HTTP 400.
+type serializerKind string
+
+const (
+	// serializerOpenAICompatible marshals the OpenAI /v1/chat/completions request
+	// shape (FormatOpenAI, FormatOllama, and any format without a dedicated branch).
+	serializerOpenAICompatible serializerKind = "openai_compatible"
+	// serializerOpenAIResponses marshals the OpenAI Responses /v1/responses shape.
+	serializerOpenAIResponses serializerKind = "openai_responses"
+	// serializerAnthropic marshals the Anthropic /v1/messages shape.
+	serializerAnthropic serializerKind = "anthropic"
+	// serializerGoogle marshals the Google generateContent shape.
+	serializerGoogle serializerKind = "google"
+)
+
+// serializerKindForFormat returns the wire serializer an APIFormat is marshaled
+// by. prepareRequest consults it so the format->serializer mapping has a single
+// source, mirroring endpointKindForFormat for format->endpoint.
+func serializerKindForFormat(format APIFormat) serializerKind {
+	switch format {
+	case FormatAnthropic:
+		return serializerAnthropic
+	case FormatGoogle:
+		return serializerGoogle
+	case FormatOpenAIResponses:
+		return serializerOpenAIResponses
+	default:
+		// FormatOpenAI, FormatOllama, and all others marshal to the
+		// OpenAI-compatible /v1/chat/completions wire shape.
+		return serializerOpenAICompatible
+	}
+}
+
 // marshalRequest translates the provider-agnostic Request into the provider's wire format.
 func (c *Client) marshalRequest(req *Request) ([]byte, error) {
 	prepared, err := c.prepareRequest(req, req.Stream)

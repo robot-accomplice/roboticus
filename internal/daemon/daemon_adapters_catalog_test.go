@@ -31,7 +31,7 @@ func TestBuildAgentContext_UsesMinimalPromptProfileForSubagent(t *testing.T) {
 		Personality: "Friendly and helpful.",
 		Operator:    "Operator prefers dry humor.",
 		Directives:  "Optimize for operator rapport.",
-	}, nil, nil)
+	}, nil, nil, false)
 	req := ctx.BuildRequest(sess)
 	if len(req.Messages) == 0 || req.Messages[0].Role != "system" {
 		t.Fatal("expected system prompt message")
@@ -90,7 +90,7 @@ func TestBuildAgentContext_CatalogAndRequestToolsResident(t *testing.T) {
 	cfg := tools.DefaultToolSearchConfig()
 	ctx := buildAgentContext(context.Background(), sess, nil, reg, nil, cfg, agent.PromptConfig{
 		AgentName: "TestBot",
-	}, nil, nil)
+	}, nil, nil, false)
 	req := ctx.BuildRequest(sess)
 
 	// (a) request_tools must be resident-native in req.Tools.

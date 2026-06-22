@@ -159,7 +159,7 @@ func TestAuthorityLevelString(t *testing.T) {
 		{AuthorityExternal, "external"},
 		{AuthorityPeer, "peer"},
 		{AuthoritySelfGenerated, "self_generated"},
-		{AuthorityCreator, "creator"},
+		{AuthorityOperator, "operator"},
 		{AuthorityLevel(99), "unknown"},
 	}
 	for _, tt := range tests {

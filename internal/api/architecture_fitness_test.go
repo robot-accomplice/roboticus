@@ -153,9 +153,6 @@ func TestFitness_DefaultGuardChain_ContainsRequiredGuards(t *testing.T) {
 	required := []string{
 		"empty_response",
 		"system_prompt_leak",
-		"internal_marker",
-		"content_classification",
-		"repetition",
 	}
 	for _, guard := range required {
 		if !names[guard] {
@@ -370,10 +367,7 @@ func TestFitness_GuardRegistry_CoversRequiredGuards(t *testing.T) {
 	// The default registry must register at least these guard names.
 	required := []string{
 		"EmptyResponseGuard",
-		"ContentClassificationGuard",
-		"RepetitionGuard",
 		"SystemPromptLeakGuard",
-		"InternalMarkerGuard",
 	}
 	for _, guard := range required {
 		if !strings.Contains(src, guard) {

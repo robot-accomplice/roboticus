@@ -170,6 +170,26 @@ func BuiltinThemes() []ThemeManifest {
 	return append([]ThemeManifest(nil), builtinThemes...)
 }
 
+// IsReservedThemeID reports whether id belongs to a builtin or catalog theme.
+// These ids are resolved ahead of DB-installed content in FindThemeByID, so an
+// app-bundled theme reusing one would be silently shadowed; callers installing
+// custom themes use this to reject the collision instead.
+func IsReservedThemeID(id string) bool {
+	catalogMu.RLock()
+	defer catalogMu.RUnlock()
+	for _, t := range builtinThemes {
+		if t.ID == id {
+			return true
+		}
+	}
+	for _, t := range catalogThemes {
+		if t.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
 func CatalogThemes() []ThemeManifest {
 	catalogMu.RLock()
 	defer catalogMu.RUnlock()

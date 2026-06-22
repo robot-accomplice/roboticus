@@ -58,7 +58,7 @@ func TestOperationClassForName_v108CoverageGaps(t *testing.T) {
 		{"find_workflow", OperationMemoryRead},
 		{"introspect", OperationCapabilityInventory},
 		{"get_channel_health", OperationInspection},
-		{"compose-skill", OperationCapabilityInventory},
+		{"compose-skill", OperationArtifactWrite}, // RiskDangerous write; must NOT be read-only (D1 allowlist-side fail-open)
 		{"web_search", OperationWebRead},
 		{"http_fetch", OperationWebRead},
 		{"fetch_url", OperationWebRead},
@@ -73,6 +73,17 @@ func TestOperationClassForName_v108CoverageGaps(t *testing.T) {
 		if got := OperationClassForName(c.name); got != c.want {
 			t.Errorf("OperationClassForName(%q) = %q, want %q", c.name, got, c.want)
 		}
+	}
+}
+
+func TestComposeSkillIsNotReadOnly(t *testing.T) {
+	// compose-skill is RiskDangerous and persists/updates a skill artifact, so it
+	// must be blocked under a read-only agency surface, not admitted as inventory.
+	if IsReadOnlyExploration("compose-skill") {
+		t.Error("compose-skill must NOT be read-only exploration (it writes a skill artifact)")
+	}
+	if !MakesExecutionProgress("compose-skill") {
+		t.Error("compose-skill must count as execution progress (artifact write)")
 	}
 }
 

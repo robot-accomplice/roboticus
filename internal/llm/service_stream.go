@@ -23,44 +23,20 @@ func (s *Service) buildStreamChain(req *Request) []providerModel {
 	if sModel != "" {
 		streamPrimaryModel = sModel
 		streamChain = append(streamChain, providerModel{sProv, sModel})
+	} else if _, ok := s.providers[sProv]; ok {
+		streamPrimaryModel = sProv
+		streamChain = append(streamChain, providerModel{sProv, sProv})
+	} else if s.primary != "" {
+		// Bare model name — route it through the configured primary provider.
+		streamPrimaryModel = req.Model
+		streamChain = append(streamChain, providerModel{s.primary, streamPrimaryModel})
 	} else {
-		if _, ok := s.providers[sProv]; ok {
-			streamPrimaryModel = sProv
-			streamChain = append(streamChain, providerModel{sProv, sProv})
-		} else {
-			streamPrimaryModel = req.Model
-			for name := range s.providers {
-				streamChain = append(streamChain, providerModel{name, streamPrimaryModel})
-			}
-		}
+		// No configured route for this bare model: leave the chain empty (no
+		// blind fanout across all registered providers). Stream returns a clean
+		// no-providers-available error.
+		streamPrimaryModel = req.Model
 	}
-	for _, fb := range s.fallbacks {
-		fbProv, fbModel := splitModelSpec(fb)
-		if fbModel == "" {
-			if _, ok := s.providers[fbProv]; ok {
-				fbModel = streamPrimaryModel
-			} else {
-				continue
-			}
-		}
-		dup := false
-		for _, ex := range streamChain {
-			if ex.provider == fbProv && ex.model == fbModel {
-				dup = true
-				break
-			}
-		}
-		if !dup {
-			streamChain = append(streamChain, providerModel{fbProv, fbModel})
-		}
-	}
-	streamChain = s.filterInteractiveFallbackChain(req, streamChain)
-	if len(streamChain) == 0 {
-		for name := range s.providers {
-			streamChain = append(streamChain, providerModel{name, req.Model})
-		}
-	}
-	return streamChain
+	return s.appendFallbackChain(req, streamChain, streamPrimaryModel)
 }
 
 // Stream sends a streaming request through the pipeline. Returns chunk and

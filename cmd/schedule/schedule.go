@@ -2,9 +2,7 @@ package schedule
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"os"
 	"roboticus/cmd/internal/cmdutil"
 	"roboticus/internal/core"
 	"roboticus/internal/cronstate"
@@ -287,7 +285,7 @@ func init() {
 }
 
 func readLocalCronJobs(ctx context.Context) (map[string]any, error) {
-	store, closeStore, err := openCronStore()
+	store, closeStore, err := cmdutil.OpenStoreOptional()
 	if err != nil {
 		return nil, err
 	}
@@ -296,7 +294,7 @@ func readLocalCronJobs(ctx context.Context) (map[string]any, error) {
 }
 
 func readLocalCronRuns(ctx context.Context, limit int) (map[string]any, error) {
-	store, closeStore, err := openCronStore()
+	store, closeStore, err := cmdutil.OpenStoreOptional()
 	if err != nil {
 		return nil, err
 	}
@@ -305,7 +303,7 @@ func readLocalCronRuns(ctx context.Context, limit int) (map[string]any, error) {
 }
 
 func createLocalCronJob(ctx context.Context, name, expr string) (map[string]any, error) {
-	store, closeStore, err := openCronStore()
+	store, closeStore, err := cmdutil.OpenStoreOptional()
 	if err != nil {
 		return nil, err
 	}
@@ -318,7 +316,7 @@ func createLocalCronJob(ctx context.Context, name, expr string) (map[string]any,
 }
 
 func deleteLocalCronJob(ctx context.Context, id string) error {
-	store, closeStore, err := openCronStore()
+	store, closeStore, err := cmdutil.OpenStoreOptional()
 	if err != nil {
 		return err
 	}
@@ -327,7 +325,7 @@ func deleteLocalCronJob(ctx context.Context, id string) error {
 }
 
 func queueLocalCronJobNow(ctx context.Context, idOrName string) (map[string]any, error) {
-	store, closeStore, err := openCronStore()
+	store, closeStore, err := cmdutil.OpenStoreOptional()
 	if err != nil {
 		return nil, err
 	}
@@ -336,7 +334,7 @@ func queueLocalCronJobNow(ctx context.Context, idOrName string) (map[string]any,
 }
 
 func recoverLocalCronJobs(ctx context.Context) (map[string]any, error) {
-	store, closeStore, err := openCronStore()
+	store, closeStore, err := cmdutil.OpenStoreOptional()
 	if err != nil {
 		return nil, err
 	}
@@ -345,7 +343,7 @@ func recoverLocalCronJobs(ctx context.Context) (map[string]any, error) {
 }
 
 func auditLocalCronDelivery(ctx context.Context) (map[string]any, error) {
-	store, closeStore, err := openCronStore()
+	store, closeStore, err := cmdutil.OpenStoreOptional()
 	if err != nil {
 		return nil, err
 	}
@@ -354,34 +352,12 @@ func auditLocalCronDelivery(ctx context.Context) (map[string]any, error) {
 }
 
 func repairLocalCronDelivery(ctx context.Context, id, mode, channel, recipient string) (map[string]any, error) {
-	store, closeStore, err := openCronStore()
+	store, closeStore, err := cmdutil.OpenStoreOptional()
 	if err != nil {
 		return nil, err
 	}
 	defer closeStore()
 	return cronstate.RepairJobDelivery(ctx, store, id, mode, channel, recipient)
-}
-
-func openCronStore() (*db.Store, func(), error) {
-	cfg, err := cmdutil.LoadConfig()
-	if err != nil {
-		return nil, func() {}, err
-	}
-	dbPath := strings.TrimSpace(cfg.Database.Path)
-	if dbPath == "" {
-		return nil, func() {}, nil
-	}
-	if _, err := os.Stat(dbPath); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, func() {}, nil
-		}
-		return nil, func() {}, fmt.Errorf("read cron database: %w", err)
-	}
-	store, err := db.Open(dbPath)
-	if err != nil {
-		return nil, func() {}, fmt.Errorf("open cron database: %w", err)
-	}
-	return store, func() { _ = store.Close() }, nil
 }
 
 func commandContext(cmd *cobra.Command) context.Context {

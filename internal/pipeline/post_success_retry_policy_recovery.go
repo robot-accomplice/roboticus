@@ -8,6 +8,17 @@ import (
 )
 
 func recoveredOutcomeForVerifierFailure(result VerificationResult, ctx *GuardContext) (string, bool) {
+	return recoveredOutcomeForVerifierFailureWithCurrent(result, ctx, "")
+}
+
+// recoveredOutcomeForVerifierFailureWithCurrent extends recoveredOutcomeForVerifierFailure
+// with the CURRENT (model) answer so the general gathered-evidence fallback can
+// be scoped to the TOTOF-collapse case it exists for: a NON-blank degraded answer
+// that would otherwise ship over gathered tool evidence. When the model answer is
+// blank, the dedicated blank-result synthesizer
+// (synthesizePipelineResultFromToolObservations) already owns delivery, so the
+// general fallback defers to it rather than firing a second, parallel path.
+func recoveredOutcomeForVerifierFailureWithCurrent(result VerificationResult, ctx *GuardContext, current string) (string, bool) {
 	if result.Passed || ctx == nil || !verifierFailureHasEvidenceRecoverableIssue(result) {
 		return "", false
 	}
@@ -30,8 +41,67 @@ func recoveredOutcomeForVerifierFailure(result VerificationResult, ctx *GuardCon
 		if recovered, ok := filesystemInspectionOutcomeFromEvidence(ctx); ok {
 			return recovered, true
 		}
+		// TOTOF-collapse fix (tool-output-to-output-fidelity): web-read and
+		// filesystem inspection are not the only tool classes a coverage failure
+		// can have gathered evidence from. A turn that ran a DB/MCP read (read_query)
+		// or any other successful tool and then under-covered it with a NON-blank
+		// degraded answer used to decline here — discarding a correct gathered result
+		// and shipping the degraded answer. Deliver the gathered tool evidence rather
+		// than collapse to it; never discard a correct gathered result. A BLANK model
+		// answer is intentionally left to the dedicated blank-result synthesizer
+		// (synthesizePipelineResultFromToolObservations), which owns that path.
+		if strings.TrimSpace(current) != "" {
+			if recovered, ok := gatheredToolEvidenceOutcome(ctx); ok {
+				return recovered, true
+			}
+		}
 	}
 	return "", false
+}
+
+// gatheredToolEvidenceOutcome projects the newest successful, readable tool
+// evidence the turn already gathered into a plain user-facing answer. It is the
+// general fallback after the web-read and filesystem-inspection projectors: it
+// applies to any tool class, so a coverage failure never collapses a correct
+// gathered result to nothing. It reuses the same machine-noise filter and
+// section bounds as filesystemInspectionOutcomeFromEvidence (newest-first, at
+// most maxGatheredEvidenceSections sections, each bounded), and skips evidence
+// already handled by the specialized projectors above.
+func gatheredToolEvidenceOutcome(ctx *GuardContext) (string, bool) {
+	if ctx == nil {
+		return "", false
+	}
+	const maxGatheredEvidenceSections = 3
+	const maxGatheredSectionBytes = 1600
+	var sections []string
+	for i := len(ctx.ToolResults) - 1; i >= 0 && len(sections) < maxGatheredEvidenceSections; i-- {
+		tr := ctx.ToolResults[i]
+		if toolResultSignalsFailure(tr) {
+			continue
+		}
+		body := strings.TrimSpace(tr.Output)
+		if tr.ReadProof != nil && strings.TrimSpace(tr.ReadProof.Content) != "" {
+			body = strings.TrimSpace(tr.ReadProof.Content)
+		}
+		// Skip machine noise (transport status, browser snapshots, [ref=eN]) — the
+		// recovery must never ship raw bytes as the answer (audit Group B5/C).
+		if body == "" || agenttools.ToolOutputLacksReadableContent(body) {
+			continue
+		}
+		if len(body) > maxGatheredSectionBytes {
+			body = body[:maxGatheredSectionBytes] + "\n…(truncated)"
+		}
+		label := "Result"
+		if name := strings.TrimSpace(tr.ToolName); name != "" {
+			label = "`" + name + "` result"
+		}
+		// Prepend so the final order is oldest→newest (reads like the work).
+		sections = append([]string{label + ":\n\n" + body}, sections...)
+	}
+	if len(sections) == 0 {
+		return "", false
+	}
+	return "Here is what I gathered:\n\n" + strings.Join(sections, "\n\n"), true
 }
 
 // verifierFailureHasCoverageIssue restricts the filesystem projection to the

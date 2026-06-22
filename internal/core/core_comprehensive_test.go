@@ -295,29 +295,23 @@ func TestValidate_MaxTotalInferenceSecs(t *testing.T) {
 func TestValidate_ThreatCautionCeiling(t *testing.T) {
 	cfg := DefaultConfig()
 
-	cfg.Security.ThreatCautionCeiling = "Safe"
-	if err := cfg.Validate(); err != nil {
-		t.Errorf("Safe ceiling should be valid: %v", err)
+	// Valid settable ceilings are the authority names below the top.
+	for _, v := range []string{"External", "Peer", "SelfGenerated"} {
+		cfg.Security.ThreatCautionCeiling = v
+		if err := cfg.Validate(); err != nil {
+			t.Errorf("%s ceiling should be valid: %v", v, err)
+		}
 	}
 
-	cfg.Security.ThreatCautionCeiling = "Caution"
-	if err := cfg.Validate(); err != nil {
-		t.Errorf("Caution ceiling should be valid: %v", err)
-	}
-
-	cfg.Security.ThreatCautionCeiling = "Dangerous"
-	if err := cfg.Validate(); err != nil {
-		t.Errorf("Dangerous ceiling should be valid: %v", err)
-	}
-
-	cfg.Security.ThreatCautionCeiling = "External"
-	if err := cfg.Validate(); err != nil {
-		t.Errorf("External ceiling should be valid: %v", err)
+	// Top authority (and its legacy alias) cannot be a ceiling: must be below top.
+	cfg.Security.ThreatCautionCeiling = "Operator"
+	if err := cfg.Validate(); err == nil {
+		t.Error("Operator ceiling should be invalid (must be below Operator)")
 	}
 
 	cfg.Security.ThreatCautionCeiling = "Creator"
 	if err := cfg.Validate(); err == nil {
-		t.Error("Creator ceiling should be invalid (must be below Creator)")
+		t.Error("Creator ceiling (legacy Operator alias) should be invalid (must be below Operator)")
 	}
 
 	cfg.Security.ThreatCautionCeiling = "bogus"

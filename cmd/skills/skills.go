@@ -2,11 +2,9 @@ package skills
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"path/filepath"
 	"roboticus/cmd/internal/cmdutil"
 	"roboticus/cmd/updatecmd"
@@ -127,7 +125,7 @@ var skillsCatalogActivateCmd = &cobra.Command{
 }
 
 func readLocalSkills(ctx context.Context) ([]skillstate.Skill, error) {
-	store, closeStore, err := openSkillsStore()
+	store, closeStore, err := cmdutil.OpenStoreOptional()
 	if err != nil {
 		return nil, err
 	}
@@ -136,7 +134,7 @@ func readLocalSkills(ctx context.Context) ([]skillstate.Skill, error) {
 }
 
 func readLocalSkillCatalog(ctx context.Context, query string) ([]skillstate.Skill, error) {
-	store, closeStore, err := openSkillsStore()
+	store, closeStore, err := cmdutil.OpenStoreOptional()
 	if err != nil {
 		return nil, err
 	}
@@ -145,7 +143,7 @@ func readLocalSkillCatalog(ctx context.Context, query string) ([]skillstate.Skil
 }
 
 func readLocalSkill(ctx context.Context, idOrName string) (skillstate.Skill, bool, error) {
-	store, closeStore, err := openSkillsStore()
+	store, closeStore, err := cmdutil.OpenStoreOptional()
 	if err != nil {
 		return skillstate.Skill{}, false, err
 	}
@@ -154,7 +152,7 @@ func readLocalSkill(ctx context.Context, idOrName string) (skillstate.Skill, boo
 }
 
 func reloadLocalSkills(ctx context.Context) (skillstate.ReloadResult, error) {
-	store, closeStore, err := openSkillsStore()
+	store, closeStore, err := cmdutil.OpenStoreOptional()
 	if err != nil {
 		return skillstate.ReloadResult{}, err
 	}
@@ -170,7 +168,7 @@ func reloadLocalSkills(ctx context.Context) (skillstate.ReloadResult, error) {
 }
 
 func installLocalCatalogSkills(ctx context.Context, names []string) (map[string]any, error) {
-	store, closeStore, err := openSkillsStore()
+	store, closeStore, err := cmdutil.OpenStoreOptional()
 	if err != nil {
 		return nil, err
 	}
@@ -219,7 +217,7 @@ func installLocalCatalogSkills(ctx context.Context, names []string) (map[string]
 }
 
 func activateLocalCatalogSkills(ctx context.Context, names []string) (map[string]any, error) {
-	store, closeStore, err := openSkillsStore()
+	store, closeStore, err := cmdutil.OpenStoreOptional()
 	if err != nil {
 		return nil, err
 	}
@@ -298,28 +296,6 @@ func fetchCatalogSkill(ctx context.Context, registryURL, packPath, fileName stri
 		return "", err
 	}
 	return string(raw), nil
-}
-
-func openSkillsStore() (*db.Store, func(), error) {
-	cfg, err := cmdutil.LoadConfig()
-	if err != nil {
-		return nil, func() {}, err
-	}
-	dbPath := strings.TrimSpace(cfg.Database.Path)
-	if dbPath == "" {
-		return nil, func() {}, nil
-	}
-	if _, err := os.Stat(dbPath); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, func() {}, nil
-		}
-		return nil, func() {}, fmt.Errorf("read skills database: %w", err)
-	}
-	store, err := db.Open(dbPath)
-	if err != nil {
-		return nil, func() {}, fmt.Errorf("open skills database: %w", err)
-	}
-	return store, func() { _ = store.Close() }, nil
 }
 
 func commandContext(cmd *cobra.Command) context.Context {

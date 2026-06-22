@@ -82,7 +82,9 @@ func (f *WhatsAppFormatter) Format(content string) string {
 
 	var out []string
 	inFence := false
-	for _, line := range strings.Split(content, "\n") {
+	lines := strings.Split(content, "\n")
+	for i := 0; i < len(lines); i++ {
+		line := lines[i]
 		trimmed := strings.TrimSpace(line)
 		if strings.HasPrefix(trimmed, "```") {
 			if inFence {
@@ -96,6 +98,18 @@ func (f *WhatsAppFormatter) Format(content string) string {
 		}
 		if inFence {
 			out = append(out, line)
+			continue
+		}
+		// Markdown table → wrap verbatim in a code block. WhatsApp renders text in
+		// a proportional font, so an un-wrapped table's columns do not align;
+		// ```monospace``` preserves the column layout.
+		if end := tableBlockEnd(lines, i); end > i {
+			out = append(out, "```")
+			for _, t := range lines[i:end] {
+				out = append(out, strings.TrimRight(t, " \t"))
+			}
+			out = append(out, "```")
+			i = end - 1
 			continue
 		}
 		out = append(out, whatsappConvertLine(line))

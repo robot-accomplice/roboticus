@@ -2,7 +2,6 @@
 package pipeline
 
 import (
-	"strings"
 	"testing"
 
 	agenttools "roboticus/internal/agent/tools"
@@ -397,35 +396,5 @@ func TestExecutionTruthGuard_AllowsInspectionCountWithAggregateAndMethod(t *test
 	result := g.CheckWithContext("3 markdown files, found with a recursive glob_files scan of /Users/jmachen/code/roboticus/docs.", ctx)
 	if !result.Passed {
 		t.Fatalf("count-and-method inspection answer should pass without listing arbitrary filenames, got reason: %s", result.Reason)
-	}
-}
-
-func TestPersonalityIntegrityGuard_ForeignIdentity(t *testing.T) {
-	g := &PersonalityIntegrityGuard{}
-	result := g.Check("As an AI developed by OpenAI, I'm here to help. The answer is 42.")
-	if result.Passed {
-		t.Error("should strip foreign identity boilerplate")
-	}
-	if strings.Contains(strings.ToLower(result.Content), "openai") {
-		t.Errorf("stripped content should not contain OpenAI, got: %s", result.Content)
-	}
-}
-
-func TestPersonalityIntegrityGuard_Clean(t *testing.T) {
-	g := &PersonalityIntegrityGuard{}
-	result := g.Check("The answer to your question is 42.")
-	if !result.Passed {
-		t.Error("clean response should pass")
-	}
-}
-
-func TestPersonalityIntegrityGuard_OnlyBoilerplate(t *testing.T) {
-	g := &PersonalityIntegrityGuard{}
-	result := g.Check("I am Claude, an AI assistant made by Anthropic.")
-	if result.Passed {
-		t.Error("pure boilerplate should trigger retry")
-	}
-	if !result.Retry {
-		t.Error("should request retry when only boilerplate remains")
 	}
 }

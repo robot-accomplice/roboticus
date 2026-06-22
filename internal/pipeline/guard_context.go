@@ -39,6 +39,16 @@ type GuardContext struct {
 	// execution outcome.
 	SelectedToolNames []string
 
+	// FullToolNames is the FULL tool surface reachable this turn: the selected
+	// names plus the catalog tools the model can load on demand via request_tools.
+	// SelectedToolNames is the per-turn lightweight band (which a focused/light
+	// envelope may narrow to a handful of tools); FullToolNames is the complete
+	// capability the agent actually has. A capability/authority denial framed as a
+	// PERMANENT boundary is FALSE when this full surface supports the denied action
+	// — the lightweight band is a per-turn budget, not a capability limit. Empty
+	// when the catalog was not populated (no false-permanence grounding then).
+	FullToolNames []string
+
 	// RequiredActionEvidence is the pipeline-owned operation-class proof
 	// obligation for this turn. Guards consume this before lexical fallbacks so
 	// finalization follows structured pipeline state rather than re-parsing
@@ -140,7 +150,7 @@ var policyOrSandboxDenialMarkers = []string{
 	"policy denied:",
 	"not allowed",
 	"classified as forbidden",
-	"requires creator authority",
+	"requires operator authority",
 	"requires self-generated or higher authority",
 	"requires peer or higher authority",
 	"approval denied",

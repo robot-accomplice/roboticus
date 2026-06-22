@@ -21,11 +21,12 @@ const (
 
 // Status glyphs — Unicode default forms used by Theme and boot output.
 const (
-	GlyphOK    = "✓ "
-	GlyphError = "✗ "
-	GlyphWarn  = "⚠ "
-	GlyphArrow = "→ "
-	GlyphGear  = "⚙ "
+	GlyphOK      = "✓ "
+	GlyphError   = "✗ "
+	GlyphWarn    = "⚠ "
+	GlyphArrow   = "→ "
+	GlyphGear    = "⚙ "
+	GlyphNeutral = "○ "
 )
 
 // Status glyphs — ASCII nerdmode / minimal-theme fallbacks.

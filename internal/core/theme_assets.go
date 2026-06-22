@@ -4,8 +4,6 @@ import (
 	"embed"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,10 +42,16 @@ func WriteThemeManifest(themeID string, manifestJSON []byte) error {
 	return os.WriteFile(filepath.Join(dir, "manifest.json"), manifestJSON, 0o644)
 }
 
+// URLFetcher fetches a URL and writes its body to localPath. Implementations
+// live outside core so core carries no net/http dependency; DownloadThemeTextures
+// receives one to materialize URL-based textures.
+type URLFetcher func(url, localPath string) error
+
 // DownloadThemeTextures materializes URL-based or bundled textures into the
 // theme's textures/ dir. Returns updated texture entries with Kind="file" and
-// local filename as Value.
-func DownloadThemeTextures(themeID string, textures map[string]ThemeTextureEntry) (map[string]ThemeTextureEntry, error) {
+// local filename as Value. URL-based textures are fetched via fetchURL, which
+// the caller supplies so core stays free of net/http.
+func DownloadThemeTextures(themeID string, textures map[string]ThemeTextureEntry, fetchURL URLFetcher) (map[string]ThemeTextureEntry, error) {
 	dir := filepath.Join(ThemeAssetDir(themeID), "textures")
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return textures, err
@@ -65,7 +69,10 @@ func DownloadThemeTextures(themeID string, textures map[string]ThemeTextureEntry
 		switch tex.Kind {
 		case "url":
 			log.Info().Str("theme", themeID).Str("texture", name).Str("url", tex.Value).Msg("downloading theme texture")
-			if err := downloadFile(tex.Value, localPath); err != nil {
+			if fetchURL == nil {
+				return textures, fmt.Errorf("download texture %s: no URL fetcher provided", name)
+			}
+			if err := fetchURL(tex.Value, localPath); err != nil {
 				return textures, fmt.Errorf("download texture %s: %w", name, err)
 			}
 		case "bundled":
@@ -120,31 +127,6 @@ func ReadBundledThemeAsset(rel string) ([]byte, error) {
 		return nil, fmt.Errorf("read bundled theme asset %s: %w", rel, err)
 	}
 	return data, nil
-}
-
-// downloadFile fetches a URL and writes it to localPath.
-func downloadFile(url, localPath string) error {
-	resp, err := http.Get(url) //nolint:gosec // theme texture URLs are admin-configured
-	if err != nil {
-		return err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != 200 {
-		return fmt.Errorf("HTTP %d", resp.StatusCode)
-	}
-
-	f, err := os.Create(localPath)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(f, resp.Body); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return fmt.Errorf("finalize: %w", err)
-	}
-	return nil
 }
 
 // MarshalThemeManifest is a convenience for callers that need JSON bytes.

@@ -21,3 +21,15 @@ func IsReadOnlyActionClass(class string) bool {
 		return false
 	}
 }
+
+// HasExecutor reports whether an action class has a real, targeted executor
+// today. Only the read-only analysis classes do: they run as a read-only-
+// confined pipeline turn (see IsReadOnlyActionClass + agencyexec.PipelineExecutor
+// ReadOnlyToolSurface). queue_scheduler_job has NO targeted queue executor, so an
+// execute_allowed disposition would fall through to a full-tool-surface model
+// turn with write intent and no confinement — exactly the unbounded path D4
+// closes. An executor-less class must never reach execute_allowed; the policy
+// degrades it to propose_only so it still surfaces for the operator.
+func HasExecutor(class string) bool {
+	return IsReadOnlyActionClass(class)
+}

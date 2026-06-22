@@ -36,6 +36,7 @@ type Daemon struct {
 	inboundDeduper  inboundMessageClaimer
 	embedClient     *llm.EmbeddingClient
 	embedderSidecar atomic.Pointer[proc.Supervisor]
+	chatSidecar     atomic.Pointer[proc.Supervisor]
 	memMgr          *memory.Manager
 	skillInv        *skillInventory
 	agencySvc       *agency.Service

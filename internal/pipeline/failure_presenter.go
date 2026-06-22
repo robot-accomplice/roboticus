@@ -111,7 +111,7 @@ func PresentUserVisibleFailure(input FailurePresentationInput) string {
 		// The turn needed a tool action, but the only reachable model(s) accepted the
 		// forced tool-call instruction and didn't call a tool. Say that honestly
 		// rather than narrate or fabricate the action.
-		message = "I couldn't do this safely — it needs a tool action, but the only model I could reach right now won't actually run tools (it describes them instead of calling them). My usual tool-capable model is unavailable; try again in a moment."
+		message = "We couldn't do this safely — it needs a tool action, but the only model we could reach right now won't actually run tools (it describes them instead of calling them). Our usual tool-capable model is unavailable; try again in a moment."
 	case providerDegradationDuringTurn(input.Events) &&
 		(errors.Is(err, core.ErrGuardExhausted) || errors.Is(err, core.ErrLLM) || strings.Contains(lower, "empty response")):
 		// Fail loud with the real cause: the capable model providers were
@@ -120,7 +120,7 @@ func PresentUserVisibleFailure(input FailurePresentationInput) string {
 		// honest alternative to a generic "couldn't get a confident answer" — which
 		// reads as the model's judgment — or to delivering a weak fallback's
 		// fabrication. This is a temporary provider condition, not the request.
-		message = "I couldn't get a reliable answer for this — my usual model providers were unreachable just now (network or credit limits), so I fell back to a limited model that couldn't complete it. This is a temporary provider issue, not your request; try again in a moment."
+		message = "We couldn't get a reliable answer for this — our usual model providers were unreachable just now (network or credit limits), so we fell back to a limited model that couldn't complete it. This is a temporary provider issue, not your request; try again in a moment."
 	case errors.Is(err, core.ErrGuardExhausted):
 		message = framedAttempt(input.Summary, "couldn't get an answer we were confident enough to send.")
 	case errors.Is(err, core.ErrCreditExhausted):

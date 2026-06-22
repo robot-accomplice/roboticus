@@ -95,11 +95,24 @@ func (r *SubagentOrchestrationRepository) CreateWorkflow(ctx context.Context, sp
 		return nil, fmt.Errorf("no enabled subagents available for orchestration")
 	}
 
+	// Idempotency: a retrying/failing creator must not accrete a duplicate open
+	// task for the same logical work. Production accreted 125 duplicate pending
+	// 'Delegated workflow' / 'workspace-cleanup' tasks this way. The logical
+	// signature is (source, title, description); if an OPEN (pending/in_progress)
+	// task with that signature already exists, reuse it instead of minting a new
+	// row. Terminal tasks (done/failed) do not block a genuine re-run.
+	description := workflowDescription(spec.Subtasks)
+	if existing, err := r.findOpenOrchestrationTask(ctx, spec.WorkflowName, description); err != nil {
+		return nil, err
+	} else if existing != "" {
+		return r.reconstructWorkflow(ctx, existing, spec)
+	}
+
 	workflowID := uuid.NewString()
 	if _, err := r.q.ExecContext(ctx,
 		`INSERT INTO tasks (id, title, description, status, priority, source)
 		 VALUES (?, ?, ?, 'pending', 0, 'orchestrate-subagents')`,
-		workflowID, spec.WorkflowName, workflowDescription(spec.Subtasks),
+		workflowID, spec.WorkflowName, description,
 	); err != nil {
 		return nil, err
 	}
@@ -167,6 +180,61 @@ func (r *SubagentOrchestrationRepository) CreateWorkflow(ctx context.Context, sp
 	return workflow, nil
 }
 
+// findOpenOrchestrationTask returns the id of an existing OPEN
+// (pending/in_progress) orchestration task with the same logical signature
+// (source, title, description), or "" if none exists. Open-only so a genuine
+// re-run after a terminal outcome is not blocked. Newest match wins.
+func (r *SubagentOrchestrationRepository) findOpenOrchestrationTask(ctx context.Context, title, description string) (string, error) {
+	var id string
+	err := r.q.QueryRowContext(ctx,
+		`SELECT id FROM tasks
+		  WHERE source = 'orchestrate-subagents'
+		    AND status IN ('pending', 'in_progress')
+		    AND title = ?
+		    AND COALESCE(description, '') = ?
+		  ORDER BY created_at DESC
+		  LIMIT 1`,
+		title, description).Scan(&id)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
+// reconstructWorkflow rebuilds the workflow view for an existing open task from
+// its persisted delegation outcomes, so an idempotent re-create returns the same
+// shape a fresh create would, without writing new rows.
+func (r *SubagentOrchestrationRepository) reconstructWorkflow(ctx context.Context, workflowID string, spec OrchestrationPlanSpec) (*OrchestrationWorkflow, error) {
+	var status string
+	if err := r.q.QueryRowContext(ctx, `SELECT status FROM tasks WHERE id = ?`, workflowID).Scan(&status); err != nil {
+		return nil, err
+	}
+	rows, err := r.outcomes.List(ctx, workflowID)
+	if err != nil {
+		return nil, err
+	}
+	workflow := &OrchestrationWorkflow{
+		WorkflowID:   workflowID,
+		WorkflowName: spec.WorkflowName,
+		Pattern:      spec.Pattern,
+		Status:       status,
+		RequestedBy:  spec.RequestedBy,
+		Assignments:  make([]OrchestrationAssignment, 0, len(rows)),
+	}
+	for i, row := range rows {
+		workflow.Assignments = append(workflow.Assignments, OrchestrationAssignment{
+			OutcomeID:        row.ID,
+			SubtaskID:        fmt.Sprintf("%s-s%02d", workflowID, i+1),
+			AssignedSubagent: row.SubagentID,
+			Status:           row.Status,
+		})
+	}
+	return workflow, nil
+}
+
 func (r *SubagentOrchestrationRepository) MarkThreadedToInference(ctx context.Context, workflowID, summary string) error {
 	if _, err := r.q.ExecContext(ctx,
 		`UPDATE tasks SET status = 'in_progress', updated_at = datetime('now') WHERE id = ?`,
@@ -192,6 +260,31 @@ func (r *SubagentOrchestrationRepository) MarkCompleted(ctx context.Context, wor
 	return r.appendWorkflowEvent(ctx, workflowID, "", "workflow_completed", map[string]any{
 		"summary": strings.TrimSpace(summary),
 	})
+}
+
+// RetireChatOnlyWorkflow removes an orchestration task whose delegation produced
+// no work product (only a chat/text answer). Per the operator data-contract, such
+// a delegation is NOT a task and must never surface on the board. This deletes the
+// task row and its delegation outcomes; the workflow_event trail is retained for
+// RCA (it is keyed by task_id but lives in task_events and is not surfaced on the
+// board). Called at COMPLETION, when the result is known, instead of MarkCompleted.
+func (r *SubagentOrchestrationRepository) RetireChatOnlyWorkflow(ctx context.Context, workflowID string) error {
+	if err := r.appendWorkflowEvent(ctx, workflowID, "", "workflow_retired_chat_only", map[string]any{
+		"reason": "delegation produced no work product (chat-only result); not a board task",
+	}); err != nil {
+		return err
+	}
+	if _, err := r.q.ExecContext(ctx,
+		`DELETE FROM agent_delegation_outcomes WHERE parent_task_id = ?`, workflowID,
+	); err != nil {
+		return err
+	}
+	if _, err := r.q.ExecContext(ctx,
+		`DELETE FROM tasks WHERE id = ? AND source = 'orchestrate-subagents'`, workflowID,
+	); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (r *SubagentOrchestrationRepository) MarkFailed(ctx context.Context, workflowID, errMsg string) error {

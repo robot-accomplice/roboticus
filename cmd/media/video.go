@@ -13,7 +13,6 @@ import (
 	"roboticus/cmd/internal/cmdutil"
 	"roboticus/internal/core"
 	"roboticus/internal/daemon"
-	"roboticus/internal/db"
 	"roboticus/internal/llm"
 	"roboticus/internal/pipeline"
 	"roboticus/internal/video"
@@ -76,16 +75,11 @@ var videoDescribeCmd = &cobra.Command{
 			return err
 		}
 
-		if cfg.Database.Path != ":memory:" {
-			if err := cmdutil.EnsureParentDir(cfg.Database.Path); err != nil {
-				return fmt.Errorf("prepare runtime database path: %w", err)
-			}
-		}
-		store, err := db.Open(cfg.Database.Path)
+		store, closeStore, err := cmdutil.OpenRuntimeStore(&cfg)
 		if err != nil {
-			return fmt.Errorf("open runtime database: %w", err)
+			return err
 		}
-		defer func() { _ = store.Close() }()
+		defer closeStore()
 
 		runtime, err := daemon.NewLocalPipelineRuntime(ctx, &cfg, store)
 		if err != nil {

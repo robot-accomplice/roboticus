@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,13 +21,18 @@ func (c *Config) Validate() error {
 		c.validateMultimodalCamera,
 		c.validateAgency,
 		c.validateSession,
+		c.validateContextBudget,
 		c.validateMemory,
 		c.validateTreasury,
+		c.validateWallet,
 		c.validateSecurityPaths,
 		c.validateRouting,
+		c.validateYield,
 		c.validateSecurityCeiling,
+		c.validateSecurityAuthorities,
 		c.validateHeartbeat,
 		c.validateRevenue,
+		c.validateCompaction,
 	} {
 		if err := validate(); err != nil {
 			return err
@@ -65,6 +71,29 @@ func (c *Config) validateServer() error {
 	return nil
 }
 
+// validateWallet checks wallet RPC/chain settings. The dashboard config patch
+// can now write the wallet section to disk, so the RPC URL is validated to reject
+// non-RPC schemes (file://, etc.) before it is used to construct the chain client.
+func (c *Config) validateWallet() error {
+	rpc := strings.TrimSpace(c.Wallet.RPCURL)
+	if rpc == "" {
+		return nil
+	}
+	u, err := url.Parse(rpc)
+	if err != nil {
+		return fmt.Errorf("%w: wallet.rpc_url is not a valid URL: %v", ErrConfig, err)
+	}
+	switch u.Scheme {
+	case "http", "https", "ws", "wss":
+	default:
+		return fmt.Errorf("%w: wallet.rpc_url must use http(s) or ws(s), got %q", ErrConfig, u.Scheme)
+	}
+	if u.Host == "" {
+		return fmt.Errorf("%w: wallet.rpc_url must include a host", ErrConfig)
+	}
+	return nil
+}
+
 // validateAgent checks agent constraints.
 func (c *Config) validateAgent() error {
 	if c.Agent.ID == "" {
@@ -78,6 +107,36 @@ func (c *Config) validateAgent() error {
 	}
 	if c.Agent.AutonomyMaxTurnDurationSecs == 0 {
 		return fmt.Errorf("%w: agent.autonomy_max_turn_duration_seconds must be > 0", ErrConfig)
+	}
+	// Enum fields validate against their single-source sets (config_enums.go), the
+	// same sets knownEnums offers in the UI. Empty is allowed: an omitted field
+	// resolves to its DefaultConfig value, so a non-bricking unset passes here
+	// while a non-empty typo fails loud (these had no validator before — adding a
+	// strict empty-reject would newly brick a TOML that left them blank).
+	if c.Agent.CompositionPolicy != "" && !ValidCompositionPolicy(c.Agent.CompositionPolicy) {
+		return fmt.Errorf("%w: agent.composition_policy must be one of %s; got %q",
+			ErrConfig, strings.Join(ValidCompositionPolicies(), ", "), c.Agent.CompositionPolicy)
+	}
+	if c.Agent.SkillCreationRigor != "" && !ValidSkillCreationRigor(c.Agent.SkillCreationRigor) {
+		return fmt.Errorf("%w: agent.skill_creation_rigor must be one of %s; got %q",
+			ErrConfig, strings.Join(ValidSkillCreationRigors(), ", "), c.Agent.SkillCreationRigor)
+	}
+	if c.Agent.OutputValidationPolicy != "" && !ValidOutputValidationPolicy(c.Agent.OutputValidationPolicy) {
+		return fmt.Errorf("%w: agent.output_validation_policy must be one of %s; got %q",
+			ErrConfig, strings.Join(ValidOutputValidationPolicies(), ", "), c.Agent.OutputValidationPolicy)
+	}
+	return nil
+}
+
+// validateContextBudget checks the channel-minimum tier names a known layer. Empty
+// is allowed (resolves to the DefaultConfig value). Settable values come from the
+// single source ValidChannelMinimums(), mirrored by a SQL CHECK and guarded by a
+// configstate DB-CHECK coherency test.
+func (c *Config) validateContextBudget() error {
+	v := c.ContextBudget.ChannelMinimum
+	if v != "" && !ValidChannelMinimum(v) {
+		return fmt.Errorf("%w: context_budget.channel_minimum must be one of %s; got %q",
+			ErrConfig, strings.Join(ValidChannelMinimums(), ", "), v)
 	}
 	return nil
 }
@@ -107,10 +166,10 @@ func (c *Config) validateMultimodalCamera() error {
 
 // validateAgency checks agency/autonomy controls, mechanic, and email security.
 func (c *Config) validateAgency() error {
-	if !validAgencyLevel(c.Agency.AgencyLevel) {
+	if !ValidAgencyLevel(c.Agency.AgencyLevel) {
 		return fmt.Errorf("%w: agency.agency_level must be one of disabled, conservative, balanced, proactive, aggressive, got %q", ErrConfig, c.Agency.AgencyLevel)
 	}
-	if !validAutonomyLevel(c.Agency.AutonomyLevel) {
+	if !ValidAutonomyLevel(c.Agency.AutonomyLevel) {
 		return fmt.Errorf("%w: agency.autonomy_level must be one of always_ask, ask_for_writes, ask_for_sensitive_actions, ask_only_on_policy_escalation, never_ask_not_recommended, got %q", ErrConfig, c.Agency.AutonomyLevel)
 	}
 	if c.Agency.CadenceMinutes < 1 {
@@ -122,8 +181,18 @@ func (c *Config) validateAgency() error {
 	if c.Agency.CloudTokenDailyLimit < 0 {
 		return fmt.Errorf("%w: agency.cloud_token_daily_limit must be >= 0, got %d", ErrConfig, c.Agency.CloudTokenDailyLimit)
 	}
-	if !validAgencyNotificationPolicy(c.Agency.NotificationPolicy) {
+	if !ValidAgencyNotificationPolicy(c.Agency.NotificationPolicy) {
 		return fmt.Errorf("%w: agency.notification_policy must be one of summary_only, every_action, silent_audit, got %q", ErrConfig, c.Agency.NotificationPolicy)
+	}
+	for _, scope := range c.Agency.AllowedScopes {
+		if !IsKnownAgencyScope(scope) {
+			return fmt.Errorf("%w: agency.allowed_scopes contains unknown scope %q; must be one of %s", ErrConfig, scope, strings.Join(KnownAgencyScopes, ", "))
+		}
+	}
+	for _, class := range c.Agency.AllowedActionClasses {
+		if !IsKnownAgencyActionClass(class) {
+			return fmt.Errorf("%w: agency.allowed_action_classes contains unknown class %q; must be one of %s", ErrConfig, class, strings.Join(KnownAgencyActionClasses, ", "))
+		}
 	}
 	if c.Mechanic.QuarantineRetentionDays < 1 {
 		return fmt.Errorf("%w: mechanic.quarantine_retention_days must be > 0", ErrConfig)
@@ -142,13 +211,12 @@ func (c *Config) validateAgency() error {
 	return nil
 }
 
-// validateSession checks the session scope mode.
+// validateSession checks the session scope mode against the single source
+// ValidSessionScopeModes() (the same set knownEnums and operator.scopeModes use).
 func (c *Config) validateSession() error {
-	switch c.Session.ScopeMode {
-	case "agent", "peer", "group":
-		// valid
-	default:
-		return fmt.Errorf("%w: session.scope_mode must be 'agent', 'peer', or 'group', got %q", ErrConfig, c.Session.ScopeMode)
+	if !ValidSessionScopeMode(c.Session.ScopeMode) {
+		return fmt.Errorf("%w: session.scope_mode must be one of %s; got %q",
+			ErrConfig, strings.Join(ValidSessionScopeModes(), ", "), c.Session.ScopeMode)
 	}
 	return nil
 }
@@ -164,22 +232,6 @@ func (c *Config) validateMemory() error {
 }
 
 // validateTreasury checks treasury limits are non-negative.
-func (c *Config) validateTreasury() error {
-	if c.Treasury.DailyCap < 0 {
-		return fmt.Errorf("%w: treasury.daily_cap must be >= 0, got %.2f", ErrConfig, c.Treasury.DailyCap)
-	}
-	if c.Treasury.PerPaymentCap <= 0 {
-		return fmt.Errorf("%w: treasury.per_payment_cap must be > 0", ErrConfig)
-	}
-	if c.Treasury.TransferLimit < 0 {
-		return fmt.Errorf("%w: treasury.transfer_limit must be >= 0, got %.2f", ErrConfig, c.Treasury.TransferLimit)
-	}
-	if c.Treasury.MinimumReserve < 0 {
-		return fmt.Errorf("%w: treasury.minimum_reserve must be >= 0", ErrConfig)
-	}
-	return nil
-}
-
 // validateSecurityPaths checks that script_allowed_paths entries are absolute.
 func (c *Config) validateSecurityPaths() error {
 	for _, p := range c.Security.ScriptAllowedPaths {
@@ -193,11 +245,12 @@ func (c *Config) validateSecurityPaths() error {
 // validateRouting checks model routing constraints.
 func (c *Config) validateRouting() error {
 	r := c.Models.Routing
-	switch r.Mode {
-	case "primary", "fallback", "auto", "routed", "metascore", "":
-		// valid
-	default:
-		return fmt.Errorf("%w: models.routing.mode must be one of 'primary', 'fallback', 'auto', 'routed', 'metascore', got %q", ErrConfig, r.Mode)
+	// Empty is tolerated (unset -> default strategy); a non-empty mode must name a
+	// known strategy from the single source ValidRoutingModes() (the same set
+	// knownEnums offers in the UI).
+	if r.Mode != "" && !ValidRoutingMode(r.Mode) {
+		return fmt.Errorf("%w: models.routing.mode must be one of %s; got %q",
+			ErrConfig, strings.Join(ValidRoutingModes(), ", "), r.Mode)
 	}
 	if r.ConfidenceThreshold < 0 || r.ConfidenceThreshold > 1 {
 		return fmt.Errorf("%w: models.routing.confidence_threshold must be [0,1]", ErrConfig)
@@ -243,27 +296,54 @@ func (c *Config) validateRouting() error {
 	return nil
 }
 
-// validateSecurityCeiling checks the threat_caution_ceiling is below Creator authority.
+// validateSecurityCeiling checks the threat_caution_ceiling names a known
+// authority strictly below the top (Operator) authority. The settable values
+// come from the single source ValidThreatCautionCeilings(); the top authority
+// (Operator and its legacy alias Creator) is a recognized name but rejected
+// because a ceiling cannot cap at the top.
 func (c *Config) validateSecurityCeiling() error {
-	if c.Security.ThreatCautionCeiling == "" {
+	v := c.Security.ThreatCautionCeiling
+	if v == "" {
 		return nil
 	}
-	validCeilings := map[string]int{
-		"Safe":      0,
-		"Caution":   1,
-		"Dangerous": 2,
-		"External":  3,
-		"Creator":   4,
+	level, known := threatCeilingAuthority[v]
+	if !known {
+		return fmt.Errorf("%w: security.threat_caution_ceiling must be one of %s; got %q",
+			ErrConfig, strings.Join(ValidThreatCautionCeilings(), ", "), v)
 	}
-	level, ok := validCeilings[c.Security.ThreatCautionCeiling]
-	if !ok {
-		return fmt.Errorf("%w: security.threat_caution_ceiling must be one of Safe, Caution, Dangerous, External, Creator; got %q",
-			ErrConfig, c.Security.ThreatCautionCeiling)
+	if level >= AuthorityOperator {
+		return fmt.Errorf("%w: security.threat_caution_ceiling %q must be below Operator authority; valid values: %s",
+			ErrConfig, v, strings.Join(ValidThreatCautionCeilings(), ", "))
 	}
-	if level >= validCeilings["Creator"] {
-		return fmt.Errorf("%w: security.threat_caution_ceiling must be below Creator authority", ErrConfig)
+	return nil
+}
+
+// validateSecurityAuthorities checks the three claim-authority config strings
+// (security.allowlist_authority / trusted_authority / api_authority) each name a
+// known authority. Settable names come from the single source
+// ValidAuthorityNames(); unlike the ceiling, the top authority (Operator) is
+// allowed here. Empty (unset) fields pass — they default to the hardcoded levels
+// at resolve time. Unknown values that survive into Validate() fail loud rather
+// than being silently coerced; the load path heals legacy values first (see
+// healSecurityAuthorities) so existing TOMLs do not newly brick.
+func (c *Config) validateSecurityAuthorities() error {
+	fields := []struct {
+		name  string
+		value string
+	}{
+		{"allowlist_authority", c.Security.AllowlistAuthority},
+		{"trusted_authority", c.Security.TrustedAuthority},
+		{"api_authority", c.Security.APIAuthority},
 	}
-	_ = level
+	for _, f := range fields {
+		if f.value == "" {
+			continue
+		}
+		if _, ok := ParseAuthorityLevel(f.value); !ok {
+			return fmt.Errorf("%w: security.%s must be one of %s; got %q",
+				ErrConfig, f.name, strings.Join(ValidAuthorityNames(), ", "), f.value)
+		}
+	}
 	return nil
 }
 
@@ -275,19 +355,15 @@ func (c *Config) validateHeartbeat() error {
 	return nil
 }
 
-// validateRevenue checks revenue config when enabled.
-func (c *Config) validateRevenue() error {
-	if c.Revenue.Enabled {
-		if c.Revenue.TaxRate < 0 || c.Revenue.TaxRate > 1 {
-			return fmt.Errorf("%w: revenue.tax_rate must be in [0,1], got %f", ErrConfig, c.Revenue.TaxRate)
-		}
-		if c.Revenue.DestinationWallet == "" {
-			return fmt.Errorf("%w: revenue.destination_wallet is required when revenue is enabled", ErrConfig)
-		}
-	}
+// validateCompaction validates the runtime compaction wiring. UseDigest is a
+// plain soak-gated bool defaulting false; it is always a well-defined value, so
+// validation is a no-op today. The validator exists so the flag is covered by
+// Config.Validate() (and so future cross-checks have a home).
+func (c *Config) validateCompaction() error {
 	return nil
 }
 
+// validateRevenue checks revenue config when enabled.
 // WarnEmptyFilesystemAllowlistFailureOpen logs when deny_on_empty_allowlist is false
 // (fail-open: an empty allowlist does not deny all paths). Default remains true.
 func WarnEmptyFilesystemAllowlistFailureOpen(c *Config) {

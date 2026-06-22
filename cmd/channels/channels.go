@@ -2,13 +2,10 @@ package channels
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"os"
 	"roboticus/cmd/internal/cmdutil"
 	"roboticus/internal/channelstate"
 	"roboticus/internal/core"
-	"roboticus/internal/db"
 	"roboticus/internal/mail"
 	"roboticus/internal/mailruntime"
 	"roboticus/internal/workspacestate"
@@ -315,7 +312,7 @@ func testLocalChannel(platform string) (workspacestate.ChannelProbe, error) {
 }
 
 func readLocalDeadLetters(ctx context.Context, limit int) (channelstate.DeadLetterSummary, error) {
-	store, closeStore, err := openChannelsStore()
+	store, closeStore, err := cmdutil.OpenStoreOptional()
 	if err != nil {
 		return channelstate.DeadLetterSummary{}, err
 	}
@@ -324,34 +321,12 @@ func readLocalDeadLetters(ctx context.Context, limit int) (channelstate.DeadLett
 }
 
 func replayLocalDeadLetter(ctx context.Context, id string) (map[string]any, error) {
-	store, closeStore, err := openChannelsStore()
+	store, closeStore, err := cmdutil.OpenStoreOptional()
 	if err != nil {
 		return nil, err
 	}
 	defer closeStore()
 	return channelstate.ReplayDeadLetter(ctx, store, id)
-}
-
-func openChannelsStore() (*db.Store, func(), error) {
-	cfg, err := cmdutil.LoadConfig()
-	if err != nil {
-		return nil, func() {}, err
-	}
-	dbPath := strings.TrimSpace(cfg.Database.Path)
-	if dbPath == "" {
-		return nil, func() {}, nil
-	}
-	if _, err := os.Stat(dbPath); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, func() {}, nil
-		}
-		return nil, func() {}, fmt.Errorf("read channels database: %w", err)
-	}
-	store, err := db.Open(dbPath)
-	if err != nil {
-		return nil, func() {}, fmt.Errorf("open channels database: %w", err)
-	}
-	return store, func() { _ = store.Close() }, nil
 }
 
 func commandContext(cmd *cobra.Command) context.Context {

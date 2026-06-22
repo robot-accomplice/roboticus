@@ -14,6 +14,13 @@ import (
 	"roboticus/internal/mechanic"
 )
 
+// maintenanceRequestTimeout bounds the CLI's wait for a daemon-routed
+// maintenance op. Maintenance is the slowest mechanic step (integrity check,
+// FTS rebuild, prune, incremental vacuum, plus full hygiene), so this is set
+// well above the 90s server idle window to avoid the client abandoning a still
+// running op.
+const maintenanceRequestTimeout = 10 * time.Minute
+
 // mechanicDaemonEndpoint resolves the running daemon's gateway URL the same way
 // the circuit control command does: an explicit gateway.url override, else the
 // configured server bind/port.
@@ -48,7 +55,14 @@ func mechanicDaemonEndpoint(cfg core.Config) string {
 // self-repair tool invokes.
 func runConsolidatedMaintenance(ctx context.Context, store *db.Store, cfg core.Config, report map[string]any, jsonOut bool) (routedViaDaemon bool, localRepair *mechanic.RepairReport) {
 	endpoint := mechanicDaemonEndpoint(cfg)
-	client := daemoncontrol.Client{Endpoint: endpoint, Timeout: 60 * time.Second}
+	// Maintenance runs synchronously on the daemon (RunMaintenance + RunHygiene +
+	// incremental vacuum) and can take minutes on a large or contended state.db.
+	// This timeout bounds the client's wait for that whole op; it must comfortably
+	// exceed the server idle window so the read does not give up before the daemon
+	// finishes. The server side keeps the connection alive across the op (the read
+	// pump marks the command in-flight so the idle timer re-arms instead of firing
+	// the "idle timeout" close frame).
+	client := daemoncontrol.Client{Endpoint: endpoint, Timeout: maintenanceRequestTimeout}
 	pingCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	daemonUp := endpoint != "" && client.Ping(pingCtx) == nil
 	cancel()
@@ -56,45 +70,50 @@ func runConsolidatedMaintenance(ctx context.Context, store *db.Store, cfg core.C
 		if !jsonOut {
 			fmt.Println("  " + core.MaintenanceRoutedPrefix + "Routing maintenance through the running daemon (avoids second-process writes)...")
 		}
-		data, err := client.RunMaintenance(ctx, true)
-		if err != nil {
-			report["maintenance"] = map[string]any{"status": "failed", "routed_via": "daemon", "detail": err.Error()}
-			if !jsonOut {
-				printMechanicAction(mechanicRepairAction{Name: "maintenance", Status: "failed", Detail: err.Error()})
+		var data map[string]any
+		var rmErr error
+		mechanicStep(jsonOut, "maintenance", func() mechanicRepairAction {
+			data, rmErr = client.RunMaintenance(ctx, true)
+			if rmErr != nil {
+				return mechanicRepairAction{Name: "maintenance", Status: "failed", Detail: rmErr.Error()}
 			}
+			return mechanicRepairAction{Name: "maintenance", Status: "repaired", Detail: "ran via daemon (fts rebuild, prune, incremental vacuum)"}
+		})
+		if rmErr != nil {
+			report["maintenance"] = map[string]any{"status": "failed", "routed_via": "daemon", "detail": rmErr.Error()}
 			return true, nil
 		}
 		report["maintenance"] = map[string]any{"status": "repaired", "routed_via": "daemon", "report": data["report"]}
-		if !jsonOut {
-			printMechanicAction(mechanicRepairAction{Name: "maintenance", Status: "repaired", Detail: "ran via daemon (fts rebuild, prune, incremental vacuum)"})
-		}
 		return true, nil
 	}
 
 	// No daemon up: run the shared local repair routine (maintenance + hygiene +
 	// dead-letter summary + integrity recheck) on this process's own connection.
-	repair, err := mechanic.RunDatabaseRepair(ctx, store, mechanic.RepairOptions{
-		Prune:                   true,
-		FullVacuum:              true,
-		QuarantineRetentionDays: cfg.Mechanic.QuarantineRetentionDays,
-	})
-	if err != nil {
-		report["maintenance"] = map[string]any{"status": "failed", "routed_via": "local", "detail": err.Error()}
-		if !jsonOut {
-			printMechanicAction(mechanicRepairAction{Name: "maintenance", Status: "failed", Detail: err.Error()})
+	// The full VACUUM here is the slowest mechanic step, so it spins.
+	var repair mechanic.RepairReport
+	var repairErr error
+	mechanicStep(jsonOut, "maintenance", func() mechanicRepairAction {
+		repair, repairErr = mechanic.RunDatabaseRepair(ctx, store, mechanic.RepairOptions{
+			Prune:                   true,
+			FullVacuum:              true,
+			QuarantineRetentionDays: cfg.Mechanic.QuarantineRetentionDays,
+		})
+		if repairErr != nil {
+			return mechanicRepairAction{Name: "maintenance", Status: "failed", Detail: repairErr.Error()}
 		}
-		return false, nil
-	}
-	rep := repair.Maintenance
-	report["maintenance"] = map[string]any{"status": "repaired", "routed_via": "local", "report": rep}
-	if !jsonOut {
-		printMechanicAction(mechanicRepairAction{
+		rep := repair.Maintenance
+		return mechanicRepairAction{
 			Name:   "maintenance",
 			Status: "repaired",
 			Detail: fmt.Sprintf("fts_rebuilt=%v leases_cleared=%d abuse_pruned=%d vacuumed=%v %.2f MB",
 				rep.FTSRebuilt, rep.LeasesCleared, rep.AbuseEventsPruned, rep.Vacuumed, rep.SizeMB),
-		})
+		}
+	})
+	if repairErr != nil {
+		report["maintenance"] = map[string]any{"status": "failed", "routed_via": "local", "detail": repairErr.Error()}
+		return false, nil
 	}
+	report["maintenance"] = map[string]any{"status": "repaired", "routed_via": "local", "report": repair.Maintenance}
 	return false, &repair
 }
 
@@ -198,6 +217,72 @@ func renderHygieneReport(report map[string]any, h db.HygieneReport, retentionDay
 		report[mechanicQuarantineRetentionAction] = map[string]any{"status": "healthy", "purged_rows": int64(0), "retention_days": retentionDays}
 		if !jsonOut {
 			printMechanicAction(mechanicRepairAction{Name: mechanicQuarantineRetentionAction, Status: "healthy", Detail: "no expired quarantine rows found"})
+		}
+	}
+
+	if h.SchemaTablesRegistered > 0 || h.SchemaRowCountsFixed > 0 || h.SchemaStaleEntries > 0 {
+		report["schema_registry_reconcile"] = map[string]any{
+			"status":            "repaired",
+			"tables_registered": h.SchemaTablesRegistered,
+			"row_counts_fixed":  h.SchemaRowCountsFixed,
+			"stale_entries":     h.SchemaStaleEntries,
+			"repair_rationale":  "the hippocampus schema registry is the trust anchor; drift makes the agent reason about tables/row-counts that do not match reality",
+		}
+		if !jsonOut {
+			printMechanicAction(mechanicRepairAction{Name: "schema_registry_reconcile", Status: "repaired", Detail: fmt.Sprintf("registered %d table(s); corrected %d row-count(s); pruned %d stale entry(ies)", h.SchemaTablesRegistered, h.SchemaRowCountsFixed, h.SchemaStaleEntries)})
+		}
+	} else {
+		report["schema_registry_reconcile"] = map[string]any{"status": "healthy", "tables_registered": int64(0), "row_counts_fixed": int64(0), "stale_entries": int64(0)}
+		if !jsonOut {
+			printMechanicAction(mechanicRepairAction{Name: "schema_registry_reconcile", Status: "healthy", Detail: "schema registry already consistent"})
+		}
+	}
+
+	if h.ForeignIdentityResiduePurged > 0 {
+		report["foreign_identity_residue"] = map[string]any{
+			"status":           "repaired",
+			"purged_rows":      h.ForeignIdentityResiduePurged,
+			"repair_rationale": "prior-Postgres 'pg:' identity keys describe tables/data/personas absent here and are an active hallucination source",
+		}
+		if !jsonOut {
+			printMechanicAction(mechanicRepairAction{Name: "foreign_identity_residue", Status: "repaired", Detail: fmt.Sprintf("quarantined+purged %d pg: identity key(s)", h.ForeignIdentityResiduePurged)})
+		}
+	} else {
+		report["foreign_identity_residue"] = map[string]any{"status": "healthy", "purged_rows": int64(0)}
+		if !jsonOut {
+			printMechanicAction(mechanicRepairAction{Name: "foreign_identity_residue", Status: "healthy", Detail: "no pg: identity residue found"})
+		}
+	}
+
+	if h.MisclassifiedFinancialEvents > 0 {
+		report["misclassified_financial_events"] = map[string]any{
+			"status":           "repaired",
+			"retagged_rows":    h.MisclassifiedFinancialEvents,
+			"repair_rationale": "episodic rows tagged financial_event whose content carries no financial marker were miscategorized (coding answers, capability blurbs, guard rejections)",
+		}
+		if !jsonOut {
+			printMechanicAction(mechanicRepairAction{Name: "misclassified_financial_events", Status: "repaired", Detail: fmt.Sprintf("quarantined+re-tagged %d misclassified row(s)", h.MisclassifiedFinancialEvents)})
+		}
+	} else {
+		report["misclassified_financial_events"] = map[string]any{"status": "healthy", "retagged_rows": int64(0)}
+		if !jsonOut {
+			printMechanicAction(mechanicRepairAction{Name: "misclassified_financial_events", Status: "healthy", Detail: "no misclassified financial_event rows found"})
+		}
+	}
+
+	if h.GarbageKnowledgeFacts > 0 {
+		report["garbage_knowledge_facts"] = map[string]any{
+			"status":           "repaired",
+			"quarantined_rows": h.GarbageKnowledgeFacts,
+			"repair_rationale": "fragment-shaped triples (non-entity subject, generic relation, default confidence) are extraction debris from response prose, not graph facts",
+		}
+		if !jsonOut {
+			printMechanicAction(mechanicRepairAction{Name: "garbage_knowledge_facts", Status: "repaired", Detail: fmt.Sprintf("quarantined %d fragment triple(s)", h.GarbageKnowledgeFacts)})
+		}
+	} else {
+		report["garbage_knowledge_facts"] = map[string]any{"status": "healthy", "quarantined_rows": int64(0)}
+		if !jsonOut {
+			printMechanicAction(mechanicRepairAction{Name: "garbage_knowledge_facts", Status: "healthy", Detail: "no fragment-shaped knowledge facts found"})
 		}
 	}
 }

@@ -94,29 +94,53 @@ func decideGuardRetryAfterProgress(result ApplyResult, ctx *GuardContext) RetryD
 		}
 	}
 
+	// A HARD contract whose SEMANTICS are a capability/authority/delegation
+	// FALSEHOOD is a correctness verdict, never narrative-only — it must never be
+	// suppressed by execution progress (Defect A). The live denial (session
+	// 8faa17de) ran one successful tool, then surfaced a capability/authority
+	// falsehood that an after-progress decision classed "narrative-only", shipping a
+	// false permanent capability/authority refusal. Gating on
+	// the violation CLASS (the reason text, not just the bare guard name) keeps
+	// plain jargon-stripping suppressible while never suppressing a false
+	// capability/authority verdict.
+	if retryReasonIsCapabilityOrAuthorityFalsehood(result) {
+		return RetryDisposition{Allow: true}
+	}
+
 	return RetryDisposition{
 		Allow:  false,
 		Reason: "turn already made substantive execution progress and the guard finding is narrative-only",
 	}
 }
 
+// retryReasonIsCapabilityOrAuthorityFalsehood reports whether the guard
+// rejection is a capability/authority/delegation falsehood by its CLASS — the
+// reason carried on the violation — rather than its guard name. This is the
+// distinguisher between a style finding (jargon stripping, narrative-only) and a
+// correctness finding (the narration IS a false capability/authority verdict).
+// It matches the semantic CAPABILITY_DENIAL reason and the
+// full-surface capability-denial grounding reason (Defect B), all of which
+// indicate the answer asserted something the runtime contradicts.
+func retryReasonIsCapabilityOrAuthorityFalsehood(result ApplyResult) bool {
+	reason := strings.ToLower(result.RetryReason)
+	return strings.Contains(reason, "capability_denial") ||
+		strings.Contains(reason, "falsely denied capability") ||
+		strings.Contains(reason, "falsely denied execution") ||
+		strings.Contains(reason, "permanent boundary that the full tool surface supports")
+}
+
 func guardRetryRemainsBlockingAfterProgress(name string) bool {
 	switch strings.TrimSpace(strings.SplitN(name, ":", 2)[0]) {
 	case "empty_response",
-		"internal_protocol",
 		"named_topic_continuity",
 		"subagent_claim",
 		"execution_truth",
 		"action_verification",
 		"task_deferral",
-		"clarification_deflection",
 		"output_contract",
 		"model_identity_truth",
 		"current_events_truth",
-		"declared_action",
-		"placeholder_content",
 		"execution_block",
-		"delegation_metadata",
 		"filesystem_denial",
 		"config_protection",
 		"financial_action_truth":
@@ -130,7 +154,6 @@ func guardExhaustionMustFailClosed(violations []string) bool {
 	for _, violation := range violations {
 		switch strings.TrimSpace(strings.SplitN(violation, ":", 2)[0]) {
 		case "named_topic_continuity",
-			"internal_protocol",
 			"execution_truth",
 			"filesystem_denial",
 			"task_deferral",

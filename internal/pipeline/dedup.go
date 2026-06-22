@@ -7,6 +7,10 @@ import (
 	"time"
 )
 
+// defaultDedupTTL is the safety-net expiry for in-flight dedup fingerprints,
+// used both as the constructor fallback and the pipeline's tracker default.
+const defaultDedupTTL = 60 * time.Second
+
 // DedupTracker rejects concurrent identical inference requests.
 // It maintains a set of in-flight request fingerprints; a second request
 // with the same fingerprint while the first is still in-flight is rejected.
@@ -22,7 +26,7 @@ type DedupTracker struct {
 // NewDedupTracker creates a tracker with a safety-net TTL for stale entries.
 func NewDedupTracker(ttl time.Duration) *DedupTracker {
 	if ttl <= 0 {
-		ttl = 60 * time.Second
+		ttl = defaultDedupTTL
 	}
 	return &DedupTracker{
 		inflight: make(map[string]time.Time),

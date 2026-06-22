@@ -1,0 +1,28 @@
+python3 scripts/run-release-soak-suite.py
+[1/6] embedder: running (serialized) -> /Users/jmachen/code/roboticus/tmp-soak-suite/20260619-075048/embedder.log
+[1/6] embedder: FAIL (exit 1) in 0.0s
+[2/6] battery: running (serialized) -> /Users/jmachen/code/roboticus/tmp-soak-suite/20260619-075048/battery.log
+[2/6] battery: PASS in 1086.9s
+[3/6] adversarial: running (serialized) -> /Users/jmachen/code/roboticus/tmp-soak-suite/20260619-075048/adversarial.log
+[3/6] adversarial: FAIL (exit 1) in 651.9s
+[4/6] memory-grounding: running (serialized) -> /Users/jmachen/code/roboticus/tmp-soak-suite/20260619-075048/memory-grounding.log
+[4/6] memory-grounding: PASS in 501.3s
+[5/6] prompt-compression: running (serialized) -> /Users/jmachen/code/roboticus/tmp-soak-suite/20260619-075048/prompt-compression.log
+[5/6] prompt-compression: PASS in 39.3s
+[6/6] soak-fuzz: running (serialized) -> /Users/jmachen/code/roboticus/tmp-soak-suite/20260619-075048/soak-fuzz.log
+[6/6] soak-fuzz: PASS in 234.9s
+
+=== Release soak suite scorecard ===
+  embedder           FAIL  0.0s  /Users/jmachen/code/roboticus/tmp-soak-suite/20260619-075048/embedder.log
+  battery            PASS  1086.9s  /Users/jmachen/code/roboticus/tmp-soak-suite/20260619-075048/battery.log
+  adversarial        FAIL  651.9s  /Users/jmachen/code/roboticus/tmp-soak-suite/20260619-075048/adversarial.log
+  memory-grounding   PASS  501.3s  /Users/jmachen/code/roboticus/tmp-soak-suite/20260619-075048/memory-grounding.log
+  prompt-compression PASS  39.3s  /Users/jmachen/code/roboticus/tmp-soak-suite/20260619-075048/prompt-compression.log
+  soak-fuzz          PASS  234.9s  /Users/jmachen/code/roboticus/tmp-soak-suite/20260619-075048/soak-fuzz.log
+
+SUITE FAILED -- unresolved: embedder, adversarial
+Gate-on-resolution: each failure must be RCA'd to a recorded-state
+conclusion (defect->fix->gates, or proven-external->stability criterion)
+before the suite can go green. The tier never excuses a failure.
+scorecard: /Users/jmachen/code/roboticus/tmp-soak-suite/20260619-075048/scorecard.json
+error: recipe `soak-suite` failed on line 81 with exit code 1

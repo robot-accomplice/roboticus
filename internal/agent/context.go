@@ -153,6 +153,13 @@ type ContextBuilder struct {
 	// sees them as distinct ambient context rather than one
 	// concatenated blob. See AppendSystemNote for the contract.
 	systemNotes []string
+
+	// digestProvider supplies the runtime compaction digest for a session: the
+	// compact (proof-backed) messages, the count of leading source messages the
+	// digest covers, and ok. nil (or ok==false) leaves digest consumption off and
+	// the SmartCompress fallback in effect. Injected by the daemon when the
+	// Compaction.UseDigest config is enabled.
+	digestProvider func(sessionID string) (messages []llm.Message, sourceMessages int, ok bool)
 }
 
 // NewContextBuilder creates a builder with the given config.
@@ -163,6 +170,11 @@ func NewContextBuilder(cfg ContextConfig) *ContextBuilder {
 // SetSystemPrompt sets the base system prompt.
 func (cb *ContextBuilder) SetSystemPrompt(prompt string) {
 	cb.systemPrompt = prompt
+}
+
+// SetDigestProvider injects the runtime compaction digest source (see digestProvider).
+func (cb *ContextBuilder) SetDigestProvider(p func(sessionID string) ([]llm.Message, int, bool)) {
+	cb.digestProvider = p
 }
 
 // SetTools sets the available tool definitions.

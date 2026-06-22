@@ -2,16 +2,12 @@ package admin
 
 import (
 	"context"
-	"errors"
-	"fmt"
-	"os"
 	"sort"
-	"strings"
+
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/statsview"
 
 	"github.com/spf13/cobra"
-	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/db"
-	"roboticus/internal/statsstate"
 )
 
 var metricsCmd = &cobra.Command{
@@ -72,30 +68,30 @@ var metricsTransactionsCmd = &cobra.Command{
 }
 
 func readLocalCosts(ctx context.Context, limit int) (map[string]any, error) {
-	store, closeStore, err := openStatsStore()
+	store, closeStore, err := cmdutil.OpenStoreOptional()
 	if err != nil {
 		return nil, err
 	}
 	defer closeStore()
-	return statsstate.ReadCosts(ctx, store, limit)
+	return statsview.ReadCosts(ctx, store, limit)
 }
 
 func readLocalCacheStats(ctx context.Context) (map[string]any, error) {
-	store, closeStore, err := openStatsStore()
+	store, closeStore, err := cmdutil.OpenStoreOptional()
 	if err != nil {
 		return nil, err
 	}
 	defer closeStore()
-	return statsstate.ReadCacheStats(ctx, store)
+	return statsview.ReadCacheStats(ctx, store)
 }
 
 func readLocalTransactions(ctx context.Context, limit int) (map[string]any, error) {
-	store, closeStore, err := openStatsStore()
+	store, closeStore, err := cmdutil.OpenStoreOptional()
 	if err != nil {
 		return nil, err
 	}
 	defer closeStore()
-	return statsstate.ReadTransactions(ctx, store, limit)
+	return statsview.ReadTransactions(ctx, store, limit)
 }
 
 func readLocalCapacity() (map[string]any, error) {
@@ -131,34 +127,12 @@ func readLocalCapacity() (map[string]any, error) {
 }
 
 func readLocalEfficiency(ctx context.Context, period string) (map[string]any, error) {
-	store, closeStore, err := openStatsStore()
+	store, closeStore, err := cmdutil.OpenStoreOptional()
 	if err != nil {
 		return nil, err
 	}
 	defer closeStore()
-	return statsstate.ReadEfficiency(ctx, store, period)
-}
-
-func openStatsStore() (*db.Store, func(), error) {
-	cfg, err := cmdutil.LoadConfig()
-	if err != nil {
-		return nil, func() {}, err
-	}
-	dbPath := strings.TrimSpace(cfg.Database.Path)
-	if dbPath == "" {
-		return nil, func() {}, nil
-	}
-	if _, err := os.Stat(dbPath); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, func() {}, nil
-		}
-		return nil, func() {}, fmt.Errorf("read stats database: %w", err)
-	}
-	store, err := db.Open(dbPath)
-	if err != nil {
-		return nil, func() {}, fmt.Errorf("open stats database: %w", err)
-	}
-	return store, func() { _ = store.Close() }, nil
+	return statsview.ReadEfficiency(ctx, store, period)
 }
 
 func init() {

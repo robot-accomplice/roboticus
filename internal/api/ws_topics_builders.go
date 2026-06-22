@@ -7,6 +7,7 @@ import (
 	"roboticus/internal/agentstate"
 	"roboticus/internal/api/routes"
 	"roboticus/internal/catalogstate"
+	"roboticus/internal/channel"
 	"roboticus/internal/channelstate"
 	"roboticus/internal/configstate"
 	"roboticus/internal/core"
@@ -14,7 +15,7 @@ import (
 	"roboticus/internal/db"
 	"roboticus/internal/memorystate"
 	"roboticus/internal/skillstate"
-	"roboticus/internal/statsstate"
+	"roboticus/internal/statsview"
 	"roboticus/internal/tracestate"
 	"roboticus/internal/walletstate"
 )
@@ -111,8 +112,9 @@ func buildCronSnapshot(state *AppState) TopicSnapshotFunc {
 			runs = map[string]any{"error": err.Error(), "runs": []any{}}
 		}
 		return map[string]any{
-			"jobs": jobs["jobs"],
-			"runs": runs["runs"],
+			"jobs":        jobs["jobs"],
+			"runs":        runs["runs"],
+			"system_jobs": configstate.EnumerateSystemJobs(state.Config),
 		}
 	}
 }
@@ -179,20 +181,44 @@ func buildConfigSnapshot(state *AppState) TopicSnapshotFunc {
 // buildChannelsSnapshot returns the snapshot generator for the channels topic.
 func buildChannelsSnapshot(state *AppState) TopicSnapshotFunc {
 	return func() any {
+		pending := channelPendingTests(state)
 		deadLetters, err := channelstate.ReadDeadLetters(context.Background(), state.Store, 50)
 		if err != nil {
 			return map[string]any{
-				"channels":     channelstate.Channels(state.Config, state.Keystore),
-				"dead_letters": []any{},
-				"error":        err.Error(),
+				"channels":      channelstate.Channels(state.Config, state.Keystore),
+				"dead_letters":  []any{},
+				"pending_tests": pending,
+				"error":         err.Error(),
 			}
 		}
 		return map[string]any{
-			"channels":     channelstate.Channels(state.Config, state.Keystore),
-			"dead_letters": deadLetters.Entries,
-			"count":        deadLetters.Count,
+			"channels":      channelstate.Channels(state.Config, state.Keystore),
+			"dead_letters":  deadLetters.Entries,
+			"count":         deadLetters.Count,
+			"pending_tests": pending,
 		}
 	}
+}
+
+// channelPendingTests returns the live round-trip channel test state keyed by
+// platform, so the dashboard can render the "waiting for your reply" annotation,
+// the Cancel button, and the eventual confirmed/timeout/cancelled result. It is
+// empty (not nil) when no tests exist or the live tester is unavailable, so the
+// frontend can read it uniformly.
+func channelPendingTests(state *AppState) map[string]channel.PendingTest {
+	if state == nil || state.ChannelTester == nil {
+		return map[string]channel.PendingTest{}
+	}
+	reporter, ok := state.ChannelTester.(interface {
+		PendingTests() map[string]channel.PendingTest
+	})
+	if !ok {
+		return map[string]channel.PendingTest{}
+	}
+	if pending := reporter.PendingTests(); pending != nil {
+		return pending
+	}
+	return map[string]channel.PendingTest{}
 }
 
 // buildWalletSnapshot returns the snapshot generator for the wallet topic.
@@ -232,34 +258,46 @@ func buildServicesSnapshot(state *AppState) TopicSnapshotFunc {
 	}
 }
 
+// buildLogsSnapshot returns the recent structured-log tail for the Observability
+// "Errors & Logs" live pane, backed by the in-process LogRingBuffer (captured from
+// the zerolog pipeline). No /api/ fetch needed; nil-safe outside the daemon.
+func buildLogsSnapshot(state *AppState) TopicSnapshotFunc {
+	return func() any {
+		if state.LogBuf == nil {
+			return map[string]any{"entries": []any{}}
+		}
+		return map[string]any{"entries": state.LogBuf.Tail(200, "")}
+	}
+}
+
 // buildStatsSnapshot returns the composite snapshot generator for the stats topic.
 func buildStatsSnapshot(state *AppState) TopicSnapshotFunc {
 	return func() any {
-		costs, costErr := statsstate.ReadCosts(context.Background(), state.Store, 500)
+		costs, costErr := statsview.ReadCosts(context.Background(), state.Store, 500)
 		if costErr != nil {
 			costs = map[string]any{"error": costErr.Error(), "costs": []any{}}
 		}
-		cache, cacheErr := statsstate.ReadCacheStats(context.Background(), state.Store)
+		cache, cacheErr := statsview.ReadCacheStats(context.Background(), state.Store)
 		if cacheErr != nil {
 			cache = map[string]any{"error": cacheErr.Error(), "cached_entries": int64(0), "hit_rate": 0.0}
 		}
-		timeseries, timeseriesErr := statsstate.ReadTimeseries(context.Background(), state.Store, 7)
+		timeseries, timeseriesErr := statsview.ReadTimeseries(context.Background(), state.Store, 7)
 		if timeseriesErr != nil {
 			timeseries = map[string]any{"error": timeseriesErr.Error(), "labels": []any{}, "series": map[string]any{}}
 		}
-		throttle, throttleErr := statsstate.ReadThrottleStats(context.Background(), state.Store, 24)
+		throttle, throttleErr := statsview.ReadThrottleStats(context.Background(), state.Store, 24)
 		if throttleErr != nil {
 			throttle = map[string]any{"error": throttleErr.Error(), "period_hours": 24, "total_events": int64(0)}
 		}
-		transactions, transactionsErr := statsstate.ReadTransactions(context.Background(), state.Store, 50)
+		transactions, transactionsErr := statsview.ReadTransactions(context.Background(), state.Store, 50)
 		if transactionsErr != nil {
 			transactions = map[string]any{"error": transactionsErr.Error(), "transactions": []any{}}
 		}
-		efficiency, efficiencyErr := statsstate.ReadEfficiency(context.Background(), state.Store, "")
+		efficiency, efficiencyErr := statsview.ReadEfficiency(context.Background(), state.Store, "")
 		if efficiencyErr != nil {
 			efficiency = map[string]any{"error": efficiencyErr.Error(), "cache_hit_rate": 0.0}
 		}
-		modelSelections, modelSelectionsErr := statsstate.ReadModelSelections(context.Background(), state.Store, 50)
+		modelSelections, modelSelectionsErr := statsview.ReadModelSelections(context.Background(), state.Store, 50)
 		if modelSelectionsErr != nil {
 			modelSelections = map[string]any{"error": modelSelectionsErr.Error(), "events": []any{}}
 		}
@@ -269,11 +307,11 @@ func buildStatsSnapshot(state *AppState) TopicSnapshotFunc {
 			"timeseries":         timeseries,
 			"throttle":           throttle,
 			"transactions":       transactions,
-			"capacity":           statsstate.ReadCapacity(state.LLM),
+			"capacity":           statsview.ReadCapacity(state.LLM),
 			"efficiency":         efficiency,
 			"model_selections":   modelSelections,
-			"exercise_runs":      statsstate.ReadExerciseRuns(context.Background(), state.Store, 20),
-			"exercise_scorecard": statsstate.ReadExerciseScorecard(context.Background(), state.Store),
+			"exercise_runs":      statsview.ReadExerciseRuns(context.Background(), state.Store, 20),
+			"exercise_scorecard": statsview.ReadExerciseScorecard(context.Background(), state.Store),
 		}
 	}
 }

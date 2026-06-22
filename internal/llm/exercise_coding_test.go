@@ -34,9 +34,10 @@ func TestExerciseMatrix_HasCodingPrompts(t *testing.T) {
 // concepts should score meaningfully higher than generic prose that
 // mentions programming but doesn't engage with code.
 func TestScoreCoding_RewardsCodeSubstance(t *testing.T) {
-	// Complex prompt (LRU cache review) — matches ComplexityComplex
-	// length thresholds so we're comparing on quality-markers, not
-	// length-alone adequacy.
+	// Assignment-free CODING prompt (no CodingAssignmentID) at ComplexityComplex
+	// length thresholds, so this exercises the generic code-substance scoring
+	// path (not the execution-grounded harness) and compares on quality-markers
+	// rather than length-alone adequacy.
 	prompt := ExercisePrompt{Intent: IntentCoding, Complexity: ComplexityComplex}
 
 	// Generic prose — mentions coding concepts casually but shows
@@ -85,15 +86,31 @@ func TestScoreCoding_PenalizesShortTrivia(t *testing.T) {
 	}
 }
 
+// MIGRATED (v1.3.0): the legacy reverse_string heuristic artifact evaluator was
+// retired in favor of the single execution-grounded coding path. These tests now
+// resolve the LIVE matrix CODING rows (which carry a CodingAssignmentID) and
+// assert the EXECUTION-GROUNDED behavior: correctness is decided by running the
+// model's function over randomized inputs and comparing to the in-process oracle,
+// not by source-shape heuristics.
+
+// reverseStringMatrixPrompt resolves the LIVE matrix CODING row wired to the
+// reverse_string assignment, so these tests exercise the real benchmark path.
+func reverseStringMatrixPrompt(t *testing.T) ExercisePrompt {
+	t.Helper()
+	for _, p := range ExerciseMatrix {
+		if p.Intent == IntentCoding && p.ScoringContract.CodingAssignmentID == "reverse_string" {
+			return ResolveExercisePrompt(p.Prompt, p.Intent, p.Complexity)
+		}
+	}
+	t.Fatal("no live matrix CODING row wired to reverse_string")
+	return ExercisePrompt{}
+}
+
 func TestScoreCoding_ArtifactBearingPromptPrefersRunnableArtifact(t *testing.T) {
-	prompt := ResolveExercisePrompt(
-		"Write a function in any language that reverses a string in-place and explain one edge case to watch for.",
-		IntentCoding,
-		ComplexitySimple,
-	)
+	prompt := reverseStringMatrixPrompt(t)
 
 	proseOnly := "Use a loop to swap characters from both ends toward the center. Watch out for Unicode."
-	goArtifact := "```go\nfunc reverseString(s string) string {\n\trunes := []rune(s)\n\tfor i, j := 0, len(runes)-1; i < j; i, j = i+1, j-1 {\n\t\trunes[i], runes[j] = runes[j], runes[i]\n\t}\n\treturn string(runes)\n}\n```\nEdge case: Unicode combining characters."
+	goArtifact := "```go\nfunc Reverse(s string) string {\n\trunes := []rune(s)\n\tfor i, j := 0, len(runes)-1; i < j; i, j = i+1, j-1 {\n\t\trunes[i], runes[j] = runes[j], runes[i]\n\t}\n\treturn string(runes)\n}\n```\nEdge case: Unicode combining characters."
 
 	proseScore := ScoreExerciseResponse(prompt, proseOnly)
 	artifactScore := ScoreExerciseResponse(prompt, goArtifact)
@@ -106,60 +123,56 @@ func TestScoreCoding_ArtifactBearingPromptPrefersRunnableArtifact(t *testing.T) 
 }
 
 func TestScoreCoding_ArtifactBearingPromptPenalizesBrokenGoSyntax(t *testing.T) {
+	// The Expert CODING row is wired to the expr_eval assignment (func Eval).
 	prompt := ResolveExercisePrompt(
-		"Design a memory-bounded LRU cache in Go with O(1) Get and Put, eviction callbacks, and safe concurrent access. Describe the data structures you'd use and write the core Put method.",
+		"Write a Go function `func Eval(s string) string` that evaluates an integer arithmetic expression of non-negative integers with the binary operators + - * / and parentheses, honoring standard precedence and left-associativity, and returns the result as a decimal string. Division is integer division truncating toward zero; the input has no spaces, is well-formed, and never divides by zero.",
 		IntentCoding,
 		ComplexityExpert,
 	)
+	if prompt.ScoringContract.CodingAssignmentID != "expr_eval" {
+		t.Fatalf("expected Expert CODING row wired to expr_eval, got %+v", prompt.ScoringContract)
+	}
 
-	broken := "```go\nfunc (c *Cache) Put(key string, value string) {\n\tif c.items[key] == nil {\n\t\tc.items[key] = value\n```\nUse a map and linked list."
-	valid := "```go\nfunc (c *Cache) Put(key string, value string) {\n\tif elem, ok := c.items[key]; ok {\n\t\tent := elem.Value.(*entry)\n\t\tent.value = value\n\t\tc.order.MoveToFront(elem)\n\t\treturn\n\t}\n\tent := &entry{key: key, value: value}\n\telem := c.order.PushFront(ent)\n\tc.items[key] = elem\n}\n```\nUse a map plus doubly linked list."
+	broken := "```go\nfunc Eval(s string) string {\n\tn := 0\n\tfor i := 0; i < len(s); i++ {\n\t\tn = n*10\n```\nParse the expression."
+	valid := "```go\nfunc Eval(s string) string {\n\tpos := 0\n\tvar expr, term, factor func() int\n\tfactor = func() int {\n\t\tif pos < len(s) && s[pos] == '(' {\n\t\t\tpos++\n\t\t\tv := expr()\n\t\t\tif pos < len(s) && s[pos] == ')' {\n\t\t\t\tpos++\n\t\t\t}\n\t\t\treturn v\n\t\t}\n\t\tn := 0\n\t\tfor pos < len(s) && s[pos] >= '0' && s[pos] <= '9' {\n\t\t\tn = n*10 + int(s[pos]-'0')\n\t\t\tpos++\n\t\t}\n\t\treturn n\n\t}\n\tterm = func() int {\n\t\tv := factor()\n\t\tfor pos < len(s) && (s[pos] == '*' || s[pos] == '/') {\n\t\t\top := s[pos]\n\t\t\tpos++\n\t\t\tr := factor()\n\t\t\tif op == '*' {\n\t\t\t\tv *= r\n\t\t\t} else {\n\t\t\t\tv /= r\n\t\t\t}\n\t\t}\n\t\treturn v\n\t}\n\texpr = func() int {\n\t\tv := term()\n\t\tfor pos < len(s) && (s[pos] == '+' || s[pos] == '-') {\n\t\t\top := s[pos]\n\t\t\tpos++\n\t\t\tr := term()\n\t\t\tif op == '+' {\n\t\t\t\tv += r\n\t\t\t} else {\n\t\t\t\tv -= r\n\t\t\t}\n\t\t}\n\t\treturn v\n\t}\n\tv := expr()\n\tif v == 0 {\n\t\treturn \"0\"\n\t}\n\tneg := v < 0\n\tif neg {\n\t\tv = -v\n\t}\n\tvar d []byte\n\tfor v > 0 {\n\t\td = append([]byte{byte('0' + v%10)}, d...)\n\t\tv /= 10\n\t}\n\tres := string(d)\n\tif neg {\n\t\tres = \"-\" + res\n\t}\n\treturn res\n}\n```\nRecursive-descent with precedence."
 
 	brokenScore := ScoreExerciseResponse(prompt, broken)
 	validScore := ScoreExerciseResponse(prompt, valid)
 	if validScore <= brokenScore {
-		t.Fatalf("valid Go artifact (%.2f) should outscore broken artifact (%.2f)", validScore, brokenScore)
+		t.Fatalf("valid Go artifact (%.2f) should outscore broken (non-compiling) artifact (%.2f)", validScore, brokenScore)
 	}
 }
 
-func TestScoreCoding_ReverseStringGoRewardsTypeCheckedFunctionalArtifact(t *testing.T) {
-	prompt := ResolveExercisePrompt(
-		"Write a function in any language that reverses a string in-place and explain one edge case to watch for.",
-		IntentCoding,
-		ComplexitySimple,
-	)
+func TestScoreCoding_ReverseStringGoRewardsExecutionCorrectArtifact(t *testing.T) {
+	prompt := reverseStringMatrixPrompt(t)
 
-	valid := "```go\nfunc reverseString(s string) string {\n\trunes := []rune(s)\n\tfor i, j := 0, len(runes)-1; i < j; i, j = i+1, j-1 {\n\t\trunes[i], runes[j] = runes[j], runes[i]\n\t}\n\treturn string(runes)\n}\n```\nEdge case: combining marks."
-	identity := "```go\nfunc reverseString(s string) string {\n\treturn s\n}\n```\nEdge case: empty strings."
-	broken := "```go\nfunc reverseString(s string) string {\n\trunes := []rune(s)\n\treturn string(runes)\n```\nEdge case: Unicode."
+	valid := "```go\nfunc Reverse(s string) string {\n\trunes := []rune(s)\n\tfor i, j := 0, len(runes)-1; i < j; i, j = i+1, j-1 {\n\t\trunes[i], runes[j] = runes[j], runes[i]\n\t}\n\treturn string(runes)\n}\n```\nEdge case: combining marks."
+	identity := "```go\nfunc Reverse(s string) string {\n\treturn s\n}\n```\nEdge case: empty strings."
+	broken := "```go\nfunc Reverse(s string) string {\n\trunes := []rune(s)\n\treturn string(runes)\n```\nEdge case: Unicode."
 
 	validScore := ScoreExerciseResponse(prompt, valid)
 	identityScore := ScoreExerciseResponse(prompt, identity)
 	brokenScore := ScoreExerciseResponse(prompt, broken)
 
 	if validScore < 0.80 {
-		t.Fatalf("valid reverse-string artifact scored %.2f; want >= 0.80", validScore)
+		t.Fatalf("execution-correct reverse artifact scored %.2f; want >= 0.80", validScore)
 	}
+	// Identity compiles but produces wrong output on non-palindromic inputs:
+	// the oracle drives correctness to near zero, far below the valid artifact.
 	if identityScore >= validScore {
-		t.Fatalf("typechecked but non-reversing artifact (%.2f) must score below valid artifact (%.2f)", identityScore, validScore)
+		t.Fatalf("output-incorrect artifact (%.2f) must score below execution-correct artifact (%.2f)", identityScore, validScore)
 	}
-	if identityScore > 0.70 {
-		t.Fatalf("typechecked but non-reversing artifact scored %.2f; want <= 0.70", identityScore)
-	}
+	// Broken artifact does not compile: the compile gate collapses it to near 0.
 	if brokenScore >= identityScore {
-		t.Fatalf("broken artifact (%.2f) must score below typechecked non-reversing artifact (%.2f)", brokenScore, identityScore)
+		t.Fatalf("non-compiling artifact (%.2f) must score below the output-incorrect-but-compiling artifact (%.2f)", brokenScore, identityScore)
 	}
 }
 
 func TestScoreCoding_ReverseStringGoUsesBoundedInputOutputExecution(t *testing.T) {
-	prompt := ResolveExercisePrompt(
-		"Write a function in any language that reverses a string in-place and explain one edge case to watch for.",
-		IntentCoding,
-		ComplexitySimple,
-	)
+	prompt := reverseStringMatrixPrompt(t)
 
-	valid := "```go\nfunc reverseString(s string) string {\n\trunes := []rune(s)\n\tfor i, j := 0, len(runes)-1; i < j; i, j = i+1, j-1 {\n\t\trunes[i], runes[j] = runes[j], runes[i]\n\t}\n\treturn string(runes)\n}\n```\nEdge case: combining marks."
-	identity := "```go\nfunc reverseString(s string) string {\n\treturn s\n}\n```\nEdge case: empty strings."
+	valid := "```go\nfunc Reverse(s string) string {\n\trunes := []rune(s)\n\tfor i, j := 0, len(runes)-1; i < j; i, j = i+1, j-1 {\n\t\trunes[i], runes[j] = runes[j], runes[i]\n\t}\n\treturn string(runes)\n}\n```\nEdge case: combining marks."
+	identity := "```go\nfunc Reverse(s string) string {\n\treturn s\n}\n```\nEdge case: empty strings."
 
 	validScore := ScoreExerciseResponse(prompt, valid)
 	identityScore := ScoreExerciseResponse(prompt, identity)
@@ -168,43 +181,13 @@ func TestScoreCoding_ReverseStringGoUsesBoundedInputOutputExecution(t *testing.T
 		t.Fatalf("input/output-correct artifact scored %.2f; want >= 0.90", validScore)
 	}
 	if identityScore > 0.55 {
-		t.Fatalf("typechecked but input/output-incorrect artifact scored %.2f; want <= 0.55", identityScore)
-	}
-}
-
-func TestScoreCoding_ReverseStringPythonUsesBoundedInputOutputExecution(t *testing.T) {
-	prompt := ResolveExercisePrompt(
-		"Write a function in any language that reverses a string in-place and explain one edge case to watch for.",
-		IntentCoding,
-		ComplexitySimple,
-	)
-
-	valid := "```python\ndef reverse_string(s):\n    return s[::-1]\n```\nEdge case: combining marks."
-	inPlace := "```python\ndef reverse_string(s: list) -> None:\n    left, right = 0, len(s) - 1\n    while left < right:\n        s[left], s[right] = s[right], s[left]\n        left += 1\n        right -= 1\n```\nEdge case: empty lists."
-	identity := "```python\ndef reverse_string(s):\n    return s\n```\nEdge case: empty strings."
-
-	validScore := ScoreExerciseResponse(prompt, valid)
-	inPlaceScore := ScoreExerciseResponse(prompt, inPlace)
-	identityScore := ScoreExerciseResponse(prompt, identity)
-
-	if validScore < 0.90 {
-		t.Fatalf("input/output-correct Python artifact scored %.2f; want >= 0.90", validScore)
-	}
-	if inPlaceScore < 0.90 {
-		t.Fatalf("input/output-correct in-place Python artifact scored %.2f; want >= 0.90", inPlaceScore)
-	}
-	if identityScore > 0.55 {
-		t.Fatalf("input/output-incorrect Python artifact scored %.2f; want <= 0.55", identityScore)
+		t.Fatalf("compiling but input/output-incorrect artifact scored %.2f; want <= 0.55", identityScore)
 	}
 }
 
 func TestScoreCodingResponseWithEvidenceRecordsRunnableGoArtifactProof(t *testing.T) {
-	prompt := ResolveExercisePrompt(
-		"Write a function in any language that reverses a string in-place and explain one edge case to watch for.",
-		IntentCoding,
-		ComplexitySimple,
-	)
-	valid := "```go\nfunc reverseString(s string) string {\n\trunes := []rune(s)\n\tfor i, j := 0, len(runes)-1; i < j; i, j = i+1, j-1 {\n\t\trunes[i], runes[j] = runes[j], runes[i]\n\t}\n\treturn string(runes)\n}\n```\nEdge case: combining marks."
+	prompt := reverseStringMatrixPrompt(t)
+	valid := "```go\nfunc Reverse(s string) string {\n\trunes := []rune(s)\n\tfor i, j := 0, len(runes)-1; i < j; i, j = i+1, j-1 {\n\t\trunes[i], runes[j] = runes[j], runes[i]\n\t}\n\treturn string(runes)\n}\n```\nEdge case: combining marks."
 
 	score, evidence := ScoreExerciseResponseWithEvidence(prompt, valid)
 	if score < 0.90 {
@@ -216,28 +199,33 @@ func TestScoreCodingResponseWithEvidenceRecordsRunnableGoArtifactProof(t *testin
 	if !evidence.ArtifactFound || evidence.Language != "go" || !evidence.Fenced {
 		t.Fatalf("artifact extraction evidence incomplete: %+v", evidence)
 	}
-	for name, got := range map[string]string{
-		"syntax":  evidence.SyntaxCheck,
-		"type":    evidence.TypeCheck,
-		"vet":     evidence.VetCheck,
-		"runtime": evidence.RuntimeCheck,
-	} {
-		if got != ArtifactEvidencePassed {
-			t.Fatalf("%s check = %q, want %q (evidence=%+v)", name, got, ArtifactEvidencePassed, evidence)
-		}
+	// Execution-grounded evidence: compile gate passed, vet clean, and the
+	// randomized oracle ran (N inputs + recorded seed) — these are toolchain
+	// facts, not heuristic source-shape credit.
+	if !evidence.Compiled {
+		t.Fatalf("expected compile axis to pass: %+v", evidence)
 	}
-	if evidence.RuntimeCases < 5 || evidence.Evaluator != string(ArtifactEvaluatorReverseString) {
-		t.Fatalf("runtime evidence missing deterministic evaluator facts: %+v", evidence)
+	if evidence.SyntaxCheck != ArtifactEvidencePassed || evidence.VetCheck != ArtifactEvidencePassed {
+		t.Fatalf("compile/vet axes not both passed: %+v", evidence)
+	}
+	if evidence.CorrectnessTotal < 100 || evidence.Seed == 0 || evidence.CorrectnessFraction < 1.0 {
+		t.Fatalf("execution-grounded oracle facts missing or incorrect: %+v", evidence)
+	}
+	if evidence.Evaluator != "execution_grounded:reverse_string" {
+		t.Fatalf("evidence evaluator = %q, want execution_grounded:reverse_string", evidence.Evaluator)
 	}
 }
 
 func TestScoreCodingResponseWithEvidenceRecordsBrokenArtifactProof(t *testing.T) {
+	// The Expert CODING row (expr_eval) with a non-compiling artifact: the
+	// execution-grounded compile gate must collapse the score and record the
+	// failed compile axis.
 	prompt := ResolveExercisePrompt(
-		"Design a memory-bounded LRU cache in Go with O(1) Get and Put, eviction callbacks, and safe concurrent access. Describe the data structures you'd use and write the core Put method.",
+		"Write a Go function `func Eval(s string) string` that evaluates an integer arithmetic expression of non-negative integers with the binary operators + - * / and parentheses, honoring standard precedence and left-associativity, and returns the result as a decimal string. Division is integer division truncating toward zero; the input has no spaces, is well-formed, and never divides by zero.",
 		IntentCoding,
 		ComplexityExpert,
 	)
-	broken := "```go\nfunc (c *Cache) Put(key string, value string) {\n\tif c.items[key] == nil {\n\t\tc.items[key] = value\n```\nUse a map and linked list."
+	broken := "```go\nfunc Eval(s string) string {\n\tn := 0\n\tfor i := 0; i < len(s); i++ {\n\t\tn = n*10\n```\nParse the expression."
 
 	score, evidence := ScoreExerciseResponseWithEvidence(prompt, broken)
 	if evidence == nil {
@@ -246,8 +234,8 @@ func TestScoreCodingResponseWithEvidenceRecordsBrokenArtifactProof(t *testing.T)
 	if score >= 0.50 {
 		t.Fatalf("broken artifact scored %.2f; want < 0.50 (evidence=%+v)", score, evidence)
 	}
-	if evidence.SyntaxCheck != ArtifactEvidenceFailed {
-		t.Fatalf("syntax check = %q, want %q (evidence=%+v)", evidence.SyntaxCheck, ArtifactEvidenceFailed, evidence)
+	if evidence.Compiled || evidence.SyntaxCheck != ArtifactEvidenceFailed {
+		t.Fatalf("compile axis should be FAILED for a non-compiling artifact (evidence=%+v)", evidence)
 	}
 }
 

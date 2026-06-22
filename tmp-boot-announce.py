@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""Boot a SAFE isolated clone of ~/.roboticus-dev (never production) and capture clean
+announcement screenshots via tmp-announce-shots.js, then tear the clone down."""
+import os, sys, pathlib, importlib.util, subprocess
+
+os.environ["SOAK_SERVER_MODE"] = "clone"
+os.environ["SOAK_SOURCE_ROOT"] = str(pathlib.Path.home() / ".roboticus-dev")
+os.environ["BASE_URL"] = "http://localhost:18790"
+os.environ["SOAK_ASSUME_QUIESCED"] = "1"
+os.environ["SOAK_CLEAR_CACHE"] = "0"
+os.environ["SOAK_CLEAR_MEMORY"] = "0"
+os.environ["SOAK_ALLOW_NONLOCAL_MODEL"] = "1"
+
+REPO = pathlib.Path(__file__).resolve().parent
+SCRIPTS = REPO / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+spec = importlib.util.spec_from_file_location("bsoak", SCRIPTS / "run-agent-behavior-soak.py")
+bsoak = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(bsoak)
+
+managed = None
+rc = 1
+try:
+    managed = bsoak.prepare_managed_server()
+    print("MANAGED_UP", os.environ["BASE_URL"], flush=True)
+    env = dict(os.environ)
+    env["NODE_PATH"] = "/Users/jmachen/.npm/_npx/86170c4cd1c5da32/node_modules"
+    rc = subprocess.call(
+        ["node", str(REPO / "tmp-announce-shots.js"), os.environ["BASE_URL"], str(REPO / "tmp-announce-shots")],
+        cwd=str(REPO), env=env,
+    )
+    print("CAPTURE_RC", rc, flush=True)
+finally:
+    if managed is not None:
+        try:
+            bsoak.cleanup_managed_server(managed)
+        except Exception as e:
+            print("CLEANUP_WARN", e, flush=True)
+    print("CLEANED", flush=True)
+sys.exit(rc)

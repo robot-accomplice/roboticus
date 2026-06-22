@@ -7,6 +7,17 @@ import (
 	"roboticus/internal/core"
 )
 
+// TestPresetBenchmark_NoDedup pins the fix for the parallel-exercise dedup
+// collision: benchmark turns deliberately repeat the same prompt across models,
+// iterations, and concurrent lanes — that repetition IS the measurement. In-flight
+// dedup (correct for the API preset) would reject concurrent same-prompt turns from
+// different models as "duplicate request", so the benchmark preset must disable it.
+func TestPresetBenchmark_NoDedup(t *testing.T) {
+	if PresetBenchmark().DedupTracking {
+		t.Error("benchmark preset must NOT dedup — concurrent same-prompt exercises would collide as duplicates")
+	}
+}
+
 func TestPresetAPI(t *testing.T) {
 	cfg := PresetAPI()
 	if !cfg.InjectionDefense {
@@ -32,9 +43,15 @@ func TestPresetBenchmark(t *testing.T) {
 	if bench.ChannelLabel != "benchmark" {
 		t.Errorf("expected benchmark channel label, got %q", bench.ChannelLabel)
 	}
+	if bench.DedupTracking {
+		t.Error("benchmark preset must disable dedup (concurrent same-prompt exercises must not collide)")
+	}
+	// Apart from the two intentional differences (connector label + dedup), the
+	// benchmark preset mirrors the API pipeline.
 	bench.ChannelLabel = api.ChannelLabel
+	bench.DedupTracking = api.DedupTracking
 	if !reflect.DeepEqual(bench, api) {
-		t.Fatal("benchmark preset should only differ from API preset by connector label")
+		t.Fatal("benchmark preset should differ from API preset only by connector label and dedup")
 	}
 }
 
@@ -98,14 +115,14 @@ func TestPresetCron(t *testing.T) {
 
 func TestResolveAuthority_APIKey(t *testing.T) {
 	auth := ResolveAuthority(AuthorityAPIKey, nil)
-	if auth != core.AuthorityCreator {
-		t.Errorf("API key should resolve to Creator, got %v", auth)
+	if auth != core.AuthorityOperator {
+		t.Errorf("API key should resolve to Operator, got %v", auth)
 	}
 }
 
 func TestResolveAuthority_Channel_Allowlisted(t *testing.T) {
 	// Allowlisted sender gets Peer (DefaultClaimSecurityConfig.AllowlistAuthority).
-	// Rust default: allowlist → Peer, trusted → Creator.
+	// Rust default: allowlist → Peer, trusted → Operator.
 	claim := &ChannelClaimContext{
 		SenderID:            "user123",
 		SenderInAllowlist:   true,
@@ -118,14 +135,14 @@ func TestResolveAuthority_Channel_Allowlisted(t *testing.T) {
 }
 
 func TestResolveAuthority_Channel_Trusted(t *testing.T) {
-	// Trusted sender gets Creator (DefaultClaimSecurityConfig.TrustedAuthority).
+	// Trusted sender gets Operator (DefaultClaimSecurityConfig.TrustedAuthority).
 	claim := &ChannelClaimContext{
 		SenderID:         "user456",
 		TrustedSenderIDs: []string{"user456", "user789"},
 	}
 	auth := ResolveAuthority(AuthorityChannel, claim)
-	if auth != core.AuthorityCreator {
-		t.Errorf("trusted sender should be Creator, got %v", auth)
+	if auth != core.AuthorityOperator {
+		t.Errorf("trusted sender should be Operator, got %v", auth)
 	}
 }
 

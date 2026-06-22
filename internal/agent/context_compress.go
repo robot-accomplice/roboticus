@@ -90,3 +90,20 @@ func CompressContextMessages(messages []llm.Message, targetRatio float64) {
 func isCompressibleHistoryMessage(msg llm.Message) bool {
 	return msg.Role == "assistant"
 }
+
+// consumeDigest replaces the older history covered by a runtime compaction digest
+// with the digest itself, preserving every message AFTER the covered prefix
+// verbatim — gap-free on an append-only session. It consumes the digest only when
+// the coverage boundary is valid for the current window (sourceMessages in
+// [1, len(messages)]); otherwise it returns the window unchanged + false so the
+// caller falls back to the normal compression path. The digest already preserved
+// every load-bearing token from messages[:sourceMessages] (compaction.Engine proof).
+func consumeDigest(messages, digest []llm.Message, sourceMessages int) ([]llm.Message, bool) {
+	if len(digest) == 0 || sourceMessages <= 0 || sourceMessages > len(messages) {
+		return messages, false
+	}
+	out := make([]llm.Message, 0, len(digest)+len(messages)-sourceMessages)
+	out = append(out, digest...)
+	out = append(out, messages[sourceMessages:]...)
+	return out, true
+}

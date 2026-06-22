@@ -5,6 +5,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/rs/zerolog/log"
+
 	"roboticus/internal/llm"
 )
 
@@ -21,7 +23,7 @@ import (
 // embedding classifier supersedes keyword intent matching; this is that
 // classifier. Accuracy matters most for the intents that actually GATE
 // behavior downstream — model_identity (ModelIdentityTruthGuard), financial_action
-// and security_audit (verifier liability), role_play (PerspectiveGuard); the
+// and security_audit (verifier liability), role_play; the
 // remaining routing buckets are coarse by design.
 //
 // Two intents stay lexical because they are exact, not fuzzy, and a centroid
@@ -216,6 +218,7 @@ func (c *SemanticIntentClassifier) Classify(ctx context.Context, prompt string) 
 	}
 	vec, err := c.ec.EmbedSingle(ctx, trimmed, llm.TaskClassification)
 	if err != nil {
+		log.Debug().Err(err).Msg("semantic intent classification embed failed; falling back to chat intent")
 		return IntentChat, 0
 	}
 	var topIntent Intent

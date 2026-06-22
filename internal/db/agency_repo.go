@@ -20,6 +20,7 @@ type AgencyDecisionRecord struct {
 	Reason       string
 	EvidenceJSON string
 	ConfigJSON   string
+	BasisJSON    string
 	Outcome      string
 	CreatedAt    string
 }
@@ -61,8 +62,8 @@ func (r *AgencyRepository) RecordDecision(ctx context.Context, decision core.Age
 		return "", err
 	}
 	_, err = r.q.ExecContext(ctx,
-		`INSERT INTO agency_decisions (id, candidate_id, summary, scope, action_class, disposition, reason, evidence_json, config_json, outcome)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		`INSERT INTO agency_decisions (id, candidate_id, summary, scope, action_class, disposition, reason, evidence_json, config_json, basis_json, outcome)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id,
 		decision.CandidateID,
 		decision.Summary,
@@ -72,6 +73,7 @@ func (r *AgencyRepository) RecordDecision(ctx context.Context, decision core.Age
 		decision.Reason,
 		decision.EvidenceJSON(),
 		string(configJSON),
+		decision.BasisJSON(),
 		outcome,
 	)
 	if err != nil {
@@ -159,7 +161,7 @@ func (r *AgencyRepository) ListRecentDecisions(ctx context.Context, limit int) (
 		limit = 50
 	}
 	rows, err := r.q.QueryContext(ctx,
-		`SELECT id, candidate_id, summary, scope, action_class, disposition, reason, evidence_json, config_json, outcome, created_at
+		`SELECT id, candidate_id, summary, scope, action_class, disposition, reason, evidence_json, config_json, COALESCE(basis_json, '{}'), outcome, created_at
 		 FROM agency_decisions ORDER BY created_at DESC LIMIT ?`,
 		limit,
 	)
@@ -181,6 +183,7 @@ func (r *AgencyRepository) ListRecentDecisions(ctx context.Context, limit int) (
 			&record.Reason,
 			&record.EvidenceJSON,
 			&record.ConfigJSON,
+			&record.BasisJSON,
 			&record.Outcome,
 			&record.CreatedAt,
 		); err != nil {
@@ -205,11 +208,20 @@ func (r *AgencyRepository) DecisionCount(ctx context.Context, candidateID string
 	return n, err
 }
 
+// ExecutedAttemptCount counts a candidate's fault-bearing execution attempts in
+// the window: completed runs ('executed') AND deterministic failures
+// ('execution_failed'). Counting failures is what lets the park gate stop
+// re-executing (and re-billing) a candidate that fails every cadence tick — the
+// failure-branch re-arm of the v1.1.1 runaway. Transient capacity backpressure
+// ('execution_deferred_capacity') is NOT a candidate fault and is excluded;
+// 'execution_skipped_no_runner' is an environment/config condition (no runner,
+// no provider call) that must surface rather than silently park, so it is also
+// excluded.
 func (r *AgencyRepository) ExecutedAttemptCount(ctx context.Context, candidateID string, since string) (int, error) {
 	var n int
 	err := r.q.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM agency_decisions
-		 WHERE candidate_id = ? AND outcome = 'executed' AND created_at >= ?`,
+		 WHERE candidate_id = ? AND outcome IN ('executed', 'execution_failed') AND created_at >= ?`,
 		candidateID, since).Scan(&n)
 	return n, err
 }

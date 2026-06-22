@@ -1,7 +1,7 @@
 # Voice, Multimodal, And Camera
 
-Roboticus `v1.1.0` tracks voice, multimodal input, and optional camera use as
-shared runtime capabilities. These features are not meant to be one-off web UI
+Roboticus tracks voice, multimodal input, and optional camera use as shared
+runtime capabilities. These features are not meant to be one-off web UI
 shortcuts.
 
 ## Voice
@@ -28,11 +28,11 @@ example `en_US-lessac-low`, `en_US-lessac-medium`, or
 ~/.roboticus/models/piper/<voice-id>.onnx.json
 ```
 
-Friendly descriptions such as "robotic", "warm", or "Duncan-like" are
-selection guidance, not runtime voice IDs. The UI, CLI, and docs should use
-installed voice names so the operator can choose the exact voice they prefer.
-If an operator requests an unknown voice ID, Roboticus should fail clearly and
-explain which files to install or how to pass an explicit `--tts-model`.
+Friendly descriptions such as "robotic" or "warm" are selection guidance, not
+runtime voice IDs. The UI, CLI, and docs should use installed voice names so the
+operator can choose the exact voice they prefer. If an operator requests an
+unknown voice ID, Roboticus should fail clearly and explain which files to
+install or how to pass an explicit `--tts-model`.
 
 Installable local candidates include `en_US-lessac-low`,
 `en_US-lessac-medium`, `en_US-ryan-medium`, and `en_US-norman-medium`. These
@@ -41,11 +41,11 @@ are examples of concrete Piper model IDs, not personas or demographic labels.
 For the default Roboticus voice, use a concrete Piper voice that is acceptable
 as a robotic/thematic product default without pretending Piper voice IDs encode
 personas. `en_US-lessac-low` is the current preferred default candidate because
-the operator heard it and accepted it for that role. For the Duncan persona,
-use a distinct installed voice ID and evaluate it by ear for seriousness and
-gravitas. `en_US-ryan-medium` proved audible but too light for the target
-persona. `en_US-norman-medium` is the current preferred local Piper candidate
-because the operator heard it and judged it a better fit.
+the operator heard it and accepted it for that role. When a deeper or more
+serious voice is wanted, use a distinct installed voice ID and evaluate it by
+ear. `en_US-ryan-medium` proved audible but light; `en_US-norman-medium` is the
+current preferred local Piper candidate because the operator heard it and judged
+it a better fit.
 
 Audio playback is separate from synthesis. Roboticus should route local
 playback through a runtime-owned playback seam rather than embedding one
@@ -66,9 +66,8 @@ manual push-to-record ceremony. That target must still remain runtime-owned.
 Wake-word/address detection, streaming capture, interruption handling,
 barge-in, consent, quiet hours, notification policy, retention, and transcript
 creation belong in central voice/session services, not in individual channel
-connectors. The `v1.1.0` release proof remains the narrower foundation:
-explicit consented capture, STT, canonical pipeline execution, TTS, and
-audible playback.
+connectors. The shipped release proof remains the narrower foundation: explicit
+consented capture, STT, canonical pipeline execution, TTS, and audible playback.
 
 Video has the same long-term direction. The eventual target is uninterrupted,
 consented visual monitoring and fluid interaction: an agent can observe a
@@ -240,7 +239,7 @@ by itself prove vision; vision is only working when the captured frame is routed
 through the canonical multimodal path to a vision-capable model and grounded in
 the agent's response or action.
 
-The `v1.1.0` video claim is bounded: representative frames from a provided video
+The shipped video claim is bounded: representative frames from a provided video
 or consented camera frame can be routed through the canonical multimodal
 pipeline and grounded in a response. It is the foundation for continuous video
 monitoring, not a claim that Roboticus already performs always-on visual

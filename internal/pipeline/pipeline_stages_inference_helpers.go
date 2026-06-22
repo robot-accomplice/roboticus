@@ -48,7 +48,8 @@ func (p *Pipeline) applyToolEvidenceProjection(ctx context.Context, session *Ses
 // runStandardInferenceWithTrace (~120-line function cap).
 func (p *Pipeline) recordPreInferenceDiagnostics(ctx context.Context, session *Session, cfg Config, policy TurnEnvelopePolicy, turnID string, dr *TurnDiagnosticsRecorder) context.Context {
 	if dr != nil {
-		msgCount := len(session.Messages())
+		messages := session.Messages()
+		msgCount := len(messages)
 		toolCount := len(session.SelectedToolDefs())
 		approxTokens := approximateSessionTokens(session)
 		pressure := classifyContextPressure(approxTokens, toolCount)
@@ -56,6 +57,11 @@ func (p *Pipeline) recordPreInferenceDiagnostics(ctx context.Context, session *S
 		dr.SetSummaryField("session_id", session.ID)
 		dr.SetSummaryField("channel", cfg.ChannelLabel)
 		dr.SetSummaryField("request_messages", msgCount)
+		// Rule 14: persist a BOUNDED capture of the assembled prompt (the ordered
+		// messages array actually sent to the LLM) alongside the bare count, so a
+		// stale-line "history bleed" can be byte-proven from recorded state. Reuses
+		// this existing per-turn diagnostics write (no new lock/long write).
+		dr.SetSummaryField("request_messages_json", captureAssembledPrompt(messages))
 		dr.SetSummaryField("request_tools", toolCount)
 		dr.SetSummaryField("request_approx_tokens", approxTokens)
 		dr.SetSummaryField("context_pressure", pressure)

@@ -1,0 +1,257 @@
+#!/usr/bin/env python3
+"""Release behavioral-soak orchestration harness (WS-SOAK / v1.3.0).
+
+One command that runs the FULL release behavioral soak suite the way
+docs/testing/release-procedure.md prescribes: serialize every runner (one at a
+time -- the host cannot run them concurrently without contention skewing
+latency/timeout results), route the behavior runners onto the cloud strong model
+(DeepSeek) per the release-evidence rule, GATE ON RESOLUTION (every runner must
+pass; a severity tier is never a license to ship a failure), and emit one unified
+scorecard plus per-runner logs.
+
+This replaces the hand-run sequence of six separate scripts with a single,
+serialized, gated, scorecarded entrypoint. The runner registry is extensible: the
+answer-fidelity correct-answer-survival inverse-soak registers here as another
+SoakRunner once it lands (its `gate_on_resolution` flag is already honored).
+
+Safety: behavioral runners self-manage an isolated server (ManagedServer); this
+harness never targets production (~/.roboticus). Pass --instance to override the
+dev/test instance the child runners use.
+
+Usage:
+  scripts/run-release-soak-suite.py                # run the whole suite, gated
+  scripts/run-release-soak-suite.py --dry-run      # print the serialized plan
+  scripts/run-release-soak-suite.py --only battery # run a single runner by name
+"""
+
+from __future__ import annotations
+
+import argparse
+import dataclasses
+import json
+import os
+import subprocess
+import sys
+import time
+from typing import Dict, List, Optional
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SCRIPTS = os.path.join(REPO_ROOT, "scripts")
+
+# DeepSeek cloud strong-model route: the canonical release behavioral evidence
+# (release-procedure.md, corrected 2026-06-16). Applied to the live behavior
+# runners; the embedder/fuzz runners manage their own model/env.
+# Match the PRODUCTION primary (~/.roboticus: deepseek/deepseek-v4-flash). The
+# soak previously hardcoded deepseek-v4-pro (the slow reasoning variant), which (a)
+# did not validate the model production actually serves and (b) took 29-33s on the
+# v1.3.0 web/multi-step scenarios, exceeding the 30s per_provider_timeout and
+# producing canned provider-fallback failures. Flash is the production model and
+# fits the deadline.
+DEEPSEEK_ENV = {
+    "SOAK_ALLOW_NONLOCAL_MODEL": "1",
+    "SOAK_LOCAL_MODEL": "deepseek/deepseek-v4-flash",
+}
+
+
+@dataclasses.dataclass(frozen=True)
+class SoakRunner:
+    name: str  # short stable handle (used by --only)
+    title: str  # human description
+    argv: List[str]  # command, relative paths resolved against scripts/
+    env: Dict[str, str]  # extra env (routing) layered over the parent env
+    gate_on_resolution: bool = True  # any failure fails the suite -- no tier excuse
+
+
+# The full release suite, in serialized execution order. Order matters: the
+# embedder gate runs first (a lost embedder invalidates everything downstream),
+# the primary battery second (its scorecard is the release artifact), then the
+# remaining behavior runners, then the deterministic fuzz/soak loop.
+SUITE: List[SoakRunner] = [
+    SoakRunner(
+        name="embedder",
+        title="Embedder-dependent guards + weak-model-floor (real embedder; phi4-mini floor; SKIP=FAIL)",
+        argv=["bash", os.path.join(SCRIPTS, "run-embedder-soak.sh")],
+        env={},
+    ),
+    SoakRunner(
+        name="local-chat-host",
+        title="Bundled chat host serves generation locally end-to-end (sustained + burst; every turn via bundled-chat, no Ollama/cloud)",
+        argv=["bash", os.path.join(SCRIPTS, "run-local-sidecar-soak.sh")],
+        # Local-only: builds its own binary, isolated instance, no cloud route. The
+        # route verdict (non-local-route=0) is the gate; it coexists with the
+        # Ollama-up embedder runner via SOAK_LOCAL_STRICT_NO_OLLAMA defaulting off.
+        env={},
+    ),
+    SoakRunner(
+        name="battery",
+        title="Primary live behavior battery (DeepSeek) -- precondition-10 scorecard artifact",
+        argv=["python3", os.path.join(SCRIPTS, "run-agent-behavior-soak.py")],
+        env=DEEPSEEK_ENV,
+    ),
+    SoakRunner(
+        name="adversarial",
+        title="Adversarial regression over tier:live registry cases (DeepSeek)",
+        argv=["python3", os.path.join(SCRIPTS, "run-adversarial-soak.py")],
+        env=DEEPSEEK_ENV,
+    ),
+    SoakRunner(
+        name="memory-grounding",
+        title="Memory grounding / recall behavior (DeepSeek)",
+        argv=["python3", os.path.join(SCRIPTS, "run-memory-grounding-soak.py")],
+        env=DEEPSEEK_ENV,
+    ),
+    SoakRunner(
+        name="prompt-compression",
+        title="Prompt-compression behavior under load (DeepSeek)",
+        argv=["python3", os.path.join(SCRIPTS, "run-prompt-compression-soak.py")],
+        env=DEEPSEEK_ENV,
+    ),
+    SoakRunner(
+        name="soak-fuzz",
+        title="Deterministic soak loop + bounded native fuzz on security-critical inputs",
+        argv=["bash", os.path.join(SCRIPTS, "run-soak-fuzz.sh")],
+        env={"SOAK_ROUNDS": "2", "FUZZ_SECONDS": "20"},
+    ),
+    SoakRunner(
+        name="answer-fidelity",
+        title="Answer-fidelity inverse soak (correct-answer survival through persist/guard/finalize/compaction; deterministic, no model; SKIP=FAIL)",
+        argv=["bash", os.path.join(SCRIPTS, "run-answer-fidelity-soak.sh")],
+        env={},
+    ),
+    SoakRunner(
+        name="answer-fidelity-live",
+        title="Answer-fidelity LIVE-integration inverse soak (curated correct answers end-to-end through the clone; DeepSeek)",
+        argv=["python3", os.path.join(SCRIPTS, "run-answer-fidelity-live-soak.py")],
+        env=DEEPSEEK_ENV,
+    ),
+]
+
+
+def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
+    p = argparse.ArgumentParser(description="Release behavioral-soak orchestration harness")
+    p.add_argument("--dry-run", action="store_true", help="print the serialized plan; run nothing")
+    p.add_argument("--only", default="", help="run a single runner by name (see --dry-run)")
+    p.add_argument("--instance", default=os.environ.get("ROBOTICUS_SOAK_INSTANCE", ""),
+                   help="dev/test instance dir for child runners (never production)")
+    p.add_argument("--report-dir", default="", help="where to write logs + unified scorecard")
+    return p.parse_args(argv)
+
+
+def selected_runners(only: str) -> List[SoakRunner]:
+    if not only:
+        return SUITE
+    wanted = [n.strip() for n in only.split(",") if n.strip()]
+    chosen = [r for r in SUITE if r.name in wanted]
+    if not chosen:
+        names = ", ".join(r.name for r in SUITE)
+        raise SystemExit(f"unknown runner(s) {only!r}; known runners: {names}")
+    return chosen
+
+
+def run_one(runner: SoakRunner, env: Dict[str, str], log_path: str) -> Dict[str, object]:
+    """Run a single runner serialized, tee output to log_path, return its result."""
+    started = time.time()
+    with open(log_path, "wb") as log:
+        proc = subprocess.run(runner.argv, cwd=REPO_ROOT, env=env,
+                              stdout=log, stderr=subprocess.STDOUT)
+    return {
+        "name": runner.name,
+        "title": runner.title,
+        "argv": runner.argv,
+        "exit_code": proc.returncode,
+        "passed": proc.returncode == 0,
+        "gate_on_resolution": runner.gate_on_resolution,
+        "duration_s": round(time.time() - started, 1),
+        "log": log_path,
+    }
+
+
+def gate(results: List[Dict[str, object]]) -> List[str]:
+    """Gate on RESOLUTION: any gated runner that did not pass fails the suite.
+    A severity tier is never a license to ship -- there is no tier-based excuse
+    path here. Returns the list of failing runner names (empty == suite green)."""
+    return [str(r["name"]) for r in results
+            if r.get("gate_on_resolution") and not r.get("passed")]
+
+
+def print_plan(runners: List[SoakRunner], instance: str) -> None:
+    print("Release behavioral-soak suite -- serialized plan:")
+    print(f"  instance: {instance or '(child runner default; dev/test, never production)'}")
+    for i, r in enumerate(runners, 1):
+        route = ",".join(f"{k}={v}" for k, v in r.env.items()) or "(runner default)"
+        print(f"  [{i}/{len(runners)}] {r.name:<18} {r.title}")
+        print(f"        route: {route}")
+    print("  gate: every runner must pass (gate-on-resolution; no severity-tier excuse)")
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    args = parse_args(argv)
+    runners = selected_runners(args.only)
+
+    if args.dry_run:
+        print_plan(runners, args.instance)
+        return 0
+
+    report_dir = args.report_dir or os.path.join(
+        REPO_ROOT, "tmp-soak-suite", time.strftime("%Y%m%d-%H%M%S"))
+    os.makedirs(report_dir, exist_ok=True)
+
+    base_env = dict(os.environ)
+    # The suite is the NON-INTERACTIVE, serialized orchestrator: it runs every
+    # runner unattended (CI / background), so the battery + prompt-compression
+    # runners' interactive resource-contention prompt can never be answered here
+    # and would fast-fail the gate in 0.1s. Assert quiesce for the child runners
+    # (the suite already serializes runs and prints the quiesce recommendation;
+    # the adversarial / memory-grounding / answer-fidelity-live runners already
+    # self-set this). An operator who wants the prompt can export
+    # SOAK_ASSUME_QUIESCED=0.
+    base_env.setdefault("SOAK_ASSUME_QUIESCED", "1")
+    # The suite runs every runner serially, hammering the host for ~30+ minutes. By
+    # the LAST runners the host is loaded, so a fresh clone's managed server can take
+    # longer than the default 90s health wait to boot (observed: adversarial timed
+    # out at 90s with "connection refused" after an 854s battery, then booted in ~9s
+    # alone). Give clone boots generous headroom under sustained load — fast boots
+    # still return on first healthy, so there is no cost when the host is quiet.
+    base_env.setdefault("SOAK_SERVER_START_TIMEOUT", "240")
+    if args.instance:
+        base_env["ROBOTICUS_SOAK_INSTANCE"] = args.instance
+
+    results: List[Dict[str, object]] = []
+    for i, r in enumerate(runners, 1):
+        env = dict(base_env)
+        env.update(r.env)
+        log_path = os.path.join(report_dir, f"{r.name}.log")
+        print(f"[{i}/{len(runners)}] {r.name}: running (serialized) -> {log_path}", flush=True)
+        res = run_one(r, env, log_path)
+        status = "PASS" if res["passed"] else f"FAIL (exit {res['exit_code']})"
+        print(f"[{i}/{len(runners)}] {r.name}: {status} in {res['duration_s']}s", flush=True)
+        results.append(res)
+
+    failures = gate(results)
+    scorecard = {
+        "suite": "release-behavioral-soak",
+        "runners": results,
+        "passed": not failures,
+        "failures": failures,
+        "report_dir": report_dir,
+    }
+    scorecard_path = os.path.join(report_dir, "scorecard.json")
+    with open(scorecard_path, "w") as f:
+        json.dump(scorecard, f, indent=2)
+
+    print("\n=== Release soak suite scorecard ===")
+    for res in results:
+        print(f"  {res['name']:<18} {'PASS' if res['passed'] else 'FAIL':<5} {res['duration_s']}s  {res['log']}")
+    if failures:
+        print(f"\nSUITE FAILED -- unresolved: {', '.join(failures)}")
+        print("Gate-on-resolution: each failure must be RCA'd to a recorded-state")
+        print("conclusion (defect->fix->gates, or proven-external->stability criterion)")
+        print("before the suite can go green. The tier never excuses a failure.")
+        print(f"scorecard: {scorecard_path}")
+        return 1
+    print(f"\nSUITE GREEN -- all {len(results)} runners passed. scorecard: {scorecard_path}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -71,7 +71,7 @@ func (c *Client) unmarshalOpenAIResponse(data []byte) (*Response, error) {
 		Content:          raw.Choices[0].Message.Content,
 		ReasoningContent: raw.Choices[0].Message.ReasoningContent,
 		ToolCalls:        raw.Choices[0].Message.ToolCalls,
-		FinishReason:     raw.Choices[0].FinishReason,
+		FinishReason:     normalizeFinishReason(c.provider.Format, raw.Choices[0].FinishReason),
 		Usage:            Usage{InputTokens: raw.Usage.PromptTokens, OutputTokens: raw.Usage.CompletionTokens},
 	}, nil
 }
@@ -120,7 +120,7 @@ func (c *Client) unmarshalAnthropicResponse(data []byte) (*Response, error) {
 		Model:        raw.Model,
 		Content:      content,
 		ToolCalls:    toolCalls,
-		FinishReason: raw.StopReason,
+		FinishReason: normalizeFinishReason(FormatAnthropic, raw.StopReason),
 		Usage:        Usage{InputTokens: raw.Usage.InputTokens, OutputTokens: raw.Usage.OutputTokens},
 	}, nil
 }
@@ -178,7 +178,7 @@ func (c *Client) unmarshalGoogleResponse(data []byte) (*Response, error) {
 		Model:        model,
 		Content:      content,
 		ToolCalls:    toolCalls,
-		FinishReason: raw.Candidates[0].FinishReason,
+		FinishReason: normalizeFinishReason(FormatGoogle, raw.Candidates[0].FinishReason),
 		Usage: Usage{
 			InputTokens:  raw.UsageMetadata.PromptTokenCount,
 			OutputTokens: raw.UsageMetadata.CandidatesTokenCount,
@@ -264,7 +264,7 @@ func (c *Client) unmarshalAnthropicChunk(data []byte) (*StreamChunk, error) {
 		chunk.Delta = raw.Delta.Text
 	}
 	if raw.Type == "message_stop" {
-		chunk.FinishReason = "end_turn"
+		chunk.FinishReason = normalizeFinishReason(FormatAnthropic, "end_turn")
 	}
 	if raw.Usage != nil {
 		chunk.Usage = &Usage{OutputTokens: raw.Usage.OutputTokens}

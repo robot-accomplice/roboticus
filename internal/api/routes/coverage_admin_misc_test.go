@@ -127,7 +127,7 @@ func TestGetActiveTheme_DefaultWhenEmpty(t *testing.T) {
 
 func TestTestChannel_AllPlatforms(t *testing.T) {
 	cfg := coverageTestConfig()
-	r := chiRouter("GET", "/api/channels/{name}/test", TestChannel(cfg))
+	r := chiRouter("GET", "/api/channels/{name}/test", TestChannel(cfg, nil))
 
 	for _, platform := range []string{"telegram", "whatsapp", "discord", "signal", "email", "matrix"} {
 		req := httptest.NewRequest("GET", "/api/channels/"+platform+"/test", nil)
@@ -142,7 +142,7 @@ func TestTestChannel_AllPlatforms(t *testing.T) {
 
 func TestTestChannel_UnknownPlatform(t *testing.T) {
 	cfg := coverageTestConfig()
-	r := chiRouter("GET", "/api/channels/{name}/test", TestChannel(cfg))
+	r := chiRouter("GET", "/api/channels/{name}/test", TestChannel(cfg, nil))
 	req := httptest.NewRequest("GET", "/api/channels/unknown/test", nil)
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)

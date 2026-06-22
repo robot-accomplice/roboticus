@@ -8,9 +8,6 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
-
-	"roboticus/internal/core"
-	"roboticus/internal/db"
 )
 
 func newCheckCmd(hidden bool) *cobra.Command {
@@ -39,11 +36,7 @@ func runCheck() error {
 
 	// 2. Database check.
 	fmt.Print("Database... ")
-	dbPath := cfg.Database.Path
-	if dbPath == "" {
-		dbPath = core.DefaultConfig().Database.Path
-	}
-	store, err := db.Open(dbPath)
+	store, closeStore, err := cmdutil.OpenStore()
 	if err != nil {
 		fmt.Printf("FAIL: %v\n", err)
 		allOK = false
@@ -54,7 +47,7 @@ func runCheck() error {
 		} else {
 			fmt.Println("OK")
 		}
-		_ = store.Close()
+		closeStore()
 	}
 
 	// 3. Primary model provider reachability.

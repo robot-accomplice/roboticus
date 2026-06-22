@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 var setupCmd = &cobra.Command{
@@ -56,6 +57,10 @@ var setupCmd = &cobra.Command{
 			}
 		}
 
+		// 4. Offer the always-runnable local chat bootstrap; the running agent then
+		// helps the user pick a hardware-appropriate model (recommend_local_model).
+		chatChoice := promptLocalChatModel(scanner)
+
 		// Write config.
 		configDir := core.ConfigDir()
 		if err := os.MkdirAll(configDir, 0o700); err != nil {
@@ -63,7 +68,7 @@ var setupCmd = &cobra.Command{
 		}
 
 		configPath := filepath.Join(configDir, "roboticus.toml")
-		content := buildConfigTOML(agentName, provider, apiKey)
+		content := buildConfigTOML(agentName, provider, apiKey) + localChatHostTOML(chatChoice)
 
 		if err := os.WriteFile(configPath, []byte(content), 0o600); err != nil {
 			return fmt.Errorf("failed to write config: %w", err)
@@ -81,9 +86,58 @@ var setupCmd = &cobra.Command{
 
 		fmt.Printf("\nConfiguration written to %s\n", configPath)
 		fmt.Printf("Agent: %s | Provider: %s\n", agentName, provider)
+		if chatChoice != nil {
+			fmt.Printf("Local chat model: %s (downloads on first start)\n", chatChoice.File)
+			fmt.Println("Once running, ask the agent to recommend a local model for your hardware and it can switch for you.")
+		}
 		fmt.Println("Run 'roboticus serve' to start.")
 		return nil
 	},
+}
+
+// promptLocalChatModel offers to install the always-runnable FLOOR chat model as a
+// local bootstrap and returns its spec when the operator accepts (nil when
+// declined). The floor runs on any machine; once roboticus is running, the agent
+// grounds a hardware-appropriate recommendation via recommend_local_model and can
+// switch with set_local_model. Defaults to yes (Enter or y) — it is the recommended
+// path to a working local model with no Ollama and no API key.
+func promptLocalChatModel(scanner *bufio.Scanner) *llm.GGUFSpec {
+	floor := llm.FloorChatModel()
+	sizeGB := float64(floor.GGUF.Size) / (1 << 30)
+	fmt.Printf("\nInstall a local chat assistant to start with (%s, ~%.1fGB, runs on any machine)?\n", floor.Label, sizeGB)
+	fmt.Println("It needs no Ollama and no API key, downloads on first start, and can then help you")
+	fmt.Println("pick a model suited to your hardware.")
+	fmt.Print("Install local chat assistant [Y/n]: ")
+	gguf := floor.GGUF
+	if !scanner.Scan() {
+		return &gguf
+	}
+	switch strings.ToLower(strings.TrimSpace(scanner.Text())) {
+	case "", "y", "yes":
+		return &gguf
+	default:
+		return nil
+	}
+}
+
+// localChatHostTOML returns the [models.local_chat_host] block that turns on the
+// bundled local chat host and pins the hardware-selected model, or an empty string
+// when declined. The full GGUF spec is written so the choice is explicit, recorded,
+// and reproducible; the model auto-provisions (SHA-verified) on first serve. A
+// config-pinned spec takes precedence over the package floor default.
+func localChatHostTOML(spec *llm.GGUFSpec) string {
+	if spec == nil {
+		return ""
+	}
+	var sb strings.Builder
+	sb.WriteString("\n[models.local_chat_host]\nenable = true\n")
+	sb.WriteString("\n[models.local_chat_host.gguf]\n")
+	fmt.Fprintf(&sb, "repo = %q\n", spec.Repo)
+	fmt.Fprintf(&sb, "revision = %q\n", spec.Revision)
+	fmt.Fprintf(&sb, "file = %q\n", spec.File)
+	fmt.Fprintf(&sb, "sha256 = %q\n", spec.SHA256)
+	fmt.Fprintf(&sb, "size = %d\n", spec.Size)
+	return sb.String()
 }
 
 func buildConfigTOML(name, provider, apiKey string) string {

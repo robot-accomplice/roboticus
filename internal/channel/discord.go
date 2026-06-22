@@ -12,7 +12,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
+	"roboticus/internal/httpx"
 )
 
 const (
@@ -31,7 +31,7 @@ type DiscordConfig struct {
 // DiscordAdapter implements Adapter for Discord.
 type DiscordAdapter struct {
 	cfg           DiscordConfig
-	client        core.HTTPDoer
+	client        httpx.HTTPDoer
 	mu            sync.Mutex
 	messageBuffer []InboundMessage
 }
@@ -42,7 +42,7 @@ func NewDiscordAdapter(cfg DiscordConfig) *DiscordAdapter {
 }
 
 // NewDiscordAdapterWithHTTP creates a Discord adapter with an injected HTTP client.
-func NewDiscordAdapterWithHTTP(cfg DiscordConfig, httpClient core.HTTPDoer) *DiscordAdapter {
+func NewDiscordAdapterWithHTTP(cfg DiscordConfig, httpClient httpx.HTTPDoer) *DiscordAdapter {
 	if len(cfg.AllowedGuildIDs) == 0 {
 		cfg.DenyOnEmpty = true
 	}

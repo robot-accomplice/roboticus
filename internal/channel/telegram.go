@@ -15,7 +15,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
+	"roboticus/internal/httpx"
 )
 
 // TelegramConfig holds Telegram Bot API connection parameters.
@@ -30,7 +30,7 @@ type TelegramConfig struct {
 // TelegramAdapter implements Adapter for the Telegram Bot API.
 type TelegramAdapter struct {
 	cfg           TelegramConfig
-	client        core.HTTPDoer
+	client        httpx.HTTPDoer
 	lastUpdateID  int64
 	mu            sync.Mutex
 	messageBuffer []InboundMessage
@@ -78,7 +78,7 @@ func NewTelegramAdapter(cfg TelegramConfig) *TelegramAdapter {
 }
 
 // NewTelegramAdapterWithHTTP creates a Telegram adapter with an injected HTTP client.
-func NewTelegramAdapterWithHTTP(cfg TelegramConfig, httpClient core.HTTPDoer) *TelegramAdapter {
+func NewTelegramAdapterWithHTTP(cfg TelegramConfig, httpClient httpx.HTTPDoer) *TelegramAdapter {
 	if cfg.PollTimeout == 0 {
 		cfg.PollTimeout = 30
 	}

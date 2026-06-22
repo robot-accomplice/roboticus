@@ -26,6 +26,7 @@ type Config struct {
 	Session       SessionConfig       `json:"session" toml:"session" mapstructure:"session"`
 	Wallet        WalletConfig        `json:"wallet" toml:"wallet" mapstructure:"wallet"`
 	Plugins       PluginsConfig       `json:"plugins" toml:"plugins" mapstructure:"plugins"`
+	Apps          AppsConfig          `json:"apps" toml:"apps" mapstructure:"apps"`
 	Approvals     ApprovalsConfig     `json:"approvals" toml:"approvals" mapstructure:"approvals"`
 	Abuse         AbuseConfig         `json:"abuse" toml:"abuse" mapstructure:"abuse"`
 	RateLimit     RateLimitConfig     `json:"rate_limit" toml:"rate_limit" mapstructure:"rate_limit"`
@@ -53,6 +54,7 @@ type Config struct {
 	TierAdapt                TierAdaptConfig      `json:"tier_adapt" toml:"tier_adapt" mapstructure:"tier_adapt"`
 	Personality              PersonalityConfig    `json:"personality" toml:"personality" mapstructure:"personality"`
 	Digest                   DigestConfig         `json:"digest" toml:"digest" mapstructure:"digest"`
+	Compaction               CompactionConfig     `json:"compaction" toml:"compaction" mapstructure:"compaction"`
 	Learning                 LearningConfig       `json:"learning" toml:"learning" mapstructure:"learning"`
 	Multimodal               MultimodalConfig     `json:"multimodal" toml:"multimodal" mapstructure:"multimodal"`
 	Voice                    VoiceRuntimeConfig   `json:"voice" toml:"voice" mapstructure:"voice"`

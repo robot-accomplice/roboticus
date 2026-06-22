@@ -1,0 +1,53 @@
+2026-06-19T07:13:45+0200 [prompt-compression-soak] lane=baseline compression=off clear_cache=1 bypass_cache=1 base_url=http://localhost:18790 scenarios=compression_history_recall,compression_history_filesystem_count,compression_history_cron_alias
+2026-06-19T07:13:45+0200 
+2026-06-19T07:13:45+0200 [behavior-soak] Resource contention warning
+2026-06-19T07:13:45+0200 [behavior-soak] Recommended before starting: quiesce other Roboticus agents/daemons, local model servers or model-heavy jobs, browser automation, indexing, builds, and other CPU/GPU/disk-heavy applications.
+2026-06-19T07:13:45+0200 [behavior-soak] Soak latency, model-route attribution, and behavioral stability are only meaningful when resource contention is controlled.
+2026-06-19T07:13:45+0200 [behavior-soak] SOAK_ASSUME_QUIESCED=1 set; continuing without interactive confirmation.
+2026-06-19T07:13:45+0200 [behavior-soak] FAIL: localhost:18790 already has a listening server
+Traceback (most recent call last):
+  File "/Users/jmachen/code/roboticus/scripts/run-agent-behavior-soak.py", line 5910, in <module>
+    raise SystemExit(run())
+                     ~~~^^
+  File "/Users/jmachen/code/roboticus/scripts/run-agent-behavior-soak.py", line 5475, in run
+    managed = prepare_managed_server()
+  File "/Users/jmachen/code/roboticus/scripts/run-agent-behavior-soak.py", line 1461, in prepare_managed_server
+    ensure_free_port(host, port)
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^
+  File "/Users/jmachen/code/roboticus/scripts/run-agent-behavior-soak.py", line 699, in ensure_free_port
+    raise RuntimeError(f"{host}:{port} already has a listening server")
+RuntimeError: localhost:18790 already has a listening server
+2026-06-19T07:14:15+0200 [prompt-compression-soak] waiting for port free host=localhost port=18790 elapsed=31s
+2026-06-19T07:14:46+0200 [prompt-compression-soak] waiting for port free host=localhost port=18790 elapsed=61s
+2026-06-19T07:14:50+0200 [prompt-compression-soak] lane=compressed compression=on clear_cache=1 bypass_cache=1 base_url=http://localhost:18791 scenarios=compression_history_recall,compression_history_filesystem_count,compression_history_cron_alias
+2026-06-19T07:14:50+0200 
+2026-06-19T07:14:50+0200 [behavior-soak] Resource contention warning
+2026-06-19T07:14:50+0200 [behavior-soak] Recommended before starting: quiesce other Roboticus agents/daemons, local model servers or model-heavy jobs, browser automation, indexing, builds, and other CPU/GPU/disk-heavy applications.
+2026-06-19T07:14:50+0200 [behavior-soak] Soak latency, model-route attribution, and behavioral stability are only meaningful when resource contention is controlled.
+2026-06-19T07:14:50+0200 [behavior-soak] SOAK_ASSUME_QUIESCED=1 set; continuing without interactive confirmation.
+2026-06-19T07:14:50+0200 [behavior-soak] diagnostic_model=deepseek/deepseek-v4-pro (isolated config patched)
+2026-06-19T07:15:20+0200 [prompt-compression-soak] lane=compressed heartbeat elapsed=30s report=pending
+2026-06-19T07:15:50+0200 [prompt-compression-soak] lane=compressed heartbeat elapsed=60s report=pending
+2026-06-19T07:16:20+0200 [prompt-compression-soak] lane=compressed heartbeat elapsed=90s report=pending
+2026-06-19T07:16:50+0200 [prompt-compression-soak] lane=compressed heartbeat elapsed=120s report=pending
+2026-06-19T07:17:21+0200 [prompt-compression-soak] lane=compressed heartbeat elapsed=150s report=pending
+2026-06-19T07:17:51+0200 [prompt-compression-soak] lane=compressed heartbeat elapsed=181s report=pending
+2026-06-19T07:17:55+0200 [behavior-soak] FAIL: bundled embedder sidecar did not bind within 180s (no 'bundled embedder sidecar validated' in /var/folders/zw/381pckvj4qv98dbjyvr6ql040000gn/T/roboticus-agent-copy-qgubucci/.roboticus/behavior-soak-server.log); refusing to validate against a fallback embedder.
+Traceback (most recent call last):
+  File "/Users/jmachen/code/roboticus/scripts/run-agent-behavior-soak.py", line 5910, in <module>
+    raise SystemExit(run())
+                     ~~~^^
+  File "/Users/jmachen/code/roboticus/scripts/run-agent-behavior-soak.py", line 5475, in run
+    managed = prepare_managed_server()
+  File "/Users/jmachen/code/roboticus/scripts/run-agent-behavior-soak.py", line 1511, in prepare_managed_server
+    assert_bundled_sidecar_bound(managed.config_path, managed.server_log, SIDECAR_BIND_TIMEOUT)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/jmachen/code/roboticus/scripts/run-agent-behavior-soak.py", line 689, in assert_bundled_sidecar_bound
+    raise RuntimeError(
+    ...<2 lines>...
+    )
+RuntimeError: bundled embedder sidecar did not bind within 180s (no 'bundled embedder sidecar validated' in /var/folders/zw/381pckvj4qv98dbjyvr6ql040000gn/T/roboticus-agent-copy-qgubucci/.roboticus/behavior-soak-server.log); refusing to validate against a fallback embedder.
+2026-06-19T07:17:55+0200 [prompt-compression-soak] report=/tmp/roboticus-prompt-compression-soak-report.json
+2026-06-19T07:17:55+0200 [prompt-compression-soak] baseline=0/0 compressed=0/0
+2026-06-19T07:17:55+0200 [prompt-compression-soak] regressions=0 improvements=0 unchanged_failures=0
+2026-06-19T07:17:55+0200 [prompt-compression-soak] FAIL one or both underlying soaks failed without a compression-specific regression; inspect the combined report

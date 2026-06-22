@@ -174,8 +174,8 @@ func (p *Pipeline) stageInference(ctx context.Context, pc *pipelineContext) (*Ou
 		pc.tr.EndSpan("error")
 		pc.dr.SetSummaryField("session_id", pc.session.ID)
 		pc.dr.SetSummaryField("turn_id", pc.turnID)
-		pc.dr.SetSummaryField("status", "degraded")
-		pc.dr.RecordEvent("turn_failed", "error",
+		pc.dr.SetSummaryField("status", diagStatusDegraded)
+		pc.dr.RecordEvent("turn_failed", diagStatusError,
 			"inference stage failed",
 			"The system could not complete this turn cleanly.",
 			map[string]any{"error": err.Error()},
@@ -184,7 +184,7 @@ func (p *Pipeline) stageInference(ctx context.Context, pc *pipelineContext) (*Ou
 		for _, rec := range TerminalFailureRecommendations(err, preSummary) {
 			pc.dr.AddRecommendation(rec)
 		}
-		summary, events := pc.dr.Finish("degraded")
+		summary, events := pc.dr.Finish(diagStatusDegraded)
 		p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
 		p.storeTurnDiagnostics(ctx, pc.dr)
 		terminal := NewTerminalFailure(err, summary, events)

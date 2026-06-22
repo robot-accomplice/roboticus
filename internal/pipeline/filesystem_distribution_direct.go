@@ -109,7 +109,7 @@ func (p *Pipeline) finishDirectFilesystemDistribution(ctx context.Context, pc *p
 	p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
 	p.storeTurnDiagnostics(ctx, pc.dr)
 	p.tasks.Complete(pc.taskID)
-	return p.guardOutcome(pc.cfg, pc.session, &Outcome{
+	return p.guardOutcome(pc, &Outcome{
 		SessionID: pc.session.ID,
 		MessageID: pc.msgID,
 		TurnID:    pc.turnID,

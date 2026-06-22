@@ -165,15 +165,28 @@ func machineIDPath() string {
 }
 
 func createMachineID(path string) string {
-	var bytes [32]byte
-	if _, err := io.ReadFull(rand.Reader, bytes[:]); err != nil {
-		return hex.EncodeToString(bytes[:]) // fallback: zero bytes
+	var b [32]byte
+	if _, err := io.ReadFull(rand.Reader, b[:]); err != nil {
+		// crypto/rand failure is catastrophic: returning the zeroed buffer would
+		// derive a PREDICTABLE keystore passphrase. Fail loud — never degrade to
+		// a guessable machine ID.
+		panic(fmt.Sprintf("keystore: cannot generate machine ID (no secure randomness): %v", err))
 	}
-	id := hex.EncodeToString(bytes[:])
+	id := hex.EncodeToString(b[:])
+	// Persistence failures are NOT swallowed: if the machine ID does not persist,
+	// the next run derives a DIFFERENT passphrase and all stored secrets become
+	// unreadable. Surface loudly (the in-memory id still serves this process).
 	if dir := filepath.Dir(path); dir != "" {
-		_ = os.MkdirAll(dir, 0o700)
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			log.Error().Err(err).Str("path", path).
+				Msg("keystore: failed to create machine-id dir; passphrase will not persist — stored secrets may be unreadable on the next run")
+			return id
+		}
 	}
-	_ = os.WriteFile(path, []byte(id), 0o600)
+	if err := os.WriteFile(path, []byte(id), 0o600); err != nil {
+		log.Error().Err(err).Str("path", path).
+			Msg("keystore: failed to persist machine-id; passphrase will not persist — stored secrets may be unreadable on the next run")
+	}
 	return id
 }
 
@@ -328,15 +341,11 @@ func (ks *Keystore) Rekey(newPassphrase string) error {
 	return nil
 }
 
-// encrypt produces: salt(16) || nonce(12) || AES-256-GCM(ciphertext + tag).
-// This matches the Rust roboticus keystore file format exactly.
-func (ks *Keystore) encrypt(plaintext []byte) ([]byte, error) {
-	// Fresh random salt each save.
-	salt := make([]byte, saltLen)
-	if _, err := io.ReadFull(rand.Reader, salt); err != nil {
-		return nil, fmt.Errorf("keystore: salt generation: %w", err)
-	}
-
+// gcmForSalt derives the AES-256 key from the keystore passphrase and the
+// given salt (Argon2id, matching deriveKey), then wraps it in an AES-GCM AEAD.
+// The derived key is zeroized before returning; the AEAD retains its own
+// copy of the key schedule.
+func (ks *Keystore) gcmForSalt(salt []byte) (cipher.AEAD, error) {
 	key := deriveKey(ks.passphrase, salt)
 	defer zeroize(key)
 
@@ -348,6 +357,22 @@ func (ks *Keystore) encrypt(plaintext []byte) ([]byte, error) {
 	gcm, err := cipher.NewGCM(block)
 	if err != nil {
 		return nil, fmt.Errorf("keystore: GCM init: %w", err)
+	}
+	return gcm, nil
+}
+
+// encrypt produces: salt(16) || nonce(12) || AES-256-GCM(ciphertext + tag).
+// This matches the Rust roboticus keystore file format exactly.
+func (ks *Keystore) encrypt(plaintext []byte) ([]byte, error) {
+	// Fresh random salt each save.
+	salt := make([]byte, saltLen)
+	if _, err := io.ReadFull(rand.Reader, salt); err != nil {
+		return nil, fmt.Errorf("keystore: salt generation: %w", err)
+	}
+
+	gcm, err := ks.gcmForSalt(salt)
+	if err != nil {
+		return nil, err
 	}
 
 	nonce := make([]byte, nonceLen)
@@ -380,15 +405,7 @@ func (ks *Keystore) decrypt(data []byte) error {
 	nonce := data[saltLen : saltLen+nonceLen]
 	ciphertext := data[saltLen+nonceLen:]
 
-	key := deriveKey(ks.passphrase, salt)
-	defer zeroize(key)
-
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return err
-	}
-
-	gcm, err := cipher.NewGCM(block)
+	gcm, err := ks.gcmForSalt(salt)
 	if err != nil {
 		return err
 	}

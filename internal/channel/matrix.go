@@ -13,7 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/rs/zerolog/log"
 
-	"roboticus/internal/core"
+	"roboticus/internal/httpx"
 )
 
 // MatrixConfig holds Matrix homeserver connection settings.
@@ -35,7 +35,7 @@ const (
 // MatrixAdapter implements the Adapter interface for Matrix.
 type MatrixAdapter struct {
 	cfg       MatrixConfig
-	client    core.HTTPDoer
+	client    httpx.HTTPDoer
 	userID    string
 	syncToken string
 	inbound   chan InboundMessage
@@ -48,7 +48,7 @@ func NewMatrixAdapter(cfg MatrixConfig) (*MatrixAdapter, error) {
 }
 
 // NewMatrixAdapterWithHTTP creates a Matrix adapter with an injected HTTP client.
-func NewMatrixAdapterWithHTTP(cfg MatrixConfig, httpClient core.HTTPDoer) (*MatrixAdapter, error) {
+func NewMatrixAdapterWithHTTP(cfg MatrixConfig, httpClient httpx.HTTPDoer) (*MatrixAdapter, error) {
 	if cfg.HomeserverURL == "" {
 		return nil, fmt.Errorf("matrix: homeserver_url required")
 	}

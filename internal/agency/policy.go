@@ -50,6 +50,18 @@ func (p Policy) Classify(candidate CandidateAction) Decision {
 		Scope:        strings.TrimSpace(candidate.Scope),
 		ActionClass:  strings.TrimSpace(candidate.ActionClass),
 		EvidenceRefs: append([]string(nil), candidate.EvidenceRefs...),
+		Basis: core.AgencyDecisionBasis{
+			Flags: core.AgencyRiskFlags{
+				RequiresWrite:       candidate.RequiresWrite,
+				ExternalEffect:      candidate.ExternalEffect,
+				Destructive:         candidate.Destructive,
+				CredentialSensitive: candidate.CredentialSensitive,
+				Financial:           candidate.Financial,
+				PrivacySensitive:    candidate.PrivacySensitive,
+			},
+			AutonomyLevel: p.cfg.AutonomyLevel,
+			AgencyLevel:   p.cfg.AgencyLevel,
+		},
 	}
 
 	switch {
@@ -76,12 +88,25 @@ func (p Policy) Classify(candidate CandidateAction) Decision {
 		if candidate.RequiresWrite || candidate.ExternalEffect {
 			return withDecision(decision, DispositionRequiresConfirmation, "write or external-effect action requires confirmation")
 		}
-		return withDecision(decision, DispositionExecuteAllowed, "read-only action is allowed")
+		return execAllowedUnlessExecutorless(decision, "read-only action is allowed")
 	case core.AutonomyLevelAskForSensitive, core.AutonomyLevelAskOnPolicyEscalation, core.AutonomyLevelNeverAsk:
-		return withDecision(decision, DispositionExecuteAllowed, "action is within configured agency policy")
+		return execAllowedUnlessExecutorless(decision, "action is within configured agency policy")
 	default:
 		return withDecision(decision, DispositionBlocked, "autonomy level is invalid")
 	}
+}
+
+// execAllowedUnlessExecutorless is the D4 gate: a class that would classify
+// execute_allowed but has NO real, targeted executor is degraded to propose_only
+// so it still surfaces for the operator but never auto-executes as an unbounded
+// full-tool-surface model turn. Centralized here so every execute_allowed branch
+// passes through one capability check (HasExecutor is the single source of truth).
+func execAllowedUnlessExecutorless(decision Decision, reason string) Decision {
+	if !HasExecutor(decision.ActionClass) {
+		return withDecision(decision, DispositionProposeOnly,
+			"action class has no targeted executor; surfaced for the operator instead of auto-executing")
+	}
+	return withDecision(decision, DispositionExecuteAllowed, reason)
 }
 
 func withDecision(d Decision, disposition, reason string) Decision {

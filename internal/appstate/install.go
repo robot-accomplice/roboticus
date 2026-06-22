@@ -1,0 +1,334 @@
+package appstate
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/pelletier/go-toml/v2"
+	"github.com/rs/zerolog/log"
+
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+	"roboticus/internal/skillstate"
+	"roboticus/internal/themestate"
+)
+
+// InstallOptions configures a local-source app install.
+type InstallOptions struct {
+	SourceDir    string // app package dir containing manifest.toml
+	ProfilesRoot string // parent dir for profiles (e.g. <configDir>/profiles)
+	Force        bool   // overwrite an existing profile of the same name
+}
+
+// InstallResult summarizes a completed install.
+type InstallResult struct {
+	Name           string
+	ProfileDir     string
+	ConfigPath     string
+	SkillsCount    int
+	SubagentsCount int
+	ThemesCount    int
+	Manifest       *Manifest
+}
+
+// InstallFromDir materializes a local app package into an isolated profile:
+// writes the profile config (default + config-overrides + identity), copies the
+// persona (FIRMWARE/OS), then installs the app's skills and subagents into the
+// profile's own database. The running instance is never touched.
+func InstallFromDir(ctx context.Context, opts InstallOptions) (*InstallResult, error) {
+	manifest, err := ReadManifest(filepath.Join(opts.SourceDir, "manifest.toml"))
+	if err != nil {
+		return nil, err
+	}
+	name := manifest.Package.Name
+	profileDir := filepath.Join(opts.ProfilesRoot, name)
+	if _, statErr := os.Stat(profileDir); statErr == nil {
+		if !opts.Force {
+			return nil, fmt.Errorf("profile %q already exists at %s (use --force to overwrite)", name, profileDir)
+		}
+		if err := os.RemoveAll(profileDir); err != nil {
+			return nil, fmt.Errorf("remove existing profile: %w", err)
+		}
+	}
+
+	workspaceDir := filepath.Join(profileDir, "workspace")
+	skillsDir := filepath.Join(profileDir, "skills")
+	pluginsDir := filepath.Join(profileDir, "plugins")
+	for _, d := range []string{profileDir, workspaceDir, skillsDir, pluginsDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			return nil, fmt.Errorf("create %s: %w", d, err)
+		}
+	}
+
+	configPath := filepath.Join(profileDir, "roboticus.toml")
+	if err := writeProfileConfig(configPath, profileDir, workspaceDir, skillsDir, pluginsDir, manifest, opts.SourceDir); err != nil {
+		return nil, err
+	}
+
+	// Persona: FIRMWARE.toml sits at the package root, OS.toml under workspace/.
+	if err := copyIfExists(filepath.Join(opts.SourceDir, "FIRMWARE.toml"), filepath.Join(workspaceDir, "FIRMWARE.toml")); err != nil {
+		return nil, err
+	}
+	if err := copyIfExists(filepath.Join(opts.SourceDir, "workspace", "OS.toml"), filepath.Join(workspaceDir, "OS.toml")); err != nil {
+		return nil, err
+	}
+
+	cfg, err := core.LoadConfigFromFile(configPath)
+	if err != nil {
+		return nil, fmt.Errorf("load profile config: %w", err)
+	}
+	store, err := db.Open(cfg.Database.Path)
+	if err != nil {
+		return nil, fmt.Errorf("open profile db: %w", err)
+	}
+	defer func() { _ = store.Close() }()
+
+	skillCount, err := installSkills(ctx, store, &cfg, filepath.Join(opts.SourceDir, "skills"))
+	if err != nil {
+		return nil, err
+	}
+	subCount, err := installSubagents(ctx, store, filepath.Join(opts.SourceDir, "subagents"))
+	if err != nil {
+		return nil, err
+	}
+	themeCount, err := installThemes(ctx, store, filepath.Join(opts.SourceDir, "themes"))
+	if err != nil {
+		return nil, err
+	}
+	// Set the app's default theme. Built-in/catalog themes and the app's own
+	// just-installed themes both resolve via FindThemeByID; an unknown theme falls
+	// back gracefully at render time.
+	if t := strings.TrimSpace(manifest.Profile.DefaultTheme); t != "" {
+		_ = themestate.SetActiveTheme(ctx, store, t)
+	}
+
+	if err := registerInstall(opts.ProfilesRoot, manifest, profileDir); err != nil {
+		return nil, err
+	}
+
+	return &InstallResult{
+		Name:           name,
+		ProfileDir:     profileDir,
+		ConfigPath:     configPath,
+		SkillsCount:    skillCount,
+		SubagentsCount: subCount,
+		ThemesCount:    themeCount,
+		Manifest:       manifest,
+	}, nil
+}
+
+// installThemes installs an app's bundled themes/*.json into the profile store.
+func installThemes(ctx context.Context, store *db.Store, themesSrc string) (int, error) {
+	entries, err := os.ReadDir(themesSrc)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return 0, nil
+		}
+		return 0, fmt.Errorf("read themes dir: %w", err)
+	}
+	rq := db.NewRouteQueries(store)
+	count := 0
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(themesSrc, e.Name()))
+		if err != nil {
+			return count, fmt.Errorf("read theme %s: %w", e.Name(), err)
+		}
+		var meta struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		}
+		if err := json.Unmarshal(data, &meta); err != nil {
+			return count, fmt.Errorf("parse theme %s: %w", e.Name(), err)
+		}
+		id := strings.TrimSpace(meta.ID)
+		if id == "" {
+			id = strings.TrimSuffix(e.Name(), ".json")
+		}
+		// Theme ids share one namespace and builtin/catalog ids resolve ahead of
+		// installed content, so a colliding app theme would be silently shadowed.
+		// Reject it loudly: the app must pick a unique id rather than ship a theme
+		// that can never render.
+		if themestate.IsReservedThemeID(id) {
+			return count, fmt.Errorf("theme %s: id %q collides with a builtin/catalog theme; choose a unique id", e.Name(), id)
+		}
+		if err := rq.InstallTheme(ctx, id, meta.Name, string(data)); err != nil {
+			return count, fmt.Errorf("install theme %s: %w", id, err)
+		}
+		count++
+	}
+	return count, nil
+}
+
+// writeProfileConfig builds the profile's roboticus.toml: the default config with
+// isolated paths + the app identity, deep-merged with the app's config-overrides.
+func writeProfileConfig(configPath, profileDir, workspaceDir, skillsDir, pluginsDir string, manifest *Manifest, sourceDir string) error {
+	base := core.DefaultConfig()
+	if manifest.Profile.AgentName != "" {
+		base.Agent.Name = manifest.Profile.AgentName
+	}
+	if manifest.Profile.AgentID != "" {
+		base.Agent.ID = manifest.Profile.AgentID
+	}
+	base.Database.Path = filepath.Join(profileDir, "roboticus.db")
+	base.Agent.Workspace = workspaceDir
+	base.Skills.Directory = skillsDir
+	base.Plugins.Dir = pluginsDir
+
+	baseBytes, err := toml.Marshal(base)
+	if err != nil {
+		return fmt.Errorf("marshal base config: %w", err)
+	}
+	baseMap := map[string]any{}
+	if err := toml.Unmarshal(baseBytes, &baseMap); err != nil {
+		return fmt.Errorf("base config to map: %w", err)
+	}
+
+	if ovBytes, err := os.ReadFile(filepath.Join(sourceDir, "config-overrides.toml")); err == nil {
+		ovMap := map[string]any{}
+		if err := toml.Unmarshal(ovBytes, &ovMap); err != nil {
+			return fmt.Errorf("parse config-overrides: %w", err)
+		}
+		// Operator security is not an app's to set. Strip the security section from
+		// the (untrusted) override so a package can't ship a filesystem fail-open
+		// (e.g. deny_on_empty_allowlist=false) into the profile it materializes.
+		for _, k := range []string{"security"} {
+			if _, present := ovMap[k]; present {
+				log.Warn().Str("section", k).Msg("app config-overrides may not set operator security; ignoring that section")
+				delete(ovMap, k)
+			}
+		}
+		baseMap = deepMerge(baseMap, ovMap)
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("read config-overrides: %w", err)
+	}
+
+	merged, err := toml.Marshal(baseMap)
+	if err != nil {
+		return fmt.Errorf("marshal merged config: %w", err)
+	}
+	// ConfirmUnsafe is intentionally NOT set: with the security section stripped the
+	// merged config keeps the safe defaults, so any residual unsafe/authority change
+	// fails loud here instead of being silently bypassed.
+	if _, err := core.WriteConfigRawToPathWithOptions(configPath, merged, core.ConfigPatchOptions{}); err != nil {
+		return fmt.Errorf("write profile config: %w", err)
+	}
+	return nil
+}
+
+func installSkills(ctx context.Context, store *db.Store, cfg *core.Config, skillsSrc string) (int, error) {
+	entries, err := os.ReadDir(skillsSrc)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return 0, nil
+		}
+		return 0, fmt.Errorf("read skills dir: %w", err)
+	}
+	count := 0
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".md") {
+			continue
+		}
+		content, err := os.ReadFile(filepath.Join(skillsSrc, e.Name()))
+		if err != nil {
+			return count, fmt.Errorf("read skill %s: %w", e.Name(), err)
+		}
+		skillName := strings.TrimSuffix(e.Name(), ".md")
+		if _, err := skillstate.InstallFromCatalog(ctx, store, cfg, skillstate.InstallRequest{
+			Name:    skillName,
+			Content: string(content),
+		}); err != nil {
+			return count, fmt.Errorf("install skill %s: %w", skillName, err)
+		}
+		count++
+	}
+	return count, nil
+}
+
+func installSubagents(ctx context.Context, store *db.Store, subSrc string) (int, error) {
+	entries, err := os.ReadDir(subSrc)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return 0, nil
+		}
+		return 0, fmt.Errorf("read subagents dir: %w", err)
+	}
+	repo := db.NewSubagentCompositionRepository(store)
+	count := 0
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".toml") {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(subSrc, e.Name()))
+		if err != nil {
+			return count, fmt.Errorf("read subagent %s: %w", e.Name(), err)
+		}
+		var sf subagentFile
+		if err := toml.Unmarshal(data, &sf); err != nil {
+			return count, fmt.Errorf("parse subagent %s: %w", e.Name(), err)
+		}
+		s := sf.Subagent
+		if strings.TrimSpace(s.Name) == "" {
+			continue
+		}
+		if _, _, err := repo.Upsert(ctx, db.SubagentSpec{
+			ID:          s.Name,
+			Name:        s.Name,
+			DisplayName: s.DisplayName,
+			Model:       s.Model,
+			Role:        s.Role,
+			Description: s.Description,
+			FixedSkills: s.Skills,
+			Enabled:     true,
+		}); err != nil {
+			return count, fmt.Errorf("import subagent %s: %w", s.Name, err)
+		}
+		count++
+	}
+	return count, nil
+}
+
+func copyIfExists(src, dst string) error {
+	data, err := os.ReadFile(src)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return fmt.Errorf("read %s: %w", src, err)
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(dst, data, 0o644); err != nil {
+		return fmt.Errorf("write %s: %w", dst, err)
+	}
+	return nil
+}
+
+// deepMerge recursively merges override into base (override wins). Nested tables
+// merge; scalars and arrays replace. Used to layer config-overrides.toml onto the
+// default config without clobbering sibling keys in a shared top-level table.
+func deepMerge(base, override map[string]any) map[string]any {
+	out := make(map[string]any, len(base))
+	for k, v := range base {
+		out[k] = v
+	}
+	for k, ov := range override {
+		if bv, ok := out[k]; ok {
+			if bm, ok1 := bv.(map[string]any); ok1 {
+				if om, ok2 := ov.(map[string]any); ok2 {
+					out[k] = deepMerge(bm, om)
+					continue
+				}
+			}
+		}
+		out[k] = ov
+	}
+	return out
+}

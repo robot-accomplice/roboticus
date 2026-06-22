@@ -21,6 +21,7 @@ import (
 	"roboticus/internal/mcpstate"
 	"roboticus/internal/pipeline"
 	"roboticus/internal/plugin"
+	"roboticus/internal/workspacestate"
 )
 
 // EventBus is a publish/subscribe hub for real-time events over WebSocket.
@@ -92,7 +93,8 @@ type WSHandlerDeps struct {
 	MCPSurface               mcpstate.ToolSurface
 	ReloadSkills             func(context.Context) error
 	ApplyAgencyRuntimeConfig func(context.Context, core.AgencyConfig) (map[string]any, error)
-	Snapshots                map[string]TopicSnapshotFunc // topic → snapshot generator
+	ChannelTester            workspacestate.ChannelTestSender // live channel "Test" round-trip sender; nil outside the daemon
+	Snapshots                map[string]TopicSnapshotFunc     // topic → snapshot generator
 }
 
 func effectiveWSConfigPath(deps WSHandlerDeps) string {
@@ -204,7 +206,7 @@ func HandleWebSocket(deps WSHandlerDeps) http.HandlerFunc {
 		go c.runReadPump(idleTimeout, idleTimer, clientDone)
 
 		// Write pump — forwards EventBus events to the client.
-		c.runWritePump(sub, pingTicker, jsonPingTicker, idleTimer, clientDone)
+		c.runWritePump(sub, pingTicker, jsonPingTicker, idleTimeout, idleTimer, clientDone)
 	}
 }
 
@@ -259,51 +261,61 @@ func shouldDeliverEvent(event string, topics *TopicRegistry) bool {
 }
 
 const (
-	controlAgencyConfigPatch = "agency.config.patch"
-	controlConfigPatch       = "config.patch"
-	controlConfigRawUpdate   = "config.raw.update"
-	controlKeystoreUnlock    = "keystore.unlock"
-	controlProviderKeySet    = "provider.key.set"
-	controlProviderKeyDelete = "provider.key.delete"
-	controlChannelTest       = "channel.test"
-	controlDeadLetterReplay  = "dead_letter.replay"
-	controlMCPCatalogList    = "mcp.catalog.list"
-	controlMCPServerTest     = "mcp.server.test"
-	controlMCPToolsRefresh   = "mcp.tools.refresh"
-	controlBreakerReset      = "routing.breaker.reset"
-	controlRosterModelPatch  = "roster.model.patch"
-	controlProvisionEmbedder = "models.provision-embedder"
-	controlPluginInstall     = "plugin.catalog.install"
-	controlSkillsReload      = "skills.reload"
-	controlSkillInstall      = "skill.catalog.install"
-	controlSkillActivate     = "skill.catalog.activate"
-	controlSkillUpdate       = "skill.update"
-	controlSkillSourceRead   = "skill.source.read"
-	controlSkillSourceUpdate = "skill.source.update"
-	controlSkillToggle       = "skill.toggle"
-	controlSkillDelete       = "skill.delete"
-	controlThemeInstall      = "theme.catalog.install"
-	controlThemeUninstall    = "theme.catalog.uninstall"
-	controlSubagentCreate    = "subagent.create"
-	controlSubagentUpdate    = "subagent.update"
-	controlSubagentToggle    = "subagent.toggle"
-	controlSubagentDelete    = "subagent.delete"
-	controlAgentMessageSend  = "agent.message.send"
-	controlSessionsCreate    = "sessions.create"
-	controlSessionsDetail    = "sessions.detail"
-	controlSessionsArchive   = "sessions.archive"
-	controlSessionsDelete    = "sessions.delete"
-	controlTurnDetail        = "turn.detail"
-	controlTurnFeedback      = "turn.feedback"
-	controlTurnAnalyze       = "turn.analyze"
-	controlRecommendations   = "recommendations.generate"
-	controlServiceTask       = "service_task.transition"
-	controlCronCreate        = "cron.create"
-	controlCronUpdate        = "cron.update"
-	controlCronDelete        = "cron.delete"
-	controlCronRun           = "cron.run"
-	controlDBMaintenance     = "db.maintenance.run"
-	authorityConfirmation    = "CONFIRM AGENCY AUTHORITY CHANGE"
+	controlAgencyConfigPatch     = "agency.config.patch"
+	controlConfigPatch           = "config.patch"
+	controlConfigRawUpdate       = "config.raw.update"
+	controlKeystoreUnlock        = "keystore.unlock"
+	controlProviderKeySet        = "provider.key.set"
+	controlProviderKeyDelete     = "provider.key.delete"
+	controlWalletKeyImport       = "wallet.key.import"
+	controlChannelTest           = "channel.test"
+	controlChannelTestCancel     = "channel.test.cancel"
+	controlDeadLetterReplay      = "dead_letter.replay"
+	controlMCPCatalogList        = "mcp.catalog.list"
+	controlMCPServerTest         = "mcp.server.test"
+	controlMCPToolsRefresh       = "mcp.tools.refresh"
+	controlBreakerReset          = "routing.breaker.reset"
+	controlRosterModelPatch      = "roster.model.patch"
+	controlProvisionEmbedder     = "models.provision-embedder"
+	controlLocalChatHostSet      = "local_runtime.set_model"
+	controlLocalChatHostDisable  = "local_runtime.disable_model"
+	controlModelSetOrder         = "models.routing.set_order"
+	controlComparisonRunExercise = "models.comparison.run_exercise"
+	controlCatalogSearch         = "models.catalog.search"
+	controlCatalogFiles          = "models.catalog.files"
+	controlCatalogInstall        = "models.catalog.install"
+	controlPluginInstall         = "plugin.catalog.install"
+	controlAppInstall            = "app.catalog.install"
+	controlSkillsReload          = "skills.reload"
+	controlSkillInstall          = "skill.catalog.install"
+	controlSkillActivate         = "skill.catalog.activate"
+	controlSkillUpdate           = "skill.update"
+	controlSkillSourceRead       = "skill.source.read"
+	controlSkillSourceUpdate     = "skill.source.update"
+	controlSkillToggle           = "skill.toggle"
+	controlSkillDelete           = "skill.delete"
+	controlThemeInstall          = "theme.catalog.install"
+	controlThemeUninstall        = "theme.catalog.uninstall"
+	controlSubagentCreate        = "subagent.create"
+	controlSubagentUpdate        = "subagent.update"
+	controlSubagentToggle        = "subagent.toggle"
+	controlSubagentDelete        = "subagent.delete"
+	controlAgentMessageSend      = "agent.message.send"
+	controlSessionsCreate        = "sessions.create"
+	controlSessionsDetail        = "sessions.detail"
+	controlSessionsArchive       = "sessions.archive"
+	controlSessionsDelete        = "sessions.delete"
+	controlTurnDetail            = "turn.detail"
+	controlTurnFeedback          = "turn.feedback"
+	controlTurnAnalyze           = "turn.analyze"
+	controlRecommendations       = "recommendations.generate"
+	controlServiceTask           = "service_task.transition"
+	controlCronCreate            = "cron.create"
+	controlCronUpdate            = "cron.update"
+	controlCronDelete            = "cron.delete"
+	controlCronRun               = "cron.run"
+	controlDBMaintenance         = "db.maintenance.run"
+	authorityConfirmation        = "CONFIRM AGENCY AUTHORITY CHANGE"
 )
 
 // PublishEvent is a convenience to publish a typed event.

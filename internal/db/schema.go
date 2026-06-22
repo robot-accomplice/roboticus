@@ -62,6 +62,7 @@ func (s *Store) ensureOptionalColumns() error {
 		{Table: "cron_jobs", Column: "max_retries", ColType: "INTEGER", Default: "3"},
 		{Table: "cron_jobs", Column: "retry_delay_ms", ColType: "INTEGER", Default: "60000"},
 		{Table: "task_events", Column: "payload_json", ColType: "TEXT", Default: "'{}'"},
+		{Table: "agency_decisions", Column: "basis_json", ColType: "TEXT", Default: "'{}'"},
 		{Table: "turn_diagnostics", Column: "replay_suppression_count", ColType: "INTEGER", Default: "0"},
 		// treasury_state was introduced before the current full shape was stabilized.
 		// Older installs can carry a partial table forward while schema_version still
@@ -121,6 +122,7 @@ func (s *Store) ensureOptionalColumns() error {
 		{Table: "exercise_results", Column: "model_state_start_json", ColType: "TEXT"},
 		{Table: "exercise_results", Column: "model_state_end_json", ColType: "TEXT"},
 		{Table: "turn_diagnostics", Column: "resource_snapshot_json", ColType: "TEXT"},
+		{Table: "turn_diagnostics", Column: "request_messages_json", ColType: "TEXT"},
 		{Table: "cron_jobs", Column: "delivery_recipient", ColType: "TEXT"},
 	}
 

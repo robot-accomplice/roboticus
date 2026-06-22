@@ -8,40 +8,14 @@ import (
 	"errors"
 	"roboticus/internal/agentstate"
 	"roboticus/internal/channelstate"
+	"roboticus/internal/core"
 	"roboticus/internal/db"
+	"roboticus/internal/llm"
 	"roboticus/internal/mcpstate"
 	"roboticus/internal/skillstate"
 	"roboticus/internal/themestate"
-	"roboticus/internal/workspacestate"
-	"strings"
 	"time"
 )
-
-func handleChannelTestControl(deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
-	requestID, _ := cmd.Patch["request_id"].(string)
-	platform := stringFromPatch(cmd.Patch, "platform")
-	if strings.TrimSpace(platform) == "" {
-		platform = stringFromPatch(cmd.Patch, "channel")
-	}
-	result, err := workspacestate.TestChannel(deps.Config, platform)
-	if errors.Is(err, workspacestate.ErrUnknownChannel) {
-		return controlErrorWithRequest("channel.test.error", "unknown_channel", "unknown channel platform", nil, requestID)
-	}
-	if err != nil {
-		return controlErrorWithRequest("channel.test.error", "test_failed", err.Error(), nil, requestID)
-	}
-	return ServerMessage{
-		Type: "channel.test.response",
-		Data: map[string]any{
-			"request_id": requestID,
-			"result":     result,
-			"platform":   result.Platform,
-			"configured": result.Configured,
-			"enabled":    result.Enabled,
-		},
-		Timestamp: time.Now().UTC().Format(time.RFC3339),
-	}
-}
 
 func handleDeadLetterReplayControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
 	requestID, _ := cmd.Patch["request_id"].(string)
@@ -130,6 +104,95 @@ func handleProvisionEmbedderControl(ctx context.Context, deps WSHandlerDeps, cmd
 	return ServerMessage{
 		Type:      "models.provision-embedder.response",
 		Data:      map[string]any{"request_id": requestID, "embedding": tier},
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+// handleLocalChatHostSetControl enables the bundled local chat host and pins it to
+// a catalog tier chosen on the Models page. It persists the SHA-pinned GGUF via the
+// canonical core.SetLocalChatHostModel; the switch is effective on restart (the
+// model auto-downloads + SHA-verifies then), so the response flags restart_required.
+func handleLocalChatHostSetControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	id := stringFromPatch(cmd.Patch, "id")
+	model, ok := llm.ChatModelByID(id)
+	if !ok {
+		return controlErrorWithRequest("local_runtime.set_model.error", "unknown_model", "unknown local chat model: "+id, nil, requestID)
+	}
+	if deps.Store == nil {
+		return controlErrorWithRequest("local_runtime.set_model.error", "store_unavailable", "state store unavailable", nil, requestID)
+	}
+	if _, err := core.SetLocalChatHostModel(ctx, deps.Store, core.GGUFSpecConfig{
+		Repo:     model.GGUF.Repo,
+		Revision: model.GGUF.Revision,
+		File:     model.GGUF.File,
+		SHA256:   model.GGUF.SHA256,
+		Size:     model.GGUF.Size,
+	}); err != nil {
+		return controlErrorWithRequest("local_runtime.set_model.error", "set_failed", err.Error(), nil, requestID)
+	}
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicLocalRuntime)
+	}
+	return ServerMessage{
+		Type:      "local_runtime.set_model.response",
+		Data:      map[string]any{"request_id": requestID, "id": model.ID, "label": model.Label, "restart_required": true},
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+// handleLocalChatHostDisableControl turns the bundled local chat host OFF from the
+// Models page (preserving the pinned GGUF so re-enabling restores the same model),
+// via the canonical core.DisableLocalChatHost. Effective on restart (the chat host
+// and router are built once at boot), so the response flags restart_required.
+func handleLocalChatHostDisableControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	if deps.Store == nil {
+		return controlErrorWithRequest("local_runtime.disable_model.error", "store_unavailable", "state store unavailable", nil, requestID)
+	}
+	if _, err := core.DisableLocalChatHost(ctx, deps.Store); err != nil {
+		return controlErrorWithRequest("local_runtime.disable_model.error", "disable_failed", err.Error(), nil, requestID)
+	}
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicLocalRuntime)
+	}
+	return ServerMessage{
+		Type:      "local_runtime.disable_model.response",
+		Data:      map[string]any{"request_id": requestID, "restart_required": true},
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+// handleModelSetOrderControl persists a reordered routing chain (primary + ordered
+// fallbacks) from the Models page via the canonical core.SetModelOrder. Model order
+// is immutable at runtime (the router builds at boot), so the response flags
+// restart_required.
+func handleModelSetOrderControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	primary := stringFromPatch(cmd.Patch, "primary")
+	if primary == "" {
+		return controlErrorWithRequest("models.routing.set_order.error", "missing_primary", "a primary model is required", nil, requestID)
+	}
+	var fallbacks []string
+	if arr, ok := cmd.Patch["fallbacks"].([]any); ok {
+		for _, v := range arr {
+			if s, ok := v.(string); ok && s != "" {
+				fallbacks = append(fallbacks, s)
+			}
+		}
+	}
+	if deps.Store == nil {
+		return controlErrorWithRequest("models.routing.set_order.error", "store_unavailable", "state store unavailable", nil, requestID)
+	}
+	if _, err := core.SetModelOrder(ctx, deps.Store, primary, fallbacks); err != nil {
+		return controlErrorWithRequest("models.routing.set_order.error", "set_failed", err.Error(), nil, requestID)
+	}
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicRouting)
+	}
+	return ServerMessage{
+		Type:      "models.routing.set_order.response",
+		Data:      map[string]any{"request_id": requestID, "primary": primary, "fallbacks": fallbacks, "restart_required": true},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }

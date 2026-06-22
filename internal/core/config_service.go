@@ -295,6 +295,20 @@ func hasNewString(after []string, before []string) bool {
 	return false
 }
 
+// splitConfigArrayString splits a newline-separated config string into a
+// trimmed []string, dropping empty entries. It always returns a non-nil
+// slice so an all-empty input coerces to [] rather than null.
+func splitConfigArrayString(s string) []string {
+	result := []string{}
+	for _, p := range strings.Split(s, "\n") {
+		p = strings.TrimSpace(p)
+		if p != "" {
+			result = append(result, p)
+		}
+	}
+	return result
+}
+
 // coerceArrayFields walks a config map and converts string values to []string
 // for fields that the Config struct declares as []string. This prevents JSON
 // unmarshal failures when the frontend sends a flat string instead of an array.
@@ -318,19 +332,7 @@ func coerceArrayFields(m map[string]any) {
 			}
 			if s, isStr := v.(string); isStr {
 				// Split newline-separated or comma-separated strings into arrays.
-				parts := strings.Split(s, "\n")
-				var result []string
-				for _, p := range parts {
-					p = strings.TrimSpace(p)
-					if p != "" {
-						result = append(result, p)
-					}
-				}
-				if len(result) == 0 {
-					sub[f] = []string{}
-				} else {
-					sub[f] = result
-				}
+				sub[f] = splitConfigArrayString(s)
 			}
 		}
 	}
@@ -339,19 +341,7 @@ func coerceArrayFields(m map[string]any) {
 		if fs, ok := sec["filesystem"].(map[string]any); ok {
 			for _, f := range []string{"tool_allowed_paths", "script_allowed_paths"} {
 				if s, isStr := fs[f].(string); isStr {
-					parts := strings.Split(s, "\n")
-					var result []string
-					for _, p := range parts {
-						p = strings.TrimSpace(p)
-						if p != "" {
-							result = append(result, p)
-						}
-					}
-					if len(result) == 0 {
-						fs[f] = []string{}
-					} else {
-						fs[f] = result
-					}
+					fs[f] = splitConfigArrayString(s)
 				}
 			}
 		}
@@ -365,19 +355,7 @@ func coerceArrayFields(m map[string]any) {
 			continue
 		}
 		if s, isStr := v.(string); isStr {
-			parts := strings.Split(s, "\n")
-			var result []string
-			for _, p := range parts {
-				p = strings.TrimSpace(p)
-				if p != "" {
-					result = append(result, p)
-				}
-			}
-			if len(result) == 0 {
-				m[f] = []string{}
-			} else {
-				m[f] = result
-			}
+			m[f] = splitConfigArrayString(s)
 		} else if v == nil {
 			m[f] = []string{}
 		} else if _, isMap := v.(map[string]any); isMap {

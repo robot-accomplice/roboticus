@@ -60,13 +60,15 @@ func (c *Client) openAICompatibleToolChoice(choice ToolChoice, model string) str
 
 // modelRejectsRequiredToolChoice reports whether a model rejects
 // tool_choice=required. Reasoner/"thinking" models (deepseek-reasoner, *-r1, the
-// OpenAI o1/o3 family) reject it at the API boundary ("does not support this
-// tool_choice") — sending it is a framework-built invalid request. Downgrade to
+// OpenAI o1/o3 family, and moonshot's kimi k2 family) reject it at the API boundary
+// — deepseek/o-series say "does not support this tool_choice"; moonshot returns 400
+// "tool_choice 'required' is incompatible with thinking enabled" because kimi runs
+// with thinking on. Sending it is a framework-built invalid request. Downgrade to
 // auto for them: they can still call tools, just not under a forced choice. This
 // models a real, stable model-class capability, parallel to modelSupportsTools.
 func modelRejectsRequiredToolChoice(model string) bool {
 	m := strings.ToLower(strings.TrimSpace(model))
-	if strings.Contains(m, "reasoner") || strings.Contains(m, "-r1") {
+	if strings.Contains(m, "reasoner") || strings.Contains(m, "-r1") || strings.Contains(m, "kimi") {
 		return true
 	}
 	base := m

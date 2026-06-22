@@ -31,3 +31,30 @@ func TestMutatingToolBlockedUnderReadOnlySurface(t *testing.T) {
 		}
 	}
 }
+
+// The dispatch backstop must fail CLOSED: a tool that is not provably read-only
+// (an unclassified MCP write tool reachable via request_tools) must be blocked
+// under a read-only agency action, not allowed through because the semantics map
+// doesn't recognize it as a writer. Recorded fail-open: an OperationUnknown MCP
+// tool slipped the MakesExecutionProgress predicate.
+func TestMutatingToolBlockedUnderReadOnlySurface_BlocksUnknownTools(t *testing.T) {
+	readOnly := NewSession("s-ro", "agency", "Agency")
+	readOnly.SetReadOnlyToolSurface(true)
+
+	cases := []struct {
+		name string
+		tool string
+		want bool
+	}{
+		{"unknown MCP write blocked", "mcp__slack__send_message", true},
+		{"unknown write blocked", "create_file", true},
+		{"unknown MCP github write blocked", "mcp__github__create_pull_request", true},
+		{"known read-only allowed", "recall_memory", false},
+		{"known inspection allowed", "task-status", false},
+	}
+	for _, c := range cases {
+		if got := mutatingToolBlockedUnderReadOnlySurface(readOnly, c.tool); got != c.want {
+			t.Errorf("%s: mutatingToolBlockedUnderReadOnlySurface(%q) = %v, want %v", c.name, c.tool, got, c.want)
+		}
+	}
+}

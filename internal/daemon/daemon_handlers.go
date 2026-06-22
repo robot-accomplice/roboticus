@@ -61,15 +61,23 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 	if agentName == "" {
 		agentName = "Roboticus"
 	}
-	// Build channel claim context so the policy engine grants appropriate
-	// tool authority. Without this, channel messages resolve to AuthorityExternal
-	// and all caution-level tools (query_table, recall_memory, etc.) are denied.
-	// Trusted sender IDs derived from the Telegram allowlist (discovered chat IDs).
-	// Senders matching trusted IDs get Creator authority via the SecurityClaim
-	// resolver's TrustedAuthority grant (Rust parity).
+	// Build channel claim context so the policy engine grants appropriate tool
+	// authority. Without this, channel messages resolve to AuthorityExternal and
+	// all caution-level tools (query_table, recall_memory, etc.) are denied.
+	//
+	// Authority layers (see core.ResolveChannelClaim):
+	//   - allowlist  -> Peer  (allowlisted senders)
+	//   - trusted_sender_ids -> Creator (manual escape hatch; not auto-derived)
+	//   - operator_sender_ids -> top human authority (the operator's own channel,
+	//     captured at onboarding) so the operator is recognized as the owner
+	//     without manual trusted_sender_ids wiring.
 	var trustedIDs []string
 	if d.cfg.Security.TrustedSenderIDs != nil {
 		trustedIDs = d.cfg.Security.TrustedSenderIDs
+	}
+	var operatorIDs []string
+	if d.cfg.Security.OperatorSenderIDs != nil {
+		operatorIDs = d.cfg.Security.OperatorSenderIDs
 	}
 	claim := &pipeline.ChannelClaimContext{
 		SenderID:            msg.SenderID,
@@ -78,6 +86,7 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 		SenderInAllowlist:   d.isSenderAllowed(msg.Platform, msg.SenderID, msg.ChatID),
 		AllowlistConfigured: true,
 		TrustedSenderIDs:    trustedIDs,
+		OperatorSenderIDs:   operatorIDs,
 	}
 
 	mediaCfg := core.DefaultConfig()
@@ -155,7 +164,9 @@ func (d *Daemon) sendPipelineReply(ctx context.Context, msg channel.InboundMessa
 			}
 		}
 	}
-	_ = d.router.SendReply(ctx, msg.Platform, msg.ChatID, content)
+	if sendErr := d.router.SendReply(ctx, msg.Platform, msg.ChatID, content); sendErr != nil {
+		log.Error().Err(sendErr).Str("platform", msg.Platform).Msg("failed to deliver agent reply")
+	}
 }
 
 func inboundHasAudio(media []channel.MediaAttachment) bool {

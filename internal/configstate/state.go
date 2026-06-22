@@ -13,7 +13,11 @@ func ReadCapabilities() map[string]any {
 			"chat", "tool-use", "multi-model", "memory",
 			"multi-channel", "scheduling", "multi-agent",
 		},
-		"immutable_sections": []string{"server", "a2a", "wallet"},
+		// server/a2a stay read-only from the dashboard (changing the bind/port
+		// that serves this dashboard is a foot-gun). wallet is intentionally NOT
+		// here: its fields persist via config.patch and are flagged restart-required
+		// by the schema, so the dashboard can edit chain/RPC/USDC settings.
+		"immutable_sections": []string{"server", "a2a"},
 	}
 }
 

@@ -31,6 +31,7 @@ func (g *ExecutionTruthGuard) CheckWithContext(content string, ctx *GuardContext
 		checkSemanticFalseCompletion,
 		checkFalseExecutionClaim,
 		checkCapabilityDenialAfterToolEvidence,
+		checkCapabilityDenialAgainstFullSurface,
 		checkWebReadEvidenceGrounding,
 		checkRawFetchArtifactEcho,
 		checkPromissoryRetrievalTail,

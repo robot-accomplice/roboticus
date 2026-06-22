@@ -3,6 +3,7 @@ package pipeline
 import (
 	"strings"
 
+	"roboticus/internal/compaction"
 	"roboticus/internal/llm"
 )
 
@@ -50,6 +51,50 @@ func CompactContext(messages []llm.Message, tokenBudget int) []llm.Message {
 
 	// Stage 5: Skeleton - keep only the last 2 turns + system prompt.
 	return skeleton(messages)
+}
+
+// CompactContextWithDigest is the GATED consumption seam for the runtime
+// compaction digest. It sits adjacent to the inline ladder (CompactContext) and
+// is the single decision point for whether a turn under budget pressure consumes
+// a precomputed digest instead of running the ladder.
+//
+// Gating contract (soak-gated cutover, defaults OFF):
+//   - useDigest == false (the config default): ALWAYS run the existing ladder,
+//     byte-for-byte identical to calling CompactContext directly. The seam is
+//     INERT — digest is never consulted. This is the zero-live-change default.
+//   - useDigest == true AND a fresh digest exists: PREFER the digest. The recent
+//     tail (the messages the digest runner deliberately excluded) is preserved
+//     verbatim by re-running the ladder over [digest..recent] so the result still
+//     fits the budget and the load-bearing guarantee carried by the digest holds.
+//   - useDigest == true AND no digest: fall back to the ladder (unchanged). The
+//     ladder is always the fallback, even when the flag is on.
+//
+// digestMessages is the already-resolved digest for the session (the caller does
+// the DB read via db.SessionDigestRepository; this file stays free of a DB
+// dependency so the seam is purely unit-testable). A nil/empty digest means
+// "no fresh digest".
+func CompactContextWithDigest(messages []llm.Message, tokenBudget int, useDigest bool, digestMessages []llm.Message) []llm.Message {
+	if !useDigest || len(digestMessages) == 0 {
+		// Inert by default (and on flag-on-but-no-digest): the existing ladder.
+		return CompactContext(messages, tokenBudget)
+	}
+	// Prefer the digest: splice the digest in place of the older history, keep the
+	// recent tail verbatim, then let the ladder reconcile the spliced window to the
+	// budget. The digest already preserved every load-bearing token from the older
+	// window (compaction.Engine's proof), so the ladder only trims the recent tail.
+	spliced := append(append([]llm.Message(nil), digestMessages...), recentTail(messages)...)
+	return CompactContext(spliced, tokenBudget)
+}
+
+// recentTail returns the most recent non-digestible tail of the live window that
+// the digest runner deliberately left uncompacted, so it is preserved verbatim
+// when a digest is consumed. It mirrors the runner's keep-recent boundary.
+func recentTail(messages []llm.Message) []llm.Message {
+	keepRecent := compaction.KeepRecentMessages
+	if len(messages) <= keepRecent {
+		return append([]llm.Message(nil), messages...)
+	}
+	return append([]llm.Message(nil), messages[len(messages)-keepRecent:]...)
 }
 
 // estimateTokens returns a rough token count using the 4-chars-per-token heuristic.

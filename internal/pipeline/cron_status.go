@@ -25,9 +25,13 @@ func cronStatusCounts(ctx context.Context, store *db.Store) (cronStatus, error) 
 	if err := store.QueryRowContext(ctx, `SELECT COUNT(*) FROM cron_jobs`).Scan(&st.Jobs); err != nil {
 		return st, err
 	}
-	_ = store.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM cron_runs WHERE timestamp > datetime('now', '-24 hours')`).Scan(&st.Ran24h)
-	_ = store.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM cron_runs WHERE status = 'failed' AND timestamp > datetime('now', '-24 hours')`).Scan(&st.Failed24h)
+	if err := store.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM cron_runs WHERE timestamp > datetime('now', '-24 hours')`).Scan(&st.Ran24h); err != nil {
+		return st, err
+	}
+	if err := store.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM cron_runs WHERE status = 'failed' AND timestamp > datetime('now', '-24 hours')`).Scan(&st.Failed24h); err != nil {
+		return st, err
+	}
 	return st, nil
 }

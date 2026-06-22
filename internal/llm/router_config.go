@@ -170,7 +170,7 @@ func filterProfilesForInteractiveLatencyViability(profiles []ModelProfile, req *
 		if profile.Availability <= 0 {
 			continue
 		}
-		if modelHasReasonCode(profile, "latency_nonviable") {
+		if modelHasReasonCode(profile, ReasonCodeLatencyNonviable) {
 			continue
 		}
 		filtered = append(filtered, profile)

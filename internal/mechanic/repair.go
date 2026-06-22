@@ -9,6 +9,7 @@ package mechanic
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	"roboticus/internal/db"
@@ -35,10 +36,12 @@ type DeadLetterStatus struct {
 
 // RepairReport is the structured result of a database-repair pass.
 type RepairReport struct {
-	Maintenance      db.MaintenanceReport `json:"maintenance"`
-	Hygiene          db.HygieneReport     `json:"hygiene"`
-	DeadLetters      DeadLetterStatus     `json:"dead_letters"`
-	IntegrityRecheck string               `json:"integrity_recheck"`
+	Maintenance               db.MaintenanceReport `json:"maintenance"`
+	Hygiene                   db.HygieneReport     `json:"hygiene"`
+	DeadLetters               DeadLetterStatus     `json:"dead_letters"`
+	IntegrityRecheck          string               `json:"integrity_recheck"`
+	IntegrityRecheckHealthy   bool                 `json:"integrity_recheck_healthy"`
+	IntegrityRecheckTransient bool                 `json:"integrity_recheck_transient,omitempty"`
 }
 
 // RunDatabaseRepair performs the consolidated database-repair pass against the
@@ -74,11 +77,18 @@ func RunDatabaseRepair(ctx context.Context, store *db.Store, opts RepairOptions)
 	}
 	report.DeadLetters = DeadLetterStatus{Count: count, OldestCreatedAt: oldest}
 
-	var integrity string
-	if err := store.QueryRowContext(ctx, `PRAGMA integrity_check`).Scan(&integrity); err != nil {
+	// Deep integrity recheck with transient-race disambiguation: the bare
+	// PRAGMA integrity_check used to false-positive an "fts5: checksum mismatch"
+	// when this pass shared the DB with a live daemon (a concurrent-read artifact,
+	// not corruption). DeepIntegrityRecheck re-verifies a consistent snapshot to
+	// tell a real defect from a live race, and reads every result row.
+	recheck, err := store.DeepIntegrityRecheck(ctx)
+	if err != nil {
 		return report, err
 	}
-	report.IntegrityRecheck = integrity
+	report.IntegrityRecheck = strings.Join(recheck.Lines, "; ")
+	report.IntegrityRecheckHealthy = recheck.Healthy
+	report.IntegrityRecheckTransient = recheck.Transient
 
 	return report, nil
 }

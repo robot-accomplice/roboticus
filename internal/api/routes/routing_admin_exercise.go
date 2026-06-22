@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -17,9 +18,10 @@ import (
 	"roboticus/internal/hostresources"
 	"roboticus/internal/llm"
 	"roboticus/internal/modelbench"
+	"roboticus/internal/modelsampler"
 	"roboticus/internal/modelstate"
 	"roboticus/internal/pipeline"
-	"roboticus/internal/statsstate"
+	"roboticus/internal/statsview"
 )
 
 type baselineRunStartRequest struct {
@@ -107,7 +109,7 @@ func StartExerciseRun(store *db.Store, cfg *core.Config, notifiers ...topicNotif
 			GitRevision:       req.GitRevision,
 			Notes:             req.Notes,
 			StartResources:    snapshotPtr(hostresources.Sample(r.Context())),
-			StartModelStates:  modelstate.SampleMany(r.Context(), cfg, req.Models),
+			StartModelStates:  modelsampler.SampleMany(r.Context(), cfg, req.Models),
 		}); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to start exercise run")
 			return
@@ -186,7 +188,7 @@ func CompleteExerciseRun(store *db.Store, cfg *core.Config, notifiers ...topicNo
 			writeError(w, http.StatusBadRequest, "status must be completed, failed, or canceled")
 			return
 		}
-		if err := db.CompleteBaselineRun(r.Context(), store, runID, req.Status, req.Notes, snapshotPtr(hostresources.Sample(r.Context())), modelstate.SampleMany(r.Context(), cfg, req.Models)); err != nil {
+		if err := db.CompleteBaselineRun(r.Context(), store, runID, req.Status, req.Notes, snapshotPtr(hostresources.Sample(r.Context())), modelsampler.SampleMany(r.Context(), cfg, req.Models)); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to finalize exercise run")
 			return
 		}
@@ -204,7 +206,7 @@ func ListExerciseRuns(store *db.Store) http.HandlerFunc {
 				limit = parsed
 			}
 		}
-		writeJSON(w, http.StatusOK, statsstate.ReadExerciseRuns(r.Context(), store, limit))
+		writeJSON(w, http.StatusOK, statsview.ReadExerciseRuns(r.Context(), store, limit))
 	}
 }
 
@@ -218,58 +220,7 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 		if !ok {
 			return
 		}
-		if err := db.InsertBaselineRun(r.Context(), store, db.BaselineRunRow{
-			RunID:            params.RunID,
-			Initiator:        "api",
-			Status:           "running",
-			ModelCount:       1,
-			Models:           []string{params.Model},
-			Iterations:       params.Iterations,
-			Notes:            params.Notes,
-			StartResources:   snapshotPtr(hostresources.Sample(r.Context())),
-			StartModelStates: modelstate.SampleMany(r.Context(), cfg, []string{params.Model}),
-		}); err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to start exercise run")
-			return
-		}
-		notifyStatsChanged(notifier)
-		runStatus := "completed"
-		runNotes := ""
-		defer func() {
-			status := runStatus
-			notes := runNotes
-			if r.Context().Err() != nil {
-				status = "canceled"
-				notes = r.Context().Err().Error()
-			}
-			if err := db.CompleteBaselineRun(context.Background(), store, params.RunID, status, notes, snapshotPtr(hostresources.Sample(context.Background())), modelstate.SampleMany(context.Background(), cfg, []string{params.Model})); err != nil {
-				log.Warn().Err(err).Str("run_id", params.RunID).Msg("exercise: failed to finalize API exercise run")
-			} else {
-				notifyStatsChanged(notifier)
-			}
-		}()
-
-		collector := newExerciseResultCollector(store, params, notifier)
-
-		report, err := llm.ExerciseModels(r.Context(), llm.ExerciseRequest{
-			Models:       []string{params.Model},
-			IntentFilter: params.IntentFilter,
-			PromptFilter: params.PromptRow,
-			Iterations:   params.Iterations,
-			SendPrompt:   modelbench.PipelinePromptSender(p, store, agentName),
-			SendWarmup:   modelbench.PipelineWarmupSender(p, store, agentName),
-			OnPrompt:     collector.onPrompt,
-			SampleModelState: func(ctx context.Context, model string) *modelstate.Snapshot {
-				snapshot := modelstate.Sample(ctx, cfg, model)
-				if snapshot.Empty() {
-					return nil
-				}
-				return &snapshot
-			},
-			WarmupMode:   params.WarmupMode,
-			IsLocal:      func(model string) bool { return llm.ExerciseModelIsLocal(cfg, model) },
-			ModelTimeout: func(model string) time.Duration { return llm.ExerciseModelTimeout(cfg, model) },
-		})
+		summary, err := runModelExerciseCore(r.Context(), p, store, cfg, agentName, params, notifier, nil)
 		if err != nil {
 			status := http.StatusInternalServerError
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
@@ -278,30 +229,122 @@ func ExerciseModel(p pipeline.Runner, store *db.Store, cfg *core.Config, agentNa
 			writeError(w, status, err.Error())
 			return
 		}
-		if collector.Err != nil {
-			runStatus = "failed"
-			runNotes = collector.Err.Error()
-			writeError(w, http.StatusInternalServerError, "failed to persist exercise result")
-			return
-		}
-		modelResult := report.Models[0]
-
-		writeJSON(w, http.StatusOK, map[string]any{
-			"model":          params.Model,
-			"run_id":         params.RunID,
-			"iterations":     params.Iterations,
-			"intent_class":   params.IntentClass,
-			"prompt_row":     params.PromptRow,
-			"warmup_mode":    string(params.WarmupMode),
-			"total":          len(collector.Results),
-			"pass":           modelResult.Pass,
-			"fail":           modelResult.Fail,
-			"avg_quality":    modelResult.AvgQuality,
-			"intent_quality": modelResult.IntentQuality,
-			"warmup":         modelResult.Warmup,
-			"results":        collector.Results,
-		})
+		writeJSON(w, http.StatusOK, summary)
 	}
+}
+
+// runModelExerciseCore runs the exercise matrix for one model through the pipeline
+// (the same path the CLI uses), records the baseline-run lifecycle + per-prompt
+// results, and returns the summary. Shared by the HTTP ExerciseModel route and the
+// dashboard's async run-exercise control so both go through one tested path.
+func runModelExerciseCore(ctx context.Context, p pipeline.Runner, store *db.Store, cfg *core.Config, agentName string, params exerciseModelParams, notifier topicNotifier, onProgress func(done, total int)) (map[string]any, error) {
+	if err := db.InsertBaselineRun(ctx, store, db.BaselineRunRow{
+		RunID:            params.RunID,
+		Initiator:        "api",
+		Status:           "running",
+		ModelCount:       1,
+		Models:           []string{params.Model},
+		Iterations:       params.Iterations,
+		Notes:            params.Notes,
+		StartResources:   snapshotPtr(hostresources.Sample(ctx)),
+		StartModelStates: modelsampler.SampleMany(ctx, cfg, []string{params.Model}),
+	}); err != nil {
+		return nil, fmt.Errorf("failed to start exercise run: %w", err)
+	}
+	notifyStatsChanged(notifier)
+	runStatus := "completed"
+	runNotes := ""
+	defer func() {
+		status := runStatus
+		notes := runNotes
+		if ctx.Err() != nil {
+			status = "canceled"
+			notes = ctx.Err().Error()
+		}
+		if err := db.CompleteBaselineRun(context.Background(), store, params.RunID, status, notes, snapshotPtr(hostresources.Sample(context.Background())), modelsampler.SampleMany(context.Background(), cfg, []string{params.Model})); err != nil {
+			log.Warn().Err(err).Str("run_id", params.RunID).Msg("exercise: failed to finalize exercise run")
+		} else {
+			notifyStatsChanged(notifier)
+		}
+	}()
+
+	collector := newExerciseResultCollector(store, params, notifier)
+
+	// Live progress: the header carries the matrix size; each completed prompt
+	// advances the bar. onProgress is nil for callers that don't render progress.
+	var promptsTotal, promptsDone int
+	report, err := llm.ExerciseModels(ctx, llm.ExerciseRequest{
+		Models:       []string{params.Model},
+		IntentFilter: params.IntentFilter,
+		PromptFilter: params.PromptRow,
+		Iterations:   params.Iterations,
+		SendPrompt:   modelbench.PipelinePromptSender(p, store, agentName),
+		SendWarmup:   modelbench.PipelineWarmupSender(p, store, agentName),
+		OnPromptHeader: func(total int) {
+			promptsTotal = total
+			if onProgress != nil {
+				onProgress(0, total)
+			}
+		},
+		OnPrompt: func(o llm.PromptOutcome) {
+			collector.onPrompt(o)
+			promptsDone++
+			if onProgress != nil {
+				onProgress(promptsDone, promptsTotal)
+			}
+		},
+		SampleModelState: func(ctx context.Context, model string) *modelstate.Snapshot {
+			snapshot := modelsampler.Sample(ctx, cfg, model)
+			if snapshot.Empty() {
+				return nil
+			}
+			return &snapshot
+		},
+		WarmupMode:   params.WarmupMode,
+		IsLocal:      func(model string) bool { return llm.ExerciseModelIsLocal(cfg, model) },
+		ModelTimeout: func(model string) time.Duration { return llm.ExerciseModelTimeout(cfg, model) },
+	})
+	if err != nil {
+		return nil, err
+	}
+	if collector.Err != nil {
+		runStatus = "failed"
+		runNotes = collector.Err.Error()
+		return nil, fmt.Errorf("failed to persist exercise result: %w", collector.Err)
+	}
+	modelResult := report.Models[0]
+
+	return map[string]any{
+		"model":          params.Model,
+		"run_id":         params.RunID,
+		"iterations":     params.Iterations,
+		"intent_class":   params.IntentClass,
+		"prompt_row":     params.PromptRow,
+		"warmup_mode":    string(params.WarmupMode),
+		"total":          len(collector.Results),
+		"pass":           modelResult.Pass,
+		"fail":           modelResult.Fail,
+		"avg_quality":    modelResult.AvgQuality,
+		"intent_quality": modelResult.IntentQuality,
+		"warmup":         modelResult.Warmup,
+		"results":        collector.Results,
+	}, nil
+}
+
+// RunModelExercise runs a default full-matrix exercise for one model through the
+// pipeline. Exported for the dashboard's async run-exercise control, which calls it
+// in a background goroutine. The change is recorded as a baseline run; results feed
+// the comparison scorecard.
+// RunModelExercise exercises one model through the real pipeline. onProgress, if
+// non-nil, is called with (promptsDone, promptsTotal) as the matrix advances, so a
+// caller can render a live per-model progress bar.
+func RunModelExercise(ctx context.Context, p pipeline.Runner, store *db.Store, cfg *core.Config, agentName, model string, notifier topicNotifier, onProgress func(done, total int)) (map[string]any, error) {
+	return runModelExerciseCore(ctx, p, store, cfg, agentName, exerciseModelParams{
+		Model:      model,
+		RunID:      db.NewID(),
+		Iterations: 1,
+		WarmupMode: llm.ExerciseWarmupAuto,
+	}, notifier, onProgress)
 }
 
 // GetExerciseStatus returns which models have usable exercise evidence and how
@@ -321,6 +364,6 @@ func GetExerciseStatus(store *db.Store) http.HandlerFunc {
 // quality matrix in the Model Scorecard card.
 func GetExerciseScorecard(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, statsstate.ReadExerciseScorecard(r.Context(), store))
+		writeJSON(w, http.StatusOK, statsview.ReadExerciseScorecard(r.Context(), store))
 	}
 }

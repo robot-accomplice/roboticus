@@ -75,27 +75,11 @@ func TestDashboard_TableLegibilityContract(t *testing.T) {
 	}
 }
 
-func TestDashboard_PromptPerformanceTuningContract(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
-
-	required := []string{
-		`data-eff-tab="tuning"`,
-		`>Tuning</button>`,
-		`if (effTab === 'tuning')`,
-		`Quick Optimizations`,
-		`Semantic caching is already enabled`,
-		`No concrete action returned by analysis`,
-	}
-	for _, needle := range required {
-		if !strings.Contains(content, needle) {
-			t.Errorf("dashboard_spa.html missing prompt performance tuning contract string %q", needle)
-		}
-	}
-}
+// RETIRED (C3): the Prompt Performance page (and its Tuning tab) was retired and
+// its content folded into Observability (advisories/telemetry) and Models (grades
+// → Comparison, metascore weights → Routing). The renderEfficiency renderer and
+// effTab/eff-tab/Tuning markers no longer exist, so TestDashboard_PromptPerformanceTuningContract
+// was deleted as a retired-feature contract.
 
 func TestDashboard_AgentsListLayoutKeepsDescriptionsReadable(t *testing.T) {
 	data, err := os.ReadFile("dashboard_spa.html")
@@ -139,34 +123,17 @@ func TestDashboard_SubagentModalSurvivesTopicRefresh(t *testing.T) {
 	}
 }
 
-func TestDashboard_PromptPerformanceResourceEvidenceContract(t *testing.T) {
-	data, err := os.ReadFile("dashboard_spa.html")
-	if err != nil {
-		t.Skipf("dashboard_spa.html not found: %v", err)
-	}
-	content := string(data)
+// RETIRED (C3): the Prompt Performance page's Baseline Resource Evidence panel was
+// retired with the page. Its websocket evidence (App._wsStatsCache.exercise_runs /
+// exercise_scorecard) is gone and renderBaselineResourceEvidence is now an orphaned
+// (uncalled) function pending cleanup, so TestDashboard_PromptPerformanceResourceEvidenceContract
+// was deleted as a retired-feature contract.
 
-	required := []string{
-		`App._wsStatsCache && App._wsStatsCache.exercise_runs`,
-		`App._wsStatsCache && App._wsStatsCache.exercise_scorecard`,
-		`Baseline Resource Evidence`,
-		`renderBaselineResourceEvidence`,
-		`Start host resources`,
-		`End host resources`,
-		`Start model state`,
-		`End model state`,
-		`Ollama RSS`,
-		`Roboticus RSS`,
-		`VRAM`,
-		`Prompt-level snapshots are retained for RCA/rescore evidence`,
-	}
-	for _, needle := range required {
-		if !strings.Contains(content, needle) {
-			t.Errorf("dashboard_spa.html missing prompt performance resource evidence contract string %q", needle)
-		}
-	}
-}
-
+// Guards live behavior: model-selection / model-shift events must invalidate the
+// cached stats + routing snapshots and re-subscribe so stats-bearing pages refresh.
+// (Originally a Prompt Performance contract; that page was retired in C3 so the
+// 'efficiency' page was dropped from the stats re-subscribe set, but the
+// invalidation behavior itself is unchanged and still applies to overview/wallet.)
 func TestDashboard_PromptPerformanceRefreshesStatsOnModelEvents(t *testing.T) {
 	data, err := os.ReadFile("dashboard_spa.html")
 	if err != nil {
@@ -180,7 +147,7 @@ func TestDashboard_PromptPerformanceRefreshesStatsOnModelEvents(t *testing.T) {
 		"App._wsStatsCache = null;",
 		"App._routingSnapshot = null;",
 		"App._wsSubscribe(['stats', 'routing']);",
-		"if (App.page === 'overview' || App.page === 'efficiency' || App.page === 'wallet') App._wsSubscribe(['stats']);",
+		"if (App.page === 'overview' || App.page === 'wallet') App._wsSubscribe(['stats']);",
 	} {
 		if !strings.Contains(content, needle) {
 			t.Fatalf("dashboard prompt performance model-event refresh contract missing %q", needle)
@@ -411,6 +378,13 @@ func TestDashboard_TurnFeedbackUsesWebSocketControl(t *testing.T) {
 	}
 }
 
+// The standalone "deep recommendations" page UI (id="btn-deep-analysis" /
+// id="deep-analysis-result") was retired in C3: Prompt Performance folded into
+// Observability. The recommendations.generate websocket control survived and is
+// now driven by the Observability "Generate analysis" advisories button
+// (data-perf-gen-advisories). This test still guards the surviving intent: that
+// advisory/recommendation generation uses the first-party websocket control and
+// is never gated behind a blocked placeholder.
 func TestDashboard_DeepRecommendationsUsesWebSocketControl(t *testing.T) {
 	data, err := os.ReadFile("dashboard_spa.html")
 	if err != nil {
@@ -422,12 +396,11 @@ func TestDashboard_DeepRecommendationsUsesWebSocketControl(t *testing.T) {
 		t.Fatal("dashboard retained blocked deep recommendations placeholder")
 	}
 	for _, needle := range []string{
-		`id="btn-deep-analysis"`,
+		`data-perf-gen-advisories`,
 		`App._wsControlRequest('recommendations.generate'`,
-		`id="deep-analysis-result"`,
 	} {
 		if !strings.Contains(content, needle) {
-			t.Fatalf("dashboard missing deep recommendations websocket contract %q", needle)
+			t.Fatalf("dashboard missing recommendations-generation websocket contract %q", needle)
 		}
 	}
 }

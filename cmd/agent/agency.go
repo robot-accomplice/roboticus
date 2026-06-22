@@ -2,9 +2,7 @@ package agent
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"os"
 	"sort"
 	"strings"
 
@@ -78,32 +76,16 @@ func runLocalAgencyEvaluation(ctx context.Context) ([]agencycore.EvaluationResul
 	return service.Evaluate(ctx)
 }
 
+// openAgencyStore opens the state store plus the resolved config. requireStore
+// selects the required vs optional shared helper (CA2); the (config, store)
+// return order keeps callers unchanged.
 func openAgencyStore(requireStore bool) (core.Config, *db.Store, func(), error) {
-	cfg, err := cmdutil.LoadConfig()
-	if err != nil {
-		return core.Config{}, nil, func() {}, err
+	if requireStore {
+		store, cfg, closeStore, err := cmdutil.OpenStoreWithConfig()
+		return cfg, store, closeStore, err
 	}
-	dbPath := strings.TrimSpace(cfg.Database.Path)
-	if dbPath == "" {
-		if requireStore {
-			return cfg, nil, func() {}, fmt.Errorf("agency database path is not configured")
-		}
-		return cfg, nil, func() {}, nil
-	}
-	if _, err := os.Stat(dbPath); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			if requireStore {
-				return cfg, nil, func() {}, fmt.Errorf("agency database not found at %s", dbPath)
-			}
-			return cfg, nil, func() {}, nil
-		}
-		return cfg, nil, func() {}, fmt.Errorf("read agency database: %w", err)
-	}
-	store, err := db.Open(dbPath)
-	if err != nil {
-		return cfg, nil, func() {}, fmt.Errorf("open agency database: %w", err)
-	}
-	return cfg, store, func() { _ = store.Close() }, nil
+	store, cfg, closeStore, err := cmdutil.OpenStoreOptionalWithConfig()
+	return cfg, store, closeStore, err
 }
 
 func printAgencySnapshot(snapshot agencystate.Snapshot) {

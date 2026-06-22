@@ -1,27 +1,32 @@
 #!/usr/bin/env bash
 # ─────────────────────────────────────────────────────────────────
-# run-embedder-soak.sh — Real-embedder behavioral soak for Roboticus
+# run-embedder-soak.sh — Bundled-embedder behavioral soak for Roboticus
 #
-# The behavioral-correction guards depend on a working semantic embedder.
-# Their soaks (TestGuardEmbedderSoak, the guard-margin gates, the pending-action
-# divergence calibration) are build-tagged `soak` and SKIP when Ollama is
-# unreachable — so they never run in CI (no local embedder) and a plain
-# `go test -tags soak` exits 0 with everything skipped, a false green.
+# The behavioral-correction guards depend on a working SEMANTIC embedder. Their
+# soaks (TestGuardEmbedderSoak, the guard-margin gates, the pending-action
+# divergence calibration) are build-tagged `soak` and SKIP when the embedder is
+# unreachable — so a plain `go test -tags soak` exits 0 with everything skipped, a
+# false green. This runner boots the BUNDLED llama.cpp embedder sidecar (the
+# in-binary nomic embedder roboticus ships) and treats a SKIP as a FAILURE, so an
+# embedder regression is caught.
 #
-# This runner closes that gap: it requires a reachable semantic embedder and
-# treats a SKIP (embedder not actually exercised) as a FAILURE, so an embedder
-# regression or a host that lost Ollama is caught instead of silently passing.
-# Intended to run on a host with the embedder provisioned (`roboticus models
-# provision-embedder`), on a schedule — NOT in CI.
+# Ollama-free by design: roboticus has NO Ollama dependency, so neither does its
+# embedder gate. The sidecar binds the pinned nomic GGUF via the bundled
+# llama-server; the soak fails loud if that runtime is missing. (The old version
+# required a running Ollama at :11434 — a dependency the product does not have.)
 #
 # Usage:
 #   bash scripts/run-embedder-soak.sh
-#   OLLAMA_URL=http://127.0.0.1:11434 EMBED_MODEL=nomic-embed-text bash scripts/run-embedder-soak.sh
 # ─────────────────────────────────────────────────────────────────
-set -euo pipefail
+set -uo pipefail
 
-OLLAMA_URL="${OLLAMA_URL:-http://127.0.0.1:11434}"
-EMBED_MODEL="${EMBED_MODEL:-nomic-embed-text}"
+PORT="${EMBEDDER_SOAK_PORT:-18797}"
+SIDECAR_PORT=11435   # llm.DefaultSidecarPort — the soak tests probe this loopback sidecar
+SOURCE="${EMBEDDER_SOAK_SOURCE:-$HOME/.roboticus-dev}"   # supplies the embedder binary + nomic gguf
+INST_ROOT="${EMBEDDER_SOAK_INSTANCE:-/tmp/roboticus-embedder-soak}"
+INST="$INST_ROOT/.roboticus"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
 
 # The embedder-dependent soaks that must actually run (not skip).
 SOAK_TESTS=(
@@ -31,38 +36,86 @@ SOAK_TESTS=(
   TestFinancialGuardGroundingGate
 )
 
-echo "Embedder soak starting (embedder=${OLLAMA_URL}, model=${EMBED_MODEL})"
+strip_ansi() { sed 's/\x1b\[[0-9;]*m//g'; }
+fail() { echo ""; echo "EMBEDDER SOAK: FAIL — $1" >&2; exit 1; }
 
-# ── Preflight: fail loud if no semantic embedder ─────────────────
-echo ""
-echo "1) Preflight: semantic embedder reachability"
-if ! tags="$(curl -fsS --max-time 5 "${OLLAMA_URL}/api/tags" 2>/dev/null)"; then
-  echo "FAIL: embedder unreachable at ${OLLAMA_URL}." >&2
-  echo "      Start Ollama and run: roboticus models provision-embedder" >&2
-  exit 1
-fi
-if ! printf '%s' "${tags}" | grep -q "${EMBED_MODEL}"; then
-  echo "FAIL: embedder model ${EMBED_MODEL} not installed at ${OLLAMA_URL}." >&2
-  echo "      Provision it: roboticus models provision-embedder" >&2
-  exit 1
-fi
-echo "  - ${EMBED_MODEL} reachable"
+echo "Embedder soak (bundled llama.cpp embedder, no Ollama); sidecar :$SIDECAR_PORT"
 
-# ── Run the soaks and capture output ─────────────────────────────
+# ── 0) Preflight: bundled runtime present + sidecar port free ─────
 echo ""
-echo "2) Running embedder-dependent soaks (-tags soak)"
+echo "0) Preflight"
+[ -d "$SOURCE/embedder/bin" ] || fail "bundled embedder runtime not found at $SOURCE/embedder (set EMBEDDER_SOAK_SOURCE)"
+pid="$(lsof -nP -iTCP:"$SIDECAR_PORT" -sTCP:LISTEN 2>/dev/null | awk 'NR>1{print $2}' | head -1)"
+[ -n "${pid:-}" ] && fail "sidecar port $SIDECAR_PORT held by pid $pid — another roboticus instance is likely running. Stop it and re-run (this soak will not kill it)."
+echo "  - bundled embedder runtime present; sidecar port free"
+
+# ── 1) Build + isolated bundled-embedder instance ────────────────
+echo ""
+echo "1) Build + provision isolated bundled-embedder instance"
+BIN=/tmp/roboticus-embedder-soak-bin
+go build -o "$BIN" "$REPO_ROOT" || fail "go build failed"
+rm -rf "$INST_ROOT"; mkdir -p "$INST/workspace"
+cp -R "$SOURCE/embedder" "$INST/embedder" || fail "could not copy embedder runtime"
+cat > "$INST/roboticus.toml" <<TOML
+[agent]
+name = "EmbedderSoak"
+workspace = "$INST/workspace"
+
+[database]
+path = "$INST/state.db"
+
+[server]
+port = $PORT
+bind = "localhost"
+
+[memory]
+# Bundled embedder ONLY — no Ollama, no cloud embedder.
+embedding_engine = "bundled"
+TOML
+echo "  - built $BIN; config written (embedding_engine=bundled)"
+
+# ── 2) Boot daemon (binds the bundled embedder sidecar) ──────────
+echo ""
+echo "2) Boot daemon (bundled embedder, no Ollama)"
+LOG="$(mktemp)"
+cleanup() {
+  [ -n "${SERVE_PID:-}" ] && kill "$SERVE_PID" 2>/dev/null
+  sleep 1
+  pkill -f "$INST/embedder/bin/llama-server" 2>/dev/null
+  rm -f "$LOG"; rm -rf "$INST_ROOT"
+}
+trap cleanup EXIT
+"$BIN" serve --config "$INST/roboticus.toml" > "$LOG" 2>&1 &
+SERVE_PID=$!
+
+wait_for() { # pattern timeout_s
+  local pat="$1" timeout="$2" t=0
+  while [ "$t" -lt "$timeout" ]; do
+    kill -0 "$SERVE_PID" 2>/dev/null || return 2
+    strip_ansi <"$LOG" | grep -qiE "$pat" && return 0
+    sleep 2; t=$((t+2))
+  done
+  return 1
+}
+echo "  - waiting for bundled embedder sidecar to validate…"
+if ! wait_for "bundled embedder sidecar validated" 240; then
+  echo "--- daemon log tail ---"; tail -30 "$LOG" 2>/dev/null
+  fail "bundled embedder sidecar never validated"
+fi
+echo "    embedder sidecar validated ✓"
+
+# ── 3) Run the soaks (probe the bundled sidecar on :$SIDECAR_PORT) ─
+echo ""
+echo "3) Running embedder-dependent soaks (-tags soak)"
 run_re="$(IFS='|'; echo "${SOAK_TESTS[*]}")"
 soak_log="$(mktemp)"
-trap 'rm -f "${soak_log}"' EXIT
-set +e
 go test -tags soak -count=1 -v -run "^(${run_re})$" ./internal/pipeline/ >"${soak_log}" 2>&1
 go_exit=$?
-set -e
 cat "${soak_log}"
 
-# ── Verify every target actually PASSED (a SKIP is a failure here) ─
+# ── 4) Verdict (a SKIP is a FAILURE here) ────────────────────────
 echo ""
-echo "3) Verdict"
+echo "4) Verdict"
 failed=0
 for tc in "${SOAK_TESTS[@]}"; do
   if grep -qE -- "--- FAIL: ${tc}\b" "${soak_log}"; then
@@ -78,11 +131,10 @@ for tc in "${SOAK_TESTS[@]}"; do
     failed=1
   fi
 done
+rm -f "${soak_log}"
 
 if [ "${failed}" -ne 0 ] || [ "${go_exit}" -ne 0 ]; then
-  echo ""
-  echo "EMBEDDER SOAK: FAIL (go_exit=${go_exit})"
-  exit 1
+  fail "go_exit=${go_exit}"
 fi
 echo ""
-echo "EMBEDDER SOAK: PASS — all ${#SOAK_TESTS[@]} soaks exercised the real embedder"
+echo "EMBEDDER SOAK: PASS — all ${#SOAK_TESTS[@]} soaks exercised the bundled embedder (no Ollama)"

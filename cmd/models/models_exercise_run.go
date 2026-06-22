@@ -14,7 +14,7 @@ import (
 	"roboticus/internal/hostresources"
 	"roboticus/internal/llm"
 	"roboticus/internal/modelbench"
-	"roboticus/internal/modelstate"
+	"roboticus/internal/modelsampler"
 	"strings"
 )
 
@@ -61,7 +61,7 @@ func startExerciseRun(ctx context.Context, store *db.Store, cfg core.Config, mod
 		GitRevision:       currentGitRevision(),
 		Notes:             notes,
 		StartResources:    snapshotPtr(hostresources.Sample(ctx)),
-		StartModelStates:  modelstate.SampleMany(ctx, &cfg, models),
+		StartModelStates:  modelsampler.SampleMany(ctx, &cfg, models),
 	}); err != nil {
 		return "", err
 	}
@@ -109,7 +109,7 @@ func completeExerciseRun(ctx context.Context, store *db.Store, cfg core.Config, 
 	if store == nil {
 		return fmt.Errorf("exercise store is required")
 	}
-	return db.CompleteBaselineRun(ctx, store, runID, status, notes, snapshotPtr(hostresources.Sample(ctx)), modelstate.SampleMany(ctx, &cfg, models))
+	return db.CompleteBaselineRun(ctx, store, runID, status, notes, snapshotPtr(hostresources.Sample(ctx)), modelsampler.SampleMany(ctx, &cfg, models))
 }
 
 func flushExerciseScorecard(ctx context.Context, store *db.Store) error {

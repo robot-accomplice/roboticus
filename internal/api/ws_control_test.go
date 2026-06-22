@@ -3,7 +3,9 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"roboticus/internal/core"
@@ -332,5 +334,74 @@ func TestWebSocketControl_ProviderKeySetDeleteUsesKeystore(t *testing.T) {
 	}
 	if _, err := ks.Get("venice_api_key"); err == nil {
 		t.Fatal("provider key still exists after delete")
+	}
+}
+
+// TestWebSocketControl_WalletKeyImport pins the security contract of the BYO
+// self-custody import: a valid key imports and the response carries ONLY the
+// derived address (never the key); a missing key and a locked keystore fail loud
+// without touching the key. The no-echo assertion guards against a future refactor
+// leaking the private key into the WS response.
+func TestWebSocketControl_WalletKeyImport(t *testing.T) {
+	tmp := t.TempDir()
+	ks, err := core.OpenKeystore(core.KeystoreConfig{
+		Path:       filepath.Join(tmp, "keystore.enc"),
+		Passphrase: "test-passphrase",
+	})
+	if err != nil {
+		t.Fatalf("open keystore: %v", err)
+	}
+	cfg := core.DefaultConfig()
+	cfg.Wallet.Path = filepath.Join(tmp, "wallet.key")
+
+	const privKey = "0x1111111111111111111111111111111111111111111111111111111111111111"
+	const keyBody = "1111111111111111111111111111111111111111111111111111111111111111"
+	payload, err := json.Marshal(ControlCommand{
+		Command: controlWalletKeyImport,
+		Patch:   map[string]any{"request_id": "r-wallet-import", "key": privKey},
+	})
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	msg := handleWebSocketControl(context.Background(), WSHandlerDeps{Keystore: ks, Config: &cfg}, payload)
+	if msg.Type != "wallet.key.updated" {
+		t.Fatalf("type = %q, data = %#v", msg.Type, msg.Data)
+	}
+	data, _ := msg.Data.(map[string]any)
+	if data == nil || data["status"] != "imported" || data["address"] == nil || data["address"] == "" {
+		t.Fatalf("expected imported status + address, got %#v", msg.Data)
+	}
+	// SECURITY: the private key must never appear in the serialized response.
+	raw, err := json.Marshal(msg)
+	if err != nil {
+		t.Fatalf("marshal response: %v", err)
+	}
+	if strings.Contains(string(raw), keyBody) {
+		t.Fatal("private key leaked into the wallet.key.import response")
+	}
+
+	// Missing key -> fail loud, no import.
+	noKey, _ := json.Marshal(ControlCommand{Command: controlWalletKeyImport, Patch: map[string]any{"request_id": "r2"}})
+	if m := handleWebSocketControl(context.Background(), WSHandlerDeps{Keystore: ks, Config: &cfg}, noKey); m.Type != "wallet.key.error" {
+		t.Fatalf("missing key: type = %q, want wallet.key.error", m.Type)
+	}
+
+	// Locked keystore -> fail loud (must never reach the import).
+	t.Setenv("ROBOTICUS_MASTER_KEY", "")
+	locked, err := core.OpenKeystore(core.KeystoreConfig{Path: filepath.Join(tmp, "locked.enc")})
+	if err != nil {
+		t.Fatalf("open locked keystore: %v", err)
+	}
+	if locked.IsUnlocked() {
+		t.Skip("keystore unexpectedly unlocked (ROBOTICUS_MASTER_KEY set in env)")
+	}
+	cfg2 := core.DefaultConfig()
+	cfg2.Wallet.Path = filepath.Join(tmp, "wallet2.key")
+	lockedPayload, _ := json.Marshal(ControlCommand{Command: controlWalletKeyImport, Patch: map[string]any{"request_id": "r3", "key": privKey}})
+	if m := handleWebSocketControl(context.Background(), WSHandlerDeps{Keystore: locked, Config: &cfg2}, lockedPayload); m.Type != "wallet.key.error" {
+		t.Fatalf("locked keystore: type = %q, want wallet.key.error", m.Type)
+	}
+	if _, statErr := os.Stat(cfg2.Wallet.Path); statErr == nil {
+		t.Fatal("locked keystore import wrote a wallet file — must not touch the key")
 	}
 }

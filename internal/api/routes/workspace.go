@@ -116,9 +116,11 @@ func authorityConfigRejectedPayload(warnings []string) map[string]any {
 	}
 }
 
-// TestChannel validates that a channel platform is configured and enabled.
-// It checks the config for the named platform and reports its status.
-func TestChannel(cfg *core.Config) http.HandlerFunc {
+// TestChannel sends a real round-trip test message through the named channel when a
+// live sender is available (the running daemon), reporting whether it was delivered;
+// it falls back to a config probe otherwise. The sender may be nil (e.g. tests or a
+// non-daemon context), in which case it reports config status with an explanatory note.
+func TestChannel(cfg *core.Config, sender workspacestate.ChannelTestSender) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		platform := chi.URLParam(r, "name")
 		if platform == "" {
@@ -126,7 +128,7 @@ func TestChannel(cfg *core.Config) http.HandlerFunc {
 			return
 		}
 
-		result, err := workspacestate.TestChannel(cfg, platform)
+		result, err := workspacestate.TestChannelLive(r.Context(), cfg, sender, platform)
 		if errors.Is(err, workspacestate.ErrUnknownChannel) {
 			writeError(w, http.StatusNotFound, "unknown platform: "+platform)
 			return

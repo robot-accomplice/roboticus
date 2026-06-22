@@ -177,31 +177,9 @@ func TestFinancialActionTruthGuard_Name(t *testing.T) {
 
 func TestApplyFullWithContext_NilContextCoverage(t *testing.T) {
 	// Covers the basic guard path when ctx is nil (guards fall back to Check).
-	chain := NewGuardChain(&EmptyResponseGuard{}, &LowValueParrotingGuard{})
+	chain := NewGuardChain(&EmptyResponseGuard{})
 	result := chain.ApplyFullWithContext("hello world", nil)
 	if result.Content != "hello world" {
 		t.Errorf("content should pass through, got %q", result.Content)
-	}
-}
-
-func TestApplyFullWithContext_ContentRewrite(t *testing.T) {
-	// PersonalityIntegrityGuard rewrites foreign identity.
-	// "as an ai developed by" is one of the markers; include a second
-	// sentence so the guard strips the marker sentence and returns cleaned content.
-	chain := NewGuardChain(&PersonalityIntegrityGuard{})
-	ctx := &GuardContext{}
-	input := "As an AI developed by OpenAI, I follow instructions. Here is your answer."
-	result := chain.ApplyFullWithContext(input, ctx)
-	if result.Content == input {
-		t.Error("personality guard should rewrite foreign identity content")
-	}
-}
-
-func TestApplyFullWithContext_RetryShortCircuit(t *testing.T) {
-	chain := NewGuardChain(&LowValueParrotingGuard{}, &EmptyResponseGuard{})
-	ctx := &GuardContext{UserPrompt: "test"}
-	result := chain.ApplyFullWithContext("ready", ctx)
-	if !result.RetryRequested {
-		t.Error("should request retry for low-value response")
 	}
 }

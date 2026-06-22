@@ -89,9 +89,9 @@ func renderExerciseReport(report llm.ExerciseReport, scorecard, previousScorecar
 		printPhaseLatencyScorecard(r.PhaseLatencies)
 
 		if baseline, ok := llm.LookupBaseline(r.Model); ok {
-			_ = printBenchmarkField(os.Stdout, "Baseline", fmt.Sprintf("Eff=%.2f Cost=%.2f Avail=%.2f Loc=%.1f Conf=%.1f Spd=%.2f",
+			_ = printBenchmarkField(os.Stdout, "Baseline", fmt.Sprintf("Eff=%.2f Cost=%.2f Avail=%.2f Loc=%.1f Conf=%.1f Spd=%.2f (%s)",
 				baseline.Efficacy, baseline.Cost, baseline.Availability,
-				baseline.Locality, baseline.Confidence, baseline.Speed))
+				baseline.Locality, baseline.Confidence, baseline.Speed, llm.BaselinePriorLabel))
 		}
 
 		if !r.Warmup.Skipped {

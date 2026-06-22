@@ -11,9 +11,11 @@ import (
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
+	"roboticus/internal/localruntimeview"
 	"roboticus/internal/mcp"
 	"roboticus/internal/pipeline"
 	"roboticus/internal/plugin"
+	"roboticus/internal/workspacestate"
 )
 
 // AppState holds all shared state for the API server.
@@ -40,6 +42,9 @@ type AppState struct {
 	InboundMessages          routesInboundMessageClaimer
 	ReloadSkills             func(context.Context) error
 	ApplyAgencyRuntimeConfig func(context.Context, core.AgencyConfig) (map[string]any, error)
+	ChannelTester            workspacestate.ChannelTestSender       // live channel "Test" round-trip sender; nil outside the daemon
+	LocalRuntimeStatus       func() *localruntimeview.SidecarStatus // live bundled-sidecar supervisor state; nil outside the daemon
+	LogBuf                   *LogRingBuffer                         // in-process structured-log ring buffer for the Observability log tail; nil outside the daemon
 }
 
 // SetEmbeddingTier stores the post-probe embedding tier for the status surfaces.

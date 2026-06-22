@@ -6,11 +6,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
 
+	"roboticus/internal/appstate"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/plugin"
@@ -153,6 +155,7 @@ func readPlugins(ctx context.Context, reg *plugin.Registry, cfg *core.Config) ([
 }
 
 func readApps() []map[string]any {
+	installed := installedAppNames()
 	apps := make([]map[string]any, 0, len(fallbackAppCatalog))
 	for _, a := range fallbackAppCatalog {
 		apps = append(apps, map[string]any{
@@ -167,9 +170,24 @@ func readApps() []map[string]any {
 			"skills_count":      a.SkillsCount,
 			"subagents_count":   a.SubagentsCount,
 			"source":            "catalog",
+			"installed":         installed[a.Name],
 		})
 	}
 	return apps
+}
+
+// installedAppNames returns the set of app names already installed as profiles,
+// from the apps registry, so the catalog can reflect installed state.
+func installedAppNames() map[string]bool {
+	out := map[string]bool{}
+	reg, err := appstate.ReadRegistry(filepath.Join(core.ConfigDir(), "profiles"))
+	if err != nil {
+		return out
+	}
+	for _, a := range reg {
+		out[a.Name] = true
+	}
+	return out
 }
 
 func fetchRemotePluginCatalog(ctx context.Context, catalogURL string, installedNames map[string]bool, plugins *[]map[string]any) map[string]any {

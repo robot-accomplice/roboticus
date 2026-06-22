@@ -9,6 +9,43 @@ import (
 	"testing"
 )
 
+// TestApplyConfigPatch_WalletSectionPersists proves the wallet section now persists
+// through config.patch. The dashboard previously stripped `wallet` from the patch
+// (treating it as immutable), so wallet edits silently vanished; the section is now
+// sent like any other and must round-trip to disk. The dashboard always sends the
+// full section, so this also confirms sibling fields survive the shallow merge.
+func TestApplyConfigPatch_WalletSectionPersists(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	writeDefaultConfigForServiceTest(t)
+
+	patch := map[string]any{
+		"wallet": map[string]any{
+			"chain_id":             uint64(1),
+			"rpc_url":              "https://eth.example/rpc",
+			"usdc_address":         "0xUSDC",
+			"balance_poll_seconds": 30,
+		},
+	}
+	path, err := ApplyConfigPatchWithOptions(context.Background(), nil, patch, ConfigPatchOptions{ConfirmUnsafe: true})
+	if err != nil {
+		t.Fatalf("apply wallet patch: %v", err)
+	}
+	loaded, err := LoadConfigFromFile(path)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if loaded.Wallet.ChainID != 1 {
+		t.Fatalf("chain_id = %d, want 1 (wallet edit did not persist)", loaded.Wallet.ChainID)
+	}
+	if loaded.Wallet.RPCURL != "https://eth.example/rpc" {
+		t.Fatalf("rpc_url = %q, want persisted value", loaded.Wallet.RPCURL)
+	}
+	if loaded.Wallet.USDCAddress != "0xUSDC" {
+		t.Fatalf("usdc_address = %q, want persisted", loaded.Wallet.USDCAddress)
+	}
+}
+
 func TestApplyConfigPatch_UnsafeFailOpenRequiresConfirmation(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("HOME", tmp)
@@ -87,7 +124,7 @@ func TestApplyConfigPatch_AgencyAuthorityMutationRequiresAuthoritySurface(t *tes
 			"cadence_minutes":         5,
 			"max_concurrent_tasks":    4,
 			"cloud_token_daily_limit": 10000,
-			"allowed_scopes":          []string{"scheduler", "tasks", "memory", "email"},
+			"allowed_scopes":          []string{"scheduler", "tasks", "memory"},
 			"allowed_action_classes":  []string{"observe", "summarize", "diagnose", "queue_scheduler_job"},
 			"notification_policy":     AgencyNotificationSilentAudit,
 		},
@@ -209,4 +246,33 @@ func writeDefaultConfigForServiceTest(t *testing.T) {
 
 func ptr[T any](v T) *T {
 	return &v
+}
+
+func TestSplitConfigArrayString(t *testing.T) {
+	cases := []struct {
+		name string
+		in   string
+		want []string
+	}{
+		{"trims and drops empties", "  a \n\n b \n", []string{"a", "b"}},
+		{"all whitespace yields empty slice", "  \n  \n", []string{}},
+		{"single entry", "only", []string{"only"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := splitConfigArrayString(tc.in)
+			// Must be non-nil so the dashboard receives [] not null.
+			if got == nil {
+				t.Fatalf("splitConfigArrayString(%q) = nil, want non-nil slice", tc.in)
+			}
+			if len(got) != len(tc.want) {
+				t.Fatalf("splitConfigArrayString(%q) = %v, want %v", tc.in, got, tc.want)
+			}
+			for i := range tc.want {
+				if got[i] != tc.want[i] {
+					t.Fatalf("splitConfigArrayString(%q)[%d] = %q, want %q", tc.in, i, got[i], tc.want[i])
+				}
+			}
+		})
+	}
 }

@@ -8,6 +8,7 @@ import (
 
 	"roboticus/internal/core"
 	"roboticus/internal/llm"
+	"roboticus/internal/session"
 )
 
 // defaultTokenBudget is the target context window size in tokens for compaction.
@@ -62,6 +63,7 @@ func (p *Pipeline) FinalizeStream(ctx context.Context, outcome *Outcome, assembl
 		p.bgWorker.Submit("streamIngestTurn", func(bgCtx context.Context) {
 			p.ingestor.IngestTurn(bgCtx, sess)
 		})
+		p.submitCompactionDigest("streamCompactionDigest", sess)
 	}
 
 	// Post-turn embedding ingest + context checkpoint (background).
@@ -112,12 +114,12 @@ func (p *Pipeline) finalizeStreamRejectEmpty(ctx context.Context, outcome *Outco
 		dr.SetSummaryField("session_id", session.ID)
 		dr.SetSummaryField("turn_id", turnID)
 		dr.SetSummaryField("channel", cfg.ChannelLabel)
-		dr.SetSummaryField("status", "degraded")
+		dr.SetSummaryField("status", diagStatusDegraded)
 		dr.SetSummaryField("primary_diagnosis", "empty_stream_finalization")
 		dr.SetSummaryField("diagnosis_confidence", 0.95)
 		dr.SetSummaryField("user_narrative", "The model stream ended without a usable answer, so the turn stopped before producing verified content.")
 		dr.SetSummaryField("operator_narrative", "Streaming finalization rejected empty assistant content after the model stream closed.")
-		dr.RecordEvent("turn_failed", "error",
+		dr.RecordEvent("turn_failed", diagStatusError,
 			"stream finalization rejected empty assistant content",
 			"The model stream ended without a usable answer.",
 			map[string]any{
@@ -128,7 +130,7 @@ func (p *Pipeline) finalizeStreamRejectEmpty(ctx context.Context, outcome *Outco
 		for _, rec := range TerminalFailureRecommendations(err, preSummary) {
 			dr.AddRecommendation(rec)
 		}
-		summary, events := dr.Finish("degraded")
+		summary, events := dr.Finish(diagStatusDegraded)
 		p.storeTurnDiagnostics(ctx, dr)
 		return NewTerminalFailure(err, summary, events)
 	}
@@ -165,12 +167,12 @@ func (p *Pipeline) finalizeStreamApplyGuards(ctx context.Context, outcome *Outco
 			dr.SetSummaryField("session_id", session.ID)
 			dr.SetSummaryField("turn_id", turnID)
 			dr.SetSummaryField("channel", cfg.ChannelLabel)
-			dr.SetSummaryField("status", "degraded")
+			dr.SetSummaryField("status", diagStatusDegraded)
 			dr.SetSummaryField("primary_diagnosis", "stream_guard_rejected")
 			dr.SetSummaryField("diagnosis_confidence", 0.92)
 			dr.SetSummaryField("user_narrative", "The streamed answer did not satisfy the required response contract, so the turn stopped before storing verified content.")
 			dr.SetSummaryField("operator_narrative", "Streaming finalization rejected assistant content through the central guard chain.")
-			dr.RecordEvent("turn_failed", "error",
+			dr.RecordEvent("turn_failed", diagStatusError,
 				"stream finalization rejected assistant content",
 				"The streamed answer did not satisfy the required response contract.",
 				map[string]any{
@@ -183,7 +185,7 @@ func (p *Pipeline) finalizeStreamApplyGuards(ctx context.Context, outcome *Outco
 			for _, rec := range TerminalFailureRecommendations(err, preSummary) {
 				dr.AddRecommendation(rec)
 			}
-			summary, events := dr.Finish("degraded")
+			summary, events := dr.Finish(diagStatusDegraded)
 			p.storeTurnDiagnostics(ctx, dr)
 			return "", NewTerminalFailure(err, summary, events), true
 		}
@@ -286,4 +288,21 @@ func (p *Pipeline) PrepareForInference(ctx context.Context, session *Session, me
 
 	// 2. Context snapshot for checkpoint persistence (handled by post-turn).
 	// The snapshot is persisted asynchronously in PostTurnIngest → maybeCheckpoint.
+}
+
+// submitCompactionDigest submits the runtime compaction digest producer to the
+// background worker when the configured ingestor also implements the optional
+// CompactionDigester capability. This runs the compaction engine off the
+// critical path (same worker pool as IngestTurn), producing + storing a digest
+// regardless of the soak-gated consumption flag. It is a no-op when the ingestor
+// does not satisfy the capability (e.g. a test fake), so the always-required
+// IngestTurn path is unaffected.
+func (p *Pipeline) submitCompactionDigest(taskName string, sess *session.Session) {
+	digester, ok := p.ingestor.(CompactionDigester)
+	if !ok {
+		return
+	}
+	p.bgWorker.Submit(taskName, func(bgCtx context.Context) {
+		digester.RunCompactionDigest(bgCtx, sess)
+	})
 }

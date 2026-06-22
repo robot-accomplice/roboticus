@@ -229,6 +229,91 @@ func TestExerciseScorecard_ExcludesLegacyBlankZeroFailures(t *testing.T) {
 	}
 }
 
+func TestExerciseScorecard_DoesNotBlendAcrossGitRevisions(t *testing.T) {
+	store := testTempStore(t)
+	ctx := context.Background()
+
+	// An OLD-binary run exercised CODING; a NEWER-binary run exercised TOOL_USE
+	// for the same model. Without a single-revision filter, the scorecard would
+	// compose a CODING row from revA with a TOOL_USE row from revB — a model
+	// profile that never existed on one code version.
+	if err := InsertBaselineRun(ctx, store, BaselineRunRow{
+		RunID: "run-old", Initiator: "test", Status: "completed",
+		ModelCount: 1, Models: []string{"model-a"}, Iterations: 1,
+		GitRevision: "revA", StartedAt: "2026-06-01T00:00:00Z",
+	}); err != nil {
+		t.Fatalf("InsertBaselineRun run-old: %v", err)
+	}
+	if err := InsertBaselineRun(ctx, store, BaselineRunRow{
+		RunID: "run-new", Initiator: "test", Status: "completed",
+		ModelCount: 1, Models: []string{"model-a"}, Iterations: 1,
+		GitRevision: "revB", StartedAt: "2026-06-15T00:00:00Z",
+	}); err != nil {
+		t.Fatalf("InsertBaselineRun run-new: %v", err)
+	}
+
+	rows := []ExerciseResultRow{
+		{ID: "row-old-coding", RunID: "run-old", Model: "model-a", IntentClass: "CODING", Complexity: "trivial", Prompt: "p", Content: "ok", Quality: 0.4, LatencyMs: 100, Passed: false},
+		{ID: "row-old-tooluse", RunID: "run-old", Model: "model-a", IntentClass: "TOOL_USE", Complexity: "trivial", Prompt: "p", Content: "ok", Quality: 0.3, LatencyMs: 100, Passed: false},
+		{ID: "row-new-tooluse", RunID: "run-new", Model: "model-a", IntentClass: "TOOL_USE", Complexity: "trivial", Prompt: "p", Content: "ok", Quality: 0.9, LatencyMs: 100, Passed: true},
+	}
+	for _, row := range rows {
+		if err := InsertExerciseResult(ctx, store, row); err != nil {
+			t.Fatalf("InsertExerciseResult %s: %v", row.ID, err)
+		}
+	}
+
+	entries := ExerciseScorecard(ctx, store)
+	byIntent := map[string]ExerciseScorecardEntry{}
+	for _, e := range entries {
+		byIntent[e.IntentClass] = e
+	}
+
+	// The most-recent revision present is revB. revB only exercised TOOL_USE, so
+	// the scorecard must surface ONLY the revB TOOL_USE row and must NOT carry
+	// the revA CODING row into the same composite.
+	if _, ok := byIntent["CODING"]; ok {
+		t.Fatalf("scorecard blended a CODING row from an older git revision: %#v", entries)
+	}
+	tu, ok := byIntent["TOOL_USE"]
+	if !ok {
+		t.Fatalf("scorecard dropped the latest-revision TOOL_USE row: %#v", entries)
+	}
+	if tu.AvgQuality != 0.9 {
+		t.Fatalf("TOOL_USE quality = %.2f, want latest-revision 0.90 (not blended with revA)", tu.AvgQuality)
+	}
+}
+
+func TestExerciseScorecard_NoGitRevisionRemainsUnfiltered(t *testing.T) {
+	store := testTempStore(t)
+	ctx := context.Background()
+
+	// Legacy runs predate git_revision capture (empty). The single-revision
+	// filter must be a no-op in that case so historical evidence is preserved.
+	for _, runID := range []string{"run-legacy-1", "run-legacy-2"} {
+		if err := InsertBaselineRun(ctx, store, BaselineRunRow{
+			RunID: runID, Initiator: "test", Status: "completed",
+			ModelCount: 1, Models: []string{"model-a"}, Iterations: 1,
+		}); err != nil {
+			t.Fatalf("InsertBaselineRun %s: %v", runID, err)
+		}
+	}
+	rows := []ExerciseResultRow{
+		{ID: "row-legacy-coding", RunID: "run-legacy-1", Model: "model-a", IntentClass: "CODING", Complexity: "trivial", Prompt: "p", Content: "ok", Quality: 0.5, LatencyMs: 100, Passed: true},
+		{ID: "row-legacy-tooluse", RunID: "run-legacy-2", Model: "model-a", IntentClass: "TOOL_USE", Complexity: "trivial", Prompt: "p", Content: "ok", Quality: 0.7, LatencyMs: 100, Passed: true},
+	}
+	for _, row := range rows {
+		if err := InsertExerciseResult(ctx, store, row); err != nil {
+			t.Fatalf("InsertExerciseResult %s: %v", row.ID, err)
+		}
+	}
+
+	entries := ExerciseScorecard(ctx, store)
+	if len(entries) != 2 {
+		t.Fatalf("legacy (no git_revision) scorecard entries = %d, want 2: %#v", len(entries), entries)
+	}
+}
+
 func TestExerciseEvidenceCountByModel_IgnoresAllZeroPlaceholders(t *testing.T) {
 	store := testTempStore(t)
 	ctx := context.Background()
@@ -274,5 +359,89 @@ func TestExerciseEvidenceCountByModel_IgnoresAllZeroPlaceholders(t *testing.T) {
 	}
 	if counts["model-evidence"] != 1 {
 		t.Fatalf("classified zero-quality evidence count = %d, want 1", counts["model-evidence"])
+	}
+}
+
+// TestExerciseScorecard_SingleModelExerciseDoesNotHideOthers is the regression for
+// the reported bug: exercising ONE model wiped all other benchmark results from the
+// comparison. Cause was a GLOBAL single-revision pin (the most-recent run's revision
+// for all models); a single-model exercise at a new revision orphaned every other
+// model. The per-model pin must keep each model at its own latest revision.
+func TestExerciseScorecard_SingleModelExerciseDoesNotHideOthers(t *testing.T) {
+	store := testTempStore(t)
+	ctx := context.Background()
+
+	// model-a benchmarked at an OLDER revision; model-b later exercised ALONE at a NEWER one.
+	if err := InsertBaselineRun(ctx, store, BaselineRunRow{
+		RunID: "run-a", Initiator: "test", Status: "completed",
+		ModelCount: 1, Models: []string{"model-a"}, Iterations: 1,
+		GitRevision: "revOLD", StartedAt: "2026-06-01T00:00:00Z",
+	}); err != nil {
+		t.Fatalf("InsertBaselineRun run-a: %v", err)
+	}
+	if err := InsertBaselineRun(ctx, store, BaselineRunRow{
+		RunID: "run-b", Initiator: "test", Status: "completed",
+		ModelCount: 1, Models: []string{"model-b"}, Iterations: 1,
+		GitRevision: "revNEW", StartedAt: "2026-06-20T00:00:00Z",
+	}); err != nil {
+		t.Fatalf("InsertBaselineRun run-b: %v", err)
+	}
+	for _, row := range []ExerciseResultRow{
+		{ID: "a-coding", RunID: "run-a", Model: "model-a", IntentClass: "CODING", Complexity: "trivial", Prompt: "p", Content: "ok", Quality: 0.5, LatencyMs: 100, Passed: true},
+		{ID: "b-coding", RunID: "run-b", Model: "model-b", IntentClass: "CODING", Complexity: "trivial", Prompt: "p", Content: "ok", Quality: 0.7, LatencyMs: 100, Passed: true},
+	} {
+		if err := InsertExerciseResult(ctx, store, row); err != nil {
+			t.Fatalf("InsertExerciseResult %s: %v", row.ID, err)
+		}
+	}
+
+	models := map[string]bool{}
+	for _, e := range ExerciseScorecard(ctx, store) {
+		models[e.Model] = true
+	}
+	if !models["model-a"] {
+		t.Fatalf("model-a (older revision) was hidden by exercising model-b at a newer revision")
+	}
+	if !models["model-b"] {
+		t.Fatalf("model-b missing from scorecard")
+	}
+}
+
+// TestExerciseScorecard_ExcludesAccessFailures pins the fix for the "unreachable
+// model reads as F 0%" wart: a model whose only evidence is access failures
+// (auth/credit/circuit — not quality verdicts) must be EXCLUDED from the scorecard
+// (shows "not measured"), while a real quality-assessed result is included.
+func TestExerciseScorecard_ExcludesAccessFailures(t *testing.T) {
+	store := testTempStore(t)
+	ctx := context.Background()
+	if err := InsertBaselineRun(ctx, store, BaselineRunRow{
+		RunID: "run-access", Initiator: "test", Status: "completed",
+		ModelCount: 2, Models: []string{"prov/unreachable", "prov/real"}, Iterations: 1,
+	}); err != nil {
+		t.Fatalf("InsertBaselineRun: %v", err)
+	}
+	mk := func(id, model, rc string, q float64, passed bool) {
+		t.Helper()
+		if err := InsertExerciseResult(ctx, store, ExerciseResultRow{
+			ID: id, RunID: "run-access", Model: model, IntentClass: "CODING",
+			Complexity: "simple", Prompt: "p", Quality: q, LatencyMs: 10,
+			ResultClass: rc, Passed: passed,
+		}); err != nil {
+			t.Fatalf("InsertExerciseResult %s: %v", id, err)
+		}
+	}
+	mk("a1", "prov/unreachable", "provider_authentication_failure", 0, false)
+	mk("a2", "prov/unreachable", "provider_credit_exhausted", 0, false)
+	mk("r1", "prov/real", "clean_pass", 0.9, true)
+
+	models := map[string]bool{}
+	for _, e := range ExerciseScorecard(ctx, store) {
+		models[e.Model] = true
+	}
+	if models["prov/unreachable"] {
+		t.Error("a model with only access failures (auth/credit) must be excluded, not graded F 0%")
+	}
+	if !models["prov/real"] {
+		t.Error("a quality-assessed model must be present in the scorecard")
 	}
 }

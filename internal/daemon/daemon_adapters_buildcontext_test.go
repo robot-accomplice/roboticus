@@ -24,7 +24,7 @@ func TestBuildAgentContext_Basic(t *testing.T) {
 	// No tools, no retriever — should not panic.
 	ctx := buildAgentContext(context.Background(), sess, nil, nil, nil, tools.DefaultToolSearchConfig(), agent.PromptConfig{
 		AgentName: "TestBot",
-	}, nil, nil)
+	}, nil, nil, false)
 	if ctx == nil {
 		t.Fatal("context builder should not be nil")
 	}
@@ -39,7 +39,7 @@ func TestBuildAgentContext_WithTools(t *testing.T) {
 
 	ctx := buildAgentContext(context.Background(), sess, nil, reg, nil, tools.DefaultToolSearchConfig(), agent.PromptConfig{
 		AgentName: "TestBot",
-	}, nil, nil)
+	}, nil, nil, false)
 	if ctx == nil {
 		t.Fatal("context builder should not be nil")
 	}
@@ -65,7 +65,7 @@ func TestBuildAgentContext_PromptToolRosterUsesSelectedDefs(t *testing.T) {
 			{"echo", "Echo a string back"},
 			{"search_memories", "Search long-term memory"},
 		},
-	}, nil, nil)
+	}, nil, nil, false)
 	req := ctx.BuildRequest(sess)
 	if len(req.Messages) == 0 || req.Messages[0].Role != "system" {
 		t.Fatalf("expected system prompt in first message")
@@ -98,7 +98,7 @@ func TestBuildAgentContext_AddsWebProofObligationsForRequiredWebRead(t *testing.
 
 	ctx := buildAgentContext(context.Background(), sess, nil, nil, nil, tools.DefaultToolSearchConfig(), agent.PromptConfig{
 		AgentName: "TestBot",
-	}, nil, nil)
+	}, nil, nil, false)
 	req := ctx.BuildRequest(sess)
 	if len(req.Messages) == 0 || req.Messages[0].Role != "system" {
 		t.Fatalf("expected system prompt in first message")
@@ -136,7 +136,7 @@ func TestBuildAgentContext_DoesNotAddWebProofObligationsForAvailableWebToolOnly(
 
 	ctx := buildAgentContext(context.Background(), sess, nil, nil, nil, tools.DefaultToolSearchConfig(), agent.PromptConfig{
 		AgentName: "TestBot",
-	}, nil, nil)
+	}, nil, nil, false)
 	req := ctx.BuildRequest(sess)
 	prompt := req.Messages[0].Content
 	if strings.Contains(prompt, "Live/current external-information turns") {
@@ -156,7 +156,7 @@ func TestBuildAgentContext_AddsMemoryActionProofObligations(t *testing.T) {
 
 	ctx := buildAgentContext(context.Background(), sess, nil, nil, nil, tools.DefaultToolSearchConfig(), agent.PromptConfig{
 		AgentName: "TestBot",
-	}, nil, nil)
+	}, nil, nil, false)
 	req := ctx.BuildRequest(sess)
 	prompt := req.Messages[0].Content
 	if !strings.Contains(prompt, "Memory-backed proactive-action turns") {
@@ -176,7 +176,7 @@ func TestBuildAgentContext_AddsLiteralPhraseProofObligations(t *testing.T) {
 
 	ctx := buildAgentContext(context.Background(), sess, nil, nil, nil, tools.DefaultToolSearchConfig(), agent.PromptConfig{
 		AgentName: "TestBot",
-	}, nil, nil)
+	}, nil, nil, false)
 	req := ctx.BuildRequest(sess)
 	if len(req.Messages) == 0 || req.Messages[0].Role != "system" {
 		t.Fatalf("expected system prompt in first message")
@@ -205,7 +205,7 @@ func TestBuildAgentContext_PromptToolRosterClearsWhenSelectedDefsEmpty(t *testin
 			{"echo", "Echo a string back"},
 			{"search_memories", "Search long-term memory"},
 		},
-	}, nil, nil)
+	}, nil, nil, false)
 	req := ctx.BuildRequest(sess)
 	if len(req.Messages) == 0 || req.Messages[0].Role != "system" {
 		t.Fatalf("expected system prompt in first message")
@@ -227,7 +227,7 @@ func TestBuildAgentContext_PropagatesTurnWeight(t *testing.T) {
 
 	ctx := buildAgentContext(context.Background(), sess, nil, nil, nil, tools.DefaultToolSearchConfig(), agent.PromptConfig{
 		AgentName: "TestBot",
-	}, nil, nil)
+	}, nil, nil, false)
 	req := ctx.BuildRequest(sess)
 	if req.TurnWeight != "light" {
 		t.Fatalf("TurnWeight = %q, want light", req.TurnWeight)
@@ -332,7 +332,7 @@ func TestBuildAgentContext_ReusesSelectedToolSurfaceAcrossLoopTurns(t *testing.T
 			{"echo", "Echo a string back"},
 			{"web_search", "Search the web"},
 		},
-	}, nil, nil)
+	}, nil, nil, false)
 
 	req1 := ctx.BuildRequest(sess)
 	if len(req1.Tools) != 1 || req1.Tools[0].Function.Name != "echo" {

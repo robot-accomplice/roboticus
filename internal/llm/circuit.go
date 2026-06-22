@@ -25,6 +25,10 @@ const (
 // provider is re-probed, not a per-process timer.
 const defaultCreditRecheckInterval = 1 * time.Hour
 
+// capacityPressureAllowRatio is the throttle denominator applied to a closed
+// breaker under capacity pressure: Allow permits 1 in every N requests.
+const capacityPressureAllowRatio = 4
+
 // CircuitBreakerConfig controls breaker behavior.
 type CircuitBreakerConfig struct {
 	Threshold      int           // failures in window before opening
@@ -112,7 +116,7 @@ func (cb *CircuitBreaker) Allow() bool {
 		// Capacity pressure: allow only 1 in 4 requests.
 		if cb.capacityPressure {
 			cb.pressureCounter++
-			return cb.pressureCounter%4 == 1
+			return cb.pressureCounter%capacityPressureAllowRatio == 1
 		}
 		return true
 	case CircuitOpen:

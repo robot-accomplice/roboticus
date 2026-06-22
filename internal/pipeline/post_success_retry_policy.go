@@ -102,7 +102,7 @@ func blockedOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (st
 	// did produce a confident answer; it was withheld because it asserted something the
 	// runtime could not verify. Only genuinely non-fail-closed violations (true panic)
 	// fall through to ("", false); all three terminal callers gate on this same set.
-	if guardExhaustionMustFailClosed(result.Violations) {
+	if guardExhaustionMustFailClosed(result.Violations) || retryReasonIsCapabilityOrAuthorityFalsehood(result) {
 		return contractBlockedHeldBackOutcome(), true
 	}
 	return "", false
