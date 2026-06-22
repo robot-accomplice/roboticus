@@ -5509,10 +5509,18 @@ SCENARIOS = [
 
 SCENARIO_INDEX = {scenario.name: scenario for scenario in SCENARIOS}
 
+# Scenarios that require a controlled environment the generic battery does not provide
+# (a seeded subagent roster for delegation; a live delivery channel for cron) and/or a
+# specific authority level. The default battery runs in fresh mode (no roster, no channel),
+# so these would fail there for environmental reasons. They are validated by dedicated runs:
+# SOAK_SERVER_MODE=clone with SOAK_API_AUTHORITY across the operator/peer ladder. They remain
+# explicitly selectable via SOAK_SCENARIOS; they are only skipped from the unfiltered default.
+TARGETED_ONLY_SCENARIOS = {"delegation_execution", "scheduling_execution"}
+
 
 def selected_scenarios() -> List[Scenario]:
     if not SCENARIO_FILTER:
-        return list(SCENARIOS)
+        return [s for s in SCENARIOS if s.name not in TARGETED_ONLY_SCENARIOS]
     unknown = [name for name in SCENARIO_FILTER if name not in SCENARIO_INDEX]
     if unknown:
         raise RuntimeError(
