@@ -133,3 +133,48 @@ func SelectChatModel(totalRAMBytes uint64) ChatModel {
 	}
 	return choice
 }
+
+// SelectChatModelWeighted recommends a curated chat tier for the given hardware, honoring
+// the operator's metascore weights — that is the point of the weighting. Among the tiers
+// that fit RAM it scores each by the real routing metascore using size-based priors: a
+// larger tier means higher quality (efficacy) but slower (lower speed) and costlier
+// compute. So the pick reflects the operator's quality-vs-efficiency weighting, not just
+// "the biggest that fits". With the default (quality-weighted) profile this still selects
+// the largest fitting tier; weighting speed/cost up shifts it toward a smaller one.
+// Availability/locality/confidence are equal across local tiers and never differentiate the
+// pick. Falls back to the hardware-max when there is no weighting signal or only one fits.
+func SelectChatModelWeighted(totalRAMBytes uint64, weights RoutingWeights) ChatModel {
+	var fitting []ChatModel
+	for _, m := range chatModelCatalog {
+		if totalRAMBytes >= m.MinRAMBytes {
+			fitting = append(fitting, m)
+		}
+	}
+	if len(fitting) == 0 {
+		return chatModelCatalog[0]
+	}
+	// catalog is size-ascending, so the last fitting tier is the largest that fits.
+	if len(fitting) == 1 || weights == (RoutingWeights{}) {
+		return fitting[len(fitting)-1]
+	}
+	minSize, maxSize := fitting[0].GGUF.Size, fitting[len(fitting)-1].GGUF.Size
+	best, bestScore := fitting[len(fitting)-1], -1.0
+	for _, m := range fitting {
+		var sizeNorm float64
+		if maxSize > minSize {
+			sizeNorm = float64(m.GGUF.Size-minSize) / float64(maxSize-minSize)
+		}
+		p := ModelProfile{
+			Quality:      sizeNorm,     // efficacy scales with size
+			Speed:        1 - sizeNorm, // smaller models are faster
+			Cost:         sizeNorm,     // larger models cost more compute; metascore uses (1-Cost)
+			Availability: 1,
+			Locality:     1,
+			Confidence:   1,
+		}
+		if sc := p.MetascoreWith(weights); sc >= bestScore { // ties favor the larger (later) tier
+			bestScore, best = sc, m
+		}
+	}
+	return best
+}

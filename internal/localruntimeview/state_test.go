@@ -9,7 +9,7 @@ import (
 )
 
 func TestReadLocalRuntime_NilConfig(t *testing.T) {
-	out := ReadLocalRuntime(context.Background(), nil, nil)
+	out := ReadLocalRuntime(context.Background(), nil, nil, llm.RoutingWeights{})
 	if out["error"] == nil {
 		t.Fatal("nil config should report an error")
 	}
@@ -20,7 +20,7 @@ func TestReadLocalRuntime_NilConfig(t *testing.T) {
 
 func TestReadLocalRuntime_CatalogAndRecommendation(t *testing.T) {
 	cfg := &core.Config{}
-	out := ReadLocalRuntime(context.Background(), cfg, nil)
+	out := ReadLocalRuntime(context.Background(), cfg, nil, llm.RoutingWeights{})
 
 	tiers, ok := out["tiers"].([]map[string]any)
 	if !ok {
@@ -81,7 +81,7 @@ func TestReadLocalRuntime_PinnedCurrentAndSidecar(t *testing.T) {
 			Size:     floor.GGUF.Size,
 		},
 	}
-	out := ReadLocalRuntime(context.Background(), cfg, &SidecarStatus{Chat: "healthy", Embedder: "healthy"})
+	out := ReadLocalRuntime(context.Background(), cfg, &SidecarStatus{Chat: "healthy", Embedder: "healthy"}, llm.RoutingWeights{})
 
 	host := out["chat_host"].(map[string]any)
 	if !host["enabled"].(bool) {
@@ -134,7 +134,7 @@ func TestReadLocalRuntime_EnabledStartingIsNotServing(t *testing.T) {
 			SHA256: floor.GGUF.SHA256, Size: floor.GGUF.Size,
 		},
 	}
-	out := ReadLocalRuntime(context.Background(), cfg, &SidecarStatus{Chat: "starting", Embedder: "healthy"})
+	out := ReadLocalRuntime(context.Background(), cfg, &SidecarStatus{Chat: "starting", Embedder: "healthy"}, llm.RoutingWeights{})
 
 	if !out["chat_host"].(map[string]any)["enabled"].(bool) {
 		t.Error("chat_host.enabled should be true")
@@ -172,7 +172,7 @@ func TestReadLocalRuntime_DisabledHostDropsCurrentBadge(t *testing.T) {
 			Size:     floor.GGUF.Size,
 		},
 	}
-	out := ReadLocalRuntime(context.Background(), cfg, nil)
+	out := ReadLocalRuntime(context.Background(), cfg, nil, llm.RoutingWeights{})
 
 	chatHost := out["chat_host"].(map[string]any)
 	if chatHost["enabled"].(bool) {

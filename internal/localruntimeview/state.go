@@ -34,15 +34,18 @@ type SidecarStatus struct {
 }
 
 // ReadLocalRuntime assembles the Local runtime snapshot from config + the curated
-// catalog + detected host resources. sidecar may be nil (live state omitted).
-func ReadLocalRuntime(ctx context.Context, cfg *core.Config, sidecar *SidecarStatus) map[string]any {
+// catalog + detected host resources. sidecar may be nil (live state omitted). weights are
+// the operator's metascore routing weights: the hardware recommendation honors them (a
+// quality-weighted profile favors a larger tier, a speed/cost-weighted one a smaller),
+// rather than blindly suggesting the biggest model that fits.
+func ReadLocalRuntime(ctx context.Context, cfg *core.Config, sidecar *SidecarStatus, weights llm.RoutingWeights) map[string]any {
 	if cfg == nil {
 		return map[string]any{"error": "config unavailable", "tiers": []any{}}
 	}
 
 	snap := hostresources.Sample(ctx)
 	ram := snap.MemoryTotalBytes
-	recommended := llm.SelectChatModel(ram)
+	recommended := llm.SelectChatModelWeighted(ram, weights)
 	host := cfg.Models.LocalChatHost
 	// A tier is actually USABLE only when the host is enabled AND its sidecar process is
 	// serving (healthy) right now — not merely configured. chatHealthy is the live signal;

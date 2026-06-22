@@ -9,6 +9,7 @@ import (
 	"roboticus/internal/breakerview"
 	"roboticus/internal/comparisonview"
 	"roboticus/internal/core"
+	"roboticus/internal/llm"
 	"roboticus/internal/localruntimeview"
 	"roboticus/internal/mcpstate"
 	"roboticus/internal/mediadevices"
@@ -47,7 +48,15 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 		if fresh, err := core.LoadConfigFromFile(core.ConfigFilePath()); err == nil {
 			cfg = &fresh
 		}
-		snap := localruntimeview.ReadLocalRuntime(context.Background(), cfg, sidecar)
+		// The hardware recommendation honors the operator's metascore weights (quality vs
+		// speed/cost), not just "biggest that fits". Default weights -> largest fitting tier.
+		weights := llm.DefaultRoutingWeights()
+		if state.LLM != nil {
+			if r := state.LLM.Router(); r != nil {
+				weights = r.GetRoutingWeights()
+			}
+		}
+		snap := localruntimeview.ReadLocalRuntime(context.Background(), cfg, sidecar, weights)
 		// Live download state ({repo, file, pct, status, started_at, error}) so the Models
 		// page shows the progress bar + elapsed time / failure.
 		if dl := chatDownloads.snapshot(); dl != nil {
