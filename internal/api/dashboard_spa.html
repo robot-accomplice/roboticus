@@ -6676,20 +6676,15 @@
         var liveChip = App._logsSnapshot
           ? '<span style="display:inline-flex;align-items:center;gap:7px;font-family:var(--font-headline);font-size:0.56rem;letter-spacing:0.1em;color:var(--muted)"><span class="status-dot live"></span>LIVE</span>'
           : '<span style="display:inline-flex;align-items:center;gap:7px;font-family:var(--font-headline);font-size:0.56rem;letter-spacing:0.1em;color:var(--muted)"><span class="status-dot neutral"></span>CONNECTING</span>';
-        var logRows = logEntries.map(function(le) {
-          var lvl = String(le.level || '').toLowerCase();
-          var lc = (lvl === 'error' || lvl === 'fatal' || lvl === 'panic') ? 'var(--error)' : (lvl === 'warn' || lvl === 'warning') ? 'var(--warning)' : (lvl === 'debug' || lvl === 'trace') ? 'var(--outline)' : 'var(--text)';
-          return '<div style="display:flex;gap:0.6rem;padding:0.2rem 0;border-bottom:1px solid var(--border-ghost);font-family:var(--font-mono);font-size:0.68rem;line-height:1.45">'
-            + '<span style="color:var(--outline);flex-shrink:0">' + esc(formatTime(le.timestamp)) + '</span>'
-            + '<span style="color:' + lc + ';flex-shrink:0;text-transform:uppercase;font-size:0.6rem;width:42px">' + esc(String(le.level || '')) + '</span>'
-            + '<span style="color:var(--text);min-width:0;word-break:break-word">' + esc(String(le.message || '')) + '</span>'
-            + '</div>';
-        }).join('');
+        var logRows = buildLogRowsHTML(logEntries);
         var logPane = '<div class="card" style="display:flex;flex-direction:column">'
           + '<div style="display:flex;align-items:center;justify-content:space-between"><div class="card-title" style="margin-bottom:0">Log tail</div>' + liveChip + '</div>'
           + '<div id="log-tail-scroll" style="margin-top:0.7rem;max-height:calc(100vh - 280px);min-height:320px;overflow-y:auto">' + (logRows || emptyState('No log entries captured yet.')) + '</div>'
           + '</div>';
 
+        // After the tab paints, pin the log tail to the newest line (a tail opens at the
+        // bottom). Live updates thereafter are handled incrementally by logs.snapshot.
+        setTimeout(function() { var el = document.getElementById('log-tail-scroll'); if (el) el.scrollTop = el.scrollHeight; }, 0);
         return tabBar + '<div style="max-width:1120px;display:grid;grid-template-columns:1fr 1fr;gap:1rem;align-items:start">' + errorPane + logPane + '</div>';
       });
     },
@@ -11013,6 +11008,21 @@
     }
   }, true);
 
+  // buildLogRowsHTML renders the log-tail rows from entries; shared by the full
+  // Errors & Logs render and the live logs.snapshot tail so the two stay identical
+  // and the tail can update in place without re-rendering the page.
+  function buildLogRowsHTML(entries) {
+    return (entries || []).map(function(le) {
+      var lvl = String(le.level || '').toLowerCase();
+      var lc = (lvl === 'error' || lvl === 'fatal' || lvl === 'panic') ? 'var(--error)' : (lvl === 'warn' || lvl === 'warning') ? 'var(--warning)' : (lvl === 'debug' || lvl === 'trace') ? 'var(--outline)' : 'var(--text)';
+      return '<div style="display:flex;gap:0.6rem;padding:0.2rem 0;border-bottom:1px solid var(--border-ghost);font-family:var(--font-mono);font-size:0.68rem;line-height:1.45">'
+        + '<span style="color:var(--outline);flex-shrink:0">' + esc(formatTime(le.timestamp)) + '</span>'
+        + '<span style="color:' + lc + ';flex-shrink:0;text-transform:uppercase;font-size:0.6rem;width:42px">' + esc(String(le.level || '')) + '</span>'
+        + '<span style="color:var(--text);min-width:0;word-break:break-word">' + esc(String(le.message || '')) + '</span>'
+        + '</div>';
+    }).join('');
+  }
+
   // Pages with sub-tabs encode the active tab in the hash as #page/tab, so a refresh
   // (or a shared link) restores the tab instead of resetting to the page default.
   var pageTabKey = { sessions: '_sessionsTab', agents: '_agentsTab', skills: '_skillsTab', metrics: '_metricsTab', models: '_modelsTab', settings: '_settingsMode' };
@@ -15112,11 +15122,16 @@
       if (App.page === 'models') App.navigate('models');
     },
     'logs.snapshot': function(data) {
-      var _sc = document.getElementById('log-tail-scroll');
-      var _atBottom = !_sc || (_sc.scrollHeight - _sc.scrollTop - _sc.clientHeight < 48);
       App._logsSnapshot = data || { entries: [] };
-      if (App.page === 'metrics' && (App._metricsTab || 'traces') === 'flight') App.navigate('metrics');
-      if (_atBottom) { var _el = document.getElementById('log-tail-scroll'); if (_el) _el.scrollTop = _el.scrollHeight; }
+      if (App.page !== 'metrics' || (App._metricsTab || 'traces') !== 'flight') return;
+      var sc = document.getElementById('log-tail-scroll');
+      if (!sc) { App.navigate('metrics'); return; } // first paint of the tab — build it once
+      // Live tail: rebuild ONLY the log rows (no full-page re-render) and stick to the
+      // newest line when the viewer is at the bottom; leave them be if scrolled up to read.
+      var atBottom = (sc.scrollHeight - sc.scrollTop - sc.clientHeight) < 60;
+      var entries = App._logsSnapshot.entries || [];
+      sc.innerHTML = entries.length ? buildLogRowsHTML(entries) : emptyState('No log entries captured yet.');
+      if (atBottom) sc.scrollTop = sc.scrollHeight;
     },
     'comparison.snapshot': function(data) {
       App._comparisonSnapshot = data || { models: [], intents: [], measured_only: true };
