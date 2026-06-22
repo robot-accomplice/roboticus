@@ -164,6 +164,13 @@ func (d *Daemon) runChatSidecar(ctx context.Context, binPath string, spec llm.GG
 			OnUnavailable: func() {
 				log.Warn().Msg("bundled chat host unavailable; local chat route is down until it recovers")
 			},
+			OnStartError: func(diagnostic string) {
+				// The model never reached healthy (failed to load / crashed on start).
+				// Surface llama-server's own output so "stuck at starting" is diagnosable
+				// instead of opaque — e.g. unsupported arch, bad GGUF, OOM.
+				log.Error().Str("model", spec.File).Str("llama_server", diagnostic).
+					Msg("bundled chat host failed to start; the model did not become healthy")
+			},
 		},
 	)
 	d.chatSidecar.Store(sup)

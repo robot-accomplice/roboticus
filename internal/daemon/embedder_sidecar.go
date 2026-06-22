@@ -111,6 +111,12 @@ func (d *Daemon) runEmbedderSidecar(ctx context.Context, binPath string) {
 				}
 				log.Warn().Str("fell_back_to", tier.Mode).Msg("bundled embedder sidecar unavailable; rebound embedder")
 			},
+			OnStartError: func(diagnostic string) {
+				// Surface llama-server output when the embedder never reaches healthy, so a
+				// crash-on-load is diagnosable rather than a silent fall-back-to-n-gram.
+				log.Error().Str("llama_server", diagnostic).
+					Msg("bundled embedder sidecar failed to start; staying on the fallback embedder")
+			},
 		},
 	)
 	d.embedderSidecar.Store(sup)
