@@ -11830,7 +11830,9 @@
         }
         try {
           if (sendBtn) sendBtn.textContent = 'Thinking\u2026';
-          ensureAssistantPendingBubble();
+          // Keep the animated thinking indicator (bouncing brain + three dots) visible during
+          // the wait; the assistant answer bubble is created only when the response arrives,
+          // so the animation isn't instantly replaced by a static badge.
           var response = await App._wsControlRequest('agent.message.send', {
             content: msg,
             session_id: App._activeSession.id,
@@ -11847,6 +11849,7 @@
           if (streamModel) finalMeta += '<span class="badge muted" style="font-size:0.5625rem;margin-right:0.375rem">' + esc(streamModel) + '</span>';
           if (response.tokens_in || response.tokens_out) finalMeta += '<span class="badge muted" style="font-size:0.5rem;margin-right:0.375rem">' + (response.tokens_in||0) + '/' + (response.tokens_out||0) + ' tokens</span>';
           var assistantLabelFinal = sessionAssistantLabel(App._activeSession, 'assistant');
+          ensureAssistantPendingBubble(); // response arrived: remove the thinking animation + create the answer bubble
           if (asstBubble) {
             setHtml(asstBubble, '<div class="message-role">' + esc(assistantLabelFinal) + (finalMeta ? ' ' + finalMeta : '') + '</div><div>' + renderSafeMarkdown(accumulated) + '</div>');
           }
