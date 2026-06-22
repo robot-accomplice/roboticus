@@ -153,6 +153,31 @@ into `develop`** (step 1 below), so they are part of the tree that `develop` CI
 validates. Adding any of them after `develop` CI (for example at tag time on
 `main`) changes the tree, so reuse correctly misses and the full race re-runs.
 
+### Workflow gate pre-flight (run before step 1)
+
+`release.yml` enforces content gates that otherwise surface only as mid-ceremony CI
+failures. Run these on the release branch BEFORE opening the step-1 PR (`V` = version,
+no leading `v`):
+
+```sh
+V=1.3.0
+grep -Fq "## [$V]" CHANGELOG.md || echo "FAIL: no dated ## [$V] CHANGELOG section"
+test -f "docs/releases/v$V-release-notes.md" || echo "FAIL: missing release notes"
+gofmt -l . ; go vet ./... ; golangci-lint run ./... ; go test ./...
+```
+
+- The `CHANGELOG.md` entry must be a **dated `## [X.Y.Z]` section** finalized out of
+  `[Unreleased]` — `release.yml` does `grep -Fq "## [VERSION]"` and hard-fails on a bare
+  `[Unreleased]` — and it must include the headline features (`### Added`), not just the
+  cycle's fixes.
+- The GitHub Release **body is generated from `git log`** (commits since the previous tag),
+  not from `CHANGELOG.md` or the release notes. Human/marketing copy belongs on the social
+  channels, not the Release object.
+- **Cross-platform test traps** (the 3-OS `Test` job is required): a test that sets `HOME`
+  must also set `USERPROFILE` (Windows `os.UserHomeDir()` ignores `$HOME`); a filesystem path
+  written into TOML must be a single-quoted literal or use forward slashes (`C:\U...` parses
+  as an invalid escape sequence).
+
 ## Required Order
 
 Always use this order:
