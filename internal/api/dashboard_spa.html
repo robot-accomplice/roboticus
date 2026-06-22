@@ -6748,21 +6748,27 @@
           return tabBar + '<div style="max-width:1120px">' + emptyState('No delegations recorded yet. When the orchestrator hands a task to a delegate agent, the outcome (completed / failed), per-agent success rate, and the chain appear here.') + '</div>';
         }
 
-        // Outcome bar. The backend records only success (bool); there is no
-        // "escalated" classification, so the bar is honestly two-segment
-        // (Completed / Failed) rather than inventing a third category.
-        var successful = stats.successful != null ? Number(stats.successful) : outcomes.filter(function(o) { return o.success; }).length;
-        var failed = Math.max(0, totalDels - successful);
-        var sucPct = totalDels ? Math.round(successful / totalDels * 100) : 0;
-        var failPct = totalDels ? 100 - sucPct : 0;
-        var outcomeBar = '<div class="card" style="margin-bottom:1rem"><div class="card-title" style="display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap"><span>Delegation outcomes</span><span style="font-family:var(--font-mono);font-size:0.7rem;color:var(--outline);font-weight:400">' + totalDels + ' delegated</span></div>'
+        // Outcome bar from each row's real status: completed / failed / pending (planned or
+        // in-flight). Pending is its own segment so a planned or running delegation is never
+        // mislabeled as failed.
+        function dStatus(o) { return String(o.pattern || (o.success ? 'completed' : '')).toLowerCase(); }
+        var completed = outcomes.filter(function(o) { return o.success || dStatus(o) === 'completed'; }).length;
+        var failed = outcomes.filter(function(o) { return dStatus(o) === 'failed'; }).length;
+        var pending = Math.max(0, outcomes.length - completed - failed);
+        var barTotal = outcomes.length || 1;
+        var sucPct = Math.round(completed / barTotal * 100);
+        var failPct = Math.round(failed / barTotal * 100);
+        var pendPct = Math.max(0, 100 - sucPct - failPct);
+        var outcomeBar = '<div class="card" style="margin-bottom:1rem"><div class="card-title" style="display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap"><span>Delegation outcomes</span><span style="font-family:var(--font-mono);font-size:0.7rem;color:var(--outline);font-weight:400">' + outcomes.length + ' delegated</span></div>'
           + '<div style="display:flex;height:14px;border-radius:4px;overflow:hidden;margin-top:0.75rem;background:var(--surface-4)">'
-          + (successful ? '<div style="height:14px;width:' + sucPct + '%;background:var(--success)"></div>' : '')
+          + (completed ? '<div style="height:14px;width:' + sucPct + '%;background:var(--success)"></div>' : '')
           + (failed ? '<div style="height:14px;width:' + failPct + '%;background:var(--error)"></div>' : '')
+          + (pending ? '<div style="height:14px;width:' + pendPct + '%;background:var(--warning)"></div>' : '')
           + '</div>'
           + '<div style="display:flex;gap:22px;margin-top:0.85rem;flex-wrap:wrap">'
-          + '<div style="display:flex;align-items:center;gap:8px"><span class="status-dot success"></span><span style="font-size:0.78rem;color:var(--text)">Completed</span><span style="font-family:var(--font-mono);font-size:0.74rem;color:var(--muted)">' + successful + ' · ' + sucPct + '%</span></div>'
+          + '<div style="display:flex;align-items:center;gap:8px"><span class="status-dot success"></span><span style="font-size:0.78rem;color:var(--text)">Completed</span><span style="font-family:var(--font-mono);font-size:0.74rem;color:var(--muted)">' + completed + ' · ' + sucPct + '%</span></div>'
           + '<div style="display:flex;align-items:center;gap:8px"><span class="status-dot error"></span><span style="font-size:0.78rem;color:var(--text)">Failed</span><span style="font-family:var(--font-mono);font-size:0.74rem;color:var(--muted)">' + failed + ' · ' + failPct + '%</span></div>'
+          + (pending ? '<div style="display:flex;align-items:center;gap:8px"><span class="status-dot" style="background:var(--warning)"></span><span style="font-size:0.78rem;color:var(--text)">Pending</span><span style="font-family:var(--font-mono);font-size:0.74rem;color:var(--muted)">' + pending + ' · ' + pendPct + '%</span></div>' : '')
           + '</div></div>';
 
         // By delegate agent: success bars aggregated from assigned_agents_json.
@@ -6797,7 +6803,12 @@
           try { ags = JSON.parse(o.assigned_agents_json || '[]'); } catch (e) { ags = (o.assigned_agents_json ? [o.assigned_agents_json] : []); }
           var chain = ags.length ? ags.join(' → ') : '—';
           var q = (o.quality_score != null) ? Number(o.quality_score).toFixed(2) : '';
-          var badge = statusBadgeHTML(o.success ? 'success' : 'error', o.success ? 'Completed' : 'Failed');
+          var rowSt = dStatus(o);
+          var badge = (rowSt === 'completed' || o.success) ? statusBadgeHTML('success', 'Completed')
+            : rowSt === 'failed' ? statusBadgeHTML('error', 'Failed')
+            : rowSt === 'planned' ? statusBadgeHTML('neutral', 'Planned')
+            : (rowSt === 'running' || rowSt === 'in_progress') ? statusBadgeHTML('warning', 'Running')
+            : statusBadgeHTML('neutral', o.pattern || '—');
           return '<tr>'
             + '<td style="white-space:nowrap;color:var(--outline);font-family:var(--font-mono)">' + esc(formatRelative(o.created_at)) + '</td>'
             + '<td class="dt-mono" style="font-size:0.72rem">' + esc(truncate(chain, 36)) + '</td>'

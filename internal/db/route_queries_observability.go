@@ -288,49 +288,45 @@ func (rq *RouteQueries) CountPipelineTraces(ctx context.Context) (int64, error) 
 	return count, err
 }
 
-// ListDelegationOutcomesDetailed returns delegation outcomes with subtask_count.
+// ListDelegationOutcomesDetailed returns subagent delegation outcomes for the
+// Observability → Delegation view. It reads agent_delegation_outcomes — the table the
+// orchestration path actually writes (parent_task_id, subagent_id, status, result_summary,
+// duration) — NOT the legacy pipeline delegation_outcomes (migration 015), which the
+// orchestrator never populated, so this view sat empty while real delegations accrued in
+// the 025-era table. Columns are aliased to the snapshot shape the consumer already scans:
+// the subagent is the single assigned agent (json_array), success means status='completed',
+// and pattern carries the raw status so the UI can tell planned/running from completed/failed.
 func (rq *RouteQueries) ListDelegationOutcomesDetailed(ctx context.Context, limit int) (*sql.Rows, error) {
-	cols, err := rq.tableColumns(ctx, "delegation_outcomes")
-	if err != nil {
-		return nil, err
-	}
-	subtaskExpr := optionalColumnExpr(cols, "subtask_count", "0")
-	durationExpr := optionalColumnExpr(cols, "duration_ms", "0")
-	qualityExpr := optionalColumnExpr(cols, "quality_score", "NULL")
 	return rq.q.QueryContext(ctx,
-		fmt.Sprintf(`SELECT id, turn_id, session_id, task_description, %s,
-		        pattern, assigned_agents_json, %s, success, %s, created_at
-		 FROM delegation_outcomes ORDER BY created_at DESC LIMIT ?`,
-			subtaskExpr, durationExpr, qualityExpr), limit)
+		`SELECT id,
+		        COALESCE(parent_task_id, '')                                       AS turn_id,
+		        ''                                                                  AS session_id,
+		        COALESCE(NULLIF(result_summary, ''), NULLIF(error_message, ''), status) AS task_description,
+		        1                                                                   AS subtask_count,
+		        status                                                              AS pattern,
+		        json_array(subagent_id)                                             AS assigned_agents_json,
+		        COALESCE(duration_ms, 0)                                            AS duration_ms,
+		        CASE WHEN status = 'completed' THEN 1 ELSE 0 END                    AS success,
+		        NULL                                                                AS quality_score,
+		        created_at
+		 FROM agent_delegation_outcomes ORDER BY created_at DESC LIMIT ?`, limit)
 }
 
-// DelegationTotals returns aggregate delegation stats.
+// DelegationTotals returns aggregate delegation stats from agent_delegation_outcomes
+// (successful = status 'completed').
 func (rq *RouteQueries) DelegationTotals(ctx context.Context) (total, successful int64, avgDuration float64, err error) {
-	cols, colErr := rq.tableColumns(ctx, "delegation_outcomes")
-	if colErr != nil {
-		err = colErr
-		return
-	}
-	durationExpr := optionalColumnExpr(cols, "duration_ms", "0")
 	err = rq.q.QueryRowContext(ctx,
-		fmt.Sprintf(`SELECT COUNT(*), COALESCE(SUM(success), 0), COALESCE(AVG(%s), 0)
-		 FROM delegation_outcomes`, durationExpr)).Scan(&total, &successful, &avgDuration)
+		`SELECT COUNT(*),
+		        COALESCE(SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END), 0),
+		        COALESCE(AVG(COALESCE(duration_ms, 0)), 0)
+		 FROM agent_delegation_outcomes`).Scan(&total, &successful, &avgDuration)
 	return
 }
 
-// DelegationAvgQuality returns average quality score from delegation outcomes.
+// DelegationAvgQuality has no source: agent_delegation_outcomes records a status outcome,
+// not a graded quality score, so there is no average to report (0, honestly, not invented).
 func (rq *RouteQueries) DelegationAvgQuality(ctx context.Context) (float64, error) {
-	cols, err := rq.tableColumns(ctx, "delegation_outcomes")
-	if err != nil {
-		return 0, err
-	}
-	if !cols["quality_score"] {
-		return 0, nil
-	}
-	var avg float64
-	err = rq.q.QueryRowContext(ctx,
-		`SELECT COALESCE(AVG(quality_score), 0) FROM delegation_outcomes WHERE quality_score IS NOT NULL`).Scan(&avg)
-	return avg, err
+	return 0, nil
 }
 
 // AgentDelegationStats holds per-agent delegation success rates.
@@ -342,24 +338,18 @@ type AgentDelegationStats struct {
 	AvgDuration float64
 }
 
-// PerAgentDelegationStats unpacks assigned_agents_json with json_each()
-// to compute per-agent success rates from delegation_outcomes.
+// PerAgentDelegationStats computes per-subagent success rates from
+// agent_delegation_outcomes (one row per delegation; success = status 'completed').
 func (rq *RouteQueries) PerAgentDelegationStats(ctx context.Context) ([]AgentDelegationStats, error) {
-	cols, err := rq.tableColumns(ctx, "delegation_outcomes")
-	if err != nil {
-		return nil, err
-	}
-	durationExpr := optionalColumnExpr(cols, "duration_ms", "0")
 	rows, err := rq.q.QueryContext(ctx,
-		fmt.Sprintf(`SELECT
-			j.value AS agent_name,
+		`SELECT subagent_id AS agent_name,
 			COUNT(*) AS total,
-			COALESCE(SUM(d.success), 0) AS successful,
-			CASE WHEN COUNT(*) > 0 THEN CAST(SUM(d.success) AS REAL) / COUNT(*) ELSE 0 END AS success_rate,
-			COALESCE(AVG(%s), 0) AS avg_duration
-		 FROM delegation_outcomes d, json_each(d.assigned_agents_json) j
-		 GROUP BY j.value
-		 ORDER BY total DESC`, durationExpr))
+			COALESCE(SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END), 0) AS successful,
+			CASE WHEN COUNT(*) > 0 THEN CAST(SUM(CASE WHEN status = 'completed' THEN 1 ELSE 0 END) AS REAL) / COUNT(*) ELSE 0 END AS success_rate,
+			COALESCE(AVG(COALESCE(duration_ms, 0)), 0) AS avg_duration
+		 FROM agent_delegation_outcomes
+		 GROUP BY subagent_id
+		 ORDER BY total DESC`)
 	if err != nil {
 		return nil, err
 	}
