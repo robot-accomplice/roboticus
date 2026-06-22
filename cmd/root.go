@@ -286,6 +286,15 @@ func initConfig() {
 		}
 		return
 	}
+	// Record the resolved config file so every config WRITE (ApplyConfigPatch and all
+	// callers built on core.ConfigFilePath) targets the running instance's config —
+	// not the hardcoded ~/.roboticus default. Without this, a daemon started with
+	// --config / ROBOTICUS_CONFIG / --profile loads the right config but writes patches
+	// (catalog install, enable/disable, settings save) to ~/.roboticus, leaking across
+	// instances (a dev daemon could mutate the production config).
+	if used := viper.ConfigFileUsed(); used != "" {
+		core.SetConfigFilePathOverride(used)
+	}
 	// Successfully loaded. Commands that need to surface config provenance
 	// should do so inside their own output contract rather than emitting a
 	// global line before the command renderer starts.
