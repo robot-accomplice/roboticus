@@ -8407,7 +8407,14 @@
 
         // chat host + embedder + hardware cards
         function kv(k, v) { return '<div style="display:flex;justify-content:space-between;padding:5px 0;font-size:0.78rem;color:var(--muted)"><span>' + esc(k) + '</span><b style="font-family:var(--font-mono);color:var(--text);font-weight:500;font-size:0.76rem">' + esc(v) + '</b></div>'; }
-        var chatBadge = host.enabled ? '<span class="badge success" style="font-size:0.6rem">enabled</span>' : '<span class="badge neutral" style="font-size:0.6rem">off</span>';
+        // Honest state, not config theater: "active" (green) only when the sidecar is
+        // actually serving; enabled-but-not-yet-serving shows the live supervisor state
+        // (e.g. "starting"/"degraded") in amber; disabled shows "off".
+        var chatBadge = host.serving
+          ? '<span class="badge success" style="font-size:0.6rem">active</span>'
+          : (host.enabled
+              ? '<span class="badge neutral" style="font-size:0.6rem;color:var(--warning)">' + esc((d.sidecar && d.sidecar.chat) || 'starting') + '</span>'
+              : '<span class="badge neutral" style="font-size:0.6rem">off</span>');
         var chatCard = '<div class="card" style="padding:18px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><span style="font-family:var(--font-headline);font-weight:600;font-size:0.86rem">Chat host</span>' + chatBadge + '</div>'
           + kv('model', host.current_id || (host.enabled ? (host.current_repo || 'custom') : 'not set'))
           + (d.sidecar ? kv('supervisor', d.sidecar.chat || '—') : '')
@@ -8444,7 +8451,8 @@
         var headRow = '<div style="display:grid;grid-template-columns:2fr 0.9fr 0.9fr 1.4fr;gap:12px;padding:11px 18px;background:var(--surface);font-family:var(--font-headline);font-size:0.58rem;letter-spacing:0.12em;color:var(--muted);text-transform:uppercase"><span>Local model</span><span>RAM tier</span><span>Size</span><span style="text-align:right">Status</span></div>';
         var rows = tiers.map(function(m) {
           var status;
-          if (m.current) status = '<span class="badge success" style="font-size:0.6rem">active</span>';
+          if (m.serving) status = '<span class="badge success" style="font-size:0.6rem">active</span>';
+          else if (m.current) status = '<span class="badge neutral" style="font-size:0.6rem;color:var(--warning)">' + esc((d.sidecar && d.sidecar.chat) || 'starting') + '</span>';
           else if (!m.fits) status = '<span class="badge neutral" style="font-size:0.6rem">needs ' + esc(m.min_ram_gb) + 'GB</span>';
           else status = (m.recommended ? '<span class="badge" style="font-size:0.6rem;background:var(--accent-dim);color:var(--accent);margin-right:0.4rem">recommended</span>' : '')
             + '<button class="btn secondary" data-models-enable="' + esc(m.id) + '" style="font-size:0.6rem;padding:0.25rem 0.6rem;text-transform:uppercase;letter-spacing:0.05em">Enable</button>';

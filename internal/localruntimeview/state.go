@@ -19,6 +19,12 @@ import (
 
 const gib = 1024 * 1024 * 1024
 
+// chatSidecarHealthy is the SidecarStatus.Chat value that means the chat sidecar is
+// actually serving requests. It mirrors proc.StateHealthy.String(); the status crosses
+// the daemon->view boundary as a plain string, so the view matches the stable contract
+// rather than importing the proc state type.
+const chatSidecarHealthy = "healthy"
+
 // SidecarStatus carries the live supervisor state of the bundled sidecars. It is
 // injected by the daemon (the api layer cannot reach the supervisor directly);
 // nil outside the daemon, in which case the snapshot omits live runtime state.
@@ -38,6 +44,11 @@ func ReadLocalRuntime(ctx context.Context, cfg *core.Config, sidecar *SidecarSta
 	ram := snap.MemoryTotalBytes
 	recommended := llm.SelectChatModel(ram)
 	host := cfg.Models.LocalChatHost
+	// A tier is actually USABLE only when the host is enabled AND its sidecar process is
+	// serving (healthy) right now — not merely configured. chatHealthy is the live signal;
+	// it gates "serving" (the "active" badge) so the UI can never claim a model is active
+	// while the sidecar is disabled, still starting, or crashed.
+	chatHealthy := sidecar != nil && sidecar.Chat == chatSidecarHealthy
 
 	// Identify the currently-pinned tier by content SHA (the tamper-evident key).
 	currentID := ""
@@ -61,10 +72,12 @@ func ReadLocalRuntime(ctx context.Context, cfg *core.Config, sidecar *SidecarSta
 			"min_ram_gb":  fmt.Sprintf("%.0f", float64(m.MinRAMBytes)/gib),
 			"fits":        m.FitsRAM(ram),
 			"recommended": m.ID == recommended.ID,
-			// "current" drives the row's "active" badge / suppresses its Enable button.
-			// Gate it on host.Enable: a disabled host is not actively serving any tier,
-			// so a disabled-but-pinned tier shows "Enable" (to re-activate), not "active".
+			// "current": pinned + enabled — suppresses the redundant Enable button for the
+			// configured tier (and lets the row show "starting" while the sidecar comes up).
 			"current": m.ID == currentID && host.Enable,
+			// "serving": the configured tier AND the sidecar is healthy — the only state
+			// that earns the "active" badge, because only then is the model actually usable.
+			"serving": m.ID == currentID && host.Enable && chatHealthy,
 		})
 	}
 
@@ -72,6 +85,7 @@ func ReadLocalRuntime(ctx context.Context, cfg *core.Config, sidecar *SidecarSta
 		"embedding_engine": string(llm.EffectiveEmbeddingEngine(cfg)),
 		"chat_host": map[string]any{
 			"enabled":      host.Enable,
+			"serving":      host.Enable && chatHealthy,
 			"current_id":   currentID,
 			"current_repo": host.GGUF.Repo,
 			"current_file": host.GGUF.File,
