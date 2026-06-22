@@ -6636,19 +6636,33 @@
           }
           if (!failed) return;
           var key = (failed.name || failed.step_type || failed.type || 'failure');
-          var g = groups[key] || (groups[key] = { title: key, count: 0, lastSeen: '', sample: '', channel: t.channel || '' });
+          var g = groups[key] || (groups[key] = { title: key, count: 0, lastSeen: '', sample: '', channel: t.channel || '', items: [] });
           g.count++;
+          g.items.push({ time: t.created_at || '', channel: t.channel || '', detail: String(failed.output || failed.input || failed.action || failed.name || key) });
           if (!g.lastSeen || (t.created_at && t.created_at > g.lastSeen)) {
             g.lastSeen = t.created_at || g.lastSeen;
             g.sample = String(failed.output || failed.input || failed.action || failed.name || key);
           }
         });
         var groupList = Object.keys(groups).map(function(k) { return groups[k]; }).sort(function(a, b) { return b.count - a.count; });
+        var _egOpen = App._errGroupOpen || (App._errGroupOpen = {});
         var groupCards = groupList.map(function(g) {
-          return '<div style="padding:0.8rem 0.9rem;background:var(--surface);border:1px solid var(--border-ghost);border-left:2px solid var(--error);border-radius:4px;margin-bottom:0.7rem">'
-            + '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><span style="font-size:0.82rem;color:var(--text)">' + esc(g.title) + '</span>' + statusBadgeHTML('error', String(g.count)) + '</div>'
-            + (g.sample ? '<div style="font-family:var(--font-mono);font-size:0.68rem;color:var(--outline);margin-top:0.45rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(truncate(g.sample, 110)) + '</div>' : '')
+          var isOpen = !!_egOpen[g.title];
+          var itemsHtml = '';
+          if (isOpen) {
+            itemsHtml = '<div style="margin-top:0.6rem;border-top:1px solid var(--border-ghost);padding-top:0.5rem;display:flex;flex-direction:column;gap:0.45rem;max-height:280px;overflow-y:auto">'
+              + g.items.slice().reverse().map(function(it) {
+                  return '<div style="font-family:var(--font-mono);font-size:0.64rem;line-height:1.4">'
+                    + '<div style="color:var(--outline)">' + esc(formatRelative(it.time)) + (it.channel ? ' / ' + esc(it.channel) : '') + '</div>'
+                    + '<div style="color:var(--text);word-break:break-word;white-space:pre-wrap">' + esc(truncate(it.detail, 400)) + '</div></div>';
+                }).join('')
+              + '</div>';
+          }
+          return '<div data-errgroup="' + esc(g.title) + '" title="' + (isOpen ? 'Collapse' : 'Expand') + ' to see the ' + g.count + ' failure(s)" style="padding:0.8rem 0.9rem;background:var(--surface);border:1px solid var(--border-ghost);border-left:2px solid var(--error);border-radius:4px;margin-bottom:0.7rem;cursor:pointer">'
+            + '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><span style="font-size:0.82rem;color:var(--text);display:flex;align-items:center;gap:0.4rem"><span style="color:var(--muted);font-size:0.7rem;width:0.7rem;display:inline-block">' + (isOpen ? '▾' : '▸') + '</span>' + esc(g.title) + '</span>' + statusBadgeHTML('error', String(g.count)) + '</div>'
+            + (!isOpen && g.sample ? '<div style="font-family:var(--font-mono);font-size:0.68rem;color:var(--outline);margin-top:0.45rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(truncate(g.sample, 110)) + '</div>' : '')
             + '<div style="font-family:var(--font-headline);font-size:0.62rem;color:var(--muted);margin-top:0.4rem">last seen ' + esc(formatRelative(g.lastSeen)) + (g.channel ? ' / ' + esc(g.channel) : '') + '</div>'
+            + itemsHtml
             + '</div>';
         }).join('');
         var errorPane = '<div class="card">'
@@ -6673,7 +6687,7 @@
         }).join('');
         var logPane = '<div class="card" style="display:flex;flex-direction:column">'
           + '<div style="display:flex;align-items:center;justify-content:space-between"><div class="card-title" style="margin-bottom:0">Log tail</div>' + liveChip + '</div>'
-          + '<div style="margin-top:0.7rem;max-height:440px;overflow-y:auto">' + (logRows || emptyState('No log entries captured yet.')) + '</div>'
+          + '<div id="log-tail-scroll" style="margin-top:0.7rem;max-height:calc(100vh - 280px);min-height:320px;overflow-y:auto">' + (logRows || emptyState('No log entries captured yet.')) + '</div>'
           + '</div>';
 
         return tabBar + '<div style="max-width:1120px;display:grid;grid-template-columns:1fr 1fr;gap:1rem;align-items:start">' + errorPane + logPane + '</div>';
@@ -7531,6 +7545,7 @@
       })();
       var savebarBtnBase = 'padding:0.5rem 0.9rem;border-radius:var(--radius);font-family:var(--font-headline);font-size:0.64rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;cursor:pointer;white-space:nowrap;';
       var dirtyText = dirty ? (dirtyCount + (dirtyCount === 1 ? ' unsaved change' : ' unsaved changes')) : 'No unsaved changes';
+      if (!dirty) return '';
       return '<div class="settings-savebar" style="position:sticky;bottom:0;z-index:30;margin-top:1.25rem;max-width:1080px;background:rgba(8,19,41,0.95);backdrop-filter:blur(7px);border:1px solid var(--accent-glow);border-radius:var(--radius);padding:0.7rem 1rem;display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;box-shadow:0 -10px 34px rgba(0,0,0,0.45)">'
         + '<span style="display:flex;align-items:center;gap:0.6rem;font-size:0.82rem;color:' + (dirty ? 'var(--text)' : 'var(--muted)') + '"><span class="settings-dirty-dot" style="margin-left:0;' + (dirty ? '' : 'background:var(--outline);box-shadow:none;') + '"></span><span id="settings-dirty-label">' + esc(dirtyText) + '</span></span>'
         + '<div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap">'
@@ -9508,6 +9523,7 @@
           +   '<button type="button" class="btn" id="settings-apply-trigger" style="' + savebarBtnBase + 'background:var(--accent);color:#0a0a14;border:none' + (dirty ? '' : ';opacity:0.4') + '" onclick="var s=document.getElementById(\'settings-save\');if(s&&s.disabled){return;}var c=document.getElementById(\'settings-apply-confirm\'),p=document.getElementById(\'settings-savebar-primary\');if(c)c.style.display=\'flex\';if(p)p.style.display=\'none\';">Apply to runtime</button>'
           + '</div>'
           + '</div></div>';
+        if (!dirty) actions = '';
 
         // ── Page info strip (D1) ──────────────────────────────────────────────
         // The shell header breadcrumb already reads SETTINGS, so the page does not
@@ -12727,6 +12743,14 @@
       });
       return;
     }
+    var errGroupEl = e.target.closest('[data-errgroup]');
+    if (errGroupEl) {
+      var egKey = errGroupEl.getAttribute('data-errgroup');
+      App._errGroupOpen = App._errGroupOpen || {};
+      App._errGroupOpen[egKey] = !App._errGroupOpen[egKey];
+      App.navigate('metrics');
+      return;
+    }
 
     // Pipeline Traces: turn row click — toggle waterfall.
     // A copy-id button lives inside the row; let its click fall through to the
@@ -15053,8 +15077,11 @@
       if (App.page === 'models') App.navigate('models');
     },
     'logs.snapshot': function(data) {
+      var _sc = document.getElementById('log-tail-scroll');
+      var _atBottom = !_sc || (_sc.scrollHeight - _sc.scrollTop - _sc.clientHeight < 48);
       App._logsSnapshot = data || { entries: [] };
       if (App.page === 'metrics' && (App._metricsTab || 'traces') === 'flight') App.navigate('metrics');
+      if (_atBottom) { var _el = document.getElementById('log-tail-scroll'); if (_el) _el.scrollTop = _el.scrollHeight; }
     },
     'comparison.snapshot': function(data) {
       App._comparisonSnapshot = data || { models: [], intents: [], measured_only: true };
