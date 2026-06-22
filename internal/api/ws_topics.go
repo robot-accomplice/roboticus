@@ -57,7 +57,17 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 	}
 
 	snapshots[TopicComparison] = func() any {
-		snap := comparisonview.ReadComparison(context.Background(), state.Store)
+		// Routable candidates (provider/model) so unscored ones are still listed (visible
+		// + exercisable), not hidden until benchmarked.
+		var candidates []string
+		if state.LLM != nil {
+			if r := state.LLM.Router(); r != nil {
+				for _, t := range r.Targets() {
+					candidates = append(candidates, t.Provider+"/"+t.Model)
+				}
+			}
+		}
+		snap := comparisonview.ReadComparison(context.Background(), state.Store, candidates)
 		// Per-model run state: {model, done, total, status, error} — drives the
 		// Comparison progress bar and surfaces a failed run's reason.
 		snap["running"] = exerciseRuns.snapshot()
