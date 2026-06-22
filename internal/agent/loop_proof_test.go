@@ -111,6 +111,31 @@ func TestConstrainRequestToolsForDirectArtifactWriteTurn(t *testing.T) {
 	}
 }
 
+// Pre-response delegation shaping: composing a subagent without then orchestrating it (the
+// narrated-delegation signature) must trigger the phase — pinning orchestrate-subagents and
+// steering toward a real call — and must stop once an orchestrate-subagents call has run.
+func TestConstrainRequestToolsForDelegationPhase(t *testing.T) {
+	sess := NewSession("sess-deleg-phase", "agent-1", "TestBot")
+	sess.AddToolResult("c1", "compose-subagent", `{"created":true,"subagent":{"name":"geopolitical_analyst"}}`, false)
+	req := &llm.Request{Tools: []llm.ToolDef{
+		{Type: "function", Function: llm.ToolFuncDef{Name: "get_subagent_status"}},
+	}}
+
+	instruction, constrained := constrainRequestToolsForDelegationPhase(sess, req, nil)
+	if !constrained {
+		t.Fatal("expected delegation phase to fire after compose-without-orchestrate")
+	}
+	if !strings.Contains(instruction, "orchestrate-subagents tool call") {
+		t.Fatalf("instruction = %q, want orchestrate-subagents steer", instruction)
+	}
+
+	// Once orchestrate-subagents has actually run, the action is satisfied — no steer.
+	sess.AddToolResult("c2", "orchestrate-subagents", `{"started":true}`, false)
+	if _, constrained := constrainRequestToolsForDelegationPhase(sess, req, nil); constrained {
+		t.Fatal("delegation phase must not fire once orchestrate-subagents has succeeded")
+	}
+}
+
 func TestLoop_ReflectMissingArtifactWriteProofContinuesInsteadOfFinalizing(t *testing.T) {
 	contextBuilder := NewContextBuilder(DefaultContextConfig())
 	mock := &requestCapturingCompleter{

@@ -225,6 +225,67 @@ func hasSuccessfulArtifactWriteToolMessage(session *Session) bool {
 	return false
 }
 
+// hasSuccessfulToolMessageNamed reports whether the session contains a non-failed tool
+// message for the named tool — used to tell "the agent actually invoked X" apart from
+// "the agent narrated X in prose" (a narrated call is assistant content, never a tool role).
+func hasSuccessfulToolMessageNamed(session *Session, name string) bool {
+	for _, msg := range session.Messages() {
+		if msg.Role != "tool" || msg.Name != name {
+			continue
+		}
+		if !toolMessageLooksFailed(msg.Content) && strings.TrimSpace(msg.Content) != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// constrainRequestToolsForDelegationPhase is pre-response SHAPING (not post-response
+// correction) for delegation, a direct mirror of the artifact-write phase. It fires when
+// delegation is the required-but-unsatisfied action — either the turn policy requires it,
+// or the agent has composed a subagent this session without then orchestrating it (the
+// observed narrated-delegation signature: it composed the specialist, then described the
+// handoff in prose instead of invoking the tool). It PINS orchestrate-subagents into the
+// request so semantic pruning can never drop the one tool that performs the delegation
+// (its absence is what makes the model reproduce the call format as text), and returns a
+// generation-time directive to invoke it. No prose-rejection pass.
+func constrainRequestToolsForDelegationPhase(session *Session, req *llm.Request, reg *ToolRegistry) (string, bool) {
+	if session == nil || req == nil {
+		return "", false
+	}
+	// Already delegated this session — the action is satisfied, nothing to shape.
+	if hasSuccessfulToolMessageNamed(session, "orchestrate-subagents") {
+		return "", false
+	}
+	requiredByPolicy := false
+	for _, required := range session.RequiredActionEvidence() {
+		if strings.TrimSpace(required) == string(agenttools.OperationDelegation) {
+			requiredByPolicy = true
+			break
+		}
+	}
+	composedWithoutOrchestrate := hasSuccessfulToolMessageNamed(session, "compose-subagent")
+	if !requiredByPolicy && !composedWithoutOrchestrate {
+		return "", false
+	}
+	// Pin orchestrate-subagents into the surfaced toolset if ranking/pruning dropped it.
+	if reg != nil {
+		present := false
+		for _, def := range req.Tools {
+			if def.Function.Name == "orchestrate-subagents" {
+				present = true
+				break
+			}
+		}
+		if !present {
+			if def := reg.DefFor("orchestrate-subagents"); def.Function.Name != "" {
+				req.Tools = append(req.Tools, def)
+			}
+		}
+	}
+	return "You were asked to delegate to a subagent. The next valid action is an orchestrate-subagents tool call — describing or narrating the handoff in prose does not perform it. If native tool calling is unavailable, emit only the JSON fallback tool_call block for orchestrate-subagents.", true
+}
+
 func toolMessageLooksFailed(content string) bool {
 	lower := strings.ToLower(strings.TrimSpace(content))
 	return strings.HasPrefix(lower, "error:") ||

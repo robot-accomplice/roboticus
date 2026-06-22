@@ -157,6 +157,12 @@ func (l *Loop) buildThinkRequest(ctx context.Context, session *Session) *llm.Req
 			Content: phaseInstruction,
 		})
 	}
+	if phaseInstruction, constrained := constrainRequestToolsForDelegationPhase(session, req, l.tools); constrained {
+		req.Messages = append(req.Messages, llm.Message{
+			Role:    "system",
+			Content: phaseInstruction,
+		})
+	}
 	return req
 }
 
