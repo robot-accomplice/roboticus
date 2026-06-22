@@ -8,6 +8,7 @@ import (
 	"roboticus/internal/approvalstate"
 	"roboticus/internal/breakerview"
 	"roboticus/internal/comparisonview"
+	"roboticus/internal/core"
 	"roboticus/internal/localruntimeview"
 	"roboticus/internal/mcpstate"
 	"roboticus/internal/mediadevices"
@@ -38,9 +39,17 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 		if state.LocalRuntimeStatus != nil {
 			sidecar = state.LocalRuntimeStatus()
 		}
-		snap := localruntimeview.ReadLocalRuntime(context.Background(), state.Config, sidecar)
-		// Live catalog-install download state ({repo, file, pct, status, error}) so the
-		// Models page shows a progress bar / "restart to activate" reminder / failure.
+		// Read the config FRESH from disk so the chat-host card + tier rows reflect a live
+		// enable / disable / model switch immediately. The daemon's in-memory config is
+		// only hot-reloaded for logging, so using it left the snapshot stale ("off / not
+		// set", row still "Enable") after a live activation until a daemon restart.
+		cfg := state.Config
+		if fresh, err := core.LoadConfigFromFile(core.ConfigFilePath()); err == nil {
+			cfg = &fresh
+		}
+		snap := localruntimeview.ReadLocalRuntime(context.Background(), cfg, sidecar)
+		// Live download state ({repo, file, pct, status, started_at, error}) so the Models
+		// page shows the progress bar + elapsed time / failure.
 		if dl := chatDownloads.snapshot(); dl != nil {
 			snap["chat_download"] = dl
 		}
