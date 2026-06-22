@@ -47,7 +47,9 @@ func TestProviderRemove_StaysGoneAfterEffectiveReload(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.MergeBundledProviders()
-	cfg.MergeProviderPackFromFile(filepath.Join(core.ConfigDir(), "providers.toml"))
+	// The provider-pack file is optional in this test (no providers.toml is seeded), so the
+	// merge is best-effort; the assertions below cover the disabled-list behavior regardless.
+	_ = cfg.MergeProviderPackFromFile(filepath.Join(core.ConfigDir(), "providers.toml"))
 
 	if _, present := cfg.Providers["ollama"]; present {
 		t.Error("ollama reappeared after Remove — disabled_bundled_providers not honored on effective reload (persistence bug)")
