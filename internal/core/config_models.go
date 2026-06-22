@@ -29,7 +29,11 @@ type ModelsConfig struct {
 type LocalChatHostConfig struct {
 	// Enable turns the chat host on. Off by default; on its own it does nothing
 	// until a chat GGUF is also configured.
-	Enable bool `json:"enable,omitempty" toml:"enable" mapstructure:"enable"`
+	// NOT omitempty: config writes go through ApplyConfigPatch (a deep JSON merge), so an
+	// omitted key keeps the prior value. With omitempty, setting Enable=false dropped it
+	// from the patch and the merge left enable=true — disable silently no-opped (the
+	// sidecar restarted and kept serving). Marshaling false explicitly makes disable real.
+	Enable bool `json:"enable" toml:"enable" mapstructure:"enable"`
 	// GGUF is the OPERATOR SEAM for pinning a chat model without rebuilding. Any
 	// fully-specified spec (repo + revision + file + sha256) takes precedence over
 	// the BundledChatGGUF package default. Pinning the immutable revision + the
