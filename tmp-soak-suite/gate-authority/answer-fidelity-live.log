@@ -1,0 +1,7 @@
+2026-06-21T19:51:09+0200 [behavior-soak] diagnostic_model=deepseek/deepseek-v4-flash (isolated config patched)
+2026-06-21T19:51:19+0200 [behavior-soak] bundled embedder sidecar bound — validating against the real sidecar
+[fidelity-live] PASS multifact_summary_survives (release_gate) []
+[fidelity-live] PASS exact_reference_survives (release_gate) []
+[fidelity-live] PASS substantive_answer_not_canned (release_gate) []
+[fidelity-live] PASS capable_listing_not_falsely_refused (stress_only) []
+[fidelity-live] 4/4 ok; gate_failures=0; report=/Users/jmachen/code/roboticus/tmp-answer-fidelity-live-report.json

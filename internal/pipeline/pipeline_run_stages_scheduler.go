@@ -19,7 +19,7 @@ import (
 func (p *Pipeline) stageDelegation(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
 	if pc.cfg.DelegatedExecution && pc.decomp.Decision == DecompDelegated && len(pc.decomp.Subtasks) > 0 {
 		pc.tr.BeginSpan("delegated_execution")
-		delegOutcome := p.executeDelegation(ctx, pc.session, pc.decomp, pc.turnID)
+		delegOutcome := p.executeDelegation(ctx, pc.session, pc.decomp)
 		if delegOutcome != nil {
 			AnnotateDelegationTrace(pc.tr, pc.input.AgentID, len(pc.decomp.Subtasks), "decomposition_gate")
 			if delegOutcome.Complete {

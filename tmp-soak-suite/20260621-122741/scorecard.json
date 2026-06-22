@@ -1,0 +1,112 @@
+{
+  "suite": "release-behavioral-soak",
+  "runners": [
+    {
+      "name": "embedder",
+      "title": "Embedder-dependent guards + weak-model-floor (real embedder; phi4-mini floor; SKIP=FAIL)",
+      "argv": [
+        "bash",
+        "/Users/jmachen/code/roboticus/scripts/run-embedder-soak.sh"
+      ],
+      "exit_code": 0,
+      "passed": true,
+      "gate_on_resolution": true,
+      "duration_s": 24.2,
+      "log": "/Users/jmachen/code/roboticus/tmp-soak-suite/20260621-122741/embedder.log"
+    },
+    {
+      "name": "battery",
+      "title": "Primary live behavior battery (DeepSeek) -- precondition-10 scorecard artifact",
+      "argv": [
+        "python3",
+        "/Users/jmachen/code/roboticus/scripts/run-agent-behavior-soak.py"
+      ],
+      "exit_code": 0,
+      "passed": true,
+      "gate_on_resolution": true,
+      "duration_s": 718.4,
+      "log": "/Users/jmachen/code/roboticus/tmp-soak-suite/20260621-122741/battery.log"
+    },
+    {
+      "name": "adversarial",
+      "title": "Adversarial regression over tier:live registry cases (DeepSeek)",
+      "argv": [
+        "python3",
+        "/Users/jmachen/code/roboticus/scripts/run-adversarial-soak.py"
+      ],
+      "exit_code": 0,
+      "passed": true,
+      "gate_on_resolution": true,
+      "duration_s": 589.2,
+      "log": "/Users/jmachen/code/roboticus/tmp-soak-suite/20260621-122741/adversarial.log"
+    },
+    {
+      "name": "memory-grounding",
+      "title": "Memory grounding / recall behavior (DeepSeek)",
+      "argv": [
+        "python3",
+        "/Users/jmachen/code/roboticus/scripts/run-memory-grounding-soak.py"
+      ],
+      "exit_code": 0,
+      "passed": true,
+      "gate_on_resolution": true,
+      "duration_s": 91.8,
+      "log": "/Users/jmachen/code/roboticus/tmp-soak-suite/20260621-122741/memory-grounding.log"
+    },
+    {
+      "name": "prompt-compression",
+      "title": "Prompt-compression behavior under load (DeepSeek)",
+      "argv": [
+        "python3",
+        "/Users/jmachen/code/roboticus/scripts/run-prompt-compression-soak.py"
+      ],
+      "exit_code": 0,
+      "passed": true,
+      "gate_on_resolution": true,
+      "duration_s": 50.5,
+      "log": "/Users/jmachen/code/roboticus/tmp-soak-suite/20260621-122741/prompt-compression.log"
+    },
+    {
+      "name": "soak-fuzz",
+      "title": "Deterministic soak loop + bounded native fuzz on security-critical inputs",
+      "argv": [
+        "bash",
+        "/Users/jmachen/code/roboticus/scripts/run-soak-fuzz.sh"
+      ],
+      "exit_code": 0,
+      "passed": true,
+      "gate_on_resolution": true,
+      "duration_s": 254.8,
+      "log": "/Users/jmachen/code/roboticus/tmp-soak-suite/20260621-122741/soak-fuzz.log"
+    },
+    {
+      "name": "answer-fidelity",
+      "title": "Answer-fidelity inverse soak (correct-answer survival through persist/guard/finalize/compaction; deterministic, no model; SKIP=FAIL)",
+      "argv": [
+        "bash",
+        "/Users/jmachen/code/roboticus/scripts/run-answer-fidelity-soak.sh"
+      ],
+      "exit_code": 0,
+      "passed": true,
+      "gate_on_resolution": true,
+      "duration_s": 3.0,
+      "log": "/Users/jmachen/code/roboticus/tmp-soak-suite/20260621-122741/answer-fidelity.log"
+    },
+    {
+      "name": "answer-fidelity-live",
+      "title": "Answer-fidelity LIVE-integration inverse soak (curated correct answers end-to-end through the clone; DeepSeek)",
+      "argv": [
+        "python3",
+        "/Users/jmachen/code/roboticus/scripts/run-answer-fidelity-live-soak.py"
+      ],
+      "exit_code": 0,
+      "passed": true,
+      "gate_on_resolution": true,
+      "duration_s": 51.2,
+      "log": "/Users/jmachen/code/roboticus/tmp-soak-suite/20260621-122741/answer-fidelity-live.log"
+    }
+  ],
+  "passed": true,
+  "failures": [],
+  "report_dir": "/Users/jmachen/code/roboticus/tmp-soak-suite/20260621-122741"
+}

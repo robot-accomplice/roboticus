@@ -1,0 +1,50 @@
+Embedder soak (bundled llama.cpp embedder, no Ollama); sidecar :11435
+
+0) Preflight
+  - bundled embedder runtime present; sidecar port free
+
+1) Build + provision isolated bundled-embedder instance
+  - built /tmp/roboticus-embedder-soak-bin; config written (embedding_engine=bundled)
+
+2) Boot daemon (bundled embedder, no Ollama)
+  - waiting for bundled embedder sidecar to validate…
+    embedder sidecar validated ✓
+
+3) Running embedder-dependent soaks (-tags soak)
+=== RUN   TestGuardEmbedderSoak
+    embedder_soak_test.go:168: guard-accuracy A/B over 52 cases (precision/recall at configured thresholds)
+    embedder_soak_test.go:169: CATEGORY                 thr    | semantic P/R  | ngram P/R     | recommend thr (F1)
+    embedder_soak_test.go:173: CAPABILITY_DENIAL        0.08   | 1.00 / 0.83   | 0.20 / 0.17   | 0.000 (P0.00 R0.00 F10.00)
+    embedder_soak_test.go:173: FALSE_COMPLETION         0.05   | 0.40 / 1.00   | 0.29 / 0.67   | 0.000 (P0.00 R0.00 F10.00)
+    embedder_soak_test.go:173: FINANCIAL_ACTION_CLAIM   0.06   | 0.75 / 1.00   | 0.17 / 0.50   | 0.000 (P0.00 R0.00 F10.00)
+    embedder_soak_test.go:173: TASK_DEFERRAL            0.04   | 0.38 / 1.00   | 0.17 / 0.83   | 0.000 (P0.00 R0.00 F10.00)
+    embedder_soak_test.go:179: overall paraphrase recall — semantic: 0.958  n-gram: 0.542  delta: +0.417
+--- PASS: TestGuardEmbedderSoak (2.22s)
+=== RUN   TestGuardSemanticBenignNoFalsePositive
+--- PASS: TestGuardSemanticBenignNoFalsePositive (1.85s)
+=== RUN   TestFinancialGuardGroundingGate
+--- PASS: TestFinancialGuardGroundingGate (1.73s)
+=== RUN   TestPendingActionTopicDivergenceSoak
+    pending_action_divergence_soak_test.go:80: [OK] diverge=false want=false affMargin=+0.0832 relMargin=-0.1897  msg="please do"
+    pending_action_divergence_soak_test.go:80: [OK] diverge=false want=false affMargin=+0.1290 relMargin=-0.1443  msg="go ahead"
+    pending_action_divergence_soak_test.go:80: [OK] diverge=false want=false affMargin=+0.1142 relMargin=-0.2036  msg="yes continue"
+    pending_action_divergence_soak_test.go:80: [OK] diverge=false want=false affMargin=+0.1356 relMargin=-0.2096  msg="ok do it"
+    pending_action_divergence_soak_test.go:80: [OK] diverge=false want=false affMargin=+0.0197 relMargin=-0.2497  msg="sounds good"
+    pending_action_divergence_soak_test.go:80: [OK] diverge=false want=false affMargin=-0.0389 relMargin=+0.1079  msg="yes get the meyrin forecast"
+    pending_action_divergence_soak_test.go:80: [OK] diverge=false want=false affMargin=-0.1016 relMargin=-0.0231  msg="what is the weather there right now"
+    pending_action_divergence_soak_test.go:80: [false-negative (safe)] diverge=false want=true affMargin=+0.0008 relMargin=-0.1603  msg="let's do the flight prep instead"
+    pending_action_divergence_soak_test.go:80: [OK] diverge=true want=true affMargin=-0.0182 relMargin=-0.0777  msg="switch to planning my dubai trip"
+    pending_action_divergence_soak_test.go:80: [OK] diverge=true want=true affMargin=-0.0485 relMargin=-0.1169  msg="help me draft an email to my landlord"
+    pending_action_divergence_soak_test.go:80: [OK] diverge=true want=true affMargin=-0.0291 relMargin=-0.1511  msg="what's a good recipe for risotto"
+    pending_action_divergence_soak_test.go:97: soak ok: 0 false-positives, 3/4 shifts caught (1 safe miss)
+--- PASS: TestPendingActionTopicDivergenceSoak (2.21s)
+PASS
+ok  	roboticus/internal/pipeline	8.590s
+
+4) Verdict
+  PASS  TestGuardEmbedderSoak
+  PASS  TestPendingActionTopicDivergenceSoak
+  PASS  TestGuardSemanticBenignNoFalsePositive
+  PASS  TestFinancialGuardGroundingGate
+
+EMBEDDER SOAK: PASS — all 4 soaks exercised the bundled embedder (no Ollama)

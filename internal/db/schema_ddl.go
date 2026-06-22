@@ -770,22 +770,6 @@ CREATE TABLE IF NOT EXISTS heartbeat_task_results (
 );
 CREATE INDEX IF NOT EXISTS idx_heartbeat_results_task ON heartbeat_task_results(task_name, created_at);
 
-CREATE TABLE IF NOT EXISTS delegation_outcomes (
-    id TEXT PRIMARY KEY,
-    turn_id TEXT NOT NULL REFERENCES turns(id),
-    session_id TEXT NOT NULL REFERENCES sessions(id),
-    task_description TEXT NOT NULL,
-    subtask_count INTEGER NOT NULL DEFAULT 0,
-    pattern TEXT NOT NULL DEFAULT 'none',
-    assigned_agents_json TEXT NOT NULL DEFAULT '[]',
-    duration_ms INTEGER NOT NULL DEFAULT 0,
-    success INTEGER NOT NULL DEFAULT 0,
-    quality_score REAL,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
-);
-CREATE INDEX IF NOT EXISTS idx_delegation_turn ON delegation_outcomes(turn_id);
-CREATE INDEX IF NOT EXISTS idx_delegation_session ON delegation_outcomes(session_id);
-
 CREATE TABLE IF NOT EXISTS agent_tasks (
     id TEXT PRIMARY KEY,
     phase TEXT NOT NULL DEFAULT 'pending',

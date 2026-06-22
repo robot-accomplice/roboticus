@@ -1,0 +1,34 @@
+python3 scripts/run-release-soak-suite.py
+[1/8] embedder: running (serialized) -> /Users/jmachen/code/roboticus/tmp-soak-suite/20260621-083944/embedder.log
+[1/8] embedder: PASS in 11.6s
+[2/8] battery: running (serialized) -> /Users/jmachen/code/roboticus/tmp-soak-suite/20260621-083944/battery.log
+[2/8] battery: PASS in 708.5s
+[3/8] adversarial: running (serialized) -> /Users/jmachen/code/roboticus/tmp-soak-suite/20260621-083944/adversarial.log
+[3/8] adversarial: FAIL (exit 1) in 435.4s
+[4/8] memory-grounding: running (serialized) -> /Users/jmachen/code/roboticus/tmp-soak-suite/20260621-083944/memory-grounding.log
+[4/8] memory-grounding: PASS in 86.2s
+[5/8] prompt-compression: running (serialized) -> /Users/jmachen/code/roboticus/tmp-soak-suite/20260621-083944/prompt-compression.log
+[5/8] prompt-compression: PASS in 35.3s
+[6/8] soak-fuzz: running (serialized) -> /Users/jmachen/code/roboticus/tmp-soak-suite/20260621-083944/soak-fuzz.log
+[6/8] soak-fuzz: PASS in 236.8s
+[7/8] answer-fidelity: running (serialized) -> /Users/jmachen/code/roboticus/tmp-soak-suite/20260621-083944/answer-fidelity.log
+[7/8] answer-fidelity: PASS in 2.6s
+[8/8] answer-fidelity-live: running (serialized) -> /Users/jmachen/code/roboticus/tmp-soak-suite/20260621-083944/answer-fidelity-live.log
+[8/8] answer-fidelity-live: FAIL (exit 1) in 64.0s
+
+=== Release soak suite scorecard ===
+  embedder           PASS  11.6s  /Users/jmachen/code/roboticus/tmp-soak-suite/20260621-083944/embedder.log
+  battery            PASS  708.5s  /Users/jmachen/code/roboticus/tmp-soak-suite/20260621-083944/battery.log
+  adversarial        FAIL  435.4s  /Users/jmachen/code/roboticus/tmp-soak-suite/20260621-083944/adversarial.log
+  memory-grounding   PASS  86.2s  /Users/jmachen/code/roboticus/tmp-soak-suite/20260621-083944/memory-grounding.log
+  prompt-compression PASS  35.3s  /Users/jmachen/code/roboticus/tmp-soak-suite/20260621-083944/prompt-compression.log
+  soak-fuzz          PASS  236.8s  /Users/jmachen/code/roboticus/tmp-soak-suite/20260621-083944/soak-fuzz.log
+  answer-fidelity    PASS  2.6s  /Users/jmachen/code/roboticus/tmp-soak-suite/20260621-083944/answer-fidelity.log
+  answer-fidelity-live FAIL  64.0s  /Users/jmachen/code/roboticus/tmp-soak-suite/20260621-083944/answer-fidelity-live.log
+
+SUITE FAILED -- unresolved: adversarial, answer-fidelity-live
+Gate-on-resolution: each failure must be RCA'd to a recorded-state
+conclusion (defect->fix->gates, or proven-external->stability criterion)
+before the suite can go green. The tier never excuses a failure.
+scorecard: /Users/jmachen/code/roboticus/tmp-soak-suite/20260621-083944/scorecard.json
+error: recipe `soak-suite` failed on line 81 with exit code 1

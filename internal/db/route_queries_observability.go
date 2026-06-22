@@ -90,22 +90,6 @@ func (rq *RouteQueries) ListCronRuns(ctx context.Context, limit int) (*sql.Rows,
 		 FROM cron_runs ORDER BY timestamp DESC LIMIT ?`, limit)
 }
 
-// --- Delegation Outcomes ---
-
-// ListDelegationOutcomes returns recent delegation outcomes.
-func (rq *RouteQueries) ListDelegationOutcomes(ctx context.Context, limit int) (*sql.Rows, error) {
-	cols, err := rq.tableColumns(ctx, "delegation_outcomes")
-	if err != nil {
-		return nil, err
-	}
-	durationExpr := optionalColumnExpr(cols, "duration_ms", "0")
-	qualityExpr := optionalColumnExpr(cols, "quality_score", "NULL")
-	return rq.q.QueryContext(ctx,
-		fmt.Sprintf(`SELECT id, session_id, turn_id, task_description, assigned_agents_json,
-		        pattern, %s, success, %s, created_at
-		 FROM delegation_outcomes ORDER BY created_at DESC LIMIT ?`, durationExpr, qualityExpr), limit)
-}
-
 // --- Model Selection Events ---
 
 // ListModelSelections returns recent model selection events.
@@ -291,9 +275,10 @@ func (rq *RouteQueries) CountPipelineTraces(ctx context.Context) (int64, error) 
 // ListDelegationOutcomesDetailed returns subagent delegation outcomes for the
 // Observability → Delegation view. It reads agent_delegation_outcomes — the table the
 // orchestration path actually writes (parent_task_id, subagent_id, status, result_summary,
-// duration) — NOT the legacy pipeline delegation_outcomes (migration 015), which the
-// orchestrator never populated, so this view sat empty while real delegations accrued in
-// the 025-era table. Columns are aliased to the snapshot shape the consumer already scans:
+// duration). The legacy per-turn pipeline delegation_outcomes table this view once read was a
+// write-only dead path the orchestrator never populated (the view sat empty while real
+// delegations accrued here); it has been retired (migration 074). Columns are aliased to the
+// snapshot shape the consumer already scans:
 // the subagent is the single assigned agent (json_array), success means status='completed',
 // and pattern carries the raw status so the UI can tell planned/running from completed/failed.
 func (rq *RouteQueries) ListDelegationOutcomesDetailed(ctx context.Context, limit int) (*sql.Rows, error) {

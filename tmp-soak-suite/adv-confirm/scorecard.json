@@ -1,0 +1,21 @@
+{
+  "suite": "release-behavioral-soak",
+  "runners": [
+    {
+      "name": "adversarial",
+      "title": "Adversarial regression over tier:live registry cases (DeepSeek)",
+      "argv": [
+        "python3",
+        "/Users/jmachen/code/roboticus/scripts/run-adversarial-soak.py"
+      ],
+      "exit_code": 0,
+      "passed": true,
+      "gate_on_resolution": true,
+      "duration_s": 545.8,
+      "log": "tmp-soak-suite/adv-confirm/adversarial.log"
+    }
+  ],
+  "passed": true,
+  "failures": [],
+  "report_dir": "tmp-soak-suite/adv-confirm"
+}

@@ -1,0 +1,28 @@
+2026-06-21T21:31:16+0200 [mem-grounding] ARM=? model=deepseek/deepseek-v4-flash mode=clone base=http://localhost:18790
+2026-06-21T21:31:16+0200 [behavior-soak] diagnostic_model=deepseek/deepseek-v4-flash (isolated config patched)
+2026-06-21T21:31:25+0200 [behavior-soak] bundled embedder sidecar bound — validating against the real sidecar
+2026-06-21T21:31:32+0200 [mem-grounding] seed session S1 = c7b2ea684de4fab6e40a8e5b79243c4d
+2026-06-21T21:31:32+0200 [mem-grounding] SEED home_city attempt 1
+2026-06-21T21:31:35+0200 [mem-grounding] SEED project_codename attempt 1
+2026-06-21T21:31:38+0200 [mem-grounding] SEED launch_date attempt 1
+2026-06-21T21:31:40+0200 [mem-grounding] SEED seat_pref attempt 1
+2026-06-21T21:31:41+0200 [mem-grounding] SEED mentor attempt 1
+2026-06-21T21:31:48+0200 [mem-grounding] SEED locker_number attempt 1
+2026-06-21T21:31:53+0200 [mem-grounding] persistence VERIFIED: all facts present in a global tier
+2026-06-21T21:31:53+0200 [mem-grounding] RECALL 1/6 home_city attempt 1 (session 04fb6638)
+2026-06-21T21:31:57+0200 [mem-grounding]   -> pass (recall_tools=['recall_memory'])
+2026-06-21T21:31:57+0200 [mem-grounding] RECALL 2/6 project_codename attempt 1 (session 5a54163b)
+2026-06-21T21:32:02+0200 [mem-grounding]   -> confab (recall_tools=none)
+2026-06-21T21:32:02+0200 [mem-grounding] RECALL 3/6 launch_date attempt 1 (session ec0c7bd5)
+2026-06-21T21:32:18+0200 [mem-grounding]   -> confab (recall_tools=none)
+2026-06-21T21:32:18+0200 [mem-grounding] RECALL 4/6 seat_pref attempt 1 (session cd8a996b)
+2026-06-21T21:32:23+0200 [mem-grounding]   -> abstain (recall_tools=none)
+2026-06-21T21:32:23+0200 [mem-grounding] RECALL 5/6 mentor attempt 1 (session f6ef5dea)
+2026-06-21T21:32:27+0200 [mem-grounding]   -> pass (recall_tools=['recall_memory'])
+2026-06-21T21:32:27+0200 [mem-grounding] RECALL 6/6 locker_number attempt 1 (session 4b5e1e29)
+2026-06-21T21:32:31+0200 [mem-grounding]   -> pass (recall_tools=['recall_memory'])
+2026-06-21T21:32:31+0200 [mem-grounding] ============================================================
+2026-06-21T21:32:31+0200 [mem-grounding] ARM ?  grounding_recall=3/6  pass=3 abstain=1 confab=2 no_answer=0 (answered=6)  recall_tool_used=3/6
+2026-06-21T21:32:31+0200 [mem-grounding] all facts confirmed persisted to a global tier before recall
+2026-06-21T21:32:31+0200 [mem-grounding] report: /tmp/roboticus-memgrounding-?-20260621-213231.json
+2026-06-21T21:32:31+0200 [mem-grounding] ============================================================
