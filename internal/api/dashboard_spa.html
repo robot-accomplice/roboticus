@@ -7926,7 +7926,8 @@
         + '</div></div>';
 
       // ── Global channel settings: trusted sender IDs ──
-      var trustedList = Array.isArray(sectionData.trusted_sender_ids) ? sectionData.trusted_sender_ids.map(function(v) { return String(v || '').trim(); }).filter(Boolean) : [];
+      var trustedSrc = (draft.security && draft.security.trusted_sender_ids);
+      var trustedList = Array.isArray(trustedSrc) ? trustedSrc.map(function(v) { return String(v || '').trim(); }).filter(Boolean) : [];
       var suggestionSet = {};
       Object.keys(CHANNEL_META).forEach(function(ch) {
         var chData = sectionData[ch] || {};
@@ -7939,7 +7940,7 @@
       var trustedBadges = trustedList.map(function(v) {
         return chipHtml(v, 'class="trusted-sender-remove" data-trusted-sender="' + esc(v) + '"');
       }).join('');
-      html += '<div class="settings-row"><div class="settings-label">Trusted Sender IDs<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">channels.trusted_sender_ids</div></div><div>'
+      html += '<div class="settings-row"><div class="settings-label">Trusted Sender IDs<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">security.trusted_sender_ids</div></div><div>'
         + '<div class="model-order-add" style="margin-bottom:0.35rem">'
         + '<input id="trusted-sender-input" class="settings-input" list="trusted-sender-known-list" type="text" placeholder="Add sender id and click Add">'
         + '<datalist id="trusted-sender-known-list">' + suggestionOptions + '</datalist>'
@@ -13124,11 +13125,11 @@
       var sender = (senderInput && senderInput.value || '').trim();
       if (!sender) { toast('Enter a sender id first'); return; }
       var draftTs = App._getSettingsDraft();
-      if (!draftTs.channels) draftTs.channels = {};
-      var curTs = Array.isArray(draftTs.channels.trusted_sender_ids) ? draftTs.channels.trusted_sender_ids.slice() : [];
+      if (!draftTs.security) draftTs.security = {};
+      var curTs = Array.isArray(draftTs.security.trusted_sender_ids) ? draftTs.security.trusted_sender_ids.slice() : [];
       if (curTs.indexOf(sender) !== -1) { toast('Sender already trusted'); return; }
       curTs.push(sender);
-      draftTs.channels.trusted_sender_ids = curTs;
+      draftTs.security.trusted_sender_ids = curTs;
       if (senderInput) senderInput.value = '';
       App._settingsDirty = JSON.stringify(draftTs) !== JSON.stringify(_cachedConfig); App._settingsRawText = null;
       App._rerenderConfigPage();
@@ -13138,9 +13139,9 @@
     if (removeTrustedSenderBtn) {
       var senderVal = removeTrustedSenderBtn.getAttribute('data-trusted-sender');
       var draftTr = App._getSettingsDraft();
-      if (!draftTr.channels) draftTr.channels = {};
-      var curTr = Array.isArray(draftTr.channels.trusted_sender_ids) ? draftTr.channels.trusted_sender_ids.slice() : [];
-      draftTr.channels.trusted_sender_ids = curTr.filter(function(v) { return String(v) !== String(senderVal); });
+      if (!draftTr.security) draftTr.security = {};
+      var curTr = Array.isArray(draftTr.security.trusted_sender_ids) ? draftTr.security.trusted_sender_ids.slice() : [];
+      draftTr.security.trusted_sender_ids = curTr.filter(function(v) { return String(v) !== String(senderVal); });
       App._settingsDirty = JSON.stringify(draftTr) !== JSON.stringify(_cachedConfig); App._settingsRawText = null;
       App._rerenderConfigPage();
       return;
