@@ -46,6 +46,19 @@ func ReadLocalRuntime(ctx context.Context, cfg *core.Config, sidecar *SidecarSta
 	snap := hostresources.Sample(ctx)
 	ram := snap.MemoryTotalBytes
 	recommended := llm.SelectChatModelWeighted(ram, weights)
+	// recommendedReason states WHY this tier is suggested — never present a recommendation
+	// without its rationale. It contrasts the weighted pick against the hardware-max (the
+	// largest tier that fits) to surface how the operator's metascore weights shaped it.
+	hardwareMax := llm.SelectChatModel(ram)
+	var recommendedReason string
+	switch {
+	case ram == 0:
+		recommendedReason = "Hardware wasn't detected, so the floor model (runs anywhere) is suggested. Adjust by enabling any tier below."
+	case recommended.ID == hardwareMax.ID:
+		recommendedReason = "Your routing weights favor quality, so the largest tier that fits your hardware is recommended."
+	default:
+		recommendedReason = "Your routing weights favor speed and lower running cost, so a smaller, faster tier is recommended even though a larger one fits your hardware."
+	}
 	host := cfg.Models.LocalChatHost
 	// A tier is actually USABLE only when the host is enabled AND its sidecar process is
 	// serving (healthy) right now — not merely configured. chatHealthy is the live signal;
@@ -103,8 +116,9 @@ func ReadLocalRuntime(ctx context.Context, cfg *core.Config, sidecar *SidecarSta
 			// than present it as definitively "recommended for your hardware".
 			"unified_memory": runtime.GOOS == "darwin" && runtime.GOARCH == "arm64",
 		},
-		"recommended_id": recommended.ID,
-		"tiers":          tiers,
+		"recommended_id":     recommended.ID,
+		"recommended_reason": recommendedReason,
+		"tiers":              tiers,
 	}
 	if sidecar != nil {
 		out["sidecar"] = map[string]any{"chat": sidecar.Chat, "embedder": sidecar.Embedder}

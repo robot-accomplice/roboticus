@@ -8446,6 +8446,7 @@
           + '<div style="font-size:1.05rem;font-weight:600">' + esc(hwLabel) + '</div>'
           + (recTier ? '<div style="display:flex;align-items:center;gap:6px;font-size:0.74rem;color:var(--muted);margin-top:10px"><span style="color:var(--accent)">↳</span> ' + recLabel + '</div>'
               + '<div style="font-family:var(--font-mono);font-size:0.9rem;color:var(--accent);font-weight:600;margin-top:3px">' + esc(recTier.label || recTier.id) + '</div>'
+              + ((d && d.recommended_reason) ? '<div style="font-size:0.68rem;color:var(--muted);margin-top:5px;line-height:1.4">' + esc(d.recommended_reason) + '</div>' : '')
               + vramCaveat : '')
           + (recTier && !recTier.current ? '<div style="margin-top:14px"><button class="btn" data-models-enable="' + esc(recTier.id) + '" style="font-size:0.62rem;letter-spacing:0.08em;text-transform:uppercase">Enable &amp; download</button></div>' : '')
           + '</div>';
