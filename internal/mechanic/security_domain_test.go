@@ -130,7 +130,7 @@ func TestSecurityDomain_RepairableAppliedOnConfirm(t *testing.T) {
 func TestSecurityDomain_HealthyProposesNothing(t *testing.T) {
 	ctx := context.Background()
 	home := t.TempDir()
-	path := writeTempSecurityConfig(t, "[security]\nprotected_paths = [\""+filepath.Join(home, "secrets")+"\"]\n")
+	path := writeTempSecurityConfig(t, "[security]\nprotected_paths = [\""+filepath.ToSlash(filepath.Join(home, "secrets"))+"\"]\n")
 
 	cfg := &core.Config{}
 	cfg.Security.ProtectedPaths = []string{filepath.Join(home, "secrets")}

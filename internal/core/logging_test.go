@@ -90,6 +90,7 @@ func TestConfigureFileLoggerWritesToFile(t *testing.T) {
 	if err := ConfigureFileLogger(logFile, LogFormatJSON); err != nil {
 		t.Fatalf("ConfigureFileLogger returned error: %v", err)
 	}
+	t.Cleanup(func() { ConfigureLogger(nil, LogFormatJSON) }) // close the file so Windows TempDir cleanup can delete it
 	zerolog.SetGlobalLevel(zerolog.InfoLevel)
 
 	LogCtx(context.Background()).Error().Str("k", "v").Msg("measured LLM provider failed")

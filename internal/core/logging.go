@@ -45,9 +45,10 @@ const (
 // dashboard LogRingBuffer is created later in boot) without losing the original
 // file/console output.
 var (
-	logOut    io.Writer = os.Stderr
-	logFormat string
-	logSink   io.Writer
+	logOut         io.Writer = os.Stderr
+	logFormat      string
+	logSink        io.Writer
+	currentLogFile *os.File
 )
 
 // ConfigureLogger installs the canonical roboticus logger as the global logger.
@@ -59,6 +60,10 @@ var (
 func ConfigureLogger(out io.Writer, format string) {
 	if out == nil {
 		out = os.Stderr
+	}
+	if currentLogFile != nil && out != io.Writer(currentLogFile) {
+		_ = currentLogFile.Close()
+		currentLogFile = nil
 	}
 	logOut = out
 	logFormat = format
@@ -129,6 +134,7 @@ func ConfigureFileLogger(logFilePath, format string) error {
 		return fmt.Errorf("open log file %s: %w", logFilePath, err)
 	}
 	ConfigureLogger(f, format)
+	currentLogFile = f
 	return nil
 }
 

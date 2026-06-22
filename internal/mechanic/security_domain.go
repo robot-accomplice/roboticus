@@ -151,6 +151,15 @@ func (d securityDomain) checkKeystore() []SecurityFinding {
 	return nil
 }
 
+// isAbsConfigPath reports whether a configured filesystem path is absolute,
+// treating a unix-style leading "/" as absolute on every OS. Config paths are
+// portable values (a deployment may carry unix-style paths), so the manual-drift
+// check must not call a "/etc/..." path non-absolute on Windows (where
+// filepath.IsAbs requires a drive letter).
+func isAbsConfigPath(p string) bool {
+	return filepath.IsAbs(p) || strings.HasPrefix(p, "/")
+}
+
 // manualPathFindings flags the MANUAL drift in a configured path list: a
 // non-absolute path (can't be safely resolved) and the overbroad root ("/")
 // which would protect/allow the whole filesystem (narrowing is the operator's
@@ -163,14 +172,14 @@ func manualPathFindings(kind string, paths []string) []SecurityFinding {
 		if p == "" {
 			continue
 		}
-		if !filepath.IsAbs(p) {
+		if !isAbsConfigPath(p) {
 			findings = append(findings, SecurityFinding{
 				Check:  kind,
 				Detail: fmt.Sprintf("%s %q is not an absolute path", kind, p),
 			})
 			continue
 		}
-		if filepath.Clean(p) == string(filepath.Separator) {
+		if c := filepath.Clean(p); c == string(filepath.Separator) || c == "/" {
 			findings = append(findings, SecurityFinding{
 				Check:  kind,
 				Detail: fmt.Sprintf("%s %q is overbroad (covers the entire filesystem)", kind, p),

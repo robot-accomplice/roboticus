@@ -17,6 +17,7 @@ import (
 func TestWebSocketControl_AppInstall(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home) // Windows resolves the home dir via USERPROFILE
 
 	coll := t.TempDir()
 	appDir := filepath.Join(coll, "test-app")
