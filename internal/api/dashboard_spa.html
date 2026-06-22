@@ -8455,8 +8455,8 @@
       var dlBanner = '';
       if (cd && cd.status === 'downloading') {
         dlBanner = '<div style="margin-bottom:1.25rem;padding:14px 18px;background:var(--surface-2);border:1px solid var(--accent-glow);border-radius:6px">'
-          + '<div style="display:flex;justify-content:space-between;align-items:center;font-size:0.8rem;color:var(--text);margin-bottom:9px"><span>Downloading <b style="font-family:var(--font-mono)">' + esc(cd.file || cd.repo || 'model') + '</b></span><span style="font-family:var(--font-mono);color:var(--accent)">' + (cd.pct || 0) + '%</span></div>'
-          + '<div style="height:8px;background:var(--surface);border-radius:4px;overflow:hidden"><div style="height:100%;width:' + (cd.pct || 0) + '%;background:var(--accent);transition:width 0.3s"></div></div></div>';
+          + '<div style="display:flex;justify-content:space-between;align-items:center;font-size:0.8rem;color:var(--text);margin-bottom:9px"><span>Downloading <b style="font-family:var(--font-mono)">' + esc(cd.file || cd.repo || 'model') + '</b></span><span id="chat-dl-pct" style="font-family:var(--font-mono);color:var(--accent)">' + (cd.pct || 0) + '%</span></div>'
+          + '<div style="height:8px;background:var(--surface);border-radius:4px;overflow:hidden"><div id="chat-dl-bar" style="height:100%;width:' + (cd.pct || 0) + '%;background:var(--accent);transition:width 0.3s"></div></div></div>';
       } else if (cd && cd.status === 'done') {
         dlBanner = '<div style="margin-bottom:1.25rem;padding:14px 18px;background:var(--surface-2);border:1px solid var(--border-ghost);border-left:3px solid var(--accent);border-radius:6px;font-size:0.82rem;color:var(--text)"><span class="badge success" style="font-size:0.6rem;margin-right:8px">downloaded</span><b style="font-family:var(--font-mono)">' + esc(cd.file || cd.repo || 'model') + '</b> is downloaded and pinned, and is being activated locally now \u2014 no restart needed.</div>';
       } else if (cd && cd.status === 'failed') {
@@ -15154,8 +15154,22 @@
       if (App.page === 'wallet') App.navigate('wallet');
     },
     'local_runtime.snapshot': function(data) {
+      var prevCd = (App._localRuntimeSnapshot || {}).chat_download;
       App._localRuntimeSnapshot = data || { tiers: [] };
-      if (App.page === 'models') App.navigate('models');
+      if (App.page !== 'models') return;
+      var cd = data && data.chat_download;
+      // While a download is in flight, update ONLY the bar in place — a full navigate()
+      // per progress push races (async renders skip frames -> a 0%->100% jump). A full
+      // re-render only on status transitions (start / done / failed), which change the
+      // banner's structure.
+      var bar = document.getElementById('chat-dl-bar');
+      if (cd && cd.status === 'downloading' && bar && prevCd && prevCd.status === 'downloading') {
+        bar.style.width = (cd.pct || 0) + '%';
+        var pctEl = document.getElementById('chat-dl-pct');
+        if (pctEl) pctEl.textContent = (cd.pct || 0) + '%';
+        return;
+      }
+      App.navigate('models');
     },
     'logs.snapshot': function(data) {
       App._logsSnapshot = data || { entries: [] };

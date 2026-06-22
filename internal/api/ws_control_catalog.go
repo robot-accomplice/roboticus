@@ -170,6 +170,7 @@ func startChatModelInstall(deps WSHandlerDeps, spec llm.GGUFSpec, pin core.GGUFS
 		defer cancel()
 		dest := llm.BundledGGUFPath(cfg, spec)
 		lastPct := -1
+		var lastNotify time.Time
 		onProgress := func(written, total int64) {
 			if total <= 0 {
 				return
@@ -180,7 +181,15 @@ func startChatModelInstall(deps WSHandlerDeps, spec llm.GGUFSpec, pin core.GGUFS
 			}
 			lastPct = pct
 			chatDownloads.progress(pct)
-			notify()
+			// Throttle UI pushes: the event bus is non-blocking and DROPS events when a
+			// subscriber can't keep up, so pushing ~1/percent floods it and the bar jumps
+			// 0->100. Push at most ~2.5/s (plus always the terminal 100%); the registry
+			// already holds the latest pct, so each push carries the current value.
+			now := time.Now()
+			if pct >= 100 || now.Sub(lastNotify) >= 400*time.Millisecond {
+				lastNotify = now
+				notify()
+			}
 		}
 		if err := llm.ProvisionGGUF(dlCtx, spec, dest, chatDownloadHTTPClient(), nil, onProgress); err != nil {
 			chatDownloads.fail(err.Error())
