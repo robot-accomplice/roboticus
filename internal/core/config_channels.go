@@ -12,6 +12,10 @@ type ChannelsConfig struct {
 	Email    *EmailConfig    `json:"email,omitempty" toml:"email" mapstructure:"email"`
 	Voice    *VoiceConfig    `json:"voice,omitempty" toml:"voice" mapstructure:"voice"`
 
+	// StartupAnnouncements lists the channels on which to announce to the operator that
+	// the agent is online when the daemon starts. Empty disables startup announcements.
+	StartupAnnouncements []string `json:"startup_announcements,omitempty" toml:"startup_announcements" mapstructure:"startup_announcements"`
+
 	// Legacy flat fields removed — keys come from keystore, channel tokens
 	// are referenced via token_ref in per-channel configs.
 }
