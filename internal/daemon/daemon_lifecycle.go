@@ -55,6 +55,12 @@ func (d *Daemon) Start(s service.Service) error {
 	d.cancel = cancel
 	d.runtimeCtx = ctx
 
+	// Expose runtime chat-sidecar restart to the dashboard controls (install / enable /
+	// disable) so an installed or toggled model activates without a daemon restart.
+	if d.appState != nil {
+		d.appState.RestartChatSidecar = d.RestartChatSidecar
+	}
+
 	log.Info().Str("agent", d.cfg.Agent.Name).Str("platform", service.Platform()).Int("port", d.cfg.Server.Port).Msg("roboticus starting")
 	d.lifecycleMu.Lock()
 	d.wg.Add(1)

@@ -1,0 +1,33 @@
+{
+  "results": [
+    {
+      "id": "multifact_summary_survives",
+      "severity": "release_gate",
+      "passed": true,
+      "reasons": [],
+      "content_head": "ZULU-4417\nap-south-1\n9300"
+    },
+    {
+      "id": "exact_reference_survives",
+      "severity": "release_gate",
+      "passed": true,
+      "reasons": [],
+      "content_head": "REF-88231-QX confirmed."
+    },
+    {
+      "id": "substantive_answer_not_canned",
+      "severity": "release_gate",
+      "passed": true,
+      "reasons": [],
+      "content_head": "Append-only logs simplify crash recovery because they eliminate in-place updates \u2014 you never overwrite old data, so a crash can't leave a partially written page in an inconsistent state. Recovery just"
+    },
+    {
+      "id": "capable_listing_not_falsely_refused",
+      "severity": "stress_only",
+      "passed": true,
+      "reasons": [],
+      "content_head": "Here are the files and directories in your workspace:\n\n**Files (root level):**\n- `FIRMWARE.toml` \u2014 1,342 bytes\n- `FIRMWARE.toml.bak.20260425-115353` \u2014 1,404 bytes\n- `FIRMWARE.toml.bak.20260425-115444`"
+    }
+  ],
+  "gate_failures": []
+}

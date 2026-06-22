@@ -81,7 +81,7 @@ func (r *SessionRepository) DeleteSession(ctx context.Context, sessionID string)
 // first error. Dependency graph (children → parent):
 //
 //	tool_calls / context_snapshots / turn_diagnostic_events → turns → sessions
-//	turn_feedback / delegation_outcomes → turns, sessions
+//	turn_feedback → turns, sessions
 //	turn_diagnostics / model_selection_events / approval_requests /
 //	  session_model_performance → sessions
 //	consent_requests / context_checkpoints / session_messages → sessions
@@ -124,7 +124,6 @@ func deleteSessionCascade(ctx context.Context, q Querier, sessionID string) erro
 		sql   string
 	}{
 		{"turn_feedback", `DELETE FROM turn_feedback WHERE session_id = ?`},
-		{"delegation_outcomes", `DELETE FROM delegation_outcomes WHERE session_id = ?`},
 		// session-scoped dependents added after the original cascade. Each was
 		// either silently orphaned (no FK) or — for session_model_performance,
 		// which has a sessions(id) FK — would fail the DELETE FROM sessions below

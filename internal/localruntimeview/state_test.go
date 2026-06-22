@@ -9,7 +9,7 @@ import (
 )
 
 func TestReadLocalRuntime_NilConfig(t *testing.T) {
-	out := ReadLocalRuntime(context.Background(), nil, nil)
+	out := ReadLocalRuntime(context.Background(), nil, nil, llm.RoutingWeights{})
 	if out["error"] == nil {
 		t.Fatal("nil config should report an error")
 	}
@@ -20,7 +20,7 @@ func TestReadLocalRuntime_NilConfig(t *testing.T) {
 
 func TestReadLocalRuntime_CatalogAndRecommendation(t *testing.T) {
 	cfg := &core.Config{}
-	out := ReadLocalRuntime(context.Background(), cfg, nil)
+	out := ReadLocalRuntime(context.Background(), cfg, nil, llm.RoutingWeights{})
 
 	tiers, ok := out["tiers"].([]map[string]any)
 	if !ok {
@@ -81,17 +81,20 @@ func TestReadLocalRuntime_PinnedCurrentAndSidecar(t *testing.T) {
 			Size:     floor.GGUF.Size,
 		},
 	}
-	out := ReadLocalRuntime(context.Background(), cfg, &SidecarStatus{Chat: "running", Embedder: "running"})
+	out := ReadLocalRuntime(context.Background(), cfg, &SidecarStatus{Chat: "healthy", Embedder: "healthy"}, llm.RoutingWeights{})
 
 	host := out["chat_host"].(map[string]any)
 	if !host["enabled"].(bool) {
 		t.Error("chat_host.enabled should be true")
 	}
+	if !host["serving"].(bool) {
+		t.Error("chat_host.serving should be true when enabled and the sidecar is healthy")
+	}
 	if host["current_id"].(string) != floor.ID {
 		t.Errorf("current_id = %q, want %q (matched by content SHA)", host["current_id"], floor.ID)
 	}
 	tiers := out["tiers"].([]map[string]any)
-	currentCount := 0
+	currentCount, servingCount := 0, 0
 	for _, tr := range tiers {
 		if tr["current"].(bool) {
 			currentCount++
@@ -99,12 +102,91 @@ func TestReadLocalRuntime_PinnedCurrentAndSidecar(t *testing.T) {
 				t.Errorf("current tier %q != floor %q", tr["id"], floor.ID)
 			}
 		}
+		if tr["serving"].(bool) {
+			servingCount++
+			if tr["id"].(string) != floor.ID {
+				t.Errorf("serving tier %q != floor %q", tr["id"], floor.ID)
+			}
+		}
 	}
 	if currentCount != 1 {
 		t.Errorf("exactly one current tier expected, got %d", currentCount)
 	}
+	if servingCount != 1 {
+		t.Errorf("exactly one serving tier expected (healthy sidecar), got %d", servingCount)
+	}
 	sidecar, ok := out["sidecar"].(map[string]any)
-	if !ok || sidecar["chat"] != "running" || sidecar["embedder"] != "running" {
+	if !ok || sidecar["chat"] != "healthy" || sidecar["embedder"] != "healthy" {
 		t.Errorf("sidecar live state not surfaced: %v", out["sidecar"])
+	}
+}
+
+// Enabled but the sidecar is still starting (or crashed): the tier stays "current" (pinned,
+// so no redundant Enable button) but must NOT be "serving" — it cannot claim the "active"
+// badge until the process is actually healthy and a request would be served.
+func TestReadLocalRuntime_EnabledStartingIsNotServing(t *testing.T) {
+	floor := llm.FloorChatModel()
+	cfg := &core.Config{}
+	cfg.Models.LocalChatHost = core.LocalChatHostConfig{
+		Enable: true,
+		GGUF: core.GGUFSpecConfig{
+			Repo: floor.GGUF.Repo, Revision: floor.GGUF.Revision, File: floor.GGUF.File,
+			SHA256: floor.GGUF.SHA256, Size: floor.GGUF.Size,
+		},
+	}
+	out := ReadLocalRuntime(context.Background(), cfg, &SidecarStatus{Chat: "starting", Embedder: "healthy"}, llm.RoutingWeights{})
+
+	if !out["chat_host"].(map[string]any)["enabled"].(bool) {
+		t.Error("chat_host.enabled should be true")
+	}
+	if out["chat_host"].(map[string]any)["serving"].(bool) {
+		t.Error("chat_host.serving must be false while the sidecar is only starting")
+	}
+	for _, tr := range out["tiers"].([]map[string]any) {
+		if tr["id"].(string) != floor.ID {
+			continue
+		}
+		if !tr["current"].(bool) {
+			t.Error("pinned tier should stay current (enabled) so no redundant Enable button")
+		}
+		if tr["serving"].(bool) {
+			t.Error("pinned tier must not be serving while the sidecar is starting (no false 'active')")
+		}
+	}
+}
+
+// A disabled host is not actively serving any tier: even though the pinned GGUF SHA
+// still matches a catalog entry, no tier should be marked "current" (the row's "active"
+// badge) — it should offer "Enable" to re-activate instead. current_id still resolves so
+// the chat-host card can show which model is configured.
+func TestReadLocalRuntime_DisabledHostDropsCurrentBadge(t *testing.T) {
+	floor := llm.FloorChatModel()
+	cfg := &core.Config{}
+	cfg.Models.LocalChatHost = core.LocalChatHostConfig{
+		Enable: false,
+		GGUF: core.GGUFSpecConfig{
+			Repo:     floor.GGUF.Repo,
+			Revision: floor.GGUF.Revision,
+			File:     floor.GGUF.File,
+			SHA256:   floor.GGUF.SHA256,
+			Size:     floor.GGUF.Size,
+		},
+	}
+	out := ReadLocalRuntime(context.Background(), cfg, nil, llm.RoutingWeights{})
+
+	chatHost := out["chat_host"].(map[string]any)
+	if chatHost["enabled"].(bool) {
+		t.Error("chat_host.enabled should be false")
+	}
+	if chatHost["serving"].(bool) {
+		t.Error("chat_host.serving should be false when the host is disabled")
+	}
+	for _, tr := range out["tiers"].([]map[string]any) {
+		if tr["current"].(bool) {
+			t.Errorf("tier %q marked current while host disabled; expected none", tr["id"])
+		}
+		if tr["serving"].(bool) {
+			t.Errorf("tier %q marked serving while host disabled; expected none", tr["id"])
+		}
 	}
 }

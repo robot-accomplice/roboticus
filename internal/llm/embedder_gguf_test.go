@@ -48,7 +48,7 @@ func specFor(srv *httptest.Server, body []byte) GGUFSpec {
 func provisionFromServer(ctx context.Context, t *testing.T, srv *httptest.Server, spec GGUFSpec, dest string, onStatus func(string)) error {
 	t.Helper()
 	client := &http.Client{Transport: redirectTransport{target: srv.URL}}
-	return ProvisionGGUF(ctx, spec, dest, client, onStatus)
+	return ProvisionGGUF(ctx, spec, dest, client, onStatus, nil)
 }
 
 // redirectTransport sends every request to the test server regardless of the

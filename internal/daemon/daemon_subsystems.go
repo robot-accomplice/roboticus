@@ -89,6 +89,10 @@ func (d *Daemon) run(ctx context.Context) {
 		d.runChannelListener(ctx)
 	}()
 
+	// Startup announcements: tell the operator the agent is online on the configured
+	// channels. Enqueued (the delivery worker above drains it once adapters are ready).
+	d.announceStartup()
+
 	// Cron worker.
 	d.wg.Add(1)
 	go func() {

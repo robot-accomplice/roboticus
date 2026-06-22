@@ -41,7 +41,7 @@ func TestExecuteDelegation_UsesOrchestrationControlPlane(t *testing.T) {
 	outcome := pipe.executeDelegation(context.Background(), sess, &DecompositionResult{
 		Decision: DecompDelegated,
 		Subtasks: []string{"Find source evidence", "Write final summary"},
-	}, "turn-1")
+	})
 	if outcome == nil || !outcome.Complete {
 		t.Fatalf("unexpected delegation outcome: %+v", outcome)
 	}
@@ -97,7 +97,7 @@ func TestExecuteDelegation_RetiresChatOnlyWorkflow(t *testing.T) {
 	outcome := pipe.executeDelegation(context.Background(), sess, &DecompositionResult{
 		Decision: DecompDelegated,
 		Subtasks: []string{"What is the weather in Geneva?"},
-	}, "turn-1")
+	})
 	if outcome == nil || !outcome.Complete {
 		t.Fatalf("expected a complete chat answer, got %+v", outcome)
 	}
@@ -126,7 +126,7 @@ func TestExecuteDelegation_ThreadsIncompleteWorkflowBackToInference(t *testing.T
 	outcome := pipe.executeDelegation(context.Background(), sess, &DecompositionResult{
 		Decision: DecompDelegated,
 		Subtasks: []string{"Find source evidence"},
-	}, "turn-1")
+	})
 	if outcome == nil || outcome.Complete {
 		t.Fatalf("unexpected delegation outcome: %+v", outcome)
 	}

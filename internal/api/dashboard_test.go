@@ -367,7 +367,6 @@ func TestDashboard_MetricsPageDataSources(t *testing.T) {
 		"/api/stats/efficiency",
 		"/api/stats/transactions",
 		"/api/stats/throttle",
-		"/api/delegations",
 	}
 	for _, ep := range endpoints {
 		t.Run(ep, func(t *testing.T) {

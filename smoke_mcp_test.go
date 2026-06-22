@@ -64,21 +64,14 @@ func TestSmoke_MCPAndPlugins(t *testing.T) {
 	assertStatus(t, resp, 200)
 }
 
-// TestSmoke_ThemesAndDelegations covers theme catalog/active and delegations.
-func TestSmoke_ThemesAndDelegations(t *testing.T) {
+// TestSmoke_Themes covers theme catalog/active.
+func TestSmoke_Themes(t *testing.T) {
 	env := newSmokeEnv(t)
 	client, base := env.client, env.base
 
-	resp := get(t, client, base+"/api/delegations")
+	resp := get(t, client, base+"/api/themes/catalog")
 	assertStatus(t, resp, 200)
 	body := readJSON(t, resp)
-	if _, ok := body["delegations"]; !ok {
-		t.Fatal("missing delegations")
-	}
-
-	resp = get(t, client, base+"/api/themes/catalog")
-	assertStatus(t, resp, 200)
-	body = readJSON(t, resp)
 	themes := body["themes"].([]any)
 	if len(themes) < 5 {
 		t.Errorf("themes = %d, want >= 5", len(themes))

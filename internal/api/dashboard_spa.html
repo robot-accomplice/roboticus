@@ -878,7 +878,7 @@
     .cal-grid-wrap { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border-ghost); }
     .cal-dow-row { display: grid; grid-template-columns: repeat(7, 1fr); border-bottom: 1px solid var(--border-ghost); flex-shrink: 0; }
     .cal-dow { padding: 0.375rem 0.25rem; text-align: center; font-size: 0.5625rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); background: var(--surface); }
-    .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); grid-auto-rows: 1fr; flex: 1; min-height: 0; }
+    .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); grid-auto-rows: 1fr; flex: 1; min-height: 0; background: var(--surface); }
     .cal-day { background: var(--bg); padding: 0.25rem 0.375rem; cursor: pointer; transition: background 0.15s; position: relative; border-right: 1px solid var(--border-ghost); border-bottom: 1px solid var(--border-ghost); overflow: hidden; display: flex; flex-direction: column; }
     .cal-day:nth-child(7n) { border-right: none; }
     .cal-day:hover { background: rgba(193,128,255,0.04); }
@@ -895,7 +895,7 @@
     .cal-evt.past { opacity: 0.75; cursor: default; }
     .cal-evt.past:hover { filter: none; }
     /* D1: compact per-day job dots (no repeated labels); errors pop at a glance */
-    .cal-events-compact { display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 3px; flex: 1; min-height: 0; overflow: hidden; }
+    .cal-events-compact { display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 3px; flex: 1; min-height: 0; overflow: hidden; padding: 3px; }
     .cal-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--cal-dot, #9baad6); cursor: pointer; flex-shrink: 0; transition: transform 0.12s; }
     .cal-dot:hover { transform: scale(1.4); }
     .cal-dot.sched { background: transparent; box-shadow: inset 0 0 0 1.5px var(--cal-dot, #9baad6); opacity: 0.85; }
@@ -1230,6 +1230,20 @@
   var titles = { overview: 'Overview', sessions: 'Sessions', context: 'Context', memory: 'Memory', skills: 'Skills & Plugins', agents: 'Agents', scheduler: 'Scheduler', tasks: 'Tasks', integrations: 'Integrations', metrics: 'Observability', efficiency: 'Prompt Performance', wallet: 'Wallet', models: 'Models', settings: 'Settings', workspace: 'Workspace' };
 
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+  // Elapsed-time helpers for the local-model download bar. fmtDlElapsed renders M:SS from
+  // a unix start time; tickChatDlElapsed runs on a 1s interval so the counter advances even
+  // between throttled progress pushes (and while the bar sits at 0% on the first chunk).
+  function fmtDlElapsed(startedAt) {
+    var secs = Math.max(0, Math.floor(Date.now() / 1000 - startedAt));
+    var m = Math.floor(secs / 60), s = secs % 60;
+    return m + ':' + (s < 10 ? '0' : '') + s;
+  }
+  function tickChatDlElapsed() {
+    var cd = (App._localRuntimeSnapshot || {}).chat_download;
+    if (!cd || cd.status !== 'downloading' || !cd.started_at) return;
+    var el = document.getElementById('chat-dl-elapsed');
+    if (el) el.textContent = fmtDlElapsed(cd.started_at);
+  }
   // Shared status primitive: a .badge always carries its mandatory glyph (✓ ! × ○)
   // via CSS ::before, so status is never conveyed by color alone (design language
   // §08/§12, a11y A6). kind synonyms are normalized; label is escaped.
@@ -6636,19 +6650,61 @@
           }
           if (!failed) return;
           var key = (failed.name || failed.step_type || failed.type || 'failure');
-          var g = groups[key] || (groups[key] = { title: key, count: 0, lastSeen: '', sample: '', channel: t.channel || '' });
+          var g = groups[key] || (groups[key] = { title: key, count: 0, lastSeen: '', sample: '', channel: t.channel || '', items: [] });
           g.count++;
+          // Capture the real per-failure context the trace records: the failure kind
+          // (error/timeout), latency, the turn id, and any stage output. Stages don't
+          // persist a rich error string (the RCA fallback notes canonical diagnostics
+          // aren't kept), so when there's no output we say so and offer the trace drill-in
+          // rather than repeating the stage name (which read as anemic).
+          var fdetail = String(failed.output || failed.input || failed.action || '');
+          g.items.push({
+            time: t.created_at || '',
+            channel: t.channel || '',
+            turnId: t.turn_id || '',
+            sessionId: t.session_id || '',
+            outcome: String(failed.outcome || failed.status || '').toLowerCase(),
+            durMs: (failed.duration_ms != null ? failed.duration_ms : null),
+            detail: fdetail
+          });
           if (!g.lastSeen || (t.created_at && t.created_at > g.lastSeen)) {
             g.lastSeen = t.created_at || g.lastSeen;
-            g.sample = String(failed.output || failed.input || failed.action || failed.name || key);
+            g.sample = fdetail || ('outcome: ' + (failed.outcome || failed.status || 'failure'));
           }
         });
         var groupList = Object.keys(groups).map(function(k) { return groups[k]; }).sort(function(a, b) { return b.count - a.count; });
+        var _egOpen = App._errGroupOpen || (App._errGroupOpen = {});
         var groupCards = groupList.map(function(g) {
-          return '<div style="padding:0.8rem 0.9rem;background:var(--surface);border:1px solid var(--border-ghost);border-left:2px solid var(--error);border-radius:4px;margin-bottom:0.7rem">'
-            + '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><span style="font-size:0.82rem;color:var(--text)">' + esc(g.title) + '</span>' + statusBadgeHTML('error', String(g.count)) + '</div>'
-            + (g.sample ? '<div style="font-family:var(--font-mono);font-size:0.68rem;color:var(--outline);margin-top:0.45rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(truncate(g.sample, 110)) + '</div>' : '')
+          var isOpen = !!_egOpen[g.title];
+          var itemsHtml = '';
+          if (isOpen) {
+            itemsHtml = '<div style="margin-top:0.6rem;border-top:1px solid var(--border-ghost);padding-top:0.5rem;display:flex;flex-direction:column;gap:0.5rem;max-height:300px;overflow-y:auto">'
+              + g.items.slice().reverse().map(function(it) {
+                  var meta = [];
+                  if (it.outcome) meta.push(it.outcome);
+                  if (it.durMs != null) meta.push(it.durMs + 'ms');
+                  if (it.turnId) meta.push('turn ' + String(it.turnId).slice(0, 8));
+                  var clickable = it.sessionId ? ' data-errjump-session="' + esc(it.sessionId) + '" title="Open this turn in Live Traces"' : '';
+                  var cursor = it.sessionId ? 'cursor:pointer;' : '';
+                  var body = it.detail
+                    ? '<div style="color:var(--text);word-break:break-word;white-space:pre-wrap;margin-top:3px">' + esc(truncate(it.detail, 400)) + '</div>'
+                    : '<div style="color:var(--muted);font-style:italic;margin-top:3px">no stage detail recorded — open the turn trace for full RCA</div>';
+                  return '<div' + clickable + ' style="' + cursor + 'font-family:var(--font-mono);font-size:0.64rem;line-height:1.4;border-left:2px solid var(--error);padding:1px 0 1px 0.55rem">'
+                    + '<div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline">'
+                    + '<span style="color:var(--outline)">' + esc(formatRelative(it.time)) + (it.channel ? ' / ' + esc(it.channel) : '') + '</span>'
+                    + (meta.length ? '<span style="color:var(--error);font-size:0.6rem;text-transform:uppercase;letter-spacing:0.04em">' + esc(meta.join(' · ')) + '</span>' : '')
+                    + '</div>'
+                    + body
+                    + (it.sessionId ? '<div style="color:var(--accent);font-size:0.6rem;margin-top:2px">open trace →</div>' : '')
+                    + '</div>';
+                }).join('')
+              + '</div>';
+          }
+          return '<div data-errgroup="' + esc(g.title) + '" title="' + (isOpen ? 'Collapse' : 'Expand') + ' to see the ' + g.count + ' failure(s)" style="padding:0.8rem 0.9rem;background:var(--surface);border:1px solid var(--border-ghost);border-left:2px solid var(--error);border-radius:4px;margin-bottom:0.7rem;cursor:pointer">'
+            + '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><span style="font-size:0.82rem;color:var(--text);display:flex;align-items:center;gap:0.4rem"><span style="color:var(--muted);font-size:0.7rem;width:0.7rem;display:inline-block">' + (isOpen ? '▾' : '▸') + '</span>' + esc(g.title) + '</span>' + statusBadgeHTML('error', String(g.count)) + '</div>'
+            + (!isOpen && g.sample ? '<div style="font-family:var(--font-mono);font-size:0.68rem;color:var(--outline);margin-top:0.45rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">' + esc(truncate(g.sample, 110)) + '</div>' : '')
             + '<div style="font-family:var(--font-headline);font-size:0.62rem;color:var(--muted);margin-top:0.4rem">last seen ' + esc(formatRelative(g.lastSeen)) + (g.channel ? ' / ' + esc(g.channel) : '') + '</div>'
+            + itemsHtml
             + '</div>';
         }).join('');
         var errorPane = '<div class="card">'
@@ -6662,20 +6718,15 @@
         var liveChip = App._logsSnapshot
           ? '<span style="display:inline-flex;align-items:center;gap:7px;font-family:var(--font-headline);font-size:0.56rem;letter-spacing:0.1em;color:var(--muted)"><span class="status-dot live"></span>LIVE</span>'
           : '<span style="display:inline-flex;align-items:center;gap:7px;font-family:var(--font-headline);font-size:0.56rem;letter-spacing:0.1em;color:var(--muted)"><span class="status-dot neutral"></span>CONNECTING</span>';
-        var logRows = logEntries.map(function(le) {
-          var lvl = String(le.level || '').toLowerCase();
-          var lc = (lvl === 'error' || lvl === 'fatal' || lvl === 'panic') ? 'var(--error)' : (lvl === 'warn' || lvl === 'warning') ? 'var(--warning)' : (lvl === 'debug' || lvl === 'trace') ? 'var(--outline)' : 'var(--text)';
-          return '<div style="display:flex;gap:0.6rem;padding:0.2rem 0;border-bottom:1px solid var(--border-ghost);font-family:var(--font-mono);font-size:0.68rem;line-height:1.45">'
-            + '<span style="color:var(--outline);flex-shrink:0">' + esc(formatTime(le.timestamp)) + '</span>'
-            + '<span style="color:' + lc + ';flex-shrink:0;text-transform:uppercase;font-size:0.6rem;width:42px">' + esc(String(le.level || '')) + '</span>'
-            + '<span style="color:var(--text);min-width:0;word-break:break-word">' + esc(String(le.message || '')) + '</span>'
-            + '</div>';
-        }).join('');
+        var logRows = buildLogRowsHTML(logEntries);
         var logPane = '<div class="card" style="display:flex;flex-direction:column">'
           + '<div style="display:flex;align-items:center;justify-content:space-between"><div class="card-title" style="margin-bottom:0">Log tail</div>' + liveChip + '</div>'
-          + '<div style="margin-top:0.7rem;max-height:440px;overflow-y:auto">' + (logRows || emptyState('No log entries captured yet.')) + '</div>'
+          + '<div id="log-tail-scroll" style="margin-top:0.7rem;max-height:calc(100vh - 280px);min-height:320px;overflow-y:auto">' + (logRows || emptyState('No log entries captured yet.')) + '</div>'
           + '</div>';
 
+        // After the tab paints, pin the log tail to the newest line (a tail opens at the
+        // bottom). Live updates thereafter are handled incrementally by logs.snapshot.
+        setTimeout(function() { var el = document.getElementById('log-tail-scroll'); if (el) el.scrollTop = el.scrollHeight; }, 0);
         return tabBar + '<div style="max-width:1120px;display:grid;grid-template-columns:1fr 1fr;gap:1rem;align-items:start">' + errorPane + logPane + '</div>';
       });
     },
@@ -6697,21 +6748,27 @@
           return tabBar + '<div style="max-width:1120px">' + emptyState('No delegations recorded yet. When the orchestrator hands a task to a delegate agent, the outcome (completed / failed), per-agent success rate, and the chain appear here.') + '</div>';
         }
 
-        // Outcome bar. The backend records only success (bool); there is no
-        // "escalated" classification, so the bar is honestly two-segment
-        // (Completed / Failed) rather than inventing a third category.
-        var successful = stats.successful != null ? Number(stats.successful) : outcomes.filter(function(o) { return o.success; }).length;
-        var failed = Math.max(0, totalDels - successful);
-        var sucPct = totalDels ? Math.round(successful / totalDels * 100) : 0;
-        var failPct = totalDels ? 100 - sucPct : 0;
-        var outcomeBar = '<div class="card" style="margin-bottom:1rem"><div class="card-title" style="display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap"><span>Delegation outcomes</span><span style="font-family:var(--font-mono);font-size:0.7rem;color:var(--outline);font-weight:400">' + totalDels + ' delegated</span></div>'
+        // Outcome bar from each row's real status: completed / failed / pending (planned or
+        // in-flight). Pending is its own segment so a planned or running delegation is never
+        // mislabeled as failed.
+        function dStatus(o) { return String(o.pattern || (o.success ? 'completed' : '')).toLowerCase(); }
+        var completed = outcomes.filter(function(o) { return o.success || dStatus(o) === 'completed'; }).length;
+        var failed = outcomes.filter(function(o) { return dStatus(o) === 'failed'; }).length;
+        var pending = Math.max(0, outcomes.length - completed - failed);
+        var barTotal = outcomes.length || 1;
+        var sucPct = Math.round(completed / barTotal * 100);
+        var failPct = Math.round(failed / barTotal * 100);
+        var pendPct = Math.max(0, 100 - sucPct - failPct);
+        var outcomeBar = '<div class="card" style="margin-bottom:1rem"><div class="card-title" style="display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap"><span>Delegation outcomes</span><span style="font-family:var(--font-mono);font-size:0.7rem;color:var(--outline);font-weight:400">' + outcomes.length + ' delegated</span></div>'
           + '<div style="display:flex;height:14px;border-radius:4px;overflow:hidden;margin-top:0.75rem;background:var(--surface-4)">'
-          + (successful ? '<div style="height:14px;width:' + sucPct + '%;background:var(--success)"></div>' : '')
+          + (completed ? '<div style="height:14px;width:' + sucPct + '%;background:var(--success)"></div>' : '')
           + (failed ? '<div style="height:14px;width:' + failPct + '%;background:var(--error)"></div>' : '')
+          + (pending ? '<div style="height:14px;width:' + pendPct + '%;background:var(--warning)"></div>' : '')
           + '</div>'
           + '<div style="display:flex;gap:22px;margin-top:0.85rem;flex-wrap:wrap">'
-          + '<div style="display:flex;align-items:center;gap:8px"><span class="status-dot success"></span><span style="font-size:0.78rem;color:var(--text)">Completed</span><span style="font-family:var(--font-mono);font-size:0.74rem;color:var(--muted)">' + successful + ' · ' + sucPct + '%</span></div>'
+          + '<div style="display:flex;align-items:center;gap:8px"><span class="status-dot success"></span><span style="font-size:0.78rem;color:var(--text)">Completed</span><span style="font-family:var(--font-mono);font-size:0.74rem;color:var(--muted)">' + completed + ' · ' + sucPct + '%</span></div>'
           + '<div style="display:flex;align-items:center;gap:8px"><span class="status-dot error"></span><span style="font-size:0.78rem;color:var(--text)">Failed</span><span style="font-family:var(--font-mono);font-size:0.74rem;color:var(--muted)">' + failed + ' · ' + failPct + '%</span></div>'
+          + (pending ? '<div style="display:flex;align-items:center;gap:8px"><span class="status-dot" style="background:var(--warning)"></span><span style="font-size:0.78rem;color:var(--text)">Pending</span><span style="font-family:var(--font-mono);font-size:0.74rem;color:var(--muted)">' + pending + ' · ' + pendPct + '%</span></div>' : '')
           + '</div></div>';
 
         // By delegate agent: success bars aggregated from assigned_agents_json.
@@ -6746,7 +6803,12 @@
           try { ags = JSON.parse(o.assigned_agents_json || '[]'); } catch (e) { ags = (o.assigned_agents_json ? [o.assigned_agents_json] : []); }
           var chain = ags.length ? ags.join(' → ') : '—';
           var q = (o.quality_score != null) ? Number(o.quality_score).toFixed(2) : '';
-          var badge = statusBadgeHTML(o.success ? 'success' : 'error', o.success ? 'Completed' : 'Failed');
+          var rowSt = dStatus(o);
+          var badge = (rowSt === 'completed' || o.success) ? statusBadgeHTML('success', 'Completed')
+            : rowSt === 'failed' ? statusBadgeHTML('error', 'Failed')
+            : rowSt === 'planned' ? statusBadgeHTML('neutral', 'Planned')
+            : (rowSt === 'running' || rowSt === 'in_progress') ? statusBadgeHTML('warning', 'Running')
+            : statusBadgeHTML('neutral', o.pattern || '—');
           return '<tr>'
             + '<td style="white-space:nowrap;color:var(--outline);font-family:var(--font-mono)">' + esc(formatRelative(o.created_at)) + '</td>'
             + '<td class="dt-mono" style="font-size:0.72rem">' + esc(truncate(chain, 36)) + '</td>'
@@ -7531,6 +7593,7 @@
       })();
       var savebarBtnBase = 'padding:0.5rem 0.9rem;border-radius:var(--radius);font-family:var(--font-headline);font-size:0.64rem;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;cursor:pointer;white-space:nowrap;';
       var dirtyText = dirty ? (dirtyCount + (dirtyCount === 1 ? ' unsaved change' : ' unsaved changes')) : 'No unsaved changes';
+      if (!dirty) return '';
       return '<div class="settings-savebar" style="position:sticky;bottom:0;z-index:30;margin-top:1.25rem;max-width:1080px;background:rgba(8,19,41,0.95);backdrop-filter:blur(7px);border:1px solid var(--accent-glow);border-radius:var(--radius);padding:0.7rem 1rem;display:flex;align-items:center;justify-content:space-between;gap:1rem;flex-wrap:wrap;box-shadow:0 -10px 34px rgba(0,0,0,0.45)">'
         + '<span style="display:flex;align-items:center;gap:0.6rem;font-size:0.82rem;color:' + (dirty ? 'var(--text)' : 'var(--muted)') + '"><span class="settings-dirty-dot" style="margin-left:0;' + (dirty ? '' : 'background:var(--outline);box-shadow:none;') + '"></span><span id="settings-dirty-label">' + esc(dirtyText) + '</span></span>'
         + '<div style="display:flex;align-items:center;gap:0.5rem;flex-wrap:wrap">'
@@ -7888,7 +7951,8 @@
         + '</div></div>';
 
       // ── Global channel settings: trusted sender IDs ──
-      var trustedList = Array.isArray(sectionData.trusted_sender_ids) ? sectionData.trusted_sender_ids.map(function(v) { return String(v || '').trim(); }).filter(Boolean) : [];
+      var trustedSrc = (draft.security && draft.security.trusted_sender_ids);
+      var trustedList = Array.isArray(trustedSrc) ? trustedSrc.map(function(v) { return String(v || '').trim(); }).filter(Boolean) : [];
       var suggestionSet = {};
       Object.keys(CHANNEL_META).forEach(function(ch) {
         var chData = sectionData[ch] || {};
@@ -7901,7 +7965,7 @@
       var trustedBadges = trustedList.map(function(v) {
         return chipHtml(v, 'class="trusted-sender-remove" data-trusted-sender="' + esc(v) + '"');
       }).join('');
-      html += '<div class="settings-row"><div class="settings-label">Trusted Sender IDs<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">channels.trusted_sender_ids</div></div><div>'
+      html += '<div class="settings-row"><div class="settings-label">Trusted Sender IDs<div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--outline);text-transform:none;letter-spacing:0;margin-top:0.2rem">security.trusted_sender_ids</div></div><div>'
         + '<div class="model-order-add" style="margin-bottom:0.35rem">'
         + '<input id="trusted-sender-input" class="settings-input" list="trusted-sender-known-list" type="text" placeholder="Add sender id and click Add">'
         + '<datalist id="trusted-sender-known-list">' + suggestionOptions + '</datalist>'
@@ -8013,8 +8077,8 @@
         var st = String(state || '').toLowerCase();
         if (st.indexOf('half') >= 0) return '<span class="badge warning" style="font-size:0.6rem">half-open</span>';
         if (st.indexOf('open') >= 0) return '<span class="badge error" style="font-size:0.6rem">open</span>';
-        if (st.indexOf('closed') >= 0) return '<span class="badge success" style="font-size:0.6rem">healthy</span>';
-        return '<span class="badge neutral" style="font-size:0.6rem">' + esc(state || 'unknown') + '</span>';
+        // Not open or half-open => closed. There is no "unknown" breaker state.
+        return '<span class="badge success" style="font-size:0.6rem">healthy</span>';
       }
       var headRow = '<div style="display:grid;grid-template-columns:2fr 0.8fr 1fr 1.4fr;gap:12px;padding:11px 18px;background:var(--surface);font-family:var(--font-headline);font-size:0.58rem;letter-spacing:0.12em;color:var(--muted);text-transform:uppercase"><span>Provider</span><span>Type</span><span>Breaker</span><span style="text-align:right">Health</span></div>';
       var rows = (models.length === 0)
@@ -8068,7 +8132,12 @@
       // row yet so they are visible and individually exercisable.
       var measuredNames = {};
       measured.forEach(function(m) { measuredNames[m.model] = true; });
-      var unmeasured = self._modelsRoutingChain().filter(function(name) { return name && !measuredNames[name]; });
+      // Candidate source: the backend's routable list (router targets — includes the
+      // bundled local chat host + any newly-added model), falling back to the configured
+      // routing chain. Anything without a measured row is shown as "not yet measured" +
+      // exercisable, so a new model is visible immediately, never hidden until benchmarked.
+      var routable = (c.candidates && c.candidates.length) ? c.candidates : self._modelsRoutingChain();
+      var unmeasured = (routable || []).filter(function(name) { return name && !measuredNames[name]; });
 
       var head = '<div style="display:flex;align-items:baseline;gap:10px;margin-bottom:6px"><span style="font-family:var(--font-headline);font-size:1rem;font-weight:600">Comparison &amp; recommendations</span><span style="color:var(--muted);font-size:0.78rem">measured through-framework evidence</span></div>';
       var warn = '<div style="font-size:0.74rem;color:var(--warning);margin-bottom:16px;display:flex;align-items:center;gap:7px"><span>⚠</span>Measured-only. Uncalibrated cold-start priors were purged: a model shows no grade until it is exercised through the real pipeline.</div>';
@@ -8211,7 +8280,7 @@
               var fits = (ramGb != null && minRam != null) ? (minRam <= ramGb) : null;
               var sizeGb = self._ggufSizeGb(f.size);
               var chip;
-              if (fits === true) chip = statusBadgeHTML('success', '✓ needs ~' + minRam + ' GB');
+              if (fits === true) chip = statusBadgeHTML('success', 'needs ~' + minRam + ' GB');
               else if (fits === false) chip = statusBadgeHTML('warning', 'needs ~' + minRam + ' GB');
               else chip = statusBadgeHTML('neutral', minRam != null ? ('~' + minRam + ' GB') : 'size unknown');
               return { file: f.file, quant: f.quant || '', sizeGb: sizeGb, fits: fits, chip: chip };
@@ -8229,6 +8298,7 @@
                   + '</div>';
               }).join('') + '</div>';
             }
+            filesHtml += '<div style="margin-top:9px"><button class="model-order-btn" data-models-files-hide="' + esc(repo) + '" style="font-size:0.55rem;text-transform:uppercase;letter-spacing:0.05em">Hide GGUF files</button></div>';
           } else {
             filesHtml = '<div style="margin-top:13px"><button class="model-order-btn" data-models-files="' + esc(repo) + '" style="font-size:0.55rem;text-transform:uppercase;letter-spacing:0.05em">View GGUF files</button></div>';
           }
@@ -8353,7 +8423,14 @@
 
         // chat host + embedder + hardware cards
         function kv(k, v) { return '<div style="display:flex;justify-content:space-between;padding:5px 0;font-size:0.78rem;color:var(--muted)"><span>' + esc(k) + '</span><b style="font-family:var(--font-mono);color:var(--text);font-weight:500;font-size:0.76rem">' + esc(v) + '</b></div>'; }
-        var chatBadge = host.enabled ? '<span class="badge success" style="font-size:0.6rem">enabled</span>' : '<span class="badge neutral" style="font-size:0.6rem">off</span>';
+        // Honest state, not config theater: "active" (green) only when the sidecar is
+        // actually serving; enabled-but-not-yet-serving shows the live supervisor state
+        // (e.g. "starting"/"degraded") in amber; disabled shows "off".
+        var chatBadge = host.serving
+          ? '<span class="badge success" style="font-size:0.6rem">active</span>'
+          : (host.enabled
+              ? '<span class="badge neutral" style="font-size:0.6rem;color:var(--warning)">' + esc((d.sidecar && d.sidecar.chat) || 'starting') + '</span>'
+              : '<span class="badge neutral" style="font-size:0.6rem">off</span>');
         var chatCard = '<div class="card" style="padding:18px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px"><span style="font-family:var(--font-headline);font-weight:600;font-size:0.86rem">Chat host</span>' + chatBadge + '</div>'
           + kv('model', host.current_id || (host.enabled ? (host.current_repo || 'custom') : 'not set'))
           + (d.sidecar ? kv('supervisor', d.sidecar.chat || '—') : '')
@@ -8380,6 +8457,7 @@
           + '<div style="font-size:1.05rem;font-weight:600">' + esc(hwLabel) + '</div>'
           + (recTier ? '<div style="display:flex;align-items:center;gap:6px;font-size:0.74rem;color:var(--muted);margin-top:10px"><span style="color:var(--accent)">↳</span> ' + recLabel + '</div>'
               + '<div style="font-family:var(--font-mono);font-size:0.9rem;color:var(--accent);font-weight:600;margin-top:3px">' + esc(recTier.label || recTier.id) + '</div>'
+              + ((d && d.recommended_reason) ? '<div style="font-size:0.68rem;color:var(--muted);margin-top:5px;line-height:1.4">' + esc(d.recommended_reason) + '</div>' : '')
               + vramCaveat : '')
           + (recTier && !recTier.current ? '<div style="margin-top:14px"><button class="btn" data-models-enable="' + esc(recTier.id) + '" style="font-size:0.62rem;letter-spacing:0.08em;text-transform:uppercase">Enable &amp; download</button></div>' : '')
           + '</div>';
@@ -8390,7 +8468,8 @@
         var headRow = '<div style="display:grid;grid-template-columns:2fr 0.9fr 0.9fr 1.4fr;gap:12px;padding:11px 18px;background:var(--surface);font-family:var(--font-headline);font-size:0.58rem;letter-spacing:0.12em;color:var(--muted);text-transform:uppercase"><span>Local model</span><span>RAM tier</span><span>Size</span><span style="text-align:right">Status</span></div>';
         var rows = tiers.map(function(m) {
           var status;
-          if (m.current) status = '<span class="badge success" style="font-size:0.6rem">active</span>';
+          if (m.serving) status = '<span class="badge success" style="font-size:0.6rem">active</span>';
+          else if (m.current) status = '<span class="badge neutral" style="font-size:0.6rem;color:var(--warning)">' + esc((d.sidecar && d.sidecar.chat) || 'starting') + '</span>';
           else if (!m.fits) status = '<span class="badge neutral" style="font-size:0.6rem">needs ' + esc(m.min_ram_gb) + 'GB</span>';
           else status = (m.recommended ? '<span class="badge" style="font-size:0.6rem;background:var(--accent-dim);color:var(--accent);margin-right:0.4rem">recommended</span>' : '')
             + '<button class="btn secondary" data-models-enable="' + esc(m.id) + '" style="font-size:0.6rem;padding:0.25rem 0.6rem;text-transform:uppercase;letter-spacing:0.05em">Enable</button>';
@@ -8401,7 +8480,7 @@
             + '<span style="text-align:right">' + status + '</span></div>';
         }).join('');
         var table = '<div class="card" style="padding:0;overflow:hidden">' + headRow + rows + '</div>';
-        var info = '<div style="font-size:0.74rem;color:var(--muted);margin-top:12px;display:flex;align-items:center;gap:7px"><span style="color:var(--accent)">ℹ</span>This tab shows local-runtime health and the curated chat-model tiers. Bigger tiers download GGUF weights into the bundled runtime; the active model binds the chat host on restart. Embedding provider/model config lives in the section below.</div>';
+        var info = '<div style="font-size:0.74rem;color:var(--muted);margin-top:12px;display:flex;align-items:center;gap:7px"><span style="color:var(--accent)">ℹ</span>This tab shows local-runtime health and the curated chat-model tiers. Bigger tiers download GGUF weights into the bundled runtime; enabling one downloads it (with a progress bar) and activates it live \u2014 no restart needed. Embedding provider/model config lives in the section below.</div>';
 
         // Embedding config now lives on Models too (operator IA). It reads/writes the
         // same shared draft as Settings did; the save-bar persists edits in place.
@@ -8412,7 +8491,21 @@
         body = hero + cards + table + info + embedSection;
       }
 
-      return Promise.resolve(header + tabNav + body);
+      var cd = (d && d.chat_download) || null;
+      var dlBanner = '';
+      if (cd && cd.status === 'downloading') {
+        dlBanner = '<div style="margin-bottom:1.25rem;padding:14px 18px;background:var(--surface-2);border:1px solid var(--accent-glow);border-radius:6px">'
+          + '<div style="display:flex;justify-content:space-between;align-items:center;font-size:0.8rem;color:var(--text);margin-bottom:9px"><span>Downloading <b style="font-family:var(--font-mono)">' + esc(cd.file || cd.repo || 'model') + '</b></span><span style="display:flex;align-items:center;gap:10px"><span id="chat-dl-elapsed" style="font-family:var(--font-mono);color:var(--text-dim)">' + (cd.started_at ? fmtDlElapsed(cd.started_at) : '0:00') + '</span><span id="chat-dl-pct" style="font-family:var(--font-mono);color:var(--accent)">' + (cd.pct || 0) + '%</span></span></div>'
+          + '<div style="height:8px;background:var(--surface);border-radius:4px;overflow:hidden"><div id="chat-dl-bar" style="height:100%;width:' + (cd.pct || 0) + '%;background:var(--accent);transition:width 0.3s"></div></div></div>';
+      } else if (cd && cd.status === 'done') {
+        dlBanner = '<div style="margin-bottom:1.25rem;padding:14px 18px;background:var(--surface-2);border:1px solid var(--border-ghost);border-left:3px solid var(--accent);border-radius:6px;font-size:0.82rem;color:var(--text)"><span class="badge success" style="font-size:0.6rem;margin-right:8px">downloaded</span><b style="font-family:var(--font-mono)">' + esc(cd.file || cd.repo || 'model') + '</b> is downloaded and pinned, and is being activated locally now \u2014 no restart needed.</div>';
+      } else if (cd && cd.status === 'failed') {
+        dlBanner = '<div style="margin-bottom:1.25rem;padding:14px 18px;background:var(--surface-2);border:1px solid var(--error);border-radius:6px">'
+          + '<div style="font-size:0.82rem;color:var(--error)"><span class="badge error" style="font-size:0.6rem;margin-right:8px">download failed</span>' + esc(cd.file || cd.repo || 'model') + '</div>'
+          + (cd.error ? '<div style="font-family:var(--font-mono);font-size:0.68rem;color:var(--outline);margin-top:6px;word-break:break-word">' + esc(cd.error) + '</div>' : '')
+          + '<div style="font-size:0.72rem;color:var(--muted);margin-top:6px">Click Install again on the Catalog tab to retry.</div></div>';
+      }
+      return Promise.resolve(header + tabNav + dlBanner + body);
     },
     renderWallet: function() {
       var self = this;
@@ -8787,8 +8880,22 @@
         + '<button class="' + (tab === 'roster' ? 'active' : '') + '" data-agents-tab="roster">Roster</button>'
         + '<button class="' + (tab === 'list' ? 'active' : '') + '" data-agents-tab="list">Subagents</button>'
         + '<button class="' + (tab === 'workspace' ? 'active' : '') + '" data-agents-tab="workspace">Workspace</button>'
+        + '<button class="' + (tab === 'agency' ? 'active' : '') + '" data-agents-tab="agency">Agency</button>'
         + '</div>';
-      var render = tab === 'workspace' ? self.renderWorkspace() : (tab === 'list' ? self._renderListTab() : self._renderRosterTab());
+      var render;
+      if (tab === 'agency') {
+        // Agency authority lives here (moved from Settings — it governs agent autonomy). It
+        // reads the shared config draft, so subscribe to 'config' and render once present.
+        if (!self._configSnapshot) {
+          self._wsSubscribe(['config']);
+          render = Promise.resolve(renderTopicLoadingCard('config', 'agency authority'));
+        } else {
+          var agencyDraft = (self._getSettingsDraft && self._getSettingsDraft()) || {};
+          render = Promise.resolve(self._renderAgencyAuthorityPanel((agencyDraft && agencyDraft.agency) || {}));
+        }
+      } else {
+        render = tab === 'workspace' ? self.renderWorkspace() : (tab === 'list' ? self._renderListTab() : self._renderRosterTab());
+      }
       return render.then(function(body) {
         var bodyClass = tab === 'workspace' ? 'agents-workspace-tab' : 'agents-tab-body';
         return tabs + '<div class="' + bodyClass + '">' + body + '</div>';
@@ -9416,6 +9523,9 @@
     renderSettings: function() {
       var self = this;
       var mode = self._settingsMode;
+      // Agency authority moved to the Agents page; fall a stale 'agency' settings mode back
+      // to the form so it never renders an orphaned/empty tab here.
+      if (mode === 'agency') { mode = 'form'; self._settingsMode = 'form'; }
       // ── Design-language helpers (scoped to Settings) ───────────────────────
       // Off-palette colors are banned (§01): error fills use --error at low alpha,
       // caution uses --warning at low alpha. There is no --warning-dim.
@@ -9482,7 +9592,7 @@
           walk(draft, _cachedConfig || {});
           return n;
         })();
-        var tabs = '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1rem;flex-wrap:wrap;gap:0.5rem"><div class="tabs" style="margin-bottom:0"><button class="' + (mode === 'form' ? 'active' : '') + '" data-settings-mode="form">Form</button><button class="' + (mode === 'access' ? 'active' : '') + '" data-settings-mode="access">Access Control</button><button class="' + (mode === 'agency' ? 'active' : '') + '" data-settings-mode="agency">Agency</button></div><div style="display:flex;background:var(--surface-2);border:1px solid var(--border-ghost);border-radius:9999px;padding:2px;gap:0"><button data-settings-mode="' + (mode === 'raw' ? 'form' : 'raw') + '" style="padding:0.375rem 1rem;border-radius:9999px;border:none;font-family:var(--font-headline);font-size:0.625rem;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;cursor:pointer;transition:all 0.2s;' + (mode !== 'raw' ? 'background:var(--accent);color:#000;' : 'background:transparent;color:var(--outline);') + '">Form</button><button data-settings-mode="raw" style="padding:0.375rem 1rem;border-radius:9999px;border:none;font-family:var(--font-headline);font-size:0.625rem;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;cursor:pointer;transition:all 0.2s;' + (mode === 'raw' ? 'background:var(--accent);color:#000;' : 'background:transparent;color:var(--outline);') + '">TOML</button></div></div>';
+        var tabs = '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1rem;flex-wrap:wrap;gap:0.5rem"><div class="tabs" style="margin-bottom:0"><button class="' + (mode === 'form' ? 'active' : '') + '" data-settings-mode="form">Form</button><button class="' + (mode === 'access' ? 'active' : '') + '" data-settings-mode="access">Access Control</button></div><div style="display:flex;background:var(--surface-2);border:1px solid var(--border-ghost);border-radius:9999px;padding:2px;gap:0"><button data-settings-mode="' + (mode === 'raw' ? 'form' : 'raw') + '" style="padding:0.375rem 1rem;border-radius:9999px;border:none;font-family:var(--font-headline);font-size:0.625rem;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;cursor:pointer;transition:all 0.2s;' + (mode !== 'raw' ? 'background:var(--accent);color:#000;' : 'background:transparent;color:var(--outline);') + '">Form</button><button data-settings-mode="raw" style="padding:0.375rem 1rem;border-radius:9999px;border:none;font-family:var(--font-headline);font-size:0.625rem;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;cursor:pointer;transition:all 0.2s;' + (mode === 'raw' ? 'background:var(--accent);color:#000;' : 'background:transparent;color:var(--outline);') + '">TOML</button></div></div>';
         // ── Signature sticky save bar (E4) ────────────────────────────────────
         // Appears only when dirty; reports the pending-change count and offers
         // Discard / Save to disk / Apply to runtime. Apply runs a confirm step
@@ -9507,6 +9617,7 @@
           +   '<button type="button" class="btn" id="settings-apply-trigger" style="' + savebarBtnBase + 'background:var(--accent);color:#0a0a14;border:none' + (dirty ? '' : ';opacity:0.4') + '" onclick="var s=document.getElementById(\'settings-save\');if(s&&s.disabled){return;}var c=document.getElementById(\'settings-apply-confirm\'),p=document.getElementById(\'settings-savebar-primary\');if(c)c.style.display=\'flex\';if(p)p.style.display=\'none\';">Apply to runtime</button>'
           + '</div>'
           + '</div></div>';
+        if (!dirty) actions = '';
 
         // ── Page info strip (D1) ──────────────────────────────────────────────
         // The shell header breadcrumb already reads SETTINGS, so the page does not
@@ -9669,10 +9780,6 @@
             + '<strong>Final authority</strong> = min(best grant, strictest ceiling)'
             + '</div></div>';
           return tabs + '<div class="settings-form" style="max-width:1080px">' + accHtml + '</div>' + actions;
-        }
-
-        if (mode === 'agency') {
-          return tabs + self._renderAgencyAuthorityPanel(draft.agency || {});
         }
 
         // Build CONFIG_SCHEMA from the struct-driven config snapshot schema.
@@ -10982,17 +11089,53 @@
     }
   }, true);
 
+  // buildLogRowsHTML renders the log-tail rows from entries; shared by the full
+  // Errors & Logs render and the live logs.snapshot tail so the two stay identical
+  // and the tail can update in place without re-rendering the page.
+  function buildLogRowsHTML(entries) {
+    return (entries || []).map(function(le) {
+      var lvl = String(le.level || '').toLowerCase();
+      var lc = (lvl === 'error' || lvl === 'fatal' || lvl === 'panic') ? 'var(--error)' : (lvl === 'warn' || lvl === 'warning') ? 'var(--warning)' : (lvl === 'debug' || lvl === 'trace') ? 'var(--outline)' : 'var(--text)';
+      return '<div style="display:flex;gap:0.6rem;padding:0.2rem 0;border-bottom:1px solid var(--border-ghost);font-family:var(--font-mono);font-size:0.68rem;line-height:1.45">'
+        + '<span style="color:var(--outline);flex-shrink:0">' + esc(formatTime(le.timestamp)) + '</span>'
+        + '<span style="color:' + lc + ';flex-shrink:0;text-transform:uppercase;font-size:0.6rem;width:42px">' + esc(String(le.level || '')) + '</span>'
+        + '<span style="color:var(--text);min-width:0;word-break:break-word">' + esc(String(le.message || '')) + '</span>'
+        + '</div>';
+    }).join('');
+  }
+
+  // Pages with sub-tabs encode the active tab in the hash as #page/tab, so a refresh
+  // (or a shared link) restores the tab instead of resetting to the page default.
+  var pageTabKey = { sessions: '_sessionsTab', agents: '_agentsTab', skills: '_skillsTab', metrics: '_metricsTab', models: '_modelsTab', settings: '_settingsMode' };
+
+  // setActiveTab switches a page's sub-tab, records it granularly in the URL via
+  // replaceState (which does NOT re-fire the router — we render directly here), then
+  // navigates once. On a later refresh, onHash reads #page/tab back.
+  function setActiveTab(page, val) {
+    var key = pageTabKey[page];
+    if (key) App[key] = val;
+    if (window.history && window.history.replaceState) {
+      window.history.replaceState(null, '', '#' + page + '/' + val);
+    }
+    App.navigate(page);
+  }
+
   function onHash() {
     resetTraceRcaUiState();
     var hash = (window.location.hash || '#overview').slice(1) || 'overview';
-    if (hash === 'roster') { hash = 'agents'; App._agentsTab = 'roster'; window.location.hash = 'agents'; return; }
-    if (hash === 'workspace') { hash = 'agents'; App._agentsTab = 'workspace'; window.location.hash = 'agents'; return; }
-    if (hash === 'context') { hash = 'sessions'; App._sessionsTab = 'context'; window.location.hash = 'sessions'; return; }
-    if (hash === 'observability') { hash = 'metrics'; window.location.hash = 'metrics'; return; }
-    if (pages.indexOf(hash) === -1) hash = 'overview';
+    if (hash === 'roster') { App._agentsTab = 'roster'; window.location.hash = 'agents/roster'; return; }
+    if (hash === 'workspace') { App._agentsTab = 'workspace'; window.location.hash = 'agents/workspace'; return; }
+    if (hash === 'context') { App._sessionsTab = 'context'; window.location.hash = 'sessions/context'; return; }
+    if (hash === 'observability') { window.location.hash = 'metrics'; return; }
+    // Split #page/subtab; the sub-tab restores the active tab on refresh.
+    var slash = hash.indexOf('/');
+    var page = slash === -1 ? hash : hash.slice(0, slash);
+    var sub = slash === -1 ? '' : hash.slice(slash + 1);
+    if (pages.indexOf(page) === -1) { page = 'overview'; sub = ''; }
+    if (sub && pageTabKey[page]) App[pageTabKey[page]] = sub;
     ensureAuth().then(function() {
       refreshSidebarIdentity();
-      App.navigate(hash);
+      App.navigate(page);
     });
   }
 
@@ -11687,7 +11830,9 @@
         }
         try {
           if (sendBtn) sendBtn.textContent = 'Thinking\u2026';
-          ensureAssistantPendingBubble();
+          // Keep the animated thinking indicator (bouncing brain + three dots) visible during
+          // the wait; the assistant answer bubble is created only when the response arrives,
+          // so the animation isn't instantly replaced by a static badge.
           var response = await App._wsControlRequest('agent.message.send', {
             content: msg,
             session_id: App._activeSession.id,
@@ -11704,6 +11849,7 @@
           if (streamModel) finalMeta += '<span class="badge muted" style="font-size:0.5625rem;margin-right:0.375rem">' + esc(streamModel) + '</span>';
           if (response.tokens_in || response.tokens_out) finalMeta += '<span class="badge muted" style="font-size:0.5rem;margin-right:0.375rem">' + (response.tokens_in||0) + '/' + (response.tokens_out||0) + ' tokens</span>';
           var assistantLabelFinal = sessionAssistantLabel(App._activeSession, 'assistant');
+          ensureAssistantPendingBubble(); // response arrived: remove the thinking animation + create the answer bubble
           if (asstBubble) {
             setHtml(asstBubble, '<div class="message-role">' + esc(assistantLabelFinal) + (finalMeta ? ' ' + finalMeta : '') + '</div><div>' + renderSafeMarkdown(accumulated) + '</div>');
           }
@@ -12488,10 +12634,10 @@
     if (memSessBtn) { App._memorySessionId = memSessBtn.getAttribute('data-mem-session'); App.navigate('memory'); return; }
 
     var sessionsTab = e.target.closest('[data-sessions-tab]');
-    if (sessionsTab) { App._sessionsTab = sessionsTab.getAttribute('data-sessions-tab') || 'list'; App.navigate('sessions'); return; }
+    if (sessionsTab) { setActiveTab('sessions', sessionsTab.getAttribute('data-sessions-tab') || 'list'); return; }
 
     var agentsTab = e.target.closest('[data-agents-tab]');
-    if (agentsTab) { App._agentsTab = agentsTab.getAttribute('data-agents-tab'); App.navigate('agents'); return; }
+    if (agentsTab) { setActiveTab('agents', agentsTab.getAttribute('data-agents-tab') || 'roster'); return; }
 
     var tasksView = e.target.closest('[data-tasks-view]');
     if (tasksView) { App._tasksViewMode = tasksView.getAttribute('data-tasks-view'); App.navigate('tasks'); return; }
@@ -12507,10 +12653,10 @@
     if (laneMax) { var lk2 = laneMax.getAttribute('data-tasks-lane-max'); App._setTasksLaneState(lk2, App._tasksLaneState[lk2] === 'maximized' ? 'normal' : 'maximized'); return; }
 
     var skillsTab = e.target.closest('[data-skills-tab]');
-    if (skillsTab) { App._skillsTab = skillsTab.getAttribute('data-skills-tab'); App.navigate('skills'); return; }
+    if (skillsTab) { setActiveTab('skills', skillsTab.getAttribute('data-skills-tab') || 'installed'); return; }
 
     var metricsTabBtn = e.target.closest('[data-metrics-tab]');
-    if (metricsTabBtn) { App._metricsTab = metricsTabBtn.getAttribute('data-metrics-tab') || 'traces'; App.navigate('metrics'); return; }
+    if (metricsTabBtn) { setActiveTab('metrics', metricsTabBtn.getAttribute('data-metrics-tab') || 'traces'); return; }
     if (e.target.closest('[data-traces-live-toggle]')) { App._tracesLive = (App._tracesLive === false); App.navigate('metrics'); return; }
     var tracesFilterBtn = e.target.closest('[data-traces-filter]');
     if (tracesFilterBtn) { App._tracesFilter = tracesFilterBtn.getAttribute('data-traces-filter') || 'all'; App.navigate('metrics'); return; }
@@ -12524,7 +12670,7 @@
       return;
     }
     var modelsTabBtn = e.target.closest('[data-models-tab]');
-    if (modelsTabBtn) { App._modelsTab = modelsTabBtn.getAttribute('data-models-tab') || 'local'; App.navigate('models'); return; }
+    if (modelsTabBtn) { setActiveTab('models', modelsTabBtn.getAttribute('data-models-tab') || 'local'); return; }
     var routeMoveBtn = e.target.closest('[data-models-route-move]');
     if (routeMoveBtn) {
       var mvIdx = parseInt(routeMoveBtn.getAttribute('data-idx'), 10);
@@ -12600,6 +12746,13 @@
       });
       return;
     }
+    var hideFilesBtn = e.target.closest('[data-models-files-hide]');
+    if (hideFilesBtn) {
+      var hideRepo = hideFilesBtn.getAttribute('data-models-files-hide');
+      if (App._catalogFiles) delete App._catalogFiles[hideRepo];
+      App.navigate('models');
+      return;
+    }
     var filesBtn = e.target.closest('[data-models-files]');
     if (filesBtn) {
       var filesRepo = filesBtn.getAttribute('data-models-files');
@@ -12619,13 +12772,13 @@
       var mifRepo = mifBtn.getAttribute('data-mif-repo');
       var mifFile = mifBtn.getAttribute('data-mif-file');
       requestDashboardConfirmation(
-        'Install "' + mifFile + '" from ' + mifRepo + '?\n\nThis SHA256-verifies the GGUF and pins it as the local chat host. The bundled runtime downloads + verifies it on the next restart, then it binds.',
+        'Install "' + mifFile + '" from ' + mifRepo + '?\n\nThis SHA256-verifies and downloads the GGUF now (watch the progress bar), then pins it as the local chat host and activates it live \u2014 no restart needed.',
         { title: 'Install GGUF', confirmLabel: 'Install' }
       ).then(function(ok) {
         if (!ok) return;
         mifBtn.disabled = true;
         App._wsControlRequest('models.catalog.install', { repo: mifRepo, file: mifFile }, 30000).then(function(r) {
-          toast('Installed ' + ((r && r.file) || mifFile) + ' — restart to download & activate', 'success');
+          toast('Downloading ' + ((r && r.file) || mifFile) + '\u2026 watch the progress bar', 'success'); App._wsSubscribe(['local_runtime']);
         }).catch(function(err) {
           toast('Install failed: ' + ((err && err.message) || err), 'error');
           mifBtn.disabled = false;
@@ -12637,13 +12790,13 @@
     if (installBtn) {
       var instRepo = installBtn.getAttribute('data-models-install');
       requestDashboardConfirmation(
-        'Install "' + instRepo + '" from HuggingFace?\n\nThis resolves the GGUF (preferring Q4_K_M), SHA256-verifies it, and pins it as the local chat host. The bundled runtime downloads + verifies it on the next restart, then it binds — the same provenance pin as the shipped models.',
+        'Install "' + instRepo + '" from HuggingFace?\n\nThis resolves the GGUF (preferring Q4_K_M), SHA256-verifies it, and downloads it now (watch the progress bar), then pins it as the local chat host and activates it live \u2014 no restart needed.',
         { title: 'Install from HuggingFace', confirmLabel: 'Install' }
       ).then(function(ok) {
         if (!ok) return;
         installBtn.disabled = true;
         App._wsControlRequest('models.catalog.install', { repo: instRepo }, 30000).then(function(r) {
-          toast('Installed ' + ((r && r.file) || instRepo) + ((r && r.quant) ? ' (' + r.quant + ')' : '') + ' — restart to download & activate', 'success');
+          toast('Downloading ' + ((r && r.file) || instRepo) + ((r && r.quant) ? ' (' + r.quant + ')' : '') + '\u2026 watch the progress bar', 'success'); App._wsSubscribe(['local_runtime']);
         }).catch(function(err) {
           toast('Install failed: ' + ((err && err.message) || err), 'error');
           installBtn.disabled = false;
@@ -12693,13 +12846,17 @@
     if (e.target.closest('#chat-host-disable')) {
       var disableBtn = e.target.closest('#chat-host-disable');
       requestDashboardConfirmation(
-        'Disable the bundled local chat host?\n\nThe pinned model is kept, so you can re-enable it later. Takes effect after a restart.',
+        'Disable the bundled local chat host?\n\nThe pinned model is kept, so you can re-enable it later. The sidecar stops immediately — no restart needed.',
         { title: 'Disable local chat host', confirmLabel: 'Disable' }
       ).then(function(ok) {
         if (!ok) return;
         disableBtn.disabled = true;
         App._wsControlRequest('local_runtime.disable_model', {}, 30000).then(function() {
-          toast('Local chat host disabled — restart to apply', 'success');
+          toast('Local chat host disabled', 'success');
+          // Re-subscribe to force a fresh local_runtime snapshot (a reliable direct push)
+          // so the card/row flip to "off" live. The change-notify bus push is non-blocking
+          // and can drop during the sidecar-stop churn, leaving a stale "active" badge.
+          App._wsSubscribe(['local_runtime']);
         }).catch(function(err) {
           toast('Disable failed: ' + ((err && err.message) || err), 'error');
           disableBtn.disabled = false;
@@ -12712,11 +12869,28 @@
       var enableId = modelsEnableBtn.getAttribute('data-models-enable');
       modelsEnableBtn.disabled = true;
       App._wsControlRequest('local_runtime.set_model', { id: enableId }, 60000).then(function(r) {
-        toast('Pinned ' + ((r && r.label) || enableId) + ' — restart to download & apply', 'success');
+        toast('Downloading ' + ((r && r.label) || enableId) + '… it activates live, no restart', 'success');
+        App._wsSubscribe(['local_runtime']);
       }).catch(function(err) {
         toast('Enable failed: ' + ((err && err.message) || err), 'error');
         modelsEnableBtn.disabled = false;
       });
+      return;
+    }
+    // An error-group ITEM drills into its turn's Live Trace (checked before the group
+    // toggle, since items live inside the group card).
+    var errJump = e.target.closest('[data-errjump-session]');
+    if (errJump) {
+      App._tracesSessionId = errJump.getAttribute('data-errjump-session') || '';
+      setActiveTab('metrics', 'traces');
+      return;
+    }
+    var errGroupEl = e.target.closest('[data-errgroup]');
+    if (errGroupEl) {
+      var egKey = errGroupEl.getAttribute('data-errgroup');
+      App._errGroupOpen = App._errGroupOpen || {};
+      App._errGroupOpen[egKey] = !App._errGroupOpen[egKey];
+      App.navigate('metrics');
       return;
     }
 
@@ -12738,9 +12912,17 @@
       var wfContent = wfRow.querySelector('.wf-content');
       if (wfContent && wfContent.getAttribute('data-loaded')) return;
       Promise.resolve().then(function() {
+        // Canonical diagnostics aren't carried in the traces snapshot (it has only a
+        // has_diagnostics flag — the full row is too heavy to push for every turn), so
+        // fetch them lazily on expand. renderTurnDiagnosticsMacro/Detail reads diag.summary;
+        // without this diag was always null and every turn fell to the trace-only view.
+        var t0 = traceSnapshotByTurn(tId) || {};
+        if (!t0.has_diagnostics) return null;
+        return App._wsControlRequest('turn.diagnostics', { turn_id: tId }, 30000).catch(function() { return null; });
+      }).then(function(fetchedDiag) {
         var trace = traceSnapshotByTurn(tId) || {};
         var wd = trace;
-        var diag = trace.diagnostics || trace.turn_diagnostics || null;
+        var diag = fetchedDiag || trace.diagnostics || trace.turn_diagnostics || null;
         var nodes = traceStageList(wd);
         if (!nodes.length) {
           if (wfContent) {
@@ -12978,7 +13160,7 @@
       if (newMode === 'raw' && App._settingsMode !== 'raw') App._settingsRawText = null;
       if (App._settingsMode === 'raw' && newMode !== 'raw') App._settingsRawText = null;
       if (newMode === 'models') App._initModelOrderFromDraft();
-      App._settingsMode = newMode; App.navigate('settings'); return;
+      setActiveTab('settings', newMode); return;
     }
     var settingsSection = e.target.closest('[data-settings-section]');
     if (settingsSection) {
@@ -13011,11 +13193,11 @@
       var sender = (senderInput && senderInput.value || '').trim();
       if (!sender) { toast('Enter a sender id first'); return; }
       var draftTs = App._getSettingsDraft();
-      if (!draftTs.channels) draftTs.channels = {};
-      var curTs = Array.isArray(draftTs.channels.trusted_sender_ids) ? draftTs.channels.trusted_sender_ids.slice() : [];
+      if (!draftTs.security) draftTs.security = {};
+      var curTs = Array.isArray(draftTs.security.trusted_sender_ids) ? draftTs.security.trusted_sender_ids.slice() : [];
       if (curTs.indexOf(sender) !== -1) { toast('Sender already trusted'); return; }
       curTs.push(sender);
-      draftTs.channels.trusted_sender_ids = curTs;
+      draftTs.security.trusted_sender_ids = curTs;
       if (senderInput) senderInput.value = '';
       App._settingsDirty = JSON.stringify(draftTs) !== JSON.stringify(_cachedConfig); App._settingsRawText = null;
       App._rerenderConfigPage();
@@ -13025,9 +13207,9 @@
     if (removeTrustedSenderBtn) {
       var senderVal = removeTrustedSenderBtn.getAttribute('data-trusted-sender');
       var draftTr = App._getSettingsDraft();
-      if (!draftTr.channels) draftTr.channels = {};
-      var curTr = Array.isArray(draftTr.channels.trusted_sender_ids) ? draftTr.channels.trusted_sender_ids.slice() : [];
-      draftTr.channels.trusted_sender_ids = curTr.filter(function(v) { return String(v) !== String(senderVal); });
+      if (!draftTr.security) draftTr.security = {};
+      var curTr = Array.isArray(draftTr.security.trusted_sender_ids) ? draftTr.security.trusted_sender_ids.slice() : [];
+      draftTr.security.trusted_sender_ids = curTr.filter(function(v) { return String(v) !== String(senderVal); });
       App._settingsDirty = JSON.stringify(draftTr) !== JSON.stringify(_cachedConfig); App._settingsRawText = null;
       App._rerenderConfigPage();
       return;
@@ -13296,6 +13478,11 @@
       if (!draft.providers) draft.providers = {};
       if (draft.providers[name]) { toast('Provider "' + name + '" already exists'); return; }
       draft.providers[name] = { url: '', tier: 'T2', format: 'openai', chat_path: '/v1/chat/completions' };
+      // Re-adding a previously-removed provider must clear its disabled flag, or the
+      // bundled/pack merge would keep skipping it.
+      if (Array.isArray(draft.disabled_bundled_providers)) {
+        draft.disabled_bundled_providers = draft.disabled_bundled_providers.filter(function(p) { return String(p).toLowerCase() !== name; });
+      }
       if (providerInput) providerInput.value = '';
       App._settingsDirty = true; App._settingsRawText = null;
       App._rerenderConfigPage();
@@ -13373,6 +13560,14 @@
       var providerDraft = App._getSettingsDraft();
       if (providerDraft && providerDraft.providers) {
         delete providerDraft.providers[provName];
+        // Bundled / provider-pack entries (e.g. ollama, ollama-gpu) are re-merged from
+        // bundled_providers.toml / providers.toml on every config load, so deleting from
+        // `providers` alone doesn't stick — they come back. Also add the name to
+        // disabled_bundled_providers so the merge skips it (harmless no-op for a purely
+        // custom provider that isn't in either source).
+        var disabledList = Array.isArray(providerDraft.disabled_bundled_providers) ? providerDraft.disabled_bundled_providers.slice() : [];
+        if (disabledList.indexOf(provName) === -1) disabledList.push(provName);
+        providerDraft.disabled_bundled_providers = disabledList;
         App._settingsDirty = true;
         App._wsControlRequest('config.patch', App._buildMutableConfigPatch(providerDraft), 30000).then(function() {
           toast('Removed provider "' + provName + '"');
@@ -14945,7 +15140,7 @@
       context: ['sessions', 'traces'],
       memory: ['memory'],
       skills: ['skills', 'plugins'],
-      agents: ['roster', 'subagents', 'workspace'],
+      agents: ['roster', 'subagents', 'workspace', 'config'],
       scheduler: ['cron'],
       tasks: ['tasks'],
       integrations: ['channels', 'config'],
@@ -15001,7 +15196,7 @@
       // Settings, Models, Integrations, and Wallet all render config-bearing editors;
       // refresh whichever is showing so a fresh snapshot repaints the live provider/
       // embedding/channel/wallet+treasury state.
-      if (App.page === 'settings' || App.page === 'models' || App.page === 'integrations' || App.page === 'wallet') App.navigate(App.page);
+      if (App.page === 'settings' || App.page === 'models' || App.page === 'integrations' || App.page === 'wallet' || App.page === 'agents') App.navigate(App.page);
     },
     'media.devices.snapshot': function(data) {
       App._mediaDevicesSnapshot = data || { devices: [], selected: {} };
@@ -15041,12 +15236,38 @@
       if (App.page === 'wallet') App.navigate('wallet');
     },
     'local_runtime.snapshot': function(data) {
+      var prevCd = (App._localRuntimeSnapshot || {}).chat_download;
       App._localRuntimeSnapshot = data || { tiers: [] };
-      if (App.page === 'models') App.navigate('models');
+      // One persistent 1s tick keeps the download elapsed-counter advancing between the
+      // throttled progress pushes; it no-ops whenever no download is in flight.
+      if (!App._chatDlTimer) App._chatDlTimer = setInterval(tickChatDlElapsed, 1000);
+      if (App.page !== 'models') return;
+      var cd = data && data.chat_download;
+      // While a download is in flight, update ONLY the bar in place — a full navigate()
+      // per progress push races (async renders skip frames -> a 0%->100% jump). A full
+      // re-render only on status transitions (start / done / failed), which change the
+      // banner's structure.
+      var bar = document.getElementById('chat-dl-bar');
+      if (cd && cd.status === 'downloading' && bar && prevCd && prevCd.status === 'downloading') {
+        bar.style.width = (cd.pct || 0) + '%';
+        var pctEl = document.getElementById('chat-dl-pct');
+        if (pctEl) pctEl.textContent = (cd.pct || 0) + '%';
+        if (cd.started_at) { var elEl = document.getElementById('chat-dl-elapsed'); if (elEl) elEl.textContent = fmtDlElapsed(cd.started_at); }
+        return;
+      }
+      App.navigate('models');
     },
     'logs.snapshot': function(data) {
       App._logsSnapshot = data || { entries: [] };
-      if (App.page === 'metrics' && (App._metricsTab || 'traces') === 'flight') App.navigate('metrics');
+      if (App.page !== 'metrics' || (App._metricsTab || 'traces') !== 'flight') return;
+      var sc = document.getElementById('log-tail-scroll');
+      if (!sc) { App.navigate('metrics'); return; } // first paint of the tab — build it once
+      // Live tail: rebuild ONLY the log rows (no full-page re-render) and stick to the
+      // newest line when the viewer is at the bottom; leave them be if scrolled up to read.
+      var atBottom = (sc.scrollHeight - sc.scrollTop - sc.clientHeight) < 60;
+      var entries = App._logsSnapshot.entries || [];
+      sc.innerHTML = entries.length ? buildLogRowsHTML(entries) : emptyState('No log entries captured yet.');
+      if (atBottom) sc.scrollTop = sc.scrollHeight;
     },
     'comparison.snapshot': function(data) {
       App._comparisonSnapshot = data || { models: [], intents: [], measured_only: true };

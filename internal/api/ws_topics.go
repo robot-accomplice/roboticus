@@ -8,6 +8,8 @@ import (
 	"roboticus/internal/approvalstate"
 	"roboticus/internal/breakerview"
 	"roboticus/internal/comparisonview"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 	"roboticus/internal/localruntimeview"
 	"roboticus/internal/mcpstate"
 	"roboticus/internal/mediadevices"
@@ -38,11 +40,43 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 		if state.LocalRuntimeStatus != nil {
 			sidecar = state.LocalRuntimeStatus()
 		}
-		return localruntimeview.ReadLocalRuntime(context.Background(), state.Config, sidecar)
+		// Read the config FRESH from disk so the chat-host card + tier rows reflect a live
+		// enable / disable / model switch immediately. The daemon's in-memory config is
+		// only hot-reloaded for logging, so using it left the snapshot stale ("off / not
+		// set", row still "Enable") after a live activation until a daemon restart.
+		cfg := state.Config
+		if fresh, err := core.LoadConfigFromFile(core.ConfigFilePath()); err == nil {
+			cfg = &fresh
+		}
+		// The hardware recommendation honors the operator's metascore weights (quality vs
+		// speed/cost), not just "biggest that fits". Default weights -> largest fitting tier.
+		weights := llm.DefaultRoutingWeights()
+		if state.LLM != nil {
+			if r := state.LLM.Router(); r != nil {
+				weights = r.GetRoutingWeights()
+			}
+		}
+		snap := localruntimeview.ReadLocalRuntime(context.Background(), cfg, sidecar, weights)
+		// Live download state ({repo, file, pct, status, started_at, error}) so the Models
+		// page shows the progress bar + elapsed time / failure.
+		if dl := chatDownloads.snapshot(); dl != nil {
+			snap["chat_download"] = dl
+		}
+		return snap
 	}
 
 	snapshots[TopicComparison] = func() any {
-		snap := comparisonview.ReadComparison(context.Background(), state.Store)
+		// Routable candidates (provider/model) so unscored ones are still listed (visible
+		// + exercisable), not hidden until benchmarked.
+		var candidates []string
+		if state.LLM != nil {
+			if r := state.LLM.Router(); r != nil {
+				for _, t := range r.Targets() {
+					candidates = append(candidates, t.Provider+"/"+t.Model)
+				}
+			}
+		}
+		snap := comparisonview.ReadComparison(context.Background(), state.Store, candidates)
 		// Per-model run state: {model, done, total, status, error} — drives the
 		// Comparison progress bar and surfaces a failed run's reason.
 		snap["running"] = exerciseRuns.snapshot()

@@ -74,6 +74,13 @@ type SupervisorConfig struct {
 	// down. Both are optional and called without locks held.
 	OnHealthy     func()
 	OnUnavailable func()
+
+	// OnStartError fires when a spawned child exits or times out BEFORE its first
+	// healthy, with the child's diagnostic (captured stderr tail / exit reason).
+	// OnUnavailable only fires after a process was healthy, so without this a child
+	// that never becomes healthy (a crash-loop on load) reports no cause at all and
+	// the surface is left stuck at "starting". Optional; called without locks held.
+	OnStartError func(diagnostic string)
 }
 
 func (c SupervisorConfig) withDefaults() SupervisorConfig {
@@ -182,6 +189,11 @@ func (s *Supervisor) runOnce(ctx context.Context) (becameHealthy bool) {
 	}()
 
 	if !s.waitHealthy(ctx, p) {
+		// Surface WHY the child never reached healthy (captured stderr tail / exit
+		// reason). Skip on ctx cancellation — that's an orderly shutdown, not a fault.
+		if ctx.Err() == nil && s.cfg.OnStartError != nil {
+			s.cfg.OnStartError(p.Diagnostic())
+		}
 		return false // exited before healthy, ctx cancelled, or startup timed out
 	}
 	s.setState(StateHealthy)

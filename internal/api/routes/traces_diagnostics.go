@@ -3,7 +3,7 @@ package routes
 import (
 	"context"
 	"encoding/json"
-	"net/http"
+	"fmt"
 	"strings"
 
 	"roboticus/internal/db"
@@ -41,11 +41,10 @@ func scanTurnDiagnosticsSummary(ctx context.Context, store *db.Store, turnID str
 // returning both the wire (map) projection and the typed events used to derive
 // the interpretive summary. On a row-level read error it writes the error to w
 // and returns ok=false.
-func loadTurnDiagnosticEvents(w http.ResponseWriter, ctx context.Context, store *db.Store, turnID string) (events []map[string]any, typed []pipeline.TurnDiagnosticEvent, ok bool) {
-	eventsRows, err := db.NewRouteQueries(store).ListTurnDiagnosticEvents(ctx, turnID)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to query turn diagnostic events")
-		return nil, nil, false
+func loadTurnDiagnosticEvents(ctx context.Context, store *db.Store, turnID string) (events []map[string]any, typed []pipeline.TurnDiagnosticEvent, err error) {
+	eventsRows, qerr := db.NewRouteQueries(store).ListTurnDiagnosticEvents(ctx, turnID)
+	if qerr != nil {
+		return nil, nil, fmt.Errorf("query turn diagnostic events: %w", qerr)
 	}
 	defer func() { _ = eventsRows.Close() }()
 
@@ -57,13 +56,12 @@ func loadTurnDiagnosticEvents(w http.ResponseWriter, ctx context.Context, store 
 			operatorSummary, userSummary, detailsJSON, eventCreatedAt   string
 			seq, atMs, durationMs                                       int64
 		)
-		if err := eventsRows.Scan(
+		if serr := eventsRows.Scan(
 			&eventID, &eventTurnID, &seq, &eventType, &atMs, &durationMs,
 			&parentEventID, &eventStatus, &operatorSummary, &userSummary,
 			&detailsJSON, &eventCreatedAt,
-		); err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to read turn diagnostic event row")
-			return nil, nil, false
+		); serr != nil {
+			return nil, nil, fmt.Errorf("read turn diagnostic event row: %w", serr)
 		}
 		var detailsMap map[string]any
 		if strings.TrimSpace(detailsJSON) != "" {
@@ -104,7 +102,7 @@ func loadTurnDiagnosticEvents(w http.ResponseWriter, ctx context.Context, store 
 			Details:         detailsMap,
 		})
 	}
-	return events, typed, true
+	return events, typed, nil
 }
 
 // buildTurnDiagnosticsSummary derives the interpretive diagnostics summary and
@@ -177,4 +175,27 @@ func buildTurnDiagnosticsSummary(s turnDiagnosticsRow, typedEvents []pipeline.Tu
 		}
 	}
 	return summary
+}
+
+// TurnDiagnosticsData assembles the canonical turn-diagnostics artifact (summary + the
+// event trail) for a turn. Shared by the HTTP route and the dashboard WS control so both
+// surface identical canonical RCA data. Returns sql.ErrNoRows (via the summary scan) when
+// the turn has no diagnostics row.
+func TurnDiagnosticsData(ctx context.Context, store *db.Store, turnID string) (map[string]any, error) {
+	s, err := scanTurnDiagnosticsSummary(ctx, store, turnID)
+	if err != nil {
+		return nil, err
+	}
+	events, typed, err := loadTurnDiagnosticEvents(ctx, store, turnID)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{
+		"route_family": "traces",
+		"artifact":     "turn_diagnostics",
+		"fidelity":     "macro_detail",
+		"turn_id":      s.tid,
+		"summary":      buildTurnDiagnosticsSummary(s, typed),
+		"events":       events,
+	}, nil
 }

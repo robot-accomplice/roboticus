@@ -148,33 +148,6 @@ func TestSetActiveTheme_InvalidTheme(t *testing.T) {
 	}
 }
 
-func TestListDelegations(t *testing.T) {
-	store := testutil.TempStore(t)
-	// Seed parent rows for FK constraints.
-	if _, err := store.ExecContext(bgCtx, `INSERT INTO sessions (id, agent_id, scope_key) VALUES ('sd1', 'agent1', 'test')`); err != nil {
-		t.Fatalf("seed session: %v", err)
-	}
-	if _, err := store.ExecContext(bgCtx, `INSERT INTO turns (id, session_id) VALUES ('td1', 'sd1')`); err != nil {
-		t.Fatalf("seed turn: %v", err)
-	}
-	if _, err := store.ExecContext(bgCtx,
-		`INSERT INTO delegation_outcomes (id, session_id, turn_id, task_description, assigned_agents_json, pattern, created_at)
-		 VALUES ('d1', 'sd1', 'td1', 'test task', '["agent1"]', 'direct', datetime('now'))`); err != nil {
-		t.Fatalf("seed delegation: %v", err)
-	}
-
-	handler := ListDelegations(store)
-	req := httptest.NewRequest("GET", "/api/delegations", nil)
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-
-	body := jsonBody(t, rec)
-	delegations := body["delegations"].([]any)
-	if len(delegations) != 1 {
-		t.Errorf("got %d delegations, want 1", len(delegations))
-	}
-}
-
 func TestGetThrottleStats(t *testing.T) {
 	store := testutil.TempStore(t)
 	_, _ = store.ExecContext(bgCtx,

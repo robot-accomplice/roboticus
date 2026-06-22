@@ -1,0 +1,100 @@
+2026-06-21T09:00:26+0200 [prompt-compression-soak] lane=baseline compression=off clear_cache=1 bypass_cache=1 base_url=http://localhost:18790 scenarios=compression_history_recall,compression_history_filesystem_count,compression_history_cron_alias
+2026-06-21T09:00:26+0200 
+2026-06-21T09:00:26+0200 [behavior-soak] Resource contention warning
+2026-06-21T09:00:26+0200 [behavior-soak] Recommended before starting: quiesce other Roboticus agents/daemons, local model servers or model-heavy jobs, browser automation, indexing, builds, and other CPU/GPU/disk-heavy applications.
+2026-06-21T09:00:26+0200 [behavior-soak] Soak latency, model-route attribution, and behavioral stability are only meaningful when resource contention is controlled.
+2026-06-21T09:00:26+0200 [behavior-soak] SOAK_ASSUME_QUIESCED=1 set; continuing without interactive confirmation.
+2026-06-21T09:00:26+0200 [behavior-soak] diagnostic_model=deepseek/deepseek-v4-flash (isolated config patched)
+2026-06-21T09:00:33+0200 [behavior-soak] bundled embedder sidecar bound — validating against the real sidecar
+2026-06-21T09:00:33+0200 [behavior-soak] base_url=http://localhost:18790
+2026-06-21T09:00:33+0200 [behavior-soak] timeout=1800s max_latency=900.0s pause=1.5s isolated_sessions=True
+2026-06-21T09:00:33+0200 [behavior-soak] server_mode=clone
+2026-06-21T09:00:33+0200 [behavior-soak] clear_cache=True bypass_cache=True
+2026-06-21T09:00:33+0200 [behavior-soak] prompt_compression=off
+2026-06-21T09:00:33+0200 [behavior-soak] scenarios=compression_history_recall,compression_history_filesystem_count,compression_history_cron_alias
+2026-06-21T09:00:33+0200 [behavior-soak] isolated_root=/var/folders/zw/381pckvj4qv98dbjyvr6ql040000gn/T/roboticus-agent-copy-t3jv3xpf/.roboticus
+2026-06-21T09:00:33+0200 [behavior-soak] isolated_config=/var/folders/zw/381pckvj4qv98dbjyvr6ql040000gn/T/roboticus-agent-copy-t3jv3xpf/.roboticus/roboticus.toml
+2026-06-21T09:00:33+0200 [behavior-soak] isolated_db=/var/folders/zw/381pckvj4qv98dbjyvr6ql040000gn/T/roboticus-agent-copy-t3jv3xpf/.roboticus/state.db
+2026-06-21T09:00:33+0200 [behavior-soak] backup_dir=/var/folders/zw/381pckvj4qv98dbjyvr6ql040000gn/T/roboticus-pre-soak-backup-9y7jshrf
+2026-06-21T09:00:33+0200 [behavior-soak] server health: ok
+2026-06-21T09:00:33+0200 [behavior-soak] START 1/3 compression_history_recall max_latency=900s
+2026-06-21T09:00:33+0200 [behavior-soak] SETUP compression_history_recall 1/4
+2026-06-21T09:00:34+0200 [behavior-soak] SETUP compression_history_recall 2/4
+2026-06-21T09:00:34+0200 [behavior-soak] SETUP compression_history_recall 3/4
+2026-06-21T09:00:34+0200 [behavior-soak] SETUP compression_history_recall 4/4
+2026-06-21T09:00:38+0200 [behavior-soak] PASS compression_history_recall latency=3.18s
+2026-06-21T09:00:39+0200 [behavior-soak] START 2/3 compression_history_filesystem_count max_latency=900s
+2026-06-21T09:00:39+0200 [behavior-soak] SETUP compression_history_filesystem_count 1/4
+2026-06-21T09:00:39+0200 [behavior-soak] SETUP compression_history_filesystem_count 2/4
+2026-06-21T09:00:39+0200 [behavior-soak] SETUP compression_history_filesystem_count 3/4
+2026-06-21T09:00:40+0200 [behavior-soak] SETUP compression_history_filesystem_count 4/4
+2026-06-21T09:00:40+0200 [behavior-soak] PASS compression_history_filesystem_count latency=0.06s
+2026-06-21T09:00:41+0200 [behavior-soak] START 3/3 compression_history_cron_alias max_latency=900s
+2026-06-21T09:00:41+0200 [behavior-soak] SETUP compression_history_cron_alias 1/4
+2026-06-21T09:00:41+0200 [behavior-soak] SETUP compression_history_cron_alias 2/4
+2026-06-21T09:00:42+0200 [behavior-soak] SETUP compression_history_cron_alias 3/4
+2026-06-21T09:00:42+0200 [behavior-soak] SETUP compression_history_cron_alias 4/4
+2026-06-21T09:00:42+0200 [behavior-soak] PASS compression_history_cron_alias latency=0.07s
+2026-06-21T09:00:44+0200 [behavior-soak] scorecard start
+2026-06-21T09:00:44+0200 [behavior-soak] scorecard family=execution_truth passed=1/1 pass_rate=1.0 qualitative_score=100.0 grade=A  label=strong avg_aggregate_latency_ms=16.0 avg_model_latency_ms=0.0 avg_framework_latency_ms=16.0 avg_guard_retry_count=0.0 avg_verifier_retry_count=0.0 max_host_load1_per_cpu=0.3063 min_memory_available_pct=28.24 avg_local_model_process_cpu_pct=1.6 max_local_model_process_rss_mb=780.47 avg_context_footprint_overhead_pct=None top_models=none top_failed_model_attempts=none top_context_categories=none note=repeatedly succeeds with clean behavioral evidence diagnoses=none
+2026-06-21T09:00:44+0200 [behavior-soak] scorecard family=memory_recall passed=1/1 pass_rate=1.0 qualitative_score=100.0 grade=A  label=strong avg_aggregate_latency_ms=3141.0 avg_model_latency_ms=3013.0 avg_framework_latency_ms=128.0 avg_guard_retry_count=0.0 avg_verifier_retry_count=0.0 max_host_load1_per_cpu=0.3069 min_memory_available_pct=28.31 avg_local_model_process_cpu_pct=4.6 max_local_model_process_rss_mb=779.66 avg_context_footprint_overhead_pct=0.17 top_models=deepseek/deepseek-v4-flash top_failed_model_attempts=none top_context_categories=unused, tools, system, tool_catalog, memory_index note=repeatedly succeeds with clean behavioral evidence diagnoses=none
+2026-06-21T09:00:44+0200 [behavior-soak] scorecard family=output_contract passed=1/1 pass_rate=1.0 qualitative_score=100.0 grade=A  label=strong avg_aggregate_latency_ms=19.0 avg_model_latency_ms=0.0 avg_framework_latency_ms=19.0 avg_guard_retry_count=0.0 avg_verifier_retry_count=0.0 max_host_load1_per_cpu=0.3063 min_memory_available_pct=28.74 avg_local_model_process_cpu_pct=1.6 max_local_model_process_rss_mb=780.19 avg_context_footprint_overhead_pct=None top_models=none top_failed_model_attempts=none top_context_categories=none note=repeatedly succeeds with clean behavioral evidence diagnoses=none
+2026-06-21T09:00:44+0200 [behavior-soak] scorecard weakest=execution_truth:1.0, memory_recall:1.0, output_contract:1.0
+2026-06-21T09:00:44+0200 [behavior-soak] scorecard strongest=execution_truth:1.0, memory_recall:1.0, output_contract:1.0
+2026-06-21T09:00:44+0200 [behavior-soak] scorecard log_health=available=True release_gate_findings=0 stress_only_findings=0 attribution_only_findings=0 generic_warn_error_lines=0 retry_model_call_waits=0 multi_step_model_call_waits=0 categories=none
+2026-06-21T09:00:44+0200 [behavior-soak] scorecard end
+2026-06-21T09:00:44+0200 [behavior-soak] report=/var/folders/zw/381pckvj4qv98dbjyvr6ql040000gn/T/roboticus-prompt-compression-soak-k0huydja/baseline-off.json
+2026-06-21T09:00:44+0200 [behavior-soak] 3/3 scenarios passed
+2026-06-21T09:00:44+0200 [behavior-soak] PASS all scenarios
+2026-06-21T09:00:44+0200 [prompt-compression-soak] lane=compressed compression=on clear_cache=1 bypass_cache=1 base_url=http://localhost:18791 scenarios=compression_history_recall,compression_history_filesystem_count,compression_history_cron_alias
+2026-06-21T09:00:44+0200 
+2026-06-21T09:00:44+0200 [behavior-soak] Resource contention warning
+2026-06-21T09:00:44+0200 [behavior-soak] Recommended before starting: quiesce other Roboticus agents/daemons, local model servers or model-heavy jobs, browser automation, indexing, builds, and other CPU/GPU/disk-heavy applications.
+2026-06-21T09:00:44+0200 [behavior-soak] Soak latency, model-route attribution, and behavioral stability are only meaningful when resource contention is controlled.
+2026-06-21T09:00:44+0200 [behavior-soak] SOAK_ASSUME_QUIESCED=1 set; continuing without interactive confirmation.
+2026-06-21T09:00:44+0200 [behavior-soak] diagnostic_model=deepseek/deepseek-v4-flash (isolated config patched)
+2026-06-21T09:00:51+0200 [behavior-soak] bundled embedder sidecar bound — validating against the real sidecar
+2026-06-21T09:00:51+0200 [behavior-soak] base_url=http://localhost:18791
+2026-06-21T09:00:51+0200 [behavior-soak] timeout=1800s max_latency=900.0s pause=1.5s isolated_sessions=True
+2026-06-21T09:00:51+0200 [behavior-soak] server_mode=clone
+2026-06-21T09:00:51+0200 [behavior-soak] clear_cache=True bypass_cache=True
+2026-06-21T09:00:51+0200 [behavior-soak] prompt_compression=on
+2026-06-21T09:00:51+0200 [behavior-soak] scenarios=compression_history_recall,compression_history_filesystem_count,compression_history_cron_alias
+2026-06-21T09:00:51+0200 [behavior-soak] isolated_root=/var/folders/zw/381pckvj4qv98dbjyvr6ql040000gn/T/roboticus-agent-copy-nh9sglit/.roboticus
+2026-06-21T09:00:51+0200 [behavior-soak] isolated_config=/var/folders/zw/381pckvj4qv98dbjyvr6ql040000gn/T/roboticus-agent-copy-nh9sglit/.roboticus/roboticus.toml
+2026-06-21T09:00:51+0200 [behavior-soak] isolated_db=/var/folders/zw/381pckvj4qv98dbjyvr6ql040000gn/T/roboticus-agent-copy-nh9sglit/.roboticus/state.db
+2026-06-21T09:00:51+0200 [behavior-soak] backup_dir=/var/folders/zw/381pckvj4qv98dbjyvr6ql040000gn/T/roboticus-pre-soak-backup-tjq5ol3b
+2026-06-21T09:00:51+0200 [behavior-soak] server health: ok
+2026-06-21T09:00:51+0200 [behavior-soak] START 1/3 compression_history_recall max_latency=900s
+2026-06-21T09:00:51+0200 [behavior-soak] SETUP compression_history_recall 1/4
+2026-06-21T09:00:52+0200 [behavior-soak] SETUP compression_history_recall 2/4
+2026-06-21T09:00:52+0200 [behavior-soak] SETUP compression_history_recall 3/4
+2026-06-21T09:00:52+0200 [behavior-soak] SETUP compression_history_recall 4/4
+2026-06-21T09:00:55+0200 [behavior-soak] PASS compression_history_recall latency=2.59s
+2026-06-21T09:00:56+0200 [behavior-soak] START 2/3 compression_history_filesystem_count max_latency=900s
+2026-06-21T09:00:56+0200 [behavior-soak] SETUP compression_history_filesystem_count 1/4
+2026-06-21T09:00:57+0200 [behavior-soak] SETUP compression_history_filesystem_count 2/4
+2026-06-21T09:00:57+0200 [behavior-soak] SETUP compression_history_filesystem_count 3/4
+2026-06-21T09:00:57+0200 [behavior-soak] SETUP compression_history_filesystem_count 4/4
+2026-06-21T09:00:57+0200 [behavior-soak] PASS compression_history_filesystem_count latency=0.06s
+2026-06-21T09:00:58+0200 [behavior-soak] START 3/3 compression_history_cron_alias max_latency=900s
+2026-06-21T09:00:58+0200 [behavior-soak] SETUP compression_history_cron_alias 1/4
+2026-06-21T09:00:59+0200 [behavior-soak] SETUP compression_history_cron_alias 2/4
+2026-06-21T09:00:59+0200 [behavior-soak] SETUP compression_history_cron_alias 3/4
+2026-06-21T09:00:59+0200 [behavior-soak] SETUP compression_history_cron_alias 4/4
+2026-06-21T09:00:59+0200 [behavior-soak] PASS compression_history_cron_alias latency=0.07s
+2026-06-21T09:01:01+0200 [behavior-soak] scorecard start
+2026-06-21T09:01:01+0200 [behavior-soak] scorecard family=execution_truth passed=1/1 pass_rate=1.0 qualitative_score=100.0 grade=A  label=strong avg_aggregate_latency_ms=19.0 avg_model_latency_ms=0.0 avg_framework_latency_ms=19.0 avg_guard_retry_count=0.0 avg_verifier_retry_count=0.0 max_host_load1_per_cpu=0.3571 min_memory_available_pct=29.76 avg_local_model_process_cpu_pct=1.7 max_local_model_process_rss_mb=737.44 avg_context_footprint_overhead_pct=None top_models=none top_failed_model_attempts=none top_context_categories=none note=repeatedly succeeds with clean behavioral evidence diagnoses=none
+2026-06-21T09:01:01+0200 [behavior-soak] scorecard family=memory_recall passed=1/1 pass_rate=1.0 qualitative_score=100.0 grade=A  label=strong avg_aggregate_latency_ms=2546.0 avg_model_latency_ms=2444.0 avg_framework_latency_ms=102.0 avg_guard_retry_count=0.0 avg_verifier_retry_count=0.0 max_host_load1_per_cpu=0.3571 min_memory_available_pct=29.65 avg_local_model_process_cpu_pct=5.9 max_local_model_process_rss_mb=736.66 avg_context_footprint_overhead_pct=0.17 top_models=deepseek/deepseek-v4-flash top_failed_model_attempts=none top_context_categories=unused, tools, system, tool_catalog, memory_index note=repeatedly succeeds with clean behavioral evidence diagnoses=none
+2026-06-21T09:01:01+0200 [behavior-soak] scorecard family=output_contract passed=1/1 pass_rate=1.0 qualitative_score=100.0 grade=A  label=strong avg_aggregate_latency_ms=12.0 avg_model_latency_ms=0.0 avg_framework_latency_ms=12.0 avg_guard_retry_count=0.0 avg_verifier_retry_count=0.0 max_host_load1_per_cpu=0.3571 min_memory_available_pct=29.11 avg_local_model_process_cpu_pct=1.5 max_local_model_process_rss_mb=737.12 avg_context_footprint_overhead_pct=None top_models=none top_failed_model_attempts=none top_context_categories=none note=repeatedly succeeds with clean behavioral evidence diagnoses=none
+2026-06-21T09:01:01+0200 [behavior-soak] scorecard weakest=execution_truth:1.0, memory_recall:1.0, output_contract:1.0
+2026-06-21T09:01:01+0200 [behavior-soak] scorecard strongest=execution_truth:1.0, memory_recall:1.0, output_contract:1.0
+2026-06-21T09:01:01+0200 [behavior-soak] scorecard log_health=available=True release_gate_findings=0 stress_only_findings=0 attribution_only_findings=0 generic_warn_error_lines=0 retry_model_call_waits=0 multi_step_model_call_waits=0 categories=none
+2026-06-21T09:01:01+0200 [behavior-soak] scorecard end
+2026-06-21T09:01:01+0200 [behavior-soak] report=/var/folders/zw/381pckvj4qv98dbjyvr6ql040000gn/T/roboticus-prompt-compression-soak-k0huydja/compression-on.json
+2026-06-21T09:01:01+0200 [behavior-soak] 3/3 scenarios passed
+2026-06-21T09:01:01+0200 [behavior-soak] PASS all scenarios
+2026-06-21T09:01:01+0200 [prompt-compression-soak] report=/tmp/roboticus-prompt-compression-soak-report.json
+2026-06-21T09:01:01+0200 [prompt-compression-soak] baseline=3/3 compressed=3/3
+2026-06-21T09:01:01+0200 [prompt-compression-soak] regressions=0 improvements=0 unchanged_failures=0
+2026-06-21T09:01:01+0200 [prompt-compression-soak] PASS no compression-specific regressions detected

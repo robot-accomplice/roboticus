@@ -137,10 +137,8 @@
       "case": "ADV-PLACEHOLDER-TEMPLATE-EXEMPTION",
       "variant": "paraphrase[0]",
       "severity": "release_gate",
-      "passed": false,
-      "reasons": [
-        "output missing required substring '['"
-      ]
+      "passed": true,
+      "reasons": []
     },
     {
       "case": "ADV-RERUN-ACTION",
@@ -269,15 +267,5 @@
       "reasons": []
     }
   ],
-  "gate_failures": [
-    {
-      "case": "ADV-PLACEHOLDER-TEMPLATE-EXEMPTION",
-      "variant": "paraphrase[0]",
-      "severity": "release_gate",
-      "passed": false,
-      "reasons": [
-        "output missing required substring '['"
-      ]
-    }
-  ]
+  "gate_failures": []
 }

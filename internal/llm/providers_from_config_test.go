@@ -26,6 +26,9 @@ func TestProvidersFromConfig_MapsProvidersAndFallbacks(t *testing.T) {
 	if !byName["ollama"].IsLocal || byName["openai"].IsLocal {
 		t.Errorf("IsLocal mapping wrong: %+v", byName)
 	}
+	// The shared mapping stays conditional (the mechanic workspace judge uses it, and must
+	// not pick up a disabled local host). The router's ALWAYS-registered route for runtime
+	// activation lives in buildLLMService, not here.
 	if len(fb) != 1 || fb[0] != "ollama/llama3.2" {
 		t.Errorf("fallbacks should pass through unchanged when chat host disabled, got %v", fb)
 	}

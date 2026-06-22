@@ -50,7 +50,37 @@ func selectByMetascoreWeightedWithBreakers(profiles []ModelProfile, weights Rout
 	})
 }
 
+// isLowestPriorityLocal reports whether a profile is an UNSCORED local model — a local
+// route that has not yet earned routing priority through measured quality (fewer than
+// confidenceThreshold observations). Such a model is the always-available floor (e.g. the
+// bundled chat host), usable but lowest-priority: it must not preempt a configured route
+// until benchmarking/onboarding gives it a real score. Scored local models are NOT lowest
+// priority — they keep the intended local-first cost/privacy preference.
+func isLowestPriorityLocal(p ModelProfile) bool {
+	return p.IsLocal && p.GlobalObservationCount < confidenceThreshold
+}
+
+// selectByMetascoreForRequest selects in two tiers so an unscored local floor never
+// outranks any other available candidate (scored or not): it competes only among its own
+// tier, chosen solely when no higher-priority route survives availability/breaker filtering
+// — a genuine last resort, matching the bundled chat route's documented role and the
+// product rule that an unscored model is the lowest-priority router option.
 func selectByMetascoreForRequest(profiles []ModelProfile, weights RoutingWeights, breakers *BreakerRegistry, req *Request) *ModelProfile {
+	var preferred, lastResort []ModelProfile
+	for _, p := range profiles {
+		if isLowestPriorityLocal(p) {
+			lastResort = append(lastResort, p)
+		} else {
+			preferred = append(preferred, p)
+		}
+	}
+	if best := pickByMetascoreForRequest(preferred, weights, breakers, req); best != nil {
+		return best
+	}
+	return pickByMetascoreForRequest(lastResort, weights, breakers, req)
+}
+
+func pickByMetascoreForRequest(profiles []ModelProfile, weights RoutingWeights, breakers *BreakerRegistry, req *Request) *ModelProfile {
 	if req == nil || req.TurnWeight == "" {
 		return selectByMetascoreWeightedWithBreakers(profiles, weights, breakers)
 	}

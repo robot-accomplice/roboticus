@@ -336,7 +336,7 @@ func (s *Store) TruncateAllData() error {
 		"context_snapshots", "model_selection_events", "shadow_routing_predictions",
 		"abuse_events", "learned_skills", "memory_index", "consolidation_log",
 		"hygiene_log", "pipeline_traces", "react_traces",
-		"heartbeat_task_results", "delegation_outcomes",
+		"heartbeat_task_results",
 		"agency_decisions", "agency_evaluations",
 		"agent_tasks", "task_steps", "task_events", "agent_delegation_outcomes",
 		"sessions",

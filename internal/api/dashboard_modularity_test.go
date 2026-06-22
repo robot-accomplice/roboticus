@@ -214,7 +214,7 @@ func TestDashboard_AgencyAuthorityPanelContract(t *testing.T) {
 	content := string(data)
 
 	required := []string{
-		`data-settings-mode="agency"`,
+		`data-agents-tab="agency"`,
 		`_renderAgencyAuthorityPanel`,
 		`data-agency-authority-panel="1"`,
 		`type="range" min="0" max="`,

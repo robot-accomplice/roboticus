@@ -12,6 +12,32 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   counts, both integrity checks, and the maintenance VACUUM now run under a
   braille spinner so a slow step shows activity instead of a frozen-looking
   terminal. The spinner is a no-op on non-TTY/`--json` output.
+- **Delegation now happens when explicitly requested.** Root-caused a multi-layer
+  defect where an instructed delegation never invoked `orchestrate-subagents`: the
+  planner plans delegation from a semantic intent signal, the turn requires delegation
+  evidence, pre-response shaping pins and steers the tool, and the tool-surface pruner
+  force-includes the orchestration tool (it was pruned for low relevance to the task
+  content). Validated across the authority ladder: operator delegates, peer honestly refuses.
+- **Operator authority on local control surfaces.** The dashboard, TUI, and CLI (loopback
+  websocket control channel) resolve to operator authority via a dedicated control-surface
+  mode, so privileged tools work from the operator's own surface; the remote HTTP API stays peer.
+- **Scheduling (cron) tool-surfacing.** The cron tool is force-included on a scheduling
+  turn so the agent can actually create the job (it was pruned, same class as delegation).
+- **Routing: unscored local models rank lowest-priority** and can no longer preempt a
+  configured, capable route (an unscored, cold-start local floor was outranking the
+  configured model).
+- **Provider Remove persists** (a removed provider no longer reappears after reload).
+- **Breaker state never renders "unknown"** (defaults to the real closed/open/half-open state).
+- **Local-model recommendation** honors the operator's metascore weights and states its rationale.
+- **Observability delegation view** reads the table the orchestrator writes, so real
+  delegations appear.
+- **Session thinking indicator** (bouncing brain plus animated dots) restored during the wait.
+
+### Changed
+
+- **Agency authority controls moved** from Settings to the Agents page, where agent autonomy belongs.
+- **Per-turn diagnostics record the actual selected tool names** (not a bare count), so a
+  pruned required tool is provable from recorded state.
 
 ## [1.2.0] - 2026-06-17
 

@@ -167,6 +167,24 @@ var intentExemplars = map[Intent][]string{
 		"what do you think about that?",
 		"thanks for the help earlier",
 	},
+	// Delegation is a COMMAND to hand work to a subagent. Exemplars are imperatives so the
+	// centroid separates from capability/introspection QUERIES about subagents ("what can
+	// your subagents do", "discover your subagent functionality"), which land in
+	// IntentQuestion/IntentChat — the embedding distinguishes command from question where a
+	// substring keyword cannot. Honoring this is user-intent sovereignty; the orchestrator
+	// still self-delegates on its own judgment when the user says nothing.
+	IntentDelegation: {
+		"have a subagent create a report and save it to the workspace",
+		"delegate this analysis to a specialist subagent",
+		"spin up a subagent to handle the research and report back",
+		"assign the data cleanup to one of your agents",
+		"farm this task out to a specialist",
+		"orchestrate subagents to complete these steps in parallel",
+		"hand this off to a subagent and have them do the work",
+		"get a subagent to write the summary for me",
+		"use a sub-agent to gather the sources and compile them",
+		"task one of your specialists with building this",
+	},
 }
 
 func (c *SemanticIntentClassifier) ensureCentroids(ctx context.Context) {

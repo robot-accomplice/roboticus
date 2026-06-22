@@ -15,7 +15,13 @@ import (
 )
 
 // ReadComparison assembles the measured comparison from the exercise scorecard.
-func ReadComparison(ctx context.Context, store *db.Store) map[string]any {
+//
+// candidates is the set of currently-routable "provider/model" keys (the router's
+// targets). Any candidate without scorecard evidence is surfaced as an UNSCORED row
+// (grade —, evidence 0) sorted last, so a newly-added/unbenchmarked model is always
+// visible + carries the Exercise affordance — never hidden behind the catch-22 of
+// "can't see it until it's benchmarked, can't benchmark it because it's not shown".
+func ReadComparison(ctx context.Context, store *db.Store, candidates []string) map[string]any {
 	if store == nil {
 		return map[string]any{"models": []any{}, "intents": []any{}, "measured_only": true}
 	}
@@ -95,5 +101,8 @@ func ReadComparison(ctx context.Context, store *db.Store) map[string]any {
 		mm["recommended"] = bestModel != "" && mm["model"] == bestModel
 	}
 
-	return map[string]any{"models": models, "intents": intents, "measured_only": true}
+	// Pass through the routable candidate keys so the frontend can list any without a
+	// measured row as "not yet measured" (visible + exercisable), instead of deriving a
+	// narrower set that misses newly-added models (e.g. the bundled local chat host).
+	return map[string]any{"models": models, "intents": intents, "measured_only": true, "candidates": candidates}
 }

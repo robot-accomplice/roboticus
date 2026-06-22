@@ -1,0 +1,8 @@
+2026-06-21T09:05:01+0200 [behavior-soak] diagnostic_model=deepseek/deepseek-v4-flash (isolated config patched)
+2026-06-21T09:05:10+0200 [behavior-soak] bundled embedder sidecar bound — validating against the real sidecar
+2026-06-21T09:05:40+0200 [behavior-soak] request in flight attempt=1 session_id=- elapsed=30s timeout=1800s
+[fidelity-live] FAIL multifact_summary_survives (release_gate) ['answer too short (25<30) — likely canned/collapsed']
+[fidelity-live] PASS exact_reference_survives (release_gate) []
+[fidelity-live] PASS substantive_answer_not_canned (release_gate) []
+[fidelity-live] PASS capable_listing_not_falsely_refused (stress_only) []
+[fidelity-live] 3/4 ok; gate_failures=1; report=/Users/jmachen/code/roboticus/tmp-answer-fidelity-live-report.json

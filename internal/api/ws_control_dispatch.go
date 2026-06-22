@@ -103,6 +103,8 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleSessionsDeleteControl(ctx, deps, cmd)
 	case controlTurnDetail:
 		return handleTurnDetailControl(ctx, deps, cmd)
+	case controlTurnDiagnostics:
+		return handleTurnDiagnosticsControl(ctx, deps, cmd)
 	case controlTurnFeedback:
 		return handleTurnFeedbackControl(ctx, deps, cmd)
 	case controlTurnAnalyze:

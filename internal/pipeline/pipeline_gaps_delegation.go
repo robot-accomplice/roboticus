@@ -37,7 +37,7 @@ type DelegationOutcome struct {
 // NOT returned directly to the user. Instead, it's threaded back into the
 // inference context as an initial "orchestrate-subagents" tool observation,
 // so the main agent can incorporate delegation results into its response.
-func (p *Pipeline) executeDelegation(ctx context.Context, session *Session, decomp *DecompositionResult, turnID string) *DelegationOutcome {
+func (p *Pipeline) executeDelegation(ctx context.Context, session *Session, decomp *DecompositionResult) *DelegationOutcome {
 	if p.executor == nil || decomp == nil || len(decomp.Subtasks) == 0 {
 		return nil
 	}
@@ -102,15 +102,6 @@ func (p *Pipeline) executeDelegation(ctx context.Context, session *Session, deco
 		} else {
 			_ = p.markDelegationWorkflowThreaded(ctx, workflowID, quality.Reason)
 		}
-	}
-
-	// Record delegation outcome (background).
-	if p.bgWorker != nil {
-		sessionID := session.ID
-		subtaskCount := len(decomp.Subtasks)
-		p.bgWorker.Submit("recordDelegation", func(bgCtx context.Context) {
-			p.recordDelegationOutcome(bgCtx, sessionID, turnID, subtaskCount, quality)
-		})
 	}
 
 	return &DelegationOutcome{
@@ -218,19 +209,4 @@ func firstNonEmptyString(values ...string) string {
 		}
 	}
 	return ""
-}
-
-// recordDelegationOutcome persists delegation metrics to the database.
-func (p *Pipeline) recordDelegationOutcome(ctx context.Context, sessionID, turnID string, subtaskCount int, quality QualityResult) {
-	if p.store == nil {
-		return
-	}
-	_, err := p.store.ExecContext(ctx,
-		`INSERT OR IGNORE INTO delegation_outcomes (id, session_id, turn_id, subtask_count, pattern, quality_score, created_at)
-		 VALUES (?, ?, ?, ?, 'fan-out', ?, datetime('now'))`,
-		db.NewID(), sessionID, turnID, subtaskCount, quality.Score,
-	)
-	if err != nil {
-		log.Warn().Err(err).Msg("failed to record delegation outcome")
-	}
 }

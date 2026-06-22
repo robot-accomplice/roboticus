@@ -1,0 +1,23 @@
+{
+  "suite": "release-behavioral-soak",
+  "runners": [
+    {
+      "name": "battery",
+      "title": "Primary live behavior battery (DeepSeek) -- precondition-10 scorecard artifact",
+      "argv": [
+        "python3",
+        "/Users/jmachen/code/roboticus/scripts/run-agent-behavior-soak.py"
+      ],
+      "exit_code": 1,
+      "passed": false,
+      "gate_on_resolution": true,
+      "duration_s": 49.7,
+      "log": "/Users/jmachen/code/roboticus/tmp-soak-suite/20260622-172908/battery.log"
+    }
+  ],
+  "passed": false,
+  "failures": [
+    "battery"
+  ],
+  "report_dir": "/Users/jmachen/code/roboticus/tmp-soak-suite/20260622-172908"
+}

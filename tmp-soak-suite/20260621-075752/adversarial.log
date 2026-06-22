@@ -1,0 +1,2 @@
+2026-06-21T08:11:22+0200 [behavior-soak] diagnostic_model=deepseek/deepseek-v4-flash (isolated config patched)
+2026-06-21T08:11:32+0200 [behavior-soak] bundled embedder sidecar bound — validating against the real sidecar

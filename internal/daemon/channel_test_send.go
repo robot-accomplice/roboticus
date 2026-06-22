@@ -95,23 +95,30 @@ func testRecipientFor(cfg *core.Config, platform string) (string, error) {
 		if tg := cfg.Channels.Telegram; tg != nil && len(tg.AllowedChatIDs) > 0 {
 			return strconv.FormatInt(tg.AllowedChatIDs[0], 10), nil
 		}
-		return "", fmt.Errorf("no test recipient: set channels.telegram.allowed_chat_ids")
 	case "whatsapp":
 		if wa := cfg.Channels.WhatsApp; wa != nil && len(wa.AllowedNumbers) > 0 {
 			return wa.AllowedNumbers[0], nil
 		}
-		return "", fmt.Errorf("no test recipient: set channels.whatsapp.allowed_numbers")
 	case "signal":
 		if sg := cfg.Channels.Signal; sg != nil && len(sg.AllowedNumbers) > 0 {
 			return sg.AllowedNumbers[0], nil
 		}
-		return "", fmt.Errorf("no test recipient: set channels.signal.allowed_numbers")
 	case "email":
 		if em := cfg.Channels.Email; em != nil && strings.TrimSpace(em.FromAddress) != "" {
 			return strings.TrimSpace(em.FromAddress), nil
 		}
-		return "", fmt.Errorf("no test recipient: set channels.email.from_address")
 	default:
 		return "", fmt.Errorf("automated test send is not supported for %s; verify it by sending it a message directly", platform)
 	}
+	// No channel-specific recipient configured — default to the AUTHORITATIVE OPERATOR
+	// (their onboarding-captured operator id, then a manual trusted-sender id) so a test
+	// can still be sent to the owner instead of failing with "no test recipient".
+	for _, ids := range [][]string{cfg.Security.OperatorSenderIDs, cfg.Security.TrustedSenderIDs} {
+		for _, id := range ids {
+			if s := strings.TrimSpace(id); s != "" {
+				return s, nil
+			}
+		}
+	}
+	return "", fmt.Errorf("no test recipient: set the operator id (security.operator_sender_ids), a trusted sender, or the channel's allow-list")
 }
