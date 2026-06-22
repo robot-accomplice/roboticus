@@ -8441,7 +8441,7 @@
             + '<span style="text-align:right">' + status + '</span></div>';
         }).join('');
         var table = '<div class="card" style="padding:0;overflow:hidden">' + headRow + rows + '</div>';
-        var info = '<div style="font-size:0.74rem;color:var(--muted);margin-top:12px;display:flex;align-items:center;gap:7px"><span style="color:var(--accent)">ℹ</span>This tab shows local-runtime health and the curated chat-model tiers. Bigger tiers download GGUF weights into the bundled runtime; the active model binds the chat host on restart. Embedding provider/model config lives in the section below.</div>';
+        var info = '<div style="font-size:0.74rem;color:var(--muted);margin-top:12px;display:flex;align-items:center;gap:7px"><span style="color:var(--accent)">ℹ</span>This tab shows local-runtime health and the curated chat-model tiers. Bigger tiers download GGUF weights into the bundled runtime; enabling one downloads it (with a progress bar) and activates it live \u2014 no restart needed. Embedding provider/model config lives in the section below.</div>';
 
         // Embedding config now lives on Models too (operator IA). It reads/writes the
         // same shared draft as Settings did; the save-bar persists edits in place.
@@ -12797,7 +12797,7 @@
         if (!ok) return;
         disableBtn.disabled = true;
         App._wsControlRequest('local_runtime.disable_model', {}, 30000).then(function() {
-          toast('Local chat host disabled — restart to apply', 'success');
+          toast('Local chat host disabled', 'success');
         }).catch(function(err) {
           toast('Disable failed: ' + ((err && err.message) || err), 'error');
           disableBtn.disabled = false;
@@ -12810,7 +12810,8 @@
       var enableId = modelsEnableBtn.getAttribute('data-models-enable');
       modelsEnableBtn.disabled = true;
       App._wsControlRequest('local_runtime.set_model', { id: enableId }, 60000).then(function(r) {
-        toast('Pinned ' + ((r && r.label) || enableId) + ' — restart to download & apply', 'success');
+        toast('Downloading ' + ((r && r.label) || enableId) + '… it activates live, no restart', 'success');
+        App._wsSubscribe(['local_runtime']);
       }).catch(function(err) {
         toast('Enable failed: ' + ((err && err.message) || err), 'error');
         modelsEnableBtn.disabled = false;
