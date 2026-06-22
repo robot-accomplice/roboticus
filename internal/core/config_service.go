@@ -95,6 +95,16 @@ func ApplyConfigPatchAtPathWithOptions(ctx context.Context, store DBExecer, path
 		return path, fmt.Errorf("failed to marshal patched config: %w", err)
 	}
 
+	// json.Unmarshal MERGES into existing maps — it overwrites/adds keys but never deletes
+	// keys absent from the JSON. That is correct for partial struct patches (a partial
+	// `agency` object must keep the fields it omits, e.g. agency_level) but WRONG for a map
+	// the patch fully specifies: a provider the operator deleted from `providers` was
+	// resurrected from the pre-loaded map, which is exactly why "Remove provider" never
+	// stuck. For such replace-semantics maps, clear the field before the merge so the
+	// patch's set wins verbatim (deletions honored); struct fields still merge-preserve.
+	if _, ok := patch["providers"]; ok {
+		merged.Providers = nil
+	}
 	if err := json.Unmarshal(patchedJSON, &merged); err != nil {
 		msg := fmt.Sprintf("patch produced invalid config: %v", err)
 		return path, &ConfigValidationError{Message: msg, Err: err}
