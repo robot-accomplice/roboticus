@@ -270,14 +270,14 @@ func boolToInt(v bool) int {
 
 func diagnosticsStatusFromEvents(events []TurnDiagnosticEvent) string {
 	if diagnosticsEventsShowCleanGuardRecovery(events) {
-		return "ok"
+		return diagStatusOK
 	}
 	for _, ev := range events {
 		if diagnosticEventMarksTurnDegraded(ev) {
-			return "degraded"
+			return diagStatusDegraded
 		}
 	}
-	return "ok"
+	return diagStatusOK
 }
 
 func diagnosticsEventsShowCleanGuardRecovery(events []TurnDiagnosticEvent) bool {
@@ -295,14 +295,14 @@ func diagnosticsEventsShowCleanGuardRecovery(events []TurnDiagnosticEvent) bool 
 		return false
 	}
 	finalized := latestDiagnosticEvent(events, "response_finalized")
-	if finalized == nil || finalized.Status != "ok" {
+	if finalized == nil || finalized.Status != diagStatusOK {
 		return false
 	}
 	return len(diagnosticDetailStrings(finalized, "guard_violations")) == 0
 }
 
 func diagnosticEventMarksTurnDegraded(ev TurnDiagnosticEvent) bool {
-	if ev.Status != "error" {
+	if ev.Status != diagStatusError {
 		return false
 	}
 	switch ev.Type {

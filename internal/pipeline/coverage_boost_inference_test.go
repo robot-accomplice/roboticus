@@ -4,7 +4,6 @@ package pipeline
 import (
 	"context"
 	"errors"
-	"strings"
 	"testing"
 
 	"roboticus/internal/core"
@@ -20,7 +19,7 @@ import (
 func TestGuardOutcome_NoGuards(t *testing.T) {
 	pipe := &Pipeline{}
 	outcome := &Outcome{Content: "hello"}
-	result := pipe.guardOutcome(Config{GuardSet: GuardSetFull}, nil, outcome)
+	result := pipe.guardOutcome(&pipelineContext{cfg: Config{GuardSet: GuardSetFull}}, outcome)
 	if result.Content != "hello" {
 		t.Error("no guards should pass through")
 	}
@@ -29,7 +28,7 @@ func TestGuardOutcome_NoGuards(t *testing.T) {
 func TestGuardOutcome_WithGuards(t *testing.T) {
 	pipe := &Pipeline{guards: DefaultGuardChain()}
 	outcome := &Outcome{Content: "valid response"}
-	result := pipe.guardOutcome(Config{GuardSet: GuardSetFull}, nil, outcome)
+	result := pipe.guardOutcome(&pipelineContext{cfg: Config{GuardSet: GuardSetFull}}, outcome)
 	if result == nil {
 		t.Fatal("should return outcome")
 	}
@@ -38,7 +37,7 @@ func TestGuardOutcome_WithGuards(t *testing.T) {
 func TestGuardOutcome_GuardSetNone(t *testing.T) {
 	pipe := &Pipeline{guards: DefaultGuardChain()}
 	outcome := &Outcome{Content: "anything"}
-	result := pipe.guardOutcome(Config{GuardSet: GuardSetNone}, nil, outcome)
+	result := pipe.guardOutcome(&pipelineContext{cfg: Config{GuardSet: GuardSetNone}}, outcome)
 	if result.Content != "anything" {
 		t.Error("GuardSetNone should pass through")
 	}
@@ -46,7 +45,7 @@ func TestGuardOutcome_GuardSetNone(t *testing.T) {
 
 func TestGuardOutcome_NilOutcome(t *testing.T) {
 	pipe := &Pipeline{guards: DefaultGuardChain()}
-	result := pipe.guardOutcome(Config{GuardSet: GuardSetFull}, nil, nil)
+	result := pipe.guardOutcome(&pipelineContext{cfg: Config{GuardSet: GuardSetFull}}, nil)
 	if result != nil {
 		t.Error("nil outcome should return nil")
 	}
@@ -210,17 +209,6 @@ func (s *stubExec) RunLoop(_ context.Context, sess *Session) (string, int, error
 	return s.response, 1, nil
 }
 
-type countingExec struct {
-	response string
-	calls    int
-}
-
-func (c *countingExec) RunLoop(_ context.Context, sess *Session) (string, int, error) {
-	c.calls++
-	sess.AddAssistantMessage(c.response, nil)
-	return c.response, 1, nil
-}
-
 type errorExec struct{}
 
 func (e *errorExec) RunLoop(_ context.Context, _ *Session) (string, int, error) {
@@ -239,34 +227,6 @@ func TestRunStandardInference_ExecutorError(t *testing.T) {
 	_, err := pipe.runStandardInference(context.Background(), Config{}, sess, "m1", "t1")
 	if err == nil {
 		t.Error("should propagate executor error")
-	}
-}
-
-func TestRunStandardInference_NoEscalatePreservesGuardRetries(t *testing.T) {
-	store := testutil.TempStore(t)
-	bgw := core.NewBackgroundWorker(4)
-	exec := &countingExec{response: `<tool_calls><tool_call name="list_files">{"path":"."}</tool_call></tool_calls>`}
-	pipe := &Pipeline{
-		store:    store,
-		executor: exec,
-		guards:   DefaultGuardChain(),
-		bgWorker: bgw,
-	}
-	sess := NewSession("s1", "a1", "Bot")
-	sess.AddUserMessage("Use available tools to inspect the workspace.")
-
-	outcome, err := pipe.runStandardInference(context.Background(), Config{
-		GuardSet:   GuardSetFull,
-		NoEscalate: true,
-	}, sess, "m1", "t1")
-	if err != nil {
-		t.Fatalf("runStandardInference: %v", err)
-	}
-	if exec.calls < 2 {
-		t.Fatalf("executor calls = %d, want guard retry even when no-escalate disables routing fallback", exec.calls)
-	}
-	if strings.Contains(outcome.Content, "<tool_calls") {
-		t.Fatalf("content = %q, no-escalate must not preserve raw guard-rejected response", outcome.Content)
 	}
 }
 

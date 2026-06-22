@@ -35,6 +35,12 @@ const (
 	AuthorityAPIKey  AuthorityMode = iota // Resolved from API key claims
 	AuthorityChannel                      // Resolved from channel sender context
 	AuthoritySelfGen                      // Self-generated (cron, internal)
+	// AuthorityControlSurface is a first-party local operator control surface: the
+	// CLI, the TUI, and the dashboard's loopback-gated websocket control channel.
+	// These exist to act AS the operator (it is why the dashboard/TUI/CLI use the
+	// websocket control channel rather than the peer-authority HTTP API), so they
+	// resolve to operator authority. Remote HTTP API callers keep AuthorityAPIKey.
+	AuthorityControlSurface
 )
 
 // Config declares which pipeline stages are active. Every boolean flag
@@ -93,7 +99,7 @@ type Config struct {
 }
 
 // PresetAPI returns the standard API preset (full pipeline, standard inference).
-// PresetAPI returns the standard HTTP API preset (full pipeline, creator authority).
+// PresetAPI returns the standard HTTP API preset (full pipeline, operator authority).
 //
 // Stage rationale for non-default values:
 //
@@ -130,6 +136,12 @@ func PresetAPI() Config {
 func PresetBenchmark() Config {
 	cfg := PresetAPI()
 	cfg.ChannelLabel = "benchmark"
+	// Benchmark turns DELIBERATELY repeat the same prompt across models, iterations,
+	// and (with parallel exercise) concurrently — that is the measurement, not a
+	// double-submission. In-flight dedup would reject concurrent same-prompt turns
+	// from different models as "duplicate request" (surfaced by parallel exercise),
+	// so it must be off here.
+	cfg.DedupTracking = false
 	return cfg
 }
 
@@ -138,6 +150,7 @@ func PresetBenchmark() Config {
 func PresetCLI() Config {
 	cfg := PresetAPI()
 	cfg.ChannelLabel = "cli"
+	cfg.AuthorityMode = AuthorityControlSurface
 	return cfg
 }
 
@@ -163,6 +176,7 @@ func PresetVoice() Config {
 func PresetDashboard() Config {
 	cfg := PresetAPI()
 	cfg.ChannelLabel = "dashboard"
+	cfg.AuthorityMode = AuthorityControlSurface
 	return cfg
 }
 
@@ -270,6 +284,10 @@ type ChannelClaimContext struct {
 	SenderInAllowlist   bool
 	AllowlistConfigured bool
 	TrustedSenderIDs    []string
+	// OperatorSenderIDs are the configured operator identity's sender/chat IDs
+	// (security.operator_sender_ids). A match grants the operator (owner) the top
+	// human authority via ClaimSourceOperatorIdentity.
+	OperatorSenderIDs []string
 }
 
 // ResolveSecurityClaim resolves a full SecurityClaim using the core resolvers.
@@ -290,9 +308,7 @@ func (c Config) ResolveBudget() int {
 	return defaults[tier]
 }
 
-func ResolveSecurityClaim(mode AuthorityMode, claim *ChannelClaimContext) core.SecurityClaim {
-	sec := core.DefaultClaimSecurityConfig()
-
+func ResolveSecurityClaim(mode AuthorityMode, claim *ChannelClaimContext, sec core.ClaimSecurityConfig) core.SecurityClaim {
 	switch mode {
 	case AuthorityAPIKey:
 		return core.ResolveAPIClaim(false, "api", sec)
@@ -300,16 +316,28 @@ func ResolveSecurityClaim(mode AuthorityMode, claim *ChannelClaimContext) core.S
 		return core.SecurityClaim{
 			Authority: core.AuthoritySelfGenerated,
 			Sources:   []core.ClaimSource{},
-			Ceiling:   core.AuthorityCreator,
+			Ceiling:   core.AuthorityOperator,
 			SenderID:  "cron",
 			Channel:   "cron",
+		}
+	case AuthorityControlSurface:
+		// First-party local operator control surface (CLI / TUI / dashboard websocket,
+		// all loopback-gated). The operator is the only principal who can reach these,
+		// so the turn resolves to operator authority — the remote HTTP API keeps the
+		// peer-level AuthorityAPIKey path.
+		return core.SecurityClaim{
+			Authority: core.AuthorityOperator,
+			Sources:   []core.ClaimSource{core.ClaimSourceOperatorIdentity},
+			Ceiling:   core.AuthorityOperator,
+			SenderID:  "operator",
+			Channel:   "control",
 		}
 	case AuthorityChannel:
 		if claim == nil {
 			return core.SecurityClaim{
 				Authority: core.AuthorityExternal,
 				Sources:   []core.ClaimSource{core.ClaimSourceAnonymous},
-				Ceiling:   core.AuthorityCreator,
+				Ceiling:   core.AuthorityOperator,
 				Channel:   "unknown",
 			}
 		}
@@ -320,17 +348,20 @@ func ResolveSecurityClaim(mode AuthorityMode, claim *ChannelClaimContext) core.S
 			SenderInAllowlist:   claim.SenderInAllowlist,
 			AllowlistConfigured: claim.AllowlistConfigured,
 			TrustedSenderIDs:    claim.TrustedSenderIDs,
+			OperatorSenderIDs:   claim.OperatorSenderIDs,
 		}, sec)
 	}
 	return core.SecurityClaim{
 		Authority: core.AuthorityExternal,
 		Sources:   []core.ClaimSource{core.ClaimSourceAnonymous},
-		Ceiling:   core.AuthorityCreator,
+		Ceiling:   core.AuthorityOperator,
 	}
 }
 
 // ResolveAuthority maps AuthorityMode to an AuthorityLevel.
-// Convenience wrapper over ResolveSecurityClaim for callers that only need the level.
+// Convenience wrapper over ResolveSecurityClaim for callers that only need the
+// level. It uses the default claim security config; production turns resolve
+// through the pipeline with the config-derived levels (see stageAuthority).
 func ResolveAuthority(mode AuthorityMode, claim *ChannelClaimContext) core.AuthorityLevel {
-	return ResolveSecurityClaim(mode, claim).Authority
+	return ResolveSecurityClaim(mode, claim, core.DefaultClaimSecurityConfig()).Authority
 }

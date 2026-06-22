@@ -26,6 +26,7 @@ type Config struct {
 	Session       SessionConfig       `json:"session" toml:"session" mapstructure:"session"`
 	Wallet        WalletConfig        `json:"wallet" toml:"wallet" mapstructure:"wallet"`
 	Plugins       PluginsConfig       `json:"plugins" toml:"plugins" mapstructure:"plugins"`
+	Apps          AppsConfig          `json:"apps" toml:"apps" mapstructure:"apps"`
 	Approvals     ApprovalsConfig     `json:"approvals" toml:"approvals" mapstructure:"approvals"`
 	Abuse         AbuseConfig         `json:"abuse" toml:"abuse" mapstructure:"abuse"`
 	RateLimit     RateLimitConfig     `json:"rate_limit" toml:"rate_limit" mapstructure:"rate_limit"`
@@ -53,6 +54,7 @@ type Config struct {
 	TierAdapt                TierAdaptConfig      `json:"tier_adapt" toml:"tier_adapt" mapstructure:"tier_adapt"`
 	Personality              PersonalityConfig    `json:"personality" toml:"personality" mapstructure:"personality"`
 	Digest                   DigestConfig         `json:"digest" toml:"digest" mapstructure:"digest"`
+	Compaction               CompactionConfig     `json:"compaction" toml:"compaction" mapstructure:"compaction"`
 	Learning                 LearningConfig       `json:"learning" toml:"learning" mapstructure:"learning"`
 	Multimodal               MultimodalConfig     `json:"multimodal" toml:"multimodal" mapstructure:"multimodal"`
 	Voice                    VoiceRuntimeConfig   `json:"voice" toml:"voice" mapstructure:"voice"`
@@ -71,12 +73,29 @@ type Config struct {
 }
 
 // ConfigDir returns the roboticus configuration directory.
+// configFilePathOverride, when set, is the config file the process actually loaded
+// (--config / ROBOTICUS_CONFIG / --profile / search), recorded once at startup so every
+// config WRITE (ApplyConfigPatch and all callers built on ConfigFilePath) targets the
+// running instance's config instead of the hardcoded ~/.roboticus default. Set once
+// before the server serves; read by later request goroutines.
+var configFilePathOverride string
+
+// SetConfigFilePathOverride records the resolved config file the process loaded. Pass
+// "" to clear (tests). Called once at startup by the CLI root after the config loads.
+func SetConfigFilePathOverride(path string) { configFilePathOverride = strings.TrimSpace(path) }
+
 func ConfigDir() string {
 	return filepath.Join(homeDir(), ".roboticus")
 }
 
-// ConfigFilePath returns the default config file path.
+// ConfigFilePath returns the config file the running instance loaded, falling back to
+// the default ~/.roboticus/roboticus.toml when no override was recorded (the common
+// single-instance case — unchanged behavior). This is the write target for config
+// patches, so honoring the loaded path keeps writes inside the running instance.
 func ConfigFilePath() string {
+	if configFilePathOverride != "" {
+		return configFilePathOverride
+	}
 	return filepath.Join(ConfigDir(), "roboticus.toml")
 }
 

@@ -1,0 +1,3 @@
+[1/5] battery: running (serialized) -> /Users/jmachen/code/roboticus/tmp-soak-suite/20260620-213820/battery.log
+[1/5] battery: FAIL (exit 1) in 714.3s
+[2/5] adversarial: running (serialized) -> /Users/jmachen/code/roboticus/tmp-soak-suite/20260620-213820/adversarial.log

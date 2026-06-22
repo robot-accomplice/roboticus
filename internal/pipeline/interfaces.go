@@ -40,11 +40,28 @@ type MemoryRetriever interface {
 	Retrieve(ctx context.Context, sessionID, query string, budget int) string
 }
 
-// SkillMatcher attempts to fulfill a request via skill triggers before LLM inference.
-// Returns nil if no skill matches.
+// SkillDispatch is the result of a skill match. Exactly one of its fields is
+// meaningful:
+//
+//   - Outcome != nil: a STRUCTURED (tool-chain) skill ran its tools and produced
+//     a real result that terminates the turn (legitimate short-circuit).
+//   - Guidance != "": an INSTRUCTION skill matched; its body is model-facing
+//     steering to inject into the prompt. The turn must STILL run inference so
+//     the model produces the answer informed by the skill — the body is never
+//     returned as the user-facing reply (design north-star: steer, never
+//     replace the model's cognition with canned text).
+//
+// A nil *SkillDispatch means no skill matched.
+type SkillDispatch struct {
+	Outcome  *Outcome
+	Guidance string
+}
+
+// SkillMatcher attempts to fulfill or steer a request via skill triggers before
+// LLM inference. Returns nil if no skill matches.
 // Rust equivalent: SkillDispatcher trait — provides try_dispatch().
 type SkillMatcher interface {
-	TryMatch(ctx context.Context, session *session.Session, content string) *Outcome
+	TryMatch(ctx context.Context, session *session.Session, content string) *SkillDispatch
 }
 
 // ToolExecutor runs the ReAct tool-calling loop for standard inference.
@@ -58,6 +75,17 @@ type ToolExecutor interface {
 // Rust equivalent: PostTurnProcessor trait — provides ingest_turn().
 type Ingestor interface {
 	IngestTurn(ctx context.Context, session *session.Session)
+}
+
+// CompactionDigester is an OPTIONAL capability of the post-turn ingestor: it runs
+// the runtime compaction engine over the session's older turns and stores a
+// per-session digest, entirely off the critical path. The pipeline type-asserts
+// the configured Ingestor to this interface; when satisfied (the live
+// *memory.Manager satisfies it), the digest runner is submitted to the
+// background worker alongside IngestTurn. This keeps the always-required Ingestor
+// port narrow while wiring the engine producer with no extra config.
+type CompactionDigester interface {
+	RunCompactionDigest(ctx context.Context, session *session.Session)
 }
 
 // NicknameRefiner generates session nicknames via LLM.

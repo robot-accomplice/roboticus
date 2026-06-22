@@ -46,7 +46,7 @@ func TestBuildAgentContext_IntrospectionQueryGetsCapabilitySnapshot(t *testing.T
 	ctx := buildAgentContext(context.Background(), sess, store, nil, nil, tools.DefaultToolSearchConfig(), agent.PromptConfig{
 		AgentName: "TestBot",
 		Skills:    []string{"research", "monitoring"},
-	}, nil, nil)
+	}, nil, nil, false)
 	req := ctx.BuildRequest(sess)
 	if len(req.Messages) == 0 || req.Messages[0].Role != "system" {
 		t.Fatalf("expected system prompt in first message")
@@ -82,7 +82,7 @@ func TestBuildAgentContext_NonIntrospectionQueryDoesNotInjectCapabilitySnapshot(
 	ctx := buildAgentContext(context.Background(), sess, nil, nil, nil, tools.DefaultToolSearchConfig(), agent.PromptConfig{
 		AgentName: "TestBot",
 		Skills:    []string{"research"},
-	}, nil, nil)
+	}, nil, nil, false)
 	req := ctx.BuildRequest(sess)
 	if len(req.Messages) == 0 || req.Messages[0].Role != "system" {
 		t.Fatalf("expected system prompt in first message")
@@ -143,7 +143,7 @@ func TestBuildAgentContext_ToolCapabilityQueryGetsCapabilitySnapshot(t *testing.
 	ctx := buildAgentContext(context.Background(), sess, nil, nil, nil, tools.DefaultToolSearchConfig(), agent.PromptConfig{
 		AgentName: "TestBot",
 		Skills:    []string{"research"},
-	}, nil, nil)
+	}, nil, nil, false)
 	req := ctx.BuildRequest(sess)
 	if len(req.Messages) == 0 || req.Messages[0].Role != "system" {
 		t.Fatalf("expected system prompt in first message")
@@ -169,7 +169,7 @@ func TestBuildAgentContext_WithRetriever(t *testing.T) {
 
 	ctx := buildAgentContext(context.Background(), sess, nil, nil, nil, tools.DefaultToolSearchConfig(), agent.PromptConfig{
 		AgentName: "TestBot",
-	}, nil, nil)
+	}, nil, nil, false)
 	if ctx == nil {
 		t.Fatal("context builder should not be nil")
 	}
@@ -185,7 +185,7 @@ func TestBuildAgentContext_NoUserMessages(t *testing.T) {
 	// No messages.
 	ctx := buildAgentContext(context.Background(), sess, nil, nil, nil, tools.DefaultToolSearchConfig(), agent.PromptConfig{
 		AgentName: "TestBot",
-	}, nil, nil)
+	}, nil, nil, false)
 	if ctx == nil {
 		t.Fatal("context builder should not be nil")
 	}
@@ -228,7 +228,7 @@ func TestBuildAgentContext_PrefersPipelineMemoryContext(t *testing.T) {
 
 	ctx := buildAgentContext(context.Background(), sess, store, nil, nil, tools.DefaultToolSearchConfig(), agent.PromptConfig{
 		AgentName: "TestBot",
-	}, nil, nil)
+	}, nil, nil, false)
 	req := ctx.BuildRequest(sess)
 
 	var sawPipeline bool
@@ -269,7 +269,7 @@ func TestBuildAgentContext_PrefersPipelineMemoryIndex(t *testing.T) {
 
 	ctx := buildAgentContext(context.Background(), sess, store, nil, nil, tools.DefaultToolSearchConfig(), agent.PromptConfig{
 		AgentName: "TestBot",
-	}, nil, nil)
+	}, nil, nil, false)
 	req := ctx.BuildRequest(sess)
 
 	var sawPipeline bool
@@ -321,7 +321,7 @@ func TestBuildAgentContext_AppendsCheckpointRestoreFromRepository(t *testing.T) 
 
 	ctx := buildAgentContext(context.Background(), sess, store, nil, nil, tools.DefaultToolSearchConfig(), agent.PromptConfig{
 		AgentName: "TestBot",
-	}, nil, nil)
+	}, nil, nil, false)
 	req := ctx.BuildRequest(sess)
 
 	var sawRestore, sawTasks, sawDigest bool
@@ -357,7 +357,7 @@ func TestBuildAgentContext_SetsAgentName(t *testing.T) {
 
 	ctx := buildAgentContext(context.Background(), sess, nil, nil, nil, tools.DefaultToolSearchConfig(), agent.PromptConfig{
 		AgentName: "DefaultName",
-	}, nil, nil)
+	}, nil, nil, false)
 	if ctx == nil {
 		t.Fatal("nil")
 	}

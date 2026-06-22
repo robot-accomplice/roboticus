@@ -61,6 +61,17 @@ func (p *Pipeline) stageDecomposition(ctx context.Context, pc *pipelineContext) 
 	turnCl := p.turnClassifier.Classify(ctx, pc.content)
 	pc.session.SetTurnClassificationMargins(turnCl.RequiresToolMargin, turnCl.TopicShiftMargin)
 	pc.synthesis = SynthesizeTaskStateClassified(pc.content, pc.session.TurnCount(), agentSkills, turnCl)
+	// User-intent sovereignty: when the turn semantically expresses a delegation COMMAND,
+	// plan delegation. Delegation is normally the orchestrator's own call (the synthesis
+	// heuristic above), but an explicit or semantic user request to use a subagent overrides
+	// the default execute-directly plan — the agent must not silently do the work itself when
+	// told to hand it off. The embedding classifier (not a keyword) separates a delegation
+	// command from a query ABOUT subagents, so "what can your subagents do" is unaffected.
+	if p.intentSemantic != nil && pc.synthesis.PlannedAction == "execute_directly" {
+		if intent, conf := p.intentSemantic.Classify(ctx, pc.content); intent == IntentDelegation && conf > 0 {
+			pc.synthesis.PlannedAction = "delegate_to_specialist"
+		}
+	}
 	policyContent := EffectiveTurnPolicyContent(pc.content, pc.session)
 	perception := BuildPerception(policyContent, pc.synthesis)
 	pc.policy = DeriveTurnEnvelopePolicyClassified(policyContent, pc.synthesis, perception, pc.session.TurnCount(), turnCl)

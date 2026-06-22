@@ -4,6 +4,8 @@
 package session
 
 import (
+	"strings"
+
 	"roboticus/internal/core"
 	"roboticus/internal/llm"
 )
@@ -26,6 +28,7 @@ type Session struct {
 	memoryContext           string // Pre-retrieved memory block for cognitive scaffold (ARCHITECTURE.md §4).
 	memoryIndex             string // Pre-built memory index block for recall/search tool guidance.
 	configuredAccessSummary string // Pre-computed authoritative configured-access facts; model-facing grounding for integration-access turns.
+	skillGuidance           string // Matched instruction-skill body; model-facing steering for the turn (never the user-facing answer).
 	turnExecutionNote       string // Transient current-turn scaffold; not persisted or mined as transcript.
 	taskIntent              string
 	taskComplexity          string
@@ -127,6 +130,26 @@ type Session struct {
 	// surface. Empty when no catalog was produced (all tools fit in the native
 	// head) or when the pipeline stage did not run.
 	toolCatalog string
+
+	// catalogToolNames holds the tool NAMES of the catalog band (the on-demand
+	// surface loadable via request_tools), structurally rather than parsed from
+	// the rendered catalog text. Set alongside toolCatalog by the pruning stage.
+	// Selected defs + catalog names = the FULL reachable tool surface this turn,
+	// which capability-denial grounding uses to reject a denial that falsely
+	// claims a PERMANENT capability/authority boundary the agent does not have.
+	catalogToolNames []string
+
+	// offSurfaceRealToolBlocked carries, per turn, the NAMES of REAL registered
+	// tools the model deliberately called but the embedding-pruned selected
+	// surface dropped (blocked tool_not_selected in the agent loop). It is the
+	// cross-layer signal that the per-turn selected surface was INSUFFICIENT for a
+	// tool the model genuinely wanted — distinct from an unknown/spurious call,
+	// which is never recorded here. The pipeline's guard-retry loop reads it to
+	// drive the design's Expanded() envelope-widening retry on a light+expandable
+	// envelope, so the next attempt runs on the wider surface instead of leaving
+	// the model hard-blocked on a starved surface. Unknown tools are excluded so
+	// spurious calls keep the plain block + available-tools enumeration.
+	offSurfaceRealToolBlocked []string
 }
 
 // New creates a session with the given identity.
@@ -269,6 +292,16 @@ func (s *Session) SetConfiguredAccessSummary(summary string) { s.configuredAcces
 // ConfiguredAccessSummary returns the pre-computed configured-access facts, if any.
 func (s *Session) ConfiguredAccessSummary() string { return s.configuredAccessSummary }
 
+// SetSkillGuidance stores the matched instruction-skill body for the turn. This
+// is model-facing steering injected into the prompt so the model produces the
+// answer informed by the skill; it is never delivered to the user (the design
+// north-star: the framework preserves the model's cognition, it does not replace
+// a correct answer with the skill's canned text).
+func (s *Session) SetSkillGuidance(guidance string) { s.skillGuidance = guidance }
+
+// SkillGuidance returns the matched instruction-skill steering body, if any.
+func (s *Session) SkillGuidance() string { return s.skillGuidance }
+
 // SetMemoryIndex stores the pre-built memory index for prompt injection.
 func (s *Session) SetMemoryIndex(block string) { s.memoryIndex = block }
 
@@ -283,6 +316,51 @@ func (s *Session) SetToolCatalog(c string) { s.toolCatalog = c }
 
 // ToolCatalog returns the pipeline-computed tool catalog, if any.
 func (s *Session) ToolCatalog() string { return s.toolCatalog }
+
+// SetCatalogToolNames records the catalog-band tool names (the on-demand surface
+// loadable via request_tools) structurally. Set by the pruning stage alongside
+// SetToolCatalog. Stores a copy so later mutations don't leak through a shared
+// backing array.
+func (s *Session) SetCatalogToolNames(names []string) {
+	s.catalogToolNames = append([]string(nil), names...)
+}
+
+// CatalogToolNames returns the catalog-band tool names for the current turn.
+func (s *Session) CatalogToolNames() []string { return s.catalogToolNames }
+
+// NoteOffSurfaceRealToolBlocked records that the model deliberately called a REAL
+// registered tool that the selected surface had pruned (blocked
+// tool_not_selected). Deduplicates so repeated calls of the same tool record one
+// entry. The agent loop is the only writer; the pipeline reads it to decide
+// whether to widen the envelope and retry. Unknown/spurious tool names must NOT
+// be passed here — they keep the plain block.
+func (s *Session) NoteOffSurfaceRealToolBlocked(name string) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return
+	}
+	for _, existing := range s.offSurfaceRealToolBlocked {
+		if strings.EqualFold(existing, name) {
+			return
+		}
+	}
+	s.offSurfaceRealToolBlocked = append(s.offSurfaceRealToolBlocked, name)
+}
+
+// OffSurfaceRealToolBlockedTools returns the real registered tool names blocked
+// tool_not_selected this turn. Empty when none were blocked.
+func (s *Session) OffSurfaceRealToolBlockedTools() []string {
+	return s.offSurfaceRealToolBlocked
+}
+
+// ConsumeOffSurfaceRealToolBlocked returns whether any real registered tool was
+// blocked off-surface this turn and clears the signal, so a single
+// envelope-widening retry is driven per blocked-surface pass rather than looping.
+func (s *Session) ConsumeOffSurfaceRealToolBlocked() bool {
+	blocked := len(s.offSurfaceRealToolBlocked) > 0
+	s.offSurfaceRealToolBlocked = nil
+	return blocked
+}
 
 // Per-turn pipeline context accessors (execution note, task verification hints,
 // required action evidence, perception, agent role, turn envelope/classification,

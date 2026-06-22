@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"roboticus/cmd/internal/cmdutil"
 	"roboticus/cmd/updatecmd"
+	"strings"
 
 	"roboticus/internal/core"
 	"roboticus/internal/db"
@@ -31,38 +32,35 @@ func runMechanicDiagnostics(ctx context.Context, store *db.Store, report map[str
 	}
 	rowCounts := map[string]any{}
 	for _, t := range MemoryTypes {
-		var count int
-		query := fmt.Sprintf(`SELECT COUNT(*) FROM %s`, t) //nolint:gosec // table names are static constants
-		if err := store.QueryRowContext(ctx, query).Scan(&count); err == nil {
+		// Each COUNT(*) can block on a large table, so render it under a
+		// spinner. work() runs regardless of jsonOut to populate rowCounts.
+		mechanicStep(jsonOut, t, func() mechanicRepairAction {
+			var count int
+			query := fmt.Sprintf(`SELECT COUNT(*) FROM %s`, t) //nolint:gosec // table names are static constants
+			if err := store.QueryRowContext(ctx, query).Scan(&count); err != nil {
+				rowCounts[t] = map[string]string{"error": err.Error()}
+				return mechanicRepairAction{Name: t, Status: "failed", Detail: err.Error()}
+			}
 			rowCounts[t] = count
-			if !jsonOut {
-				printMechanicAction(mechanicRepairAction{Name: t, Status: "healthy", Detail: fmt.Sprintf("%d row(s)", count)})
-			}
-		} else {
-			rowCounts[t] = map[string]string{"error": err.Error()}
-			if !jsonOut {
-				printMechanicAction(mechanicRepairAction{Name: t, Status: "failed", Detail: err.Error()})
-			}
-		}
+			return mechanicRepairAction{Name: t, Status: "healthy", Detail: fmt.Sprintf("%d row(s)", count)}
+		})
 	}
 	report["table_counts"] = rowCounts
 
-	// Always run integrity check.
+	// Always run integrity check. PRAGMA integrity_check scans the whole
+	// database, so it spins.
 	if !jsonOut {
 		printMechanicSection("Integrity check")
 	}
-	var integrityResult string
-	if err := store.QueryRowContext(ctx, `PRAGMA integrity_check`).Scan(&integrityResult); err != nil {
-		report["integrity_check"] = map[string]string{"status": "failed", "detail": err.Error()}
-		if !jsonOut {
-			printMechanicAction(mechanicRepairAction{Name: "database_integrity", Status: "failed", Detail: err.Error()})
+	mechanicStep(jsonOut, "database_integrity", func() mechanicRepairAction {
+		var integrityResult string
+		if err := store.QueryRowContext(ctx, `PRAGMA integrity_check`).Scan(&integrityResult); err != nil {
+			report["integrity_check"] = map[string]string{"status": "failed", "detail": err.Error()}
+			return mechanicRepairAction{Name: "database_integrity", Status: "failed", Detail: err.Error()}
 		}
-	} else {
 		report["integrity_check"] = map[string]string{"status": integrityResult}
-		if !jsonOut {
-			printMechanicAction(mechanicRepairAction{Name: "database_integrity", Status: "healthy", Detail: integrityResult})
-		}
-	}
+		return mechanicRepairAction{Name: "database_integrity", Status: "healthy", Detail: integrityResult}
+	})
 }
 
 // runMechanicRepairPhase executes the repair-only side effects: consolidated
@@ -120,23 +118,42 @@ func runMechanicRepairPhase(ctx context.Context, store *db.Store, cfg core.Confi
 		printMechanicSection("Integrity recheck")
 	}
 	if localRepair != nil {
-		report["integrity_recheck"] = map[string]string{"status": localRepair.IntegrityRecheck}
+		// fail loud: classify on the disambiguated recheck health, not a hardcoded
+		// "healthy". A real fts5/integrity failure must render red; a transient live
+		// FTS/WAL read race (already verified clean against a snapshot) renders green
+		// with a note instead of a scary checksum-mismatch line.
+		recheckStatus := "healthy"
+		if !localRepair.IntegrityRecheckHealthy {
+			recheckStatus = "failed"
+		}
+		detail := localRepair.IntegrityRecheck
+		if localRepair.IntegrityRecheckTransient {
+			detail = "ok (transient live FTS/WAL read race disambiguated against a clean snapshot)"
+		}
+		report["integrity_recheck"] = map[string]string{"status": recheckStatus, "detail": detail}
 		if !jsonOut {
-			printMechanicAction(mechanicRepairAction{Name: "database_integrity", Status: "healthy", Detail: localRepair.IntegrityRecheck})
+			printMechanicAction(mechanicRepairAction{Name: "database_integrity", Status: recheckStatus, Detail: detail})
 		}
 	} else {
-		var result string
-		if err := store.QueryRowContext(ctx, `PRAGMA integrity_check`).Scan(&result); err != nil {
-			report["integrity_recheck"] = map[string]string{"status": "failed", "detail": err.Error()}
-			if !jsonOut {
-				printMechanicAction(mechanicRepairAction{Name: "database_integrity", Status: "failed", Detail: err.Error()})
+		// No precomputed recheck: run the deep recheck live (whole-DB scan with the
+		// same transient-race disambiguation), so it spins.
+		mechanicStep(jsonOut, "database_integrity", func() mechanicRepairAction {
+			rep, err := store.DeepIntegrityRecheck(ctx)
+			if err != nil {
+				report["integrity_recheck"] = map[string]string{"status": "failed", "detail": err.Error()}
+				return mechanicRepairAction{Name: "database_integrity", Status: "failed", Detail: err.Error()}
 			}
-		} else {
-			report["integrity_recheck"] = map[string]string{"status": result}
-			if !jsonOut {
-				printMechanicAction(mechanicRepairAction{Name: "database_integrity", Status: "healthy", Detail: result})
+			status := "healthy"
+			if !rep.Healthy {
+				status = "failed"
 			}
-		}
+			detail := strings.Join(rep.Lines, "; ")
+			if rep.Transient {
+				detail = "ok (transient live FTS/WAL read race disambiguated against a clean snapshot)"
+			}
+			report["integrity_recheck"] = map[string]string{"status": status, "detail": detail}
+			return mechanicRepairAction{Name: "database_integrity", Status: status, Detail: detail}
+		})
 	}
 
 	localActions, localErr := repairLocalInstallLayout(cfg, cmdutil.EffectiveConfigPath(), true)
@@ -150,6 +167,16 @@ func runMechanicRepairPhase(ctx context.Context, store *db.Store, cfg core.Confi
 			printMechanicAction(action)
 		}
 	}
+
+	if !jsonOut {
+		printMechanicSection("Skills directory alignment")
+	}
+	resolveSkillsAlignment(cfg, report, jsonOut)
+
+	if !jsonOut {
+		printMechanicSection("Capability validation")
+	}
+	resolveCapabilityValidation(cfg, report, jsonOut)
 
 	toolchainActions := repairToolchainHelpers(ctx, !jsonOut && isInteractiveStdin())
 	report["toolchain_helpers"] = toolchainActions

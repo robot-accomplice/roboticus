@@ -32,8 +32,8 @@ func (r *authorityRule) Evaluate(req *ToolCallRequest, reg *tools.Registry) Deci
 
 	risk := tool.Risk()
 	switch {
-	case risk == tools.RiskForbidden && req.Authority != core.AuthorityCreator:
-		return Deny("authority", "forbidden tools require creator authority")
+	case risk == tools.RiskForbidden && req.Authority != core.AuthorityOperator:
+		return Deny("authority", "forbidden tools require operator authority")
 	case risk == tools.RiskDangerous && req.Authority < core.AuthoritySelfGenerated:
 		return Deny("authority", "dangerous tools require self-generated or higher authority")
 	case risk == tools.RiskCaution && req.Authority < core.AuthorityPeer:
@@ -42,7 +42,7 @@ func (r *authorityRule) Evaluate(req *ToolCallRequest, reg *tools.Registry) Deci
 	return Allow()
 }
 
-// --- Rule: Command Safety (block forbidden tools unconditionally from non-creators) ---
+// --- Rule: Command Safety (block forbidden tools unconditionally from non-operators) ---
 
 type commandSafetyRule struct{}
 

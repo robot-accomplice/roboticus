@@ -6,14 +6,18 @@ import (
 	"roboticus/internal/agentstate"
 	"roboticus/internal/api/routes"
 	"roboticus/internal/approvalstate"
-	"roboticus/internal/breakerstate"
+	"roboticus/internal/breakerview"
+	"roboticus/internal/comparisonview"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"roboticus/internal/localruntimeview"
 	"roboticus/internal/mcpstate"
 	"roboticus/internal/mediadevices"
 	"roboticus/internal/pluginstate"
-	"roboticus/internal/providerstate"
-	"roboticus/internal/routingstate"
-	"roboticus/internal/statsstate"
-	"roboticus/internal/statusstate"
+	"roboticus/internal/providerview"
+	"roboticus/internal/routingview"
+	"roboticus/internal/statsview"
+	"roboticus/internal/statusview"
 	"roboticus/internal/themestate"
 )
 
@@ -24,11 +28,59 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 	snapshots := make(map[string]TopicSnapshotFunc, 32)
 
 	snapshots[TopicAgentStatus] = func() any {
-		return statusstate.ReadAgentStatus(state.LLM, state.Config, routes.ProcessStartTime(), state.CurrentEmbeddingTier())
+		return statusview.ReadAgentStatus(state.LLM, state.Config, routes.ProcessStartTime(), state.CurrentEmbeddingTier())
 	}
 
 	snapshots[TopicModels] = func() any {
-		return providerstate.ReadAvailableModels(state.LLM)
+		return providerview.ReadAvailableModels(state.LLM)
+	}
+
+	snapshots[TopicLocalRuntime] = func() any {
+		var sidecar *localruntimeview.SidecarStatus
+		if state.LocalRuntimeStatus != nil {
+			sidecar = state.LocalRuntimeStatus()
+		}
+		// Read the config FRESH from disk so the chat-host card + tier rows reflect a live
+		// enable / disable / model switch immediately. The daemon's in-memory config is
+		// only hot-reloaded for logging, so using it left the snapshot stale ("off / not
+		// set", row still "Enable") after a live activation until a daemon restart.
+		cfg := state.Config
+		if fresh, err := core.LoadConfigFromFile(core.ConfigFilePath()); err == nil {
+			cfg = &fresh
+		}
+		// The hardware recommendation honors the operator's metascore weights (quality vs
+		// speed/cost), not just "biggest that fits". Default weights -> largest fitting tier.
+		weights := llm.DefaultRoutingWeights()
+		if state.LLM != nil {
+			if r := state.LLM.Router(); r != nil {
+				weights = r.GetRoutingWeights()
+			}
+		}
+		snap := localruntimeview.ReadLocalRuntime(context.Background(), cfg, sidecar, weights)
+		// Live download state ({repo, file, pct, status, started_at, error}) so the Models
+		// page shows the progress bar + elapsed time / failure.
+		if dl := chatDownloads.snapshot(); dl != nil {
+			snap["chat_download"] = dl
+		}
+		return snap
+	}
+
+	snapshots[TopicComparison] = func() any {
+		// Routable candidates (provider/model) so unscored ones are still listed (visible
+		// + exercisable), not hidden until benchmarked.
+		var candidates []string
+		if state.LLM != nil {
+			if r := state.LLM.Router(); r != nil {
+				for _, t := range r.Targets() {
+					candidates = append(candidates, t.Provider+"/"+t.Model)
+				}
+			}
+		}
+		snap := comparisonview.ReadComparison(context.Background(), state.Store, candidates)
+		// Per-model run state: {model, done, total, status, error} — drives the
+		// Comparison progress bar and surfaces a failed run's reason.
+		snap["running"] = exerciseRuns.snapshot()
+		return snap
 	}
 
 	snapshots[TopicRoster] = func() any {
@@ -68,13 +120,15 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 	snapshots[TopicServices] = buildServicesSnapshot(state)
 
 	snapshots[TopicBreakers] = func() any {
-		return breakerstate.ReadStatus(state.LLM)
+		return breakerview.ReadStatus(state.LLM)
 	}
 
 	// Composite stats snapshot.
 	snapshots[TopicStats] = buildStatsSnapshot(state)
 
 	snapshots[TopicTraces] = buildTracesSnapshot(state)
+
+	snapshots[TopicLogs] = buildLogsSnapshot(state)
 
 	snapshots[TopicMCP] = func() any {
 		return mcpstate.ReadServers(state.Config, state.MCP)
@@ -83,8 +137,8 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 	// Routing composite.
 	snapshots[TopicRouting] = func() any {
 		return map[string]any{
-			"breakers":    breakerstate.ReadRoutingBreakers(state.LLM),
-			"diagnostics": routingstate.ReadDiagnostics(context.Background(), state.Store, state.Config, state.LLM),
+			"breakers":    breakerview.ReadRoutingBreakers(state.LLM),
+			"diagnostics": routingview.ReadDiagnostics(context.Background(), state.Store, state.Config, state.LLM),
 		}
 	}
 
@@ -114,7 +168,7 @@ func BuildTopicSnapshots(state *AppState) map[string]TopicSnapshotFunc {
 	}
 
 	snapshots[TopicRecommendations] = func() any {
-		payload, err := statsstate.ReadRecommendations(context.Background(), state.Store, "")
+		payload, err := statsview.ReadRecommendations(context.Background(), state.Store, "")
 		if err != nil {
 			return map[string]any{"error": err.Error(), "recommendations": []any{}, "count": 0}
 		}

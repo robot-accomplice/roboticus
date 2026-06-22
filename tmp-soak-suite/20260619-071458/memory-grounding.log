@@ -1,0 +1,17 @@
+2026-06-19T07:21:19+0200 [mem-grounding] ARM=? model=deepseek/deepseek-v4-pro mode=clone base=http://localhost:18790
+2026-06-19T07:21:19+0200 [behavior-soak] diagnostic_model=deepseek/deepseek-v4-pro (isolated config patched)
+2026-06-19T07:24:25+0200 [mem-grounding] FAIL: bundled embedder sidecar did not bind within 180s (no 'bundled embedder sidecar validated' in /var/folders/zw/381pckvj4qv98dbjyvr6ql040000gn/T/roboticus-agent-copy-c0tcp3i3/.roboticus/behavior-soak-server.log); refusing to validate against a fallback embedder.
+Traceback (most recent call last):
+  File "/Users/jmachen/code/roboticus/scripts/run-memory-grounding-soak.py", line 491, in <module>
+    raise SystemExit(run())
+                     ~~~^^
+  File "/Users/jmachen/code/roboticus/scripts/run-memory-grounding-soak.py", line 405, in run
+    managed = soak.prepare_managed_server()  # clone+spawn on :18790, atexit-restores prod
+  File "/Users/jmachen/code/roboticus/scripts/run-agent-behavior-soak.py", line 1511, in prepare_managed_server
+    assert_bundled_sidecar_bound(managed.config_path, managed.server_log, SIDECAR_BIND_TIMEOUT)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/jmachen/code/roboticus/scripts/run-agent-behavior-soak.py", line 689, in assert_bundled_sidecar_bound
+    raise RuntimeError(
+    ...<2 lines>...
+    )
+RuntimeError: bundled embedder sidecar did not bind within 180s (no 'bundled embedder sidecar validated' in /var/folders/zw/381pckvj4qv98dbjyvr6ql040000gn/T/roboticus-agent-copy-c0tcp3i3/.roboticus/behavior-soak-server.log); refusing to validate against a fallback embedder.

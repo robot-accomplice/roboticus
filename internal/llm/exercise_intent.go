@@ -37,6 +37,25 @@ type CodingArtifactEvidence struct {
 	RuntimeCheck  string `json:"runtime_check,omitempty"`
 	RuntimeCases  int    `json:"runtime_cases,omitempty"`
 	Evaluator     string `json:"evaluator,omitempty"`
+
+	// Execution-grounded coding-benchmark axes (v1.3.0). Each is populated by
+	// RUNNING THE TOOLCHAIN or comparing model output to the in-process oracle
+	// over randomized inputs — never an LLM-judge, never model self-report.
+	Contract string `json:"contract,omitempty"` // the function-call contract the model had to satisfy
+	// axis 1: compile.
+	Compiled bool `json:"compiled,omitempty"`
+	// axis 2: correctness over randomized inputs (property/fuzz oracle).
+	CorrectnessFraction  float64 `json:"correctness_fraction,omitempty"` // matched/total
+	CorrectnessTotal     int     `json:"correctness_total,omitempty"`    // N randomized inputs
+	Seed                 int64   `json:"seed,omitempty"`                 // recorded for reproducibility
+	FirstFailingInput    string  `json:"first_failing_input,omitempty"`
+	FirstFailingOutput   string  `json:"first_failing_output,omitempty"`
+	FirstFailingExpected string  `json:"first_failing_expected,omitempty"`
+	// axis 3: format/lint.
+	GofmtClean bool `json:"gofmt_clean,omitempty"`
+	// QualitativeSummary is a short string DERIVED from the machine axis
+	// results above — it is a presentation of the numbers, not an LLM verdict.
+	QualitativeSummary string `json:"qualitative_summary,omitempty"`
 }
 
 type codingArtifactEvaluation struct {

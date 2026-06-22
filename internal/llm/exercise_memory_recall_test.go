@@ -117,17 +117,30 @@ func TestCommonIntentBaselines_AllModelsHaveAllIntents(t *testing.T) {
 	}
 }
 
-func TestLookupBaselineQuality_IncludesMemoryRecall(t *testing.T) {
-	info := LookupBaselineQuality("moonshot/kimi-k2-turbo-preview")
-	if !info.Known {
-		t.Fatal("Kimi K2 should have baseline data")
+// TestBaselines_MeasuredOnly_NoFolkloreNoZeros pins the measured-only contract:
+// CommonIntentBaselines carries ONLY real measured priors (derived from the
+// ExerciseScorecard via reseed-baselines / DeriveIntentBaselinesFromScorecard),
+// never hand-guessed folklore and never zero-quality rows. A 0.0 from a failed or
+// unfunded run is "worse than none" — it tells the router a model is worthless —
+// so it must never ship; a model with no measured evidence (e.g. an unfunded
+// provider) has no prior at all rather than a guessed one. (The priors were purged
+// to empty 2026-06-19 and repopulated from measured evidence 2026-06-21.)
+func TestBaselines_MeasuredOnly_NoFolkloreNoZeros(t *testing.T) {
+	for _, b := range CommonIntentBaselines {
+		if b.Quality <= 0 || b.Quality > 1 {
+			t.Errorf("baseline %s/%s has quality %.4f outside (0,1]; zero/failed rows must not ship", b.Model, b.IntentClass, b.Quality)
+		}
+		if intent := ParseIntentClass(b.IntentClass); !IsValidIntentClass(intent) {
+			t.Errorf("baseline %s has invalid intent class %q", b.Model, b.IntentClass)
+		}
 	}
-	recall, ok := info.ByIntent["MEMORY_RECALL"]
-	if !ok {
-		t.Fatal("Kimi K2 should have MEMORY_RECALL baseline")
+	// An unfunded/unmeasured model has no prior (no folklore fallback).
+	if info := LookupBaselineQuality("moonshot/kimi-k2-turbo-preview"); info.Known {
+		t.Errorf("unmeasured model must have no baseline prior; got Known=true for kimi-k2-turbo")
 	}
-	if recall < 0.5 || recall > 1.0 {
-		t.Errorf("Kimi K2 MEMORY_RECALL baseline = %.2f, want 0.5-1.0", recall)
+	// A measured model DOES surface its prior.
+	if info := LookupBaselineQuality("deepseek/deepseek-v4-flash"); !info.Known {
+		t.Errorf("measured model should have a baseline prior; got Known=false for deepseek-v4-flash")
 	}
 }
 

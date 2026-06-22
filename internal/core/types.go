@@ -187,17 +187,21 @@ func (r RiskLevel) String() string {
 // AuthorityLevel represents the trust level of the message source.
 //
 // This is the Go equivalent of Rust's InputAuthority enum. The iota ordering
-// (External=0 < Peer=1 < SelfGenerated=2 < Creator=3) enables min/max
+// (External=0 < Peer=1 < SelfGenerated=2 < Operator=3) enables min/max
 // comparison for the SecurityClaim composition algorithm:
 //
 //	effective = min(max(grants...), min(ceilings...))
+//
+// AuthorityOperator is the top human authority level (the operator/owner of the
+// agent). It was formerly named AuthorityCreator; the name was changed because
+// the person who creates an agent is not necessarily the one who operates it.
 type AuthorityLevel int
 
 const (
 	AuthorityExternal AuthorityLevel = iota
 	AuthorityPeer
 	AuthoritySelfGenerated
-	AuthorityCreator
+	AuthorityOperator
 )
 
 func (a AuthorityLevel) String() string {
@@ -208,8 +212,8 @@ func (a AuthorityLevel) String() string {
 		return "peer"
 	case AuthoritySelfGenerated:
 		return "self_generated"
-	case AuthorityCreator:
-		return "creator"
+	case AuthorityOperator:
+		return "operator"
 	default:
 		return "unknown"
 	}

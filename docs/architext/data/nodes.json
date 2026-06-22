@@ -3078,6 +3078,57 @@
       "runtime": "Go scheduler module"
     },
     {
+      "id": "mechanic-subsystem",
+      "type": "module",
+      "name": "Mechanic maintenance subsystem",
+      "summary": "Framework-native, deterministic maintenance/repair plane: per-domain repairers aggregated into one risk-tiered report, run on the maintenance heartbeat and on-demand.",
+      "responsibilities": [
+        "Define the per-domain repairer contract (Name, Tier, Repair) and the unified MechanicReport.",
+        "Enforce the risk-tiered safety model centrally: low-risk DATABASE auto-applies; sensitive CONFIG (and future domains) are propose-only until operator-confirmed.",
+        "Wrap the consolidated database-repair pass (maintenance + hygiene + dead-letter summary + integrity recheck) as the auto-apply DATABASE domain.",
+        "Wrap the prompt-first config heal as the propose-only CONFIG domain.",
+        "Run with SYSTEM authority by construction (framework code; no subagent delegation, no peer-trust gate); fail loud per domain and continue the pass."
+      ],
+      "owner": "internal/mechanic",
+      "sourcePaths": [
+        "internal/mechanic/shell.go",
+        "internal/mechanic/domains.go",
+        "internal/mechanic/runner.go",
+        "internal/mechanic/repair.go",
+        "internal/core/config_repair.go"
+      ],
+      "runtime": "Go framework subsystem (daemon-resident and CLI-invoked)",
+      "interfaces": [
+        "RunMechanic(ctx, deps, opts) -> MechanicReport",
+        "DomainRepairer contract",
+        "mechanic CLI (--repair, config-repair)",
+        "maintenance heartbeat",
+        "agent self-repair tool"
+      ],
+      "dependencies": [
+        "sqlite-store",
+        "config-keystore"
+      ],
+      "dataHandled": [
+        "scheduler-state",
+        "operator-input",
+        "telemetry"
+      ],
+      "security": [
+        "Sensitive domains (config and future workspace/plugins/skills/security) are never auto-applied; they propose and write only after explicit operator confirmation.",
+        "Runs with SYSTEM authority by construction; it is framework code and is decoupled from the peer-trust authority gate."
+      ],
+      "observability": [
+        "Unified report distinguishes auto-applied vs proposed actions; each action records what was done/proposed and how to reverse it (Rule 14)."
+      ],
+      "relatedFlows": [],
+      "relatedDecisions": [],
+      "knownRisks": [],
+      "verification": [
+        "internal/mechanic shell tests (tier safety, propose-vs-apply, single-domain filter, database-domain behavior preservation)"
+      ]
+    },
+    {
       "id": "api-public-routes",
       "type": "module",
       "name": "Public API route adapters",

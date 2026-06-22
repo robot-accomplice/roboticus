@@ -167,7 +167,7 @@ func TestGetSkillsCatalog(t *testing.T) {
 func TestTestChannel(t *testing.T) {
 	cfg := core.DefaultConfig()
 	cfg.Channels.Telegram = &core.TelegramConfig{Enabled: true}
-	handler := TestChannel(&cfg)
+	handler := TestChannel(&cfg, nil)
 
 	// Use chi router to set URL param.
 	r := chi.NewRouter()
@@ -271,7 +271,10 @@ func TestUpdateConfig_AgencyAuthorityMutationRejected(t *testing.T) {
 
 	cfg := core.DefaultConfig()
 	handler := UpdateConfig(&cfg, store)
-	body := `{"agency":{"enabled":true,"agency_level":"aggressive","autonomy_level":"never_ask_not_recommended","cadence_minutes":5,"max_concurrent_tasks":4,"allowed_scopes":["scheduler","tasks","memory","email"],"allowed_action_classes":["observe","summarize","diagnose","queue_scheduler_job"],"notification_policy":"silent_audit"}}`
+	// Authority-mutation rejection is driven by the autonomy/agency escalation, not
+	// the scopes; use only valid scopes so this exercises the 403 authority gate
+	// (and not the D5 scope-membership 400 that would mask it).
+	body := `{"agency":{"enabled":true,"agency_level":"aggressive","autonomy_level":"never_ask_not_recommended","cadence_minutes":5,"max_concurrent_tasks":4,"allowed_scopes":["scheduler","tasks","memory"],"allowed_action_classes":["observe","summarize","diagnose","queue_scheduler_job"],"notification_policy":"silent_audit"}}`
 	req := httptest.NewRequest("PUT", "/api/config", strings.NewReader(body))
 	req.Header.Set("X-Roboticus-Confirm-Unsafe", "true")
 	rec := httptest.NewRecorder()

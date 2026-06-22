@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 // SchemaField describes a single config field for the settings UI.
@@ -40,41 +41,56 @@ var immutableSections = map[string]bool{
 }
 
 // knownEnums maps dotted field paths to valid enum values.
+// knownEnums maps dotted field paths to valid enum values. Every entry MUST come
+// from a single-source core/llm accessor that the field's validator also consults
+// (registered in configEnumRegistry); the configstate coherency test asserts the
+// UI set, the registry, and the validator agree for every field, so a UI enum can
+// never offer a value the validator rejects (or omit one it accepts). log_level is
+// the lone non-validated display-only enum (no Config-level validator).
 var knownEnums = map[string][]string{
-	"agent.log_level":                 {"trace", "debug", "info", "warn", "error"},
-	"agent.composition_policy":        {"propose", "sequential", "parallel", "adaptive"},
-	"agent.skill_creation_rigor":      {"generate", "validate", "full"},
-	"agent.output_validation_policy":  {"strict", "sample", "off"},
-	"agency.agency_level":             {"disabled", "conservative", "balanced", "proactive", "aggressive"},
-	"agency.autonomy_level":           {"always_ask", "ask_for_writes", "ask_for_sensitive_actions", "ask_only_on_policy_escalation", "never_ask_not_recommended"},
-	"agency.notification_policy":      {"summary_only", "every_action", "silent_audit"},
-	"models.routing.mode":             {"primary", "fallback", "auto", "routed", "metascore"},
-	"session.scope_mode":              {"agent", "peer", "group"},
-	"security.threat_caution_ceiling": {"low", "medium", "high", "critical"},
-	"security.allowlist_authority":    {"None", "Peer", "Operator", "Creator"},
-	"security.trusted_authority":      {"None", "Peer", "Operator", "Creator"},
-	"security.api_authority":          {"None", "Peer", "Operator", "Creator"},
-	"context_budget.channel_minimum":  {"L0", "L1", "L2", "L3"},
-	"yield.protocol":                  {"aave", "compound"},
-	"yield.chain":                     {"base", "ethereum", "polygon"},
+	"agent.log_level":                {"trace", "debug", "info", "warn", "error"},
+	"agent.composition_policy":       core.ValidCompositionPolicies(),
+	"agent.skill_creation_rigor":     core.ValidSkillCreationRigors(),
+	"agent.output_validation_policy": core.ValidOutputValidationPolicies(),
+	"agency.agency_level":            core.ValidAgencyLevels(),
+	"agency.autonomy_level":          core.ValidAutonomyLevels(),
+	"agency.notification_policy":     core.ValidAgencyNotificationPolicies(),
+	"models.routing.mode":            core.ValidRoutingModes(),
+	"session.scope_mode":             core.ValidSessionScopeModes(),
+	// Settable threat_caution_ceiling values come from core's single source so
+	// the UI can never offer a value core's validator rejects (the dual-schema
+	// brick this replaced: the UI used to offer low/medium/high/critical while
+	// core accepted authority names). Coherency enforced by a configstate test.
+	"security.threat_caution_ceiling": core.ValidThreatCautionCeilings(),
+	// OFFERED authority names come from core's single source for the SETTABLE set
+	// (SettableAuthorityNames(): the recognized names minus legacy aliases) so the
+	// UI/API schema never offers a retired alias. The validator still ACCEPTS the
+	// alias (IsValidAuthorityName) for back-compat, so existing configs keep loading;
+	// the dashboard authority dropdowns are pinned to this same source. This replaces
+	// the old hand-typed {None, Peer, Operator, Creator} set (phantom "None", missing
+	// External/SelfGenerated) and stops offering "Creator" post-rename. Coherency
+	// enforced by configstate + api tests.
+	"security.allowlist_authority":   core.SettableAuthorityNames(),
+	"security.trusted_authority":     core.SettableAuthorityNames(),
+	"security.api_authority":         core.SettableAuthorityNames(),
+	"context_budget.channel_minimum": core.ValidChannelMinimums(),
+	// Settable yield protocol/chain come from core's single source, scoped to the
+	// IMPLEMENTED values (internal/wallet/yield.go is Aave V3 on Base). The old
+	// hand-typed sets offered compound/ethereum/polygon, which had no
+	// implementation — non-functional config (Rule 16). Unimplemented
+	// protocols/chains are roadmapped (yield-multi-protocol-chain-support).
+	"yield.protocol": core.ValidYieldProtocols(),
+	"yield.chain":    core.ValidYieldChains(),
 }
 
-var modelPolicyReasonCodes = []string{
-	"benchmark_failure",
-	"latency_nonviable",
-	"operator_policy",
-	"provider_instability",
-	"tool_use_regression",
-	"user_preference",
-}
+// modelPolicyReasonCodes / modelPolicySources come from the llm runtime single
+// source (model_policy.go): the reason codes the router actually honors and the
+// policy sources the runtime actually writes. Referencing them here (rather than
+// re-typing literals) is what made C2/C3 shippable-divergence impossible; the
+// objectFieldSchemas coherency test asserts these still equal the llm sets.
+var modelPolicyReasonCodes = llm.ValidModelPolicyReasonCodes()
 
-var modelPolicySources = []string{
-	"benchmark",
-	"configured_policy",
-	"operator_policy",
-	"provider_pack",
-	"runtime_repair",
-}
+var modelPolicySources = llm.ValidModelPolicySources()
 
 var objectFieldSchemas = map[string]map[string]SchemaField{
 	"models.policy": {
@@ -82,7 +98,7 @@ var objectFieldSchemas = map[string]map[string]SchemaField{
 			Name:        "state",
 			Type:        "string",
 			Description: "Lifecycle state for this model in routing decisions.",
-			Enum:        []string{"enabled", "niche", "disabled", "benchmark_only"},
+			Enum:        llm.ValidModelStates(),
 		},
 		"primary_reason_code": {
 			Name:        "primary_reason_code",

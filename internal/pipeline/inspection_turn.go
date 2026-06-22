@@ -120,21 +120,6 @@ func recallsPriorInspectionObservation(ctx *GuardContext) bool {
 		len(ctx.PriorAssistantMessages) > 0
 }
 
-// repetitionExpectedByPrompt reports whether the current user prompt explicitly
-// asks the agent to RESTATE or CONTINUE prior content: recalling a prior
-// observation, continuing the same task, or returning to a named prior topic. On
-// such turns, repeating the specific prior fragment (an observed filename, a
-// named topic anchor) is the requested behavior, so the non-repetition guard
-// must not penalize the overlap. Unlike recallsPriorInspectionObservation this
-// does not require prior assistant context, because a no-history first turn has
-// nothing to repeat anyway and the downstream verbatim-overlap checks are no-ops.
-func repetitionExpectedByPrompt(ctx *GuardContext) bool {
-	if ctx == nil {
-		return false
-	}
-	return recallsPriorObservationTurn(ctx.UserPrompt) || returnToPriorTopicPrompt(ctx.UserPrompt)
-}
-
 func referencesPriorInspectionRoot(content string) bool {
 	lower := strings.ToLower(strings.TrimSpace(content))
 	if lower == "" {

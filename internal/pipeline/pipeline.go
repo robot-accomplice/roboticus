@@ -157,8 +157,14 @@ type Pipeline struct {
 	allowedPaths          []string // extra paths outside workspace that tools may access
 	obsidianVault         string   // configured Obsidian vault root for authoring destination resolution
 	checkpointPolicy      CheckpointPolicy
-	sessionLocksMu        sync.Mutex
-	sessionLocks          map[string]*pipelineSessionLock
+	// securityClaimCfg holds the config-derived authority levels
+	// (security.allowlist_authority / trusted_authority / api_authority) used by
+	// the claim resolver. Built once from core.Config at construction so the
+	// operator's authority knobs actually govern runtime claim resolution instead
+	// of the hardcoded defaults.
+	securityClaimCfg core.ClaimSecurityConfig
+	sessionLocksMu   sync.Mutex
+	sessionLocks     map[string]*pipelineSessionLock
 }
 
 type pipelineSessionLock struct {
@@ -196,6 +202,12 @@ type PipelineDeps struct {
 	AllowedPaths  []string
 	ObsidianVault string
 
+	// SecurityClaimCfg carries the config-derived claim authority levels
+	// (from core.ClaimSecurityConfigFromConfig). The zero value is the all-zero
+	// (External) config; New() substitutes DefaultClaimSecurityConfig() when the
+	// caller leaves it unset, so ad-hoc callers and tests keep today's behavior.
+	SecurityClaimCfg core.ClaimSecurityConfig
+
 	// Optional lifecycle policy. Nil means use package defaults so tests and
 	// ad-hoc callers keep the historical behavior unless they opt in.
 	CheckpointPolicy *CheckpointPolicy
@@ -227,6 +239,14 @@ func New(deps PipelineDeps) *Pipeline {
 			cp.IntervalTurns = deps.CheckpointPolicy.IntervalTurns
 		}
 	}
+	// The zero ClaimSecurityConfig (all-External grants) is never a meaningful
+	// production config; treat it as "unset" and fall back to the hardcoded
+	// defaults so ad-hoc callers and tests that don't supply SecurityClaimCfg keep
+	// today's behavior. The daemon supplies the config-derived value.
+	secClaimCfg := deps.SecurityClaimCfg
+	if secClaimCfg == (core.ClaimSecurityConfig{}) {
+		secClaimCfg = core.DefaultClaimSecurityConfig()
+	}
 	return &Pipeline{
 		store:                 deps.Store,
 		modelHistory:          db.NewModelSelectionRepository(deps.Store),
@@ -243,7 +263,7 @@ func New(deps PipelineDeps) *Pipeline {
 		guardRegistry:         NewDefaultGuardRegistry(),
 		usePresetGuards:       deps.Guards == nil,
 		bgWorker:              bgw,
-		dedup:                 NewDedupTracker(60 * time.Second),
+		dedup:                 NewDedupTracker(defaultDedupTTL),
 		tasks:                 NewTaskTracker(),
 		embeddings:            deps.Embeddings,
 		certaintyClass:        NewClaimCertaintyClassifier(deps.Embeddings),
@@ -262,6 +282,7 @@ func New(deps PipelineDeps) *Pipeline {
 		allowedPaths:          deps.AllowedPaths,
 		obsidianVault:         deps.ObsidianVault,
 		checkpointPolicy:      cp,
+		securityClaimCfg:      secClaimCfg,
 	}
 }
 

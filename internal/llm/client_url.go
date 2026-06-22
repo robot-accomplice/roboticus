@@ -15,19 +15,62 @@ func (c *Client) chatURL() string {
 	return c.requestURL("", false)
 }
 
+// endpointKind classifies which wire ENDPOINT an APIFormat is routed to. It is
+// the single source for the format->endpoint decision: requestURL derives the
+// HTTP path from it, and the serializer<->endpoint coherency test
+// (tool_message_normalization_matrix_test.go) derives each endpoint's required
+// tool wire shape from it. Anything that needs "which endpoint does this format
+// hit" must go through endpointKindForFormat, not re-type the switch.
+type endpointKind string
+
+const (
+	// endpointOpenAIChat is the OpenAI-compatible /v1/chat/completions endpoint
+	// (FormatOpenAI, FormatOllama). Its tool contract: assistant tool_calls with
+	// function.arguments as a JSON STRING, and tool-result messages keyed by
+	// tool_call_id. Rust standardizes on /v1/chat/completions for all such
+	// providers including Ollama.
+	endpointOpenAIChat endpointKind = "openai_chat_completions"
+	// endpointOpenAIResponses is the OpenAI Responses /v1/responses endpoint
+	// (FormatOpenAIResponses). It shares the OpenAI-compatible message normalizer
+	// (string args + tool_call_id) at the normalization boundary.
+	endpointOpenAIResponses endpointKind = "openai_responses"
+	// endpointAnthropicMessages is the Anthropic /v1/messages endpoint. Tool
+	// history is flattened to text transcripts; no structured tool fields.
+	endpointAnthropicMessages endpointKind = "anthropic_messages"
+	// endpointGoogleGenerate is the Google generateContent endpoint. Tool history
+	// is flattened to text transcripts; no structured tool fields.
+	endpointGoogleGenerate endpointKind = "google_generate_content"
+)
+
+// endpointKindForFormat returns the endpoint an APIFormat routes to. requestURL
+// and the coherency test both consult this so the format->endpoint mapping has a
+// single source.
+func endpointKindForFormat(format APIFormat) endpointKind {
+	switch format {
+	case FormatAnthropic:
+		return endpointAnthropicMessages
+	case FormatGoogle:
+		return endpointGoogleGenerate
+	case FormatOpenAIResponses:
+		return endpointOpenAIResponses
+	default:
+		// FormatOpenAI, FormatOllama, and all others use the OpenAI-compatible
+		// /v1/chat/completions endpoint.
+		return endpointOpenAIChat
+	}
+}
+
 func (c *Client) requestURL(model string, stream bool) string {
 	path := c.provider.ChatPath
 	if path == "" {
-		switch c.provider.Format {
-		case FormatAnthropic:
+		switch endpointKindForFormat(c.provider.Format) {
+		case endpointAnthropicMessages:
 			path = "/v1/messages"
-		case FormatGoogle:
+		case endpointGoogleGenerate:
 			path = c.googleGeneratePath(model, stream)
-		case FormatOpenAIResponses:
+		case endpointOpenAIResponses:
 			path = "/v1/responses"
 		default:
-			// FormatOpenAI, FormatOllama, and all others use OpenAI-compatible endpoint.
-			// Rust standardizes on /v1/chat/completions for all providers including Ollama.
 			path = "/v1/chat/completions"
 		}
 	}

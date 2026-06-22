@@ -37,3 +37,38 @@ func TestBuildSchema_MarksEmbeddingFieldsCritical(t *testing.T) {
 		t.Fatal("agent.name should not be Critical")
 	}
 }
+
+// The top human authority was renamed Creator -> Operator. The schema now OFFERS
+// only the settable set: it must offer the canonical "Operator" and must NOT offer
+// the retired "Creator" alias (the dashboard should never present it post-rename).
+// Backward-compat for existing roboticus.toml files carrying "Creator" is preserved
+// by the VALIDATOR accepting the alias, not by offering it — that contract is pinned
+// in TestAuthority_LegacyAliasAcceptedButNotOffered.
+func TestKnownEnums_AuthorityOffersOperatorNotCreatorAlias(t *testing.T) {
+	authorityFields := []string{
+		"security.allowlist_authority",
+		"security.trusted_authority",
+		"security.api_authority",
+	}
+	for _, path := range authorityFields {
+		enums, ok := knownEnums[path]
+		if !ok {
+			t.Fatalf("knownEnums missing authority field %q", path)
+		}
+		hasOperator, hasCreator := false, false
+		for _, v := range enums {
+			switch v {
+			case "Operator":
+				hasOperator = true
+			case "Creator":
+				hasCreator = true
+			}
+		}
+		if !hasOperator {
+			t.Errorf("%q must offer canonical \"Operator\"; got %v", path, enums)
+		}
+		if hasCreator {
+			t.Errorf("%q must NOT offer the retired \"Creator\" alias (accepted-not-offered); got %v", path, enums)
+		}
+	}
+}

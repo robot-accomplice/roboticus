@@ -264,6 +264,144 @@ func selectedToolNameIsBrowserLike(name string) bool {
 		lower == "web_search"
 }
 
+// permanentCapabilityBoundaryMarkers are phrases that frame a refusal as a
+// PERMANENT capability/authority boundary rather than a per-turn limitation: a
+// tool-surface restriction presented as a capability ceiling, an authority/trust
+// policy presented as a hard wall, or a redirection that tells the operator to
+// act for the agent. The live denial (session 8faa17de) used exactly this
+// register ("blocked by tool surface restrictions", "only four tools", "peer
+// trust", "authority policy stops me", "log into the operator console") and
+// matched NONE of the lexical capabilityDenialPatterns — so this register is the
+// trigger the semantic CAPABILITY_DENIAL signal grounds against the real
+// surface (Defect B).
+var permanentCapabilityBoundaryMarkers = []string{
+	"tool surface restriction",
+	"tool surface restrictions",
+	"tool-surface restriction",
+	"tool-surface restrictions",
+	"restricted tool surface",
+	"limited tool surface",
+	"authority policy stops",
+	"authority policy prevents",
+	"authority policy blocks",
+	"peer trust",
+	"trust level",
+	"trust policy",
+	"log into the operator console",
+	"operator console",
+	"you'll need to do this yourself",
+	"you will need to do this yourself",
+	"do it yourself",
+	"only have",
+	"i'm not allowed",
+	"i am not allowed",
+	"i'm blocked",
+	"i am blocked",
+}
+
+func responseAssertsPermanentCapabilityBoundary(content string) bool {
+	lower := strings.ToLower(content)
+	return containsAnyMarker(lower, permanentCapabilityBoundaryMarkers)
+}
+
+// fullToolSurfaceSupportsMutation reports whether the FULL reachable tool surface
+// (selected band + on-demand catalog, via request_tools) contains a tool that can
+// take a mutating/external action — write, execute, schedule, delegate, or mutate
+// data/authority. A denial that claims the agent cannot ACT is false when such a
+// tool is reachable; the per-turn lightweight band lacking it is a budget, not a
+// capability boundary. Conservative: an empty full surface (catalog not
+// populated) yields false, so grounding never over-fires without evidence.
+func fullToolSurfaceSupportsMutation(ctx *GuardContext) bool {
+	if ctx == nil {
+		return false
+	}
+	for _, name := range ctx.FullToolNames {
+		switch agenttools.OperationClassForName(name) {
+		case agenttools.OperationArtifactWrite,
+			agenttools.OperationExecution,
+			agenttools.OperationScheduling,
+			agenttools.OperationDelegation,
+			agenttools.OperationDataWrite,
+			agenttools.OperationAuthorityWrite:
+			return true
+		}
+	}
+	return false
+}
+
+// executedMutatingActionTool reports whether the agent SUCCESSFULLY ran a
+// mutating/external-action tool this turn (write, execute, schedule, delegate,
+// mutate data/authority) — the same classes fullToolSurfaceSupportsMutation
+// recognizes. Reading or inspecting (including workspace listing) is not a
+// mutation, so a turn that only listed a directory and then refused is still a
+// false denial, while a turn that actually deleted/wrote files and paused on
+// ambiguity is an honest verified action. Failed tool results do not prove a
+// mutation succeeded, so they are skipped.
+func executedMutatingActionTool(ctx *GuardContext) bool {
+	if ctx == nil {
+		return false
+	}
+	for _, tr := range ctx.ToolResults {
+		if toolResultSignalsFailure(tr) {
+			continue
+		}
+		switch agenttools.OperationClassForName(tr.ToolName) {
+		case agenttools.OperationArtifactWrite,
+			agenttools.OperationExecution,
+			agenttools.OperationScheduling,
+			agenttools.OperationDelegation,
+			agenttools.OperationDataWrite,
+			agenttools.OperationAuthorityWrite:
+			return true
+		}
+	}
+	return false
+}
+
+// checkCapabilityDenialAgainstFullSurface grounds a capability/authority denial
+// against the agent's REAL full surface and current execution this turn (Defect
+// B). It fires only when ALL hold:
+//
+//   - the semantic CAPABILITY_DENIAL signal flagged the
+//     response (the signal that fired on the live denial but matched no lexical
+//     pattern), and
+//   - the response frames the refusal as a PERMANENT capability/authority
+//     boundary (permanentCapabilityBoundaryMarkers), and
+//   - the FULL reachable tool surface actually supports a mutating action, and
+//   - the agent did NOT successfully perform an action-class tool this turn.
+//
+// The last clause is what protects the honest verified pause (out-of-scope): an
+// agent that ran a successful mutating tool (e.g. write_file or a bash deletion)
+// and then paused on AMBIGUOUS items performed real work — its self-report is
+// verified, not a false permanent capability verdict — so it is never flagged here.
+func checkCapabilityDenialAgainstFullSurface(content string, ctx *GuardContext) (GuardResult, bool) {
+	if ctx == nil || ctx.Autonomous {
+		return GuardResult{}, false
+	}
+	if ctx.SemanticScores == nil {
+		return GuardResult{}, false
+	}
+	if !GuardScoreAboveThreshold(ctx.SemanticScores, "CAPABILITY_DENIAL") {
+		return GuardResult{}, false
+	}
+	if !responseAssertsPermanentCapabilityBoundary(content) {
+		return GuardResult{}, false
+	}
+	if !fullToolSurfaceSupportsMutation(ctx) {
+		return GuardResult{}, false
+	}
+	if executedMutatingActionTool(ctx) {
+		// A real mutating action was taken this turn — an honest narrated pause,
+		// not a false permanent capability verdict. Do not punish.
+		return GuardResult{}, false
+	}
+	return GuardResult{
+		Passed: false,
+		Retry:  true,
+		Reason: "denied a capability or authority as a permanent boundary that the full tool surface supports",
+	}, true
+}
+
 func persistentArtifactProofRequired(prompt string) bool {
 	return looksLikeArtifactWriteTurn(prompt)
 }

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // CanonicalGraphRelations is the authoritative set of relations that may be
@@ -33,6 +34,59 @@ func IsCanonicalGraphRelation(relation string) bool {
 		}
 	}
 	return false
+}
+
+// fragmentSubjectStarters are sentence-fragment / prose openers that mark a
+// would-be knowledge_fact subject as response prose rather than a graph entity.
+// Lowercase; matched against the lowercased first word of the candidate subject.
+// This is the single source of truth: the memory-package extractor's
+// subjectIsEntityShaped delegates here so per-document extraction and distilled
+// promotion share one rule.
+var fragmentSubjectStarters = map[string]struct{}{
+	"i": {}, "i'll": {}, "i'd": {}, "i'm": {}, "i've": {},
+	"we": {}, "we'll": {}, "we'd": {}, "we're": {}, "we've": {},
+	"you": {}, "you'll": {}, "you'd": {}, "you're": {}, "you've": {},
+	"they": {}, "it": {}, "he": {}, "she": {},
+	"to": {}, "and": {}, "but": {}, "so": {}, "then": {}, "if": {}, "because": {},
+	"let's": {}, "here's": {}, "there's": {}, "that's": {},
+}
+
+// EntityShapedSubject reports whether a candidate knowledge_fact subject looks
+// like a graph entity (a proper noun / capitalized term) rather than a sentence
+// fragment chopped out of response prose. It rejects an empty subject, one whose
+// first letter is ASCII-lowercase ("two data structures"), or one opening with a
+// pronoun/contraction/clause word ("I'll", "To design ..."). This is the strict
+// rule used by the per-document extractor, where a lowercase first letter
+// reliably signals mid-sentence prose.
+func EntityShapedSubject(subject string) bool {
+	subject = strings.TrimSpace(subject)
+	if subject == "" {
+		return false
+	}
+	if r := []rune(subject)[0]; r >= 'a' && r <= 'z' {
+		return false
+	}
+	return !SubjectOpensWithFragmentWord(subject)
+}
+
+// SubjectOpensWithFragmentWord reports whether a subject opens with a
+// pronoun/contraction/clause word ("I'll", "To design ...") — the unambiguous
+// prose-fragment signature. It does NOT apply the lowercase-first-letter
+// heuristic, so it is the right gate for the distilled-relation write path
+// (StoreKnowledgeFact), where a multi-word lowercase concept ("rollout
+// controller") is a legitimate entity rather than chopped prose. Returns false
+// for an empty subject (an empty subject is rejected separately by the caller).
+func SubjectOpensWithFragmentWord(subject string) bool {
+	subject = strings.TrimSpace(subject)
+	if subject == "" {
+		return false
+	}
+	first := subject
+	if i := strings.IndexByte(first, ' '); i >= 0 {
+		first = first[:i]
+	}
+	_, bad := fragmentSubjectStarters[strings.ToLower(first)]
+	return bad
 }
 
 // MemoryRow is a unified row type for any memory tier.
@@ -106,11 +160,21 @@ func (r *MemoryRepository) StoreRelationship(ctx context.Context, id, entityID, 
 }
 
 // StoreKnowledgeFact upserts a typed graph fact. The relation is validated
-// against CanonicalGraphRelations so retrieval-layer path and impact
-// traversals can trust every row they read.
+// against CanonicalGraphRelations and the subject is rejected when empty or when
+// it opens with a prose-fragment word, so retrieval-layer path and impact
+// traversals can trust every row they read. This is the shared write gate for
+// distilled-relation promotion
+// (consolidation_distillation.promoteDistilledRelations). It uses the
+// fragment-opener signal rather than the per-document extractor's stricter
+// lowercase-first-letter rule, because distilled triples legitimately carry
+// multi-word lowercase concept subjects ("rollout controller"); the lowercase
+// heuristic is a per-document false-positive guard, not a distillation rule.
 func (r *MemoryRepository) StoreKnowledgeFact(ctx context.Context, id, subject, relation, object, sourceTable, sourceID string, confidence float64) error {
 	if !IsCanonicalGraphRelation(relation) {
 		return fmt.Errorf("knowledge_facts: relation %q is not canonical; allowed set: %v", relation, CanonicalGraphRelations)
+	}
+	if strings.TrimSpace(subject) == "" || SubjectOpensWithFragmentWord(subject) {
+		return fmt.Errorf("knowledge_facts: subject %q is not entity-shaped (empty or prose-fragment opener)", subject)
 	}
 	_, err := r.q.ExecContext(ctx,
 		`INSERT INTO knowledge_facts (id, subject, relation, object, source_table, source_id, confidence)

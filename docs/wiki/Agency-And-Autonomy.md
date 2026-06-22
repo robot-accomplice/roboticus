@@ -39,6 +39,27 @@ legal, or explicitly not-recommended changes require an additional confirmation
 step. Confirmation protects against accidental footguns; it is not a denial of
 operator authority.
 
+Operator authority is the top human trust level (formerly named Creator). It is
+the level allowed to drive operator-level work, distinct from a peer or external
+source. Roboticus recognizes its operator by the configured operator identity, so
+claiming your own channel (`roboticus operator claim`) grants that channel
+operator authority for confirmations and approved execution. See
+[Operator Identity And Authority](Operator-Identity-And-Authority.md).
+
+## Autonomous Payments
+
+Roboticus can settle pay-per-use endpoints on its own when a task requires one
+(the HTTP 402 / x402 flow). It is optional and off by default: it stays dormant
+until you configure a wallet, an RPC endpoint, and a passphrase, so a default
+install never spends.
+
+When enabled, every payment is gated fail-closed by the `[treasury]` policy: a
+per-payment cap, spend budgets tracked from a ledger, and a minimum reserve. If
+any limit would be exceeded, the payment is rejected before it is signed. The
+wallet is self-custody, signing from a key only you control
+(`roboticus wallet import`); Roboticus never takes custody of funds. See
+`[treasury]` in the configuration reference for the limit fields.
+
 ## What Happens When Roboticus Finds Work
 
 1. A runtime-owned provider observes durable state such as scheduler state,

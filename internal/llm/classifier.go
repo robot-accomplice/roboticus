@@ -92,21 +92,27 @@ func (sc *SemanticClassifier) Classify(ctx context.Context, text string) (string
 	}
 
 	results := sc.classifyAgainstCentroids(vec, trust)
+	intent, score := sc.decideTopResult(results)
+	return intent, score, nil
+}
+
+// decideTopResult applies the abstain policy to score-descending classification
+// results, returning the winning intent and its score. It returns ("unknown", 0)
+// when there are no results and ("abstain", topScore) when the abstain policy
+// rejects the top result. Shared by Classify and ClassifyVector.
+func (sc *SemanticClassifier) decideTopResult(results []ClassificationResult) (string, float64) {
 	if len(results) == 0 {
-		return "unknown", 0.0, nil
+		return "unknown", 0.0
 	}
 
 	top := results[0]
-
-	// Apply abstain policy.
 	if top.Score < sc.abstain.MinScore {
-		return "abstain", top.Score, nil
+		return "abstain", top.Score
 	}
 	if len(results) > 1 && (top.Score-results[1].Score) < sc.abstain.MinGap {
-		return "abstain", top.Score, nil
+		return "abstain", top.Score
 	}
-
-	return top.Intent, top.Score, nil
+	return top.Intent, top.Score
 }
 
 // ClassifyAll returns all classification results sorted by score descending.
@@ -133,17 +139,8 @@ func (sc *SemanticClassifier) ClassifyVector(vec []float32) (string, float64, er
 		return "unknown", 0.0, nil
 	}
 	results := sc.classifyAgainstCentroids(vec, TrustNeural)
-	if len(results) == 0 {
-		return "unknown", 0.0, nil
-	}
-	top := results[0]
-	if top.Score < sc.abstain.MinScore {
-		return "abstain", top.Score, nil
-	}
-	if len(results) > 1 && (top.Score-results[1].Score) < sc.abstain.MinGap {
-		return "abstain", top.Score, nil
-	}
-	return top.Intent, top.Score, nil
+	intent, score := sc.decideTopResult(results)
+	return intent, score, nil
 }
 
 // SetCorpusVectors replaces the corpus with explicit pre-embedded examples.

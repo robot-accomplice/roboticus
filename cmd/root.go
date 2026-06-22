@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
@@ -15,9 +16,11 @@ import (
 	"roboticus/cmd/internal/cmdutil"
 	"roboticus/cmd/media"
 	"roboticus/cmd/models"
+	"roboticus/cmd/operatorcmd"
 	"roboticus/cmd/schedule"
 	"roboticus/cmd/servecmd"
 	"roboticus/cmd/skills"
+	"roboticus/cmd/traces"
 	"roboticus/cmd/tuicmd"
 	"roboticus/cmd/updatecmd"
 	"roboticus/cmd/wallet"
@@ -57,9 +60,28 @@ func Execute() {
 	security.HandleLandlockReexec()
 
 	configureRootCommandGroups()
-	if err := rootCmd.Execute(); err != nil {
+	// ExecuteC returns the command that actually ran/failed so the error can be
+	// rendered in the CLI design language (see renderCommandError). cobra's own
+	// error + usage printing is silenced in init() so it does not also print them.
+	cmd, err := rootCmd.ExecuteC()
+	if err != nil {
+		renderCommandError(cmd, err)
 		os.Exit(1)
 	}
+}
+
+// renderCommandError prints a failed command's error in the CLI design language:
+// the error line STANDS ALONE — a blank line before and after, in the error (red)
+// color — so it never butts against the command's own output or the usage block.
+// This is the single systemic enforcement point: cobra's default error/usage
+// printing is silenced on rootCmd, so every command error renders this way. Usage
+// still follows (cobra's on-error behavior, preserved), now cleanly separated from
+// the error by the trailing blank line. Errors go to stderr, like cobra's default.
+func renderCommandError(cmd *cobra.Command, err error) {
+	out := cmd.ErrOrStderr()
+	theme := cmdutil.CLITheme()
+	_, _ = fmt.Fprintf(out, "\n%s\n\n", theme.CLIError("Error: "+err.Error()))
+	_, _ = fmt.Fprint(out, cmd.UsageString())
 }
 
 func init() {
@@ -96,6 +118,14 @@ func init() {
 		_, _ = fmt.Fprintln(os.Stdout)
 	}
 
+	// CLI design language: replace cobra's default error rendering (a plain
+	// "Error:" line butted directly against prior output, then usage) with the
+	// single systemic renderer in renderCommandError (red, blank line before and
+	// after). Silence cobra's built-in error + usage printing so it does not also
+	// print them; the renderer reproduces usage-on-error after the error block.
+	rootCmd.SilenceErrors = true
+	rootCmd.SilenceUsage = true
+
 	// Register commands from domain subpackages.
 	registerSubpackageCommands()
 	configureRootCommandGroups()
@@ -110,8 +140,10 @@ func registerSubpackageCommands() {
 	rootCmd.AddCommand(media.Commands()...)
 	rootCmd.AddCommand(schedule.Commands()...)
 	rootCmd.AddCommand(wallet.Commands()...)
+	rootCmd.AddCommand(operatorcmd.Commands()...)
 	rootCmd.AddCommand(admin.Commands()...)
 	rootCmd.AddCommand(skills.Commands()...)
+	rootCmd.AddCommand(traces.Commands()...)
 	rootCmd.AddCommand(tuicmd.Commands()...)
 	rootCmd.AddCommand(updatecmd.Commands()...)
 	rootCmd.AddCommand(servecmd.Commands()...)
@@ -145,15 +177,18 @@ func configureRootCommandGroups() {
 		"setup":      cliGroupConfig,
 		"config":     cliGroupConfig,
 		"profile":    cliGroupConfig,
+		"apps":       cliGroupConfig,
 		"auth":       cliGroupConfig,
 		"keystore":   cliGroupConfig,
 		"security":   cliGroupConfig,
+		"operator":   cliGroupConfig,
 		"wallet":     cliGroupConfig,
 		"models":     cliGroupIntelligence,
 		"circuit":    cliGroupIntelligence,
 		"agents":     cliGroupIntelligence,
 		"agency":     cliGroupIntelligence,
 		"sessions":   cliGroupIntelligence,
+		"traces":     cliGroupIntelligence,
 		"memory":     cliGroupIntelligence,
 		"skills":     cliGroupIntelligence,
 		"plugins":    cliGroupIntelligence,
@@ -200,6 +235,14 @@ func initConfig() {
 		envCfg := os.Getenv("ROBOTICUS_CONFIG")
 		viper.SetConfigFile(envCfg)
 		searchSource = "ROBOTICUS_CONFIG env: " + envCfg
+	case profileName() != "":
+		// A profile (installed via `apps install`) lives at its own isolated
+		// config under <configDir>/profiles/<name>/roboticus.toml. An explicit
+		// --config / ROBOTICUS_CONFIG above always wins over --profile.
+		name := profileName()
+		profileCfg := filepath.Join(core.ConfigDir(), "profiles", name, "roboticus.toml")
+		viper.SetConfigFile(profileCfg)
+		searchSource = "--profile " + name + ": " + profileCfg
 	default:
 		configDir := core.ConfigDir()
 		viper.AddConfigPath(configDir)
@@ -243,9 +286,27 @@ func initConfig() {
 		}
 		return
 	}
+	// Record the resolved config file so every config WRITE (ApplyConfigPatch and all
+	// callers built on core.ConfigFilePath) targets the running instance's config —
+	// not the hardcoded ~/.roboticus default. Without this, a daemon started with
+	// --config / ROBOTICUS_CONFIG / --profile loads the right config but writes patches
+	// (catalog install, enable/disable, settings save) to ~/.roboticus, leaking across
+	// instances (a dev daemon could mutate the production config).
+	if used := viper.ConfigFileUsed(); used != "" {
+		core.SetConfigFilePathOverride(used)
+	}
 	// Successfully loaded. Commands that need to surface config provenance
 	// should do so inside their own output contract rather than emitting a
 	// global line before the command renderer starts.
+}
+
+// profileName returns the selected profile name from the --profile flag or the
+// ROBOTICUS_PROFILE env var (empty if neither is set).
+func profileName() string {
+	if p := strings.TrimSpace(viper.GetString("profile")); p != "" {
+		return p
+	}
+	return strings.TrimSpace(os.Getenv("ROBOTICUS_PROFILE"))
 }
 
 // loadConfig unmarshals viper config into a core.Config struct.
@@ -255,17 +316,37 @@ func loadConfig() (core.Config, error) {
 }
 
 func initLogger() {
-	core.ConfigureLogger(nil, resolveLogFormat())
+	format := resolveLogFormat()
+	// Operational logs must NOT land on a terminal the process owns: the
+	// long-running `serve` daemon AND the interactive `tui` both emit (or
+	// inherit) ERR/WARN/INFO lines that corrupt progress spinners and the
+	// full-screen terminal UI (an LLM-provider-failure ERR row stomped a soak
+	// progress line; the TUI rendered raw log rows into its viewport). Route
+	// them to a file in Server.LogDir instead; the `roboticus logs` command
+	// reads that same directory back. One-shot CLI commands keep stderr — their
+	// intentional output goes through cmdutil/print helpers, not this logger,
+	// and they run quiet (level=error) anyway.
+	if shouldRouteLogsToFile() {
+		logFile := core.ResolveDaemonLogFilePath(viper.GetString("server.log_dir"))
+		if err := core.ConfigureFileLogger(logFile, format); err != nil {
+			// Fail loud, don't lose logs: ConfigureFileLogger already fell
+			// back to stderr. Tell the operator once, on stderr, why.
+			fmt.Fprintf(os.Stderr, "warning: could not open log file (%v); logging to stderr instead\n", err)
+		}
+	} else {
+		core.ConfigureLogger(nil, format)
+	}
 
 	// Log level priority: ROBOTICUS_LOG_LEVEL env var (any command) > the rule
 	// below. Structured logs are NOT the CLI's output channel — interactive
-	// commands render their own themed output — so only the long-running daemon
-	// (`serve`) logs at the configured level. Every other command runs quiet, so
-	// daemon internals (migrations, store warnings, shutdown noise) don't vomit
-	// raw JSON log lines into command output.
+	// commands render their own themed output — so only the terminal-owning
+	// processes (`serve`, `tui`) log at the configured level, and only because
+	// their logs now go to a FILE (never the terminal). Every one-shot command
+	// runs quiet, so daemon internals (migrations, store warnings, shutdown
+	// noise) don't vomit raw JSON log lines into command output.
 	level := os.Getenv("ROBOTICUS_LOG_LEVEL")
 	if level == "" {
-		if isDaemonInvocation() {
+		if ownsTerminal() {
 			level = viper.GetString("agent.log_level")
 			if level == "" {
 				level = "info"
@@ -301,6 +382,51 @@ func isDaemonInvocation() bool {
 		}
 	}
 	return false
+}
+
+// ownsTerminal reports whether this process owns the terminal for its lifetime
+// and therefore must route operational logs to the file sink instead of
+// stderr: the long-running daemon (`serve`) and the full-screen interactive
+// `tui`. Both would otherwise have ERR/WARN/INFO log lines stomp their UI —
+// the TUI inherits the global console logger via cobra.OnInitialize, so without
+// this any log line emitted mid-session renders straight into its viewport.
+// One-shot CLI commands do not own the terminal: their themed output is the
+// whole of their lifetime and they run quiet, so they keep stderr.
+func ownsTerminal() bool {
+	if isDaemonInvocation() {
+		return true
+	}
+	for _, a := range os.Args[1:] {
+		if a == "tui" {
+			return true
+		}
+	}
+	return false
+}
+
+// shouldRouteLogsToFile reports whether operational logs must be diverted to the
+// file sink instead of stderr. That is needed ONLY when this process both owns the
+// terminal (serve/tui) AND is actually attached to a live terminal: a log line only
+// stomps a UI when there is a live UI to stomp. A daemon whose stderr is a captured
+// pipe/file — a service manager, `roboticus serve | tee`, or the behavioral-soak
+// harness that reads the server's output — is NOT stomping anything, so its logs
+// must stay on stderr where the consumer can capture them. Diverting them to a file
+// there silently strips operational logs from every captured-serve consumer (it
+// broke the soak's sidecar-bind detection, and hides logs from launchd/journald) —
+// an observability regression (Rule 14). ownsTerminal() still governs log LEVEL, so
+// a non-TTY daemon keeps logging at the configured level, just on stderr.
+func shouldRouteLogsToFile() bool {
+	return ownsTerminal() && stderrIsTerminal()
+}
+
+// stderrIsTerminal reports whether stderr is a live terminal (character device)
+// rather than a pipe or regular file. Dependency-free isatty.
+func stderrIsTerminal() bool {
+	fi, err := os.Stderr.Stat()
+	if err != nil {
+		return false
+	}
+	return fi.Mode()&os.ModeCharDevice != 0
 }
 
 // ensureParentDir creates the parent directory for a file path.

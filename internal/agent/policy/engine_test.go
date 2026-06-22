@@ -14,7 +14,7 @@ func TestPolicy_AllowsNormalCall(t *testing.T) {
 	req := &ToolCallRequest{
 		ToolName:  "echo",
 		Arguments: `{"message":"hello"}`,
-		Authority: core.AuthorityCreator,
+		Authority: core.AuthorityOperator,
 	}
 	result := pe.Evaluate(req)
 	if result.Denied() {
@@ -27,7 +27,7 @@ func TestPolicy_BlocksPathTraversal(t *testing.T) {
 	req := &ToolCallRequest{
 		ToolName:  "read_file",
 		Arguments: `{"path":"../../etc/passwd"}`,
-		Authority: core.AuthorityCreator,
+		Authority: core.AuthorityOperator,
 	}
 	result := pe.Evaluate(req)
 	if !result.Denied() {
@@ -43,7 +43,7 @@ func TestPolicy_BlocksProtectedPaths(t *testing.T) {
 	req := &ToolCallRequest{
 		ToolName:  "read_file",
 		Arguments: `{"path":".env"}`,
-		Authority: core.AuthorityCreator,
+		Authority: core.AuthorityOperator,
 	}
 	result := pe.Evaluate(req)
 	if !result.Denied() {
@@ -56,7 +56,7 @@ func TestPolicy_PathProtection_DoesNotTreatGenericContentWordsAsPaths(t *testing
 	req := &ToolCallRequest{
 		ToolName:  "write_file",
 		Arguments: `{"path":"data/notes.txt","content":"this note contains the word secret but no protected path"}`,
-		Authority: core.AuthorityCreator,
+		Authority: core.AuthorityOperator,
 	}
 	result := pe.Evaluate(req)
 	if result.Denied() {
@@ -69,7 +69,7 @@ func TestPolicy_PathProtection_DoesNotTreatArtifactContentEllipsisAsTraversal(t 
 	req := &ToolCallRequest{
 		ToolName:  "write_file",
 		Arguments: `{"path":"tmp/acme-interview-prep-soak.md","content":"# Interview Prep\n[Remaining content trimmed for brevity]..."}`,
-		Authority: core.AuthorityCreator,
+		Authority: core.AuthorityOperator,
 	}
 	result := pe.Evaluate(req)
 	if result.Denied() {
@@ -82,7 +82,7 @@ func TestPolicy_PathProtection_DoesNotTreatDoubleDotFilenameAsTraversal(t *testi
 	req := &ToolCallRequest{
 		ToolName:  "write_file",
 		Arguments: `{"path":"tmp/version..notes.md","content":"ok"}`,
-		Authority: core.AuthorityCreator,
+		Authority: core.AuthorityOperator,
 	}
 	result := pe.Evaluate(req)
 	if result.Denied() {
@@ -97,7 +97,7 @@ func TestPolicy_BlocksHomeShortcutInWorkspaceOnlyMode(t *testing.T) {
 	req := &ToolCallRequest{
 		ToolName:  "bash",
 		Arguments: `{"command":"find ~/Downloads -maxdepth 1 -type f"}`,
-		Authority: core.AuthorityCreator,
+		Authority: core.AuthorityOperator,
 	}
 	result := pe.Evaluate(req)
 	if !result.Denied() {
@@ -117,7 +117,7 @@ func TestPolicy_WorkspaceOnlyAllowedPaths_UsesPathBoundaries(t *testing.T) {
 	req := &ToolCallRequest{
 		ToolName:  "read_file",
 		Arguments: `{"path":"/data/vaultBackup/secrets.txt"}`,
-		Authority: core.AuthorityCreator,
+		Authority: core.AuthorityOperator,
 	}
 	result := pe.Evaluate(req)
 	if !result.Denied() {
@@ -130,7 +130,7 @@ func TestPolicy_WorkspaceOnlyAllowedPaths_UsesPathBoundaries(t *testing.T) {
 	req = &ToolCallRequest{
 		ToolName:  "read_file",
 		Arguments: `{"path":"/data/vault/notes.txt"}`,
-		Authority: core.AuthorityCreator,
+		Authority: core.AuthorityOperator,
 	}
 	result = pe.Evaluate(req)
 	if result.Denied() {
@@ -143,7 +143,7 @@ func TestPolicy_BlocksShellInjection(t *testing.T) {
 	req := &ToolCallRequest{
 		ToolName:  "bash",
 		Arguments: `{"command":"echo $(whoami)"}`,
-		Authority: core.AuthorityCreator,
+		Authority: core.AuthorityOperator,
 	}
 	result := pe.Evaluate(req)
 	if !result.Denied() {
@@ -160,7 +160,7 @@ func TestPolicy_AllowsBenignArtifactMarkdownWithSemicolonAndLongTerm(t *testing.
 	req := &ToolCallRequest{
 		ToolName:  "write_file",
 		Arguments: `{"path":"acme-interview-prep-soak.md","content":"- Consensus: pBFT within each shard; PoW only for sybil resistance.\n- Can low fee revenue hurt long-term security?\n- ZIL price approx 0.01 USD (check live)."}`,
-		Authority: core.AuthorityCreator,
+		Authority: core.AuthorityOperator,
 	}
 	result := pe.Evaluate(req)
 	if result.Denied() {
@@ -173,7 +173,7 @@ func TestPolicy_BlocksSemicolonDangerousCommandAtCommandBoundary(t *testing.T) {
 	req := &ToolCallRequest{
 		ToolName:  "bash",
 		Arguments: `{"command":"echo ok; rm -rf /tmp/example"}`,
-		Authority: core.AuthorityCreator,
+		Authority: core.AuthorityOperator,
 	}
 	result := pe.Evaluate(req)
 	if !result.Denied() || result.Rule != "validation" {
@@ -186,7 +186,7 @@ func TestPolicy_BlocksLargeFinancialTransfer(t *testing.T) {
 	req := &ToolCallRequest{
 		ToolName:  "transfer_funds",
 		Arguments: `{"amount_dollars":500}`,
-		Authority: core.AuthorityCreator,
+		Authority: core.AuthorityOperator,
 	}
 	result := pe.Evaluate(req)
 	if !result.Denied() {
@@ -202,7 +202,7 @@ func TestPolicy_AllowsSmallFinancialTransfer(t *testing.T) {
 	req := &ToolCallRequest{
 		ToolName:  "transfer_funds",
 		Arguments: `{"amount_dollars":50}`,
-		Authority: core.AuthorityCreator,
+		Authority: core.AuthorityOperator,
 	}
 	result := pe.Evaluate(req)
 	if result.Denied() {
@@ -226,8 +226,8 @@ func TestPolicy_AuthorityGating(t *testing.T) {
 		t.Error("external authority should be denied for dangerous tools")
 	}
 
-	// Creator should be allowed.
-	req.Authority = core.AuthorityCreator
+	// Operator should be allowed.
+	req.Authority = core.AuthorityOperator
 	result = pe.EvaluateWithTools(req, reg)
 	if result.Denied() {
 		t.Errorf("creator should be allowed, denied by %s: %s", result.Rule, result.Reason)
@@ -268,7 +268,7 @@ func TestConfigProtectionRule_Direct(t *testing.T) {
 			req := &ToolCallRequest{
 				ToolName:  tc.tool,
 				Arguments: tc.args,
-				Authority: core.AuthorityCreator,
+				Authority: core.AuthorityOperator,
 			}
 			result := rule.Evaluate(req, nil)
 			if tc.denied && !result.Denied() {
@@ -289,7 +289,7 @@ func TestPolicy_ConfigProtection_AllowsNonConfigWrites(t *testing.T) {
 	req := &ToolCallRequest{
 		ToolName:  "write_file",
 		Arguments: `{"path":"data/notes.txt","content":"hello world"}`,
-		Authority: core.AuthorityCreator,
+		Authority: core.AuthorityOperator,
 	}
 	result := pe.Evaluate(req)
 	if result.Denied() {
@@ -304,7 +304,7 @@ func TestPolicy_ConfigProtection_DeniedByEngineForConfigWrites(t *testing.T) {
 	req := &ToolCallRequest{
 		ToolName:  "write_file",
 		Arguments: `{"path":"config-overrides.toml","content":"admin_token = \"abc\""}`,
-		Authority: core.AuthorityCreator,
+		Authority: core.AuthorityOperator,
 	}
 	result := pe.Evaluate(req)
 	if !result.Denied() {
@@ -317,7 +317,7 @@ func TestPolicy_ConfigProtection_IgnoresNonWriteTools(t *testing.T) {
 	req := &ToolCallRequest{
 		ToolName:  "read_file",
 		Arguments: `{"path":"roboticus.toml","content":"api_key"}`,
-		Authority: core.AuthorityCreator,
+		Authority: core.AuthorityOperator,
 	}
 	result := rule.Evaluate(req, nil)
 	if result.Denied() {

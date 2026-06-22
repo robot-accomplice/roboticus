@@ -12,6 +12,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/core"
+	"roboticus/internal/httpx"
 )
 
 // SignalConfig holds Signal adapter configuration.
@@ -28,7 +29,7 @@ type SignalConfig struct {
 // no std::sync::Mutex in async context.
 type SignalAdapter struct {
 	cfg     SignalConfig
-	client  core.HTTPDoer
+	client  httpx.HTTPDoer
 	inbound chan InboundMessage // bounded buffer
 	limiter *core.RateLimiter
 }
@@ -39,7 +40,7 @@ func NewSignalAdapter(cfg SignalConfig) *SignalAdapter {
 }
 
 // NewSignalAdapterWithHTTP creates a Signal adapter with an injected HTTP client.
-func NewSignalAdapterWithHTTP(cfg SignalConfig, httpClient core.HTTPDoer) *SignalAdapter {
+func NewSignalAdapterWithHTTP(cfg SignalConfig, httpClient httpx.HTTPDoer) *SignalAdapter {
 	if cfg.DaemonURL == "" {
 		cfg.DaemonURL = "http://localhost:8080"
 	}

@@ -150,7 +150,6 @@ func registerStatsModelRoutes(r chi.Router, state *AppState, agentName string, a
 	r.Get("/api/stats/timeseries", routes.GetTimeseries(state.Store))
 	r.Get("/api/stats/escalation", routes.GetEscalationStats(state.LLM))
 	r.Get("/api/stats/throttle", routes.GetThrottleStats(state.Store))
-	r.Get("/api/delegations", routes.ListDelegations(state.Store))
 
 	// Models.
 	r.Get("/api/models/available", routes.GetAvailableModels(state.LLM))
@@ -182,7 +181,7 @@ func registerChannelConfigRoutes(r chi.Router, state *AppState) {
 	// Channels.
 	r.Get("/api/channels/status", routes.GetChannelsStatus(state.Config, state.Keystore))
 	r.Get("/api/channels/dead-letter", routes.GetDeadLetters(state.Store))
-	r.Post("/api/channels/{name}/test", routes.TestChannel(state.Config))
+	r.Post("/api/channels/{name}/test", routes.TestChannel(state.Config, state.ChannelTester))
 	r.Post("/api/channels/dead-letter/{id}/replay", routes.ReplayDeadLetter(state.Store))
 
 	// Config.
@@ -396,10 +395,12 @@ func registerWebSocketRoutes(r chi.Router, ctx context.Context, cfg ServerConfig
 		Tools:                    state.Tools,
 		Embeddings:               state.Embeddings,
 		ReprovisionEmbedder:      state.ReprovisionEmbedder,
+		RestartChatSidecar:       state.RestartChatSidecar,
 		MCP:                      state.MCP,
 		MCPSurface:               mcpToolSurface,
 		ReloadSkills:             state.ReloadSkills,
 		ApplyAgencyRuntimeConfig: state.ApplyAgencyRuntimeConfig,
+		ChannelTester:            state.ChannelTester,
 		Snapshots:                BuildTopicSnapshots(state),
 	}))
 	r.Post("/api/ws-ticket", routes.IssueWSTicket(wsTickets))

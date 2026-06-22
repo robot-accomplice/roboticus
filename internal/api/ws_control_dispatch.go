@@ -25,8 +25,12 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleProviderKeySetControl(deps, cmd)
 	case controlProviderKeyDelete:
 		return handleProviderKeyDeleteControl(deps, cmd)
+	case controlWalletKeyImport:
+		return handleWalletKeyImportControl(deps, cmd)
 	case controlChannelTest:
 		return handleChannelTestControl(deps, cmd)
+	case controlChannelTestCancel:
+		return handleChannelTestCancelControl(deps, cmd)
 	case controlDeadLetterReplay:
 		return handleDeadLetterReplayControl(ctx, deps, cmd)
 	case controlMCPCatalogList:
@@ -41,10 +45,26 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleRosterModelControl(ctx, deps, cmd)
 	case controlProvisionEmbedder:
 		return handleProvisionEmbedderControl(ctx, deps, cmd)
+	case controlLocalChatHostSet:
+		return handleLocalChatHostSetControl(ctx, deps, cmd)
+	case controlLocalChatHostDisable:
+		return handleLocalChatHostDisableControl(ctx, deps, cmd)
+	case controlModelSetOrder:
+		return handleModelSetOrderControl(ctx, deps, cmd)
+	case controlComparisonRunExercise:
+		return handleComparisonRunExerciseControl(deps, cmd)
+	case controlCatalogSearch:
+		return handleCatalogSearchControl(ctx, deps, cmd)
+	case controlCatalogFiles:
+		return handleCatalogFilesControl(ctx, deps, cmd)
+	case controlCatalogInstall:
+		return handleCatalogInstallControl(ctx, deps, cmd)
 	case controlDBMaintenance:
 		return handleDBMaintenanceControl(ctx, deps, cmd)
 	case controlPluginInstall:
 		return handlePluginInstallControl(ctx, deps, cmd)
+	case controlAppInstall:
+		return handleAppInstallControl(ctx, deps, cmd)
 	case controlSkillsReload:
 		return handleSkillsReloadControl(ctx, deps, cmd)
 	case controlSkillInstall:
@@ -83,6 +103,8 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleSessionsDeleteControl(ctx, deps, cmd)
 	case controlTurnDetail:
 		return handleTurnDetailControl(ctx, deps, cmd)
+	case controlTurnDiagnostics:
+		return handleTurnDiagnosticsControl(ctx, deps, cmd)
 	case controlTurnFeedback:
 		return handleTurnFeedbackControl(ctx, deps, cmd)
 	case controlTurnAnalyze:

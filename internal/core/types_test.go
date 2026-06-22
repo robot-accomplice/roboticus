@@ -178,7 +178,7 @@ func TestAuthorityLevel_Ordering(t *testing.T) {
 	if AuthorityPeer >= AuthoritySelfGenerated {
 		t.Error("Peer should be < SelfGenerated")
 	}
-	if AuthoritySelfGenerated >= AuthorityCreator {
-		t.Error("SelfGenerated should be < Creator")
+	if AuthoritySelfGenerated >= AuthorityOperator {
+		t.Error("SelfGenerated should be < Operator")
 	}
 }

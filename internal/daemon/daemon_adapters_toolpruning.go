@@ -80,6 +80,7 @@ func (a *prunerAdapter) PruneTools(ctx context.Context, sess *session.Session) (
 	// filtering and MaxTools enforcement operate on the native set.
 	defs, catalog, stats := agenttools.SelectToolDefsWithCatalog(ctx, a.tools, a.embedClient, query, cfg)
 	sess.SetToolCatalog(renderToolCatalog(catalog))
+	sess.SetCatalogToolNames(catalogToolNames(catalog))
 	return defs, stats, nil
 }
 
@@ -177,6 +178,23 @@ func (a *prunerAdapter) resolvedSearchConfig(sess *session.Session) agenttools.T
 	if a.tools != nil && hasRequiredOperation(sess, agenttools.OperationArtifactWrite) {
 		cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude, registeredArtifactWriteToolNames(a.tools.Names())...)
 	}
+	// A delegation-required turn must keep the orchestration tool on the surface, for the
+	// identical reason as artifact-write above. The policy decided this turn REQUIRES
+	// delegation (RequireDelegation -> RequiredActionEvidence: OperationDelegation), but the
+	// embedding ranker prunes orchestrate-subagents for low relevance to the task CONTENT
+	// ("create a report ..."), so the model was told to delegate, never received the tool,
+	// and could only report it was unavailable (2026-06-22 clone soak: request_tools never
+	// contained orchestrate-subagents despite the delegation-phase shaping firing). Pin the
+	// registered delegation tools by operation class, not a hardcoded name.
+	if a.tools != nil && hasRequiredOperation(sess, agenttools.OperationDelegation) {
+		cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude, registeredDelegationToolNames(a.tools.Names())...)
+	}
+	// A scheduling-required turn keeps the cron tool on the surface — identical class to the
+	// delegation/artifact-write force-includes above (the embedding ranker prunes the cron
+	// tool for low relevance to the task content, so "schedule X" never receives it).
+	if a.tools != nil && hasRequiredOperation(sess, agenttools.OperationScheduling) {
+		cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude, registeredSchedulingToolNames(a.tools.Names())...)
+	}
 	switch sess.TurnToolProfile() {
 	case "focused_inspection":
 		cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude, "glob_files", "list_directory", "read_file")
@@ -207,6 +225,32 @@ func registeredArtifactWriteToolNames(registered []string) []string {
 	out := make([]string, 0, 2)
 	for _, name := range registered {
 		if agenttools.WritesPersistentArtifact(name) {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// registeredDelegationToolNames returns the registered tools in the delegation operation
+// class (orchestrate-subagents / compose-subagent / retry-task) so a delegation-required
+// turn can pin them onto the selected surface regardless of content relevance.
+func registeredDelegationToolNames(registered []string) []string {
+	out := make([]string, 0, 2)
+	for _, name := range registered {
+		if agenttools.OperationClassForName(name) == agenttools.OperationDelegation {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// registeredSchedulingToolNames returns the registered scheduling-class tools (the cron
+// tool) so a scheduling-required turn can pin them onto the selected surface regardless of
+// content relevance.
+func registeredSchedulingToolNames(registered []string) []string {
+	out := make([]string, 0, 1)
+	for _, name := range registered {
+		if agenttools.OperationClassForName(name) == agenttools.OperationScheduling {
 			out = append(out, name)
 		}
 	}

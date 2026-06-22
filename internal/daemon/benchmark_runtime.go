@@ -274,6 +274,7 @@ func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 			promptConfig:    p.basePromptCfg,
 			budgetCfg:       &cfg.ContextBudget,
 			cacheCfg:        &cfg.Cache,
+			useDigest:       false,
 			maxTurnDuration: time.Duration(cfg.Agent.AutonomyMaxTurnDurationSecs) * time.Second,
 			toolRecorder:    &toolCallRecorderAdapter{store: p.store},
 			skillNames:      p.skillInv.Names,
@@ -289,6 +290,7 @@ func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 			promptConfig:  p.basePromptCfg,
 			budgetCfg:     &cfg.ContextBudget,
 			cacheCfg:      &cfg.Cache,
+			useDigest:     false,
 			skillNames:    p.skillInv.Names,
 		},
 		Pruner: &prunerAdapter{

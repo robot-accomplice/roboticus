@@ -197,14 +197,7 @@ func TestToolMessageNormalizationFactory_OpenAICompatible_DowngradesOrphanToolRe
 }
 
 func TestToolMessageNormalizationFactory_AllProviderFormats_DowngradeMalformedToolHistory(t *testing.T) {
-	formats := []APIFormat{
-		FormatOpenAI,
-		FormatOpenAIResponses,
-		FormatAnthropic,
-		FormatGoogle,
-		FormatOllama,
-	}
-	for _, format := range formats {
+	for _, format := range ValidAPIFormats() {
 		t.Run(string(format), func(t *testing.T) {
 			result := NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
 				Format: format,
@@ -371,15 +364,26 @@ func TestToolMessageNormalizationFactory_Ollama_RewritesToolMessages(t *testing.
 		}
 	}
 	function := toolCalls[0]["function"].(map[string]any)
-	if _, ok := function["arguments"].(map[string]any); !ok {
-		t.Fatalf("ollama arguments = %T, want object", function["arguments"])
+	// FormatOllama targets the OpenAI-compatible /v1/chat/completions endpoint
+	// (client_url.go), which requires function.arguments as a JSON STRING.
+	args, ok := function["arguments"].(string)
+	if !ok {
+		t.Fatalf("ollama arguments = %T, want string", function["arguments"])
+	}
+	if !strings.Contains(args, `"path"`) || !strings.Contains(args, "note.md") {
+		t.Fatalf("ollama arguments string = %q, want serialized object payload", args)
 	}
 	tool := result.Messages[2]
-	if tool["tool_name"] != "obsidian_write" {
-		t.Fatalf("tool_name = %v, want obsidian_write", tool["tool_name"])
+	// FormatOllama targets /v1/chat/completions, whose tool-result message shape
+	// is tool_call_id + name, not the ollama-native tool_name field.
+	if tool["tool_call_id"] == "" || tool["tool_call_id"] == nil {
+		t.Fatalf("tool_call_id missing on ollama tool result: %v", tool)
 	}
-	if _, exists := tool["tool_call_id"]; exists {
-		t.Fatalf("tool_call_id should not be sent to ollama tool result, got %v", tool["tool_call_id"])
+	if tool["name"] != "obsidian_write" {
+		t.Fatalf("name = %v, want obsidian_write", tool["name"])
+	}
+	if _, exists := tool["tool_name"]; exists {
+		t.Fatalf("native tool_name must not be present for the OpenAI-compatible endpoint: %v", tool)
 	}
 }
 

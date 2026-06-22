@@ -28,7 +28,9 @@ release branch:
 9. release notes, architecture docs, regression matrix, site changelog, and the
    product-knowledge pack (`docs/product-knowledge/manifest.json` + its
    source-backed wiki/docs) are updated — the pack's `release` marker and any new
-   user-facing capability/behavior must reflect this release
+   user-facing capability/behavior must reflect this release. This is enforced,
+   not just documented: the release workflow preflight fails the release if the
+   pack's `release` marker does not match the tag, so a stale pack cannot ship
 10. the release notes include the final successful full behavioral-soak
    scorecard, copied from the authoritative soak report rather than summarized
    from memory
@@ -42,6 +44,14 @@ suite, not a single runner. Every release runs the complete set below to green o
 the dedicated dev/test instance (`~/.roboticus-dev`), **never** production
 (`~/.roboticus`). These are local-only gates (CI has no Ollama), so they do not
 appear in CI and must be run by hand before the ceremony.
+
+**Run the whole suite with one command:** `just soak-suite` (or
+`scripts/run-release-soak-suite.py`) serializes every runner below, routes the
+behavior runners onto the DeepSeek release model, GATES ON RESOLUTION (any runner
+failing fails the suite — a severity tier is never a license to ship), and writes
+a unified scorecard plus per-runner logs under `tmp-soak-suite/`. `just
+soak-suite-plan` prints the serialized plan without running. The individual
+runners below remain the source of truth for what each gate covers.
 
 Runners (all under `scripts/`):
 

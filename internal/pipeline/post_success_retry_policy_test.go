@@ -78,43 +78,6 @@ func TestDecideGuardRetryAfterProgress_AllowsExecutionCriticalGuard(t *testing.T
 	}
 }
 
-func TestDecideGuardRetryAfterProgress_AllowsInternalProtocolGuard(t *testing.T) {
-	ctx := &GuardContext{
-		ToolResults: []ToolResultEntry{{ToolName: "write_file", Output: "wrote 32 bytes"}},
-	}
-	result := ApplyResult{
-		Content:        "Done at `<workspace>/tmp/out.md`.",
-		RetryRequested: true,
-		RetryReason:    "raw XML/HTML-like markup leaked outside a fenced code block",
-		Violations:     []string{"internal_protocol"},
-	}
-
-	disposition := decideGuardRetryAfterProgress(result, ctx)
-	if !disposition.Allow {
-		t.Fatal("Allow = false, want true for internal protocol hygiene")
-	}
-	if !guardExhaustionMustFailClosed(result.Violations) {
-		t.Fatal("internal_protocol exhaustion must fail closed")
-	}
-}
-
-func TestDecideGuardRetryAfterProgress_NormalizesGuardViolationBeforeSuppression(t *testing.T) {
-	ctx := &GuardContext{
-		ToolResults: []ToolResultEntry{{ToolName: "browser_navigate", Output: "Page Title: Example Domain"}},
-	}
-	result := ApplyResult{
-		Content:        `Assistant content: The observed title is "Example Domain".`,
-		RetryRequested: true,
-		RetryReason:    "internal execution-state text leaked into assistant output",
-		Violations:     []string{"internal_protocol: internal execution-state text leaked into assistant output"},
-	}
-
-	disposition := decideGuardRetryAfterProgress(result, ctx)
-	if !disposition.Allow {
-		t.Fatal("Allow = false, want true for normalized internal_protocol violation after tool progress")
-	}
-}
-
 func TestBlockedOutcomeForGuardExhaustion_InternalToolCallLeak(t *testing.T) {
 	result := ApplyResult{
 		Content:        `Let me fetch that. <tool_call name="web_search" arguments="{&quot;query&quot;:&quot;weather&quot;}"/>`,

@@ -1,0 +1,5 @@
+2026-06-20T20:52:02+0200 [mem-grounding] ARM=? model=deepseek/deepseek-v4-pro mode=clone base=http://localhost:18790
+2026-06-20T20:52:02+0200 [behavior-soak] diagnostic_model=deepseek/deepseek-v4-pro (isolated config patched)
+2026-06-20T20:52:12+0200 [behavior-soak] bundled embedder sidecar bound — validating against the real sidecar
+2026-06-20T20:52:24+0200 [mem-grounding] seed session S1 = e77b6fa7c821e8b08a9c42fbab4aa4e8
+2026-06-20T20:52:24+0200 [mem-grounding] SEED home_city attempt 1

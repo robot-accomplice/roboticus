@@ -4,8 +4,8 @@ import "testing"
 
 func TestResolveAuthority_APIKey_Coverage(t *testing.T) {
 	got := ResolveAuthority(AuthorityAPIKey, nil)
-	if got.String() != "creator" {
-		t.Errorf("APIKey = %s, want creator", got.String())
+	if got.String() != "operator" {
+		t.Errorf("APIKey = %s, want operator", got.String())
 	}
 }
 

@@ -35,6 +35,7 @@ type TurnEnvelopePolicy struct {
 	MaxTools               int
 	AllowRetryExpansion    bool
 	RequireArtifactWrite   bool
+	RequireDelegation      bool
 	AllowAuthorityMutation bool
 	ToolProfile            ToolProfile
 	Reason                 string
@@ -119,6 +120,15 @@ func deriveTurnPolicySignals(content string, perception PerceptionArtifact, cl T
 		requiresMemoryBackedAction: looksLikeMemoryBackedActionTask(lower),
 		requiresSubagentDelegation: looksLikeSubagentDelegationTask(lower),
 	}
+}
+
+// synthesisRequestsDelegation reports whether the PLANNER (not a keyword heuristic) decided
+// this turn should hand work to a subagent — the model's own classification, robust to any
+// phrasing. This is the semantic signal that drives the delegation evidence requirement;
+// the keyword profile signal only governs which tools stay on the surface.
+func synthesisRequestsDelegation(synthesis TaskSynthesis) bool {
+	kind := PlannedActionToKind(synthesis.PlannedAction)
+	return kind == PlannedActionDelegateToSpecialist || kind == PlannedActionComposeSubagent
 }
 
 // DeriveTurnEnvelopePolicyClassified is DeriveTurnEnvelopePolicyWithPerception
@@ -255,6 +265,7 @@ func focusedTurnPolicy(sig turnPolicySignals, synthesis TaskSynthesis, content s
 	requiresToolDemonstration := sig.requiresToolDemonstration
 	requiresMemoryBackedAction := sig.requiresMemoryBackedAction
 	requiresSubagentDelegation := sig.requiresSubagentDelegation
+	synthesisDelegation := synthesisRequestsDelegation(synthesis)
 	switch {
 	case isContextSettingOnlyTurn(lower):
 		return policyTrue(TurnEnvelopePolicy{
@@ -270,15 +281,22 @@ func focusedTurnPolicy(sig turnPolicySignals, synthesis TaskSynthesis, content s
 		// Must precede the web-read/authoring branches: a delegation request that
 		// merely mentions a "research report" would otherwise route to a web-read
 		// envelope whose per-turn filter strips every orchestration tool, leaving
-		// the model unable to delegate and thrashing to reload dropped tools.
+		// the model unable to delegate and thrashing to reload dropped tools. The
+		// keyword signal keeps tools on the surface for subagent-related turns; the
+		// planner's semantic decision is what actually REQUIRES delegation evidence.
 		return policyTrue(TurnEnvelopePolicy{
 			Weight:              TurnWeightStandard,
 			ContextBudget:       2048,
 			AllowRetrieval:      synthesis.RetrievalNeeded,
 			MaxTools:            8,
 			AllowRetryExpansion: true,
-			ToolProfile:         ToolProfileFocusedDelegation,
-			Reason:              "explicit sub-agent delegation should retain orchestration tools",
+			// RequireDelegation keys on the planner's semantic decision, not a phrase
+			// match: a capability/introspection query about subagents shares this profile
+			// (tools stay available) but the planner marks it execute_directly, so it is
+			// not forced to delegate. A genuine delegation plan, in any phrasing, is.
+			RequireDelegation: synthesisDelegation,
+			ToolProfile:       ToolProfileFocusedDelegation,
+			Reason:            "explicit sub-agent delegation should retain orchestration tools",
 		})
 	case requiresWebSourceAuthoring:
 		return policyTrue(TurnEnvelopePolicy{

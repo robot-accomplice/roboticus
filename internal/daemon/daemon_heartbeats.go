@@ -3,14 +3,49 @@ package daemon
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/core"
+	"roboticus/internal/mechanic"
 	"roboticus/internal/pipeline"
 	"roboticus/internal/schedule"
 )
+
+// heartbeatStartupDelay lets the system settle after startup before the first
+// distributed heartbeat tick fires.
+const heartbeatStartupDelay = 30 * time.Second
+
+// stableTickContext builds the per-tick context shared by every heartbeat loop:
+// a stable survival tier stamped at the current time.
+func stableTickContext() *schedule.TickContext {
+	return &schedule.TickContext{
+		SurvivalTier: core.SurvivalTierStable,
+		Timestamp:    time.Now(),
+	}
+}
+
+// runHeartbeatLoop applies the common startup-delay → build → log → run shape
+// shared by every heartbeat. The build closure supplies the heartbeat's
+// distinct daemon, intervals, and tick-context factory; logFn emits the
+// heartbeat's distinct start log from the resolved intervals.
+func (d *Daemon) runHeartbeatLoop(
+	ctx context.Context,
+	build func() (*schedule.HeartbeatDaemon, schedule.DomainIntervals, func() *schedule.TickContext),
+	logFn func(intervals schedule.DomainIntervals),
+) {
+	select {
+	case <-ctx.Done():
+		return
+	case <-time.After(heartbeatStartupDelay):
+	}
+
+	daemon, intervals, tickCtxFn := build()
+	logFn(intervals)
+	daemon.RunDistributed(ctx, intervals, tickCtxFn)
+}
 
 func (d *Daemon) consolidationHeartbeatInterval() time.Duration {
 	if secs := d.cfg.Heartbeat.MemoryIntervalSeconds; secs > 0 {
@@ -39,12 +74,7 @@ func (d *Daemon) newTreasuryRefresh() (*schedule.HeartbeatDaemon, schedule.Domai
 	daemon := schedule.NewHeartbeatDaemon(interval, []schedule.HeartbeatTask{task})
 	intervals := schedule.DefaultDomainIntervals()
 	intervals.Financial = interval
-	return daemon, intervals, func() *schedule.TickContext {
-		return &schedule.TickContext{
-			SurvivalTier: core.SurvivalTierStable,
-			Timestamp:    time.Now(),
-		}
-	}
+	return daemon, intervals, stableTickContext
 }
 
 func (d *Daemon) newConsolidationHeartbeat() (*schedule.HeartbeatDaemon, schedule.DomainIntervals, func() *schedule.TickContext) {
@@ -71,12 +101,7 @@ func (d *Daemon) newConsolidationHeartbeat() (*schedule.HeartbeatDaemon, schedul
 	daemon := schedule.NewHeartbeatDaemon(interval, []schedule.HeartbeatTask{task})
 	intervals := schedule.DefaultDomainIntervals()
 	intervals.Memory = interval
-	return daemon, intervals, func() *schedule.TickContext {
-		return &schedule.TickContext{
-			SurvivalTier: core.SurvivalTierStable,
-			Timestamp:    time.Now(),
-		}
-	}
+	return daemon, intervals, stableTickContext
 }
 
 func (d *Daemon) maintenanceHeartbeatEnabled() bool {
@@ -122,54 +147,214 @@ func (d *Daemon) newMaintenanceHeartbeat() (*schedule.HeartbeatDaemon, schedule.
 				report.AgencyAccretionPruned, report.AgencyChurnQuestionsRemoved, report.AgencyDecisionsPruned), nil
 		},
 		HygieneInterval: 24 * time.Hour,
+		// Report-only: surface that the persisted config has invalid values the
+		// mechanic could heal, WITHOUT auto-rewriting (prompt-first). The operator
+		// runs `roboticus mechanic config-repair` to apply the proposal.
+		ConfigRepairsReport: d.reportConfigRepairsAvailable,
+		// Report-only: surface that the agent workspace holds unambiguous
+		// detritus the mechanic could quarantine, WITHOUT moving anything
+		// (prompt-first). The operator runs `roboticus mechanic workspace`.
+		WorkspaceDetritusReport: d.reportWorkspaceDetritusAvailable,
+		// Report-only: surface dead plugins / stale skills the mechanic could
+		// reconcile, WITHOUT acting (prompt-first). The operator runs
+		// `roboticus mechanic plugins-skills`.
+		PluginsSkillsReport: d.reportPluginsSkillsAvailable,
+		// Report-only: surface security posture findings, WITHOUT changing any
+		// security config (the security domain never mutates). The operator runs
+		// `roboticus mechanic security`.
+		SecurityFindingsReport: d.reportSecurityFindingsAvailable,
 	}
 	interval := d.maintenanceHeartbeatInterval()
 	daemon := schedule.NewHeartbeatDaemon(interval, []schedule.HeartbeatTask{task})
 	intervals := schedule.DefaultDomainIntervals()
 	intervals.Memory = interval
-	return daemon, intervals, func() *schedule.TickContext {
-		return &schedule.TickContext{
-			SurvivalTier: core.SurvivalTierStable,
-			Timestamp:    time.Now(),
-		}
-	}
+	return daemon, intervals, stableTickContext
 }
 
 // runConsolidationHeartbeat runs memory curation on a periodic schedule.
 // Matches Rust's heartbeat-triggered MemoryPrune signal.
 func (d *Daemon) runConsolidationHeartbeat(ctx context.Context) {
-	// Initial delay to let the system settle after startup.
-	select {
-	case <-ctx.Done():
-		return
-	case <-time.After(30 * time.Second):
-	}
-
-	daemon, intervals, tickCtxFn := d.newConsolidationHeartbeat()
-	log.Info().Dur("interval", intervals.Memory).Msg("memory curation heartbeat started")
-	daemon.RunDistributed(ctx, intervals, tickCtxFn)
+	d.runHeartbeatLoop(ctx, d.newConsolidationHeartbeat, func(intervals schedule.DomainIntervals) {
+		log.Info().Dur("interval", intervals.Memory).Msg("memory curation heartbeat started")
+	})
 }
 
 func (d *Daemon) runTreasuryRefresh(ctx context.Context) {
-	select {
-	case <-ctx.Done():
-		return
-	case <-time.After(30 * time.Second):
-	}
+	d.runHeartbeatLoop(ctx, d.newTreasuryRefresh, func(intervals schedule.DomainIntervals) {
+		log.Info().Dur("interval", intervals.Financial).Msg("treasury refresh loop started")
+	})
+}
 
-	daemon, intervals, tickCtxFn := d.newTreasuryRefresh()
-	log.Info().Dur("interval", intervals.Financial).Msg("treasury refresh loop started")
-	daemon.RunDistributed(ctx, intervals, tickCtxFn)
+// reportConfigRepairsAvailable runs the single-source config-repair detector
+// against the daemon's effective config path and returns a short summary when
+// the persisted TOML carries invalid values the mechanic could heal. It is
+// REPORT-ONLY: prompt-first (operator decision 2026-06-18) forbids the heartbeat
+// from rewriting the operator's config, so this never writes — it logs a nudge
+// and returns a count/field summary for the maintenance task message. An empty
+// config path (embedded/test boot) or a clean config returns "".
+func (d *Daemon) reportConfigRepairsAvailable(ctx context.Context) string {
+	if strings.TrimSpace(d.configPath) == "" {
+		return ""
+	}
+	// Route through the mechanic shell in PROPOSE mode (Apply=false): the
+	// propose-tier config domain detects without writing, so the heartbeat
+	// surfaces the proposal but never auto-rewrites the operator's config
+	// (prompt-first preserved). The risk-tiered choke point in RunMechanic is
+	// what guarantees this domain is not applied here.
+	rep, err := mechanic.RunMechanic(ctx, mechanic.Deps{ConfigPath: d.configPath}, mechanic.Options{
+		Domains: []string{mechanic.DomainConfig},
+		Apply:   false,
+	})
+	if err != nil {
+		log.Warn().Err(err).Str("path", d.configPath).Msg("config_repair: heartbeat detection failed")
+		return ""
+	}
+	if errs := rep.Errors(); len(errs) > 0 {
+		log.Warn().Err(errs[0]).Str("path", d.configPath).Msg("config_repair: heartbeat detection failed")
+		return ""
+	}
+	var repairs []core.ConfigRepair
+	for _, dom := range rep.Domains {
+		if dom.Domain == mechanic.DomainConfig {
+			if res, ok := dom.Detail.(mechanic.ConfigProposeResult); ok {
+				repairs = res.Repairs
+			}
+		}
+	}
+	if len(repairs) == 0 {
+		return ""
+	}
+	fields := make([]string, 0, len(repairs))
+	for _, r := range repairs {
+		fields = append(fields, r.Field)
+	}
+	log.Warn().
+		Int("count", len(repairs)).
+		Strs("fields", fields).
+		Str("path", d.configPath).
+		Msg("config_repair: invalid persisted config values found; run `roboticus mechanic config-repair` to heal (prompt-first; heartbeat does not auto-rewrite)")
+	return fmt.Sprintf("%d (%s)", len(repairs), strings.Join(fields, ","))
+}
+
+// reportWorkspaceDetritusAvailable runs the propose-only workspace domain against
+// the daemon's effective agent workspace and returns a short count summary when
+// unambiguous mechanical detritus is present. It is REPORT-ONLY: prompt-first
+// forbids the heartbeat from MOVING the operator's files, so this never mutates —
+// it logs a nudge and returns a count for the maintenance task message. The
+// risk-tiered choke point in RunMechanic (Apply=false) is what guarantees the
+// propose-tier workspace domain is not applied here. An empty workspace path
+// (embedded/test boot) or a clean workspace returns "".
+func (d *Daemon) reportWorkspaceDetritusAvailable(ctx context.Context) string {
+	root := strings.TrimSpace(d.cfg.Agent.Workspace)
+	if root == "" {
+		return ""
+	}
+	rep, err := mechanic.RunMechanic(ctx, mechanic.Deps{
+		WorkspaceRoot:      root,
+		WorkspaceVaultRoot: strings.TrimSpace(d.cfg.Obsidian.VaultPath),
+		WorkspaceJudge:     newMechanicWorkspaceJudge(d.llm, d.cfg.Agent.GroundingJudgeModel),
+	}, mechanic.Options{
+		Domains: []string{mechanic.DomainWorkspace},
+		Apply:   false,
+	})
+	if err != nil {
+		log.Warn().Err(err).Str("workspace", root).Msg("workspace_tidy: heartbeat detection failed")
+		return ""
+	}
+	if errs := rep.Errors(); len(errs) > 0 {
+		log.Warn().Err(errs[0]).Str("workspace", root).Msg("workspace_tidy: heartbeat detection failed")
+		return ""
+	}
+	var count int
+	for _, dom := range rep.Domains {
+		if dom.Domain == mechanic.DomainWorkspace {
+			count = len(dom.Proposed)
+		}
+	}
+	if count == 0 {
+		return ""
+	}
+	log.Warn().
+		Int("count", count).
+		Str("workspace", root).
+		Msg("workspace_tidy: unambiguous detritus found; run `roboticus mechanic workspace` to quarantine (prompt-first; heartbeat does not move files)")
+	return fmt.Sprintf("%d", count)
+}
+
+// reportPluginsSkillsAvailable runs the propose-only plugins-skills domain
+// against the daemon's effective config + store and returns a short count summary
+// when dead plugins or stale skills are reconcilable. REPORT-ONLY: prompt-first
+// forbids the heartbeat from quarantining plugins or retiring skills, so this
+// never mutates — it logs a nudge and returns a count for the maintenance task
+// message. The risk-tiered choke point in RunMechanic (Apply=false) guarantees
+// the propose-tier domain is not applied here. Returns "" when nothing is found.
+func (d *Daemon) reportPluginsSkillsAvailable(ctx context.Context) string {
+	if d.store == nil {
+		return ""
+	}
+	rep, err := mechanic.RunMechanic(ctx, mechanic.Deps{Store: d.store, Config: d.cfg}, mechanic.Options{
+		Domains: []string{mechanic.DomainPluginsSkills},
+		Apply:   false,
+	})
+	if err != nil {
+		log.Warn().Err(err).Msg("plugins_skills: heartbeat detection failed")
+		return ""
+	}
+	if errs := rep.Errors(); len(errs) > 0 {
+		log.Warn().Err(errs[0]).Msg("plugins_skills: heartbeat detection failed")
+		return ""
+	}
+	var count int
+	for _, dom := range rep.Domains {
+		if dom.Domain == mechanic.DomainPluginsSkills {
+			count = len(dom.Proposed)
+		}
+	}
+	if count == 0 {
+		return ""
+	}
+	log.Warn().
+		Int("count", count).
+		Msg("plugins_skills: dead plugins or stale skills found; run `roboticus mechanic plugins-skills` to reconcile (prompt-first; heartbeat does not act)")
+	return fmt.Sprintf("%d", count)
+}
+
+// reportSecurityFindingsAvailable runs the security domain against the daemon's
+// effective config and returns a short count summary when posture findings
+// exist. REPORT-ONLY on the heartbeat by the runner's risk-tiered choke point:
+// the security domain is TierProposeOnly, so with Apply=false it writes NOTHING
+// (it can only repair via an operator-confirmed `roboticus mechanic security`).
+// This only surfaces findings the operator must review. Returns "" when none.
+func (d *Daemon) reportSecurityFindingsAvailable(ctx context.Context) string {
+	rep, err := mechanic.RunMechanic(ctx, mechanic.Deps{Config: d.cfg, ConfigPath: d.configPath}, mechanic.Options{
+		Domains: []string{mechanic.DomainSecurity},
+		Apply:   false,
+	})
+	if err != nil {
+		log.Warn().Err(err).Msg("security_audit: heartbeat detection failed")
+		return ""
+	}
+	if errs := rep.Errors(); len(errs) > 0 {
+		log.Warn().Err(errs[0]).Msg("security_audit: heartbeat detection failed")
+		return ""
+	}
+	var count int
+	for _, dom := range rep.Domains {
+		if dom.Domain == mechanic.DomainSecurity {
+			count = len(dom.Proposed)
+		}
+	}
+	if count == 0 {
+		return ""
+	}
+	log.Warn().
+		Int("count", count).
+		Msg("security_audit: posture findings detected; run `roboticus mechanic security` to review (report-only; the mechanic never changes security config)")
+	return fmt.Sprintf("%d", count)
 }
 
 func (d *Daemon) runMaintenanceHeartbeat(ctx context.Context) {
-	select {
-	case <-ctx.Done():
-		return
-	case <-time.After(30 * time.Second):
-	}
-
-	daemon, intervals, tickCtxFn := d.newMaintenanceHeartbeat()
-	log.Info().Dur("interval", intervals.Memory).Msg("maintenance heartbeat started")
-	daemon.RunDistributed(ctx, intervals, tickCtxFn)
+	d.runHeartbeatLoop(ctx, d.newMaintenanceHeartbeat, func(intervals schedule.DomainIntervals) {
+		log.Info().Dur("interval", intervals.Memory).Msg("maintenance heartbeat started")
+	})
 }

@@ -222,6 +222,17 @@ func extractKnowledgeFacts(key, value string) []extractedFact {
 			if left == "" || right == "" {
 				continue
 			}
+			// Require an entity-shaped subject. The generic " uses "/" use "
+			// markers otherwise fire inside coding-exercise prose and chop a
+			// sentence into a meaningless triple (production: subject="I'll"
+			// relation="uses" object="the ghola tool to retrieve..."; subject="To
+			// design a memory-bounded LRU" relation="uses" object="two data
+			// structures" — all 38 stored facts were this debris). A subjectHint
+			// (the semantic-memory key) supplies a real entity even when the left
+			// side is a fragment, so that path is exempt.
+			if left != subjectHint && !subjectIsEntityShaped(left) {
+				continue
+			}
 			signature := strings.ToLower(left + "|" + pattern.relation + "|" + right)
 			if _, ok := seen[signature]; ok {
 				continue
@@ -236,6 +247,15 @@ func extractKnowledgeFacts(key, value string) []extractedFact {
 	}
 
 	return facts
+}
+
+// subjectIsEntityShaped reports whether a candidate subject looks like a graph
+// entity rather than a sentence fragment chopped out of response prose. It
+// delegates to db.EntityShapedSubject so per-document extraction here and the
+// distilled-relation write gate (db.MemoryRepository.StoreKnowledgeFact) enforce
+// one authoritative rule — see extractKnowledgeFacts.
+func subjectIsEntityShaped(subject string) bool {
+	return db.EntityShapedSubject(subject)
 }
 
 func knowledgeFactID(sourceTable, sourceID, subject, relation, object string) string {

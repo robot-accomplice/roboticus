@@ -14,6 +14,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/core"
+	"roboticus/internal/httpx"
 )
 
 type preparedRequest struct {
@@ -24,6 +25,14 @@ type preparedRequest struct {
 // MaxAutoPayUSDC is the safety rail for x402 micropayments. Any single payment
 // request exceeding this amount (in USDC) is rejected without user confirmation.
 const MaxAutoPayUSDC = 1.0
+
+// Per-provider call timeout defaults used when a provider does not specify its
+// own TimeoutSecs. Local providers get a longer budget because on-host models
+// can be substantially slower to first byte than remote APIs.
+const (
+	defaultRemoteCallTimeout = 120 * time.Second
+	defaultLocalCallTimeout  = 300 * time.Second
+)
 
 // PaymentHandler handles x402 micropayment negotiation when an LLM provider
 // returns HTTP 402. Implementations parse the payment requirements from the
@@ -37,7 +46,7 @@ type PaymentHandler interface {
 // format. It implements Completer.
 type Client struct {
 	provider       *Provider
-	httpClient     core.HTTPDoer
+	httpClient     httpx.HTTPDoer
 	defaultTimeout time.Duration
 	apiKey         string
 	paymentHandler PaymentHandler
@@ -91,7 +100,7 @@ func NewClient(p *Provider) (*Client, error) {
 
 // NewClientWithHTTP creates a Client with an injected HTTP implementation.
 // Use this in tests to provide a mock HTTPDoer.
-func NewClientWithHTTP(p *Provider, httpClient core.HTTPDoer) (*Client, error) {
+func NewClientWithHTTP(p *Provider, httpClient httpx.HTTPDoer) (*Client, error) {
 	var apiKey string
 	// Keys from keystore only — no env var lookup.
 	if KeyResolver != nil && !p.IsLocal {
@@ -127,15 +136,15 @@ func (c *Client) Complete(ctx context.Context, req *Request) (*Response, error) 
 
 func defaultProviderTimeout(p *Provider) time.Duration {
 	if p == nil {
-		return 120 * time.Second
+		return defaultRemoteCallTimeout
 	}
 	if p.TimeoutSecs > 0 {
 		return time.Duration(p.TimeoutSecs) * time.Second
 	}
 	if p.IsLocal {
-		return 300 * time.Second
+		return defaultLocalCallTimeout
 	}
-	return 120 * time.Second
+	return defaultRemoteCallTimeout
 }
 
 func (c *Client) prepareRequest(req *Request, stream bool) (*preparedRequest, error) {
@@ -151,12 +160,12 @@ func (c *Client) prepareRequest(req *Request, stream bool) (*preparedRequest, er
 	if meta.Disposition == ToolMessageTransformFailed || meta.Disposition == ToolMessageNoQualifiedTransformer {
 		return nil, core.NewError(core.ErrLLM, fmt.Sprintf("provider message normalization failed: %s", meta.Reason))
 	}
-	switch c.provider.Format {
-	case FormatOpenAIResponses:
+	switch serializerKindForFormat(c.provider.Format) {
+	case serializerOpenAIResponses:
 		body, err = c.marshalOpenAIResponsesWithMessages(req, meta.Messages)
-	case FormatAnthropic:
+	case serializerAnthropic:
 		body, err = c.marshalAnthropicWithMessages(req, meta.Messages)
-	case FormatGoogle:
+	case serializerGoogle:
 		body, err = c.marshalGoogleWithMessages(req, meta.Messages)
 	default:
 		body, err = c.marshalOpenAICompatibleWithMessages(req, meta.Messages)
@@ -228,23 +237,11 @@ func (c *Client) completePrepared(ctx context.Context, prepared *preparedRequest
 	// x402 micropayment: if provider returns 402 and we have a handler, attempt
 	// to pay and retry exactly once.
 	if resp.StatusCode == http.StatusPaymentRequired && c.paymentHandler != nil {
-		paymentHeader, payErr := c.handle402(resp)
+		retryResp, payErr := c.payAndRetry(ctx, resp, prepared.body, requestURL)
 		if payErr != nil {
 			return nil, nil, payErr
 		}
-
-		// Retry the same request with the X-Payment header.
-		retryReq, err := http.NewRequestWithContext(ctx, http.MethodPost, requestURL, bytes.NewReader(prepared.body))
-		if err != nil {
-			return nil, nil, core.WrapError(core.ErrNetwork, "failed to create payment retry request", err)
-		}
-		c.setHeaders(retryReq)
-		retryReq.Header.Set("X-Payment", paymentHeader)
-
-		resp, err = c.httpClient.Do(retryReq)
-		if err != nil {
-			return nil, nil, core.WrapError(core.ErrNetwork, "payment retry request failed", err)
-		}
+		resp = retryResp
 		defer func() { _ = resp.Body.Close() }()
 	}
 
@@ -276,6 +273,31 @@ func (c *Client) handle402(resp *http.Response) (string, error) {
 		return "", core.WrapError(core.ErrWallet, "x402 payment failed", err)
 	}
 	return paymentHeader, nil
+}
+
+// payAndRetry handles an HTTP 402 response by reading the payment requirements,
+// negotiating payment via the configured handler, and re-issuing the same
+// request once with the resulting X-Payment header. It returns the retry
+// response (whose body the caller must close) or an error. Shared by the
+// non-streaming and streaming paths so the 402 retry logic lives in one place.
+func (c *Client) payAndRetry(ctx context.Context, resp *http.Response, body []byte, requestURL string) (*http.Response, error) {
+	paymentHeader, err := c.handle402(resp)
+	if err != nil {
+		return nil, err
+	}
+
+	retryReq, err := http.NewRequestWithContext(ctx, http.MethodPost, requestURL, bytes.NewReader(body))
+	if err != nil {
+		return nil, core.WrapError(core.ErrNetwork, "failed to create payment retry request", err)
+	}
+	c.setHeaders(retryReq)
+	retryReq.Header.Set("X-Payment", paymentHeader)
+
+	retryResp, err := c.httpClient.Do(retryReq)
+	if err != nil {
+		return nil, core.WrapError(core.ErrNetwork, "payment retry request failed", err)
+	}
+	return retryResp, nil
 }
 
 // Stream sends a streaming request and returns channels for chunks and errors.
@@ -320,25 +342,12 @@ func (c *Client) Stream(ctx context.Context, req *Request) (<-chan StreamChunk, 
 		defer func() { _ = resp.Body.Close() }()
 
 		if resp.StatusCode == http.StatusPaymentRequired && c.paymentHandler != nil {
-			paymentHeader, payErr := c.handle402(resp)
+			retryResp, payErr := c.payAndRetry(callCtx, resp, prepared.body, requestURL)
 			if payErr != nil {
 				errs <- payErr
 				return
 			}
-
-			retryReq, retryErr := http.NewRequestWithContext(callCtx, http.MethodPost, requestURL, bytes.NewReader(prepared.body))
-			if retryErr != nil {
-				errs <- core.WrapError(core.ErrNetwork, "failed to create payment retry request", retryErr)
-				return
-			}
-			c.setHeaders(retryReq)
-			retryReq.Header.Set("X-Payment", paymentHeader)
-
-			resp, err = c.httpClient.Do(retryReq)
-			if err != nil {
-				errs <- core.WrapError(core.ErrNetwork, "payment retry stream failed", err)
-				return
-			}
+			resp = retryResp
 			defer func() { _ = resp.Body.Close() }()
 		}
 

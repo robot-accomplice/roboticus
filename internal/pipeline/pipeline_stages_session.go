@@ -75,7 +75,7 @@ func precomputeGuardScores(ctx *GuardContext, content string) {
 	}
 	ctx.SemanticScores["identity_claim"] = identityScore
 
-	// Embedding-backed semantic category scores (NARRATED_DELEGATION,
+	// Embedding-backed semantic category scores (CAPABILITY_DENIAL,
 	// TASK_DEFERRAL, FALSE_COMPLETION, CAPABILITY_DENIAL, FINANCIAL_ACTION_CLAIM).
 	// Centroids are cached on the classifier; only the response is embedded here.
 	if ctx.semanticScorer != nil {

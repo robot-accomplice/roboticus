@@ -3,6 +3,7 @@ package llm
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -68,15 +69,28 @@ func TestMarshalOllama_UsesOllamaToolMessageContract(t *testing.T) {
 	assistant := msgs[1].(map[string]any)
 	toolCalls := assistant["tool_calls"].([]any)
 	function := toolCalls[0].(map[string]any)["function"].(map[string]any)
-	if _, ok := function["arguments"].(map[string]any); !ok {
-		t.Fatalf("ollama tool call arguments = %T, want object", function["arguments"])
+	// FormatOllama is sent to the OpenAI-compatible /v1/chat/completions
+	// endpoint (client_url.go), which requires function.arguments as a JSON
+	// STRING; an object here is rejected with HTTP 400.
+	args, ok := function["arguments"].(string)
+	if !ok {
+		t.Fatalf("ollama tool call arguments = %T, want string", function["arguments"])
+	}
+	if !strings.Contains(args, `"query"`) || !strings.Contains(args, "hello") {
+		t.Fatalf("ollama tool call arguments string = %q, want serialized object payload", args)
 	}
 	toolMsg := msgs[2].(map[string]any)
-	if toolMsg["tool_name"] != "search" {
-		t.Fatalf("tool_name = %v, want search", toolMsg["tool_name"])
+	// FormatOllama targets the OpenAI-compatible /v1/chat/completions endpoint
+	// (client_url.go), whose tool-result shape is tool_call_id + name, NOT the
+	// ollama-native tool_name field.
+	if toolMsg["tool_call_id"] != "call_1" {
+		t.Fatalf("tool_call_id = %v, want call_1", toolMsg["tool_call_id"])
 	}
-	if _, exists := toolMsg["tool_call_id"]; exists {
-		t.Fatalf("tool_call_id should not be present for ollama tool messages: %v", toolMsg["tool_call_id"])
+	if toolMsg["name"] != "search" {
+		t.Fatalf("name = %v, want search", toolMsg["name"])
+	}
+	if _, exists := toolMsg["tool_name"]; exists {
+		t.Fatalf("native tool_name must not be present for the OpenAI-compatible endpoint: %v", toolMsg)
 	}
 }
 
@@ -178,5 +192,185 @@ func TestMarshalGoogle_FunctionDeclarations(t *testing.T) {
 	}
 	if decl["parameters"] == nil {
 		t.Error("parameters should be present")
+	}
+}
+
+// marshalledArgumentsType returns the JSON kind of
+// messages[assistantIdx].tool_calls[0].function.arguments in a marshalled
+// request body: "string" if the field serialized as a JSON string (the shape
+// the OpenAI-compatible /v1/chat/completions endpoint requires), or "object"
+// if it serialized as a nested JSON object (native ollama /api/chat shape,
+// rejected with HTTP 400 by the OpenAI-compatible endpoint that FormatOllama
+// actually targets — see client_url.go).
+func marshalledArgumentsType(t *testing.T, body []byte, assistantIdx int) string {
+	t.Helper()
+	var decoded struct {
+		Messages []json.RawMessage `json:"messages"`
+	}
+	if err := json.Unmarshal(body, &decoded); err != nil {
+		t.Fatalf("unmarshal body: %v", err)
+	}
+	if assistantIdx >= len(decoded.Messages) {
+		t.Fatalf("assistant index %d out of range (%d messages)", assistantIdx, len(decoded.Messages))
+	}
+	var msg struct {
+		ToolCalls []struct {
+			Function struct {
+				Arguments json.RawMessage `json:"arguments"`
+			} `json:"function"`
+		} `json:"tool_calls"`
+	}
+	if err := json.Unmarshal(decoded.Messages[assistantIdx], &msg); err != nil {
+		t.Fatalf("unmarshal assistant message: %v", err)
+	}
+	if len(msg.ToolCalls) == 0 {
+		t.Fatalf("assistant message had no tool_calls: %s", decoded.Messages[assistantIdx])
+	}
+	raw := strings.TrimSpace(string(msg.ToolCalls[0].Function.Arguments))
+	switch {
+	case strings.HasPrefix(raw, `"`):
+		return "string"
+	case strings.HasPrefix(raw, "{"):
+		return "object"
+	default:
+		t.Fatalf("unexpected arguments JSON: %s", raw)
+		return ""
+	}
+}
+
+// RED-first (bug 1): an Ollama request whose history replays a prior assistant
+// tool_call must serialize function.arguments as a JSON STRING, because
+// FormatOllama is sent to the OpenAI-compatible endpoint (client_url.go), whose
+// schema rejects object arguments with HTTP 400. Before the fix this is an
+// object => RED.
+func TestMarshalOllama_ReplayedToolCallArgumentsAreString(t *testing.T) {
+	c := &Client{provider: &Provider{Format: FormatOllama}}
+	req := &Request{
+		Model: "phi4",
+		Tools: []ToolDef{{Type: "function", Function: ToolFuncDef{Name: "search"}}},
+		Messages: []Message{
+			{Role: "user", Content: "Search the vault."},
+			{Role: "assistant", ToolCalls: []ToolCall{{
+				ID:   "call_1",
+				Type: "function",
+				Function: ToolCallFunc{
+					Name:      "search",
+					Arguments: `{"q":"x"}`,
+				},
+			}}},
+			{Role: "tool", ToolCallID: "call_1", Name: "search", Content: "found"},
+		},
+	}
+	meta := c.normalizeProviderMessages(req)
+	if meta.Disposition == ToolMessageTransformFailed || meta.Disposition == ToolMessageNoQualifiedTransformer {
+		t.Fatalf("normalization failed: %s", meta.Reason)
+	}
+	body, err := c.marshalOpenAICompatibleWithMessages(req, meta.Messages)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if got := marshalledArgumentsType(t, body, 1); got != "string" {
+		t.Fatalf("ollama replayed tool_call arguments serialized as %q, want \"string\" (object args are rejected with HTTP 400 by the /v1/chat/completions endpoint)", got)
+	}
+}
+
+// RED-first (bug 2, round-trip): an inbound ollama response carries object
+// arguments, which ToolCallFunc.UnmarshalJSON stores as a string; re-sending
+// that history outbound must produce string arguments (no object regression).
+func TestMarshalOllama_RoundTripObjectArgumentsReSerializeAsString(t *testing.T) {
+	var fn ToolCallFunc
+	if err := json.Unmarshal([]byte(`{"name":"search","arguments":{"q":"x"}}`), &fn); err != nil {
+		t.Fatalf("unmarshal inbound ollama tool call: %v", err)
+	}
+	if !strings.Contains(fn.Arguments, `"q"`) {
+		t.Fatalf("inbound object arguments not captured as string: %q", fn.Arguments)
+	}
+	c := &Client{provider: &Provider{Format: FormatOllama}}
+	req := &Request{
+		Model: "phi4",
+		Tools: []ToolDef{{Type: "function", Function: ToolFuncDef{Name: "search"}}},
+		Messages: []Message{
+			{Role: "user", Content: "Search the vault."},
+			{Role: "assistant", ToolCalls: []ToolCall{{
+				ID:       "call_1",
+				Type:     "function",
+				Function: fn,
+			}}},
+			{Role: "tool", ToolCallID: "call_1", Name: "search", Content: "found"},
+		},
+	}
+	meta := c.normalizeProviderMessages(req)
+	body, err := c.marshalOpenAICompatibleWithMessages(req, meta.Messages)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if got := marshalledArgumentsType(t, body, 1); got != "string" {
+		t.Fatalf("round-trip ollama arguments serialized as %q, want \"string\"", got)
+	}
+}
+
+// Preserve (no regression): FormatOpenAI still serializes string arguments.
+func TestMarshalOpenAI_ReplayedToolCallArgumentsAreString(t *testing.T) {
+	c := &Client{provider: &Provider{Format: FormatOpenAI}}
+	req := &Request{
+		Model: "gpt-x",
+		Tools: []ToolDef{{Type: "function", Function: ToolFuncDef{Name: "search"}}},
+		Messages: []Message{
+			{Role: "user", Content: "Search the vault."},
+			{Role: "assistant", ToolCalls: []ToolCall{{
+				ID:   "call_1",
+				Type: "function",
+				Function: ToolCallFunc{
+					Name:      "search",
+					Arguments: `{"q":"x"}`,
+				},
+			}}},
+			{Role: "tool", ToolCallID: "call_1", Name: "search", Content: "found"},
+		},
+	}
+	meta := c.normalizeProviderMessages(req)
+	body, err := c.marshalOpenAICompatibleWithMessages(req, meta.Messages)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	if got := marshalledArgumentsType(t, body, 1); got != "string" {
+		t.Fatalf("openai arguments serialized as %q, want \"string\"", got)
+	}
+}
+
+// B2: the tool-RESULT message uses the OpenAI-compatible shape (role "tool",
+// tool_call_id + name, no native tool_name) because FormatOllama is sent to the
+// /v1/chat/completions endpoint. The ollama normalizer is retained (not
+// collapsed) because the assistant tool_calls path still genuinely diverges:
+// ollamaToolCalls validates+compacts arguments to a string and adds
+// function.index, which openAICompatibleToolCalls does not.
+func TestMarshalOllama_ToolResultShapeIsOpenAICompat(t *testing.T) {
+	result := NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
+		Format: FormatOllama,
+		Messages: []Message{
+			{Role: "user", Content: "Search the vault."},
+			{Role: "assistant", ToolCalls: []ToolCall{{
+				ID:   "call_1",
+				Type: "function",
+				Function: ToolCallFunc{
+					Name:      "search",
+					Arguments: `{"q":"x"}`,
+				},
+			}}},
+			{Role: "tool", ToolCallID: "call_1", Name: "search", Content: "found"},
+		},
+	})
+	tool := result.Messages[2]
+	if tool["role"] != "tool" {
+		t.Fatalf("ollama tool result role = %v, want tool", tool["role"])
+	}
+	if tool["tool_call_id"] != "call_1" {
+		t.Fatalf("ollama tool result tool_call_id = %v, want call_1", tool["tool_call_id"])
+	}
+	if tool["name"] != "search" {
+		t.Fatalf("ollama tool result name = %v, want search", tool["name"])
+	}
+	if _, exists := tool["tool_name"]; exists {
+		t.Fatalf("ollama tool result must not carry native tool_name: %v", tool)
 	}
 }

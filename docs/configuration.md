@@ -371,7 +371,28 @@ external setup requires no action — the notice does not repeat until the next 
 
 ---
 
+## `[sandbox]` — Process Sandbox
+
+Opt-in OS-level confinement of the agent's supervised subprocess. Off by default.
+On Linux (kernel >= 5.13) `enabled = true` applies a Landlock ruleset that
+restricts filesystem writes to the allowed paths; on other platforms it degrades
+safely to a no-op with a warning. `CGO_ENABLED=0` is preserved.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `enabled` | bool | `false` | Turn on OS sandbox enforcement. Opt-in. |
+| `allowed_paths` | list | `[]` | Filesystem write allowlist for the confined process. |
+| `workspace_dir` | string | `""` | Workspace root added to the write allowlist. |
+| `max_memory_bytes` | int | `0` | Memory cap for the confined process (`0` = unlimited). |
+
+---
+
 ## `[treasury]` — Financial Policy
+
+Gates the agent's autonomous pay-per-use (x402 / HTTP 402) payments. Dormant
+until a wallet, RPC endpoint, and passphrase are configured; see Autonomous
+Payments in the Agency-And-Autonomy guide. Every payment must pass all of the
+limits below or it is rejected before signing.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|

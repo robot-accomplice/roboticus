@@ -53,10 +53,10 @@ func (m *mockMemoryRetriever) Retrieve(ctx context.Context, sessionID, query str
 
 // mockSkillMatcher is a test double for pipeline.SkillMatcher.
 type mockSkillMatcher struct {
-	TryMatchFunc func(ctx context.Context, session *session.Session, content string) *pipeline.Outcome
+	TryMatchFunc func(ctx context.Context, session *session.Session, content string) *pipeline.SkillDispatch
 }
 
-func (m *mockSkillMatcher) TryMatch(ctx context.Context, session *session.Session, content string) *pipeline.Outcome {
+func (m *mockSkillMatcher) TryMatch(ctx context.Context, session *session.Session, content string) *pipeline.SkillDispatch {
 	if m.TryMatchFunc != nil {
 		return m.TryMatchFunc(ctx, session, content)
 	}

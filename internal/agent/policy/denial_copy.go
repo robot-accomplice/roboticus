@@ -63,7 +63,7 @@ func denialRemediation(toolName string, decision DecisionResult, auth core.Autho
 	case "authority":
 		return authorityDenialRemediation(toolName, decision.Reason, auth, claim)
 	case "command_safety":
-		return "This tool is classified as forbidden for callers below creator authority. If that is intentional, use an operator or API-key session with creator-level trust, or remove the tool from the exposed roster for this channel."
+		return "This tool is classified as forbidden for callers below operator authority. If that is intentional, use an operator or API-key session with operator-level trust, or remove the tool from the exposed roster for this channel."
 	case "path_protection":
 		return "Arguments touched a protected path pattern, traversal, or an absolute path outside the configured allowlist (when workspace-only mode is on). Operators can adjust `security.allowed_paths` / `security.filesystem` in roboticus.toml, or change the tool arguments to stay within allowed paths."
 	case "rate_limit":
@@ -96,7 +96,7 @@ func authorityDenialRemediation(toolName, reason string, auth core.AuthorityLeve
 	case strings.Contains(reason, "dangerous tools require"):
 		para = append(para, "Dangerous tools need at least self-generated authority (e.g. scheduled or system-originated tasks) or higher. Channel guests cannot invoke them; use a trusted operator path or API session configured for that tier.")
 	case strings.Contains(reason, "forbidden tools require"):
-		para = append(para, "Forbidden tools are limited to creator-level sessions. Use an operator-facing or API-key session with creator authority, or stop exposing this tool to lower-trust callers.")
+		para = append(para, "Forbidden tools are limited to operator-level sessions. Use an operator-facing or API-key session with operator authority, or stop exposing this tool to lower-trust callers.")
 	default:
 		para = append(para, "Compare the session trust tier to the tool's risk class in the Roboticus docs or tool registry.")
 	}

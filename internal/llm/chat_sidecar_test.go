@@ -1,0 +1,238 @@
+package llm
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"roboticus/internal/core"
+)
+
+// validChatGGUF is a fully-specified spec used to drive the "configured" path.
+// The values are placeholders — EffectiveChatHost only checks that the spec is
+// fully populated (it never downloads in these tests).
+var validChatGGUF = core.GGUFSpecConfig{
+	Repo:     "example/some-chat-gguf",
+	Revision: "0123456789abcdef0123456789abcdef01234567",
+	File:     "some-chat.Q4_K_M.gguf",
+	SHA256:   "deadbeef",
+	Size:     123,
+}
+
+// TestEffectiveChatHost_DisabledUntilEnabled pins the degrade-not-regress
+// invariant: the host stays OFF unless Enable is set, regardless of the bundled
+// default or a config GGUF. This is what guarantees existing installs (Enable
+// defaults false) see no behavior change after the bundled default was populated.
+func TestEffectiveChatHost_DisabledUntilEnabled(t *testing.T) {
+	tests := []struct {
+		name string
+		cfg  *core.Config
+	}{
+		{name: "nil config -> disabled", cfg: nil},
+		{name: "zero config (fresh install, Enable defaults false) -> disabled", cfg: &core.Config{}},
+		{
+			name: "GGUF configured but flag off -> disabled",
+			cfg: &core.Config{Models: core.ModelsConfig{
+				LocalChatHost: core.LocalChatHostConfig{Enable: false, GGUF: validChatGGUF},
+			}},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			spec, enabled := EffectiveChatHost(tc.cfg)
+			if enabled {
+				t.Fatalf("Enable is off; host must be disabled, got enabled with spec %+v", spec)
+			}
+			if spec.IsConfigured() {
+				t.Fatalf("disabled host returned a configured spec: %+v", spec)
+			}
+		})
+	}
+}
+
+// TestBundledChatGGUF_IsWellFormedPin guards the shipped default: it must be a
+// fully-specified, real pin (commit-SHA revision + 64-hex content SHA256 + a
+// positive size), not a placeholder. A malformed or accidentally-cleared default
+// would silently turn the "install suggests a working local model" path into a
+// dead route, so this is a hard invariant.
+func TestBundledChatGGUF_IsWellFormedPin(t *testing.T) {
+	s := BundledChatGGUF
+	if !s.IsConfigured() {
+		t.Fatalf("BundledChatGGUF must ship as a configured pin, got %+v", s)
+	}
+	if len(s.Revision) != 40 || !isLowerHex(s.Revision) {
+		t.Errorf("Revision must be a 40-char lowercase-hex commit SHA, got %q", s.Revision)
+	}
+	if len(s.SHA256) != 64 || !isLowerHex(s.SHA256) {
+		t.Errorf("SHA256 must be a 64-char lowercase-hex content hash, got %q", s.SHA256)
+	}
+	if s.Size <= 0 {
+		t.Errorf("Size must be positive (pre-hash sanity check), got %d", s.Size)
+	}
+}
+
+func isLowerHex(s string) bool {
+	for _, r := range s {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') {
+			return false
+		}
+	}
+	return s != ""
+}
+
+// TestEffectiveChatHost_BundledDefaultActivatesOnEnable verifies that with the
+// flag on and no config-supplied GGUF, the shipped BundledChatGGUF default is what
+// activates the host — so accepting the install suggestion (which only sets
+// Enable=true) yields a working local route without any further config.
+func TestEffectiveChatHost_BundledDefaultActivatesOnEnable(t *testing.T) {
+	cfg := &core.Config{Models: core.ModelsConfig{
+		LocalChatHost: core.LocalChatHostConfig{Enable: true},
+	}}
+	spec, enabled := EffectiveChatHost(cfg)
+	if !enabled {
+		t.Fatal("flag on + no config GGUF must enable via the bundled default")
+	}
+	if spec.Repo != BundledChatGGUF.Repo || spec.SHA256 != BundledChatGGUF.SHA256 {
+		t.Fatalf("expected the bundled default spec, got %+v", spec)
+	}
+}
+
+// TestEffectiveChatHost_HonestDegradeWhenNoModel covers the documented
+// "no chat model configured -> host disabled" path: if a build ever ships without
+// a bundled default AND the operator supplies no (or only a partial) config GGUF,
+// the host degrades to disabled rather than advertising a route it cannot serve.
+func TestEffectiveChatHost_HonestDegradeWhenNoModel(t *testing.T) {
+	orig := BundledChatGGUF
+	t.Cleanup(func() { BundledChatGGUF = orig })
+	BundledChatGGUF = GGUFSpec{} // simulate a build with no packaged default
+
+	cases := map[string]core.LocalChatHostConfig{
+		"flag on, no GGUF":      {Enable: true},
+		"flag on, partial GGUF": {Enable: true, GGUF: core.GGUFSpecConfig{Repo: "r", Revision: "v", File: "f"}},
+	}
+	for name, host := range cases {
+		t.Run(name, func(t *testing.T) {
+			cfg := &core.Config{Models: core.ModelsConfig{LocalChatHost: host}}
+			if _, enabled := EffectiveChatHost(cfg); enabled {
+				t.Fatal("with no usable model, host must degrade to disabled")
+			}
+		})
+	}
+}
+
+func TestEffectiveChatHost_ConfigSpecOverridesBundledDefault(t *testing.T) {
+	orig := BundledChatGGUF
+	t.Cleanup(func() { BundledChatGGUF = orig })
+	BundledChatGGUF = GGUFSpec{Repo: "pkg/default", Revision: "r", File: "f", SHA256: "s", Size: 1}
+
+	cfg := &core.Config{Models: core.ModelsConfig{
+		LocalChatHost: core.LocalChatHostConfig{Enable: true, GGUF: validChatGGUF},
+	}}
+	spec, enabled := EffectiveChatHost(cfg)
+	if !enabled {
+		t.Fatal("host should be enabled")
+	}
+	if spec.Repo != validChatGGUF.Repo {
+		t.Fatalf("config spec should win over the bundled default; got %+v", spec)
+	}
+}
+
+func TestSidecarChatProvider_ShapeAndRoutingSpec(t *testing.T) {
+	p := SidecarChatProvider(DefaultChatSidecarPort)
+	if p.Name != SidecarChatProviderName {
+		t.Errorf("name = %q", p.Name)
+	}
+	if !p.IsLocal {
+		t.Error("chat host must be a LOCAL provider")
+	}
+	if p.Format != FormatOpenAI {
+		t.Errorf("format = %q, want openai", p.Format)
+	}
+	if p.ChatPath != sidecarChatCompletionsPath {
+		t.Errorf("chat path = %q, want %q", p.ChatPath, sidecarChatCompletionsPath)
+	}
+	if p.URL != SidecarBaseURL(DefaultChatSidecarPort) {
+		t.Errorf("url = %q", p.URL)
+	}
+	// The embedder and chat sidecars must not collide on a port.
+	if DefaultChatSidecarPort == DefaultSidecarPort {
+		t.Fatal("chat sidecar port must differ from the embedder sidecar port")
+	}
+	if got, want := SidecarChatRoutingSpec(), SidecarChatProviderName+"/"+SidecarChatModelName; got != want {
+		t.Errorf("routing spec = %q, want %q", got, want)
+	}
+}
+
+// chatProbeServer stands in for llama-server's OpenAI-compatible chat endpoint,
+// returning the supplied content in a minimal OpenAI envelope.
+func chatProbeServer(t *testing.T, content string) *Client {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != sidecarChatCompletionsPath {
+			http.Error(w, "unexpected path "+r.URL.Path, http.StatusNotFound)
+			return
+		}
+		resp := map[string]any{
+			"id":    "probe",
+			"model": SidecarChatModelName,
+			"choices": []map[string]any{{
+				"message":       map[string]any{"role": "assistant", "content": content},
+				"finish_reason": "stop",
+			}},
+			"usage": map[string]any{"prompt_tokens": 5, "completion_tokens": 1},
+		}
+		_ = json.NewEncoder(w).Encode(resp)
+	}))
+	t.Cleanup(srv.Close)
+	c, err := NewClient(&Provider{
+		Name:     SidecarChatProviderName,
+		URL:      srv.URL,
+		Format:   FormatOpenAI,
+		ChatPath: sidecarChatCompletionsPath,
+		IsLocal:  true,
+	})
+	if err != nil {
+		t.Fatalf("new client: %v", err)
+	}
+	return c
+}
+
+func TestValidateSidecarGeneration_PassesWhenModelGenerates(t *testing.T) {
+	c := chatProbeServer(t, "roboticus")
+	if err := ValidateSidecarGeneration(context.Background(), c); err != nil {
+		t.Fatalf("expected pass, got %v", err)
+	}
+}
+
+func TestValidateSidecarGeneration_PassesCaseInsensitively(t *testing.T) {
+	c := chatProbeServer(t, "Roboticus.")
+	if err := ValidateSidecarGeneration(context.Background(), c); err != nil {
+		t.Fatalf("expected pass, got %v", err)
+	}
+}
+
+func TestValidateSidecarGeneration_FailsOnEmptyContent(t *testing.T) {
+	c := chatProbeServer(t, "")
+	if err := ValidateSidecarGeneration(context.Background(), c); err == nil {
+		t.Fatal("expected failure on empty generation (process up but not generating)")
+	}
+}
+
+func TestValidateSidecarGeneration_FailsOnOffPromptOutput(t *testing.T) {
+	c := chatProbeServer(t, "I am a teapot")
+	if err := ValidateSidecarGeneration(context.Background(), c); err == nil {
+		t.Fatal("expected failure when output lacks the requested token")
+	}
+}
+
+func TestValidateSidecarGeneration_FailsOnTransportError(t *testing.T) {
+	c, err := NewClient(SidecarChatProvider(DefaultChatSidecarPort)) // nothing listening
+	if err != nil {
+		t.Fatalf("new client: %v", err)
+	}
+	if err := ValidateSidecarGeneration(context.Background(), c); err == nil {
+		t.Fatal("expected failure when the sidecar is not reachable")
+	}
+}

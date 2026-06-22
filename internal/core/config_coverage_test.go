@@ -63,7 +63,7 @@ func TestWrapError_Basic(t *testing.T) {
 }
 
 func TestAuthorityLevel_Strings(t *testing.T) {
-	levels := []AuthorityLevel{AuthorityCreator, AuthorityExternal}
+	levels := []AuthorityLevel{AuthorityOperator, AuthorityExternal}
 	for _, level := range levels {
 		if level.String() == "" {
 			t.Errorf("level %d has empty string", level)

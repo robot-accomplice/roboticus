@@ -14,18 +14,10 @@ import (
 
 var ErrNotFound = errors.New("turn not found")
 
-type AnalysisResult struct {
-	TurnID          string           `json:"turn_id"`
-	Status          string           `json:"status"`
-	HeuristicTips   []pipeline.Tip   `json:"heuristic_tips"`
-	Analysis        string           `json:"analysis"`
-	Summary         string           `json:"summary"`
-	Recommendations []map[string]any `json:"recommendations"`
-	AnalysisModel   string           `json:"analysis_model"`
-	TokensIn        int64            `json:"tokens_in"`
-	TokensOut       int64            `json:"tokens_out"`
-	Cost            float64          `json:"cost"`
-}
+// AnalysisResult is produced by the pipeline turn-analysis core; aliased here so
+// existing callers keep using turnstate.AnalysisResult. The persistence package
+// reads the recorded turn and delegates the inference to pipeline.
+type AnalysisResult = pipeline.AnalysisResult
 
 func Detail(ctx context.Context, store *db.Store, turnID string) (map[string]any, error) {
 	if store == nil {
@@ -204,45 +196,15 @@ func Analyze(ctx context.Context, store *db.Store, llmSvc *llm.Service, turnID s
 		Cached:             cached == 1,
 	}
 
-	analyzer := pipeline.NewContextAnalyzer()
-	tips := analyzer.AnalyzeTurn(td)
-	analysisText := pipeline.BuildHeuristicSummary(tips)
-	var analysisModel string
-	var analysisTokIn, analysisTokOut int64
-	var analysisCost float64
-
-	// APPROVED OFF-PIPELINE LLM CALLER: post-hoc turn analysis is a read-only
-	// dashboard diagnostic over an already-recorded turn — it summarizes what
-	// happened, never feeds agent behavior, and has no guard-chain requirements.
-	// A heuristic summary is always produced; the direct llm.Complete merely
-	// upgrades it to prose when a model is available. See the off-pipeline LLM
-	// caller registry in ARCHITECTURE.md.
+	// Inference orchestration lives in the pipeline layer; the persistence
+	// package only reads the recorded turn state and delegates. A typed-nil
+	// *llm.Service must be passed as a true nil interface so the heuristic-only
+	// path is taken when no model is available.
+	var completer pipeline.TurnAnalysisLLM
 	if llmSvc != nil {
-		resp, err := llmSvc.Complete(ctx, &llm.Request{
-			Messages:  []llm.Message{{Role: "user", Content: pipeline.BuildTurnAnalysisPrompt(td, tips)}},
-			MaxTokens: 1200,
-		})
-		if err == nil {
-			analysisText = resp.Content
-			analysisModel = resp.Model
-			analysisTokIn = int64(resp.Usage.InputTokens)
-			analysisTokOut = int64(resp.Usage.OutputTokens)
-			_ = analysisCost
-		}
+		completer = llmSvc
 	}
-
-	return AnalysisResult{
-		TurnID:          turnID,
-		Status:          "complete",
-		HeuristicTips:   tips,
-		Analysis:        analysisText,
-		Summary:         analysisText,
-		Recommendations: RecommendationsFromTips(tips),
-		AnalysisModel:   analysisModel,
-		TokensIn:        analysisTokIn,
-		TokensOut:       analysisTokOut,
-		Cost:            analysisCost,
-	}, nil
+	return pipeline.AnalyzeRecordedTurn(ctx, td, completer), nil
 }
 
 func readTools(ctx context.Context, rq *db.RouteQueries, turnID string) []map[string]any {
@@ -347,24 +309,4 @@ func derefInt64(v *int64) int64 {
 		return 0
 	}
 	return *v
-}
-
-func RecommendationsFromTips(tips []pipeline.Tip) []map[string]any {
-	recommendations := make([]map[string]any, 0, len(tips))
-	for _, tip := range tips {
-		action := strings.TrimSpace(tip.Suggestion)
-		if action == "" {
-			action = strings.TrimSpace(tip.Message)
-		}
-		if action == "" {
-			continue
-		}
-		recommendations = append(recommendations, map[string]any{
-			"rule_name": tip.RuleName,
-			"severity":  tip.Severity,
-			"message":   tip.Message,
-			"action":    action,
-		})
-	}
-	return recommendations
 }

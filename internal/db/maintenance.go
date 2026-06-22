@@ -177,6 +177,15 @@ func (s *Store) DatabaseIntegrityReport(ctx context.Context) (DatabaseIntegrityR
 }
 
 func (s *Store) quickCheckConsistentSnapshot(ctx context.Context) ([]string, error) {
+	return s.consistentSnapshotCheck(ctx, `PRAGMA quick_check`)
+}
+
+// consistentSnapshotCheck creates a VACUUM INTO snapshot (a consistent
+// point-in-time copy unaffected by concurrent writers) and runs the given
+// integrity pragma against it. This is how a transient live FTS/WAL read race on
+// the primary connection (e.g. a `mechanic repair` run sharing the DB with a live
+// daemon) is disambiguated from real corruption.
+func (s *Store) consistentSnapshotCheck(ctx context.Context, pragma string) ([]string, error) {
 	if s.dbPath == "" || s.dbPath == ":memory:" || s.dbPath == "file::memory:" {
 		return nil, fmt.Errorf("consistent snapshot unavailable for in-memory database")
 	}
@@ -193,7 +202,7 @@ func (s *Store) quickCheckConsistentSnapshot(ctx context.Context) ([]string, err
 	if _, err := s.readDB.ExecContext(ctx, `VACUUM INTO `+sqliteStringLiteral(snapshotPath)); err != nil {
 		return nil, fmt.Errorf("create integrity snapshot: %w", err)
 	}
-	return quickCheckDatabaseFile(ctx, snapshotPath)
+	return pragmaCheckDatabaseFile(ctx, snapshotPath, pragma)
 }
 
 func (s *Store) CreateVerifiedDatabaseBackup(
@@ -268,12 +277,19 @@ func (s *Store) CreateVerifiedBackup(ctx context.Context, opts DatabaseBackupOpt
 }
 
 func quickCheckDatabaseFile(ctx context.Context, path string) ([]string, error) {
+	return pragmaCheckDatabaseFile(ctx, path, `PRAGMA quick_check`)
+}
+
+// pragmaCheckDatabaseFile opens a standalone DB file read-only and returns the
+// rows of an integrity pragma (quick_check or the deep integrity_check). Used to
+// re-verify a consistent VACUUM INTO snapshot.
+func pragmaCheckDatabaseFile(ctx context.Context, path, pragma string) ([]string, error) {
 	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro")
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = db.Close() }()
-	rows, err := db.QueryContext(ctx, `PRAGMA quick_check`)
+	rows, err := db.QueryContext(ctx, pragma)
 	if err != nil {
 		return nil, err
 	}
@@ -290,13 +306,51 @@ func quickCheckDatabaseFile(ctx context.Context, path string) ([]string, error) 
 		return nil, err
 	}
 	if len(lines) == 0 {
-		return nil, fmt.Errorf("quick_check returned no rows")
+		return nil, fmt.Errorf("%s returned no rows", pragma)
 	}
 	return lines, nil
 }
 
 func quickCheckOK(lines []string) bool {
 	return len(lines) == 1 && strings.EqualFold(strings.TrimSpace(lines[0]), "ok")
+}
+
+// DeepIntegrityReport is the result of the post-repair deep integrity recheck.
+type DeepIntegrityReport struct {
+	Healthy   bool     // true when the (disambiguated) integrity_check is clean
+	Lines     []string // full integrity_check output (all rows, not just the first)
+	Transient bool     // live check failed but a consistent snapshot was clean (a live FTS/WAL race, not corruption)
+}
+
+// DeepIntegrityRecheck runs the full PRAGMA integrity_check (which, unlike
+// quick_check, verifies fts5 index checksums) and disambiguates a transient live
+// FTS/WAL read race from real corruption: if the live check fails but a
+// consistent VACUUM INTO snapshot is clean, the live failure is a concurrent-read
+// artifact (e.g. a mechanic run sharing the DB with a live daemon), not damage.
+// This is the deep analogue of DatabaseIntegrityReport's snapshot disambiguation,
+// and it reads every result row so multi-line corruption is not truncated.
+func (s *Store) DeepIntegrityRecheck(ctx context.Context) (DeepIntegrityReport, error) {
+	live, err := s.integrityPragmaLines(ctx, `PRAGMA integrity_check`)
+	if err != nil {
+		return DeepIntegrityReport{}, err
+	}
+	if quickCheckOK(live) {
+		return DeepIntegrityReport{Healthy: true, Lines: live}, nil
+	}
+	snap, snapErr := s.consistentSnapshotCheck(ctx, `PRAGMA integrity_check`)
+	if snapErr == nil && quickCheckOK(snap) {
+		log.Warn().
+			Strs("live_integrity_check", live).
+			Msg("database live integrity_check failed but consistent snapshot verified; treating as transient live FTS/WAL read race")
+		return DeepIntegrityReport{Healthy: true, Lines: snap, Transient: true}, nil
+	}
+	if snapErr != nil {
+		log.Debug().
+			Err(snapErr).
+			Strs("live_integrity_check", live).
+			Msg("database snapshot integrity confirmation failed; preserving live integrity_check result")
+	}
+	return DeepIntegrityReport{Healthy: false, Lines: live}, nil
 }
 
 func sqliteStringLiteral(value string) string {

@@ -64,15 +64,16 @@ func resolveChannelToken(envName, keystoreName string, ks *core.Keystore) string
 	return ""
 }
 
-// runSignalPoller polls the Signal adapter for inbound messages in a loop.
-func (d *Daemon) runSignalPoller(ctx context.Context) {
-	log.Info().Msg("signal poller started")
-	ticker := time.NewTicker(1 * time.Second)
+// runChannelPoller polls the named adapter for inbound messages in a loop,
+// submitting each received message to the background worker as an inbound job.
+func (d *Daemon) runChannelPoller(ctx context.Context, name string, interval time.Duration) {
+	log.Info().Msgf("%s poller started", name)
+	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
-	signalAdapter := d.router.GetAdapter("signal")
-	if signalAdapter == nil {
-		log.Warn().Msg("signal adapter not registered, poller exiting")
+	adapter := d.router.GetAdapter(name)
+	if adapter == nil {
+		log.Warn().Msgf("%s adapter not registered, poller exiting", name)
 		return
 	}
 
@@ -81,29 +82,30 @@ func (d *Daemon) runSignalPoller(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			msg, err := signalAdapter.Recv(ctx)
+			msg, err := adapter.Recv(ctx)
 			if err != nil {
-				log.Warn().Err(err).Msg("signal recv error")
+				log.Warn().Err(err).Msgf("%s recv error", name)
 				continue
 			}
 			if msg == nil {
 				continue
 			}
 			m := *msg
-			d.bgWorker.Submit("inbound:signal", func(bgCtx context.Context) {
+			d.bgWorker.Submit("inbound:"+name, func(bgCtx context.Context) {
 				d.handleInbound(bgCtx, m)
 			})
 		}
 	}
 }
 
+// runSignalPoller polls the Signal adapter for inbound messages in a loop.
+func (d *Daemon) runSignalPoller(ctx context.Context) {
+	d.runChannelPoller(ctx, "signal", 1*time.Second)
+}
+
 // runEmailPoller drains the email adapter buffer while the runtime-owned mail
 // service performs IMAP/POP3 polling behind the adapter compatibility seam.
 func (d *Daemon) runEmailPoller(ctx context.Context) {
-	log.Info().Msg("email poller started")
-	ticker := time.NewTicker(30 * time.Second)
-	defer ticker.Stop()
-
 	emailAdapter := d.router.GetAdapter("email")
 	if emailAdapter == nil {
 		log.Warn().Msg("email adapter not registered, poller exiting")
@@ -117,23 +119,5 @@ func (d *Daemon) runEmailPoller(ctx context.Context) {
 		})
 	}
 
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			msg, err := emailAdapter.Recv(ctx)
-			if err != nil {
-				log.Warn().Err(err).Msg("email recv error")
-				continue
-			}
-			if msg == nil {
-				continue
-			}
-			m := *msg
-			d.bgWorker.Submit("inbound:email", func(bgCtx context.Context) {
-				d.handleInbound(bgCtx, m)
-			})
-		}
-	}
+	d.runChannelPoller(ctx, "email", 30*time.Second)
 }

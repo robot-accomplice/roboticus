@@ -48,6 +48,22 @@ const (
 	FormatGoogle          APIFormat = "google"
 )
 
+// ValidAPIFormats is the authoritative set of wire formats the client supports, in
+// canonical order. It is the single source the serializer<->endpoint coherency
+// test and the per-format normalization matrices iterate, so a newly added format
+// is covered everywhere instead of being silently omitted from one hand-typed
+// list. serializerKindForFormat and endpointKindForFormat each map every member to
+// a wire serializer and an endpoint; the coherency test asserts those two agree.
+func ValidAPIFormats() []APIFormat {
+	return []APIFormat{
+		FormatOpenAI,
+		FormatOpenAIResponses,
+		FormatAnthropic,
+		FormatOllama,
+		FormatGoogle,
+	}
+}
+
 // Message is a single chat message in the conversation.
 type Message struct {
 	Role             string          `json:"role"`

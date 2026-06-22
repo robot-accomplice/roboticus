@@ -107,6 +107,24 @@ func requiredActionEvidenceForTurnPolicy(policy TurnEnvelopePolicy) []string {
 	if policy.ToolProfile == ToolProfileFocusedMemoryAction {
 		evidence = append(evidence, string(agenttools.OperationMemoryRead))
 	}
+	// A delegation-imperative turn requires delegation evidence so the delegation-phase
+	// shaping fires: without this the turn retains orchestration tools but the model is
+	// never steered to invoke orchestrate-subagents, so it introspects and tries to do the
+	// work itself instead of delegating (observed 2026-06-22: an explicit "have a subagent
+	// do X" turn never delegated because RequiredActionEvidence was empty here). Keyed on
+	// RequireDelegation (a COMMAND to a subagent), not the profile, so a capability/
+	// introspection query about subagents — same profile — is not forced to delegate.
+	if policy.RequireDelegation {
+		evidence = append(evidence, string(agenttools.OperationDelegation))
+	}
+	// A focused-scheduling turn requires scheduling evidence for the same reason as
+	// delegation/artifact-write: the cron tool (low relevance to the task CONTENT) gets
+	// pruned off the surface, so the agent is asked to "schedule X" but never receives the
+	// cron tool and can only narrate it. The single cron tool serves both list and create,
+	// so any cron use satisfies this — no command-vs-query conflation.
+	if policy.ToolProfile == ToolProfileFocusedScheduling {
+		evidence = append(evidence, string(agenttools.OperationScheduling))
+	}
 	return evidence
 }
 

@@ -10,6 +10,9 @@ func TestModelRejectsRequiredToolChoice(t *testing.T) {
 	reject := []string{
 		"deepseek/deepseek-reasoner", "deepseek-reasoner", "deepseek/deepseek-r1",
 		"openai/o1", "openai/o1-preview", "openrouter/openai/o3-mini", "x/o3",
+		// moonshot kimi (k2 family) runs with thinking enabled and returns 400
+		// "tool_choice 'required' is incompatible with thinking enabled".
+		"moonshot/kimi-k2.6", "moonshot/kimi-k2-turbo-preview", "moonshot/kimi-latest",
 	}
 	for _, m := range reject {
 		if !modelRejectsRequiredToolChoice(m) {
@@ -17,7 +20,7 @@ func TestModelRejectsRequiredToolChoice(t *testing.T) {
 		}
 	}
 	ok := []string{
-		"deepseek/deepseek-v4-pro", "deepseek/deepseek-v4-flash", "moonshot/kimi-k2.6",
+		"deepseek/deepseek-v4-pro", "deepseek/deepseek-v4-flash",
 		"ollama/qwen3.5:35b-a3b", "openai/gpt-4o-mini", "anthropic/claude-x",
 	}
 	for _, m := range ok {

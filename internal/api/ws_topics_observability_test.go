@@ -186,9 +186,12 @@ func TestBuildTopicSnapshots_TracesUsesSharedProducer(t *testing.T) {
 		`INSERT INTO turns (id, session_id) VALUES ('turn1', 'sess1')`); err != nil {
 		t.Fatalf("seed turn: %v", err)
 	}
+	// The Observability → Delegation view reads agent_delegation_outcomes (the table the
+	// orchestrator actually writes), aliasing parent_task_id->turn_id, status->pattern, and
+	// status='completed'->success. Seed that table so the producer surfaces the row.
 	if _, err := store.ExecContext(context.Background(),
-		`INSERT INTO delegation_outcomes (id, turn_id, session_id, task_description, subtask_count, pattern, assigned_agents_json, duration_ms, success, quality_score, created_at)
-		 VALUES ('do1', 'turn1', 'sess1', 'summarize', 1, 'direct', '["agent-a"]', 50, 1, 0.8, datetime('now'))`); err != nil {
+		`INSERT INTO agent_delegation_outcomes (id, parent_task_id, subagent_id, status, result_summary, duration_ms, created_at)
+		 VALUES ('do1', 'turn1', 'agent-a', 'completed', 'summarize', 50, datetime('now'))`); err != nil {
 		t.Fatalf("seed delegation outcome: %v", err)
 	}
 

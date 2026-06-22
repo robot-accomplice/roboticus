@@ -46,6 +46,7 @@ type executorAdapter struct {
 	promptConfig    agent.PromptConfig
 	budgetCfg       *core.ContextBudgetConfig
 	cacheCfg        *core.CacheConfig
+	useDigest       bool
 	maxTurnDuration time.Duration
 	toolRecorder    agent.ToolCallRecorder
 	skillNames      func() []string
@@ -56,7 +57,7 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	if a.skillNames != nil {
 		promptCfg.Skills = a.skillNames()
 	}
-	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg)
+	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg, a.useDigest)
 	ctxBuilder.SetModelContextWindow(llm.ContextWindowForModel(a.llmSvc.Primary()))
 
 	loopCfg := agent.DefaultLoopConfig()
@@ -201,6 +202,21 @@ func (a *nicknameAdapter) Refine(ctx context.Context, session *session.Session) 
 	}
 }
 
+// skillRelevanceEmbedder adapts *llm.EmbeddingClient to skills.RelevanceEmbedder
+// so the skills package can run its semantic activation gate without importing
+// internal/llm (which would risk an import cycle). It embeds with
+// TaskClassification — the same task the guard semantic classifier uses — so the
+// turn↔description comparison is symmetric and in-distribution for the pinned,
+// task-prefixed embedder (see internal/pipeline/semantic_classifier.go and
+// decisions.json "Embed nomic-embed-text in-distribution").
+type skillRelevanceEmbedder struct {
+	ec *llm.EmbeddingClient
+}
+
+func (e *skillRelevanceEmbedder) Embed(ctx context.Context, text string) ([]float32, error) {
+	return e.ec.EmbedSingle(ctx, text, llm.TaskClassification)
+}
+
 // skillAdapter bridges skills.Matcher → pipeline.SkillMatcher.
 type skillAdapter struct {
 	matcher *skills.Matcher
@@ -208,8 +224,8 @@ type skillAdapter struct {
 	store   *db.Store
 }
 
-func (a *skillAdapter) TryMatch(ctx context.Context, session *session.Session, content string) *pipeline.Outcome {
-	skill := a.matcher.Match(content)
+func (a *skillAdapter) TryMatch(ctx context.Context, session *session.Session, content string) *pipeline.SkillDispatch {
+	skill := a.matcher.MatchContext(ctx, content)
 	if skill == nil {
 		return nil
 	}
@@ -217,13 +233,19 @@ func (a *skillAdapter) TryMatch(ctx context.Context, session *session.Session, c
 	switch skill.Type {
 	case skills.Instruction:
 		a.touchSkillUsage(ctx, skill.Name())
-		// Instruction skills return their body directly as the response.
-		return &pipeline.Outcome{
-			SessionID: session.ID,
-			Content:   skill.Body,
-		}
+		// Instruction skills STEER the model: their body becomes model-facing
+		// guidance for the turn, not the user-facing reply. The pipeline injects
+		// it into the prompt and still runs inference (design north-star: the
+		// framework preserves the model's cognition, it never replaces a correct
+		// answer with the skill's canned text — ghola Iran regression).
+		return &pipeline.SkillDispatch{Guidance: skill.Body}
 	case skills.Structured:
-		return a.executeToolChain(ctx, session, skill, content)
+		// Structured skills run a tool chain and return a real result; that
+		// short-circuit is legitimate (it is not canned prose replacing the model).
+		if outcome := a.executeToolChain(ctx, session, skill, content); outcome != nil {
+			return &pipeline.SkillDispatch{Outcome: outcome}
+		}
+		return nil
 	}
 	return nil
 }
@@ -329,6 +351,7 @@ type streamAdapter struct {
 	promptConfig  agent.PromptConfig
 	budgetCfg     *core.ContextBudgetConfig
 	cacheCfg      *core.CacheConfig
+	useDigest     bool
 	skillNames    func() []string
 }
 
@@ -337,7 +360,7 @@ func (a *streamAdapter) PrepareStream(ctx context.Context, sess *session.Session
 	if a.skillNames != nil {
 		promptCfg.Skills = a.skillNames()
 	}
-	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg)
+	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg, a.useDigest)
 	ctxBuilder.SetModelContextWindow(llm.ContextWindowForModel(a.llmSvc.Primary()))
 	req := ctxBuilder.BuildRequest(sess)
 	req.Stream = true

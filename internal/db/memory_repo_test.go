@@ -164,3 +164,41 @@ func TestMemoryRepository_GetSemantic_NotFound(t *testing.T) {
 		t.Error("expected nil for missing semantic key")
 	}
 }
+
+// TestStoreKnowledgeFact_RejectsFragmentSubject guards the recurring-source #3
+// write gate: the shared distilled-relation writer must refuse a subject that
+// opens with a prose-fragment word (the garbage-triple signature) while still
+// accepting a legitimate multi-word lowercase concept subject. This keeps the
+// gate aligned with the per-document extractor's strong garbage signal without
+// regressing legitimate distilled facts.
+func TestStoreKnowledgeFact_RejectsFragmentSubject(t *testing.T) {
+	store := testTempStore(t)
+	repo := NewMemoryRepository(store)
+	ctx := context.Background()
+
+	// Garbage: prose-fragment opener — must be rejected.
+	if err := repo.StoreKnowledgeFact(ctx, NewID(),
+		"To design a memory-bounded LRU", "uses", "two data structures",
+		"semantic_memory", "src-1", 0.75); err == nil {
+		t.Fatal("expected fragment-opener subject to be rejected, got nil error")
+	}
+	// Empty subject — must be rejected.
+	if err := repo.StoreKnowledgeFact(ctx, NewID(),
+		"   ", "uses", "x", "semantic_memory", "src-2", 0.75); err == nil {
+		t.Fatal("expected empty subject to be rejected, got nil error")
+	}
+	// Legitimate distilled concept subject (lowercase, multi-word) — must pass.
+	if err := repo.StoreKnowledgeFact(ctx, NewID(),
+		"rollout controller", "depends_on", "deployment health",
+		"episode_distillation", "src-3", 0.8); err != nil {
+		t.Fatalf("legitimate concept subject was wrongly rejected: %v", err)
+	}
+	var n int
+	if err := store.QueryRowContext(ctx,
+		`SELECT count(*) FROM knowledge_facts WHERE subject = 'rollout controller'`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("legitimate fact not persisted: got %d rows, want 1", n)
+	}
+}

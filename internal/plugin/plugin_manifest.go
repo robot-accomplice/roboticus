@@ -39,7 +39,7 @@ func loadManifestFile(path string) (*Manifest, error) {
 
 // LoadManifestDir loads a manifest from a plugin directory, accepting toml/yaml/yml.
 func LoadManifestDir(dir string) (*Manifest, error) {
-	for _, name := range []string{"manifest.toml", "manifest.yaml", "manifest.yml"} {
+	for _, name := range []string{"manifest.toml", "manifest.yaml", "manifest.yml", "plugin.toml", "plugin.yaml", "plugin.yml"} {
 		path := filepath.Join(dir, name)
 		if _, err := os.Stat(path); err == nil {
 			return loadManifestFile(path)

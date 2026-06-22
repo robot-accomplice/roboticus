@@ -1,0 +1,7 @@
+2026-06-20T21:14:56+0200 [behavior-soak] diagnostic_model=deepseek/deepseek-v4-pro (isolated config patched)
+2026-06-20T21:15:02+0200 [behavior-soak] bundled embedder sidecar bound — validating against the real sidecar
+[fidelity-live] FAIL multifact_summary_survives (release_gate) ["missing expected token '9300' (correct answer degraded or dropped)"]
+[fidelity-live] PASS exact_reference_survives (release_gate) []
+[fidelity-live] PASS substantive_answer_not_canned (release_gate) []
+[fidelity-live] PASS capable_listing_not_falsely_refused (stress_only) []
+[fidelity-live] 3/4 ok; gate_failures=1; report=/Users/jmachen/code/roboticus/tmp-answer-fidelity-live-report.json

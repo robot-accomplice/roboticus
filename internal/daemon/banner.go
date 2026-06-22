@@ -139,6 +139,18 @@ func bootReady(elapsed time.Duration) {
 	fmt.Fprintln(os.Stderr)
 }
 
+// bootShutdown prints an immediate, visible line the moment a stop signal
+// (Ctrl-C / SIGTERM) is received, before the graceful-shutdown sequence — which
+// otherwise only logs — runs. Without it the operator sees "^C" then silence
+// while in-flight work drains. Printed to stderr to match the boot banner.
+func bootShutdown() {
+	t := theme()
+	d, b, r := t.Dim(), t.Bold(), t.Reset()
+	warn := t.IconWarn()
+	fmt.Fprintln(os.Stderr)
+	fmt.Fprintf(os.Stderr, "  %s %sShutting down%s %s(graceful — draining in-flight work)%s\n", warn, b, r, d, r)
+}
+
 // bootSystemWarningsBanner prints any system warnings collected during
 // boot (config defaults used, ambient DB creation, etc.) as a high-
 // visibility block immediately before "Ready". The warnings have

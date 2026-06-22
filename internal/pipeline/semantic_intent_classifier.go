@@ -5,6 +5,8 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/rs/zerolog/log"
+
 	"roboticus/internal/llm"
 )
 
@@ -21,7 +23,7 @@ import (
 // embedding classifier supersedes keyword intent matching; this is that
 // classifier. Accuracy matters most for the intents that actually GATE
 // behavior downstream — model_identity (ModelIdentityTruthGuard), financial_action
-// and security_audit (verifier liability), role_play (PerspectiveGuard); the
+// and security_audit (verifier liability), role_play; the
 // remaining routing buckets are coarse by design.
 //
 // Two intents stay lexical because they are exact, not fuzzy, and a centroid
@@ -165,6 +167,24 @@ var intentExemplars = map[Intent][]string{
 		"what do you think about that?",
 		"thanks for the help earlier",
 	},
+	// Delegation is a COMMAND to hand work to a subagent. Exemplars are imperatives so the
+	// centroid separates from capability/introspection QUERIES about subagents ("what can
+	// your subagents do", "discover your subagent functionality"), which land in
+	// IntentQuestion/IntentChat — the embedding distinguishes command from question where a
+	// substring keyword cannot. Honoring this is user-intent sovereignty; the orchestrator
+	// still self-delegates on its own judgment when the user says nothing.
+	IntentDelegation: {
+		"have a subagent create a report and save it to the workspace",
+		"delegate this analysis to a specialist subagent",
+		"spin up a subagent to handle the research and report back",
+		"assign the data cleanup to one of your agents",
+		"farm this task out to a specialist",
+		"orchestrate subagents to complete these steps in parallel",
+		"hand this off to a subagent and have them do the work",
+		"get a subagent to write the summary for me",
+		"use a sub-agent to gather the sources and compile them",
+		"task one of your specialists with building this",
+	},
 }
 
 func (c *SemanticIntentClassifier) ensureCentroids(ctx context.Context) {
@@ -216,6 +236,7 @@ func (c *SemanticIntentClassifier) Classify(ctx context.Context, prompt string) 
 	}
 	vec, err := c.ec.EmbedSingle(ctx, trimmed, llm.TaskClassification)
 	if err != nil {
+		log.Debug().Err(err).Msg("semantic intent classification embed failed; falling back to chat intent")
 		return IntentChat, 0
 	}
 	var topIntent Intent

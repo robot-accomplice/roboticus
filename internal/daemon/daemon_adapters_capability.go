@@ -164,6 +164,22 @@ func renderToolCatalog(entries []agenttools.ToolCatalogEntry) string {
 	return strings.TrimRight(sb.String(), "\n")
 }
 
+// catalogToolNames extracts the tool names from the embedder-ranked catalog band
+// so the session can carry the full reachable surface (selected defs + catalog
+// names) structurally, instead of re-parsing the rendered catalog text.
+func catalogToolNames(entries []agenttools.ToolCatalogEntry) []string {
+	if len(entries) == 0 {
+		return nil
+	}
+	names := make([]string, 0, len(entries))
+	for _, e := range entries {
+		if name := strings.TrimSpace(e.Name); name != "" {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
 func buildTurnProofObligations(sess *session.Session, defs []llm.ToolDef) string {
 	if sess == nil {
 		return ""

@@ -15,12 +15,19 @@ import (
 // pipeline orchestration (injection, shortcuts, guards) not inference.
 type stubExecutor struct {
 	response string
+	// workProductTool, when set, simulates a subtask running a successful
+	// work-product tool op (e.g. "write_file") before the assistant reply, so
+	// tests can exercise the work-product completion gate.
+	workProductTool string
 }
 
 func (s *stubExecutor) RunLoop(_ context.Context, session *Session) (string, int, error) {
 	content := s.response
 	if content == "" {
 		content = "stub response"
+	}
+	if s.workProductTool != "" {
+		session.AddToolResult("stub-call", s.workProductTool, `{"status":"ok"}`, false)
 	}
 	session.AddAssistantMessage(content, nil)
 	return content, 1, nil

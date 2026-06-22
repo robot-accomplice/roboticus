@@ -33,10 +33,17 @@ func TestDashboard_EveryNavPageHasRenderer(t *testing.T) {
 		t.Fatalf("expected at least 10 pages, got %d: %v", len(pages), pages)
 	}
 
+	// Redirect-only pages: present in the nav `pages` allowlist so saved
+	// #efficiency / #recommendations hashes still resolve, but intentionally
+	// routed to another renderer by App.navigate (both redirect to 'metrics'
+	// after Prompt Performance was retired, C3). They legitimately have no
+	// renderXxx of their own, so exempt them from the renderer requirement.
+	redirectOnly := map[string]bool{"efficiency": true, "recommendations": true}
+
 	// For each page, verify a renderXxx function exists.
 	for _, page := range pages {
-		if page == "recommendations" {
-			continue // Recommendations may be a sub-tab, not a top-level renderer.
+		if redirectOnly[page] {
+			continue
 		}
 		renderName := "render" + strings.ToUpper(page[:1]) + page[1:]
 		if !strings.Contains(content, renderName+":") && !strings.Contains(content, renderName+" ") {
@@ -207,7 +214,7 @@ func TestDashboard_AgencyAuthorityPanelContract(t *testing.T) {
 	content := string(data)
 
 	required := []string{
-		`data-settings-mode="agency"`,
+		`data-agents-tab="agency"`,
 		`_renderAgencyAuthorityPanel`,
 		`data-agency-authority-panel="1"`,
 		`type="range" min="0" max="`,

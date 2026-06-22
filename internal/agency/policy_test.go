@@ -104,6 +104,55 @@ func TestPolicyClassify_SensitiveActionRequiresConfirmationEvenAtNeverAsk(t *tes
 	}
 }
 
+func TestPolicyClassify_ExecutorlessClassDegradesToProposeOnly(t *testing.T) {
+	// D4: queue_scheduler_job has no real, targeted executor. Even under a
+	// permissive config that adds it to AllowedActionClasses at an autonomy
+	// level that would otherwise classify execute_allowed, it must degrade to
+	// propose_only so it never runs as an unbounded full-tool-surface model turn.
+	cfg := core.DefaultConfig().Agency
+	cfg.Enabled = true
+	cfg.AgencyLevel = core.AgencyLevelAggressive
+	cfg.AutonomyLevel = core.AutonomyLevelAskForSensitive
+	cfg.AllowedActionClasses = append(cfg.AllowedActionClasses, "queue_scheduler_job")
+
+	decision := NewPolicy(cfg).Classify(CandidateAction{
+		ID:             "scheduler-catchup-1",
+		Summary:        "Queue scheduler job for immediate pickup",
+		Scope:          "scheduler",
+		ActionClass:    "queue_scheduler_job",
+		Risk:           "medium",
+		EvidenceRefs:   []string{"cron_job:1"},
+		RequiresWrite:  true,
+		ExternalEffect: true,
+	})
+
+	if decision.Disposition != DispositionProposeOnly {
+		t.Fatalf("disposition = %q, want %q (executor-less class must not execute)", decision.Disposition, DispositionProposeOnly)
+	}
+}
+
+func TestPolicyClassify_ClassWithExecutorStillExecutes(t *testing.T) {
+	// D4 control: a class WITH a real executor (diagnose, read-only confined)
+	// still classifies execute_allowed under the same permissive config.
+	cfg := core.DefaultConfig().Agency
+	cfg.Enabled = true
+	cfg.AgencyLevel = core.AgencyLevelAggressive
+	cfg.AutonomyLevel = core.AutonomyLevelAskForSensitive
+
+	decision := NewPolicy(cfg).Classify(CandidateAction{
+		ID:           "scheduler-diagnose-1",
+		Summary:      "Investigate failed scheduler job",
+		Scope:        "scheduler",
+		ActionClass:  "diagnose",
+		Risk:         "low",
+		EvidenceRefs: []string{"cron_job:1"},
+	})
+
+	if decision.Disposition != DispositionExecuteAllowed {
+		t.Fatalf("disposition = %q, want %q (class with executor must execute)", decision.Disposition, DispositionExecuteAllowed)
+	}
+}
+
 func TestPolicyClassify_UnknownOrUnevidencedCandidatesCannotExecute(t *testing.T) {
 	cfg := core.DefaultConfig().Agency
 	cfg.Enabled = true

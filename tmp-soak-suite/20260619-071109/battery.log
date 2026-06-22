@@ -1,0 +1,5 @@
+2026-06-19T07:11:23+0200 
+2026-06-19T07:11:23+0200 [behavior-soak] Resource contention warning
+2026-06-19T07:11:23+0200 [behavior-soak] Recommended before starting: quiesce other Roboticus agents/daemons, local model servers or model-heavy jobs, browser automation, indexing, builds, and other CPU/GPU/disk-heavy applications.
+2026-06-19T07:11:23+0200 [behavior-soak] Soak latency, model-route attribution, and behavioral stability are only meaningful when resource contention is controlled.
+2026-06-19T07:11:23+0200 [behavior-soak] FATAL: interactive confirmation required. Re-run from a terminal and answer yes, or set SOAK_ASSUME_QUIESCED=1 only after intentionally quiescing the host.

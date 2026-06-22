@@ -122,3 +122,18 @@ func TestFilterProfilesForCapabilityEvidence_NoObservedIntentUseKeepsGenericEvid
 		t.Fatalf("filtered profiles = %#v, want generic exercised candidate only", got)
 	}
 }
+
+// TestSelect_LocalFirstPrefersLocalRegardlessOfPosition proves the routing PREFERENCE
+// is already dynamic: with local-first on, a local candidate is selected by LOCALITY,
+// not by its position in the candidate list. The local sidecar is listed LAST (the
+// "last-resort" fallback position) yet is still selected over the cloud route — so a
+// runtime-enabled local host needs no reboot to be preferred, only to be a candidate.
+func TestSelect_LocalFirstPrefersLocalRegardlessOfPosition(t *testing.T) {
+	cloud := RouteTarget{Model: "gpt-4o", Provider: "openai", Tier: TierSmall, OrchestratorEligible: true, SubagentEligible: true}
+	local := RouteTarget{Model: SidecarChatModelName, Provider: SidecarChatProviderName, Tier: TierSmall, IsLocal: true, OrchestratorEligible: true, SubagentEligible: true}
+	r := NewRouter([]RouteTarget{cloud, local}, RouterConfig{LocalFirst: true})
+	req := &Request{Messages: []Message{{Role: "user", Content: "hello"}}}
+	if got := r.Select(req); got.Provider != SidecarChatProviderName {
+		t.Fatalf("local-first should pick the local route regardless of position, got %s/%s", got.Provider, got.Model)
+	}
+}

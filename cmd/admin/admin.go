@@ -2,9 +2,7 @@ package admin
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"os"
 	"sort"
 	"strings"
 
@@ -155,26 +153,15 @@ func readLocalAdminSubagents(ctx context.Context) (map[string]any, error) {
 	}, nil
 }
 
+// openAdminAgentStore opens the required state store plus the resolved config.
+// Delegates to the shared cmdutil helper (CA2); the *core.Config return keeps
+// callers unchanged.
 func openAdminAgentStore() (*db.Store, *core.Config, func(), error) {
-	cfg, err := cmdutil.LoadConfig()
+	store, cfg, closeStore, err := cmdutil.OpenStoreWithConfig()
 	if err != nil {
-		return nil, nil, func() {}, err
+		return nil, nil, closeStore, err
 	}
-	dbPath := strings.TrimSpace(cfg.Database.Path)
-	if dbPath == "" {
-		return nil, nil, func() {}, fmt.Errorf("database path is not configured")
-	}
-	if _, err := os.Stat(dbPath); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil, func() {}, fmt.Errorf("agent registry database not found at %s", dbPath)
-		}
-		return nil, nil, func() {}, fmt.Errorf("read agent registry database: %w", err)
-	}
-	store, err := db.Open(dbPath)
-	if err != nil {
-		return nil, nil, func() {}, fmt.Errorf("open agent registry database: %w", err)
-	}
-	return store, &cfg, func() { _ = store.Close() }, nil
+	return store, &cfg, closeStore, nil
 }
 
 var adminStatsCmd = &cobra.Command{

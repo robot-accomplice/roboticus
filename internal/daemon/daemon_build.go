@@ -17,6 +17,7 @@ import (
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
+	"roboticus/internal/localruntimeview"
 	"roboticus/internal/mailruntime"
 	"roboticus/internal/mcp"
 	"roboticus/internal/pipeline"
@@ -29,10 +30,10 @@ func (b *daemonBuilder) phaseChannels() {
 
 	// Recover stranded in-flight deliveries from previous unclean shutdown.
 	if recovered, err := b.store.ExecContext(context.Background(),
-		`UPDATE delivery_queue SET status = 'pending', next_retry_at = datetime('now', '+30 seconds') WHERE status = 'in_flight'`); err == nil {
-		if n, _ := recovered.RowsAffected(); n > 0 {
-			log.Warn().Int64("recovered", n).Msg("delivery queue: recovered stranded in-flight messages")
-		}
+		`UPDATE delivery_queue SET status = 'pending', next_retry_at = datetime('now', '+30 seconds') WHERE status = 'in_flight'`); err != nil {
+		log.Warn().Err(err).Msg("delivery queue: failed to recover stranded in-flight messages")
+	} else if n, _ := recovered.RowsAffected(); n > 0 {
+		log.Warn().Int64("recovered", n).Msg("delivery queue: recovered stranded in-flight messages")
 	}
 
 	b.router = channel.NewRouter(dq)
@@ -152,6 +153,14 @@ func (b *daemonBuilder) phasePipeline() {
 		b.tools.Register(agenttools.NewProductKnowledgeTool(productKnowledgeSvc))
 	}
 
+	// Upgrade skill activation from lexical-only to embedding-semantic: the
+	// matcher was built in phase 7 before the embedder existed (phase 9), so the
+	// embedder is injected here, where both are ready. A nil embedClient leaves
+	// the matcher on its lexical-only path (graceful degradation).
+	if b.skillMatcher != nil && b.embedClient != nil {
+		b.skillMatcher.SetEmbedder(&skillRelevanceEmbedder{ec: b.embedClient})
+	}
+
 	b.pipe = pipeline.New(pipeline.PipelineDeps{
 		Store:     b.store,
 		LLM:       b.llmSvc,
@@ -171,6 +180,7 @@ func (b *daemonBuilder) phasePipeline() {
 			promptConfig:    b.basePromptCfg,
 			budgetCfg:       &b.cfg.ContextBudget,
 			cacheCfg:        &b.cfg.Cache,
+			useDigest:       b.cfg.Compaction.UseDigest,
 			maxTurnDuration: time.Duration(b.cfg.Agent.AutonomyMaxTurnDurationSecs) * time.Second,
 			toolRecorder:    &toolCallRecorderAdapter{store: b.store},
 			skillNames:      b.skillInv.Names,
@@ -186,6 +196,7 @@ func (b *daemonBuilder) phasePipeline() {
 			promptConfig:  b.basePromptCfg,
 			budgetCfg:     &b.cfg.ContextBudget,
 			cacheCfg:      &b.cfg.Cache,
+			useDigest:     b.cfg.Compaction.UseDigest,
 			skillNames:    b.skillInv.Names,
 		},
 		Pruner: &prunerAdapter{
@@ -203,13 +214,14 @@ func (b *daemonBuilder) phasePipeline() {
 		Access: &capabilitySummaryAdapter{
 			access: pipeline.ConfiguredAccessFromConfig(b.cfg),
 		},
-		BGWorker:      b.bgWorker,
-		Embeddings:    b.embedClient,
-		ErrBus:        b.errBus,
-		Dashboard:     b.eventBus,
-		Workspace:     b.cfg.Agent.Workspace,
-		AllowedPaths:  b.cfg.Security.AllowedPaths,
-		ObsidianVault: b.cfg.Obsidian.VaultPath,
+		BGWorker:         b.bgWorker,
+		Embeddings:       b.embedClient,
+		ErrBus:           b.errBus,
+		Dashboard:        b.eventBus,
+		Workspace:        b.cfg.Agent.Workspace,
+		AllowedPaths:     b.cfg.Security.AllowedPaths,
+		ObsidianVault:    b.cfg.Obsidian.VaultPath,
+		SecurityClaimCfg: core.ClaimSecurityConfigFromConfig(b.cfg),
 		CheckpointPolicy: &pipeline.CheckpointPolicy{
 			Enabled:       b.cfg.Context.CheckpointEnabled,
 			IntervalTurns: b.cfg.Context.CheckpointIntervalTurns,
@@ -276,6 +288,7 @@ func (b *daemonBuilder) phaseSupport() error {
 		TelegramWebhook: b.telegramWebhook,
 		WhatsAppWebhook: b.whatsAppWebhook,
 		InboundMessages: b.inboundDeduper,
+		ChannelTester:   &channelTestSender{router: b.router, cfg: b.cfg},
 		ReloadSkills: func(ctx context.Context) error {
 			_, err := b.skillInv.Reload(ctx)
 			return err
@@ -286,7 +299,20 @@ func (b *daemonBuilder) phaseSupport() error {
 			}
 			return b.daemonRef.applyAgencyRuntimeConfig(ctx, agencyCfg)
 		},
+		LocalRuntimeStatus: func() *localruntimeview.SidecarStatus {
+			if b.daemonRef == nil {
+				return nil
+			}
+			return &localruntimeview.SidecarStatus{
+				Chat:     b.daemonRef.ChatSidecarState(),
+				Embedder: b.daemonRef.EmbedderSidecarState(),
+			}
+		},
 	}
+	b.appState.LogBuf = logBuf
+	// Tee the global logger into the ring buffer so the Observability live log tail
+	// receives logs (the buffer implements io.Writer but nothing wrote to it before).
+	core.AttachLogSink(logBuf)
 	b.appState.SetEmbeddingTier(b.embedTier)
 	// Reprovision: pull the local model if missing, then rebind the one shared
 	// embedClient in place. Every consumer — memory ingestion/retrieval, the
@@ -303,7 +329,7 @@ func (b *daemonBuilder) phaseSupport() error {
 		b.appState.SetEmbeddingTier(tier)
 		return tier, nil
 	}
-	b.agencySvc = newAgencyService(b.cfg.Agency, b.store)
+	b.agencySvc = newAgencyService(b.cfg, b.store, b.embedClient)
 
 	bootStep(11, bootSteps, "Hippocampus, approvals, events ready")
 	log.Info().Msg("[startup 11/12] hippocampus, approvals, events ready")

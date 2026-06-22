@@ -30,19 +30,25 @@ func TestMatcher_Match_SingleKeyword(t *testing.T) {
 	}
 	m := NewMatcher([]*Skill{skill})
 
-	// Exact match.
+	// Exact whole-word match. "hello" is a distinctive (non-common) single-word
+	// trigger, so it is sufficient on its own.
 	if got := m.Match("hello"); got != skill {
 		t.Error("expected match on exact keyword")
 	}
 
-	// Substring match.
+	// Whole-word match within a sentence (relevance gate, not substring).
 	if got := m.Match("say hello world"); got != skill {
-		t.Error("expected match on substring")
+		t.Error("expected whole-word match within a sentence")
 	}
 
 	// No match.
 	if got := m.Match("goodbye"); got != nil {
 		t.Error("expected no match")
+	}
+
+	// Substring occurrence inside another word must NOT match (whole-word gate).
+	if got := m.Match("othello is a play"); got != nil {
+		t.Error("substring inside another word must not match")
 	}
 }
 

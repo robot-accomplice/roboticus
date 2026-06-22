@@ -13,6 +13,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/core"
+	"roboticus/internal/httpx"
 )
 
 // Browser defaults.
@@ -116,7 +117,7 @@ type Browser struct {
 	mu      sync.Mutex
 	process *exec.Cmd
 	backend Backend
-	client  core.HTTPDoer
+	client  httpx.HTTPDoer
 	running bool
 	session *CdpSession
 	lastErr string
@@ -128,7 +129,7 @@ func NewBrowser(cfg BrowserConfig) *Browser {
 }
 
 // NewBrowserWithHTTP creates a browser with an injected HTTP client.
-func NewBrowserWithHTTP(cfg BrowserConfig, httpClient core.HTTPDoer) *Browser {
+func NewBrowserWithHTTP(cfg BrowserConfig, httpClient httpx.HTTPDoer) *Browser {
 	cfg.Backend = normalizeBackend(cfg.Backend)
 	if cfg.CDPPort == 0 {
 		cfg.CDPPort = DefaultCDPPort

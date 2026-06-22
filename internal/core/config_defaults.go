@@ -9,6 +9,84 @@ const DefaultMechanicQuarantineRetentionDays = 30
 // is eligible for hygiene removal (repairAgencyChurnArtifacts).
 const DefaultAgencyMaxCandidateAttempts = 5
 
+// AgencyProactiveMemoryRecencyDays bounds how far back the executive-entry branch
+// (unresolved_question/plan/stopping_criteria) of the proactive-memory candidate
+// query looks. Without it the query surfaced raw backlog volume (production held
+// 2829 unresolved_question rows, the agency-churn accretion class) every cadence
+// tick instead of recent signal. Conservative default pending soak calibration
+// (see roadmap item contradiction-detection-soak-calibration); the window trades
+// proactive reach for noise suppression and should be re-derived against a tick
+// soak rather than tuned by intuition.
+const AgencyProactiveMemoryRecencyDays = 14
+
+// AgencyProactiveMemoryImportanceFloor is the minimum importance an executive
+// memory entry must carry to be surfaced as a proactive candidate, so a tick
+// surfaces signal rather than every open question regardless of weight.
+// Conservative default pending soak calibration (contradiction-detection-soak-calibration).
+const AgencyProactiveMemoryImportanceFloor = 5
+
+// AgencyMemoryCandidateLimit caps rows returned by a single proactive-memory
+// query. Conservative default pending soak calibration
+// (contradiction-detection-soak-calibration).
+const AgencyMemoryCandidateLimit = 20
+
+// AgencyMaxCandidatesPerCycle is the global cap on candidates considered per
+// evaluation cycle across ALL providers, applied after aggregation. Without it
+// three providers each returning their own limit could push ~60 candidates
+// (mostly churn) into per-tick evaluation. The aggregate keeps the
+// highest-ranked candidates (each provider emits its rows pre-ranked).
+// Conservative default pending soak calibration
+// (contradiction-detection-soak-calibration).
+const AgencyMaxCandidatesPerCycle = 25
+
+// AgencyDormantContactDays is the dormancy threshold: a relationship_memory
+// entry whose last_interaction is older than this many days is eligible to be
+// surfaced as a "consider reaching out" candidate. Below it the contact is
+// recent and surfacing would be noise. Conservative default pending soak
+// calibration (contradiction-detection-soak-calibration); the window trades
+// proactive reach for noise suppression and should be re-derived against a tick
+// soak rather than tuned by intuition.
+const AgencyDormantContactDays = 30
+
+// AgencyDormantContactMinInteractions is the minimum interaction_count a contact
+// must have to be surfaced. It excludes never/barely-interacted entries (the
+// table's UNIQUE entity_id default is interaction_count 1) so a one-off contact
+// the operator never built a relationship with is not nagged about. Conservative
+// default pending soak calibration (contradiction-detection-soak-calibration).
+const AgencyDormantContactMinInteractions = 2
+
+// AgencyDormantContactLimit caps rows returned by a single dormant-contacts
+// query, mirroring AgencyMemoryCandidateLimit. Conservative default pending soak
+// calibration (contradiction-detection-soak-calibration).
+const AgencyDormantContactLimit = 20
+
+// AgencyVaultMinTermLength is the minimum length a salient term extracted from an
+// open loop must have to be used as a vault lexical-search query. It excludes
+// stop-word-length fragments ("is", "to", "the") whose lexical match against a
+// note's title/content would be noise rather than a real "this note relates to
+// this loop" signal. Lexical matching only for now: ObsidianVault.SearchNotes is
+// a substring title/content match, so a shorter term over-matches. Semantic
+// ranking (threading the embedder, like the skills relevance gate) is a
+// documented follow-up. Conservative default pending soak calibration
+// (contradiction-detection-soak-calibration).
+const AgencyVaultMinTermLength = 5
+
+// AgencyVaultNotesPerLoop caps how many vault notes a single open loop may match,
+// keeping the highest-quality matches (SearchNotes returns title-or-content hits;
+// the provider ranks them so the strongest relation surfaces first). It bounds a
+// broad loop term from flooding a tick with one note per loop-term cross product.
+// Conservative default pending soak calibration
+// (contradiction-detection-soak-calibration).
+const AgencyVaultNotesPerLoop = 1
+
+// AgencyVaultCandidateLimit caps the total vault-observe candidates a single
+// provider pass emits across all open loops, mirroring AgencyMemoryCandidateLimit
+// and AgencyDormantContactLimit. The per-cycle service cap
+// (AgencyMaxCandidatesPerCycle) still applies on top across all providers.
+// Conservative default pending soak calibration
+// (contradiction-detection-soak-calibration).
+const AgencyVaultCandidateLimit = 20
+
 // DefaultConfig returns a Config with sensible defaults.
 func DefaultConfig() Config {
 	home := homeDir()
@@ -27,6 +105,7 @@ func DefaultConfig() Config {
 		Session:        SessionConfig{ScopeMode: "peer", TTLSeconds: 86400},
 		Wallet:         defaultWalletConfig(dataDir),
 		Plugins:        defaultPluginsConfig(dataDir),
+		Apps:           defaultAppsConfig(),
 		Security:       defaultSecurityConfig(),
 		Skills:         defaultSkillsConfig(),
 		CORS:           CORSConfig{AllowedOrigins: []string{"*"}, MaxAgeSeconds: 3600},
@@ -44,20 +123,22 @@ func DefaultConfig() Config {
 		Update:         UpdateConfig{Enabled: true, CheckIntervalHours: 24},
 		TierAdapt:      TierAdaptConfig{Enabled: false, T2DefaultPreamble: "Be concise and direct. Focus on accuracy.", T3T4Passthrough: true},
 		Digest:         DigestConfig{Enabled: true, MinTurns: 3, MaxTokens: 512, DecayHalfLifeDays: 7.0},
-		Learning:       defaultLearningConfig(),
-		Multimodal:     defaultMultimodalConfig(),
-		Voice:          defaultVoiceConfig(),
-		Camera:         defaultCameraConfig(),
-		Knowledge:      KnowledgeConfig{Enabled: false},
-		Workspace:      WorkspaceCfg{IndexingEnabled: false},
-		Devices:        DeviceConfig{PairingEnabled: false},
-		Discovery:      DiscoveryConfig{MDNSEnabled: false},
-		Obsidian:       ObsidianConfig{Enabled: false},
-		Backups:        defaultBackupsConfig(),
-		Mechanic:       MechanicConfig{QuarantineRetentionDays: DefaultMechanicQuarantineRetentionDays},
-		Heartbeat:      defaultHeartbeatConfig(),
-		ContextBudget:  defaultContextBudgetConfig(),
-		ToolSearch:     defaultToolSearchConfig(),
+		Compaction:     CompactionConfig{UseDigest: true}, // runtime digest consumption wired + tested; ON by default, validated by the pre-release behavioral soak
+
+		Learning:      defaultLearningConfig(),
+		Multimodal:    defaultMultimodalConfig(),
+		Voice:         defaultVoiceConfig(),
+		Camera:        defaultCameraConfig(),
+		Knowledge:     KnowledgeConfig{Enabled: false},
+		Workspace:     WorkspaceCfg{IndexingEnabled: false},
+		Devices:       DeviceConfig{PairingEnabled: false},
+		Discovery:     DiscoveryConfig{MDNSEnabled: false},
+		Obsidian:      ObsidianConfig{Enabled: false},
+		Backups:       defaultBackupsConfig(),
+		Mechanic:      MechanicConfig{QuarantineRetentionDays: DefaultMechanicQuarantineRetentionDays},
+		Heartbeat:     defaultHeartbeatConfig(),
+		ContextBudget: defaultContextBudgetConfig(),
+		ToolSearch:    defaultToolSearchConfig(),
 	}
 }
 
@@ -197,12 +278,22 @@ func defaultPluginsConfig(dataDir string) PluginsConfig {
 	}
 }
 
+// DefaultAppsSourceURL is the default source archive for installable app packages
+// (the roboticus-apps collection). Operators can override Apps.Source with another
+// archive URL or a local checkout directory.
+const DefaultAppsSourceURL = "https://github.com/robot-accomplice/roboticus-apps/archive/refs/heads/main.tar.gz"
+
+// defaultAppsConfig returns the default AppsConfig sub-struct.
+func defaultAppsConfig() AppsConfig {
+	return AppsConfig{Source: DefaultAppsSourceURL}
+}
+
 // defaultSecurityConfig returns the default SecurityConfig sub-struct.
 func defaultSecurityConfig() SecurityConfig {
 	return SecurityConfig{
 		AllowlistAuthority: "Peer",
-		TrustedAuthority:   "Creator",
-		APIAuthority:       "Creator",
+		TrustedAuthority:   "Operator",
+		APIAuthority:       "Operator",
 		Filesystem: FilesystemSecurityConfig{
 			WorkspaceOnly:        true,
 			DenyOnEmptyAllowlist: true,

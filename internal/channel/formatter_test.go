@@ -66,12 +66,59 @@ func TestTelegramFormatter_CodeBlock(t *testing.T) {
 	}
 }
 
+func TestTelegramFormatter_TableWrappedInCodeBlock(t *testing.T) {
+	f := &TelegramFormatter{}
+	input := "Here is the data:\n\n| Name | Score |\n|------|-------|\n| Alice | 10 |\n| Bob | 20 |\n\nDone."
+	result := f.Format(input)
+
+	// Telegram MarkdownV2 has no table support: a table must be wrapped in a
+	// triple-backtick code block so its | and - are not escaped into an
+	// unreadable inline run and column alignment is preserved (monospace).
+	if !strings.Contains(result, "```") {
+		t.Fatalf("table should be wrapped in a code block, got:\n%s", result)
+	}
+	if strings.Contains(result, "\\|") {
+		t.Errorf("table pipes must NOT be escaped (must be inside the code block), got:\n%s", result)
+	}
+	if !strings.Contains(result, "| Name | Score |") {
+		t.Errorf("table header should be preserved verbatim, got:\n%s", result)
+	}
+	if !strings.Contains(result, "| Alice | 10 |") {
+		t.Errorf("table data row should be preserved verbatim, got:\n%s", result)
+	}
+	if !strings.Contains(result, "Done") {
+		t.Errorf("surrounding prose should remain, got:\n%s", result)
+	}
+}
+
+func TestTelegramFormatter_PipeWithoutSeparatorNotTreatedAsTable(t *testing.T) {
+	f := &TelegramFormatter{}
+	// A lone pipe in prose (no separator row) must not be wrapped as a table; it
+	// stays inline (and the pipe is escaped per MarkdownV2 rules).
+	result := f.Format("Run a | b to pipe output.")
+	if strings.Contains(result, "```") {
+		t.Errorf("prose with an inline pipe must not become a code block, got:\n%s", result)
+	}
+}
+
 func TestDiscordFormatter_PassThrough(t *testing.T) {
 	f := &DiscordFormatter{}
 	input := "**bold** _italic_ `code`"
 	result := f.Format(input)
 	if result != input {
 		t.Errorf("discord should pass through markdown, got %q", result)
+	}
+}
+
+func TestWhatsAppFormatter_TableWrappedInCodeBlock(t *testing.T) {
+	f := &WhatsAppFormatter{}
+	input := "Results:\n\n| Name | Score |\n|------|-------|\n| Alice | 10 |\n\nEnd."
+	result := f.Format(input)
+	if !strings.Contains(result, "```") {
+		t.Fatalf("table should be wrapped in a monospace code block, got:\n%s", result)
+	}
+	if !strings.Contains(result, "| Name | Score |") || !strings.Contains(result, "| Alice | 10 |") {
+		t.Errorf("table rows should be preserved verbatim, got:\n%s", result)
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/coder/websocket"
@@ -17,6 +18,16 @@ type wsConn struct {
 	deps      WSHandlerDeps
 	topics    *TopicRegistry
 	writeLock sync.Mutex
+	// controlInFlight is set while the read pump is synchronously processing a
+	// control command. Long-running control commands (notably db.maintenance.run,
+	// which performs RunMaintenance + RunHygiene) block the read pump, so no
+	// inbound message arrives to reset the idle timer. Without this guard the
+	// write pump would fire the idle timeout and close the connection mid-op,
+	// surfacing to the client as "received close frame: ... idle timeout". The
+	// write pump consults this flag and re-arms the idle timer instead of closing
+	// while a command is actively running — the connection is demonstrably alive
+	// and doing requested work, not idle.
+	controlInFlight atomic.Bool
 }
 
 // writeJSON serializes writes to the WebSocket connection.
@@ -95,7 +106,15 @@ func (c *wsConn) runReadPump(idleTimeout time.Duration, idleTimer *time.Timer, c
 			_ = c.writeJSON(ack)
 
 		case MsgControl:
+			// Mark in-flight so a long-running control command (e.g.
+			// db.maintenance.run) does not get killed by the idle timeout while
+			// the read pump is blocked here. The write pump (sole owner of the
+			// idle-timer firing decision) re-arms the timer instead of closing
+			// while this is set, and the read pump's per-message reset below
+			// restarts the idle window once the command completes.
+			c.controlInFlight.Store(true)
 			reply := handleWebSocketControl(c.ctx, c.deps, cm.Data)
+			c.controlInFlight.Store(false)
 			payload, _ := json.Marshal(reply)
 			_ = c.writeJSON(payload)
 
@@ -109,7 +128,7 @@ func (c *wsConn) runReadPump(idleTimeout time.Duration, idleTimer *time.Timer, c
 
 // runWritePump forwards EventBus events and keepalive pings to the client until
 // the context is canceled, the client disconnects, or the idle timer fires.
-func (c *wsConn) runWritePump(sub chan string, pingTicker, jsonPingTicker *time.Ticker, idleTimer *time.Timer, clientDone chan struct{}) {
+func (c *wsConn) runWritePump(sub chan string, pingTicker, jsonPingTicker *time.Ticker, idleTimeout time.Duration, idleTimer *time.Timer, clientDone chan struct{}) {
 	for {
 		select {
 		case <-c.ctx.Done():
@@ -118,6 +137,16 @@ func (c *wsConn) runWritePump(sub chan string, pingTicker, jsonPingTicker *time.
 		case <-clientDone:
 			return
 		case <-idleTimer.C:
+			// Do not close while a control command is actively running: the
+			// connection is alive and doing requested work, not idle. A long
+			// op (db.maintenance.run) blocks the read pump, so no inbound
+			// message resets the timer; re-arm here and re-check on the next
+			// fire. The channel was just drained by this receive, so Reset is
+			// safe (the timer is fired/stopped).
+			if c.controlInFlight.Load() {
+				idleTimer.Reset(idleTimeout)
+				continue
+			}
 			_ = c.conn.Close(websocket.StatusNormalClosure, "idle timeout")
 			return
 		case <-pingTicker.C:

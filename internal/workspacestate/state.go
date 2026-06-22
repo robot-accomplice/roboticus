@@ -97,7 +97,61 @@ type ChannelProbe struct {
 	Platform   string `json:"platform"`
 	Configured bool   `json:"configured"`
 	Enabled    bool   `json:"enabled"`
+	Sent       bool   `json:"sent"`
+	Recipient  string `json:"recipient,omitempty"`
 	Note       string `json:"note,omitempty"`
+	// Awaiting reports that the test message was sent and the daemon is now waiting
+	// for the operator's reply to confirm two-way delivery. Token tags that pending
+	// test so the dashboard can correlate the eventual confirmation in the channels
+	// snapshot.
+	Awaiting bool   `json:"awaiting,omitempty"`
+	Token    string `json:"token,omitempty"`
+}
+
+// ChannelTestSender sends a real ASYNCHRONOUS round-trip test message through a
+// live channel adapter and returns the recipient it targeted plus a correlation
+// token. It is implemented by the daemon (which holds the running adapters and
+// credentials); the interface lives here so the state/orchestration layer can
+// drive a live test without importing the channel/daemon packages. SendTestMessage
+// returns immediately after sending (it does not block on a human reply); the
+// reply is correlated later by the inbound poll loop and surfaced via the channels
+// snapshot. CancelTest cancels an awaiting test for a platform.
+type ChannelTestSender interface {
+	SendTestMessage(ctx context.Context, platform string) (recipient string, token string, err error)
+	CancelTest(platform string) bool
+}
+
+// TestChannelLive probes the channel config AND, when a live sender is available
+// and the channel is enabled, sends a real test message and reports whether it was
+// delivered. It is the shared path behind both the HTTP route and the WS control
+// handler so the "Test" button actually does something instead of re-reporting
+// config. It never turns a send failure into a request error: the failure is
+// reported in-band (Sent=false + Note) so the user sees it in the UI (fail-loud,
+// in their channel), exactly as Rule 13 intends.
+func TestChannelLive(ctx context.Context, cfg *core.Config, sender ChannelTestSender, platform string) (ChannelProbe, error) {
+	probe, err := TestChannel(cfg, platform)
+	if err != nil {
+		return probe, err
+	}
+	if !probe.Enabled {
+		probe.Note = "channel is not enabled; nothing sent"
+		return probe, nil
+	}
+	if sender == nil {
+		probe.Note = "live test send unavailable here (run it against the running daemon)"
+		return probe, nil
+	}
+	recipient, token, sendErr := sender.SendTestMessage(ctx, platform)
+	if sendErr != nil {
+		probe.Note = "test send failed: " + sendErr.Error()
+		return probe, nil
+	}
+	probe.Sent = true
+	probe.Recipient = recipient
+	probe.Awaiting = true
+	probe.Token = token
+	probe.Note = "waiting for your reply"
+	return probe, nil
 }
 
 func TestChannel(cfg *core.Config, platform string) (ChannelProbe, error) {

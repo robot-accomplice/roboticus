@@ -1,0 +1,21 @@
+2026-06-19T07:15:09+0200 
+2026-06-19T07:15:09+0200 [behavior-soak] Resource contention warning
+2026-06-19T07:15:09+0200 [behavior-soak] Recommended before starting: quiesce other Roboticus agents/daemons, local model servers or model-heavy jobs, browser automation, indexing, builds, and other CPU/GPU/disk-heavy applications.
+2026-06-19T07:15:09+0200 [behavior-soak] Soak latency, model-route attribution, and behavioral stability are only meaningful when resource contention is controlled.
+2026-06-19T07:15:09+0200 [behavior-soak] SOAK_ASSUME_QUIESCED=1 set; continuing without interactive confirmation.
+2026-06-19T07:15:09+0200 [behavior-soak] diagnostic_model=deepseek/deepseek-v4-pro (isolated config patched)
+2026-06-19T07:18:13+0200 [behavior-soak] FAIL: bundled embedder sidecar did not bind within 180s (no 'bundled embedder sidecar validated' in /var/folders/zw/381pckvj4qv98dbjyvr6ql040000gn/T/roboticus-agent-fresh-69kh0md4/.roboticus/behavior-soak-server.log); refusing to validate against a fallback embedder.
+Traceback (most recent call last):
+  File "/Users/jmachen/code/roboticus/scripts/run-agent-behavior-soak.py", line 5910, in <module>
+    raise SystemExit(run())
+                     ~~~^^
+  File "/Users/jmachen/code/roboticus/scripts/run-agent-behavior-soak.py", line 5475, in run
+    managed = prepare_managed_server()
+  File "/Users/jmachen/code/roboticus/scripts/run-agent-behavior-soak.py", line 1511, in prepare_managed_server
+    assert_bundled_sidecar_bound(managed.config_path, managed.server_log, SIDECAR_BIND_TIMEOUT)
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/Users/jmachen/code/roboticus/scripts/run-agent-behavior-soak.py", line 689, in assert_bundled_sidecar_bound
+    raise RuntimeError(
+    ...<2 lines>...
+    )
+RuntimeError: bundled embedder sidecar did not bind within 180s (no 'bundled embedder sidecar validated' in /var/folders/zw/381pckvj4qv98dbjyvr6ql040000gn/T/roboticus-agent-fresh-69kh0md4/.roboticus/behavior-soak-server.log); refusing to validate against a fallback embedder.

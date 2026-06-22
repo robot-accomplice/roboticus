@@ -1,5 +1,56 @@
 package core
 
+import "strings"
+
+// KnownAgencyScopes is the authoritative set of agency scopes a provider can
+// serve. It is the single source of truth for config validation: each scope is
+// gated by a provider's contains(cfg.AllowedScopes, "<scope>") check
+// (internal/agency scheduler_provider.go, task_provider.go, memory_provider.go).
+// A scope absent from this set governs nothing, so an AllowedScopes entry
+// outside it is a typo that silently disables proactive work — validation
+// rejects it. A future "vault" scope extends this set by one line.
+//
+// "relationship" gates the dormant-contact provider (proactive episodic recall).
+// It is OFF by default: present here so AllowedScopes validates it and the
+// provider/policy gate on it, but NOT in DefaultConfig's AllowedScopes — the
+// operator opts in, because surfacing personal-relationship suggestions is a
+// privacy-sensitive default-off behavior.
+//
+// "vault" gates the vault provider (proactive episodic recall, "your vault is my
+// map"): it connects a live open loop to a related Obsidian note. Like
+// "relationship" it is OFF by default — present here so AllowedScopes validates it
+// and the provider/policy gate on it, but NOT in DefaultConfig's AllowedScopes —
+// because surfacing vault contents is opt-in.
+var KnownAgencyScopes = []string{"scheduler", "tasks", "memory", "relationship", "vault"}
+
+// KnownAgencyActionClasses is the authoritative set of action classes the
+// providers emit: the read-only analysis classes (observe/summarize/diagnose)
+// plus queue_scheduler_job. It is the single source of truth for config
+// validation — an AllowedActionClasses entry outside it is accepted-but-
+// meaningless and gives false assurance, so validation rejects it. Membership
+// does NOT imply an executor exists: queue_scheduler_job is a known, emittable
+// class with no executor and is degraded to propose_only at classification
+// (agency.HasExecutor, the D4 gate).
+var KnownAgencyActionClasses = []string{"observe", "summarize", "diagnose", "queue_scheduler_job"}
+
+// IsKnownAgencyScope / IsKnownAgencyActionClass back config validation against
+// the authoritative sets above (case-insensitive, trimmed).
+func IsKnownAgencyScope(scope string) bool { return containsAgencyFold(KnownAgencyScopes, scope) }
+
+func IsKnownAgencyActionClass(class string) bool {
+	return containsAgencyFold(KnownAgencyActionClasses, class)
+}
+
+func containsAgencyFold(values []string, needle string) bool {
+	needle = strings.TrimSpace(needle)
+	for _, v := range values {
+		if strings.EqualFold(v, needle) {
+			return true
+		}
+	}
+	return false
+}
+
 const (
 	AgencyLevelDisabled     = "disabled"
 	AgencyLevelConservative = "conservative"
@@ -47,29 +98,30 @@ type AgencyConfig struct {
 	NotificationPolicy      string `json:"notification_policy" toml:"notification_policy" mapstructure:"notification_policy"`
 }
 
-func validAgencyLevel(level string) bool {
-	switch level {
-	case AgencyLevelDisabled, AgencyLevelConservative, AgencyLevelBalanced, AgencyLevelProactive, AgencyLevelAggressive:
-		return true
-	default:
-		return false
-	}
+// ValidAgencyLevels / ValidAutonomyLevels / ValidAgencyNotificationPolicies are
+// the single source of settable values for the three agency enum fields. They are
+// built from the const set above (no re-typed literals) so the validators, the
+// config-enum registry, and the UI/API schema (configstate knownEnums) cannot
+// drift. Order is the canonical least-to-most order shown in the UI.
+func ValidAgencyLevels() []string {
+	return []string{AgencyLevelDisabled, AgencyLevelConservative, AgencyLevelBalanced, AgencyLevelProactive, AgencyLevelAggressive}
 }
 
-func validAutonomyLevel(level string) bool {
-	switch level {
-	case AutonomyLevelAlwaysAsk, AutonomyLevelAskForWrites, AutonomyLevelAskForSensitive, AutonomyLevelAskOnPolicyEscalation, AutonomyLevelNeverAsk:
-		return true
-	default:
-		return false
-	}
+func ValidAutonomyLevels() []string {
+	return []string{AutonomyLevelAlwaysAsk, AutonomyLevelAskForWrites, AutonomyLevelAskForSensitive, AutonomyLevelAskOnPolicyEscalation, AutonomyLevelNeverAsk}
 }
 
-func validAgencyNotificationPolicy(policy string) bool {
-	switch policy {
-	case AgencyNotificationSummaryOnly, AgencyNotificationEveryAction, AgencyNotificationSilentAudit:
-		return true
-	default:
-		return false
-	}
+func ValidAgencyNotificationPolicies() []string {
+	return []string{AgencyNotificationSummaryOnly, AgencyNotificationEveryAction, AgencyNotificationSilentAudit}
+}
+
+// ValidAgencyLevel / ValidAutonomyLevel / ValidAgencyNotificationPolicy are the
+// exported membership predicates over the single-source sets above, consumed by
+// the config validator and the configstate config-enum registry.
+func ValidAgencyLevel(level string) bool { return containsString(ValidAgencyLevels(), level) }
+func ValidAutonomyLevel(level string) bool {
+	return containsString(ValidAutonomyLevels(), level)
+}
+func ValidAgencyNotificationPolicy(p string) bool {
+	return containsString(ValidAgencyNotificationPolicies(), p)
 }

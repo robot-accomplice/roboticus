@@ -131,6 +131,11 @@ func (j *GroundingJudge) Adjudicate(ctx context.Context, in GroundingJudgeInput)
 			{Role: "user", Content: b.String()},
 		},
 	}
+	// APPROVED OFF-PIPELINE LLM CALLER: the grounding judge is a forgive-only
+	// adjudicator over an already-completed response — same class as the
+	// diagnostic/judge exemptions. It only ever upgrades a guard rejection to
+	// PASS, never feeds new agent output, and fails to the standing guard verdict
+	// on any error. See the off-pipeline LLM caller registry in ARCHITECTURE.md.
 	resp, err := j.llm.Complete(cctx, req)
 	if err != nil {
 		return GroundingVerdict{Outcome: groundingOutcomeError, Reason: err.Error()}

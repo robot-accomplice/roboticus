@@ -10,6 +10,7 @@ import (
 	"roboticus/internal/core"
 	"roboticus/internal/hostresources"
 	"roboticus/internal/llm"
+	"roboticus/internal/modelsampler"
 	"roboticus/internal/modelstate"
 	"roboticus/internal/pipeline"
 	"roboticus/testutil"
@@ -39,7 +40,7 @@ func (r *recordingTopicNotifier) NotifyTopicChanged(topic string) {
 
 func stubModelStateSamplerForTest(t *testing.T) {
 	t.Helper()
-	restore := modelstate.SetSamplerForTests(func(_ context.Context, _ *core.Config, model string) modelstate.Snapshot {
+	restore := modelsampler.SetSamplerForTests(func(_ context.Context, _ *core.Config, model string) modelstate.Snapshot {
 		return modelstate.Snapshot{
 			CollectedAt:        "2026-04-20T18:20:00Z",
 			Model:              model,

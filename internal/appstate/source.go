@@ -1,0 +1,49 @@
+package appstate
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"roboticus/internal/pkgfetch"
+)
+
+// InstallByNameOptions installs an app by name, resolving it against a source.
+type InstallByNameOptions struct {
+	Name         string
+	Source       string // archive URL (.tar.gz/.zip) or a local collection directory
+	ProfilesRoot string
+	Force        bool
+}
+
+// InstallByName resolves an app package by name from Source and materializes it.
+// Source is either an http(s) archive URL (the app's subdir is fetched + extracted
+// with the shared, guarded fetcher) or a local directory (the collection root, so
+// the app package is <Source>/<Name>).
+func InstallByName(ctx context.Context, opts InstallByNameOptions) (*InstallResult, error) {
+	name := strings.TrimSpace(opts.Name)
+	src := strings.TrimSpace(opts.Source)
+	if name == "" {
+		return nil, fmt.Errorf("app name is required")
+	}
+	if src == "" {
+		return nil, fmt.Errorf("no apps source configured (set apps.source)")
+	}
+
+	if strings.HasPrefix(src, "http://") || strings.HasPrefix(src, "https://") {
+		dir, cleanup, err := pkgfetch.FetchAndExtract(ctx, src, name, []string{"manifest.toml"})
+		if err != nil {
+			return nil, fmt.Errorf("fetch app %q from %s: %w", name, src, err)
+		}
+		defer cleanup()
+		return InstallFromDir(ctx, InstallOptions{SourceDir: dir, ProfilesRoot: opts.ProfilesRoot, Force: opts.Force})
+	}
+
+	appDir := filepath.Join(src, name)
+	if _, err := os.Stat(filepath.Join(appDir, "manifest.toml")); err != nil {
+		return nil, fmt.Errorf("app %q not found under source %s", name, src)
+	}
+	return InstallFromDir(ctx, InstallOptions{SourceDir: appDir, ProfilesRoot: opts.ProfilesRoot, Force: opts.Force})
+}

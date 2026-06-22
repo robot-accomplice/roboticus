@@ -148,7 +148,7 @@ func retryWithGuards(
 	guards *GuardChain,
 	policy RetryPolicy,
 ) (string, int, error) {
-	result, err := retryWithGuardsDetailed(ctx, executor, session, guards, policy, nil, nil, nil)
+	result, err := retryWithGuardsDetailed(ctx, executor, session, guards, policy, nil, nil, nil, nil, nil)
 	if err != nil {
 		return "", result.Turns, err
 	}
@@ -181,6 +181,8 @@ func retryWithGuardsDetailed(
 	buildGuardContext func() *GuardContext,
 	decideRetry func(ApplyResult, *GuardContext) RetryDisposition,
 	judgeForgive func(ApplyResult, *GuardContext) bool,
+	prepareRetry func(ApplyResult, *GuardContext),
+	widenForToolNotSelected func() bool,
 ) (GuardRetryRun, error) {
 	run := GuardRetryRun{}
 	var lastReason string
@@ -240,6 +242,17 @@ func retryWithGuardsDetailed(
 			guardResult = next
 		}
 		if guards == nil || guards.Len() == 0 || !guardResult.RetryRequested {
+			// No guard requested a retry, but the agent loop may have hard-blocked a
+			// REAL registered tool the model wanted because the embedding-pruned
+			// surface dropped it (tool_not_selected, general case). On a
+			// light+expandable envelope that is the design's "surface insufficient"
+			// signal: widen via Expanded() and retry so the next attempt's surface
+			// includes the tool. The hook consumes the one-shot session signal, so a
+			// subsequent pass cannot re-widen; MaxRetries still bounds total attempts.
+			if attempt < policy.MaxRetries && widenForToolNotSelected != nil && widenForToolNotSelected() {
+				run.GuardRetried = true
+				continue
+			}
 			return run, nil
 		}
 		// Forgive-only grounding judge: if an in-scope behavioral guard rejected
@@ -268,6 +281,15 @@ func retryWithGuardsDetailed(
 		lastReason = guardResult.RetryReason
 		lastViolations = append([]string(nil), guardResult.Violations...)
 		lastGuardContext = guardCtx
+		// Before the next attempt, give the caller a chance to widen the turn
+		// envelope. A capability/authority falsehood on a per-turn lightweight
+		// surface (Defect C) is the DESIGN's Expanded() widening case: the first
+		// pass proved the light envelope insufficient (a needed tool was off the
+		// 4-tool band and got blocked tool_not_selected), so the retry must run on
+		// the wider surface rather than hit the same wall and refuse again.
+		if prepareRetry != nil {
+			prepareRetry(guardResult, guardCtx)
+		}
 		if shouldDiscardRejectedAssistantForRetry(policy, guardResult, guardCtx) {
 			session.DiscardLatestAssistantMessageWithoutToolCalls()
 		}

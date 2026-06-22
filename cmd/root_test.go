@@ -156,3 +156,57 @@ func TestIsDaemonInvocation(t *testing.T) {
 		}
 	}
 }
+
+// TestOwnsTerminal pins the leak fix: the TUI owns the terminal for its whole
+// session, so it MUST be classified alongside the daemon as a process whose
+// operational logs are routed to the file sink (never stderr, which the TUI
+// renders into its viewport). One-shot CLI commands must NOT be classified that
+// way — they keep stderr and run quiet. If this regresses, log lines escape
+// into the full-screen TUI again.
+func TestOwnsTerminal(t *testing.T) {
+	saved := os.Args
+	defer func() { os.Args = saved }()
+
+	cases := []struct {
+		args []string
+		want bool
+	}{
+		{[]string{"roboticus", "serve"}, true},
+		{[]string{"roboticus", "tui"}, true},
+		{[]string{"roboticus", "tui", "--config", "/x.toml"}, true},
+		{[]string{"roboticus", "models", "list"}, false},
+		{[]string{"roboticus", "daemon", "status"}, false},
+		{[]string{"roboticus"}, false},
+	}
+	for _, tc := range cases {
+		os.Args = tc.args
+		if got := ownsTerminal(); got != tc.want {
+			t.Errorf("ownsTerminal(%v) = %v, want %v", tc.args, got, tc.want)
+		}
+	}
+}
+
+// TestShouldRouteLogsToFile_RequiresLiveTerminal pins the regression fix: routing
+// logs to the file sink must require an ACTUAL terminal, not merely a daemon
+// invocation. Under `go test`, stderr is a pipe (not a char device), so even
+// `serve` must keep logs on stderr — the behavior a captured-serve consumer (the
+// soak harness, launchd, `serve | tee`) depends on to see operational logs. The
+// previous code diverted to the file purely on ownsTerminal(), stripping logs from
+// every non-TTY consumer (it broke the soak's bundled-sidecar-bind detection).
+func TestShouldRouteLogsToFile_RequiresLiveTerminal(t *testing.T) {
+	saved := os.Args
+	defer func() { os.Args = saved }()
+
+	// In the test harness stderr is not a live terminal.
+	if stderrIsTerminal() {
+		t.Skip("stderr is a live terminal in this environment; the non-TTY routing path cannot be exercised here")
+	}
+
+	os.Args = []string{"roboticus", "serve"}
+	if ownsTerminal() != true {
+		t.Fatal("precondition: serve must own the terminal (drives log level)")
+	}
+	if shouldRouteLogsToFile() {
+		t.Error("captured (non-TTY) serve must NOT divert logs to the file sink — the consumer needs them on stderr")
+	}
+}

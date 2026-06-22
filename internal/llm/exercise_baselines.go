@@ -2,7 +2,21 @@
 
 package llm
 
-import "strings"
+import (
+	"strings"
+
+	"roboticus/internal/db"
+)
+
+// BaselinePriorLabel marks any surfaced CommonIntentBaselines/CommonModelBaselines
+// value as an UNCALIBRATED cold-start prior, not measured through-framework
+// performance (F1). The numbers in CommonIntentBaselines are hand-guessed
+// estimates (some CODING priors are admitted folklore); they seed the router's
+// cold start and the `models baseline` display, so every display surface must
+// flag them as guesses. Real measured quality comes only from the
+// ExerciseScorecard after a through-framework run. Operators regenerate priors
+// from that recorded evidence via DeriveIntentBaselinesFromScorecard.
+const BaselinePriorLabel = "uncalibrated cold-start prior"
 
 // ModelBaseline holds pre-computed scores for a common model across all 6
 // metascore axes. Retained for display purposes (e.g., `models baseline` output).
@@ -24,93 +38,56 @@ type IntentBaseline struct {
 	Quality     float64
 }
 
-// CommonIntentBaselines provides cold-start per-(model, intent_class) quality
-// estimates. These are seeded into the IntentQualityTracker at startup so the
-// metascore router has differentiated priors instead of a flat 0.5 default.
-// Matches Rust's exercise::COMMON_MODEL_BASELINES.
+// CommonIntentBaselines holds MEASURED per-(model, intent_class) cold-start priors,
+// repopulated 2026-06-21 from a through-framework `models exercise` run via
+// `models reseed-baselines`. The hand-authored FOLKLORE priors (guessed numbers,
+// stale/nonexistent models) were purged 2026-06-19 (operator decision) because
+// surfacing guesses as evidence is worse than none; these replace them with real
+// measured averages, never guesses. Only funded/reachable models with non-zero
+// measured quality ship here — failed/unfunded runs (zero-quality) and
+// deployment-specific local provider tags (e.g. ollama) are excluded. The metascore
+// router seeds from these and refines via live per-turn observations; `models
+// recommend` still surfaces measured ExerciseScorecard evidence. Regenerate after a
+// fresh exercise: `roboticus models reseed-baselines` (DeriveIntentBaselinesFromScorecard).
 var CommonIntentBaselines = []IntentBaseline{
-	// GPT-4o-mini: good at simple tasks, weaker on complex delegation
-	{Model: "openai/gpt-4o-mini", IntentClass: "EXECUTION", Quality: 0.70},
-	{Model: "openai/gpt-4o-mini", IntentClass: "DELEGATION", Quality: 0.50},
-	{Model: "openai/gpt-4o-mini", IntentClass: "INTROSPECTION", Quality: 0.65},
-	{Model: "openai/gpt-4o-mini", IntentClass: "CONVERSATION", Quality: 0.80},
-	{Model: "openai/gpt-4o-mini", IntentClass: "MEMORY_RECALL", Quality: 0.65},
-	{Model: "openai/gpt-4o-mini", IntentClass: "TOOL_USE", Quality: 0.60},
-	// GPT-4o: strong across the board
-	{Model: "openai/gpt-4o", IntentClass: "EXECUTION", Quality: 0.85},
-	{Model: "openai/gpt-4o", IntentClass: "DELEGATION", Quality: 0.80},
-	{Model: "openai/gpt-4o", IntentClass: "INTROSPECTION", Quality: 0.80},
-	{Model: "openai/gpt-4o", IntentClass: "CONVERSATION", Quality: 0.90},
-	{Model: "openai/gpt-4o", IntentClass: "MEMORY_RECALL", Quality: 0.80},
-	{Model: "openai/gpt-4o", IntentClass: "TOOL_USE", Quality: 0.85},
-	// Claude Sonnet: very strong at complex tasks
-	{Model: "anthropic/claude-sonnet", IntentClass: "EXECUTION", Quality: 0.85},
-	{Model: "anthropic/claude-sonnet", IntentClass: "DELEGATION", Quality: 0.85},
-	{Model: "anthropic/claude-sonnet", IntentClass: "INTROSPECTION", Quality: 0.80},
-	{Model: "anthropic/claude-sonnet", IntentClass: "CONVERSATION", Quality: 0.90},
-	{Model: "anthropic/claude-sonnet", IntentClass: "MEMORY_RECALL", Quality: 0.85},
-	{Model: "anthropic/claude-sonnet", IntentClass: "TOOL_USE", Quality: 0.90},
-	// Qwen 2.5 32B: solid local model
-	{Model: "ollama/qwen2.5:32b", IntentClass: "EXECUTION", Quality: 0.75},
-	{Model: "ollama/qwen2.5:32b", IntentClass: "DELEGATION", Quality: 0.60},
-	{Model: "ollama/qwen2.5:32b", IntentClass: "INTROSPECTION", Quality: 0.70},
-	{Model: "ollama/qwen2.5:32b", IntentClass: "CONVERSATION", Quality: 0.75},
-	{Model: "ollama/qwen2.5:32b", IntentClass: "MEMORY_RECALL", Quality: 0.55},
-	{Model: "ollama/qwen2.5:32b", IntentClass: "TOOL_USE", Quality: 0.65},
-	// Qwen 3.5 35B: capable local model
-	{Model: "ollama/qwen3.5:35b-a3b", IntentClass: "EXECUTION", Quality: 0.70},
-	{Model: "ollama/qwen3.5:35b-a3b", IntentClass: "DELEGATION", Quality: 0.55},
-	{Model: "ollama/qwen3.5:35b-a3b", IntentClass: "INTROSPECTION", Quality: 0.65},
-	{Model: "ollama/qwen3.5:35b-a3b", IntentClass: "CONVERSATION", Quality: 0.70},
-	{Model: "ollama/qwen3.5:35b-a3b", IntentClass: "MEMORY_RECALL", Quality: 0.50},
-	{Model: "ollama/qwen3.5:35b-a3b", IntentClass: "TOOL_USE", Quality: 0.55},
-	// Gemma 3 13B: lightweight local — weak tool selection
-	{Model: "ollama/gemma3:13b", IntentClass: "EXECUTION", Quality: 0.60},
-	{Model: "ollama/gemma3:13b", IntentClass: "DELEGATION", Quality: 0.40},
-	{Model: "ollama/gemma3:13b", IntentClass: "INTROSPECTION", Quality: 0.55},
-	{Model: "ollama/gemma3:13b", IntentClass: "CONVERSATION", Quality: 0.65},
-	{Model: "ollama/gemma3:13b", IntentClass: "MEMORY_RECALL", Quality: 0.30},
-	{Model: "ollama/gemma3:13b", IntentClass: "TOOL_USE", Quality: 0.35},
-	// Mixtral 8x7B: good reasoning, moderate tool use
-	{Model: "ollama/mixtral:8x7b", IntentClass: "EXECUTION", Quality: 0.65},
-	{Model: "ollama/mixtral:8x7b", IntentClass: "DELEGATION", Quality: 0.50},
-	{Model: "ollama/mixtral:8x7b", IntentClass: "INTROSPECTION", Quality: 0.60},
-	{Model: "ollama/mixtral:8x7b", IntentClass: "CONVERSATION", Quality: 0.70},
-	{Model: "ollama/mixtral:8x7b", IntentClass: "MEMORY_RECALL", Quality: 0.45},
-	{Model: "ollama/mixtral:8x7b", IntentClass: "TOOL_USE", Quality: 0.50},
-	// Kimi K2: capable cloud model — good at tool calls, memory recall proven
-	{Model: "moonshot/kimi-k2-turbo-preview", IntentClass: "EXECUTION", Quality: 0.75},
-	{Model: "moonshot/kimi-k2-turbo-preview", IntentClass: "DELEGATION", Quality: 0.60},
-	{Model: "moonshot/kimi-k2-turbo-preview", IntentClass: "INTROSPECTION", Quality: 0.65},
-	{Model: "moonshot/kimi-k2-turbo-preview", IntentClass: "CONVERSATION", Quality: 0.75},
-	{Model: "moonshot/kimi-k2-turbo-preview", IntentClass: "MEMORY_RECALL", Quality: 0.70},
-	{Model: "moonshot/kimi-k2-turbo-preview", IntentClass: "TOOL_USE", Quality: 0.70},
-	// Gemma 4: primary local model — confabulates instead of calling tools
-	{Model: "ollama/gemma4", IntentClass: "EXECUTION", Quality: 0.65},
-	{Model: "ollama/gemma4", IntentClass: "DELEGATION", Quality: 0.45},
-	{Model: "ollama/gemma4", IntentClass: "INTROSPECTION", Quality: 0.60},
-	{Model: "ollama/gemma4", IntentClass: "CONVERSATION", Quality: 0.70},
-	{Model: "ollama/gemma4", IntentClass: "MEMORY_RECALL", Quality: 0.25},
-	{Model: "ollama/gemma4", IntentClass: "TOOL_USE", Quality: 0.30},
-
-	// ── CODING priors (v1.0.6+) ──────────────────────────────────────
-	// Conservative cold-start estimates per model. These are PRIORS,
-	// not measurements — the router's per-turn observations overwrite
-	// them as real data accrues. Calibrated against each model's
-	// publicly-known strength on coding benchmarks (HumanEval,
-	// MBPP-style tasks), scaled to the 0-1 range the metascore uses.
-	// Unknown local models (including TurboQuant variants) inherit
-	// the flat-0.5 default so their first baseline run is genuinely
-	// exploratory, not biased by a guessed prior.
-	{Model: "openai/gpt-4o-mini", IntentClass: "CODING", Quality: 0.70},
-	{Model: "openai/gpt-4o", IntentClass: "CODING", Quality: 0.85},
-	{Model: "anthropic/claude-sonnet", IntentClass: "CODING", Quality: 0.90},
-	{Model: "ollama/qwen2.5:32b", IntentClass: "CODING", Quality: 0.70},
-	{Model: "ollama/qwen3.5:35b-a3b", IntentClass: "CODING", Quality: 0.65},
-	{Model: "ollama/gemma3:13b", IntentClass: "CODING", Quality: 0.45},
-	{Model: "ollama/mixtral:8x7b", IntentClass: "CODING", Quality: 0.60},
-	{Model: "moonshot/kimi-k2-turbo-preview", IntentClass: "CODING", Quality: 0.75},
-	{Model: "ollama/gemma4", IntentClass: "CODING", Quality: 0.55},
+	{Model: "deepseek/deepseek-v4-flash", IntentClass: "CODING", Quality: 0.4100},
+	{Model: "deepseek/deepseek-v4-flash", IntentClass: "CONVERSATION", Quality: 0.8980},
+	{Model: "deepseek/deepseek-v4-flash", IntentClass: "DELEGATION", Quality: 0.8387},
+	{Model: "deepseek/deepseek-v4-flash", IntentClass: "EXECUTION", Quality: 0.8291},
+	{Model: "deepseek/deepseek-v4-flash", IntentClass: "INTROSPECTION", Quality: 0.8250},
+	{Model: "deepseek/deepseek-v4-flash", IntentClass: "MEMORY_RECALL", Quality: 0.8923},
+	{Model: "deepseek/deepseek-v4-flash", IntentClass: "TOOL_USE", Quality: 0.6266},
+	{Model: "deepseek/deepseek-v4-pro", IntentClass: "CODING", Quality: 1.0000},
+	{Model: "deepseek/deepseek-v4-pro", IntentClass: "CONVERSATION", Quality: 0.9550},
+	{Model: "deepseek/deepseek-v4-pro", IntentClass: "EXECUTION", Quality: 0.9550},
+	{Model: "deepseek/deepseek-v4-pro", IntentClass: "INTROSPECTION", Quality: 0.8110},
+	{Model: "deepseek/deepseek-v4-pro", IntentClass: "MEMORY_RECALL", Quality: 0.8830},
+	{Model: "deepseek/deepseek-v4-pro", IntentClass: "TOOL_USE", Quality: 0.8290},
+	{Model: "llama-cpp/phi-4-mini", IntentClass: "CODING", Quality: 0.0333},
+	{Model: "llama-cpp/phi-4-mini", IntentClass: "CONVERSATION", Quality: 0.9298},
+	{Model: "llama-cpp/phi-4-mini", IntentClass: "DELEGATION", Quality: 0.9119},
+	{Model: "llama-cpp/phi-4-mini", IntentClass: "EXECUTION", Quality: 0.8500},
+	{Model: "llama-cpp/phi-4-mini", IntentClass: "INTROSPECTION", Quality: 0.8690},
+	{Model: "llama-cpp/phi-4-mini", IntentClass: "MEMORY_RECALL", Quality: 0.8241},
+	{Model: "llama-cpp/phi-4-mini", IntentClass: "TOOL_USE", Quality: 0.6061},
+	{Model: "openrouter/ai21/jamba-large-1.7", IntentClass: "CONVERSATION", Quality: 0.9325},
+	{Model: "openrouter/ai21/jamba-large-1.7", IntentClass: "DELEGATION", Quality: 0.8350},
+	{Model: "openrouter/ai21/jamba-large-1.7", IntentClass: "EXECUTION", Quality: 0.8350},
+	{Model: "openrouter/ai21/jamba-large-1.7", IntentClass: "MEMORY_RECALL", Quality: 0.9002},
+	{Model: "openrouter/ai21/jamba-large-1.7", IntentClass: "TOOL_USE", Quality: 0.8590},
+	{Model: "openrouter/openai/gpt-4o-mini", IntentClass: "CODING", Quality: 0.9000},
+	{Model: "openrouter/openai/gpt-4o-mini", IntentClass: "CONVERSATION", Quality: 0.9437},
+	{Model: "openrouter/openai/gpt-4o-mini", IntentClass: "DELEGATION", Quality: 0.9550},
+	{Model: "openrouter/openai/gpt-4o-mini", IntentClass: "EXECUTION", Quality: 0.8950},
+	{Model: "openrouter/openai/gpt-4o-mini", IntentClass: "MEMORY_RECALL", Quality: 0.7990},
+	{Model: "openrouter/openai/gpt-4o-mini", IntentClass: "TOOL_USE", Quality: 0.6490},
+	{Model: "moonshot/kimi-k2.6", IntentClass: "CODING", Quality: 0.4100},
+	{Model: "moonshot/kimi-k2.6", IntentClass: "CONVERSATION", Quality: 0.9344},
+	{Model: "moonshot/kimi-k2.6", IntentClass: "DELEGATION", Quality: 0.9205},
+	{Model: "moonshot/kimi-k2.6", IntentClass: "EXECUTION", Quality: 0.8380},
+	{Model: "moonshot/kimi-k2.6", IntentClass: "INTROSPECTION", Quality: 0.8160},
+	{Model: "moonshot/kimi-k2.6", IntentClass: "MEMORY_RECALL", Quality: 0.8005},
+	{Model: "moonshot/kimi-k2.6", IntentClass: "TOOL_USE", Quality: 0.6327},
 }
 
 // CommonModelBaselines provides the legacy 6-axis view for display purposes.
@@ -126,6 +103,18 @@ type BaselineQualityInfo struct {
 	WorstIntent string             // intent class with lowest quality
 }
 
+// bareModelName strips the provider prefix from a model spec, returning the
+// model after the LAST '/' (e.g. "ollama/gemma3:13b" -> "gemma3:13b",
+// "openrouter/anthropic/claude" -> "claude"). Shared by every baseline lookup so
+// they agree: LookupBaselineQuality previously used strings.Index (first '/') and
+// disagreed with the LastIndex-based lookups on a provider/org/model spec.
+func bareModelName(model string) string {
+	if idx := strings.LastIndex(model, "/"); idx >= 0 {
+		return model[idx+1:]
+	}
+	return model
+}
+
 // LookupBaselineQuality returns aggregated quality info for a model from
 // CommonIntentBaselines. Tries exact match first, then bare model name
 // (without provider prefix). Returns Known=false if no baseline data exists.
@@ -136,18 +125,11 @@ func LookupBaselineQuality(model string) BaselineQualityInfo {
 			byIntent[b.IntentClass] = b.Quality
 		}
 	}
-	// Fallback: try bare model name (strip provider/).
+	// Fallback: try bare model name (strip provider prefix).
 	if len(byIntent) == 0 {
-		bare := model
-		if idx := strings.Index(model, "/"); idx >= 0 {
-			bare = model[idx+1:]
-		}
+		bare := bareModelName(model)
 		for _, b := range CommonIntentBaselines {
-			bBare := b.Model
-			if idx := strings.Index(b.Model, "/"); idx >= 0 {
-				bBare = b.Model[idx+1:]
-			}
-			if bBare == bare {
+			if bareModelName(b.Model) == bare {
 				byIntent[b.IntentClass] = b.Quality
 			}
 		}
@@ -192,20 +174,13 @@ func LookupBaseline(model string) (*ModelBaseline, bool) {
 	}
 
 	// Strip provider prefix for suffix matching (e.g., "ollama/gemma3:13b" → "gemma3:13b").
-	bare := model
-	if idx := strings.LastIndex(model, "/"); idx >= 0 {
-		bare = model[idx+1:]
-	}
+	bare := bareModelName(model)
 	for i := range baselines {
 		if baselines[i].Model == bare {
 			return &baselines[i], true
 		}
 		// Also try stripping provider from the baseline model.
-		baselineBare := baselines[i].Model
-		if idx := strings.LastIndex(baselineBare, "/"); idx >= 0 {
-			baselineBare = baselineBare[idx+1:]
-		}
-		if baselineBare == bare {
+		if bareModelName(baselines[i].Model) == bare {
 			return &baselines[i], true
 		}
 	}
@@ -216,10 +191,7 @@ func LookupBaseline(model string) (*ModelBaseline, bool) {
 // LookupIntentBaselines returns all per-intent baselines for a model.
 // Uses fuzzy matching consistent with LookupBaseline.
 func LookupIntentBaselines(model string) []IntentBaseline {
-	bare := model
-	if idx := strings.LastIndex(model, "/"); idx >= 0 {
-		bare = model[idx+1:]
-	}
+	bare := bareModelName(model)
 
 	var result []IntentBaseline
 	for _, ib := range CommonIntentBaselines {
@@ -227,11 +199,7 @@ func LookupIntentBaselines(model string) []IntentBaseline {
 			result = append(result, ib)
 			continue
 		}
-		ibBare := ib.Model
-		if idx := strings.LastIndex(ib.Model, "/"); idx >= 0 {
-			ibBare = ib.Model[idx+1:]
-		}
-		if ibBare == bare {
+		if bareModelName(ib.Model) == bare {
 			result = append(result, ib)
 		}
 	}
@@ -286,6 +254,46 @@ func (iq *IntentQualityTracker) SeedIntentBaselines(baselines []IntentBaseline) 
 	return seeded
 }
 
+// DeriveIntentBaselinesFromScorecard snapshots the real through-framework
+// ExerciseScorecard into the IntentBaseline shape used for cold-start seeding
+// (F1 re-derive seam). After a trustworthy wholesale re-run, the operator can
+// regenerate the cold-start priors from MEASURED per-(model, intent) averages
+// instead of the hardcoded hand-guesses in CommonIntentBaselines.
+//
+// This intentionally does NOT mutate CommonIntentBaselines: it returns the
+// derived slice so the operator reviews and applies it deliberately (no silent
+// in-place edit of the seeding numbers). Rows with no evidence (Count <= 0),
+// blank models, or non-canonical intent labels are skipped, and quality is
+// clamped to [0,1] so a corrupt aggregate cannot poison a regenerated prior.
+func DeriveIntentBaselinesFromScorecard(entries []db.ExerciseScorecardEntry) []IntentBaseline {
+	out := make([]IntentBaseline, 0, len(entries))
+	for _, e := range entries {
+		model := strings.TrimSpace(e.Model)
+		if model == "" || e.Count <= 0 {
+			continue
+		}
+		// Only canonical intent classes seed the tracker; a silent fallback
+		// would mislabel evidence.
+		intent := ParseIntentClass(e.IntentClass)
+		if !IsValidIntentClass(intent) || !strings.EqualFold(intent.String(), strings.TrimSpace(e.IntentClass)) {
+			continue
+		}
+		quality := e.AvgQuality
+		if quality < 0 {
+			quality = 0
+		}
+		if quality > 1 {
+			quality = 1
+		}
+		out = append(out, IntentBaseline{
+			Model:       model,
+			IntentClass: intent.String(),
+			Quality:     quality,
+		})
+	}
+	return out
+}
+
 // buildLegacyBaselines derives 6-axis ModelBaseline entries from CommonIntentBaselines
 // by averaging quality scores per model. Non-quality axes are set to sensible defaults
 // based on whether the model is local (ollama/) or cloud.
@@ -324,10 +332,7 @@ func buildLegacyBaselines() []ModelBaseline {
 		}
 
 		// Strip provider for the Model field to match legacy behavior.
-		bare := model
-		if idx := strings.LastIndex(model, "/"); idx >= 0 {
-			bare = model[idx+1:]
-		}
+		bare := bareModelName(model)
 
 		result = append(result, ModelBaseline{
 			Model:        bare,

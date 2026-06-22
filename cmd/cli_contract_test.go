@@ -65,7 +65,7 @@ func TestCLI_TopLevelCommands(t *testing.T) {
 	expected := []string{
 		"serve", "init", "setup", "version",
 		"update", "status", "mechanic", "logs", "circuit",
-		"sessions", "memory", "skills", "mcp", "schedule",
+		"sessions", "traces", "memory", "skills", "mcp", "schedule",
 		"metrics", "wallet", "auth", "config", "models",
 		"plugins", "agents", "agency", "channels", "security", "keystore",
 		"migrate", "daemon", "web", "reset", "uninstall",
@@ -135,7 +135,9 @@ func TestCLI_CommandGroups(t *testing.T) {
 		"daemon":     cliGroupRuntime,
 		"config":     cliGroupConfig,
 		"keystore":   cliGroupConfig,
+		"operator":   cliGroupConfig,
 		"models":     cliGroupIntelligence,
+		"traces":     cliGroupIntelligence,
 		"memory":     cliGroupIntelligence,
 		"agency":     cliGroupIntelligence,
 		"channels":   cliGroupAutomation,
@@ -181,6 +183,7 @@ func TestCLI_SubcommandSets(t *testing.T) {
 		{"cron", []string{"list", "create", "delete", "run", "history", "audit-delivery", "repair-delivery"}},
 		{"schedule", []string{"list", "create", "delete", "run", "history", "audit-delivery", "repair-delivery"}},
 		{"sessions", []string{"list", "show", "delete", "export", "create"}},
+		{"traces", []string{"prompt"}},
 		{"memory", []string{"working", "episodic", "semantic", "search", "stats"}},
 		// v1.0.6: `baseline` consolidated into `exercise` — see
 		// cmd/models/models.go modelsExerciseCmd docstring.

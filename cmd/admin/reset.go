@@ -6,8 +6,6 @@ import (
 	"roboticus/cmd/internal/cmdutil"
 
 	"github.com/spf13/cobra"
-
-	"roboticus/internal/db"
 )
 
 var resetCmd = &cobra.Command{
@@ -34,11 +32,11 @@ var resetCmd = &cobra.Command{
 			return nil
 		}
 
-		store, err := db.Open(cfg.Database.Path)
+		store, closeStore, err := cmdutil.OpenStore()
 		if err != nil {
-			return fmt.Errorf("failed to open database: %w", err)
+			return err
 		}
-		defer func() { _ = store.Close() }()
+		defer closeStore()
 
 		if err := store.TruncateAllData(); err != nil {
 			return fmt.Errorf("reset failed: %w", err)

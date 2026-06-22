@@ -2,14 +2,10 @@ package agent
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"os"
 	"roboticus/cmd/internal/cmdutil"
 	memorycore "roboticus/internal/agent/memory"
-	"roboticus/internal/db"
 	"roboticus/internal/memorystate"
-	"strings"
 
 	"github.com/spf13/cobra"
 )
@@ -155,7 +151,7 @@ func init() {
 }
 
 func readLocalWorkingMemory(ctx context.Context, sessionID string, limit int) (map[string]any, error) {
-	store, closeStore, err := openMemoryStore()
+	store, closeStore, err := cmdutil.OpenStore()
 	if err != nil {
 		return nil, err
 	}
@@ -164,7 +160,7 @@ func readLocalWorkingMemory(ctx context.Context, sessionID string, limit int) (m
 }
 
 func readLocalEpisodicMemory(ctx context.Context, limit int) (map[string]any, error) {
-	store, closeStore, err := openMemoryStore()
+	store, closeStore, err := cmdutil.OpenStore()
 	if err != nil {
 		return nil, err
 	}
@@ -173,7 +169,7 @@ func readLocalEpisodicMemory(ctx context.Context, limit int) (map[string]any, er
 }
 
 func readLocalSemanticMemory(ctx context.Context, category string, limit int) (map[string]any, error) {
-	store, closeStore, err := openMemoryStore()
+	store, closeStore, err := cmdutil.OpenStore()
 	if err != nil {
 		return nil, err
 	}
@@ -182,7 +178,7 @@ func readLocalSemanticMemory(ctx context.Context, category string, limit int) (m
 }
 
 func readLocalMemorySearch(ctx context.Context, query string, limit int) (map[string]any, error) {
-	store, closeStore, err := openMemoryStore()
+	store, closeStore, err := cmdutil.OpenStore()
 	if err != nil {
 		return nil, err
 	}
@@ -191,7 +187,7 @@ func readLocalMemorySearch(ctx context.Context, query string, limit int) (map[st
 }
 
 func readLocalMemoryStats(ctx context.Context, hours int) (map[string]any, error) {
-	store, closeStore, err := openMemoryStore()
+	store, closeStore, err := cmdutil.OpenStore()
 	if err != nil {
 		return nil, err
 	}
@@ -200,7 +196,7 @@ func readLocalMemoryStats(ctx context.Context, hours int) (map[string]any, error
 }
 
 func runLocalMemoryConsolidation(ctx context.Context) (map[string]any, error) {
-	store, closeStore, err := openMemoryStore()
+	store, closeStore, err := cmdutil.OpenStore()
 	if err != nil {
 		return nil, err
 	}
@@ -226,7 +222,7 @@ func runLocalMemoryConsolidation(ctx context.Context) (map[string]any, error) {
 }
 
 func runLocalMemoryReindex(ctx context.Context) (map[string]any, error) {
-	store, closeStore, err := openMemoryStore()
+	store, closeStore, err := cmdutil.OpenStore()
 	if err != nil {
 		return nil, err
 	}
@@ -241,28 +237,6 @@ func runLocalMemoryReindex(ctx context.Context) (map[string]any, error) {
 		"indexed":        report.Indexed,
 		"skipped_reason": report.SkippedReason,
 	}, nil
-}
-
-func openMemoryStore() (*db.Store, func(), error) {
-	cfg, err := cmdutil.LoadConfig()
-	if err != nil {
-		return nil, func() {}, err
-	}
-	dbPath := strings.TrimSpace(cfg.Database.Path)
-	if dbPath == "" {
-		return nil, func() {}, fmt.Errorf("database path is not configured")
-	}
-	if _, err := os.Stat(dbPath); err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, func() {}, fmt.Errorf("memory database not found at %s", dbPath)
-		}
-		return nil, func() {}, fmt.Errorf("read memory database: %w", err)
-	}
-	store, err := db.Open(dbPath)
-	if err != nil {
-		return nil, func() {}, fmt.Errorf("open memory database: %w", err)
-	}
-	return store, func() { _ = store.Close() }, nil
 }
 
 func commandContext(cmd *cobra.Command) context.Context {

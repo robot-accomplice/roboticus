@@ -1,6 +1,7 @@
 package routes
 
 import (
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -144,26 +145,15 @@ func GetTraceFlow(store *db.Store) http.HandlerFunc {
 func GetTurnDiagnostics(store *db.Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		turnID := chi.URLParam(r, "turn_id")
-		s, err := scanTurnDiagnosticsSummary(r.Context(), store, turnID)
+		data, err := TurnDiagnosticsData(r.Context(), store, turnID)
 		if err != nil {
-			writeError(w, http.StatusNotFound, "turn diagnostics not found")
+			if errors.Is(err, sql.ErrNoRows) {
+				writeError(w, http.StatusNotFound, "turn diagnostics not found")
+			} else {
+				writeError(w, http.StatusInternalServerError, "failed to load turn diagnostics")
+			}
 			return
 		}
-
-		events, typedEvents, ok := loadTurnDiagnosticEvents(w, r.Context(), store, turnID)
-		if !ok {
-			return
-		}
-
-		summary := buildTurnDiagnosticsSummary(s, typedEvents)
-
-		writeJSON(w, http.StatusOK, map[string]any{
-			"route_family": "traces",
-			"artifact":     "turn_diagnostics",
-			"fidelity":     "macro_detail",
-			"turn_id":      s.tid,
-			"summary":      summary,
-			"events":       events,
-		})
+		writeJSON(w, http.StatusOK, data)
 	}
 }

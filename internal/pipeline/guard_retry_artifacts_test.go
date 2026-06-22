@@ -226,11 +226,44 @@ func TestGuardOutcome_UsesContextualGuardsWhenSessionAvailable(t *testing.T) {
 
 	pipe := &Pipeline{guards: NewGuardChain(&promptEchoContextGuard{})}
 	outcome := &Outcome{Content: "original"}
-	result := pipe.guardOutcome(Config{GuardSet: GuardSetFull}, sess, outcome)
+	result := pipe.guardOutcome(&pipelineContext{cfg: Config{GuardSet: GuardSetFull}, session: sess}, outcome)
 	if result == nil {
 		t.Fatal("result = nil")
 	}
 	if result.Content != "context-aware rewrite" {
 		t.Fatalf("result.Content = %q, want context-aware rewrite", result.Content)
+	}
+}
+
+// TestGuardOutcome_RecordsContentRewriteForFidelityRCA locks the Rule-14
+// answer-fidelity instrumentation: when the guard chain rewrites a direct-path
+// answer, a guard_content_rewrite event is recorded with content_head before/
+// after, so a guard-overwrite of a CORRECT model answer is provable from
+// recorded state instead of being shipped silently.
+func TestGuardOutcome_RecordsContentRewriteForFidelityRCA(t *testing.T) {
+	sess := session.New("s1", "agent-1", "TestBot")
+	sess.AddUserMessage("context please")
+
+	pipe := &Pipeline{guards: NewGuardChain(&promptEchoContextGuard{})}
+	dr := NewTurnDiagnosticsRecorder("s1", "t1", "api")
+	outcome := &Outcome{Content: "original correct answer"}
+
+	pipe.guardOutcome(&pipelineContext{cfg: Config{GuardSet: GuardSetFull}, session: sess, dr: dr}, outcome)
+
+	var ev *TurnDiagnosticEvent
+	for i := range dr.events {
+		if dr.events[i].Type == "guard_content_rewrite" {
+			ev = &dr.events[i]
+			break
+		}
+	}
+	if ev == nil {
+		t.Fatal("guard rewrote the direct-path answer but no guard_content_rewrite event was recorded (answer-fidelity RCA blind)")
+	}
+	if ev.Details["content_head_before"] == nil || ev.Details["content_head_after"] == nil {
+		t.Fatalf("guard_content_rewrite missing content_head before/after: %+v", ev.Details)
+	}
+	if ev.Details["content_head_before"] == ev.Details["content_head_after"] {
+		t.Fatal("content_head before/after identical despite a rewrite")
 	}
 }

@@ -1,8 +1,13 @@
 package configcmd
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 func TestBuildConfigTOML_Ollama(t *testing.T) {
@@ -88,6 +93,59 @@ func TestBuildConfigTOML_DeepSeek(t *testing.T) {
 	}
 	if strings.Contains(out, "sk-deepseek") {
 		t.Error("config output must not include raw DeepSeek API key")
+	}
+}
+
+// TestSetupConfig_LocalChatHostEnabledRoundTrips proves that accepting the local
+// chat suggestion produces VALID TOML that round-trips through the real config
+// loader to an EffectiveChatHost-enabled config pinned to the SELECTED model — so a
+// fresh install actually gets a working, hardware-appropriate local chat route, not
+// just a string that looks right.
+func TestSetupConfig_LocalChatHostEnabledRoundTrips(t *testing.T) {
+	// A representative selection (what SelectChatModel returns for a 16GB machine).
+	choice := llm.SelectChatModel(16 * llm.GiB).GGUF
+	content := buildConfigTOML("Bot", "ollama", "") + localChatHostTOML(&choice)
+	path := filepath.Join(t.TempDir(), "roboticus.toml")
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := core.LoadConfigFromFile(path)
+	if err != nil {
+		t.Fatalf("generated config must be valid TOML: %v\n%s", err, content)
+	}
+	if !cfg.Models.LocalChatHost.Enable {
+		t.Fatalf("local_chat_host.enable should round-trip to true, got %+v", cfg.Models.LocalChatHost)
+	}
+	// The selected pin must round-trip verbatim, and EffectiveChatHost must use it.
+	if cfg.Models.LocalChatHost.GGUF.SHA256 != choice.SHA256 || cfg.Models.LocalChatHost.GGUF.Repo != choice.Repo {
+		t.Fatalf("selected GGUF pin must round-trip; got %+v want %+v", cfg.Models.LocalChatHost.GGUF, choice)
+	}
+	spec, enabled := llm.EffectiveChatHost(&cfg)
+	if !enabled {
+		t.Fatal("accepted suggestion must yield an enabled chat host")
+	}
+	if spec.SHA256 != choice.SHA256 {
+		t.Fatalf("enabled host must serve the selected model; got %+v want %+v", spec, choice)
+	}
+}
+
+// TestSetupConfig_LocalChatHostDeclined verifies declining writes no host block
+// and leaves the host disabled (degrade-not-regress for users who say no).
+func TestSetupConfig_LocalChatHostDeclined(t *testing.T) {
+	content := buildConfigTOML("Bot", "ollama", "") + localChatHostTOML(nil)
+	if strings.Contains(content, "local_chat_host") {
+		t.Errorf("declined suggestion must not write a local_chat_host block:\n%s", content)
+	}
+	path := filepath.Join(t.TempDir(), "roboticus.toml")
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := core.LoadConfigFromFile(path)
+	if err != nil {
+		t.Fatalf("config must be valid TOML: %v", err)
+	}
+	if _, enabled := llm.EffectiveChatHost(&cfg); enabled {
+		t.Error("declined suggestion must leave the chat host disabled")
 	}
 }
 

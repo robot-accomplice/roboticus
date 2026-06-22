@@ -18,7 +18,7 @@ import (
 	"roboticus/internal/pipeline"
 	"roboticus/internal/schedule"
 	"roboticus/internal/sessionstate"
-	"roboticus/internal/statsstate"
+	"roboticus/internal/statsview"
 	"roboticus/internal/turnstate"
 	"roboticus/internal/walletstate"
 	"strings"
@@ -422,7 +422,7 @@ func turnFeedbackError(err error, requestID string) ServerMessage {
 func handleRecommendationsGenerateControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
 	requestID, _ := cmd.Patch["request_id"].(string)
 	period := stringFromPatch(cmd.Patch, "period")
-	result, err := statsstate.GenerateRecommendationAnalysis(ctx, deps.Store, period)
+	result, err := statsview.GenerateRecommendationAnalysis(ctx, deps.Store, period)
 	if err != nil {
 		return controlErrorWithRequest("recommendations.generate.error", "generate_failed", err.Error(), nil, requestID)
 	}

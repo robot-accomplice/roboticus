@@ -220,6 +220,13 @@ func (rq *RouteQueries) InstallTheme(ctx context.Context, id, name, content stri
 	return err
 }
 
+// GetThemeContent returns the stored JSON content of an installed theme by id.
+func (rq *RouteQueries) GetThemeContent(ctx context.Context, id string) (string, error) {
+	var content string
+	err := rq.q.QueryRowContext(ctx, `SELECT content FROM installed_themes WHERE id = ?`, id).Scan(&content)
+	return content, err
+}
+
 // UninstallTheme removes a catalog theme from the installed_themes table.
 func (rq *RouteQueries) UninstallTheme(ctx context.Context, id string) error {
 	_, err := rq.q.ExecContext(ctx, `DELETE FROM installed_themes WHERE id = ?`, id)

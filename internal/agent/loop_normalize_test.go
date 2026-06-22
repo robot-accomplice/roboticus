@@ -414,7 +414,7 @@ func TestLoop_NormalizesAllowedTildePathBeforePolicy(t *testing.T) {
 	session := NewSession("sess-tilde", "agent-1", "TestBot")
 	session.Workspace = t.TempDir()
 	session.AllowedPaths = []string{root}
-	session.Authority = core.AuthorityCreator
+	session.Authority = core.AuthorityOperator
 	session.SetSelectedToolDefs([]llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{Name: "read_file"}}})
 	session.AddUserMessage("read the architecture document")
 	obs := &recordingObserver{}

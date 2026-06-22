@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
 	"net/http"
 	"os"
@@ -74,7 +75,32 @@ func FindThemeByID(ctx context.Context, store *db.Store, id string) (ThemeManife
 			return t, true
 		}
 	}
+	// Any other installed theme (e.g. an app-bundled custom theme) is resolved
+	// from its stored JSON content, so resolution isn't limited to the catalog.
+	if t, ok := installedThemeManifest(ctx, store, id); ok {
+		return t, true
+	}
 	return ThemeManifest{}, false
+}
+
+// installedThemeManifest loads an installed theme's manifest from its stored JSON
+// content in the profile/instance DB.
+func installedThemeManifest(ctx context.Context, store *db.Store, id string) (ThemeManifest, bool) {
+	if store == nil {
+		return ThemeManifest{}, false
+	}
+	content, err := db.NewRouteQueries(store).GetThemeContent(ctx, id)
+	if err != nil || strings.TrimSpace(content) == "" {
+		return ThemeManifest{}, false
+	}
+	var t ThemeManifest
+	if json.Unmarshal([]byte(content), &t) != nil {
+		return ThemeManifest{}, false
+	}
+	if strings.TrimSpace(t.ID) == "" {
+		t.ID = id
+	}
+	return t, true
 }
 
 func Catalog(ctx context.Context, store *db.Store) []map[string]any {
@@ -202,12 +228,39 @@ func DownloadThemeTextures(themeID string, manifest *ThemeManifest) error {
 	for name, tex := range manifest.Textures {
 		coreTextures[name] = core.ThemeTextureEntry{Kind: tex.Kind, Value: tex.Value, Tile: tex.Tile}
 	}
-	updated, err := core.DownloadThemeTextures(themeID, coreTextures)
+	updated, err := core.DownloadThemeTextures(themeID, coreTextures, downloadThemeTextureFile)
 	if err != nil {
 		return err
 	}
 	for name, tex := range updated {
 		manifest.Textures[name] = ThemeTexture{Kind: tex.Kind, Value: tex.Value, Tile: tex.Tile}
+	}
+	return nil
+}
+
+// downloadThemeTextureFile fetches a URL texture and writes it to localPath.
+// It is the net/http-backed URLFetcher passed to core.DownloadThemeTextures so
+// the net/http dependency lives here, not in core.
+func downloadThemeTextureFile(url, localPath string) error {
+	resp, err := http.Get(url) //nolint:gosec // theme texture URLs are admin-configured
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != 200 {
+		return fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+
+	f, err := os.Create(localPath)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(f, resp.Body); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("finalize: %w", err)
 	}
 	return nil
 }

@@ -36,11 +36,20 @@ type Daemon struct {
 	inboundDeduper  inboundMessageClaimer
 	embedClient     *llm.EmbeddingClient
 	embedderSidecar atomic.Pointer[proc.Supervisor]
-	memMgr          *memory.Manager
-	skillInv        *skillInventory
-	agencySvc       *agency.Service
-	agencyRunner    pipeline.Runner
-	configWatcher   *core.ConfigWatcher
+	chatSidecar     atomic.Pointer[proc.Supervisor]
+	// Chat-sidecar runtime lifecycle: stop+done track the current sidecar so it can be
+	// stopped-and-waited before relaunching (RestartChatSidecar) — activating an
+	// installed/enabled model without a daemon restart. chatSidecarMu guards the two
+	// fields; chatSidecarRestartMu serializes whole restarts so two can't race the port.
+	chatSidecarMu        sync.Mutex
+	chatSidecarRestartMu sync.Mutex
+	chatSidecarStop      context.CancelFunc
+	chatSidecarDone      chan struct{}
+	memMgr               *memory.Manager
+	skillInv             *skillInventory
+	agencySvc            *agency.Service
+	agencyRunner         pipeline.Runner
+	configWatcher        *core.ConfigWatcher
 
 	startupStart       time.Time
 	runtimeCtx         context.Context

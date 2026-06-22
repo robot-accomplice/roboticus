@@ -1,6 +1,7 @@
 package daemon
 
 import (
+	"context"
 	"net/url"
 	"strings"
 
@@ -11,19 +12,84 @@ import (
 	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
+	"roboticus/internal/llm"
 	"roboticus/internal/plugin"
 	"roboticus/internal/pluginstate"
 )
 
-func newAgencyService(cfg core.AgencyConfig, store *db.Store) *agency.Service {
+func newAgencyService(cfg *core.Config, store *db.Store, embedClient *llm.EmbeddingClient) *agency.Service {
 	candidates := db.NewAgencyCandidateRepository(store)
-	return agency.NewService(
-		cfg,
-		db.NewAgencyRepository(store),
+	providers := []agency.CandidateProvider{
 		agency.NewSchedulerProvider(candidates),
 		agency.NewTaskProvider(candidates),
 		agency.NewMemoryProvider(candidates),
-	)
+		agency.NewRelationshipProvider(candidates),
+	}
+	// Vault provider (proactive episodic recall, "your vault is my map"): wired only
+	// when Obsidian is enabled, with the scanned vault as the lexical-search adapter
+	// and the ProactiveMemory read as the open-loop source. The scope ("vault") is
+	// off by default, so even when wired it stays dormant until the operator opts in.
+	if cfg.Obsidian.Enabled && strings.TrimSpace(cfg.Obsidian.VaultPath) != "" {
+		vault := agent.NewObsidianVault(agent.ObsidianConfig{VaultPath: cfg.Obsidian.VaultPath})
+		if err := vault.Scan(); err != nil {
+			log.Warn().Err(err).Str("vault", vault.Root()).Msg("vault provider disabled: vault scan failed")
+		} else {
+			vaultProvider := agency.NewVaultProvider(
+				&obsidianVaultSearch{vault: vault},
+				&proactiveOpenLoops{candidates: candidates},
+			)
+			// Upgrade open-loop↔note matching from lexical to embedding-semantic
+			// relevance when the embedding client is wired (mirrors the skills
+			// relevance gate). A nil client leaves the provider lexical-only.
+			if embedClient != nil {
+				vaultProvider.SetEmbedder(&agencyVaultEmbedder{ec: embedClient})
+			}
+			providers = append(providers, vaultProvider)
+		}
+	}
+	return agency.NewService(cfg.Agency, db.NewAgencyRepository(store), providers...)
+}
+
+// agencyVaultEmbedder adapts *llm.EmbeddingClient to agency.agencyEmbedder so the
+// agency package can rank open-loop↔note relevance semantically without importing
+// internal/llm (which would risk an import cycle). It embeds with
+// TaskClassification — the same task the skills relevance gate and the guard
+// semantic classifier use — so the loop↔note comparison is symmetric and
+// in-distribution for the pinned, task-prefixed embedder.
+type agencyVaultEmbedder struct {
+	ec *llm.EmbeddingClient
+}
+
+func (e *agencyVaultEmbedder) Embed(ctx context.Context, text string) ([]float32, error) {
+	return e.ec.EmbedSingle(ctx, text, llm.TaskClassification)
+}
+
+// obsidianVaultSearch adapts *agent.ObsidianVault to agency.vaultSearch so the
+// agency package relates open loops to vault notes without importing internal/agent
+// (avoiding the agency→agent import cycle). It maps the agent note type to the
+// stdlib-typed agency.VaultNote the port declares.
+type obsidianVaultSearch struct {
+	vault *agent.ObsidianVault
+}
+
+func (a *obsidianVaultSearch) SearchVault(query string, limit int) []agency.VaultNote {
+	notes := a.vault.SearchNotes(query, limit)
+	out := make([]agency.VaultNote, 0, len(notes))
+	for _, n := range notes {
+		out = append(out, agency.VaultNote{Title: n.Title, Path: n.Path})
+	}
+	return out
+}
+
+// proactiveOpenLoops adapts the agency candidate repository's ProactiveMemory read
+// to agency.openLoopSource: the vault provider's open loops are exactly the recent,
+// signal-bearing executive working-memory entries the memory provider already uses.
+type proactiveOpenLoops struct {
+	candidates *db.AgencyCandidateRepository
+}
+
+func (a *proactiveOpenLoops) OpenLoops(ctx context.Context) ([]core.AgencyMemoryRow, error) {
+	return a.candidates.ProactiveMemory(ctx)
 }
 
 func registerWebTools(tools *agent.ToolRegistry, cfg core.WebToolsConfig) {

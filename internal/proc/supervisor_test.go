@@ -111,3 +111,35 @@ func TestSupervisor_DegradesWhenNeverHealthy(t *testing.T) {
 		t.Fatal("a never-ready child must not report Healthy")
 	}
 }
+
+func TestSupervisor_OnStartErrorFiresWhenNeverHealthy(t *testing.T) {
+	// A child that never passes its health gate must surface a start error so the
+	// failure is diagnosable. OnUnavailable only fires after a process was healthy,
+	// so without OnStartError a crash-on-load reports nothing (UI stuck at "starting").
+	alwaysFailing := func(context.Context) error { return errors.New("not ready") }
+	fired := make(chan string, 8)
+	s := proc.NewSupervisor(helper("sleep"), proc.SupervisorConfig{
+		Health:         alwaysFailing,
+		StartupTimeout: 60 * time.Millisecond,
+		HealthInterval: 15 * time.Millisecond,
+		RestartBackoff: 5 * time.Millisecond,
+		MaxBackoff:     10 * time.Millisecond,
+		RestartBudget:  3,
+		OnStartError: func(diag string) {
+			select {
+			case fired <- diag:
+			default:
+			}
+		},
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go s.Run(ctx)
+
+	select {
+	case <-fired:
+		// A never-healthy spawn surfaced a start error, as required.
+	case <-time.After(5 * time.Second):
+		t.Fatal("OnStartError never fired for a child that never became healthy")
+	}
+}

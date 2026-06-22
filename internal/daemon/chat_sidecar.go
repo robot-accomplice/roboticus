@@ -1,0 +1,245 @@
+package daemon
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"os"
+	"strconv"
+	"time"
+
+	"github.com/rs/zerolog/log"
+
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"roboticus/internal/proc"
+)
+
+// chatSidecarValidateTimeout bounds the one-shot generation validation run when
+// the chat sidecar first reports healthy. Generation is slower than the
+// embedder's tiny embed probe, so it gets a larger budget.
+const chatSidecarValidateTimeout = 60 * time.Second
+
+// chatSidecarStopTimeout bounds how long RestartChatSidecar waits for the previous
+// sidecar to fully exit (freeing the loopback port) before relaunching.
+const chatSidecarStopTimeout = 15 * time.Second
+
+// startChatSidecar launches the bundled chat sidecar when the host is enabled AND
+// a chat GGUF is configured AND the llama-server binary is provisioned. It is a
+// no-op otherwise (disabled by default), so existing installs keep their exact
+// behavior — degrade-not-regress, identical to startEmbedderSidecar. The
+// provisioning + supervised llama-server run on the daemon runtime context under
+// its WaitGroup so shutdown reaps them.
+//
+// Note on registration: the bundled-chat route is ALWAYS registered as a routing
+// candidate at buildLLMService time (a last-resort fallback), so this supervisor only
+// OWNS THE PROCESS. While the process is stopped/starting/unhealthy the route's loopback
+// calls fail and the circuit breaker skips it — the router simply has no usable local
+// route, never a fabricated one. Because the route is always present, RestartChatSidecar
+// can activate an installed/enabled model at runtime by swapping the process behind the
+// stable loopback port, with no daemon restart and no router rebuild.
+func (d *Daemon) startChatSidecar(ctx context.Context) {
+	spec, enabled := llm.EffectiveChatHost(d.cfg)
+	if !enabled {
+		return
+	}
+	binPath := llm.SidecarBinaryPath(d.cfg)
+	if _, err := os.Stat(binPath); err != nil {
+		log.Warn().Str("path", binPath).
+			Msg("bundled chat host enabled but llama-server is not provisioned; local chat route stays unavailable")
+		return
+	}
+	d.launchChatSidecar(ctx, binPath, spec)
+}
+
+// launchChatSidecar runs the chat sidecar under a CANCELABLE child of parentCtx, tracking
+// its cancel + a done channel so RestartChatSidecar can stop-and-wait before relaunching
+// (the new process must not race the loopback port the old one held). The goroutine joins
+// the daemon WaitGroup so shutdown reaps it.
+func (d *Daemon) launchChatSidecar(parentCtx context.Context, binPath string, spec llm.GGUFSpec) {
+	sidecarCtx, cancel := context.WithCancel(parentCtx)
+	done := make(chan struct{})
+	d.chatSidecarMu.Lock()
+	d.chatSidecarStop = cancel
+	d.chatSidecarDone = done
+	d.chatSidecarMu.Unlock()
+	d.wg.Add(1)
+	go func() {
+		defer d.wg.Done()
+		defer close(done)
+		d.runChatSidecar(sidecarCtx, binPath, spec)
+	}()
+}
+
+// RestartChatSidecar stops the running chat sidecar (if any), reloads the on-disk config,
+// and relaunches the sidecar for the now-effective model — so installing or enabling a
+// model activates it WITHOUT a daemon restart (the route is always registered; this just
+// swaps the process behind the stable loopback port). It is a no-op-to-stopped when the
+// host is disabled. Whole restarts are serialized so two callers can't race the port; the
+// breaker is left to its own recovery (a last-resort route is rarely tripped, and if it
+// was, its recovery probe re-closes it once the fresh process serves).
+func (d *Daemon) RestartChatSidecar(ctx context.Context) error {
+	d.chatSidecarRestartMu.Lock()
+	defer d.chatSidecarRestartMu.Unlock()
+
+	d.chatSidecarMu.Lock()
+	stop, done := d.chatSidecarStop, d.chatSidecarDone
+	d.chatSidecarStop, d.chatSidecarDone = nil, nil
+	d.chatSidecarMu.Unlock()
+	if stop != nil {
+		stop()
+		if done != nil {
+			select {
+			case <-done:
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(chatSidecarStopTimeout):
+				log.Warn().Msg("timed out waiting for the previous chat sidecar to stop; relaunching anyway (the supervisor will retry the port)")
+			}
+		}
+	}
+
+	cfg, err := core.LoadConfigFromFile(core.ConfigFilePath())
+	if err != nil {
+		return fmt.Errorf("reload config for chat host restart: %w", err)
+	}
+	spec, enabled := llm.EffectiveChatHost(&cfg)
+	if !enabled {
+		d.chatSidecar.Store(nil)
+		log.Info().Msg("chat host disabled; sidecar stopped and not restarted")
+		return nil
+	}
+	binPath := llm.SidecarBinaryPath(&cfg)
+	if _, statErr := os.Stat(binPath); statErr != nil {
+		return fmt.Errorf("bundled llama-server not provisioned at %s: %w", binPath, statErr)
+	}
+	d.launchChatSidecar(d.runtimeCtx, binPath, spec)
+	log.Info().Str("model", spec.File).Msg("bundled chat host restarted at runtime; local chat route live without a daemon restart")
+	return nil
+}
+
+// runChatSidecar provisions the pinned chat GGUF, then supervises llama-server
+// serving the OpenAI-compatible chat-completions API on a loopback port. On
+// first healthy it runs a one-shot generation probe; the route is already
+// registered, so a failed probe just logs (the breaker handles the unhealthy
+// window). Blocks until ctx is cancelled.
+func (d *Daemon) runChatSidecar(ctx context.Context, binPath string, spec llm.GGUFSpec) {
+	ggufPath := llm.BundledGGUFPath(d.cfg, spec)
+	if err := llm.ProvisionGGUF(ctx, spec, ggufPath, provisionHTTPClient(), func(msg string) {
+		log.Info().Str("chat_host", "provision").Msg(msg)
+	}, nil); err != nil {
+		log.Error().Err(err).Msg("chat host GGUF provisioning failed; local chat route stays unavailable")
+		return
+	}
+
+	port := llm.DefaultChatSidecarPort
+	sup := proc.NewSupervisor(
+		proc.Options{
+			Command:     binPath,
+			Args:        chatLlamaServerArgs(ggufPath, port),
+			Env:         sidecarLibraryEnv(binPath), // reused: DYLD/LD_LIBRARY_PATH for the bundled libs
+			StderrLimit: proc.DefaultStderrLimit,
+			Sandbox:     d.cfg.SandboxApplier(),
+		},
+		proc.SupervisorConfig{
+			Health: func(hctx context.Context) error { return probeChatHealth(hctx, port) },
+			OnHealthy: func() {
+				// /health proves the process is up; a one-shot completion proves it
+				// actually GENERATES before we trust the route. The route is already a
+				// routing candidate, so this is a diagnostic gate, not a binding swap.
+				client, err := llm.NewClient(llm.SidecarChatProvider(port))
+				if err != nil {
+					log.Error().Err(err).Msg("chat host healthy but client build failed; local chat route may be unusable")
+					return
+				}
+				probeCtx, cancel := context.WithTimeout(ctx, chatSidecarValidateTimeout)
+				err = llm.ValidateSidecarGeneration(probeCtx, client)
+				cancel()
+				if err != nil {
+					log.Error().Err(err).Msg("bundled chat host is up but failed generation validation; the route's calls will fail until it serves correctly")
+					return
+				}
+				log.Info().Int("port", port).Msg("bundled chat host validated; local chat route live")
+			},
+			OnUnavailable: func() {
+				log.Warn().Msg("bundled chat host unavailable; local chat route is down until it recovers")
+			},
+			OnStartError: func(diagnostic string) {
+				// The model never reached healthy (failed to load / crashed on start).
+				// Surface llama-server's own output so "stuck at starting" is diagnosable
+				// instead of opaque — e.g. unsupported arch, bad GGUF, OOM.
+				log.Error().Str("model", spec.File).Str("llama_server", diagnostic).
+					Msg("bundled chat host failed to start; the model did not become healthy")
+			},
+		},
+	)
+	d.chatSidecar.Store(sup)
+	sup.Run(ctx)
+}
+
+// ChatSidecarState reports the chat sidecar supervisor's state for status
+// surfaces, or "" when no chat sidecar is running. Read concurrently with the
+// supervisor goroutine's Store, so the field is an atomic pointer.
+func (d *Daemon) ChatSidecarState() string {
+	if sup := d.chatSidecar.Load(); sup != nil {
+		return sup.State().String()
+	}
+	return ""
+}
+
+// Resource bounds for the chat sidecar. Unlike the embedder (tiny ctx/batch for
+// short embedding inputs), generation needs a real context window and a batch
+// sized for prompt ingest. These are conservative generation-appropriate
+// defaults: large enough to be a usable local route, bounded so a background
+// host does not starve the host machine.
+const (
+	// chatCtxSize is the context window. Generous enough for a turn's prompt +
+	// reply on a small local model, while keeping the KV/compute buffers bounded.
+	chatCtxSize = 8192
+	// chatBatchSize is the logical batch for prompt ingest.
+	chatBatchSize = 512
+	// chatUbatchSize is the physical batch — the dominant compute-buffer driver.
+	chatUbatchSize = 256
+	// chatThreads caps CPU threads so a background chat host does not saturate
+	// every core.
+	chatThreads = 4
+)
+
+// chatLlamaServerArgs builds the chat-server invocation: load the GGUF and serve
+// the OpenAI-compatible chat-completions API on loopback with
+// generation-appropriate context/batch (NOT the embedder's tiny caps and no
+// --embedding flag). One parallel slot keeps memory bounded for a single-user
+// background route.
+func chatLlamaServerArgs(ggufPath string, port int) []string {
+	return []string{
+		"--model", ggufPath,
+		"--ctx-size", strconv.Itoa(chatCtxSize),
+		"--batch-size", strconv.Itoa(chatBatchSize),
+		"--ubatch-size", strconv.Itoa(chatUbatchSize),
+		"--parallel", "1",
+		"--threads", strconv.Itoa(chatThreads),
+		"--host", llm.SidecarHost,
+		"--port", strconv.Itoa(port),
+	}
+}
+
+// probeChatHealth is the supervisor health probe: a bounded GET of llama-server's
+// /health on the chat port. Reuses the embedder's health-timeout and status-error
+// contract.
+func probeChatHealth(ctx context.Context, port int) error {
+	hctx, cancel := context.WithTimeout(ctx, embedderSidecarHealthTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(hctx, http.MethodGet, llm.SidecarHealthURL(port), nil)
+	if err != nil {
+		return err
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return &healthStatusError{status: resp.StatusCode}
+	}
+	return nil
+}

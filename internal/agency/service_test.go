@@ -338,3 +338,51 @@ func TestServiceEvaluate_BudgetDisabledKeepsLegacyBehavior(t *testing.T) {
 		t.Fatalf("with budget disabled the candidate must be classified normally, got %#v", summary.Results)
 	}
 }
+
+// TestServiceEvaluate_PerCycleCapBoundsAggregatedCandidates proves the global
+// per-cycle cap is applied across providers after aggregation: when providers
+// return more candidates than the cap, only the cap-many highest-ranked
+// (collection-order, since each provider emits its rows pre-ranked) reach
+// evaluation. Without the cap, up to ~60 mostly-churn candidates/tick would be
+// classified and audited.
+func TestServiceEvaluate_PerCycleCapBoundsAggregatedCandidates(t *testing.T) {
+	cfg := budgetCfg()
+	cfg.MaxCandidateAttempts = 0
+	cfg.DecisionCooldownMinutes = 0
+	cfg.ParkRetryAfterHours = 0
+
+	total := core.AgencyMaxCandidatesPerCycle + 15
+	candidates := make([]CandidateAction, 0, total)
+	for i := 0; i < total; i++ {
+		candidates = append(candidates, diagCandidate("memory-diagnose-"+itoaTest(i)))
+	}
+
+	audit := &fakeAuditStore{}
+	svc := NewService(cfg, audit, fakeCandidateProvider{candidates: candidates})
+
+	summary, err := svc.EvaluateDetailed(context.Background())
+	if err != nil {
+		t.Fatalf("evaluate: %v", err)
+	}
+	if len(summary.Results) != core.AgencyMaxCandidatesPerCycle {
+		t.Fatalf("aggregated candidates must be capped to %d, got %d", core.AgencyMaxCandidatesPerCycle, len(summary.Results))
+	}
+	// Highest-ranked (earliest in collection order) are kept.
+	if summary.Results[0].Decision.CandidateID != "memory-diagnose-0" {
+		t.Fatalf("cap must keep the highest-ranked candidates, first = %q", summary.Results[0].Decision.CandidateID)
+	}
+}
+
+func itoaTest(i int) string {
+	if i == 0 {
+		return "0"
+	}
+	var b [20]byte
+	pos := len(b)
+	for i > 0 {
+		pos--
+		b[pos] = byte('0' + i%10)
+		i /= 10
+	}
+	return string(b[pos:])
+}

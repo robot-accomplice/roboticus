@@ -88,6 +88,19 @@ type DigestConfig struct {
 	DecayHalfLifeDays float64 `json:"decay_half_life_days" toml:"decay_half_life_days" mapstructure:"decay_half_life_days"`
 }
 
+// CompactionConfig controls the runtime compaction engine wiring.
+//
+// The engine ALWAYS runs off the critical path and stores a per-session digest.
+// UseDigest enables LIVE-turn consumption (default ON): the agent context builder
+// (ContextBuilder.BuildRequest) reduces the older history to the proof-backed
+// digest — every load-bearing token guaranteed preserved (compaction.Engine proof
+// + self-repair) — keeping the recent tail verbatim, instead of the lossy
+// SmartCompress fallback. When false, the context-assembly path is unchanged. The
+// pre-release behavioral soak validates the live path (gate-on-resolution).
+type CompactionConfig struct {
+	UseDigest bool `json:"use_digest" toml:"use_digest" mapstructure:"use_digest"`
+}
+
 // HeartbeatConfig holds heartbeat timing settings.
 // Per-domain intervals allow different heartbeat cadences for each subsystem,
 // matching the Rust reference's distributed loop architecture.

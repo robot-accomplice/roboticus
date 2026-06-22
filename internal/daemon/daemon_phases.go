@@ -24,31 +24,24 @@ import (
 // wires the keystore into key resolution, builds the routing/policy-aware
 // service, and warm-starts its trackers from DB history. (Boot phase 4.)
 func buildLLMService(cfg *core.Config, store *db.Store, ks *core.Keystore, bgWorker *core.BackgroundWorker, errBus *core.ErrorBus) (*llm.Service, error) {
-	var providers []llm.Provider
-	for name, pc := range cfg.Providers {
-		providers = append(providers, llm.Provider{
-			Name:             name,
-			URL:              pc.URL,
-			Format:           llm.APIFormat(pc.Format),
-			APIKeyRef:        pc.APIKeyRef,
-			ChatPath:         pc.ChatPath,
-			EmbeddingPath:    pc.EmbeddingPath,
-			EmbeddingModel:   pc.EmbeddingModel,
-			IsLocal:          pc.IsLocal,
-			CostPerInputTok:  pc.CostPerInputToken,
-			CostPerOutputTok: pc.CostPerOutputToken,
-			AuthHeader:       pc.AuthHeader,
-			ExtraHeaders:     pc.ExtraHeaders,
-			TPMLimit:         pc.TPMLimit,
-			RPMLimit:         pc.RPMLimit,
-			TimeoutSecs:      pc.TimeoutSecs,
-			Behavior: llm.ProviderBehavior{
-				RequireReasoningContentForToolCalls: pc.Behavior.RequiresReasoningContentForToolCalls(),
-				RejectImageContent:                  pc.Behavior.RejectsImageContent(),
-				RejectRequiredToolChoice:            pc.Behavior.RejectsRequiredToolChoice(),
-			},
-		})
+	// Single-source the config->routing-provider mapping (shared with the CLI
+	// mechanic workspace judge). Registers the bundled local chat host as a routing
+	// candidate when enabled; disabled-by-default, so a no-op for existing installs.
+	providers, fallbacks := llm.ProvidersFromConfig(cfg)
+	if _, enabled := llm.EffectiveChatHost(cfg); enabled {
+		log.Info().Str("provider", llm.SidecarChatProviderName).Msg("bundled chat host registered as a local routing candidate")
+	} else {
+		// Even when the host is disabled, register its route as a LAST-RESORT candidate in
+		// the ROUTER so it can be activated at runtime (RestartChatSidecar on install /
+		// enable) without rebuilding the boot-time router. The sidecar isn't running, so
+		// the route is down and the breaker skips it; appended last, it's only tried when
+		// every configured route is exhausted — a never-enabled host pays no routing cost
+		// in practice. (Kept out of the shared ProvidersFromConfig so the mechanic judge
+		// doesn't pick up a disabled host.)
+		providers = append(providers, *llm.SidecarChatProvider(llm.DefaultChatSidecarPort))
+		fallbacks = append(append([]string(nil), fallbacks...), llm.SidecarChatRoutingSpec())
 	}
+
 	// Wire keystore into LLM key resolution.
 	// NewClient handles the resolution cascade (explicit ref → conventional
 	// name → env var); this closure is just the keystore lookup layer.
@@ -61,7 +54,7 @@ func buildLLMService(cfg *core.Config, store *db.Store, ks *core.Keystore, bgWor
 	llmSvc, err := llm.NewService(llm.ServiceConfig{
 		Providers: providers,
 		Primary:   cfg.Models.Primary,
-		Fallbacks: cfg.Models.Fallback,
+		Fallbacks: fallbacks,
 		Policies:  llm.EffectiveModelPolicies(context.Background(), store, cfg.Models.Policy),
 		Router: llm.RouterConfig{
 			CostAware:             cfg.Models.Routing.CostAware,
@@ -141,6 +134,13 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	// database-repair routine as `roboticus mechanic --repair`, online-safe on the
 	// daemon's own connection.
 	tools.Register(agenttools.NewMechanicRepairTool(store, cfg.Mechanic.QuarantineRetentionDays))
+
+	// Local-model concierge (grounded): recommend_local_model reports detected
+	// hardware + the catalog so advice about which local model to run is grounded,
+	// not guessed; set_local_model switches the bundled chat host to a catalog model
+	// (user-directed) via the canonical validated config path.
+	tools.Register(agenttools.NewRecommendLocalModelTool())
+	tools.Register(agenttools.NewSetLocalModelTool(store))
 
 	// Memory tools.
 	tools.Register(agenttools.NewMemoryRecallTool(store))

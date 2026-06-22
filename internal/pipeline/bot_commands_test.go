@@ -141,38 +141,38 @@ func TestBotCommand_Status_UsesAuthoritativeCronTimestamp(t *testing.T) {
 
 // ── Authority gating (Rust parity) ───────────────────────────────────────────
 
-func TestBotCommand_ModelSetRequiresCreator(t *testing.T) {
+func TestBotCommand_ModelSetRequiresOperator(t *testing.T) {
 	handler := NewBotCommandHandler(nil, nil)
 	session := NewSession("s1", "agent1", "TestBot")
-	session.Authority = core.AuthorityPeer // Below Creator
+	session.Authority = core.AuthorityPeer // Below Operator
 
 	result, matched := handler.TryHandle(context.Background(), "/model openai/gpt-4o", session)
 	if !matched {
 		t.Fatal("/model should match")
 	}
-	if !strings.Contains(result.Content, "creator authority") {
+	if !strings.Contains(result.Content, "operator authority") {
 		t.Errorf("should deny Peer authority for /model set, got: %s", result.Content)
 	}
 }
 
-func TestBotCommand_ModelSetAllowedForCreator(t *testing.T) {
+func TestBotCommand_ModelSetAllowedForOperator(t *testing.T) {
 	handler := NewBotCommandHandler(nil, nil)
 	session := NewSession("s1", "agent1", "TestBot")
-	session.Authority = core.AuthorityCreator
+	session.Authority = core.AuthorityOperator
 
 	result, matched := handler.TryHandle(context.Background(), "/model openai/gpt-4o", session)
 	if !matched {
 		t.Fatal("/model should match")
 	}
 	if strings.Contains(result.Content, "authority") {
-		t.Errorf("Creator should be allowed, got: %s", result.Content)
+		t.Errorf("Operator should be allowed, got: %s", result.Content)
 	}
 	if !strings.Contains(result.Content, "openai/gpt-4o") {
 		t.Errorf("should confirm override, got: %s", result.Content)
 	}
 }
 
-func TestBotCommand_ModelResetRequiresCreator(t *testing.T) {
+func TestBotCommand_ModelResetRequiresOperator(t *testing.T) {
 	handler := NewBotCommandHandler(nil, nil)
 	session := NewSession("s1", "agent1", "TestBot")
 	session.Authority = core.AuthorityExternal
@@ -181,12 +181,12 @@ func TestBotCommand_ModelResetRequiresCreator(t *testing.T) {
 	if !matched {
 		t.Fatal("/model should match")
 	}
-	if !strings.Contains(result.Content, "creator authority") {
+	if !strings.Contains(result.Content, "operator authority") {
 		t.Errorf("should deny External authority, got: %s", result.Content)
 	}
 }
 
-func TestBotCommand_BreakerResetRequiresCreator(t *testing.T) {
+func TestBotCommand_BreakerResetRequiresOperator(t *testing.T) {
 	handler := NewBotCommandHandler(nil, nil)
 	session := NewSession("s1", "agent1", "TestBot")
 	session.Authority = core.AuthorityPeer
@@ -195,7 +195,7 @@ func TestBotCommand_BreakerResetRequiresCreator(t *testing.T) {
 	if !matched {
 		t.Fatal("/breaker should match")
 	}
-	if !strings.Contains(result.Content, "creator authority") {
+	if !strings.Contains(result.Content, "operator authority") {
 		t.Errorf("should deny Peer authority for breaker reset, got: %s", result.Content)
 	}
 }

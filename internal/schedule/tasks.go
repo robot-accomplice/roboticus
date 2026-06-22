@@ -176,9 +176,33 @@ type MaintenanceLoopTask struct {
 	// did not know to invoke them). Returns a short report string.
 	Hygiene         func(ctx context.Context) (string, error)
 	HygieneInterval time.Duration
-	lastBackup      time.Time
-	lastIntegrity   time.Time
-	lastHygiene     time.Time
+	// ConfigRepairsReport reports how many persisted-config repairs are available
+	// (invalid threat_caution_ceiling / claim-authority values that the mechanic
+	// could heal). It is REPORT-ONLY by contract: prompt-first means the heartbeat
+	// must never auto-rewrite the operator's TOML, so this hook only surfaces a
+	// count + short summary the operator can act on by running
+	// `roboticus mechanic config-repair`. Returns "" when nothing is available.
+	ConfigRepairsReport func(ctx context.Context) string
+	// WorkspaceDetritusReport reports how many unambiguous workspace-detritus
+	// files the mechanic could quarantine. It is REPORT-ONLY by the same
+	// prompt-first contract: the workspace domain MOVES the operator's files, so
+	// the heartbeat must never act — this hook only surfaces a count the operator
+	// can act on by running `roboticus mechanic workspace`. Returns "" when none.
+	WorkspaceDetritusReport func(ctx context.Context) string
+	// PluginsSkillsReport reports how many dead plugins / stale skills the
+	// mechanic could reconcile. REPORT-ONLY by the same prompt-first contract: the
+	// plugins-skills domain quarantines plugins and disables skills, so the
+	// heartbeat must never act — this hook only surfaces a count the operator can
+	// act on by running `roboticus mechanic plugins-skills`. Returns "" when none.
+	PluginsSkillsReport func(ctx context.Context) string
+	// SecurityFindingsReport reports how many security posture findings exist.
+	// REPORT-ONLY by the security domain's hard contract (it NEVER mutates): this
+	// hook only surfaces a count the operator reviews via
+	// `roboticus mechanic security`. Returns "" when none.
+	SecurityFindingsReport func(ctx context.Context) string
+	lastBackup             time.Time
+	lastIntegrity          time.Time
+	lastHygiene            time.Time
 }
 
 func (t *MaintenanceLoopTask) shouldRunHygiene() bool {
@@ -217,6 +241,45 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 		} else if report != "" {
 			log.Info().Str("report", report).Msg("maintenance loop: hygiene complete")
 			hygieneMsg = " hygiene=" + report
+		}
+	}
+
+	// Report-only config-repair surfacing: prompt-first means the heartbeat never
+	// writes the TOML, so this only tells the operator repairs are available.
+	var configRepairMsg string
+	if t.ConfigRepairsReport != nil {
+		if summary := t.ConfigRepairsReport(ctx); summary != "" {
+			configRepairMsg = " config_repairs_available=" + summary
+		}
+	}
+
+	// Report-only workspace-detritus surfacing: prompt-first means the heartbeat
+	// never moves the operator's files, so this only tells the operator detritus
+	// is available to quarantine via `roboticus mechanic workspace`.
+	var workspaceDetritusMsg string
+	if t.WorkspaceDetritusReport != nil {
+		if summary := t.WorkspaceDetritusReport(ctx); summary != "" {
+			workspaceDetritusMsg = " workspace_detritus_available=" + summary
+		}
+	}
+
+	// Report-only plugins/skills surfacing: prompt-first means the heartbeat never
+	// quarantines plugins or retires skills; this only tells the operator
+	// reconciliation candidates are available via `roboticus mechanic plugins-skills`.
+	var pluginsSkillsMsg string
+	if t.PluginsSkillsReport != nil {
+		if summary := t.PluginsSkillsReport(ctx); summary != "" {
+			pluginsSkillsMsg = " plugins_skills_available=" + summary
+		}
+	}
+
+	// Report-only security surfacing: the security domain NEVER mutates, so this
+	// only tells the operator posture findings exist to review via
+	// `roboticus mechanic security`.
+	var securityMsg string
+	if t.SecurityFindingsReport != nil {
+		if summary := t.SecurityFindingsReport(ctx); summary != "" {
+			securityMsg = " security_findings=" + summary
 		}
 	}
 
@@ -259,7 +322,7 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 
 	return TaskResult{
 		Success: true,
-		Message: fmt.Sprintf("leases_cleared=%d%s%s%s", leases, hygieneMsg, integrityMsg, backupMsg),
+		Message: fmt.Sprintf("leases_cleared=%d%s%s%s%s%s%s%s", leases, hygieneMsg, configRepairMsg, workspaceDetritusMsg, pluginsSkillsMsg, securityMsg, integrityMsg, backupMsg),
 	}
 }
 

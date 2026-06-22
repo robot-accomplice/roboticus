@@ -62,7 +62,7 @@ func BundledGGUFPath(cfg *core.Config, spec GGUFSpec) string {
 // client must be timeout-free for the body read: a 274MB fetch can take minutes
 // and a fixed http.Client.Timeout would abort it mid-stream; cancellation rides
 // on ctx instead (same contract as the Ollama pull path).
-func ProvisionGGUF(ctx context.Context, spec GGUFSpec, destPath string, client *http.Client, onStatus func(string)) error {
+func ProvisionGGUF(ctx context.Context, spec GGUFSpec, destPath string, client *http.Client, onStatus func(string), onProgress func(written, total int64)) error {
 	if existing, err := fileSHA256(destPath); err == nil {
 		if existing == spec.SHA256 {
 			emitStatus(onStatus, "already provisioned")
@@ -86,7 +86,7 @@ func ProvisionGGUF(ctx context.Context, spec GGUFSpec, destPath string, client *
 	}()
 
 	emitStatus(onStatus, fmt.Sprintf("downloading %s (%d MB)", spec.File, spec.Size/(1024*1024)))
-	if err := downloadGGUF(ctx, spec, tmp, client, onStatus); err != nil {
+	if err := downloadGGUF(ctx, spec, tmp, client, onStatus, onProgress); err != nil {
 		return err
 	}
 	if err := tmp.Close(); err != nil {
@@ -101,7 +101,7 @@ func ProvisionGGUF(ctx context.Context, spec GGUFSpec, destPath string, client *
 
 // downloadGGUF streams the body into w, hashing as it goes, and fails closed if
 // the size or SHA256 does not match the pin.
-func downloadGGUF(ctx context.Context, spec GGUFSpec, w io.Writer, client *http.Client, onStatus func(string)) error {
+func downloadGGUF(ctx context.Context, spec GGUFSpec, w io.Writer, client *http.Client, onStatus func(string), onProgress func(written, total int64)) error {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, spec.DownloadURL(), nil)
 	if err != nil {
 		return err
@@ -116,7 +116,7 @@ func downloadGGUF(ctx context.Context, spec GGUFSpec, w io.Writer, client *http.
 	}
 
 	hasher := sha256.New()
-	progress := &progressWriter{total: spec.Size, onStatus: onStatus}
+	progress := &progressWriter{total: spec.Size, onStatus: onStatus, onProgress: onProgress}
 	n, err := io.Copy(io.MultiWriter(w, hasher, progress), resp.Body)
 	if err != nil {
 		return fmt.Errorf("download %s: %w", spec.File, err)
@@ -149,20 +149,26 @@ func fileSHA256(path string) (string, error) {
 // progressWriter reports download progress in coarse percentage steps so a
 // minutes-long fetch isn't silent, without flooding the status channel.
 type progressWriter struct {
-	total    int64
-	written  int64
-	lastPct  int
-	onStatus func(string)
+	total       int64
+	written     int64
+	lastPct     int
+	lastFinePct int
+	onStatus    func(string)
+	onProgress  func(written, total int64)
 }
 
 func (p *progressWriter) Write(b []byte) (int, error) {
 	n := len(b)
 	p.written += int64(n)
-	if p.total > 0 && p.onStatus != nil {
+	if p.total > 0 {
 		pct := int(p.written * 100 / p.total)
-		if pct >= p.lastPct+10 {
+		if p.onStatus != nil && pct >= p.lastPct+10 {
 			p.lastPct = pct - pct%10
 			p.onStatus(fmt.Sprintf("downloading… %d%%", p.lastPct))
+		}
+		if p.onProgress != nil && pct != p.lastFinePct {
+			p.lastFinePct = pct
+			p.onProgress(p.written, p.total)
 		}
 	}
 	return n, nil
