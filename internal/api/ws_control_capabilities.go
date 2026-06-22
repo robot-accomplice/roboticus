@@ -15,6 +15,8 @@ import (
 	"roboticus/internal/skillstate"
 	"roboticus/internal/themestate"
 	"time"
+
+	"github.com/rs/zerolog/log"
 )
 
 func handleDeadLetterReplayControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
@@ -122,21 +124,26 @@ func handleLocalChatHostSetControl(ctx context.Context, deps WSHandlerDeps, cmd 
 	if deps.Store == nil {
 		return controlErrorWithRequest("local_runtime.set_model.error", "store_unavailable", "state store unavailable", nil, requestID)
 	}
-	if _, err := core.SetLocalChatHostModel(ctx, deps.Store, core.GGUFSpecConfig{
+	if deps.Config == nil {
+		return controlErrorWithRequest("local_runtime.set_model.error", "config_unavailable", "configuration unavailable", nil, requestID)
+	}
+	// Download with a progress bar, pin after SHA-verify, and activate live (no daemon
+	// restart) — the same path as the catalog install, so "Enable & download" is no longer
+	// a pin-and-wait-for-restart.
+	gg := core.GGUFSpecConfig{
 		Repo:     model.GGUF.Repo,
 		Revision: model.GGUF.Revision,
 		File:     model.GGUF.File,
 		SHA256:   model.GGUF.SHA256,
 		Size:     model.GGUF.Size,
-	}); err != nil {
-		return controlErrorWithRequest("local_runtime.set_model.error", "set_failed", err.Error(), nil, requestID)
 	}
-	if deps.Bus != nil {
-		deps.Bus.NotifyTopicChanged(TopicLocalRuntime)
+	spec := llm.GGUFSpec{Repo: gg.Repo, Revision: gg.Revision, File: gg.File, SHA256: gg.SHA256, Size: gg.Size}
+	if !startChatModelInstall(deps, spec, gg) {
+		return controlErrorWithRequest("local_runtime.set_model.error", "already_downloading", "a model download is already in progress", nil, requestID)
 	}
 	return ServerMessage{
 		Type:      "local_runtime.set_model.response",
-		Data:      map[string]any{"request_id": requestID, "id": model.ID, "label": model.Label, "restart_required": true},
+		Data:      map[string]any{"request_id": requestID, "id": model.ID, "label": model.Label, "downloading": true, "restart_required": false},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }
@@ -153,12 +160,18 @@ func handleLocalChatHostDisableControl(ctx context.Context, deps WSHandlerDeps, 
 	if _, err := core.DisableLocalChatHost(ctx, deps.Store); err != nil {
 		return controlErrorWithRequest("local_runtime.disable_model.error", "disable_failed", err.Error(), nil, requestID)
 	}
+	// Stop the chat sidecar now so disable takes effect live (no daemon restart).
+	if deps.RestartChatSidecar != nil {
+		if err := deps.RestartChatSidecar(ctx); err != nil {
+			log.Warn().Err(err).Msg("disable chat host: live sidecar stop failed; it will stop on next restart")
+		}
+	}
 	if deps.Bus != nil {
 		deps.Bus.NotifyTopicChanged(TopicLocalRuntime)
 	}
 	return ServerMessage{
 		Type:      "local_runtime.disable_model.response",
-		Data:      map[string]any{"request_id": requestID, "restart_required": true},
+		Data:      map[string]any{"request_id": requestID, "restart_required": false},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
 }

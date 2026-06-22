@@ -12,6 +12,10 @@ import (
 // abandoned (and the goroutine reaped) rather than leaking forever.
 const chatDownloadTimeout = 30 * time.Minute
 
+// chatHostActivateTimeout bounds the runtime chat-sidecar restart triggered after an
+// install/enable so the request path can't hang on a stuck stop-and-wait.
+const chatHostActivateTimeout = 60 * time.Second
+
 // chatDownloadHTTPClient is the client for catalog-install downloads. It carries no
 // per-request Timeout on purpose: the download is bounded by the request context
 // (chatDownloadTimeout), so a long-but-progressing fetch is not killed mid-stream.

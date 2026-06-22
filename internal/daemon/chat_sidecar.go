@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"os"
 	"strconv"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"roboticus/internal/core"
 	"roboticus/internal/llm"
 	"roboticus/internal/proc"
 )
@@ -18,6 +20,10 @@ import (
 // embedder's tiny embed probe, so it gets a larger budget.
 const chatSidecarValidateTimeout = 60 * time.Second
 
+// chatSidecarStopTimeout bounds how long RestartChatSidecar waits for the previous
+// sidecar to fully exit (freeing the loopback port) before relaunching.
+const chatSidecarStopTimeout = 15 * time.Second
+
 // startChatSidecar launches the bundled chat sidecar when the host is enabled AND
 // a chat GGUF is configured AND the llama-server binary is provisioned. It is a
 // no-op otherwise (disabled by default), so existing installs keep their exact
@@ -25,13 +31,13 @@ const chatSidecarValidateTimeout = 60 * time.Second
 // provisioning + supervised llama-server run on the daemon runtime context under
 // its WaitGroup so shutdown reaps them.
 //
-// Note on registration: the chat sidecar registers as a routing candidate at
-// buildLLMService time (the provider + a fallback spec are injected into the
-// immutable Service), because the router is built once at boot and has no
-// runtime add-target seam. This supervisor only OWNS THE PROCESS and proves it
-// generates; while the process is starting/unhealthy the route's loopback calls
-// fail and the circuit breaker skips it — the router simply does not have a
-// usable local route, never a fabricated one.
+// Note on registration: the bundled-chat route is ALWAYS registered as a routing
+// candidate at buildLLMService time (a last-resort fallback), so this supervisor only
+// OWNS THE PROCESS. While the process is stopped/starting/unhealthy the route's loopback
+// calls fail and the circuit breaker skips it — the router simply has no usable local
+// route, never a fabricated one. Because the route is always present, RestartChatSidecar
+// can activate an installed/enabled model at runtime by swapping the process behind the
+// stable loopback port, with no daemon restart and no router rebuild.
 func (d *Daemon) startChatSidecar(ctx context.Context) {
 	spec, enabled := llm.EffectiveChatHost(d.cfg)
 	if !enabled {
@@ -43,11 +49,73 @@ func (d *Daemon) startChatSidecar(ctx context.Context) {
 			Msg("bundled chat host enabled but llama-server is not provisioned; local chat route stays unavailable")
 		return
 	}
+	d.launchChatSidecar(ctx, binPath, spec)
+}
+
+// launchChatSidecar runs the chat sidecar under a CANCELABLE child of parentCtx, tracking
+// its cancel + a done channel so RestartChatSidecar can stop-and-wait before relaunching
+// (the new process must not race the loopback port the old one held). The goroutine joins
+// the daemon WaitGroup so shutdown reaps it.
+func (d *Daemon) launchChatSidecar(parentCtx context.Context, binPath string, spec llm.GGUFSpec) {
+	sidecarCtx, cancel := context.WithCancel(parentCtx)
+	done := make(chan struct{})
+	d.chatSidecarMu.Lock()
+	d.chatSidecarStop = cancel
+	d.chatSidecarDone = done
+	d.chatSidecarMu.Unlock()
 	d.wg.Add(1)
 	go func() {
 		defer d.wg.Done()
-		d.runChatSidecar(ctx, binPath, spec)
+		defer close(done)
+		d.runChatSidecar(sidecarCtx, binPath, spec)
 	}()
+}
+
+// RestartChatSidecar stops the running chat sidecar (if any), reloads the on-disk config,
+// and relaunches the sidecar for the now-effective model — so installing or enabling a
+// model activates it WITHOUT a daemon restart (the route is always registered; this just
+// swaps the process behind the stable loopback port). It is a no-op-to-stopped when the
+// host is disabled. Whole restarts are serialized so two callers can't race the port; the
+// breaker is left to its own recovery (a last-resort route is rarely tripped, and if it
+// was, its recovery probe re-closes it once the fresh process serves).
+func (d *Daemon) RestartChatSidecar(ctx context.Context) error {
+	d.chatSidecarRestartMu.Lock()
+	defer d.chatSidecarRestartMu.Unlock()
+
+	d.chatSidecarMu.Lock()
+	stop, done := d.chatSidecarStop, d.chatSidecarDone
+	d.chatSidecarStop, d.chatSidecarDone = nil, nil
+	d.chatSidecarMu.Unlock()
+	if stop != nil {
+		stop()
+		if done != nil {
+			select {
+			case <-done:
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(chatSidecarStopTimeout):
+				log.Warn().Msg("timed out waiting for the previous chat sidecar to stop; relaunching anyway (the supervisor will retry the port)")
+			}
+		}
+	}
+
+	cfg, err := core.LoadConfigFromFile(core.ConfigFilePath())
+	if err != nil {
+		return fmt.Errorf("reload config for chat host restart: %w", err)
+	}
+	spec, enabled := llm.EffectiveChatHost(&cfg)
+	if !enabled {
+		d.chatSidecar.Store(nil)
+		log.Info().Msg("chat host disabled; sidecar stopped and not restarted")
+		return nil
+	}
+	binPath := llm.SidecarBinaryPath(&cfg)
+	if _, statErr := os.Stat(binPath); statErr != nil {
+		return fmt.Errorf("bundled llama-server not provisioned at %s: %w", binPath, statErr)
+	}
+	d.launchChatSidecar(d.runtimeCtx, binPath, spec)
+	log.Info().Str("model", spec.File).Msg("bundled chat host restarted at runtime; local chat route live without a daemon restart")
+	return nil
 }
 
 // runChatSidecar provisions the pinned chat GGUF, then supervises llama-server

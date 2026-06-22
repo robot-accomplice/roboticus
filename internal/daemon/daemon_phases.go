@@ -30,6 +30,16 @@ func buildLLMService(cfg *core.Config, store *db.Store, ks *core.Keystore, bgWor
 	providers, fallbacks := llm.ProvidersFromConfig(cfg)
 	if _, enabled := llm.EffectiveChatHost(cfg); enabled {
 		log.Info().Str("provider", llm.SidecarChatProviderName).Msg("bundled chat host registered as a local routing candidate")
+	} else {
+		// Even when the host is disabled, register its route as a LAST-RESORT candidate in
+		// the ROUTER so it can be activated at runtime (RestartChatSidecar on install /
+		// enable) without rebuilding the boot-time router. The sidecar isn't running, so
+		// the route is down and the breaker skips it; appended last, it's only tried when
+		// every configured route is exhausted — a never-enabled host pays no routing cost
+		// in practice. (Kept out of the shared ProvidersFromConfig so the mechanic judge
+		// doesn't pick up a disabled host.)
+		providers = append(providers, *llm.SidecarChatProvider(llm.DefaultChatSidecarPort))
+		fallbacks = append(append([]string(nil), fallbacks...), llm.SidecarChatRoutingSpec())
 	}
 
 	// Wire keystore into LLM key resolution.

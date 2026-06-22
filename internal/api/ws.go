@@ -89,6 +89,7 @@ type WSHandlerDeps struct {
 	Tools                    *tools.Registry
 	Embeddings               *llm.EmbeddingClient
 	ReprovisionEmbedder      func(context.Context) (llm.EmbeddingTier, error)
+	RestartChatSidecar       func(context.Context) error
 	MCP                      *mcp.ConnectionManager
 	MCPSurface               mcpstate.ToolSurface
 	ReloadSkills             func(context.Context) error

@@ -8458,7 +8458,7 @@
           + '<div style="display:flex;justify-content:space-between;align-items:center;font-size:0.8rem;color:var(--text);margin-bottom:9px"><span>Downloading <b style="font-family:var(--font-mono)">' + esc(cd.file || cd.repo || 'model') + '</b></span><span style="font-family:var(--font-mono);color:var(--accent)">' + (cd.pct || 0) + '%</span></div>'
           + '<div style="height:8px;background:var(--surface);border-radius:4px;overflow:hidden"><div style="height:100%;width:' + (cd.pct || 0) + '%;background:var(--accent);transition:width 0.3s"></div></div></div>';
       } else if (cd && cd.status === 'done') {
-        dlBanner = '<div style="margin-bottom:1.25rem;padding:14px 18px;background:var(--surface-2);border:1px solid var(--border-ghost);border-left:3px solid var(--accent);border-radius:6px;font-size:0.82rem;color:var(--text)"><span class="badge success" style="font-size:0.6rem;margin-right:8px">downloaded</span><b style="font-family:var(--font-mono)">' + esc(cd.file || cd.repo || 'model') + '</b> is downloaded and pinned. Restart Roboticus to activate it.</div>';
+        dlBanner = '<div style="margin-bottom:1.25rem;padding:14px 18px;background:var(--surface-2);border:1px solid var(--border-ghost);border-left:3px solid var(--accent);border-radius:6px;font-size:0.82rem;color:var(--text)"><span class="badge success" style="font-size:0.6rem;margin-right:8px">downloaded</span><b style="font-family:var(--font-mono)">' + esc(cd.file || cd.repo || 'model') + '</b> is downloaded and pinned, and is being activated locally now \u2014 no restart needed.</div>';
       } else if (cd && cd.status === 'failed') {
         dlBanner = '<div style="margin-bottom:1.25rem;padding:14px 18px;background:var(--surface-2);border:1px solid var(--error);border-radius:6px">'
           + '<div style="font-size:0.82rem;color:var(--error)"><span class="badge error" style="font-size:0.6rem;margin-right:8px">download failed</span>' + esc(cd.file || cd.repo || 'model') + '</div>'
@@ -11069,15 +11069,15 @@
 
   function onHash() {
     resetTraceRcaUiState();
-    var raw = (window.location.hash || '#overview').slice(1) || 'overview';
-    if (raw === 'roster') { App._agentsTab = 'roster'; window.location.hash = 'agents/roster'; return; }
-    if (raw === 'workspace') { App._agentsTab = 'workspace'; window.location.hash = 'agents/workspace'; return; }
-    if (raw === 'context') { App._sessionsTab = 'context'; window.location.hash = 'sessions/context'; return; }
-    if (raw === 'observability') { window.location.hash = 'metrics'; return; }
+    var hash = (window.location.hash || '#overview').slice(1) || 'overview';
+    if (hash === 'roster') { App._agentsTab = 'roster'; window.location.hash = 'agents/roster'; return; }
+    if (hash === 'workspace') { App._agentsTab = 'workspace'; window.location.hash = 'agents/workspace'; return; }
+    if (hash === 'context') { App._sessionsTab = 'context'; window.location.hash = 'sessions/context'; return; }
+    if (hash === 'observability') { window.location.hash = 'metrics'; return; }
     // Split #page/subtab; the sub-tab restores the active tab on refresh.
-    var slash = raw.indexOf('/');
-    var page = slash === -1 ? raw : raw.slice(0, slash);
-    var sub = slash === -1 ? '' : raw.slice(slash + 1);
+    var slash = hash.indexOf('/');
+    var page = slash === -1 ? hash : hash.slice(0, slash);
+    var sub = slash === -1 ? '' : hash.slice(slash + 1);
     if (pages.indexOf(page) === -1) { page = 'overview'; sub = ''; }
     if (sub && pageTabKey[page]) App[pageTabKey[page]] = sub;
     ensureAuth().then(function() {
@@ -12716,7 +12716,7 @@
       var mifRepo = mifBtn.getAttribute('data-mif-repo');
       var mifFile = mifBtn.getAttribute('data-mif-file');
       requestDashboardConfirmation(
-        'Install "' + mifFile + '" from ' + mifRepo + '?\n\nThis SHA256-verifies and downloads the GGUF now (watch the progress bar), then pins it as the local chat host. Restart to activate it.',
+        'Install "' + mifFile + '" from ' + mifRepo + '?\n\nThis SHA256-verifies and downloads the GGUF now (watch the progress bar), then pins it as the local chat host and activates it live \u2014 no restart needed.',
         { title: 'Install GGUF', confirmLabel: 'Install' }
       ).then(function(ok) {
         if (!ok) return;
@@ -12734,7 +12734,7 @@
     if (installBtn) {
       var instRepo = installBtn.getAttribute('data-models-install');
       requestDashboardConfirmation(
-        'Install "' + instRepo + '" from HuggingFace?\n\nThis resolves the GGUF (preferring Q4_K_M), SHA256-verifies it, and downloads it now (watch the progress bar), then pins it as the local chat host. Restart to activate it.',
+        'Install "' + instRepo + '" from HuggingFace?\n\nThis resolves the GGUF (preferring Q4_K_M), SHA256-verifies it, and downloads it now (watch the progress bar), then pins it as the local chat host and activates it live \u2014 no restart needed.',
         { title: 'Install from HuggingFace', confirmLabel: 'Install' }
       ).then(function(ok) {
         if (!ok) return;

@@ -100,16 +100,6 @@ func handleCatalogInstallControl(ctx context.Context, deps WSHandlerDeps, cmd Co
 		return controlErrorWithRequest("models.catalog.install.error", "resolve_failed", err.Error(), nil, requestID)
 	}
 
-	// One install at a time: a second concurrent download is rejected so two fetches
-	// can't race the same chat-host GGUF path or interleave the pin.
-	if !chatDownloads.start(resolved.Repo, resolved.File) {
-		return controlErrorWithRequest("models.catalog.install.error", "already_downloading",
-			"a model download is already in progress", nil, requestID)
-	}
-	if deps.Bus != nil {
-		deps.Bus.NotifyTopicChanged(TopicLocalRuntime)
-	}
-
 	spec := llm.GGUFSpec{
 		Repo:     resolved.Repo,
 		Revision: resolved.Revision,
@@ -124,23 +114,56 @@ func handleCatalogInstallControl(ctx context.Context, deps WSHandlerDeps, cmd Co
 		SHA256:   resolved.SHA256,
 		Size:     resolved.Size,
 	}
-	cfg, store, bus := deps.Config, deps.Store, deps.Bus
+	if !startChatModelInstall(deps, spec, pin) {
+		return controlErrorWithRequest("models.catalog.install.error", "already_downloading",
+			"a model download is already in progress", nil, requestID)
+	}
+
+	return ServerMessage{
+		Type: "models.catalog.install.response",
+		Data: map[string]any{
+			"request_id":       requestID,
+			"repo":             resolved.Repo,
+			"file":             resolved.File,
+			"quant":            resolved.Quant,
+			"size":             resolved.Size,
+			"downloading":      true,
+			"restart_required": false,
+		},
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
+// startChatModelInstall downloads a chat GGUF with a live progress bar (streamed via the
+// local-runtime snapshot), pins it as the local chat host ONLY after it SHA-verifies, then
+// activates it at runtime by restarting the chat sidecar — so the model goes live with no
+// daemon restart. Shared by the catalog (BYO-GGUF) install and the curated Local-runtime
+// Enable so both get the bar + live activation. Returns false if a download is already in
+// progress (the caller rejects the duplicate). Requires deps.Config + deps.Store.
+func startChatModelInstall(deps WSHandlerDeps, spec llm.GGUFSpec, pin core.GGUFSpecConfig) bool {
+	// One install at a time: a second concurrent download is rejected so two fetches
+	// can't race the same chat-host GGUF path or interleave the pin.
+	if !chatDownloads.start(spec.Repo, spec.File) {
+		return false
+	}
+	cfg, store, bus, restart := deps.Config, deps.Store, deps.Bus, deps.RestartChatSidecar
 	notify := func() {
 		if bus != nil {
 			bus.NotifyTopicChanged(TopicLocalRuntime)
 		}
 	}
+	notify()
 
-	// Fire-and-forget: the control returns immediately and the local-runtime snapshot
-	// streams the bar. The goroutine uses a background (daemon-lifetime) context, not
-	// the request ctx which dies on return, bounded by chatDownloadTimeout so a stalled
-	// fetch is reaped rather than leaking.
+	// Fire-and-forget: the caller returns immediately and the local-runtime snapshot
+	// streams the bar. The goroutine uses a background (daemon-lifetime) context, not the
+	// request ctx which dies on return, bounded by chatDownloadTimeout so a stalled fetch
+	// is reaped rather than leaking.
 	go func() {
 		defer func() {
 			if rec := recover(); rec != nil {
 				chatDownloads.fail("download panicked")
 				notify()
-				log.Error().Interface("panic", rec).Str("repo", spec.Repo).Msg("catalog-install: panic in background download")
+				log.Error().Interface("panic", rec).Str("repo", spec.Repo).Msg("chat-model-install: panic in background download")
 			}
 		}()
 		dlCtx, cancel := context.WithTimeout(context.Background(), chatDownloadTimeout)
@@ -162,31 +185,32 @@ func handleCatalogInstallControl(ctx context.Context, deps WSHandlerDeps, cmd Co
 		if err := llm.ProvisionGGUF(dlCtx, spec, dest, chatDownloadHTTPClient(), nil, onProgress); err != nil {
 			chatDownloads.fail(err.Error())
 			notify()
-			log.Warn().Err(err).Str("repo", spec.Repo).Str("file", spec.File).Msg("catalog-install: background download failed")
+			log.Warn().Err(err).Str("repo", spec.Repo).Str("file", spec.File).Msg("chat-model-install: background download failed")
 			return
 		}
 		if _, err := core.SetLocalChatHostModel(context.Background(), store, pin); err != nil {
 			chatDownloads.fail("downloaded but failed to pin: " + err.Error())
 			notify()
-			log.Warn().Err(err).Str("repo", spec.Repo).Msg("catalog-install: pin after download failed")
+			log.Warn().Err(err).Str("repo", spec.Repo).Msg("chat-model-install: pin after download failed")
 			return
 		}
 		chatDownloads.done()
 		notify()
-		log.Info().Str("repo", spec.Repo).Str("file", spec.File).Msg("catalog-install: downloaded + pinned; restart to activate")
+		// Activate the freshly-installed model at runtime — swap the chat sidecar behind
+		// the stable loopback route so it goes live with NO daemon restart. Best-effort:
+		// if activation fails the model still binds on the next restart (the pin is
+		// written), so it is not a hard failure of the install.
+		if restart != nil {
+			rctx, rcancel := context.WithTimeout(context.Background(), chatHostActivateTimeout)
+			if rerr := restart(rctx); rerr != nil {
+				log.Warn().Err(rerr).Str("repo", spec.Repo).Msg("chat-model-install: pinned but live activation failed; will bind on next restart")
+			} else {
+				log.Info().Str("repo", spec.Repo).Str("file", spec.File).Msg("chat-model-install: downloaded, pinned, and activated live (no daemon restart)")
+			}
+			rcancel()
+		} else {
+			log.Info().Str("repo", spec.Repo).Str("file", spec.File).Msg("chat-model-install: downloaded + pinned; restart to activate")
+		}
 	}()
-
-	return ServerMessage{
-		Type: "models.catalog.install.response",
-		Data: map[string]any{
-			"request_id":       requestID,
-			"repo":             resolved.Repo,
-			"file":             resolved.File,
-			"quant":            resolved.Quant,
-			"size":             resolved.Size,
-			"downloading":      true,
-			"restart_required": true,
-		},
-		Timestamp: time.Now().UTC().Format(time.RFC3339),
-	}
+	return true
 }
