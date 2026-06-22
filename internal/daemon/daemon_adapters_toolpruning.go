@@ -189,6 +189,12 @@ func (a *prunerAdapter) resolvedSearchConfig(sess *session.Session) agenttools.T
 	if a.tools != nil && hasRequiredOperation(sess, agenttools.OperationDelegation) {
 		cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude, registeredDelegationToolNames(a.tools.Names())...)
 	}
+	// A scheduling-required turn keeps the cron tool on the surface — identical class to the
+	// delegation/artifact-write force-includes above (the embedding ranker prunes the cron
+	// tool for low relevance to the task content, so "schedule X" never receives it).
+	if a.tools != nil && hasRequiredOperation(sess, agenttools.OperationScheduling) {
+		cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude, registeredSchedulingToolNames(a.tools.Names())...)
+	}
 	switch sess.TurnToolProfile() {
 	case "focused_inspection":
 		cfg.AlwaysInclude = appendAlwaysInclude(cfg.AlwaysInclude, "glob_files", "list_directory", "read_file")
@@ -232,6 +238,19 @@ func registeredDelegationToolNames(registered []string) []string {
 	out := make([]string, 0, 2)
 	for _, name := range registered {
 		if agenttools.OperationClassForName(name) == agenttools.OperationDelegation {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// registeredSchedulingToolNames returns the registered scheduling-class tools (the cron
+// tool) so a scheduling-required turn can pin them onto the selected surface regardless of
+// content relevance.
+func registeredSchedulingToolNames(registered []string) []string {
+	out := make([]string, 0, 1)
+	for _, name := range registered {
+		if agenttools.OperationClassForName(name) == agenttools.OperationScheduling {
 			out = append(out, name)
 		}
 	}

@@ -117,6 +117,14 @@ func requiredActionEvidenceForTurnPolicy(policy TurnEnvelopePolicy) []string {
 	if policy.RequireDelegation {
 		evidence = append(evidence, string(agenttools.OperationDelegation))
 	}
+	// A focused-scheduling turn requires scheduling evidence for the same reason as
+	// delegation/artifact-write: the cron tool (low relevance to the task CONTENT) gets
+	// pruned off the surface, so the agent is asked to "schedule X" but never receives the
+	// cron tool and can only narrate it. The single cron tool serves both list and create,
+	// so any cron use satisfies this — no command-vs-query conflation.
+	if policy.ToolProfile == ToolProfileFocusedScheduling {
+		evidence = append(evidence, string(agenttools.OperationScheduling))
+	}
 	return evidence
 }
 
