@@ -16,9 +16,6 @@ func TestProvidersFromConfig_MapsProvidersAndFallbacks(t *testing.T) {
 	cfg.Models.Fallback = []string{"ollama/llama3.2"}
 
 	provs, fb := ProvidersFromConfig(&cfg)
-	if len(provs) != 2 {
-		t.Fatalf("want 2 providers, got %d", len(provs))
-	}
 	byName := map[string]Provider{}
 	for _, p := range provs {
 		byName[p.Name] = p
@@ -26,8 +23,21 @@ func TestProvidersFromConfig_MapsProvidersAndFallbacks(t *testing.T) {
 	if !byName["ollama"].IsLocal || byName["openai"].IsLocal {
 		t.Errorf("IsLocal mapping wrong: %+v", byName)
 	}
-	if len(fb) != 1 || fb[0] != "ollama/llama3.2" {
-		t.Errorf("fallbacks should pass through unchanged when chat host disabled, got %v", fb)
+	// The bundled local chat host is now ALWAYS registered (so it can be activated at
+	// runtime without a daemon restart) — a candidate provider and the LAST-resort
+	// fallback even when disabled. The sidecar's running state + the breaker gate
+	// usability; appended last, it's only tried when every configured route is exhausted.
+	if _, ok := byName[SidecarChatProviderName]; !ok {
+		t.Errorf("bundled chat host should always be registered as a candidate, got %v", byName)
+	}
+	if len(provs) != 3 {
+		t.Fatalf("want 3 providers (openai, ollama, bundled-chat), got %d", len(provs))
+	}
+	if len(fb) != 2 || fb[0] != "ollama/llama3.2" {
+		t.Fatalf("configured fallbacks should pass through first, got %v", fb)
+	}
+	if fb[len(fb)-1] != SidecarChatRoutingSpec() {
+		t.Errorf("bundled chat host should be appended as the LAST-resort fallback, got %v", fb)
 	}
 }
 

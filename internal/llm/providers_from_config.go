@@ -39,9 +39,15 @@ func ProvidersFromConfig(cfg *core.Config) (providers []Provider, fallbacks []st
 		})
 	}
 	fallbacks = cfg.Models.Fallback
-	if _, enabled := EffectiveChatHost(cfg); enabled {
-		providers = append(providers, *SidecarChatProvider(DefaultChatSidecarPort))
-		fallbacks = append(append([]string(nil), fallbacks...), SidecarChatRoutingSpec())
-	}
+	// Always register the bundled local chat host as a routing candidate + LAST-RESORT
+	// fallback, regardless of the enable flag, so it can be ACTIVATED at runtime (enable
+	// or model-swap) without a daemon restart. The router is built once at boot with no
+	// runtime add-target seam; an always-present route avoids needing one. When the host
+	// is disabled the sidecar isn't running, so the route is down and the breaker skips
+	// it — and because it is appended LAST it is only ever tried when every configured
+	// route is exhausted, so a never-enabled host pays no routing cost in practice (and
+	// when enabled it is a genuine local backstop if all cloud routes fail).
+	providers = append(providers, *SidecarChatProvider(DefaultChatSidecarPort))
+	fallbacks = append(append([]string(nil), fallbacks...), SidecarChatRoutingSpec())
 	return providers, fallbacks
 }
