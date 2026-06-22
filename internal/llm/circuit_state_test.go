@@ -20,10 +20,10 @@ func TestCircuitState_JSONIsSemanticNeverUnknown(t *testing.T) {
 	}
 	// Round-trips from both the semantic string and the legacy enum int.
 	var s CircuitState
-	if json.Unmarshal([]byte(`"open"`), &s); s != CircuitOpen {
-		t.Errorf("unmarshal \"open\" -> %d", s)
+	if err := json.Unmarshal([]byte(`"open"`), &s); err != nil || s != CircuitOpen {
+		t.Errorf("unmarshal \"open\" -> %d (err %v)", s, err)
 	}
-	if json.Unmarshal([]byte(`0`), &s); s != CircuitClosed {
-		t.Errorf("unmarshal 0 -> %d", s)
+	if err := json.Unmarshal([]byte(`0`), &s); err != nil || s != CircuitClosed {
+		t.Errorf("unmarshal 0 -> %d (err %v)", s, err)
 	}
 }
