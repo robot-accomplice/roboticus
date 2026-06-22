@@ -12853,9 +12853,17 @@
       var wfContent = wfRow.querySelector('.wf-content');
       if (wfContent && wfContent.getAttribute('data-loaded')) return;
       Promise.resolve().then(function() {
+        // Canonical diagnostics aren't carried in the traces snapshot (it has only a
+        // has_diagnostics flag — the full row is too heavy to push for every turn), so
+        // fetch them lazily on expand. renderTurnDiagnosticsMacro/Detail reads diag.summary;
+        // without this diag was always null and every turn fell to the trace-only view.
+        var t0 = traceSnapshotByTurn(tId) || {};
+        if (!t0.has_diagnostics) return null;
+        return App._wsControlRequest('turn.diagnostics', { turn_id: tId }, 30000).catch(function() { return null; });
+      }).then(function(fetchedDiag) {
         var trace = traceSnapshotByTurn(tId) || {};
         var wd = trace;
-        var diag = trace.diagnostics || trace.turn_diagnostics || null;
+        var diag = fetchedDiag || trace.diagnostics || trace.turn_diagnostics || null;
         var nodes = traceStageList(wd);
         if (!nodes.length) {
           if (wfContent) {
