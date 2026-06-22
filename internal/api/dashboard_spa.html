@@ -1230,6 +1230,20 @@
   var titles = { overview: 'Overview', sessions: 'Sessions', context: 'Context', memory: 'Memory', skills: 'Skills & Plugins', agents: 'Agents', scheduler: 'Scheduler', tasks: 'Tasks', integrations: 'Integrations', metrics: 'Observability', efficiency: 'Prompt Performance', wallet: 'Wallet', models: 'Models', settings: 'Settings', workspace: 'Workspace' };
 
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); }
+  // Elapsed-time helpers for the local-model download bar. fmtDlElapsed renders M:SS from
+  // a unix start time; tickChatDlElapsed runs on a 1s interval so the counter advances even
+  // between throttled progress pushes (and while the bar sits at 0% on the first chunk).
+  function fmtDlElapsed(startedAt) {
+    var secs = Math.max(0, Math.floor(Date.now() / 1000 - startedAt));
+    var m = Math.floor(secs / 60), s = secs % 60;
+    return m + ':' + (s < 10 ? '0' : '') + s;
+  }
+  function tickChatDlElapsed() {
+    var cd = (App._localRuntimeSnapshot || {}).chat_download;
+    if (!cd || cd.status !== 'downloading' || !cd.started_at) return;
+    var el = document.getElementById('chat-dl-elapsed');
+    if (el) el.textContent = fmtDlElapsed(cd.started_at);
+  }
   // Shared status primitive: a .badge always carries its mandatory glyph (✓ ! × ○)
   // via CSS ::before, so status is never conveyed by color alone (design language
   // §08/§12, a11y A6). kind synonyms are normalized; label is escaped.
@@ -8456,7 +8470,7 @@
       var dlBanner = '';
       if (cd && cd.status === 'downloading') {
         dlBanner = '<div style="margin-bottom:1.25rem;padding:14px 18px;background:var(--surface-2);border:1px solid var(--accent-glow);border-radius:6px">'
-          + '<div style="display:flex;justify-content:space-between;align-items:center;font-size:0.8rem;color:var(--text);margin-bottom:9px"><span>Downloading <b style="font-family:var(--font-mono)">' + esc(cd.file || cd.repo || 'model') + '</b></span><span id="chat-dl-pct" style="font-family:var(--font-mono);color:var(--accent)">' + (cd.pct || 0) + '%</span></div>'
+          + '<div style="display:flex;justify-content:space-between;align-items:center;font-size:0.8rem;color:var(--text);margin-bottom:9px"><span>Downloading <b style="font-family:var(--font-mono)">' + esc(cd.file || cd.repo || 'model') + '</b></span><span style="display:flex;align-items:center;gap:10px"><span id="chat-dl-elapsed" style="font-family:var(--font-mono);color:var(--text-dim)">' + (cd.started_at ? fmtDlElapsed(cd.started_at) : '0:00') + '</span><span id="chat-dl-pct" style="font-family:var(--font-mono);color:var(--accent)">' + (cd.pct || 0) + '%</span></span></div>'
           + '<div style="height:8px;background:var(--surface);border-radius:4px;overflow:hidden"><div id="chat-dl-bar" style="height:100%;width:' + (cd.pct || 0) + '%;background:var(--accent);transition:width 0.3s"></div></div></div>';
       } else if (cd && cd.status === 'done') {
         dlBanner = '<div style="margin-bottom:1.25rem;padding:14px 18px;background:var(--surface-2);border:1px solid var(--border-ghost);border-left:3px solid var(--accent);border-radius:6px;font-size:0.82rem;color:var(--text)"><span class="badge success" style="font-size:0.6rem;margin-right:8px">downloaded</span><b style="font-family:var(--font-mono)">' + esc(cd.file || cd.repo || 'model') + '</b> is downloaded and pinned, and is being activated locally now \u2014 no restart needed.</div>';
@@ -15179,6 +15193,9 @@
     'local_runtime.snapshot': function(data) {
       var prevCd = (App._localRuntimeSnapshot || {}).chat_download;
       App._localRuntimeSnapshot = data || { tiers: [] };
+      // One persistent 1s tick keeps the download elapsed-counter advancing between the
+      // throttled progress pushes; it no-ops whenever no download is in flight.
+      if (!App._chatDlTimer) App._chatDlTimer = setInterval(tickChatDlElapsed, 1000);
       if (App.page !== 'models') return;
       var cd = data && data.chat_download;
       // While a download is in flight, update ONLY the bar in place — a full navigate()
@@ -15190,6 +15207,7 @@
         bar.style.width = (cd.pct || 0) + '%';
         var pctEl = document.getElementById('chat-dl-pct');
         if (pctEl) pctEl.textContent = (cd.pct || 0) + '%';
+        if (cd.started_at) { var elEl = document.getElementById('chat-dl-elapsed'); if (elEl) elEl.textContent = fmtDlElapsed(cd.started_at); }
         return;
       }
       App.navigate('models');

@@ -27,11 +27,12 @@ func chatDownloadHTTPClient() *http.Client { return &http.Client{} }
 // start() so the UI keeps surfacing "restart to activate" / the failure reason rather
 // than the bar silently clearing (no-silent-failures).
 type chatDownloadProgress struct {
-	Repo   string
-	File   string
-	Pct    int    // 0-100
-	Status string // "downloading" | "done" | "failed"
-	Err    string // failure reason when Status=="failed"
+	Repo    string
+	File    string
+	Pct     int    // 0-100
+	Status  string // "downloading" | "done" | "failed"
+	Err     string // failure reason when Status=="failed"
+	Started int64  // unix seconds at start, for the UI elapsed-time counter
 }
 
 // chatDownloadRegistry tracks the single active (or last) catalog-install download.
@@ -53,7 +54,7 @@ func (r *chatDownloadRegistry) start(repo, file string) bool {
 	if r.cur != nil && r.cur.Status == "downloading" {
 		return false
 	}
-	r.cur = &chatDownloadProgress{Repo: repo, File: file, Status: "downloading"}
+	r.cur = &chatDownloadProgress{Repo: repo, File: file, Status: "downloading", Started: time.Now().Unix()}
 	return true
 }
 
@@ -97,10 +98,11 @@ func (r *chatDownloadRegistry) snapshot() map[string]any {
 		return nil
 	}
 	return map[string]any{
-		"repo":   r.cur.Repo,
-		"file":   r.cur.File,
-		"pct":    r.cur.Pct,
-		"status": r.cur.Status,
-		"error":  r.cur.Err,
+		"repo":       r.cur.Repo,
+		"file":       r.cur.File,
+		"pct":        r.cur.Pct,
+		"status":     r.cur.Status,
+		"error":      r.cur.Err,
+		"started_at": r.cur.Started,
 	}
 }
