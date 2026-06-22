@@ -82,10 +82,23 @@ func (d *Daemon) runEmbedderSidecar(ctx context.Context, binPath string) {
 				err := llm.ValidateSidecarEmbeddings(probeCtx, llm.NewEmbeddingClient(sidecarProvider))
 				cancel()
 				if err != nil {
-					log.Error().Err(err).Msg("bundled embedder sidecar is up but failed embedding validation; NOT binding — staying on fallback embedder")
+					log.Error().Err(err).Msg("bundled embedder sidecar is up but failed embedding validation; NOT binding; staying on fallback embedder")
 					return
 				}
 				d.embedClient.BindProvider(sidecarProvider, llm.SidecarRuntimeToken(spec))
+				// Reflect the live binding on the status surface: BindProvider swaps the
+				// embedding client, but the dashboard/attention read the AppState tier,
+				// which otherwise stays on the boot-time ngram-fallback and misreports a
+				// healthy semantic embedder as degraded ("provision-embedder").
+				if d.appState != nil {
+					d.appState.SetEmbeddingTier(llm.EmbeddingTier{
+						Mode:     llm.EmbedModeProvider,
+						Provider: sidecarProvider.Name,
+						Model:    sidecarProvider.EmbeddingModel,
+						URL:      sidecarProvider.URL,
+						IsLocal:  true,
+					})
+				}
 				log.Info().Int("port", port).Msg("bundled embedder sidecar validated; bound semantic tier")
 			},
 			OnUnavailable: func() {
@@ -93,6 +106,9 @@ func (d *Daemon) runEmbedderSidecar(ctx context.Context, binPath string) {
 				// n-gram floor. Honest degrade, never a stale binding to the dead
 				// sidecar.
 				tier := d.embedClient.Rebind(ctx, d.cfg, 30*time.Second)
+				if d.appState != nil {
+					d.appState.SetEmbeddingTier(tier)
+				}
 				log.Warn().Str("fell_back_to", tier.Mode).Msg("bundled embedder sidecar unavailable; rebound embedder")
 			},
 		},
