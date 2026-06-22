@@ -13411,6 +13411,11 @@
       if (!draft.providers) draft.providers = {};
       if (draft.providers[name]) { toast('Provider "' + name + '" already exists'); return; }
       draft.providers[name] = { url: '', tier: 'T2', format: 'openai', chat_path: '/v1/chat/completions' };
+      // Re-adding a previously-removed provider must clear its disabled flag, or the
+      // bundled/pack merge would keep skipping it.
+      if (Array.isArray(draft.disabled_bundled_providers)) {
+        draft.disabled_bundled_providers = draft.disabled_bundled_providers.filter(function(p) { return String(p).toLowerCase() !== name; });
+      }
       if (providerInput) providerInput.value = '';
       App._settingsDirty = true; App._settingsRawText = null;
       App._rerenderConfigPage();
@@ -13488,6 +13493,14 @@
       var providerDraft = App._getSettingsDraft();
       if (providerDraft && providerDraft.providers) {
         delete providerDraft.providers[provName];
+        // Bundled / provider-pack entries (e.g. ollama, ollama-gpu) are re-merged from
+        // bundled_providers.toml / providers.toml on every config load, so deleting from
+        // `providers` alone doesn't stick — they come back. Also add the name to
+        // disabled_bundled_providers so the merge skips it (harmless no-op for a purely
+        // custom provider that isn't in either source).
+        var disabledList = Array.isArray(providerDraft.disabled_bundled_providers) ? providerDraft.disabled_bundled_providers.slice() : [];
+        if (disabledList.indexOf(provName) === -1) disabledList.push(provName);
+        providerDraft.disabled_bundled_providers = disabledList;
         App._settingsDirty = true;
         App._wsControlRequest('config.patch', App._buildMutableConfigPatch(providerDraft), 30000).then(function() {
           toast('Removed provider "' + provName + '"');
