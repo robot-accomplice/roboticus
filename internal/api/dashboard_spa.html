@@ -8880,8 +8880,22 @@
         + '<button class="' + (tab === 'roster' ? 'active' : '') + '" data-agents-tab="roster">Roster</button>'
         + '<button class="' + (tab === 'list' ? 'active' : '') + '" data-agents-tab="list">Subagents</button>'
         + '<button class="' + (tab === 'workspace' ? 'active' : '') + '" data-agents-tab="workspace">Workspace</button>'
+        + '<button class="' + (tab === 'agency' ? 'active' : '') + '" data-agents-tab="agency">Agency</button>'
         + '</div>';
-      var render = tab === 'workspace' ? self.renderWorkspace() : (tab === 'list' ? self._renderListTab() : self._renderRosterTab());
+      var render;
+      if (tab === 'agency') {
+        // Agency authority lives here (moved from Settings — it governs agent autonomy). It
+        // reads the shared config draft, so subscribe to 'config' and render once present.
+        if (!self._configSnapshot) {
+          self._wsSubscribe(['config']);
+          render = Promise.resolve(renderTopicLoadingCard('config', 'agency authority'));
+        } else {
+          var agencyDraft = (self._getSettingsDraft && self._getSettingsDraft()) || {};
+          render = Promise.resolve(self._renderAgencyAuthorityPanel((agencyDraft && agencyDraft.agency) || {}));
+        }
+      } else {
+        render = tab === 'workspace' ? self.renderWorkspace() : (tab === 'list' ? self._renderListTab() : self._renderRosterTab());
+      }
       return render.then(function(body) {
         var bodyClass = tab === 'workspace' ? 'agents-workspace-tab' : 'agents-tab-body';
         return tabs + '<div class="' + bodyClass + '">' + body + '</div>';
@@ -9509,6 +9523,9 @@
     renderSettings: function() {
       var self = this;
       var mode = self._settingsMode;
+      // Agency authority moved to the Agents page; fall a stale 'agency' settings mode back
+      // to the form so it never renders an orphaned/empty tab here.
+      if (mode === 'agency') { mode = 'form'; self._settingsMode = 'form'; }
       // ── Design-language helpers (scoped to Settings) ───────────────────────
       // Off-palette colors are banned (§01): error fills use --error at low alpha,
       // caution uses --warning at low alpha. There is no --warning-dim.
@@ -9575,7 +9592,7 @@
           walk(draft, _cachedConfig || {});
           return n;
         })();
-        var tabs = '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1rem;flex-wrap:wrap;gap:0.5rem"><div class="tabs" style="margin-bottom:0"><button class="' + (mode === 'form' ? 'active' : '') + '" data-settings-mode="form">Form</button><button class="' + (mode === 'access' ? 'active' : '') + '" data-settings-mode="access">Access Control</button><button class="' + (mode === 'agency' ? 'active' : '') + '" data-settings-mode="agency">Agency</button></div><div style="display:flex;background:var(--surface-2);border:1px solid var(--border-ghost);border-radius:9999px;padding:2px;gap:0"><button data-settings-mode="' + (mode === 'raw' ? 'form' : 'raw') + '" style="padding:0.375rem 1rem;border-radius:9999px;border:none;font-family:var(--font-headline);font-size:0.625rem;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;cursor:pointer;transition:all 0.2s;' + (mode !== 'raw' ? 'background:var(--accent);color:#000;' : 'background:transparent;color:var(--outline);') + '">Form</button><button data-settings-mode="raw" style="padding:0.375rem 1rem;border-radius:9999px;border:none;font-family:var(--font-headline);font-size:0.625rem;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;cursor:pointer;transition:all 0.2s;' + (mode === 'raw' ? 'background:var(--accent);color:#000;' : 'background:transparent;color:var(--outline);') + '">TOML</button></div></div>';
+        var tabs = '<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1rem;flex-wrap:wrap;gap:0.5rem"><div class="tabs" style="margin-bottom:0"><button class="' + (mode === 'form' ? 'active' : '') + '" data-settings-mode="form">Form</button><button class="' + (mode === 'access' ? 'active' : '') + '" data-settings-mode="access">Access Control</button></div><div style="display:flex;background:var(--surface-2);border:1px solid var(--border-ghost);border-radius:9999px;padding:2px;gap:0"><button data-settings-mode="' + (mode === 'raw' ? 'form' : 'raw') + '" style="padding:0.375rem 1rem;border-radius:9999px;border:none;font-family:var(--font-headline);font-size:0.625rem;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;cursor:pointer;transition:all 0.2s;' + (mode !== 'raw' ? 'background:var(--accent);color:#000;' : 'background:transparent;color:var(--outline);') + '">Form</button><button data-settings-mode="raw" style="padding:0.375rem 1rem;border-radius:9999px;border:none;font-family:var(--font-headline);font-size:0.625rem;font-weight:700;letter-spacing:0.15em;text-transform:uppercase;cursor:pointer;transition:all 0.2s;' + (mode === 'raw' ? 'background:var(--accent);color:#000;' : 'background:transparent;color:var(--outline);') + '">TOML</button></div></div>';
         // ── Signature sticky save bar (E4) ────────────────────────────────────
         // Appears only when dirty; reports the pending-change count and offers
         // Discard / Save to disk / Apply to runtime. Apply runs a confirm step
@@ -9763,10 +9780,6 @@
             + '<strong>Final authority</strong> = min(best grant, strictest ceiling)'
             + '</div></div>';
           return tabs + '<div class="settings-form" style="max-width:1080px">' + accHtml + '</div>' + actions;
-        }
-
-        if (mode === 'agency') {
-          return tabs + self._renderAgencyAuthorityPanel(draft.agency || {});
         }
 
         // Build CONFIG_SCHEMA from the struct-driven config snapshot schema.
@@ -15124,7 +15137,7 @@
       context: ['sessions', 'traces'],
       memory: ['memory'],
       skills: ['skills', 'plugins'],
-      agents: ['roster', 'subagents', 'workspace'],
+      agents: ['roster', 'subagents', 'workspace', 'config'],
       scheduler: ['cron'],
       tasks: ['tasks'],
       integrations: ['channels', 'config'],
@@ -15180,7 +15193,7 @@
       // Settings, Models, Integrations, and Wallet all render config-bearing editors;
       // refresh whichever is showing so a fresh snapshot repaints the live provider/
       // embedding/channel/wallet+treasury state.
-      if (App.page === 'settings' || App.page === 'models' || App.page === 'integrations' || App.page === 'wallet') App.navigate(App.page);
+      if (App.page === 'settings' || App.page === 'models' || App.page === 'integrations' || App.page === 'wallet' || App.page === 'agents') App.navigate(App.page);
     },
     'media.devices.snapshot': function(data) {
       App._mediaDevicesSnapshot = data || { devices: [], selected: {} };
