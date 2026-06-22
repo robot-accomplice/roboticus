@@ -31,7 +31,7 @@ func TestDashboard_PageNavigationSubscribesToTopicSnapshots(t *testing.T) {
 		"Detected and catalog models remain available through the Add model field.",
 		"settings: ['config', 'models', 'media.devices']",
 		"skills: ['skills', 'plugins']",
-		"agents: ['roster', 'subagents', 'workspace']",
+		"agents: ['roster', 'subagents', 'workspace', 'config']",
 		"metrics: ['stats', 'sessions', 'traces', 'routing', 'breakers']",
 	}
 	for _, needle := range required {

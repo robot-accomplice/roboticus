@@ -35,6 +35,12 @@ const (
 	AuthorityAPIKey  AuthorityMode = iota // Resolved from API key claims
 	AuthorityChannel                      // Resolved from channel sender context
 	AuthoritySelfGen                      // Self-generated (cron, internal)
+	// AuthorityControlSurface is a first-party local operator control surface: the
+	// CLI, the TUI, and the dashboard's loopback-gated websocket control channel.
+	// These exist to act AS the operator (it is why the dashboard/TUI/CLI use the
+	// websocket control channel rather than the peer-authority HTTP API), so they
+	// resolve to operator authority. Remote HTTP API callers keep AuthorityAPIKey.
+	AuthorityControlSurface
 )
 
 // Config declares which pipeline stages are active. Every boolean flag
@@ -144,6 +150,7 @@ func PresetBenchmark() Config {
 func PresetCLI() Config {
 	cfg := PresetAPI()
 	cfg.ChannelLabel = "cli"
+	cfg.AuthorityMode = AuthorityControlSurface
 	return cfg
 }
 
@@ -169,6 +176,7 @@ func PresetVoice() Config {
 func PresetDashboard() Config {
 	cfg := PresetAPI()
 	cfg.ChannelLabel = "dashboard"
+	cfg.AuthorityMode = AuthorityControlSurface
 	return cfg
 }
 
@@ -311,6 +319,18 @@ func ResolveSecurityClaim(mode AuthorityMode, claim *ChannelClaimContext, sec co
 			Ceiling:   core.AuthorityOperator,
 			SenderID:  "cron",
 			Channel:   "cron",
+		}
+	case AuthorityControlSurface:
+		// First-party local operator control surface (CLI / TUI / dashboard websocket,
+		// all loopback-gated). The operator is the only principal who can reach these,
+		// so the turn resolves to operator authority — the remote HTTP API keeps the
+		// peer-level AuthorityAPIKey path.
+		return core.SecurityClaim{
+			Authority: core.AuthorityOperator,
+			Sources:   []core.ClaimSource{core.ClaimSourceOperatorIdentity},
+			Ceiling:   core.AuthorityOperator,
+			SenderID:  "operator",
+			Channel:   "control",
 		}
 	case AuthorityChannel:
 		if claim == nil {
