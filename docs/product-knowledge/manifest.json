@@ -1,6 +1,6 @@
 {
   "schema_version": "0.1.0",
-  "release": "v1.3.1",
+  "release": "v1.3.2",
   "authority": "source_backed",
   "rules": [
     "do_not_store_derivable_content",

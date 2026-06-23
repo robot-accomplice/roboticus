@@ -209,11 +209,9 @@ func applyProductKnowledgeUpdate(ctx context.Context, registryURL string, refres
 		return false, err
 	}
 	root := productKnowledgeLocalRoot()
-	if !refreshConfig && state.InstalledContent.ProductKnowledge != nil &&
-		state.InstalledContent.ProductKnowledge.Version == manifest.Version &&
-		strings.TrimSpace(state.InstalledContent.ProductKnowledge.SHA256) != "" {
+	if !refreshConfig && productKnowledgePackCurrent(state.InstalledContent.ProductKnowledge, pack) {
 		if _, err := os.Stat(filepath.Join(root, productknowledge.ManifestRelativePath)); err == nil {
-			cmdutil.PrintNote("Product knowledge pack already at version %s", manifest.Version)
+			cmdutil.PrintNote("Product knowledge pack already current (content %s)", shortHash(pack.SHA256))
 			return false, nil
 		}
 	}
