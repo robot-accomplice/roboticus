@@ -201,3 +201,34 @@ func TestExtractor_TarGz_SymlinkTraversalRejected(t *testing.T) {
 		})
 	}
 }
+
+// TestExtractor_TarGz_RejectsWriteThroughSymlinkedParent is the regression test
+// for the v1.3.3 ABORT dealbreaker: lexical path validation keeps the entry NAME
+// inside destRoot, but the kernel follows symlinks at write time. If a path
+// component is a symlink (planted by an earlier entry, a prior extraction, or a
+// concurrent writer) pointing outside the tree, a regular-file entry written
+// "through" it would escape. ensureContainedParent must reject that, and nothing
+// may land in the escaped location.
+func TestExtractor_TarGz_RejectsWriteThroughSymlinkedParent(t *testing.T) {
+	outside := t.TempDir() // attacker-controlled location outside destRoot
+	dest := filepath.Join(t.TempDir(), "out")
+	if err := os.MkdirAll(dest, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate a symlinked parent component: dest/bin -> outside.
+	if err := os.Symlink(outside, filepath.Join(dest, "bin")); err != nil {
+		t.Fatalf("setup symlink: %v", err)
+	}
+	archive := tarGzWith(t,
+		[]*tar.Header{
+			{Name: "./bin/payload", Mode: 0o644, Typeflag: tar.TypeReg, Size: int64(len("PWNED"))},
+		},
+		[]string{"PWNED"},
+	)
+	if err := voiceExtractor().TarGz(archive, dest); err == nil {
+		t.Fatal("expected a write through a symlinked parent to be rejected, got nil")
+	}
+	if _, err := os.Stat(filepath.Join(outside, "payload")); err == nil {
+		t.Fatal("payload escaped destRoot through the symlinked parent")
+	}
+}

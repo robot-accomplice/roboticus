@@ -87,7 +87,7 @@ func (e Extractor) TarGz(archivePath, destRoot string) error {
 				return err
 			}
 		case tar.TypeReg:
-			if err := e.writeReg(target, tr, header.Name); err != nil {
+			if err := e.writeReg(destRoot, target, tr, header.Name); err != nil {
 				return err
 			}
 		case tar.TypeSymlink:
@@ -125,7 +125,7 @@ func (e Extractor) Zip(archivePath, destRoot string) error {
 		if err != nil {
 			return err
 		}
-		err = e.writeReg(target, in, entry.Name)
+		err = e.writeReg(destRoot, target, in, entry.Name)
 		_ = in.Close()
 		if err != nil {
 			return err
@@ -134,14 +134,15 @@ func (e Extractor) Zip(archivePath, destRoot string) error {
 	return nil
 }
 
-// writeSymlink creates the symlink at target pointing at linkname, preserving
-// the archive's relative link (release runtime archives ship versioned-dylib
-// chains, e.g. libggml-cpu.0.dylib -> libggml-cpu.0.15.1.dylib). The link is
-// kept relative so the chain still resolves after extraction, but its resolved
-// destination is validated to stay within destRoot: an absolute target or one
-// that escapes via ".." is rejected, so a malicious archive cannot plant a
-// symlink pointing outside the install tree. Re-extraction is idempotent — any
-// existing entry at target is removed first.
+// writeSymlink creates the symlink at target pointing at linkname, preserving the
+// archive's relative link (release runtime archives ship versioned-dylib chains,
+// e.g. libggml-cpu.0.dylib -> libggml-cpu.0.15.1.dylib). Two containment checks
+// apply: the link's resolved destination must stay within destRoot (an absolute
+// or ".."-escaping target is rejected), AND the link is not created through a
+// symlinked parent component (ensureContainedParent). So a malicious archive can
+// neither plant a link pointing outside the tree nor write one through a symlink
+// it planted earlier. Re-extraction is idempotent — any existing entry at target
+// is removed first.
 func (e Extractor) writeSymlink(destRoot, target, linkname string) error {
 	if filepath.IsAbs(linkname) {
 		return fmt.Errorf("unsafe %s symlink target %q", e.Kind, linkname)
@@ -150,6 +151,9 @@ func (e Extractor) writeSymlink(destRoot, target, linkname string) error {
 	resolved := filepath.Clean(filepath.Join(filepath.Dir(target), linkname))
 	if resolved != root && !strings.HasPrefix(resolved, root+string(os.PathSeparator)) {
 		return fmt.Errorf("unsafe %s symlink target %q", e.Kind, linkname)
+	}
+	if err := e.ensureContainedParent(destRoot, target); err != nil {
+		return err
 	}
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return err
@@ -160,11 +164,57 @@ func (e Extractor) writeSymlink(destRoot, target, linkname string) error {
 	return os.Symlink(linkname, target)
 }
 
+// ensureContainedParent verifies that no existing path component between destRoot
+// and target's parent is a symlink. Lexical validation (SafeArchiveTarget) keeps
+// the entry NAME inside destRoot, but the kernel follows symlinks at write time:
+// without this, an archive could plant an in-tree symlinked directory and a later
+// entry written through it would escape destRoot. Any already-present symlinked
+// component (from an earlier entry, a prior extraction, or a concurrent writer) is
+// rejected; components that do not yet exist are fine — MkdirAll creates them as
+// real directories.
+func (e Extractor) ensureContainedParent(destRoot, target string) error {
+	root := filepath.Clean(destRoot)
+	dir := filepath.Dir(filepath.Clean(target))
+	rel, err := filepath.Rel(root, dir)
+	if err != nil {
+		return err
+	}
+	if rel == "." {
+		return nil
+	}
+	cur := root
+	for _, part := range strings.Split(rel, string(os.PathSeparator)) {
+		cur = filepath.Join(cur, part)
+		fi, err := os.Lstat(cur)
+		if err != nil {
+			if os.IsNotExist(err) {
+				return nil
+			}
+			return err
+		}
+		if fi.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("unsafe %s archive path: parent %q is a symlink", e.Kind, cur)
+		}
+	}
+	return nil
+}
+
 // writeReg writes one regular file at target from r, then chmods it to the
-// caller's exact mode policy so executable bits survive a restrictive umask.
-func (e Extractor) writeReg(target string, r io.Reader, name string) error {
+// caller's exact mode policy so executable bits survive a restrictive umask. It
+// refuses to write through a symlinked parent (ensureContainedParent) or a
+// symlinked leaf (removed first), so a planted symlink can never redirect the
+// write outside destRoot.
+func (e Extractor) writeReg(destRoot, target string, r io.Reader, name string) error {
+	if err := e.ensureContainedParent(destRoot, target); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return err
+	}
+	if fi, err := os.Lstat(target); err == nil && fi.Mode()&os.ModeSymlink != 0 {
+		if err := os.Remove(target); err != nil {
+			return err
+		}
 	}
 	mode := e.Mode(name)
 	out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, mode)
