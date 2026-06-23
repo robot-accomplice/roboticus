@@ -1,5 +1,5 @@
 {
-  "currentReleaseId": "v1-3-1",
+  "currentReleaseId": "v1-3-2",
   "releases": [
     {
       "id": "v1-0-0",
@@ -484,6 +484,28 @@
         "stretch": 0
       },
       "file": "v1-3-1.json"
+    },
+    {
+      "id": "v1-3-2",
+      "version": "1.3.2",
+      "name": "v1.3.2 hotfix",
+      "status": "completed",
+      "posture": "shipped",
+      "targetWindow": "ASAP corrective hotfix ceremony per docs/testing/release-procedure.md",
+      "releasedAt": "2026-06-23T10:33:12Z",
+      "lastUpdated": "2026-06-23T10:33:12Z",
+      "summary": "Critical hotfix surfaced by an ABORT premortem: roboticus upgrade silently never delivered content-pack updates because freshness was gated on the registry manifest's top-level version (frozen at 0.11.0), so upgrade reported success while leaving providers/skills/product-knowledge stale. The refresh decision now gates on the per-pack sha256 (per-file hashes for skills) in both the outer and inner gates; product-knowledge auto-refreshes on content change while providers/skills keep their deliberate preserve-on-exists guards. Verified the live manifest regenerates per-pack hashes from served content, so no site change is required. Also hardened the upgrade download timeout (15-min client for large binary/asset downloads vs the 30s metadata timeout) and codified the ABORT premortem as a standing pre-release gate (precondition 11 + protected rules.json rule + v1.3.2-abort.md). SHIPPED (2026-06-23): tag v1.3.2 on main c70c41f5; release.yml green (all jobs); release object live at /releases/tag/v1.3.2 (published 10:33Z) with full asset set.",
+      "counts": {
+        "features": 1,
+        "bugFixes": 2,
+        "workstreams": 1,
+        "blockers": 0,
+        "complete": 3,
+        "inProgress": 0,
+        "planned": 0,
+        "stretch": 0
+      },
+      "file": "v1-3-2.json"
     },
     {
       "id": "v1-1-2",
