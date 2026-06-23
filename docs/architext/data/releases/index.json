@@ -508,6 +508,28 @@
       "file": "v1-3-2.json"
     },
     {
+      "id": "v1-3-3",
+      "version": "1.3.3",
+      "name": "v1.3.3",
+      "status": "completed",
+      "posture": "shipped",
+      "targetWindow": "Patch ceremony per docs/testing/release-procedure.md (patch-only cadence, late June 2026)",
+      "releasedAt": "2026-06-23T19:51:01Z",
+      "lastUpdated": "2026-06-23T19:51:01Z",
+      "summary": "One release carrying three threads, all surfaced by triaging a real production agent exchange and running the real roboticus upgrade after v1.3.2. (1) Runtime provisioning: the bundled embedder/voice archives ship versioned-dylib symlink chains the extractor rejected, so a fresh install silently ran on the n-gram fallback; extractor now handles tar.TypeSymlink, refuses writes through a symlinked parent (path-traversal), and fails loud on broken provisioning. (2) Agent tool execution: deepseek-v4 emits some tool calls inline in text (Anthropic <function_calls><invoke> and XML <tool_call name=...>) rather than on the native channel; the text-fallback parser ignored them so they leaked into the reply and never ran, surfacing as 'tool not available' capability denials. Parser now recovers+executes both formats when the native channel is empty; autonomy loop no longer flails re-fetching DB-resident memory; declines/acks/bare-IDs no longer over-captured as unresolved questions. (3) Security: recovering a call from assistant TEXT is a command-injection surface (echoed/pasted <invoke> markup), closed by a layered provenance gate (fence/blockquote redaction + attribution-cue refusal), a lower-trust provenance tag with a recovered read->fetch exfiltration denial, and recovery instrumentation (tool_call_recovery / tool_call_recovery_blocked). SSRF to private/metadata ranges was already blocked by the existing http_fetch guard. Gated by a behavioral soak on a NEW host-load pre-flight (a thrashing host can no longer silently force weak-model fallback and invalidate the gate) and a 3-round ABORT premortem (NO-GO on the command-injection dealbreaker -> provenance gate -> GO-WITH-CONDITIONS -> conditions met -> GO). The only soak reds were two pre-existing exact-match continuity/introspection checks proven to flip independently of this release (they fail on clean develop too); broader exact-match elimination is roadmapped. SHIPPED 2026-06-23: tag v1.3.3 on main 171d13b6, full 23-asset set live (5 platforms + embedder + Piper voice sidecars + install scripts + SHA256SUMS). The release.yml publish step failed on a body-quoting bug (the git-log changelog, carrying conventional-commit scopes like fix(agent): and apostrophes, was inlined into the publish shell and broke it); recovered by publishing manually from the CI-validated build artifacts, and the workflow was fixed (RELEASE_BODY passed via env, not interpolated). v1.3.2 was the last public release (the earlier v1.3.3 extractor-only cut was held and folded here; no version skip).",
+      "counts": {
+        "features": 3,
+        "bugFixes": 2,
+        "workstreams": 3,
+        "blockers": 0,
+        "complete": 4,
+        "inProgress": 0,
+        "planned": 1,
+        "stretch": 0
+      },
+      "file": "v1-3-3.json"
+    },
+    {
       "id": "v1-1-2",
       "version": "1.1.2",
       "name": "v1.1.2 reliability + channels",
@@ -527,27 +549,6 @@
         "stretch": 0
       },
       "file": "v1-1-2.json"
-    },
-    {
-      "id": "v1-3-3",
-      "version": "1.3.3",
-      "name": "v1.3.3",
-      "status": "in-progress",
-      "posture": "on-track",
-      "targetWindow": "Patch ceremony per docs/testing/release-procedure.md (patch-only cadence, late June 2026)",
-      "lastUpdated": "2026-06-23T21:30:00Z",
-      "summary": "One release carrying three threads, all surfaced by triaging a real production agent exchange and running the real roboticus upgrade after v1.3.2. (1) Runtime provisioning: the bundled embedder/voice archives ship versioned-dylib symlink chains the extractor rejected, so a fresh install silently ran on the n-gram fallback; extractor now handles tar.TypeSymlink, refuses writes through a symlinked parent (path-traversal), and fails loud on broken provisioning. (2) Agent tool execution: deepseek-v4 emits some tool calls inline in text (Anthropic <function_calls><invoke> and XML <tool_call name=...>) rather than on the native channel; the text-fallback parser ignored them so they leaked into the reply and never ran, surfacing as 'tool not available' capability denials. Parser now recovers+executes both formats when the native channel is empty; autonomy loop no longer flails re-fetching DB-resident memory; declines/acks/bare-IDs no longer over-captured as unresolved questions. (3) Security: recovering a call from assistant TEXT is a command-injection surface (echoed/pasted <invoke> markup), closed by a layered provenance gate (fence/blockquote redaction + attribution-cue refusal), a lower-trust provenance tag with a recovered read->fetch exfiltration denial, and recovery instrumentation (tool_call_recovery / tool_call_recovery_blocked). SSRF to private/metadata ranges was already blocked by the existing http_fetch guard. Gated by a behavioral soak on a NEW host-load pre-flight (a thrashing host can no longer silently force weak-model fallback and invalidate the gate) and a 3-round ABORT premortem (NO-GO on the command-injection dealbreaker -> provenance gate -> GO-WITH-CONDITIONS -> conditions met -> GO). The only soak reds were two pre-existing exact-match continuity/introspection checks proven to flip independently of this release (they fail on clean develop too); broader exact-match elimination is roadmapped. Cutting now: v1.3.2 was the last public release (the earlier v1.3.3 extractor-only cut was held and folded here; no version skip).",
-      "counts": {
-        "features": 3,
-        "bugFixes": 2,
-        "workstreams": 3,
-        "blockers": 0,
-        "complete": 4,
-        "inProgress": 0,
-        "planned": 1,
-        "stretch": 0
-      },
-      "file": "v1-3-3.json"
     }
   ]
 }
