@@ -90,6 +90,10 @@ func (e Extractor) TarGz(archivePath, destRoot string) error {
 			if err := e.writeReg(target, tr, header.Name); err != nil {
 				return err
 			}
+		case tar.TypeSymlink:
+			if err := e.writeSymlink(destRoot, target, header.Linkname); err != nil {
+				return err
+			}
 		default:
 			return fmt.Errorf("unsupported %s archive entry %q", e.Kind, header.Name)
 		}
@@ -128,6 +132,32 @@ func (e Extractor) Zip(archivePath, destRoot string) error {
 		}
 	}
 	return nil
+}
+
+// writeSymlink creates the symlink at target pointing at linkname, preserving
+// the archive's relative link (release runtime archives ship versioned-dylib
+// chains, e.g. libggml-cpu.0.dylib -> libggml-cpu.0.15.1.dylib). The link is
+// kept relative so the chain still resolves after extraction, but its resolved
+// destination is validated to stay within destRoot: an absolute target or one
+// that escapes via ".." is rejected, so a malicious archive cannot plant a
+// symlink pointing outside the install tree. Re-extraction is idempotent — any
+// existing entry at target is removed first.
+func (e Extractor) writeSymlink(destRoot, target, linkname string) error {
+	if filepath.IsAbs(linkname) {
+		return fmt.Errorf("unsafe %s symlink target %q", e.Kind, linkname)
+	}
+	root := filepath.Clean(destRoot)
+	resolved := filepath.Clean(filepath.Join(filepath.Dir(target), linkname))
+	if resolved != root && !strings.HasPrefix(resolved, root+string(os.PathSeparator)) {
+		return fmt.Errorf("unsafe %s symlink target %q", e.Kind, linkname)
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+		return err
+	}
+	if err := os.Remove(target); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return os.Symlink(linkname, target)
 }
 
 // writeReg writes one regular file at target from r, then chmods it to the

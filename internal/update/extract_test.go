@@ -89,3 +89,115 @@ func TestExtractor_TarGz_TraversalStillRejected(t *testing.T) {
 		t.Fatal("expected a path-traversal entry to be rejected, got nil")
 	}
 }
+
+// TestExtractor_TarGz_Symlink pins the embedder/voice runtime regression: the
+// release runtime archives carry versioned-dylib symlink chains
+// (libggml-cpu.dylib -> libggml-cpu.0.dylib -> libggml-cpu.0.15.1.dylib). Before
+// this fix the extractor's typeflag switch had no TypeSymlink case, so the first
+// symlink hit the default and aborted with `unsupported voice runtime archive
+// entry "..."`, leaving a partial bin/ missing llama-server — the embedder then
+// silently fell back to the n-gram floor on every install.
+func TestExtractor_TarGz_Symlink(t *testing.T) {
+	const body = "real-lib-bytes"
+	archive := tarGzWith(t,
+		[]*tar.Header{
+			{Name: "./", Mode: 0o755, Typeflag: tar.TypeDir},
+			{Name: "./bin/libggml-cpu.0.15.1.dylib", Mode: 0o755, Size: int64(len(body))},
+			{Name: "./bin/libggml-cpu.0.dylib", Typeflag: tar.TypeSymlink, Linkname: "libggml-cpu.0.15.1.dylib"},
+		},
+		[]string{"", body, ""},
+	)
+
+	dest := filepath.Join(t.TempDir(), "out")
+	if err := voiceExtractor().TarGz(archive, dest); err != nil {
+		t.Fatalf("extract failed on an archive with a dylib symlink: %v", err)
+	}
+	link := filepath.Join(dest, "bin", "libggml-cpu.0.dylib")
+	gotTarget, err := os.Readlink(link)
+	if err != nil {
+		t.Fatalf("expected an extracted symlink at %s: %v", link, err)
+	}
+	if gotTarget != "libggml-cpu.0.15.1.dylib" {
+		t.Fatalf("symlink target = %q, want %q", gotTarget, "libggml-cpu.0.15.1.dylib")
+	}
+	// The link must resolve to the real file's bytes (chain intact).
+	got, err := os.ReadFile(link)
+	if err != nil {
+		t.Fatalf("symlink does not resolve to a readable file: %v", err)
+	}
+	if string(got) != body {
+		t.Fatalf("resolved content = %q, want %q", got, body)
+	}
+}
+
+// TestExtractor_TarGz_RealEmbedderArchive extracts an actual published embedder
+// runtime archive end to end, proving the symlink fix handles the real 60+ entry
+// dylib tree (not just a synthetic one). It is env-guarded so CI without the
+// artifact skips it: point ROBOTICUS_TEST_RUNTIME_ARCHIVE at a downloaded
+// roboticus-embedder-*.tar.gz (or voice-piper-*.tar.gz) to run it.
+func TestExtractor_TarGz_RealEmbedderArchive(t *testing.T) {
+	archive := os.Getenv("ROBOTICUS_TEST_RUNTIME_ARCHIVE")
+	if archive == "" {
+		t.Skip("set ROBOTICUS_TEST_RUNTIME_ARCHIVE to a real runtime tar.gz to run this")
+	}
+	dest := filepath.Join(t.TempDir(), "out")
+	if err := voiceExtractor().TarGz(archive, dest); err != nil {
+		t.Fatalf("real runtime archive failed to extract: %v", err)
+	}
+	entries, err := os.ReadDir(filepath.Join(dest, "bin"))
+	if err != nil {
+		t.Fatalf("expected a populated bin/ after extraction: %v", err)
+	}
+	var sawRegular, sawResolvedSymlink bool
+	for _, ent := range entries {
+		full := filepath.Join(dest, "bin", ent.Name())
+		if ent.Type()&os.ModeSymlink != 0 {
+			// A symlink that stat()s without error resolves to a real target.
+			if _, err := os.Stat(full); err == nil {
+				sawResolvedSymlink = true
+			}
+			continue
+		}
+		if ent.Type().IsRegular() {
+			if fi, err := os.Stat(full); err == nil && fi.Size() > 0 {
+				sawRegular = true
+			}
+		}
+	}
+	if !sawRegular {
+		t.Fatal("expected at least one non-empty regular file in bin/")
+	}
+	if !sawResolvedSymlink {
+		t.Fatal("expected at least one extracted symlink to resolve to a real file")
+	}
+}
+
+// TestExtractor_TarGz_SymlinkTraversalRejected confirms symlink support does not
+// open a traversal hole: a symlink whose target escapes the dest root (absolute
+// or via "..") must be rejected, never written.
+func TestExtractor_TarGz_SymlinkTraversalRejected(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		linkname string
+	}{
+		{"absolute", "/etc/passwd"},
+		{"dotdot-escape", "../../../../etc/passwd"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			archive := tarGzWith(t,
+				[]*tar.Header{
+					{Name: "./", Mode: 0o755, Typeflag: tar.TypeDir},
+					{Name: "./bin/evil.dylib", Typeflag: tar.TypeSymlink, Linkname: tc.linkname},
+				},
+				[]string{"", ""},
+			)
+			dest := filepath.Join(t.TempDir(), "out")
+			if err := voiceExtractor().TarGz(archive, dest); err == nil {
+				t.Fatalf("expected an escaping symlink target %q to be rejected, got nil", tc.linkname)
+			}
+			if _, err := os.Lstat(filepath.Join(dest, "bin", "evil.dylib")); err == nil {
+				t.Fatal("escaping symlink must not be written to disk")
+			}
+		})
+	}
+}
