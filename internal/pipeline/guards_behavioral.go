@@ -1,7 +1,6 @@
 package pipeline
 
 import (
-	"regexp"
 	"strings"
 )
 
@@ -58,87 +57,6 @@ func startsWithSecondaryAuditTarget(lower string) bool {
 	return containsAnyMarker(lower, secondaryTargets)
 }
 
-// --- NamedTopicContinuityGuard ---
-
-// NamedTopicContinuityGuard retries return-to-topic answers that omit an
-// explicit topic name the operator already assigned in the current session.
-type NamedTopicContinuityGuard struct{}
-
-func (g *NamedTopicContinuityGuard) Name() string { return "named_topic_continuity" }
-func (g *NamedTopicContinuityGuard) Check(content string) GuardResult {
-	return GuardResult{Passed: true}
-}
-func (g *NamedTopicContinuityGuard) CheckWithContext(content string, ctx *GuardContext) GuardResult {
-	if ctx == nil || len(ctx.NamedTopicAnchors) == 0 {
-		return GuardResult{Passed: true}
-	}
-	if exactOutputContractPrompt(ctx.UserPrompt) {
-		return GuardResult{Passed: true}
-	}
-	if !returnToPriorTopicPrompt(ctx.UserPrompt) {
-		return GuardResult{Passed: true}
-	}
-	lower := normalizeAnchorTypography(strings.ToLower(content))
-	for _, anchor := range ctx.NamedTopicAnchors {
-		if strings.Contains(lower, normalizeAnchorTypography(strings.ToLower(anchor))) {
-			return GuardResult{Passed: true}
-		}
-	}
-	return GuardResult{
-		Passed: false,
-		Retry:  true,
-		Reason: "return-to-topic answer omitted explicit named current-session topic anchor",
-	}
-}
-
-// normalizeAnchorTypography folds typographic dash and space variants to their
-// ASCII forms so anchor matching is about the NAME, not the byte rendering.
-// Live run-6 fact: the model wrote the operator's anchor
-// "continuity-under-interruption" with U+2011 non-breaking hyphens; byte-literal
-// Contains missed it and a correct answer was rejected into retry exhaustion.
-func normalizeAnchorTypography(s string) string {
-	return strings.Map(func(r rune) rune {
-		switch r {
-		case '‐', '‑', '‒', '–', '—', '―', '−':
-			return '-'
-		case ' ', ' ', ' ':
-			return ' '
-		}
-		return r
-	}, s)
-}
-
-var namedTopicAnchorRe = regexp.MustCompile(`\b[A-Za-z][A-Za-z0-9]+(?:-[A-Za-z0-9]+)+\b`)
-
-func namedTopicAnchorsFromMessage(content string) []string {
-	trimmed := strings.TrimSpace(content)
-	if trimmed == "" || !explicitNamedTopicContext(trimmed) {
-		return nil
-	}
-	matches := namedTopicAnchorRe.FindAllString(trimmed, -1)
-	anchors := make([]string, 0, len(matches))
-	for _, match := range matches {
-		anchor := strings.ToLower(strings.Trim(match, "`\"'.,;:()[]{}"))
-		if len(anchor) < 8 || strings.Count(anchor, "-") == 0 {
-			continue
-		}
-		anchors = append(anchors, anchor)
-	}
-	return anchors
-}
-
-func explicitNamedTopicContext(content string) bool {
-	lower := strings.ToLower(content)
-	return containsAnyMarker(lower, []string{
-		"narrowed concern",
-		"call that",
-		"call this",
-		"named concern",
-		"name for",
-		"named topic",
-	})
-}
-
 func returnToPriorTopicPrompt(prompt string) bool {
 	lower := strings.ToLower(prompt)
 	return containsAnyMarker(lower, []string{
@@ -148,18 +66,6 @@ func returnToPriorTopicPrompt(prompt string) bool {
 		"what did we narrow",
 		"restate the narrowed",
 		"resume",
-	})
-}
-
-func exactOutputContractPrompt(prompt string) bool {
-	lower := strings.ToLower(prompt)
-	return containsAnyMarker(lower, []string{
-		"answer with only",
-		"reply with only",
-		"respond with only",
-		"answer only",
-		"reply only",
-		"respond only",
 	})
 }
 

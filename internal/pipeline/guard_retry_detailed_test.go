@@ -459,7 +459,6 @@ func TestViolationsWarrantForcedToolCall(t *testing.T) {
 	// Unrelated guard rejections must not force a tool call.
 	for _, v := range [][]string{
 		{"output_contract"},
-		{"named_topic_continuity"},
 		nil,
 	} {
 		if violationsWarrantForcedToolCall(v) {

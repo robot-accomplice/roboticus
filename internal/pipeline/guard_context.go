@@ -97,10 +97,6 @@ type GuardContext struct {
 	// DelegationProvenance tracks subagent lifecycle events in this turn.
 	DelegationProvenance DelegationProvenance
 
-	// NamedTopicAnchors are explicit current-session names the operator gave
-	// to narrowed topics or concerns before the current user prompt.
-	NamedTopicAnchors []string
-
 	// ConfiguredAccessSummary is the runtime configured-access snapshot for the
 	// turn (model-facing grounding). The grounding judge uses it to adjudicate
 	// honest capability denials. Empty when not a configured-access turn.

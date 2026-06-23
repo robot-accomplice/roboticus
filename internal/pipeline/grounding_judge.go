@@ -34,7 +34,6 @@ var forgivableGuards = map[string]bool{
 	"current_events_truth":     true,
 	"clarification_deflection": true,
 	"declared_action":          true,
-	"named_topic_continuity":   true,
 }
 
 // guardIsForgivable reports whether a guard (by name or "name: reason" violation

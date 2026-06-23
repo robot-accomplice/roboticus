@@ -17,7 +17,6 @@ func NewDefaultGuardRegistry() *GuardRegistry {
 	// Rust-aligned guards (order matches Rust reference chain).
 	r.Register(&EmptyResponseGuard{})          // 1
 	r.Register(&CodeAuditEvidenceOrderGuard{}) // behavior hardening
-	r.Register(&NamedTopicContinuityGuard{})   // behavior hardening
 	r.Register(&SubagentClaimGuard{})          // 2
 	r.Register(&ExecutionTruthGuard{})         // 3
 	r.Register(&ActionVerificationGuard{})     // 4
@@ -58,7 +57,7 @@ func (r *GuardRegistry) Chain(preset GuardSetPreset) *GuardChain {
 			// Grounded correctness/truth verification only. Reactive style/voice and
 			// infra-jargon shaping guards were removed; a guard earns reinstatement
 			// only by proof that shaping is inadequate and its absence does real harm.
-			"empty_response", "code_audit_evidence_order", "named_topic_continuity", "subagent_claim", "execution_truth",
+			"empty_response", "code_audit_evidence_order", "subagent_claim", "execution_truth",
 			"action_verification", "task_deferral", "output_contract",
 			"model_identity_truth", "current_events_truth",
 			"system_prompt_leak", "execution_block",

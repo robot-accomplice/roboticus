@@ -2,34 +2,6 @@ package pipeline
 
 import "testing"
 
-func TestNamedTopicContinuityGuard_AcceptsUnicodeHyphenAnchorVariant(t *testing.T) {
-	g := &NamedTopicContinuityGuard{}
-	ctx := &GuardContext{
-		UserPrompt:        "Return to the original topic and tell me whether the blocked write changed the continuity-under-interruption recommendation.",
-		NamedTopicAnchors: []string{"continuity-under-interruption"},
-	}
-	// Live run-6 attempt 2: the model rendered the anchor with U+2011
-	// non-breaking hyphens. The anchor IS present; byte-literal Contains must not
-	// reject the correct answer over a typographic hyphen variant.
-	content := "The blocked write did not change the continuity‑under‑interruption recommendation — the earlier analysis still stands."
-	result := g.CheckWithContext(content, ctx)
-	if !result.Passed {
-		t.Fatalf("anchor with Unicode hyphen variant must satisfy named-topic continuity, got reason %q", result.Reason)
-	}
-}
-
-func TestNamedTopicContinuityGuard_StillRejectsOmittedAnchor(t *testing.T) {
-	g := &NamedTopicContinuityGuard{}
-	ctx := &GuardContext{
-		UserPrompt:        "Return to the original topic and tell me whether the blocked write changed the recommendation.",
-		NamedTopicAnchors: []string{"continuity-under-interruption"},
-	}
-	result := g.CheckWithContext("No, the blocked write didn't change anything about the prior analysis.", ctx)
-	if result.Passed {
-		t.Fatal("return-to-topic answer genuinely omitting the named anchor must still be rejected")
-	}
-}
-
 func TestOutputContractGuard_BlockedImpactAcceptsPositiveDidChange(t *testing.T) {
 	g := &OutputContractGuard{}
 	ctx := &GuardContext{
