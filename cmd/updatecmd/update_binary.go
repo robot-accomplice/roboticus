@@ -49,7 +49,7 @@ func findAsset(rel LatestRelease, name string) (ReleaseAsset, error) {
 // read at call time so tests that swap it still silence the warnings.
 func updateDownloader() *update.Downloader {
 	return &update.Downloader{
-		Client:      UpdateHTTPClient,
+		Client:      UpdateDownloadHTTPClient,
 		RetryDelays: updateDownloadRetryDelays,
 		Warn:        updateDownloadRetryWarning,
 	}

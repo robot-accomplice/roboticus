@@ -6,6 +6,28 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.3.2] - 2026-06-23
+
+Critical hotfix: `roboticus upgrade` now actually delivers content-pack updates (found by an ABORT premortem review of "ship the current state").
+
+### Fixed
+
+- **Content-pack refresh was a silent dead channel.** The upgrade client decided pack
+  freshness by `installed.Version == manifest.Version`, and the registry manifest's
+  top-level `version` was frozen at `0.11.0` for several releases — so `roboticus
+  upgrade all` printed "pack already at version 0.11.0", skipped the fetch, and reported
+  success while leaving providers, skills, and product-knowledge stale. The refresh
+  decision now compares the manifest's **per-pack `sha256`** (and per-file hashes for
+  skills) against the installed content hash — both already present — so a changed pack
+  is fetched and an unchanged one is skipped without download. Fixed in both the outer
+  pack-selection gate and the inner product-knowledge gate (which short-circuited on the
+  version before downloading). Verified that the live manifest regenerates per-pack
+  hashes from current content, so the gate is sufficient with no site-side change.
+- **Upgrade download timeout hardened.** Large asset/binary downloads (tens of MB) use a
+  generous-timeout HTTP client instead of the 30s total timeout intended for small JSON
+  metadata, which could abort an in-progress download on a slow link ("context deadline
+  exceeded while reading body").
+
 ## [1.3.1] - 2026-06-23
 
 Hotfix: the bundled local chat host serves tool-requiring and concurrent turns reliably.

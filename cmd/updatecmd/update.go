@@ -17,9 +17,14 @@ import (
 )
 
 var (
-	updateCheckURL             = "https://api.github.com/repos/robot-accomplice/roboticus/releases/latest"
-	updateReleaseTagURLFormat  = "https://api.github.com/repos/robot-accomplice/roboticus/releases/tags/%s"
-	UpdateHTTPClient           = &http.Client{Timeout: 30 * time.Second}
+	updateCheckURL            = "https://api.github.com/repos/robot-accomplice/roboticus/releases/latest"
+	updateReleaseTagURLFormat = "https://api.github.com/repos/robot-accomplice/roboticus/releases/tags/%s"
+	UpdateHTTPClient          = &http.Client{Timeout: 30 * time.Second}
+	// UpdateDownloadHTTPClient is for large asset/pack/binary downloads (tens of MB).
+	// The 30s total timeout above is right for small JSON metadata but would abort a
+	// legitimate in-progress download on a slow link mid-body (the v1.3.0 "context
+	// deadline exceeded while reading body" upgrade failures). Downloads also retry.
+	UpdateDownloadHTTPClient   = &http.Client{Timeout: 15 * time.Minute}
 	updateReleasesURL          = "https://github.com/robot-accomplice/roboticus/releases"
 	UpdateRegistryURL          = "https://roboticus.ai/registry/manifest.json"
 	updateBinaryFunc           = performUpdate
@@ -251,9 +256,8 @@ func runUpdateAll(ctx context.Context, currentVersion, pinnedVersion string, yes
 // --refresh-config opt-in. Extracted from runUpdateAll (~120-line cap).
 func applyContentPacks(ctx context.Context, registryURL, configPath string, refreshConfig bool, manifestErr error, prevState updateState, manifest RegistryManifest) (bool, bool, bool, error) {
 	var providersChanged bool
-	if !refreshConfig && manifestErr == nil && prevState.InstalledContent.Providers != nil &&
-		prevState.InstalledContent.Providers.Version == manifest.Version {
-		cmdutil.PrintNote("Provider pack already at version %s", manifest.Version)
+	if !refreshConfig && manifestErr == nil && providerPackCurrent(prevState.InstalledContent.Providers, manifest.Packs.Providers) {
+		cmdutil.PrintNote("Provider pack already current (content %s)", shortHash(manifest.Packs.Providers.SHA256))
 		providersChanged = false
 	} else {
 		var pErr error
@@ -268,9 +272,8 @@ func applyContentPacks(ctx context.Context, registryURL, configPath string, refr
 	}
 
 	var skillsChanged bool
-	if !refreshConfig && manifestErr == nil && prevState.InstalledContent.Skills != nil &&
-		prevState.InstalledContent.Skills.Version == manifest.Version {
-		cmdutil.PrintNote("Skills pack already at version %s", manifest.Version)
+	if !refreshConfig && manifestErr == nil && skillsPackCurrent(prevState.InstalledContent.Skills, manifest.Packs.Skills) {
+		cmdutil.PrintNote("Skills pack already current")
 		skillsChanged = false
 	} else {
 		var sErr error
@@ -285,10 +288,9 @@ func applyContentPacks(ctx context.Context, registryURL, configPath string, refr
 	}
 
 	var productKnowledgeChanged bool
-	if !refreshConfig && manifestErr == nil && prevState.InstalledContent.ProductKnowledge != nil &&
-		prevState.InstalledContent.ProductKnowledge.Version == manifest.Version {
+	if !refreshConfig && manifestErr == nil && productKnowledgePackCurrent(prevState.InstalledContent.ProductKnowledge, manifest.Packs.ProductKnowledge) {
 		if _, err := os.Stat(filepath.Join(productKnowledgeLocalRoot(), productknowledge.ManifestRelativePath)); err == nil {
-			cmdutil.PrintNote("Product knowledge pack already at version %s", manifest.Version)
+			cmdutil.PrintNote("Product knowledge pack already current (content %s)", shortHash(manifest.Packs.ProductKnowledge.SHA256))
 			productKnowledgeChanged = false
 		} else {
 			var pkErr error
