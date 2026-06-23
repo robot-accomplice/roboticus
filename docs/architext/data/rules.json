@@ -1,6 +1,25 @@
 {
  "rules": [
   {
+   "id": "abort-premortem-release-gate",
+   "title": "Run an ABORT premortem before every release",
+   "summary": "Before promoting a release to main / tagging, run the ABORT premortem (the `abort` skill) on the ship decision, with independent adversary subagents (premortem autopsy, red-team fault lines, failure-review board, binary go/no-go poll). The release is BLOCKED on a NO-GO (any unmitigated dealbreaker); GO-WITH-CONDITIONS requires every condition met and re-verified first; only a clean GO (or conditions-met) proceeds. Run it on the frozen release HEAD after the soak audit and before the develop->main promotion, and save the report as a release artifact (docs/releases/v{X.Y.Z}-abort.md). It is a human/agent judgment gate, not a CI check.",
+   "category": "Release",
+   "criticality": "critical",
+   "order": 15,
+   "source": "maintainer",
+   "rationale": "2026-06-23: an ABORT premortem of 'ship the current state' surfaced a release dealbreaker a normal readiness review missed entirely — roboticus upgrade silently never delivered content packs (version-equality gate frozen at 0.11.0), reporting success while the fleet stayed stale. Five independent adversary subagents converged on it with no coordination. The premortem's assert-it-already-failed grammar plus genuinely independent attackers defeat the politeness/hedge failure of a single 'looks good' review; as a standing gate it ensures a future 'ship it' cannot skip the one check that catches silent, self-confirming failures.",
+   "appliesTo": [
+    "release gates",
+    "release procedure",
+    "go/no-go decisions"
+   ],
+   "protection": {
+    "edit": true,
+    "delete": true
+   }
+  },
+  {
    "id": "embedder-runtime-pinned-invariant",
    "title": "The embedder runtime is a pinned, asserted invariant; floors are calibrated against it",
    "summary": "Behavioral guard and classifier floors are cosine thresholds derived from a specific local embedder (nomic-embed-text) under a specific ollama runtime and task-prefix scheme. The runtime is therefore a pinned invariant: memory.expected_embedder_runtime records the calibrated version, and models embedder-check plus daemon startup probe /api/version and FAIL LOUD on mismatch. nomic-embed-text must be embedded with its task-instruction prefix (never raw text). Stored vectors carry an embedding_version fingerprint (model | prefix-scheme | runtime); a change marks them stale for re-embedding. If the runtime pin changes, every absolute floor must be re-derived against the new pinned, prefixed baseline.",
