@@ -8,9 +8,24 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [1.3.3] - 2026-06-23
 
-Hotfix: `roboticus upgrade` can now provision the bundled embedder and voice runtimes, and a broken runtime install fails loud instead of silently degrading. Found by running the real `roboticus upgrade all` after v1.3.2; confirmed and hardened via an ABORT premortem.
+Hotfix: `roboticus upgrade` can now provision the bundled embedder and voice runtimes, and a broken runtime install fails loud instead of silently degrading. This release also fixes agent tool execution and the autonomy loop's memory-inspection task, found by recorded-state triage of a running instance. Confirmed and hardened via an ABORT premortem.
 
 ### Fixed
+
+- **deepseek inline tool calls did not execute.** deepseek-v4-pro sometimes emits tool calls
+  inline as Anthropic-style `<function_calls><invoke>` or XML `<tool_call name=...>` text,
+  which the parser did not recover, so the calls leaked into the assistant message and never
+  ran, surfacing as "tool not available" / "I can't reach it" denials. `internal/llm/tool_parsing.go`
+  now recovers both formats and strips them so the raw syntax does not leak; the agent executes
+  tools instead of falsely denying capability.
+- **Autonomy loop flailed inspecting memory.** The "inspect unresolved question" task carried
+  only an 80-char preview, so the model tried to fetch the DB-resident entry with filesystem
+  tools and reported it could not reach it. It now receives the full question content with a
+  no-lookup cue (`internal/agency/memory_provider.go`), so it reasons about the gap instead of
+  failing to fetch.
+- **Unresolved-question over-capture.** Polite declines, acknowledgments, and bare internal
+  identifiers are no longer recorded as unresolved questions for the autonomy loop to inspect
+  every tick.
 
 - **Bundled embedder/voice runtime refresh was broken.** The runtime archives ship
   versioned-dylib symlink chains (e.g. `libggml-cpu.0.dylib -> libggml-cpu.0.15.1.dylib`),
