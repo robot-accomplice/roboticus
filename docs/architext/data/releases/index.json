@@ -1,5 +1,5 @@
 {
-  "currentReleaseId": "v1-3-1",
+  "currentReleaseId": "v1-3-2",
   "releases": [
     {
       "id": "v1-0-0",
@@ -484,6 +484,28 @@
         "stretch": 0
       },
       "file": "v1-3-1.json"
+    },
+    {
+      "id": "v1-3-2",
+      "version": "1.3.2",
+      "name": "v1.3.2 hotfix",
+      "status": "completed",
+      "posture": "shipped",
+      "targetWindow": "ASAP corrective hotfix ceremony per docs/testing/release-procedure.md",
+      "releasedAt": "2026-06-23T10:33:12Z",
+      "lastUpdated": "2026-06-23T10:33:12Z",
+      "summary": "Critical hotfix surfaced by an ABORT premortem of 'ship the current state': roboticus upgrade silently never delivered content-pack updates. The client decided pack freshness by installed.Version == manifest.Version, and the registry manifest's top-level version has been frozen at 0.11.0 for several releases, so upgrade printed 'pack already at version 0.11.0', skipped the fetch, and reported success while leaving providers/skills/product-knowledge stale fleet-wide. Real fix: the refresh decision now gates on the manifest's per-pack sha256 (and per-file hashes for skills) -- both already fetched and recorded -- in BOTH the outer applyContentPacks gate and the inner product-knowledge gate (which short-circuited on version before downloading). The frozen top-level version no longer gates anything. Verified against the live registry that the per-pack sha256 is regenerated from served content each release, so the content-hash gate is sufficient with NO site-side change; product-knowledge (not user-edited) auto-refreshes on content change, while providers/skills keep their deliberate preserve-on-exists behavior (protecting user API keys / custom skills) via their unchanged inner guards. Also hardened the upgrade download timeout: large asset/binary downloads (tens of MB) use a 15-min client instead of the 30s total timeout meant for small JSON metadata (the v1.3.0 'context deadline exceeded while reading body' failures). This release also codifies the ABORT premortem as a standing pre-release gate (release-procedure precondition 11 + protected rules.json rule abort-premortem-release-gate + the v1.3.2 review filed as docs/releases/v1.3.2-abort.md). SHIPPED (2026-06-23): tag v1.3.2 on main c70c41f5; release.yml green (all jobs: preflight, validation, 5 platform builds, publish, report); release object live at /releases/tag/v1.3.2 (published 10:33Z) with full asset set incl. embedder + Piper voice sidecars. An initial mis-tag pointed at the wrong commit and failed the release gates fast (23s, nothing published); corrected by re-tagging main's HEAD. Bootstrap note: existing users must update the binary to v1.3.2 first; thereafter roboticus upgrade all correctly refreshes content packs.",
+      "counts": {
+        "features": 1,
+        "bugFixes": 2,
+        "workstreams": 1,
+        "blockers": 0,
+        "complete": 3,
+        "inProgress": 0,
+        "planned": 0,
+        "stretch": 0
+      },
+      "file": "v1-3-2.json"
     },
     {
       "id": "v1-1-2",

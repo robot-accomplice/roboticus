@@ -1,0 +1,35 @@
+Local-sidecar soak: sustained=6 burst=3, port 18796
+
+0) Precondition: local-only routing
+  - Ollama is down ✓
+
+1) Build
+  - built /tmp/roboticus-local-soak-bin
+
+2) Provision isolated local-only instance: /tmp/roboticus-local-sidecar-soak/.roboticus
+  - config written (bundled embedder + bundled chat host, primary=bundled-chat)
+
+3) Boot daemon (no Ollama, no cloud)
+  - waiting for bundled embedder sidecar…
+    embedder sidecar validated ✓
+  - waiting for bundled chat host (GGUF downloads on first run)…
+    chat host validated ✓
+
+4a) Sustained: 6 sequential turns (one session)
+  - sustained 1/6
+  - sustained 2/6
+  - sustained 3/6
+  - sustained 4/6
+  - sustained 5/6
+  - sustained 6/6
+
+4b) Burst: 3 concurrent turns (separate sessions)
+  - burst complete
+
+5) Verdict
+  - turns: seen=9/9  ok(bundled-chat)=8  failed=1  non-local-route=0
+  - embedder sidecar binds=1 (max 3)  fallbacks=0 (max 3)
+  FAIL: 1 turn(s) failed
+  FAIL: not all turns completed via bundled-chat
+
+LOCAL-SIDECAR SOAK: FAIL — local-only core functionality did not hold under pressure (see counts above)

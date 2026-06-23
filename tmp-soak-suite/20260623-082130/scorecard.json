@@ -1,0 +1,21 @@
+{
+  "suite": "release-behavioral-soak",
+  "runners": [
+    {
+      "name": "local-chat-host",
+      "title": "Bundled chat host serves generation locally end-to-end (sustained + burst; every turn via bundled-chat, no Ollama/cloud)",
+      "argv": [
+        "bash",
+        "/Users/jmachen/code/roboticus/scripts/run-local-sidecar-soak.sh"
+      ],
+      "exit_code": 0,
+      "passed": true,
+      "gate_on_resolution": true,
+      "duration_s": 107.0,
+      "log": "/Users/jmachen/code/roboticus/tmp-soak-suite/20260623-082130/local-chat-host.log"
+    }
+  ],
+  "passed": true,
+  "failures": [],
+  "report_dir": "/Users/jmachen/code/roboticus/tmp-soak-suite/20260623-082130"
+}
