@@ -1,5 +1,5 @@
 {
-  "currentReleaseId": "v1-3-0",
+  "currentReleaseId": "v1-3-1",
   "releases": [
     {
       "id": "v1-0-0",
@@ -462,6 +462,28 @@
         "stretch": 0
       },
       "file": "v1-3-0.json"
+    },
+    {
+      "id": "v1-3-1",
+      "version": "1.3.1",
+      "name": "v1.3.1 hotfix",
+      "status": "completed",
+      "posture": "shipped",
+      "targetWindow": "ASAP hotfix ceremony per docs/testing/release-procedure.md",
+      "releasedAt": "2026-06-23T07:48:03Z",
+      "lastUpdated": "2026-06-23T07:48:03Z",
+      "summary": "Hotfix for the bundled local chat host (the v1.3.0 headline), RCA'd from preserved soak evidence after an earlier concurrency MISDIAGNOSIS was corrected. Root cause: the small bundled model (e.g. Qwen2.5-1.5B) returns prose under tool_choice=required, which the framework treated as a provider failure (HTTP 500, dropped turn). Real fix: the bundled chat provider declares RejectRequiredToolChoice (the same handling Ollama-format local models get) so the framework degrades to automatic tool choice instead of failing -- this also protects sub-agents routed to the local host, which would otherwise hit the same failure when a sub-agent turn needs a tool. Operator-directed, memory-aware concurrency hardening (both client limiter + parallel slots): the host serves SidecarChatParallelSlots parallel slots scaled to system RAM (floor 1 on constrained/detection-failed hosts -- no memory regression; --ctx-size scaled per slot), and the client caps in-flight requests per provider (Provider.MaxConcurrency) so concurrency beyond the slots queues client-side instead of timing out (no-op for uncapped cloud providers, unit-tested). The slot count is a stopgap proxy: the load-bearing concurrency target is the agent's intra-turn parallel COGNITION (speculative branches / judge panels / parallel sub-agent reasoning), not multiple user chats which can queue -- captured as a design principle for when that cognition is wired into the live turn path. Rule 14: the local-chat-host soak now uses the product's 300s per-turn timeout and preserves the daemon log + per-turn responses into the report dir -- the instrumentation that pinned the true cause on the first run after it was added. SHIPPED (2026-06-23): tag v1.3.1 on main dbff4c52; release.yml green (all jobs); release object live at /releases/tag/v1.3.1 (published 07:48Z); site-sync dispatched. The Fuzz CI failure on the promotion was a proven runner-starvation flake (2.88M clean local execs vs CI frozen at ~61k, 0/sec across all workers), not a code defect, and was re-run green.",
+      "counts": {
+        "features": 1,
+        "bugFixes": 2,
+        "workstreams": 1,
+        "blockers": 0,
+        "complete": 3,
+        "inProgress": 0,
+        "planned": 0,
+        "stretch": 0
+      },
+      "file": "v1-3-1.json"
     },
     {
       "id": "v1-1-2",

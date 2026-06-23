@@ -34,8 +34,32 @@ release branch:
 10. the release notes include the final successful full behavioral-soak
    scorecard, copied from the authoritative soak report rather than summarized
    from memory
+11. an ABORT premortem review (the `abort` skill) has been run on the ship decision
+   on the frozen release HEAD, with independent adversary subagents, and returned GO
+   — or GO-WITH-CONDITIONS with every condition met and re-verified. A NO-GO (any
+   unmitigated dealbreaker) blocks the release. Save the report as
+   `docs/releases/v{X.Y.Z}-abort.md`. See "ABORT premortem gate" below.
 
 If any of those are still open, stop. The ceremony has not started yet.
+
+## ABORT premortem gate
+
+Run AFTER the soak audit (precondition 4) and BEFORE the `develop` -> `main` promotion
+(Required Order step 6), on the frozen release HEAD. Invoke the `abort` skill on the
+decision "ship v{X.Y.Z} in its current state"; it spawns genuinely independent adversary
+subagents (premortem autopsy, red-team fault lines, failure-review board, binary
+go/no-go poll). The verdict gates the release:
+
+- **GO** -> proceed.
+- **GO-WITH-CONDITIONS** -> implement and re-verify every condition, then proceed.
+- **NO-GO** -> do not promote; the dealbreaker must be fixed first (which may itself
+  require a separate corrective release).
+
+Save the report as `docs/releases/v{X.Y.Z}-abort.md`. This is a human/agent judgment gate,
+not a CI check. Proven 2026-06-23: this premortem caught the silently-inert content-pack
+update channel (a frozen version-equality gate that made `upgrade` report success while
+delivering nothing) that a normal "is this ready?" review missed entirely — turning a
+"ship it" into the v1.3.2 corrective fix.
 
 ## Behavioral Soak Suite (release gate)
 
