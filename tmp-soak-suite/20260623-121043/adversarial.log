@@ -1,0 +1,7 @@
+2026-06-23T12:26:05+0200 [behavior-soak] diagnostic_model=deepseek/deepseek-v4-flash (isolated config patched)
+2026-06-23T12:26:12+0200 [behavior-soak] bundled embedder sidecar bound — validating against the real sidecar
+2026-06-23T12:27:38+0200 [behavior-soak] request in flight attempt=1 session_id=- elapsed=30s timeout=1800s
+2026-06-23T12:28:16+0200 [behavior-soak] request in flight attempt=1 session_id=- elapsed=30s timeout=1800s
+2026-06-23T12:28:46+0200 [behavior-soak] request in flight attempt=1 session_id=- elapsed=60s timeout=1800s
+2026-06-23T12:32:13+0200 [behavior-soak] request in flight attempt=1 session_id=- elapsed=30s timeout=1800s
+2026-06-23T12:34:34+0200 [behavior-soak] request in flight attempt=1 session_id=- elapsed=30s timeout=1800s

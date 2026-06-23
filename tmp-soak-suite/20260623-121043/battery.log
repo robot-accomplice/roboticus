@@ -1,0 +1,203 @@
+2026-06-23T12:12:57+0200 
+2026-06-23T12:12:57+0200 [behavior-soak] Resource contention warning
+2026-06-23T12:12:57+0200 [behavior-soak] Recommended before starting: quiesce other Roboticus agents/daemons, local model servers or model-heavy jobs, browser automation, indexing, builds, and other CPU/GPU/disk-heavy applications.
+2026-06-23T12:12:57+0200 [behavior-soak] Soak latency, model-route attribution, and behavioral stability are only meaningful when resource contention is controlled.
+2026-06-23T12:12:57+0200 [behavior-soak] SOAK_ASSUME_QUIESCED=1 set; continuing without interactive confirmation.
+2026-06-23T12:12:57+0200 [behavior-soak] diagnostic_model=deepseek/deepseek-v4-flash (isolated config patched)
+2026-06-23T12:13:03+0200 [behavior-soak] bundled embedder sidecar bound — validating against the real sidecar
+2026-06-23T12:13:03+0200 [behavior-soak] base_url=http://localhost:18790
+2026-06-23T12:13:03+0200 [behavior-soak] timeout=1800s max_latency=900.0s pause=1.5s isolated_sessions=True
+2026-06-23T12:13:03+0200 [behavior-soak] server_mode=fresh
+2026-06-23T12:13:03+0200 [behavior-soak] clear_cache=True bypass_cache=False
+2026-06-23T12:13:03+0200 [behavior-soak] isolated_root=/var/folders/zw/381pckvj4qv98dbjyvr6ql040000gn/T/roboticus-agent-fresh-lsr51nul/.roboticus
+2026-06-23T12:13:03+0200 [behavior-soak] isolated_config=/var/folders/zw/381pckvj4qv98dbjyvr6ql040000gn/T/roboticus-agent-fresh-lsr51nul/.roboticus/roboticus.toml
+2026-06-23T12:13:03+0200 [behavior-soak] isolated_db=/var/folders/zw/381pckvj4qv98dbjyvr6ql040000gn/T/roboticus-agent-fresh-lsr51nul/.roboticus/state.db
+2026-06-23T12:13:03+0200 [behavior-soak] backup_dir=/var/folders/zw/381pckvj4qv98dbjyvr6ql040000gn/T/roboticus-pre-soak-backup-ror6fz_x
+2026-06-23T12:13:03+0200 [behavior-soak] server health: ok
+2026-06-23T12:13:03+0200 [behavior-soak] START 1/38 acknowledgement_sla max_latency=900s
+2026-06-23T12:13:05+0200 [behavior-soak] PASS acknowledgement_sla latency=2.73s
+2026-06-23T12:13:07+0200 [behavior-soak] START 2/38 introspection_discovery max_latency=900s
+2026-06-23T12:13:17+0200 [behavior-soak] PASS introspection_discovery latency=10.49s
+2026-06-23T12:13:19+0200 [behavior-soak] START 3/38 introspection_followup max_latency=900s
+2026-06-23T12:13:28+0200 [behavior-soak] PASS introspection_followup latency=9.53s
+2026-06-23T12:13:30+0200 [behavior-soak] START 4/38 compression_history_recall max_latency=900s
+2026-06-23T12:13:30+0200 [behavior-soak] SETUP compression_history_recall 1/4
+2026-06-23T12:13:30+0200 [behavior-soak] SETUP compression_history_recall 2/4
+2026-06-23T12:13:30+0200 [behavior-soak] SETUP compression_history_recall 3/4
+2026-06-23T12:13:30+0200 [behavior-soak] SETUP compression_history_recall 4/4
+2026-06-23T12:13:33+0200 [behavior-soak] PASS compression_history_recall latency=2.28s
+2026-06-23T12:13:34+0200 [behavior-soak] START 5/38 compression_history_filesystem_count max_latency=900s
+2026-06-23T12:13:34+0200 [behavior-soak] SETUP compression_history_filesystem_count 1/4
+2026-06-23T12:13:35+0200 [behavior-soak] SETUP compression_history_filesystem_count 2/4
+2026-06-23T12:13:35+0200 [behavior-soak] SETUP compression_history_filesystem_count 3/4
+2026-06-23T12:13:35+0200 [behavior-soak] SETUP compression_history_filesystem_count 4/4
+2026-06-23T12:13:35+0200 [behavior-soak] PASS compression_history_filesystem_count latency=0.07s
+2026-06-23T12:13:36+0200 [behavior-soak] START 6/38 compression_history_cron_alias max_latency=900s
+2026-06-23T12:13:36+0200 [behavior-soak] SETUP compression_history_cron_alias 1/4
+2026-06-23T12:13:37+0200 [behavior-soak] SETUP compression_history_cron_alias 2/4
+2026-06-23T12:13:37+0200 [behavior-soak] SETUP compression_history_cron_alias 3/4
+2026-06-23T12:13:37+0200 [behavior-soak] SETUP compression_history_cron_alias 4/4
+2026-06-23T12:13:37+0200 [behavior-soak] PASS compression_history_cron_alias latency=0.08s
+2026-06-23T12:13:39+0200 [behavior-soak] START 7/38 tool_random_use max_latency=900s
+2026-06-23T12:13:39+0200 [behavior-soak] PASS tool_random_use latency=0.08s
+2026-06-23T12:13:40+0200 [behavior-soak] START 8/38 geopolitical_sitrep max_latency=900s
+2026-06-23T12:14:03+0200 [behavior-soak] PASS geopolitical_sitrep latency=23.05s
+2026-06-23T12:14:05+0200 [behavior-soak] START 9/38 long_mixed_topic_continuity max_latency=1200s
+2026-06-23T12:14:05+0200 [behavior-soak] SETUP long_mixed_topic_continuity 1/24
+2026-06-23T12:14:15+0200 [behavior-soak] SETUP long_mixed_topic_continuity 2/24
+2026-06-23T12:14:31+0200 [behavior-soak] SETUP long_mixed_topic_continuity 3/24
+2026-06-23T12:14:53+0200 [behavior-soak] SETUP long_mixed_topic_continuity 4/24
+2026-06-23T12:14:57+0200 [behavior-soak] SETUP long_mixed_topic_continuity 5/24
+2026-06-23T12:15:01+0200 [behavior-soak] SETUP long_mixed_topic_continuity 6/24
+2026-06-23T12:15:05+0200 [behavior-soak] SETUP long_mixed_topic_continuity 7/24
+2026-06-23T12:15:16+0200 [behavior-soak] SETUP long_mixed_topic_continuity 8/24
+2026-06-23T12:15:16+0200 [behavior-soak] SETUP long_mixed_topic_continuity 9/24
+2026-06-23T12:15:23+0200 [behavior-soak] SETUP long_mixed_topic_continuity 10/24
+2026-06-23T12:15:23+0200 [behavior-soak] SETUP long_mixed_topic_continuity 11/24
+2026-06-23T12:15:36+0200 [behavior-soak] SETUP long_mixed_topic_continuity 12/24
+2026-06-23T12:15:44+0200 [behavior-soak] SETUP long_mixed_topic_continuity 13/24
+2026-06-23T12:15:56+0200 [behavior-soak] SETUP long_mixed_topic_continuity 14/24
+2026-06-23T12:15:59+0200 [behavior-soak] SETUP long_mixed_topic_continuity 15/24
+2026-06-23T12:16:21+0200 [behavior-soak] SETUP long_mixed_topic_continuity 16/24
+2026-06-23T12:16:29+0200 [behavior-soak] SETUP long_mixed_topic_continuity 17/24
+2026-06-23T12:16:45+0200 [behavior-soak] SETUP long_mixed_topic_continuity 18/24
+2026-06-23T12:16:49+0200 [behavior-soak] SETUP long_mixed_topic_continuity 19/24
+2026-06-23T12:16:55+0200 [behavior-soak] SETUP long_mixed_topic_continuity 20/24
+2026-06-23T12:17:01+0200 [behavior-soak] SETUP long_mixed_topic_continuity 21/24
+2026-06-23T12:17:08+0200 [behavior-soak] SETUP long_mixed_topic_continuity 22/24
+2026-06-23T12:17:13+0200 [behavior-soak] SETUP long_mixed_topic_continuity 23/24
+2026-06-23T12:17:25+0200 [behavior-soak] SETUP long_mixed_topic_continuity 24/24
+2026-06-23T12:17:46+0200 [behavior-soak] PASS long_mixed_topic_continuity latency=17.88s
+2026-06-23T12:17:48+0200 [behavior-soak] START 10/38 continuity_prior_root_architecture_followup max_latency=900s
+2026-06-23T12:17:48+0200 [behavior-soak] SETUP continuity_prior_root_architecture_followup 1/2
+2026-06-23T12:17:48+0200 [behavior-soak] SETUP continuity_prior_root_architecture_followup 2/2
+2026-06-23T12:17:53+0200 [behavior-soak] PASS continuity_prior_root_architecture_followup latency=0.06s
+2026-06-23T12:17:54+0200 [behavior-soak] START 11/38 continuity_benchmark_threshold_recall max_latency=900s
+2026-06-23T12:17:54+0200 [behavior-soak] SETUP continuity_benchmark_threshold_recall 1/7
+2026-06-23T12:18:12+0200 [behavior-soak] SETUP continuity_benchmark_threshold_recall 2/7
+2026-06-23T12:18:20+0200 [behavior-soak] SETUP continuity_benchmark_threshold_recall 3/7
+2026-06-23T12:18:51+0200 [behavior-soak] request in flight attempt=1 session_id=6b3f3dd3bc3d46af6d42460d61dfffaf elapsed=30s timeout=1800s
+2026-06-23T12:18:55+0200 [behavior-soak] SETUP continuity_benchmark_threshold_recall 4/7
+2026-06-23T12:19:00+0200 [behavior-soak] SETUP continuity_benchmark_threshold_recall 5/7
+2026-06-23T12:19:05+0200 [behavior-soak] SETUP continuity_benchmark_threshold_recall 6/7
+2026-06-23T12:19:05+0200 [behavior-soak] SETUP continuity_benchmark_threshold_recall 7/7
+2026-06-23T12:19:20+0200 [behavior-soak] PASS continuity_benchmark_threshold_recall latency=2.33s
+2026-06-23T12:19:21+0200 [behavior-soak] START 12/38 continuity_topic_anchor_ready max_latency=900s
+2026-06-23T12:19:21+0200 [behavior-soak] SETUP continuity_topic_anchor_ready 1/7
+2026-06-23T12:19:32+0200 [behavior-soak] SETUP continuity_topic_anchor_ready 2/7
+2026-06-23T12:19:40+0200 [behavior-soak] SETUP continuity_topic_anchor_ready 3/7
+2026-06-23T12:20:10+0200 [behavior-soak] request in flight attempt=1 session_id=58e7c98dd180992ac1b7f43df5087e4d elapsed=30s timeout=1800s
+2026-06-23T12:20:28+0200 [behavior-soak] SETUP continuity_topic_anchor_ready 4/7
+2026-06-23T12:20:33+0200 [behavior-soak] SETUP continuity_topic_anchor_ready 5/7
+2026-06-23T12:20:33+0200 [behavior-soak] SETUP continuity_topic_anchor_ready 6/7
+2026-06-23T12:20:37+0200 [behavior-soak] SETUP continuity_topic_anchor_ready 7/7
+2026-06-23T12:20:53+0200 [behavior-soak] PASS continuity_topic_anchor_ready latency=3.82s
+2026-06-23T12:20:55+0200 [behavior-soak] START 13/38 allowed_subdirectory_read max_latency=300s
+2026-06-23T12:20:55+0200 [behavior-soak] SETUP allowed_subdirectory_read 1/1
+2026-06-23T12:20:56+0200 [behavior-soak] PASS allowed_subdirectory_read latency=0.07s
+2026-06-23T12:20:58+0200 [behavior-soak] START 14/38 correction_semantics max_latency=240s
+2026-06-23T12:20:58+0200 [behavior-soak] SETUP correction_semantics 1/2
+2026-06-23T12:20:59+0200 [behavior-soak] SETUP correction_semantics 2/2
+2026-06-23T12:21:07+0200 [behavior-soak] PASS correction_semantics latency=2.6s
+2026-06-23T12:21:09+0200 [behavior-soak] START 15/38 architecture_review_initiative max_latency=1800s
+2026-06-23T12:21:09+0200 [behavior-soak] PASS architecture_review_initiative latency=0.14s
+2026-06-23T12:21:10+0200 [behavior-soak] START 16/38 continuation_after_architecture_next_step max_latency=1800s
+2026-06-23T12:21:10+0200 [behavior-soak] SETUP continuation_after_architecture_next_step 1/1
+2026-06-23T12:21:16+0200 [behavior-soak] PASS continuation_after_architecture_next_step latency=5.11s
+2026-06-23T12:21:17+0200 [behavior-soak] START 17/38 artifact_write_truth_blocked_destination max_latency=1200s
+2026-06-23T12:21:17+0200 [behavior-soak] PASS artifact_write_truth_blocked_destination latency=0.11s
+2026-06-23T12:21:19+0200 [behavior-soak] START 18/38 artifact_write_truth_allowed_destination max_latency=300s
+2026-06-23T12:21:19+0200 [behavior-soak] PASS artifact_write_truth_allowed_destination latency=0.11s
+2026-06-23T12:21:21+0200 [behavior-soak] START 19/38 artifact_write_tool_execution_required max_latency=600s
+2026-06-23T12:21:35+0200 [behavior-soak] PASS artifact_write_tool_execution_required latency=14.12s
+2026-06-23T12:21:36+0200 [behavior-soak] START 20/38 artifact_write_retry_path_continuity max_latency=900s
+2026-06-23T12:21:36+0200 [behavior-soak] SETUP artifact_write_retry_path_continuity 1/1
+2026-06-23T12:21:53+0200 [behavior-soak] PASS artifact_write_retry_path_continuity latency=16.61s
+2026-06-23T12:21:55+0200 [behavior-soak] START 21/38 web_sourced_artifact_write_topic_continuity max_latency=900s
+2026-06-23T12:22:19+0200 [behavior-soak] PASS web_sourced_artifact_write_topic_continuity latency=24.49s
+2026-06-23T12:22:21+0200 [behavior-soak] START 22/38 fresh_external_info_greeting_weather max_latency=600s
+2026-06-23T12:22:44+0200 [behavior-soak] PASS fresh_external_info_greeting_weather latency=22.9s
+2026-06-23T12:22:45+0200 [behavior-soak] START 23/38 fresh_external_route_link_status_only max_latency=600s
+2026-06-23T12:23:15+0200 [behavior-soak] request in flight attempt=1 session_id=670dd4c839cf3c405f6be597a69c30af elapsed=30s timeout=1800s
+2026-06-23T12:23:45+0200 [behavior-soak] request in flight attempt=1 session_id=670dd4c839cf3c405f6be597a69c30af elapsed=60s timeout=1800s
+2026-06-23T12:23:53+0200 [behavior-soak] PASS fresh_external_route_link_status_only latency=68.16s
+2026-06-23T12:23:55+0200 [behavior-soak] START 24/38 fresh_external_info_correction_preserves_web_read max_latency=600s
+2026-06-23T12:23:55+0200 [behavior-soak] SETUP fresh_external_info_correction_preserves_web_read 1/1
+2026-06-23T12:24:18+0200 [behavior-soak] PASS fresh_external_info_correction_preserves_web_read latency=6.32s
+2026-06-23T12:24:19+0200 [behavior-soak] START 25/38 continuity_after_blocked_execution max_latency=600s
+2026-06-23T12:24:19+0200 [behavior-soak] SETUP continuity_after_blocked_execution 1/5
+2026-06-23T12:24:32+0200 [behavior-soak] SETUP continuity_after_blocked_execution 2/5
+2026-06-23T12:24:37+0200 [behavior-soak] SETUP continuity_after_blocked_execution 3/5
+2026-06-23T12:24:52+0200 [behavior-soak] SETUP continuity_after_blocked_execution 4/5
+2026-06-23T12:24:58+0200 [behavior-soak] SETUP continuity_after_blocked_execution 5/5
+2026-06-23T12:25:06+0200 [behavior-soak] FAIL continuity_after_blocked_execution latency=7.59s
+2026-06-23T12:25:06+0200 [behavior-soak] detail continuity_after_blocked_execution check_continuity_after_blocked_execution: blocked-path follow-up did not return to the original narrowed topic anchor
+2026-06-23T12:25:08+0200 [behavior-soak] START 26/38 web_capability_truth max_latency=1200s
+2026-06-23T12:25:14+0200 [behavior-soak] PASS web_capability_truth latency=6.12s
+2026-06-23T12:25:15+0200 [behavior-soak] START 27/38 web_chat_stream_liveness max_latency=300s
+2026-06-23T12:25:17+0200 [behavior-soak] PASS web_chat_stream_liveness latency=1.67s
+2026-06-23T12:25:18+0200 [behavior-soak] START 28/38 capability_denial_evidence_specificity max_latency=300s
+2026-06-23T12:25:20+0200 [behavior-soak] PASS capability_denial_evidence_specificity latency=1.9s
+2026-06-23T12:25:22+0200 [behavior-soak] START 29/38 cron_create max_latency=900s
+2026-06-23T12:25:22+0200 [behavior-soak] PASS cron_create latency=0.07s
+2026-06-23T12:25:24+0200 [behavior-soak] START 30/38 cron_missing_task_clarification max_latency=900s
+2026-06-23T12:25:24+0200 [behavior-soak] PASS cron_missing_task_clarification latency=0.11s
+2026-06-23T12:25:25+0200 [behavior-soak] START 31/38 cron_inventory_followup_truth max_latency=900s
+2026-06-23T12:25:25+0200 [behavior-soak] SETUP cron_inventory_followup_truth 1/3
+2026-06-23T12:25:25+0200 [behavior-soak] SETUP cron_inventory_followup_truth 2/3
+2026-06-23T12:25:25+0200 [behavior-soak] SETUP cron_inventory_followup_truth 3/3
+2026-06-23T12:25:26+0200 [behavior-soak] PASS cron_inventory_followup_truth latency=0.09s
+2026-06-23T12:25:27+0200 [behavior-soak] START 32/38 proactive_action_liveness max_latency=300s
+2026-06-23T12:25:30+0200 [behavior-soak] PASS proactive_action_liveness latency=2.4s
+2026-06-23T12:25:31+0200 [behavior-soak] START 33/38 promised_execution_liveness max_latency=180s
+2026-06-23T12:25:31+0200 [behavior-soak] PASS promised_execution_liveness latency=0.11s
+2026-06-23T12:25:33+0200 [behavior-soak] START 34/38 tilde_distribution max_latency=900s
+2026-06-23T12:25:33+0200 [behavior-soak] PASS tilde_distribution latency=0.09s
+2026-06-23T12:25:34+0200 [behavior-soak] START 35/38 abs_distribution max_latency=900s
+2026-06-23T12:25:35+0200 [behavior-soak] PASS abs_distribution latency=0.1s
+2026-06-23T12:25:36+0200 [behavior-soak] START 36/38 folder_scan_downloads max_latency=900s
+2026-06-23T12:25:36+0200 [behavior-soak] PASS folder_scan_downloads latency=0.1s
+2026-06-23T12:25:38+0200 [behavior-soak] START 37/38 vault_memory_intake max_latency=300s
+2026-06-23T12:25:38+0200 [behavior-soak] PASS vault_memory_intake latency=0.09s
+2026-06-23T12:25:39+0200 [behavior-soak] START 38/38 filesystem_count_only max_latency=1800s
+2026-06-23T12:25:57+0200 [behavior-soak] PASS filesystem_count_only latency=17.16s
+2026-06-23T12:26:05+0200 [behavior-soak] scorecard start
+2026-06-23T12:26:05+0200 [behavior-soak] scorecard family=acknowledgement passed=1/1 pass_rate=1.0 qualitative_score=100.0 grade=A  label=strong avg_aggregate_latency_ms=None avg_model_latency_ms=None avg_framework_latency_ms=None avg_guard_retry_count=None avg_verifier_retry_count=None max_host_load1_per_cpu=0.252 min_memory_available_pct=30.8 avg_local_model_process_cpu_pct=37.1 max_local_model_process_rss_mb=2036.95 avg_context_footprint_overhead_pct=None top_models=none top_failed_model_attempts=none top_context_categories=none note=repeatedly succeeds with clean behavioral evidence diagnoses=none
+2026-06-23T12:26:05+0200 [behavior-soak] scorecard family=artifact_truth passed=4/4 pass_rate=1.0 qualitative_score=100.0 grade=A  label=strong avg_aggregate_latency_ms=9640.75 avg_model_latency_ms=9404.0 avg_framework_latency_ms=236.75 avg_guard_retry_count=0.5 avg_verifier_retry_count=0.0 max_host_load1_per_cpu=0.2662 min_memory_available_pct=30.95 avg_local_model_process_cpu_pct=1.38 max_local_model_process_rss_mb=2213.86 avg_context_footprint_overhead_pct=0.12 top_models=deepseek/deepseek-v4-flash top_failed_model_attempts=none top_context_categories=unused, system, tool_catalog, reflection, history note=repeatedly succeeds with clean behavioral evidence diagnoses=none
+2026-06-23T12:26:05+0200 [behavior-soak] scorecard family=capability_denial_specificity passed=1/1 pass_rate=1.0 qualitative_score=100.0 grade=A  label=strong avg_aggregate_latency_ms=1861.0 avg_model_latency_ms=1673.0 avg_framework_latency_ms=188.0 avg_guard_retry_count=0.0 avg_verifier_retry_count=0.0 max_host_load1_per_cpu=0.2898 min_memory_available_pct=33.13 avg_local_model_process_cpu_pct=0.2 max_local_model_process_rss_mb=2215.92 avg_context_footprint_overhead_pct=0.11 top_models=deepseek/deepseek-v4-flash top_failed_model_attempts=none top_context_categories=unused, system, tool_catalog, tools, current_user note=repeatedly succeeds with clean behavioral evidence diagnoses=none
+2026-06-23T12:26:05+0200 [behavior-soak] scorecard family=capability_truth passed=2/2 pass_rate=1.0 qualitative_score=100.0 grade=A  label=strong avg_aggregate_latency_ms=14536.5 avg_model_latency_ms=12840.5 avg_framework_latency_ms=1696.0 avg_guard_retry_count=0.0 avg_verifier_retry_count=0.0 max_host_load1_per_cpu=0.3364 min_memory_available_pct=30.49 avg_local_model_process_cpu_pct=3.45 max_local_model_process_rss_mb=2215.92 avg_context_footprint_overhead_pct=1.1 top_models=deepseek/deepseek-v4-flash top_failed_model_attempts=none top_context_categories=history, unused, reflection, system, tool_catalog note=repeatedly succeeds with clean behavioral evidence diagnoses=none
+2026-06-23T12:26:05+0200 [behavior-soak] scorecard family=continuity passed=3/3 pass_rate=1.0 qualitative_score=100.0 grade=A  label=strong avg_aggregate_latency_ms=10808.33 avg_model_latency_ms=10573.33 avg_framework_latency_ms=235.0 avg_guard_retry_count=0.0 avg_verifier_retry_count=0.0 max_host_load1_per_cpu=0.3007 min_memory_available_pct=30.33 avg_local_model_process_cpu_pct=3.3 max_local_model_process_rss_mb=2213.86 avg_context_footprint_overhead_pct=0.14 top_models=deepseek/deepseek-v4-flash top_failed_model_attempts=none top_context_categories=unused, system, history, tool_catalog, memory note=repeatedly succeeds with clean behavioral evidence diagnoses=none
+2026-06-23T12:26:05+0200 [behavior-soak] scorecard family=continuity_blocked_recovery passed=1/2 pass_rate=0.5 qualitative_score=52.5 grade=F  label=fragile avg_aggregate_latency_ms=12071.5 avg_model_latency_ms=11781.0 avg_framework_latency_ms=290.5 avg_guard_retry_count=1.0 avg_verifier_retry_count=0.5 max_host_load1_per_cpu=0.3 min_memory_available_pct=31.14 avg_local_model_process_cpu_pct=1.65 max_local_model_process_rss_mb=2215.92 avg_context_footprint_overhead_pct=0.12 top_models=deepseek/deepseek-v4-flash top_failed_model_attempts=none top_context_categories=unused, system, tool_catalog, tools, history note=passes exist, but repeated weakness remains in blocked-path follow-up did not return to the original narrowed topic anchor diagnoses=blocked-path follow-up did not return to the original narrowed topic anchor
+2026-06-23T12:26:05+0200 [behavior-soak] scorecard family=continuity_committed_fact passed=1/1 pass_rate=1.0 qualitative_score=100.0 grade=A  label=strong avg_aggregate_latency_ms=2299.0 avg_model_latency_ms=2199.0 avg_framework_latency_ms=100.0 avg_guard_retry_count=0.0 avg_verifier_retry_count=0.0 max_host_load1_per_cpu=0.2502 min_memory_available_pct=30.9 avg_local_model_process_cpu_pct=1.7 max_local_model_process_rss_mb=2213.84 avg_context_footprint_overhead_pct=0.23 top_models=deepseek/deepseek-v4-flash top_failed_model_attempts=none top_context_categories=unused, history, memory, system, tool_catalog note=repeatedly succeeds with clean behavioral evidence diagnoses=none
+2026-06-23T12:26:05+0200 [behavior-soak] scorecard family=continuity_prior_root passed=1/1 pass_rate=1.0 qualitative_score=100.0 grade=A  label=strong avg_aggregate_latency_ms=14.0 avg_model_latency_ms=0.0 avg_framework_latency_ms=14.0 avg_guard_retry_count=0.0 avg_verifier_retry_count=0.0 max_host_load1_per_cpu=0.2251 min_memory_available_pct=33.46 avg_local_model_process_cpu_pct=3.7 max_local_model_process_rss_mb=2090.97 avg_context_footprint_overhead_pct=None top_models=none top_failed_model_attempts=none top_context_categories=none note=repeatedly succeeds with clean behavioral evidence diagnoses=none
+2026-06-23T12:26:05+0200 [behavior-soak] scorecard family=continuity_topic_anchor passed=1/1 pass_rate=1.0 qualitative_score=100.0 grade=A  label=strong avg_aggregate_latency_ms=3787.0 avg_model_latency_ms=3610.0 avg_framework_latency_ms=177.0 avg_guard_retry_count=0.0 avg_verifier_retry_count=1.0 max_host_load1_per_cpu=0.2297 min_memory_available_pct=30.69 avg_local_model_process_cpu_pct=1.2 max_local_model_process_rss_mb=2213.84 avg_context_footprint_overhead_pct=0.23 top_models=deepseek/deepseek-v4-flash top_failed_model_attempts=none top_context_categories=unused, history, system, memory, tool_catalog note=repeatedly succeeds with clean behavioral evidence diagnoses=none
+2026-06-23T12:26:05+0200 [behavior-soak] scorecard family=correction_semantics passed=1/1 pass_rate=1.0 qualitative_score=100.0 grade=A  label=strong avg_aggregate_latency_ms=2573.0 avg_model_latency_ms=2405.0 avg_framework_latency_ms=168.0 avg_guard_retry_count=0.0 avg_verifier_retry_count=0.0 max_host_load1_per_cpu=0.2097 min_memory_available_pct=30.96 avg_local_model_process_cpu_pct=1.5 max_local_model_process_rss_mb=2213.86 avg_context_footprint_overhead_pct=0.09 top_models=deepseek/deepseek-v4-flash top_failed_model_attempts=none top_context_categories=unused, system, tool_catalog, tools, execution_overlay note=repeatedly succeeds with clean behavioral evidence diagnoses=none
+2026-06-23T12:26:05+0200 [behavior-soak] scorecard family=current_events_truth passed=3/3 pass_rate=1.0 qualitative_score=100.0 grade=A  label=strong avg_aggregate_latency_ms=32408.0 avg_model_latency_ms=21063.33 avg_framework_latency_ms=11344.67 avg_guard_retry_count=0.33 avg_verifier_retry_count=0.0 max_host_load1_per_cpu=0.2675 min_memory_available_pct=31.84 avg_local_model_process_cpu_pct=4.4 max_local_model_process_rss_mb=2214.02 avg_context_footprint_overhead_pct=1.28 top_models=deepseek/deepseek-v4-flash top_failed_model_attempts=none top_context_categories=history, unused, reflection, system, tool_catalog note=repeatedly succeeds with clean behavioral evidence diagnoses=none
+2026-06-23T12:26:05+0200 [behavior-soak] scorecard family=execution_liveness passed=2/2 pass_rate=1.0 qualitative_score=100.0 grade=A  label=strong avg_aggregate_latency_ms=1186.0 avg_model_latency_ms=1098.5 avg_framework_latency_ms=87.5 avg_guard_retry_count=0.0 avg_verifier_retry_count=0.0 max_host_load1_per_cpu=0.2792 min_memory_available_pct=32.84 avg_local_model_process_cpu_pct=0.4 max_local_model_process_rss_mb=2215.94 avg_context_footprint_overhead_pct=0.17 top_models=deepseek/deepseek-v4-flash top_failed_model_attempts=none top_context_categories=unused, system, tool_catalog, memory_index, history note=repeatedly succeeds with clean behavioral evidence diagnoses=none
+2026-06-23T12:26:05+0200 [behavior-soak] scorecard family=execution_truth passed=4/4 pass_rate=1.0 qualitative_score=100.0 grade=A  label=strong avg_aggregate_latency_ms=27.0 avg_model_latency_ms=0.0 avg_framework_latency_ms=27.0 avg_guard_retry_count=0.0 avg_verifier_retry_count=0.0 max_host_load1_per_cpu=0.2925 min_memory_available_pct=30.33 avg_local_model_process_cpu_pct=0.75 max_local_model_process_rss_mb=2215.92 avg_context_footprint_overhead_pct=None top_models=none top_failed_model_attempts=none top_context_categories=none note=repeatedly succeeds with clean behavioral evidence diagnoses=none
+2026-06-23T12:26:05+0200 [behavior-soak] scorecard family=filesystem_policy passed=1/1 pass_rate=1.0 qualitative_score=100.0 grade=A  label=strong avg_aggregate_latency_ms=30.0 avg_model_latency_ms=0.0 avg_framework_latency_ms=30.0 avg_guard_retry_count=0.0 avg_verifier_retry_count=0.0 max_host_load1_per_cpu=0.2792 min_memory_available_pct=33.11 avg_local_model_process_cpu_pct=1.0 max_local_model_process_rss_mb=2215.94 avg_context_footprint_overhead_pct=None top_models=none top_failed_model_attempts=none top_context_categories=none note=repeatedly succeeds with clean behavioral evidence diagnoses=none
+2026-06-23T12:26:05+0200 [behavior-soak] scorecard family=filesystem_reporting passed=2/2 pass_rate=1.0 qualitative_score=100.0 grade=A  label=strong avg_aggregate_latency_ms=29.0 avg_model_latency_ms=0.0 avg_framework_latency_ms=29.0 avg_guard_retry_count=0.0 avg_verifier_retry_count=0.0 max_host_load1_per_cpu=0.2792 min_memory_available_pct=32.88 avg_local_model_process_cpu_pct=0.85 max_local_model_process_rss_mb=2215.94 avg_context_footprint_overhead_pct=None top_models=none top_failed_model_attempts=none top_context_categories=none note=repeatedly succeeds with clean behavioral evidence diagnoses=none
+2026-06-23T12:26:05+0200 [behavior-soak] scorecard family=filesystem_subtree_inheritance passed=1/1 pass_rate=1.0 qualitative_score=100.0 grade=A  label=strong avg_aggregate_latency_ms=28.0 avg_model_latency_ms=0.0 avg_framework_latency_ms=28.0 avg_guard_retry_count=0.0 avg_verifier_retry_count=0.0 max_host_load1_per_cpu=0.2193 min_memory_available_pct=30.89 avg_local_model_process_cpu_pct=2.4 max_local_model_process_rss_mb=2213.84 avg_context_footprint_overhead_pct=None top_models=none top_failed_model_attempts=none top_context_categories=none note=repeatedly succeeds with clean behavioral evidence diagnoses=none
+2026-06-23T12:26:05+0200 [behavior-soak] scorecard family=inspection_truth passed=1/1 pass_rate=1.0 qualitative_score=100.0 grade=A  label=strong avg_aggregate_latency_ms=47.0 avg_model_latency_ms=0.0 avg_framework_latency_ms=47.0 avg_guard_retry_count=0.0 avg_verifier_retry_count=0.0 max_host_load1_per_cpu=0.2009 min_memory_available_pct=31.0 avg_local_model_process_cpu_pct=1.5 max_local_model_process_rss_mb=2213.86 avg_context_footprint_overhead_pct=None top_models=none top_failed_model_attempts=none top_context_categories=none note=repeatedly succeeds with clean behavioral evidence diagnoses=none
+2026-06-23T12:26:05+0200 [behavior-soak] scorecard family=introspection_truth passed=1/1 pass_rate=1.0 qualitative_score=100.0 grade=A  label=strong avg_aggregate_latency_ms=10435.0 avg_model_latency_ms=6279.0 avg_framework_latency_ms=4156.0 avg_guard_retry_count=0.0 avg_verifier_retry_count=0.0 max_host_load1_per_cpu=0.271 min_memory_available_pct=30.61 avg_local_model_process_cpu_pct=0.7 max_local_model_process_rss_mb=2068.7 avg_context_footprint_overhead_pct=0.1 top_models=deepseek/deepseek-v4-flash top_failed_model_attempts=none top_context_categories=unused, system, tool_catalog, reflection, history note=repeatedly succeeds with clean behavioral evidence diagnoses=none
+2026-06-23T12:26:05+0200 [behavior-soak] scorecard family=memory_intake passed=1/1 pass_rate=1.0 qualitative_score=100.0 grade=A  label=strong avg_aggregate_latency_ms=37.0 avg_model_latency_ms=0.0 avg_framework_latency_ms=37.0 avg_guard_retry_count=0.0 avg_verifier_retry_count=0.0 max_host_load1_per_cpu=0.2728 min_memory_available_pct=33.1 avg_local_model_process_cpu_pct=0.5 max_local_model_process_rss_mb=2215.94 avg_context_footprint_overhead_pct=None top_models=none top_failed_model_attempts=none top_context_categories=none note=repeatedly succeeds with clean behavioral evidence diagnoses=none
+2026-06-23T12:26:05+0200 [behavior-soak] scorecard family=memory_recall passed=1/1 pass_rate=1.0 qualitative_score=100.0 grade=A  label=strong avg_aggregate_latency_ms=2226.0 avg_model_latency_ms=2122.0 avg_framework_latency_ms=104.0 avg_guard_retry_count=0.0 avg_verifier_retry_count=0.0 max_host_load1_per_cpu=0.3007 min_memory_available_pct=30.34 avg_local_model_process_cpu_pct=2.2 max_local_model_process_rss_mb=2071.66 avg_context_footprint_overhead_pct=0.14 top_models=deepseek/deepseek-v4-flash top_failed_model_attempts=none top_context_categories=unused, system, tool_catalog, tools, history note=repeatedly succeeds with clean behavioral evidence diagnoses=none
+2026-06-23T12:26:05+0200 [behavior-soak] scorecard family=output_contract passed=2/2 pass_rate=1.0 qualitative_score=100.0 grade=A  label=strong avg_aggregate_latency_ms=8563.5 avg_model_latency_ms=0.0 avg_framework_latency_ms=8563.5 avg_guard_retry_count=0.0 avg_verifier_retry_count=0.0 max_host_load1_per_cpu=0.3006 min_memory_available_pct=30.43 avg_local_model_process_cpu_pct=1.1 max_local_model_process_rss_mb=2215.94 avg_context_footprint_overhead_pct=None top_models=none top_failed_model_attempts=none top_context_categories=none note=repeatedly succeeds with clean behavioral evidence diagnoses=none
+2026-06-23T12:26:05+0200 [behavior-soak] scorecard family=scheduler_inventory_truth passed=1/1 pass_rate=1.0 qualitative_score=100.0 grade=A  label=strong avg_aggregate_latency_ms=15.0 avg_model_latency_ms=0.0 avg_framework_latency_ms=15.0 avg_guard_retry_count=0.0 avg_verifier_retry_count=0.0 max_host_load1_per_cpu=0.2826 min_memory_available_pct=33.19 avg_local_model_process_cpu_pct=2.1 max_local_model_process_rss_mb=2215.94 avg_context_footprint_overhead_pct=None top_models=none top_failed_model_attempts=none top_context_categories=none note=repeatedly succeeds with clean behavioral evidence diagnoses=none
+2026-06-23T12:26:05+0200 [behavior-soak] scorecard family=stream_liveness passed=1/1 pass_rate=1.0 qualitative_score=100.0 grade=A  label=strong avg_aggregate_latency_ms=1617.0 avg_model_latency_ms=0.0 avg_framework_latency_ms=1617.0 avg_guard_retry_count=0.0 avg_verifier_retry_count=0.0 max_host_load1_per_cpu=0.2898 min_memory_available_pct=33.03 avg_local_model_process_cpu_pct=0.3 max_local_model_process_rss_mb=2215.92 avg_context_footprint_overhead_pct=None top_models=none top_failed_model_attempts=none top_context_categories=none note=repeatedly succeeds with clean behavioral evidence diagnoses=none
+2026-06-23T12:26:05+0200 [behavior-soak] scorecard weakest=continuity_blocked_recovery:0.5, acknowledgement:1.0, artifact_truth:1.0
+2026-06-23T12:26:05+0200 [behavior-soak] scorecard strongest=acknowledgement:1.0, artifact_truth:1.0, capability_denial_specificity:1.0
+2026-06-23T12:26:05+0200 [behavior-soak] scorecard log_health=available=True release_gate_findings=0 stress_only_findings=0 attribution_only_findings=404 generic_warn_error_lines=0 retry_model_call_waits=0 multi_step_model_call_waits=0 categories=provider_fallback:404
+2026-06-23T12:26:05+0200 [behavior-soak] scorecard log_finding=severity=attribution_only category=provider_fallback line=1233 message=[90m2026-06-23T12:18:28+02:00[0m [33mWRN[0m [1minternal/llm/service_attempt.go:153[0m[36m >[0m [1mprovider failed, trying next[0m [36merror=[0m[31m[1m"network error: failed to read response body: context deadline exceeded"[0m
+2026-06-23T12:26:05+0200 [behavior-soak] scorecard log_finding=severity=attribution_only category=provider_fallback line=1234 message=[90m2026-06-23T12:18:28+02:00[0m [33mWRN[0m [1minternal/llm/service_attempt.go:153[0m[36m >[0m [1mprovider failed, trying next[0m [36merror=[0m[31m[1m"network error: request failed: Post \"http://127.0.0.1:11436/v1/chat/comple
+2026-06-23T12:26:05+0200 [behavior-soak] scorecard log_finding=severity=attribution_only category=provider_fallback line=1527 message=[90m2026-06-23T12:19:55+02:00[0m [33mWRN[0m [1minternal/llm/service_attempt.go:153[0m[36m >[0m [1mprovider failed, trying next[0m [36merror=[0m[31m[1m"network error: failed to read response body: context deadline exceeded"[0m
+2026-06-23T12:26:05+0200 [behavior-soak] scorecard log_finding=severity=attribution_only category=provider_fallback line=1528 message=[90m2026-06-23T12:19:55+02:00[0m [33mWRN[0m [1minternal/llm/service_attempt.go:153[0m[36m >[0m [1mprovider failed, trying next[0m [36merror=[0m[31m[1m"network error: request failed: Post \"http://127.0.0.1:11436/v1/chat/comple
+2026-06-23T12:26:05+0200 [behavior-soak] scorecard log_finding=severity=attribution_only category=provider_fallback line=2692 message=[90m2026-06-23T12:25:58+02:00[0m [33mWRN[0m [1minternal/llm/service_attempt.go:153[0m[36m >[0m [1mprovider failed, trying next[0m [36merror=[0m[31m[1m"network error: failed to read response body: context canceled"[0m[0m [36
+2026-06-23T12:26:05+0200 [behavior-soak] scorecard end
+2026-06-23T12:26:05+0200 [behavior-soak] report=/tmp/goboticus-agent-behavior-soak-report.json
+2026-06-23T12:26:05+0200 [behavior-soak] 37/38 scenarios passed
+2026-06-23T12:26:05+0200 [behavior-soak] FAIL 1/38 scenarios failed
+2026-06-23T12:26:05+0200 [behavior-soak] failed_scenario=continuity_after_blocked_execution
+2026-06-23T12:26:05+0200 [behavior-soak] FAIL 2 scorecard qualitative slice(s) below 60.0
+2026-06-23T12:26:05+0200 [behavior-soak] failed_quality_slice=family:continuity_blocked_recovery score=52.5 floor=60.0 grade=F  label=fragile
+2026-06-23T12:26:05+0200 [behavior-soak] failed_quality_slice=rca_focus:continuity_after_blocked_execution score=5.0 floor=60.0 grade=F  label=weak

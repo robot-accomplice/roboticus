@@ -1,0 +1,6 @@
+Local-sidecar soak: sustained=6 burst=3, port 18796
+
+0) Precondition: local-only routing
+  - Ollama is down ✓
+
+LOCAL-SIDECAR SOAK: FAIL — port 11435 (a default bundled-sidecar port) is held by pid 38155 — another roboticus instance is likely running. Stop it and re-run; this soak will not kill an unknown process.
