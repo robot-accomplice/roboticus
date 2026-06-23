@@ -220,6 +220,9 @@ def main(argv: Optional[List[str]] = None) -> int:
     for i, r in enumerate(runners, 1):
         env = dict(base_env)
         env.update(r.env)
+        # Point runners at a per-runner artifact dir inside the report so any
+        # diagnostics they preserve (daemon log, per-turn responses) survive for RCA.
+        env["SOAK_ARTIFACT_DIR"] = os.path.join(report_dir, f"{r.name}-artifacts")
         log_path = os.path.join(report_dir, f"{r.name}.log")
         print(f"[{i}/{len(runners)}] {r.name}: running (serialized) -> {log_path}", flush=True)
         res = run_one(r, env, log_path)

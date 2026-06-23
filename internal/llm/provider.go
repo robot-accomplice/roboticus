@@ -27,6 +27,13 @@ type Provider struct {
 	RPMLimit         uint64            `json:"rpm_limit,omitempty"`
 	TimeoutSecs      int               `json:"timeout_seconds,omitempty"`
 	Behavior         ProviderBehavior  `json:"behavior,omitempty"`
+	// MaxConcurrency bounds in-flight requests to this provider. 0 means unbounded
+	// (every cloud/remote provider). It is set for the bundled local chat host,
+	// whose llama-server has a fixed number of parallel slots: capping client-side
+	// concurrency to the slot count gives each request a dedicated slot and the full
+	// local timeout, so requests queue client-side instead of piling into a deep
+	// server-side queue and timing out.
+	MaxConcurrency int `json:"max_concurrency,omitempty"`
 }
 
 // ProviderBehavior describes provider-specific deviations from a shared wire

@@ -133,10 +133,19 @@ echo ""
 echo "3) Boot daemon (no Ollama, no cloud)"
 LOG="$(mktemp)"
 RESP_DIR="$(mktemp -d)"
+# Preserve diagnostics (daemon log + every turn's response) into a durable dir so a
+# failure is root-causable from recorded state instead of vanishing with the mktemp
+# dirs. The suite points SOAK_ARTIFACT_DIR at the per-run report dir; standalone runs
+# fall back to a repo-relative dir.
+ARTIFACT_DIR="${SOAK_ARTIFACT_DIR:-$PWD/tmp-local-sidecar-artifacts}"
 cleanup() {
   [ -n "${SERVE_PID:-}" ] && kill "$SERVE_PID" 2>/dev/null
   sleep 1
   pkill -f "$INST/embedder/bin/llama-server" 2>/dev/null
+  if mkdir -p "$ARTIFACT_DIR/responses" 2>/dev/null; then
+    cp "$LOG" "$ARTIFACT_DIR/daemon.log" 2>/dev/null || true
+    cp "$RESP_DIR"/*.json "$ARTIFACT_DIR/responses/" 2>/dev/null || true
+  fi
   rm -f "$LOG"; rm -rf "$RESP_DIR"
 }
 trap cleanup EXIT
@@ -170,7 +179,7 @@ do_turn() { # session tag prompt_index
   local sid="$1" tag="$2" pi="$3"
   local idx=$(( pi % ${#PROMPTS[@]} ))
   local p="${PROMPTS[idx]}"
-  curl -fsS --max-time 120 -X POST "http://localhost:$PORT/api/sessions/$sid/messages" \
+  curl -fsS --max-time 300 -X POST "http://localhost:$PORT/api/sessions/$sid/messages" \
     -H 'Content-Type: application/json' -d "{\"content\":\"$p\"}" > "$RESP_DIR/$tag.json" 2>/dev/null \
     || echo '{"error":"request failed"}' > "$RESP_DIR/$tag.json"
 }
