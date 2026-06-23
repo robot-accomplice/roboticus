@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"roboticus/internal/core"
+	"roboticus/internal/hostresources"
 )
 
 // The bundled CHAT sidecar extends the embedder sidecar from embeddings-only to
@@ -36,6 +37,33 @@ const (
 
 	sidecarChatCompletionsPath = "/v1/chat/completions"
 )
+
+// SidecarChatParallelSlots is the bundled chat host's parallel slot count, scaled to
+// the host's total RAM. It is the single source of truth for both llama-server's
+// --parallel slots (the daemon scales --ctx-size by it so each slot keeps the full
+// per-turn context) AND the chat provider's client-side MaxConcurrency cap, so the
+// two cannot drift. More slots give more concurrent local turns (sub-agent fan-out)
+// but each slot multiplies KV-cache memory, so the count scales with RAM and is
+// capped; concurrency beyond the slots queues client-side rather than failing.
+func SidecarChatParallelSlots() int {
+	return chatParallelSlotsForRAM(hostresources.Sample(context.Background()).MemoryTotalBytes)
+}
+
+// chatParallelSlotsForRAM maps total system RAM to the slot count. The floor is
+// always 1 (the memory-bounded single-user default), so a constrained machine — or
+// one where detection failed (0 bytes) — keeps a single slot and never pays the
+// multi-slot KV-cache cost. Tiers are deliberately conservative because each slot
+// multiplies KV memory and larger hosts may also run larger models.
+func chatParallelSlotsForRAM(totalRAMBytes uint64) int {
+	switch {
+	case totalRAMBytes >= 32*GiB:
+		return 3
+	case totalRAMBytes >= 8*GiB:
+		return 2
+	default:
+		return 1
+	}
+}
 
 // The bundled chat model and the hardware-aware suggestion catalog live in
 // chat_catalog.go. BundledChatGGUF (defined there) is the safe floor model that
@@ -107,6 +135,13 @@ func SidecarChatProvider(port int) *Provider {
 		Format:   FormatOpenAI,
 		ChatPath: sidecarChatCompletionsPath,
 		IsLocal:  true,
+		// The bundled floor model is small (e.g. Qwen2.5-1.5B) and cannot reliably
+		// honor tool_choice=required: it returns prose instead of a forced tool call,
+		// which the framework otherwise treats as a provider failure (500, dropped
+		// turn). Like Ollama-format local models, it rejects required tool choice so
+		// the framework degrades to auto rather than failing the turn.
+		Behavior:       ProviderBehavior{RejectRequiredToolChoice: true},
+		MaxConcurrency: SidecarChatParallelSlots(),
 	}
 }
 

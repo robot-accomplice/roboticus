@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -33,6 +34,42 @@ const (
 	defaultRemoteCallTimeout = 120 * time.Second
 	defaultLocalCallTimeout  = 300 * time.Second
 )
+
+// providerSlots bounds in-flight requests per provider that declares a
+// MaxConcurrency cap (the bundled local chat host). Each provider gets a counting
+// semaphore sized to its cap; uncapped providers (all cloud/remote) never touch
+// this. Keyed by provider name; lazily created under providerSlotsMu.
+var (
+	providerSlotsMu sync.Mutex
+	providerSlots   = map[string]chan struct{}{}
+)
+
+// acquireProviderSlot blocks until a concurrency slot is free for this client's
+// provider, or ctx is done. It returns a release func that is always safe to call
+// (a no-op for uncapped providers). Acquisition respects ctx so a caller timeout or
+// cancellation never wedges on a busy local host. The slot is held across the whole
+// request so each in-flight call owns a dedicated llama-server slot.
+func (c *Client) acquireProviderSlot(ctx context.Context) (func(), error) {
+	p := c.provider
+	if p == nil || p.MaxConcurrency <= 0 {
+		return func() {}, nil
+	}
+	providerSlotsMu.Lock()
+	sem := providerSlots[p.Name]
+	if sem == nil {
+		sem = make(chan struct{}, p.MaxConcurrency)
+		providerSlots[p.Name] = sem
+	}
+	providerSlotsMu.Unlock()
+
+	select {
+	case sem <- struct{}{}:
+		var once sync.Once
+		return func() { once.Do(func() { <-sem }) }, nil
+	case <-ctx.Done():
+		return func() {}, ctx.Err()
+	}
+}
 
 // PaymentHandler handles x402 micropayment negotiation when an LLM provider
 // returns HTTP 402. Implementations parse the payment requirements from the
@@ -130,6 +167,11 @@ func (c *Client) Complete(ctx context.Context, req *Request) (*Response, error) 
 	if err != nil {
 		return nil, err
 	}
+	release, err := c.acquireProviderSlot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
 	resp, _, err := c.completePrepared(ctx, prepared, req.Model, req.ModelCallTimeout)
 	return resp, err
 }
@@ -308,6 +350,13 @@ func (c *Client) Stream(ctx context.Context, req *Request) (<-chan StreamChunk, 
 	go func() {
 		defer close(chunks)
 		defer close(errs)
+
+		release, err := c.acquireProviderSlot(ctx)
+		if err != nil {
+			errs <- err
+			return
+		}
+		defer release()
 
 		timeout := req.ModelCallTimeout
 		if timeout <= 0 {
