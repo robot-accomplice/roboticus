@@ -5,6 +5,7 @@ package updatecmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -56,10 +57,10 @@ func applyVoiceRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, erro
 	}
 	defer func() { _ = os.Remove(archivePath) }()
 	if err := update.VerifyChecksum(archivePath, expectedHash); err != nil {
-		return false, fmt.Errorf("%s verification failed: %w", assetName, err)
+		return false, fmt.Errorf("%s verification failed: %w", assetName, brokenRuntimeArtifact(err))
 	}
 	if err := extractVoiceRuntimeArchive(archivePath, assetName, core.ConfigDir()); err != nil {
-		return false, fmt.Errorf("extract %s: %w", assetName, err)
+		return false, fmt.Errorf("extract %s: %w", assetName, brokenRuntimeArtifact(err))
 	}
 	state.InstalledContent.VoiceRuntime = &contentRecord{
 		Version:     normalizeVersion(rel.TagName),
@@ -120,14 +121,14 @@ func applyEmbedderRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, e
 	}
 	defer func() { _ = os.Remove(archivePath) }()
 	if err := update.VerifyChecksum(archivePath, expectedHash); err != nil {
-		return false, fmt.Errorf("%s verification failed: %w", assetName, err)
+		return false, fmt.Errorf("%s verification failed: %w", assetName, brokenRuntimeArtifact(err))
 	}
 	// Reuse the generic, traversal-safe archive extractor (shared with the voice
 	// runtime pending the tracked internal/update unification). Destination is
 	// <ConfigDir>/embedder, so the archive's bin/ lands at embedder/bin/.
 	destRoot := filepath.Join(core.ConfigDir(), embedderRuntimeSubdir)
 	if err := extractVoiceRuntimeArchive(archivePath, assetName, destRoot); err != nil {
-		return false, fmt.Errorf("extract %s: %w", assetName, err)
+		return false, fmt.Errorf("extract %s: %w", assetName, brokenRuntimeArtifact(err))
 	}
 	state.InstalledContent.EmbedderRuntime = &contentRecord{
 		Version:     normalizeVersion(rel.TagName),
@@ -195,6 +196,48 @@ func extractVoiceRuntimeArchive(archivePath, assetName, destRoot string) error {
 		return e.Zip(archivePath, destRoot)
 	}
 	return e.TarGz(archivePath, destRoot)
+}
+
+// errRuntimeArtifactBroken marks a runtime (embedder/voice) provisioning failure
+// where the release artifact WAS present and downloaded but then failed to
+// install — checksum verification or archive extraction failed. This is a real
+// defect (corrupt asset, or an extractor that can't handle a valid archive — the
+// dylib-symlink case that silently dropped the embedder to the n-gram floor) and
+// must fail loud. It is deliberately distinct from a merely absent or
+// undownloadable asset, which stays a non-fatal warning in default mode, matching
+// the content-pack convention so a transient registry/release outage never bricks
+// a routine binary upgrade.
+var errRuntimeArtifactBroken = errors.New("runtime artifact present but failed to install")
+
+// brokenRuntimeArtifact tags err as a present-but-broken runtime artifact failure
+// (see errRuntimeArtifactBroken) while preserving the underlying cause.
+func brokenRuntimeArtifact(err error) error {
+	return errors.Join(errRuntimeArtifactBroken, err)
+}
+
+// runtimeRefreshError combines present-but-broken voice/embedder provisioning
+// failures into a single fail-loud error. A degraded runtime (no local TTS /
+// embeddings stuck on the n-gram floor) must never masquerade as a clean upgrade,
+// so the caller surfaces this as a non-zero exit AFTER persisting state and
+// running cleanup — loud, but not a half-upgrade abort. Absent/transient asset
+// failures (not tagged errRuntimeArtifactBroken) are intentionally ignored here;
+// they were already surfaced as warnings and do not fail the upgrade.
+func runtimeRefreshError(voiceErr, embedderErr error) error {
+	var failed []string
+	var causes []error
+	if errors.Is(voiceErr, errRuntimeArtifactBroken) {
+		failed = append(failed, "voice")
+		causes = append(causes, voiceErr)
+	}
+	if errors.Is(embedderErr, errRuntimeArtifactBroken) {
+		failed = append(failed, "embedder")
+		causes = append(causes, embedderErr)
+	}
+	if len(failed) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%s runtime provisioning failed; the agent runs degraded until re-provisioned: %w",
+		strings.Join(failed, " and "), errors.Join(causes...))
 }
 
 func voiceRuntimeFileMode(name string) fs.FileMode {

@@ -13,11 +13,25 @@ var dsmlSelfClosingInvokePattern = regexp.MustCompile(`(?s)<｜｜DSML｜｜invo
 var dsmlParameterPattern = regexp.MustCompile(`(?s)<｜｜DSML｜｜parameter\s+name="([^"]+)"[^>]*>(.*?)</｜｜DSML｜｜parameter>`)
 var dsmlToolCallsPattern = regexp.MustCompile(`(?s)<｜｜DSML｜｜tool_calls(?:\s+[^>]*)?>\s*(.*?)\s*</｜｜DSML｜｜tool_calls>`)
 
+// Anthropic-style (<function_calls><invoke name=...><parameter name=...>) and
+// plain XML (<tool_call name=...><param name=...>) tool-call formats that
+// deepseek-v4-pro also emits inline. Recovered like DSML/JSON so the tool
+// actually executes instead of leaking as text (prod: 18 + 15 leaked calls that
+// never ran, surfacing as "tool not available" denials).
+var xmlInvokePattern = regexp.MustCompile(`(?s)<invoke\s+name="([^"]+)"\s*>(.*?)</invoke>`)
+var xmlInvokeParamPattern = regexp.MustCompile(`(?s)<parameter\s+name="([^"]+)"[^>]*>(.*?)</parameter>`)
+var xmlToolCallPattern = regexp.MustCompile(`(?s)<tool_call\s+name="([^"]+)"\s*>(.*?)</tool_call>`)
+var xmlToolCallParamPattern = regexp.MustCompile(`(?s)<param\s+name="([^"]+)"[^>]*>(.*?)</param>`)
+var xmlFunctionCallsWrapperPattern = regexp.MustCompile(`</?function_calls>`)
+
 func containsTextToolCallMarker(content string) bool {
 	return strings.Contains(content, `"tool_call"`) ||
 		strings.Contains(content, `"functionCall"`) ||
 		strings.Contains(content, "<｜｜DSML｜｜tool_calls") ||
-		strings.Contains(content, "<｜｜DSML｜｜invoke")
+		strings.Contains(content, "<｜｜DSML｜｜invoke") ||
+		strings.Contains(content, "<function_calls") ||
+		strings.Contains(content, "<invoke name") ||
+		strings.Contains(content, "<tool_call name")
 }
 
 // ParseToolCallsFromText extracts tool calls embedded in LLM text output.
@@ -30,6 +44,12 @@ func containsTextToolCallMarker(content string) bool {
 func ParseToolCallsFromText(content string) []ToolCall {
 	var calls []ToolCall
 	calls = append(calls, parseDSMLToolCallsFromText(content)...)
+	// Provenance gate: recover the common inline XML/Anthropic formats only from
+	// content that is neither quoted (fenced/blockquoted) nor attributed (introduced
+	// by a quoting cue) — both are the model DISPLAYING tool syntax, not invoking it.
+	unquoted := redactAttributedCalls(redactQuotedRegions(content))
+	calls = append(calls, parseXMLInvokeToolCalls(unquoted, xmlInvokePattern, xmlInvokeParamPattern, "text_xml_invoke")...)
+	calls = append(calls, parseXMLInvokeToolCalls(unquoted, xmlToolCallPattern, xmlToolCallParamPattern, "text_xml_toolcall")...)
 	calls = append(calls, parseMarkedJSONToolCalls(content, `"tool_call"`)...)
 	calls = append(calls, parseMarkedJSONToolCalls(content, `"functionCall"`)...)
 
@@ -72,6 +92,9 @@ func StripToolCallsFromText(content string) string {
 		return strings.TrimSpace(content)
 	}
 	content = dsmlToolCallsPattern.ReplaceAllString(content, "")
+	content = xmlInvokePattern.ReplaceAllString(content, "")
+	content = xmlToolCallPattern.ReplaceAllString(content, "")
+	content = xmlFunctionCallsWrapperPattern.ReplaceAllString(content, "")
 
 	type span struct {
 		start int
@@ -249,6 +272,47 @@ func buildDSMLToolCall(rawName, rawBody string, index int) (ToolCall, bool) {
 			Arguments: string(encoded),
 		},
 	}, true
+}
+
+// parseXMLInvokeToolCalls recovers the Anthropic-style and plain-XML inline
+// tool-call formats (same invoke/parameter shape as DSML, without the DSML
+// delimiters). invokePat captures (name, body); paramPat captures (name, value)
+// inside the body. Mirrors buildDSMLToolCall.
+func parseXMLInvokeToolCalls(content string, invokePat, paramPat *regexp.Regexp, idPrefix string) []ToolCall {
+	var calls []ToolCall
+	for _, match := range invokePat.FindAllStringSubmatch(content, -1) {
+		if len(match) < 3 {
+			continue
+		}
+		name := strings.TrimSpace(match[1])
+		if name == "" {
+			continue
+		}
+		args := map[string]string{}
+		for _, param := range paramPat.FindAllStringSubmatch(match[2], -1) {
+			if len(param) < 3 {
+				continue
+			}
+			paramName := strings.TrimSpace(param[1])
+			if paramName == "" {
+				continue
+			}
+			args[paramName] = strings.TrimSpace(param[2])
+		}
+		encoded, err := json.Marshal(args)
+		if err != nil {
+			continue
+		}
+		calls = append(calls, ToolCall{
+			ID:   fmt.Sprintf("%s_%d", idPrefix, len(calls)+1),
+			Type: "function",
+			Function: ToolCallFunc{
+				Name:      name,
+				Arguments: string(encoded),
+			},
+		})
+	}
+	return calls
 }
 
 // extractToolInvocation parses a JSON block into a ToolCall.

@@ -214,13 +214,13 @@ func runUpdateAll(ctx context.Context, currentVersion, pinnedVersion string, yes
 
 	voiceRuntimeChanged, voiceRuntimeErr := applyVoiceRuntimeUpdate(ctx, rel)
 	if voiceRuntimeErr != nil {
-		cmdutil.PrintWarn("voice runtime refresh skipped: %v", voiceRuntimeErr)
+		cmdutil.PrintWarn("voice runtime provisioning FAILED (local TTS unavailable until re-provisioned): %v", voiceRuntimeErr)
 		voiceRuntimeChanged = false
 	}
 
 	embedderRuntimeChanged, embedderRuntimeErr := applyEmbedderRuntimeUpdate(ctx, rel)
 	if embedderRuntimeErr != nil {
-		cmdutil.PrintWarn("embedder runtime refresh skipped: %v", embedderRuntimeErr)
+		cmdutil.PrintWarn("embedder runtime provisioning FAILED (embeddings on n-gram fallback until re-provisioned): %v", embedderRuntimeErr)
 		embedderRuntimeChanged = false
 	}
 
@@ -248,7 +248,12 @@ func runUpdateAll(ctx context.Context, currentVersion, pinnedVersion string, yes
 	if !binaryChanged && !providersChanged && !skillsChanged && !productKnowledgeChanged && !voiceRuntimeChanged && !embedderRuntimeChanged {
 		cmdutil.PrintOK("Already up to date")
 	}
-	return nil
+	// Fail loud: the binary and content packs are now persisted, but a runtime
+	// (embedder/voice) that failed to provision must surface as a non-zero exit
+	// rather than a swallowed warning, so a degraded agent is never reported as a
+	// clean upgrade. State and cleanup above already ran, so this is loud without
+	// being a half-upgrade abort.
+	return runtimeRefreshError(voiceRuntimeErr, embedderRuntimeErr)
 }
 
 // applyContentPacks runs the providers, skills, and product-knowledge pack

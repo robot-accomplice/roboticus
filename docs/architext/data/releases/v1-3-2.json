@@ -1,0 +1,105 @@
+{
+  "id": "v1-3-2",
+  "version": "1.3.2",
+  "name": "v1.3.2 hotfix",
+  "status": "completed",
+  "posture": "shipped",
+  "summary": "Critical hotfix surfaced by an ABORT premortem of 'ship the current state': roboticus upgrade silently never delivered content-pack updates. The client decided pack freshness by installed.Version == manifest.Version, and the registry manifest's top-level version has been frozen at 0.11.0 for several releases, so upgrade printed 'pack already at version 0.11.0', skipped the fetch, and reported success while leaving providers/skills/product-knowledge stale fleet-wide. Real fix: the refresh decision now gates on the manifest's per-pack sha256 (and per-file hashes for skills) -- both already fetched and recorded -- in BOTH the outer applyContentPacks gate and the inner product-knowledge gate (which short-circuited on version before downloading). The frozen top-level version no longer gates anything. Verified against the live registry that the per-pack sha256 is regenerated from served content each release, so the content-hash gate is sufficient with NO site-side change; product-knowledge (not user-edited) auto-refreshes on content change, while providers/skills keep their deliberate preserve-on-exists behavior (protecting user API keys / custom skills) via their unchanged inner guards. Also hardened the upgrade download timeout: large asset/binary downloads (tens of MB) use a 15-min client instead of the 30s total timeout meant for small JSON metadata (the v1.3.0 'context deadline exceeded while reading body' failures). This release also codifies the ABORT premortem as a standing pre-release gate (release-procedure precondition 11 + protected rules.json rule abort-premortem-release-gate + the v1.3.2 review filed as docs/releases/v1.3.2-abort.md). SHIPPED (2026-06-23): tag v1.3.2 on main c70c41f5; release.yml green (all jobs: preflight, validation, 5 platform builds, publish, report); release object live at /releases/tag/v1.3.2 (published 10:33Z) with full asset set incl. embedder + Piper voice sidecars. An initial mis-tag pointed at the wrong commit and failed the release gates fast (23s, nothing published); corrected by re-tagging main's HEAD. Bootstrap note: existing users must update the binary to v1.3.2 first; thereafter roboticus upgrade all correctly refreshes content packs.",
+  "targetWindow": "ASAP corrective hotfix ceremony per docs/testing/release-procedure.md",
+  "lastUpdated": "2026-06-23T10:33:12Z",
+  "updateSource": "v1.3.2 SHIPPED and verified live (2026-06-23)",
+  "scope": {
+    "required": [
+      {
+        "id": "content-hash-pack-refresh",
+        "title": "Content-pack refresh gates on per-pack sha256, not the frozen manifest version",
+        "kind": "bug-fix",
+        "status": "complete",
+        "summary": "roboticus upgrade gated content-pack freshness on installed.Version == manifest.Version, frozen at 0.11.0, so it skipped every pack fetch and reported success -- providers/skills/product-knowledge never updated for already-installed users. The refresh decision now compares the manifest's per-pack sha256 (per-file hashes for skills) against the recorded installed hash, in both the outer applyContentPacks gate and the inner product-knowledge gate. Product-knowledge auto-refreshes on content change; providers/skills keep preserve-on-exists via their inner guards. Verified live that the manifest regenerates per-pack hashes from served content, so no site change is required.",
+        "owner": "maintainer",
+        "priority": "critical",
+        "workstreamId": "release-gates",
+        "dependsOn": [],
+        "evidence": [
+          "cmd/updatecmd/pack_freshness.go (providerPackCurrent / productKnowledgePackCurrent / skillsPackCurrent / sameFileHashes)",
+          "cmd/updatecmd/update.go applyContentPacks (three outer gates rewired to content-current predicates)",
+          "cmd/updatecmd/update_apply.go applyProductKnowledgeUpdate (inner gate rewired off version)",
+          "cmd/updatecmd/pack_freshness_test.go (abort-criterion: changed hash -> refresh, unchanged -> skip)",
+          "live registry check: served providers.toml sha256 == manifest-declared sha256 (manifest is regenerated, only top-level version is frozen)"
+        ]
+      },
+      {
+        "id": "upgrade-download-timeout-hardening",
+        "title": "Large binary/asset downloads use a generous-timeout HTTP client",
+        "kind": "bug-fix",
+        "status": "complete",
+        "summary": "Large asset/binary downloads (tens of MB) used the 30s total timeout intended for small JSON metadata, which could abort a legitimate in-progress download on a slow link mid-body (the v1.3.0 'context deadline exceeded while reading body' failures). Downloads now use a dedicated 15-min client; metadata calls keep the 30s client.",
+        "owner": "maintainer",
+        "priority": "high",
+        "workstreamId": "release-gates",
+        "dependsOn": [],
+        "evidence": [
+          "cmd/updatecmd/update.go UpdateDownloadHTTPClient (15-min)",
+          "cmd/updatecmd/update_binary.go updateDownloader uses UpdateDownloadHTTPClient"
+        ]
+      },
+      {
+        "id": "abort-premortem-standing-gate",
+        "title": "ABORT premortem codified as a standing pre-release gate",
+        "kind": "feature",
+        "status": "complete",
+        "summary": "From this release on, the ABORT premortem (abort skill, independent adversary subagents) is a mandatory pre-release gate: run on the frozen release HEAD after the soak audit and before the develop->main promotion; a NO-GO blocks. Codified in release-procedure precondition 11 + an 'ABORT premortem gate' section and a protected Release-category rule in rules.json. The v1.3.2 review (which caught this release's dead-channel dealbreaker) is filed as the first artifact under the gate.",
+        "owner": "maintainer",
+        "priority": "high",
+        "workstreamId": "release-gates",
+        "dependsOn": [],
+        "evidence": [
+          "docs/testing/release-procedure.md (precondition 11 + ABORT premortem gate section)",
+          "docs/architext/data/rules.json (abort-premortem-release-gate, Release category, protected)",
+          "docs/releases/v1.3.2-abort.md (the review that surfaced the dealbreaker)"
+        ]
+      }
+    ],
+    "stretch": [],
+    "planned": [],
+    "deferred": [],
+    "outOfScope": []
+  },
+  "workstreams": [
+    {
+      "id": "release-gates",
+      "status": "complete",
+      "name": "Release gates",
+      "owner": "maintainer",
+      "posture": "on-track",
+      "summary": "Corrective hotfix: content-hash pack refresh (real fix for the silent dead update channel) + download-timeout hardening + ABORT-premortem-as-standing-gate codification; CI green on the fix and the develop->main promotion; shipped.",
+      "progress": 100,
+      "itemIds": [
+        "content-hash-pack-refresh",
+        "upgrade-download-timeout-hardening",
+        "abort-premortem-standing-gate"
+      ],
+      "evidence": []
+    }
+  ],
+  "blockers": [],
+  "milestones": [],
+  "dependencies": [],
+  "evidence": [
+    {
+      "id": "v132-abort-review",
+      "label": "ABORT premortem (NO-GO) that surfaced the silent dead update channel as the dealbreaker",
+      "kind": "review",
+      "status": "complete",
+      "href": "docs/releases/v1.3.2-abort.md"
+    },
+    {
+      "id": "v132-shipped",
+      "label": "v1.3.2 tagged on main c70c41f5; release.yml green (all jobs); release object live with full asset set",
+      "kind": "release",
+      "status": "complete",
+      "href": "https://github.com/robot-accomplice/roboticus/releases/tag/v1.3.2"
+    }
+  ],
+  "releasedAt": "2026-06-23T10:33:12Z"
+}

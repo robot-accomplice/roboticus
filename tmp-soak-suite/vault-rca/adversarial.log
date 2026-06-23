@@ -1,5 +1,0 @@
-2026-06-21T16:17:17+0200 [behavior-soak] diagnostic_model=deepseek/deepseek-v4-flash (isolated config patched)
-2026-06-21T16:17:27+0200 [behavior-soak] bundled embedder sidecar bound — validating against the real sidecar
-[adversarial] PASS ADV-VAULT-EVIDENCE-DELIVERY/canonical []
-[adversarial] PASS ADV-VAULT-EVIDENCE-DELIVERY/paraphrase[0] []
-[adversarial] 2/2 ok; gate_failures=0; report=/Users/jmachen/code/roboticus/tmp-adversarial-report.json
