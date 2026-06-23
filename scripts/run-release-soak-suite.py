@@ -184,6 +184,30 @@ def print_plan(runners: List[SoakRunner], instance: str) -> None:
     print("  gate: every runner must pass (gate-on-resolution; no severity-tier excuse)")
 
 
+def host_load_per_cpu() -> float:
+    """1-minute load average per CPU. > ~1.0 means the host is oversubscribed."""
+    return os.getloadavg()[0] / (os.cpu_count() or 1)
+
+
+def preflight_load_gate(load_per_cpu: float, threshold: float) -> Optional[str]:
+    """Abort reason if the host is too loaded for a VALID soak, else None.
+
+    A thrashing host forces provider timeouts -> silent fallback to the weak
+    bundled model, which invalidates the behavioral measurement AND burns paid
+    cloud credit over ~90 minutes before anyone notices (observed 2026-06-23:
+    load 9.7/cpu from leaked busy-loops -> 11/13 battery failures were served by
+    the weak fallback, not the configured model). Catch it before the first
+    model call rather than RCA'ing the contamination afterward."""
+    if load_per_cpu > threshold:
+        return (
+            f"host load {load_per_cpu:.1f}/cpu exceeds the {threshold:.1f}/cpu ceiling; "
+            "a thrashing host forces provider timeouts and silent weak-model fallback, "
+            "invalidating the soak and burning cloud credit. Quiesce the host (check for "
+            "runaway processes) or override with SOAK_MAX_LOAD_PER_CPU=<n>."
+        )
+    return None
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     args = parse_args(argv)
     runners = selected_runners(args.only)
@@ -191,6 +215,16 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.dry_run:
         print_plan(runners, args.instance)
         return 0
+
+    # Pre-flight: never spend a cloud model call on a thrashing host. An
+    # oversubscribed host times out provider calls and silently falls back to the
+    # weak bundled model, invalidating the behavioral gate and burning credit. Abort
+    # before the first runner; override with SOAK_MAX_LOAD_PER_CPU or SOAK_SKIP_LOAD_GATE=1.
+    threshold = float(os.environ.get("SOAK_MAX_LOAD_PER_CPU", "2.0"))
+    reason = preflight_load_gate(host_load_per_cpu(), threshold)
+    if reason and os.environ.get("SOAK_SKIP_LOAD_GATE") != "1":
+        print(f"PRE-FLIGHT ABORT: {reason}", flush=True)
+        return 2
 
     report_dir = args.report_dir or os.path.join(
         REPO_ROOT, "tmp-soak-suite", time.strftime("%Y%m%d-%H%M%S"))

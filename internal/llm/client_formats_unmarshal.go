@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"roboticus/internal/core"
+
+	"github.com/rs/zerolog/log"
 )
 
 func (c *Client) unmarshalResponse(body io.Reader) (*Response, error) {
@@ -36,6 +38,26 @@ func (c *Client) unmarshalResponse(body io.Reader) (*Response, error) {
 		resp.ToolCalls = ParseToolCallsFromText(resp.Content)
 		if len(resp.ToolCalls) > 0 {
 			resp.Content = StripToolCallsFromText(resp.Content)
+			// RCA instrumentation (Rule 14): the text-fallback path is a lower-trust
+			// recovery surface (calls can originate in echoed content). Record every
+			// recovery so the accepted residual is observable in production, not silent.
+			names := make([]string, 0, len(resp.ToolCalls))
+			for _, tc := range resp.ToolCalls {
+				names = append(names, tc.Function.Name)
+			}
+			log.Info().
+				Strs("recovered_tools", names).
+				Int("count", len(resp.ToolCalls)).
+				Str("category", "tool_call_recovery").
+				Msg("recovered inline tool call(s) from assistant text (native channel empty)")
+		} else {
+			// Markers present but nothing recovered: the provenance gate redacted a
+			// quoted/attributed (display) call, or the markup was malformed. This is
+			// the security-relevant signal — a potential echoed injection refused —
+			// so record it rather than dropping it silently.
+			log.Warn().
+				Str("category", "tool_call_recovery_blocked").
+				Msg("inline tool-call markers present but none recovered (quoted/attributed display or malformed); not executed")
 		}
 	}
 
