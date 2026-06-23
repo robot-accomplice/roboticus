@@ -53,12 +53,7 @@ func memoryCandidate(id, sessionID, entryType, content, taskID string, importanc
 	if entryType == "unresolved_question" {
 		actionClass = "diagnose"
 		minimumLevel = core.AgencyLevelConservative
-		// Hydrate the FULL question content and signal it is already provided, so the
-		// model reasons about what is missing instead of trying to fetch the
-		// DB-resident entry with filesystem tools — which leaks an inline
-		// recall_memory call that never executes and drives the capability-denial /
-		// task_deferral / internal_protocol guard storm (P1 RCA).
-		summary = fmt.Sprintf("Inspect this unresolved question (full content already provided, no lookup needed): %q. Identify what additional evidence or user input is still required to resolve it.", strings.TrimSpace(content))
+		summary = fmt.Sprintf("Inspect unresolved question %q and identify what evidence or user input is still missing.", memoryPreview(content))
 	}
 	return CandidateAction{
 		ID:                 "memory-" + actionClass + "-" + id,

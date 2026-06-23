@@ -171,11 +171,6 @@ func (p *Pipeline) recordUnresolvedQuestions(ctx context.Context, session *Sessi
 		if trimmed == "" {
 			continue
 		}
-		// Do not record declines, acknowledgments, or bare internal IDs as
-		// unresolved questions for the autonomy loop to inspect (P2).
-		if !isCapturableUnresolvedQuestion(trimmed) {
-			continue
-		}
 		covered := verificationGoalCovered(trimmed, lowerResponse)
 		if covered && !uncertaintyPresent {
 			continue
