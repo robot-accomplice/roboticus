@@ -144,7 +144,12 @@ func (e Extractor) Zip(archivePath, destRoot string) error {
 // it planted earlier. Re-extraction is idempotent — any existing entry at target
 // is removed first.
 func (e Extractor) writeSymlink(destRoot, target, linkname string) error {
-	if filepath.IsAbs(linkname) {
+	// Reject rooted targets under either OS convention. filepath.IsAbs misses a
+	// leading-"/" path on Windows (it is drive-relative there, not absolute) and a
+	// "\"-rooted path on Unix, so check both separators explicitly. Legitimate
+	// runtime-archive links are always relative dylib-chain names (e.g.
+	// libggml-cpu.0.15.1.dylib), so a rooted target is never valid.
+	if filepath.IsAbs(linkname) || strings.HasPrefix(linkname, "/") || strings.HasPrefix(linkname, `\`) {
 		return fmt.Errorf("unsafe %s symlink target %q", e.Kind, linkname)
 	}
 	root := filepath.Clean(destRoot)

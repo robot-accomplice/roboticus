@@ -182,6 +182,7 @@ func TestExtractor_TarGz_SymlinkTraversalRejected(t *testing.T) {
 	}{
 		{"absolute", "/etc/passwd"},
 		{"dotdot-escape", "../../../../etc/passwd"},
+		{"backslash-rooted", `\\server\share\evil`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			archive := tarGzWith(t,
