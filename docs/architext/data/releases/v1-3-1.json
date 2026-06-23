@@ -1,0 +1,103 @@
+{
+  "id": "v1-3-1",
+  "version": "1.3.1",
+  "name": "v1.3.1 hotfix",
+  "status": "completed",
+  "posture": "shipped",
+  "summary": "Hotfix for the bundled local chat host (the v1.3.0 headline), RCA'd from preserved soak evidence after an earlier concurrency MISDIAGNOSIS was corrected. Root cause: the small bundled model (e.g. Qwen2.5-1.5B) returns prose under tool_choice=required, which the framework treated as a provider failure (HTTP 500, dropped turn). Real fix: the bundled chat provider declares RejectRequiredToolChoice (the same handling Ollama-format local models get) so the framework degrades to automatic tool choice instead of failing -- this also protects sub-agents routed to the local host, which would otherwise hit the same failure when a sub-agent turn needs a tool. Operator-directed, memory-aware concurrency hardening (both client limiter + parallel slots): the host serves SidecarChatParallelSlots parallel slots scaled to system RAM (floor 1 on constrained/detection-failed hosts -- no memory regression; --ctx-size scaled per slot), and the client caps in-flight requests per provider (Provider.MaxConcurrency) so concurrency beyond the slots queues client-side instead of timing out (no-op for uncapped cloud providers, unit-tested). The slot count is a stopgap proxy: the load-bearing concurrency target is the agent's intra-turn parallel COGNITION (speculative branches / judge panels / parallel sub-agent reasoning), not multiple user chats which can queue -- captured as a design principle for when that cognition is wired into the live turn path. Rule 14: the local-chat-host soak now uses the product's 300s per-turn timeout and preserves the daemon log + per-turn responses into the report dir -- the instrumentation that pinned the true cause on the first run after it was added. SHIPPED (2026-06-23): tag v1.3.1 on main dbff4c52; release.yml green (all jobs); release object live at /releases/tag/v1.3.1 (published 07:48Z); site-sync dispatched. The Fuzz CI failure on the promotion was a proven runner-starvation flake (2.88M clean local execs vs CI frozen at ~61k, 0/sec across all workers), not a code defect, and was re-run green.",
+  "targetWindow": "ASAP hotfix ceremony per docs/testing/release-procedure.md",
+  "lastUpdated": "2026-06-23T07:48:03Z",
+  "updateSource": "v1.3.1 SHIPPED and verified live (2026-06-23)",
+  "scope": {
+    "required": [
+      {
+        "id": "local-chat-host-required-tool-choice",
+        "title": "Bundled chat host degrades on tool_choice=required instead of dropping the turn",
+        "kind": "bug-fix",
+        "status": "complete",
+        "summary": "The bundled small model returns prose under tool_choice=required; the framework treated that as a provider failure (500, dropped turn). The bundled chat provider now declares RejectRequiredToolChoice so the framework degrades to automatic tool choice. Protects sub-agents routed to the local host. This was the true root cause, corrected from preserved soak evidence after an earlier concurrency misdiagnosis.",
+        "owner": "maintainer",
+        "priority": "critical",
+        "workstreamId": "release-gates",
+        "dependsOn": [],
+        "evidence": [
+          "preserved soak daemon.log: service_complete.go:296 'provider bundled-chat ignored tool_choice=required (returned no tool calls)' -> HTTP 500",
+          "internal/llm/chat_sidecar.go SidecarChatProvider Behavior.RejectRequiredToolChoice",
+          "local-chat-host soak GREEN (9/9) on a quiesced, isolated host"
+        ]
+      },
+      {
+        "id": "local-chat-host-concurrency",
+        "title": "Memory-aware parallel slots + client-side concurrency cap for the bundled chat host",
+        "kind": "feature",
+        "status": "complete",
+        "summary": "The host serves SidecarChatParallelSlots parallel slots scaled to system RAM (floor 1, no memory regression; --ctx-size scaled per slot). The client caps in-flight requests per provider (Provider.MaxConcurrency) so overflow queues client-side instead of timing out; no-op for uncapped cloud providers. The slot count is a stopgap proxy until the agent's intra-turn parallel cognition is wired into the live turn path, at which point slots anchor to that fan-out.",
+        "owner": "maintainer",
+        "priority": "high",
+        "workstreamId": "release-gates",
+        "dependsOn": [],
+        "evidence": [
+          "internal/llm/chat_sidecar.go chatParallelSlotsForRAM (RAM tiers, floor 1) + SidecarChatParallelSlots()",
+          "internal/llm/client.go acquireProviderSlot (per-provider semaphore, context-aware) on Complete + Stream",
+          "internal/llm/client_provider_slot_test.go, internal/llm/chat_parallel_slots_test.go"
+        ]
+      },
+      {
+        "id": "local-chat-host-soak-instrumentation",
+        "title": "local-chat-host soak: product timeout + preserved evidence (Rule 14)",
+        "kind": "bug-fix",
+        "status": "complete",
+        "summary": "The soak runner uses the product's 300s per-turn timeout and preserves the daemon log + per-turn responses into the report dir, so failures are diagnosable from recorded state instead of vanishing with temp dirs. This instrumentation pinned the true root cause on its first run, correcting the concurrency misdiagnosis.",
+        "owner": "maintainer",
+        "priority": "high",
+        "workstreamId": "release-gates",
+        "dependsOn": [],
+        "evidence": [
+          "scripts/run-local-sidecar-soak.sh (300s timeout, ARTIFACT_DIR daemon.log + responses preservation)",
+          "scripts/run-release-soak-suite.py (per-runner SOAK_ARTIFACT_DIR)"
+        ]
+      }
+    ],
+    "stretch": [],
+    "planned": [],
+    "deferred": [],
+    "outOfScope": []
+  },
+  "workstreams": [
+    {
+      "id": "release-gates",
+      "status": "complete",
+      "name": "Release gates",
+      "owner": "maintainer",
+      "posture": "on-track",
+      "summary": "Hotfix: tool-choice degradation (real fix) + memory-aware concurrency + Rule-14 soak instrumentation; local-chat-host soak GREEN; 3-OS CI green (Fuzz flake re-run green); shipped.",
+      "progress": 100,
+      "itemIds": [
+        "local-chat-host-required-tool-choice",
+        "local-chat-host-concurrency",
+        "local-chat-host-soak-instrumentation"
+      ],
+      "evidence": []
+    }
+  ],
+  "blockers": [],
+  "milestones": [],
+  "dependencies": [],
+  "evidence": [
+    {
+      "id": "v131-local-chat-host-soak",
+      "label": "local-chat-host soak GREEN (9/9) on a quiesced isolated host, with preserved evidence",
+      "kind": "test",
+      "status": "complete",
+      "href": "docs/releases/v1.3.1-release-notes.md"
+    },
+    {
+      "id": "v131-shipped",
+      "label": "v1.3.1 tagged on main dbff4c52; release.yml green; release object live, site-sync dispatched",
+      "kind": "release",
+      "status": "complete",
+      "href": "https://github.com/robot-accomplice/roboticus/releases/tag/v1.3.1"
+    }
+  ],
+  "releasedAt": "2026-06-23T07:48:03Z"
+}
