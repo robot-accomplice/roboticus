@@ -6,6 +6,33 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.3.1] - 2026-06-23
+
+Hotfix: the bundled local chat host serves tool-requiring and concurrent turns reliably.
+
+### Fixed
+
+- **Bundled chat host dropped forced-tool-call turns.** The small bundled model
+  returns prose instead of a tool call under `tool_choice=required`, which the
+  framework treated as a provider failure (HTTP 500, dropped turn). The bundled chat
+  provider now declares `RejectRequiredToolChoice` (the handling Ollama-format local
+  models already get), so the framework degrades to automatic tool choice instead of
+  failing. Also protects sub-agents routed to the local host. (Root cause confirmed
+  from preserved soak evidence, correcting an earlier concurrency misdiagnosis.)
+- **Concurrent local-host turns could time out.** The host ran a single llama-server
+  slot, so concurrent turns (sub-agent fan-out, multiple channels) serialized and the
+  over-queued turn could exceed the client timeout. The host now serves multiple
+  parallel slots scaled to system RAM (`SidecarChatParallelSlots`; a constrained or
+  detection-failed host keeps one slot, no memory regression), with `--ctx-size`
+  scaled per slot, and the client caps in-flight requests per provider
+  (`Provider.MaxConcurrency`) so overflow queues client-side instead of failing.
+
+### Changed
+
+- The `local-chat-host` soak runner uses the product's real per-turn timeout (300s)
+  and preserves the daemon log + per-turn responses into the report dir, so failures
+  are diagnosable from recorded state (Rule 14) instead of vanishing with temp dirs.
+
 ## [1.3.0] - 2026-06-22
 
 ### Added

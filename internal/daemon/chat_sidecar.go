@@ -208,15 +208,21 @@ const (
 // chatLlamaServerArgs builds the chat-server invocation: load the GGUF and serve
 // the OpenAI-compatible chat-completions API on loopback with
 // generation-appropriate context/batch (NOT the embedder's tiny caps and no
-// --embedding flag). One parallel slot keeps memory bounded for a single-user
-// background route.
+// --embedding flag). It serves llm.SidecarChatParallelSlots parallel slots so a
+// burst of concurrent turns is handled instead of serialized behind one slot until
+// the client times out. llama-server splits --ctx-size across the slots, so the
+// context is scaled by the slot count to keep the full per-turn window per slot;
+// KV-cache memory scales with the slot count, which is the deliberate cost of the
+// added concurrency. Concurrency beyond the slots is bounded client-side (the chat
+// provider's MaxConcurrency), so it queues rather than failing.
 func chatLlamaServerArgs(ggufPath string, port int) []string {
+	slots := llm.SidecarChatParallelSlots()
 	return []string{
 		"--model", ggufPath,
-		"--ctx-size", strconv.Itoa(chatCtxSize),
+		"--ctx-size", strconv.Itoa(chatCtxSize * slots),
 		"--batch-size", strconv.Itoa(chatBatchSize),
 		"--ubatch-size", strconv.Itoa(chatUbatchSize),
-		"--parallel", "1",
+		"--parallel", strconv.Itoa(slots),
 		"--threads", strconv.Itoa(chatThreads),
 		"--host", llm.SidecarHost,
 		"--port", strconv.Itoa(port),
