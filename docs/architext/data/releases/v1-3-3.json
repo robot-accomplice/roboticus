@@ -1,0 +1,143 @@
+{
+  "id": "v1-3-3",
+  "version": "1.3.3",
+  "name": "v1.3.3",
+  "status": "in-progress",
+  "posture": "on-track",
+  "summary": "One release carrying three threads, all surfaced by triaging a real production agent exchange and running the real roboticus upgrade after v1.3.2. (1) Runtime provisioning: the bundled embedder/voice archives ship versioned-dylib symlink chains the extractor rejected, so a fresh install silently ran on the n-gram fallback; extractor now handles tar.TypeSymlink, refuses writes through a symlinked parent (path-traversal), and fails loud on broken provisioning. (2) Agent tool execution: deepseek-v4 emits some tool calls inline in text (Anthropic <function_calls><invoke> and XML <tool_call name=...>) rather than on the native channel; the text-fallback parser ignored them so they leaked into the reply and never ran, surfacing as 'tool not available' capability denials. Parser now recovers+executes both formats when the native channel is empty; autonomy loop no longer flails re-fetching DB-resident memory; declines/acks/bare-IDs no longer over-captured as unresolved questions. (3) Security: recovering a call from assistant TEXT is a command-injection surface (echoed/pasted <invoke> markup), closed by a layered provenance gate (fence/blockquote redaction + attribution-cue refusal), a lower-trust provenance tag with a recovered read->fetch exfiltration denial, and recovery instrumentation (tool_call_recovery / tool_call_recovery_blocked). SSRF to private/metadata ranges was already blocked by the existing http_fetch guard. Gated by a behavioral soak on a NEW host-load pre-flight (a thrashing host can no longer silently force weak-model fallback and invalidate the gate) and a 3-round ABORT premortem (NO-GO on the command-injection dealbreaker -> provenance gate -> GO-WITH-CONDITIONS -> conditions met -> GO). The only soak reds were two pre-existing exact-match continuity/introspection checks proven to flip independently of this release (they fail on clean develop too); broader exact-match elimination is roadmapped. Cutting now: v1.3.2 was the last public release (the earlier v1.3.3 extractor-only cut was held and folded here; no version skip).",
+  "targetWindow": "Patch ceremony per docs/testing/release-procedure.md (patch-only cadence, late June 2026)",
+  "lastUpdated": "2026-06-23T21:30:00Z",
+  "updateSource": "v1.3.3 artifacts finalized; cutting develop->main now",
+  "scope": {
+    "required": [
+      {
+        "id": "embedder-runtime-extractor-fix",
+        "title": "roboticus upgrade provisions the bundled embedder/voice runtimes (symlink extraction + fail-loud)",
+        "kind": "bug-fix",
+        "status": "complete",
+        "summary": "Runtime archives ship versioned-dylib symlink chains the extractor had no case for, so it skipped the refresh and a fresh install ran embeddings on the weak n-gram fallback (degrading calibrated guards) while reporting success. Extractor now extracts tar.TypeSymlink (relative link preserved), refuses to write/link through a symlinked parent component (per-component Lstat containment), and makes a present-but-broken runtime artifact fail the upgrade loud.",
+        "owner": "maintainer",
+        "priority": "critical",
+        "workstreamId": "runtime-provisioning",
+        "dependsOn": [],
+        "evidence": [
+          "internal/update/extract.go (tar.TypeSymlink + ensureContainedParent)",
+          "docs/releases/v1.3.3-abort.md (round-1 GO after a write-through regression was caught and closed)"
+        ]
+      },
+      {
+        "id": "deepseek-inline-tool-execution",
+        "title": "deepseek inline tool calls execute instead of leaking as capability denials",
+        "kind": "bug-fix",
+        "status": "complete",
+        "summary": "The text-fallback parser now recovers and executes deepseek's inline Anthropic <function_calls><invoke> and XML <tool_call name=...> formats (only when the native structured channel returned nothing). Also: the agency loop's unresolved-question diagnose task gets full content (no more re-fetching DB-resident memory with filesystem tools), and declines/acknowledgments/bare-IDs are no longer recorded as unresolved questions.",
+        "owner": "maintainer",
+        "priority": "high",
+        "workstreamId": "agent-tool-execution",
+        "dependsOn": [],
+        "evidence": [
+          "internal/llm/tool_parsing.go (inline XML/Anthropic recovery)",
+          "internal/agency/memory_provider.go (full-content hydration)",
+          "internal/pipeline/unresolved_question_filter.go (over-capture filter)"
+        ]
+      },
+      {
+        "id": "tool-call-recovery-security-hardening",
+        "title": "Provenance gate + exfiltration denial + instrumentation on text-recovered tool calls",
+        "kind": "feature",
+        "status": "complete",
+        "summary": "Executing a tool call parsed from assistant TEXT is a command-injection surface. Closed with: a provenance gate that refuses fenced/blockquoted or attribution-cue-introduced calls (display, not invocation) while still recovering genuine bare calls; a lower-trust provenance tag (ToolCall.RecoveredFromText) with a recovered read->fetch exfiltration denial (blockRecoveredExfilComposition); and RCA instrumentation on every recovery and refusal. SSRF to private/link-local/metadata ranges was already blocked by the existing http_fetch guard.",
+        "owner": "maintainer",
+        "priority": "high",
+        "workstreamId": "agent-tool-execution",
+        "dependsOn": ["deepseek-inline-tool-execution"],
+        "evidence": [
+          "internal/llm/tool_parsing_provenance.go (fence/quote + attribution gate, RecoveredFromText)",
+          "internal/agent/loop_dispatch_exfil.go (recovered read->fetch exfil denial)",
+          "internal/llm/client_formats_unmarshal.go (recovery instrumentation)",
+          "docs/releases/v1.3.3-abort.md (part 2: 3-round ABORT to GO)"
+        ]
+      },
+      {
+        "id": "soak-preflight-host-load-gate",
+        "title": "Release soak aborts on a thrashing host instead of silently invalidating itself",
+        "kind": "feature",
+        "status": "complete",
+        "summary": "A contaminated soak (a leaked busy-loop fleet pegged the host at load ~9/cpu) forced provider timeouts and silent weak-model fallback, so 11/13 'failures' were served by the bundled weak model, not the configured one. A pre-flight gate now aborts the soak before the first model call when 1-minute load per CPU exceeds a ceiling, with an env override.",
+        "owner": "maintainer",
+        "priority": "medium",
+        "workstreamId": "release-gates",
+        "dependsOn": [],
+        "evidence": [
+          "scripts/run-release-soak-suite.py (preflight_load_gate)",
+          "scripts/test_soak_preflight_gate.py"
+        ]
+      }
+    ],
+    "stretch": [],
+    "planned": [],
+    "deferred": [
+      {
+        "id": "exact-match-elimination",
+        "title": "Eliminate all exact-match check/guard mechanisms (replace with semantic)",
+        "kind": "feature",
+        "status": "planned",
+        "summary": "The two soak reds (introspection_discovery exact 'evidence markers', long_mixed_topic_continuity exact 'topic anchor') are brittle exact-match checks that flip run-to-run on the model's exact phrasing even when semantically correct, and fail on clean develop too. Operator directive: eliminate (delete, not de-fang) every exact-match mechanism wherever it lives and replace with embedder-based semantic matching. Deferred to a dedicated thematic release (and the in-flight guard patch for the worst offenders); NOT a regression in this release.",
+        "owner": "maintainer",
+        "priority": "high",
+        "workstreamId": "agent-tool-execution",
+        "dependsOn": [],
+        "evidence": []
+      }
+    ],
+    "outOfScope": []
+  },
+  "workstreams": [
+    {
+      "id": "runtime-provisioning",
+      "status": "complete",
+      "name": "Runtime provisioning",
+      "owner": "maintainer",
+      "posture": "on-track",
+      "summary": "Bundled embedder/voice runtime extraction (symlink chains), path-traversal hardening, fail-loud on broken provisioning.",
+      "progress": 100,
+      "itemIds": ["embedder-runtime-extractor-fix"],
+      "evidence": []
+    },
+    {
+      "id": "agent-tool-execution",
+      "status": "complete",
+      "name": "Agent tool execution",
+      "owner": "maintainer",
+      "posture": "on-track",
+      "summary": "deepseek inline tool-call execution + autonomy fixes, hardened against echoed-content command injection (provenance gate, exfil denial, instrumentation).",
+      "progress": 100,
+      "itemIds": ["deepseek-inline-tool-execution", "tool-call-recovery-security-hardening"],
+      "evidence": []
+    },
+    {
+      "id": "release-gates",
+      "status": "complete",
+      "name": "Release gates",
+      "owner": "maintainer",
+      "posture": "on-track",
+      "summary": "Soak pre-flight host-load gate so a thrashing host can't silently invalidate the behavioral gate.",
+      "progress": 100,
+      "itemIds": ["soak-preflight-host-load-gate"],
+      "evidence": []
+    }
+  ],
+  "blockers": [],
+  "milestones": [],
+  "dependencies": [],
+  "evidence": [
+    {
+      "id": "v133-abort-review",
+      "label": "ABORT premortem: round-1 NO-GO on the command-injection dealbreaker, to GO after the layered provenance gate + conditions met",
+      "kind": "review",
+      "status": "complete",
+      "href": "docs/releases/v1.3.3-abort.md"
+    }
+  ],
+  "releasedAt": null
+}
