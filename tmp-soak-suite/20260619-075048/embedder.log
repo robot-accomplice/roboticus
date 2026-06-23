@@ -1,5 +1,0 @@
-Embedder soak starting (embedder=http://127.0.0.1:11434, model=nomic-embed-text)
-
-1) Preflight: semantic embedder reachability
-FAIL: embedder unreachable at http://127.0.0.1:11434.
-      Start Ollama and run: roboticus models provision-embedder

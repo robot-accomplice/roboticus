@@ -90,3 +90,5 @@ Delta-Air-Dubai-disruptions.txt
 # Working planning docs are never tracked (durable scope lives in docs/architext Release Truth/roadmap)
 docs/plans/
 tmp-audit/
+brag-output/
+tmp-soak-suite/

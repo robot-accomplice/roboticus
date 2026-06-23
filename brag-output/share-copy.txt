@@ -1,3 +1,0 @@
-Roboticus.
-One binary. One database. One agent that remembers, reasons, and acts.
-5-tier memory, metascore routing across 10 models, 25 output guards — all in a single Go binary you deploy. 🤖
