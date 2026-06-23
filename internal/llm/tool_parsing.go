@@ -24,22 +24,6 @@ var xmlToolCallPattern = regexp.MustCompile(`(?s)<tool_call\s+name="([^"]+)"\s*>
 var xmlToolCallParamPattern = regexp.MustCompile(`(?s)<param\s+name="([^"]+)"[^>]*>(.*?)</param>`)
 var xmlFunctionCallsWrapperPattern = regexp.MustCompile(`</?function_calls>`)
 
-// Provenance gate for the inline XML/Anthropic recovery: a model DISPLAYING tool
-// syntax (an echoed example, a pasted doc, a syntax explanation) wraps it in a
-// code fence or blockquote; a genuine invocation does not. Quoted regions are
-// redacted before recovery so a `<invoke>`/`<tool_call name=...>` inside them is
-// never recovered or executed — a command-injection guard, since the agent holds
-// wallet, filesystem, web, and scheduling tools and the recovery path is the
-// steady state for weak local models.
-var fencedCodeBlockPattern = regexp.MustCompile("(?s)```.*?```|~~~.*?~~~")
-var blockquoteLinePattern = regexp.MustCompile(`(?m)^[ \t]*>.*$`)
-
-func redactQuotedRegions(content string) string {
-	content = fencedCodeBlockPattern.ReplaceAllString(content, "")
-	content = blockquoteLinePattern.ReplaceAllString(content, "")
-	return content
-}
-
 func containsTextToolCallMarker(content string) bool {
 	return strings.Contains(content, `"tool_call"`) ||
 		strings.Contains(content, `"functionCall"`) ||
@@ -61,8 +45,9 @@ func ParseToolCallsFromText(content string) []ToolCall {
 	var calls []ToolCall
 	calls = append(calls, parseDSMLToolCallsFromText(content)...)
 	// Provenance gate: recover the common inline XML/Anthropic formats only from
-	// non-quoted content (a fenced/quoted call is display, not an invocation).
-	unquoted := redactQuotedRegions(content)
+	// content that is neither quoted (fenced/blockquoted) nor attributed (introduced
+	// by a quoting cue) — both are the model DISPLAYING tool syntax, not invoking it.
+	unquoted := redactAttributedCalls(redactQuotedRegions(content))
 	calls = append(calls, parseXMLInvokeToolCalls(unquoted, xmlInvokePattern, xmlInvokeParamPattern, "text_xml_invoke")...)
 	calls = append(calls, parseXMLInvokeToolCalls(unquoted, xmlToolCallPattern, xmlToolCallParamPattern, "text_xml_toolcall")...)
 	calls = append(calls, parseMarkedJSONToolCalls(content, `"tool_call"`)...)
