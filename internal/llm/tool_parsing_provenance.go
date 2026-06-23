@@ -17,6 +17,19 @@ import (
 //   2. the call is introduced by a quoting/attribution cue (redactAttributedCalls).
 // A genuine invocation has neither.
 
+// textRecoveredIDPrefix marks every tool call produced by the text-fallback parser
+// (vs the provider's native structured channel). All recovery paths stamp it.
+const textRecoveredIDPrefix = "text_"
+
+// RecoveredFromText reports whether this call was recovered from assistant text by
+// the fallback parser rather than emitted on the provider's native tool-call
+// channel. Text-recovered calls are LOWER TRUST: they can originate in content the
+// model echoed from an untrusted source, so dispatch applies tighter policy to them
+// (e.g. exfil-composition denial) while leaving native-channel calls unchanged.
+func (tc ToolCall) RecoveredFromText() bool {
+	return strings.HasPrefix(tc.ID, textRecoveredIDPrefix)
+}
+
 var fencedCodeBlockPattern = regexp.MustCompile("(?s)```.*?```|~~~.*?~~~")
 var blockquoteLinePattern = regexp.MustCompile(`(?m)^[ \t]*>.*$`)
 

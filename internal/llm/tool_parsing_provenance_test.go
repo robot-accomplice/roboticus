@@ -78,3 +78,20 @@ func TestParseToolCallsFromText_StillRecoversGenuineInlineCall(t *testing.T) {
 		t.Fatalf("genuine inline call must still recover, got %d: %+v", len(calls), calls)
 	}
 }
+
+// TestToolCall_RecoveredFromText pins the lower-trust provenance marker: every
+// text-fallback recovery path stamps a "text_" ID prefix, so dispatch can apply
+// tighter policy (exfil-composition denial) to calls that may originate in echoed
+// untrusted content, while native-channel calls are unaffected.
+func TestToolCall_RecoveredFromText(t *testing.T) {
+	for _, id := range []string{"text_xml_invoke_1", "text_xml_toolcall_2", "text_dsml_0", "text_get_weather"} {
+		if !(ToolCall{ID: id}).RecoveredFromText() {
+			t.Fatalf("id %q must report recovered-from-text", id)
+		}
+	}
+	for _, id := range []string{"call_abc123", "toolu_01XYZ", "chatcmpl-tool-9"} {
+		if (ToolCall{ID: id}).RecoveredFromText() {
+			t.Fatalf("native id %q must NOT report recovered-from-text", id)
+		}
+	}
+}

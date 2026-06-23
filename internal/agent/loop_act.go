@@ -86,6 +86,9 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 		if l.enforceToolPolicy(ctx, session, tc, execToolName, execArgs) {
 			continue
 		}
+		if l.blockRecoveredExfilComposition(ctx, session, tc, execToolName, execArgs) {
+			continue
+		}
 
 		toolStart := time.Now()
 		result, err := tool.Execute(ctx, execArgs, tctx)
