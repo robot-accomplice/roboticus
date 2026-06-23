@@ -8,7 +8,11 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [1.3.3] - 2026-06-23
 
-Hotfix: `roboticus upgrade` can now provision the bundled embedder and voice runtimes, and a broken runtime install fails loud instead of silently degrading. Found by running the real `roboticus upgrade all` after v1.3.2; confirmed and hardened via an ABORT premortem.
+`roboticus upgrade` can now provision the bundled embedder and voice runtimes;
+deepseek's inline tool calls execute instead of leaking into the reply as capability
+denials; the autonomy loop stops flailing on memory it already holds; and the
+text-fallback tool-call recovery path is hardened against echoed-content command
+injection. Gated by behavioral soak (on a host-load pre-flight) and ABORT premortems.
 
 ### Fixed
 
@@ -26,6 +30,41 @@ Hotfix: `roboticus upgrade` can now provision the bundled embedder and voice run
 - **Broken runtime provisioning now fails loud.** A present-but-broken runtime artifact
   (checksum/extract failure) makes `roboticus upgrade all` exit non-zero with a message
   naming the consequence; an absent/undownloadable asset stays a non-fatal warning.
+- **deepseek inline tool calls now execute.** deepseek-v4 emits some tool calls inline in
+  assistant text (Anthropic `<function_calls><invoke>` and XML `<tool_call name=...>`
+  formats) rather than on the native structured channel. The text-fallback parser did not
+  recognize them, so they leaked into the reply and never ran, surfacing to the user as
+  "tool not available" capability denials. The parser now recovers and executes both
+  formats (only when the native channel returned nothing). `internal/llm/tool_parsing.go`.
+- **Autonomy loop stopped flailing on memory it already holds.** The agency "inspect
+  unresolved question" task received an 80-char preview, so it tried to re-fetch the
+  DB-resident content with filesystem tools and failed; it now gets the full question
+  content with a no-lookup cue. `internal/agency/memory_provider.go`.
+- **Unresolved-question over-capture.** Polite declines, acknowledgments, and bare internal
+  IDs are no longer recorded as unresolved questions for the autonomy loop to re-process.
+  `internal/pipeline/unresolved_question_filter.go`.
+
+### Security
+
+- **Provenance gate on inline tool-call recovery (command-injection guard).** Because the
+  recovery path executes tool calls parsed from assistant *text*, a model echoing pasted or
+  fetched `<invoke>` markup could have a tool call executed it never intended. Recovery now
+  refuses calls that are quoted (code-fenced or blockquoted) or introduced by an attribution
+  cue ("for example", "the page says"), the fingerprints of *displayed* rather than *invoked*
+  syntax. Genuine bare invocations still recover.
+- **Lower-trust provenance + read→fetch exfiltration denial.** Text-recovered calls are
+  tagged lower-trust; a recovered web fetch whose URL carries a run of bytes from a prior
+  tool result this turn is refused. (SSRF to private/link-local/metadata ranges was already
+  blocked by the existing `http_fetch` guard.)
+- **Recovery instrumentation.** Every recovery — and every gate refusal — is recorded
+  (`tool_call_recovery` / `tool_call_recovery_blocked`) so the surface is observable in
+  production, not silent.
+
+### Changed
+
+- **Release soak pre-flight host-load gate.** The behavioral soak now aborts before spending
+  a model call when the host is oversubscribed (1-minute load per CPU over a ceiling), so a
+  thrashing host cannot silently force weak-model fallback and invalidate the gate.
 
 ### Note
 
