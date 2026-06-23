@@ -6,6 +6,33 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.3.3] - 2026-06-23
+
+Hotfix: `roboticus upgrade` can now provision the bundled embedder and voice runtimes, and a broken runtime install fails loud instead of silently degrading. Found by running the real `roboticus upgrade all` after v1.3.2; confirmed and hardened via an ABORT premortem.
+
+### Fixed
+
+- **Bundled embedder/voice runtime refresh was broken.** The runtime archives ship
+  versioned-dylib symlink chains (e.g. `libggml-cpu.0.dylib -> libggml-cpu.0.15.1.dylib`),
+  and the extractor had no symlink case, so it rejected them and skipped the refresh. On a
+  fresh install that left no embedder runtime, silently dropping embeddings to an n-gram
+  fallback (degrading the calibrated behavioral guards) while reporting success.
+  `internal/update/extract.go` now extracts `tar.TypeSymlink` entries (relative link
+  preserved so the chain resolves).
+- **Extractor path-traversal hardening.** Beyond rejecting a symlink whose resolved target
+  escapes the install root, the extractor now refuses to write or link **through** a
+  symlinked parent component (per-component `Lstat` containment), so a crafted or compromised
+  archive cannot redirect a write outside the install tree. Regression test included.
+- **Broken runtime provisioning now fails loud.** A present-but-broken runtime artifact
+  (checksum/extract failure) makes `roboticus upgrade all` exit non-zero with a message
+  naming the consequence; an absent/undownloadable asset stays a non-fatal warning.
+
+### Note
+
+When upgrading from v1.3.2, the runtime refresh takes effect on the next `roboticus upgrade
+all` (the self-update completes its run on the prior extractor); fresh installs get the fix
+immediately.
+
 ## [1.3.2] - 2026-06-23
 
 Critical hotfix: `roboticus upgrade` now actually delivers content-pack updates (found by an ABORT premortem review of "ship the current state").
