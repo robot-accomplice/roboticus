@@ -6,6 +6,35 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-06-22
+
+### Added
+
+- **Local LLM chat host (bundled, no Ollama).** The bundled `llama.cpp` sidecar (embeddings-only
+  in v1.2.0) is now a first-class local chat backend: Roboticus serves a local model with no
+  separate install. External `llama.cpp`/Ollama and cloud providers remain first-class peers.
+- **Dedicated Models page** (Local-runtime, Catalog, Providers, Routing, Comparison) with a
+  HuggingFace install flow: discover a repo, list its GGUF files, fit-check against the real
+  download size, and install any quant (content-hash pinned, SHA256-verified on next start).
+- **Intelligent parallel compaction, live.** Older history is compacted off the critical path
+  into a proof-backed digest with a fact-preservation guarantee, then spliced gap-free into the
+  live context to cut token cost. Enabled by default.
+- **Execution-grounded coding benchmark.** Grades models by running their code (sandboxed compile
+  gate, property/fuzz oracle over 200 seeded inputs against an in-process reference, `gofmt`/`go vet`),
+  never by LLM-judge. Graded task corpus from trivial to expert.
+- **Per-use-case model recommendations.** Up to 3 local and 3 cloud picks each for coding,
+  general-assistant, and chatbot use, computed deterministically and routing-neutral. Router
+  cold-start priors reseeded from real measurements (`models reseed-baselines`); guessed folklore removed.
+- **The Mechanic** — a deterministic, framework-native maintenance plane (database, workspace,
+  configuration, plugins, skills, security) that validates skill/plugin/app definitions and can
+  diagnose and fix them, surfacing exactly why a definition was being silently skipped.
+- **Answer-fidelity inverse soak.** Fixes known-correct answers and asserts the framework preserves
+  them through the post-generation seams: a deterministic per-seam battery (~13k checks, no model)
+  plus a live end-to-end runner. Both gated in the soak suite.
+- **Release soak suite (`just soak-suite`).** One-command serial behavioral gate against an isolated
+  instance, atomic runner/case selection, a gated `local-chat-host` runner (the bundled host serves
+  real generation with no cloud fallback), and no Ollama dependency in the gate.
+
 ### Fixed
 
 - **`mechanic` braille spinner on work-bearing steps** — the per-table row
@@ -32,12 +61,22 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Observability delegation view** reads the table the orchestrator writes, so real
   delegations appear.
 - **Session thinking indicator** (bouncing brain plus animated dots) restored during the wait.
+- **Windows test portability** — config-path tests set `%USERPROFILE%` (not just `$HOME`), and the
+  chat-sidecar test writes the `state.db` path as a TOML literal so a Windows path is not parsed as
+  an escape sequence. 3-OS CI is green.
 
 ### Changed
 
 - **Agency authority controls moved** from Settings to the Agents page, where agent autonomy belongs.
 - **Per-turn diagnostics record the actual selected tool names** (not a bare count), so a
   pruned required tool is provable from recorded state.
+
+### Removed
+
+- **Legacy `delegation_outcomes` table and path.** The Observability delegation view reads
+  `agent_delegation_outcomes` (what the orchestrator actually writes); the unread per-turn
+  `delegation_outcomes` writer, query, and `/api/delegations` route are removed. Migration 074
+  drops the table.
 
 ## [1.2.0] - 2026-06-17
 
