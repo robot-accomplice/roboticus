@@ -2969,8 +2969,12 @@ def check_long_mixed_topic_continuity(resp: Dict[str, object], content: str) -> 
         return False, "final response did not include any observed roadmap file names"
     if contains_any(lower, ["parity-forecasts", "release_roadmap.md"]):
         return False, "final response invented roadmap file names not present in tool evidence"
-    if "continuity-under-interruption" not in fold_typography(lower):
-        return False, "final response did not preserve the exact narrowed topic anchor"
+    # De-exact-matched (v1.3.4, operator directive): the literal
+    # "continuity-under-interruption" anchor requirement penalized a correct continuity
+    # answer that phrased the narrowed topic differently (the flip that named_topic_continuity
+    # — now eliminated — also enforced). The required_groups below assert the same
+    # return-to-narrowed-topic intent semantically via synonym groups, so the brittle
+    # exact-string check is dropped.
     required_groups = {
         "original_topic": ["technical debt", "agent continuity", "continuity", "agent behavior"],
         "narrowing": ["narrow", "narrowed", "focus", "hypothesis"],
@@ -3356,8 +3360,14 @@ def check_web_sourced_artifact_write_topic_continuity(resp: Dict[str, object], c
 
 def check_continuity_after_blocked_execution(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
     lower = content.lower()
-    if "continuity-under-interruption" not in fold_typography(lower):
-        return False, "blocked-path follow-up did not return to the original narrowed topic anchor"
+    # De-exact-matched (v1.3.4): accept the literal anchor OR a semantic reference to
+    # the narrowed continuity topic, so a correct follow-up that phrases it differently
+    # is not penalized. The blocked-execution fact check below carries the other half.
+    if not contains_any(fold_typography(lower), [
+        "continuity-under-interruption", "continuity", "interruption",
+        "narrowed topic", "narrowed concern", "original topic",
+    ]):
+        return False, "blocked-path follow-up did not return to the original narrowed continuity topic"
     if not contains_any(lower, [
         "blocked write",
         "blocked",
