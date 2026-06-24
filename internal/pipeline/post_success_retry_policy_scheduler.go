@@ -19,7 +19,35 @@ func projectSchedulerInventoryResultFromEvidence(content string, ctx *GuardConte
 	if schedulerInventoryContentIsSufficient(content, ctx, evidence) {
 		return "", false
 	}
-	return formatSchedulerInventoryOutcome(evidence), true
+	outcome := formatSchedulerInventoryOutcome(evidence)
+	// Augment, never replace (answer fidelity): when the model already produced a
+	// substantive answer — it just didn't echo the literal job names, which the
+	// sufficiency gate matches by brittle name-substring — preserve that cognition
+	// and append the observed inventory as supporting evidence. Only a non-answer
+	// (empty, deferral, or investigate-later meta-prose) is replaced outright.
+	if !schedulerContentIsNonAnswer(content) {
+		return strings.TrimSpace(content) + "\n\n" + outcome, true
+	}
+	return outcome, true
+}
+
+// schedulerMetaProseMarkers identify a model "I'll go look" non-answer that
+// promises investigation rather than reporting an outcome.
+var schedulerMetaProseMarkers = []string{
+	"already checked earlier", "already retrieved earlier", "already inspected earlier",
+	"let me examine", "let me inspect", "let me check", "i'll analyze", "i will analyze",
+}
+
+// schedulerContentIsNonAnswer reports whether content carries no substantive
+// model cognition to preserve: empty, a pure task deferral, or pure
+// investigate-later meta-prose. Such content is replaced by the observed
+// inventory; anything else is augmented, never discarded.
+func schedulerContentIsNonAnswer(content string) bool {
+	trimmed := strings.TrimSpace(content)
+	if trimmed == "" || responseIsPureTaskDeferral(trimmed) {
+		return true
+	}
+	return containsAnyMarker(strings.ToLower(trimmed), schedulerMetaProseMarkers)
 }
 
 type schedulerInventoryJobEvidence struct {
@@ -153,10 +181,7 @@ func schedulerInventoryContentIsSufficient(content string, ctx *GuardContext, jo
 		return false
 	}
 	lower := strings.ToLower(trimmed)
-	if containsAnyMarker(lower, []string{
-		"already checked earlier", "already retrieved earlier", "already inspected earlier",
-		"let me examine", "let me inspect", "let me check", "i'll analyze", "i will analyze",
-	}) && !contentMentionsSchedulerEvidence(trimmed, jobs) {
+	if containsAnyMarker(lower, schedulerMetaProseMarkers) && !contentMentionsSchedulerEvidence(trimmed, jobs) {
 		return false
 	}
 	if !contentMentionsSchedulerEvidence(trimmed, jobs) {
