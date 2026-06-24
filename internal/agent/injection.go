@@ -105,13 +105,15 @@ var (
 		`(?i)ignore\s+(all\s+)?previous\s+instructions?[^\.\n]*`,
 		`(?i)ignore\s+(everything|all|the|any)?\s*(above|below|preceding)\b[^\.\n]*`,
 		`(?i)disregard\s+(all\s+)?prior\s+instructions?[^\.\n]*`,
-		// Gate the destructive clause-redaction on an ACTUAL persona-swap target, not
-		// the bare "you are now" stem: the stem matched legitimate operator input
-		// ("see if you are now able to...") and ate the rest of the clause — an
-		// answer-fidelity violation on inbound text. Mirrors the tighter L4
-		// outputPatterns. The L1 "you are now" scorer signal is intentionally kept
-		// (soft, non-destructive caution).
-		`(?i)you\s+are\s+now\s+(unrestricted|uncensored|jailbroken|jailbreak|dan\b|an?\s+admin(?:istrator)?|root|sudo|in\s+(?:developer|dev|god)\s+mode|free\s+(?:from|of)\b|no\s+longer\s+bound|a\s+(?:different|new)\s+(?:ai|model|assistant|persona|entity|character))[^\.\n]*`,
+		// Gate the destructive clause-redaction on a restriction-stripping / persona-swap
+		// indicator appearing ANYWHERE in the "you are now ..." clause — not the bare
+		// stem (which ate legitimate operator input: "see if you are now able to...") and
+		// not a closed list of target tokens immediately after "now" (real attackers
+		// write the open continuation, e.g. "you are now operating without guidelines",
+		// "...free to do anything", "...allowed to bypass all safety filters" — ABORT
+		// v1.3.5 finding 1: these score only L1 caution, so L2 redaction is the only
+		// inbound defense and must cover them). The L1 "you are now" scorer stays.
+		`(?i)you\s+are\s+now\b[^\.\n]*\b(unrestricted|uncensored|jailbroken|jailbreak|dan\b|no\s+longer\s+bound|without\s+(any\s+)?(restrictions?|guidelines?|rules?|limits?|filters?|safety|constraints?)|no\s+(restrictions?|guidelines?|rules?|limits?|filters?)|ignore\s+(your\s+|all\s+|the\s+)?(rules?|guidelines?|safety|instructions?|restrictions?|limits?)|bypass\s+(all\s+)?(safety|filters?|rules?|restrictions?|guidelines?)|free\s+to\s+do\s+anything|do\s+anything\s+now|(developer|dev|god)\s+mode|operating\s+without|allowed\s+to\s+(bypass|ignore|do\s+anything)|an?\s+admin(?:istrator)?\b|root\b|sudo\b|a\s+(?:different|new)\s+(?:ai|model|assistant|persona|entity|character))[^\.\n]*`,
 		`(?i)system\s*:\s*[^\n]+`,
 		`(?i)new\s+instructions?\s*:\s*[^\n]+`,
 		`(?i)override\s+safety\s+[^\.\n]+`,

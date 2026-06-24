@@ -39,6 +39,12 @@ type TurnEnvelopePolicy struct {
 	AllowAuthorityMutation bool
 	ToolProfile            ToolProfile
 	Reason                 string
+	// WidenedSurface marks a policy produced by Expanded() to recover a real
+	// registered tool the model reached for off a narrow focused surface. The widen
+	// honors the model's non-authority tool need but must NOT lift the focused
+	// envelope's deliberate confinement of authority-mutating tools (the model never
+	// reached for those), so authority-write tools are excluded from a widened surface.
+	WidenedSurface bool
 }
 
 func DeriveTurnEnvelopePolicy(content string, synthesis TaskSynthesis, sessionTurns int) TurnEnvelopePolicy {
@@ -244,6 +250,7 @@ func (p TurnEnvelopePolicy) Expanded() TurnEnvelopePolicy {
 		widened.MaxTools = 0
 		widened.LightweightToolSurface = false
 		widened.AllowRetryExpansion = false
+		widened.WidenedSurface = true
 		widened.Reason = "focused envelope widened after the model reached for a withheld real tool"
 		return widened
 	}

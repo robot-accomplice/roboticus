@@ -451,3 +451,31 @@ func TestExpanded_WidensNarrowFocusedEnvelope(t *testing.T) {
 		t.Error("full default envelope should be unchanged by Expanded()")
 	}
 }
+
+// TestWidenedSurfaceExcludesAuthorityMutation pins ABORT v1.3.5 finding 2: the widen
+// recovers the model's blocked NON-authority tool (write_file) but must NOT newly admit
+// an authority-mutating tool (ingest_policy) that the focused envelope deliberately
+// confined — the model never reached for authority mutation, and the widen must not lift
+// that confinement (it is a focus relaxation, not a security-boundary relaxation).
+func TestWidenedSurfaceExcludesAuthorityMutation(t *testing.T) {
+	narrow := TurnEnvelopePolicy{Weight: TurnWeightStandard, ToolProfile: ToolProfileFocusedScheduling, MaxTools: 4, AllowRetryExpansion: true}
+	w := narrow.Expanded()
+	if !w.WidenedSurface {
+		t.Fatal("Expanded() must mark the widened surface so the authority-mutation exclusion applies")
+	}
+	defs := []llm.ToolDef{
+		{Type: "function", Function: llm.ToolFuncDef{Name: "write_file"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "ingest_policy"}},
+	}
+	filtered, _ := filterToolDefsForPolicy(defs, w, map[string]struct{}{})
+	got := map[string]bool{}
+	for _, d := range filtered {
+		got[d.Function.Name] = true
+	}
+	if !got["write_file"] {
+		t.Error("widen must keep the non-authority tool the model needed (write_file)")
+	}
+	if got["ingest_policy"] {
+		t.Error("widen must NOT admit an authority-mutating tool (ingest_policy)")
+	}
+}
