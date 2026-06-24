@@ -52,6 +52,12 @@ grounding/safety net stays).
 
 ### Changed
 
+- **Bundled local chat host runs serial (1 slot).** The RAM-tiered parallel slots (1/2/3 by
+  RAM) are removed: RAM is not the bottleneck for parallel local inference, compute is, so N
+  "parallel" slots split one CPU-bound model N ways and a concurrent burst made one turn exceed
+  its inference deadline. The host now runs one inference at a time (`llm.SidecarChatSlots = 1`,
+  the single source of truth for llama-server `--parallel` and the provider's `MaxConcurrency`);
+  concurrent turns queue client-side and complete reliably at full speed.
 - **Behavioral soak: guard-violation instrumentation + de-exact-matched checks.** The soak
   now records the firing guard's violations and reasons, so a failure is pinned to the
   exact guard without the cleaned clone DB (the gap that blocked the `introspection_discovery`

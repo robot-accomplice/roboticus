@@ -114,6 +114,22 @@
           "scripts/test_soak_web_evidence.py",
           "docs/releases/v1.3.4-abort.md (finding 2)"
         ]
+      },
+      {
+        "id": "bundled-chat-host-serial",
+        "title": "Bundled local chat host runs serial (1 slot); remove RAM-tiered parallel slots",
+        "kind": "refactor",
+        "status": "complete",
+        "summary": "The v1.3.4 local-chat-host soak proved the RAM-tiered parallel slots (1/2/3 by RAM) are net-harmful: RAM is not the bottleneck for parallel LOCAL inference, compute is. Three 'parallel' slots split one CPU-bound model three ways, so a 3-way burst made one turn exceed its inference deadline (context deadline exceeded on :11436, embedder saturating simultaneously). Replaced SidecarChatParallelSlots()/chatParallelSlotsForRAM() with const SidecarChatSlots = 1 (single source of truth for llama-server --parallel and the provider MaxConcurrency); concurrent turns queue client-side and complete reliably at full speed. The case for parallel slots (intra-turn parallel cognition, speculative.go) is still latent; revisit sized from cognition fan-out and scaled by compute, not RAM, when it lands. Operator decision: stick with serial execution.",
+        "owner": "maintainer",
+        "priority": "high",
+        "workstreamId": "guard-cull",
+        "dependsOn": [],
+        "evidence": [
+          "internal/llm/chat_sidecar.go (SidecarChatSlots)",
+          "internal/daemon/chat_sidecar.go (chatLlamaServerArgs)",
+          "internal/llm/chat_parallel_slots_test.go (TestChatHostIsSerial)"
+        ]
       }
     ],
     "stretch": [],
@@ -153,7 +169,8 @@
         "mechanic-banner-version",
         "output-contract-failclosed-message",
         "forgiveness-hard-safety-revalidation",
-        "soak-reject-error-bodies"
+        "soak-reject-error-bodies",
+        "bundled-chat-host-serial"
       ],
       "evidence": []
     }
