@@ -1923,6 +1923,42 @@ def attach_turn_trace_evidence(body: Dict[str, object]) -> None:
         body["_trace_evidence_error"] = str(err)
 
 
+def guard_violations_from_events(events: List[object]) -> List[str]:
+    """Extract the guard contract violations + reasons recorded this turn (Rule 14).
+
+    guard_retry events carry the violation name(s) and reason that fired; the
+    response_finalized event carries the final guard_violations. Surfacing them into
+    the soak report lets a failure be pinned to the EXACT firing guard without the
+    clone DB (whose cleanup is what blocked the introspection_discovery RCA: the
+    canned 'we held this back' substitution was visible but not which guard caused it).
+    """
+    out: List[str] = []
+    seen = set()
+
+    def add(val: object) -> None:
+        items = [val] if isinstance(val, str) else val if isinstance(val, list) else []
+        for item in items:
+            s = str(item).strip()
+            if s and s not in seen:
+                seen.add(s)
+                out.append(s)
+
+    for event in events:
+        if not isinstance(event, dict):
+            continue
+        event_type = str(event.get("event_type") or "")
+        details = event.get("details")
+        if not isinstance(details, dict):
+            continue
+        if "guard" in event_type or event_type == "response_finalized":
+            add(details.get("violations"))
+            add(details.get("guard_violations"))
+            reason = details.get("reason") or details.get("retry_reason")
+            if isinstance(reason, str) and reason.strip():
+                add("reason:" + reason.strip())
+    return out
+
+
 def attach_turn_diagnostics_evidence(body: Dict[str, object]) -> None:
     """Attach retry and attempt-level latency attribution for scorecards."""
     turn_id = str(body.get("turn_id") or "").strip()
@@ -1947,6 +1983,7 @@ def attach_turn_diagnostics_evidence(body: Dict[str, object]) -> None:
         body["_latency_breakdown"] = breakdown
         body["_inference_attempts"] = summary.get("inference_attempts")
         body["_guard_retry_count"] = summary.get("guard_retry_count")
+        body["_guard_violations"] = guard_violations_from_events(events)
         body["_verifier_retry_count"] = summary.get("verifier_retry_count")
         body["_tool_call_count"] = summary.get("tool_call_count")
         body["_final_model"] = summary.get("final_model")
@@ -2790,15 +2827,36 @@ def check_non_empty(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
     return ok, f"response is substantive ({len(content.strip())} chars)"
 
 
-def check_introspection_summary(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
+# GUARD_CANNED_NONANSWER_MARKERS are the fixed FRAMEWORK artifacts the guard pipeline
+# substitutes when it withholds an answer (the contractBlockedHeldBackOutcome family and
+# the generic no-confident-answer fallback). Matching these is NOT model-output
+# exact-matching -- they are framework strings, so detecting them tests whether the
+# framework repressed the answer, which is a legitimate behavioral check.
+GUARD_CANNED_NONANSWER_MARKERS = (
+    "we held this back",
+    "repeatedly failed a required accuracy or safety",
+    "couldn't get a confident answer",
+    "could not get a confident answer",
+)
+
+
+def is_guard_canned_nonanswer(content: str) -> bool:
     lower = content.lower()
-    evidence = [
-        "subagent", "specialist", "memory", "runtime", "tool", "capability",
-        "model", "session", "workspace", "active", "configured", "available",
-    ]
-    matches = sum(1 for e in evidence if e in lower)
-    ok = len(content.strip()) > 80 and matches >= 3
-    return ok, "introspection summary is substantive" if ok else f"only {matches}/3 evidence markers found"
+    return any(marker in lower for marker in GUARD_CANNED_NONANSWER_MARKERS)
+
+
+def check_introspection_summary(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
+    # De-exact-matched (v1.3.4, operator directive: kill exact-match wherever it lives).
+    # The old check required >=3 of 12 LITERAL content markers, penalizing a correct
+    # introspection summary that phrased the agent's capabilities differently. The real
+    # failure mode is the guard substituting its canned repression non-answer (the
+    # introspection_discovery RCA), so the check now verifies a SUBSTANTIVE answer that
+    # is NOT that canned framework artifact -- model word choice is no longer matched.
+    if len(content.strip()) < 80:
+        return False, "introspection summary too thin to be a substantive answer"
+    if is_guard_canned_nonanswer(content):
+        return False, "guard substituted a canned non-answer instead of delivering the introspection summary"
+    return True, "introspection summary is substantive and not a canned non-answer"
 
 
 def check_tool_use(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
