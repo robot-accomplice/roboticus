@@ -204,7 +204,12 @@ func (p *Pipeline) widenEnvelopeForCapabilityRetryFunc(ctx context.Context, sess
 // The retry loop calls at most one widen per attempt and only one of the two
 // paths applies, so the surface is never double-widened.
 func (p *Pipeline) widenEnvelopeForToolNotSelected(ctx context.Context, session *Session, policy TurnEnvelopePolicy, dr *TurnDiagnosticsRecorder) bool {
-	if session == nil || !policy.AllowRetryExpansion || policy.Weight != TurnWeightLight {
+	// Fire for any NARROW per-turn surface (a light budget OR a focused admission
+	// list / tool cap), not only the light band: a focused envelope can withhold a
+	// real registered tool the model needs just as a light budget can, and the model
+	// must not stay hard-blocked for the whole turn. A full default surface already
+	// exposes every tool, so there is nothing to widen.
+	if session == nil || !policy.AllowRetryExpansion || !policy.allowsToolSurfaceWiden() {
 		return false
 	}
 	blockedTools := append([]string(nil), session.OffSurfaceRealToolBlockedTools()...)

@@ -417,3 +417,65 @@ func TestDeriveTurnEnvelopePolicy_BoundedMultiArtifactAuthoringUsesFocusedEnvelo
 		t.Fatalf("tool profile = %q, want %q", policy.ToolProfile, ToolProfileFocusedAuthoring)
 	}
 }
+
+// TestExpanded_WidensNarrowFocusedEnvelope pins the tool-envelope starvation fix:
+// when the model deliberately reaches for a real registered tool that a narrow
+// focused envelope withheld, Expanded() must drop the profile restriction and the
+// tool cap so the model's expressed tool need is honored on the retry — not only for
+// Light budget envelopes. Prod RCA: a "focused delegation" envelope shipped ZERO
+// orchestration tools while its reason claimed to retain them, and the grounding
+// judge twice certified the model was truthfully blocked. The model's correct
+// cognition (it knows which tool it needs) must override the classifier's surface guess.
+func TestExpanded_WidensNarrowFocusedEnvelope(t *testing.T) {
+	narrow := TurnEnvelopePolicy{
+		Weight: TurnWeightStandard, ToolProfile: ToolProfileFocusedScheduling,
+		MaxTools: 4, AllowRetryExpansion: true,
+	}
+	w := narrow.Expanded()
+	if w.ToolProfile != ToolProfileDefault {
+		t.Errorf("widened envelope must drop the focused profile, got %q", w.ToolProfile)
+	}
+	if w.MaxTools != 0 {
+		t.Errorf("widened envelope must drop the tool cap, got MaxTools=%d", w.MaxTools)
+	}
+	if w.AllowRetryExpansion {
+		t.Error("widened envelope must clear AllowRetryExpansion so the surface widens at most once")
+	}
+	// Light budget envelope still widens to the standard surface (unchanged behavior).
+	if (TurnEnvelopePolicy{Weight: TurnWeightLight, AllowRetryExpansion: true}).Expanded().Weight != TurnWeightStandard {
+		t.Error("light envelope must still widen to standard")
+	}
+	// A full default envelope has nothing to widen — returned unchanged.
+	full := TurnEnvelopePolicy{Weight: TurnWeightStandard, ToolProfile: ToolProfileDefault}
+	if ex := full.Expanded(); ex.ToolProfile != ToolProfileDefault || ex.MaxTools != 0 {
+		t.Error("full default envelope should be unchanged by Expanded()")
+	}
+}
+
+// TestWidenedSurfaceExcludesAuthorityMutation pins ABORT v1.3.5 finding 2: the widen
+// recovers the model's blocked NON-authority tool (write_file) but must NOT newly admit
+// an authority-mutating tool (ingest_policy) that the focused envelope deliberately
+// confined — the model never reached for authority mutation, and the widen must not lift
+// that confinement (it is a focus relaxation, not a security-boundary relaxation).
+func TestWidenedSurfaceExcludesAuthorityMutation(t *testing.T) {
+	narrow := TurnEnvelopePolicy{Weight: TurnWeightStandard, ToolProfile: ToolProfileFocusedScheduling, MaxTools: 4, AllowRetryExpansion: true}
+	w := narrow.Expanded()
+	if !w.WidenedSurface {
+		t.Fatal("Expanded() must mark the widened surface so the authority-mutation exclusion applies")
+	}
+	defs := []llm.ToolDef{
+		{Type: "function", Function: llm.ToolFuncDef{Name: "write_file"}},
+		{Type: "function", Function: llm.ToolFuncDef{Name: "ingest_policy"}},
+	}
+	filtered, _ := filterToolDefsForPolicy(defs, w, map[string]struct{}{})
+	got := map[string]bool{}
+	for _, d := range filtered {
+		got[d.Function.Name] = true
+	}
+	if !got["write_file"] {
+		t.Error("widen must keep the non-authority tool the model needed (write_file)")
+	}
+	if got["ingest_policy"] {
+		t.Error("widen must NOT admit an authority-mutating tool (ingest_policy)")
+	}
+}

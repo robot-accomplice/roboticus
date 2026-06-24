@@ -2,12 +2,12 @@
   "id": "v1-3-4",
   "version": "1.3.4",
   "name": "v1.3.4",
-  "status": "in-progress",
-  "posture": "on-track",
+  "status": "completed",
+  "posture": "shipped",
   "summary": "v1.3.4 stops the framework overwriting the model's correct answers, and begins a measured cull of the reactive guards that repress correct cognition (the grounding/safety net stays). HEADLINE: the canned 'we held this back' non-answer no longer overwrites a forgiven answer. RCA introspection_discovery, pinned from recorded state via NEW soak guard-violation instrumentation: a forgivable behavioral guard (task_deferral) mis-classified a read-only introspection turn as 'action-bearing turn finalized without action-specific tool evidence', exhausted, and substituted the canned line over the model's real subagent summary, even though the grounding judge had already forgiven it as honest grounded content (the forgiveness suppressed a retry but never reached the exhaustion handlers). Fix clears the retry signal at the forgiveness source so neither exhaustion path (post-success or verifier) fail-closes over a forgiven answer; general, not introspection-specific: the judge upholds genuine deferrals (scheduling) and is never consulted for non-forgivable hard-safety guards (false capability denials, financial/filesystem/config), so those still fail-closed. Also: ELIMINATED the named_topic_continuity exact-match guard (it retried any return-to-topic answer lacking the literal session anchor via strings.Contains, flipping run-to-run; deleted not de-fanged, chain 16->15); de-exact-matched the soak's introspection + topic-anchor continuity checks (semantic groups, not literal strings); and roboticus mechanic shows the binary version below the banner. Validated live: introspection_discovery 6/6 PASS with the real summary delivered, retry=0. Next: the empirical guards-off cull experiment (GuardSetGroundingOnly / GuardSetNone) measures which reactive guards are net-harmful, then deletes them.",
   "targetWindow": "Patch ceremony per docs/testing/release-procedure.md (patch-only cadence, late June 2026)",
   "lastUpdated": "2026-06-24T12:00:00Z",
-  "updateSource": "ABORT premortem on frozen HEAD returned NO-GO with 3 findings (2 critical: forgiveness could disable a co-occurring hard-safety fail-closed; soak passed fabricated answers over failed fetches; 1 GO-blocker: stale pk marker). All three fixed with TDD and recorded in docs/releases/v1.3.4-abort.md; re-soak on the new frozen HEAD is the closing gate before merge.",
+  "updateSource": "SHIPPED 2026-06-24: published via CI (release run success, 23 assets, no manual intervention). Closing-gate full 9-runner soak GREEN on the frozen HEAD (battery 39/0, local-chat-host 9/9 serial, adversarial + answer-fidelity green). ABORT premortem returned NO-GO with 3 findings (2 critical: forgiveness could disable a co-occurring hard-safety fail-closed; soak passed fabricated answers over failed fetches; 1 GO-blocker: stale pk marker), all fixed with TDD before GO (docs/releases/v1.3.4-abort.md). Tag v1.3.4 at main 755ed45f.",
   "scope": {
     "required": [
       {
@@ -179,5 +179,5 @@
   "milestones": [],
   "dependencies": [],
   "evidence": [],
-  "releasedAt": null
+  "releasedAt": "2026-06-24T13:42:59Z"
 }

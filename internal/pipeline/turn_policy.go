@@ -39,6 +39,12 @@ type TurnEnvelopePolicy struct {
 	AllowAuthorityMutation bool
 	ToolProfile            ToolProfile
 	Reason                 string
+	// WidenedSurface marks a policy produced by Expanded() to recover a real
+	// registered tool the model reached for off a narrow focused surface. The widen
+	// honors the model's non-authority tool need but must NOT lift the focused
+	// envelope's deliberate confinement of authority-mutating tools (the model never
+	// reached for those), so authority-write tools are excluded from a widened surface.
+	WidenedSurface bool
 }
 
 func DeriveTurnEnvelopePolicy(content string, synthesis TaskSynthesis, sessionTurns int) TurnEnvelopePolicy {
@@ -220,16 +226,49 @@ func DeriveTurnEnvelopePolicyClassified(content string, synthesis TaskSynthesis,
 }
 
 func (p TurnEnvelopePolicy) Expanded() TurnEnvelopePolicy {
-	if p.Weight != TurnWeightLight {
-		return p
+	// Light per-turn budget surface: widen to the standard full surface.
+	if p.Weight == TurnWeightLight {
+		return TurnEnvelopePolicy{
+			Weight:              TurnWeightStandard,
+			ContextBudget:       4096,
+			AllowRetrieval:      true,
+			AllowRetryExpansion: false,
+			Reason:              "light envelope widened after the first pass proved insufficient",
+		}
 	}
-	return TurnEnvelopePolicy{
-		Weight:              TurnWeightStandard,
-		ContextBudget:       4096,
-		AllowRetrieval:      true,
-		AllowRetryExpansion: false,
-		Reason:              "light envelope widened after the first pass proved insufficient",
+	// Narrow focused envelope (a deliberate per-turn admission list and/or tool cap):
+	// when the model deliberately reached for a real registered tool the profile
+	// withheld, drop the profile restriction and the cap so the model's expressed tool
+	// need is honored on the retry. The model's correct cognition (it knows which tool it
+	// needs) overrides the classifier's surface guess — RCA: a focused-delegation envelope
+	// shipped ZERO orchestration tools while its reason claimed to retain them, and the
+	// grounding judge twice certified the model was truthfully blocked. AllowRetryExpansion
+	// is cleared so the surface widens at most once.
+	if p.hasFocusedToolProfile() || p.MaxTools > 0 {
+		widened := p
+		widened.ToolProfile = ToolProfileDefault
+		widened.MaxTools = 0
+		widened.LightweightToolSurface = false
+		widened.AllowRetryExpansion = false
+		widened.WidenedSurface = true
+		widened.Reason = "focused envelope widened after the model reached for a withheld real tool"
+		return widened
 	}
+	return p
+}
+
+// allowsToolSurfaceWiden reports whether this is a NARROW per-turn tool surface — a
+// light budget, a focused admission profile, or a tool cap — that can be widened when
+// the model deliberately reaches for a real registered tool the surface withheld. A
+// full default surface already exposes every tool, so there is nothing to widen.
+func (p TurnEnvelopePolicy) allowsToolSurfaceWiden() bool {
+	return p.Weight == TurnWeightLight || p.hasFocusedToolProfile() || p.MaxTools > 0
+}
+
+// hasFocusedToolProfile reports whether a focused admission profile is set. The zero
+// value ("") and ToolProfileDefault both mean "no focused restriction" (full surface).
+func (p TurnEnvelopePolicy) hasFocusedToolProfile() bool {
+	return p.ToolProfile != "" && p.ToolProfile != ToolProfileDefault
 }
 
 func shouldKeepSocialTurnAmbientContextMinimal(policy TurnEnvelopePolicy, synthesis TaskSynthesis) bool {
