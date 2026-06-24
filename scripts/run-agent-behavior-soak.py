@@ -5853,6 +5853,7 @@ def run() -> int:
             "framework_latency_ms": resp.get("_framework_latency_ms"),
             "inference_attempts": resp.get("_inference_attempts"),
             "guard_retry_count": resp.get("_guard_retry_count"),
+            "guard_violations": resp.get("_guard_violations"),
             "verifier_retry_count": resp.get("_verifier_retry_count"),
             "tool_call_count": resp.get("_tool_call_count"),
             "model_attempt_total_ms": resp.get("_model_attempt_total_ms"),
