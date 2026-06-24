@@ -6,6 +6,48 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.3.4] - 2026-06-24
+
+The framework was overwriting the model's correct answers. v1.3.4 stops that, eliminates
+an exact-match guard that retried correct answers for not echoing a literal anchor, and
+begins de-exact-matching the behavioral checks that flip on phrasing rather than meaning.
+This starts a measured cull of the reactive guards that repress correct cognition (the
+grounding/safety net stays).
+
+### Fixed
+
+- **The canned "we held this back" non-answer no longer overwrites a forgiven answer.**
+  When the grounding judge forgives a behavioral-guard rejection as honest grounded
+  content, the retry signal is now cleared at the source, so neither exhaustion handler
+  (post-success or verifier) fail-closes over the real answer. RCA `introspection_discovery`,
+  pinned from recorded state via new soak instrumentation: `task_deferral` mis-fired
+  "action-bearing turn finalized without action-specific tool evidence" on a read-only
+  introspection turn, exhausted, and buried the model's real subagent summary under the
+  canned line even though the judge had forgiven it. Genuine deferrals (scheduling) and
+  non-forgivable hard-safety guards (false capability denials, financial/filesystem/config)
+  still fail-closed. `internal/pipeline/guard_retry.go`.
+
+### Removed
+
+- **Eliminated the `named_topic_continuity` exact-match guard.** It retried any
+  return-to-topic answer that did not contain the literal session topic anchor
+  (`strings.Contains`), so a semantically-correct answer phrased differently was retried
+  to exhaustion, a brittle exact-match that flipped run-to-run. Deleted (not de-fanged),
+  with its anchor helpers and context field; the full guard chain drops 16 → 15.
+
+### Changed
+
+- **Behavioral soak: guard-violation instrumentation + de-exact-matched checks.** The soak
+  now records the firing guard's violations and reasons, so a failure is pinned to the
+  exact guard without the cleaned clone DB (the gap that blocked the `introspection_discovery`
+  RCA). The introspection and topic-anchor continuity checks no longer require literal
+  marker/anchor strings; they assert the same intent semantically, so a correct answer
+  phrased differently is no longer failed.
+
+### Added
+
+- **`roboticus mechanic` shows the binary version** in a muted line below the banner.
+
 ## [1.3.3] - 2026-06-23
 
 `roboticus upgrade` can now provision the bundled embedder and voice runtimes;
