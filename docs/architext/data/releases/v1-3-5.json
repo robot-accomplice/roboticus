@@ -1,0 +1,88 @@
+{
+  "id": "v1-3-5",
+  "version": "1.3.5",
+  "name": "v1.3.5",
+  "status": "in-progress",
+  "posture": "on-track",
+  "summary": "Fast patch with two answer-fidelity / tool-access fixes found by recorded-state RCA on the live production agent (via the rolling-triage session). HEADLINE: tool-envelope starvation. The per-turn tool classifier routes subagent/action turns to narrow focused envelopes that withhold the action tools (write_file/edit_file/orchestrate-subagents) — a focused_delegation envelope even shipped ZERO orchestration tools while its reason claimed to retain them; the model, reaching for a real registered tool, was hard-blocked for the whole turn and truthfully reported it couldn't proceed (the framework's own grounding judge TWICE certified the model truthful + the surface starved). Root: the widen valve fired only for light-budget envelopes and Expanded() no-op'd otherwise, so a narrow focused envelope could never recover a withheld tool. Fix: any narrow per-turn surface widens when the model signals it reached for a withheld real tool — Expanded() drops the focused profile + cap so the full ranked surface (incl. the blocked tool) is admitted on the retry; the model's correct cognition overrides the classifier's surface guess. Also: the L2 injection sanitizer no longer corrupts legitimate operator input (the bare 'you are now' stem ate a benign clause; now gated on an actual persona-swap target). Both unit-tested (TDD), full internal/pipeline + internal/agent green. Shipped fast at operator direction; scheduler-evidence overwrite + the deeper memory-nudging/observability/guard-cull work follow in v1.3.6.",
+  "targetWindow": "Patch ceremony per docs/testing/release-procedure.md (patch-only cadence; operator: tool-starvation fix out ASAP)",
+  "lastUpdated": "2026-06-24T18:00:00Z",
+  "updateSource": "v1.3.5 cut fast at operator direction (tool-envelope starvation must ship ASAP); full soak + ABORT gate running on the develop release candidate.",
+  "scope": {
+    "required": [
+      {
+        "id": "tool-envelope-starvation-widen",
+        "title": "Honor the model's withheld-tool need: widen narrow focused envelopes, not just light",
+        "kind": "bug-fix",
+        "status": "complete",
+        "summary": "The per-turn tool classifier withheld action tools from subagent/action turns (focused_delegation shipped zero orchestration tools while claiming to retain them); the model reaching for a real registered tool was hard-blocked for the whole turn. The widen valve only fired for TurnWeightLight and Expanded() no-op'd otherwise, so a narrow focused envelope could never recover the tool. Fix: any narrow per-turn surface (light budget OR focused profile / tool cap) widens when the model signals surface_widen_signaled on a real registered tool; Expanded() drops the focused profile + cap so the full ranked surface incl. the blocked tool is admitted on the retry. Empty/default ToolProfile correctly treated as non-focused; full default surfaces untouched. The framework's grounding judge twice certified the model was truthful + starved, confirming envelope-defect not confabulation. TDD; full internal/pipeline green.",
+        "owner": "maintainer",
+        "priority": "critical",
+        "workstreamId": "answer-fidelity-tool-access",
+        "dependsOn": [],
+        "evidence": [
+          "internal/pipeline/turn_policy.go (Expanded; allowsToolSurfaceWiden; hasFocusedToolProfile)",
+          "internal/pipeline/pipeline_stages_envelope.go (widenEnvelopeForToolNotSelected gate)",
+          "internal/pipeline/turn_policy_test.go (TestExpanded_WidensNarrowFocusedEnvelope)"
+        ]
+      },
+      {
+        "id": "injection-l2-overredaction",
+        "title": "L2 injection sanitizer gates on actual persona-swap, not the bare 'you are now' stem",
+        "kind": "bug-fix",
+        "status": "complete",
+        "summary": "The L2 sanitize pattern `you are now [^.\\n]+` matched a legitimate operator message ('see if you are now able to do some of the stuff you were previously blocked on') and redacted the rest of the clause to [REDACTED] pre-synthesis. Narrowed to actual persona-swap targets (unrestricted/uncensored/jailbroken/DAN/admin/root/dev-mode/different-AI), mirroring + extending the already-tight L4 outputPatterns; real jailbreaks still redact, benign input survives. The L1 scorer signal is intentionally kept. TDD.",
+        "owner": "maintainer",
+        "priority": "high",
+        "workstreamId": "answer-fidelity-tool-access",
+        "dependsOn": [],
+        "evidence": [
+          "internal/agent/injection.go (sanitizePatterns)",
+          "internal/agent/injection_test.go (TestInjectionDetector_SanitizePreservesBenignYouAreNow)"
+        ]
+      }
+    ],
+    "stretch": [],
+    "planned": [],
+    "deferred": [
+      {
+        "id": "v1-3-6-followups",
+        "title": "v1.3.6 fast-follow: scheduler-evidence overwrite, memory-nudging churn + observability, proactive envelope shaping, guards-off cull",
+        "kind": "feature",
+        "status": "planned",
+        "summary": "Held out of the ASAP v1.3.5 cut so the tool-starvation fix ships now. Queued: (1) scheduler-evidence projection OVERWRITES the model's correct answer (augment-not-replace fix, post_success_retry_policy_scheduler.go); (2) memory-nudging is degenerate on prod — auto-executes a paid memory-diagnose every ~60s on stale unresolved_question junk, burning DeepSeek + surfacing no useful nudges (fix the junk-class filtering + mark agency turns Autonomous; persist relevance scores + add a pollable observability surface); (3) proactive envelope shaping (scheduling-gate subagent guard, per-profile artifact-write pairing, session surface stickiness) so the widen is a backstop not the primary path; (4) the empirical guards-off cull (the envelope fix is the shaping element that makes the tool-execution-retry guards removable).",
+        "owner": "maintainer",
+        "priority": "high",
+        "workstreamId": "answer-fidelity-tool-access",
+        "dependsOn": [],
+        "evidence": [
+          "internal/pipeline/post_success_retry_policy_scheduler.go (scheduler-evidence projection)",
+          "internal/agency/memory_provider.go (memory-nudging churn)",
+          "docs/architext/data/roadmap.json#guard-cull-and-canned-substitution-systemic"
+        ]
+      }
+    ],
+    "outOfScope": []
+  },
+  "workstreams": [
+    {
+      "id": "answer-fidelity-tool-access",
+      "status": "complete",
+      "name": "Answer fidelity & tool access",
+      "owner": "maintainer",
+      "posture": "on-track",
+      "summary": "Stop the framework corrupting the model's correct input (injection over-redaction) and withholding the tools the model correctly reaches for (tool-envelope starvation). Both found by recorded-state RCA on the live production agent.",
+      "progress": 100,
+      "itemIds": [
+        "tool-envelope-starvation-widen",
+        "injection-l2-overredaction"
+      ],
+      "evidence": []
+    }
+  ],
+  "blockers": [],
+  "milestones": [],
+  "dependencies": [],
+  "evidence": [],
+  "releasedAt": null
+}

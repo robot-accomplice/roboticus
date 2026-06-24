@@ -191,6 +191,15 @@ func filterToolDefsForPolicy(defs []llm.ToolDef, policy TurnEnvelopePolicy, pinS
 			removed++
 			continue
 		}
+		// A widened surface recovers the model's blocked NON-authority tool need; it
+		// must not newly admit an authority-mutating tool the focused envelope withheld
+		// (the model never reached for authority mutation). Dropping the focused profile
+		// to admit the blocked tool must not also lift the authority confinement (ABORT
+		// v1.3.5 finding 2). Pins do not override this — it is a security boundary.
+		if policy.WidenedSurface && agenttools.MutatesAuthorityLayer(name) {
+			removed++
+			continue
+		}
 		if policy.RequireArtifactWrite && policy.ToolProfile == ToolProfileFocusedAnalysisAuthoring &&
 			agenttools.OperationClassForName(name) == agenttools.OperationExecution {
 			removed++
