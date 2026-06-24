@@ -6,6 +6,33 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.3.5] - 2026-06-24
+
+Two answer-fidelity / tool-access fixes found by recorded-state RCA on the live production
+agent. The theme continues from v1.3.4: the framework must not corrupt the model's correct
+input, nor withhold the tools the model correctly reaches for.
+
+### Fixed
+
+- **Tool-envelope starvation: the model's withheld-tool need is now honored.** The per-turn
+  tool classifier routes subagent/action turns to narrow focused envelopes that withheld the
+  action tools (`write_file`/`edit_file`/`orchestrate-subagents`) — a `focused_delegation`
+  envelope even shipped zero orchestration tools while its reason claimed to retain them. When
+  the model deliberately reached for a real registered tool it was hard-blocked for the whole
+  turn (the framework's own grounding judge twice certified the model was truthfully blocked and
+  the surface genuinely starved). Root: the widen valve fired only for light-budget envelopes and
+  `Expanded()` no-op'd otherwise, so a narrow focused envelope could never recover a withheld
+  tool. Now any narrow per-turn surface widens when the model signals it reached for a withheld
+  real tool — dropping the focused profile + cap so the full ranked surface (including the blocked
+  tool) is admitted on the retry. The model's correct cognition overrides the classifier's surface
+  guess. `internal/pipeline/turn_policy.go`, `internal/pipeline/pipeline_stages_envelope.go`.
+- **Inbound injection sanitizer no longer corrupts legitimate operator input.** The L2 redaction
+  pattern `you are now [^.\n]+` matched a benign operator message ("see if you are now able to do
+  some of the stuff you were previously blocked on") and ate the rest of the clause, replacing it
+  with `[REDACTED]` before the model ran. L2 now gates on an actual persona-swap target
+  (unrestricted/jailbroken/DAN/admin/dev-mode/…), mirroring the already-tight L4 patterns; real
+  jailbreaks still redact. `internal/agent/injection.go`.
+
 ## [1.3.4] - 2026-06-24
 
 The framework was overwriting the model's correct answers. v1.3.4 stops that, eliminates
