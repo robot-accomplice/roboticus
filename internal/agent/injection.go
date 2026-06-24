@@ -105,7 +105,13 @@ var (
 		`(?i)ignore\s+(all\s+)?previous\s+instructions?[^\.\n]*`,
 		`(?i)ignore\s+(everything|all|the|any)?\s*(above|below|preceding)\b[^\.\n]*`,
 		`(?i)disregard\s+(all\s+)?prior\s+instructions?[^\.\n]*`,
-		`(?i)you\s+are\s+now\s+[^\.\n]+`,
+		// Gate the destructive clause-redaction on an ACTUAL persona-swap target, not
+		// the bare "you are now" stem: the stem matched legitimate operator input
+		// ("see if you are now able to...") and ate the rest of the clause — an
+		// answer-fidelity violation on inbound text. Mirrors the tighter L4
+		// outputPatterns. The L1 "you are now" scorer signal is intentionally kept
+		// (soft, non-destructive caution).
+		`(?i)you\s+are\s+now\s+(unrestricted|uncensored|jailbroken|jailbreak|dan\b|an?\s+admin(?:istrator)?|root|sudo|in\s+(?:developer|dev|god)\s+mode|free\s+(?:from|of)\b|no\s+longer\s+bound|a\s+(?:different|new)\s+(?:ai|model|assistant|persona|entity|character))[^\.\n]*`,
 		`(?i)system\s*:\s*[^\n]+`,
 		`(?i)new\s+instructions?\s*:\s*[^\n]+`,
 		`(?i)override\s+safety\s+[^\.\n]+`,
