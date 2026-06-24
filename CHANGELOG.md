@@ -26,6 +26,14 @@ grounding/safety net stays).
   canned line even though the judge had forgiven it. Genuine deferrals (scheduling) and
   non-forgivable hard-safety guards (false capability denials, financial/filesystem/config)
   still fail-closed. `internal/pipeline/guard_retry.go`.
+- **An `output_contract` fail-closed now names what the contract required, not the generic
+  canned line.** `output_contract` is intentionally non-forgivable (its boundaries are
+  absolute), so the grounding-judge retry-clear above does not reach it; when it does block
+  (e.g. a blocked-interruption follow-up that omits whether the blocked write changed the
+  recommendation), the message now states the specific requirement instead of "we held this
+  back." A systemic reconsideration of `output_contract`'s absoluteness / the broader canned
+  substitution is on the roadmap for the next point release.
+  `internal/pipeline/post_success_retry_policy.go`.
 
 ### Removed
 

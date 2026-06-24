@@ -65,6 +65,21 @@
         "workstreamId": "guard-cull",
         "dependsOn": [],
         "evidence": ["cmd/admin/mechanic_render.go"]
+      },
+      {
+        "id": "output-contract-failclosed-message",
+        "title": "output_contract fail-closed names the contract requirement, not the canned line",
+        "kind": "bug-fix",
+        "status": "complete",
+        "summary": "The soak surfaced a SECOND canned-response source distinct from task_deferral: output_contract is intentionally non-forgivable (its boundaries are absolute per grounding_judge.go), so the grounding-judge retry-clear cannot reach it. RCA continuity_after_blocked (a low-frequency flip, 6/6 PASS in reproduction): when output_contract legitimately blocks because the follow-up genuinely omits whether the blocked write changed the recommendation, the fail-closed MESSAGE was the generic contractBlockedHeldBackOutcome() line. It now names the specific requirement. Message only; the contract still holds and the case still fails when the model omits the required element (correctly). The systemic question (output_contract absoluteness / broader canned-substitution elimination) is roadmapped, not done here.",
+        "owner": "maintainer",
+        "priority": "medium",
+        "workstreamId": "guard-cull",
+        "dependsOn": [],
+        "evidence": [
+          "internal/pipeline/post_success_retry_policy.go (guardExhaustionOutputContractMessage)",
+          "internal/pipeline/post_success_retry_policy_output_contract_test.go"
+        ]
       }
     ],
     "stretch": [],
@@ -72,15 +87,18 @@
     "deferred": [
       {
         "id": "guards-off-cull-experiment",
-        "title": "Empirical guards-off cull: measure which reactive guards are net-harmful, then delete them",
+        "title": "Empirical guards-off cull + systemic canned-substitution elimination",
         "kind": "feature",
         "status": "planned",
-        "summary": "Operator conclusion: the reactive guards have been doing more harm than good (repressing correct cognition). Next patch: run the over-constrainers-off soak experiment (GuardSetGroundingOnly drops the reactive guards keeping the 12 grounding ones; GuardSetNone is the raw model ceiling), gate-on-resolution every failure that APPEARS, and DELETE every guard whose failures VANISH (proven needless). The grounding/safety net (financial/filesystem/config/prompt-leak/action-verification/weak-model-floor + answer-fidelity) stays. Queued right after v1.3.4 ships.",
+        "summary": "Operator conclusion: the reactive guards have been doing more harm than good (repressing correct cognition). Roadmapped for the next point release as roadmap item guard-cull-and-canned-substitution-systemic: (1) run the over-constrainers-off soak experiment (GuardSetGroundingOnly drops the reactive guards keeping the 12 grounding ones; GuardSetNone is the raw model ceiling), gate-on-resolution every failure that APPEARS, and DELETE every reactive guard whose failures VANISH (proven needless, e.g. task_deferral / output_contract over-constraint); (2) decide whether output_contract's intentionally-absolute boundaries are themselves net-harmful, or whether the canned substitution should never overwrite a substantive answer regardless of guard. The grounding/safety net (financial/filesystem/config/prompt-leak/action-verification/weak-model-floor + answer-fidelity) stays. Surfaced concretely by v1.3.4's two canned-response sources (task_deferral fixed; output_contract message-fixed).",
         "owner": "maintainer",
         "priority": "high",
         "workstreamId": "guard-cull",
         "dependsOn": [],
-        "evidence": ["~/claude-coord/guard-disable-scope.md (GuardSetGroundingOnly / GuardSetNone scope)"]
+        "evidence": [
+          "docs/architext/data/roadmap.json#guard-cull-and-canned-substitution-systemic",
+          "~/claude-coord/guard-disable-scope.md (GuardSetGroundingOnly / GuardSetNone scope)"
+        ]
       }
     ],
     "outOfScope": []
@@ -98,7 +116,8 @@
         "canned-nonanswer-no-overwrite-forgiven",
         "eliminate-named-topic-continuity",
         "soak-instrumentation-and-de-exact-match",
-        "mechanic-banner-version"
+        "mechanic-banner-version",
+        "output-contract-failclosed-message"
       ],
       "evidence": []
     }
