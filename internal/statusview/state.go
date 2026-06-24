@@ -18,6 +18,7 @@ import (
 type Snapshot struct {
 	AgentName       string
 	AgentStatus     string
+	Version         string
 	Model           string
 	Uptime          string
 	SessionsActive  int
@@ -57,6 +58,7 @@ func BuildSnapshot(ctx context.Context, store *db.Store, cfg *core.Config) (Snap
 	snap := Snapshot{
 		AgentName:   "unknown",
 		AgentStatus: "unknown",
+		Version:     buildversion.Version,
 		Model:       "auto",
 		Uptime:      "unknown",
 		WalletToken: walletstate.DefaultCurrency,

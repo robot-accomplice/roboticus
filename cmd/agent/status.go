@@ -21,6 +21,9 @@ var statusCmd = &cobra.Command{
 		}
 
 		printAgentField("Agent", fmt.Sprintf("%s (%s)", snapshot.AgentName, snapshot.AgentStatus))
+		if snapshot.Version != "" {
+			printAgentField("Version", snapshot.Version)
+		}
 		if snapshot.Model != "" {
 			printAgentField("Model", snapshot.Model)
 		}
