@@ -265,6 +265,17 @@ func retryWithGuardsDetailed(
 			if judgeForgive(guardResult, guardCtx) {
 				run.RetrySuppressed = true
 				run.RetrySuppressReason = "grounding judge: response is honest grounded content"
+				// The judge forgave this response as honest grounded content, so the
+				// turn is ACCEPTED. Clear the retry request on the final result so the
+				// downstream exhaustion handlers (post-success AND verifier paths) do
+				// not fail-closed and overwrite the real answer with the canned
+				// non-answer. RCA introspection_discovery: a forgivable guard
+				// (task_deferral) exhausted and substituted "We held this back…" even
+				// though the judge had forgiven the real subagent summary. Violations
+				// are preserved for diagnostics; only the retry signal is cleared.
+				forgiven := guardResult
+				forgiven.RetryRequested = false
+				run.FinalGuardResult = forgiven
 				return run, nil
 			}
 		}
