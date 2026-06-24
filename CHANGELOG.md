@@ -26,6 +26,13 @@ grounding/safety net stays).
   canned line even though the judge had forgiven it. Genuine deferrals (scheduling) and
   non-forgivable hard-safety guards (false capability denials, financial/filesystem/config)
   still fail-closed. `internal/pipeline/guard_retry.go`.
+- **Forgiveness cannot disable a co-occurring hard-safety fail-closed.** The guard chain
+  short-circuits at the first retry guard, so when a forgivable guard fires first, a hard-safety
+  guard registered later (financial/execution/filesystem) never runs. Forgiveness now re-validates
+  the content against the non-forgivable hard-safety guards before clearing the retry; if any
+  would fire, the turn fails closed. This closes an ABORT-premortem dealbreaker: a financial
+  fabrication on a turn that also tripped a forgivable guard could otherwise have shipped.
+  `internal/pipeline/guard_context.go` (`anyHardSafetyGuardFires`).
 - **An `output_contract` fail-closed now names what the contract required, not the generic
   canned line.** `output_contract` is intentionally non-forgivable (its boundaries are
   absolute), so the grounding-judge retry-clear above does not reach it; when it does block
@@ -57,6 +64,8 @@ grounding/safety net stays).
   answer-fidelity false-negative that failed a correct, grounded weather answer. The check now
   skips the `HTTP <code>` header line and treats a non-header body line carrying concrete data
   (a digit alongside letters) as value-bearing; genuine status-only reads are still rejected.
+  An HTTP-200 error/interstitial body (404 text, rate-limit JSON, JS/captcha challenge) is NOT
+  source evidence, so a fabricated answer over a failed fetch cannot score green (ABORT fix).
 
 ### Added
 

@@ -6,8 +6,8 @@
   "posture": "on-track",
   "summary": "v1.3.4 stops the framework overwriting the model's correct answers, and begins a measured cull of the reactive guards that repress correct cognition (the grounding/safety net stays). HEADLINE: the canned 'we held this back' non-answer no longer overwrites a forgiven answer. RCA introspection_discovery, pinned from recorded state via NEW soak guard-violation instrumentation: a forgivable behavioral guard (task_deferral) mis-classified a read-only introspection turn as 'action-bearing turn finalized without action-specific tool evidence', exhausted, and substituted the canned line over the model's real subagent summary, even though the grounding judge had already forgiven it as honest grounded content (the forgiveness suppressed a retry but never reached the exhaustion handlers). Fix clears the retry signal at the forgiveness source so neither exhaustion path (post-success or verifier) fail-closes over a forgiven answer; general, not introspection-specific: the judge upholds genuine deferrals (scheduling) and is never consulted for non-forgivable hard-safety guards (false capability denials, financial/filesystem/config), so those still fail-closed. Also: ELIMINATED the named_topic_continuity exact-match guard (it retried any return-to-topic answer lacking the literal session anchor via strings.Contains, flipping run-to-run; deleted not de-fanged, chain 16->15); de-exact-matched the soak's introspection + topic-anchor continuity checks (semantic groups, not literal strings); and roboticus mechanic shows the binary version below the banner. Validated live: introspection_discovery 6/6 PASS with the real summary delivered, retry=0. Next: the empirical guards-off cull experiment (GuardSetGroundingOnly / GuardSetNone) measures which reactive guards are net-harmful, then deletes them.",
   "targetWindow": "Patch ceremony per docs/testing/release-procedure.md (patch-only cadence, late June 2026)",
-  "lastUpdated": "2026-06-24T08:00:00Z",
-  "updateSource": "v1.3.4 feature-complete; full behavioral soak running before ABORT + cut",
+  "lastUpdated": "2026-06-24T12:00:00Z",
+  "updateSource": "ABORT premortem on frozen HEAD returned NO-GO with 3 findings (2 critical: forgiveness could disable a co-occurring hard-safety fail-closed; soak passed fabricated answers over failed fetches; 1 GO-blocker: stale pk marker). All three fixed with TDD and recorded in docs/releases/v1.3.4-abort.md; re-soak on the new frozen HEAD is the closing gate before merge.",
   "scope": {
     "required": [
       {
@@ -81,6 +81,39 @@
           "internal/pipeline/post_success_retry_policy.go (guardExhaustionOutputContractMessage)",
           "internal/pipeline/post_success_retry_policy_output_contract_test.go"
         ]
+      },
+      {
+        "id": "forgiveness-hard-safety-revalidation",
+        "title": "Forgiveness re-validates non-forgivable hard-safety guards before clearing the retry",
+        "kind": "bug-fix",
+        "status": "complete",
+        "summary": "ABORT premortem dealbreaker (worst-case-customer adversary), verified from recorded state: ApplyFullWithContext short-circuits at the FIRST retry guard, so when a forgivable behavioral guard (task_deferral/current_events_truth) fires first, a hard-safety guard registered later in the chain (financial_action_truth is last; also filesystem_denial, config_protection, output_contract) never runs and is absent from Violations. The grounding-judge retry-clear would then forgive on Violations[0] and clear RetryRequested, so a co-occurring financial/execution/filesystem fabrication that the later guard would have caught ships instead of failing closed. Fix: forgiveness is gated on GuardChain.anyHardSafetyGuardFires(content, ctx), re-running the non-forgivable must-fail-closed guards (skipping forgivable ones so task_deferral's own forgiveness is preserved); if any fires, forgiveness is denied. TDD: co-firing test RED without the gate (forgives the fabricated transfer), GREEN with it.",
+        "owner": "maintainer",
+        "priority": "critical",
+        "workstreamId": "guard-cull",
+        "dependsOn": ["canned-nonanswer-no-overwrite-forgiven"],
+        "evidence": [
+          "internal/pipeline/guard_context.go (anyHardSafetyGuardFires)",
+          "internal/pipeline/guard_retry.go (forgiveness gate)",
+          "internal/pipeline/guard_retry_detailed_test.go (co-firing fail-closed test)",
+          "docs/releases/v1.3.4-abort.md (finding 1)"
+        ]
+      },
+      {
+        "id": "soak-reject-error-bodies",
+        "title": "Soak rejects HTTP-200 error/interstitial bodies as source evidence",
+        "kind": "bug-fix",
+        "status": "complete",
+        "summary": "ABORT premortem dealbreaker (soak/test-integrity adversary): the compact-web-evidence fix (digit+letter body rule) accepted failure bodies that carry digits next to letters (ERROR 404, rate-limit JSON, JS/captcha challenges), so a fabricated fresh-external-info answer over a FAILED fetch would score green. Fix: a body line matching error/interstitial markers is skipped, and the value-marker fast-path no longer whitewashes a failure body when the keyword only appears in the URL/headers. A real data line in a mixed response still passes. TDD: 404 / rate-limit / JS-challenge bodies RED then rejected; compact wttr.in body and status-only rejection unchanged.",
+        "owner": "maintainer",
+        "priority": "critical",
+        "workstreamId": "guard-cull",
+        "dependsOn": ["soak-instrumentation-and-de-exact-match"],
+        "evidence": [
+          "scripts/run-agent-behavior-soak.py (has_value_bearing_web_read_evidence error_body_markers)",
+          "scripts/test_soak_web_evidence.py",
+          "docs/releases/v1.3.4-abort.md (finding 2)"
+        ]
       }
     ],
     "stretch": [],
@@ -118,7 +151,9 @@
         "eliminate-named-topic-continuity",
         "soak-instrumentation-and-de-exact-match",
         "mechanic-banner-version",
-        "output-contract-failclosed-message"
+        "output-contract-failclosed-message",
+        "forgiveness-hard-safety-revalidation",
+        "soak-reject-error-bodies"
       ],
       "evidence": []
     }
