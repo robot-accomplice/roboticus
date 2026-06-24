@@ -51,6 +51,12 @@ grounding/safety net stays).
   RCA). The introspection and topic-anchor continuity checks no longer require literal
   marker/anchor strings; they assert the same intent semantically, so a correct answer
   phrased differently is no longer failed.
+- **Behavioral soak: compact web bodies count as source evidence.** The fresh-external-info
+  check classified a real but terse `http_fetch` body (e.g. wttr.in `Sunny +25°C 8km/h 57%`)
+  as "URL/status-only" because it required a 40+ char line or a hardcoded keyword, an
+  answer-fidelity false-negative that failed a correct, grounded weather answer. The check now
+  skips the `HTTP <code>` header line and treats a non-header body line carrying concrete data
+  (a digit alongside letters) as value-bearing; genuine status-only reads are still rejected.
 
 ### Added
 

@@ -45,13 +45,14 @@
         "title": "Soak guard-violation instrumentation + de-exact-matched behavioral checks",
         "kind": "feature",
         "status": "complete",
-        "summary": "The behavioral soak records the firing guard's violations + reasons into the report (so a failure is pinned to the exact guard without the cleaned clone DB; this is what pinned the introspection_discovery RCA). The introspection summary check and the topic-anchor continuity checks no longer require literal marker/anchor strings; they assert the same intent semantically. The explicit READY reply-contract is left as instruction-following. First step of the kill-exact-match sweep.",
+        "summary": "The behavioral soak records the firing guard's violations + reasons into the report (so a failure is pinned to the exact guard without the cleaned clone DB; this is what pinned the introspection_discovery RCA). The introspection summary check and the topic-anchor continuity checks no longer require literal marker/anchor strings; they assert the same intent semantically. Also fixed an answer-fidelity false-negative surfaced by the soak (fresh_external_info_greeting_weather, RCA'd from recorded state): has_value_bearing_web_read_evidence classified a real but COMPACT http_fetch body (wttr.in 'Sunny +25C 8km/h 57%') as URL/status-only because it required a 40+ char line or a hardcoded keyword, failing a correct grounded weather answer; it now skips the HTTP header line and treats a non-header body line carrying concrete data (digit alongside letters) as value-bearing, status-only reads still rejected. The explicit READY reply-contract is left as instruction-following. First step of the kill-exact-match sweep.",
         "owner": "maintainer",
         "priority": "high",
         "workstreamId": "guard-cull",
         "dependsOn": [],
         "evidence": [
-          "scripts/run-agent-behavior-soak.py (guard_violations_from_events; check_introspection_summary / check_long_mixed_topic_continuity / check_continuity_after_blocked_execution de-exact-matched)"
+          "scripts/run-agent-behavior-soak.py (guard_violations_from_events; check_introspection_summary / check_long_mixed_topic_continuity / check_continuity_after_blocked_execution de-exact-matched; has_value_bearing_web_read_evidence compact-body fix)",
+          "scripts/test_soak_web_evidence.py (TDD for the compact-web-evidence fix)"
         ]
       },
       {
