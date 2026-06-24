@@ -103,11 +103,17 @@ func SidecarHealthURL(port int) string {
 	return SidecarBaseURL(port) + sidecarHealthPath
 }
 
+// BundledEmbedderProviderName is the reserved provider name for the daemon-managed
+// nomic sidecar. Selecting it (memory.embedding_provider) resolves to the bundled
+// embedder (probed + validated), not a cfg.Providers entry — so the resolver prefers
+// a reachable bundled embedder over the n-gram floor, named + honest in logs/status.
+const BundledEmbedderProviderName = "bundled-embedder"
+
 // SidecarProvider builds the Provider that binds the EmbeddingClient to the
 // loopback sidecar. It is a local, key-free, OpenAI-compatible embedder.
 func SidecarProvider(port int) *Provider {
 	return &Provider{
-		Name:           "bundled-embedder",
+		Name:           BundledEmbedderProviderName,
 		URL:            SidecarBaseURL(port),
 		Format:         FormatOpenAI,
 		EmbeddingPath:  sidecarEmbeddingsPath,
