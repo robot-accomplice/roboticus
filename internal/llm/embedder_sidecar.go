@@ -3,12 +3,37 @@ package llm
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 
 	"roboticus/internal/core"
 )
+
+// EnvEmbedderPort / EnvChatSidecarPort override the bundled sidecar loopback ports
+// (defaults 11435 / 11436). A co-located test/soak instance sets these so its bundled
+// sidecars do not collide with a production instance's (which keep the defaults).
+// Production never sets them. See SidecarPortFromEnv.
+const (
+	EnvEmbedderPort    = "ROBOTICUS_EMBEDDER_PORT"
+	EnvChatSidecarPort = "ROBOTICUS_CHAT_SIDECAR_PORT"
+)
+
+// SidecarPortFromEnv returns the port named by env, or defaultPort when it is unset,
+// empty, or not a valid TCP port. Lets a co-located soak/test daemon run its bundled
+// sidecars off the default ports so they cannot collide with a production daemon's
+// sidecars (the recurring "prod embedder fell back to ollama/n-gram while a soak held
+// :11435" failure).
+func SidecarPortFromEnv(env string, defaultPort int) int {
+	if v := strings.TrimSpace(os.Getenv(env)); v != "" {
+		if p, err := strconv.Atoi(v); err == nil && p > 0 && p < 65536 {
+			return p
+		}
+	}
+	return defaultPort
+}
 
 // The bundled embedder sidecar is a roboticus-managed llama-server process
 // serving the pinned nomic GGUF over a loopback OpenAI-compatible API. It is a

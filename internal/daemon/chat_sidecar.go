@@ -132,7 +132,7 @@ func (d *Daemon) runChatSidecar(ctx context.Context, binPath string, spec llm.GG
 		return
 	}
 
-	port := llm.DefaultChatSidecarPort
+	port := llm.SidecarPortFromEnv(llm.EnvChatSidecarPort, llm.DefaultChatSidecarPort)
 	sup := proc.NewSupervisor(
 		proc.Options{
 			Command:     binPath,

@@ -60,7 +60,7 @@ func (d *Daemon) runEmbedderSidecar(ctx context.Context, binPath string) {
 		return
 	}
 
-	port := llm.DefaultSidecarPort
+	port := llm.SidecarPortFromEnv(llm.EnvEmbedderPort, llm.DefaultSidecarPort)
 	sup := proc.NewSupervisor(
 		proc.Options{
 			Command:     binPath,

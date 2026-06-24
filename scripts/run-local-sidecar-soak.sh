@@ -31,6 +31,14 @@ set -uo pipefail
 SUSTAINED="${SOAK_LOCAL_SUSTAINED:-6}"   # sequential turns on one session (consistency over volume)
 BURST="${SOAK_LOCAL_BURST:-3}"           # turns fired concurrently, each on its OWN session (parallel pressure)
 PORT="${SOAK_LOCAL_PORT:-18796}"
+# Isolate the soak's bundled sidecars from a co-located PRODUCTION instance: derive
+# unique embedder/chat ports from the soak server port so they never collide with prod's
+# default :11435/:11436 (which would block prod's bundled embedder). Exported so the
+# launched daemon's sidecars bind these instead of the defaults.
+EMBED_PORT=$((PORT + 1000))
+CHAT_PORT=$((PORT + 1001))
+export ROBOTICUS_EMBEDDER_PORT="$EMBED_PORT"
+export ROBOTICUS_CHAT_SIDECAR_PORT="$CHAT_PORT"
 SOURCE="${SOAK_LOCAL_SOURCE:-$HOME/.roboticus-dev}"   # supplies embedder binary + nomic gguf
 INST_ROOT="${SOAK_LOCAL_INSTANCE:-/tmp/roboticus-local-sidecar-soak}"
 INST="$INST_ROOT/.roboticus"
@@ -67,13 +75,12 @@ else
   echo "  - Ollama is down ✓"
 fi
 
-# Do NOT blind-kill the default sidecar ports: a running roboticus instance
-# (prod/dev) binds 11435/11436 for its own bundled sidecars, and killing it would
-# disrupt the operator's live agent. Fail loud and let the operator quiesce. The
-# soak's own server port is only freed if the holder is this soak's leftover binary.
-for p in 11435 11436; do
+# Guard the soak's ISOLATED sidecar ports (not the prod defaults 11435/11436, which prod
+# legitimately holds). Do NOT blind-kill: fail loud if something already holds the soak's
+# derived ports and let the operator quiesce, rather than killing an unknown process.
+for p in "$EMBED_PORT" "$CHAT_PORT"; do
   pid="$(lsof -nP -iTCP:"$p" -sTCP:LISTEN 2>/dev/null | awk 'NR>1{print $2}' | head -1)"
-  [ -n "${pid:-}" ] && fail "port $p (a default bundled-sidecar port) is held by pid $pid — another roboticus instance is likely running. Stop it and re-run; this soak will not kill an unknown process."
+  [ -n "${pid:-}" ] && fail "soak sidecar port $p is held by pid $pid — a prior soak leftover. Stop it and re-run; this soak will not kill an unknown process."
 done
 pid="$(lsof -nP -iTCP:"$PORT" -sTCP:LISTEN 2>/dev/null | awk 'NR>1{print $2}' | head -1)"
 if [ -n "${pid:-}" ]; then
