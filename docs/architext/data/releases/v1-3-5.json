@@ -2,12 +2,12 @@
   "id": "v1-3-5",
   "version": "1.3.5",
   "name": "v1.3.5",
-  "status": "in-progress",
-  "posture": "on-track",
+  "status": "completed",
+  "posture": "shipped",
   "summary": "Fast patch with two answer-fidelity / tool-access fixes found by recorded-state RCA on the live production agent (via the rolling-triage session). HEADLINE: tool-envelope starvation. The per-turn tool classifier routes subagent/action turns to narrow focused envelopes that withhold the action tools (write_file/edit_file/orchestrate-subagents) — a focused_delegation envelope even shipped ZERO orchestration tools while its reason claimed to retain them; the model, reaching for a real registered tool, was hard-blocked for the whole turn and truthfully reported it couldn't proceed (the framework's own grounding judge TWICE certified the model truthful + the surface starved). Root: the widen valve fired only for light-budget envelopes and Expanded() no-op'd otherwise, so a narrow focused envelope could never recover a withheld tool. Fix: any narrow per-turn surface widens when the model signals it reached for a withheld real tool — Expanded() drops the focused profile + cap so the full ranked surface (incl. the blocked tool) is admitted on the retry; the model's correct cognition overrides the classifier's surface guess. Also: the L2 injection sanitizer no longer corrupts legitimate operator input (the bare 'you are now' stem ate a benign clause; now gated on an actual persona-swap target). Both unit-tested (TDD), full internal/pipeline + internal/agent green. Shipped fast at operator direction; scheduler-evidence overwrite + the deeper memory-nudging/observability/guard-cull work follow in v1.3.6.",
   "targetWindow": "Patch ceremony per docs/testing/release-procedure.md (patch-only cadence; operator: tool-starvation fix out ASAP)",
   "lastUpdated": "2026-06-24T18:00:00Z",
-  "updateSource": "v1.3.5 cut fast at operator direction (tool-envelope starvation must ship ASAP); full soak + ABORT gate running on the develop release candidate.",
+  "updateSource": "SHIPPED 2026-06-24: published via CI (23 assets, no manual intervention). Re-gate soak GREEN 9/9 on the ABORT-fixed candidate; ABORT premortem NO-GO->2 findings fixed with TDD->GO. Tag v1.3.5 at main 54c3226a.",
   "scope": {
     "required": [
       {
@@ -47,10 +47,10 @@
     "deferred": [
       {
         "id": "v1-3-6-followups",
-        "title": "v1.3.6 fast-follow: scheduler-evidence overwrite, memory-nudging churn + observability, proactive envelope shaping, guards-off cull",
+        "title": "v1.3.6 cluster (held from ASAP v1.3.5): agency-loop correctness+cost, embedder default, UI removal, answer-fidelity, infra",
         "kind": "feature",
         "status": "planned",
-        "summary": "Held out of the ASAP v1.3.5 cut so the tool-starvation fix ships now. Queued: (1) scheduler-evidence projection OVERWRITES the model's correct answer (augment-not-replace fix, post_success_retry_policy_scheduler.go); (2) memory-nudging is degenerate on prod — auto-executes a paid memory-diagnose every ~60s on stale unresolved_question junk, burning DeepSeek + surfacing no useful nudges (fix the junk-class filtering + mark agency turns Autonomous; persist relevance scores + add a pollable observability surface); (3) proactive envelope shaping (scheduling-gate subagent guard, per-profile artifact-write pairing, session surface stickiness) so the widen is a backstop not the primary path; (4) the empirical guards-off cull (the envelope fix is the shaping element that makes the tool-execution-retry guards removable).",
+        "summary": "Held out of the ASAP v1.3.5 cut. HEADLINE = AGENCY LOOP (net-negative on prod: fires every ~60s, all memory-diagnose, zero output, burning DeepSeek to $1.97). 'A treadmill by construction' — three compounding failures: (1) GARBAGE harvester: post_turn_executive.go:164 recordUnresolvedQuestions records trivial acknowledgements ('unresolved: sure', timestamp stubs) as permanent candidates (tighten subgoal extraction / verificationGoalCovered — brittle exact-match family); (2) diagnose turns lack the memory-read tool on surface (falls out of the v1.3.5 envelope fix); (3) policy dead-end: observe/summarize/diagnose are all read-only, no close-the-loop/ask path + diagnose output never surfaced to the operator. MINIMUM cut = A+B1: the LOCALIZED prefer-local control (agency-scoped AgencyConfig.prefer_local_model applied ONLY to agency-delegated turns, NOT the global flag; override the bundled-local capability-evidence skip; cloud fallback) + the harvester fix, so it stops both the paid burn AND the junk. THEN B2/B3/B4 make it functional (memory-read tool; surface-to-operator/resolving action class; bind a real cron to reminder/recurring subagents reliably — health_reminder safety gap: created subagent with no trigger presented as a live safety net). OTHER v1.3.6: scheduler-evidence projection OVERWRITES the model's correct answer (augment-not-replace, post_success_retry_policy_scheduler.go); EMBEDDER as hard default (SelectEmbeddingProvider picks configured-but-unreachable ollama with no reachability check + falls straight to n-gram instead of the bundled sidecar — prefer reachable bundled, never silently degrade); UI provider/model removal that ACTUALLY removes (dashboard_spa.html:13560 'Remove' only merge-patches + sets disabled_bundled_providers, leaves explicit providers.toml config + model policies — wire it to a real config-unset-style remove); proactive envelope shaping (scheduling-gate subagent guard, per-profile artifact-write pairing, session surface stickiness); empirical guards-off cull (envelope fix is the shaping element); false-confession-under-pressure defense; 1MB inbox output-scan truncation; SOAK-PORT ISOLATION (release soaks share prod's :11435/:11436 sidecar ports and block prod's bundled embedder — give clones isolated ports).",
         "owner": "maintainer",
         "priority": "high",
         "workstreamId": "answer-fidelity-tool-access",
@@ -84,5 +84,5 @@
   "milestones": [],
   "dependencies": [],
   "evidence": [],
-  "releasedAt": null
+  "releasedAt": "2026-06-24T19:19:41Z"
 }
