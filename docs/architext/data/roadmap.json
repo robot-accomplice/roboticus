@@ -1,6 +1,21 @@
 {
   "items": [
     {
+      "id": "guard-cull-and-canned-substitution-systemic",
+      "title": "Empirical guards-off cull + systemic canned-substitution elimination",
+      "summary": "Operator conclusion: the reactive guards have been net-harmful, repressing correct cognition. v1.3.4 fixed two concrete cases (the grounding-judge retry-clear so a forgiven answer is delivered instead of the canned 'we held this back' non-answer, and eliminating the named_topic_continuity exact-match guard) and made the output_contract fail-closed MESSAGE specific instead of the canned line. The SYSTEMIC question is roadmapped here for the next point release: (1) run the over-constrainers-off soak experiment (GuardSetGroundingOnly drops the reactive guards keeping the 12 grounding ones; GuardSetNone is the raw model ceiling), gate-on-resolution every failure that APPEARS, and DELETE every reactive guard whose failures VANISH (proven needless, e.g. task_deferral / output_contract over-constraint); (2) decide whether output_contract's intentionally-absolute boundaries (grounding_judge.go: 'their boundaries are absolute') are themselves a net-harmful over-constraint, or whether the canned substitution should never overwrite a substantive answer regardless of guard. The grounding/safety net stays: financial_action_truth, filesystem_denial, config_protection, system_prompt_leak, action_verification, weak_model_floor, plus the answer-fidelity battery. Continues the kill-exact-match sweep (soak checks de-exact-matched in v1.3.4). Scope: ~/claude-coord/guard-disable-scope.md.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "high",
+      "section": "Guard cull",
+      "dateAdded": "2026-06-24T00:00:00.000Z",
+      "evidence": [
+        "internal/pipeline/guard_registry.go (GuardSetFull / GuardSetStream / GuardSetNone presets; the GroundingOnly preset to add)",
+        "internal/pipeline/grounding_judge.go (forgivableGuards; output_contract boundaries 'absolute')",
+        "internal/pipeline/post_success_retry_policy.go (contractBlockedHeldBackOutcome / guardExhaustionOutputContractMessage)"
+      ]
+    },
+    {
       "id": "yield-multi-protocol-chain-support",
       "title": "Implement additional yield protocols and chains (Compound, Ethereum, Polygon)",
       "summary": "The yield subsystem (internal/wallet/yield.go) implements ONLY Aave V3 on Base: the IPool supply/withdraw selectors and pool/USDC/aToken wiring are Aave-specific, and there is no chain abstraction. The config previously OFFERED yield.protocol {aave,compound} and yield.chain {base,ethereum,polygon} in the settings UI (configstate knownEnums) with no validator, so an operator could set compound/ethereum/polygon and get non-functional config that silently no-ops. As of the coherency-audit follow-up, knownEnums and the new core validator (core.ValidYieldProtocols/ValidYieldChains, validateYield) are narrowed to the implemented set {aave}/{base}, and unimplemented values are validate-rejected with a clear message (Rule 16: do not offer config that does nothing). This item tracks ACTUALLY implementing the additional protocols/chains: add the protocol adapter abstraction (Compound supply/withdraw calldata), a chain registry (RPC + token addresses for Ethereum/Polygon), and widen the single-source sets so the UI offers them once they function.",

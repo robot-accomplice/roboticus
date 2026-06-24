@@ -21,7 +21,7 @@ import (
 func TestBlockedOutcomeForGuardExhaustion_TotalOverFailClosedSet(t *testing.T) {
 	// Fail-closed violations that previously had NO specific blocker and so escaped
 	// to the generic canned line. financial_action_truth is the highest-stakes
-	// (RCA: agent fabricated trading results); output_contract / named_topic_continuity
+	// (RCA: agent fabricated trading results); output_contract
 	// / a non-artifact execution_truth claim are the other uncovered escape routes.
 	failClosedWithoutSpecificBlocker := []struct {
 		name      string
@@ -30,7 +30,6 @@ func TestBlockedOutcomeForGuardExhaustion_TotalOverFailClosedSet(t *testing.T) {
 	}{
 		{"financial_action_truth", "financial_action_truth", "claimed a completed trade without settlement evidence"},
 		{"output_contract", "output_contract", "final answer violated the strict output contract"},
-		{"named_topic_continuity", "named_topic_continuity", "answer drifted off the named topic"},
 		{"config_protection", "config_protection", "claimed a protected config change without proof"},
 	}
 	for _, tc := range failClosedWithoutSpecificBlocker {

@@ -124,16 +124,11 @@ func (p *Pipeline) buildGuardContext(session *Session) *GuardContext {
 
 	for i := 0; i < priorAssistantLimit; i++ {
 		if msgs[i].Role != "assistant" {
-			if msgs[i].Role == "user" {
-				ctx.NamedTopicAnchors = append(ctx.NamedTopicAnchors, namedTopicAnchorsFromMessage(msgs[i].Content)...)
-			}
 			continue
 		}
-		ctx.NamedTopicAnchors = append(ctx.NamedTopicAnchors, namedTopicAnchorsFromMessage(msgs[i].Content)...)
 		ctx.PriorAssistantMessages = append(ctx.PriorAssistantMessages, msgs[i].Content)
 		ctx.PreviousAssistant = msgs[i].Content
 	}
-	ctx.NamedTopicAnchors = dedupeStringsPreserveOrder(ctx.NamedTopicAnchors)
 
 	ctx.ToolResults = currentTurnToolResults(session)
 	for _, tr := range ctx.ToolResults {

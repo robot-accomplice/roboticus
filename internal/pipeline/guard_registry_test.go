@@ -8,7 +8,7 @@ func TestGuardRegistry_Chain(t *testing.T) {
 		preset    GuardSetPreset
 		wantCount int
 	}{
-		{"full set", GuardSetFull, 16},
+		{"full set", GuardSetFull, 15},
 		{"stream set", GuardSetStream, 3},
 		{"none set", GuardSetNone, 0},
 	}

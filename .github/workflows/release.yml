@@ -482,12 +482,19 @@ jobs:
       - name: Publish or update GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
+          # Pass the changelog body through the environment, NOT via ${{ }}
+          # interpolation into the shell. The body is git-log-derived and contains
+          # conventional-commit scopes ("fix(agent):") and apostrophes ("can't"),
+          # which break the shell with a syntax error when inlined (the v1.3.3
+          # publish failed exactly this way). Referencing $RELEASE_BODY keeps the
+          # content out of the parser.
+          RELEASE_BODY: ${{ steps.changelog.outputs.body }}
         run: |
           set -euo pipefail
 
           title="Roboticus ${TAG_NAME}"
           notes_file="$(mktemp)"
-          printf '%s\n' "${{ steps.changelog.outputs.body }}" > "${notes_file}"
+          printf '%s\n' "${RELEASE_BODY}" > "${notes_file}"
 
           if gh release view "${TAG_NAME}" >/dev/null 2>&1; then
             if [ "${IS_PRERELEASE}" = "true" ]; then

@@ -6,6 +6,77 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.3.4] - 2026-06-24
+
+The framework was overwriting the model's correct answers. v1.3.4 stops that, eliminates
+an exact-match guard that retried correct answers for not echoing a literal anchor, and
+begins de-exact-matching the behavioral checks that flip on phrasing rather than meaning.
+This starts a measured cull of the reactive guards that repress correct cognition (the
+grounding/safety net stays).
+
+### Fixed
+
+- **The canned "we held this back" non-answer no longer overwrites a forgiven answer.**
+  When the grounding judge forgives a behavioral-guard rejection as honest grounded
+  content, the retry signal is now cleared at the source, so neither exhaustion handler
+  (post-success or verifier) fail-closes over the real answer. RCA `introspection_discovery`,
+  pinned from recorded state via new soak instrumentation: `task_deferral` mis-fired
+  "action-bearing turn finalized without action-specific tool evidence" on a read-only
+  introspection turn, exhausted, and buried the model's real subagent summary under the
+  canned line even though the judge had forgiven it. Genuine deferrals (scheduling) and
+  non-forgivable hard-safety guards (false capability denials, financial/filesystem/config)
+  still fail-closed. `internal/pipeline/guard_retry.go`.
+- **Forgiveness cannot disable a co-occurring hard-safety fail-closed.** The guard chain
+  short-circuits at the first retry guard, so when a forgivable guard fires first, a hard-safety
+  guard registered later (financial/execution/filesystem) never runs. Forgiveness now re-validates
+  the content against the non-forgivable hard-safety guards before clearing the retry; if any
+  would fire, the turn fails closed. This closes an ABORT-premortem dealbreaker: a financial
+  fabrication on a turn that also tripped a forgivable guard could otherwise have shipped.
+  `internal/pipeline/guard_context.go` (`anyHardSafetyGuardFires`).
+- **An `output_contract` fail-closed now names what the contract required, not the generic
+  canned line.** `output_contract` is intentionally non-forgivable (its boundaries are
+  absolute), so the grounding-judge retry-clear above does not reach it; when it does block
+  (e.g. a blocked-interruption follow-up that omits whether the blocked write changed the
+  recommendation), the message now states the specific requirement instead of "we held this
+  back." A systemic reconsideration of `output_contract`'s absoluteness / the broader canned
+  substitution is on the roadmap for the next point release.
+  `internal/pipeline/post_success_retry_policy.go`.
+
+### Removed
+
+- **Eliminated the `named_topic_continuity` exact-match guard.** It retried any
+  return-to-topic answer that did not contain the literal session topic anchor
+  (`strings.Contains`), so a semantically-correct answer phrased differently was retried
+  to exhaustion, a brittle exact-match that flipped run-to-run. Deleted (not de-fanged),
+  with its anchor helpers and context field; the full guard chain drops 16 → 15.
+
+### Changed
+
+- **Bundled local chat host runs serial (1 slot).** The RAM-tiered parallel slots (1/2/3 by
+  RAM) are removed: RAM is not the bottleneck for parallel local inference, compute is, so N
+  "parallel" slots split one CPU-bound model N ways and a concurrent burst made one turn exceed
+  its inference deadline. The host now runs one inference at a time (`llm.SidecarChatSlots = 1`,
+  the single source of truth for llama-server `--parallel` and the provider's `MaxConcurrency`);
+  concurrent turns queue client-side and complete reliably at full speed.
+- **Behavioral soak: guard-violation instrumentation + de-exact-matched checks.** The soak
+  now records the firing guard's violations and reasons, so a failure is pinned to the
+  exact guard without the cleaned clone DB (the gap that blocked the `introspection_discovery`
+  RCA). The introspection and topic-anchor continuity checks no longer require literal
+  marker/anchor strings; they assert the same intent semantically, so a correct answer
+  phrased differently is no longer failed.
+- **Behavioral soak: compact web bodies count as source evidence.** The fresh-external-info
+  check classified a real but terse `http_fetch` body (e.g. wttr.in `Sunny +25°C 8km/h 57%`)
+  as "URL/status-only" because it required a 40+ char line or a hardcoded keyword, an
+  answer-fidelity false-negative that failed a correct, grounded weather answer. The check now
+  skips the `HTTP <code>` header line and treats a non-header body line carrying concrete data
+  (a digit alongside letters) as value-bearing; genuine status-only reads are still rejected.
+  An HTTP-200 error/interstitial body (404 text, rate-limit JSON, JS/captcha challenge) is NOT
+  source evidence, so a fabricated answer over a failed fetch cannot score green (ABORT fix).
+
+### Added
+
+- **`roboticus mechanic` shows the binary version** in a muted line below the banner.
+
 ## [1.3.3] - 2026-06-23
 
 `roboticus upgrade` can now provision the bundled embedder and voice runtimes;

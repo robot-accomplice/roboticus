@@ -9,7 +9,7 @@ import (
 )
 
 func TestGuardIsForgivable(t *testing.T) {
-	forgivable := []string{"task_deferral", "current_events_truth", "clarification_deflection", "declared_action", "named_topic_continuity"}
+	forgivable := []string{"task_deferral", "current_events_truth", "clarification_deflection", "declared_action"}
 	for _, n := range forgivable {
 		if !guardIsForgivable(n) {
 			t.Errorf("%q should be forgivable by the grounding judge", n)

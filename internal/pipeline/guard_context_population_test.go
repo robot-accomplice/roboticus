@@ -119,23 +119,6 @@ func TestBuildGuardContext_UsesEffectiveCorrectionPromptForProofObligations(t *t
 	}
 }
 
-func TestBuildGuardContext_PreservesNamedTopicAnchorsFromPriorTurns(t *testing.T) {
-	pipe := New(PipelineDeps{BGWorker: testutil.BGWorker(t, 1)})
-	sess := session.New("sess-topic-anchor", "agent-1", "TestBot")
-	sess.AddUserMessage("For this thread, call that narrowed concern continuity-under-interruption.")
-	sess.AddAssistantMessage("Continuity-under-interruption is the narrowed concern.", nil)
-	sess.AddUserMessage("Return to the original topic. What did we narrow the discussion down to?")
-	sess.AddAssistantMessage("We narrowed it to technical debt.", nil)
-
-	ctx := pipe.buildGuardContext(sess)
-	if ctx == nil {
-		t.Fatal("buildGuardContext returned nil")
-	}
-	if len(ctx.NamedTopicAnchors) != 1 || ctx.NamedTopicAnchors[0] != "continuity-under-interruption" {
-		t.Fatalf("NamedTopicAnchors = %v, want [continuity-under-interruption]", ctx.NamedTopicAnchors)
-	}
-}
-
 func TestBuildGuardContext_PreservesArtifactProofMetadata(t *testing.T) {
 	pipe := New(PipelineDeps{BGWorker: testutil.BGWorker(t, 1)})
 	sess := session.New("sess-3", "agent-1", "TestBot")

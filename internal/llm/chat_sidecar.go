@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"roboticus/internal/core"
-	"roboticus/internal/hostresources"
 )
 
 // The bundled CHAT sidecar extends the embedder sidecar from embeddings-only to
@@ -38,32 +37,15 @@ const (
 	sidecarChatCompletionsPath = "/v1/chat/completions"
 )
 
-// SidecarChatParallelSlots is the bundled chat host's parallel slot count, scaled to
-// the host's total RAM. It is the single source of truth for both llama-server's
-// --parallel slots (the daemon scales --ctx-size by it so each slot keeps the full
-// per-turn context) AND the chat provider's client-side MaxConcurrency cap, so the
-// two cannot drift. More slots give more concurrent local turns (sub-agent fan-out)
-// but each slot multiplies KV-cache memory, so the count scales with RAM and is
-// capped; concurrency beyond the slots queues client-side rather than failing.
-func SidecarChatParallelSlots() int {
-	return chatParallelSlotsForRAM(hostresources.Sample(context.Background()).MemoryTotalBytes)
-}
-
-// chatParallelSlotsForRAM maps total system RAM to the slot count. The floor is
-// always 1 (the memory-bounded single-user default), so a constrained machine — or
-// one where detection failed (0 bytes) — keeps a single slot and never pays the
-// multi-slot KV-cache cost. Tiers are deliberately conservative because each slot
-// multiplies KV memory and larger hosts may also run larger models.
-func chatParallelSlotsForRAM(totalRAMBytes uint64) int {
-	switch {
-	case totalRAMBytes >= 32*GiB:
-		return 3
-	case totalRAMBytes >= 8*GiB:
-		return 2
-	default:
-		return 1
-	}
-}
+// SidecarChatSlots is the bundled chat host's slot count: SERIAL (1). The host runs one
+// inference at a time; concurrent turns queue client-side onto the single slot rather than
+// contending for compute. Earlier builds scaled this by RAM, but RAM is not the bottleneck
+// for parallel LOCAL inference — compute is, so N "parallel" slots just split one CPU N ways
+// and one turn times out under burst (the v1.3.4 local-chat-host soak proved this). Serial is
+// the reliable default; the only real case for parallel slots — intra-turn parallel cognition
+// — is not built, and concurrent USER turns are rare for a personal agent. Single source of
+// truth for llama-server's --parallel and the chat provider's client-side MaxConcurrency.
+const SidecarChatSlots = 1
 
 // The bundled chat model and the hardware-aware suggestion catalog live in
 // chat_catalog.go. BundledChatGGUF (defined there) is the safe floor model that
@@ -141,7 +123,7 @@ func SidecarChatProvider(port int) *Provider {
 		// turn). Like Ollama-format local models, it rejects required tool choice so
 		// the framework degrades to auto rather than failing the turn.
 		Behavior:       ProviderBehavior{RejectRequiredToolChoice: true},
-		MaxConcurrency: SidecarChatParallelSlots(),
+		MaxConcurrency: SidecarChatSlots,
 	}
 }
 
