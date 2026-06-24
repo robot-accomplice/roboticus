@@ -103,8 +103,8 @@ func TestApplyFullWithContext_NilContext(t *testing.T) {
 
 func TestFullGuardChain_Length(t *testing.T) {
 	chain := FullGuardChain()
-	if len(chain.guards) != 16 {
-		t.Errorf("full chain has %d guards, want 16", len(chain.guards))
+	if len(chain.guards) != 15 {
+		t.Errorf("full chain has %d guards, want 15", len(chain.guards))
 	}
 }
 

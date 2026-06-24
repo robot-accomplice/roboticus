@@ -73,15 +73,14 @@ func TestChatLlamaServerArgs(t *testing.T) {
 	args := chatLlamaServerArgs("/models/chat.gguf", 11436)
 	joined := strings.Join(args, " ")
 	// Generation-appropriate flags + bounds (distinct from the embedder's tiny
-	// caps): a real context window, prompt-ingest batch, and SidecarChatParallelSlots
-	// parallel slots with --ctx-size scaled by the slot count so each slot keeps the
-	// full per-turn context window.
+	// caps): a real context window, prompt-ingest batch, and the single SERIAL slot
+	// (llm.SidecarChatSlots) with one full per-turn --ctx-size window.
 	for _, want := range []string{
 		"--model /models/chat.gguf",
-		"--ctx-size " + strconv.Itoa(chatCtxSize*llm.SidecarChatParallelSlots()),
+		"--ctx-size " + strconv.Itoa(chatCtxSize*llm.SidecarChatSlots),
 		"--batch-size " + strconv.Itoa(chatBatchSize),
 		"--ubatch-size " + strconv.Itoa(chatUbatchSize),
-		"--parallel " + strconv.Itoa(llm.SidecarChatParallelSlots()),
+		"--parallel " + strconv.Itoa(llm.SidecarChatSlots),
 		"--port 11436",
 	} {
 		if !strings.Contains(joined, want) {

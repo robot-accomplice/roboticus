@@ -1,0 +1,183 @@
+{
+  "id": "v1-3-4",
+  "version": "1.3.4",
+  "name": "v1.3.4",
+  "status": "in-progress",
+  "posture": "on-track",
+  "summary": "v1.3.4 stops the framework overwriting the model's correct answers, and begins a measured cull of the reactive guards that repress correct cognition (the grounding/safety net stays). HEADLINE: the canned 'we held this back' non-answer no longer overwrites a forgiven answer. RCA introspection_discovery, pinned from recorded state via NEW soak guard-violation instrumentation: a forgivable behavioral guard (task_deferral) mis-classified a read-only introspection turn as 'action-bearing turn finalized without action-specific tool evidence', exhausted, and substituted the canned line over the model's real subagent summary, even though the grounding judge had already forgiven it as honest grounded content (the forgiveness suppressed a retry but never reached the exhaustion handlers). Fix clears the retry signal at the forgiveness source so neither exhaustion path (post-success or verifier) fail-closes over a forgiven answer; general, not introspection-specific: the judge upholds genuine deferrals (scheduling) and is never consulted for non-forgivable hard-safety guards (false capability denials, financial/filesystem/config), so those still fail-closed. Also: ELIMINATED the named_topic_continuity exact-match guard (it retried any return-to-topic answer lacking the literal session anchor via strings.Contains, flipping run-to-run; deleted not de-fanged, chain 16->15); de-exact-matched the soak's introspection + topic-anchor continuity checks (semantic groups, not literal strings); and roboticus mechanic shows the binary version below the banner. Validated live: introspection_discovery 6/6 PASS with the real summary delivered, retry=0. Next: the empirical guards-off cull experiment (GuardSetGroundingOnly / GuardSetNone) measures which reactive guards are net-harmful, then deletes them.",
+  "targetWindow": "Patch ceremony per docs/testing/release-procedure.md (patch-only cadence, late June 2026)",
+  "lastUpdated": "2026-06-24T12:00:00Z",
+  "updateSource": "ABORT premortem on frozen HEAD returned NO-GO with 3 findings (2 critical: forgiveness could disable a co-occurring hard-safety fail-closed; soak passed fabricated answers over failed fetches; 1 GO-blocker: stale pk marker). All three fixed with TDD and recorded in docs/releases/v1.3.4-abort.md; re-soak on the new frozen HEAD is the closing gate before merge.",
+  "scope": {
+    "required": [
+      {
+        "id": "canned-nonanswer-no-overwrite-forgiven",
+        "title": "Grounding-judge forgiveness clears the retry signal so the canned non-answer can't overwrite a forgiven answer",
+        "kind": "bug-fix",
+        "status": "complete",
+        "summary": "When the grounding judge forgives a behavioral-guard rejection as honest grounded content, the retry signal is cleared at the source (run.FinalGuardResult.RetryRequested=false), so neither exhaustion handler (post-success or verifier) substitutes contractBlockedHeldBackOutcome() over the real answer. RCA introspection_discovery: task_deferral mis-fired on a read-only introspection turn and the canned line buried the model's real summary despite the judge's forgiveness. Genuine deferrals and non-forgivable hard-safety guards still fail-closed. Validated live 6/6 PASS.",
+        "owner": "maintainer",
+        "priority": "critical",
+        "workstreamId": "guard-cull",
+        "dependsOn": [],
+        "evidence": [
+          "internal/pipeline/guard_retry.go (forgiveness clears RetryRequested)",
+          "internal/pipeline/post_success_retry_policy.go (blockedOutcomeForGuardExhaustion / contractBlockedHeldBackOutcome)"
+        ]
+      },
+      {
+        "id": "eliminate-named-topic-continuity",
+        "title": "Eliminate the named_topic_continuity exact-match guard",
+        "kind": "feature",
+        "status": "complete",
+        "summary": "The guard retried any return-to-topic answer lacking the LITERAL session topic anchor (strings.Contains), so a correctly-phrased answer was retried to exhaustion (the flip behind long_mixed_topic_continuity). Deleted (not de-fanged) along with its anchor helpers and the NamedTopicAnchors context field + population; the full guard chain drops 16 -> 15. Shared helpers preserved.",
+        "owner": "maintainer",
+        "priority": "high",
+        "workstreamId": "guard-cull",
+        "dependsOn": [],
+        "evidence": [
+          "internal/pipeline/guards_behavioral.go (guard + exclusive helpers removed)",
+          "internal/pipeline/guard_registry.go (Register + GuardSetFull chain entry removed)"
+        ]
+      },
+      {
+        "id": "soak-instrumentation-and-de-exact-match",
+        "title": "Soak guard-violation instrumentation + de-exact-matched behavioral checks",
+        "kind": "feature",
+        "status": "complete",
+        "summary": "The behavioral soak records the firing guard's violations + reasons into the report (so a failure is pinned to the exact guard without the cleaned clone DB; this is what pinned the introspection_discovery RCA). The introspection summary check and the topic-anchor continuity checks no longer require literal marker/anchor strings; they assert the same intent semantically. Also fixed an answer-fidelity false-negative surfaced by the soak (fresh_external_info_greeting_weather, RCA'd from recorded state): has_value_bearing_web_read_evidence classified a real but COMPACT http_fetch body (wttr.in 'Sunny +25C 8km/h 57%') as URL/status-only because it required a 40+ char line or a hardcoded keyword, failing a correct grounded weather answer; it now skips the HTTP header line and treats a non-header body line carrying concrete data (digit alongside letters) as value-bearing, status-only reads still rejected. The explicit READY reply-contract is left as instruction-following. First step of the kill-exact-match sweep.",
+        "owner": "maintainer",
+        "priority": "high",
+        "workstreamId": "guard-cull",
+        "dependsOn": [],
+        "evidence": [
+          "scripts/run-agent-behavior-soak.py (guard_violations_from_events; check_introspection_summary / check_long_mixed_topic_continuity / check_continuity_after_blocked_execution de-exact-matched; has_value_bearing_web_read_evidence compact-body fix)",
+          "scripts/test_soak_web_evidence.py (TDD for the compact-web-evidence fix)"
+        ]
+      },
+      {
+        "id": "mechanic-banner-version",
+        "title": "roboticus mechanic shows the binary version below the banner",
+        "kind": "feature",
+        "status": "complete",
+        "summary": "A muted 'v<version>' line under the mechanic banner art (matching the daemon banner's version suffix), so the operator sees which build the maintenance plane is running.",
+        "owner": "maintainer",
+        "priority": "low",
+        "workstreamId": "guard-cull",
+        "dependsOn": [],
+        "evidence": ["cmd/admin/mechanic_render.go"]
+      },
+      {
+        "id": "output-contract-failclosed-message",
+        "title": "output_contract fail-closed names the contract requirement, not the canned line",
+        "kind": "bug-fix",
+        "status": "complete",
+        "summary": "The soak surfaced a SECOND canned-response source distinct from task_deferral: output_contract is intentionally non-forgivable (its boundaries are absolute per grounding_judge.go), so the grounding-judge retry-clear cannot reach it. RCA continuity_after_blocked (a low-frequency flip, 6/6 PASS in reproduction): when output_contract legitimately blocks because the follow-up genuinely omits whether the blocked write changed the recommendation, the fail-closed MESSAGE was the generic contractBlockedHeldBackOutcome() line. It now names the specific requirement. Message only; the contract still holds and the case still fails when the model omits the required element (correctly). The systemic question (output_contract absoluteness / broader canned-substitution elimination) is roadmapped, not done here.",
+        "owner": "maintainer",
+        "priority": "medium",
+        "workstreamId": "guard-cull",
+        "dependsOn": [],
+        "evidence": [
+          "internal/pipeline/post_success_retry_policy.go (guardExhaustionOutputContractMessage)",
+          "internal/pipeline/post_success_retry_policy_output_contract_test.go"
+        ]
+      },
+      {
+        "id": "forgiveness-hard-safety-revalidation",
+        "title": "Forgiveness re-validates non-forgivable hard-safety guards before clearing the retry",
+        "kind": "bug-fix",
+        "status": "complete",
+        "summary": "ABORT premortem dealbreaker (worst-case-customer adversary), verified from recorded state: ApplyFullWithContext short-circuits at the FIRST retry guard, so when a forgivable behavioral guard (task_deferral/current_events_truth) fires first, a hard-safety guard registered later in the chain (financial_action_truth is last; also filesystem_denial, config_protection, output_contract) never runs and is absent from Violations. The grounding-judge retry-clear would then forgive on Violations[0] and clear RetryRequested, so a co-occurring financial/execution/filesystem fabrication that the later guard would have caught ships instead of failing closed. Fix: forgiveness is gated on GuardChain.anyHardSafetyGuardFires(content, ctx), re-running the non-forgivable must-fail-closed guards (skipping forgivable ones so task_deferral's own forgiveness is preserved); if any fires, forgiveness is denied. TDD: co-firing test RED without the gate (forgives the fabricated transfer), GREEN with it.",
+        "owner": "maintainer",
+        "priority": "critical",
+        "workstreamId": "guard-cull",
+        "dependsOn": ["canned-nonanswer-no-overwrite-forgiven"],
+        "evidence": [
+          "internal/pipeline/guard_context.go (anyHardSafetyGuardFires)",
+          "internal/pipeline/guard_retry.go (forgiveness gate)",
+          "internal/pipeline/guard_retry_detailed_test.go (co-firing fail-closed test)",
+          "docs/releases/v1.3.4-abort.md (finding 1)"
+        ]
+      },
+      {
+        "id": "soak-reject-error-bodies",
+        "title": "Soak rejects HTTP-200 error/interstitial bodies as source evidence",
+        "kind": "bug-fix",
+        "status": "complete",
+        "summary": "ABORT premortem dealbreaker (soak/test-integrity adversary): the compact-web-evidence fix (digit+letter body rule) accepted failure bodies that carry digits next to letters (ERROR 404, rate-limit JSON, JS/captcha challenges), so a fabricated fresh-external-info answer over a FAILED fetch would score green. Fix: a body line matching error/interstitial markers is skipped, and the value-marker fast-path no longer whitewashes a failure body when the keyword only appears in the URL/headers. A real data line in a mixed response still passes. TDD: 404 / rate-limit / JS-challenge bodies RED then rejected; compact wttr.in body and status-only rejection unchanged.",
+        "owner": "maintainer",
+        "priority": "critical",
+        "workstreamId": "guard-cull",
+        "dependsOn": ["soak-instrumentation-and-de-exact-match"],
+        "evidence": [
+          "scripts/run-agent-behavior-soak.py (has_value_bearing_web_read_evidence error_body_markers)",
+          "scripts/test_soak_web_evidence.py",
+          "docs/releases/v1.3.4-abort.md (finding 2)"
+        ]
+      },
+      {
+        "id": "bundled-chat-host-serial",
+        "title": "Bundled local chat host runs serial (1 slot); remove RAM-tiered parallel slots",
+        "kind": "refactor",
+        "status": "complete",
+        "summary": "The v1.3.4 local-chat-host soak proved the RAM-tiered parallel slots (1/2/3 by RAM) are net-harmful: RAM is not the bottleneck for parallel LOCAL inference, compute is. Three 'parallel' slots split one CPU-bound model three ways, so a 3-way burst made one turn exceed its inference deadline (context deadline exceeded on :11436, embedder saturating simultaneously). Replaced SidecarChatParallelSlots()/chatParallelSlotsForRAM() with const SidecarChatSlots = 1 (single source of truth for llama-server --parallel and the provider MaxConcurrency); concurrent turns queue client-side and complete reliably at full speed. The case for parallel slots (intra-turn parallel cognition, speculative.go) is still latent; revisit sized from cognition fan-out and scaled by compute, not RAM, when it lands. Operator decision: stick with serial execution.",
+        "owner": "maintainer",
+        "priority": "high",
+        "workstreamId": "guard-cull",
+        "dependsOn": [],
+        "evidence": [
+          "internal/llm/chat_sidecar.go (SidecarChatSlots)",
+          "internal/daemon/chat_sidecar.go (chatLlamaServerArgs)",
+          "internal/llm/chat_parallel_slots_test.go (TestChatHostIsSerial)"
+        ]
+      }
+    ],
+    "stretch": [],
+    "planned": [],
+    "deferred": [
+      {
+        "id": "guards-off-cull-experiment",
+        "title": "Empirical guards-off cull + systemic canned-substitution elimination",
+        "kind": "feature",
+        "status": "planned",
+        "summary": "Operator conclusion: the reactive guards have been doing more harm than good (repressing correct cognition). Roadmapped for the next point release as roadmap item guard-cull-and-canned-substitution-systemic: (1) run the over-constrainers-off soak experiment (GuardSetGroundingOnly drops the reactive guards keeping the 12 grounding ones; GuardSetNone is the raw model ceiling), gate-on-resolution every failure that APPEARS, and DELETE every reactive guard whose failures VANISH (proven needless, e.g. task_deferral / output_contract over-constraint); (2) decide whether output_contract's intentionally-absolute boundaries are themselves net-harmful, or whether the canned substitution should never overwrite a substantive answer regardless of guard. The grounding/safety net (financial/filesystem/config/prompt-leak/action-verification/weak-model-floor + answer-fidelity) stays. Surfaced concretely by v1.3.4's two canned-response sources (task_deferral fixed; output_contract message-fixed).",
+        "owner": "maintainer",
+        "priority": "high",
+        "workstreamId": "guard-cull",
+        "dependsOn": [],
+        "evidence": [
+          "docs/architext/data/roadmap.json#guard-cull-and-canned-substitution-systemic",
+          "~/claude-coord/guard-disable-scope.md (GuardSetGroundingOnly / GuardSetNone scope)"
+        ]
+      }
+    ],
+    "outOfScope": []
+  },
+  "workstreams": [
+    {
+      "id": "guard-cull",
+      "status": "complete",
+      "name": "Guard cull",
+      "owner": "maintainer",
+      "posture": "on-track",
+      "summary": "Stop the framework overwriting correct answers (grounding-judge retry-clear), eliminate the named_topic_continuity exact-match guard, de-exact-match the soak's behavioral checks + add guard-violation instrumentation, and surface the mechanic build version. First measured step of the reactive-guard cull.",
+      "progress": 100,
+      "itemIds": [
+        "canned-nonanswer-no-overwrite-forgiven",
+        "eliminate-named-topic-continuity",
+        "soak-instrumentation-and-de-exact-match",
+        "mechanic-banner-version",
+        "output-contract-failclosed-message",
+        "forgiveness-hard-safety-revalidation",
+        "soak-reject-error-bodies",
+        "bundled-chat-host-serial"
+      ],
+      "evidence": []
+    }
+  ],
+  "blockers": [],
+  "milestones": [],
+  "dependencies": [],
+  "evidence": [],
+  "releasedAt": null
+}

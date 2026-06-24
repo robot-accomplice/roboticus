@@ -95,6 +95,9 @@ func blockedOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (st
 		}
 		return "We couldn't complete the requested file write — nothing has been confirmed as written. To retry, keep the same request and confirm the exact path; we'll only report success once the write is verified.", true
 	}
+	if msg, ok := guardExhaustionOutputContractMessage(result); ok {
+		return msg, true
+	}
 	// Total fail-closed fallback (Defect D): any hard-contract exhaustion that did
 	// not match a more-specific blocker above still gets an honest, contract-grounded
 	// message — never the generic "couldn't get a confident answer" line, which
@@ -106,6 +109,38 @@ func blockedOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (st
 		return contractBlockedHeldBackOutcome(), true
 	}
 	return "", false
+}
+
+// guardExhaustionOutputContractMessage returns an honest, contract-specific block
+// message when an output_contract exhaustion would otherwise fall to the generic
+// canned line. Operator directive (v1.3.4): NAME what the contract required instead of
+// "we held this back". output_contract is intentionally non-forgivable (its boundaries
+// are absolute), so this is purely the fail-closed message; a systemic reconsideration
+// of that absoluteness / the broader canned substitution is roadmapped for the next
+// point release (guard-cull-and-canned-substitution-systemic).
+func guardExhaustionOutputContractMessage(result ApplyResult) (string, bool) {
+	if !result.RetryRequested {
+		return "", false
+	}
+	isOutputContract := false
+	for _, violation := range result.Violations {
+		if strings.TrimSpace(strings.SplitN(violation, ":", 2)[0]) == "output_contract" {
+			isOutputContract = true
+			break
+		}
+	}
+	if !isOutputContract {
+		return "", false
+	}
+	reason := strings.TrimSpace(result.RetryReason)
+	lower := strings.ToLower(reason)
+	if strings.Contains(lower, "blocked execution impact") || strings.Contains(lower, "blocked-interruption") {
+		return "We couldn't finish this cleanly — the answer needed to say whether the blocked write changed the recommendation, and it didn't. Try again and address the blocked-write impact directly.", true
+	}
+	if reason != "" {
+		return "We couldn't finish this cleanly — the answer didn't meet the requested output shape (" + reason + "). Try again, keeping to exactly what was asked.", true
+	}
+	return "We couldn't finish this cleanly — the answer didn't meet the requested output shape. Try again, keeping to exactly what was asked.", true
 }
 
 // contractBlockedHeldBackOutcome is the honest terminal message for a turn that

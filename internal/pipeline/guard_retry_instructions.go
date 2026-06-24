@@ -46,10 +46,6 @@ func retryInstructionForGuardResult(violations []string, reason string, guardCtx
 	for _, violation := range violations {
 		name := strings.TrimSpace(strings.SplitN(violation, ":", 2)[0])
 		switch name {
-		case "named_topic_continuity":
-			if instruction := namedTopicContinuityRetryInstruction(guardCtx); instruction != "" {
-				return instruction
-			}
 		case "task_deferral":
 			if taskDeferralNeedsArtifactWriteRetry(reason, guardCtx) {
 				return artifactWriteRetryInstruction(guardCtx)
@@ -102,15 +98,6 @@ func schedulerInventoryRetryInstruction(reason string, guardCtx *GuardContext) s
 		return ""
 	}
 	return "Answer from the observed cron inventory already present in this conversation. Compare the job names, schedules, task payloads, and the per-job last_run / last_status / next_run that were already listed. Report each job's real execution status — including when it last ran (or that it has not run) and any failures — rather than assuming a job is working from its configuration. Do not claim jobs are 'functioning as designed' without execution evidence, do not say you will investigate later, do not invent new cron jobs or script paths, and do not ask for confirmation unless a concrete required field is missing."
-}
-
-func namedTopicContinuityRetryInstruction(guardCtx *GuardContext) string {
-	if guardCtx == nil || len(guardCtx.NamedTopicAnchors) == 0 {
-		return ""
-	}
-	return "Use the explicit named current-session topic anchor(s): " +
-		strings.Join(guardCtx.NamedTopicAnchors, ", ") +
-		". When the user asks to return to the original or narrowed topic, preserve these anchor names and treat broader earlier brainstorm summaries as background."
 }
 
 func retryInstructionForViolations(violations []string) string {

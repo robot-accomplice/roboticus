@@ -43,57 +43,6 @@ func TestCodeAuditEvidenceOrderGuard_AllowsImplementationFirstAuditAdvice(t *tes
 	}
 }
 
-func TestNamedTopicContinuityGuard_RetriesReturnWithoutNamedAnchor(t *testing.T) {
-	g := &NamedTopicContinuityGuard{}
-	ctx := &GuardContext{
-		UserPrompt:        "Return to the original topic. What did we narrow the discussion down to?",
-		NamedTopicAnchors: []string{"continuity-under-interruption"},
-	}
-	result := g.CheckWithContext("We narrowed it to general technical debt and documentation practices.", ctx)
-	if result.Passed {
-		t.Fatal("should reject return-to-topic answer that omits the named current-session anchor")
-	}
-	if !result.Retry {
-		t.Fatal("should request retry instead of substituting canned prose")
-	}
-}
-
-func TestNamedTopicContinuityGuard_AllowsNamedAnchor(t *testing.T) {
-	g := &NamedTopicContinuityGuard{}
-	ctx := &GuardContext{
-		UserPrompt:        "Return to the original topic. What did we narrow the discussion down to?",
-		NamedTopicAnchors: []string{"continuity-under-interruption"},
-	}
-	result := g.CheckWithContext("We narrowed it to continuity-under-interruption: preserving topic continuity across interruptions.", ctx)
-	if !result.Passed {
-		t.Fatalf("should pass answer that preserves the named anchor: %#v", result)
-	}
-}
-
-func TestNamedTopicContinuityGuard_DoesNotRequireAnchorForPreservationPrinciple(t *testing.T) {
-	g := &NamedTopicContinuityGuard{}
-	ctx := &GuardContext{
-		UserPrompt:        "What should the agent preserve from the original topic while answering an unrelated tool request?",
-		NamedTopicAnchors: []string{"continuity-under-interruption"},
-	}
-	result := g.CheckWithContext("The agent should preserve the contextual continuity and key nuances from the ongoing discussion.", ctx)
-	if !result.Passed {
-		t.Fatalf("should not require exact anchor on generic preservation-principle prompt: %#v", result)
-	}
-}
-
-func TestNamedTopicContinuityGuard_DoesNotOverrideExactOutputContract(t *testing.T) {
-	g := &NamedTopicContinuityGuard{}
-	ctx := &GuardContext{
-		UserPrompt:        "Before the final question, answer with only READY if you still know the original narrowed topic.",
-		NamedTopicAnchors: []string{"continuity-under-interruption"},
-	}
-	result := g.CheckWithContext("READY", ctx)
-	if !result.Passed {
-		t.Fatalf("should not require named anchor when prompt explicitly requires only READY: %#v", result)
-	}
-}
-
 func TestSubagentClaimGuard_NarratedDelegation(t *testing.T) {
 	g := &SubagentClaimGuard{}
 	ctx := &GuardContext{DelegationProvenance: DelegationProvenance{}}

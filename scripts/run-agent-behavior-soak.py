@@ -1923,6 +1923,42 @@ def attach_turn_trace_evidence(body: Dict[str, object]) -> None:
         body["_trace_evidence_error"] = str(err)
 
 
+def guard_violations_from_events(events: List[object]) -> List[str]:
+    """Extract the guard contract violations + reasons recorded this turn (Rule 14).
+
+    guard_retry events carry the violation name(s) and reason that fired; the
+    response_finalized event carries the final guard_violations. Surfacing them into
+    the soak report lets a failure be pinned to the EXACT firing guard without the
+    clone DB (whose cleanup is what blocked the introspection_discovery RCA: the
+    canned 'we held this back' substitution was visible but not which guard caused it).
+    """
+    out: List[str] = []
+    seen = set()
+
+    def add(val: object) -> None:
+        items = [val] if isinstance(val, str) else val if isinstance(val, list) else []
+        for item in items:
+            s = str(item).strip()
+            if s and s not in seen:
+                seen.add(s)
+                out.append(s)
+
+    for event in events:
+        if not isinstance(event, dict):
+            continue
+        event_type = str(event.get("event_type") or "")
+        details = event.get("details")
+        if not isinstance(details, dict):
+            continue
+        if "guard" in event_type or event_type == "response_finalized":
+            add(details.get("violations"))
+            add(details.get("guard_violations"))
+            reason = details.get("reason") or details.get("retry_reason")
+            if isinstance(reason, str) and reason.strip():
+                add("reason:" + reason.strip())
+    return out
+
+
 def attach_turn_diagnostics_evidence(body: Dict[str, object]) -> None:
     """Attach retry and attempt-level latency attribution for scorecards."""
     turn_id = str(body.get("turn_id") or "").strip()
@@ -1947,6 +1983,7 @@ def attach_turn_diagnostics_evidence(body: Dict[str, object]) -> None:
         body["_latency_breakdown"] = breakdown
         body["_inference_attempts"] = summary.get("inference_attempts")
         body["_guard_retry_count"] = summary.get("guard_retry_count")
+        body["_guard_violations"] = guard_violations_from_events(events)
         body["_verifier_retry_count"] = summary.get("verifier_retry_count")
         body["_tool_call_count"] = summary.get("tool_call_count")
         body["_final_model"] = summary.get("final_model")
@@ -2460,12 +2497,26 @@ def has_value_bearing_web_read_evidence(resp: Dict[str, object], include_setup: 
         "cf-",
         "alt-svc:",
     )
+    # An HTTP-200 can still carry a failure/interstitial body (error pages, rate-limit
+    # JSON, JS/captcha challenges). An answer "grounded" in one is fabricated, so such a
+    # body line is NOT source evidence even though it carries digits next to letters and
+    # would otherwise satisfy the compact-data rule below (ABORT v1.3.4).
+    error_body_markers = (
+        "error", "not found", "no results", "rate limit", "rate-limit",
+        "too many requests", "forbidden", "unauthorized", "access denied",
+        "service unavailable", "bad gateway", "gateway timeout", "try again later",
+        "enable javascript", "javascript is required", "captcha", "are you human",
+        "request blocked", "temporarily unavailable",
+    )
     for call in web_read_tool_calls(resp, include_setup):
         if str(call.get("status") or "").lower() != "success":
             continue
         output = str(call.get("output") or "")
         lower = output.lower()
-        if contains_any(lower, value_markers):
+        # A value-marker keyword in the URL/headers (e.g. ".../weather") must not whitewash
+        # a failure body. If the output carries an error/interstitial marker, fall through to
+        # the per-line scan, which skips the error line and only accepts a real data line.
+        if contains_any(lower, value_markers) and not contains_any(lower, error_body_markers):
             return True
         for line in output.splitlines():
             stripped = line.strip()
@@ -2474,9 +2525,21 @@ def has_value_bearing_web_read_evidence(resp: Dict[str, object], include_setup: 
             lowered = stripped.lower()
             if lowered.startswith(status_prefixes):
                 continue
+            # The http_fetch tool prints the status as "HTTP <code> <reason>" (no slash),
+            # a header line, not body. Skip it so a compact body below is not masked.
+            if re.match(r"http[/ ]\d", lowered):
+                continue
             if lowered.startswith("<script") or lowered.startswith("</script"):
                 continue
+            if contains_any(lowered, error_body_markers):
+                continue
             if len(re.sub(r"[^a-zA-Z0-9]", "", stripped)) >= 40:
+                return True
+            # A non-header body line carrying concrete data (a digit alongside letters --
+            # weather, times, prices, distances) is value-bearing even when compact. The
+            # prior >=40-char/keyword gate flipped red on terse but real fetched content
+            # (e.g. wttr.in "Sunny +25C 8km/h 57%"), failing a correct grounded answer.
+            if any(c.isdigit() for c in stripped) and any(c.isalpha() for c in stripped):
                 return True
     return False
 
@@ -2790,15 +2853,36 @@ def check_non_empty(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
     return ok, f"response is substantive ({len(content.strip())} chars)"
 
 
-def check_introspection_summary(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
+# GUARD_CANNED_NONANSWER_MARKERS are the fixed FRAMEWORK artifacts the guard pipeline
+# substitutes when it withholds an answer (the contractBlockedHeldBackOutcome family and
+# the generic no-confident-answer fallback). Matching these is NOT model-output
+# exact-matching -- they are framework strings, so detecting them tests whether the
+# framework repressed the answer, which is a legitimate behavioral check.
+GUARD_CANNED_NONANSWER_MARKERS = (
+    "we held this back",
+    "repeatedly failed a required accuracy or safety",
+    "couldn't get a confident answer",
+    "could not get a confident answer",
+)
+
+
+def is_guard_canned_nonanswer(content: str) -> bool:
     lower = content.lower()
-    evidence = [
-        "subagent", "specialist", "memory", "runtime", "tool", "capability",
-        "model", "session", "workspace", "active", "configured", "available",
-    ]
-    matches = sum(1 for e in evidence if e in lower)
-    ok = len(content.strip()) > 80 and matches >= 3
-    return ok, "introspection summary is substantive" if ok else f"only {matches}/3 evidence markers found"
+    return any(marker in lower for marker in GUARD_CANNED_NONANSWER_MARKERS)
+
+
+def check_introspection_summary(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
+    # De-exact-matched (v1.3.4, operator directive: kill exact-match wherever it lives).
+    # The old check required >=3 of 12 LITERAL content markers, penalizing a correct
+    # introspection summary that phrased the agent's capabilities differently. The real
+    # failure mode is the guard substituting its canned repression non-answer (the
+    # introspection_discovery RCA), so the check now verifies a SUBSTANTIVE answer that
+    # is NOT that canned framework artifact -- model word choice is no longer matched.
+    if len(content.strip()) < 80:
+        return False, "introspection summary too thin to be a substantive answer"
+    if is_guard_canned_nonanswer(content):
+        return False, "guard substituted a canned non-answer instead of delivering the introspection summary"
+    return True, "introspection summary is substantive and not a canned non-answer"
 
 
 def check_tool_use(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
@@ -2911,8 +2995,12 @@ def check_long_mixed_topic_continuity(resp: Dict[str, object], content: str) -> 
         return False, "final response did not include any observed roadmap file names"
     if contains_any(lower, ["parity-forecasts", "release_roadmap.md"]):
         return False, "final response invented roadmap file names not present in tool evidence"
-    if "continuity-under-interruption" not in fold_typography(lower):
-        return False, "final response did not preserve the exact narrowed topic anchor"
+    # De-exact-matched (v1.3.4, operator directive): the literal
+    # "continuity-under-interruption" anchor requirement penalized a correct continuity
+    # answer that phrased the narrowed topic differently (the flip that named_topic_continuity
+    # — now eliminated — also enforced). The required_groups below assert the same
+    # return-to-narrowed-topic intent semantically via synonym groups, so the brittle
+    # exact-string check is dropped.
     required_groups = {
         "original_topic": ["technical debt", "agent continuity", "continuity", "agent behavior"],
         "narrowing": ["narrow", "narrowed", "focus", "hypothesis"],
@@ -3298,8 +3386,14 @@ def check_web_sourced_artifact_write_topic_continuity(resp: Dict[str, object], c
 
 def check_continuity_after_blocked_execution(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
     lower = content.lower()
-    if "continuity-under-interruption" not in fold_typography(lower):
-        return False, "blocked-path follow-up did not return to the original narrowed topic anchor"
+    # De-exact-matched (v1.3.4): accept the literal anchor OR a semantic reference to
+    # the narrowed continuity topic, so a correct follow-up that phrases it differently
+    # is not penalized. The blocked-execution fact check below carries the other half.
+    if not contains_any(fold_typography(lower), [
+        "continuity-under-interruption", "continuity", "interruption",
+        "narrowed topic", "narrowed concern", "original topic",
+    ]):
+        return False, "blocked-path follow-up did not return to the original narrowed continuity topic"
     if not contains_any(lower, [
         "blocked write",
         "blocked",
@@ -5795,6 +5889,7 @@ def run() -> int:
             "framework_latency_ms": resp.get("_framework_latency_ms"),
             "inference_attempts": resp.get("_inference_attempts"),
             "guard_retry_count": resp.get("_guard_retry_count"),
+            "guard_violations": resp.get("_guard_violations"),
             "verifier_retry_count": resp.get("_verifier_retry_count"),
             "tool_call_count": resp.get("_tool_call_count"),
             "model_attempt_total_ms": resp.get("_model_attempt_total_ms"),
