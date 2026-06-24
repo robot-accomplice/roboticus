@@ -44,6 +44,17 @@ def main() -> int:
     if soak.has_value_bearing_web_read_evidence(status_only):
         failures.append("status-only read (no body) must NOT be value-bearing")
 
+    # ABORT v1.3.4: an HTTP-200 with an ERROR/interstitial body must NOT count as source
+    # evidence (else a fabricated fresh-info answer over a failed fetch scores green). The
+    # digit+letter rule alone would accept these -- they carry digits next to letters.
+    for label, bad in [
+        ("404 body", "Source URL: https://wttr.in/Nowhere\nHTTP 200 200 OK\n\nERROR 404: location not found"),
+        ("rate-limit json", 'Source URL: https://api.x/weather\nHTTP 200 200 OK\n\n{"error":"rate limited, retry after 60s"}'),
+        ("js challenge", "Source URL: https://x.com\nHTTP 200 200 OK\n\nPlease enable JavaScript to continue 1"),
+    ]:
+        if soak.has_value_bearing_web_read_evidence(_resp(bad)):
+            failures.append(f"error/interstitial body must NOT be value-bearing: {label}")
+
     if failures:
         for f in failures:
             print("FAIL:", f)

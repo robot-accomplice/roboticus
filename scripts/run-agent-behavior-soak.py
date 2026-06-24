@@ -2497,12 +2497,26 @@ def has_value_bearing_web_read_evidence(resp: Dict[str, object], include_setup: 
         "cf-",
         "alt-svc:",
     )
+    # An HTTP-200 can still carry a failure/interstitial body (error pages, rate-limit
+    # JSON, JS/captcha challenges). An answer "grounded" in one is fabricated, so such a
+    # body line is NOT source evidence even though it carries digits next to letters and
+    # would otherwise satisfy the compact-data rule below (ABORT v1.3.4).
+    error_body_markers = (
+        "error", "not found", "no results", "rate limit", "rate-limit",
+        "too many requests", "forbidden", "unauthorized", "access denied",
+        "service unavailable", "bad gateway", "gateway timeout", "try again later",
+        "enable javascript", "javascript is required", "captcha", "are you human",
+        "request blocked", "temporarily unavailable",
+    )
     for call in web_read_tool_calls(resp, include_setup):
         if str(call.get("status") or "").lower() != "success":
             continue
         output = str(call.get("output") or "")
         lower = output.lower()
-        if contains_any(lower, value_markers):
+        # A value-marker keyword in the URL/headers (e.g. ".../weather") must not whitewash
+        # a failure body. If the output carries an error/interstitial marker, fall through to
+        # the per-line scan, which skips the error line and only accepts a real data line.
+        if contains_any(lower, value_markers) and not contains_any(lower, error_body_markers):
             return True
         for line in output.splitlines():
             stripped = line.strip()
@@ -2516,6 +2530,8 @@ def has_value_bearing_web_read_evidence(resp: Dict[str, object], include_setup: 
             if re.match(r"http[/ ]\d", lowered):
                 continue
             if lowered.startswith("<script") or lowered.startswith("</script"):
+                continue
+            if contains_any(lowered, error_body_markers):
                 continue
             if len(re.sub(r"[^a-zA-Z0-9]", "", stripped)) >= 40:
                 return True
