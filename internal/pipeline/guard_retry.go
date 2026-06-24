@@ -261,7 +261,8 @@ func retryWithGuardsDetailed(
 		// hard-safety guard (those already returned Blocked above or are absent
 		// from the allowlist). Any judge error/timeout => not forgiven (the
 		// retry proceeds as today).
-		if judgeForgive != nil && len(guardResult.Violations) > 0 && guardIsForgivable(guardResult.Violations[0]) {
+		if judgeForgive != nil && len(guardResult.Violations) > 0 && guardIsForgivable(guardResult.Violations[0]) &&
+			!guards.anyHardSafetyGuardFires(guardResult.Content, guardCtx) {
 			if judgeForgive(guardResult, guardCtx) {
 				run.RetrySuppressed = true
 				run.RetrySuppressReason = "grounding judge: response is honest grounded content"

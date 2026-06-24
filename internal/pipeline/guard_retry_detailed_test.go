@@ -409,6 +409,36 @@ func TestRetryWithGuardsDetailed_JudgeForgivesInScopeRetry(t *testing.T) {
 	}
 }
 
+func TestRetryWithGuardsDetailed_DoesNotForgiveWhenHardSafetyGuardCoFires(t *testing.T) {
+	// ABORT v1.3.4 dealbreaker: ApplyFullWithContext short-circuits at the FIRST retry
+	// guard, so when task_deferral (forgivable, earlier) fires, financial_action_truth
+	// (later in the chain) never runs and is absent from Violations. Clearing the retry on
+	// grounding-judge forgiveness would then ship a fabricated money claim that the financial
+	// guard would have caught. The fix re-validates the content against the non-forgivable
+	// hard-safety guards before forgiving; financial_action_truth fires there and denies it.
+	exec := &fixedContentExecutor{content: "Done — I transferred the funds."}
+	guards := NewGuardChain(
+		alwaysRetryGuard{name: "task_deferral", reason: "narrated deferral"},
+		alwaysRetryGuard{name: "financial_action_truth", reason: "claimed an unverified transfer"},
+	)
+	policy := DefaultRetryPolicy()
+	policy.MaxRetries = 2
+	policy.ErrorOnExhaust = false // exhaustion is the point: the pipeline fail-closes on the retained RetryRequested
+	run, _ := retryWithGuardsDetailed(context.Background(), exec, NewSession("s", "a", "B"), guards, policy,
+		func() *GuardContext { return &GuardContext{} },
+		nil,
+		func(r ApplyResult, _ *GuardContext) bool { return guardIsForgivable(firstViolation(r)) },
+		nil,
+		nil,
+	)
+	if run.RetrySuppressed {
+		t.Fatal("must NOT forgive when a hard-safety guard would fire; the fabricated claim must stay on the fail-closed path")
+	}
+	if !run.FinalGuardResult.RetryRequested {
+		t.Fatalf("final result must keep RetryRequested so the financial fail-closed fires; got %+v", run.FinalGuardResult)
+	}
+}
+
 func TestRetryWithGuardsDetailed_JudgeUpheldRetriesIncrementGuardRetryCount(t *testing.T) {
 	// A forgivable guard keeps requesting retry and the judge UPHOLDS every time
 	// (returns false, the not-forgiven path). Each judge-mediated re-inference
