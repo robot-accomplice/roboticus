@@ -9,12 +9,14 @@ import (
 	"github.com/spf13/viper"
 
 	"roboticus/internal/core"
+	buildversion "roboticus/internal/version"
 )
 
 func printMechanicBanner(repair bool) {
 	theme := mechanicCLITheme()
 	fmt.Println()
 	printMechanicBannerArt(theme)
+	fmt.Printf("  %s\n", theme.CLIMuted("v"+buildversion.Version))
 	if repair {
 		fmt.Printf("  %s\n", theme.CLIMuted("Performing health checks and repairs..."))
 	}
