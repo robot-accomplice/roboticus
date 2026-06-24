@@ -2511,9 +2511,19 @@ def has_value_bearing_web_read_evidence(resp: Dict[str, object], include_setup: 
             lowered = stripped.lower()
             if lowered.startswith(status_prefixes):
                 continue
+            # The http_fetch tool prints the status as "HTTP <code> <reason>" (no slash),
+            # a header line, not body. Skip it so a compact body below is not masked.
+            if re.match(r"http[/ ]\d", lowered):
+                continue
             if lowered.startswith("<script") or lowered.startswith("</script"):
                 continue
             if len(re.sub(r"[^a-zA-Z0-9]", "", stripped)) >= 40:
+                return True
+            # A non-header body line carrying concrete data (a digit alongside letters --
+            # weather, times, prices, distances) is value-bearing even when compact. The
+            # prior >=40-char/keyword gate flipped red on terse but real fetched content
+            # (e.g. wttr.in "Sunny +25C 8km/h 57%"), failing a correct grounded answer.
+            if any(c.isdigit() for c in stripped) and any(c.isalpha() for c in stripped):
                 return True
     return False
 
