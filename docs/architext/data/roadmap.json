@@ -1489,6 +1489,22 @@
         "Models page (Local runtime + Catalog) - no remove/GC affordance",
         "incomplete multipart GGUF (…-00003-of-00003.gguf with no parts 1-2) - GC target"
       ]
+    },
+    {
+      "id": "auxiliary-controller-sidecar-and-measured-stage",
+      "title": "Generic auxiliary/controller sidecar slot + one measured consuming pipeline stage",
+      "summary": "Operator-approved design proposal 2026-06-25 (Release Planning is the approval boundary). MOTIVATION: small specialized models (e.g. LittleLamb-ToolCalling 0.3B) have no usable slot today - model roles are only orchestrator/subagent (config_models.go ModelRoleConfig), selection is a deterministic logistic tier router (ml_router.go) + metascore, intent/guard/claim classification is embedding-based (nomic SemanticClassifier), and escalation is reactive (session_escalation.go), so a small specialized controller can only run as a too-weak CHAT model and its specialization is wasted. PROPOSAL (two parts, ship together - a sidecar alone is dead weight): (a) a GENERIC auxiliary/controller sidecar slot: a third in-binary llama.cpp sidecar alongside chat + embedder (reuse SidecarBinaryPath/ProvisionGGUF, distinct port), config-driven (NOT LittleLamb-specific), always-on/~300MB/no Ollama; add a config section + a new RoleEligibility 'controller'/'auxiliary'. (b) ONE consuming pipeline stage - a single judgment-heavy decision routed through it: either tool-dispatch (cheap first-pass tool name+args) OR escalation-gating (cheap 'does this turn need the heavy/cloud model?'). Start with one. GUARDRAILS: keep the deterministic logistic router + embedding classifier as the DEFAULT (Rule 6: if code can answer, code answers); the controller is justified ONLY for genuine judgment, not to replace working deterministic routing. MEASURED gate: run the stage SHADOW-MODE (decides in parallel, log agreement/divergence) and promote to live ONLY on a measured win (decision accuracy + latency + cost; quantitative AND qualitative). No empty seam: wired + measured + sensible default, not a knob pointing at nothing. Local-first/cost: the controller runs locally (free), and could be the cheap pre-pass that decides when to spend on cloud (complements agency-runs-local). PHASING: 1) the auxiliary-sidecar slot (provision/run/health/config), 2) one consuming stage shadow-mode + logged, 3) measured comparison vs the current router -> promote or shelve. Closes the model-roles gap; gives small specialized models a real home; augments-not-replaces the deterministic router under measurement.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Architecture",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "internal/core/config_models.go (ModelRoleConfig: only orchestrator/subagent - the role gap)",
+        "internal/llm/ml_router.go (deterministic logistic tier router - the default to preserve)",
+        "internal/llm/session_escalation.go (reactive escalation - the stage-(b) candidate)",
+        "internal/daemon/chat_sidecar.go + embedder_sidecar.go (sidecar substrate to reuse for a 3rd slot)"
+      ]
     }
   ]
 }
