@@ -169,7 +169,7 @@ func (t *SetLocalModelTool) Execute(ctx context.Context, params string, _ *Conte
 		File:     model.GGUF.File,
 		SHA256:   model.GGUF.SHA256,
 		Size:     model.GGUF.Size,
-	})
+	}, llm.SidecarChatProviderName)
 	if err != nil {
 		return nil, fmt.Errorf("set local chat model: %w", err)
 	}
