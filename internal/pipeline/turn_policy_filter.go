@@ -9,22 +9,72 @@ import (
 	"strings"
 )
 
+// MandatoryFloorProvider is the optional interface a ToolPruner implements to
+// supply the HARD tool-surface floor: tool defs that must be present on EVERY
+// turn regardless of envelope, policy, lightweight surface, focused profile,
+// MaxTools truncation, or read-only confinement. Unlike the operator-configurable
+// AlwaysIncluder pins, this floor is unconditional and not config-dependent — it
+// is the firm operator invariant that request_tools (the surface-widen escape
+// hatch) and recall_memory (the agent's own memory) are never prunable. Denying
+// request_tools makes a starved surface unrecoverable; pruning recall_memory
+// loses the agent its memory mid-task. See applyToolPolicy / ensureFloorPresent.
+type MandatoryFloorProvider interface {
+	MandatoryFloorDefs() []llm.ToolDef
+}
+
+// mandatoryFloorDefs returns the hard floor the pruner declares, or nil.
+func mandatoryFloorDefs(pruner ToolPruner) []llm.ToolDef {
+	if fp, ok := pruner.(MandatoryFloorProvider); ok {
+		return fp.MandatoryFloorDefs()
+	}
+	return nil
+}
+
+// ensureFloorPresent appends any floor tool def missing from defs. Runs as the
+// final step of every applyToolPolicy path (after filtering, truncation, and the
+// read-only filter) so the floor is guaranteed regardless of how the surface was
+// shaped — the floor overrides the MaxTools cap and read-only confinement, the
+// same way operator pins do.
+func ensureFloorPresent(defs, floor []llm.ToolDef) []llm.ToolDef {
+	if len(floor) == 0 {
+		return defs
+	}
+	present := make(map[string]struct{}, len(defs))
+	for _, d := range defs {
+		present[strings.ToLower(strings.TrimSpace(d.Function.Name))] = struct{}{}
+	}
+	for _, f := range floor {
+		name := strings.ToLower(strings.TrimSpace(f.Function.Name))
+		if name == "" {
+			continue
+		}
+		if _, ok := present[name]; !ok {
+			defs = append(defs, f)
+			present[name] = struct{}{}
+		}
+	}
+	return defs
+}
+
 func (p TurnEnvelopePolicy) applyToolPolicy(ctx context.Context, session *Session, pruner ToolPruner) (agenttools.ToolSearchStats, error) {
 	if session == nil {
 		return agenttools.ToolSearchStats{}, nil
 	}
+	floor := mandatoryFloorDefs(pruner)
 	if p.LightweightToolSurface && p.MaxTools == 0 {
-		session.SetSelectedToolDefs([]llm.ToolDef{})
+		// Even a lightweight (no-tools) surface keeps the mandatory floor — the
+		// operator invariant overrides the lightweight intent.
+		session.SetSelectedToolDefs(ensureFloorPresent(nil, floor))
 		return agenttools.ToolSearchStats{
-			CandidatesSelected: 0,
+			CandidatesSelected: len(floor),
 			EmbeddingStatus:    "policy_lightweight",
 		}, nil
 	}
 	pinSet := pinSetFromPruner(pruner, session)
 	if p.LightweightToolSurface && len(pinSet) == 0 {
-		session.SetSelectedToolDefs([]llm.ToolDef{})
+		session.SetSelectedToolDefs(ensureFloorPresent(nil, floor))
 		return agenttools.ToolSearchStats{
-			CandidatesSelected: 0,
+			CandidatesSelected: len(floor),
 			EmbeddingStatus:    "policy_lightweight",
 		}, nil
 	}
@@ -60,6 +110,12 @@ func (p TurnEnvelopePolicy) applyToolPolicy(ctx context.Context, session *Sessio
 			stats.CandidatesSelected = len(defs)
 		}
 	}
+	// Final guarantee: the mandatory floor (request_tools, recall_memory) is
+	// present regardless of how filtering, truncation, or read-only confinement
+	// shaped the surface. It overrides the MaxTools cap and read-only filter, the
+	// same way operator pins do.
+	defs = ensureFloorPresent(defs, floor)
+	stats.CandidatesSelected = len(defs)
 	session.SetSelectedToolDefs(defs)
 	return stats, nil
 }

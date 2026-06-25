@@ -141,6 +141,24 @@ func (a *prunerAdapter) AlwaysIncluded(sess *session.Session) []string {
 	return out
 }
 
+// MandatoryFloorDefs implements pipeline.MandatoryFloorProvider: the hard floor
+// (request_tools, recall_memory) that no envelope/policy may drop, built from the
+// registry so the defs carry their real schemas/descriptions. Unlike the
+// operator-configurable AlwaysIncluded pins, this floor is unconditional.
+func (a *prunerAdapter) MandatoryFloorDefs() []llm.ToolDef {
+	if a == nil || a.tools == nil {
+		return nil
+	}
+	floor := agenttools.MandatoryToolFloor()
+	defs := make([]llm.ToolDef, 0, len(floor))
+	for _, name := range floor {
+		if def := a.tools.DefFor(name); def.Function.Name != "" {
+			defs = append(defs, def)
+		}
+	}
+	return defs
+}
+
 // resolvedSearchConfig produces the per-session ToolSearchConfig used both
 // by PruneTools (to drive ranking) and by AlwaysIncluded (to declare the
 // pin set to the policy stage). Centralizing the overlay here keeps the
