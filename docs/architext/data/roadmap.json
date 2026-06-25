@@ -1505,6 +1505,47 @@
         "internal/llm/session_escalation.go (reactive escalation - the stage-(b) candidate)",
         "internal/daemon/chat_sidecar.go + embedder_sidecar.go (sidecar substrate to reuse for a 3rd slot)"
       ]
+    },
+    {
+      "id": "installer-selinux-binary-context",
+      "title": "Installer: relabel the binary's SELinux context so the service can exec it (203/EXEC)",
+      "summary": "Strixfeind triage I3 2026-06-25, root-caused live (Fedora 43, SELinux enforcing). `roboticus service install` drops the binary into /usr/local/bin WITHOUT setting its SELinux file context, so it carries unconfined_u:object_r:user_tmp_t:s0 (from the temp/download dir). systemd init_t cannot execve a user_tmp_t file -> the service dies in ~9ms with status=203/EXEC 'Permission denied' (audit: 'SELinux is preventing roboticus from execute access'). DAC perms were fine (-rwxr-xr-x) so it ran by hand in the user domain but NEVER under systemd. This will hit EVERY SELinux-enforcing install (Fedora/RHEL/CentOS). Fix: after placing the binary, run restorecon (or chcon -t bin_t) on it, or install to a path whose default context is bin_t, and add a post-install verification that the service can actually exec the binary (not just that the file is executable - ConditionFileIsExecutable passed here while exec was still denied).",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "high",
+      "section": "Installer",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "roboticus service install (binary placement into /usr/local/bin, no restorecon/chcon)",
+        "generated systemd unit (no post-install exec verification)"
+      ]
+    },
+    {
+      "id": "installer-systemd-unit-user-home",
+      "title": "Installer: generated systemd unit must run as the installing user with their HOME",
+      "summary": "Strixfeind triage I4 2026-06-25. The generated system unit runs as ROOT (no User=) with Environment=HOME=/root, while ExecStart points --config at the installing user's home (/home/jon/.roboticus/roboticus.toml). All data (ggufs, state.db, keystore, the model pin) lives in the user's ~/.roboticus, so even once exec succeeds, root+HOME=/root is a split-brain/empty-data instance (/root/.roboticus does not exist). Fix: generate User=<installing user>, Group=<group>, Environment=HOME=<that user's home> so the service uses the same data dir the user set up. (Live workaround was a drop-in override.conf with User=jon/Group=jon/HOME=/home/jon.)",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "high",
+      "section": "Installer",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "roboticus service install (systemd unit generation: User=/Group=/HOME=)"
+      ]
+    },
+    {
+      "id": "wallet-fresh-install-passphrase-gap",
+      "title": "Fresh-install wallet has no unlock passphrase (wallet_poller logs ERR)",
+      "summary": "Strixfeind triage 2026-06-25 (flagged, not blocking). On service start wallet_poller.go:120 logs ERR 'wallet: no passphrase found in keystore' on a fresh install: a managed wallet exists (0 SOL) but there is no unlock passphrase in the keystore. Likely a fresh-install wallet-setup flow gap (the setup didn't establish a passphrase) rather than expected behavior. Investigate whether the setup flow should establish/seed the wallet passphrase, or whether the poller should degrade quietly when no wallet is configured rather than logging ERR every tick.",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "low",
+      "section": "Local runtime",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "internal/wallet/wallet_poller.go:120 ('no passphrase found in keystore')",
+        "fresh-install wallet/keystore setup flow"
+      ]
     }
   ]
 }
