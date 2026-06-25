@@ -79,7 +79,22 @@ type Input struct {
 	// false-denial) are exempted so an honest "I can't fully do this autonomous
 	// task" completes instead of being retried into exhaustion.
 	Autonomous bool
-	Claim      *ChannelClaimContext
+	// PreferLocalModel requests a local model for THIS turn (resolved via
+	// findLocalModel -> ModelOverride, which bypasses the router's
+	// capability-evidence ignore; empty local -> cloud fallback). Set by the
+	// agency executor from AgencyConfig.PreferLocalModel; it is honored ONLY on
+	// Autonomous turns (see preferLocalModelForTurn) so it can never bleed into an
+	// interactive user turn and route a human conversation to a weaker local model.
+	PreferLocalModel bool
+	Claim            *ChannelClaimContext
+}
+
+// preferLocalModelForTurn reports whether a turn should resolve to a local model.
+// The global PreferLocalModel applies to every turn; the agency-scoped per-turn
+// flag applies ONLY to autonomous turns, so the agency cost control can never
+// bleed into an interactive user turn.
+func preferLocalModelForTurn(globalPreferLocal, autonomous, turnPreferLocal bool) bool {
+	return globalPreferLocal || (autonomous && turnPreferLocal)
 }
 
 // Runner is the interface for executing the pipeline.

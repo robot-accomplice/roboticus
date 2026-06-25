@@ -35,7 +35,8 @@ func (p *Pipeline) stageValidation(_ context.Context, pc *pipelineContext) error
 	}
 
 	// Prefer local model: scan fallbacks for a local provider and set override.
-	if pc.cfg.PreferLocalModel && pc.cfg.ModelOverride == "" {
+	// Global config OR the agency-scoped per-turn flag (autonomous turns only).
+	if preferLocalModelForTurn(pc.cfg.PreferLocalModel, pc.input.Autonomous, pc.input.PreferLocalModel) && pc.cfg.ModelOverride == "" {
 		pc.cfg.ModelOverride = p.findLocalModel()
 	}
 
@@ -75,8 +76,11 @@ func (p *Pipeline) stageValidation(_ context.Context, pc *pipelineContext) error
 	if pc.cfg.NoEscalate {
 		pc.tr.Annotate("no_escalate", true)
 	}
-	if pc.cfg.PreferLocalModel {
+	if preferLocalModelForTurn(pc.cfg.PreferLocalModel, pc.input.Autonomous, pc.input.PreferLocalModel) {
 		pc.tr.Annotate("prefer_local", true)
+		if !pc.cfg.PreferLocalModel && pc.input.Autonomous {
+			pc.tr.Annotate("prefer_local_scope", "agency")
+		}
 	}
 	pc.tr.EndSpan("ok")
 	return nil
