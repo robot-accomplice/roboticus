@@ -396,10 +396,28 @@ main() {
     chmod +x "${TMPDIR}/${ARTIFACT}"
 
     if [ -w "$INSTALL_DIR" ]; then
+        SELINUX_SUDO=""
         mv "${TMPDIR}/${ARTIFACT}" "${INSTALL_DIR}/${BINARY_NAME}"
     else
+        SELINUX_SUDO="sudo"
         echo "Installing to ${INSTALL_DIR} (requires sudo)..."
         sudo mv "${TMPDIR}/${ARTIFACT}" "${INSTALL_DIR}/${BINARY_NAME}"
+    fi
+
+    # SELinux relabel: a binary placed from a temp/download dir carries a non-exec
+    # context (user_tmp_t). systemd's init_t cannot execve a user_tmp_t file, so the
+    # service dies with status=203/EXEC "Permission denied" even though DAC perms are
+    # fine (-rwxr-xr-x) and `roboticus serve` by hand works (user domain). Relabel to
+    # the default executable context (bin_t). No-op on non-SELinux systems.
+    if command -v restorecon >/dev/null 2>&1; then
+        ${SELINUX_SUDO} restorecon -v "${INSTALL_DIR}/${BINARY_NAME}" 2>/dev/null || true
+    elif command -v chcon >/dev/null 2>&1; then
+        ${SELINUX_SUDO} chcon -t bin_t "${INSTALL_DIR}/${BINARY_NAME}" 2>/dev/null || true
+    fi
+    # Best-effort verification: warn if the context still looks like a temp label
+    # that would 203/EXEC under systemd.
+    if ls -Z "${INSTALL_DIR}/${BINARY_NAME}" 2>/dev/null | grep -q 'tmp_t'; then
+        echo "WARNING: ${INSTALL_DIR}/${BINARY_NAME} still carries a temp SELinux context; the systemd service may fail with 203/EXEC. Fix with: sudo restorecon -v ${INSTALL_DIR}/${BINARY_NAME}"
     fi
 
     echo ""
