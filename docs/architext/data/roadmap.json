@@ -1405,7 +1405,7 @@
     {
       "id": "bundled-sidecar-gpu-offload",
       "title": "Bundled sidecar GPU offload (Vulkan/ROCm) for APU/dGPU hosts",
-      "summary": "Strixfeind triage follow-on 2026-06-25 (operator: explicitly out of scope for the thread-cap fix). The bundled llama.cpp sidecar runs PURE CPU (no -ngl / no GPU offload). On a Strix Halo APU (Radeon 8060S iGPU, RDNA 3.5, 124 GiB UNIFIED memory) - and on any dGPU host - Vulkan/ROCm GPU offload is likely a far bigger throughput win than CPU thread count: unified memory lets the iGPU address the whole model with no PCIe copy. Requires a GPU-enabled llama-server build/backend selection (Vulkan = portable; ROCm AMD-specific; Metal already implicit on Apple Silicon) + capability detection to pick CPU vs GPU per host. Pairs with hardware-profile-fit-and-throughput (the profile decides the backend + -ngl layer count).",
+      "summary": "Strixfeind triage follow-on 2026-06-25 (operator: explicitly out of scope for the thread-cap fix). The bundled llama.cpp sidecar runs PURE CPU (no -ngl / no GPU offload). On a Strix Halo APU (Radeon 8060S iGPU, RDNA 3.5, 124 GiB UNIFIED memory) - and on any dGPU host - Vulkan/ROCm GPU offload is likely a far bigger throughput win than CPU thread count: unified memory lets the iGPU address the whole model with no PCIe copy. Requires a GPU-enabled llama-server build/backend selection (Vulkan = portable; ROCm AMD-specific; Metal already implicit on Apple Silicon) + capability detection to pick CPU vs GPU per host. Pairs with hardware-profile-fit-and-throughput (the profile decides the backend + -ngl layer count). F15 STRIXFEIND CONFIRMATION 2026-06-25: the GPU is fully usable at the OS level — vulkaninfo reports 'AMD Radeon 8060S Graphics (RADV GFX1151)', /dev/kfd + /dev/dri/renderD128 present — but the bundled chat sidecar launches CPU-ONLY (no -ngl; current args: --ctx-size 16384 --batch-size 512 --ubatch-size 256 --parallel 1 --threads 12, no -ngl, no --flash-attn, no KV quant). The iGPU sits idle while a 30B grinds on 12 CPU threads; on Strix Halo unified memory, -ngl 99 offload is BY FAR the biggest throughput lever, dwarfing CPU thread tuning. Action: ship/SELECT a Vulkan- or ROCm-enabled llama-server build for APU/GPU hosts + set -ngl with a host-detected default + a knob (FIRST confirm whether the currently-bundled binary even links a GPU backend — if CPU-only, that's the install-side fix). Secondary llama.cpp knobs to expose (host-dependent, tunable not hardcoded — same theme as F1 threads): --flash-attn (speed+memory), KV-cache quant (--cache-type-k/v q8_0, to afford a larger ctx cheaply), batch/ubatch sizing.",
       "kind": "feature",
       "status": "planned",
       "priority": "high",
@@ -1413,7 +1413,8 @@
       "dateAdded": "2026-06-25T00:00:00.000Z",
       "evidence": [
         "internal/daemon/chat_sidecar.go (chatLlamaServerArgs - CPU only, no -ngl)",
-        "internal/daemon/embedder_sidecar.go (llamaServerArgs - CPU only, no -ngl)"
+        "internal/daemon/embedder_sidecar.go (llamaServerArgs - CPU only, no -ngl)",
+        "strixfeind: vulkaninfo Radeon 8060S RADV GFX1151, /dev/kfd + renderD128 present; bundled sidecar CPU-only"
       ]
     },
     {
@@ -1628,6 +1629,21 @@
       "dateAdded": "2026-06-25T00:00:00.000Z",
       "evidence": [
         "/status 'Model:' line (shows a model that is neither config primary nor executing route)"
+      ]
+    },
+    {
+      "id": "context-budget-clamp-to-sidecar-ctx",
+      "title": "Clamp the context budget to the bundled host's real ctx-size + expose a ctx_size knob (F14)",
+      "summary": "Strixfeind triage F14 2026-06-25. The prompt budgeter and the bundled chat sidecar disagree on the window by up to 16x: [context] max_tokens=128000 and [context_budget] tiers to l3=32000 size prompts large, but the sidecar launches --ctx-size 16384 (v1.3.6 raised it from 8192; chatCtxSize, NOT exposed in [models.local_chat_host] which only has enable+gguf). So heavy turns (memory + tool catalog + conversation) build requests > 16384 that the sidecar 400s on -> the 'no meaningful response' bug (now at least classified honestly via the F14 ErrContextCapacity fix). FIX: (1) clamp the EFFECTIVE context budget to the bundled host's actual ctx-size so the framework never builds a request larger than the model can accept, reserving output space (ctx holds prompt+generation); (2) expose ctx_size as a [models.local_chat_host] knob (parallel to the threads knob) and raise the default (Qwen3-30B-A3B supports far more; on a 124GB host a 32768 KV cache is cheap); (3) paginate the tool catalog for ENUMERATION/INTROSPECTION ('list all your tools/skills') which bypasses the tool_search 4000-budget and injects the full 37-tool catalog (8416/8544-token prompts) - cap to the tool_search budget + paginate ('showing 9 of 37, ask for next'). Budget-to-real-window + paginate-catalog + raise-ctx-size, together. v1.3.7 (F14 classification already shipped).",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "high",
+      "section": "Local runtime",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "internal/daemon/chat_sidecar.go (chatCtxSize=16384, not a knob)",
+        "[context] max_tokens=128000 + [context_budget] tiers vs the sidecar ctx (16x mismatch)",
+        "tool catalog enumeration bypasses tool_search token_budget=4000"
       ]
     }
   ]
