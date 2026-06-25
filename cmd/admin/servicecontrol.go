@@ -2,6 +2,7 @@ package admin
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -38,6 +39,25 @@ func daemonStatus(cfg *core.Config) (raw, display string) {
 		}
 	}
 	return raw, raw
+}
+
+// restartedDaemonStatus reports the daemon status after a restart, reporting the
+// PID that IS now running rather than the previous one. daemon.Control("restart")
+// returns before the new daemon writes its PID file, so a plain status read catches
+// a stale or absent PID; this polls briefly for a PID that differs from oldPID
+// before falling back to the current status display.
+func restartedDaemonStatus(cfg *core.Config, oldPID int, timeout time.Duration) string {
+	deadline := time.Now().Add(timeout)
+	for {
+		if pid, found, err := daemon.ReadPIDFile(daemon.PIDFilePath(cfg)); err == nil && found && pid > 0 && pid != oldPID {
+			return fmt.Sprintf("running (PID %d)", pid)
+		}
+		if time.Now().After(deadline) {
+			_, display := daemonStatus(cfg)
+			return display
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
 }
 
 // serviceControlSubcommands builds a fresh set of the six control subcommands.
@@ -151,13 +171,13 @@ func newServiceRestartCmd() *cobra.Command {
 				return err
 			}
 			cmdutil.PrintSection("Daemon · restart")
+			oldPID, _, _ := daemon.ReadPIDFile(daemon.PIDFilePath(&cfg))
 			_, before := daemonStatus(&cfg)
 			cmdutil.PrintStep("was: %s", before)
 			if err := daemon.Control(&cfg, "restart"); err != nil {
 				return fmt.Errorf("restart failed: %w", err)
 			}
-			_, after := daemonStatus(&cfg)
-			cmdutil.PrintOK("restarted — now: %s", after)
+			cmdutil.PrintOK("restarted — now: %s", restartedDaemonStatus(&cfg, oldPID, 3*time.Second))
 			return nil
 		},
 	}
