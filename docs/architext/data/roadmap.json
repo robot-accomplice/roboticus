@@ -1295,6 +1295,22 @@
     "internal/core/agency_config.go (CloudTokenDailyLimit)",
     "internal/agencyexec/pipeline_executor.go (CloudModelRoute gate)"
    ]
+  },
+  {
+   "id": "agency-runs-local-on-bundled-host",
+   "title": "Agency loop runs on the bundled local host (hard requirement; re-enable precondition)",
+   "kind": "feature",
+   "status": "planned",
+   "priority": "high",
+   "section": "Agency",
+   "dateAdded": "2026-06-25T00:00:00.000Z",
+   "summary": "Operator firm requirement 2026-06-25: 'the agency loop really needs to be run with a local LLM' \u2014 autonomous/agency turns must run on the bundled local chat host, NEVER paid cloud, and this is a precondition to RE-ENABLE agency (currently emergency-disabled after it self-resumed per-minute paid DeepSeek burn the instant credits topped up). Newly feasible now the bundled runtime works (exec-bit fix). v1.3.6 shipped the FOUNDATION (agency-scoped Input.PreferLocalModel honored only on Autonomous turns) but it uses findLocalModel() which returns the first healthy local PROVIDER NAME (e.g. 'bundled-chat') as ModelOverride \u2014 generic, not the explicit bundled route, and the provider-name->model resolution is unverified. HARDEN to the 4 design requirements: (1) route agency turns EXPLICITLY to llm.SidecarChatRoutingSpec() = 'bundled-chat/bundled-local' (not a generic local pick), distinct from interactive turns which keep cloud quality; (2) OVERRIDE the capability-evidence gate for agency turns \u2014 the router lists bundled-local as 'ignored: no runtime evidence for TOOL_USE/EXECUTION', which would exclude it; low-stakes read-only agency checks (observe/summarize/diagnose) must make the local model eligible (ModelOverride bypasses the router, but verify it reaches the bundled host); (3) the local context must FIT agency prompts \u2014 bundled ctx is 16384 (v1.3.6, up from 8192) but real agent prompts hit ~13.7k; trim agency prompts to a COMPACT local prompt and/or raise ctx so local agency turns don't 400; (4) the autonomous-spend cost guard + the harvester junk-filter [v1.3.6 DONE] still apply. Add a test asserting an Autonomous turn routes to bundled-chat/bundled-local. Gates agency re-enablement together with the close-the-loop path and the cost guard.",
+   "evidence": [
+    "internal/pipeline/pipeline_run_stages.go (preferLocalModelForTurn -> ModelOverride = findLocalModel)",
+    "internal/pipeline/pipeline_gaps_quality.go (findLocalModel returns provider name)",
+    "internal/llm/chat_sidecar.go (SidecarChatRoutingSpec)",
+    "internal/agencyexec/pipeline_executor.go"
+   ]
   }
  ]
 }
