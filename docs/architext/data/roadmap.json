@@ -1457,6 +1457,22 @@
         "internal/agent/loop_think.go:207 (task_deferral + execution_truth rejections)",
         "guard-cull-and-canned-substitution-systemic + per-turn-retry-cost-ceiling (related)"
       ]
+    },
+    {
+      "id": "live-swap-propagate-model-identity",
+      "title": "Live model-swap must propagate model identity to status/health/routing/Comparison",
+      "summary": "Strixfeind triage F10 2026-06-25 (recorded-state verified). After installing+activating a new chat model via Models->Catalog (live, no restart), the sidecar genuinely swaps (llama-server /props model_path + ps show the new gguf, new pid, breaker closed, completion in 1.44s, log 'pinned, and activated live' + config.changed fields=[models] applied), BUT 10+ min later /api/agent/status active_model AND primary_model, and /api/health models.primary, all still report the OLD gguf. config.toml has no primary/chat-host/model key, so the surfaced identity comes from a source (DB/state) the live swap path did not update. Impact: (1) status/health/dashboard misreport the live model, misleading operators + automation (broke a completion-watcher that polled active_model and never saw the flip); (2) CORRUPTS the measured-Comparison feature, which keys grades by gguf filename -> it keeps attributing new measurements to the OLD model identity (measured evidence bound to the wrong model). Fix: the install/pin/live-activate path must update the in-memory routing model identity (active/primary) + the status+health snapshot, not just swap the sidecar process; verify the measured-Comparison store re-keys to the new gguf after a swap.",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "high",
+      "section": "Local runtime",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "internal/api/ws_control_catalog.go (chat-model-install live-activate path)",
+        "internal/daemon/chat_sidecar.go (RestartChatSidecar swaps process, not routing identity)",
+        "/api/agent/status active_model+primary_model, /api/health models.primary (stale source: DB/state)",
+        "measured-Comparison store (grades keyed by gguf filename)"
+      ]
     }
   ]
 }
