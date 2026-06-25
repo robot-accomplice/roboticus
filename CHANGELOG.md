@@ -56,7 +56,7 @@ local-first and honest.
   failed "permission denied" and the local runtime silently degraded to cloud/n-gram — unrecoverable
   by re-pin, enable, toggle, or even a daemon restart. The install/upgrade now marks anything under
   `bin/` executable, and the daemon re-asserts the bit (chmod +x) on every sidecar launch.
-- **Bundled chat sidecar context raised to 32768** so the local route fits real agent prompts
+- **Bundled chat sidecar context raised to 16384** so the local route fits real agent prompts
   (~13–14k tokens); the prior 8192 rejected real turns with HTTP 400 "exceeds context size".
 - **Grounding judge fails open** when it cannot render a verdict (provider error, timeout, or an
   unparseable reply) — it now keeps the model's honest content instead of suppressing it behind a
