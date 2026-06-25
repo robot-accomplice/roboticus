@@ -454,3 +454,34 @@ func TestCronWorker_CircuitBackoffNotPermanentDisable(t *testing.T) {
 		t.Errorf("a successful run must reset consecutive_errors (self-heal); got %d", ce)
 	}
 }
+
+// TestCronWorker_OneShotDisablesAfterRun pins one-shot semantics: a ScheduleAt
+// ("run once") job disables itself after running, instead of re-firing every tick
+// forever. The runaway began as "run once now" tasks that persisted and fired every
+// minute; a real one-shot must run exactly once.
+func TestCronWorker_OneShotDisablesAfterRun(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	past := time.Now().UTC().Add(-time.Minute).Format(time.RFC3339)
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO cron_jobs (id, name, agent_id, schedule_kind, schedule_expr, payload_json, enabled)
+		 VALUES ('os', 'one-shot', 'a1', 'at', ?, '{}', 1)`, past); err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+	exec := CronExecutorFunc(func(context.Context, *CronJob) error { return nil })
+	w := NewCronWorker(store, "inst", time.Second, exec, nil)
+	_ = w.executeJob(ctx, &CronJob{ID: "os", Name: "one-shot", Kind: ScheduleAt, Expression: past}, time.Now().UTC())
+
+	var enabled int
+	var status string
+	if err := store.QueryRowContext(ctx,
+		`SELECT enabled, COALESCE(last_status,'') FROM cron_jobs WHERE id='os'`).Scan(&enabled, &status); err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+	if enabled != 0 {
+		t.Errorf("one-shot must self-disable after running (run once); enabled=%d", enabled)
+	}
+	if status != "completed" {
+		t.Errorf("status = %q, want 'completed'", status)
+	}
+}

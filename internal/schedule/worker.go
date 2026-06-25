@@ -240,7 +240,15 @@ func (w *CronWorker) executeJob(ctx context.Context, job *CronJob, now time.Time
 	w.recordRun(ctx, run)
 	w.resetConsecutiveErrors(ctx, job.ID)
 	w.resetRetry(ctx, job.ID)
-	w.updateLastRun(ctx, job, now)
+	if job.Kind == ScheduleAt {
+		// One-shot ("run once") semantics: a ScheduleAt job runs exactly once, then
+		// disables itself. Without this it re-fires every tick forever — EvaluateAt
+		// stays true once the timestamp passes and CalculateNextRun returns the past
+		// timestamp. Disabling a COMPLETED one-shot is correct (not a sticky failure).
+		w.completeOneShot(ctx, job, now)
+	} else {
+		w.updateLastRun(ctx, job, now)
+	}
 	return nil
 }
 
@@ -398,6 +406,20 @@ func (w *CronWorker) applyCircuitBackoff(ctx context.Context, job *CronJob, now 
 	w.resetRetry(ctx, job.ID)
 	log.Warn().Str("job", job.Name).Str("job_id", job.ID).Int("consecutive_errors", failures).
 		Dur("cooldown", cooldown).Msg("cron circuit backoff: job paused (soft degradation, self-heals on next success)")
+}
+
+// completeOneShot disables a one-shot (ScheduleAt) job after it has run, so a
+// "run once" task runs exactly once instead of re-firing every tick. This is
+// completion, not a circuit-breaker disable: the job did its job.
+func (w *CronWorker) completeOneShot(ctx context.Context, job *CronJob, now time.Time) {
+	if _, err := w.store.ExecContext(ctx,
+		`UPDATE cron_jobs SET enabled = 0, last_status = 'completed', next_run_at = NULL,
+		        last_run_at = ?, lease_holder = NULL, lease_expires_at = NULL WHERE id = ?`,
+		now.UTC().Format(time.RFC3339), job.ID); err != nil {
+		w.reportSchedulerErr(err, "complete_one_shot")
+		return
+	}
+	log.Info().Str("job", job.Name).Str("job_id", job.ID).Msg("one-shot cron job completed; disabled (runs once)")
 }
 
 func (w *CronWorker) recordRun(ctx context.Context, run *CronRun) {
