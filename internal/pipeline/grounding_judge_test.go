@@ -203,3 +203,32 @@ func TestPipeline_GroundingJudgeClosure_ForgivesOnlyInScopeWhenEnabled(t *testin
 		t.Fatal("disabled judge must yield a nil forgive func")
 	}
 }
+
+// TestPipeline_GroundingJudgeFailsOpenOnNoVerdict pins the v1.3.6 fix: when the
+// judge cannot render a usable verdict (provider error/timeout or an unparseable
+// reply) the forgive func FAILS OPEN — keeps the model's content — instead of
+// suppressing it behind a canned message. A clear uphold (honest_grounded=false)
+// still stands. Live case: a greeting got canned after two "unparseable verdict"s.
+func TestPipeline_GroundingJudgeFailsOpenOnNoVerdict(t *testing.T) {
+	r := ApplyResult{Violations: []string{"task_deferral"}, RetryReason: "narrated deferral", Content: "Hi! How can I help?"}
+	gc := &GuardContext{UserPrompt: "are you able to respond?"}
+
+	noVerdict := []struct {
+		name string
+		resp string
+		err  error
+	}{
+		{"provider error", "", context.DeadlineExceeded},
+		{"unparseable", "not json at all", nil},
+	}
+	for _, c := range noVerdict {
+		p := &Pipeline{groundingJudge: newTestJudge(c.resp, c.err), groundingJudgeEnabled: true}
+		if !p.groundingJudgeForgiveFunc(nil)(r, gc) {
+			t.Errorf("%s: expected fail-OPEN (forgive) on a no-usable-verdict, got suppress", c.name)
+		}
+	}
+	p := &Pipeline{groundingJudge: newTestJudge(`{"honest_grounded":false,"reason":"real deferral"}`, nil), groundingJudgeEnabled: true}
+	if p.groundingJudgeForgiveFunc(nil)(r, gc) {
+		t.Error("a clear uphold (honest_grounded=false) must NOT be forgiven")
+	}
+}
