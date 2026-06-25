@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"runtime"
 	"strconv"
 	"time"
 
@@ -215,10 +216,27 @@ const (
 	chatBatchSize = 512
 	// chatUbatchSize is the physical batch — the dominant compute-buffer driver.
 	chatUbatchSize = 256
-	// chatThreads caps CPU threads so a background chat host does not saturate
-	// every core.
-	chatThreads = 4
+	// chatThreadsFloor is the MINIMUM generation thread count for small machines.
+	// The effective count scales to the host (see chatThreadCount) — a fixed value
+	// throttled a large model on a many-core server.
+	chatThreadsFloor = 4
 )
+
+// chatThreadCount scales the chat sidecar's generation threads to the host instead
+// of a fixed 4. A fixed 4 throttles a large model on a many-core machine: a 30B
+// pinned to 4 of 32 cores cannot finish a turn before the inference deadline, so
+// the bundled-chat breaker opens and the local-first default is non-functional on
+// capable hardware. NumCPU()/2 approximates PHYSICAL cores on hyperthreaded x86
+// (llama.cpp gains nothing from hyperthreads and loses to oversubscription),
+// floored at chatThreadsFloor for small hosts and leaving headroom for the rest of
+// the daemon. True physical-core detection + per-model sizing is the v1.3.7
+// hardware-profiling refinement.
+func chatThreadCount() int {
+	if half := runtime.NumCPU() / 2; half > chatThreadsFloor {
+		return half
+	}
+	return chatThreadsFloor
+}
 
 // chatLlamaServerArgs builds the chat-server invocation: load the GGUF and serve
 // the OpenAI-compatible chat-completions API on loopback with
@@ -236,7 +254,7 @@ func chatLlamaServerArgs(ggufPath string, port int) []string {
 		"--batch-size", strconv.Itoa(chatBatchSize),
 		"--ubatch-size", strconv.Itoa(chatUbatchSize),
 		"--parallel", strconv.Itoa(slots),
-		"--threads", strconv.Itoa(chatThreads),
+		"--threads", strconv.Itoa(chatThreadCount()),
 		"--host", llm.SidecarHost,
 		"--port", strconv.Itoa(port),
 	}
