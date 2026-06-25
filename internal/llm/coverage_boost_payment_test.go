@@ -46,7 +46,7 @@ func TestClient_Complete_402_Payment(t *testing.T) {
 	defer ts.Close()
 
 	client, _ := NewClientWithHTTP(&Provider{
-		Name: "pay-test", URL: ts.URL, Format: FormatOpenAI,
+		Name: "pay-test", URL: ts.URL, Format: FormatOpenAI, X402Enabled: true,
 	}, ts.Client())
 	client.SetPaymentHandler(&testPaymentHandler{header: "paid-token"})
 
@@ -86,7 +86,7 @@ func TestClient_Complete_402_PaymentFails(t *testing.T) {
 	defer ts.Close()
 
 	client, _ := NewClientWithHTTP(&Provider{
-		Name: "pay-fail", URL: ts.URL, Format: FormatOpenAI,
+		Name: "pay-fail", URL: ts.URL, Format: FormatOpenAI, X402Enabled: true,
 	}, ts.Client())
 	client.SetPaymentHandler(&testPaymentHandler{err: fmt.Errorf("insufficient funds")})
 
@@ -229,7 +229,7 @@ func TestClient_Stream_402_Payment(t *testing.T) {
 	defer ts.Close()
 
 	client, _ := NewClientWithHTTP(&Provider{
-		Name: "stream-pay", URL: ts.URL, Format: FormatOpenAI,
+		Name: "stream-pay", URL: ts.URL, Format: FormatOpenAI, X402Enabled: true,
 	}, ts.Client())
 	client.SetPaymentHandler(&testPaymentHandler{header: "stream-paid"})
 

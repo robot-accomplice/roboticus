@@ -276,9 +276,11 @@ func (c *Client) completePrepared(ctx context.Context, prepared *preparedRequest
 	}
 	defer func() { _ = resp.Body.Close() }()
 
-	// x402 micropayment: if provider returns 402 and we have a handler, attempt
-	// to pay and retry exactly once.
-	if resp.StatusCode == http.StatusPaymentRequired && c.paymentHandler != nil {
+	// x402 micropayment: if an x402-opted-in provider returns 402 and we have a
+	// handler, attempt to pay and retry exactly once. A 402 from any other provider
+	// means "out of credits" — it falls through to parseErrorResponseBody, which maps
+	// it to ErrCreditExhausted, instead of triggering an on-chain wallet payment.
+	if resp.StatusCode == http.StatusPaymentRequired && c.paymentHandler != nil && c.provider.X402Enabled {
 		retryResp, payErr := c.payAndRetry(ctx, resp, prepared.body, requestURL)
 		if payErr != nil {
 			return nil, nil, payErr

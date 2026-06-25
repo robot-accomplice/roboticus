@@ -24,6 +24,7 @@ func ProvidersFromConfig(cfg *core.Config) (providers []Provider, fallbacks []st
 			EmbeddingPath:    pc.EmbeddingPath,
 			EmbeddingModel:   pc.EmbeddingModel,
 			IsLocal:          pc.IsLocal,
+			X402Enabled:      pc.X402Enabled,
 			CostPerInputTok:  pc.CostPerInputToken,
 			CostPerOutputTok: pc.CostPerOutputToken,
 			AuthHeader:       pc.AuthHeader,
