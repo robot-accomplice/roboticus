@@ -1239,6 +1239,20 @@
     "LICENSE: tiny.place is GPLv3 - network-API/protocol integration does not link their code, but do not vendor their client source; confirm at Release Planning",
     "OPEN QUESTIONS for Release Planning (approval boundary): Solana settlement vs Roboticus EVM-today wallet/x402 (new chain adapter, or does tiny.place accept EVM x402?); peer-trust model for inbound agent-to-agent messages through the authority gate; identity-key custody (BYO, see byo-wallet self-custody); keep AI-forward framing (interoperability first, payments as a feature)"
    ]
+  },
+  {
+   "id": "hardware-profile-fit-and-throughput",
+   "title": "First-boot hardware analysis + opt-in throughput profiling (model-fit basis)",
+   "summary": "Operator directive 2026-06-25. TWO STAGES. (1) FIRST-BOOT hardware analysis (automatic, lightweight): detect+persist a real machine profile \u2014 CPU (arch, perf/efficiency cores, threads), total+available RAM, GPU/accelerator (Metal on Apple Silicon, NPU/TOPS where exposed), disk type/free \u2014 and drive the catalog 'fits my hardware' estimate (= quant resident size + KV-cache for the configured context + overhead, vs detected available RAM) and the recommended tier. REPLACES the bonkers fit-estimate defect: today fit = a flat ~3.6x multiplier on download size (Q4_K_M 16.8GB -> 'needs ~61GB'), so a 32GB box thinks nothing fits. (2) OPT-IN deeper profiling (user-triggered): load representative tiers and measure on-THIS-hardware performance \u2014 tokens/sec (prompt+gen), time-to-first-token, memory headroom under load, thermal/throttle on sustained generation \u2014 persist + feed recommendations ('runs but 6 tok/s' vs 'comfortable'). Distinct from the Comparison exercise (model QUALITY grading, host-disruptive, currently tool-starvation-contaminated): hardware profiling = THIS machine's throughput, kept separate. Build on existing detection (chat_catalog.go RAM detection; Models page '32GB-10CPU'); the gap is richer persisted first-boot profile + accurate fit estimate + the opt-in throughput pass. Respect advise-not-restrict (surface limits, never block an install). Route to Release Planning.",
+   "kind": "feature",
+   "status": "planned",
+   "priority": "high",
+   "section": "Local runtime",
+   "dateAdded": "2026-06-25T00:00:00.000Z",
+   "evidence": [
+    "internal/llm/chat_catalog.go (existing RAM detection)",
+    "internal/api/dashboard_spa.html (Models page fit estimate / recommended tier)"
+   ]
   }
  ]
 }
