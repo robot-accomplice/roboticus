@@ -1546,6 +1546,20 @@
         "internal/wallet/wallet_poller.go:120 ('no passphrase found in keystore')",
         "fresh-install wallet/keystore setup flow"
       ]
+    },
+    {
+      "id": "installer-systemd-restartsec-and-warm-restart",
+      "title": "Installer: sane systemd RestartSec (not 120s) + keep the chat host warm across restart",
+      "summary": "Strixfeind triage I5 2026-06-25. The generated systemd unit sets RestartSec=120 with Restart=always, so EVERY restart (manual, config-required, or crash) blanks the service for a full 2 minutes before systemd brings it back. On strixfeind this presented as 'website not responding': a clean graceful restart at 19:35 (no crash/OOM - 'graceful shutdown complete', systemd 'Deactivated successfully') left the dashboard dark until systemd waited out RestartSec=120 and restarted at 19:37 (~2 min dark). Fix: the installer should generate a sane RestartSec (e.g. 2-5s); workaround applied live was a drop-in RestartSec=2. RELATED optimization (note): restart-to-full-ready is dominated by MODEL LOAD - the HTTP server is ready ~2-3s after start but the bundled chat host reload of the 18G Q4_K_M adds ~15-20s before local inference is live again. Argues for keeping the chat host warm / fast-revalidate across restarts so a restart doesn't pay the full model-load latency. Pairs with installer-systemd-unit-user-home + installer-selinux-binary-context.",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Installer",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "roboticus service install (systemd unit generation: RestartSec=120 + Restart=always)",
+        "internal/daemon chat sidecar reload on restart (~15-20s model-load latency, no warm-keep)"
+      ]
     }
   ]
 }
