@@ -6,6 +6,52 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.3.6] - 2026-06-25
+
+Incident-driven patch. A runaway one-shot-as-recurring cron fired every minute for ~9 hours,
+drained the paid provider, and spammed 285 messages; the rolling-triage backlog surfaced the
+root causes. Theme: stop the bleed, hold the tool-surface floor, and make the framework
+local-first and honest.
+
+### Added
+
+- **Bundled llama.cpp chat sidecar is the local-first default provider.** `roboticus setup` now
+  offers `bundled` first and as the default (local model, no API key, no Ollama), routing the
+  primary to the bundled chat sidecar; README and dashboard provider colors align to the bundled
+  runtime. Local-first onboarding with no separate install.
+- **Localized prefer-local for autonomous turns.** `AgencyConfig.PreferLocalModel` (default on)
+  routes agency-delegated turns to a free local model with cloud fallback, scoped strictly to
+  autonomous turns so it never downgrades an interactive user turn.
+- **`roboticus status` shows the binary version.**
+
+### Fixed
+
+- **Mandatory `request_tools` + `recall_memory` tool-surface floor.** These two tools are now on
+  the surface of every turn, never prunable by any envelope (lightweight, focused, truncated, or
+  read-only). Recorded production showed `request_tools` denied 372x while the surface-widen
+  signal was ignored, making tool-starvation an unrecoverable lockout; a failing test proved the
+  v1.3.5 widen did not cover it.
+- **x402 micropayment no longer hijacks any HTTP 402.** A standard keyed provider's 402 ("out of
+  credits") was misread as a crypto micropayment request and attempted an on-chain wallet payment.
+  x402 is now gated to providers explicitly opted in (`x402_enabled`); every other 402 maps to an
+  honest "out of credits".
+- **Soft self-healing cron circuit-breaker.** A failing job's `consecutive_errors` was never
+  incremented, so it re-fired forever. After repeated failures a job now backs off with an
+  exponential, capped cooldown and self-heals on its next success, a soft degradation rather than
+  a permanent disable.
+- **Real one-shot cron semantics.** A "run once" task now runs exactly once (`now`/ISO-timestamp
+  resolves to a self-disabling one-shot) instead of persisting as a recurring `* * * * *` job.
+- **Agency harvester no longer records trivial acknowledgements or timestamp stubs** as unresolved
+  questions, ending the per-tick "unresolved: sure" treadmill.
+- **Scheduler-evidence projection augments, never overwrites** a correct model answer.
+- **Bundled embedder is a validated hard default** — `bundled-embedder` resolves to the daemon
+  sidecar (validated like the daemon's own bind), with an honest n-gram fallback, instead of
+  silently degrading.
+- **Soak-port isolation** — release soaks no longer grab a co-located production instance's bundled
+  sidecar ports.
+- **Honest local-activation banner** — the models page no longer claims a model "is being activated
+  locally now" while the supervisor is degraded; it points to the Local runtime health card.
+
 ## [1.3.5] - 2026-06-24
 
 Two answer-fidelity / tool-access fixes found by recorded-state RCA on the live production
