@@ -70,17 +70,19 @@ func TestStartChatSidecar_NoopWhenBinaryMissing(t *testing.T) {
 }
 
 func TestChatLlamaServerArgs(t *testing.T) {
-	args := chatLlamaServerArgs("/models/chat.gguf", 11436)
+	args := chatLlamaServerArgs("/models/chat.gguf", 11436, 7)
 	joined := strings.Join(args, " ")
 	// Generation-appropriate flags + bounds (distinct from the embedder's tiny
-	// caps): a real context window, prompt-ingest batch, and the single SERIAL slot
-	// (llm.SidecarChatSlots) with one full per-turn --ctx-size window.
+	// caps): a real context window, prompt-ingest batch, the single SERIAL slot
+	// (llm.SidecarChatSlots) with one full per-turn --ctx-size window, and the
+	// resolved host-scaled thread count (not a fixed constant).
 	for _, want := range []string{
 		"--model /models/chat.gguf",
 		"--ctx-size " + strconv.Itoa(chatCtxSize*llm.SidecarChatSlots),
 		"--batch-size " + strconv.Itoa(chatBatchSize),
 		"--ubatch-size " + strconv.Itoa(chatUbatchSize),
 		"--parallel " + strconv.Itoa(llm.SidecarChatSlots),
+		"--threads 7",
 		"--port 11436",
 	} {
 		if !strings.Contains(joined, want) {

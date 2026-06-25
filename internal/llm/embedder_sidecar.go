@@ -3,12 +3,37 @@ package llm
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 
 	"roboticus/internal/core"
 )
+
+// EnvEmbedderPort / EnvChatSidecarPort override the bundled sidecar loopback ports
+// (defaults 11435 / 11436). A co-located test/soak instance sets these so its bundled
+// sidecars do not collide with a production instance's (which keep the defaults).
+// Production never sets them. See SidecarPortFromEnv.
+const (
+	EnvEmbedderPort    = "ROBOTICUS_EMBEDDER_PORT"
+	EnvChatSidecarPort = "ROBOTICUS_CHAT_SIDECAR_PORT"
+)
+
+// SidecarPortFromEnv returns the port named by env, or defaultPort when it is unset,
+// empty, or not a valid TCP port. Lets a co-located soak/test daemon run its bundled
+// sidecars off the default ports so they cannot collide with a production daemon's
+// sidecars (the recurring "prod embedder fell back to ollama/n-gram while a soak held
+// :11435" failure).
+func SidecarPortFromEnv(env string, defaultPort int) int {
+	if v := strings.TrimSpace(os.Getenv(env)); v != "" {
+		if p, err := strconv.Atoi(v); err == nil && p > 0 && p < 65536 {
+			return p
+		}
+	}
+	return defaultPort
+}
 
 // The bundled embedder sidecar is a roboticus-managed llama-server process
 // serving the pinned nomic GGUF over a loopback OpenAI-compatible API. It is a
@@ -78,11 +103,17 @@ func SidecarHealthURL(port int) string {
 	return SidecarBaseURL(port) + sidecarHealthPath
 }
 
+// BundledEmbedderProviderName is the reserved provider name for the daemon-managed
+// nomic sidecar. Selecting it (memory.embedding_provider) resolves to the bundled
+// embedder (probed + validated), not a cfg.Providers entry — so the resolver prefers
+// a reachable bundled embedder over the n-gram floor, named + honest in logs/status.
+const BundledEmbedderProviderName = "bundled-embedder"
+
 // SidecarProvider builds the Provider that binds the EmbeddingClient to the
 // loopback sidecar. It is a local, key-free, OpenAI-compatible embedder.
 func SidecarProvider(port int) *Provider {
 	return &Provider{
-		Name:           "bundled-embedder",
+		Name:           BundledEmbedderProviderName,
 		URL:            SidecarBaseURL(port),
 		Format:         FormatOpenAI,
 		EmbeddingPath:  sidecarEmbeddingsPath,
@@ -177,4 +208,32 @@ func SidecarBinaryPath(cfg *core.Config) string {
 		name += ".exe"
 	}
 	return filepath.Join(core.InstanceDir(cfg), "embedder", "bin", name)
+}
+
+// EnsureSidecarBinaryExecutable verifies the bundled sidecar binary exists and is
+// executable, self-healing a missing exec bit (chmod 0755). A bundled llama-server
+// shipped without the exec bit (an install/upgrade defect) makes the supervisor's
+// spawn fail "permission denied" and silently degrades the local runtime to
+// cloud/n-gram; the daemon re-asserts the bit on every launch as defense-in-depth.
+// Returns healed=true when it had to restore the bit (caller should log it), or an
+// error when the binary is absent or the chmod fails (a distinct, surfaceable
+// "present but not executable" condition).
+func EnsureSidecarBinaryExecutable(binPath string) (healed bool, err error) {
+	fi, statErr := os.Stat(binPath)
+	if statErr != nil {
+		return false, statErr
+	}
+	if runtime.GOOS == "windows" {
+		// Windows has no Unix exec bit: executability is determined by file
+		// extension/ACL, not a mode bit, so os.Chmod can't set 0o111 and there is
+		// no stripped bit to heal. Verify presence (above) and no-op.
+		return false, nil
+	}
+	if fi.Mode()&0o111 != 0 {
+		return false, nil
+	}
+	if chErr := os.Chmod(binPath, 0o755); chErr != nil {
+		return false, fmt.Errorf("sidecar binary %s is present but not executable and chmod failed: %w", binPath, chErr)
+	}
+	return true, nil
 }

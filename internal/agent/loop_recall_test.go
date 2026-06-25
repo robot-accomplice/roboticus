@@ -118,3 +118,45 @@ func TestProactiveNoEvidence_ReadsRecallMemoryOutput(t *testing.T) {
 		t.Fatalf("observation must not name the retired tool: %q", out)
 	}
 }
+
+// TestLoop_RequestToolsHook_ReadOnlyRejectsWriteTool pins the ABORT finding fix: on
+// a read-only-confined turn, request_tools must NOT hydrate a state-changing tool
+// onto the surface (mirroring filterReadOnlyToolDefs) — otherwise the mandatory
+// floor's guaranteed request_tools lets the model re-admit write tools the read-only
+// filter removed. A read-only tool still hydrates.
+func TestLoop_RequestToolsHook_ReadOnlyRejectsWriteTool(t *testing.T) {
+	reg := NewToolRegistry()
+	registerLoopTestTool(t, reg, "recall_memory") // OperationMemoryRead -> read-only
+	registerLoopTestTool(t, reg, "write_file")    // OperationArtifactWrite -> NOT read-only
+
+	sess := NewSession("sess-request-tools-readonly", "agent-1", "TestBot")
+	sess.SetReadOnlyToolSurface(true)
+
+	hook := buildRequestToolsHook(context.Background(), sess, reg, nil)
+	loaded, unknown := hook([]string{"recall_memory", "write_file"})
+
+	loadedSet := map[string]bool{}
+	for _, n := range loaded {
+		loadedSet[n] = true
+	}
+	if !loadedSet["recall_memory"] {
+		t.Errorf("read-only tool recall_memory must still hydrate; loaded=%v", loaded)
+	}
+	if loadedSet["write_file"] {
+		t.Errorf("write_file must NOT hydrate onto a read-only surface; loaded=%v", loaded)
+	}
+	rejected := false
+	for _, n := range unknown {
+		if n == "write_file" {
+			rejected = true
+		}
+	}
+	if !rejected {
+		t.Errorf("write_file should be reported as not-hydrated on a read-only surface; unknown=%v", unknown)
+	}
+	for _, d := range sess.SelectedToolDefs() {
+		if d.Function.Name == "write_file" {
+			t.Error("read-only surface must not contain write_file after hydration")
+		}
+	}
+}

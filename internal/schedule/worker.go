@@ -222,6 +222,15 @@ func (w *CronWorker) executeJob(ctx context.Context, job *CronJob, now time.Time
 		run.ErrorMsg = err.Error()
 		log.Warn().Str("job", job.Name).Str("job_id", job.ID).Str("agent_id", job.AgentID).Err(err).Int64("duration_ms", duration.Milliseconds()).Msg("cron job failed")
 		w.recordRun(ctx, run)
+		// Circuit breaker as SOFT degradation, not a permanent disable: a job that
+		// fails this many times in a row stops hammering every cycle (the runaway:
+		// every-minute firing for 9h, burning paid inference + 285 messages), but
+		// stays enabled and self-heals on its next success — so we never trade a
+		// runaway for a sticky/permanent failure that needs manual recovery.
+		if count := w.bumpConsecutiveErrors(ctx, job.ID); count >= cronCircuitBreakerThreshold {
+			w.applyCircuitBackoff(ctx, job, now, count)
+			return err
+		}
 		w.handleRetry(ctx, job, now)
 		return err
 	}
@@ -229,8 +238,17 @@ func (w *CronWorker) executeJob(ctx context.Context, job *CronJob, now time.Time
 	run.Status = CronRunSuccess
 	log.Info().Str("job", job.Name).Str("job_id", job.ID).Str("agent_id", job.AgentID).Int64("duration_ms", duration.Milliseconds()).Msg("cron job completed")
 	w.recordRun(ctx, run)
+	w.resetConsecutiveErrors(ctx, job.ID)
 	w.resetRetry(ctx, job.ID)
-	w.updateLastRun(ctx, job, now)
+	if job.Kind == ScheduleAt {
+		// One-shot ("run once") semantics: a ScheduleAt job runs exactly once, then
+		// disables itself. Without this it re-fires every tick forever — EvaluateAt
+		// stays true once the timestamp passes and CalculateNextRun returns the past
+		// timestamp. Disabling a COMPLETED one-shot is correct (not a sticky failure).
+		w.completeOneShot(ctx, job, now)
+	} else {
+		w.updateLastRun(ctx, job, now)
+	}
 	return nil
 }
 
@@ -324,6 +342,84 @@ func (w *CronWorker) loadEnabledJob(ctx context.Context, jobID string) (*CronJob
 		job.NextRunAt = &t
 	}
 	return &job, nil
+}
+
+const (
+	// cronCircuitBreakerThreshold is the consecutive-failure count after which a job
+	// enters SOFT backoff (not a permanent disable). A genuinely broken job (e.g. a
+	// one-shot-as-recurring job in a tool-starved lockout) keeps failing; this stops
+	// it firing every cycle while still letting it recover if the cause is fixed.
+	cronCircuitBreakerThreshold = 5
+	cronBackoffBaseCooldown     = 5 * time.Minute
+	cronBackoffMaxCooldown      = 6 * time.Hour
+)
+
+// bumpConsecutiveErrors increments the job's consecutive-failure counter and
+// returns the new value.
+func (w *CronWorker) bumpConsecutiveErrors(ctx context.Context, jobID string) int {
+	if _, err := w.store.ExecContext(ctx,
+		`UPDATE cron_jobs SET consecutive_errors = consecutive_errors + 1 WHERE id = ?`, jobID); err != nil {
+		w.reportSchedulerErr(err, "bump_consecutive_errors")
+		return 0
+	}
+	var n int
+	if err := w.store.QueryRowContext(ctx,
+		`SELECT COALESCE(consecutive_errors, 0) FROM cron_jobs WHERE id = ?`, jobID).Scan(&n); err != nil {
+		w.reportSchedulerErr(err, "read_consecutive_errors")
+		return 0
+	}
+	return n
+}
+
+// resetConsecutiveErrors clears the failure counter after a successful run — the
+// self-heal that closes the circuit and restores normal cadence.
+func (w *CronWorker) resetConsecutiveErrors(ctx context.Context, jobID string) {
+	if _, err := w.store.ExecContext(ctx,
+		`UPDATE cron_jobs SET consecutive_errors = 0 WHERE id = ?`, jobID); err != nil {
+		w.reportSchedulerErr(err, "reset_consecutive_errors")
+	}
+}
+
+// applyCircuitBackoff is SOFT degradation, not a permanent disable: after a job
+// fails cronCircuitBreakerThreshold times in a row it is paused with an
+// exponentially growing (capped) cooldown via next_run_at, but stays ENABLED and
+// self-heals on its next success. This stops a broken job hammering every cycle
+// without trading the runaway for a sticky/permanent failure that needs a manual
+// daemon restart to clear.
+func (w *CronWorker) applyCircuitBackoff(ctx context.Context, job *CronJob, now time.Time, failures int) {
+	cooldown := cronBackoffBaseCooldown
+	for i := cronCircuitBreakerThreshold; i < failures && cooldown < cronBackoffMaxCooldown; i++ {
+		cooldown *= 2
+	}
+	if cooldown > cronBackoffMaxCooldown {
+		cooldown = cronBackoffMaxCooldown
+	}
+	nextRun := now.Add(cooldown).UTC().Format(time.RFC3339)
+	if _, err := w.store.ExecContext(ctx,
+		`UPDATE cron_jobs SET last_status = 'backoff', last_error = ?, next_run_at = ?,
+		        lease_holder = NULL, lease_expires_at = NULL WHERE id = ?`,
+		fmt.Sprintf("circuit backoff: %d consecutive failures, paused %s (self-heals on next success)", failures, cooldown),
+		nextRun, job.ID); err != nil {
+		w.reportSchedulerErr(err, "circuit_backoff")
+		return
+	}
+	w.resetRetry(ctx, job.ID)
+	log.Warn().Str("job", job.Name).Str("job_id", job.ID).Int("consecutive_errors", failures).
+		Dur("cooldown", cooldown).Msg("cron circuit backoff: job paused (soft degradation, self-heals on next success)")
+}
+
+// completeOneShot disables a one-shot (ScheduleAt) job after it has run, so a
+// "run once" task runs exactly once instead of re-firing every tick. This is
+// completion, not a circuit-breaker disable: the job did its job.
+func (w *CronWorker) completeOneShot(ctx context.Context, job *CronJob, now time.Time) {
+	if _, err := w.store.ExecContext(ctx,
+		`UPDATE cron_jobs SET enabled = 0, last_status = 'completed', next_run_at = NULL,
+		        last_run_at = ?, lease_holder = NULL, lease_expires_at = NULL WHERE id = ?`,
+		now.UTC().Format(time.RFC3339), job.ID); err != nil {
+		w.reportSchedulerErr(err, "complete_one_shot")
+		return
+	}
+	log.Info().Str("job", job.Name).Str("job_id", job.ID).Msg("one-shot cron job completed; disabled (runs once)")
 }
 
 func (w *CronWorker) recordRun(ctx context.Context, run *CronRun) {

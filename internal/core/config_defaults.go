@@ -334,6 +334,10 @@ func defaultAgencyConfig() AgencyConfig {
 		MaxCandidateAttempts:    DefaultAgencyMaxCandidateAttempts,
 		AttemptWindowHours:      24,
 		ParkRetryAfterHours:     168,
+		// Route the low-complexity autonomous loop to a local model by default
+		// (free), cloud as fallback — stops paying a cloud provider for every
+		// observe/summarize/diagnose cadence tick. Scoped to autonomous turns only.
+		PreferLocalModel: true,
 	}
 }
 

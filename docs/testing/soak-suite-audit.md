@@ -1,8 +1,28 @@
 # Soak Suite Audit
 
-> The v1.2.0 refresh is the current release gate. The `1.0.8` audit below is
-> retained as history (suite shape, RCA chain, gap-matrix taxonomy) and is no
-> longer the active gate.
+> The v1.3.6 refresh is the current release gate. The `v1.2.0` and `1.0.8`
+> audits below are retained as history (suite shape, RCA chain, gap-matrix
+> taxonomy) and are no longer the active gate.
+
+## v1.3.6 Refresh
+
+- Status: behavioral-soak gate **closed** for `1.3.6` — full suite GREEN on the frozen release HEAD.
+- Date: 2026-06-25 (`tmp-soak-suite/20260625-183803`), `just soak-suite`, gate-on-resolution.
+- Embedder under test: the **bundled** llama.cpp nomic sidecar; behavior runners on the cloud
+  strong model `deepseek/deepseek-v4-pro`. Isolation: `fresh` disposable state on the dedicated
+  test instance, never production.
+- Scorecard (all nine PASS, exit 0; the authoritative artifact is `scorecard.json`):
+  embedder 21.0s · local-chat-host 151.2s · battery 778.9s · adversarial 652.4s ·
+  memory-grounding 94.5s · prompt-compression 82.3s · soak-fuzz 288.0s · answer-fidelity 2.4s ·
+  answer-fidelity-live 40.3s. The `local-chat-host` runner exercised the share-based sidecar
+  threads live (chat 7 / embedder 2 on the 10-core host).
+- Provenance: release HEAD on `c/v1.3.6`, code-identical to the tag (the only post-soak commit is
+  the obsolete-test deletion that aligns HEAD with the validated working tree).
+- Closure note (blind spot resolved): an interim embedder-runner RED was root-caused (Rule 17) to a
+  **leaked prior soak daemon** polluting the box (a go-build temp instance left running alongside
+  production), not the embedder code — proven by RED→cleanup→GREEN; production was untouched. This
+  reinforces the soak-port-isolation gate and argues for reaping orphaned soak instances on suite
+  start (captured for follow-up).
 
 ## v1.2.0 Refresh
 

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"os"
 	"strconv"
 	"time"
 
@@ -44,19 +43,23 @@ func (d *Daemon) startChatSidecar(ctx context.Context) {
 		return
 	}
 	binPath := llm.SidecarBinaryPath(d.cfg)
-	if _, err := os.Stat(binPath); err != nil {
-		log.Warn().Str("path", binPath).
-			Msg("bundled chat host enabled but llama-server is not provisioned; local chat route stays unavailable")
+	healed, err := llm.EnsureSidecarBinaryExecutable(binPath)
+	if err != nil {
+		log.Warn().Str("path", binPath).Err(err).
+			Msg("bundled chat host enabled but llama-server is not provisioned/usable; local chat route stays unavailable")
 		return
 	}
-	d.launchChatSidecar(ctx, binPath, spec)
+	if healed {
+		log.Warn().Str("path", binPath).Msg("chat llama-server was not executable (stripped exec bit from install/upgrade); restored 0755")
+	}
+	d.launchChatSidecar(ctx, binPath, spec, resolveChatThreads(d.cfg))
 }
 
 // launchChatSidecar runs the chat sidecar under a CANCELABLE child of parentCtx, tracking
 // its cancel + a done channel so RestartChatSidecar can stop-and-wait before relaunching
 // (the new process must not race the loopback port the old one held). The goroutine joins
 // the daemon WaitGroup so shutdown reaps it.
-func (d *Daemon) launchChatSidecar(parentCtx context.Context, binPath string, spec llm.GGUFSpec) {
+func (d *Daemon) launchChatSidecar(parentCtx context.Context, binPath string, spec llm.GGUFSpec, threads int) {
 	sidecarCtx, cancel := context.WithCancel(parentCtx)
 	done := make(chan struct{})
 	d.chatSidecarMu.Lock()
@@ -67,7 +70,7 @@ func (d *Daemon) launchChatSidecar(parentCtx context.Context, binPath string, sp
 	go func() {
 		defer d.wg.Done()
 		defer close(done)
-		d.runChatSidecar(sidecarCtx, binPath, spec)
+		d.runChatSidecar(sidecarCtx, binPath, spec, threads)
 	}()
 }
 
@@ -110,10 +113,14 @@ func (d *Daemon) RestartChatSidecar(ctx context.Context) error {
 		return nil
 	}
 	binPath := llm.SidecarBinaryPath(&cfg)
-	if _, statErr := os.Stat(binPath); statErr != nil {
-		return fmt.Errorf("bundled llama-server not provisioned at %s: %w", binPath, statErr)
+	healed, exErr := llm.EnsureSidecarBinaryExecutable(binPath)
+	if exErr != nil {
+		return fmt.Errorf("bundled llama-server not provisioned/usable at %s: %w", binPath, exErr)
 	}
-	d.launchChatSidecar(d.runtimeCtx, binPath, spec)
+	if healed {
+		log.Warn().Str("path", binPath).Msg("chat llama-server was not executable (stripped exec bit from install/upgrade); restored 0755")
+	}
+	d.launchChatSidecar(d.runtimeCtx, binPath, spec, resolveChatThreads(&cfg))
 	log.Info().Str("model", spec.File).Msg("bundled chat host restarted at runtime; local chat route live without a daemon restart")
 	return nil
 }
@@ -123,7 +130,7 @@ func (d *Daemon) RestartChatSidecar(ctx context.Context) error {
 // first healthy it runs a one-shot generation probe; the route is already
 // registered, so a failed probe just logs (the breaker handles the unhealthy
 // window). Blocks until ctx is cancelled.
-func (d *Daemon) runChatSidecar(ctx context.Context, binPath string, spec llm.GGUFSpec) {
+func (d *Daemon) runChatSidecar(ctx context.Context, binPath string, spec llm.GGUFSpec, threads int) {
 	ggufPath := llm.BundledGGUFPath(d.cfg, spec)
 	if err := llm.ProvisionGGUF(ctx, spec, ggufPath, provisionHTTPClient(), func(msg string) {
 		log.Info().Str("chat_host", "provision").Msg(msg)
@@ -132,11 +139,13 @@ func (d *Daemon) runChatSidecar(ctx context.Context, binPath string, spec llm.GG
 		return
 	}
 
-	port := llm.DefaultChatSidecarPort
+	port := llm.SidecarPortFromEnv(llm.EnvChatSidecarPort, llm.DefaultChatSidecarPort)
+	log.Info().Int("threads", threads).Int("port", port).
+		Msg("bundled chat host: resolved CPU generation threads (host-scaled to physical cores; override via models.local_chat_host.threads)")
 	sup := proc.NewSupervisor(
 		proc.Options{
 			Command:     binPath,
-			Args:        chatLlamaServerArgs(ggufPath, port),
+			Args:        chatLlamaServerArgs(ggufPath, port, threads),
 			Env:         sidecarLibraryEnv(binPath), // reused: DYLD/LD_LIBRARY_PATH for the bundled libs
 			StderrLimit: proc.DefaultStderrLimit,
 			Sandbox:     d.cfg.SandboxApplier(),
@@ -193,16 +202,21 @@ func (d *Daemon) ChatSidecarState() string {
 // defaults: large enough to be a usable local route, bounded so a background
 // host does not starve the host machine.
 const (
-	// chatCtxSize is the context window. Generous enough for a turn's prompt +
-	// reply on a small local model, while keeping the KV/compute buffers bounded.
-	chatCtxSize = 8192
+	// chatCtxSize is the context window. It must fit a REAL agent prompt plus the
+	// reply: an interactive turn's prompt (system + memory + the mandatory tool
+	// floor + history) is routinely ~13-14k tokens, so the prior 8192 rejected real
+	// turns with HTTP 400 "exceeds the available context size". 16384 fits the
+	// observed prompts with reply headroom while keeping the KV-cache footprint
+	// roughly half of a 32k window — 32k on a 14B-class model would OOM a 16GB host
+	// (the bundled-default target), and an OOM-killed sidecar is surfaced via the
+	// supervisor's OnStartError rather than degrading silently. A RAM-derived /
+	// per-host configurable context (sized from available memory + the pinned model)
+	// is the proper fix, tracked for v1.3.7; 16384 is the safe interim default.
+	chatCtxSize = 16384
 	// chatBatchSize is the logical batch for prompt ingest.
 	chatBatchSize = 512
 	// chatUbatchSize is the physical batch — the dominant compute-buffer driver.
 	chatUbatchSize = 256
-	// chatThreads caps CPU threads so a background chat host does not saturate
-	// every core.
-	chatThreads = 4
 )
 
 // chatLlamaServerArgs builds the chat-server invocation: load the GGUF and serve
@@ -212,8 +226,10 @@ const (
 // one inference at a time, so concurrent turns queue client-side (the chat provider's
 // MaxConcurrency) rather than contending for compute on one CPU-bound local model and
 // timing out under burst. The single slot keeps one full per-turn --ctx-size window
-// with no multi-slot KV-cache multiplication.
-func chatLlamaServerArgs(ggufPath string, port int) []string {
+// with no multi-slot KV-cache multiplication. threads is the resolved CPU generation
+// thread count (see resolveChatThreads): host-scaled, not a fixed value that
+// throttled a large model on a many-core host.
+func chatLlamaServerArgs(ggufPath string, port int, threads int) []string {
 	slots := llm.SidecarChatSlots
 	return []string{
 		"--model", ggufPath,
@@ -221,7 +237,7 @@ func chatLlamaServerArgs(ggufPath string, port int) []string {
 		"--batch-size", strconv.Itoa(chatBatchSize),
 		"--ubatch-size", strconv.Itoa(chatUbatchSize),
 		"--parallel", strconv.Itoa(slots),
-		"--threads", strconv.Itoa(chatThreads),
+		"--threads", strconv.Itoa(threads),
 		"--host", llm.SidecarHost,
 		"--port", strconv.Itoa(port),
 	}

@@ -3,12 +3,28 @@ package llm
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
 	"roboticus/internal/core"
 )
+
+// freeLoopbackPort binds and immediately releases a loopback port, returning a
+// port number that (almost certainly) has nothing listening on it. Used for the
+// "unreachable sidecar" path so the test never collides with a real co-located
+// chat sidecar serving on DefaultChatSidecarPort (a prod/dev instance on :11436).
+func freeLoopbackPort(t *testing.T) int {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("reserve free port: %v", err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+	_ = ln.Close()
+	return port
+}
 
 // validChatGGUF is a fully-specified spec used to drive the "configured" path.
 // The values are placeholders — EffectiveChatHost only checks that the spec is
@@ -228,7 +244,7 @@ func TestValidateSidecarGeneration_FailsOnOffPromptOutput(t *testing.T) {
 }
 
 func TestValidateSidecarGeneration_FailsOnTransportError(t *testing.T) {
-	c, err := NewClient(SidecarChatProvider(DefaultChatSidecarPort)) // nothing listening
+	c, err := NewClient(SidecarChatProvider(freeLoopbackPort(t))) // guaranteed nothing listening
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}

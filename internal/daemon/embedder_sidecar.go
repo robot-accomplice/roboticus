@@ -3,7 +3,6 @@ package daemon
 import (
 	"context"
 	"net/http"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -34,10 +33,14 @@ func (d *Daemon) startEmbedderSidecar(ctx context.Context) {
 		return
 	}
 	binPath := llm.SidecarBinaryPath(d.cfg)
-	if _, err := os.Stat(binPath); err != nil {
-		log.Warn().Str("path", binPath).
-			Msg("bundled embedder selected but llama-server is not provisioned; staying on the config-resolved embedder")
+	healed, err := llm.EnsureSidecarBinaryExecutable(binPath)
+	if err != nil {
+		log.Warn().Str("path", binPath).Err(err).
+			Msg("bundled embedder selected but llama-server is not provisioned/usable; staying on the config-resolved embedder")
 		return
+	}
+	if healed {
+		log.Warn().Str("path", binPath).Msg("embedder llama-server was not executable (stripped exec bit from install/upgrade); restored 0755")
 	}
 	d.wg.Add(1)
 	go func() {
@@ -60,7 +63,7 @@ func (d *Daemon) runEmbedderSidecar(ctx context.Context, binPath string) {
 		return
 	}
 
-	port := llm.DefaultSidecarPort
+	port := llm.SidecarPortFromEnv(llm.EnvEmbedderPort, llm.DefaultSidecarPort)
 	sup := proc.NewSupervisor(
 		proc.Options{
 			Command:     binPath,
@@ -163,9 +166,6 @@ const (
 	// memory driver. A modest value keeps RSS small at negligible throughput
 	// cost for our short inputs.
 	sidecarUbatchSize = 512
-	// sidecarThreads caps CPU threads so a background embedder doesn't saturate
-	// every core during the consolidation backfill sweep.
-	sidecarThreads = 4
 )
 
 // llamaServerArgs builds the embedding-server invocation: load the GGUF, serve
@@ -180,7 +180,9 @@ func llamaServerArgs(ggufPath string, port int) []string {
 		"--batch-size", strconv.Itoa(sidecarCtxSize),
 		"--ubatch-size", strconv.Itoa(sidecarUbatchSize),
 		"--parallel", "1",
-		"--threads", strconv.Itoa(sidecarThreads),
+		// Host-scaled but capped low: the embedder is light (short inputs + a
+		// background backfill sweep), so it leaves more headroom than the chat host.
+		"--threads", strconv.Itoa(resolveEmbedderThreads()),
 		"--host", llm.SidecarHost,
 		"--port", strconv.Itoa(port),
 	}

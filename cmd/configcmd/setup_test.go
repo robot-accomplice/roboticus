@@ -201,3 +201,20 @@ func TestBuildConfigTOML_AdditionalBundledCloudProviders(t *testing.T) {
 		}
 	}
 }
+
+// TestBuildConfigTOML_Bundled pins the local-first default: 'bundled' routes the
+// primary to the bundled llama.cpp chat sidecar with no [providers.*] block and no
+// API key (the synthetic loopback sidecar). The whole point of the bundled sidecar
+// is local-first onboarding with no Ollama and no key.
+func TestBuildConfigTOML_Bundled(t *testing.T) {
+	out := buildConfigTOML("Neufreund", "bundled", "")
+	if !strings.Contains(out, `primary = "bundled-chat/bundled-local"`) {
+		t.Errorf("bundled setup must route primary to the bundled chat sidecar; got:\n%s", out)
+	}
+	if strings.Contains(out, "[providers.") {
+		t.Errorf("bundled setup must not write a [providers.*] block (synthetic sidecar); got:\n%s", out)
+	}
+	if strings.Contains(out, "api_key") {
+		t.Errorf("bundled setup must not reference an API key; got:\n%s", out)
+	}
+}

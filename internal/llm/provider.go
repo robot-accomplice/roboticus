@@ -34,6 +34,10 @@ type Provider struct {
 	// local timeout, so requests queue client-side instead of piling into a deep
 	// server-side queue and timing out.
 	MaxConcurrency int `json:"max_concurrency,omitempty"`
+	// X402Enabled opts this provider into x402 micropayment-on-402. OFF by default:
+	// a standard keyed provider returns HTTP 402 to mean "out of credits", which must
+	// map to ErrCreditExhausted, never trigger an on-chain wallet payment.
+	X402Enabled bool `json:"x402_enabled,omitempty"`
 }
 
 // ProviderBehavior describes provider-specific deviations from a shared wire

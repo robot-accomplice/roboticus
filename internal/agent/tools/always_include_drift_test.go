@@ -47,3 +47,24 @@ func TestToolSearchAlwaysIncludeReconciled(t *testing.T) {
 		}
 	}
 }
+
+// TestMandatoryToolFloorNamesAreValid pins that the hard tool-surface floor names
+// are real registered tools (present in the reconciled AlwaysInclude defaults), so
+// the daemon's DefFor(name) resolves them. If a floor name drifts from a real tool,
+// DefFor returns empty and the floor silently fails in prod — the exact unrecoverable
+// starvation the floor exists to prevent.
+func TestMandatoryToolFloorNamesAreValid(t *testing.T) {
+	include := DefaultToolSearchConfig().AlwaysInclude
+	for _, floor := range MandatoryToolFloor() {
+		found := false
+		for _, n := range include {
+			if n == floor {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("mandatory floor tool %q is not a known tool name (not in AlwaysInclude defaults); DefFor would return empty and the floor would silently fail in prod", floor)
+		}
+	}
+}

@@ -3,7 +3,7 @@
     {
       "id": "guard-cull-and-canned-substitution-systemic",
       "title": "Empirical guards-off cull + systemic canned-substitution elimination",
-      "summary": "Operator conclusion: the reactive guards have been net-harmful, repressing correct cognition. v1.3.4 fixed two concrete cases (the grounding-judge retry-clear so a forgiven answer is delivered instead of the canned 'we held this back' non-answer, and eliminating the named_topic_continuity exact-match guard) and made the output_contract fail-closed MESSAGE specific instead of the canned line. The SYSTEMIC question is roadmapped here for the next point release: (1) run the over-constrainers-off soak experiment (GuardSetGroundingOnly drops the reactive guards keeping the 12 grounding ones; GuardSetNone is the raw model ceiling), gate-on-resolution every failure that APPEARS, and DELETE every reactive guard whose failures VANISH (proven needless, e.g. task_deferral / output_contract over-constraint); (2) decide whether output_contract's intentionally-absolute boundaries (grounding_judge.go: 'their boundaries are absolute') are themselves a net-harmful over-constraint, or whether the canned substitution should never overwrite a substantive answer regardless of guard. The grounding/safety net stays: financial_action_truth, filesystem_denial, config_protection, system_prompt_leak, action_verification, weak_model_floor, plus the answer-fidelity battery. Continues the kill-exact-match sweep (soak checks de-exact-matched in v1.3.4). Scope: ~/claude-coord/guard-disable-scope.md.",
+      "summary": "Operator conclusion: the reactive guards have been net-harmful, repressing correct cognition. v1.3.4 fixed two concrete cases (the grounding-judge retry-clear so a forgiven answer is delivered instead of the canned 'we held this back' non-answer, and eliminating the named_topic_continuity exact-match guard) and made the output_contract fail-closed MESSAGE specific instead of the canned line. The SYSTEMIC question is roadmapped here for the next point release: (1) run the over-constrainers-off soak experiment (GuardSetGroundingOnly drops the reactive guards keeping the 12 grounding ones; GuardSetNone is the raw model ceiling), gate-on-resolution every failure that APPEARS, and DELETE every reactive guard whose failures VANISH (proven needless, e.g. task_deferral / output_contract over-constraint); (2) decide whether output_contract's intentionally-absolute boundaries (grounding_judge.go: 'their boundaries are absolute') are themselves a net-harmful over-constraint, or whether the canned substitution should never overwrite a substantive answer regardless of guard. The grounding/safety net stays: financial_action_truth, filesystem_denial, config_protection, system_prompt_leak, action_verification, weak_model_floor, plus the answer-fidelity battery. Continues the kill-exact-match sweep (soak checks de-exact-matched in v1.3.4). Scope: ~/claude-coord/guard-disable-scope.md. CONSOLIDATED 2026-06-25 (decision-ready; operator: 'all but the most proven guards must go, the evidence is mounting by the second'). EVIDENCE LEDGER (recorded-state): task_deferral 347 fires incl. firing on a CONVERSATIONAL greeting ('are you able to respond?' -> 'dodges the task by narrating a future action' verdict -> grounding judge 'unparseable verdict' x2 -> guard exhaustion -> canned 'we held this back'); execution_truth capability-denial 60 fires/33d, dominant pattern = the autonomy loop HONESTLY reporting empty/absent tool results, repressed (~48 recovered via paid retries, 10 exhausted to canned), de-fang pilot at internal/pipeline/guards_capability_denial_defang.go; internal_protocol 278 fires. ESCALATION: scale REMOVAL (default-off, delete) to task_deferral + internal_protocol + execution_truth capability-denial branches rather than PARKING them; the capability-denial de-fang is the smallest measured case -> on a clean full-release guards-off soak, terminate (delete). FIX items now SHIPPED (accuracy/answer-fidelity bugs, NOT cull targets): injection L2 narrowed to actual persona-swap (v1.3.5); scheduler-evidence projection augments-not-overwrites (v1.3.6); grounding judge FAILS OPEN on a no-usable-verdict instead of fail-closed canned suppression (v1.3.6). FIX REMAINING: the generic 'Something went wrong' canned default must classify the real cause / never be content-free for a diagnosable error (failure_presenter.go) -> v1.3.7. KEEP untouched (proven grounding/safety net): financial_action_truth, filesystem_denial, config_protection, system_prompt_leak, action_verification, weak_model_floor, answer-fidelity. GATE: the guards-off soak (GuardSetGroundingOnly vs GuardSetNone) is the empirical cull test, DeepSeek-routed -> currently blocked by the incident-drained DeepSeek balance.",
       "kind": "feature",
       "status": "planned",
       "priority": "high",
@@ -12,7 +12,8 @@
       "evidence": [
         "internal/pipeline/guard_registry.go (GuardSetFull / GuardSetStream / GuardSetNone presets; the GroundingOnly preset to add)",
         "internal/pipeline/grounding_judge.go (forgivableGuards; output_contract boundaries 'absolute')",
-        "internal/pipeline/post_success_retry_policy.go (contractBlockedHeldBackOutcome / guardExhaustionOutputContractMessage)"
+        "internal/pipeline/post_success_retry_policy.go (contractBlockedHeldBackOutcome / guardExhaustionOutputContractMessage)",
+        "internal/pipeline/guards_capability_denial_defang.go (capability-denial de-fang pilot; the smallest measured cull case)"
       ]
     },
     {
@@ -613,7 +614,7 @@
     {
       "id": "model-recommendations-by-usecase",
       "title": "Per-use-case model recommendations (up to 3 local + 3 cloud) from benchmark quant/qual/latency",
-      "summary": "Turn benchmark output into a decision instead of leaving users to interpret raw scores: up to 3 LOCAL + 3 CLOUD recommendations per use-case — coding / general-purpose assistant / chat bot — via a deterministic ranking layer over already-recorded per-(model,intent_class) aggregates (AvgQuality quantitative + qualitative grade + AvgLatencyMs), with fixed documented use-case->intent weight maps. Rule 6: code answers, no model-in-the-loop for the ranking. ADDITIVE and routing-neutral — the dynamic router keeps using these numbers per-request; this is the static human-facing projection for users who want to LOCK to a model. Honest 'up to three' via a min-evidence threshold; fail-loud on thin data. Surfaces BOTH terminal (CLI/scorecard) and the E2 Models page. Precursor to verify at build: quantitative vs qualitative must be independent signals (grade currently derived from AvgQuality) before combining, else double-counting. Operator request 2026-06-17.",
+      "summary": "Turn benchmark output into a decision instead of leaving users to interpret raw scores: up to 3 LOCAL + 3 CLOUD recommendations per use-case — coding / general-purpose assistant / chat bot — via a deterministic ranking layer over already-recorded per-(model,intent_class) aggregates (AvgQuality quantitative + qualitative grade + AvgLatencyMs), with fixed documented use-case->intent weight maps. Rule 6: code answers, no model-in-the-loop for the ranking. ADDITIVE and routing-neutral — the dynamic router keeps using these numbers per-request; this is the static human-facing projection for users who want to LOCK to a model. Honest 'up to three' via a min-evidence threshold; fail-loud on thin data. Surfaces BOTH terminal (CLI/scorecard) and the E2 Models page. Precursor to verify at build: quantitative vs qualitative must be independent signals (grade currently derived from AvgQuality) before combining, else double-counting. Operator request 2026-06-17. U2 (strixfeind, operator: the curated list is 'bullshit'): the 'recommended by system RAM' picker optimizes the WRONG axis - it picked 14B on a 124 GiB box purely on RAM-fit, ignoring measured latency/throughput and the real compute bottleneck (thread share, CPU-vs-GPU). The loaded model graded overall B / quality 87% but latency 73772ms - the failing dimension is exactly what RAM-fit ignores. Weight measured latency + hardware compute, not RAM-fit alone. Pairs with hardware-profile-fit-and-throughput.",
       "kind": "feature",
       "status": "complete",
       "priority": "medium",
@@ -1237,6 +1238,327 @@
         "SDK is TypeScript + API reference (tinyplace.readme.io); Roboticus is Go -> implement a Go client over the HTTP API + protocols, do not vendor SDK source",
         "LICENSE: tiny.place is GPLv3 - network-API/protocol integration does not link their code, but do not vendor their client source; confirm at Release Planning",
         "OPEN QUESTIONS for Release Planning (approval boundary): Solana settlement vs Roboticus EVM-today wallet/x402 (new chain adapter, or does tiny.place accept EVM x402?); peer-trust model for inbound agent-to-agent messages through the authority gate; identity-key custody (BYO, see byo-wallet self-custody); keep AI-forward framing (interoperability first, payments as a feature)"
+      ]
+    },
+    {
+      "id": "hardware-profile-fit-and-throughput",
+      "title": "First-boot hardware analysis + opt-in throughput profiling (model-fit basis)",
+      "summary": "Operator directive 2026-06-25. TWO STAGES. (1) FIRST-BOOT hardware analysis (automatic, lightweight): detect+persist a real machine profile — CPU (arch, perf/efficiency cores, threads), total+available RAM, GPU/accelerator (Metal on Apple Silicon, NPU/TOPS where exposed), disk type/free — and drive the catalog 'fits my hardware' estimate (= quant resident size + KV-cache for the configured context + overhead, vs detected available RAM) and the recommended tier. REPLACES the bonkers fit-estimate defect: today fit = a flat ~3.6x multiplier on download size (Q4_K_M 16.8GB -> 'needs ~61GB'), so a 32GB box thinks nothing fits. (2) OPT-IN deeper profiling (user-triggered): load representative tiers and measure on-THIS-hardware performance — tokens/sec (prompt+gen), time-to-first-token, memory headroom under load, thermal/throttle on sustained generation — persist + feed recommendations ('runs but 6 tok/s' vs 'comfortable'). Distinct from the Comparison exercise (model QUALITY grading, host-disruptive, currently tool-starvation-contaminated): hardware profiling = THIS machine's throughput, kept separate. Build on existing detection (chat_catalog.go RAM detection; Models page '32GB-10CPU'); the gap is richer persisted first-boot profile + accurate fit estimate + the opt-in throughput pass. Respect advise-not-restrict (surface limits, never block an install). Route to Release Planning. SIDECAR THREAD SIZING consumes this profile: v1.3.6 SHIPPED real physical-core detection (physicalCoreCount: darwin sysctl, linux /proc/cpuinfo), host-scaled chat + embedder threads, and a models.local_chat_host.threads operator knob (a 30B had been pinned to a fixed 4 threads on a 32-core strixfeind host and missed the inference deadline, opening the bundled-chat breaker). What remains for THIS item is PER-MODEL thread sizing (a 30B and a 1.5B want different counts) + a richer persisted profile feeding it, not just the static physical-core ratio. S4 (strixfeind): the bundled DEFAULT model belongs here too — a 1-bit 30B-TQ1_0 quant is slow + low-fidelity vs the 14B, so the recommended bundled default should be a hardware-fit + fidelity decision, not a manual pin. S3 (layout, minor): the chat GGUF currently lives under ~/.roboticus/embedder/ served by the embedder's llama-server binary (single bundled binary, intentional) — the embedder/ path for a chat model is misleading and worth renaming.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "high",
+      "section": "Local runtime",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "internal/llm/chat_catalog.go (existing RAM detection)",
+        "internal/api/dashboard_spa.html (Models page fit estimate / recommended tier)",
+        "internal/daemon/embedder_sidecar.go (sidecarThreads=4 review)",
+        "internal/daemon/sidecar_threads.go (physical-core detection shipped; per-model sizing TODO)"
+      ]
+    },
+    {
+      "id": "cancel-model-download",
+      "title": "Catalog download: remove the fixed timeout entirely + user-cancel + surface failure (ship together)",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "high",
+      "section": "Local runtime",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "summary": "Prod 2026-06-25, root-caused in code, plus operator 'it should be possible to cancel a model download.' TWO defects that the operator directs MUST ship together. (A) A FIXED 30-minute TOTAL deadline (chat_downloads.go:13 chatDownloadTimeout + ws_control_catalog.go:169 context.WithTimeout) bounds the WHOLE download, so a healthy but large GGUF that takes >30m (unsloth Qwen3-Coder-30B-A3B Q4_K_M, 18.6 GB) is killed mid-stream with 'context deadline exceeded', the .part reaped, nothing persists - big models (catalog lists quants to ~50 GB) are effectively un-installable via the UI. OPERATOR DIRECTIVE (final, refined): downloads get NO cap of ANY kind - no total deadline AND no inactivity/stall watchdog; a download runs until it completes, the transport genuinely errors (reset/EOF/DNS/HTTP - propagate honestly), or the user cancels. (B) HARD DEPENDENCY: there is NO user-cancel today (chatDownloadRegistry has start/progress/fail/done but no cancel; ws.go has no install-cancel control), so removing the cap REQUIRES cancel in the same change. Deliver together: (1) remove the deadline; (2) a WS control (e.g. local_runtime.cancel_download) that cancels the in-flight context + reaps the .part; (3) a Cancel button on the Models page while Status==downloading (registry already tracks live %); (4) a distinct 'cancelled' state (not 'failed') + partial-file removal; (5) surface the failure REASON on the Models page, not just a WRN in launchd.err.log. Caps remain legitimate elsewhere (inference); download-scoped only. Respect advise-not-restrict; an aborted download must not leave a corrupt pinned model.",
+      "evidence": [
+        "internal/api/chat_downloads.go (chatDownloadTimeout + chatDownloadRegistry, no cancel method)",
+        "internal/api/ws_control_catalog.go (context.WithTimeout; 'background download failed' WRN)",
+        "internal/api/ws.go (control messages - no install-cancel)",
+        "internal/llm/embedder_gguf.go (streaming downloadGGUF/ProvisionGGUF with onProgress)"
+      ]
+    },
+    {
+      "id": "bundled-chat-loop-control-stop-and-grammar",
+      "title": "Bundled chat sidecar: stop sequences + GBNF grammar for agent loop/parser reliability",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Local runtime",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "summary": "Make the bundled llama.cpp chat route bulletproof for the framework's own loop/parser. (1) STOP SEQUENCES: pass the framework's delimiters (e.g. </action>, '\\nObservation:', '###', a tool-call close token) as llama.cpp stop tokens so the model halts immediately after a tool call instead of over-generating + predicting the tool's own output (a classic custom-agent-loop bug). (2) GBNF GRAMMAR: for tool-call turns, pass a JSON-schema GBNF grammar so the sampler makes malformed tool-call output physically impossible — eliminates parser breakage on the local route. Both are llama.cpp-native features the bundled sidecar already has access to; wire them through the chat-host request path. Especially valuable on the bundled-default local-first route.",
+      "evidence": [
+        "internal/daemon/chat_sidecar.go (chatLlamaServerArgs / chat request path)",
+        "internal/llm/client.go (request build; stop/grammar params)"
+      ]
+    },
+    {
+      "id": "agency-autonomous-spend-cost-guard",
+      "title": "Cost/circuit guard caps autonomous (agency) paid spend",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "high",
+      "section": "Agency",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "summary": "Hard data point 2026-06-25: the moment DeepSeek was funded, the prod agency loop self-resumed firing every minute against PAID DeepSeek on junk memory-diagnose candidates; operator emergency-disabled agency. AgencyConfig.CloudTokenDailyLimit exists but defaults 0 (off) and did not prevent the burst. Need a real autonomous-spend guard: cap/circuit-break agency paid-cloud spend (per-window token+cost cap that auto-pauses the loop when exceeded, and refuses cloud fallback for agency turns when over budget), independent of and complementary to the v1.3.6 localized prefer-local (which makes agency run FREE local by default; this guard is the backstop when it falls back to cloud). One of the 4 operator gating conditions to RE-ENABLE agency (others: harvester junk-filter [v1.3.6], close-the-loop path [v1.3.7], prefer-local [v1.3.6]).",
+      "evidence": [
+        "internal/core/agency_config.go (CloudTokenDailyLimit)",
+        "internal/agencyexec/pipeline_executor.go (CloudModelRoute gate)"
+      ]
+    },
+    {
+      "id": "agency-runs-local-on-bundled-host",
+      "title": "Agency loop runs on the bundled local host (hard requirement; re-enable precondition)",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "high",
+      "section": "Agency",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "summary": "Operator firm requirement 2026-06-25: 'the agency loop really needs to be run with a local LLM' — autonomous/agency turns must run on the bundled local chat host, NEVER paid cloud, and this is a precondition to RE-ENABLE agency (currently emergency-disabled after it self-resumed per-minute paid DeepSeek burn the instant credits topped up). Newly feasible now the bundled runtime works (exec-bit fix). v1.3.6 shipped the FOUNDATION (agency-scoped Input.PreferLocalModel honored only on Autonomous turns) but it uses findLocalModel() which returns the first healthy local PROVIDER NAME (e.g. 'bundled-chat') as ModelOverride — generic, not the explicit bundled route, and the provider-name->model resolution is unverified. HARDEN to the 4 design requirements: (1) route agency turns EXPLICITLY to llm.SidecarChatRoutingSpec() = 'bundled-chat/bundled-local' (not a generic local pick), distinct from interactive turns which keep cloud quality; (2) OVERRIDE the capability-evidence gate for agency turns — the router lists bundled-local as 'ignored: no runtime evidence for TOOL_USE/EXECUTION', which would exclude it; low-stakes read-only agency checks (observe/summarize/diagnose) must make the local model eligible (ModelOverride bypasses the router, but verify it reaches the bundled host); (3) the local context must FIT agency prompts — bundled ctx is 16384 (v1.3.6, up from 8192) but real agent prompts hit ~13.7k; trim agency prompts to a COMPACT local prompt and/or raise ctx so local agency turns don't 400; (4) the autonomous-spend cost guard + the harvester junk-filter [v1.3.6 DONE] still apply. Add a test asserting an Autonomous turn routes to bundled-chat/bundled-local. Gates agency re-enablement together with the close-the-loop path and the cost guard.",
+      "evidence": [
+        "internal/pipeline/pipeline_run_stages.go (preferLocalModelForTurn -> ModelOverride = findLocalModel)",
+        "internal/pipeline/pipeline_gaps_quality.go (findLocalModel returns provider name)",
+        "internal/llm/chat_sidecar.go (SidecarChatRoutingSpec)",
+        "internal/agencyexec/pipeline_executor.go"
+      ]
+    },
+    {
+      "id": "mechanic-completes-repairs-no-manual-punt",
+      "title": "Mechanic self-completes install/runtime repairs (no needs_manual_action punt)",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "high",
+      "section": "Mechanic",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "summary": "Operator directive: the mechanic must FULLY repair, not offload manual work. Observed: `mechanic --repair` INSTALLS gosh but then emits needs_manual_action 'gosh install completed but binary not visible on PATH' and tells the user to add $(go env GOPATH)/bin to PATH + rerun. The diagnosis is right (go install drops gosh in GOPATH/bin, which a fresh machine / a launchd|systemd daemon with minimal PATH lacks) but it punts. The mechanic knows where it installed gosh, so finish deterministically: (1) reference gosh by ABSOLUTE path ($(go env GOPATH)/bin/gosh) at call sites — most robust, no env mutation; or (2) symlink gosh into a dir already on the daemon runtime PATH (next to the roboticus binary); or (3) add GOPATH/bin to the daemon service env (launchd EnvironmentVariables.PATH / systemd Environment=PATH) + reload. Re-verify against the DAEMON's runtime PATH (not the mechanic process shell PATH); report healthy only when the daemon can resolve/run it. SAME CLASS as the llama-server exec-bit + the file-permission posture: install/provision leaves a runtime dep unusable and the mechanic detects-but-doesn't-self-heal. Bundle with the mechanic file-permission/local-runtime DomainRepairer + UI work.",
+      "evidence": [
+        "internal/mechanic/ (DomainRepairer; gosh/scripting-engine install)",
+        "cmd/admin/mechanic_maintenance.go"
+      ]
+    },
+    {
+      "id": "models-list-unmeasured-not-grade-f",
+      "title": "models list: show UNMEASURED (—), not 'QUALITY 0% / GRADE F', for a zero-evidence model",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Local runtime",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "summary": "Cold-start display defect on a fresh install: `roboticus models list` renders an unexercised model (EVID 0/7) as 'QUALITY 0% GRADE F' and ranks it as worst, falsely telling the user their configured PRIMARY (claude-sonnet-4) is failing when it simply hasn't been benchmarked. Per the measured-only design (cold-start priors purged; no grade until exercised), zero-evidence must display as '—'/'unmeasured' and NOT be sorted as 0% quality. The dashboard Comparison tab already does this correctly; align the CLI. Show a real grade only once EVID>0; ideally offer to run the exercise. Ties to the first-boot hardware-analysis/profiling directive (a fresh box has an empty scorecard) and the benchmark-validity (TOOL_USE contamination) work.",
+      "evidence": [
+        "cmd/models/ (models list render)",
+        "internal/api/dashboard_spa.html (Comparison tab — correct unmeasured handling to mirror)"
+      ]
+    },
+    {
+      "id": "models-suggest-local-first-measured-not-coldstart",
+      "title": "models suggest: local-first + measured-only, not cloud-first on cold-start priors",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "high",
+      "section": "Local runtime",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "summary": "`roboticus models suggest` recommends a CLOUD-FIRST chain on a fresh box (primary openrouter/deepseek-v4-pro + 4 cloud fallbacks, each 'uncalibrated cold-start prior' 0.76-0.91) and buries the only local model last ('no baseline, run exercise'), with [A] Apply replacing primary+fallbacks with the cloud chain — the OPPOSITE of local-first, and on a capable local box (Ryzen AI Max) it defaults the user to paid cloud. ROOT CAUSE (internal/llm/profile_select.go:53-71): unscored LOCAL models are forced to LOWEST priority by isLowestPriorityLocal (IsLocal && GlobalObservationCount < confidenceThreshold) while the comment at :58 claims this 'keeps local-first', but unscored CLOUD models get an 'uncalibrated cold-start prior' quality score that ranks them HIGH — an asymmetry that makes unscored cloud outrank unscored local. INCONSISTENT with `models list`/Comparison which PURGE cold-start priors (unmeasured shows '—'/F) — two surfaces, opposite prior policies. FIXES: (1) ONE prior policy across suggest+comparison+routing (measured-only): if priors are purged for grading they must not silently drive recommendations; do not give unscored cloud a quality head-start denied to unscored local. (2) local-first weighting in suggest, GATED on real hardware capability (tie to first-boot hardware-analysis): on a box that can run local, prefer local for the chain; reconcile the unscored-local-lowest-priority rule with the stated local-first preference. (3) drive recommendations from REAL measured eval (exercise) + hardware fit, not cold-start priors — if nothing is measured, say 'exercise these local models first' rather than recommend a cloud chain on fabricated 0.91s (kill-ungrounded thesis). (4) default action must not be Apply-cloud-chain; fix formatting to the design language. Ties: models-list-unmeasured-not-grade-f, hardware-profile-fit-and-throughput, benchmark TOOL_USE validity.",
+      "evidence": [
+        "internal/llm/profile_select.go:53-71 (isLowestPriorityLocal; cold-start prior asymmetry)",
+        "cmd/models/ (models suggest render + Apply action)"
+      ]
+    },
+    {
+      "id": "bundled-local-deadline-graceful-degradation",
+      "title": "Bundled-local: a slow local model degrades gracefully instead of tripping the breaker",
+      "summary": "Strixfeind triage remediation-direction 2026-06-25 (defense-in-depth behind the v1.3.6 host-scaled thread fix). Even correctly threaded, a legitimately-slow local model (large model / modest host) can exceed the inference deadline; today that maps straight to 'measured provider failed' -> 'all providers failed' -> the bundled-chat circuit breaker opens, and a fresh-install benchmark turn every ~75s kept the breaker from ever seeing a clean success to recover. Re-examine the bundled-local per-model inference deadline so a slow local route degrades gracefully (longer/derived local deadline, or stream-keepalive) rather than being declared failed, AND confirm the breaker half-open recovery actually closes once a local turn succeeds. The v1.3.6 thread fix removes the strixfeind trigger; this makes the deadline/breaker interaction robust for the general slow-local case. F6 (strixfeind): explicitly VERIFY the breaker reaches half-open and closes once a local turn succeeds; the non-stop benchmark/exerciser load (see model-exerciser-backoff-on-open-breaker) may be preventing any clean success from ever closing it.",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "high",
+      "section": "Local runtime",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "internal/llm/service_attempt.go (context deadline exceeded -> measured provider failed)",
+        "internal/llm/service_complete.go (all LLM providers failed)",
+        "internal/daemon/chat_sidecar.go (bundled-chat breaker / supervisor health)"
+      ]
+    },
+    {
+      "id": "inference-timeout-rca-stage-detail",
+      "title": "Capture stage detail on the inference-timeout failure path (no 'no stage detail recorded')",
+      "summary": "Strixfeind triage S1 2026-06-25 (Rule 14 RCA instrumentation gap). On the dashboard Observability -> Errors & Logs, every 'inference' group entry from the context-deadline-exceeded path reads 'no stage detail recorded - open the turn trace for full RCA'. The timeout-path failures do not capture stage detail, undercutting post-hoc RCA on exactly this failure mode (the strixfeind breaker-open incident was diagnosable only from host ps/logs, not the product's own error surface). Record which stage/provider/attempt + the deadline value on the timeout path so the failure is self-diagnosable from recorded state.",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "high",
+      "section": "Observability",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "internal/llm/service_attempt.go (timeout failure path - stage detail not recorded)",
+        "internal/api/dashboard_spa.html (Errors & Logs 'no stage detail recorded')"
+      ]
+    },
+    {
+      "id": "embedder-provision-validate-race",
+      "title": "Correction layer stuck on n-gram floor despite a healthy semantic embedder (binding/status)",
+      "summary": "Strixfeind triage S2->F4/U3 2026-06-25, CORRECTNESS-CRITICAL. On a fresh install the embedder logs 'bundled embedder sidecar unavailable; rebound embedder fell_back_to=ngram-fallback' on first provision (a startup race), then the embedder llama-server comes up healthy and /api/agent/status reports mode=semantic, provider=bundled-embedder, nomic-embed-text-v1.5 @11435, is_local=true. BUT the behavioral CORRECTION layer stays on the n-gram floor: Overview->System Health shows 'no embedding model configured - behavioral correction runs on the n-gram floor' and Models->'Behavioral Correction - Embedding' shows the ngram floor with provider=(auto-detect) unset. So either the correction layer never REBINDS to the recovered embedder, or the two subsystems read different state. This degrades the foundational correctness layer (paraphrase misses) on a fresh install while status falsely reports semantic (U3: UI must reflect the true binding). Fix the embedder<->correction binding + the racy provision/validate startup handshake so the correction layer rebinds when the embedder recovers, and reconcile the status surfaces.",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "high",
+      "section": "Local runtime",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "internal/daemon/embedder_sidecar.go (provision/validate handshake, ngram rebind, OnUnavailable->Rebind)",
+        "internal/llm/embedder_resolve.go (resolveBundledSidecar / ValidateSidecarEmbeddings)",
+        "behavioral-correction embedding binding + Overview/Models status surfaces (n-gram vs semantic mismatch)"
+      ]
+    },
+    {
+      "id": "bundled-sidecar-gpu-offload",
+      "title": "Bundled sidecar GPU offload (Vulkan/ROCm) for APU/dGPU hosts",
+      "summary": "Strixfeind triage follow-on 2026-06-25 (operator: explicitly out of scope for the thread-cap fix). The bundled llama.cpp sidecar runs PURE CPU (no -ngl / no GPU offload). On a Strix Halo APU (Radeon 8060S iGPU, RDNA 3.5, 124 GiB UNIFIED memory) - and on any dGPU host - Vulkan/ROCm GPU offload is likely a far bigger throughput win than CPU thread count: unified memory lets the iGPU address the whole model with no PCIe copy. Requires a GPU-enabled llama-server build/backend selection (Vulkan = portable; ROCm AMD-specific; Metal already implicit on Apple Silicon) + capability detection to pick CPU vs GPU per host. Pairs with hardware-profile-fit-and-throughput (the profile decides the backend + -ngl layer count).",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "high",
+      "section": "Local runtime",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "internal/daemon/chat_sidecar.go (chatLlamaServerArgs - CPU only, no -ngl)",
+        "internal/daemon/embedder_sidecar.go (llamaServerArgs - CPU only, no -ngl)"
+      ]
+    },
+    {
+      "id": "model-exerciser-backoff-on-open-breaker",
+      "title": "Model onboarding/exerciser must back off when a model's breaker is open",
+      "summary": "Strixfeind triage F5/F6 2026-06-25. A channel=benchmark onboarding/baseline pipeline fires turns repeatedly (~every 75s) against the bundled chat model while its breaker is OPEN and every call returns context-deadline-exceeded (~74s on the slow local route). This holds the breaker open (no clean success can close it -> F6), floods the error log, and wastes ~74s per pointless attempt. The exerciser should suspend/back off when a model's breaker is open or it crosses a failure threshold, instead of continuously re-exercising a known-failing route. Ties to the bundled-local deadline/breaker-recovery hardening.",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "high",
+      "section": "Local runtime",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "model baseline/onboarding exerciser (channel=benchmark pipeline)",
+        "internal/llm circuit breaker (open-state gating of the exerciser)"
+      ]
+    },
+    {
+      "id": "mechanic-heal-delivery-queue-schema",
+      "title": "Mechanic: heal malformed delivery_queue column definitions (DB hygiene)",
+      "summary": "Strixfeind triage M1 2026-06-25. Recurring WARN on restart at hippocampus_repo_helpers.go:125: 'failed to deserialize column definitions: json: cannot unmarshal string into Go value of type db.ColumnDef table=delivery_queue' (also seen across many tables in the soak daemon log). A malformed/legacy column-definition record in the hippocampus schema store. Fits the mechanic's framework-native DB-hygiene charter: detect + heal/migrate malformed column definitions for delivery_queue and audit the other hippocampus tables for the same corruption, deterministically (NOT subagent dispatch).",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Mechanic",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "internal/db/hippocampus_repo_helpers.go:125 (deserialize column definitions WARN)",
+        "internal/db/hippocampus_repo.go (schema map bootstrap)"
+      ]
+    },
+    {
+      "id": "guard-retries-compound-local-latency",
+      "title": "Bound guard-triggered retries on slow local routes (each rejection ~doubles turn cost)",
+      "summary": "Strixfeind triage F7 2026-06-25. loop_think.go:207 shows task_deferral ('action-bearing turn finalized without...') and execution_truth ('semantic FALSE_COMPLETION detected...') guard rejections, each forcing another full inference. On a ~74s local model every guard rejection roughly DOUBLES turn cost. Ties to the standing guards-net-harmful cull (these are exactly the reactive over-constrainers slated for removal) and the per-turn retry-cost ceiling: relax/suppress retry-inducing guards on slow local routes and/or bound per-turn retry spend so a local turn can't be retried into the ground.",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Guards",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "internal/agent/loop_think.go:207 (task_deferral + execution_truth rejections)",
+        "guard-cull-and-canned-substitution-systemic + per-turn-retry-cost-ceiling (related)"
+      ]
+    },
+    {
+      "id": "live-swap-propagate-model-identity",
+      "title": "Live model-swap must propagate model identity to status/health/routing/Comparison",
+      "summary": "ROOT CAUSE PINPOINTED (roboticus.db config_patch:latest): the live catalog install updates models.local_chat_host.gguf (file/repo/revision/sha256/size -> the new Q4_K_M, which the sidecar correctly loads) but does NOT update models.primary, which still reads 'bundled-chat/...UD-TQ1_0.gguf' (the OLD model). status/health primary_model + active_model read models.primary -> stale. FIX: the install/pin/live-activate path must rewrite models.primary (+ the in-memory routing identity + status snapshot) to the newly pinned gguf, not just local_chat_host.gguf, and re-key the measured-Comparison store. Corollary: deleting the old gguf is UNSAFE until models.primary is repointed (orphaned pin). Strixfeind triage F10 2026-06-25 (recorded-state verified). After installing+activating a new chat model via Models->Catalog (live, no restart), the sidecar genuinely swaps (llama-server /props model_path + ps show the new gguf, new pid, breaker closed, completion in 1.44s, log 'pinned, and activated live' + config.changed fields=[models] applied), BUT 10+ min later /api/agent/status active_model AND primary_model, and /api/health models.primary, all still report the OLD gguf. config.toml has no primary/chat-host/model key, so the surfaced identity comes from a source (DB/state) the live swap path did not update. Impact: (1) status/health/dashboard misreport the live model, misleading operators + automation (broke a completion-watcher that polled active_model and never saw the flip); (2) CORRUPTS the measured-Comparison feature, which keys grades by gguf filename -> it keeps attributing new measurements to the OLD model identity (measured evidence bound to the wrong model). Fix: the install/pin/live-activate path must update the in-memory routing model identity (active/primary) + the status+health snapshot, not just swap the sidecar process; verify the measured-Comparison store re-keys to the new gguf after a swap.",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "high",
+      "section": "Local runtime",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "internal/api/ws_control_catalog.go + internal/core config patch (writes local_chat_host.gguf but not models.primary)",
+        "internal/api/ws_control_catalog.go (chat-model-install live-activate path)",
+        "internal/daemon/chat_sidecar.go (RestartChatSidecar swaps process, not routing identity)",
+        "/api/agent/status active_model+primary_model, /api/health models.primary (stale source: DB/state)",
+        "measured-Comparison store (grades keyed by gguf filename)"
+      ]
+    },
+    {
+      "id": "managed-model-removal-and-gc",
+      "title": "Managed model (GGUF) removal + garbage collection (safe, pin-aware)",
+      "summary": "Strixfeind triage F11 2026-06-25. The Models UI (Local runtime + Catalog) can Install/Enable/Disable/Provision but has NO control to REMOVE or garbage-collect a downloaded GGUF, so weights accumulate on disk with no managed cleanup and the only way to reclaim space is a manual shell rm - which also risks orphaning the pin (see live-swap-propagate-model-identity: deleting a gguf while models.primary points at it breaks routing). On strixfeind already: 3 chat ggufs (14B-Q4_K_M 8.4G, TQ1_0 7.6G, new Q4_K_M 18G) PLUS an INCOMPLETE multipart download (qwen2.5-coder-32b ...q4_0-00003-of-00003.gguf, 2.6G, only part 3/3 present - a failed/abandoned split download). Mechanic-charter fit: a managed 'remove model' that updates manifest/pin/policies and deletes the weights SAFELY (refusing to remove the currently-pinned chat host / embedder; repoint or block first), plus GC for orphaned/incomplete multipart downloads. Pairs with (existing provider/model removal item) (provider/model-config removal) and the catalog-download cancel bundle.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "high",
+      "section": "Mechanic",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "internal/api/ws_control_catalog.go + ws.go (Install/Enable/Disable/Provision; no remove/GC control)",
+        "Models page (Local runtime + Catalog) - no remove/GC affordance",
+        "incomplete multipart GGUF (…-00003-of-00003.gguf with no parts 1-2) - GC target"
+      ]
+    },
+    {
+      "id": "auxiliary-controller-sidecar-and-measured-stage",
+      "title": "Generic auxiliary/controller sidecar slot + one measured consuming pipeline stage",
+      "summary": "Operator-approved design proposal 2026-06-25 (Release Planning is the approval boundary). MOTIVATION: small specialized models (e.g. LittleLamb-ToolCalling 0.3B) have no usable slot today - model roles are only orchestrator/subagent (config_models.go ModelRoleConfig), selection is a deterministic logistic tier router (ml_router.go) + metascore, intent/guard/claim classification is embedding-based (nomic SemanticClassifier), and escalation is reactive (session_escalation.go), so a small specialized controller can only run as a too-weak CHAT model and its specialization is wasted. PROPOSAL (two parts, ship together - a sidecar alone is dead weight): (a) a GENERIC auxiliary/controller sidecar slot: a third in-binary llama.cpp sidecar alongside chat + embedder (reuse SidecarBinaryPath/ProvisionGGUF, distinct port), config-driven (NOT LittleLamb-specific), always-on/~300MB/no Ollama; add a config section + a new RoleEligibility 'controller'/'auxiliary'. (b) ONE consuming pipeline stage - a single judgment-heavy decision routed through it: either tool-dispatch (cheap first-pass tool name+args) OR escalation-gating (cheap 'does this turn need the heavy/cloud model?'). Start with one. GUARDRAILS: keep the deterministic logistic router + embedding classifier as the DEFAULT (Rule 6: if code can answer, code answers); the controller is justified ONLY for genuine judgment, not to replace working deterministic routing. MEASURED gate: run the stage SHADOW-MODE (decides in parallel, log agreement/divergence) and promote to live ONLY on a measured win (decision accuracy + latency + cost; quantitative AND qualitative). No empty seam: wired + measured + sensible default, not a knob pointing at nothing. Local-first/cost: the controller runs locally (free), and could be the cheap pre-pass that decides when to spend on cloud (complements agency-runs-local). PHASING: 1) the auxiliary-sidecar slot (provision/run/health/config), 2) one consuming stage shadow-mode + logged, 3) measured comparison vs the current router -> promote or shelve. Closes the model-roles gap; gives small specialized models a real home; augments-not-replaces the deterministic router under measurement.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Architecture",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "internal/core/config_models.go (ModelRoleConfig: only orchestrator/subagent - the role gap)",
+        "internal/llm/ml_router.go (deterministic logistic tier router - the default to preserve)",
+        "internal/llm/session_escalation.go (reactive escalation - the stage-(b) candidate)",
+        "internal/daemon/chat_sidecar.go + embedder_sidecar.go (sidecar substrate to reuse for a 3rd slot)"
+      ]
+    },
+    {
+      "id": "installer-selinux-binary-context",
+      "title": "Installer: relabel the binary's SELinux context so the service can exec it (203/EXEC)",
+      "summary": "Strixfeind triage I3 2026-06-25, root-caused live (Fedora 43, SELinux enforcing). `roboticus service install` drops the binary into /usr/local/bin WITHOUT setting its SELinux file context, so it carries unconfined_u:object_r:user_tmp_t:s0 (from the temp/download dir). systemd init_t cannot execve a user_tmp_t file -> the service dies in ~9ms with status=203/EXEC 'Permission denied' (audit: 'SELinux is preventing roboticus from execute access'). DAC perms were fine (-rwxr-xr-x) so it ran by hand in the user domain but NEVER under systemd. This will hit EVERY SELinux-enforcing install (Fedora/RHEL/CentOS). Fix: after placing the binary, run restorecon (or chcon -t bin_t) on it, or install to a path whose default context is bin_t, and add a post-install verification that the service can actually exec the binary (not just that the file is executable - ConditionFileIsExecutable passed here while exec was still denied).",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "high",
+      "section": "Installer",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "roboticus service install (binary placement into /usr/local/bin, no restorecon/chcon)",
+        "generated systemd unit (no post-install exec verification)"
+      ]
+    },
+    {
+      "id": "installer-systemd-unit-user-home",
+      "title": "Installer: generated systemd unit must run as the installing user with their HOME",
+      "summary": "Strixfeind triage I4 2026-06-25. The generated system unit runs as ROOT (no User=) with Environment=HOME=/root, while ExecStart points --config at the installing user's home (/home/jon/.roboticus/roboticus.toml). All data (ggufs, state.db, keystore, the model pin) lives in the user's ~/.roboticus, so even once exec succeeds, root+HOME=/root is a split-brain/empty-data instance (/root/.roboticus does not exist). Fix: generate User=<installing user>, Group=<group>, Environment=HOME=<that user's home> so the service uses the same data dir the user set up. (Live workaround was a drop-in override.conf with User=jon/Group=jon/HOME=/home/jon.)",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "high",
+      "section": "Installer",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "roboticus service install (systemd unit generation: User=/Group=/HOME=)"
+      ]
+    },
+    {
+      "id": "wallet-fresh-install-passphrase-gap",
+      "title": "Fresh-install wallet has no unlock passphrase (wallet_poller logs ERR)",
+      "summary": "Strixfeind triage 2026-06-25 (flagged, not blocking). On service start wallet_poller.go:120 logs ERR 'wallet: no passphrase found in keystore' on a fresh install: a managed wallet exists (0 SOL) but there is no unlock passphrase in the keystore. Likely a fresh-install wallet-setup flow gap (the setup didn't establish a passphrase) rather than expected behavior. Investigate whether the setup flow should establish/seed the wallet passphrase, or whether the poller should degrade quietly when no wallet is configured rather than logging ERR every tick.",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "low",
+      "section": "Local runtime",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "internal/wallet/wallet_poller.go:120 ('no passphrase found in keystore')",
+        "fresh-install wallet/keystore setup flow"
+      ]
+    },
+    {
+      "id": "installer-systemd-restartsec-and-warm-restart",
+      "title": "Installer: sane systemd RestartSec (not 120s) + keep the chat host warm across restart",
+      "summary": "Strixfeind triage I5 2026-06-25. The generated systemd unit sets RestartSec=120 with Restart=always, so EVERY restart (manual, config-required, or crash) blanks the service for a full 2 minutes before systemd brings it back. On strixfeind this presented as 'website not responding': a clean graceful restart at 19:35 (no crash/OOM - 'graceful shutdown complete', systemd 'Deactivated successfully') left the dashboard dark until systemd waited out RestartSec=120 and restarted at 19:37 (~2 min dark). Fix: the installer should generate a sane RestartSec (e.g. 2-5s); workaround applied live was a drop-in RestartSec=2. RELATED optimization (note): restart-to-full-ready is dominated by MODEL LOAD - the HTTP server is ready ~2-3s after start but the bundled chat host reload of the 18G Q4_K_M adds ~15-20s before local inference is live again. Argues for keeping the chat host warm / fast-revalidate across restarts so a restart doesn't pay the full model-load latency. Pairs with installer-systemd-unit-user-home + installer-selinux-binary-context.",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Installer",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "roboticus service install (systemd unit generation: RestartSec=120 + Restart=always)",
+        "internal/daemon chat sidecar reload on restart (~15-20s model-load latency, no warm-keep)"
       ]
     }
   ]

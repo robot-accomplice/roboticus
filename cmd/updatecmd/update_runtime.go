@@ -191,7 +191,7 @@ func voiceRuntimeAssetName(version string) string {
 // the shared internal/update extractor, applying the executable-aware mode
 // policy (so the piper binary keeps its 0o755 bit).
 func extractVoiceRuntimeArchive(archivePath, assetName, destRoot string) error {
-	e := update.Extractor{Kind: "voice runtime", Mode: voiceRuntimeFileMode}
+	e := update.Extractor{Kind: "voice runtime", Mode: bundledRuntimeFileMode}
 	if strings.HasSuffix(assetName, ".zip") {
 		return e.Zip(archivePath, destRoot)
 	}
@@ -240,9 +240,16 @@ func runtimeRefreshError(voiceErr, embedderErr error) error {
 		strings.Join(failed, " and "), errors.Join(causes...))
 }
 
-func voiceRuntimeFileMode(name string) fs.FileMode {
+// bundledRuntimeFileMode is the executable-aware mode policy shared by the voice
+// (piper) and embedder (llama-server) runtime extractions: any file the archive
+// lands under bin/ is a runtime binary and MUST be executable (0755), everything
+// else is 0644. The prior policy only marked the piper binary executable, so the
+// embedder's bin/llama-server was written 0644 and the chat sidecar's spawn failed
+// "permission denied" — silently degrading the local runtime to cloud/n-gram. A
+// 0755 bit on a co-located dylib is harmless (the loader ignores it).
+func bundledRuntimeFileMode(name string) fs.FileMode {
 	clean := filepath.ToSlash(filepath.Clean(name))
-	if clean == "bin/"+voiceRuntimePiperName || clean == "bin/"+voiceRuntimePiperName+".exe" {
+	if strings.HasPrefix(clean, "bin/") {
 		return 0o755
 	}
 	return 0o644
