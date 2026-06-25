@@ -1339,6 +1339,20 @@
     "cmd/models/ (models list render)",
     "internal/api/dashboard_spa.html (Comparison tab \u2014 correct unmeasured handling to mirror)"
    ]
+  },
+  {
+   "id": "models-suggest-local-first-measured-not-coldstart",
+   "title": "models suggest: local-first + measured-only, not cloud-first on cold-start priors",
+   "kind": "bug-fix",
+   "status": "planned",
+   "priority": "high",
+   "section": "Local runtime",
+   "dateAdded": "2026-06-25T00:00:00.000Z",
+   "summary": "`roboticus models suggest` recommends a CLOUD-FIRST chain on a fresh box (primary openrouter/deepseek-v4-pro + 4 cloud fallbacks, each 'uncalibrated cold-start prior' 0.76-0.91) and buries the only local model last ('no baseline, run exercise'), with [A] Apply replacing primary+fallbacks with the cloud chain \u2014 the OPPOSITE of local-first, and on a capable local box (Ryzen AI Max) it defaults the user to paid cloud. ROOT CAUSE (internal/llm/profile_select.go:53-71): unscored LOCAL models are forced to LOWEST priority by isLowestPriorityLocal (IsLocal && GlobalObservationCount < confidenceThreshold) while the comment at :58 claims this 'keeps local-first', but unscored CLOUD models get an 'uncalibrated cold-start prior' quality score that ranks them HIGH \u2014 an asymmetry that makes unscored cloud outrank unscored local. INCONSISTENT with `models list`/Comparison which PURGE cold-start priors (unmeasured shows '\u2014'/F) \u2014 two surfaces, opposite prior policies. FIXES: (1) ONE prior policy across suggest+comparison+routing (measured-only): if priors are purged for grading they must not silently drive recommendations; do not give unscored cloud a quality head-start denied to unscored local. (2) local-first weighting in suggest, GATED on real hardware capability (tie to first-boot hardware-analysis): on a box that can run local, prefer local for the chain; reconcile the unscored-local-lowest-priority rule with the stated local-first preference. (3) drive recommendations from REAL measured eval (exercise) + hardware fit, not cold-start priors \u2014 if nothing is measured, say 'exercise these local models first' rather than recommend a cloud chain on fabricated 0.91s (kill-ungrounded thesis). (4) default action must not be Apply-cloud-chain; fix formatting to the design language. Ties: models-list-unmeasured-not-grade-f, hardware-profile-fit-and-throughput, benchmark TOOL_USE validity.",
+   "evidence": [
+    "internal/llm/profile_select.go:53-71 (isLowestPriorityLocal; cold-start prior asymmetry)",
+    "cmd/models/ (models suggest render + Apply action)"
+   ]
   }
  ]
 }
