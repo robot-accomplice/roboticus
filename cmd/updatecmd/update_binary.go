@@ -125,7 +125,7 @@ func performUpdate(ctx context.Context, rel LatestRelease, skipConfirm bool) err
 	if err := update.VerifyChecksum(binaryPath, expectedHash); err != nil {
 		return fmt.Errorf("binary verification failed: %w", err)
 	}
-	fmt.Println("Checksum verified.")
+	cmdutil.PrintStep("Checksum verified")
 
 	// Make executable.
 	if err := os.Chmod(binaryPath, 0o755); err != nil {
@@ -172,7 +172,7 @@ func performUpdate(ctx context.Context, rel LatestRelease, skipConfirm bool) err
 		return fmt.Errorf("failed to replace binary: %w", err)
 	}
 
-	fmt.Printf("Updated to %s.\n", rel.TagName)
+	cmdutil.PrintOK("Updated to %s", rel.TagName)
 	return nil
 }
 
