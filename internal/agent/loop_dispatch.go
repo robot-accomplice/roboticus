@@ -153,6 +153,17 @@ func buildRequestToolsHook(_ context.Context, session *Session, reg *ToolRegistr
 				unknown = append(unknown, name)
 				continue
 			}
+			// On a read-only-confined turn (agency observe/summarize/diagnose), do
+			// not hydrate a state-changing tool onto the surface — mirror
+			// filterReadOnlyToolDefs so request_tools cannot re-admit what the
+			// read-only filter removed. Execution is also blocked downstream, but the
+			// surface must not advertise a write tool the turn may not use. This
+			// matters because the mandatory floor now guarantees request_tools on
+			// every read-only turn.
+			if session != nil && session.ReadOnlyToolSurface() && !agenttools.IsReadOnlyExploration(canonical) {
+				unknown = append(unknown, name)
+				continue
+			}
 			if _, dup := have[canonical]; !dup {
 				current = append(current, reg.DefFor(canonical))
 				have[canonical] = struct{}{}

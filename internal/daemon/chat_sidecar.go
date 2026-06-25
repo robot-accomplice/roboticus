@@ -203,12 +203,14 @@ const (
 	// chatCtxSize is the context window. It must fit a REAL agent prompt plus the
 	// reply: an interactive turn's prompt (system + memory + the mandatory tool
 	// floor + history) is routinely ~13-14k tokens, so the prior 8192 rejected real
-	// turns with HTTP 400 "exceeds the available context size" — the bundled local
-	// route was unusable for anything but trivial prompts. 32768 fits the observed
-	// prompts with generation headroom; the KV buffer scales with the served model,
-	// so a low-RAM host should pin a smaller model. (A per-host configurable context
-	// is a v1.3.7 follow-up.)
-	chatCtxSize = 32768
+	// turns with HTTP 400 "exceeds the available context size". 16384 fits the
+	// observed prompts with reply headroom while keeping the KV-cache footprint
+	// roughly half of a 32k window — 32k on a 14B-class model would OOM a 16GB host
+	// (the bundled-default target), and an OOM-killed sidecar is surfaced via the
+	// supervisor's OnStartError rather than degrading silently. A RAM-derived /
+	// per-host configurable context (sized from available memory + the pinned model)
+	// is the proper fix, tracked for v1.3.7; 16384 is the safe interim default.
+	chatCtxSize = 16384
 	// chatBatchSize is the logical batch for prompt ingest.
 	chatBatchSize = 512
 	// chatUbatchSize is the physical batch — the dominant compute-buffer driver.

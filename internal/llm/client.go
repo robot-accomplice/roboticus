@@ -392,7 +392,10 @@ func (c *Client) Stream(ctx context.Context, req *Request) (<-chan StreamChunk, 
 		}
 		defer func() { _ = resp.Body.Close() }()
 
-		if resp.StatusCode == http.StatusPaymentRequired && c.paymentHandler != nil {
+		// Same x402 gate as the non-streaming path: only an x402-opted-in provider's
+		// 402 triggers a micropayment. A standard keyed provider's 402 ("out of
+		// credits") must NOT attempt a wallet payment on the streaming path either.
+		if resp.StatusCode == http.StatusPaymentRequired && c.paymentHandler != nil && c.provider.X402Enabled {
 			retryResp, payErr := c.payAndRetry(callCtx, resp, prepared.body, requestURL)
 			if payErr != nil {
 				errs <- payErr

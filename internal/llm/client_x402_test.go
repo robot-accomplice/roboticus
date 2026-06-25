@@ -237,3 +237,33 @@ func TestClient_Complete_402NotX402EnabledIsCreditExhausted(t *testing.T) {
 		t.Errorf("402 from a keyed provider must map to ErrCreditExhausted; got %q", err)
 	}
 }
+
+// TestClient_Stream_402NotX402EnabledNoPayment pins the ABORT dealbreaker fix: the
+// STREAMING path must apply the same x402 gate as the non-streaming path — a 402 from
+// a provider NOT opted into x402 must NOT trigger a wallet payment (it is "out of
+// credits"). The streaming path previously checked only paymentHandler != nil.
+func TestClient_Stream_402NotX402EnabledNoPayment(t *testing.T) {
+	mock := &mockHTTP{statusCode: 402, body: `{"error":{"message":"Insufficient Balance"}}`}
+	handler := &mockPaymentHandler{header: "should-not-be-used"}
+	client, _ := NewClientWithHTTP(&Provider{
+		Name: "deepseek", URL: "http://mock.test", Format: FormatOpenAI,
+		// X402Enabled deliberately false (default): a keyed provider, not pay-per-call.
+	}, mock)
+	client.SetPaymentHandler(handler)
+
+	chunks, errs := client.Stream(context.Background(), &Request{
+		Model: "deepseek/deepseek-v4-pro", Messages: []Message{{Role: "user", Content: "hi"}},
+	})
+	for range chunks {
+	}
+	var gotErr bool
+	for range errs {
+		gotErr = true
+	}
+	if !gotErr {
+		t.Fatal("expected a stream error for a non-x402 provider's 402")
+	}
+	if handler.calls.Load() != 0 {
+		t.Errorf("payment handler must NOT fire on the stream path for a non-x402 provider; called %d", handler.calls.Load())
+	}
+}
