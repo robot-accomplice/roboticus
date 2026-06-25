@@ -1461,17 +1461,33 @@
     {
       "id": "live-swap-propagate-model-identity",
       "title": "Live model-swap must propagate model identity to status/health/routing/Comparison",
-      "summary": "Strixfeind triage F10 2026-06-25 (recorded-state verified). After installing+activating a new chat model via Models->Catalog (live, no restart), the sidecar genuinely swaps (llama-server /props model_path + ps show the new gguf, new pid, breaker closed, completion in 1.44s, log 'pinned, and activated live' + config.changed fields=[models] applied), BUT 10+ min later /api/agent/status active_model AND primary_model, and /api/health models.primary, all still report the OLD gguf. config.toml has no primary/chat-host/model key, so the surfaced identity comes from a source (DB/state) the live swap path did not update. Impact: (1) status/health/dashboard misreport the live model, misleading operators + automation (broke a completion-watcher that polled active_model and never saw the flip); (2) CORRUPTS the measured-Comparison feature, which keys grades by gguf filename -> it keeps attributing new measurements to the OLD model identity (measured evidence bound to the wrong model). Fix: the install/pin/live-activate path must update the in-memory routing model identity (active/primary) + the status+health snapshot, not just swap the sidecar process; verify the measured-Comparison store re-keys to the new gguf after a swap.",
+      "summary": "ROOT CAUSE PINPOINTED (roboticus.db config_patch:latest): the live catalog install updates models.local_chat_host.gguf (file/repo/revision/sha256/size -> the new Q4_K_M, which the sidecar correctly loads) but does NOT update models.primary, which still reads 'bundled-chat/...UD-TQ1_0.gguf' (the OLD model). status/health primary_model + active_model read models.primary -> stale. FIX: the install/pin/live-activate path must rewrite models.primary (+ the in-memory routing identity + status snapshot) to the newly pinned gguf, not just local_chat_host.gguf, and re-key the measured-Comparison store. Corollary: deleting the old gguf is UNSAFE until models.primary is repointed (orphaned pin). Strixfeind triage F10 2026-06-25 (recorded-state verified). After installing+activating a new chat model via Models->Catalog (live, no restart), the sidecar genuinely swaps (llama-server /props model_path + ps show the new gguf, new pid, breaker closed, completion in 1.44s, log 'pinned, and activated live' + config.changed fields=[models] applied), BUT 10+ min later /api/agent/status active_model AND primary_model, and /api/health models.primary, all still report the OLD gguf. config.toml has no primary/chat-host/model key, so the surfaced identity comes from a source (DB/state) the live swap path did not update. Impact: (1) status/health/dashboard misreport the live model, misleading operators + automation (broke a completion-watcher that polled active_model and never saw the flip); (2) CORRUPTS the measured-Comparison feature, which keys grades by gguf filename -> it keeps attributing new measurements to the OLD model identity (measured evidence bound to the wrong model). Fix: the install/pin/live-activate path must update the in-memory routing model identity (active/primary) + the status+health snapshot, not just swap the sidecar process; verify the measured-Comparison store re-keys to the new gguf after a swap.",
       "kind": "bug-fix",
       "status": "planned",
       "priority": "high",
       "section": "Local runtime",
       "dateAdded": "2026-06-25T00:00:00.000Z",
       "evidence": [
+        "internal/api/ws_control_catalog.go + internal/core config patch (writes local_chat_host.gguf but not models.primary)",
         "internal/api/ws_control_catalog.go (chat-model-install live-activate path)",
         "internal/daemon/chat_sidecar.go (RestartChatSidecar swaps process, not routing identity)",
         "/api/agent/status active_model+primary_model, /api/health models.primary (stale source: DB/state)",
         "measured-Comparison store (grades keyed by gguf filename)"
+      ]
+    },
+    {
+      "id": "managed-model-removal-and-gc",
+      "title": "Managed model (GGUF) removal + garbage collection (safe, pin-aware)",
+      "summary": "Strixfeind triage F11 2026-06-25. The Models UI (Local runtime + Catalog) can Install/Enable/Disable/Provision but has NO control to REMOVE or garbage-collect a downloaded GGUF, so weights accumulate on disk with no managed cleanup and the only way to reclaim space is a manual shell rm - which also risks orphaning the pin (see live-swap-propagate-model-identity: deleting a gguf while models.primary points at it breaks routing). On strixfeind already: 3 chat ggufs (14B-Q4_K_M 8.4G, TQ1_0 7.6G, new Q4_K_M 18G) PLUS an INCOMPLETE multipart download (qwen2.5-coder-32b ...q4_0-00003-of-00003.gguf, 2.6G, only part 3/3 present - a failed/abandoned split download). Mechanic-charter fit: a managed 'remove model' that updates manifest/pin/policies and deletes the weights SAFELY (refusing to remove the currently-pinned chat host / embedder; repoint or block first), plus GC for orphaned/incomplete multipart downloads. Pairs with (existing provider/model removal item) (provider/model-config removal) and the catalog-download cancel bundle.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "high",
+      "section": "Mechanic",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "internal/api/ws_control_catalog.go + ws.go (Install/Enable/Disable/Provision; no remove/GC control)",
+        "Models page (Local runtime + Catalog) - no remove/GC affordance",
+        "incomplete multipart GGUF (…-00003-of-00003.gguf with no parts 1-2) - GC target"
       ]
     }
   ]
