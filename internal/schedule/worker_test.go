@@ -399,3 +399,58 @@ func insertTestJob(t *testing.T, store *db.Store, id string) {
 func nopExecutor() CronExecutor {
 	return CronExecutorFunc(func(ctx context.Context, job *CronJob) error { return nil })
 }
+
+// TestCronWorker_CircuitBackoffNotPermanentDisable pins the soft-degradation
+// contract: after cronCircuitBreakerThreshold consecutive failures a broken job is
+// PAUSED (next_run_at pushed out, status 'backoff') but stays ENABLED and self-heals
+// on the next success — it must NOT be permanently disabled (the sticky-failure
+// anti-pattern: trading a runaway for a job stuck off that needs a daemon restart).
+func TestCronWorker_CircuitBackoffNotPermanentDisable(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO cron_jobs (id, name, agent_id, schedule_kind, schedule_expr, schedule_every_ms, payload_json, enabled)
+		 VALUES ('jb', 'broken', 'a1', 'interval', '', 100, '{}', 1)`); err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+	failExec := CronExecutorFunc(func(context.Context, *CronJob) error { return errors.New("boom") })
+	w := NewCronWorker(store, "inst", time.Second, failExec, nil)
+	now := time.Now().UTC()
+	for i := 0; i < cronCircuitBreakerThreshold; i++ {
+		_ = w.executeJob(ctx, &CronJob{ID: "jb", Name: "broken", MaxRetries: 1}, now)
+	}
+
+	var enabled int
+	var status string
+	var nextRun *string
+	if err := store.QueryRowContext(ctx,
+		`SELECT enabled, COALESCE(last_status,''), next_run_at FROM cron_jobs WHERE id='jb'`).
+		Scan(&enabled, &status, &nextRun); err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+	if enabled != 1 {
+		t.Errorf("breaker must NOT disable the job (no sticky failure); enabled=%d", enabled)
+	}
+	if status != "backoff" {
+		t.Errorf("status = %q, want 'backoff'", status)
+	}
+	if nextRun == nil {
+		t.Fatal("backoff must set next_run_at to pause the job")
+	}
+	if nr, _ := time.Parse(time.RFC3339, *nextRun); !nr.After(now) {
+		t.Errorf("next_run_at must be in the future (paused)")
+	}
+
+	// Self-heal: a successful run clears the failure counter.
+	okExec := CronExecutorFunc(func(context.Context, *CronJob) error { return nil })
+	w2 := NewCronWorker(store, "inst", time.Second, okExec, nil)
+	_ = w2.executeJob(ctx, &CronJob{ID: "jb", Name: "broken", Kind: ScheduleInterval, IntervalMs: 100}, now)
+	var ce int
+	if err := store.QueryRowContext(ctx,
+		`SELECT COALESCE(consecutive_errors,0) FROM cron_jobs WHERE id='jb'`).Scan(&ce); err != nil {
+		t.Fatalf("scan ce: %v", err)
+	}
+	if ce != 0 {
+		t.Errorf("a successful run must reset consecutive_errors (self-heal); got %d", ce)
+	}
+}
