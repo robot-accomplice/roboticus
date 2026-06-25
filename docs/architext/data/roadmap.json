@@ -1253,6 +1253,48 @@
     "internal/llm/chat_catalog.go (existing RAM detection)",
     "internal/api/dashboard_spa.html (Models page fit estimate / recommended tier)"
    ]
+  },
+  {
+   "id": "cancel-model-download",
+   "title": "Cancel an in-progress model (GGUF) download from the Models page",
+   "kind": "feature",
+   "status": "planned",
+   "priority": "medium",
+   "section": "Local runtime",
+   "dateAdded": "2026-06-25T00:00:00.000Z",
+   "summary": "Operator: 'it should be possible to cancel a model download.' The Catalog/tier GGUF download is multi-GB and currently uncancelable from the UI. The server-side download already runs on a cancelable context (ws_control_catalog.go ProvisionGGUF(dlCtx, ...)), so the work is: track the download's cancel func keyed by the request, add a cancel control (WS/REST) that cancels it + cleans up the partial file, and a Cancel button + state in the Models page. Respect advise-not-restrict; a partial/aborted download must not leave a corrupt pinned model.",
+   "evidence": [
+    "internal/api/ws_control_catalog.go (ProvisionGGUF(dlCtx,...))",
+    "internal/llm/embedder_gguf.go (ProvisionGGUF context-based download)"
+   ]
+  },
+  {
+   "id": "bundled-chat-loop-control-stop-and-grammar",
+   "title": "Bundled chat sidecar: stop sequences + GBNF grammar for agent loop/parser reliability",
+   "kind": "feature",
+   "status": "planned",
+   "priority": "medium",
+   "section": "Local runtime",
+   "dateAdded": "2026-06-25T00:00:00.000Z",
+   "summary": "Make the bundled llama.cpp chat route bulletproof for the framework's own loop/parser. (1) STOP SEQUENCES: pass the framework's delimiters (e.g. </action>, '\\nObservation:', '###', a tool-call close token) as llama.cpp stop tokens so the model halts immediately after a tool call instead of over-generating + predicting the tool's own output (a classic custom-agent-loop bug). (2) GBNF GRAMMAR: for tool-call turns, pass a JSON-schema GBNF grammar so the sampler makes malformed tool-call output physically impossible \u2014 eliminates parser breakage on the local route. Both are llama.cpp-native features the bundled sidecar already has access to; wire them through the chat-host request path. Especially valuable on the bundled-default local-first route.",
+   "evidence": [
+    "internal/daemon/chat_sidecar.go (chatLlamaServerArgs / chat request path)",
+    "internal/llm/client.go (request build; stop/grammar params)"
+   ]
+  },
+  {
+   "id": "agency-autonomous-spend-cost-guard",
+   "title": "Cost/circuit guard caps autonomous (agency) paid spend",
+   "kind": "feature",
+   "status": "planned",
+   "priority": "high",
+   "section": "Agency",
+   "dateAdded": "2026-06-25T00:00:00.000Z",
+   "summary": "Hard data point 2026-06-25: the moment DeepSeek was funded, the prod agency loop self-resumed firing every minute against PAID DeepSeek on junk memory-diagnose candidates; operator emergency-disabled agency. AgencyConfig.CloudTokenDailyLimit exists but defaults 0 (off) and did not prevent the burst. Need a real autonomous-spend guard: cap/circuit-break agency paid-cloud spend (per-window token+cost cap that auto-pauses the loop when exceeded, and refuses cloud fallback for agency turns when over budget), independent of and complementary to the v1.3.6 localized prefer-local (which makes agency run FREE local by default; this guard is the backstop when it falls back to cloud). One of the 4 operator gating conditions to RE-ENABLE agency (others: harvester junk-filter [v1.3.6], close-the-loop path [v1.3.7], prefer-local [v1.3.6]).",
+   "evidence": [
+    "internal/core/agency_config.go (CloudTokenDailyLimit)",
+    "internal/agencyexec/pipeline_executor.go (CloudModelRoute gate)"
+   ]
   }
  ]
 }
