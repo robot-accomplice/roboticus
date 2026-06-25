@@ -24,7 +24,7 @@
 [![Providers](https://img.shields.io/badge/providers-10-orange)](.)
 [![Guards](https://img.shields.io/badge/guards-25-red)](.)
 
-Roboticus is an autonomous agent runtime that ships as a single Go binary backed by a single SQLite database. It manages its own personality, memory, tools, scheduling, financial operations, and multi-channel communication. No external dependencies beyond an LLM provider.
+Roboticus is an autonomous agent runtime that ships as a single Go binary backed by a single SQLite database. It manages its own personality, memory, tools, scheduling, financial operations, and multi-channel communication. It runs local-first out of the box — a bundled llama.cpp chat sidecar and nomic embedder sidecar mean no external dependencies and no Ollama; cloud providers are optional, added by API key.
 
 **Multi-model routing** | **5-tier memory** | **8 channels** | **25-guard output pipeline** | **On-chain wallet** | **Full dashboard SPA**
 
@@ -162,7 +162,7 @@ The **metascore** is a weighted combination of all 6 axes, with weights configur
 - **Request dedup** with concurrent call coalescing
 - **Smart compression** — entropy-based token scoring (content words, punctuation, position bias)
 - **ML router** — logistic regression with cross-entropy training from preference data
-- **10 bundled providers** — Ollama, OpenAI, Anthropic, Google, OpenRouter, vLLM, sglang, llama-cpp, docker-model-runner, Moonshot
+- **Bundled local-first runtime** — a built-in llama.cpp chat sidecar + nomic embedder sidecar run local models out of the box, no separate install and no Ollama; cloud providers (OpenAI, Anthropic, Google, OpenRouter, DeepSeek, Moonshot, Venice, …) plug in by API key
 
 ### Baseline & Exercise
 
@@ -382,7 +382,7 @@ port = 18789
 bind = "localhost"
 
 [models]
-primary = "ollama/gemma4"
+primary = "bundled-chat/bundled-local"   # bundled llama.cpp sidecar — local-first, no API key, no Ollama
 fallbacks = ["openai/gpt-4o-mini", "anthropic/claude-sonnet-4-20250514"]
 
 [models.routing]
