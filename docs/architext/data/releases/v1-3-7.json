@@ -1,0 +1,224 @@
+{
+  "id": "v1-3-7",
+  "version": "1.3.7",
+  "name": "v1.3.7",
+  "status": "in-progress",
+  "posture": "on-track",
+  "summary": "Real-world local-first hardening: everything surfaced running roboticus for real on a Fedora/SELinux server (strixfeind triage). TIER 1 (install-blocking + correctness): the installer trio (SELinux exec context, systemd User/HOME, sane RestartSec) so the install produces a WORKING service; a provider circuit breaker that recovers on health (a stuck breaker = total outage on a cloud-disabled local-only box); F4 embedder<->correction binding (correctness floor); F10 live-swap model identity (models.primary + status/health + Comparison re-key); the schema-registry dual-format columns_json fix (false WRN every boot). TIER 2 (cost/control/hygiene): the guards cull + bounded guard-retries; model-exerciser backoff on an open breaker; agency-runs-local + autonomous-spend cost guard; per-provider disable/keep/re-enable (F12); log-honesty (walletless ERROR->INFO + keyless-fallback warning); Integrations compact rows; /status model line. Tier 3 (download no-cap+cancel, model removal/GC, hardware-profile, GPU offload, controller-sidecar) parked as v1.3.8 candidates, pulled only if Tier 1+2 land fast. Patch cadence: focused + complete.",
+  "targetWindow": "Patch ceremony per docs/testing/release-procedure.md; fast-follow to v1.3.6 (operator: get 1.3.7 ready the second v1.3.6 is out).",
+  "lastUpdated": "2026-06-25T19:00:00Z",
+  "updateSource": "Crystallized from the strixfeind consolidated triage + the held roadmap queue at v1.3.6 ship. Scope = Tier 1 + Tier 2 (operator-approved 2026-06-25); Tier 3 parked. Execution starts with the installer trio.",
+  "scope": {
+    "required": [
+      {
+        "id": "installer-selinux-binary-context",
+        "title": "Installer: relabel binary SELinux context (203/EXEC)",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "tier1-correctness-and-install",
+        "dependsOn": [],
+        "summary": "restorecon/chcon -t bin_t on the placed binary + post-install exec verification. Hits EVERY SELinux-enforcing install (Fedora/RHEL/CentOS). See roadmap installer-selinux-binary-context.",
+        "evidence": [
+          "roadmap: installer-selinux-binary-context"
+        ]
+      },
+      {
+        "id": "installer-systemd-unit-user-home",
+        "title": "Installer: systemd unit runs as the installing user with their HOME",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "tier1-correctness-and-install",
+        "dependsOn": [],
+        "summary": "Generate User=/Group=/Environment=HOME=<installing user> so the service uses the same data dir the user set up (no root/empty-data split-brain). See roadmap installer-systemd-unit-user-home.",
+        "evidence": [
+          "roadmap: installer-systemd-unit-user-home"
+        ]
+      },
+      {
+        "id": "installer-systemd-restartsec-and-warm-restart",
+        "title": "Installer: sane RestartSec (not 120s) + warm-restart note",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "tier1-correctness-and-install",
+        "dependsOn": [],
+        "summary": "RestartSec=120 blanks the service 2min on every restart; generate 2-5s. Plus a warm-keep/fast-revalidate note (restart-to-ready dominated by ~15-20s model load). See roadmap installer-systemd-restartsec-and-warm-restart.",
+        "evidence": [
+          "roadmap: installer-systemd-restartsec-and-warm-restart"
+        ]
+      },
+      {
+        "id": "breaker-recovers-on-provider-health",
+        "title": "Provider breaker recovers on health (stuck breaker = total outage on local-only)",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "critical",
+        "owner": "maintainer",
+        "workstreamId": "tier1-correctness-and-install",
+        "dependsOn": [],
+        "summary": "FATAL under cloud-disabled: a stuck-open bundled-chat breaker blocks the healthy sole local route, no self-recovery, generic canned message. Recover on /health, don't trip on slow load, clear in-memory breakers on restart, name the breaker-open case. See roadmap breaker-recovers-on-provider-health.",
+        "evidence": [
+          "roadmap: breaker-recovers-on-provider-health"
+        ]
+      },
+      {
+        "id": "embedder-provision-validate-race",
+        "title": "F4: correction layer binds to the recovered semantic embedder (not stuck on n-gram)",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "tier1-correctness-and-install",
+        "dependsOn": [],
+        "summary": "Foundational correctness floor ran on n-gram despite a healthy semantic embedder (binding/status mismatch). See roadmap embedder-provision-validate-race.",
+        "evidence": [
+          "roadmap: embedder-provision-validate-race"
+        ]
+      },
+      {
+        "id": "live-swap-propagate-model-identity",
+        "title": "F10: live model-swap propagates models.primary + status/health + re-keys Comparison",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "tier1-correctness-and-install",
+        "dependsOn": [],
+        "summary": "Install/pin updates local_chat_host.gguf but not models.primary; status/health + measured-Comparison bind to the stale identity. See roadmap live-swap-propagate-model-identity.",
+        "evidence": [
+          "roadmap: live-swap-propagate-model-identity"
+        ]
+      },
+      {
+        "id": "mechanic-heal-delivery-queue-schema",
+        "title": "Schema registry: one canonical columns_json (dual-format []string vs []ColumnDef)",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "tier1-correctness-and-install",
+        "dependsOn": [],
+        "summary": "Producer/consumer mismatch -> ~13 false deserialize WRN every boot + transient nil-schema window. Unify the writer. See roadmap mechanic-heal-delivery-queue-schema.",
+        "evidence": [
+          "roadmap: mechanic-heal-delivery-queue-schema"
+        ]
+      },
+      {
+        "id": "guard-cull-and-canned-substitution-systemic",
+        "title": "Guards cull (empirical guards-off soak) + bound guard-retries on slow local",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "tier2-hygiene-and-control",
+        "dependsOn": [],
+        "summary": "Operator standing directive: cull the reactive over-constrainers via the guards-off soak; F7 - guard rejections ~double a ~74s local turn. See roadmap guard-cull-and-canned-substitution-systemic + guard-retries-compound-local-latency.",
+        "evidence": [
+          "roadmap: guard-cull-and-canned-substitution-systemic"
+        ]
+      },
+      {
+        "id": "model-exerciser-backoff-on-open-breaker",
+        "title": "F5/F6: model exerciser backs off on an open breaker; verify half-open recovery",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "tier2-hygiene-and-control",
+        "dependsOn": [],
+        "summary": "A benchmark exerciser re-fires every ~75s against an open breaker, holding it open + flooding logs. Back off; verify recovery. See roadmap model-exerciser-backoff-on-open-breaker + bundled-local-deadline-graceful-degradation.",
+        "evidence": [
+          "roadmap: model-exerciser-backoff-on-open-breaker"
+        ]
+      },
+      {
+        "id": "agency-runs-local-on-bundled-host",
+        "title": "Agency runs local on the bundled host + autonomous-spend cost guard",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "tier2-hygiene-and-control",
+        "dependsOn": [],
+        "summary": "Explicit bundled-local route for autonomous turns + a cost/circuit guard on autonomous paid spend. See roadmap agency-runs-local-on-bundled-host + agency-autonomous-spend-cost-guard.",
+        "evidence": [
+          "roadmap: agency-runs-local-on-bundled-host"
+        ]
+      },
+      {
+        "id": "provider-disable-keep-reenable",
+        "title": "F12: per-provider disable/keep/re-enable (authoritative disabled_bundled_providers)",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "tier2-hygiene-and-control",
+        "dependsOn": [],
+        "summary": "disabled_bundled_providers is defeated by config materialization; make it authoritative (loader drops + materializer skips) or add enabled=false + UI toggle. See roadmap provider-disable-keep-reenable.",
+        "evidence": [
+          "roadmap: provider-disable-keep-reenable"
+        ]
+      },
+      {
+        "id": "wallet-fresh-install-passphrase-gap",
+        "title": "F13 + keyless-fallback: log-honesty (walletless ERROR->INFO; warn keyless fallbacks)",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "tier2-hygiene-and-control",
+        "dependsOn": [],
+        "summary": "Wallet poller logs ERROR for the expected walletless state (gate on existence -> INFO). Plus warn when fallbacks reference keyless providers. See roadmap wallet-fresh-install-passphrase-gap + fallback-references-keyless-provider-warning.",
+        "evidence": [
+          "roadmap: wallet-fresh-install-passphrase-gap"
+        ]
+      },
+      {
+        "id": "integrations-cards-compact-layout",
+        "title": "Integrations page: compact channel rows with inline TEST",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "tier2-hygiene-and-control",
+        "dependsOn": [],
+        "summary": "Oversized empty cards with a stranded TEST button -> compact one-line rows (name + status + Received/Sent + inline TEST). See roadmap integrations-cards-compact-layout.",
+        "evidence": [
+          "roadmap: integrations-cards-compact-layout"
+        ]
+      },
+      {
+        "id": "status-model-line-config-vs-executing",
+        "title": "/status Model line reports the configured + executing model",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "tier2-hygiene-and-control",
+        "dependsOn": [],
+        "summary": "/status Model showed deepseek while the live route was bundled-chat; reflect config primary + executing route distinctly. See roadmap status-model-line-config-vs-executing.",
+        "evidence": [
+          "roadmap: status-model-line-config-vs-executing"
+        ]
+      }
+    ],
+    "stretch": [],
+    "planned": [],
+    "deferred": []
+  },
+  "workstreams": [
+    {
+      "id": "tier1-correctness-and-install",
+      "title": "Tier 1 — install-blocking + correctness"
+    },
+    {
+      "id": "tier2-hygiene-and-control",
+      "title": "Tier 2 — cost, control, and hygiene"
+    }
+  ]
+}

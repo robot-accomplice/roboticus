@@ -1432,16 +1432,17 @@
     },
     {
       "id": "mechanic-heal-delivery-queue-schema",
-      "title": "Mechanic: heal malformed delivery_queue column definitions (DB hygiene)",
-      "summary": "Strixfeind triage M1 2026-06-25. Recurring WARN on restart at hippocampus_repo_helpers.go:125: 'failed to deserialize column definitions: json: cannot unmarshal string into Go value of type db.ColumnDef table=delivery_queue' (also seen across many tables in the soak daemon log). A malformed/legacy column-definition record in the hippocampus schema store. Fits the mechanic's framework-native DB-hygiene charter: detect + heal/migrate malformed column definitions for delivery_queue and audit the other hippocampus tables for the same corruption, deterministically (NOT subagent dispatch).",
+      "title": "Schema registry: one canonical columns_json format (dual-format []string seed vs []ColumnDef reader)",
+      "summary": "Strixfeind triage M1->root-caused 2026-06-25. NOT a one-off corrupt record: a producer/consumer format mismatch causes ~13 false 'failed to deserialize column definitions: json: cannot unmarshal string into Go value of type db.ColumnDef' WRN on EVERY startup. repository.go ~290-311 (startup core-schema seed) registers each table's columns_json as a BARE ARRAY OF COLUMN-NAME STRINGS; RegisterTable (repository.go:259) writes it verbatim. hippocampus_repo_helpers.go:124 reads json.Unmarshal into []ColumnDef -> fails per seeded table (e.Columns=nil). The authoritative schema-sync (RegisterTableFull ~333/340) derives real []ColumnDef from the live DB and rewrites columns_json correctly, so post-boot rows are valid - but next boot the seed clobbers them back to []string. CYCLE: seed []string -> reader fails (WRN x13) -> sync rewrites []ColumnDef -> next boot re-clobbers. IMPACT: 13 false-error WRN every startup (masks real errors; clean-logs + no-silent-failures hygiene) + a transient window where those tables' schema map is nil. FIX (clean one first): (1) make the seed write []ColumnDef objects (single source/writer of columns_json), or (2) make the reader coerce a string-array to ColumnDef{Name:s}, or (3) eliminate the dual-format writers so columns_json has ONE canonical schema. v1.3.7 Tier 1 log-honesty.",
       "kind": "bug-fix",
       "status": "planned",
-      "priority": "medium",
+      "priority": "high",
       "section": "Mechanic",
       "dateAdded": "2026-06-25T00:00:00.000Z",
       "evidence": [
-        "internal/db/hippocampus_repo_helpers.go:125 (deserialize column definitions WARN)",
-        "internal/db/hippocampus_repo.go (schema map bootstrap)"
+        "internal/db/repository.go ~290-311 (seed writes columns_json as []string) + :259 RegisterTable",
+        "internal/db/hippocampus_repo_helpers.go:124 (reader unmarshals into []ColumnDef -> error)",
+        "internal/db/hippocampus_repo.go (RegisterTableFull derives + rewrites []ColumnDef; ColumnDef struct :26)"
       ]
     },
     {
@@ -1535,16 +1536,15 @@
     },
     {
       "id": "wallet-fresh-install-passphrase-gap",
-      "title": "Fresh-install wallet has no unlock passphrase (wallet_poller logs ERR)",
-      "summary": "Strixfeind triage 2026-06-25 (flagged, not blocking). On service start wallet_poller.go:120 logs ERR 'wallet: no passphrase found in keystore' on a fresh install: a managed wallet exists (0 SOL) but there is no unlock passphrase in the keystore. Likely a fresh-install wallet-setup flow gap (the setup didn't establish a passphrase) rather than expected behavior. Investigate whether the setup flow should establish/seed the wallet passphrase, or whether the poller should degrade quietly when no wallet is configured rather than logging ERR every tick.",
+      "title": "Wallet poller logs ERROR for the expected unconfigured-wallet state (F13)",
+      "summary": "Strixfeind triage F13 2026-06-25 (supersedes the earlier 'setup-flow gap' framing — the unconfigured wallet is CORRECT by design; the only defect is the log LEVEL). wallet_poller.go does not gate on wallet existence: it runs MigratePlaintextWallet (no-op when no wallet file), resolves the passphrase, and at Step 4 (~line 120) when passphrase=='' logs log.Error('wallet: no passphrase found in keystore...') and returns. On any fresh/walletless install (no wallet.enc, no wallet_passphrase; the [wallet] block is just scaffold) this fires an ERR every startup - a false alarm that made the wallet look like a fault during triage. FIX: distinguish 'no wallet configured' (no wallet.enc at cfg.Wallet.Path, no migration) -> log.Info/Debug 'wallet not configured; balance polling disabled' and return quietly; reserve log.Error for the genuinely broken case (wallet.enc EXISTS but passphrase missing / keystore locked). Walletless = silent/INFO, not ERROR. Pairs with the schema-registry false-WRN fix as a v1.3.7 log-honesty slice.",
       "kind": "bug-fix",
       "status": "planned",
-      "priority": "low",
+      "priority": "medium",
       "section": "Local runtime",
       "dateAdded": "2026-06-25T00:00:00.000Z",
       "evidence": [
-        "internal/wallet/wallet_poller.go:120 ('no passphrase found in keystore')",
-        "fresh-install wallet/keystore setup flow"
+        "internal/daemon/wallet_poller.go:~120 (log.Error for passphrase=='' on a walletless install)"
       ]
     },
     {
@@ -1559,6 +1559,75 @@
       "evidence": [
         "roboticus service install (systemd unit generation: RestartSec=120 + Restart=always)",
         "internal/daemon chat sidecar reload on restart (~15-20s model-load latency, no warm-keep)"
+      ]
+    },
+    {
+      "id": "fallback-references-keyless-provider-warning",
+      "title": "Warn when models.fallbacks reference providers with no key (non-functional fallback chain)",
+      "summary": "Strixfeind triage 2026-06-25 (low priority, operator-dependent). keystore can have ALL cloud provider keys missing while models.fallbacks lists cloud models (e.g. claude-sonnet-4), so the cloud fallback chain is non-functional - if the local route fails there is no working fallback. Fine for a deliberately local-only box, but the install configuring fallbacks to keyless providers warrants a UX nudge: warn (at setup/load/Models UI) when a configured fallback references a provider with no key.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "low",
+      "section": "Local runtime",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "models.fallbacks vs keystore provider-key presence (no cross-check/warning)"
+      ]
+    },
+    {
+      "id": "provider-disable-keep-reenable",
+      "title": "Per-provider disable/keep/re-enable (F12) — make disabled_bundled_providers authoritative",
+      "summary": "Strixfeind triage F12 2026-06-25. No clean way to disable a provider re-enableably (keep it, re-enable later by adding a key). ProviderConfig (config_models.go:119) has NO enabled/disabled field. disabled_bundled_providers only suppresses the BUNDLED-DEFAULT merge (config_loader.go:152) - it does NOT suppress explicit [providers.*] blocks in roboticus.toml or providers_file entries; verified empirically (15 cloud in disabled list + restart -> all 15 still in /api/health). Worse, the config write-back MATERIALIZES every effective provider as an explicit [providers.*] block, which is exactly what defeats disabled_bundled_providers. Provider 'remove' in the API is keys-only. The operator had to hand-filter 336 lines of TOML to disable cloud re-enableably. FIX (any one): (1) per-provider enabled=false honored by the loader + a Models/Providers UI toggle; OR (2) make disabled_bundled_providers AUTHORITATIVE - loader drops disabled from c.Providers regardless of source AND the materializer does NOT write blocks for disabled providers; OR (3) `roboticus providers disable/enable <name>` CLI + WS control. v1.3.7 Tier 2.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "high",
+      "section": "Local runtime",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "internal/core/config_models.go:119 (ProviderConfig - no enabled field)",
+        "internal/core/config_loader.go:152 (disabled_bundled_providers only skips bundled-default merge)",
+        "config write-back materializes explicit [providers.*] blocks (defeats the disable list)"
+      ]
+    },
+    {
+      "id": "breaker-recovers-on-provider-health",
+      "title": "Provider circuit breaker must recover on health (stuck breaker = total outage on local-only)",
+      "summary": "Strixfeind triage 2026-06-25, root-caused via a live test turn. FATAL under cloud-disabled: prod local-only (primary=bundled-chat/bundled-local 14B, fallbacks=[]) - a turn failed with routing_chain_built candidates=[bundled-chat] (eligible) but inference_attempts=0 -> 'fallback_triggered: provider circuit breaker open' -> turn_failed -> canned 'providers unreachable', WHILE the sidecar was HEALTHY the whole time (/health 200, direct /v1/chat/completions fine). The bundled-chat breaker tripped during the 14B's ~75s cold load (and/or earlier exec-bit failures) and did NOT auto-recover even after the provider was healthy and the daemon restarted; `roboticus circuit reset bundled-chat` cleared it. With cloud disabled, a stuck breaker on the SOLE local route = total outage, no self-recovery, generic canned message. FOUR sub-defects: (1) breaker must recover on provider HEALTH (sidecar /health 200 -> close/half-open), not just cooldown; (2) slow model LOAD (60-90s for a 14B) must not be counted as provider failure and trip the breaker; (3) restart must clear in-memory breakers (verify - it re-tripped in the post-restart load window); (4) failure_presenter must name 'circuit breaker open for bundled-chat' distinctly, not the generic 'providers unreachable'. v1.3.7 TIER 1. Upgrades/relates to bundled-local-deadline-graceful-degradation + model-exerciser-backoff-on-open-breaker.",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "critical",
+      "section": "Local runtime",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "internal/llm circuit breaker (open-state, recovery on cooldown not health)",
+        "internal/llm service_attempt/service_complete (fallback_triggered: breaker open, inference_attempts=0)",
+        "failure_presenter (generic 'providers unreachable' instead of naming the breaker-open case)"
+      ]
+    },
+    {
+      "id": "integrations-cards-compact-layout",
+      "title": "Integrations page: compact channel rows with inline TEST (cards are oversized + empty)",
+      "summary": "Operator UI review 2026-06-25 (screenshot). Each channel on the Integrations page is a full-width card that is ~90% empty whitespace with a TEST button stranded as a separate block at the bottom. No reason the TEST button is separated from the card, and no reason the cards are gigantic + empty. FIX: collapse each channel to a compact ROW - name + status pill + Received/Sent + an INLINE TEST button on one line (or a tight two-line card) - so the five channels fit in the space one currently wastes. Same page as integration-test-buttons-noop (a real TEST should send a verifiable message). v1.3.7 UI.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "medium",
+      "section": "UI",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "internal/api/dashboard_spa.html (Integrations channel cards - oversized, separated TEST button)"
+      ]
+    },
+    {
+      "id": "status-model-line-config-vs-executing",
+      "title": "/status Model line reflects neither configured nor executing model",
+      "summary": "Strixfeind triage 2026-06-25 (corroborated twice). /status 'Model:' showed deepseek/deepseek-v4-pro while the live route was bundled-chat/bundled-local (verified by an actual turn) - the Model line reflects neither the configured primary nor the executing model. Relates to F10 (live-swap identity) + the served-vs-pinned status defects. FIX: /status must report the DEFAULT/configured model and, distinctly, the model actually executing the route. v1.3.7.",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Observability",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "/status 'Model:' line (shows a model that is neither config primary nor executing route)"
       ]
     }
   ]
