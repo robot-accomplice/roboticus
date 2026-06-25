@@ -40,6 +40,12 @@ type LocalChatHostConfig struct {
 	// content SHA256 makes the model reproducible and tamper-evident, exactly like
 	// the bundled embedder GGUF.
 	GGUF GGUFSpecConfig `json:"gguf,omitempty" toml:"gguf" mapstructure:"gguf"`
+	// Threads overrides the llama.cpp --threads (CPU generation threads) for the
+	// chat sidecar. 0 or unset = AUTO (scaled to the host's physical cores, the
+	// default); an explicit N pins it. The daemon clamps N to [1, logical cores]
+	// and warns if N exceeds physical cores (SMT siblings buy ~nothing for CPU
+	// inference). A fixed default throttled a large model on a many-core host.
+	Threads int `json:"threads,omitempty" toml:"threads" mapstructure:"threads"`
 }
 
 // GGUFSpecConfig is the config-surface form of a SHA-pinned GGUF model file. It

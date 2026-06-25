@@ -166,9 +166,6 @@ const (
 	// memory driver. A modest value keeps RSS small at negligible throughput
 	// cost for our short inputs.
 	sidecarUbatchSize = 512
-	// sidecarThreads caps CPU threads so a background embedder doesn't saturate
-	// every core during the consolidation backfill sweep.
-	sidecarThreads = 4
 )
 
 // llamaServerArgs builds the embedding-server invocation: load the GGUF, serve
@@ -183,7 +180,9 @@ func llamaServerArgs(ggufPath string, port int) []string {
 		"--batch-size", strconv.Itoa(sidecarCtxSize),
 		"--ubatch-size", strconv.Itoa(sidecarUbatchSize),
 		"--parallel", "1",
-		"--threads", strconv.Itoa(sidecarThreads),
+		// Host-scaled but capped low: the embedder is light (short inputs + a
+		// background backfill sweep), so it leaves more headroom than the chat host.
+		"--threads", strconv.Itoa(resolveEmbedderThreads()),
 		"--host", llm.SidecarHost,
 		"--port", strconv.Itoa(port),
 	}

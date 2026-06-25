@@ -58,7 +58,10 @@ func TestLlamaServerArgs(t *testing.T) {
 	for _, want := range []string{
 		"--model /models/nomic.gguf", "--embedding", "--pooling mean",
 		"--ctx-size 2048", "--batch-size 2048", "--ubatch-size 512",
-		"--parallel 1", "--threads 4",
+		"--parallel 1",
+		// Threads are host-scaled (capped low; see resolveEmbedderThreads), not a
+		// fixed constant.
+		"--threads " + strconv.Itoa(resolveEmbedderThreads()),
 		"--host 127.0.0.1", "--port 11435",
 	} {
 		if !strings.Contains(joined, want) {
