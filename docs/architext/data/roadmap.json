@@ -614,7 +614,7 @@
     {
       "id": "model-recommendations-by-usecase",
       "title": "Per-use-case model recommendations (up to 3 local + 3 cloud) from benchmark quant/qual/latency",
-      "summary": "Turn benchmark output into a decision instead of leaving users to interpret raw scores: up to 3 LOCAL + 3 CLOUD recommendations per use-case — coding / general-purpose assistant / chat bot — via a deterministic ranking layer over already-recorded per-(model,intent_class) aggregates (AvgQuality quantitative + qualitative grade + AvgLatencyMs), with fixed documented use-case->intent weight maps. Rule 6: code answers, no model-in-the-loop for the ranking. ADDITIVE and routing-neutral — the dynamic router keeps using these numbers per-request; this is the static human-facing projection for users who want to LOCK to a model. Honest 'up to three' via a min-evidence threshold; fail-loud on thin data. Surfaces BOTH terminal (CLI/scorecard) and the E2 Models page. Precursor to verify at build: quantitative vs qualitative must be independent signals (grade currently derived from AvgQuality) before combining, else double-counting. Operator request 2026-06-17.",
+      "summary": "Turn benchmark output into a decision instead of leaving users to interpret raw scores: up to 3 LOCAL + 3 CLOUD recommendations per use-case — coding / general-purpose assistant / chat bot — via a deterministic ranking layer over already-recorded per-(model,intent_class) aggregates (AvgQuality quantitative + qualitative grade + AvgLatencyMs), with fixed documented use-case->intent weight maps. Rule 6: code answers, no model-in-the-loop for the ranking. ADDITIVE and routing-neutral — the dynamic router keeps using these numbers per-request; this is the static human-facing projection for users who want to LOCK to a model. Honest 'up to three' via a min-evidence threshold; fail-loud on thin data. Surfaces BOTH terminal (CLI/scorecard) and the E2 Models page. Precursor to verify at build: quantitative vs qualitative must be independent signals (grade currently derived from AvgQuality) before combining, else double-counting. Operator request 2026-06-17. U2 (strixfeind, operator: the curated list is 'bullshit'): the 'recommended by system RAM' picker optimizes the WRONG axis - it picked 14B on a 124 GiB box purely on RAM-fit, ignoring measured latency/throughput and the real compute bottleneck (thread share, CPU-vs-GPU). The loaded model graded overall B / quality 87% but latency 73772ms - the failing dimension is exactly what RAM-fit ignores. Weight measured latency + hardware compute, not RAM-fit alone. Pairs with hardware-profile-fit-and-throughput.",
       "kind": "feature",
       "status": "complete",
       "priority": "medium",
@@ -1361,7 +1361,7 @@
     {
       "id": "bundled-local-deadline-graceful-degradation",
       "title": "Bundled-local: a slow local model degrades gracefully instead of tripping the breaker",
-      "summary": "Strixfeind triage remediation-direction 2026-06-25 (defense-in-depth behind the v1.3.6 host-scaled thread fix). Even correctly threaded, a legitimately-slow local model (large model / modest host) can exceed the inference deadline; today that maps straight to 'measured provider failed' -> 'all providers failed' -> the bundled-chat circuit breaker opens, and a fresh-install benchmark turn every ~75s kept the breaker from ever seeing a clean success to recover. Re-examine the bundled-local per-model inference deadline so a slow local route degrades gracefully (longer/derived local deadline, or stream-keepalive) rather than being declared failed, AND confirm the breaker half-open recovery actually closes once a local turn succeeds. The v1.3.6 thread fix removes the strixfeind trigger; this makes the deadline/breaker interaction robust for the general slow-local case.",
+      "summary": "Strixfeind triage remediation-direction 2026-06-25 (defense-in-depth behind the v1.3.6 host-scaled thread fix). Even correctly threaded, a legitimately-slow local model (large model / modest host) can exceed the inference deadline; today that maps straight to 'measured provider failed' -> 'all providers failed' -> the bundled-chat circuit breaker opens, and a fresh-install benchmark turn every ~75s kept the breaker from ever seeing a clean success to recover. Re-examine the bundled-local per-model inference deadline so a slow local route degrades gracefully (longer/derived local deadline, or stream-keepalive) rather than being declared failed, AND confirm the breaker half-open recovery actually closes once a local turn succeeds. The v1.3.6 thread fix removes the strixfeind trigger; this makes the deadline/breaker interaction robust for the general slow-local case. F6 (strixfeind): explicitly VERIFY the breaker reaches half-open and closes once a local turn succeeds; the non-stop benchmark/exerciser load (see model-exerciser-backoff-on-open-breaker) may be preventing any clean success from ever closing it.",
       "kind": "bug-fix",
       "status": "planned",
       "priority": "high",
@@ -1389,16 +1389,17 @@
     },
     {
       "id": "embedder-provision-validate-race",
-      "title": "Embedder first-provision briefly degrades to ngram before recovering (racy handshake?)",
-      "summary": "Strixfeind triage S2 2026-06-25. On a fresh install the embedder logged 'bundled embedder sidecar unavailable; rebound embedder fell_back_to=ngram-fallback' on first provision, then recovered to semantic (nomic-embed-text-v1.5) on its own. Transient and self-healed, but a fresh provision briefly degrading to ngram suggests the provision/validate handshake (spawn -> /health ready -> ValidateSidecarEmbeddings -> bind) may race the sidecar's readiness. Confirm the handshake waits for real readiness before declaring unavailable + rebinding to ngram, so first-boot embeddings aren't transiently degraded.",
+      "title": "Correction layer stuck on n-gram floor despite a healthy semantic embedder (binding/status)",
+      "summary": "Strixfeind triage S2->F4/U3 2026-06-25, CORRECTNESS-CRITICAL. On a fresh install the embedder logs 'bundled embedder sidecar unavailable; rebound embedder fell_back_to=ngram-fallback' on first provision (a startup race), then the embedder llama-server comes up healthy and /api/agent/status reports mode=semantic, provider=bundled-embedder, nomic-embed-text-v1.5 @11435, is_local=true. BUT the behavioral CORRECTION layer stays on the n-gram floor: Overview->System Health shows 'no embedding model configured - behavioral correction runs on the n-gram floor' and Models->'Behavioral Correction - Embedding' shows the ngram floor with provider=(auto-detect) unset. So either the correction layer never REBINDS to the recovered embedder, or the two subsystems read different state. This degrades the foundational correctness layer (paraphrase misses) on a fresh install while status falsely reports semantic (U3: UI must reflect the true binding). Fix the embedder<->correction binding + the racy provision/validate startup handshake so the correction layer rebinds when the embedder recovers, and reconcile the status surfaces.",
       "kind": "bug-fix",
       "status": "planned",
-      "priority": "medium",
+      "priority": "high",
       "section": "Local runtime",
       "dateAdded": "2026-06-25T00:00:00.000Z",
       "evidence": [
-        "internal/daemon/embedder_sidecar.go (provision/validate handshake, ngram rebind)",
-        "internal/llm/embedder_resolve.go (resolveBundledSidecar / ValidateSidecarEmbeddings)"
+        "internal/daemon/embedder_sidecar.go (provision/validate handshake, ngram rebind, OnUnavailable->Rebind)",
+        "internal/llm/embedder_resolve.go (resolveBundledSidecar / ValidateSidecarEmbeddings)",
+        "behavioral-correction embedding binding + Overview/Models status surfaces (n-gram vs semantic mismatch)"
       ]
     },
     {
@@ -1413,6 +1414,48 @@
       "evidence": [
         "internal/daemon/chat_sidecar.go (chatLlamaServerArgs - CPU only, no -ngl)",
         "internal/daemon/embedder_sidecar.go (llamaServerArgs - CPU only, no -ngl)"
+      ]
+    },
+    {
+      "id": "model-exerciser-backoff-on-open-breaker",
+      "title": "Model onboarding/exerciser must back off when a model's breaker is open",
+      "summary": "Strixfeind triage F5/F6 2026-06-25. A channel=benchmark onboarding/baseline pipeline fires turns repeatedly (~every 75s) against the bundled chat model while its breaker is OPEN and every call returns context-deadline-exceeded (~74s on the slow local route). This holds the breaker open (no clean success can close it -> F6), floods the error log, and wastes ~74s per pointless attempt. The exerciser should suspend/back off when a model's breaker is open or it crosses a failure threshold, instead of continuously re-exercising a known-failing route. Ties to the bundled-local deadline/breaker-recovery hardening.",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "high",
+      "section": "Local runtime",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "model baseline/onboarding exerciser (channel=benchmark pipeline)",
+        "internal/llm circuit breaker (open-state gating of the exerciser)"
+      ]
+    },
+    {
+      "id": "mechanic-heal-delivery-queue-schema",
+      "title": "Mechanic: heal malformed delivery_queue column definitions (DB hygiene)",
+      "summary": "Strixfeind triage M1 2026-06-25. Recurring WARN on restart at hippocampus_repo_helpers.go:125: 'failed to deserialize column definitions: json: cannot unmarshal string into Go value of type db.ColumnDef table=delivery_queue' (also seen across many tables in the soak daemon log). A malformed/legacy column-definition record in the hippocampus schema store. Fits the mechanic's framework-native DB-hygiene charter: detect + heal/migrate malformed column definitions for delivery_queue and audit the other hippocampus tables for the same corruption, deterministically (NOT subagent dispatch).",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Mechanic",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "internal/db/hippocampus_repo_helpers.go:125 (deserialize column definitions WARN)",
+        "internal/db/hippocampus_repo.go (schema map bootstrap)"
+      ]
+    },
+    {
+      "id": "guard-retries-compound-local-latency",
+      "title": "Bound guard-triggered retries on slow local routes (each rejection ~doubles turn cost)",
+      "summary": "Strixfeind triage F7 2026-06-25. loop_think.go:207 shows task_deferral ('action-bearing turn finalized without...') and execution_truth ('semantic FALSE_COMPLETION detected...') guard rejections, each forcing another full inference. On a ~74s local model every guard rejection roughly DOUBLES turn cost. Ties to the standing guards-net-harmful cull (these are exactly the reactive over-constrainers slated for removal) and the per-turn retry-cost ceiling: relax/suppress retry-inducing guards on slow local routes and/or bound per-turn retry spend so a local turn can't be retried into the ground.",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Guards",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "internal/agent/loop_think.go:207 (task_deferral + execution_truth rejections)",
+        "guard-cull-and-canned-substitution-systemic + per-turn-retry-cost-ceiling (related)"
       ]
     }
   ]
