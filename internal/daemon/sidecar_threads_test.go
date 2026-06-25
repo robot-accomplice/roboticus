@@ -43,48 +43,79 @@ func TestPhysicalCoreCountInvariant(t *testing.T) {
 	}
 }
 
-// resolveChatThreads must honor an explicit operator knob verbatim (clamped to
-// logical), and auto-size to physical-cores-minus-reserve otherwise — never the
-// old fixed 4 on a host with enough physical cores.
+// The two core shares partition the whole machine — the design rationale (chat
+// gets the majority, the embedder the rest), not three opaque magic numbers.
+func TestCoreSharesPartitionTheBox(t *testing.T) {
+	if chatCoreSharePercent+embedderCoreSharePercent != wholePercent {
+		t.Errorf("chat (%d%%) + embedder (%d%%) shares must partition the box (sum to %d%%), got %d%%",
+			chatCoreSharePercent, embedderCoreSharePercent, wholePercent, chatCoreSharePercent+embedderCoreSharePercent)
+	}
+}
+
+// coresForShare returns share% of physical cores, floored at the minimum and
+// capped by the usable (cgroup-aware) budget.
+func TestCoresForShare(t *testing.T) {
+	phys := physicalCoreCount()
+	for _, pct := range []int{chatCoreSharePercent, embedderCoreSharePercent} {
+		want := phys * pct / wholePercent
+		if want < minSidecarThreads {
+			want = minSidecarThreads
+		}
+		if want > usableCPUs() {
+			want = usableCPUs()
+		}
+		if got := coresForShare(pct); got != want {
+			t.Errorf("coresForShare(%d): got %d, want %d (%d%% of %d physical)", pct, got, want, pct, phys)
+		}
+		if got := coresForShare(pct); got < minSidecarThreads {
+			t.Errorf("coresForShare(%d)=%d below minimum %d", pct, got, minSidecarThreads)
+		}
+	}
+}
+
+// resolveChatThreads must honor an explicit operator knob verbatim (clamped to the
+// usable budget), and otherwise take chatCoreSharePercent of physical cores — never
+// the old fixed 4 on a host with enough cores.
 func TestResolveChatThreads(t *testing.T) {
-	// Knob wins (2 is always <= logical on a test host).
+	// Knob wins (2 is always <= budget on a test host).
 	cfg := &core.Config{}
 	cfg.Models.LocalChatHost.Threads = 2
 	if got := resolveChatThreads(cfg); got != 2 {
 		t.Errorf("explicit knob: got %d, want 2 (knob wins)", got)
 	}
-	// Knob above logical is clamped to logical.
+	// Knob above the usable CPU budget is clamped to it (cgroup-aware ceiling).
 	cfg.Models.LocalChatHost.Threads = 1 << 20
-	if got := resolveChatThreads(cfg); got != runtime.NumCPU() {
-		t.Errorf("oversized knob: got %d, want clamp to logical %d", got, runtime.NumCPU())
+	if got := resolveChatThreads(cfg); got != usableCPUs() {
+		t.Errorf("oversized knob: got %d, want clamp to usable budget %d", got, usableCPUs())
 	}
-	// Auto (knob unset) == max(floor, physical-reserve), clamped to logical.
+	// Auto (knob unset) == the chat core share.
 	phys := physicalCoreCount()
-	want := phys - chatThreadReserve
-	if want < chatThreadsFloor {
-		want = chatThreadsFloor
+	if got, want := resolveChatThreads(&core.Config{}), coresForShare(chatCoreSharePercent); got != want {
+		t.Errorf("auto: got %d, want %d (%d%% of %d physical)", got, want, chatCoreSharePercent, phys)
 	}
-	if want > runtime.NumCPU() {
-		want = runtime.NumCPU()
+	// Never exceed the usable CPU budget — the container-oversubscription guard.
+	if got := resolveChatThreads(&core.Config{}); got > usableCPUs() {
+		t.Errorf("auto threads %d exceed usable CPU budget %d (would oversubscribe a CPU-limited host)", got, usableCPUs())
 	}
-	if got := resolveChatThreads(&core.Config{}); got != want {
-		t.Errorf("auto: got %d, want %d", got, want)
-	}
-	// The regression: a host with enough physical cores must scale past the old fixed 4.
-	if phys >= 7 {
+	// The regression: a host with enough physical cores AND budget must scale past the old fixed 4.
+	if phys >= 7 && usableCPUs() >= 7 {
 		if got := resolveChatThreads(&core.Config{}); got <= 4 {
 			t.Errorf("on a %d-physical host auto threads must exceed the old fixed 4, got %d", phys, got)
 		}
 	}
 }
 
-func TestResolveEmbedderThreadsBounded(t *testing.T) {
-	got := resolveEmbedderThreads()
-	hi := embedderThreadCap
-	if l := runtime.NumCPU(); l < hi {
-		hi = l
+func TestUsableCPUsInvariant(t *testing.T) {
+	if got := usableCPUs(); got < 1 || got > runtime.NumCPU() {
+		t.Errorf("usableCPUs()=%d must be in [1, NumCPU()=%d]", got, runtime.NumCPU())
 	}
-	if got < embedderThreadsFloor || got > hi {
-		t.Errorf("resolveEmbedderThreads()=%d must be in [%d, %d]", got, embedderThreadsFloor, hi)
+}
+
+func TestResolveEmbedderThreads(t *testing.T) {
+	if got, want := resolveEmbedderThreads(), coresForShare(embedderCoreSharePercent); got != want {
+		t.Errorf("embedder: got %d, want %d (%d%% of physical)", got, want, embedderCoreSharePercent)
+	}
+	if got := resolveEmbedderThreads(); got < minSidecarThreads || got > usableCPUs() {
+		t.Errorf("resolveEmbedderThreads()=%d must be in [%d, %d]", got, minSidecarThreads, usableCPUs())
 	}
 }

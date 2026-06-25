@@ -140,6 +140,8 @@ func (d *Daemon) runChatSidecar(ctx context.Context, binPath string, spec llm.GG
 	}
 
 	port := llm.SidecarPortFromEnv(llm.EnvChatSidecarPort, llm.DefaultChatSidecarPort)
+	log.Info().Int("threads", threads).Int("port", port).
+		Msg("bundled chat host: resolved CPU generation threads (host-scaled to physical cores; override via models.local_chat_host.threads)")
 	sup := proc.NewSupervisor(
 		proc.Options{
 			Command:     binPath,
