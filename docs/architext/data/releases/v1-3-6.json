@@ -7,7 +7,7 @@
   "summary": "Patch driven by a live production incident (a runaway one-shot-as-recurring cron that fired every minute for ~9h, drained DeepSeek, and spammed 285 messages) plus the rolling-triage backlog. Theme: stop the bleed, hold the tool-surface floor, and make the framework local-first and honest. HEADLINE: a MANDATORY request_tools+recall_memory tool-surface floor that no envelope can ever drop (operator firm invariant) \u2014 recorded prod showed request_tools denied 372x while the surface-widen signal was ignored, making tool-starvation an unrecoverable lockout behind the false-confession + runaway cascade; a failing test proved the v1.3.5 widen did NOT cover it (Rule 17). The runaway-cron cascade is closed at three points: x402 micropayment no longer hijacks any HTTP 402 (DeepSeek 'out of credits' was misread as a crypto payment), a SOFT self-healing cron circuit-breaker (backoff, not a permanent disable \u2014 operator: do not trade a runaway for a sticky/permanent failure), and real one-shot semantics (a 'run once' task runs once instead of persisting as '* * * * *'). Agency-loop cost is cut by a localized prefer-local control (agency turns run free local, never bleeding into interactive turns) plus a harvester junk-filter (stop minting 'unresolved: sure'). The bundled llama.cpp chat sidecar + nomic embedder are now the local-first DEFAULT (setup, resolver, README, dashboard), with an honest activation banner. Plus scheduler-evidence augment-not-overwrite, status shows version, and soak-port isolation so release soaks never touch prod's embedder.",
   "targetWindow": "Patch ceremony per docs/testing/release-procedure.md (incident-driven; operator pulled the cron + x402 cascade fixes into this cut).",
   "lastUpdated": "2026-06-25T10:00:00Z",
-  "updateSource": "Fifteen fixes + the test-robustness fix on c/v1.3.6. ABORT premortem run on the frozen candidate: NO-GO -> 3 findings fixed (x402 STREAMING gate dealbreaker, chat ctx 32768->16384 RAM, read-only hydration re-filter) with TDD -> GO WITH CONDITIONS (docs/releases/v1.3.6-abort.md). Pending: re-gate soak, develop->main->tag. v1.3.7 fast-follows: RAM-derived context clamp, cron backoff reaper.",
+  "updateSource": "Sixteen fixes + the test-robustness fix on c/v1.3.6. ABORT premortem run on the frozen candidate: NO-GO -> 3 findings fixed (x402 STREAMING gate dealbreaker, chat ctx 32768->16384 RAM, read-only hydration re-filter) with TDD -> GO WITH CONDITIONS (docs/releases/v1.3.6-abort.md). Post-ABORT: a fresh-install strixfeind triage (32-core Fedora host) surfaced a P1 — the bundled chat sidecar's hardcoded chatThreads=4 pinned a 30B to 4 cores so it missed the inference deadline and opened the bundled-chat breaker; pulled the host-scaled chatThreadCount() fix into this cut (same 'make the local-first default actually work' class as the exec-bit + context fixes) with TDD. Pending: re-gate soak on the final candidate, develop->main->tag. v1.3.7 fast-follows: RAM-derived context clamp, cron backoff reaper, true physical-core thread sizing, the strixfeind S1-S4 secondary findings.",
   "scope": {
     "required": [
       {
@@ -227,6 +227,21 @@
         "summary": "The bundled chat sidecar context was 8192, but a real agent prompt (system + memory + mandatory tool floor + history) runs ~13-14k tokens, so the local route rejected real turns with HTTP 400 'exceeds context size'. With bundled-chat the default, the local route must be usable for real turns. Raised to 16384 (fits the ~13-14k real prompts at ~half the KV footprint vs 32768, which would OOM a 14B on a 16GB host; an OOM-killed sidecar is surfaced via OnStartError); per-host configurable context is a v1.3.7 follow-up.",
         "evidence": [
           "internal/daemon/chat_sidecar.go (chatCtxSize)"
+        ]
+      },
+      {
+        "id": "chat-sidecar-threads",
+        "title": "Scale bundled-chat generation threads to the host, not a fixed 4",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "local-first",
+        "dependsOn": [],
+        "summary": "chatThreads was a hardcoded 4, applied verbatim to --threads regardless of host core count or model size. On a 32-core server serving a 30B model (strixfeind triage P1, recorded-state confirmed: 390% CPU on 4 pinned threads, repeated context-deadline-exceeded on the local sidecar -> 'all providers failed' -> bundled-chat breaker state=open; a fresh-install benchmark turn every ~75s kept the breaker from ever recovering), the model could not finish a turn before the inference deadline, so the local-first DEFAULT was non-functional on exactly the capable hardware it targets. chatThreadCount() scales to NumCPU()/2 (approximates physical cores on hyperthreaded x86; llama.cpp loses to oversubscription beyond physical), floored at chatThreadsFloor=4 for small hosts. True physical-core detection + per-model sizing is the v1.3.7 hardware-profiling refinement; the embedder's sidecarThreads=4 is fine (tiny model) and reviewed there.",
+        "evidence": [
+          "internal/daemon/chat_sidecar.go (chatThreadCount, chatThreadsFloor)",
+          "internal/daemon/chat_thread_test.go (TestChatThreadCount)"
         ]
       },
       {
