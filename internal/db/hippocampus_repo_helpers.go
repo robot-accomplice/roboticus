@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/rs/zerolog/log"
 )
@@ -121,11 +122,42 @@ func scanSchemaEntry(row *sql.Row) (*SchemaEntry, error) {
 		e.RowCount = rowCount.Int64
 	}
 
-	if err := json.Unmarshal([]byte(columnsJSON), &e.Columns); err != nil {
+	cols, err := parseColumnDefs(columnsJSON)
+	if err != nil {
 		log.Warn().Err(err).Str("table", e.TableName).Msg("failed to deserialize column definitions")
-		e.Columns = nil
 	}
+	e.Columns = cols
 	return &e, nil
+}
+
+// parseColumnDefs tolerates BOTH formats that get written to hippocampus
+// columns_json: the authoritative []ColumnDef object form (RegisterTableFull
+// derives it from the live DB schema) AND the legacy bare []string column-name form
+// (the startup core-schema seed in repository.go writes raw name arrays). The two
+// producers alternate every boot (seed clobbers []string -> sync rewrites
+// []ColumnDef -> next boot re-clobbers), so a reader that only accepts the object
+// form logged ~13 false "failed to deserialize" WRN per startup and nil'd those
+// tables' schema in the transient window between seed and sync. Coercing a
+// string-array to ColumnDef{Name} makes both forms parse cleanly.
+func parseColumnDefs(columnsJSON string) ([]ColumnDef, error) {
+	if strings.TrimSpace(columnsJSON) == "" {
+		return nil, nil
+	}
+	var defs []ColumnDef
+	objErr := json.Unmarshal([]byte(columnsJSON), &defs)
+	if objErr == nil {
+		return defs, nil
+	}
+	var names []string
+	if err := json.Unmarshal([]byte(columnsJSON), &names); err == nil {
+		defs = make([]ColumnDef, len(names))
+		for i, n := range names {
+			defs[i] = ColumnDef{Name: n}
+		}
+		return defs, nil
+	}
+	// Neither form parsed — surface the authoritative object-form error.
+	return nil, objErr
 }
 
 // collectSchemaEntries collects rows into SchemaEntry slice.
