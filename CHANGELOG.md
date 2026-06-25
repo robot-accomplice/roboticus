@@ -51,6 +51,17 @@ local-first and honest.
   sidecar ports.
 - **Honest local-activation banner** — the models page no longer claims a model "is being activated
   locally now" while the supervisor is degraded; it points to the Local runtime health card.
+- **Bundled `llama-server` ships executable + the daemon self-heals the exec bit.** The bundled
+  binary was installed/upgraded without the exec bit (0644), so the chat/embedder sidecar spawn
+  failed "permission denied" and the local runtime silently degraded to cloud/n-gram — unrecoverable
+  by re-pin, enable, toggle, or even a daemon restart. The install/upgrade now marks anything under
+  `bin/` executable, and the daemon re-asserts the bit (chmod +x) on every sidecar launch.
+- **Bundled chat sidecar context raised to 32768** so the local route fits real agent prompts
+  (~13–14k tokens); the prior 8192 rejected real turns with HTTP 400 "exceeds context size".
+- **Grounding judge fails open** when it cannot render a verdict (provider error, timeout, or an
+  unparseable reply) — it now keeps the model's honest content instead of suppressing it behind a
+  canned message. A live greeting was canned because the judge returned "unparseable verdict" twice;
+  the hard-safety guard net is re-checked separately and is never reached by this fail-open.
 
 ## [1.3.5] - 2026-06-24
 
