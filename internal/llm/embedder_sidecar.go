@@ -223,6 +223,12 @@ func EnsureSidecarBinaryExecutable(binPath string) (healed bool, err error) {
 	if statErr != nil {
 		return false, statErr
 	}
+	if runtime.GOOS == "windows" {
+		// Windows has no Unix exec bit: executability is determined by file
+		// extension/ACL, not a mode bit, so os.Chmod can't set 0o111 and there is
+		// no stripped bit to heal. Verify presence (above) and no-op.
+		return false, nil
+	}
 	if fi.Mode()&0o111 != 0 {
 		return false, nil
 	}
