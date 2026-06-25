@@ -58,6 +58,13 @@ local-first and honest.
   `bin/` executable, and the daemon re-asserts the bit (chmod +x) on every sidecar launch.
 - **Bundled chat sidecar context raised to 16384** so the local route fits real agent prompts
   (~13–14k tokens); the prior 8192 rejected real turns with HTTP 400 "exceeds context size".
+- **Bundled sidecar threads scale to the hardware.** The chat sidecar was pinned to a fixed 4
+  threads regardless of host size or model, so a large model on a many-core host (a 30B on a
+  32-core server) could not finish a turn before the inference deadline and the bundled-chat
+  breaker opened. Each sidecar now takes a named share of the host's physical cores (chat 75%,
+  embedder 25%, partitioning the box; llama.cpp gains nothing from SMT siblings), floored at one
+  thread and capped by the cgroup-aware CPU budget so a CPU-limited container can't oversubscribe;
+  `models.local_chat_host.threads` overrides per host, re-resolved on a runtime model swap.
 - **Grounding judge fails open** when it cannot render a verdict (provider error, timeout, or an
   unparseable reply) — it now keeps the model's honest content instead of suppressing it behind a
   canned message. A live greeting was canned because the judge returned "unparseable verdict" twice;
