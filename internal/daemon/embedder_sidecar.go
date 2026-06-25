@@ -3,7 +3,6 @@ package daemon
 import (
 	"context"
 	"net/http"
-	"os"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -34,10 +33,14 @@ func (d *Daemon) startEmbedderSidecar(ctx context.Context) {
 		return
 	}
 	binPath := llm.SidecarBinaryPath(d.cfg)
-	if _, err := os.Stat(binPath); err != nil {
-		log.Warn().Str("path", binPath).
-			Msg("bundled embedder selected but llama-server is not provisioned; staying on the config-resolved embedder")
+	healed, err := llm.EnsureSidecarBinaryExecutable(binPath)
+	if err != nil {
+		log.Warn().Str("path", binPath).Err(err).
+			Msg("bundled embedder selected but llama-server is not provisioned/usable; staying on the config-resolved embedder")
 		return
+	}
+	if healed {
+		log.Warn().Str("path", binPath).Msg("embedder llama-server was not executable (stripped exec bit from install/upgrade); restored 0755")
 	}
 	d.wg.Add(1)
 	go func() {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"os"
 	"strconv"
 	"time"
 
@@ -44,10 +43,14 @@ func (d *Daemon) startChatSidecar(ctx context.Context) {
 		return
 	}
 	binPath := llm.SidecarBinaryPath(d.cfg)
-	if _, err := os.Stat(binPath); err != nil {
-		log.Warn().Str("path", binPath).
-			Msg("bundled chat host enabled but llama-server is not provisioned; local chat route stays unavailable")
+	healed, err := llm.EnsureSidecarBinaryExecutable(binPath)
+	if err != nil {
+		log.Warn().Str("path", binPath).Err(err).
+			Msg("bundled chat host enabled but llama-server is not provisioned/usable; local chat route stays unavailable")
 		return
+	}
+	if healed {
+		log.Warn().Str("path", binPath).Msg("chat llama-server was not executable (stripped exec bit from install/upgrade); restored 0755")
 	}
 	d.launchChatSidecar(ctx, binPath, spec)
 }
@@ -110,8 +113,12 @@ func (d *Daemon) RestartChatSidecar(ctx context.Context) error {
 		return nil
 	}
 	binPath := llm.SidecarBinaryPath(&cfg)
-	if _, statErr := os.Stat(binPath); statErr != nil {
-		return fmt.Errorf("bundled llama-server not provisioned at %s: %w", binPath, statErr)
+	healed, exErr := llm.EnsureSidecarBinaryExecutable(binPath)
+	if exErr != nil {
+		return fmt.Errorf("bundled llama-server not provisioned/usable at %s: %w", binPath, exErr)
+	}
+	if healed {
+		log.Warn().Str("path", binPath).Msg("chat llama-server was not executable (stripped exec bit from install/upgrade); restored 0755")
 	}
 	d.launchChatSidecar(d.runtimeCtx, binPath, spec)
 	log.Info().Str("model", spec.File).Msg("bundled chat host restarted at runtime; local chat route live without a daemon restart")

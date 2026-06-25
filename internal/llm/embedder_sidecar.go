@@ -209,3 +209,25 @@ func SidecarBinaryPath(cfg *core.Config) string {
 	}
 	return filepath.Join(core.InstanceDir(cfg), "embedder", "bin", name)
 }
+
+// EnsureSidecarBinaryExecutable verifies the bundled sidecar binary exists and is
+// executable, self-healing a missing exec bit (chmod 0755). A bundled llama-server
+// shipped without the exec bit (an install/upgrade defect) makes the supervisor's
+// spawn fail "permission denied" and silently degrades the local runtime to
+// cloud/n-gram; the daemon re-asserts the bit on every launch as defense-in-depth.
+// Returns healed=true when it had to restore the bit (caller should log it), or an
+// error when the binary is absent or the chmod fails (a distinct, surfaceable
+// "present but not executable" condition).
+func EnsureSidecarBinaryExecutable(binPath string) (healed bool, err error) {
+	fi, statErr := os.Stat(binPath)
+	if statErr != nil {
+		return false, statErr
+	}
+	if fi.Mode()&0o111 != 0 {
+		return false, nil
+	}
+	if chErr := os.Chmod(binPath, 0o755); chErr != nil {
+		return false, fmt.Errorf("sidecar binary %s is present but not executable and chmod failed: %w", binPath, chErr)
+	}
+	return true, nil
+}
