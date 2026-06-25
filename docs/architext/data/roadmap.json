@@ -1311,6 +1311,34 @@
     "internal/llm/chat_sidecar.go (SidecarChatRoutingSpec)",
     "internal/agencyexec/pipeline_executor.go"
    ]
+  },
+  {
+   "id": "mechanic-completes-repairs-no-manual-punt",
+   "title": "Mechanic self-completes install/runtime repairs (no needs_manual_action punt)",
+   "kind": "feature",
+   "status": "planned",
+   "priority": "high",
+   "section": "Mechanic",
+   "dateAdded": "2026-06-25T00:00:00.000Z",
+   "summary": "Operator directive: the mechanic must FULLY repair, not offload manual work. Observed: `mechanic --repair` INSTALLS gosh but then emits needs_manual_action 'gosh install completed but binary not visible on PATH' and tells the user to add $(go env GOPATH)/bin to PATH + rerun. The diagnosis is right (go install drops gosh in GOPATH/bin, which a fresh machine / a launchd|systemd daemon with minimal PATH lacks) but it punts. The mechanic knows where it installed gosh, so finish deterministically: (1) reference gosh by ABSOLUTE path ($(go env GOPATH)/bin/gosh) at call sites \u2014 most robust, no env mutation; or (2) symlink gosh into a dir already on the daemon runtime PATH (next to the roboticus binary); or (3) add GOPATH/bin to the daemon service env (launchd EnvironmentVariables.PATH / systemd Environment=PATH) + reload. Re-verify against the DAEMON's runtime PATH (not the mechanic process shell PATH); report healthy only when the daemon can resolve/run it. SAME CLASS as the llama-server exec-bit + the file-permission posture: install/provision leaves a runtime dep unusable and the mechanic detects-but-doesn't-self-heal. Bundle with the mechanic file-permission/local-runtime DomainRepairer + UI work.",
+   "evidence": [
+    "internal/mechanic/ (DomainRepairer; gosh/scripting-engine install)",
+    "cmd/admin/mechanic_maintenance.go"
+   ]
+  },
+  {
+   "id": "models-list-unmeasured-not-grade-f",
+   "title": "models list: show UNMEASURED (\u2014), not 'QUALITY 0% / GRADE F', for a zero-evidence model",
+   "kind": "bug-fix",
+   "status": "planned",
+   "priority": "medium",
+   "section": "Local runtime",
+   "dateAdded": "2026-06-25T00:00:00.000Z",
+   "summary": "Cold-start display defect on a fresh install: `roboticus models list` renders an unexercised model (EVID 0/7) as 'QUALITY 0% GRADE F' and ranks it as worst, falsely telling the user their configured PRIMARY (claude-sonnet-4) is failing when it simply hasn't been benchmarked. Per the measured-only design (cold-start priors purged; no grade until exercised), zero-evidence must display as '\u2014'/'unmeasured' and NOT be sorted as 0% quality. The dashboard Comparison tab already does this correctly; align the CLI. Show a real grade only once EVID>0; ideally offer to run the exercise. Ties to the first-boot hardware-analysis/profiling directive (a fresh box has an empty scorecard) and the benchmark-validity (TOOL_USE contamination) work.",
+   "evidence": [
+    "cmd/models/ (models list render)",
+    "internal/api/dashboard_spa.html (Comparison tab \u2014 correct unmeasured handling to mirror)"
+   ]
   }
  ]
 }
