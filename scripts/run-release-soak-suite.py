@@ -69,7 +69,7 @@ class SoakRunner:
 SUITE: List[SoakRunner] = [
     SoakRunner(
         name="embedder",
-        title="Embedder-dependent guards + weak-model-floor (real embedder; phi4-mini floor; SKIP=FAIL)",
+        title="Embedder-dependent guards on the bundled nomic embedder (isolated bundled-embedder instance, no Ollama; n-gram floor is the failure floor; SKIP=FAIL)",
         argv=["bash", os.path.join(SCRIPTS, "run-embedder-soak.sh")],
         env={},
     ),
@@ -78,8 +78,8 @@ SUITE: List[SoakRunner] = [
         title="Bundled chat host serves generation locally end-to-end (sustained + burst; every turn via bundled-chat, no Ollama/cloud)",
         argv=["bash", os.path.join(SCRIPTS, "run-local-sidecar-soak.sh")],
         # Local-only: builds its own binary, isolated instance, no cloud route. The
-        # route verdict (non-local-route=0) is the gate; it coexists with the
-        # Ollama-up embedder runner via SOAK_LOCAL_STRICT_NO_OLLAMA defaulting off.
+        # route verdict (non-local-route=0) is the gate. Both this and the embedder
+        # runner are bundled-only (no Ollama); the suite has no Ollama dependency.
         env={},
     ),
     SoakRunner(

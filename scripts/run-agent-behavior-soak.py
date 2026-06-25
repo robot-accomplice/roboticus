@@ -1496,6 +1496,13 @@ def prepare_managed_server() -> Optional[ManagedServer]:
     assert managed.server_log is not None
     log_fh = managed.server_log.open("w", encoding="utf-8")
     managed.log_handle = log_fh
+    # Isolate the soak's bundled sidecars from a co-located PRODUCTION instance: derive
+    # unique embedder/chat sidecar ports from this clone's API port so they never collide
+    # with prod's :11435/:11436 (which would block prod's bundled embedder and silently
+    # drop it to ollama/n-gram). Production never sets these env vars.
+    soak_env = os.environ.copy()
+    soak_env["ROBOTICUS_EMBEDDER_PORT"] = str(port + 1000)
+    soak_env["ROBOTICUS_CHAT_SIDECAR_PORT"] = str(port + 1001)
     managed.process = subprocess.Popen(
         [
             "go",
@@ -1510,6 +1517,7 @@ def prepare_managed_server() -> Optional[ManagedServer]:
             host,
         ],
         cwd=str(REPO_ROOT),
+        env=soak_env,
         stdout=log_fh,
         stderr=subprocess.STDOUT,
         text=True,

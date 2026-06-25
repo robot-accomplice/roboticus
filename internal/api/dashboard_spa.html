@@ -3541,7 +3541,7 @@
     var pts = []; for (var i = 0; i < count; i++) pts.push(value); return pts;
   }
 
-  var PROVIDER_COLORS = { anthropic: '#f59e0b', openai: '#22c55e', google: '#06b6d4', moonshot: '#eab308', openrouter: '#ec4899', ollama: '#8b5cf6', 'ollama-gpu': '#7c3aed', mistral: '#f97316', deepseek: '#14b8a6', venice: '#0ea5e9', groq: '#ef4444', xai: '#64748b', together: '#84cc16', 'docker-model-runner': '#6366f1', 'llama-cpp': '#d946ef' };
+  var PROVIDER_COLORS = { anthropic: '#f59e0b', openai: '#22c55e', google: '#06b6d4', moonshot: '#eab308', openrouter: '#ec4899', ollama: '#8b5cf6', 'ollama-gpu': '#7c3aed', mistral: '#f97316', deepseek: '#14b8a6', venice: '#0ea5e9', groq: '#ef4444', xai: '#64748b', together: '#84cc16', 'docker-model-runner': '#6366f1', 'llama-cpp': '#d946ef', 'bundled-chat': '#a855f7', 'bundled-embedder': '#c084fc' };
   var PROVIDERS = ['anthropic', 'openai', 'google'];
 
   var sparklineId = 0;
@@ -8498,7 +8498,7 @@
           + '<div style="display:flex;justify-content:space-between;align-items:center;font-size:0.8rem;color:var(--text);margin-bottom:9px"><span>Downloading <b style="font-family:var(--font-mono)">' + esc(cd.file || cd.repo || 'model') + '</b></span><span style="display:flex;align-items:center;gap:10px"><span id="chat-dl-elapsed" style="font-family:var(--font-mono);color:var(--text-dim)">' + (cd.started_at ? fmtDlElapsed(cd.started_at) : '0:00') + '</span><span id="chat-dl-pct" style="font-family:var(--font-mono);color:var(--accent)">' + (cd.pct || 0) + '%</span></span></div>'
           + '<div style="height:8px;background:var(--surface);border-radius:4px;overflow:hidden"><div id="chat-dl-bar" style="height:100%;width:' + (cd.pct || 0) + '%;background:var(--accent);transition:width 0.3s"></div></div></div>';
       } else if (cd && cd.status === 'done') {
-        dlBanner = '<div style="margin-bottom:1.25rem;padding:14px 18px;background:var(--surface-2);border:1px solid var(--border-ghost);border-left:3px solid var(--accent);border-radius:6px;font-size:0.82rem;color:var(--text)"><span class="badge success" style="font-size:0.6rem;margin-right:8px">downloaded</span><b style="font-family:var(--font-mono)">' + esc(cd.file || cd.repo || 'model') + '</b> is downloaded and pinned, and is being activated locally now \u2014 no restart needed.</div>';
+        dlBanner = '<div style="margin-bottom:1.25rem;padding:14px 18px;background:var(--surface-2);border:1px solid var(--border-ghost);border-left:3px solid var(--accent);border-radius:6px;font-size:0.82rem;color:var(--text)"><span class="badge success" style="font-size:0.6rem;margin-right:8px">downloaded</span><b style="font-family:var(--font-mono)">' + esc(cd.file || cd.repo || 'model') + '</b> is downloaded and pinned. The local runtime is bringing it up; confirm it is serving in Local runtime health above before relying on it (a degraded supervisor means it is not active yet).</div>';
       } else if (cd && cd.status === 'failed') {
         dlBanner = '<div style="margin-bottom:1.25rem;padding:14px 18px;background:var(--surface-2);border:1px solid var(--error);border-radius:6px">'
           + '<div style="font-size:0.82rem;color:var(--error)"><span class="badge error" style="font-size:0.6rem;margin-right:8px">download failed</span>' + esc(cd.file || cd.repo || 'model') + '</div>'

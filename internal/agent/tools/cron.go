@@ -5,11 +5,42 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 	"unicode"
 
 	"roboticus/internal/cronstate"
 	scheduler "roboticus/internal/schedule"
 )
+
+// cronToolOneShotAliases are schedule values that mean "run once" rather than a
+// recurring cron expression. A one-shot resolves to a ScheduleAt job that the
+// worker disables after a single run — so a one-time task can never be left as a
+// recurring "* * * * *" job that fires forever (the runaway-cron incident).
+var cronToolOneShotAliases = map[string]struct{}{
+	"now": {}, "once": {}, "immediately": {}, "immediate": {},
+	"one-time": {}, "one time": {}, "asap": {},
+}
+
+// resolveCronToolSchedule maps a schedule string to a (kind, expr) pair: a
+// one-shot alias or an ISO-8601 timestamp becomes a ScheduleAt ("at") one-shot;
+// anything else is validated as a recurring cron expression.
+func resolveCronToolSchedule(schedule string, now time.Time) (kind, expr string, err error) {
+	trimmed := strings.TrimSpace(schedule)
+	if trimmed == "" {
+		return "", "", fmt.Errorf("schedule is required for create")
+	}
+	if _, ok := cronToolOneShotAliases[strings.ToLower(trimmed)]; ok {
+		return "at", now.UTC().Format(time.RFC3339), nil
+	}
+	if t, perr := time.Parse(time.RFC3339, trimmed); perr == nil {
+		return "at", t.UTC().Format(time.RFC3339), nil
+	}
+	validated, verr := validateCronToolSchedule(trimmed)
+	if verr != nil {
+		return "", "", verr
+	}
+	return "cron", validated, nil
+}
 
 const (
 	cronActionCreate    = "create"
@@ -32,7 +63,7 @@ type CronTool struct{}
 
 func (t *CronTool) Name() string { return "cron" }
 func (t *CronTool) Description() string {
-	return "Manage scheduled cron jobs (create, list, history, run, delete). List returns schedule and task payload evidence. History returns recent run evidence. Run queues an enabled job for immediate scheduler pickup; verify completion with history. Create requires a cron schedule and task/payload; ask for missing create inputs before calling."
+	return "Manage scheduled cron jobs (create, list, history, run, delete). List returns schedule and task payload evidence. History returns recent run evidence. Run queues an enabled job for immediate scheduler pickup; verify completion with history. Create requires a schedule and task/payload: for a RECURRING task use a cron expression (e.g. */5 * * * *); for a ONE-TIME task use 'now' or an ISO-8601 timestamp — a one-time task runs exactly once and is NOT left as a recurring job. Never use a recurring cron expression for a task meant to run once; ask for missing create inputs before calling."
 }
 func (t *CronTool) Risk() RiskLevel { return RiskCaution }
 func (t *CronTool) ParameterSchema() json.RawMessage {
@@ -41,7 +72,7 @@ func (t *CronTool) ParameterSchema() json.RawMessage {
 		"properties": {
 			"action":   {"type": "string", "enum": ["create", "list", "history", "run", "delete"], "description": "Action to perform"},
 			"name":     {"type": "string", "description": "Job name (for create; derived from task if omitted)"},
-			"schedule": {"type": "string", "description": "Required for create. Cron expression for when the task should run."},
+			"schedule": {"type": "string", "description": "Required for create. A cron expression for a RECURRING task (e.g. */5 * * * *), OR 'now' / an ISO-8601 timestamp for a ONE-TIME task that runs exactly once (never a recurring expression for a one-time task)."},
 			"task":     {"type": "string", "description": "Required for create. Concrete task description / payload the cron job should run."},
 			"id":       {"type": "string", "description": "Job ID or name (for run/delete)"},
 			"limit":    {"type": "integer", "description": "Maximum rows for history; defaults to 20."}
@@ -207,7 +238,7 @@ func (t *CronTool) run(ctx context.Context, idOrName string, tctx *Context) (*Re
 func (t *CronTool) create(ctx context.Context, name, schedule, task string, tctx *Context) (*Result, error) {
 	name = strings.TrimSpace(name)
 	task = strings.TrimSpace(task)
-	schedule, err := validateCronToolSchedule(schedule)
+	scheduleKind, schedule, err := resolveCronToolSchedule(schedule, time.Now().UTC())
 	if err != nil {
 		return nil, err
 	}
@@ -242,7 +273,7 @@ func (t *CronTool) create(ctx context.Context, name, schedule, task string, tctx
 	// channel") rather than silently persisting an undeliverable job.
 	id, err := cronstate.CreateJobRecord(ctx, tctx.Store, cronstate.JobCreate{
 		Name:              name,
-		ScheduleKind:      "cron",
+		ScheduleKind:      scheduleKind,
 		ScheduleExpr:      schedule,
 		AgentID:           tctx.AgentID,
 		PayloadJSON:       string(payload),

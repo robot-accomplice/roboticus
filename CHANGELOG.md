@@ -6,6 +6,70 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.3.6] - 2026-06-25
+
+Incident-driven patch. A runaway one-shot-as-recurring cron fired every minute for ~9 hours,
+drained the paid provider, and spammed 285 messages; the rolling-triage backlog surfaced the
+root causes. Theme: stop the bleed, hold the tool-surface floor, and make the framework
+local-first and honest.
+
+### Added
+
+- **Bundled llama.cpp chat sidecar is the local-first default provider.** `roboticus setup` now
+  offers `bundled` first and as the default (local model, no API key, no Ollama), routing the
+  primary to the bundled chat sidecar; README and dashboard provider colors align to the bundled
+  runtime. Local-first onboarding with no separate install.
+- **Localized prefer-local for autonomous turns.** `AgencyConfig.PreferLocalModel` (default on)
+  routes agency-delegated turns to a free local model with cloud fallback, scoped strictly to
+  autonomous turns so it never downgrades an interactive user turn.
+- **`roboticus status` shows the binary version.**
+
+### Fixed
+
+- **Mandatory `request_tools` + `recall_memory` tool-surface floor.** These two tools are now on
+  the surface of every turn, never prunable by any envelope (lightweight, focused, truncated, or
+  read-only). Recorded production showed `request_tools` denied 372x while the surface-widen
+  signal was ignored, making tool-starvation an unrecoverable lockout; a failing test proved the
+  v1.3.5 widen did not cover it.
+- **x402 micropayment no longer hijacks any HTTP 402.** A standard keyed provider's 402 ("out of
+  credits") was misread as a crypto micropayment request and attempted an on-chain wallet payment.
+  x402 is now gated to providers explicitly opted in (`x402_enabled`); every other 402 maps to an
+  honest "out of credits".
+- **Soft self-healing cron circuit-breaker.** A failing job's `consecutive_errors` was never
+  incremented, so it re-fired forever. After repeated failures a job now backs off with an
+  exponential, capped cooldown and self-heals on its next success, a soft degradation rather than
+  a permanent disable.
+- **Real one-shot cron semantics.** A "run once" task now runs exactly once (`now`/ISO-timestamp
+  resolves to a self-disabling one-shot) instead of persisting as a recurring `* * * * *` job.
+- **Agency harvester no longer records trivial acknowledgements or timestamp stubs** as unresolved
+  questions, ending the per-tick "unresolved: sure" treadmill.
+- **Scheduler-evidence projection augments, never overwrites** a correct model answer.
+- **Bundled embedder is a validated hard default** — `bundled-embedder` resolves to the daemon
+  sidecar (validated like the daemon's own bind), with an honest n-gram fallback, instead of
+  silently degrading.
+- **Soak-port isolation** — release soaks no longer grab a co-located production instance's bundled
+  sidecar ports.
+- **Honest local-activation banner** — the models page no longer claims a model "is being activated
+  locally now" while the supervisor is degraded; it points to the Local runtime health card.
+- **Bundled `llama-server` ships executable + the daemon self-heals the exec bit.** The bundled
+  binary was installed/upgraded without the exec bit (0644), so the chat/embedder sidecar spawn
+  failed "permission denied" and the local runtime silently degraded to cloud/n-gram — unrecoverable
+  by re-pin, enable, toggle, or even a daemon restart. The install/upgrade now marks anything under
+  `bin/` executable, and the daemon re-asserts the bit (chmod +x) on every sidecar launch.
+- **Bundled chat sidecar context raised to 16384** so the local route fits real agent prompts
+  (~13–14k tokens); the prior 8192 rejected real turns with HTTP 400 "exceeds context size".
+- **Bundled sidecar threads scale to the hardware.** The chat sidecar was pinned to a fixed 4
+  threads regardless of host size or model, so a large model on a many-core host (a 30B on a
+  32-core server) could not finish a turn before the inference deadline and the bundled-chat
+  breaker opened. Each sidecar now takes a named share of the host's physical cores (chat 75%,
+  embedder 25%, partitioning the box; llama.cpp gains nothing from SMT siblings), floored at one
+  thread and capped by the cgroup-aware CPU budget so a CPU-limited container can't oversubscribe;
+  `models.local_chat_host.threads` overrides per host, re-resolved on a runtime model swap.
+- **Grounding judge fails open** when it cannot render a verdict (provider error, timeout, or an
+  unparseable reply) — it now keeps the model's honest content instead of suppressing it behind a
+  canned message. A live greeting was canned because the judge returned "unparseable verdict" twice;
+  the hard-safety guard net is re-checked separately and is never reached by this fail-open.
+
 ## [1.3.5] - 2026-06-24
 
 Two answer-fidelity / tool-access fixes found by recorded-state RCA on the live production

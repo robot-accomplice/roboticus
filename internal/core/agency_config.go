@@ -96,6 +96,13 @@ type AgencyConfig struct {
 	ParkRetryAfterHours     int    `json:"park_retry_after_hours" toml:"park_retry_after_hours" mapstructure:"park_retry_after_hours"`
 	QuietHoursEnd           string `json:"quiet_hours_end" toml:"quiet_hours_end" mapstructure:"quiet_hours_end"`
 	NotificationPolicy      string `json:"notification_policy" toml:"notification_policy" mapstructure:"notification_policy"`
+	// PreferLocalModel routes agency-delegated (autonomous) turns to a local model
+	// (free) instead of a paid cloud provider, with cloud as fallback when no local
+	// model is available. Scoped to autonomous turns only — it never affects
+	// interactive user turns. Default true: the agency loop runs low-complexity
+	// observe/summarize/diagnose checks every cadence tick, so paying a cloud
+	// provider for them is the recurring autonomous-cost burn.
+	PreferLocalModel bool `json:"prefer_local_model" toml:"prefer_local_model" mapstructure:"prefer_local_model"`
 }
 
 // ValidAgencyLevels / ValidAutonomyLevels / ValidAgencyNotificationPolicies are

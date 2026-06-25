@@ -40,6 +40,12 @@ type LocalChatHostConfig struct {
 	// content SHA256 makes the model reproducible and tamper-evident, exactly like
 	// the bundled embedder GGUF.
 	GGUF GGUFSpecConfig `json:"gguf,omitempty" toml:"gguf" mapstructure:"gguf"`
+	// Threads overrides the llama.cpp --threads (CPU generation threads) for the
+	// chat sidecar. 0 or unset = AUTO (scaled to the host's physical cores, the
+	// default); an explicit N pins it. The daemon clamps N to [1, logical cores]
+	// and warns if N exceeds physical cores (SMT siblings buy ~nothing for CPU
+	// inference). A fixed default throttled a large model on a many-core host.
+	Threads int `json:"threads,omitempty" toml:"threads" mapstructure:"threads"`
 }
 
 // GGUFSpecConfig is the config-surface form of a SHA-pinned GGUF model file. It
@@ -121,23 +127,29 @@ type ProviderConfig struct {
 	Tier   string `json:"tier" toml:"tier" mapstructure:"tier"`
 	Format string `json:"format,omitempty" toml:"format" mapstructure:"format"`
 	// APIKeyEnv removed — keys must come from the keystore, not environment variables.
-	ChatPath            string            `json:"chat_path,omitempty" toml:"chat_path" mapstructure:"chat_path"`
-	EmbeddingPath       string            `json:"embedding_path,omitempty" toml:"embedding_path" mapstructure:"embedding_path"`
-	EmbeddingModel      string            `json:"embedding_model,omitempty" toml:"embedding_model" mapstructure:"embedding_model"`
-	EmbeddingDimensions int               `json:"embedding_dimensions,omitempty" toml:"embedding_dimensions" mapstructure:"embedding_dimensions"`
-	IsLocal             bool              `json:"is_local,omitempty" toml:"is_local" mapstructure:"is_local"`
-	CostPerInputToken   float64           `json:"cost_per_input_token,omitempty" toml:"cost_per_input_token" mapstructure:"cost_per_input_token"`
-	CostPerOutputToken  float64           `json:"cost_per_output_token,omitempty" toml:"cost_per_output_token" mapstructure:"cost_per_output_token"`
-	AuthHeader          string            `json:"auth_header,omitempty" toml:"auth_header" mapstructure:"auth_header"`
-	ExtraHeaders        map[string]string `json:"extra_headers,omitempty" toml:"extra_headers" mapstructure:"extra_headers"`
-	TPMLimit            uint64            `json:"tpm_limit,omitempty" toml:"tpm_limit" mapstructure:"tpm_limit"`
-	RPMLimit            uint64            `json:"rpm_limit,omitempty" toml:"rpm_limit" mapstructure:"rpm_limit"`
-	AuthMode            string            `json:"auth_mode,omitempty" toml:"auth_mode" mapstructure:"auth_mode"`
-	OAuthClientID       string            `json:"oauth_client_id,omitempty" toml:"oauth_client_id" mapstructure:"oauth_client_id"`
-	OAuthRedirectURI    string            `json:"oauth_redirect_uri,omitempty" toml:"oauth_redirect_uri" mapstructure:"oauth_redirect_uri"`
-	APIKeyRef           string            `json:"api_key_ref,omitempty" toml:"api_key_ref" mapstructure:"api_key_ref"`
-	TimeoutSecs         int               `json:"timeout_seconds,omitempty" toml:"timeout_seconds" mapstructure:"timeout_seconds"`
-	Behavior            ProviderBehavior  `json:"behavior,omitempty" toml:"behavior" mapstructure:"behavior"`
+	ChatPath            string `json:"chat_path,omitempty" toml:"chat_path" mapstructure:"chat_path"`
+	EmbeddingPath       string `json:"embedding_path,omitempty" toml:"embedding_path" mapstructure:"embedding_path"`
+	EmbeddingModel      string `json:"embedding_model,omitempty" toml:"embedding_model" mapstructure:"embedding_model"`
+	EmbeddingDimensions int    `json:"embedding_dimensions,omitempty" toml:"embedding_dimensions" mapstructure:"embedding_dimensions"`
+	IsLocal             bool   `json:"is_local,omitempty" toml:"is_local" mapstructure:"is_local"`
+	// X402Enabled opts this provider into x402 micropayment-on-402. OFF by default:
+	// a standard keyed provider (e.g. DeepSeek) returns HTTP 402 to mean "account
+	// out of credits", NOT "pay me via x402/EIP-3009". Only set this for a provider
+	// that genuinely charges per call via x402, or a routine "out of credits" 402 is
+	// misread as a crypto payment request and an on-chain wallet payment is attempted.
+	X402Enabled        bool              `json:"x402_enabled,omitempty" toml:"x402_enabled" mapstructure:"x402_enabled"`
+	CostPerInputToken  float64           `json:"cost_per_input_token,omitempty" toml:"cost_per_input_token" mapstructure:"cost_per_input_token"`
+	CostPerOutputToken float64           `json:"cost_per_output_token,omitempty" toml:"cost_per_output_token" mapstructure:"cost_per_output_token"`
+	AuthHeader         string            `json:"auth_header,omitempty" toml:"auth_header" mapstructure:"auth_header"`
+	ExtraHeaders       map[string]string `json:"extra_headers,omitempty" toml:"extra_headers" mapstructure:"extra_headers"`
+	TPMLimit           uint64            `json:"tpm_limit,omitempty" toml:"tpm_limit" mapstructure:"tpm_limit"`
+	RPMLimit           uint64            `json:"rpm_limit,omitempty" toml:"rpm_limit" mapstructure:"rpm_limit"`
+	AuthMode           string            `json:"auth_mode,omitempty" toml:"auth_mode" mapstructure:"auth_mode"`
+	OAuthClientID      string            `json:"oauth_client_id,omitempty" toml:"oauth_client_id" mapstructure:"oauth_client_id"`
+	OAuthRedirectURI   string            `json:"oauth_redirect_uri,omitempty" toml:"oauth_redirect_uri" mapstructure:"oauth_redirect_uri"`
+	APIKeyRef          string            `json:"api_key_ref,omitempty" toml:"api_key_ref" mapstructure:"api_key_ref"`
+	TimeoutSecs        int               `json:"timeout_seconds,omitempty" toml:"timeout_seconds" mapstructure:"timeout_seconds"`
+	Behavior           ProviderBehavior  `json:"behavior,omitempty" toml:"behavior" mapstructure:"behavior"`
 }
 
 // ProviderBehavior describes provider-specific deviations from a shared wire

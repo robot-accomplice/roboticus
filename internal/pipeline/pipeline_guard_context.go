@@ -240,7 +240,16 @@ func (p *Pipeline) groundingJudgeForgiveFunc(dr *TurnDiagnosticsRecorder) func(A
 		started := time.Now()
 		v := p.groundingJudge.Adjudicate(context.Background(), in)
 		recordGroundingConsultation(dr, guardName, v, started)
-		return v.HonestGrounded
+		// Fail OPEN, not closed: when the judge cannot render a usable verdict
+		// (provider error/exhaustion, timeout, or an unparseable reply) keep the
+		// model's honest content instead of suppressing it behind a canned message.
+		// A guard rejection that cannot be adjudicated must not silently kill a
+		// correct answer — the live case: a greeting got canned because the judge
+		// returned "unparseable verdict" twice. Safe because the caller forgives ONLY
+		// forgivable over-constrainer guards and ONLY when no hard-safety guard fires
+		// (guard_retry.go); the financial/fs/config/prompt-leak/action net is
+		// re-checked separately and never reached by this fail-open.
+		return v.HonestGrounded || v.Outcome == groundingOutcomeError
 	}
 }
 

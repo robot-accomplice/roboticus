@@ -30,23 +30,25 @@ var setupCmd = &cobra.Command{
 			}
 		}
 
-		// 2. LLM provider.
-		fmt.Print("Primary LLM provider (ollama/openai/anthropic/google/moonshot/openrouter/deepseek/venice) [ollama]: ")
-		provider := "ollama"
+		// 2. LLM provider. 'bundled' is the local-first default: the agent runs a
+		// bundled llama.cpp chat sidecar (no API key, no separate install, no Ollama).
+		fmt.Println("Primary LLM provider — 'bundled' runs a local llama.cpp model with no API key (recommended, no Ollama needed).")
+		fmt.Print("Provider (bundled/ollama/openai/anthropic/google/moonshot/openrouter/deepseek/venice) [bundled]: ")
+		provider := "bundled"
 		if scanner.Scan() {
 			if v := strings.TrimSpace(strings.ToLower(scanner.Text())); v != "" {
 				switch v {
-				case "ollama", "openai", "anthropic", "google", "moonshot", "openrouter", "deepseek", "venice":
+				case "bundled", "ollama", "openai", "anthropic", "google", "moonshot", "openrouter", "deepseek", "venice":
 					provider = v
 				default:
-					return fmt.Errorf("unsupported provider %q — choose ollama, openai, anthropic, google, moonshot, openrouter, deepseek, or venice", v)
+					return fmt.Errorf("unsupported provider %q — choose bundled, ollama, openai, anthropic, google, moonshot, openrouter, deepseek, or venice", v)
 				}
 			}
 		}
 
-		// 3. API key (for cloud providers).
+		// 3. API key (for cloud providers only; bundled and ollama are local).
 		var apiKey string
-		if provider != "ollama" {
+		if provider != "ollama" && provider != "bundled" {
 			keyName := provider + "_api_key"
 			fmt.Printf("API key (will be stored in keystore entry %s): ", keyName)
 			if scanner.Scan() {
@@ -146,6 +148,11 @@ func buildConfigTOML(name, provider, apiKey string) string {
 	sb.WriteString("[models]\n")
 
 	switch provider {
+	case "bundled":
+		// Local-first bundled llama.cpp chat sidecar: a synthetic loopback provider
+		// (no [providers.*] block, no API key). The router routes the primary to the
+		// bundled chat host, which serves the local_chat_host GGUF configured below.
+		fmt.Fprintf(&sb, "primary = %q\n\n", llm.SidecarChatRoutingSpec())
 	case "openai":
 		sb.WriteString("primary = \"gpt-4o\"\n\n")
 		sb.WriteString("[providers.openai]\n")

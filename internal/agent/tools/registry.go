@@ -223,6 +223,19 @@ func MemoryRecallFloor() []string {
 	return append([]string(nil), memoryRecallFloor...)
 }
 
+// mandatoryToolFloor names the tools that must be on the surface of EVERY turn,
+// never prunable by the turn-policy envelope classifier (firm operator invariant):
+// request_tools is the agent's only escape hatch to widen a starved surface, and
+// recall_memory is the agent's access to its own memory. Denying request_tools
+// makes starvation unrecoverable; pruning recall_memory loses memory mid-task.
+var mandatoryToolFloor = []string{"request_tools", "recall_memory"}
+
+// MandatoryToolFloor returns the hard tool-surface floor (request_tools,
+// recall_memory) that no envelope/policy may drop.
+func MandatoryToolFloor() []string {
+	return append([]string(nil), mandatoryToolFloor...)
+}
+
 // NamesWithDescriptions returns (name, description) pairs for all registered tools.
 func (r *Registry) NamesWithDescriptions() [][2]string {
 	r.mu.RLock()

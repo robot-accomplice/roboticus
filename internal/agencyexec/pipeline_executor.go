@@ -50,6 +50,10 @@ func (e PipelineExecutor) Execute(ctx context.Context, candidate agency.Candidat
 		// Autonomous turn: an honest capability denial must complete the task,
 		// not be retried into exhaustion by the capability-denial false-denial.
 		Autonomous: true,
+		// Route this agency turn to a local model (free) when configured, with
+		// cloud fallback — the autonomous cost control. Honored only because this
+		// turn is Autonomous; it cannot affect interactive turns.
+		PreferLocalModel: e.AgencyConfig.PreferLocalModel,
 	})
 }
 

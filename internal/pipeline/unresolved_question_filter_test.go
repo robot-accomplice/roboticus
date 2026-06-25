@@ -15,6 +15,20 @@ func TestIsCapturableUnresolvedQuestion(t *testing.T) {
 		"working_memory:cbb0f80b2b1ba1d185bb6c51429fbc02",
 		"session:8faa17de3b475d7aa22e3283862f00ca",
 		"",
+		// Trivial acknowledgements / closures (whole-utterance filler) — the prod
+		// junk: "unresolved: sure" re-opened every agency tick.
+		"sure",
+		"ok",
+		"ok thanks",
+		"sounds good",
+		"got it",
+		"yes",
+		"will do",
+		"perfect, thanks",
+		// Bare timestamp / date stubs (perception artifacts, not questions).
+		"2026-06-24T10:30:00Z",
+		"2026-06-24",
+		"10:30 am",
 	}
 	for _, s := range notQuestions {
 		if isCapturableUnresolvedQuestion(s) {
@@ -25,6 +39,10 @@ func TestIsCapturableUnresolvedQuestion(t *testing.T) {
 		"which failover route still needs verification",
 		"identify the missing wallet configuration value",
 		"confirm whether the migration completed",
+		// Substance-bearing goals that merely CONTAIN a filler token / a time —
+		// must survive (whole-utterance match, not substring).
+		"make sure the vendor invoice is paid",
+		"schedule the digest for 10:30 am",
 	}
 	for _, s := range realQuestions {
 		if !isCapturableUnresolvedQuestion(s) {

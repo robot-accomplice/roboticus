@@ -67,7 +67,7 @@ func TestClient_Complete_402PaymentRetry(t *testing.T) {
 	handler := &mockPaymentHandler{header: "x402 amount=0.500000 recipient=0xabc auth=deadbeef"}
 
 	client, _ := NewClientWithHTTP(&Provider{
-		Name: "test", URL: "http://mock.test", Format: FormatOpenAI,
+		Name: "test", URL: "http://mock.test", Format: FormatOpenAI, X402Enabled: true,
 	}, capture)
 	client.SetPaymentHandler(handler)
 
@@ -106,7 +106,7 @@ func TestClient_Complete_402NoHandler(t *testing.T) {
 		body:       `{"amount":0.50,"recipient":"0xabc","chain_id":8453}`,
 	}
 	client, _ := NewClientWithHTTP(&Provider{
-		Name: "test", URL: "http://mock.test", Format: FormatOpenAI,
+		Name: "test", URL: "http://mock.test", Format: FormatOpenAI, X402Enabled: true,
 	}, mock)
 	// No payment handler set.
 
@@ -131,7 +131,7 @@ func TestClient_Complete_402PaymentFails(t *testing.T) {
 	handler := &mockPaymentHandler{err: fmt.Errorf("insufficient balance")}
 
 	client, _ := NewClientWithHTTP(&Provider{
-		Name: "test", URL: "http://mock.test", Format: FormatOpenAI,
+		Name: "test", URL: "http://mock.test", Format: FormatOpenAI, X402Enabled: true,
 	}, mock)
 	client.SetPaymentHandler(handler)
 
@@ -158,7 +158,7 @@ func TestClient_Complete_402OnlyOneRetry(t *testing.T) {
 	handler := &mockPaymentHandler{header: "x402 amount=0.500000 recipient=0xabc auth=deadbeef"}
 
 	client, _ := NewClientWithHTTP(&Provider{
-		Name: "test", URL: "http://mock.test", Format: FormatOpenAI,
+		Name: "test", URL: "http://mock.test", Format: FormatOpenAI, X402Enabled: true,
 	}, seq)
 	client.SetPaymentHandler(handler)
 
@@ -185,7 +185,7 @@ func TestClient_Stream_402PaymentRetry(t *testing.T) {
 	handler := &mockPaymentHandler{header: "x402 amount=0.250000 recipient=0xdef auth=cafe"}
 
 	client, _ := NewClientWithHTTP(&Provider{
-		Name: "test", URL: "http://mock.test", Format: FormatOpenAI,
+		Name: "test", URL: "http://mock.test", Format: FormatOpenAI, X402Enabled: true,
 	}, seq)
 	client.SetPaymentHandler(handler)
 
@@ -206,5 +206,64 @@ func TestClient_Stream_402PaymentRetry(t *testing.T) {
 	}
 	if handler.calls.Load() != 1 {
 		t.Errorf("payment handler called %d times, want 1", handler.calls.Load())
+	}
+}
+
+// TestClient_Complete_402NotX402EnabledIsCreditExhausted pins the v1.3.6 fix: a 402
+// from a provider NOT opted into x402 (a standard keyed provider like DeepSeek
+// returning "out of credits") must NOT trigger the payment handler — it maps to
+// ErrCreditExhausted. Otherwise a routine out-of-credits 402 attempts an on-chain
+// wallet payment (the prod "x402: invalid amount: 0.000000" outage cascade).
+func TestClient_Complete_402NotX402EnabledIsCreditExhausted(t *testing.T) {
+	mock := &mockHTTP{statusCode: 402, body: `{"error":{"message":"Insufficient Balance"}}`}
+	handler := &mockPaymentHandler{header: "should-not-be-used"}
+	client, _ := NewClientWithHTTP(&Provider{
+		Name: "deepseek", URL: "http://mock.test", Format: FormatOpenAI,
+		// X402Enabled deliberately false (default): a keyed provider, not pay-per-call.
+	}, mock)
+	client.SetPaymentHandler(handler)
+
+	_, err := client.Complete(context.Background(), &Request{
+		Model:    "deepseek/deepseek-v4-pro",
+		Messages: []Message{{Role: "user", Content: "hi"}},
+	})
+	if err == nil {
+		t.Fatal("expected error for a 402 from a non-x402 provider")
+	}
+	if handler.calls.Load() != 0 {
+		t.Errorf("payment handler must NOT fire for a non-x402 provider's 402; called %d times", handler.calls.Load())
+	}
+	if !strings.Contains(err.Error(), "credit") {
+		t.Errorf("402 from a keyed provider must map to ErrCreditExhausted; got %q", err)
+	}
+}
+
+// TestClient_Stream_402NotX402EnabledNoPayment pins the ABORT dealbreaker fix: the
+// STREAMING path must apply the same x402 gate as the non-streaming path — a 402 from
+// a provider NOT opted into x402 must NOT trigger a wallet payment (it is "out of
+// credits"). The streaming path previously checked only paymentHandler != nil.
+func TestClient_Stream_402NotX402EnabledNoPayment(t *testing.T) {
+	mock := &mockHTTP{statusCode: 402, body: `{"error":{"message":"Insufficient Balance"}}`}
+	handler := &mockPaymentHandler{header: "should-not-be-used"}
+	client, _ := NewClientWithHTTP(&Provider{
+		Name: "deepseek", URL: "http://mock.test", Format: FormatOpenAI,
+		// X402Enabled deliberately false (default): a keyed provider, not pay-per-call.
+	}, mock)
+	client.SetPaymentHandler(handler)
+
+	chunks, errs := client.Stream(context.Background(), &Request{
+		Model: "deepseek/deepseek-v4-pro", Messages: []Message{{Role: "user", Content: "hi"}},
+	})
+	for range chunks {
+	}
+	var gotErr bool
+	for range errs {
+		gotErr = true
+	}
+	if !gotErr {
+		t.Fatal("expected a stream error for a non-x402 provider's 402")
+	}
+	if handler.calls.Load() != 0 {
+		t.Errorf("payment handler must NOT fire on the stream path for a non-x402 provider; called %d", handler.calls.Load())
 	}
 }

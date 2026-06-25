@@ -73,6 +73,11 @@ func ResolveEmbeddingTier(cfg *core.Config) EmbeddingTier {
 	if name == "" {
 		return EmbeddingTier{Mode: EmbedModeFallback}
 	}
+	if name == BundledEmbedderProviderName {
+		// The bundled sidecar is not a cfg.Providers entry; report the configured
+		// intent. BuildEmbedder layers the reachability+validation probe.
+		return EmbeddingTier{Mode: EmbedModeProvider, Provider: name, Model: sidecarModelName}
+	}
 	pc, ok := cfg.Providers[name]
 	if !ok || pc.EmbeddingPath == "" {
 		return EmbeddingTier{Mode: EmbedModeFallback}
@@ -178,6 +183,13 @@ func (ec *EmbeddingClient) Probe(ctx context.Context) error {
 // configured (no boot-time external call); their transient failures are handled
 // by Embed's per-call fallback. A nil provider means the n-gram floor.
 func resolveAndProbe(ctx context.Context, cfg *core.Config, timeout time.Duration) (*Provider, EmbeddingTier) {
+	// Explicit bundled-embedder selection resolves to the daemon-managed nomic
+	// sidecar: a reachable, validated bundled embedder always beats the n-gram
+	// floor — in the CLI path and the daemon startup window alike, not only via
+	// the daemon's OnHealthy rebind. Named + honest in logs/status.
+	if SelectEmbeddingProvider(cfg) == BundledEmbedderProviderName {
+		return resolveBundledSidecar(ctx, timeout)
+	}
 	tier := ResolveEmbeddingTier(cfg)
 	if tier.Mode == EmbedModeFallback {
 		return nil, tier
@@ -207,6 +219,40 @@ func resolveAndProbe(ctx context.Context, cfg *core.Config, timeout time.Duratio
 	}
 	tier.URL = p.URL
 	return p, tier
+}
+
+// resolveBundledSidecar resolves the explicitly-selected bundled embedder: it
+// probes the daemon-managed nomic sidecar (at the env/default port) and binds it
+// only if it passes the SAME fail-closed validation the daemon uses before
+// BindProvider (correct dimensionality + non-degenerate + semantically ordered),
+// because Embed silently falls back to the n-gram floor on error and binding a
+// broken sidecar would quietly poison the persisted vector space. On failure it
+// degrades honestly to the n-gram floor with a diagnostic Detail.
+func resolveBundledSidecar(ctx context.Context, timeout time.Duration) (*Provider, EmbeddingTier) {
+	port := SidecarPortFromEnv(EnvEmbedderPort, DefaultSidecarPort)
+	p := SidecarProvider(port)
+	probeCtx := ctx
+	if timeout > 0 {
+		var cancel context.CancelFunc
+		probeCtx, cancel = context.WithTimeout(ctx, timeout)
+		defer cancel()
+	}
+	if err := ValidateSidecarEmbeddings(probeCtx, NewEmbeddingClient(p)); err != nil {
+		log.Warn().Str("provider", p.Name).Int("port", port).Err(err).
+			Msg("bundled embedder selected but unavailable; running on n-gram fallback (start the daemon / run `roboticus models provision-embedder`)")
+		return nil, EmbeddingTier{
+			Mode:   EmbedModeFallback,
+			Detail: fmt.Sprintf("%s unavailable: %v", p.Name, err),
+		}
+	}
+	log.Info().Str("provider", p.Name).Int("port", port).Msg("bundled embedder validated; bound semantic tier")
+	return p, EmbeddingTier{
+		Mode:     EmbedModeProvider,
+		Provider: p.Name,
+		Model:    p.EmbeddingModel,
+		URL:      p.URL,
+		IsLocal:  true,
+	}
 }
 
 // BuildEmbedder resolves the embedding provider (local-first), constructs the
