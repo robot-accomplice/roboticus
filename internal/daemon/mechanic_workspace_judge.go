@@ -47,6 +47,13 @@ func BuildMechanicWorkspaceJudgeFromConfig(cfg *core.Config, ks *core.Keystore) 
 	if len(providers) == 0 {
 		return nil
 	}
+	// Skip the judge on local-only routing: its 6s-bounded classify call can't be met
+	// by a slow local model (a guaranteed-failing, storm-suspect call), and ClassifyFile
+	// is fail-safe (failure => keep the file), so skipping yields the same outcome without
+	// the wasted call. Same rationale as the grounding judge's local-only skip.
+	if !anyNonLocalProvider(providers) {
+		return nil
+	}
 	if ks != nil && ks.IsUnlocked() {
 		llm.KeyResolver = func(keystoreKey string) string { return ks.GetOrEmpty(keystoreKey) }
 	}
@@ -62,6 +69,30 @@ func BuildMechanicWorkspaceJudgeFromConfig(cfg *core.Config, ks *core.Keystore) 
 		return nil
 	}
 	return newMechanicWorkspaceJudge(svc, cfg.Agent.GroundingJudgeModel)
+}
+
+// maintenanceWorkspaceJudge returns the workspace judge for the maintenance
+// heartbeat, or nil on local-only routing (skip the slow-local judge; see
+// BuildMechanicWorkspaceJudgeFromConfig).
+func (d *Daemon) maintenanceWorkspaceJudge() mechanic.WorkspaceJudge {
+	providers, _ := llm.ProvidersFromConfig(d.cfg)
+	if !anyNonLocalProvider(providers) {
+		return nil
+	}
+	return newMechanicWorkspaceJudge(d.llm, d.cfg.Agent.GroundingJudgeModel)
+}
+
+// anyNonLocalProvider reports whether the routing set has at least one non-local
+// (cloud) provider — i.e. a route that could meet a fast-judge time budget. When
+// false, routing is local-only and the bounded grounding/workspace judges are
+// skipped (they would fire guaranteed-slow calls; their failures are fail-safe).
+func anyNonLocalProvider(providers []llm.Provider) bool {
+	for i := range providers {
+		if !providers[i].IsLocal {
+			return true
+		}
+	}
+	return false
 }
 
 // workspaceJudgeTimeout bounds one classification call. Mirrors the grounding
