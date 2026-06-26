@@ -6,7 +6,7 @@
   "posture": "on-track",
   "summary": "Real-world local-first hardening: everything surfaced running roboticus for real on a Fedora/SELinux server (strixfeind triage). TIER 1 (install-blocking + correctness): the installer trio (SELinux exec context, systemd User/HOME, sane RestartSec) so the install produces a WORKING service; a provider circuit breaker that recovers on health (a stuck breaker = total outage on a cloud-disabled local-only box); F4 embedder<->correction binding (correctness floor); F10 live-swap model identity (models.primary + status/health + Comparison re-key); the schema-registry dual-format columns_json fix (false WRN every boot). TIER 2 (cost/control/hygiene): the guards cull + bounded guard-retries; model-exerciser backoff on an open breaker; agency-runs-local + autonomous-spend cost guard; per-provider disable/keep/re-enable (F12); log-honesty (walletless ERROR->INFO + keyless-fallback warning); Integrations compact rows; /status model line. Tier 3 (download no-cap+cancel, model removal/GC, hardware-profile, GPU offload, controller-sidecar) parked as v1.3.8 candidates, pulled only if Tier 1+2 land fast. Patch cadence: focused + complete.",
   "targetWindow": "Patch ceremony per docs/testing/release-procedure.md; fast-follow to v1.3.6 (operator: get 1.3.7 ready the second v1.3.6 is out).",
-  "lastUpdated": "2026-06-26T13:52:00Z",
+  "lastUpdated": "2026-06-26T14:10:00Z",
   "updateSource": "remediation-session-outage-rca",
   "scope": {
     "required": [
@@ -255,6 +255,25 @@
           "Service.RouteIsLocal (service_status.go)",
           "internal/daemon/mechanic_workspace_judge.go",
           "prod be0834f9: 0 failures post-boot, mechanic ran 13:49:17 clean"
+        ]
+      },
+      {
+        "id": "no-postsuccess-reruns-on-slow-local-f28",
+        "title": "F28: no post-success model re-runs on a slow local route (the verification/guard-recovery wedge)",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "critical",
+        "owner": "robot",
+        "workstreamId": "tier1-correctness-and-install",
+        "dependsOn": [],
+        "summary": "LIVE wedge (strixfeind): a turn entered verification/guard-recovery, ran 169s, pegged the bundled-chat sidecar to ~892% CPU until unresponsive, every later turn deadline-exceeded, breaker opened -> agent down. Root: post-success guard/verifier recovery RE-RUNS the model multiple times per turn (guard MaxRetries=2 + grounding judge + verifier-from-evidence) and on a single-slot CPU-bound local host those re-runs serialize behind one slot and compound. Operator framing: a FRAMEWORK problem (needless re-runs), not capacity. Fix (bb5338b6): Pipeline.inferenceRouteIsLocal() (route-aware RouteIsLocal(primary), same fix the workspace judge needed); on a local route cap guard retries to 0, skip the grounding judge, and deny verifier-from-evidence recovery. All-in-on-shaping makes it lossless (exhaustion delivers the model content, not a canned message). Complementary infra levers remain roadmapped: bundled-sidecar-gpu-offload (F15, the idle iGPU), bundled-local-deadline-graceful-degradation, breaker-recovers-on-provider-health.",
+        "evidence": [
+          "commit bb5338b6",
+          "Pipeline.inferenceRouteIsLocal (pipeline_guard_context.go)",
+          "pipeline_stages_inference.go MaxRetries=0 on local",
+          "pipeline_stages_inference_verifier.go local deny",
+          "grounding_judge_route_test.go prod-scenario case",
+          "full suite green"
         ]
       }
     ],
