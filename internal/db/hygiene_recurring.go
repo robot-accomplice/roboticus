@@ -124,6 +124,70 @@ func (s *Store) repairAgedTurnDiagnostics(ctx context.Context, retentionDays int
 	return n, nil
 }
 
+// repairAgedPipelineTraces caps pipeline_traces (and its react_traces children)
+// by AGE, independent of the parent turn/session lifecycle. pipeline_traces is a
+// sibling of turn_diagnostic_events in the same per-turn diagnostic class: before
+// this it was pruned ONLY on session-cascade delete (deleteSessionCascade), so on
+// an instance whose sessions are retained for months it grew unbounded just like
+// turn_diagnostic_events did before its own age cap — the unbounded-growth class
+// behind the 2026-06-26 startup-stall outage (state.db bloated to 1.29GB, a
+// startup write stalled behind the single SQLite WAL writer). At outage time
+// pipeline_traces was ~80MB. Reuses the turnDiagnosticRetentionMinDays floor: the
+// trail is Rule-14 RCA telemetry useful for days, not the life of the
+// conversation, so a misconfigured zero/negative retention degrades it to the
+// floor rather than wiping it.
+//
+// react_traces references pipeline_traces(id) (NOT NULL, foreign_keys=ON), so the
+// aged children MUST be deleted FIRST — deleting the parents first would trip the
+// FK (and orphan the children with it off). Both DELETEs key on the PARENT's
+// created_at via the same cutoff: the inner select hits idx_pipeline_traces_created
+// and the react_traces match hits idx_react_traces_pipeline. Set-based, so the
+// writer is held only briefly and the tables stay small thereafter.
+func (s *Store) repairAgedPipelineTraces(ctx context.Context, retentionDays int, now time.Time) (reactRemoved int64, pipelineRemoved int64, err error) {
+	if retentionDays < turnDiagnosticRetentionMinDays {
+		retentionDays = turnDiagnosticRetentionMinDays
+	}
+	cutoff := now.AddDate(0, 0, -retentionDays).UTC().Format("2006-01-02 15:04:05")
+
+	// FK-ordered: prune children of to-be-pruned parents first.
+	res, err := s.ExecContext(ctx,
+		`DELETE FROM react_traces
+		  WHERE pipeline_trace_id IN (
+		    SELECT id FROM pipeline_traces WHERE created_at < ?
+		  )`, cutoff)
+	if err != nil {
+		return 0, 0, err
+	}
+	reactRemoved, _ = res.RowsAffected()
+
+	res, err = s.ExecContext(ctx,
+		`DELETE FROM pipeline_traces WHERE created_at < ?`, cutoff)
+	if err != nil {
+		return reactRemoved, 0, err
+	}
+	pipelineRemoved, _ = res.RowsAffected()
+	return reactRemoved, pipelineRemoved, nil
+}
+
+// repairAgedModelSelectionEvents caps model_selection_events by AGE, independent
+// of the parent turn/session lifecycle. Same per-turn diagnostic class and same
+// unbounded-growth story as repairAgedPipelineTraces (~46MB at outage time, pruned
+// only on session-cascade before this). No child table references it, so a single
+// set-based DELETE on the age cutoff suffices; reuses the same RCA-floor rationale.
+func (s *Store) repairAgedModelSelectionEvents(ctx context.Context, retentionDays int, now time.Time) (int64, error) {
+	if retentionDays < turnDiagnosticRetentionMinDays {
+		retentionDays = turnDiagnosticRetentionMinDays
+	}
+	cutoff := now.AddDate(0, 0, -retentionDays).UTC().Format("2006-01-02 15:04:05")
+	res, err := s.ExecContext(ctx,
+		`DELETE FROM model_selection_events WHERE created_at < ?`, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}
+
 // repairStaleDeadTasks removes abandoned pending orchestration tasks older than
 // staleDeadTaskRetentionDays. Conservative: only 'pending' tasks of the
 // orchestration source past the cutoff — a task that advanced to any terminal or

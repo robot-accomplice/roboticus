@@ -47,13 +47,6 @@ func BuildMechanicWorkspaceJudgeFromConfig(cfg *core.Config, ks *core.Keystore) 
 	if len(providers) == 0 {
 		return nil
 	}
-	// Skip the judge on local-only routing: its 6s-bounded classify call can't be met
-	// by a slow local model (a guaranteed-failing, storm-suspect call), and ClassifyFile
-	// is fail-safe (failure => keep the file), so skipping yields the same outcome without
-	// the wasted call. Same rationale as the grounding judge's local-only skip.
-	if !anyNonLocalProvider(providers) {
-		return nil
-	}
 	if ks != nil && ks.IsUnlocked() {
 		llm.KeyResolver = func(keystoreKey string) string { return ks.GetOrEmpty(keystoreKey) }
 	}
@@ -68,31 +61,44 @@ func BuildMechanicWorkspaceJudgeFromConfig(cfg *core.Config, ks *core.Keystore) 
 	if err != nil {
 		return nil
 	}
+	// Skip when the judge's call ROUTES to a slow local model: its 6s-bounded
+	// (workspaceJudgeTimeout) classify call cannot complete on a CPU-bound local
+	// model, so it fails per file — and on the daemon heartbeat that repetition is
+	// an inference storm that trips the local breaker (RCA 2026-06-26). ClassifyFile
+	// is fail-safe (keep the file), so skipping degrades to mechanical-only with the
+	// same outcome. Route-aware, NOT "is a cloud provider configured": prod has cloud
+	// providers configured-but-off yet routes its empty-judge-model call to the local
+	// primary, which the old anyNonLocalProvider gate missed.
+	if svc.RouteIsLocal(effectiveWorkspaceJudgeModel(cfg)) {
+		return nil
+	}
 	return newMechanicWorkspaceJudge(svc, cfg.Agent.GroundingJudgeModel)
 }
 
+// effectiveWorkspaceJudgeModel resolves the model the workspace judge's call will
+// actually use: the configured grounding_judge_model, or the primary when unset
+// (an empty Model routes to the primary). This is the route RouteIsLocal must test
+// — testing a configured-but-unused cloud provider instead is what let the storm
+// through (prod's grounding_judge_model is empty, so the call rides the local primary).
+func effectiveWorkspaceJudgeModel(cfg *core.Config) string {
+	if m := strings.TrimSpace(cfg.Agent.GroundingJudgeModel); m != "" {
+		return m
+	}
+	return cfg.Models.Primary
+}
+
 // maintenanceWorkspaceJudge returns the workspace judge for the maintenance
-// heartbeat, or nil on local-only routing (skip the slow-local judge; see
-// BuildMechanicWorkspaceJudgeFromConfig).
+// heartbeat, or nil when the judge's call would route to a slow local model — the
+// confirmed delayed-start 6s inference storm (RCA 2026-06-26, pinned by the
+// caller-id goroutine stack). See BuildMechanicWorkspaceJudgeFromConfig.
 func (d *Daemon) maintenanceWorkspaceJudge() mechanic.WorkspaceJudge {
-	providers, _ := llm.ProvidersFromConfig(d.cfg)
-	if !anyNonLocalProvider(providers) {
+	if d.llm == nil {
+		return nil
+	}
+	if d.llm.RouteIsLocal(effectiveWorkspaceJudgeModel(d.cfg)) {
 		return nil
 	}
 	return newMechanicWorkspaceJudge(d.llm, d.cfg.Agent.GroundingJudgeModel)
-}
-
-// anyNonLocalProvider reports whether the routing set has at least one non-local
-// (cloud) provider — i.e. a route that could meet a fast-judge time budget. When
-// false, routing is local-only and the bounded grounding/workspace judges are
-// skipped (they would fire guaranteed-slow calls; their failures are fail-safe).
-func anyNonLocalProvider(providers []llm.Provider) bool {
-	for i := range providers {
-		if !providers[i].IsLocal {
-			return true
-		}
-	}
-	return false
 }
 
 // workspaceJudgeTimeout bounds one classification call. Mirrors the grounding

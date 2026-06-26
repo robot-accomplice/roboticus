@@ -74,6 +74,13 @@ type HygieneReport struct {
 	StaleDeadTasksRemoved      int64 `json:"stale_dead_tasks_removed"`
 	AgedTurnDiagnosticsRemoved int64 `json:"aged_turn_diagnostics_removed"`
 
+	// Sibling per-turn diagnostic tables age-capped alongside turn_diagnostic_events
+	// (same unbounded-growth class; pruned only on session-cascade before this).
+	// react_traces children are FK-ordered ahead of their pipeline_traces parents.
+	AgedPipelineTracesRemoved       int64 `json:"aged_pipeline_traces_removed"`
+	AgedReactTracesRemoved          int64 `json:"aged_react_traces_removed"`
+	AgedModelSelectionEventsRemoved int64 `json:"aged_model_selection_events_removed"`
+
 	// Aborted/orphaned benchmark runs left 'running' by a crashed process, closed so
 	// they stop falsely blocking the cross-process exercise dedup and polluting history.
 	OrphanedBenchmarksClosed int64 `json:"orphaned_benchmarks_closed"`
@@ -132,6 +139,12 @@ func (s *Store) RunHygiene(ctx context.Context, retentionDays int, now time.Time
 		return r, err
 	}
 	if r.AgedTurnDiagnosticsRemoved, err = s.repairAgedTurnDiagnostics(ctx, retentionDays, now); err != nil {
+		return r, err
+	}
+	if r.AgedReactTracesRemoved, r.AgedPipelineTracesRemoved, err = s.repairAgedPipelineTraces(ctx, retentionDays, now); err != nil {
+		return r, err
+	}
+	if r.AgedModelSelectionEventsRemoved, err = s.repairAgedModelSelectionEvents(ctx, retentionDays, now); err != nil {
 		return r, err
 	}
 	if r.StaleDeadTasksRemoved, err = s.repairStaleDeadTasks(ctx, now); err != nil {

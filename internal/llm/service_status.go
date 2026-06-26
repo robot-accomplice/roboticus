@@ -98,6 +98,26 @@ func (s *Service) ModelCallTimeout(model string) time.Duration {
 	return 0
 }
 
+// RouteIsLocal reports whether the given model resolves to a LOCAL provider (the
+// bundled chat host, Ollama, etc.). Background maintenance callers use it to skip
+// bounded-deadline classify calls a slow CPU-bound local model cannot meet — a
+// doomed call that, repeated on a heartbeat, storms the inference path and trips
+// the local breaker (RCA 2026-06-26: the workspace judge's 6s call to the local
+// primary was the delayed-start storm driver). It resolves the route the call
+// would ACTUALLY take, not whether some cloud provider is merely configured. An
+// empty/unresolvable model returns false (treated as non-local) so a caller that
+// cannot identify its route does not silently disable itself.
+func (s *Service) RouteIsLocal(model string) bool {
+	provider := model
+	if i := strings.Index(model, "/"); i >= 0 {
+		provider = model[:i]
+	}
+	if client, ok := s.providers[provider]; ok && client != nil && client.provider != nil {
+		return client.provider.IsLocal
+	}
+	return false
+}
+
 // Fallbacks returns the ordered fallback model list.
 func (s *Service) Fallbacks() []string {
 	return s.fallbacks
