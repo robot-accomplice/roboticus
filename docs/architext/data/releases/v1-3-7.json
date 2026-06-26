@@ -197,7 +197,7 @@
         "id": "integrations-cards-compact-layout",
         "title": "Integrations page: compact channel rows with inline TEST",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "complete",
         "priority": "medium",
         "owner": "maintainer",
         "workstreamId": "tier2-hygiene-and-control",
