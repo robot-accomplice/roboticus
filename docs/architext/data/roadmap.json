@@ -1534,7 +1534,38 @@
       "dateAdded": "2026-06-26T00:00:00.000Z",
       "evidence": [
         "internal/agent/tools/builtins_search.go:245 (BashTool, request_tools-loadable, never reached for CLI skills)",
-        "[security] interpreter_allow/allowed_paths/tool_allowed_paths empty + deny_on_empty_allowlist; bash = only shell primitive"
+        "[security] interpreter_allow/allowed_paths/tool_allowed_paths empty + deny_on_empty_allowlist; bash = only shell primitive",
+        "F23 (operator 2026-06-26): execution must be authority-gated on the INVOKING SENDER being in trusted_sender_ids (8086033392/6149965749), NOT arbitrary group members — the safe middle"
+      ]
+    },
+    {
+      "id": "rbac-identity-role-unification",
+      "title": "Heal the fractured security model into RBAC: managed user identities <-> roles <-> channel IDs",
+      "summary": "Operator strategic directive 2026-06-26: 'we still have a fractured approach to security that needs to be healed. If we're going to use an RBAC type of security instrumentation we need to be able to manage user identities and associate their roles such that a given Telegram ID is associated with a given user who has a given role.' CURRENT STATE (verified in code): authority is a 3-level SCALAR (AuthorityExternal < AuthorityPeer < AuthorityOperator) resolved by core.ResolveChannelClaim from DISCONNECTED config lists — channels.trusted_sender_ids, security.operator_sender_ids, per-channel allowed_chat_ids, plus separate allowlist_authority/trusted_authority/api_authority knobs and orthogonal security.filesystem allowlists + interpreter_allow. A channel ID maps DIRECTLY to an authority level; there is NO user-identity entity, NO roles, and no way to express 'Telegram ID X = user Jon = role Admin with capabilities {shell, delegation}'. TARGET (unified RBAC, design-then-build, preserve the existing claim-composition algorithm effective=min(max(grants),min(ceilings))): (1) an IDENTITY registry — a managed user entity (id, display name, timestamps), persisted; (2) CHANNEL BINDINGS — (channel, channel_id) -> identity_id, so a Telegram/Signal/API id resolves to a user, replacing the scattered sender-id lists; (3) ROLES — named roles (e.g. Owner/Admin/Member/Guest) each mapping to an authority level + a CAPABILITY set; (4) identity->role assignment; (5) CAPABILITIES — granular, role-conferred permissions (shell-exec, scoped CLI-runner, delegation, autonomy-grant, channel-onboard) kept DISTINCT from the autonomy axis (F22: autonomy = WHEN the agent asks/self-initiates, NOT whether execution is permitted); (6) ResolveChannelClaim resolves channel_id -> identity -> role -> (authority + capabilities), composed with the existing ceilings/threat model, so the claim SOURCES become identity-role-derived instead of raw-list-derived. MANAGEMENT SURFACES (easy-path principle): CLI + dashboard + in-chat to manage identities/bindings/roles. THIS IS THE UNIFYING PARENT of: F18 (in-chat authority-gated group onboarding = identity/binding management, with the non-transitive per-context grant constraint), F19/F23 (scoped CLI-runner = capability gated on the invoking identity's role / trusted-sender), and F22 (autonomy is a separate axis from capability/permission). Architecture-first: produce the data model + claim-resolution design + migration from the existing lists BEFORE code.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "high",
+      "section": "Architecture",
+      "dateAdded": "2026-06-26T00:00:00.000Z",
+      "evidence": [
+        "internal/core/security_claim.go ResolveChannelClaim + ClaimSource (channel_allow_list/trusted_sender_id/operator_identity/api_key/ws_ticket/a2a_session) + AuthorityExternal/Peer/Operator",
+        "internal/core/config_types.go TrustedSenderIDs / OperatorSenderIDs + AllowlistAuthority/TrustedAuthority/APIAuthority; security.filesystem allowlists separate",
+        "parent of: telegram-group-onboarding-authority-gated (F18), scoped-cli-runner-capability (F19/F23), agents-page-autonomy-vs-permission (F22)"
+      ]
+    },
+    {
+      "id": "agents-page-autonomy-ux-and-permission-clarity",
+      "title": "Agents page UX: slider navigation bug, confirm-vs-error toast, autonomy != permission (F20-F22)",
+      "summary": "Strixfeind triage 2026-06-26 (operator actively configuring via the Agents page). F20 [HIGH, operator: 'that HAS to be fixed']: moving the Autonomy slider on the Agents page NAVIGATES the user away to the Settings page on every change, making the slider nearly unusable — a routing/state bug in the slider control. F21: the agency 'Apply' flow shows a toast that READS like a blocking error ('agency.agency_level increases ... requires an authority-control surface'), but the change actually APPLIES (daemon_agency.go:105 'agency runtime config applied'); the mutation-path copy/toast must not read as a denial when it is the by-design confirmation-surface notice. F22 [conceptual conflation, important]: users conflate the Agency/Autonomy slider with execution PERMISSION — the operator set autonomy=never_ask_not_recommended trying to make the agent use tools, but autonomy controls WHEN the agent asks before acting / self-initiated work, NOT whether shell/CLI/tool execution is PERMITTED (that gate is security.filesystem allowlists, still empty + deny_on_empty=true, so exec stays denied regardless of the slider). The UI must make 'autonomy != capability/permission' obvious. SECURITY: never_ask removes the 'ask first' safety net, so if shell exec is later enabled, gating MUST fall entirely on authority (see rbac-identity-role-unification + F23) since there is no confirmation prompt anymore.",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "high",
+      "section": "Design",
+      "dateAdded": "2026-06-26T00:00:00.000Z",
+      "evidence": [
+        "F20 Agents-page Autonomy slider navigates to Settings on every change (routing/state bug)",
+        "F21 daemon_agency.go:105 applies the change but the toast reads as an authority-control denial",
+        "F22 autonomy (when-to-ask) conflated with permission (security.filesystem allowlists)"
       ]
     },
     {
