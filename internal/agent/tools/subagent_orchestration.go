@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/rs/zerolog/log"
+
 	"roboticus/internal/db"
 )
 
@@ -95,9 +97,22 @@ func (t *OrchestrateSubagentsTool) Execute(ctx context.Context, params string, t
 	if err != nil {
 		return nil, err
 	}
+
+	// #20: there is NO executor wired to run the assignments — CreateWorkflow records a
+	// PLAN only. Leaving the delegation outcomes 'planned' forever silently lied that work
+	// was delegated (prod: 524 outcomes stuck 'planned' for 16 days, zero errors because
+	// nothing was ever attempted). Drive the plan to a terminal state with an honest
+	// reason (Rule-14: record WHY it didn't run) and tell the agent it must perform the
+	// subtasks itself rather than assume a subagent completed them.
+	const notExecuted = "subagent orchestration is plan-only on this build: no executor runs the assignments. Perform the subtasks yourself; do NOT assume a subagent completed them."
+	if mErr := repo.MarkFailed(ctx, workflow.WorkflowID, notExecuted); mErr != nil {
+		log.Warn().Err(mErr).Str("workflow", workflow.WorkflowID).Msg("orchestrate-subagents: could not mark plan-only workflow terminal")
+	}
 	data, _ := json.Marshal(map[string]any{
 		"workflow": workflow,
 		"created":  true,
+		"executed": false,
+		"note":     notExecuted,
 	})
 	return &Result{Output: string(data)}, nil
 }

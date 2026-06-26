@@ -177,6 +177,28 @@ func TestOrchestrateSubagentsTool_WithStore(t *testing.T) {
 	if out.Workflow.Assignments[0].AssignedSubagent != "researcher" || out.Workflow.Assignments[1].AssignedSubagent != "writer" {
 		t.Fatalf("unexpected assignments: %+v", out.Workflow.Assignments)
 	}
+
+	// #20: with no executor wired, the plan must reach a TERMINAL state — not sit
+	// 'planned' forever (524 stuck rows on prod) — and the tool must report executed:false
+	// so the agent does the subtasks itself instead of assuming a subagent ran.
+	var executed bool = true
+	var note string
+	_ = json.Unmarshal([]byte(result.Output), &struct {
+		Executed *bool   `json:"executed"`
+		Note     *string `json:"note"`
+	}{Executed: &executed, Note: &note})
+	if executed {
+		t.Errorf("orchestrate-subagents must report executed:false (plan-only, no executor), got executed:true")
+	}
+	var planned int
+	if err := store.QueryRowContext(context.Background(),
+		`SELECT count(*) FROM agent_delegation_outcomes WHERE parent_task_id = ? AND status = 'planned'`,
+		out.Workflow.WorkflowID).Scan(&planned); err != nil {
+		t.Fatalf("count planned outcomes: %v", err)
+	}
+	if planned != 0 {
+		t.Errorf("delegation outcomes must not be left 'planned' (#20), found %d still planned", planned)
+	}
 }
 
 func TestOrchestrateSubagentsTool_RejectsSubagentCaller(t *testing.T) {

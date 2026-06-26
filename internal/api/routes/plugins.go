@@ -26,7 +26,14 @@ func ListPluginTools(reg *plugin.Registry) http.HandlerFunc {
 			writeJSON(w, http.StatusOK, map[string]any{"tools": []any{}})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"tools": reg.AllTools()})
+		// Never emit "tools": null — an empty registry must serialize as [] for parity
+		// with /api/mcp/tools so clients treat the field uniformly (#3).
+		tools := reg.AllTools()
+		if tools == nil {
+			writeJSON(w, http.StatusOK, map[string]any{"tools": []any{}})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"tools": tools})
 	}
 }
 
