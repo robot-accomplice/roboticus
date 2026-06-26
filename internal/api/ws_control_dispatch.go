@@ -41,6 +41,8 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleMCPToolsRefreshControl(ctx, deps, cmd)
 	case controlBreakerReset:
 		return handleBreakerResetControl(deps, cmd)
+	case controlBreakerOpen:
+		return handleBreakerOpenControl(deps, cmd)
 	case controlRosterModelPatch:
 		return handleRosterModelControl(ctx, deps, cmd)
 	case controlProvisionEmbedder:

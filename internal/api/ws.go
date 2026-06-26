@@ -276,6 +276,7 @@ const (
 	controlMCPServerTest         = "mcp.server.test"
 	controlMCPToolsRefresh       = "mcp.tools.refresh"
 	controlBreakerReset          = "routing.breaker.reset"
+	controlBreakerOpen           = "routing.breaker.open"
 	controlRosterModelPatch      = "roster.model.patch"
 	controlProvisionEmbedder     = "models.provision-embedder"
 	controlLocalChatHostSet      = "local_runtime.set_model"
