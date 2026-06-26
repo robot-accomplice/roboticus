@@ -15,7 +15,25 @@ const (
 	ctxKeyNoEscalate
 	ctxKeyModelCallTimeout
 	ctxKeyRequestID
+	ctxKeyLLMCaller
 )
+
+// WithLLMCaller tags the context with the subsystem driving an LLM call (e.g.
+// "pipeline", "grounding_judge", "model_exerciser", "warmup"). It exists for
+// RCA (Rule 14): when inference fails, the service logs which subsystem drove
+// it, and an UNTAGGED caller is flagged so a background driver firing inference
+// directly (bypassing the pipeline logger) can be identified instead of guessed.
+func WithLLMCaller(ctx context.Context, caller string) context.Context {
+	return context.WithValue(ctx, ctxKeyLLMCaller, caller)
+}
+
+// LLMCallerFromCtx returns the tagged LLM caller, or "" when untagged.
+func LLMCallerFromCtx(ctx context.Context) string {
+	if v, ok := ctx.Value(ctxKeyLLMCaller).(string); ok {
+		return v
+	}
+	return ""
+}
 
 // WithRequestID attaches a request/correlation ID to the context. The HTTP
 // gateway bridges chi's per-request ID into this key (chi's own ID lives under

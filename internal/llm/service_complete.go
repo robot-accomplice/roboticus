@@ -294,6 +294,7 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 			return nil, lastErr
 		}
 		log.Error().Err(lastErr).Msg("all LLM providers failed")
+		recordTerminalInferenceFailureCaller(ctx, lastErr)
 		return nil, core.WrapError(core.ErrLLM, "all providers failed", lastErr)
 	}
 	return nil, core.NewError(core.ErrLLM, "no providers available")

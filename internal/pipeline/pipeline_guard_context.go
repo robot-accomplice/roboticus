@@ -3,6 +3,7 @@ package pipeline
 
 import (
 	"context"
+	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
 	"strings"
@@ -238,7 +239,11 @@ func (p *Pipeline) groundingJudgeForgiveFunc(dr *TurnDiagnosticsRecorder) func(A
 			in.ToolResults = summarizeToolResultsForJudge(gc.ToolResults)
 		}
 		started := time.Now()
-		v := p.groundingJudge.Adjudicate(context.Background(), in)
+		// Tag the caller (Rule 14): the judge runs on a detached context.Background()
+		// (no turn correlation), so an inference-failure storm driven by judge calls
+		// would otherwise log with no identifying caller. Naming it makes the driver
+		// attributable instead of an untagged-caller stack dump.
+		v := p.groundingJudge.Adjudicate(core.WithLLMCaller(context.Background(), "grounding_judge"), in)
 		recordGroundingConsultation(dr, guardName, v, started)
 		// Fail OPEN, not closed: when the judge cannot render a usable verdict
 		// (provider error/exhaustion, timeout, or an unparseable reply) keep the
