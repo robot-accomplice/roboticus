@@ -67,6 +67,21 @@
         ]
       },
       {
+        "id": "local-inference-deadline-and-storm-driver",
+        "title": "P0: local sidecar inference deadline too short + unidentified ~6s no-backoff failure storm",
+        "kind": "bug-fix",
+        "status": "in-progress",
+        "priority": "critical",
+        "owner": "maintainer",
+        "workstreamId": "tier1-correctness-and-install",
+        "dependsOn": [],
+        "summary": "Prod Duncan recorded-state RCA (triage 2026-06-26): a background subsystem fires bundled-chat inference every ~6s for 32h+ (~600 failed/hr) with a context deadline far shorter than the slow local 14B's real latency (first-token >=7.7s, cold agent turn ~59s); the sidecar is HEALTHY throughout. With fallbacks:[] each timeout tripped the breaker -> total local outage + canned fallback. LANDED in v1.3.7: (a) breaker no longer trips on local load/deadline timeouts (breaker-recovers item) so the storm can't short-circuit user turns; (b) answer-fidelity — the canned message no longer misattributes a local timeout to network/credit/temporary; (c) Rule-14 caller-id instrumentation (core.WithLLMCaller + untagged-caller goroutine-stack capture) to PIN the still-unidentified driver. REMAINING: pin the driver via the instrumentation, give the local path an adequate deadline (>=60s / honor per_provider_timeout), add exponential backoff/cap on the retry driver, and surface a per-host local-sidecar timeout knob with an already-adequate default. The 235-task delegated backlog was DISPROVEN as the driver (drained, cadence unchanged).",
+        "evidence": [
+          "triage RCA 2026-06-26: client.go per-call deadline rides caller ctx; service_complete.go all-providers-failed storm",
+          "committed: breaker no-trip-on-local-timeout, answer-fidelity presenter, caller-id instrumentation"
+        ]
+      },
+      {
         "id": "embedder-provision-validate-race",
         "title": "F4: correction layer binds to the recovered semantic embedder (not stuck on n-gram)",
         "kind": "bug-fix",
