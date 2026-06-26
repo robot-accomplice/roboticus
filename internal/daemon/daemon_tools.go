@@ -20,8 +20,8 @@ import (
 
 // vaultScanBootTimeout bounds the synchronous Obsidian vault scan at boot so a
 // misconfigured or inaccessible vault path cannot hang the daemon. Generous enough for a
-// real vault scan; any finite bound saves the boot.
-const vaultScanBootTimeout = 15 * time.Second
+// real vault scan; any finite bound saves the boot. A var (not const) so a test can shorten it.
+var vaultScanBootTimeout = 15 * time.Second
 
 func newAgencyService(cfg *core.Config, store *db.Store, embedClient *llm.EmbeddingClient) *agency.Service {
 	candidates := db.NewAgencyCandidateRepository(store)
