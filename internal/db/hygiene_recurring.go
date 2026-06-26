@@ -181,6 +181,43 @@ func (s *Store) repairStuckPlannedDelegations(ctx context.Context, now time.Time
 	return n, nil
 }
 
+// expiredSessionTTLDays bounds how long a session may sit 'active' without activity before
+// the mechanic expires it. Conservative (a week) so a conversation returned to within the
+// window is never disturbed; its history is retained and a fresh active session starts for the
+// scope on next use (the unique-active-scope partial index).
+const expiredSessionTTLDays = 7
+
+// sessionExpiryChunkSize bounds each expiry UPDATE so the first large backlog pass never holds
+// the single serialized writer (the #23 fairness directive); cheap on every pass thereafter.
+const sessionExpiryChunkSize = 1000
+
+// repairExpiredSessions transitions stale 'active' sessions to 'expired' (#1). The Go port never
+// wired a session governor (schedule.SessionGovernorTask and agent.SessionGovernor both exist but
+// neither is registered), so active sessions never expired — 8896 stuck 'active' by 2026-06-26,
+// which is why the count surfaces read ~8894/9920 against a 100-row page cap. Chunked set-based
+// UPDATE: each statement expires at most sessionExpiryChunkSize rows so the writer is released
+// between batches.
+func (s *Store) repairExpiredSessions(ctx context.Context, now time.Time) (int64, error) {
+	cutoff := now.AddDate(0, 0, -expiredSessionTTLDays).UTC().Format("2006-01-02 15:04:05")
+	var total int64
+	for {
+		res, err := s.ExecContext(ctx,
+			`UPDATE sessions SET status = 'expired'
+			  WHERE id IN (
+			    SELECT id FROM sessions WHERE status = 'active' AND updated_at < ? LIMIT ?
+			  )`, cutoff, sessionExpiryChunkSize)
+		if err != nil {
+			return total, err
+		}
+		n, _ := res.RowsAffected()
+		total += n
+		if n < sessionExpiryChunkSize {
+			break
+		}
+	}
+	return total, nil
+}
+
 // repairAgedPipelineTraces caps pipeline_traces (and its react_traces children)
 // by AGE, independent of the parent turn/session lifecycle. pipeline_traces is a
 // sibling of turn_diagnostic_events in the same per-turn diagnostic class: before

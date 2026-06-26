@@ -90,6 +90,10 @@ type HygieneReport struct {
 	// never-dispatched 'planned' state to a terminal 'failed' (the #20 backlog).
 	StuckPlannedDelegationsFailed int64 `json:"stuck_planned_delegations_failed"`
 
+	// ExpiredSessions counts stale 'active' sessions transitioned to 'expired'
+	// because no session governor was wired in the Go port (the #1 backlog).
+	ExpiredSessions int64 `json:"expired_sessions"`
+
 	// Aborted/orphaned benchmark runs left 'running' by a crashed process, closed so
 	// they stop falsely blocking the cross-process exercise dedup and polluting history.
 	OrphanedBenchmarksClosed int64 `json:"orphaned_benchmarks_closed"`
@@ -164,6 +168,9 @@ func (s *Store) RunHygiene(ctx context.Context, retentionDays int, now time.Time
 		return r, err
 	}
 	if r.StuckPlannedDelegationsFailed, err = s.repairStuckPlannedDelegations(ctx, now); err != nil {
+		return r, err
+	}
+	if r.ExpiredSessions, err = s.repairExpiredSessions(ctx, now); err != nil {
 		return r, err
 	}
 	if r.OrphanedBenchmarksClosed, err = CloseOrphanedBenchmarks(ctx, s, DefaultBenchmarkStaleAfter); err != nil {
