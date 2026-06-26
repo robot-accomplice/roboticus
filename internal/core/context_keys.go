@@ -16,7 +16,27 @@ const (
 	ctxKeyModelCallTimeout
 	ctxKeyRequestID
 	ctxKeyLLMCaller
+	ctxKeyDBWriter
 )
+
+// WithDBWriter tags the context with the subsystem driving a DB write (e.g.
+// "diagnostics", "hygiene", "pipeline_persist", "memory_consolidation",
+// "agency", "treasury"). The db Store accumulates per-writer write count and
+// total lock-hold at its single serialized writer, so an RCA can name which
+// subsystem is monopolizing the writer (Rule 14) — the volume-domination the
+// per-statement slow-hold log cannot see. An UNTAGGED writer accrues under
+// "untagged" rather than being lost.
+func WithDBWriter(ctx context.Context, writer string) context.Context {
+	return context.WithValue(ctx, ctxKeyDBWriter, writer)
+}
+
+// DBWriterFromCtx returns the tagged DB writer, or "" when untagged.
+func DBWriterFromCtx(ctx context.Context) string {
+	if v, ok := ctx.Value(ctxKeyDBWriter).(string); ok {
+		return v
+	}
+	return ""
+}
 
 // WithLLMCaller tags the context with the subsystem driving an LLM call (e.g.
 // "pipeline", "grounding_judge", "model_exerciser", "warmup"). It exists for

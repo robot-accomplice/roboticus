@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -32,6 +33,30 @@ type Store struct {
 	dbPath            string
 	onSessionArchived []func(ctx context.Context, sessionID string)
 	repairMu          sync.Mutex
+
+	// Per-subsystem write accounting at the single serialized writer (Rule 14):
+	// keyed by the core.WithDBWriter tag, accumulating count + total/max lock-hold +
+	// slow-hold crossings. It is the recorded state the DB-access fairness safeguard
+	// reasons about — which subsystem monopolizes the writer the rest of the system
+	// queues behind (the volume domination a per-statement slow-hold log cannot see).
+	writerMu    sync.Mutex
+	writerStats map[string]*writerStat
+}
+
+type writerStat struct {
+	count     int64
+	totalNs   int64
+	maxNs     int64
+	slowCount int64
+}
+
+// WriterContentionStat is a per-subsystem snapshot of writer monopolization.
+type WriterContentionStat struct {
+	Writer    string        `json:"writer"`
+	Count     int64         `json:"count"`
+	TotalHold time.Duration `json:"total_hold"`
+	MaxHold   time.Duration `json:"max_hold"`
+	SlowCount int64         `json:"slow_count"`
 }
 
 // OnSessionArchived registers a callback that fires after a session is archived.
@@ -99,7 +124,7 @@ func Open(dbPath string) (*Store, error) {
 		readDB = rdb
 	}
 
-	s := &Store{writeDB: writeDB, readDB: readDB, dbPath: dbPath}
+	s := &Store{writeDB: writeDB, readDB: readDB, dbPath: dbPath, writerStats: make(map[string]*writerStat)}
 	if err := s.pingPools(); err != nil {
 		repaired, repairErr := s.maybeRepairDerivedCorruption(context.Background(), err)
 		if repairErr != nil {
@@ -294,16 +319,68 @@ func writeStatementTag(query string) string {
 	return tag
 }
 
+// recordWriteHold accumulates a write's lock-hold into the per-subsystem accounting
+// (keyed by the core.WithDBWriter tag, "untagged" when absent) and logs a Rule-14
+// contention warning when the hold crosses slowWriteHoldThreshold.
+func (s *Store) recordWriteHold(ctx context.Context, held time.Duration, query string) {
+	writer := core.DBWriterFromCtx(ctx)
+	if writer == "" {
+		writer = "untagged"
+	}
+	slow := held >= slowWriteHoldThreshold
+
+	s.writerMu.Lock()
+	st := s.writerStats[writer]
+	if st == nil {
+		st = &writerStat{}
+		if s.writerStats == nil {
+			s.writerStats = make(map[string]*writerStat)
+		}
+		s.writerStats[writer] = st
+	}
+	st.count++
+	st.totalNs += held.Nanoseconds()
+	if held.Nanoseconds() > st.maxNs {
+		st.maxNs = held.Nanoseconds()
+	}
+	if slow {
+		st.slowCount++
+	}
+	s.writerMu.Unlock()
+
+	if slow {
+		log.Warn().Dur("held", held).Str("writer", writer).Str("write", writeStatementTag(query)).
+			Msg("slow DB write held the single serialized writer; other subsystems' writes queue behind it (writer-contention signal, Rule 14)")
+	}
+}
+
+// WriterContention returns a per-subsystem snapshot of writer monopolization at the
+// single serialized writer, ordered by total lock-hold (the dominant writer first).
+// It is the recorded state the DB-access fairness safeguard reasons about (Rule 14).
+func (s *Store) WriterContention() []WriterContentionStat {
+	s.writerMu.Lock()
+	defer s.writerMu.Unlock()
+	out := make([]WriterContentionStat, 0, len(s.writerStats))
+	for w, st := range s.writerStats {
+		out = append(out, WriterContentionStat{
+			Writer:    w,
+			Count:     st.count,
+			TotalHold: time.Duration(st.totalNs),
+			MaxHold:   time.Duration(st.maxNs),
+			SlowCount: st.slowCount,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].TotalHold > out[j].TotalHold })
+	return out
+}
+
 // ExecContext executes a query without returning rows on the single serialized
 // writer, recording the lock-hold duration and logging writer-contention signals
 // (Rule 14): a long hold here stalls every other subsystem's writes.
 func (s *Store) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
 	start := time.Now()
 	res, err := s.writeDB.ExecContext(ctx, query, args...)
-	if held := time.Since(start); held >= slowWriteHoldThreshold {
-		log.Warn().Dur("held", held).Str("write", writeStatementTag(query)).
-			Msg("slow DB write held the single serialized writer; other subsystems' writes queue behind it (writer-contention signal, Rule 14)")
-	}
+	s.recordWriteHold(ctx, time.Since(start), query)
 	if err == nil {
 		return res, nil
 	}
