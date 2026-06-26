@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 
+	"roboticus/internal/channel"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 )
@@ -78,10 +79,15 @@ func Channels(cfg *core.Config, ks *core.Keystore) []Channel {
 		})
 	}
 	if cfg.Channels.Telegram != nil {
-		add("telegram", true, cfg.Channels.Telegram.Enabled, cfg.Channels.Telegram.TokenRef, true, hasKey(cfg.Channels.Telegram.TokenRef))
+		// The daemon resolves the telegram token from the keystore under a fixed default
+		// name (token_ref is not consulted), so the health row must check the SAME key —
+		// otherwise it reports missing_token_ref for a channel that actually works (#17).
+		key := channel.DefaultTelegramTokenKeystoreName
+		add("telegram", true, cfg.Channels.Telegram.Enabled, key, true, hasKey(key))
 	}
 	if cfg.Channels.WhatsApp != nil {
-		add("whatsapp", true, cfg.Channels.WhatsApp.Enabled, cfg.Channels.WhatsApp.TokenRef, true, hasKey(cfg.Channels.WhatsApp.TokenRef))
+		key := channel.DefaultWhatsAppTokenKeystoreName
+		add("whatsapp", true, cfg.Channels.WhatsApp.Enabled, key, true, hasKey(key))
 	}
 	if cfg.Channels.Discord != nil {
 		add("discord", true, cfg.Channels.Discord.Enabled, cfg.Channels.Discord.TokenRef, true, hasKey(cfg.Channels.Discord.TokenRef))
