@@ -6251,21 +6251,18 @@
         if (!channels.length) {
           html += '<div class="card"><p style="color:var(--muted)">No channel integrations configured.</p></div>';
         } else {
-          html += '<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:1rem">';
+          // Compact one-line rows (name + status + Received/Sent + inline TEST),
+          // replacing the oversized cards with a stranded TEST button.
+          html += '<div style="display:flex;flex-direction:column;gap:0.4rem">';
           channels.forEach(function(ch) {
             var st = channelStatus(ch);
             var badge = statusBadgeHTML(st.kind, st.label);
-            html += '<div class="card">';
-            html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem">';
-            html += '<strong style="font-size:1.1rem;text-transform:capitalize">' + esc(ch.name) + '</strong>' + badge;
-            html += '</div>';
-            html += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:0.25rem;font-size:0.85rem;color:var(--muted)">';
-            html += '<span>Received: ' + (ch.messages_received || 0) + '</span>';
-            html += '<span>Sent: ' + (ch.messages_sent || 0) + '</span>';
-            if (ch.error_count) html += '<span>Errors: ' + ch.error_count + '</span>';
-            if (ch.last_error) html += '<span style="color:var(--error);grid-column:1/-1;font-size:0.8rem;word-break:break-all">' + esc(ch.last_error) + '</span>';
-            html += '</div>';
-            html += channelTestControlHTML(ch.name, pendingTests[ch.name]);
+            html += '<div class="card" style="display:flex;align-items:center;gap:0.9rem;padding:0.55rem 0.85rem;flex-wrap:wrap">';
+            html += '<strong style="font-size:0.95rem;text-transform:capitalize;min-width:7rem">' + esc(ch.name) + '</strong>';
+            html += badge;
+            html += '<span style="font-size:0.8rem;color:var(--muted)">Received: ' + (ch.messages_received || 0) + ' · Sent: ' + (ch.messages_sent || 0) + (ch.error_count ? ' · Errors: ' + ch.error_count : '') + '</span>';
+            html += '<span style="margin-left:auto;display:inline-flex;align-items:center;gap:0.4rem">' + channelTestControlHTML(ch.name, pendingTests[ch.name]) + '</span>';
+            if (ch.last_error) html += '<span style="color:var(--error);font-size:0.78rem;flex-basis:100%;word-break:break-all">' + esc(ch.last_error) + '</span>';
             html += '</div>';
           });
           html += '</div>';
