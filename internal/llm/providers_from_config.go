@@ -71,7 +71,13 @@ func ProvidersFromConfig(cfg *core.Config) (providers []Provider, fallbacks []st
 		fallbacks = append(fallbacks, spec)
 	}
 	if _, enabled := EffectiveChatHost(cfg); enabled {
-		providers = append(providers, *SidecarChatProvider(DefaultChatSidecarPort))
+		// Honor the configurable chat-sidecar port (ROBOTICUS_CHAT_SIDECAR_PORT) so the
+		// inference provider points at the SAME port the sidecar is spawned and validated on.
+		// The spawn (chat_sidecar.go) and probe already resolve via the env; this provider had
+		// hardcoded DefaultChatSidecarPort, so a co-located instance with a custom port (a
+		// soak/test) routed inference to 11436 while its sidecar listened elsewhere -> connection
+		// refused. Prod (env unset) still resolves to DefaultChatSidecarPort.
+		providers = append(providers, *SidecarChatProvider(SidecarPortFromEnv(EnvChatSidecarPort, DefaultChatSidecarPort)))
 		fallbacks = append(fallbacks, SidecarChatRoutingSpec())
 	}
 	return providers, fallbacks

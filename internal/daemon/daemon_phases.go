@@ -38,7 +38,7 @@ func buildLLMService(cfg *core.Config, store *db.Store, ks *core.Keystore, bgWor
 		// every configured route is exhausted — a never-enabled host pays no routing cost
 		// in practice. (Kept out of the shared ProvidersFromConfig so the mechanic judge
 		// doesn't pick up a disabled host.)
-		providers = append(providers, *llm.SidecarChatProvider(llm.DefaultChatSidecarPort))
+		providers = append(providers, *llm.SidecarChatProvider(llm.SidecarPortFromEnv(llm.EnvChatSidecarPort, llm.DefaultChatSidecarPort)))
 		fallbacks = append(append([]string(nil), fallbacks...), llm.SidecarChatRoutingSpec())
 	}
 
