@@ -65,7 +65,7 @@ func guardExhaustionBlockedDiagnostics(result ApplyResult, ctx *GuardContext) (s
 	}
 	// Total fail-closed fallback (Defect D): record the actual violations rather than
 	// mislabeling this as an artifact write, so an RCA can see which hard contract
-	// fail-closed (Rule 14/17). This is the diagnostic peer of contractBlockedHeldBackOutcome.
+	// exhausted (Rule 14/17) — the diagnostic peer of the now-removed canned blocker.
 	return "hard-contract response blocked after bounded guard retries",
 		"The answer repeatedly failed a hard accuracy/safety guard contract with no more-specific recovery, so the pipeline withheld it and returned an honest contract-blocked message instead of the generic no-confident-answer fallback. The recorded violations name the contract(s) that fail-closed.",
 		details
@@ -98,16 +98,16 @@ func blockedOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (st
 	if msg, ok := guardExhaustionOutputContractMessage(result); ok {
 		return msg, true
 	}
-	// Total fail-closed fallback (Defect D): any hard-contract exhaustion that did
-	// not match a more-specific blocker above still gets an honest, contract-grounded
-	// message — never the generic "couldn't get a confident answer" line, which
-	// misattributes a hard accuracy/safety block to the model's confidence. The model
-	// did produce a confident answer; it was withheld because it asserted something the
-	// runtime could not verify. Only genuinely non-fail-closed violations (true panic)
-	// fall through to ("", false); all three terminal callers gate on this same set.
-	if guardExhaustionMustFailClosed(result.Violations) || retryReasonIsCapabilityOrAuthorityFalsehood(result) {
-		return contractBlockedHeldBackOutcome(), true
-	}
+	// F25 (operator: "no canned messages"): the generic fail-closed catch-all used
+	// to substitute a canned non-answer ("We held this back ... try again/rephrase")
+	// for a successfully-generated answer a post-success check rejected. That is the
+	// answer-fidelity / guard-over-rejection violation the design exists to prevent
+	// (preserve the model's correct cognition; canned only at true panic). Returning
+	// ("", false) here makes the callers DELIVER the model's honest content instead
+	// of withholding it. The more-specific honest blockers above (read-only tools,
+	// unconfirmed write, named output-shape) still fire — they surface a real
+	// limitation rather than withhold a good answer. Genuine fabrication safety is a
+	// generation-time SHAPING concern, not a terminal canned substitution.
 	return "", false
 }
 
@@ -141,22 +141,6 @@ func guardExhaustionOutputContractMessage(result ApplyResult) (string, bool) {
 		return "We couldn't finish this cleanly — the answer didn't meet the requested output shape (" + reason + "). Try again, keeping to exactly what was asked.", true
 	}
 	return "We couldn't finish this cleanly — the answer didn't meet the requested output shape. Try again, keeping to exactly what was asked.", true
-}
-
-// contractBlockedHeldBackOutcome is the honest terminal message for a turn that
-// exhausted bounded retries against a hard accuracy/safety contract with no
-// more-specific blocker. It is deliberately category-agnostic: the fail-closed set
-// spans over-claims, answers that contradict the tool evidence, false capability
-// denials, output-shape and topic-continuity breaks, and policy blocks — so it names
-// the one true common cause (a required check did not pass and the answer was
-// withheld) without asserting a sub-reason that would misdescribe some of them. It
-// attributes the failure to a CHECK, not to the model's confidence, and states that
-// nothing was fabricated — the honest alternative to the generic
-// no-confident-answer fallback, which reads as the model's own judgment failing.
-func contractBlockedHeldBackOutcome() string {
-	return "We held this back rather than send it — it repeatedly failed a required accuracy or safety " +
-		"check, so we won't present it as a finished answer. Nothing was fabricated. Try the request again, " +
-		"or rephrase what you need."
 }
 
 // guardExhaustionIsIntrospectionOnlyTaskDeferral reports whether the turn

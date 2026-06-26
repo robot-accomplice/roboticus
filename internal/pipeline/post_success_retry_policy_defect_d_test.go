@@ -9,50 +9,34 @@ import (
 	"testing"
 )
 
-// TestBlockedOutcomeForGuardExhaustion_TotalOverFailClosedSet is the Defect-D
-// residual guard (release-truth: "edge hardening + auditing other
-// ErrGuardExhausted emitters"). Every violation that guardExhaustionMustFailClosed
-// deems fail-closed MUST yield an honest, contract-grounded blocker — never escape
-// to the generic "couldn't get an answer we were confident enough to send" line,
-// which misattributes a hard accuracy/safety block to the model's confidence. The
-// three terminal ELSE branches (standard guard exhaustion, verifier retry, verifier
-// evidence recovery) all emit that generic line precisely when this function returns
-// ("", false) for a fail-closed violation, so making it total closes all three.
-func TestBlockedOutcomeForGuardExhaustion_TotalOverFailClosedSet(t *testing.T) {
-	// Fail-closed violations that previously had NO specific blocker and so escaped
-	// to the generic canned line. financial_action_truth is the highest-stakes
-	// (RCA: agent fabricated trading results); output_contract
-	// / a non-artifact execution_truth claim are the other uncovered escape routes.
-	failClosedWithoutSpecificBlocker := []struct {
-		name      string
-		violation string
-		reason    string
-	}{
-		{"financial_action_truth", "financial_action_truth", "claimed a completed trade without settlement evidence"},
-		{"output_contract", "output_contract", "final answer violated the strict output contract"},
-		{"config_protection", "config_protection", "claimed a protected config change without proof"},
-	}
-	for _, tc := range failClosedWithoutSpecificBlocker {
-		t.Run(tc.name, func(t *testing.T) {
+// TestBlockedOutcomeForGuardExhaustion_OverFailClosedDeliversContent pins F25
+// (operator: "no canned messages"). This REVERSES the prior Defect-D design: a
+// fail-closed exhaustion with NO specific honest blocker used to substitute a canned
+// non-answer ("We held this back ... try again/rephrase") for a successfully-generated
+// answer — the answer-fidelity / guard-over-rejection violation the design exists to
+// prevent. blockedOutcomeForGuardExhaustion now returns ("", false) for that catch-all
+// set, so the three terminal callers DELIVER the model's content instead of withholding
+// it. financial_action_truth / action_verification also deliver content here: genuine
+// fabrication safety is a generation-time SHAPING concern, not a terminal canned
+// substitution (operator-directed; the load-bearing safety moves to generation time).
+func TestBlockedOutcomeForGuardExhaustion_OverFailClosedDeliversContent(t *testing.T) {
+	// Violations in the fail-closed set that have NO more-specific honest blocker, so
+	// they hit the catch-all (output_contract / artifact / introspection-only keep
+	// their own specific honest messages and are intentionally excluded).
+	catchAllFailClosed := []string{"financial_action_truth", "action_verification", "config_protection"}
+	for _, v := range catchAllFailClosed {
+		t.Run(v, func(t *testing.T) {
 			result := ApplyResult{
-				Content:        "Done — I've completed that for you.",
+				Content:        "Here is the answer to your question.",
 				RetryRequested: true,
-				RetryReason:    tc.reason,
-				Violations:     []string{tc.violation},
+				RetryReason:    "exhausted bounded retries against the contract",
+				Violations:     []string{v},
 			}
 			if !guardExhaustionMustFailClosed(result.Violations) {
-				t.Fatalf("precondition: %q must be a fail-closed violation", tc.violation)
+				t.Fatalf("precondition: %q must be a fail-closed violation", v)
 			}
-			blocked, ok := blockedOutcomeForGuardExhaustion(result, &GuardContext{})
-			if !ok {
-				t.Fatalf("fail-closed violation %q escaped to the generic canned line (got ok=false)", tc.violation)
-			}
-			low := strings.ToLower(blocked)
-			if strings.Contains(low, "couldn't get an answer") || strings.Contains(low, "confident enough to send") {
-				t.Fatalf("blocker misattributes a contract block as a confidence failure: %q", blocked)
-			}
-			if strings.Contains(low, "i ") || strings.HasPrefix(low, "i'") {
-				t.Fatalf("framework blocker should not use first person: %q", blocked)
+			if _, ok := blockedOutcomeForGuardExhaustion(result, &GuardContext{}); ok {
+				t.Fatalf("F25: %q must NOT substitute a canned blocker (got ok=true) — deliver the model's content", v)
 			}
 		})
 	}

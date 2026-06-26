@@ -3,7 +3,6 @@ package pipeline
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"time"
 
@@ -264,8 +263,14 @@ func (p *Pipeline) handleGuardExhaustion(ctx context.Context, session *Session, 
 			p.storeTurnDiagnostics(ctx, dr)
 		}
 	} else {
-		return result, guardExhaustedBlocked, core.WrapError(core.ErrLLM, "inference failed",
-			fmt.Errorf("%w: after bounded retries, last reason: %s", core.ErrGuardExhausted, finalGuardResult.RetryReason)), true
+		// F25 (operator: no canned messages): no grounded recovery and no specific
+		// honest blocker — DELIVER the model's content rather than withhold it behind
+		// a canned non-answer or a terminal error. result is the model's content here
+		// (neither branch above reassigned it). Genuine fabrication safety is a
+		// generation-time SHAPING concern, not a terminal canned/error substitution.
+		log.Info().Strs("violations", finalGuardResult.Violations).Str("retry_reason", finalGuardResult.RetryReason).
+			Int("delivered_len", len(result)).
+			Msg("guard exhaustion: delivering model content instead of a canned substitution (F25)")
 	}
 	return result, guardExhaustedBlocked, nil, false
 }

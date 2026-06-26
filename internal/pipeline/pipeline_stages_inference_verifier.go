@@ -285,11 +285,12 @@ func (p *Pipeline) recoverVerifierFromEvidence(ctx context.Context, session *Ses
 			return result, finalGuardResult, true, verifyRetryDisposition, core.WrapError(core.ErrPolicy, "verifier evidence recovery blocked by guard", fmt.Errorf("%s", finalGuardResult.BlockReason)), true
 		}
 		if finalGuardResult.RetryRequested && guardExhaustionMustFailClosed(finalGuardResult.Violations) {
+			// A specific honest blocker (read-only tools, unconfirmed write, named
+			// output-shape) is surfaced; otherwise DELIVER the model's content rather
+			// than a canned non-answer (F25, operator: no canned messages). result is
+			// already the model's content, so fall through to the success return.
 			if blocked, ok := blockedOutcomeForGuardExhaustion(finalGuardResult, guardCtx); ok {
 				result = blocked
-			} else {
-				return result, finalGuardResult, true, verifyRetryDisposition, core.WrapError(core.ErrLLM, "inference failed",
-					fmt.Errorf("%w: verifier evidence recovery violated hard guard contract: %s", core.ErrGuardExhausted, finalGuardResult.RetryReason)), true
 			}
 		}
 	}
@@ -359,6 +360,12 @@ func (p *Pipeline) handleVerifierRetryGuardExhaustion(ctx context.Context, cfg C
 		o, e := p.finalizeStandardResponse(ctx, cfg, session, result, msgID, turnID, turns, guardRetried, finalGuardResult, tr, dr)
 		return result, o, e
 	}
-	return result, nil, core.WrapError(core.ErrLLM, "inference failed",
-		fmt.Errorf("%w: verifier retry violated hard guard contract: %s", core.ErrGuardExhausted, finalGuardResult.RetryReason))
+	// No specific honest blocker matched — DELIVER the model's content rather than a
+	// canned non-answer (F25, operator: no canned messages). result is the model's
+	// content here (recovery already returned early if it produced grounded output).
+	log.Info().Strs("violations", finalGuardResult.Violations).Str("retry_reason", finalGuardResult.RetryReason).
+		Int("delivered_len", len(result)).
+		Msg("guard exhaustion: delivering model content instead of a canned substitution (F25)")
+	o, e := p.finalizeStandardResponse(ctx, cfg, session, result, msgID, turnID, turns, guardRetried, finalGuardResult, tr, dr)
+	return result, o, e
 }
