@@ -284,9 +284,6 @@ func (c *Config) validateRouting() error {
 	if r.AccuracyMinObs != 0 && r.AccuracyMinObs <= 0 {
 		return fmt.Errorf("%w: models.routing.accuracy_min_obs must be > 0 when set", ErrConfig)
 	}
-	if r.MaxTotalInferenceSecs > 0 && r.MaxTotalInferenceSecs < r.PerProviderTimeoutSecs {
-		return fmt.Errorf("%w: models.routing.max_total_inference_seconds must be >= per_provider_timeout_seconds", ErrConfig)
-	}
 	if r.MaxFallbackAttempts > 0 && r.MaxFallbackAttempts < 1 {
 		return fmt.Errorf("%w: models.routing.max_fallback_attempts must be >= 1", ErrConfig)
 	}
