@@ -214,6 +214,25 @@ func (p *Pipeline) persistenceContext() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), persistenceFlushTimeout)
 }
 
+// groundingJudgeRouteSlow reports whether grounding-judge adjudication would run
+// on a slow local-only route — i.e. there is no healthy non-local (cloud) provider
+// for the judge to use. The judge's whole value is being FAST; on a local-only box
+// it would fire a guaranteed-slow call the fast-judge budget can't meet (a leading
+// inference-storm suspect), and with all-in-on-shaping its forgiveness is redundant
+// because guard exhaustion delivers the model's content anyway. So the judge is
+// skipped in that case.
+func (p *Pipeline) groundingJudgeRouteSlow() bool {
+	if p.llmSvc == nil {
+		return false
+	}
+	for _, ps := range p.llmSvc.Status() {
+		if !ps.IsLocal && ps.State == 0 { // a healthy cloud route exists → judge can be fast
+			return false
+		}
+	}
+	return true
+}
+
 // groundingJudgeForgiveFunc returns the forgive-only adjudication closure for
 // the retry loop, or nil when the judge is disabled. The closure consults the
 // judge only for in-scope behavioral guards, and records an observable
@@ -225,6 +244,14 @@ func (p *Pipeline) groundingJudgeForgiveFunc(dr *TurnDiagnosticsRecorder) func(A
 	}
 	return func(r ApplyResult, gc *GuardContext) bool {
 		if len(r.Violations) == 0 || !guardIsForgivable(r.Violations[0]) {
+			return false
+		}
+		// Skip the judge when adjudication would run on a slow local-only route: the
+		// judge must be FAST to be worth a round-trip, and with all-in-on-shaping its
+		// forgiveness is redundant (guard exhaustion now delivers the model's content
+		// regardless). A slow-local judge call is a guaranteed-slow waste and a
+		// storm suspect (it runs on a detached context against the busy local host).
+		if p.groundingJudgeRouteSlow() {
 			return false
 		}
 		guardName := strings.SplitN(r.Violations[0], ":", 2)[0]
