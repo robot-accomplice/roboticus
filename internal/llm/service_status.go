@@ -36,6 +36,20 @@ func (s *Service) ResetBreaker(providerName string) error {
 	return nil
 }
 
+// RecoverBreakerOnHealth closes a provider's breaker in response to a verified
+// health signal (e.g. the bundled chat sidecar reporting healthy + passing a
+// generation probe), without overriding an operator force-open or a real credit
+// trip. It is the auto-recovery path for a stuck-open breaker on a sole local
+// route: unlike ResetBreaker it is NOT an operator action, so it does not clear
+// the durable funding record. Returns true when it actually cleared a
+// tripped/failing breaker (for an honest "recovered" log at the call site).
+func (s *Service) RecoverBreakerOnHealth(providerName string) bool {
+	if s == nil || s.breakers == nil {
+		return false
+	}
+	return s.breakers.RecoverProviderOnHealth(providerName)
+}
+
 // ForceOpenBreaker force-opens the circuit breaker for a named provider.
 // Unlike normal open, this is only cleared by an explicit Reset call.
 func (s *Service) ForceOpenBreaker(providerName string) error {

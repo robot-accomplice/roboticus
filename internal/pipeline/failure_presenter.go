@@ -96,10 +96,18 @@ func PresentUserVisibleFailure(input FailurePresentationInput) string {
 		}
 	}
 	lower := strings.ToLower(err.Error())
+	breakerProvider := breakerOpenBlockedTurnProvider(input.Summary, input.Events)
 	message := ""
 	switch {
 	case isNoModelConfiguredFailure(lower):
 		message = "We don't have a usable model configured yet. Open the Roboticus Settings page, or run `roboticus config set models.primary <provider/model>`."
+	case breakerProvider != "":
+		// Distinct from the generic provider-degradation line below: the turn's
+		// only route was blocked by an OPEN circuit breaker with no model attempt
+		// actually running. On a cloud-disabled local-only box this is the
+		// stuck-breaker outage — naming it (and the recovery) is far more honest
+		// than "providers unreachable (network or credit limits)", which it isn't.
+		message = fmt.Sprintf("The model route (%s) was temporarily blocked by its circuit breaker — it tripped after recent errors, often a slow local model load, and hadn't cleared yet. It recovers automatically once the model is healthy again, so try again in a moment. If it persists, run `roboticus circuit reset %s`.", breakerProvider, breakerProvider)
 	case strings.Contains(lower, "sqlite_busy") || strings.Contains(lower, "database is locked"):
 		// Transient single-writer contention (e.g. a maintenance hygiene run
 		// holding the WAL writer), not a failure of the request. Name the real,
@@ -194,6 +202,31 @@ func providerDegradationDuringTurn(events []TurnDiagnosticEvent) bool {
 		}
 	}
 	return false
+}
+
+// breakerOpenBlockedTurnProvider returns the provider whose OPEN circuit breaker
+// blocked this turn's only route — a provider_circuit_open skip with no model
+// attempt actually running (InferenceAttempts == 0). It returns "" when at least
+// one model ran (the failure is then not a pure breaker block) or when no
+// circuit-open skip was recorded. This lets the presenter name the stuck-breaker
+// outage distinctly instead of the generic "providers unreachable" line, which
+// misattributes a self-recovering local breaker to a network/credit outage.
+func breakerOpenBlockedTurnProvider(summary *TurnDiagnosticSummary, events []TurnDiagnosticEvent) string {
+	if summary != nil && summary.InferenceAttempts > 0 {
+		return ""
+	}
+	for _, ev := range events {
+		if ev.Type != "fallback_triggered" {
+			continue
+		}
+		if code, _ := ev.Details["reason_code"].(string); code != "provider_circuit_open" {
+			continue
+		}
+		if p, _ := ev.Details["provider"].(string); strings.TrimSpace(p) != "" {
+			return p
+		}
+	}
+	return ""
 }
 
 // attemptCount returns how many model attempts this turn made, for honest

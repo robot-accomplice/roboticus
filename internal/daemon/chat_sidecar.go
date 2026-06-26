@@ -168,6 +168,15 @@ func (d *Daemon) runChatSidecar(ctx context.Context, binPath string, spec llm.GG
 					log.Error().Err(err).Msg("bundled chat host is up but failed generation validation; the route's calls will fail until it serves correctly")
 					return
 				}
+				// A validated-healthy local route proves the provider serves, so close
+				// any stale-open breaker now instead of leaving the SOLE local route
+				// blocked until the cooldown elapses (the stuck-breaker outage: the
+				// breaker tripped during the model's slow cold load and never
+				// self-recovered while /health was 200 throughout). Respects an
+				// operator force-open / credit trip — see RecoverBreakerOnHealth.
+				if d.llm != nil && d.llm.RecoverBreakerOnHealth(llm.SidecarChatProviderName) {
+					log.Info().Str("provider", llm.SidecarChatProviderName).Msg("bundled chat host healthy; cleared a stale-open circuit breaker on the local route")
+				}
 				log.Info().Int("port", port).Msg("bundled chat host validated; local chat route live")
 			},
 			OnUnavailable: func() {
