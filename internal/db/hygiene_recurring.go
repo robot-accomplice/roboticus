@@ -124,6 +124,37 @@ func (s *Store) repairAgedTurnDiagnostics(ctx context.Context, retentionDays int
 	return n, nil
 }
 
+// staleMemoryRetentionDays bounds how long a DEMOTED memory row (memory_state='stale')
+// lingers before the mechanic prunes it. The hygiene demotes decayed/low-value memory to
+// 'stale' (non-destructive, reversible) but nothing ever pruned the stale tier, so it grew
+// unbounded — working/episodic memory ran 79-99% stale by 2026-06-26 (the DB-bloat family).
+// Episodic memory is "past events with temporal decay"; decay -> stale -> prune is the
+// intended lifecycle, this completes it. 45 days is far past any realistic re-promotion
+// window, so the prune only reclaims long-dead decayed memory; the ACTIVE/promoted brain is
+// never touched, and working_memory (no memory_state column, agency-owned executive state)
+// is deliberately excluded — its lifecycle is owned by repairOrphanedSessionRows +
+// repairAgencyChurnArtifacts, not age.
+const staleMemoryRetentionDays = 45
+
+// repairAgedStaleMemory prunes long-demoted (memory_state='stale') episodic and semantic
+// memory past staleMemoryRetentionDays. Set-based per table; ONLY the stale tier, ONLY past
+// the generous cutoff — the active brain is untouched and the writer is held only briefly.
+func (s *Store) repairAgedStaleMemory(ctx context.Context, now time.Time) (int64, error) {
+	cutoff := now.AddDate(0, 0, -staleMemoryRetentionDays).UTC().Format("2006-01-02 15:04:05")
+	var removed int64
+	for _, table := range []string{"episodic_memory", "semantic_memory"} {
+		res, err := s.ExecContext(ctx,
+			`DELETE FROM `+table+` WHERE memory_state = 'stale' AND created_at < ?`, cutoff)
+		if err != nil {
+			return removed, err
+		}
+		if n, cErr := res.RowsAffected(); cErr == nil {
+			removed += n
+		}
+	}
+	return removed, nil
+}
+
 // repairAgedPipelineTraces caps pipeline_traces (and its react_traces children)
 // by AGE, independent of the parent turn/session lifecycle. pipeline_traces is a
 // sibling of turn_diagnostic_events in the same per-turn diagnostic class: before

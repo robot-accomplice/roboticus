@@ -81,6 +81,11 @@ type HygieneReport struct {
 	AgedReactTracesRemoved          int64 `json:"aged_react_traces_removed"`
 	AgedModelSelectionEventsRemoved int64 `json:"aged_model_selection_events_removed"`
 
+	// Long-demoted (memory_state='stale') episodic/semantic memory pruned past the
+	// stale-memory retention — completing the temporal-decay lifecycle so the decayed
+	// tier can't grow unbounded (the active brain is never touched).
+	AgedStaleMemoryRemoved int64 `json:"aged_stale_memory_removed"`
+
 	// Aborted/orphaned benchmark runs left 'running' by a crashed process, closed so
 	// they stop falsely blocking the cross-process exercise dedup and polluting history.
 	OrphanedBenchmarksClosed int64 `json:"orphaned_benchmarks_closed"`
@@ -146,6 +151,9 @@ func (s *Store) RunHygiene(ctx context.Context, retentionDays int, now time.Time
 		return r, err
 	}
 	if r.AgedModelSelectionEventsRemoved, err = s.repairAgedModelSelectionEvents(ctx, retentionDays, now); err != nil {
+		return r, err
+	}
+	if r.AgedStaleMemoryRemoved, err = s.repairAgedStaleMemory(ctx, now); err != nil {
 		return r, err
 	}
 	if r.StaleDeadTasksRemoved, err = s.repairStaleDeadTasks(ctx, now); err != nil {
