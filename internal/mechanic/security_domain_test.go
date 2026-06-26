@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"roboticus/internal/core"
@@ -135,6 +136,13 @@ func TestSecurityDomain_HealthyProposesNothing(t *testing.T) {
 	cfg := &core.Config{}
 	cfg.Security.ProtectedPaths = []string{filepath.Join(home, "secrets")}
 	cfg.Database.Path = filepath.Join(home, "state.db")
+	// A genuinely healthy posture now also requires the shared posture checks to be
+	// clean (#18): sandbox + rate-limiting enabled, a provider key present, and no
+	// plaintext wallet — otherwise the mechanic correctly surfaces those warnings.
+	cfg.Sandbox.Enabled = true
+	cfg.RateLimit.Enabled = true
+	cfg.Providers = map[string]core.ProviderConfig{"deepseek": {APIKeyRef: "ref"}}
+	cfg.Wallet.Path = filepath.Join(home, "no-wallet.json")
 
 	d := securityDomain{cfg: cfg, path: path}
 	rep, err := d.Repair(ctx, false)
@@ -143,5 +151,37 @@ func TestSecurityDomain_HealthyProposesNothing(t *testing.T) {
 	}
 	if len(rep.Proposed) != 0 {
 		t.Fatalf("healthy posture must propose nothing, got %+v", rep.Proposed)
+	}
+}
+
+// TestSecurityDomain_SurfacesPostureWarnings pins the #18 fix: when posture is
+// degraded (sandbox + rate-limiting disabled — exactly what the authoritative
+// `roboticus security audit` warns on), the mechanic must SURFACE those warnings as
+// manual findings rather than printing "healthy: no security posture issues detected".
+func TestSecurityDomain_SurfacesPostureWarnings(t *testing.T) {
+	ctx := context.Background()
+	home := t.TempDir()
+	path := writeTempSecurityConfig(t, "[security]\nprotected_paths = [\""+filepath.ToSlash(filepath.Join(home, "secrets"))+"\"]\n")
+
+	cfg := &core.Config{}
+	cfg.Security.ProtectedPaths = []string{filepath.Join(home, "secrets")}
+	cfg.Database.Path = filepath.Join(home, "state.db")
+	cfg.Providers = map[string]core.ProviderConfig{"deepseek": {APIKeyRef: "ref"}}
+	cfg.Wallet.Path = filepath.Join(home, "no-wallet.json")
+	// Disabled — the authoritative audit warns on both.
+	cfg.Sandbox.Enabled = false
+	cfg.RateLimit.Enabled = false
+
+	d := securityDomain{cfg: cfg, path: path}
+	rep, err := d.Repair(ctx, false)
+	if err != nil {
+		t.Fatalf("Repair: %v", err)
+	}
+	var summaries string
+	for _, p := range rep.Proposed {
+		summaries += p.Summary + "\n"
+	}
+	if !strings.Contains(summaries, "Sandbox") || !strings.Contains(summaries, "Rate limiting") {
+		t.Fatalf("mechanic must surface Sandbox + Rate limiting posture warnings (#18), got:\n%s", summaries)
 	}
 }

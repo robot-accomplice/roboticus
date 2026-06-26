@@ -32,6 +32,7 @@ import (
 	"strings"
 
 	"roboticus/internal/core"
+	"roboticus/internal/securityaudit"
 )
 
 // securityDomain audits security posture and, on confirmation, applies the safe
@@ -135,7 +136,26 @@ func (d securityDomain) manualFindings() []SecurityFinding {
 	findings = append(findings, manualPathFindings("protected_path", d.cfg.Security.ProtectedPaths)...)
 	findings = append(findings, manualPathFindings("allowed_path", d.cfg.Security.Filesystem.ScriptAllowedPaths)...)
 	findings = append(findings, manualPathFindings("allowed_path", d.cfg.Security.Filesystem.ToolAllowedPaths)...)
+	findings = append(findings, d.postureFindings()...)
 	return findings
+}
+
+// postureFindings surfaces the shared authoritative posture WARNINGS (sandbox,
+// rate-limiting, bind/network exposure, config-file permissions, wallet encryption,
+// DKIM) as MANUAL findings, so `mechanic security` agrees with `roboticus security
+// audit` instead of printing "healthy" while posture is degraded (#18). It calls the
+// SAME securityaudit.AuditPosture both surfaces share — no separate, lenient check.
+// These are advisory: enabling sandbox or rate-limiting is the operator's call, so
+// the mechanic surfaces them as manual and never auto-applies them.
+func (d securityDomain) postureFindings() []SecurityFinding {
+	var out []SecurityFinding
+	for _, f := range securityaudit.AuditPosture(*d.cfg, d.path) {
+		if !f.IsIssue() {
+			continue
+		}
+		out = append(out, SecurityFinding{Check: f.Check, Detail: f.Detail, Repairable: false})
+	}
+	return out
 }
 
 // checkKeystore reports if the keystore home cannot be opened for the configured
