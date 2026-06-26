@@ -253,6 +253,24 @@ func (p *Pipeline) BuildAndPrepareInference(ctx context.Context, cfg Config, ses
 	return prep
 }
 
+// promptAsksOperationalStatus reports whether the user's prompt is a direct
+// diagnostic/status question — "is anything broken?", "are you working?", "any
+// errors?", "is everything ok?", and the like. Such a turn is NOT a lightweight
+// social greeting: Conversation Mode must not suppress operational status when the
+// user is explicitly asking about it (#9, answer-fidelity). Deliberately generous —
+// a false positive merely skips the brevity suppression (harmless), while a false
+// negative re-introduces the false-"everything's-fine" fidelity bug.
+func promptAsksOperationalStatus(lowerPrompt string) bool {
+	return containsAny(lowerPrompt,
+		"broken", "is anything wrong", "anything wrong", "what's wrong", "whats wrong",
+		"not working", "isn't working", "isnt working", "is it working", "are you working",
+		"any error", "any issue", "any problem", "everything ok", "everything okay",
+		"everything working", "is anything down", "anything down", "is anything off",
+		"runtime status", "system status", "status check", "health check",
+		"is the system", "are things working", "working properly", "functioning",
+	)
+}
+
 // PrepareForInference performs post-retrieval preparation before inference:
 // injects retrieval context as system notes and leaves final prompt compaction
 // to request assembly.
@@ -265,7 +283,14 @@ func (p *Pipeline) PrepareForInference(ctx context.Context, session *Session, me
 	// action. Suppress Conversation Mode whenever a continuation/correction
 	// directive is active for the turn.
 	if session != nil && policy.Weight == TurnWeightLight && session.TaskIntent() == "conversational" &&
-		strings.TrimSpace(session.TurnExecutionNote()) == "" {
+		strings.TrimSpace(session.TurnExecutionNote()) == "" &&
+		!promptAsksOperationalStatus(strings.ToLower(latestUserMessageContentForPipeline(session))) {
+		// #9 (answer-fidelity): never inject the status-suppression directive when the
+		// user is DIRECTLY asking about operational status ("is anything broken?", "are
+		// you working?"). The semantic intent classifier can mislabel a diagnostic
+		// question as conversational; suppressing the very status the user requested
+		// produces a false "everything's fine". Suppress-unless-asked is defensible, but
+		// here the user IS asking, so deliver the truth.
 		session.AddSystemMessage("[Conversation Mode]\nReply briefly and naturally to a lightweight social or colloquial greeting. Do not mention sandbox state, workspace paths, vault access, memory state, or runtime status unless the user explicitly asks about them.")
 	}
 
