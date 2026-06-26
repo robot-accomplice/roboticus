@@ -6,8 +6,8 @@
   "posture": "on-track",
   "summary": "Real-world local-first hardening: everything surfaced running roboticus for real on a Fedora/SELinux server (strixfeind triage). TIER 1 (install-blocking + correctness): the installer trio (SELinux exec context, systemd User/HOME, sane RestartSec) so the install produces a WORKING service; a provider circuit breaker that recovers on health (a stuck breaker = total outage on a cloud-disabled local-only box); F4 embedder<->correction binding (correctness floor); F10 live-swap model identity (models.primary + status/health + Comparison re-key); the schema-registry dual-format columns_json fix (false WRN every boot). TIER 2 (cost/control/hygiene): the guards cull + bounded guard-retries; model-exerciser backoff on an open breaker; agency-runs-local + autonomous-spend cost guard; per-provider disable/keep/re-enable (F12); log-honesty (walletless ERROR->INFO + keyless-fallback warning); Integrations compact rows; /status model line. Tier 3 (download no-cap+cancel, model removal/GC, hardware-profile, GPU offload, controller-sidecar) parked as v1.3.8 candidates, pulled only if Tier 1+2 land fast. Patch cadence: focused + complete.",
   "targetWindow": "Patch ceremony per docs/testing/release-procedure.md; fast-follow to v1.3.6 (operator: get 1.3.7 ready the second v1.3.6 is out).",
-  "lastUpdated": "2026-06-26T14:50:00Z",
-  "updateSource": "remediation-session-outage-rca",
+  "lastUpdated": "2026-06-26T17:40:00Z",
+  "updateSource": "remediation-session-triage-addenda-3-4",
   "scope": {
     "required": [
       {
@@ -329,6 +329,102 @@
           "internal/db/writer_gate.go",
           "race PASS no DATA RACE",
           "7 gate tests + tx + 2 reset round-trip"
+        ]
+      },
+      {
+        "id": "revenue-list-null-settlement-floats",
+        "title": "Revenue opportunities LIST 500 on unsettled rows (NULL settlement floats + error-swallow)",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "robot",
+        "workstreamId": "tier1-correctness-and-install",
+        "dependsOn": [],
+        "summary": "Triage #14 (source-pinned). GET /api/services/opportunities LIST returned 500 for any non-empty dataset: an unsettled opportunity has NULL net_profit_usdc / retained_earnings_usdc / settled_amount_usdc, scanned into plain float64 -> rows.Scan 'converting NULL to float64'. Fixed via sql.NullFloat64 (default 0 when unsettled); collapsed the byte-identical by-id scanner to delegate to the shared one. Rule-14: the handler swallowed the real scan error into a generic message for the life of the bug -> now logs the real err. [revenue] is disabled on prod posture but both defects are real. Test pins LIST + by-id tolerate the NULL row.",
+        "evidence": [
+          "commit b37bb1ec",
+          "internal/db/revenue_repo.go (scanOpportunityRow NullFloat64)",
+          "internal/api/routes/revenue.go (real-err log)"
+        ]
+      },
+      {
+        "id": "mechanic-security-shared-posture-auditor",
+        "title": "Mechanic security posture from a shared auditor (stops printing false-green)",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "robot",
+        "workstreamId": "tier2-hygiene-and-control",
+        "dependsOn": [],
+        "summary": "Triage #18 (operator: CRITICAL, 'a repair plane that cannot SEE an issue cannot repair it'). `mechanic security` printed 'healthy: no issues' while `security audit` (authoritative) reported Sandbox + Rate-limiting disabled (Issues: 2) — the systemic version of the #1/#3 false-greens. Extracted the authoritative posture checks into a shared internal/securityaudit.AuditPosture consumed by BOTH surfaces, so they can never diverge again. Posture warns surface as manual findings (advisory; never auto-applied). Verified live: both now report the 2 warns.",
+        "evidence": [
+          "commit 1f5a013d",
+          "internal/securityaudit/posture.go",
+          "live: mechanic security needs_action 2 manual == security audit Issues 2"
+        ]
+      },
+      {
+        "id": "browser-status-nil-safe-always-registered",
+        "title": "/api/browser/status nil-safe + always registered (disabled, not 404)",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "robot",
+        "workstreamId": "tier2-hygiene-and-control",
+        "dependsOn": [],
+        "summary": "Triage #15. The browser route group was gated on state.Browser != nil, so a disabled runtime removed even the read-only status endpoint -> the dashboard card got a bare 404, unable to tell disabled from broken. ServerState.Browser is a concrete *Browser, so a disabled runtime reaches the handler as a TYPED-NIL (an interface b==nil can't catch it, and Status() nil-dereferenced -> 500). Fixed at the source: Browser.Status() is nil-receiver safe (reports backend:disabled); the status route is registered unconditionally; mutating routes still require a real runtime. Verified live: 404 -> 200 disabled.",
+        "evidence": [
+          "commit 4ace12f5",
+          "internal/browser/browser.go (nil-receiver Status)",
+          "live: backend=disabled HTTP 200"
+        ]
+      },
+      {
+        "id": "channels-health-checks-runtime-keystore-key",
+        "title": "Channel health view checks the keystore key the daemon actually uses (#17)",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "robot",
+        "workstreamId": "tier2-hygiene-and-control",
+        "dependsOn": [],
+        "summary": "Triage #17 (status-vs-reality, pairs with #18). `channels list` reported telegram 'missing_token_ref' while telegram was working. Rule-17 pin: prod token_ref is empty; the daemon resolves the token from a FIXED keystore key (telegram_bot_token, token_ref not consulted), so the channel works from the keystore. The health view checked cfg.TokenRef instead. Fix: shared default-keystore-name constants used by BOTH the daemon resolver and the health view, so the row checks the same key that runs. Verified live: telegram -> configured. The dashboard all-5-enabled over-report is a separate frontend item.",
+        "evidence": [
+          "commit b622a98b",
+          "internal/channel/token_keystore_names.go",
+          "live: channels list telegram=configured"
+        ]
+      },
+      {
+        "id": "stale-memory-tier-age-cap",
+        "title": "Age-cap the demoted (stale) memory tier so the brain can't grow unbounded (#11)",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "robot",
+        "workstreamId": "tier2-hygiene-and-control",
+        "dependsOn": [
+          "diagnostic-telemetry-retention-outage-fix"
+        ],
+        "summary": "Triage #11 (DB-bloat family). The hygiene demotes decayed memory to memory_state='stale' (reversible) but nothing pruned the stale tier, so it grew unbounded (episodic 79% stale, working 99% stale by 2026-06-26). repairAgedStaleMemory prunes stale episodic + semantic memory past a generous 45-day window in RunHygiene — ONLY the stale tier, ONLY past the cutoff; the active/promoted brain is never touched; working_memory (agency-owned executive state) is excluded. Test pins stale-only / age-gated / active-untouched.",
+        "evidence": [
+          "commit 79801b11",
+          "internal/db/hygiene_recurring.go (repairAgedStaleMemory)"
+        ]
+      },
+      {
+        "id": "sessions-cli-daemon-routed-fail-loud",
+        "title": "sessions list routes through the daemon (--url honored, fail-loud) not a silent direct DB read (#13)",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "robot",
+        "workstreamId": "tier2-hygiene-and-control",
+        "dependsOn": [],
+        "summary": "Triage #13 (fail-loud). `sessions list` read state.db directly: ignored --url, diverged from the dashboard count, and could return empty during a daemon restart while exiting 0 — passing 'couldn't read' off as 'no sessions'. Now it queries the daemon /api/sessions first (honors --url, matches the dashboard). A down daemon is LOUD: with an explicit --url it errors rather than silently reading a different source; otherwise it falls back to the local DB with an explicit notice. Verified live.",
+        "evidence": [
+          "commit dc9ab3ba",
+          "cmd/agent/sessions_daemon.go"
         ]
       }
     ],
