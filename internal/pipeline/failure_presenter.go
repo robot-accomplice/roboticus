@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"roboticus/internal/core"
+	"roboticus/internal/llm"
 	"roboticus/internal/voice"
 )
 
@@ -122,13 +123,20 @@ func PresentUserVisibleFailure(input FailurePresentationInput) string {
 		message = "We couldn't do this safely — it needs a tool action, but the only model we could reach right now won't actually run tools (it describes them instead of calling them). Our usual tool-capable model is unavailable; try again in a moment."
 	case timeoutOnlyDegradation(input.Events) &&
 		(errors.Is(err, core.ErrGuardExhausted) || errors.Is(err, core.ErrLLM) || strings.Contains(lower, "empty response")):
-		// Answer-fidelity: the degradation was purely inference TIMEOUTS, not a
-		// network/credit outage. On a local-first box this is the local model
-		// taking longer than its deadline — a deterministic speed limit, NOT a
-		// temporary blip. Do not misattribute it to "network or credit limits" or
-		// promise "try again in a moment" (the recorded prod failure was a 32h
-		// deterministic local-deadline defect that "try again" never resolved).
-		message = "We couldn't finish this in time — the model took longer to respond than its current time limit allows. That's a model speed/timeout limit on our side, not a problem with your request, and not a network or billing issue. If this is a local model it likely needs a longer per-turn timeout or a faster/lighter model."
+		// The degradation was purely inference TIMEOUTS, not a network/credit outage:
+		// the local model took longer than its deadline. Two honest, NON-dead-end forms
+		// (operator UX spec — never a canned "couldn't finish, oh well"):
+		if llm.BundledChatSidecarLoading() {
+			// Cold start: the bundled model is still loading into memory after a
+			// (re)start/upgrade (llama-server /health is 503 "loading"). A slow first
+			// turn against a cold model is not a failure — say it's warming up.
+			message = "The local model is still starting up — it's loading into memory after a restart, and the first response is slow until that finishes. Your request is fine: give it a few seconds and send it again."
+		} else {
+			// Genuine per-turn speed limit on the CPU-bound local model. Attribute it
+			// precisely (not "network or credit limits", not "try again in a moment")
+			// and give a concrete next step — speed — rather than a dead end.
+			message = "The model took longer to respond than the current per-turn time limit allows" + turnElapsedSuffix(input.Summary) + ". That's a local-model speed limit on our side, not a problem with your request, and not a network or billing issue. The bundled local model runs on CPU today, so it can be slow; a faster or lighter local model — or enabling GPU offload for the bundled model — lets turns like this finish. Your request was understood; it just needs the model fast enough to answer within the limit."
+		}
 	case providerDegradationDuringTurn(input.Events) &&
 		(errors.Is(err, core.ErrGuardExhausted) || errors.Is(err, core.ErrLLM) || strings.Contains(lower, "empty response")):
 		// Fail loud with the real cause: the capable model providers were
@@ -304,6 +312,16 @@ func voiceDisabledMessage(err *voice.Error) string {
 	default:
 		return "Voice is turned off. Enable it in Roboticus settings or config before using audio."
 	}
+}
+
+// turnElapsedSuffix renders " (the turn ran ~Ns)" from the recorded turn duration so a
+// timeout message can state concretely how long the model worked before the limit, or
+// "" when the duration is unknown.
+func turnElapsedSuffix(summary *TurnDiagnosticSummary) string {
+	if summary == nil || summary.TotalMs <= 0 {
+		return ""
+	}
+	return fmt.Sprintf(" (the turn ran ~%ds)", summary.TotalMs/1000)
 }
 
 func appendFailureRecommendation(message string, summary *TurnDiagnosticSummary) string {
