@@ -237,6 +237,12 @@ func (p *Pipeline) handleGuardExhaustion(ctx context.Context, session *Session, 
 		result = blocked
 		guardRun.Content = blocked
 		guardExhaustedBlocked = true
+		// RCA (Rule 14): make the withhold visible in the INFO journal — which check
+		// withheld the answer and a head of what was suppressed — so a "held this
+		// back" non-answer is traceable to its trigger instead of being undiagnosable.
+		log.Info().Strs("violations", finalGuardResult.Violations).Str("retry_reason", finalGuardResult.RetryReason).
+			Int("withheld_len", len(previous)).Str("withheld_head", diagSnippet(previous, 200)).
+			Msg("guard exhaustion: model content WITHHELD, replaced by a blocked outcome (guard retry path)")
 		if dr != nil {
 			// A guard-exhaustion-blocked turn is a diagnosable outcome, but
 			// primary_diagnosis is otherwise derived only from retry counters

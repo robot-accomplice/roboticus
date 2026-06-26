@@ -341,6 +341,12 @@ func (p *Pipeline) handleVerifierRetryGuardExhaustion(ctx context.Context, cfg C
 	}
 	if blocked, ok := blockedOutcomeForGuardExhaustion(finalGuardResult, guardCtx); ok {
 		result = blocked
+		// RCA (Rule 14): the withhold was previously invisible in the INFO journal,
+		// so a "we held this back" non-answer could not be traced to its check.
+		// Record WHICH check withheld the answer and a head of WHAT was suppressed.
+		log.Info().Strs("violations", finalGuardResult.Violations).Str("retry_reason", finalGuardResult.RetryReason).
+			Int("withheld_len", len(previous)).Str("withheld_head", diagSnippet(previous, 200)).
+			Msg("guard exhaustion: model content WITHHELD, replaced by a blocked outcome (verifier retry path)")
 		if dr != nil {
 			blockedSummary, blockedNarrative, blockedDetails := guardExhaustionBlockedDiagnostics(finalGuardResult, guardCtx)
 			dr.RecordEvent("verifier_retry_guard_blocked_outcome", "error",
