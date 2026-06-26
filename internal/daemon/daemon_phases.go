@@ -49,6 +49,16 @@ func buildLLMService(cfg *core.Config, store *db.Store, ks *core.Keystore, bgWor
 		llm.KeyResolver = func(keystoreKey string) string {
 			return ks.GetOrEmpty(keystoreKey)
 		}
+		// Warn about fallback entries that reference a provider with no key in the
+		// keystore: they will fail auth at request time and be silently skipped, so
+		// the fallback chain is shorter than it looks (e.g. a fresh local-first
+		// install whose default cloud fallbacks were never keyed). Guarded by an
+		// unlocked keystore so a locked-keystore boot doesn't flag every cloud
+		// provider. Keystore-only resolution matches NewClient exactly — no false
+		// positives from an env-var the client wouldn't actually read.
+		for _, name := range llm.KeylessFallbackProviders(providers, fallbacks) {
+			log.Warn().Str("provider", name).Msg("configured fallback references a provider with no API key in the keystore; it will fail auth and be skipped — add a key or remove it from models.fallbacks")
+		}
 	}
 
 	llmSvc, err := llm.NewService(llm.ServiceConfig{

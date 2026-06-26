@@ -168,7 +168,7 @@
         "id": "wallet-fresh-install-passphrase-gap",
         "title": "F13 + keyless-fallback: log-honesty (walletless ERROR->INFO; warn keyless fallbacks)",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "complete",
         "priority": "medium",
         "owner": "maintainer",
         "workstreamId": "tier2-hygiene-and-control",
