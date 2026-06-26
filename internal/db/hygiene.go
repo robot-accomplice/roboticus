@@ -86,6 +86,10 @@ type HygieneReport struct {
 	// tier can't grow unbounded (the active brain is never touched).
 	AgedStaleMemoryRemoved int64 `json:"aged_stale_memory_removed"`
 
+	// StuckPlannedDelegationsFailed counts delegation outcomes healed from a
+	// never-dispatched 'planned' state to a terminal 'failed' (the #20 backlog).
+	StuckPlannedDelegationsFailed int64 `json:"stuck_planned_delegations_failed"`
+
 	// Aborted/orphaned benchmark runs left 'running' by a crashed process, closed so
 	// they stop falsely blocking the cross-process exercise dedup and polluting history.
 	OrphanedBenchmarksClosed int64 `json:"orphaned_benchmarks_closed"`
@@ -157,6 +161,9 @@ func (s *Store) RunHygiene(ctx context.Context, retentionDays int, now time.Time
 		return r, err
 	}
 	if r.StaleDeadTasksRemoved, err = s.repairStaleDeadTasks(ctx, now); err != nil {
+		return r, err
+	}
+	if r.StuckPlannedDelegationsFailed, err = s.repairStuckPlannedDelegations(ctx, now); err != nil {
 		return r, err
 	}
 	if r.OrphanedBenchmarksClosed, err = CloseOrphanedBenchmarks(ctx, s, DefaultBenchmarkStaleAfter); err != nil {

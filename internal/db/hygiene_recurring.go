@@ -155,6 +155,32 @@ func (s *Store) repairAgedStaleMemory(ctx context.Context, now time.Time) (int64
 	return removed, nil
 }
 
+// stuckPlannedDelegationRetentionDays bounds how long a delegation outcome may sit
+// 'planned' before the mechanic heals it to a terminal state. Legitimate delegations
+// transition within a turn (seconds), so anything still 'planned' after a day never
+// dispatched. 1 day is comfortably past any in-flight outcome.
+const stuckPlannedDelegationRetentionDays = 1
+
+// repairStuckPlannedDelegations heals the #20 backlog: agent_delegation_outcomes rows
+// left 'planned' because the orchestrate-subagents tool recorded a plan that no executor
+// ever ran (prod: 524 rows / 16 days, zero errors). The source fix drives new plans to a
+// terminal state immediately; this pass ages the pre-fix backlog to 'failed' with an
+// honest Rule-14 reason so the delegation observability stops reporting a phantom queue.
+// Set-based single UPDATE on a small table — the writer is held only briefly.
+func (s *Store) repairStuckPlannedDelegations(ctx context.Context, now time.Time) (int64, error) {
+	cutoff := now.AddDate(0, 0, -stuckPlannedDelegationRetentionDays).UTC().Format("2006-01-02 15:04:05")
+	res, err := s.ExecContext(ctx,
+		`UPDATE agent_delegation_outcomes
+		    SET status = 'failed',
+		        error_message = 'never dispatched: no subagent executor ran this delegation (healed by hygiene, #20)'
+		  WHERE status = 'planned' AND created_at < ?`, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}
+
 // repairAgedPipelineTraces caps pipeline_traces (and its react_traces children)
 // by AGE, independent of the parent turn/session lifecycle. pipeline_traces is a
 // sibling of turn_diagnostic_events in the same per-turn diagnostic class: before
