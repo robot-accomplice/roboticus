@@ -50,3 +50,28 @@ func TestPresentUserVisibleFailure_BreakerCaseRequiresNoAttempt(t *testing.T) {
 		t.Fatalf("with a real attempt this turn, the breaker-specific message must not be used, got: %q", msg)
 	}
 }
+
+// TestPresentUserVisibleFailure_TimeoutDegradationIsNotMisattributed pins the
+// answer-fidelity fix: a turn that degraded purely on inference TIMEOUTS (a slow
+// local model exceeding its deadline) must NOT be reported as "providers
+// unreachable (network or credit limits)" with "try again in a moment" — the
+// recorded prod failure was a deterministic 32h local-deadline defect that "try
+// again" never resolved. Name the model speed/timeout limit instead.
+func TestPresentUserVisibleFailure_TimeoutDegradationIsNotMisattributed(t *testing.T) {
+	events := []TurnDiagnosticEvent{{
+		Type:    "fallback_triggered",
+		Details: map[string]any{"reason_code": "provider_timeout", "provider": "bundled-chat"},
+	}}
+	msg := PresentUserVisibleFailure(FailurePresentationInput{
+		Err:     core.NewError(core.ErrLLM, "all providers failed"),
+		Summary: &TurnDiagnosticSummary{InferenceAttempts: 1},
+		Events:  events,
+	})
+	lower := strings.ToLower(msg)
+	if strings.Contains(lower, "network or credit") || strings.Contains(lower, "out of credits") {
+		t.Fatalf("timeout degradation must not be misattributed to network/credit, got: %q", msg)
+	}
+	if !strings.Contains(lower, "time") {
+		t.Fatalf("timeout degradation should name the model speed/timeout limit, got: %q", msg)
+	}
+}

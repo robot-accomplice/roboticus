@@ -120,6 +120,15 @@ func PresentUserVisibleFailure(input FailurePresentationInput) string {
 		// forced tool-call instruction and didn't call a tool. Say that honestly
 		// rather than narrate or fabricate the action.
 		message = "We couldn't do this safely — it needs a tool action, but the only model we could reach right now won't actually run tools (it describes them instead of calling them). Our usual tool-capable model is unavailable; try again in a moment."
+	case timeoutOnlyDegradation(input.Events) &&
+		(errors.Is(err, core.ErrGuardExhausted) || errors.Is(err, core.ErrLLM) || strings.Contains(lower, "empty response")):
+		// Answer-fidelity: the degradation was purely inference TIMEOUTS, not a
+		// network/credit outage. On a local-first box this is the local model
+		// taking longer than its deadline — a deterministic speed limit, NOT a
+		// temporary blip. Do not misattribute it to "network or credit limits" or
+		// promise "try again in a moment" (the recorded prod failure was a 32h
+		// deterministic local-deadline defect that "try again" never resolved).
+		message = "We couldn't finish this in time — the model took longer to respond than its current time limit allows. That's a model speed/timeout limit on our side, not a problem with your request, and not a network or billing issue. If this is a local model it likely needs a longer per-turn timeout or a faster/lighter model."
 	case providerDegradationDuringTurn(input.Events) &&
 		(errors.Is(err, core.ErrGuardExhausted) || errors.Is(err, core.ErrLLM) || strings.Contains(lower, "empty response")):
 		// Fail loud with the real cause: the capable model providers were
@@ -202,6 +211,31 @@ func providerDegradationDuringTurn(events []TurnDiagnosticEvent) bool {
 		}
 	}
 	return false
+}
+
+// timeoutOnlyDegradation reports whether the turn's provider degradation was due
+// PURELY to inference timeouts (the model took too long), with no network /
+// credit / unreachable / circuit reason present. On a local-first box this is a
+// slow local model exceeding its deadline — a deterministic speed limit, not the
+// "providers unreachable (network or credit limits)" the generic message claims,
+// and not necessarily temporary. Answer-fidelity: name the real, durable cause.
+func timeoutOnlyDegradation(events []TurnDiagnosticEvent) bool {
+	sawTimeout := false
+	for _, ev := range events {
+		if ev.Type != "fallback_triggered" {
+			continue
+		}
+		switch code, _ := ev.Details["reason_code"].(string); code {
+		case "provider_timeout":
+			sawTimeout = true
+		case "provider_unreachable", "provider_credit_exhausted",
+			"provider_authentication_failure", "provider_circuit_open",
+			"provider_selection_failure", "model_unavailable":
+			// A non-timeout degradation is present — defer to the generic message.
+			return false
+		}
+	}
+	return sawTimeout
 }
 
 // breakerOpenBlockedTurnProvider returns the provider whose OPEN circuit breaker
