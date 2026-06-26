@@ -919,6 +919,13 @@ CREATE TABLE IF NOT EXISTS agency_decisions (
 CREATE INDEX IF NOT EXISTS idx_agency_decisions_created ON agency_decisions(created_at);
 CREATE INDEX IF NOT EXISTS idx_agency_decisions_disposition ON agency_decisions(disposition);
 CREATE INDEX IF NOT EXISTS idx_agency_decisions_scope ON agency_decisions(scope);
+-- #23: the agency-churn hygiene counts agency_decisions per candidate_id (a correlated
+-- COUNT over 'memory-diagnose-<id>' filtered by outcome) once per unresolved_question.
+-- Without this index that COUNT full-scans agency_decisions (59846 rows) for every one of
+-- thousands of questions, holding the single serialized writer ~57s per hygiene cycle
+-- while pruning nothing (the 2026-06-26 writer-contention signal). The composite covers
+-- the candidate_id equality + the outcome IN (...) filter.
+CREATE INDEX IF NOT EXISTS idx_agency_decisions_candidate_outcome ON agency_decisions(candidate_id, outcome);
 
 CREATE TABLE IF NOT EXISTS agency_evaluations (
     id TEXT PRIMARY KEY,
