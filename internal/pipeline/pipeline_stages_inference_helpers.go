@@ -6,7 +6,6 @@ import (
 	"strings"
 	"time"
 
-	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/core"
 	"roboticus/internal/llm"
 
@@ -213,7 +212,9 @@ func (p *Pipeline) handleGuardExhaustion(ctx context.Context, session *Session, 
 	// tool output (browser snapshot, transport, [ref=eN]), decline it and fall
 	// through to the honest blocked path rather than shipping a degenerate answer
 	// over the withheld one (audit Group C, 2026-06-17).
-	if recovered, ok := recoveredOutcomeForGuardExhaustion(finalGuardResult, guardCtx); ok && !agenttools.ToolOutputLacksReadableContent(recovered) {
+	content, kind := deliverGuardExhaustionOutcome(finalGuardResult, guardCtx)
+	if kind == guardExhaustionRecovered {
+		recovered := content
 		result = recovered
 		guardRun.Content = recovered
 		if dr != nil {
@@ -232,7 +233,8 @@ func (p *Pipeline) handleGuardExhaustion(ctx context.Context, session *Session, 
 			)
 			p.storeTurnDiagnostics(ctx, dr)
 		}
-	} else if blocked, ok := blockedOutcomeForGuardExhaustion(finalGuardResult, guardCtx); ok {
+	} else if kind == guardExhaustionBlocked {
+		blocked := content
 		result = blocked
 		guardRun.Content = blocked
 		guardExhaustedBlocked = true

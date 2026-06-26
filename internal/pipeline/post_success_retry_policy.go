@@ -268,3 +268,31 @@ func recoveredOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (
 	}
 	return "", false
 }
+
+// guardExhaustionKind tells a caller which branch of the single delivery decision fired.
+type guardExhaustionKind int
+
+const (
+	guardExhaustionNone guardExhaustionKind = iota
+	guardExhaustionRecovered
+	guardExhaustionBlocked
+)
+
+// deliverGuardExhaustionOutcome is the SINGLE decision (the answer-fidelity delivery
+// chokepoint) for what a guard-exhausted turn delivers: a typed-evidence recovery when one
+// exists AND carries readable content, otherwise the honest blocked outcome. It NEVER
+// fabricates canned text — both branches derive from the guard result, and a recovery that is
+// raw machine noise (browser snapshot / transport / [ref=eN]) is declined in favor of the
+// honest blocker rather than shipped over the withheld answer (audit Group C). Every
+// guard-exhaustion delivery path (inference-helper and verifier-retry) routes through here so a
+// new stage cannot silently reintroduce a canned-over-content regression; callers switch on
+// kind for their path-specific RCA instrumentation.
+func deliverGuardExhaustionOutcome(result ApplyResult, ctx *GuardContext) (content string, kind guardExhaustionKind) {
+	if recovered, ok := recoveredOutcomeForGuardExhaustion(result, ctx); ok && !agenttools.ToolOutputLacksReadableContent(recovered) {
+		return recovered, guardExhaustionRecovered
+	}
+	if blocked, ok := blockedOutcomeForGuardExhaustion(result, ctx); ok {
+		return blocked, guardExhaustionBlocked
+	}
+	return "", guardExhaustionNone
+}

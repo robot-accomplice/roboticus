@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 
-	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/core"
 	"roboticus/internal/llm"
 
@@ -331,7 +330,9 @@ func (p *Pipeline) handleVerifierRetryGuardExhaustion(ctx context.Context, cfg C
 	previous := result
 	// Decline a recovery that is raw machine noise — ship the honest blocker
 	// instead of a degenerate answer over the withheld one (audit Group C).
-	if recovered, ok := recoveredOutcomeForGuardExhaustion(finalGuardResult, guardCtx); ok && !agenttools.ToolOutputLacksReadableContent(recovered) {
+	content, kind := deliverGuardExhaustionOutcome(finalGuardResult, guardCtx)
+	if kind == guardExhaustionRecovered {
+		recovered := content
 		result = recovered
 		if dr != nil {
 			dr.RecordEvent("verifier_retry_guard_recovered_outcome", "ok",
@@ -351,7 +352,8 @@ func (p *Pipeline) handleVerifierRetryGuardExhaustion(ctx context.Context, cfg C
 		o, e := p.finalizeStandardResponse(ctx, cfg, session, result, msgID, turnID, turns, guardRetried, finalGuardResult, tr, dr)
 		return result, o, e
 	}
-	if blocked, ok := blockedOutcomeForGuardExhaustion(finalGuardResult, guardCtx); ok {
+	if kind == guardExhaustionBlocked {
+		blocked := content
 		result = blocked
 		// RCA (Rule 14): the withhold was previously invisible in the INFO journal,
 		// so a "we held this back" non-answer could not be traced to its check.
