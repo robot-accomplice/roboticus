@@ -397,7 +397,7 @@
       },
       {
         "id": "stale-memory-tier-age-cap",
-        "title": "Age-cap the demoted (stale) memory tier so the brain can't grow unbounded (#11)",
+        "title": "Age-cap the demoted (stale) EPISODIC/SEMANTIC memory tier (#11) — does NOT close the DB-bloat class",
         "kind": "bug-fix",
         "status": "complete",
         "priority": "medium",
@@ -406,10 +406,30 @@
         "dependsOn": [
           "diagnostic-telemetry-retention-outage-fix"
         ],
-        "summary": "Triage #11 (DB-bloat family). The hygiene demotes decayed memory to memory_state='stale' (reversible) but nothing pruned the stale tier, so it grew unbounded (episodic 79% stale, working 99% stale by 2026-06-26). repairAgedStaleMemory prunes stale episodic + semantic memory past a generous 45-day window in RunHygiene — ONLY the stale tier, ONLY past the cutoff; the active/promoted brain is never touched; working_memory (agency-owned executive state) is excluded. Test pins stale-only / age-gated / active-untouched.",
+        "summary": "Triage #11. repairAgedStaleMemory prunes stale episodic + semantic memory (which carry memory_state) past a 45-day window in RunHygiene — ONLY the stale tier, ONLY past the cutoff; the active brain is untouched. SCOPE CORRECTION (review addenda 6-7, verified from prod state.db): this is NOT 'the brain can't grow unbounded' — it bounds two tiers only. working_memory (no memory_state/confidence column; grows by row-count accretion), sessions (9920), session_messages (34707), inference_costs (94340) have NO retention; and the agency-churn working_memory DELETE is the 84s writer hold. Those are the real residual -> tracked as memory-hygiene-prune-and-writer-contention (#22/#23). Do NOT treat the DB-bloat growth CLASS as closed by #11.",
         "evidence": [
           "commit 79801b11",
-          "internal/db/hygiene_recurring.go (repairAgedStaleMemory)"
+          "internal/db/hygiene_recurring.go (repairAgedStaleMemory)",
+          "scope-correction: review addenda 6-7"
+        ]
+      },
+      {
+        "id": "memory-hygiene-prune-and-writer-contention",
+        "title": "Hygiene prune is a no-op for the growth class + holds the serialized writer ~84s (#22/#23)",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "tier2-hygiene-and-control",
+        "dependsOn": [
+          "db-access-fairness-gate",
+          "stale-memory-tier-age-cap"
+        ],
+        "summary": "Adversarial round 5-7 + Local Triage, verified from prod state.db (ro). TWO bound defects. #22: the 60s maintenance hygiene DECAYS confidence (consolidation confidence_decayed=227-257/cycle) but the prune is effectively a no-op for the growth class (report pruned=0 / accretion_pruned=0 every cycle); repairAgencyChurnArtifacts only dedups tool-fact accretions + exhausted-question derivatives + aged agency_decisions — it never prunes working_memory by age, and sessions/session_messages/inference_costs have no retention at all. #23: dedupToolFactAccretionSQL is a window DELETE over the whole UNINDEXED working_memory (no index on content), which held the single serialized writer max_hold=84835ms (84s, top_writer=hygiene) per writer_contention.go Rule-14 instrumentation — the SAME contention class as the 2026-06-26 outage. FIX: a GENERIC per-table retention prune (working_memory/sessions/session_messages/inference_costs/memory tiers) in SHORT/CHUNKED writes that never hold the writer ~84s (the operator DB-fairness directive). STRICT SEQUENCING (operator): (1) land the generic chunked prune, (2) SOAK-VERIFY it bounds the tables WITHOUT the per-table caps, (3) ONLY THEN back out the per-table age-caps (turn_diagnostic_events 6dce8693, pipeline_traces, model_selection_events) as redundant band-aids. Never 3 before 2 — the caps are currently the only bound.",
+        "evidence": [
+          "writer_contention.go Rule-14: max_hold=84835ms top_writer=hygiene",
+          "prod: report pruned=0 every cycle; sessions=9920, inference_costs=94340",
+          "internal/db/hygiene_agency.go (dedup window DELETE, unindexed)"
         ]
       },
       {
