@@ -6,7 +6,7 @@
   "posture": "on-track",
   "summary": "Real-world local-first hardening: everything surfaced running roboticus for real on a Fedora/SELinux server (strixfeind triage). TIER 1 (install-blocking + correctness): the installer trio (SELinux exec context, systemd User/HOME, sane RestartSec) so the install produces a WORKING service; a provider circuit breaker that recovers on health (a stuck breaker = total outage on a cloud-disabled local-only box); F4 embedder<->correction binding (correctness floor); F10 live-swap model identity (models.primary + status/health + Comparison re-key); the schema-registry dual-format columns_json fix (false WRN every boot). TIER 2 (cost/control/hygiene): the guards cull + bounded guard-retries; model-exerciser backoff on an open breaker; agency-runs-local + autonomous-spend cost guard; per-provider disable/keep/re-enable (F12); log-honesty (walletless ERROR->INFO + keyless-fallback warning); Integrations compact rows; /status model line. Tier 3 (download no-cap+cancel, model removal/GC, hardware-profile, GPU offload, controller-sidecar) parked as v1.3.8 candidates, pulled only if Tier 1+2 land fast. Patch cadence: focused + complete.",
   "targetWindow": "Patch ceremony per docs/testing/release-procedure.md; fast-follow to v1.3.6 (operator: get 1.3.7 ready the second v1.3.6 is out).",
-  "lastUpdated": "2026-06-26T13:20:00Z",
+  "lastUpdated": "2026-06-26T13:52:00Z",
   "updateSource": "remediation-session-outage-rca",
   "scope": {
     "required": [
@@ -237,6 +237,24 @@
           "internal/db/hygiene.go RunHygiene",
           "TestRunHygiene_AgedTurnDiagnostics",
           "prod v1.3.7-6dce8693 status ok"
+        ]
+      },
+      {
+        "id": "workspace-judge-inference-storm-fix",
+        "title": "Workspace-judge 6s inference storm — route-aware skip (P0, was the bundled-chat breaker tripper)",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "critical",
+        "owner": "robot",
+        "workstreamId": "tier1-correctness-and-install",
+        "dependsOn": [],
+        "summary": "Continuous ~6s context-deadline inference storm on prod (delayed-start ~4min post-boot, tripped the bundled-chat breaker -> Duncan usable-but-flaky). Caller PINNED by the caller-id goroutine-stack instrumentation during the live storm: the mechanic workspace judge on the maintenance heartbeat, issuing a 6s-bounded classify call that falls back to the local primary (grounding_judge_model=) and times out per stale file. The earlier gate (anyNonLocalProvider) asked is-cloud-CONFIGURED; prod has cloud configured-but-off so it never skipped while the call still routed local. Fixed with Service.RouteIsLocal + effectiveWorkspaceJudgeModel: skip the judge when its call routes local (fail-safe = keep file = mechanical-only). Deployed be0834f9; confirmed the delayed mechanic trigger fired (13:49:17) with ZERO storm. SEPARATE from the same-day DB-bloat startup-stall fix (6dce8693).",
+        "evidence": [
+          "commit be0834f9",
+          "caller-id goroutine stack (inference_caller_diag.go)",
+          "Service.RouteIsLocal (service_status.go)",
+          "internal/daemon/mechanic_workspace_judge.go",
+          "prod be0834f9: 0 failures post-boot, mechanic ran 13:49:17 clean"
         ]
       }
     ],
