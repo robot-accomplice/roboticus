@@ -39,7 +39,21 @@ func SelectEmbeddingProvider(cfg *core.Config) string {
 		return ""
 	}
 	if name := strings.TrimSpace(cfg.Memory.EmbeddingProvider); name != "" {
-		return name
+		if name == BundledEmbedderProviderName {
+			return name
+		}
+		if pc, ok := cfg.Providers[name]; ok && (pc.EmbeddingModel != "" || pc.EmbeddingPath != "") {
+			return name
+		}
+		// The configured embedding_provider names no usable embedder — a stale/legacy
+		// name (e.g. 'llama-cpp' from before the bundled-embedder rename, the prod
+		// 2026-06-26 case) or a typo. Do NOT strand the correction layer on the n-gram
+		// floor: roboticus ships exactly one local llama.cpp embedder, the bundled
+		// sidecar, so an unresolved local-embedder intent maps to it. It provisions on
+		// demand and degrades to n-gram only if it genuinely cannot run (startEmbedder
+		// Sidecar handles that), so this is the no-gated-empty-seam default — the
+		// packaged embedder must not require the exact reserved name to activate.
+		return BundledEmbedderProviderName
 	}
 	names := make([]string, 0, len(cfg.Providers))
 	for name := range cfg.Providers {
