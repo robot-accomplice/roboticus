@@ -6,7 +6,7 @@
   "posture": "on-track",
   "summary": "Real-world local-first hardening: everything surfaced running roboticus for real on a Fedora/SELinux server (strixfeind triage). TIER 1 (install-blocking + correctness): the installer trio (SELinux exec context, systemd User/HOME, sane RestartSec) so the install produces a WORKING service; a provider circuit breaker that recovers on health (a stuck breaker = total outage on a cloud-disabled local-only box); F4 embedder<->correction binding (correctness floor); F10 live-swap model identity (models.primary + status/health + Comparison re-key); the schema-registry dual-format columns_json fix (false WRN every boot). TIER 2 (cost/control/hygiene): the guards cull + bounded guard-retries; model-exerciser backoff on an open breaker; agency-runs-local + autonomous-spend cost guard; per-provider disable/keep/re-enable (F12); log-honesty (walletless ERROR->INFO + keyless-fallback warning); Integrations compact rows; /status model line. Tier 3 (download no-cap+cancel, model removal/GC, hardware-profile, GPU offload, controller-sidecar) parked as v1.3.8 candidates, pulled only if Tier 1+2 land fast. Patch cadence: focused + complete.",
   "targetWindow": "Patch ceremony per docs/testing/release-procedure.md; fast-follow to v1.3.6 (operator: get 1.3.7 ready the second v1.3.6 is out).",
-  "lastUpdated": "2026-06-26T14:10:00Z",
+  "lastUpdated": "2026-06-26T14:28:00Z",
   "updateSource": "remediation-session-outage-rca",
   "scope": {
     "required": [
@@ -274,6 +274,23 @@
           "pipeline_stages_inference_verifier.go local deny",
           "grounding_judge_route_test.go prod-scenario case",
           "full suite green"
+        ]
+      },
+      {
+        "id": "embedder-unresolved-provider-maps-bundled-f4",
+        "title": "F4: unresolved embedding_provider activates the bundled embedder instead of the n-gram floor",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "robot",
+        "workstreamId": "tier2-hygiene-and-control",
+        "dependsOn": [],
+        "summary": "Prod ran on the n-gram embedding fallback despite shipping the bundled semantic embedder. Root: memory.embedding_provider=\"llama-cpp\" (a legacy name carrying embedding_model=nomic-embed-text but no embedding_path) made BOTH SelectEmbeddingProvider return it verbatim (->no endpoint->n-gram) AND EffectiveEmbeddingEngine return EngineProvider (->startEmbedderSidecar no-op->sidecar never started). The packaged embedder requiring the EXACT reserved name to activate is the gated-empty-seam anti-pattern. Fix (7774d76b + 890aa543): a shared embeddingProviderIsConfigured helper; a set embedding_provider yields the provider path only when it resolves to a real configured embedder, otherwise (legacy/typo) maps to the bundled embedder for BOTH selection and engine. Deliberately changes the prior preserve-explicit-choice-even-if-unresolved decision (the F4 cause). VERIFIED on prod 890aa543: a separate llama-server now runs nomic-embed-text-v1.5.f16.gguf --embedding on :11435, validated; correction layer moved off the n-gram floor to semantic.",
+        "evidence": [
+          "commits 7774d76b + 890aa543",
+          "prod :11435 nomic embedder validated 14:27:35",
+          "embeddingProviderIsConfigured (embedder_resolve.go)",
+          "tests: embedder_engine_test + embedding_tier_test + statusview"
         ]
       }
     ],
