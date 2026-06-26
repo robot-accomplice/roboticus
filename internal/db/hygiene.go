@@ -154,6 +154,9 @@ func (s *Store) RunHygiene(ctx context.Context, retentionDays int, now time.Time
 	if r.OrphanedBenchmarksClosed, err = CloseOrphanedBenchmarks(ctx, s, DefaultBenchmarkStaleAfter); err != nil {
 		return r, err
 	}
+	// Surface the per-subsystem writer contention once per maintenance cycle (Rule 14)
+	// so the accounting is visible in the log trail, not only via an in-process call.
+	s.LogWriterContentionSummary()
 	return r, nil
 }
 
