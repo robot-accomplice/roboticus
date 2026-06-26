@@ -1510,6 +1510,34 @@
       ]
     },
     {
+      "id": "telegram-group-onboarding-authority-gated",
+      "title": "F18: in-chat, authority-gated Telegram group onboarding (replace manual allowed_chat_ids)",
+      "summary": "Strixfeind/Neufreund triage 2026-06-26 (operator feature directive; framework-fault-first). BUG half: internal/channel/telegram.go isChatAllowed() (line 282) admits ONLY allowed_chat_ids; everything else is dropped at telegram.go:250 and logged at DEBUG ('telegram: chat not in allowlist'), invisible at the daemon's INFO level. Group ids are NEGATIVE (-100...) while the configured ids were POSITIVE DM ids, so every group message was silently dropped with no signal and no way to discover the group's chat_id from roboticus. Fixes: log allowlist drops at INFO (first-seen/rate-limited per chat) recording the rejected chat_id; surface 'N messages dropped from M non-allowlisted chats (ids ...)' in status/observability; document that Telegram BotFather privacy mode must be Disabled for a bot to receive non-mention group messages. FEATURE half (the 'easy path for configuration' principle): a SUFFICIENTLY-AUTHORIZED principal adds the agent to a group, then IN THE CHAT (a) the agent introduces itself and (b) the authorized user GRANTS speaking rights (group-wide or per-member), hooking the claim-based authority model (TrustedSenderID / ChannelAllowList / A2A) so the in-chat grant auto-adds the group to the allow scope instead of editing allowed_chat_ids by hand. HARD CONSTRAINT (operator): authority is per-CHANNEL/per-CONTEXT, NOT per-person and NON-TRANSITIVE — admitting group G must NEVER auto-admit the DM chat_ids of G's members; each member DM is a separate chat_id requiring its own explicit grant; DMs are default-deny even for known group members (consent is contextual; a group grant is not a private-contact grant). The claim model must carry the grant SCOPE so 'may speak in group G' and 'may DM user U' are distinct authorizations. Onboarding should also detect/guide the privacy-mode requirement and report the group's chat_id to the operator (resolving the discoverability gap). NOT v1.3.7 (new capability).",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "high",
+      "section": "Architecture",
+      "dateAdded": "2026-06-26T00:00:00.000Z",
+      "evidence": [
+        "internal/channel/telegram.go isChatAllowed() line 282 + drop at 250 (DEBUG, invisible at INFO)",
+        "claim authority model: TrustedSenderID / ChannelAllowList / A2A — must carry per-context grant scope"
+      ]
+    },
+    {
+      "id": "scoped-cli-runner-capability",
+      "title": "F19: scoped CLI-runner capability + skill->bash bridge (CLI-tool skills that actually work, safely)",
+      "summary": "Strixfeind/Neufreund triage 2026-06-26 (operator feature directive; framework-fault-first). A user installs a CLI-tools skill (e.g. rust-cli-tools) expecting it to work; today it silently can't, and the only way to make it work is to grant arbitrary shell to a group. TWO framework halves. (1) Skill->bash bridge: with rust-cli-tools active, asking the agent to 'use rustormy' got 'rustormy is not available in the current tool catalog' — it treated rustormy as a roboticus tool NAME rather than a shell command, and never attempted the BashTool (internal/agent/tools/builtins_search.go:245, request_tools-loadable). The skill or skill-activation must wire CLI-tool skills to the bash execution path (skill instructs request_tools(bash)+run, or the framework auto-surfaces/binds bash when a shell-oriented skill activates). (2) Safe middle: even if bash were invoked, execution is denied by default ([security] interpreter_allow=[], allowed_paths=[]; tool_allowed_paths=[] + deny_on_empty_allowlist=true; operator_sender_ids=[]), and the ONLY shell primitive is bash = arbitrary host commands — so enabling it for a Telegram GROUP grants every member arbitrary host execution. Recommend a SCOPED CLI-runner capability: allow specific binaries/skills (rustormy, rg) to run WITHOUT granting arbitrary bash, gated by the per-channel authority model, with a guided enablement path rather than hand-editing empty allowlists. Pairs with telegram-group-onboarding-authority-gated. NOT v1.3.7 (new capability).",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "high",
+      "section": "Architecture",
+      "dateAdded": "2026-06-26T00:00:00.000Z",
+      "evidence": [
+        "internal/agent/tools/builtins_search.go:245 (BashTool, request_tools-loadable, never reached for CLI skills)",
+        "[security] interpreter_allow/allowed_paths/tool_allowed_paths empty + deny_on_empty_allowlist; bash = only shell primitive"
+      ]
+    },
+    {
       "id": "installer-selinux-binary-context",
       "title": "Installer: relabel the binary's SELinux context so the service can exec it (203/EXEC)",
       "summary": "Strixfeind triage I3 2026-06-25, root-caused live (Fedora 43, SELinux enforcing). `roboticus service install` drops the binary into /usr/local/bin WITHOUT setting its SELinux file context, so it carries unconfined_u:object_r:user_tmp_t:s0 (from the temp/download dir). systemd init_t cannot execve a user_tmp_t file -> the service dies in ~9ms with status=203/EXEC 'Permission denied' (audit: 'SELinux is preventing roboticus from execute access'). DAC perms were fine (-rwxr-xr-x) so it ran by hand in the user domain but NEVER under systemd. This will hit EVERY SELinux-enforcing install (Fedora/RHEL/CentOS). Fix: after placing the binary, run restorecon (or chcon -t bin_t) on it, or install to a path whose default context is bin_t, and add a post-install verification that the service can actually exec the binary (not just that the file is executable - ConditionFileIsExecutable passed here while exec was still denied).",
