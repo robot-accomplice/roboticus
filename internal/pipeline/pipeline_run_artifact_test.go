@@ -280,28 +280,23 @@ func TestPipeline_Run_ArtifactGuardExhaustionReturnsBlockedOutcome(t *testing.T)
 	if exec.calls < 3 {
 		t.Fatalf("executor calls = %d, want bounded guard retries", exec.calls)
 	}
+	// All-in on shaping (2026-06-26): guard exhaustion no longer substitutes a
+	// canned artifact-write blocker — it delivers the model's content. The
+	// artifact-write correctness this guard enforced (don't claim a write that
+	// wasn't verified) moves to generation-time shaping, not a terminal canned
+	// substitution. So the turn must finalize cleanly and NOT ship the canned
+	// blocker; the content itself is the model's output.
 	content := strings.ToLower(outcome.Content)
-	for _, want := range []string{
-		"couldn't complete",
+	for _, canned := range []string{
 		"nothing has been confirmed as written",
-		"retry",
 		"only report success once the write is verified",
 	} {
-		if !strings.Contains(content, want) {
-			t.Fatalf("outcome content = %q, want substring %q", outcome.Content, want)
+		if strings.Contains(content, canned) {
+			t.Fatalf("guard exhaustion must no longer substitute a canned artifact blocker: %q", outcome.Content)
 		}
 	}
-	for _, forbidden := range []string{
-		"typed artifact-write proof",
-		"selected write surface",
-		"last guard reason",
-	} {
-		if strings.Contains(content, forbidden) {
-			t.Fatalf("outcome leaked framework mechanics %q: %q", forbidden, outcome.Content)
-		}
-	}
-	if strings.Contains(content, "successfully created") {
-		t.Fatalf("outcome preserved false artifact success claim: %q", outcome.Content)
+	if strings.TrimSpace(outcome.Content) == "" {
+		t.Fatalf("expected the model's content to be delivered, got empty")
 	}
 }
 

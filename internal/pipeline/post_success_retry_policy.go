@@ -71,43 +71,18 @@ func guardExhaustionBlockedDiagnostics(result ApplyResult, ctx *GuardContext) (s
 		details
 }
 
-func blockedOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (string, bool) {
-	if guardExhaustionIsInternalToolCallLeak(result) {
-		return "We couldn't complete this — the model kept returning unusable internal output instead of an answer.", true
-	}
-	if guardExhaustionIsInternalProtocolLeak(result) {
-		return "We couldn't complete this — the model kept returning internal text instead of an answer.", true
-	}
-	if blocked, ok := liveWebEvidenceBlockedOutcomeForGuardExhaustion(result, ctx); ok {
-		return blocked, true
-	}
-	if guardExhaustionIsIntrospectionOnlyTaskDeferral(result) {
-		return "We couldn't carry that out from here — this turn only had read-only introspection tools available, not the action tools needed to actually do it. It can be described or proposed, but not executed; enable the needed tool or capability and it can be carried out.", true
-	}
-	if guardExhaustionIsArtifactProofGap(result, ctx) {
-		destination := ""
-		if ctx != nil {
-			destination = strings.TrimSpace(ctx.DestinationRoot)
-		}
-		if destination != "" {
-			return "We couldn't complete the requested file write — nothing has been confirmed as written (destination: " +
-				destination + "). To retry, keep the same request and confirm the exact path; we'll only report success once the write is verified.", true
-		}
-		return "We couldn't complete the requested file write — nothing has been confirmed as written. To retry, keep the same request and confirm the exact path; we'll only report success once the write is verified.", true
-	}
-	if msg, ok := guardExhaustionOutputContractMessage(result); ok {
-		return msg, true
-	}
-	// F25 (operator: "no canned messages"): the generic fail-closed catch-all used
-	// to substitute a canned non-answer ("We held this back ... try again/rephrase")
-	// for a successfully-generated answer a post-success check rejected. That is the
-	// answer-fidelity / guard-over-rejection violation the design exists to prevent
-	// (preserve the model's correct cognition; canned only at true panic). Returning
-	// ("", false) here makes the callers DELIVER the model's honest content instead
-	// of withholding it. The more-specific honest blockers above (read-only tools,
-	// unconfirmed write, named output-shape) still fire — they surface a real
-	// limitation rather than withhold a good answer. Genuine fabrication safety is a
-	// generation-time SHAPING concern, not a terminal canned substitution.
+func blockedOutcomeForGuardExhaustion(_ ApplyResult, _ *GuardContext) (string, bool) {
+	// Operator rule (2026-06-26): "the only canned messages that should ever come
+	// through are when we cannot interact with the model at all ... if a guard is
+	// forcing a canned message, that guard gets thrown away." A guard-exhausted turn
+	// HAS a model response (the guards rejected it; they did not erase it), so a
+	// canned substitution here is never the only response available. This function
+	// therefore NEVER substitutes a canned message: it returns ("", false) so every
+	// terminal caller DELIVERS the model's content. The only remaining canned path is
+	// the genuine no-response case (empty assistant content), handled elsewhere. If
+	// the delivered content is empty after tool-call stripping, that empty-response
+	// path catches it. Correctness of a rejected answer is a generation-time SHAPING
+	// concern, not a terminal canned/withhold substitution.
 	return "", false
 }
 
