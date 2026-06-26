@@ -18,7 +18,7 @@ func (p *Pipeline) appendTurnDiagnosticEvent(ctx context.Context, turnID, eventT
 		return
 	}
 	persistCtx, cancel := p.persistenceContext()
-	persistCtx = core.WithDBWriter(persistCtx, "diagnostics") // per-subsystem writer contention accounting
+	persistCtx = core.WithDBWriter(persistCtx, core.DBWriterDiagnostics) // per-subsystem writer contention accounting
 	defer cancel()
 
 	var atMs int64
@@ -80,7 +80,7 @@ func (p *Pipeline) storeTurnDiagnostics(ctx context.Context, dr *TurnDiagnostics
 		return
 	}
 	persistCtx, cancel := p.persistenceContext()
-	persistCtx = core.WithDBWriter(persistCtx, "diagnostics") // per-subsystem writer contention accounting
+	persistCtx = core.WithDBWriter(persistCtx, core.DBWriterDiagnostics) // per-subsystem writer contention accounting
 	defer cancel()
 
 	summary, events, ok := dr.SnapshotForFlush("")

@@ -318,6 +318,7 @@ const (
 	controlCronDelete            = "cron.delete"
 	controlCronRun               = "cron.run"
 	controlDBMaintenance         = "db.maintenance.run"
+	controlDBReset               = "db.reset.run"
 	authorityConfirmation        = "CONFIRM AGENCY AUTHORITY CHANGE"
 )
 

@@ -38,6 +38,28 @@ func DBWriterFromCtx(ctx context.Context) string {
 	return ""
 }
 
+// DB writer tags for WithDBWriter. Centralized so the tag sites and the db-layer
+// write-fairness classification reference the SAME identifier — a literal typo at
+// either end would silently misclassify a subsystem (e.g. a background loop treated
+// as critical and never yielding the serialized writer), which the compiler cannot
+// catch on bare string literals.
+const (
+	// DBWriterPipelinePersist tags the inference/request persistence path. It is a
+	// CRITICAL writer (never yields): the user is waiting on it.
+	DBWriterPipelinePersist = "pipeline_persist"
+	// DBWriterDiagnostics tags the turn-diagnostics writer — the high-VOLUME
+	// background writer (many fast writes) behind the 2026-06-26 startup stall.
+	DBWriterDiagnostics = "diagnostics"
+	// DBWriterHygiene tags the mechanic/hygiene maintenance writer (background loop).
+	DBWriterHygiene = "hygiene"
+	// DBWriterMemoryConsolidation tags the memory-consolidation writer (background loop).
+	DBWriterMemoryConsolidation = "memory_consolidation"
+	// DBWriterAgency tags the autonomous agency-evaluation writer (background loop).
+	DBWriterAgency = "agency"
+	// DBWriterTreasury tags the treasury-refresh state writer (background loop).
+	DBWriterTreasury = "treasury"
+)
+
 // WithLLMCaller tags the context with the subsystem driving an LLM call (e.g.
 // "pipeline", "grounding_judge", "model_exerciser", "warmup"). It exists for
 // RCA (Rule 14): when inference fails, the service logs which subsystem drove

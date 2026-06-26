@@ -2,10 +2,43 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 
 	"roboticus/internal/core"
 )
+
+// TestWriterContention_AccountsTransactionHold pins that TRANSACTIONS are accounted
+// at the serialized writer, not only single statements. A transaction holds the
+// writer from BEGIN to COMMIT — the largest holds — so if InTx bypassed the
+// accounting, a long-running tx monopolizing the writer would be invisible to the
+// per-subsystem contention map. This test fails if InTx stops routing through the
+// timed/gated transaction chokepoint.
+func TestWriterContention_AccountsTransactionHold(t *testing.T) {
+	store := openTestStore(t)
+	ctx := core.WithDBWriter(context.Background(), core.DBWriterHygiene)
+
+	before := map[string]int64{}
+	for _, s := range store.WriterContention() {
+		before[s.Writer] = s.Count
+	}
+
+	if err := store.InTx(ctx, func(tx *sql.Tx) error {
+		_, err := tx.Exec(`CREATE TABLE IF NOT EXISTS wc_tx (id INTEGER)`)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	after := map[string]int64{}
+	for _, s := range store.WriterContention() {
+		after[s.Writer] = s.Count
+	}
+	if after[core.DBWriterHygiene] != before[core.DBWriterHygiene]+1 {
+		t.Errorf("hygiene tx not accounted: before=%d after=%d (want +1)",
+			before[core.DBWriterHygiene], after[core.DBWriterHygiene])
+	}
+}
 
 // TestWriterContention_AccountsPerSubsystem pins the Rule-14 per-subsystem write
 // accounting at the single serialized writer: each core.WithDBWriter tag accrues its

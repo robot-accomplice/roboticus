@@ -92,7 +92,7 @@ type HygieneReport struct {
 // layer so `mechanic --repair` can route it through the running daemon (its own
 // connection) instead of opening the live database from a second process.
 func (s *Store) RunHygiene(ctx context.Context, retentionDays int, now time.Time) (HygieneReport, error) {
-	ctx = core.WithDBWriter(ctx, "hygiene") // tag every hygiene write for per-subsystem contention accounting
+	ctx = core.WithDBWriter(ctx, core.DBWriterHygiene) // tag every hygiene write for per-subsystem contention accounting
 	var r HygieneReport
 	var err error
 

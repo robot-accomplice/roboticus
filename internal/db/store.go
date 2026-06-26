@@ -40,6 +40,12 @@ type Store struct {
 	// queues behind (the volume domination a per-statement slow-hold log cannot see).
 	writerMu    sync.Mutex
 	writerStats map[string]*writerStat
+
+	// gate enforces write-admission fairness at the single serialized writer:
+	// background subsystems (diagnostics, hygiene, consolidation, agency, treasury)
+	// yield to in-flight critical writers (startup + the inference path) so no single
+	// sub-process can monopolize the writer and stall startup/inference.
+	gate *writerGate
 }
 
 // OnSessionArchived registers a callback that fires after a session is archived.
@@ -107,7 +113,7 @@ func Open(dbPath string) (*Store, error) {
 		readDB = rdb
 	}
 
-	s := &Store{writeDB: writeDB, readDB: readDB, dbPath: dbPath, writerStats: make(map[string]*writerStat)}
+	s := &Store{writeDB: writeDB, readDB: readDB, dbPath: dbPath, writerStats: make(map[string]*writerStat), gate: newWriterGate()}
 	if err := s.pingPools(); err != nil {
 		repaired, repairErr := s.maybeRepairDerivedCorruption(context.Background(), err)
 		if repairErr != nil {
@@ -283,9 +289,12 @@ func isInMemoryPath(dbPath string) bool {
 // writer, recording the lock-hold duration and logging writer-contention signals
 // (Rule 14): a long hold here stalls every other subsystem's writes.
 func (s *Store) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	release := s.gate.acquire(ctx)
 	start := time.Now()
 	res, err := s.writeDB.ExecContext(ctx, query, args...)
-	s.recordWriteHold(ctx, time.Since(start), query)
+	held := time.Since(start)
+	release()
+	s.recordWriteHold(ctx, held, query)
 	if err == nil {
 		return res, nil
 	}
@@ -374,10 +383,11 @@ func (s *Store) TruncateAllData() error {
 // InTx executes fn within a transaction. If fn returns an error, the
 // transaction is rolled back; otherwise it is committed.
 func (s *Store) InTx(ctx context.Context, fn func(tx *sql.Tx) error) error {
-	tx, err := s.writeDB.BeginTx(ctx, nil)
+	tx, finish, err := s.beginWriteTx(ctx)
 	if err != nil {
 		return core.WrapError(core.ErrDatabase, "failed to begin transaction", err)
 	}
+	defer finish()
 	if err := fn(tx); err != nil {
 		_ = tx.Rollback()
 		return err

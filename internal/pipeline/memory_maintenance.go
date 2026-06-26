@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	agentmemory "roboticus/internal/agent/memory"
+	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
 )
@@ -30,6 +31,9 @@ type ConsolidationOpts struct {
 // pipeline layer so API connectors stay thin. The name is retained as a
 // compatibility alias for the legacy command/API path.
 func RunMemoryConsolidation(ctx context.Context, store *db.Store, force bool, opts ...ConsolidationOpts) agentmemory.ConsolidationReport {
+	// Background maintenance writer: yields the serialized writer to startup and the
+	// inference path so consolidation can never stall a turn (per-subsystem fairness).
+	ctx = core.WithDBWriter(ctx, core.DBWriterMemoryConsolidation)
 	pipe := agentmemory.NewConsolidationPipeline()
 	if force {
 		pipe.MinInterval = 0
