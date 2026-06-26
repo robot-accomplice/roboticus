@@ -38,6 +38,11 @@ import (
 // into exe so the installed version continues to work. If the rollback
 // itself fails the user is in a bad state, but that's the same state a
 // crashing install would produce — we log and surface a loud error.
+// ensureBinaryLaunchable is a no-op on Windows: there is no ad-hoc code-signing
+// cache or SELinux context to repair, and Authenticode signing is a build/release
+// concern, not a post-placement step. (#3a parity with the Unix implementation.)
+func ensureBinaryLaunchable(string) {}
+
 func replaceRunningBinary(stagePath, execPath string) error {
 	sidecarPath, err := reserveOldSidecar(execPath)
 	if err != nil {

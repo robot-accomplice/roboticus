@@ -171,6 +171,11 @@ func performUpdate(ctx context.Context, rel LatestRelease, skipConfirm bool) err
 		_ = os.Remove(stagePath)
 		return fmt.Errorf("failed to replace binary: %w", err)
 	}
+	// #3a: the fresh-inode atomic replace is launchable on most setups, but make the
+	// "produce an OS-launchable binary on the target platform" guarantee explicit —
+	// re-sign on macOS (code-signing-cache safety) and SELinux-relabel on Linux (else
+	// systemd kills it 203/EXEC). Best-effort; never fails a completed update.
+	ensureBinaryLaunchable(execPath)
 
 	cmdutil.PrintOK("Updated to %s", rel.TagName)
 	return nil
