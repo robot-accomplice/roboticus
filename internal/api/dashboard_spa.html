@@ -10855,6 +10855,10 @@
         + renderLastEvaluation(agency.last_evaluation)
         + renderDiscreteSlider('Agency Slider', 'agency_level', agencyLevel, agencyStops, 'Agency controls how proactively the runtime searches for useful work.')
         + renderDiscreteSlider('Autonomy Slider', 'autonomy_level', autonomyLevel, autonomyStops, 'Autonomy controls when the runtime must ask before executing approved work.')
+        + '<div class="settings-section" style="border-color:var(--border-ghost)">'
+        + '<div class="settings-section-title">Autonomy is not permission</div>'
+        + '<div style="font-size:0.74rem;line-height:1.55;color:var(--muted)">Autonomy controls <strong>when</strong> the agent asks before acting and whether it self-initiates work. It does <strong>not</strong> grant the agent the <strong>capability</strong> to run shell/CLI/tools — that is gated separately by the security allowlists (filesystem, interpreter, tool surfaces). Setting autonomy to a level that never asks does not enable any tool the security policy still denies; it only removes the confirmation step for actions already permitted.</div>'
+        + '</div>'
         + '<div class="settings-section agency-control-panel" data-agency-authority-panel="1">'
         + '<div class="settings-section-title">Cloud Token Budget</div>'
         + '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.85rem">Caps unattended cloud-model tokens for agency-initiated work. 0 blocks agency-initiated cloud inference.</div>'
