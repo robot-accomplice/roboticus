@@ -140,7 +140,7 @@
         "id": "agency-runs-local-on-bundled-host",
         "title": "Agency runs local on the bundled host + autonomous-spend cost guard",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "in-progress",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "tier2-hygiene-and-control",

@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
+	"roboticus/internal/llm"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -102,6 +103,27 @@ func (p *Pipeline) findLocalModel() string {
 		}
 	}
 	return ""
+}
+
+// findAgencyLocalRoute returns the EXPLICIT bundled-chat routing spec
+// ("bundled-chat/bundled-local") when that host is a healthy local route, so
+// autonomous/agency turns bind to the exact free local route instead of a generic
+// local provider NAME whose provider->model resolution is unverified. The explicit
+// "provider/model" override also bypasses the router's capability-evidence gate
+// (which otherwise ignores bundled-local as "no runtime evidence for TOOL_USE"),
+// which is what we want for agency turns: run free local, never paid cloud. Falls
+// back to the generic local pick when the bundled host is not the healthy local
+// route. (Agency requirement: route agency turns to llm.SidecarChatRoutingSpec().)
+func (p *Pipeline) findAgencyLocalRoute() string {
+	if p.llmSvc == nil {
+		return ""
+	}
+	for _, ps := range p.llmSvc.Status() {
+		if ps.Name == llm.SidecarChatProviderName && ps.IsLocal && ps.State == 0 {
+			return llm.SidecarChatRoutingSpec()
+		}
+	}
+	return p.findLocalModel()
 }
 
 // ── Shortcut Cost Recording ─────────────────────────────────────────────────

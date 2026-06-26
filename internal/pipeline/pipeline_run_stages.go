@@ -37,7 +37,15 @@ func (p *Pipeline) stageValidation(_ context.Context, pc *pipelineContext) error
 	// Prefer local model: scan fallbacks for a local provider and set override.
 	// Global config OR the agency-scoped per-turn flag (autonomous turns only).
 	if preferLocalModelForTurn(pc.cfg.PreferLocalModel, pc.input.Autonomous, pc.input.PreferLocalModel) && pc.cfg.ModelOverride == "" {
-		pc.cfg.ModelOverride = p.findLocalModel()
+		// Agency (autonomous) turns bind to the EXPLICIT bundled-chat route so they
+		// run free local and never paid cloud; interactive global-prefer-local keeps
+		// the generic local pick. The explicit route also bypasses the router's
+		// capability-evidence gate for the bundled host.
+		if pc.input.Autonomous {
+			pc.cfg.ModelOverride = p.findAgencyLocalRoute()
+		} else {
+			pc.cfg.ModelOverride = p.findLocalModel()
+		}
 	}
 
 	if len(pc.input.ContentParts) > 0 {
