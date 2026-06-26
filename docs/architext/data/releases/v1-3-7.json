@@ -127,7 +127,7 @@
         "id": "guard-cull-and-canned-substitution-systemic",
         "title": "Guards cull (empirical guards-off soak) + bound guard-retries on slow local",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "in-progress",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "tier2-hygiene-and-control",
