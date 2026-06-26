@@ -154,7 +154,7 @@
         "id": "provider-disable-keep-reenable",
         "title": "F12: per-provider disable/keep/re-enable (authoritative disabled_bundled_providers)",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "complete",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "tier2-hygiene-and-control",
