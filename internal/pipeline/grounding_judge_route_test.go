@@ -36,6 +36,24 @@ func TestGroundingJudgeRouteSlow(t *testing.T) {
 		t.Fatalf("build cloud service: %v", err)
 	}
 	if got := New(PipelineDeps{Store: store, LLM: withCloud}).groundingJudgeRouteSlow(); got {
-		t.Fatal("a healthy cloud route must NOT skip the grounding judge")
+		t.Fatal("a cloud PRIMARY route must NOT skip the grounding judge")
+	}
+
+	// PROD/strixfeind scenario (the F28/storm route-blindness bug): a cloud provider
+	// is CONFIGURED but the PRIMARY route is local, so the call (and its re-runs) ride
+	// the slow local primary and must be skipped. The old Status()-based check returned
+	// false here (a healthy cloud provider existed) and let the wedge through.
+	cloudConfiguredLocalPrimary, err := llm.NewService(llm.ServiceConfig{
+		Providers: []llm.Provider{
+			{Name: llm.SidecarChatProviderName, URL: "http://127.0.0.1:11436", Format: llm.FormatOpenAI, IsLocal: true},
+			{Name: "openai", URL: "https://api.openai.com", Format: llm.FormatOpenAI},
+		},
+		Primary: llm.SidecarChatRoutingSpec(), // local primary, cloud merely configured
+	}, store)
+	if err != nil {
+		t.Fatalf("build cloud-configured/local-primary service: %v", err)
+	}
+	if got := New(PipelineDeps{Store: store, LLM: cloudConfiguredLocalPrimary}).groundingJudgeRouteSlow(); !got {
+		t.Fatal("cloud configured-but-off with a LOCAL primary must still skip the judge (route-aware, not provider-configured)")
 	}
 }

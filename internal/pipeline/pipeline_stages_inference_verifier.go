@@ -37,6 +37,17 @@ func (p *Pipeline) runVerifierPass(ctx context.Context, cfg Config, session *Ses
 			Reason: "turn already completed reflective finalization after successful execution; generic verifier retry would violate the R-TEOR-R boundary",
 		}
 	}
+	if !verifyResult.Passed && verifyRetryDisposition.Allow && p.inferenceRouteIsLocal() {
+		// Slow local route: a verifier re-run re-runs the model on a single-slot
+		// CPU-bound host, serializing behind one slot and compounding the F28 wedge.
+		// Deliver the shaped answer and record the finding as RCA evidence instead of
+		// re-running — all-in-on-shaping (the verifier concern is logged, not silently
+		// dropped, at line 50 below).
+		verifyRetryDisposition = RetryDisposition{
+			Allow:  false,
+			Reason: "slow local route: verifier re-run would re-run the model on a single-slot CPU-bound host (F28 wedge); delivered the shaped answer and recorded the finding",
+		}
+	}
 	verifierRecoveredFromEvidence := false
 	if !verifyResult.Passed && verifyRetryDisposition.Allow {
 		var recErr error

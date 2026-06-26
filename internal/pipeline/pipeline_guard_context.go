@@ -221,16 +221,30 @@ func (p *Pipeline) persistenceContext() (context.Context, context.CancelFunc) {
 // inference-storm suspect), and with all-in-on-shaping its forgiveness is redundant
 // because guard exhaustion delivers the model's content anyway. So the judge is
 // skipped in that case.
+// inferenceRouteIsLocal reports whether this turn's inference routes to a slow
+// local model (the primary route is local). On such a route — typically a
+// single-slot CPU-bound host — post-success guard/verifier RE-RUNS serialize
+// behind the one slot and compound into a multi-minute wedge that saturates the
+// model and trips the breaker (F28: strixfeind, a verification/guard-recovery turn
+// ground 169s, pegged the sidecar to ~892% CPU, then opened the breaker for every
+// later turn). So when true the pipeline issues NO extra model re-runs (it delivers
+// the first shaped output) and skips the grounding judge — consistent with all-in-
+// on-shaping, where guard exhaustion delivers the model's content anyway.
+//
+// It tests the route the call ACTUALLY takes (the primary), not whether a cloud
+// provider is merely configured: prod/strixfeind keep cloud configured-but-off yet
+// route the turn (and its re-runs) to the local primary — exactly the blind spot
+// the old Status()-based check and the workspace judge's anyNonLocalProvider gate
+// both had.
+func (p *Pipeline) inferenceRouteIsLocal() bool {
+	return p.llmSvc != nil && p.llmSvc.RouteIsLocal(p.llmSvc.Primary())
+}
+
+// groundingJudgeRouteSlow reports whether the grounding judge would run on a slow
+// local route — skip it then: under all-in-on-shaping its forgiveness is redundant
+// (exhaustion delivers content) and a slow-local judge call is a wedge/storm suspect.
 func (p *Pipeline) groundingJudgeRouteSlow() bool {
-	if p.llmSvc == nil {
-		return false
-	}
-	for _, ps := range p.llmSvc.Status() {
-		if !ps.IsLocal && ps.State == 0 { // a healthy cloud route exists → judge can be fast
-			return false
-		}
-	}
-	return true
+	return p.inferenceRouteIsLocal()
 }
 
 // groundingJudgeForgiveFunc returns the forgive-only adjudication closure for

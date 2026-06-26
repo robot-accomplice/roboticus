@@ -58,6 +58,15 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 		guardStart := time.Now()
 		liveRetryPolicy := DefaultRetryPolicy()
 		liveRetryPolicy.MaxRetries = 2
+		// On a slow local route, NO guard re-runs: each retry re-runs the model on a
+		// single-slot CPU-bound host, serializing behind one slot and compounding into
+		// a multi-minute wedge that saturates the model and trips the breaker (F28).
+		// All-in-on-shaping makes this safe: exhaustion (here, the first attempt)
+		// delivers the model's content rather than a canned substitution, so capping
+		// re-runs to zero costs no answer, only the doomed slow re-runs.
+		if p.inferenceRouteIsLocal() {
+			liveRetryPolicy.MaxRetries = 0
+		}
 		liveRetryPolicy.ErrorOnExhaust = false
 		guardRun, guardErr := retryWithGuardsDetailed(ctx, p.executor, session, activeGuards, liveRetryPolicy, func() *GuardContext {
 			return p.buildGuardContext(session)
