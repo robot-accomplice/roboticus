@@ -1764,6 +1764,37 @@
         "internal/daemon/chat_sidecar.go (static llama.cpp args)",
         "relates: hardware-profile-fit-and-throughput, bundled-sidecar-gpu-offload, mechanic-framework-native-charter"
       ]
+    },
+    {
+      "id": "installer-hardware-watchdog-default",
+      "title": "Installer: enable hardware watchdog (RuntimeWatchdogSec) when /dev/watchdog exists",
+      "summary": "F27 (triage 2026-06-26): host strixfeind hard-FROZE during normal operation (AMD Strix Halo + new kernel 7.0.12 + MT7925 wifi), a platform-level lockup that logged NOTHING, requiring a ~1h40m manual hard reboot. Roboticus already runs Restart=always + boot-enabled (I3/I4), which self-heals PROCESS crashes but NOT host hangs. The triage manually enabled the SP5100 TCO hardware watchdog (RuntimeWatchdogSec=30s, RebootWatchdogSec=2min) on the instance, converting a ~1h40m human-reset outage into ~30s auto-reboot + model warmup. Systemic ask: the installer should enable a hardware watchdog by default when /dev/watchdog is present, pairing it with Restart=always to make the agent self-healing across host hangs, not just process crashes.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "high",
+      "section": "Installer",
+      "dateAdded": "2026-06-26T00:00:00Z",
+      "evidence": [
+        "triage F27 2026-06-26",
+        "strixfeind hard freeze ~11:06 Fri 06-26",
+        "/dev/watchdog0 present but unused",
+        "existing Restart=always + boot-enable (I3/I4)"
+      ]
+    },
+    {
+      "id": "installer-crash-capture-default",
+      "title": "Installer: enable host crash capture by default (pstore/ramoops, kdump, panic_on_oops)",
+      "summary": "F27 (triage 2026-06-26): the strixfeind hard freeze captured NO evidence (no kernel panic, no OOM, no MCE, no pstore/crash dump) - a Rule-14 gap; we only confirmed it because the owner saw it visually. Systemic ask: enable crash capture by default (pstore/ramoops, kdump, and kernel.panic_on_oops / hung_task_panic / softlockup_panic with a sane reboot delay) so the NEXT host hang leaves diagnosable recorded state. Pairs with the hardware-watchdog item: watchdog reboots fast, crash-capture preserves the why.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Installer",
+      "dateAdded": "2026-06-26T00:00:00Z",
+      "evidence": [
+        "triage F27 2026-06-26",
+        "no pstore/ramoops/kdump on the frozen host",
+        "Rule 14 (RCA instrumentation requirement)"
+      ]
     }
   ]
 }
