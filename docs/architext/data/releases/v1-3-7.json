@@ -56,7 +56,7 @@
         "id": "breaker-recovers-on-provider-health",
         "title": "Provider breaker recovers on health (stuck breaker = total outage on local-only)",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "complete",
         "priority": "critical",
         "owner": "maintainer",
         "workstreamId": "tier1-correctness-and-install",
