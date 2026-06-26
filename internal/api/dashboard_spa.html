@@ -13972,7 +13972,22 @@
     if (agencyValues[agencyIdx]) {
       App._agencyDraft[agencyField] = agencyValues[agencyIdx];
       App._agencyDirty = true;
-      App.navigate('settings');
+      // F20: update the active stop marker IN PLACE — never navigate. The control
+      // now lives on the Agents page, but this handler called App.navigate('settings')
+      // on every slider input, yanking the user off the page on each move and making
+      // the slider nearly unusable. Mutate the markers directly instead.
+      var panel = agencySlider.closest('[data-agency-authority-panel]');
+      if (panel) {
+        var stopsEls = panel.querySelectorAll('.agency-stop');
+        for (var si = 0; si < stopsEls.length; si++) {
+          var on = si === agencyIdx;
+          stopsEls[si].classList.toggle('active', on);
+          var dot = stopsEls[si].children[0];
+          var lbl = stopsEls[si].children[1];
+          if (dot) { dot.style.background = on ? 'var(--accent)' : 'var(--border)'; dot.style.boxShadow = on ? '0 0 0 4px rgba(193,128,255,0.14)' : 'none'; }
+          if (lbl) { lbl.style.color = on ? 'var(--accent)' : 'var(--muted)'; }
+        }
+      }
     }
   });
   if (content) content.addEventListener('input', function(e) {
