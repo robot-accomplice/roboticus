@@ -15406,10 +15406,16 @@
       if (App.page === 'settings') App.navigate('settings');
     },
     'agency.config.confirmation_required': function(data) {
-      var warnings = data && data.warnings && data.warnings.length ? data.warnings.join(' ') : 'Explicit authority confirmation is required.';
+      // F21: this is a CONFIRMATION step, not a denial. The raw warnings read like a
+      // blocking error ("...requires an authority-control surface"), but the change is
+      // accepted once confirmed here — this panel IS that surface. Lead with the action
+      // so it doesn't look like a failure; keep the specifics as context.
+      var warnings = data && data.warnings && data.warnings.length ? data.warnings.join(' ') : '';
+      var prompt = 'Confirm this authority-bearing change: tick "I confirm" and type the confirmation phrase, then Apply again to make it live.'
+        + (warnings ? ' — ' + warnings : '');
       var statusAgency = document.getElementById('agency-control-status');
-      if (statusAgency) statusAgency.textContent = warnings;
-      toast(warnings);
+      if (statusAgency) statusAgency.textContent = prompt;
+      toast(prompt);
     },
     'agency.config.error': function(data) {
       var detail = data && data.detail ? data.detail : 'Agency control update failed.';
