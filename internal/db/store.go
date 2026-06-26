@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/rs/zerolog/log"
 
@@ -270,9 +271,39 @@ func isInMemoryPath(dbPath string) bool {
 		strings.Contains(dbPath, "mode=memory")
 }
 
-// ExecContext executes a query without returning rows.
+// slowWriteHoldThreshold is the lock-hold duration above which a single write is
+// logged as a writer-contention signal (Rule 14). The write pool is ONE serialized
+// connection (writeDB, SetMaxOpenConns(1)), so any statement holding it this long
+// delays EVERY other subsystem's writes — including startup boot-phase and
+// inference-path persistence. That monopolization is the mechanism behind the
+// 2026-06-26 startup stall; surfacing it from recorded state (with the statement
+// that held it) is the diagnostic foundation for the per-subsystem write-fairness
+// safeguard (roadmap: db-access-fairness-writer-budget). Normal writes are
+// sub-millisecond, so 250ms is well clear of steady state and not log-spammy.
+const slowWriteHoldThreshold = 250 * time.Millisecond
+
+// writeStatementTag returns a short, args-free identifier for a write statement
+// (its leading verb + target), so a slow-hold log names the offending writer
+// without leaking row values into logs.
+func writeStatementTag(query string) string {
+	const maxLen = 80
+	tag := strings.Join(strings.Fields(query), " ")
+	if len(tag) > maxLen {
+		tag = tag[:maxLen]
+	}
+	return tag
+}
+
+// ExecContext executes a query without returning rows on the single serialized
+// writer, recording the lock-hold duration and logging writer-contention signals
+// (Rule 14): a long hold here stalls every other subsystem's writes.
 func (s *Store) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	start := time.Now()
 	res, err := s.writeDB.ExecContext(ctx, query, args...)
+	if held := time.Since(start); held >= slowWriteHoldThreshold {
+		log.Warn().Dur("held", held).Str("write", writeStatementTag(query)).
+			Msg("slow DB write held the single serialized writer; other subsystems' writes queue behind it (writer-contention signal, Rule 14)")
+	}
 	if err == nil {
 		return res, nil
 	}
