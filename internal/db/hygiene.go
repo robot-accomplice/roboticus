@@ -72,6 +72,7 @@ type HygieneReport struct {
 	//   - abandoned pending orchestration tasks past the stale-task retention.
 	OrphanedSessionRowsRemoved int64 `json:"orphaned_session_rows_removed"`
 	StaleDeadTasksRemoved      int64 `json:"stale_dead_tasks_removed"`
+	AgedTurnDiagnosticsRemoved int64 `json:"aged_turn_diagnostics_removed"`
 
 	// Aborted/orphaned benchmark runs left 'running' by a crashed process, closed so
 	// they stop falsely blocking the cross-process exercise dedup and polluting history.
@@ -128,6 +129,9 @@ func (s *Store) RunHygiene(ctx context.Context, retentionDays int, now time.Time
 		return r, err
 	}
 	if r.OrphanedSessionRowsRemoved, err = s.repairOrphanedSessionRows(ctx); err != nil {
+		return r, err
+	}
+	if r.AgedTurnDiagnosticsRemoved, err = s.repairAgedTurnDiagnostics(ctx, retentionDays, now); err != nil {
 		return r, err
 	}
 	if r.StaleDeadTasksRemoved, err = s.repairStaleDeadTasks(ctx, now); err != nil {

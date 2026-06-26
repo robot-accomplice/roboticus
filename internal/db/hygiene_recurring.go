@@ -92,6 +92,38 @@ func (s *Store) repairOrphanedSessionRows(ctx context.Context) (int64, error) {
 	return removed, nil
 }
 
+// turnDiagnosticRetentionMinDays floors the per-turn diagnostic age cutoff so a
+// misconfigured zero/negative retention can never wipe the whole trail in one
+// pass: the diagnostic trail is Rule-14 RCA instrumentation, so a config slip
+// degrades it to a 7-day floor rather than to nothing.
+const turnDiagnosticRetentionMinDays = 7
+
+// repairAgedTurnDiagnostics caps the per-turn diagnostic trail
+// (turn_diagnostic_events) by AGE, independent of the parent turn's lifecycle.
+// Before this, the table was pruned ONLY when its parent turn was orphaned
+// (repairOrphanedSessionRows), so on an instance whose turns/sessions are
+// retained for months the highest-volume table in the schema grew unbounded:
+// 137k rows / 763MB by 2026-06-26, bloating state.db to 1.29GB. At that size a
+// startup write stalled behind the single SQLite WAL writer (writeDB
+// MaxOpenConns=1) and the daemon hung mid-boot — the prod outage RCA of
+// 2026-06-26. The trail is telemetry that is useful for days of RCA, not for the
+// life of the conversation, so it earns its own retention. Set-based single
+// DELETE: the writer is held only for the one statement, and once it runs each
+// heartbeat the table stays small so every subsequent pass is cheap.
+func (s *Store) repairAgedTurnDiagnostics(ctx context.Context, retentionDays int, now time.Time) (int64, error) {
+	if retentionDays < turnDiagnosticRetentionMinDays {
+		retentionDays = turnDiagnosticRetentionMinDays
+	}
+	cutoff := now.AddDate(0, 0, -retentionDays).UTC().Format("2006-01-02 15:04:05")
+	res, err := s.ExecContext(ctx,
+		`DELETE FROM turn_diagnostic_events WHERE created_at < ?`, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}
+
 // repairStaleDeadTasks removes abandoned pending orchestration tasks older than
 // staleDeadTaskRetentionDays. Conservative: only 'pending' tasks of the
 // orchestration source past the cutoff — a task that advanced to any terminal or

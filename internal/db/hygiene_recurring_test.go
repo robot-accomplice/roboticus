@@ -317,3 +317,55 @@ func seedEnabledSubagent(t *testing.T, store *Store) {
 		t.Fatalf("seed sub_agent: %v", err)
 	}
 }
+
+// TestRunHygiene_AgedTurnDiagnostics pins the age cap on the per-turn diagnostic
+// trail that closes the unbounded-growth defect behind the 2026-06-26 startup-
+// stall outage: events past the retention window are pruned, recent events are
+// kept, and a misconfigured sub-floor retention clamps to the 7-day floor rather
+// than wiping the whole RCA trail.
+func TestRunHygiene_AgedTurnDiagnostics(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+
+	insert := func(id string, age time.Duration) {
+		ts := now.Add(-age).Format("2006-01-02 15:04:05")
+		if _, err := store.ExecContext(ctx,
+			`INSERT INTO turn_diagnostic_events (id, turn_id, seq, event_type, created_at) VALUES (?, ?, 1, 'evt', ?)`,
+			id, "turn-"+id, ts); err != nil {
+			t.Fatal(err)
+		}
+	}
+	count := func(id string) int {
+		var n int
+		_ = store.QueryRowContext(ctx, `SELECT count(*) FROM turn_diagnostic_events WHERE id = ?`, id).Scan(&n)
+		return n
+	}
+
+	insert("old", 60*24*time.Hour)   // 60 days — past the 30-day window
+	insert("recent", 1*24*time.Hour) // 1 day — within the window
+
+	removed, err := store.repairAgedTurnDiagnostics(ctx, 30, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if removed != 1 {
+		t.Fatalf("expected 1 aged row pruned, got %d", removed)
+	}
+	if count("old") != 0 {
+		t.Error("aged diagnostic event must be pruned")
+	}
+	if count("recent") != 1 {
+		t.Error("recent diagnostic event must be kept")
+	}
+
+	// Floor: a sub-floor retention (0) clamps to 7 days, so a 5-day-old row
+	// survives instead of the entire RCA trail being wiped.
+	insert("five-day", 5*24*time.Hour)
+	if _, err := store.repairAgedTurnDiagnostics(ctx, 0, now); err != nil {
+		t.Fatal(err)
+	}
+	if count("five-day") != 1 {
+		t.Error("sub-floor retention must clamp to the 7-day floor, keeping a 5-day-old row")
+	}
+}
