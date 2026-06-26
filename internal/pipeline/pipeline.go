@@ -167,6 +167,7 @@ type Pipeline struct {
 	configuredAccess      ConfiguredAccessSummarizer
 	groundingJudge        *GroundingJudge
 	groundingJudgeEnabled bool
+	delegationDisabled    bool
 	workspace             string   // agent workspace root — propagated to sessions for tool sandbox
 	currentRoot           string   // current repository / process working directory for source-backed code turns
 	allowedPaths          []string // extra paths outside workspace that tools may access
@@ -206,6 +207,13 @@ type PipelineDeps struct {
 	Dashboard    DashboardNotifier
 	Capabilities CapabilitySummarizer
 	Access       ConfiguredAccessSummarizer
+
+	// DelegationDisabled stops the pipeline from dispatching delegated subagent
+	// work (agent.delegation_enabled=false). Zero-value (false) preserves the
+	// historical behavior — delegation enabled — for ad-hoc callers and tests; the
+	// daemon sets it from !cfg.Agent.DelegationEnabled so the user's config flag
+	// actually gates dispatch instead of only advertising a capability string.
+	DelegationDisabled bool
 
 	// Grounding judge configuration.
 	GroundingJudgeEnabled   bool
@@ -292,6 +300,7 @@ func New(deps PipelineDeps) *Pipeline {
 		botCmds:               NewBotCommandHandler(deps.LLM, deps.Store),
 		groundingJudge:        NewGroundingJudge(deps.LLM, deps.GroundingJudgeModel, time.Duration(deps.GroundingJudgeTimeoutMs)*time.Millisecond),
 		groundingJudgeEnabled: deps.GroundingJudgeEnabled,
+		delegationDisabled:    deps.DelegationDisabled,
 		workspace:             deps.Workspace,
 		currentRoot:           currentRoot,
 		allowedPaths:          deps.AllowedPaths,

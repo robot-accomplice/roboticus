@@ -226,6 +226,7 @@ func (b *daemonBuilder) phasePipeline() {
 			Enabled:       b.cfg.Context.CheckpointEnabled,
 			IntervalTurns: b.cfg.Context.CheckpointIntervalTurns,
 		},
+		DelegationDisabled:      !b.cfg.Agent.DelegationEnabled,
 		GroundingJudgeEnabled:   b.cfg.Agent.GroundingJudgeEnabled,
 		GroundingJudgeModel:     b.cfg.Agent.GroundingJudgeModel,
 		GroundingJudgeTimeoutMs: b.cfg.Agent.GroundingJudgeTimeoutMs,

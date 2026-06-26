@@ -17,7 +17,12 @@ import (
 // ── Stage 9: Delegated execution ───────────────────────────────────────
 
 func (p *Pipeline) stageDelegation(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
-	if pc.cfg.DelegatedExecution && pc.decomp.Decision == DecompDelegated && len(pc.decomp.Subtasks) > 0 {
+	// agent.delegation_enabled=false must actually STOP dispatch, not just hide the
+	// advertised "delegate-tasks" capability. delegationDisabled is the zero-value-
+	// preserving inversion (unset = enabled, so existing/test callers are unchanged);
+	// the daemon sets it from !cfg.Agent.DelegationEnabled. A real "pause subagent
+	// delegation" lever, gating the dispatch the preset's DelegatedExecution allows.
+	if pc.cfg.DelegatedExecution && !p.delegationDisabled && pc.decomp.Decision == DecompDelegated && len(pc.decomp.Subtasks) > 0 {
 		pc.tr.BeginSpan("delegated_execution")
 		delegOutcome := p.executeDelegation(ctx, pc.session, pc.decomp)
 		if delegOutcome != nil {
