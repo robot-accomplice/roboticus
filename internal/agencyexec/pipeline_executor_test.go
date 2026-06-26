@@ -116,7 +116,7 @@ func TestPipelineExecutor_RejectsNonExecutableDisposition(t *testing.T) {
 	}
 }
 
-func TestPipelineExecutor_BlocksCloudRouteWhenAgencyCloudBudgetIsZero(t *testing.T) {
+func TestPipelineExecutor_DegradesToLocalWhenAgencyCloudBudgetIsZero(t *testing.T) {
 	runner := &fakePipelineRunner{}
 	executor := PipelineExecutor{
 		Runner:          runner,
@@ -136,10 +136,16 @@ func TestPipelineExecutor_BlocksCloudRouteWhenAgencyCloudBudgetIsZero(t *testing
 		Reason:       "read-only action is allowed",
 		EvidenceRefs: []string{"task:stale"},
 	})
-	if err == nil || !strings.Contains(err.Error(), "cloud token budget is zero") {
-		t.Fatalf("err = %v, want cloud budget blocker", err)
+	// Educate, don't forbid: a zero cloud budget DEGRADES the autonomous turn to the
+	// free local route instead of hard-blocking it. The turn still runs (no error,
+	// pipeline invoked), routed local (PreferLocalModel forced true) so no cloud burn.
+	if err != nil {
+		t.Fatalf("zero cloud budget must degrade to local, not error: %v", err)
 	}
-	if runner.input.Content != "" {
-		t.Fatalf("pipeline was invoked despite zero cloud budget: %#v", runner.input)
+	if runner.input.Content == "" {
+		t.Fatal("pipeline should have been invoked (degraded to local), but was not")
+	}
+	if !runner.input.PreferLocalModel {
+		t.Fatal("zero cloud budget must force PreferLocalModel (degrade to the free local route)")
 	}
 }

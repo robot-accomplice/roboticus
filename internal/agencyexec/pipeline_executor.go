@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/rs/zerolog/log"
+
 	"roboticus/internal/agency"
 	"roboticus/internal/core"
 	"roboticus/internal/pipeline"
@@ -30,8 +32,15 @@ func (e PipelineExecutor) Execute(ctx context.Context, candidate agency.Candidat
 	if decision.Disposition != agency.DispositionExecuteAllowed {
 		return nil, fmt.Errorf("agency candidate disposition %q is not executable", decision.Disposition)
 	}
+	// Autonomous-spend cost guard (educate, don't forbid): when this autonomous turn
+	// would route cloud but the cloud token budget is exhausted (or zero), DEGRADE it
+	// to the free local route instead of hard-blocking it. No cloud burn, no forbid —
+	// the turn still runs, just locally. Raise agency.cloud_token_daily_limit to allow
+	// agency cloud spend.
+	preferLocal := e.AgencyConfig.PreferLocalModel
 	if e.CloudModelRoute && e.AgencyConfig.CloudTokenDailyLimit <= 0 {
-		return nil, errors.New("agency cloud token budget is zero; cloud-model autonomous execution is blocked")
+		log.Info().Msg("agency: cloud token budget is zero — running this autonomous turn on the free local route instead of paid cloud (raise agency.cloud_token_daily_limit to allow agency cloud)")
+		preferLocal = true
 	}
 	content := agencyPipelinePrompt(candidate, decision)
 	cfg := pipeline.PresetCron()
@@ -53,7 +62,7 @@ func (e PipelineExecutor) Execute(ctx context.Context, candidate agency.Candidat
 		// Route this agency turn to a local model (free) when configured, with
 		// cloud fallback — the autonomous cost control. Honored only because this
 		// turn is Autonomous; it cannot affect interactive turns.
-		PreferLocalModel: e.AgencyConfig.PreferLocalModel,
+		PreferLocalModel: preferLocal,
 	})
 }
 
