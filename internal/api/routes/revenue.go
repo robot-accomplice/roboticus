@@ -7,6 +7,7 @@ import (
 	"strconv"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/db"
 	"roboticus/internal/walletstate"
@@ -46,6 +47,10 @@ func ListRevenueOpportunities(store *db.Store) http.HandlerFunc {
 		filter := db.RevenueOpportunityFilter{Status: status, Limit: limit}
 		rows, err := repo.ListOpportunities(r.Context(), filter)
 		if err != nil {
+			// Log the REAL error (Rule-14): the generic client message hid a NULL-scan
+			// defect (#14) for the life of the bug. The cause belongs in the trail.
+			log.Error().Err(err).Str("status_filter", status).Int("limit", limit).
+				Msg("revenue: list opportunities query failed")
 			writeError(w, http.StatusInternalServerError, "failed to query revenue opportunities")
 			return
 		}

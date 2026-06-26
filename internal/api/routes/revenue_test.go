@@ -86,23 +86,27 @@ func TestGetRevenueOpportunity_NotFound(t *testing.T) {
 	}
 }
 
-func TestGetRevenueOpportunity_SchemaError(t *testing.T) {
+// TestGetRevenueOpportunity_UnsettledRowReturnsOK pins the #14 fix at the handler level: an
+// UNSETTLED opportunity (NULL settlement financials — net_profit_usdc / retained_earnings_usdc
+// / settled_amount_usdc) is a VALID row and must be returned 200. This previously asserted 404,
+// encoding the NULL-to-float64 scan bug as expected behavior; the genuine not-found path is
+// covered by TestGetRevenueOpportunity_NotFound.
+func TestGetRevenueOpportunity_UnsettledRowReturnsOK(t *testing.T) {
 	store := testutil.TempStore(t)
-	// Seed a real row using actual schema columns.
-	_, _ = store.ExecContext(bgCtx,
+	if _, err := store.ExecContext(bgCtx,
 		`INSERT INTO revenue_opportunities
 		 (id, source, strategy, payload_json, expected_revenue_usdc, status, confidence_score, created_at)
-		 VALUES ('opp-get1', 'api', 'micro-bounty', '{}', 75.0, 'intake', 0.9, datetime('now'))`)
+		 VALUES ('opp-get1', 'api', 'micro-bounty', '{}', 75.0, 'intake', 0.9, datetime('now'))`); err != nil {
+		t.Fatalf("seed insert failed: %v", err)
+	}
 
 	r := chiRouter("GET", "/api/revenue/opportunities/{id}", GetRevenueOpportunity(store))
 	req := httptest.NewRequest("GET", "/api/revenue/opportunities/opp-get1", nil)
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 
-	// Handler queries columns that don't exist (score, estimated_value_usd, result_json).
-	// QueryRowContext.Scan will fail -> 404.
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want 404 (schema mismatch causes scan failure)", rec.Code)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (an unsettled opportunity with NULL settlement floats is valid, not a scan failure)", rec.Code)
 	}
 }
 
