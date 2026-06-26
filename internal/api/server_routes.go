@@ -306,9 +306,11 @@ func registerMCPBrowserRoutes(r chi.Router, state *AppState, mcpToolSurface *mcp
 	r.Post("/api/mcp/connect", routes.ConnectMCPServer(state.MCP, mcpToolSurface))
 	r.Post("/api/mcp/disconnect/{name}", routes.DisconnectMCPServer(state.MCP, mcpToolSurface))
 
-	// Browser.
+	// Browser. Status is ALWAYS registered (nil-safe) so a disabled runtime reports a
+	// clear "disabled" status instead of a 404 (#15); the mutating routes still require
+	// a real runtime.
+	r.Get("/api/browser/status", routes.BrowserStatus(state.Browser))
 	if state.Browser != nil {
-		r.Get("/api/browser/status", routes.BrowserStatus(state.Browser))
 		r.Post("/api/browser/start", routes.BrowserStart(state.Browser))
 		r.Post("/api/browser/stop", routes.BrowserStop(state.Browser))
 		r.Post("/api/browser/action", routes.BrowserAction(state.Browser))
