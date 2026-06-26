@@ -86,7 +86,12 @@ func EffectiveEmbeddingEngine(cfg *core.Config) EngineKind {
 		}
 		return EngineProvider
 	}
-	if strings.TrimSpace(cfg.Memory.EmbeddingProvider) != "" {
+	// embedding_engine unset: infer from the provider. EngineProvider only when the
+	// configured embedding_provider resolves to a REAL provider embedder; a set-but-
+	// unresolved name (e.g. legacy 'llama-cpp', the prod 2026-06-26 case) maps to the
+	// bundled engine — consistent with SelectEmbeddingProvider — so the bundled sidecar
+	// starts instead of leaving the system stranded on the n-gram floor.
+	if embeddingProviderIsConfigured(cfg, strings.TrimSpace(cfg.Memory.EmbeddingProvider)) {
 		return EngineProvider
 	}
 	return EngineBundled

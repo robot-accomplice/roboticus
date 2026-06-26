@@ -34,25 +34,37 @@ type EmbeddingTier struct {
 // config (preferred so the offline, key-free embedder wins over a cloud one),
 // else any provider with embedding config. Names are scanned in sorted order
 // for determinism. Returns "" when no provider qualifies (n-gram fallback).
+// embeddingProviderIsConfigured reports whether name resolves to a real configured
+// provider embedder: a cfg.Providers entry declaring an embedding model or endpoint.
+// The reserved bundled name and stale/unresolved names (e.g. legacy 'llama-cpp') are
+// NOT configured provider embedders — they route to the bundled embedder, so both the
+// provider selection and the engine resolution treat "names a real provider embedder"
+// identically and an install that names a non-existent embedder activates the packaged
+// sidecar instead of stranding on the n-gram floor.
+func embeddingProviderIsConfigured(cfg *core.Config, name string) bool {
+	if cfg == nil || name == "" || name == BundledEmbedderProviderName {
+		return false
+	}
+	pc, ok := cfg.Providers[name]
+	return ok && (pc.EmbeddingModel != "" || pc.EmbeddingPath != "")
+}
+
 func SelectEmbeddingProvider(cfg *core.Config) string {
 	if cfg == nil {
 		return ""
 	}
 	if name := strings.TrimSpace(cfg.Memory.EmbeddingProvider); name != "" {
-		if name == BundledEmbedderProviderName {
+		if embeddingProviderIsConfigured(cfg, name) {
 			return name
 		}
-		if pc, ok := cfg.Providers[name]; ok && (pc.EmbeddingModel != "" || pc.EmbeddingPath != "") {
-			return name
-		}
-		// The configured embedding_provider names no usable embedder — a stale/legacy
-		// name (e.g. 'llama-cpp' from before the bundled-embedder rename, the prod
-		// 2026-06-26 case) or a typo. Do NOT strand the correction layer on the n-gram
-		// floor: roboticus ships exactly one local llama.cpp embedder, the bundled
-		// sidecar, so an unresolved local-embedder intent maps to it. It provisions on
-		// demand and degrades to n-gram only if it genuinely cannot run (startEmbedder
-		// Sidecar handles that), so this is the no-gated-empty-seam default — the
-		// packaged embedder must not require the exact reserved name to activate.
+		// The configured embedding_provider names no usable embedder — the reserved
+		// bundled name itself, a stale/legacy name (e.g. 'llama-cpp' from before the
+		// bundled-embedder rename, the prod 2026-06-26 case), or a typo. Route to the
+		// packaged bundled embedder rather than stranding the correction layer on the
+		// n-gram floor: roboticus ships exactly one local llama.cpp embedder, the
+		// bundled sidecar; it provisions on demand and degrades to n-gram only if it
+		// genuinely cannot run. No-gated-empty-seam: the packaged embedder must not
+		// require the exact reserved name to activate.
 		return BundledEmbedderProviderName
 	}
 	names := make([]string, 0, len(cfg.Providers))
