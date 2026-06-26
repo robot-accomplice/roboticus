@@ -1584,6 +1584,21 @@
       ]
     },
     {
+      "id": "task-viz-work-product-gate-and-single-source",
+      "title": "F26: task viz must gate on work-product + have a single queryable source of truth",
+      "summary": "Strixfeind triage 2026-06-26. Operator definition of a task: 'must result in/require a work product beyond a chat response'; principle: 'Any value in tracing tasks is destroyed if we treat every text exchange with the agent as a task.' The dashboard Tasks page (/#tasks) VIOLATES this. Two lanes from buildTaskBoardSnapshot -> db.NewTaskBoardRepository.BoardSnapshot, grouped Agent Work | Durable. (1) WORK-PRODUCT GATE not applied uniformly: the Durable lane (/api/workspace/tasks) is correctly work-product-gated via task_board_capture.go (workProductOperationClasses: artifact/authority/scheduling/execution/data-write/delegation; read-only classes excluded), but the Agent Work lane surfaces records WITHOUT that gate, so a read-only diagnostic chat turn (the `command -v rustormy` 'not installed' answer) appeared as a Done task. pipeline_run_stages.go:141 p.tasks.Create runs per-turn for lifecycle bookkeeping (in-memory TaskTracker), which must NOT be surfaced as a user-facing task. (2) NO COHERENT BACKING SOURCE (addendum): the SEEN Agent Work task is in NEITHER documented REST endpoint (/api/workspace/tasks=0, /api/admin/task-events count=0) NOR any persisted table (no %task% table in roboticus.db); a 12h-old task could not survive the 09:12 restart in-memory -> likely a STALE CLIENT CACHE and/or ephemeral in-memory TaskTracker surfaced over WS. The lanes disagree (Agent Work=1, every REST/DB source=0). (3) 31 console errors on the Tasks page load (data-fetch failures) -> UI health defect / phantom-render. FIX: a SINGLE source of truth for the task viz (persisted, queryable, work-product-gated per the operator definition) so what the user sees matches reality and survives restarts; titles coherent or omitted (garbled 'What any using bash to run it' from weak-local-model summarization); fix the Tasks page console errors / stale render. Spans backend (lane data source + gate) + frontend (cache/console-errors).",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "high",
+      "section": "Design",
+      "dateAdded": "2026-06-26T00:00:00.000Z",
+      "evidence": [
+        "internal/pipeline/pipeline_run_stages.go:141 per-turn TaskTracker.Create (in-memory lifecycle bookkeeping, not a user task)",
+        "internal/pipeline/task_board_capture.go workProductOperationClasses (the gate the Agent Work lane skips)",
+        "internal/api/ws_topics_builders.go buildTaskBoardSnapshot -> db TaskBoardRepository.BoardSnapshot lanes; seen task absent from all REST/DB sources (stale cache)"
+      ]
+    },
+    {
       "id": "installer-selinux-binary-context",
       "title": "Installer: relabel the binary's SELinux context so the service can exec it (203/EXEC)",
       "summary": "Strixfeind triage I3 2026-06-25, root-caused live (Fedora 43, SELinux enforcing). `roboticus service install` drops the binary into /usr/local/bin WITHOUT setting its SELinux file context, so it carries unconfined_u:object_r:user_tmp_t:s0 (from the temp/download dir). systemd init_t cannot execve a user_tmp_t file -> the service dies in ~9ms with status=203/EXEC 'Permission denied' (audit: 'SELinux is preventing roboticus from execute access'). DAC perms were fine (-rwxr-xr-x) so it ran by hand in the user domain but NEVER under systemd. This will hit EVERY SELinux-enforcing install (Fedora/RHEL/CentOS). Fix: after placing the binary, run restorecon (or chcon -t bin_t) on it, or install to a path whose default context is bin_t, and add a post-install verification that the service can actually exec the binary (not just that the file is executable - ConditionFileIsExecutable passed here while exec was still denied).",
