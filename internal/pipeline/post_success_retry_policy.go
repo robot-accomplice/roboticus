@@ -86,38 +86,6 @@ func blockedOutcomeForGuardExhaustion(_ ApplyResult, _ *GuardContext) (string, b
 	return "", false
 }
 
-// guardExhaustionOutputContractMessage returns an honest, contract-specific block
-// message when an output_contract exhaustion would otherwise fall to the generic
-// canned line. Operator directive (v1.3.4): NAME what the contract required instead of
-// "we held this back". output_contract is intentionally non-forgivable (its boundaries
-// are absolute), so this is purely the fail-closed message; a systemic reconsideration
-// of that absoluteness / the broader canned substitution is roadmapped for the next
-// point release (guard-cull-and-canned-substitution-systemic).
-func guardExhaustionOutputContractMessage(result ApplyResult) (string, bool) {
-	if !result.RetryRequested {
-		return "", false
-	}
-	isOutputContract := false
-	for _, violation := range result.Violations {
-		if strings.TrimSpace(strings.SplitN(violation, ":", 2)[0]) == "output_contract" {
-			isOutputContract = true
-			break
-		}
-	}
-	if !isOutputContract {
-		return "", false
-	}
-	reason := strings.TrimSpace(result.RetryReason)
-	lower := strings.ToLower(reason)
-	if strings.Contains(lower, "blocked execution impact") || strings.Contains(lower, "blocked-interruption") {
-		return "We couldn't finish this cleanly — the answer needed to say whether the blocked write changed the recommendation, and it didn't. Try again and address the blocked-write impact directly.", true
-	}
-	if reason != "" {
-		return "We couldn't finish this cleanly — the answer didn't meet the requested output shape (" + reason + "). Try again, keeping to exactly what was asked.", true
-	}
-	return "We couldn't finish this cleanly — the answer didn't meet the requested output shape. Try again, keeping to exactly what was asked.", true
-}
-
 // guardExhaustionIsIntrospectionOnlyTaskDeferral reports whether the turn
 // exhausted on the task_deferral guard's introspection-only case: the agent was
 // asked to act or propose on a turn that only had read-only introspection tools
@@ -134,13 +102,6 @@ func guardExhaustionIsIntrospectionOnlyTaskDeferral(result ApplyResult) bool {
 	return strings.Contains(result.RetryReason, "introspection-only turn narrated deferred action")
 }
 
-func guardExhaustionIsInternalToolCallLeak(result ApplyResult) bool {
-	if !guardExhaustionIsInternalProtocolLeak(result) {
-		return false
-	}
-	return containsRawToolCallOutsideCodeBlock(result.Content) || containsRawToolProtocolSentinelOutsideCodeBlock(result.Content)
-}
-
 func guardExhaustionIsInternalProtocolLeak(result ApplyResult) bool {
 	if !result.RetryRequested {
 		return false
@@ -153,48 +114,13 @@ func guardExhaustionIsInternalProtocolLeak(result ApplyResult) bool {
 	return false
 }
 
-func liveWebEvidenceBlockedOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (string, bool) {
-	if !guardExhaustionIsLiveWebEvidenceGap(result, ctx) {
-		return "", false
-	}
-	if currentInfoWebReadValueGroundingRequired(ctx) &&
-		hasSuccessfulWebReadToolResult(ctx) &&
-		len(successfulWebReadEvidenceValueMarkers(ctx.ToolResults)) == 0 {
-		return "We couldn't find the current information you asked for — the sources we reached returned only technical metadata, not the actual content.", true
-	}
-	if failures := failedSourceReadToolSummaries(ctx); failures != "" {
-		return "We couldn't reach the sources needed to answer this: " + failures + ".", true
-	}
-	tools := selectedSourceReadTools(ctx)
-	if tools != "" {
-		return noSuccessfulWebReadToolCallBlocker(ctx, tools), true
-	}
-	return "We couldn't gather the up-to-date information needed to answer this.", true
-}
-
-func noSuccessfulWebReadToolCallBlocker(ctx *GuardContext, tools string) string {
-	if urls := ExpectedSourceURLs(ctx.UserPrompt + "\n" + ctx.OriginalUserPrompt); len(urls) > 0 {
-		return "We couldn't read the source(s) you referenced (" +
-			strings.Join(urls, ", ") + "). To retry, confirm or re-share the link(s)."
-	}
-	if sourceDiscoveryToolSelected(ctx) {
-		return "We couldn't find a usable source to answer this from the search tools available."
-	}
-	return "We couldn't look this up — there's no source link and no web search provider is set up. Add an API-backed web_search provider, or include a source URL, and we'll try again."
-}
-
-func sourceDiscoveryToolSelected(ctx *GuardContext) bool {
-	if ctx == nil {
-		return false
-	}
-	for _, name := range ctx.SelectedToolNames {
-		normalized := strings.ToLower(strings.TrimSpace(name))
-		if normalized == "web_search" || normalized == "search_web" || normalized == "source_search" {
-			return true
-		}
-	}
-	return false
-}
+// The live-web-evidence canned-MESSAGE builders (liveWebEvidenceBlockedOutcomeForGuardExhaustion,
+// noSuccessfulWebReadToolCallBlocker, sourceDiscoveryToolSelected) were removed
+// 2026-06-26 (all-in on shaping): guard exhaustion no longer substitutes a canned
+// message. The web-evidence DETECTION helper (guardExhaustionIsLiveWebEvidenceGap)
+// and the recovery/instruction helpers (failedSourceReadToolSummaries,
+// selectedSourceReadTools) are retained — they feed RCA diagnostics and retry
+// shaping, not a terminal canned substitution.
 
 func failedSourceReadToolSummaries(ctx *GuardContext) string {
 	if ctx == nil {
