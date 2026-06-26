@@ -194,9 +194,17 @@ const sessionExpiryChunkSize = 1000
 // repairExpiredSessions transitions stale 'active' sessions to 'expired' (#1). The Go port never
 // wired a session governor (schedule.SessionGovernorTask and agent.SessionGovernor both exist but
 // neither is registered), so active sessions never expired — 8896 stuck 'active' by 2026-06-26,
-// which is why the count surfaces read ~8894/9920 against a 100-row page cap. Chunked set-based
-// UPDATE: each statement expires at most sessionExpiryChunkSize rows so the writer is released
-// between batches.
+// which is why the count surfaces read ~8894/9920 against a 100-row page cap.
+//
+// Staleness is keyed on REAL last activity, not sessions.updated_at: updated_at is set at
+// creation and only bumped on archive (never per turn/message), so an old-but-actively-used
+// conversation has a frozen updated_at and an updated_at predicate would wrongly expire it,
+// severing a live conversation (release-premortem blocker, 2026-06-26). Instead a session is
+// expired only when it is active, was CREATED before the TTL window (so brand-new sessions are
+// never expired), AND has no turn and no message inside the window — i.e. genuinely dormant. The
+// NOT EXISTS probes ride idx_turns_session / idx_session_messages_session (session_id, created_at),
+// so they are index lookups, not scans. Chunked set-based UPDATE: each statement expires at most
+// sessionExpiryChunkSize rows so the serialized writer is released between batches.
 func (s *Store) repairExpiredSessions(ctx context.Context, now time.Time) (int64, error) {
 	cutoff := now.AddDate(0, 0, -expiredSessionTTLDays).UTC().Format("2006-01-02 15:04:05")
 	var total int64
@@ -204,8 +212,13 @@ func (s *Store) repairExpiredSessions(ctx context.Context, now time.Time) (int64
 		res, err := s.ExecContext(ctx,
 			`UPDATE sessions SET status = 'expired'
 			  WHERE id IN (
-			    SELECT id FROM sessions WHERE status = 'active' AND updated_at < ? LIMIT ?
-			  )`, cutoff, sessionExpiryChunkSize)
+			    SELECT s.id FROM sessions s
+			     WHERE s.status = 'active'
+			       AND s.created_at < ?
+			       AND NOT EXISTS (SELECT 1 FROM turns t WHERE t.session_id = s.id AND t.created_at >= ?)
+			       AND NOT EXISTS (SELECT 1 FROM session_messages m WHERE m.session_id = s.id AND m.created_at >= ?)
+			     LIMIT ?
+			  )`, cutoff, cutoff, cutoff, sessionExpiryChunkSize)
 		if err != nil {
 			return total, err
 		}
