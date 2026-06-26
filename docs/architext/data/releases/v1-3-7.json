@@ -196,7 +196,7 @@
         "id": "status-model-line-config-vs-executing",
         "title": "/status Model line reports the configured + executing model",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "complete",
         "priority": "medium",
         "owner": "maintainer",
         "workstreamId": "tier2-hygiene-and-control",
