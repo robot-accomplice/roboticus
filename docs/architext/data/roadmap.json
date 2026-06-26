@@ -1795,6 +1795,24 @@
         "no pstore/ramoops/kdump on the frozen host",
         "Rule 14 (RCA instrumentation requirement)"
       ]
+    },
+    {
+      "id": "db-access-fairness-writer-budget",
+      "title": "Systemic DB-access fairness: caller-tagged per-subsystem write budget + lock-hold instrumentation + route CLI through daemon",
+      "summary": "OPERATOR DIRECTIVE (2026-06-26, CODE/working-binary, no band-aid): \"DB contention should never happen. Pooled connections AND safeguards that prevent a single sub-process from dominating DB access.\" Framing: the 6dce8693 turn_diagnostic_events age-cap is a SIZE band-aid; it bounds growth but leaves the contention failure-mode (a chatty writer monopolizing the single SQLite WAL writer, stalling startup/inference-path writes — the actual startup-stall mechanism) in place for the next chatty subsystem. AUDIT (2026-06-26): pooling ALREADY exists (read pool MaxOpenConns=4 + serialized writer MaxOpenConns=1, WAL, busy_timeout=30s, store.go); a SINGLE write choke point exists (Store.ExecContext store.go:274 + BeginTx store.go:364). GAPS: (1) no per-subsystem write accounting/budget — the turn_diagnostic_events writer dominated by VOLUME (many fast writes), which slow-single-hold logging would NOT catch, so the safeguard needs CALLER-TAGGED write accounting (a ctx write-caller tag like core.WithLLMCaller) feeding a fair queue / per-subsystem rate budget at the choke point; (2) no lock-hold instrumentation (Rule 14) — add hold-duration + caller attribution at ExecContext+BeginTx so a dominating writer is identifiable from recorded state; (3) bound lock-hold duration / cap long write tx (corruption risk — prod hit corruption Apr 2026); (4) CLI commands (cmd/admin/mechanic, cmd/internal/cmdutil/store) open a SECOND connection to the live state.db (contention with the daemon) — route their writes through the running daemon like mechanic --repair already does. CORRUPTION-SENSITIVE: single-writer write path; do this as a dedicated, carefully-tested pass (not a rushed change). Keep the retention fix (complementary: retention bounds growth, the access layer makes contention non-fatal regardless of growth). This closes the whole writer-contention class behind the startup hang, not just the one symptom.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "high",
+      "section": "Architecture",
+      "dateAdded": "2026-06-26T00:00:00Z",
+      "evidence": [
+        "operator directive 2026-06-26",
+        "startup-stall RCA 2026-06-26 (single-writer contention)",
+        "store.go writeDB MaxOpenConns=1 / readDB MaxOpenConns=4",
+        "Store.ExecContext+BeginTx single choke point",
+        "CLI second-connection opens (cmd/admin/mechanic.go, cmd/internal/cmdutil/store.go)",
+        "prod corruption Apr 2026 (db-contention-discipline)"
+      ]
     }
   ]
 }
