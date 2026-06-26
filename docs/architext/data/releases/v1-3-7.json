@@ -126,7 +126,7 @@
         "id": "model-exerciser-backoff-on-open-breaker",
         "title": "F5/F6: model exerciser backs off on an open breaker; verify half-open recovery",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "complete",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "tier2-hygiene-and-control",
