@@ -290,16 +290,31 @@ func verifyCoverageAndPolicy(ctx VerificationContext, lowerContent string, allow
 
 	if len(ctx.Subgoals) >= 2 && !allowsArtifactBackedCompletion {
 		covered := 0
+		var uncovered []string
 		for _, goal := range ctx.Subgoals {
 			if verificationGoalCovered(goal, lowerContent) {
 				covered++
+			} else {
+				uncovered = append(uncovered, goal)
 			}
 		}
 		if covered < len(ctx.Subgoals) {
+			// Name the uncovered part(s), not just the count: the count alone
+			// ("covered 1/2") is non-actionable on retry — the model can't target
+			// what it can't see. Naming the unaddressed subgoal makes the bounded
+			// verifier retry able to close the gap (continuity_after_blocked_execution
+			// RCA: count-only feedback failed both retry attempts).
+			detail := fmt.Sprintf("the response appears to cover %d/%d requested parts", covered, len(ctx.Subgoals))
+			// Name only genuine user-requested parts; framework continuation
+			// scaffolds are excluded so the retry feedback never leaks them into
+			// the durable/mined transcript (assertNoFrameworkContinuationScaffold).
+			if nameable := nameableUncoveredSubgoals(uncovered); len(nameable) > 0 {
+				detail += "; the unaddressed part(s): " + strings.Join(nameable, "; ")
+			}
 			result.Passed = false
 			result.Issues = append(result.Issues, VerificationIssue{
 				Code:   "subgoal_coverage",
-				Detail: fmt.Sprintf("the response appears to cover %d/%d requested parts", covered, len(ctx.Subgoals)),
+				Detail: detail,
 			})
 		}
 	}

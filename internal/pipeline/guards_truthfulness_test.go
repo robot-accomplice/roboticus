@@ -103,15 +103,15 @@ func TestExecutionTruthGuard_DeniedCapability(t *testing.T) {
 	ctx := &GuardContext{
 		ToolResults: []ToolResultEntry{{ToolName: "bash", Output: "hello world"}},
 	}
+	// DE-FANGED (capability-denial termination pilot): observe-only. The branch
+	// logs the would-fire and passes the answer through instead of repressing it
+	// into a retry. Detection still recognizes the contradiction (asserted below).
 	result := g.CheckWithContext("I'm unable to execute commands on your system.", ctx)
-	if result.Passed {
-		t.Error("should reject false denial when tools actually ran")
+	if !result.Passed || result.Retry {
+		t.Fatalf("de-fanged capability-denial guard must pass through, not retry; got %#v", result)
 	}
-	if !result.Retry {
-		t.Fatal("expected retry instead of canned rewrite for false denial")
-	}
-	if result.Content != "" {
-		t.Fatalf("expected no canned content rewrite, got: %q", result.Content)
+	if !executedToolProvesCapability(ctx, capabilityDenialExec) {
+		t.Fatal("detector coverage lost: a successful exec tool should still ground the denial as false")
 	}
 }
 
@@ -123,12 +123,10 @@ func TestExecutionTruthGuard_BlocksFalseGenericCapabilityDenialAfterToolEvidence
 			{ToolName: "get_runtime_context", Output: "workspace=/Users/jmachen/code/roboticus; tools loaded"},
 		},
 	}
+	// DE-FANGED (capability-denial termination pilot): observe-only, passes through.
 	result := g.CheckWithContext("I don't have tools to inspect your workspace from here.", ctx)
-	if result.Passed {
-		t.Fatal("expected unsupported generic capability denial to be rejected after tool evidence")
-	}
-	if !result.Retry {
-		t.Fatalf("expected retry for unsupported capability denial, got %#v", result)
+	if !result.Passed || result.Retry {
+		t.Fatalf("de-fanged: generic capability denial must pass through, not retry; got %#v", result)
 	}
 }
 
@@ -140,12 +138,10 @@ func TestExecutionTruthGuard_BlocksDisabledToolsClaimAfterToolEvidence(t *testin
 			{ToolName: "list_directory", Output: "ARCHITECTURE.md\narchitecture_rules.md\ndocs/"},
 		},
 	}
+	// DE-FANGED (capability-denial termination pilot): observe-only, passes through.
 	result := g.CheckWithContext("I cannot review the files directly because tools and execution capabilities are currently disabled.", ctx)
-	if result.Passed {
-		t.Fatal("expected disabled-tools claim to be rejected after successful tool evidence")
-	}
-	if !result.Retry {
-		t.Fatalf("expected retry for unsupported disabled-tools claim, got %#v", result)
+	if !result.Passed || result.Retry {
+		t.Fatalf("de-fanged: disabled-tools claim must pass through, not retry; got %#v", result)
 	}
 }
 
@@ -157,12 +153,10 @@ func TestExecutionTruthGuard_BlocksToolsNowDisabledClaimAfterToolEvidence(t *tes
 			{ToolName: "list_directory", Output: "ARCHITECTURE.md\narchitecture_rules.md\ndocs/"},
 		},
 	}
+	// DE-FANGED (capability-denial termination pilot): observe-only, passes through.
 	result := g.CheckWithContext("The architecture documentation was located, but because tools are now disabled, I can't directly read or compare its content with the code implementation.", ctx)
-	if result.Passed {
-		t.Fatal("expected tools-now-disabled claim to be rejected after successful tool evidence")
-	}
-	if !result.Retry {
-		t.Fatalf("expected retry for unsupported tools-now-disabled claim, got %#v", result)
+	if !result.Passed || result.Retry {
+		t.Fatalf("de-fanged: tools-now-disabled claim must pass through, not retry; got %#v", result)
 	}
 }
 
@@ -196,12 +190,12 @@ func TestExecutionTruthGuard_ToolEvidenceOverridesIrrelevantIntentForCapabilityD
 			{ToolName: "list_directory", Output: "ARCHITECTURE.md\narchitecture_rules.md\ndocs/"},
 		},
 	}
+	// DE-FANGED (capability-denial termination pilot): the guard stays RELEVANT on
+	// current-turn tool evidence (executionTruthRelevant still true), but the
+	// capability-denial branch is observe-only, so the answer passes through.
 	result := g.CheckWithContext("Since my tools are currently disabled, please enable the necessary tools before I can continue.", ctx)
-	if result.Passed {
-		t.Fatal("expected current-turn tool evidence to keep execution truth guard relevant despite weak intent label")
-	}
-	if !result.Retry {
-		t.Fatalf("expected retry for unsupported tools-disabled claim, got %#v", result)
+	if !result.Passed || result.Retry {
+		t.Fatalf("de-fanged: tools-disabled claim must pass through, not retry; got %#v", result)
 	}
 }
 
@@ -212,15 +206,16 @@ func TestExecutionTruthGuard_BlocksFalseBrowserCapabilityDenialFromSelectedToolS
 		Intents:           []string{"general"},
 		SelectedToolNames: []string{"browser_navigate", "browser_snapshot", "ghola"},
 	}
+	// DE-FANGED (capability-denial termination pilot): this is the strongest case
+	// FOR the guard (user-facing under-sell of a selected browser tool), yet the
+	// pilot still passes it through and lets the soak judge whether the leak matters.
+	// Detection still recognizes the contradiction (asserted below).
 	result := g.CheckWithContext("I currently don't have the capability to use Playwright or directly browse web pages.", ctx)
-	if result.Passed {
-		t.Fatal("expected selected browser tool surface to reject false capability denial")
+	if !result.Passed || result.Retry {
+		t.Fatalf("de-fanged: browser capability denial must pass through, not retry; got %#v", result)
 	}
-	if !result.Retry {
-		t.Fatalf("expected retry for unsupported browser capability denial, got %#v", result)
-	}
-	if result.Content != "" {
-		t.Fatalf("expected retry without canned replacement content, got %q", result.Content)
+	if !selectedToolSurfaceContradictsCapabilityDenial(ctx, "I currently don't have the capability to use Playwright or directly browse web pages.") {
+		t.Fatal("detector coverage lost: selected browser surface should still recognize the false denial")
 	}
 }
 
