@@ -6,7 +6,7 @@
   "posture": "on-track",
   "summary": "Real-world local-first hardening: everything surfaced running roboticus for real on a Fedora/SELinux server (strixfeind triage). TIER 1 (install-blocking + correctness): the installer trio (SELinux exec context, systemd User/HOME, sane RestartSec) so the install produces a WORKING service; a provider circuit breaker that recovers on health (a stuck breaker = total outage on a cloud-disabled local-only box); F4 embedder<->correction binding (correctness floor); F10 live-swap model identity (models.primary + status/health + Comparison re-key); the schema-registry dual-format columns_json fix (false WRN every boot). TIER 2 (cost/control/hygiene): the guards cull + bounded guard-retries; model-exerciser backoff on an open breaker; agency-runs-local + autonomous-spend cost guard; per-provider disable/keep/re-enable (F12); log-honesty (walletless ERROR->INFO + keyless-fallback warning); Integrations compact rows; /status model line. Tier 3 (download no-cap+cancel, model removal/GC, hardware-profile, GPU offload, controller-sidecar) parked as v1.3.8 candidates, pulled only if Tier 1+2 land fast. Patch cadence: focused + complete.",
   "targetWindow": "Patch ceremony per docs/testing/release-procedure.md; fast-follow to v1.3.6 (operator: get 1.3.7 ready the second v1.3.6 is out).",
-  "lastUpdated": "2026-06-26T14:28:00Z",
+  "lastUpdated": "2026-06-26T14:40:00Z",
   "updateSource": "remediation-session-outage-rca",
   "scope": {
     "required": [
@@ -291,6 +291,25 @@
           "prod :11435 nomic embedder validated 14:27:35",
           "embeddingProviderIsConfigured (embedder_resolve.go)",
           "tests: embedder_engine_test + embedding_tier_test + statusview"
+        ]
+      },
+      {
+        "id": "sibling-telemetry-age-cap-pipeline-traces-model-selection",
+        "title": "Age-cap pipeline_traces + model_selection_events (turn_diagnostic_events sibling follow-up)",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "robot",
+        "workstreamId": "tier2-hygiene-and-control",
+        "dependsOn": [
+          "diagnostic-telemetry-retention-outage-fix"
+        ],
+        "summary": "Follow-up to the 6dce8693 turn_diagnostic_events age-cap (the startup-stall outage fix): pipeline_traces and model_selection_events are the same unbounded per-turn diagnostic class, previously pruned only on session-cascade delete, so they grow with long-lived sessions. repairAgedPipelineTraces (FK-ordered: aged react_traces children deleted BEFORE their pipeline_traces parents, since react_traces.pipeline_trace_id REFERENCES pipeline_traces(id) with foreign_keys=ON) + repairAgedModelSelectionEvents, both reusing the 7-day turnDiagnosticRetentionMinDays floor, wired into RunHygiene after repairAgedTurnDiagnostics. Test TestRunHygiene_AgedPipelineAndModelTraces (prune-old/keep-recent/FK-ordered/floor-clamp) green; full internal/db package green. PROVENANCE: this fix was mis-bundled INTO commit be0834f9 (subject names the workspace-judge storm fix) by a git add -A in the shared roboticus-patch worktree while the chip session (task_02472476) had uncommitted work; a git note on be0834f9 records this so a future bisect over internal/db/hygiene_recurring.go finds the real landing commit. History not rewritten (45 unpushed commits, active parallel committer; interactive rebase unavailable).",
+        "evidence": [
+          "commit be0834f9 (mis-bundled; see git note)",
+          "repairAgedPipelineTraces + repairAgedModelSelectionEvents (internal/db/hygiene_recurring.go)",
+          "TestRunHygiene_AgedPipelineAndModelTraces",
+          "chip task_02472476"
         ]
       }
     ],
