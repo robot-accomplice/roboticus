@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/rs/zerolog/log"
 
@@ -16,6 +17,11 @@ import (
 	"roboticus/internal/plugin"
 	"roboticus/internal/pluginstate"
 )
+
+// vaultScanBootTimeout bounds the synchronous Obsidian vault scan at boot so a
+// misconfigured or inaccessible vault path cannot hang the daemon. Generous enough for a
+// real vault scan; any finite bound saves the boot.
+const vaultScanBootTimeout = 15 * time.Second
 
 func newAgencyService(cfg *core.Config, store *db.Store, embedClient *llm.EmbeddingClient) *agency.Service {
 	candidates := db.NewAgencyCandidateRepository(store)
@@ -31,20 +37,36 @@ func newAgencyService(cfg *core.Config, store *db.Store, embedClient *llm.Embedd
 	// off by default, so even when wired it stays dormant until the operator opts in.
 	if cfg.Obsidian.Enabled && strings.TrimSpace(cfg.Obsidian.VaultPath) != "" {
 		vault := agent.NewObsidianVault(agent.ObsidianConfig{VaultPath: cfg.Obsidian.VaultPath})
-		if err := vault.Scan(); err != nil {
-			log.Warn().Err(err).Str("vault", vault.Root()).Msg("vault provider disabled: vault scan failed")
-		} else {
-			vaultProvider := agency.NewVaultProvider(
-				&obsidianVaultSearch{vault: vault},
-				&proactiveOpenLoops{candidates: candidates},
-			)
-			// Upgrade open-loop↔note matching from lexical to embedding-semantic
-			// relevance when the embedding client is wired (mirrors the skills
-			// relevance gate). A nil client leaves the provider lexical-only.
-			if embedClient != nil {
-				vaultProvider.SetEmbedder(&agencyVaultEmbedder{ec: embedClient})
+		// BOUND the vault scan: it filepath.Walk's the configured path, and a path on a
+		// TCC-gated / iCloud / hung filesystem (e.g. ~/Desktop for a launchd daemon) blocks in
+		// os.OpenFile indefinitely, hanging the ENTIRE daemon boot at the support phase (RCA
+		// 2026-06-26: prod hung opening `/Users/.../Desktop/My Vault`). A misconfigured or
+		// inaccessible vault path must NEVER brick the boot, so the OPTIONAL (off-by-default)
+		// vault provider is skipped if the scan exceeds the timeout. The scan goroutine may stay
+		// blocked on the un-cancelable open syscall (a blocking syscall cannot be context-canceled),
+		// but it no longer holds the boot — a bounded one-per-boot leak only on a broken vault path.
+		scanDone := make(chan error, 1)
+		go func() { scanDone <- vault.Scan() }()
+		select {
+		case err := <-scanDone:
+			if err != nil {
+				log.Warn().Err(err).Str("vault", vault.Root()).Msg("vault provider disabled: vault scan failed")
+			} else {
+				vaultProvider := agency.NewVaultProvider(
+					&obsidianVaultSearch{vault: vault},
+					&proactiveOpenLoops{candidates: candidates},
+				)
+				// Upgrade open-loop↔note matching from lexical to embedding-semantic
+				// relevance when the embedding client is wired (mirrors the skills
+				// relevance gate). A nil client leaves the provider lexical-only.
+				if embedClient != nil {
+					vaultProvider.SetEmbedder(&agencyVaultEmbedder{ec: embedClient})
+				}
+				providers = append(providers, vaultProvider)
 			}
-			providers = append(providers, vaultProvider)
+		case <-time.After(vaultScanBootTimeout):
+			log.Warn().Str("vault", vault.Root()).Dur("timeout", vaultScanBootTimeout).
+				Msg("vault provider disabled: vault scan exceeded the boot timeout (inaccessible path / hung filesystem); the daemon must not hang on it")
 		}
 	}
 	return agency.NewService(cfg.Agency, db.NewAgencyRepository(store), providers...)
