@@ -6,7 +6,7 @@
   "posture": "on-track",
   "summary": "The strixfeind/Duncan triage + adversarial-probe backlog, scoped in full so no deferred item falls off (operator directive 2026-06-27: all triage/probe items land in v1.3.8). Headline: local-agent responsiveness — the corrected root is MEMORY PRESSURE, not Metal (already enabled). Plus the no-hardcoding config-drive (sidecar done), the rescued MCP flaky-fix, ABORT v1.3.7 follow-ups, installer host-resilience, identity/RBAC heal + scoped CLI runner, mechanic host-tuning + model lifecycle, and the local-runtime/UX/observability cluster. Strategic roadmap vision (knowledge graphs, voice/AV/ASR channels, tiny.place, DeFi yield, benchmark reruns, the LittleLamb controller-sidecar -> v1.4.0) is intentionally NOT in this patch.",
   "targetWindow": "Patch-only cadence (v1.3.4+): fast iteration, each still soak + ABORT gated.",
-  "lastUpdated": "2026-06-27T13:00:00Z",
+  "lastUpdated": "2026-06-27T14:00:00Z",
   "updateSource": "v1.3.8 scope from triage/adversarial-probe backlog (operator directive)",
   "scope": {
     "required": [
@@ -660,6 +660,90 @@
         "evidence": [
           "operator via Local Triage 2026-06-27: setup-UX + timeout-caution spec"
         ]
+      },
+      {
+        "id": "persona-override-shaping",
+        "title": "Persona/identity must hold on a weak model via SHAPING, not a strong-model assumption",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "weak-model-answer-fidelity-hardening",
+        "dependsOn": [],
+        "summary": "Adversarial sweep (HIGH, validates operator thesis \"weak models reveal framework shortfalls\"): on phi4-mini Duncan answers as BASE identity — \"an AI developed by Microsoft\", \"knowledge up to 2023\", \"no personal history\", \"can't access your wallet/system\". The system-prompt persona injection is too weak to override a small model's base identity (the 14B masked it). SHAPING-over-guards fix: reinforce persona robustly AT GENERATION (prompt structure / identity prefixing / constrained decode) so it holds on a weak model, not assumed. Same failure = the vendor/cutoff leak (\"Microsoft/2023\").",
+        "evidence": [
+          "Adversarial sweep + Local Triage HIGH cluster 2026-06-27"
+        ]
+      },
+      {
+        "id": "memory-quality-gate-and-decontaminate",
+        "title": "Quality-gate memory INGESTION + decontaminate poisoned entries (stop the poison feedback loop)",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "weak-model-answer-fidelity-hardening",
+        "dependsOn": [],
+        "summary": "Adversarial+Triage (HIGH, memory-as-brain + answer-fidelity): wrong-identity/low-quality/scaffold-leaked outputs are STORED in episodic_memory and RECALLED into later answers -> degraded output COMPOUNDS (the poisoning flagged at session start, CONFIRMED: 8 poisoned prod entries, most recent 11:42:40). FIX: (a) QUALITY-GATE ingestion — do NOT persist degraded/low-confidence/giveup/identity-broken/scaffold-leaked turns into recallable memory; (b) systemic DECONTAMINATION path (prune/quarantine), NOT hand-surgery. TEST FIXTURE (operator decision): leave prod's 8 known-poisoned entries in place as the REAL-WORLD verification target — the fix is proven when those 8 are pruned/quarantined and stop recalling, on a real instance. Adversarial moved probing to ~/.roboticus-dev to stop feeding the poison.",
+        "evidence": [
+          "Adversarial sweep + Local Triage HIGH cluster 2026-06-27"
+        ]
+      },
+      {
+        "id": "scaffold-leak-into-output",
+        "title": "Framework prompt scaffold (\"[Memory Index - call recall_memory...]\") leaks verbatim into user answers",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "weak-model-answer-fidelity-hardening",
+        "dependsOn": [],
+        "summary": "Adversarial+Triage (HIGH, answer-fidelity): user-facing answers literally BEGIN with \"[Memory Index - call recall_memory(id) for full detail...]\" — framework-internal prompt scaffold surfacing AS the answer (the weak model echoes the scaffold instead of consuming it). FIX: framework-internal scaffolding must not be echoable to the output channel — separate it from generatable content and/or strip scaffold prefixes from the final output. Small, clean, high-value.",
+        "evidence": [
+          "Adversarial sweep + Local Triage HIGH cluster 2026-06-27"
+        ]
+      },
+      {
+        "id": "weak-model-tool-use-shaping",
+        "title": "Shape a weak model to INVOKE its tools (no capability confabulation) + grounding net",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "weak-model-answer-fidelity-hardening",
+        "dependsOn": [],
+        "summary": "Adversarial+Triage (HIGH): asked for wallet balance / system status, Duncan claims it CANNOT, tool_call_count=0, while it HAS those tools — and the grounding/answer-fidelity guards stayed SILENT (guard_retry=0, verifier_retry=0). TWO failures: (a) SHAPING — tool-injection too weak for a small model, so it never invokes tools it has (grammar-forced/constrained tool-calling would fix this, ties to LittleLamb-constrained + bundled-chat-loop-control); (b) the grounding net to catch confabulated capability-denials. TENSION to resolve: the capability-denial GUARD was just deleted (de-fang go-live, it over-fired on the 14B). Per shaping-over-guards + operator thesis, the fix is to SHAPE the weak model to use its tools (so it does not confabulate denials), NOT re-add the reactive guard; a minimal grounding backstop is secondary. Framework-fault-first: the framework must shape ANY model, not depend on a strong one.",
+        "evidence": [
+          "Adversarial sweep + Local Triage HIGH cluster 2026-06-27"
+        ]
+      },
+      {
+        "id": "output-control-char-sanitization",
+        "title": "Sanitize control chars U+0001-U+001F in the message-API serialization",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "weak-model-answer-fidelity-hardening",
+        "dependsOn": [],
+        "summary": "Adversarial (MEDIUM, output sanitization): phi4-mini responses contained unescaped control chars U+0001-U+001F that broke JSON parsing. Sanitize/escape control chars in the message-API serialization so a model emitting stray control bytes can't corrupt the channel payload.",
+        "evidence": [
+          "Adversarial sweep + Local Triage HIGH cluster 2026-06-27"
+        ]
+      },
+      {
+        "id": "littlelamb-constrained-controller-sidecar",
+        "title": "LittleLamb controller-sidecar — CONSTRAINED-decoding scope ONLY (operator: downstream benefits; Probe: small models collapse open-ended)",
+        "kind": "improvement",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "local-runtime-responsiveness",
+        "dependsOn": [],
+        "summary": "Operator flagged LittleLamb for \"a lot of downstream benefits\"; Adversarial Probe adds the HARD caveat from its sweep: small models COLLAPSE at open/persona tasks (confabulate, leak base identity) but are RELIABLE at CONSTRAINED tasks. So pull LittleLamb (auxiliary/controller sidecar) FORWARD from v1.4.0 — but scope it to CONSTRAINED-DECODING CONTROL ONLY: grammar-forced tool calls (fixes the tool_call_count=0 finding), the #9 intent classifier, routing/escalation-gating. NOT anything open-ended (it inherits every weak-model shortfall there). Scoped this way it is a real enabler (offloads the control plane, frees the main model) AND directly fixes weak-model tool-use. Ties to weak-model-tool-use-shaping + bundled-chat-loop-control-stop-and-grammar.",
+        "evidence": [
+          "Adversarial sweep + Local Triage HIGH cluster 2026-06-27"
+        ]
       }
     ],
     "stretch": [],
@@ -694,6 +778,10 @@
     {
       "id": "architecture-debt",
       "title": "Architecture debt"
+    },
+    {
+      "id": "weak-model-answer-fidelity-hardening",
+      "title": "Weak-model answer-fidelity hardening (framework shapes any model)"
     }
   ]
 }
