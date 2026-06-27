@@ -417,15 +417,15 @@
         ]
       },
       {
-        "id": "memory-pressure-local-agent-responsiveness",
-        "title": "Local-agent responsiveness: relieve host memory pressure (the corrected F15 root)",
+        "id": "less-memory-sensitive-fallback-model",
+        "title": "Less-memory-sensitive local fallback model (memory pressure is environmental)",
         "kind": "improvement",
         "status": "planned",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "local-runtime-responsiveness",
         "dependsOn": [],
-        "summary": "CORRECTED root (recorded prod state 2026-06-27): the local 14B is ALREADY on Metal; the slow-agent/timeout cause is MEMORY PRESSURE (swap thrash; weights mmap-evicted under a RAM-saturated host) + a heavy 14B. Levers: model footprint / --mlock / smaller interactive model / pressure-adaptive deadline. Gate the fix on a before/after measurement. Supersedes the \"enable Metal\" framing.",
+        "summary": "Operator (2026-06-27): host memory pressure is ENVIRONMENTAL (the user app pile, not a framework defect) and must NOT gate work. The framework deliverable is a LESS memory-sensitive model to fall back on when the host is RAM-constrained: a smaller/lighter local GGUF the agent degrades to (pairs with bundled-local-deadline-graceful-degradation). The 14B already runs on Metal; the problem is its ~9GB mmap footprint thrashing under a saturated host.",
         "evidence": [
           "this cycle (post-v1.3.7) / ABORT v1.3.7 report"
         ]
@@ -487,15 +487,15 @@
         ]
       },
       {
-        "id": "defang-termination-soak-gate",
-        "title": "De-fang capability-denial guard: named termination soak gate + delete-or-keep deadline (ABORT A3)",
+        "id": "delete-defanged-guards-go-live",
+        "title": "All de-fangs go live: DELETE the de-fanged guard(s); standard validation is the proof",
         "kind": "improvement",
         "status": "planned",
-        "priority": "medium",
+        "priority": "high",
         "owner": "maintainer",
         "workstreamId": "behavioral-correctness",
         "dependsOn": [],
-        "summary": "ABORT v1.3.7 follow-up: guards_capability_denial_defang.go ships observe-only/TEMPORARY; needs a named soak gate proving it is safe to delete + a deadline so the bypass cannot live indefinitely.",
+        "summary": "Operator (2026-06-27): all de-fangs go live in v1.3.8 — what proves a guard is safe to delete is turning it OFF and running our EXISTING validation (behavioral soak + ABORT premortem + the probe-initiated lifecycle). No bespoke \"termination soak gate\" design. Delete guards_capability_denial_defang.go and the capability-denial guard entirely (complete the cull), and any other observe-only de-fang; validate via the normal release pipeline.",
         "evidence": [
           "this cycle (post-v1.3.7) / ABORT v1.3.7 report"
         ]
