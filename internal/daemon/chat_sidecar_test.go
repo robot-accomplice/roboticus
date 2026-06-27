@@ -70,7 +70,10 @@ func TestStartChatSidecar_NoopWhenBinaryMissing(t *testing.T) {
 }
 
 func TestChatLlamaServerArgs(t *testing.T) {
-	args := chatLlamaServerArgs("/models/chat.gguf", 11436, 7)
+	// Default tuning (every knob at AUTO) must reproduce the prior hardcoded invocation:
+	// config-driving the args is behavior-preserving when the operator sets nothing.
+	def := chatSidecarTuning{Threads: 7, CtxSize: chatCtxSize, BatchSize: chatBatchSize, UbatchSize: chatUbatchSize, GpuLayers: 0}
+	args := chatLlamaServerArgs("/models/chat.gguf", 11436, def)
 	joined := strings.Join(args, " ")
 	// Generation-appropriate flags + bounds (distinct from the embedder's tiny
 	// caps): a real context window, prompt-ingest batch, the single SERIAL slot
@@ -89,6 +92,11 @@ func TestChatLlamaServerArgs(t *testing.T) {
 			t.Errorf("chat args missing %q; got %q", want, joined)
 		}
 	}
+	// GpuLayers 0 = AUTO: --n-gpu-layers must be OMITTED so llama.cpp applies its own
+	// default (full offload where a GPU backend exists). Emitting -ngl 0 would force CPU.
+	if strings.Contains(joined, "--n-gpu-layers") {
+		t.Errorf("default (AUTO) tuning must omit --n-gpu-layers; got %q", joined)
+	}
 	// Generation must NOT carry the embedding-only flag — that would make the
 	// server refuse chat completions.
 	if strings.Contains(joined, "--embedding") {
@@ -97,5 +105,23 @@ func TestChatLlamaServerArgs(t *testing.T) {
 	// And it must not inherit the embedder's tiny context cap.
 	if strings.Contains(joined, "--ctx-size 2048") {
 		t.Errorf("chat args must use a generation-sized context, not the embedder's; got %q", joined)
+	}
+}
+
+// TestChatLlamaServerArgs_ConfigOverrides pins the no-hardcoding contract: explicit
+// operator knobs flow into the invocation verbatim, and a positive GpuLayers CAPS offload.
+func TestChatLlamaServerArgs_ConfigOverrides(t *testing.T) {
+	tune := chatSidecarTuning{Threads: 3, CtxSize: 8192, BatchSize: 256, UbatchSize: 128, GpuLayers: 20}
+	joined := strings.Join(chatLlamaServerArgs("/m.gguf", 12000, tune), " ")
+	for _, want := range []string{
+		"--ctx-size " + strconv.Itoa(8192*llm.SidecarChatSlots),
+		"--batch-size 256",
+		"--ubatch-size 128",
+		"--threads 3",
+		"--n-gpu-layers 20",
+	} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("override missing %q; got %q", want, joined)
+		}
 	}
 }

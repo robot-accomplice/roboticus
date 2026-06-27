@@ -52,14 +52,14 @@ func (d *Daemon) startChatSidecar(ctx context.Context) {
 	if healed {
 		log.Warn().Str("path", binPath).Msg("chat llama-server was not executable (stripped exec bit from install/upgrade); restored 0755")
 	}
-	d.launchChatSidecar(ctx, binPath, spec, resolveChatThreads(d.cfg))
+	d.launchChatSidecar(ctx, binPath, spec, resolveChatTuning(d.cfg))
 }
 
 // launchChatSidecar runs the chat sidecar under a CANCELABLE child of parentCtx, tracking
 // its cancel + a done channel so RestartChatSidecar can stop-and-wait before relaunching
 // (the new process must not race the loopback port the old one held). The goroutine joins
 // the daemon WaitGroup so shutdown reaps it.
-func (d *Daemon) launchChatSidecar(parentCtx context.Context, binPath string, spec llm.GGUFSpec, threads int) {
+func (d *Daemon) launchChatSidecar(parentCtx context.Context, binPath string, spec llm.GGUFSpec, tuning chatSidecarTuning) {
 	sidecarCtx, cancel := context.WithCancel(parentCtx)
 	done := make(chan struct{})
 	d.chatSidecarMu.Lock()
@@ -70,7 +70,7 @@ func (d *Daemon) launchChatSidecar(parentCtx context.Context, binPath string, sp
 	go func() {
 		defer d.wg.Done()
 		defer close(done)
-		d.runChatSidecar(sidecarCtx, binPath, spec, threads)
+		d.runChatSidecar(sidecarCtx, binPath, spec, tuning)
 	}()
 }
 
@@ -120,7 +120,7 @@ func (d *Daemon) RestartChatSidecar(ctx context.Context) error {
 	if healed {
 		log.Warn().Str("path", binPath).Msg("chat llama-server was not executable (stripped exec bit from install/upgrade); restored 0755")
 	}
-	d.launchChatSidecar(d.runtimeCtx, binPath, spec, resolveChatThreads(&cfg))
+	d.launchChatSidecar(d.runtimeCtx, binPath, spec, resolveChatTuning(&cfg))
 	log.Info().Str("model", spec.File).Msg("bundled chat host restarted at runtime; local chat route live without a daemon restart")
 	return nil
 }
@@ -130,7 +130,7 @@ func (d *Daemon) RestartChatSidecar(ctx context.Context) error {
 // first healthy it runs a one-shot generation probe; the route is already
 // registered, so a failed probe just logs (the breaker handles the unhealthy
 // window). Blocks until ctx is cancelled.
-func (d *Daemon) runChatSidecar(ctx context.Context, binPath string, spec llm.GGUFSpec, threads int) {
+func (d *Daemon) runChatSidecar(ctx context.Context, binPath string, spec llm.GGUFSpec, tuning chatSidecarTuning) {
 	ggufPath := llm.BundledGGUFPath(d.cfg, spec)
 	if err := llm.ProvisionGGUF(ctx, spec, ggufPath, provisionHTTPClient(), func(msg string) {
 		log.Info().Str("chat_host", "provision").Msg(msg)
@@ -140,12 +140,12 @@ func (d *Daemon) runChatSidecar(ctx context.Context, binPath string, spec llm.GG
 	}
 
 	port := llm.SidecarPortFromEnv(llm.EnvChatSidecarPort, llm.DefaultChatSidecarPort)
-	log.Info().Int("threads", threads).Int("port", port).
-		Msg("bundled chat host: resolved CPU generation threads (host-scaled to physical cores; override via models.local_chat_host.threads)")
+	log.Info().Int("threads", tuning.Threads).Int("ctx_size", tuning.CtxSize).Int("gpu_layers", tuning.GpuLayers).Int("port", port).
+		Msg("bundled chat host: resolved llama-server tuning (host-scaled; override via models.local_chat_host.{threads,ctx_size,batch_size,ubatch_size,gpu_layers})")
 	sup := proc.NewSupervisor(
 		proc.Options{
 			Command:     binPath,
-			Args:        chatLlamaServerArgs(ggufPath, port, threads),
+			Args:        chatLlamaServerArgs(ggufPath, port, tuning),
 			Env:         sidecarLibraryEnv(binPath), // reused: DYLD/LD_LIBRARY_PATH for the bundled libs
 			StderrLimit: proc.DefaultStderrLimit,
 			Sandbox:     d.cfg.SandboxApplier(),
@@ -238,18 +238,57 @@ const (
 // with no multi-slot KV-cache multiplication. threads is the resolved CPU generation
 // thread count (see resolveChatThreads): host-scaled, not a fixed value that
 // throttled a large model on a many-core host.
-func chatLlamaServerArgs(ggufPath string, port int, threads int) []string {
+// chatSidecarTuning is the resolved, config-overridable llama-server invocation
+// tuning for the chat sidecar. Every value is config-driven (models.local_chat_host.*)
+// with a 0=AUTO fallback to the built-in default, so nothing is hardcoded at the call
+// site. Resolved once per (re)launch by resolveChatTuning.
+type chatSidecarTuning struct {
+	Threads    int
+	CtxSize    int
+	BatchSize  int
+	UbatchSize int
+	GpuLayers  int
+}
+
+// resolveChatTuning maps config (with its 0=AUTO knobs) to the concrete llama-server
+// tuning, applying the built-in defaults wherever the operator left a knob unset.
+func resolveChatTuning(cfg *core.Config) chatSidecarTuning {
+	lh := cfg.Models.LocalChatHost
+	return chatSidecarTuning{
+		Threads:    resolveChatThreads(cfg),
+		CtxSize:    knobOrDefault(lh.CtxSize, chatCtxSize),
+		BatchSize:  knobOrDefault(lh.BatchSize, chatBatchSize),
+		UbatchSize: knobOrDefault(lh.UbatchSize, chatUbatchSize),
+		GpuLayers:  lh.GpuLayers, // 0 = AUTO: omit the flag (llama.cpp defaults to full offload where a GPU backend exists)
+	}
+}
+
+// knobOrDefault returns the operator's explicit value when set (>0), else the default.
+func knobOrDefault(knob, def int) int {
+	if knob > 0 {
+		return knob
+	}
+	return def
+}
+
+func chatLlamaServerArgs(ggufPath string, port int, t chatSidecarTuning) []string {
 	slots := llm.SidecarChatSlots
-	return []string{
+	args := []string{
 		"--model", ggufPath,
-		"--ctx-size", strconv.Itoa(chatCtxSize * slots),
-		"--batch-size", strconv.Itoa(chatBatchSize),
-		"--ubatch-size", strconv.Itoa(chatUbatchSize),
+		"--ctx-size", strconv.Itoa(t.CtxSize * slots),
+		"--batch-size", strconv.Itoa(t.BatchSize),
+		"--ubatch-size", strconv.Itoa(t.UbatchSize),
 		"--parallel", strconv.Itoa(slots),
-		"--threads", strconv.Itoa(threads),
+		"--threads", strconv.Itoa(t.Threads),
 		"--host", llm.SidecarHost,
 		"--port", strconv.Itoa(port),
 	}
+	// GpuLayers 0 = AUTO: omit --n-gpu-layers so llama.cpp applies its own default
+	// (full offload where Metal/CUDA/ROCm/Vulkan is present). A positive value CAPS it.
+	if t.GpuLayers > 0 {
+		args = append(args, "--n-gpu-layers", strconv.Itoa(t.GpuLayers))
+	}
+	return args
 }
 
 // probeChatHealth is the supervisor health probe: a bounded GET of llama-server's

@@ -119,3 +119,24 @@ func TestResolveEmbedderThreads(t *testing.T) {
 		t.Errorf("resolveEmbedderThreads()=%d must be in [%d, %d]", got, minSidecarThreads, usableCPUs())
 	}
 }
+
+// TestResolveChatTuning pins the no-hardcoding contract for the chat sidecar
+// invocation: an empty config falls back to the built-in defaults (behavior-
+// preserving), and explicit operator knobs are honored verbatim.
+func TestResolveChatTuning(t *testing.T) {
+	// AUTO (empty config) -> built-in defaults; GpuLayers stays 0 so the flag is omitted.
+	def := resolveChatTuning(&core.Config{})
+	if def.CtxSize != chatCtxSize || def.BatchSize != chatBatchSize || def.UbatchSize != chatUbatchSize {
+		t.Errorf("AUTO tuning must fall back to built-in defaults; got %+v", def)
+	}
+	if def.GpuLayers != 0 {
+		t.Errorf("AUTO GpuLayers must be 0 (omit --n-gpu-layers); got %d", def.GpuLayers)
+	}
+	// Explicit knobs are honored verbatim.
+	cfg := &core.Config{}
+	cfg.Models.LocalChatHost = core.LocalChatHostConfig{CtxSize: 4096, BatchSize: 128, UbatchSize: 64, GpuLayers: 15}
+	got := resolveChatTuning(cfg)
+	if got.CtxSize != 4096 || got.BatchSize != 128 || got.UbatchSize != 64 || got.GpuLayers != 15 {
+		t.Errorf("explicit knobs must be honored; got %+v", got)
+	}
+}

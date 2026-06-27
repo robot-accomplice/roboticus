@@ -46,6 +46,22 @@ type LocalChatHostConfig struct {
 	// and warns if N exceeds physical cores (SMT siblings buy ~nothing for CPU
 	// inference). A fixed default throttled a large model on a many-core host.
 	Threads int `json:"threads,omitempty" toml:"threads" mapstructure:"threads"`
+	// CtxSize overrides the llama.cpp --ctx-size (context window) for the chat
+	// sidecar. 0 or unset = AUTO (the built-in default sized to a real agent prompt).
+	// A lower N shrinks the per-turn KV-cache footprint (a memory-pressure lever on a
+	// RAM-tight host); too low rejects real turns with HTTP 400 "exceeds context size".
+	CtxSize int `json:"ctx_size,omitempty" toml:"ctx_size" mapstructure:"ctx_size"`
+	// BatchSize overrides the llama.cpp --batch-size (logical prompt-ingest batch).
+	// 0 or unset = AUTO (the built-in default).
+	BatchSize int `json:"batch_size,omitempty" toml:"batch_size" mapstructure:"batch_size"`
+	// UbatchSize overrides the llama.cpp --ubatch-size (physical micro-batch).
+	// 0 or unset = AUTO (the built-in default).
+	UbatchSize int `json:"ubatch_size,omitempty" toml:"ubatch_size" mapstructure:"ubatch_size"`
+	// GpuLayers overrides the llama.cpp --n-gpu-layers (layers offloaded to the GPU).
+	// 0 or unset = AUTO: no flag is passed, so llama.cpp uses its own default (full
+	// offload where a GPU backend — Metal/CUDA/ROCm/Vulkan — is present). Set N to CAP
+	// offload (e.g. when full offload over-commits a shared GPU).
+	GpuLayers int `json:"gpu_layers,omitempty" toml:"gpu_layers" mapstructure:"gpu_layers"`
 }
 
 // GGUFSpecConfig is the config-surface form of a SHA-pinned GGUF model file. It
