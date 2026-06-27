@@ -1183,11 +1183,14 @@
         "priority": "high",
         "tier": "T2",
         "validation": "recorded-state",
-        "order": 30,
+        "order": 10,
         "owner": "maintainer",
         "workstreamId": "weak-model-answer-fidelity-hardening",
         "dependsOn": [],
-        "summary": "Triage diagnosis (2026-06-27, install dda89195): phi4-mini turns are slow/timeout NOT from memory (32GB, 70% free) but from PROMPT FOOTPRINT x ReAct depth: tools_in_request 15-16 means the full tool catalog is in EVERY prompt and the ReAct loop re-processes it per turn (a 1-token reply took 43s = prefill-dominated; heavy prompts over 120s timeout). ubatch 256 to 2048 helped only marginally. FIX (helps phi4-mini AND any model, recorded-state measurable): lazy-load/shrink the per-call tool catalog to the turn's selected surface, reduce ReAct re-processing of the static catalog, keep ubatch=2048. Ties to hardware-profile-fit + the F15 timeout class; the 3 real-prompt timeouts in the model-rotation were this cost."
+        "summary": "Triage diagnosis (2026-06-27, install dda89195): phi4-mini turns are slow/timeout NOT from memory (32GB, 70% free) but from PROMPT FOOTPRINT x ReAct depth: tools_in_request 15-16 means the full tool catalog is in EVERY prompt and the ReAct loop re-processes it per turn (a 1-token reply took 43s = prefill-dominated; heavy prompts over 120s timeout). ubatch 256 to 2048 helped only marginally. FIX (helps phi4-mini AND any model, recorded-state measurable): lazy-load/shrink the per-call tool catalog to the turn's selected surface, reduce ReAct re-processing of the static catalog, keep ubatch=2048. Ties to hardware-profile-fit + the F15 timeout class; the 3 real-prompt timeouts in the model-rotation were this cost.",
+        "evidence": [
+          "ESCALATED to order-10 throughput-multiplier 2026-06-27: Adversarial post-defang A/B on dda89195 was 5 of 6 TIMEOUT - phi4-mini slow heavy-prompt turns now BLOCK validation throughput, not just UX. Trimming the per-call tool catalog speeds turns -> unblocks reliable A/B AND user latency AND every heavy operator prompt. Highest-leverage deterministic item; drive right after LittleLamb clears internal/agent."
+        ]
       },
       {
         "id": "capable-primary-model-benchmark",
