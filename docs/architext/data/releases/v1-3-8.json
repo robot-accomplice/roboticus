@@ -335,7 +335,7 @@
         "id": "scaffold-leak-into-output",
         "title": "Framework prompt scaffold (\"[Memory Index - call recall_memory...]\") leaks verbatim into user answers",
         "kind": "bug-fix",
-        "status": "complete",
+        "status": "in-progress",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "weak-model-answer-fidelity-hardening",
@@ -344,7 +344,8 @@
         "evidence": [
           "Adversarial sweep + Local Triage HIGH cluster 2026-06-27",
           "Triage 2026-06-27: RED baseline = 16 rows in dev session_messages match the scaffold-leak pattern (recorded-state GREEN = 0 in new rows after fix).",
-          "LANDED: sanitizeFrameworkMemoryScaffold at the finalizeStandardResponse seam - scaffold prefix peeled (answer preserved), raw-record dump routed to the existing non-answer recovery. RECORDED-STATE replay of all 11 real dev RED rows: 9 dumps->recovery, 2 answers preserved zero-scaffold. Over-strip guard load-bearing (inert unless [Memory Index prefix; machine-signature keyed). Owning-package gate green. Triage re-queries dev session_messages for 0 new matching rows on the supervised install."
+          "LANDED: sanitizeFrameworkMemoryScaffold at the finalizeStandardResponse seam - scaffold prefix peeled (answer preserved), raw-record dump routed to the existing non-answer recovery. RECORDED-STATE replay of all 11 real dev RED rows: 9 dumps->recovery, 2 answers preserved zero-scaffold. Over-strip guard load-bearing (inert unless [Memory Index prefix; machine-signature keyed). Owning-package gate green. Triage re-queries dev session_messages for 0 new matching rows on the supervised install.",
+          "TOTOF-ECHO VARIANT (recorded bytes, dev state.db, 2026-06-27): beyond the [Memory Index] block, the weak model ALSO echoes the whole TOTOF continuation artifact (internal/session/reflection_artifact.go TOTOF.Render: sections TASK / AUTHORITATIVE OBSERVED RESULTS / KEY TOOL OUTCOMES / OPEN ISSUES / FINALIZATION INSTRUCTION) AS its answer instead of synthesizing from it. Confirmed rows: 'FINALIZATION INSTRUCTION\\nThe observed results have been interpreted and are sufficient to answer...'; 'TASK\\nList the files...\\nAUTHORITATIVE OBSERVED RESULTS\\n- FIRMWARE.toml...'. SYSTEMIC FIX (answer-fidelity, NOT a guard): a sibling to sanitizeFrameworkMemoryScaffold keyed on the TOTOF section headers EXPORTED from reflection_artifact.go (DRY, no duplicated literals) - strip a leading TOTOF-echo block to recover a trailing synthesized answer (DEFECT-1), or route to the empty-final-response recovery when the whole answer is just the echo (DEFECT-2). Build RED->GREEN against the recorded rows; load-bearing over-strip guard (a real answer that merely contains the word 'task' must be untouched - match only the exact scaffold header lines at the block head). Wire at the same finalizeStandardResponse seam."
         ],
         "tier": "T3",
         "order": 0,
@@ -1079,7 +1080,8 @@
           "DESIGN PROPOSAL READY (code-architect, 2026-06-27) - pending operator approval. Architecture: a Go-native CONSTRAINED-CALL BACKSTOP (internal/agent/littlelamb pkg), NOT a separate sidecar process - reuses the bundled sidecar. Hook in loop_think.go AFTER applyTextFallbackToolCalls: fires ONLY when the main model emitted no tool call (native + text-fallback) AND tools are present -> grammar-forces a valid tool call with the tool NAME enum'd from the live surface. PHASE 1 = grammar-forced tool calls (fixes tool_call_count=0, the weak-model-tool-use fix); Phases 2 (intent) + 3 (routing) DEFERRED (existing classifiers are deterministic Go + work; no measured case). PREREQUISITE VERIFIED on the running bundled b9632/phi4-mini sidecar (2026-06-27): OAI /v1/chat/completions response_format:json_schema does NOT constrain (returned free text 'Yes.' - the llama.cpp #11847 bug); the /completion endpoint WORKS - json_schema forced JSON, GBNF grammar 'root ::= yes|no' returned exactly 'yes'. So LittleLamb MUST speak /completion (non-OAI) with grammar/json_schema, resolving the design's open Decision 4 + de-risking viability. 5 open decisions for sign-off: model (rec reuse bundled sidecar), backstop-vs-replace (rec backstop), arg-grammar scope (rec loose name-enum-only for P1), endpoint (/completion grammar - VERIFIED), fail-open-vs-closed (rec fail-open to the existing WeakModelFloorGuard honest blocker). Files: littlelamb pkg + loop_think hook + a /completion client path + EnableConstrainedCaller config knob + daemon wiring. RCA: littlelamb_tool_call_forced event (success metric = WeakModelFloorGuard stops firing).",
           "PHASE 1 LANDED: constrained-call backstop via sidecar /completion + json_schema (name-enum); backstop-only, fail-open (500-sidecar test), off-surface rejected, opt-in (EnableConstrainedCaller default false), nil-default no-behavior-change. RCA littlelamb_tool_call_forced. Owning-package gate green. Phase 2-3 (intent, routing) deferred. ARCHITEXT: new agent->sidecar /completion flow + config seam to fold into the release refresh.",
           "IMPACT QUANTIFIED (direct sidecar A/B vs the running phi4-mini, 2026-06-27, n=8 tool-requiring prompts): NATIVE phi4-mini emitted a tool call 0/8 - it confabulated prose on every one, confirming the tool_call_count=0 collapse the WeakModelFloorGuard catches. LITTLELAMB grammar-forced a VALID + CORRECT tool call 8/8 - http_fetch, list_files, recall_memory, get_wallet_balance, channel_health, get_sessions each matched the intent. So LittleLamb takes phi4-mini tool-invocation from 0 to 100 percent on tool-required prompts: the difference between unable-to-use-tools and reliable tool use. Caveat: direct-sidecar mechanism A/B; the full-pipeline live closure with LittleLamb enabled on dev is the complementary end-to-end measure for the loop.",
-          "FULL-PIPELINE PROOF, live dev daemon 91e19ac9 with LittleLamb enabled, 2026-06-27: LittleLamb FIRED and forced valid tool calls into the canonical tool-call path - serve.out confirms 'littlelamb forced a constrained tool call ... tool=get_memory_stats' when the main model collapsed, and tools then EXECUTED end-to-end - the list-files prompt returned AUTHORITATIVE OBSERVED RESULTS with the real file listing, status=ok, tool_call_count=1. FAIL-OPEN confirmed in the wild: one /completion context-cancel fell through to the honest-failure path as designed. HONEST FRAMING vs the direct A/B: the direct sidecar 0/8 native is a GENERIC-prompt worst case; the REAL pipeline's richer tool-use prompt + text-fallback recover SOME native calls, so LittleLamb's MARGINAL is the residual collapses it backstops - confirmed real and non-zero, not the full 0-to-100. Precise marginal pct needs a larger OFF/ON run, which the loop can now run since LittleLamb is enabled on dev + the footprint fix makes turns fast. SAFE backstop: fires only on collapse, fails open to the existing honest blocker - zero downside. Mechanism robustness + live rescue + fail-open all proven."
+          "FULL-PIPELINE PROOF, live dev daemon 91e19ac9 with LittleLamb enabled, 2026-06-27: LittleLamb FIRED and forced valid tool calls into the canonical tool-call path - serve.out confirms 'littlelamb forced a constrained tool call ... tool=get_memory_stats' when the main model collapsed, and tools then EXECUTED end-to-end - the list-files prompt returned AUTHORITATIVE OBSERVED RESULTS with the real file listing, status=ok, tool_call_count=1. FAIL-OPEN confirmed in the wild: one /completion context-cancel fell through to the honest-failure path as designed. HONEST FRAMING vs the direct A/B: the direct sidecar 0/8 native is a GENERIC-prompt worst case; the REAL pipeline's richer tool-use prompt + text-fallback recover SOME native calls, so LittleLamb's MARGINAL is the residual collapses it backstops - confirmed real and non-zero, not the full 0-to-100. Precise marginal pct needs a larger OFF/ON run, which the loop can now run since LittleLamb is enabled on dev + the footprint fix makes turns fast. SAFE backstop: fires only on collapse, fails open to the existing honest blocker - zero downside. Mechanism robustness + live rescue + fail-open all proven.",
+          "CLOSURE + HONEST CORRECTION (Triage independent confirmation + recorded session_messages bytes, 2026-06-27): LittleLamb's INVOCATION win is independently confirmed - 'list workspace files' RUNS the tool (tools=1/ok, real result) where the SAME prompt was tools=0/TIMEOUT pre-LittleLamb. BUT the recorded bytes show those turns' ANSWERS are TOTOF continuation-artifact ECHOES (TASK / AUTHORITATIVE OBSERVED RESULTS / FINALIZATION INSTRUCTION verbatim), NOT synthesized answers. So my earlier full-pipeline PROVE OVER-CREDITED the list-files 'result': the tool INVOCATION worked, the answer SYNTHESIS did not. NET: LittleLamb fixes invocation (real win); answer-synthesis on those turns is a SEPARATE answer-fidelity defect now tracked in scaffold-leak-into-output (the TOTOF-echo variant). Tool-ROUTING gaps (surface coverage + selection accuracy) tracked as their own items."
         ],
         "tier": "T2",
         "order": 50,
@@ -1237,6 +1239,37 @@
         "evidence": [
           "PHASE A LANDED (7767854f, 2026-06-27): ForceToolCall -> Route, a 3-way constrained ROUTER (FallThrough/ToolCall/DirectAnswer). The grammar name-enum now includes a DIRECT_ANSWER sentinel so the model can DECLINE a tool; on DecisionDirectAnswer the model's unconstrained answer is KEPT and littlelamb_routed_direct_answer is recorded (Rule 14). Fixes the confirmed over-fire: applyLittleLambBackstop fired on ANY empty-tool-call turn with tools present, incl conversational, so it would force-tool a plain 'hello'. TDD RED->GREEN; go test ./internal/agent/... green, gofmt/vet clean. CAVEAT (decision quality, NOT mechanism): the unit test proves the decline is HANDLED; whether phi4-mini actually PICKS DIRECT_ANSWER on a conversational turn (vs a tool) is model decision-quality - the live closure is a rebuilt dev daemon + conversational-and-tool probes counting routed_direct_answer vs tool_call_forced. REMAINING: Phase B per-tool argument schemas; Phase C native-skip + full-context + per-iteration constrained-ReAct loop + the local-route gate for constrained-PRIMARY (skip the native attempt; cloud keeps native)."
         ]
+      },
+      {
+        "id": "per-turn-tool-surface-coverage",
+        "title": "Per-turn tool surface must include the query-relevant tool (get_channel_health missing for an integration-health query)",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "high",
+        "tier": "T2",
+        "validation": "recorded-state",
+        "order": 17,
+        "owner": "maintainer",
+        "workstreamId": "weak-model-tool-use-shaping",
+        "dependsOn": [],
+        "summary": "Recorded bytes (dev, 2026-06-27): 'Check the health of all integrations' -> the model's answer states get_channel_health is NOT available on the selected tool surface for the turn -> degraded/giveup. The relevant tool was never OFFERED, so neither native nor LittleLamb (whose enum is exactly the offered surface) could route to it. DETERMINISTIC upstream gap in the per-turn tool-surface selection: an integration/channel-health query must include the channel-health tool on the surface. Fix the surface selection so health/integration intents carry the channel-health tool; recorded-state verifiable."
+      },
+      {
+        "id": "tool-selection-accuracy",
+        "title": "Tool-selection accuracy: model picks a valid-but-WRONG on-surface tool (grabbed list-open-tasks for an integration-health query)",
+        "kind": "enhancement",
+        "status": "planned",
+        "priority": "medium",
+        "tier": "T3",
+        "validation": "live",
+        "order": 19,
+        "owner": "maintainer",
+        "workstreamId": "weak-model-tool-use-shaping",
+        "dependsOn": [
+          "constrained-control-plane-primary",
+          "capable-primary-model-benchmark"
+        ],
+        "summary": "Recorded bytes (dev, 2026-06-27): an integration-health query routed to list-open-tasks - a valid, on-surface, but SEMANTICALLY WRONG tool. This empirically validates the constrained-control-plane caveat: the grammar guarantees STRUCTURE (on-surface, valid call) but NOT decision quality (which tool). Levers: Phase C full-context constrained routing (the model reasons over full context, not the minimal backstop prompt) + a capable primary (capable-primary-model-benchmark). Partly MODEL-BOUND; not fully closeable by the grammar alone. Distinct from per-turn-tool-surface-coverage (which is the deterministic 'tool not even offered' gap)."
       }
     ],
     "stretch": [],
