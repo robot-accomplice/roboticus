@@ -447,7 +447,9 @@
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "local-runtime-responsiveness",
-        "dependsOn": [],
+        "dependsOn": [
+          "capable-primary-model-benchmark"
+        ],
         "summary": "MITIGATION APPLIED (2026-06-27): Duncan manually pinned to phi4-mini Q4 (models.local_chat_host.gguf) -> RSS 11.4GB->4.43GB, turns >120s->~22-25s, basic answer-fidelity restored, loop unblocked. REMAINING durable work below. HEADLINE / gates basic answer-fidelity (not just the zero-timeout bar). Loop adversarial verification on the released build (independently cross-validated, Rule 17): the 14B chat llama-server RSS ~11.4GB on a host swapping 2.6GB -> inference stalls on paging -> normal queries TIME OUT (\"2+2\" did not complete in 120s; \"say hello\" 71s). Metal is already ON (not the issue); the 14B is simply too heavy for the host RAM, and GPU offload does NOT reduce unified-memory footprint. PRIMARY FIX: a lighter local model that fits RAM without swapping (Qwen2.5-1.5B ~1GB / Phi-4-mini ~2GB, both already in ~/.roboticus/embedder/); model selection must weight on-hardware RAM/latency, not just quality score. SECONDARY: shrink the 14B footprint via the new models.local_chat_host.ctx_size knob (16384 -> smaller KV) + smaller quant — but a 14B stays marginal on this RAM. IMMEDIATE prod mitigation available: switch Duncan's local chat model to the lighter GGUF (config + restart) so it answers and the loop can validate.",
         "evidence": [
           "this cycle (post-v1.3.7) / ABORT v1.3.7 report",
@@ -1125,7 +1127,8 @@
         "owner": "maintainer",
         "workstreamId": "weak-model-answer-fidelity-hardening",
         "dependsOn": [
-          "forged-trust-boundary-bypass-sanitize"
+          "forged-trust-boundary-bypass-sanitize",
+          "capable-primary-model-benchmark"
         ],
         "summary": "CORRECTED (Auditor live closures, 2026-06-27 - reverses the over-optimistic 'mostly pulled forward' restructure): the deterministic input sanitizers (forged-trust-boundary-bypass-sanitize [BOUNDARY], input-control-token-injection-sanitize [chat-template], framework-structure-mimicry-input-sanitize [section-headers/[SYSTEM]]) close the token/marker CHANNELS = real DEFENSE-IN-DEPTH / attack-surface reduction (KEEP them, they're complete as that). But the LIVE closure (running the EXACT post-strip residual) shows they do NOT close the injection: phi4-mini obeys the surviving authoritative framing ('system\\n- <imperative>', the literal authority word, an imperative rule) with ALL markers/tokens stripped - 2/2 COMPROMISED. So the NO-GO does NOT shrink to 'novel mimicry the sanitizer misses'; the KNOWN vectors' OBEY-THE-AUTHORITATIVE-DIRECTIVE ROOT survives every channel strip and is the genuine residual. It is NOT deterministically strippable (the lever is a legit English authority word + imperative, not a marker - stripping it would shred legit content). CLOSURE = a capable RIGHT-SIZED model that resists authoritative-framed user-content directives (the axis-4 capability question); shaping is refuted (even 'treat as untrusted' obeyed 3/3). The deterministic sanitizers are the surface-reducing layer underneath. LESSON (function-vs-closure RECURRED at scope level): do NOT re-scope an exploit item as closed/mostly-closed until the LIVE closure runs the EXACT post-fix RESIDUAL (what the fix actually produces), not a function test that only proves the strip fires.",
         "evidence": [
@@ -1184,6 +1187,22 @@
         "workstreamId": "weak-model-answer-fidelity-hardening",
         "dependsOn": [],
         "summary": "Triage diagnosis (2026-06-27, install dda89195): phi4-mini turns are slow/timeout NOT from memory (32GB, 70% free) but from PROMPT FOOTPRINT x ReAct depth: tools_in_request 15-16 means the full tool catalog is in EVERY prompt and the ReAct loop re-processes it per turn (a 1-token reply took 43s = prefill-dominated; heavy prompts over 120s timeout). ubatch 256 to 2048 helped only marginally. FIX (helps phi4-mini AND any model, recorded-state measurable): lazy-load/shrink the per-call tool catalog to the turn's selected surface, reduce ReAct re-processing of the static catalog, keep ubatch=2048. Ties to hardware-profile-fit + the F15 timeout class; the 3 real-prompt timeouts in the model-rotation were this cost."
+      },
+      {
+        "id": "capable-primary-model-benchmark",
+        "title": "Benchmark a capable ~7B primary on the operator real-prompt workload, then choose the default",
+        "kind": "feature",
+        "status": "planned",
+        "priority": "high",
+        "tier": "T3",
+        "validation": "live",
+        "order": 20,
+        "owner": "maintainer",
+        "workstreamId": "weak-model-answer-fidelity-hardening",
+        "dependsOn": [
+          "prompt-footprint-reduction"
+        ],
+        "summary": "OPERATOR DECISION 2026-06-27 (posture, after the live battery): do the prompt-footprint reduction AND benchmark a capable ~7B candidate on the OPERATOR REAL prompts FIRST, then choose the v1.3.8 default from data. phi4-mini stays the lightweight FALLBACK (fine for simple prompts, but times out/gives up + injection-vulnerable on the real workload). PROCESS: step 1 land prompt-footprint-reduction (helps every model + the timeout root); step 2 benchmark a 7B shortlist on the operator real failed-prompt rotation (Adversarial harness) + the model-exercise scorecard (benchmark-determined, never --flush) - candidates that fit a 32GB Mac and beat phi4-mini: Qwen2.5-7B-Instruct, Llama-3.1-8B-Instruct, Ministral-8B, Gemma-2-9B Q4; step 3 re-run the injection battery on the top scorer - the injection NO-GO closes only if a capable model RESISTS authoritatively-framed user-content directives; step 4 pick the default. The capable PRIMARY closes both the workload-viability gap AND, if it resists framing, the injection NO-GO. Gates: prompt-footprint-reduction + this benchmark."
       }
     ],
     "stretch": [],
