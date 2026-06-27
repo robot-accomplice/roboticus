@@ -584,6 +584,34 @@
         "evidence": [
           "Auditor v1.3.7 gate forward-rec (/tmp/v1.3.7-remediation-cynical-review.md)"
         ]
+      },
+      {
+        "id": "cli-confirm-shared-helper",
+        "title": "Shared cmdutil.Confirm helper — fix the upgrade prompt + the per-call-site prompt drift",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "low",
+        "owner": "maintainer",
+        "workstreamId": "ux-and-observability",
+        "dependsOn": [],
+        "summary": "Local Triage (operator-flagged CLI polish): `roboticus upgrade all` confirm prompt (cmd/updatecmd/update_binary.go:91) prints flush-left with no surrounding blank lines, breaking the 2-space-indent decoration convention. Immediate fix: lead with \"\\n  \" + trailing blank line (match models_benchmark_preflight.go:30). SYSTEMIC (CLI-design-language rule): confirm prompts drift across cmd/* (mechanic.go/models_* indent+blank; update_binary.go:91 + configcmd/setup.go:110 do not) — extract a shared cmdutil.Confirm(question) bool (blank-line + 2-space-indent + [y/N] read) and convert the ad-hoc fmt.Print prompts to it; fixes this instance AND the whole drift class.",
+        "evidence": [
+          "loop cross-session: Local Triage / Auditor (2026-06-27)"
+        ]
+      },
+      {
+        "id": "vault-scan-blocking-open-residual",
+        "title": "Known residual: vault-scan boot timeout leaks a bounded goroutine on a broken path",
+        "kind": "improvement",
+        "status": "planned",
+        "priority": "low",
+        "owner": "maintainer",
+        "workstreamId": "behavioral-correctness",
+        "dependsOn": [],
+        "summary": "Auditor (track, do not block): the v1.3.7 vault-scan boot bound (9e694665) honestly documents that a blocking open() syscall cannot be context-canceled, so a broken/TCC-gated vault path leaves a bounded ONE-PER-BOOT goroutine leaked on the 15s timeout. Acceptable + honestly flagged; track so it is not forgotten if vault scanning expands (e.g. the obsidian-vault-knowledge-graph work) — then a cancelable/async scan would close it.",
+        "evidence": [
+          "loop cross-session: Local Triage / Auditor (2026-06-27)"
+        ]
       }
     ],
     "stretch": [],
