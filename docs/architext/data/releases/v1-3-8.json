@@ -643,6 +643,22 @@
         "evidence": [
           "Local Triage F4 root 2026-06-27: 4002-tok input -> HTTP 500 -> ngram"
         ]
+      },
+      {
+        "id": "setup-right-size-onboarding-ux",
+        "title": "Setup onboarding: jargon-free questions feed the contention-aware right-size (+ timeout caution)",
+        "kind": "improvement",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "ux-and-observability",
+        "dependsOn": [
+          "hardware-profile-fit-and-throughput"
+        ],
+        "summary": "Operator (via Triage): the HUMAN-FACING FRONT of hardware-profile-fit/auto-right-size. roboticus setup must ASK pointed JARGON-FREE questions and feed them + AUTO-DETECTED hardware into the contention-aware right-size. SPLIT: auto-detect what the machine knows (RAM, GPU, headless-vs-desktop); ASK what only the user knows (intent, future resource-sharing, quality/speed). HARD CONSTRAINT: jargon-free — NO quantization/context-window/GPU-layers/tokens-per-second/VRAM; ask about OUTCOMES. Questions: (1) resource-sharing \"will you use this computer for other things (browsing, work apps, calls) while the assistant runs, or is it mostly dedicated to it?\" -> dedicated-vs-shared headroom; (2) use case [quick chats & simple Qs / research, writing & detailed thinking / coding / running tasks on its own] -> capability+size; (3) quality-vs-speed \"smartest-possible-but-slower vs quick-good-enough?\" -> tradeoff pick; (optional) \"just you or several at once?\" -> concurrency. CAUTIONARY ADVISORY (advise-not-parent / educate-not-forbid): when the answers OR detected hardware point to a heavier/slower model, surface a plain-language warning BEFORE pinning (\"Heads up: on this computer the smartest models run slowly and may sometimes time out before finishing; a lighter model answers faster and rarely times out\") — ADVISORY not blocking, jargon-free (\"slow to respond / may time out\", never \"exceeds per_provider_timeout / low tok/s\"), shown inline next to the choice (\"Smartest — slower, may time out on this machine\" vs \"Fast — answers quickly\"). Then pick+pin + EXPLAIN in plain language (\"Picked a fast, lightweight model because you will be using this Mac for other work too\"). Few questions, sensible defaults pre-selected, reversible via a settings page (config-easy-path). Ties: zero-timeout bar (right-size makes timeouts unreachable; this covers a user OVERRIDE toward a too-heavy model), advise-not-parent, config-easy-path.",
+        "evidence": [
+          "operator via Local Triage 2026-06-27: setup-UX + timeout-caution spec"
+        ]
       }
     ],
     "stretch": [],
