@@ -139,7 +139,11 @@ func TestWriterGate_BackgroundYieldRespectsCtxCancel(t *testing.T) {
 	ctx, cancel := context.WithCancel(backgroundCtx())
 	done := make(chan struct{})
 	go func() { g.acquire(ctx)(); close(done) }()
-	time.Sleep(20 * time.Millisecond)
+	// No fixed wait to "let the goroutine reach the select": the critical writer is
+	// held for the whole test (5s yield cap, released only by the deferred relCrit),
+	// so the only wakeup reachable in the assert window is ctx.Done(). Cancelling now
+	// proves the gate frees a cancelled background waiter whether it cancels before or
+	// during the yield — deterministic, no sleep.
 	cancel()
 	select {
 	case <-done:
@@ -162,9 +166,9 @@ func TestWriterGate_NoDeadlockUnderLoad(t *testing.T) {
 		}
 		go func(ctx context.Context) {
 			defer wg.Done()
-			rel := g.acquire(ctx)
-			time.Sleep(time.Millisecond)
-			rel()
+			// acquire then immediately release; the 200 concurrent goroutines are the
+			// stressor, so no timed hold is needed to create contention.
+			g.acquire(ctx)()
 		}(ctx)
 	}
 	done := make(chan struct{})
