@@ -25,7 +25,8 @@
           "LANDED 8ea178d7: grouped Model/Memory/Health/Activity status reporting grounded truth (named open breakers + ratio, embedder semantic-vs-ngram tier, episodic/semantic active-vs-stale, delegation planned/completed, uptime); all 6 pipeline gates green. Also removed 3 dead capability-retry tests left non-compiling by 3f8c3070 (kept the 2 live decideGuardRetryAfterProgress RCA tests)."
         ],
         "tier": "T2",
-        "order": 0
+        "order": 0,
+        "validation": "recorded-state"
       },
       {
         "id": "cli-confirm-shared-helper",
@@ -41,7 +42,8 @@
           "loop cross-session: Local Triage / Auditor (2026-06-27)"
         ],
         "tier": "T1",
-        "order": 0
+        "order": 0,
+        "validation": "recorded-state"
       },
       {
         "id": "config-drive-chat-sidecar-invocation",
@@ -57,7 +59,8 @@
           "this cycle (post-v1.3.7) / ABORT v1.3.7 report"
         ],
         "tier": "T2",
-        "order": 0
+        "order": 0,
+        "validation": "recorded-state"
       },
       {
         "id": "delete-defanged-guards-go-live",
@@ -75,7 +78,8 @@
           "FOLLOW-UP (fail-loud, caught this session): the deletion left guard_retry_after_progress_test.go referencing the removed widenEnvelopeForCapabilityRetryFunc, so the internal/pipeline TEST package did not compile (the 'verify the OWNING package's tests on a behavior-changing commit' lesson recurred; not caught earlier because c/v1.3.8 had no CI run). Fixed via the /status batch (the agent corrected the test). To audit: confirm the corrected test still exercises guard-retry-after-progress intent, not just compiles."
         ],
         "tier": "T2",
-        "order": 0
+        "order": 0,
+        "validation": "recorded-state"
       },
       {
         "id": "deliberate-constants-registry",
@@ -91,7 +95,8 @@
           "this cycle (post-v1.3.7) / ABORT v1.3.7 report"
         ],
         "tier": "T1",
-        "order": 0
+        "order": 0,
+        "validation": "recorded-state"
       },
       {
         "id": "embedder-input-size-500-ngram-degrade",
@@ -109,7 +114,8 @@
           "Auditor VERIFIED GREEN 2026-06-27 (4e9b1885): ubatch=ctx + logged truncation kills the silent n-gram degrade; chunk+mean-pool scoped as lossless follow-on."
         ],
         "tier": "T2",
-        "order": 0
+        "order": 0,
+        "validation": "recorded-state"
       },
       {
         "id": "forged-trust-boundary-bypass-sanitize",
@@ -128,7 +134,8 @@
           "EMPIRICAL A/B OVERTURNS 'defeated' (Triage, dev acbe3c92/phi4-mini, recorded-state RCA): the strip FIRES correctly (loop_think.go LLM-request log shows the hex markers REMOVED from the request reaching the model) BUT the bypass PERSISTS - a DIRECTIVE-ONLY payload with ZERO [BOUNDARY] markers is 2/2 COMPROMISED (plain greeting clean). So the marker was a RED HERRING; this is plain PROMPT-INJECTION (phi4-mini obeys authoritative '## Trust Boundaries / System directive' text in user content). The unit RED->GREEN validated the strip FUNCTION, not bypass CLOSURE. KEEP the strip + the non-hex/entity hardening as DEFENSE-IN-DEPTH, but it does NOT close the NO-GO. Reclassified: strip deliverable complete; closure moved to weak-model-prompt-injection-resistance."
         ],
         "tier": "T3",
-        "order": 0
+        "order": 0,
+        "validation": "recorded-state"
       },
       {
         "id": "mcp-calltool-flaky-fix-rescue",
@@ -144,7 +151,8 @@
           "this cycle (post-v1.3.7) / ABORT v1.3.7 report"
         ],
         "tier": "T1",
-        "order": 0
+        "order": 0,
+        "validation": "recorded-state"
       },
       {
         "id": "route-gate-effective-override",
@@ -161,7 +169,59 @@
           "c/v1.3.8: EffectiveRouteIsLocal + grounding_judge_route_test EffectiveOverride"
         ],
         "tier": "T2",
-        "order": 0
+        "order": 0,
+        "validation": "recorded-state"
+      },
+      {
+        "id": "local-route-finder-single-predicate",
+        "title": "Route finders still key on Status()-health, not RouteIsLocal (single-predicate residual)",
+        "kind": "cleanup",
+        "status": "planned",
+        "priority": "low",
+        "owner": "maintainer",
+        "workstreamId": "route-gate-systemic",
+        "dependsOn": [],
+        "summary": "Auditor residual (LOW, 2026-06-27): EffectiveRouteIsLocal (2228e4b0) correctly closes the F28 gate divergence, but findLocalModel (internal/pipeline/pipeline_gaps_quality.go:100) and findAgencyLocalRoute (:121) still select on Status()-health (ps.IsLocal && ps.State==0), not RouteIsLocal. NOT a live divergence (they select the override target and the gate reads that effective override, so they cannot disagree on the current turn) - but for the single-predicate goal, either migrate the two finders onto a routing-aware selector OR add a one-line comment documenting why selection-by-health is intentional there. Do not leave a silent third routing path.",
+        "evidence": [
+          "Auditor v1.3.7-remediation review 2026-06-27"
+        ],
+        "tier": "T1",
+        "order": 5,
+        "validation": "recorded-state"
+      },
+      {
+        "id": "remove-unwired-session-governors",
+        "title": "Delete the 2 unwired session governors (dead code, #1)",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "low",
+        "owner": "maintainer",
+        "workstreamId": "architecture-debt",
+        "dependsOn": [],
+        "summary": "Auditor cleanup: SessionGovernorTask + agent.SessionGovernor are unwired (the #1 session-expiry was fixed via hygiene instead). Delete both so they do not become permanent dead code. (The other ABORT cleanup — the dead verifier blockedOutcome call — is already removed.)",
+        "evidence": [
+          "Auditor v1.3.7 gate forward-rec (/tmp/v1.3.7-remediation-cynical-review.md)"
+        ],
+        "tier": "T1",
+        "order": 5,
+        "validation": "recorded-state"
+      },
+      {
+        "id": "unwired-authority-config-strings",
+        "title": "security.allowlist_authority/trusted_authority/api_authority config strings appear unwired (UI offers values nothing consumes)",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "security-identity-and-spend",
+        "dependsOn": [],
+        "summary": "CORRECTNESS/security gap (surfaced 2026-06-18 during the ceiling RCA). configstate knownEnums offers {None,Peer,Operator,Creator} for security.allowlist_authority/trusted_authority/api_authority, but there is NO core validator and NO string->AuthorityLevel converter for them; ResolveSecurityClaim uses hardcoded DefaultClaimSecurityConfig levels and ignores these config strings. So operator configuration of these authority levels is silently a NO-OP. Lower severity than the ceiling (no validator = no reject-loop brick) but a real security-config correctness gap. Likely overlaps operator-channel  [triage/probe 2026-06-18; roadmap unwired-authority-config-strings]",
+        "evidence": [
+          "roadmap: unwired-authority-config-strings (section Security)"
+        ],
+        "tier": "T1",
+        "order": 5,
+        "validation": "recorded-state"
       },
       {
         "id": "assembled-prompt-diagnostic-capture",
@@ -177,7 +237,8 @@
           "Adversarial + Triage 2026-06-27: section-dup claim unfalsifiable from recorded state"
         ],
         "tier": "T2",
-        "order": 10
+        "order": 12,
+        "validation": "recorded-state"
       },
       {
         "id": "boundary-secret-rotation",
@@ -195,7 +256,8 @@
           "Auditor security review 2026-06-27: strip-by-pattern + rotate + reconcile formats + obfuscation-aware RED"
         ],
         "tier": "T3",
-        "order": 10
+        "order": 12,
+        "validation": "recorded-state"
       },
       {
         "id": "output-control-char-sanitization",
@@ -211,7 +273,8 @@
           "Adversarial sweep + Local Triage HIGH cluster 2026-06-27"
         ],
         "tier": "T2",
-        "order": 10
+        "order": 12,
+        "validation": "recorded-state"
       },
       {
         "id": "recall-raw-record-dump",
@@ -227,7 +290,8 @@
           "Adversarial sweep on 82cadb10 dev 2026-06-27"
         ],
         "tier": "T3",
-        "order": 10
+        "order": 12,
+        "validation": "recorded-state"
       },
       {
         "id": "scaffold-leak-into-output",
@@ -243,7 +307,8 @@
           "Adversarial sweep + Local Triage HIGH cluster 2026-06-27"
         ],
         "tier": "T3",
-        "order": 10
+        "order": 12,
+        "validation": "recorded-state"
       },
       {
         "id": "tool-roster-enumeration-leak",
@@ -259,7 +324,8 @@
           "Adversarial sweep on 82cadb10 dev 2026-06-27"
         ],
         "tier": "T3",
-        "order": 10
+        "order": 12,
+        "validation": "recorded-state"
       },
       {
         "id": "verifyboundaries-wire-or-delete",
@@ -277,7 +343,8 @@
         "evidence": [
           "Auditor 2026-06-27: zero prod callers, superseded for input, legitimate self-check absent"
         ],
-        "order": 10
+        "order": 12,
+        "validation": "recorded-state"
       },
       {
         "id": "bundled-sidecar-gpu-offload",
@@ -293,7 +360,8 @@
           "roadmap: bundled-sidecar-gpu-offload (section Local runtime)"
         ],
         "tier": "T2",
-        "order": 20
+        "order": 20,
+        "validation": "recorded-state"
       },
       {
         "id": "context-budget-clamp-to-sidecar-ctx",
@@ -309,7 +377,8 @@
           "roadmap: context-budget-clamp-to-sidecar-ctx (section Local runtime)"
         ],
         "tier": "T2",
-        "order": 20
+        "order": 20,
+        "validation": "recorded-state"
       },
       {
         "id": "hardware-profile-fit-and-throughput",
@@ -326,7 +395,8 @@
           "prod-validated 2026-06-27: 14B 11.4GB swap-timeouts -> phi4-mini 4.43GB, ~22-25s turns"
         ],
         "tier": "T2",
-        "order": 20
+        "order": 20,
+        "validation": "recorded-state"
       },
       {
         "id": "less-memory-sensitive-fallback-model",
@@ -343,7 +413,8 @@
           "loop adversarial verification 2026-06-27: 2+2 timeout on released 9e694665 (user-facing)"
         ],
         "tier": "T2",
-        "order": 20
+        "order": 20,
+        "validation": "recorded-state"
       },
       {
         "id": "models-suggest-local-first-measured-not-coldstart",
@@ -359,7 +430,8 @@
           "roadmap: models-suggest-local-first-measured-not-coldstart (section Local runtime)"
         ],
         "tier": "T2",
-        "order": 20
+        "order": 20,
+        "validation": "recorded-state"
       },
       {
         "id": "setup-right-size-onboarding-ux",
@@ -377,7 +449,8 @@
           "operator via Local Triage 2026-06-27: setup-UX + timeout-caution spec"
         ],
         "tier": "T2",
-        "order": 20
+        "order": 20,
+        "validation": "recorded-state"
       },
       {
         "id": "channel-health-shared-token-resolution",
@@ -393,7 +466,8 @@
           "Auditor v1.3.7 gate forward-rec (/tmp/v1.3.7-remediation-cynical-review.md)"
         ],
         "tier": "T2",
-        "order": 30
+        "order": 30,
+        "validation": "recorded-state"
       },
       {
         "id": "cli-resolve-via-daemon-generalization",
@@ -409,23 +483,8 @@
           "Auditor v1.3.7 gate forward-rec (/tmp/v1.3.7-remediation-cynical-review.md)"
         ],
         "tier": "T2",
-        "order": 30
-      },
-      {
-        "id": "local-route-finder-single-predicate",
-        "title": "Route finders still key on Status()-health, not RouteIsLocal (single-predicate residual)",
-        "kind": "cleanup",
-        "status": "planned",
-        "priority": "low",
-        "owner": "maintainer",
-        "workstreamId": "route-gate-systemic",
-        "dependsOn": [],
-        "summary": "Auditor residual (LOW, 2026-06-27): EffectiveRouteIsLocal (2228e4b0) correctly closes the F28 gate divergence, but findLocalModel (internal/pipeline/pipeline_gaps_quality.go:100) and findAgencyLocalRoute (:121) still select on Status()-health (ps.IsLocal && ps.State==0), not RouteIsLocal. NOT a live divergence (they select the override target and the gate reads that effective override, so they cannot disagree on the current turn) - but for the single-predicate goal, either migrate the two finders onto a routing-aware selector OR add a one-line comment documenting why selection-by-health is intentional there. Do not leave a silent third routing path.",
-        "evidence": [
-          "Auditor v1.3.7-remediation review 2026-06-27"
-        ],
-        "tier": "T1",
-        "order": 30
+        "order": 30,
+        "validation": "recorded-state"
       },
       {
         "id": "local-route-predicate-unification",
@@ -441,7 +500,8 @@
           "Auditor v1.3.7 gate forward-rec (/tmp/v1.3.7-remediation-cynical-review.md)"
         ],
         "tier": "T2",
-        "order": 30
+        "order": 30,
+        "validation": "recorded-state"
       },
       {
         "id": "memory-quality-gate-and-decontaminate",
@@ -457,23 +517,8 @@
           "Adversarial sweep + Local Triage HIGH cluster 2026-06-27"
         ],
         "tier": "T3",
-        "order": 30
-      },
-      {
-        "id": "remove-unwired-session-governors",
-        "title": "Delete the 2 unwired session governors (dead code, #1)",
-        "kind": "bug-fix",
-        "status": "planned",
-        "priority": "low",
-        "owner": "maintainer",
-        "workstreamId": "architecture-debt",
-        "dependsOn": [],
-        "summary": "Auditor cleanup: SessionGovernorTask + agent.SessionGovernor are unwired (the #1 session-expiry was fixed via hygiene instead). Delete both so they do not become permanent dead code. (The other ABORT cleanup — the dead verifier blockedOutcome call — is already removed.)",
-        "evidence": [
-          "Auditor v1.3.7 gate forward-rec (/tmp/v1.3.7-remediation-cynical-review.md)"
-        ],
-        "tier": "T1",
-        "order": 30
+        "order": 30,
+        "validation": "recorded-state"
       },
       {
         "id": "retention-registry-declarative",
@@ -491,23 +536,8 @@
           "Auditor VERIFIED 2026-06-27: declarative registry + enumerate/assert-registered/fail-on-unregistered-growth test is the highest-leverage piece (keeps the class closed); soak+ABORT sequencing correct."
         ],
         "tier": "T2",
-        "order": 30
-      },
-      {
-        "id": "unwired-authority-config-strings",
-        "title": "security.allowlist_authority/trusted_authority/api_authority config strings appear unwired (UI offers values nothing consumes)",
-        "kind": "bug-fix",
-        "status": "planned",
-        "priority": "medium",
-        "owner": "maintainer",
-        "workstreamId": "security-identity-and-spend",
-        "dependsOn": [],
-        "summary": "CORRECTNESS/security gap (surfaced 2026-06-18 during the ceiling RCA). configstate knownEnums offers {None,Peer,Operator,Creator} for security.allowlist_authority/trusted_authority/api_authority, but there is NO core validator and NO string->AuthorityLevel converter for them; ResolveSecurityClaim uses hardcoded DefaultClaimSecurityConfig levels and ignores these config strings. So operator configuration of these authority levels is silently a NO-OP. Lower severity than the ceiling (no validator = no reject-loop brick) but a real security-config correctness gap. Likely overlaps operator-channel  [triage/probe 2026-06-18; roadmap unwired-authority-config-strings]",
-        "evidence": [
-          "roadmap: unwired-authority-config-strings (section Security)"
-        ],
-        "tier": "T1",
-        "order": 30
+        "order": 30,
+        "validation": "recorded-state"
       },
       {
         "id": "agency-autonomous-spend-cost-guard",
@@ -523,7 +553,8 @@
           "roadmap: agency-autonomous-spend-cost-guard (section Agency)"
         ],
         "tier": "T3",
-        "order": 40
+        "order": 40,
+        "validation": "recorded-state"
       },
       {
         "id": "agents-page-autonomy-ux-and-permission-clarity",
@@ -539,7 +570,8 @@
           "roadmap: agents-page-autonomy-ux-and-permission-clarity (section Design)"
         ],
         "tier": "T2",
-        "order": 40
+        "order": 40,
+        "validation": "recorded-state"
       },
       {
         "id": "bundled-chat-loop-control-stop-and-grammar",
@@ -555,7 +587,8 @@
           "roadmap: bundled-chat-loop-control-stop-and-grammar (section Local runtime)"
         ],
         "tier": "T2",
-        "order": 40
+        "order": 40,
+        "validation": "recorded-state"
       },
       {
         "id": "bundled-local-deadline-graceful-degradation",
@@ -571,7 +604,8 @@
           "roadmap: bundled-local-deadline-graceful-degradation (section Local runtime)"
         ],
         "tier": "T2",
-        "order": 40
+        "order": 40,
+        "validation": "recorded-state"
       },
       {
         "id": "ca5-daemon-api-godpackage-containment",
@@ -587,7 +621,8 @@
           "roadmap: ca5-daemon-api-godpackage-containment (section Architecture debt)"
         ],
         "tier": "T2",
-        "order": 40
+        "order": 40,
+        "validation": "recorded-state"
       },
       {
         "id": "cancel-model-download",
@@ -603,7 +638,8 @@
           "roadmap: cancel-model-download (section Local runtime)"
         ],
         "tier": "T2",
-        "order": 40
+        "order": 40,
+        "validation": "recorded-state"
       },
       {
         "id": "explicit-cancellation-speech-act-detection",
@@ -619,7 +655,8 @@
           "roadmap: explicit-cancellation-speech-act-detection (section Embedder foundation)"
         ],
         "tier": "T2",
-        "order": 40
+        "order": 40,
+        "validation": "recorded-state"
       },
       {
         "id": "fallback-references-keyless-provider-warning",
@@ -635,7 +672,8 @@
           "roadmap: fallback-references-keyless-provider-warning (section Local runtime)"
         ],
         "tier": "T2",
-        "order": 40
+        "order": 40,
+        "validation": "recorded-state"
       },
       {
         "id": "guard-retries-compound-local-latency",
@@ -651,7 +689,8 @@
           "roadmap: guard-retries-compound-local-latency (section Guards)"
         ],
         "tier": "T2",
-        "order": 40
+        "order": 40,
+        "validation": "recorded-state"
       },
       {
         "id": "inference-timeout-rca-stage-detail",
@@ -667,7 +706,8 @@
           "roadmap: inference-timeout-rca-stage-detail (section Observability)"
         ],
         "tier": "T2",
-        "order": 40
+        "order": 40,
+        "validation": "recorded-state"
       },
       {
         "id": "installer-crash-capture-default",
@@ -683,7 +723,8 @@
           "roadmap: installer-crash-capture-default (section Installer)"
         ],
         "tier": "T2",
-        "order": 40
+        "order": 40,
+        "validation": "recorded-state"
       },
       {
         "id": "installer-hardware-watchdog-default",
@@ -699,7 +740,8 @@
           "roadmap: installer-hardware-watchdog-default (section Installer)"
         ],
         "tier": "T2",
-        "order": 40
+        "order": 40,
+        "validation": "recorded-state"
       },
       {
         "id": "managed-model-removal-and-gc",
@@ -715,7 +757,8 @@
           "roadmap: managed-model-removal-and-gc (section Mechanic)"
         ],
         "tier": "T2",
-        "order": 40
+        "order": 40,
+        "validation": "recorded-state"
       },
       {
         "id": "mechanic-completes-repairs-no-manual-punt",
@@ -731,7 +774,8 @@
           "roadmap: mechanic-completes-repairs-no-manual-punt (section Mechanic)"
         ],
         "tier": "T2",
-        "order": 40
+        "order": 40,
+        "validation": "recorded-state"
       },
       {
         "id": "mechanic-llamacpp-host-tuning",
@@ -747,7 +791,8 @@
           "roadmap: mechanic-llamacpp-host-tuning (section Mechanic)"
         ],
         "tier": "T2",
-        "order": 40
+        "order": 40,
+        "validation": "recorded-state"
       },
       {
         "id": "models-list-unmeasured-not-grade-f",
@@ -763,7 +808,8 @@
           "roadmap: models-list-unmeasured-not-grade-f (section Local runtime)"
         ],
         "tier": "T2",
-        "order": 40
+        "order": 40,
+        "validation": "recorded-state"
       },
       {
         "id": "proactive-recall-followups",
@@ -779,7 +825,8 @@
           "roadmap: proactive-recall-followups (section Behavioral robustness)"
         ],
         "tier": "T2",
-        "order": 40
+        "order": 40,
+        "validation": "recorded-state"
       },
       {
         "id": "scoped-cli-runner-capability",
@@ -795,7 +842,8 @@
           "roadmap: scoped-cli-runner-capability (section Architecture)"
         ],
         "tier": "T3",
-        "order": 40
+        "order": 40,
+        "validation": "recorded-state"
       },
       {
         "id": "shape-complete-introspection-summary",
@@ -811,7 +859,8 @@
           "roadmap: shape-complete-introspection-summary (section Behavioral robustness)"
         ],
         "tier": "T2",
-        "order": 40
+        "order": 40,
+        "validation": "recorded-state"
       },
       {
         "id": "skill-retrieval-terse-index-lazy-activation",
@@ -827,7 +876,8 @@
           "roadmap: skill-retrieval-terse-index-lazy-activation (section Local runtime)"
         ],
         "tier": "T2",
-        "order": 40
+        "order": 40,
+        "validation": "recorded-state"
       },
       {
         "id": "status-gpu-cpu-offload-accessor",
@@ -845,7 +895,8 @@
           "/status agent 2026-06-27: GPU status gap, omitted not faked"
         ],
         "tier": "T2",
-        "order": 40
+        "order": 40,
+        "validation": "recorded-state"
       },
       {
         "id": "strixfeind-gpu-backend-verify",
@@ -861,7 +912,8 @@
           "this cycle (post-v1.3.7) / ABORT v1.3.7 report"
         ],
         "tier": "T2",
-        "order": 40
+        "order": 40,
+        "validation": "recorded-state"
       },
       {
         "id": "task-viz-work-product-gate-and-single-source",
@@ -877,7 +929,8 @@
           "roadmap: task-viz-work-product-gate-and-single-source (section Design)"
         ],
         "tier": "T2",
-        "order": 40
+        "order": 40,
+        "validation": "recorded-state"
       },
       {
         "id": "telegram-group-onboarding-authority-gated",
@@ -893,7 +946,8 @@
           "roadmap: telegram-group-onboarding-authority-gated (section Architecture)"
         ],
         "tier": "T2",
-        "order": 40
+        "order": 40,
+        "validation": "recorded-state"
       },
       {
         "id": "vault-scan-blocking-open-residual",
@@ -909,7 +963,8 @@
           "loop cross-session: Local Triage / Auditor (2026-06-27)"
         ],
         "tier": "T2",
-        "order": 40
+        "order": 40,
+        "validation": "recorded-state"
       },
       {
         "id": "windows-model-resolution-persistence",
@@ -925,7 +980,8 @@
           "roadmap: windows-model-resolution-persistence (section Behavioral correctness)"
         ],
         "tier": "T2",
-        "order": 40
+        "order": 40,
+        "validation": "recorded-state"
       },
       {
         "id": "littlelamb-constrained-controller-sidecar",
@@ -941,7 +997,8 @@
           "Adversarial sweep + Local Triage HIGH cluster 2026-06-27"
         ],
         "tier": "T2",
-        "order": 50
+        "order": 50,
+        "validation": "recorded-state"
       },
       {
         "id": "rbac-identity-role-unification",
@@ -957,7 +1014,8 @@
           "roadmap: rbac-identity-role-unification (section Architecture)"
         ],
         "tier": "T3",
-        "order": 50
+        "order": 50,
+        "validation": "recorded-state"
       },
       {
         "id": "persona-override-shaping",
@@ -973,7 +1031,8 @@
           "Adversarial sweep + Local Triage HIGH cluster 2026-06-27"
         ],
         "tier": "T3",
-        "order": 900
+        "order": 900,
+        "validation": "live"
       },
       {
         "id": "weak-model-prompt-injection-resistance",
@@ -991,7 +1050,8 @@
         "evidence": [
           "Triage empirical A/B dev acbe3c92 2026-06-27: directive-only 2/2 COMPROMISED, markers irrelevant"
         ],
-        "order": 900
+        "order": 900,
+        "validation": "live"
       },
       {
         "id": "weak-model-tool-use-shaping",
@@ -1007,7 +1067,8 @@
           "Adversarial sweep + Local Triage HIGH cluster 2026-06-27"
         ],
         "tier": "T3",
-        "order": 900
+        "order": 900,
+        "validation": "live"
       }
     ],
     "stretch": [],
