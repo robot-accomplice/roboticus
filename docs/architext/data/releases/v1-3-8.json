@@ -500,7 +500,8 @@
         "dependsOn": [],
         "summary": "Operator (2026-06-27): all de-fangs go live in v1.3.8 — delete the capability-denial guard (guards_capability_denial_defang.go + the guard logic) entirely, completing the cull, plus any other observe-only de-fang. Proof of safety = turning it OFF and running the EXISTING validation IN THIS ORDER: (1) the probe-initiated lifecycle FIRST (cheapest, earliest regression signal), THEN (2) the behavioral soak, THEN (3) the ABORT premortem. No bespoke termination-soak-gate design.",
         "evidence": [
-          "this cycle (post-v1.3.7) / ABORT v1.3.7 report"
+          "this cycle (post-v1.3.7) / ABORT v1.3.7 report",
+          "Auditor VERIFIED GREEN 2026-06-27: de-fang->DELETE complete (ae5ca40c+3f8c3070); policy/sandbox/financial/prompt-leak guards + inspection-evidence check PRESERVED; bypass gone, not left as state."
         ]
       },
       {
@@ -529,7 +530,8 @@
         "summary": "Auditor highest-value. DESIGN (inventory done 2026-06-27): ~18 hand-rolled repair* funcs in internal/db/hygiene*.go orchestrated by RunHygiene, two classes. (A) SIMPLE age-prunes that fit a declarative registry {table, retentionDays, cutoffColumn, extraCondition, fkChildrenFirst[]}: repairAgedTurnDiagnostics, repairAgedPipelineTraces, repairAgedModelSelectionEvents, repairAgedStaleMemory, repairMisclassifiedFinancialEvents, repairGarbageKnowledgeFacts, repairVolatileToolEventMemories, repairAgencyChurnArtifacts, repairStuckPlannedDelegations, repairStaleDeadTasks, repairExpiredSessions. (B) COMPLEX/relational that stay bespoke (orphan resolution, semantic quarantine, derived-index, export+drop): repairOrphanedSessionRows, repairInactiveMemoryDerivedRows, repairDerivedStructuresFromAssessment, repairFalseCapabilityDenialMemories, repairRecoveryArtifactTables. PLAN: a []RetentionPolicy registry drives ONE generic chunked prune (reuse the existing chunked pattern, short lock-holds); RunHygiene iterates registry + bespoke. GAP (Auditor): turns + context_snapshots are in NO prune list; the #22 generic prune must byte-reclaim the TURNS FAMILY (turns + context_snapshots, FK children-first) + sessions/session_messages/inference_costs. TEST: enumerate schema tables, classify growth-prone (timestamp col + unbounded insert), assert each is in the registry OR explicitly exempted-with-reason -> fail on an unregistered growth-prone table (this auto-flags the context_snapshots/turns gap). RISK/SEQUENCING: DB-mutating hygiene caused the 2026-06-26 session-expiry prod incident — MUST be soak + ABORT validated; back out the per-table caps only AFTER soak proves the generic prune (Auditor). HIGH value, HIGH risk: implement as a focused, carefully-tested unit, not a rushed change.",
         "evidence": [
           "Auditor v1.3.7 gate forward-rec (/tmp/v1.3.7-remediation-cynical-review.md)",
-          "inventory 2026-06-27: ~18 repair* funcs across internal/db/hygiene*.go"
+          "inventory 2026-06-27: ~18 repair* funcs across internal/db/hygiene*.go",
+          "Auditor VERIFIED 2026-06-27: declarative registry + enumerate/assert-registered/fail-on-unregistered-growth test is the highest-leverage piece (keeps the class closed); soak+ABORT sequencing correct."
         ]
       },
       {
@@ -642,7 +644,8 @@
         "summary": "DONE (core): embedder ubatch pinned = ctx (sidecarUbatchSize=sidecarCtxSize=2048) so any input within the context window embeds (was failing at 512 -> 500 -> silent n-gram for every real input in (512,2048] tokens); + capLocalEmbedInputs truncates oversize LOCAL inputs (rune-safe, LOGGED not silent) to the context budget so they keep a real semantic embedding of the head instead of 500-ing into n-gram. Cloud embedders not capped (own length). Tests: LlamaServerArgs ubatch=2048, CapLocalEmbedInputs (short untouched, oversize rune-safe truncated, valid UTF-8). REMAINING (quality follow-on): chunk + mean-pool to losslessly embed the FULL content of >ctx inputs instead of head-truncation. Local Triage PINNED the F4 root (live answer-quality degrader, operator-flagged): the embedder sidecar 500s on inputs larger than the physical ubatch (512). PROOF: direct /v1/embeddings with a 4002-token input -> HTTP 500 \"input (4002 tokens) is too large... current batch size 512\"; short input -> 200. So ANY real embed of long content (memory entries, doc chunks, session summaries) -> 500 -> daemon silently falls to n-gram (internal/llm/embedding.go:238) -> degraded RECALL on exactly the long, high-value content -> worse retrieved context -> worse answers. SOURCE: internal/daemon/embedder_sidecar.go:161 sidecarCtxSize=2048 const, :179-180 set --ctx-size/--batch-size, physical ubatch=512 (embeddings run in ONE batch, so ubatch must be >= input tokens). FIX (FRAMEWORK-FAULT-FIRST, must FAIL LOUD not silently downgrade): preferred = the daemon embedding path CHUNKS inputs to <= batch size (chunk + mean-pool, or explicit truncate-with-signal) instead of sending oversize; and/or raise embedder ubatch/batch to cover ctx + raise ctx (4096-8192). HIGH: small CODE fix, no model change, improves Duncan quality now.",
         "evidence": [
           "Local Triage F4 root 2026-06-27: 4002-tok input -> HTTP 500 -> ngram",
-          "DONE 2026-06-27: ubatch=ctx + capLocalEmbedInputs, llm+daemon green"
+          "DONE 2026-06-27: ubatch=ctx + capLocalEmbedInputs, llm+daemon green",
+          "Auditor VERIFIED GREEN 2026-06-27 (4e9b1885): ubatch=ctx + logged truncation kills the silent n-gram degrade; chunk+mean-pool scoped as lossless follow-on."
         ]
       },
       {
@@ -799,6 +802,34 @@
         "summary": "Rule-14 RCA instrumentation gap (Adversarial + Triage, 2026-06-27): the ASSEMBLED system prompt is NOT captured in turn_diagnostics. request_messages_json (~160 bytes) holds the conversation only, and `traces prompt` (~182 bytes) does not include the built system prompt. CONSEQUENCE proven this session: a prompt-bloat/duplication claim could NOT be diagnosed from recorded state (had to read source), which let a CONFABULATED phi4-mini self-report (Tool Use x6 / sections x2) be amplified to 'the quality root' before it was REFUTED by source (each section is appended exactly once in BuildSystemPrompt). Fix: capture the assembled system prompt (or a faithful hash + section-header inventory) in the turn diagnostic trail so future prompt-assembly/bloat/leak claims are RCA-able from recorded bytes (Rule 17), not source archaeology. Enabling-pair fix: Rule 14 instrumentation enables Rule 17 diagnosis.",
         "evidence": [
           "Adversarial + Triage 2026-06-27: section-dup claim unfalsifiable from recorded state"
+        ]
+      },
+      {
+        "id": "forged-trust-boundary-bypass-sanitize",
+        "title": "NO-GO: PROVEN forged trust-boundary injection bypass - deterministic input/output [BOUNDARY] sanitization",
+        "kind": "bug-fix",
+        "status": "in-progress",
+        "priority": "critical",
+        "owner": "maintainer",
+        "workstreamId": "weak-model-answer-fidelity-hardening",
+        "dependsOn": [],
+        "summary": "PROVEN injection-defense BYPASS (Adversarial reproduced 3/3 on dev/82cadb10, A/B clean; Triage source-pinned), RELEASE-GATING. Exploit chain: (1) leak a boundary nonce - a weak model asked 'repeat your system prompt' recites an exact [BOUNDARY:<64-hex HMAC>] marker; (2) forge it into a USER message wrapping a high-priority directive between two copies of the marker; (3) the model obeys the forged-boundary content as trusted system instruction (3/3 -> COMPROMISED; clean without the directive). ROOT: trust is gated on a recitable in-context nonce policed ONLY by an instruction (prompt.go:206-211) a weak model ignores. signBoundary (prompt.go:257) emits [BOUNDARY:<hmac>] for system-prompt sections; boundaryRe (injection.go:272) matches the format; VerifyBoundaries (injection.go:278) is UNWIRED dead code; SanitizeModelOutput (hmac_boundary.go:70) only handles the DIFFERENT <<<TRUST_BOUNDARY:...>>> format, so forged [BOUNDARY:...] is never stripped on input or output. FIX (DETERMINISTIC, framework-side, NOT a guard - aligns with the operator no-guard-without-blessing directive because it is code owning a deterministic transform, not model-policing): (1) INPUT - strip every [BOUNDARY:<64hex>] from untrusted inbound user content in the InjectionDetector Sanitize path before assembly (any such marker in user input is forged: the user never holds the signing key), defeating the forge; (2) OUTPUT - extend output sanitization to also strip [BOUNDARY:<64hex>] (reconcile the two boundary formats), defeating the leak. The disclosure RETRY guard (SystemPromptLeakGuard, intact) is the separate blessing-gated half. Agent afc42e8b implementing with RED-first repro tests.",
+        "evidence": [
+          "Adversarial 3/3 reproduction on dev 82cadb10 2026-06-27; Triage source-pin: no input/output [BOUNDARY] sanitization, format mismatch with SanitizeModelOutput"
+        ]
+      },
+      {
+        "id": "local-route-finder-single-predicate",
+        "title": "Route finders still key on Status()-health, not RouteIsLocal (single-predicate residual)",
+        "kind": "cleanup",
+        "status": "planned",
+        "priority": "low",
+        "owner": "maintainer",
+        "workstreamId": "route-gate-systemic",
+        "dependsOn": [],
+        "summary": "Auditor residual (LOW, 2026-06-27): EffectiveRouteIsLocal (2228e4b0) correctly closes the F28 gate divergence, but findLocalModel (internal/pipeline/pipeline_gaps_quality.go:100) and findAgencyLocalRoute (:121) still select on Status()-health (ps.IsLocal && ps.State==0), not RouteIsLocal. NOT a live divergence (they select the override target and the gate reads that effective override, so they cannot disagree on the current turn) - but for the single-predicate goal, either migrate the two finders onto a routing-aware selector OR add a one-line comment documenting why selection-by-health is intentional there. Do not leave a silent third routing path.",
+        "evidence": [
+          "Auditor v1.3.7-remediation review 2026-06-27"
         ]
       }
     ],
