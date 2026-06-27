@@ -181,7 +181,7 @@ func TestOrchestrateSubagentsTool_WithStore(t *testing.T) {
 	// #20: with no executor wired, the plan must reach a TERMINAL state — not sit
 	// 'planned' forever (524 stuck rows on prod) — and the tool must report executed:false
 	// so the agent does the subtasks itself instead of assuming a subagent ran.
-	var executed bool = true
+	executed := true
 	var note string
 	_ = json.Unmarshal([]byte(result.Output), &struct {
 		Executed *bool   `json:"executed"`

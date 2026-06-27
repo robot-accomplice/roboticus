@@ -213,7 +213,8 @@ func (p *Pipeline) handleGuardExhaustion(ctx context.Context, session *Session, 
 	// through to the honest blocked path rather than shipping a degenerate answer
 	// over the withheld one (audit Group C, 2026-06-17).
 	content, kind := deliverGuardExhaustionOutcome(finalGuardResult, guardCtx)
-	if kind == guardExhaustionRecovered {
+	switch kind {
+	case guardExhaustionRecovered:
 		recovered := content
 		result = recovered
 		guardRun.Content = recovered
@@ -233,7 +234,7 @@ func (p *Pipeline) handleGuardExhaustion(ctx context.Context, session *Session, 
 			)
 			p.storeTurnDiagnostics(ctx, dr)
 		}
-	} else if kind == guardExhaustionBlocked {
+	case guardExhaustionBlocked:
 		blocked := content
 		result = blocked
 		guardRun.Content = blocked
@@ -264,7 +265,7 @@ func (p *Pipeline) handleGuardExhaustion(ctx context.Context, session *Session, 
 			)
 			p.storeTurnDiagnostics(ctx, dr)
 		}
-	} else {
+	default:
 		// F25 (operator: no canned messages): no grounded recovery and no specific
 		// honest blocker — DELIVER the model's content rather than withhold it behind
 		// a canned non-answer or a terminal error. result is the model's content here
