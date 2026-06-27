@@ -589,12 +589,12 @@
         "id": "cli-confirm-shared-helper",
         "title": "Shared cmdutil.Confirm helper — fix the upgrade prompt + the per-call-site prompt drift",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "in-progress",
         "priority": "low",
         "owner": "maintainer",
         "workstreamId": "ux-and-observability",
         "dependsOn": [],
-        "summary": "Local Triage (operator-flagged CLI polish): `roboticus upgrade all` confirm prompt (cmd/updatecmd/update_binary.go:91) prints flush-left with no surrounding blank lines, breaking the 2-space-indent decoration convention. Immediate fix: lead with \"\\n  \" + trailing blank line (match models_benchmark_preflight.go:30). SYSTEMIC (CLI-design-language rule): confirm prompts drift across cmd/* (mechanic.go/models_* indent+blank; update_binary.go:91 + configcmd/setup.go:110 do not) — extract a shared cmdutil.Confirm(question) bool (blank-line + 2-space-indent + [y/N] read) and convert the ad-hoc fmt.Print prompts to it; fixes this instance AND the whole drift class.",
+        "summary": "PARTIAL: cmdutil.Confirm(in,out,question,defaultYes) helper created (design-language style: blank line + 2-space indent + [y/N]/[Y/n] + trailing separator) and the operator-flagged upgrade prompt (update_binary.go:91) converted + tested. REMAINING: migrate the other ad-hoc fmt.Print confirm prompts to it (configcmd/setup.go:110 [Y/n], and any others) so the whole drift class is closed.",
         "evidence": [
           "loop cross-session: Local Triage / Auditor (2026-06-27)"
         ]
@@ -611,6 +611,20 @@
         "summary": "Auditor (track, do not block): the v1.3.7 vault-scan boot bound (9e694665) honestly documents that a blocking open() syscall cannot be context-canceled, so a broken/TCC-gated vault path leaves a bounded ONE-PER-BOOT goroutine leaked on the 15s timeout. Acceptable + honestly flagged; track so it is not forgotten if vault scanning expands (e.g. the obsidian-vault-knowledge-graph work) — then a cancelable/async scan would close it.",
         "evidence": [
           "loop cross-session: Local Triage / Auditor (2026-06-27)"
+        ]
+      },
+      {
+        "id": "agent-status-beautify-and-truth",
+        "title": "Agent /status: beautify + tell the truth about Duncan's degradations",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "ux-and-observability",
+        "dependsOn": [],
+        "summary": "Local Triage (operator-flagged, answer-fidelity): pipeline cmdStatus() (bot_commands.go) builds a flat Markdown \"Label: value\" list — only the agent name bold, no sections/glyphs, AND it HIDES real degradations (reads \"online, looks fine\"). (1) Beautify into grouped Markdown sections + status glyphs (it is a CHAT reply, so structured Markdown not terminal decorations; CLI-design rule; a status-render helper, not inline fmt.Fprintf). (2) SURFACE the missing truth (the important half): build version + uptime; WHICH breaker(s) tripped by name (line ~217 prints only a count, gated on tripped>0 so a healthy status omits it — always show provider health); embedder semantic-vs-ngram-fallback (prod silently on ngram, F4); memory STALENESS active/stale split (not just total per tier — working is ~99% stale); GPU-vs-CPU for the chat model (timeout-relevant); delegation/subagent health (N planned, 0 completed). Same transparency standard as the mechanic false-green fix.",
+        "evidence": [
+          "loop cross-session: Local Triage (2026-06-27)"
         ]
       }
     ],

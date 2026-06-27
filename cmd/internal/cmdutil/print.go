@@ -1,7 +1,10 @@
 package cmdutil
 
 import (
+	"bufio"
 	"fmt"
+	"io"
+	"strings"
 
 	"roboticus/internal/core"
 )
@@ -20,6 +23,31 @@ import (
 // PrintSection prints a "▌ Title" heading with the canonical whitespace.
 func PrintSection(title string) {
 	fmt.Printf("\n  %s\n\n", CLITheme().CLISectionTitle(title))
+}
+
+// Confirm renders a yes/no prompt in the design-language style — a blank line, a
+// 2-space indent, the question, and a [y/N] (default no) or [Y/n] (defaultYes)
+// suffix — reads one line from in, prints a trailing blank line, and returns the
+// decision. Centralizing it stops confirm prompts drifting per call site (some
+// indented + blank-spaced, some flush-left). The trailing blank line here is a
+// MID-command separator before the next step, distinct from the systemic
+// end-of-command newline enforced in PersistentPostRun. An empty answer takes the
+// default; any answer beginning with "y" (case-insensitive) is yes.
+func Confirm(in io.Reader, out io.Writer, question string, defaultYes bool) bool {
+	suffix := "[y/N]"
+	if defaultYes {
+		suffix = "[Y/n]"
+	}
+	// Write errors on the prompt are unrecoverable here (the function returns a
+	// decision, not an error) and ignored like the other printers above.
+	_, _ = fmt.Fprintf(out, "\n  %s %s ", question, suffix)
+	line, _ := bufio.NewReader(in).ReadString('\n')
+	_, _ = fmt.Fprintln(out)
+	ans := strings.ToLower(strings.TrimSpace(line))
+	if ans == "" {
+		return defaultYes
+	}
+	return strings.HasPrefix(ans, "y")
 }
 
 // PrintStep marks an in-progress action with the action arrow (→).
