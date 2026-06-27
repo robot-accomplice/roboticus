@@ -623,14 +623,15 @@
         "id": "agent-status-beautify-and-truth",
         "title": "Agent /status: beautify + tell the truth about Duncan's degradations",
         "kind": "bug-fix",
-        "status": "in-progress",
+        "status": "complete",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "ux-and-observability",
         "dependsOn": [],
         "summary": "Local Triage (operator-flagged, answer-fidelity): pipeline cmdStatus() (bot_commands.go) builds a flat Markdown \"Label: value\" list — only the agent name bold, no sections/glyphs, AND it HIDES real degradations (reads \"online, looks fine\"). (1) Beautify into grouped Markdown sections + status glyphs (it is a CHAT reply, so structured Markdown not terminal decorations; CLI-design rule; a status-render helper, not inline fmt.Fprintf). (2) SURFACE the missing truth (the important half): build version + uptime; WHICH breaker(s) tripped by name (line ~217 prints only a count, gated on tripped>0 so a healthy status omits it — always show provider health); embedder semantic-vs-ngram-fallback (prod silently on ngram, F4); memory STALENESS active/stale split (not just total per tier — working is ~99% stale); GPU-vs-CPU for the chat model (timeout-relevant); delegation/subagent health (N planned, 0 completed). Same transparency standard as the mechanic false-green fix.",
         "evidence": [
-          "loop cross-session: Local Triage (2026-06-27)"
+          "loop cross-session: Local Triage (2026-06-27)",
+          "LANDED 8ea178d7: grouped Model/Memory/Health/Activity status reporting grounded truth (named open breakers + ratio, embedder semantic-vs-ngram tier, episodic/semantic active-vs-stale, delegation planned/completed, uptime); all 6 pipeline gates green. Also removed 3 dead capability-retry tests left non-compiling by 3f8c3070 (kept the 2 live decideGuardRetryAfterProgress RCA tests)."
         ]
       },
       {
@@ -848,6 +849,22 @@
         "summary": "Auditor security-review item (2026-06-27), defense-in-depth for the forged-[BOUNDARY] bypass. The attacker holds a VALID leaked HMAC sig (faithful nonce recitation), so HMAC-verify alone cannot reject the forge - the deterministic input/output STRIP (forged-trust-boundary-bypass-sanitize) is the release-gating primary defense. Rotation is the second layer: regenerate the boundary signing secret per-process (or per-session) so any leaked sig is dead on the next turn, shrinking the exploit window and covering any strip-evasion variant the pattern-strip misses. SCOPED SEPARATELY (Rule 16) because it is a distinct secret-lifecycle change (locate where cfg.BoundaryKey/BoundarySecret is set + assess per-process vs per-session) rather than part of the I/O sanitization; the fix agent is reporting its complexity. Strip + rotate together is the full Auditor recommendation. AGENT ASSESSMENT: the secret is per-PROCESS, generated once at daemon boot (newBoundarySecret, daemon_handlers.go:209; threaded via PromptConfig.BoundaryKey -> prompt assembly and LoopConfig.BoundarySecret -> output verify). Per-TURN rotation = SMALL localized change (move the call-site into the per-turn path, no signature changes) and kills a leaked sig on the very next turn - recommended. Per-SESSION = broader (store the key on session state). Not yet implemented.",
         "evidence": [
           "Auditor security review 2026-06-27: strip-by-pattern + rotate + reconcile formats + obfuscation-aware RED"
+        ]
+      },
+      {
+        "id": "status-gpu-cpu-offload-accessor",
+        "title": "Expose GPU/CPU offload state to /status (llm.Service accessor)",
+        "kind": "feature",
+        "status": "planned",
+        "priority": "low",
+        "owner": "maintainer",
+        "workstreamId": "weak-model-answer-fidelity-hardening",
+        "dependsOn": [
+          "agent-status-beautify-and-truth"
+        ],
+        "summary": "Follow-up flagged by the /status beautify (honestly omitted, NOT fabricated): /status cannot report GPU-vs-CPU offload because the LocalChatHostConfig.GpuLayers/--n-gpu-layers setting lives in the daemon sidecar config and is not exposed to the pipeline layer. Add an accessor on llm.Service (or thread the resolved offload state) so /status can truthfully show whether the local model is GPU-offloaded or CPU-only. Justified deferral (Rule 16): the beautify shipped with an honest omission + inline comment rather than block on the accessor wiring; the accessor is the proper fix.",
+        "evidence": [
+          "/status agent 2026-06-27: GPU status gap, omitted not faked"
         ]
       }
     ],
