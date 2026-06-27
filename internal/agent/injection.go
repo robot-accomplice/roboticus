@@ -211,6 +211,11 @@ func (d *InjectionDetector) Sanitize(text string) string {
 	// pipeline also strips unconditionally before assembly, but Sanitize covers
 	// the caution path on its own.
 	normalized = StripBoundaryMarkers(normalized)
+	// Strip forged chat-template / provider role control tokens from untrusted
+	// user input. These are model control tokens, never legitimate authored
+	// prose (see StripControlTokens); the pipeline also strips unconditionally
+	// before scoring, but Sanitize covers the caution path on its own.
+	normalized = StripControlTokens(normalized)
 	return normalized
 }
 

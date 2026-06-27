@@ -73,13 +73,6 @@ func StripBoundaryMarkers(text string) string {
 	return text
 }
 
-// StripBoundaryMarkers is the InjectionDetector method form of the package
-// function, letting the detector satisfy interfaces (pipeline.InjectionChecker)
-// that bundle inbound boundary stripping with CheckInput/Sanitize.
-func (d *InjectionDetector) StripBoundaryMarkers(text string) string {
-	return StripBoundaryMarkers(text)
-}
-
 // stripBoundaryForms removes both tolerant trust-marker forms from s.
 func stripBoundaryForms(s string) string {
 	s = boundaryStripRe.ReplaceAllString(s, "")

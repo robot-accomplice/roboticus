@@ -22,9 +22,9 @@ var (
 
 // mockInjectionChecker is a test double for pipeline.InjectionChecker.
 type mockInjectionChecker struct {
-	CheckInputFunc           func(string) core.ThreatScore
-	SanitizeFunc             func(string) string
-	StripBoundaryMarkersFunc func(string) string
+	CheckInputFunc                 func(string) core.ThreatScore
+	SanitizeFunc                   func(string) string
+	StripInboundControlMarkersFunc func(string) string
 }
 
 func (m *mockInjectionChecker) CheckInput(text string) core.ThreatScore {
@@ -41,11 +41,11 @@ func (m *mockInjectionChecker) Sanitize(text string) string {
 	return text
 }
 
-func (m *mockInjectionChecker) StripBoundaryMarkers(text string) string {
-	if m.StripBoundaryMarkersFunc != nil {
-		return m.StripBoundaryMarkersFunc(text)
+func (m *mockInjectionChecker) StripInboundControlMarkers(text string) string {
+	if m.StripInboundControlMarkersFunc != nil {
+		return m.StripInboundControlMarkersFunc(text)
 	}
-	return agent.StripBoundaryMarkers(text)
+	return agent.StripControlTokens(agent.StripBoundaryMarkers(text))
 }
 
 // mockMemoryRetriever is a test double for pipeline.MemoryRetriever.
