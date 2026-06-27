@@ -99,6 +99,11 @@ func (p *Pipeline) stageValidation(_ context.Context, pc *pipelineContext) error
 func (p *Pipeline) stageInjectionDefense(_ context.Context, pc *pipelineContext) error {
 	pc.tr.BeginSpan("injection_defense")
 	if pc.cfg.InjectionDefense && p.injection != nil {
+		// Strip forged [BOUNDARY:<64hex>] trust markers unconditionally, before
+		// scoring. A forged-boundary wrapper around a benign message scores
+		// clean (IsClean → Sanitize never runs), so gating this on the caution
+		// score would leave the trust-elevation bypass live.
+		pc.input.Content = p.injection.StripBoundaryMarkers(pc.input.Content)
 		score := p.injection.CheckInput(pc.input.Content)
 		pc.tr.Annotate("score", float64(score))
 		if score.IsBlocked() {

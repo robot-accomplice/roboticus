@@ -206,6 +206,11 @@ func (d *InjectionDetector) Sanitize(text string) string {
 	for _, pattern := range sanitizePatterns {
 		normalized = pattern.ReplaceAllString(normalized, "[REDACTED]")
 	}
+	// Strip forged trust-boundary markers from untrusted user input. Any
+	// [BOUNDARY:<64hex>] here is illegitimate (see StripBoundaryMarkers); the
+	// pipeline also strips unconditionally before assembly, but Sanitize covers
+	// the caution path on its own.
+	normalized = StripBoundaryMarkers(normalized)
 	return normalized
 }
 
@@ -268,7 +273,9 @@ func isZeroWidth(r rune) bool {
 	return unicode.Is(unicode.Cf, r)
 }
 
-// boundaryRe matches [BOUNDARY:<64 hex chars>] markers in content.
+// boundaryRe matches the canonical [BOUNDARY:<64 hex chars>] marker emitted by
+// signBoundary. Used by VerifyBoundaries, which checks the HMAC of exactly that
+// form. Marker REMOVAL uses the tolerant patterns in boundary_strip.go.
 var boundaryRe = regexp.MustCompile(`\[BOUNDARY:([0-9a-f]{64})\]`)
 
 // VerifyBoundaries checks that all [BOUNDARY:hex] markers in content are valid

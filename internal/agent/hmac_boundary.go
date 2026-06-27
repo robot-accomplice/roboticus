@@ -79,6 +79,15 @@ func SanitizeModelOutput(content string, secret []byte, injection *InjectionDete
 		}
 	}
 
+	// Step 1b: Strip [BOUNDARY:<64hex>] markers leaked into model output. These
+	// signed system-prompt delimiters (signBoundary, prompt.go) belong only in
+	// the assembled system prompt; a weak model reciting one into its output
+	// leaks a live nonce an attacker can forge back in (the forged-boundary
+	// trust-elevation bypass). Remove unconditionally — analogous to
+	// StripHMACBoundaries above but for the [BOUNDARY:...] format — leaving
+	// surrounding domain content untouched (only the exact marker form matches).
+	content = StripBoundaryMarkers(content)
+
 	// Step 2: Provider control-token cleanup. Some providers leak stop markers
 	// into content; those are transport artifacts, not model-authored prose.
 	content = StripProviderControlTokens(content)

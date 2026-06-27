@@ -31,6 +31,10 @@ import (
 type InjectionChecker interface {
 	CheckInput(text string) core.ThreatScore
 	Sanitize(text string) string
+	// StripBoundaryMarkers removes forged [BOUNDARY:<64hex>] trust markers from
+	// untrusted inbound content. Run unconditionally (not gated on the caution
+	// score) because a forged-boundary-wrapped benign message scores clean.
+	StripBoundaryMarkers(text string) string
 }
 
 // MemoryRetriever fetches relevant memories for context assembly.
