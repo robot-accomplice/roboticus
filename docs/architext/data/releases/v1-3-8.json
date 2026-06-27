@@ -6,7 +6,7 @@
   "posture": "on-track",
   "summary": "The strixfeind/Duncan triage + adversarial-probe backlog, scoped in full so no deferred item falls off (operator directive 2026-06-27: all triage/probe items land in v1.3.8). Headline: local-agent responsiveness — the corrected root is MEMORY PRESSURE, not Metal (already enabled). Plus the no-hardcoding config-drive (sidecar done), the rescued MCP flaky-fix, ABORT v1.3.7 follow-ups, installer host-resilience, identity/RBAC heal + scoped CLI runner, mechanic host-tuning + model lifecycle, and the local-runtime/UX/observability cluster. Strategic roadmap vision (knowledge graphs, voice/AV/ASR channels, tiny.place, DeFi yield, benchmark reruns, the LittleLamb controller-sidecar -> v1.4.0) is intentionally NOT in this patch.",
   "targetWindow": "Patch-only cadence (v1.3.4+): fast iteration, each still soak + ABORT gated.",
-  "lastUpdated": "2026-06-27T12:00:00Z",
+  "lastUpdated": "2026-06-27T13:00:00Z",
   "updateSource": "v1.3.8 scope from triage/adversarial-probe backlog (operator directive)",
   "scope": {
     "required": [
@@ -513,6 +513,76 @@
         "summary": "Separate from the Mac: confirm the Linux llama.cpp runtime asset carries a ROCm/Vulkan backend for the Radeon 8060S iGPU and that it offloads (do not assume it mirrors the Apple-Silicon Metal finding).",
         "evidence": [
           "this cycle (post-v1.3.7) / ABORT v1.3.7 report"
+        ]
+      },
+      {
+        "id": "retention-registry-declarative",
+        "title": "Declarative retention registry (replace the ~7 hand-rolled repairX)",
+        "kind": "improvement",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "architecture-debt",
+        "dependsOn": [],
+        "summary": "Auditor (v1.3.7 gate, highest value): replace the per-table hand-rolled repairX hygiene with a declarative {table, retentionDays, condition} registry + a test asserting EVERY growth-prone table is registered. Coverage gap it auto-flags: context_snapshots (large per-turn JSON, #5) and turns are in NO named-table prune list. The #22 generic chunked prune must byte-reclaim the TURNS FAMILY (turns + context_snapshots, FK-ordered children-first) and sessions/session_messages/inference_costs; back out the per-table caps only after soak proves it.",
+        "evidence": [
+          "Auditor v1.3.7 gate forward-rec (/tmp/v1.3.7-remediation-cynical-review.md)"
+        ]
+      },
+      {
+        "id": "local-route-predicate-unification",
+        "title": "One routing-aware local predicate; migrate findLocalModel/findAgencyLocalRoute; delete Status()-health variant",
+        "kind": "improvement",
+        "status": "planned",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "behavioral-correctness",
+        "dependsOn": [],
+        "summary": "Auditor: finish the route-class generalization started by EffectiveRouteIsLocal (route-gate-effective-override). Unify findLocalModel/findAgencyLocalRoute (model SELECTION) onto one routing-aware predicate, delete the Status()-health variant, and add a test asserting the predicates can NOT disagree. Closes the class behind the F28 latent edge (deferred-edge, inert under prod local-primary, bites cloud-primary+prefer-local).",
+        "evidence": [
+          "Auditor v1.3.7 gate forward-rec (/tmp/v1.3.7-remediation-cynical-review.md)"
+        ]
+      },
+      {
+        "id": "cli-resolve-via-daemon-generalization",
+        "title": "cmdutil.ResolveViaDaemon: migrate ~19 readLocal* commands off direct state.db",
+        "kind": "improvement",
+        "status": "planned",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "architecture-debt",
+        "dependsOn": [],
+        "summary": "Auditor: generalize resolveSessions (#13 sessions-list-through-daemon) into a shared cmdutil.ResolveViaDaemon and migrate the ~19 other readLocal* CLI commands off direct state.db reads — same fail-loud + no-reader-contention contract for all of them, not just sessions.",
+        "evidence": [
+          "Auditor v1.3.7 gate forward-rec (/tmp/v1.3.7-remediation-cynical-review.md)"
+        ]
+      },
+      {
+        "id": "channel-health-shared-token-resolution",
+        "title": "Route ALL channels through the shared resolveChannelToken (generalize #17)",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "security-identity-and-spend",
+        "dependsOn": [],
+        "summary": "Auditor: generalize #17 (channel health checks the keystore key the daemon actually uses) beyond telegram/whatsapp — route EVERY channel health check through the one shared resolveChannelToken the daemon uses, so no channel can report a false missing_token_ref.",
+        "evidence": [
+          "Auditor v1.3.7 gate forward-rec (/tmp/v1.3.7-remediation-cynical-review.md)"
+        ]
+      },
+      {
+        "id": "remove-unwired-session-governors",
+        "title": "Delete the 2 unwired session governors (dead code, #1)",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "low",
+        "owner": "maintainer",
+        "workstreamId": "architecture-debt",
+        "dependsOn": [],
+        "summary": "Auditor cleanup: SessionGovernorTask + agent.SessionGovernor are unwired (the #1 session-expiry was fixed via hygiene instead). Delete both so they do not become permanent dead code. (The other ABORT cleanup — the dead verifier blockedOutcome call — is already removed.)",
+        "evidence": [
+          "Auditor v1.3.7 gate forward-rec (/tmp/v1.3.7-remediation-cynical-review.md)"
         ]
       }
     ],
