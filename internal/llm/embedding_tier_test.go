@@ -58,6 +58,29 @@ func TestSelectEmbeddingProvider_ExplicitWins(t *testing.T) {
 	}
 }
 
+// A configured embedding_provider that names NO usable embedder — a stale/legacy
+// name like 'llama-cpp' from before the bundled-embedder rename (the prod
+// 2026-06-26 case, where embedding_provider='llama-cpp' carried no embedding_path),
+// or a typo — must map to the bundled embedder, NOT strand the correction layer on
+// the n-gram floor. The packaged embedder must not require the exact reserved name.
+func TestSelectEmbeddingProvider_UnresolvedNameMapsToBundled(t *testing.T) {
+	legacy := &core.Config{
+		Providers: map[string]core.ProviderConfig{
+			"llama-cpp": {}, // present but no embedding_path/model — not a usable embedder
+		},
+	}
+	legacy.Memory.EmbeddingProvider = "llama-cpp"
+	if got := SelectEmbeddingProvider(legacy); got != BundledEmbedderProviderName {
+		t.Fatalf("legacy/unresolved embedding_provider must map to the bundled embedder: got %q, want %q", got, BundledEmbedderProviderName)
+	}
+
+	unknown := &core.Config{}
+	unknown.Memory.EmbeddingProvider = "nonexistent-embedder"
+	if got := SelectEmbeddingProvider(unknown); got != BundledEmbedderProviderName {
+		t.Fatalf("unknown embedding_provider must map to the bundled embedder: got %q, want %q", got, BundledEmbedderProviderName)
+	}
+}
+
 // The local embedder must win over a cloud one when neither is explicitly
 // selected. This is the core defect fix: the bundled config carries cloud
 // (google) and local (ollama) embedders, and the alphabetical scan used to

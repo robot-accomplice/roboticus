@@ -327,17 +327,19 @@ func TestVerifyResponse_MixedOutputTurnStillRequiresChatCoverage(t *testing.T) {
 	}
 }
 
-func TestVerifyResponse_FailsOperationalStatusLeakageOnSocialTurn(t *testing.T) {
+func TestVerifyResponse_DoesNotStripStatusOnSocialTurn(t *testing.T) {
+	// #9 (answer-fidelity): a status-bearing answer on a social-classified turn must
+	// NOT be flagged off_topic_social_turn — that flag drove a verifier retry which
+	// revised the truthful status back OUT (a false "everything's fine"). Suppression
+	// belongs at generation (the Conversation Mode directive), never as a post-hoc
+	// strip of content the model already produced.
 	ctx := VerificationContext{
 		UserPrompt: "What's the good word?",
 		Intent:     "conversational",
 	}
 	result := VerifyResponse("The good word is that the vault is still locked and the workspace remains sandboxed.", ctx)
-	if result.Passed {
-		t.Fatal("expected off-topic social-turn verification failure")
-	}
-	if !hasIssue(result, "off_topic_social_turn") {
-		t.Fatalf("expected off_topic_social_turn issue, got %+v", result.Issues)
+	if hasIssue(result, "off_topic_social_turn") {
+		t.Fatalf("operational status on a social turn must not be flagged/stripped (#9); got %+v", result.Issues)
 	}
 }
 
@@ -352,19 +354,7 @@ func TestVerifyResponse_AllowsNormalGreetingOnSocialTurn(t *testing.T) {
 	}
 }
 
-func TestVerificationResult_RetryMessageForOffTopicSocialTurnIsSpecific(t *testing.T) {
-	result := VerificationResult{
-		Passed: false,
-		Issues: []VerificationIssue{{
-			Code:   "off_topic_social_turn",
-			Detail: "the user made a lightweight social or colloquial greeting, but the response pivoted into operational status instead of acknowledging the greeting",
-		}},
-	}
-	msg := result.RetryMessage()
-	if !strings.Contains(msg, "brief, natural way") {
-		t.Fatalf("retry message missing social-turn guidance: %q", msg)
-	}
-	if !strings.Contains(msg, "Do not mention sandbox state") {
-		t.Fatalf("retry message missing operational-status prohibition: %q", msg)
-	}
-}
+// #9: the off_topic_social_turn-specific retry message (which instructed the model to
+// strip operational status) was removed — the framework no longer revises produced
+// status out. A status answer on a social turn is no longer flagged at all (see
+// TestVerifyResponse_DoesNotStripStatusOnSocialTurn), so there is no such retry to pin.

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"roboticus/internal/core"
+	"roboticus/internal/llm"
 	"roboticus/internal/voice"
 )
 
@@ -96,10 +97,18 @@ func PresentUserVisibleFailure(input FailurePresentationInput) string {
 		}
 	}
 	lower := strings.ToLower(err.Error())
+	breakerProvider := breakerOpenBlockedTurnProvider(input.Summary, input.Events)
 	message := ""
 	switch {
 	case isNoModelConfiguredFailure(lower):
 		message = "We don't have a usable model configured yet. Open the Roboticus Settings page, or run `roboticus config set models.primary <provider/model>`."
+	case breakerProvider != "":
+		// Distinct from the generic provider-degradation line below: the turn's
+		// only route was blocked by an OPEN circuit breaker with no model attempt
+		// actually running. On a cloud-disabled local-only box this is the
+		// stuck-breaker outage — naming it (and the recovery) is far more honest
+		// than "providers unreachable (network or credit limits)", which it isn't.
+		message = fmt.Sprintf("The model route (%s) was temporarily blocked by its circuit breaker — it tripped after recent errors, often a slow local model load, and hadn't cleared yet. It recovers automatically once the model is healthy again, so try again in a moment. If it persists, run `roboticus circuit reset %s`.", breakerProvider, breakerProvider)
 	case strings.Contains(lower, "sqlite_busy") || strings.Contains(lower, "database is locked"):
 		// Transient single-writer contention (e.g. a maintenance hygiene run
 		// holding the WAL writer), not a failure of the request. Name the real,
@@ -112,6 +121,22 @@ func PresentUserVisibleFailure(input FailurePresentationInput) string {
 		// forced tool-call instruction and didn't call a tool. Say that honestly
 		// rather than narrate or fabricate the action.
 		message = "We couldn't do this safely — it needs a tool action, but the only model we could reach right now won't actually run tools (it describes them instead of calling them). Our usual tool-capable model is unavailable; try again in a moment."
+	case timeoutOnlyDegradation(input.Events) &&
+		(errors.Is(err, core.ErrGuardExhausted) || errors.Is(err, core.ErrLLM) || strings.Contains(lower, "empty response")):
+		// The degradation was purely inference TIMEOUTS, not a network/credit outage:
+		// the local model took longer than its deadline. Two honest, NON-dead-end forms
+		// (operator UX spec — never a canned "couldn't finish, oh well"):
+		if llm.BundledChatSidecarLoading() {
+			// Cold start: the bundled model is still loading into memory after a
+			// (re)start/upgrade (llama-server /health is 503 "loading"). A slow first
+			// turn against a cold model is not a failure — say it's warming up.
+			message = "The local model is still starting up — it's loading into memory after a restart, and the first response is slow until that finishes. Your request is fine: give it a few seconds and send it again."
+		} else {
+			// Genuine per-turn speed limit on the CPU-bound local model. Attribute it
+			// precisely (not "network or credit limits", not "try again in a moment")
+			// and give a concrete next step — speed — rather than a dead end.
+			message = "The model took longer to respond than the current per-turn time limit allows" + turnElapsedSuffix(input.Summary) + ". That's a local-model speed limit on our side, not a problem with your request, and not a network or billing issue. The bundled local model runs on CPU today, so it can be slow; a faster or lighter local model — or enabling GPU offload for the bundled model — lets turns like this finish. Your request was understood; it just needs the model fast enough to answer within the limit."
+		}
 	case providerDegradationDuringTurn(input.Events) &&
 		(errors.Is(err, core.ErrGuardExhausted) || errors.Is(err, core.ErrLLM) || strings.Contains(lower, "empty response")):
 		// Fail loud with the real cause: the capable model providers were
@@ -196,6 +221,56 @@ func providerDegradationDuringTurn(events []TurnDiagnosticEvent) bool {
 	return false
 }
 
+// timeoutOnlyDegradation reports whether the turn's provider degradation was due
+// PURELY to inference timeouts (the model took too long), with no network /
+// credit / unreachable / circuit reason present. On a local-first box this is a
+// slow local model exceeding its deadline — a deterministic speed limit, not the
+// "providers unreachable (network or credit limits)" the generic message claims,
+// and not necessarily temporary. Answer-fidelity: name the real, durable cause.
+func timeoutOnlyDegradation(events []TurnDiagnosticEvent) bool {
+	sawTimeout := false
+	for _, ev := range events {
+		if ev.Type != "fallback_triggered" {
+			continue
+		}
+		switch code, _ := ev.Details["reason_code"].(string); code {
+		case "provider_timeout":
+			sawTimeout = true
+		case "provider_unreachable", "provider_credit_exhausted",
+			"provider_authentication_failure", "provider_circuit_open",
+			"provider_selection_failure", "model_unavailable":
+			// A non-timeout degradation is present — defer to the generic message.
+			return false
+		}
+	}
+	return sawTimeout
+}
+
+// breakerOpenBlockedTurnProvider returns the provider whose OPEN circuit breaker
+// blocked this turn's only route — a provider_circuit_open skip with no model
+// attempt actually running (InferenceAttempts == 0). It returns "" when at least
+// one model ran (the failure is then not a pure breaker block) or when no
+// circuit-open skip was recorded. This lets the presenter name the stuck-breaker
+// outage distinctly instead of the generic "providers unreachable" line, which
+// misattributes a self-recovering local breaker to a network/credit outage.
+func breakerOpenBlockedTurnProvider(summary *TurnDiagnosticSummary, events []TurnDiagnosticEvent) string {
+	if summary != nil && summary.InferenceAttempts > 0 {
+		return ""
+	}
+	for _, ev := range events {
+		if ev.Type != "fallback_triggered" {
+			continue
+		}
+		if code, _ := ev.Details["reason_code"].(string); code != "provider_circuit_open" {
+			continue
+		}
+		if p, _ := ev.Details["provider"].(string); strings.TrimSpace(p) != "" {
+			return p
+		}
+	}
+	return ""
+}
+
 // attemptCount returns how many model attempts this turn made, for honest
 // "after N attempts" framing. It prefers total inference attempts, falling
 // back to guard/verifier retry counts (+1 for the initial attempt).
@@ -237,6 +312,16 @@ func voiceDisabledMessage(err *voice.Error) string {
 	default:
 		return "Voice is turned off. Enable it in Roboticus settings or config before using audio."
 	}
+}
+
+// turnElapsedSuffix renders " (the turn ran ~Ns)" from the recorded turn duration so a
+// timeout message can state concretely how long the model worked before the limit, or
+// "" when the duration is unknown.
+func turnElapsedSuffix(summary *TurnDiagnosticSummary) string {
+	if summary == nil || summary.TotalMs <= 0 {
+		return ""
+	}
+	return fmt.Sprintf(" (the turn ran ~%ds)", summary.TotalMs/1000)
 }
 
 func appendFailureRecommendation(message string, summary *TurnDiagnosticSummary) string {

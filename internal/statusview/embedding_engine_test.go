@@ -19,11 +19,23 @@ func TestReadAgentStatus_ReportsEmbeddingEngine(t *testing.T) {
 		t.Fatalf("implicit config embedding_engine = %v, want %q", got["embedding_engine"], llm.EngineBundled)
 	}
 
-	// Explicit provider choice -> provider path, preserved.
-	explicit := &core.Config{}
+	// Explicit REAL provider choice -> provider path, preserved.
+	explicit := &core.Config{Providers: map[string]core.ProviderConfig{
+		"ollama-local": {EmbeddingPath: "/api/embed", EmbeddingModel: "nomic-embed-text"},
+	}}
 	explicit.Memory.EmbeddingProvider = "ollama-local"
 	got = ReadAgentStatus(nil, explicit, time.Now(), llm.EmbeddingTier{})
 	if got["embedding_engine"] != string(llm.EngineProvider) {
-		t.Fatalf("explicit provider embedding_engine = %v, want %q", got["embedding_engine"], llm.EngineProvider)
+		t.Fatalf("explicit REAL provider embedding_engine = %v, want %q", got["embedding_engine"], llm.EngineProvider)
+	}
+
+	// F4 (2026-06-26): an explicit provider that names no usable embedder (a stale/
+	// legacy name like 'llama-cpp') maps to the bundled engine so the packaged sidecar
+	// starts instead of stranding on the n-gram floor.
+	stale := &core.Config{}
+	stale.Memory.EmbeddingProvider = "llama-cpp"
+	got = ReadAgentStatus(nil, stale, time.Now(), llm.EmbeddingTier{})
+	if got["embedding_engine"] != string(llm.EngineBundled) {
+		t.Fatalf("unresolved provider embedding_engine = %v, want %q", got["embedding_engine"], llm.EngineBundled)
 	}
 }

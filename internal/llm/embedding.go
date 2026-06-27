@@ -219,6 +219,16 @@ func (ec *EmbeddingClient) embedOpenAI(ctx context.Context, p *Provider, texts [
 
 	resp, err := ec.httpClient.Do(req)
 	if err != nil {
+		// A canceled/expired CALLER context is not an embedder failure: the caller's
+		// operation was abandoned, so substituting an n-gram result and returning it as
+		// success would be a degraded answer for work nobody is waiting on — and it
+		// misreports as "embedding request failed" when the embedder is healthy (the
+		// 2026-06-26 status=semantic-but-correction-prints-n-gram contradiction, item
+		// #5). Return the context error instead; every caller checks it. Only a genuine
+		// embedder failure (transport error, connection refused) degrades to n-gram.
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return nil, ctxErr
+		}
 		log.Warn().Err(err).Msg("embedding request failed, using n-gram fallback")
 		return ec.fallbackNgram(texts), nil
 	}

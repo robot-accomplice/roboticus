@@ -96,7 +96,20 @@ const (
 	breakerRecordFailure      breakerAction = iota // counts against provider health (transient/auth/5xx/network)
 	breakerRecordCreditError                       // permanent trip — 402: the account genuinely can't pay
 	breakerSkipFrameworkError                      // our malformed request; the provider is healthy
+	breakerSkipLoadTimeout                         // a slow LOCAL model load/deadline timeout — busy, not down
 )
+
+// isDeadlineTimeoutError reports whether err is a deadline/timeout-class failure
+// (context deadline exceeded, client timeout, awaiting headers) — the signature
+// of a slow or still-loading model rather than a down provider. Reuses the
+// observer's error classifier so the timeout vocabulary lives in one place.
+func isDeadlineTimeoutError(err error) bool {
+	if err == nil {
+		return false
+	}
+	reason, _ := classifyInferenceError(err)
+	return reason == "provider_timeout"
+}
 
 // breakerActionForError decides whether a failed attempt counts against the
 // provider's circuit breaker. A framework contract violation — an invalid_request
@@ -121,7 +134,7 @@ func breakerActionForError(err error) breakerAction {
 	}
 }
 
-func recordFailedAttempt(ctx context.Context, req *Request, err error, pm providerModel, cb *CircuitBreaker, trackBreaker bool, obs InferenceObserver, start time.Time, parentEventID string, rawResponse, requestBody []byte) {
+func recordFailedAttempt(ctx context.Context, req *Request, err error, pm providerModel, cb *CircuitBreaker, trackBreaker, isLocal bool, obs InferenceObserver, start time.Time, parentEventID string, rawResponse, requestBody []byte) {
 	attemptEndResources := hostresources.Sample(ctx)
 	// Distinguish permanent errors from transient failures.
 	// Credit exhaustion permanently trips the breaker — 402 means
@@ -129,7 +142,16 @@ func recordFailedAttempt(ctx context.Context, req *Request, err error, pm provid
 	// Auth errors (401) use normal failure recording — API keys can
 	// be added or rotated, so these should auto-recover via cooldown.
 	if trackBreaker {
-		switch breakerActionForError(err) {
+		action := breakerActionForError(err)
+		// A slow LOCAL model that exceeds the inference deadline is loading or
+		// busy, not a down provider. Counting it trips the breaker on the sole
+		// local route (no fallback) into a total outage that never self-recovers
+		// (RCA: bundled-chat breaker stuck open during the 14B's ~75s cold load
+		// while /health was 200 throughout). Observe it; do not penalize health.
+		if isLocal && action == breakerRecordFailure && isDeadlineTimeoutError(err) {
+			action = breakerSkipLoadTimeout
+		}
+		switch action {
 		case breakerRecordCreditError:
 			cb.RecordCreditError()
 			log.Error().Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("provider credit exhausted — circuit breaker tripped permanently")
@@ -139,6 +161,11 @@ func recordFailedAttempt(ctx context.Context, req *Request, err error, pm provid
 			// provider and cascades the same guaranteed-400 down the chain). Fail
 			// loud as a framework bug instead.
 			log.Error().Err(err).Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("framework contract error (invalid request the framework built) — provider is healthy; breaker NOT tripped, fix the request shape")
+		case breakerSkipLoadTimeout:
+			// Slow/loading local model: failing this attempt is honest, but tripping
+			// the breaker would block the sole local route. The route self-recovers
+			// once the model finishes loading (and OnHealthy clears any stale trip).
+			log.Warn().Err(err).Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("local model load/deadline timeout — slow, not unhealthy; breaker NOT tripped (route self-recovers when it finishes loading)")
 		default:
 			// Transient/auth/5xx/network: count against provider health. Auth (401)
 			// auto-recovers via cooldown; its cause is recorded by the observer's

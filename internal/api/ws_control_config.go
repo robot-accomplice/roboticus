@@ -360,6 +360,34 @@ func handleBreakerResetControl(deps WSHandlerDeps, cmd ControlCommand) ServerMes
 	}
 }
 
+// handleBreakerOpenControl force-opens (quarantines) one provider's breaker — an
+// operator kill-switch to halt a runaway/flapping provider loop surgically
+// without killing the daemon. Force-open is only cleared by an explicit reset
+// (routing.breaker.reset), so the provider stays quarantined until the operator
+// restores it. A provider is required (unlike reset, there is no "open all").
+func handleBreakerOpenControl(deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	provider := strings.TrimSpace(stringFromPatch(cmd.Patch, "provider"))
+	if deps.LLM == nil || deps.LLM.Breakers() == nil {
+		return controlErrorWithRequest("routing.breaker.error", "llm_unavailable", "LLM breaker registry is unavailable", nil, requestID)
+	}
+	if provider == "" {
+		return controlErrorWithRequest("routing.breaker.error", "invalid_request", "a provider is required to quarantine (there is no open-all)", nil, requestID)
+	}
+	if err := deps.LLM.ForceOpenBreaker(provider); err != nil {
+		return controlErrorWithRequest("routing.breaker.error", "not_found", err.Error(), nil, requestID)
+	}
+	if deps.Bus != nil {
+		deps.Bus.NotifyTopicChanged(TopicRouting)
+		deps.Bus.NotifyTopicChanged(TopicBreakers)
+	}
+	return ServerMessage{
+		Type:      "routing.breaker.updated",
+		Data:      map[string]any{"request_id": requestID, "status": "quarantined", "provider": provider},
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
 func controlError(messageType, code, detail string, warnings []string) ServerMessage {
 	return controlErrorWithRequest(messageType, code, detail, warnings, "")
 }

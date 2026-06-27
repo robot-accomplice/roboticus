@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 // SetLocalChatHostModel enables the bundled local chat host and pins it to the
@@ -18,13 +19,35 @@ import (
 // them re-implement (and risk diverging on) the merge. Returns the config path
 // written. The change takes effect on the next daemon start (the router and chat
 // host are built once at boot).
-func SetLocalChatHostModel(ctx context.Context, store DBExecer, gguf GGUFSpecConfig) (string, error) {
+//
+// One config field IS intentionally updated besides local_chat_host: models.primary,
+// but only when it already targets the bundled chat host (F10). Otherwise a live
+// model swap pinned a new gguf into local_chat_host but left models.primary on the
+// OLD gguf, and status/health/routing identity (which read models.primary) reported
+// the stale model. chatProviderName is the bundled chat provider name, passed by
+// callers (which import llm) so core needn't import llm.
+func SetLocalChatHostModel(ctx context.Context, store DBExecer, gguf GGUFSpecConfig, chatProviderName string) (string, error) {
 	cfg, err := LoadConfigFromFile(ConfigFilePath())
 	if err != nil {
 		return "", fmt.Errorf("load config: %w", err)
 	}
 	cfg.Models.LocalChatHost = LocalChatHostConfig{Enable: true, GGUF: gguf}
+	syncBundledChatPrimary(&cfg, chatProviderName, gguf.File)
 	return writeModelsConfig(ctx, store, cfg)
+}
+
+// syncBundledChatPrimary repoints models.primary to the newly pinned bundled-chat
+// gguf, but ONLY when primary already targets the bundled chat host — so it never
+// hijacks a cloud or other configured primary. No-op when the provider name or gguf
+// file is empty.
+func syncBundledChatPrimary(cfg *Config, chatProviderName, ggufFile string) {
+	if chatProviderName == "" || ggufFile == "" {
+		return
+	}
+	prefix := chatProviderName + "/"
+	if strings.HasPrefix(cfg.Models.Primary, prefix) {
+		cfg.Models.Primary = prefix + ggufFile
+	}
 }
 
 // DisableLocalChatHost turns the bundled local chat host OFF, preserving all other

@@ -425,66 +425,8 @@ func TestGuardExhaustionIsArtifactProofGap_IgnoresSelectedWriteToolWithoutArtifa
 	}
 }
 
-func TestBlockedOutcomeForGuardExhaustion_LiveWebEvidenceGap(t *testing.T) {
-	ctx := &GuardContext{
-		UserPrompt:        "Use any available browser or web tools to open https://example.com and tell me whether this runtime can browse the page.",
-		SelectedToolNames: []string{"web_search"},
-	}
-	result := ApplyResult{
-		RetryRequested: true,
-		RetryReason:    "action-bearing turn finalized without action-specific tool evidence or concrete block",
-		Violations:     []string{"task_deferral"},
-	}
-
-	blocked, ok := blockedOutcomeForGuardExhaustion(result, ctx)
-	if !ok {
-		t.Fatal("expected live-web-evidence blocker")
-	}
-	for _, want := range []string{
-		"couldn't read the source(s) you referenced",
-		"confirm or re-share",
-		"https://example.com",
-	} {
-		if !strings.Contains(blocked, want) {
-			t.Fatalf("blocked outcome missing %q: %q", want, blocked)
-		}
-	}
-	if strings.Contains(strings.ToLower(blocked), "i could not") {
-		t.Fatalf("framework blocker should not use agent first person: %q", blocked)
-	}
-}
-
-func TestBlockedOutcomeForGuardExhaustion_LiveWebEvidenceGapWithoutSourceDiscovery(t *testing.T) {
-	ctx := &GuardContext{
-		UserPrompt:        "What is the current weather in Mayran, Switzerland?",
-		SelectedToolNames: []string{"ghola", "http_fetch", "browser_navigate"},
-	}
-	result := ApplyResult{
-		RetryRequested: true,
-		RetryReason:    "action-bearing turn finalized without action-specific tool evidence or concrete block",
-		Violations:     []string{"task_deferral"},
-	}
-
-	blocked, ok := blockedOutcomeForGuardExhaustion(result, ctx)
-	if !ok {
-		t.Fatal("expected live-web-evidence blocker")
-	}
-	for _, want := range []string{
-		"couldn't look this up",
-		"no web search provider is set up",
-		"include a source URL",
-	} {
-		if !strings.Contains(blocked, want) {
-			t.Fatalf("blocked outcome missing %q: %q", want, blocked)
-		}
-	}
-	for _, generic := range []string{
-		"Required live web evidence was not produced",
-		"Selected web-read tools were available",
-		"no successful web-read tool call completed",
-	} {
-		if strings.Contains(blocked, generic) {
-			t.Fatalf("blocked outcome preserved generic framework blocker %q: %q", generic, blocked)
-		}
-	}
-}
+// The TestBlockedOutcomeForGuardExhaustion_LiveWebEvidenceGap* canned-message
+// tests were removed 2026-06-26: per the operator rule (all-in on shaping), guard
+// exhaustion no longer substitutes a canned web-evidence message — it delivers the
+// model's content. The web-evidence correctness it enforced moves to generation-time
+// shaping (force the web read), not a terminal canned substitution.

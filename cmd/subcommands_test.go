@@ -81,7 +81,7 @@ func TestCircuitCmd_SubcommandRegistration(t *testing.T) {
 	for _, sub := range cmd.Commands() {
 		subcommands[sub.Name()] = true
 	}
-	for _, name := range []string{"status", "reset"} {
+	for _, name := range []string{"status", "reset", "open"} {
 		if !subcommands[name] {
 			t.Errorf("circuit command missing subcommand %q", name)
 		}

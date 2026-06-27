@@ -26,7 +26,7 @@ func TestSetLocalChatHostModel_PreservesOtherModelsConfig(t *testing.T) {
 	}
 
 	gguf := core.GGUFSpecConfig{Repo: "r/x", Revision: "rev", File: "m.gguf", SHA256: "abc", Size: 42}
-	if _, err := core.SetLocalChatHostModel(context.Background(), store, gguf); err != nil {
+	if _, err := core.SetLocalChatHostModel(context.Background(), store, gguf, "bundled-chat"); err != nil {
 		t.Fatalf("set local chat host model: %v", err)
 	}
 
@@ -61,7 +61,7 @@ func TestDisableLocalChatHost_PersistsDisabled(t *testing.T) {
 	}
 
 	gguf := core.GGUFSpecConfig{Repo: "r/x", Revision: "rev", File: "m.gguf", SHA256: "abc", Size: 42}
-	if _, err := core.SetLocalChatHostModel(context.Background(), store, gguf); err != nil {
+	if _, err := core.SetLocalChatHostModel(context.Background(), store, gguf, "bundled-chat"); err != nil {
 		t.Fatalf("enable: %v", err)
 	}
 	if cfg, _ := core.LoadConfigFromFile(core.ConfigFilePath()); !cfg.Models.LocalChatHost.Enable {

@@ -332,39 +332,6 @@ func TestTurnEnvelopePolicy_ApplyToolPolicyWebSourcedAuthoringKeepsWebAndWriteTo
 	}
 }
 
-func TestMaybeExpandTurnEnvelope_KeepsLightweightForOffTopicSocialTurn(t *testing.T) {
-	sess := session.New("sess-1", "agent-1", "Test")
-	sess.SetSelectedToolDefs([]llm.ToolDef{})
-	policy := TurnEnvelopePolicy{
-		Weight:                 TurnWeightLight,
-		ContextBudget:          1536,
-		AllowRetrieval:         false,
-		LightweightToolSurface: true,
-		AllowRetryExpansion:    true,
-		Reason:                 "simple conversational turn should start with a minimal envelope",
-	}
-	pipe := &Pipeline{}
-
-	result := VerificationResult{
-		Passed: false,
-		Issues: []VerificationIssue{{
-			Code:   "off_topic_social_turn",
-			Detail: "social turn drifted into operational status",
-		}},
-	}
-
-	got := pipe.maybeExpandTurnEnvelope(context.Background(), sess, policy, result, nil)
-	if got.Weight != TurnWeightLight {
-		t.Fatalf("weight = %q, want %q", got.Weight, TurnWeightLight)
-	}
-	if !got.LightweightToolSurface {
-		t.Fatal("social-turn retry should keep lightweight tool surface")
-	}
-	if len(sess.SelectedToolDefs()) != 0 {
-		t.Fatalf("selected tools = %d, want 0", len(sess.SelectedToolDefs()))
-	}
-}
-
 func TestShouldKeepSocialTurnAmbientContextMinimal(t *testing.T) {
 	if !shouldKeepSocialTurnAmbientContextMinimal(
 		TurnEnvelopePolicy{Weight: TurnWeightLight},

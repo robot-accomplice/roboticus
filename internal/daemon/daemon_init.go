@@ -101,6 +101,12 @@ type daemonBuilder struct {
 func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 	b := &daemonBuilder{cfg: cfg, opts: opts, startupStart: time.Now()}
 
+	// Install the SIGUSR1 goroutine-dump handler BEFORE any boot phase, so even a
+	// startup hang (the boot phases below can wedge before the service signal handling
+	// exists) is diagnosable via `kill -USR1 <pid>` — the Rule-14 gap hit during the
+	// 2026-06-26 startup-stall RCA.
+	installDiagDumpSignal(cfg)
+
 	// Initialize theme from CLI flags before any output.
 	initBootTheme(opts)
 

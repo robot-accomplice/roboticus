@@ -197,7 +197,7 @@ func startChatModelInstall(deps WSHandlerDeps, spec llm.GGUFSpec, pin core.GGUFS
 			log.Warn().Err(err).Str("repo", spec.Repo).Str("file", spec.File).Msg("chat-model-install: background download failed")
 			return
 		}
-		if _, err := core.SetLocalChatHostModel(context.Background(), store, pin); err != nil {
+		if _, err := core.SetLocalChatHostModel(context.Background(), store, pin, llm.SidecarChatProviderName); err != nil {
 			chatDownloads.fail("downloaded but failed to pin: " + err.Error())
 			notify()
 			log.Warn().Err(err).Str("repo", spec.Repo).Msg("chat-model-install: pin after download failed")

@@ -58,21 +58,6 @@ func verificationMentionsCanonical(response string) bool {
 	)
 }
 
-func verificationIsSocialTurn(prompt, intent string) bool {
-	if intent == "conversational" && isSocialConversationalTurn(strings.ToLower(prompt)) {
-		return true
-	}
-	return false
-}
-
-func verificationLooksOperationalStatus(response string) bool {
-	return containsAny(response,
-		"sandbox", "sandboxed", "allow-list", "allow list",
-		"workspace", "vault", "runtime status", "still locked",
-		"tool access", "access yet", "memory that tells me",
-	)
-}
-
 func verificationRequiresPublicDossierArtifact(prompt string) bool {
 	lower := strings.ToLower(prompt)
 	if !containsAny(lower, "publicly available", "publically available", "public information", "public info", "public sources") {
@@ -211,10 +196,6 @@ func (vr VerificationResult) RetryMessage() string {
 	summary := SummarizeVerification(vr)
 	for _, issue := range vr.Issues {
 		parts = append(parts, issue.Detail)
-	}
-	if vr.HasIssue("off_topic_social_turn") {
-		return "Your previous response failed verification: " + strings.Join(parts, "; ") +
-			". Revise the answer so it directly answers the user's greeting in a brief, natural way. Do not mention sandbox state, workspace paths, vault access, memory state, or runtime status unless the user explicitly asked about them."
 	}
 	if vr.HasAnyIssue("proof_obligation_unmet", "unresolved_contradicted_claim", "unsupported_absolute_claim") {
 		var requirements []string

@@ -276,6 +276,7 @@ const (
 	controlMCPServerTest         = "mcp.server.test"
 	controlMCPToolsRefresh       = "mcp.tools.refresh"
 	controlBreakerReset          = "routing.breaker.reset"
+	controlBreakerOpen           = "routing.breaker.open"
 	controlRosterModelPatch      = "roster.model.patch"
 	controlProvisionEmbedder     = "models.provision-embedder"
 	controlLocalChatHostSet      = "local_runtime.set_model"
@@ -317,6 +318,7 @@ const (
 	controlCronDelete            = "cron.delete"
 	controlCronRun               = "cron.run"
 	controlDBMaintenance         = "db.maintenance.run"
+	controlDBReset               = "db.reset.run"
 	authorityConfirmation        = "CONFIRM AGENCY AUTHORITY CHANGE"
 )
 

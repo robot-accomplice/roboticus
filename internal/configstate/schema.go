@@ -195,7 +195,6 @@ var fieldDescriptions = map[string]string{
 	"models.routing.local_first":                  "Prefer locally-hosted models when available.",
 	"models.routing.cost_aware":                   "Factor inference cost into routing decisions.",
 	"models.routing.per_provider_timeout_seconds": "Max seconds to wait for a single provider.",
-	"models.routing.max_total_inference_seconds":  "Hard ceiling on total inference time.",
 	"models.routing.max_fallback_attempts":        "Max fallback models to try before giving up.",
 	"memory.working_budget":                       "Percentage of memory budget for working memory.",
 	"memory.episodic_budget":                      "Percentage for episodic (conversation) memory.",

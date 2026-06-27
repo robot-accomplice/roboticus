@@ -248,7 +248,7 @@ func (t *TelegramAdapter) inboundFromUpdate(ctx context.Context, msg *telegramMe
 
 	chatID := strconv.FormatInt(msg.Chat.ID, 10)
 	if !t.isChatAllowed(msg.Chat.ID) {
-		log.Debug().Str("chat_id", chatID).Msg("telegram: chat not in allowlist")
+		notifyDeniedSender("telegram", chatID)
 		return nil, nil
 	}
 

@@ -21,11 +21,23 @@ func TestBuildMechanicWorkspaceJudgeFromConfig(t *testing.T) {
 		t.Error("no providers must yield no judge (domain stays mechanical-only)")
 	}
 
+	// Local-only routing skips the judge: its bounded classify call can't be met by a
+	// slow local model (a storm-suspect call), and ClassifyFile is fail-safe.
+	localOnly := core.DefaultConfig()
+	localOnly.Providers = map[string]core.ProviderConfig{"ollama": {URL: "http://localhost:11434", Format: "ollama", IsLocal: true}}
+	localOnly.Models.Primary = "ollama/llama3.2"
+	localOnly.Models.LocalChatHost = core.LocalChatHostConfig{}
+	if j := BuildMechanicWorkspaceJudgeFromConfig(&localOnly, nil); j != nil {
+		t.Error("local-only routing must skip the workspace judge")
+	}
+
+	// A non-local (cloud) provider gives a route that can meet the fast budget, so the
+	// judge is built.
 	cfg := core.DefaultConfig()
-	cfg.Providers = map[string]core.ProviderConfig{"ollama": {URL: "http://localhost:11434", Format: "ollama", IsLocal: true}}
-	cfg.Models.Primary = "ollama/llama3.2"
+	cfg.Providers = map[string]core.ProviderConfig{"openai": {URL: "https://api.openai.com", Format: "openai"}}
+	cfg.Models.Primary = "openai/gpt-4o"
 	if j := BuildMechanicWorkspaceJudgeFromConfig(&cfg, nil); j == nil {
-		t.Error("a configured provider must yield a live judge")
+		t.Error("a non-local provider must yield a live judge")
 	}
 }
 

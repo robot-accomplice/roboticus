@@ -18,7 +18,7 @@ var sessionsListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List all sessions",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		data, err := readLocalSessions(commandContext(cmd), 100)
+		data, err := resolveSessions(commandContext(cmd), 100)
 		if err != nil {
 			return err
 		}

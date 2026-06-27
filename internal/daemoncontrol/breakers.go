@@ -16,6 +16,7 @@ import (
 const (
 	defaultRequestTimeout = 10 * time.Second
 	breakerResetCommand   = "routing.breaker.reset"
+	breakerOpenCommand    = "routing.breaker.open"
 )
 
 // Client talks to a running Roboticus daemon through the non-REST control seam.
@@ -89,6 +90,49 @@ func (c Client) ResetBreaker(ctx context.Context, provider string) (map[string]a
 		data, ok := msg.Data.(map[string]any)
 		if !ok {
 			return nil, fmt.Errorf("breaker reset response had unexpected shape")
+		}
+		if msg.Type == "routing.breaker.error" {
+			return data, fmt.Errorf("%v", data["detail"])
+		}
+		return data, nil
+	}
+}
+
+// ForceOpenBreaker quarantines one provider breaker in the running daemon — an
+// operator kill-switch to halt a runaway provider loop surgically. It stays open
+// until an explicit ResetBreaker. A provider is required.
+func (c Client) ForceOpenBreaker(ctx context.Context, provider string) (map[string]any, error) {
+	conn, cancel, err := c.dial(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer cancel()
+	defer func() { _ = conn.Close(websocket.StatusNormalClosure, "done") }()
+
+	requestID := fmt.Sprintf("cli-breaker-open-%d", time.Now().UnixNano())
+	if err := writeJSON(ctx, conn, api.ClientMessage{
+		Type: api.MsgControl,
+		Data: mustMarshal(api.ControlCommand{
+			Command: breakerOpenCommand,
+			Patch: map[string]any{
+				"provider":   strings.TrimSpace(provider),
+				"request_id": requestID,
+			},
+		}),
+	}); err != nil {
+		return nil, fmt.Errorf("send breaker open: %w", err)
+	}
+	for {
+		var msg api.ServerMessage
+		if err := readJSON(ctx, conn, &msg); err != nil {
+			return nil, fmt.Errorf("read breaker open response: %w", err)
+		}
+		if msg.Type != "routing.breaker.updated" && msg.Type != "routing.breaker.error" {
+			continue
+		}
+		data, ok := msg.Data.(map[string]any)
+		if !ok {
+			return nil, fmt.Errorf("breaker open response had unexpected shape")
 		}
 		if msg.Type == "routing.breaker.error" {
 			return data, fmt.Errorf("%v", data["detail"])

@@ -122,7 +122,6 @@ The database uses WAL journal mode with foreign keys enabled and a 5-second busy
 | `canary_model` | string | `""` | Model for canary testing. Required if `canary_fraction > 0`. |
 | `blocked_models` | string[] | `[]` | Models that should never be selected. |
 | `per_provider_timeout_seconds` | int | `30` | Timeout per provider attempt. Must be >= 5. |
-| `max_total_inference_seconds` | int | `90` | Maximum total inference time including retries. |
 | `max_fallback_attempts` | int | `3` | Maximum number of fallback provider attempts. |
 
 ```toml
@@ -584,7 +583,6 @@ The configuration is validated on load. Validation errors prevent startup.
 18. `canary_model` required when `canary_fraction > 0` (and vice versa)
 19. `canary_model` must not appear in `blocked_models`
 20. `per_provider_timeout_seconds` must be >= 5
-21. `max_total_inference_seconds` must be >= `per_provider_timeout_seconds`
 
 ## Tilde Expansion
 

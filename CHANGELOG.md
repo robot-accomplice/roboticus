@@ -6,6 +6,116 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [1.3.7] - 2026-06-27
+
+Triage-driven hardening patch. Real-world operation of the strixfeind/Duncan
+instances surfaced an outage class (a slow serialized DB writer stalling every
+subsystem) plus a long tail of honesty and install defects. Theme: keep the
+daemon alive and honest. Outage and stability hardening, answer-fidelity (deliver
+the model's content, never a canned non-answer), install/ops correctness, and the
+first foundations of systemic DB-access fairness.
+
+### Added
+
+- **Operator circuit kill-switch.** `roboticus circuit open|quarantine <provider>`
+  lets the operator force a provider out of rotation (and back) without editing
+  config, for fast incident response.
+- **DB-access fairness foundations.** A write-fairness gate with per-subsystem,
+  caller-tagged write accounting and a daemon-routed reset, plus writer lock-hold
+  instrumentation at the choke point. Every hygiene cycle now surfaces who spent
+  the single serialized writer's budget (Rule 14), the groundwork for the
+  priority-admission gate.
+- **SIGUSR1 goroutine dump** for hang diagnostics — the daemon writes a full
+  goroutine trace to `~/.roboticus/goroutine-dump-<ts>.txt` on signal, the tool
+  that root-caused the boot-hang and startup-stall incidents this cycle (#6).
+- **Background inference-storm attribution.** Caller-id instrumentation tags every
+  background inference so a runaway driver can be pinned from recorded state
+  rather than guessed (Rule 14).
+- **Autonomy is not permission.** The Agents page now states plainly that raising
+  autonomy does not grant new authority (F22).
+
+### Changed
+
+- **All-in on shaping: guard exhaustion never substitutes a canned message.** When
+  a guard chain exhausts, the model's own content is delivered through a single
+  answer-fidelity delivery chokepoint; the now-dead canned-message helpers were
+  removed. A correct answer is never discarded for a templated non-answer (F25).
+- **Capability-denial over-constrainer culled to observe-only.** The reactive
+  capability-denial guard is de-fanged to honesty-only (it suppresses no
+  policy/sandbox/financial/prompt-leak guard) and logs every would-fire for the
+  termination soak.
+- **Zero cloud budget degrades, it does not block.** An autonomous turn with no
+  cloud budget falls back to the free local route instead of hard-failing
+  (educate, don't forbid).
+- **Removed the dead `max_total_inference_seconds` knob** — a misleading control
+  that did nothing.
+
+### Fixed
+
+- **Hygiene writer-contention outage.** A missing index made the agency-decisions
+  hygiene sweep hold the single serialized writer for 57–84s, stalling every
+  subsystem behind it. Indexed `agency_decisions(candidate_id, outcome)`; the
+  sweep is now sub-second.
+- **Startup-stall outage (2026-06-26 RCA).** The per-turn diagnostic trail, the
+  demoted memory tier, and `pipeline_traces`/`model_selection_events` grew
+  unbounded, so boot-time hygiene stalled. All are now age-capped.
+- **Session expiry keyed on real activity.** Stale-active-session expiry now keys
+  on the last real turn/message, not `updated_at` (which only moves on archive),
+  so an old-but-actively-used conversation is never severed.
+- **Obsidian vault scan can no longer hang the boot.** A vault path on a
+  TCC-gated / iCloud / hung filesystem blocked `os.OpenFile` indefinitely and
+  bricked the daemon boot; the scan is now bounded by a boot timeout and the
+  optional vault provider is skipped if it exceeds it.
+- **Circuit breaker recovers on provider health** and no longer trips on a local
+  model load timeout (cold-start latency is not a provider fault).
+- **Turn-timeout no longer dead-ends with a canned giveup**, and a local-model
+  timeout is no longer misattributed to a network/credit failure — the failure
+  presenter tells the truth about what happened.
+- **Conversation mode no longer hides a truthful status.** The suppress-then-strip
+  path stopped swallowing honest short answers, and short diagnostic questions
+  classify as questions, not conversational filler (#9).
+- **`/status` reports the configured and the executing model distinctly**, so a
+  fallback in effect is visible rather than masked.
+- **Embedder activation is honest (F4).** An unresolved `embedding_provider` maps
+  to the bundled embedder (engine included) instead of silently dropping to the
+  n-gram floor, and a canceled caller context no longer triggers a false n-gram
+  fallback or misreported failure.
+- **`disabled_bundled_providers` is honored authoritatively (F12)** — a disabled
+  provider is dropped from routing candidates and the fallback chain and stops
+  appearing in `/api/health`.
+- **Bundled-chat provider honors `ROBOTICUS_CHAT_SIDECAR_PORT`**, matching the
+  sidecar spawn, so a co-located instance's inference no longer dials the wrong
+  port (release soak-gate blocker).
+- **A keyless fallback provider warns** instead of silently being an unusable
+  routing entry.
+- **Live model-swap repoints `models.primary` to the new gguf (F10)** so the swap
+  takes effect, and context-overflow returns an honest error while restart reports
+  the new pid (F14).
+- **Installer correctness (I3/I4/I5):** SELinux exec context, systemd `User`/`HOME`,
+  and a sane `RestartSec`; the upgrade now guarantees the replaced binary is
+  OS-launchable on the target platform.
+- **Agency and mechanic honesty.** Autonomous turns bind to the explicit
+  bundled-local route; the workspace and grounding judges skip when the call
+  routes local (storm fix, P0); mechanic security posture comes from one shared
+  auditor (no more false green); `agent.delegation_enabled` actually gates
+  dispatch; and orchestrate-subagents reaches a terminal state and tells the truth
+  (#20).
+- **Dashboard / UX.** Agency confirmation reads as a confirm step, not a blocking
+  error (F21); the Agents-page Autonomy/Agency slider no longer navigates away
+  (F20); Integrations show compact one-line channel rows with inline TEST.
+- **Honest logs and visible denials.** Walletless install logs INFO, not ERROR
+  (F13); a non-allowlisted sender's denial is visible, not a silent DEBUG drop;
+  the channel health view checks the keystore key the daemon actually uses (no
+  false `missing_token_ref` for Telegram).
+- **`sessions list` routes through the daemon** (honoring `--url`, fail-loud)
+  instead of a silent direct DB read; `mechanic check` gives an honest
+  primary-provider verdict; revenue LIST no longer 500s on unsettled (NULL
+  settlement) rows.
+- **Per-turn `context_snapshots` are written** so memory analytics are no longer
+  blind, and no post-success model re-runs fire on a slow local route (F28 wedge).
+- **`columns_json` tolerates both formats**, killing ~13 false "deserialize"
+  warnings at boot.
+
 ## [1.3.6] - 2026-06-25
 
 Incident-driven patch. A runaway one-shot-as-recurring cron fired every minute for ~9 hours,

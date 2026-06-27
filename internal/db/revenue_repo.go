@@ -398,32 +398,16 @@ func nullString(s string) sql.NullString {
 
 // scanOpportunity scans a single row from QueryRowContext.
 func scanOpportunity(row *sql.Row) (*RevenueOpportunityRow, error) {
-	var r RevenueOpportunityRow
-	var qualReason, scoreReason, planJSON, evidenceJSON, requestID sql.NullString
-	var settlementRef, settledAt, taxDest sql.NullString
-	err := row.Scan(
-		&r.ID, &r.Source, &r.Strategy, &r.PayloadJSON, &r.ExpectedRevenueUSDC, &r.Status,
-		&qualReason, &r.ConfidenceScore, &r.EffortScore, &r.RiskScore,
-		&r.PriorityScore, &r.RecommendedApproved, &scoreReason, &planJSON,
-		&evidenceJSON, &requestID, &settlementRef, &r.SettledAmountUSDC,
-		&r.AttributableCostsUSDC, &r.NetProfitUSDC, &r.TaxRate, &r.TaxAmountUSDC,
-		&r.RetainedEarningsUSDC, &taxDest, &settledAt,
-		&r.CreatedAt, &r.UpdatedAt,
-	)
+	// Delegate to the shared scanner (*sql.Row satisfies scannerRow) so the by-id path
+	// and the LIST path stay byte-identical — including the #14 NULL-settlement-float
+	// handling. Previously they were duplicated and only LIST exercised the NULL row.
+	r, err := scanOpportunityRow(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	r.QualificationReason = qualReason.String
-	r.ScoreReason = scoreReason.String
-	r.PlanJSON = planJSON.String
-	r.EvidenceJSON = evidenceJSON.String
-	r.RequestID = requestID.String
-	r.SettlementRef = settlementRef.String
-	r.SettledAt = settledAt.String
-	r.TaxDestinationWallet = taxDest.String
 	return &r, nil
 }
 
@@ -437,18 +421,29 @@ func scanOpportunityRow(rows scannerRow) (RevenueOpportunityRow, error) {
 	var r RevenueOpportunityRow
 	var qualReason, scoreReason, planJSON, evidenceJSON, requestID sql.NullString
 	var settlementRef, settledAt, taxDest sql.NullString
+	// Settlement financials are NULL until an opportunity settles — scan them through
+	// sql.NullFloat64 so an unsettled row (net_profit_usdc / retained_earnings_usdc NULL)
+	// does not fail rows.Scan with "converting NULL to float64", which 500'd the LIST
+	// endpoint for any non-empty dataset (#14). Default to 0 when unsettled.
+	var settledAmount, attribCosts, netProfit, taxRate, taxAmount, retainedEarnings sql.NullFloat64
 	err := rows.Scan(
 		&r.ID, &r.Source, &r.Strategy, &r.PayloadJSON, &r.ExpectedRevenueUSDC, &r.Status,
 		&qualReason, &r.ConfidenceScore, &r.EffortScore, &r.RiskScore,
 		&r.PriorityScore, &r.RecommendedApproved, &scoreReason, &planJSON,
-		&evidenceJSON, &requestID, &settlementRef, &r.SettledAmountUSDC,
-		&r.AttributableCostsUSDC, &r.NetProfitUSDC, &r.TaxRate, &r.TaxAmountUSDC,
-		&r.RetainedEarningsUSDC, &taxDest, &settledAt,
+		&evidenceJSON, &requestID, &settlementRef, &settledAmount,
+		&attribCosts, &netProfit, &taxRate, &taxAmount,
+		&retainedEarnings, &taxDest, &settledAt,
 		&r.CreatedAt, &r.UpdatedAt,
 	)
 	if err != nil {
 		return r, err
 	}
+	r.SettledAmountUSDC = settledAmount.Float64
+	r.AttributableCostsUSDC = attribCosts.Float64
+	r.NetProfitUSDC = netProfit.Float64
+	r.TaxRate = taxRate.Float64
+	r.TaxAmountUSDC = taxAmount.Float64
+	r.RetainedEarningsUSDC = retainedEarnings.Float64
 	r.QualificationReason = qualReason.String
 	r.ScoreReason = scoreReason.String
 	r.PlanJSON = planJSON.String

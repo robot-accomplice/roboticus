@@ -36,6 +36,20 @@ func (s *Service) ResetBreaker(providerName string) error {
 	return nil
 }
 
+// RecoverBreakerOnHealth closes a provider's breaker in response to a verified
+// health signal (e.g. the bundled chat sidecar reporting healthy + passing a
+// generation probe), without overriding an operator force-open or a real credit
+// trip. It is the auto-recovery path for a stuck-open breaker on a sole local
+// route: unlike ResetBreaker it is NOT an operator action, so it does not clear
+// the durable funding record. Returns true when it actually cleared a
+// tripped/failing breaker (for an honest "recovered" log at the call site).
+func (s *Service) RecoverBreakerOnHealth(providerName string) bool {
+	if s == nil || s.breakers == nil {
+		return false
+	}
+	return s.breakers.RecoverProviderOnHealth(providerName)
+}
+
 // ForceOpenBreaker force-opens the circuit breaker for a named provider.
 // Unlike normal open, this is only cleared by an explicit Reset call.
 func (s *Service) ForceOpenBreaker(providerName string) error {
@@ -82,6 +96,26 @@ func (s *Service) ModelCallTimeout(model string) time.Duration {
 		return defaultProviderTimeout(client.provider)
 	}
 	return 0
+}
+
+// RouteIsLocal reports whether the given model resolves to a LOCAL provider (the
+// bundled chat host, Ollama, etc.). Background maintenance callers use it to skip
+// bounded-deadline classify calls a slow CPU-bound local model cannot meet — a
+// doomed call that, repeated on a heartbeat, storms the inference path and trips
+// the local breaker (RCA 2026-06-26: the workspace judge's 6s call to the local
+// primary was the delayed-start storm driver). It resolves the route the call
+// would ACTUALLY take, not whether some cloud provider is merely configured. An
+// empty/unresolvable model returns false (treated as non-local) so a caller that
+// cannot identify its route does not silently disable itself.
+func (s *Service) RouteIsLocal(model string) bool {
+	provider := model
+	if i := strings.Index(model, "/"); i >= 0 {
+		provider = model[:i]
+	}
+	if client, ok := s.providers[provider]; ok && client != nil && client.provider != nil {
+		return client.provider.IsLocal
+	}
+	return false
 }
 
 // Fallbacks returns the ordered fallback model list.

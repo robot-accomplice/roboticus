@@ -104,7 +104,6 @@ type RoutingConfig struct {
 	CanaryModel            string              `json:"canary_model" toml:"canary_model" mapstructure:"canary_model"`
 	BlockedModels          []string            `json:"blocked_models" toml:"blocked_models" mapstructure:"blocked_models"`
 	PerProviderTimeoutSecs int                 `json:"per_provider_timeout_seconds" toml:"per_provider_timeout_seconds" mapstructure:"per_provider_timeout_seconds"`
-	MaxTotalInferenceSecs  int                 `json:"max_total_inference_seconds" toml:"max_total_inference_seconds" mapstructure:"max_total_inference_seconds"`
 	MaxFallbackAttempts    int                 `json:"max_fallback_attempts" toml:"max_fallback_attempts" mapstructure:"max_fallback_attempts"`
 	LocalFirst             bool                `json:"local_first" toml:"local_first" mapstructure:"local_first"`
 	Profile                *RoutingProfileData `json:"profile,omitempty" toml:"profile" mapstructure:"profile"` // persisted 6-axis profile (lossless)

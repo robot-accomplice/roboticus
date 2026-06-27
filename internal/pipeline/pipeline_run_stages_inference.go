@@ -87,7 +87,7 @@ func (p *Pipeline) stagePrepareInference(ctx context.Context, pc *pipelineContex
 				budget = 32768
 			}
 		}
-		var sysToks, memToks, histToks int
+		var sysToks, memToks, histToks, histDepth int
 		for _, m := range pc.session.Messages() {
 			msgTokens := llm.EstimateTokens(m.Content)
 			switch m.Role {
@@ -95,12 +95,14 @@ func (p *Pipeline) stagePrepareInference(ctx context.Context, pc *pipelineContex
 				sysToks += msgTokens
 			case "user", "assistant":
 				histToks += msgTokens
+				histDepth++
 			}
 		}
 		if pc.memoryBlock != "" {
 			memToks = llm.EstimateTokens(pc.memoryBlock)
 		}
 		AnnotateContextBudgetTrace(pc.tr, budget, sysToks, 0, memToks, histToks)
+		p.recordContextSnapshot(ctx, pc, budget, sysToks, memToks, histToks, histDepth)
 	}
 
 	// Annotate stable routing config. The actual routing winner/candidates
@@ -141,6 +143,40 @@ func (p *Pipeline) stagePrepareInference(ctx context.Context, pc *pipelineContex
 				"subagent_direct_to_user": false,
 			},
 		)
+	}
+}
+
+// recordContextSnapshot persists the per-turn context-budget breakdown to context_snapshots
+// (#5). The Go pipeline never wrote this table — a port gap (the prod rows stop at the Rust-era
+// 2026-04-06) that left memory-analytics, efficiency attribution, and the profile memory-rate
+// blind: retrieval_hits read 0 despite real retrievals because RetrievalQualityAvg counts
+// snapshots with memory_tokens>0 over a recent window and there were none. It is a single short
+// INSERT tagged as a diagnostics writer so it yields to critical writers under the DB-access
+// fairness gate and never holds the serialized writer. Best-effort: a failure is logged, not fatal.
+func (p *Pipeline) recordContextSnapshot(ctx context.Context, pc *pipelineContext, budget, sysToks, memToks, histToks, histDepth int) {
+	if p.store == nil || strings.TrimSpace(pc.turnID) == "" {
+		return
+	}
+	model := strings.TrimSpace(pc.cfg.ModelOverride)
+	if model == "" && p.llmSvc != nil {
+		model = p.llmSvc.Primary()
+	}
+	// complexity_level is the L0-L3 budget tier (the schema CHECK-constrains it to that set).
+	levels := [4]string{"L0", "L1", "L2", "L3"}
+	tier := pc.cfg.BudgetTier
+	if tier < 0 {
+		tier = 0
+	} else if tier > 3 {
+		tier = 3
+	}
+	wctx := core.WithDBWriter(ctx, core.DBWriterDiagnostics)
+	if _, err := p.store.ExecContext(wctx,
+		`INSERT INTO context_snapshots
+		   (turn_id, complexity_level, token_budget, system_prompt_tokens, memory_tokens, history_tokens, history_depth, model)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		pc.turnID, levels[tier], budget, sysToks, memToks, histToks, histDepth, model,
+	); err != nil {
+		p.errBus.ReportIfErr(err, "pipeline", "record_context_snapshot", core.SevWarning)
 	}
 }
 

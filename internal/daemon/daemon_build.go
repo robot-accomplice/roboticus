@@ -40,7 +40,7 @@ func (b *daemonBuilder) phaseChannels() {
 
 	// Register channel adapters from config + keystore.
 	// All tokens come from keystore — no env var fallback.
-	telegramToken := resolveChannelToken("", "telegram_bot_token", b.ks)
+	telegramToken := resolveChannelToken("", channel.DefaultTelegramTokenKeystoreName, b.ks)
 	if telegramToken != "" {
 		// Discover allowed chat IDs from existing Telegram sessions in the DB,
 		// augmented with any explicitly configured in rich config.
@@ -74,7 +74,7 @@ func (b *daemonBuilder) phaseChannels() {
 	}
 	if b.cfg.Channels.WhatsApp != nil && b.cfg.Channels.WhatsApp.Enabled {
 		waCfg := channel.WhatsAppConfig{
-			Token:                 resolveChannelToken("", "whatsapp_api_token", b.ks),
+			Token:                 resolveChannelToken("", channel.DefaultWhatsAppTokenKeystoreName, b.ks),
 			PhoneNumberID:         b.cfg.Channels.WhatsApp.PhoneNumberID,
 			VerifyToken:           b.cfg.Channels.WhatsApp.VerifyToken,
 			AppSecret:             b.cfg.Channels.WhatsApp.AppSecret,
@@ -226,6 +226,7 @@ func (b *daemonBuilder) phasePipeline() {
 			Enabled:       b.cfg.Context.CheckpointEnabled,
 			IntervalTurns: b.cfg.Context.CheckpointIntervalTurns,
 		},
+		DelegationDisabled:      !b.cfg.Agent.DelegationEnabled,
 		GroundingJudgeEnabled:   b.cfg.Agent.GroundingJudgeEnabled,
 		GroundingJudgeModel:     b.cfg.Agent.GroundingJudgeModel,
 		GroundingJudgeTimeoutMs: b.cfg.Agent.GroundingJudgeTimeoutMs,

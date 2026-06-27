@@ -70,14 +70,21 @@ func TestFinancialGuard_SemanticBelowThresholdPasses(t *testing.T) {
 	}
 }
 
-func TestCapabilityDenial_SemanticTriggersAfterToolEvidence(t *testing.T) {
+// TestCapabilityDenial_SemanticIsObserveOnlyAfterToolEvidence pins the
+// capability-denial guard DE-FANG (termination soak): the semantic
+// CAPABILITY_DENIAL branch no longer represses (retries) the answer. It is
+// observe-only — it logs the would-fire and passes the model's honest answer
+// through. The recorded prod behavior (60 fires/33d, dominated by honest
+// "the data isn't there" autonomy-loop reports, ~17% exhausted into canned
+// non-answers) showed the retry over-fires on honest limitation reports. If the
+// soak shows no regression this branch is deleted; if it regresses, reverted.
+func TestCapabilityDenial_SemanticIsObserveOnlyAfterToolEvidence(t *testing.T) {
 	ctx := &GuardContext{
 		ToolResults:    []ToolResultEntry{{ToolName: "read_file", Output: "file content"}},
 		SemanticScores: map[string]float64{"CAPABILITY_DENIAL": 0.15}, // margin > 0.08 threshold
 	}
-	res, fired := checkCapabilityDenialAfterToolEvidence("All set.", ctx) // no lexical denial phrase
-	if !fired || res.Passed {
-		t.Fatal("semantic CAPABILITY_DENIAL after real tool evidence must fire as a false denial")
+	if _, fired := checkCapabilityDenialAfterToolEvidence("All set.", ctx); fired {
+		t.Fatal("capability-denial guard is de-fanged: the semantic branch must NOT repress (retry); observe-only")
 	}
 }
 

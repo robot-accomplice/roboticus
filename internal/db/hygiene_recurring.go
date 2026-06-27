@@ -92,6 +92,209 @@ func (s *Store) repairOrphanedSessionRows(ctx context.Context) (int64, error) {
 	return removed, nil
 }
 
+// turnDiagnosticRetentionMinDays floors the per-turn diagnostic age cutoff so a
+// misconfigured zero/negative retention can never wipe the whole trail in one
+// pass: the diagnostic trail is Rule-14 RCA instrumentation, so a config slip
+// degrades it to a 7-day floor rather than to nothing.
+const turnDiagnosticRetentionMinDays = 7
+
+// repairAgedTurnDiagnostics caps the per-turn diagnostic trail
+// (turn_diagnostic_events) by AGE, independent of the parent turn's lifecycle.
+// Before this, the table was pruned ONLY when its parent turn was orphaned
+// (repairOrphanedSessionRows), so on an instance whose turns/sessions are
+// retained for months the highest-volume table in the schema grew unbounded:
+// 137k rows / 763MB by 2026-06-26, bloating state.db to 1.29GB. At that size a
+// startup write stalled behind the single SQLite WAL writer (writeDB
+// MaxOpenConns=1) and the daemon hung mid-boot — the prod outage RCA of
+// 2026-06-26. The trail is telemetry that is useful for days of RCA, not for the
+// life of the conversation, so it earns its own retention. Set-based single
+// DELETE: the writer is held only for the one statement, and once it runs each
+// heartbeat the table stays small so every subsequent pass is cheap.
+func (s *Store) repairAgedTurnDiagnostics(ctx context.Context, retentionDays int, now time.Time) (int64, error) {
+	if retentionDays < turnDiagnosticRetentionMinDays {
+		retentionDays = turnDiagnosticRetentionMinDays
+	}
+	cutoff := now.AddDate(0, 0, -retentionDays).UTC().Format("2006-01-02 15:04:05")
+	res, err := s.ExecContext(ctx,
+		`DELETE FROM turn_diagnostic_events WHERE created_at < ?`, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}
+
+// staleMemoryRetentionDays bounds how long a DEMOTED memory row (memory_state='stale')
+// lingers before the mechanic prunes it. The hygiene demotes decayed/low-value memory to
+// 'stale' (non-destructive, reversible) but nothing ever pruned the stale tier, so it grew
+// unbounded — working/episodic memory ran 79-99% stale by 2026-06-26 (the DB-bloat family).
+// Episodic memory is "past events with temporal decay"; decay -> stale -> prune is the
+// intended lifecycle, this completes it. 45 days is far past any realistic re-promotion
+// window, so the prune only reclaims long-dead decayed memory; the ACTIVE/promoted brain is
+// never touched, and working_memory (no memory_state column, agency-owned executive state)
+// is deliberately excluded — its lifecycle is owned by repairOrphanedSessionRows +
+// repairAgencyChurnArtifacts, not age.
+const staleMemoryRetentionDays = 45
+
+// repairAgedStaleMemory prunes long-demoted (memory_state='stale') episodic and semantic
+// memory past staleMemoryRetentionDays. Set-based per table; ONLY the stale tier, ONLY past
+// the generous cutoff — the active brain is untouched and the writer is held only briefly.
+func (s *Store) repairAgedStaleMemory(ctx context.Context, now time.Time) (int64, error) {
+	cutoff := now.AddDate(0, 0, -staleMemoryRetentionDays).UTC().Format("2006-01-02 15:04:05")
+	var removed int64
+	for _, table := range []string{"episodic_memory", "semantic_memory"} {
+		res, err := s.ExecContext(ctx,
+			`DELETE FROM `+table+` WHERE memory_state = 'stale' AND created_at < ?`, cutoff)
+		if err != nil {
+			return removed, err
+		}
+		if n, cErr := res.RowsAffected(); cErr == nil {
+			removed += n
+		}
+	}
+	return removed, nil
+}
+
+// stuckPlannedDelegationRetentionDays bounds how long a delegation outcome may sit
+// 'planned' before the mechanic heals it to a terminal state. Legitimate delegations
+// transition within a turn (seconds), so anything still 'planned' after a day never
+// dispatched. 1 day is comfortably past any in-flight outcome.
+const stuckPlannedDelegationRetentionDays = 1
+
+// repairStuckPlannedDelegations heals the #20 backlog: agent_delegation_outcomes rows
+// left 'planned' because the orchestrate-subagents tool recorded a plan that no executor
+// ever ran (prod: 524 rows / 16 days, zero errors). The source fix drives new plans to a
+// terminal state immediately; this pass ages the pre-fix backlog to 'failed' with an
+// honest Rule-14 reason so the delegation observability stops reporting a phantom queue.
+// Set-based single UPDATE on a small table — the writer is held only briefly.
+func (s *Store) repairStuckPlannedDelegations(ctx context.Context, now time.Time) (int64, error) {
+	cutoff := now.AddDate(0, 0, -stuckPlannedDelegationRetentionDays).UTC().Format("2006-01-02 15:04:05")
+	res, err := s.ExecContext(ctx,
+		`UPDATE agent_delegation_outcomes
+		    SET status = 'failed',
+		        error_message = 'never dispatched: no subagent executor ran this delegation (healed by hygiene, #20)'
+		  WHERE status = 'planned' AND created_at < ?`, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}
+
+// expiredSessionTTLDays bounds how long a session may sit 'active' without activity before
+// the mechanic expires it. Conservative (a week) so a conversation returned to within the
+// window is never disturbed; its history is retained and a fresh active session starts for the
+// scope on next use (the unique-active-scope partial index).
+const expiredSessionTTLDays = 7
+
+// sessionExpiryChunkSize bounds each expiry UPDATE so the first large backlog pass never holds
+// the single serialized writer (the #23 fairness directive); cheap on every pass thereafter.
+const sessionExpiryChunkSize = 1000
+
+// repairExpiredSessions transitions stale 'active' sessions to 'expired' (#1). The Go port never
+// wired a session governor (schedule.SessionGovernorTask and agent.SessionGovernor both exist but
+// neither is registered), so active sessions never expired — 8896 stuck 'active' by 2026-06-26,
+// which is why the count surfaces read ~8894/9920 against a 100-row page cap.
+//
+// Staleness is keyed on REAL last activity, not sessions.updated_at: updated_at is set at
+// creation and only bumped on archive (never per turn/message), so an old-but-actively-used
+// conversation has a frozen updated_at and an updated_at predicate would wrongly expire it,
+// severing a live conversation (release-premortem blocker, 2026-06-26). Instead a session is
+// expired only when it is active, was CREATED before the TTL window (so brand-new sessions are
+// never expired), AND has no turn and no message inside the window — i.e. genuinely dormant. The
+// NOT EXISTS probes ride idx_turns_session / idx_session_messages_session (session_id, created_at),
+// so they are index lookups, not scans. Chunked set-based UPDATE: each statement expires at most
+// sessionExpiryChunkSize rows so the serialized writer is released between batches.
+func (s *Store) repairExpiredSessions(ctx context.Context, now time.Time) (int64, error) {
+	cutoff := now.AddDate(0, 0, -expiredSessionTTLDays).UTC().Format("2006-01-02 15:04:05")
+	var total int64
+	for {
+		res, err := s.ExecContext(ctx,
+			`UPDATE sessions SET status = 'expired'
+			  WHERE id IN (
+			    SELECT s.id FROM sessions s
+			     WHERE s.status = 'active'
+			       AND s.created_at < ?
+			       AND NOT EXISTS (SELECT 1 FROM turns t WHERE t.session_id = s.id AND t.created_at >= ?)
+			       AND NOT EXISTS (SELECT 1 FROM session_messages m WHERE m.session_id = s.id AND m.created_at >= ?)
+			     LIMIT ?
+			  )`, cutoff, cutoff, cutoff, sessionExpiryChunkSize)
+		if err != nil {
+			return total, err
+		}
+		n, _ := res.RowsAffected()
+		total += n
+		if n < sessionExpiryChunkSize {
+			break
+		}
+	}
+	return total, nil
+}
+
+// repairAgedPipelineTraces caps pipeline_traces (and its react_traces children)
+// by AGE, independent of the parent turn/session lifecycle. pipeline_traces is a
+// sibling of turn_diagnostic_events in the same per-turn diagnostic class: before
+// this it was pruned ONLY on session-cascade delete (deleteSessionCascade), so on
+// an instance whose sessions are retained for months it grew unbounded just like
+// turn_diagnostic_events did before its own age cap — the unbounded-growth class
+// behind the 2026-06-26 startup-stall outage (state.db bloated to 1.29GB, a
+// startup write stalled behind the single SQLite WAL writer). At outage time
+// pipeline_traces was ~80MB. Reuses the turnDiagnosticRetentionMinDays floor: the
+// trail is Rule-14 RCA telemetry useful for days, not the life of the
+// conversation, so a misconfigured zero/negative retention degrades it to the
+// floor rather than wiping it.
+//
+// react_traces references pipeline_traces(id) (NOT NULL, foreign_keys=ON), so the
+// aged children MUST be deleted FIRST — deleting the parents first would trip the
+// FK (and orphan the children with it off). Both DELETEs key on the PARENT's
+// created_at via the same cutoff: the inner select hits idx_pipeline_traces_created
+// and the react_traces match hits idx_react_traces_pipeline. Set-based, so the
+// writer is held only briefly and the tables stay small thereafter.
+func (s *Store) repairAgedPipelineTraces(ctx context.Context, retentionDays int, now time.Time) (reactRemoved int64, pipelineRemoved int64, err error) {
+	if retentionDays < turnDiagnosticRetentionMinDays {
+		retentionDays = turnDiagnosticRetentionMinDays
+	}
+	cutoff := now.AddDate(0, 0, -retentionDays).UTC().Format("2006-01-02 15:04:05")
+
+	// FK-ordered: prune children of to-be-pruned parents first.
+	res, err := s.ExecContext(ctx,
+		`DELETE FROM react_traces
+		  WHERE pipeline_trace_id IN (
+		    SELECT id FROM pipeline_traces WHERE created_at < ?
+		  )`, cutoff)
+	if err != nil {
+		return 0, 0, err
+	}
+	reactRemoved, _ = res.RowsAffected()
+
+	res, err = s.ExecContext(ctx,
+		`DELETE FROM pipeline_traces WHERE created_at < ?`, cutoff)
+	if err != nil {
+		return reactRemoved, 0, err
+	}
+	pipelineRemoved, _ = res.RowsAffected()
+	return reactRemoved, pipelineRemoved, nil
+}
+
+// repairAgedModelSelectionEvents caps model_selection_events by AGE, independent
+// of the parent turn/session lifecycle. Same per-turn diagnostic class and same
+// unbounded-growth story as repairAgedPipelineTraces (~46MB at outage time, pruned
+// only on session-cascade before this). No child table references it, so a single
+// set-based DELETE on the age cutoff suffices; reuses the same RCA-floor rationale.
+func (s *Store) repairAgedModelSelectionEvents(ctx context.Context, retentionDays int, now time.Time) (int64, error) {
+	if retentionDays < turnDiagnosticRetentionMinDays {
+		retentionDays = turnDiagnosticRetentionMinDays
+	}
+	cutoff := now.AddDate(0, 0, -retentionDays).UTC().Format("2006-01-02 15:04:05")
+	res, err := s.ExecContext(ctx,
+		`DELETE FROM model_selection_events WHERE created_at < ?`, cutoff)
+	if err != nil {
+		return 0, err
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
+}
+
 // repairStaleDeadTasks removes abandoned pending orchestration tasks older than
 // staleDeadTaskRetentionDays. Conservative: only 'pending' tasks of the
 // orchestration source past the cutoff — a task that advanced to any terminal or

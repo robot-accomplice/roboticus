@@ -188,7 +188,14 @@ func (c *Client) parseErrorResponseBody(statusCode int, body []byte) error {
 		strings.Contains(lowerBody, "context_length_exceeded") ||
 		strings.Contains(lowerBody, "maximum context") ||
 		strings.Contains(lowerBody, "too many tokens") ||
-		strings.Contains(lowerBody, "reduce the length")
+		strings.Contains(lowerBody, "reduce the length") ||
+		// llama.cpp / the bundled chat host signature (F14): a prompt larger than
+		// --ctx-size is rejected with this distinctive body, e.g. "request (8416
+		// tokens) exceeds the available context size (8192 tokens)". Without these
+		// it fell through to a generic ErrLLM ("no meaningful response after 2
+		// attempts"), wrongly blaming the model for an oversized request.
+		strings.Contains(lowerBody, "exceed_context_size") ||
+		strings.Contains(lowerBody, "exceeds the available context size")
 
 	switch {
 	case isBillingError:

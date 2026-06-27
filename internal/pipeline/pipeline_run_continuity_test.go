@@ -38,18 +38,24 @@ func TestPipeline_WebEvidenceRequiredBlocksAfterRepeatedNoToolAnswer(t *testing.
 	if err != nil {
 		t.Fatalf("pipeline run failed: %v", err)
 	}
+	// All-in on shaping (2026-06-26): the web-evidence guard no longer substitutes a
+	// canned blocker at exhaustion — it delivers the model's content. Live-web-
+	// evidence correctness moves to generation-time shaping (force the web read),
+	// not a terminal canned message.
 	lower := strings.ToLower(out.Content)
-	for _, want := range []string{
+	for _, canned := range []string{
 		"couldn't read the source(s) you referenced",
 		"confirm or re-share",
-		"https://example.com",
 	} {
-		if !strings.Contains(lower, want) {
-			t.Fatalf("output missing %q: %q", want, out.Content)
+		if strings.Contains(lower, canned) {
+			t.Fatalf("guard exhaustion must no longer substitute a canned web-evidence blocker: %q", out.Content)
 		}
 	}
-	if exec.calls != 3 {
-		t.Fatalf("executor calls = %d, want bounded guard attempts only", exec.calls)
+	if strings.TrimSpace(out.Content) == "" {
+		t.Fatalf("expected the model's content to be delivered, got empty")
+	}
+	if exec.calls < 1 || exec.calls > 6 {
+		t.Fatalf("executor calls = %d, want a bounded (non-runaway) number of guard attempts", exec.calls)
 	}
 }
 

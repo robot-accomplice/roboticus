@@ -100,22 +100,6 @@ func (p *Pipeline) maybeExpandTurnEnvelope(ctx context.Context, session *Session
 	if !policy.AllowRetryExpansion || policy.Weight != TurnWeightLight || session == nil {
 		return policy
 	}
-	if verifyResult.HasIssue("off_topic_social_turn") {
-		if dr != nil {
-			dr.RecordEvent("turn_envelope_kept_light", "ok",
-				"turn envelope stayed minimal for social-turn retry",
-				"The system kept the lightweight envelope because widening context would reinforce the off-topic operational drift.",
-				map[string]any{
-					"weight":            string(policy.Weight),
-					"blocking_issue":    "off_topic_social_turn",
-					"allow_expansion":   policy.AllowRetryExpansion,
-					"lightweight_tools": policy.LightweightToolSurface,
-				},
-			)
-			p.storeTurnDiagnostics(ctx, dr)
-		}
-		return policy
-	}
 	expanded := policy.Expanded()
 	if p.retriever != nil && session.MemoryContext() == "" {
 		query := latestUserMessageContentForPipeline(session)

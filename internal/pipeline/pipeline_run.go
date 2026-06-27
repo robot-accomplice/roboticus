@@ -31,6 +31,11 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (*Outcome, 
 	if p.store == nil {
 		return nil, core.NewError(core.ErrConfig, "pipeline requires a database store")
 	}
+	// Tag the inference/request persistence path so its writes are accounted as a
+	// CRITICAL writer (never yields the serialized writer) — the user is waiting on
+	// it. Diagnostics writes inside the pipeline run on their own persistenceContext
+	// and stay tagged "diagnostics" (background), so they remain separable here.
+	ctx = core.WithDBWriter(ctx, core.DBWriterPipelinePersist)
 
 	pc := &pipelineContext{
 		cfg:   cfg,

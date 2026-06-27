@@ -1,0 +1,476 @@
+{
+  "id": "v1-3-7",
+  "version": "1.3.7",
+  "name": "v1.3.7",
+  "status": "in-progress",
+  "posture": "on-track",
+  "summary": "GATE GO (2026-06-26): full behavioral soak GREEN (9/9) + ABORT premortem GO; 3 real defects the gate caught were fixed (session-expiry updated_at keying, chat-provider port, vault-scan boot hang). Real-world local-first hardening: everything surfaced running roboticus for real on a Fedora/SELinux server (strixfeind triage). TIER 1 (install-blocking + correctness): the installer trio (SELinux exec context, systemd User/HOME, sane RestartSec) so the install produces a WORKING service; a provider circuit breaker that recovers on health (a stuck breaker = total outage on a cloud-disabled local-only box); F4 embedder<->correction binding (correctness floor); F10 live-swap model identity (models.primary + status/health + Comparison re-key); the schema-registry dual-format columns_json fix (false WRN every boot). TIER 2 (cost/control/hygiene): the guards cull + bounded guard-retries; model-exerciser backoff on an open breaker; agency-runs-local + autonomous-spend cost guard; per-provider disable/keep/re-enable (F12); log-honesty (walletless ERROR->INFO + keyless-fallback warning); Integrations compact rows; /status model line. Tier 3 (download no-cap+cancel, model removal/GC, hardware-profile, GPU offload, controller-sidecar) parked as v1.3.8 candidates, pulled only if Tier 1+2 land fast. Patch cadence: focused + complete.",
+  "targetWindow": "Patch ceremony per docs/testing/release-procedure.md; fast-follow to v1.3.6 (operator: get 1.3.7 ready the second v1.3.6 is out).",
+  "lastUpdated": "2026-06-27T00:00:00Z",
+  "updateSource": "v1.3.7-release-ceremony (gate GO: full soak GREEN + ABORT GO)",
+  "scope": {
+    "required": [
+      {
+        "id": "installer-selinux-binary-context",
+        "title": "Installer: relabel binary SELinux context (203/EXEC)",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "tier1-correctness-and-install",
+        "dependsOn": [],
+        "summary": "restorecon/chcon -t bin_t on the placed binary + post-install exec verification. Hits EVERY SELinux-enforcing install (Fedora/RHEL/CentOS). See roadmap installer-selinux-binary-context.",
+        "evidence": [
+          "roadmap: installer-selinux-binary-context",
+          "v1.3.7: fix(installer): SELinux exec context + systemd User/HOME + sane RestartSec (I3/I4/I5)"
+        ]
+      },
+      {
+        "id": "installer-systemd-unit-user-home",
+        "title": "Installer: systemd unit runs as the installing user with their HOME",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "tier1-correctness-and-install",
+        "dependsOn": [],
+        "summary": "Generate User=/Group=/Environment=HOME=<installing user> so the service uses the same data dir the user set up (no root/empty-data split-brain). See roadmap installer-systemd-unit-user-home.",
+        "evidence": [
+          "roadmap: installer-systemd-unit-user-home",
+          "v1.3.7: fix(installer): systemd User/HOME (I4)"
+        ]
+      },
+      {
+        "id": "installer-systemd-restartsec-and-warm-restart",
+        "title": "Installer: sane RestartSec (not 120s) + warm-restart note",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "tier1-correctness-and-install",
+        "dependsOn": [],
+        "summary": "RestartSec=120 blanks the service 2min on every restart; generate 2-5s. Plus a warm-keep/fast-revalidate note (restart-to-ready dominated by ~15-20s model load). See roadmap installer-systemd-restartsec-and-warm-restart.",
+        "evidence": [
+          "roadmap: installer-systemd-restartsec-and-warm-restart",
+          "v1.3.7: fix(installer): sane RestartSec + warm-restart (I5)"
+        ]
+      },
+      {
+        "id": "breaker-recovers-on-provider-health",
+        "title": "Provider breaker recovers on health (stuck breaker = total outage on local-only)",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "critical",
+        "owner": "maintainer",
+        "workstreamId": "tier1-correctness-and-install",
+        "dependsOn": [],
+        "summary": "FATAL under cloud-disabled: a stuck-open bundled-chat breaker blocks the healthy sole local route, no self-recovery, generic canned message. Recover on /health, don't trip on slow load, clear in-memory breakers on restart, name the breaker-open case. See roadmap breaker-recovers-on-provider-health.",
+        "evidence": [
+          "roadmap: breaker-recovers-on-provider-health"
+        ]
+      },
+      {
+        "id": "local-inference-deadline-and-storm-driver",
+        "title": "P0: local sidecar inference deadline too short + unidentified ~6s no-backoff failure storm",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "critical",
+        "owner": "maintainer",
+        "workstreamId": "tier1-correctness-and-install",
+        "dependsOn": [],
+        "summary": "Prod Duncan recorded-state RCA (triage 2026-06-26): a background subsystem fires bundled-chat inference every ~6s for 32h+ (~600 failed/hr) with a context deadline far shorter than the slow local 14B's real latency (first-token >=7.7s, cold agent turn ~59s); the sidecar is HEALTHY throughout. With fallbacks:[] each timeout tripped the breaker -> total local outage + canned fallback. LANDED in v1.3.7: (a) breaker no longer trips on local load/deadline timeouts (breaker-recovers item) so the storm can't short-circuit user turns; (b) answer-fidelity — the canned message no longer misattributes a local timeout to network/credit/temporary; (c) Rule-14 caller-id instrumentation (core.WithLLMCaller + untagged-caller goroutine-stack capture) to PIN the still-unidentified driver. REMAINING: pin the driver via the instrumentation, give the local path an adequate deadline (>=60s / honor per_provider_timeout), add exponential backoff/cap on the retry driver, and surface a per-host local-sidecar timeout knob with an already-adequate default. The 235-task delegated backlog was DISPROVEN as the driver (drained, cadence unchanged).",
+        "evidence": [
+          "triage RCA 2026-06-26: client.go per-call deadline rides caller ctx; service_complete.go all-providers-failed storm",
+          "committed: breaker no-trip-on-local-timeout, answer-fidelity presenter, caller-id instrumentation",
+          "v1.3.7: fix(mechanic): workspace judge storm skip on local routing (P0) + feat(llm): caller-id inference-storm attribution (Rule 14)"
+        ]
+      },
+      {
+        "id": "embedder-provision-validate-race",
+        "title": "F4: correction layer binds to the recovered semantic embedder (not stuck on n-gram)",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "tier1-correctness-and-install",
+        "dependsOn": [],
+        "summary": "Foundational correctness floor ran on n-gram despite a healthy semantic embedder (binding/status mismatch). See roadmap embedder-provision-validate-race.",
+        "evidence": [
+          "roadmap: embedder-provision-validate-race",
+          "v1.3.7: fix(embedder): unresolved embedding_provider maps to the bundled embedder + engine (F4 complete)"
+        ]
+      },
+      {
+        "id": "live-swap-propagate-model-identity",
+        "title": "F10: live model-swap propagates models.primary + status/health + re-keys Comparison",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "tier1-correctness-and-install",
+        "dependsOn": [],
+        "summary": "Install/pin updates local_chat_host.gguf but not models.primary; status/health + measured-Comparison bind to the stale identity. See roadmap live-swap-propagate-model-identity.",
+        "evidence": [
+          "roadmap: live-swap-propagate-model-identity",
+          "v1.3.7: fix(config): live model-swap repoints models.primary to the new gguf (F10)"
+        ]
+      },
+      {
+        "id": "mechanic-heal-delivery-queue-schema",
+        "title": "Schema registry: one canonical columns_json (dual-format []string vs []ColumnDef)",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "tier1-correctness-and-install",
+        "dependsOn": [],
+        "summary": "Producer/consumer mismatch -> ~13 false deserialize WRN every boot + transient nil-schema window. Unify the writer. See roadmap mechanic-heal-delivery-queue-schema.",
+        "evidence": [
+          "roadmap: mechanic-heal-delivery-queue-schema",
+          "v1.3.7: fix(db): tolerate both columns_json formats; kill ~13 false deserialize WRN at boot"
+        ]
+      },
+      {
+        "id": "guard-cull-and-canned-substitution-systemic",
+        "title": "Guards cull (empirical guards-off soak) + bound guard-retries on slow local",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "tier2-hygiene-and-control",
+        "dependsOn": [],
+        "summary": "Operator standing directive: cull the reactive over-constrainers via the guards-off soak; F7 - guard rejections ~double a ~74s local turn. See roadmap guard-cull-and-canned-substitution-systemic + guard-retries-compound-local-latency.",
+        "evidence": [
+          "roadmap: guard-cull-and-canned-substitution-systemic",
+          "v1.3.7: refactor(guards): remove dead canned helpers + F25 deliver-content + feat(guards): de-fang capability-denial to observe-only"
+        ],
+        "notes": "The guard cull + F25 deliver-content shipped in v1.3.7. DEFERRED to v1.3.8 (Rule 16): the de-fang of the capability-denial guard ships observe-only/honesty-only and needs a NAMED termination soak gate + a delete-or-keep deadline before the bypass is made permanent or deleted. Deferred because proving a guard can be removed requires a soak window of recorded would-fire logs, not a code edit; tracked as a v1.3.8 follow-up in the ABORT report."
+      },
+      {
+        "id": "model-exerciser-backoff-on-open-breaker",
+        "title": "F5/F6: model exerciser backs off on an open breaker; verify half-open recovery",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "tier2-hygiene-and-control",
+        "dependsOn": [],
+        "summary": "A benchmark exerciser re-fires every ~75s against an open breaker, holding it open + flooding logs. Back off; verify recovery. See roadmap model-exerciser-backoff-on-open-breaker + bundled-local-deadline-graceful-degradation.",
+        "evidence": [
+          "roadmap: model-exerciser-backoff-on-open-breaker"
+        ]
+      },
+      {
+        "id": "agency-runs-local-on-bundled-host",
+        "title": "Agency runs local on the bundled host + autonomous-spend cost guard",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "tier2-hygiene-and-control",
+        "dependsOn": [],
+        "summary": "Explicit bundled-local route for autonomous turns + a cost/circuit guard on autonomous paid spend. See roadmap agency-runs-local-on-bundled-host + agency-autonomous-spend-cost-guard.",
+        "evidence": [
+          "roadmap: agency-runs-local-on-bundled-host",
+          "v1.3.7: fix(agency): bind autonomous turns to bundled-local + zero cloud budget degrades to free local route"
+        ]
+      },
+      {
+        "id": "provider-disable-keep-reenable",
+        "title": "F12: per-provider disable/keep/re-enable (authoritative disabled_bundled_providers)",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "tier2-hygiene-and-control",
+        "dependsOn": [],
+        "summary": "disabled_bundled_providers is defeated by config materialization; make it authoritative (loader drops + materializer skips) or add enabled=false + UI toggle. See roadmap provider-disable-keep-reenable.",
+        "evidence": [
+          "roadmap: provider-disable-keep-reenable"
+        ]
+      },
+      {
+        "id": "wallet-fresh-install-passphrase-gap",
+        "title": "F13 + keyless-fallback: log-honesty (walletless ERROR->INFO; warn keyless fallbacks)",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "tier2-hygiene-and-control",
+        "dependsOn": [],
+        "summary": "Wallet poller logs ERROR for the expected walletless state (gate on existence -> INFO). Plus warn when fallbacks reference keyless providers. See roadmap wallet-fresh-install-passphrase-gap + fallback-references-keyless-provider-warning.",
+        "evidence": [
+          "roadmap: wallet-fresh-install-passphrase-gap"
+        ]
+      },
+      {
+        "id": "integrations-cards-compact-layout",
+        "title": "Integrations page: compact channel rows with inline TEST",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "tier2-hygiene-and-control",
+        "dependsOn": [],
+        "summary": "Oversized empty cards with a stranded TEST button -> compact one-line rows (name + status + Received/Sent + inline TEST). See roadmap integrations-cards-compact-layout.",
+        "evidence": [
+          "roadmap: integrations-cards-compact-layout"
+        ]
+      },
+      {
+        "id": "status-model-line-config-vs-executing",
+        "title": "/status Model line reports the configured + executing model",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "tier2-hygiene-and-control",
+        "dependsOn": [],
+        "summary": "/status Model showed deepseek while the live route was bundled-chat; reflect config primary + executing route distinctly. See roadmap status-model-line-config-vs-executing.",
+        "evidence": [
+          "roadmap: status-model-line-config-vs-executing"
+        ]
+      },
+      {
+        "id": "diagnostic-telemetry-retention-outage-fix",
+        "title": "DB hygiene: age-cap per-turn diagnostic trail (2026-06-26 startup-stall outage fix)",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "critical",
+        "owner": "robot",
+        "workstreamId": "tier2-hygiene-and-control",
+        "dependsOn": [],
+        "summary": "turn_diagnostic_events had no age retention (pruned only on parent-turn orphan), so it grew unbounded to 137k rows/763MB and bloated state.db to 1.29GB; at that size a phase-11 startup write stalled behind the single SQLite WAL writer (writeDB MaxOpenConns=1) and the daemon hung mid-boot (prod outage, Duncan down). Fix: repairAgedTurnDiagnostics caps the trail by retentionDays (7-day floor) in RunHygiene; set-based DELETE. Prod restored (backup-first DB trim to 335MB → 5s boot) and shipped on 6dce8693. Siblings pipeline_traces/model_selection_events tracked as follow-up.",
+        "evidence": [
+          "commit 6dce8693",
+          "internal/db/hygiene_recurring.go repairAgedTurnDiagnostics",
+          "internal/db/hygiene.go RunHygiene",
+          "TestRunHygiene_AgedTurnDiagnostics",
+          "prod v1.3.7-6dce8693 status ok"
+        ]
+      },
+      {
+        "id": "workspace-judge-inference-storm-fix",
+        "title": "Workspace-judge 6s inference storm — route-aware skip (P0, was the bundled-chat breaker tripper)",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "critical",
+        "owner": "robot",
+        "workstreamId": "tier1-correctness-and-install",
+        "dependsOn": [],
+        "summary": "Continuous ~6s context-deadline inference storm on prod (delayed-start ~4min post-boot, tripped the bundled-chat breaker -> Duncan usable-but-flaky). Caller PINNED by the caller-id goroutine-stack instrumentation during the live storm: the mechanic workspace judge on the maintenance heartbeat, issuing a 6s-bounded classify call that falls back to the local primary (grounding_judge_model=) and times out per stale file. The earlier gate (anyNonLocalProvider) asked is-cloud-CONFIGURED; prod has cloud configured-but-off so it never skipped while the call still routed local. Fixed with Service.RouteIsLocal + effectiveWorkspaceJudgeModel: skip the judge when its call routes local (fail-safe = keep file = mechanical-only). Deployed be0834f9; confirmed the delayed mechanic trigger fired (13:49:17) with ZERO storm. SEPARATE from the same-day DB-bloat startup-stall fix (6dce8693).",
+        "evidence": [
+          "commit be0834f9",
+          "caller-id goroutine stack (inference_caller_diag.go)",
+          "Service.RouteIsLocal (service_status.go)",
+          "internal/daemon/mechanic_workspace_judge.go",
+          "prod be0834f9: 0 failures post-boot, mechanic ran 13:49:17 clean"
+        ]
+      },
+      {
+        "id": "no-postsuccess-reruns-on-slow-local-f28",
+        "title": "F28: no post-success model re-runs on a slow local route (the verification/guard-recovery wedge)",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "critical",
+        "owner": "robot",
+        "workstreamId": "tier1-correctness-and-install",
+        "dependsOn": [],
+        "summary": "LIVE wedge (strixfeind): a turn entered verification/guard-recovery, ran 169s, pegged the bundled-chat sidecar to ~892% CPU until unresponsive, every later turn deadline-exceeded, breaker opened -> agent down. Root: post-success guard/verifier recovery RE-RUNS the model multiple times per turn (guard MaxRetries=2 + grounding judge + verifier-from-evidence) and on a single-slot CPU-bound local host those re-runs serialize behind one slot and compound. Operator framing: a FRAMEWORK problem (needless re-runs), not capacity. Fix (bb5338b6): Pipeline.inferenceRouteIsLocal() (route-aware RouteIsLocal(primary), same fix the workspace judge needed); on a local route cap guard retries to 0, skip the grounding judge, and deny verifier-from-evidence recovery. All-in-on-shaping makes it lossless (exhaustion delivers the model content, not a canned message). Complementary infra levers remain roadmapped: bundled-sidecar-gpu-offload (F15, the idle iGPU), bundled-local-deadline-graceful-degradation, breaker-recovers-on-provider-health.",
+        "evidence": [
+          "commit bb5338b6",
+          "Pipeline.inferenceRouteIsLocal (pipeline_guard_context.go)",
+          "pipeline_stages_inference.go MaxRetries=0 on local",
+          "pipeline_stages_inference_verifier.go local deny",
+          "grounding_judge_route_test.go prod-scenario case",
+          "full suite green"
+        ]
+      },
+      {
+        "id": "embedder-unresolved-provider-maps-bundled-f4",
+        "title": "F4: unresolved embedding_provider activates the bundled embedder instead of the n-gram floor",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "robot",
+        "workstreamId": "tier2-hygiene-and-control",
+        "dependsOn": [],
+        "summary": "Prod ran on the n-gram embedding fallback despite shipping the bundled semantic embedder. Root: memory.embedding_provider=\"llama-cpp\" (a legacy name carrying embedding_model=nomic-embed-text but no embedding_path) made BOTH SelectEmbeddingProvider return it verbatim (->no endpoint->n-gram) AND EffectiveEmbeddingEngine return EngineProvider (->startEmbedderSidecar no-op->sidecar never started). The packaged embedder requiring the EXACT reserved name to activate is the gated-empty-seam anti-pattern. Fix (7774d76b + 890aa543): a shared embeddingProviderIsConfigured helper; a set embedding_provider yields the provider path only when it resolves to a real configured embedder, otherwise (legacy/typo) maps to the bundled embedder for BOTH selection and engine. Deliberately changes the prior preserve-explicit-choice-even-if-unresolved decision (the F4 cause). VERIFIED on prod 890aa543: a separate llama-server now runs nomic-embed-text-v1.5.f16.gguf --embedding on :11435, validated; correction layer moved off the n-gram floor to semantic.",
+        "evidence": [
+          "commits 7774d76b + 890aa543",
+          "prod :11435 nomic embedder validated 14:27:35",
+          "embeddingProviderIsConfigured (embedder_resolve.go)",
+          "tests: embedder_engine_test + embedding_tier_test + statusview"
+        ]
+      },
+      {
+        "id": "sibling-telemetry-age-cap-pipeline-traces-model-selection",
+        "title": "Age-cap pipeline_traces + model_selection_events (turn_diagnostic_events sibling follow-up)",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "robot",
+        "workstreamId": "tier2-hygiene-and-control",
+        "dependsOn": [
+          "diagnostic-telemetry-retention-outage-fix"
+        ],
+        "summary": "Follow-up to the 6dce8693 turn_diagnostic_events age-cap (the startup-stall outage fix): pipeline_traces and model_selection_events are the same unbounded per-turn diagnostic class, previously pruned only on session-cascade delete, so they grow with long-lived sessions. repairAgedPipelineTraces (FK-ordered: aged react_traces children deleted BEFORE their pipeline_traces parents, since react_traces.pipeline_trace_id REFERENCES pipeline_traces(id) with foreign_keys=ON) + repairAgedModelSelectionEvents, both reusing the 7-day turnDiagnosticRetentionMinDays floor, wired into RunHygiene after repairAgedTurnDiagnostics. Test TestRunHygiene_AgedPipelineAndModelTraces (prune-old/keep-recent/FK-ordered/floor-clamp) green; full internal/db package green. PROVENANCE: this fix was mis-bundled INTO commit be0834f9 (subject names the workspace-judge storm fix) by a git add -A in the shared roboticus-patch worktree while the chip session (task_02472476) had uncommitted work; a git note on be0834f9 records this so a future bisect over internal/db/hygiene_recurring.go finds the real landing commit. History not rewritten (45 unpushed commits, active parallel committer; interactive rebase unavailable).",
+        "evidence": [
+          "commit be0834f9 (mis-bundled; see git note)",
+          "repairAgedPipelineTraces + repairAgedModelSelectionEvents (internal/db/hygiene_recurring.go)",
+          "TestRunHygiene_AgedPipelineAndModelTraces",
+          "chip task_02472476"
+        ]
+      },
+      {
+        "id": "db-access-fairness-gate",
+        "title": "DB-access fairness: write-admission gate + per-subsystem accounting + daemon-routed reset",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "high",
+        "owner": "robot",
+        "workstreamId": "tier2-hygiene-and-control",
+        "dependsOn": [
+          "diagnostic-telemetry-retention-outage-fix"
+        ],
+        "summary": "Operator directive (no sub-process may dominate the single serialized SQLite writer and stall startup/inference). Priority-admission writerGate: background writers {diagnostics,hygiene,memory_consolidation,agency,treasury} yield to in-flight critical writers; critical + UNTAGGED (startup/inference) never block; bounded by 2s timer + ctx (no deadlock/starvation); no magic-number budgets (Rule 16, deferred to instrumentation data). Caller-tagged per-subsystem accounting (centralized core.DBWriter* constants). Transactions accounted+gated via shared beginWriteTx. CLI reset routed through the daemon (db.reset.run). Built on an isolated worktree (split B) to avoid single-writer-path collision; integrated 150e60b0. Gates: full suite rc=0, race PASS (db+daemoncontrol). Complementary to 6dce8693 retention (growth bound vs contention-non-fatal).",
+        "evidence": [
+          "commit 150e60b0",
+          "internal/db/writer_gate.go",
+          "race PASS no DATA RACE",
+          "7 gate tests + tx + 2 reset round-trip"
+        ]
+      },
+      {
+        "id": "revenue-list-null-settlement-floats",
+        "title": "Revenue opportunities LIST 500 on unsettled rows (NULL settlement floats + error-swallow)",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "robot",
+        "workstreamId": "tier1-correctness-and-install",
+        "dependsOn": [],
+        "summary": "Triage #14 (source-pinned). GET /api/services/opportunities LIST returned 500 for any non-empty dataset: an unsettled opportunity has NULL net_profit_usdc / retained_earnings_usdc / settled_amount_usdc, scanned into plain float64 -> rows.Scan 'converting NULL to float64'. Fixed via sql.NullFloat64 (default 0 when unsettled); collapsed the byte-identical by-id scanner to delegate to the shared one. Rule-14: the handler swallowed the real scan error into a generic message for the life of the bug -> now logs the real err. [revenue] is disabled on prod posture but both defects are real. Test pins LIST + by-id tolerate the NULL row.",
+        "evidence": [
+          "commit b37bb1ec",
+          "internal/db/revenue_repo.go (scanOpportunityRow NullFloat64)",
+          "internal/api/routes/revenue.go (real-err log)"
+        ]
+      },
+      {
+        "id": "mechanic-security-shared-posture-auditor",
+        "title": "Mechanic security posture from a shared auditor (stops printing false-green)",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "robot",
+        "workstreamId": "tier2-hygiene-and-control",
+        "dependsOn": [],
+        "summary": "Triage #18 (operator: CRITICAL, 'a repair plane that cannot SEE an issue cannot repair it'). `mechanic security` printed 'healthy: no issues' while `security audit` (authoritative) reported Sandbox + Rate-limiting disabled (Issues: 2) — the systemic version of the #1/#3 false-greens. Extracted the authoritative posture checks into a shared internal/securityaudit.AuditPosture consumed by BOTH surfaces, so they can never diverge again. Posture warns surface as manual findings (advisory; never auto-applied). Verified live: both now report the 2 warns.",
+        "evidence": [
+          "commit 1f5a013d",
+          "internal/securityaudit/posture.go",
+          "live: mechanic security needs_action 2 manual == security audit Issues 2"
+        ]
+      },
+      {
+        "id": "browser-status-nil-safe-always-registered",
+        "title": "/api/browser/status nil-safe + always registered (disabled, not 404)",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "robot",
+        "workstreamId": "tier2-hygiene-and-control",
+        "dependsOn": [],
+        "summary": "Triage #15. The browser route group was gated on state.Browser != nil, so a disabled runtime removed even the read-only status endpoint -> the dashboard card got a bare 404, unable to tell disabled from broken. ServerState.Browser is a concrete *Browser, so a disabled runtime reaches the handler as a TYPED-NIL (an interface b==nil can't catch it, and Status() nil-dereferenced -> 500). Fixed at the source: Browser.Status() is nil-receiver safe (reports backend:disabled); the status route is registered unconditionally; mutating routes still require a real runtime. Verified live: 404 -> 200 disabled.",
+        "evidence": [
+          "commit 4ace12f5",
+          "internal/browser/browser.go (nil-receiver Status)",
+          "live: backend=disabled HTTP 200"
+        ]
+      },
+      {
+        "id": "channels-health-checks-runtime-keystore-key",
+        "title": "Channel health view checks the keystore key the daemon actually uses (#17)",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "robot",
+        "workstreamId": "tier2-hygiene-and-control",
+        "dependsOn": [],
+        "summary": "Triage #17 (status-vs-reality, pairs with #18). `channels list` reported telegram 'missing_token_ref' while telegram was working. Rule-17 pin: prod token_ref is empty; the daemon resolves the token from a FIXED keystore key (telegram_bot_token, token_ref not consulted), so the channel works from the keystore. The health view checked cfg.TokenRef instead. Fix: shared default-keystore-name constants used by BOTH the daemon resolver and the health view, so the row checks the same key that runs. Verified live: telegram -> configured. The dashboard all-5-enabled over-report is a separate frontend item.",
+        "evidence": [
+          "commit b622a98b",
+          "internal/channel/token_keystore_names.go",
+          "live: channels list telegram=configured"
+        ]
+      },
+      {
+        "id": "stale-memory-tier-age-cap",
+        "title": "Age-cap the demoted (stale) EPISODIC/SEMANTIC memory tier (#11) — does NOT close the DB-bloat class",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "robot",
+        "workstreamId": "tier2-hygiene-and-control",
+        "dependsOn": [
+          "diagnostic-telemetry-retention-outage-fix"
+        ],
+        "summary": "Triage #11. repairAgedStaleMemory prunes stale episodic + semantic memory (which carry memory_state) past a 45-day window in RunHygiene — ONLY the stale tier, ONLY past the cutoff; the active brain is untouched. SCOPE CORRECTION (review addenda 6-7, verified from prod state.db): this is NOT 'the brain can't grow unbounded' — it bounds two tiers only. working_memory (no memory_state/confidence column; grows by row-count accretion), sessions (9920), session_messages (34707), inference_costs (94340) have NO retention; and the agency-churn working_memory DELETE is the 84s writer hold. Those are the real residual -> tracked as memory-hygiene-prune-and-writer-contention (#22/#23). Do NOT treat the DB-bloat growth CLASS as closed by #11.",
+        "evidence": [
+          "commit 79801b11",
+          "internal/db/hygiene_recurring.go (repairAgedStaleMemory)",
+          "scope-correction: review addenda 6-7"
+        ]
+      },
+      {
+        "id": "memory-hygiene-prune-and-writer-contention",
+        "title": "Hygiene prune is a no-op for the growth class + holds the serialized writer ~84s (#22/#23)",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "tier2-hygiene-and-control",
+        "dependsOn": [
+          "db-access-fairness-gate",
+          "stale-memory-tier-age-cap"
+        ],
+        "summary": "Adversarial round 5-7 + Local Triage, verified from prod state.db (ro). TWO bound defects. #22: the 60s maintenance hygiene DECAYS confidence (consolidation confidence_decayed=227-257/cycle) but the prune is effectively a no-op for the growth class (report pruned=0 / accretion_pruned=0 every cycle); repairAgencyChurnArtifacts only dedups tool-fact accretions + exhausted-question derivatives + aged agency_decisions — it never prunes working_memory by age, and sessions/session_messages/inference_costs have no retention at all. #23: dedupToolFactAccretionSQL is a window DELETE over the whole UNINDEXED working_memory (no index on content), which held the single serialized writer max_hold=84835ms (84s, top_writer=hygiene) per writer_contention.go Rule-14 instrumentation — the SAME contention class as the 2026-06-26 outage. FIX: a GENERIC per-table retention prune (working_memory/sessions/session_messages/inference_costs/memory tiers) in SHORT/CHUNKED writes that never hold the writer ~84s (the operator DB-fairness directive). STRICT SEQUENCING (operator): (1) land the generic chunked prune, (2) SOAK-VERIFY it bounds the tables WITHOUT the per-table caps, (3) ONLY THEN back out the per-table age-caps (turn_diagnostic_events 6dce8693, pipeline_traces, model_selection_events) as redundant band-aids. Never 3 before 2 — the caps are currently the only bound.",
+        "evidence": [
+          "writer_contention.go Rule-14: max_hold=84835ms top_writer=hygiene",
+          "prod: report pruned=0 every cycle; sessions=9920, inference_costs=94340",
+          "internal/db/hygiene_agency.go (dedup window DELETE, unindexed)",
+          "v1.3.7: fix(db): index agency_decisions(candidate_id,outcome) kills 57-84s writer contention + age-cap diagnostic/memory/traces"
+        ]
+      },
+      {
+        "id": "sessions-cli-daemon-routed-fail-loud",
+        "title": "sessions list routes through the daemon (--url honored, fail-loud) not a silent direct DB read (#13)",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "robot",
+        "workstreamId": "tier2-hygiene-and-control",
+        "dependsOn": [],
+        "summary": "Triage #13 (fail-loud). `sessions list` read state.db directly: ignored --url, diverged from the dashboard count, and could return empty during a daemon restart while exiting 0 — passing 'couldn't read' off as 'no sessions'. Now it queries the daemon /api/sessions first (honors --url, matches the dashboard). A down daemon is LOUD: with an explicit --url it errors rather than silently reading a different source; otherwise it falls back to the local DB with an explicit notice. Verified live.",
+        "evidence": [
+          "commit dc9ab3ba",
+          "cmd/agent/sessions_daemon.go"
+        ]
+      }
+    ],
+    "stretch": [],
+    "planned": [],
+    "deferred": []
+  },
+  "workstreams": [
+    {
+      "id": "tier1-correctness-and-install",
+      "title": "Tier 1 — install-blocking + correctness"
+    },
+    {
+      "id": "tier2-hygiene-and-control",
+      "title": "Tier 2 — cost, control, and hygiene"
+    }
+  ]
+}

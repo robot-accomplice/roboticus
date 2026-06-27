@@ -306,16 +306,22 @@ func TestNewServer_NoBrowser(t *testing.T) {
 	ts := httptest.NewServer(srv.Handler)
 	defer ts.Close()
 
-	// /api/browser/status should not exist when Browser is nil.
+	// /api/browser/status is ALWAYS registered and nil-safe (#15): with no browser
+	// runtime it reports a clear disabled status (200), not a 404 the dashboard can't
+	// distinguish from a broken endpoint.
 	req, _ := http.NewRequest("GET", ts.URL+"/api/browser/status", nil)
 	req.Header.Set("x-api-key", "key")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
+	body, _ := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusNotFound && resp.StatusCode != http.StatusMethodNotAllowed {
-		t.Errorf("/api/browser/status with nil browser should be 404/405, got %d", resp.StatusCode)
+	if resp.StatusCode != http.StatusOK {
+		t.Errorf("/api/browser/status with nil browser should be 200 disabled (#15), got %d", resp.StatusCode)
+	}
+	if !strings.Contains(string(body), "disabled") {
+		t.Errorf("/api/browser/status with nil browser should report disabled, got %s", string(body))
 	}
 }
 

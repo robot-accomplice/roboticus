@@ -16,13 +16,13 @@ func VerifyResponse(content string, ctx VerificationContext) VerificationResult 
 	artifactClaims := CompareArtifactClaims(content, ctx.ExpectedArtifacts, ctx.SourceArtifacts, ctx.ArtifactProofs, ctx.InspectionProofs, ctx.UserPrompt)
 	allowsArtifactBackedCompletion := verificationAllowsArtifactBackedCompletion(ctx)
 
-	if verificationIsSocialTurn(ctx.UserPrompt, ctx.Intent) && verificationLooksOperationalStatus(lowerContent) {
-		result.Passed = false
-		result.Issues = append(result.Issues, VerificationIssue{
-			Code:   "off_topic_social_turn",
-			Detail: "the user made a lightweight social or colloquial greeting, but the response pivoted into operational status instead of acknowledging the greeting",
-		})
-	}
+	// #9 (answer-fidelity): the off_topic_social_turn check was removed. It flagged a
+	// "social" turn whose answer "looked like operational status" and drove a verifier
+	// RETRY that revised the truthful status back OUT of the answer — revising-out
+	// content the model already produced is an answer-fidelity violation. Suppression
+	// is now done ONLY at generation (the Conversation Mode directive, itself guarded
+	// against direct status questions in PrepareForInference); the framework never
+	// strips status the model chose to include.
 
 	if verificationRequiresGapAwareUncertainty(ctx) && !artifactProofPrimary && !containsAny(lowerContent,
 		"don't know", "do not know", "unclear", "not enough", "insufficient",
@@ -290,16 +290,31 @@ func verifyCoverageAndPolicy(ctx VerificationContext, lowerContent string, allow
 
 	if len(ctx.Subgoals) >= 2 && !allowsArtifactBackedCompletion {
 		covered := 0
+		var uncovered []string
 		for _, goal := range ctx.Subgoals {
 			if verificationGoalCovered(goal, lowerContent) {
 				covered++
+			} else {
+				uncovered = append(uncovered, goal)
 			}
 		}
 		if covered < len(ctx.Subgoals) {
+			// Name the uncovered part(s), not just the count: the count alone
+			// ("covered 1/2") is non-actionable on retry — the model can't target
+			// what it can't see. Naming the unaddressed subgoal makes the bounded
+			// verifier retry able to close the gap (continuity_after_blocked_execution
+			// RCA: count-only feedback failed both retry attempts).
+			detail := fmt.Sprintf("the response appears to cover %d/%d requested parts", covered, len(ctx.Subgoals))
+			// Name only genuine user-requested parts; framework continuation
+			// scaffolds are excluded so the retry feedback never leaks them into
+			// the durable/mined transcript (assertNoFrameworkContinuationScaffold).
+			if nameable := nameableUncoveredSubgoals(uncovered); len(nameable) > 0 {
+				detail += "; the unaddressed part(s): " + strings.Join(nameable, "; ")
+			}
 			result.Passed = false
 			result.Issues = append(result.Issues, VerificationIssue{
 				Code:   "subgoal_coverage",
-				Detail: fmt.Sprintf("the response appears to cover %d/%d requested parts", covered, len(ctx.Subgoals)),
+				Detail: detail,
 			})
 		}
 	}

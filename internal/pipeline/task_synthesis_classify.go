@@ -110,6 +110,16 @@ func classifyIntent(content string, cl TurnClassification) string {
 	if cl.LeansQuestion() {
 		return "question"
 	}
+	// A direct diagnostic/status question ("is anything broken?", "are you working?")
+	// is information-seeking even when it's short and the semantic question margin
+	// narrowly misses. It must NOT fall to the <50-char conversational default, which
+	// would route it light (no introspection tools) AND trigger the status-suppression —
+	// the #9 root: the framework answering "is anything broken?" with a false
+	// "everything's fine". Classify it as a question. (Pairs with the PrepareForInference
+	// suppression guard, which uses the same predicate.)
+	if promptAsksOperationalStatus(lower) {
+		return "question"
+	}
 
 	// Conversational.
 	if len(content) < 50 {
