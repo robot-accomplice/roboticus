@@ -23,7 +23,8 @@
         "evidence": [
           "loop cross-session: Local Triage (2026-06-27)",
           "LANDED 8ea178d7: grouped Model/Memory/Health/Activity status reporting grounded truth (named open breakers + ratio, embedder semantic-vs-ngram tier, episodic/semantic active-vs-stale, delegation planned/completed, uptime); all 6 pipeline gates green. Also removed 3 dead capability-retry tests left non-compiling by 3f8c3070 (kept the 2 live decideGuardRetryAfterProgress RCA tests).",
-          "VALIDATION PENDING the T1 batch: the chat-renderer unit test TestCmdStatus_TellsTheTruth currently cannot run because the in-flight T1 misnomer-rename left a dangling rec.SystemPromptHash ref in checkpoint_lifecycle_test.go (worktree-transient, pushed HEAD compiles). Re-validate once the T1 batch lands with the rename COMPLETE + go test ./internal/pipeline/ green."
+          "VALIDATION PENDING the T1 batch: the chat-renderer unit test TestCmdStatus_TellsTheTruth currently cannot run because the in-flight T1 misnomer-rename left a dangling rec.SystemPromptHash ref in checkpoint_lifecycle_test.go (worktree-transient, pushed HEAD compiles). Re-validate once the T1 batch lands with the rename COMPLETE + go test ./internal/pipeline/ green.",
+          "VALIDATION UNBLOCKED: the T1 batch landed the complete rename, so go test ./internal/pipeline/ is green again and TestCmdStatus_TellsTheTruth runs. Triage can re-validate /status on its unit test."
         ],
         "tier": "T2",
         "order": 0,
@@ -229,17 +230,18 @@
         "id": "remove-unwired-session-governors",
         "title": "Delete the 2 unwired session governors (dead code, #1)",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "complete",
         "priority": "low",
         "owner": "maintainer",
         "workstreamId": "architecture-debt",
         "dependsOn": [],
         "summary": "Auditor cleanup: SessionGovernorTask + agent.SessionGovernor are unwired (the #1 session-expiry was fixed via hygiene instead). Delete both so they do not become permanent dead code. (The other ABORT cleanup — the dead verifier blockedOutcome call — is already removed.)",
         "evidence": [
-          "Auditor v1.3.7 gate forward-rec (/tmp/v1.3.7-remediation-cynical-review.md)"
+          "Auditor v1.3.7 gate forward-rec (/tmp/v1.3.7-remediation-cynical-review.md)",
+          "CLOSED: deleted session_governor.go(+test) + SessionGovernorTask + TaskSessionGovernor; verified unwired (heartbeat daemon wires only Treasury/Memory/Maintenance); also fixed the SystemPromptHash->MemorySummaryHash misnomer surfaced by the capture work (Go rename only, persisted column kept). Owning-package gate green."
         ],
         "tier": "T1",
-        "order": 5,
+        "order": 0,
         "validation": "recorded-state"
       },
       {
