@@ -140,6 +140,33 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 		result = cleaned
 	}
 
+	// The TOTOF continuation artifact (the TASK / AUTHORITATIVE OBSERVED RESULTS /
+	// FINALIZATION INSTRUCTION turn scaffold) is also context for the model, never
+	// the answer. A weak model echoes it instead of synthesizing; strip a single
+	// leaked header (preserving authored synthesis) or blank a full multi-section
+	// echo so the synthesize-from-observation recovery below delivers a clean reply.
+	if cleaned, isLeak := sanitizeContinuationArtifactScaffold(result); isLeak {
+		if dr != nil {
+			dr.RecordEvent("totof_scaffold_dump_rejected", "warning",
+				"TOTOF continuation-artifact echo rejected as a non-answer",
+				"The final assistant content was a full echo of the framework's TOTOF turn scaffold (TASK / AUTHORITATIVE OBSERVED RESULTS / FINALIZATION INSTRUCTION) rather than a synthesized answer; it was treated as a non-answer so the observation-recovery below delivers a clean reply instead of the scaffold.",
+				map[string]any{"original_head": diagSnippet(result, 200), "original_len": len(result)},
+			)
+			p.storeTurnDiagnostics(ctx, dr)
+		}
+		result = ""
+	} else if cleaned != result {
+		if dr != nil {
+			dr.RecordEvent("totof_scaffold_prefix_stripped", "warning",
+				"leaked TOTOF scaffold header stripped from the answer",
+				"A genuine answer carried a leaked TOTOF section header (e.g. 'FINALIZATION INSTRUCTION'); the header line was removed and the authored answer preserved (answer fidelity).",
+				map[string]any{"stripped_len": len(result) - len(cleaned)},
+			)
+			p.storeTurnDiagnostics(ctx, dr)
+		}
+		result = cleaned
+	}
+
 	if strings.TrimSpace(result) == "" {
 		if observed := synthesizePipelineResultFromToolObservations(session); observed != "" {
 			result = observed

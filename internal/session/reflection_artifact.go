@@ -7,6 +7,29 @@ import (
 	"roboticus/internal/llm"
 )
 
+// TOTOF section header labels — the exact line headers TOTOF.Render emits for each
+// section. Exported as the single source of truth for the pipeline output
+// sanitizer that strips a leaked artifact echo from weak-model answers, so a
+// header change here is automatically tracked there.
+const (
+	totofHeaderTask         = "TASK"
+	totofHeaderObserved     = "AUTHORITATIVE OBSERVED RESULTS"
+	totofHeaderToolOutcomes = "KEY TOOL OUTCOMES"
+	totofHeaderOpenIssues   = "OPEN ISSUES"
+	totofHeaderFinalization = "FINALIZATION INSTRUCTION"
+)
+
+// TOTOFSectionHeaders lists every section label TOTOF.Render emits, in render
+// order. Exported for the answer-fidelity output sanitizer (see
+// internal/pipeline/framework_totof_output_filter.go).
+var TOTOFSectionHeaders = []string{
+	totofHeaderTask,
+	totofHeaderObserved,
+	totofHeaderToolOutcomes,
+	totofHeaderOpenIssues,
+	totofHeaderFinalization,
+}
+
 // TOTOF is the canonical reflection artifact:
 // task, authoritative observed results, tool outcomes, open issues,
 // and bounded finalization instruction.
@@ -96,10 +119,10 @@ func (t TOTOF) Messages() []llm.Message {
 func (t TOTOF) Render() string {
 	var sections []string
 	if task := strings.TrimSpace(t.UserTask); task != "" {
-		sections = append(sections, "TASK\n"+task)
+		sections = append(sections, totofHeaderTask+"\n"+task)
 	}
 	if len(t.AuthoritativeObservedResult) > 0 {
-		sections = append(sections, "AUTHORITATIVE OBSERVED RESULTS\n"+renderBullets(t.AuthoritativeObservedResult))
+		sections = append(sections, totofHeaderObserved+"\n"+renderBullets(t.AuthoritativeObservedResult))
 	}
 	if len(t.ToolOutcomes) > 0 {
 		var outcomes []string
@@ -116,13 +139,13 @@ func (t TOTOF) Render() string {
 			}
 			outcomes = append(outcomes, line)
 		}
-		sections = append(sections, "KEY TOOL OUTCOMES\n"+renderBullets(outcomes))
+		sections = append(sections, totofHeaderToolOutcomes+"\n"+renderBullets(outcomes))
 	}
 	if len(t.OpenIssues) > 0 {
-		sections = append(sections, "OPEN ISSUES\n"+renderBullets(t.OpenIssues))
+		sections = append(sections, totofHeaderOpenIssues+"\n"+renderBullets(t.OpenIssues))
 	}
 	if instr := strings.TrimSpace(t.FinalizationInstruction); instr != "" {
-		sections = append(sections, "FINALIZATION INSTRUCTION\n"+instr)
+		sections = append(sections, totofHeaderFinalization+"\n"+instr)
 	}
 	return strings.TrimSpace(strings.Join(sections, "\n\n"))
 }
