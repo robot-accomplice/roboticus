@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"fmt"
 	"strings"
-	"time"
 
 	"roboticus/internal/core"
 )
@@ -55,8 +54,28 @@ type PromptConfig struct {
 // trust boundaries.
 func BuildSystemPrompt(cfg PromptConfig) string {
 	isSubagent := cfg.IsSubagent
-	// Collect sections in order; each section is the full text of that block.
-	var sections []string
+
+	// KV-cache prefix stability (prompt-footprint fix): llama-server (and any
+	// prefix-caching backend) reuses the longest common prompt PREFIX across
+	// consecutive turns on a slot, re-prefilling only from the first divergent
+	// token. A representative measurement on the bundled chat host showed a
+	// ~3900-token stable prefix prefilling in ~11s cold but ~58ms when reused,
+	// while injecting a single per-turn token (a timestamp) at the START forced
+	// a full ~11s re-prefill. So the assembly is split into two ordered groups:
+	//
+	//   stable  — firmware/identity/skills/behavioral/tool-use prose/introspection
+	//             prose/safety/trust-boundary/orchestration. Byte-identical across
+	//             turns for a given agent, so it forms a cacheable prefix.
+	//   dynamic — every per-turn-varying block (selected-tool count, proof
+	//             obligations, capability snapshot, configured access, skill
+	//             guidance, onboarding, inspection/source/destination hints,
+	//             focused tool-profile blocks, runtime metadata incl. local time,
+	//             obsidian). All emitted AFTER the stable group so a per-turn
+	//             change never invalidates the stable prefix.
+	//
+	// The model still receives every block; only the ORDER changed (dynamic
+	// content moved to the tail). Order within each group is preserved.
+	var stable, dynamic []string
 
 	// 1. FIRMWARE immutable user-agent contract.
 	// Firmware comes first because it defines fundamental agent behavior using
@@ -66,25 +85,25 @@ func BuildSystemPrompt(cfg PromptConfig) string {
 	if firmware == "" {
 		firmware = strings.TrimSpace(defaultFirmwareContract)
 	}
-	sections = append(sections, "## Immutable User-Agent Contract\n"+firmware+"\n")
+	stable = append(stable, "## Immutable User-Agent Contract\n"+firmware+"\n")
 
 	// 2. Agent name header.
-	sections = append(sections, fmt.Sprintf("You are %s, an autonomous AI agent.\n", cfg.AgentName))
+	stable = append(stable, fmt.Sprintf("You are %s, an autonomous AI agent.\n", cfg.AgentName))
 
 	// 3. Personality/identity.
 	// Rust parity: prompt.rs lines 25-27 — personality is section 3 ("## Identity").
 	if !isSubagent && cfg.Personality != "" {
-		sections = append(sections, "## Identity\n"+cfg.Personality+"\n")
+		stable = append(stable, "## Identity\n"+cfg.Personality+"\n")
 	}
 
 	// 3a. Operator context (OPERATOR.toml).
 	if !isSubagent && cfg.Operator != "" {
-		sections = append(sections, "## Operator Context\n"+cfg.Operator+"\n")
+		stable = append(stable, "## Operator Context\n"+cfg.Operator+"\n")
 	}
 
 	// 3b. Active directives (DIRECTIVES.toml).
 	if !isSubagent && cfg.Directives != "" {
-		sections = append(sections, "## Active Directives\n"+cfg.Directives+"\n")
+		stable = append(stable, "## Active Directives\n"+cfg.Directives+"\n")
 	}
 
 	// 4. Active skills — Rust parity: prompt.rs lines 29-33.
@@ -99,96 +118,72 @@ func BuildSystemPrompt(cfg PromptConfig) string {
 				skillBlock += fmt.Sprintf("### Skill %d\n%s\n\n", i+1, name)
 			}
 		}
-		sections = append(sections, skillBlock)
+		stable = append(stable, skillBlock)
 	}
 
 	// 5. Behavioral contract (Rust parity: behavioral_contract_block).
 	// Prevents the model from claiming capabilities it hasn't verified,
 	// speaking AS the user, or echoing user words as its own content.
-	sections = append(sections, buildBehavioralContract(cfg.BudgetTier))
+	stable = append(stable, buildBehavioralContract(cfg.BudgetTier))
 
 	// 5a. Compact framework vocabulary. This is the runtime-facing slice of
 	// docs/ubiquitous-language.md and release defaults that are too small and
 	// foundational to require a separate retrieval turn.
 	if !isSubagent {
-		sections = append(sections, buildFrameworkVocabularyBlock())
+		stable = append(stable, buildFrameworkVocabularyBlock())
 	}
 
 	// 6. Tool use instructions — ported from Rust's tool_use_instructions().
-	sections = append(sections, buildToolUseBlock(cfg))
+	// Count-free (stable); the per-turn selected-tool count is emitted in the
+	// dynamic tail below so it cannot break the cacheable prefix.
+	stable = append(stable, buildToolUseBlock(cfg))
+
+	// 9. Operational introspection — tiered (Rust parity). Count-free (stable).
+	stable = append(stable, buildOperationalIntrospection(cfg))
+
+	// 7. Safety + trust-boundary + orchestration (stable per agent/turn shape).
+	stable = append(stable, buildStableTargetedSections(cfg, isSubagent)...)
+
+	// ---- Dynamic tail (per-turn-varying; never part of the cached prefix) ----
+
+	// Selected-tool count: the one per-turn value extracted out of the tool-use
+	// and introspection prose so those blocks stay byte-stable.
+	if block := buildSelectedToolCountBlock(cfg); block != "" {
+		dynamic = append(dynamic, block)
+	}
 
 	if strings.TrimSpace(cfg.ProofObligations) != "" {
-		sections = append(sections, "## Turn Proof Obligations\n"+strings.TrimSpace(cfg.ProofObligations)+"\n")
+		dynamic = append(dynamic, "## Turn Proof Obligations\n"+strings.TrimSpace(cfg.ProofObligations)+"\n")
 	}
 
 	// 6a. Runtime-owned capability snapshot for introspection-shaped turns.
 	if cfg.CapabilitySummary != "" {
-		sections = append(sections, "## Capability Snapshot\n"+cfg.CapabilitySummary+"\n")
+		dynamic = append(dynamic, "## Capability Snapshot\n"+cfg.CapabilitySummary+"\n")
 	}
 
-	sections = append(sections, buildTargetedSections(cfg, isSubagent)...)
+	// Turn-targeted grounding/steering blocks (configured access, skill guidance,
+	// onboarding, inspection/source/destination hints, focused tool profiles).
+	dynamic = append(dynamic, buildDynamicTargetedSections(cfg)...)
 
-	// 9. Operational introspection — tiered (Rust parity).
-	sections = append(sections, buildOperationalIntrospection(cfg))
-
-	// 10. Runtime metadata — enriched (Rust parity).
-	sections = append(sections, buildRuntimeMetadataBlock(cfg))
+	// 10. Runtime metadata — enriched (Rust parity). Carries the per-turn local
+	// time, so it must live in the dynamic tail.
+	dynamic = append(dynamic, buildRuntimeMetadataBlock(cfg))
 
 	// 11. Obsidian directive (#52).
 	if obsBlock := buildObsidianDirective(cfg); obsBlock != "" {
-		sections = append(sections, obsBlock)
+		dynamic = append(dynamic, obsBlock)
 	}
 
-	return joinPromptSections(sections, cfg.BoundaryKey)
+	return joinPromptSections(append(stable, dynamic...), cfg.BoundaryKey)
 }
 
-// buildTargetedSections returns the turn-targeted prompt sections (sections
-// 6a-bis through 8): configured access, inspection/source targets, focused
-// tool-profile blocks, safety, trust boundaries, and the subagent orchestration
-// block. Order matches the monolithic builder.
-func buildTargetedSections(cfg PromptConfig, isSubagent bool) []string {
+// buildStableTargetedSections returns the per-agent-stable targeted sections:
+// safety, trust-boundary awareness, and the subagent orchestration block. These
+// do not vary per turn for a given agent shape, so they belong in the cacheable
+// stable prefix. The per-turn-varying targeted blocks live in
+// buildDynamicTargetedSections.
+func buildStableTargetedSections(cfg PromptConfig, isSubagent bool) []string {
 	var sections []string
-
-	// 6a-bis. Authoritative configured-access facts for integration-access turns.
-	// These ground the model so it answers access questions truthfully in its
-	// own voice; they are model-facing context, never the user-facing answer
-	// (the leak fix removed the shortcut that emitted this block verbatim).
-	if strings.TrimSpace(cfg.ConfiguredAccessSummary) != "" {
-		sections = append(sections, "## Configured Access\n"+strings.TrimSpace(cfg.ConfiguredAccessSummary)+"\n")
-	}
-
-	// 6a-ter. Matched instruction-skill steering. When a skill's domain genuinely
-	// matches the turn, its body is injected here as model-facing guidance so the
-	// model produces the answer (e.g. actually fetches), informed by the skill —
-	// rather than the runtime returning the skill's canned text as the reply. This
-	// is the design north-star applied to skills: steer, never replace.
-	if strings.TrimSpace(cfg.SkillGuidance) != "" {
-		sections = append(sections, "## Active Skill Guidance\n"+strings.TrimSpace(cfg.SkillGuidance)+"\n")
-	}
-
-	// 6a-bis. One-time onboarding nudge (runtime-owned): e.g. the agent is running
-	// the small bootstrap local model and the machine can run a better one — steer
-	// the model to offer the upgrade once, never replace the user's turn with it.
-	if strings.TrimSpace(cfg.OnboardingGuidance) != "" {
-		sections = append(sections, "## Onboarding\n"+strings.TrimSpace(cfg.OnboardingGuidance)+"\n")
-	}
-
-	// 6b. Inspection-target hint for focused filesystem inspection turns.
-	if strings.TrimSpace(cfg.InspectionTarget) != "" {
-		sections = append(sections, "## Inspection Target\n"+cfg.InspectionTarget+"\n")
-	}
-	if strings.TrimSpace(cfg.FailedSources) != "" {
-		sections = append(sections, "## Previously Failed Sources\n"+cfg.FailedSources+"\n")
-	}
-	if strings.TrimSpace(cfg.DestinationTarget) != "" {
-		sections = append(sections, "## Destination Target\n"+cfg.DestinationTarget+"\n")
-	}
-	if strings.TrimSpace(cfg.ToolProfile) == "focused_analysis_authoring" {
-		sections = append(sections, buildAnalysisAuthoringBlock(cfg))
-	}
-	if strings.TrimSpace(cfg.ToolProfile) == "focused_source_code" {
-		sections = append(sections, buildSourceBackedCodeBlock(cfg))
-	}
 
 	// 7. Safety (integrated into behavioral contract for L2+, explicit for L0/L1).
 	if cfg.BudgetTier <= 1 {
@@ -280,14 +275,13 @@ func buildToolUseBlock(cfg PromptConfig) string {
 		return ""
 	}
 	hasBash := promptHasTool(cfg.ToolNames, "bash")
-	toolCount := len(cfg.ToolDescs)
-	if toolCount == 0 {
-		toolCount = len(cfg.ToolNames)
-	}
 
 	var sb strings.Builder
 	sb.WriteString("---\n## Tool Use\n")
-	fmt.Fprintf(&sb, "This request includes %d selected runtime tool(s) in the structured tool surface. ", toolCount)
+	// The exact per-turn selected-tool count is emitted separately in the
+	// dynamic tail (## Selected Tools) so this block stays byte-stable for the
+	// KV-cache prefix. This prose describes the contract, not the count.
+	sb.WriteString("This request includes a bounded set of selected runtime tools in the structured tool surface. ")
 	sb.WriteString("Use that selected surface as the authority for available capabilities; do not assume global registry access.\n")
 	sb.WriteString("To invoke a tool through text fallback, include a JSON block with this exact format:\n")
 	sb.WriteString("```\n{\"tool_call\": {\"name\": \"<tool-name>\", \"params\": {<parameters>}}}\n```\n")
@@ -333,111 +327,11 @@ func buildOperationalIntrospection(cfg PromptConfig) string {
 	sb.WriteString("3. Check filesystem: for file/repo tasks, use `list_directory` or `search_files` before guessing paths. For code audits, inspect source, documentation, tests, and configuration before version-control metadata, generated artifacts, caches, tool state, or hidden integration directories unless the user explicitly asks for history or tooling behavior.\n")
 	sb.WriteString("4. Check tools: use the selected structured tool surface and runtime/tool discovery before claiming a capability is unavailable.\n")
 	sb.WriteString("5. Check runtime: use `get_runtime_context` for workspace paths, allowed paths, protected read-only inputs, and effective path constraints.\n")
-	if len(cfg.ToolNames) > 0 {
-		fmt.Fprintf(&sb, "\nThis request carries %d selected tool(s) as structured definitions; inspect details through the selected surface or discovery tools when needed.\n", len(cfg.ToolNames))
-	}
+	// The per-turn selected-tool count is emitted in the dynamic tail
+	// (## Selected Tools); kept out of this block so it stays byte-stable for the
+	// KV-cache prefix.
 	sb.WriteString("\nPrefer inspection over speculation. Use tools to discover facts rather than guessing.\n")
 	sb.WriteString("---\n")
-	return sb.String()
-}
-
-// buildRuntimeMetadataBlock provides the agent with current runtime context:
-// local time, model config, workspace path. Supplements the basic Runtime
-// section with dynamic data the agent can reference.
-// buildRuntimeMetadataBlock returns enriched runtime context (Rust parity).
-// Includes operational guidance for tool use, workspace policy, and attribution.
-func buildRuntimeMetadataBlock(cfg PromptConfig) string {
-	var sb strings.Builder
-	hasBash := promptHasTool(cfg.ToolNames, "bash")
-	sb.WriteString("## Runtime Context\n")
-	fmt.Fprintf(&sb, "- Local time: %s\n", time.Now().Format(time.RFC3339))
-	if cfg.Model != "" {
-		fmt.Fprintf(&sb, "- Active model: %s\n", cfg.Model)
-	}
-	if cfg.Workspace != "" {
-		fmt.Fprintf(&sb, "- Workspace root: %s\n", cfg.Workspace)
-	}
-	if cfg.Version != "" {
-		fmt.Fprintf(&sb, "- Agent version: %s\n", cfg.Version)
-	}
-	sb.WriteString("\n### Tool Operations\n")
-	sb.WriteString("- File tools default to the workspace root. Use relative paths unless the user specifies an absolute destination that falls under an allowed path. Allowed paths are roots: their child files and subdirectories inherit access unless a narrower policy denies them.\n")
-	if promptHasTool(cfg.ToolNames, "write_file") || promptHasTool(cfg.ToolNames, "edit_file") {
-		sb.WriteString("- `write_file` and `edit_file` may target either workspace-relative paths or absolute paths that fall under an allowed destination from `get_runtime_context` or the destination-target hint.\n")
-	}
-	if hasBash {
-		sb.WriteString("- `bash` executes in the workspace root. Check `get_runtime_context` for effective path constraints before using absolute paths.\n")
-		sb.WriteString("- When reporting tool output, attribute it: 'The bash command returned...' not 'I found...'\n")
-	} else {
-		sb.WriteString("- When reporting tool output, attribute it to the tool that produced it instead of implying direct inspection.\n")
-	}
-	sb.WriteString("- If a tool returns an error, report the error clearly — don't hide failures.\n")
-	// v1.0.6: attempt-then-report directive. The behavioral soak found
-	// the agent preemptively refusing to operate on paths outside its
-	// configured allowlist ("this operation involves an absolute path
-	// outside of my allowed workspace paths, it cannot be executed
-	// directly") WITHOUT actually invoking the tool. The policy engine
-	// is the source of truth for what's allowed; the agent should call
-	// the tool and surface the actual decision (permitted result, OR
-	// the policy's denial reason) rather than reasoning preemptively
-	// about the policy from its own model of the rules. Self-censoring
-	// produces wrong refusals when the model's understanding of the
-	// policy diverges from the real config — and operators have no
-	// way to act on a refusal that didn't surface a real denial reason.
-	sb.WriteString("- ATTEMPT then report. Do NOT refuse a tool operation based on your own assumptions about what the policy will allow. Call the tool; let the policy engine return the actual decision. If denied, surface the policy's exact reason so the operator can act on it.\n")
-	sb.WriteString("- When a tool is blocked, the result includes the exact policies: for engine denials, an \"Invoked policy:\" line (rule id such as `authority`, `path_protection`, `financial`, …) plus \"Policy denied:\" with the precise reason string; for approval blocks, `agent.approvals.blocked_tools`. Quote those identifiers and the denial reason verbatim when you explain the failure—then paraphrase remediation. Incorporate any operator steps the message gives (`channels.*` allowlists, `security.trusted_sender_ids`, `security.allowlist_authority`, etc.). Do not blame the remote website or imply the URL is unreachable unless the tool output is explicitly a transport or HTTP error from the fetch.\n")
-	// The user's count-style asks (e.g., "return only the number")
-	// also revealed the agent narrating around minimal-output requests.
-	// The directive below covers the format-discipline gap: when the
-	// user explicitly asks for a specific output shape, deliver that
-	// shape — not commentary about how it'll be produced.
-	sb.WriteString("- Honor explicit output-format requests. If the user asks for 'only the number', 'just the answer', a single sentence, etc., deliver that shape verbatim. Don't preface, don't explain — produce the requested output.\n")
-	// v1.0.6 third iteration on filesystem_count_only: even after
-	// the path-allowlisting fix and the attempt-then-report
-	// directive, the agent still produced acknowledgement-without-
-	// execution responses ("Got it. I'll count..."). The model
-	// interpreted "perform a task" as "accept the task, defer the
-	// execution to a future turn." For action verbs the user issues
-	// in the imperative ("count X", "list Y", "find Z", "run W"),
-	// the right behavior is a single-turn execute-then-report cycle:
-	// call the tool, get the result, return the result. Acknowledging
-	// without executing wastes a turn AND hides whatever the
-	// underlying tool would have surfaced (real errors, real counts,
-	// etc.).
-	sb.WriteString("- EXECUTE IMMEDIATELY for imperative requests. When the user asks you to perform a discrete action (count X, list Y, find Z, run W, fetch V), do it in this turn — call the tool, observe the result, and return the result in this same response. Do NOT acknowledge intent (\"Got it, I'll do that\") and stop — that strands the user waiting for an execution that never comes.\n")
-	return sb.String()
-}
-
-func buildAnalysisAuthoringBlock(cfg PromptConfig) string {
-	var sb strings.Builder
-	sb.WriteString("## Analysis + Authoring Contract\n")
-	sb.WriteString("- This turn requires you to inspect a concrete filesystem target, derive facts, and then write a report artifact.\n")
-	sb.WriteString("- Gather every requested field before writing. Do not fill required columns with `--`, `Unknown`, or placeholders unless a tool call has already established that the value cannot be determined.\n")
-	sb.WriteString("- If the inspection target is a container directory, work across its child projects instead of collapsing the report to the current repository.\n")
-	if promptHasTool(cfg.ToolNames, "inventory_projects") {
-		sb.WriteString("- Prefer `inventory_projects` for project-root reports when it is available; use ad hoc shell commands only to fill metadata that the dedicated inventory tool did not provide.\n")
-	}
-	if promptHasTool(cfg.ToolNames, "bash") {
-		sb.WriteString("- Use `bash` when filesystem or git metadata is most naturally derived from shell commands.\n")
-		sb.WriteString("- For project-directory reports, prefer one structured `bash` inventory pass over repeated extension-specific globbing. Use shell commands to derive project roots, edit timestamps, and remote git direction when those fields are requested.\n")
-		sb.WriteString("- For `projects in <directory>` requests, treat the immediate child directories of the inspection target as candidate project roots unless the user explicitly asks for recursive nested projects. Do not recurse every nested directory looking for repositories.\n")
-	}
-	sb.WriteString("- Do not commit the report until the requested metadata has been gathered or specific gaps have been proven by tool results.\n")
-	sb.WriteString("- Do not ask for permission to proceed when the task and destination are already fully specified.\n")
-	return sb.String()
-}
-
-func buildSourceBackedCodeBlock(cfg PromptConfig) string {
-	var sb strings.Builder
-	sb.WriteString("## Source-Backed Code Contract\n")
-	sb.WriteString("- This turn is about inspecting and modifying the current codebase, not inventing a detached greenfield design.\n")
-	sb.WriteString("- Start from the resolved repository root and locate authoritative source files before proposing or applying a refactor.\n")
-	sb.WriteString("- Prefer list_directory, glob_files, and read_file over broad repo inventory or speculative summaries when the current repository is already known.\n")
-	sb.WriteString("- Treat bounded source discovery as progress: locating the relevant files and reading them is part of the job, not exploratory churn.\n")
-	sb.WriteString("- For code audits, start with source, documentation, tests, and configuration. Do not inspect `.git`, generated artifacts, caches, tool state, or hidden integration directories first unless the user explicitly asks for history or tooling behavior.\n")
-	sb.WriteString("- When the user asks for a multi-step code or architecture review, execute the requested locate/read/compare/summarize sequence in this turn when tools allow it. Do not stop after locating files and ask for confirmation to perform the remaining requested steps.\n")
-	sb.WriteString("- For architecture-documentation-to-code alignment reviews, final completion requires reading the architecture documentation and at least one representative implementation artifact such as internal/pipeline/pipeline.go, an internal package file, a cmd package file, or another source file directly relevant to the documented rule.\n")
-	sb.WriteString("- Do not broaden the search to parent code directories unless direct inspection of the resolved repository root has proved insufficient.\n")
 	return sb.String()
 }
 
@@ -452,20 +346,4 @@ func promptHasTool(toolNames []string, want string) bool {
 		}
 	}
 	return false
-}
-
-// buildObsidianDirective conditionally injects an Obsidian preferred-destination
-// block if Obsidian integration is enabled in config. Tells the agent to
-// prefer writing notes/knowledge to the vault path when appropriate.
-func buildObsidianDirective(cfg PromptConfig) string {
-	if cfg.Obsidian == nil || !cfg.Obsidian.Enabled || cfg.Obsidian.VaultPath == "" {
-		return ""
-	}
-	return fmt.Sprintf("## Obsidian Integration\n"+
-		"An Obsidian vault is configured at: %s\n"+
-		"Use the explicit `obsidian_write` tool to create or update Markdown notes. "+
-		"Omit `vault_path` for the current resolved destination root or configured vault, "+
-		"or provide the operator's explicit allowed vault root in `vault_path` when they named a different destination. "+
-		"Do not silently redirect an explicit destination to the configured vault.\n",
-		cfg.Obsidian.VaultPath)
 }

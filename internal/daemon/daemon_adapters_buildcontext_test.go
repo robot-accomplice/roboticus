@@ -71,7 +71,9 @@ func TestBuildAgentContext_PromptToolRosterUsesSelectedDefs(t *testing.T) {
 		t.Fatalf("expected system prompt in first message")
 	}
 	prompt := req.Messages[0].Content
-	if !strings.Contains(prompt, "This request includes 1 selected runtime tool(s)") {
+	// The compact count moved to the dynamic-tail "## Selected Tools" block to
+	// keep the tool-use prose byte-stable for the KV-cache prefix.
+	if !strings.Contains(prompt, "1 selected runtime tool(s) as structured definitions") {
 		t.Fatal("expected compact selected-tool hint in prompt")
 	}
 	if strings.Contains(prompt, "Echo a string back") || strings.Contains(prompt, "Search long-term memory") {
@@ -357,7 +359,7 @@ func TestBuildAgentContext_ReusesSelectedToolSurfaceAcrossLoopTurns(t *testing.T
 	if strings.Contains(req2.Messages[0].Content, "Search the web") {
 		t.Fatal("prompt drifted back to verbose registry tool descriptions on later loop turn")
 	}
-	if !strings.Contains(req2.Messages[0].Content, "This request includes 1 selected runtime tool(s)") {
+	if !strings.Contains(req2.Messages[0].Content, "1 selected runtime tool(s) as structured definitions") {
 		t.Fatal("prompt lost compact selected-tool hint on later loop turn")
 	}
 }

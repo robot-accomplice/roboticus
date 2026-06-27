@@ -261,3 +261,99 @@ func TestBuildSystemPrompt_Empty(t *testing.T) {
 		t.Error("should produce non-empty prompt even with empty config")
 	}
 }
+
+// TestBuildSystemPrompt_StablePrefixBeforeDynamicTail pins the KV-cache prefix
+// contract: every per-turn-STABLE section must appear before every per-turn-
+// DYNAMIC section. llama-server (and any prefix-caching backend) reuses the
+// longest common prompt prefix across consecutive turns and re-prefills from the
+// first divergent token; a representative measurement on the bundled chat host
+// showed a ~3900-token stable prefix reused in ~58ms vs a ~11s full re-prefill
+// when a single per-turn token was injected at the START. So if any dynamic block
+// (local time, selected-tool count, turn-targeted grounding) leaks back into the
+// stable prefix, the cache is defeated and every turn pays full prefill. This
+// test fails loudly on that regression.
+func TestBuildSystemPrompt_StablePrefixBeforeDynamicTail(t *testing.T) {
+	// Populate every conditional section so all of them render.
+	cfg := PromptConfig{
+		AgentName:               "Bot",
+		Personality:             "Stable identity text.",
+		Operator:                "Operator context.",
+		Directives:              "Active directive.",
+		Skills:                  []string{"alpha"},
+		SkillDescriptions:       map[string]string{"alpha": "alpha skill"},
+		Version:                 "9.9.9",
+		Model:                   "test-model",
+		Workspace:               "/tmp/ws",
+		ToolNames:               []string{"search", "read_file", "bash", "write_file"},
+		ToolDescs:               [][2]string{{"search", "s"}, {"read_file", "r"}},
+		BoundaryKey:             []byte("k"),
+		BudgetTier:              0, // L0 -> explicit Safety block in the stable prefix
+		ProofObligations:        "Ground the answer.",
+		CapabilitySummary:       "cap snapshot",
+		ConfiguredAccessSummary: "configured access facts",
+		SkillGuidance:           "skill steering",
+		OnboardingGuidance:      "onboarding nudge",
+		InspectionTarget:        "/tmp/target",
+		FailedSources:           "http://failed.example",
+		DestinationTarget:       "/tmp/dest",
+		ToolProfile:             "focused_source_code",
+	}
+	prompt := BuildSystemPrompt(cfg)
+
+	// Stable-prefix section headers (byte-identical across turns for this agent).
+	stable := []string{
+		"## Immutable User-Agent Contract",
+		"## Identity",
+		"## Active Skills",
+		"## Framework Vocabulary",
+		"## Tool Use",
+		"## Introspection", // matches both "## Introspection" and "## Operational Introspection"
+		"## Safety",
+		"## Trust Boundaries",
+	}
+	// Dynamic-tail section headers (per-turn-varying).
+	dynamic := []string{
+		"## Selected Tools",
+		"## Turn Proof Obligations",
+		"## Capability Snapshot",
+		"## Configured Access",
+		"## Active Skill Guidance",
+		"## Onboarding",
+		"## Inspection Target",
+		"## Previously Failed Sources",
+		"## Destination Target",
+		"## Source-Backed Code Contract",
+		"## Runtime Context", // carries the per-turn local time
+	}
+
+	// The latest stable section must come before the earliest dynamic section.
+	lastStable := -1
+	for _, h := range stable {
+		idx := strings.Index(prompt, h)
+		if idx < 0 {
+			t.Fatalf("expected stable section %q to be present", h)
+		}
+		if idx > lastStable {
+			lastStable = idx
+		}
+	}
+	firstDynamic := len(prompt)
+	for _, h := range dynamic {
+		idx := strings.Index(prompt, h)
+		if idx < 0 {
+			t.Fatalf("expected dynamic section %q to be present", h)
+		}
+		if idx < firstDynamic {
+			firstDynamic = idx
+		}
+	}
+	if lastStable >= firstDynamic {
+		t.Fatalf("KV-cache prefix regression: a dynamic section (at byte %d) precedes a stable section (latest at byte %d); all per-turn dynamic content must be in the tail", firstDynamic, lastStable)
+	}
+
+	// The per-turn local time must NOT appear before any stable section — the
+	// sharpest single cache-breaker. Assert it lands in the dynamic tail.
+	if ltIdx := strings.Index(prompt, "- Local time:"); ltIdx < 0 || ltIdx < lastStable {
+		t.Fatalf("local time must be in the dynamic tail (after the stable prefix); got index %d, lastStable %d", ltIdx, lastStable)
+	}
+}
