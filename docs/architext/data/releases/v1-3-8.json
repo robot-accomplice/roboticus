@@ -418,16 +418,17 @@
       },
       {
         "id": "less-memory-sensitive-fallback-model",
-        "title": "Less-memory-sensitive local fallback model (memory pressure is environmental)",
+        "title": "HEADLINE: less-memory-sensitive local model — restores BASIC answer-fidelity (Duncan times out on \"2+2\")",
         "kind": "improvement",
         "status": "planned",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "local-runtime-responsiveness",
         "dependsOn": [],
-        "summary": "Operator (2026-06-27): host memory pressure is ENVIRONMENTAL (the user app pile, not a framework defect) and must NOT gate work. The framework deliverable is a LESS memory-sensitive model to fall back on when the host is RAM-constrained: a smaller/lighter local GGUF the agent degrades to (pairs with bundled-local-deadline-graceful-degradation). The 14B already runs on Metal; the problem is its ~9GB mmap footprint thrashing under a saturated host.",
+        "summary": "HEADLINE / gates basic answer-fidelity (not just the zero-timeout bar). Loop adversarial verification on the released build (independently cross-validated, Rule 17): the 14B chat llama-server RSS ~11.4GB on a host swapping 2.6GB -> inference stalls on paging -> normal queries TIME OUT (\"2+2\" did not complete in 120s; \"say hello\" 71s). Metal is already ON (not the issue); the 14B is simply too heavy for the host RAM, and GPU offload does NOT reduce unified-memory footprint. PRIMARY FIX: a lighter local model that fits RAM without swapping (Qwen2.5-1.5B ~1GB / Phi-4-mini ~2GB, both already in ~/.roboticus/embedder/); model selection must weight on-hardware RAM/latency, not just quality score. SECONDARY: shrink the 14B footprint via the new models.local_chat_host.ctx_size knob (16384 -> smaller KV) + smaller quant — but a 14B stays marginal on this RAM. IMMEDIATE prod mitigation available: switch Duncan's local chat model to the lighter GGUF (config + restart) so it answers and the loop can validate.",
         "evidence": [
-          "this cycle (post-v1.3.7) / ABORT v1.3.7 report"
+          "this cycle (post-v1.3.7) / ABORT v1.3.7 report",
+          "loop adversarial verification 2026-06-27: 2+2 timeout on released 9e694665 (user-facing)"
         ]
       },
       {
