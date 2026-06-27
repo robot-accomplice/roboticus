@@ -4,12 +4,78 @@ package agent
 import (
 	"context"
 	"fmt"
+	"os"
 	"roboticus/internal/core"
 	"roboticus/internal/llm"
 	"strings"
 
 	"github.com/rs/zerolog/log"
 )
+
+// promptFullTextEnvVar gates the OPTIONAL full-text capture of the assembled
+// system prompt in the per-turn diagnostic trail. Off by default: the section
+// inventory + length + hash settle duplication/bloat/drift questions from
+// recorded state without persisting the full prompt every turn (diagnostic-store
+// bloat) or its per-turn [BOUNDARY:<hex>] nonces. When set to "1", the
+// boundary-STRIPPED full text is attached so a deeper RCA can read the exact
+// assembled prompt; the strip guarantees no nonce reaches diagnostics.
+const promptFullTextEnvVar = "ROBOTICUS_DIAG_PROMPT_FULLTEXT"
+
+// recordPromptInventory captures the assembled, model-facing system prompt as a
+// bounded RCA artifact (ordered section inventory with per-section occurrence
+// counts + char lengths, total length, SHA-256 content hash) into the per-turn
+// diagnostic trail, exactly once per turn. Rule 14: this is what lets a
+// prompt-assembly claim — "## Tool Use is duplicated", section drift, bloat — be
+// settled from RECORDED STATE instead of source-archaeology. The system prompt
+// is stable across a turn's ReAct iterations, so the one-shot guard avoids
+// re-recording an identical inventory on every think pass.
+func (l *Loop) recordPromptInventory(ctx context.Context, req *llm.Request) {
+	if req == nil {
+		return
+	}
+	l.mu.Lock()
+	already := l.promptInventoryRecorded
+	l.promptInventoryRecorded = true
+	l.mu.Unlock()
+	if already {
+		return
+	}
+	obs := llm.InferenceObserverFromContext(ctx)
+	if obs == nil {
+		return
+	}
+	systemPrompt, ok := assembledSystemPrompt(req.Messages)
+	if !ok {
+		return
+	}
+	inv := BuildPromptInventory(systemPrompt)
+	details := PromptInventoryDetails(inv)
+	if os.Getenv(promptFullTextEnvVar) == "1" {
+		// Boundary-stripped so the captured text never carries the per-turn
+		// [BOUNDARY:<hex>] nonces into the diagnostics store.
+		details["full_text"] = StripBoundaryMarkers(systemPrompt)
+	}
+	obs.RecordEvent("system_prompt_assembled", "ok",
+		"captured the assembled system-prompt section inventory + content hash",
+		"Recorded the model-facing system prompt's section list, total size, and a content fingerprint so prompt duplication, bloat, or drift can be diagnosed from recorded state.",
+		details,
+	)
+}
+
+// assembledSystemPrompt returns the model-facing system prompt from the request
+// messages. The prompt is identified by ContextKind == llm.ContextKindSystem,
+// not bare role "system" — memory, memory-index, ambient notes, and tool
+// catalogs also ride as role "system" messages, so role alone would capture the
+// wrong (or concatenated) text. The base system prompt is injected first
+// (context.go injectPreamble), so the first ContextKindSystem message is it.
+func assembledSystemPrompt(messages []llm.Message) (string, bool) {
+	for _, m := range messages {
+		if m.ContextKind == llm.ContextKindSystem {
+			return m.Content, true
+		}
+	}
+	return "", false
+}
 
 func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	l.mu.Lock()
@@ -33,6 +99,7 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	// is documented on buildThinkRequest).
 	req := l.buildThinkRequest(ctx, session)
 	logThinkRequest(turn, session, req)
+	l.recordPromptInventory(ctx, req)
 
 	resp, err := l.llm.Complete(ctx, req)
 	if err != nil {

@@ -240,6 +240,7 @@ type Loop struct {
 	successfulCalls           map[string]int    // protected resource/effect fingerprint → prior successes in this turn
 	traceEntries              []ReactTraceEntry // flight recorder
 	doneReason                string
+	promptInventoryRecorded   bool // one-shot guard: the assembled-prompt inventory is recorded once per turn (the system prompt is stable across ReAct iterations)
 
 	// Dependencies injected at construction.
 	llm        llm.Completer
