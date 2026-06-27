@@ -527,17 +527,20 @@
       },
       {
         "id": "embedder-fallback-prefers-bundled",
-        "title": "Embedder status reports CONFIGURED not ACTUAL tier + prefer bundled over n-gram (recall-quality + status-honesty)",
+        "title": "Embedder status reports ACTUAL runtime tier (not just configured) - status-honesty",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "complete",
         "priority": "high",
         "tier": "T2",
         "validation": "recorded-state",
-        "order": 30,
+        "order": 0,
         "owner": "maintainer",
         "workstreamId": "weak-model-answer-fidelity-hardening",
         "dependsOn": [],
-        "summary": "SOURCE-CONFIRMED root of the Triage/Auditor embedding inconsistency (embedding.go): Mode() (:75) reports 'semantic' iff UsesFallback()==false, and UsesFallback() (:88) is STATIC - true only when NO provider is CONFIGURED. It does NOT reflect RUNTIME reachability; IsFallbackEmbedding(vec) (:104) detects the ACTUAL ngram fallback (ngramDim-length vectors) that the comment says 'UsesFallback cannot see'. So when the configured provider is DOWN at request time, embeddings fall back to ngram (IsFallbackEmbedding=true) while Mode()/status STILL reports 'semantic'. This reconciles the conflict (Triage: dev config->down ollama:11434->ngram; Auditor: status=semantic/bundled/11435) - BOTH right: status reflects config, actual recall ran ngram. A user-facing recall-quality + status-honesty bug (no-silent-failure). FIX: (1) STATUS HONESTY - report the ACTUAL runtime embedding tier (track recent runtime ngram fallbacks via IsFallbackEmbedding and surface that in Mode()/status), so 'semantic' means semantic happened, not just configured; (2) FALLBACK PREFERENCE - when the configured endpoint is down, prefer the bundled embedder (11435) over ngram (chain configured->bundled->ngram) instead of silently dropping to the ngram floor. Recorded-state validatable (reported tier vs actual vector dim). Internal/llm - non-conflicting with the in-flight injection work."
+        "summary": "SOURCE-CONFIRMED root of the Triage/Auditor embedding inconsistency (embedding.go): Mode() (:75) reports 'semantic' iff UsesFallback()==false, and UsesFallback() (:88) is STATIC - true only when NO provider is CONFIGURED. It does NOT reflect RUNTIME reachability; IsFallbackEmbedding(vec) (:104) detects the ACTUAL ngram fallback (ngramDim-length vectors) that the comment says 'UsesFallback cannot see'. So when the configured provider is DOWN at request time, embeddings fall back to ngram (IsFallbackEmbedding=true) while Mode()/status STILL reports 'semantic'. This reconciles the conflict (Triage: dev config->down ollama:11434->ngram; Auditor: status=semantic/bundled/11435) - BOTH right: status reflects config, actual recall ran ngram. A user-facing recall-quality + status-honesty bug (no-silent-failure). FIX: (1) STATUS HONESTY - report the ACTUAL runtime embedding tier (track recent runtime ngram fallbacks via IsFallbackEmbedding and surface that in Mode()/status), so 'semantic' means semantic happened, not just configured; (2) FALLBACK PREFERENCE - when the configured endpoint is down, prefer the bundled embedder (11435) over ngram (chain configured->bundled->ngram) instead of silently dropping to the ngram floor. Recorded-state validatable (reported tier vs actual vector dim). Internal/llm - non-conflicting with the in-flight injection work.",
+        "evidence": [
+          "PART 1 LANDED: Mode() + /api/agent/status now report the ACTUAL runtime tier (self-healing atomic runtimeFallback via IsFallbackEmbedding at the Embed chokepoint; API overlays it on the post-probe snapshot). RED->GREEN. Part 2 (prefer-bundled-over-ngram) split to embedder-bundled-rebind-on-runtime-fallback (deferred with justification)."
+        ]
       },
       {
         "id": "local-route-predicate-unification",
@@ -1143,6 +1146,22 @@
         "tier": "T3",
         "order": 900,
         "validation": "live"
+      },
+      {
+        "id": "embedder-bundled-rebind-on-runtime-fallback",
+        "title": "Daemon-side health-driven rebind to the bundled embedder on runtime fallback",
+        "kind": "feature",
+        "status": "planned",
+        "priority": "medium",
+        "tier": "T2",
+        "validation": "recorded-state",
+        "order": 30,
+        "owner": "maintainer",
+        "workstreamId": "weak-model-answer-fidelity-hardening",
+        "dependsOn": [
+          "embedder-fallback-prefers-bundled"
+        ],
+        "summary": "Part 2 of the embedder resilience work, DEFERRED WITH JUSTIFICATION (Rule 16, embedder agent assessment): when the configured embedding provider degrades to ngram at runtime, REBIND to the bundled sidecar (11435) instead of serving the ngram floor. NOT done as a per-call fallthrough in Embed because that would (1) add timeout/retry/circuit logic to the hottest embed path, (2) BYPASS the deliberate fail-closed ValidateSidecarEmbeddings gate (poisoning the persisted vector space), (3) risk dimensionality mismatch (e.g. 1536-d cloud vs 768-d nomic) writing mixed-dim vectors into one store mid-session. The architected swap point is Rebind/resolveAndProbe (validated + fingerprint-coherent); the proper fix is daemon-side health-driven rebind-to-bundled (broad daemon/config wiring). TRIGGER ALREADY EXISTS: the new EmbeddingClient.RuntimeFallbackActive() signal (from the status-honesty fix) is exactly what this consumes."
       }
     ],
     "stretch": [],
