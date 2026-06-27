@@ -175,9 +175,9 @@ func applySkillsUpdate(ctx context.Context, registryURL, configPath string, refr
 	case downloaded == 0 && preserved == 0 && cached == 0:
 		// no-op
 	case downloaded == 0 && preserved > 0:
-		fmt.Printf("Skills preserved (%d file(s) kept; use --refresh-config to overwrite from registry).\n", preserved)
+		cmdutil.PrintNote("Skills preserved (%d file(s) kept; use --refresh-config to overwrite from registry)", preserved)
 	case downloaded == 0:
-		fmt.Printf("Skill pack already current (%d files cached).\n", cached)
+		cmdutil.PrintNote("Skill pack already current (%d files cached)", cached)
 	case cached == 0 && preserved == 0:
 		cmdutil.PrintOK("Skill pack updated: %d file(s) downloaded and verified", downloaded)
 	default:

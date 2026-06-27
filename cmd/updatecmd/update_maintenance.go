@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"roboticus/cmd/internal/cmdutil"
 	"roboticus/internal/core"
 	"strings"
 	"time"
@@ -91,7 +92,7 @@ func runUpdateMaintenance(configPath string) error {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "warning: config backup failed: %v\n", err)
 	} else if backupPath != "" {
-		fmt.Printf("Config backed up to: %s\n", backupPath)
+		cmdutil.PrintNote("Config backed up to %s", backupPath)
 	}
 
 	// Step 2: Legacy config migrations.
@@ -126,7 +127,7 @@ func runUpdateMaintenance(configPath string) error {
 		if migErr := migrateFirmwareRules(firmwarePath); migErr != nil {
 			fmt.Fprintf(os.Stderr, "warning: firmware migration at %s: %v\n", firmwarePath, migErr)
 		} else {
-			fmt.Printf("Firmware rules migration: OK (%s)\n", firmwarePath)
+			cmdutil.PrintOK("Firmware rules migration OK (%s)", firmwarePath)
 		}
 	}
 
@@ -136,7 +137,7 @@ func runUpdateMaintenance(configPath string) error {
 	if _, err := core.LoadConfigFromFile(configPath); err != nil {
 		fmt.Fprintf(os.Stderr, "warning: post-update config validation: %v\n", err)
 	} else {
-		fmt.Println("Post-update config validation: OK")
+		cmdutil.PrintOK("Post-update config validation OK")
 	}
 
 	return nil
@@ -161,7 +162,7 @@ func migrateFirmwareRules(firmwarePath string) error {
 	if err := os.WriteFile(backupPath, data, 0o644); err != nil {
 		return fmt.Errorf("backup firmware: %w", err)
 	}
-	fmt.Printf("Firmware backed up to: %s\n", backupPath)
+	cmdutil.PrintNote("Firmware backed up to %s", backupPath)
 
 	// Parse and re-serialize to normalize format.
 	var parsed map[string]any

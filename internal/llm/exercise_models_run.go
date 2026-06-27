@@ -320,6 +320,7 @@ func ExerciseModels(ctx context.Context, req ExerciseRequest) (ExerciseReport, e
 		// of disappearing from the average or collapsing to zero.
 		acc := newExerciseAccumulator()
 		consecutiveUnreachableFailures := 0
+		consecutiveSlowFailures := 0
 		skipRemainingRows := false
 
 		for iter := 1; iter <= req.Iterations; iter++ {
@@ -353,6 +354,26 @@ func ExerciseModels(ctx context.Context, req ExerciseRequest) (ExerciseReport, e
 					_, _ = fmt.Fprintf(req.Progress, "    %s\n\n", exerciseErrorText("model unreachable"))
 					skipRemainingRows = true
 					break
+				}
+				// F5/F6: back off THIS run on an open breaker or repeated timeouts so
+				// the exerciser stops burning a full ~75s timeout per prompt against a
+				// known-failing route (and stops holding the breaker open so it can
+				// never see the clean success it needs to recover). Distinct from the
+				// unreachable case above: the provider is NOT marked permanently
+				// unreachable, so recovery is re-tried on the next run.
+				if warmLocal && outcome.OutcomeClass == ExerciseOutcomeProviderTimeout {
+					consecutiveSlowFailures++
+				} else {
+					consecutiveSlowFailures = 0
+				}
+				if warmLocal {
+					if backoff, reason := exerciseRunShouldBackOff(outcome.OutcomeClass, consecutiveSlowFailures); backoff {
+						mr.Skipped = true
+						mr.SkipReason = reason
+						_, _ = fmt.Fprintf(req.Progress, "    %s\n\n", exerciseErrorText(reason))
+						skipRemainingRows = true
+						break
+					}
 				}
 			}
 			if skipRemainingRows {

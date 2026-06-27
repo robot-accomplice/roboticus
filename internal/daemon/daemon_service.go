@@ -118,11 +118,12 @@ func ServiceInstallConfig(_ *core.Config, configPath string) *service.Config {
 		envVars["PATH"] = p
 	}
 
-	// Category 3: HOME. Belt-and-suspenders for any code path that
-	// expands ~ after the fact.
-	if h := os.Getenv("HOME"); h != "" {
-		envVars["HOME"] = h
-	}
+	// Category 3: the REAL installing user + HOME, plus (Linux) a
+	// RestartSec-corrected systemd unit. `service install` runs under sudo, where
+	// os.Getenv("HOME") is /root and no User= is set — applyServiceUserAndUnit
+	// resolves SUDO_USER so the unit runs as the invoking user against their
+	// ~/.roboticus instead of a root/empty-data split-brain.
+	applyServiceUserAndUnit(cfg, envVars)
 
 	if len(envVars) > 0 {
 		cfg.EnvVars = envVars

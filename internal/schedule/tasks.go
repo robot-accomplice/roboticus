@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/rs/zerolog/log"
+
+	"roboticus/internal/core"
 )
 
 // ---------------------------------------------------------------------------
@@ -48,6 +50,9 @@ func (t *TreasuryLoopTask) Run(ctx context.Context, tctx *TickContext) TaskResul
 	if t.Store == nil {
 		return TaskResult{Success: false, Message: "no store configured"}
 	}
+	// Background treasury-refresh writer: yields the serialized writer to startup and
+	// the inference path so the balance-refresh write never stalls a turn.
+	ctx = core.WithDBWriter(ctx, core.DBWriterTreasury)
 
 	var usdcBalance float64
 	row := t.Store.QueryRowContext(ctx,

@@ -56,8 +56,32 @@ var circuitResetCmd = &cobra.Command{
 	},
 }
 
+var circuitOpenCmd = &cobra.Command{
+	Use:   "open [provider]",
+	Short: "Quarantine a provider — force its breaker open to halt a runaway loop (operator kill-switch)",
+	Long: "Force-open (quarantine) a provider's circuit breaker so the router stops " +
+		"sending it traffic. Use this to surgically halt a runaway or flapping provider " +
+		"loop without killing the daemon. It stays quarantined until you run " +
+		"`roboticus circuit reset <provider>`.",
+	Args: cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		client, err := circuitControlClient()
+		if err != nil {
+			return err
+		}
+		result, err := client.ForceOpenBreaker(commandContext(cmd), args[0])
+		if err != nil {
+			return err
+		}
+		cmdutil.OutputResult(result, func(any) {
+			fmt.Printf("quarantined provider %s (breaker forced open) — restore with `roboticus circuit reset %s`\n", args[0], args[0])
+		})
+		return nil
+	},
+}
+
 func init() {
-	circuitCmd.AddCommand(circuitStatusCmd, circuitResetCmd)
+	circuitCmd.AddCommand(circuitStatusCmd, circuitResetCmd, circuitOpenCmd)
 }
 
 func circuitControlClient() (daemoncontrol.Client, error) {

@@ -283,15 +283,6 @@ func TestValidate_PerProviderTimeout(t *testing.T) {
 	}
 }
 
-func TestValidate_MaxTotalInferenceSecs(t *testing.T) {
-	cfg := DefaultConfig()
-	cfg.Models.Routing.PerProviderTimeoutSecs = 30
-	cfg.Models.Routing.MaxTotalInferenceSecs = 10 // less than per-provider
-	if err := cfg.Validate(); err == nil {
-		t.Error("max_total_inference < per_provider should be invalid")
-	}
-}
-
 func TestValidate_ThreatCautionCeiling(t *testing.T) {
 	cfg := DefaultConfig()
 

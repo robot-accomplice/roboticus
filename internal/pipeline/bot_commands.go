@@ -135,14 +135,46 @@ func (h *BotCommandHandler) cmdHelp(_ context.Context, _ string, s *Session) (*O
 
 // ── /status ───────────────────────────────────────────────────────────────────
 
+// latestExecutedModel returns the provider/model that most recently executed a
+// turn, from turn diagnostics — the model actually serving the route, which can
+// differ from the configured primary (a stale post-live-swap identity, or a
+// configured cloud primary that is unreachable so turns run on the bundled local
+// route). Returns ("","") when no turn has executed yet or on query error.
+func latestExecutedModel(ctx context.Context, store *db.Store) (provider, model string) {
+	if store == nil {
+		return "", ""
+	}
+	_ = store.QueryRowContext(ctx,
+		`SELECT COALESCE(final_provider, ''), COALESCE(final_model, '')
+		   FROM turn_diagnostics
+		  WHERE COALESCE(final_model, '') != ''
+		  ORDER BY created_at DESC
+		  LIMIT 1`).Scan(&provider, &model)
+	return provider, model
+}
+
 func (h *BotCommandHandler) cmdStatus(ctx context.Context, _ string, s *Session) (*Outcome, error) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "**%s** — online\n", s.AgentName)
 	fmt.Fprintf(&b, "Session: `%s` · Messages: %d\n", s.ID, s.MessageCount())
 
-	// Model info.
+	// Model info: the configured primary and, distinctly, the model actually
+	// executing the route. They diverge when a live model swap repointed the
+	// route but not the configured identity (F10), or on a local-first box where
+	// a configured cloud primary is unreachable and turns run on the bundled
+	// local route — reporting only one misrepresents the other (status showed
+	// deepseek while the live route was bundled-chat/bundled-local).
 	if h.llmSvc != nil {
-		fmt.Fprintf(&b, "Model: %s\n", h.llmSvc.Primary())
+		fmt.Fprintf(&b, "Model (configured): %s\n", h.llmSvc.Primary())
+	}
+	if h.store != nil {
+		if execProvider, execModel := latestExecutedModel(ctx, h.store); execModel != "" {
+			executing := execModel
+			if execProvider != "" {
+				executing = execProvider + "/" + execModel
+			}
+			fmt.Fprintf(&b, "Model (executing): %s\n", executing)
+		}
 	}
 
 	if h.store != nil {

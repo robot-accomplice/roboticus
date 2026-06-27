@@ -72,6 +72,27 @@ type HygieneReport struct {
 	//   - abandoned pending orchestration tasks past the stale-task retention.
 	OrphanedSessionRowsRemoved int64 `json:"orphaned_session_rows_removed"`
 	StaleDeadTasksRemoved      int64 `json:"stale_dead_tasks_removed"`
+	AgedTurnDiagnosticsRemoved int64 `json:"aged_turn_diagnostics_removed"`
+
+	// Sibling per-turn diagnostic tables age-capped alongside turn_diagnostic_events
+	// (same unbounded-growth class; pruned only on session-cascade before this).
+	// react_traces children are FK-ordered ahead of their pipeline_traces parents.
+	AgedPipelineTracesRemoved       int64 `json:"aged_pipeline_traces_removed"`
+	AgedReactTracesRemoved          int64 `json:"aged_react_traces_removed"`
+	AgedModelSelectionEventsRemoved int64 `json:"aged_model_selection_events_removed"`
+
+	// Long-demoted (memory_state='stale') episodic/semantic memory pruned past the
+	// stale-memory retention — completing the temporal-decay lifecycle so the decayed
+	// tier can't grow unbounded (the active brain is never touched).
+	AgedStaleMemoryRemoved int64 `json:"aged_stale_memory_removed"`
+
+	// StuckPlannedDelegationsFailed counts delegation outcomes healed from a
+	// never-dispatched 'planned' state to a terminal 'failed' (the #20 backlog).
+	StuckPlannedDelegationsFailed int64 `json:"stuck_planned_delegations_failed"`
+
+	// ExpiredSessions counts stale 'active' sessions transitioned to 'expired'
+	// because no session governor was wired in the Go port (the #1 backlog).
+	ExpiredSessions int64 `json:"expired_sessions"`
 
 	// Aborted/orphaned benchmark runs left 'running' by a crashed process, closed so
 	// they stop falsely blocking the cross-process exercise dedup and polluting history.
@@ -84,6 +105,7 @@ type HygieneReport struct {
 // layer so `mechanic --repair` can route it through the running daemon (its own
 // connection) instead of opening the live database from a second process.
 func (s *Store) RunHygiene(ctx context.Context, retentionDays int, now time.Time) (HygieneReport, error) {
+	ctx = core.WithDBWriter(ctx, core.DBWriterHygiene) // tag every hygiene write for per-subsystem contention accounting
 	var r HygieneReport
 	var err error
 
@@ -130,12 +152,33 @@ func (s *Store) RunHygiene(ctx context.Context, retentionDays int, now time.Time
 	if r.OrphanedSessionRowsRemoved, err = s.repairOrphanedSessionRows(ctx); err != nil {
 		return r, err
 	}
+	if r.AgedTurnDiagnosticsRemoved, err = s.repairAgedTurnDiagnostics(ctx, retentionDays, now); err != nil {
+		return r, err
+	}
+	if r.AgedReactTracesRemoved, r.AgedPipelineTracesRemoved, err = s.repairAgedPipelineTraces(ctx, retentionDays, now); err != nil {
+		return r, err
+	}
+	if r.AgedModelSelectionEventsRemoved, err = s.repairAgedModelSelectionEvents(ctx, retentionDays, now); err != nil {
+		return r, err
+	}
+	if r.AgedStaleMemoryRemoved, err = s.repairAgedStaleMemory(ctx, now); err != nil {
+		return r, err
+	}
 	if r.StaleDeadTasksRemoved, err = s.repairStaleDeadTasks(ctx, now); err != nil {
+		return r, err
+	}
+	if r.StuckPlannedDelegationsFailed, err = s.repairStuckPlannedDelegations(ctx, now); err != nil {
+		return r, err
+	}
+	if r.ExpiredSessions, err = s.repairExpiredSessions(ctx, now); err != nil {
 		return r, err
 	}
 	if r.OrphanedBenchmarksClosed, err = CloseOrphanedBenchmarks(ctx, s, DefaultBenchmarkStaleAfter); err != nil {
 		return r, err
 	}
+	// Surface the per-subsystem writer contention once per maintenance cycle (Rule 14)
+	// so the accounting is visible in the log trail, not only via an in-process call.
+	s.LogWriterContentionSummary()
 	return r, nil
 }
 

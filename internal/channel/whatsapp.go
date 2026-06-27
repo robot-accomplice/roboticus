@@ -216,7 +216,7 @@ func (w *WhatsAppAdapter) ProcessWebhookBatch(data []byte) ([]InboundMessage, er
 		for _, change := range entry.Changes {
 			for _, msg := range change.Value.Messages {
 				if !w.isSenderAllowed(msg.From) {
-					log.Debug().Str("from", msg.From).Msg("whatsapp: sender not in allowlist")
+					notifyDeniedSender("whatsapp", msg.From)
 					continue
 				}
 

@@ -4,10 +4,14 @@ import (
 	"fmt"
 	"net/http"
 	"os"
-	"roboticus/cmd/internal/cmdutil"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
+
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
 
 func newCheckCmd(hidden bool) *cobra.Command {
@@ -50,33 +54,18 @@ func runCheck() error {
 		closeStore()
 	}
 
-	// 3. Primary model provider reachability.
-	fmt.Print("Provider... ")
-	providerOK := false
-	if cfg.Models.Primary != "" {
-		for name, prov := range cfg.Providers {
-			if prov.URL != "" {
-				client := &http.Client{Timeout: 5 * time.Second}
-				req, reqErr := http.NewRequest("HEAD", prov.URL, nil)
-				if reqErr != nil {
-					continue
-				}
-				resp, respErr := client.Do(req)
-				if respErr != nil {
-					fmt.Printf("WARN: provider %q at %s unreachable: %v\n", name, prov.URL, respErr)
-					continue
-				}
-				_ = resp.Body.Close()
-				fmt.Printf("OK (%s reachable)\n", name)
-				providerOK = true
-				break
-			}
-		}
-		if !providerOK {
-			fmt.Println("SKIP (no provider URLs configured)")
-		}
-	} else {
-		fmt.Println("SKIP (no primary model)")
+	// 3. PRIMARY model provider reachability — the route the agent actually uses, with
+	//    a real reachability verdict. The old check iterated cfg.Providers in MAP ORDER
+	//    and probed an ARBITRARY provider (not the primary), counted ANY HTTP response
+	//    (including 401 unauthorized / 402 unfunded) as "OK", and never failed on
+	//    WARN/SKIP — so it printed "All checks passed" while the primary was unreachable
+	//    or unusable (#1, route-blind/reachability conflation; matched the strixfeind
+	//    breaker-closed-while-sidecar-timed-out false green).
+	fmt.Print("Primary provider... ")
+	pOK, pMsg := checkPrimaryProviderReachable(cfg)
+	fmt.Println(pMsg)
+	if !pOK {
+		allOK = false
 	}
 
 	if !allOK {
@@ -84,4 +73,62 @@ func runCheck() error {
 	}
 	fmt.Println("\nAll checks passed.")
 	return nil
+}
+
+// checkPrimaryProviderReachable probes the provider the PRIMARY model routes to and
+// returns an honest verdict: reachable-and-usable (ok), vs unreachable / unauthorized /
+// out-of-credit / unconfigured (not ok). For the bundled chat sidecar it requires a
+// healthy /health (200); for a configured cloud provider any non-auth/non-credit
+// response means the endpoint is reachable, while 401/403 (bad credentials) and 402
+// (no credit) are reported as failures because the primary would not actually work.
+func checkPrimaryProviderReachable(cfg core.Config) (ok bool, msg string) {
+	primary := strings.TrimSpace(cfg.Models.Primary)
+	if primary == "" {
+		return false, "FAIL (no primary model configured)"
+	}
+	providerName := primary
+	if i := strings.Index(primary, "/"); i >= 0 {
+		providerName = primary[:i]
+	}
+
+	var url string
+	bundled := providerName == llm.SidecarChatProviderName
+	if bundled {
+		url = llm.SidecarHealthURL(llm.DefaultChatSidecarPort)
+	} else {
+		prov, found := cfg.Providers[providerName]
+		if !found || strings.TrimSpace(prov.URL) == "" {
+			return false, fmt.Sprintf("FAIL (primary model %q routes to provider %q, which has no configured URL)", primary, providerName)
+		}
+		url = prov.URL
+	}
+
+	client := &http.Client{Timeout: 5 * time.Second}
+	req, err := http.NewRequest(http.MethodGet, url, nil)
+	if err != nil {
+		return false, fmt.Sprintf("FAIL (bad URL %s: %v)", url, err)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		if bundled {
+			return false, fmt.Sprintf("FAIL (bundled chat sidecar unreachable at %s: %v — is the daemon running? the sidecar starts with it)", url, err)
+		}
+		return false, fmt.Sprintf("FAIL (primary provider %q unreachable at %s: %v)", providerName, url, err)
+	}
+	_ = resp.Body.Close()
+
+	if bundled {
+		if resp.StatusCode == http.StatusOK {
+			return true, "OK (bundled chat sidecar healthy)"
+		}
+		return false, fmt.Sprintf("FAIL (bundled chat sidecar at %s returned HTTP %d, not healthy)", url, resp.StatusCode)
+	}
+	switch resp.StatusCode {
+	case http.StatusUnauthorized, http.StatusForbidden:
+		return false, fmt.Sprintf("FAIL (primary provider %q reachable but rejected our credentials, HTTP %d — check the API key)", providerName, resp.StatusCode)
+	case http.StatusPaymentRequired:
+		return false, fmt.Sprintf("FAIL (primary provider %q reachable but out of credit, HTTP 402)", providerName)
+	default:
+		return true, fmt.Sprintf("OK (%s reachable, HTTP %d)", providerName, resp.StatusCode)
+	}
 }

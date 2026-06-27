@@ -78,76 +78,12 @@ func TestDecideGuardRetryAfterProgress_AllowsExecutionCriticalGuard(t *testing.T
 	}
 }
 
-func TestBlockedOutcomeForGuardExhaustion_InternalToolCallLeak(t *testing.T) {
-	result := ApplyResult{
-		Content:        `Let me fetch that. <tool_call name="web_search" arguments="{&quot;query&quot;:&quot;weather&quot;}"/>`,
-		RetryRequested: true,
-		RetryReason:    "raw tool_call protocol leaked outside a fenced code block",
-		Violations:     []string{"internal_protocol"},
-	}
-
-	blocked, ok := blockedOutcomeForGuardExhaustion(result, &GuardContext{})
-	if !ok {
-		t.Fatal("expected internal protocol blocked outcome")
-	}
-	if strings.Contains(blocked, "tool_call") || strings.Contains(blocked, "<") {
-		t.Fatalf("blocked outcome leaked internal protocol details: %q", blocked)
-	}
-	if strings.Contains(strings.ToLower(blocked), "i ") {
-		t.Fatalf("framework blocker should not use first person: %q", blocked)
-	}
-}
-
-// TestBlockedOutcomeForGuardExhaustion_IntrospectionOnlyTaskDeferral pins the
-// honest-blocker escape valve (RCA: production turn 696abbc9). When the agent is
-// asked to propose action on an introspection-only turn (no action tools), it
-// narrates future actions it cannot execute, the task_deferral guard rejects
-// every attempt, and the turn used to exhaust into the canned "couldn't get a
-// confident answer" fallback. Instead, exhaustion on the introspection-only
-// task_deferral reason must yield an honest limitation answer (framework voice,
-// not first person) that names the missing action surface.
-func TestBlockedOutcomeForGuardExhaustion_IntrospectionOnlyTaskDeferral(t *testing.T) {
-	result := ApplyResult{
-		Content:        "Let me check the cron jobs and then I'll propose what to do next.",
-		RetryRequested: true,
-		RetryReason:    "introspection-only turn narrated deferred action (semantic TASK_DEFERRAL)",
-	}
-
-	blocked, ok := blockedOutcomeForGuardExhaustion(result, &GuardContext{})
-	if !ok {
-		t.Fatal("expected an honest limitation outcome instead of the canned guard-exhaustion error")
-	}
-	low := strings.ToLower(blocked)
-	if !strings.Contains(low, "introspection") {
-		t.Fatalf("blocked outcome should name the introspection-only limitation: %q", blocked)
-	}
-	if strings.Contains(low, "i ") {
-		t.Fatalf("framework blocker should not use first person: %q", blocked)
-	}
-	if strings.Contains(low, "couldn't get an answer") {
-		t.Fatalf("should be an honest limitation, not the canned fallback: %q", blocked)
-	}
-}
-
-func TestBlockedOutcomeForGuardExhaustion_InternalExecutionStateLeak(t *testing.T) {
-	result := ApplyResult{
-		Content:        "Observation mode: tools disabled, delivering finalization.",
-		RetryRequested: true,
-		RetryReason:    "internal execution-state text leaked into assistant output",
-		Violations:     []string{"internal_protocol"},
-	}
-
-	blocked, ok := blockedOutcomeForGuardExhaustion(result, &GuardContext{})
-	if !ok {
-		t.Fatal("expected internal execution-state blocked outcome")
-	}
-	if strings.Contains(strings.ToLower(blocked), "tool-call") || strings.Contains(strings.ToLower(blocked), "observation mode") {
-		t.Fatalf("blocked outcome used incorrect or leaked internal wording: %q", blocked)
-	}
-	if strings.Contains(strings.ToLower(blocked), "i ") {
-		t.Fatalf("framework blocker should not use first person: %q", blocked)
-	}
-}
+// NOTE: the TestBlockedOutcomeForGuardExhaustion_* canned-message tests
+// (internal-protocol leak, introspection-only task-deferral, internal
+// execution-state leak) were removed 2026-06-26: per the operator rule, guard
+// exhaustion no longer substitutes a canned message — it delivers the model's
+// content (blockedOutcomeForGuardExhaustion always returns ("", false)). The
+// deliver-content contract is covered by the F25 tests and the de-fang test.
 
 func TestRecoveredOutcomeForGuardExhaustion_ProjectsInspectionListing(t *testing.T) {
 	ctx := &GuardContext{

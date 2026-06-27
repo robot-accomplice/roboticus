@@ -237,7 +237,7 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 		latencyMs := time.Since(start).Milliseconds()
 		if err != nil {
 			wasCreditTripped := trackBreaker && cb.IsCreditTripped()
-			recordFailedAttempt(ctx, req, err, pm, cb, trackBreaker, obs, start, parentEventID, rawResponse, requestBody)
+			recordFailedAttempt(ctx, req, err, pm, cb, trackBreaker, client.provider.IsLocal, obs, start, parentEventID, rawResponse, requestBody)
 			// Persist funding state on the transition INTO credit-exhaustion so
 			// routing keeps avoiding this provider across restarts (anchored to the
 			// first trip, not refreshed each skipped attempt).
@@ -294,6 +294,7 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 			return nil, lastErr
 		}
 		log.Error().Err(lastErr).Msg("all LLM providers failed")
+		recordTerminalInferenceFailureCaller(ctx, lastErr)
 		return nil, core.WrapError(core.ErrLLM, "all providers failed", lastErr)
 	}
 	return nil, core.NewError(core.ErrLLM, "no providers available")

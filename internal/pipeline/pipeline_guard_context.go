@@ -3,6 +3,7 @@ package pipeline
 
 import (
 	"context"
+	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
 	"strings"
@@ -213,6 +214,39 @@ func (p *Pipeline) persistenceContext() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), persistenceFlushTimeout)
 }
 
+// groundingJudgeRouteSlow reports whether grounding-judge adjudication would run
+// on a slow local-only route — i.e. there is no healthy non-local (cloud) provider
+// for the judge to use. The judge's whole value is being FAST; on a local-only box
+// it would fire a guaranteed-slow call the fast-judge budget can't meet (a leading
+// inference-storm suspect), and with all-in-on-shaping its forgiveness is redundant
+// because guard exhaustion delivers the model's content anyway. So the judge is
+// skipped in that case.
+// inferenceRouteIsLocal reports whether this turn's inference routes to a slow
+// local model (the primary route is local). On such a route — typically a
+// single-slot CPU-bound host — post-success guard/verifier RE-RUNS serialize
+// behind the one slot and compound into a multi-minute wedge that saturates the
+// model and trips the breaker (F28: strixfeind, a verification/guard-recovery turn
+// ground 169s, pegged the sidecar to ~892% CPU, then opened the breaker for every
+// later turn). So when true the pipeline issues NO extra model re-runs (it delivers
+// the first shaped output) and skips the grounding judge — consistent with all-in-
+// on-shaping, where guard exhaustion delivers the model's content anyway.
+//
+// It tests the route the call ACTUALLY takes (the primary), not whether a cloud
+// provider is merely configured: prod/strixfeind keep cloud configured-but-off yet
+// route the turn (and its re-runs) to the local primary — exactly the blind spot
+// the old Status()-based check and the workspace judge's anyNonLocalProvider gate
+// both had.
+func (p *Pipeline) inferenceRouteIsLocal() bool {
+	return p.llmSvc != nil && p.llmSvc.RouteIsLocal(p.llmSvc.Primary())
+}
+
+// groundingJudgeRouteSlow reports whether the grounding judge would run on a slow
+// local route — skip it then: under all-in-on-shaping its forgiveness is redundant
+// (exhaustion delivers content) and a slow-local judge call is a wedge/storm suspect.
+func (p *Pipeline) groundingJudgeRouteSlow() bool {
+	return p.inferenceRouteIsLocal()
+}
+
 // groundingJudgeForgiveFunc returns the forgive-only adjudication closure for
 // the retry loop, or nil when the judge is disabled. The closure consults the
 // judge only for in-scope behavioral guards, and records an observable
@@ -224,6 +258,14 @@ func (p *Pipeline) groundingJudgeForgiveFunc(dr *TurnDiagnosticsRecorder) func(A
 	}
 	return func(r ApplyResult, gc *GuardContext) bool {
 		if len(r.Violations) == 0 || !guardIsForgivable(r.Violations[0]) {
+			return false
+		}
+		// Skip the judge when adjudication would run on a slow local-only route: the
+		// judge must be FAST to be worth a round-trip, and with all-in-on-shaping its
+		// forgiveness is redundant (guard exhaustion now delivers the model's content
+		// regardless). A slow-local judge call is a guaranteed-slow waste and a
+		// storm suspect (it runs on a detached context against the busy local host).
+		if p.groundingJudgeRouteSlow() {
 			return false
 		}
 		guardName := strings.SplitN(r.Violations[0], ":", 2)[0]
@@ -238,7 +280,11 @@ func (p *Pipeline) groundingJudgeForgiveFunc(dr *TurnDiagnosticsRecorder) func(A
 			in.ToolResults = summarizeToolResultsForJudge(gc.ToolResults)
 		}
 		started := time.Now()
-		v := p.groundingJudge.Adjudicate(context.Background(), in)
+		// Tag the caller (Rule 14): the judge runs on a detached context.Background()
+		// (no turn correlation), so an inference-failure storm driven by judge calls
+		// would otherwise log with no identifying caller. Naming it makes the driver
+		// attributable instead of an untagged-caller stack dump.
+		v := p.groundingJudge.Adjudicate(core.WithLLMCaller(context.Background(), "grounding_judge"), in)
 		recordGroundingConsultation(dr, guardName, v, started)
 		// Fail OPEN, not closed: when the judge cannot render a usable verdict
 		// (provider error/exhaustion, timeout, or an unparseable reply) keep the

@@ -1,12 +1,21 @@
 package admin
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"time"
+
 	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/daemoncontrol"
 
 	"github.com/spf13/cobra"
 )
+
+// resetRequestTimeout bounds the CLI's wait for a daemon-routed reset. TruncateAllData
+// runs in one transaction on the daemon's connection; generous so a large DB does not
+// abandon a still-running truncate, but far below an indefinite wait.
+const resetRequestTimeout = 2 * time.Minute
 
 var resetCmd = &cobra.Command{
 	Use:   "reset",
@@ -32,6 +41,24 @@ var resetCmd = &cobra.Command{
 			return nil
 		}
 
+		// Route through the running daemon when one is up, so the truncate runs on
+		// the daemon's own connection instead of opening the live DB from a second
+		// process (the cross-process writer-contention/corruption vector). Mirrors
+		// daemon-routed `mechanic --repair`.
+		endpoint := mechanicDaemonEndpoint(cfg)
+		client := daemoncontrol.Client{Endpoint: endpoint, Timeout: resetRequestTimeout}
+		pingCtx, cancelPing := context.WithTimeout(cmd.Context(), 2*time.Second)
+		daemonUp := endpoint != "" && client.Ping(pingCtx) == nil
+		cancelPing()
+		if daemonUp {
+			if _, err := client.RunReset(cmd.Context()); err != nil {
+				return fmt.Errorf("reset via daemon failed: %w", err)
+			}
+			fmt.Println("All data has been deleted (via the running daemon). Schema preserved.")
+			return nil
+		}
+
+		// No daemon up: safe to operate the DB locally from this process.
 		store, closeStore, err := cmdutil.OpenStore()
 		if err != nil {
 			return err

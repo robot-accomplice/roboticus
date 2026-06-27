@@ -32,6 +32,9 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 	ctx = p.recordPreInferenceDiagnostics(ctx, session, cfg, policy, turnID, dr)
 	annotateSelectedToolSurfaceForRCA(tr, session)
 
+	// Tag the caller (Rule 14) so a normal pipeline-turn inference failure is
+	// attributed to "pipeline" rather than recorded as an untagged-caller stack.
+	ctx = core.WithLLMCaller(ctx, "pipeline")
 	// Thread model override into context for the LLM service to read.
 	if cfg.ModelOverride != "" {
 		ctx = core.WithModelOverride(ctx, cfg.ModelOverride)
@@ -55,6 +58,15 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 		guardStart := time.Now()
 		liveRetryPolicy := DefaultRetryPolicy()
 		liveRetryPolicy.MaxRetries = 2
+		// On a slow local route, NO guard re-runs: each retry re-runs the model on a
+		// single-slot CPU-bound host, serializing behind one slot and compounding into
+		// a multi-minute wedge that saturates the model and trips the breaker (F28).
+		// All-in-on-shaping makes this safe: exhaustion (here, the first attempt)
+		// delivers the model's content rather than a canned substitution, so capping
+		// re-runs to zero costs no answer, only the doomed slow re-runs.
+		if p.inferenceRouteIsLocal() {
+			liveRetryPolicy.MaxRetries = 0
+		}
 		liveRetryPolicy.ErrorOnExhaust = false
 		guardRun, guardErr := retryWithGuardsDetailed(ctx, p.executor, session, activeGuards, liveRetryPolicy, func() *GuardContext {
 			return p.buildGuardContext(session)

@@ -82,3 +82,22 @@ func ExerciseOutcomeIndicatesModelUnreachable(class ExerciseOutcomeClass) bool {
 		return false
 	}
 }
+
+// exerciseRunShouldBackOff reports whether an exercise run should suspend the
+// remaining prompts for a model THIS run — distinct from ModelUnreachable, which
+// suppresses the provider across FUTURE runs too. An open breaker backs off
+// immediately (every further prompt is a wasted full-timeout attempt that also
+// holds the breaker open, so it never sees the clean success it needs to
+// recover); repeated provider timeouts back off after the second (the model is
+// too slow to usefully measure right now). Recovery is re-tried next run (F5/F6).
+func exerciseRunShouldBackOff(class ExerciseOutcomeClass, consecutiveTimeouts int) (bool, string) {
+	switch class {
+	case ExerciseOutcomeCircuitOpen:
+		return true, "circuit breaker open"
+	case ExerciseOutcomeProviderTimeout:
+		if consecutiveTimeouts >= 2 {
+			return true, "model too slow (repeated timeouts)"
+		}
+	}
+	return false, ""
+}

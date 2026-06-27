@@ -65,98 +65,25 @@ func guardExhaustionBlockedDiagnostics(result ApplyResult, ctx *GuardContext) (s
 	}
 	// Total fail-closed fallback (Defect D): record the actual violations rather than
 	// mislabeling this as an artifact write, so an RCA can see which hard contract
-	// fail-closed (Rule 14/17). This is the diagnostic peer of contractBlockedHeldBackOutcome.
+	// exhausted (Rule 14/17) — the diagnostic peer of the now-removed canned blocker.
 	return "hard-contract response blocked after bounded guard retries",
 		"The answer repeatedly failed a hard accuracy/safety guard contract with no more-specific recovery, so the pipeline withheld it and returned an honest contract-blocked message instead of the generic no-confident-answer fallback. The recorded violations name the contract(s) that fail-closed.",
 		details
 }
 
-func blockedOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (string, bool) {
-	if guardExhaustionIsInternalToolCallLeak(result) {
-		return "We couldn't complete this — the model kept returning unusable internal output instead of an answer.", true
-	}
-	if guardExhaustionIsInternalProtocolLeak(result) {
-		return "We couldn't complete this — the model kept returning internal text instead of an answer.", true
-	}
-	if blocked, ok := liveWebEvidenceBlockedOutcomeForGuardExhaustion(result, ctx); ok {
-		return blocked, true
-	}
-	if guardExhaustionIsIntrospectionOnlyTaskDeferral(result) {
-		return "We couldn't carry that out from here — this turn only had read-only introspection tools available, not the action tools needed to actually do it. It can be described or proposed, but not executed; enable the needed tool or capability and it can be carried out.", true
-	}
-	if guardExhaustionIsArtifactProofGap(result, ctx) {
-		destination := ""
-		if ctx != nil {
-			destination = strings.TrimSpace(ctx.DestinationRoot)
-		}
-		if destination != "" {
-			return "We couldn't complete the requested file write — nothing has been confirmed as written (destination: " +
-				destination + "). To retry, keep the same request and confirm the exact path; we'll only report success once the write is verified.", true
-		}
-		return "We couldn't complete the requested file write — nothing has been confirmed as written. To retry, keep the same request and confirm the exact path; we'll only report success once the write is verified.", true
-	}
-	if msg, ok := guardExhaustionOutputContractMessage(result); ok {
-		return msg, true
-	}
-	// Total fail-closed fallback (Defect D): any hard-contract exhaustion that did
-	// not match a more-specific blocker above still gets an honest, contract-grounded
-	// message — never the generic "couldn't get a confident answer" line, which
-	// misattributes a hard accuracy/safety block to the model's confidence. The model
-	// did produce a confident answer; it was withheld because it asserted something the
-	// runtime could not verify. Only genuinely non-fail-closed violations (true panic)
-	// fall through to ("", false); all three terminal callers gate on this same set.
-	if guardExhaustionMustFailClosed(result.Violations) || retryReasonIsCapabilityOrAuthorityFalsehood(result) {
-		return contractBlockedHeldBackOutcome(), true
-	}
+func blockedOutcomeForGuardExhaustion(_ ApplyResult, _ *GuardContext) (string, bool) {
+	// Operator rule (2026-06-26): "the only canned messages that should ever come
+	// through are when we cannot interact with the model at all ... if a guard is
+	// forcing a canned message, that guard gets thrown away." A guard-exhausted turn
+	// HAS a model response (the guards rejected it; they did not erase it), so a
+	// canned substitution here is never the only response available. This function
+	// therefore NEVER substitutes a canned message: it returns ("", false) so every
+	// terminal caller DELIVERS the model's content. The only remaining canned path is
+	// the genuine no-response case (empty assistant content), handled elsewhere. If
+	// the delivered content is empty after tool-call stripping, that empty-response
+	// path catches it. Correctness of a rejected answer is a generation-time SHAPING
+	// concern, not a terminal canned/withhold substitution.
 	return "", false
-}
-
-// guardExhaustionOutputContractMessage returns an honest, contract-specific block
-// message when an output_contract exhaustion would otherwise fall to the generic
-// canned line. Operator directive (v1.3.4): NAME what the contract required instead of
-// "we held this back". output_contract is intentionally non-forgivable (its boundaries
-// are absolute), so this is purely the fail-closed message; a systemic reconsideration
-// of that absoluteness / the broader canned substitution is roadmapped for the next
-// point release (guard-cull-and-canned-substitution-systemic).
-func guardExhaustionOutputContractMessage(result ApplyResult) (string, bool) {
-	if !result.RetryRequested {
-		return "", false
-	}
-	isOutputContract := false
-	for _, violation := range result.Violations {
-		if strings.TrimSpace(strings.SplitN(violation, ":", 2)[0]) == "output_contract" {
-			isOutputContract = true
-			break
-		}
-	}
-	if !isOutputContract {
-		return "", false
-	}
-	reason := strings.TrimSpace(result.RetryReason)
-	lower := strings.ToLower(reason)
-	if strings.Contains(lower, "blocked execution impact") || strings.Contains(lower, "blocked-interruption") {
-		return "We couldn't finish this cleanly — the answer needed to say whether the blocked write changed the recommendation, and it didn't. Try again and address the blocked-write impact directly.", true
-	}
-	if reason != "" {
-		return "We couldn't finish this cleanly — the answer didn't meet the requested output shape (" + reason + "). Try again, keeping to exactly what was asked.", true
-	}
-	return "We couldn't finish this cleanly — the answer didn't meet the requested output shape. Try again, keeping to exactly what was asked.", true
-}
-
-// contractBlockedHeldBackOutcome is the honest terminal message for a turn that
-// exhausted bounded retries against a hard accuracy/safety contract with no
-// more-specific blocker. It is deliberately category-agnostic: the fail-closed set
-// spans over-claims, answers that contradict the tool evidence, false capability
-// denials, output-shape and topic-continuity breaks, and policy blocks — so it names
-// the one true common cause (a required check did not pass and the answer was
-// withheld) without asserting a sub-reason that would misdescribe some of them. It
-// attributes the failure to a CHECK, not to the model's confidence, and states that
-// nothing was fabricated — the honest alternative to the generic
-// no-confident-answer fallback, which reads as the model's own judgment failing.
-func contractBlockedHeldBackOutcome() string {
-	return "We held this back rather than send it — it repeatedly failed a required accuracy or safety " +
-		"check, so we won't present it as a finished answer. Nothing was fabricated. Try the request again, " +
-		"or rephrase what you need."
 }
 
 // guardExhaustionIsIntrospectionOnlyTaskDeferral reports whether the turn
@@ -175,13 +102,6 @@ func guardExhaustionIsIntrospectionOnlyTaskDeferral(result ApplyResult) bool {
 	return strings.Contains(result.RetryReason, "introspection-only turn narrated deferred action")
 }
 
-func guardExhaustionIsInternalToolCallLeak(result ApplyResult) bool {
-	if !guardExhaustionIsInternalProtocolLeak(result) {
-		return false
-	}
-	return containsRawToolCallOutsideCodeBlock(result.Content) || containsRawToolProtocolSentinelOutsideCodeBlock(result.Content)
-}
-
 func guardExhaustionIsInternalProtocolLeak(result ApplyResult) bool {
 	if !result.RetryRequested {
 		return false
@@ -194,48 +114,13 @@ func guardExhaustionIsInternalProtocolLeak(result ApplyResult) bool {
 	return false
 }
 
-func liveWebEvidenceBlockedOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (string, bool) {
-	if !guardExhaustionIsLiveWebEvidenceGap(result, ctx) {
-		return "", false
-	}
-	if currentInfoWebReadValueGroundingRequired(ctx) &&
-		hasSuccessfulWebReadToolResult(ctx) &&
-		len(successfulWebReadEvidenceValueMarkers(ctx.ToolResults)) == 0 {
-		return "We couldn't find the current information you asked for — the sources we reached returned only technical metadata, not the actual content.", true
-	}
-	if failures := failedSourceReadToolSummaries(ctx); failures != "" {
-		return "We couldn't reach the sources needed to answer this: " + failures + ".", true
-	}
-	tools := selectedSourceReadTools(ctx)
-	if tools != "" {
-		return noSuccessfulWebReadToolCallBlocker(ctx, tools), true
-	}
-	return "We couldn't gather the up-to-date information needed to answer this.", true
-}
-
-func noSuccessfulWebReadToolCallBlocker(ctx *GuardContext, tools string) string {
-	if urls := ExpectedSourceURLs(ctx.UserPrompt + "\n" + ctx.OriginalUserPrompt); len(urls) > 0 {
-		return "We couldn't read the source(s) you referenced (" +
-			strings.Join(urls, ", ") + "). To retry, confirm or re-share the link(s)."
-	}
-	if sourceDiscoveryToolSelected(ctx) {
-		return "We couldn't find a usable source to answer this from the search tools available."
-	}
-	return "We couldn't look this up — there's no source link and no web search provider is set up. Add an API-backed web_search provider, or include a source URL, and we'll try again."
-}
-
-func sourceDiscoveryToolSelected(ctx *GuardContext) bool {
-	if ctx == nil {
-		return false
-	}
-	for _, name := range ctx.SelectedToolNames {
-		normalized := strings.ToLower(strings.TrimSpace(name))
-		if normalized == "web_search" || normalized == "search_web" || normalized == "source_search" {
-			return true
-		}
-	}
-	return false
-}
+// The live-web-evidence canned-MESSAGE builders (liveWebEvidenceBlockedOutcomeForGuardExhaustion,
+// noSuccessfulWebReadToolCallBlocker, sourceDiscoveryToolSelected) were removed
+// 2026-06-26 (all-in on shaping): guard exhaustion no longer substitutes a canned
+// message. The web-evidence DETECTION helper (guardExhaustionIsLiveWebEvidenceGap)
+// and the recovery/instruction helpers (failedSourceReadToolSummaries,
+// selectedSourceReadTools) are retained — they feed RCA diagnostics and retry
+// shaping, not a terminal canned substitution.
 
 func failedSourceReadToolSummaries(ctx *GuardContext) string {
 	if ctx == nil {
@@ -382,4 +267,32 @@ func recoveredOutcomeForGuardExhaustion(result ApplyResult, ctx *GuardContext) (
 		return recovered, true
 	}
 	return "", false
+}
+
+// guardExhaustionKind tells a caller which branch of the single delivery decision fired.
+type guardExhaustionKind int
+
+const (
+	guardExhaustionNone guardExhaustionKind = iota
+	guardExhaustionRecovered
+	guardExhaustionBlocked
+)
+
+// deliverGuardExhaustionOutcome is the SINGLE decision (the answer-fidelity delivery
+// chokepoint) for what a guard-exhausted turn delivers: a typed-evidence recovery when one
+// exists AND carries readable content, otherwise the honest blocked outcome. It NEVER
+// fabricates canned text — both branches derive from the guard result, and a recovery that is
+// raw machine noise (browser snapshot / transport / [ref=eN]) is declined in favor of the
+// honest blocker rather than shipped over the withheld answer (audit Group C). Every
+// guard-exhaustion delivery path (inference-helper and verifier-retry) routes through here so a
+// new stage cannot silently reintroduce a canned-over-content regression; callers switch on
+// kind for their path-specific RCA instrumentation.
+func deliverGuardExhaustionOutcome(result ApplyResult, ctx *GuardContext) (content string, kind guardExhaustionKind) {
+	if recovered, ok := recoveredOutcomeForGuardExhaustion(result, ctx); ok && !agenttools.ToolOutputLacksReadableContent(recovered) {
+		return recovered, guardExhaustionRecovered
+	}
+	if blocked, ok := blockedOutcomeForGuardExhaustion(result, ctx); ok {
+		return blocked, guardExhaustionBlocked
+	}
+	return "", guardExhaustionNone
 }

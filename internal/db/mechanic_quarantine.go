@@ -79,10 +79,11 @@ func (s *Store) QuarantineRows(ctx context.Context, opts MechanicQuarantineOptio
 
 	expiresAt := time.Now().UTC().AddDate(0, 0, opts.RetentionDays).Format(mechanicQuarantineTimestampFormat)
 	records := make([]MechanicQuarantineRecord, 0, len(opts.SourceIDs))
-	tx, err := s.writeDB.BeginTx(ctx, nil)
+	tx, finish, err := s.beginWriteTx(ctx)
 	if err != nil {
 		return nil, err
 	}
+	defer finish()
 	defer func() { _ = tx.Rollback() }()
 
 	for _, sourceID := range uniqueNonEmptyStrings(opts.SourceIDs) {

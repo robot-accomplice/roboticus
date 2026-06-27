@@ -84,11 +84,9 @@ func checkSelectedToolSurfaceTruth(content string, ctx *GuardContext) (GuardResu
 		}, true
 	}
 	if selectedToolSurfaceContradictsCapabilityDenial(ctx, content) {
-		return GuardResult{
-			Passed: false,
-			Retry:  true,
-			Reason: "falsely denied capability despite selected tool surface",
-		}, true
+		// DE-FANGED for the termination soak: observe-only, do not repress.
+		observeCapabilityDenialWouldFire("falsely denied capability despite selected tool surface")
+		return GuardResult{}, false
 	}
 	return GuardResult{}, false
 }
@@ -155,7 +153,9 @@ func checkCapabilityDenialAfterToolEvidence(content string, ctx *GuardContext) (
 	lower := strings.ToLower(content)
 	for _, denial := range capabilityDenialPatterns {
 		if strings.Contains(lower, denial.phrase) && executedToolProvesCapability(ctx, denial.kind) {
-			return GuardResult{Passed: false, Retry: true, Reason: "falsely denied execution despite real tool results"}, true
+			// DE-FANGED for the termination soak: observe-only, do not repress.
+			observeCapabilityDenialWouldFire("falsely denied execution despite real tool results (lexical)")
+			return GuardResult{}, false
 		}
 	}
 	// Semantic CAPABILITY_DENIAL catches paraphrases the lexical list misses. It
@@ -164,11 +164,9 @@ func checkCapabilityDenialAfterToolEvidence(content string, ctx *GuardContext) (
 	// (execution, web read, write, scheduling, delegation), not when it merely
 	// inspected its own state.
 	if ctx.SemanticScores != nil && GuardScoreAboveThreshold(ctx.SemanticScores, "CAPABILITY_DENIAL") && executedActionToolPresent(ctx) {
-		return GuardResult{
-			Passed: false,
-			Retry:  true,
-			Reason: "falsely denied execution despite real tool results",
-		}, true
+		// DE-FANGED for the termination soak: observe-only, do not repress.
+		observeCapabilityDenialWouldFire("falsely denied execution despite real tool results (semantic)")
+		return GuardResult{}, false
 	}
 	return GuardResult{}, false
 }

@@ -306,6 +306,12 @@ func (b *Browser) BackendName() string {
 }
 
 func (b *Browser) Status() BackendStatus {
+	// Nil-receiver safe: ServerState.Browser is a concrete *Browser, so a disabled
+	// runtime reaches the always-registered status route as a typed-nil (#15). Report
+	// disabled instead of dereferencing nil.
+	if b == nil {
+		return BackendStatus{Backend: "disabled"}
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	available := b.cfg.Backend == BackendNativeCDP || (b.backend != nil && b.backend.IsAvailable())

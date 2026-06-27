@@ -2,20 +2,8 @@
 package pipeline
 
 import (
-	"regexp"
 	"strings"
 )
-
-var rawToolCallPattern = regexp.MustCompile(`(?i)\b(?:tool_?calls?|function_calls?)\b`)
-var rawToolProtocolSentinelPattern = regexp.MustCompile(`(?i)<\|/?tool_?calls?\|>`)
-
-func containsRawToolCallOutsideCodeBlock(content string) bool {
-	return rawToolCallPattern.MatchString(stripFencedCodeBlocks(content))
-}
-
-func containsRawToolProtocolSentinelOutsideCodeBlock(content string) bool {
-	return rawToolProtocolSentinelPattern.MatchString(stripFencedCodeBlocks(content))
-}
 
 func stripFencedCodeBlocks(content string) string {
 	lines := strings.Split(content, "\n")

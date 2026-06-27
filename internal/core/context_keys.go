@@ -15,7 +15,67 @@ const (
 	ctxKeyNoEscalate
 	ctxKeyModelCallTimeout
 	ctxKeyRequestID
+	ctxKeyLLMCaller
+	ctxKeyDBWriter
 )
+
+// WithDBWriter tags the context with the subsystem driving a DB write (e.g.
+// "diagnostics", "hygiene", "pipeline_persist", "memory_consolidation",
+// "agency", "treasury"). The db Store accumulates per-writer write count and
+// total lock-hold at its single serialized writer, so an RCA can name which
+// subsystem is monopolizing the writer (Rule 14) — the volume-domination the
+// per-statement slow-hold log cannot see. An UNTAGGED writer accrues under
+// "untagged" rather than being lost.
+func WithDBWriter(ctx context.Context, writer string) context.Context {
+	return context.WithValue(ctx, ctxKeyDBWriter, writer)
+}
+
+// DBWriterFromCtx returns the tagged DB writer, or "" when untagged.
+func DBWriterFromCtx(ctx context.Context) string {
+	if v, ok := ctx.Value(ctxKeyDBWriter).(string); ok {
+		return v
+	}
+	return ""
+}
+
+// DB writer tags for WithDBWriter. Centralized so the tag sites and the db-layer
+// write-fairness classification reference the SAME identifier — a literal typo at
+// either end would silently misclassify a subsystem (e.g. a background loop treated
+// as critical and never yielding the serialized writer), which the compiler cannot
+// catch on bare string literals.
+const (
+	// DBWriterPipelinePersist tags the inference/request persistence path. It is a
+	// CRITICAL writer (never yields): the user is waiting on it.
+	DBWriterPipelinePersist = "pipeline_persist"
+	// DBWriterDiagnostics tags the turn-diagnostics writer — the high-VOLUME
+	// background writer (many fast writes) behind the 2026-06-26 startup stall.
+	DBWriterDiagnostics = "diagnostics"
+	// DBWriterHygiene tags the mechanic/hygiene maintenance writer (background loop).
+	DBWriterHygiene = "hygiene"
+	// DBWriterMemoryConsolidation tags the memory-consolidation writer (background loop).
+	DBWriterMemoryConsolidation = "memory_consolidation"
+	// DBWriterAgency tags the autonomous agency-evaluation writer (background loop).
+	DBWriterAgency = "agency"
+	// DBWriterTreasury tags the treasury-refresh state writer (background loop).
+	DBWriterTreasury = "treasury"
+)
+
+// WithLLMCaller tags the context with the subsystem driving an LLM call (e.g.
+// "pipeline", "grounding_judge", "model_exerciser", "warmup"). It exists for
+// RCA (Rule 14): when inference fails, the service logs which subsystem drove
+// it, and an UNTAGGED caller is flagged so a background driver firing inference
+// directly (bypassing the pipeline logger) can be identified instead of guessed.
+func WithLLMCaller(ctx context.Context, caller string) context.Context {
+	return context.WithValue(ctx, ctxKeyLLMCaller, caller)
+}
+
+// LLMCallerFromCtx returns the tagged LLM caller, or "" when untagged.
+func LLMCallerFromCtx(ctx context.Context) string {
+	if v, ok := ctx.Value(ctxKeyLLMCaller).(string); ok {
+		return v
+	}
+	return ""
+}
 
 // WithRequestID attaches a request/correlation ID to the context. The HTTP
 // gateway bridges chi's per-request ID into this key (chi's own ID lives under

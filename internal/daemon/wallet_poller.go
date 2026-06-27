@@ -15,6 +15,21 @@ import (
 	"roboticus/internal/wallet"
 )
 
+// walletConfigured reports whether the opt-in wallet has actually been set up: a
+// wallet file present at path. A walletless install (empty path or no file) is the
+// expected default, not an error. A non-"not-exist" stat error (e.g. permission)
+// counts as configured-but-unreadable so the caller still surfaces it loudly.
+func walletConfigured(path string) bool {
+	if path == "" {
+		return false
+	}
+	_, err := os.Stat(path)
+	if err == nil {
+		return true
+	}
+	return !os.IsNotExist(err)
+}
+
 // startWalletPoller periodically fetches on-chain balances and caches them in
 // the wallet_balances table. The poll interval is configurable via
 // wallet.balance_poll_seconds (default 60s, minimum 10s to respect RPC rate limits).
@@ -115,8 +130,16 @@ func startWalletPoller(ctx context.Context, cfg *core.Config, store *db.Store, k
 		}
 	}
 
-	// Step 4: No passphrase available — fail clearly.
+	// Step 4: No passphrase available. Distinguish the EXPECTED walletless install
+	// (the wallet is opt-in; no wallet file means it was never set up — INFO, return
+	// quietly) from the genuinely broken case (a wallet file EXISTS but its passphrase
+	// is missing / the keystore is locked — ERROR). Logging ERROR for the walletless
+	// default fired on every fresh-install startup and made the wallet look like a fault.
 	if passphrase == "" {
+		if !walletConfigured(cfg.Wallet.Path) {
+			log.Info().Msg("wallet not configured; balance polling disabled")
+			return
+		}
 		log.Error().Msg("wallet: no passphrase found in keystore — unlock keystore or run wallet migration")
 		return
 	}

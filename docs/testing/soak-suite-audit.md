@@ -1,8 +1,31 @@
 # Soak Suite Audit
 
-> The v1.3.6 refresh is the current release gate. The `v1.2.0` and `1.0.8`
-> audits below are retained as history (suite shape, RCA chain, gap-matrix
+> The v1.3.7 refresh is the current release gate. The `v1.3.6`, `v1.2.0`, and
+> `1.0.8` audits below are retained as history (suite shape, RCA chain, gap-matrix
 > taxonomy) and are no longer the active gate.
+
+## v1.3.7 Refresh
+
+- Status: behavioral-soak gate **closed** for `1.3.7` — full suite GREEN on the frozen release
+  HEAD `5472e733` (premortem ran on `5c03fc3b`; +2 gate-resolution fixes landed with full Go suite
+  green on each). ABORT premortem verdict **GO** (`docs/releases/v1.3.7-abort.md`).
+- Date: 2026-06-26, `just soak-suite`, gate-on-resolution, on the dedicated test instance
+  (`~/.roboticus-dev`), never production. Behavior runners on the cloud strong model
+  `deepseek/deepseek-v4-pro`; embedder against the bundled llama.cpp nomic sidecar.
+- Scorecard (all nine PASS; authoritative artifacts are the per-run `scorecard.json`):
+  battery 853.8s · adversarial 616.6s · memory-grounding 76.7s · prompt-compression 34.1s ·
+  soak-fuzz 246.9s · answer-fidelity 2.6s · answer-fidelity-live 51.1s
+  (`tmp-soak-suite/20260626-204648`) · embedder 19.3s (`20260626-212637`, clean re-run) ·
+  local-chat-host 55.5s (`20260626-214046`, clean re-run).
+- Closure note (blind spots resolved, Rule 17): the embedder and local-chat-host runners first
+  failed in the full-suite run on a **host-port isolation conflict** (the co-located prod instance
+  held the bundled sidecar ports + CPU). Re-run clean with prod stopped, embedder passed;
+  local-chat-host then surfaced a **real pre-existing defect the gate caught** — the chat provider
+  hardcoded port 11436 while the sidecar honored `ROBOTICUS_CHAT_SIDECAR_PORT` (fixed `a398292f`,
+  prod-neutral, + unit test), after which it passed clean. The gate additionally caught and fixed
+  the session-expiry `updated_at` keying (ABORT NO-GO blocker → `5c03fc3b`) and the Obsidian
+  vault-scan boot hang (`9e694665` + test `5472e733`). Three real defects found and resolved by the
+  gate; production untouched.
 
 ## v1.3.6 Refresh
 

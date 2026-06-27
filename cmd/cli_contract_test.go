@@ -191,7 +191,7 @@ func TestCLI_SubcommandSets(t *testing.T) {
 		{"config", []string{"show", "get", "validate"}},
 		{"auth", []string{"status", "login", "logout"}},
 		{"mcp", []string{"list", "connect", "disconnect", "validate-sse"}},
-		{"circuit", []string{"status", "reset"}},
+		{"circuit", []string{"status", "reset", "open"}},
 		{"channels", []string{"list", "test", "dead-letter"}},
 		{"profile", []string{"list", "create", "switch", "delete"}},
 		{"metrics", []string{"costs", "cache", "capacity"}},

@@ -267,6 +267,32 @@ func (cb *CircuitBreaker) Reset() {
 	cb.cooldown = cb.config.Cooldown
 }
 
+// RecoverFromHealth closes the breaker in response to a verified provider-health
+// signal (e.g. a sidecar /health 200 plus a generation probe), clearing a stale
+// open/half-open trip and its failure window so a provably-healthy provider is
+// not left blocked waiting out the cooldown. It is the recovery path for the
+// stuck-breaker outage on a cloud-disabled local-only box: the bundled chat
+// breaker tripped during the model's slow cold load and never self-recovered
+// even though /health was 200 the whole time. Returns true when it actually
+// cleared a tripped/failing breaker (for an honest "recovered" log).
+//
+// It deliberately does NOT override the operator force-open kill-switch or a
+// credit trip — those reflect an explicit operator decision / a real funding
+// state and clear only via Reset. A health probe answers "is the process
+// serving", not "did the operator mean to disable this" or "is the account funded".
+func (cb *CircuitBreaker) RecoverFromHealth() bool {
+	cb.mu.Lock()
+	defer cb.mu.Unlock()
+	if cb.forcedOpen || cb.creditTripped {
+		return false
+	}
+	recovered := cb.state != CircuitClosed || len(cb.failures) > 0
+	cb.state = CircuitClosed
+	cb.failures = cb.failures[:0]
+	cb.cooldown = cb.config.Cooldown
+	return recovered
+}
+
 // State returns the effective circuit state for observability. A closed breaker
 // under capacity pressure reports as half-open since throughput is reduced.
 func (cb *CircuitBreaker) State() CircuitState {
@@ -331,102 +357,6 @@ func (cb *CircuitBreaker) TryPreemptiveHalfOpen() bool {
 	cb.halfOpenUsed = 0
 	cb.lastTripped = time.Now()
 	return true
-}
-
-// BreakerRegistry manages per-provider circuit breakers.
-type BreakerRegistry struct {
-	mu       sync.RWMutex
-	breakers map[string]*CircuitBreaker
-	config   CircuitBreakerConfig
-}
-
-// NewBreakerRegistry creates a registry with shared config.
-func NewBreakerRegistry(cfg CircuitBreakerConfig) *BreakerRegistry {
-	return &BreakerRegistry{
-		breakers: make(map[string]*CircuitBreaker),
-		config:   cfg,
-	}
-}
-
-// Get returns the breaker for a provider, creating one if needed.
-func (r *BreakerRegistry) Get(providerName string) *CircuitBreaker {
-	r.mu.RLock()
-	if cb, ok := r.breakers[providerName]; ok {
-		r.mu.RUnlock()
-		return cb
-	}
-	r.mu.RUnlock()
-
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	// Double-check after acquiring write lock.
-	if cb, ok := r.breakers[providerName]; ok {
-		return cb
-	}
-	cb := NewCircuitBreaker(r.config)
-	r.breakers[providerName] = cb
-	return cb
-}
-
-// ResetProvider resets a specific provider's circuit breaker, clearing
-// all state including credit-tripped and force-open flags.
-func (r *BreakerRegistry) ResetProvider(providerName string) bool {
-	r.mu.RLock()
-	cb, ok := r.breakers[providerName]
-	r.mu.RUnlock()
-	if !ok {
-		return false
-	}
-	cb.Reset()
-	return true
-}
-
-// ResetAll resets all circuit breakers in the registry.
-func (r *BreakerRegistry) ResetAll() int {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	count := 0
-	for _, cb := range r.breakers {
-		cb.Reset()
-		count++
-	}
-	return count
-}
-
-// Status returns a snapshot of all breaker states for observability.
-func (r *BreakerRegistry) Status() map[string]map[string]any {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	result := make(map[string]map[string]any, len(r.breakers))
-	for name, cb := range r.breakers {
-		cb.mu.Lock()
-		state := cb.state
-		credit := cb.creditTripped
-		probing := cb.creditProbing
-		forced := cb.forcedOpen
-		pressure := cb.capacityPressure
-		failCount := len(cb.failures)
-		cb.mu.Unlock()
-		var stateStr string
-		switch state {
-		case CircuitOpen:
-			stateStr = "open"
-		case CircuitHalfOpen:
-			stateStr = "half_open"
-		default:
-			stateStr = "closed"
-		}
-		result[name] = map[string]any{
-			"state":             stateStr,
-			"credit_tripped":    credit,
-			"credit_probing":    probing,
-			"forced_open":       forced,
-			"capacity_pressure": pressure,
-			"recent_failures":   failCount,
-			"allowed":           !credit && !forced && state != CircuitOpen,
-		}
-	}
-	return result
 }
 
 // WithBreaker wraps a Completer with circuit breaker protection.

@@ -18,6 +18,8 @@ func TestParseErrorResponseBody_ContextCapacity(t *testing.T) {
 		`{"error":{"message":"This model's maximum context length is 65536 tokens. However, you requested 70000 tokens.","type":"invalid_request_error","code":"context_length_exceeded"}}`,
 		`{"error":{"message":"input is too large for the context window"}}`,
 		`{"error":{"message":"prompt has too many tokens"}}`,
+		// llama.cpp / bundled chat host (F14): an oversized prompt vs --ctx-size.
+		`{"code":400,"message":"request (8416 tokens) exceeds the available context size (8192 tokens), try increasing it","type":"exceed_context_size_error","n_prompt_tokens":8416,"n_ctx":8192}`,
 	}
 	for _, body := range bodies {
 		err := c.parseErrorResponseBody(400, []byte(body))

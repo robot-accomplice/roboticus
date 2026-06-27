@@ -8,7 +8,12 @@ import (
 	"roboticus/internal/browser"
 )
 
-// BrowserStatus returns backend-aware browser runtime status.
+// BrowserStatus returns backend-aware browser runtime status. It is always registered
+// (#15) so a disabled runtime reports a clear "disabled" status (200) rather than 404,
+// letting the dashboard distinguish a disabled feature from a broken endpoint. The
+// disabled case is handled by Browser.Status()'s nil-receiver guard (ServerState.Browser
+// is a concrete *Browser, so a disabled runtime arrives here as a typed-nil). The
+// mutating routes stay gated on a real runtime.
 func BrowserStatus(b browser.Runtime) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, b.Status())

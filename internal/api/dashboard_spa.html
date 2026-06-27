@@ -4391,7 +4391,7 @@
         var hitFloorDisp = hasCacheData ? (Math.min.apply(null, TS.cacheHitRate) * 100).toFixed(1) + '%' : '—';
         var hitCeilDisp = hasCacheData ? (seriesMax(TS.cacheHitRate) * 100).toFixed(1) + '%' : '—';
         var cardCache = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Cache Hit Rate</div><div class="cc-value">' + hitValDisp + '</div><div class="cc-sub">' + hitAvgDisp + '</div></div><div class="cc-right">' + deltaHtml(hitLast, hitPrev) + '</div></div>' + renderSparkCanvas(TS.cacheHitRate, { color: TOK.success }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">Floor</div><div class="cc-stat-value">' + hitFloorDisp + '</div></div><div class="cc-stat"><div class="cc-stat-label">Ceiling</div><div class="cc-stat-value">' + hitCeilDisp + '</div></div></div></div>';
-        var cardWallet = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Wallet Balance</div><div class="cc-value">' + balLast.toFixed(3) + ' ' + esc(wallet.currency || 'SOL') + '</div><div class="cc-sub">managed wallet</div></div><div class="cc-right">' + deltaHtml(balLast, balPrev) + '</div></div>' + renderSparkCanvas(TS.walletBalance, { color: TOK.warning }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">24h Low</div><div class="cc-stat-value">' + Math.min.apply(null, TS.walletBalance).toFixed(3) + '</div></div><div class="cc-stat"><div class="cc-stat-label">24h High</div><div class="cc-stat-value">' + seriesMax(TS.walletBalance).toFixed(3) + '</div></div></div></div>';
+        var cardWallet = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Wallet Balance</div><div class="cc-value">' + balLast.toFixed(3) + ' ' + esc(wallet.currency || 'USDC') + '</div><div class="cc-sub">managed wallet</div></div><div class="cc-right">' + deltaHtml(balLast, balPrev) + '</div></div>' + renderSparkCanvas(TS.walletBalance, { color: TOK.warning }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">24h Low</div><div class="cc-stat-value">' + Math.min.apply(null, TS.walletBalance).toFixed(3) + '</div></div><div class="cc-stat"><div class="cc-stat-label">24h High</div><div class="cc-stat-value">' + seriesMax(TS.walletBalance).toFixed(3) + '</div></div></div></div>';
         var cardLatency = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Request Latency</div><div class="cc-value">' + Math.round(latLast) + 'ms</div><div class="cc-sub">p50 current</div></div><div class="cc-right">' + deltaHtml(latPrev, latLast) + '</div></div>' + renderSparkCanvas(TS.requestLatency, { color: TOK.tertiary }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">Avg</div><div class="cc-stat-value">' + Math.round(seriesAvg(TS.requestLatency)) + 'ms</div></div><div class="cc-stat"><div class="cc-stat-label">p99</div><div class="cc-stat-value">' + Math.round(seriesMax(TS.requestLatency)) + 'ms</div></div></div></div>';
         var cardSessions = '<div class="card composite-card"><div class="cc-header"><div class="cc-left"><div class="cc-label">Sessions</div><div class="cc-value">' + sessionCount + ' active</div></div><div class="cc-right"><span class="cc-delta flat">' + sessionCount + ' open</span></div></div>' + renderSparkCanvas(TS.sessionsPerHour, { color: TOK.accent }) + '<div class="cc-footer"><div class="cc-stat"><div class="cc-stat-label">Skills</div><div class="cc-stat-value">' + enabledSkills + '/' + skillCount + '</div></div><div class="cc-stat"><div class="cc-stat-label">Cron jobs</div><div class="cc-stat-value">' + jobCount + '</div></div></div></div>';
         var healthStatus = String(health.status || 'unknown').toLowerCase();
@@ -6251,21 +6251,18 @@
         if (!channels.length) {
           html += '<div class="card"><p style="color:var(--muted)">No channel integrations configured.</p></div>';
         } else {
-          html += '<div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:1rem">';
+          // Compact one-line rows (name + status + Received/Sent + inline TEST),
+          // replacing the oversized cards with a stranded TEST button.
+          html += '<div style="display:flex;flex-direction:column;gap:0.4rem">';
           channels.forEach(function(ch) {
             var st = channelStatus(ch);
             var badge = statusBadgeHTML(st.kind, st.label);
-            html += '<div class="card">';
-            html += '<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem">';
-            html += '<strong style="font-size:1.1rem;text-transform:capitalize">' + esc(ch.name) + '</strong>' + badge;
-            html += '</div>';
-            html += '<div style="display:grid;grid-template-columns:1fr 1fr;gap:0.25rem;font-size:0.85rem;color:var(--muted)">';
-            html += '<span>Received: ' + (ch.messages_received || 0) + '</span>';
-            html += '<span>Sent: ' + (ch.messages_sent || 0) + '</span>';
-            if (ch.error_count) html += '<span>Errors: ' + ch.error_count + '</span>';
-            if (ch.last_error) html += '<span style="color:var(--error);grid-column:1/-1;font-size:0.8rem;word-break:break-all">' + esc(ch.last_error) + '</span>';
-            html += '</div>';
-            html += channelTestControlHTML(ch.name, pendingTests[ch.name]);
+            html += '<div class="card" style="display:flex;align-items:center;gap:0.9rem;padding:0.55rem 0.85rem;flex-wrap:wrap">';
+            html += '<strong style="font-size:0.95rem;text-transform:capitalize;min-width:7rem">' + esc(ch.name) + '</strong>';
+            html += badge;
+            html += '<span style="font-size:0.8rem;color:var(--muted)">Received: ' + (ch.messages_received || 0) + ' · Sent: ' + (ch.messages_sent || 0) + (ch.error_count ? ' · Errors: ' + ch.error_count : '') + '</span>';
+            html += '<span style="margin-left:auto;display:inline-flex;align-items:center;gap:0.4rem">' + channelTestControlHTML(ch.name, pendingTests[ch.name]) + '</span>';
+            if (ch.last_error) html += '<span style="color:var(--error);font-size:0.78rem;flex-basis:100%;word-break:break-all">' + esc(ch.last_error) + '</span>';
             html += '</div>';
           });
           html += '</div>';
@@ -10855,6 +10852,10 @@
         + renderLastEvaluation(agency.last_evaluation)
         + renderDiscreteSlider('Agency Slider', 'agency_level', agencyLevel, agencyStops, 'Agency controls how proactively the runtime searches for useful work.')
         + renderDiscreteSlider('Autonomy Slider', 'autonomy_level', autonomyLevel, autonomyStops, 'Autonomy controls when the runtime must ask before executing approved work.')
+        + '<div class="settings-section" style="border-color:var(--border-ghost)">'
+        + '<div class="settings-section-title">Autonomy is not permission</div>'
+        + '<div style="font-size:0.74rem;line-height:1.55;color:var(--muted)">Autonomy controls <strong>when</strong> the agent asks before acting and whether it self-initiates work. It does <strong>not</strong> grant the agent the <strong>capability</strong> to run shell/CLI/tools — that is gated separately by the security allowlists (filesystem, interpreter, tool surfaces). Setting autonomy to a level that never asks does not enable any tool the security policy still denies; it only removes the confirmation step for actions already permitted.</div>'
+        + '</div>'
         + '<div class="settings-section agency-control-panel" data-agency-authority-panel="1">'
         + '<div class="settings-section-title">Cloud Token Budget</div>'
         + '<div style="font-size:0.75rem;color:var(--muted);margin-bottom:0.85rem">Caps unattended cloud-model tokens for agency-initiated work. 0 blocks agency-initiated cloud inference.</div>'
@@ -13972,7 +13973,22 @@
     if (agencyValues[agencyIdx]) {
       App._agencyDraft[agencyField] = agencyValues[agencyIdx];
       App._agencyDirty = true;
-      App.navigate('settings');
+      // F20: update the active stop marker IN PLACE — never navigate. The control
+      // now lives on the Agents page, but this handler called App.navigate('settings')
+      // on every slider input, yanking the user off the page on each move and making
+      // the slider nearly unusable. Mutate the markers directly instead.
+      var panel = agencySlider.closest('[data-agency-authority-panel]');
+      if (panel) {
+        var stopsEls = panel.querySelectorAll('.agency-stop');
+        for (var si = 0; si < stopsEls.length; si++) {
+          var on = si === agencyIdx;
+          stopsEls[si].classList.toggle('active', on);
+          var dot = stopsEls[si].children[0];
+          var lbl = stopsEls[si].children[1];
+          if (dot) { dot.style.background = on ? 'var(--accent)' : 'var(--border)'; dot.style.boxShadow = on ? '0 0 0 4px rgba(193,128,255,0.14)' : 'none'; }
+          if (lbl) { lbl.style.color = on ? 'var(--accent)' : 'var(--muted)'; }
+        }
+      }
     }
   });
   if (content) content.addEventListener('input', function(e) {
@@ -15391,10 +15407,16 @@
       if (App.page === 'settings') App.navigate('settings');
     },
     'agency.config.confirmation_required': function(data) {
-      var warnings = data && data.warnings && data.warnings.length ? data.warnings.join(' ') : 'Explicit authority confirmation is required.';
+      // F21: this is a CONFIRMATION step, not a denial. The raw warnings read like a
+      // blocking error ("...requires an authority-control surface"), but the change is
+      // accepted once confirmed here — this panel IS that surface. Lead with the action
+      // so it doesn't look like a failure; keep the specifics as context.
+      var warnings = data && data.warnings && data.warnings.length ? data.warnings.join(' ') : '';
+      var prompt = 'Confirm this authority-bearing change: tick "I confirm" and type the confirmation phrase, then Apply again to make it live.'
+        + (warnings ? ' — ' + warnings : '');
       var statusAgency = document.getElementById('agency-control-status');
-      if (statusAgency) statusAgency.textContent = warnings;
-      toast(warnings);
+      if (statusAgency) statusAgency.textContent = prompt;
+      toast(prompt);
     },
     'agency.config.error': function(data) {
       var detail = data && data.detail ? data.detail : 'Agency control update failed.';

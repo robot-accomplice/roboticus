@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 
-	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/core"
 	"roboticus/internal/llm"
 
@@ -35,6 +34,17 @@ func (p *Pipeline) runVerifierPass(ctx context.Context, cfg Config, session *Ses
 		verifyRetryDisposition = RetryDisposition{
 			Allow:  false,
 			Reason: "turn already completed reflective finalization after successful execution; generic verifier retry would violate the R-TEOR-R boundary",
+		}
+	}
+	if !verifyResult.Passed && verifyRetryDisposition.Allow && p.inferenceRouteIsLocal() {
+		// Slow local route: a verifier re-run re-runs the model on a single-slot
+		// CPU-bound host, serializing behind one slot and compounding the F28 wedge.
+		// Deliver the shaped answer and record the finding as RCA evidence instead of
+		// re-running — all-in-on-shaping (the verifier concern is logged, not silently
+		// dropped, at line 50 below).
+		verifyRetryDisposition = RetryDisposition{
+			Allow:  false,
+			Reason: "slow local route: verifier re-run would re-run the model on a single-slot CPU-bound host (F28 wedge); delivered the shaped answer and recorded the finding",
 		}
 	}
 	verifierRecoveredFromEvidence := false
@@ -285,11 +295,12 @@ func (p *Pipeline) recoverVerifierFromEvidence(ctx context.Context, session *Ses
 			return result, finalGuardResult, true, verifyRetryDisposition, core.WrapError(core.ErrPolicy, "verifier evidence recovery blocked by guard", fmt.Errorf("%s", finalGuardResult.BlockReason)), true
 		}
 		if finalGuardResult.RetryRequested && guardExhaustionMustFailClosed(finalGuardResult.Violations) {
+			// A specific honest blocker (read-only tools, unconfirmed write, named
+			// output-shape) is surfaced; otherwise DELIVER the model's content rather
+			// than a canned non-answer (F25, operator: no canned messages). result is
+			// already the model's content, so fall through to the success return.
 			if blocked, ok := blockedOutcomeForGuardExhaustion(finalGuardResult, guardCtx); ok {
 				result = blocked
-			} else {
-				return result, finalGuardResult, true, verifyRetryDisposition, core.WrapError(core.ErrLLM, "inference failed",
-					fmt.Errorf("%w: verifier evidence recovery violated hard guard contract: %s", core.ErrGuardExhausted, finalGuardResult.RetryReason)), true
 			}
 		}
 	}
@@ -319,7 +330,9 @@ func (p *Pipeline) handleVerifierRetryGuardExhaustion(ctx context.Context, cfg C
 	previous := result
 	// Decline a recovery that is raw machine noise — ship the honest blocker
 	// instead of a degenerate answer over the withheld one (audit Group C).
-	if recovered, ok := recoveredOutcomeForGuardExhaustion(finalGuardResult, guardCtx); ok && !agenttools.ToolOutputLacksReadableContent(recovered) {
+	content, kind := deliverGuardExhaustionOutcome(finalGuardResult, guardCtx)
+	if kind == guardExhaustionRecovered {
+		recovered := content
 		result = recovered
 		if dr != nil {
 			dr.RecordEvent("verifier_retry_guard_recovered_outcome", "ok",
@@ -339,8 +352,15 @@ func (p *Pipeline) handleVerifierRetryGuardExhaustion(ctx context.Context, cfg C
 		o, e := p.finalizeStandardResponse(ctx, cfg, session, result, msgID, turnID, turns, guardRetried, finalGuardResult, tr, dr)
 		return result, o, e
 	}
-	if blocked, ok := blockedOutcomeForGuardExhaustion(finalGuardResult, guardCtx); ok {
+	if kind == guardExhaustionBlocked {
+		blocked := content
 		result = blocked
+		// RCA (Rule 14): the withhold was previously invisible in the INFO journal,
+		// so a "we held this back" non-answer could not be traced to its check.
+		// Record WHICH check withheld the answer and a head of WHAT was suppressed.
+		log.Info().Strs("violations", finalGuardResult.Violations).Str("retry_reason", finalGuardResult.RetryReason).
+			Int("withheld_len", len(previous)).Str("withheld_head", diagSnippet(previous, 200)).
+			Msg("guard exhaustion: model content WITHHELD, replaced by a blocked outcome (verifier retry path)")
 		if dr != nil {
 			blockedSummary, blockedNarrative, blockedDetails := guardExhaustionBlockedDiagnostics(finalGuardResult, guardCtx)
 			dr.RecordEvent("verifier_retry_guard_blocked_outcome", "error",
@@ -353,6 +373,12 @@ func (p *Pipeline) handleVerifierRetryGuardExhaustion(ctx context.Context, cfg C
 		o, e := p.finalizeStandardResponse(ctx, cfg, session, result, msgID, turnID, turns, guardRetried, finalGuardResult, tr, dr)
 		return result, o, e
 	}
-	return result, nil, core.WrapError(core.ErrLLM, "inference failed",
-		fmt.Errorf("%w: verifier retry violated hard guard contract: %s", core.ErrGuardExhausted, finalGuardResult.RetryReason))
+	// No specific honest blocker matched — DELIVER the model's content rather than a
+	// canned non-answer (F25, operator: no canned messages). result is the model's
+	// content here (recovery already returned early if it produced grounded output).
+	log.Info().Strs("violations", finalGuardResult.Violations).Str("retry_reason", finalGuardResult.RetryReason).
+		Int("delivered_len", len(result)).
+		Msg("guard exhaustion: delivering model content instead of a canned substitution (F25)")
+	o, e := p.finalizeStandardResponse(ctx, cfg, session, result, msgID, turnID, turns, guardRetried, finalGuardResult, tr, dr)
+	return result, o, e
 }

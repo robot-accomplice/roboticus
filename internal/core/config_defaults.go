@@ -203,7 +203,6 @@ func defaultModelsConfig() ModelsConfig {
 			LatencyBudgetFraction:  1.0,
 			CostAware:              false,
 			PerProviderTimeoutSecs: 30,
-			MaxTotalInferenceSecs:  120,
 			MaxFallbackAttempts:    6,
 			LocalFirst:             true,
 		},

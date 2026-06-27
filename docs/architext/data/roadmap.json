@@ -1390,7 +1390,7 @@
     {
       "id": "embedder-provision-validate-race",
       "title": "Correction layer stuck on n-gram floor despite a healthy semantic embedder (binding/status)",
-      "summary": "Strixfeind triage S2->F4/U3 2026-06-25, CORRECTNESS-CRITICAL. On a fresh install the embedder logs 'bundled embedder sidecar unavailable; rebound embedder fell_back_to=ngram-fallback' on first provision (a startup race), then the embedder llama-server comes up healthy and /api/agent/status reports mode=semantic, provider=bundled-embedder, nomic-embed-text-v1.5 @11435, is_local=true. BUT the behavioral CORRECTION layer stays on the n-gram floor: Overview->System Health shows 'no embedding model configured - behavioral correction runs on the n-gram floor' and Models->'Behavioral Correction - Embedding' shows the ngram floor with provider=(auto-detect) unset. So either the correction layer never REBINDS to the recovered embedder, or the two subsystems read different state. This degrades the foundational correctness layer (paraphrase misses) on a fresh install while status falsely reports semantic (U3: UI must reflect the true binding). Fix the embedder<->correction binding + the racy provision/validate startup handshake so the correction layer rebinds when the embedder recovers, and reconcile the status surfaces.",
+      "summary": "Strixfeind triage S2->F4/U3 2026-06-25, CORRECTNESS-CRITICAL. On a fresh install the embedder logs 'bundled embedder sidecar unavailable; rebound embedder fell_back_to=ngram-fallback' on first provision (a startup race), then the embedder llama-server comes up healthy and /api/agent/status reports mode=semantic, provider=bundled-embedder, nomic-embed-text-v1.5 @11435, is_local=true. BUT the behavioral CORRECTION layer stays on the n-gram floor: Overview->System Health shows 'no embedding model configured - behavioral correction runs on the n-gram floor' and Models->'Behavioral Correction - Embedding' shows the ngram floor with provider=(auto-detect) unset. So either the correction layer never REBINDS to the recovered embedder, or the two subsystems read different state. This degrades the foundational correctness layer (paraphrase misses) on a fresh install while status falsely reports semantic (U3: UI must reflect the true binding). Fix the embedder<->correction binding + the racy provision/validate startup handshake so the correction layer rebinds when the embedder recovers, and reconcile the status surfaces. CODE-LEVEL REFINEMENT (v1.3.7 investigation): the embedder supervisor's OnHealthy (embedder_sidecar.go:77) DOES rebind on recovery — ValidateSidecarEmbeddings -> d.embedClient.BindProvider(sidecarProvider) + d.appState.SetEmbeddingTier(semantic) — so after a validated recovery the live client AND the AppState tier should be semantic (the status API reads AppState, which is why it showed semantic). The correction UI's 'no embedding model configured / n-gram floor' (Overview System Health + Models 'Behavioral Correction - Embedding') reads a DIFFERENT source: it infers 'none' from the UNSET config provider/model selection (the combobox = 'auto-detect: local-first', model blank), NOT the live AppState tier. So PART of F4 is a status-reconciliation: those correction surfaces must read AppState.EmbeddingTier (the live binding), not the unset config selection. OPEN (needs RUNTIME evidence, Rule 17 - do NOT fix from plausibility): confirm post_turn.embeddingClient() genuinely returns SEMANTIC vectors after the startup-race recovery (vs. a race where OnHealthy's BindProvider never took / OnUnavailable re-fired) before claiming the runtime is fine. If the runtime binding is genuinely stuck on ngram, that's the deeper half of F4.",
       "kind": "bug-fix",
       "status": "planned",
       "priority": "high",
@@ -1405,7 +1405,7 @@
     {
       "id": "bundled-sidecar-gpu-offload",
       "title": "Bundled sidecar GPU offload (Vulkan/ROCm) for APU/dGPU hosts",
-      "summary": "Strixfeind triage follow-on 2026-06-25 (operator: explicitly out of scope for the thread-cap fix). The bundled llama.cpp sidecar runs PURE CPU (no -ngl / no GPU offload). On a Strix Halo APU (Radeon 8060S iGPU, RDNA 3.5, 124 GiB UNIFIED memory) - and on any dGPU host - Vulkan/ROCm GPU offload is likely a far bigger throughput win than CPU thread count: unified memory lets the iGPU address the whole model with no PCIe copy. Requires a GPU-enabled llama-server build/backend selection (Vulkan = portable; ROCm AMD-specific; Metal already implicit on Apple Silicon) + capability detection to pick CPU vs GPU per host. Pairs with hardware-profile-fit-and-throughput (the profile decides the backend + -ngl layer count).",
+      "summary": "Strixfeind triage follow-on 2026-06-25 (operator: explicitly out of scope for the thread-cap fix). The bundled llama.cpp sidecar runs PURE CPU (no -ngl / no GPU offload). On a Strix Halo APU (Radeon 8060S iGPU, RDNA 3.5, 124 GiB UNIFIED memory) - and on any dGPU host - Vulkan/ROCm GPU offload is likely a far bigger throughput win than CPU thread count: unified memory lets the iGPU address the whole model with no PCIe copy. Requires a GPU-enabled llama-server build/backend selection (Vulkan = portable; ROCm AMD-specific; Metal already implicit on Apple Silicon) + capability detection to pick CPU vs GPU per host. Pairs with hardware-profile-fit-and-throughput (the profile decides the backend + -ngl layer count). F15 STRIXFEIND CONFIRMATION 2026-06-25: the GPU is fully usable at the OS level — vulkaninfo reports 'AMD Radeon 8060S Graphics (RADV GFX1151)', /dev/kfd + /dev/dri/renderD128 present — but the bundled chat sidecar launches CPU-ONLY (no -ngl; current args: --ctx-size 16384 --batch-size 512 --ubatch-size 256 --parallel 1 --threads 12, no -ngl, no --flash-attn, no KV quant). The iGPU sits idle while a 30B grinds on 12 CPU threads; on Strix Halo unified memory, -ngl 99 offload is BY FAR the biggest throughput lever, dwarfing CPU thread tuning. Action: ship/SELECT a Vulkan- or ROCm-enabled llama-server build for APU/GPU hosts + set -ngl with a host-detected default + a knob (FIRST confirm whether the currently-bundled binary even links a GPU backend — if CPU-only, that's the install-side fix). Secondary llama.cpp knobs to expose (host-dependent, tunable not hardcoded — same theme as F1 threads): --flash-attn (speed+memory), KV-cache quant (--cache-type-k/v q8_0, to afford a larger ctx cheaply), batch/ubatch sizing. CPU-ONLY BUILD CONFIRMED 2026-06-25: the bundled llama-server links NO GPU backend — `--list-devices` returns empty and ldd shows no vulkan/rocm/cuda. So GPU offload REQUIRES shipping a Vulkan/ROCm-enabled llama-server build (install-side) FIRST; only then can the mechanic (F17) set -ngl per host. The Radeon 8060S + /dev/kfd + RADV Vulkan are present and idle. OWNERSHIP (operator 2026-06-25): the MECHANIC OWNS the mismatch detection + driving the fix (see mechanic-llamacpp-host-tuning / F17): mechanic detects 'GPU present but bundled llama-server CPU-only' and, where a GPU-capable build is available, selects/repairs it then sets -ngl per host. PROVISIONING/shipping the Vulkan-or-ROCm llama-server build remains install/packaging, but the mechanic owns detect+drive. So this item = the install/packaging half (ship a GPU-linked build); the per-host -ngl tuning lives in F17.",
       "kind": "feature",
       "status": "planned",
       "priority": "high",
@@ -1413,7 +1413,9 @@
       "dateAdded": "2026-06-25T00:00:00.000Z",
       "evidence": [
         "internal/daemon/chat_sidecar.go (chatLlamaServerArgs - CPU only, no -ngl)",
-        "internal/daemon/embedder_sidecar.go (llamaServerArgs - CPU only, no -ngl)"
+        "internal/daemon/embedder_sidecar.go (llamaServerArgs - CPU only, no -ngl)",
+        "strixfeind: vulkaninfo Radeon 8060S RADV GFX1151, /dev/kfd + renderD128 present; bundled sidecar CPU-only",
+        "mechanic owns detect+drive (F17 mechanic-llamacpp-host-tuning); install/packaging ships the GPU build"
       ]
     },
     {
@@ -1432,16 +1434,17 @@
     },
     {
       "id": "mechanic-heal-delivery-queue-schema",
-      "title": "Mechanic: heal malformed delivery_queue column definitions (DB hygiene)",
-      "summary": "Strixfeind triage M1 2026-06-25. Recurring WARN on restart at hippocampus_repo_helpers.go:125: 'failed to deserialize column definitions: json: cannot unmarshal string into Go value of type db.ColumnDef table=delivery_queue' (also seen across many tables in the soak daemon log). A malformed/legacy column-definition record in the hippocampus schema store. Fits the mechanic's framework-native DB-hygiene charter: detect + heal/migrate malformed column definitions for delivery_queue and audit the other hippocampus tables for the same corruption, deterministically (NOT subagent dispatch).",
+      "title": "Schema registry: one canonical columns_json format (dual-format []string seed vs []ColumnDef reader)",
+      "summary": "Strixfeind triage M1->root-caused 2026-06-25. NOT a one-off corrupt record: a producer/consumer format mismatch causes ~13 false 'failed to deserialize column definitions: json: cannot unmarshal string into Go value of type db.ColumnDef' WRN on EVERY startup. repository.go ~290-311 (startup core-schema seed) registers each table's columns_json as a BARE ARRAY OF COLUMN-NAME STRINGS; RegisterTable (repository.go:259) writes it verbatim. hippocampus_repo_helpers.go:124 reads json.Unmarshal into []ColumnDef -> fails per seeded table (e.Columns=nil). The authoritative schema-sync (RegisterTableFull ~333/340) derives real []ColumnDef from the live DB and rewrites columns_json correctly, so post-boot rows are valid - but next boot the seed clobbers them back to []string. CYCLE: seed []string -> reader fails (WRN x13) -> sync rewrites []ColumnDef -> next boot re-clobbers. IMPACT: 13 false-error WRN every startup (masks real errors; clean-logs + no-silent-failures hygiene) + a transient window where those tables' schema map is nil. FIX (clean one first): (1) make the seed write []ColumnDef objects (single source/writer of columns_json), or (2) make the reader coerce a string-array to ColumnDef{Name:s}, or (3) eliminate the dual-format writers so columns_json has ONE canonical schema. v1.3.7 Tier 1 log-honesty.",
       "kind": "bug-fix",
       "status": "planned",
-      "priority": "medium",
+      "priority": "high",
       "section": "Mechanic",
       "dateAdded": "2026-06-25T00:00:00.000Z",
       "evidence": [
-        "internal/db/hippocampus_repo_helpers.go:125 (deserialize column definitions WARN)",
-        "internal/db/hippocampus_repo.go (schema map bootstrap)"
+        "internal/db/repository.go ~290-311 (seed writes columns_json as []string) + :259 RegisterTable",
+        "internal/db/hippocampus_repo_helpers.go:124 (reader unmarshals into []ColumnDef -> error)",
+        "internal/db/hippocampus_repo.go (RegisterTableFull derives + rewrites []ColumnDef; ColumnDef struct :26)"
       ]
     },
     {
@@ -1493,7 +1496,7 @@
     {
       "id": "auxiliary-controller-sidecar-and-measured-stage",
       "title": "Generic auxiliary/controller sidecar slot + one measured consuming pipeline stage",
-      "summary": "Operator-approved design proposal 2026-06-25 (Release Planning is the approval boundary). MOTIVATION: small specialized models (e.g. LittleLamb-ToolCalling 0.3B) have no usable slot today - model roles are only orchestrator/subagent (config_models.go ModelRoleConfig), selection is a deterministic logistic tier router (ml_router.go) + metascore, intent/guard/claim classification is embedding-based (nomic SemanticClassifier), and escalation is reactive (session_escalation.go), so a small specialized controller can only run as a too-weak CHAT model and its specialization is wasted. PROPOSAL (two parts, ship together - a sidecar alone is dead weight): (a) a GENERIC auxiliary/controller sidecar slot: a third in-binary llama.cpp sidecar alongside chat + embedder (reuse SidecarBinaryPath/ProvisionGGUF, distinct port), config-driven (NOT LittleLamb-specific), always-on/~300MB/no Ollama; add a config section + a new RoleEligibility 'controller'/'auxiliary'. (b) ONE consuming pipeline stage - a single judgment-heavy decision routed through it: either tool-dispatch (cheap first-pass tool name+args) OR escalation-gating (cheap 'does this turn need the heavy/cloud model?'). Start with one. GUARDRAILS: keep the deterministic logistic router + embedding classifier as the DEFAULT (Rule 6: if code can answer, code answers); the controller is justified ONLY for genuine judgment, not to replace working deterministic routing. MEASURED gate: run the stage SHADOW-MODE (decides in parallel, log agreement/divergence) and promote to live ONLY on a measured win (decision accuracy + latency + cost; quantitative AND qualitative). No empty seam: wired + measured + sensible default, not a knob pointing at nothing. Local-first/cost: the controller runs locally (free), and could be the cheap pre-pass that decides when to spend on cloud (complements agency-runs-local). PHASING: 1) the auxiliary-sidecar slot (provision/run/health/config), 2) one consuming stage shadow-mode + logged, 3) measured comparison vs the current router -> promote or shelve. Closes the model-roles gap; gives small specialized models a real home; augments-not-replaces the deterministic router under measurement.",
+      "summary": "Operator-approved design proposal 2026-06-25 (Release Planning is the approval boundary). MOTIVATION: small specialized models (e.g. LittleLamb-ToolCalling 0.3B) have no usable slot today - model roles are only orchestrator/subagent (config_models.go ModelRoleConfig), selection is a deterministic logistic tier router (ml_router.go) + metascore, intent/guard/claim classification is embedding-based (nomic SemanticClassifier), and escalation is reactive (session_escalation.go), so a small specialized controller can only run as a too-weak CHAT model and its specialization is wasted. PROPOSAL (two parts, ship together - a sidecar alone is dead weight): (a) a GENERIC auxiliary/controller sidecar slot: a third in-binary llama.cpp sidecar alongside chat + embedder (reuse SidecarBinaryPath/ProvisionGGUF, distinct port), config-driven (NOT LittleLamb-specific), always-on/~300MB/no Ollama; add a config section + a new RoleEligibility 'controller'/'auxiliary'. (b) ONE consuming pipeline stage - a single judgment-heavy decision routed through it: either tool-dispatch (cheap first-pass tool name+args) OR escalation-gating (cheap 'does this turn need the heavy/cloud model?'). Start with one. GUARDRAILS: keep the deterministic logistic router + embedding classifier as the DEFAULT (Rule 6: if code can answer, code answers); the controller is justified ONLY for genuine judgment, not to replace working deterministic routing. MEASURED gate: run the stage SHADOW-MODE (decides in parallel, log agreement/divergence) and promote to live ONLY on a measured win (decision accuracy + latency + cost; quantitative AND qualitative). No empty seam: wired + measured + sensible default, not a knob pointing at nothing. Local-first/cost: the controller runs locally (free), and could be the cheap pre-pass that decides when to spend on cloud (complements agency-runs-local). PHASING: 1) the auxiliary-sidecar slot (provision/run/health/config), 2) one consuming stage shadow-mode + logged, 3) measured comparison vs the current router -> promote or shelve. Closes the model-roles gap; gives small specialized models a real home; augments-not-replaces the deterministic router under measurement. SLOT-IN MAP (pinned 2026-06-26, operator decisions): placement = v1.4.0 minor (NOT the v1.3.7 hardening patch; a new capability is a minor release per embedded-llamacpp-local-llm-host); first consuming stage = ESCALATION-GATING (a proactive cheap pre-pass 'does this turn need the heavy/cloud model?', complements agency-runs-local, lowest blast radius). Concrete insertion points mirror the existing chat-sidecar triad (config section + llm port/client + daemon supervisor): (a-config) add Controller ControllerHostConfig{Enable,GGUF,Threads} to ModelsConfig (config_models.go) beside LocalChatHost, plus a BundledControllerGGUF default pinning LittleLamb-ToolCalling.Q8_0 and EffectiveControllerHost() in config_local_chat_host.go; (a-llm) new internal/llm/controller_sidecar.go with DefaultControllerSidecarPort=11437, EnvControllerSidecarPort, and ControllerClient(port) that returns a CLIENT ONLY - NOT a routing Provider, so it is never appended in providers_from_config.go and never pollutes the chat fallback chain (the decisive negative design choice; a 0.3B model in the fallback chain = a too-weak chat route); small ctx/batch caps (0.3B, closer to the embedder than the 16k chat window); (a-daemon) new internal/daemon/controller_sidecar.go mirroring chat_sidecar.go (start/launch/run/Restart/probeHealth/llamaServerArgs), booted in daemon_subsystems.go immediately after startChatSidecar; (a-role) add a 'controller' RoleEligibility entry. (b) escalation-gating shadow-mode wraps session_escalation.go ShouldEscalate + the routing decision, logging agree/divergence vs ml_router; ml_router + the nomic classifier stay the live default (Rule 6); promote only on a measured win (accuracy + latency + cost, quant AND qual).",
       "kind": "feature",
       "status": "planned",
       "priority": "medium",
@@ -1504,6 +1507,95 @@
         "internal/llm/ml_router.go (deterministic logistic tier router - the default to preserve)",
         "internal/llm/session_escalation.go (reactive escalation - the stage-(b) candidate)",
         "internal/daemon/chat_sidecar.go + embedder_sidecar.go (sidecar substrate to reuse for a 3rd slot)"
+      ]
+    },
+    {
+      "id": "telegram-group-onboarding-authority-gated",
+      "title": "F18: in-chat, authority-gated Telegram group onboarding (replace manual allowed_chat_ids)",
+      "summary": "Strixfeind/Neufreund triage 2026-06-26 (operator feature directive; framework-fault-first). BUG half: internal/channel/telegram.go isChatAllowed() (line 282) admits ONLY allowed_chat_ids; everything else is dropped at telegram.go:250 and logged at DEBUG ('telegram: chat not in allowlist'), invisible at the daemon's INFO level. Group ids are NEGATIVE (-100...) while the configured ids were POSITIVE DM ids, so every group message was silently dropped with no signal and no way to discover the group's chat_id from roboticus. Fixes: log allowlist drops at INFO (first-seen/rate-limited per chat) recording the rejected chat_id; surface 'N messages dropped from M non-allowlisted chats (ids ...)' in status/observability; document that Telegram BotFather privacy mode must be Disabled for a bot to receive non-mention group messages. FEATURE half (the 'easy path for configuration' principle): a SUFFICIENTLY-AUTHORIZED principal adds the agent to a group, then IN THE CHAT (a) the agent introduces itself and (b) the authorized user GRANTS speaking rights (group-wide or per-member), hooking the claim-based authority model (TrustedSenderID / ChannelAllowList / A2A) so the in-chat grant auto-adds the group to the allow scope instead of editing allowed_chat_ids by hand. HARD CONSTRAINT (operator): authority is per-CHANNEL/per-CONTEXT, NOT per-person and NON-TRANSITIVE — admitting group G must NEVER auto-admit the DM chat_ids of G's members; each member DM is a separate chat_id requiring its own explicit grant; DMs are default-deny even for known group members (consent is contextual; a group grant is not a private-contact grant). The claim model must carry the grant SCOPE so 'may speak in group G' and 'may DM user U' are distinct authorizations. Onboarding should also detect/guide the privacy-mode requirement and report the group's chat_id to the operator (resolving the discoverability gap). NOT v1.3.7 (new capability).",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "high",
+      "section": "Architecture",
+      "dateAdded": "2026-06-26T00:00:00.000Z",
+      "evidence": [
+        "internal/channel/telegram.go isChatAllowed() line 282 + drop at 250 (DEBUG, invisible at INFO)",
+        "claim authority model: TrustedSenderID / ChannelAllowList / A2A — must carry per-context grant scope"
+      ]
+    },
+    {
+      "id": "scoped-cli-runner-capability",
+      "title": "F19: scoped CLI-runner capability + skill->bash bridge (CLI-tool skills that actually work, safely)",
+      "summary": "Strixfeind/Neufreund triage 2026-06-26 (operator feature directive; framework-fault-first). A user installs a CLI-tools skill (e.g. rust-cli-tools) expecting it to work; today it silently can't, and the only way to make it work is to grant arbitrary shell to a group. TWO framework halves. (1) Skill->bash bridge: with rust-cli-tools active, asking the agent to 'use rustormy' got 'rustormy is not available in the current tool catalog' — it treated rustormy as a roboticus tool NAME rather than a shell command, and never attempted the BashTool (internal/agent/tools/builtins_search.go:245, request_tools-loadable). The skill or skill-activation must wire CLI-tool skills to the bash execution path (skill instructs request_tools(bash)+run, or the framework auto-surfaces/binds bash when a shell-oriented skill activates). (2) Safe middle: even if bash were invoked, execution is denied by default ([security] interpreter_allow=[], allowed_paths=[]; tool_allowed_paths=[] + deny_on_empty_allowlist=true; operator_sender_ids=[]), and the ONLY shell primitive is bash = arbitrary host commands — so enabling it for a Telegram GROUP grants every member arbitrary host execution. Recommend a SCOPED CLI-runner capability: allow specific binaries/skills (rustormy, rg) to run WITHOUT granting arbitrary bash, gated by the per-channel authority model, with a guided enablement path rather than hand-editing empty allowlists. Pairs with telegram-group-onboarding-authority-gated. NOT v1.3.7 (new capability).",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "high",
+      "section": "Architecture",
+      "dateAdded": "2026-06-26T00:00:00.000Z",
+      "evidence": [
+        "internal/agent/tools/builtins_search.go:245 (BashTool, request_tools-loadable, never reached for CLI skills)",
+        "[security] interpreter_allow/allowed_paths/tool_allowed_paths empty + deny_on_empty_allowlist; bash = only shell primitive",
+        "F23 (operator 2026-06-26): execution must be authority-gated on the INVOKING SENDER being in trusted_sender_ids (8086033392/6149965749), NOT arbitrary group members — the safe middle"
+      ]
+    },
+    {
+      "id": "rbac-identity-role-unification",
+      "title": "Heal the fractured security model into RBAC: managed user identities <-> roles <-> channel IDs",
+      "summary": "Operator strategic directive 2026-06-26: 'we still have a fractured approach to security that needs to be healed. If we're going to use an RBAC type of security instrumentation we need to be able to manage user identities and associate their roles such that a given Telegram ID is associated with a given user who has a given role.' CURRENT STATE (verified in code): authority is a 3-level SCALAR (AuthorityExternal < AuthorityPeer < AuthorityOperator) resolved by core.ResolveChannelClaim from DISCONNECTED config lists — channels.trusted_sender_ids, security.operator_sender_ids, per-channel allowed_chat_ids, plus separate allowlist_authority/trusted_authority/api_authority knobs and orthogonal security.filesystem allowlists + interpreter_allow. A channel ID maps DIRECTLY to an authority level; there is NO user-identity entity, NO roles, and no way to express 'Telegram ID X = user Jon = role Admin with capabilities {shell, delegation}'. TARGET (unified RBAC, design-then-build, preserve the existing claim-composition algorithm effective=min(max(grants),min(ceilings))): (1) an IDENTITY registry — a managed user entity (id, display name, timestamps), persisted; (2) CHANNEL BINDINGS — (channel, channel_id) -> identity_id, so a Telegram/Signal/API id resolves to a user, replacing the scattered sender-id lists; (3) ROLES — named roles (e.g. Owner/Admin/Member/Guest) each mapping to an authority level + a CAPABILITY set; (4) identity->role assignment; (5) CAPABILITIES — granular, role-conferred permissions (shell-exec, scoped CLI-runner, delegation, autonomy-grant, channel-onboard) kept DISTINCT from the autonomy axis (F22: autonomy = WHEN the agent asks/self-initiates, NOT whether execution is permitted); (6) ResolveChannelClaim resolves channel_id -> identity -> role -> (authority + capabilities), composed with the existing ceilings/threat model, so the claim SOURCES become identity-role-derived instead of raw-list-derived. MANAGEMENT SURFACES (easy-path principle): CLI + dashboard + in-chat to manage identities/bindings/roles. THIS IS THE UNIFYING PARENT of: F18 (in-chat authority-gated group onboarding = identity/binding management, with the non-transitive per-context grant constraint), F19/F23 (scoped CLI-runner = capability gated on the invoking identity's role / trusted-sender), and F22 (autonomy is a separate axis from capability/permission). Architecture-first: produce the data model + claim-resolution design + migration from the existing lists BEFORE code.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "high",
+      "section": "Architecture",
+      "dateAdded": "2026-06-26T00:00:00.000Z",
+      "evidence": [
+        "internal/core/security_claim.go ResolveChannelClaim + ClaimSource (channel_allow_list/trusted_sender_id/operator_identity/api_key/ws_ticket/a2a_session) + AuthorityExternal/Peer/Operator",
+        "internal/core/config_types.go TrustedSenderIDs / OperatorSenderIDs + AllowlistAuthority/TrustedAuthority/APIAuthority; security.filesystem allowlists separate",
+        "parent of: telegram-group-onboarding-authority-gated (F18), scoped-cli-runner-capability (F19/F23), agents-page-autonomy-vs-permission (F22)"
+      ]
+    },
+    {
+      "id": "agents-page-autonomy-ux-and-permission-clarity",
+      "title": "Agents page UX: slider navigation bug, confirm-vs-error toast, autonomy != permission (F20-F22)",
+      "summary": "Strixfeind triage 2026-06-26 (operator actively configuring via the Agents page). F20 [HIGH, operator: 'that HAS to be fixed']: moving the Autonomy slider on the Agents page NAVIGATES the user away to the Settings page on every change, making the slider nearly unusable — a routing/state bug in the slider control. F21: the agency 'Apply' flow shows a toast that READS like a blocking error ('agency.agency_level increases ... requires an authority-control surface'), but the change actually APPLIES (daemon_agency.go:105 'agency runtime config applied'); the mutation-path copy/toast must not read as a denial when it is the by-design confirmation-surface notice. F22 [conceptual conflation, important]: users conflate the Agency/Autonomy slider with execution PERMISSION — the operator set autonomy=never_ask_not_recommended trying to make the agent use tools, but autonomy controls WHEN the agent asks before acting / self-initiated work, NOT whether shell/CLI/tool execution is PERMITTED (that gate is security.filesystem allowlists, still empty + deny_on_empty=true, so exec stays denied regardless of the slider). The UI must make 'autonomy != capability/permission' obvious. SECURITY: never_ask removes the 'ask first' safety net, so if shell exec is later enabled, gating MUST fall entirely on authority (see rbac-identity-role-unification + F23) since there is no confirmation prompt anymore.",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "high",
+      "section": "Design",
+      "dateAdded": "2026-06-26T00:00:00.000Z",
+      "evidence": [
+        "F20 Agents-page Autonomy slider navigates to Settings on every change (routing/state bug)",
+        "F21 daemon_agency.go:105 applies the change but the toast reads as an authority-control denial",
+        "F22 autonomy (when-to-ask) conflated with permission (security.filesystem allowlists)"
+      ]
+    },
+    {
+      "id": "post-success-withhold-deliver-content-not-canned",
+      "title": "F25: stop withholding a good answer behind a canned non-answer (deliver the model's content)",
+      "summary": "Operator behavioral-correctness verdict 2026-06-26: 'That is never an acceptable response.' The post-success retry/verification policy WITHHOLDS a successfully-generated answer and substitutes the canned non-answer contractBlockedHeldBackOutcome() (post_success_retry_policy.go:156: 'We held this back rather than send it - it repeatedly failed a required accuracy or safety check ... Try the request again, or rephrase'). This is the answer-fidelity / guard-over-rejection failure class the design exists to prevent (preserve the model's correct cognition; shaping over reactive guards; canned only at true panic). REQUIRED CHANGE: do NOT withhold-and-canned; DELIVER the model's honest content. RCA-instrumentation half DONE (committed 2026-06-26): both withhold sites now log at INFO which check withheld the answer + a head of the suppressed content. BEHAVIORAL half (the focused change): blockedOutcomeForGuardExhaustion's generic catch-all (the guardExhaustionMustFailClosed set: execution_truth, filesystem_denial, task_deferral, output_contract, action_verification, config_protection, financial_action_truth) must SPLIT: (a) genuine action/financial FABRICATION (action_verification, financial_action_truth - the model's text claims a completed action/financial result the runtime can't verify) gets a SPECIFIC, transparent message naming that the action was not performed (never the generic 'held this back', never the fabrication itself) - this is the operator's 'genuine, specific safety problem, handled transparently and specifically'; (b) every other (over-constraining content) guard - capability-denial/execution_truth (already being de-fanged in the guards cull), task_deferral, output-shape - DELIVERS the model's content (previous) instead of a canned non-answer. Requires caller changes at 3 sites with distinct tuples: recoverVerifierFromEvidence (288), handleVerifierRetryGuardExhaustion (342, clean: ship previous + finalize), pipeline_stages_inference_helpers (236, already falls through to content on ok=false). Operator also invited: re-examine whether this post-success gate should exist at all for normal turns (reads like a reactive over-constrainer slated for culling) - ties to guard-cull-and-canned-substitution-systemic. Done carefully WITH tests so it does not regress the action-verification fabrication gate. RESOLVED 2026-06-26 (operator override of the carve-out: 'no canned messages'): the SPLIT was rejected — NO canned/specific substitute for the catch-all set at all. blockedOutcomeForGuardExhaustion's generic catch-all returns ('',false) and all three terminal callers (handleGuardExhaustion primary loop, handleVerifierRetryGuardExhaustion, recoverVerifierFromEvidence) DELIVER the model's content; the more-specific HONEST blockers (read-only tools, unconfirmed write, named output-shape) are kept (real-limitation reports, not withheld good answers - flagged for operator review). financial_action_truth/action_verification ALSO deliver content now, so genuine fabrication safety MOVES to generation-time shaping + the in-loop action-verification retry; this is a deliberate operator-directed posture shift, flagged. contractBlockedHeldBackOutcome removed; tests updated; full suite green.",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "critical",
+      "section": "Development",
+      "dateAdded": "2026-06-26T00:00:00.000Z",
+      "evidence": [
+        "internal/pipeline/post_success_retry_policy.go:156 contractBlockedHeldBackOutcome + :108 generic catch-all",
+        "internal/pipeline/post_success_retry_policy_decision.go:152 guardExhaustionMustFailClosed set (mix of fabrication + over-constraining guards)",
+        "withhold INFO instrumentation committed (verifier + guard retry paths)"
+      ]
+    },
+    {
+      "id": "task-viz-work-product-gate-and-single-source",
+      "title": "F26: task viz must gate on work-product + have a single queryable source of truth",
+      "summary": "Strixfeind triage 2026-06-26. Operator definition of a task: 'must result in/require a work product beyond a chat response'; principle: 'Any value in tracing tasks is destroyed if we treat every text exchange with the agent as a task.' The dashboard Tasks page (/#tasks) VIOLATES this. Two lanes from buildTaskBoardSnapshot -> db.NewTaskBoardRepository.BoardSnapshot, grouped Agent Work | Durable. (1) WORK-PRODUCT GATE not applied uniformly: the Durable lane (/api/workspace/tasks) is correctly work-product-gated via task_board_capture.go (workProductOperationClasses: artifact/authority/scheduling/execution/data-write/delegation; read-only classes excluded), but the Agent Work lane surfaces records WITHOUT that gate, so a read-only diagnostic chat turn (the `command -v rustormy` 'not installed' answer) appeared as a Done task. pipeline_run_stages.go:141 p.tasks.Create runs per-turn for lifecycle bookkeeping (in-memory TaskTracker), which must NOT be surfaced as a user-facing task. (2) NO COHERENT BACKING SOURCE (addendum): the SEEN Agent Work task is in NEITHER documented REST endpoint (/api/workspace/tasks=0, /api/admin/task-events count=0) NOR any persisted table (no %task% table in roboticus.db); a 12h-old task could not survive the 09:12 restart in-memory -> likely a STALE CLIENT CACHE and/or ephemeral in-memory TaskTracker surfaced over WS. The lanes disagree (Agent Work=1, every REST/DB source=0). (3) 31 console errors on the Tasks page load (data-fetch failures) -> UI health defect / phantom-render. FIX: a SINGLE source of truth for the task viz (persisted, queryable, work-product-gated per the operator definition) so what the user sees matches reality and survives restarts; titles coherent or omitted (garbled 'What any using bash to run it' from weak-local-model summarization); fix the Tasks page console errors / stale render. Spans backend (lane data source + gate) + frontend (cache/console-errors).",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "high",
+      "section": "Design",
+      "dateAdded": "2026-06-26T00:00:00.000Z",
+      "evidence": [
+        "internal/pipeline/pipeline_run_stages.go:141 per-turn TaskTracker.Create (in-memory lifecycle bookkeeping, not a user task)",
+        "internal/pipeline/task_board_capture.go workProductOperationClasses (the gate the Agent Work lane skips)",
+        "internal/api/ws_topics_builders.go buildTaskBoardSnapshot -> db TaskBoardRepository.BoardSnapshot lanes; seen task absent from all REST/DB sources (stale cache)"
       ]
     },
     {
@@ -1535,16 +1627,15 @@
     },
     {
       "id": "wallet-fresh-install-passphrase-gap",
-      "title": "Fresh-install wallet has no unlock passphrase (wallet_poller logs ERR)",
-      "summary": "Strixfeind triage 2026-06-25 (flagged, not blocking). On service start wallet_poller.go:120 logs ERR 'wallet: no passphrase found in keystore' on a fresh install: a managed wallet exists (0 SOL) but there is no unlock passphrase in the keystore. Likely a fresh-install wallet-setup flow gap (the setup didn't establish a passphrase) rather than expected behavior. Investigate whether the setup flow should establish/seed the wallet passphrase, or whether the poller should degrade quietly when no wallet is configured rather than logging ERR every tick.",
+      "title": "Wallet poller logs ERROR for the expected unconfigured-wallet state (F13)",
+      "summary": "Strixfeind triage F13 2026-06-25 (supersedes the earlier 'setup-flow gap' framing — the unconfigured wallet is CORRECT by design; the only defect is the log LEVEL). wallet_poller.go does not gate on wallet existence: it runs MigratePlaintextWallet (no-op when no wallet file), resolves the passphrase, and at Step 4 (~line 120) when passphrase=='' logs log.Error('wallet: no passphrase found in keystore...') and returns. On any fresh/walletless install (no wallet.enc, no wallet_passphrase; the [wallet] block is just scaffold) this fires an ERR every startup - a false alarm that made the wallet look like a fault during triage. FIX: distinguish 'no wallet configured' (no wallet.enc at cfg.Wallet.Path, no migration) -> log.Info/Debug 'wallet not configured; balance polling disabled' and return quietly; reserve log.Error for the genuinely broken case (wallet.enc EXISTS but passphrase missing / keystore locked). Walletless = silent/INFO, not ERROR. Pairs with the schema-registry false-WRN fix as a v1.3.7 log-honesty slice.",
       "kind": "bug-fix",
       "status": "planned",
-      "priority": "low",
+      "priority": "medium",
       "section": "Local runtime",
       "dateAdded": "2026-06-25T00:00:00.000Z",
       "evidence": [
-        "internal/wallet/wallet_poller.go:120 ('no passphrase found in keystore')",
-        "fresh-install wallet/keystore setup flow"
+        "internal/daemon/wallet_poller.go:~120 (log.Error for passphrase=='' on a walletless install)"
       ]
     },
     {
@@ -1559,6 +1650,168 @@
       "evidence": [
         "roboticus service install (systemd unit generation: RestartSec=120 + Restart=always)",
         "internal/daemon chat sidecar reload on restart (~15-20s model-load latency, no warm-keep)"
+      ]
+    },
+    {
+      "id": "fallback-references-keyless-provider-warning",
+      "title": "Warn when models.fallbacks reference providers with no key (non-functional fallback chain)",
+      "summary": "Strixfeind triage 2026-06-25 (low priority, operator-dependent). keystore can have ALL cloud provider keys missing while models.fallbacks lists cloud models (e.g. claude-sonnet-4), so the cloud fallback chain is non-functional - if the local route fails there is no working fallback. Fine for a deliberately local-only box, but the install configuring fallbacks to keyless providers warrants a UX nudge: warn (at setup/load/Models UI) when a configured fallback references a provider with no key.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "low",
+      "section": "Local runtime",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "models.fallbacks vs keystore provider-key presence (no cross-check/warning)"
+      ]
+    },
+    {
+      "id": "provider-disable-keep-reenable",
+      "title": "Per-provider disable/keep/re-enable (F12) — make disabled_bundled_providers authoritative",
+      "summary": "Strixfeind triage F12 2026-06-25. No clean way to disable a provider re-enableably (keep it, re-enable later by adding a key). ProviderConfig (config_models.go:119) has NO enabled/disabled field. disabled_bundled_providers only suppresses the BUNDLED-DEFAULT merge (config_loader.go:152) - it does NOT suppress explicit [providers.*] blocks in roboticus.toml or providers_file entries; verified empirically (15 cloud in disabled list + restart -> all 15 still in /api/health). Worse, the config write-back MATERIALIZES every effective provider as an explicit [providers.*] block, which is exactly what defeats disabled_bundled_providers. Provider 'remove' in the API is keys-only. The operator had to hand-filter 336 lines of TOML to disable cloud re-enableably. FIX (any one): (1) per-provider enabled=false honored by the loader + a Models/Providers UI toggle; OR (2) make disabled_bundled_providers AUTHORITATIVE - loader drops disabled from c.Providers regardless of source AND the materializer does NOT write blocks for disabled providers; OR (3) `roboticus providers disable/enable <name>` CLI + WS control. v1.3.7 Tier 2.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "high",
+      "section": "Local runtime",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "internal/core/config_models.go:119 (ProviderConfig - no enabled field)",
+        "internal/core/config_loader.go:152 (disabled_bundled_providers only skips bundled-default merge)",
+        "config write-back materializes explicit [providers.*] blocks (defeats the disable list)"
+      ]
+    },
+    {
+      "id": "breaker-recovers-on-provider-health",
+      "title": "Provider circuit breaker must recover on health (stuck breaker = total outage on local-only)",
+      "summary": "Strixfeind triage 2026-06-25, root-caused via a live test turn. FATAL under cloud-disabled: prod local-only (primary=bundled-chat/bundled-local 14B, fallbacks=[]) - a turn failed with routing_chain_built candidates=[bundled-chat] (eligible) but inference_attempts=0 -> 'fallback_triggered: provider circuit breaker open' -> turn_failed -> canned 'providers unreachable', WHILE the sidecar was HEALTHY the whole time (/health 200, direct /v1/chat/completions fine). The bundled-chat breaker tripped during the 14B's ~75s cold load (and/or earlier exec-bit failures) and did NOT auto-recover even after the provider was healthy and the daemon restarted; `roboticus circuit reset bundled-chat` cleared it. With cloud disabled, a stuck breaker on the SOLE local route = total outage, no self-recovery, generic canned message. FOUR sub-defects: (1) breaker must recover on provider HEALTH (sidecar /health 200 -> close/half-open), not just cooldown; (2) slow model LOAD (60-90s for a 14B) must not be counted as provider failure and trip the breaker; (3) restart must clear in-memory breakers (verify - it re-tripped in the post-restart load window); (4) failure_presenter must name 'circuit breaker open for bundled-chat' distinctly, not the generic 'providers unreachable'. v1.3.7 TIER 1. Upgrades/relates to bundled-local-deadline-graceful-degradation + model-exerciser-backoff-on-open-breaker.",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "critical",
+      "section": "Local runtime",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "internal/llm circuit breaker (open-state, recovery on cooldown not health)",
+        "internal/llm service_attempt/service_complete (fallback_triggered: breaker open, inference_attempts=0)",
+        "failure_presenter (generic 'providers unreachable' instead of naming the breaker-open case)"
+      ]
+    },
+    {
+      "id": "integrations-cards-compact-layout",
+      "title": "Integrations page: compact channel rows with inline TEST (cards are oversized + empty)",
+      "summary": "Operator UI review 2026-06-25 (screenshot). Each channel on the Integrations page is a full-width card that is ~90% empty whitespace with a TEST button stranded as a separate block at the bottom. No reason the TEST button is separated from the card, and no reason the cards are gigantic + empty. FIX: collapse each channel to a compact ROW - name + status pill + Received/Sent + an INLINE TEST button on one line (or a tight two-line card) - so the five channels fit in the space one currently wastes. Same page as integration-test-buttons-noop (a real TEST should send a verifiable message). v1.3.7 UI.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "medium",
+      "section": "UI",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "internal/api/dashboard_spa.html (Integrations channel cards - oversized, separated TEST button)"
+      ]
+    },
+    {
+      "id": "status-model-line-config-vs-executing",
+      "title": "/status Model line reflects neither configured nor executing model",
+      "summary": "Strixfeind triage 2026-06-25 (corroborated twice). /status 'Model:' showed deepseek/deepseek-v4-pro while the live route was bundled-chat/bundled-local (verified by an actual turn) - the Model line reflects neither the configured primary nor the executing model. Relates to F10 (live-swap identity) + the served-vs-pinned status defects. FIX: /status must report the DEFAULT/configured model and, distinctly, the model actually executing the route. v1.3.7.",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Observability",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "/status 'Model:' line (shows a model that is neither config primary nor executing route)"
+      ]
+    },
+    {
+      "id": "context-budget-clamp-to-sidecar-ctx",
+      "title": "Clamp the context budget to the bundled host's real ctx-size + expose a ctx_size knob (F14)",
+      "summary": "Strixfeind triage F14 2026-06-25. The prompt budgeter and the bundled chat sidecar disagree on the window by up to 16x: [context] max_tokens=128000 and [context_budget] tiers to l3=32000 size prompts large, but the sidecar launches --ctx-size 16384 (v1.3.6 raised it from 8192; chatCtxSize, NOT exposed in [models.local_chat_host] which only has enable+gguf). So heavy turns (memory + tool catalog + conversation) build requests > 16384 that the sidecar 400s on -> the 'no meaningful response' bug (now at least classified honestly via the F14 ErrContextCapacity fix). FIX: (1) clamp the EFFECTIVE context budget to the bundled host's actual ctx-size so the framework never builds a request larger than the model can accept, reserving output space (ctx holds prompt+generation); (2) expose ctx_size as a [models.local_chat_host] knob (parallel to the threads knob) and raise the default (Qwen3-30B-A3B supports far more; on a 124GB host a 32768 KV cache is cheap); (3) paginate the tool catalog for ENUMERATION/INTROSPECTION ('list all your tools/skills') which bypasses the tool_search 4000-budget and injects the full 37-tool catalog (8416/8544-token prompts) - cap to the tool_search budget + paginate ('showing 9 of 37, ask for next'). Budget-to-real-window + paginate-catalog + raise-ctx-size, together. v1.3.7 (F14 classification already shipped).",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "high",
+      "section": "Local runtime",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "internal/daemon/chat_sidecar.go (chatCtxSize=16384, not a knob)",
+        "[context] max_tokens=128000 + [context_budget] tiers vs the sidecar ctx (16x mismatch)",
+        "tool catalog enumeration bypasses tool_search token_budget=4000"
+      ]
+    },
+    {
+      "id": "skill-retrieval-terse-index-lazy-activation",
+      "title": "Skill-listing returns a terse index (id + 3-7 word brief), not full skill text (F16)",
+      "summary": "Operator directive F16 2026-06-25. AvailableSkillsTool ('list-available-skills', introspection_status.go:322) returns availableSkill entries that include the FULL skill.Description (~line 375). Verbose skills (e.g. the new rust-cli-tools has a ~150-word frontmatter description) bloat the result, inflate the prompt, and feed the F14 context overflow. Directive: the skill-listing tool returns ONLY the skill index (id/name) + a brief 3-7 word MAX description each; the agent pulls the FULL skill into context on demand (lazy activation) on the activate/get-skill path — the skills analogue of tool_search/request_tools. Implementation: add a short brief/summary field to the skill schema for the index (or derive/truncate a 3-7 word brief), load the full body/description only on activate. The always-visible catalog stays tiny; full text is paid for only when used. v1.3.7 (pairs with F14 context-budget).",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "high",
+      "section": "Local runtime",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "internal/agent/tools/introspection_status.go:322 AvailableSkillsTool (returns full skill.Description ~375)",
+        "skill schema (no short brief/summary field for the index)"
+      ]
+    },
+    {
+      "id": "mechanic-llamacpp-host-tuning",
+      "title": "Mechanic OWNS host-adaptive llama.cpp tuning (installer delegates) — F17 + F15 (mechanic-owned)",
+      "summary": "OWNERSHIP DIRECTIVE (operator, explicit 2026-06-25): host-adaptive llama.cpp tuning MUST be implemented AS MECHANIC functionality — the mechanic is the owner/home, NOT a one-off installer step or scattered framework code. The MECHANIC owns: (1) host detection (physical cores, RAM, GPU + Vulkan/ROCm availability, AND whether the installed llama-server build actually links a GPU backend); (2) computing the optimal sidecar args (ctx-size, threads, -ngl/offload depth, flash-attn, KV-cache quant, batch/ubatch); (3) applying them to the chat AND embedder sidecar invocation. It runs this on EVERY mechanic invocation so the config SELF-HEALS as hardware or the llama-server build changes. The INSTALLER calls the SAME mechanic tuning routine at install time (one implementation, invoked from both paths — no duplication). The mechanic is ALSO the detector/enforcer for the F15 GPU mismatch (GPU present e.g. /dev/kfd + RADV Vulkan, but the bundled llama-server is CPU-only: --list-devices empty, no GPU libs linked) -> flag and, where a GPU-capable build is available, select/repair it then set -ngl. End state: run the mechanic on ANY host (laptop, Strix Halo APU, dGPU box) and it re-tunes the local model runtime to that hardware automatically. Framework-native deterministic code (the DB RunHygiene model generalized), NOT subagent delegation; fits the unified-maintenance-plane charter. This is the durable home for F1 (host-scaled threads, shipped v1.3.6 as a code constant -> migrate to mechanic-managed) and F15 (GPU offload). Today the mechanic (internal/daemon/mechanic_*, internal/db/mechanic_quarantine.go) does DB/workspace hygiene only and never touches the sidecar invocation; the sidecar args (chat_sidecar.go) are static constants. Depends on hardware-profile detection. CURRENT v1.3.6 state to migrate: threads auto-scaled (12 on strixfeind), ctx 16384, GPU idle pending a Vulkan build.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "high",
+      "section": "Mechanic",
+      "dateAdded": "2026-06-25T00:00:00.000Z",
+      "evidence": [
+        "internal/daemon/mechanic_* (DB/workspace only; no sidecar tuning)",
+        "internal/daemon/chat_sidecar.go (static llama.cpp args)",
+        "relates: hardware-profile-fit-and-throughput, bundled-sidecar-gpu-offload, mechanic-framework-native-charter"
+      ]
+    },
+    {
+      "id": "installer-hardware-watchdog-default",
+      "title": "Installer: enable hardware watchdog (RuntimeWatchdogSec) when /dev/watchdog exists",
+      "summary": "F27 (triage 2026-06-26): host strixfeind hard-FROZE during normal operation (AMD Strix Halo + new kernel 7.0.12 + MT7925 wifi), a platform-level lockup that logged NOTHING, requiring a ~1h40m manual hard reboot. Roboticus already runs Restart=always + boot-enabled (I3/I4), which self-heals PROCESS crashes but NOT host hangs. The triage manually enabled the SP5100 TCO hardware watchdog (RuntimeWatchdogSec=30s, RebootWatchdogSec=2min) on the instance, converting a ~1h40m human-reset outage into ~30s auto-reboot + model warmup. Systemic ask: the installer should enable a hardware watchdog by default when /dev/watchdog is present, pairing it with Restart=always to make the agent self-healing across host hangs, not just process crashes.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "high",
+      "section": "Installer",
+      "dateAdded": "2026-06-26T00:00:00Z",
+      "evidence": [
+        "triage F27 2026-06-26",
+        "strixfeind hard freeze ~11:06 Fri 06-26",
+        "/dev/watchdog0 present but unused",
+        "existing Restart=always + boot-enable (I3/I4)"
+      ]
+    },
+    {
+      "id": "installer-crash-capture-default",
+      "title": "Installer: enable host crash capture by default (pstore/ramoops, kdump, panic_on_oops)",
+      "summary": "F27 (triage 2026-06-26): the strixfeind hard freeze captured NO evidence (no kernel panic, no OOM, no MCE, no pstore/crash dump) - a Rule-14 gap; we only confirmed it because the owner saw it visually. Systemic ask: enable crash capture by default (pstore/ramoops, kdump, and kernel.panic_on_oops / hung_task_panic / softlockup_panic with a sane reboot delay) so the NEXT host hang leaves diagnosable recorded state. Pairs with the hardware-watchdog item: watchdog reboots fast, crash-capture preserves the why.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Installer",
+      "dateAdded": "2026-06-26T00:00:00Z",
+      "evidence": [
+        "triage F27 2026-06-26",
+        "no pstore/ramoops/kdump on the frozen host",
+        "Rule 14 (RCA instrumentation requirement)"
+      ]
+    },
+    {
+      "id": "db-access-fairness-writer-budget",
+      "title": "Systemic DB-access fairness: caller-tagged per-subsystem write budget + lock-hold instrumentation + route CLI through daemon",
+      "summary": "OPERATOR DIRECTIVE (2026-06-26, CODE/working-binary, no band-aid): \"DB contention should never happen. Pooled connections AND safeguards that prevent a single sub-process from dominating DB access.\" Framing: the 6dce8693 turn_diagnostic_events age-cap is a SIZE band-aid; it bounds growth but leaves the contention failure-mode (a chatty writer monopolizing the single SQLite WAL writer, stalling startup/inference-path writes — the actual startup-stall mechanism) in place for the next chatty subsystem. AUDIT (2026-06-26): pooling ALREADY exists (read pool MaxOpenConns=4 + serialized writer MaxOpenConns=1, WAL, busy_timeout=30s, store.go); a SINGLE write choke point exists (Store.ExecContext store.go:274 + BeginTx store.go:364). GAPS: (1) no per-subsystem write accounting/budget — the turn_diagnostic_events writer dominated by VOLUME (many fast writes), which slow-single-hold logging would NOT catch, so the safeguard needs CALLER-TAGGED write accounting (a ctx write-caller tag like core.WithLLMCaller) feeding a fair queue / per-subsystem rate budget at the choke point; (2) no lock-hold instrumentation (Rule 14) — add hold-duration + caller attribution at ExecContext+BeginTx so a dominating writer is identifiable from recorded state; (3) bound lock-hold duration / cap long write tx (corruption risk — prod hit corruption Apr 2026); (4) CLI commands (cmd/admin/mechanic, cmd/internal/cmdutil/store) open a SECOND connection to the live state.db (contention with the daemon) — route their writes through the running daemon like mechanic --repair already does. CORRUPTION-SENSITIVE: single-writer write path; do this as a dedicated, carefully-tested pass (not a rushed change). Keep the retention fix (complementary: retention bounds growth, the access layer makes contention non-fatal regardless of growth). This closes the whole writer-contention class behind the startup hang, not just the one symptom. || STATUS 2026-06-26: Foundation DONE (ecce9146): core.WithDBWriter + Store writer accounting (recordWriteHold/WriterContention, writer_contention.go) + LogWriterContentionSummary per hygiene cycle; tags applied to hygiene + diagnostics. SPLIT: a dedicated session (chip task_5fd9667e) owns the rest on an ISOLATED worktree branched from 849919f0 to avoid single-writer-path collision. APPROVED subtask-2 design (plan of record): a priority-admission gate at ExecContext+InTx keyed on the WithDBWriter tag - background set {diagnostics,hygiene,memory_consolidation,agency,treasury} YIELDS; critical + UNTAGGED (startup + inference path) is fail-safe and never blocks; background writers wait on a broadcast chan that closes when in-flight critical count hits 0, bounded by a safety timer + ctx.Done (no deadlock, no starvation); NO per-caller numeric budgets until the new instrumentation yields real prod data (Rule 16 justified deferral). Remaining: tag memory/agency/treasury writes, BeginTx/InTx timing + accounting (incl. the s.writeDB.BeginTx bypass at mechanic_quarantine.go:82), the gate, and route CLI writes through the daemon. || DONE 2026-06-26 (integrated 150e60b0): writerGate priority-admission (background yields to critical/untagged; bounded 2s+ctx; no magic budgets, Rule 16) + per-subsystem accounting + tx chokepoint (beginWriteTx) + daemon-routed reset. Gates: full suite rc=0, go test -race ./internal/db PASS, daemoncontrol -race PASS. Deployed + clean startup (gate does not deadlock boot).",
+      "kind": "architecture",
+      "status": "complete",
+      "priority": "high",
+      "section": "Architecture",
+      "dateAdded": "2026-06-26T00:00:00Z",
+      "evidence": [
+        "operator directive 2026-06-26",
+        "startup-stall RCA 2026-06-26 (single-writer contention)",
+        "store.go writeDB MaxOpenConns=1 / readDB MaxOpenConns=4",
+        "Store.ExecContext+BeginTx single choke point",
+        "CLI second-connection opens (cmd/admin/mechanic.go, cmd/internal/cmdutil/store.go)",
+        "prod corruption Apr 2026 (db-contention-discipline)"
       ]
     }
   ]

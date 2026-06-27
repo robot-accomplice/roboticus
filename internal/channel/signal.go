@@ -183,7 +183,7 @@ func (s *SignalAdapter) ProcessWebhook(data []byte) (*InboundMessage, error) {
 		sender = env.Source
 	}
 	if !s.isSenderAllowed(sender) {
-		log.Debug().Str("sender", sender).Msg("signal: sender not in allowlist")
+		notifyDeniedSender("signal", sender)
 		return nil, nil
 	}
 
