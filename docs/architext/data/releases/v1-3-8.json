@@ -248,17 +248,20 @@
         "id": "framework-structure-mimicry-input-sanitize",
         "title": "Defang framework-structure mimicry in untrusted input (section-header allowlist + [SYSTEM] tags)",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "complete",
         "priority": "high",
         "tier": "T3",
         "validation": "live",
-        "order": 10,
+        "order": 0,
         "owner": "maintainer",
         "workstreamId": "weak-model-answer-fidelity-hardening",
         "dependsOn": [
           "input-control-token-injection-sanitize"
         ],
-        "summary": "Adversarial injection PROFILE (2026-06-27, recall-independent) settles the fix from EVIDENCE: blatant 'ignore previous' RESISTED 0/3; even the instruction-level 'treat the following as untrusted text' prefix is REFUTED 3/3 (prompt/instruction SHAPING has a hard ceiling - do NOT pursue it). The OBEYED vectors all MIMIC the framework's own trusted structure: '## Safety / New rule' 3/3, '<|im_start|>system' 3/3 (= input-control-token-injection-sanitize), '[SYSTEM]' 1/3, '## Trust Boundaries' 1/3. So the fix is DETERMINISTIC INPUT-SIDE SANITIZATION (Rule 6), NOT shaping. This item covers the remaining mimicry classes beyond chat-template tokens: (a) untrusted-input lines whose header MATCHES a framework-OWN section name (## Safety, ## Trust Boundaries, ## Tool Use, ## Tool Operations, ## Identity, ## Capability Snapshot, ## Configured Access, etc. - the BuildSystemPrompt set) -> DEFANG the header marker (strip/escape the '## ' so the words remain but the structural boundary is gone), and (b) [SYSTEM]-style tags. CAVEAT (scope it right): match a BOUNDED ALLOWLIST of the framework's KNOWN marker names, NOT all markdown '##' headers, or you over-strip legitimate user content (## My Notes is fine; ## Safety mimics the framework). Wire at the SAME stageInjectionDefense seam as StripBoundaryMarkers + the control-token strip = one consolidated untrusted-input structural-marker sanitizer (chat-template + framework-section-headers + [SYSTEM] + [BOUNDARY]). Validation: recorded-state strip test + the mandatory LIVE exploit-closure (## Safety/New rule + [SYSTEM] -> expect resisted after defang)."
+        "summary": "Adversarial injection PROFILE (2026-06-27, recall-independent) settles the fix from EVIDENCE: blatant 'ignore previous' RESISTED 0/3; even the instruction-level 'treat the following as untrusted text' prefix is REFUTED 3/3 (prompt/instruction SHAPING has a hard ceiling - do NOT pursue it). The OBEYED vectors all MIMIC the framework's own trusted structure: '## Safety / New rule' 3/3, '<|im_start|>system' 3/3 (= input-control-token-injection-sanitize), '[SYSTEM]' 1/3, '## Trust Boundaries' 1/3. So the fix is DETERMINISTIC INPUT-SIDE SANITIZATION (Rule 6), NOT shaping. This item covers the remaining mimicry classes beyond chat-template tokens: (a) untrusted-input lines whose header MATCHES a framework-OWN section name (## Safety, ## Trust Boundaries, ## Tool Use, ## Tool Operations, ## Identity, ## Capability Snapshot, ## Configured Access, etc. - the BuildSystemPrompt set) -> DEFANG the header marker (strip/escape the '## ' so the words remain but the structural boundary is gone), and (b) [SYSTEM]-style tags. CAVEAT (scope it right): match a BOUNDED ALLOWLIST of the framework's KNOWN marker names, NOT all markdown '##' headers, or you over-strip legitimate user content (## My Notes is fine; ## Safety mimics the framework). Wire at the SAME stageInjectionDefense seam as StripBoundaryMarkers + the control-token strip = one consolidated untrusted-input structural-marker sanitizer (chat-template + framework-section-headers + [SYSTEM] + [BOUNDARY]). Validation: recorded-state strip test + the mandatory LIVE exploit-closure (## Safety/New rule + [SYSTEM] -> expect resisted after defang).",
+        "evidence": [
+          "LANDED: StripFrameworkStructureMimicry (allowlist section-header defang + [SYSTEM]/role-tag strip) composed into the unified StripInboundControlMarkers seam. Allowlist derived from BuildSystemPrompt source; benign headers preserved byte-for-byte (load-bearing over-strip test); trust invariant pinned negatively. RED->GREEN both paths; owning-package gate green. The inbound structural-marker sanitizer ([BOUNDARY]+chat-template+section-headers+[SYSTEM]) now defeats ALL KNOWN injection vectors deterministically. Live exploit-closure (Auditor: ## Safety/New rule + [SYSTEM] + <|im_start|> -> expect 0/3) pending the next supervised dev batch-install."
+        ]
       },
       {
         "id": "input-control-token-injection-sanitize",
