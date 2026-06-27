@@ -368,9 +368,9 @@
       },
       {
         "id": "verifyboundaries-wire-or-delete",
-        "title": "VerifyBoundaries: wire as assembled-prompt integrity self-check OR delete (remove-dead-dont-bypass)",
+        "title": "VerifyBoundaries DELETED (unwired, redundant with whole-prompt self-check)",
         "kind": "cleanup",
-        "status": "in-progress",
+        "status": "complete",
         "priority": "low",
         "tier": "T2",
         "owner": "maintainer",
@@ -381,9 +381,10 @@
         "summary": "Auditor + remove-dead-dont-bypass: VerifyBoundaries (injection.go:285) has ONLY _test.go callers, zero prod path. For INPUT it is now SUPERSEDED by the strip (no forged markers survive to verify). Its remaining legitimate purpose is a FRAMEWORK SELF-CHECK: verify the assembled prompt's OWN signed [BOUNDARY:hex] sections weren't mangled between signing (joinPromptSections) and send. DECISION CRITERION: WIRE it on the assembled prompt as cheap defense-in-depth IF any path can mutate the outgoing prompt after signing (e.g. a WASM/wazero plugin or middleware that rewrites the prompt) - then a tamper/corruption self-check has real value; otherwise DELETE it as superseded dead code. Investigate the post-signing mutation vector to decide. Do NOT leave it unwired-dead.",
         "evidence": [
           "Auditor 2026-06-27: zero prod callers, superseded for input, legitimate self-check absent",
-          "DECISION: DELETE (investigated the criterion). The whole assembled prompt is ALREADY integrity-self-checked via TagContent + VerifyHMACBoundary (daemon_adapters_context.go:215-218, 'verify immediately after injection'), and NOTHING mutates the prompt post-signing (no plugin/middleware rewrites it - grep empty). So the per-section VerifyBoundaries is redundant for integrity + superseded for input by the strip + zero prod callers. Deleting it + the orphaned boundaryRe + the 6 TestVerifyBoundaries tests (remove-dead-dont-bypass). Agent executing."
+          "DECISION: DELETE (investigated the criterion). The whole assembled prompt is ALREADY integrity-self-checked via TagContent + VerifyHMACBoundary (daemon_adapters_context.go:215-218, 'verify immediately after injection'), and NOTHING mutates the prompt post-signing (no plugin/middleware rewrites it - grep empty). So the per-section VerifyBoundaries is redundant for integrity + superseded for input by the strip + zero prod callers. Deleting it + the orphaned boundaryRe + the 6 TestVerifyBoundaries tests (remove-dead-dont-bypass). Agent executing.",
+          "DELETED: VerifyBoundaries + boundaryRe + orphaned crypto imports + 6 tests + the corpus test; grep-proven gone; owning-package gate green. signBoundary/VerifyHMACBoundary/strips kept."
         ],
-        "order": 12,
+        "order": 0,
         "validation": "recorded-state"
       },
       {
