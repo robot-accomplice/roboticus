@@ -1064,14 +1064,15 @@
         "id": "littlelamb-constrained-controller-sidecar",
         "title": "LittleLamb controller-sidecar — CONSTRAINED-decoding scope ONLY (operator: downstream benefits; Probe: small models collapse open-ended)",
         "kind": "improvement",
-        "status": "planned",
+        "status": "in-progress",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "local-runtime-responsiveness",
         "dependsOn": [],
         "summary": "Operator flagged LittleLamb for \"a lot of downstream benefits\"; Adversarial Probe adds the HARD caveat from its sweep: small models COLLAPSE at open/persona tasks (confabulate, leak base identity) but are RELIABLE at CONSTRAINED tasks. So pull LittleLamb (auxiliary/controller sidecar) FORWARD from v1.4.0 — but scope it to CONSTRAINED-DECODING CONTROL ONLY: grammar-forced tool calls (fixes the tool_call_count=0 finding), the #9 intent classifier, routing/escalation-gating. NOT anything open-ended (it inherits every weak-model shortfall there). Scoped this way it is a real enabler (offloads the control plane, frees the main model) AND directly fixes weak-model tool-use. Ties to weak-model-tool-use-shaping + bundled-chat-loop-control-stop-and-grammar.",
         "evidence": [
-          "Adversarial sweep + Local Triage HIGH cluster 2026-06-27"
+          "Adversarial sweep + Local Triage HIGH cluster 2026-06-27",
+          "DESIGN PROPOSAL READY (code-architect, 2026-06-27) - pending operator approval. Architecture: a Go-native CONSTRAINED-CALL BACKSTOP (internal/agent/littlelamb pkg), NOT a separate sidecar process - reuses the bundled sidecar. Hook in loop_think.go AFTER applyTextFallbackToolCalls: fires ONLY when the main model emitted no tool call (native + text-fallback) AND tools are present -> grammar-forces a valid tool call with the tool NAME enum'd from the live surface. PHASE 1 = grammar-forced tool calls (fixes tool_call_count=0, the weak-model-tool-use fix); Phases 2 (intent) + 3 (routing) DEFERRED (existing classifiers are deterministic Go + work; no measured case). PREREQUISITE VERIFIED on the running bundled b9632/phi4-mini sidecar (2026-06-27): OAI /v1/chat/completions response_format:json_schema does NOT constrain (returned free text 'Yes.' - the llama.cpp #11847 bug); the /completion endpoint WORKS - json_schema forced JSON, GBNF grammar 'root ::= yes|no' returned exactly 'yes'. So LittleLamb MUST speak /completion (non-OAI) with grammar/json_schema, resolving the design's open Decision 4 + de-risking viability. 5 open decisions for sign-off: model (rec reuse bundled sidecar), backstop-vs-replace (rec backstop), arg-grammar scope (rec loose name-enum-only for P1), endpoint (/completion grammar - VERIFIED), fail-open-vs-closed (rec fail-open to the existing WeakModelFloorGuard honest blocker). Files: littlelamb pkg + loop_think hook + a /completion client path + EnableConstrainedCaller config knob + daemon wiring. RCA: littlelamb_tool_call_forced event (success metric = WeakModelFloorGuard stops firing)."
         ],
         "tier": "T2",
         "order": 50,
