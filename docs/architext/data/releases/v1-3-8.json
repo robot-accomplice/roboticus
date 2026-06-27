@@ -22,7 +22,8 @@
         "summary": "Local Triage (operator-flagged, answer-fidelity): pipeline cmdStatus() (bot_commands.go) builds a flat Markdown \"Label: value\" list — only the agent name bold, no sections/glyphs, AND it HIDES real degradations (reads \"online, looks fine\"). (1) Beautify into grouped Markdown sections + status glyphs (it is a CHAT reply, so structured Markdown not terminal decorations; CLI-design rule; a status-render helper, not inline fmt.Fprintf). (2) SURFACE the missing truth (the important half): build version + uptime; WHICH breaker(s) tripped by name (line ~217 prints only a count, gated on tripped>0 so a healthy status omits it — always show provider health); embedder semantic-vs-ngram-fallback (prod silently on ngram, F4); memory STALENESS active/stale split (not just total per tier — working is ~99% stale); GPU-vs-CPU for the chat model (timeout-relevant); delegation/subagent health (N planned, 0 completed). Same transparency standard as the mechanic false-green fix.",
         "evidence": [
           "loop cross-session: Local Triage (2026-06-27)",
-          "LANDED 8ea178d7: grouped Model/Memory/Health/Activity status reporting grounded truth (named open breakers + ratio, embedder semantic-vs-ngram tier, episodic/semantic active-vs-stale, delegation planned/completed, uptime); all 6 pipeline gates green. Also removed 3 dead capability-retry tests left non-compiling by 3f8c3070 (kept the 2 live decideGuardRetryAfterProgress RCA tests)."
+          "LANDED 8ea178d7: grouped Model/Memory/Health/Activity status reporting grounded truth (named open breakers + ratio, embedder semantic-vs-ngram tier, episodic/semantic active-vs-stale, delegation planned/completed, uptime); all 6 pipeline gates green. Also removed 3 dead capability-retry tests left non-compiling by 3f8c3070 (kept the 2 live decideGuardRetryAfterProgress RCA tests).",
+          "VALIDATION PENDING the T1 batch: the chat-renderer unit test TestCmdStatus_TellsTheTruth currently cannot run because the in-flight T1 misnomer-rename left a dangling rec.SystemPromptHash ref in checkpoint_lifecycle_test.go (worktree-transient, pushed HEAD compiles). Re-validate once the T1 batch lands with the rename COMPLETE + go test ./internal/pipeline/ green."
         ],
         "tier": "T2",
         "order": 0,
@@ -487,6 +488,20 @@
         "tier": "T2",
         "order": 30,
         "validation": "recorded-state"
+      },
+      {
+        "id": "embedder-fallback-prefers-bundled",
+        "title": "Prefer the bundled embedder over n-gram when the configured endpoint is down (no-silent-failure)",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "medium",
+        "tier": "T2",
+        "validation": "recorded-state",
+        "order": 30,
+        "owner": "maintainer",
+        "workstreamId": "weak-model-answer-fidelity-hardening",
+        "dependsOn": [],
+        "summary": "Triage-approved T2 (2026-06-27): when the configured embedding endpoint is unreachable, the daemon SILENTLY degrades recall to the n-gram fallback while the working bundled embedder (127.0.0.1:11435) sits idle. A no-silent-failure + working-binary-default gap (NOT pure dev-config - a fresh install with a down/misconfigured endpoint hits it; surfaced because dev's embedding pointed at a down ollama:11434 all sweep, degrading recall). Fix: embedder resolution should fall back configured -> BUNDLED -> n-gram (prefer the bundled embedder over n-gram when the configured endpoint is down) AND surface the degradation rather than silently dropping to n-gram. Recorded-state validatable (which embedder the recall path used is in logs/trace)."
       },
       {
         "id": "local-route-predicate-unification",
