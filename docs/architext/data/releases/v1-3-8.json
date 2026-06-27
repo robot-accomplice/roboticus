@@ -176,17 +176,18 @@
         "id": "local-route-finder-single-predicate",
         "title": "Route finders still key on Status()-health, not RouteIsLocal (single-predicate residual)",
         "kind": "cleanup",
-        "status": "planned",
+        "status": "complete",
         "priority": "low",
         "owner": "maintainer",
         "workstreamId": "route-gate-systemic",
         "dependsOn": [],
         "summary": "Auditor residual (LOW, 2026-06-27): EffectiveRouteIsLocal (2228e4b0) correctly closes the F28 gate divergence, but findLocalModel (internal/pipeline/pipeline_gaps_quality.go:100) and findAgencyLocalRoute (:121) still select on Status()-health (ps.IsLocal && ps.State==0), not RouteIsLocal. NOT a live divergence (they select the override target and the gate reads that effective override, so they cannot disagree on the current turn) - but for the single-predicate goal, either migrate the two finders onto a routing-aware selector OR add a one-line comment documenting why selection-by-health is intentional there. Do not leave a silent third routing path.",
         "evidence": [
-          "Auditor v1.3.7-remediation review 2026-06-27"
+          "Auditor v1.3.7-remediation review 2026-06-27",
+          "CLOSED 7c80889e: documented the intentional health-based selection (Auditor-accepted comment closure - the finders select the override target, the gate reads it, no on-turn divergence). Comment-only, no behavior change."
         ],
         "tier": "T1",
-        "order": 5,
+        "order": 0,
         "validation": "recorded-state"
       },
       {
@@ -219,8 +220,8 @@
         "evidence": [
           "roadmap: unwired-authority-config-strings (section Security)"
         ],
-        "tier": "T1",
-        "order": 5,
+        "tier": "T2",
+        "order": 30,
         "validation": "recorded-state"
       },
       {
