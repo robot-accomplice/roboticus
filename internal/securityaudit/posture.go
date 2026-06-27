@@ -19,6 +19,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"roboticus/internal/core"
 )
@@ -92,8 +93,11 @@ func AuditPosture(cfg core.Config, configPath string) []Finding {
 		add(LevelOK, "Bind address", fmt.Sprintf("%s (loopback)", bind))
 	}
 
-	// Config file permissions.
-	if configPath != "" {
+	// Config file permissions. POSIX mode bits only, so skip on Windows: Go
+	// synthesizes 0666 (writable) / 0444 (read-only) for every file there because
+	// access is governed by ACLs, not mode bits — a mode-based "broad permissions"
+	// check would flag 0666 as a false positive on every Windows install.
+	if configPath != "" && runtime.GOOS != "windows" {
 		if info, err := os.Stat(configPath); err == nil {
 			perm := info.Mode().Perm()
 			if perm&0o077 != 0 {
