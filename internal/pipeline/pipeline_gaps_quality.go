@@ -197,14 +197,15 @@ func (p *Pipeline) maybeCheckpoint(ctx context.Context, session *Session, turnID
 		}
 	}
 
-	// System prompt hash for versioning.
+	// Memory-summary hash for checkpoint versioning (NOT the assembled system prompt;
+	// the assembled-prompt hash lives in the system_prompt_assembled diagnostic).
 	h := sha256.Sum256([]byte(memorySummary))
-	promptHash := hex.EncodeToString(h[:8])
+	memorySummaryHash := hex.EncodeToString(h[:8])
 
 	repo := db.NewCheckpointRepository(p.store)
 	err := repo.SaveRecord(ctx, db.CheckpointRecord{
 		SessionID:          session.ID,
-		SystemPromptHash:   promptHash,
+		MemorySummaryHash:  memorySummaryHash,
 		MemorySummary:      memorySummary,
 		ConversationDigest: digest,
 		TurnCount:          turnCount,

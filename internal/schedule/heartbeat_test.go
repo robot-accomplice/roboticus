@@ -126,7 +126,7 @@ func TestHeartbeatDaemon_WakeTrigger(t *testing.T) {
 func TestHeartbeatTaskKind_Constants(t *testing.T) {
 	kinds := []HeartbeatTaskKind{
 		TaskSurvivalCheck, TaskUSDCMonitor, TaskYield, TaskMemoryPrune,
-		TaskCacheEvict, TaskMetricSnapshot, TaskAgentCardRefresh, TaskSessionGovernor,
+		TaskCacheEvict, TaskMetricSnapshot, TaskAgentCardRefresh,
 	}
 	seen := make(map[HeartbeatTaskKind]bool)
 	for _, k := range kinds {
@@ -161,7 +161,6 @@ func TestDomainForTask(t *testing.T) {
 		{TaskCacheEvict, "memory"},
 		{TaskMetricSnapshot, "monitoring"},
 		{TaskAgentCardRefresh, "monitoring"},
-		{TaskSessionGovernor, "monitoring"},
 		{"custom_task", "default"},
 	}
 	for _, tc := range tests {

@@ -21,7 +21,6 @@ const (
 	TaskCacheEvict       HeartbeatTaskKind = "cache_evict"
 	TaskMetricSnapshot   HeartbeatTaskKind = "metric_snapshot"
 	TaskAgentCardRefresh HeartbeatTaskKind = "agent_card_refresh"
-	TaskSessionGovernor  HeartbeatTaskKind = "session_governor"
 )
 
 // TickContext provides runtime state to heartbeat tasks.
@@ -138,7 +137,7 @@ func domainForTask(kind HeartbeatTaskKind) string {
 		return "financial"
 	case TaskMemoryPrune, TaskCacheEvict:
 		return "memory"
-	case TaskMetricSnapshot, TaskAgentCardRefresh, TaskSessionGovernor:
+	case TaskMetricSnapshot, TaskAgentCardRefresh:
 		return "monitoring"
 	default:
 		return "default"

@@ -192,9 +192,10 @@ const expiredSessionTTLDays = 7
 const sessionExpiryChunkSize = 1000
 
 // repairExpiredSessions transitions stale 'active' sessions to 'expired' (#1). The Go port never
-// wired a session governor (schedule.SessionGovernorTask and agent.SessionGovernor both exist but
-// neither is registered), so active sessions never expired — 8896 stuck 'active' by 2026-06-26,
-// which is why the count surfaces read ~8894/9920 against a 100-row page cap.
+// wired a session governor (the unregistered schedule.SessionGovernorTask and agent.SessionGovernor
+// have since been removed as dead code), so active sessions never expired — 8896 stuck 'active' by
+// 2026-06-26, which is why the count surfaces read ~8894/9920 against a 100-row page cap. This
+// DB-hygiene pass is now the sole mechanism that expires stale sessions.
 //
 // Staleness is keyed on REAL last activity, not sessions.updated_at: updated_at is set at
 // creation and only bumped on archive (never per turn/message), so an old-but-actively-used
