@@ -10,6 +10,7 @@ import (
 	"roboticus/internal/channel"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
+	"roboticus/internal/mailruntime"
 )
 
 type Channel struct {
@@ -90,10 +91,21 @@ func Channels(cfg *core.Config, ks *core.Keystore) []Channel {
 		add("whatsapp", true, cfg.Channels.WhatsApp.Enabled, key, true, hasKey(key))
 	}
 	if cfg.Channels.Discord != nil {
-		add("discord", true, cfg.Channels.Discord.Enabled, cfg.Channels.Discord.TokenRef, true, hasKey(cfg.Channels.Discord.TokenRef))
+		// Same fixed-keystore-name contract as telegram/whatsapp (#17): the runtime
+		// resolves the discord token from a fixed keystore key (token_ref is not
+		// consulted), so the health row must check that SAME key.
+		key := channel.DefaultDiscordTokenKeystoreName
+		add("discord", true, cfg.Channels.Discord.Enabled, key, true, hasKey(key))
 	}
 	add("signal", cfg.Channels.Signal != nil, cfg.Channels.Signal != nil && cfg.Channels.Signal.Enabled, "", false, true)
-	add("email", cfg.Channels.Email != nil, cfg.Channels.Email != nil && cfg.Channels.Email.Enabled, "", false, true)
+	if cfg.Channels.Email != nil {
+		// The mail runtime resolves the email secret from a fixed keystore key
+		// (mailruntime.SecretEmailPassword); route health through the SAME key so an
+		// enabled-but-unconfigured mailbox reports missing_secret like every other
+		// token-bearing channel, instead of a false "configured".
+		key := mailruntime.SecretEmailPassword
+		add("email", true, cfg.Channels.Email.Enabled, key, true, hasKey(key))
+	}
 	add("matrix", cfg.Matrix.Enabled, cfg.Matrix.Enabled, "", false, true)
 	return channels
 }

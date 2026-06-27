@@ -1,0 +1,104 @@
+package channelstate
+
+import (
+	"path/filepath"
+	"testing"
+
+	"roboticus/internal/channel"
+	"roboticus/internal/core"
+	"roboticus/internal/mailruntime"
+)
+
+// channelByName returns the named channel health row from Channels(), or nil.
+func channelByName(rows []Channel, name string) *Channel {
+	for i := range rows {
+		if rows[i].Name == name {
+			c := rows[i]
+			return &c
+		}
+	}
+	return nil
+}
+
+// TestChannels_TokenBearingChannelsShareResolverContract pins the global invariant
+// behind #17 + auditor residual #5: every token-bearing channel (telegram, whatsapp,
+// discord, email) resolves its health from the SAME fixed keystore key the runtime
+// uses, NOT from cfg token_ref. The behavioral contract is verified two ways so the
+// test fails if any channel regresses to bypassing the shared keystore-name resolver:
+//
+//  1. Enabled but the keystore key is ABSENT -> every channel reports "missing_secret".
+//     (If a channel re-derived from an empty token_ref it would report
+//     "missing_token_ref"; if it ignored tokens entirely — the old email path — it
+//     would falsely report "configured".)
+//  2. Enabled with the SAME fixed key PRESENT -> every channel reports "configured".
+func TestChannels_TokenBearingChannelsShareResolverContract(t *testing.T) {
+	// The fixed runtime keystore key per channel — the single source the health
+	// row must agree with. Hard-coding the channel->key mapping here is the point:
+	// it asserts which key each channel is expected to resolve against.
+	keyByChannel := map[string]string{
+		"telegram": channel.DefaultTelegramTokenKeystoreName,
+		"whatsapp": channel.DefaultWhatsAppTokenKeystoreName,
+		"discord":  channel.DefaultDiscordTokenKeystoreName,
+		"email":    mailruntime.SecretEmailPassword,
+	}
+
+	newCfg := func() core.Config {
+		cfg := core.DefaultConfig()
+		// token_ref deliberately left empty everywhere: a channel that still consults
+		// token_ref instead of the fixed key would diverge from the verdicts below.
+		cfg.Channels.Telegram = &core.TelegramConfig{Enabled: true}
+		cfg.Channels.WhatsApp = &core.WhatsAppConfig{Enabled: true}
+		cfg.Channels.Discord = &core.DiscordConfig{Enabled: true}
+		cfg.Channels.Email = &core.EmailConfig{Enabled: true}
+		return cfg
+	}
+
+	t.Run("absent_key_reports_missing_secret", func(t *testing.T) {
+		ks, err := core.OpenKeystore(core.KeystoreConfig{
+			Path:       filepath.Join(t.TempDir(), "ks.enc"),
+			Passphrase: "test-passphrase",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg := newCfg()
+		rows := Channels(&cfg, ks)
+		for name := range keyByChannel {
+			c := channelByName(rows, name)
+			if c == nil {
+				t.Fatalf("%s channel not present", name)
+			}
+			if c.Status != "missing_secret" {
+				t.Errorf("%s enabled with its keystore key absent must report 'missing_secret' "+
+					"(shared resolver contract), got %q (%s)", name, c.Status, c.Detail)
+			}
+		}
+	})
+
+	t.Run("present_key_reports_configured", func(t *testing.T) {
+		ks, err := core.OpenKeystore(core.KeystoreConfig{
+			Path:       filepath.Join(t.TempDir(), "ks.enc"),
+			Passphrase: "test-passphrase",
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, key := range keyByChannel {
+			if err := ks.Set(key, "secret-value"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cfg := newCfg()
+		rows := Channels(&cfg, ks)
+		for name := range keyByChannel {
+			c := channelByName(rows, name)
+			if c == nil {
+				t.Fatalf("%s channel not present", name)
+			}
+			if c.Status != "configured" {
+				t.Errorf("%s enabled with its fixed keystore key present must report 'configured', "+
+					"got %q (%s)", name, c.Status, c.Detail)
+			}
+		}
+	})
+}

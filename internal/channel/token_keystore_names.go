@@ -8,4 +8,5 @@ package channel
 const (
 	DefaultTelegramTokenKeystoreName = "telegram_bot_token"
 	DefaultWhatsAppTokenKeystoreName = "whatsapp_api_token"
+	DefaultDiscordTokenKeystoreName  = "discord_bot_token"
 )
