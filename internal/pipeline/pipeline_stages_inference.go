@@ -111,6 +111,35 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 		return verifierOutcome, verifierErr
 	}
 
+	// Framework memory scaffolding (the "[Memory Index ...]" handle and the raw
+	// recalled-record lines it lists) is CONTEXT for the model, never the answer.
+	// Strip a leaked leading scaffold block (DEFECT 1, preserving any genuine
+	// answer authored after it); if the content is substantially a raw
+	// recalled-record dump (DEFECT 2), blank it so the empty-final-response
+	// handling below treats it as the non-answer it is, rather than persisting
+	// and delivering internal turn-metadata as the reply.
+	if cleaned, isDump := sanitizeFrameworkMemoryScaffold(result); isDump {
+		if dr != nil {
+			dr.RecordEvent("memory_scaffold_dump_rejected", "warning",
+				"raw recalled-record dump rejected as a non-answer",
+				"The final assistant content was substantially a raw memory-index / recalled-record dump (framework context echoed as the reply); it was treated as a non-answer so the standard empty-response recovery applies instead of delivering the dump.",
+				map[string]any{"original_head": diagSnippet(result, 200), "original_len": len(result)},
+			)
+			p.storeTurnDiagnostics(ctx, dr)
+		}
+		result = ""
+	} else if cleaned != result {
+		if dr != nil {
+			dr.RecordEvent("memory_scaffold_prefix_stripped", "warning",
+				"leaked memory-index scaffold prefix stripped from the answer",
+				"A genuine answer carried a leaked '[Memory Index ...]' framework scaffold prefix; the scaffold block was removed and the authored answer preserved (answer fidelity).",
+				map[string]any{"stripped_len": len(result) - len(cleaned)},
+			)
+			p.storeTurnDiagnostics(ctx, dr)
+		}
+		result = cleaned
+	}
+
 	if strings.TrimSpace(result) == "" {
 		if observed := synthesizePipelineResultFromToolObservations(session); observed != "" {
 			result = observed
