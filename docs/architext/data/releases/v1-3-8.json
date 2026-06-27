@@ -600,19 +600,20 @@
       },
       {
         "id": "unwired-authority-config-strings",
-        "title": "security.allowlist_authority/trusted_authority/api_authority config strings appear unwired (UI offers values nothing consumes)",
+        "title": "[REFUTED] authority-config-strings are WIRED (not a no-op)",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "complete",
         "priority": "medium",
         "owner": "maintainer",
         "workstreamId": "security-identity-and-spend",
         "dependsOn": [],
         "summary": "CORRECTNESS/security gap (surfaced 2026-06-18 during the ceiling RCA). configstate knownEnums offers {None,Peer,Operator,Creator} for security.allowlist_authority/trusted_authority/api_authority, but there is NO core validator and NO string->AuthorityLevel converter for them; ResolveSecurityClaim uses hardcoded DefaultClaimSecurityConfig levels and ignores these config strings. So operator configuration of these authority levels is silently a NO-OP. Lower severity than the ceiling (no validator = no reject-loop brick) but a real security-config correctness gap. Likely overlaps operator-channel  [triage/probe 2026-06-18; roadmap unwired-authority-config-strings]",
         "evidence": [
-          "roadmap: unwired-authority-config-strings (section Security)"
+          "roadmap: unwired-authority-config-strings (section Security)",
+          "REFUTED by source (RBAC design agent, 2026-06-27, Rule 17): allowlist_authority/trusted_authority/api_authority are NOT a silent no-op - ClaimSecurityConfigFromConfig (security_claim.go:124-138) parses all three via ParseAuthorityLevel + plumbs them into ClaimSecurityConfig governing ResolveChannelClaim's grants; validated (config_validation.go:339), in the configstate schema (schema.go:73-75), repaired on invalid (config_repair.go:99-101). The triage 'no validator/no converter/ignored' claim was inaccurate. No fix needed; the authority model is folded into the RBAC redesign."
         ],
         "tier": "T2",
-        "order": 30,
+        "order": 0,
         "validation": "recorded-state"
       },
       {
@@ -1080,14 +1081,15 @@
         "id": "rbac-identity-role-unification",
         "title": "Heal the fractured security model into RBAC: managed user identities <-> roles <-> channel IDs",
         "kind": "feature",
-        "status": "planned",
+        "status": "in-progress",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "security-identity-and-spend",
         "dependsOn": [],
         "summary": "Operator strategic directive 2026-06-26: 'we still have a fractured approach to security that needs to be healed. If we're going to use an RBAC type of security instrumentation we need to be able to manage user identities and associate their roles such that a given Telegram ID is associated with a given user who has a given role.' CURRENT STATE (verified in code): authority is a 3-level SCALAR (AuthorityExternal < AuthorityPeer < AuthorityOperator) resolved by core.ResolveChannelClaim from DISCONNECTED config lists — channels.trusted_sender_ids, security.operator_sender_ids, per-channel allowe  [triage/probe 2026-06-26; roadmap rbac-identity-role-unification]",
         "evidence": [
-          "roadmap: rbac-identity-role-unification (section Architecture)"
+          "roadmap: rbac-identity-role-unification (section Architecture)",
+          "DESIGN PROPOSAL READY (code-architect, 2026-06-27) - pending operator approval. Model: rbac_users + rbac_identity_bindings(channel+sender_id->user) + rbac_role_assignments(1 role/user); role->AuthorityLevel mapping in CODE not DB (security changes need a release). Resolution: daemon LookupPrincipal pre-resolves authority before ResolveChannelClaim (new PreResolvedAuthority field); ALL existing gates unchanged (they read session.Authority). Migration: idempotent seed-from-config on first boot, config stays as fallback, NO flag day. Management: `roboticus user` CLI (list/add/bind/role set/seed); no in-chat/API mgmt in P1 (security). 5 phases (schema+lookup -> daemon wire+seed -> CLI -> migration validation -> remove scalar later) + an rbac_audit_events table (Rule 14). 7 OPEN DECISIONS for sign-off: (1) single vs multi role/user, (2) coarse-role vs per-permission, (3) default role for unknown sender (rec: External), (4) cross-channel identity (explicit bindings, no auto-link), (5) A2A/API identity (deferred), (6) in-chat /user mgmt (deferred), (7) audit table (rec: yes). Pre-existing finding surfaced: daemon isSenderAllowed is a stub (always true); real admission gate is in the channel adapters (dual-layer: adapter admission + daemon authority)."
         ],
         "tier": "T3",
         "order": 50,
