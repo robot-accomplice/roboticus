@@ -19,11 +19,13 @@ func toolDefs(names ...string) []llm.ToolDef {
 	return defs
 }
 
-// (a) The schema's name enum must be EXACTLY the offered tool names — this is the
-// load-bearing P1 constraint that stops the model from naming an off-surface or
-// hallucinated tool. If this drifts, the backstop could dispatch a tool the agent
-// never offered.
-func TestToolCallJSONSchema_EnumIsToolNames(t *testing.T) {
+// (a) The schema's name enum must be EXACTLY the offered tool names PLUS the
+// DIRECT_ANSWER sentinel. The tool names are the load-bearing constraint that
+// stops the model naming an off-surface tool; DIRECT_ANSWER is what lets it
+// DECLINE a tool instead of being forced to fabricate one. If the tool portion
+// drifts the router could dispatch a tool the agent never offered; if the
+// sentinel is missing a conversational turn gets force-tooled.
+func TestToolCallJSONSchema_EnumIsToolNamesPlusDirectAnswer(t *testing.T) {
 	tools := toolDefs("read_memory", "web_read", "execute_directly")
 	schema := toolCallJSONSchema(tools)
 
@@ -31,7 +33,7 @@ func TestToolCallJSONSchema_EnumIsToolNames(t *testing.T) {
 	name, _ := props["name"].(map[string]any)
 	gotEnum, _ := name["enum"].([]any)
 
-	want := []any{"read_memory", "web_read", "execute_directly"}
+	want := []any{"read_memory", "web_read", "execute_directly", DirectAnswerAction}
 	if !reflect.DeepEqual(gotEnum, want) {
 		t.Fatalf("enum = %v, want %v", gotEnum, want)
 	}
@@ -44,38 +46,37 @@ func TestToolCallJSONSchema_EnumIsToolNames(t *testing.T) {
 	}
 }
 
-// (b) Disabled or empty-tools MUST short-circuit to (zero,false,nil) WITHOUT any
-// HTTP — the backstop is opt-in and never reaches out when there is nothing to
-// force. The unreachable base URL proves no request is attempted: a real call
-// would error, not return nil.
-func TestForceToolCall_DisabledOrEmpty_NoHTTP(t *testing.T) {
+// (b) Disabled or empty-tools MUST short-circuit to DecisionFallThrough WITHOUT
+// any HTTP — the router is opt-in and never reaches out when there is nothing to
+// decide. The unreachable base URL proves no request is attempted: a real call
+// would error, not return a clean fall-through.
+func TestRoute_DisabledOrEmpty_NoHTTP(t *testing.T) {
 	unreachable := "http://127.0.0.1:0"
 	tools := toolDefs("web_read")
 
 	cases := []struct {
-		name    string
-		caller  *ConstrainedCaller
-		tools   []llm.ToolDef
-		wantNil bool
+		name   string
+		caller *ConstrainedCaller
+		tools  []llm.ToolDef
 	}{
-		{"disabled", New(unreachable, false), tools, true},
-		{"nil-caller", nil, tools, true},
-		{"empty-tools", New(unreachable, true), nil, true},
+		{"disabled", New(unreachable, false), tools},
+		{"nil-caller", nil, tools},
+		{"empty-tools", New(unreachable, true), nil},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got, ok, err := tc.caller.ForceToolCall(context.Background(), "do a thing", tc.tools)
-			if ok || err != nil {
-				t.Fatalf("got (%+v, %v, %v); want (zero,false,nil)", got, ok, err)
+			decision, got, err := tc.caller.Route(context.Background(), "do a thing", tc.tools)
+			if decision != DecisionFallThrough || err != nil {
+				t.Fatalf("got (%v, %+v, %v); want (DecisionFallThrough, zero, nil)", decision, got, err)
 			}
 		})
 	}
 }
 
-// (c) Against a stub /completion server returning a valid forced call, the caller
-// must produce the canonical llm.ToolCall — proving the real /completion request
-// shape (prompt + json_schema) and the content-parse path.
-func TestForceToolCall_StubServer_ValidCall(t *testing.T) {
+// (c) Against a stub /completion server returning a valid forced call, the router
+// must produce DecisionToolCall + the canonical llm.ToolCall — proving the real
+// /completion request shape (prompt + json_schema) and the content-parse path.
+func TestRoute_StubServer_ValidCall(t *testing.T) {
 	var gotBody completionRequest
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/completion" {
@@ -90,9 +91,9 @@ func TestForceToolCall_StubServer_ValidCall(t *testing.T) {
 	defer srv.Close()
 
 	caller := New(srv.URL, true)
-	got, ok, err := caller.ForceToolCall(context.Background(), "open https://x", toolDefs("web_read", "read_memory"))
-	if err != nil || !ok {
-		t.Fatalf("ForceToolCall = (%+v, %v, %v); want a valid call", got, ok, err)
+	decision, got, err := caller.Route(context.Background(), "open https://x", toolDefs("web_read", "read_memory"))
+	if err != nil || decision != DecisionToolCall {
+		t.Fatalf("Route = (%v, %+v, %v); want a DecisionToolCall", decision, got, err)
 	}
 	if got.Function.Name != "web_read" {
 		t.Errorf("name = %q, want web_read", got.Function.Name)
@@ -112,10 +113,35 @@ func TestForceToolCall_StubServer_ValidCall(t *testing.T) {
 	}
 }
 
-// (d) Go-side defense in depth: even if the server returns a name NOT in the
-// offered set, the caller MUST reject it rather than dispatch an off-surface tool.
-// This guards against a build that ignored the grammar enum.
-func TestForceToolCall_RejectsUnknownToolName(t *testing.T) {
+// (d) When the router selects DIRECT_ANSWER it MUST return DecisionDirectAnswer
+// with NO tool call — this is what stops a conversational / no-tool-needed turn
+// from being force-tooled (the over-fire the backstop had before Phase A). If this
+// regresses, a plain "hello" gets a spurious tool call.
+func TestRoute_DirectAnswer_NoToolForced(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(completionResponse{
+			Content: `{"name":"DIRECT_ANSWER","arguments":{}}`,
+		})
+	}))
+	defer srv.Close()
+
+	caller := New(srv.URL, true)
+	decision, got, err := caller.Route(context.Background(), "hello there", toolDefs("web_read", "read_memory"))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if decision != DecisionDirectAnswer {
+		t.Fatalf("decision = %v, want DecisionDirectAnswer", decision)
+	}
+	if got.Function.Name != "" {
+		t.Errorf("expected no tool call, got %q", got.Function.Name)
+	}
+}
+
+// (e) Go-side defense in depth: even if the server returns a name NOT in the
+// offered set (and not the sentinel), the router MUST fall through rather than
+// dispatch an off-surface tool. Guards against a build that ignored the enum.
+func TestRoute_RejectsUnknownToolName(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(completionResponse{
 			Content: `{"name":"rm_minus_rf","arguments":{}}`,
@@ -124,9 +150,9 @@ func TestForceToolCall_RejectsUnknownToolName(t *testing.T) {
 	defer srv.Close()
 
 	caller := New(srv.URL, true)
-	got, ok, err := caller.ForceToolCall(context.Background(), "delete everything", toolDefs("web_read"))
-	if ok {
-		t.Fatalf("ok = true for off-surface tool; want rejection. got %+v", got)
+	decision, got, err := caller.Route(context.Background(), "delete everything", toolDefs("web_read"))
+	if decision == DecisionToolCall {
+		t.Fatalf("dispatched off-surface tool; want fall-through. got %+v", got)
 	}
 	if err == nil {
 		t.Fatal("want an error for off-surface tool name, got nil")

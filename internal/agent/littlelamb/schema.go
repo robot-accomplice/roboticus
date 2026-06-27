@@ -15,18 +15,29 @@ package littlelamb
 
 import "roboticus/internal/llm"
 
+// DirectAnswerAction is the sentinel the constrained router may select INSTEAD of
+// a tool, signalling "no tool is needed — keep the model's direct answer." It is
+// appended to the name enum so the grammar lets the model DECLINE a tool rather
+// than being forced to fabricate one on a conversational / answerable turn. The
+// value is uppercase + underscored so it cannot collide with a real (lowercase,
+// snake_case) tool name.
+const DirectAnswerAction = "DIRECT_ANSWER"
+
 // toolCallJSONSchema builds the JSON Schema the sidecar's /completion endpoint
-// uses to constrain output to a single tool call. The `name` enum is exactly the
-// passed-in tool names — the critical P1 constraint that bounds the model to the
-// on-surface tool set. `arguments` is left an open object: validating argument
-// shapes per-tool is out of P1 scope (the name-enum is what stops fabrication;
-// loose args still route through the canonical tool-call path where normalization
-// and execution own argument handling).
+// uses to constrain output to a single routing decision. The `name` enum is the
+// passed-in tool names PLUS DirectAnswerAction — the tool names bound the model to
+// the on-surface set (it cannot name an off-surface or hallucinated tool), and the
+// sentinel gives it a structurally-valid way to choose NOT to call a tool.
+// `arguments` is left an open object: validating argument shapes per-tool is
+// Phase B scope (the name-enum is what stops fabrication; loose args still route
+// through the canonical tool-call path where normalization and execution own
+// argument handling).
 func toolCallJSONSchema(tools []llm.ToolDef) map[string]any {
-	names := make([]any, 0, len(tools))
+	names := make([]any, 0, len(tools)+1)
 	for _, t := range tools {
 		names = append(names, t.Function.Name)
 	}
+	names = append(names, DirectAnswerAction)
 	return map[string]any{
 		"type": "object",
 		"properties": map[string]any{

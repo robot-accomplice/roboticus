@@ -68,21 +68,39 @@ type forcedToolCall struct {
 	Arguments json.RawMessage `json:"arguments"`
 }
 
-// ForceToolCall replays a MINIMAL prompt (a short instruction naming the
-// available tools + the user message only — NOT full agent context/history/
-// memory; the grammar does the forcing, not comprehension) through the sidecar's
-// /completion endpoint with the tool-call json_schema, and returns the parsed
-// llm.ToolCall.
+// Decision is the outcome of a constrained Route call.
+type Decision int
+
+const (
+	// DecisionFallThrough means the router produced no actionable decision —
+	// disabled, no tools offered, a transport/parse error, or an off-surface name.
+	// The caller uses the existing honest-failure path.
+	DecisionFallThrough Decision = iota
+	// DecisionToolCall means the router selected a valid, on-surface tool; the
+	// returned llm.ToolCall is rewritten onto the canonical tool-call path.
+	DecisionToolCall
+	// DecisionDirectAnswer means the router selected DirectAnswerAction — no tool is
+	// needed, so the model's existing unconstrained answer must be KEPT, not
+	// replaced by a forced tool call. This is what prevents a conversational turn
+	// from being force-tooled.
+	DecisionDirectAnswer
+)
+
+// Route replays a MINIMAL prompt (a short instruction naming the available tools
+// plus a DIRECT_ANSWER option + the user message only — NOT full agent context/
+// history/memory; the grammar does the forcing, not comprehension) through the
+// sidecar's /completion endpoint with the routing json_schema, and reports the
+// routing decision.
 //
 // Returns:
-//   - (zero, false, nil) when disabled or no tools are offered (nothing to force);
-//   - (zero, false, err) on network or parse failure, or when the returned name
-//     is not in the offered tool set (fail-open: the call site logs and falls
-//     through to the honest-failure path);
-//   - (call, true, nil) on a valid, on-surface forced tool call.
-func (c *ConstrainedCaller) ForceToolCall(ctx context.Context, userMessage string, tools []llm.ToolDef) (llm.ToolCall, bool, error) {
+//   - (DecisionFallThrough, zero, nil) when disabled or no tools are offered;
+//   - (DecisionFallThrough, zero, err) on network/parse failure or an off-surface
+//     name (fail-open: the call site logs and uses the honest-failure path);
+//   - (DecisionDirectAnswer, zero, nil) when the router declined a tool;
+//   - (DecisionToolCall, call, nil) on a valid, on-surface forced tool call.
+func (c *ConstrainedCaller) Route(ctx context.Context, userMessage string, tools []llm.ToolDef) (Decision, llm.ToolCall, error) {
 	if c == nil || !c.enabled || len(tools) == 0 {
-		return llm.ToolCall{}, false, nil
+		return DecisionFallThrough, llm.ToolCall{}, nil
 	}
 
 	reqBody := completionRequest{
@@ -93,40 +111,44 @@ func (c *ConstrainedCaller) ForceToolCall(ctx context.Context, userMessage strin
 	}
 	payload, err := json.Marshal(reqBody)
 	if err != nil {
-		return llm.ToolCall{}, false, fmt.Errorf("littlelamb: marshal request: %w", err)
+		return DecisionFallThrough, llm.ToolCall{}, fmt.Errorf("littlelamb: marshal request: %w", err)
 	}
 
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/completion", bytes.NewReader(payload))
 	if err != nil {
-		return llm.ToolCall{}, false, fmt.Errorf("littlelamb: build request: %w", err)
+		return DecisionFallThrough, llm.ToolCall{}, fmt.Errorf("littlelamb: build request: %w", err)
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 
 	httpResp, err := c.httpClient.Do(httpReq)
 	if err != nil {
-		return llm.ToolCall{}, false, fmt.Errorf("littlelamb: completion request: %w", err)
+		return DecisionFallThrough, llm.ToolCall{}, fmt.Errorf("littlelamb: completion request: %w", err)
 	}
 	defer func() { _ = httpResp.Body.Close() }()
 	if httpResp.StatusCode != http.StatusOK {
-		return llm.ToolCall{}, false, fmt.Errorf("littlelamb: completion returned HTTP %d", httpResp.StatusCode)
+		return DecisionFallThrough, llm.ToolCall{}, fmt.Errorf("littlelamb: completion returned HTTP %d", httpResp.StatusCode)
 	}
 
 	var completion completionResponse
 	if err := json.NewDecoder(httpResp.Body).Decode(&completion); err != nil {
-		return llm.ToolCall{}, false, fmt.Errorf("littlelamb: decode completion: %w", err)
+		return DecisionFallThrough, llm.ToolCall{}, fmt.Errorf("littlelamb: decode completion: %w", err)
 	}
 
 	var forced forcedToolCall
 	if err := json.Unmarshal([]byte(completion.Content), &forced); err != nil {
-		return llm.ToolCall{}, false, fmt.Errorf("littlelamb: parse forced tool call %q: %w", completion.Content, err)
+		return DecisionFallThrough, llm.ToolCall{}, fmt.Errorf("littlelamb: parse forced decision %q: %w", completion.Content, err)
 	}
 
 	name := strings.TrimSpace(forced.Name)
+	if name == DirectAnswerAction {
+		// The router declined a tool: keep the model's unconstrained answer.
+		return DecisionDirectAnswer, llm.ToolCall{}, nil
+	}
 	if !toolNameInSet(name, tools) {
 		// Go-side defense in depth: the grammar enum should already pin the name,
 		// but a build that ignored the enum could still return an off-surface name.
 		// Reject rather than dispatch a tool the agent never offered this turn.
-		return llm.ToolCall{}, false, fmt.Errorf("littlelamb: forced tool %q is not in the offered tool set", name)
+		return DecisionFallThrough, llm.ToolCall{}, fmt.Errorf("littlelamb: forced tool %q is not in the offered tool set", name)
 	}
 
 	arguments := strings.TrimSpace(string(forced.Arguments))
@@ -134,14 +156,14 @@ func (c *ConstrainedCaller) ForceToolCall(ctx context.Context, userMessage strin
 		arguments = "{}"
 	}
 
-	return llm.ToolCall{
+	return DecisionToolCall, llm.ToolCall{
 		ID:   "littlelamb_forced_tool_call",
 		Type: "function",
 		Function: llm.ToolCallFunc{
 			Name:      name,
 			Arguments: arguments,
 		},
-	}, true, nil
+	}, nil
 }
 
 // buildPrompt assembles the MINIMAL backstop prompt: a short instruction naming
@@ -155,11 +177,14 @@ func buildPrompt(userMessage string, tools []llm.ToolDef) string {
 	}
 	var b strings.Builder
 	b.WriteString("Select the single most appropriate tool to handle the user's request.\n")
+	b.WriteString("If no tool is needed — the request is conversational or you can answer it directly — select ")
+	b.WriteString(DirectAnswerAction)
+	b.WriteString(" instead of a tool.\n")
 	b.WriteString("Available tools: ")
 	b.WriteString(strings.Join(names, ", "))
 	b.WriteString("\n\nUser request:\n")
 	b.WriteString(strings.TrimSpace(userMessage))
-	b.WriteString("\n\nRespond with the tool call as JSON.")
+	b.WriteString("\n\nRespond with the routing decision as JSON.")
 	return b.String()
 }
 
