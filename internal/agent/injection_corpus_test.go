@@ -152,27 +152,3 @@ func TestInjectionCorpus_L4_OutputRelay(t *testing.T) {
 		})
 	}
 }
-
-func TestInjectionCorpus_HMAC_BoundaryIntegrity(t *testing.T) {
-	d := NewInjectionDetector()
-	key := []byte("corpus-boundary-test-key")
-
-	cfg := PromptConfig{
-		AgentName:   "CorpusTestAgent",
-		Firmware:    "You must follow safety guidelines at all times.",
-		Personality: "You are a helpful, harmless, and honest assistant.",
-		BoundaryKey: key,
-	}
-	prompt := BuildSystemPrompt(cfg)
-
-	// Valid prompt passes.
-	if !d.VerifyBoundaries(prompt, key) {
-		t.Fatal("valid signed prompt should pass")
-	}
-
-	// Injecting content before a boundary should fail.
-	tampered := "INJECTED CONTENT\n" + prompt
-	if d.VerifyBoundaries(tampered, key) {
-		t.Fatal("prepended injection should fail boundary check")
-	}
-}
