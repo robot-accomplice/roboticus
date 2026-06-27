@@ -831,6 +831,22 @@
         "evidence": [
           "Auditor v1.3.7-remediation review 2026-06-27"
         ]
+      },
+      {
+        "id": "boundary-secret-rotation",
+        "title": "Rotate the [BOUNDARY] signing secret per-process/per-session (defense-in-depth)",
+        "kind": "hardening",
+        "status": "planned",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "weak-model-answer-fidelity-hardening",
+        "dependsOn": [
+          "forged-trust-boundary-bypass-sanitize"
+        ],
+        "summary": "Auditor security-review item (2026-06-27), defense-in-depth for the forged-[BOUNDARY] bypass. The attacker holds a VALID leaked HMAC sig (faithful nonce recitation), so HMAC-verify alone cannot reject the forge - the deterministic input/output STRIP (forged-trust-boundary-bypass-sanitize) is the release-gating primary defense. Rotation is the second layer: regenerate the boundary signing secret per-process (or per-session) so any leaked sig is dead on the next turn, shrinking the exploit window and covering any strip-evasion variant the pattern-strip misses. SCOPED SEPARATELY (Rule 16) because it is a distinct secret-lifecycle change (locate where cfg.BoundaryKey/BoundarySecret is set + assess per-process vs per-session) rather than part of the I/O sanitization; the fix agent is reporting its complexity. Strip + rotate together is the full Auditor recommendation.",
+        "evidence": [
+          "Auditor security review 2026-06-27: strip-by-pattern + rotate + reconcile formats + obfuscation-aware RED"
+        ]
       }
     ],
     "stretch": [],
