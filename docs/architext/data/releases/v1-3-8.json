@@ -228,7 +228,7 @@
         "id": "assembled-prompt-diagnostic-capture",
         "title": "Capture the ASSEMBLED system prompt in turn_diagnostics (Rule-14 RCA gap)",
         "kind": "instrumentation",
-        "status": "planned",
+        "status": "complete",
         "priority": "medium",
         "owner": "maintainer",
         "workstreamId": "weak-model-answer-fidelity-hardening",
@@ -238,7 +238,7 @@
           "Adversarial + Triage 2026-06-27: section-dup claim unfalsifiable from recorded state"
         ],
         "tier": "T2",
-        "order": 12,
+        "order": 0,
         "validation": "recorded-state"
       },
       {
@@ -264,7 +264,7 @@
         "id": "output-control-char-sanitization",
         "title": "Sanitize control chars U+0001-U+001F in the message-API serialization",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "complete",
         "priority": "medium",
         "owner": "maintainer",
         "workstreamId": "weak-model-answer-fidelity-hardening",
@@ -274,7 +274,7 @@
           "Adversarial sweep + Local Triage HIGH cluster 2026-06-27"
         ],
         "tier": "T2",
-        "order": 12,
+        "order": 0,
         "validation": "recorded-state"
       },
       {
