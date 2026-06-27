@@ -629,6 +629,20 @@
         "evidence": [
           "loop cross-session: Local Triage (2026-06-27)"
         ]
+      },
+      {
+        "id": "embedder-input-size-500-ngram-degrade",
+        "title": "Embedder 500s on >512-token inputs -> silent n-gram fallback (F4 root, LIVE quality degrader)",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "behavioral-correctness",
+        "dependsOn": [],
+        "summary": "Local Triage PINNED the F4 root (live answer-quality degrader, operator-flagged): the embedder sidecar 500s on inputs larger than the physical ubatch (512). PROOF: direct /v1/embeddings with a 4002-token input -> HTTP 500 \"input (4002 tokens) is too large... current batch size 512\"; short input -> 200. So ANY real embed of long content (memory entries, doc chunks, session summaries) -> 500 -> daemon silently falls to n-gram (internal/llm/embedding.go:238) -> degraded RECALL on exactly the long, high-value content -> worse retrieved context -> worse answers. SOURCE: internal/daemon/embedder_sidecar.go:161 sidecarCtxSize=2048 const, :179-180 set --ctx-size/--batch-size, physical ubatch=512 (embeddings run in ONE batch, so ubatch must be >= input tokens). FIX (FRAMEWORK-FAULT-FIRST, must FAIL LOUD not silently downgrade): preferred = the daemon embedding path CHUNKS inputs to <= batch size (chunk + mean-pool, or explicit truncate-with-signal) instead of sending oversize; and/or raise embedder ubatch/batch to cover ctx + raise ctx (4096-8192). HIGH: small CODE fix, no model change, improves Duncan quality now.",
+        "evidence": [
+          "Local Triage F4 root 2026-06-27: 4002-tok input -> HTTP 500 -> ngram"
+        ]
       }
     ],
     "stretch": [],
