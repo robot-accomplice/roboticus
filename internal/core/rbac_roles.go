@@ -1,0 +1,64 @@
+package core
+
+// RBAC role names. Phase 1 uses coarse roles (operator/peer/external) that map
+// directly onto the existing 4-level AuthorityLevel scalar. The role->authority
+// mapping is intentionally code-defined (RoleToAuthority below) rather than
+// config-driven: it is the single, fixed translation from a stored role string
+// to the trust level the pipeline already enforces.
+const (
+	RoleOperator = "operator"
+	RolePeer     = "peer"
+	RoleExternal = "external"
+)
+
+// RoleToAuthority maps a stored RBAC role string to its AuthorityLevel.
+//
+// This is the ONLY role->authority mapping in the system. It is coarse by
+// design (Phase 1): operator -> AuthorityOperator, peer -> AuthorityPeer, and
+// anything else (including RoleExternal, the empty string, or an unrecognized
+// role) -> AuthorityExternal. Keeping it in code, not config, means a stored
+// role can never be silently promoted past the authority the pipeline gates on.
+func RoleToAuthority(role string) AuthorityLevel {
+	switch role {
+	case RoleOperator:
+		return AuthorityOperator
+	case RolePeer:
+		return AuthorityPeer
+	default:
+		return AuthorityExternal
+	}
+}
+
+// PrincipalSource identifies how a PrincipalResolution was produced.
+type PrincipalSource int
+
+const (
+	// PrincipalSourceNone means no principal was resolved (no identity binding).
+	PrincipalSourceNone PrincipalSource = iota
+	// PrincipalSourceRBAC means the principal was resolved from the RBAC tables
+	// (an identity binding joined to its user and role assignment).
+	PrincipalSourceRBAC
+)
+
+func (p PrincipalSource) String() string {
+	switch p {
+	case PrincipalSourceRBAC:
+		return "rbac"
+	default:
+		return "none"
+	}
+}
+
+// PrincipalResolution is the result of resolving a (channel, sender_id) pair to
+// an RBAC principal. It lives in core (not db) so SecurityClaim can reference it
+// without core importing db — the db RBAC repo returns this core type.
+//
+// Authority is derived from Role via RoleToAuthority at resolution time, so the
+// single code-defined mapping governs the trust level the pipeline enforces.
+type PrincipalResolution struct {
+	UserID    string
+	UserName  string
+	Role      string
+	Authority AuthorityLevel
+	Source    PrincipalSource
+}

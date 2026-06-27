@@ -288,6 +288,12 @@ type ChannelClaimContext struct {
 	// (security.operator_sender_ids). A match grants the operator (owner) the top
 	// human authority via ClaimSourceOperatorIdentity.
 	OperatorSenderIDs []string
+	// PreResolvedAuthority, when non-nil, is an authority level already resolved
+	// upstream (Phase 2: the daemon's RBAC principal lookup). When set,
+	// ResolveSecurityClaim builds the claim directly from it and bypasses
+	// config-based resolution. It is nil on every path wired in Phase 1, so the
+	// current config-based resolution runs unchanged.
+	PreResolvedAuthority *core.AuthorityLevel
 }
 
 // ResolveSecurityClaim resolves a full SecurityClaim using the core resolvers.
@@ -309,6 +315,18 @@ func (c Config) ResolveBudget() int {
 }
 
 func ResolveSecurityClaim(mode AuthorityMode, claim *ChannelClaimContext, sec core.ClaimSecurityConfig) core.SecurityClaim {
+	// Pre-resolved authority (Phase 2: RBAC principal lookup) bypasses
+	// config-based resolution. nil on every Phase 1 path, so the switch below
+	// (the current behavior) runs unchanged when no authority was pre-resolved.
+	if claim != nil && claim.PreResolvedAuthority != nil {
+		return core.SecurityClaim{
+			Authority: *claim.PreResolvedAuthority,
+			Sources:   []core.ClaimSource{core.ClaimSourceChannelAllowList},
+			Ceiling:   core.AuthorityOperator,
+			SenderID:  claim.SenderID,
+			Channel:   claim.Platform,
+		}
+	}
 	switch mode {
 	case AuthorityAPIKey:
 		return core.ResolveAPIClaim(false, "api", sec)

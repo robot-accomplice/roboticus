@@ -21,6 +21,11 @@ type SecurityClaim struct {
 	SenderID string `json:"sender_id"`
 	// Channel is the channel that produced this claim.
 	Channel string `json:"channel"`
+	// PrincipalResolution carries the RBAC principal this claim was resolved
+	// from, when resolution went through the RBAC tables. It is nil on the
+	// config-based resolution path (the only path wired in Phase 1), so its
+	// presence is purely additive and changes no current behavior.
+	PrincipalResolution *PrincipalResolution `json:"principal_resolution,omitempty"`
 }
 
 // ClaimSource identifies which authentication layer contributed a positive grant.

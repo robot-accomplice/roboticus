@@ -1,0 +1,126 @@
+package db
+
+import (
+	"context"
+	"database/sql"
+
+	"roboticus/internal/core"
+)
+
+// RBAC audit action names recorded in rbac_audit_events.action. Centralized so
+// the audit query side and the write side cannot drift.
+const (
+	rbacAuditCreateUser   = "create_user"
+	rbacAuditRemoveUser   = "remove_user"
+	rbacAuditBindSender   = "bind_sender"
+	rbacAuditUnbindSender = "unbind_sender"
+	rbacAuditSetRole      = "set_role"
+)
+
+// rbacWrite runs fn against the serialized writer in a single transaction when
+// the repo holds a *Store, so a mutation and its audit row commit atomically.
+// When the Querier is already a transaction (or other non-Store Querier) the
+// caller owns atomicity and fn runs directly through it — mirroring the
+// SessionRepository.DeleteSession pattern. Writes are tagged DBWriterHygiene so
+// these (rare, operator-driven) writes yield to the inference/startup path at
+// the single serialized writer.
+func (r *RBACRepository) rbacWrite(ctx context.Context, fn func(q Querier) error) error {
+	ctx = core.WithDBWriter(ctx, core.DBWriterHygiene)
+	if store, ok := r.q.(*Store); ok {
+		return store.InTx(ctx, func(tx *sql.Tx) error {
+			return fn(tx)
+		})
+	}
+	return fn(r.q)
+}
+
+// appendAudit writes one rbac_audit_events row through the given Querier. Called
+// inside rbacWrite so the audit row shares the mutation's transaction.
+func appendAudit(ctx context.Context, q Querier, action, userID, field, oldValue, newValue, actor string) error {
+	_, err := q.ExecContext(ctx,
+		`INSERT INTO rbac_audit_events (id, action, user_id, field, old_value, new_value, actor)
+		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		NewID(), action, nullIfEmpty(userID), nullIfEmpty(field), nullIfEmpty(oldValue), nullIfEmpty(newValue), nullIfEmpty(actor))
+	return err
+}
+
+// CreateUser inserts a new RBAC user and returns its id. actor is recorded in
+// the audit trail (the principal who performed the action; may be empty).
+func (r *RBACRepository) CreateUser(ctx context.Context, name, actor string) (string, error) {
+	id := NewID()
+	err := r.rbacWrite(ctx, func(q Querier) error {
+		if _, err := q.ExecContext(ctx,
+			`INSERT INTO rbac_users (id, name) VALUES (?, ?)`, id, name); err != nil {
+			return err
+		}
+		return appendAudit(ctx, q, rbacAuditCreateUser, id, "name", "", name, actor)
+	})
+	if err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
+// RemoveUser deletes an RBAC user. Its identity bindings and role assignment
+// cascade away via the ON DELETE CASCADE foreign keys.
+func (r *RBACRepository) RemoveUser(ctx context.Context, userID, actor string) error {
+	return r.rbacWrite(ctx, func(q Querier) error {
+		if _, err := q.ExecContext(ctx,
+			`DELETE FROM rbac_users WHERE id = ?`, userID); err != nil {
+			return err
+		}
+		return appendAudit(ctx, q, rbacAuditRemoveUser, userID, "", "", "", actor)
+	})
+}
+
+// BindSender attaches a (channel, sender_id) identity binding to a user and
+// returns the binding id. The UNIQUE(channel, sender_id) constraint rejects
+// binding the same identity to two users.
+func (r *RBACRepository) BindSender(ctx context.Context, userID, channel, senderID, actor string) (string, error) {
+	id := NewID()
+	err := r.rbacWrite(ctx, func(q Querier) error {
+		if _, err := q.ExecContext(ctx,
+			`INSERT INTO rbac_identity_bindings (id, user_id, channel, sender_id) VALUES (?, ?, ?, ?)`,
+			id, userID, channel, senderID); err != nil {
+			return err
+		}
+		return appendAudit(ctx, q, rbacAuditBindSender, userID, "sender_id", "", channel+":"+senderID, actor)
+	})
+	if err != nil {
+		return "", err
+	}
+	return id, nil
+}
+
+// UnbindSender removes a (channel, sender_id) identity binding from a user.
+func (r *RBACRepository) UnbindSender(ctx context.Context, userID, channel, senderID, actor string) error {
+	return r.rbacWrite(ctx, func(q Querier) error {
+		if _, err := q.ExecContext(ctx,
+			`DELETE FROM rbac_identity_bindings WHERE user_id = ? AND channel = ? AND sender_id = ?`,
+			userID, channel, senderID); err != nil {
+			return err
+		}
+		return appendAudit(ctx, q, rbacAuditUnbindSender, userID, "sender_id", channel+":"+senderID, "", actor)
+	})
+}
+
+// SetRole upserts the user's single role assignment (UNIQUE(user_id) — one role
+// per user, approved for Phase 1). The prior role, if any, is recorded as the
+// audit row's old_value.
+func (r *RBACRepository) SetRole(ctx context.Context, userID, role, actor string) error {
+	return r.rbacWrite(ctx, func(q Querier) error {
+		var oldRole string
+		err := q.QueryRowContext(ctx,
+			`SELECT role FROM rbac_role_assignments WHERE user_id = ?`, userID).Scan(&oldRole)
+		if err != nil && err != sql.ErrNoRows {
+			return err
+		}
+		if _, err := q.ExecContext(ctx,
+			`INSERT INTO rbac_role_assignments (id, user_id, role) VALUES (?, ?, ?)
+			 ON CONFLICT(user_id) DO UPDATE SET role = excluded.role`,
+			NewID(), userID, role); err != nil {
+			return err
+		}
+		return appendAudit(ctx, q, rbacAuditSetRole, userID, "role", oldRole, role, actor)
+	})
+}

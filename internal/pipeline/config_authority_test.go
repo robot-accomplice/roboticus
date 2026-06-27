@@ -51,3 +51,39 @@ func TestResolveSecurityClaim_APIAuthorityFromConfig(t *testing.T) {
 		t.Fatalf("config api_authority=Peer should govern API claim; got %v", got.Authority)
 	}
 }
+
+// TestResolveSecurityClaim_PreResolvedAuthorityBypassesConfig proves the Phase 1
+// resolution-plumbing seam: when a ChannelClaimContext carries a non-nil
+// PreResolvedAuthority, the claim is built directly from it and config-based
+// resolution is bypassed. Here the allowlist config would otherwise resolve
+// Peer, but the pre-resolved Operator wins.
+func TestResolveSecurityClaim_PreResolvedAuthorityBypassesConfig(t *testing.T) {
+	op := core.AuthorityOperator
+	claim := &ChannelClaimContext{
+		SenderID: "peer-1", ChatID: "peer-1", Platform: "telegram",
+		SenderInAllowlist: true, AllowlistConfigured: true, // would resolve Peer
+		PreResolvedAuthority: &op,
+	}
+	got := ResolveSecurityClaim(AuthorityChannel, claim, core.DefaultClaimSecurityConfig())
+	if got.Authority != core.AuthorityOperator {
+		t.Fatalf("pre-resolved Operator authority should govern; got %v", got.Authority)
+	}
+	if got.SenderID != "peer-1" || got.Channel != "telegram" {
+		t.Fatalf("pre-resolved claim lost sender/channel: %+v", got)
+	}
+}
+
+// TestResolveSecurityClaim_NilPreResolvedPreservesBehavior is the no-behavior-
+// change proof for Phase 1: with PreResolvedAuthority nil (every Phase 1 path),
+// resolution is identical to before — an allowlisted sender resolves to Peer.
+func TestResolveSecurityClaim_NilPreResolvedPreservesBehavior(t *testing.T) {
+	claim := &ChannelClaimContext{
+		SenderID: "peer-1", ChatID: "peer-1", Platform: "telegram",
+		SenderInAllowlist: true, AllowlistConfigured: true,
+		PreResolvedAuthority: nil,
+	}
+	got := ResolveSecurityClaim(AuthorityChannel, claim, core.DefaultClaimSecurityConfig())
+	if got.Authority != core.AuthorityPeer {
+		t.Fatalf("nil pre-resolved must preserve Peer for allowlisted sender; got %v", got.Authority)
+	}
+}

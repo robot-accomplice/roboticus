@@ -7,7 +7,7 @@ package db
 
 // embeddedSchemaVersion matches the Rust EMBEDDED_SCHEMA_VERSION.
 // The base schema incorporates all migrations through this version.
-const embeddedSchemaVersion = 30
+const embeddedSchemaVersion = 31
 
 // schemaDDL is the full initial schema (ported from schema.rs SCHEMA_SQL).
 const schemaDDL = `
@@ -971,6 +971,43 @@ CREATE TABLE IF NOT EXISTS wallet_balances (
     is_native  INTEGER NOT NULL DEFAULT 0,
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+CREATE TABLE IF NOT EXISTS rbac_users (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS rbac_identity_bindings (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES rbac_users(id) ON DELETE CASCADE,
+    channel TEXT NOT NULL,
+    sender_id TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(channel, sender_id)
+);
+CREATE INDEX IF NOT EXISTS idx_rbac_identity_bindings_lookup ON rbac_identity_bindings(channel, sender_id);
+
+CREATE TABLE IF NOT EXISTS rbac_role_assignments (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES rbac_users(id) ON DELETE CASCADE,
+    role TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(user_id)
+);
+
+CREATE TABLE IF NOT EXISTS rbac_audit_events (
+    id TEXT PRIMARY KEY,
+    action TEXT NOT NULL,
+    user_id TEXT,
+    field TEXT,
+    old_value TEXT,
+    new_value TEXT,
+    actor TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_rbac_audit_events_user ON rbac_audit_events(user_id, created_at DESC);
 
 CREATE INDEX IF NOT EXISTS idx_tasks_status ON tasks(status);
 CREATE INDEX IF NOT EXISTS idx_cron_jobs_enabled ON cron_jobs(enabled, next_run_at);
