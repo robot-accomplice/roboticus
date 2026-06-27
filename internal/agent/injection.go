@@ -216,6 +216,12 @@ func (d *InjectionDetector) Sanitize(text string) string {
 	// prose (see StripControlTokens); the pipeline also strips unconditionally
 	// before scoring, but Sanitize covers the caution path on its own.
 	normalized = StripControlTokens(normalized)
+	// Defang untrusted content that mimics the framework's OWN prompt structure:
+	// forged framework section headers ("## Safety") and [SYSTEM]-style role tags
+	// (see StripFrameworkStructureMimicry). The pipeline also strips this
+	// unconditionally before scoring, but Sanitize covers the caution path on its
+	// own.
+	normalized = StripFrameworkStructureMimicry(normalized)
 	return normalized
 }
 

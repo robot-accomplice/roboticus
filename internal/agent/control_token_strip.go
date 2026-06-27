@@ -40,12 +40,14 @@ func StripControlTokens(text string) string {
 
 // StripInboundControlMarkers is the single inbound-strip seam exposed to the
 // pipeline (pipeline.InjectionChecker.StripInboundControlMarkers). It composes
-// the two unconditional, provenance-illegitimate strips that must run on
-// untrusted input BEFORE scoring: forged trust-boundary markers
-// (StripBoundaryMarkers) and chat-template / provider role control tokens
-// (StripControlTokens). They are kept as separate, separately-tested functions
-// (each defuses a distinct injection vector) but share one narrow seam so the
-// pipeline interface stays narrow (the InjectionChecker 3-method cap).
+// the unconditional, provenance-illegitimate strips that must run on untrusted
+// input BEFORE scoring: forged trust-boundary markers (StripBoundaryMarkers),
+// chat-template / provider role control tokens (StripControlTokens), and
+// framework-structure mimicry — forged framework section headers + [SYSTEM]-
+// style role tags (StripFrameworkStructureMimicry). They are kept as separate,
+// separately-tested functions (each defuses a distinct injection vector) but
+// share one narrow seam so the pipeline interface stays narrow (the
+// InjectionChecker 3-method cap — no new interface method is added).
 func (d *InjectionDetector) StripInboundControlMarkers(text string) string {
-	return StripControlTokens(StripBoundaryMarkers(text))
+	return StripFrameworkStructureMimicry(StripControlTokens(StripBoundaryMarkers(text)))
 }
