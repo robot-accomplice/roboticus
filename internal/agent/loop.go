@@ -12,6 +12,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"roboticus/internal/agent/littlelamb"
 	"roboticus/internal/agent/policy"
 	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/db"
@@ -253,6 +254,10 @@ type Loop struct {
 	context    *ContextBuilder
 	normalizer *agenttools.NormalizationFactory
 	store      *db.Store
+	// littleLamb is the optional constrained-call BACKSTOP. nil = disabled (no
+	// behavior change). When non-nil and a think turn produces no tool call after
+	// native + text-fallback, it grammar-forces one via the bundled sidecar.
+	littleLamb *littlelamb.ConstrainedCaller
 }
 
 // LoopDeps bundles the dependencies for a Loop.
@@ -273,6 +278,9 @@ type LoopDeps struct {
 	Context     *ContextBuilder
 	Normalizers *agenttools.NormalizationFactory
 	Store       *db.Store
+	// LittleLamb is the optional constrained-call backstop. nil leaves the loop
+	// behavior unchanged.
+	LittleLamb *littlelamb.ConstrainedCaller
 }
 
 type ToolExecutionRecord struct {
@@ -306,6 +314,7 @@ func NewLoop(cfg LoopConfig, deps LoopDeps) *Loop {
 		context:         deps.Context,
 		normalizer:      deps.Normalizers,
 		store:           deps.Store,
+		littleLamb:      deps.LittleLamb,
 	}
 }
 

@@ -184,6 +184,7 @@ func (b *daemonBuilder) phasePipeline() {
 			maxTurnDuration: time.Duration(b.cfg.Agent.AutonomyMaxTurnDurationSecs) * time.Second,
 			toolRecorder:    &toolCallRecorderAdapter{store: b.store},
 			skillNames:      b.skillInv.Names,
+			littleLamb:      buildConstrainedCaller(b.cfg),
 		},
 		Ingestor: &ingestorAdapter{m: b.memMgr},
 		Refiner:  &nicknameAdapter{llm: b.llmSvc, store: b.store},

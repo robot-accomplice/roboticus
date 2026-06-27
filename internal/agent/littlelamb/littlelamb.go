@@ -1,0 +1,173 @@
+package littlelamb
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"time"
+
+	"roboticus/internal/llm"
+)
+
+// nPredict caps the constrained completion's generated tokens. A single tool
+// call is small; 256 is ample headroom while bounding the worst-case latency of
+// the backstop call. temperature 0 makes the forced selection deterministic.
+const (
+	nPredict       = 256
+	temperature    = 0.0
+	requestTimeout = 60 * time.Second
+)
+
+// ConstrainedCaller is the LittleLamb backstop. It speaks the bundled chat
+// sidecar's non-OAI /completion endpoint with a `json_schema` constraint to
+// force a single valid tool call when the normal think path produced none.
+//
+// It is opt-in (enabled) and fail-open: every "I could not force a call" outcome
+// returns (zero, false, nil) or (zero, false, err) so the call site can fall
+// through to the existing honest-failure path (WeakModelFloorGuard) rather than
+// block the turn.
+type ConstrainedCaller struct {
+	baseURL    string
+	httpClient *http.Client
+	enabled    bool
+}
+
+// New builds a ConstrainedCaller pointed at the sidecar's loopback base URL
+// (e.g. "http://127.0.0.1:11436"). enabled=false makes ForceToolCall a no-op.
+func New(baseURL string, enabled bool) *ConstrainedCaller {
+	return &ConstrainedCaller{
+		baseURL:    strings.TrimRight(baseURL, "/"),
+		httpClient: &http.Client{Timeout: requestTimeout},
+		enabled:    enabled,
+	}
+}
+
+// completionRequest is the non-OAI /completion request body. On the bundled
+// build, a `json_schema` field constrains the output to JSON matching the
+// schema (verified live; the OAI response_format path on /v1/chat/completions
+// does NOT honor it on this build, which is why LittleLamb speaks /completion).
+type completionRequest struct {
+	Prompt      string         `json:"prompt"`
+	JSONSchema  map[string]any `json:"json_schema"`
+	NPredict    int            `json:"n_predict"`
+	Temperature float64        `json:"temperature"`
+}
+
+// completionResponse is the relevant slice of the /completion response. The
+// constrained JSON is returned as a string in `content`.
+type completionResponse struct {
+	Content string `json:"content"`
+}
+
+// forcedToolCall is the shape the json_schema constrains output to.
+type forcedToolCall struct {
+	Name      string          `json:"name"`
+	Arguments json.RawMessage `json:"arguments"`
+}
+
+// ForceToolCall replays a MINIMAL prompt (a short instruction naming the
+// available tools + the user message only — NOT full agent context/history/
+// memory; the grammar does the forcing, not comprehension) through the sidecar's
+// /completion endpoint with the tool-call json_schema, and returns the parsed
+// llm.ToolCall.
+//
+// Returns:
+//   - (zero, false, nil) when disabled or no tools are offered (nothing to force);
+//   - (zero, false, err) on network or parse failure, or when the returned name
+//     is not in the offered tool set (fail-open: the call site logs and falls
+//     through to the honest-failure path);
+//   - (call, true, nil) on a valid, on-surface forced tool call.
+func (c *ConstrainedCaller) ForceToolCall(ctx context.Context, userMessage string, tools []llm.ToolDef) (llm.ToolCall, bool, error) {
+	if c == nil || !c.enabled || len(tools) == 0 {
+		return llm.ToolCall{}, false, nil
+	}
+
+	reqBody := completionRequest{
+		Prompt:      buildPrompt(userMessage, tools),
+		JSONSchema:  toolCallJSONSchema(tools),
+		NPredict:    nPredict,
+		Temperature: temperature,
+	}
+	payload, err := json.Marshal(reqBody)
+	if err != nil {
+		return llm.ToolCall{}, false, fmt.Errorf("littlelamb: marshal request: %w", err)
+	}
+
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/completion", bytes.NewReader(payload))
+	if err != nil {
+		return llm.ToolCall{}, false, fmt.Errorf("littlelamb: build request: %w", err)
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+
+	httpResp, err := c.httpClient.Do(httpReq)
+	if err != nil {
+		return llm.ToolCall{}, false, fmt.Errorf("littlelamb: completion request: %w", err)
+	}
+	defer func() { _ = httpResp.Body.Close() }()
+	if httpResp.StatusCode != http.StatusOK {
+		return llm.ToolCall{}, false, fmt.Errorf("littlelamb: completion returned HTTP %d", httpResp.StatusCode)
+	}
+
+	var completion completionResponse
+	if err := json.NewDecoder(httpResp.Body).Decode(&completion); err != nil {
+		return llm.ToolCall{}, false, fmt.Errorf("littlelamb: decode completion: %w", err)
+	}
+
+	var forced forcedToolCall
+	if err := json.Unmarshal([]byte(completion.Content), &forced); err != nil {
+		return llm.ToolCall{}, false, fmt.Errorf("littlelamb: parse forced tool call %q: %w", completion.Content, err)
+	}
+
+	name := strings.TrimSpace(forced.Name)
+	if !toolNameInSet(name, tools) {
+		// Go-side defense in depth: the grammar enum should already pin the name,
+		// but a build that ignored the enum could still return an off-surface name.
+		// Reject rather than dispatch a tool the agent never offered this turn.
+		return llm.ToolCall{}, false, fmt.Errorf("littlelamb: forced tool %q is not in the offered tool set", name)
+	}
+
+	arguments := strings.TrimSpace(string(forced.Arguments))
+	if arguments == "" || arguments == "null" {
+		arguments = "{}"
+	}
+
+	return llm.ToolCall{
+		ID:   "littlelamb_forced_tool_call",
+		Type: "function",
+		Function: llm.ToolCallFunc{
+			Name:      name,
+			Arguments: arguments,
+		},
+	}, true, nil
+}
+
+// buildPrompt assembles the MINIMAL backstop prompt: a short instruction naming
+// the available tools plus the user message only. It deliberately omits the full
+// agent context/history/memory — the json_schema constraint forces a valid call
+// regardless of comprehension, so a fat prompt would only add latency.
+func buildPrompt(userMessage string, tools []llm.ToolDef) string {
+	names := make([]string, 0, len(tools))
+	for _, t := range tools {
+		names = append(names, t.Function.Name)
+	}
+	var b strings.Builder
+	b.WriteString("Select the single most appropriate tool to handle the user's request.\n")
+	b.WriteString("Available tools: ")
+	b.WriteString(strings.Join(names, ", "))
+	b.WriteString("\n\nUser request:\n")
+	b.WriteString(strings.TrimSpace(userMessage))
+	b.WriteString("\n\nRespond with the tool call as JSON.")
+	return b.String()
+}
+
+func toolNameInSet(name string, tools []llm.ToolDef) bool {
+	for _, t := range tools {
+		if strings.EqualFold(strings.TrimSpace(t.Function.Name), name) {
+			return true
+		}
+	}
+	return false
+}

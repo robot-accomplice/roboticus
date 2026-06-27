@@ -70,6 +70,65 @@ func (l *Loop) applyTextFallbackToolCalls(ctx context.Context, req *llm.Request,
 		Msg("parsed text fallback tool call into canonical tool-call path")
 }
 
+// applyLittleLambBackstop is the constrained-call BACKSTOP: it fires only when a
+// think turn produced NO tool call after both native tool-calling and the text
+// fallback above, and a LittleLamb caller is wired (opt-in; nil = disabled, no
+// behavior change). It grammar-forces a single on-surface tool call via the
+// bundled chat sidecar's /completion endpoint and, on success, rewrites the
+// response onto the canonical tool-call path so policy, execution, evidence, and
+// diagnostics stay centralized — exactly as the text fallback does.
+//
+// FAIL-OPEN: any backstop error is logged and swallowed so the turn falls through
+// to the existing honest-failure path (WeakModelFloorGuard converts a tool-
+// required, no-tool turn into an honest blocker). The backstop never blocks a turn.
+//
+// Success metric (Rule 9): when this forces a call, the WeakModelFloorGuard no
+// longer fires for the turn, because the turn now carries real tool evidence
+// instead of a tool_call_count=0 confabulation.
+func (l *Loop) applyLittleLambBackstop(ctx context.Context, req *llm.Request, resp *llm.Response) {
+	if l == nil || l.littleLamb == nil || resp == nil || len(resp.ToolCalls) > 0 || req == nil || len(req.Tools) == 0 {
+		return
+	}
+	tc, ok, err := l.littleLamb.ForceToolCall(ctx, lastUserMessage(req), req.Tools)
+	if err != nil {
+		log.Warn().Err(err).Msg("littlelamb constrained-call backstop failed; falling through to the honest-failure path")
+		return
+	}
+	if !ok {
+		return
+	}
+	resp.ToolCalls = []llm.ToolCall{tc}
+	resp.Content = ""
+	resp.FinishReason = "tool_calls"
+	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+		obs.RecordEvent("littlelamb_tool_call_forced", "info",
+			"constrained-call backstop forced a valid tool call",
+			"The model emitted no tool call, so the framework grammar-forced a valid, on-surface tool call through the bundled chat sidecar so the turn could make grounded progress instead of failing.",
+			map[string]any{
+				"tool_name": tc.Function.Name,
+			},
+		)
+	}
+	log.Debug().
+		Str("tool", tc.Function.Name).
+		Msg("littlelamb forced a constrained tool call into the canonical tool-call path")
+}
+
+// lastUserMessage returns the most recent user message content in the request,
+// the only piece of context the minimal backstop prompt needs (the json_schema
+// grammar does the forcing, not full-context comprehension).
+func lastUserMessage(req *llm.Request) string {
+	if req == nil {
+		return ""
+	}
+	for i := len(req.Messages) - 1; i >= 0; i-- {
+		if req.Messages[i].Role == "user" {
+			return req.Messages[i].Content
+		}
+	}
+	return ""
+}
+
 func parseTextFallbackToolCall(content string, selected []llm.ToolDef) (textFallbackToolCall, bool) {
 	for _, candidate := range fallbackJSONCandidates(content) {
 		call, ok := parseTextFallbackToolCallCandidate(candidate, selected)

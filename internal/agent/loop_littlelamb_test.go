@@ -1,0 +1,120 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"roboticus/internal/agent/littlelamb"
+	"roboticus/internal/llm"
+)
+
+// TestLoop_LittleLambBackstopForcesToolCall encodes the WHY (Rule 9): when the
+// main model emits NO tool call on a tool-required turn, the pre-LittleLamb path
+// finalizes as a non-tool turn (tool_call_count=0), which the WeakModelFloorGuard
+// converts into an honest blocker. The LittleLamb backstop must make that turn
+// reach the tool-call branch (ActionAct) instead, carrying real tool evidence so
+// the floor guard no longer fires.
+func TestLoop_LittleLambBackstopForcesToolCall(t *testing.T) {
+	// Stub sidecar: the /completion endpoint returns a valid, on-surface forced call.
+	sidecar := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/completion" {
+			t.Errorf("sidecar path = %q, want /completion", r.URL.Path)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"content": `{"name":"http_fetch","arguments":{"url":"https://example.org"}}`,
+		})
+	}))
+	defer sidecar.Close()
+
+	contextBuilder := NewContextBuilder(DefaultContextConfig())
+	// Main model finalizes with prose and NO tool call — the empty-ToolCalls case
+	// that strands a weak local turn at the floor guard.
+	mock := &requestCapturingCompleter{
+		responses: []*llm.Response{{
+			Content:      "I can't access that link right now.",
+			FinishReason: "stop",
+		}},
+	}
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+		LLM:        mock,
+		Context:    contextBuilder,
+		LittleLamb: littlelamb.New(sidecar.URL, true),
+	})
+
+	session := NewSession("sess-littlelamb", "agent-1", "TestBot")
+	session.AddUserMessage("Read https://example.org and summarize it.")
+	// A non-empty selected tool surface makes req.Tools non-empty, the precondition
+	// for the backstop (and for the main model to be expected to call a tool).
+	session.SetSelectedToolDefs([]llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{Name: "http_fetch"}}})
+
+	obs := &recordingObserver{}
+	ctx := llm.WithInferenceObserver(context.Background(), obs)
+
+	action, err := loop.think(ctx, session)
+	if err != nil {
+		t.Fatalf("think: %v", err)
+	}
+	if action != ActionAct {
+		t.Fatalf("action = %v, want ActionAct (backstop forced a tool call)", action)
+	}
+
+	// The forced call must be on the session's assistant turn so it routes through
+	// the canonical act/execute path — i.e. the turn now carries tool evidence.
+	last := session.Messages()[len(session.Messages())-1]
+	if len(last.ToolCalls) != 1 || last.ToolCalls[0].Function.Name != "http_fetch" {
+		t.Fatalf("assistant turn tool calls = %+v, want a single http_fetch call", last.ToolCalls)
+	}
+
+	// RCA instrumentation (Rule 14): the forced backstop must be recorded.
+	if !observerSawEvent(obs, "littlelamb_tool_call_forced") {
+		t.Errorf("missing littlelamb_tool_call_forced RCA event; got %v", obs.events)
+	}
+}
+
+// TestLoop_LittleLambBackstopFailOpen proves the backstop is FAIL-OPEN: when the
+// sidecar errors, the turn is unchanged from the no-backstop path (no tool call,
+// not ActionAct) so the existing honest-failure path still owns the outcome. The
+// turn must NOT be blocked or errored by the backstop itself.
+func TestLoop_LittleLambBackstopFailOpen(t *testing.T) {
+	sidecar := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	}))
+	defer sidecar.Close()
+
+	contextBuilder := NewContextBuilder(DefaultContextConfig())
+	mock := &requestCapturingCompleter{
+		responses: []*llm.Response{{
+			Content:      "Here's my best guess without the tool.",
+			FinishReason: "stop",
+		}},
+	}
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+		LLM:        mock,
+		Context:    contextBuilder,
+		LittleLamb: littlelamb.New(sidecar.URL, true),
+	})
+
+	session := NewSession("sess-littlelamb-failopen", "agent-1", "TestBot")
+	session.AddUserMessage("Read https://example.org and summarize it.")
+	session.SetSelectedToolDefs([]llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{Name: "http_fetch"}}})
+
+	action, err := loop.think(context.Background(), session)
+	if err != nil {
+		t.Fatalf("think must not error on a backstop failure (fail-open): %v", err)
+	}
+	if action == ActionAct {
+		t.Fatalf("action = ActionAct; a failed backstop must not synthesize a tool call")
+	}
+}
+
+func observerSawEvent(obs *recordingObserver, eventType string) bool {
+	for _, e := range obs.events {
+		if e.eventType == eventType {
+			return true
+		}
+	}
+	return false
+}

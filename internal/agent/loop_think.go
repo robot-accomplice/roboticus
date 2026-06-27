@@ -110,6 +110,7 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	// Matches Rust's sanitize_model_output pipeline.
 	resp.Content = SanitizeModelOutput(resp.Content, l.config.BoundarySecret, l.injection)
 	l.applyTextFallbackToolCalls(ctx, req, resp)
+	l.applyLittleLambBackstop(ctx, req, resp)
 
 	route := routeForInferenceOutcome(req.Model, resp.Provider, resp.Model)
 	logThinkResponse(turn, session, route, resp)

@@ -62,6 +62,14 @@ type LocalChatHostConfig struct {
 	// offload where a GPU backend — Metal/CUDA/ROCm/Vulkan — is present). Set N to CAP
 	// offload (e.g. when full offload over-commits a shared GPU).
 	GpuLayers int `json:"gpu_layers,omitempty" toml:"gpu_layers" mapstructure:"gpu_layers"`
+	// EnableConstrainedCaller opts into the LittleLamb constrained-call BACKSTOP:
+	// when a weak local turn emits no tool call (native + text-fallback both empty),
+	// the framework grammar-forces a single on-surface tool call via this chat
+	// sidecar's /completion endpoint so the turn can make grounded progress instead
+	// of failing the WeakModelFloorGuard. Off by default; requires Enable=true (the
+	// backstop targets THIS bundled chat sidecar). Backstop-only and fail-open: it
+	// never replaces a real tool call and never blocks a turn on its own error.
+	EnableConstrainedCaller bool `json:"enable_constrained_caller,omitempty" toml:"enable_constrained_caller" mapstructure:"enable_constrained_caller"`
 }
 
 // GGUFSpecConfig is the config-surface form of a SHA-pinned GGUF model file. It
