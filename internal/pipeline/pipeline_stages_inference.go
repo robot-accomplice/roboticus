@@ -64,13 +64,13 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 		// All-in-on-shaping makes this safe: exhaustion (here, the first attempt)
 		// delivers the model's content rather than a canned substitution, so capping
 		// re-runs to zero costs no answer, only the doomed slow re-runs.
-		if p.inferenceRouteIsLocal() {
+		if p.inferenceRouteIsLocal(ctx) {
 			liveRetryPolicy.MaxRetries = 0
 		}
 		liveRetryPolicy.ErrorOnExhaust = false
 		guardRun, guardErr := retryWithGuardsDetailed(ctx, p.executor, session, activeGuards, liveRetryPolicy, func() *GuardContext {
 			return p.buildGuardContext(session)
-		}, guardRetryDecisionWithCostCeiling(dr), p.groundingJudgeForgiveFunc(dr),
+		}, guardRetryDecisionWithCostCeiling(dr), p.groundingJudgeForgiveFunc(ctx, dr),
 			p.widenEnvelopeForCapabilityRetryFunc(ctx, session, policy, dr),
 			func() bool { return p.widenEnvelopeForToolNotSelected(ctx, session, policy, dr) })
 		if guardErr != nil {

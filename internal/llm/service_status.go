@@ -3,12 +3,15 @@
 package llm
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
+
+	"roboticus/internal/core"
 )
 
 type ProviderStatus struct {
@@ -116,6 +119,25 @@ func (s *Service) RouteIsLocal(model string) bool {
 		return client.provider.IsLocal
 	}
 	return false
+}
+
+// EffectiveRouteIsLocal reports whether the route this turn will ACTUALLY take is
+// local, honoring a per-turn model override (core.WithModelOverride) exactly as
+// Complete() routes — so a caller gating on "is this a slow local route" can never
+// disagree with where the inference actually goes. It falls back to the configured
+// primary when no override is set.
+//
+// This is the SINGLE systemic resolution of the effective route; callers must not
+// re-derive "is local" from Primary() (the F28 blind spot: a cloud-primary host with
+// an agency/prefer-local turn overrides to the bundled-local route, yet a Primary()-
+// based gate still read the cloud primary and let the post-success guard/verifier
+// re-runs storm the one slow local slot).
+func (s *Service) EffectiveRouteIsLocal(ctx context.Context) bool {
+	model := core.ModelOverrideFromCtx(ctx)
+	if model == "" {
+		model = s.Primary()
+	}
+	return s.RouteIsLocal(model)
 }
 
 // Fallbacks returns the ordered fallback model list.

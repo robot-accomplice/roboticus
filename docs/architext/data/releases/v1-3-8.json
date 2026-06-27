@@ -476,14 +476,15 @@
         "id": "route-gate-effective-override",
         "title": "Route gate tests the effective override, not Primary() (ABORT F28 wedge)",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "complete",
         "priority": "medium",
         "owner": "maintainer",
         "workstreamId": "behavioral-correctness",
         "dependsOn": [],
-        "summary": "ABORT v1.3.7 follow-up: inferenceRouteIsLocal() (pipeline_guard_context.go) keys on llmSvc.Primary(), not the per-turn findAgencyLocalRoute() override; latent on a non-default cloud-primary + prefer-local host.",
+        "summary": "DONE (Option C, systemic): added llm.Service.EffectiveRouteIsLocal(ctx) — the SINGLE resolution of the effective per-turn route, honoring the model override the same way Complete() routes. inferenceRouteIsLocal/groundingJudgeRouteSlow/groundingJudgeForgiveFunc now delegate + thread ctx. Closes the F28 wedge (cloud-primary + agency/prefer-local override -> bundled-local route was read as cloud). Test pins override->local skip vs no-override->primary. gofmt/vet/golangci-lint(0)/pipeline+llm tests green.",
         "evidence": [
-          "this cycle (post-v1.3.7) / ABORT v1.3.7 report"
+          "this cycle (post-v1.3.7) / ABORT v1.3.7 report",
+          "c/v1.3.8: EffectiveRouteIsLocal + grounding_judge_route_test EffectiveOverride"
         ]
       },
       {
@@ -495,7 +496,7 @@
         "owner": "maintainer",
         "workstreamId": "behavioral-correctness",
         "dependsOn": [],
-        "summary": "Operator (2026-06-27): all de-fangs go live in v1.3.8 — what proves a guard is safe to delete is turning it OFF and running our EXISTING validation (behavioral soak + ABORT premortem + the probe-initiated lifecycle). No bespoke \"termination soak gate\" design. Delete guards_capability_denial_defang.go and the capability-denial guard entirely (complete the cull), and any other observe-only de-fang; validate via the normal release pipeline.",
+        "summary": "Operator (2026-06-27): all de-fangs go live in v1.3.8 — delete the capability-denial guard (guards_capability_denial_defang.go + the guard logic) entirely, completing the cull, plus any other observe-only de-fang. Proof of safety = turning it OFF and running the EXISTING validation IN THIS ORDER: (1) the probe-initiated lifecycle FIRST (cheapest, earliest regression signal), THEN (2) the behavioral soak, THEN (3) the ABORT premortem. No bespoke termination-soak-gate design.",
         "evidence": [
           "this cycle (post-v1.3.7) / ABORT v1.3.7 report"
         ]
