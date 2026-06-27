@@ -58,7 +58,8 @@
       "evidence": [
         "internal/pipeline/pending_action_divergence.go (PendingActionTopicDiverges; documented same-domain safe false-negative)",
         "testdata/adversarial/issues/topic-switch-divergence.json (ADV-TOPIC-SWITCH; cross-domain gate only)"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "voice-phone-channel-elevenlabs",
@@ -577,7 +578,8 @@
         "RCA (recorded state): introspection_discovery produced 1/3 evidence markers once, 3/3 on re-run — model summary-completeness variance, not a framework defect (substantive answer, no swap, verifier_retry_suppressed)",
         "the introspection tool surface + the summary instruction (shape toward enumerating each returned aspect rather than a subset)",
         "preemptive-shaping thesis (feedback_preemptive_shaping_over_guards) + don't-excuse-variance (feedback_no_severity_tier_excuses): a variance failure is a shaping opportunity"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "release-soak-orchestration-harness",
@@ -1045,7 +1047,8 @@
         "internal/agency/relationship_provider.go + vault_provider.go (lexical ranking; read-only)",
         "internal/agent/obsidian.go SearchNotes (lexical)",
         "SEMANTIC RANKING DONE 2026-06-18: VaultProvider loop<->note matching now embedding-semantic (catches paraphrase, rejects incidental overlap; 0.62 calibration-noted; nil-degrades to lexical). REMAINING: vault-WRITE candidate (ask_for_writes), ObsidianVault re-scan-on-interval, vault adapter snippet enrichment; DATA-GATED (not buildable): birthday (no DOB field), scheduling-pattern (no calendar)."
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "config-ceiling-schema-incoherency-and-repair",
@@ -1101,7 +1104,7 @@
       "status": "planned",
       "priority": "high",
       "section": "Behavioral correctness",
-      "targetReleaseId": "v1-3-0",
+      "targetReleaseId": "v1-3-8",
       "dateAdded": "2026-06-18T00:00:00.000Z",
       "evidence": [
         "operator 2026-06-18 Windows symptoms",
@@ -1121,7 +1124,8 @@
         "internal/configstate/schema.go (knownEnums allowlist/trusted/api_authority)",
         "internal/core/security_claim.go DefaultClaimSecurityConfig (hardcoded; config strings not mapped)",
         "overlaps operator-channel-authority-recognition"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "ollama-toolcall-arguments-format-mismatch",
@@ -1220,7 +1224,8 @@
         "internal/daemon/daemon_heartbeats.go + pollers (runtime loops)",
         "internal/api (44 distinct internal imports; no injected-interface seam)",
         "audit source: docs/plans/v1.3.0-audit-findings.md CA5; assessment recorded in releases/v1-3-0.json audit-rem-architecture-moves"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "tinyplace-a2a-agent-network-integration",
@@ -1254,7 +1259,8 @@
         "internal/api/dashboard_spa.html (Models page fit estimate / recommended tier)",
         "internal/daemon/embedder_sidecar.go (sidecarThreads=4 review)",
         "internal/daemon/sidecar_threads.go (physical-core detection shipped; per-model sizing TODO)"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "cancel-model-download",
@@ -1270,7 +1276,8 @@
         "internal/api/ws_control_catalog.go (context.WithTimeout; 'background download failed' WRN)",
         "internal/api/ws.go (control messages - no install-cancel)",
         "internal/llm/embedder_gguf.go (streaming downloadGGUF/ProvisionGGUF with onProgress)"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "bundled-chat-loop-control-stop-and-grammar",
@@ -1284,7 +1291,8 @@
       "evidence": [
         "internal/daemon/chat_sidecar.go (chatLlamaServerArgs / chat request path)",
         "internal/llm/client.go (request build; stop/grammar params)"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "agency-autonomous-spend-cost-guard",
@@ -1298,7 +1306,8 @@
       "evidence": [
         "internal/core/agency_config.go (CloudTokenDailyLimit)",
         "internal/agencyexec/pipeline_executor.go (CloudModelRoute gate)"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "agency-runs-local-on-bundled-host",
@@ -1328,7 +1337,8 @@
       "evidence": [
         "internal/mechanic/ (DomainRepairer; gosh/scripting-engine install)",
         "cmd/admin/mechanic_maintenance.go"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "models-list-unmeasured-not-grade-f",
@@ -1342,7 +1352,8 @@
       "evidence": [
         "cmd/models/ (models list render)",
         "internal/api/dashboard_spa.html (Comparison tab — correct unmeasured handling to mirror)"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "models-suggest-local-first-measured-not-coldstart",
@@ -1356,7 +1367,8 @@
       "evidence": [
         "internal/llm/profile_select.go:53-71 (isLowestPriorityLocal; cold-start prior asymmetry)",
         "cmd/models/ (models suggest render + Apply action)"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "bundled-local-deadline-graceful-degradation",
@@ -1371,7 +1383,8 @@
         "internal/llm/service_attempt.go (context deadline exceeded -> measured provider failed)",
         "internal/llm/service_complete.go (all LLM providers failed)",
         "internal/daemon/chat_sidecar.go (bundled-chat breaker / supervisor health)"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "inference-timeout-rca-stage-detail",
@@ -1385,7 +1398,8 @@
       "evidence": [
         "internal/llm/service_attempt.go (timeout failure path - stage detail not recorded)",
         "internal/api/dashboard_spa.html (Errors & Logs 'no stage detail recorded')"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "embedder-provision-validate-race",
@@ -1416,7 +1430,8 @@
         "internal/daemon/embedder_sidecar.go (llamaServerArgs - CPU only, no -ngl)",
         "strixfeind: vulkaninfo Radeon 8060S RADV GFX1151, /dev/kfd + renderD128 present; bundled sidecar CPU-only",
         "mechanic owns detect+drive (F17 mechanic-llamacpp-host-tuning); install/packaging ships the GPU build"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "model-exerciser-backoff-on-open-breaker",
@@ -1459,7 +1474,8 @@
       "evidence": [
         "internal/agent/loop_think.go:207 (task_deferral + execution_truth rejections)",
         "guard-cull-and-canned-substitution-systemic + per-turn-retry-cost-ceiling (related)"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "live-swap-propagate-model-identity",
@@ -1491,7 +1507,8 @@
         "internal/api/ws_control_catalog.go + ws.go (Install/Enable/Disable/Provision; no remove/GC control)",
         "Models page (Local runtime + Catalog) - no remove/GC affordance",
         "incomplete multipart GGUF (…-00003-of-00003.gguf with no parts 1-2) - GC target"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "auxiliary-controller-sidecar-and-measured-stage",
@@ -1521,7 +1538,8 @@
       "evidence": [
         "internal/channel/telegram.go isChatAllowed() line 282 + drop at 250 (DEBUG, invisible at INFO)",
         "claim authority model: TrustedSenderID / ChannelAllowList / A2A — must carry per-context grant scope"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "scoped-cli-runner-capability",
@@ -1536,7 +1554,8 @@
         "internal/agent/tools/builtins_search.go:245 (BashTool, request_tools-loadable, never reached for CLI skills)",
         "[security] interpreter_allow/allowed_paths/tool_allowed_paths empty + deny_on_empty_allowlist; bash = only shell primitive",
         "F23 (operator 2026-06-26): execution must be authority-gated on the INVOKING SENDER being in trusted_sender_ids (8086033392/6149965749), NOT arbitrary group members — the safe middle"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "rbac-identity-role-unification",
@@ -1551,7 +1570,8 @@
         "internal/core/security_claim.go ResolveChannelClaim + ClaimSource (channel_allow_list/trusted_sender_id/operator_identity/api_key/ws_ticket/a2a_session) + AuthorityExternal/Peer/Operator",
         "internal/core/config_types.go TrustedSenderIDs / OperatorSenderIDs + AllowlistAuthority/TrustedAuthority/APIAuthority; security.filesystem allowlists separate",
         "parent of: telegram-group-onboarding-authority-gated (F18), scoped-cli-runner-capability (F19/F23), agents-page-autonomy-vs-permission (F22)"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "agents-page-autonomy-ux-and-permission-clarity",
@@ -1566,7 +1586,8 @@
         "F20 Agents-page Autonomy slider navigates to Settings on every change (routing/state bug)",
         "F21 daemon_agency.go:105 applies the change but the toast reads as an authority-control denial",
         "F22 autonomy (when-to-ask) conflated with permission (security.filesystem allowlists)"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "post-success-withhold-deliver-content-not-canned",
@@ -1596,7 +1617,8 @@
         "internal/pipeline/pipeline_run_stages.go:141 per-turn TaskTracker.Create (in-memory lifecycle bookkeeping, not a user task)",
         "internal/pipeline/task_board_capture.go workProductOperationClasses (the gate the Agent Work lane skips)",
         "internal/api/ws_topics_builders.go buildTaskBoardSnapshot -> db TaskBoardRepository.BoardSnapshot lanes; seen task absent from all REST/DB sources (stale cache)"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "installer-selinux-binary-context",
@@ -1663,7 +1685,8 @@
       "dateAdded": "2026-06-25T00:00:00.000Z",
       "evidence": [
         "models.fallbacks vs keystore provider-key presence (no cross-check/warning)"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "provider-disable-keep-reenable",
@@ -1734,7 +1757,8 @@
         "internal/daemon/chat_sidecar.go (chatCtxSize=16384, not a knob)",
         "[context] max_tokens=128000 + [context_budget] tiers vs the sidecar ctx (16x mismatch)",
         "tool catalog enumeration bypasses tool_search token_budget=4000"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "skill-retrieval-terse-index-lazy-activation",
@@ -1748,7 +1772,8 @@
       "evidence": [
         "internal/agent/tools/introspection_status.go:322 AvailableSkillsTool (returns full skill.Description ~375)",
         "skill schema (no short brief/summary field for the index)"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "mechanic-llamacpp-host-tuning",
@@ -1763,7 +1788,8 @@
         "internal/daemon/mechanic_* (DB/workspace only; no sidecar tuning)",
         "internal/daemon/chat_sidecar.go (static llama.cpp args)",
         "relates: hardware-profile-fit-and-throughput, bundled-sidecar-gpu-offload, mechanic-framework-native-charter"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "installer-hardware-watchdog-default",
@@ -1779,7 +1805,8 @@
         "strixfeind hard freeze ~11:06 Fri 06-26",
         "/dev/watchdog0 present but unused",
         "existing Restart=always + boot-enable (I3/I4)"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "installer-crash-capture-default",
@@ -1794,7 +1821,8 @@
         "triage F27 2026-06-26",
         "no pstore/ramoops/kdump on the frozen host",
         "Rule 14 (RCA instrumentation requirement)"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "db-access-fairness-writer-budget",
