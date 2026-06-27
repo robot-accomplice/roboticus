@@ -270,6 +270,10 @@ func New(deps PipelineDeps) *Pipeline {
 	if secClaimCfg == (core.ClaimSecurityConfig{}) {
 		secClaimCfg = core.DefaultClaimSecurityConfig()
 	}
+	botCmds := NewBotCommandHandler(deps.LLM, deps.Store)
+	// Give /status the embedder so it can report the active tier (semantic vs
+	// n-gram fallback) instead of hiding a silently-degraded embedder.
+	botCmds.embeddings = deps.Embeddings
 	return &Pipeline{
 		store:                 deps.Store,
 		modelHistory:          db.NewModelSelectionRepository(deps.Store),
@@ -297,7 +301,7 @@ func New(deps PipelineDeps) *Pipeline {
 		dashboard:             deps.Dashboard,
 		capabilities:          deps.Capabilities,
 		configuredAccess:      deps.Access,
-		botCmds:               NewBotCommandHandler(deps.LLM, deps.Store),
+		botCmds:               botCmds,
 		groundingJudge:        NewGroundingJudge(deps.LLM, deps.GroundingJudgeModel, time.Duration(deps.GroundingJudgeTimeoutMs)*time.Millisecond),
 		groundingJudgeEnabled: deps.GroundingJudgeEnabled,
 		delegationDisabled:    deps.DelegationDisabled,

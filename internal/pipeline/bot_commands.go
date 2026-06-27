@@ -4,10 +4,12 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
+	"roboticus/internal/version"
 )
 
 // CommandFunc handles a bot command. Args is everything after the command name.
@@ -20,14 +22,24 @@ type BotCommandHandler struct {
 	commands map[string]CommandFunc
 	store    *db.Store
 	llmSvc   *llm.Service
+	// embeddings reports the active embedder tier (semantic vs n-gram fallback)
+	// for /status truth-telling. Optional: nil-safe (a nil client reports the
+	// fallback floor, which is the honest degraded state). Wired by the pipeline
+	// after construction so the constructor signature stays stable for tests.
+	embeddings *llm.EmbeddingClient
+	// startTime anchors the uptime shown in /status. Captured at handler
+	// construction, which the daemon performs during boot (daemon_init), so it
+	// tracks process start within startup latency.
+	startTime time.Time
 }
 
 // NewBotCommandHandler creates a handler with built-in commands registered.
 func NewBotCommandHandler(llmSvc *llm.Service, store *db.Store) *BotCommandHandler {
 	h := &BotCommandHandler{
-		commands: make(map[string]CommandFunc),
-		store:    store,
-		llmSvc:   llmSvc,
+		commands:  make(map[string]CommandFunc),
+		store:     store,
+		llmSvc:    llmSvc,
+		startTime: time.Now(),
 	}
 	// Commands matching Rust bot_commands.rs + Go-only additions.
 	h.Register("help", h.cmdHelp)
@@ -153,43 +165,137 @@ func latestExecutedModel(ctx context.Context, store *db.Store) (provider, model 
 	return provider, model
 }
 
+// statusSectionLabel is the fixed-width left rail for a /status section, e.g.
+// "─ Model ──". Padding keeps the value columns aligned across sections in a
+// monospace-ish chat render without per-call format juggling.
+func statusSectionLabel(name string) string {
+	const railWidth = 8 // visual width of the "Name" slot inside the dashes
+	pad := railWidth - len(name)
+	if pad < 1 {
+		pad = 1
+	}
+	return "─ " + name + " " + strings.Repeat("─", pad)
+}
+
+// writeStatusSection emits one grouped section line: a dashed label rail
+// followed by its value. Centralising the shape keeps cmdStatus declarative
+// instead of a wall of fmt.Fprintf with hand-rolled separators.
+func writeStatusSection(b *strings.Builder, name, value string) {
+	fmt.Fprintf(b, "%s  %s\n", statusSectionLabel(name), value)
+}
+
+// formatUptime renders a duration in the compact "2h14m" / "3d4h" shape used in
+// the status header. Sub-minute uptimes report seconds so a just-booted agent
+// still shows a non-empty, honest value.
+func formatUptime(d time.Duration) string {
+	if d < time.Minute {
+		return fmt.Sprintf("%ds", int(d.Seconds()))
+	}
+	days := int(d / (24 * time.Hour))
+	hours := int(d/time.Hour) % 24
+	mins := int(d/time.Minute) % 60
+	switch {
+	case days > 0:
+		return fmt.Sprintf("%dd%dh", days, hours)
+	case hours > 0:
+		return fmt.Sprintf("%dh%dm", hours, mins)
+	default:
+		return fmt.Sprintf("%dm", mins)
+	}
+}
+
+// breakerHealthLine summarises provider circuit health for /status. It ALWAYS
+// reports the closed/total ratio (not just when something is tripped, which
+// hid a fully-healthy fleet behind silence) and names every tripped provider
+// with its state so a degraded route is attributable, not just counted.
+func breakerHealthLine(statuses []llm.ProviderStatus) string {
+	if len(statuses) == 0 {
+		return "no providers configured"
+	}
+	var tripped []string
+	for _, ps := range statuses {
+		if ps.State != llm.CircuitClosed {
+			st := "OPEN"
+			if ps.State == llm.CircuitHalfOpen {
+				st = "HALF-OPEN"
+			}
+			tripped = append(tripped, fmt.Sprintf("%s %s", ps.Name, st))
+		}
+	}
+	closed := len(statuses) - len(tripped)
+	line := fmt.Sprintf("breakers %d/%d closed", closed, len(statuses))
+	if len(tripped) > 0 {
+		line += " — " + strings.Join(tripped, ", ")
+	}
+	return line
+}
+
+// memoryTierLine reports per-tier counts with an active/stale split for the
+// tiers that track lifecycle state (episodic, semantic via memory_state).
+// working_memory has no staleness column in the schema, so it reports a bare
+// count — surfacing the structural difference rather than faking a split.
+func (h *BotCommandHandler) memoryTierLine(ctx context.Context) string {
+	working := h.countRow(ctx, `SELECT COUNT(*) FROM working_memory`)
+	epiActive := h.countRow(ctx, `SELECT COUNT(*) FROM episodic_memory WHERE memory_state = 'active'`)
+	epiStale := h.countRow(ctx, `SELECT COUNT(*) FROM episodic_memory WHERE memory_state != 'active'`)
+	semActive := h.countRow(ctx, `SELECT COUNT(*) FROM semantic_memory WHERE memory_state = 'active'`)
+	semStale := h.countRow(ctx, `SELECT COUNT(*) FROM semantic_memory WHERE memory_state != 'active'`)
+	return fmt.Sprintf("working %d · episodic %d (%d stale) · semantic %d (%d stale)",
+		working, epiActive, epiStale, semActive, semStale)
+}
+
+// countRow runs a single COUNT(*) query and returns the count, or 0 on error.
+func (h *BotCommandHandler) countRow(ctx context.Context, query string) int {
+	var n int
+	_ = h.store.QueryRowContext(ctx, query).Scan(&n)
+	return n
+}
+
 func (h *BotCommandHandler) cmdStatus(ctx context.Context, _ string, s *Session) (*Outcome, error) {
 	var b strings.Builder
-	fmt.Fprintf(&b, "**%s** — online\n", s.AgentName)
-	fmt.Fprintf(&b, "Session: `%s` · Messages: %d\n", s.ID, s.MessageCount())
 
-	// Model info: the configured primary and, distinctly, the model actually
-	// executing the route. They diverge when a live model swap repointed the
-	// route but not the configured identity (F10), or on a local-first box where
-	// a configured cloud primary is unreachable and turns run on the bundled
-	// local route — reporting only one misrepresents the other (status showed
-	// deepseek while the live route was bundled-chat/bundled-local).
+	// ── Header: identity, liveness, build, uptime ─────────────────────────────
+	fmt.Fprintf(&b, "**%s** ✅ online · v%s · up %s\n",
+		s.AgentName, version.Version, formatUptime(time.Since(h.startTime)))
+
+	// ── Model: configured primary and the model actually executing the route ──
+	// They diverge when a live model swap repointed the route but not the
+	// configured identity (F10), or on a local-first box where a configured cloud
+	// primary is unreachable and turns run on the bundled local route — reporting
+	// only one misrepresents the other (status once showed deepseek while the
+	// live route was bundled-chat/bundled-local).
 	if h.llmSvc != nil {
-		fmt.Fprintf(&b, "Model (configured): %s\n", h.llmSvc.Primary())
-	}
-	if h.store != nil {
+		modelLine := fmt.Sprintf("%s (configured)", h.llmSvc.Primary())
 		if execProvider, execModel := latestExecutedModel(ctx, h.store); execModel != "" {
 			executing := execModel
 			if execProvider != "" {
 				executing = execProvider + "/" + execModel
 			}
-			fmt.Fprintf(&b, "Model (executing): %s\n", executing)
+			modelLine = fmt.Sprintf("%s (executing) · %s (configured)", executing, h.llmSvc.Primary())
 		}
+		// GPU vs CPU for the bundled chat model is a known gap: the offload setting
+		// (LocalChatHostConfig.GpuLayers / --n-gpu-layers) lives in the daemon's
+		// sidecar config and is not exposed to the pipeline layer, so it is omitted
+		// here rather than guessed. Wiring it needs an accessor on llm.Service.
+		writeStatusSection(&b, "Model", modelLine)
 	}
 
+	// ── Memory: per-tier counts with active/stale split ───────────────────────
 	if h.store != nil {
-		// Sessions count.
-		var sessionCount int
-		if err := h.store.QueryRowContext(ctx,
-			`SELECT COUNT(*) FROM sessions WHERE status = 'active'`).Scan(&sessionCount); err == nil {
-			fmt.Fprintf(&b, "Sessions: %d active\n", sessionCount)
-		}
+		writeStatusSection(&b, "Memory", h.memoryTierLine(ctx))
+	}
 
-		// Skills.
+	// ── Health: circuit breakers (always shown), embedder tier, skills ────────
+	var healthParts []string
+	if h.llmSvc != nil {
+		healthParts = append(healthParts, breakerHealthLine(h.llmSvc.Status()))
+	}
+	// Embedder tier: semantic (real provider) vs n-gram fallback. A nil client
+	// reports the fallback floor — the honest degraded state, not a hidden one.
+	healthParts = append(healthParts, fmt.Sprintf("embedder %s", h.embeddings.Mode()))
+	if h.store != nil {
 		var skillsEnabled, skillsTotal int
-		rows, err := h.store.QueryContext(ctx, `SELECT enabled FROM skills`)
-		if err == nil {
-			defer func() { _ = rows.Close() }()
+		if rows, err := h.store.QueryContext(ctx, `SELECT enabled FROM skills`); err == nil {
 			for rows.Next() {
 				var enabled bool
 				if rows.Scan(&enabled) == nil {
@@ -199,61 +305,51 @@ func (h *BotCommandHandler) cmdStatus(ctx context.Context, _ string, s *Session)
 					}
 				}
 			}
+			_ = rows.Close()
 			if skillsTotal > 0 {
-				fmt.Fprintf(&b, "Skills: %d/%d enabled\n", skillsEnabled, skillsTotal)
+				healthParts = append(healthParts, fmt.Sprintf("skills %d/%d", skillsEnabled, skillsTotal))
 			}
 		}
+	}
+	if len(healthParts) > 0 {
+		writeStatusSection(&b, "Health", strings.Join(healthParts, " · "))
+	}
 
-		// Cron jobs. Report executions, not just failures: "0 ran/24h" surfaces a
-		// dead scheduler that a bare "0 failed/24h" would hide.
+	// ── Activity: sessions, cron, delegations, wallet ─────────────────────────
+	if h.store != nil {
+		var activityParts []string
+
+		sessions := h.countRow(ctx, `SELECT COUNT(*) FROM sessions WHERE status = 'active'`)
+		activityParts = append(activityParts, fmt.Sprintf("sessions %d", sessions))
+
 		if cs, err := cronStatusCounts(ctx, h.store); err == nil {
-			fmt.Fprintf(&b, "Cron: %d jobs (%d ran/24h, %d failed/24h)\n", cs.Jobs, cs.Ran24h, cs.Failed24h)
+			activityParts = append(activityParts,
+				fmt.Sprintf("cron %d ran/24h (%d failed)", cs.Ran24h, cs.Failed24h))
 		}
 
-		// Wallet balance.
+		// Delegation health: planned (every delegation recorded) vs completed.
+		// A large planned/completed gap surfaces stuck or never-dispatched
+		// sub-agent work that a bare success count would hide.
+		planned := h.countRow(ctx, `SELECT COUNT(*) FROM agent_delegation_outcomes`)
+		completed := h.countRow(ctx, `SELECT COUNT(*) FROM agent_delegation_outcomes WHERE status = 'completed'`)
+		if planned > 0 {
+			activityParts = append(activityParts,
+				fmt.Sprintf("delegations %d planned/%d completed", planned, completed))
+		}
+
 		var balance string
 		if err := h.store.QueryRowContext(ctx,
 			`SELECT printf('%.2f', COALESCE(usdc_balance, 0.0)) FROM treasury_state
 			 ORDER BY updated_at DESC LIMIT 1`).Scan(&balance); err == nil {
-			fmt.Fprintf(&b, "Wallet: $%s\n", balance)
+			activityParts = append(activityParts, fmt.Sprintf("wallet $%s", balance))
 		}
 
-		// Memory tier counts.
-		tiers := []struct{ name, table string }{
-			{"working", "working_memory"},
-			{"episodic", "episodic_memory"},
-			{"semantic", "semantic_memory"},
-		}
-		var tierParts []string
-		for _, t := range tiers {
-			var count int
-			if err := h.store.QueryRowContext(ctx,
-				fmt.Sprintf(`SELECT COUNT(*) FROM %s`, t.table)).Scan(&count); err == nil {
-				tierParts = append(tierParts, fmt.Sprintf("%s=%d", t.name, count))
-			}
-		}
-		if len(tierParts) > 0 {
-			fmt.Fprintf(&b, "Memory: %s\n", strings.Join(tierParts, ", "))
-		}
-	}
-
-	// Breaker summary.
-	if h.llmSvc != nil {
-		statuses := h.llmSvc.Status()
-		var tripped int
-		for _, ps := range statuses {
-			if ps.State != 0 { // 0 = Closed (healthy)
-				tripped++
-			}
-		}
-		if tripped > 0 {
-			fmt.Fprintf(&b, "Breakers: %d/%d tripped\n", tripped, len(statuses))
-		}
+		writeStatusSection(&b, "Activity", strings.Join(activityParts, " · "))
 	}
 
 	return &Outcome{
 		SessionID: s.ID,
-		Content:   b.String(),
+		Content:   strings.TrimRight(b.String(), "\n"),
 	}, nil
 }
 

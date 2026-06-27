@@ -110,7 +110,7 @@ func TestBotCommand_Status_UsesTreasuryStateUSDCBalance(t *testing.T) {
 	if !matched {
 		t.Fatal("/status should match")
 	}
-	if !strings.Contains(result.Content, "Wallet: $42.50") {
+	if !strings.Contains(result.Content, "wallet $42.50") {
 		t.Fatalf("status content missing wallet line: %s", result.Content)
 	}
 }
@@ -134,7 +134,7 @@ func TestBotCommand_Status_UsesAuthoritativeCronTimestamp(t *testing.T) {
 	if !matched {
 		t.Fatal("/status should match")
 	}
-	if !strings.Contains(result.Content, "Cron: 1 jobs (1 ran/24h, 1 failed/24h)") {
+	if !strings.Contains(result.Content, "cron 1 ran/24h (1 failed)") {
 		t.Fatalf("status content missing cron line: %s", result.Content)
 	}
 }

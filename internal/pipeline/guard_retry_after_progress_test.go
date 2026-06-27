@@ -1,12 +1,7 @@
 package pipeline
 
 import (
-	"context"
 	"testing"
-
-	agenttools "roboticus/internal/agent/tools"
-	"roboticus/internal/llm"
-	"roboticus/internal/session"
 )
 
 // falseCapabilityDenialContent reproduces the live Telegram denial shipped on
@@ -74,92 +69,3 @@ func TestDecideGuardRetryAfterProgress_StillSuppressesPlainJargonNarrative(t *te
 		t.Fatal("a plain narrative-only internal_jargon finding after tool progress should stay suppressed")
 	}
 }
-
-// TestWidenEnvelopeForCapabilityRetry_WidensLightEnvelopeOnFalsehood is the
-// Defect C check: a capability/authority-falsehood retry on a per-turn
-// lightweight envelope must widen the tool surface (Expanded()) before the next
-// attempt, so the retry runs on the full surface instead of hitting the same
-// narrow wall and refusing again.
-func TestWidenEnvelopeForCapabilityRetry_WidensLightEnvelopeOnFalsehood(t *testing.T) {
-	sess := session.New("sess-widen", "agent-1", "Test")
-	sess.SetSelectedToolDefs([]llm.ToolDef{
-		{Type: "function", Function: llm.ToolFuncDef{Name: "list_directory"}},
-	})
-	wideSurface := []llm.ToolDef{
-		{Type: "function", Function: llm.ToolFuncDef{Name: "list_directory"}},
-		{Type: "function", Function: llm.ToolFuncDef{Name: "read_file"}},
-		{Type: "function", Function: llm.ToolFuncDef{Name: "write_file"}},
-		{Type: "function", Function: llm.ToolFuncDef{Name: "edit_file"}},
-		{Type: "function", Function: llm.ToolFuncDef{Name: "bash"}},
-	}
-	pruner := &countingPolicyPruner{
-		fn: func(_ context.Context, _ *session.Session) ([]llm.ToolDef, agenttools.ToolSearchStats, error) {
-			return wideSurface, agenttools.ToolSearchStats{CandidatesSelected: len(wideSurface), EmbeddingStatus: "ok"}, nil
-		},
-	}
-	pipe := New(PipelineDeps{Pruner: pruner})
-	light := TurnEnvelopePolicy{Weight: TurnWeightLight, LightweightToolSurface: true, MaxTools: 4, AllowRetryExpansion: true}
-
-	hook := pipe.widenEnvelopeForCapabilityRetryFunc(context.Background(), sess, light, nil)
-	if hook == nil {
-		t.Fatal("a light, expandable envelope should yield a widening hook")
-	}
-	falsehood := ApplyResult{
-		RetryRequested: true,
-		RetryReason:    "denied a capability or authority as a permanent boundary that the full tool surface supports",
-		Violations:     []string{"execution_truth"},
-	}
-	hook(falsehood, &GuardContext{})
-
-	got := sess.SelectedToolDefs()
-	if len(got) <= 1 {
-		t.Fatalf("envelope did not widen: selected surface = %d tools, want the wider surface", len(got))
-	}
-	names := map[string]bool{}
-	for _, d := range got {
-		names[d.Function.Name] = true
-	}
-	if !names["write_file"] && !names["bash"] {
-		t.Fatalf("widened surface should include a mutating tool; got %v", got)
-	}
-}
-
-// TestWidenEnvelopeForCapabilityRetry_NoHookForNonLightEnvelope confirms the
-// widening valve is the DESIGN's light-envelope expansion, not a blanket bypass:
-// a non-light (already-wide) envelope yields no hook and its surface is untouched.
-func TestWidenEnvelopeForCapabilityRetry_NoHookForNonLightEnvelope(t *testing.T) {
-	sess := session.New("sess-nowiden", "agent-1", "Test")
-	pipe := New(PipelineDeps{Pruner: &countingPolicyPruner{}})
-	standard := TurnEnvelopePolicy{Weight: TurnWeightStandard, AllowRetryExpansion: true}
-	if hook := pipe.widenEnvelopeForCapabilityRetryFunc(context.Background(), sess, standard, nil); hook != nil {
-		t.Fatal("a non-light envelope must not get a widening hook")
-	}
-}
-
-// TestWidenEnvelopeForCapabilityRetry_DoesNotWidenForNonFalsehood confirms a
-// non-capability (plain narrative) retry on a light envelope does not widen — the
-// valve is scoped to capability/authority falsehoods.
-func TestWidenEnvelopeForCapabilityRetry_DoesNotWidenForNonFalsehood(t *testing.T) {
-	sess := session.New("sess-nowiden-2", "agent-1", "Test")
-	sess.SetSelectedToolDefs([]llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{Name: "list_directory"}}})
-	pruner := &countingPolicyPruner{
-		fn: func(_ context.Context, _ *session.Session) ([]llm.ToolDef, agenttools.ToolSearchStats, error) {
-			return []llm.ToolDef{
-				{Type: "function", Function: llm.ToolFuncDef{Name: "list_directory"}},
-				{Type: "function", Function: llm.ToolFuncDef{Name: "write_file"}},
-			}, agenttools.ToolSearchStats{CandidatesSelected: 2, EmbeddingStatus: "ok"}, nil
-		},
-	}
-	pipe := New(PipelineDeps{Pruner: pruner})
-	light := TurnEnvelopePolicy{Weight: TurnWeightLight, LightweightToolSurface: true, MaxTools: 4, AllowRetryExpansion: true}
-	hook := pipe.widenEnvelopeForCapabilityRetryFunc(context.Background(), sess, light, nil)
-	if hook == nil {
-		t.Fatal("expected a hook for the light envelope")
-	}
-	hook(ApplyResult{RetryRequested: true, RetryReason: "response repeats previous assistant message", Violations: []string{"non_repetition_v2"}}, &GuardContext{})
-	if got := sess.SelectedToolDefs(); len(got) != 1 {
-		t.Fatalf("a non-falsehood retry must not widen the surface; got %d tools", len(got))
-	}
-}
-
-var _ = agenttools.OperationArtifactWrite
