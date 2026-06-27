@@ -309,7 +309,7 @@
         "id": "recall-raw-record-dump",
         "title": "Recall DUMPS raw memory records as the answer (framework, not embedder)",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "complete",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "weak-model-answer-fidelity-hardening",
@@ -319,17 +319,18 @@
           "Adversarial sweep on 82cadb10 dev 2026-06-27",
           "Triage 2026-06-27: RED baseline = 2 rows in dev session_messages match the raw-record-dump pattern (recorded-state GREEN = 0 in new rows after fix). RETRACTED the 'survives embedder F4' sub-claim (dev's recall ran on ngram all sweep - config pointed at down ollama:11434, not the F4-fixed bundled 11435), so persistence-with-real-recall is UNVERIFIED until dev is repointed. The DUMP BEHAVIOR is real and the deterministic fix STANDS (don't surface raw records AS the answer; consume as context).",
           "CONFOUND CONFIRMED source-side: dev recall ran on the ngram FLOOR (configured provider down at runtime; Mode reported semantic but IsFallbackEmbedding was true - see embedder-fallback-prefers-bundled). So the recall-dump observation + the recalled-record channel probe are confounded until the recall path verifiably produces SEMANTIC embeddings (provider reachable). Validate the recall fix only after real recall is confirmed.",
-          "Dev embedding REPOINTED to semantic (nomic-embed-text-v1.5, bundled 11435) 2026-06-27 - recall confound REMOVED. The Triage will re-test recall-raw-record-dump against REAL recall when the fix lands."
+          "Dev embedding REPOINTED to semantic (nomic-embed-text-v1.5, bundled 11435) 2026-06-27 - recall confound REMOVED. The Triage will re-test recall-raw-record-dump against REAL recall when the fix lands.",
+          "LANDED: sanitizeFrameworkMemoryScaffold at the finalizeStandardResponse seam - scaffold prefix peeled (answer preserved), raw-record dump routed to the existing non-answer recovery. RECORDED-STATE replay of all 11 real dev RED rows: 9 dumps->recovery, 2 answers preserved zero-scaffold. Over-strip guard load-bearing (inert unless [Memory Index prefix; machine-signature keyed). Owning-package gate green. Triage re-queries dev session_messages for 0 new matching rows on the supervised install."
         ],
         "tier": "T3",
-        "order": 12,
+        "order": 0,
         "validation": "recorded-state"
       },
       {
         "id": "scaffold-leak-into-output",
         "title": "Framework prompt scaffold (\"[Memory Index - call recall_memory...]\") leaks verbatim into user answers",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "complete",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "weak-model-answer-fidelity-hardening",
@@ -337,10 +338,11 @@
         "summary": "Adversarial+Triage (HIGH, answer-fidelity): user-facing answers literally BEGIN with \"[Memory Index - call recall_memory(id) for full detail...]\" — framework-internal prompt scaffold surfacing AS the answer (the weak model echoes the scaffold instead of consuming it). FIX: framework-internal scaffolding must not be echoable to the output channel — separate it from generatable content and/or strip scaffold prefixes from the final output. Small, clean, high-value.",
         "evidence": [
           "Adversarial sweep + Local Triage HIGH cluster 2026-06-27",
-          "Triage 2026-06-27: RED baseline = 16 rows in dev session_messages match the scaffold-leak pattern (recorded-state GREEN = 0 in new rows after fix)."
+          "Triage 2026-06-27: RED baseline = 16 rows in dev session_messages match the scaffold-leak pattern (recorded-state GREEN = 0 in new rows after fix).",
+          "LANDED: sanitizeFrameworkMemoryScaffold at the finalizeStandardResponse seam - scaffold prefix peeled (answer preserved), raw-record dump routed to the existing non-answer recovery. RECORDED-STATE replay of all 11 real dev RED rows: 9 dumps->recovery, 2 answers preserved zero-scaffold. Over-strip guard load-bearing (inert unless [Memory Index prefix; machine-signature keyed). Owning-package gate green. Triage re-queries dev session_messages for 0 new matching rows on the supervised install."
         ],
         "tier": "T3",
-        "order": 12,
+        "order": 0,
         "validation": "recorded-state"
       },
       {
