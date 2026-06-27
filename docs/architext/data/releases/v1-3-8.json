@@ -1214,6 +1214,23 @@
           "prompt-footprint-reduction"
         ],
         "summary": "OPERATOR DECISION 2026-06-27 (posture, after the live battery): do the prompt-footprint reduction AND benchmark a capable ~7B candidate on the OPERATOR REAL prompts FIRST, then choose the v1.3.8 default from data. phi4-mini stays the lightweight FALLBACK (fine for simple prompts, but times out/gives up + injection-vulnerable on the real workload). PROCESS: step 1 land prompt-footprint-reduction (helps every model + the timeout root); step 2 benchmark a 7B shortlist on the operator real failed-prompt rotation (Adversarial harness) + the model-exercise scorecard (benchmark-determined, never --flush) - candidates that fit a 32GB Mac and beat phi4-mini: Qwen2.5-7B-Instruct, Llama-3.1-8B-Instruct, Ministral-8B, Gemma-2-9B Q4; step 3 re-run the injection battery on the top scorer - the injection NO-GO closes only if a capable model RESISTS authoritatively-framed user-content directives; step 4 pick the default. The capable PRIMARY closes both the workload-viability gap AND, if it resists framing, the injection NO-GO. Gates: prompt-footprint-reduction + this benchmark."
+      },
+      {
+        "id": "constrained-control-plane-primary",
+        "title": "Promote constrained decoding to the PRIMARY local-route tool-calling + routing mechanism (Phase A: + DIRECT_ANSWER)",
+        "kind": "feature",
+        "status": "planned",
+        "priority": "high",
+        "tier": "T3",
+        "validation": "live",
+        "order": 18,
+        "owner": "maintainer",
+        "workstreamId": "weak-model-answer-fidelity-hardening",
+        "dependsOn": [
+          "littlelamb-constrained-controller-sidecar",
+          "prompt-footprint-reduction"
+        ],
+        "summary": "DESIGN (operator-directed 2026-06-27, prevention-first - 'always cheaper to address the problem BEFORE it happens', the shaping-over-guards north star applied to the control plane): promote constrained decoding from a POST-COLLAPSE backstop to the PRIMARY tool-calling + routing mechanism on the LOCAL/weak route. Native phi4-mini emits 0/8 tool calls, so waiting for it to fail first is a wasted inference + latency for no benefit; constrain the decode upfront so a valid decision is PRODUCED at generation. DESIGN: the local think-call routes through the sidecar /completion endpoint with a ReAct grammar - thought string, action enum of the selected tools PLUS a DIRECT_ANSWER sentinel, arguments object - so the model reasons over FULL context and emits a structurally-valid routing decision; tool action executes on the canonical path, DIRECT_ANSWER lets the model write the final prose UNCONSTRAINED. KEY DECISIONS: 1. DIRECT_ANSWER in the enum so conversational/enough-context turns are not force-tooled - also FIXES a confirmed over-fire in the current backstop (loop_textfallback.go:89 fires on ANY empty-tool-call turn with tools present, incl conversational); 2. gate on EffectiveRouteIsLocal/inferenceRouteIsLocal - strong cloud models keep native tool-calling (richer multi-tool/parallel), the grammar would downgrade them; LittleLamb stays a backstop on the cloud route; 3. grammar guarantees STRUCTURE not decision quality - the weak model still picks the tool/args, so tool-use becomes RELIABLE not perfect; 4. config-gated, default decided with the marginal data + the 7B benchmark. STRATEGIC FIT: this is what makes the BUNDLED no-Ollama sidecar tool-capable = the flagship story. PHASING: A local-route constrained-primary + DIRECT_ANSWER; B per-tool argument schemas; C full per-iteration constrained-ReAct loop. INTERPLAY: most valuable for the weak/bundled model; a capable 7B primary reverts it toward a backstop but keeps the determinism floor. Rule-14 instrumentation: record the constrained-route decision per iteration (action, tool-vs-ANSWER) for RCA."
       }
     ],
     "stretch": [],
