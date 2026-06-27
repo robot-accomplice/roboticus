@@ -4,52 +4,55 @@
   "name": "v1.3.7",
   "status": "in-progress",
   "posture": "on-track",
-  "summary": "Real-world local-first hardening: everything surfaced running roboticus for real on a Fedora/SELinux server (strixfeind triage). TIER 1 (install-blocking + correctness): the installer trio (SELinux exec context, systemd User/HOME, sane RestartSec) so the install produces a WORKING service; a provider circuit breaker that recovers on health (a stuck breaker = total outage on a cloud-disabled local-only box); F4 embedder<->correction binding (correctness floor); F10 live-swap model identity (models.primary + status/health + Comparison re-key); the schema-registry dual-format columns_json fix (false WRN every boot). TIER 2 (cost/control/hygiene): the guards cull + bounded guard-retries; model-exerciser backoff on an open breaker; agency-runs-local + autonomous-spend cost guard; per-provider disable/keep/re-enable (F12); log-honesty (walletless ERROR->INFO + keyless-fallback warning); Integrations compact rows; /status model line. Tier 3 (download no-cap+cancel, model removal/GC, hardware-profile, GPU offload, controller-sidecar) parked as v1.3.8 candidates, pulled only if Tier 1+2 land fast. Patch cadence: focused + complete.",
+  "summary": "GATE GO (2026-06-26): full behavioral soak GREEN (9/9) + ABORT premortem GO; 3 real defects the gate caught were fixed (session-expiry updated_at keying, chat-provider port, vault-scan boot hang). Real-world local-first hardening: everything surfaced running roboticus for real on a Fedora/SELinux server (strixfeind triage). TIER 1 (install-blocking + correctness): the installer trio (SELinux exec context, systemd User/HOME, sane RestartSec) so the install produces a WORKING service; a provider circuit breaker that recovers on health (a stuck breaker = total outage on a cloud-disabled local-only box); F4 embedder<->correction binding (correctness floor); F10 live-swap model identity (models.primary + status/health + Comparison re-key); the schema-registry dual-format columns_json fix (false WRN every boot). TIER 2 (cost/control/hygiene): the guards cull + bounded guard-retries; model-exerciser backoff on an open breaker; agency-runs-local + autonomous-spend cost guard; per-provider disable/keep/re-enable (F12); log-honesty (walletless ERROR->INFO + keyless-fallback warning); Integrations compact rows; /status model line. Tier 3 (download no-cap+cancel, model removal/GC, hardware-profile, GPU offload, controller-sidecar) parked as v1.3.8 candidates, pulled only if Tier 1+2 land fast. Patch cadence: focused + complete.",
   "targetWindow": "Patch ceremony per docs/testing/release-procedure.md; fast-follow to v1.3.6 (operator: get 1.3.7 ready the second v1.3.6 is out).",
-  "lastUpdated": "2026-06-26T17:40:00Z",
-  "updateSource": "remediation-session-triage-addenda-3-4",
+  "lastUpdated": "2026-06-27T00:00:00Z",
+  "updateSource": "v1.3.7-release-ceremony (gate GO: full soak GREEN + ABORT GO)",
   "scope": {
     "required": [
       {
         "id": "installer-selinux-binary-context",
         "title": "Installer: relabel binary SELinux context (203/EXEC)",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "complete",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "tier1-correctness-and-install",
         "dependsOn": [],
         "summary": "restorecon/chcon -t bin_t on the placed binary + post-install exec verification. Hits EVERY SELinux-enforcing install (Fedora/RHEL/CentOS). See roadmap installer-selinux-binary-context.",
         "evidence": [
-          "roadmap: installer-selinux-binary-context"
+          "roadmap: installer-selinux-binary-context",
+          "v1.3.7: fix(installer): SELinux exec context + systemd User/HOME + sane RestartSec (I3/I4/I5)"
         ]
       },
       {
         "id": "installer-systemd-unit-user-home",
         "title": "Installer: systemd unit runs as the installing user with their HOME",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "complete",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "tier1-correctness-and-install",
         "dependsOn": [],
         "summary": "Generate User=/Group=/Environment=HOME=<installing user> so the service uses the same data dir the user set up (no root/empty-data split-brain). See roadmap installer-systemd-unit-user-home.",
         "evidence": [
-          "roadmap: installer-systemd-unit-user-home"
+          "roadmap: installer-systemd-unit-user-home",
+          "v1.3.7: fix(installer): systemd User/HOME (I4)"
         ]
       },
       {
         "id": "installer-systemd-restartsec-and-warm-restart",
         "title": "Installer: sane RestartSec (not 120s) + warm-restart note",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "complete",
         "priority": "medium",
         "owner": "maintainer",
         "workstreamId": "tier1-correctness-and-install",
         "dependsOn": [],
         "summary": "RestartSec=120 blanks the service 2min on every restart; generate 2-5s. Plus a warm-keep/fast-revalidate note (restart-to-ready dominated by ~15-20s model load). See roadmap installer-systemd-restartsec-and-warm-restart.",
         "evidence": [
-          "roadmap: installer-systemd-restartsec-and-warm-restart"
+          "roadmap: installer-systemd-restartsec-and-warm-restart",
+          "v1.3.7: fix(installer): sane RestartSec + warm-restart (I5)"
         ]
       },
       {
@@ -70,7 +73,7 @@
         "id": "local-inference-deadline-and-storm-driver",
         "title": "P0: local sidecar inference deadline too short + unidentified ~6s no-backoff failure storm",
         "kind": "bug-fix",
-        "status": "in-progress",
+        "status": "complete",
         "priority": "critical",
         "owner": "maintainer",
         "workstreamId": "tier1-correctness-and-install",
@@ -78,64 +81,70 @@
         "summary": "Prod Duncan recorded-state RCA (triage 2026-06-26): a background subsystem fires bundled-chat inference every ~6s for 32h+ (~600 failed/hr) with a context deadline far shorter than the slow local 14B's real latency (first-token >=7.7s, cold agent turn ~59s); the sidecar is HEALTHY throughout. With fallbacks:[] each timeout tripped the breaker -> total local outage + canned fallback. LANDED in v1.3.7: (a) breaker no longer trips on local load/deadline timeouts (breaker-recovers item) so the storm can't short-circuit user turns; (b) answer-fidelity — the canned message no longer misattributes a local timeout to network/credit/temporary; (c) Rule-14 caller-id instrumentation (core.WithLLMCaller + untagged-caller goroutine-stack capture) to PIN the still-unidentified driver. REMAINING: pin the driver via the instrumentation, give the local path an adequate deadline (>=60s / honor per_provider_timeout), add exponential backoff/cap on the retry driver, and surface a per-host local-sidecar timeout knob with an already-adequate default. The 235-task delegated backlog was DISPROVEN as the driver (drained, cadence unchanged).",
         "evidence": [
           "triage RCA 2026-06-26: client.go per-call deadline rides caller ctx; service_complete.go all-providers-failed storm",
-          "committed: breaker no-trip-on-local-timeout, answer-fidelity presenter, caller-id instrumentation"
+          "committed: breaker no-trip-on-local-timeout, answer-fidelity presenter, caller-id instrumentation",
+          "v1.3.7: fix(mechanic): workspace judge storm skip on local routing (P0) + feat(llm): caller-id inference-storm attribution (Rule 14)"
         ]
       },
       {
         "id": "embedder-provision-validate-race",
         "title": "F4: correction layer binds to the recovered semantic embedder (not stuck on n-gram)",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "complete",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "tier1-correctness-and-install",
         "dependsOn": [],
         "summary": "Foundational correctness floor ran on n-gram despite a healthy semantic embedder (binding/status mismatch). See roadmap embedder-provision-validate-race.",
         "evidence": [
-          "roadmap: embedder-provision-validate-race"
+          "roadmap: embedder-provision-validate-race",
+          "v1.3.7: fix(embedder): unresolved embedding_provider maps to the bundled embedder + engine (F4 complete)"
         ]
       },
       {
         "id": "live-swap-propagate-model-identity",
         "title": "F10: live model-swap propagates models.primary + status/health + re-keys Comparison",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "complete",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "tier1-correctness-and-install",
         "dependsOn": [],
         "summary": "Install/pin updates local_chat_host.gguf but not models.primary; status/health + measured-Comparison bind to the stale identity. See roadmap live-swap-propagate-model-identity.",
         "evidence": [
-          "roadmap: live-swap-propagate-model-identity"
+          "roadmap: live-swap-propagate-model-identity",
+          "v1.3.7: fix(config): live model-swap repoints models.primary to the new gguf (F10)"
         ]
       },
       {
         "id": "mechanic-heal-delivery-queue-schema",
         "title": "Schema registry: one canonical columns_json (dual-format []string vs []ColumnDef)",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "complete",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "tier1-correctness-and-install",
         "dependsOn": [],
         "summary": "Producer/consumer mismatch -> ~13 false deserialize WRN every boot + transient nil-schema window. Unify the writer. See roadmap mechanic-heal-delivery-queue-schema.",
         "evidence": [
-          "roadmap: mechanic-heal-delivery-queue-schema"
+          "roadmap: mechanic-heal-delivery-queue-schema",
+          "v1.3.7: fix(db): tolerate both columns_json formats; kill ~13 false deserialize WRN at boot"
         ]
       },
       {
         "id": "guard-cull-and-canned-substitution-systemic",
         "title": "Guards cull (empirical guards-off soak) + bound guard-retries on slow local",
         "kind": "bug-fix",
-        "status": "in-progress",
+        "status": "complete",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "tier2-hygiene-and-control",
         "dependsOn": [],
         "summary": "Operator standing directive: cull the reactive over-constrainers via the guards-off soak; F7 - guard rejections ~double a ~74s local turn. See roadmap guard-cull-and-canned-substitution-systemic + guard-retries-compound-local-latency.",
         "evidence": [
-          "roadmap: guard-cull-and-canned-substitution-systemic"
-        ]
+          "roadmap: guard-cull-and-canned-substitution-systemic",
+          "v1.3.7: refactor(guards): remove dead canned helpers + F25 deliver-content + feat(guards): de-fang capability-denial to observe-only"
+        ],
+        "notes": "The guard cull + F25 deliver-content shipped in v1.3.7. DEFERRED to v1.3.8 (Rule 16): the de-fang of the capability-denial guard ships observe-only/honesty-only and needs a NAMED termination soak gate + a delete-or-keep deadline before the bypass is made permanent or deleted. Deferred because proving a guard can be removed requires a soak window of recorded would-fire logs, not a code edit; tracked as a v1.3.8 follow-up in the ABORT report."
       },
       {
         "id": "model-exerciser-backoff-on-open-breaker",
@@ -155,14 +164,15 @@
         "id": "agency-runs-local-on-bundled-host",
         "title": "Agency runs local on the bundled host + autonomous-spend cost guard",
         "kind": "bug-fix",
-        "status": "in-progress",
+        "status": "complete",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "tier2-hygiene-and-control",
         "dependsOn": [],
         "summary": "Explicit bundled-local route for autonomous turns + a cost/circuit guard on autonomous paid spend. See roadmap agency-runs-local-on-bundled-host + agency-autonomous-spend-cost-guard.",
         "evidence": [
-          "roadmap: agency-runs-local-on-bundled-host"
+          "roadmap: agency-runs-local-on-bundled-host",
+          "v1.3.7: fix(agency): bind autonomous turns to bundled-local + zero cloud budget degrades to free local route"
         ]
       },
       {
@@ -417,7 +427,7 @@
         "id": "memory-hygiene-prune-and-writer-contention",
         "title": "Hygiene prune is a no-op for the growth class + holds the serialized writer ~84s (#22/#23)",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "complete",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "tier2-hygiene-and-control",
@@ -429,7 +439,8 @@
         "evidence": [
           "writer_contention.go Rule-14: max_hold=84835ms top_writer=hygiene",
           "prod: report pruned=0 every cycle; sessions=9920, inference_costs=94340",
-          "internal/db/hygiene_agency.go (dedup window DELETE, unindexed)"
+          "internal/db/hygiene_agency.go (dedup window DELETE, unindexed)",
+          "v1.3.7: fix(db): index agency_decisions(candidate_id,outcome) kills 57-84s writer contention + age-cap diagnostic/memory/traces"
         ]
       },
       {
