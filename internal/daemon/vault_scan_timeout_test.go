@@ -1,3 +1,9 @@
+//go:build !windows
+
+// This test makes os.OpenFile block via a POSIX FIFO (syscall.Mkfifo), which is
+// undefined on Windows — so the file is constrained off Windows. The vault-scan
+// boot-timeout logic it exercises is platform-agnostic and is covered on the
+// macOS + Ubuntu CI runners.
 package daemon
 
 import (
