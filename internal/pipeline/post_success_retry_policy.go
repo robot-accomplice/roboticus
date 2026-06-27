@@ -210,7 +210,6 @@ func guardExhaustionIsLiveWebEvidenceGap(result ApplyResult, ctx *GuardContext) 
 	}
 	reason := strings.ToLower(strings.TrimSpace(result.RetryReason))
 	return strings.Contains(reason, "action-specific tool evidence") ||
-		strings.Contains(reason, "falsely denied capability") ||
 		strings.Contains(reason, "web")
 }
 

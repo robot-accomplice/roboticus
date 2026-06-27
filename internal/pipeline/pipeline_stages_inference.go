@@ -71,7 +71,6 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 		guardRun, guardErr := retryWithGuardsDetailed(ctx, p.executor, session, activeGuards, liveRetryPolicy, func() *GuardContext {
 			return p.buildGuardContext(session)
 		}, guardRetryDecisionWithCostCeiling(dr), p.groundingJudgeForgiveFunc(ctx, dr),
-			p.widenEnvelopeForCapabilityRetryFunc(ctx, session, policy, dr),
 			func() bool { return p.widenEnvelopeForToolNotSelected(ctx, session, policy, dr) })
 		if guardErr != nil {
 			var initErr error
@@ -89,8 +88,7 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 		guardResult := guardRun.InitialGuardResult
 		p.applyAllToolEvidenceProjections(ctx, session, activeGuards, &guardRun, &result, &finalGuardResult, dr)
 		if guardRetried && finalGuardResult.RetryRequested &&
-			(guardExhaustionMustFailClosed(finalGuardResult.Violations) ||
-				retryReasonIsCapabilityOrAuthorityFalsehood(finalGuardResult)) {
+			guardExhaustionMustFailClosed(finalGuardResult.Violations) {
 			var exhErr error
 			var exhDone bool
 			result, guardExhaustedBlocked, exhErr, exhDone = p.handleGuardExhaustion(ctx, session, &guardRun, result, finalGuardResult, guardExhaustedBlocked, dr)
