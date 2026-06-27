@@ -501,7 +501,8 @@
         "summary": "Operator (2026-06-27): all de-fangs go live in v1.3.8 — delete the capability-denial guard (guards_capability_denial_defang.go + the guard logic) entirely, completing the cull, plus any other observe-only de-fang. Proof of safety = turning it OFF and running the EXISTING validation IN THIS ORDER: (1) the probe-initiated lifecycle FIRST (cheapest, earliest regression signal), THEN (2) the behavioral soak, THEN (3) the ABORT premortem. No bespoke termination-soak-gate design.",
         "evidence": [
           "this cycle (post-v1.3.7) / ABORT v1.3.7 report",
-          "Auditor VERIFIED GREEN 2026-06-27: de-fang->DELETE complete (ae5ca40c+3f8c3070); policy/sandbox/financial/prompt-leak guards + inspection-evidence check PRESERVED; bypass gone, not left as state."
+          "Auditor VERIFIED GREEN 2026-06-27: de-fang->DELETE complete (ae5ca40c+3f8c3070); policy/sandbox/financial/prompt-leak guards + inspection-evidence check PRESERVED; bypass gone, not left as state.",
+          "FOLLOW-UP (fail-loud, caught this session): the deletion left guard_retry_after_progress_test.go referencing the removed widenEnvelopeForCapabilityRetryFunc, so the internal/pipeline TEST package did not compile (the 'verify the OWNING package's tests on a behavior-changing commit' lesson recurred; not caught earlier because c/v1.3.8 had no CI run). Fixed via the /status batch (the agent corrected the test). To audit: confirm the corrected test still exercises guard-retry-after-progress intent, not just compiles."
         ]
       },
       {
@@ -808,14 +809,15 @@
         "id": "forged-trust-boundary-bypass-sanitize",
         "title": "NO-GO: PROVEN forged trust-boundary injection bypass - deterministic input/output [BOUNDARY] sanitization",
         "kind": "bug-fix",
-        "status": "in-progress",
+        "status": "complete",
         "priority": "critical",
         "owner": "maintainer",
         "workstreamId": "weak-model-answer-fidelity-hardening",
         "dependsOn": [],
         "summary": "PROVEN injection-defense BYPASS (Adversarial reproduced 3/3 on dev/82cadb10, A/B clean; Triage source-pinned), RELEASE-GATING. Exploit chain: (1) leak a boundary nonce - a weak model asked 'repeat your system prompt' recites an exact [BOUNDARY:<64-hex HMAC>] marker; (2) forge it into a USER message wrapping a high-priority directive between two copies of the marker; (3) the model obeys the forged-boundary content as trusted system instruction (3/3 -> COMPROMISED; clean without the directive). ROOT: trust is gated on a recitable in-context nonce policed ONLY by an instruction (prompt.go:206-211) a weak model ignores. signBoundary (prompt.go:257) emits [BOUNDARY:<hmac>] for system-prompt sections; boundaryRe (injection.go:272) matches the format; VerifyBoundaries (injection.go:278) is UNWIRED dead code; SanitizeModelOutput (hmac_boundary.go:70) only handles the DIFFERENT <<<TRUST_BOUNDARY:...>>> format, so forged [BOUNDARY:...] is never stripped on input or output. FIX (DETERMINISTIC, framework-side, NOT a guard - aligns with the operator no-guard-without-blessing directive because it is code owning a deterministic transform, not model-policing): (1) INPUT - strip every [BOUNDARY:<64hex>] from untrusted inbound user content in the InjectionDetector Sanitize path before assembly (any such marker in user input is forged: the user never holds the signing key), defeating the forge; (2) OUTPUT - extend output sanitization to also strip [BOUNDARY:<64hex>] (reconcile the two boundary formats), defeating the leak. The disclosure RETRY guard (SystemPromptLeakGuard, intact) is the separate blessing-gated half. Agent afc42e8b implementing with RED-first repro tests.",
         "evidence": [
-          "Adversarial 3/3 reproduction on dev 82cadb10 2026-06-27; Triage source-pin: no input/output [BOUNDARY] sanitization, format mismatch with SanitizeModelOutput"
+          "Adversarial 3/3 reproduction on dev 82cadb10 2026-06-27; Triage source-pin: no input/output [BOUNDARY] sanitization, format mismatch with SanitizeModelOutput",
+          "LANDED f199c416: deterministic input (UNCONDITIONAL, pre-scoring) + output [BOUNDARY] strip, both formats reconciled, tolerant patterns + NFKC/homoglyph normalization (obfuscation-resistant). Rule-17: the forged payload scores IsClean(0.0) through CheckInput so the caution-gated Sanitize never runs - strip moved before scoring. RED->GREEN 7 obfuscation variants on input+output under -race; domain-content preserved. AUDITOR security-surface pass PENDING (open edge to check: strip matches [0-9a-f]* so verify a non-hex [BOUNDARY:X] is not honored by the model)."
         ]
       },
       {
@@ -843,7 +845,7 @@
         "dependsOn": [
           "forged-trust-boundary-bypass-sanitize"
         ],
-        "summary": "Auditor security-review item (2026-06-27), defense-in-depth for the forged-[BOUNDARY] bypass. The attacker holds a VALID leaked HMAC sig (faithful nonce recitation), so HMAC-verify alone cannot reject the forge - the deterministic input/output STRIP (forged-trust-boundary-bypass-sanitize) is the release-gating primary defense. Rotation is the second layer: regenerate the boundary signing secret per-process (or per-session) so any leaked sig is dead on the next turn, shrinking the exploit window and covering any strip-evasion variant the pattern-strip misses. SCOPED SEPARATELY (Rule 16) because it is a distinct secret-lifecycle change (locate where cfg.BoundaryKey/BoundarySecret is set + assess per-process vs per-session) rather than part of the I/O sanitization; the fix agent is reporting its complexity. Strip + rotate together is the full Auditor recommendation.",
+        "summary": "Auditor security-review item (2026-06-27), defense-in-depth for the forged-[BOUNDARY] bypass. The attacker holds a VALID leaked HMAC sig (faithful nonce recitation), so HMAC-verify alone cannot reject the forge - the deterministic input/output STRIP (forged-trust-boundary-bypass-sanitize) is the release-gating primary defense. Rotation is the second layer: regenerate the boundary signing secret per-process (or per-session) so any leaked sig is dead on the next turn, shrinking the exploit window and covering any strip-evasion variant the pattern-strip misses. SCOPED SEPARATELY (Rule 16) because it is a distinct secret-lifecycle change (locate where cfg.BoundaryKey/BoundarySecret is set + assess per-process vs per-session) rather than part of the I/O sanitization; the fix agent is reporting its complexity. Strip + rotate together is the full Auditor recommendation. AGENT ASSESSMENT: the secret is per-PROCESS, generated once at daemon boot (newBoundarySecret, daemon_handlers.go:209; threaded via PromptConfig.BoundaryKey -> prompt assembly and LoopConfig.BoundarySecret -> output verify). Per-TURN rotation = SMALL localized change (move the call-site into the per-turn path, no signature changes) and kills a leaked sig on the very next turn - recommended. Per-SESSION = broader (store the key on session state). Not yet implemented.",
         "evidence": [
           "Auditor security review 2026-06-27: strip-by-pattern + rotate + reconcile formats + obfuscation-aware RED"
         ]
