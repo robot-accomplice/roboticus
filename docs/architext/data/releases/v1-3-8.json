@@ -495,17 +495,18 @@
         "id": "channel-health-shared-token-resolution",
         "title": "Route ALL channels through the shared resolveChannelToken (generalize #17)",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "complete",
         "priority": "medium",
         "owner": "maintainer",
         "workstreamId": "security-identity-and-spend",
         "dependsOn": [],
         "summary": "Auditor: generalize #17 (channel health checks the keystore key the daemon actually uses) beyond telegram/whatsapp — route EVERY channel health check through the one shared resolveChannelToken the daemon uses, so no channel can report a false missing_token_ref.",
         "evidence": [
-          "Auditor v1.3.7 gate forward-rec (/tmp/v1.3.7-remediation-cynical-review.md)"
+          "Auditor v1.3.7 gate forward-rec (/tmp/v1.3.7-remediation-cynical-review.md)",
+          "LANDED: discord + email migrated onto the shared keystore-name resolver (channelstate.Channels); SLACK does not exist in the codebase (item 'slack' was inaccurate). Bonus no-silent-failure fix: email was falsely reporting 'configured' with no password -> now missing_secret. Parity test pins the cross-channel invariant (load-bearing). Owning-package gate green."
         ],
         "tier": "T2",
-        "order": 30,
+        "order": 0,
         "validation": "recorded-state"
       },
       {
