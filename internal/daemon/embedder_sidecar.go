@@ -162,10 +162,16 @@ const (
 	// entries, queries, tool descriptions) are far shorter, so this never
 	// truncates while keeping the buffer small.
 	sidecarCtxSize = 2048
-	// sidecarUbatchSize is the physical batch — the dominant compute-buffer
-	// memory driver. A modest value keeps RSS small at negligible throughput
-	// cost for our short inputs.
-	sidecarUbatchSize = 512
+	// sidecarUbatchSize is the physical batch. It MUST cover the full context: an
+	// embedding is a single sequence pooled in ONE physical batch, so llama-server
+	// rejects (HTTP 500 "input too large to process; increase the physical batch
+	// size") any input whose token count exceeds --ubatch-size. The prior modest
+	// 512 sat below sidecarCtxSize, so every real input between 512 and 2048 tokens
+	// (memory entries, doc chunks, session summaries) 500'd and the daemon silently
+	// degraded that content to the n-gram floor (F4 root, 2026-06-27). Pinning ubatch
+	// = ctx costs only ~tens of MB more buffer (768-dim model) and makes any input
+	// within the context window embeddable.
+	sidecarUbatchSize = sidecarCtxSize
 )
 
 // llamaServerArgs builds the embedding-server invocation: load the GGUF, serve

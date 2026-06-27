@@ -192,6 +192,36 @@ func (ec *EmbeddingClient) Dimensions() int {
 	return ngramDim
 }
 
+// localEmbedMaxInputChars bounds a single input to the bundled local embedder's
+// context window (sidecar ctx ≈ 2048 tokens) at a conservative ~3.4 chars/token
+// with margin for the task prefix. An input beyond it would exceed the physical
+// batch (HTTP 500) and degrade that content to the n-gram floor; truncating here
+// keeps a real semantic embedding of the head instead. A chunk + mean-pool path
+// that preserves the FULL content of very long inputs is the lossless follow-on
+// (scoped as the F4 quality enhancement).
+const localEmbedMaxInputChars = 7000
+
+// capLocalEmbedInputs truncates oversize inputs (rune-safe) to the local
+// embedder's context budget so they embed instead of 500'ing into a silent
+// n-gram degrade. Truncation is logged (never silent). Short inputs are untouched.
+func capLocalEmbedInputs(inputs []string) []string {
+	out := make([]string, len(inputs))
+	truncated := 0
+	for i, s := range inputs {
+		if len([]rune(s)) > localEmbedMaxInputChars {
+			out[i] = string([]rune(s)[:localEmbedMaxInputChars])
+			truncated++
+			continue
+		}
+		out[i] = s
+	}
+	if truncated > 0 {
+		log.Warn().Int("truncated_inputs", truncated).Int("cap_chars", localEmbedMaxInputChars).
+			Msg("local embedder: truncated oversize input(s) to the context budget (would otherwise exceed the physical batch and degrade to n-gram); chunk+mean-pool is the lossless follow-on")
+	}
+	return out
+}
+
 // embedOpenAI calls the OpenAI-compatible /v1/embeddings endpoint using the
 // provider snapshot taken by Embed.
 func (ec *EmbeddingClient) embedOpenAI(ctx context.Context, p *Provider, texts []string, task EmbedTask) ([][]float32, error) {
@@ -202,6 +232,15 @@ func (ec *EmbeddingClient) embedOpenAI(ctx context.Context, p *Provider, texts [
 	input := texts
 	if isNomicEmbedModel(p.EmbeddingModel) {
 		input = applyTaskPrefix(task, texts)
+	}
+	// The bundled LOCAL embedder pools each input in one physical batch sized to its
+	// context window (the sidecar's ubatch = ctx); an input past that is rejected
+	// (HTTP 500) and would silently degrade THAT content to the n-gram floor (F4).
+	// Cap local inputs to the context budget so they embed (truncated + logged)
+	// instead of failing — far better recall than n-gram on the whole entry. Cloud
+	// embedders (8k+ token windows) manage their own length, so they are not capped.
+	if p.IsLocal {
+		input = capLocalEmbedInputs(input)
 	}
 	body := map[string]any{
 		"input": input,
