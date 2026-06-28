@@ -215,6 +215,26 @@ func SidecarBinaryPath(cfg *core.Config) string {
 	return filepath.Join(core.InstanceDir(cfg), "embedder", "bin", name)
 }
 
+// ChatSidecarGPUBinaryPath is where the bundled cross-vendor Vulkan llama-server (the GPU
+// chat-host binary) lives, instance-local alongside the CPU binary. It returns "" when the GPU
+// binary was not bundled for this platform (macOS -- Metal is built into the CPU binary -- and any
+// build without a Vulkan asset). The chat sidecar tries this binary first and falls back to the
+// CPU binary on any start/serve failure (the functional probe lives in the supervisor): a present
+// GPU device is necessary but NOT sufficient -- the libvulkan loader can be missing or broken
+// independent of the device, which a file-exists check would miss and would crash-loop a headless
+// box into something worse than the working CPU baseline.
+func ChatSidecarGPUBinaryPath(cfg *core.Config) string {
+	name := "llama-server"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	p := filepath.Join(core.InstanceDir(cfg), "embedder", "bin-gpu", name)
+	if _, err := os.Stat(p); err != nil {
+		return ""
+	}
+	return p
+}
+
 // EnsureSidecarBinaryExecutable verifies the bundled sidecar binary exists and is
 // executable, self-healing a missing exec bit (chmod 0755). A bundled llama-server
 // shipped without the exec bit (an install/upgrade defect) makes the supervisor's

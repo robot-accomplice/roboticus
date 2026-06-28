@@ -70,7 +70,7 @@ func (d *Daemon) launchChatSidecar(parentCtx context.Context, binPath string, sp
 	go func() {
 		defer d.wg.Done()
 		defer close(done)
-		d.runChatSidecar(sidecarCtx, binPath, spec, tuning)
+		d.runChatWithGPUFallback(sidecarCtx, binPath, spec, tuning)
 	}()
 }
 
@@ -125,12 +125,77 @@ func (d *Daemon) RestartChatSidecar(ctx context.Context) error {
 	return nil
 }
 
+// chatGPUProbeWindow bounds how long the GPU (Vulkan) chat binary may take to load AND serve
+// before the launcher gives up and falls back to the CPU binary. Generous enough for a cold 7-14B
+// load on a GPU; a binary that can't start at all (no libvulkan loader) fails much faster via the
+// supervisor's start-error path, so this window is only the backstop for "started but never serves".
+const chatGPUProbeWindow = 90 * time.Second
+
+// runChatWithGPUFallback tries the bundled GPU (Vulkan) chat binary first and FUNCTIONALLY probes it
+// (the supervisor's /health + one-shot generation validation IS the probe): if it serves within
+// chatGPUProbeWindow the GPU binary stays; on a start error (no libvulkan loader / broken driver) or
+// a probe timeout it falls back to the CPU binary GRACEFULLY -- so a no-Vulkan / headless box never
+// crash-loops, it just lands on the working CPU baseline. macOS has no GPU binary (Metal is in the
+// CPU binary) so it goes straight to runChatSidecar. The fallback is INFORMED (logged + surfaced via
+// the chat-sidecar state), never a silent degrade.
+func (d *Daemon) runChatWithGPUFallback(ctx context.Context, cpuBin string, spec llm.GGUFSpec, tuning chatSidecarTuning) {
+	if gpuBin := llm.ChatSidecarGPUBinaryPath(d.cfg); gpuBin != "" {
+		healed, exErr := llm.EnsureSidecarBinaryExecutable(gpuBin)
+		if exErr != nil {
+			log.Warn().Str("gpu_bin", gpuBin).Err(exErr).Msg("bundled chat host GPU (Vulkan) binary not usable; using the CPU binary")
+		} else {
+			if healed {
+				log.Warn().Str("gpu_bin", gpuBin).Msg("chat GPU llama-server was not executable; restored 0755")
+			}
+			gpuCtx, cancelGPU := context.WithCancel(ctx)
+			served := make(chan struct{}, 1)
+			startErr := make(chan struct{}, 1)
+			gpuDone := make(chan struct{})
+			go func() {
+				defer close(gpuDone)
+				d.runChatSidecar(gpuCtx, gpuBin, spec, tuning,
+					func() {
+						select {
+						case served <- struct{}{}:
+						default:
+						}
+					},
+					func() {
+						select {
+						case startErr <- struct{}{}:
+						default:
+						}
+					})
+			}()
+			select {
+			case <-served:
+				log.Info().Str("backend", "vulkan-gpu").Msg("bundled chat host serving on the GPU (Vulkan) binary")
+				<-gpuDone   // GPU served; keep it until ctx is cancelled (restart/shutdown)
+				cancelGPU() // releases the context; a no-op here since ctx is already done
+				return
+			case <-startErr:
+				log.Warn().Str("gpu_bin", gpuBin).Msg("bundled chat host GPU (Vulkan) binary failed to start (no libvulkan loader / broken driver); falling back to the CPU binary")
+			case <-time.After(chatGPUProbeWindow):
+				log.Warn().Str("gpu_bin", gpuBin).Dur("window", chatGPUProbeWindow).Msg("bundled chat host GPU (Vulkan) binary did not serve in time; falling back to the CPU binary")
+			case <-ctx.Done():
+				cancelGPU()
+				<-gpuDone
+				return
+			}
+			cancelGPU()
+			<-gpuDone
+		}
+	}
+	// CPU binary (and macOS Metal, which is in the CPU binary) -- the always-works fallback.
+	d.runChatSidecar(ctx, cpuBin, spec, tuning, nil, nil)
+}
+
 // runChatSidecar provisions the pinned chat GGUF, then supervises llama-server
 // serving the OpenAI-compatible chat-completions API on a loopback port. On
 // first healthy it runs a one-shot generation probe; the route is already
 // registered, so a failed probe just logs (the breaker handles the unhealthy
 // window). Blocks until ctx is cancelled.
-func (d *Daemon) runChatSidecar(ctx context.Context, binPath string, spec llm.GGUFSpec, tuning chatSidecarTuning) {
+func (d *Daemon) runChatSidecar(ctx context.Context, binPath string, spec llm.GGUFSpec, tuning chatSidecarTuning, onServed, onStartErr func()) {
 	ggufPath := llm.BundledGGUFPath(d.cfg, spec)
 	if err := llm.ProvisionGGUF(ctx, spec, ggufPath, provisionHTTPClient(), func(msg string) {
 		log.Info().Str("chat_host", "provision").Msg(msg)
@@ -178,6 +243,9 @@ func (d *Daemon) runChatSidecar(ctx context.Context, binPath string, spec llm.GG
 					log.Info().Str("provider", llm.SidecarChatProviderName).Msg("bundled chat host healthy; cleared a stale-open circuit breaker on the local route")
 				}
 				log.Info().Int("port", port).Msg("bundled chat host validated; local chat route live")
+				if onServed != nil {
+					onServed()
+				}
 			},
 			OnUnavailable: func() {
 				log.Warn().Msg("bundled chat host unavailable; local chat route is down until it recovers")
@@ -188,6 +256,9 @@ func (d *Daemon) runChatSidecar(ctx context.Context, binPath string, spec llm.GG
 				// instead of opaque — e.g. unsupported arch, bad GGUF, OOM.
 				log.Error().Str("model", spec.File).Str("llama_server", diagnostic).
 					Msg("bundled chat host failed to start; the model did not become healthy")
+				if onStartErr != nil {
+					onStartErr()
+				}
 			},
 		},
 	)
