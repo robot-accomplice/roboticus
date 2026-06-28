@@ -22,7 +22,7 @@ import (
 // the ceiling at operator — so a stored role can never be silently promoted past
 // what the pipeline gates on. With no bindings yet (the `roboticus user` CLI is the
 // remaining Phase-2 piece) this is a no-op, so wiring it now is behavior-preserving.
-func rbacPreResolvedAuthority(ctx context.Context, store db.Querier, channel, senderID string) *core.AuthorityLevel {
+func rbacPreResolvedAuthority(ctx context.Context, store *db.Store, channel, senderID string) *core.AuthorityLevel {
 	if store == nil {
 		return nil
 	}
