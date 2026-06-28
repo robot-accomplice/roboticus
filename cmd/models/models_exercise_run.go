@@ -68,10 +68,12 @@ func startExerciseRun(ctx context.Context, store *db.Store, cfg core.Config, mod
 	return runID, nil
 }
 
-func appendExerciseRunResult(ctx context.Context, store *db.Store, runID string, o llm.PromptOutcome) error {
-	if store == nil {
-		return fmt.Errorf("exercise store is required")
-	}
+// buildExerciseResultRow maps a prompt outcome to its persistable row. Split from the
+// writer so the exercise loop can BUFFER rows and flush them in batches
+// (db.InsertExerciseResults) -- one writer-lock acquisition per chunk instead of per
+// row, which keeps a long exercise from starving a concurrent daemon on the shared
+// state.db (the observed wedge).
+func buildExerciseResultRow(runID string, o llm.PromptOutcome) db.ExerciseResultRow {
 	errMsg := ""
 	if o.Err != nil {
 		errMsg = o.Err.Error()
@@ -82,7 +84,7 @@ func appendExerciseRunResult(ctx context.Context, store *db.Store, runID string,
 			artifactEvidence = string(raw)
 		}
 	}
-	return db.InsertExerciseResult(ctx, store, db.ExerciseResultRow{
+	return db.ExerciseResultRow{
 		ID:               db.NewID(),
 		RunID:            runID,
 		TurnID:           o.TurnID,
@@ -102,7 +104,14 @@ func appendExerciseRunResult(ctx context.Context, store *db.Store, runID string,
 		ResourceEnd:      o.ResourceEnd,
 		ModelStateStart:  o.ModelStateStart,
 		ModelStateEnd:    o.ModelStateEnd,
-	})
+	}
+}
+
+func appendExerciseRunResult(ctx context.Context, store *db.Store, runID string, o llm.PromptOutcome) error {
+	if store == nil {
+		return fmt.Errorf("exercise store is required")
+	}
+	return db.InsertExerciseResult(ctx, store, buildExerciseResultRow(runID, o))
 }
 
 func completeExerciseRun(ctx context.Context, store *db.Store, cfg core.Config, runID, status, notes string, models []string) error {

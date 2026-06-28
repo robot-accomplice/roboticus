@@ -163,28 +163,6 @@ func ListBaselineRuns(ctx context.Context, store *Store, limit int) []BaselineRu
 	return out
 }
 
-// InsertExerciseResult persists a single exercise prompt result.
-func InsertExerciseResult(ctx context.Context, store *Store, row ExerciseResultRow) error {
-	passed := 0
-	if row.Passed {
-		passed = 1
-	}
-	resourceStartJSON := hostresources.Marshal(row.ResourceStart)
-	resourceEndJSON := hostresources.Marshal(row.ResourceEnd)
-	modelStateStartJSON := modelstate.Marshal(row.ModelStateStart)
-	modelStateEndJSON := modelstate.Marshal(row.ModelStateEnd)
-	_, err := store.ExecContext(ctx,
-		`INSERT INTO exercise_results (id, run_id, turn_id, model, intent_class, complexity, prompt, content, quality, latency_ms, phase_timings_json, artifact_evidence_json, passed, result_class, error_msg, resource_start_json, resource_end_json, model_state_start_json, model_state_end_json)
-		 VALUES (?, ?, NULLIF(?, ''), ?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''), NULLIF(?, ''), ?, NULLIF(?, ''), ?, NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''), NULLIF(?, ''))`,
-		row.ID, row.RunID, row.TurnID, row.Model, row.IntentClass, row.Complexity,
-		row.Prompt, row.Content, row.Quality, row.LatencyMs, row.PhaseTimings, row.ArtifactEvidence, passed, row.ResultClass, row.ErrorMsg, resourceStartJSON, resourceEndJSON, modelStateStartJSON, modelStateEndJSON,
-	)
-	if err != nil {
-		log.Warn().Err(err).Str("model", row.Model).Msg("exercise: failed to persist result")
-	}
-	return err
-}
-
 // ModelsWithExerciseResults returns model names that have at least one exercise result.
 func ModelsWithExerciseResults(ctx context.Context, store *Store) []string {
 	rows, err := store.QueryContext(ctx,
