@@ -9,25 +9,32 @@ import (
 	"roboticus/internal/core"
 )
 
-// classifyGPU must be HONEST per platform: macOS is always Metal (built into the CPU
-// binary), off-Mac is Vulkan ONLY when a binary was actually bundled, else CPU -- it
-// must never claim a usable GPU from a path alone (that's the runtime probe's job).
-// This is the contract that keeps the assessment from over-promising GPU offload.
+// classifyGPU is a PLATFORM-CAPABILITY map, kept honest: macOS is always Metal; a
+// Vulkan platform (Linux/Windows) reports Vulkan whether or not the binary has
+// provisioned yet (bundled tracks the binary's presence, NOT the backend), so a
+// Vulkan box is never mis-reported as CPU just because install hasn't fetched the
+// binary; and `bundled` never inflates into a usable-GPU claim (that's the runtime
+// probe's job). This is the contract install + mechanic display copy relies on.
 func TestClassifyGPU(t *testing.T) {
-	if runtime.GOOS == "darwin" {
+	switch runtime.GOOS {
+	case "darwin":
 		if gpu, bundled := classifyGPU("/x/bin-gpu/llama-server"); gpu != GPUBackendMetal || bundled {
-			t.Fatalf("darwin must be Metal (not a separate bundled binary), got %s bundled=%v", gpu, bundled)
+			t.Fatalf("darwin must be Metal (no separate bundled binary), got %s bundled=%v", gpu, bundled)
 		}
 		if gpu, _ := classifyGPU(""); gpu != GPUBackendMetal {
-			t.Fatalf("darwin must be Metal even with no bundled path, got %s", gpu)
+			t.Fatalf("darwin must be Metal even with no path, got %s", gpu)
 		}
-		return
-	}
-	if gpu, bundled := classifyGPU("/x/bin-gpu/llama-server"); gpu != GPUBackendVulkan || !bundled {
-		t.Fatalf("off-Mac with a bundled binary must be Vulkan (bundled), got %s bundled=%v", gpu, bundled)
-	}
-	if gpu, bundled := classifyGPU(""); gpu != GPUBackendCPU || bundled {
-		t.Fatalf("off-Mac with no bundled binary must be CPU (not bundled), got %s bundled=%v", gpu, bundled)
+	case "linux", "windows":
+		if gpu, bundled := classifyGPU("/x/bin-gpu/llama-server"); gpu != GPUBackendVulkan || !bundled {
+			t.Fatalf("%s with the binary present must be Vulkan+bundled, got %s bundled=%v", runtime.GOOS, gpu, bundled)
+		}
+		if gpu, bundled := classifyGPU(""); gpu != GPUBackendVulkan || bundled {
+			t.Fatalf("%s with the binary not provisioned yet must still be Vulkan-capable (not bundled), got %s bundled=%v", runtime.GOOS, gpu, bundled)
+		}
+	default:
+		if gpu, _ := classifyGPU(""); gpu != GPUBackendCPU {
+			t.Fatalf("%s has no GPU backend, must be CPU, got %s", runtime.GOOS, gpu)
+		}
 	}
 }
 
@@ -53,11 +60,19 @@ func TestDetectInvariants(t *testing.T) {
 	default:
 		t.Errorf("GPU backend %q is not a known value", a.GPU)
 	}
-	// A test instance bundles no GPU binary, so off-Mac must classify CPU and macOS Metal.
-	if runtime.GOOS == "darwin" && a.GPU != GPUBackendMetal {
-		t.Errorf("darwin assessment must be Metal, got %s", a.GPU)
-	}
-	if runtime.GOOS != "darwin" && a.GPU != GPUBackendCPU {
-		t.Errorf("off-Mac test instance (no bundled GPU binary) must be CPU, got %s", a.GPU)
+	// Backend follows the platform; a test instance bundles no GPU binary, so the
+	// Vulkan-capable platforms still report Vulkan (capability) but not bundled.
+	switch runtime.GOOS {
+	case "darwin":
+		if a.GPU != GPUBackendMetal {
+			t.Errorf("darwin assessment must be Metal, got %s", a.GPU)
+		}
+	case "linux", "windows":
+		if a.GPU != GPUBackendVulkan {
+			t.Errorf("%s assessment must be Vulkan-capable, got %s", runtime.GOOS, a.GPU)
+		}
+		if a.GPUBinaryBundled {
+			t.Error("a test instance must not have a bundled GPU binary")
+		}
 	}
 }

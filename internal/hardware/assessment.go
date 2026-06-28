@@ -16,12 +16,14 @@ const (
 	// GPUBackendMetal: macOS, where Metal is built into the bundled CPU binary (no
 	// separate GPU binary) and is always available.
 	GPUBackendMetal GPUBackend = "metal"
-	// GPUBackendVulkan: off-Mac, where a cross-vendor Vulkan binary is bundled. The
-	// binary being present does NOT guarantee a usable device (the libvulkan loader
-	// can be missing/broken independent of the GPU); a usable device is CONFIRMED at
-	// runtime by the chat sidecar's functional probe, with a graceful CPU fallback.
+	// GPUBackendVulkan: Linux/Windows, whose cross-vendor backend is Vulkan. This is a
+	// platform CAPABILITY, not a confirmed device: a usable GPU is only CONFIRMED at
+	// runtime by the chat sidecar's functional probe (the bundled binary tries Vulkan
+	// and falls back to CPU), so the assessment surfaces it as "if a compatible GPU is
+	// present", never as a promise. GPUBinaryBundled separately reports whether that
+	// binary is present yet (it provisions with the embedder runtime).
 	GPUBackendVulkan GPUBackend = "vulkan"
-	// GPUBackendCPU: no GPU binary bundled for this platform/build -> CPU inference.
+	// GPUBackendCPU: a platform with no GPU offload backend -> CPU inference.
 	GPUBackendCPU GPUBackend = "cpu"
 )
 
@@ -62,17 +64,23 @@ func Detect(ctx context.Context, cfg *core.Config) Assessment {
 	}
 }
 
-// classifyGPU maps the bundled GPU-binary path + platform to the offload backend.
-// macOS always reports Metal (built into the CPU binary, so there is no separate
-// GPU binary to bundle); off-Mac a non-empty path means a cross-vendor Vulkan binary
-// was bundled; otherwise the machine is CPU-only. It never claims a usable GPU off-Mac
-// from a file-exists check alone -- usability is the runtime probe's job.
+// classifyGPU maps the PLATFORM (and whether the GPU binary is bundled yet) to the
+// chat-host offload backend. macOS is Metal (built into the CPU binary, always
+// available -- there is no separate GPU binary to bundle). Linux/Windows is Vulkan,
+// the platform's cross-vendor backend; whether a USABLE device exists is confirmed at
+// runtime by the functional probe, so this is a capability, not a promise. The second
+// return reports whether the GPU binary is present yet (it provisions with the
+// embedder runtime, so it can be absent at install time on a Vulkan-capable platform).
+// Other platforms are CPU-only. It is platform-based, not file-based, so a Vulkan box
+// whose binary has not provisioned yet is not mis-reported as CPU.
 func classifyGPU(gpuBinaryPath string) (GPUBackend, bool) {
-	if runtime.GOOS == "darwin" {
+	bundled := gpuBinaryPath != ""
+	switch runtime.GOOS {
+	case "darwin":
 		return GPUBackendMetal, false
+	case "linux", "windows":
+		return GPUBackendVulkan, bundled
+	default:
+		return GPUBackendCPU, false
 	}
-	if gpuBinaryPath != "" {
-		return GPUBackendVulkan, true
-	}
-	return GPUBackendCPU, false
 }
