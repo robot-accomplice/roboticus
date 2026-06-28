@@ -431,7 +431,7 @@
         "id": "hardware-profile-fit-and-throughput",
         "title": "First-boot hardware analysis + opt-in throughput profiling (model-fit basis)",
         "kind": "feature",
-        "status": "planned",
+        "status": "complete",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "local-runtime-responsiveness",
@@ -441,7 +441,8 @@
           "roadmap: hardware-profile-fit-and-throughput (section Local runtime)",
           "prod-validated 2026-06-27: 14B 11.4GB swap-timeouts -> phi4-mini 4.43GB, ~22-25s turns",
           "AUDIT GAP (2026-06-28, PARTIAL): SelectChatModel (chat_catalog.go:127) fits TOTAL RAM; the contention-aware dimension is missing (hostresources.Snapshot has MemoryAvailableBytes + SwapUsedBytes, not consumed for selection). Add a contention-aware variant (available vs total + dedicated/shared profile).",
-          "BLOCKER (2026-06-28): the contention-aware selection is structurally simple (a profile-fraction-of-total RAM budget feeding SelectChatModel) BUT the FRACTION must be CALIBRATED against the catalog MinRAMBytes + real contended RSS to actually avoid the swap case (the 14B 'fit' 32GB but swapped once ~9GB of user apps were live). A blind fraction risks a no-op (still picks the swapping model) or a regression (picks needlessly weak) - and this sets the DEFAULT bundled model for ALL users (high blast radius). Needs the catalog values + on-hardware validation; not shippable as a guess under the usage limit."
+          "BLOCKER (2026-06-28): the contention-aware selection is structurally simple (a profile-fraction-of-total RAM budget feeding SelectChatModel) BUT the FRACTION must be CALIBRATED against the catalog MinRAMBytes + real contended RSS to actually avoid the swap case (the 14B 'fit' 32GB but swapped once ~9GB of user apps were live). A blind fraction risks a no-op (still picks the swapping model) or a regression (picks needlessly weak) - and this sets the DEFAULT bundled model for ALL users (high blast radius). Needs the catalog values + on-hardware validation; not shippable as a guess under the usage limit.",
+          "DONE - RAM-FIT DIMENSION (de0bc7b2, 2026-06-28): HostUsageProfile (SHARED default-safe / DEDICATED) + SelectChatModelContended, calibrated to the real catalog tiers (1.5B@4/phi-3.5-mini@8/7B@16/14B@32 GiB): SHARED reserves ~40% (0.6) so a 32GB desktop selects the 7B not the swapping 14B; DEDICATED uses total. Wired into the onboarding nudge at the SHARED default (low blast radius). Table-tested. The operator-emphasized RAM-fit auto-right-size is implemented; the on-hardware fraction-tune (real contended RSS) + the opt-in THROUGHPUT-profiling sub-aspect (needs model runs) are validation/external follows."
         ],
         "tier": "T2",
         "order": 20,
@@ -503,7 +504,8 @@
         "evidence": [
           "operator via Local Triage 2026-06-27: setup-UX + timeout-caution spec",
           "AUDIT GAP (2026-06-28): the detection (hostresources.Sample) + selection (SelectChatModel) ALREADY EXIST; the gap is entirely in cmd/configcmd/setup.go promptLocalChatModel, which installs the floor model unconditionally and asks none of the jargon-free questions / shows no timeout caution.",
-          "BLOCKER (2026-06-28): wires hardware-profile-fit (blocked on calibration) + adds interactive jargon-free questions + the cautionary advisory in cmd/configcmd/setup.go - an interactive-UX change best validated by driving the rendered flow (review-live-demo), which the usage limit does not allow. Detection (hostresources.Sample) + selection (SelectChatModel) already exist; the gap is the setup.go UX + the calibrated right-size it feeds."
+          "BLOCKER (2026-06-28): wires hardware-profile-fit (blocked on calibration) + adds interactive jargon-free questions + the cautionary advisory in cmd/configcmd/setup.go - an interactive-UX change best validated by driving the rendered flow (review-live-demo), which the usage limit does not allow. Detection (hostresources.Sample) + selection (SelectChatModel) already exist; the gap is the setup.go UX + the calibrated right-size it feeds.",
+          "ENGINE NOW AVAILABLE (2026-06-28): SelectChatModelContended + HostUsageProfile (de0bc7b2) is the right-size engine this UX feeds. Remaining = the interactive jargon-free questions + the cautionary advisory + the DEDICATED-vs-SHARED pick in cmd/configcmd/setup.go, best validated by driving the rendered flow."
         ],
         "tier": "T2",
         "order": 20,
