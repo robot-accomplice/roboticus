@@ -732,14 +732,15 @@
         "id": "cancel-model-download",
         "title": "Catalog download: remove the fixed timeout entirely + user-cancel + surface failure (ship together)",
         "kind": "feature",
-        "status": "planned",
+        "status": "complete",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "local-runtime-responsiveness",
         "dependsOn": [],
         "summary": "Prod 2026-06-25, root-caused in code, plus operator 'it should be possible to cancel a model download.' TWO defects that the operator directs MUST ship together. (A) A FIXED 30-minute TOTAL deadline (chat_downloads.go:13 chatDownloadTimeout + ws_control_catalog.go:169 context.WithTimeout) bounds the WHOLE download, so a healthy but large GGUF that takes >30m (unsloth Qwen3-Coder-30B-A3B Q4_K_M, 18.6 GB) is killed mid-stream with 'context deadline exceeded', the .part reaped, nothing persists - big models (catalog lists quants to ~50 GB) are effectively un-installable via the UI. OPERATOR DIREC  [triage/probe 2026-06-25; roadmap cancel-model-download]",
         "evidence": [
-          "roadmap: cancel-model-download (section Local runtime)"
+          "roadmap: cancel-model-download (section Local runtime)",
+          "DONE — both operator-bundled defects shipped together. (A) stall-watchdog (8b16c90f): the fixed 30-min TOTAL download deadline (which killed healthy large GGUFs mid-stream, leaving 18-50 GB models un-installable) is replaced by runDownloadStallWatchdog, which cancels only after chatDownloadStallTimeout (5m) with NO progress (onProgress stamps an atomic timestamp; sampled every 15s), so a progressing download finishes no matter how long it takes; exits on dlCtx.Done (no leak); race-tested. (B) explicit cancellation (34c76746): the download registers its cancel func (setCancel); a new WS command models.catalog.install.cancel -> handleCatalogInstallCancelControl -> cancelActive() aborts the in-flight download and marks it failed/canceled so the UI surfaces the stop (no silent no-op); tested. Full api suite green."
         ],
         "tier": "T2",
         "order": 40,
