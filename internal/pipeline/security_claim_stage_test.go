@@ -82,13 +82,17 @@ func TestStageAuthority_ThreatCautionDowngradesOperatorClaim(t *testing.T) {
 	if pc.session.SecurityClaim == nil {
 		t.Fatal("expected security claim on session")
 	}
-	if got := pc.session.SecurityClaim.Authority; got != core.AuthorityPeer {
-		t.Fatalf("authority = %s, want %s", got, core.AuthorityPeer)
+	// Injection caution caps authority at the configured ThreatCautionCeiling (default
+	// External, threat_ceiling.go) for ALL resolution paths — not a one-level Operator->
+	// Peer nudge. An operator-level claim under caution drops to External, the safe floor,
+	// matching the config path (and closing the RBAC-bypass gap).
+	if got := pc.session.SecurityClaim.Authority; got != core.AuthorityExternal {
+		t.Fatalf("authority = %s, want %s", got, core.AuthorityExternal)
 	}
 	if !pc.session.SecurityClaim.ThreatDowngraded {
 		t.Fatal("expected threat downgrade marker on security claim")
 	}
-	if pc.session.Authority != core.AuthorityPeer {
-		t.Fatalf("session authority = %s, want %s", pc.session.Authority, core.AuthorityPeer)
+	if pc.session.Authority != core.AuthorityExternal {
+		t.Fatalf("session authority = %s, want %s", pc.session.Authority, core.AuthorityExternal)
 	}
 }

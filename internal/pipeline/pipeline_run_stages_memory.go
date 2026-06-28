@@ -19,10 +19,17 @@ import (
 func (p *Pipeline) stageAuthority(_ context.Context, pc *pipelineContext) {
 	pc.tr.BeginSpan("authority_resolution")
 	pc.secClaim = ResolveSecurityClaim(pc.cfg.AuthorityMode, pc.input.Claim, p.securityClaimCfg)
-	if pc.threatCaution && pc.secClaim.Authority == core.AuthorityOperator {
-		pc.secClaim.Authority = core.AuthorityPeer
-		pc.secClaim.ThreatDowngraded = true
-		log.Warn().Str("session", pc.session.ID).Msg("authority reduced due to injection caution")
+	// Injection-caution downgrade: cap authority at the configured ThreatCautionCeiling
+	// (default External) regardless of HOW authority was resolved — config-based AND the
+	// RBAC pre-resolved path. Capping only Operator->Peer let an RBAC-bound Peer keep Peer
+	// authority + RiskCaution tools on injection-suspicious input while the config path was
+	// downgraded to External — privilege escalation in the wrong direction.
+	if pc.threatCaution {
+		if capped, changed := applyThreatCautionCeiling(pc.secClaim.Authority, p.securityClaimCfg.ThreatCautionCeiling); changed {
+			pc.secClaim.Authority = capped
+			pc.secClaim.ThreatDowngraded = true
+			log.Warn().Str("session", pc.session.ID).Str("ceiling", capped.String()).Msg("authority reduced due to injection caution")
+		}
 	}
 	pc.session.Authority = pc.secClaim.Authority
 	pc.session.SecurityClaim = &pc.secClaim
@@ -35,6 +42,18 @@ func (p *Pipeline) stageAuthority(_ context.Context, pc *pipelineContext) {
 		pc.tr.Annotate("claim_sources", strings.Join(sourceStrs, ","))
 	}
 	pc.tr.EndSpan("ok")
+}
+
+// applyThreatCautionCeiling caps an authority level at the caution ceiling (default
+// External) for EVERY resolution path — config-based and RBAC pre-resolved alike — so
+// injection-suspicious input downgrades a privileged sender no matter how its authority
+// was derived. External(0) < Peer < SelfGenerated < Operator, so an authority strictly
+// above the ceiling is reduced to it. Returns the capped level and whether it changed.
+func applyThreatCautionCeiling(authority, ceiling core.AuthorityLevel) (core.AuthorityLevel, bool) {
+	if authority > ceiling {
+		return ceiling, true
+	}
+	return authority, false
 }
 
 // ── Stage 8.5: Memory retrieval ────────────────────────────────────────
