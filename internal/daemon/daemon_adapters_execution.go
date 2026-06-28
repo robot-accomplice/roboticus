@@ -86,11 +86,36 @@ func clampContextWindow(staticWindow, bundledCtxSize int, primaryIsBundled bool)
 	return 0
 }
 
+// sessionBoundaryKey returns the session's per-session HMAC trust-boundary signing secret,
+// generating it on the session's first turn and reusing it for every later turn. Per-SESSION
+// rotation is the defense-in-depth second layer behind the deterministic forged-boundary I/O
+// strip: a leaked [BOUNDARY] sig dies at the session boundary instead of surviving the whole
+// process lifetime. Per-session (not per-turn) keeps the signed system-prompt prefix
+// byte-stable within the session, preserving its KV-cache (no per-turn prompt recompute).
+// The same key signs the prompt (promptCfg.BoundaryKey) and verifies that turn's output
+// (loopCfg.BoundarySecret), as the boundary protocol requires.
+func sessionBoundaryKey(sess *session.Session) ([]byte, error) {
+	if key := sess.BoundaryKey(); len(key) > 0 {
+		return key, nil
+	}
+	key, err := newBoundarySecret()
+	if err != nil {
+		return nil, fmt.Errorf("generate session trust-boundary key: %w", err)
+	}
+	sess.SetBoundaryKey(key)
+	return key, nil
+}
+
 func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (string, int, error) {
 	promptCfg := a.promptConfig
 	if a.skillNames != nil {
 		promptCfg.Skills = a.skillNames()
 	}
+	key, err := sessionBoundaryKey(sess)
+	if err != nil {
+		return "", 0, err
+	}
+	promptCfg.BoundaryKey = key
 	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg, a.useDigest)
 	ctxBuilder.SetModelContextWindow(effectiveContextWindow(a.llmSvc.Primary(), a.bundledChatCtxSize))
 
@@ -416,6 +441,11 @@ func (a *streamAdapter) PrepareStream(ctx context.Context, sess *session.Session
 	if a.skillNames != nil {
 		promptCfg.Skills = a.skillNames()
 	}
+	key, err := sessionBoundaryKey(sess)
+	if err != nil {
+		return nil, err
+	}
+	promptCfg.BoundaryKey = key
 	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg, a.useDigest)
 	ctxBuilder.SetModelContextWindow(effectiveContextWindow(a.llmSvc.Primary(), a.bundledChatCtxSize))
 	req := ctxBuilder.BuildRequest(sess)
