@@ -167,7 +167,11 @@ func PresentUserVisibleFailure(input FailurePresentationInput) string {
 		// say so instead of a generic failure.
 		message = "This request exceeded the selected model's context window — the system prompt, memory, tools, and conversation together were too large to fit. Trim the conversation or memory, or switch to a model with a larger context window, then try again."
 	case errors.Is(err, core.ErrLLM):
-		message = framedAttempt(input.Summary, "were unable to get a meaningful response from the model.")
+		// Generic, unclassified model-layer error reached AFTER the routing/fallback and
+		// retry machinery already tried and failed. Do not emit a content-free, model-
+		// blaming dead-end ("no meaningful response"): name it honestly as our-side and
+		// recoverable, with a concrete next step, same bar as every other case here.
+		message = framedAttempt(input.Summary, "ran into an unexpected model error with no specific cause we could identify. This is on our side, not your request, so send it again. If it keeps happening, check the logs or switch `models.primary`, since the configured model may be failing to respond cleanly.")
 	default:
 		message = "Something went wrong and we couldn't complete this request."
 	}
@@ -291,7 +295,7 @@ func attemptCount(summary *TurnDiagnosticSummary) int {
 // framedAttempt builds a plain-language, platform-voice ("we") failure line.
 // It prefixes the honest attempt count only when the turn actually retried
 // (>= 2 attempts). rest continues the sentence after "we " — e.g.
-// "were unable to get a meaningful response from the model.".
+// "couldn't get an answer we were confident enough to send.".
 func framedAttempt(summary *TurnDiagnosticSummary, rest string) string {
 	if n := attemptCount(summary); n >= 2 {
 		return fmt.Sprintf("After %d attempts, we %s", n, rest)
