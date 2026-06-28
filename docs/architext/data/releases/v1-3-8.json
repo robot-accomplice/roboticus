@@ -1369,6 +1369,23 @@
         "tier": "T2",
         "order": 960,
         "validation": "recorded-state"
+      },
+      {
+        "id": "slow-path-proactive-inform-ux",
+        "title": "Proactive slow-path inform-UX (inform during a slow-but-not-failed wait + offer raise-timeout/cloud), never a silent wait",
+        "kind": "enhancement",
+        "status": "planned",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "ux-and-observability",
+        "dependsOn": [],
+        "summary": "Auditor (2026-06-28): RE-HOMED from the (correctly) dropped platform-adaptive-default GPU band-aid. Its part (b) -- the slow-path failure-UX -- is NOT a GPU band-aid but a STANDING requirement (feedback_failure_ux_inform_not_giveup, 'the bar is ZERO giveups') that got an implicit unjustified ride-along deferral when the whole interim item was dropped (Rule 16 violation, now corrected). REQUIREMENT: PROACTIVE slow-path inform-UX -- on a slow-but-not-yet-FAILED inference wait, INFORM during the countdown (cold-start awareness: 'model loading/warming up'; elapsed/progress) + offer ACTIONABLE options ('raise the timeout? route to cloud?'), never a silent wait that ends in a canned giveup. Applies to ANY slow path, GPU or not, EVEN AFTER Vulkan ships: (1) the CPU fallback path (no-Vulkan/old hardware) is still slow; (2) cold-start model-load latency hits the FIRST request on EVERY platform (loading 7-14B weights); (3) cloud-routing handoffs. GAP CONFIRMED (Auditor checked roadmap+releases): the ERROR path is well-covered (user-visible-failure-rca, inference-timeout-rca-stage-detail, canned-message-hardening, chat-template loud-fail) but NONE owns the PROACTIVE slow-but-not-failed inform-UX. Orthogonal to GPU; decoupled from the dropped band-aid.",
+        "evidence": [
+          "Surfaced by Auditor when the interim item was dropped with bb6f69ea (the GPU model-size half correctly died; the failure-UX half should not have). Standing requirement per feedback_failure_ux_inform_not_giveup."
+        ],
+        "tier": "T2",
+        "order": 980,
+        "validation": "recorded-state"
       }
     ],
     "stretch": [],
