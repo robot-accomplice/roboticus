@@ -49,6 +49,11 @@ const (
 	// operator/owner. Granted Operator authority, distinct from the manual
 	// trusted_sender_ids escape hatch and from the allowlist (peers stay Peer).
 	ClaimSourceOperatorIdentity
+	// ClaimSourceRBAC means authority was resolved from an RBAC identity binding's
+	// role (the daemon-side principal lookup), not the config-scalar path. Recording
+	// it — rather than mislabeling the turn as allow-list — makes the audit trail name
+	// the real authority source for an RBAC-resolved turn.
+	ClaimSourceRBAC
 )
 
 func (c ClaimSource) String() string {
@@ -67,6 +72,8 @@ func (c ClaimSource) String() string {
 		return "anonymous"
 	case ClaimSourceOperatorIdentity:
 		return "operator_identity"
+	case ClaimSourceRBAC:
+		return "rbac_binding"
 	default:
 		return "unknown"
 	}

@@ -321,7 +321,7 @@ func ResolveSecurityClaim(mode AuthorityMode, claim *ChannelClaimContext, sec co
 	if claim != nil && claim.PreResolvedAuthority != nil {
 		return core.SecurityClaim{
 			Authority: *claim.PreResolvedAuthority,
-			Sources:   []core.ClaimSource{core.ClaimSourceChannelAllowList},
+			Sources:   []core.ClaimSource{core.ClaimSourceRBAC},
 			Ceiling:   core.AuthorityOperator,
 			SenderID:  claim.SenderID,
 			Channel:   claim.Platform,
