@@ -1382,6 +1382,56 @@
       "observability": ["release notes", "scorecards", "manual evidence files", "CI status"],
       "verification": ["Release checklist", "Manual release drill", "Final architecture-rules audit"],
       "knownGaps": ["v1.1.0 closure plan still has open manual and implementation gates."]
+    },
+    {
+      "id": "chat-host-startup",
+      "name": "Bundled chat-host startup and GPU binary selection",
+      "summary": "On daemon start or chat-sidecar restart, the daemon picks the bundled GPU (Vulkan) binary when present and a functional probe confirms it serves, else falls back to the CPU binary so a no-GPU/headless host still runs the local chat route.",
+      "trigger": "Daemon startup or RestartChatSidecar (model install/enable at runtime).",
+      "actors": ["daemon-runtime", "hardware-assessment", "llm-service"],
+      "status": "implemented",
+      "steps": [
+        {
+          "id": "assess-gpu",
+          "from": "daemon-runtime",
+          "to": "hardware-assessment",
+          "action": "classify GPU backend + locate the bundled GPU binary",
+          "summary": "macOS uses Metal in the CPU binary; Linux/Windows may have a bundled cross-vendor Vulkan binary.",
+          "data": ["runtime-config"]
+        },
+        {
+          "id": "try-gpu",
+          "from": "daemon-runtime",
+          "to": "llm-service",
+          "action": "launch the GPU (Vulkan) binary under the supervisor if bundled",
+          "summary": "When a GPU binary is present the chat sidecar launches it first.",
+          "data": ["telemetry"]
+        },
+        {
+          "id": "probe-serves",
+          "from": "llm-service",
+          "to": "daemon-runtime",
+          "action": "functional probe: /health + one-shot generation within chatGPUProbeWindow",
+          "summary": "The GPU binary is kept only if it actually serves a generation in time.",
+          "data": ["telemetry"]
+        },
+        {
+          "id": "fallback-cpu",
+          "from": "daemon-runtime",
+          "to": "llm-service",
+          "action": "fall back to the CPU binary on start-error or probe timeout",
+          "summary": "On no libvulkan / broken driver / timeout, the daemon stops the GPU attempt and launches the CPU binary; the fallback is logged.",
+          "data": ["telemetry"]
+        }
+      ],
+      "guarantees": [
+        "A no-Vulkan or headless host never crash-loops on the GPU binary; it lands on the working CPU baseline (no regression).",
+        "macOS always uses Metal (built into the CPU binary)."
+      ],
+      "failureBehavior": ["Any GPU start error or probe timeout degrades gracefully to the CPU binary; the local chat route stays available."],
+      "observability": ["GPU-vs-CPU selection and probe outcome (served / start-error / timeout) logged at chat-host startup."],
+      "knownGaps": ["Actual Vulkan GPU offload is verified on hardware post-release (fire-blind initial ship); the selection/fallback logic is unit + race tested."],
+      "verification": ["internal/daemon chat sidecar tests + -race", "internal/hardware classifyGPU/Detect tests"]
     }
   ]
 }

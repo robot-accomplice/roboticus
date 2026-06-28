@@ -410,14 +410,16 @@
         "Manage OS service integration.",
         "Propagate cancellation and graceful shutdown.",
         "Compose shared services.",
-        "Wire sandbox confinement (SandboxApplier) onto the MCP manager, embedder sidecar, and browser children."
+        "Wire sandbox confinement (SandboxApplier) onto the MCP manager, embedder sidecar, and browser children.",
+        "Select the GPU (Vulkan) vs CPU bundled chat-host binary at startup via a functional probe, falling back to the CPU binary gracefully when no usable Vulkan device is present or the probe times out."
       ],
       "owner": "internal/daemon",
       "sourcePaths": [
         "internal/daemon/daemon.go",
         "internal/daemon/control.go",
         "internal/daemon/embedder_sidecar.go",
-        "internal/core/config_sandbox.go"
+        "internal/core/config_sandbox.go",
+        "internal/daemon/chat_sidecar.go"
       ],
       "runtime": "Go daemon/service",
       "interfaces": [
@@ -436,7 +438,8 @@
         "memory-system",
         "agency-service",
         "supervised-process-seam",
-        "security-sandbox"
+        "security-sandbox",
+        "hardware-assessment"
       ],
       "dataHandled": [
         "runtime-config",
@@ -451,13 +454,15 @@
       ],
       "observability": [
         "Structured logs, startup phases, status snapshots, pipeline traces.",
-        "Boot-time embedder reachability probe result and resolved EmbeddingTier (semantic vs ngram-fallback) recorded in startup logs and surfaced on AppState for status snapshots."
+        "Boot-time embedder reachability probe result and resolved EmbeddingTier (semantic vs ngram-fallback) recorded in startup logs and surfaced on AppState for status snapshots.",
+        "Chat-host GPU-vs-CPU binary selection and probe outcome (served / start-error / timeout) logged at chat-host startup."
       ],
       "relatedFlows": [
         "interactive-turn",
         "scheduler-execution",
         "first-party-state-sync",
-        "release-validation"
+        "release-validation",
+        "chat-host-startup"
       ],
       "relatedDecisions": [
         "centralized-pipeline",
@@ -1085,7 +1090,8 @@
         "Preserve provider config during upgrades.",
         "Store secrets.",
         "Mediate high-risk config mutations.",
-        "Hot-reload config file changes at runtime: poll, validate, apply across registered component reloaders with batch rollback on failure, and emit config lifecycle events."
+        "Hot-reload config file changes at runtime: poll, validate, apply across registered component reloaders with batch rollback on failure, and emit config lifecycle events.",
+        "Surface the hardware assessment and hardware-recommended chat model during interactive setup (cmd/configcmd/setup.go)."
       ],
       "owner": "internal/core/config.go, internal/configstate, cmd/configcmd",
       "sourcePaths": [
@@ -1104,7 +1110,8 @@
         "websocket config controls"
       ],
       "dependencies": [
-        "sqlite-store"
+        "sqlite-store",
+        "hardware-assessment"
       ],
       "dataHandled": [
         "runtime-config",
@@ -3087,7 +3094,8 @@
         "Enforce the risk-tiered safety model centrally: low-risk DATABASE auto-applies; sensitive CONFIG (and future domains) are propose-only until operator-confirmed.",
         "Wrap the consolidated database-repair pass (maintenance + hygiene + dead-letter summary + integrity recheck) as the auto-apply DATABASE domain.",
         "Wrap the prompt-first config heal as the propose-only CONFIG domain.",
-        "Run with SYSTEM authority by construction (framework code; no subagent delegation, no peer-trust gate); fail loud per domain and continue the pass."
+        "Run with SYSTEM authority by construction (framework code; no subagent delegation, no peer-trust gate); fail loud per domain and continue the pass.",
+        "Surface the host hardware assessment (RAM, CPU, GPU backend, recommended chat model) in the mechanic diagnostics output."
       ],
       "owner": "internal/mechanic",
       "sourcePaths": [
@@ -3095,7 +3103,8 @@
         "internal/mechanic/domains.go",
         "internal/mechanic/runner.go",
         "internal/mechanic/repair.go",
-        "internal/core/config_repair.go"
+        "internal/core/config_repair.go",
+        "cmd/admin/mechanic_hardware.go"
       ],
       "runtime": "Go framework subsystem (daemon-resident and CLI-invoked)",
       "interfaces": [
@@ -3107,7 +3116,8 @@
       ],
       "dependencies": [
         "sqlite-store",
-        "config-keystore"
+        "config-keystore",
+        "hardware-assessment"
       ],
       "dataHandled": [
         "scheduler-state",
@@ -3321,6 +3331,54 @@
       "verification": [
         "internal/security Landlock tests (Linux >= 5.13)",
         "core SandboxConfig/SandboxApplier mapping tests"
+      ]
+    },
+    {
+      "id": "hardware-assessment",
+      "type": "module",
+      "name": "Hardware assessment",
+      "summary": "Central host hardware detection (physical/usable CPU cores, total RAM, chat-host GPU offload backend) and recommended local chat model, so install, the mechanic, and the daemon all answer 'what can this machine run?' through one path.",
+      "responsibilities": [
+        "Detect physical and usable CPU cores (darwin sysctl hw.physicalcpu, linux /proc/cpuinfo SMT-collapse, cgroup-aware GOMAXPROCS budget).",
+        "Sample total system RAM via the host resource sampler.",
+        "Classify the chat-host GPU offload backend by platform (Metal on macOS, Vulkan on Linux/Windows, CPU otherwise) and record whether the GPU binary is bundled; actual device usability is confirmed by the runtime functional probe, not this static assessment.",
+        "Resolve the recommended local chat model (contention-aware RAM tier; always resolves, degrading to the floor model on a low/zero-RAM probe)."
+      ],
+      "owner": "internal/hardware",
+      "sourcePaths": [
+        "internal/hardware/assessment.go",
+        "internal/hardware/cpu.go"
+      ],
+      "runtime": "Go library (in-process)",
+      "interfaces": [
+        "Detect(ctx, cfg) Assessment",
+        "PhysicalCores()",
+        "UsableCPUs()"
+      ],
+      "dependencies": [
+        "llm-service",
+        "config-keystore"
+      ],
+      "dataHandled": [
+        "runtime-config",
+        "telemetry"
+      ],
+      "security": [
+        "Read-only host probes (sysctl, /proc/cpuinfo, memory stats); no privileged action and no network egress. The GPU classification never asserts a usable device from a static check; usability is the runtime functional probe's call."
+      ],
+      "observability": [
+        "The detected RAM, cores, GPU backend, and recommended model are surfaced at install and in the mechanic 'Hardware assessment' report."
+      ],
+      "relatedFlows": [
+        "chat-host-startup",
+        "model-inference"
+      ],
+      "relatedDecisions": [],
+      "knownRisks": [
+        "local-model-contention"
+      ],
+      "verification": [
+        "internal/hardware unit tests (classifyGPU honesty, Detect invariants, CPU detection invariants)"
       ]
     }
   ]
