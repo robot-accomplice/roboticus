@@ -138,7 +138,7 @@ func printModelComparisonRows(title string, rows []comparisonRow, showExercised 
 				prefix = core.GlyphStar + " "
 			}
 		}
-		grade := modelbench.QualitativeGradeFromFraction(row.AvgQuality)
+		grade, qualityCell := comparisonQualityCells(row.ObservedIntents, row.AvgQuality)
 		evidence := fmt.Sprintf("%d/%d", row.ObservedIntents, len(canonicalExerciseIntents))
 		rank := fmt.Sprintf("#%d", i+1)
 		fmt.Printf(
@@ -149,7 +149,7 @@ func printModelComparisonRows(title string, rows []comparisonRow, showExercised 
 			benchmarkModelColumnWidth,
 			label,
 			qualityBar(row.AvgQuality),
-			formatPercent(row.AvgQuality),
+			qualityCell,
 			formatComparisonGrade(grade),
 			benchmarkComparisonEvidWidth,
 			evidence,
@@ -265,6 +265,17 @@ func formatQualitativeGradeChange(previous, current float64) string {
 		strings.TrimSpace(formatQualitativeGrade(modelbench.QualitativeGradeFromFraction(previous))),
 		strings.TrimSpace(formatQualitativeGrade(modelbench.QualitativeGradeFromFraction(current))),
 	)
+}
+
+// comparisonQualityCells returns the (grade, quality-percent) cells for a row. An
+// UNMEASURED model — one with no observed intents — is rendered unrated + "--"
+// rather than the misleading "F / 0%", which reads as "tested and failed" and would
+// steer a user away from a model that simply has not been benchmarked yet.
+func comparisonQualityCells(observedIntents int, avgQuality float64) (grade, qualityCell string) {
+	if observedIntents <= 0 {
+		return modelbench.QualitativeGradeUnrated, "--"
+	}
+	return modelbench.QualitativeGradeFromFraction(avgQuality), formatPercent(avgQuality)
 }
 
 func formatPercent(fraction float64) string {
