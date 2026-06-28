@@ -9,7 +9,7 @@ import (
 
 // The mechanic GPU line must be HONEST: Metal is confirmed; Vulkan is conditional on a
 // compatible GPU being present (the runtime probe confirms it), and an un-provisioned
-// binary says so — it must never render a bare "GPU present" promise from a static
+// binary says so. It must never render a bare "GPU present" promise from a static
 // assessment. This is the same no-over-promise contract the install copy holds.
 func TestMechanicGPUDetail_Honest(t *testing.T) {
 	if d := mechanicGPUDetail(hardware.Assessment{GPU: hardware.GPUBackendMetal}); !strings.Contains(d, "Metal") {

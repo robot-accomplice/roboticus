@@ -21,7 +21,7 @@ const sysctlTimeout = 2 * time.Second
 // UsableCPUs is the CPU budget the process may actually use: the lower of the logical
 // CPU count and GOMAXPROCS, which on Go 1.25+ is derived from the cgroup CPU quota. It
 // keeps sizing honest inside a CPU-limited container, where /proc/cpuinfo and
-// runtime.NumCPU() still report the WHOLE host — without it a 2-CPU pod on a 64-core
+// runtime.NumCPU() still report the WHOLE host, so without it a 2-CPU pod on a 64-core
 // node would size threads onto the whole node and oversubscribe its 2 cores.
 func UsableCPUs() int {
 	n := runtime.NumCPU()
@@ -33,8 +33,8 @@ func UsableCPUs() int {
 
 // PhysicalCores returns the host's physical CPU core count, falling back to
 // runtime.NumCPU() (logical) when the platform can't be probed. Always in
-// [1, NumCPU()]. llama.cpp CPU inference scales with PHYSICAL cores — SMT/hyperthread
-// siblings buy ~nothing and oversubscription hurts — so this is the honest sizing and
+// [1, NumCPU()]. llama.cpp CPU inference scales with PHYSICAL cores: SMT/hyperthread
+// siblings buy ~nothing and oversubscription hurts, so this is the honest sizing and
 // assessment input, not the logical count.
 func PhysicalCores() int {
 	logical := runtime.NumCPU()
@@ -74,7 +74,7 @@ func readProcCPUInfo() string {
 }
 
 // parseLinuxPhysicalCores counts unique (physical id, core id) pairs in /proc/cpuinfo
-// content — the physical core count, collapsing SMT siblings (which share a core id).
+// content: the physical core count, collapsing SMT siblings (which share a core id).
 // Returns 0 when the topology fields are absent (some VMs/containers) so PhysicalCores
 // falls back to logical.
 func parseLinuxPhysicalCores(cpuinfo string) int {
@@ -102,7 +102,7 @@ func parseLinuxPhysicalCores(cpuinfo string) int {
 		}
 		switch strings.TrimSpace(key) {
 		case "processor":
-			// Start of a new logical-CPU block — flush the previous one. Handles
+			// Start of a new logical-CPU block, then flush the previous one. Handles
 			// cpuinfo with no blank line between blocks (blank lines also flush).
 			flush()
 		case "physical id":

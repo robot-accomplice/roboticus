@@ -10,7 +10,7 @@ import (
 // Sidecar CPU-thread sizing. A fixed thread count (the old chatThreads=4) pinned a
 // large model to a handful of cores on a many-core host, so the model could not
 // finish a turn before the inference deadline and the bundled-chat breaker opened.
-// llama.cpp CPU inference scales with PHYSICAL cores — SMT/hyperthread siblings buy
+// llama.cpp CPU inference scales with PHYSICAL cores: SMT/hyperthread siblings buy
 // ~nothing and oversubscription hurts. Rather than opaque fixed thread counts, each
 // sidecar gets a SHARE of the host's physical cores (detected by internal/hardware):
 // one number per sidecar with a clear meaning ("what fraction of the machine this
@@ -22,7 +22,7 @@ const (
 	// it takes the large majority of the box. Override per host with an explicit
 	// models.local_chat_host.threads count.
 	chatCoreSharePercent = 75
-	// embedderCoreSharePercent is the embedder's default share — the rest of the
+	// embedderCoreSharePercent is the embedder's default share, the rest of the
 	// box. The embedder is light (short inputs + a background backfill sweep), so a
 	// quarter is ample; together the two shares sum to the whole machine.
 	embedderCoreSharePercent = 25
@@ -32,7 +32,7 @@ const (
 	minSidecarThreads = 1
 )
 
-// coresForShare returns sharePercent of the host's physical cores — at least
+// coresForShare returns sharePercent of the host's physical cores, at least
 // minSidecarThreads, and never above the usable CPU budget (cgroup-aware). This is
 // the single hardware-informed sizing primitive both sidecars use.
 func coresForShare(sharePercent int) int {

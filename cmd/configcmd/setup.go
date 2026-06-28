@@ -103,7 +103,7 @@ var setupCmd = &cobra.Command{
 
 // promptLocalChatModel shows the hardware assessment, then offers to install a local
 // chat bootstrap, returning the chosen model's spec (nil when declined). The FLOOR is
-// the default (Enter/y) — a fast bootstrap that runs on any machine; when the hardware
+// the default (Enter/y), a fast bootstrap that runs on any machine; when the hardware
 // supports a larger model the user can opt straight into the hardware-recommended one
 // ('r'). Either way the running agent re-checks under live contention via
 // recommend_local_model and can switch with set_local_model. No Ollama, no API key.

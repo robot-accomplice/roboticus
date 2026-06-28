@@ -9,7 +9,7 @@ import (
 )
 
 // runMechanicHardwareAssessment reports the host hardware assessment (RAM, CPU, GPU)
-// and the hardware-recommended local chat model — the same internal/hardware.Detect
+// and the hardware-recommended local chat model, the same internal/hardware.Detect
 // that install uses, so the mechanic and install agree on "what can this machine
 // run?". It is informational (no repair); the recommendation lets an operator see at a
 // glance whether the box can run a larger local model than the one configured.
@@ -37,7 +37,7 @@ func runMechanicHardwareAssessment(ctx context.Context, cfg core.Config, report 
 // mechanicGPUDetail renders the GPU backend honestly: Metal is confirmed on macOS;
 // Vulkan is the platform backend used IF a compatible GPU is present (confirmed when
 // the chat host starts, via its functional probe), with the binary's presence reported
-// separately; otherwise CPU inference. It never reports a bare "GPU present" — usable
+// separately; otherwise CPU inference. It never reports a bare "GPU present": usable
 // GPU is the runtime probe's call, not a static assessment's.
 func mechanicGPUDetail(a hardware.Assessment) string {
 	switch a.GPU {
