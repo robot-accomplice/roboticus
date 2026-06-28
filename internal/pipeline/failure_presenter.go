@@ -173,7 +173,10 @@ func PresentUserVisibleFailure(input FailurePresentationInput) string {
 		// recoverable, with a concrete next step, same bar as every other case here.
 		message = framedAttempt(input.Summary, "ran into an unexpected model error with no specific cause we could identify. This is on our side, not your request, so send it again. If it keeps happening, check the logs or switch `models.primary`, since the configured model may be failing to respond cleanly.")
 	default:
-		message = "Something went wrong and we couldn't complete this request."
+		// Truly unclassified error: still not a flat dead-end. Say it's unexpected and
+		// give a next step (resend, then logs for the specific cause) rather than leaving
+		// the operator with nothing to act on.
+		message = "Something unexpected went wrong and we couldn't complete this request. Try again in a moment; if it keeps happening, check the logs for the specific error."
 	}
 	return appendFailureRecommendation(message, input.Summary)
 }

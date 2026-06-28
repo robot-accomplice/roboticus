@@ -46,7 +46,7 @@ func TestUserVisibleFailureMessage_DatabaseBusyIsHonestTransient(t *testing.T) {
 	if !strings.Contains(strings.ToLower(msg), "busy") {
 		t.Fatalf("message = %q, want honest transient-busy explanation", msg)
 	}
-	if strings.Contains(msg, "Something went wrong and we couldn't complete this request.") {
+	if strings.Contains(msg, "Something unexpected went wrong and we couldn't complete this request.") {
 		t.Fatalf("transient database-busy was masked as a generic request failure: %q", msg)
 	}
 	for _, leaked := range []string{"SQLITE_BUSY", "database is locked"} {
