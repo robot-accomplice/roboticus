@@ -7,18 +7,23 @@ import (
 	"time"
 )
 
-// chatDownloadTimeout bounds a single catalog-install download. A multi-GB GGUF over
-// a slow link can take minutes; this is the ceiling past which a stalled fetch is
-// abandoned (and the goroutine reaped) rather than leaking forever.
-const chatDownloadTimeout = 30 * time.Minute
+// chatDownloadStallTimeout bounds INACTIVITY, not total duration: a download is abandoned
+// only after this long with NO progress. A healthy multi-GB (or multi-tens-of-GB) GGUF over
+// a slow link installs no matter how long it takes, while a truly stalled fetch is still
+// reaped. It replaces a fixed 30-minute TOTAL deadline that killed large but healthy
+// downloads mid-stream, leaving big models effectively un-installable via the UI.
+const chatDownloadStallTimeout = 5 * time.Minute
+
+// chatDownloadStallCheckInterval is how often the stall watchdog samples download activity.
+const chatDownloadStallCheckInterval = 15 * time.Second
 
 // chatHostActivateTimeout bounds the runtime chat-sidecar restart triggered after an
 // install/enable so the request path can't hang on a stuck stop-and-wait.
 const chatHostActivateTimeout = 60 * time.Second
 
 // chatDownloadHTTPClient is the client for catalog-install downloads. It carries no
-// per-request Timeout on purpose: the download is bounded by the request context
-// (chatDownloadTimeout), so a long-but-progressing fetch is not killed mid-stream.
+// per-request Timeout on purpose: the download is bounded by a no-progress stall watchdog
+// (chatDownloadStallTimeout), so a long-but-progressing fetch is not killed mid-stream.
 func chatDownloadHTTPClient() *http.Client { return &http.Client{} }
 
 // chatDownloadProgress is the live state of a dashboard-initiated catalog install, so

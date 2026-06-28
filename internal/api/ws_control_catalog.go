@@ -4,6 +4,7 @@ package api
 import (
 	"context"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -134,6 +135,28 @@ func handleCatalogInstallControl(ctx context.Context, deps WSHandlerDeps, cmd Co
 	}
 }
 
+// runDownloadStallWatchdog cancels a download that records NO progress for stallTimeout. It
+// samples every checkInterval and returns when the download finishes (dlCtx canceled), so it
+// never leaks. lastProgressNanos is the UnixNano of the most recent progress (updated by the
+// download's onProgress callback); onStall runs once just before cancellation so the caller
+// can record the reason. Extracted from the install goroutine to be unit-testable.
+func runDownloadStallWatchdog(dlCtx context.Context, cancel context.CancelFunc, lastProgressNanos *atomic.Int64, stallTimeout, checkInterval time.Duration, onStall func()) {
+	ticker := time.NewTicker(checkInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-dlCtx.Done():
+			return
+		case <-ticker.C:
+			if time.Since(time.Unix(0, lastProgressNanos.Load())) > stallTimeout {
+				onStall()
+				cancel()
+				return
+			}
+		}
+	}
+}
+
 // startChatModelInstall downloads a chat GGUF with a live progress bar (streamed via the
 // local-runtime snapshot), pins it as the local chat host ONLY after it SHA-verifies, then
 // activates it at runtime by restarting the chat sidecar — so the model goes live with no
@@ -156,8 +179,8 @@ func startChatModelInstall(deps WSHandlerDeps, spec llm.GGUFSpec, pin core.GGUFS
 
 	// Fire-and-forget: the caller returns immediately and the local-runtime snapshot
 	// streams the bar. The goroutine uses a background (daemon-lifetime) context, not the
-	// request ctx which dies on return, bounded by chatDownloadTimeout so a stalled fetch
-	// is reaped rather than leaking.
+	// request ctx which dies on return, bounded by a no-progress stall watchdog so a stalled
+	// fetch is reaped while a healthy long download is never killed mid-stream.
 	go func() {
 		defer func() {
 			if rec := recover(); rec != nil {
@@ -166,12 +189,15 @@ func startChatModelInstall(deps WSHandlerDeps, spec llm.GGUFSpec, pin core.GGUFS
 				log.Error().Interface("panic", rec).Str("repo", spec.Repo).Msg("chat-model-install: panic in background download")
 			}
 		}()
-		dlCtx, cancel := context.WithTimeout(context.Background(), chatDownloadTimeout)
+		dlCtx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		dest := llm.BundledGGUFPath(cfg, spec)
 		lastPct := -1
 		var lastNotify time.Time
+		var lastProgressNanos atomic.Int64
+		lastProgressNanos.Store(time.Now().UnixNano())
 		onProgress := func(written, total int64) {
+			lastProgressNanos.Store(time.Now().UnixNano())
 			if total <= 0 {
 				return
 			}
@@ -191,6 +217,14 @@ func startChatModelInstall(deps WSHandlerDeps, spec llm.GGUFSpec, pin core.GGUFS
 				notify()
 			}
 		}
+		// Stall watchdog: abandon the download only after chatDownloadStallTimeout with NO
+		// progress (not a fixed total deadline), so a healthy large GGUF installs no matter how
+		// long it takes (runDownloadStallWatchdog; unit-tested for cancel-on-stall + no-leak).
+		go runDownloadStallWatchdog(dlCtx, cancel, &lastProgressNanos,
+			chatDownloadStallTimeout, chatDownloadStallCheckInterval, func() {
+				chatDownloads.fail("download stalled (no progress for " + chatDownloadStallTimeout.String() + ")")
+				notify()
+			})
 		if err := llm.ProvisionGGUF(dlCtx, spec, dest, chatDownloadHTTPClient(), nil, onProgress); err != nil {
 			chatDownloads.fail(err.Error())
 			notify()
