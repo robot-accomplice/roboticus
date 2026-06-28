@@ -282,6 +282,12 @@ func chatLlamaServerArgs(ggufPath string, port int, t chatSidecarTuning) []strin
 		"--threads", strconv.Itoa(t.Threads),
 		"--host", llm.SidecarHost,
 		"--port", strconv.Itoa(port),
+		// --jinja applies each GGUF's EMBEDDED chat template (Qwen ChatML / Llama / Ministral
+		// [INST] / Gemma <start_of_turn> / ...) via minja, instead of llama.cpp's limited
+		// built-in template detection, which silently mis-handles non-chatml templates and
+		// produces a malformed prompt -> garbage -> a canned giveup. Makes the bundled host
+		// model-portable across template families.
+		"--jinja",
 	}
 	// GpuLayers 0 = AUTO: omit --n-gpu-layers so llama.cpp applies its own default
 	// (full offload where Metal/CUDA/ROCm/Vulkan is present). A positive value CAPS it.
