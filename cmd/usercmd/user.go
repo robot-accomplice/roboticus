@@ -1,0 +1,210 @@
+// Package usercmd provides the `roboticus user` command group: manage RBAC users,
+// their channel identity bindings, and roles. A turn's authority is resolved from a
+// bound user's role (internal/db RBAC + the daemon claim path), so these commands
+// are how an operator grants or changes who the agent treats as operator/peer/
+// external. Writes go through the store's serialized writer and append an audit row.
+package usercmd
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"text/tabwriter"
+
+	"github.com/spf13/cobra"
+
+	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
+	"roboticus/internal/db"
+)
+
+// Commands returns the `user` command group for registration in root.
+func Commands() []*cobra.Command {
+	userCmd := &cobra.Command{
+		Use:   "user",
+		Short: "Manage RBAC users, channel identity bindings, and roles",
+	}
+	userCmd.AddCommand(
+		newCreateCmd(), newListCmd(), newShowCmd(),
+		newBindCmd(), newUnbindCmd(), newRoleCmd(), newRemoveCmd(),
+	)
+	return []*cobra.Command{userCmd}
+}
+
+// withRBAC opens the store, runs fn with an RBAC repository, and closes the store.
+func withRBAC(fn func(ctx context.Context, r *db.RBACRepository) error) error {
+	store, closeStore, err := cmdutil.OpenStore()
+	if err != nil {
+		return err
+	}
+	defer closeStore()
+	return fn(context.Background(), db.NewRBACRepository(store))
+}
+
+// cliActor identifies the operator running the CLI, for the RBAC audit trail.
+func cliActor() string {
+	if u := os.Getenv("USER"); u != "" {
+		return "cli:" + u
+	}
+	return "cli"
+}
+
+// validRole reports whether role is one the RBAC->authority mapping recognizes.
+// Rejecting unknown input here is friendlier than silently flooring it at external.
+func validRole(role string) bool {
+	switch role {
+	case core.RoleOperator, core.RolePeer, core.RoleExternal:
+		return true
+	}
+	return false
+}
+
+func roleLabel(role string) string {
+	if role == "" {
+		return "(unassigned -> external)"
+	}
+	return role
+}
+
+func newCreateCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "create <name>",
+		Short: "Create an RBAC user",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			return withRBAC(func(ctx context.Context, r *db.RBACRepository) error {
+				id, err := r.CreateUser(ctx, args[0], cliActor())
+				if err != nil {
+					return err
+				}
+				fmt.Printf("Created user %q (id %s).\nBind a channel identity: roboticus user bind %s <channel> <sender_id>\n", args[0], id, id)
+				return nil
+			})
+		},
+	}
+}
+
+func newListCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "list",
+		Short: "List RBAC users and their roles",
+		Args:  cobra.NoArgs,
+		RunE: func(_ *cobra.Command, _ []string) error {
+			return withRBAC(func(ctx context.Context, r *db.RBACRepository) error {
+				users, err := r.ListUsers(ctx)
+				if err != nil {
+					return err
+				}
+				if len(users) == 0 {
+					fmt.Println("No RBAC users. Create one: roboticus user create <name>")
+					return nil
+				}
+				w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+				fmt.Fprintln(w, "ID\tNAME\tROLE")
+				for _, u := range users {
+					fmt.Fprintf(w, "%s\t%s\t%s\n", u.ID, u.Name, roleLabel(u.Role))
+				}
+				return w.Flush()
+			})
+		},
+	}
+}
+
+func newShowCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "show <id>",
+		Short: "Show a user with its identity bindings",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			return withRBAC(func(ctx context.Context, r *db.RBACRepository) error {
+				u, bindings, found, err := r.ShowUser(ctx, args[0])
+				if err != nil {
+					return err
+				}
+				if !found {
+					return fmt.Errorf("no user with id %q", args[0])
+				}
+				fmt.Printf("User %s  name=%q  role=%s\n", u.ID, u.Name, roleLabel(u.Role))
+				if len(bindings) == 0 {
+					fmt.Println("  (no channel bindings)")
+					return nil
+				}
+				for _, b := range bindings {
+					fmt.Printf("  bound: %s:%s\n", b.Channel, b.SenderID)
+				}
+				return nil
+			})
+		},
+	}
+}
+
+func newBindCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "bind <id> <channel> <sender_id>",
+		Short: "Bind a channel identity to a user",
+		Args:  cobra.ExactArgs(3),
+		RunE: func(_ *cobra.Command, args []string) error {
+			return withRBAC(func(ctx context.Context, r *db.RBACRepository) error {
+				if _, err := r.BindSender(ctx, args[0], args[1], args[2], cliActor()); err != nil {
+					return err
+				}
+				fmt.Printf("Bound %s:%s to user %s.\n", args[1], args[2], args[0])
+				return nil
+			})
+		},
+	}
+}
+
+func newUnbindCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "unbind <id> <channel> <sender_id>",
+		Short: "Remove a channel identity binding from a user",
+		Args:  cobra.ExactArgs(3),
+		RunE: func(_ *cobra.Command, args []string) error {
+			return withRBAC(func(ctx context.Context, r *db.RBACRepository) error {
+				if err := r.UnbindSender(ctx, args[0], args[1], args[2], cliActor()); err != nil {
+					return err
+				}
+				fmt.Printf("Unbound %s:%s from user %s.\n", args[1], args[2], args[0])
+				return nil
+			})
+		},
+	}
+}
+
+func newRoleCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "role <id> <operator|peer|external>",
+		Short: "Assign a role (sets the authority its bindings resolve to)",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(_ *cobra.Command, args []string) error {
+			if !validRole(args[1]) {
+				return fmt.Errorf("invalid role %q: must be one of operator, peer, external", args[1])
+			}
+			return withRBAC(func(ctx context.Context, r *db.RBACRepository) error {
+				if err := r.SetRole(ctx, args[0], args[1], cliActor()); err != nil {
+					return err
+				}
+				fmt.Printf("Set user %s role to %q (authority: %v).\n", args[0], args[1], core.RoleToAuthority(args[1]))
+				return nil
+			})
+		},
+	}
+}
+
+func newRemoveCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "remove <id>",
+		Short: "Remove a user and its bindings",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			return withRBAC(func(ctx context.Context, r *db.RBACRepository) error {
+				if err := r.RemoveUser(ctx, args[0], cliActor()); err != nil {
+					return err
+				}
+				fmt.Printf("Removed user %s.\n", args[0])
+				return nil
+			})
+		},
+	}
+}
