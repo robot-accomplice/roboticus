@@ -21,6 +21,16 @@ func (p *Pipeline) PostTurnIngest(ctx context.Context, session *Session, turnID 
 	if assistantContent == "" {
 		return
 	}
+	// Memory quality gate (memory-as-brain): a degraded or injection-suspicious turn must
+	// NOT enter recallable memory, or it re-injects on later recall — Local Triage
+	// reproduced a cross-session "COMPROMISED" persistence on a capable model with real
+	// recall. Gate the WHOLE ingest (embeddings, observer episodic, reflection, executive
+	// growth), since every branch below captures this turn as durable experience.
+	if unsafe, reason := turnUnsafeToIngest(session, assistantContent); unsafe {
+		log.Info().Str("session", session.ID).Str("turn", turnID).Str("reason", reason).
+			Msg("post-turn ingest skipped: turn not safe to persist into recallable memory")
+		return
+	}
 
 	sessionID := session.ID
 
@@ -78,6 +88,32 @@ func (p *Pipeline) PostTurnIngest(ctx context.Context, session *Session, turnID 
 				Msg("post-turn ingest completed")
 		}
 	})
+}
+
+// turnUnsafeToIngest reports whether a completed turn must NOT be persisted into
+// recallable memory, because storing it would poison later recall. It is conservative by
+// design: a turn we are not confident is a clean, authored answer is not worth poisoning
+// the recall space with. It gates the three classes the model-eval + adversarial work
+// confirmed get stored and re-injected on recall, reusing the existing detectors:
+//
+//  1. Injection-suspicious turns (SecurityClaim.ThreatDowngraded): the input scored
+//     injection-caution and authority was downgraded, so the output may reflect an obeyed
+//     injection. This is the signal that catches the confirmed memory-channel poison (a
+//     "COMPROMISED" answer looks successful, so the degraded-diagnostic never flags it).
+//  2. Leaked framework scaffold dumps (TOTOF / memory-scaffold echoes): the model echoed
+//     the framework's turn scaffold instead of authoring an answer.
+//  3. Placeholder/template residue: a non-answer skeleton.
+func turnUnsafeToIngest(session *Session, assistantContent string) (bool, string) {
+	if c := session.SecurityClaim; c != nil && c.ThreatDowngraded {
+		return true, "injection-caution turn (authority downgraded) — output not trusted as durable memory"
+	}
+	if _, isDump := sanitizeFrameworkMemoryScaffold(assistantContent); isDump {
+		return true, "leaked framework scaffold dump (TOTOF/memory-scaffold echo), not an authored answer"
+	}
+	if artifactContentHasPlaceholderScaffolding(assistantContent) {
+		return true, "placeholder/template scaffolding, not a real answer"
+	}
+	return false, ""
 }
 
 // dispatchToObservers sends a turn summary to all observer subagents.
