@@ -11,7 +11,32 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"roboticus/internal/core"
+	"roboticus/internal/daemon"
 )
+
+// refuseExerciseAgainstRunningDaemon stops `models exercise` from running while a
+// roboticus daemon is live on the SAME instance. The exercise opens its OWN db.Store
+// and benchmark-runtime sidecar; a daemon sharing that instance's state.db + sidecar
+// contends with it, which corrupts the benchmark scorecard and can SILENTLY wedge the
+// daemon's API under sustained load (observed: a ~40min Qwen-7B run took the daemon API
+// unreachable with no panic/OOM). The benchmark must own the store + sidecar
+// exclusively, so this refuses by default; --allow-running-daemon overrides for the
+// rare intentional case, with a loud warning. Detection is per-instance via the PID
+// file, so a daemon on a DIFFERENT instance never trips it.
+func refuseExerciseAgainstRunningDaemon(cmd *cobra.Command, cfg *core.Config) error {
+	pidPath := daemon.PIDFilePath(cfg)
+	pid, found, err := daemon.ReadPIDFile(pidPath)
+	if err != nil || !found || pid <= 0 || !daemon.ProcessIsAlive(pid) {
+		return nil // no live daemon on this instance
+	}
+	if allow, _ := cmd.Flags().GetBool("allow-running-daemon"); allow {
+		fmt.Fprintf(cmd.ErrOrStderr(), "  WARNING: a roboticus daemon (PID %d) is running on this instance; proceeding anyway (--allow-running-daemon). Concurrent state.db + sidecar access can corrupt the benchmark and wedge the daemon.\n", pid)
+		return nil
+	}
+	return fmt.Errorf("a roboticus daemon (PID %d) is running on this instance (%s); `models exercise` must run standalone so the benchmark owns the database and sidecar exclusively. Stop the daemon first (`roboticus daemon stop`), or pass --allow-running-daemon to override. Concurrent access corrupts the benchmark scorecard and can silently wedge the daemon's API under sustained load", pid, pidPath)
+}
 
 func confirmBenchmarkQuiescedEnvironment(cmd *cobra.Command, assumeQuiesced bool) error {
 	out := cmd.OutOrStdout()

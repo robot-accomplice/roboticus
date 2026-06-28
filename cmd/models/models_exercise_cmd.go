@@ -122,6 +122,12 @@ scored latency averages. Cloud models skip warm-up.`,
 		if err != nil {
 			return err
 		}
+		// A long exercise opens its own db.Store + benchmark sidecar; a daemon on the
+		// same instance contends on state.db and can silently wedge the daemon's API
+		// under sustained load. Refuse (override: --allow-running-daemon).
+		if err := refuseExerciseAgainstRunningDaemon(cmd, &cfg); err != nil {
+			return err
+		}
 		config := exerciseConfigMap(cfg)
 		exerciseCfg := &cfg
 		store, closeStore, err := cmdutil.OpenRuntimeStore(&cfg)

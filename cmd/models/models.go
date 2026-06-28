@@ -119,6 +119,7 @@ func init() {
 	modelsExerciseCmd.Flags().Float64("min-quality", 0, "Minimum quality threshold (0.0-1.0) — flag models below this for removal")
 	modelsExerciseCmd.Flags().Bool("new-only", false, "Only exercise missing canonical prompt rows (ignored when explicit args are given)")
 	modelsExerciseCmd.Flags().Bool("flush", false, "Flush ALL existing quality observations before exercising (preserves the old `baseline` command's reset-first semantics)")
+	modelsExerciseCmd.Flags().Bool("allow-running-daemon", false, "Run the exercise even though a daemon is live on this instance (UNSAFE: concurrent state.db + sidecar access corrupts the benchmark and can wedge the daemon)")
 	modelsExerciseCmd.Flags().Int("cloud-parallelism", 6, "Max cloud models to exercise concurrently (remote compute; local models always run one at a time, overlapping the cloud lane). 1 = fully sequential.")
 	modelsReseedBaselinesCmd.Flags().String("exclude-provider", "", "Comma-separated provider prefixes to omit from the emitted baselines (e.g. ollama) — for deployment-specific entries you don't want shipped as cold-start priors")
 	modelsRescoreCmd.Flags().String("run-id", "", "Only rescore persisted exercise rows from one run")
