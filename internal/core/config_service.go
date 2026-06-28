@@ -122,7 +122,6 @@ func ApplyConfigPatchAtPathWithOptions(ctx context.Context, store DBExecer, path
 		return path, &UnsafeConfigChangeError{Warnings: warnings}
 	}
 	WarnEmptyFilesystemAllowlistFailureOpen(&merged)
-	WarnKeylessFallbackProviders(&merged)
 
 	// Persist patch to identity table for audit trail.
 	if store != nil {
