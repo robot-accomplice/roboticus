@@ -2,6 +2,7 @@
 package api
 
 import (
+	"context"
 	"net/http"
 	"sync"
 	"time"
@@ -45,8 +46,9 @@ type chatDownloadProgress struct {
 // slot — not a per-model map — is the right shape, and a second concurrent install is
 // rejected at start().
 type chatDownloadRegistry struct {
-	mu  sync.Mutex
-	cur *chatDownloadProgress
+	mu     sync.Mutex
+	cur    *chatDownloadProgress
+	cancel context.CancelFunc // aborts the in-flight download (stall watchdog or explicit cancel)
 }
 
 var chatDownloads = &chatDownloadRegistry{}
@@ -91,6 +93,32 @@ func (r *chatDownloadRegistry) done() {
 		r.cur.Status = "done"
 		r.cur.Pct = 100
 	}
+}
+
+// setCancel records the in-flight download's cancel func so an explicit operator cancel can
+// abort it (the stall watchdog holds the same func directly).
+func (r *chatDownloadRegistry) setCancel(cancel context.CancelFunc) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.cancel = cancel
+}
+
+// cancelActive aborts the running download, if any, marking it failed with a canceled reason so
+// the UI surfaces the stop instead of a silent disappearance. Returns false when nothing is
+// running. The cancel func is invoked OUTSIDE the lock: cancellation can synchronously wake the
+// download goroutine, which re-enters the registry (fail()).
+func (r *chatDownloadRegistry) cancelActive() bool {
+	r.mu.Lock()
+	if r.cur == nil || r.cur.Status != "downloading" || r.cancel == nil {
+		r.mu.Unlock()
+		return false
+	}
+	cancel := r.cancel
+	r.cur.Status = "failed"
+	r.cur.Err = "canceled"
+	r.mu.Unlock()
+	cancel()
+	return true
 }
 
 // snapshot returns the active/last download state for the local-runtime topic, or nil

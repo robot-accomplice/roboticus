@@ -286,6 +286,7 @@ const (
 	controlCatalogSearch         = "models.catalog.search"
 	controlCatalogFiles          = "models.catalog.files"
 	controlCatalogInstall        = "models.catalog.install"
+	controlCatalogInstallCancel  = "models.catalog.install.cancel"
 	controlPluginInstall         = "plugin.catalog.install"
 	controlAppInstall            = "app.catalog.install"
 	controlSkillsReload          = "skills.reload"

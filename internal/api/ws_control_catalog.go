@@ -135,6 +135,21 @@ func handleCatalogInstallControl(ctx context.Context, deps WSHandlerDeps, cmd Co
 	}
 }
 
+// handleCatalogInstallCancelControl cancels the in-flight chat-model download on operator
+// request. The stall watchdog already reaps a stalled fetch; this is the explicit cancel. It
+// reports canceled=false honestly when no download is running (no silent no-op).
+func handleCatalogInstallCancelControl(cmd ControlCommand) ServerMessage {
+	requestID, _ := cmd.Patch["request_id"].(string)
+	return ServerMessage{
+		Type: "models.catalog.install.cancel.response",
+		Data: map[string]any{
+			"request_id": requestID,
+			"canceled":   chatDownloads.cancelActive(),
+		},
+		Timestamp: time.Now().UTC().Format(time.RFC3339),
+	}
+}
+
 // runDownloadStallWatchdog cancels a download that records NO progress for stallTimeout. It
 // samples every checkInterval and returns when the download finishes (dlCtx canceled), so it
 // never leaks. lastProgressNanos is the UnixNano of the most recent progress (updated by the
@@ -191,6 +206,7 @@ func startChatModelInstall(deps WSHandlerDeps, spec llm.GGUFSpec, pin core.GGUFS
 		}()
 		dlCtx, cancel := context.WithCancel(context.Background())
 		defer cancel()
+		chatDownloads.setCancel(cancel)
 		dest := llm.BundledGGUFPath(cfg, spec)
 		lastPct := -1
 		var lastNotify time.Time

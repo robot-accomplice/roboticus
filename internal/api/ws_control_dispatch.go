@@ -61,6 +61,8 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleCatalogFilesControl(ctx, deps, cmd)
 	case controlCatalogInstall:
 		return handleCatalogInstallControl(ctx, deps, cmd)
+	case controlCatalogInstallCancel:
+		return handleCatalogInstallCancelControl(cmd)
 	case controlDBMaintenance:
 		return handleDBMaintenanceControl(ctx, deps, cmd)
 	case controlDBReset:
