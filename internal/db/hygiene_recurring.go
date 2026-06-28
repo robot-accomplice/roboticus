@@ -282,15 +282,11 @@ func (s *Store) repairAgedModelSelectionEvents(ctx context.Context, retentionDay
 // orchestration source past the cutoff — a task that advanced to any terminal or
 // in-progress status, or that is recent, is left alone. Set-based single DELETE.
 func (s *Store) repairStaleDeadTasks(ctx context.Context, now time.Time) (int64, error) {
-	cutoff := now.AddDate(0, 0, -staleDeadTaskRetentionDays).UTC().Format("2006-01-02 15:04:05")
-	res, err := s.ExecContext(ctx,
-		`DELETE FROM tasks
-		  WHERE source = ?
-		    AND status = 'pending'
-		    AND created_at < ?`,
-		staleDeadTaskSource, cutoff)
-	if err != nil {
-		return 0, err
-	}
-	return res.RowsAffected()
+	return s.pruneByRetentionRule(ctx, retentionRule{
+		Tables:         []string{"tasks"},
+		CutoffColumn:   "created_at",
+		ExtraWhere:     "source = ? AND status = 'pending'",
+		ExtraWhereArgs: []any{staleDeadTaskSource},
+		RetentionDays:  staleDeadTaskRetentionDays,
+	}, 0, now)
 }

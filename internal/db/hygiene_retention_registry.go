@@ -14,7 +14,8 @@ import (
 type retentionRule struct {
 	Tables           []string // one set-based DELETE per table; counts are summed
 	CutoffColumn     string   // the timestamp column compared against the cutoff
-	ExtraWhere       string   // optional; AND-ed BEFORE the cutoff predicate
+	ExtraWhere       string   // optional; AND-ed BEFORE the cutoff predicate (may contain ? placeholders)
+	ExtraWhereArgs   []any    // bind args for ExtraWhere's placeholders, in order, before the cutoff arg
 	RetentionDays    int      // 0 = use the caller's configurable retentionDays (the 0=AUTO convention)
 	MinRetentionDays int      // floor (0 = no floor)
 }
@@ -43,9 +44,10 @@ func (s *Store) pruneByRetentionRule(ctx context.Context, rule retentionRule, co
 	if rule.ExtraWhere != "" {
 		pred = rule.ExtraWhere + " AND " + pred
 	}
+	args := append(append([]any{}, rule.ExtraWhereArgs...), cutoff)
 	var total int64
 	for _, table := range rule.Tables {
-		res, err := s.ExecContext(ctx, "DELETE FROM "+table+" WHERE "+pred, cutoff)
+		res, err := s.ExecContext(ctx, "DELETE FROM "+table+" WHERE "+pred, args...)
 		if err != nil {
 			return total, err
 		}
