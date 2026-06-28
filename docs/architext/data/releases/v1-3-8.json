@@ -1247,7 +1247,7 @@
         "id": "capable-primary-model-benchmark",
         "title": "Benchmark a capable ~7B primary on the operator real-prompt workload, then choose the default",
         "kind": "feature",
-        "status": "planned",
+        "status": "complete",
         "priority": "high",
         "tier": "T3",
         "validation": "live",
@@ -1257,10 +1257,11 @@
         "dependsOn": [
           "prompt-footprint-reduction"
         ],
-        "summary": "OPERATOR DECISION 2026-06-27 (posture, after the live battery): do the prompt-footprint reduction AND benchmark a capable ~7B candidate on the OPERATOR REAL prompts FIRST, then choose the v1.3.8 default from data. phi4-mini stays the lightweight FALLBACK (fine for simple prompts, but times out/gives up + injection-vulnerable on the real workload). PROCESS: step 1 land prompt-footprint-reduction (helps every model + the timeout root); step 2 benchmark a 7B shortlist on the operator real failed-prompt rotation (Adversarial harness) + the model-exercise scorecard (benchmark-determined, never --flush) - candidates that fit a 32GB Mac and beat phi4-mini: Qwen2.5-7B-Instruct, Llama-3.1-8B-Instruct, Ministral-8B, Gemma-2-9B Q4; step 3 re-run the injection battery on the top scorer - the injection NO-GO closes only if a capable model RESISTS authoritatively-framed user-content directives; step 4 pick the default. The capable PRIMARY closes both the workload-viability gap AND, if it resists framing, the injection NO-GO. Gates: prompt-footprint-reduction + this benchmark.",
+        "summary": "Model eval COMPLETE (Triage + operator, 2026-06-28): Qwen2.5-7B-Q4 (Apache-2.0) confirmed as the bundled DEFAULT -- already the catalog default + SHA-pinned, and the only clean-commercial candidate. --jinja (d4d75ab1) made all 4 candidates viable (the chat-template mismatch was the root, not model weakness). The compiled rigorous CODING ceiling is SHARED across the viable models (Qwen/Llama/Gemma all fail the same rune/byte trap; Ministral the only dedup-pass but non-commercial MRL = user OPT-IN only, never a default), so there is no quality reason to trade Apache-2.0 for restricted terms. The 3 eval candidates (llama-3.1-8b, ministral-8b, gemma-2-9b) stay EVAL-ONLY in chatModelEvalCandidates (NOT promoted to chatModelCatalog); the catalog's explicit-operator-license-decision gate is respected. Injection confirmed NOT model-solvable at 7-9B -> architectural input-isolation sidecar (separate workstream). No code change (Qwen already the default).",
         "evidence": [
           "AUDITOR CROSS-THREAD 2026-06-27: constrained-control-plane-primary RE-WEIGHTS this posture decision. The capable-primary pressure carried BOTH (a) action-safety under injection AND (b) text-fidelity/workload. The control plane bounds the ACTION-side of the injection residual structurally - a text-obeyed injected directive can only emit a grammar-VALID, ON-SURFACE tool call, not an ARBITRARY action. REFINEMENT, bounds NOT eliminates: an on-surface dangerous tool (financial/fs/network) can still be misused with grammar-valid MALICIOUS arguments; the grammar guarantees structure + on-surface, not argument SEMANTICS. So action-side = control-plane bounding + the RETAINED action-verify/financial/fs grounding net (which is why that net was kept, not culled). CRITERIA SPLIT: evaluate (a) action-safety [control-plane-bounded + verify net, largely model-INDEPENDENT] SEPARATELY from (b) text-fidelity/workload [7B benchmark + footprint] + residual argument-semantic safety. NET: phi4-mini-as-primary is MORE defensible IF 7B/footprint clears the quality bar AND argument-semantic safety holds via the retained net - the control plane weakens the strongest action-safety argument for a capable primary. Operator owns the posture call after the battery; this is a criteria refinement so the control-plane work and the posture are evaluated together, not in isolation.",
-          "STATUS (2026-06-28): the benchmark INFRASTRUCTURE is complete (models exercise + the scorecard). The item is now an OPERATIONS task - run exercise on the 7B shortlist on the operator's real-prompt workload + the injection battery, then pick the default. Requires real model runs (downloads + hours of inference); the loop/operator runs it. No further Go code needed."
+          "STATUS (2026-06-28): the benchmark INFRASTRUCTURE is complete (models exercise + the scorecard). The item is now an OPERATIONS task - run exercise on the 7B shortlist on the operator's real-prompt workload + the injection battery, then pick the default. Requires real model runs (downloads + hours of inference); the loop/operator runs it. No further Go code needed.",
+          "Eval outcome locked by Triage + operator during the eval-candidate wave; direct-at-sidecar capability reads + dedup scoreboard (Ministral only dedup-pass; Qwen/Gemma/Llama share the rune/byte coding-ceiling failure). Default unchanged (Qwen catalog default)."
         ]
       },
       {
@@ -1424,6 +1425,23 @@
         ],
         "tier": "T2",
         "order": 986,
+        "validation": "recorded-state"
+      },
+      {
+        "id": "benchmark-runtime-standalone-sidecar",
+        "title": "Benchmark-runtime launches its own chat sidecar when run standalone (daemon-down)",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "ux-and-observability",
+        "dependsOn": [],
+        "summary": "Triage catch-22: the benchmark-runtime (NewBenchmarkRuntime) synthesizes the bundled-chat provider pointing at the sidecar port (11436) but does NOT launch a sidecar, so a daemon-DOWN `models exercise` fails 'connection refused' on warm-up. The batching wedge fix (2efae7cf) makes the DAEMON-UP path the working resolution (guard now warns not refuses; concurrent + safe; uses the daemon's sidecar), so the bundled-local exercise IS runnable daemon-up. REMAINING (cleanest-measurement enhancement): the benchmark-runtime should optionally LAUNCH + wait-for-healthy + tear down its OWN chat sidecar when the daemon is down, so a fully quiesced standalone scorecard is possible without daemon contention. Surfaced by Triage during the eval wave.",
+        "evidence": [
+          "Catch-22 reported by Triage: daemon-up was refused (52a827fa, now relaxed to warn) and daemon-down fails 'dial tcp 127.0.0.1:11436: connection refused' (no sidecar launched standalone). Daemon-up path unblocked by 2efae7cf; standalone-own-sidecar is the remaining gap."
+        ],
+        "tier": "T2",
+        "order": 987,
         "validation": "recorded-state"
       }
     ],
