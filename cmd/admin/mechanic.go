@@ -105,6 +105,8 @@ func runMechanic(repair bool) error {
 
 		runMechanicDiagnostics(ctx, store, report, jsonOut)
 
+		runMechanicHardwareAssessment(ctx, cfg, report, jsonOut)
+
 		if repair {
 			runMechanicRepairPhase(ctx, store, cfg, report, jsonOut)
 		}
