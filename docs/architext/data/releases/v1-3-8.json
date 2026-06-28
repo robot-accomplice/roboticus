@@ -1394,19 +1394,36 @@
       },
       {
         "id": "exercise-refuse-running-daemon-wedge",
-        "title": "models exercise refuses a live daemon on the same instance (state.db + sidecar wedge guard)",
+        "title": "models-exercise DB writer-lock wedge: batch result writes (real fix) + same-instance daemon warn",
         "kind": "bug-fix",
         "status": "complete",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "ux-and-observability",
         "dependsOn": [],
-        "summary": "Triage surfaced a fresh framework defect on c/v1.3.8: a ~40min Qwen-7B `models exercise` against a RUNNING daemon took the daemon's API SILENTLY unreachable mid-run (fast-fail transport error at row 34/35, no panic/OOM/fatal). RCA (operator-confirmed): the exercise opens its OWN db.Store + benchmark-runtime sidecar, so a daemon sharing the same instance's state.db + sidecar contends with it -- corrupting the benchmark scorecard and wedging the daemon under sustained load. FIX (framework-fault-first + no-silent-failures): `models exercise` now detects a live daemon on the SAME instance via the per-instance PID file and REFUSES by default with an actionable message (stop the daemon, or --allow-running-daemon to override with a loud warning); a daemon on a different instance never trips it. Exercise must own the store + sidecar exclusively (run standalone).",
+        "summary": "Triage surfaced a fresh framework defect on c/v1.3.8: a ~40min Qwen-7B `models exercise` against a RUNNING daemon took the daemon's API SILENTLY unreachable mid-run. RCA (operator-directed): the wedge was SQLite WRITER-LOCK contention (NOT CPU/RAM) -- the exercise wrote ONE transaction PER scored row, churning the single writer lock and starving the daemon's API handlers. REAL FIX (systemic, db-contention discipline): BATCH the exercise result writes (db.InsertExerciseResults, 16 rows/transaction; tail flushed on completion AND cancel) so the writer lock is held briefly + infrequently -> daemon and exercise run CONCURRENTLY without wedging. Durability tradeoff respected: batching applied ONLY to loss-tolerant re-runnable benchmark observations; financial/audit/security writes stay individually durable. Because concurrency is now SAFE not forbidden, the same-instance daemon guard relaxed from refuse -> WARN (defense-in-depth: surfaces a live daemon so the operator can quiesce for a clean baseline, but no longer blocks; --allow-running-daemon override removed). Result-write path split to exercise_results_write.go (500-line cap).",
         "evidence": [
-          "Fixed in cmd/models (refuseExerciseAgainstRunningDaemon in models_benchmark_preflight.go + --allow-running-daemon flag); unit-tested (refuse default / override / no-daemon). Surfaced by Triage during the v1.3.8 eval-candidate model exercise wave."
+          "Real fix commit 2efae7cf (db.InsertExerciseResults batch + buffered exercise loop + warnIfDaemonRunningOnInstance). Interim refuse-guard 52a827fa superseded (relaxed to warn). Unit-tested (batch-persists-all-rows + warn-guard). Surfaced + RCA'd by Triage during the eval-candidate exercise wave; root + fix operator-directed."
         ],
         "tier": "T2",
         "order": 985,
+        "validation": "recorded-state"
+      },
+      {
+        "id": "batch-high-frequency-loss-tolerant-writers",
+        "title": "Audit + batch other high-frequency loss-tolerant DB writers (telemetry, event-trails, dashboard exercise route)",
+        "kind": "enhancement",
+        "status": "planned",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "ux-and-observability",
+        "dependsOn": [],
+        "summary": "Follow-on to the exercise write-batching fix (exercise-refuse-running-daemon-wedge): apply the same db-contention discipline (buffer + batch transactions) to the OTHER high-frequency state.db writers so they do not churn the single SQLite writer lock either -- the dashboard exercise API route (internal/api/routes/routing_admin_exercise*.go, currently per-row InsertExerciseResult), plus an audit of telemetry and event-trail writers. LOSS-TOLERANT writers only (re-runnable / fungible); financial/audit/security writes stay individually durable. Operator-directed during the wedge RCA.",
+        "evidence": [
+          "Identified during the v1.3.8 wedge RCA (Triage + operator). The exercise CLI path is fixed (2efae7cf); the dashboard exercise route + telemetry/event-trail writers are the remaining audit."
+        ],
+        "tier": "T2",
+        "order": 986,
         "validation": "recorded-state"
       }
     ],
