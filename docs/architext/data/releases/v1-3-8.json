@@ -1278,7 +1278,7 @@
         "id": "finalization-instruction-shaping",
         "title": "Shape the finalization instruction so the weak model OUTPUTS the answer, not meta-commentary about finalizing",
         "kind": "enhancement",
-        "status": "done",
+        "status": "complete",
         "priority": "high",
         "tier": "T2",
         "validation": "recorded-state",
