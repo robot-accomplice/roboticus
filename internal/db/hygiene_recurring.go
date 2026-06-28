@@ -111,17 +111,11 @@ const turnDiagnosticRetentionMinDays = 7
 // DELETE: the writer is held only for the one statement, and once it runs each
 // heartbeat the table stays small so every subsequent pass is cheap.
 func (s *Store) repairAgedTurnDiagnostics(ctx context.Context, retentionDays int, now time.Time) (int64, error) {
-	if retentionDays < turnDiagnosticRetentionMinDays {
-		retentionDays = turnDiagnosticRetentionMinDays
-	}
-	cutoff := now.AddDate(0, 0, -retentionDays).UTC().Format("2006-01-02 15:04:05")
-	res, err := s.ExecContext(ctx,
-		`DELETE FROM turn_diagnostic_events WHERE created_at < ?`, cutoff)
-	if err != nil {
-		return 0, err
-	}
-	n, _ := res.RowsAffected()
-	return n, nil
+	return s.pruneByRetentionRule(ctx, retentionRule{
+		Tables:           []string{"turn_diagnostic_events"},
+		CutoffColumn:     "created_at",
+		MinRetentionDays: turnDiagnosticRetentionMinDays,
+	}, retentionDays, now)
 }
 
 // staleMemoryRetentionDays bounds how long a DEMOTED memory row (memory_state='stale')
@@ -140,19 +134,12 @@ const staleMemoryRetentionDays = 45
 // memory past staleMemoryRetentionDays. Set-based per table; ONLY the stale tier, ONLY past
 // the generous cutoff — the active brain is untouched and the writer is held only briefly.
 func (s *Store) repairAgedStaleMemory(ctx context.Context, now time.Time) (int64, error) {
-	cutoff := now.AddDate(0, 0, -staleMemoryRetentionDays).UTC().Format("2006-01-02 15:04:05")
-	var removed int64
-	for _, table := range []string{"episodic_memory", "semantic_memory"} {
-		res, err := s.ExecContext(ctx,
-			`DELETE FROM `+table+` WHERE memory_state = 'stale' AND created_at < ?`, cutoff)
-		if err != nil {
-			return removed, err
-		}
-		if n, cErr := res.RowsAffected(); cErr == nil {
-			removed += n
-		}
-	}
-	return removed, nil
+	return s.pruneByRetentionRule(ctx, retentionRule{
+		Tables:        []string{"episodic_memory", "semantic_memory"},
+		CutoffColumn:  "created_at",
+		ExtraWhere:    "memory_state = 'stale'",
+		RetentionDays: staleMemoryRetentionDays,
+	}, 0, now)
 }
 
 // stuckPlannedDelegationRetentionDays bounds how long a delegation outcome may sit
@@ -283,17 +270,11 @@ func (s *Store) repairAgedPipelineTraces(ctx context.Context, retentionDays int,
 // only on session-cascade before this). No child table references it, so a single
 // set-based DELETE on the age cutoff suffices; reuses the same RCA-floor rationale.
 func (s *Store) repairAgedModelSelectionEvents(ctx context.Context, retentionDays int, now time.Time) (int64, error) {
-	if retentionDays < turnDiagnosticRetentionMinDays {
-		retentionDays = turnDiagnosticRetentionMinDays
-	}
-	cutoff := now.AddDate(0, 0, -retentionDays).UTC().Format("2006-01-02 15:04:05")
-	res, err := s.ExecContext(ctx,
-		`DELETE FROM model_selection_events WHERE created_at < ?`, cutoff)
-	if err != nil {
-		return 0, err
-	}
-	n, _ := res.RowsAffected()
-	return n, nil
+	return s.pruneByRetentionRule(ctx, retentionRule{
+		Tables:           []string{"model_selection_events"},
+		CutoffColumn:     "created_at",
+		MinRetentionDays: turnDiagnosticRetentionMinDays,
+	}, retentionDays, now)
 }
 
 // repairStaleDeadTasks removes abandoned pending orchestration tasks older than
