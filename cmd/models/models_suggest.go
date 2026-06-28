@@ -14,6 +14,23 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// suggestLess orders the recommendation chain. LOCAL-FIRST is the load-bearing
+// rule: `suggest` is the COLD-START recommender, and on a fresh box no model has
+// been measured — a cloud model's score is only an uncalibrated baseline PRIOR, so
+// ranking it above a fitting local model defaults the user to PAID cloud on a
+// guess. Local (free, private, fits) wins the primary slot; cloud falls to
+// fallbacks. Real measurements live on the routing path, not here. Within a
+// locality tier, order by composite score then name for stability.
+func suggestLess(iLocal, jLocal bool, iScore, jScore float64, iName, jName string) bool {
+	if iLocal != jLocal {
+		return iLocal
+	}
+	if iScore != jScore {
+		return iScore > jScore
+	}
+	return iName < jName
+}
+
 var modelsSuggestCmd = &cobra.Command{
 	Use:   "suggest",
 	Short: "Scan providers and recommend an optimal model chain with quality rationale",
@@ -103,10 +120,7 @@ directly to your config, merge it with existing fallbacks, or copy a TOML snippe
 
 		// Sort by composite score descending.
 		sort.Slice(available, func(i, j int) bool {
-			if available[i].score != available[j].score {
-				return available[i].score > available[j].score
-			}
-			return available[i].name < available[j].name
+			return suggestLess(available[i].local, available[j].local, available[i].score, available[j].score, available[i].name, available[j].name)
 		})
 
 		// Recommend top models, ensuring at least one cloud model for resilience.
