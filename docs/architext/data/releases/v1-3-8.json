@@ -483,7 +483,8 @@
         "evidence": [
           "roadmap: models-suggest-local-first-measured-not-coldstart (section Local runtime)",
           "AUDIT GAP (2026-06-28, NOT-STARTED): models_suggest.go:86-102 scores a model by LookupBaselineQuality, but BaselineQualityInfo.Known means 'has a cold-start PRIOR' (exercise_baselines.go:99), NOT 'measured' - so an uncalibrated cloud prior (0.76) outranks an unscored local (0.30+0.15 locality). Correct fix needs the MEASURED signal: consult real observation count (profile.GlobalObservationCount / LatencyTracker.ObservationCount) so cold-start priors do NOT outrank local; recommend local-first until a cloud model is actually measured-better. Needs measured-vs-prior plumbing into the suggest scoring (do NOT just inflate the locality magic number).",
-          "DONE (2a0e0af6, 2026-06-28): suggestLess makes locality a sort TIER, not a +0.15 tie-breaker. suggest is the COLD-START recommender (no measurements exist), so a fitting LOCAL model wins the primary slot over a paid cloud model whose score is only an uncalibrated baseline PRIOR; cloud falls to fallbacks. Real measurements rank on the routing path, not here. No magic number. suggestLess unit-tested."
+          "DONE (2a0e0af6, 2026-06-28): suggestLess makes locality a sort TIER, not a +0.15 tie-breaker. suggest is the COLD-START recommender (no measurements exist), so a fitting LOCAL model wins the primary slot over a paid cloud model whose score is only an uncalibrated baseline PRIOR; cloud falls to fallbacks. Real measurements rank on the routing path, not here. No magic number. suggestLess unit-tested.",
+          "KNOWN LIMITATION (Auditor, 2026-06-28): local-first is currently UNCONDITIONAL (no RAM-fit gate). Fitting-local-first is folded into local-route-predicate-unification (needs per-model size data the suggest command does not fetch + a shared fit predicate). Common case correct; edge case = a too-big user ollama model recommended primary on a small box."
         ],
         "tier": "T2",
         "order": 20,
@@ -574,7 +575,8 @@
         "dependsOn": [],
         "summary": "Auditor: finish the route-class generalization started by EffectiveRouteIsLocal (route-gate-effective-override). Unify findLocalModel/findAgencyLocalRoute (model SELECTION) onto one routing-aware predicate, delete the Status()-health variant, and add a test asserting the predicates can NOT disagree. Closes the class behind the F28 latent edge (deferred-edge, inert under prod local-primary, bites cloud-primary+prefer-local).",
         "evidence": [
-          "Auditor v1.3.7 gate forward-rec (/tmp/v1.3.7-remediation-cynical-review.md)"
+          "Auditor v1.3.7 gate forward-rec (/tmp/v1.3.7-remediation-cynical-review.md)",
+          "AUDITOR FINDING on 2a0e0af6 (2026-06-28, LOW-MED, valid): suggestLess ranks local-first UNCONDITIONALLY with no RAM-fit filter, so an under-resourced box with a too-big user-pulled ollama model would recommend that local PRIMARY over a working cloud fallback - 'local-first for ALL boxes', not the title's 'capable boxes'. Correct fix = FITTING-local-first: a local ranks primary only if it fits the host. BLOCKER to a cheap fix: the suggest command has NO per-model size data (probeProvider returns names only) and FitsRAM is catalog-only - so a general fit guard needs per-model sizing + a fit predicate SHARED with routing (this item), i.e. it belongs here, not as a one-off gate in suggest. Common case is correct (bundled-local is the always-fitting floor); routing refines by measurement. Test to add: under-resourced box + too-big local -> cloud primary."
         ],
         "tier": "T2",
         "order": 30,
