@@ -55,6 +55,35 @@ type executorAdapter struct {
 	// build time when the bundled chat host AND the backstop are both enabled.
 	// nil leaves the loop behavior unchanged.
 	littleLamb *littlelamb.ConstrainedCaller
+	// bundledChatCtxSize is the resolved --ctx-size of the bundled chat sidecar
+	// (resolveChatTuning). It clamps the context budget when the primary is the
+	// bundled-local route, whose dynamic window is absent from the static model
+	// table; 0 when not applicable.
+	bundledChatCtxSize int
+}
+
+// effectiveContextWindow resolves the context window fed to the budgeter. A known
+// static model window wins; otherwise, when the primary is the bundled-local
+// sidecar (its window is the operator-configurable --ctx-size, absent from the
+// static table), clamp to that real ctx-size so heavy turns do not build requests
+// the sidecar 400s on. Else 0, and the budgeter falls back to its configured tier.
+func effectiveContextWindow(primary string, bundledCtxSize int) int {
+	return clampContextWindow(
+		llm.ContextWindowForModel(primary),
+		bundledCtxSize,
+		strings.Contains(primary, llm.SidecarChatModelName),
+	)
+}
+
+// clampContextWindow is the pure window-selection rule (see effectiveContextWindow).
+func clampContextWindow(staticWindow, bundledCtxSize int, primaryIsBundled bool) int {
+	if staticWindow > 0 {
+		return staticWindow
+	}
+	if primaryIsBundled && bundledCtxSize > 0 {
+		return bundledCtxSize
+	}
+	return 0
 }
 
 func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (string, int, error) {
@@ -63,7 +92,7 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 		promptCfg.Skills = a.skillNames()
 	}
 	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg, a.useDigest)
-	ctxBuilder.SetModelContextWindow(llm.ContextWindowForModel(a.llmSvc.Primary()))
+	ctxBuilder.SetModelContextWindow(effectiveContextWindow(a.llmSvc.Primary(), a.bundledChatCtxSize))
 
 	loopCfg := agent.DefaultLoopConfig()
 	loopCfg.MaxLoopDuration = effectiveLoopDuration(a.maxTurnDuration, sess, loopCfg.MaxLoopDuration, a.llmSvc.ModelCallTimeout(a.llmSvc.Primary()))
@@ -377,6 +406,9 @@ type streamAdapter struct {
 	cacheCfg      *core.CacheConfig
 	useDigest     bool
 	skillNames    func() []string
+	// bundledChatCtxSize clamps the budget to the bundled sidecar ctx-size on the
+	// bundled-local route (see effectiveContextWindow).
+	bundledChatCtxSize int
 }
 
 func (a *streamAdapter) PrepareStream(ctx context.Context, sess *session.Session) (*llm.Request, error) {
@@ -385,7 +417,7 @@ func (a *streamAdapter) PrepareStream(ctx context.Context, sess *session.Session
 		promptCfg.Skills = a.skillNames()
 	}
 	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg, a.useDigest)
-	ctxBuilder.SetModelContextWindow(llm.ContextWindowForModel(a.llmSvc.Primary()))
+	ctxBuilder.SetModelContextWindow(effectiveContextWindow(a.llmSvc.Primary(), a.bundledChatCtxSize))
 	req := ctxBuilder.BuildRequest(sess)
 	req.Stream = true
 	return req, nil
