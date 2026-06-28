@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"roboticus/internal/core"
+	"roboticus/internal/hardware"
 	"roboticus/internal/llm"
 )
 
@@ -59,9 +60,12 @@ var setupCmd = &cobra.Command{
 			}
 		}
 
-		// 4. Offer the always-runnable local chat bootstrap; the running agent then
-		// helps the user pick a hardware-appropriate model (recommend_local_model).
-		chatChoice := promptLocalChatModel(scanner)
+		// 4. Assess the hardware, then offer the local chat bootstrap. The assessment
+		// (RAM + cores + GPU backend + the hardware-recommended model) is shown so the
+		// choice is informed; the floor stays the default (fast bootstrap) and the
+		// running agent re-checks under live contention (recommend_local_model).
+		assessment := hardware.Detect(cmd.Context(), &core.Config{})
+		chatChoice := promptLocalChatModel(scanner, assessment)
 
 		// Write config.
 		configDir := core.ConfigDir()
@@ -97,28 +101,78 @@ var setupCmd = &cobra.Command{
 	},
 }
 
-// promptLocalChatModel offers to install the always-runnable FLOOR chat model as a
-// local bootstrap and returns its spec when the operator accepts (nil when
-// declined). The floor runs on any machine; once roboticus is running, the agent
-// grounds a hardware-appropriate recommendation via recommend_local_model and can
-// switch with set_local_model. Defaults to yes (Enter or y) — it is the recommended
-// path to a working local model with no Ollama and no API key.
-func promptLocalChatModel(scanner *bufio.Scanner) *llm.GGUFSpec {
+// promptLocalChatModel shows the hardware assessment, then offers to install a local
+// chat bootstrap, returning the chosen model's spec (nil when declined). The FLOOR is
+// the default (Enter/y) — a fast bootstrap that runs on any machine; when the hardware
+// supports a larger model the user can opt straight into the hardware-recommended one
+// ('r'). Either way the running agent re-checks under live contention via
+// recommend_local_model and can switch with set_local_model. No Ollama, no API key.
+func promptLocalChatModel(scanner *bufio.Scanner, a hardware.Assessment) *llm.GGUFSpec {
+	printHardwareAssessment(a)
 	floor := llm.FloorChatModel()
-	sizeGB := float64(floor.GGUF.Size) / (1 << 30)
-	fmt.Printf("\nInstall a local chat assistant to start with (%s, ~%.1fGB, runs on any machine)?\n", floor.Label, sizeGB)
-	fmt.Println("It needs no Ollama and no API key, downloads on first start, and can then help you")
-	fmt.Println("pick a model suited to your hardware.")
-	fmt.Print("Install local chat assistant [Y/n]: ")
-	gguf := floor.GGUF
+	floorGGUF := floor.GGUF
+	rec := a.RecommendedChatModel
+
+	// Recommended == floor (a low-RAM host): one sensible bootstrap, so a simple yes/no.
+	if rec.ID == floor.ID {
+		fmt.Printf("\nInstall a local chat assistant to start with (%s, ~%.1fGB, runs on any machine)?\n", floor.Label, modelSizeGB(floor))
+		fmt.Println("It needs no Ollama and no API key, and downloads on first start.")
+		fmt.Print("Install local chat assistant [Y/n]: ")
+		if !scanner.Scan() {
+			return &floorGGUF
+		}
+		switch strings.ToLower(strings.TrimSpace(scanner.Text())) {
+		case "", "y", "yes":
+			return &floorGGUF
+		default:
+			return nil
+		}
+	}
+
+	// The hardware supports a larger model than the floor. Default stays the floor (fast
+	// bootstrap; the agent can upgrade under live contention), with an opt-in to the
+	// hardware-recommended model now.
+	recGGUF := rec.GGUF
+	fmt.Println("\nInstall a local chat assistant to start with? (no Ollama, no API key, downloads on first start)")
+	fmt.Printf("  [Y] %s  (~%.1fGB floor, runs on any machine, fast)\n", floor.Label, modelSizeGB(floor))
+	fmt.Printf("  [r] %s  (recommended for your hardware, ~%.1fGB)\n", rec.Label, modelSizeGB(rec))
+	fmt.Println("  [n] none")
+	fmt.Print("Choose [Y/r/n]: ")
 	if !scanner.Scan() {
-		return &gguf
+		return &floorGGUF
 	}
 	switch strings.ToLower(strings.TrimSpace(scanner.Text())) {
 	case "", "y", "yes":
-		return &gguf
+		return &floorGGUF
+	case "r", "rec", "recommended":
+		return &recGGUF
 	default:
 		return nil
+	}
+}
+
+// modelSizeGB renders a model's download size in GB for the prompts.
+func modelSizeGB(m llm.ChatModel) float64 { return float64(m.GGUF.Size) / (1 << 30) }
+
+// printHardwareAssessment shows the install-time hardware summary + the recommended
+// model, so the user's bootstrap choice is informed by what the machine can run.
+func printHardwareAssessment(a hardware.Assessment) {
+	ramGB := float64(a.TotalRAMBytes) / (1 << 30)
+	fmt.Printf("\nHardware assessment: %.1f GB RAM, %d physical cores, %s.\n", ramGB, a.PhysicalCores, gpuDescription(a.GPU))
+	fmt.Printf("Recommended local chat model for this hardware: %s.\n", a.RecommendedChatModel.Label)
+}
+
+// gpuDescription renders the GPU backend honestly: Metal is confirmed on macOS; Vulkan
+// is a platform capability used only IF a compatible GPU is present (confirmed at first
+// run by the chat host's functional probe); otherwise CPU inference.
+func gpuDescription(b hardware.GPUBackend) string {
+	switch b {
+	case hardware.GPUBackendMetal:
+		return "Metal GPU acceleration"
+	case hardware.GPUBackendVulkan:
+		return "Vulkan GPU acceleration (if a compatible GPU is present)"
+	default:
+		return "CPU inference (no GPU offload)"
 	}
 }
 
