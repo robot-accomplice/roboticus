@@ -402,7 +402,8 @@
         "dependsOn": [],
         "summary": "Strixfeind triage follow-on 2026-06-25 (operator: explicitly out of scope for the thread-cap fix). The bundled llama.cpp sidecar runs PURE CPU (no -ngl / no GPU offload). On a Strix Halo APU (Radeon 8060S iGPU, RDNA 3.5, 124 GiB UNIFIED memory) - and on any dGPU host - Vulkan/ROCm GPU offload is likely a far bigger throughput win than CPU thread count: unified memory lets the iGPU address the whole model with no PCIe copy. Requires a GPU-enabled llama-server build/backend selection (Vulkan = portable; ROCm AMD-specific; Metal already implicit on Apple Silicon) + capability detection to pick CP  [triage/probe 2026-06-25; roadmap bundled-sidecar-gpu-offload]",
         "evidence": [
-          "roadmap: bundled-sidecar-gpu-offload (section Local runtime)"
+          "roadmap: bundled-sidecar-gpu-offload (section Local runtime)",
+          "AUDIT (2026-06-28): the gpu_layers knob ALREADY EXISTS (config_models.go:64, full-offload-by-default chat_sidecar.go:288 where a GPU backend is present) - summary was stale. Remaining is NOT Go config: a Vulkan/ROCm-enabled llama-server build + GPU capability detection + a backend-active diagnostic; validation needs AMD Radeon hardware (strixfeind). Loop/external."
         ],
         "tier": "T2",
         "order": 20,
@@ -412,14 +413,15 @@
         "id": "context-budget-clamp-to-sidecar-ctx",
         "title": "Clamp the context budget to the bundled host's real ctx-size + expose a ctx_size knob (F14)",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "complete",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "local-runtime-responsiveness",
         "dependsOn": [],
         "summary": "Strixfeind triage F14 2026-06-25. The prompt budgeter and the bundled chat sidecar disagree on the window by up to 16x: [context] max_tokens=128000 and [context_budget] tiers to l3=32000 size prompts large, but the sidecar launches --ctx-size 16384 (v1.3.6 raised it from 8192; chatCtxSize, NOT exposed in [models.local_chat_host] which only has enable+gguf). So heavy turns (memory + tool catalog + conversation) build requests > 16384 that the sidecar 400s on -> the 'no meaningful response' bug (now at least classified honestly via the F14 ErrContextCapacity fix). FIX: (1) clamp the EFFECTIVE co  [triage/probe 2026-06-25; roadmap context-budget-clamp-to-sidecar-ctx]",
         "evidence": [
-          "roadmap: context-budget-clamp-to-sidecar-ctx (section Local runtime)"
+          "roadmap: context-budget-clamp-to-sidecar-ctx (section Local runtime)",
+          "DONE (bb3256af, 2026-06-28): ContextWindowForModel('bundled-local')=0 made the budgeter fall to the L3 tier (32000) so heavy bundled-route turns built requests the 16384 sidecar 400s on. Fix: thread resolveChatTuning.CtxSize (the ctx_size knob, which ALREADY EXISTED at config_models.go:53 - summary was stale) into executorAdapter + streamAdapter; pure clampContextWindow rule sets the budget window to the real sidecar ctx-size on the bundled-local route. Truth-table test. build/gofmt/vet/full daemon tests green."
         ],
         "tier": "T2",
         "order": 20,
@@ -437,7 +439,8 @@
         "summary": "First-boot hardware analysis + opt-in throughput profiling, with a RAM-FIT model-selection dimension (operator/Triage 2026-06-27, validated in prod). The scorecard already tracks \"Model Avg Time\"; add an on-hardware RAM-fit dimension and have the installer/router AUTO-RIGHT-SIZE the bundled default — pick a local model that fits host RAM with headroom (phi4-mini class for <=32GB) instead of shipping a 14B (~11.4GB) that swaps into 71-120s timeouts. Extends \"preferred-local-model = benchmark-determined\" to include host RAM-fit, not quality alone. Pairs with the headline less-memory-sensitive-fallback-model (pressure-aware runtime fallback). CONTENTION+PROFILE-AWARE (operator 2026-06-27): \"fit RAM\" means available UNDER CONTENTION, not total/idle. Two profiles need different picks — DEDICATED (framework+model only -> can use most of host) vs SHARED/DESKTOP (compute shared with user apps -> RESERVE HEADROOM, keep model+framework < ~50% RAM so bursty user workloads do not push the model into swap; the 14B \"fit\" 32GB isolated but swapped once the ~9GB app-pile was active). Make the profile a setting OR detect desktop-GUI-vs-headless (default to safer SHARED). Treat the scorecard isolated \"Model Avg Time\" as OPTIMISTIC — weight contended runtime. Not a static RAM-total fit.",
         "evidence": [
           "roadmap: hardware-profile-fit-and-throughput (section Local runtime)",
-          "prod-validated 2026-06-27: 14B 11.4GB swap-timeouts -> phi4-mini 4.43GB, ~22-25s turns"
+          "prod-validated 2026-06-27: 14B 11.4GB swap-timeouts -> phi4-mini 4.43GB, ~22-25s turns",
+          "AUDIT GAP (2026-06-28, PARTIAL): SelectChatModel (chat_catalog.go:127) fits TOTAL RAM; the contention-aware dimension is missing (hostresources.Snapshot has MemoryAvailableBytes + SwapUsedBytes, not consumed for selection). Add a contention-aware variant (available vs total + dedicated/shared profile)."
         ],
         "tier": "T2",
         "order": 20,
@@ -475,7 +478,8 @@
         "dependsOn": [],
         "summary": "`roboticus models suggest` recommends a CLOUD-FIRST chain on a fresh box (primary openrouter/deepseek-v4-pro + 4 cloud fallbacks, each 'uncalibrated cold-start prior' 0.76-0.91) and buries the only local model last ('no baseline, run exercise'), with [A] Apply replacing primary+fallbacks with the cloud chain — the OPPOSITE of local-first, and on a capable local box (Ryzen AI Max) it defaults the user to paid cloud. ROOT CAUSE (internal/llm/profile_select.go:53-71): unscored LOCAL models are forced to LOWEST priority by isLowestPriorityLocal (IsLocal && GlobalObservationCount < confidenceThresh  [triage/probe 2026-06-25; roadmap models-suggest-local-first-measured-not-coldstart]",
         "evidence": [
-          "roadmap: models-suggest-local-first-measured-not-coldstart (section Local runtime)"
+          "roadmap: models-suggest-local-first-measured-not-coldstart (section Local runtime)",
+          "AUDIT GAP (2026-06-28, NOT-STARTED): models_suggest.go:86-102 scores a model by LookupBaselineQuality, but BaselineQualityInfo.Known means 'has a cold-start PRIOR' (exercise_baselines.go:99), NOT 'measured' - so an uncalibrated cloud prior (0.76) outranks an unscored local (0.30+0.15 locality). Correct fix needs the MEASURED signal: consult real observation count (profile.GlobalObservationCount / LatencyTracker.ObservationCount) so cold-start priors do NOT outrank local; recommend local-first until a cloud model is actually measured-better. Needs measured-vs-prior plumbing into the suggest scoring (do NOT just inflate the locality magic number)."
         ],
         "tier": "T2",
         "order": 20,
@@ -494,7 +498,8 @@
         ],
         "summary": "Operator (via Triage): the HUMAN-FACING FRONT of hardware-profile-fit/auto-right-size. roboticus setup must ASK pointed JARGON-FREE questions and feed them + AUTO-DETECTED hardware into the contention-aware right-size. SPLIT: auto-detect what the machine knows (RAM, GPU, headless-vs-desktop); ASK what only the user knows (intent, future resource-sharing, quality/speed). HARD CONSTRAINT: jargon-free — NO quantization/context-window/GPU-layers/tokens-per-second/VRAM; ask about OUTCOMES. Questions: (1) resource-sharing \"will you use this computer for other things (browsing, work apps, calls) while the assistant runs, or is it mostly dedicated to it?\" -> dedicated-vs-shared headroom; (2) use case [quick chats & simple Qs / research, writing & detailed thinking / coding / running tasks on its own] -> capability+size; (3) quality-vs-speed \"smartest-possible-but-slower vs quick-good-enough?\" -> tradeoff pick; (optional) \"just you or several at once?\" -> concurrency. CAUTIONARY ADVISORY (advise-not-parent / educate-not-forbid): when the answers OR detected hardware point to a heavier/slower model, surface a plain-language warning BEFORE pinning (\"Heads up: on this computer the smartest models run slowly and may sometimes time out before finishing; a lighter model answers faster and rarely times out\") — ADVISORY not blocking, jargon-free (\"slow to respond / may time out\", never \"exceeds per_provider_timeout / low tok/s\"), shown inline next to the choice (\"Smartest — slower, may time out on this machine\" vs \"Fast — answers quickly\"). Then pick+pin + EXPLAIN in plain language (\"Picked a fast, lightweight model because you will be using this Mac for other work too\"). Few questions, sensible defaults pre-selected, reversible via a settings page (config-easy-path). Ties: zero-timeout bar (right-size makes timeouts unreachable; this covers a user OVERRIDE toward a too-heavy model), advise-not-parent, config-easy-path.",
         "evidence": [
-          "operator via Local Triage 2026-06-27: setup-UX + timeout-caution spec"
+          "operator via Local Triage 2026-06-27: setup-UX + timeout-caution spec",
+          "AUDIT GAP (2026-06-28): the detection (hostresources.Sample) + selection (SelectChatModel) ALREADY EXIST; the gap is entirely in cmd/configcmd/setup.go promptLocalChatModel, which installs the floor model unconditionally and asks none of the jargon-free questions / shows no timeout caution."
         ],
         "tier": "T2",
         "order": 20,
@@ -668,7 +673,8 @@
         "dependsOn": [],
         "summary": "Make the bundled llama.cpp chat route bulletproof for the framework's own loop/parser. (1) STOP SEQUENCES: pass the framework's delimiters (e.g. </action>, '\\nObservation:', '###', a tool-call close token) as llama.cpp stop tokens so the model halts immediately after a tool call instead of over-generating + predicting the tool's own output (a classic custom-agent-loop bug). (2) GBNF GRAMMAR: for tool-call turns, pass a JSON-schema GBNF grammar so the sampler makes malformed tool-call output physically impossible — eliminates parser breakage on the local route. Both are llama.cpp-native feature  [triage/probe 2026-06-25; roadmap bundled-chat-loop-control-stop-and-grammar]",
         "evidence": [
-          "roadmap: bundled-chat-loop-control-stop-and-grammar (section Local runtime)"
+          "roadmap: bundled-chat-loop-control-stop-and-grammar (section Local runtime)",
+          "AUDIT GAP (2026-06-28, NOT-STARTED): Request.Stop []string exists (provider.go:183) but is never populated with the framework delimiters; no Grammar/GBNF field exists on Request at all. Fix: add Request.Grammar, serialize it in client_formats.go, and populate Stop + Grammar on the LOCAL route at request assembly. Unit-testable on serialization; live needs a running sidecar."
         ],
         "tier": "T2",
         "order": 40,
@@ -678,14 +684,15 @@
         "id": "bundled-local-deadline-graceful-degradation",
         "title": "Bundled-local: a slow local model degrades gracefully instead of tripping the breaker",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "complete",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "local-runtime-responsiveness",
         "dependsOn": [],
         "summary": "Strixfeind triage remediation-direction 2026-06-25 (defense-in-depth behind the v1.3.6 host-scaled thread fix). Even correctly threaded, a legitimately-slow local model (large model / modest host) can exceed the inference deadline; today that maps straight to 'measured provider failed' -> 'all providers failed' -> the bundled-chat circuit breaker opens, and a fresh-install benchmark turn every ~75s kept the breaker from ever seeing a clean success to recover. Re-examine the bundled-local per-model inference deadline so a slow local route degrades gracefully (longer/derived local deadline, or s  [triage/probe 2026-06-25; roadmap bundled-local-deadline-graceful-degradation]",
         "evidence": [
-          "roadmap: bundled-local-deadline-graceful-degradation (section Local runtime)"
+          "roadmap: bundled-local-deadline-graceful-degradation (section Local runtime)",
+          "VERIFIED ALREADY DONE (2026-06-28, no code change): the audit conflated the routing latency-budget (PerProviderTimeoutSecs) with the inference deadline. ModelCallTimeout (service_status.go:84) resolves provider-override -> LOCAL 300s -> cloud 120s (defaultLocalCallTimeout=300s, client.go:35, returned for p.IsLocal client.go:187), 'so a slow local model is not killed mid-call'. And breakerSkipLoadTimeout (service_attempt.go:99/152, 'busy not down') skips the breaker on a local deadline timeout. Both of the item's asks (longer/derived local deadline + graceful degradation, not breaker-trip) are implemented."
         ],
         "tier": "T2",
         "order": 40,
@@ -763,14 +770,15 @@
         "id": "guard-retries-compound-local-latency",
         "title": "Bound guard-triggered retries on slow local routes (each rejection ~doubles turn cost)",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "complete",
         "priority": "medium",
         "owner": "maintainer",
         "workstreamId": "behavioral-correctness",
         "dependsOn": [],
         "summary": "Strixfeind triage F7 2026-06-25. loop_think.go:207 shows task_deferral ('action-bearing turn finalized without...') and execution_truth ('semantic FALSE_COMPLETION detected...') guard rejections, each forcing another full inference. On a ~74s local model every guard rejection roughly DOUBLES turn cost. Ties to the standing guards-net-harmful cull (these are exactly the reactive over-constrainers slated for removal) and the per-turn retry-cost ceiling: relax/suppress retry-inducing guards on slow local routes and/or bound per-turn retry spend so a local turn can't be retried into the ground.  [triage/probe 2026-06-25; roadmap guard-retries-compound-local-latency]",
         "evidence": [
-          "roadmap: guard-retries-compound-local-latency (section Guards)"
+          "roadmap: guard-retries-compound-local-latency (section Guards)",
+          "VERIFIED ALREADY DONE (audit + 2026-06-28): retry suppression on the local route is implemented - pipeline_stages_inference.go:67-69 sets liveRetryPolicy.MaxRetries=0 when inferenceRouteIsLocal, and the verifier retry is suppressed on local (pipeline_stages_inference_verifier.go:39). So guard rejections no longer force another full inference on a slow local route. Only residual: a unit test asserting MaxRetries==0 on the local route (coverage, low priority)."
         ],
         "tier": "T2",
         "order": 40,
@@ -787,7 +795,8 @@
         "dependsOn": [],
         "summary": "Strixfeind triage S1 2026-06-25 (Rule 14 RCA instrumentation gap). On the dashboard Observability -> Errors & Logs, every 'inference' group entry from the context-deadline-exceeded path reads 'no stage detail recorded - open the turn trace for full RCA'. The timeout-path failures do not capture stage detail, undercutting post-hoc RCA on exactly this failure mode (the strixfeind breaker-open incident was diagnosable only from host ps/logs, not the product's own error surface). Record which stage/provider/attempt + the deadline value on the timeout path so the failure is self-diagnosable from re  [triage/probe 2026-06-25; roadmap inference-timeout-rca-stage-detail]",
         "evidence": [
-          "roadmap: inference-timeout-rca-stage-detail (section Observability)"
+          "roadmap: inference-timeout-rca-stage-detail (section Observability)",
+          "AUDIT GAP (2026-06-28, NOT-STARTED): the model_attempt_finished error event (service_attempt.go:212) records reason_code 'provider_timeout' (classifyInferenceError, inference_observer.go:45-101) but NO stage detail or the deadline value, so the dashboard shows 'no stage detail recorded'. Fix: record the deadline duration + the attempt phase (and ideally send/first-token/streaming sub-stage) on the timeout path. Instrumentation only, zero behavior risk."
         ],
         "tier": "T2",
         "order": 40,
