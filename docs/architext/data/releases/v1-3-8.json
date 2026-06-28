@@ -1023,7 +1023,8 @@
         "dependsOn": [],
         "summary": "Separate from the Mac: confirm the Linux llama.cpp runtime asset carries a ROCm/Vulkan backend for the Radeon 8060S iGPU and that it offloads (do not assume it mirrors the Apple-Silicon Metal finding).",
         "evidence": [
-          "this cycle (post-v1.3.7) / ABORT v1.3.7 report"
+          "this cycle (post-v1.3.7) / ABORT v1.3.7 report",
+          "VERIFIED (2026-06-28, code): the Linux llama.cpp runtime asset does NOT carry a ROCm/Vulkan backend -- release.yml:380-392 explicitly selects the CPU asset (ubuntu-x64; 'CPU builds only'). So the Linux chat host is CPU-only today. Subset of the broader broad-gpu-backend-support requirement (operator: support ALL GPUs directly, not just AMD)."
         ],
         "tier": "T2",
         "order": 40,
@@ -1348,6 +1349,23 @@
         ],
         "tier": "T2",
         "order": 950,
+        "validation": "recorded-state"
+      },
+      {
+        "id": "broad-gpu-backend-support",
+        "title": "Broad GPU backend support for the bundled chat host (CUDA/Metal/ROCm/Vulkan/SYCL), not CPU-only+Mac",
+        "kind": "feature",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "install-host-resilience",
+        "dependsOn": [],
+        "summary": "OPERATOR REQUIREMENT (2026-06-28): directly support ANY GPU we can target for the bundled CHAT host -- NVIDIA CUDA, Apple Metal, AMD ROCm/Vulkan, Intel Vulkan/SYCL -- not just AMD Radeon, and not CPU-only. VERIFIED ROOT (.github/workflows/release.yml:380-392 + scripts/release_workflow_contract_test.go:143): the release repackages llama.cpp's CPU-only llama-server per platform (ubuntu-x64/arm64 CPU, win-cpu-x64; macOS x64/arm64 include Metal for free). The 'CPU builds only' rationale is correct for the EMBEDDER (274MB, CPU-bound, GPU irrelevant) but the CHAT HOST reuses the SAME binary for a 7-14B model where GPU offload is critical -> on Linux + Windows the chat host runs CPU-ONLY -> slow inference -> the death-spiral (breaker trips, timeouts). Only macOS has GPU (Metal). SCOPE: (1) the release pipeline must ALSO fetch/bundle GPU-backed llama-server assets per platform+GPU for the chat host (llama.cpp ships cuda/vulkan/hip release variants); (2) GPU DETECTION (vendor/device present); (3) per-GPU binary SELECTION/provisioning (chat host picks the GPU binary; the small embedder can stay CPU). IMPACT: PREREQUISITE for the capable-model upgrade on non-Mac hardware. Substantial cross-cutting feature (release pipeline + detection + provisioning), likely future-release; needs per-GPU hardware to verify.",
+        "evidence": [
+          "release.yml asset case (380-392) selects CPU assets with comment 'CPU builds only: embedding is CPU-bound, GPU variants large and irrelevant here' -- embedder-scoped, but the chat host inherits it. strixfeind-gpu-backend-verify (AMD ROCm/Vulkan) is a SUBSET."
+        ],
+        "tier": "T2",
+        "order": 960,
         "validation": "recorded-state"
       }
     ],
