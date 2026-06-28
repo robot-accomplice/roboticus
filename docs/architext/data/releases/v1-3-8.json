@@ -762,14 +762,15 @@
         "id": "fallback-references-keyless-provider-warning",
         "title": "Warn when models.fallbacks reference providers with no key (non-functional fallback chain)",
         "kind": "feature",
-        "status": "planned",
+        "status": "complete",
         "priority": "low",
         "owner": "maintainer",
         "workstreamId": "local-runtime-responsiveness",
         "dependsOn": [],
         "summary": "Strixfeind triage 2026-06-25 (low priority, operator-dependent). keystore can have ALL cloud provider keys missing while models.fallbacks lists cloud models (e.g. claude-sonnet-4), so the cloud fallback chain is non-functional - if the local route fails there is no working fallback. Fine for a deliberately local-only box, but the install configuring fallbacks to keyless providers warrants a UX nudge: warn (at setup/load/Models UI) when a configured fallback references a provider with no key.  [triage/probe 2026-06-25; roadmap fallback-references-keyless-provider-warning]",
         "evidence": [
-          "roadmap: fallback-references-keyless-provider-warning (section Local runtime)"
+          "roadmap: fallback-references-keyless-provider-warning (section Local runtime)",
+          "DONE (9bbf1397, 2026-06-28): WarnKeylessFallbackProviders logs (advisory) each models.fallbacks entry whose provider is non-local with no api_key_ref + no OAuth - it cannot authenticate so the chain silently skips it. Wired at the 3 config-load sites (daemon + CLI), mirrors WarnEmptyFilesystemAllowlistFailureOpen. Own file (500-cap). Unit-tested."
         ],
         "tier": "T2",
         "order": 40,
@@ -901,14 +902,15 @@
         "id": "models-list-unmeasured-not-grade-f",
         "title": "models list: show UNMEASURED (—), not 'QUALITY 0% / GRADE F', for a zero-evidence model",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "complete",
         "priority": "medium",
         "owner": "maintainer",
         "workstreamId": "local-runtime-responsiveness",
         "dependsOn": [],
         "summary": "Cold-start display defect on a fresh install: `roboticus models list` renders an unexercised model (EVID 0/7) as 'QUALITY 0% GRADE F' and ranks it as worst, falsely telling the user their configured PRIMARY (claude-sonnet-4) is failing when it simply hasn't been benchmarked. Per the measured-only design (cold-start priors purged; no grade until exercised), zero-evidence must display as '—'/'unmeasured' and NOT be sorted as 0% quality. The dashboard Comparison tab already does this correctly; align the CLI. Show a real grade only once EVID>0; ideally offer to run the exercise. Ties to the first  [triage/probe 2026-06-25; roadmap models-list-unmeasured-not-grade-f]",
         "evidence": [
-          "roadmap: models-list-unmeasured-not-grade-f (section Local runtime)"
+          "roadmap: models-list-unmeasured-not-grade-f (section Local runtime)",
+          "DONE (a318dc12, 2026-06-28): comparisonQualityCells renders an UNMEASURED model (no observed intents) as unrated + '--', not the misleading 'GRADE F / 0%' that reads as tested-and-failed. Real grade/percent kept for measured models. Unit-tested."
         ],
         "tier": "T2",
         "order": 40,
