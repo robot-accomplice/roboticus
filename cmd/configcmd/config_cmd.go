@@ -104,6 +104,7 @@ var configLintCmd = &cobra.Command{
 			return err
 		}
 		core.WarnEmptyFilesystemAllowlistFailureOpen(&cfg)
+		core.WarnKeylessFallbackProviders(&cfg)
 
 		fmt.Printf("OK: %s is valid (%d bytes, %d sections)\n", path, len(data), countSections(data))
 		return nil

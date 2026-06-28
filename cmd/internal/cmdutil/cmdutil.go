@@ -167,6 +167,7 @@ func LoadConfig() (core.Config, error) {
 		return cfg, err
 	}
 	core.WarnEmptyFilesystemAllowlistFailureOpen(&cfg)
+	core.WarnKeylessFallbackProviders(&cfg)
 	return cfg, nil
 }
 
