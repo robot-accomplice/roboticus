@@ -1368,6 +1368,25 @@
         "tier": "T2",
         "order": 960,
         "validation": "recorded-state"
+      },
+      {
+        "id": "platform-adaptive-bundled-default-interim",
+        "title": "Interim (pre-GPU-backend): platform/GPU-adaptive bundled default model SIZE + slow-path failure-UX",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "local-runtime-responsiveness",
+        "dependsOn": [
+          "broad-gpu-backend-support"
+        ],
+        "summary": "Auditor (2026-06-28): the bundled sidecar is a flagship headline ('local inference, no Ollama'), but per broad-gpu-backend-support the bundled llama-server is CPU-ONLY off-Mac TODAY. If the non-Mac bundled DEFAULT is a fixed 7-14B -> CPU-only -> MINUTES per response. The prod death-spiral mitigation (timeout 30->300, max_total 120->600) prevents the breaker TRIP but does NOT fix the slowness; the user still waits minutes -- the flagship feature underdelivering on exactly the audience it's pitched to (non-Mac users without a local LLM stack). INTERIM mitigation (until broad-gpu lands): (a) PLATFORM/GPU-ADAPTIVE default model SIZE -- a small CPU-usable model (1-3B class) as the bundled default on CPU-only platforms, the benchmark-determined CAPABLE model only where there's a usable GPU backend (Mac Metal today; all GPUs once broad-gpu ships). Model choice stays benchmark-determined, just GPU-availability-aware for the DEFAULT TIER; interim GPU-availability proxy = the bundled binary is GPU-capable only on macOS (Metal), so GOOS==darwin is the practical signal until GPU detection lands. (b) SLOW-PATH FAILURE-UX: cold-start awareness + inform-during-countdown + actionable 'raise the timeout / route to cloud?', never a silent wait->canned giveup (complements the canned-giveup scrap accd13c0/38e3c294 + feedback_failure_ux_inform_not_giveup). Couples with Triage's eval: the benchmark winner is the GPU default, not the universal default.",
+        "evidence": [
+          "Depends on broad-gpu-backend-support (the CPU-only-off-Mac root). v1.3.8-actionable interim vs the future-release GPU-backend feature."
+        ],
+        "tier": "T2",
+        "order": 970,
+        "validation": "recorded-state"
       }
     ],
     "stretch": [],
