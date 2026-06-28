@@ -88,6 +88,9 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 		TrustedSenderIDs:    trustedIDs,
 		OperatorSenderIDs:   operatorIDs,
 	}
+	// RBAC Phase 2: a managed identity binding pre-resolves authority from its role
+	// (fail-safe; nil = the config-based path above, the default until bindings exist).
+	claim.PreResolvedAuthority = rbacPreResolvedAuthority(ctx, d.store, msg.Platform, msg.SenderID)
 
 	mediaCfg := core.DefaultConfig()
 	if d.cfg != nil {
