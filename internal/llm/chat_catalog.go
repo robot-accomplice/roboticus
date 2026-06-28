@@ -134,6 +134,49 @@ func SelectChatModel(totalRAMBytes uint64) ChatModel {
 	return choice
 }
 
+// HostUsageProfile distinguishes a machine DEDICATED to the agent from one SHARED
+// with the user's own apps. It drives how much RAM the bundled model may claim: a
+// shared desktop must RESERVE headroom so a burst of user apps (browser, calls,
+// work apps) does not push the model into swap, where inference stalls into
+// timeouts (RCA: a 14B "fit" a 32GB box in isolation but swapped once ~9GB of app
+// pile was live). The default-safe profile is SHARED.
+type HostUsageProfile int
+
+const (
+	HostProfileShared    HostUsageProfile = iota // default-safe: reserve headroom for user apps
+	HostProfileDedicated                         // framework + model only: the catalog MinRAM tiers already reserve
+)
+
+// Fraction of TOTAL RAM the model may fit within, per profile. DEDICATED uses the
+// full total — the catalog MinRAM tiers are already conservative (the 14B's tier is
+// 32GiB vs its ~11GiB resident), so a headless box that fits the tier won't swap.
+// SHARED reserves ~40%, calibrated to the catalog: 0.6*32GiB = 19.2GiB clears the
+// 7B's 16GiB tier but NOT the 14B's 32GiB tier, so a 32GB desktop selects the 7B
+// instead of the 14B that swapped under a live app pile.
+const (
+	dedicatedHostRAMFraction = 1.0
+	sharedHostRAMFraction    = 0.6
+)
+
+// contentionAwareRAM converts the host's TOTAL RAM into the RAM budget a chat model
+// may fit within for the given usage profile. "Fit RAM" means the share usable
+// under contention, not total idle RAM.
+func contentionAwareRAM(totalRAMBytes uint64, profile HostUsageProfile) uint64 {
+	frac := sharedHostRAMFraction
+	if profile == HostProfileDedicated {
+		frac = dedicatedHostRAMFraction
+	}
+	return uint64(float64(totalRAMBytes) * frac)
+}
+
+// SelectChatModelContended picks the largest catalog model that fits the host's
+// CONTENTION-AWARE RAM budget (see contentionAwareRAM + HostUsageProfile) — the
+// RAM-fit dimension that keeps the bundled default from swapping into timeouts on a
+// shared desktop. SHARED is the safe default profile.
+func SelectChatModelContended(totalRAMBytes uint64, profile HostUsageProfile) ChatModel {
+	return SelectChatModel(contentionAwareRAM(totalRAMBytes, profile))
+}
+
 // SelectChatModelWeighted recommends a curated chat tier for the given hardware, honoring
 // the operator's metascore weights — that is the point of the weighting. Among the tiers
 // that fit RAM it scores each by the real routing metascore using size-based priors: a
