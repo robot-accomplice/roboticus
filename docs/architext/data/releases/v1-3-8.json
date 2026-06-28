@@ -609,7 +609,7 @@
         "id": "retention-registry-declarative",
         "title": "Declarative retention registry (replace the ~7 hand-rolled repairX)",
         "kind": "improvement",
-        "status": "planned",
+        "status": "in-progress",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "architecture-debt",
@@ -618,7 +618,8 @@
         "evidence": [
           "Auditor v1.3.7 gate forward-rec (/tmp/v1.3.7-remediation-cynical-review.md)",
           "inventory 2026-06-27: ~18 repair* funcs across internal/db/hygiene*.go",
-          "Auditor VERIFIED 2026-06-27: declarative registry + enumerate/assert-registered/fail-on-unregistered-growth test is the highest-leverage piece (keeps the class closed); soak+ABORT sequencing correct."
+          "Auditor VERIFIED 2026-06-27: declarative registry + enumerate/assert-registered/fail-on-unregistered-growth test is the highest-leverage piece (keeps the class closed); soak+ABORT sequencing correct.",
+          "REGISTRY BUILT + uniform family migrated (76a62310, 3ac41804). VERIFY-IN-CODE corrected the item's premise: the ~11 repair* funcs are NOT uniformly age-prunes. The single-predicate single-total age-DELETE family IS unifiable and is now on a declarative registry: retentionRule {Tables, CutoffColumn, ExtraWhere(+ExtraWhereArgs), RetentionDays (0=AUTO), MinRetentionDays} + one pruneByRetentionRule executor + effectiveRetentionDays (the 0=AUTO + floor logic, unit-tested). MIGRATED (4): repairAgedTurnDiagnostics, repairAgedModelSelectionEvents, repairAgedStaleMemory (multi-table), repairStaleDeadTasks (parameterized extra-where). Funcs kept as thin delegations (they are directly tested), so RunHygiene + the existing repairAged*/RunHygiene tests are unchanged and serve as the behavior-preservation net; full db suite green. GENUINELY BESPOKE (do NOT fit a uniform prune registry, not a deferral): the state-flip UPDATEs (repairExpiredSessions chunked + NOT-EXISTS, repairStuckPlannedDelegations), the multi-op repairs (repairAgencyChurnArtifacts 3 counts, repairVolatileToolEventMemories stale+quarantine, repairMisclassifiedFinancialEvents reclassify). BORDERLINE: repairAgedPipelineTraces is FK-ordered + returns 2 counts -- migratable only with a heavier per-table-count + FK-children executor; left bespoke as not justifying that complexity for a 1-off. Core intent (declarative registry for the prune family) achieved."
         ],
         "tier": "T2",
         "order": 30,
