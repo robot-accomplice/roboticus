@@ -172,6 +172,36 @@ func TestReleaseWorkflowBundlesEmbedderRuntime(t *testing.T) {
 	}
 }
 
+// TestReleaseWorkflowBundlesVulkanChatHostRuntime pins the broad-GPU foundation: the release
+// must ALSO bundle llama.cpp's cross-vendor Vulkan llama-server (NVIDIA/AMD/Intel) for
+// Linux/Windows into runtime/bin-gpu, alongside the CPU binary, so the chat host can offload a
+// 7-14B model off-Mac. The CPU binary stays the embedder + the no-Vulkan fallback (a Vulkan-only
+// binary would regress the embedder on no-GPU boxes); macOS uses Metal from the CPU asset.
+func TestReleaseWorkflowBundlesVulkanChatHostRuntime(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+	workflowPath := filepath.Join(testDir, "..", ".github", "workflows", "release.yml")
+	raw, err := os.ReadFile(workflowPath)
+	if err != nil {
+		t.Fatalf("read release workflow: %v", err)
+	}
+	workflow := string(raw)
+
+	required := []string{
+		"llama-${LLAMA_TAG}-bin-ubuntu-vulkan-x64.tar.gz",
+		"llama-${LLAMA_TAG}-bin-ubuntu-vulkan-arm64.tar.gz",
+		"llama-${LLAMA_TAG}-bin-win-vulkan-x64.zip",
+		"runtime/bin-gpu", // the GPU chat-host binary dir, packaged alongside the CPU bin
+	}
+	for _, marker := range required {
+		if !strings.Contains(workflow, marker) {
+			t.Fatalf("release workflow missing bundled Vulkan chat-host runtime marker %q", marker)
+		}
+	}
+}
+
 // TestReleaseWorkflowVendorsMacOSPiperDylibs pins the macOS repair: upstream
 // rhasspy/piper macOS tarballs ship the piper binary but omit the runtime
 // dylibs (libespeak-ng/libpiper_phonemize/libonnxruntime), so the bundle must
