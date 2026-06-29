@@ -103,7 +103,7 @@ type ChannelHealthTool struct{}
 
 func (t *ChannelHealthTool) Name() string { return "get_channel_health" }
 func (t *ChannelHealthTool) Description() string {
-	return "Get health status of all registered channel adapters (Telegram, Discord, Signal, Email, etc.)."
+	return "Get the health, connection, and configuration status of all registered channel adapters and messaging integrations (Telegram, Discord, Signal, Email, etc.). Use this to check whether integrations/channels are healthy, connected, and configured."
 }
 func (t *ChannelHealthTool) Risk() RiskLevel { return RiskSafe }
 func (t *ChannelHealthTool) ParameterSchema() json.RawMessage {
