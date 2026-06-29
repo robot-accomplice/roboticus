@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -45,6 +46,7 @@ type Service struct {
 	visionMemo        *visionEvidenceMemo
 	fundingMu         sync.Mutex                         // serializes durable funding-state read-modify-write
 	fundingObserver   func(provider string, paused bool) // notified on credit-exhaustion transitions (daemon delivers the user journey)
+	chatHostBackend   atomic.Value                       // string: active bundled chat-host offload backend ("vulkan-gpu"|"metal"|"cpu"), published by the daemon when the sidecar serves
 }
 
 // ServiceConfig holds configuration for the LLM service.

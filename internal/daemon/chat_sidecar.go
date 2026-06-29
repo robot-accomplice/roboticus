@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"runtime"
 	"strconv"
 	"time"
 
@@ -170,6 +171,7 @@ func (d *Daemon) runChatWithGPUFallback(ctx context.Context, cpuBin string, spec
 			select {
 			case <-served:
 				log.Info().Str("backend", "vulkan-gpu").Msg("bundled chat host serving on the GPU (Vulkan) binary")
+				d.publishChatBackend("vulkan-gpu")
 				<-gpuDone   // GPU served; keep it until ctx is cancelled (restart/shutdown)
 				cancelGPU() // releases the context; a no-op here since ctx is already done
 				return
@@ -187,7 +189,25 @@ func (d *Daemon) runChatWithGPUFallback(ctx context.Context, cpuBin string, spec
 		}
 	}
 	// CPU binary (and macOS Metal, which is in the CPU binary) -- the always-works fallback.
-	d.runChatSidecar(ctx, cpuBin, spec, tuning, nil, nil)
+	d.runChatSidecar(ctx, cpuBin, spec, tuning, func() { d.publishChatBackend(chatCPUBackendLabel()) }, nil)
+}
+
+// chatCPUBackendLabel is the offload backend of the bundled CPU binary: macOS builds
+// embed Metal (GPU), so the "CPU" binary is actually Metal-accelerated there; off-Mac it
+// is plain CPU inference.
+func chatCPUBackendLabel() string {
+	if runtime.GOOS == "darwin" {
+		return "metal"
+	}
+	return "cpu"
+}
+
+// publishChatBackend records the active chat-host offload backend on the LLM service so
+// /status can report which binary actually served (vulkan-gpu / metal / cpu).
+func (d *Daemon) publishChatBackend(backend string) {
+	if d.llm != nil {
+		d.llm.SetChatHostBackend(backend)
+	}
 }
 
 // runChatSidecar provisions the pinned chat GGUF, then supervises llama-server

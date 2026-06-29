@@ -76,6 +76,23 @@ func (s *Service) ApplyModelPolicies(policies map[string]ModelPolicy) {
 	s.router.ApplyModelPolicies(policies)
 }
 
+// SetChatHostBackend records the active bundled chat-host offload backend, published by
+// the daemon when the chat sidecar serves: "vulkan-gpu" when the bundled GPU (Vulkan)
+// binary serves, "metal" on macOS (the CPU binary uses Metal), "cpu" otherwise. This is
+// the live ACTIVE backend (which binary actually served), not the configured GpuLayers.
+func (s *Service) SetChatHostBackend(backend string) {
+	s.chatHostBackend.Store(backend)
+}
+
+// ChatHostBackend returns the active bundled chat-host offload backend, or "" when the
+// bundled chat host has not reported one yet (no bundled host, or not started/served).
+func (s *Service) ChatHostBackend() string {
+	if v, ok := s.chatHostBackend.Load().(string); ok {
+		return v
+	}
+	return ""
+}
+
 // Primary returns the configured primary model name.
 func (s *Service) Primary() string {
 	return s.primary

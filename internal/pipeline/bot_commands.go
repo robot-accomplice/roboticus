@@ -251,6 +251,20 @@ func (h *BotCommandHandler) countRow(ctx context.Context, query string) int {
 	return n
 }
 
+// chatBackendDisplay renders the active bundled chat-host offload backend for /status.
+func chatBackendDisplay(backend string) string {
+	switch backend {
+	case "vulkan-gpu":
+		return "GPU (Vulkan)"
+	case "metal":
+		return "GPU (Metal)"
+	case "cpu":
+		return "CPU"
+	default:
+		return backend
+	}
+}
+
 func (h *BotCommandHandler) cmdStatus(ctx context.Context, _ string, s *Session) (*Outcome, error) {
 	var b strings.Builder
 
@@ -273,11 +287,13 @@ func (h *BotCommandHandler) cmdStatus(ctx context.Context, _ string, s *Session)
 			}
 			modelLine = fmt.Sprintf("%s (executing) · %s (configured)", executing, h.llmSvc.Primary())
 		}
-		// GPU vs CPU for the bundled chat model is a known gap: the offload setting
-		// (LocalChatHostConfig.GpuLayers / --n-gpu-layers) lives in the daemon's
-		// sidecar config and is not exposed to the pipeline layer, so it is omitted
-		// here rather than guessed. Wiring it needs an accessor on llm.Service.
 		writeStatusSection(&b, "Model", modelLine)
+		// The live chat-host offload backend (which bundled binary actually served:
+		// GPU/Vulkan, Metal, or CPU), published by the daemon when the sidecar serves.
+		// Empty until the bundled host reports, so an absent line means no bundled host.
+		if backend := h.llmSvc.ChatHostBackend(); backend != "" {
+			writeStatusSection(&b, "Chat offload", chatBackendDisplay(backend))
+		}
 	}
 
 	// ── Memory: per-tier counts with active/stale split ───────────────────────
