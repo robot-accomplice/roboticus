@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"roboticus/internal/core"
+	"roboticus/internal/daemon"
 	"roboticus/internal/hardware"
 )
 
@@ -16,6 +17,7 @@ import (
 func runMechanicHardwareAssessment(ctx context.Context, cfg core.Config, report map[string]any, jsonOut bool) {
 	a := hardware.Detect(ctx, &cfg)
 	ramGB := float64(a.TotalRAMBytes) / (1 << 30)
+	tuning := daemon.DescribeChatHostTuning(&cfg, a)
 	report["hardware"] = map[string]any{
 		"ram_gb":             ramGB,
 		"physical_cores":     a.PhysicalCores,
@@ -23,6 +25,12 @@ func runMechanicHardwareAssessment(ctx context.Context, cfg core.Config, report 
 		"gpu_backend":        string(a.GPU),
 		"gpu_binary_bundled": a.GPUBinaryBundled,
 		"recommended_model":  a.RecommendedChatModel.ID,
+		"chat_host_tuning": map[string]any{
+			"ctx_size":            tuning.CtxSize,
+			"ctx_size_override":   tuning.CtxSizeOverride,
+			"flash_attn":          tuning.FlashAttn,
+			"flash_attn_override": tuning.FlashAttnOverride,
+		},
 	}
 	if jsonOut {
 		return
@@ -32,6 +40,27 @@ func runMechanicHardwareAssessment(ctx context.Context, cfg core.Config, report 
 	printMechanicAction(mechanicRepairAction{Name: "cpu", Status: "healthy", Detail: fmt.Sprintf("%d physical cores (%d usable)", a.PhysicalCores, a.UsableCores)})
 	printMechanicAction(mechanicRepairAction{Name: "gpu", Status: "healthy", Detail: mechanicGPUDetail(a)})
 	printMechanicAction(mechanicRepairAction{Name: "recommended_chat_model", Status: "healthy", Detail: a.RecommendedChatModel.Label})
+	printMechanicAction(mechanicRepairAction{Name: "chat_host_tuning", Status: "healthy", Detail: mechanicChatTuningDetail(tuning)})
+}
+
+// mechanicChatTuningDetail renders the mechanic-owned host-adaptive chat-sidecar
+// tuning: the RAM-derived context window and the backend-gated flash-attention
+// decision, marking each "auto" (host-derived) or "override" (operator-pinned) so an
+// operator sees at a glance which knobs the host derived vs which they fixed.
+func mechanicChatTuningDetail(t daemon.ChatHostTuning) string {
+	ctxSrc := "auto"
+	if t.CtxSizeOverride {
+		ctxSrc = "override"
+	}
+	faState := "off"
+	if t.FlashAttn {
+		faState = "on"
+	}
+	faSrc := "auto"
+	if t.FlashAttnOverride {
+		faSrc = "override"
+	}
+	return fmt.Sprintf("ctx-size %d (%s), flash-attn %s (%s)", t.CtxSize, ctxSrc, faState, faSrc)
 }
 
 // mechanicGPUDetail renders the GPU backend honestly: Metal is confirmed on macOS;

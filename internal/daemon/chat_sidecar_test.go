@@ -106,6 +106,21 @@ func TestChatLlamaServerArgs(t *testing.T) {
 	if strings.Contains(joined, "--ctx-size 2048") {
 		t.Errorf("chat args must use a generation-sized context, not the embedder's; got %q", joined)
 	}
+	// FlashAttn false (the fail-safe default for an unsupported/unknown backend) must
+	// OMIT --flash-attn, because the flag on an unsupported backend can fail the launch.
+	if strings.Contains(joined, "--flash-attn") {
+		t.Errorf("fail-safe (FlashAttn=false) tuning must omit --flash-attn; got %q", joined)
+	}
+}
+
+// TestChatLlamaServerArgs_FlashAttn pins that a resolved-on flash-attn (Metal or an
+// operator override) actually reaches the invocation as --flash-attn.
+func TestChatLlamaServerArgs_FlashAttn(t *testing.T) {
+	tune := chatSidecarTuning{Threads: 4, CtxSize: chatCtxSize, BatchSize: chatBatchSize, UbatchSize: chatUbatchSize, FlashAttn: true}
+	joined := strings.Join(chatLlamaServerArgs("/m.gguf", 12000, tune), " ")
+	if !strings.Contains(joined, "--flash-attn") {
+		t.Errorf("FlashAttn=true must emit --flash-attn; got %q", joined)
+	}
 }
 
 // TestChatLlamaServerArgs_ConfigOverrides pins the no-hardcoding contract: explicit

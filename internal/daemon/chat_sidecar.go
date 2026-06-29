@@ -11,6 +11,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/core"
+	"roboticus/internal/hardware"
 	"roboticus/internal/llm"
 	"roboticus/internal/proc"
 )
@@ -225,8 +226,8 @@ func (d *Daemon) runChatSidecar(ctx context.Context, binPath string, spec llm.GG
 	}
 
 	port := llm.SidecarPortFromEnv(llm.EnvChatSidecarPort, llm.DefaultChatSidecarPort)
-	log.Info().Int("threads", tuning.Threads).Int("ctx_size", tuning.CtxSize).Int("gpu_layers", tuning.GpuLayers).Int("port", port).
-		Msg("bundled chat host: resolved llama-server tuning (host-scaled; override via models.local_chat_host.{threads,ctx_size,batch_size,ubatch_size,gpu_layers})")
+	log.Info().Int("threads", tuning.Threads).Int("ctx_size", tuning.CtxSize).Int("gpu_layers", tuning.GpuLayers).Bool("flash_attn", tuning.FlashAttn).Int("port", port).
+		Msg("bundled chat host: resolved llama-server tuning (host-adaptive; override via models.local_chat_host.{threads,ctx_size,batch_size,ubatch_size,gpu_layers,flash_attn})")
 	sup := proc.NewSupervisor(
 		proc.Options{
 			Command:     binPath,
@@ -327,9 +328,9 @@ const (
 	// observed prompts with reply headroom while keeping the KV-cache footprint
 	// roughly half of a 32k window — 32k on a 14B-class model would OOM a 16GB host
 	// (the bundled-default target), and an OOM-killed sidecar is surfaced via the
-	// supervisor's OnStartError rather than degrading silently. A RAM-derived /
-	// per-host configurable context (sized from available memory + the pinned model)
-	// is the proper fix, tracked for v1.3.7; 16384 is the safe interim default.
+	// supervisor's OnStartError rather than degrading silently. This is now the CEILING
+	// of the mechanic-owned RAM-derived context (deriveChatCtxSize in sidecar_tuning.go):
+	// ample-RAM hosts get this window, RAM-tight hosts get a proportionally smaller one.
 	chatCtxSize = 16384
 	// chatBatchSize is the logical batch for prompt ingest.
 	chatBatchSize = 512
@@ -357,18 +358,32 @@ type chatSidecarTuning struct {
 	BatchSize  int
 	UbatchSize int
 	GpuLayers  int
+	FlashAttn  bool
 }
 
-// resolveChatTuning maps config (with its 0=AUTO knobs) to the concrete llama-server
-// tuning, applying the built-in defaults wherever the operator left a knob unset.
+// resolveChatTuning maps config (with its 0/nil=AUTO knobs) to the concrete
+// llama-server tuning, applying the built-in defaults wherever the operator left a
+// knob unset. The host-ADAPTIVE knobs (RAM-sized --ctx-size, backend-gated
+// --flash-attn) are derived by the mechanic-owned functions in sidecar_tuning.go
+// from a host snapshot (internal/hardware), so the same derivation the daemon launches
+// is the one the mechanic reports.
 func resolveChatTuning(cfg *core.Config) chatSidecarTuning {
+	return resolveChatTuningFor(cfg, hardware.Detect(context.Background(), cfg))
+}
+
+// resolveChatTuningFor is resolveChatTuning with the host snapshot injected, so the
+// host-adaptive derivation is deterministically testable without touching the real
+// machine. resolveChatTuning passes a live hardware.Detect; the mechanic passes the
+// assessment it already computed.
+func resolveChatTuningFor(cfg *core.Config, a hardware.Assessment) chatSidecarTuning {
 	lh := cfg.Models.LocalChatHost
 	return chatSidecarTuning{
 		Threads:    resolveChatThreads(cfg),
-		CtxSize:    knobOrDefault(lh.CtxSize, chatCtxSize),
+		CtxSize:    deriveChatCtxSize(lh.CtxSize, a.TotalRAMBytes),
 		BatchSize:  knobOrDefault(lh.BatchSize, chatBatchSize),
 		UbatchSize: knobOrDefault(lh.UbatchSize, chatUbatchSize),
 		GpuLayers:  lh.GpuLayers, // 0 = AUTO: omit the flag (llama.cpp defaults to full offload where a GPU backend exists)
+		FlashAttn:  resolveFlashAttn(lh.FlashAttn, a.GPU),
 	}
 }
 
@@ -402,6 +417,12 @@ func chatLlamaServerArgs(ggufPath string, port int, t chatSidecarTuning) []strin
 	// (full offload where Metal/CUDA/ROCm/Vulkan is present). A positive value CAPS it.
 	if t.GpuLayers > 0 {
 		args = append(args, "--n-gpu-layers", strconv.Itoa(t.GpuLayers))
+	}
+	// FlashAttn is mechanic-derived (resolveFlashAttn): on only where the bundled
+	// binary supports it (Metal) or the operator forced it on, fail-safe off otherwise
+	// so an unsupported backend never refuses --flash-attn and fails the launch.
+	if t.FlashAttn {
+		args = append(args, "--flash-attn")
 	}
 	return args
 }

@@ -62,6 +62,12 @@ type LocalChatHostConfig struct {
 	// offload where a GPU backend — Metal/CUDA/ROCm/Vulkan — is present). Set N to CAP
 	// offload (e.g. when full offload over-commits a shared GPU).
 	GpuLayers int `json:"gpu_layers,omitempty" toml:"gpu_layers" mapstructure:"gpu_layers"`
+	// FlashAttn overrides the llama.cpp --flash-attn (flash-attention kernel) for the
+	// chat sidecar. nil or unset = AUTO: on only where the bundled binary supports it
+	// reliably (macOS Metal), fail-safe OFF everywhere else because --flash-attn on an
+	// unsupported backend can fail the sidecar's launch. Set true to force it on (e.g.
+	// a Vulkan device known to support it) or false to force it off.
+	FlashAttn *bool `json:"flash_attn,omitempty" toml:"flash_attn" mapstructure:"flash_attn"`
 	// EnableConstrainedCaller opts into the LittleLamb constrained-call BACKSTOP:
 	// when a weak local turn emits no tool call (native + text-fallback both empty),
 	// the framework grammar-forces a single on-surface tool call via this chat

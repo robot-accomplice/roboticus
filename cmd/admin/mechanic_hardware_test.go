@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"roboticus/internal/daemon"
 	"roboticus/internal/hardware"
 )
 
@@ -25,5 +26,29 @@ func TestMechanicGPUDetail_Honest(t *testing.T) {
 	}
 	if d := mechanicGPUDetail(hardware.Assessment{GPU: hardware.GPUBackendCPU}); !strings.Contains(d, "CPU") {
 		t.Errorf("CPU detail must mention CPU: %q", d)
+	}
+}
+
+// The mechanic owns the host-adaptive chat tuning report: it must surface the derived
+// context window and flash-attn state AND distinguish host-derived ("auto") from
+// operator-pinned ("override"), so an operator can tell what the host chose vs what
+// they fixed. A report that hid the source would let a stale override masquerade as
+// the host's own derivation.
+func TestMechanicChatTuningDetail_ShowsDerivedAndSource(t *testing.T) {
+	auto := mechanicChatTuningDetail(daemon.ChatHostTuning{CtxSize: 8192, FlashAttn: false})
+	if !strings.Contains(auto, "8192") || !strings.Contains(auto, "ctx-size 8192 (auto)") {
+		t.Errorf("auto tuning must show the derived ctx-size as auto: %q", auto)
+	}
+	if !strings.Contains(auto, "flash-attn off (auto)") {
+		t.Errorf("auto fail-safe-off flash-attn must read off/auto: %q", auto)
+	}
+	override := mechanicChatTuningDetail(daemon.ChatHostTuning{
+		CtxSize: 32768, CtxSizeOverride: true, FlashAttn: true, FlashAttnOverride: true,
+	})
+	if !strings.Contains(override, "ctx-size 32768 (override)") {
+		t.Errorf("operator-pinned ctx-size must read override: %q", override)
+	}
+	if !strings.Contains(override, "flash-attn on (override)") {
+		t.Errorf("operator-pinned flash-attn must read on/override: %q", override)
 	}
 }
