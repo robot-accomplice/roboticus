@@ -91,6 +91,7 @@ type daemonBuilder struct {
 
 	appState  *api.AppState
 	agencySvc *agency.Service
+	vaultScan *vaultScanCache
 	daemonRef *Daemon
 }
 
@@ -308,6 +309,7 @@ func (b *daemonBuilder) finish() (*Daemon, error) {
 		memMgr:             b.memMgr,
 		skillInv:           b.skillInv,
 		agencySvc:          b.agencySvc,
+		vaultScan:          b.vaultScan,
 		standingBlockState: newStandingBlockTracker(),
 		agencyRunner:       b.pipe,
 		configWatcher:      newDaemonConfigWatcher(b.opts.ConfigPath, b.eventBus),

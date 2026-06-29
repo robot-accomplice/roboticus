@@ -333,7 +333,10 @@ func (b *daemonBuilder) phaseSupport() error {
 		b.appState.SetEmbeddingTier(tier)
 		return tier, nil
 	}
-	b.agencySvc = newAgencyService(b.cfg, b.store, b.embedClient)
+	// One shared scan cache memoizes the vault across the boot scan and later agency-config
+	// rebuilds (see vaultScanCache): reconfig reuses the boot scan instead of re-walking.
+	b.vaultScan = &vaultScanCache{}
+	b.agencySvc = newAgencyService(b.cfg, b.store, b.embedClient, b.vaultScan)
 
 	bootStep(11, bootSteps, "Hippocampus, approvals, events ready")
 	log.Info().Msg("[startup 11/12] hippocampus, approvals, events ready")

@@ -23,18 +23,23 @@ import (
 // Implements kardianos/service.Interface for cross-platform service management
 // (systemd on Linux, launchd on macOS, SCM on Windows).
 type Daemon struct {
-	cfg             *core.Config
-	configPath      string
-	store           *db.Store
-	llm             *llm.Service
-	pipe            pipeline.Runner
-	router          *channel.Router
-	appState        *api.AppState
-	eventBus        *api.EventBus
-	bgWorker        *core.BackgroundWorker
-	errBus          *core.ErrorBus
-	inboundDeduper  inboundMessageClaimer
-	embedClient     *llm.EmbeddingClient
+	cfg            *core.Config
+	configPath     string
+	store          *db.Store
+	llm            *llm.Service
+	pipe           pipeline.Runner
+	router         *channel.Router
+	appState       *api.AppState
+	eventBus       *api.EventBus
+	bgWorker       *core.BackgroundWorker
+	errBus         *core.ErrorBus
+	inboundDeduper inboundMessageClaimer
+	embedClient    *llm.EmbeddingClient
+	// vaultScan memoizes the scanned Obsidian vault across agency-service rebuilds so an
+	// agency-config-apply reuses the boot scan instead of re-walking the filesystem — which on a
+	// wedged vault path would otherwise abandon another goroutine on the un-cancelable open per
+	// reconfig. Bounds the documented residual to one in-flight scan per process/path.
+	vaultScan       *vaultScanCache
 	embedderSidecar atomic.Pointer[proc.Supervisor]
 	chatSidecar     atomic.Pointer[proc.Supervisor]
 	// Chat-sidecar runtime lifecycle: stop+done track the current sidecar so it can be
