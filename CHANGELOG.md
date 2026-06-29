@@ -6,6 +6,36 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+Accumulating toward v1.3.8 (full release notes composed at freeze). Folded
+model-lifecycle work:
+
+### Added
+
+- **`roboticus models remove <model>`** (alias `delete`) — drop a model from the
+  primary/fallback routing chain and clear its per-model settings (policy,
+  role-eligibility, overrides, timeouts, blocked/canary references). Promotes the
+  first fallback when the primary is removed; alias-aware so `ollama/x:latest`
+  matches the configured `ollama/x`.
+- **`models list --include-inactive`** — by default the comparison table now shows
+  only active models (in routing, provider configured); `--include-inactive`
+  reveals scorecard history with a `ROUTE` column and guidance (routed models →
+  `models remove`; history-only rows → `models reset`).
+
+### Fixed
+
+- **Removed models no longer reappear.** The models-config write now does a full
+  `[models]`-table rewrite instead of an `ApplyConfigPatch` JSON-merge, so map-key
+  deletions (policy/overrides/timeouts) persist instead of being resurrected.
+- **Scorecard alias double-counting.** Scorecard rows collapse provider/`:latest`
+  aliases (`ollama/phi4-mini:latest` == `ollama/phi4-mini`) into one row.
+- **Benchmark tool-choice fidelity.** Jamba-class models that accept
+  `tool_choice=required` but answer in prose are downgraded to `auto` (and a prose
+  reply is no longer misclassified as "ignored required"); self-contained C0
+  prompts no longer arm a forced tool call they cannot honor.
+- **Scorecard scores models, not the framework.** Framework-authored
+  guard-exhaustion content (typed-evidence recovery / honest blocker) is tagged
+  `response_rejected` and excluded from the exercise scorecard.
+
 ## [1.3.7] - 2026-06-27
 
 Triage-driven hardening patch. Real-world operation of the strixfeind/Duncan
