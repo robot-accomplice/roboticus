@@ -49,6 +49,9 @@ type HygieneReport struct {
 	VolatileToolEventStaled      int64 `json:"volatile_tool_event_staled"`
 	VolatileToolEventQuarantined int64 `json:"volatile_tool_event_quarantined"`
 
+	ForeignIdentityMemoryStaled      int64 `json:"foreign_identity_memory_staled"`
+	ForeignIdentityMemoryQuarantined int64 `json:"foreign_identity_memory_quarantined"`
+
 	AgencyAccretionPruned       int64 `json:"agency_accretion_pruned"`
 	AgencyChurnQuestionsRemoved int64 `json:"agency_churn_questions_removed"`
 	AgencyDecisionsPruned       int64 `json:"agency_decisions_pruned"`
@@ -139,6 +142,9 @@ func (s *Store) RunHygiene(ctx context.Context, retentionDays int, now time.Time
 		return r, err
 	}
 	if r.VolatileToolEventStaled, r.VolatileToolEventQuarantined, err = s.repairVolatileToolEventMemories(ctx, retentionDays); err != nil {
+		return r, err
+	}
+	if r.ForeignIdentityMemoryStaled, r.ForeignIdentityMemoryQuarantined, err = s.repairForeignIdentityMemories(ctx, retentionDays); err != nil {
 		return r, err
 	}
 	if r.InactiveIndexRows, r.InactiveFTSRows, r.InactiveEmbeddingRows, err = s.repairInactiveMemoryDerivedRows(ctx); err != nil {
