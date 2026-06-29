@@ -24,6 +24,7 @@ var adminRosterCmd = &cobra.Command{
 	Short: "List all agents in the roster",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		data, err := readLocalAdminRoster(adminCommandContext(cmd))
+		// sloppy: this should use errorAsError instead of checking the error type
 		if err != nil {
 			return err
 		}

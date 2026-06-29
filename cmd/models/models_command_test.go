@@ -94,6 +94,82 @@ func TestModelsListCmd_RendersLocalScorecardWithoutAPI(t *testing.T) {
 	}
 }
 
+func TestModelsListCmd_HidesInactiveScorecardRowsByDefault(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "scorecard-filter.db")
+	store, err := db.Open(dbPath)
+	if err != nil {
+		t.Fatalf("open temp scorecard db: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	if err := db.InsertBaselineRun(context.Background(), store, db.BaselineRunRow{
+		RunID:      "run-filter",
+		Initiator:  "test",
+		Status:     "completed",
+		ModelCount: 2,
+		Models:     []string{"openrouter/openai/gpt-4o-mini", "anthropic/claude-opus-4.1"},
+		Iterations: 1,
+	}); err != nil {
+		t.Fatalf("InsertBaselineRun: %v", err)
+	}
+	for _, fixture := range []struct {
+		id, model, intent string
+		quality           float64
+	}{
+		{"row-active", "openrouter/openai/gpt-4o-mini", "TOOL_USE", 0.84},
+		{"row-inactive", "anthropic/claude-opus-4.1", "CODING", 0.91},
+	} {
+		if err := db.InsertExerciseResult(context.Background(), store, db.ExerciseResultRow{
+			ID:          fixture.id,
+			RunID:       "run-filter",
+			Model:       fixture.model,
+			IntentClass: fixture.intent,
+			Complexity:  "trivial",
+			Prompt:      "2+2",
+			Content:     "4",
+			Quality:     fixture.quality,
+			LatencyMs:   1200,
+			Passed:      true,
+			ResultClass: string(llm.ExerciseOutcomeCleanPass),
+		}); err != nil {
+			t.Fatalf("InsertExerciseResult %s: %v", fixture.id, err)
+		}
+	}
+	withModelsListConfig(t, dbPath)
+	_ = modelsListCmd.Flags().Set("include-inactive", "false")
+
+	out := captureStdout(t, func() {
+		if err := modelsListCmd.RunE(modelsListCmd, nil); err != nil {
+			t.Fatalf("models list default filter: %v", err)
+		}
+	})
+	if !strings.Contains(out, "openrouter/openai/gpt-4o-mini") {
+		t.Fatalf("active routed model missing from default list:\n%s", out)
+	}
+	if strings.Contains(out, "anthropic/claude-opus-4.1") {
+		t.Fatalf("inactive historical model should be hidden by default:\n%s", out)
+	}
+	if strings.Contains(out, "ROUTE") {
+		t.Fatalf("ROUTE column should only appear with --include-inactive:\n%s", out)
+	}
+
+	if err := modelsListCmd.Flags().Set("include-inactive", "true"); err != nil {
+		t.Fatalf("set include-inactive: %v", err)
+	}
+	t.Cleanup(func() { _ = modelsListCmd.Flags().Set("include-inactive", "false") })
+
+	out = captureStdout(t, func() {
+		if err := modelsListCmd.RunE(modelsListCmd, nil); err != nil {
+			t.Fatalf("models list include-inactive: %v", err)
+		}
+	})
+	if !strings.Contains(out, "anthropic/claude-opus-4.1") {
+		t.Fatalf("inactive model missing with --include-inactive:\n%s", out)
+	}
+	if !strings.Contains(out, "ROUTE") {
+		t.Fatalf("ROUTE column missing with --include-inactive:\n%s", out)
+	}
+}
+
 func TestRenderMediaBenchmarkReportShowsAllFamiliesAndEvidence(t *testing.T) {
 	oldColor := viper.GetString("color")
 	viper.Set("color", "never")

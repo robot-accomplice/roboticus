@@ -72,6 +72,7 @@ func runMechanic(repair bool) error {
 		}
 		if !jsonOut {
 			printMechanicBanner(repair)
+			fmt.Printf("Version %s\n", cmdutil.Version)
 		}
 
 		// Report disk usage.

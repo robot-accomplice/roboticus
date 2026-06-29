@@ -41,6 +41,7 @@ const (
 	benchmarkComparisonEvidWidth    = 5
 	benchmarkComparisonIntentWidth  = 5
 	benchmarkComparisonAvgTimeWidth = 14
+	benchmarkComparisonRouteWidth   = 5
 )
 
 var modelsCmd = &cobra.Command{
@@ -51,6 +52,12 @@ var modelsCmd = &cobra.Command{
 var modelsListCmd = &cobra.Command{
 	Use:   "list",
 	Short: "List model scorecards and routing strategy",
+	Long: `List configured routing and the local model exercise scorecard comparison.
+
+By default the comparison table shows only active models: entries in the
+configured primary/fallback chain whose provider is present in config.
+Historical scorecard rows for removed models or providers no longer in config
+are hidden unless --include-inactive is set.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 
 		cfg, err := cmdutil.LoadConfig()
@@ -62,7 +69,12 @@ var modelsListCmd = &cobra.Command{
 			return err
 		}
 		rows = addConfiguredModelsToComparisonRows(rows, cfg)
-		renderModelsListReport(cfg, rows)
+		rows = markRoutingModels(rows, cfg)
+		includeInactive, _ := cmd.Flags().GetBool("include-inactive")
+		if !includeInactive {
+			rows = filterActiveComparisonRows(rows, cfg)
+		}
+		renderModelsListReport(cfg, rows, includeInactive)
 		return nil
 	},
 }
@@ -125,11 +137,10 @@ func init() {
 	modelsRescoreCmd.Flags().Bool("dry-run", false, "Preview rescoring changes without updating persisted rows")
 }
 
-// splitModelForDisplay splits "provider/model" into (provider, model).
-// Returns ("", input) if no slash present.
 func init() {
+	modelsListCmd.Flags().Bool("include-inactive", false, "Include scorecard rows for models not in routing or whose provider is no longer in config")
 	modelsMediaBenchmarkCmd.Flags().StringSlice("family", nil, "Media benchmark family to run (repeatable): stt, tts, vision_preprocessing, camera, video, end_to_end_media_turn, or all")
 	modelsCmd.AddCommand(modelsListCmd, modelsDiagnosticsCmd, modelsScanCmd,
-		modelsExerciseCmd, modelsMediaBenchmarkCmd, modelsSuggestCmd, modelsResetCmd, modelsRescoreCmd,
+		modelsExerciseCmd, modelsMediaBenchmarkCmd, modelsSuggestCmd, modelsRemoveCmd, modelsResetCmd, modelsRescoreCmd,
 		modelsProvisionEmbedderCmd, modelsEmbedderCheckCmd, modelsRecommendCmd, modelsReseedBaselinesCmd)
 }

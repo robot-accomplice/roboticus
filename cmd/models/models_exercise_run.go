@@ -148,11 +148,30 @@ func resetExerciseScorecard(ctx context.Context, store *db.Store, model string) 
 		}
 		return cleared, nil
 	}
-	res, err := store.ExecContext(ctx, `DELETE FROM exercise_results WHERE model = ?`, model)
+	rows, err := store.QueryContext(ctx, `SELECT DISTINCT model FROM exercise_results`)
 	if err != nil {
 		return 0, err
 	}
-	cleared, _ := res.RowsAffected()
+	defer func() { _ = rows.Close() }()
+	var cleared int64
+	for rows.Next() {
+		var stored string
+		if err := rows.Scan(&stored); err != nil {
+			return cleared, err
+		}
+		if !llm.ModelSpecsMatch(stored, model) {
+			continue
+		}
+		res, err := store.ExecContext(ctx, `DELETE FROM exercise_results WHERE model = ?`, stored)
+		if err != nil {
+			return cleared, err
+		}
+		n, _ := res.RowsAffected()
+		cleared += n
+	}
+	if err := rows.Err(); err != nil {
+		return cleared, err
+	}
 	_, err = store.ExecContext(ctx, `
 DELETE FROM baseline_runs
 WHERE NOT EXISTS (

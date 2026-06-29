@@ -120,7 +120,7 @@ func renderExerciseReport(report llm.ExerciseReport, scorecard, previousScorecar
 				}
 			}
 		}
-		printModelComparisonRows("Model Comparison (ranked by quality; ★ = exercised with efficacy evidence, ! = exercised but excluded from efficacy)", rows, true)
+		printModelComparisonRows("Model Comparison (ranked by quality; ★ = exercised with efficacy evidence, ! = exercised but excluded from efficacy)", rows, true, false)
 	}
 
 	// Flag underperformers from THIS RUN (not historical) — the fresh
