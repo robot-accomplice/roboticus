@@ -168,6 +168,7 @@ type Pipeline struct {
 	turnClassifier        *TurnClassifier
 	errBus                *core.ErrorBus
 	dashboard             DashboardNotifier
+	slowPathNotifier      SlowPathNotifier
 	capabilities          CapabilitySummarizer
 	configuredAccess      ConfiguredAccessSummarizer
 	groundingJudge        *GroundingJudge
@@ -195,23 +196,28 @@ type pipelineSessionLock struct {
 
 // PipelineDeps bundles dependencies for the Pipeline.
 type PipelineDeps struct {
-	Store        *db.Store
-	LLM          *llm.Service
-	Injection    InjectionChecker
-	Retriever    MemoryRetriever
-	Skills       SkillMatcher
-	Executor     ToolExecutor
-	Ingestor     Ingestor
-	Refiner      NicknameRefiner
-	Streamer     StreamPreparer
-	Pruner       ToolPruner
-	Guards       *GuardChain
-	BGWorker     *core.BackgroundWorker
-	Embeddings   *llm.EmbeddingClient
-	ErrBus       *core.ErrorBus
-	Dashboard    DashboardNotifier
-	Capabilities CapabilitySummarizer
-	Access       ConfiguredAccessSummarizer
+	Store      *db.Store
+	LLM        *llm.Service
+	Injection  InjectionChecker
+	Retriever  MemoryRetriever
+	Skills     SkillMatcher
+	Executor   ToolExecutor
+	Ingestor   Ingestor
+	Refiner    NicknameRefiner
+	Streamer   StreamPreparer
+	Pruner     ToolPruner
+	Guards     *GuardChain
+	BGWorker   *core.BackgroundWorker
+	Embeddings *llm.EmbeddingClient
+	ErrBus     *core.ErrorBus
+	Dashboard  DashboardNotifier
+	// SlowPathNotifier delivers proactive in-flight "still working" notices to the
+	// user's channel mid-turn (feedback_failure_ux_inform_not_giveup). Nil (the
+	// zero value) is a safe no-op for tests and non-channel callers; the daemon
+	// wires a concrete notifier that routes to the channel router.
+	SlowPathNotifier SlowPathNotifier
+	Capabilities     CapabilitySummarizer
+	Access           ConfiguredAccessSummarizer
 
 	// DelegationDisabled stops the pipeline from dispatching delegated subagent
 	// work (agent.delegation_enabled=false). Zero-value (false) preserves the
@@ -304,6 +310,7 @@ func New(deps PipelineDeps) *Pipeline {
 		turnClassifier:        NewTurnClassifier(deps.Embeddings),
 		errBus:                deps.ErrBus,
 		dashboard:             deps.Dashboard,
+		slowPathNotifier:      deps.SlowPathNotifier,
 		capabilities:          deps.Capabilities,
 		configuredAccess:      deps.Access,
 		botCmds:               botCmds,
