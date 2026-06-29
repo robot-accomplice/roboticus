@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"roboticus/internal/db"
+	"strings"
 )
 
 // --- MemoryStatsTool ---
@@ -321,28 +322,53 @@ type AvailableSkillsTool struct{}
 
 func (t *AvailableSkillsTool) Name() string { return "list-available-skills" }
 func (t *AvailableSkillsTool) Description() string {
-	return "List the available skills with kind, enabled status, triggers, tool chain, risk level, source, and usage metadata."
+	return "List available skills as a terse index (id + short brief) to stay prompt-budget-lean. Pass {\"skill\":\"<id>\"} to lazily activate the full description, triggers, tool chain, risk level, source, and usage metadata for that one skill."
 }
 func (t *AvailableSkillsTool) Risk() RiskLevel { return RiskSafe }
 func (t *AvailableSkillsTool) ParameterSchema() json.RawMessage {
-	return json.RawMessage(`{"type":"object","properties":{}}`)
+	return json.RawMessage(`{"type":"object","properties":{"skill":{"type":"string","description":"Optional skill name/id to retrieve full detail for; omit for the terse index"}}}`)
 }
 
-func (t *AvailableSkillsTool) Execute(ctx context.Context, _ string, tctx *Context) (*Result, error) {
+// skillBriefMaxWords caps the terse brief derived from a skill description so
+// the index stays prompt-budget-lean (F16). Centralized to avoid a magic
+// number and to keep the brief width consistent.
+const skillBriefMaxWords = 7
+
+// briefFromDescription derives a 3-7 word brief from a skill description by
+// taking the first sentence/clause and truncating it to skillBriefMaxWords.
+// It never fabricates text: the brief is always a prefix of the real
+// description.
+func briefFromDescription(description string) string {
+	trimmed := strings.TrimSpace(description)
+	if trimmed == "" {
+		return ""
+	}
+	// First sentence/clause: cut at the earliest sentence or clause boundary.
+	if idx := strings.IndexAny(trimmed, ".;:\n"); idx > 0 {
+		trimmed = strings.TrimSpace(trimmed[:idx])
+	}
+	words := strings.Fields(trimmed)
+	if len(words) > skillBriefMaxWords {
+		words = words[:skillBriefMaxWords]
+	}
+	return strings.Join(words, " ")
+}
+
+func (t *AvailableSkillsTool) Execute(ctx context.Context, params string, tctx *Context) (*Result, error) {
 	if tctx.Store == nil {
 		return &Result{Output: "no skill inventory available"}, nil
 	}
 
+	var args struct {
+		Skill string `json:"skill"`
+	}
+	_ = json.Unmarshal([]byte(params), &args)
+	if strings.TrimSpace(args.Skill) != "" {
+		return t.lazyDetail(ctx, strings.TrimSpace(args.Skill), tctx)
+	}
+
 	rows, err := tctx.Store.QueryContext(ctx,
-		`SELECT name, kind, COALESCE(description, ''), enabled,
-		        COALESCE(risk_level, 'Caution'),
-		        COALESCE(version, '0.0.0'),
-		        COALESCE(author, 'local'),
-		        COALESCE(registry_source, 'local'),
-		        COALESCE(triggers_json, '[]'),
-		        COALESCE(tool_chain_json, '[]'),
-		        usage_count,
-		        COALESCE(last_used_at, 'never')
+		`SELECT name, COALESCE(description, ''), enabled
 		   FROM skills
 		  ORDER BY enabled DESC, name ASC`)
 	if err != nil {
@@ -350,6 +376,49 @@ func (t *AvailableSkillsTool) Execute(ctx context.Context, _ string, tctx *Conte
 	}
 	defer func() { _ = rows.Close() }()
 
+	type skillIndexEntry struct {
+		ID      string `json:"id"`
+		Brief   string `json:"brief"`
+		Enabled bool   `json:"enabled"`
+	}
+
+	var skills []skillIndexEntry
+	enabledCount := 0
+	for rows.Next() {
+		var name, description string
+		var enabled bool
+		if err := rows.Scan(&name, &description, &enabled); err == nil {
+			skills = append(skills, skillIndexEntry{
+				ID:      name,
+				Brief:   briefFromDescription(description),
+				Enabled: enabled,
+			})
+			if enabled {
+				enabledCount++
+			}
+		}
+	}
+
+	out := struct {
+		Skills  []skillIndexEntry `json:"skills"`
+		Count   int               `json:"count"`
+		Enabled int               `json:"enabled_count"`
+		Hint    string            `json:"hint"`
+	}{
+		Skills:  skills,
+		Count:   len(skills),
+		Enabled: enabledCount,
+		Hint:    "call list-available-skills with {\"skill\":\"<id>\"} for full detail",
+	}
+
+	data, _ := json.Marshal(out)
+	return &Result{Output: string(data)}, nil
+}
+
+// lazyDetail returns the full record for a single named skill so the model can
+// activate the verbose description only when it actually needs it, keeping the
+// default index terse.
+func (t *AvailableSkillsTool) lazyDetail(ctx context.Context, name string, tctx *Context) (*Result, error) {
 	type availableSkill struct {
 		Name           string   `json:"name"`
 		Kind           string   `json:"kind"`
@@ -365,44 +434,39 @@ func (t *AvailableSkillsTool) Execute(ctx context.Context, _ string, tctx *Conte
 		LastUsedAt     string   `json:"last_used_at"`
 	}
 
-	var skills []availableSkill
-	for rows.Next() {
-		var skill availableSkill
-		var triggersJSON, chainJSON string
-		if err := rows.Scan(
-			&skill.Name,
-			&skill.Kind,
-			&skill.Description,
-			&skill.Enabled,
-			&skill.RiskLevel,
-			&skill.Version,
-			&skill.Author,
-			&skill.RegistrySource,
-			&triggersJSON,
-			&chainJSON,
-			&skill.UsageCount,
-			&skill.LastUsedAt,
-		); err == nil {
-			_ = json.Unmarshal([]byte(triggersJSON), &skill.Triggers)
-			_ = json.Unmarshal([]byte(chainJSON), &skill.ToolChain)
-			skills = append(skills, skill)
-		}
+	var skill availableSkill
+	var triggersJSON, chainJSON string
+	err := tctx.Store.QueryRowContext(ctx,
+		`SELECT name, kind, COALESCE(description, ''), enabled,
+		        COALESCE(risk_level, 'Caution'),
+		        COALESCE(version, '0.0.0'),
+		        COALESCE(author, 'local'),
+		        COALESCE(registry_source, 'local'),
+		        COALESCE(triggers_json, '[]'),
+		        COALESCE(tool_chain_json, '[]'),
+		        usage_count,
+		        COALESCE(last_used_at, 'never')
+		   FROM skills
+		  WHERE name = ?`, name).Scan(
+		&skill.Name,
+		&skill.Kind,
+		&skill.Description,
+		&skill.Enabled,
+		&skill.RiskLevel,
+		&skill.Version,
+		&skill.Author,
+		&skill.RegistrySource,
+		&triggersJSON,
+		&chainJSON,
+		&skill.UsageCount,
+		&skill.LastUsedAt,
+	)
+	if err != nil {
+		return &Result{Output: fmt.Sprintf(`{"error":"skill not found","skill":%q}`, name)}, nil
 	}
+	_ = json.Unmarshal([]byte(triggersJSON), &skill.Triggers)
+	_ = json.Unmarshal([]byte(chainJSON), &skill.ToolChain)
 
-	out := struct {
-		Skills  []availableSkill `json:"skills"`
-		Count   int              `json:"count"`
-		Enabled int              `json:"enabled_count"`
-	}{
-		Skills: skills,
-		Count:  len(skills),
-	}
-	for _, skill := range skills {
-		if skill.Enabled {
-			out.Enabled++
-		}
-	}
-
-	data, _ := json.Marshal(out)
+	data, _ := json.Marshal(skill)
 	return &Result{Output: string(data)}, nil
 }
