@@ -160,6 +160,12 @@ func (d *Daemon) run(ctx context.Context) {
 	// llama-server binary is provisioned; manages its own WaitGroup entry.
 	d.startEmbedderSidecar(ctx)
 
+	// Runtime-health rebind watcher — for a CONFIGURED (non-bundled) embedding
+	// provider that silently degrades to the n-gram floor while its process stays
+	// up, rebind to the validated bundled sidecar so degraded vectors don't poison
+	// recall. No-op under the bundled engine; manages its own WaitGroup entry.
+	d.startEmbedderRuntimeRebindWatcher(ctx)
+
 	// Bundled chat host sidecar — no-op unless enabled, a chat GGUF is configured,
 	// and the llama-server binary is provisioned; manages its own WaitGroup entry.
 	d.startChatSidecar(ctx)
