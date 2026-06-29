@@ -140,7 +140,8 @@ func init() {
 func init() {
 	modelsListCmd.Flags().Bool("include-inactive", false, "Include scorecard rows for models not in routing or whose provider is no longer in config")
 	modelsMediaBenchmarkCmd.Flags().StringSlice("family", nil, "Media benchmark family to run (repeatable): stt, tts, vision_preprocessing, camera, video, end_to_end_media_turn, or all")
+	modelsGCCmd.Flags().Bool("yes", false, "Delete the orphaned weights (default is a dry run that only lists them)")
 	modelsCmd.AddCommand(modelsListCmd, modelsDiagnosticsCmd, modelsScanCmd,
-		modelsExerciseCmd, modelsMediaBenchmarkCmd, modelsSuggestCmd, modelsRemoveCmd, modelsResetCmd, modelsRescoreCmd,
+		modelsExerciseCmd, modelsMediaBenchmarkCmd, modelsSuggestCmd, modelsRemoveCmd, modelsGCCmd, modelsResetCmd, modelsRescoreCmd,
 		modelsProvisionEmbedderCmd, modelsEmbedderCheckCmd, modelsRecommendCmd, modelsReseedBaselinesCmd)
 }
