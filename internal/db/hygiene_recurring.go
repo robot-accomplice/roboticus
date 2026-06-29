@@ -142,6 +142,43 @@ func (s *Store) repairAgedStaleMemory(ctx context.Context, now time.Time) (int64
 	}, 0, now)
 }
 
+// coldMemoryRetentionDays bounds how long ACTIVE memory may go un-contacted (neither recalled nor
+// reinforced) before it is demoted to the 'stale' tier to make space for more relevant memory.
+// Memory earns its place by CONTACT, not creation age (operator retention principle 2026-06-29):
+// MarkContacted resets the clock on every recall/reinforcement, so a memory that is still used
+// never goes cold — this un-contacted window IS the grace period, and recalled memory survives it
+// indefinitely. Generous so nothing useful is lost. Sibling const to staleMemoryRetentionDays;
+// both are candidates to become config-driven memory-retention knobs.
+const coldMemoryRetentionDays = 90
+
+// coldMemoryStateReason records WHY a memory was demoted, so the stale tier stays auditable and a
+// cold demotion is distinguishable from a decontamination demotion.
+const coldMemoryStateReason = "cold: not recalled or reinforced within the contact window"
+
+// repairColdMemory demotes ACTIVE episodic and semantic memory whose last contact (recall or
+// reinforcement) is older than coldMemoryRetentionDays to the 'stale' tier, so un-recalled memory
+// ages out to make space while contacted memory keeps its place. Last-CONTACT, never creation
+// age: COALESCE(last_contacted_at, created_at) treats a never-contacted row's creation time as its
+// last contact, giving new memory the full window. Set-based per table; the writer lock is held
+// only briefly. The stale tier is then hard-pruned by repairAgedStaleMemory.
+func (s *Store) repairColdMemory(ctx context.Context, now time.Time) (int64, error) {
+	cutoff := now.AddDate(0, 0, -coldMemoryRetentionDays).UTC().Format("2006-01-02 15:04:05")
+	var total int64
+	for _, table := range []string{"episodic_memory", "semantic_memory"} {
+		res, err := s.ExecContext(ctx,
+			"UPDATE "+table+" SET memory_state = 'stale', state_reason = ? "+
+				"WHERE memory_state = 'active' AND COALESCE(last_contacted_at, created_at) < ?",
+			coldMemoryStateReason, cutoff)
+		if err != nil {
+			return total, err
+		}
+		if n, cErr := res.RowsAffected(); cErr == nil {
+			total += n
+		}
+	}
+	return total, nil
+}
+
 // stuckPlannedDelegationRetentionDays bounds how long a delegation outcome may sit
 // 'planned' before the mechanic heals it to a terminal state. Legitimate delegations
 // transition within a turn (seconds), so anything still 'planned' after a day never

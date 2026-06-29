@@ -199,6 +199,37 @@ func (mr *Retriever) RetrieveActiveContext(ctx context.Context, sessionID string
 	return assembled.Format()
 }
 
+// markContacted bumps last_contacted_at for the episodic/semantic memories actually surfaced by
+// retrieval, so a recall resets their cold-demotion clock — this is how memory earns its place by
+// CONTACT (recall) rather than creation age (repairColdMemory). Only episodic_memory and
+// semantic_memory carry the column; other tiers are skipped. Best-effort and logged, never fatal:
+// a contact-bump failure must not fail the recall the caller is waiting on.
+func (mr *Retriever) markContacted(ctx context.Context, evidence []Evidence) {
+	if mr.store == nil || len(evidence) == 0 {
+		return
+	}
+	byTable := map[string][]string{}
+	for _, ev := range evidence {
+		if ev.SourceID == "" {
+			continue
+		}
+		switch ev.SourceTable {
+		case "episodic_memory", "semantic_memory":
+			byTable[ev.SourceTable] = append(byTable[ev.SourceTable], ev.SourceID)
+		}
+	}
+	if len(byTable) == 0 {
+		return
+	}
+	repo := db.NewMemoryRepository(mr.store)
+	for table, ids := range byTable {
+		if err := repo.MarkContacted(ctx, table, ids); err != nil {
+			log.Warn().Err(err).Str("table", table).Int("count", len(ids)).
+				Msg("memory: failed to record recall contact; cold-demotion clock not reset this turn")
+		}
+	}
+}
+
 // RetrieveWithMetrics fetches memories and returns both the injected text
 // and observability metrics (Rust parity: retrieve_with_metrics).
 func (mr *Retriever) RetrieveWithMetrics(ctx context.Context, sessionID, query string, totalTokens int) (string, RetrievalMetrics) {
@@ -252,6 +283,10 @@ func (mr *Retriever) RetrieveWithMetrics(ctx context.Context, sessionID, query s
 	// 3.5–4. Fusion + rerank: centralize retrieval-quality scoring, then
 	// discard weak evidence and protect against collapse.
 	filtered := mr.fuseAndRerank(ctx, query, allEvidence, totalCharsAllowed)
+
+	// Record recall contact: bump last_contacted_at for the memories actually surfaced, so
+	// recalled memory resets its cold-demotion clock (it earns its place by contact, not age).
+	mr.markContacted(ctx, filtered)
 
 	// 5. Structured context assembly: evidence + gaps + contradictions.
 	assembled := AssembleContext(ctx, mr.store, sessionID, filtered, workingText, ambientText)

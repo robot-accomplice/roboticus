@@ -85,6 +85,7 @@ type HygieneReport struct {
 	// stale-memory retention — completing the temporal-decay lifecycle so the decayed
 	// tier can't grow unbounded (the active brain is never touched).
 	AgedStaleMemoryRemoved int64 `json:"aged_stale_memory_removed"`
+	ColdMemoryDemoted      int64 `json:"cold_memory_demoted"`
 
 	// StuckPlannedDelegationsFailed counts delegation outcomes healed from a
 	// never-dispatched 'planned' state to a terminal 'failed' (the #20 backlog).
@@ -159,6 +160,9 @@ func (s *Store) RunHygiene(ctx context.Context, retentionDays int, now time.Time
 		return r, err
 	}
 	if r.AgedModelSelectionEventsRemoved, err = s.repairAgedModelSelectionEvents(ctx, retentionDays, now); err != nil {
+		return r, err
+	}
+	if r.ColdMemoryDemoted, err = s.repairColdMemory(ctx, now); err != nil {
 		return r, err
 	}
 	if r.AgedStaleMemoryRemoved, err = s.repairAgedStaleMemory(ctx, now); err != nil {
