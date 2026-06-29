@@ -1,0 +1,12 @@
+-- F19 scoped-cli-runner: per-skill CLI allowlist. A CLI-tool skill (e.g.
+-- rust-cli-tools) declares the bare binary names it is permitted to run
+-- (cargo, rustc) via `cli_allowlist` in its manifest. The scoped_cli runner
+-- checks argv[0] against the UNION of ENABLED skills' allowlists, so the
+-- allowlist must be persisted on the skills row to be queryable at runtime
+-- (the runner only has db access, not the on-disk manifest).
+--
+-- Stored as a JSON array of bare binary names. NULL / absent = no CLI binaries
+-- permitted by that skill (the secure default — a skill grants nothing unless it
+-- explicitly opts in). Nullable rather than DEFAULT '[]' because SQLite forbids a
+-- non-constant default on ADD COLUMN and readers COALESCE to '[]'.
+ALTER TABLE skills ADD COLUMN cli_allowlist_json TEXT;

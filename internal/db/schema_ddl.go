@@ -423,7 +423,8 @@ CREATE TABLE IF NOT EXISTS skills (
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     version TEXT NOT NULL DEFAULT '0.0.0',
     author TEXT NOT NULL DEFAULT 'local',
-    registry_source TEXT NOT NULL DEFAULT 'local'
+    registry_source TEXT NOT NULL DEFAULT 'local',
+    cli_allowlist_json TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_skills_kind ON skills(kind);
 
