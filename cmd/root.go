@@ -184,6 +184,7 @@ func configureRootCommandGroups() {
 		"keystore":   cliGroupConfig,
 		"security":   cliGroupConfig,
 		"operator":   cliGroupConfig,
+		"user":       cliGroupConfig,
 		"wallet":     cliGroupConfig,
 		"models":     cliGroupIntelligence,
 		"circuit":    cliGroupIntelligence,

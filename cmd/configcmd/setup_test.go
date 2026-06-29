@@ -208,7 +208,7 @@ func TestBuildConfigTOML_AdditionalBundledCloudProviders(t *testing.T) {
 // is local-first onboarding with no Ollama and no key.
 func TestBuildConfigTOML_Bundled(t *testing.T) {
 	out := buildConfigTOML("Neufreund", "bundled", "")
-	if !strings.Contains(out, `primary = "bundled-chat/bundled-local"`) {
+	if !strings.Contains(out, `primary = "bundled-llama.cpp/bundled-local"`) {
 		t.Errorf("bundled setup must route primary to the bundled chat sidecar; got:\n%s", out)
 	}
 	if strings.Contains(out, "[providers.") {
