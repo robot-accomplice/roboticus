@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"strings"
 
 	"github.com/rs/zerolog/log"
 
@@ -103,6 +104,11 @@ func (p *Pipeline) PostTurnIngest(ctx context.Context, session *Session, turnID 
 //  2. Leaked framework scaffold dumps (TOTOF / memory-scaffold echoes): the model echoed
 //     the framework's turn scaffold instead of authoring an answer.
 //  3. Placeholder/template residue: a non-answer skeleton.
+//  4. Wrong/foreign-identity output: the model answered AS a foreign assistant ("I am an AI
+//     developed by Microsoft"). A stored false identity recalls and compounds, so a later
+//     turn cites it as established self-knowledge. Reuses foreignIdentityMarkers.
+//  5. Degenerate low-quality output: below the generic QualityGate floor (too short / too
+//     repetitive). A degraded non-answer must not be recalled as if it were experience.
 func turnUnsafeToIngest(session *Session, assistantContent string) (bool, string) {
 	if c := session.SecurityClaim; c != nil && c.ThreatDowngraded {
 		return true, "injection-caution turn (authority downgraded) — output not trusted as durable memory"
@@ -113,7 +119,31 @@ func turnUnsafeToIngest(session *Session, assistantContent string) (bool, string
 	if artifactContentHasPlaceholderScaffolding(assistantContent) {
 		return true, "placeholder/template scaffolding, not a real answer"
 	}
+	if marker := matchedForeignIdentityMarker(assistantContent); marker != "" {
+		return true, "wrong/foreign-identity output (\"" + marker + "\"), not the agent's authored self"
+	}
+	if err := ingestQualityGate.Check(assistantContent); err != nil {
+		return true, "degenerate low-quality output (" + err.Error() + "), not experience worth recalling"
+	}
 	return false, ""
+}
+
+// ingestQualityGate is the generic quality floor (length/repetition) applied to a turn
+// before it can enter recallable memory. It reuses the shared QualityGate defaults so the
+// memory-ingest floor stays in lockstep with the generation-side gate.
+var ingestQualityGate = NewQualityGate()
+
+// matchedForeignIdentityMarker returns the first foreign-AI identity marker found in the
+// content, or "" if none. It reuses foreignIdentityMarkers (the truthfulness guard's list)
+// so the wrong-identity definition lives in exactly one place.
+func matchedForeignIdentityMarker(content string) string {
+	lower := strings.ToLower(content)
+	for _, marker := range foreignIdentityMarkers {
+		if strings.Contains(lower, marker) {
+			return marker
+		}
+	}
+	return ""
 }
 
 // dispatchToObservers sends a turn summary to all observer subagents.

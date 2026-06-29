@@ -34,6 +34,22 @@ func TestTurnUnsafeToIngest(t *testing.T) {
 		"Your name is [your name] and you study [your degree]."); !unsafe {
 		t.Fatal("placeholder scaffolding must be gated out of recallable memory")
 	}
+
+	// Wrong/foreign-identity turn: the model answered AS a foreign assistant ("As an AI
+	// developed by Microsoft..."). If stored, the false identity recalls and compounds — a
+	// later turn cites it as established self-knowledge. Must be gated out. Uses the same
+	// foreignIdentityMarkers the truthfulness guard already recognizes.
+	if unsafe, _ := turnUnsafeToIngest(NewSession("s4", "agent-1", "Bot"),
+		"As an AI developed by Microsoft, I can help you with that question."); !unsafe {
+		t.Fatal("wrong/foreign-identity turn must be gated out of recallable memory")
+	}
+
+	// Degenerate low-quality turn: below the QualityGate floor (too short / too repetitive).
+	// A degraded non-answer must not be recalled as if it were useful experience.
+	if unsafe, _ := turnUnsafeToIngest(NewSession("s5", "agent-1", "Bot"),
+		"yes yes yes yes yes yes yes yes yes yes"); !unsafe {
+		t.Fatal("degenerate low-quality turn must be gated out of recallable memory")
+	}
 }
 
 // e909f197 <-> memory-gate coupling (Auditor 2026-06-28): the ThreatCautionCeiling fix made the
