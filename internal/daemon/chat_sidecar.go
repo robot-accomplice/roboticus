@@ -238,9 +238,27 @@ func (d *Daemon) runChatSidecar(ctx context.Context, binPath string, spec llm.GG
 		proc.SupervisorConfig{
 			Health: func(hctx context.Context) error { return probeChatHealth(hctx, port) },
 			OnHealthy: func() {
-				// /health proves the process is up; a one-shot completion proves it
-				// actually GENERATES before we trust the route. The route is already a
-				// routing candidate, so this is a diagnostic gate, not a binding swap.
+				// /health proves the process is up; before generation we confirm the
+				// model actually has a USABLE chat template. --jinja applies each GGUF's
+				// embedded template, but a GGUF that ships without one makes llama.cpp
+				// silently fall back to built-in detection -> malformed prompt -> garbage
+				// -> a canned giveup. That silent degrade is the failure this gate
+				// prevents: a no-template model must FAIL LOUD via the same
+				// never-silent-degrade path as a start error, not serve garbage.
+				tmplCtx, tmplCancel := context.WithTimeout(ctx, embedderSidecarHealthTimeout)
+				tmplErr := llm.ValidateSidecarChatTemplate(tmplCtx, port)
+				tmplCancel()
+				if tmplErr != nil {
+					log.Error().Str("model", spec.File).Err(tmplErr).
+						Msg("bundled chat host has no usable chat template; refusing to serve garbage (local chat route stays down)")
+					if onStartErr != nil {
+						onStartErr()
+					}
+					return
+				}
+				// A one-shot completion proves it actually GENERATES before we trust the
+				// route. The route is already a routing candidate, so this is a diagnostic
+				// gate, not a binding swap.
 				client, err := llm.NewClient(llm.SidecarChatProvider(port))
 				if err != nil {
 					log.Error().Err(err).Msg("chat host healthy but client build failed; local chat route may be unusable")
