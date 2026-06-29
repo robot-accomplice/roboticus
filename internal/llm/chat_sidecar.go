@@ -26,8 +26,9 @@ const (
 	// run concurrently against the same binary; loopback only, never exposed.
 	DefaultChatSidecarPort = 11436
 
-	// SidecarChatProviderName is the stable provider name the router routes to.
-	SidecarChatProviderName = "bundled-chat"
+	// SidecarChatProviderName is the stable provider name the router routes to: the bundled
+	// llama.cpp runtime, presented exactly like any other provider (BundledRuntimeName).
+	SidecarChatProviderName = BundledRuntimeName
 
 	// SidecarChatModelName is the model field sent in chat requests. llama-server
 	// serves a single loaded model, so the value is advisory for the wire format;

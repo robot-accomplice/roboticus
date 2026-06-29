@@ -108,11 +108,13 @@ func SidecarHealthURL(port int) string {
 	return SidecarBaseURL(port) + sidecarHealthPath
 }
 
-// BundledEmbedderProviderName is the reserved provider name for the daemon-managed
-// nomic sidecar. Selecting it (memory.embedding_provider) resolves to the bundled
-// embedder (probed + validated), not a cfg.Providers entry — so the resolver prefers
-// a reachable bundled embedder over the n-gram floor, named + honest in logs/status.
-const BundledEmbedderProviderName = "bundled-embedder"
+// BundledEmbedderProviderName is the reserved provider name for the daemon-managed bundled
+// embedder: the SAME bundled llama.cpp runtime that serves the chat model (BundledRuntimeName), so
+// the embed model is presented as "bundled-llama.cpp / <model>" like any other provider. Selecting
+// it (memory.embedding_provider) resolves to the bundled embedder (probed + validated), not a
+// cfg.Providers entry. Legacy names ("bundled-embedder", "llama-cpp") still resolve here because
+// SelectEmbeddingProvider routes any non-configured embedder name to the bundled sidecar.
+const BundledEmbedderProviderName = BundledRuntimeName
 
 // SidecarProvider builds the Provider that binds the EmbeddingClient to the
 // loopback sidecar. It is a local, key-free, OpenAI-compatible embedder.
