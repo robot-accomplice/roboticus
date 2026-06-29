@@ -307,6 +307,7 @@ func runModelExerciseCore(ctx context.Context, p pipeline.Runner, store *db.Stor
 	if err != nil {
 		return nil, err
 	}
+	collector.Flush() // persist any rows still buffered (batched); may set collector.Err
 	if collector.Err != nil {
 		runStatus = "failed"
 		runNotes = collector.Err.Error()
