@@ -48,7 +48,9 @@ func NewBenchmarkRuntime(ctx context.Context, cfg *core.Config, store *db.Store)
 		return nil, fmt.Errorf("benchmark runtime: store is required")
 	}
 
-	providers := benchmarkProviders(cfg)
+	providers := pruneUnreachableBundledChat(benchmarkProviders(cfg), func() bool {
+		return bundledChatSidecarReachable(ctx)
+	})
 
 	ks, ksErr := core.OpenKeystoreMachineForConfig(cfg)
 	if ksErr != nil {
@@ -197,46 +199,6 @@ func newBenchmarkLLMService(ctx context.Context, cfg *core.Config, store *db.Sto
 		return nil, fmt.Errorf("benchmark runtime: init LLM: %w", err)
 	}
 	return llmSvc, nil
-}
-
-// benchmarkProviders translates the operator config provider map into the
-// llm.Provider slice the LLM service expects.
-func benchmarkProviders(cfg *core.Config) []llm.Provider {
-	providers := make([]llm.Provider, 0, len(cfg.Providers)+1)
-	for name, pc := range cfg.Providers {
-		providers = append(providers, llm.Provider{
-			Name:             name,
-			URL:              pc.URL,
-			Format:           llm.APIFormat(pc.Format),
-			APIKeyRef:        pc.APIKeyRef,
-			ChatPath:         pc.ChatPath,
-			EmbeddingPath:    pc.EmbeddingPath,
-			EmbeddingModel:   pc.EmbeddingModel,
-			IsLocal:          pc.IsLocal,
-			CostPerInputTok:  pc.CostPerInputToken,
-			CostPerOutputTok: pc.CostPerOutputToken,
-			AuthHeader:       pc.AuthHeader,
-			ExtraHeaders:     pc.ExtraHeaders,
-			TPMLimit:         pc.TPMLimit,
-			RPMLimit:         pc.RPMLimit,
-			TimeoutSecs:      pc.TimeoutSecs,
-			Behavior: llm.ProviderBehavior{
-				RequireReasoningContentForToolCalls: pc.Behavior.RequiresReasoningContentForToolCalls(),
-				RejectImageContent:                  pc.Behavior.RejectsImageContent(),
-				RejectRequiredToolChoice:            pc.Behavior.RejectsRequiredToolChoice(),
-			},
-		})
-	}
-	// The bundled-chat route is daemon-SYNTHESIZED at runtime (chat_sidecar.go: "ALWAYS
-	// registered as a routing candidate"), NOT a cfg.Provider. So this standalone benchmark
-	// runtime must register it the SAME way buildLLMService does (daemon_phases.go) or
-	// `models exercise bundled-chat/bundled-local` finds no provider and reports "no providers
-	// available" — it could not benchmark the bundled local host at all. Gated on
-	// EffectiveChatHost, matching the daemon exactly.
-	if _, enabled := llm.EffectiveChatHost(cfg); enabled {
-		providers = append(providers, *llm.SidecarChatProvider(llm.SidecarPortFromEnv(llm.EnvChatSidecarPort, llm.DefaultChatSidecarPort)))
-	}
-	return providers
 }
 
 // benchmarkPipelineParams carries the constructed runtime dependencies into
