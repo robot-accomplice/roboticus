@@ -20,6 +20,12 @@ model-lifecycle work:
   only active models (in routing, provider configured); `--include-inactive`
   reveals scorecard history with a `ROUTE` column and guidance (routed models →
   `models remove`; history-only rows → `models reset`).
+- **Terse skill index.** `list-available-skills` returns a lean id + brief index
+  (full detail on demand via `{"skill":"<id>"}`) so verbose skills no longer blow
+  the agent prompt budget.
+- **Introspection-completeness shaping.** Self-assessment / "what can you do" turns
+  are shaped to cover their full surface (capabilities, tools, memory, limits),
+  grounded in verifiable facts — placed so it never perturbs the KV-cache prefix.
 
 ### Fixed
 
@@ -35,6 +41,19 @@ model-lifecycle work:
 - **Scorecard scores models, not the framework.** Framework-authored
   guard-exhaustion content (typed-evidence recovery / honest blocker) is tagged
   `response_rejected` and excluded from the exercise scorecard.
+- **Degraded embeddings no longer poison recall.** When a configured embedding
+  provider silently drops to the n-gram floor at runtime, the daemon rebinds to the
+  validated bundled sidecar (debounced, fail-closed) instead of serving floor-grade
+  vectors.
+- **Memory no longer ingests its own degradation.** Wrong-identity ("developed by
+  Microsoft…") and degenerate low-quality turns are refused at the memory-ingest
+  gate, so they can't be recalled and compound.
+- **Explicit cancellation is honored.** "Cancel that" / "never mind" / "do X
+  instead" now neutralizes a pending action even when it stays on-topic, instead of
+  the stale action surviving.
+- **Benchmark daemon-down honesty.** `models exercise` of the bundled host with the
+  daemon down now fails with an actionable message instead of a raw connection
+  error.
 
 ## [1.3.7] - 2026-06-27
 
