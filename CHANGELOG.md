@@ -6,10 +6,39 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-Accumulating toward v1.3.8 (full release notes composed at freeze). Folded
-model-lifecycle work:
+Accumulating toward v1.3.8 (full release notes composed at freeze).
 
 ### Added
+
+- **In-chat operator onboarding.** An operator can `/grant <role> <sender>` in a
+  channel to bind a new sender to an RBAC role — hard operator-gated, no
+  self-claim.
+- **Proactive slow-path notice.** A slow-but-not-failed turn now tells the user
+  it's still working (cold-start aware) and, near the deadline, offers to raise the
+  limit — instead of a silent wait that ends in a give-up.
+- **`roboticus models gc`** — pin-safe reclaim of orphaned model weights (never
+  deletes the active embedder or chat-host GGUF; dry-run by default).
+- **Scoped CLI runner** *(pending final security ratification)* — a skill can run
+  allowlisted CLI binaries without a full bash grant, executed directly (no shell,
+  so metacharacters are inert), operator/self-gen-gated, sandboxed.
+
+### Changed
+
+- **Mechanic owns host tuning.** llama.cpp ctx-size is RAM-derived (clamped) and
+  flash-attn is enabled only where the backend supports it (Metal), both reported
+  by the mechanic.
+
+### Fixed
+
+- **Degraded embeddings no longer poison recall**, and **wrong-identity / low-quality
+  turns are kept out of memory** — both on ingest and via decontamination of
+  already-stored rows.
+- **Explicit cancellation is honored** ("cancel that" neutralizes a pending action
+  even on-topic).
+- **Bundled chat host fails loud** when a model has no usable chat template, instead
+  of silently serving garbage.
+
+### Folded model-lifecycle work
 
 - **`roboticus models remove <model>`** (alias `delete`) — drop a model from the
   primary/fallback routing chain and clear its per-model settings (policy,
