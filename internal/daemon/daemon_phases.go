@@ -116,6 +116,7 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	// Execution tools.
 	tools.Register(&agenttools.EchoTool{})
 	tools.Register(&agenttools.BashTool{})
+	tools.Register(agenttools.NewScopedCLITool())
 
 	// Filesystem tools.
 	tools.Register(&agenttools.ReadFileTool{})

@@ -162,11 +162,12 @@ func (b *daemonBuilder) phasePipeline() {
 	}
 
 	b.pipe = pipeline.New(pipeline.PipelineDeps{
-		Store:     b.store,
-		LLM:       b.llmSvc,
-		Injection: &injectionAdapter{det: b.injection},
-		Retriever: &retrieverAdapter{r: b.retriever},
-		Skills:    &skillAdapter{matcher: b.skillMatcher, tools: b.tools, store: b.store},
+		Store:            b.store,
+		LLM:              b.llmSvc,
+		SlowPathNotifier: slowPathRouterNotifier{router: b.router},
+		Injection:        &injectionAdapter{det: b.injection},
+		Retriever:        &retrieverAdapter{r: b.retriever},
+		Skills:           &skillAdapter{matcher: b.skillMatcher, tools: b.tools, store: b.store},
 		Executor: &executorAdapter{
 			llmSvc:             b.llmSvc,
 			store:              b.store,
