@@ -235,7 +235,14 @@ func authorityWarningsFromConfigChange(before AgencyConfig, after AgencyConfig) 
 		warnings = append(warnings, fmt.Sprintf("agency.max_concurrent_tasks increases from %d to %d and requires an authority-control surface", before.MaxConcurrentTasks, after.MaxConcurrentTasks))
 	}
 	if after.CloudTokenDailyLimit > before.CloudTokenDailyLimit {
-		warnings = append(warnings, fmt.Sprintf("agency.cloud_token_daily_limit increases from %d to %d and requires an authority-control surface", before.CloudTokenDailyLimit, after.CloudTokenDailyLimit))
+		if before.CloudTokenDailyLimit == 0 {
+			// 0 -> N ENABLES autonomous cloud spend. The default (0) keeps agency on the
+			// free local route with no cloud fallback; this turns on real-money autonomous
+			// charges, so the warning is COST-focused (educate, don't forbid).
+			warnings = append(warnings, fmt.Sprintf("agency.cloud_token_daily_limit %d -> %d ENABLES AUTONOMOUS CLOUD SPEND: the agency will make PAID cloud API calls on its own (up to ~%d tokens/day, repeating every agency cadence) -- this costs REAL MONEY with no per-call confirmation. The default (0) keeps agency on the free local route. Confirm only if you accept recurring autonomous cloud charges.", before.CloudTokenDailyLimit, after.CloudTokenDailyLimit, after.CloudTokenDailyLimit))
+		} else {
+			warnings = append(warnings, fmt.Sprintf("agency.cloud_token_daily_limit raises the autonomous cloud-spend cap from %d to %d tokens/day -- the agency may make MORE paid cloud calls on its own, increasing real-money spend per day.", before.CloudTokenDailyLimit, after.CloudTokenDailyLimit))
+		}
 	}
 	if before.CadenceMinutes > 0 && after.CadenceMinutes > 0 && after.CadenceMinutes < before.CadenceMinutes {
 		warnings = append(warnings, fmt.Sprintf("agency.cadence_minutes decreases from %d to %d and requires an authority-control surface", before.CadenceMinutes, after.CadenceMinutes))
