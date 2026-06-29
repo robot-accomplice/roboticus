@@ -116,6 +116,23 @@ func handleOnboardingCommand(ctx context.Context, granter rbacGranter, req onboa
 	}, nil
 }
 
+// HandleOnboarding is the exported daemon-facing entry point for the inbound
+// dispatch. It returns handled=true when the text was the /grant command this
+// path owns (so the caller must NOT route it to the normal pipeline), the
+// operator-facing reply to send back, and any write error. The granter is the
+// daemon's *db.RBACRepository (it satisfies the unexported rbacGranter), and
+// invokerAuthority is the SAME effective authority the pipeline resolves — so the
+// hard operator gate cannot be bypassed via this seam.
+func HandleOnboarding(ctx context.Context, granter rbacGranter, text, channelName, invokerSenderID string, invokerAuthority core.AuthorityLevel) (handled bool, reply string, err error) {
+	res, err := handleOnboardingCommand(ctx, granter, onboardingRequest{
+		Text:             text,
+		Channel:          channelName,
+		InvokerSenderID:  invokerSenderID,
+		InvokerAuthority: invokerAuthority,
+	})
+	return res.Handled, res.Reply, err
+}
+
 // grantRole creates the RBAC user, binds the target identity, and assigns the
 // role. The binding takes effect through the existing LookupPrincipal resolution
 // (this introduces no new resolution path). All three writes carry the operator's

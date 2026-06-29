@@ -16,6 +16,7 @@ import (
 
 	"roboticus/internal/channel"
 	"roboticus/internal/core"
+	"roboticus/internal/db"
 	"roboticus/internal/mediaegress"
 	"roboticus/internal/mediaingress"
 	"roboticus/internal/pipeline"
@@ -91,6 +92,25 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 	// RBAC Phase 2: a managed identity binding pre-resolves authority from its role
 	// (fail-safe; nil = the config-based path above, the default until bindings exist).
 	claim.PreResolvedAuthority = rbacPreResolvedAuthority(ctx, d.store, msg.Platform, msg.SenderID)
+
+	// Operator-initiated onboarding (/grant <role> <sender>): handled in-band on the
+	// SAME effective authority the pipeline resolves (hard operator gate, no self-claim
+	// — internal/channel/onboarding.go), and never routed to the model. Returns early
+	// so a /grant can't be interpreted as a normal turn.
+	invokerAuthority := pipeline.ResolveAuthority(pipeline.AuthorityChannel, claim)
+	if handled, reply, obErr := channel.HandleOnboarding(ctx, db.NewRBACRepository(d.store), msg.Content, msg.Platform, msg.SenderID, invokerAuthority); handled {
+		close(typingDone)
+		if obErr != nil {
+			d.sendPipelineFailureReply(ctx, msg, obErr)
+			return
+		}
+		obCfg := core.DefaultConfig()
+		if d.cfg != nil {
+			obCfg = *d.cfg
+		}
+		d.sendPipelineReply(ctx, msg, reply, obCfg)
+		return
+	}
 
 	mediaCfg := core.DefaultConfig()
 	if d.cfg != nil {
