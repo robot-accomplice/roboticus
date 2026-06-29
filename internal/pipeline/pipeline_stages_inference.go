@@ -45,6 +45,7 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 
 	var result string
 	var turns int
+	var responseRejected bool
 
 	finalGuardResult := ApplyResult{}
 	guardRetried := false
@@ -91,7 +92,7 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 			guardExhaustionMustFailClosed(finalGuardResult.Violations) {
 			var exhErr error
 			var exhDone bool
-			result, guardExhaustedBlocked, exhErr, exhDone = p.handleGuardExhaustion(ctx, session, &guardRun, result, finalGuardResult, guardExhaustedBlocked, dr)
+			result, guardExhaustedBlocked, responseRejected, exhErr, exhDone = p.handleGuardExhaustion(ctx, session, &guardRun, result, finalGuardResult, guardExhaustedBlocked, dr)
 			if exhDone {
 				return nil, exhErr
 			}
@@ -192,7 +193,7 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 		return nil, core.NewError(core.ErrGuardExhausted, "standard inference rejected empty assistant content")
 	}
 
-	return p.finalizeStandardResponse(ctx, cfg, session, result, msgID, turnID, turns, guardRetried, finalGuardResult, tr, dr)
+	return p.finalizeStandardResponse(ctx, cfg, session, result, msgID, turnID, turns, guardRetried, finalGuardResult, responseRejected, tr, dr)
 }
 
 // finalizeStandardResponse persists the assistant message, updates turn
@@ -200,7 +201,7 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 // Extracted verbatim from runStandardInferenceWithTrace's finalize tail; the
 // former `goto finalizeResponse` sites now call this directly (~500-line cap,
 // ~120-line function cap).
-func (p *Pipeline) finalizeStandardResponse(ctx context.Context, cfg Config, session *Session, result, msgID, turnID string, turns int, guardRetried bool, finalGuardResult ApplyResult, tr *TraceRecorder, dr *TurnDiagnosticsRecorder) (*Outcome, error) {
+func (p *Pipeline) finalizeStandardResponse(ctx context.Context, cfg Config, session *Session, result, msgID, turnID string, turns int, guardRetried bool, finalGuardResult ApplyResult, responseRejected bool, tr *TraceRecorder, dr *TurnDiagnosticsRecorder) (*Outcome, error) {
 	// Store assistant response with topic tag (matching Rust: append_message_with_topic).
 	// Route through the single persist seam (non-cancellable ctx so a disconnect
 	// can't drop it). On failure, RECORD LOUDLY (assistant_persist_failed
@@ -279,12 +280,13 @@ func (p *Pipeline) finalizeStandardResponse(ctx context.Context, cfg Config, ses
 	}
 
 	return &Outcome{
-		SessionID:       session.ID,
-		MessageID:       msgID,
-		TurnID:          turnID,
-		Content:         result,
-		Model:           actualModel,
-		ReactTurns:      turns,
-		inferenceParams: params,
+		SessionID:        session.ID,
+		MessageID:        msgID,
+		TurnID:           turnID,
+		Content:          result,
+		Model:            actualModel,
+		ReactTurns:       turns,
+		ResponseRejected: responseRejected,
+		inferenceParams:  params,
 	}, nil
 }

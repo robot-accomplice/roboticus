@@ -344,7 +344,7 @@ func injectGuardRetryInstruction(session *Session, lastViolations []string, last
 	// so the model actually calls a tool. (Providers that reject required
 	// degrade to auto; the terminal failure then fails loud with the real
 	// provider cause.)
-	if violationsWarrantForcedToolCall(lastViolations) {
+	if violationsWarrantForcedToolCall(lastViolations, lastGuardContext) {
 		session.SetForceToolCall(true)
 	}
 }

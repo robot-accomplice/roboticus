@@ -205,7 +205,7 @@ func (p *Pipeline) recordGuardOutcomeDiagnostics(ctx context.Context, session *S
 // signals a terminal failure. Returns done=true with a non-nil err only when
 // the turn must fail. Extracted verbatim from runStandardInferenceWithTrace
 // (~120-line function cap).
-func (p *Pipeline) handleGuardExhaustion(ctx context.Context, session *Session, guardRun *GuardRetryRun, result string, finalGuardResult ApplyResult, guardExhaustedBlocked bool, dr *TurnDiagnosticsRecorder) (string, bool, error, bool) {
+func (p *Pipeline) handleGuardExhaustion(ctx context.Context, session *Session, guardRun *GuardRetryRun, result string, finalGuardResult ApplyResult, guardExhaustedBlocked bool, dr *TurnDiagnosticsRecorder) (string, bool, bool, error, bool) {
 	guardCtx := p.buildGuardContext(session)
 	previous := result
 	// A recovery must not ship machine noise: if the projected recovery is raw
@@ -275,7 +275,12 @@ func (p *Pipeline) handleGuardExhaustion(ctx context.Context, session *Session, 
 			Int("delivered_len", len(result)).
 			Msg("guard exhaustion: delivering model content instead of a canned substitution (F25)")
 	}
-	return result, guardExhaustedBlocked, nil, false
+	// A recovered or blocked outcome ships framework-authored content (a typed-evidence
+	// projection or honest blocker), not the model's evaluable answer. Tag it so the
+	// exercise scorecard does not score framework prose as model quality. The default
+	// (F25 passthrough) ships the model's own content, so it is NOT rejected.
+	responseRejected := kind != guardExhaustionNone
+	return result, guardExhaustedBlocked, responseRejected, nil, false
 }
 
 // handleInitialGuardError handles a terminal error from the guard-retry loop:

@@ -50,6 +50,7 @@ const (
 	ExerciseOutcomeValidityAmbiguous     ExerciseOutcomeClass = "validity_ambiguous"
 	ExerciseOutcomeEmptyResponse         ExerciseOutcomeClass = "empty_response"
 	ExerciseOutcomeQualityGateFailure    ExerciseOutcomeClass = "quality_gate_failure"
+	ExerciseOutcomeResponseRejected      ExerciseOutcomeClass = "response_rejected"
 )
 
 type ExerciseWarmupMode string
@@ -89,10 +90,11 @@ type ExercisePhaseTimings struct {
 
 // PromptDispatch is the transport result for one exercised prompt.
 type PromptDispatch struct {
-	ResponseText string
-	LatencyMs    int64
-	TurnID       string
-	PhaseTimings *ExercisePhaseTimings
+	ResponseText     string
+	LatencyMs        int64
+	TurnID           string
+	PhaseTimings     *ExercisePhaseTimings
+	ResponseRejected bool
 }
 
 // PromptOutcome is the per-prompt result surfaced to the OnPromptFn

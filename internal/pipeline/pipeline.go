@@ -27,6 +27,11 @@ type Outcome struct {
 	ModelShiftTo       string `json:"model_shift_to,omitempty"`
 	ModelShiftWarning  string `json:"model_shift_warning,omitempty"`
 	ModelShiftDegraded bool   `json:"model_shift_degraded,omitempty"`
+	// ResponseRejected is true when the shipped content is framework-authored
+	// (guard/verifier blocker, typed-evidence recovery, or similar) rather than
+	// the model's evaluable answer. Benchmark exercise scoring must not treat
+	// these rows as model-quality evidence.
+	ResponseRejected bool `json:"response_rejected,omitempty"`
 
 	// Trace artifacts (not serialized to clients — used for pipeline-internal persistence).
 	reactTrace      *ReactTrace      `json:"-"`

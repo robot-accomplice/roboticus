@@ -349,7 +349,7 @@ func (p *Pipeline) handleVerifierRetryGuardExhaustion(ctx context.Context, cfg C
 			)
 			p.storeTurnDiagnostics(ctx, dr)
 		}
-		o, e := p.finalizeStandardResponse(ctx, cfg, session, result, msgID, turnID, turns, guardRetried, finalGuardResult, tr, dr)
+		o, e := p.finalizeStandardResponse(ctx, cfg, session, result, msgID, turnID, turns, guardRetried, finalGuardResult, true, tr, dr)
 		return result, o, e
 	}
 	if kind == guardExhaustionBlocked {
@@ -370,7 +370,7 @@ func (p *Pipeline) handleVerifierRetryGuardExhaustion(ctx context.Context, cfg C
 			)
 			p.storeTurnDiagnostics(ctx, dr)
 		}
-		o, e := p.finalizeStandardResponse(ctx, cfg, session, result, msgID, turnID, turns, guardRetried, finalGuardResult, tr, dr)
+		o, e := p.finalizeStandardResponse(ctx, cfg, session, result, msgID, turnID, turns, guardRetried, finalGuardResult, true, tr, dr)
 		return result, o, e
 	}
 	// No specific honest blocker matched — DELIVER the model's content rather than a
@@ -379,6 +379,6 @@ func (p *Pipeline) handleVerifierRetryGuardExhaustion(ctx context.Context, cfg C
 	log.Info().Strs("violations", finalGuardResult.Violations).Str("retry_reason", finalGuardResult.RetryReason).
 		Int("delivered_len", len(result)).
 		Msg("guard exhaustion: delivering model content instead of a canned substitution (F25)")
-	o, e := p.finalizeStandardResponse(ctx, cfg, session, result, msgID, turnID, turns, guardRetried, finalGuardResult, tr, dr)
+	o, e := p.finalizeStandardResponse(ctx, cfg, session, result, msgID, turnID, turns, guardRetried, finalGuardResult, false, tr, dr)
 	return result, o, e
 }

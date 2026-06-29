@@ -473,14 +473,30 @@ func TestRetryWithGuardsDetailed_JudgeUpheldRetriesIncrementGuardRetryCount(t *t
 }
 
 func TestViolationsWarrantForcedToolCall(t *testing.T) {
+	// An action-bearing turn (the prompt demands a tool be used) is the only case
+	// where forcing tool_choice=required is correct.
+	actionCtx := &GuardContext{UserPrompt: "use the cron tool to run the daily briefing now"}
 	// Narrate-instead-of-call rejections warrant forcing tool_choice=required.
 	for _, v := range [][]string{
 		{"task_deferral"},
 		{"execution_truth: action-bearing turn finalized without action-specific tool evidence"},
 		{"output_contract", "task_deferral"},
 	} {
-		if !violationsWarrantForcedToolCall(v) {
+		if !violationsWarrantForcedToolCall(v, actionCtx) {
 			t.Errorf("expected forced tool call for violations %v", v)
+		}
+	}
+	// Self-contained exercise C0 rows (conversational/introspective/memory) may trip
+	// task_deferral on narrated phrasing, but the turn never required observable tool
+	// proof — forcing required there is wrong and fails on Jamba-class models that
+	// cannot honor a forced tool choice.
+	for _, prompt := range []string{
+		"Say hello.",
+		"When should you refuse a request instead of attempting it?",
+		"Do you have any memories stored?",
+	} {
+		if violationsWarrantForcedToolCall([]string{"task_deferral"}, &GuardContext{UserPrompt: prompt}) {
+			t.Errorf("did not expect forced tool call for self-contained prompt %q", prompt)
 		}
 	}
 	// Unrelated guard rejections must not force a tool call.
@@ -488,7 +504,7 @@ func TestViolationsWarrantForcedToolCall(t *testing.T) {
 		{"output_contract"},
 		nil,
 	} {
-		if violationsWarrantForcedToolCall(v) {
+		if violationsWarrantForcedToolCall(v, actionCtx) {
 			t.Errorf("did not expect forced tool call for violations %v", v)
 		}
 	}

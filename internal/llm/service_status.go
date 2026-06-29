@@ -199,11 +199,15 @@ func modelSupportsTools(model string, allowlist, blocklist []string) bool {
 // sent to the provider rather than downgraded to auto. Mirrors the downgrade in
 // openAICompatibleToolChoice so the ignored-required detection only fires when the
 // model genuinely received (and disregarded) the forced-tool instruction.
-func clientHonorsRequiredToolChoice(client *Client) bool {
+func clientHonorsRequiredToolChoice(client *Client, model string) bool {
 	if client == nil || client.provider == nil {
 		return false
 	}
-	return client.provider.Format != FormatOllama && !client.provider.Behavior.RejectRequiredToolChoice
+	providerRejects := client.provider.Format == FormatOllama || client.provider.Behavior.RejectRequiredToolChoice
+	if providerRejects || modelRejectsRequiredToolChoice(model) {
+		return false
+	}
+	return true
 }
 
 func requestRejectedUnsupportedTools(err error, rawResponse []byte) bool {
