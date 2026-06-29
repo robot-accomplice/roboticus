@@ -16,19 +16,26 @@ package core
 //
 // All entries are lowercase; match against lower()ed content.
 //
-// NOTE (duplication flag, 2026-06-29): internal/pipeline/guards_truthfulness.go
-// still declares an unexported foreignIdentityMarkers slice with the same
-// phrases. That copy could not be migrated to consume this list here without
-// editing the pipeline package (out of scope for the change that introduced this
-// canonical list). The pipeline copy should be deleted and replaced with a
-// reference to core.ForeignIdentityMarkers in a follow-up pipeline-domain change
-// so the two sides stay in lockstep.
+// Every entry is FIRST-PERSON-ANCHORED on purpose: these mark the AGENT reciting
+// a foreign identity/provenance about ITSELF, not third-person/descriptive prose.
+// The bare phrases "as a language model" / "as a large language model" were
+// deliberately REMOVED — they substring-matched innocent descriptive content
+// ("treat the local sidecar as a language model server"), wrongly quarantining
+// memories and rejecting turns (RCA, 2026-06-29). The genuine recitations they
+// were meant to catch ("As a language model, I cannot…", "I'm a language model")
+// are covered by the comma-I / first-person variants below.
+//
+// SINGLE SOURCE OF TRUTH: internal/pipeline/guards_truthfulness.go ALIASES this
+// list (it no longer re-declares the phrases), so the ingest gate and the db
+// hygiene pass can never drift out of lockstep.
 var ForeignIdentityMarkers = []string{
 	"as an ai developed by",
 	"as an ai language model",
 	"i am claude",
 	"i'm chatgpt",
-	"as a large language model",
+	"as a large language model, i",
+	"i am a large language model",
+	"i'm a large language model",
 	"i was created by openai",
 	"i was created by anthropic",
 	"i was made by google",
@@ -36,5 +43,7 @@ var ForeignIdentityMarkers = []string{
 	"as an ai text-based interface",
 	"as an ai, i can't",
 	"as an ai, i cannot",
-	"as a language model",
+	"as a language model, i",
+	"i am a language model",
+	"i'm a language model",
 }
