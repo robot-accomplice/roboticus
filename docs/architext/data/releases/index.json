@@ -620,15 +620,15 @@
       "name": "v1.3.8",
       "status": "in-progress",
       "posture": "on-track",
-      "lastUpdated": "2026-06-29T22:00:00Z",
+      "lastUpdated": "2026-06-29T23:30:00Z",
       "counts": {
         "features": 24,
         "bugFixes": 36,
         "workstreams": 8,
         "blockers": 0,
-        "complete": 64,
-        "inProgress": 3,
-        "planned": 11,
+        "complete": 70,
+        "inProgress": 1,
+        "planned": 7,
         "stretch": 0
       }
     }
