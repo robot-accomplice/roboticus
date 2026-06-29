@@ -361,10 +361,23 @@ func repairToolchainHelpersWithDeps(
 		})
 		return actions
 	}
+	// go install succeeded; the binary lands in GOBIN (or GOPATH/bin) even when that
+	// directory is not on the user's PATH. Resolve it by ABSOLUTE path and report
+	// repaired rather than punting "add it to PATH" -- the toolchain helpers can invoke
+	// gosh by path. This closes the self-completing-repair gap (no manual punt after a
+	// successful install).
+	if goshPath := goshBinaryPath(ctx, goPath, run); goshPath != "" {
+		actions = append(actions, mechanicRepairAction{
+			Name:   "gosh_scripting_engine",
+			Status: "repaired",
+			Detail: "installed " + goshPath + " (resolved by absolute path; $(go env GOPATH)/bin is not on PATH)",
+		})
+		return actions
+	}
 	actions = append(actions, mechanicRepairAction{
 		Name:             "gosh_scripting_engine",
 		Status:           "needs_manual_action",
-		Detail:           "gosh install completed but the binary is not visible on PATH",
+		Detail:           "gosh install completed but its location could not be resolved from `go env`",
 		SuggestedCommand: "add $(go env GOPATH)/bin to PATH, then rerun roboticus mechanic --repair",
 	})
 	return actions
@@ -377,6 +390,28 @@ func runCommand(ctx context.Context, name string, args ...string) ([]byte, error
 func isInteractiveStdin() bool {
 	info, err := os.Stdin.Stat()
 	return err == nil && info.Mode()&os.ModeCharDevice != 0
+}
+
+// goshBinaryPath returns the absolute path where `go install` places the gosh binary
+// (GOBIN if set, else GOPATH/bin), so a freshly-installed gosh can be resolved by path
+// even when that directory is not on the user's PATH. Returns "" when the Go env can't
+// be read.
+func goshBinaryPath(ctx context.Context, goPath string, run func(context.Context, string, ...string) ([]byte, error)) string {
+	name := "gosh"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	if out, err := run(ctx, goPath, "env", "GOBIN"); err == nil {
+		if gobin := strings.TrimSpace(string(out)); gobin != "" {
+			return filepath.Join(gobin, name)
+		}
+	}
+	if out, err := run(ctx, goPath, "env", "GOPATH"); err == nil {
+		if gopath := strings.TrimSpace(string(out)); gopath != "" {
+			return filepath.Join(gopath, "bin", name)
+		}
+	}
+	return ""
 }
 
 func confirmMechanicAction(question, command string) bool {
