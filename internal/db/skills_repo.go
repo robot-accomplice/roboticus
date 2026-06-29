@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"roboticus/internal/core"
 )
 
 // SkillRow represents a row in the skills table.
@@ -222,7 +224,11 @@ func (r *SkillsRepository) EnabledCLIAllowlist(ctx context.Context) (map[string]
 			continue
 		}
 		for _, n := range names {
-			if n = strings.TrimSpace(n); n != "" {
+			// Defense-in-depth: only bare executable names enter the allowlist, so
+			// a manifest declaring a path/whitespace entry ("/tmp/evil", "cargo
+			// build") is silently dropped here too — not just rejected at exec — and
+			// can't become a live grant if the pre-exec check is ever relaxed.
+			if n = strings.TrimSpace(n); core.IsBareBinaryName(n) {
 				allow[n] = struct{}{}
 			}
 		}

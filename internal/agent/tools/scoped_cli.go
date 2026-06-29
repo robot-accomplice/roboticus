@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"roboticus/internal/core"
 	"roboticus/internal/db"
 )
 
@@ -141,11 +142,12 @@ func (t *ScopedCLITool) Execute(ctx context.Context, params string, tctx *Contex
 // separators (forward or back slash), no leading/trailing dots that imply a
 // relative path. PATH resolution then chooses the executable.
 func rejectNonBareBinary(name string) error {
-	if strings.ContainsRune(name, '/') || strings.ContainsRune(name, '\\') {
-		return fmt.Errorf("scoped_cli: binary %q must be a bare name, not a path", name)
-	}
-	if name == "." || name == ".." {
-		return fmt.Errorf("scoped_cli: binary %q is not a valid binary name", name)
+	// Single source of truth (core.IsBareBinaryName): rejects path separators,
+	// embedded/surrounding whitespace, "."/".." and empty — so the requested
+	// binary can never smuggle a path past the allowlist or carry a whitespace
+	// name that mismatches confusingly.
+	if !core.IsBareBinaryName(name) {
+		return fmt.Errorf("scoped_cli: binary %q must be a bare executable name (no path, no whitespace)", name)
 	}
 	return nil
 }
