@@ -156,9 +156,15 @@ func BuildSystemPrompt(cfg PromptConfig) string {
 		dynamic = append(dynamic, "## Turn Proof Obligations\n"+strings.TrimSpace(cfg.ProofObligations)+"\n")
 	}
 
-	// 6a. Runtime-owned capability snapshot for introspection-shaped turns.
+	// 6a. Runtime-owned capability snapshot for introspection-shaped turns. The
+	// completeness directive rides the same CapabilitySummary gate so a
+	// self-assessment turn is shaped (at generation, not via a guard) to cover its
+	// full surface instead of one slice. It lives in the DYNAMIC tail — not the
+	// stable introspection block — so this per-turn shaping never perturbs the
+	// KV-cache prefix.
 	if cfg.CapabilitySummary != "" {
 		dynamic = append(dynamic, "## Capability Snapshot\n"+cfg.CapabilitySummary+"\n")
+		dynamic = append(dynamic, introspectionSummaryDirective())
 	}
 
 	// Turn-targeted grounding/steering blocks (configured access, skill guidance,
@@ -333,6 +339,20 @@ func buildOperationalIntrospection(cfg PromptConfig) string {
 	sb.WriteString("\nPrefer inspection over speculation. Use tools to discover facts rather than guessing.\n")
 	sb.WriteString("---\n")
 	return sb.String()
+}
+
+// introspectionSummaryDirective is the completeness shaping for a self-assessment
+// / "what can you do" turn. It is emitted only alongside the CapabilitySummary
+// snapshot (the runtime populates that solely for introspection-summary turns), so
+// it stays conditional rather than always-on bloat on the slow local model. It
+// shapes the model at generation to cover its full surface — capabilities, tools,
+// memory state, limits — while grounding every claim in verifiable facts so
+// completeness never invites padding or fabrication.
+func introspectionSummaryDirective() string {
+	return "## Capability Coverage\n" +
+		"For a self-assessment or capabilities request, cover the relevant aspects you can verify — " +
+		"capabilities, available tools, memory state, and known limits — rather than a single slice. " +
+		"Ground each claim in the snapshot and runtime facts; do not pad with speculation or fabricate coverage you cannot confirm.\n"
 }
 
 func promptHasTool(toolNames []string, want string) bool {
