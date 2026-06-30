@@ -37,7 +37,7 @@ func referencedGGUFFiles(cfg *core.Config) map[string]struct{} {
 // result can never remove a model that is in use. A removed orphan is
 // re-downloaded automatically by ProvisionGGUF if its model is re-enabled.
 func OrphanedGGUFs(cfg *core.Config) ([]GGUFFileInfo, error) {
-	dir := filepath.Join(core.InstanceDir(cfg), "embedder")
+	dir := filepath.Join(core.InstanceDir(cfg), embedderDirName)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if os.IsNotExist(err) {

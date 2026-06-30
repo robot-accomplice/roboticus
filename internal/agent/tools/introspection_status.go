@@ -387,16 +387,20 @@ func (t *AvailableSkillsTool) Execute(ctx context.Context, params string, tctx *
 	for rows.Next() {
 		var name, description string
 		var enabled bool
-		if err := rows.Scan(&name, &description, &enabled); err == nil {
-			skills = append(skills, skillIndexEntry{
-				ID:      name,
-				Brief:   briefFromDescription(description),
-				Enabled: enabled,
-			})
-			if enabled {
-				enabledCount++
-			}
+		if err := rows.Scan(&name, &description, &enabled); err != nil {
+			return nil, fmt.Errorf("scan skill row: %w", err)
 		}
+		skills = append(skills, skillIndexEntry{
+			ID:      name,
+			Brief:   briefFromDescription(description),
+			Enabled: enabled,
+		})
+		if enabled {
+			enabledCount++
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate skill rows: %w", err)
 	}
 
 	out := struct {

@@ -44,11 +44,16 @@ func (s GGUFSpec) DownloadURL() string {
 	return fmt.Sprintf("https://huggingface.co/%s/resolve/%s/%s", s.Repo, s.Revision, s.File)
 }
 
+// embedderDirName is the instance-local subdirectory that holds the bundled
+// embedder + chat GGUFs and the llama-server binaries. Centralized so the path
+// is defined once across the provision, sidecar, and gc paths.
+const embedderDirName = "embedder"
+
 // BundledGGUFPath is where a provisioned GGUF lives for a given config. It is
 // instance-local (via InstanceDir) so a --config test instance never reads or
 // writes the operator's production embedder.
 func BundledGGUFPath(cfg *core.Config, spec GGUFSpec) string {
-	return filepath.Join(core.InstanceDir(cfg), "embedder", spec.File)
+	return filepath.Join(core.InstanceDir(cfg), embedderDirName, spec.File)
 }
 
 // ProvisionGGUF ensures destPath holds the exact pinned GGUF, downloading it

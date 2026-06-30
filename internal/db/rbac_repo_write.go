@@ -65,9 +65,14 @@ func (r *RBACRepository) CreateUser(ctx context.Context, name, actor string) (st
 // cascade away via the ON DELETE CASCADE foreign keys.
 func (r *RBACRepository) RemoveUser(ctx context.Context, userID, actor string) error {
 	return r.rbacWrite(ctx, func(q Querier) error {
-		if _, err := q.ExecContext(ctx,
-			`DELETE FROM rbac_users WHERE id = ?`, userID); err != nil {
+		res, err := q.ExecContext(ctx, `DELETE FROM rbac_users WHERE id = ?`, userID)
+		if err != nil {
 			return err
+		}
+		// Fail loud on a no-op delete: removing a nonexistent id must not succeed
+		// silently AND must not append a false remove_user audit row.
+		if n, _ := res.RowsAffected(); n == 0 {
+			return core.ErrNotFound
 		}
 		return appendAudit(ctx, q, rbacAuditRemoveUser, userID, "", "", "", actor)
 	})

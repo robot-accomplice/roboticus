@@ -214,7 +214,7 @@ func SidecarBinaryPath(cfg *core.Config) string {
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
-	return filepath.Join(core.InstanceDir(cfg), "embedder", "bin", name)
+	return filepath.Join(core.InstanceDir(cfg), embedderDirName, "bin", name)
 }
 
 // ChatSidecarGPUBinaryPath is where the bundled cross-vendor Vulkan llama-server (the GPU
@@ -230,7 +230,7 @@ func ChatSidecarGPUBinaryPath(cfg *core.Config) string {
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
-	p := filepath.Join(core.InstanceDir(cfg), "embedder", "bin-gpu", name)
+	p := filepath.Join(core.InstanceDir(cfg), embedderDirName, "bin-gpu", name)
 	if _, err := os.Stat(p); err != nil {
 		return ""
 	}

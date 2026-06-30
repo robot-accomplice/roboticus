@@ -68,9 +68,8 @@ func BuildPromptInventory(systemPrompt string) PromptInventory {
 		SHA256:     hex.EncodeToString(sum[:]),
 	}
 
-	// order preserves first-appearance order; idx maps a header line to its
-	// position in `sections` so repeat occurrences accumulate onto one entry.
-	var order []string
+	// idx maps a header line to its position in `sections` so repeat occurrences
+	// accumulate onto one entry; `sections` itself preserves first-appearance order.
 	idx := make(map[string]int)
 	var sections []PromptSectionInventory
 
@@ -82,7 +81,6 @@ func BuildPromptInventory(systemPrompt string) PromptInventory {
 			if !seen {
 				pos = len(sections)
 				idx[header] = pos
-				order = append(order, header)
 				sections = append(sections, PromptSectionInventory{
 					Header: header,
 					Level:  level,
@@ -101,7 +99,6 @@ func BuildPromptInventory(systemPrompt string) PromptInventory {
 
 	inv.Sections = sections
 	inv.SectionCount = len(sections)
-	_ = order // order is implicit in `sections`; kept explicit above for clarity.
 
 	for _, s := range sections {
 		if s.Count > 1 {
