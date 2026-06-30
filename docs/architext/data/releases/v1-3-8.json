@@ -6,8 +6,8 @@
   "posture": "on-track",
   "summary": "The strixfeind/Duncan triage + adversarial-probe backlog, scoped in full so no deferred item falls off (operator directive 2026-06-27: all triage/probe items land in v1.3.8). Headline: local-agent responsiveness \u2014 the corrected root is MEMORY PRESSURE, not Metal (already enabled). Plus the no-hardcoding config-drive (sidecar done), the rescued MCP flaky-fix, ABORT v1.3.7 follow-ups, installer host-resilience, identity/RBAC heal + scoped CLI runner, mechanic host-tuning + model lifecycle, and the local-runtime/UX/observability cluster. Strategic roadmap vision (knowledge graphs, voice/AV/ASR channels, tiny.place, DeFi yield, benchmark reruns, the LittleLamb controller-sidecar -> v1.4.0) is intentionally NOT in this patch. RE-CONFIRMED 2026-06-27: operator directs ALL 60 scoped items ship in v1.3.8 unless a very compelling reason to withhold; assessment found NONE - deferred/stretch/planned buckets are empty, nothing parked. The two FEATURE-SCALE items (rbac-identity-role-unification, littlelamb-constrained-controller-sidecar) are subsystem-scale and will drive the timeline, but are IN-SCOPE, not cut. Remaining work is execution ORDER only (dependency-first + biggest-frog), never deferral. INSTALL: batch dda89195 (all 20 deterministic items) installed to ~/.local/bin 2026-06-27; dev daemon auto-restarted onto it (verified /api/agent/status = 1.3.8-dev-dda89195) - live injection battery + recall/scaffold DB re-queries now run against the batch; model posture decision pending the battery result.",
   "targetWindow": "Patch-only cadence (v1.3.4+): fast iteration, each still soak + ABORT gated.",
-  "lastUpdated": "2026-06-30T18:00:00Z",
-  "updateSource": "v1.3.8 (2026-06-30): swarm Adversary Batch 1 config/policy defects FIXED as a unit (alpha config-validate, beta models-remove purge, gamma atomic-write, delta scalar-traverse panic; + policy fail-closed, ctx failure-UX, dashboard drift) — operator directive 'we fix known bugs, we don't defer'. scoped-cli CLEARED (go-security-reviewer + Adversary two-signoff). Onboarding rework re-verified GREEN. RCA static GO items landed; #9/#8/#11/#13/#15/#16 deferred w/ justification. Full-module build + vet + test green at HEAD 6e979ddb.",
+  "lastUpdated": "2026-06-30T22:00:00Z",
+  "updateSource": "v1.3.8 (2026-06-30, final wave): the release soak CAUGHT A BLOCKER — the bundled chat host was dead on Metal (bare --flash-attn vs llama-server's new valued arg); fixed + closure-verified. Operator-routed fixes landed: FIX 1 (grounding-judge forgiveness terminal over the verifier retry — answer-fidelity top concern) + FIX 2 (Telegram intraword-underscore + /status CommonMark). Earlier: Adversary Batch 1 config/policy defects (alpha/beta/gamma/delta + policy fail-closed + ctx UX + dashboard drift), scoped-cli two-signoff, onboarding rework re-verified. FINAL SOAK GREEN (9/9) + full go test/vet/build green at frozen HEAD 403547e0. ABORT premortem in progress; go/no-go pending.",
   "scope": {
     "required": [
       {
@@ -1132,6 +1132,24 @@
         ],
         "tier": "T2",
         "order": 40,
+        "validation": "recorded-state"
+      },
+      {
+        "id": "soak-gate-blocker-and-operator-routed-fixes",
+        "title": "Soak-gate findings (flash-attn chat-host BLOCKER) + operator-routed answer-fidelity / Telegram fixes",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "critical",
+        "owner": "maintainer",
+        "workstreamId": "behavioral-correctness",
+        "dependsOn": [],
+        "summary": "Final remediation wave (2026-06-30), gated by the release soak. (CRITICAL, the soak earned its keep) RELEASE BLOCKER: the bundled chat host was DEAD on Metal. chatLlamaServerArgs emitted a BARE `--flash-attn`, but the bundled llama-server (0.0.9632) changed it to a VALUED arg `--flash-attn <on|off|auto>` — a bare flag fails at parse, so on Mac (FlashAttn resolves true) the flagship no-Ollama chat host never started on a fresh install. flash_attn is a NEW v1.3.8 knob -> v1.3.8 regression. Caught by the local-chat-host soak runner by READING THE DAEMON LOG (Rule 17; an initial 'contention' attribution was a plausibility miss, corrected). Fixed e2923e8f: emit `--flash-attn on`/explicit `off` (off load-bearing: the binary now defaults to 'auto'); closure-VERIFIED against the real binary (bare flag -> arg error; `--flash-attn on` -> server binds + loads model) and the re-soak (chat host validates, 9/9 turns served via bundled-llama.cpp). (operator top concern, answer-fidelity) FIX 1 (51d9c997): grounding-judge forgiveness is now TERMINAL over the verifier.subgoal_coverage retry — a judge-forgiven honest answer is no longer re-run to exhaustion -> canned 'held this back' giveup (Neufreund strixfeind turn 7a772d55). ApplyResult.GroundingForgiven threaded to runVerifierPass; the safety net is untouched (only the retry over an already-forgiven honest answer is suppressed; the verifier finding is still recorded). RED->GREEN with a non-vacuous control. (Telegram) FIX 2: the centralized formatter no longer italicizes intraword underscores (Qwen2.5-7B-Q4_K_M was rendering Q4KM) and /status emits CommonMark bold headers instead of terminal box-drawing rails. Plus a test-infra fix: the local-sidecar soak greped the OLD provider name 'bundled-chat'; v1.3.8 renamed it 'bundled-llama.cpp' (SidecarChatProviderName), so it false-counted 9/9 turns as non-local-route — corrected, verified from the captured turn bodies.",
+        "evidence": [
+          "FINAL SOAK GREEN on HEAD 403547e0 (2026-06-30): all 9 runners PASS — embedder, local-chat-host (flash-attn + soak-script fixes confirmed), battery, adversarial, memory-grounding, prompt-compression, soak-fuzz, answer-fidelity, answer-fidelity-live. Full `go test ./...` + `go vet ./...` green; build clean.",
+          "Commits: e2923e8f (flash-attn blocker), 51d9c997 (FIX 1 forgiveness-terminal), FIX 2 telegram intraword-underscore + /status CommonMark, soak-script provider-name. DEFERRED (Rule 16): the full operator-approved Telegram redesign (emoji headers, monospace spans, all bot commands) needs rendered-demo review — the terminal-markup correctness issue is resolved; the polish is a dedicated follow-up."
+        ],
+        "tier": "T3",
+        "order": 5,
         "validation": "recorded-state"
       },
       {
