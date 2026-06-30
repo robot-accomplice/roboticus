@@ -165,23 +165,13 @@ func latestExecutedModel(ctx context.Context, store *db.Store) (provider, model 
 	return provider, model
 }
 
-// statusSectionLabel is the fixed-width left rail for a /status section, e.g.
-// "─ Model ──". Padding keeps the value columns aligned across sections in a
-// monospace-ish chat render without per-call format juggling.
-func statusSectionLabel(name string) string {
-	const railWidth = 8 // visual width of the "Name" slot inside the dashes
-	pad := railWidth - len(name)
-	if pad < 1 {
-		pad = 1
-	}
-	return "─ " + name + " " + strings.Repeat("─", pad)
-}
-
-// writeStatusSection emits one grouped section line: a dashed label rail
-// followed by its value. Centralising the shape keeps cmdStatus declarative
-// instead of a wall of fmt.Fprintf with hand-rolled separators.
+// writeStatusSection emits one grouped section line as clean CommonMark: a BOLD
+// section header followed by its value. Centralising the shape keeps cmdStatus
+// declarative, and CommonMark (not terminal box-drawing rails like "─ Model ──")
+// lets the one centralized per-channel formatter render it correctly everywhere —
+// the rails rendered as literal dashes on Telegram.
 func writeStatusSection(b *strings.Builder, name, value string) {
-	fmt.Fprintf(b, "%s  %s\n", statusSectionLabel(name), value)
+	fmt.Fprintf(b, "**%s**  %s\n", name, value)
 }
 
 // formatUptime renders a duration in the compact "2h14m" / "3d4h" shape used in
