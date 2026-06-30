@@ -106,20 +106,29 @@ func TestChatLlamaServerArgs(t *testing.T) {
 	if strings.Contains(joined, "--ctx-size 2048") {
 		t.Errorf("chat args must use a generation-sized context, not the embedder's; got %q", joined)
 	}
-	// FlashAttn false (the fail-safe default for an unsupported/unknown backend) must
-	// OMIT --flash-attn, because the flag on an unsupported backend can fail the launch.
-	if strings.Contains(joined, "--flash-attn") {
-		t.Errorf("fail-safe (FlashAttn=false) tuning must omit --flash-attn; got %q", joined)
+	// FlashAttn false (the fail-safe default for an unsupported/unknown backend) must emit
+	// an EXPLICIT --flash-attn off. llama-server now DEFAULTS --flash-attn to "auto", so
+	// OMITTING the flag would let it enable flash-attn on a backend we deliberately disabled
+	// it for; a bare --flash-attn errors outright. The value is mandatory either way.
+	if !strings.Contains(joined, "--flash-attn off") {
+		t.Errorf("fail-safe (FlashAttn=false) tuning must emit explicit `--flash-attn off`; got %q", joined)
 	}
 }
 
 // TestChatLlamaServerArgs_FlashAttn pins that a resolved-on flash-attn (Metal or an
 // operator override) actually reaches the invocation as --flash-attn.
+// llama-server REQUIRES a value for --flash-attn (--flash-attn <on|off|auto>); a bare
+// --flash-attn errors "expected value for argument" and the chat host never starts (the
+// real-binary failure the local-chat-host soak caught). FlashAttn=false must emit an
+// EXPLICIT "off" because the binary now defaults to "auto", which would re-enable it.
 func TestChatLlamaServerArgs_FlashAttn(t *testing.T) {
-	tune := chatSidecarTuning{Threads: 4, CtxSize: chatCtxSize, BatchSize: chatBatchSize, UbatchSize: chatUbatchSize, FlashAttn: true}
-	joined := strings.Join(chatLlamaServerArgs("/m.gguf", 12000, tune), " ")
-	if !strings.Contains(joined, "--flash-attn") {
-		t.Errorf("FlashAttn=true must emit --flash-attn; got %q", joined)
+	on := chatSidecarTuning{Threads: 4, CtxSize: chatCtxSize, BatchSize: chatBatchSize, UbatchSize: chatUbatchSize, FlashAttn: true}
+	if joined := strings.Join(chatLlamaServerArgs("/m.gguf", 12000, on), " "); !strings.Contains(joined, "--flash-attn on") {
+		t.Errorf("FlashAttn=true must emit `--flash-attn on` (valued); got %q", joined)
+	}
+	off := chatSidecarTuning{Threads: 4, CtxSize: chatCtxSize, BatchSize: chatBatchSize, UbatchSize: chatUbatchSize, FlashAttn: false}
+	if joined := strings.Join(chatLlamaServerArgs("/m.gguf", 12000, off), " "); !strings.Contains(joined, "--flash-attn off") {
+		t.Errorf("FlashAttn=false must emit explicit `--flash-attn off` (binary defaults to auto); got %q", joined)
 	}
 }
 

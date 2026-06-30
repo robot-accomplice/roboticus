@@ -423,10 +423,16 @@ func chatLlamaServerArgs(ggufPath string, port int, t chatSidecarTuning) []strin
 		args = append(args, "--n-gpu-layers", strconv.Itoa(t.GpuLayers))
 	}
 	// FlashAttn is mechanic-derived (resolveFlashAttn): on only where the bundled
-	// binary supports it (Metal) or the operator forced it on, fail-safe off otherwise
-	// so an unsupported backend never refuses --flash-attn and fails the launch.
+	// binary supports it (Metal) or the operator forced it on, fail-safe off otherwise.
+	// llama-server REQUIRES a value: --flash-attn <on|off|auto> (a bare --flash-attn
+	// errors "expected value for argument" and the chat host never starts). Emit the
+	// resolved decision explicitly — "off" is load-bearing because the binary now
+	// DEFAULTS to "auto", which would enable flash-attn on the very backends
+	// resolveFlashAttn deliberately turned it off for.
 	if t.FlashAttn {
-		args = append(args, "--flash-attn")
+		args = append(args, "--flash-attn", "on")
+	} else {
+		args = append(args, "--flash-attn", "off")
 	}
 	return args
 }
