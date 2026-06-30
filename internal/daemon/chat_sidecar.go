@@ -94,11 +94,13 @@ func (d *Daemon) RestartChatSidecar(ctx context.Context) error {
 	if stop != nil {
 		stop()
 		if done != nil {
+			stopTimer := time.NewTimer(chatSidecarStopTimeout)
+			defer stopTimer.Stop()
 			select {
 			case <-done:
 			case <-ctx.Done():
 				return ctx.Err()
-			case <-time.After(chatSidecarStopTimeout):
+			case <-stopTimer.C:
 				log.Warn().Msg("timed out waiting for the previous chat sidecar to stop; relaunching anyway (the supervisor will retry the port)")
 			}
 		}
@@ -169,6 +171,8 @@ func (d *Daemon) runChatWithGPUFallback(ctx context.Context, cpuBin string, spec
 						}
 					})
 			}()
+			probeTimer := time.NewTimer(chatGPUProbeWindow)
+			defer probeTimer.Stop()
 			select {
 			case <-served:
 				log.Info().Str("backend", "vulkan-gpu").Msg("bundled chat host serving on the GPU (Vulkan) binary")
@@ -178,7 +182,7 @@ func (d *Daemon) runChatWithGPUFallback(ctx context.Context, cpuBin string, spec
 				return
 			case <-startErr:
 				log.Warn().Str("gpu_bin", gpuBin).Msg("bundled chat host GPU (Vulkan) binary failed to start (no libvulkan loader / broken driver); falling back to the CPU binary")
-			case <-time.After(chatGPUProbeWindow):
+			case <-probeTimer.C:
 				log.Warn().Str("gpu_bin", gpuBin).Dur("window", chatGPUProbeWindow).Msg("bundled chat host GPU (Vulkan) binary did not serve in time; falling back to the CPU binary")
 			case <-ctx.Done():
 				cancelGPU()

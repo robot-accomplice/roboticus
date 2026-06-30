@@ -126,6 +126,13 @@ func (r *RBACRepository) SetRole(ctx context.Context, userID, role, actor string
 			NewID(), userID, role); err != nil {
 			return err
 		}
+		// Bump the owning user's updated_at so it tracks the last RBAC state change
+		// instead of staying frozen at created_at (a staleness trap for anyone
+		// reading rbac_users.updated_at via LookupPrincipal).
+		if _, err := q.ExecContext(ctx,
+			`UPDATE rbac_users SET updated_at = datetime('now') WHERE id = ?`, userID); err != nil {
+			return err
+		}
 		return appendAudit(ctx, q, rbacAuditSetRole, userID, "role", oldRole, role, actor)
 	})
 }
