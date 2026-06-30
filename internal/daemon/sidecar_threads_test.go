@@ -82,10 +82,15 @@ func TestResolveEmbedderThreads(t *testing.T) {
 // invocation: an empty config falls back to the built-in defaults (behavior-
 // preserving), and explicit operator knobs are honored verbatim.
 func TestResolveChatTuning(t *testing.T) {
-	// AUTO (empty config) -> built-in defaults; GpuLayers stays 0 so the flag is omitted.
-	def := resolveChatTuning(&core.Config{})
-	if def.CtxSize != chatCtxSize || def.BatchSize != chatBatchSize || def.UbatchSize != chatUbatchSize {
-		t.Errorf("AUTO tuning must fall back to built-in defaults; got %+v", def)
+	// AUTO (empty config): batch/ubatch fall back to the built-in defaults and GpuLayers
+	// stays 0 (flag omitted). CtxSize is host-adaptive (RAM-derived), NOT a fixed default, so
+	// it is pinned via an injected host snapshot rather than the live hardware.Detect path,
+	// which is environment-dependent: a RAM-tight CI runner derives a window below the ceiling
+	// (the prior `!= chatCtxSize` assertion failed on a ~14 GiB Linux runner, deriving 14336).
+	// On an ample-RAM host the derivation saturates at the ceiling.
+	def := resolveChatTuningFor(&core.Config{}, hardware.Assessment{TotalRAMBytes: 64 * gib})
+	if def.CtxSize != chatCtxCeiling || def.BatchSize != chatBatchSize || def.UbatchSize != chatUbatchSize {
+		t.Errorf("AUTO tuning must derive the ctx ceiling on an ample-RAM host and default batch/ubatch; got %+v", def)
 	}
 	if def.GpuLayers != 0 {
 		t.Errorf("AUTO GpuLayers must be 0 (omit --n-gpu-layers); got %d", def.GpuLayers)
