@@ -59,6 +59,32 @@ func TestHandleInboundOnboarding_ConfigCorrectGate(t *testing.T) {
 	}
 }
 
+// An operator may not target THEMSELVES — a self-grant would pin a config-only
+// operator into the RBAC tables, so a later config de-list wouldn't revoke them.
+func TestHandleInboundOnboarding_RejectsSelfTarget(t *testing.T) {
+	store, err := db.Open(filepath.Join(t.TempDir(), "self.db"))
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	cfg := core.DefaultConfig()
+	cfg.Security.AllowlistAuthority = "Operator"
+	d := &Daemon{store: store, cfg: &cfg}
+
+	opClaim := &pipeline.ChannelClaimContext{
+		SenderID: "op1", Platform: "telegram", SenderInAllowlist: true, AllowlistConfigured: true,
+	}
+	reply := d.handleInboundOnboarding(context.Background(),
+		channel.InboundMessage{Platform: "telegram", SenderID: "op1"},
+		opClaim, &channel.OnboardingIntent{Role: "operator", TargetSender: "op1"}, "")
+	if !strings.Contains(reply, "yourself") {
+		t.Fatalf("operator self-target must be refused, got %q", reply)
+	}
+	if n := rbacBindings(t, store, "op1"); n != 0 {
+		t.Fatalf("self-target must write nothing, got %d bindings", n)
+	}
+}
+
 func rbacBindings(t *testing.T, store *db.Store, sender string) int {
 	t.Helper()
 	var n int

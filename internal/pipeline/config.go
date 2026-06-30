@@ -318,6 +318,15 @@ func ResolveSecurityClaim(mode AuthorityMode, claim *ChannelClaimContext, sec co
 	// Pre-resolved authority (Phase 2: RBAC principal lookup) bypasses
 	// config-based resolution. nil on every Phase 1 path, so the switch below
 	// (the current behavior) runs unchanged when no authority was pre-resolved.
+	//
+	// KNOWN ASYMMETRY (recorded rationale, security-review 2026-06-30): unlike the
+	// config path (ResolveChannelClaim), this fast-path does NOT apply a threat
+	// ceiling — a threat-flagged turn from an RBAC-bound sender would keep its role
+	// authority. This is currently INERT because ThreatIsCaution is never set on the
+	// ChannelClaimContext built for channel turns (daemon_handlers.go), so no channel
+	// claim carries a threat downgrade today. If/when threat-downgrade is wired for
+	// channel turns, this fast-path MUST apply minAuthority(role, threatCeiling) so a
+	// hijacked RBAC operator turn can't execute operator actions. Tracked with RCA.
 	if claim != nil && claim.PreResolvedAuthority != nil {
 		return core.SecurityClaim{
 			Authority: *claim.PreResolvedAuthority,
