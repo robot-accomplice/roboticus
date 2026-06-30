@@ -56,6 +56,19 @@ func (l *Loop) enforceApprovalGate(ctx context.Context, session *Session, tc llm
 
 func (l *Loop) enforceToolPolicy(ctx context.Context, session *Session, tc llm.ToolCall, execToolName, execArgs string) bool {
 	if l.policy == nil {
+		// Fail CLOSED: with no policy engine wired we cannot evaluate authority, so a
+		// dangerous/forbidden tool must NOT proceed ungated. Prod always builds the
+		// engine (daemon_phases.go); this guards a misconfiguration or test harness from
+		// silently disabling the security gate for EVERY tool, scoped_cli and bash alike.
+		if l.tools != nil {
+			if t := l.tools.Get(execToolName); t != nil && t.Risk() >= agenttools.RiskDangerous {
+				result := "Tool denied: no policy engine is configured, so a dangerous tool cannot be authorized."
+				l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, result, "denied", true, 0)
+				log.Error().Str("tool", execToolName).Str("session", session.ID).
+					Msg("policy engine missing; denying dangerous tool (fail-closed)")
+				return true
+			}
+		}
 		return false
 	}
 	decision := l.policy.EvaluateWithTools(&policy.ToolCallRequest{
