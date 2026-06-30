@@ -196,6 +196,25 @@ func approximateSessionTokens(session *Session) int {
 	return int(math.Ceil(float64(totalChars) / 4.0))
 }
 
+// toolSchemaTokens estimates the tokens the hydrated tool definitions contribute
+// to the assembled prompt. The chat template renders every selected tool's full
+// JSON schema (name + description + parameters) inline into the system block, so on
+// a tool-heavy turn this tool preamble — NOT the conversation — is the dominant
+// term and the usual driver of a context-window overflow. Estimated with the same
+// chars/4 heuristic as approximateSessionTokens so the two are additive.
+func toolSchemaTokens(tools []llm.ToolDef) int {
+	chars := 0
+	for _, t := range tools {
+		chars += len(t.Function.Name) + len(t.Function.Description) + len(t.Function.Parameters)
+	}
+	return int(math.Ceil(float64(chars) / 4.0))
+}
+
+// classifyContextPressure rates how close the assembled prompt is to the model's
+// limit. `tokens` is the assembled-input estimate — conversation messages PLUS the
+// hydrated tool-schema preamble — not messages alone: the tool preamble is often the
+// dominant term, so a messages-only figure is blind to exactly the turns that
+// overflow. `tools` is the hydrated tool COUNT, kept as a secondary signal.
 func classifyContextPressure(tokens, tools int) string {
 	switch {
 	case tokens >= 8000 || tools >= 15:

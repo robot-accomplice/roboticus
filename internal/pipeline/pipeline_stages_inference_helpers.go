@@ -59,7 +59,12 @@ func (p *Pipeline) recordPreInferenceDiagnostics(ctx context.Context, session *S
 			toolNames = append(toolNames, def.Function.Name)
 		}
 		approxTokens := approximateSessionTokens(session)
-		pressure := classifyContextPressure(approxTokens, toolCount)
+		// The tool-schema preamble is rendered inline into the system block and is
+		// often the dominant term on a tool-heavy turn, so the pressure signal must
+		// see it; a messages-only figure is blind to exactly the turns that overflow.
+		toolTokens := toolSchemaTokens(selectedTools)
+		assembledApproxTokens := approxTokens + toolTokens
+		pressure := classifyContextPressure(assembledApproxTokens, toolCount)
 		dr.SetSummaryField("turn_id", turnID)
 		dr.SetSummaryField("session_id", session.ID)
 		dr.SetSummaryField("channel", cfg.ChannelLabel)
@@ -71,6 +76,11 @@ func (p *Pipeline) recordPreInferenceDiagnostics(ctx context.Context, session *S
 		dr.SetSummaryField("request_messages_json", captureAssembledPrompt(messages))
 		dr.SetSummaryField("request_tools", toolCount)
 		dr.SetSummaryField("request_approx_tokens", approxTokens)
+		// Rule 14: record the tool-schema preamble and the assembled total separately
+		// so a context-window overflow (dominated by the tool preamble, not the
+		// conversation) is provable from recorded state instead of inferred.
+		dr.SetSummaryField("request_tool_schema_tokens", toolTokens)
+		dr.SetSummaryField("request_assembled_tokens", assembledApproxTokens)
 		dr.SetSummaryField("context_pressure", pressure)
 		dr.SetSummaryField("user_narrative", "")
 		dr.SetSummaryField("operator_narrative", "")
