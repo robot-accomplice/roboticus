@@ -275,6 +275,7 @@ func retryWithGuardsDetailed(
 				// are preserved for diagnostics; only the retry signal is cleared.
 				forgiven := guardResult
 				forgiven.RetryRequested = false
+				forgiven.GroundingForgiven = true
 				run.FinalGuardResult = forgiven
 				return run, nil
 			}

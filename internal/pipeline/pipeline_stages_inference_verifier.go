@@ -30,6 +30,18 @@ func (p *Pipeline) runVerifierPass(ctx context.Context, cfg Config, session *Ses
 			Reason: "turn already reached a truthful hard-contract blocker after bounded guard retries",
 		}
 	}
+	if !verifyResult.Passed && finalGuardResult.GroundingForgiven {
+		// Forgiveness is TERMINAL. The forgive-only grounding judge already accepted this
+		// answer as honest grounded content and cleared the GUARD retry at the forgiveness
+		// source (guard_retry.go); the verifier pass (e.g. subgoal_coverage) must not then
+		// re-run the model over a forgiven answer and risk exhausting to a canned "held this
+		// back" non-answer (the answer-fidelity north-star: no recovery discards a correct
+		// answer). The verifier finding is still recorded as RCA evidence below.
+		verifyRetryDisposition = RetryDisposition{
+			Allow:  false,
+			Reason: "grounding judge forgave the answer as honest grounded content; forgiveness is terminal over the verifier retry",
+		}
+	}
 	if !verifyResult.Passed && session.LastAssistantPhase() == "reflect" {
 		verifyRetryDisposition = RetryDisposition{
 			Allow:  false,

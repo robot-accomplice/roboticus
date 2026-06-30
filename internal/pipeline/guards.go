@@ -68,6 +68,11 @@ type ApplyResult struct {
 	BlockReason    string
 	Violations     []string
 	ContractEvents []GuardContractEvent
+	// GroundingForgiven is set when the forgive-only grounding judge accepted this
+	// response as honest grounded content. It makes forgiveness TERMINAL across the
+	// downstream retry paths (guard exhaustion AND the verifier pass): a forgiven
+	// answer must not be re-run and risk exhausting to a canned non-answer.
+	GroundingForgiven bool
 }
 
 // Len returns the number of guards in the chain.
