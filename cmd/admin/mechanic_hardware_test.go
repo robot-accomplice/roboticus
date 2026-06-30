@@ -21,8 +21,15 @@ func TestMechanicGPUDetail_Honest(t *testing.T) {
 		t.Errorf("bundled Vulkan must be conditional, not a promise: %q", bundled)
 	}
 	notYet := mechanicGPUDetail(hardware.Assessment{GPU: hardware.GPUBackendVulkan, GPUBinaryBundled: false})
-	if !strings.Contains(notYet, "not provisioned yet") {
-		t.Errorf("un-provisioned Vulkan must say the binary isn't present yet: %q", notYet)
+	if !strings.Contains(notYet, "NOT deployed") || !strings.Contains(notYet, "re-run the installer") {
+		t.Errorf("un-provisioned Vulkan must surface the gap + remedy (CPU-bound, re-run the installer): %q", notYet)
+	}
+	// And it must be flagged needs_manual_action (not healthy) so the gap surfaces.
+	if s := mechanicGPUStatus(hardware.Assessment{GPU: hardware.GPUBackendVulkan, GPUBinaryBundled: false}); s != "needs_manual_action" {
+		t.Errorf("Vulkan-capable + binary-absent must flag needs_manual_action; got %q", s)
+	}
+	if s := mechanicGPUStatus(hardware.Assessment{GPU: hardware.GPUBackendVulkan, GPUBinaryBundled: true}); s != "healthy" {
+		t.Errorf("Vulkan with the GPU binary bundled is healthy; got %q", s)
 	}
 	if d := mechanicGPUDetail(hardware.Assessment{GPU: hardware.GPUBackendCPU}); !strings.Contains(d, "CPU") {
 		t.Errorf("CPU detail must mention CPU: %q", d)

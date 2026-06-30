@@ -92,8 +92,12 @@ func TestResolveChatTuning(t *testing.T) {
 	if def.CtxSize != chatCtxCeiling || def.BatchSize != chatBatchSize || def.UbatchSize != chatUbatchSize {
 		t.Errorf("AUTO tuning must derive the ctx ceiling on an ample-RAM host and default batch/ubatch; got %+v", def)
 	}
-	if def.GpuLayers != 0 {
-		t.Errorf("AUTO GpuLayers must be 0 (omit --n-gpu-layers); got %d", def.GpuLayers)
+	// AUTO GpuLayers is now hardware-derived (resolveGpuLayers): 0 on a CPU-only host so
+	// the flag is omitted, full offload where a GPU backend serves. Pin the CPU case
+	// deterministically via an injected assessment (the full backend matrix is covered
+	// by TestResolveGpuLayers).
+	if cpu := resolveChatTuningFor(&core.Config{}, hardware.Assessment{GPU: hardware.GPUBackendCPU}); cpu.GpuLayers != 0 {
+		t.Errorf("AUTO GpuLayers on a CPU host must be 0 (omit --n-gpu-layers); got %d", cpu.GpuLayers)
 	}
 	// Explicit knobs are honored verbatim.
 	cfg := &core.Config{}

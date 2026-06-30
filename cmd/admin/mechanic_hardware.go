@@ -30,7 +30,10 @@ func runMechanicHardwareAssessment(ctx context.Context, cfg core.Config, report 
 			"ctx_size_override":   tuning.CtxSizeOverride,
 			"flash_attn":          tuning.FlashAttn,
 			"flash_attn_override": tuning.FlashAttnOverride,
+			"gpu_layers":          tuning.GpuLayers,
+			"gpu_layers_override": tuning.GpuLayersOverride,
 		},
+		"gpu_offload_status": mechanicGPUStatus(a),
 	}
 	if jsonOut {
 		return
@@ -38,9 +41,22 @@ func runMechanicHardwareAssessment(ctx context.Context, cfg core.Config, report 
 	printMechanicSection("Hardware assessment")
 	printMechanicAction(mechanicRepairAction{Name: "memory", Status: "healthy", Detail: fmt.Sprintf("%.1f GB total RAM", ramGB)})
 	printMechanicAction(mechanicRepairAction{Name: "cpu", Status: "healthy", Detail: fmt.Sprintf("%d physical cores (%d usable)", a.PhysicalCores, a.UsableCores)})
-	printMechanicAction(mechanicRepairAction{Name: "gpu", Status: "healthy", Detail: mechanicGPUDetail(a)})
+	printMechanicAction(mechanicRepairAction{Name: "gpu", Status: mechanicGPUStatus(a), Detail: mechanicGPUDetail(a)})
 	printMechanicAction(mechanicRepairAction{Name: "recommended_chat_model", Status: "healthy", Detail: a.RecommendedChatModel.Label})
 	printMechanicAction(mechanicRepairAction{Name: "chat_host_tuning", Status: "healthy", Detail: mechanicChatTuningDetail(tuning)})
+}
+
+// mechanicGPUStatus flags the one GPU state that needs operator action: a
+// Vulkan-capable host whose GPU binary is not deployed, so the chat host runs CPU-bound
+// at a large speed penalty even though the box could offload. The daemon cannot
+// synthesize the GPU binary (it is an installer/release asset), so this is
+// needs_manual_action (re-run the installer to deploy it), surfaced read-only in both
+// `mechanic check` and `mechanic repair`. Every other state is healthy.
+func mechanicGPUStatus(a hardware.Assessment) string {
+	if a.GPU == hardware.GPUBackendVulkan && !a.GPUBinaryBundled {
+		return "needs_manual_action"
+	}
+	return "healthy"
 }
 
 // mechanicChatTuningDetail renders the mechanic-owned host-adaptive chat-sidecar
@@ -60,7 +76,15 @@ func mechanicChatTuningDetail(t daemon.ChatHostTuning) string {
 	if t.FlashAttnOverride {
 		faSrc = "override"
 	}
-	return fmt.Sprintf("ctx-size %d (%s), flash-attn %s (%s)", t.CtxSize, ctxSrc, faState, faSrc)
+	gpuSrc := "auto"
+	if t.GpuLayersOverride {
+		gpuSrc = "override"
+	}
+	gpuState := "0 (CPU)"
+	if t.GpuLayers > 0 {
+		gpuState = fmt.Sprintf("%d (offload)", t.GpuLayers)
+	}
+	return fmt.Sprintf("ctx-size %d (%s), flash-attn %s (%s), gpu-layers %s (%s)", t.CtxSize, ctxSrc, faState, faSrc, gpuState, gpuSrc)
 }
 
 // mechanicGPUDetail renders the GPU backend honestly: Metal is confirmed on macOS;
@@ -76,7 +100,7 @@ func mechanicGPUDetail(a hardware.Assessment) string {
 		if a.GPUBinaryBundled {
 			return "Vulkan GPU binary bundled; offload used if a compatible GPU is present (confirmed when the chat host starts)"
 		}
-		return "Vulkan-capable platform; GPU binary not provisioned yet (it installs with the embedder runtime)"
+		return "Vulkan-capable platform but the GPU binary is NOT deployed (embedder/bin-gpu) — the chat host runs CPU-bound at a large speed penalty; re-run the installer to deploy the GPU binary"
 	default:
 		return "CPU inference (no GPU offload backend on this platform)"
 	}
