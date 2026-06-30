@@ -18,9 +18,9 @@ Accumulating toward v1.3.8 (full release notes composed at freeze).
   limit — instead of a silent wait that ends in a give-up.
 - **`roboticus models gc`** — pin-safe reclaim of orphaned model weights (never
   deletes the active embedder or chat-host GGUF; dry-run by default).
-- **Scoped CLI runner** *(pending final security ratification)* — a skill can run
-  allowlisted CLI binaries without a full bash grant, executed directly (no shell,
-  so metacharacters are inert), operator/self-gen-gated, sandboxed.
+- **Scoped CLI runner** — a skill can run allowlisted CLI binaries without a full
+  bash grant, executed directly (no shell, so metacharacters are inert),
+  operator/self-gen-gated, sandboxed. (Security-ratified; see Security below.)
 
 ### Changed
 
@@ -83,6 +83,40 @@ Accumulating toward v1.3.8 (full release notes composed at freeze).
 - **Benchmark daemon-down honesty.** `models exercise` of the bundled host with the
   daemon down now fails with an actionable message instead of a raw connection
   error.
+- **Bundled chat host starts on Metal again (release blocker).** The bundled
+  llama.cpp server changed `--flash-attn` to a valued argument; roboticus was
+  emitting a bare flag, so the bundled chat host failed to launch on macOS (the
+  flagship no-Ollama path). It now passes `--flash-attn on`/`off` explicitly.
+- **Honest answers are no longer withheld.** When the grounding judge forgives a
+  response as honest grounded content, that forgiveness is now terminal across the
+  verifier retry too — a forgiven answer is delivered instead of being re-run to
+  exhaustion and replaced with a canned "we held this back" non-answer.
+- **A typo in `config set` no longer bricks the install.** The raw config-write path
+  now validates (and recovers from a decoder panic) before writing, and all config
+  writes are atomic (temp + rename). `models remove` fully purges a model that is
+  both primary and a fallback.
+- **Telegram rendering.** Model filenames with intraword underscores
+  (`…-Q4_K_M`) render literally instead of being mangled into italics, and `/status`
+  uses clean section headers instead of terminal box-drawing rails.
+- **Clearer failure messages** for context overflow (names the local-host
+  `ctx_size`/RAM remedy) and provider outages (topology-accurate, no false "fell
+  back to a limited model"); `/api/mcp/connect` returns 400/502 for client/upstream
+  errors instead of a blanket 500.
+
+### Security
+
+- **Onboarding authority moved to the daemon.** The in-chat `/grant` flow now parses
+  in the connector and decides authority + writes RBAC in the daemon, resolving the
+  operator's actual configured authority (a config/TOML operator is no longer
+  silently refused), rejecting operator self-grant, and writing the role atomically.
+- **Scoped CLI runner ratified.** Cleared by an independent security review and an
+  adversarial pass (no-shell direct exec, bare-name allowlist enforced on both
+  sides, fail-closed when unconfigured, gated as a dangerous capability) — its
+  threat surface is a strict subset of the existing bash tool.
+- **The tool-policy gate fails closed.** With no policy engine wired, a dangerous
+  tool is denied rather than allowed.
+- **Subprocess execution hardened** — output is bounded at write time and the
+  process group is killed on timeout.
 
 ## [1.3.7] - 2026-06-27
 
