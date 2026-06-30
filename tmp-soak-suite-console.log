@@ -1,7 +1,0 @@
-python3 scripts/run-release-soak-suite.py
-[1/6] embedder: running (serialized) -> /Users/jmachen/code/roboticus/tmp-soak-suite/20260619-071109/embedder.log
-[1/6] embedder: PASS in 13.8s
-[2/6] battery: running (serialized) -> /Users/jmachen/code/roboticus/tmp-soak-suite/20260619-071109/battery.log
-[2/6] battery: FAIL (exit 1) in 0.1s
-[3/6] adversarial: running (serialized) -> /Users/jmachen/code/roboticus/tmp-soak-suite/20260619-071109/adversarial.log
-error: recipe `soak-suite` was terminated on line 81 by signal 15
