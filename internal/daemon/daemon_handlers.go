@@ -16,7 +16,6 @@ import (
 
 	"roboticus/internal/channel"
 	"roboticus/internal/core"
-	"roboticus/internal/db"
 	"roboticus/internal/mediaegress"
 	"roboticus/internal/mediaingress"
 	"roboticus/internal/pipeline"
@@ -93,17 +92,13 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 	// (fail-safe; nil = the config-based path above, the default until bindings exist).
 	claim.PreResolvedAuthority = rbacPreResolvedAuthority(ctx, d.store, msg.Platform, msg.SenderID)
 
-	// Operator-initiated onboarding (/grant <role> <sender>): handled in-band on the
-	// SAME effective authority the pipeline resolves (hard operator gate, no self-claim
-	// — internal/channel/onboarding.go), and never routed to the model. Returns early
-	// so a /grant can't be interpreted as a normal turn.
-	invokerAuthority := pipeline.ResolveAuthority(pipeline.AuthorityChannel, claim)
-	if handled, reply, obErr := channel.HandleOnboarding(ctx, db.NewRBACRepository(d.store), msg.Content, msg.Platform, msg.SenderID, invokerAuthority); handled {
+	// Operator-initiated onboarding (/grant <role> <sender>): PARSE in the connector,
+	// AUTHORIZE + WRITE in the daemon layer (handleInboundOnboarding — hard operator
+	// gate against the operator's OWN security config, atomic grant, no self-claim).
+	// Never routed to the model, so a /grant can't be interpreted as a normal turn.
+	if intent, isCmd, usage := channel.ParseOnboarding(msg.Content); isCmd {
 		close(typingDone)
-		if obErr != nil {
-			d.sendPipelineFailureReply(ctx, msg, obErr)
-			return
-		}
+		reply := d.handleInboundOnboarding(ctx, msg, claim, intent, usage)
 		obCfg := core.DefaultConfig()
 		if d.cfg != nil {
 			obCfg = *d.cfg

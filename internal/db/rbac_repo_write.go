@@ -124,3 +124,39 @@ func (r *RBACRepository) SetRole(ctx context.Context, userID, role, actor string
 		return appendAudit(ctx, q, rbacAuditSetRole, userID, "role", oldRole, role, actor)
 	})
 }
+
+// GrantRoleAtomic binds (channel, senderID) to a user with the given role in a
+// SINGLE transaction. It REUSES an existing identity binding (so a re-grant — or a
+// concurrent BindSender that would hit UNIQUE(channel, sender_id) — never leaves an
+// orphan rbac_users row, the non-atomic 3-commit defect); only when no binding
+// exists does it create the user + binding. Then it upserts the role. Every step
+// shares one rbacWrite tx, so the whole grant commits or rolls back as a unit, and
+// every audit row carries the operator's actor (Rule 14).
+func (r *RBACRepository) GrantRoleAtomic(ctx context.Context, channel, senderID, role, actor string) error {
+	return r.rbacWrite(ctx, func(q Querier) error {
+		// q is the shared tx (rbacWrite opened it). A repo over q reuses the
+		// existing write methods whose own rbacWrite sees a non-*Store Querier and
+		// runs in THIS tx (no nesting) — DRY + atomic.
+		tr := NewRBACRepository(q)
+		var userID string
+		err := q.QueryRowContext(ctx,
+			`SELECT user_id FROM rbac_identity_bindings WHERE channel = ? AND sender_id = ?`,
+			channel, senderID).Scan(&userID)
+		switch {
+		case err == sql.ErrNoRows:
+			// No binding yet: create the user + binding. If BindSender hit a
+			// UNIQUE(channel, sender_id) collision it rolls back the CreateUser in
+			// this same tx — no orphan rbac_users row (the non-atomic defect).
+			if userID, err = tr.CreateUser(ctx, channel+":"+senderID, actor); err != nil {
+				return err
+			}
+			if _, err = tr.BindSender(ctx, userID, channel, senderID, actor); err != nil {
+				return err
+			}
+		case err != nil:
+			return err
+		}
+		// Existing or new user: upsert the role (a re-grant changes it in place).
+		return tr.SetRole(ctx, userID, role, actor)
+	})
+}
