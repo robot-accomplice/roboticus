@@ -56,7 +56,7 @@ echo "Local-sidecar soak: sustained=${SUSTAINED} burst=${BURST}, port ${PORT}"
 
 # ── 0) Precondition: local-only routing ──────────────────────────
 # The substantive proof is the route verification in step 5 (every turn served by
-# bundled-chat, non-local-route=0): the isolated instance is configured with NO
+# bundled-llama.cpp, non-local-route=0): the isolated instance is configured with NO
 # Ollama/cloud provider, so the host's Ollama state cannot change routing. A
 # reachable host Ollama is therefore only a concern for the stricter standalone
 # claim "you can uninstall Ollama entirely" — gated behind SOAK_LOCAL_STRICT_NO_OLLAMA
@@ -118,7 +118,7 @@ bind = "localhost"
 
 [models]
 # Local generation route ONLY — no cloud, no Ollama.
-primary = "bundled-chat/bundled-local"
+primary = "bundled-llama.cpp/bundled-local"
 
 [memory]
 embedding_engine = "bundled"
@@ -133,7 +133,7 @@ file = "Qwen2.5-1.5B-Instruct-Q4_K_M.gguf"
 sha256 = "1adf0b11065d8ad2e8123ea110d1ec956dab4ab038eab665614adba04b6c3370"
 size = 986048768
 TOML
-echo "  - config written (bundled embedder + bundled chat host, primary=bundled-chat)"
+echo "  - config written (bundled embedder + bundled chat host, primary=bundled-llama.cpp)"
 
 # ── 3) Boot ──────────────────────────────────────────────────────
 echo ""
@@ -227,10 +227,10 @@ for f in "$RESP_DIR"/*.json; do
   body="$(cat "$f" 2>/dev/null)"
   if printf '%s' "$body" | grep -q '"error"'; then bad=$((bad+1))
   elif printf '%s' "$body" | grep -q '"content"'; then
-    if printf '%s' "$body" | grep -q 'bundled-chat'; then ok=$((ok+1)); else nonlocal=$((nonlocal+1)); fi
+    if printf '%s' "$body" | grep -q 'bundled-llama.cpp'; then ok=$((ok+1)); else nonlocal=$((nonlocal+1)); fi
   else bad=$((bad+1)); fi
 done
-echo "  - turns: seen=$seen/$TOTAL  ok(bundled-chat)=$ok  failed=$bad  non-local-route=$nonlocal"
+echo "  - turns: seen=$seen/$TOTAL  ok(bundled-llama.cpp)=$ok  failed=$bad  non-local-route=$nonlocal"
 
 binds="$(strip_ansi <"$LOG" | grep -cE "bundled embedder sidecar validated")"
 fallbacks="$(strip_ansi <"$LOG" | grep -cE "local embedder unreachable|bundled embedder sidecar unavailable")"
@@ -240,7 +240,7 @@ verdict_ok=1
 [ "$seen" -eq "$TOTAL" ] || { echo "  FAIL: $seen/$TOTAL turn responses captured"; verdict_ok=0; }
 [ "$bad" -eq 0 ] || { echo "  FAIL: $bad turn(s) failed"; verdict_ok=0; }
 [ "$nonlocal" -eq 0 ] || { echo "  FAIL: $nonlocal turn(s) did not route through the bundled chat host (cloud/Ollama leak)"; verdict_ok=0; }
-[ "$ok" -eq "$TOTAL" ] || { echo "  FAIL: not all turns completed via bundled-chat"; verdict_ok=0; }
+[ "$ok" -eq "$TOTAL" ] || { echo "  FAIL: not all turns completed via bundled-llama.cpp"; verdict_ok=0; }
 [ "$binds" -le "$MAX_EMBEDDER_BINDS" ] || { echo "  FAIL: embedder sidecar re-bound $binds times — crash-loop / collapse under pressure"; verdict_ok=0; }
 [ "$fallbacks" -le "$MAX_EMBEDDER_FALLBACKS" ] || { echo "  FAIL: embedder fell back $fallbacks times — semantic tier not held under load"; verdict_ok=0; }
 
