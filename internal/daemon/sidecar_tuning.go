@@ -74,6 +74,35 @@ func resolveFlashAttn(knob *bool, gpu hardware.GPUBackend) bool {
 	return gpu == hardware.GPUBackendMetal
 }
 
+// fullGPUOffloadLayers requests every model layer on the GPU. llama.cpp clamps it to
+// the model's actual layer count, so it is the idiomatic "offload all layers" value.
+const fullGPUOffloadLayers = 999
+
+// resolveGpuLayers decides --n-gpu-layers. An explicit operator knob (>0) always wins.
+// In AUTO (0) it requests FULL offload only where offload actually happens, and 0
+// (flag omitted, CPU) otherwise. This is load-bearing for Vulkan: unlike Metal (which
+// the bundled CPU binary full-offloads when the flag is omitted), the Vulkan
+// llama-server defaults to 0 layers (CPU) unless --n-gpu-layers is set EXPLICITLY, so a
+// provisioned GPU binary would otherwise run at CPU speed. It requests offload for
+// Vulkan ONLY when the GPU binary is actually bundled — when it is absent the CPU
+// binary serves and must never receive a GPU flag it cannot honor.
+func resolveGpuLayers(knob int, gpu hardware.GPUBackend, gpuBinaryBundled bool) int {
+	if knob > 0 {
+		return knob
+	}
+	switch gpu {
+	case hardware.GPUBackendMetal:
+		return fullGPUOffloadLayers
+	case hardware.GPUBackendVulkan:
+		if gpuBinaryBundled {
+			return fullGPUOffloadLayers
+		}
+		return 0
+	default:
+		return 0
+	}
+}
+
 // ChatHostTuning is the host-adaptive llama.cpp chat-sidecar tuning the mechanic
 // OWNS and reports: the RAM-derived context window and the backend-gated
 // flash-attention decision, plus whether each was operator-overridden (so the
@@ -84,6 +113,8 @@ type ChatHostTuning struct {
 	CtxSizeOverride   bool
 	FlashAttn         bool
 	FlashAttnOverride bool
+	GpuLayers         int
+	GpuLayersOverride bool
 }
 
 // DescribeChatHostTuning resolves the host-adaptive chat tuning for a given config +
@@ -97,5 +128,7 @@ func DescribeChatHostTuning(cfg *core.Config, a hardware.Assessment) ChatHostTun
 		CtxSizeOverride:   lh.CtxSize > 0,
 		FlashAttn:         resolveFlashAttn(lh.FlashAttn, a.GPU),
 		FlashAttnOverride: lh.FlashAttn != nil,
+		GpuLayers:         resolveGpuLayers(lh.GpuLayers, a.GPU, a.GPUBinaryBundled),
+		GpuLayersOverride: lh.GpuLayers > 0,
 	}
 }

@@ -88,3 +88,27 @@ func TestResolveFlashAttn_AutoOnlyOnMetal(t *testing.T) {
 		})
 	}
 }
+
+func TestResolveGpuLayers_AutoFullOffloadWhereItHappens(t *testing.T) {
+	cases := []struct {
+		name    string
+		knob    int
+		gpu     hardware.GPUBackend
+		bundled bool
+		want    int
+	}{
+		{"auto/metal -> full offload", 0, hardware.GPUBackendMetal, false, fullGPUOffloadLayers},
+		{"auto/vulkan + binary -> full offload", 0, hardware.GPUBackendVulkan, true, fullGPUOffloadLayers},
+		{"auto/vulkan NO binary -> 0 (CPU binary serves; no GPU flag)", 0, hardware.GPUBackendVulkan, false, 0},
+		{"auto/cpu -> 0", 0, hardware.GPUBackendCPU, false, 0},
+		{"operator override wins regardless of backend", 24, hardware.GPUBackendCPU, false, 24},
+		{"operator override wins over vulkan-no-binary", 24, hardware.GPUBackendVulkan, false, 24},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := resolveGpuLayers(c.knob, c.gpu, c.bundled); got != c.want {
+				t.Fatalf("resolveGpuLayers(%d, %q, bundled=%v) = %d, want %d", c.knob, c.gpu, c.bundled, got, c.want)
+			}
+		})
+	}
+}

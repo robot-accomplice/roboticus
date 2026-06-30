@@ -386,7 +386,7 @@ func resolveChatTuningFor(cfg *core.Config, a hardware.Assessment) chatSidecarTu
 		CtxSize:    deriveChatCtxSize(lh.CtxSize, a.TotalRAMBytes),
 		BatchSize:  knobOrDefault(lh.BatchSize, chatBatchSize),
 		UbatchSize: knobOrDefault(lh.UbatchSize, chatUbatchSize),
-		GpuLayers:  lh.GpuLayers, // 0 = AUTO: omit the flag (llama.cpp defaults to full offload where a GPU backend exists)
+		GpuLayers:  resolveGpuLayers(lh.GpuLayers, a.GPU, a.GPUBinaryBundled), // AUTO: full offload where it actually happens (Metal; Vulkan only with the GPU binary)
 		FlashAttn:  resolveFlashAttn(lh.FlashAttn, a.GPU),
 	}
 }
