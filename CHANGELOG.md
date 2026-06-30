@@ -4,9 +4,7 @@ All notable changes to Roboticus are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
-
-Accumulating toward v1.3.8 (full release notes composed at freeze).
+## [1.3.8] - 2026-06-30
 
 ### Added
 
