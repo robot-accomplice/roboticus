@@ -13,6 +13,14 @@ Skill usage counters are diagnostic data; if the dashboard shows zero usage for
 every skill, that may indicate missing telemetry rather than proof that no skill
 was ever considered.
 
+A skill can also declare a `cli_allowlist` of bare CLI binary names (for example
+`cargo`, `rustc`). The `scoped_cli` tool then lets the agent run exactly those
+binaries without a full bash grant: it executes them directly with no shell (so
+shell metacharacters are inert), accepts only bare executable names (no path, no
+whitespace), and runs nothing that is not in an enabled skill's `cli_allowlist`,
+failing closed when unconfigured. Its threat surface is a strict subset of the
+bash tool, which is why it can be granted where a general shell should not be.
+
 ## Plugins
 
 Plugins are executable or packaged extensions. A plugin install must have a

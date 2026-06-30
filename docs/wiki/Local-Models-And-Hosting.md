@@ -32,8 +32,18 @@ roboticus models embedder-check
 
 The chat host extends the same sidecar substrate to also serve generation: a
 roboticus-managed `llama-server` process serving a SHA-pinned chat GGUF, registered
-as a local provider (`bundled-chat`) the router can route to. It runs with no Ollama
-and no API key. The model downloads and is SHA-verified on first start.
+as a local provider (`bundled-llama.cpp`, the same name the embedding sidecar uses)
+the router can route to. It runs with no Ollama and no API key. The model downloads
+and is SHA-verified on first start.
+
+The mechanic owns the chat host's invocation tuning so it adapts to the machine
+rather than using fixed flags. The `llama-server` context window (`--ctx-size`) is
+derived from available RAM and clamped to a safe ceiling, because an oversized KV
+cache OOM-kills the sidecar on a small host; flash attention is enabled only on a
+backend that supports it (Metal) and is fail-safe off elsewhere, because the flag
+can fail the launch outright on an unsupported backend. `roboticus mechanic` reports
+both, marking each `auto` (host-derived) or `override` (operator-pinned), so you can
+see what the host chose versus what you fixed.
 
 `roboticus setup` offers to install an always-runnable FLOOR model (~1GB, runs on
 any machine) as a local bootstrap, writing `[models.local_chat_host]` when you
@@ -122,6 +132,35 @@ Related commands: `roboticus models list` (scorecards and routing strategy),
 `roboticus models diagnostics` (routing diagnostics), `roboticus models rescore`
 (rescore persisted rows with the current rubric), and `roboticus models reset`
 (clear persisted exercise evidence for a model or all models).
+
+## Pruning And Lifecycle
+
+As the scorecard accumulates and the routing chain changes, three commands keep
+the model set and its disk footprint honest:
+
+```bash
+roboticus models list --include-inactive   # reveal scorecard rows outside the active chain
+roboticus models remove <model>             # drop a model from routing + clear its settings
+roboticus models gc                          # reclaim disk from orphaned GGUF weights (dry run)
+```
+
+By default `models list` shows only active models: entries in the configured
+primary/fallback chain whose provider is present in config. `--include-inactive`
+adds the historical scorecard rows for removed models or providers no longer in
+config, with a `ROUTE` column so you can tell routed models (prune them with
+`models remove`) from history-only rows (clear them with `models reset`).
+
+`models remove <model>` (alias `delete`) drops a model from the primary/fallback
+chain and clears its per-model settings (policy, role eligibility, overrides,
+timeouts). If the removed model was the primary, the first fallback is promoted;
+at least one model must remain configured. It is alias-aware, so `ollama/x:latest`
+matches a configured `ollama/x`. The change takes effect on the next daemon start.
+
+`models gc` reclaims disk from downloaded GGUF weights in the instance embedder
+directory that are no longer in active use. It never touches the bundled embedder
+or the enabled chat-host model, and a reclaimed weight is re-downloaded
+automatically if its model is re-enabled. It is a dry run by default; pass `--yes`
+to actually delete.
 
 ## Troubleshooting
 
