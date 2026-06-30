@@ -165,7 +165,7 @@ func PresentUserVisibleFailure(input FailurePresentationInput) string {
 		// the generic ErrLLM case, which the context-capacity error is wrapped
 		// in. We know the request overflowed the model's context window, so we
 		// say so instead of a generic failure.
-		message = "This request exceeded the selected model's context window — the system prompt, memory, tools, and conversation together were too large to fit. Trim the conversation or memory, or switch to a model with a larger context window, then try again."
+		message = "This request exceeded the selected model's context window — the system prompt, memory, tools, and conversation together were too large to fit. Trim the conversation or memory, switch to a model with a larger context window, or — if you're on the bundled local model — raise `models.local_chat_host.ctx_size` (its window is auto-sized to your RAM and can be small on a sub-16 GB host) or free up RAM, then try again."
 	case errors.Is(err, core.ErrLLM):
 		// Generic, unclassified model-layer error reached AFTER the routing/fallback and
 		// retry machinery already tried and failed. Do not emit a content-free, model-
