@@ -61,9 +61,9 @@ func slowPathInformMessage(coldStart, deadlineNear bool) string {
 		// The bundled local model is still loading into memory after a
 		// (re)start/upgrade; the first turn is legitimately slow until it
 		// finishes. Say so rather than leave the user staring at silence.
-		msg = "Still working on this — the local model is warming up (loading into memory after a restart), so the first response is slow. Hang tight."
+		msg = "Still working on this: the local model is warming up (loading into memory after a restart), so the first response is slow. Hang tight."
 	} else {
-		msg = "Still working on this — it's taking a little longer than usual. Hang tight."
+		msg = "Still working on this: it's taking a little longer than usual. Hang tight."
 	}
 	if deadlineNear {
 		msg += " This turn is approaching its time limit; want me to keep going and raise the limit, or stop here?"
