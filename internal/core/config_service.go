@@ -146,7 +146,7 @@ func ApplyConfigPatchAtPathWithOptions(ctx context.Context, store DBExecer, path
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return path, fmt.Errorf("failed to create config dir: %w", err)
 	}
-	if err := os.WriteFile(path, tomlBytes, 0o644); err != nil {
+	if err := atomicWriteFile(path, tomlBytes, 0o644); err != nil {
 		return path, fmt.Errorf("failed to write config file: %w", err)
 	}
 
@@ -408,6 +408,19 @@ func WriteConfigRawWithOptions(content []byte, opts ConfigPatchOptions) (string,
 // path after applying the canonical unsafe and authority mutation contracts.
 func WriteConfigRawToPathWithOptions(path string, content []byte, opts ConfigPatchOptions) (string, error) {
 	path = selectedConfigPath(path)
+
+	// Parse + validate BEFORE writing: a type-invalid or structurally malformed raw
+	// config must be REJECTED, never written exit-0 and left to brick the next load.
+	// safeUnmarshalConfig also recovers a decoder panic (a table where a scalar
+	// belongs, which a dotted `config set` can produce) into an error.
+	parsed, err := safeUnmarshalConfig(content)
+	if err != nil {
+		return path, &ConfigValidationError{Message: fmt.Sprintf("invalid config: %v", err), Err: err}
+	}
+	if err := parsed.Validate(); err != nil {
+		return path, &ConfigValidationError{Message: fmt.Sprintf("validation failed: %v", err), Err: err}
+	}
+
 	if warnings := authorityWarningsFromRawAtPath(path, content); len(warnings) > 0 && !opts.AllowAuthorityMutation {
 		return path, &AuthorityConfigChangeError{Warnings: warnings}
 	}
@@ -417,7 +430,7 @@ func WriteConfigRawToPathWithOptions(path string, content []byte, opts ConfigPat
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return path, fmt.Errorf("create config dir: %w", err)
 	}
-	if err := os.WriteFile(path, content, 0o644); err != nil {
+	if err := atomicWriteFile(path, content, 0o644); err != nil {
 		return path, fmt.Errorf("write config: %w", err)
 	}
 	return path, nil

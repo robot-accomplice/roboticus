@@ -34,6 +34,13 @@ func RemoveModelFromRouting(ctx context.Context, store DBExecer, model string) (
 	}
 
 	found := false
+	// Purge EVERY fallback occurrence first (not `else if` gated on primary) so a model
+	// that is both the primary AND a fallback entry is fully removed, never left routing.
+	if filtered, removed := removeConfigString(cfg.Models.Fallback, model); removed {
+		cfg.Models.Fallback = filtered
+		found = true
+	}
+	// If it was (also) the primary, promote the first SURVIVING fallback.
 	if cfg.Models.Primary == model {
 		found = true
 		if len(cfg.Models.Fallback) == 0 {
@@ -41,9 +48,6 @@ func RemoveModelFromRouting(ctx context.Context, store DBExecer, model string) (
 		}
 		cfg.Models.Primary = cfg.Models.Fallback[0]
 		cfg.Models.Fallback = append([]string(nil), cfg.Models.Fallback[1:]...)
-	} else if filtered, removed := removeConfigString(cfg.Models.Fallback, model); removed {
-		found = true
-		cfg.Models.Fallback = filtered
 	}
 
 	if _, ok := cfg.Models.Policy[model]; ok {

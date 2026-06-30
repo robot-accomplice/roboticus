@@ -64,6 +64,51 @@ func TestRemoveModelFromRouting_PromotesFallbackWhenRemovingPrimary(t *testing.T
 	}
 }
 
+// A model listed as BOTH primary and a fallback entry must be PURGED everywhere, not
+// left routing. The old `else if` skipped the fallback scan whenever model==primary,
+// so the removed model survived (still primary in repro A, still a fallback in repro B)
+// while remove still reported success — a Rule-13 silent false removal.
+func TestRemoveModelFromRouting_PurgesModelThatIsPrimaryAndFallback(t *testing.T) {
+	cases := []struct {
+		name      string
+		fallbacks string // TOML array literal
+		wantPrim  string
+	}{
+		{"primary also first fallback", "[\"X\", \"Y\"]", "Y"},
+		{"primary also later fallback", "[\"Y\", \"X\"]", "Y"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			store := testutil.TempStore(t)
+			t.Setenv("HOME", t.TempDir())
+			if err := os.MkdirAll(filepath.Dir(core.ConfigFilePath()), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			initial := "[models]\nprimary = \"X\"\nfallbacks = " + tc.fallbacks + "\n"
+			if err := os.WriteFile(core.ConfigFilePath(), []byte(initial), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			if _, err := core.RemoveModelFromRouting(context.Background(), store, "X"); err != nil {
+				t.Fatalf("remove X: %v", err)
+			}
+
+			cfg, err := core.LoadConfigFromFile(core.ConfigFilePath())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Models.Primary != tc.wantPrim {
+				t.Errorf("primary = %q, want %q (removed model still primary?)", cfg.Models.Primary, tc.wantPrim)
+			}
+			for _, fb := range cfg.Models.Fallback {
+				if fb == "X" {
+					t.Errorf("removed model X survives in fallbacks %v", cfg.Models.Fallback)
+				}
+			}
+		})
+	}
+}
+
 func TestRemoveModelFromRouting_RejectsRemovingOnlyModel(t *testing.T) {
 	store := testutil.TempStore(t)
 	t.Setenv("HOME", t.TempDir())

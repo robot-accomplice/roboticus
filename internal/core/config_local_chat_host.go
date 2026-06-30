@@ -115,7 +115,7 @@ func writeModelsConfig(ctx context.Context, store DBExecer, cfg Config) (string,
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return path, fmt.Errorf("create config dir: %w", err)
 	}
-	if err := os.WriteFile(path, tomlBytes, 0o644); err != nil {
+	if err := atomicWriteFile(path, tomlBytes, 0o644); err != nil {
 		return path, fmt.Errorf("write config file: %w", err)
 	}
 	return path, nil
