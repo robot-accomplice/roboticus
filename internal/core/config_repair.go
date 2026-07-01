@@ -3,9 +3,32 @@ package core
 import (
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/rs/zerolog/log"
 )
+
+// legacyBundledChatProvider is the pre-rename provider prefix some installs still
+// carry in models.primary ("bundled-chat/bundled-local"). The bundled chat host's
+// real provider is now bundled-llama.cpp (llm.BundledRuntimeName); the stale prefix no
+// longer resolves, so RouteIsLocal reads the local primary as NON-local (which also
+// bypasses the maintenance workspace-judge local-slot guard) and the Models UI shows
+// "no data". currentBundledChatProvider must equal llm.BundledRuntimeName + "/" —
+// TestBundledChatProviderMatchesRuntime guards the literal against drift.
+const (
+	legacyBundledChatProvider  = "bundled-chat/"
+	currentBundledChatProvider = "bundled-llama.cpp/"
+)
+
+// migrateLegacyBundledChatModelID rewrites a stale "bundled-chat/…" routing id to the
+// current "bundled-llama.cpp/…" provider, preserving the model name. Returns
+// (id, false) unchanged for any other id.
+func migrateLegacyBundledChatModelID(id string) (string, bool) {
+	if rest, ok := strings.CutPrefix(id, legacyBundledChatProvider); ok {
+		return currentBundledChatProvider + rest, true
+	}
+	return id, false
+}
 
 // ConfigRepair describes one persisted-config field whose on-disk value is
 // invalid and the value the heal primitives would converge it onto. It is the
@@ -114,6 +137,18 @@ func proposedConfigRepairsFor(cfg Config) []ConfigRepair {
 		})
 	}
 
+	// Stale bundled chat-host provider rename ("bundled-chat/…" -> "bundled-llama.cpp/…").
+	// An install that pinned the local chat host before the provider rename carries an id
+	// that no longer resolves: the Models routing shows "no data" and RouteIsLocal reads
+	// it as non-local. Migrate models.primary to the current provider on repair/upgrade.
+	if migrated, changed := migrateLegacyBundledChatModelID(cfg.Models.Primary); changed {
+		repairs = append(repairs, ConfigRepair{
+			Field:    "models.primary",
+			Current:  cfg.Models.Primary,
+			Proposed: migrated,
+		})
+	}
+
 	return repairs
 }
 
@@ -180,6 +215,8 @@ func ApplyConfigRepairs(path string, confirmed bool) (applied []ConfigRepair, ba
 				lines, err = setScalarValue(lines, "security", "trusted_authority", quoteTOML(r.Proposed))
 			case "security.api_authority":
 				lines, err = setScalarValue(lines, "security", "api_authority", quoteTOML(r.Proposed))
+			case "models.primary":
+				lines, err = setScalarValue(lines, "models", "primary", quoteTOML(r.Proposed))
 			default:
 				return nil, fmt.Errorf("config_repair: no surgical edit for field %q", r.Field)
 			}
