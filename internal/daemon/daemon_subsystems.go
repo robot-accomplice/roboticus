@@ -267,7 +267,12 @@ func (d *Daemon) startMCPSubsystem(ctx context.Context) {
 func (d *Daemon) executeCronJob(ctx context.Context, job *schedule.CronJob) error {
 	log.Info().Str("job", job.Name).Str("agent", job.AgentID).Msg("cron job executing")
 	input := pipeline.Input{
-		Content: job.PayloadJSON,
+		// Bind any unbound location placeholder ("current location") the task
+		// was authored with to the agent's configured home location, so a
+		// location-relative scheduled task (e.g. daily weather) targets the real
+		// place instead of a web provider's datacenter default. No-op when no
+		// home location is configured.
+		Content: schedule.BindLocationPlaceholders(job.PayloadJSON, d.cfg.Agent.HomeLocation),
 		AgentID: job.AgentID,
 		// Autonomous turn: an honest capability denial (a cron task
 		// asking for more than the agent can do) must complete the job

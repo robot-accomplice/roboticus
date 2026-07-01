@@ -101,6 +101,13 @@ type AgentConfig struct {
 	GroundingJudgeEnabled       bool    `json:"grounding_judge_enabled" toml:"grounding_judge_enabled" mapstructure:"grounding_judge_enabled"`
 	GroundingJudgeModel         string  `json:"grounding_judge_model" toml:"grounding_judge_model" mapstructure:"grounding_judge_model"`
 	GroundingJudgeTimeoutMs     int     `json:"grounding_judge_timeout_ms" toml:"grounding_judge_timeout_ms" mapstructure:"grounding_judge_timeout_ms"`
+	// HomeLocation is the agent's default physical location (e.g. "Geneva,
+	// Switzerland"). Empty means unset. Scheduled tasks authored from natural
+	// language may carry an unbound placeholder ("current location") that a web
+	// provider resolves to its own default (a datacenter city); at execution the
+	// scheduler binds such placeholders to this value so location-relative tasks
+	// target the real place. See internal/schedule/location_binding.go.
+	HomeLocation string `json:"home_location" toml:"home_location" mapstructure:"home_location"`
 }
 
 // ServerConfig holds HTTP server settings.
