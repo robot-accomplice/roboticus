@@ -198,6 +198,25 @@ func buildRequestToolsHook(ctx context.Context, session *Session, reg *ToolRegis
 	}
 }
 
+// buildListToolsHook returns the get_tool_list discovery hook: the full registry as
+// name+description catalog entries, optionally filtered by a case-insensitive query on
+// name or description. Closes over the registry so a tool compacted out of the passive
+// injected catalog is still discoverable on demand.
+func buildListToolsHook(reg *ToolRegistry) func(string) []agenttools.ToolCatalogEntry {
+	return func(query string) []agenttools.ToolCatalogEntry {
+		q := strings.ToLower(strings.TrimSpace(query))
+		var out []agenttools.ToolCatalogEntry
+		for _, nd := range reg.NamesWithDescriptions() {
+			name, desc := nd[0], nd[1]
+			if q != "" && !strings.Contains(strings.ToLower(name), q) && !strings.Contains(strings.ToLower(desc), q) {
+				continue
+			}
+			out = append(out, agenttools.ToolCatalogEntry{Name: name, Description: desc})
+		}
+		return out
+	}
+}
+
 func (l *Loop) buildToolContext(session *Session) *ToolContext {
 	return &ToolContext{
 		SessionID:              session.ID,

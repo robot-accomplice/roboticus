@@ -140,6 +140,7 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	tools.Register(introspection)
 	tools.Register(agenttools.NewIntrospectionAliasTool("introspection", introspection))
 	tools.Register(&agenttools.RequestToolsTool{})
+	tools.Register(&agenttools.GetToolListTool{})
 
 	// Agent-invocable mechanic self-repair (user-directed): runs the same shared
 	// database-repair routine as `roboticus mechanic --repair`, online-safe on the

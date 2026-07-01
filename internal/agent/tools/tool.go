@@ -77,6 +77,15 @@ type Context struct {
 	// names actually loaded and any unknown names. Nil when hydration is not
 	// wired (tests, non-loop callers) — request_tools degrades gracefully.
 	RequestTools func(names []string) (loaded []string, unknown []string)
+
+	// ListTools returns the discoverable tool catalog (name + one-line description),
+	// optionally filtered by a search query. Set by the ReAct loop (closes over the
+	// registry). Nil when not wired (tests, non-loop callers) — get_tool_list degrades
+	// gracefully. This is the ACTIVE counterpart to the passively-injected catalog:
+	// the injected catalog is token-capped and compacts out the long tail on a large
+	// tool set, so this lets the model see a tool that was dropped from the passive
+	// view before it request_tools it by name.
+	ListTools func(query string) []ToolCatalogEntry
 }
 
 // GetFS returns the filesystem, defaulting to real OS operations.
