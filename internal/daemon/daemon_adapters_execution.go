@@ -51,6 +51,10 @@ type executorAdapter struct {
 	maxTurnDuration time.Duration
 	toolRecorder    agent.ToolCallRecorder
 	skillNames      func() []string
+	// boundaryKeys carries each session's HMAC trust-boundary key across the per-turn
+	// fresh *session.Session so the signed prompt prefix stays byte-stable (KV-cache reuse);
+	// SHARED with streamAdapter so both paths of a session sign with the same key.
+	boundaryKeys *boundaryKeyRegistry
 	// littleLamb is the optional constrained-call backstop, constructed once at
 	// build time when the bundled chat host AND the backstop are both enabled.
 	// nil leaves the loop behavior unchanged.
@@ -119,7 +123,7 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	if a.skillNames != nil {
 		promptCfg.Skills = a.skillNames()
 	}
-	key, err := sessionBoundaryKey(sess)
+	key, err := a.boundaryKeys.keyFor(sess)
 	if err != nil {
 		return "", 0, err
 	}
@@ -443,6 +447,8 @@ type streamAdapter struct {
 	// bundledChatCtxSize clamps the budget to the bundled sidecar ctx-size on the
 	// bundled-local route (see effectiveContextWindow).
 	bundledChatCtxSize int
+	// boundaryKeys is the SHARED per-session HMAC key registry (see executorAdapter).
+	boundaryKeys *boundaryKeyRegistry
 }
 
 func (a *streamAdapter) PrepareStream(ctx context.Context, sess *session.Session) (*llm.Request, error) {
@@ -450,7 +456,7 @@ func (a *streamAdapter) PrepareStream(ctx context.Context, sess *session.Session
 	if a.skillNames != nil {
 		promptCfg.Skills = a.skillNames()
 	}
-	key, err := sessionBoundaryKey(sess)
+	key, err := a.boundaryKeys.keyFor(sess)
 	if err != nil {
 		return nil, err
 	}
