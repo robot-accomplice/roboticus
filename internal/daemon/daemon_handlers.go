@@ -37,6 +37,24 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 		return
 	}
 
+	agentName := d.cfg.Agent.Name
+	if agentName == "" {
+		agentName = "Roboticus"
+	}
+
+	// Group participation gate: in a group, the bot is a quiet participant that only
+	// acts when ADDRESSED (an @mention or a reply to its own message). An un-addressed
+	// group message is ignored before any work (no typing indicator, no pipeline), so
+	// the bot does not respond to every line of group traffic. DMs always pass. This
+	// wires internal/channel's addressability chain, previously defined but unused.
+	// Onboarding commands (/grant ...) are explicit bot commands and bypass the gate.
+	if _, isOnboarding, _ := channel.ParseOnboarding(msg.Content); !isOnboarding &&
+		!channel.DefaultAddressabilityChain(agentName).ShouldProcess(&msg) {
+		log.Debug().Str("platform", msg.Platform).Str("chat", msg.ChatID).Str("message_id", msg.ID).
+			Msg("group message does not address the bot; ignored")
+		return
+	}
+
 	// Send typing indicator on a loop until the pipeline completes.
 	// Telegram's typing action expires after 5s, so we repeat every 4s.
 	// Uses orDone pattern: the goroutine exits when typingDone closes.
@@ -57,10 +75,6 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 		}
 	}()
 
-	agentName := d.cfg.Agent.Name
-	if agentName == "" {
-		agentName = "Roboticus"
-	}
 	// Build channel claim context so the policy engine grants appropriate tool
 	// authority. Without this, channel messages resolve to AuthorityExternal and
 	// all caution-level tools (query_table, recall_memory, etc.) are denied.

@@ -46,14 +46,15 @@ type telegramMessagePayload struct {
 		ID   int64  `json:"id"`
 		Type string `json:"type"`
 	} `json:"chat"`
-	Date     int64           `json:"date"`
-	Text     string          `json:"text"`
-	Caption  string          `json:"caption"`
-	Voice    *telegramFile   `json:"voice"`
-	Audio    *telegramFile   `json:"audio"`
-	Video    *telegramFile   `json:"video"`
-	Document *telegramFile   `json:"document"`
-	Photo    []telegramPhoto `json:"photo"`
+	Date     int64                   `json:"date"`
+	Text     string                  `json:"text"`
+	Caption  string                  `json:"caption"`
+	Voice    *telegramFile           `json:"voice"`
+	Audio    *telegramFile           `json:"audio"`
+	Video    *telegramFile           `json:"video"`
+	Document *telegramFile           `json:"document"`
+	Photo    []telegramPhoto         `json:"photo"`
+	ReplyTo  *telegramMessagePayload `json:"reply_to_message"`
 }
 
 type telegramFile struct {
@@ -257,15 +258,7 @@ func (t *TelegramAdapter) inboundFromUpdate(ctx context.Context, msg *telegramMe
 		senderID = strconv.FormatInt(msg.From.ID, 10)
 	}
 
-	metadata := map[string]any{
-		"is_group": telegramChatIsGroup(msg.Chat.Type, msg.Chat.ID),
-	}
-	if msg.Chat.Type != "" {
-		metadata["chat_type"] = msg.Chat.Type
-	}
-	if msg.From != nil && msg.From.Username != "" {
-		metadata["sender_username"] = msg.From.Username
-	}
+	metadata := telegramInboundMetadata(msg, telegramBotIDFromToken(t.cfg.Token))
 
 	return &InboundMessage{
 		ID:        strconv.FormatInt(msg.MessageID, 10),
@@ -348,15 +341,7 @@ func (t *TelegramAdapter) ProcessWebhookBatch(data []byte) ([]InboundMessage, er
 		Content:   content,
 		Timestamp: time.Unix(msg.Date, 0),
 		Media:     media,
-		Metadata: map[string]any{
-			"is_group": telegramChatIsGroup(msg.Chat.Type, chatID),
-		},
-	}
-	if msg.Chat.Type != "" {
-		inbound.Metadata["chat_type"] = msg.Chat.Type
-	}
-	if msg.From != nil && msg.From.Username != "" {
-		inbound.Metadata["sender_username"] = msg.From.Username
+		Metadata:  telegramInboundMetadata(msg, telegramBotIDFromToken(t.cfg.Token)),
 	}
 	SanitizeInbound(&inbound)
 	return []InboundMessage{inbound}, nil
@@ -369,6 +354,43 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+// telegramBotIDFromToken extracts the bot's own numeric user id from its API
+// token, which is formatted "<botid>:<authsecret>". Returns 0 if the token is
+// empty or malformed. This avoids a getMe round-trip just to recognize replies
+// addressed to the bot.
+func telegramBotIDFromToken(token string) int64 {
+	idPart, _, found := strings.Cut(token, ":")
+	if !found {
+		return 0
+	}
+	id, err := strconv.ParseInt(strings.TrimSpace(idPart), 10, 64)
+	if err != nil {
+		return 0
+	}
+	return id
+}
+
+// telegramInboundMetadata builds the canonical inbound metadata shared by the
+// long-poll and webhook paths: the group flag and chat type drive the group
+// addressability gate, and reply_to_bot marks a message that replies to one of the
+// bot's own messages (a first-class "addressed" signal for ReplyFilter, alongside
+// an @mention). sender_username is retained for identity display.
+func telegramInboundMetadata(msg *telegramMessagePayload, botID int64) map[string]any {
+	metadata := map[string]any{
+		"is_group": telegramChatIsGroup(msg.Chat.Type, msg.Chat.ID),
+	}
+	if msg.Chat.Type != "" {
+		metadata["chat_type"] = msg.Chat.Type
+	}
+	if msg.From != nil && msg.From.Username != "" {
+		metadata["sender_username"] = msg.From.Username
+	}
+	if botID != 0 && msg.ReplyTo != nil && msg.ReplyTo.From != nil && msg.ReplyTo.From.ID == botID {
+		metadata["reply_to_bot"] = true
+	}
+	return metadata
 }
 
 func telegramChatIsGroup(chatType string, chatID int64) bool {
