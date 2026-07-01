@@ -1,15 +1,19 @@
 package models
 
 import (
+	"context"
 	"fmt"
+	"net/http"
 	"os"
 	"strings"
 
 	"github.com/spf13/cobra"
 
 	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
 	"roboticus/internal/hardware"
 	"roboticus/internal/hfcatalog"
+	"roboticus/internal/llm"
 )
 
 // catalogSearchLimit caps HuggingFace search hits, matching the dashboard Catalog
@@ -113,7 +117,66 @@ var modelsCatalogFilesCmd = &cobra.Command{
 	},
 }
 
+var catalogInstallFile string
+
+var modelsCatalogInstallCmd = &cobra.Command{
+	Use:   "install <repo>",
+	Short: "Download a catalog GGUF, SHA-verify it, and pin it as the local chat host",
+	Long: "Resolves a HuggingFace repo (or a specific --file quant, otherwise the preferred " +
+		"quant) to a SHA-pinned spec, downloads it to the path the chat sidecar reads, verifies " +
+		"it fail-closed by size then SHA256, and pins it as the local chat host. The same canonical " +
+		"BYO-GGUF path as the dashboard Catalog Install. Takes effect on the next daemon start.",
+	Args: cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		repo := strings.TrimSpace(args[0])
+		cfg, err := cmdutil.LoadConfig()
+		if err != nil {
+			return err
+		}
+		ctx := cmd.Context()
+		if ctx == nil {
+			ctx = context.Background()
+		}
+
+		var resolved hfcatalog.ResolvedGGUF
+		if file := strings.TrimSpace(catalogInstallFile); file != "" {
+			resolved, err = hfcatalog.ResolveFile(ctx, nil, repo, file)
+		} else {
+			resolved, err = hfcatalog.Resolve(ctx, nil, repo)
+		}
+		if err != nil {
+			return fmt.Errorf("resolve %s: %w", repo, err)
+		}
+		_ = printBenchmarkField(os.Stdout, "Model", fmt.Sprintf("%s / %s (%s, %s)", resolved.Repo, resolved.File, resolved.Quant, humanGB(resolved.Size)))
+
+		spec := llm.GGUFSpec{Repo: resolved.Repo, Revision: resolved.Revision, File: resolved.File, SHA256: resolved.SHA256, Size: resolved.Size}
+		dest := llm.BundledGGUFPath(&cfg, spec)
+		// Timeout-free client: a multi-GB body read must not be aborted by a fixed
+		// client timeout; cancellation rides on ctx (same contract as ProvisionGGUF).
+		if err := llm.ProvisionGGUF(ctx, spec, dest, &http.Client{}, func(s string) {
+			_ = printBenchmarkField(os.Stdout, "Download", s)
+		}, nil); err != nil {
+			return fmt.Errorf("download %s: %w", resolved.File, err)
+		}
+
+		store, closeStore, _ := cmdutil.OpenStoreFromConfig(cfg, false)
+		defer closeStore()
+		var execer core.DBExecer
+		if store != nil {
+			execer = store
+		}
+		pin := core.GGUFSpecConfig{Repo: resolved.Repo, Revision: resolved.Revision, File: resolved.File, SHA256: resolved.SHA256, Size: resolved.Size}
+		if _, err := core.SetLocalChatHostModel(ctx, execer, pin, llm.SidecarChatProviderName); err != nil {
+			return fmt.Errorf("pin local chat host: %w", err)
+		}
+		_ = printBenchmarkField(os.Stdout, "Status", "downloaded, verified, and pinned as the local chat host")
+		fmt.Println("Restart roboticus to bring up the newly pinned model.")
+		return nil
+	},
+}
+
 func init() {
 	modelsCatalogFilesCmd.Flags().BoolVar(&catalogFitsFlag, "fits", false, "annotate each file with whether it fits this host's RAM")
-	modelsCatalogCmd.AddCommand(modelsCatalogSearchCmd, modelsCatalogFilesCmd)
+	modelsCatalogInstallCmd.Flags().StringVar(&catalogInstallFile, "file", "", "install a specific GGUF file (quant) from the repo instead of the preferred one")
+	modelsCatalogCmd.AddCommand(modelsCatalogSearchCmd, modelsCatalogFilesCmd, modelsCatalogInstallCmd)
 }
