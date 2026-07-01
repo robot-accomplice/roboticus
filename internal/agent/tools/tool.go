@@ -86,6 +86,23 @@ type Context struct {
 	// tool set, so this lets the model see a tool that was dropped from the passive
 	// view before it request_tools it by name.
 	ListTools func(query string) []ToolCatalogEntry
+
+	// FetchAsset downloads a remote binary asset (image/media) to bytes via the
+	// SSRF-protected, size-capped channel MediaService, so the agent can actually
+	// fulfill "download this image" instead of falsely denying the capability. Set by
+	// the daemon (which owns MediaService); nil when not wired — fetch_asset degrades
+	// gracefully. The tool writes the returned bytes to the per-turn artifact dir.
+	FetchAsset func(ctx context.Context, url string, maxBytes int64) (*FetchedAsset, error)
+}
+
+// FetchedAsset is the result of a FetchAsset download: raw bytes plus the server's
+// content-type, a suggested filename, and the byte size. A tools-package type so this
+// package never imports the channel layer that produces it.
+type FetchedAsset struct {
+	Data        []byte
+	ContentType string
+	Filename    string
+	SizeBytes   int64
 }
 
 // GetFS returns the filesystem, defaulting to real OS operations.

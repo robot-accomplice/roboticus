@@ -64,6 +64,7 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 		tctx := l.buildToolContext(session)
 		tctx.RequestTools = buildRequestToolsHook(ctx, session, l.tools, nil)
 		tctx.ListTools = buildListToolsHook(l.tools)
+		tctx.FetchAsset = l.fetchAsset
 
 		normFactory := l.normalizer
 		if normFactory == nil {

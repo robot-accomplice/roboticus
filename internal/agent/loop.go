@@ -258,6 +258,9 @@ type Loop struct {
 	// behavior change). When non-nil and a think turn produces no tool call after
 	// native + text-fallback, it grammar-forces one via the bundled sidecar.
 	littleLamb *littlelamb.ConstrainedCaller
+	// fetchAsset downloads a remote binary asset (image/media) for the fetch_asset
+	// tool; nil = fetch_asset degrades gracefully.
+	fetchAsset func(ctx context.Context, url string, maxBytes int64) (*agenttools.FetchedAsset, error)
 }
 
 // LoopDeps bundles the dependencies for a Loop.
@@ -281,6 +284,9 @@ type LoopDeps struct {
 	// LittleLamb is the optional constrained-call backstop. nil leaves the loop
 	// behavior unchanged.
 	LittleLamb *littlelamb.ConstrainedCaller
+	// FetchAsset downloads a remote binary asset via the SSRF-safe channel
+	// MediaService; wires the fetch_asset tool. nil leaves fetch_asset a graceful no-op.
+	FetchAsset func(ctx context.Context, url string, maxBytes int64) (*agenttools.FetchedAsset, error)
 }
 
 type ToolExecutionRecord struct {
@@ -315,6 +321,7 @@ func NewLoop(cfg LoopConfig, deps LoopDeps) *Loop {
 		normalizer:      deps.Normalizers,
 		store:           deps.Store,
 		littleLamb:      deps.LittleLamb,
+		fetchAsset:      deps.FetchAsset,
 	}
 }
 

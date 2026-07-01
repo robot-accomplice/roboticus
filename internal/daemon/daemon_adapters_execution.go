@@ -136,6 +136,7 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 		Context:    ctxBuilder,
 		Store:      a.store,
 		LittleLamb: a.littleLamb,
+		FetchAsset: fetchAssetProvider,
 	})
 
 	content, err := loop.Run(ctx, sess)
