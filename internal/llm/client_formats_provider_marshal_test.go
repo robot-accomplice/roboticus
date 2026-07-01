@@ -338,6 +338,39 @@ func TestMarshalOpenAI_ReplayedToolCallArgumentsAreString(t *testing.T) {
 	}
 }
 
+// cache_prompt (a llama.cpp KV-prefix reuse extension) must be sent ONLY to a LOCAL
+// provider — it is the dominant responsiveness lever on the bundled host, but a cloud
+// OpenAI-compatible API may reject an unknown field.
+func TestMarshalOpenAICompatible_CachePromptLocalOnly(t *testing.T) {
+	req := &Request{Model: "m", Messages: []Message{{Role: "user", Content: "hi"}}}
+
+	local := &Client{provider: &Provider{Format: FormatOpenAI, IsLocal: true}}
+	localBody, err := local.marshalOpenAICompatibleWithMessages(req, local.normalizeProviderMessages(req).Messages)
+	if err != nil {
+		t.Fatalf("local marshal: %v", err)
+	}
+	var localPayload map[string]any
+	if err := json.Unmarshal(localBody, &localPayload); err != nil {
+		t.Fatalf("unmarshal local: %v", err)
+	}
+	if cp, ok := localPayload["cache_prompt"]; !ok || cp != true {
+		t.Errorf("local provider must send cache_prompt=true; got %v (present=%v)", cp, ok)
+	}
+
+	cloud := &Client{provider: &Provider{Format: FormatOpenAI, IsLocal: false}}
+	cloudBody, err := cloud.marshalOpenAICompatibleWithMessages(req, cloud.normalizeProviderMessages(req).Messages)
+	if err != nil {
+		t.Fatalf("cloud marshal: %v", err)
+	}
+	var cloudPayload map[string]any
+	if err := json.Unmarshal(cloudBody, &cloudPayload); err != nil {
+		t.Fatalf("unmarshal cloud: %v", err)
+	}
+	if _, ok := cloudPayload["cache_prompt"]; ok {
+		t.Errorf("cloud provider must NOT send cache_prompt (unknown-field rejection risk)")
+	}
+}
+
 // B2: the tool-RESULT message uses the OpenAI-compatible shape (role "tool",
 // tool_call_id + name, no native tool_name) because FormatOllama is sent to the
 // /v1/chat/completions endpoint. The ollama normalizer is retained (not

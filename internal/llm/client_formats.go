@@ -65,6 +65,17 @@ func (c *Client) marshalOpenAICompatibleWithMessages(req *Request, msgs []map[st
 		"messages": msgs,
 		"stream":   req.Stream,
 	}
+	// cache_prompt asks a llama.cpp server to REUSE the slot's KV cache for the matching
+	// prompt prefix instead of re-prefilling the whole prompt every turn. On the bundled
+	// local host this is the dominant responsiveness lever (measured: two byte-identical
+	// back-to-back requests reused only ~6 tokens → the ~3900-token stable prefix was
+	// re-evaluated every turn at ~293 tok/s ≈ 27s of prompt-eval). It is a llama.cpp
+	// extension, so it is sent ONLY to a local provider — a cloud OpenAI-compatible API
+	// may reject an unknown field. Its reuse only extends as far as the prompt matches
+	// byte-for-byte from the front, so it pairs with a stable-prefix message ordering.
+	if c.provider != nil && c.provider.IsLocal {
+		payload["cache_prompt"] = true
+	}
 	if req.MaxTokens > 0 {
 		payload["max_tokens"] = req.MaxTokens
 	}
