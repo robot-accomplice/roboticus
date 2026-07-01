@@ -62,9 +62,15 @@ type PollOptions struct {
 
 type PollReport struct {
 	Searched       int
+	Delivered      int
 	SkippedSender  int
 	SkippedSubject int
 	SampleSubjects []string
+	// DroppedSenders is a bounded, distinct sample of the from-addresses rejected by the
+	// allowlist this cycle. Surfaced so a dropped operator/contact email is VISIBLE at INFO
+	// (Rule 14 / no-silent-failures) — the allowlist silently eating real inbound was
+	// invisible because the per-message drop logged only at DEBUG.
+	DroppedSenders []string
 }
 
 func DefaultConfig(cfg Config) Config {

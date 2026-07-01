@@ -55,6 +55,7 @@ func (s *Service) pollIMAP(_ context.Context, opts PollOptions) (PollReport, err
 		report.SampleSubjects = appendSampleSubject(report.SampleSubjects, subject)
 		if !s.isSenderAllowed(from) {
 			report.SkippedSender++
+			report.DroppedSenders = appendDroppedSender(report.DroppedSenders, from)
 			log.Debug().Str("from", from).Msg("mail: sender not in allowlist")
 			continue
 		}
@@ -70,6 +71,7 @@ func (s *Service) pollIMAP(_ context.Context, opts PollOptions) (PollReport, err
 			Timestamp: time.Now(),
 			Metadata:  map[string]any{"subject": subject, "uid": uid, "protocol": "imap"},
 		})
+		report.Delivered++
 		if opts.MarkSeen {
 			_ = imapCommand(conn, fmt.Sprintf("STORE %d +FLAGS (\\Seen)", uid))
 		}
@@ -201,6 +203,25 @@ func subjectMatches(subject string, contains string) bool {
 		return true
 	}
 	return strings.Contains(strings.ToLower(subject), strings.ToLower(needle))
+}
+
+// appendDroppedSender records a distinct, bounded sample of allowlist-rejected from-addresses
+// so the poll-cycle summary can surface WHICH senders were dropped (esp. a real operator/contact
+// email) at INFO instead of only DEBUG.
+func appendDroppedSender(senders []string, from string) []string {
+	if len(senders) >= 10 {
+		return senders
+	}
+	from = strings.TrimSpace(from)
+	if from == "" {
+		return senders
+	}
+	for _, existing := range senders {
+		if existing == from {
+			return senders
+		}
+	}
+	return append(senders, from)
 }
 
 func appendSampleSubject(samples []string, subject string) []string {
