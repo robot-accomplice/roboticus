@@ -143,5 +143,5 @@ func init() {
 	modelsGCCmd.Flags().Bool("yes", false, "Delete the orphaned weights (default is a dry run that only lists them)")
 	modelsCmd.AddCommand(modelsListCmd, modelsDiagnosticsCmd, modelsScanCmd,
 		modelsExerciseCmd, modelsMediaBenchmarkCmd, modelsSuggestCmd, modelsRemoveCmd, modelsGCCmd, modelsResetCmd, modelsRescoreCmd,
-		modelsProvisionEmbedderCmd, modelsEmbedderCheckCmd, modelsRecommendCmd, modelsReseedBaselinesCmd)
+		modelsProvisionEmbedderCmd, modelsEmbedderCheckCmd, modelsRecommendCmd, modelsReseedBaselinesCmd, modelsCatalogCmd)
 }
