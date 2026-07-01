@@ -115,6 +115,13 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	route := routeForInferenceOutcome(req.Model, resp.Provider, resp.Model)
 	logThinkResponse(turn, session, route, resp)
 
+	// A finish_reason=length overrun with NO answer (typically a thinking model that spent
+	// the window on reasoning_content) must be handled as a budget overrun BEFORE the
+	// no-progress detector, or the empty pass is mistaken for churn (#32).
+	if handled, action := l.handleLengthTruncation(ctx, session, route, resp); handled {
+		return action, nil
+	}
+
 	placeholderOnly := isPlaceholderAssistantContent(resp.Content)
 	promissoryOnly := isPromissoryAssistantContent(resp.Content)
 	nonTerminalFiller := placeholderOnly || (promissoryOnly && isDirectExecutionTurn(session))
@@ -319,4 +326,53 @@ func (l *Loop) terminateSameRouteNoProgress(ctx context.Context, session *Sessio
 	}
 	session.AddAssistantMessageWithPhase(scrubControlSentinels(resp.Content), nil, "think")
 	return ActionFinish
+}
+
+const (
+	// maxLengthTruncationRetries bounds the answerless finish_reason=length recovery to a
+	// SINGLE forced-conclusion continuation per turn: if the model overruns its budget
+	// again after being told to answer directly, retrying only burns the serial slot.
+	maxLengthTruncationRetries = 1
+	// lengthTruncationContinuation forces a direct answer with fresh budget after an
+	// answerless length overrun (typically a thinking model that spent the window reasoning).
+	lengthTruncationContinuation = "Your previous response was cut off before you produced an answer because it exceeded the generation budget. Answer the user's request now, directly and concisely, with no preamble and no extended reasoning."
+)
+
+// handleLengthTruncation intercepts a generation that stopped on finish_reason=length with
+// NO usable answer — a budget overrun, classically a thinking model that spent its whole
+// window on reasoning_content (the observed ~62s empty pass). Left alone that empty pass is
+// mistaken for no-progress churn (#32) or placeholder filler. Instead: record it distinctly
+// (Rule 14), do ONE bounded continuation forcing a direct answer, and if it overruns again
+// terminate honestly (finalizeContent presents the fallback) rather than churn or fabricate.
+// Returns handled=false for the normal paths (a non-empty truncated answer, a truncated tool
+// call, or any non-length finish) so this only nets the answerless overrun.
+func (l *Loop) handleLengthTruncation(ctx context.Context, session *Session, route string, resp *llm.Response) (bool, Action) {
+	if resp == nil || resp.FinishReason != llm.FinishReasonLength {
+		return false, ActionNoOp
+	}
+	if strings.TrimSpace(resp.Content) != "" || len(resp.ToolCalls) > 0 {
+		return false, ActionNoOp
+	}
+	l.mu.Lock()
+	l.lengthRetries++
+	retries := l.lengthRetries
+	l.mu.Unlock()
+
+	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+		obs.RecordEvent("length_truncation_no_answer", "warning",
+			"generation hit the token budget before producing an answer",
+			"The model stopped on finish_reason=length with empty content: it spent its generation budget (typically a thinking model's reasoning_content) without reaching an answer. Handled as a budget overrun, not no-progress churn.",
+			map[string]any{"route": route, "retry": retries})
+	}
+
+	if retries > maxLengthTruncationRetries {
+		// Forced a conclusion once and it still overran: terminate honestly instead of
+		// looping. finalizeContent presents the honest no-answer fallback.
+		l.terminate("loop terminated: generation truncated before an answer")
+		return true, ActionFinish
+	}
+	// One bounded continuation forcing a direct, concise answer with fresh budget.
+	artifact := session.BuildContinuationArtifact(lengthTruncationContinuation, continuationInstruction)
+	session.SetContinuationArtifact(&artifact)
+	return true, ActionThink
 }

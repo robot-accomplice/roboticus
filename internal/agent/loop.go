@@ -237,6 +237,7 @@ type Loop struct {
 	recentCalls               []recentCall
 	lastNoProgress            recentInferenceOutcome
 	readOnlyExplorationStreak int
+	lengthRetries             int               // per-turn count of finish_reason=length answerless-overrun continuations (bounded by maxLengthTruncationRetries)
 	failedCalls               map[string]int    // tool+params → failure count (error dedup)
 	successfulCalls           map[string]int    // protected resource/effect fingerprint → prior successes in this turn
 	traceEntries              []ReactTraceEntry // flight recorder
@@ -363,6 +364,9 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 	// deadline branch entirely. Production callers route through
 	// effectiveLoopDuration, which never yields a non-positive value.
 	deadline := time.Now().Add(loopDuration)
+	l.mu.Lock()
+	l.lengthRetries = 0 // per-turn: length-overrun continuations are bounded within a single Run
+	l.mu.Unlock()
 	log.Debug().Str("session", session.ID).Int("max_turns", l.config.MaxTurns).Msg("ReAct loop started")
 
 	for {
