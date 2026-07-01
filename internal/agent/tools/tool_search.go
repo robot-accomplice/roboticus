@@ -124,9 +124,12 @@ type ToolSearchConfig struct {
 	AlwaysInclude []string
 }
 
-// defaultNativeTopK is the default native tool cap: the floor (always-include
-// pinned tools) plus a small query-ranked head; the rest go to the catalog.
-const defaultNativeTopK = 9
+// defaultNativeTopK is the default native tool cap: the lean 3-tool base (the
+// always-include pinned set) with NO query-ranked head by default; every other tool
+// goes to the catalog, hydrated on demand via request_tools/get_tool_list. Shipping 9
+// full schemas every turn was the proven cross-box responsiveness anchor (~20-30K-token
+// pp-dominated prompt). Operators raise tool_search.top_k for an opportunistic head.
+const defaultNativeTopK = 3
 
 // ToolCatalogEntry is a thin, embedder-ranked catalog row: enough for the model
 // to decide whether to hydrate the full schema via request_tools, no schema.
@@ -158,9 +161,7 @@ func DefaultToolSearchConfig() ToolSearchConfig {
 		AlwaysInclude: []string{
 			"request_tools",
 			"recall_memory",
-			"get_memory_stats",
-			"introspect",
-			"get_runtime_context",
+			"get_tool_list",
 		},
 	}
 }

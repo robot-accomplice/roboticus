@@ -473,14 +473,20 @@ func defaultContextBudgetConfig() ContextBudgetConfig {
 // Intentional Deviations for the mapping rationale.
 func defaultToolSearchConfig() ToolSearchConfig {
 	return ToolSearchConfig{
-		TopK:        9,
+		// Lean 3-tool base (operator directive, shaping-over-guards): a trivial turn
+		// shipped 9 full tool schemas (~20-30K tokens) every turn — the proven cross-box
+		// responsiveness anchor (pp-dominated, linear in tool count). The base is now the
+		// minimal always-present set; the model PULLS more via request_tools/get_tool_list
+		// on demand (prompt.go:298 shaping) instead of the framework pre-loading the catalog.
+		// TopK == the base size means base-only by default; raise tool_search.top_k in TOML
+		// for a query-ranked opportunistic head. get_memory_stats/introspect/get_runtime_context
+		// moved to the catalog (pullable), not dropped.
+		TopK:        3,
 		TokenBudget: 4000,
 		AlwaysInclude: []string{
-			"request_tools",
-			"recall_memory",
-			"get_memory_stats",
-			"introspect",
-			"get_runtime_context",
+			"request_tools", // escape hatch: pull any catalog tool on demand
+			"recall_memory", // memory access
+			"get_tool_list", // discovery: search the full catalog by keyword, then pull
 		},
 	}
 }

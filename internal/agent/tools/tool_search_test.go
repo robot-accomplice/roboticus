@@ -237,20 +237,24 @@ func TestSearchAndPrune_PreservesDescriptorOrderOnEqualScores(t *testing.T) {
 // pins only names that are
 // actually registered, so
 // every pin is guaranteed to survive ranking — there are no silent no-op pins.
-func TestDefaultToolSearchConfig_MatchesRustParity(t *testing.T) {
+// TestDefaultToolSearchConfig_LeanBase pins the responsiveness trim (operator directive,
+// shaping-over-guards): the default surface is a LEAN 3-tool base, NOT the old Rust-parity
+// 9-cap / 5-pin that shipped ~20-30K tokens of tool schemas every turn (the proven
+// cross-box latency anchor). The base is the minimal always-present set; the model pulls
+// more via request_tools/get_tool_list on demand. This is a deliberate divergence from the
+// Rust SearchConfig default. tool_search.top_k is TOML-tunable for an opportunistic head.
+func TestDefaultToolSearchConfig_LeanBase(t *testing.T) {
 	cfg := DefaultToolSearchConfig()
-	if cfg.TopK != 9 {
-		t.Fatalf("TopK = %d; want 9 (floor+ranked cap)", cfg.TopK)
+	if cfg.TopK != 3 {
+		t.Fatalf("TopK = %d; want 3 (lean base, base-only by default)", cfg.TopK)
 	}
 	if cfg.TokenBudget != 4000 {
-		t.Fatalf("TokenBudget = %d; want 4000 (Rust parity)", cfg.TokenBudget)
+		t.Fatalf("TokenBudget = %d; want 4000", cfg.TokenBudget)
 	}
 	wantIncludes := map[string]bool{
-		"request_tools":       true, // v1.1.0 catalog hydration — always resident
-		"recall_memory":       true, // polymorphic memory verb (id or topic)
-		"get_memory_stats":    true, // Rust parity
-		"introspect":          true, // canonical runtime capability discovery
-		"get_runtime_context": true, // Rust parity
+		"request_tools": true, // escape hatch: pull any catalog tool on demand
+		"recall_memory": true, // memory access
+		"get_tool_list": true, // discovery: search the full catalog, then pull
 	}
 	if len(cfg.AlwaysInclude) != len(wantIncludes) {
 		t.Fatalf("AlwaysInclude = %v; want %d entries: %v", cfg.AlwaysInclude, len(wantIncludes), wantIncludes)
