@@ -488,6 +488,7 @@ func (cb *ContextBuilder) assembleRequest(session *Session, st *buildState, topi
 		Messages:       result,
 		Tools:          cb.toolDefs,
 		ToolChoice:     requiredToolChoice(session, cb.toolDefs),
+		MaxTokens:      cb.completionBudget(result),
 		ContextBudget:  st.budget,
 		IntentClass:    llmIntentClassForSession(session),
 		AgentRole:      session.AgentRole(),
