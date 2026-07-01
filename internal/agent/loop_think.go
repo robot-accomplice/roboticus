@@ -119,7 +119,7 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	promissoryOnly := isPromissoryAssistantContent(resp.Content)
 	nonTerminalFiller := placeholderOnly || (promissoryOnly && isDirectExecutionTurn(session))
 	toolResultsSeen := toolResultCount(session)
-	if l.detectSameRouteNoProgress(route, resp, nonTerminalFiller, toolResultsSeen) {
+	if l.detectSameRouteNoProgress(ctx, route, resp, nonTerminalFiller, toolResultsSeen) {
 		return l.terminateSameRouteNoProgress(ctx, session, route, resp, placeholderOnly, nonTerminalFiller, toolResultsSeen), nil
 	}
 	if nonTerminalFiller {
