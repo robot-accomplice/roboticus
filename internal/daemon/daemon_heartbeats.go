@@ -80,6 +80,14 @@ func (d *Daemon) newTreasuryRefresh() (*schedule.HeartbeatDaemon, schedule.Domai
 func (d *Daemon) newConsolidationHeartbeat() (*schedule.HeartbeatDaemon, schedule.DomainIntervals, func() *schedule.TickContext) {
 	task := &schedule.MemoryLoopTask{
 		Consolidate: func(ctx context.Context, force bool) string {
+			// Defer LLM memory curation while a user turn is in flight: on a single-slot
+			// local host it serializes behind the live turn on the one inference slot
+			// (recorded: distillation ran mid-turn, ~60s each). force bypasses the
+			// interval gate, NOT this quiescence safety — a live turn's latency wins.
+			if d.inFlightTurns.Load() > 0 {
+				log.Debug().Msg("memory curation: deferred (user turn in flight)")
+				return "deferred: user turn in flight"
+			}
 			report := pipeline.RunMemoryConsolidation(ctx, d.store, force, pipeline.ConsolidationOpts{
 				EmbedClient: d.embedClient,
 				LLMService:  d.llm,

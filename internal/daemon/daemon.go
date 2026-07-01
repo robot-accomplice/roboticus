@@ -45,8 +45,15 @@ type Daemon struct {
 	// ~60s cycle. Lazily initialized (workspaceVerdictCache); persists for the process.
 	workspaceJudgeCache   *workspaceJudgeVerdictCache
 	workspaceJudgeCacheMu sync.Mutex
-	embedderSidecar       atomic.Pointer[proc.Supervisor]
-	chatSidecar           atomic.Pointer[proc.Supervisor]
+	// inFlightTurns counts user turns currently executing. Background LLM memory
+	// maintenance (consolidation/curation) must NOT run while a turn is in flight on a
+	// single-slot local host — it competes for the one inference slot and serializes
+	// behind the live turn, inflating latency (recorded: curation ran mid-turn, ~60s
+	// each on the serial slot). The DB quiescence gate was inert (sessions.updated_at is
+	// never bumped per turn), so this is the live, exact in-flight signal.
+	inFlightTurns   atomic.Int64
+	embedderSidecar atomic.Pointer[proc.Supervisor]
+	chatSidecar     atomic.Pointer[proc.Supervisor]
 	// Chat-sidecar runtime lifecycle: stop+done track the current sidecar so it can be
 	// stopped-and-waited before relaunching (RestartChatSidecar) — activating an
 	// installed/enabled model without a daemon restart. chatSidecarMu guards the two
