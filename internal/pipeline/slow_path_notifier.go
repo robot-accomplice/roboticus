@@ -12,6 +12,7 @@ package pipeline
 
 import (
 	"context"
+	"math/rand"
 	"time"
 
 	"roboticus/internal/llm"
@@ -51,22 +52,63 @@ type SlowPathNotifier interface {
 // give-up. No deadline on the context => no "raise the limit?" affordance.
 const slowPathDeadlineWindow = 15 * time.Second
 
-// slowPathInformMessage builds the user-facing notice. It is cold-start aware
-// (the bundled local model warming up reads very differently from a steady-state
-// slow turn) and deadline aware (near the limit it offers to keep going). Pure
-// function of its inputs so the test can pin every branch.
-func slowPathInformMessage(coldStart, deadlineNear bool) string {
-	var msg string
+// slowPathPhrases is the steady-state "still working" pool. A slow turn that hits
+// the liveness threshold picks one at random, so a session with several slow turns
+// does not repeat one canned line every time (operator directive: vary it or drop
+// it). No em-dashes (operator hard rule); none may contain the raise-limit
+// affordance (that is appended only near the deadline).
+var slowPathPhrases = []string{
+	"Still on this. It's taking a little longer than usual, so hang tight.",
+	"Working through this now. Thanks for your patience.",
+	"Give me a moment, I'm still putting this together.",
+	"Hang tight, still working on your request.",
+	"This one is taking a bit longer than usual. Still on it.",
+	"Still thinking this through. Back to you shortly.",
+	"Bear with me, this needs a little more time.",
+	"Haven't forgotten you. Still working on it.",
+	"A little slower than usual on this one. Still going.",
+	"Processing this now. Won't be much longer.",
+	"Still crunching on this. Thanks for waiting.",
+	"One moment, still working through the details.",
+	"This is a slower one. Still on it, hang tight.",
+	"Working on it. I appreciate your patience.",
+	"Still at it. This request needs a bit more time.",
+	"Almost there. Still finishing this up.",
+	"Give me a beat, still working this out.",
+	"Still going on this one. I won't leave you hanging.",
+}
+
+// slowPathColdPhrases is the cold-start pool: the bundled local model is still
+// loading into memory after a (re)start/upgrade, so the first turn is legitimately
+// slow. Every phrase says the model is WARMING UP so the user knows it is loading,
+// not stalled. No em-dashes.
+var slowPathColdPhrases = []string{
+	"Still on this. The local model is warming up (loading into memory after a restart), so the first response is slow. Hang tight.",
+	"Working on it. The local model is warming up after a restart, so this first reply takes longer than usual. Bear with me.",
+	"Give me a moment. The local model is warming up (first load into memory after a restart), so the opening response is slow. Thanks for waiting.",
+	"Still going. The local model is warming up in memory after a restart, so the first turn runs slow. Won't be long.",
+	"Hang tight. The local model is warming up after a restart, so the first response takes a bit. I'm on it.",
+}
+
+// slowPathDeadlineSuffix is appended when the per-turn deadline is near: inform plus
+// an explicit offer to keep going, never a silent wait that ends in a give-up.
+const slowPathDeadlineSuffix = " This turn is approaching its time limit. Want me to keep going and raise the limit, or stop here?"
+
+// slowPathInformMessage builds the user-facing notice by selecting phraseIdx from
+// the cold-start or steady-state pool (mod the pool size) and, near the deadline,
+// appending the raise-limit affordance. Pure function of its inputs so the test can
+// pin every branch across the whole pool; the caller supplies a random phraseIdx.
+func slowPathInformMessage(coldStart, deadlineNear bool, phraseIdx int) string {
+	pool := slowPathPhrases
 	if coldStart {
-		// The bundled local model is still loading into memory after a
-		// (re)start/upgrade; the first turn is legitimately slow until it
-		// finishes. Say so rather than leave the user staring at silence.
-		msg = "Still working on this: the local model is warming up (loading into memory after a restart), so the first response is slow. Hang tight."
-	} else {
-		msg = "Still working on this: it's taking a little longer than usual. Hang tight."
+		pool = slowPathColdPhrases
 	}
+	if phraseIdx < 0 {
+		phraseIdx = -phraseIdx
+	}
+	msg := pool[phraseIdx%len(pool)]
 	if deadlineNear {
-		msg += " This turn is approaching its time limit; want me to keep going and raise the limit, or stop here?"
+		msg += slowPathDeadlineSuffix
 	}
 	return msg
 }
@@ -93,6 +135,6 @@ func (p *Pipeline) slowPathInform(ctx context.Context, pc *pipelineContext) {
 		ChatID:   pc.input.ChatID,
 		SenderID: pc.input.SenderID,
 		AgentID:  pc.input.AgentID,
-		Message:  slowPathInformMessage(llm.BundledChatSidecarLoading(), deadlineNear),
+		Message:  slowPathInformMessage(llm.BundledChatSidecarLoading(), deadlineNear, rand.Intn(1<<20)),
 	})
 }

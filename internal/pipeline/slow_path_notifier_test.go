@@ -144,21 +144,41 @@ func TestSlowPathInform_NoDeadlineOmitsRaiseLimitOffer(t *testing.T) {
 	}
 }
 
-// TestSlowPathInformMessage_ColdStartVariant pins the cold-start wording: when the
-// bundled local model is loading, the user is told it is WARMING UP rather than
-// stalled. Pure-function test so the cold-start branch is covered deterministically
-// without a live sidecar probe.
-func TestSlowPathInformMessage_ColdStartVariant(t *testing.T) {
-	cold := slowPathInformMessage(true, false)
-	if !containsFold(cold, "warming up") {
-		t.Fatalf("cold-start inform must say the local model is warming up; got %q", cold)
+// TestSlowPathInformMessage_PoolContract pins the whole phrase pool: every cold-start
+// phrase must say the model is WARMING UP (loading, not stalled); every steady-state
+// phrase must NOT claim a cold start; NO phrase may use an em-dash (operator hard
+// rule); the deadline-near variant appends the raise-limit affordance and the plain
+// variant never does; and the steady-state pool must offer real variety so a session
+// of slow turns does not repeat one canned line (the operator directive that
+// motivated the pool). Iterating the whole pool proves the contract for every phrase.
+func TestSlowPathInformMessage_PoolContract(t *testing.T) {
+	for i := 0; i <= len(slowPathPhrases)+len(slowPathColdPhrases); i++ {
+		cold := slowPathInformMessage(true, false, i)
+		if !containsFold(cold, "warming up") {
+			t.Fatalf("cold-start phrase %d must say the model is warming up; got %q", i, cold)
+		}
+		warm := slowPathInformMessage(false, false, i)
+		if containsFold(warm, "warming up") {
+			t.Fatalf("steady-state phrase %d must not claim a cold start; got %q", i, warm)
+		}
+		if strings.ContainsRune(cold, '—') || strings.ContainsRune(warm, '—') {
+			t.Fatalf("slow-path phrase %d must not use an em-dash; cold=%q warm=%q", i, cold, warm)
+		}
+		if near := slowPathInformMessage(false, true, i); !containsRaiseLimitOffer(near) {
+			t.Fatalf("deadline-near phrase %d must offer to raise the limit; got %q", i, near)
+		}
+		if containsRaiseLimitOffer(warm) {
+			t.Fatalf("steady-state phrase %d must NOT offer the limit without a deadline; got %q", i, warm)
+		}
 	}
-	warm := slowPathInformMessage(false, false)
-	if containsFold(warm, "warming up") {
-		t.Fatalf("steady-state inform must not claim a cold start; got %q", warm)
+	// Variety: distinct indices yield distinct steady-state phrasing, so the operator
+	// does not see one canned line repeated every slow turn.
+	seen := map[string]bool{}
+	for i := 0; i < len(slowPathPhrases); i++ {
+		seen[slowPathInformMessage(false, false, i)] = true
 	}
-	if cold == warm {
-		t.Fatal("cold-start and steady-state informs must read differently")
+	if len(seen) < 10 {
+		t.Fatalf("steady-state pool must offer real variety; only %d distinct phrases", len(seen))
 	}
 }
 
