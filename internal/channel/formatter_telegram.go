@@ -116,6 +116,19 @@ func telegramConvertLine(line string) string {
 		return ">"
 	}
 
+	// List item: "- text" or "* text" (the trailing space distinguishes a list marker
+	// from bold/italic "*", which has no following space) → a bullet glyph. Telegram
+	// DOES render bullets; previously the marker fell through to inline conversion,
+	// which escaped the leading "-"/"*" to a literal "\-" (the operator's /status
+	// report of stray dashes). "•" (U+2022) is not a MarkdownV2 special char, so it
+	// needs no escaping.
+	if rest, ok := strings.CutPrefix(line, "- "); ok {
+		return "• " + telegramConvertInline(rest)
+	}
+	if rest, ok := strings.CutPrefix(line, "* "); ok {
+		return "• " + telegramConvertInline(rest)
+	}
+
 	return telegramConvertInline(line)
 }
 
