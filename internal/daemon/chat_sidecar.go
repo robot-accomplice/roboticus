@@ -129,27 +129,6 @@ func (d *Daemon) RestartChatSidecar(ctx context.Context) error {
 	return nil
 }
 
-// chatGPUProbeBaseWindow and chatGPUProbeSecondsPerGB bound how long the GPU (Vulkan) chat binary may
-// take to load AND serve before the launcher gives up and falls back to the CPU binary. The window is
-// only the backstop for "started but never serves" -- a working GPU short-circuits as soon as it serves
-// and a broken one fails fast via the start-error path -- so it scales GENEROUSLY with the GGUF size: a
-// large model (recorded strixfeind: a ~51GB GGUF) legitimately needs longer than the fixed 90s to load,
-// and the old constant window spuriously dropped it to CPU.
-const (
-	chatGPUProbeBaseWindow   = 90 * time.Second // covers a cold 7-14B GPU load
-	chatGPUProbeSecondsPerGB = 4 * time.Second  // extra allowance per GB of GGUF
-)
-
-// chatGPUProbeWindowFor scales the GPU serve-probe timeout with the model's byte size so a large model
-// is not spuriously dropped to CPU for needing more than the base window to load.
-func chatGPUProbeWindowFor(spec llm.GGUFSpec) time.Duration {
-	window := chatGPUProbeBaseWindow
-	if spec.Size > 0 {
-		window += time.Duration(spec.Size/(1<<30)) * chatGPUProbeSecondsPerGB
-	}
-	return window
-}
-
 // runChatWithGPUFallback tries the bundled GPU (Vulkan) chat binary first and FUNCTIONALLY probes it
 // (the supervisor's /health + one-shot generation validation IS the probe): if it serves within
 // chatGPUProbeWindow the GPU binary stays; on a start error (no libvulkan loader / broken driver) or
@@ -186,7 +165,16 @@ func (d *Daemon) runChatWithGPUFallback(ctx context.Context, cpuBin string, spec
 						}
 					})
 			}()
-			probeWindow := chatGPUProbeWindowFor(spec)
+			// Backfill the model size from disk for the probe ONLY when the
+			// operator's override omitted `size` (spec.Size == 0). Kept in a
+			// local copy so the statted size never reaches ProvisionGGUF, whose
+			// download size-mismatch check reads spec.Size (a sharded model's
+			// on-disk sum would falsely fail a single-shard download).
+			probeSpec := spec
+			if probeSpec.Size == 0 {
+				probeSpec.Size = chatGGUFOnDiskSize(d.cfg, spec)
+			}
+			probeWindow := chatGPUProbeWindowFor(probeSpec)
 			probeTimer := time.NewTimer(probeWindow)
 			defer probeTimer.Stop()
 			select {
