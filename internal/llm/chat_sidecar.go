@@ -143,29 +143,54 @@ const sidecarGenerationProbe = "Reply with exactly the single word: roboticus"
 // sidecarGenerationProbeToken is the token a correctly-serving model must emit.
 const sidecarGenerationProbeToken = "roboticus"
 
+// sidecarGenerationProbeMaxTokens bounds the probe completion. Large enough to
+// hold the trivial answer AND to let a hybrid "thinking" model emit some
+// reasoning (so reasoning_content is populated as proof-of-life), small enough
+// that the probe stays cheap. A non-thinking model stops after the single word.
+const sidecarGenerationProbeMaxTokens = 64
+
 // ValidateSidecarGeneration is the fail-closed gate run before the chat host is
 // treated as a live route. Analogous to ValidateSidecarEmbeddings: /health only
 // proves the process is up; this proves it actually SERVES generation by running
-// a tiny one-shot completion and confirming non-empty, on-prompt output. A
-// process that is healthy but not generating must not be advertised as a route —
-// honest degrade over a fabricated local capability.
+// a tiny one-shot completion. It gates on LIVENESS (is the host generating?), not
+// final-answer correctness — see the thinking-model handling below.
 func ValidateSidecarGeneration(ctx context.Context, c *Client) error {
 	zero := 0.0
 	resp, err := c.Complete(ctx, &Request{
 		Model:       SidecarChatModelName,
 		Messages:    []Message{{Role: "user", Content: sidecarGenerationProbe}},
 		Temperature: &zero,
-		MaxTokens:   16,
+		MaxTokens:   sidecarGenerationProbeMaxTokens,
 		NoEscalate:  true,
 	})
 	if err != nil {
 		return fmt.Errorf("sidecar generation probe failed: %w", err)
 	}
-	if resp == nil || strings.TrimSpace(resp.Content) == "" {
-		return fmt.Errorf("sidecar generation probe returned empty content (process up but not generating)")
+	if resp == nil {
+		return fmt.Errorf("sidecar generation probe returned no response (process up but not generating)")
 	}
-	if !strings.Contains(strings.ToLower(resp.Content), sidecarGenerationProbeToken) {
-		return fmt.Errorf("sidecar generation probe output did not contain the requested token %q: got %q", sidecarGenerationProbeToken, resp.Content)
+	return evaluateSidecarGenerationProbe(resp.Content, resp.ReasoningContent)
+}
+
+// evaluateSidecarGenerationProbe decides liveness from a probe response's content and
+// reasoning_content. It gates on LIVENESS, not final-answer correctness. A hybrid
+// "thinking" model (Qwen3, GLM-4.5-Air) routes its output through reasoning_content and
+// can return EMPTY content within a small probe budget -- that is a LIVE, generating
+// host, not a dead one. The old gate required non-empty on-prompt content, so installing
+// any thinking GGUF from the Catalog marked the local route down and killed every local
+// inference (recorded prod: Qwen3-8B). Proof-of-life is therefore content OR
+// reasoning_content; a dead / embedding-only / wrong-endpoint host yields neither. When
+// a non-thinking model returns a final answer with NO reasoning, the probe token is still
+// required so a wrong-model / garbage host is caught (reliable there; the pre-existing
+// guard). A thinking model is accepted as live even if the token stayed in the reasoning.
+func evaluateSidecarGenerationProbe(rawContent, rawReasoning string) error {
+	content := strings.TrimSpace(rawContent)
+	reasoning := strings.TrimSpace(rawReasoning)
+	if content == "" && reasoning == "" {
+		return fmt.Errorf("sidecar generation probe returned empty content and no reasoning (process up but not generating)")
+	}
+	if reasoning == "" && !strings.Contains(strings.ToLower(content), sidecarGenerationProbeToken) {
+		return fmt.Errorf("sidecar generation probe output did not contain the requested token %q and produced no reasoning: got %q", sidecarGenerationProbeToken, content)
 	}
 	return nil
 }
