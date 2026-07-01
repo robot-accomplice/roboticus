@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"roboticus/internal/core"
@@ -98,7 +99,82 @@ func (d *Daemon) maintenanceWorkspaceJudge() mechanic.WorkspaceJudge {
 	if d.llm.RouteIsLocal(effectiveWorkspaceJudgeModel(d.cfg)) {
 		return nil
 	}
-	return newMechanicWorkspaceJudge(d.llm, d.cfg.Agent.GroundingJudgeModel)
+	// Route-health skip: never classify files while the bundled local chat host is
+	// present but NOT yet healthy (mid-load). Judging on a loading model is the
+	// worst-case contention (recorded: judge calls collided with a cold load and
+	// stretched a user turn to ~296s). This is defense-in-depth for the case the
+	// RouteIsLocal guard above misses because Models.Primary is a stale alias
+	// (e.g. "bundled-chat/bundled-local") that does not resolve to the local provider.
+	if state := d.ChatSidecarState(); state != "" && state != "healthy" {
+		return nil
+	}
+	inner := newMechanicWorkspaceJudge(d.llm, d.cfg.Agent.GroundingJudgeModel)
+	if inner == nil {
+		return nil
+	}
+	// Memoize verdicts across heartbeats so a STABLE file is judged by the LLM at most
+	// once instead of every ~60s cycle — the flood that starved the single serial local
+	// slot (recorded: 63 deadline-timeouts in 11 min). Correct regardless of which slot
+	// the judge lands on.
+	return cachingWorkspaceJudge{inner: inner, cache: d.workspaceVerdictCache()}
+}
+
+// workspaceVerdictCache lazily builds the process-lifetime verdict cache.
+func (d *Daemon) workspaceVerdictCache() *workspaceJudgeVerdictCache {
+	d.workspaceJudgeCacheMu.Lock()
+	defer d.workspaceJudgeCacheMu.Unlock()
+	if d.workspaceJudgeCache == nil {
+		d.workspaceJudgeCache = &workspaceJudgeVerdictCache{verdicts: make(map[string]mechanic.FileVerdict)}
+	}
+	return d.workspaceJudgeCache
+}
+
+// workspaceJudgeVerdictCache memoizes file verdicts keyed by content-identity
+// (path + size + mtime), so re-running the workspace domain each maintenance
+// heartbeat re-judges only files that actually changed.
+type workspaceJudgeVerdictCache struct {
+	mu       sync.Mutex
+	verdicts map[string]mechanic.FileVerdict
+}
+
+func (c *workspaceJudgeVerdictCache) get(key string) (mechanic.FileVerdict, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	v, ok := c.verdicts[key]
+	return v, ok
+}
+
+func (c *workspaceJudgeVerdictCache) put(key string, v mechanic.FileVerdict) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.verdicts[key] = v
+}
+
+// workspaceVerdictCacheKey identifies a file by path + coarse content facts. Any real
+// edit (size or mtime change) yields a new key and re-judges; a stable file hits.
+func workspaceVerdictCacheKey(ev mechanic.FileEvidence) string {
+	return fmt.Sprintf("%s|%d|%d", ev.RelPath, ev.SizeBytes, ev.ModTime.UnixNano())
+}
+
+// cachingWorkspaceJudge wraps a WorkspaceJudge with the memoization above. Errors are
+// NOT cached (fail-safe: a transient judge error retries next cycle rather than
+// sticking a file as unclassified).
+type cachingWorkspaceJudge struct {
+	inner mechanic.WorkspaceJudge
+	cache *workspaceJudgeVerdictCache
+}
+
+func (j cachingWorkspaceJudge) ClassifyFile(ctx context.Context, ev mechanic.FileEvidence) (mechanic.FileVerdict, error) {
+	key := workspaceVerdictCacheKey(ev)
+	if v, ok := j.cache.get(key); ok {
+		return v, nil
+	}
+	v, err := j.inner.ClassifyFile(ctx, ev)
+	if err != nil {
+		return v, err
+	}
+	j.cache.put(key, v)
+	return v, nil
 }
 
 // workspaceJudgeTimeout bounds one classification call. Mirrors the grounding

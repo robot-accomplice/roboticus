@@ -39,9 +39,14 @@ type Daemon struct {
 	// agency-config-apply reuses the boot scan instead of re-walking the filesystem — which on a
 	// wedged vault path would otherwise abandon another goroutine on the un-cancelable open per
 	// reconfig. Bounds the documented residual to one in-flight scan per process/path.
-	vaultScan       *vaultScanCache
-	embedderSidecar atomic.Pointer[proc.Supervisor]
-	chatSidecar     atomic.Pointer[proc.Supervisor]
+	vaultScan *vaultScanCache
+	// workspaceJudgeCache memoizes workspace-detritus verdicts ACROSS maintenance
+	// heartbeats so a stable file is LLM-classified at most once, not re-judged every
+	// ~60s cycle. Lazily initialized (workspaceVerdictCache); persists for the process.
+	workspaceJudgeCache   *workspaceJudgeVerdictCache
+	workspaceJudgeCacheMu sync.Mutex
+	embedderSidecar       atomic.Pointer[proc.Supervisor]
+	chatSidecar           atomic.Pointer[proc.Supervisor]
 	// Chat-sidecar runtime lifecycle: stop+done track the current sidecar so it can be
 	// stopped-and-waited before relaunching (RestartChatSidecar) — activating an
 	// installed/enabled model without a daemon restart. chatSidecarMu guards the two
