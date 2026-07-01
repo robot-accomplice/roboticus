@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"roboticus/cmd/internal/cmdutil"
 	"roboticus/internal/core"
+	"roboticus/internal/daemon"
 	"roboticus/internal/db"
+	"roboticus/internal/hardware"
 	"roboticus/internal/statusview"
 
 	"github.com/spf13/cobra"
@@ -26,6 +28,9 @@ var statusCmd = &cobra.Command{
 		}
 		if snapshot.Model != "" {
 			printAgentField("Model", snapshot.Model)
+		}
+		if snapshot.ChatHostCtxSize > 0 {
+			printAgentField("Chat context", fmt.Sprintf("%d tokens", snapshot.ChatHostCtxSize))
 		}
 		printAgentField("Uptime", snapshot.Uptime)
 		fmt.Println()
@@ -77,7 +82,19 @@ func readLocalStatusSnapshot(ctx context.Context) (statusview.Snapshot, error) {
 		return statusview.Snapshot{}, err
 	}
 	defer closeStore()
-	return statusview.BuildSnapshot(ctx, store, &cfg)
+	snap, err := statusview.BuildSnapshot(ctx, store, &cfg)
+	if err != nil {
+		return snap, err
+	}
+	// Surface the RESOLVED effective chat context window — the real --ctx-size the
+	// bundled llama.cpp sidecar launches with after RAM-derived auto-sizing — so the
+	// operator sees the true token budget instead of the raw config 0/"auto". Only
+	// meaningful when the bundled chat host is the active local cognition path; a
+	// config-resolved provider leaves it zero and status hides the line.
+	if cfg.Models.LocalChatHost.Enable {
+		snap.ChatHostCtxSize = daemon.DescribeChatHostTuning(&cfg, hardware.Detect(ctx, &cfg)).CtxSize
+	}
+	return snap, nil
 }
 
 // openStatusStore opens the optional state store (nil when absent) plus the
