@@ -135,17 +135,9 @@ func (mr *Retriever) retrieveWorkingMemory(ctx context.Context, sessionID, query
 		})
 	}
 
+	recall, used := assembleDedupedRecall(candidates, maxChars)
 	var b strings.Builder
-	used := 0
-	for _, candidate := range candidates {
-		if used+len(candidate.content) > maxChars {
-			break
-		}
-		b.WriteString("- ")
-		b.WriteString(candidate.content)
-		b.WriteString("\n")
-		used += len(candidate.content)
-	}
+	b.WriteString(recall)
 
 	// Cross-session continuity: if working memory is empty for this session,
 	// inject the most recent session summary to provide context.
@@ -163,6 +155,46 @@ func (mr *Retriever) retrieveWorkingMemory(ctx context.Context, sessionID, query
 	}
 
 	return b.String()
+}
+
+// assembleDedupedRecall renders the working-memory candidates into the recall block,
+// skipping any whose content DUPLICATES one already surfaced this turn. Repetitive
+// self-status/greetings pile up as many near-identical working_memory rows; surfacing
+// all of them feeds a self-reinforcing loop — the model reproduces the phrase verbatim,
+// the reproduction is stored again, and recall re-surfaces it next turn (recorded:
+// byte-identical greetings across ~11 turns, "please shut up"). Deduping the RECALL
+// breaks the amplification WITHOUT dropping any stored memory. Returns the rendered
+// block and the byte count used (0 => the caller falls back to a session summary).
+func assembleDedupedRecall(candidates []workingMemoryCandidate, maxChars int) (string, int) {
+	var b strings.Builder
+	used := 0
+	seen := make(map[string]struct{}, len(candidates))
+	for _, candidate := range candidates {
+		key := normalizeRecallContent(candidate.content)
+		if key == "" {
+			continue
+		}
+		if _, dup := seen[key]; dup {
+			continue // an identical memory is already in this turn's recall
+		}
+		if used+len(candidate.content) > maxChars {
+			break
+		}
+		seen[key] = struct{}{}
+		b.WriteString("- ")
+		b.WriteString(candidate.content)
+		b.WriteString("\n")
+		used += len(candidate.content)
+	}
+	return b.String(), used
+}
+
+// normalizeRecallContent collapses whitespace and case so byte-identical and
+// trivially-varied duplicates share a dedup key. Conservative on purpose: it only
+// coalesces genuine duplicates, never distinct-but-similar memories (no fuzzy/semantic
+// threshold that could silently drop real recall).
+func normalizeRecallContent(s string) string {
+	return strings.ToLower(strings.Join(strings.Fields(s), " "))
 }
 
 func workingMemoryRelevanceScore(entryType, content string, queryTokens map[string]struct{}, recency int) float64 {
