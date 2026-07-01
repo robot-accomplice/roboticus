@@ -129,11 +129,26 @@ func (d *Daemon) RestartChatSidecar(ctx context.Context) error {
 	return nil
 }
 
-// chatGPUProbeWindow bounds how long the GPU (Vulkan) chat binary may take to load AND serve
-// before the launcher gives up and falls back to the CPU binary. Generous enough for a cold 7-14B
-// load on a GPU; a binary that can't start at all (no libvulkan loader) fails much faster via the
-// supervisor's start-error path, so this window is only the backstop for "started but never serves".
-const chatGPUProbeWindow = 90 * time.Second
+// chatGPUProbeBaseWindow and chatGPUProbeSecondsPerGB bound how long the GPU (Vulkan) chat binary may
+// take to load AND serve before the launcher gives up and falls back to the CPU binary. The window is
+// only the backstop for "started but never serves" -- a working GPU short-circuits as soon as it serves
+// and a broken one fails fast via the start-error path -- so it scales GENEROUSLY with the GGUF size: a
+// large model (recorded strixfeind: a ~51GB GGUF) legitimately needs longer than the fixed 90s to load,
+// and the old constant window spuriously dropped it to CPU.
+const (
+	chatGPUProbeBaseWindow   = 90 * time.Second // covers a cold 7-14B GPU load
+	chatGPUProbeSecondsPerGB = 4 * time.Second  // extra allowance per GB of GGUF
+)
+
+// chatGPUProbeWindowFor scales the GPU serve-probe timeout with the model's byte size so a large model
+// is not spuriously dropped to CPU for needing more than the base window to load.
+func chatGPUProbeWindowFor(spec llm.GGUFSpec) time.Duration {
+	window := chatGPUProbeBaseWindow
+	if spec.Size > 0 {
+		window += time.Duration(spec.Size/(1<<30)) * chatGPUProbeSecondsPerGB
+	}
+	return window
+}
 
 // runChatWithGPUFallback tries the bundled GPU (Vulkan) chat binary first and FUNCTIONALLY probes it
 // (the supervisor's /health + one-shot generation validation IS the probe): if it serves within
@@ -171,7 +186,8 @@ func (d *Daemon) runChatWithGPUFallback(ctx context.Context, cpuBin string, spec
 						}
 					})
 			}()
-			probeTimer := time.NewTimer(chatGPUProbeWindow)
+			probeWindow := chatGPUProbeWindowFor(spec)
+			probeTimer := time.NewTimer(probeWindow)
 			defer probeTimer.Stop()
 			select {
 			case <-served:
@@ -183,7 +199,7 @@ func (d *Daemon) runChatWithGPUFallback(ctx context.Context, cpuBin string, spec
 			case <-startErr:
 				log.Warn().Str("gpu_bin", gpuBin).Msg("bundled chat host GPU (Vulkan) binary failed to start (no libvulkan loader / broken driver); falling back to the CPU binary")
 			case <-probeTimer.C:
-				log.Warn().Str("gpu_bin", gpuBin).Dur("window", chatGPUProbeWindow).Msg("bundled chat host GPU (Vulkan) binary did not serve in time; falling back to the CPU binary")
+				log.Warn().Str("gpu_bin", gpuBin).Dur("window", probeWindow).Msg("bundled chat host GPU (Vulkan) binary did not serve in time; falling back to the CPU binary")
 			case <-ctx.Done():
 				cancelGPU()
 				<-gpuDone
