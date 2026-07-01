@@ -3,6 +3,7 @@ package scripts_test
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -231,6 +232,70 @@ func TestReleaseWorkflowVendorsMacOSPiperDylibs(t *testing.T) {
 	for _, marker := range required {
 		if !strings.Contains(workflow, marker) {
 			t.Fatalf("release workflow missing macOS Piper dylib-vendoring marker %q", marker)
+		}
+	}
+}
+
+// TestReleaseWorkflowVerifiesLlamaAssetChecksums pins the supply-chain contract:
+// every fetched llama.cpp asset (CPU embedder + Vulkan chat-host binaries) must be
+// SHA256-verified fail-closed against a pinned hash before it is extracted into the
+// bundle. curl -fsSL only checks TLS, not content, so a corrupted/truncated/tampered
+// download would otherwise ship silently. This test fails if the verify function, its
+// fail-closed exits, or its post-fetch invocation is removed — the parallel of
+// ProvisionGGUF's SHA256 gate on the GGUF. Hashes are pinned to LLAMA_TAG; a bump must
+// refresh them (the missing-pin branch fails the build, not ships unverified).
+func TestReleaseWorkflowVerifiesLlamaAssetChecksums(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+	workflowPath := filepath.Join(testDir, "..", ".github", "workflows", "release.yml")
+	raw, err := os.ReadFile(workflowPath)
+	if err != nil {
+		t.Fatalf("read release workflow: %v", err)
+	}
+	workflow := string(raw)
+
+	required := []string{
+		"verify_llama_asset",                      // the fail-closed verifier
+		"llama_asset_sha256",                      // the tag-pinned hash table
+		"refusing to bundle an unverified binary", // missing-pin fail-closed branch
+		"SHA256 mismatch for",                     // content-mismatch fail-closed branch
+		`verify_llama_asset "${WORK_DIR}/${LLAMA_ASSET}" "${LLAMA_ASSET}"`,   // CPU asset verified
+		`verify_llama_asset "${WORK_DIR}/${VULKAN_ASSET}" "${VULKAN_ASSET}"`, // Vulkan asset verified
+	}
+	for _, marker := range required {
+		if !strings.Contains(workflow, marker) {
+			t.Fatalf("release workflow missing llama-asset checksum-verification marker %q", marker)
+		}
+	}
+
+	// Every asset the fetch case-statements can request must carry a non-empty pin,
+	// or the build fails closed at release time. Guard it deterministically here.
+	pinnedAssets := []string{
+		"llama-${LLAMA_TAG}-bin-ubuntu-x64.tar.gz",
+		"llama-${LLAMA_TAG}-bin-ubuntu-arm64.tar.gz",
+		"llama-${LLAMA_TAG}-bin-macos-x64.tar.gz",
+		"llama-${LLAMA_TAG}-bin-macos-arm64.tar.gz",
+		"llama-${LLAMA_TAG}-bin-win-cpu-x64.zip",
+		"llama-${LLAMA_TAG}-bin-ubuntu-vulkan-x64.tar.gz",
+		"llama-${LLAMA_TAG}-bin-ubuntu-vulkan-arm64.tar.gz",
+		"llama-${LLAMA_TAG}-bin-win-vulkan-x64.zip",
+	}
+	pinLine := regexp.MustCompile(`echo "[0-9a-f]{64}"`)
+	for _, asset := range pinnedAssets {
+		// The pin line is `<asset>) echo "<64-hex>" ;;` — assert the asset name and a
+		// 64-char hex hash appear together.
+		idx := strings.Index(workflow, asset+")")
+		if idx == -1 {
+			t.Fatalf("release workflow has no SHA256 pin entry for fetched asset %q", asset)
+		}
+		lineEnd := strings.IndexByte(workflow[idx:], '\n')
+		if lineEnd == -1 {
+			lineEnd = len(workflow) - idx
+		}
+		if line := workflow[idx : idx+lineEnd]; !pinLine.MatchString(line) {
+			t.Fatalf("asset %q pin line lacks a 64-hex SHA256: %q", asset, line)
 		}
 	}
 }
