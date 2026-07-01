@@ -356,6 +356,10 @@ const (
 	chatBatchSize = 512
 	// chatUbatchSize is the physical batch — the dominant compute-buffer driver.
 	chatUbatchSize = 256
+	// chatReasoningBudgetMessage is injected before the end-of-thinking tag when a thinking
+	// model hits --reasoning-budget, forcing it to stop reasoning and emit its answer so a
+	// budget hit degrades to a concise final answer instead of a hard, empty cut.
+	chatReasoningBudgetMessage = "You have reached your thinking budget. Stop reasoning now and give your final answer directly and concisely."
 )
 
 // chatLlamaServerArgs builds the chat-server invocation: load the GGUF and serve
@@ -373,12 +377,13 @@ const (
 // with a 0=AUTO fallback to the built-in default, so nothing is hardcoded at the call
 // site. Resolved once per (re)launch by resolveChatTuning.
 type chatSidecarTuning struct {
-	Threads    int
-	CtxSize    int
-	BatchSize  int
-	UbatchSize int
-	GpuLayers  int
-	FlashAttn  bool
+	Threads         int
+	CtxSize         int
+	BatchSize       int
+	UbatchSize      int
+	GpuLayers       int
+	FlashAttn       bool
+	ReasoningBudget int
 }
 
 // resolveChatTuning maps config (with its 0/nil=AUTO knobs) to the concrete
@@ -397,13 +402,15 @@ func resolveChatTuning(cfg *core.Config) chatSidecarTuning {
 // assessment it already computed.
 func resolveChatTuningFor(cfg *core.Config, a hardware.Assessment) chatSidecarTuning {
 	lh := cfg.Models.LocalChatHost
+	ctxSize := deriveChatCtxSize(lh.CtxSize, a.TotalRAMBytes)
 	return chatSidecarTuning{
-		Threads:    resolveChatThreads(cfg),
-		CtxSize:    deriveChatCtxSize(lh.CtxSize, a.TotalRAMBytes),
-		BatchSize:  knobOrDefault(lh.BatchSize, chatBatchSize),
-		UbatchSize: knobOrDefault(lh.UbatchSize, chatUbatchSize),
-		GpuLayers:  resolveGpuLayers(lh.GpuLayers, a.GPU, a.GPUBinaryBundled), // AUTO: full offload where it actually happens (Metal; Vulkan only with the GPU binary)
-		FlashAttn:  resolveFlashAttn(lh.FlashAttn, a.GPU),
+		Threads:         resolveChatThreads(cfg),
+		CtxSize:         ctxSize,
+		BatchSize:       knobOrDefault(lh.BatchSize, chatBatchSize),
+		UbatchSize:      knobOrDefault(lh.UbatchSize, chatUbatchSize),
+		GpuLayers:       resolveGpuLayers(lh.GpuLayers, a.GPU, a.GPUBinaryBundled), // AUTO: full offload where it actually happens (Metal; Vulkan only with the GPU binary)
+		FlashAttn:       resolveFlashAttn(lh.FlashAttn, a.GPU),
+		ReasoningBudget: deriveReasoningBudget(lh.ReasoningBudget, ctxSize),
 	}
 }
 
@@ -432,6 +439,23 @@ func chatLlamaServerArgs(ggufPath string, port int, t chatSidecarTuning) []strin
 		// produces a malformed prompt -> garbage -> a canned giveup. Makes the bundled host
 		// model-portable across template families.
 		"--jinja",
+	}
+	// --reasoning-budget bounds a "thinking" model's reasoning tokens so it cannot spend
+	// the whole ctx window on reasoning_content and finish with an EMPTY answer
+	// (finish_reason=length, content_len=0 — the observed ~62s empty pass). llama-server's
+	// three generation knobs (--reasoning-budget, --n-predict, per-request max_tokens) all
+	// default to unbounded, so with --jinja enabling thinking a hybrid model runs to n_ctx.
+	// The paired --reasoning-budget-message is injected before the end-of-thinking tag when
+	// the cap is hit, forcing a graceful final answer instead of a hard cut. Non-thinking
+	// models emit no reasoning, so the cap is a no-op for them. -1 (unlimited) is emitted
+	// explicitly only when the operator opts out of the cap. A zero (unresolved) budget
+	// omits the flag entirely so a raw tuning never accidentally passes 0 (= disable
+	// thinking); resolveChatTuning always resolves AUTO to a positive cap or -1.
+	if t.ReasoningBudget != 0 {
+		args = append(args, "--reasoning-budget", strconv.Itoa(t.ReasoningBudget))
+		if t.ReasoningBudget > 0 {
+			args = append(args, "--reasoning-budget-message", chatReasoningBudgetMessage)
+		}
 	}
 	// GpuLayers 0 = AUTO: omit --n-gpu-layers so llama.cpp applies its own default
 	// (full offload where Metal/CUDA/ROCm/Vulkan is present). A positive value CAPS it.

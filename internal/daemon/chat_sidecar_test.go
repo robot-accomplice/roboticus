@@ -115,6 +115,65 @@ func TestChatLlamaServerArgs(t *testing.T) {
 	}
 }
 
+// deriveReasoningBudget is the anti-runaway thinking cap: AUTO must resolve to a finite
+// positive budget (never 0 = disable, never -1 = unlimited) so a thinking model cannot
+// spend the whole ctx window on reasoning_content and finish empty; an explicit knob wins;
+// a negative knob opts out to unlimited.
+func TestDeriveReasoningBudget(t *testing.T) {
+	cases := []struct {
+		name    string
+		knob    int
+		ctxSize int
+		want    int
+	}{
+		{"AUTO derives ctxSize/8", 0, 16384, 2048},
+		{"AUTO floors on a tiny ctx", 0, 2048, reasoningBudgetFloor},
+		{"explicit positive knob wins", 3000, 16384, 3000},
+		{"negative knob means unlimited", -1, 16384, reasoningBudgetUnlimited},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := deriveReasoningBudget(tc.knob, tc.ctxSize); got != tc.want {
+				t.Fatalf("deriveReasoningBudget(%d,%d) = %d, want %d", tc.knob, tc.ctxSize, got, tc.want)
+			}
+		})
+	}
+}
+
+// A resolved (non-zero) reasoning budget must reach the invocation as --reasoning-budget,
+// with the graceful-conclusion --reasoning-budget-message when the budget is a finite cap;
+// an unlimited (-1) budget emits the value without the message; a zero (unresolved) tuning
+// must OMIT the flag so it never accidentally passes 0 (= disable thinking).
+func TestChatLlamaServerArgs_ReasoningBudget(t *testing.T) {
+	base := chatSidecarTuning{Threads: 4, CtxSize: chatCtxSize, BatchSize: chatBatchSize, UbatchSize: chatUbatchSize}
+
+	capped := base
+	capped.ReasoningBudget = 2048
+	joined := strings.Join(chatLlamaServerArgs("/m.gguf", 12000, capped), " ")
+	if !strings.Contains(joined, "--reasoning-budget 2048") {
+		t.Errorf("finite budget must emit `--reasoning-budget 2048`; got %q", joined)
+	}
+	if !strings.Contains(joined, "--reasoning-budget-message") {
+		t.Errorf("finite budget must emit the graceful-conclusion message; got %q", joined)
+	}
+
+	unlimited := base
+	unlimited.ReasoningBudget = reasoningBudgetUnlimited
+	joinedU := strings.Join(chatLlamaServerArgs("/m.gguf", 12000, unlimited), " ")
+	if !strings.Contains(joinedU, "--reasoning-budget -1") {
+		t.Errorf("unlimited budget must emit `--reasoning-budget -1`; got %q", joinedU)
+	}
+	if strings.Contains(joinedU, "--reasoning-budget-message") {
+		t.Errorf("unlimited budget must NOT emit the conclusion message (never hit); got %q", joinedU)
+	}
+
+	// Zero-value (unresolved) tuning: omit entirely so a raw tuning never disables thinking.
+	joinedZ := strings.Join(chatLlamaServerArgs("/m.gguf", 12000, base), " ")
+	if strings.Contains(joinedZ, "--reasoning-budget") {
+		t.Errorf("zero (unresolved) budget must omit --reasoning-budget; got %q", joinedZ)
+	}
+}
+
 // TestChatLlamaServerArgs_FlashAttn pins that a resolved-on flash-attn (Metal or an
 // operator override) actually reaches the invocation as --flash-attn.
 // llama-server REQUIRES a value for --flash-attn (--flash-attn <on|off|auto>); a bare

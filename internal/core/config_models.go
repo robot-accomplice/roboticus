@@ -68,6 +68,16 @@ type LocalChatHostConfig struct {
 	// unsupported backend can fail the sidecar's launch. Set true to force it on (e.g.
 	// a Vulkan device known to support it) or false to force it off.
 	FlashAttn *bool `json:"flash_attn,omitempty" toml:"flash_attn" mapstructure:"flash_attn"`
+	// ReasoningBudget overrides the llama.cpp --reasoning-budget (the max thinking tokens
+	// a "thinking" model may emit before it is forced to conclude). 0 or unset = AUTO: a
+	// conservative anti-runaway default derived from the ctx window, so a hybrid thinking
+	// model (Qwen3, GLM) cannot spend the WHOLE context window on reasoning_content and
+	// hit finish_reason=length with an EMPTY answer (the observed ~62s empty pass). -1 =
+	// UNLIMITED (restore the pre-cap behavior). N>0 pins the thinking-token cap. Paired
+	// with llama-server's --reasoning-budget-message so hitting the cap forces a graceful
+	// final answer instead of a hard cut. No effect on non-thinking models (they emit no
+	// reasoning to bound). Tuned per-model from soak evidence.
+	ReasoningBudget int `json:"reasoning_budget,omitempty" toml:"reasoning_budget" mapstructure:"reasoning_budget"`
 	// EnableConstrainedCaller opts into the LittleLamb constrained-call BACKSTOP:
 	// when a weak local turn emits no tool call (native + text-fallback both empty),
 	// the framework grammar-forces a single on-surface tool call via this chat

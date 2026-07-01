@@ -34,7 +34,34 @@ const (
 	// allocated in blocks; an odd window buys nothing). The floor/ceiling are multiples.
 	ctxSizeStep = 2048
 	bytesPerGiB = 1 << 30
+	// reasoningBudgetFloor is the smallest AUTO thinking-token budget: enough for a short
+	// chain-of-thought while still leaving answer headroom on a RAM-tight ctx window.
+	reasoningBudgetFloor = 512
+	// reasoningBudgetDivisor sets the AUTO thinking budget to ctxSize/8, a conservative
+	// share so reasoning cannot crowd out the answer within the window. It is the safe
+	// anti-runaway default, tuned per-model via models.local_chat_host.reasoning_budget.
+	reasoningBudgetDivisor = 8
+	// reasoningBudgetUnlimited is the llama-server sentinel for "no thinking cap".
+	reasoningBudgetUnlimited = -1
 )
+
+// deriveReasoningBudget resolves the chat sidecar's --reasoning-budget (max thinking
+// tokens). An explicit operator knob (>0) always wins; a NEGATIVE knob means UNLIMITED
+// (-1, the llama-server sentinel, restoring pre-cap behavior); AUTO (0) derives a
+// conservative finite cap from the resolved ctx window so a thinking model cannot spend
+// the whole window on reasoning_content and finish with an empty answer.
+func deriveReasoningBudget(knob, ctxSize int) int {
+	if knob > 0 {
+		return knob
+	}
+	if knob < 0 {
+		return reasoningBudgetUnlimited
+	}
+	if budget := ctxSize / reasoningBudgetDivisor; budget > reasoningBudgetFloor {
+		return budget
+	}
+	return reasoningBudgetFloor
+}
 
 // deriveChatCtxSize resolves the chat sidecar's --ctx-size. An explicit operator
 // knob (>0) always wins. AUTO (knob 0) sizes the window from totalRAMBytes: linear
@@ -109,12 +136,14 @@ func resolveGpuLayers(knob int, gpu hardware.GPUBackend, gpuBinaryBundled bool) 
 // mechanic can show "auto" vs a pinned value). It is the public, read-only view of
 // the same derivation resolveChatTuning launches with.
 type ChatHostTuning struct {
-	CtxSize           int
-	CtxSizeOverride   bool
-	FlashAttn         bool
-	FlashAttnOverride bool
-	GpuLayers         int
-	GpuLayersOverride bool
+	CtxSize                 int
+	CtxSizeOverride         bool
+	FlashAttn               bool
+	FlashAttnOverride       bool
+	GpuLayers               int
+	GpuLayersOverride       bool
+	ReasoningBudget         int
+	ReasoningBudgetOverride bool
 }
 
 // DescribeChatHostTuning resolves the host-adaptive chat tuning for a given config +
@@ -123,12 +152,15 @@ type ChatHostTuning struct {
 // reports what the host WOULD run, never a divergent guess.
 func DescribeChatHostTuning(cfg *core.Config, a hardware.Assessment) ChatHostTuning {
 	lh := cfg.Models.LocalChatHost
+	ctxSize := deriveChatCtxSize(lh.CtxSize, a.TotalRAMBytes)
 	return ChatHostTuning{
-		CtxSize:           deriveChatCtxSize(lh.CtxSize, a.TotalRAMBytes),
-		CtxSizeOverride:   lh.CtxSize > 0,
-		FlashAttn:         resolveFlashAttn(lh.FlashAttn, a.GPU),
-		FlashAttnOverride: lh.FlashAttn != nil,
-		GpuLayers:         resolveGpuLayers(lh.GpuLayers, a.GPU, a.GPUBinaryBundled),
-		GpuLayersOverride: lh.GpuLayers > 0,
+		CtxSize:                 ctxSize,
+		CtxSizeOverride:         lh.CtxSize > 0,
+		FlashAttn:               resolveFlashAttn(lh.FlashAttn, a.GPU),
+		FlashAttnOverride:       lh.FlashAttn != nil,
+		GpuLayers:               resolveGpuLayers(lh.GpuLayers, a.GPU, a.GPUBinaryBundled),
+		GpuLayersOverride:       lh.GpuLayers > 0,
+		ReasoningBudget:         deriveReasoningBudget(lh.ReasoningBudget, ctxSize),
+		ReasoningBudgetOverride: lh.ReasoningBudget != 0,
 	}
 }
