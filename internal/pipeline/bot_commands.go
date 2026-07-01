@@ -52,7 +52,7 @@ func NewBotCommandHandler(llmSvc *llm.Service, store *db.Store) *BotCommandHandl
 	h.Register("skills", cmdSkills)
 	h.Register("memory", h.cmdMemory)
 	h.Register("whoami", cmdWhoami)
-	h.Register("clear", cmdClear)
+	h.Register("clear", h.cmdClear)
 	return h
 }
 
