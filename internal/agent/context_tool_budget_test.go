@@ -29,6 +29,31 @@ func names(defs []llm.ToolDef) map[string]bool {
 	return m
 }
 
+// toolPreambleBudget is the reviewable tuning knob: how much of the input budget the
+// hydrated tool schemas may claim before eviction. It reserves what the system prompt
+// and memory already consumed, PLUS a fixed share for the bounded catalog and a
+// minimum conversation/overlay floor, so tools can never consume the whole budget and
+// (with the catalog + history reserved) the assembled prompt cannot overflow n_ctx. It
+// floors at zero: on a host too small even for the reserves, tools collapse to the
+// mandatory floor rather than going negative.
+func TestToolPreambleBudget(t *testing.T) {
+	// budget 12288 (0.75 x 16384), sys 2000, mem 3072 (residentMemoryCap on this budget):
+	// reserve = budget/4 = 3072; tools get 12288 - 2000 - 3072 - 3072 = 4144.
+	if got := toolPreambleBudget(12288, 2000, 3072); got != 4144 {
+		t.Fatalf("toolPreambleBudget(12288,2000,3072) = %d, want 4144", got)
+	}
+	// A modest turn (small sys+mem) leaves a generous tool allotment (no over-eviction
+	// on the common case).
+	if got := toolPreambleBudget(12288, 800, 500); got <= 6000 {
+		t.Fatalf("a light turn must leave a generous tool budget; got %d", got)
+	}
+	// Never negative: a tiny host whose reserves exceed the budget yields 0, so the
+	// backstop collapses tools to the inviolable floor rather than computing nonsense.
+	if got := toolPreambleBudget(1000, 800, 400); got != 0 {
+		t.Fatalf("toolPreambleBudget must floor at 0 when reserves exceed budget; got %d", got)
+	}
+}
+
 // The backstop's load-bearing guarantee: bound the tool-schema preamble so it can
 // never exceed the budget (the context-window-overflow prevention), while the
 // mandatory floor is inviolable (matching ensureFloorPresent — a starved surface

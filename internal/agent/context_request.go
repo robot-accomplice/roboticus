@@ -135,14 +135,18 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 		cb.toolDefs = sel
 	}
 
-	// Account for tool definitions in the token budget. Each tool adds ~100-200
-	// tokens (name, description, parameter schema). Without this, the context
-	// builder overfills the budget and the model gets too much history, drowning
-	// the system prompt's tool instructions.
+	// Account for tool definitions in the token budget. The chat template inlines
+	// every selected tool's FULL JSON schema into the system block, so the real cost
+	// is ~1-1.5K tokens per hydrated tool (not the ~100-200 an earlier comment
+	// assumed), and a hydration-heavy turn's tool preamble can dominate the budget.
 	for _, td := range cb.toolDefs {
-		// Rough estimate: function name + description + JSON schema overhead.
 		st.toolTokCount += cb.estimateTokens(td.Function.Name + td.Function.Description + string(td.Function.Parameters))
 	}
+
+	// Backstop: cap the hydrated tool-schema preamble against the budget so the
+	// assembled prompt can never overflow the model's real n_ctx. Floor inviolable;
+	// evicted tools stay in the catalog for re-hydration (see context_tool_budget.go).
+	cb.boundToolPreamble(st)
 
 	// Inject tool catalog (thin name+description list for request_tools hydration).
 	// Token-capped at budget/8; compacted if oversized. Counted in toolTokCount so
