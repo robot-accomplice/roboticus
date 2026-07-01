@@ -3,6 +3,7 @@
 package daemon
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,6 +14,36 @@ import (
 	"roboticus/internal/core"
 	"roboticus/internal/llm"
 )
+
+// chatGenerationProbeRetryInterval spaces generation-readiness retries after
+// /health first passes: short enough to serve promptly once the model is ready,
+// long enough not to hammer a still-loading server. The number of retries is not
+// fixed -- retryUntilReady loops until the caller's serve-probe window cancels ctx.
+const chatGenerationProbeRetryInterval = 3 * time.Second
+
+// retryUntilReady runs probe repeatedly, spaced by interval, until it returns nil or
+// ctx is cancelled. It is the generic readiness-poll behind the chat host's
+// generation validation: a large model answers /health before it can generate, so a
+// single probe races readiness; retrying validates it once it can actually generate.
+// Returns ctx.Err wrapped with the last probe error when ctx ends first.
+func retryUntilReady(ctx context.Context, interval time.Duration, probe func(context.Context) error) error {
+	var lastErr error
+	for {
+		if err := probe(ctx); err == nil {
+			return nil
+		} else {
+			lastErr = err
+		}
+		select {
+		case <-ctx.Done():
+			if lastErr != nil {
+				return fmt.Errorf("%w (last probe: %v)", ctx.Err(), lastErr)
+			}
+			return ctx.Err()
+		case <-time.After(interval):
+		}
+	}
+}
 
 // chatGPUProbeBaseWindow and chatGPUProbeSecondsPerGB bound how long the GPU (Vulkan) chat binary may
 // take to load AND serve before the launcher gives up and falls back to the CPU binary. The window is

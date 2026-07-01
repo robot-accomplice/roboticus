@@ -16,9 +16,9 @@ import (
 	"roboticus/internal/proc"
 )
 
-// chatSidecarValidateTimeout bounds the one-shot generation validation run when
-// the chat sidecar first reports healthy. Generation is slower than the
-// embedder's tiny embed probe, so it gets a larger budget.
+// chatSidecarValidateTimeout bounds a SINGLE generation validation attempt after
+// the chat sidecar reports healthy. Generation is slower than the embedder's tiny
+// embed probe, so it gets a larger budget.
 const chatSidecarValidateTimeout = 60 * time.Second
 
 // chatSidecarStopTimeout bounds how long RestartChatSidecar waits for the previous
@@ -273,11 +273,23 @@ func (d *Daemon) runChatSidecar(ctx context.Context, binPath string, spec llm.GG
 					log.Error().Err(err).Msg("chat host healthy but client build failed; local chat route may be unusable")
 					return
 				}
-				probeCtx, cancel := context.WithTimeout(ctx, chatSidecarValidateTimeout)
-				err = llm.ValidateSidecarGeneration(probeCtx, client)
-				cancel()
+				// Generation readiness LAGS /health for a large model: llama-server
+				// answers /health (process up) seconds before the weights finish
+				// loading enough to generate. A one-shot probe at first-healthy
+				// therefore races readiness and, for a big GGUF, reliably sees empty
+				// content then gives up -- stranding an otherwise-good GPU route on CPU
+				// (recorded strixfeind GLM: health ok at ~11s, probe empty, then the
+				// whole serve window elapsed with no retry). Retry until it generates or
+				// ctx is cancelled; the caller's serve-probe window bounds the total wait
+				// (then falls back to CPU), so a slow-loading model is validated once it
+				// can actually generate instead of on the first health blip.
+				err = retryUntilReady(ctx, chatGenerationProbeRetryInterval, func(pctx context.Context) error {
+					probeCtx, cancel := context.WithTimeout(pctx, chatSidecarValidateTimeout)
+					defer cancel()
+					return llm.ValidateSidecarGeneration(probeCtx, client)
+				})
 				if err != nil {
-					log.Error().Err(err).Msg("bundled chat host is up but failed generation validation; the route's calls will fail until it serves correctly")
+					log.Error().Err(err).Msg("bundled chat host is up but never passed generation validation within the serve window; falling back")
 					return
 				}
 				// A validated-healthy local route proves the provider serves, so close

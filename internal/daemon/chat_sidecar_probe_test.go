@@ -1,8 +1,11 @@
 package daemon
 
 import (
+	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -72,6 +75,59 @@ func TestGGUFSetSizeOnDisk(t *testing.T) {
 	t.Run("missing file returns 0", func(t *testing.T) {
 		if got := ggufSetSizeOnDisk(filepath.Join(dir, "absent.gguf")); got != 0 {
 			t.Errorf("missing file must return 0, got %d", got)
+		}
+	})
+}
+
+// The recorded strixfeind GLM CPU-fallback root cause: the generation probe is
+// one-shot at first /health-ok, but a large model answers /health seconds BEFORE it
+// can generate, so the single probe sees empty content and the good GPU route is
+// stranded. retryUntilReady must keep probing until the model is ready (validating a
+// slow-loader once it can generate) and must give up cleanly when the caller's serve
+// window cancels ctx — surfacing the last probe error so the failure is diagnosable.
+func TestRetryUntilReady(t *testing.T) {
+	t.Run("succeeds once the model becomes ready", func(t *testing.T) {
+		notReady := errors.New("empty content (process up but not generating)")
+		attempts := 0
+		err := retryUntilReady(context.Background(), time.Millisecond, func(context.Context) error {
+			attempts++
+			if attempts < 3 {
+				return notReady // health-ok but weights not loaded yet
+			}
+			return nil // now generation-ready
+		})
+		if err != nil {
+			t.Fatalf("must succeed once ready, got %v", err)
+		}
+		if attempts != 3 {
+			t.Errorf("expected 3 attempts (2 not-ready + 1 ready), got %d", attempts)
+		}
+	})
+
+	t.Run("gives up on ctx cancel and surfaces the last probe error", func(t *testing.T) {
+		notReady := errors.New("empty content (process up but not generating)")
+		ctx, cancel := context.WithCancel(context.Background())
+		attempts := 0
+		go func() {
+			// Let a couple of attempts run, then simulate the serve window elapsing.
+			time.Sleep(15 * time.Millisecond)
+			cancel()
+		}()
+		err := retryUntilReady(ctx, time.Millisecond, func(context.Context) error {
+			attempts++
+			return notReady // never becomes ready
+		})
+		if err == nil {
+			t.Fatal("must return an error when ctx is cancelled before readiness")
+		}
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("must wrap ctx.Err (context.Canceled), got %v", err)
+		}
+		if !strings.Contains(err.Error(), "not generating") {
+			t.Errorf("must surface the last probe error for diagnosis, got %v", err)
+		}
+		if attempts == 0 {
+			t.Error("must have attempted the probe at least once")
 		}
 	})
 }
