@@ -3,6 +3,7 @@ package mail
 import (
 	"context"
 	"fmt"
+	"net/mail"
 	"strings"
 	"time"
 
@@ -29,6 +30,22 @@ func imapDateSince(now time.Time, days int) string {
 }
 
 // parseHeaderDate extracts the Date: header value from a HEADER.FIELDS block.
+// withinWindow reports whether a message with the given raw Date header falls within the
+// cutoff (messages dated at/after cutoff are kept). A zero cutoff (no window requested)
+// keeps everything. An UNPARSEABLE date is kept — it already passed the server-side SEARCH
+// SINCE, so dropping it would silently lose a legitimate message with an odd Date header;
+// over-inclusion of a rare unparseable date is safer than under-inclusion.
+func withinWindow(rawDate string, cutoff time.Time) bool {
+	if cutoff.IsZero() {
+		return true
+	}
+	t, err := mail.ParseDate(rawDate)
+	if err != nil {
+		return true
+	}
+	return !t.Before(cutoff)
+}
+
 func parseHeaderDate(header string) string {
 	for _, line := range strings.Split(header, "\n") {
 		if strings.HasPrefix(strings.ToLower(line), "date:") {
@@ -83,6 +100,18 @@ func (s *Service) ListRecent(ctx context.Context, sinceDays, limit int) ([]Recen
 		ids = ids[len(ids)-limit:]
 	}
 
+	// Client-side HARD window bound. The server-side SEARCH SINCE is date-granular and not
+	// all IMAP servers (Proton Bridge observed) honor it strictly, so a "last N days" request
+	// could return messages well outside the window — and the caller's "from the last N days"
+	// label would then be false. Drop any message whose parseable Date is older than the
+	// cutoff so the window the caller reports is the window it actually gets. Unparseable
+	// dates are KEPT (they already passed the server SINCE; better to over-include than to
+	// silently drop a legit message with an odd Date header).
+	var cutoff time.Time
+	if sinceDays > 0 {
+		cutoff = time.Now().AddDate(0, 0, -sinceDays)
+	}
+
 	out := make([]RecentMessage, 0, len(ids))
 	for _, id := range ids {
 		if err := ctx.Err(); err != nil {
@@ -92,6 +121,9 @@ func (s *Service) ListRecent(ctx context.Context, sinceDays, limit int) ([]Recen
 		if err != nil {
 			log.Warn().Err(err).Int("id", id).Msg("mail: failed to peek-fetch message for inbox read")
 			continue
+		}
+		if !withinWindow(date, cutoff) {
+			continue // older than the requested window; the server SINCE let it through
 		}
 		out = append(out, RecentMessage{From: from, Subject: subject, Date: date, Body: body})
 	}
