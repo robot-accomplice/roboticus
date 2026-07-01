@@ -38,7 +38,7 @@ func TestTelegramInboundMetadata_ReplyToBot(t *testing.T) {
 	}{ID: 999}}
 
 	t.Run("reply to the bot marks reply_to_bot", func(t *testing.T) {
-		md := telegramInboundMetadata(&telegramMessagePayload{Chat: chat, ReplyTo: replyToBot}, botID)
+		md := telegramInboundMetadata(&telegramMessagePayload{Chat: chat, ReplyTo: replyToBot}, botID, "")
 		if v, _ := md["reply_to_bot"].(bool); !v {
 			t.Errorf("reply to the bot must set reply_to_bot=true; got %v", md["reply_to_bot"])
 		}
@@ -48,21 +48,21 @@ func TestTelegramInboundMetadata_ReplyToBot(t *testing.T) {
 	})
 
 	t.Run("reply to another user does not mark reply_to_bot", func(t *testing.T) {
-		md := telegramInboundMetadata(&telegramMessagePayload{Chat: chat, ReplyTo: replyToOther}, botID)
+		md := telegramInboundMetadata(&telegramMessagePayload{Chat: chat, ReplyTo: replyToOther}, botID, "")
 		if _, present := md["reply_to_bot"]; present {
 			t.Errorf("a reply to another user must not set reply_to_bot; got %v", md["reply_to_bot"])
 		}
 	})
 
 	t.Run("no reply does not mark reply_to_bot", func(t *testing.T) {
-		md := telegramInboundMetadata(&telegramMessagePayload{Chat: chat}, botID)
+		md := telegramInboundMetadata(&telegramMessagePayload{Chat: chat}, botID, "")
 		if _, present := md["reply_to_bot"]; present {
 			t.Error("a non-reply must not set reply_to_bot")
 		}
 	})
 
 	t.Run("unknown bot id never marks reply_to_bot", func(t *testing.T) {
-		md := telegramInboundMetadata(&telegramMessagePayload{Chat: chat, ReplyTo: replyToBot}, 0)
+		md := telegramInboundMetadata(&telegramMessagePayload{Chat: chat, ReplyTo: replyToBot}, 0, "")
 		if _, present := md["reply_to_bot"]; present {
 			t.Error("bot id 0 (unparseable token) must not set reply_to_bot")
 		}

@@ -34,6 +34,11 @@ type TelegramAdapter struct {
 	lastUpdateID  int64
 	mu            sync.Mutex
 	messageBuffer []InboundMessage
+	// botUsername is the bot's own @handle (lowercased, no "@"), fetched once via
+	// getMe and cached, used to recognize @-mentions that address THIS bot. Empty
+	// until resolved or if getMe fails (then mention-matching relies on reply-to-bot).
+	botUsername         string
+	botUsernameResolved bool
 }
 
 type telegramMessagePayload struct {
@@ -135,6 +140,49 @@ func (t *TelegramAdapter) DeleteWebhook(ctx context.Context) error {
 
 func (t *TelegramAdapter) apiURL(method string) string {
 	return fmt.Sprintf("https://api.telegram.org/bot%s/%s", t.cfg.Token, method)
+}
+
+// botUsernameLower returns the bot's own @handle (lowercased, no leading "@"),
+// resolving it once via getMe and caching the result. It never blocks a second time:
+// a failed getMe caches "" so the adapter degrades to reply-to-bot addressing rather
+// than re-calling the API on every message. Used to match @-mentions of this bot.
+func (t *TelegramAdapter) botUsernameLower(ctx context.Context) string {
+	t.mu.Lock()
+	resolved, cached := t.botUsernameResolved, t.botUsername
+	t.mu.Unlock()
+	if resolved {
+		return cached
+	}
+	username := t.fetchBotUsername(ctx)
+	t.mu.Lock()
+	t.botUsername, t.botUsernameResolved = username, true
+	t.mu.Unlock()
+	return username
+}
+
+// fetchBotUsername calls getMe and returns the bot's username lowercased (no "@"),
+// or "" on any error — the caller treats "" as "unknown handle" and falls back to
+// reply-to-bot addressing, so a transient getMe failure never drops the gate open.
+func (t *TelegramAdapter) fetchBotUsername(ctx context.Context) string {
+	req, err := http.NewRequestWithContext(ctx, "POST", t.apiURL("getMe"), nil)
+	if err != nil {
+		return ""
+	}
+	resp, err := t.client.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var result struct {
+		OK     bool `json:"ok"`
+		Result struct {
+			Username string `json:"username"`
+		} `json:"result"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil || !result.OK {
+		return ""
+	}
+	return strings.ToLower(strings.TrimPrefix(strings.TrimSpace(result.Result.Username), "@"))
 }
 
 // Recv polls getUpdates and returns the next buffered message.
@@ -258,7 +306,7 @@ func (t *TelegramAdapter) inboundFromUpdate(ctx context.Context, msg *telegramMe
 		senderID = strconv.FormatInt(msg.From.ID, 10)
 	}
 
-	metadata := telegramInboundMetadata(msg, telegramBotIDFromToken(t.cfg.Token))
+	metadata := telegramInboundMetadata(msg, telegramBotIDFromToken(t.cfg.Token), t.botUsernameLower(ctx))
 
 	return &InboundMessage{
 		ID:        strconv.FormatInt(msg.MessageID, 10),
@@ -341,7 +389,7 @@ func (t *TelegramAdapter) ProcessWebhookBatch(data []byte) ([]InboundMessage, er
 		Content:   content,
 		Timestamp: time.Unix(msg.Date, 0),
 		Media:     media,
-		Metadata:  telegramInboundMetadata(msg, telegramBotIDFromToken(t.cfg.Token)),
+		Metadata:  telegramInboundMetadata(msg, telegramBotIDFromToken(t.cfg.Token), t.botUsernameLower(context.Background())),
 	}
 	SanitizeInbound(&inbound)
 	return []InboundMessage{inbound}, nil
@@ -377,7 +425,7 @@ func telegramBotIDFromToken(token string) int64 {
 // addressability gate, and reply_to_bot marks a message that replies to one of the
 // bot's own messages (a first-class "addressed" signal for ReplyFilter, alongside
 // an @mention). sender_username is retained for identity display.
-func telegramInboundMetadata(msg *telegramMessagePayload, botID int64) map[string]any {
+func telegramInboundMetadata(msg *telegramMessagePayload, botID int64, botUsername string) map[string]any {
 	metadata := map[string]any{
 		"is_group": telegramChatIsGroup(msg.Chat.Type, msg.Chat.ID),
 	}
@@ -389,6 +437,12 @@ func telegramInboundMetadata(msg *telegramMessagePayload, botID int64) map[strin
 	}
 	if botID != 0 && msg.ReplyTo != nil && msg.ReplyTo.From != nil && msg.ReplyTo.From.ID == botID {
 		metadata["reply_to_bot"] = true
+	}
+	// Explicit @-mention of THIS bot's handle (not a display-name substring), so the
+	// group addressability gate matches the operator's "recognize when called by name"
+	// intent and disambiguates in a multi-bot group.
+	if containsBotMention(telegramMessageContent(msg), botUsername) {
+		metadata["mentions_bot"] = true
 	}
 	return metadata
 }
