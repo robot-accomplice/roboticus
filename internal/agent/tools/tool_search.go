@@ -274,11 +274,24 @@ func SearchAndPrune(tools []*ToolDescriptor, queryEmbedding []float32, config To
 		alwaysSet[name] = struct{}{}
 	}
 
-	var pinned, rest []RankedTool
+	// Emit the pinned base in FIXED AlwaysInclude order (query-INDEPENDENT), NOT in
+	// per-query ranked order. A stable tool-block prefix lets llama.cpp prefix-cache it
+	// (measured ~23x: ~91ms warm vs a full re-eval of the whole preamble). Ranking the
+	// base per query reshuffles the prefix every turn and defeats the cache — the base is
+	// a fixed set, so its order must be fixed too. Ranked non-pinned tools ("rest") remain
+	// score-ordered and land AFTER the stable base, so only the opportunistic tail varies.
+	byName := make(map[string]RankedTool, len(ranked))
 	for _, r := range ranked {
-		if _, ok := alwaysSet[r.Descriptor.Name]; ok {
+		byName[r.Descriptor.Name] = r
+	}
+	var pinned, rest []RankedTool
+	for _, name := range config.AlwaysInclude {
+		if r, ok := byName[name]; ok {
 			pinned = append(pinned, r)
-		} else {
+		}
+	}
+	for _, r := range ranked {
+		if _, ok := alwaysSet[r.Descriptor.Name]; !ok {
 			rest = append(rest, r)
 		}
 	}

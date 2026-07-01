@@ -266,6 +266,31 @@ func TestDefaultToolSearchConfig_LeanBase(t *testing.T) {
 	}
 }
 
+// The pinned base must be emitted in FIXED AlwaysInclude order regardless of per-query
+// scores, so the tool-block prefix stays byte-stable and llama.cpp prefix-caches it
+// (Neufreund measured ~23x: warm ~91ms vs a full re-eval). Ranking the base per query
+// would reshuffle the prefix every turn and defeat the cache.
+func TestSearchAndPrune_PinnedBaseEmittedInFixedAlwaysIncludeOrder(t *testing.T) {
+	// alpha embeds orthogonal to the query (low score); bravo embeds parallel (high score).
+	// By SCORE bravo would come first; AlwaysInclude declares [alpha, bravo], so alpha must.
+	tools := []*ToolDescriptor{
+		{Name: "alpha", Source: ToolSourceBuiltIn, TokenCost: 10, Embedding: []float32{0, 1}},
+		{Name: "bravo", Source: ToolSourceBuiltIn, TokenCost: 10, Embedding: []float32{1, 0}},
+		{Name: "charlie", Source: ToolSourceBuiltIn, TokenCost: 10, Embedding: []float32{0.5, 0.5}},
+	}
+	cfg := DefaultToolSearchConfig()
+	cfg.TopK = 3
+	cfg.AlwaysInclude = []string{"alpha", "bravo"}
+	selected, _ := SearchAndPrune(tools, []float32{1, 0}, cfg)
+	if len(selected) < 2 {
+		t.Fatalf("expected >=2 selected, got %d", len(selected))
+	}
+	if selected[0].Descriptor.Name != "alpha" || selected[1].Descriptor.Name != "bravo" {
+		t.Fatalf("pinned base must follow AlwaysInclude order [alpha, bravo] (cache-stable prefix), not score order; got [%s, %s]",
+			selected[0].Descriptor.Name, selected[1].Descriptor.Name)
+	}
+}
+
 func TestSearchAndPrune_PreservesCapabilityDiscoveryPinsWithoutEmbeddings(t *testing.T) {
 	tools := []*ToolDescriptor{
 		{Name: "irrelevant", Source: ToolSourceBuiltIn, TokenCost: 10},
