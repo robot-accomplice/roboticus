@@ -239,8 +239,17 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 
 	var hygieneMsg string
 	if t.shouldRunHygiene() {
+		report, err := t.Hygiene(ctx)
+		// Completion-gate: stamp the interval clock AFTER the work returns (even on
+		// error), not before it starts. shouldRunHygiene gates on time.Since(lastHygiene)
+		// >= interval; stamping at START meant an overrun (the judge flood: N files x
+		// ~6-7s each >> the 60s interval) left time.Since already >= interval at
+		// completion, so the very next tick refired immediately -> back-to-back runs with
+		// ZERO recovery gap, amplifying the storm. Measured from completion, every run now
+		// gets a full inter-run interval regardless of how long it took. (Run itself is
+		// invoked synchronously by the heartbeat, so it never overlaps itself.)
 		t.lastHygiene = time.Now()
-		if report, err := t.Hygiene(ctx); err != nil {
+		if err != nil {
 			log.Warn().Err(err).Msg("maintenance loop: hygiene failed")
 			hygieneMsg = " hygiene_error=" + err.Error()
 		} else if report != "" {
@@ -290,8 +299,8 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 
 	var integrityMsg string
 	if t.Database != nil && t.shouldRunIntegrity() {
-		t.lastIntegrity = time.Now()
 		healthy, quickCheck, err := t.Database.CheckDatabaseIntegrity(ctx)
+		t.lastIntegrity = time.Now() // completion-gate: measure the interval from completion (even on error), not start
 		switch {
 		case err != nil:
 			return TaskResult{Success: false, Message: fmt.Sprintf("database integrity check failed: %v", err)}
@@ -315,8 +324,8 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 
 	var backupMsg string
 	if t.Database != nil && t.BackupsEnabled && t.shouldRunBackup() {
-		t.lastBackup = time.Now()
 		path, err := t.Database.CreateVerifiedDatabaseBackup(ctx, t.BackupDir, t.BackupRetention, t.BackupMaxCount, "maintenance")
+		t.lastBackup = time.Now() // completion-gate: measure the interval from completion (even on error), not start
 		if err != nil {
 			return TaskResult{Success: false, Message: fmt.Sprintf("database backup failed: %v", err)}
 		}

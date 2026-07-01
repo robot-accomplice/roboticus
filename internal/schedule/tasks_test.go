@@ -144,6 +144,44 @@ func TestMaintenanceLoopTask_Run_ExecutesCleanupQueries(t *testing.T) {
 	}
 }
 
+// The maintenance heartbeat measured its interval from last-STARTED, so when a run
+// OVERRAN its interval (the judge flood: N files x ~6-7s >> the 60s interval) the next
+// tick re-fired immediately -> back-to-back runs, no recovery gap, amplifying the storm.
+// The completion-gate stamps the interval clock AFTER the work finishes, so an
+// overrunning run still yields a full inter-run gap. This test fails against the old
+// stamp-at-start code (shouldRunHygiene would be true immediately after the overrun).
+func TestMaintenanceLoopTask_Run_HygieneCompletionGate(t *testing.T) {
+	store := &stubDB{}
+	hygieneRuns := 0
+	task := &MaintenanceLoopTask{
+		Store:           store,
+		HygieneInterval: 40 * time.Millisecond,
+		Hygiene: func(context.Context) (string, error) {
+			hygieneRuns++
+			time.Sleep(80 * time.Millisecond) // OVERRUN: hygiene takes 2x its interval
+			return "cleaned", nil
+		},
+	}
+
+	task.Run(context.Background(), &TickContext{})
+	if hygieneRuns != 1 {
+		t.Fatalf("hygiene should run once on the first tick, got %d", hygieneRuns)
+	}
+	// Immediately after an overrunning run, the completion-gate must impose a gap.
+	if task.shouldRunHygiene() {
+		t.Fatal("completion-gate failed: hygiene is due again immediately after an overrun (stamp-at-start bug)")
+	}
+	task.Run(context.Background(), &TickContext{})
+	if hygieneRuns != 1 {
+		t.Fatalf("hygiene must NOT re-run back-to-back after an overrun; ran %d times", hygieneRuns)
+	}
+	// A full interval AFTER completion, it is due again.
+	time.Sleep(45 * time.Millisecond)
+	if !task.shouldRunHygiene() {
+		t.Fatal("hygiene should be due again a full interval after completion")
+	}
+}
+
 // TestMaintenanceLoopTask_Run_ReportsConfigRepairsAvailableWithoutWriting proves
 // the heartbeat surfaces available config repairs (via the real single-source
 // core detector against a throwaway temp config) and does NOT rewrite the file.
