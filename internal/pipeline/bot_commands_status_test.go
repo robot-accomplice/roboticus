@@ -91,6 +91,26 @@ func TestCmdStatus_TellsTheTruth(t *testing.T) {
 	}
 }
 
+// cleanExecModelName renders the bundled runtime's absolute GGUF path (stored as
+// final_model) as a clean model name so /status shows "Qwen3-...-Q4_K_M", not
+// "bundled-llama.cpp//home/.../Qwen3-...gguf". A plain model id must pass through
+// unchanged — in particular a provider/model id like "ollama/phi4" must NOT be
+// mistaken for a path and stripped to its basename.
+func TestCleanExecModelName(t *testing.T) {
+	cases := map[string]string{
+		"/home/jon/.roboticus/embedder/Qwen3-30B-A3B-Instruct-2507-Q4_K_M.gguf": "Qwen3-30B-A3B-Instruct-2507-Q4_K_M",
+		"model.gguf":    "model",         // relative .gguf still cleaned
+		"deepseek-chat": "deepseek-chat", // plain id: passthrough
+		"bundled-local": "bundled-local", // plain id: passthrough
+		"ollama/phi4":   "ollama/phi4",   // provider/model id (not a path): NOT mangled
+	}
+	for in, want := range cases {
+		if got := cleanExecModelName(in); got != want {
+			t.Errorf("cleanExecModelName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func mustExec(t *testing.T, store *db.Store, query string) {
 	t.Helper()
 	if _, err := store.ExecContext(context.Background(), query); err != nil {

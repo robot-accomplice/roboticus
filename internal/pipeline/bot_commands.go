@@ -185,6 +185,25 @@ func writeStatusSection(b *strings.Builder, name, value string) {
 	}
 }
 
+// cleanExecModelName renders a runtime final_model for display. The bundled runtime
+// records the absolute GGUF path as the model, which reads as an ugly
+// "provider//home/.../model.gguf" once the provider is prefixed. For a path (absolute
+// or *.gguf) show just the basename without the .gguf extension; a plain model id
+// (e.g. "deepseek-chat", "phi4") passes through unchanged.
+func cleanExecModelName(model string) string {
+	if !strings.HasPrefix(model, "/") && !strings.HasSuffix(strings.ToLower(model), ".gguf") {
+		return model
+	}
+	base := model
+	if i := strings.LastIndexByte(base, '/'); i >= 0 {
+		base = base[i+1:]
+	}
+	if strings.HasSuffix(strings.ToLower(base), ".gguf") {
+		base = base[:len(base)-len(".gguf")]
+	}
+	return base
+}
+
 // formatUptime renders a duration in the compact "2h14m" / "3d4h" shape used in
 // the status header. Sub-minute uptimes report seconds so a just-booted agent
 // still shows a non-empty, honest value.
@@ -282,6 +301,7 @@ func (h *BotCommandHandler) cmdStatus(ctx context.Context, _ string, s *Session)
 	if h.llmSvc != nil {
 		modelLine := fmt.Sprintf("%s (configured)", h.llmSvc.Primary())
 		if execProvider, execModel := latestExecutedModel(ctx, h.store); execModel != "" {
+			execModel = cleanExecModelName(execModel)
 			executing := execModel
 			if execProvider != "" {
 				executing = execProvider + "/" + execModel
