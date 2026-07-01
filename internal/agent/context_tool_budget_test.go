@@ -29,6 +29,38 @@ func names(defs []llm.ToolDef) map[string]bool {
 	return m
 }
 
+// When hydration causes the overflow, the tool the model JUST hydrated is appended
+// at the tail of the set; evicting it would break a multi-step plan (request_tools(B)
+// -> B evicted before use). So eviction is tail-first among non-floor: the
+// most-recently-added survive, earlier (embedding-ranked, re-hydratable) tools go
+// first. (Adversary review of the backstop, thrust-1 ABORT continuation.)
+func TestBoundToolDefsToBudget_ProtectsMostRecentlyHydrated(t *testing.T) {
+	floor := map[string]struct{}{"request_tools": {}}
+	fl := toolDef("request_tools", 40)
+	oldNative := toolDef("old_native", 4000)       // earlier in the set (embedding-ranked front)
+	justHydrated := toolDef("just_hydrated", 4000) // appended last (the model just requested it)
+	defs := []llm.ToolDef{fl, oldNative, justHydrated}
+	// Budget fits the floor + exactly ONE non-floor tool.
+	budget := estimateForTest(fl) + estimateForTest(oldNative) + estimateForTest(justHydrated)/2
+	kept, _ := boundToolDefsToBudget(defs, floor, budget, estimateForTest)
+	km := names(kept)
+	if !km["request_tools"] || !km["just_hydrated"] || km["old_native"] {
+		t.Fatalf("must keep floor + the most-recently-hydrated (tail) and evict the earlier tool; kept=%v", km)
+	}
+}
+
+// fudgeSchemaEstimate adds a ~15% margin over the chars/4 estimate to cover the chat
+// template's per-tool JSON wrapping, so the backstop's overflow guarantee survives
+// template overhead on small-ctx hosts (Adversary review of the backstop).
+func TestFudgeSchemaEstimate(t *testing.T) {
+	if got := fudgeSchemaEstimate(1000); got != 1150 {
+		t.Fatalf("fudgeSchemaEstimate(1000) = %d, want 1150 (~15%% margin)", got)
+	}
+	if got := fudgeSchemaEstimate(0); got != 0 {
+		t.Fatalf("fudgeSchemaEstimate(0) = %d, want 0", got)
+	}
+}
+
 // toolPreambleBudget is the reviewable tuning knob: how much of the input budget the
 // hydrated tool schemas may claim before eviction. It reserves what the system prompt
 // and memory already consumed, PLUS a fixed share for the bounded catalog and a
