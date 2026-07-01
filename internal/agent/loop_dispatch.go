@@ -149,7 +149,7 @@ func (l *Loop) resolveExecutableToolName(ctx context.Context, session *Session, 
 // It resolves names against the full registry, appends matching defs to the
 // session's selected set (dedup, no drop), and reports unknown names. The next
 // BuildRequest reflects the grown set (ContextBuilder refreshes from the session).
-func buildRequestToolsHook(_ context.Context, session *Session, reg *ToolRegistry, _ *llm.EmbeddingClient) func([]string) ([]string, []string) {
+func buildRequestToolsHook(ctx context.Context, session *Session, reg *ToolRegistry, _ *llm.EmbeddingClient) func([]string) ([]string, []string) {
 	return func(names []string) (loaded, unknown []string) {
 		current := session.SelectedToolDefs()
 		have := make(map[string]struct{}, len(current))
@@ -184,6 +184,16 @@ func buildRequestToolsHook(_ context.Context, session *Session, reg *ToolRegistr
 			loaded = append(loaded, canonical)
 		}
 		session.SetSelectedToolDefs(current)
+		// Rule 14: record the hydration attempt (requested / loaded / unknown) so a
+		// later capability-denial is traceable to a request_tools call from recorded
+		// state instead of being a guess — the discover->hydrate chain was previously
+		// invisible to turn_diagnostics.
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("tools_hydrated", "ok",
+				"request_tools hydrated tools onto the surface",
+				"The model widened its tool surface via request_tools.",
+				map[string]any{"requested": names, "loaded": loaded, "unknown": unknown})
+		}
 		return loaded, unknown
 	}
 }

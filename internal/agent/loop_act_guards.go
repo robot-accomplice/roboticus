@@ -40,6 +40,17 @@ func (l *Loop) blockToolNotOnSurface(ctx context.Context, session *Session, tc l
 	if isRealRegisteredTool {
 		session.NoteOffSurfaceRealToolBlocked(execToolName)
 	}
+	// Rule 14: distinguish "the tool was in the catalog band (discoverable; the model
+	// should have hydrated it via request_tools) but not on the surface" from "truly
+	// absent" — the single most important distinction for a capability-denial RCA
+	// (shaping bug vs pruner bug), previously unrecoverable from recorded state.
+	inCatalog := false
+	for _, n := range session.CatalogToolNames() {
+		if strings.EqualFold(n, execToolName) {
+			inCatalog = true
+			break
+		}
+	}
 	output := fmt.Sprintf("[Tool %s rejected]: this tool is not on the selected tool surface for this turn.", tc.Function.Name)
 	if avail := selectedToolNamesForTurnSurface(session); len(avail) > 0 {
 		output += " Use one of the tools available this turn instead: " + strings.Join(avail, ", ") + "."
@@ -54,6 +65,7 @@ func (l *Loop) blockToolNotOnSurface(ctx context.Context, session *Session, tc l
 				"reason_code":            "tool_not_selected",
 				"real_registered_tool":   isRealRegisteredTool,
 				"surface_widen_signaled": isRealRegisteredTool,
+				"in_catalog":             inCatalog,
 			},
 		)
 	}
