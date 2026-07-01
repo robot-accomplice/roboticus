@@ -3,10 +3,18 @@ package pipeline
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	sessionpkg "roboticus/internal/session"
 )
+
+// verifierArithmeticExpr matches a bare "N op M" integer-arithmetic core (spaces optional):
+// the trivially-derivable-compute class the verifier must NOT demand retrieved evidence for.
+// It is INTENTIONALLY broader than task_synthesis's routing matcher (which recognizes only the
+// one "2 + 2" example and gates memory prep, so must stay narrow) — here the goal is that the
+// verifier stop failing a trivially-correct answer to "5+5", "10 - 4", etc.
+var verifierArithmeticExpr = regexp.MustCompile(`\d+\s*[-+*/x×]\s*\d+`)
 
 func VerifyResponse(content string, ctx VerificationContext) VerificationResult {
 	result := VerificationResult{Passed: true}
@@ -125,7 +133,12 @@ func verificationLooksTimeQuestion(lower string) bool {
 }
 
 func verificationLooksSimpleArithmetic(lower string) bool {
-	return looksLikeSimpleArithmeticQuestion(lower)
+	if looksLikeSimpleArithmeticQuestion(lower) {
+		return true
+	}
+	// Short prompt whose core is a digit-op-digit expression ("what is 5+5", "10 - 4").
+	// The length guard keeps it from firing on long prose that merely mentions an expression.
+	return len(lower) <= 48 && verifierArithmeticExpr.MatchString(lower)
 }
 
 func verificationLooksLanguageRuntimeFact(lower string) bool {
