@@ -206,16 +206,32 @@ func buildContextSystemPrompt(ctx context.Context, store *db.Store, sess *sessio
 	cfg.DestinationTarget = sess.DestinationTargetSummary()
 	cfg.ToolProfile = sess.TurnToolProfile()
 	cfg.ProofObligations = buildTurnProofObligations(sess, selectedDefs)
-	systemPrompt := agent.BuildSystemPrompt(cfg)
-
-	// HMAC trust boundary: wrap system prompt so model output verification
-	// can detect forged prompt injections (Rust parity).
+	// Split the prompt so the STABLE prefix is HMAC-wrapped INDEPENDENTLY and stays
+	// byte-identical within a session (llama.cpp KV-cache reuse), while the volatile
+	// DYNAMIC tail is wrapped separately and appended AFTER the cacheable prefix.
+	// Wrapping the whole prompt as one blob made the byte-0 <<<TRUST_BOUNDARY:HMAC>>>
+	// vary EVERY turn (it signed the volatile Local-time / proof-obligation tail), so the
+	// prefix cache died at ~token 9 and every turn re-prefilled the entire prompt (the
+	// dominant responsiveness defect). Security is unchanged: BOTH parts stay HMAC-signed
+	// with the same per-session key, and the load-bearing authoritative content
+	// (firmware/directives) remains inside the signed stable prefix. The marker's security
+	// is the SECRET KEY being unknown to an injector, never its byte-0 placement or
+	// per-turn rotation.
+	stablePrompt, dynamicPrompt := agent.BuildSystemPromptParts(cfg)
+	systemPrompt := stablePrompt
+	tail := dynamicPrompt
 	if len(cfg.BoundaryKey) > 0 {
-		systemPrompt = agent.TagContent(systemPrompt, cfg.BoundaryKey)
+		systemPrompt = agent.TagContent(stablePrompt, cfg.BoundaryKey)
 		// Sanity check: verify immediately after injection (matches Rust).
 		if _, ok := agent.VerifyHMACBoundary(systemPrompt, cfg.BoundaryKey); !ok {
 			log.Error().Msg("HMAC boundary verification failed immediately after injection")
 		}
+		if strings.TrimSpace(tail) != "" {
+			tail = agent.TagContent(tail, cfg.BoundaryKey)
+		}
+	}
+	if strings.TrimSpace(tail) != "" {
+		systemPrompt += "\n\n" + tail
 	}
 	return cfg, promptProfile, systemPrompt
 }

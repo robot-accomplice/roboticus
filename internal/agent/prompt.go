@@ -52,7 +52,7 @@ type PromptConfig struct {
 // When BoundaryKey is set, HMAC-SHA256 signed delimiters are inserted between
 // sections so that downstream verification can detect tampered or forged
 // trust boundaries.
-func BuildSystemPrompt(cfg PromptConfig) string {
+func BuildSystemPromptParts(cfg PromptConfig) (stableOut, dynamicOut string) {
 	isSubagent := cfg.IsSubagent
 
 	// KV-cache prefix stability (prompt-footprint fix): llama-server (and any
@@ -180,7 +180,21 @@ func BuildSystemPrompt(cfg PromptConfig) string {
 		dynamic = append(dynamic, obsBlock)
 	}
 
-	return joinPromptSections(append(stable, dynamic...), cfg.BoundaryKey)
+	return joinPromptSections(stable, cfg.BoundaryKey), joinPromptSections(dynamic, cfg.BoundaryKey)
+}
+
+// BuildSystemPrompt returns the full system prompt (stable prefix + dynamic tail joined),
+// preserving the original single-string contract for callers that do not separately wrap
+// the two groups. The daemon path uses BuildSystemPromptParts so it can HMAC-wrap the
+// STABLE prefix independently — keeping that prefix byte-identical within a session so the
+// llama.cpp KV cache reuses it (the dynamic tail's per-turn variance, and its own wrap, land
+// after the cacheable prefix). See BuildSystemPromptParts' caller in daemon_adapters_context.
+func BuildSystemPrompt(cfg PromptConfig) string {
+	stable, dynamic := BuildSystemPromptParts(cfg)
+	if strings.TrimSpace(dynamic) == "" {
+		return stable
+	}
+	return stable + "\n\n" + dynamic
 }
 
 // buildStableTargetedSections returns the per-agent-stable targeted sections:

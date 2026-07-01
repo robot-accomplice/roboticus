@@ -13,6 +13,44 @@ func TestBuildSystemPrompt_ContainsAgentName(t *testing.T) {
 	}
 }
 
+// The STABLE prompt part must be byte-identical when only DYNAMIC content changes, so the
+// daemon's HMAC-wrapped stable prefix stays byte-identical across turns and the llama.cpp KV
+// cache reuses it (the prefix-cache responsiveness fix: wrapping the whole prompt made the
+// byte-0 HMAC vary every turn because it signed the volatile tail). Verified with AND without
+// a boundary key (the signed per-section markers on stable sections must also be stable).
+func TestBuildSystemPromptParts_StablePrefixByteStableAcrossDynamicChange(t *testing.T) {
+	base := PromptConfig{AgentName: "Roboticus", ToolNames: []string{"recall_memory"}}
+	cfgA, cfgB := base, base
+	cfgA.CapabilitySummary, cfgA.ProofObligations = "capability snapshot A", "prove alpha"
+	cfgB.CapabilitySummary, cfgB.ProofObligations = "capability snapshot B totally different", "prove beta gamma delta"
+
+	stableA, dynamicA := BuildSystemPromptParts(cfgA)
+	stableB, dynamicB := BuildSystemPromptParts(cfgB)
+
+	if stableA != stableB {
+		t.Fatalf("stable prefix must be byte-identical when only dynamic content changes (prefix-cache fix); it differed")
+	}
+	if dynamicA == dynamicB {
+		t.Fatalf("dynamic tail must reflect the changed dynamic content; it was identical")
+	}
+	if strings.Contains(stableA, "capability snapshot A") {
+		t.Errorf("dynamic capability snapshot leaked into the stable prefix (would poison the cache)")
+	}
+	if !strings.Contains(dynamicA, "capability snapshot A") {
+		t.Errorf("capability snapshot must be in the dynamic tail")
+	}
+
+	// With a boundary key, the signed per-section markers on the stable sections must ALSO be
+	// stable (same key + same stable content), so the daemon's TagContent(stable) is byte-identical.
+	key := []byte("test-boundary-key-0123456789abcdef")
+	cfgA.BoundaryKey, cfgB.BoundaryKey = key, key
+	kStableA, _ := BuildSystemPromptParts(cfgA)
+	kStableB, _ := BuildSystemPromptParts(cfgB)
+	if kStableA != kStableB {
+		t.Fatalf("with a boundary key, the signed stable prefix must still be byte-identical across a dynamic change")
+	}
+}
+
 func TestBuildSystemPrompt_FirmwareAlwaysPresentAndFirst(t *testing.T) {
 	cfg := PromptConfig{AgentName: "Roboticus"}
 	prompt := BuildSystemPrompt(cfg)
