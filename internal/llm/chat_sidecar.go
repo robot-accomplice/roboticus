@@ -134,6 +134,19 @@ func SidecarChatRoutingSpec() string {
 	return SidecarChatProviderName + "/" + SidecarChatModelName
 }
 
+// IsBundledChatRoute reports whether a "provider/model" route spec targets the
+// bundled llama.cpp chat host, identified by its PROVIDER prefix rather than the
+// model token. The bundled host's model token VARIES: it is the real resolved GGUF
+// filename once a model is pinned via the Models page (syncBundledChatPrimary writes
+// prefix + gguf.File into models.primary), and only the "bundled-local" placeholder
+// before that. So any identity check that keys on the model token (e.g. Contains
+// "bundled-local") silently returns false for a correctly-configured host, which is
+// how the context-window clamp came to be disabled for the real bundled route.
+// Keying on the provider is the single robust predicate for "is this the bundled host."
+func IsBundledChatRoute(routeSpec string) bool {
+	return strings.HasPrefix(routeSpec, SidecarChatProviderName+"/")
+}
+
 // sidecarGenerationProbe is the one-shot prompt the generation validator sends.
 // It is deterministic and trivially answerable, so a model actually serving
 // completions must echo the requested token; a process that is up but not truly

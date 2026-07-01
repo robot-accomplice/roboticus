@@ -325,3 +325,28 @@ func TestEvaluateSidecarGenerationProbe(t *testing.T) {
 		})
 	}
 }
+
+// IsBundledChatRoute must key on the PROVIDER, not the model token: once a model is
+// pinned via the Models page, models.primary carries the real GGUF filename
+// (syncBundledChatPrimary), NOT the "bundled-local" placeholder. An identity check
+// that matched the placeholder token silently failed for a correctly-configured host.
+func TestIsBundledChatRoute(t *testing.T) {
+	cases := []struct {
+		name  string
+		route string
+		want  bool
+	}{
+		{"real pinned GGUF filename under bundled provider", SidecarChatProviderName + "/qwen2.5-7b-instruct-q4_k_m.gguf", true},
+		{"bundled-local placeholder route", SidecarChatRoutingSpec(), true},
+		{"cloud route is not the bundled host", "deepseek/deepseek-chat", false},
+		{"bare provider without a model is not a route", SidecarChatProviderName, false},
+		{"empty spec", "", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := IsBundledChatRoute(tc.route); got != tc.want {
+				t.Errorf("IsBundledChatRoute(%q) = %v, want %v", tc.route, got, tc.want)
+			}
+		})
+	}
+}

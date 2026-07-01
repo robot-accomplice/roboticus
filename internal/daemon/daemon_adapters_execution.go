@@ -71,17 +71,25 @@ func effectiveContextWindow(primary string, bundledCtxSize int) int {
 	return clampContextWindow(
 		llm.ContextWindowForModel(primary),
 		bundledCtxSize,
-		strings.Contains(primary, llm.SidecarChatModelName),
+		llm.IsBundledChatRoute(primary),
 	)
 }
 
 // clampContextWindow is the pure window-selection rule (see effectiveContextWindow).
 func clampContextWindow(staticWindow, bundledCtxSize int, primaryIsBundled bool) int {
+	if primaryIsBundled && bundledCtxSize > 0 {
+		// The bundled sidecar physically caps at its resolved --ctx-size, so a model's
+		// LARGER theoretical (static-table) window must NOT override it: a recognized
+		// bundled model (e.g. Qwen2.5-7B's 32k window) served at a smaller RAM-derived
+		// --ctx-size would otherwise let the budgeter size past what the sidecar accepts
+		// and 400 on overflow. Take the min, so the budget never exceeds the real window.
+		if staticWindow > 0 && staticWindow < bundledCtxSize {
+			return staticWindow
+		}
+		return bundledCtxSize
+	}
 	if staticWindow > 0 {
 		return staticWindow
-	}
-	if primaryIsBundled && bundledCtxSize > 0 {
-		return bundledCtxSize
 	}
 	return 0
 }
