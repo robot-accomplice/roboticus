@@ -171,7 +171,18 @@ func latestExecutedModel(ctx context.Context, store *db.Store) (provider, model 
 // lets the one centralized per-channel formatter render it correctly everywhere —
 // the rails rendered as literal dashes on Telegram.
 func writeStatusSection(b *strings.Builder, name, value string) {
-	fmt.Fprintf(b, "**%s**  %s\n", name, value)
+	// The operator's ask (reported 3x): a heading on its own line, then the section's
+	// facts as a bulleted list below it, not heading+value crammed on one line. Every
+	// section's value is already " · "-joined, so splitting on that separator is the
+	// systemic fix.
+	fmt.Fprintf(b, "\n**%s**\n", name)
+	for _, fact := range strings.Split(value, " · ") {
+		fact = strings.TrimSpace(fact)
+		if fact == "" {
+			continue
+		}
+		fmt.Fprintf(b, "- %s\n", fact)
+	}
 }
 
 // formatUptime renders a duration in the compact "2h14m" / "3d4h" shape used in

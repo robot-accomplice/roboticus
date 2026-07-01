@@ -77,6 +77,18 @@ func TestCmdStatus_TellsTheTruth(t *testing.T) {
 			t.Errorf("status missing %q\n--- full status ---\n%s", want, got)
 		}
 	}
+
+	// Format lock (operator's 3x-reported ask): each section is a heading on its own
+	// line followed by bulleted facts, never heading+value crammed on one line.
+	if !strings.Contains(got, "\n**Model**\n- ") {
+		t.Errorf("Model must be a heading line followed by bullets; got:\n%s", got)
+	}
+	if !strings.Contains(got, "- bundled-chat/bundled-local (executing)") {
+		t.Errorf("the executing route must render as a bullet; got:\n%s", got)
+	}
+	if strings.Contains(got, "**Model**  ") {
+		t.Errorf("regression: heading+value still on one line; got:\n%s", got)
+	}
 }
 
 func mustExec(t *testing.T, store *db.Store, query string) {
