@@ -174,6 +174,30 @@ func TestChatLlamaServerArgs_ReasoningBudget(t *testing.T) {
 	}
 }
 
+// deriveRepeatPenalty: AUTO applies the mild anti-repetition default; an explicit knob wins.
+func TestDeriveRepeatPenalty(t *testing.T) {
+	if got := deriveRepeatPenalty(0); got != defaultRepeatPenalty {
+		t.Fatalf("AUTO repeat penalty = %v, want %v", got, defaultRepeatPenalty)
+	}
+	if got := deriveRepeatPenalty(1.3); got != 1.3 {
+		t.Fatalf("explicit knob = %v, want 1.3", got)
+	}
+}
+
+// A resolved repeat penalty reaches the invocation as --repeat-penalty; a zero (unresolved)
+// tuning omits it so a raw tuning never disables sampling defaults implicitly.
+func TestChatLlamaServerArgs_RepeatPenalty(t *testing.T) {
+	base := chatSidecarTuning{Threads: 4, CtxSize: chatCtxSize, BatchSize: chatBatchSize, UbatchSize: chatUbatchSize}
+	withPenalty := base
+	withPenalty.RepeatPenalty = 1.1
+	if joined := strings.Join(chatLlamaServerArgs("/m.gguf", 12000, withPenalty), " "); !strings.Contains(joined, "--repeat-penalty 1.1") {
+		t.Errorf("resolved repeat penalty must emit `--repeat-penalty 1.1`; got %q", joined)
+	}
+	if joined := strings.Join(chatLlamaServerArgs("/m.gguf", 12000, base), " "); strings.Contains(joined, "--repeat-penalty") {
+		t.Errorf("zero (unresolved) repeat penalty must omit --repeat-penalty; got %q", joined)
+	}
+}
+
 // TestChatLlamaServerArgs_FlashAttn pins that a resolved-on flash-attn (Metal or an
 // operator override) actually reaches the invocation as --flash-attn.
 // llama-server REQUIRES a value for --flash-attn (--flash-attn <on|off|auto>); a bare

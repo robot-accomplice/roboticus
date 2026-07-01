@@ -78,6 +78,14 @@ type LocalChatHostConfig struct {
 	// final answer instead of a hard cut. No effect on non-thinking models (they emit no
 	// reasoning to bound). Tuned per-model from soak evidence.
 	ReasoningBudget int `json:"reasoning_budget,omitempty" toml:"reasoning_budget" mapstructure:"reasoning_budget"`
+	// RepeatPenalty overrides the llama.cpp --repeat-penalty (token repetition penalty).
+	// 0 or unset = AUTO: a mild anti-repetition default (defaultRepeatPenalty) so a weak
+	// local model cannot degenerate into repeating the same phrases — the token-level half
+	// of the group "quiet confidence storm" loop-cure (the other half is recall-hygiene:
+	// not storing/recalling greetings). 1.0 disables it; >1.0 strengthens it. Applies to
+	// the bundled chat sidecar's default sampling (honored by its completions endpoint when
+	// a request does not override it). Tuned per-model from soak evidence.
+	RepeatPenalty float64 `json:"repeat_penalty,omitempty" toml:"repeat_penalty" mapstructure:"repeat_penalty"`
 	// EnableConstrainedCaller opts into the LittleLamb constrained-call BACKSTOP:
 	// when a weak local turn emits no tool call (native + text-fallback both empty),
 	// the framework grammar-forces a single on-surface tool call via this chat

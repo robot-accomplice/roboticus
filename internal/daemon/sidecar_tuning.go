@@ -43,7 +43,22 @@ const (
 	reasoningBudgetDivisor = 8
 	// reasoningBudgetUnlimited is the llama-server sentinel for "no thinking cap".
 	reasoningBudgetUnlimited = -1
+	// defaultRepeatPenalty is the mild AUTO anti-repetition penalty for the bundled chat
+	// sidecar: high enough to break the weak-model phrase-repetition degeneration (the
+	// token-level half of the "quiet confidence storm" loop-cure), low enough not to hurt
+	// coherence on a capable model. 1.0 = disabled; the operator tunes per-model.
+	defaultRepeatPenalty = 1.1
 )
+
+// deriveRepeatPenalty resolves the chat sidecar's --repeat-penalty. An explicit operator
+// knob (>0) always wins (1.0 to disable, >1.0 to strengthen); AUTO (0) applies the mild
+// anti-repetition default so a weak local model cannot degenerate into phrase repetition.
+func deriveRepeatPenalty(knob float64) float64 {
+	if knob > 0 {
+		return knob
+	}
+	return defaultRepeatPenalty
+}
 
 // deriveReasoningBudget resolves the chat sidecar's --reasoning-budget (max thinking
 // tokens). An explicit operator knob (>0) always wins; a NEGATIVE knob means UNLIMITED
@@ -144,6 +159,8 @@ type ChatHostTuning struct {
 	GpuLayersOverride       bool
 	ReasoningBudget         int
 	ReasoningBudgetOverride bool
+	RepeatPenalty           float64
+	RepeatPenaltyOverride   bool
 }
 
 // DescribeChatHostTuning resolves the host-adaptive chat tuning for a given config +
@@ -162,5 +179,7 @@ func DescribeChatHostTuning(cfg *core.Config, a hardware.Assessment) ChatHostTun
 		GpuLayersOverride:       lh.GpuLayers > 0,
 		ReasoningBudget:         deriveReasoningBudget(lh.ReasoningBudget, ctxSize),
 		ReasoningBudgetOverride: lh.ReasoningBudget != 0,
+		RepeatPenalty:           deriveRepeatPenalty(lh.RepeatPenalty),
+		RepeatPenaltyOverride:   lh.RepeatPenalty > 0,
 	}
 }

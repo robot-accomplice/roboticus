@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net/http"
 	"runtime"
-	"strconv"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -384,6 +383,7 @@ type chatSidecarTuning struct {
 	GpuLayers       int
 	FlashAttn       bool
 	ReasoningBudget int
+	RepeatPenalty   float64
 }
 
 // resolveChatTuning maps config (with its 0/nil=AUTO knobs) to the concrete
@@ -411,6 +411,7 @@ func resolveChatTuningFor(cfg *core.Config, a hardware.Assessment) chatSidecarTu
 		GpuLayers:       resolveGpuLayers(lh.GpuLayers, a.GPU, a.GPUBinaryBundled), // AUTO: full offload where it actually happens (Metal; Vulkan only with the GPU binary)
 		FlashAttn:       resolveFlashAttn(lh.FlashAttn, a.GPU),
 		ReasoningBudget: deriveReasoningBudget(lh.ReasoningBudget, ctxSize),
+		RepeatPenalty:   deriveRepeatPenalty(lh.RepeatPenalty),
 	}
 }
 
@@ -420,61 +421,6 @@ func knobOrDefault(knob, def int) int {
 		return knob
 	}
 	return def
-}
-
-func chatLlamaServerArgs(ggufPath string, port int, t chatSidecarTuning) []string {
-	slots := llm.SidecarChatSlots
-	args := []string{
-		"--model", ggufPath,
-		"--ctx-size", strconv.Itoa(t.CtxSize * slots),
-		"--batch-size", strconv.Itoa(t.BatchSize),
-		"--ubatch-size", strconv.Itoa(t.UbatchSize),
-		"--parallel", strconv.Itoa(slots),
-		"--threads", strconv.Itoa(t.Threads),
-		"--host", llm.SidecarHost,
-		"--port", strconv.Itoa(port),
-		// --jinja applies each GGUF's EMBEDDED chat template (Qwen ChatML / Llama / Ministral
-		// [INST] / Gemma <start_of_turn> / ...) via minja, instead of llama.cpp's limited
-		// built-in template detection, which silently mis-handles non-chatml templates and
-		// produces a malformed prompt -> garbage -> a canned giveup. Makes the bundled host
-		// model-portable across template families.
-		"--jinja",
-	}
-	// --reasoning-budget bounds a "thinking" model's reasoning tokens so it cannot spend
-	// the whole ctx window on reasoning_content and finish with an EMPTY answer
-	// (finish_reason=length, content_len=0 — the observed ~62s empty pass). llama-server's
-	// three generation knobs (--reasoning-budget, --n-predict, per-request max_tokens) all
-	// default to unbounded, so with --jinja enabling thinking a hybrid model runs to n_ctx.
-	// The paired --reasoning-budget-message is injected before the end-of-thinking tag when
-	// the cap is hit, forcing a graceful final answer instead of a hard cut. Non-thinking
-	// models emit no reasoning, so the cap is a no-op for them. -1 (unlimited) is emitted
-	// explicitly only when the operator opts out of the cap. A zero (unresolved) budget
-	// omits the flag entirely so a raw tuning never accidentally passes 0 (= disable
-	// thinking); resolveChatTuning always resolves AUTO to a positive cap or -1.
-	if t.ReasoningBudget != 0 {
-		args = append(args, "--reasoning-budget", strconv.Itoa(t.ReasoningBudget))
-		if t.ReasoningBudget > 0 {
-			args = append(args, "--reasoning-budget-message", chatReasoningBudgetMessage)
-		}
-	}
-	// GpuLayers 0 = AUTO: omit --n-gpu-layers so llama.cpp applies its own default
-	// (full offload where Metal/CUDA/ROCm/Vulkan is present). A positive value CAPS it.
-	if t.GpuLayers > 0 {
-		args = append(args, "--n-gpu-layers", strconv.Itoa(t.GpuLayers))
-	}
-	// FlashAttn is mechanic-derived (resolveFlashAttn): on only where the bundled
-	// binary supports it (Metal) or the operator forced it on, fail-safe off otherwise.
-	// llama-server REQUIRES a value: --flash-attn <on|off|auto> (a bare --flash-attn
-	// errors "expected value for argument" and the chat host never starts). Emit the
-	// resolved decision explicitly — "off" is load-bearing because the binary now
-	// DEFAULTS to "auto", which would enable flash-attn on the very backends
-	// resolveFlashAttn deliberately turned it off for.
-	if t.FlashAttn {
-		args = append(args, "--flash-attn", "on")
-	} else {
-		args = append(args, "--flash-attn", "off")
-	}
-	return args
 }
 
 // probeChatHealth is the supervisor health probe: a bounded GET of llama-server's
