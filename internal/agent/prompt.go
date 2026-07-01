@@ -295,7 +295,7 @@ func buildToolUseBlock(cfg PromptConfig) string {
 	sb.WriteString("Tool syntax is not a final answer; final answers must summarize observed tool results or a concrete blocker.\n")
 	sb.WriteString("You may invoke multiple tools in a single response. Always use the selected tool that ")
 	sb.WriteString("best matches the task. If you need capability details, use runtime/tool/skill discovery or introspection before claiming a capability is unavailable.\n")
-	sb.WriteString("Some tools are listed in a Tool catalog rather than offered directly. To use a catalog tool, first call `request_tools` with its exact catalog name(s); it becomes directly callable on your next step. Memory recall (`recall_memory`) is always available without this step.\n\n")
+	sb.WriteString("Some tools are listed in a Tool catalog rather than offered directly. To use a catalog tool, first call `request_tools` with its exact catalog name(s); it becomes directly callable on your next step. If you do not see a tool you need, call `get_tool_list` to search the full tool catalog by keyword before concluding a capability is unavailable, then `request_tools` to load it. Memory recall (`recall_memory`) is always available without this step.\n\n")
 	sb.WriteString("**Important**: You are an autonomous agent with real tool execution capabilities. ")
 	sb.WriteString("When a user asks you to do something that can be accomplished with your tools, ")
 	sb.WriteString("USE THEM. Do not say \"I cannot\" or \"I don't have the ability to\" — if a tool ")
