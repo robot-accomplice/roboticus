@@ -230,11 +230,18 @@ func ChatSidecarGPUBinaryPath(cfg *core.Config) string {
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
-	p := filepath.Join(core.InstanceDir(cfg), embedderDirName, "bin-gpu", name)
+	p := filepath.Join(ChatSidecarGPUBinaryDir(cfg), name)
 	if _, err := os.Stat(p); err != nil {
 		return ""
 	}
 	return p
+}
+
+// ChatSidecarGPUBinaryDir is the directory the GPU (Vulkan) chat-host binary is
+// installed into, returned unconditionally (unlike ChatSidecarGPUBinaryPath, which
+// stats). ProvisionGPUBinary needs the target dir even when the binary is absent.
+func ChatSidecarGPUBinaryDir(cfg *core.Config) string {
+	return filepath.Join(core.InstanceDir(cfg), embedderDirName, "bin-gpu")
 }
 
 // EnsureSidecarBinaryExecutable verifies the bundled sidecar binary exists and is

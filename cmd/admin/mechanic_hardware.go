@@ -3,11 +3,46 @@ package admin
 import (
 	"context"
 	"fmt"
+	"net/http"
+	"time"
 
 	"roboticus/internal/core"
 	"roboticus/internal/daemon"
 	"roboticus/internal/hardware"
+	"roboticus/internal/llm"
 )
+
+// gpuBinaryRepairTimeout bounds the on-demand GPU binary fetch+extract during a
+// mechanic repair (the Vulkan llama-server archive is tens of MB; generous so a
+// slow link finishes, ctx-cancellable so it never hangs the repair).
+const gpuBinaryRepairTimeout = 10 * time.Minute
+
+// repairGPUBinary pairs the GPU check with an actual repair: when the platform has a
+// fetchable GPU (Vulkan) binary that is not yet deployed, it pulls the platform-
+// specific binary on demand, SHA256-verifies it, and installs it into bin-gpu. This
+// is what lets the base install stay light (the GPU binary is not bundled into every
+// package; it is fetched at install/repair time for the target system). Read-only
+// states (no GPU binary for this platform, or already deployed) report without a fetch.
+func repairGPUBinary(ctx context.Context, cfg core.Config) mechanicRepairAction {
+	const name = "gpu_binary"
+	if !llm.GPUBinaryProvisionable() {
+		return mechanicRepairAction{Name: name, Status: "skipped", Detail: "no separate GPU offload binary for this platform (macOS uses Metal; CPU-only elsewhere)"}
+	}
+	if llm.ChatSidecarGPUBinaryPath(&cfg) != "" {
+		return mechanicRepairAction{Name: name, Status: "healthy", Detail: "GPU (Vulkan) binary already deployed at " + llm.ChatSidecarGPUBinaryDir(&cfg)}
+	}
+	fetchCtx, cancel := context.WithTimeout(ctx, gpuBinaryRepairTimeout)
+	defer cancel()
+	provisioned, err := llm.ProvisionGPUBinary(fetchCtx, &cfg, &http.Client{}, nil)
+	switch {
+	case err != nil:
+		return mechanicRepairAction{Name: name, Status: "failed", Detail: "fetch GPU binary: " + err.Error()}
+	case provisioned:
+		return mechanicRepairAction{Name: name, Status: "repaired", Detail: "fetched and deployed the GPU (Vulkan) binary to " + llm.ChatSidecarGPUBinaryDir(&cfg)}
+	default:
+		return mechanicRepairAction{Name: name, Status: "healthy", Detail: "GPU (Vulkan) binary already deployed"}
+	}
+}
 
 // runMechanicHardwareAssessment reports the host hardware assessment (RAM, CPU, GPU)
 // and the hardware-recommended local chat model, the same internal/hardware.Detect
@@ -100,7 +135,7 @@ func mechanicGPUDetail(a hardware.Assessment) string {
 		if a.GPUBinaryBundled {
 			return "Vulkan GPU binary bundled; offload used if a compatible GPU is present (confirmed when the chat host starts)"
 		}
-		return "Vulkan-capable platform but the GPU binary is NOT deployed (embedder/bin-gpu) — the chat host runs CPU-bound at a large speed penalty; re-run the installer to deploy the GPU binary"
+		return "Vulkan-capable platform but the GPU binary is NOT deployed (embedder/bin-gpu) — the chat host runs CPU-bound at a large speed penalty; run `roboticus mechanic repair` to fetch and deploy the GPU binary"
 	default:
 		return "CPU inference (no GPU offload backend on this platform)"
 	}

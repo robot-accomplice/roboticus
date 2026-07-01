@@ -168,6 +168,13 @@ func runMechanicRepairPhase(ctx context.Context, store *db.Store, cfg core.Confi
 		}
 	}
 
+	gpuAction := repairGPUBinary(ctx, cfg)
+	report["gpu_binary"] = gpuAction
+	if !jsonOut {
+		printMechanicSection("GPU runtime")
+		printMechanicAction(gpuAction)
+	}
+
 	if !jsonOut {
 		printMechanicSection("Skills directory alignment")
 	}

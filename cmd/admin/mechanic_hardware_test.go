@@ -1,11 +1,14 @@
 package admin
 
 import (
+	"context"
 	"strings"
 	"testing"
 
+	"roboticus/internal/core"
 	"roboticus/internal/daemon"
 	"roboticus/internal/hardware"
+	"roboticus/internal/llm"
 )
 
 // The mechanic GPU line must be HONEST: Metal is confirmed; Vulkan is conditional on a
@@ -21,8 +24,8 @@ func TestMechanicGPUDetail_Honest(t *testing.T) {
 		t.Errorf("bundled Vulkan must be conditional, not a promise: %q", bundled)
 	}
 	notYet := mechanicGPUDetail(hardware.Assessment{GPU: hardware.GPUBackendVulkan, GPUBinaryBundled: false})
-	if !strings.Contains(notYet, "NOT deployed") || !strings.Contains(notYet, "re-run the installer") {
-		t.Errorf("un-provisioned Vulkan must surface the gap + remedy (CPU-bound, re-run the installer): %q", notYet)
+	if !strings.Contains(notYet, "NOT deployed") || !strings.Contains(notYet, "mechanic repair") {
+		t.Errorf("un-provisioned Vulkan must surface the gap + the repair remedy (CPU-bound, run mechanic repair): %q", notYet)
 	}
 	// And it must be flagged needs_manual_action (not healthy) so the gap surfaces.
 	if s := mechanicGPUStatus(hardware.Assessment{GPU: hardware.GPUBackendVulkan, GPUBinaryBundled: false}); s != "needs_manual_action" {
@@ -33,6 +36,20 @@ func TestMechanicGPUDetail_Honest(t *testing.T) {
 	}
 	if d := mechanicGPUDetail(hardware.Assessment{GPU: hardware.GPUBackendCPU}); !strings.Contains(d, "CPU") {
 		t.Errorf("CPU detail must mention CPU: %q", d)
+	}
+}
+
+// repairGPUBinary must never fetch or error on a platform with no separate GPU
+// binary (macOS = Metal in the CPU binary; CPU-only elsewhere): it reports "skipped"
+// deterministically. On such hosts it also must not hang on a network call — the
+// provisionable guard short-circuits before any fetch.
+func TestRepairGPUBinary_SkipsWhenNoPlatformBinary(t *testing.T) {
+	if llm.GPUBinaryProvisionable() {
+		t.Skip("platform has a fetchable GPU binary; the skip path is not exercised here")
+	}
+	act := repairGPUBinary(context.Background(), core.Config{})
+	if act.Status != "skipped" {
+		t.Errorf("no-GPU-binary platform must report skipped, got %q (%s)", act.Status, act.Detail)
 	}
 }
 
