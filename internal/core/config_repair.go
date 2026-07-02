@@ -20,6 +20,24 @@ const (
 	currentBundledChatProvider = "bundled-llama.cpp/"
 )
 
+// legacyDefaultToolSearchTopK is the pre-lean-base tool_search.top_k default (Rust parity: 15).
+// An install created before the lean 3-tool base persisted an explicit top_k=15, which keeps
+// ~15 full tool schemas in every prompt and defeats the lean base the responsiveness work
+// established. We migrate ONLY this exact old-default value to the current default; a top_k the
+// operator deliberately set to anything else is intentional tuning and is left untouched
+// (advise, don't parent). Someone who genuinely wanted exactly 15 is indistinguishable from
+// never-touched — the inherent limit of a default-drift migration, accepted here (#40).
+const legacyDefaultToolSearchTopK = 15
+
+// healLegacyToolSearchTopK converges the stale old-default top_k (15) onto the current default,
+// leaving every other value (including 0 = "use default", and any operator custom) unchanged.
+func healLegacyToolSearchTopK(current int) int {
+	if current == legacyDefaultToolSearchTopK {
+		return defaultToolSearchConfig().TopK
+	}
+	return current
+}
+
 // migrateLegacyBundledChatModelID rewrites a stale "bundled-chat/…" routing id to the
 // current "bundled-llama.cpp/…" provider, preserving the model name. Returns
 // (id, false) unchanged for any other id.
@@ -149,6 +167,16 @@ func proposedConfigRepairsFor(cfg Config) []ConfigRepair {
 		})
 	}
 
+	// Stale pre-lean-base tool_search.top_k default (15 -> the lean 3-tool base). See
+	// legacyDefaultToolSearchTopK: only the exact old default migrates; custom values are left.
+	if healed := healLegacyToolSearchTopK(cfg.ToolSearch.TopK); healed != cfg.ToolSearch.TopK {
+		repairs = append(repairs, ConfigRepair{
+			Field:    "tool_search.top_k",
+			Current:  fmt.Sprintf("%d", cfg.ToolSearch.TopK),
+			Proposed: fmt.Sprintf("%d", healed),
+		})
+	}
+
 	return repairs
 }
 
@@ -217,6 +245,9 @@ func ApplyConfigRepairs(path string, confirmed bool) (applied []ConfigRepair, ba
 				lines, err = setScalarValue(lines, "security", "api_authority", quoteTOML(r.Proposed))
 			case "models.primary":
 				lines, err = setScalarValue(lines, "models", "primary", quoteTOML(r.Proposed))
+			case "tool_search.top_k":
+				// Integer scalar: write the bare number, not a quoted string.
+				lines, err = setScalarValue(lines, "tool_search", "top_k", r.Proposed)
 			default:
 				return nil, fmt.Errorf("config_repair: no surgical edit for field %q", r.Field)
 			}
