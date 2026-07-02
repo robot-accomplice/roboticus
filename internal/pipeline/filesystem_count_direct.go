@@ -108,17 +108,24 @@ func (p *Pipeline) stageFilesystemCountDirect(ctx context.Context, pc *pipelineC
 	}
 	resolved, err := agenttools.ResolvePath(target, pc.session.Workspace, &agenttools.ToolSandboxSnapshot{AllowedPaths: pc.session.AllowedPaths})
 	if err != nil {
+		// The direct-count fast-path is an optimization. If the target cannot be resolved
+		// (out-of-sandbox or malformed), DECLINE and let the normal tool-using pipeline handle the
+		// turn gracefully (glob_files returns a clean rejection the model can explain) rather than
+		// propagating a raw error that pipeline_run terminates as an HTTP 500. The recorded tool
+		// execution keeps the RCA trail (attempted + why it declined).
 		_ = p.recordDirectToolExecution(ctx, pc, "glob_files", mustJSON(map[string]string{"path": target, "pattern": "**/*.md"}), "Error: "+err.Error(), "error", 0)
-		pc.tr.EndSpan("error")
-		return nil, err
+		pc.tr.EndSpan("declined")
+		return nil, nil
 	}
 	start := time.Now()
 	count, err := countMarkdownFiles(resolved)
 	duration := time.Since(start).Milliseconds()
 	if err != nil {
+		// Same contract: a missing/inaccessible root (WalkDir error) declines to the normal
+		// pipeline instead of 500-ing the turn.
 		_ = p.recordDirectToolExecution(ctx, pc, "glob_files", mustJSON(map[string]string{"path": target, "pattern": "**/*.md"}), "Error: "+err.Error(), "error", duration)
-		pc.tr.EndSpan("error")
-		return nil, err
+		pc.tr.EndSpan("declined")
+		return nil, nil
 	}
 	output := "count=" + strconv.Itoa(count)
 	if err := p.recordDirectToolExecution(ctx, pc, "glob_files", mustJSON(map[string]string{"path": target, "pattern": "**/*.md"}), output, "success", duration); err != nil {
