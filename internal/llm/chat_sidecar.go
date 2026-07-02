@@ -130,8 +130,44 @@ func SidecarChatProvider(port int) *Provider {
 
 // SidecarChatRoutingSpec is the "provider/model" token the daemon appends to the
 // fallback chain so the router treats the chat host as a genuine local route.
+//
+// It uses the "bundled-local" placeholder model token; prefer SidecarChatRoutingSpecForSpec
+// so the route DISPLAYS the real resolved model. Retained for callers that have no resolved
+// GGUF (and for the placeholder's identity in migration/tests). IsBundledChatRoute keys on the
+// provider prefix, so either token routes identically.
 func SidecarChatRoutingSpec() string {
 	return SidecarChatProviderName + "/" + SidecarChatModelName
+}
+
+// SidecarChatModelToken returns the routing/display model token for the bundled chat host: the
+// real resolved GGUF filename when one is configured, falling back to the "bundled-local"
+// placeholder only when no GGUF is resolvable. Kept consistent with syncBundledChatPrimary
+// (which writes gguf.File into models.primary when a model is pinned) so a pinned primary and
+// the last-resort floor route display the SAME real model name — the host no longer reports the
+// "bundled-local" placeholder to the user (#28).
+func SidecarChatModelToken(spec GGUFSpec) string {
+	if f := strings.TrimSpace(spec.File); f != "" {
+		return f
+	}
+	return SidecarChatModelName
+}
+
+// SidecarChatRoutingSpecForSpec builds the "provider/model" routing token using the effective
+// GGUF's real filename (see SidecarChatModelToken). IsBundledChatRoute keys on the provider
+// prefix, so a real-filename token routes identically to the placeholder while displaying honestly.
+func SidecarChatRoutingSpecForSpec(spec GGUFSpec) string {
+	return SidecarChatProviderName + "/" + SidecarChatModelToken(spec)
+}
+
+// BundledChatFloorSpec resolves the GGUF the bundled chat host WOULD serve if activated: the
+// operator-configured spec when present, else the packaged floor (BundledChatGGUF). Unlike
+// EffectiveChatHost it ignores the Enable flag, so the last-resort routing candidate can name
+// the real model even before the host is turned on.
+func BundledChatFloorSpec(cfg *core.Config) GGUFSpec {
+	if cfg == nil {
+		return BundledChatGGUF
+	}
+	return chatGGUFSpec(cfg.Models.LocalChatHost)
 }
 
 // IsBundledChatRoute reports whether a "provider/model" route spec targets the
