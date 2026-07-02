@@ -60,6 +60,9 @@ type Daemon struct {
 	// fields; chatSidecarRestartMu serializes whole restarts so two can't race the port.
 	chatSidecarMu        sync.Mutex
 	chatSidecarRestartMu sync.Mutex
+	// gpuProvisionInFlight guards the async a-la-carte GPU-backend provisioner so only one
+	// background fetch runs at a time (see maybeProvisionPreferredGPUBackend).
+	gpuProvisionInFlight atomic.Bool
 	chatSidecarStop      context.CancelFunc
 	chatSidecarDone      chan struct{}
 	memMgr               *memory.Manager

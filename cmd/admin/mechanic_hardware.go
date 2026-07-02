@@ -3,7 +3,6 @@ package admin
 import (
 	"context"
 	"fmt"
-	"net/http"
 	"time"
 
 	"roboticus/internal/core"
@@ -28,22 +27,22 @@ func repairGPUBinary(ctx context.Context, cfg core.Config) mechanicRepairAction 
 	if !llm.GPUBinaryProvisionable() {
 		return mechanicRepairAction{Name: name, Status: "skipped", Detail: "no separate GPU offload binary for this platform (macOS uses Metal; CPU-only elsewhere)"}
 	}
-	if llm.ChatSidecarGPUBinaryPath(&cfg) != "" {
-		deployed := "GPU binary already deployed at " + llm.ChatSidecarGPUBinaryDir(&cfg)
-		if backend, ok := llm.ReadGPUBackendMarker(&cfg); ok {
-			deployed = string(backend) + " GPU binary already deployed at " + llm.ChatSidecarGPUBinaryDir(&cfg)
-		}
-		return mechanicRepairAction{Name: name, Status: "healthy", Detail: deployed}
-	}
-	// Ship-light: detect the host's GPU vendor and fetch ONLY the matching backend (vendor-native
-	// CUDA/ROCm/SYCL where the host + release support it, else the cross-vendor Vulkan fallback).
+	// Ship-light / a-la-carte: detect the host's GPU vendor and deploy ONLY the matching backend
+	// (vendor-native CUDA/ROCm/SYCL where the host + release support it, else the cross-vendor
+	// Vulkan fallback). Nothing is bundled, so this is the provisioning path.
 	backend, ok := hardware.PreferredGPUBackend()
 	if !ok {
-		return mechanicRepairAction{Name: name, Status: "skipped", Detail: "no separate GPU offload binary for this platform"}
+		return mechanicRepairAction{Name: name, Status: "skipped", Detail: "no separate GPU offload binary for this platform (macOS uses Metal; CPU-only elsewhere)"}
+	}
+	// Short-circuit ONLY when the host's PREFERRED backend is already deployed. A non-preferred
+	// deployed backend (e.g. an upgraded install still carrying bundled Vulkan on an NVIDIA host)
+	// is (re)provisioned to the vendor-native one below.
+	if deployed, present := llm.DeployedGPUBackend(&cfg); present && deployed == backend {
+		return mechanicRepairAction{Name: name, Status: "healthy", Detail: fmt.Sprintf("%s GPU binary already deployed at %s", deployed, llm.ChatSidecarGPUBinaryDir(&cfg))}
 	}
 	fetchCtx, cancel := context.WithTimeout(ctx, gpuBinaryRepairTimeout)
 	defer cancel()
-	provisioned, err := llm.ProvisionGPUBinaryBackend(fetchCtx, &cfg, backend, &http.Client{}, nil)
+	provisioned, err := llm.ProvisionGPUBinaryBackend(fetchCtx, &cfg, backend, llm.NewGPUProvisionClient(gpuBinaryRepairTimeout), nil)
 	switch {
 	case err != nil:
 		return mechanicRepairAction{Name: name, Status: "failed", Detail: fmt.Sprintf("fetch %s GPU binary: %v", backend, err)}

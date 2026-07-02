@@ -12,10 +12,22 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"roboticus/internal/core"
 	"roboticus/internal/update"
 )
+
+// NewGPUProvisionClient is the HTTP client for fetching GPU binaries: a bounded timeout and
+// Proxy DISABLED. The SHA256 pin already makes a tampered body fail-closed before extraction, so
+// disabling the proxy is defense-in-depth — a hostile HTTP(S)_PROXY can neither intercept nor
+// downgrade the fetch. Shared by the daemon's async boot provisioner and `mechanic repair` so both
+// fetch identically.
+func NewGPUProvisionClient(timeout time.Duration) *http.Client {
+	tr := http.DefaultTransport.(*http.Transport).Clone()
+	tr.Proxy = nil
+	return &http.Client{Timeout: timeout, Transport: tr}
+}
 
 // LlamaCppReleaseTag pins the llama.cpp release the GPU (Vulkan) chat-host binary
 // is fetched from at install/repair time. It MUST stay in sync with LLAMA_TAG in
@@ -173,7 +185,15 @@ func ProvisionGPUBinaryBackend(ctx context.Context, cfg *core.Config, backend GP
 	if !ok {
 		return false, nil
 	}
-	return provisionGPUBinaryInto(ctx, ChatSidecarGPUBinaryDir(cfg), backend, assets, client, onStatus)
+	binDir := ChatSidecarGPUBinaryDir(cfg)
+	// Backend SWITCH: if a DIFFERENT backend is currently deployed (e.g. an upgraded install still
+	// carries the old bundled Vulkan but this host prefers CUDA), clear bin-gpu so the preferred
+	// backend replaces it — otherwise provisionGPUBinaryInto would no-op on the present binary.
+	// Same backend or none deployed falls through to the normal deploy / already-present no-op.
+	if deployed, present := DeployedGPUBackend(cfg); present && deployed != backend {
+		_ = os.RemoveAll(binDir)
+	}
+	return provisionGPUBinaryInto(ctx, binDir, backend, assets, client, onStatus)
 }
 
 // gpuBackendMarkerName records, inside bin-gpu, which backend was provisioned, so the daemon can
@@ -194,6 +214,21 @@ func ReadGPUBackendMarker(cfg *core.Config) (GPUBackendID, bool) {
 		return "", false
 	}
 	return b, true
+}
+
+// DeployedGPUBackend reports the GPU backend currently in bin-gpu: the recorded marker, or Vulkan
+// for a legacy pre-marker binary (the only backend that was ever BUNDLED, before v1.3.9 made GPU
+// binaries a-la-carte), or ok=false when no GPU binary is deployed. The provisioner and the
+// mechanic key on this so an upgraded install still carrying bundled Vulkan is correctly seen as
+// "Vulkan deployed" and replaced only when the host actually prefers a vendor-native backend.
+func DeployedGPUBackend(cfg *core.Config) (GPUBackendID, bool) {
+	if b, ok := ReadGPUBackendMarker(cfg); ok {
+		return b, true
+	}
+	if ChatSidecarGPUBinaryPath(cfg) != "" {
+		return GPUBackendIDVulkan, true
+	}
+	return "", false
 }
 
 // provisionGPUBinaryInto is the platform-independent core: fetch+verify+extract the backend's
