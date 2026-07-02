@@ -42,7 +42,7 @@ func (p *Pipeline) runVerifierPass(ctx context.Context, cfg Config, session *Ses
 			Reason: "grounding judge forgave the answer as honest grounded content; forgiveness is terminal over the verifier retry",
 		}
 	}
-	if !verifyResult.Passed && session.LastAssistantPhase() == "reflect" {
+	if !verifyResult.Passed && reflectPhaseSuppressesVerifierRetry(session.LastAssistantPhase(), verifyResult) {
 		verifyRetryDisposition = RetryDisposition{
 			Allow:  false,
 			Reason: "turn already completed reflective finalization after successful execution; generic verifier retry would violate the R-TEOR-R boundary",

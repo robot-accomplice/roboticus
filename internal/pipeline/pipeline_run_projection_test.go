@@ -213,7 +213,14 @@ func TestPipeline_Run_VerifierRetryRechecksUnexpectedArtifactWrites(t *testing.T
 	}
 }
 
-func TestPipeline_Run_SuppressesGenericVerifierRetryAfterReflectiveFinalization(t *testing.T) {
+// A reflected answer that FAILS a hard serious-cluster verifier finding (here source_artifact_unread:
+// referenced tmp/config.yml but never read it authoritatively; subgoal_coverage in the DeepSeek soak)
+// must STILL trigger the verifier retry — reflective finalization does not make a wrong/incomplete
+// answer right. RCA (2026-07-02, DeepSeek answer-fidelity soak, multifact_summary_survives): the
+// reflect-phase / R-TEOR-R gate suppressed even this serious finding (which it mislabeled "generic"),
+// shipping an answer that ignored half the request. That contradicts the progress gate, which
+// already exempts subgoal_coverage from suppression; the reflect gate now shares that carve-out.
+func TestPipeline_Run_ReflectiveFinalizationDoesNotSuppressSeriousVerifierFinding(t *testing.T) {
 	store := testutil.TempStore(t)
 	exec := &reflectFinalizationExecutor{}
 
@@ -238,11 +245,10 @@ func TestPipeline_Run_SuppressesGenericVerifierRetryAfterReflectiveFinalization(
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
-	if exec.calls != 1 {
-		t.Fatalf("expected reflective finalization to suppress generic verifier retry, got %d calls", exec.calls)
-	}
-	if outcome.Content != "The active model settings are configured in tmp/config.yml." {
-		t.Fatalf("unexpected outcome content: %q", outcome.Content)
+	// The hard subgoal_coverage finding triggers a verifier retry (a second inference) despite
+	// reflective finalization, instead of silently shipping the incomplete answer.
+	if exec.calls != 2 {
+		t.Fatalf("expected a hard serious-cluster finding to trigger a verifier retry despite reflective finalization, got %d calls", exec.calls)
 	}
 
 	var turnID string
@@ -251,16 +257,16 @@ func TestPipeline_Run_SuppressesGenericVerifierRetryAfterReflectiveFinalization(
 	).Scan(&turnID); err != nil {
 		t.Fatalf("query turn id: %v", err)
 	}
-
-	var details sql.NullString
+	// The serious finding must NOT be recorded as reflect-phase-suppressed.
+	var suppressed int
 	if err := store.QueryRowContext(context.Background(),
-		`SELECT details_json FROM turn_diagnostic_events WHERE turn_id = ? AND event_type = ?`,
-		turnID, "verifier_retry_suppressed",
-	).Scan(&details); err != nil {
-		t.Fatalf("query verifier suppression details: %v", err)
+		`SELECT COUNT(*) FROM turn_diagnostic_events WHERE turn_id = ? AND event_type = 'verifier_retry_suppressed'`,
+		turnID,
+	).Scan(&suppressed); err != nil {
+		t.Fatalf("query suppression events: %v", err)
 	}
-	if !strings.Contains(details.String, "R-TEOR-R boundary") {
-		t.Fatalf("verifier suppression details = %q, want R-TEOR-R boundary reason", details.String)
+	if suppressed != 0 {
+		t.Fatalf("a hard serious-cluster finding must not be suppressed after reflection; got %d suppression events", suppressed)
 	}
 }
 

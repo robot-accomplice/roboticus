@@ -184,3 +184,28 @@ func verifierRetryRemainsBlockingAfterProgress(code string) bool {
 		return false
 	}
 }
+
+// verifierResultRemainsBlockingAfterProgress reports whether any of the verifier's issues is in the
+// serious-claim cluster (subgoal_coverage, unsupported/fabricated claims, artifact mismatches, ...).
+// Such a finding means the answer is WRONG, so it must still force a retry even after the turn made
+// tool-backed progress OR reached reflective finalization. The suppression those gates provide is
+// for GENERIC (soft/narrative) findings only.
+func verifierResultRemainsBlockingAfterProgress(result VerificationResult) bool {
+	for _, issue := range result.Issues {
+		if verifierRetryRemainsBlockingAfterProgress(issue.Code) {
+			return true
+		}
+	}
+	return false
+}
+
+// reflectPhaseSuppressesVerifierRetry reports whether a completed reflective finalization (the
+// R-TEOR-R loop's terminal step) should suppress the verifier retry. It suppresses GENERIC
+// (soft/narrative) findings — re-running a reflected answer over those risks discarding a correct
+// answer — but NEVER a serious-cluster finding: a reflected answer that covers 0/2 of the request
+// (subgoal_coverage, hard) is wrong, and reflection completing does not make it right.
+// RCA (2026-07-02, DeepSeek answer-fidelity soak): a forced-tool-call react loop reached "reflect"
+// and this gate silenced a hard subgoal_coverage finding, shipping a hallucinated repeat-back.
+func reflectPhaseSuppressesVerifierRetry(lastAssistantPhase string, result VerificationResult) bool {
+	return lastAssistantPhase == "reflect" && !verifierResultRemainsBlockingAfterProgress(result)
+}
