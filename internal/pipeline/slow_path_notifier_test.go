@@ -203,10 +203,7 @@ func TestRunStageWatchdog_FiresInformOnThresholdCrossing(t *testing.T) {
 	go p.runStageWatchdog(context.Background(), pc, done)
 
 	deadline := time.After(2 * time.Second)
-	for {
-		if len(notifier.calls()) >= 1 {
-			break
-		}
+	for len(notifier.calls()) < 1 {
 		select {
 		case <-deadline:
 			close(done)

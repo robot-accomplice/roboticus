@@ -66,7 +66,7 @@ var modelsCatalogSearchCmd = &cobra.Command{
 		}
 		_ = printBenchmarkField(os.Stdout, "Catalog", fmt.Sprintf("%d results for %q (use `models catalog files <repo>` to list quants)", len(results), query))
 		for _, m := range results {
-			fmt.Fprintf(os.Stdout, "  %-52s  downloads=%-8d likes=%d\n", m.Repo, m.Downloads, m.Likes)
+			_, _ = fmt.Fprintf(os.Stdout, "  %-52s  downloads=%-8d likes=%d\n", m.Repo, m.Downloads, m.Likes)
 		}
 		return nil
 	},
@@ -111,7 +111,7 @@ var modelsCatalogFilesCmd = &cobra.Command{
 					fit = "  [too large for this host]"
 				}
 			}
-			fmt.Fprintf(os.Stdout, "  %-40s  %-10s %8s%s\n", f.File, quant, humanGB(f.Size), fit)
+			_, _ = fmt.Fprintf(os.Stdout, "  %-40s  %-10s %8s%s\n", f.File, quant, humanGB(f.Size), fit)
 		}
 		return nil
 	},

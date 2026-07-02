@@ -30,7 +30,7 @@ func warnIfDaemonRunningOnInstance(cmd *cobra.Command, cfg *core.Config) {
 	if err != nil || !found || pid <= 0 || !daemon.ProcessIsAlive(pid) {
 		return // no live daemon on this instance
 	}
-	fmt.Fprintf(cmd.ErrOrStderr(), "  NOTE: a roboticus daemon (PID %d) is running on this instance. Batched benchmark writes keep this from wedging the daemon, but host + writer contention can still skew the measurement; stop the daemon (`roboticus daemon stop`) for the cleanest baseline.\n", pid)
+	_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "  NOTE: a roboticus daemon (PID %d) is running on this instance. Batched benchmark writes keep this from wedging the daemon, but host + writer contention can still skew the measurement; stop the daemon (`roboticus daemon stop`) for the cleanest baseline.\n", pid)
 }
 
 func confirmBenchmarkQuiescedEnvironment(cmd *cobra.Command, assumeQuiesced bool) error {

@@ -130,7 +130,7 @@ func TestBoundToolDefsToBudget(t *testing.T) {
 	// 3. Floor alone exceeds the budget: floor is STILL fully kept (inviolable),
 	// all non-floor evicted. A too-tight budget cannot drop the recovery floor.
 	fatFloor := []llm.ToolDef{toolDef("request_tools", 8000), toolDef("recall_memory", 8000), toolDef("t1", 4000)}
-	kept, evicted = boundToolDefsToBudget(fatFloor, floor, 1000, estimateForTest)
+	kept, _ = boundToolDefsToBudget(fatFloor, floor, 1000, estimateForTest)
 	km = names(kept)
 	if !km["request_tools"] || !km["recall_memory"] {
 		t.Fatalf("floor must survive even when it alone exceeds budget; kept=%v", km)

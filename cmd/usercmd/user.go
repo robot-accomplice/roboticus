@@ -100,9 +100,9 @@ func newListCmd() *cobra.Command {
 					return nil
 				}
 				w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-				fmt.Fprintln(w, "ID\tNAME\tROLE")
+				_, _ = fmt.Fprintln(w, "ID\tNAME\tROLE")
 				for _, u := range users {
-					fmt.Fprintf(w, "%s\t%s\t%s\n", u.ID, u.Name, roleLabel(u.Role))
+					_, _ = fmt.Fprintf(w, "%s\t%s\t%s\n", u.ID, u.Name, roleLabel(u.Role))
 				}
 				return w.Flush()
 			})
