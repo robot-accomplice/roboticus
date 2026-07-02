@@ -1,0 +1,316 @@
+{
+  "id": "v1-3-9",
+  "version": "1.3.9",
+  "name": "v1.3.9",
+  "status": "in-progress",
+  "posture": "on-track",
+  "summary": "The complete v1.3.9 patch (operator directive: 'everything in'). HEADLINE: local-agent responsiveness fixed at the root — the bundled llama.cpp chat host now reuses its KV prefix cache across turns (three byte-0 busters: independent HMAC-wrap of the stable prefix, per-session key persistence + eviction, and the per-turn dynamic tail split into a post-catalog message), collapsing cross-turn prompt-eval ~20-30x. Plus: broad GPU offload (vendor-native CUDA/ROCm/SYCL, ship-light on-demand fetch of only the correct module, Vulkan/CPU fallback, real backend in /status); the thinking-model lifecycle first-class; the everyday-assistant recall-loop cure (real /clear + recall-hygiene + dedup + repeat-penalty + addressing gate); answer-fidelity + honest reporting (real bundled model name, no tool-plumbing leak, verifier scope fix); web_search SSRF parity; mail window + poller instrumentation; context-budget + tool-schema backstop; weather cron binding + maintenance completion-gating; get_tool_list/fetch_asset + models catalog CLI. Every fix pinned from recorded state; soak + ABORT gated.",
+  "targetWindow": "Patch-only cadence (v1.3.4+): soak + ABORT gated. Frozen HEAD -> soak -> ABORT premortem -> tag pending.",
+  "lastUpdated": "2026-07-02T12:00:00Z",
+  "updateSource": "v1.3.9 ceremony (2026-07-02): full expanded scope code-complete on c/v1.3.9 (81 pkg / 0 fail, build+vet green). CHANGELOG + release notes written. Release Truth composed. Remaining gates: product-knowledge refresh, CI green, freeze HEAD, soak (just soak-suite, DeepSeek), ABORT premortem on frozen HEAD, then tag.",
+  "scope": {
+    "required": [
+      {
+        "id": "responsiveness-kv-prefix-cache",
+        "title": "Local responsiveness: reuse the llama.cpp KV prefix cache",
+        "kind": "performance",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "responsiveness",
+        "dependsOn": [],
+        "summary": "The bundled chat host re-prefilled the whole framework prompt every turn. Three byte-0 cache busters fixed: HMAC-wrap the STABLE prefix independently (byte-0 digest was signing the volatile local-time tail); persist the per-session boundary key (it regenerated each turn as NewSession is called per turn) + evict it on archive; and split the per-turn dynamic tail (local time, proof obligations, capability snapshot) into a separate post-catalog system message so it never perturbs the cached prefix. Cross-turn prompt-eval collapses ~20-30x on measured hardware (Duncan/Metal + Neufreund/Vulkan).",
+        "evidence": [
+          "b9da29f2 HMAC-wrap stable prefix (the ~30x lever)",
+          "ab2f8466 persist per-session HMAC key",
+          "f16592e4 fire session-archive hooks so eviction runs",
+          "e6f91b88 split the dynamic tail post-catalog (buster #3)",
+          "1f9e5c16 send cache_prompt to the bundled host",
+          "Duncan+Neufreund recorded-state RCA: byte-0 identical + cache_n 9->~2100"
+        ]
+      },
+      {
+        "id": "lean-tool-base",
+        "title": "Lean base tool surface + top_k migration",
+        "kind": "performance",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "responsiveness",
+        "dependsOn": [],
+        "summary": "Every turn ships a minimal base tool set in fixed AlwaysInclude order for prefix-cache stability; the model pulls more via request_tools/get_tool_list. Installs carrying a stale tool_search.top_k=15 (old default) migrate to the lean default on repair (config-repair, #19 pattern).",
+        "evidence": [
+          "29d29960 lean 3-tool base",
+          "22358acf fixed AlwaysInclude order",
+          "659826e7 reframe lean surface + discovery-before-refusal",
+          "2b8b0093 migrate stale tool_search.top_k=15 (#40)"
+        ]
+      },
+      {
+        "id": "thinking-model-lifecycle",
+        "title": "Thinking-model first-class lifecycle (Jon TOP TRACK)",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "local-runtime",
+        "dependsOn": [],
+        "summary": "A reasoning-emitting local model is probed as alive (not a dead host), reasoning is bounded by a config-driven --reasoning-budget, an answerless finish_reason=length is a budget overrun with one bounded retry (not no-progress churn), and completion max_tokens is sized to real answer headroom. #33.",
+        "evidence": [
+          "f9ba3471 thinking-aware generation probe",
+          "1be10a0c --reasoning-budget",
+          "6e101224 finish_reason=length as budget overrun",
+          "48f76c57 bound completion max_tokens",
+          "296a693b retry generation validation until ready"
+        ]
+      },
+      {
+        "id": "broad-gpu-offload",
+        "title": "Broad GPU offload: vendor-native CUDA/ROCm/SYCL + Vulkan fallback",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "gpu-offload",
+        "dependsOn": [],
+        "summary": "Detect the host GPU vendor (Linux sysfs PCI ids / Windows loader DLL) and fetch ONLY the matching vendor-native llama.cpp backend on demand, SHA256-verified fail-closed, falling back to Vulkan then CPU. Ship-light (no GPU binary bundled). /status publishes the real backend. Safe-by-construction: a native binary that cannot load degrades via the existing generation probe. Also: serve-probe waits for generation-readiness + scales window with GGUF size. #13.",
+        "evidence": [
+          "7480b864 backend-keyed asset table (real b9632 SHAs)",
+          "a27cc5dd GPU vendor detection",
+          "16fd60c9 provision preferred backend + publish real label",
+          "d5245c9a release.yml pin sync + drift test",
+          "d0cb2efd/c78db882 scale+backfill GPU serve-probe window",
+          "296a693b retry-until-generation-ready",
+          "0fc20a62 fail-closed SHA verify on fetched binaries",
+          "3791d4e4 mechanic GPU repairer fetches on demand"
+        ]
+      },
+      {
+        "id": "everyday-assistant-loop-cure",
+        "title": "Everyday-assistant recall-loop cure",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "everyday-assistant",
+        "dependsOn": [],
+        "summary": "Break the self-reinforcing greeting/status loop on a small local model: real /clear (archives the session so the next turn is fresh); recall-hygiene (don't store greetings/acks/self-status as durable memory); working-memory recall dedup; config-driven --repeat-penalty; and group participation gated on @handle addressing via getMe. #18.",
+        "evidence": [
+          "a675616e real /clear archives the session",
+          "355ce6ce recall-hygiene",
+          "c540c39a dedup working-memory recall",
+          "e7e7debf --repeat-penalty",
+          "3614e2c5 @handle via getMe",
+          "57af32f1 gate group participation on addressing"
+        ]
+      },
+      {
+        "id": "answer-fidelity-and-honesty",
+        "title": "Answer fidelity + honest reporting",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "correctness-fidelity",
+        "dependsOn": [],
+        "summary": "The bundled host reports the REAL model (not a bundled-local placeholder); /status renders clean sections + clean executing-model name; the model no longer narrates tool-plumbing, names tools it lacks, or confabulates framework rationale; a request_tools plumbing string is never the final answer; the verifier no longer demands grounding evidence for trivial arithmetic. #23/#24/#26/#28.",
+        "evidence": [
+          "7411326c real bundled model name (#28)",
+          "37b6be32 answer-fidelity shaping (#24/#26)",
+          "f649c003 never ship request_tools plumbing as answer",
+          "97bd6269 hydrate protocol: get_tool_list before denying",
+          "ed8dc901 verifier: arithmetic is derivable (#23)",
+          "49c0fb97/bd6428f3 /status headings + clean model name"
+        ]
+      },
+      {
+        "id": "websearch-ssrf-parity",
+        "title": "web_search SSRF egress parity with http_fetch",
+        "kind": "security",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "correctness-fidelity",
+        "dependsOn": [],
+        "summary": "web_search reuses http_fetch's publicIPForHost egress policy inside CheckRedirect: it refuses a redirect escalating onto a private/reserved/metadata address and bounds redirects, while still trusting the operator-configured endpoint (incl. a local search gateway). #41.",
+        "evidence": [
+          "35dde92a guard web_search against SSRF redirect escalation (#41)"
+        ]
+      },
+      {
+        "id": "mail-fidelity",
+        "title": "read_inbox window + mail-poller instrumentation",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "everyday-assistant",
+        "dependsOn": [],
+        "summary": "read_inbox enforces the requested days window client-side; every poll cycle is instrumented (searched/delivered/skipped) and allowlist-dropped senders are surfaced above DEBUG (Rule 14). #34/#35.",
+        "evidence": [
+          "53f2d5a5 enforce read_inbox days window (#34)",
+          "8e36eb61 instrument every poll cycle (#35)"
+        ]
+      },
+      {
+        "id": "context-budget-and-backstop",
+        "title": "Bundled-route context budget + tool-schema backstop",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "responsiveness",
+        "dependsOn": [],
+        "summary": "Size the bundled-route budget to the sidecar's real ctx window (two context-overflow bugs), surface the resolved window in /status, count the tool-schema preamble in the context-pressure signal, and bound the hydrated tool-schema preamble with a tail-first evict backstop.",
+        "evidence": [
+          "1cfddf8f size bundled-route budget to real ctx window",
+          "6471deed surface resolved effective ctx window",
+          "fbbe30b6/8612dae2/59ca3ae9/2e11b20e tool-schema preamble backstop + accounting"
+        ]
+      },
+      {
+        "id": "weather-schedule-maintenance",
+        "title": "Weather cron binding + maintenance completion-gating",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "everyday-assistant",
+        "dependsOn": [],
+        "summary": "Unbound location placeholders bind to the configured home location at cron execution; maintenance intervals are completion-gated (last-run stamped after work); background memory curation defers while a user turn is in flight. #16.",
+        "evidence": [
+          "1673c4cb bind location placeholders at cron (#16)",
+          "e5e662bc completion-gate maintenance intervals",
+          "2cab2db0 defer background curation during a user turn"
+        ]
+      },
+      {
+        "id": "tools-and-cli",
+        "title": "New tools + models catalog CLI",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "local-runtime",
+        "dependsOn": [],
+        "summary": "get_tool_list (active catalog discovery before denying a capability); fetch_asset (download remote binary media); roboticus models catalog + models catalog install (CLI parity with the dashboard Catalog tab).",
+        "evidence": [
+          "5ccf70fd get_tool_list",
+          "f64ef913 fetch_asset",
+          "c010b8f5 models catalog CLI",
+          "60ca8d9d models catalog install"
+        ]
+      },
+      {
+        "id": "context-file-split",
+        "title": "Split context_request.go at the ~500-line cap",
+        "kind": "chore",
+        "status": "complete",
+        "priority": "low",
+        "owner": "maintainer",
+        "workstreamId": "responsiveness",
+        "dependsOn": [],
+        "summary": "The buster-3 injection pushed context_request.go over the ~500-line cap; split by responsibility (preamble vs topic/history/assembly), pure code move.",
+        "evidence": [
+          "931db001 refactor(context): split at the cap"
+        ]
+      }
+    ],
+    "stretch": [],
+    "planned": [],
+    "deferred": [
+      {
+        "id": "broad-gpu-hardware-validation",
+        "title": "Vendor-native GPU speedup: real-silicon validation",
+        "kind": "validation",
+        "status": "deferred",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "gpu-offload",
+        "dependsOn": [],
+        "summary": "DEFERRED to post-release: the CUDA/ROCm/SYCL SPEEDUP is only proven on real NVIDIA/AMD/Intel hardware. WHY: it ships safe-by-construction (fallback to Vulkan/CPU), and the soak fleet is Vulkan (strixfeind) + Metal (Duncan) only. CUDA validates on Jon's Windows RTX 3080 post-release (b9632 has NO Linux CUDA, so CUDA is Windows-only); ROCm/SYCL await AMD/Intel hardware. Not release-blocking.",
+        "evidence": [
+          "Jon: Windows RTX 3080 available post-release for CUDA validation"
+        ]
+      },
+      {
+        "id": "fail-fast-threshold-tune",
+        "title": "same_route_no_progress threshold 2->1",
+        "kind": "tuning",
+        "status": "deferred",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "responsiveness",
+        "dependsOn": [],
+        "summary": "DEFERRED (soak-data-gated by design): the fail-fast MECHANISM ships and is active (default 2, thinking-model-safe, instrumented). WHY: dropping to 1 is decided by the soak recovery-rate data (recordSameRouteStreakRecovered), not plausibility (Rule 17) — the code explicitly refuses to drop on the assumption a weak model never escapes.",
+        "evidence": [
+          "e116e5a9 record same-route streak recovery (unblocks the threshold decision)"
+        ]
+      },
+      {
+        "id": "deep-latency-architecture",
+        "title": "Rolling-window budget + serialized-inference root",
+        "kind": "performance",
+        "status": "deferred",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "responsiveness",
+        "dependsOn": [],
+        "summary": "DEFERRED to a future patch: latency-aware history trim on a slow local route (#29) and the 3-4-serialized-LLM-inferences-per-turn root (#30). WHY: architectural, needs its own soak; the KV-prefix-cache root (this release) is the dominant lever and lands first.",
+        "evidence": [
+          "#29/#30 tracked in the backlog"
+        ]
+      },
+      {
+        "id": "autonomic-mechanic",
+        "title": "Mechanic: conclude -> recommend -> ACT over RCA instrumentation",
+        "kind": "feature",
+        "status": "deferred",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "local-runtime",
+        "dependsOn": [],
+        "summary": "DEFERRED to a future release: the autonomic mechanic loop (#31, Jon directive). WHY: subsystem-scale, own release; it is an enhancement over shipped instrumentation, not a correctness bug.",
+        "evidence": [
+          "#31 tracked in the backlog"
+        ]
+      },
+      {
+        "id": "roadmap-items",
+        "title": "Roadmap: tool-bloat domain, forecast tool, whichllm",
+        "kind": "feature",
+        "status": "deferred",
+        "priority": "low",
+        "owner": "maintainer",
+        "workstreamId": "local-runtime",
+        "dependsOn": [],
+        "summary": "DEFERRED to the roadmap: mechanic tool-bloat detect/warn/correct (#37), curated forecast-weather tool + email-channel readiness (#38), hardware-aware model selection fed the MEASURED usable footprint (#39). WHY: roadmap-scale, each its own effort.",
+        "evidence": [
+          "#37/#38/#39 on roadmap.json"
+        ]
+      }
+    ]
+  },
+  "workstreams": [
+    {
+      "id": "responsiveness",
+      "title": "Responsiveness — KV prefix cache + lean surface + context budget"
+    },
+    {
+      "id": "gpu-offload",
+      "title": "GPU offload — broad vendor-native backends + probe hardening"
+    },
+    {
+      "id": "local-runtime",
+      "title": "Local runtime — thinking models, tools, models CLI, mechanic"
+    },
+    {
+      "id": "everyday-assistant",
+      "title": "Everyday assistant — loop cure, mail, weather, addressing"
+    },
+    {
+      "id": "correctness-fidelity",
+      "title": "Correctness + answer fidelity + security"
+    }
+  ]
+}
