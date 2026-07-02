@@ -140,28 +140,34 @@ func TestGPUBinaryPinsMatchReleaseWorkflow(t *testing.T) {
 		t.Fatalf("release.yml LLAMA_TAG does not match provisioner LlamaCppReleaseTag %q", LlamaCppReleaseTag)
 	}
 
-	// Every Vulkan asset the REAL resolver can return must carry the identical pin in
-	// the workflow (asset name and 64-hex on one line).
+	// Every GPU asset the REAL resolver can return — across ALL backends (vulkan/cuda/rocm/sycl,
+	// including the Windows CUDA cudart runtime archive) — must carry the identical pin in the
+	// workflow (asset name and 64-hex on one line). No silent drift between the release bundle's
+	// pin table and the on-demand fetch.
 	for _, goosarch := range []string{"linux/amd64", "linux/arm64", "windows/amd64"} {
 		parts := strings.SplitN(goosarch, "/", 2)
-		asset, ok := gpuBinaryAssetForPlatform(parts[0], parts[1])
-		if !ok {
-			t.Fatalf("resolver returned no GPU asset for %q", goosarch)
-		}
-		// release.yml keys its pin table on the ${LLAMA_TAG}-templated name, not the
-		// resolved tag, so compare against that form.
-		templated := strings.Replace(asset.name, LlamaCppReleaseTag, "${LLAMA_TAG}", 1)
-		idx := strings.Index(workflow, templated+")")
-		if idx == -1 {
-			t.Fatalf("release.yml has no pin entry for GPU asset %q", templated)
-		}
-		end := strings.IndexByte(workflow[idx:], '\n')
-		if end == -1 {
-			end = len(workflow) - idx
-		}
-		line := workflow[idx : idx+end]
-		if !strings.Contains(line, `"`+asset.sha256+`"`) {
-			t.Fatalf("release.yml pin for %q does not match provisioner SHA256 %q; line=%q", asset.name, asset.sha256, line)
+		for _, backend := range gpuBackendsForPlatform(parts[0], parts[1]) {
+			assets, ok := gpuBinaryAssetsForPlatform(parts[0], parts[1], backend)
+			if !ok {
+				t.Fatalf("resolver returned no assets for %q %s", goosarch, backend)
+			}
+			for _, asset := range assets {
+				// release.yml keys its pin table on the ${LLAMA_TAG}-templated name; the cudart
+				// runtime asset carries no tag, so templating leaves it unchanged.
+				templated := strings.Replace(asset.name, LlamaCppReleaseTag, "${LLAMA_TAG}", 1)
+				idx := strings.Index(workflow, templated+")")
+				if idx == -1 {
+					t.Fatalf("release.yml has no pin entry for GPU asset %q (%s %s)", templated, goosarch, backend)
+				}
+				end := strings.IndexByte(workflow[idx:], '\n')
+				if end == -1 {
+					end = len(workflow) - idx
+				}
+				line := workflow[idx : idx+end]
+				if !strings.Contains(line, `"`+asset.sha256+`"`) {
+					t.Fatalf("release.yml pin for %q does not match provisioner SHA256 %q; line=%q", asset.name, asset.sha256, line)
+				}
+			}
 		}
 	}
 }

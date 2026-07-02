@@ -396,6 +396,13 @@ jobs:
               llama-${LLAMA_TAG}-bin-ubuntu-vulkan-x64.tar.gz)   echo "c87a0508dbd87ef8eb5f3841f0a4d85a5ee3a6e716b4c208d20a08def8f79fb9" ;;
               llama-${LLAMA_TAG}-bin-ubuntu-vulkan-arm64.tar.gz) echo "56be780d59e24ddd28328d9dcd432e02d9620fe731d95f85e188933acd58381d" ;;
               llama-${LLAMA_TAG}-bin-win-vulkan-x64.zip)         echo "90b914ff48167370190477ff3f54fd2c4eb034a305b943913eaa310eda78793d" ;;
+              # Vendor-native GPU backends (provisioned on demand per detected vendor — never bundled).
+              llama-${LLAMA_TAG}-bin-ubuntu-rocm-7.2-x64.tar.gz) echo "e740af074cf3c64c48e4e69c8b9f1c673c3fcf54bebe5d3f3a34706062f25203" ;;
+              llama-${LLAMA_TAG}-bin-ubuntu-sycl-fp16-x64.tar.gz) echo "d171ddf5dd224713f9ba3dc2e6a50fe3281c3353db861e66a1e8bf2f6fb2854a" ;;
+              llama-${LLAMA_TAG}-bin-win-cuda-12.4-x64.zip)      echo "0eb3bb780d99d19dca3d438a8b841abfd932d25f5dfe4d9e30e4e9e3dc4b2c78" ;;
+              cudart-llama-bin-win-cuda-12.4-x64.zip)            echo "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6" ;;
+              llama-${LLAMA_TAG}-bin-win-hip-radeon-x64.zip)     echo "86955004c294db609b5a80b4a56e20355d3dc4d6ed9d2844bffe6c0751005c08" ;;
+              llama-${LLAMA_TAG}-bin-win-sycl-x64.zip)           echo "89fbf62692601df25c7b56215dc0e75728be93e4d08ec4c59badaaebdbfa4e09" ;;
               *) echo "" ;;
             esac
           }
