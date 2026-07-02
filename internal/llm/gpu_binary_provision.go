@@ -35,30 +35,94 @@ type gpuBinaryAsset struct {
 	sha256 string
 }
 
-// resolveGPUBinaryAsset returns the GPU (Vulkan) llama-server archive for the
-// running platform, or ok=false when there is no separate GPU binary to fetch
-// (macOS uses Metal built into the CPU binary; other platforms are CPU-only).
-// Vulkan is the cross-vendor backend (NVIDIA/AMD/Intel), so it is the single
-// platform-specific package fetched today; vendor-specific CUDA/ROCm packages can
-// slot in here keyed by detected GPU vendor WITHOUT changing the fetch/verify/
-// extract mechanism below.
+// GPUBackendID identifies a GPU offload backend for on-demand asset selection. The
+// vendor-native backends (cuda/rocm/sycl) are faster than the cross-vendor Vulkan fallback on
+// their vendor's hardware; Vulkan is the universal cross-vendor backend and the last-resort GPU
+// choice before CPU. The daemon detects the host's GPU vendor, provisions ONLY the matching
+// backend's binary (ship-light), and the existing runtime probe falls back to Vulkan then CPU if
+// the vendor-native binary can't load (missing driver/runtime) — so a native backend is a
+// proven-fallback optimization, never a breakage risk.
+type GPUBackendID string
+
+const (
+	GPUBackendIDCUDA   GPUBackendID = "cuda"
+	GPUBackendIDROCm   GPUBackendID = "rocm"
+	GPUBackendIDSYCL   GPUBackendID = "sycl"
+	GPUBackendIDVulkan GPUBackendID = "vulkan"
+)
+
+// resolveGPUBinaryAsset returns the cross-vendor GPU (Vulkan) llama-server archive for the
+// running platform — the always-available GPU backend — or ok=false when there is no separate
+// GPU binary to fetch (macOS uses Metal built into the CPU binary; other platforms are CPU-only).
 func resolveGPUBinaryAsset() (gpuBinaryAsset, bool) {
 	return gpuBinaryAssetForPlatform(runtime.GOOS, runtime.GOARCH)
 }
 
-// gpuBinaryAssetForPlatform is resolveGPUBinaryAsset keyed by an explicit platform,
-// so the pin table can be exercised for every target from a single test host.
+// gpuBinaryAssetForPlatform is the Vulkan single-asset resolver kept for the always-available
+// cross-vendor path (GPUBinaryProvisionable, the default provision). It delegates to the
+// backend-keyed table so there is one source of pins.
 func gpuBinaryAssetForPlatform(goos, goarch string) (gpuBinaryAsset, bool) {
-	switch goos + "/" + goarch {
-	case "linux/amd64":
-		return gpuBinaryAsset{"llama-" + LlamaCppReleaseTag + "-bin-ubuntu-vulkan-x64.tar.gz", "c87a0508dbd87ef8eb5f3841f0a4d85a5ee3a6e716b4c208d20a08def8f79fb9"}, true
-	case "linux/arm64":
-		return gpuBinaryAsset{"llama-" + LlamaCppReleaseTag + "-bin-ubuntu-vulkan-arm64.tar.gz", "56be780d59e24ddd28328d9dcd432e02d9620fe731d95f85e188933acd58381d"}, true
-	case "windows/amd64":
-		return gpuBinaryAsset{"llama-" + LlamaCppReleaseTag + "-bin-win-vulkan-x64.zip", "90b914ff48167370190477ff3f54fd2c4eb034a305b943913eaa310eda78793d"}, true
-	default:
+	assets, ok := gpuBinaryAssetsForPlatform(goos, goarch, GPUBackendIDVulkan)
+	if !ok || len(assets) == 0 {
 		return gpuBinaryAsset{}, false
 	}
+	return assets[0], true
+}
+
+// gpuBinaryAssetsForPlatform returns the llama-server archive(s) to fetch for a (platform,
+// backend) — SHA256-pinned to LlamaCppReleaseTag. Most backends are a single archive; Windows
+// CUDA also needs the separate CUDA runtime (cudart) archive extracted alongside it, so it
+// returns two. ok=false means that backend has no prebuilt asset for the platform in this
+// release (e.g. no Linux CUDA in b9632, no vendor-native on arm64/macOS) — the caller falls back
+// to Vulkan. Pins are verbatim from the ggml-org/llama.cpp b9632 release digests; they MUST match
+// .github/workflows/release.yml (TestGPUBinaryPinsMatchReleaseWorkflow guards the coupling).
+func gpuBinaryAssetsForPlatform(goos, goarch string, backend GPUBackendID) ([]gpuBinaryAsset, bool) {
+	tag := LlamaCppReleaseTag
+	a := func(name, sha string) gpuBinaryAsset { return gpuBinaryAsset{"llama-" + tag + "-bin-" + name, sha} }
+	switch goos + "/" + goarch {
+	case "linux/amd64":
+		switch backend {
+		case GPUBackendIDVulkan:
+			return []gpuBinaryAsset{a("ubuntu-vulkan-x64.tar.gz", "c87a0508dbd87ef8eb5f3841f0a4d85a5ee3a6e716b4c208d20a08def8f79fb9")}, true
+		case GPUBackendIDROCm:
+			return []gpuBinaryAsset{a("ubuntu-rocm-7.2-x64.tar.gz", "e740af074cf3c64c48e4e69c8b9f1c673c3fcf54bebe5d3f3a34706062f25203")}, true
+		case GPUBackendIDSYCL:
+			return []gpuBinaryAsset{a("ubuntu-sycl-fp16-x64.tar.gz", "d171ddf5dd224713f9ba3dc2e6a50fe3281c3353db861e66a1e8bf2f6fb2854a")}, true
+		}
+	case "linux/arm64":
+		if backend == GPUBackendIDVulkan {
+			return []gpuBinaryAsset{a("ubuntu-vulkan-arm64.tar.gz", "56be780d59e24ddd28328d9dcd432e02d9620fe731d95f85e188933acd58381d")}, true
+		}
+	case "windows/amd64":
+		switch backend {
+		case GPUBackendIDVulkan:
+			return []gpuBinaryAsset{a("win-vulkan-x64.zip", "90b914ff48167370190477ff3f54fd2c4eb034a305b943913eaa310eda78793d")}, true
+		case GPUBackendIDCUDA:
+			// CUDA needs the runtime libs (cudart64/cublas) alongside the server binary.
+			return []gpuBinaryAsset{
+				a("win-cuda-12.4-x64.zip", "0eb3bb780d99d19dca3d438a8b841abfd932d25f5dfe4d9e30e4e9e3dc4b2c78"),
+				{"cudart-llama-bin-win-cuda-12.4-x64.zip", "8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6"},
+			}, true
+		case GPUBackendIDROCm:
+			return []gpuBinaryAsset{a("win-hip-radeon-x64.zip", "86955004c294db609b5a80b4a56e20355d3dc4d6ed9d2844bffe6c0751005c08")}, true
+		case GPUBackendIDSYCL:
+			return []gpuBinaryAsset{a("win-sycl-x64.zip", "89fbf62692601df25c7b56215dc0e75728be93e4d08ec4c59badaaebdbfa4e09")}, true
+		}
+	}
+	return nil, false
+}
+
+// gpuBackendsForPlatform lists the GPU backends that HAVE a prebuilt asset for a platform, in
+// vendor-native-first preference order (Vulkan always last as the cross-vendor fallback). The
+// daemon intersects this with the DETECTED vendor to pick what to actually fetch.
+func gpuBackendsForPlatform(goos, goarch string) []GPUBackendID {
+	var out []GPUBackendID
+	for _, b := range []GPUBackendID{GPUBackendIDCUDA, GPUBackendIDROCm, GPUBackendIDSYCL, GPUBackendIDVulkan} {
+		if _, ok := gpuBinaryAssetsForPlatform(goos, goarch, b); ok {
+			out = append(out, b)
+		}
+	}
+	return out
 }
 
 // GPUBinaryProvisionable reports whether this platform has a fetchable GPU binary,
@@ -90,18 +154,33 @@ func gpuServerBinaryName() string {
 // after llama-server is confirmed present in the staged output. A failed, tampered,
 // or truncated fetch never leaves a half-populated or unverified bin-gpu.
 func ProvisionGPUBinary(ctx context.Context, cfg *core.Config, client *http.Client, onStatus func(string)) (bool, error) {
-	asset, ok := resolveGPUBinaryAsset()
+	return ProvisionGPUBinaryBackend(ctx, cfg, GPUBackendIDVulkan, client, onStatus)
+}
+
+// ProvisionGPUBinaryBackend fetches, verifies, and extracts the given backend's llama-server
+// asset(s) into the instance's bin-gpu dir. Ship-light: only the ONE selected backend is fetched
+// (never the whole matrix). Returns (false, nil) when the backend has no asset for this platform
+// (macOS/CPU, or a vendor-native backend absent from the release) so the caller can fall back.
+func ProvisionGPUBinaryBackend(ctx context.Context, cfg *core.Config, backend GPUBackendID, client *http.Client, onStatus func(string)) (bool, error) {
+	assets, ok := gpuBinaryAssetsForPlatform(runtime.GOOS, runtime.GOARCH, backend)
 	if !ok {
 		return false, nil
 	}
-	return provisionGPUBinaryInto(ctx, ChatSidecarGPUBinaryDir(cfg), asset, client, onStatus)
+	return provisionGPUBinaryInto(ctx, ChatSidecarGPUBinaryDir(cfg), assets, client, onStatus)
 }
 
-// provisionGPUBinaryInto is the platform-independent core of ProvisionGPUBinary:
-// fetch+verify+extract the given asset into binDir. Split out so the download/verify/
-// extract/promote flow is testable with a crafted archive on any OS, without the
-// platform asset-resolution gate (which yields nothing on macOS).
-func provisionGPUBinaryInto(ctx context.Context, binDir string, asset gpuBinaryAsset, client *http.Client, onStatus func(string)) (bool, error) {
+// provisionGPUBinaryInto is the platform-independent core: fetch+verify+extract the backend's
+// asset(s) into binDir. A backend is usually one archive; Windows CUDA is two (the server binary
+// + the cudart runtime libs), extracted into the SAME staged dir so llama-server and its runtime
+// DLLs land together. Split out so the download/verify/extract/promote flow is testable with a
+// crafted archive on any OS, without the platform asset-resolution gate. Every archive is
+// SHA256-verified FAIL-CLOSED before extraction; promotion is an atomic same-filesystem rename
+// only after llama-server is confirmed present, so a failed/tampered fetch never leaves a
+// half-populated bin-gpu.
+func provisionGPUBinaryInto(ctx context.Context, binDir string, assets []gpuBinaryAsset, client *http.Client, onStatus func(string)) (bool, error) {
+	if len(assets) == 0 {
+		return false, nil
+	}
 	server := gpuServerBinaryName()
 	if _, err := os.Stat(filepath.Join(binDir, server)); err == nil {
 		return false, nil // already deployed
@@ -119,30 +198,32 @@ func provisionGPUBinaryInto(ctx context.Context, binDir string, asset gpuBinaryA
 	}
 	defer func() { _ = os.RemoveAll(work) }()
 
-	emitStatus(onStatus, "downloading GPU binary "+asset.name)
-	archivePath := filepath.Join(work, asset.name)
-	if err := downloadAndVerify(ctx, client, llamaCppReleaseBaseURL+"/"+asset.name, asset.sha256, archivePath); err != nil {
-		return false, err
-	}
-
 	stage := filepath.Join(work, "stage")
 	ext := update.Extractor{Kind: "GPU chat-host binary", Mode: gpuBinaryFileMode}
-	if strings.HasSuffix(asset.name, ".zip") {
-		err = ext.Zip(archivePath, stage)
-	} else {
-		err = ext.TarGz(archivePath, stage)
-	}
-	if err != nil {
-		return false, fmt.Errorf("extract GPU binary %s: %w", asset.name, err)
+	for _, asset := range assets {
+		emitStatus(onStatus, "downloading GPU binary "+asset.name)
+		archivePath := filepath.Join(work, asset.name)
+		if err := downloadAndVerify(ctx, client, llamaCppReleaseBaseURL+"/"+asset.name, asset.sha256, archivePath); err != nil {
+			return false, err
+		}
+		if strings.HasSuffix(asset.name, ".zip") {
+			err = ext.Zip(archivePath, stage)
+		} else {
+			err = ext.TarGz(archivePath, stage)
+		}
+		if err != nil {
+			return false, fmt.Errorf("extract GPU binary %s: %w", asset.name, err)
+		}
 	}
 
-	// The macOS/Linux tarballs nest under llama-<tag>/; the Windows zip extracts flat.
+	// The macOS/Linux tarballs nest under llama-<tag>/; the Windows zips extract flat.
+	// (Multi-asset today is Windows CUDA only — both zips flat — so the merged stage is srcDir.)
 	srcDir := stage
 	if nested := filepath.Join(stage, "llama-"+LlamaCppReleaseTag); isDir(nested) {
 		srcDir = nested
 	}
 	if _, err := os.Stat(filepath.Join(srcDir, server)); err != nil {
-		return false, fmt.Errorf("GPU binary archive %s did not contain %s", asset.name, server)
+		return false, fmt.Errorf("GPU binary archive(s) %v did not contain %s", assetNames(assets), server)
 	}
 
 	// Replace any partial bin-gpu, then promote the verified staged dir atomically.
@@ -208,4 +289,12 @@ func gpuBinaryFileMode(name string) fs.FileMode {
 func isDir(path string) bool {
 	fi, err := os.Stat(path)
 	return err == nil && fi.IsDir()
+}
+
+func assetNames(assets []gpuBinaryAsset) []string {
+	names := make([]string, 0, len(assets))
+	for _, a := range assets {
+		names = append(names, a.name)
+	}
+	return names
 }
