@@ -46,6 +46,24 @@ func (p *Pipeline) recordDirectToolExecution(ctx context.Context, pc *pipelineCo
 	return err
 }
 
+// declineDirectStageOnTargetError records the failed fast-path attempt (so the RCA trail shows the
+// direct stage was tried and why it declined), marks the span declined, and returns (nil, nil) so
+// the pipeline FALLS THROUGH to the normal tool-using path instead of aborting the turn with a raw
+// error the caller surfaces as an HTTP 500.
+//
+// Direct stages are proof OPTIMIZATIONS: when one cannot resolve or access its target
+// (out-of-sandbox or missing), that is a benign condition the general pipeline handles gracefully
+// (a tool returns a clean rejection the model can explain), never a server error. RCA: the
+// compression_history_filesystem_count soak 500 came from a direct stage returning ResolvePath's
+// raw "absolute paths must be in allowed_paths list" error for an out-of-sandbox target. Genuine
+// internal errors (nil store, failed evidence write) are NOT routed through here — they stay
+// terminal.
+func (p *Pipeline) declineDirectStageOnTargetError(ctx context.Context, pc *pipelineContext, toolName, input, errMsg string, durationMs int64) (*Outcome, error) {
+	_ = p.recordDirectToolExecution(ctx, pc, toolName, input, "Error: "+errMsg, "error", durationMs)
+	pc.tr.EndSpan("declined")
+	return nil, nil
+}
+
 func mustJSON(v any) string {
 	buf, err := json.Marshal(v)
 	if err != nil {

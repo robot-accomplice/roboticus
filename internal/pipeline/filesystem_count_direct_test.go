@@ -49,3 +49,22 @@ func TestPipeline_FilesystemCountDirect_MissingTargetDegradesNotFiveHundred(t *t
 		t.Fatalf("in-sandbox missing direct count must degrade gracefully, got a turn error (the 500): %v", err)
 	}
 }
+
+// TestPipeline_ArchitectureInspectionDirect_MissingRootDegradesNotFiveHundred proves the same
+// decline-not-500 contract for the sibling architecture-inspection direct stage (the other stage
+// that takes a user-provided absolute root). It shared the raw-error 500 pattern until routed
+// through declineDirectStageOnTargetError; an out-of-sandbox root must fall through to the normal
+// pipeline, not abort the turn.
+func TestPipeline_ArchitectureInspectionDirect_MissingRootDegradesNotFiveHundred(t *testing.T) {
+	root := t.TempDir()
+	store := testutil.TempStore(t)
+	stub := &stubExecutor{response: "I can't access that path on this system, so I could not locate the architecture docs."}
+	pipe := New(PipelineDeps{Store: store, Executor: stub, Workspace: root, AllowedPaths: []string{root}})
+
+	if _, err := pipe.Run(context.Background(), PresetAPI(), Input{
+		Content: "Locate the architecture documentation in /nonexistent-roboticus-soak-xyz/project.",
+		AgentID: "test",
+	}); err != nil {
+		t.Fatalf("out-of-sandbox architecture-inspection root must degrade gracefully, got a turn error (the 500): %v", err)
+	}
+}
