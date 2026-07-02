@@ -4,6 +4,88 @@ All notable changes to Roboticus are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.9] - 2026-07-02
+
+### Added
+
+- **Broad GPU offload (CUDA / ROCm / SYCL).** The bundled chat host detects the
+  host GPU vendor and fetches ONLY the matching vendor-native llama.cpp backend on
+  demand (NVIDIA CUDA, AMD ROCm/HIP, Intel SYCL), falling back to the cross-vendor
+  Vulkan binary, then CPU. The base install stays light (no GPU binary bundled);
+  the correct module is pulled per machine and SHA256-verified fail-closed.
+  `/status` reports the real offload backend (`cuda-gpu` / `rocm-gpu` / `sycl-gpu`
+  / `vulkan-gpu` / `metal` / `cpu`).
+- **`get_tool_list`** — active discovery of the full tool catalog by keyword, so
+  the model finds and loads a tool before ever claiming a capability is unavailable.
+- **`fetch_asset`** — download remote binary media.
+- **`roboticus models catalog` and `models catalog install`** — search the model
+  catalog and its files from the CLI, and download + SHA-verify + pin a catalog
+  GGUF, at parity with the dashboard Catalog tab.
+
+### Changed
+
+- **Local responsiveness: the prompt now reuses the llama.cpp KV prefix cache.**
+  The bundled chat host was re-prefilling the entire framework prompt every turn.
+  The stable system prefix is HMAC-wrapped independently and byte-stable across
+  turns, the per-session boundary key persists (instead of regenerating each turn),
+  and the per-turn dynamic tail (local time, proof obligations, capability snapshot)
+  is a separate post-catalog message so it can never perturb the cached prefix.
+  Cross-turn prompt-eval collapses by roughly 20-30x on the measured hardware.
+- **Lean base tool surface.** Every turn ships a minimal base tool set in a fixed
+  order for prefix-cache stability; the model pulls more on demand via
+  `request_tools` / `get_tool_list`. Installs carrying a stale
+  `tool_search.top_k=15` are migrated to the lean default on repair.
+- **Thinking-model lifecycle is first-class.** A reasoning-emitting local model is
+  probed as alive (not mistaken for a dead host), its reasoning is bounded by a
+  config-driven `--reasoning-budget`, an answerless `finish_reason=length` is
+  handled as a budget overrun (not no-progress churn), and completion `max_tokens`
+  is sized to the real answer headroom.
+- **Group chat speaks only when addressed**, recognizing `@handle` mentions via the
+  platform `getMe` identity rather than display-name substring matching.
+- **`/status` tells the truth, cleanly.** Each section renders as a heading with
+  bulleted facts, the executing model shows a clean name (not the raw GGUF path),
+  and the bundled host reports the REAL model, not a `bundled-local` placeholder.
+
+### Fixed
+
+- **The everyday-assistant recall loop.** `/clear` now actually resets context (it
+  archives the session so the next turn starts fresh); greetings, bare
+  acknowledgements, and bot self-status are no longer stored as durable recallable
+  memory; working-memory recall is deduped; and a config-driven `--repeat-penalty`
+  curbs token-level repetition. Together these break the self-reinforcing
+  greeting/status loop on a small local model.
+- **Verifier over-fired on trivial turns.** A simple arithmetic answer is now
+  recognized as derivable and no longer forced through a grounding-evidence retry.
+- **`read_inbox` honored the wrong window.** The requested days window is enforced
+  client-side.
+- **The mail poller was silently non-functional.** Every poll cycle is instrumented
+  (searched / delivered / skipped) and allowlist-dropped senders are surfaced above
+  DEBUG.
+- **Stale bundled-chat routing pin** is migrated to the current provider on upgrade.
+- **Weather cron bound the wrong location.** Unbound location placeholders bind to
+  the configured home location at cron execution.
+- **Maintenance intervals are completion-gated** (last-run stamped after work, not
+  before), and background memory curation defers while a user turn is in flight.
+- **Bundled-route context budget** is sized to the sidecar's real context window
+  (fixing two context-overflow bugs), with the resolved window surfaced in `/status`.
+- **GPU serve-probe waits for generation-readiness** (retry until the model can
+  actually generate, not a one-shot probe at first `/health`) and scales its window
+  with GGUF size, so a slow-loading large model is no longer stranded on CPU.
+- **Telegram formatting**: `- ` / `* ` list markers render as bullets.
+
+### Security
+
+- **web_search SSRF parity.** web_search refuses a redirect that escalates onto a
+  private, reserved, or cloud-metadata address (reusing `http_fetch`'s egress
+  policy), while still trusting the operator-configured endpoint (including a local
+  search gateway).
+- **Fail-closed SHA256 verify** on every fetched llama.cpp binary (CPU, Vulkan, and
+  the vendor-native GPU backends), the binary-side parallel of the GGUF gate.
+- **Answer-fidelity shaping.** The model no longer narrates internal tool-plumbing
+  (`request_tools` / `get_tool_list` / the catalog), names tools it does not have,
+  or confabulates framework rationale in the user-facing answer; a `request_tools`
+  plumbing string is never shipped as the final answer.
+
 ## [1.3.8] - 2026-06-30
 
 ### Added
