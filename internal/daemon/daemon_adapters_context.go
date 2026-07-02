@@ -183,6 +183,10 @@ func buildContextSystemPrompt(ctx context.Context, store *db.Store, sess *sessio
 	if selectedSet {
 		cfg.ToolNames, cfg.ToolDescs = promptToolSurface(selectedDefs)
 	}
+	// The full hydratable catalog band (session-stable), so the STABLE prompt prefix can key
+	// capability wording ("real shell access") on what the agent CAN use, not this turn's pruned
+	// selection — keeping the prefix byte-stable for the KV cache.
+	cfg.CatalogToolNames = sess.CatalogToolNames()
 	cfg.CapabilitySummary = buildCapabilitySummary(
 		ctx,
 		store,

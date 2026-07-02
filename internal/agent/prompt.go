@@ -32,6 +32,7 @@ type PromptConfig struct {
 	BoundaryKey             []byte               // HMAC-SHA256 key for trust boundary signing (nil = no signing)
 	ToolNames               []string             // registered tool names for introspection block
 	ToolDescs               [][2]string          // selected tool metadata used only for compact capability hints
+	CatalogToolNames        []string             // the on-demand catalog band (tools hydratable via request_tools); used for STABLE capability checks in the byte-stable prompt prefix, not the per-turn selected surface
 	CapabilitySummary       string               // compact runtime-owned capability snapshot for introspection-shaped turns
 	ConfiguredAccessSummary string               // authoritative configured-access facts for integration-access turns (grounds the model; never the user answer)
 	SkillGuidance           string               // matched instruction-skill body for the turn; steers the model (grounds it; never the user answer)
@@ -294,7 +295,12 @@ func buildToolUseBlock(cfg PromptConfig) string {
 	if len(cfg.ToolDescs) == 0 && len(cfg.ToolNames) == 0 {
 		return ""
 	}
-	hasBash := promptHasTool(cfg.ToolNames, "bash")
+	// "real shell access" is a STABLE agent capability, so key it on whether bash is AVAILABLE to
+	// this agent (selected this turn OR hydratable from the catalog band) — NOT on the per-turn
+	// pruned selection. Keying on the selected set alone made this stable-prefix block change
+	// whenever bash entered/left the turn's surface (e.g. when tool_search.top_k is raised),
+	// busting the KV-cache prefix this release is built to preserve (ABORT resource-auditor finding).
+	hasBash := promptHasTool(cfg.ToolNames, "bash") || promptHasTool(cfg.CatalogToolNames, "bash")
 
 	var sb strings.Builder
 	sb.WriteString("---\n## Tool Use\n")
