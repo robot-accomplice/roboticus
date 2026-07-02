@@ -40,6 +40,9 @@ func repairGPUBinary(ctx context.Context, cfg core.Config) mechanicRepairAction 
 	if deployed, present := llm.DeployedGPUBackend(&cfg); present && deployed == backend {
 		return mechanicRepairAction{Name: name, Status: "healthy", Detail: fmt.Sprintf("%s GPU binary already deployed at %s", deployed, llm.ChatSidecarGPUBinaryDir(&cfg))}
 	}
+	// An explicit operator repair re-checks the vendor-native backend even if a prior runtime
+	// failure marked it unusable (e.g. the operator has since installed the GPU driver).
+	llm.ClearGPUBackendUnusable(&cfg)
 	fetchCtx, cancel := context.WithTimeout(ctx, gpuBinaryRepairTimeout)
 	defer cancel()
 	provisioned, err := llm.ProvisionGPUBinaryBackend(fetchCtx, &cfg, backend, llm.NewGPUProvisionClient(gpuBinaryRepairTimeout), nil)

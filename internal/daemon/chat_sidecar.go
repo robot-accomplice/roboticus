@@ -141,9 +141,18 @@ func (d *Daemon) RestartChatSidecar(ctx context.Context) error {
 // the chat-sidecar state), never a silent degrade.
 func (d *Daemon) runChatWithGPUFallback(ctx context.Context, cpuBin string, spec llm.GGUFSpec, tuning chatSidecarTuning) {
 	if gpuBin := llm.ChatSidecarGPUBinaryPath(d.cfg); gpuBin != "" {
+		// The ACTUAL deployed backend (cuda/rocm/sycl/vulkan), so fallback logs name the real
+		// backend that failed instead of a hardcoded "Vulkan" (an RCA-blind mislabel on an AMD/
+		// NVIDIA box), and a vendor-native failure downgrades to Vulkan before CPU.
+		deployedBackend, _ := llm.DeployedGPUBackend(d.cfg)
+		backendLabel := string(deployedBackend)
+		if backendLabel == "" {
+			backendLabel = "gpu"
+		}
 		healed, exErr := llm.EnsureSidecarBinaryExecutable(gpuBin)
 		if exErr != nil {
-			log.Warn().Str("gpu_bin", gpuBin).Err(exErr).Msg("bundled chat host GPU (Vulkan) binary not usable; using the CPU binary")
+			log.Warn().Str("gpu_bin", gpuBin).Str("backend", backendLabel).Err(exErr).Msg("bundled chat host GPU binary not usable; falling back")
+			d.maybeDowngradeGPUToVulkan(deployedBackend)
 		} else {
 			if healed {
 				log.Warn().Str("gpu_bin", gpuBin).Msg("chat GPU llama-server was not executable; restored 0755")
@@ -189,9 +198,9 @@ func (d *Daemon) runChatWithGPUFallback(ctx context.Context, cpuBin string, spec
 				cancelGPU() // releases the context; a no-op here since ctx is already done
 				return
 			case <-startErr:
-				log.Warn().Str("gpu_bin", gpuBin).Msg("bundled chat host GPU (Vulkan) binary failed to start (no libvulkan loader / broken driver); falling back to the CPU binary")
+				log.Warn().Str("gpu_bin", gpuBin).Str("backend", backendLabel).Msg("bundled chat host GPU binary failed to start (missing GPU driver/runtime loader or an incompatible binary); falling back")
 			case <-probeTimer.C:
-				log.Warn().Str("gpu_bin", gpuBin).Dur("window", probeWindow).Msg("bundled chat host GPU (Vulkan) binary did not serve in time; falling back to the CPU binary")
+				log.Warn().Str("gpu_bin", gpuBin).Str("backend", backendLabel).Dur("window", probeWindow).Msg("bundled chat host GPU binary did not become generation-ready in time; falling back")
 			case <-ctx.Done():
 				cancelGPU()
 				<-gpuDone
@@ -199,6 +208,9 @@ func (d *Daemon) runChatWithGPUFallback(ctx context.Context, cpuBin string, spec
 			}
 			cancelGPU()
 			<-gpuDone
+			// A vendor-native backend that failed downgrades to Vulkan before CPU; Vulkan/none is
+			// terminal CPU (no loop).
+			d.maybeDowngradeGPUToVulkan(deployedBackend)
 		}
 	}
 	// CPU binary (and macOS Metal, which is in the CPU binary) -- the always-works fallback.

@@ -34,6 +34,9 @@ func (d *Daemon) maybeProvisionPreferredGPUBackend() {
 	if !ok {
 		return // macOS (Metal in the CPU binary) or no fetchable GPU backend for this platform
 	}
+	if llm.IsGPUBackendUnusable(d.cfg, backend) {
+		return // this vendor-native backend already failed at runtime; stay on the Vulkan downgrade
+	}
 	if deployed, present := llm.DeployedGPUBackend(d.cfg); present && deployed == backend {
 		return // the host's preferred backend is already deployed
 	}
@@ -64,6 +67,44 @@ func (d *Daemon) maybeProvisionPreferredGPUBackend() {
 		if err := d.RestartChatSidecar(d.runtimeCtx); err != nil {
 			log.Warn().Str("backend", string(backend)).Err(err).
 				Msg("bundled chat host: GPU backend fetched but the hot-restart failed; it will be used on the next daemon start")
+		}
+	}()
+}
+
+// maybeDowngradeGPUToVulkan implements the native→Vulkan→CPU fallback: when a VENDOR-NATIVE GPU
+// binary (cuda/rocm/sycl) just failed at runtime, it records that backend unusable (so it is not
+// re-fetched every boot), then async-provisions the cross-vendor Vulkan binary (which replaces the
+// failed native one) and hot-restarts onto it — so a host that CAN run Vulkan recovers to a GPU
+// path instead of being stranded on CPU. A Vulkan or absent backend is terminal CPU (no downgrade),
+// so there is no downgrade loop. Called from the GPU-fail branches of runChatWithGPUFallback.
+func (d *Daemon) maybeDowngradeGPUToVulkan(failed llm.GPUBackendID) {
+	if failed == "" || failed == llm.GPUBackendIDVulkan {
+		return // already the cross-vendor fallback (or none) — CPU is terminal
+	}
+	llm.MarkGPUBackendUnusable(d.cfg, failed)
+	if !d.gpuProvisionInFlight.CompareAndSwap(false, true) {
+		return
+	}
+	d.wg.Add(1)
+	go func() {
+		defer d.wg.Done()
+		defer d.gpuProvisionInFlight.Store(false)
+
+		fetchCtx, cancel := context.WithTimeout(d.runtimeCtx, gpuAutoProvisionTimeout)
+		defer cancel()
+
+		log.Warn().Str("failed_backend", string(failed)).
+			Msg("bundled chat host: vendor-native GPU backend failed at runtime; downgrading to the cross-vendor Vulkan binary")
+		provisioned, err := llm.ProvisionGPUBinaryBackend(fetchCtx, d.cfg, llm.GPUBackendIDVulkan, llm.NewGPUProvisionClient(gpuAutoProvisionTimeout), nil)
+		if err != nil {
+			log.Warn().Err(err).Msg("bundled chat host: Vulkan downgrade fetch failed; staying on the CPU/Metal binary")
+			return
+		}
+		if !provisioned {
+			return
+		}
+		if err := d.RestartChatSidecar(d.runtimeCtx); err != nil {
+			log.Warn().Err(err).Msg("bundled chat host: Vulkan downgrade fetched but the hot-restart failed; it will be used on the next daemon start")
 		}
 	}()
 }

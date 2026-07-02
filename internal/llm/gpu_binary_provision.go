@@ -216,6 +216,34 @@ func ReadGPUBackendMarker(cfg *core.Config) (GPUBackendID, bool) {
 	return b, true
 }
 
+// gpuUnusableMarkerName records a backend that was fetched but FAILED to load/generate at runtime
+// (missing driver/runtime or an incompatible binary), so the async boot provisioner does not
+// re-fetch the same failing vendor-native backend every boot after it has been downgraded to
+// Vulkan. Cleared by `mechanic repair` (an explicit operator re-check).
+const gpuUnusableMarkerName = ".unusable-backend"
+
+// MarkGPUBackendUnusable records that a backend failed at runtime (see gpuUnusableMarkerName).
+func MarkGPUBackendUnusable(cfg *core.Config, backend GPUBackendID) {
+	dir := ChatSidecarGPUBinaryDir(cfg)
+	_ = os.MkdirAll(dir, 0o755)
+	_ = os.WriteFile(filepath.Join(dir, gpuUnusableMarkerName), []byte(string(backend)+"\n"), 0o644)
+}
+
+// IsGPUBackendUnusable reports whether backend was recorded unusable on this host.
+func IsGPUBackendUnusable(cfg *core.Config, backend GPUBackendID) bool {
+	raw, err := os.ReadFile(filepath.Join(ChatSidecarGPUBinaryDir(cfg), gpuUnusableMarkerName))
+	if err != nil {
+		return false
+	}
+	return GPUBackendID(strings.TrimSpace(string(raw))) == backend
+}
+
+// ClearGPUBackendUnusable removes the unusable-backend record so a re-check (mechanic repair) can
+// try the vendor-native backend again — e.g. after the operator installs the missing GPU driver.
+func ClearGPUBackendUnusable(cfg *core.Config) {
+	_ = os.Remove(filepath.Join(ChatSidecarGPUBinaryDir(cfg), gpuUnusableMarkerName))
+}
+
 // DeployedGPUBackend reports the GPU backend currently in bin-gpu: the recorded marker, or Vulkan
 // for a legacy pre-marker binary (the only backend that was ever BUNDLED, before v1.3.9 made GPU
 // binaries a-la-carte), or ok=false when no GPU binary is deployed. The provisioner and the
