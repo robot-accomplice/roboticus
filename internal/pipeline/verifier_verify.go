@@ -14,7 +14,7 @@ import (
 // It is INTENTIONALLY broader than task_synthesis's routing matcher (which recognizes only the
 // one "2 + 2" example and gates memory prep, so must stay narrow) — here the goal is that the
 // verifier stop failing a trivially-correct answer to "5+5", "10 - 4", etc.
-var verifierArithmeticExpr = regexp.MustCompile(`\d+\s*[-+*/x×]\s*\d+`)
+var verifierArithmeticExpr = regexp.MustCompile(`^(?:what\s+is\s+|what's\s+|whats\s+|calculate\s+|compute\s+)?\d+\s*[-+*/x×]\s*\d+\s*[?.!]?$`)
 
 func VerifyResponse(content string, ctx VerificationContext) VerificationResult {
 	result := VerificationResult{Passed: true}
@@ -136,9 +136,11 @@ func verificationLooksSimpleArithmetic(lower string) bool {
 	if looksLikeSimpleArithmeticQuestion(lower) {
 		return true
 	}
-	// Short prompt whose core is a digit-op-digit expression ("what is 5+5", "10 - 4").
-	// The length guard keeps it from firing on long prose that merely mentions an expression.
-	return len(lower) <= 48 && verifierArithmeticExpr.MatchString(lower)
+	// The WHOLE trimmed prompt (after an optional "what is"-style lead-in) must BE a digit-op-digit
+	// expression. Anchoring to ^...$ is what stops a date substring ("2024-01-05") or one clause of
+	// a compound question ("what is 5+5 and also our current balance") from qualifying and letting
+	// the ungrounded clause skip the evidence gates (ABORT integrity finding).
+	return verifierArithmeticExpr.MatchString(strings.TrimSpace(lower))
 }
 
 func verificationLooksLanguageRuntimeFact(lower string) bool {
