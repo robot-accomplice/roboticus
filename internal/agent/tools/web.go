@@ -20,10 +20,17 @@ type WebSearchTool struct {
 	apiKey     string
 }
 
-// NewWebSearchTool creates a web search tool.
+// NewWebSearchTool creates a web search tool. Its client applies http_fetch's SSRF policy
+// (publicIPForHost) at the boundary that matters for web_search: REDIRECTS. The initial endpoint
+// is operator-configured and trusted — including a local search gateway (e.g. SearxNG on
+// localhost), which must keep working — and the model controls only the query param, never the
+// host, so there is no model-driven initial-host SSRF. The real vector is a (malicious or
+// compromised) search provider redirecting onto 169.254.169.254 / a private host; the redirect
+// guard refuses that escalation and bounds redirect chains. This closes the #41 parity gap
+// without parenting the operator's own configured endpoint.
 func NewWebSearchTool(searchURL, apiKey string) *WebSearchTool {
 	return &WebSearchTool{
-		httpClient: &http.Client{Timeout: 15 * time.Second},
+		httpClient: newRedirectGuardedClient(15*time.Second, net.DefaultResolver),
 		searchURL:  strings.TrimSpace(searchURL),
 		apiKey:     apiKey,
 	}
@@ -278,6 +285,31 @@ func (t *HTTPFetchTool) httpClientForFetch(resolver hostResolver) *http.Client {
 	}
 	cloned.Transport = pinnedTransport
 	return &cloned
+}
+
+// newRedirectGuardedClient returns an *http.Client that trusts the initial (operator-configured)
+// request host but refuses a REDIRECT onto a private/reserved/metadata address, and bounds
+// redirect chains to 5. It reuses http_fetch's SSRF policy (publicIPForHost/isBlockedFetchIP —
+// single source) at web_search's real trust boundary: the initial endpoint is trusted (a local
+// search gateway must keep working), while a search provider redirecting us to 169.254.169.254 or
+// a private host is the actual SSRF escalation and is blocked. resolver is package-injectable for
+// deterministic tests.
+func newRedirectGuardedClient(timeout time.Duration, resolver hostResolver) *http.Client {
+	if resolver == nil {
+		resolver = net.DefaultResolver
+	}
+	return &http.Client{
+		Timeout: timeout,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return fmt.Errorf("too many redirects")
+			}
+			if _, err := publicIPForHost(req.Context(), resolver, req.URL.Hostname()); err != nil {
+				return fmt.Errorf("search redirect blocked: %w", err)
+			}
+			return nil
+		},
+	}
 }
 
 func publicIPForHost(ctx context.Context, resolver hostResolver, host string) (net.IP, error) {
