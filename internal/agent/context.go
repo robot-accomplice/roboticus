@@ -173,6 +173,17 @@ type ContextBuilder struct {
 	memoryIndex  string // lightweight memory index for recall_memory
 	toolCatalog  string // thin tool catalog injected so the model can call request_tools
 
+	// dynamicGroundingTail is the per-turn-varying grounding block (selected-tool count,
+	// proof obligations, capability snapshot, Local time / runtime metadata) that
+	// BuildSystemPromptParts splits off from the stable system prefix. It is injected as its
+	// OWN system message positioned AFTER the tool catalog — past the byte-stable static
+	// framework — so a per-turn change (esp. Local time ticking) can never perturb msg[0] and
+	// bust the llama.cpp prefix cache. Concatenating it into the system prompt (the pre-fix
+	// behavior) kept the cache capped at the Local-time offset inside msg[0]; splitting it into
+	// a distinct message is what lets the whole static prefix cache cross-turn (Duncan+Neufreund
+	// recorded-state RCA). HMAC-wrapped independently by the daemon; security is unchanged.
+	dynamicGroundingTail string
+
 	// systemNotes are additional ambient system messages produced by
 	// pipeline stages (e.g. hippocampus summary, checkpoint restore note)
 	// and injected after the memory index. Order matches insertion
@@ -223,6 +234,11 @@ func (cb *ContextBuilder) SetMemoryIndex(index string) {
 // descriptions) injected as a system message so the model can see what it may
 // hydrate via request_tools.
 func (cb *ContextBuilder) SetToolCatalog(catalog string) { cb.toolCatalog = catalog }
+
+// SetDynamicGroundingTail sets the per-turn grounding tail injected as its own system
+// message after the tool catalog (see the field doc). Empty leaves it off — a turn whose
+// prompt has no dynamic tail keeps the same message shape as before.
+func (cb *ContextBuilder) SetDynamicGroundingTail(tail string) { cb.dynamicGroundingTail = tail }
 
 // SetModelContextWindow sets the resolved model's input context window so the
 // budget tracks the model's real capacity instead of the fixed tier. A value of

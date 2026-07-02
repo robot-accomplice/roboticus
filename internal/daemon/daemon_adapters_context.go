@@ -99,8 +99,9 @@ func buildAgentContext(ctx context.Context, sess *session.Session, store *db.Sto
 
 	selectedDefs, searchStats, searchSource, selectedSet := selectContextTools(ctx, sess, tools, embedClient, toolSearchCfg, ctxBuilder)
 
-	cfg, promptProfile, systemPrompt := buildContextSystemPrompt(ctx, store, sess, promptCfg, selectedDefs, selectedSet)
+	cfg, promptProfile, systemPrompt, dynamicTail := buildContextSystemPrompt(ctx, store, sess, promptCfg, selectedDefs, selectedSet)
 	ctxBuilder.SetSystemPrompt(systemPrompt)
+	ctxBuilder.SetDynamicGroundingTail(dynamicTail)
 
 	log.Info().
 		Str("agent_name", cfg.AgentName).
@@ -170,8 +171,10 @@ func selectContextTools(ctx context.Context, sess *session.Session, tools *agent
 // buildContextSystemPrompt resolves the prompt profile for the session, aligns
 // the prompt-layer tool roster with the structured surface, injects
 // pipeline-owned grounding facts, and assembles the HMAC-boundary-tagged system
-// prompt. Returns the resolved config, the profile name, and the final prompt.
-func buildContextSystemPrompt(ctx context.Context, store *db.Store, sess *session.Session, promptCfg agent.PromptConfig, selectedDefs []llm.ToolDef, selectedSet bool) (agent.PromptConfig, string, string) {
+// prompt. Returns the resolved config, the profile name, the STABLE (HMAC-wrapped) system
+// prompt, and the SEPARATE (HMAC-wrapped) per-turn dynamic grounding tail — the caller injects
+// the tail as its own post-catalog message so msg[0] stays byte-stable for prefix caching.
+func buildContextSystemPrompt(ctx context.Context, store *db.Store, sess *session.Session, promptCfg agent.PromptConfig, selectedDefs []llm.ToolDef, selectedSet bool) (cfgOut agent.PromptConfig, promptProfileOut, systemPromptOut, dynamicTailOut string) {
 	cfg, promptProfile := applyPromptProfileForSession(ctx, store, sess, promptCfg)
 	// Keep the prompt-layer roster aligned with the structured tool surface
 	// sent in llm.Request.Tools. Pre-v1.0.6 this block kept the daemon boot's
@@ -230,10 +233,11 @@ func buildContextSystemPrompt(ctx context.Context, store *db.Store, sess *sessio
 			tail = agent.TagContent(tail, cfg.BoundaryKey)
 		}
 	}
-	if strings.TrimSpace(tail) != "" {
-		systemPrompt += "\n\n" + tail
-	}
-	return cfg, promptProfile, systemPrompt
+	// Return the dynamic tail SEPARATELY (not concatenated into systemPrompt). The caller
+	// injects it as its own system message after the tool catalog so msg[0] stays byte-stable
+	// cross-turn and the whole static prefix caches (Duncan+Neufreund RCA: concatenating it
+	// here diverged msg[0] on every Local-time tick and capped the prefix cache mid-message).
+	return cfg, promptProfile, systemPrompt, tail
 }
 
 // injectSessionMemory serves the pipeline-prepared memory context, memory
