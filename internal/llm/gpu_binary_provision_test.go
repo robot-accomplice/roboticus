@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -46,9 +47,11 @@ func makeGPUTarGz(t *testing.T, files map[string]string) ([]byte, string) {
 // the dir root where the sidecar looks for it.
 func TestProvisionGPUBinaryInto_DeploysVerifiedArchive(t *testing.T) {
 	archive, sum := makeGPUTarGz(t, map[string]string{
-		"llama-server": "#!/fake gpu server",
-		"libllama.so":  "lib",
-		"README.txt":   "notes",
+		// Name the server binary per-platform: real llama.cpp Windows archives ship
+		// llama-server.exe, and the provisioner verifies gpuServerBinaryName() is present.
+		gpuServerBinaryName(): "#!/fake gpu server",
+		"libllama.so":         "lib",
+		"README.txt":          "notes",
 	})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write(archive)
@@ -68,10 +71,11 @@ func TestProvisionGPUBinaryInto_DeploysVerifiedArchive(t *testing.T) {
 	if !provisioned {
 		t.Fatal("expected provisioned=true on first deploy")
 	}
-	server := filepath.Join(binDir, "llama-server")
+	server := filepath.Join(binDir, gpuServerBinaryName())
 	if fi, err := os.Stat(server); err != nil {
 		t.Fatalf("llama-server not deployed to bin-gpu root: %v", err)
-	} else if fi.Mode().Perm()&0o100 == 0 {
+	} else if runtime.GOOS != "windows" && fi.Mode().Perm()&0o100 == 0 {
+		// Windows has no Unix executable bit; the 0755 chmod is a no-op there.
 		t.Errorf("llama-server must be executable, got mode %v", fi.Mode())
 	}
 
