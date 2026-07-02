@@ -17,6 +17,43 @@ import (
 // download must not leak a goroutine forever.
 const gpuAutoProvisionTimeout = 10 * time.Minute
 
+// chatModelReadyPollInterval is how often the async GPU provisioner re-checks whether the chat
+// model has finished downloading and the sidecar is serving before it hot-restarts onto the GPU
+// binary. Short enough to add negligible latency once ready, long enough to not busy-wait. A var
+// so tests can lower it without a wall-clock wait.
+var chatModelReadyPollInterval = time.Second
+
+// waitForChatSidecarServing blocks until the current chat sidecar has served at least once (its
+// backend has been published), meaning the chat GGUF is fully downloaded, loaded, and
+// generation-ready — or ctx is done. Returns true once serving is observed, false if ctx ends
+// first.
+//
+// This gates the a-la-carte GPU hot-restart. The chat GGUF is downloaded UNDER the sidecar context
+// (runChatSidecar → ProvisionGGUF(ctx, ...)), so restarting the sidecar mid-download cancels that
+// download AND relaunches the GPU binary onto an incomplete model that never becomes
+// generation-ready — the exact first-boot race (GPU binary lands before the model finishes
+// downloading) that stranded a real AMD host on CPU. Waiting for the model to be present and
+// serving means the restart only ever swaps a warm, model-loaded process; ProvisionGGUF then finds
+// the verified file already on disk and returns immediately, so the restart cannot re-race it.
+func (d *Daemon) waitForChatSidecarServing(ctx context.Context) bool {
+	served := func() bool { return d.llm != nil && d.llm.ChatHostBackend() != "" }
+	if served() {
+		return true // already serving (warm boot / model already present)
+	}
+	ticker := time.NewTicker(chatModelReadyPollInterval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-ticker.C:
+			if served() {
+				return true
+			}
+		}
+	}
+}
+
 // maybeProvisionPreferredGPUBackend kicks off a BACKGROUND, non-boot-blocking fetch of the GPU
 // backend matching this host's detected silicon (vendor-native CUDA/ROCm/SYCL, else the
 // cross-vendor Vulkan) when it is not already deployed, then hot-restarts the chat sidecar onto it.
@@ -62,6 +99,14 @@ func (d *Daemon) maybeProvisionPreferredGPUBackend() {
 		if !provisioned {
 			return // already present (raced another provisioner) — nothing to swap
 		}
+		// Do not hot-restart until the chat model is downloaded and serving: the GGUF downloads
+		// under the sidecar context, so restarting mid-download cancels it and relaunches the GPU
+		// binary onto an incomplete model (a probe-timeout false CPU fallback — the first-boot race).
+		if !d.waitForChatSidecarServing(d.runtimeCtx) {
+			log.Warn().Str("backend", string(backend)).
+				Msg("bundled chat host: GPU backend fetched but the chat model did not become ready (daemon stopping); the GPU binary will be used on the next daemon start")
+			return
+		}
 		log.Info().Str("backend", string(backend)).
 			Msg("bundled chat host: fetched the a-la-carte GPU backend; hot-restarting the chat sidecar onto it")
 		if err := d.RestartChatSidecar(d.runtimeCtx); err != nil {
@@ -101,6 +146,13 @@ func (d *Daemon) maybeDowngradeGPUToVulkan(failed llm.GPUBackendID) {
 			return
 		}
 		if !provisioned {
+			return
+		}
+		// Same model-ready gate as the initial provision: never hot-restart onto a GPU binary while
+		// the model is still downloading under the sidecar context (the CPU fallback publishes its
+		// backend once the model is present and serving).
+		if !d.waitForChatSidecarServing(d.runtimeCtx) {
+			log.Warn().Msg("bundled chat host: Vulkan downgrade fetched but the chat model did not become ready (daemon stopping); it will be used on the next daemon start")
 			return
 		}
 		if err := d.RestartChatSidecar(d.runtimeCtx); err != nil {
