@@ -29,18 +29,28 @@ func repairGPUBinary(ctx context.Context, cfg core.Config) mechanicRepairAction 
 		return mechanicRepairAction{Name: name, Status: "skipped", Detail: "no separate GPU offload binary for this platform (macOS uses Metal; CPU-only elsewhere)"}
 	}
 	if llm.ChatSidecarGPUBinaryPath(&cfg) != "" {
-		return mechanicRepairAction{Name: name, Status: "healthy", Detail: "GPU (Vulkan) binary already deployed at " + llm.ChatSidecarGPUBinaryDir(&cfg)}
+		deployed := "GPU binary already deployed at " + llm.ChatSidecarGPUBinaryDir(&cfg)
+		if backend, ok := llm.ReadGPUBackendMarker(&cfg); ok {
+			deployed = string(backend) + " GPU binary already deployed at " + llm.ChatSidecarGPUBinaryDir(&cfg)
+		}
+		return mechanicRepairAction{Name: name, Status: "healthy", Detail: deployed}
+	}
+	// Ship-light: detect the host's GPU vendor and fetch ONLY the matching backend (vendor-native
+	// CUDA/ROCm/SYCL where the host + release support it, else the cross-vendor Vulkan fallback).
+	backend, ok := hardware.PreferredGPUBackend()
+	if !ok {
+		return mechanicRepairAction{Name: name, Status: "skipped", Detail: "no separate GPU offload binary for this platform"}
 	}
 	fetchCtx, cancel := context.WithTimeout(ctx, gpuBinaryRepairTimeout)
 	defer cancel()
-	provisioned, err := llm.ProvisionGPUBinary(fetchCtx, &cfg, &http.Client{}, nil)
+	provisioned, err := llm.ProvisionGPUBinaryBackend(fetchCtx, &cfg, backend, &http.Client{}, nil)
 	switch {
 	case err != nil:
-		return mechanicRepairAction{Name: name, Status: "failed", Detail: "fetch GPU binary: " + err.Error()}
+		return mechanicRepairAction{Name: name, Status: "failed", Detail: fmt.Sprintf("fetch %s GPU binary: %v", backend, err)}
 	case provisioned:
-		return mechanicRepairAction{Name: name, Status: "repaired", Detail: "fetched and deployed the GPU (Vulkan) binary to " + llm.ChatSidecarGPUBinaryDir(&cfg)}
+		return mechanicRepairAction{Name: name, Status: "repaired", Detail: fmt.Sprintf("fetched and deployed the %s GPU binary to %s", backend, llm.ChatSidecarGPUBinaryDir(&cfg))}
 	default:
-		return mechanicRepairAction{Name: name, Status: "healthy", Detail: "GPU (Vulkan) binary already deployed"}
+		return mechanicRepairAction{Name: name, Status: "healthy", Detail: fmt.Sprintf("%s GPU binary already deployed", backend)}
 	}
 }
 

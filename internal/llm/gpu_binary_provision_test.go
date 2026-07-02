@@ -61,7 +61,7 @@ func TestProvisionGPUBinaryInto_DeploysVerifiedArchive(t *testing.T) {
 	binDir := filepath.Join(t.TempDir(), "embedder", "bin-gpu")
 	asset := gpuBinaryAsset{name: "llama-" + LlamaCppReleaseTag + "-bin-ubuntu-vulkan-x64.tar.gz", sha256: sum}
 
-	provisioned, err := provisionGPUBinaryInto(context.Background(), binDir, []gpuBinaryAsset{asset}, srv.Client(), nil)
+	provisioned, err := provisionGPUBinaryInto(context.Background(), binDir, GPUBackendIDVulkan, []gpuBinaryAsset{asset}, srv.Client(), nil)
 	if err != nil {
 		t.Fatalf("provision: %v", err)
 	}
@@ -75,8 +75,16 @@ func TestProvisionGPUBinaryInto_DeploysVerifiedArchive(t *testing.T) {
 		t.Errorf("llama-server must be executable, got mode %v", fi.Mode())
 	}
 
+	// The backend marker is written alongside the binary so the daemon can publish the real
+	// offload backend (and the mechanic can detect which backend is deployed).
+	if raw, err := os.ReadFile(filepath.Join(binDir, gpuBackendMarkerName)); err != nil {
+		t.Fatalf("backend marker not written: %v", err)
+	} else if got := strings.TrimSpace(string(raw)); got != string(GPUBackendIDVulkan) {
+		t.Errorf("backend marker = %q, want %q", got, GPUBackendIDVulkan)
+	}
+
 	// Idempotent: a second call is a no-op (already deployed).
-	provisioned, err = provisionGPUBinaryInto(context.Background(), binDir, []gpuBinaryAsset{asset}, srv.Client(), nil)
+	provisioned, err = provisionGPUBinaryInto(context.Background(), binDir, GPUBackendIDVulkan, []gpuBinaryAsset{asset}, srv.Client(), nil)
 	if err != nil {
 		t.Fatalf("second provision: %v", err)
 	}
@@ -101,7 +109,7 @@ func TestProvisionGPUBinaryInto_RejectsHashMismatch(t *testing.T) {
 	wrongPin := strings.Repeat("0", 64)
 	asset := gpuBinaryAsset{name: "llama-" + LlamaCppReleaseTag + "-bin-ubuntu-vulkan-x64.tar.gz", sha256: wrongPin}
 
-	provisioned, err := provisionGPUBinaryInto(context.Background(), binDir, []gpuBinaryAsset{asset}, srv.Client(), nil)
+	provisioned, err := provisionGPUBinaryInto(context.Background(), binDir, GPUBackendIDVulkan, []gpuBinaryAsset{asset}, srv.Client(), nil)
 	if err == nil {
 		t.Fatal("expected a SHA256 mismatch error, got nil")
 	}

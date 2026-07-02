@@ -68,3 +68,31 @@ func TestDetectGPUVendorWindows_LoaderDLL(t *testing.T) {
 		}
 	}
 }
+
+// #13 broad-GPU: the backend policy must pick the detected vendor's native backend WHEN the
+// release ships it for the platform, else the cross-vendor Vulkan fallback — and report none on a
+// platform with no fetchable GPU binary. This is the "pull only the correct module" decision.
+func TestPreferredGPUBackend_Policy(t *testing.T) {
+	cases := []struct {
+		goos, goarch string
+		vendor       GPUVendor
+		want         string
+		ok           bool
+	}{
+		{"windows", "amd64", GPUVendorNVIDIA, "cuda", true}, // native available
+		{"windows", "amd64", GPUVendorAMD, "rocm", true},
+		{"windows", "amd64", GPUVendorIntel, "sycl", true},
+		{"linux", "amd64", GPUVendorAMD, "rocm", true},
+		{"linux", "amd64", GPUVendorIntel, "sycl", true},
+		{"linux", "amd64", GPUVendorNVIDIA, "vulkan", true}, // no Linux CUDA -> Vulkan fallback
+		{"linux", "amd64", GPUVendorUnknown, "vulkan", true},
+		{"linux", "arm64", GPUVendorNVIDIA, "vulkan", true}, // only Vulkan on arm64
+		{"darwin", "arm64", GPUVendorUnknown, "", false},    // Metal in CPU binary; nothing to fetch
+	}
+	for _, tc := range cases {
+		got, ok := preferredGPUBackend(tc.goos, tc.goarch, tc.vendor)
+		if ok != tc.ok || string(got) != tc.want {
+			t.Errorf("preferredGPUBackend(%s/%s, %s) = (%q, %v), want (%q, %v)", tc.goos, tc.goarch, tc.vendor, got, ok, tc.want, tc.ok)
+		}
+	}
+}

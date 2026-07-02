@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"roboticus/internal/llm"
 )
 
 // GPUVendor is the GPU silicon vendor detected on the host. It drives vendor-native backend
@@ -86,6 +88,46 @@ func detectGPUVendorLinux(glob string) GPUVendor {
 		return GPUVendorIntel
 	default:
 		return GPUVendorUnknown
+	}
+}
+
+// PreferredGPUBackend picks the GPU backend to provision for THIS host: the detected vendor's
+// native backend when the b9632 release ships it for this platform (faster), else the cross-vendor
+// Vulkan fallback. ok=false means the platform has no fetchable GPU binary at all (macOS uses
+// Metal in the CPU binary; CPU-only elsewhere). This is the "pull only the correct module"
+// decision — the caller provisions exactly the returned backend.
+func PreferredGPUBackend() (llm.GPUBackendID, bool) {
+	return preferredGPUBackend(runtime.GOOS, runtime.GOARCH, DetectGPUVendor())
+}
+
+// preferredGPUBackend is PreferredGPUBackend with platform+vendor injected for testing.
+func preferredGPUBackend(goos, goarch string, vendor GPUVendor) (llm.GPUBackendID, bool) {
+	avail := llm.AvailableGPUBackends(goos, goarch)
+	if len(avail) == 0 {
+		return "", false
+	}
+	if native, ok := vendorNativeBackend(vendor); ok {
+		for _, b := range avail {
+			if b == native {
+				return native, true
+			}
+		}
+	}
+	// Vulkan is always last in avail — the cross-vendor fallback when no native match.
+	return avail[len(avail)-1], true
+}
+
+// vendorNativeBackend maps a detected vendor to its fastest llama.cpp backend.
+func vendorNativeBackend(v GPUVendor) (llm.GPUBackendID, bool) {
+	switch v {
+	case GPUVendorNVIDIA:
+		return llm.GPUBackendIDCUDA, true
+	case GPUVendorAMD:
+		return llm.GPUBackendIDROCm, true
+	case GPUVendorIntel:
+		return llm.GPUBackendIDSYCL, true
+	default:
+		return "", false
 	}
 }
 

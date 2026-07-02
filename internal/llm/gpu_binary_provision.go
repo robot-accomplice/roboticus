@@ -173,7 +173,27 @@ func ProvisionGPUBinaryBackend(ctx context.Context, cfg *core.Config, backend GP
 	if !ok {
 		return false, nil
 	}
-	return provisionGPUBinaryInto(ctx, ChatSidecarGPUBinaryDir(cfg), assets, client, onStatus)
+	return provisionGPUBinaryInto(ctx, ChatSidecarGPUBinaryDir(cfg), backend, assets, client, onStatus)
+}
+
+// gpuBackendMarkerName records, inside bin-gpu, which backend was provisioned, so the daemon can
+// publish the ACTUAL offload backend (cuda/rocm/sycl/vulkan) instead of a hardcoded label (#28-style
+// honesty) and the mechanic can detect a stale/failed backend to re-provision.
+const gpuBackendMarkerName = ".backend"
+
+// ReadGPUBackendMarker returns the backend recorded in the provisioned bin-gpu dir. ok=false when
+// no GPU binary is provisioned or the marker is absent (a pre-marker install; the caller then
+// treats it as the cross-vendor Vulkan default).
+func ReadGPUBackendMarker(cfg *core.Config) (GPUBackendID, bool) {
+	raw, err := os.ReadFile(filepath.Join(ChatSidecarGPUBinaryDir(cfg), gpuBackendMarkerName))
+	if err != nil {
+		return "", false
+	}
+	b := GPUBackendID(strings.TrimSpace(string(raw)))
+	if b == "" {
+		return "", false
+	}
+	return b, true
 }
 
 // provisionGPUBinaryInto is the platform-independent core: fetch+verify+extract the backend's
@@ -184,7 +204,7 @@ func ProvisionGPUBinaryBackend(ctx context.Context, cfg *core.Config, backend GP
 // SHA256-verified FAIL-CLOSED before extraction; promotion is an atomic same-filesystem rename
 // only after llama-server is confirmed present, so a failed/tampered fetch never leaves a
 // half-populated bin-gpu.
-func provisionGPUBinaryInto(ctx context.Context, binDir string, assets []gpuBinaryAsset, client *http.Client, onStatus func(string)) (bool, error) {
+func provisionGPUBinaryInto(ctx context.Context, binDir string, backend GPUBackendID, assets []gpuBinaryAsset, client *http.Client, onStatus func(string)) (bool, error) {
 	if len(assets) == 0 {
 		return false, nil
 	}
@@ -231,6 +251,15 @@ func provisionGPUBinaryInto(ctx context.Context, binDir string, assets []gpuBina
 	}
 	if _, err := os.Stat(filepath.Join(srcDir, server)); err != nil {
 		return false, fmt.Errorf("GPU binary archive(s) %v did not contain %s", assetNames(assets), server)
+	}
+
+	// Record which backend this is INSIDE the staged dir, so it promotes atomically with the
+	// binary (the daemon reads it to publish the real offload backend; the mechanic reads it to
+	// detect a stale/failed backend).
+	if backend != "" {
+		if err := os.WriteFile(filepath.Join(srcDir, gpuBackendMarkerName), []byte(string(backend)+"\n"), 0o644); err != nil {
+			return false, fmt.Errorf("write GPU backend marker: %w", err)
+		}
 	}
 
 	// Replace any partial bin-gpu, then promote the verified staged dir atomically.

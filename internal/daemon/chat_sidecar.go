@@ -178,8 +178,9 @@ func (d *Daemon) runChatWithGPUFallback(ctx context.Context, cpuBin string, spec
 			defer probeTimer.Stop()
 			select {
 			case <-served:
-				log.Info().Str("backend", "vulkan-gpu").Msg("bundled chat host serving on the GPU (Vulkan) binary")
-				d.publishChatBackend("vulkan-gpu")
+				label := chatGPUBackendLabel(d.cfg)
+				log.Info().Str("backend", label).Msg("bundled chat host serving on the GPU binary")
+				d.publishChatBackend(label)
 				<-gpuDone   // GPU served; keep it until ctx is cancelled (restart/shutdown)
 				cancelGPU() // releases the context; a no-op here since ctx is already done
 				return
@@ -198,6 +199,17 @@ func (d *Daemon) runChatWithGPUFallback(ctx context.Context, cpuBin string, spec
 	}
 	// CPU binary (and macOS Metal, which is in the CPU binary) -- the always-works fallback.
 	d.runChatSidecar(ctx, cpuBin, spec, tuning, func() { d.publishChatBackend(chatCPUBackendLabel()) }, nil)
+}
+
+// chatGPUBackendLabel names the actual GPU offload backend serving (cuda/rocm/sycl/vulkan) from
+// the provisioned bin-gpu marker, so /status reports the real backend instead of a hardcoded
+// "vulkan-gpu". A pre-marker install (or unreadable marker) defaults to vulkan-gpu, the historic
+// cross-vendor binary.
+func chatGPUBackendLabel(cfg *core.Config) string {
+	if backend, ok := llm.ReadGPUBackendMarker(cfg); ok {
+		return string(backend) + "-gpu"
+	}
+	return "vulkan-gpu"
 }
 
 // chatCPUBackendLabel is the offload backend of the bundled CPU binary: macOS builds
