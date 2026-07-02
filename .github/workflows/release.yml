@@ -464,38 +464,13 @@ jobs:
             exit 1
           fi
 
-          # GPU (Vulkan) chat-host binary: ONE cross-vendor llama-server (NVIDIA/AMD/Intel) for
-          # Linux/Windows so the chat host can offload a 7-14B model, packaged ALONGSIDE the CPU
-          # binary into runtime/bin-gpu. The CPU binary (runtime/bin) stays the embedder + the
-          # no-Vulkan fallback -- a Vulkan-only binary would regress the embedder on no-GPU /
-          # headless boxes (it links libvulkan and won't start without it). The chat host selects
-          # bin-gpu when a usable Vulkan device is present, else bin. macOS already has Metal in
-          # the CPU asset, so no separate GPU binary there.
-          VULKAN_ASSET=""
-          case "${GOOS}/${GOARCH}" in
-            linux/amd64)   VULKAN_ASSET="llama-${LLAMA_TAG}-bin-ubuntu-vulkan-x64.tar.gz" ;;
-            linux/arm64)   VULKAN_ASSET="llama-${LLAMA_TAG}-bin-ubuntu-vulkan-arm64.tar.gz" ;;
-            windows/amd64) VULKAN_ASSET="llama-${LLAMA_TAG}-bin-win-vulkan-x64.zip" ;;
-          esac
-          if [ -n "${VULKAN_ASSET}" ]; then
-            mkdir -p "${WORK_DIR}/runtime/bin-gpu" "${WORK_DIR}/extract-gpu"
-            curl -fsSL "${LLAMA_BASE_URL}/${VULKAN_ASSET}" -o "${WORK_DIR}/${VULKAN_ASSET}"
-            verify_llama_asset "${WORK_DIR}/${VULKAN_ASSET}" "${VULKAN_ASSET}"
-            if [[ "${VULKAN_ASSET}" == *.zip ]]; then
-              unzip -q "${WORK_DIR}/${VULKAN_ASSET}" -d "${WORK_DIR}/extract-gpu"
-            else
-              tar xzf "${WORK_DIR}/${VULKAN_ASSET}" -C "${WORK_DIR}/extract-gpu"
-            fi
-            if [ -d "${WORK_DIR}/extract-gpu/llama-${LLAMA_TAG}" ]; then
-              cp -R "${WORK_DIR}/extract-gpu/llama-${LLAMA_TAG}/." "${WORK_DIR}/runtime/bin-gpu/"
-            else
-              cp -R "${WORK_DIR}/extract-gpu/." "${WORK_DIR}/runtime/bin-gpu/"
-            fi
-            if [ ! -f "${WORK_DIR}/runtime/bin-gpu/${SERVER}" ]; then
-              echo "FATAL: ${SERVER} missing from ${VULKAN_ASSET}" >&2
-              exit 1
-            fi
-          fi
+          # NO GPU binary is bundled (operator directive, v1.3.9): GPU llama-server binaries are
+          # pulled A LA CARTE at runtime for the host's DETECTED silicon (vendor-native CUDA/ROCm/
+          # SYCL, else cross-vendor Vulkan) by the daemon's async boot provisioner + `mechanic
+          # repair` (internal/llm/gpu_binary_provision.go, SHA256 fail-closed). The package ships
+          # ONLY the CPU binary in runtime/bin, which stays the embedder AND the no-GPU chat
+          # fallback (macOS has Metal in that CPU asset). This keeps the release light and never
+          # ships a Vulkan-only binary that would regress the embedder on a no-GPU / headless box.
 
           ARCHIVE_BASE="roboticus-embedder-${BUILD_VERSION}-${GOOS}-${GOARCH}"
           if [ "${GOOS}" = "windows" ]; then

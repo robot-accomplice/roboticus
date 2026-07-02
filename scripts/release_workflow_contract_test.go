@@ -173,12 +173,15 @@ func TestReleaseWorkflowBundlesEmbedderRuntime(t *testing.T) {
 	}
 }
 
-// TestReleaseWorkflowBundlesVulkanChatHostRuntime pins the broad-GPU foundation: the release
-// must ALSO bundle llama.cpp's cross-vendor Vulkan llama-server (NVIDIA/AMD/Intel) for
-// Linux/Windows into runtime/bin-gpu, alongside the CPU binary, so the chat host can offload a
-// 7-14B model off-Mac. The CPU binary stays the embedder + the no-Vulkan fallback (a Vulkan-only
-// binary would regress the embedder on no-GPU boxes); macOS uses Metal from the CPU asset.
-func TestReleaseWorkflowBundlesVulkanChatHostRuntime(t *testing.T) {
+// TestReleaseWorkflowDoesNotBundleGPUBinary pins the operator directive (v1.3.9): NO
+// platform-specific GPU llama-server binary is bundled. The package ships ONLY the CPU binary
+// (runtime/bin, which is also the embedder and the no-GPU chat fallback); GPU binaries are pulled
+// A LA CARTE at runtime for the host's detected silicon (vendor-native CUDA/ROCm/SYCL else Vulkan)
+// by the daemon's async boot provisioner + `mechanic repair`. The Vulkan asset NAMES still appear
+// in the llama_asset_sha256 pin table (that table is the shared pin source for the on-demand
+// provisioner's drift test), so this guards the packaging STEP: no runtime/bin-gpu is populated
+// and no VULKAN_ASSET is fetched into the bundle.
+func TestReleaseWorkflowDoesNotBundleGPUBinary(t *testing.T) {
 	testDir, err := os.Getwd()
 	if err != nil {
 		t.Fatalf("cwd: %v", err)
@@ -190,15 +193,13 @@ func TestReleaseWorkflowBundlesVulkanChatHostRuntime(t *testing.T) {
 	}
 	workflow := string(raw)
 
-	required := []string{
-		"llama-${LLAMA_TAG}-bin-ubuntu-vulkan-x64.tar.gz",
-		"llama-${LLAMA_TAG}-bin-ubuntu-vulkan-arm64.tar.gz",
-		"llama-${LLAMA_TAG}-bin-win-vulkan-x64.zip",
-		"runtime/bin-gpu", // the GPU chat-host binary dir, packaged alongside the CPU bin
+	forbidden := []string{
+		"runtime/bin-gpu", // no bundled GPU binary dir
+		"VULKAN_ASSET",    // no bundle-time Vulkan fetch
 	}
-	for _, marker := range required {
-		if !strings.Contains(workflow, marker) {
-			t.Fatalf("release workflow missing bundled Vulkan chat-host runtime marker %q", marker)
+	for _, marker := range forbidden {
+		if strings.Contains(workflow, marker) {
+			t.Fatalf("release workflow must NOT bundle a GPU binary, but found %q (GPU binaries are a-la-carte now)", marker)
 		}
 	}
 }
@@ -261,8 +262,7 @@ func TestReleaseWorkflowVerifiesLlamaAssetChecksums(t *testing.T) {
 		"llama_asset_sha256",                      // the tag-pinned hash table
 		"refusing to bundle an unverified binary", // missing-pin fail-closed branch
 		"SHA256 mismatch for",                     // content-mismatch fail-closed branch
-		`verify_llama_asset "${WORK_DIR}/${LLAMA_ASSET}" "${LLAMA_ASSET}"`,   // CPU asset verified
-		`verify_llama_asset "${WORK_DIR}/${VULKAN_ASSET}" "${VULKAN_ASSET}"`, // Vulkan asset verified
+		`verify_llama_asset "${WORK_DIR}/${LLAMA_ASSET}" "${LLAMA_ASSET}"`, // CPU asset verified
 	}
 	for _, marker := range required {
 		if !strings.Contains(workflow, marker) {
