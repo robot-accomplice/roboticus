@@ -8,13 +8,16 @@ This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- **Broad GPU offload (CUDA / ROCm / SYCL).** The bundled chat host detects the
-  host GPU vendor and fetches ONLY the matching vendor-native llama.cpp backend on
-  demand (NVIDIA CUDA, AMD ROCm/HIP, Intel SYCL), falling back to the cross-vendor
-  Vulkan binary, then CPU. The base install stays light (no GPU binary bundled);
-  the correct module is pulled per machine and SHA256-verified fail-closed.
-  `/status` reports the real offload backend (`cuda-gpu` / `rocm-gpu` / `sycl-gpu`
-  / `vulkan-gpu` / `metal` / `cpu`).
+- **Broad GPU offload (CUDA / ROCm / SYCL), pulled a la carte.** No GPU binary is
+  bundled any longer; the package ships only the CPU/Metal binary and stays light.
+  On boot the chat host detects the host GPU vendor and, in the background, fetches
+  ONLY the matching vendor-native llama.cpp backend for that silicon (NVIDIA CUDA,
+  AMD ROCm/HIP, Intel SYCL), else the cross-vendor Vulkan binary, SHA256-verified
+  fail-closed, then hot-restarts onto it (the sidecar serves on CPU/Metal until it
+  lands, so boot is never blocked and an offline box just stays on CPU). A
+  vendor-native binary that fails at runtime downgrades to Vulkan before CPU, and
+  `/status` reports the real offload backend in use (`cuda-gpu` / `rocm-gpu` /
+  `sycl-gpu` / `vulkan-gpu` / `metal` / `cpu`).
 - **`get_tool_list`** — active discovery of the full tool catalog by keyword, so
   the model finds and loads a tool before ever claiming a capability is unavailable.
 - **`fetch_asset`** — download remote binary media.
