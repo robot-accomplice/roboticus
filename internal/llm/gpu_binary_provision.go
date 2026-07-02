@@ -112,6 +112,13 @@ func gpuBinaryAssetsForPlatform(goos, goarch string, backend GPUBackendID) ([]gp
 	return nil, false
 }
 
+// AvailableGPUBackends lists the GPU backends with a fetchable asset for a platform, vendor-native
+// first and Vulkan last. Exported so the daemon can intersect the detected vendor's preferred
+// backend with what the release actually ships.
+func AvailableGPUBackends(goos, goarch string) []GPUBackendID {
+	return gpuBackendsForPlatform(goos, goarch)
+}
+
 // gpuBackendsForPlatform lists the GPU backends that HAVE a prebuilt asset for a platform, in
 // vendor-native-first preference order (Vulkan always last as the cross-vendor fallback). The
 // daemon intersects this with the DETECTED vendor to pick what to actually fetch.
