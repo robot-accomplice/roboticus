@@ -13,11 +13,14 @@ import (
 // address — that is the real SSRF escalation http_fetch's policy also blocks. The initial request
 // to the (loopback) test server is allowed; the 302 it returns to an internal IP is refused.
 func TestWebSearch_BlocksRedirectToPrivateIP(t *testing.T) {
+	// Redirect targets on a DIFFERENT host than the trusted (loopback) test server: each is a
+	// private/reserved/metadata address the dial-time IP pin must refuse. (A redirect back to the
+	// trusted configured host itself is legitimately allowed — that host is operator-trusted.)
 	targets := []string{
 		"http://169.254.169.254/latest/meta-data/", // cloud metadata
 		"http://10.0.0.5/internal",
 		"http://192.168.1.1/admin",
-		"http://127.0.0.1:9/secret",
+		"http://172.16.0.1/admin",
 	}
 	for _, dst := range targets {
 		dst := dst
