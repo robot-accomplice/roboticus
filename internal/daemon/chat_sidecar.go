@@ -213,8 +213,16 @@ func (d *Daemon) runChatWithGPUFallback(ctx context.Context, cpuBin string, spec
 			d.maybeDowngradeGPUToVulkan(deployedBackend)
 		}
 	}
-	// CPU binary (and macOS Metal, which is in the CPU binary) -- the always-works fallback.
-	d.runChatSidecar(ctx, cpuBin, spec, tuning, func() { d.publishChatBackend(chatCPUBackendLabel()) }, nil)
+	// CPU binary (and macOS Metal, which is in the CPU binary) -- the always-works fallback. Off
+	// macOS this is a PURE-CPU llama-server, so it must not carry the GPU binary's
+	// --n-gpu-layers (a CPU build offloads 0 regardless, so 999 is a dishonest no-op arg): zero it
+	// so the launched args match what actually runs. On macOS the CPU binary IS Metal, so the
+	// offload layer count is real and kept.
+	cpuTuning := tuning
+	if runtime.GOOS != "darwin" {
+		cpuTuning.GpuLayers = 0
+	}
+	d.runChatSidecar(ctx, cpuBin, spec, cpuTuning, func() { d.publishChatBackend(chatCPUBackendLabel()) }, nil)
 }
 
 // chatGPUBackendLabel names the actual GPU offload backend serving (cuda/rocm/sycl/vulkan) from
