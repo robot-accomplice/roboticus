@@ -54,6 +54,31 @@ The runtime still applies:
 - audit and trace recording
 - connector boundary rules
 
+### Connecting and authorizing an MCP server
+
+Add a server under `[[mcp.servers]]` in the config (or via the dashboard Settings
+MCP catalog). Two authentication paths:
+
+- **Static bearer** — set `auth_token_env` to the name of an environment variable
+  holding a bearer token.
+- **Turnkey OAuth (v1.3.10+)** — for an OAuth-protected server, run:
+
+  ```sh
+  roboticus mcp auth <NAME>
+  ```
+
+  This runs the full discovery chain (RFC 9728 protected-resource metadata, RFC 8414
+  authorization-server metadata, RFC 7591 dynamic client registration), opens the
+  provider's authorize page in your browser, completes the PKCE authorization-code
+  exchange on a loopback redirect, and stores the token in the machine keystore. The
+  daemon resolves and refreshes that token on startup, so the server connects on the
+  next restart with no token to paste. It records the non-secret `oauth`,
+  `oauth_client_id`, and `oauth_token_url` fields on the server entry so later
+  connects auto-refresh without re-authorizing. Discovery/registration/token calls are
+  egress-guarded (they refuse private/reserved/metadata addresses).
+
+Other management: `roboticus mcp list`, `mcp show <NAME>`, `mcp test <NAME>`.
+
 ## Catalog Behavior
 
 The catalog is a discovery surface. It should show available registry entries,
