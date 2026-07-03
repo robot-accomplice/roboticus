@@ -75,6 +75,8 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleRBACRolePolicySetControl(ctx, deps, cmd)
 	case controlRBACUserRemove:
 		return handleRBACUserRemoveControl(ctx, deps, cmd)
+	case controlMemoryClustersList:
+		return handleMemoryClustersListControl(ctx, deps, cmd)
 	case controlPluginInstall:
 		return handlePluginInstallControl(ctx, deps, cmd)
 	case controlAppInstall:

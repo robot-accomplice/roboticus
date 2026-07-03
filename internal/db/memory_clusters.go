@@ -88,6 +88,33 @@ func joinComma(tokens []string) string {
 	return out
 }
 
+// ClusterSummary is a cluster for display: its id, keyword label, and member count (no centroid).
+type ClusterSummary struct {
+	ID    string
+	Label string
+	Size  int
+}
+
+// ListClusters returns the persisted clusters for the dashboard, largest first then by label, so
+// the operator sees what the agent knows grouped by topic. Empty until a clustering run has occurred.
+func (s *Store) ListClusters(ctx context.Context) ([]ClusterSummary, error) {
+	rows, err := s.QueryContext(ctx,
+		`SELECT id, label, size FROM memory_clusters ORDER BY size DESC, label ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var out []ClusterSummary
+	for rows.Next() {
+		var c ClusterSummary
+		if err := rows.Scan(&c.ID, &c.Label, &c.Size); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
 // ClusterRecord is one persisted cluster: its id, keyword label, member count, and centroid.
 type ClusterRecord struct {
 	ID       string

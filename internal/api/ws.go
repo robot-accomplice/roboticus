@@ -324,6 +324,7 @@ const (
 	controlRBACGrant             = "rbac.grant"
 	controlRBACRolePolicySet     = "rbac.role_policy.set"
 	controlRBACUserRemove        = "rbac.user.remove"
+	controlMemoryClustersList    = "memory.clusters.list"
 	authorityConfirmation        = "CONFIRM AGENCY AUTHORITY CHANGE"
 )
 

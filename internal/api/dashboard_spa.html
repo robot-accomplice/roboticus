@@ -4729,6 +4729,42 @@
     _memoryCategory: '',
     _memoryFilter: '',
     _memoryPage: 0,
+    _renderMemoryClustersTab: function(tabButtons) {
+      var self = this;
+      // One-shot fetch, cached; cleared on tab entry elsewhere isn't needed for a browse view.
+      if (!self._clustersSnapshot && !self._clustersLoading) {
+        self._clustersLoading = true;
+        App._wsControlRequest('memory.clusters.list', {}, 15000).then(function(r) {
+          self._clustersSnapshot = (r && r.clusters) || [];
+          self._clustersLoading = false; App.navigate('memory');
+        }).catch(function(err) {
+          self._clustersError = (err && err.message) || String(err);
+          self._clustersSnapshot = [];
+          self._clustersLoading = false; App.navigate('memory');
+        });
+      }
+      if (!self._clustersSnapshot) {
+        return Promise.resolve(tabButtons + '<div style="padding:1.5rem;color:var(--muted)">Loading clusters…</div>');
+      }
+      var clusters = self._clustersSnapshot;
+      var header = '<div style="font-size:0.78rem;color:var(--muted);margin:0.6rem 0 0.4rem">What the agent knows, grouped by topic (embedding similarity). Bar = relative cluster size.</div>';
+      var body;
+      if (!clusters.length) {
+        body = '<div style="color:var(--muted);font-size:0.85rem;padding:0.5rem 0">No knowledge-graph clusters yet — they form during memory curation, or run <code>roboticus memory cluster</code>.</div>';
+      } else {
+        var maxSize = clusters.reduce(function(m, c) { return Math.max(m, c.size || 0); }, 1);
+        body = '<div style="display:flex;flex-direction:column;gap:8px;padding-top:0.3rem">'
+          + clusters.map(function(c) {
+            var w = Math.round(((c.size || 0) / maxSize) * 100);
+            return '<div style="display:flex;align-items:center;gap:10px">'
+              + '<div style="min-width:150px;font-family:var(--font-mono);font-size:0.8rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(c.label || '(unlabeled)') + '</div>'
+              + '<div style="flex:1;height:14px;background:var(--surface);border-radius:3px;overflow:hidden"><div style="height:100%;width:' + w + '%;background:var(--accent);transition:width 0.3s"></div></div>'
+              + '<div style="min-width:44px;text-align:right;color:var(--muted);font-size:0.75rem">' + (c.size || 0) + '</div></div>';
+          }).join('')
+          + '</div>';
+      }
+      return Promise.resolve(tabButtons + header + body);
+    },
     renderMemory: function() {
       if (!this._memorySnapshot) this._wsSubscribe(['memory']);
       var tab = this._memoryTab;
@@ -4738,8 +4774,13 @@
         + '<button class="' + (tab === 'working' ? 'active' : '') + '" data-tab="working">Working</button>'
         + '<button class="' + (tab === 'episodic' ? 'active' : '') + '" data-tab="episodic">Episodic</button>'
         + '<button class="' + (tab === 'semantic' ? 'active' : '') + '" data-tab="semantic">Semantic</button>'
+        + '<button class="' + (tab === 'clusters' ? 'active' : '') + '" data-tab="clusters">Clusters</button>'
         + '<button class="' + (tab === 'search' ? 'active' : '') + '" data-tab="search">Search</button>'
         + '</div>';
+      // Knowledge-graph clusters come from a one-shot control (not the memory topic snapshot).
+      if (tab === 'clusters') {
+        return this._renderMemoryClustersTab(tabButtons);
+      }
       if (!this._memorySnapshot) {
         return Promise.resolve(tabButtons + renderTopicLoadingCard('memory', 'memory data'));
       }
