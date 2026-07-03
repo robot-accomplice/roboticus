@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 
 	"roboticus/internal/llm"
@@ -65,7 +66,7 @@ func TestRoute_DisabledOrEmpty_NoHTTP(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			decision, got, err := tc.caller.Route(context.Background(), "do a thing", tc.tools)
+			decision, got, err := tc.caller.Route(context.Background(), "do a thing", "a draft reply", tc.tools)
 			if decision != DecisionFallThrough || err != nil {
 				t.Fatalf("got (%v, %+v, %v); want (DecisionFallThrough, zero, nil)", decision, got, err)
 			}
@@ -91,7 +92,7 @@ func TestRoute_StubServer_ValidCall(t *testing.T) {
 	defer srv.Close()
 
 	caller := New(srv.URL, true)
-	decision, got, err := caller.Route(context.Background(), "open https://x", toolDefs("web_read", "read_memory"))
+	decision, got, err := caller.Route(context.Background(), "open https://x", "I can't open that link.", toolDefs("web_read", "read_memory"))
 	if err != nil || decision != DecisionToolCall {
 		t.Fatalf("Route = (%v, %+v, %v); want a DecisionToolCall", decision, got, err)
 	}
@@ -126,7 +127,7 @@ func TestRoute_DirectAnswer_NoToolForced(t *testing.T) {
 	defer srv.Close()
 
 	caller := New(srv.URL, true)
-	decision, got, err := caller.Route(context.Background(), "hello there", toolDefs("web_read", "read_memory"))
+	decision, got, err := caller.Route(context.Background(), "hello there", "Hi! How can I help?", toolDefs("web_read", "read_memory"))
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -150,11 +151,35 @@ func TestRoute_RejectsUnknownToolName(t *testing.T) {
 	defer srv.Close()
 
 	caller := New(srv.URL, true)
-	decision, got, err := caller.Route(context.Background(), "delete everything", toolDefs("web_read"))
+	decision, got, err := caller.Route(context.Background(), "delete everything", "Sure.", toolDefs("web_read"))
 	if decision == DecisionToolCall {
 		t.Fatalf("dispatched off-surface tool; want fall-through. got %+v", got)
 	}
 	if err == nil {
 		t.Fatal("want an error for off-surface tool name, got nil")
+	}
+}
+
+// (f) v1.3.10 context-aware grounding: the router prompt MUST carry the reply the
+// assistant already drafted. That draft is what lets the router keep an adequate
+// direct answer ("Paris") instead of force-tooling a context-answerable turn — the
+// v1.3.9 root cause (LittleLamb saw only the bare user message and over-forced tools,
+// which drove the capability-denials and memory-dumps on the local model). If this
+// regresses to a message-only prompt, that over-fire returns.
+func TestRoute_PromptIncludesAssistantDraft(t *testing.T) {
+	var gotBody completionRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		_ = json.NewEncoder(w).Encode(completionResponse{Content: `{"name":"DIRECT_ANSWER","arguments":{}}`})
+	}))
+	defer srv.Close()
+
+	caller := New(srv.URL, true)
+	draft := "The capital of France is Paris."
+	if _, _, err := caller.Route(context.Background(), "capital of France?", draft, toolDefs("web_read")); err != nil {
+		t.Fatalf("Route error: %v", err)
+	}
+	if !strings.Contains(gotBody.Prompt, draft) {
+		t.Fatalf("router prompt omitted the assistant draft (context-blind); got prompt:\n%s", gotBody.Prompt)
 	}
 }

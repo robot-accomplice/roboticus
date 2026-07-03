@@ -93,7 +93,7 @@ func (l *Loop) applyLittleLambBackstop(ctx context.Context, req *llm.Request, re
 	if l == nil || l.littleLamb == nil || resp == nil || len(resp.ToolCalls) > 0 || req == nil || len(req.Tools) == 0 {
 		return
 	}
-	decision, tc, err := l.littleLamb.Route(ctx, lastUserMessage(req), req.Tools)
+	decision, tc, err := l.littleLamb.Route(ctx, lastUserMessage(req), resp.Content, req.Tools)
 	if err != nil {
 		log.Warn().Err(err).Msg("littlelamb constrained router failed; falling through to the honest-failure path")
 		return
@@ -127,9 +127,10 @@ func (l *Loop) applyLittleLambBackstop(ctx context.Context, req *llm.Request, re
 	}
 }
 
-// lastUserMessage returns the most recent user message content in the request,
-// the only piece of context the minimal backstop prompt needs (the json_schema
-// grammar does the forcing, not full-context comprehension).
+// lastUserMessage returns the most recent user message content in the request. The
+// backstop pairs it with the model's drafted reply (resp.Content) so the router can
+// judge whether that reply already handles the request; the json_schema grammar does
+// the forcing, not full-context comprehension.
 func lastUserMessage(req *llm.Request) string {
 	if req == nil {
 		return ""

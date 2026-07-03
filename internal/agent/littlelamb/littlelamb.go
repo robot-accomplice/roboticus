@@ -87,10 +87,12 @@ const (
 )
 
 // Route replays a MINIMAL prompt (a short instruction naming the available tools
-// plus a DIRECT_ANSWER option + the user message only — NOT full agent context/
-// history/memory; the grammar does the forcing, not comprehension) through the
-// sidecar's /completion endpoint with the routing json_schema, and reports the
-// routing decision.
+// plus a DIRECT_ANSWER option, the user message, AND the reply the assistant already
+// drafted — NOT full agent context/history/memory; the grammar does the forcing, not
+// comprehension) through the sidecar's /completion endpoint with the routing
+// json_schema, and reports the routing decision. The drafted reply is what makes the
+// decision context-aware: the router keeps an adequate direct answer instead of
+// force-tooling a context-answerable turn (v1.3.10).
 //
 // Returns:
 //   - (DecisionFallThrough, zero, nil) when disabled or no tools are offered;
@@ -98,13 +100,13 @@ const (
 //     name (fail-open: the call site logs and uses the honest-failure path);
 //   - (DecisionDirectAnswer, zero, nil) when the router declined a tool;
 //   - (DecisionToolCall, call, nil) on a valid, on-surface forced tool call.
-func (c *ConstrainedCaller) Route(ctx context.Context, userMessage string, tools []llm.ToolDef) (Decision, llm.ToolCall, error) {
+func (c *ConstrainedCaller) Route(ctx context.Context, userMessage, assistantDraft string, tools []llm.ToolDef) (Decision, llm.ToolCall, error) {
 	if c == nil || !c.enabled || len(tools) == 0 {
 		return DecisionFallThrough, llm.ToolCall{}, nil
 	}
 
 	reqBody := completionRequest{
-		Prompt:      buildPrompt(userMessage, tools),
+		Prompt:      buildPrompt(userMessage, assistantDraft, tools),
 		JSONSchema:  toolCallJSONSchema(tools),
 		NPredict:    nPredict,
 		Temperature: temperature,
@@ -170,20 +172,34 @@ func (c *ConstrainedCaller) Route(ctx context.Context, userMessage string, tools
 // the available tools plus the user message only. It deliberately omits the full
 // agent context/history/memory — the json_schema constraint forces a valid call
 // regardless of comprehension, so a fat prompt would only add latency.
-func buildPrompt(userMessage string, tools []llm.ToolDef) string {
+func buildPrompt(userMessage, assistantDraft string, tools []llm.ToolDef) string {
 	names := make([]string, 0, len(tools))
 	for _, t := range tools {
 		names = append(names, t.Function.Name)
 	}
 	var b strings.Builder
-	b.WriteString("Select the single most appropriate tool to handle the user's request.\n")
-	b.WriteString("If no tool is needed — the request is conversational or you can answer it directly — select ")
+	// Adequacy-first framing (v1.3.10): the router judges whether the reply the
+	// assistant ALREADY drafted handles the request, rather than routing the bare
+	// request in isolation. This is what stops the over-fire — a good direct answer
+	// ("Paris") or normal conversation keeps DIRECT_ANSWER, and a tool is forced ONLY
+	// when the draft actually fails (declines, "I can't access…", empty) and a tool
+	// would let it succeed. The draft is the context the earlier message-only prompt
+	// lacked, which is why it force-tooled context-answerable turns.
+	b.WriteString("The assistant was given a request and drafted a reply. Decide whether the drafted reply already handles the request, or whether one of the available tools must be called to handle it.\n")
+	b.WriteString("Select ")
 	b.WriteString(DirectAnswerAction)
-	b.WriteString(" instead of a tool.\n")
+	b.WriteString(" if the drafted reply already answers or appropriately handles the request (including ordinary conversation) — do NOT force a tool when the reply is already adequate.\n")
+	b.WriteString("Select a tool ONLY if the drafted reply fails to handle the request (it declines, says it cannot access or retrieve something, or is empty) AND one of the available tools would let it succeed.\n")
 	b.WriteString("Available tools: ")
 	b.WriteString(strings.Join(names, ", "))
 	b.WriteString("\n\nUser request:\n")
 	b.WriteString(strings.TrimSpace(userMessage))
+	b.WriteString("\n\nAssistant's drafted reply:\n")
+	draft := strings.TrimSpace(assistantDraft)
+	if draft == "" {
+		draft = "(the assistant produced no reply)"
+	}
+	b.WriteString(draft)
 	b.WriteString("\n\nRespond with the routing decision as JSON.")
 	return b.String()
 }
