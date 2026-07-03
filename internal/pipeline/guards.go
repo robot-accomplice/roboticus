@@ -339,6 +339,20 @@ func NewSystemPromptLeakGuard(markers ...string) *SystemPromptLeakGuard {
 			"## Configured Access",
 			configuredAccessAuthoritativeStateMarker,
 			configuredAccessNoInferDirective,
+			// More runtime-context scaffolding that a WEAK local model dumps into its
+			// answer verbatim instead of using as background (observed on Phi-4-mini,
+			// Duncan session): the Tool Operations subsection (agent/prompt_dynamic.go),
+			// the topic-continuity blocks (agent/topic.go, agent/context_topic.go), and
+			// the memory-recall reflection lines (agent/memory/reflection.go). None is
+			// ever legitimate user-answer content, so echoing one re-infers for a clean
+			// reply rather than shipping the raw context dump.
+			"### Tool Operations",
+			"[Tool Operations]",
+			"[Current-session earlier topic",
+			"[Current-session topic anchor",
+			"[Current-session named narrowed topic",
+			"| EvidenceRefs:",
+			"| FailedHypotheses:",
 		}
 	}
 	return &SystemPromptLeakGuard{markers: markers}
