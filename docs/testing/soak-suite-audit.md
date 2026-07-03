@@ -170,8 +170,6 @@ This audit is grounded in the following current sources:
 - [docs/testing/soak-test-design.md](soak-test-design.md)
 - [docs/testing/abc-contract-soak.md](abc-contract-soak.md)
 - [docs/testing/live-source-soak-matrix.md](live-source-soak-matrix.md)
-- [docs/testing/verifier-sensitivity-diagnosis.md](verifier-sensitivity-diagnosis.md)
-- [docs/plans/v1.0.8-vault-capability-liveness-intake.md](../plans/v1.0.8-vault-capability-liveness-intake.md)
 - [docs/releases/v1.0.8-release-notes.md](../releases/v1.0.8-release-notes.md)
 - latest full clone-mode behavior soak result on 2026-05-06:
   `33 / 33` pass

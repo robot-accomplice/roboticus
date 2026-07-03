@@ -36,7 +36,7 @@ See [ARCHITECTURE.md](../ARCHITECTURE.md) §0 and [architecture_rules.md](../arc
 ## Architecture and documentation ordering
 
 - Start with architecture; follow with documentation; then code.
-- If a change introduces or materially alters an architectural seam, ownership boundary, lifecycle policy, or cross-layer control flow, update `docs/architecture-gap-report.md` and `docs/architecture-rules-diagrams.md` before the change is considered complete.
+- If a change introduces or materially alters an architectural seam, ownership boundary, lifecycle policy, or cross-layer control flow, update the Architext architecture data (`docs/architext/data/**`; run `architext validate`) and `docs/architecture-rules-diagrams.md` before the change is considered complete.
 
 ## Lessons learned
 
@@ -118,7 +118,7 @@ Environment overrides use the `ROBOTICUS_` prefix (e.g. `ROBOTICUS_SERVER_PORT=8
 Complete **all** of these before the release PR merges:
 
 1. **Release notes**: `docs/releases/v{X.Y.Z}-release-notes.md` — summary, changes table, test coverage, file diff
-2. **Architecture gap report**: `docs/architecture-gap-report.md` — close resolved gaps, update severity table
+2. **Architext architecture + Release Truth**: `docs/architext/data/**` — update nodes/flows for any architectural change and flip the release status/`releasedAt` under `releases/`; run `architext validate` (do not run `architext doctor` against release data — it corrupts `releases/index.json` in non-tty)
 3. **Architecture diagrams**: `docs/architecture-rules-diagrams.md` — update if architectural patterns changed
 4. **Regression test matrix**: `docs/regression-test-matrix.md` — add rows for every new regression test
 5. **Site changelog**: `roboticus-site/src/lib/changelog-updates.ts` — release entry with geek + layman text
