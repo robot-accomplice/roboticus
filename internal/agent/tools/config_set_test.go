@@ -1,0 +1,80 @@
+package tools
+
+import (
+	"context"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"roboticus/internal/core"
+	"roboticus/testutil"
+)
+
+// set_config writes a SAFE operational key through the validated core path: the value is
+// coerced to its config type, validated, persisted, and reloadable.
+func TestConfigSetTool_SetsSafeKey(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	core.SetConfigFilePathOverride(path)
+	defer core.SetConfigFilePathOverride("")
+
+	store := testutil.TempStore(t)
+	tool := NewConfigSetTool(store)
+
+	res, err := tool.Execute(context.Background(), `{"key":"context_budget.slow_route_budget","value":"8192"}`, nil)
+	if err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+	if !strings.Contains(res.Output, "Set context_budget.slow_route_budget") {
+		t.Fatalf("expected success output, got: %q", res.Output)
+	}
+	cfg, err := core.LoadConfigFromFile(path)
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	if cfg.ContextBudget.SlowRouteBudget != 8192 {
+		t.Errorf("persisted SlowRouteBudget = %d, want 8192 (int coercion + write)", cfg.ContextBudget.SlowRouteBudget)
+	}
+}
+
+// The fund/secret/authority sections are refused outright — they stay operator-CLI-only,
+// preserving the absence-of-capability guarantee. Refusal is a Result, not an error, and
+// writes nothing (store nil proves no write path is reached).
+func TestConfigSetTool_RefusesProtectedSections(t *testing.T) {
+	tool := NewConfigSetTool(nil)
+	for _, key := range []string{"wallet.address", "security.operator_sender_ids", "a2a.enabled", "server.port", "approvals.blocked_tools"} {
+		res, err := tool.Execute(context.Background(), `{"key":"`+key+`","value":"x"}`, nil)
+		if err != nil {
+			t.Fatalf("%s: unexpected error: %v", key, err)
+		}
+		if !strings.Contains(strings.ToLower(res.Output), "refused") {
+			t.Errorf("%s must be refused, got: %q", key, res.Output)
+		}
+	}
+}
+
+func TestCoerceConfigValue(t *testing.T) {
+	if v := coerceConfigValue("8192"); v != int64(8192) {
+		t.Errorf("int coercion = %#v, want int64(8192)", v)
+	}
+	if v := coerceConfigValue("true"); v != true {
+		t.Errorf("bool coercion = %#v, want true", v)
+	}
+	if v := coerceConfigValue("0.6"); v != 0.6 {
+		t.Errorf("float coercion = %#v, want 0.6", v)
+	}
+	if v := coerceConfigValue("qwen2.5-7b"); v != "qwen2.5-7b" {
+		t.Errorf("string passthrough = %#v", v)
+	}
+}
+
+func TestBuildNested(t *testing.T) {
+	got := buildNested([]string{"a", "b"}, 5)
+	outer, ok := got.(map[string]any)
+	if !ok || outer["a"] == nil {
+		t.Fatalf("buildNested outer = %#v", got)
+	}
+	inner, ok := outer["a"].(map[string]any)
+	if !ok || inner["b"] != 5 {
+		t.Fatalf("buildNested inner = %#v", outer["a"])
+	}
+}
