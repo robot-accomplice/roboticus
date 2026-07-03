@@ -174,6 +174,34 @@ func setScalarValue(lines []string, table, key, newRHS string) ([]string, error)
 	return out, nil
 }
 
+// setOrInsertScalarValue sets key=newRHS in table, INSERTING the key (and the table
+// header, if absent) when the assignment does not yet exist. Unlike setScalarValue —
+// which edits an existing assignment and errors if it is missing — this writes a config
+// field the operator left unset, e.g. an AUTO (unset) ctx_size that the autonomic
+// memory-pressure repair pins to an explicit lower value. newRHS is the raw right-hand
+// side (a bare number or a pre-quoted string). Comments and sibling keys are preserved;
+// a key inserted into an existing table goes just under its header, and a newly created
+// table is appended after a blank line at EOF.
+func setOrInsertScalarValue(lines []string, table, key, newRHS string) ([]string, error) {
+	start, end, found := findTableRange(lines, table)
+	if found {
+		if keyLineIndex(lines, start, end, key) >= 0 {
+			return setScalarValue(lines, table, key, newRHS)
+		}
+		out := make([]string, 0, len(lines)+1)
+		out = append(out, lines[:start]...) // start == header index + 1
+		out = append(out, key+" = "+newRHS)
+		out = append(out, lines[start:]...)
+		return out, nil
+	}
+	out := append([]string(nil), lines...)
+	if len(out) > 0 && strings.TrimSpace(out[len(out)-1]) != "" {
+		out = append(out, "")
+	}
+	out = append(out, tableHeader(table), key+" = "+newRHS)
+	return out, nil
+}
+
 // removeBlankArrayElements rewrites an inline array assignment `key = [ ... ]`
 // within table, dropping only the blank-string elements ("" or "  ") and
 // preserving the remaining elements verbatim, the bracket style, and any

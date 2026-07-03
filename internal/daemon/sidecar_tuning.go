@@ -18,8 +18,9 @@ const (
 	// real interactive agent prompt (system + memory + the mandatory tool floor +
 	// history) runs ~13-14k tokens, so a tiny window rejects real turns with HTTP 400
 	// "exceeds context size"; the floor keeps even a RAM-tight host on a window that
-	// loads rather than one that 400s every turn. Rounded to ctxSizeStep.
-	chatCtxFloor = 4096
+	// loads rather than one that 400s every turn. Rounded to ctxSizeStep. Shared with
+	// the autonomic mechanic's memory-pressure repair via core so they cannot drift.
+	chatCtxFloor = core.LocalChatHostCtxFloor
 	// chatCtxCeiling is the cap for ample-RAM hosts: the prior fixed default. It fits
 	// the observed prompts with reply headroom while keeping the KV-cache footprint
 	// ~half of a 32k window (32k on a 14B-class model OOMs a 16GB host, the
@@ -32,7 +33,7 @@ const (
 	ctxRefRAMGiB = 16
 	// ctxSizeStep keeps derived windows on a clean boundary (llama.cpp KV cache is
 	// allocated in blocks; an odd window buys nothing). The floor/ceiling are multiples.
-	ctxSizeStep = 2048
+	ctxSizeStep = core.LocalChatHostCtxStep
 	bytesPerGiB = 1 << 30
 	// reasoningBudgetFloor is the smallest AUTO thinking-token budget: enough for a short
 	// chain-of-thought while still leaving answer headroom on a RAM-tight ctx window.

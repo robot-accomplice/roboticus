@@ -26,6 +26,19 @@ type ModelsConfig struct {
 // default the operator/release populates). With the flag on but no GGUF
 // supplied, the host stays disabled — the documented "no chat model configured
 // -> host disabled" path.
+// LocalChatHostCtxFloor and LocalChatHostCtxStep are the shared llama.cpp KV-cache
+// sizing bounds for the bundled chat host's context window. The daemon's AUTO
+// derivation clamps a RAM-sized window to the floor and snaps it to the step; the
+// autonomic mechanic's memory-pressure repair reduces ctx_size one step at a time,
+// floored here, so a swap-thrashing host converges gradually instead of off a cliff.
+// Centralized so the derivation (internal/daemon/sidecar_tuning.go) and the repair
+// (internal/mechanic) cannot drift on the boundary. Below the floor a real agent
+// prompt 400s with "exceeds context size".
+const (
+	LocalChatHostCtxFloor = 4096
+	LocalChatHostCtxStep  = 2048
+)
+
 type LocalChatHostConfig struct {
 	// Enable turns the chat host on. Off by default; on its own it does nothing
 	// until a chat GGUF is also configured.

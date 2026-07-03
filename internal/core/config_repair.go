@@ -302,6 +302,34 @@ func SetConfigSkillsDirectory(path, value string) (backupPath string, err error)
 	return backupPath, nil
 }
 
+// SetLocalChatHostCtxSize comment-preservingly rewrites [local_chat_host].ctx_size at
+// path to ctxSize (an integer scalar, written bare — not quoted), backing up the
+// original and validating the result (restoring on failure, like every config repair).
+// It is the ACT primitive for the autonomic mechanic's memory-pressure repair: pinning
+// an explicit, lower context window on a RAM-tight host that is swap-thrashing on the
+// AUTO-sized window. The change takes effect on the next chat-sidecar restart.
+func SetLocalChatHostCtxSize(path string, ctxSize int) (backupPath string, err error) {
+	path = selectedConfigPath(path)
+	backupPath, err = BackupConfigFile(path, configRepairBackupMaxCount, configRepairBackupMaxAgeDays)
+	if err != nil {
+		return "", fmt.Errorf("backup config before ctx_size repair: %w", err)
+	}
+	edit := func(lines []string) ([]string, error) {
+		// Upsert: ctx_size is commonly UNSET (AUTO) on the hosts this repair targets, so
+		// it must be inserted, not only replaced. The field lives under [models.local_chat_host].
+		return setOrInsertScalarValue(lines, "models.local_chat_host", "ctx_size", fmt.Sprintf("%d", ctxSize))
+	}
+	if err := surgicalRewriteConfig(path, backupPath, edit); err != nil {
+		return backupPath, err
+	}
+	log.Warn().
+		Str("path", path).
+		Int("ctx_size", ctxSize).
+		Str("backup", backupPath).
+		Msg("config: surgically rewrote [models.local_chat_host].ctx_size (comments preserved)")
+	return backupPath, nil
+}
+
 // quoteTOML renders a string as a TOML double-quoted scalar. The repaired
 // authority/ceiling values are simple identifiers (no quotes/backslashes), so a
 // plain double-quote wrap is exact; %q would also escape correctly if they ever
