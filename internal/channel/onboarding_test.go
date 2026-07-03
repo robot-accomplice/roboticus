@@ -43,3 +43,38 @@ func TestParseOnboarding(t *testing.T) {
 		}
 	}
 }
+
+// The v1.4.0 extension: /grant accepts packaged PRESETS (not just base roles) and the
+// two arguments in EITHER order (the operator sees @handles in a group and may type
+// "assistant @alice" or "@alice assistant"). The grant is whichever argument is a known
+// role/preset; the other is the target — verbatim, so the daemon can resolve an @handle.
+func TestParseOnboarding_PresetsAndOrder(t *testing.T) {
+	cases := []struct {
+		in         string
+		wantRole   string
+		wantTarget string
+	}{
+		{"/grant assistant @alice", "assistant", "@alice"}, // preset + @handle
+		{"/grant @alice assistant", "assistant", "@alice"}, // reversed order
+		{"/grant read-only 999", "read-only", "999"},       // hyphenated preset + raw id
+		{"/grant @bob RESTRICTED", "restricted", "@bob"},   // preset case-folded, reversed
+	}
+	for _, c := range cases {
+		got, isCmd, usage := ParseOnboarding(c.in)
+		if !isCmd || got == nil || usage != "" {
+			t.Fatalf("%q: isCmd=%v intent=%v usage=%q", c.in, isCmd, got, usage)
+		}
+		if got.Role != c.wantRole || got.TargetSender != c.wantTarget {
+			t.Fatalf("%q: parsed %+v, want {%s %s}", c.in, got, c.wantRole, c.wantTarget)
+		}
+	}
+
+	// Ambiguous (both args are valid roles) -> explicit refusal, no intent, no guess.
+	if got, isCmd, usage := ParseOnboarding("/grant operator peer"); !isCmd || got != nil || usage == "" {
+		t.Fatalf("ambiguous two-role /grant must refuse: isCmd=%v intent=%v usage=%q", isCmd, got, usage)
+	}
+	// An @handle that collides with a role name is protected by its leading '@'.
+	if got, _, _ := ParseOnboarding("/grant peer @peer"); got == nil || got.Role != "peer" || got.TargetSender != "@peer" {
+		t.Fatalf("@handle colliding with a role name: %+v", got)
+	}
+}

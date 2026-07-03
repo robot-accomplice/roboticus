@@ -111,6 +111,12 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 	// (fail-safe; nil = the config-based path above, the default until bindings exist).
 	claim.PreResolvedAuthority = rbacPreResolvedAuthority(ctx, d.store, msg.Platform, msg.SenderID)
 
+	// Passively record this sender's @handle -> id so an operator can later onboard by
+	// @handle (/grant assistant @alice). Telegram's API can't resolve an arbitrary
+	// @username, so the only source of the mapping is the messages we see. Best-effort:
+	// a directory write never blocks or fails a turn.
+	d.recordInboundUsername(ctx, msg)
+
 	// Operator-initiated onboarding (/grant <role> <sender>): PARSE in the connector,
 	// AUTHORIZE + WRITE in the daemon layer (handleInboundOnboarding — hard operator
 	// gate against the operator's OWN security config, atomic grant, no self-claim).

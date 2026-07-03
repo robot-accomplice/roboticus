@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 
+	"roboticus/internal/channel"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 
@@ -37,4 +38,25 @@ func rbacPreResolvedAuthority(ctx context.Context, store *db.Store, channel, sen
 	}
 	auth := res.Authority
 	return &auth
+}
+
+// recordInboundUsername passively records the sender's @handle -> id in the RBAC
+// username directory so an operator can later onboard by @handle. The handle comes
+// from the connector's inbound metadata ("sender_username"); it is absent for senders
+// with no public @username (Telegram allows that), in which case this is a no-op and
+// onboarding falls back to the numeric sender id. Best-effort: a nil store, a missing
+// handle, or a write error never blocks or fails the turn (the directory is telemetry,
+// not authority state).
+func (d *Daemon) recordInboundUsername(ctx context.Context, msg channel.InboundMessage) {
+	if d.store == nil || msg.SenderID == "" || msg.Metadata == nil {
+		return
+	}
+	username, _ := msg.Metadata["sender_username"].(string)
+	if username == "" {
+		return
+	}
+	if err := db.NewRBACRepository(d.store).RecordChannelUsername(ctx, msg.Platform, username, msg.SenderID); err != nil {
+		log.Debug().Err(err).Str("platform", msg.Platform).Str("sender", msg.SenderID).
+			Msg("rbac: record inbound username failed (directory write; non-fatal)")
+	}
 }

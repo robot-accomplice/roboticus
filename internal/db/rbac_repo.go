@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"roboticus/internal/core"
 )
@@ -26,6 +27,31 @@ func (r *RBACRepository) GetRoleToolPolicy(ctx context.Context, role string) (*c
 		return nil, err
 	}
 	return &core.RoleToolPolicy{Role: role, Mode: mode, Tools: tools}, nil
+}
+
+// LookupSenderIDByUsername resolves a channel @handle to the sender id last seen
+// for it in the passive username directory (populated on inbound; see
+// RecordChannelUsername). username is matched case-insensitively without a leading
+// '@'. Returns "" (and a nil error) when the handle has not been seen on the
+// channel — the caller surfaces an explicit "haven't seen that user" refusal rather
+// than granting to an unknown target. This directory is NOT an authority record;
+// the audited RBAC tables remain the source of truth for who holds what role.
+func (r *RBACRepository) LookupSenderIDByUsername(ctx context.Context, channel, username string) (string, error) {
+	username = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(username), "@"))
+	if username == "" {
+		return "", nil
+	}
+	var senderID string
+	err := r.q.QueryRowContext(ctx,
+		`SELECT sender_id FROM rbac_channel_usernames WHERE channel = ? AND username = ?`,
+		channel, username).Scan(&senderID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return senderID, nil
 }
 
 // RBACRepository persists and resolves RBAC users, identity bindings, and role

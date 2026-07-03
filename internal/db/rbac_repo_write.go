@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"strings"
 
 	"roboticus/internal/core"
 )
@@ -220,5 +221,26 @@ func (r *RBACRepository) ClearRoleToolPolicy(ctx context.Context, role, actor st
 			return err
 		}
 		return appendAudit(ctx, q, rbacAuditClearRoleToolPolicy, "", "role_tool_policy:"+role, oldVal, "", actor)
+	})
+}
+
+// RecordChannelUsername upserts the last-seen (channel, @handle) -> sender_id mapping
+// into the passive username directory so an operator can later /grant by @handle. It
+// is deliberately NOT audited: this is high-frequency inbound telemetry, not an
+// authority change (the grant it later enables IS audited). Case-insensitive: the
+// handle is stored lowercased without a leading '@'. Empty channel/username/sender_id
+// is a no-op — the daemon only calls this when the inbound message carried a handle.
+func (r *RBACRepository) RecordChannelUsername(ctx context.Context, channel, username, senderID string) error {
+	username = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(username), "@"))
+	if channel == "" || username == "" || senderID == "" {
+		return nil
+	}
+	return r.rbacWrite(ctx, func(q Querier) error {
+		_, err := q.ExecContext(ctx,
+			`INSERT INTO rbac_channel_usernames (channel, username, sender_id, updated_at)
+			 VALUES (?, ?, ?, datetime('now'))
+			 ON CONFLICT(channel, username) DO UPDATE SET sender_id = excluded.sender_id, updated_at = datetime('now')`,
+			channel, username, senderID)
+		return err
 	})
 }
