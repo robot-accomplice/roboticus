@@ -35,9 +35,34 @@ type ModelsConfig struct {
 // (internal/mechanic) cannot drift on the boundary. Below the floor a real agent
 // prompt 400s with "exceeds context size".
 const (
-	LocalChatHostCtxFloor = 4096
-	LocalChatHostCtxStep  = 2048
+	LocalChatHostCtxFloor   = 4096
+	LocalChatHostCtxStep    = 2048
+	LocalChatHostCtxCeiling = 16384
 )
+
+// DeriveLocalChatHostCtxSize resolves the bundled chat host's effective context window.
+// An explicit operator knob (>0) always wins. AUTO (knob 0) sizes the window linearly
+// with total RAM up to the reference RAM, clamped to [Floor, Ceiling] and snapped to
+// Step, so a RAM-tight host shrinks its KV-cache footprint instead of OOM-killing the
+// sidecar; a zero/unknown RAM probe degrades to the floor. Shared by the daemon's sidecar
+// launch (internal/daemon/sidecar_tuning.go) and the autonomic mechanic's memory-pressure
+// repair, so both reason about the SAME window a given host is actually running.
+func DeriveLocalChatHostCtxSize(knob int, totalRAMBytes uint64) int {
+	if knob > 0 {
+		return knob
+	}
+	const refRAMGiB = 16
+	ramGiB := float64(totalRAMBytes) / float64(1<<30)
+	scaled := int(ramGiB / refRAMGiB * LocalChatHostCtxCeiling)
+	scaled = scaled / LocalChatHostCtxStep * LocalChatHostCtxStep // snap down to a clean boundary
+	if scaled < LocalChatHostCtxFloor {
+		return LocalChatHostCtxFloor
+	}
+	if scaled > LocalChatHostCtxCeiling {
+		return LocalChatHostCtxCeiling
+	}
+	return scaled
+}
 
 type LocalChatHostConfig struct {
 	// Enable turns the chat host on. Off by default; on its own it does nothing

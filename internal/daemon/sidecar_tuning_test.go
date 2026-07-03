@@ -3,6 +3,7 @@ package daemon
 import (
 	"testing"
 
+	"roboticus/internal/core"
 	"roboticus/internal/hardware"
 )
 
@@ -24,8 +25,8 @@ func TestDeriveChatCtxSize_ScalesWithRAM(t *testing.T) {
 		t.Fatalf("8 GiB host: want a scaled window strictly between floor (%d) and ceiling (%d), got %d",
 			chatCtxFloor, chatCtxCeiling, got)
 	}
-	if got%ctxSizeStep != 0 {
-		t.Fatalf("derived window %d is not a multiple of the KV-cache step %d", got, ctxSizeStep)
+	if got%core.LocalChatHostCtxStep != 0 {
+		t.Fatalf("derived window %d is not a multiple of the KV-cache step %d", got, core.LocalChatHostCtxStep)
 	}
 	// Monotonic: more RAM never yields a smaller window.
 	if more := deriveChatCtxSize(0, 12*gib); more < got {

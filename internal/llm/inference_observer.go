@@ -112,10 +112,16 @@ func inferenceCreditExhausted(msg string) bool {
 		strings.Contains(msg, "account_suspended")
 }
 
+// DiagnosisLocalModelResourceInstability is the primary_diagnosis a turn records when a
+// local model attempt times out or the runner stops — the framework's own conclusion that
+// the host was resource-unstable that turn. Exported so the autonomic mechanic can
+// aggregate it from turn_diagnostics without re-typing the literal (single source of truth).
+const DiagnosisLocalModelResourceInstability = "local_model_resource_instability"
+
 func inferPrimaryDiagnosis(reasonCode string) string {
 	switch reasonCode {
 	case "provider_timeout", "model_runner_stopped":
-		return "local_model_resource_instability"
+		return DiagnosisLocalModelResourceInstability
 	case "invalid_request":
 		return "provider_contract_rejected"
 	case "provider_selection_failure":

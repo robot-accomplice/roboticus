@@ -21,20 +21,10 @@ const (
 	// loads rather than one that 400s every turn. Rounded to ctxSizeStep. Shared with
 	// the autonomic mechanic's memory-pressure repair via core so they cannot drift.
 	chatCtxFloor = core.LocalChatHostCtxFloor
-	// chatCtxCeiling is the cap for ample-RAM hosts: the prior fixed default. It fits
-	// the observed prompts with reply headroom while keeping the KV-cache footprint
-	// ~half of a 32k window (32k on a 14B-class model OOMs a 16GB host, the
-	// bundled-default target). Auto never exceeds it.
-	chatCtxCeiling = chatCtxSize
-	// ctxRefRAMGiB is the reference RAM at which the auto-derivation reaches the
-	// ceiling: a 14B-Q4 model (~8 GiB resident) plus a 16384-token KV cache (~2-3 GiB)
-	// plus OS/headroom fits a 16 GiB host, the bundled-default target. Below it the
-	// window scales down linearly with available RAM; at/above it the window caps.
-	ctxRefRAMGiB = 16
-	// ctxSizeStep keeps derived windows on a clean boundary (llama.cpp KV cache is
-	// allocated in blocks; an odd window buys nothing). The floor/ceiling are multiples.
-	ctxSizeStep = core.LocalChatHostCtxStep
-	bytesPerGiB = 1 << 30
+	// chatCtxCeiling is the cap for ample-RAM hosts. Shared with the AUTO derivation
+	// (now core.DeriveLocalChatHostCtxSize) and the autonomic mechanic via core so they
+	// cannot drift; retained here as the daemon test's expected ceiling.
+	chatCtxCeiling = core.LocalChatHostCtxCeiling
 	// reasoningBudgetFloor is the smallest AUTO thinking-token budget: enough for a short
 	// chain-of-thought while still leaving answer headroom on a RAM-tight ctx window.
 	reasoningBudgetFloor = 512
@@ -86,19 +76,9 @@ func deriveReasoningBudget(knob, ctxSize int) int {
 // of OOM-killing the sidecar while an ample host gets the full window. A zero/unknown
 // RAM probe degrades to the floor (conservative), never to an oversized window.
 func deriveChatCtxSize(knob int, totalRAMBytes uint64) int {
-	if knob > 0 {
-		return knob
-	}
-	ramGiB := float64(totalRAMBytes) / bytesPerGiB
-	scaled := int(ramGiB / ctxRefRAMGiB * chatCtxCeiling)
-	scaled = scaled / ctxSizeStep * ctxSizeStep // snap down to a clean boundary
-	if scaled < chatCtxFloor {
-		return chatCtxFloor
-	}
-	if scaled > chatCtxCeiling {
-		return chatCtxCeiling
-	}
-	return scaled
+	// Delegates to the shared core derivation so the daemon's launch window and the
+	// autonomic mechanic's memory-pressure repair reason about the identical value.
+	return core.DeriveLocalChatHostCtxSize(knob, totalRAMBytes)
 }
 
 // resolveFlashAttn decides whether to pass llama.cpp --flash-attn. An explicit
