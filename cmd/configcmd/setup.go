@@ -111,10 +111,10 @@ func promptLocalChatModel(scanner *bufio.Scanner, a hardware.Assessment) *llm.GG
 	printHardwareAssessment(a)
 	floor := llm.FloorChatModel()
 	floorGGUF := floor.GGUF
-	rec := a.RecommendedChatModel
 
-	// Recommended == floor (a low-RAM host): one sensible bootstrap, so a simple yes/no.
-	if rec.ID == floor.ID {
+	// Low-RAM host: the floor is the only sensible pick, so don't burden the user with
+	// preference questions that would change nothing — a simple yes/no.
+	if llm.SelectChatModel(a.TotalRAMBytes).ID == floor.ID {
 		fmt.Printf("\nInstall a local chat assistant to start with (%s, ~%.1fGB, runs on any machine)?\n", floor.Label, modelSizeGB(floor))
 		fmt.Println("It needs no Ollama and no API key, and downloads on first start.")
 		fmt.Print("Install local chat assistant [Y/n]: ")
@@ -129,25 +129,108 @@ func promptLocalChatModel(scanner *bufio.Scanner, a hardware.Assessment) *llm.GG
 		}
 	}
 
-	// The hardware supports a larger model than the floor. Default stays the floor (fast
-	// bootstrap; the agent can upgrade under live contention), with an opt-in to the
-	// hardware-recommended model now.
+	// The hardware can run more than the floor. Ask three jargon-free questions (no
+	// quantization / context-window / tokens-per-sec) so the recommendation fits how the
+	// machine will ACTUALLY be used — resource sharing (contention headroom) and the
+	// quality-vs-speed preference — not just its idle RAM.
+	profile := askResourceSharing(scanner)
+	useCase := askUseCase(scanner)
+	preferQuality := askQualityVsSpeed(scanner)
+	rec := llm.SelectChatModelContendedWeighted(a.TotalRAMBytes, profile, modelPreferenceWeights(preferQuality))
+	explainModelChoice(rec, profile, useCase, preferQuality)
+
 	recGGUF := rec.GGUF
-	fmt.Println("\nInstall a local chat assistant to start with? (no Ollama, no API key, downloads on first start)")
-	fmt.Printf("  [Y] %s  (~%.1fGB floor, runs on any machine, fast)\n", floor.Label, modelSizeGB(floor))
-	fmt.Printf("  [r] %s  (recommended for your hardware, ~%.1fGB)\n", rec.Label, modelSizeGB(rec))
+	fmt.Println("\nInstall it now? (no Ollama, no API key, downloads on first start)")
+	fmt.Printf("  [Y] %s  (recommended for your answers, ~%.1fGB)\n", rec.Label, modelSizeGB(rec))
+	if rec.ID != floor.ID {
+		fmt.Printf("  [f] %s  (smallest floor, ~%.1fGB, fastest + most portable)\n", floor.Label, modelSizeGB(floor))
+	}
 	fmt.Println("  [n] none")
-	fmt.Print("Choose [Y/r/n]: ")
+	fmt.Print("Choose [Y/f/n]: ")
 	if !scanner.Scan() {
-		return &floorGGUF
+		return &recGGUF
 	}
 	switch strings.ToLower(strings.TrimSpace(scanner.Text())) {
 	case "", "y", "yes":
-		return &floorGGUF
-	case "r", "rec", "recommended":
 		return &recGGUF
+	case "f", "floor":
+		return &floorGGUF
 	default:
 		return nil
+	}
+}
+
+// askResourceSharing asks whether the machine is shared with the user's own apps (needs
+// headroom so a burst of apps doesn't push the model into swap) or mostly dedicated. SHARED
+// is the safe default — the framework can't detect intent, so it asks (and can't detect
+// headless-vs-desktop GUI either, so it must ask rather than assume).
+func askResourceSharing(scanner *bufio.Scanner) llm.HostUsageProfile {
+	fmt.Println("\nA few quick questions so I pick a model that runs well on your machine:")
+	fmt.Println("1. Will you use this computer for other things (browser, work apps) while the agent runs,")
+	fmt.Print("   or is it mostly dedicated to the agent? [shared/dedicated] (shared): ")
+	if scanner.Scan() {
+		switch strings.ToLower(strings.TrimSpace(scanner.Text())) {
+		case "dedicated", "d":
+			return llm.HostProfileDedicated
+		}
+	}
+	return llm.HostProfileShared
+}
+
+// askUseCase records what the machine is mostly for. It shapes the plain-language explanation
+// and expectation-setting; the local catalog is general-purpose, so it does not by itself
+// swing the pick (the sharing + preference answers do).
+func askUseCase(scanner *bufio.Scanner) string {
+	fmt.Println("2. What will you mostly use it for?")
+	fmt.Print("   quick chats / research / coding / autonomous tasks [chats]: ")
+	if scanner.Scan() {
+		if v := strings.ToLower(strings.TrimSpace(scanner.Text())); v != "" {
+			return v
+		}
+	}
+	return "chats"
+}
+
+// askQualityVsSpeed asks the quality-vs-speed preference in plain terms, with the honest
+// caution inline (advise-not-parent: a user who picks the heavier model isn't surprised by the
+// timeouts they effectively chose). Default FAST — the everyday-assistant goal favors responsiveness.
+func askQualityVsSpeed(scanner *bufio.Scanner) bool {
+	fmt.Println("3. Prefer the smartest answers (slower, may occasionally time out on this machine),")
+	fmt.Print("   or the fastest answers? [smart/fast] (fast): ")
+	if scanner.Scan() {
+		switch strings.ToLower(strings.TrimSpace(scanner.Text())) {
+		case "smart", "smartest", "quality", "s":
+			return true
+		}
+	}
+	return false
+}
+
+// modelPreferenceWeights maps the quality-vs-speed answer to routing weights the weighted
+// selector honors: quality leans toward the largest fitting tier, speed toward a smaller,
+// faster one. Moderate (not extreme) so "fast" still lands on a capable model, not the floor.
+func modelPreferenceWeights(preferQuality bool) llm.RoutingWeights {
+	if preferQuality {
+		return llm.RoutingWeights{Efficacy: 0.7, Speed: 0.3}
+	}
+	return llm.RoutingWeights{Efficacy: 0.3, Speed: 0.7}
+}
+
+// explainModelChoice states, in plain language, WHY this model was recommended from the user's
+// answers, and — when they chose the smarter/heavier path — the honest timeout caution.
+func explainModelChoice(rec llm.ChatModel, profile llm.HostUsageProfile, useCase string, preferQuality bool) {
+	share := "sharing this machine with other apps"
+	if profile == llm.HostProfileDedicated {
+		share = "a mostly-dedicated machine"
+	}
+	pref := "fast answers"
+	if preferQuality {
+		pref = "the smartest answers"
+	}
+	fmt.Printf("\nFor %s and a preference for %s, I recommend %s (~%.1fGB).\n", share, pref, rec.Label, modelSizeGB(rec))
+	if preferQuality {
+		fmt.Println("Heads up: smarter models are heavier and slower — on this machine they may occasionally")
+		fmt.Println("time out on long turns. You can switch to a faster model anytime in settings.")
 	}
 }
 

@@ -310,6 +310,15 @@ func SelectChatModelContended(totalRAMBytes uint64, profile HostUsageProfile) Ch
 	return SelectChatModel(contentionAwareRAM(totalRAMBytes, profile))
 }
 
+// SelectChatModelContendedWeighted is the setup pick: it fits the contention-aware RAM budget
+// (from the resource-sharing answer -> profile) AND applies the quality-vs-speed weighting (from
+// the preference answer). Among the models that fit how the box is actually used, a quality-leaning
+// weight picks the largest fitting tier and a speed-leaning weight a smaller, faster one — so the
+// two jargon-free setup levers jointly determine the recommendation.
+func SelectChatModelContendedWeighted(totalRAMBytes uint64, profile HostUsageProfile, weights RoutingWeights) ChatModel {
+	return SelectChatModelWeighted(contentionAwareRAM(totalRAMBytes, profile), weights)
+}
+
 // SelectChatModelWeighted recommends a curated chat tier for the given hardware, honoring
 // the operator's metascore weights — that is the point of the weighting. Among the tiers
 // that fit RAM it scores each by the real routing metascore using size-based priors: a

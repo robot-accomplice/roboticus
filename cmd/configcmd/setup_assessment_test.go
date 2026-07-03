@@ -9,26 +9,28 @@ import (
 	"roboticus/internal/llm"
 )
 
-// When the hardware supports a model larger than the floor, the bootstrap prompt must
-// OFFER the recommended model and HONOR the choice: 'r' installs the recommended spec,
-// Enter keeps the fast floor default, 'n' declines. This is the install-side of the
-// hardware-aware recommendation -- the user can opt up front, not only via the runtime
-// nudge -- so the choice must map to the right spec, never silently install the wrong one.
+// When the hardware supports a model larger than the floor, the bootstrap prompt asks three
+// jargon-free questions (sharing -> profile, quality-vs-speed -> weights) and recommends the
+// model that fits those answers. Enter at the final prompt installs the recommendation, 'f'
+// installs the floor, 'n' declines. The choice must map to the right spec, never silently the wrong one.
 func TestPromptLocalChatModel_OffersAndHonorsRecommended(t *testing.T) {
+	const host = 64 * 1024 * 1024 * 1024 // 64 GB -> above the floor, so the 3-question flow runs
 	floor := llm.FloorChatModel()
-	rec := llm.SelectChatModel(64 * 1024 * 1024 * 1024) // 64 GB -> top tier, above the floor
-	if rec.ID == floor.ID {
+	if llm.SelectChatModel(host).ID == floor.ID {
 		t.Skip("single-tier catalog: no larger-than-floor recommendation to offer")
 	}
-	a := hardware.Assessment{RecommendedChatModel: rec}
+	a := hardware.Assessment{TotalRAMBytes: host}
 
-	if got := promptLocalChatModel(bufio.NewScanner(strings.NewReader("r\n")), a); got == nil || got.File != rec.GGUF.File {
-		t.Fatalf("'r' must install the recommended model %q, got %+v", rec.GGUF.File, got)
+	// "shared + smart" -> the largest model fitting the contended budget; Enter installs it.
+	// Inputs in order: resource-sharing, use-case, quality-vs-speed, final choice.
+	want := llm.SelectChatModelContendedWeighted(host, llm.HostProfileShared, modelPreferenceWeights(true))
+	if got := promptLocalChatModel(bufio.NewScanner(strings.NewReader("shared\nchats\nsmart\n\n")), a); got == nil || got.File != want.GGUF.File {
+		t.Fatalf("Enter must install the recommended model %q, got %+v", want.GGUF.File, got)
 	}
-	if got := promptLocalChatModel(bufio.NewScanner(strings.NewReader("\n")), a); got == nil || got.File != floor.GGUF.File {
-		t.Fatalf("Enter must keep the floor default %q, got %+v", floor.GGUF.File, got)
+	if got := promptLocalChatModel(bufio.NewScanner(strings.NewReader("shared\nchats\nfast\nf\n")), a); got == nil || got.File != floor.GGUF.File {
+		t.Fatalf("'f' must install the floor %q, got %+v", floor.GGUF.File, got)
 	}
-	if got := promptLocalChatModel(bufio.NewScanner(strings.NewReader("n\n")), a); got != nil {
+	if got := promptLocalChatModel(bufio.NewScanner(strings.NewReader("shared\nchats\nfast\nn\n")), a); got != nil {
 		t.Fatalf("'n' must decline (nil), got %+v", got)
 	}
 }
