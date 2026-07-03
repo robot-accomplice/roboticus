@@ -11,6 +11,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rs/zerolog/log"
+
+	"roboticus/internal/core"
 	"roboticus/internal/oauth"
 )
 
@@ -208,4 +211,108 @@ func getJSON(ctx context.Context, u string, out any) error {
 		return err
 	}
 	return json.Unmarshal(raw, out)
+}
+
+// MCPOAuthTokenKey is the keystore key holding the OAuth token JSON for an MCP server.
+func MCPOAuthTokenKey(serverName string) string {
+	return "mcp_oauth_" + strings.TrimSpace(serverName)
+}
+
+// AuthorizeMCPServer runs the turnkey OAuth flow for an MCP server end to end: discover
+// its authorization server + dynamically register a client (DiscoverAndRegister), open
+// the browser authorize page and exchange the callback for tokens (RunOAuthPKCEFlow),
+// and store the token JSON in the keystore. It returns the entry updated with the
+// non-secret OAuth fields to persist so later connects can auto-refresh without
+// re-authorizing. The operator pastes NO token.
+func AuthorizeMCPServer(ctx context.Context, entry core.MCPServerEntry, ks *core.Keystore) (core.MCPServerEntry, error) {
+	if strings.TrimSpace(entry.URL) == "" {
+		return entry, fmt.Errorf("mcp oauth: server %q has no URL to discover an authorization server from", entry.Name)
+	}
+	if ks == nil {
+		return entry, fmt.Errorf("mcp oauth: a keystore is required to store the OAuth token")
+	}
+	pkceCfg, err := DiscoverAndRegister(ctx, entry.URL, 0, nil)
+	if err != nil {
+		return entry, err
+	}
+	token, err := oauth.RunOAuthPKCEFlow(ctx, pkceCfg)
+	if err != nil {
+		return entry, err
+	}
+	if err := storeMCPOAuthToken(ks, entry.Name, token); err != nil {
+		return entry, err
+	}
+	entry.OAuth = true
+	entry.OAuthClientID = pkceCfg.ClientID
+	entry.OAuthTokenURL = pkceCfg.TokenURL
+	entry.AuthTokenEnv = "" // the OAuth Bearer supersedes any static token env for this server
+	return entry, nil
+}
+
+func storeMCPOAuthToken(ks *core.Keystore, name string, token *oauth.OAuthToken) error {
+	b, err := json.Marshal(token)
+	if err != nil {
+		return err
+	}
+	return ks.Set(MCPOAuthTokenKey(name), string(b))
+}
+
+// resolveMCPOAuthBearer loads the stored OAuth token for an MCP server, refreshes it if
+// expired and refreshable (re-storing the new token), and returns the Authorization
+// header value. Returns "" (no error) when no token is stored yet — the server is
+// simply unauthorized until `mcp auth` runs.
+func resolveMCPOAuthBearer(ctx context.Context, entry core.MCPServerEntry, ks *core.Keystore) (string, error) {
+	if ks == nil {
+		return "", nil
+	}
+	raw := ks.GetOrEmpty(MCPOAuthTokenKey(entry.Name))
+	if strings.TrimSpace(raw) == "" {
+		return "", nil
+	}
+	var token oauth.OAuthToken
+	if err := json.Unmarshal([]byte(raw), &token); err != nil {
+		return "", fmt.Errorf("mcp oauth: stored token for %q is corrupt: %w", entry.Name, err)
+	}
+	if token.IsExpired() && strings.TrimSpace(token.RefreshToken) != "" && strings.TrimSpace(entry.OAuthTokenURL) != "" {
+		refreshed, err := oauth.RefreshOAuthToken(ctx, entry.OAuthTokenURL, entry.OAuthClientID, token.RefreshToken)
+		if err != nil {
+			return "", fmt.Errorf("mcp oauth: refresh token for %q: %w", entry.Name, err)
+		}
+		if strings.TrimSpace(refreshed.RefreshToken) == "" {
+			refreshed.RefreshToken = token.RefreshToken // some servers omit it on refresh; keep the old one
+		}
+		token = *refreshed
+		_ = storeMCPOAuthToken(ks, entry.Name, &token)
+	}
+	if strings.TrimSpace(token.AccessToken) == "" {
+		return "", nil
+	}
+	return "Bearer " + token.AccessToken, nil
+}
+
+// ConfigsFromCoreEntriesWithAuth is ConfigsFromCoreEntries plus per-server OAuth Bearer
+// resolution from the keystore (with auto-refresh) for OAuth-enabled entries. The daemon
+// uses this on connect; the pure ConfigsFromCoreEntries stays for validation/tests with
+// no keystore. A failed/absent token connects the server WITHOUT the Bearer rather than
+// dropping it (the server itself then returns 401, which is diagnosable).
+func ConfigsFromCoreEntriesWithAuth(ctx context.Context, entries []core.MCPServerEntry, ks *core.Keystore) []McpServerConfig {
+	out := ConfigsFromCoreEntries(entries)
+	for i := range entries {
+		if !entries[i].OAuth {
+			continue
+		}
+		bearer, err := resolveMCPOAuthBearer(ctx, entries[i], ks)
+		if err != nil {
+			log.Warn().Str("server", entries[i].Name).Err(err).Msg("mcp: OAuth bearer resolution failed; connecting without it")
+			continue
+		}
+		if bearer == "" {
+			continue
+		}
+		if out[i].Headers == nil {
+			out[i].Headers = map[string]string{}
+		}
+		out[i].Headers["Authorization"] = bearer
+	}
+	return out
 }

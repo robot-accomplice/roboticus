@@ -236,7 +236,10 @@ func (d *Daemon) startMCPSubsystem(ctx context.Context) {
 	// Non-fatal: individual server failures are logged, not fatal.
 	if len(d.cfg.MCP.Servers) > 0 {
 		mcpCtx, mcpCancel := context.WithTimeout(ctx, 30*time.Second)
-		mcpServers := mcp.ConfigsFromCoreEntries(d.cfg.MCP.Servers)
+		// OAuth-authorized servers apply + auto-refresh their keystore token on connect;
+		// a nil keystore or unauthorized server simply connects without the Bearer.
+		mcpKS, _ := core.OpenKeystoreMachineForConfig(d.cfg)
+		mcpServers := mcp.ConfigsFromCoreEntriesWithAuth(mcpCtx, d.cfg.MCP.Servers, mcpKS)
 		connected := d.appState.MCP.ConnectAll(mcpCtx, mcpServers)
 		mcpCancel()
 		log.Info().Int("connected", connected).Int("configured", len(d.cfg.MCP.Servers)).Msg("MCP server connections established")

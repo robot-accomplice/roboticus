@@ -2,12 +2,56 @@ package channels
 
 import (
 	"fmt"
+	"strings"
+
 	"roboticus/cmd/internal/cmdutil"
 	"roboticus/internal/core"
 	"roboticus/internal/mcp"
 
 	"github.com/spf13/cobra"
 )
+
+var mcpAuthCmd = &cobra.Command{
+	Use:   "auth <NAME>",
+	Short: "Authorize an MCP server via OAuth — opens a browser authorize page, no token to paste",
+	Args:  cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		name := args[0]
+		cfg, err := cmdutil.LoadConfig()
+		if err != nil {
+			return err
+		}
+		idx := -1
+		for i := range cfg.MCP.Servers {
+			if strings.EqualFold(cfg.MCP.Servers[i].Name, name) {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			return fmt.Errorf("no MCP server named %q — add it under [[mcp.servers]] first", name)
+		}
+		ks, err := core.OpenKeystoreMachineForConfig(&cfg)
+		if err != nil {
+			return fmt.Errorf("open keystore: %w", err)
+		}
+		cmdutil.PrintSection("MCP · authorize " + name)
+		updated, err := mcp.AuthorizeMCPServer(cmd.Context(), cfg.MCP.Servers[idx], ks)
+		if err != nil {
+			return fmt.Errorf("authorize %q: %w", name, err)
+		}
+		cfg.MCP.Servers[idx] = updated
+		content, err := core.MarshalTOML(&cfg)
+		if err != nil {
+			return err
+		}
+		if _, err := core.WriteConfigRawWithOptions(content, core.ConfigPatchOptions{}); err != nil {
+			return fmt.Errorf("persist config: %w", err)
+		}
+		cmdutil.PrintOK("authorized — OAuth token stored in the keystore; %s connects with it on next daemon restart", name)
+		return nil
+	},
+}
 
 var mcpCmd = &cobra.Command{
 	Use:   "mcp",
@@ -110,7 +154,7 @@ var mcpValidateSSECmd = &cobra.Command{
 }
 
 func init() {
-	mcpCmd.AddCommand(mcpListCmd, mcpConnectCmd, mcpDisconnectCmd, mcpShowCmd, mcpTestCmd, mcpValidateSSECmd)
+	mcpCmd.AddCommand(mcpListCmd, mcpConnectCmd, mcpDisconnectCmd, mcpShowCmd, mcpTestCmd, mcpValidateSSECmd, mcpAuthCmd)
 }
 
 func connectLocalMCP(cmd *cobra.Command, name string) error {

@@ -52,6 +52,14 @@ type MCPServerEntry struct {
 	Enabled       bool              `json:"enabled" toml:"enabled" mapstructure:"enabled"`
 	AuthTokenEnv  string            `json:"auth_token_env,omitempty" toml:"auth_token_env" mapstructure:"auth_token_env"`
 	ToolAllowlist []string          `json:"tool_allowlist,omitempty" toml:"tool_allowlist" mapstructure:"tool_allowlist"`
+	// OAuth marks a server authorized via the turnkey OAuth flow (`mcp auth <name>`):
+	// the access/refresh token lives in the keystore (key "mcp_oauth_<name>"), and the
+	// runtime applies + auto-refreshes it on connect. OAuthClientID/OAuthTokenURL are
+	// the dynamically-registered client id and the token endpoint used to refresh; they
+	// are non-secret, so they persist in config while the token stays in the keystore.
+	OAuth         bool   `json:"oauth,omitempty" toml:"oauth" mapstructure:"oauth"`
+	OAuthClientID string `json:"oauth_client_id,omitempty" toml:"oauth_client_id" mapstructure:"oauth_client_id"`
+	OAuthTokenURL string `json:"oauth_token_url,omitempty" toml:"oauth_token_url" mapstructure:"oauth_token_url"`
 }
 
 // ApprovalsConfig controls human-in-the-loop tool gating.
