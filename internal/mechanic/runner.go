@@ -81,6 +81,11 @@ func selectDomains(deps Deps, filter []string) []DomainRepairer {
 		all = append(all, autonomicDomain{store: deps.Store, cfg: deps.Config, path: deps.ConfigPath})
 		all = append(all, toolBloatDomain{store: deps.Store, cfg: deps.Config, path: deps.ConfigPath})
 	}
+	// Model-fit is advisory (no config write of its own), so it needs only the store +
+	// config, not a writable ConfigPath.
+	if deps.Store != nil && deps.Config != nil {
+		all = append(all, modelFitDomain{store: deps.Store, cfg: deps.Config})
+	}
 
 	if len(filter) == 0 {
 		return all

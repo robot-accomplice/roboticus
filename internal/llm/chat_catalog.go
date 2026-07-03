@@ -189,15 +189,23 @@ const (
 	chatModelRuntimeOverheadDenom = 4
 )
 
+// EstimatedFootprintForSize estimates the resident memory a served GGUF of the given file
+// size needs (weights + KV/runtime overhead). Exported so a caller holding only a size — e.g.
+// the config's pinned [models.local_chat_host].gguf — computes the SAME footprint the catalog
+// uses, without re-deriving the overhead ratio (DRY).
+func EstimatedFootprintForSize(sizeBytes int64) uint64 {
+	if sizeBytes <= 0 {
+		return 0
+	}
+	return uint64(sizeBytes) * chatModelRuntimeOverheadNumer / chatModelRuntimeOverheadDenom
+}
+
 // EstimatedFootprintBytes estimates the resident memory the model needs when served: the
 // GGUF weights plus KV-cache/runtime overhead. It fits a model to a MEASURED available-RAM
 // budget (the mechanic's contended footprint) — distinct from MinRAMBytes, the coarse total-RAM
 // TIER used at setup before any turn has run.
 func (m ChatModel) EstimatedFootprintBytes() uint64 {
-	if m.GGUF.Size <= 0 {
-		return 0
-	}
-	return uint64(m.GGUF.Size) * chatModelRuntimeOverheadNumer / chatModelRuntimeOverheadDenom
+	return EstimatedFootprintForSize(m.GGUF.Size)
 }
 
 // FitsBudget reports whether the model's estimated footprint fits within availableBytes — a

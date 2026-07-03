@@ -263,7 +263,7 @@ func (d *Daemon) reportAutonomicAvailable(ctx context.Context) string {
 		return ""
 	}
 	rep, err := mechanic.RunMechanic(ctx, mechanic.Deps{Store: d.store, Config: d.cfg, ConfigPath: d.configPath}, mechanic.Options{
-		Domains: []string{mechanic.DomainAutonomic, mechanic.DomainToolBloat},
+		Domains: []string{mechanic.DomainAutonomic, mechanic.DomainToolBloat, mechanic.DomainModelFit},
 		Apply:   false,
 	})
 	if err != nil {
@@ -293,6 +293,13 @@ func (d *Daemon) reportAutonomicAvailable(ctx context.Context) string {
 				Str("evidence", rec.Evidence).
 				Msg("autonomic: tool-surface bloat self-heal recommended; run `roboticus mechanic --repair` to apply (prompt-first; heartbeat does not auto-apply)")
 			parts = append(parts, fmt.Sprintf("top_k %d->%d", rec.CurrentTopK, rec.ProposedTopK))
+		case mechanic.ModelFitRecommendation:
+			log.Warn().
+				Str("reason", rec.ReasonCode).
+				Str("recommended_model", rec.RecommendedID).
+				Str("evidence", rec.Evidence).
+				Msg("autonomic: local model is oversized for the host's measured RAM; switch via the Models page (advisory — a model switch downloads + restarts)")
+			parts = append(parts, "model->"+rec.RecommendedID)
 		}
 	}
 	if len(parts) == 0 {
