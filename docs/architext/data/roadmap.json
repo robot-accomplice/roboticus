@@ -1856,6 +1856,21 @@
         "internal/agent/littlelamb/littlelamb.go Route()",
         "RCA: DeepSeek soak turn 3f62b22d seq 7 littlelamb_tool_call_forced -> seq 11 hallucinated 1234/us-east-1/$500"
       ]
+    },
+    {
+      "id": "agent-operator-authorized-self-config",
+      "title": "Agent updates its own configuration at the operator's behest",
+      "summary": "v1.4.0: expose config mutation as an operator-authorized agent capability. On an authenticated operator request the agent applies validated config changes (model, agency/autonomy, allowlists, integrations/MCP) through the SAME validated write path as `config set` (safeUnmarshalConfig + Validate + atomicWriteFile), gated by authority (authority-increasing changes require an operator claim, mirroring `config set --confirm-authority`), surfaced and audited. Motivated by the Duncan setup where the operator had to hand-edit TOML + restart; the agent should do this itself on request.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Agent capabilities",
+      "dateAdded": "2026-07-03T00:00:00Z",
+      "evidence": [
+        "cmd/configcmd/config_cmd.go set (validated write path)",
+        "internal/core/config_local_chat_host.go writeModelsConfig",
+        "operator directive 2026-07-03 (v1.4.0)"
+      ]
     }
   ]
 }
