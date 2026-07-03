@@ -463,6 +463,12 @@ func defaultContextBudgetConfig() ContextBudgetConfig {
 	}
 }
 
+// LeanToolSearchTopK is the lean tool-search base size: the number of always-present
+// tools exposed per turn by default. The model pulls more on demand (request_tools) rather
+// than the framework pre-loading the catalog. It is the target the autonomic mechanic's
+// tool-bloat repair proposes reducing an inflated tool_search.top_k back toward.
+const LeanToolSearchTopK = 3
+
 // defaultToolSearchConfig returns the default ToolSearchConfig sub-struct.
 //
 // Tool search defaults mirror Rust's hard-coded SearchConfig::default
@@ -481,7 +487,7 @@ func defaultToolSearchConfig() ToolSearchConfig {
 		// TopK == the base size means base-only by default; raise tool_search.top_k in TOML
 		// for a query-ranked opportunistic head. get_memory_stats/introspect/get_runtime_context
 		// moved to the catalog (pullable), not dropped.
-		TopK:        3,
+		TopK:        LeanToolSearchTopK,
 		TokenBudget: 4000,
 		AlwaysInclude: []string{
 			"request_tools", // escape hatch: pull any catalog tool on demand

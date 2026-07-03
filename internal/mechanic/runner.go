@@ -79,6 +79,7 @@ func selectDomains(deps Deps, filter []string) []DomainRepairer {
 	// ctx window), and a config path to write the propose-only ctx_size reduction.
 	if deps.Store != nil && deps.Config != nil && deps.ConfigPath != "" {
 		all = append(all, autonomicDomain{store: deps.Store, cfg: deps.Config, path: deps.ConfigPath})
+		all = append(all, toolBloatDomain{store: deps.Store, cfg: deps.Config, path: deps.ConfigPath})
 	}
 
 	if len(filter) == 0 {

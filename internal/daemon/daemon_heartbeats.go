@@ -260,7 +260,7 @@ func (d *Daemon) reportAutonomicAvailable(ctx context.Context) string {
 		return ""
 	}
 	rep, err := mechanic.RunMechanic(ctx, mechanic.Deps{Store: d.store, Config: d.cfg, ConfigPath: d.configPath}, mechanic.Options{
-		Domains: []string{mechanic.DomainAutonomic},
+		Domains: []string{mechanic.DomainAutonomic, mechanic.DomainToolBloat},
 		Apply:   false,
 	})
 	if err != nil {
@@ -271,23 +271,31 @@ func (d *Daemon) reportAutonomicAvailable(ctx context.Context) string {
 		log.Warn().Err(errs[0]).Msg("autonomic: heartbeat detection failed")
 		return ""
 	}
+	var parts []string
 	for _, dom := range rep.Domains {
-		if dom.Domain != mechanic.DomainAutonomic {
-			continue
+		switch rec := dom.Detail.(type) {
+		case mechanic.CtxReductionRecommendation:
+			log.Warn().
+				Str("reason", rec.ReasonCode).
+				Int("current_ctx", rec.CurrentCtxSize).
+				Int("proposed_ctx", rec.ProposedCtxSize).
+				Str("evidence", rec.Evidence).
+				Msg("autonomic: memory-pressure self-heal recommended; run `roboticus mechanic --repair` to apply (prompt-first; heartbeat does not auto-apply)")
+			parts = append(parts, fmt.Sprintf("ctx_size %d->%d", rec.CurrentCtxSize, rec.ProposedCtxSize))
+		case mechanic.ToolSearchReductionRecommendation:
+			log.Warn().
+				Str("reason", rec.ReasonCode).
+				Int("current_top_k", rec.CurrentTopK).
+				Int("proposed_top_k", rec.ProposedTopK).
+				Str("evidence", rec.Evidence).
+				Msg("autonomic: tool-surface bloat self-heal recommended; run `roboticus mechanic --repair` to apply (prompt-first; heartbeat does not auto-apply)")
+			parts = append(parts, fmt.Sprintf("top_k %d->%d", rec.CurrentTopK, rec.ProposedTopK))
 		}
-		rec, ok := dom.Detail.(mechanic.CtxReductionRecommendation)
-		if !ok {
-			return ""
-		}
-		log.Warn().
-			Str("reason", rec.ReasonCode).
-			Int("current_ctx", rec.CurrentCtxSize).
-			Int("proposed_ctx", rec.ProposedCtxSize).
-			Str("evidence", rec.Evidence).
-			Msg("autonomic: memory-pressure self-heal recommended; run `roboticus mechanic --repair` to apply (prompt-first; heartbeat does not auto-apply)")
-		return fmt.Sprintf("ctx_size %d->%d", rec.CurrentCtxSize, rec.ProposedCtxSize)
 	}
-	return ""
+	if len(parts) == 0 {
+		return ""
+	}
+	return strings.Join(parts, ",")
 }
 
 // reportWorkspaceDetritusAvailable runs the propose-only workspace domain against

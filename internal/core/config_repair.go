@@ -330,6 +330,32 @@ func SetLocalChatHostCtxSize(path string, ctxSize int) (backupPath string, err e
 	return backupPath, nil
 }
 
+// SetToolSearchTopK comment-preservingly rewrites [tool_search].top_k at path to topK (an
+// integer scalar, written bare), backing up the original and validating the result
+// (restoring on failure). It is the ACT primitive for the autonomic mechanic's tool-bloat
+// repair: reducing an inflated tool_search.top_k back toward the lean base shrinks the tool
+// schema carried in every prompt (the dominant prompt-latency driver). Takes effect on the
+// next turn (tool selection reads config live).
+func SetToolSearchTopK(path string, topK int) (backupPath string, err error) {
+	path = selectedConfigPath(path)
+	backupPath, err = BackupConfigFile(path, configRepairBackupMaxCount, configRepairBackupMaxAgeDays)
+	if err != nil {
+		return "", fmt.Errorf("backup config before tool_search.top_k repair: %w", err)
+	}
+	edit := func(lines []string) ([]string, error) {
+		return setOrInsertScalarValue(lines, "tool_search", "top_k", fmt.Sprintf("%d", topK))
+	}
+	if err := surgicalRewriteConfig(path, backupPath, edit); err != nil {
+		return backupPath, err
+	}
+	log.Warn().
+		Str("path", path).
+		Int("top_k", topK).
+		Str("backup", backupPath).
+		Msg("config: surgically rewrote [tool_search].top_k (comments preserved)")
+	return backupPath, nil
+}
+
 // quoteTOML renders a string as a TOML double-quoted scalar. The repaired
 // authority/ceiling values are simple identifiers (no quotes/backslashes), so a
 // plain double-quote wrap is exact; %q would also escape correctly if they ever

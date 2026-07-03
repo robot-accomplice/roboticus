@@ -35,3 +35,26 @@ func (s *Store) RecentResourceDiagnoses(ctx context.Context, limit int) ([]Resou
 	}
 	return out, rows.Err()
 }
+
+// RecentRequestToolCounts returns the request_tools count (how many tool schemas were
+// exposed to the model) for up to limit of the most recent turns, newest first. It is the
+// read half of the autonomic mechanic's tool-bloat conclusion: a sustained-high tool count
+// means the tool schema is inflating every prompt (the dominant prompt-latency driver).
+func (s *Store) RecentRequestToolCounts(ctx context.Context, limit int) ([]int, error) {
+	rows, err := s.QueryContext(ctx,
+		`SELECT request_tools FROM turn_diagnostics ORDER BY created_at DESC LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var out []int
+	for rows.Next() {
+		var n int
+		if err := rows.Scan(&n); err != nil {
+			return nil, err
+		}
+		out = append(out, n)
+	}
+	return out, rows.Err()
+}
