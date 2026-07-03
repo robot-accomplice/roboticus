@@ -27,19 +27,7 @@ func (l *Loop) blockToolNotOnSurface(ctx context.Context, session *Session, tc l
 	if toolAllowedForTurnSurface(session, execToolName) {
 		return false
 	}
-	l.resetReadOnlyExploration()
-	// A REAL registered tool the model deliberately called but the embedding
-	// pruner dropped is the genuine "selected surface was insufficient" signal
-	// that the design's Expanded() widening valve exists for. Record it on the
-	// session so the pipeline can drive an envelope-widening retry whose next
-	// surface includes the tool, rather than leaving the model hard-blocked on a
-	// starved surface (general case of agent-tool-use-consistency). An unknown /
-	// spurious call (Get == nil) is NOT recorded — it keeps the plain block + the
-	// available-tools enumeration so a weaker model pivots to a real equivalent.
 	isRealRegisteredTool := l.tools != nil && l.tools.Get(execToolName) != nil
-	if isRealRegisteredTool {
-		session.NoteOffSurfaceRealToolBlocked(execToolName)
-	}
 	// Rule 14: distinguish "the tool was in the catalog band (discoverable; the model
 	// should have hydrated it via request_tools) but not on the surface" from "truly
 	// absent" — the single most important distinction for a capability-denial RCA
@@ -50,6 +38,38 @@ func (l *Loop) blockToolNotOnSurface(ctx context.Context, session *Session, tc l
 			inCatalog = true
 			break
 		}
+	}
+	// AUTO-HYDRATE (v1.3.10): a real registered tool in the CATALOG band is one the
+	// model is ALREADY ALLOWED to use — it just skipped the request_tools hydration
+	// ceremony a weak local model cannot reliably perform (Duncan session: the model
+	// called read_inbox/obsidian_write directly, got "not on the selected surface",
+	// and narrated that block as a capability denial instead of retrying). The
+	// deliberate direct call IS the hydration request: surface the tool and let the
+	// call PROCEED to policy enforcement (loop_act runs enforceToolPolicy next) and
+	// execution, rather than hard-blocking. Grants nothing new — the catalog is the
+	// allowed-after-hydration band and authority/risk are still enforced downstream —
+	// it only removes the two-step ceremony and the excuse-inducing block message.
+	// Off-catalog / unknown calls fall through to the block + widen-retry below.
+	if inCatalog && isRealRegisteredTool {
+		session.SetSelectedToolDefs(append(session.SelectedToolDefs(), l.tools.DefFor(execToolName)))
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("tool_auto_hydrated", "info",
+				"catalog tool auto-hydrated on direct call",
+				"The model directly called a hydratable catalog tool without the request_tools step; the framework surfaced it and let the call proceed (still subject to tool policy) so a weak model is not dead-ended on the two-step hydration ceremony.",
+				map[string]any{"tool_name": execToolName})
+		}
+		return false
+	}
+	l.resetReadOnlyExploration()
+	// A REAL registered tool the model deliberately called but the embedding pruner
+	// dropped from BOTH surface and catalog is the genuine "selected surface was
+	// insufficient" signal the design's Expanded() widening valve exists for. Record
+	// it so the pipeline drives an envelope-widening retry whose next surface includes
+	// the tool. An unknown / spurious call (Get == nil) is NOT recorded — it keeps the
+	// plain block + available-tools enumeration so a weaker model pivots to a real
+	// equivalent.
+	if isRealRegisteredTool {
+		session.NoteOffSurfaceRealToolBlocked(execToolName)
 	}
 	output := fmt.Sprintf("[Tool %s rejected]: this tool is not on the selected tool surface for this turn.", tc.Function.Name)
 	if avail := selectedToolNamesForTurnSurface(session); len(avail) > 0 {
