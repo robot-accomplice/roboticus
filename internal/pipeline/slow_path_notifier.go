@@ -113,10 +113,33 @@ func slowPathInformMessage(coldStart, deadlineNear bool, phraseIdx int) string {
 	return msg
 }
 
-// slowPathInform fires the user-facing slow-path notice exactly once per turn.
-// Called from the watchdog when a stage crosses the liveness threshold. The
-// once-per-turn guard lives in pipelineContext (fired) so a long stage producing
-// repeated watchdog probes never spams the user. A nil notifier is a no-op.
+// markSlowPathInformed records that the slow-path interstitial has fired for sessionID and
+// reports whether this is the FIRST time (true => deliver now). Session-scoped so the "still
+// working" notice shows once per CONVERSATION, not once per turn — consecutive slow turns no
+// longer repeat it (#27). An empty sessionID returns true (the caller's per-turn guard still
+// prevents intra-turn spam). The set is bounded: on overflow it resets rather than growing
+// unbounded, so the worst case is one extra interstitial for an already-informed session.
+func (p *Pipeline) markSlowPathInformed(sessionID string) bool {
+	if sessionID == "" {
+		return true
+	}
+	p.slowPathSessionsMu.Lock()
+	defer p.slowPathSessionsMu.Unlock()
+	if _, ok := p.slowPathSessions[sessionID]; ok {
+		return false
+	}
+	if p.slowPathSessions == nil || len(p.slowPathSessions) >= slowPathSessionsCap {
+		p.slowPathSessions = make(map[string]struct{}, 64)
+	}
+	p.slowPathSessions[sessionID] = struct{}{}
+	return true
+}
+
+// slowPathInform fires the user-facing slow-path notice once per CONVERSATION. Called from
+// the watchdog when a stage crosses the liveness threshold. Two guards compose: the per-turn
+// flag in pipelineContext stops repeated watchdog probes within one turn from spamming, and
+// the session-scoped set (markSlowPathInformed) stops consecutive slow turns from repeating
+// the notice across the conversation. A nil notifier is a no-op.
 func (p *Pipeline) slowPathInform(ctx context.Context, pc *pipelineContext) {
 	if p.slowPathNotifier == nil || pc == nil {
 		return
@@ -125,6 +148,14 @@ func (p *Pipeline) slowPathInform(ctx context.Context, pc *pipelineContext) {
 		return
 	}
 	pc.slowPathInformed = true
+
+	sessionID := ""
+	if pc.session != nil {
+		sessionID = pc.session.ID
+	}
+	if !p.markSlowPathInformed(sessionID) {
+		return
+	}
 
 	deadlineNear := false
 	if dl, ok := ctx.Deadline(); ok {

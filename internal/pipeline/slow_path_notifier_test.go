@@ -21,6 +21,7 @@ package pipeline
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -224,4 +225,36 @@ func containsRaiseLimitOffer(msg string) bool {
 
 func containsFold(haystack, needle string) bool {
 	return strings.Contains(strings.ToLower(haystack), strings.ToLower(needle))
+}
+
+// The slow-path interstitial is deduped per CONVERSATION, not per turn (#27): consecutive
+// slow turns in one session must not repeat "still working". markSlowPathInformed is the
+// session-scoped guard — first time true (deliver), thereafter false — bounded so a long
+// daemon can't leak.
+func TestSlowPathInform_SessionScopedDedup(t *testing.T) {
+	p := &Pipeline{}
+
+	// First slow turn in session s1 delivers; a later slow turn in s1 does not.
+	if !p.markSlowPathInformed("s1") {
+		t.Fatal("first slow turn in a session must deliver the interstitial")
+	}
+	if p.markSlowPathInformed("s1") {
+		t.Fatal("a later slow turn in the same session must NOT repeat the interstitial")
+	}
+	// A different session is independent.
+	if !p.markSlowPathInformed("s2") {
+		t.Fatal("a different session must get its own first interstitial")
+	}
+	// No session id falls back to deliver (the per-turn guard still prevents intra-turn spam).
+	if !p.markSlowPathInformed("") {
+		t.Fatal("an empty session id must not suppress delivery")
+	}
+
+	// Bounded: past the cap the set resets rather than growing unbounded.
+	for i := 0; i < slowPathSessionsCap+10; i++ {
+		p.markSlowPathInformed("cap-" + strconv.Itoa(i))
+	}
+	if len(p.slowPathSessions) > slowPathSessionsCap {
+		t.Fatalf("dedup set must stay bounded at %d, got %d", slowPathSessionsCap, len(p.slowPathSessions))
+	}
 }

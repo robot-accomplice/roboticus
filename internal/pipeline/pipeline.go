@@ -187,7 +187,17 @@ type Pipeline struct {
 	securityClaimCfg core.ClaimSecurityConfig
 	sessionLocksMu   sync.Mutex
 	sessionLocks     map[string]*pipelineSessionLock
+	// slowPathSessions records session IDs that have already seen the slow-path
+	// "still working" interstitial, so it fires once per CONVERSATION, not once per
+	// turn (consecutive slow turns previously repeated it). Bounded (slowPathSessionsCap)
+	// so a long-lived daemon cannot leak. Written/read under slowPathSessionsMu.
+	slowPathSessionsMu sync.Mutex
+	slowPathSessions   map[string]struct{}
 }
+
+// slowPathSessionsCap bounds the slow-path dedup set. On overflow the set resets, so the
+// worst case is one extra interstitial for an already-informed session — never a leak.
+const slowPathSessionsCap = 4096
 
 type pipelineSessionLock struct {
 	mu   sync.Mutex
