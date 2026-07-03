@@ -92,9 +92,27 @@ func (c *Client) marshalOpenAICompatibleWithMessages(req *Request, msgs []map[st
 	}
 	if len(req.Stop) > 0 {
 		payload["stop"] = req.Stop
+	} else if c.provider != nil && c.provider.IsLocal {
+		// A local llama.cpp / Ollama chat model can emit chat-template turn/EOS control
+		// tokens as TEXT past its turn (the same leak StripProviderControlTokens cleans from
+		// OUTPUT); stop generation ON them so the agent loop's parse boundary stays clean and
+		// the model does not run on into a hallucinated next turn (wasted generation on the
+		// single local cognition slot). These markers never appear inside a single legitimate
+		// assistant turn, so a model family that doesn't use one simply never trips it (no-op).
+		// Local-only, mirroring cache_prompt above; cloud providers apply their own templates
+		// and keep the caller's explicit Stop.
+		payload["stop"] = localChatStopSequences
 	}
 	return json.Marshal(payload)
 }
+
+// localChatStopSequences are the chat-template turn/EOS control tokens generation stops on
+// for a LOCAL chat route (bundled llama.cpp sidecar or local Ollama). It is the union of the
+// common instruct families — ChatML (<|im_start|>/<|im_end|>), GPT (<|endoftext|>), Llama
+// (</s>) — so it is model-agnostic within the local catalog. It mirrors the agent-side output
+// strip list (chatTemplateControlTokens) but is a distinct generation-control concern applied
+// at the provider request boundary.
+var localChatStopSequences = []string{"<|im_start|>", "<|im_end|>", "<|eom|>", "<|endoftext|>", "</s>"}
 
 func (c *Client) marshalAnthropic(req *Request) ([]byte, error) {
 	meta := c.normalizeProviderMessages(req)
