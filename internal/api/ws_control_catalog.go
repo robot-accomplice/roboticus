@@ -115,9 +115,50 @@ func handleCatalogInstallControl(ctx context.Context, deps WSHandlerDeps, cmd Co
 		SHA256:   resolved.SHA256,
 		Size:     resolved.Size,
 	}
+	// A download is already underway: instead of silently rejecting, honor the caller's
+	// on_conflict directive (from the UI prompt) or, with none, return a conflict so the UI
+	// can prompt: cancel-and-replace / queue / cancel-the-new.
+	onConflict := strings.TrimSpace(stringFromPatch(cmd.Patch, "on_conflict"))
+	if chatDownloads.active() {
+		switch onConflict {
+		case "queue":
+			pos := chatDownloads.enqueue(spec, pin)
+			return ServerMessage{
+				Type:      "models.catalog.install.queued.response",
+				Data:      map[string]any{"request_id": requestID, "repo": resolved.Repo, "file": resolved.File, "queued": true, "position": pos},
+				Timestamp: time.Now().UTC().Format(time.RFC3339),
+			}
+		case "replace":
+			// Queue the new one, then cancel the active download — the canceled download's
+			// goroutine drains the queue and starts the new one (serial hand-off; no slot race).
+			chatDownloads.enqueue(spec, pin)
+			chatDownloads.cancelActive()
+			return ServerMessage{
+				Type:      "models.catalog.install.response",
+				Data:      map[string]any{"request_id": requestID, "repo": resolved.Repo, "file": resolved.File, "downloading": true, "replacing": true, "restart_required": false},
+				Timestamp: time.Now().UTC().Format(time.RFC3339),
+			}
+		default:
+			return ServerMessage{
+				Type: "models.catalog.install.conflict.response",
+				Data: map[string]any{
+					"request_id": requestID,
+					"requested":  map[string]any{"repo": resolved.Repo, "file": resolved.File, "quant": resolved.Quant, "size": resolved.Size},
+					"active":     chatDownloads.snapshot(),
+				},
+				Timestamp: time.Now().UTC().Format(time.RFC3339),
+			}
+		}
+	}
+
 	if !startChatModelInstall(deps, spec, pin) {
-		return controlErrorWithRequest("models.catalog.install.error", "already_downloading",
-			"a model download is already in progress", nil, requestID)
+		// Raced with another install between active() and start(): queue rather than drop.
+		chatDownloads.enqueue(spec, pin)
+		return ServerMessage{
+			Type:      "models.catalog.install.queued.response",
+			Data:      map[string]any{"request_id": requestID, "repo": resolved.Repo, "file": resolved.File, "queued": true},
+			Timestamp: time.Now().UTC().Format(time.RFC3339),
+		}
 	}
 
 	return ServerMessage{
@@ -202,6 +243,13 @@ func startChatModelInstall(deps WSHandlerDeps, spec llm.GGUFSpec, pin core.GGUFS
 				chatDownloads.fail("download panicked")
 				notify()
 				log.Error().Interface("panic", rec).Str("repo", spec.Repo).Msg("chat-model-install: panic in background download")
+			}
+			// Hand the single install slot to the next queued download, if any. Runs on
+			// EVERY terminal path (success, failure, panic, operator cancel), which is how
+			// queued and cancel-and-replace downloads start serially instead of racing the
+			// slot. Recursion is safe: startChatModelInstall spawns a new goroutine.
+			if next, ok := chatDownloads.dequeue(); ok {
+				startChatModelInstall(deps, next.spec, next.pin)
 			}
 		}()
 		dlCtx, cancel := context.WithCancel(context.Background())

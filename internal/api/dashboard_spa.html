@@ -3409,6 +3409,55 @@
     return requestDashboardConfirmation(unsafeConfigWarningText(err.data), { confirmLabel: 'Save Anyway' });
   }
 
+  // Three-way prompt shown when a model download is requested while one is already
+  // underway. Resolves 'replace' | 'queue' | 'cancel'. Mirrors requestDashboardConfirmation's
+  // overlay so it feels native, but offers three actions instead of a binary confirm.
+  function requestDownloadConflictChoice(activeLabel, newLabel) {
+    return new Promise(function(resolve) {
+      var existing = document.getElementById('dashboard-confirm-overlay');
+      if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+      var overlay = document.createElement('div');
+      overlay.id = 'dashboard-confirm-overlay';
+      overlay.setAttribute('role', 'dialog');
+      overlay.setAttribute('aria-modal', 'true');
+      overlay.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,0.62);display:flex;align-items:center;justify-content:center;padding:1rem';
+      var panel = document.createElement('div');
+      panel.style.cssText = 'max-width:36rem;width:min(36rem,100%);background:var(--surface);border:1px solid var(--border);box-shadow:0 20px 70px rgba(0,0,0,0.45);border-radius:var(--radius);padding:1rem;color:var(--text)';
+      var title = document.createElement('div');
+      title.style.cssText = 'font-family:var(--font-headline);font-size:0.75rem;letter-spacing:0.16em;text-transform:uppercase;color:var(--accent);margin-bottom:0.75rem';
+      title.textContent = 'Download already underway';
+      var body = document.createElement('div');
+      body.style.cssText = 'white-space:pre-wrap;line-height:1.45;color:var(--text);font-size:0.9rem;margin-bottom:1rem';
+      body.textContent = 'A model file download is already underway (' + activeLabel + '). Would you like to cancel that download and download "' + newLabel + '" instead, add the new model file to the queue, or cancel the new download?';
+      var actions = document.createElement('div');
+      actions.style.cssText = 'display:flex;gap:0.5rem;justify-content:flex-end;flex-wrap:wrap';
+      var done = function(value) {
+        document.removeEventListener('keydown', onKey);
+        if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+        resolve(value);
+      };
+      var onKey = function(e) { if (e.key === 'Escape') done('cancel'); };
+      var mk = function(label, cls, val) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = cls;
+        b.textContent = label;
+        b.addEventListener('click', function() { done(val); });
+        return b;
+      };
+      actions.appendChild(mk('Cancel the new download', 'btn secondary', 'cancel'));
+      actions.appendChild(mk('Add to queue', 'btn secondary', 'queue'));
+      actions.appendChild(mk('Cancel that & download this', 'btn', 'replace'));
+      panel.appendChild(title);
+      panel.appendChild(body);
+      panel.appendChild(actions);
+      overlay.appendChild(panel);
+      overlay.addEventListener('click', function(e) { if (e.target === overlay) done('cancel'); });
+      document.addEventListener('keydown', onKey);
+      document.body.appendChild(overlay);
+    });
+  }
+
   function requestDashboardConfirmation(message, options) {
     options = options || {};
     return new Promise(function(resolve) {
@@ -8511,8 +8560,10 @@
       var dlBanner = '';
       if (cd && cd.status === 'downloading') {
         dlBanner = '<div style="margin-bottom:1.25rem;padding:14px 18px;background:var(--surface-2);border:1px solid var(--accent-glow);border-radius:6px">'
-          + '<div style="display:flex;justify-content:space-between;align-items:center;font-size:0.8rem;color:var(--text);margin-bottom:9px"><span>Downloading <b style="font-family:var(--font-mono)">' + esc(cd.file || cd.repo || 'model') + '</b></span><span style="display:flex;align-items:center;gap:10px"><span id="chat-dl-elapsed" style="font-family:var(--font-mono);color:var(--text-dim)">' + (cd.started_at ? fmtDlElapsed(cd.started_at) : '0:00') + '</span><span id="chat-dl-pct" style="font-family:var(--font-mono);color:var(--accent)">' + (cd.pct || 0) + '%</span></span></div>'
-          + '<div style="height:8px;background:var(--surface);border-radius:4px;overflow:hidden"><div id="chat-dl-bar" style="height:100%;width:' + (cd.pct || 0) + '%;background:var(--accent);transition:width 0.3s"></div></div></div>';
+          + '<div style="display:flex;justify-content:space-between;align-items:center;font-size:0.8rem;color:var(--text);margin-bottom:9px"><span>Downloading <b style="font-family:var(--font-mono)">' + esc(cd.file || cd.repo || 'model') + '</b></span><span style="display:flex;align-items:center;gap:10px"><span id="chat-dl-elapsed" style="font-family:var(--font-mono);color:var(--text-dim)">' + (cd.started_at ? fmtDlElapsed(cd.started_at) : '0:00') + '</span><span id="chat-dl-pct" style="font-family:var(--font-mono);color:var(--accent)">' + (cd.pct || 0) + '%</span><button type="button" data-chat-dl-cancel="1" class="btn secondary" style="font-size:0.62rem;padding:2px 9px;line-height:1.25">Cancel</button></span></div>'
+          + '<div style="height:8px;background:var(--surface);border-radius:4px;overflow:hidden"><div id="chat-dl-bar" style="height:100%;width:' + (cd.pct || 0) + '%;background:var(--accent);transition:width 0.3s"></div></div>'
+          + ((cd.queued && cd.queued.length) ? '<div style="margin-top:9px;font-size:0.72rem;color:var(--muted)">Queued: ' + cd.queued.map(function(q) { return '<span style="font-family:var(--font-mono)">' + esc(q.file || q.repo) + '</span>'; }).join(', ') + '</div>' : '')
+          + '</div>';
       } else if (cd && cd.status === 'done') {
         dlBanner = '<div style="margin-bottom:1.25rem;padding:14px 18px;background:var(--surface-2);border:1px solid var(--border-ghost);border-left:3px solid var(--accent);border-radius:6px;font-size:0.82rem;color:var(--text)"><span class="badge success" style="font-size:0.6rem;margin-right:8px">downloaded</span><b style="font-family:var(--font-mono)">' + esc(cd.file || cd.repo || 'model') + '</b> is downloaded and pinned. The local runtime is bringing it up; confirm it is serving in Local runtime health above before relying on it (a degraded supervisor means it is not active yet).</div>';
       } else if (cd && cd.status === 'failed') {
@@ -12786,6 +12837,12 @@
       });
       return;
     }
+    var dlCancelBtn = e.target.closest('[data-chat-dl-cancel]');
+    if (dlCancelBtn) {
+      dlCancelBtn.disabled = true;
+      App._cancelChatDownload();
+      return;
+    }
     var mifBtn = e.target.closest('[data-mif-repo]');
     if (mifBtn) {
       var mifRepo = mifBtn.getAttribute('data-mif-repo');
@@ -12796,12 +12853,7 @@
       ).then(function(ok) {
         if (!ok) return;
         mifBtn.disabled = true;
-        App._wsControlRequest('models.catalog.install', { repo: mifRepo, file: mifFile }, 30000).then(function(r) {
-          toast('Downloading ' + ((r && r.file) || mifFile) + '\u2026 watch the progress bar', 'success'); App._wsSubscribe(['local_runtime']);
-        }).catch(function(err) {
-          toast('Install failed: ' + ((err && err.message) || err), 'error');
-          mifBtn.disabled = false;
-        });
+        App._installModelWithConflict({ repo: mifRepo, file: mifFile }, mifFile, mifBtn);
       });
       return;
     }
@@ -12814,12 +12866,7 @@
       ).then(function(ok) {
         if (!ok) return;
         installBtn.disabled = true;
-        App._wsControlRequest('models.catalog.install', { repo: instRepo }, 30000).then(function(r) {
-          toast('Downloading ' + ((r && r.file) || instRepo) + ((r && r.quant) ? ' (' + r.quant + ')' : '') + '\u2026 watch the progress bar', 'success'); App._wsSubscribe(['local_runtime']);
-        }).catch(function(err) {
-          toast('Install failed: ' + ((err && err.message) || err), 'error');
-          installBtn.disabled = false;
-        });
+        App._installModelWithConflict({ repo: instRepo }, instRepo, installBtn);
       });
       return;
     }
@@ -15145,6 +15192,43 @@
       }
     });
   };
+  // Install a model, handling the "a download is already underway" conflict with a
+  // three-way prompt (cancel-and-replace / queue / cancel-new). Recursive: the chosen
+  // action re-issues the install with an on_conflict directive the backend honors.
+  App._installModelWithConflict = function(patch, label, btn) {
+    return App._wsControlRequest('models.catalog.install', patch, 30000).then(function(r) {
+      if (r && r.active && !patch.on_conflict) {
+        var activeName = (r.active && (r.active.file || r.active.repo)) || 'a model';
+        return requestDownloadConflictChoice(activeName, label).then(function(choice) {
+          if (!choice || choice === 'cancel') { if (btn) btn.disabled = false; return; }
+          var p2 = {};
+          Object.keys(patch).forEach(function(k) { p2[k] = patch[k]; });
+          p2.on_conflict = choice;
+          return App._installModelWithConflict(p2, label, btn);
+        });
+      }
+      if (r && r.queued) {
+        toast('Queued ' + label + (r.position ? ' (position ' + r.position + ')' : '') + ' — starts when the current download finishes', 'success');
+        App._wsSubscribe(['local_runtime']);
+        return;
+      }
+      toast('Downloading ' + ((r && r.file) || label) + ((r && r.quant) ? ' (' + r.quant + ')' : '') + ((r && r.replacing) ? ' (replacing the previous download)' : '') + '… watch the progress bar', 'success');
+      App._wsSubscribe(['local_runtime']);
+    }).catch(function(err) {
+      toast('Install failed: ' + ((err && err.message) || err), 'error');
+      if (btn) btn.disabled = false;
+    });
+  };
+
+  // Cancel the in-flight model download (the backend aborts it and, if one is queued,
+  // starts the next). Wired to the Cancel button on the download progress banner.
+  App._cancelChatDownload = function() {
+    return App._wsControlRequest('models.catalog.install.cancel', {}, 15000).then(function(r) {
+      toast(r && r.canceled ? 'Download canceled' : 'No download to cancel', r && r.canceled ? 'success' : 'info');
+      App._wsSubscribe(['local_runtime']);
+    }).catch(function(err) { toast('Cancel failed: ' + ((err && err.message) || err), 'error'); });
+  };
+
   App._wsDesiredTopics = [];
   // Subscribe to page-specific topics on navigation, unsubscribe from old ones.
   App._wsSetPageTopics = function(topics, force) {
