@@ -14,6 +14,15 @@ func TestReasoningExtractor(t *testing.T) {
 		{"multiline think", "<think>\nstep 1\nstep 2\n</think>\nFinal answer", "Final answer"},
 		{"multiple blocks", "<think>a</think>Middle<think>b</think>End", "MiddleEnd"},
 		{"empty after strip", "<think>only reasoning</think>", ""},
+		// v1.3.10: a weak thinking model that overran its budget emits an UNCLOSED
+		// <think> (answerless finish_reason=length) — must not leak the raw reasoning.
+		{"unclosed think overrun", "<think>let me reason about this and I never finish", ""},
+		{"unclosed keeps pre-think", "quick note<think>then it kept reasoning forever", "quick note"},
+		// A dangling </think> (opening tag lost / model began mid-reasoning): strip the
+		// leading reasoning, keep the answer that follows the close.
+		{"dangling close no open", "leftover reasoning text</think>The real answer", "The real answer"},
+		// Guard-rail: ordinary prose that merely says "think" (no tags) is untouched.
+		{"prose mentions think", "Let me think about that — the answer is yes.", "Let me think about that — the answer is yes."},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

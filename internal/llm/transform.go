@@ -80,8 +80,28 @@ type ReasoningExtractor struct{}
 
 var thinkBlockRe = regexp.MustCompile(`(?s)<think>.*?</think>`)
 
+// unclosedThinkRe matches an opening <think> that was never closed, through the end
+// of the string. A weak thinking model that overran its reasoning budget (the
+// answerless finish_reason=length case, see agent/loop_think.go) emits <think> + a
+// wall of reasoning and NO closing </think>, so the closed-block regex misses it and
+// the raw chain-of-thought would otherwise reach the user.
+var unclosedThinkRe = regexp.MustCompile(`(?s)<think>.*`)
+
+// danglingThinkCloseRe matches from the start of the string up to and including a
+// </think> that has no preceding <think> (the opening tag was trimmed or the model
+// began mid-reasoning): everything before the close is reasoning; the answer follows.
+var danglingThinkCloseRe = regexp.MustCompile(`(?s)^.*?</think>`)
+
 func (r *ReasoningExtractor) Transform(content string) string {
 	result := thinkBlockRe.ReplaceAllString(content, "")
+	// Closed blocks removed; a thinking model that overran or emitted a malformed
+	// block can leave an unclosed <think> or a dangling </think>. Strip those too so
+	// internal reasoning never surfaces to the user.
+	if strings.Contains(result, "<think>") {
+		result = unclosedThinkRe.ReplaceAllString(result, "")
+	} else if strings.Contains(result, "</think>") {
+		result = danglingThinkCloseRe.ReplaceAllString(result, "")
+	}
 	return strings.TrimSpace(result)
 }
 
