@@ -30,6 +30,15 @@ func TestRenderMemoryResults_LegibleAndDeTiered(t *testing.T) {
 	if !strings.Contains(out, "s1") || !strings.Contains(out, "k1") {
 		t.Fatalf("expected pull-by-id ids in output, got: %q", out)
 	}
+	// v1.3.10 soak RCA: the result must NOT carry an echo-prone imperative preamble.
+	// A weak model parroted "Answer directly from the values below; ..." verbatim as its
+	// user-facing answer (continuity_after_blocked_execution). The how-to-use guidance
+	// lives in the tool description now, not in the result content.
+	for _, echoVector := range []string{"Answer directly from the values below", "only if you need more detail"} {
+		if strings.Contains(out, echoVector) {
+			t.Fatalf("recall result must not embed an echo-prone imperative %q, got: %q", echoVector, out)
+		}
+	}
 }
 
 func TestRecallFactEnvelope_CarriesTierMachineOnly(t *testing.T) {

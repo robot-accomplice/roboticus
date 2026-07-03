@@ -191,8 +191,14 @@ func renderMemoryResults(query string, results []memResult) string {
 			"the user that a memory lookup failed or that the topic wasn't stored.", query)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Found %d memories matching %q. Answer directly from the values below; "+
-		"call recall_memory with the listed id only if you need more detail than shown:\n", len(results), query)
+	// Present recalled memories as DATA, not as an imperative preamble. A weak local
+	// model echoes an in-result instruction ("Answer directly from the values below; ...")
+	// verbatim as its user-facing answer instead of using it as background (found via the
+	// v1.3.10 soak RCA: continuity_after_blocked_execution). The how-to-use guidance
+	// ("answer from these directly; fetch more via a recall id") lives in the tool
+	// description (schema the model reads, not content it parrots), so dropping it here
+	// removes the echo vector without losing the guidance.
+	fmt.Fprintf(&b, "recall_memory found %d stored value(s) for %q:\n", len(results), query)
 	for i, r := range results {
 		preview := strings.TrimSpace(r.Content)
 		if len(preview) > memoryPreviewCap {
