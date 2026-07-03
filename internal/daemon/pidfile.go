@@ -190,7 +190,9 @@ func SignalProcess(pid int, sig syscall.Signal) error {
 	if err != nil {
 		return fmt.Errorf("find process %d: %w", pid, err)
 	}
-	return proc.Signal(sig)
+	// deliverSignal is platform-tagged: POSIX Signal on Unix, TerminateProcess on
+	// Windows (whose os.Process.Signal supports neither SIGTERM nor SIGKILL).
+	return deliverSignal(proc, sig)
 }
 
 // WaitForExit polls every pollInterval until the process is no

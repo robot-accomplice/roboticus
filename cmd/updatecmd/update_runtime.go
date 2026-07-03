@@ -60,7 +60,7 @@ func applyVoiceRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, erro
 		return false, fmt.Errorf("%s verification failed: %w", assetName, brokenRuntimeArtifact(err))
 	}
 	if err := extractVoiceRuntimeArchive(archivePath, assetName, core.ConfigDir()); err != nil {
-		return false, fmt.Errorf("extract %s: %w", assetName, brokenRuntimeArtifact(err))
+		return false, fmt.Errorf("extract %s: %w", assetName, runtimeExtractFailure(err))
 	}
 	state.InstalledContent.VoiceRuntime = &contentRecord{
 		Version:     normalizeVersion(rel.TagName),
@@ -128,7 +128,7 @@ func applyEmbedderRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, e
 	// <ConfigDir>/embedder, so the archive's bin/ lands at embedder/bin/.
 	destRoot := filepath.Join(core.ConfigDir(), embedderRuntimeSubdir)
 	if err := extractVoiceRuntimeArchive(archivePath, assetName, destRoot); err != nil {
-		return false, fmt.Errorf("extract %s: %w", assetName, brokenRuntimeArtifact(err))
+		return false, fmt.Errorf("extract %s: %w", assetName, runtimeExtractFailure(err))
 	}
 	state.InstalledContent.EmbedderRuntime = &contentRecord{
 		Version:     normalizeVersion(rel.TagName),
@@ -213,6 +213,21 @@ var errRuntimeArtifactBroken = errors.New("runtime artifact present but failed t
 // (see errRuntimeArtifactBroken) while preserving the underlying cause.
 func brokenRuntimeArtifact(err error) error {
 	return errors.Join(errRuntimeArtifactBroken, err)
+}
+
+// runtimeExtractFailure classifies a runtime (embedder/voice) EXTRACTION error. A
+// transient file-lock — the target binary is held open by the running Roboticus daemon
+// or a sidecar, the normal case when upgrading on Windows without stopping first (Windows
+// cannot overwrite an in-use file) — is NOT a broken artifact. It is retryable after a
+// stop, so it stays a non-fatal warning (matching the absent/transient-asset convention)
+// with an actionable hint; the binary upgrade still completes, with embeddings on the
+// n-gram fallback until re-provisioned. A genuine failure (corrupt asset, bad extractor)
+// is tagged errRuntimeArtifactBroken and fails loud.
+func runtimeExtractFailure(err error) error {
+	if isFileInUseErr(err) {
+		return fmt.Errorf("%w — held by the running Roboticus; stop it (`roboticus daemon stop`) and re-run `roboticus upgrade all` to finish provisioning", err)
+	}
+	return brokenRuntimeArtifact(err)
 }
 
 // runtimeRefreshError combines present-but-broken voice/embedder provisioning
