@@ -52,6 +52,29 @@ func TestConfigSetTool_RefusesProtectedSections(t *testing.T) {
 	}
 }
 
+// A dotted key into a map-typed section (providers) is refused, not written — a bare-leaf
+// patch would replace the whole map and destroy the other providers. And a fail-open
+// security toggle is refused. Both fail loud with store nil (no write path reached).
+func TestConfigSetTool_RefusesMapSectionAndFailOpenToggle(t *testing.T) {
+	tool := NewConfigSetTool(nil)
+
+	res, err := tool.Execute(context.Background(), `{"key":"providers.deepseek.tier","value":"cheap"}`, nil)
+	if err != nil {
+		t.Fatalf("providers: unexpected error: %v", err)
+	}
+	if !strings.Contains(strings.ToLower(res.Output), "refused") || !strings.Contains(res.Output, "whole section") {
+		t.Errorf("map-typed provider key must be refused to avoid wiping siblings, got: %q", res.Output)
+	}
+
+	res, err = tool.Execute(context.Background(), `{"key":"channels.whatsapp.allow_unsigned_webhooks","value":"true"}`, nil)
+	if err != nil {
+		t.Fatalf("toggle: unexpected error: %v", err)
+	}
+	if !strings.Contains(strings.ToLower(res.Output), "refused") || !strings.Contains(res.Output, "fail-open") {
+		t.Errorf("fail-open security toggle must be refused, got: %q", res.Output)
+	}
+}
+
 func TestCoerceConfigValue(t *testing.T) {
 	if v := coerceConfigValue("8192"); v != int64(8192) {
 		t.Errorf("int coercion = %#v, want int64(8192)", v)

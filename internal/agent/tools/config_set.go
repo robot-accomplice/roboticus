@@ -28,6 +28,28 @@ var agentProtectedConfigSections = map[string]bool{
 	"approvals": true,
 }
 
+// agentMapTypedSections are top-level config sections backed by a Go map (not a struct).
+// The core write path deliberately REPLACES such a map when a patch names it (so a
+// full-object caller like the dashboard can delete entries) — but this tool sends only the
+// single dotted leaf, which would wipe every sibling entry AND the target entry's other
+// fields (e.g. setting providers.deepseek.tier would delete every other provider and blank
+// deepseek's api_key_ref). Rather than silently destroy config, refuse a dotted key into a
+// map-typed section and point the operator at the full-object CLI/dashboard editor. (Fail
+// loud; a partial-map merge could be added later if per-entry agent editing is wanted.)
+var agentMapTypedSections = map[string]bool{
+	"providers": true,
+}
+
+// agentRefusedConfigKeys are individual fail-OPEN security toggles the agent may not flip
+// through this tool: setting them true is an active security downgrade, not a normal
+// setting. channels.whatsapp.allow_unsigned_webhooks disables inbound WhatsApp webhook
+// signature verification, letting anyone who reaches the endpoint inject messages. Such
+// toggles stay operator-CLI-only (a deliberate operator act), like the authority/unsafe
+// gates. Full dotted paths; extend as new fail-open toggles are added.
+var agentRefusedConfigKeys = map[string]bool{
+	"channels.whatsapp.allow_unsigned_webhooks": true,
+}
+
 // ConfigSetTool lets the agent update a SAFE operational config value at the operator's
 // request — the agent-side analog of `roboticus config set`, minus the danger surface.
 // It routes through the same validated core write path (load -> type-enforce -> validate
@@ -92,6 +114,15 @@ func (t *ConfigSetTool) Execute(ctx context.Context, params string, _ *Context) 
 		return &Result{Output: fmt.Sprintf(
 			"Refused: the %q section stays operator-CLI-only (fund/secret/authority). Ask the operator to run `roboticus config set %s %s`.",
 			section, key, args.Value), Source: "builtin"}, nil
+	}
+	if agentMapTypedSections[section] {
+		return &Result{Output: fmt.Sprintf(
+			"Refused: %q is a keyed section (e.g. per-provider entries); setting a single field through this tool would replace the whole section and drop the others. Ask the operator to edit it via `roboticus config` or the dashboard, which send the full object.",
+			section), Source: "builtin"}, nil
+	}
+	if agentRefusedConfigKeys[key] {
+		return &Result{Output: fmt.Sprintf(
+			"Refused: %q is a fail-open security toggle (an active downgrade, not a normal setting); it stays operator-CLI-only.", key), Source: "builtin"}, nil
 	}
 
 	// Build the nested patch {section: {sub: {... : value}}} from the dotted key so
