@@ -44,6 +44,50 @@ func (s *Store) LoadEmbeddingsForClustering(ctx context.Context) ([]EmbeddingFor
 	return out, rows.Err()
 }
 
+// ClusterIDsFor returns the cluster id assigned to each (sourceTable, id) embedding, for the ids
+// that have one. Absent ids (unclustered, or no clustering run yet) are simply missing from the
+// map — the caller treats a missing/empty cluster as "no cluster", so cluster-aware logic
+// degrades to the pre-clustering behavior. Used by cluster-aware retrieval.
+func (s *Store) ClusterIDsFor(ctx context.Context, sourceTable string, ids []string) map[string]string {
+	out := make(map[string]string, len(ids))
+	if len(ids) == 0 {
+		return out
+	}
+	placeholders := make([]string, len(ids))
+	args := make([]any, 0, len(ids)+1)
+	args = append(args, sourceTable)
+	for i, id := range ids {
+		placeholders[i] = "?"
+		args = append(args, id)
+	}
+	q := `SELECT source_id, cluster_id FROM embeddings
+	       WHERE source_table = ? AND cluster_id IS NOT NULL AND source_id IN (` + joinComma(placeholders) + `)`
+	rows, err := s.QueryContext(ctx, q, args...)
+	if err != nil {
+		return out
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var sid, cid string
+		if rows.Scan(&sid, &cid) == nil {
+			out[sid] = cid
+		}
+	}
+	return out
+}
+
+// joinComma joins tokens with ", " (small local helper for the IN-list placeholders).
+func joinComma(tokens []string) string {
+	out := ""
+	for i, t := range tokens {
+		if i > 0 {
+			out += ", "
+		}
+		out += t
+	}
+	return out
+}
+
 // ClusterRecord is one persisted cluster: its id, keyword label, member count, and centroid.
 type ClusterRecord struct {
 	ID       string

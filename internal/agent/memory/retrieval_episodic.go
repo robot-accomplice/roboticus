@@ -155,10 +155,12 @@ func (mr *Retriever) rankAndRenderEpisodic(ctx context.Context, candidates []epi
 	}
 
 	type scored struct {
+		id      string
 		content string
 		score   float64
 	}
 	entries := make([]scored, 0, len(candidates))
+	ids := make([]string, 0, len(candidates))
 	for _, c := range candidates {
 		score := scoreEpisodicCandidate(c.ageDays, c.ftsHit, mr.config)
 
@@ -170,7 +172,8 @@ func (mr *Retriever) rankAndRenderEpisodic(ctx context.Context, candidates []epi
 			}
 		}
 
-		entries = append(entries, scored{content: c.content, score: score})
+		entries = append(entries, scored{id: c.id, content: c.content, score: score})
+		ids = append(ids, c.id)
 	}
 
 	// Sort by score descending.
@@ -178,17 +181,52 @@ func (mr *Retriever) rankAndRenderEpisodic(ctx context.Context, candidates []epi
 		return entries[i].score > entries[j].score
 	})
 
+	// Cluster-aware diversity (kg-clusters slice 2): when memories are clustered, cap how many of
+	// the top results may come from a single cluster, so recall spans topics instead of over-
+	// representing one dense cluster. Degrade-not-regress: absent cluster ids (no clustering run
+	// yet) leave clusterOf empty, the cap never binds, and the output is byte-identical to before.
+	var clusterOf map[string]string
+	if mr.store != nil {
+		clusterOf = mr.store.ClusterIDsFor(ctx, "episodic_memory", ids)
+	}
+
 	var b strings.Builder
 	used := 0
+	perCluster := map[string]int{}
+	emit := func(e scored) {
+		fmt.Fprintf(&b, "- (sim=%.2f) %s\n", e.score, e.content)
+		used += len(e.content)
+	}
+	// Pass 1: fill the budget in score order, but skip a candidate whose cluster already hit the
+	// diversity cap (deferring it to pass 2 so no budget is wasted).
+	var deferred []scored
 	for _, e := range entries {
 		if used+len(e.content) > maxChars {
 			break
 		}
-		fmt.Fprintf(&b, "- (sim=%.2f) %s\n", e.score, e.content)
-		used += len(e.content)
+		if cid := clusterOf[e.id]; cid != "" && perCluster[cid] >= episodicClusterDiversityCap {
+			deferred = append(deferred, e)
+			continue
+		}
+		emit(e)
+		if cid := clusterOf[e.id]; cid != "" {
+			perCluster[cid]++
+		}
+	}
+	// Pass 2: use any remaining budget on the deferred (cap relaxed) — diversity is a preference,
+	// never a reason to under-fill the recall budget.
+	for _, e := range deferred {
+		if used+len(e.content) > maxChars {
+			break
+		}
+		emit(e)
 	}
 	return b.String()
 }
+
+// episodicClusterDiversityCap bounds how many of the top episodic results may come from one
+// knowledge-graph cluster before others are preferred, so recall spans topics.
+const episodicClusterDiversityCap = 3
 
 // scoreEpisodicCandidate computes a base relevance score for an episodic memory.
 // FTS hits get a relevance boost that resists temporal decay, ensuring old but
