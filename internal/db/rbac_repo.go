@@ -3,10 +3,30 @@ package db
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 
 	"roboticus/internal/core"
 )
+
+// GetRoleToolPolicy returns the per-role tool policy for role, or nil if the role has
+// no policy (no per-role restriction — authority gating alone applies).
+func (r *RBACRepository) GetRoleToolPolicy(ctx context.Context, role string) (*core.RoleToolPolicy, error) {
+	var mode, toolsJSON string
+	err := r.q.QueryRowContext(ctx,
+		`SELECT mode, tools_json FROM rbac_role_tool_policies WHERE role = ?`, role).Scan(&mode, &toolsJSON)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var tools []string
+	if err := json.Unmarshal([]byte(toolsJSON), &tools); err != nil {
+		return nil, err
+	}
+	return &core.RoleToolPolicy{Role: role, Mode: mode, Tools: tools}, nil
+}
 
 // RBACRepository persists and resolves RBAC users, identity bindings, and role
 // assignments. Phase 1 wires the schema, the repo API, and the resolution path;

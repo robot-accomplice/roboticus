@@ -27,6 +27,7 @@ func Commands() []*cobra.Command {
 	userCmd.AddCommand(
 		newCreateCmd(), newListCmd(), newShowCmd(),
 		newBindCmd(), newUnbindCmd(), newRoleCmd(), newRemoveCmd(),
+		newRolePolicyCmd(),
 	)
 	return []*cobra.Command{userCmd}
 }
@@ -190,6 +191,69 @@ func newRoleCmd() *cobra.Command {
 			})
 		},
 	}
+}
+
+func newRolePolicyCmd() *cobra.Command {
+	var deny, allow []string
+	var clear bool
+	cmd := &cobra.Command{
+		Use:   "role-policy <role>",
+		Short: "View or set a role's tool policy (restrict which tools the role may call)",
+		Long: "Restrict which tools the agent may call on behalf of a bound user of the given role.\n" +
+			"Layered on top of authority gating and purely restrictive — a policy can only forbid\n" +
+			"tools, never grant one the role's authority would deny.\n\n" +
+			"  --deny t1,t2    forbid these tools (allow all others)\n" +
+			"  --allow t1,t2   allow ONLY these tools (forbid all others)\n" +
+			"  --clear         remove the policy (authority gating only)\n\n" +
+			"With no flags, prints the current policy.",
+		Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			role := args[0]
+			if !validRole(role) {
+				return fmt.Errorf("invalid role %q: must be one of operator, peer, external", role)
+			}
+			if len(deny) > 0 && len(allow) > 0 {
+				return fmt.Errorf("--deny and --allow are mutually exclusive")
+			}
+			return withRBAC(func(ctx context.Context, r *db.RBACRepository) error {
+				switch {
+				case clear:
+					if err := r.ClearRoleToolPolicy(ctx, role, cliActor()); err != nil {
+						return err
+					}
+					fmt.Printf("Cleared tool policy for role %q (authority gating only).\n", role)
+					return nil
+				case len(deny) > 0:
+					if err := r.SetRoleToolPolicy(ctx, role, core.RoleToolPolicyDeny, deny, cliActor()); err != nil {
+						return err
+					}
+					fmt.Printf("Role %q now denies tools: %v\n", role, deny)
+					return nil
+				case len(allow) > 0:
+					if err := r.SetRoleToolPolicy(ctx, role, core.RoleToolPolicyAllow, allow, cliActor()); err != nil {
+						return err
+					}
+					fmt.Printf("Role %q now allows ONLY tools: %v\n", role, allow)
+					return nil
+				default:
+					pol, err := r.GetRoleToolPolicy(ctx, role)
+					if err != nil {
+						return err
+					}
+					if pol == nil {
+						fmt.Printf("Role %q has no tool policy (authority gating only).\n", role)
+						return nil
+					}
+					fmt.Printf("Role %q tool policy: mode=%s tools=%v\n", role, pol.Mode, pol.Tools)
+					return nil
+				}
+			})
+		},
+	}
+	cmd.Flags().StringSliceVar(&deny, "deny", nil, "comma-separated tools this role may NOT call")
+	cmd.Flags().StringSliceVar(&allow, "allow", nil, "comma-separated tools this role may call (only these)")
+	cmd.Flags().BoolVar(&clear, "clear", false, "remove the role's tool policy")
+	return cmd
 }
 
 func newRemoveCmd() *cobra.Command {

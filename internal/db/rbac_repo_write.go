@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 
 	"roboticus/internal/core"
 )
@@ -10,11 +11,13 @@ import (
 // RBAC audit action names recorded in rbac_audit_events.action. Centralized so
 // the audit query side and the write side cannot drift.
 const (
-	rbacAuditCreateUser   = "create_user"
-	rbacAuditRemoveUser   = "remove_user"
-	rbacAuditBindSender   = "bind_sender"
-	rbacAuditUnbindSender = "unbind_sender"
-	rbacAuditSetRole      = "set_role"
+	rbacAuditCreateUser          = "create_user"
+	rbacAuditRemoveUser          = "remove_user"
+	rbacAuditBindSender          = "bind_sender"
+	rbacAuditUnbindSender        = "unbind_sender"
+	rbacAuditSetRole             = "set_role"
+	rbacAuditSetRoleToolPolicy   = "set_role_tool_policy"
+	rbacAuditClearRoleToolPolicy = "clear_role_tool_policy"
 )
 
 // rbacWrite runs fn against the serialized writer in a single transaction when
@@ -170,5 +173,52 @@ func (r *RBACRepository) GrantRoleAtomic(ctx context.Context, channel, senderID,
 		}
 		// Existing or new user: upsert the role (a re-grant changes it in place).
 		return tr.SetRole(ctx, userID, role, actor)
+	})
+}
+
+// SetRoleToolPolicy upserts the per-role tool policy (mode + tool list) for role. This
+// is layered ON TOP of authority gating and is purely restrictive — see
+// core.RoleToolPolicy. Recorded in the audit trail (Rule 14).
+func (r *RBACRepository) SetRoleToolPolicy(ctx context.Context, role, mode string, tools []string, actor string) error {
+	blob, err := json.Marshal(tools)
+	if err != nil {
+		return err
+	}
+	toolsJSON := string(blob)
+	return r.rbacWrite(ctx, func(q Querier) error {
+		var oldVal string
+		err := q.QueryRowContext(ctx,
+			`SELECT mode || ' ' || tools_json FROM rbac_role_tool_policies WHERE role = ?`, role).Scan(&oldVal)
+		if err != nil && err != sql.ErrNoRows {
+			return err
+		}
+		if _, err := q.ExecContext(ctx,
+			`INSERT INTO rbac_role_tool_policies (role, mode, tools_json, updated_at)
+			 VALUES (?, ?, ?, datetime('now'))
+			 ON CONFLICT(role) DO UPDATE SET mode = excluded.mode, tools_json = excluded.tools_json, updated_at = datetime('now')`,
+			role, mode, toolsJSON); err != nil {
+			return err
+		}
+		return appendAudit(ctx, q, rbacAuditSetRoleToolPolicy, "", "role_tool_policy:"+role, oldVal, mode+" "+toolsJSON, actor)
+	})
+}
+
+// ClearRoleToolPolicy removes any per-role tool policy for role, restoring authority-only
+// gating for that role. Idempotent (no row is a no-op success).
+func (r *RBACRepository) ClearRoleToolPolicy(ctx context.Context, role, actor string) error {
+	return r.rbacWrite(ctx, func(q Querier) error {
+		var oldVal string
+		err := q.QueryRowContext(ctx,
+			`SELECT mode || ' ' || tools_json FROM rbac_role_tool_policies WHERE role = ?`, role).Scan(&oldVal)
+		if err == sql.ErrNoRows {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if _, err := q.ExecContext(ctx, `DELETE FROM rbac_role_tool_policies WHERE role = ?`, role); err != nil {
+			return err
+		}
+		return appendAudit(ctx, q, rbacAuditClearRoleToolPolicy, "", "role_tool_policy:"+role, oldVal, "", actor)
 	})
 }

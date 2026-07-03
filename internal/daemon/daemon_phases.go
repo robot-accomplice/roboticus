@@ -207,6 +207,18 @@ func buildPolicyAndMemory(cfg *core.Config, store *db.Store) (*policy.Engine, *m
 	policyCfg.RateLimitPerMinute = 30
 	policyCfg.WorkspaceOnly = cfg.Security.IsWorkspaceConfined()
 	policyCfg.AllowedPaths = cfg.Security.AllowedPaths
+	// Per-role tool gating (v1.4.0 RBAC): the engine consults each turn's bound-user role
+	// tool policy. Read-through the RBAC repo; a lookup error allows the tool (authority
+	// gating still applies) rather than failing a whole turn on a policy-table hiccup.
+	rbacRepo := db.NewRBACRepository(store)
+	policyCfg.RoleToolPolicyLoader = func(role string) *core.RoleToolPolicy {
+		p, err := rbacRepo.GetRoleToolPolicy(context.Background(), role)
+		if err != nil {
+			log.Warn().Err(err).Str("role", role).Msg("role tool policy lookup failed; allowing (authority gating still applies)")
+			return nil
+		}
+		return p
+	}
 	policyEngine := policy.NewEngine(policyCfg)
 	memMgr := memory.NewManager(memory.Config{
 		TotalTokenBudget: 2048,

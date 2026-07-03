@@ -72,9 +72,10 @@ func (l *Loop) enforceToolPolicy(ctx context.Context, session *Session, tc llm.T
 		return false
 	}
 	decision := l.policy.EvaluateWithTools(&policy.ToolCallRequest{
-		ToolName:  execToolName,
-		Arguments: execArgs,
-		Authority: session.Authority,
+		ToolName:      execToolName,
+		Arguments:     execArgs,
+		Authority:     session.Authority,
+		SecurityClaim: session.SecurityClaim,
 	}, l.tools)
 	if !decision.Denied() {
 		return false
