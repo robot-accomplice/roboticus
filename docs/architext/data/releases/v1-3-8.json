@@ -2,12 +2,13 @@
   "id": "v1-3-8",
   "version": "1.3.8",
   "name": "v1.3.8",
-  "status": "in-progress",
-  "posture": "on-track",
+  "status": "completed",
+  "posture": "shipped",
+  "releasedAt": "2026-06-30T19:38:34Z",
   "summary": "The strixfeind/Duncan triage + adversarial-probe backlog, scoped in full so no deferred item falls off (operator directive 2026-06-27: all triage/probe items land in v1.3.8). Headline: local-agent responsiveness \u2014 the corrected root is MEMORY PRESSURE, not Metal (already enabled). Plus the no-hardcoding config-drive (sidecar done), the rescued MCP flaky-fix, ABORT v1.3.7 follow-ups, installer host-resilience, identity/RBAC heal + scoped CLI runner, mechanic host-tuning + model lifecycle, and the local-runtime/UX/observability cluster. Strategic roadmap vision (knowledge graphs, voice/AV/ASR channels, tiny.place, DeFi yield, benchmark reruns, the LittleLamb controller-sidecar -> v1.4.0) is intentionally NOT in this patch. RE-CONFIRMED 2026-06-27: operator directs ALL 60 scoped items ship in v1.3.8 unless a very compelling reason to withhold; assessment found NONE - deferred/stretch/planned buckets are empty, nothing parked. The two FEATURE-SCALE items (rbac-identity-role-unification, littlelamb-constrained-controller-sidecar) are subsystem-scale and will drive the timeline, but are IN-SCOPE, not cut. Remaining work is execution ORDER only (dependency-first + biggest-frog), never deferral. INSTALL: batch dda89195 (all 20 deterministic items) installed to ~/.local/bin 2026-06-27; dev daemon auto-restarted onto it (verified /api/agent/status = 1.3.8-dev-dda89195) - live injection battery + recall/scaffold DB re-queries now run against the batch; model posture decision pending the battery result.",
   "targetWindow": "Patch-only cadence (v1.3.4+): fast iteration, each still soak + ABORT gated.",
-  "lastUpdated": "2026-06-30T22:00:00Z",
-  "updateSource": "v1.3.8 (2026-06-30, final wave): the release soak CAUGHT A BLOCKER — the bundled chat host was dead on Metal (bare --flash-attn vs llama-server's new valued arg); fixed + closure-verified. Operator-routed fixes landed: FIX 1 (grounding-judge forgiveness terminal over the verifier retry — answer-fidelity top concern) + FIX 2 (Telegram intraword-underscore + /status CommonMark). Earlier: Adversary Batch 1 config/policy defects (alpha/beta/gamma/delta + policy fail-closed + ctx UX + dashboard drift), scoped-cli two-signoff, onboarding rework re-verified. FINAL SOAK GREEN (9/9) + full go test/vet/build green at frozen HEAD 403547e0. ABORT premortem in progress; go/no-go pending.",
+  "lastUpdated": "2026-07-03T00:00:00Z",
+  "updateSource": "SHIPPED 2026-06-30: v1.3.8 tagged at 403547e0 and published (release pipeline green). Status/posture reconciled to completed/shipped 2026-07-03. v1.3.8 (2026-06-30, final wave): the release soak CAUGHT A BLOCKER — the bundled chat host was dead on Metal (bare --flash-attn vs llama-server's new valued arg); fixed + closure-verified. Operator-routed fixes landed: FIX 1 (grounding-judge forgiveness terminal over the verifier retry — answer-fidelity top concern) + FIX 2 (Telegram intraword-underscore + /status CommonMark). Earlier: Adversary Batch 1 config/policy defects (alpha/beta/gamma/delta + policy fail-closed + ctx UX + dashboard drift), scoped-cli two-signoff, onboarding rework re-verified. FINAL SOAK GREEN (9/9) + full go test/vet/build green at frozen HEAD 403547e0. ABORT premortem in progress; go/no-go pending.",
   "scope": {
     "required": [
       {

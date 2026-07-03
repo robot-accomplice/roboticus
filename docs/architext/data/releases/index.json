@@ -618,27 +618,19 @@
       "id": "v1-3-8",
       "version": "1.3.8",
       "name": "v1.3.8",
-      "status": "in-progress",
-      "posture": "on-track",
-      "lastUpdated": "2026-06-29T23:30:00Z",
-      "counts": {
-        "features": 24,
-        "bugFixes": 36,
-        "workstreams": 8,
-        "blockers": 0,
-        "complete": 70,
-        "inProgress": 1,
-        "planned": 7,
-        "stretch": 0
-      }
+      "status": "completed",
+      "posture": "shipped",
+      "releasedAt": "2026-06-30T19:38:34Z",
+      "lastUpdated": "2026-07-03T00:00:00Z"
     },
     {
       "id": "v1-3-9",
       "version": "1.3.9",
       "name": "v1.3.9",
-      "status": "in-progress",
-      "posture": "on-track",
-      "lastUpdated": "2026-07-02T12:00:00Z"
+      "status": "completed",
+      "posture": "shipped",
+      "releasedAt": "2026-07-02T20:41:11Z",
+      "lastUpdated": "2026-07-03T00:00:00Z"
     }
   ]
 }
