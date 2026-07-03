@@ -255,6 +255,13 @@ func (d *Daemon) startMCPSubsystem(ctx context.Context) {
 			mcpTools := agenttools.RegisterMCPTools(d.appState.Tools, d.appState.MCP)
 			log.Info().Int("mcp_tools", mcpTools).Msg("MCP tools registered in agent tool registry")
 		}
+
+		// Register the read-only mcp_status tool regardless of how many servers connected:
+		// its whole job is to surface the CONFIGURED-but-unconnected servers (needs `mcp
+		// auth`) that RegisterMCPTools — which bridges connected tools only — cannot show.
+		if d.appState.Tools != nil && len(d.cfg.MCP.Servers) > 0 {
+			d.appState.Tools.Register(agenttools.NewMcpStatusTool(d.cfg.MCP.Servers, d.appState.MCP))
+		}
 	}
 
 	// Tool embeddings for semantic tool search (Rust parity:
