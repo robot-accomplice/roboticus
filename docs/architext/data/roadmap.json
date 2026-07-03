@@ -1871,6 +1871,21 @@
         "internal/core/config_local_chat_host.go writeModelsConfig",
         "operator directive 2026-07-03 (v1.4.0)"
       ]
+    },
+    {
+      "id": "agent-operational-self-service-parity",
+      "title": "Agent operational self-service parity with the user CLI",
+      "summary": "North star (operator 2026-07-03): the agent's tool surface should equal the user CLI for SAFE, authority-gated operational self-service — every non-code task the operator needs external help with is a UX gap. Concrete gaps surfaced in the Duncan setup where the operator/Claude had to act because the agent could not: config self-management (config get/set/validate for agency, autonomy, allowlists, obsidian, mcp — beyond set_local_model), MCP registration (add/list/test + OAuth authorize-page flow), model self-management (exercise, gc, provision-embedder, routing diagnostics), daemon self-management (status, restart), and richer self-introspection (sessions, traces, diagnostics). EXCLUDED by design (fund-safety-by-absence): fund-moving and keystore secret-writing stay agent-absent. Each gap = an authority-gated agent tool + matching user CLI.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "high",
+      "section": "Agent capabilities",
+      "dateAdded": "2026-07-03T00:00:00Z",
+      "evidence": [
+        "agent tool surface (~20 tools) is a strict subset of the ~90-verb user CLI",
+        "Duncan session: operator ran config set / mcp add / models exercise / daemon restart because no agent tool exists",
+        "paired with agent-operator-authorized-self-config (config subset) and the v1.3.10 MCP OAuth work"
+      ]
     }
   ]
 }
