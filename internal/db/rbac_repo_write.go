@@ -224,6 +224,46 @@ func (r *RBACRepository) ClearRoleToolPolicy(ctx context.Context, role, actor st
 	})
 }
 
+// PresetPolicyOutcome is the result of InstallPresetPolicy, so callers can format an
+// accurate operator-facing message without re-deriving what happened.
+type PresetPolicyOutcome int
+
+const (
+	// PresetPolicyNotAPreset: role is a base RBAC role, not a packaged preset — no tool
+	// policy applies (authority gating only).
+	PresetPolicyNotAPreset PresetPolicyOutcome = iota
+	// PresetPolicyInstalled: the preset's starting tool policy was installed for the role.
+	PresetPolicyInstalled
+	// PresetPolicyKeptExisting: the role already had a (operator-customized) tool policy,
+	// left untouched.
+	PresetPolicyKeptExisting
+)
+
+// InstallPresetPolicy installs a packaged preset's starting tool policy for its role,
+// UNLESS the role already has a policy (then it is kept, never clobbered). It is the
+// single home for the "grant a preset, then seed its policy" step shared by the CLI
+// (`user grant-preset`), the in-chat /grant handler, and the dashboard RBAC surface —
+// so the not-a-preset / install / keep-existing decision lives in exactly one place.
+// A base role is a no-op success (PresetPolicyNotAPreset).
+func (r *RBACRepository) InstallPresetPolicy(ctx context.Context, role, actor string) (PresetPolicyOutcome, error) {
+	preset, ok := core.RolePresetByName(role)
+	if !ok {
+		return PresetPolicyNotAPreset, nil
+	}
+	existing, err := r.GetRoleToolPolicy(ctx, preset.Name)
+	if err != nil {
+		return PresetPolicyNotAPreset, err
+	}
+	if existing != nil {
+		return PresetPolicyKeptExisting, nil
+	}
+	tp := preset.ToolPolicy()
+	if err := r.SetRoleToolPolicy(ctx, preset.Name, tp.Mode, tp.Tools, actor); err != nil {
+		return PresetPolicyNotAPreset, err
+	}
+	return PresetPolicyInstalled, nil
+}
+
 // RecordChannelUsername upserts the last-seen (channel, @handle) -> sender_id mapping
 // into the passive username directory so an operator can later /grant by @handle. It
 // is deliberately NOT audited: this is high-frequency inbound telemetry, not an

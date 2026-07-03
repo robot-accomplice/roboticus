@@ -230,19 +230,17 @@ func newGrantPresetCmd() *cobra.Command {
 				if err := r.GrantRoleAtomic(ctx, channel, senderID, preset.Name, cliActor()); err != nil {
 					return err
 				}
-				// Install the preset's starting tool policy for its role — but never
-				// clobber an operator's existing customization of this role's policy.
-				existing, err := r.GetRoleToolPolicy(ctx, preset.Name)
+				// Seed the preset's starting tool policy for its role — but never clobber
+				// an operator's existing customization (shared with the /grant handler and
+				// the dashboard RBAC surface via InstallPresetPolicy).
+				outcome, err := r.InstallPresetPolicy(ctx, preset.Name, cliActor())
 				if err != nil {
 					return err
 				}
-				if existing == nil {
-					tp := preset.ToolPolicy()
-					if err := r.SetRoleToolPolicy(ctx, preset.Name, tp.Mode, tp.Tools, cliActor()); err != nil {
-						return err
-					}
-				}
 				fmt.Printf("Bound %s:%s to preset %q (authority %v).\n", channel, senderID, preset.Name, preset.Authority)
+				if outcome == db.PresetPolicyKeptExisting {
+					fmt.Printf("  (kept the existing %s tool policy)\n", preset.Name)
+				}
 				return nil
 			})
 		},

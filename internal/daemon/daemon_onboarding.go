@@ -93,27 +93,26 @@ func (d *Daemon) handleInboundOnboarding(ctx context.Context, msg channel.Inboun
 	return fmt.Sprintf("Granted role %s to %s.%s", intent.Role, who, policyNote)
 }
 
-// installPresetPolicy installs the packaged tool policy for a preset grant, unless the
-// role's policy was already customized (then it is left as-is). Returns an operator-
-// facing suffix describing the outcome (empty for a non-preset role). The grant has
-// already committed, so a policy failure is reported, never silent (no-silent-failures).
+// installPresetPolicy seeds the packaged tool policy for a preset grant (via the shared
+// RBACRepository.InstallPresetPolicy) and returns an operator-facing suffix describing
+// the outcome (empty for a base role). The grant has already committed, so a policy
+// failure is reported, never silent (no-silent-failures).
 func installPresetPolicy(ctx context.Context, repo *db.RBACRepository, role, actor string) string {
-	preset, ok := core.RolePresetByName(role)
-	if !ok {
-		return "" // base role (operator/peer/external): authority only, no tool policy.
-	}
-	existing, err := repo.GetRoleToolPolicy(ctx, preset.Name)
+	outcome, err := repo.InstallPresetPolicy(ctx, role, actor)
 	if err != nil {
-		log.Error().Err(err).Str("role", preset.Name).Msg("onboarding: read role tool policy failed")
-		return " (warning: role granted, but I couldn't check its tool policy — set it with `roboticus user role-policy`)"
-	}
-	if existing != nil {
-		return fmt.Sprintf(" (kept the existing %s tool policy)", preset.Name)
-	}
-	tp := preset.ToolPolicy()
-	if err := repo.SetRoleToolPolicy(ctx, preset.Name, tp.Mode, tp.Tools, actor); err != nil {
-		log.Error().Err(err).Str("role", preset.Name).Msg("onboarding: install preset tool policy failed")
+		log.Error().Err(err).Str("role", role).Msg("onboarding: preset tool policy install failed")
 		return " (warning: role granted, but its tool policy failed to install — set it with `roboticus user role-policy`)"
 	}
-	return fmt.Sprintf(" Tool policy: %s %v.", tp.Mode, tp.Tools)
+	switch outcome {
+	case db.PresetPolicyInstalled:
+		if preset, ok := core.RolePresetByName(role); ok {
+			tp := preset.ToolPolicy()
+			return fmt.Sprintf(" Tool policy: %s %v.", tp.Mode, tp.Tools)
+		}
+		return ""
+	case db.PresetPolicyKeptExisting:
+		return fmt.Sprintf(" (kept the existing %s tool policy)", role)
+	default: // PresetPolicyNotAPreset (base role): authority only, no tool policy.
+		return ""
+	}
 }

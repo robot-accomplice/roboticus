@@ -29,6 +29,33 @@ func (r *RBACRepository) GetRoleToolPolicy(ctx context.Context, role string) (*c
 	return &core.RoleToolPolicy{Role: role, Mode: mode, Tools: tools}, nil
 }
 
+// ListRoleToolPolicies returns every stored per-role tool policy, ordered by role, so
+// a management surface can show all customized role policies in one read (rather than
+// probing GetRoleToolPolicy per role). Roles with no stored policy are simply absent —
+// authority gating alone applies to them.
+func (r *RBACRepository) ListRoleToolPolicies(ctx context.Context) ([]core.RoleToolPolicy, error) {
+	rows, err := r.q.QueryContext(ctx,
+		`SELECT role, mode, tools_json FROM rbac_role_tool_policies ORDER BY role`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var policies []core.RoleToolPolicy
+	for rows.Next() {
+		var role, mode, toolsJSON string
+		if err := rows.Scan(&role, &mode, &toolsJSON); err != nil {
+			return nil, err
+		}
+		var tools []string
+		if err := json.Unmarshal([]byte(toolsJSON), &tools); err != nil {
+			return nil, err
+		}
+		policies = append(policies, core.RoleToolPolicy{Role: role, Mode: mode, Tools: tools})
+	}
+	return policies, rows.Err()
+}
+
 // LookupSenderIDByUsername resolves a channel @handle to the sender id last seen
 // for it in the passive username directory (populated on inbound; see
 // RecordChannelUsername). username is matched case-insensitively without a leading
