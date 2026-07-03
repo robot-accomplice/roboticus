@@ -208,8 +208,13 @@ func TestBuildConfigTOML_AdditionalBundledCloudProviders(t *testing.T) {
 // is local-first onboarding with no Ollama and no key.
 func TestBuildConfigTOML_Bundled(t *testing.T) {
 	out := buildConfigTOML("Neufreund", "bundled", "")
-	if !strings.Contains(out, `primary = "bundled-llama.cpp/bundled-local"`) {
+	if !strings.Contains(out, `primary = "bundled-llama.cpp/`) {
 		t.Errorf("bundled setup must route primary to the bundled chat sidecar; got:\n%s", out)
+	}
+	// #2: the primary must name the REAL floor model, never the "bundled-local"
+	// placeholder the operator should never see (IsBundledChatRoute keys on the prefix).
+	if strings.Contains(out, "bundled-local") {
+		t.Errorf("bundled setup must name the real model, not the bundled-local placeholder; got:\n%s", out)
 	}
 	if strings.Contains(out, "[providers.") {
 		t.Errorf("bundled setup must not write a [providers.*] block (synthetic sidecar); got:\n%s", out)

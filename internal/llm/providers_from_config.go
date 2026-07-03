@@ -78,7 +78,12 @@ func ProvidersFromConfig(cfg *core.Config) (providers []Provider, fallbacks []st
 		// soak/test) routed inference to 11436 while its sidecar listened elsewhere -> connection
 		// refused. Prod (env unset) still resolves to DefaultChatSidecarPort.
 		providers = append(providers, *SidecarChatProvider(SidecarPortFromEnv(EnvChatSidecarPort, DefaultChatSidecarPort)))
-		fallbacks = append(fallbacks, SidecarChatRoutingSpec())
+		// Add the bundled route with the REAL resolved GGUF filename, never the
+		// "bundled-local" placeholder (#28/#2): IsBundledChatRoute keys on the provider
+		// prefix so routing is identical, but the routing chain — and everything that
+		// displays it (models diagnostics/list/policy, /status) — now names the actual
+		// model instead of the placeholder the operator must never see.
+		fallbacks = append(fallbacks, SidecarChatRoutingSpecForSpec(BundledChatFloorSpec(cfg)))
 	}
 	return providers, fallbacks
 }

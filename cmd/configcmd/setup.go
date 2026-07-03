@@ -206,7 +206,11 @@ func buildConfigTOML(name, provider, apiKey string) string {
 		// Local-first bundled llama.cpp chat sidecar: a synthetic loopback provider
 		// (no [providers.*] block, no API key). The router routes the primary to the
 		// bundled chat host, which serves the local_chat_host GGUF configured below.
-		fmt.Fprintf(&sb, "primary = %q\n\n", llm.SidecarChatRoutingSpec())
+		// Name the real bundled floor model, never the "bundled-local" placeholder (#2):
+		// IsBundledChatRoute keys on the provider prefix so routing is identical, and a
+		// fresh install's primary reads as the actual model. syncBundledChatPrimary keeps
+		// it in sync if the operator later pins a different local model.
+		fmt.Fprintf(&sb, "primary = %q\n\n", llm.SidecarChatRoutingSpecForSpec(llm.BundledChatGGUF))
 	case "openai":
 		sb.WriteString("primary = \"gpt-4o\"\n\n")
 		sb.WriteString("[providers.openai]\n")
