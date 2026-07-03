@@ -27,7 +27,7 @@ func Commands() []*cobra.Command {
 	userCmd.AddCommand(
 		newCreateCmd(), newListCmd(), newShowCmd(),
 		newBindCmd(), newUnbindCmd(), newRoleCmd(), newRemoveCmd(),
-		newRolePolicyCmd(),
+		newRolePolicyCmd(), newPresetsCmd(), newGrantPresetCmd(),
 	)
 	return []*cobra.Command{userCmd}
 }
@@ -57,7 +57,9 @@ func validRole(role string) bool {
 	case core.RoleOperator, core.RolePeer, core.RoleExternal:
 		return true
 	}
-	return false
+	// A packaged preset name is also a valid role (it carries a code-defined authority).
+	_, ok := core.RolePresetByName(role)
+	return ok
 }
 
 func roleLabel(role string) string {
@@ -187,6 +189,60 @@ func newRoleCmd() *cobra.Command {
 					return err
 				}
 				fmt.Printf("Set user %s role to %q (authority: %v).\n", args[0], args[1], core.RoleToAuthority(args[1]))
+				return nil
+			})
+		},
+	}
+}
+
+func newPresetsCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "presets",
+		Short: "List packaged role presets (turnkey roles with an authority + starting tool policy)",
+		Args:  cobra.NoArgs,
+		RunE: func(_ *cobra.Command, _ []string) error {
+			w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+			_, _ = fmt.Fprintln(w, "PRESET\tAUTHORITY\tTOOL POLICY\tDESCRIPTION")
+			for _, p := range core.RolePresets() {
+				_, _ = fmt.Fprintf(w, "%s\t%v\t%s %v\t%s\n", p.Name, p.Authority, p.PolicyMode, p.PolicyTools, p.Description)
+			}
+			return w.Flush()
+		},
+	}
+}
+
+func newGrantPresetCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "grant-preset <channel> <sender_id> <preset>",
+		Short: "Bind a channel identity to a packaged role preset (e.g. assistant, read-only)",
+		Long: "Atomically binds the (channel, sender_id) identity to a user, assigns the preset\n" +
+			"as its role (with the preset's code-defined authority), and installs the preset's\n" +
+			"starting tool policy for that role — unless the role's policy was already customized\n" +
+			"(then it is left as-is). See available presets: roboticus user presets.",
+		Args: cobra.ExactArgs(3),
+		RunE: func(_ *cobra.Command, args []string) error {
+			channel, senderID, presetName := args[0], args[1], args[2]
+			preset, ok := core.RolePresetByName(presetName)
+			if !ok {
+				return fmt.Errorf("unknown preset %q; see: roboticus user presets", presetName)
+			}
+			return withRBAC(func(ctx context.Context, r *db.RBACRepository) error {
+				if err := r.GrantRoleAtomic(ctx, channel, senderID, preset.Name, cliActor()); err != nil {
+					return err
+				}
+				// Install the preset's starting tool policy for its role — but never
+				// clobber an operator's existing customization of this role's policy.
+				existing, err := r.GetRoleToolPolicy(ctx, preset.Name)
+				if err != nil {
+					return err
+				}
+				if existing == nil {
+					tp := preset.ToolPolicy()
+					if err := r.SetRoleToolPolicy(ctx, preset.Name, tp.Mode, tp.Tools, cliActor()); err != nil {
+						return err
+					}
+				}
+				fmt.Printf("Bound %s:%s to preset %q (authority %v).\n", channel, senderID, preset.Name, preset.Authority)
 				return nil
 			})
 		},

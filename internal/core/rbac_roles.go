@@ -24,9 +24,16 @@ func RoleToAuthority(role string) AuthorityLevel {
 		return AuthorityOperator
 	case RolePeer:
 		return AuthorityPeer
-	default:
+	case RoleExternal:
 		return AuthorityExternal
 	}
+	// Packaged preset roles (assistant/read-only/…) carry a code-defined authority
+	// (RolePresetByName is a code registry, never config/DB — same non-escalation
+	// invariant as above). An unknown role still floors at external.
+	if p, ok := RolePresetByName(role); ok {
+		return p.Authority
+	}
+	return AuthorityExternal
 }
 
 // PrincipalSource identifies how a PrincipalResolution was produced.
