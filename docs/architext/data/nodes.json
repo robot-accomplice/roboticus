@@ -411,7 +411,7 @@
         "Propagate cancellation and graceful shutdown.",
         "Compose shared services.",
         "Wire sandbox confinement (SandboxApplier) onto the MCP manager, embedder sidecar, and browser children.",
-        "Select the GPU (Vulkan) vs CPU bundled chat-host binary at startup via a functional probe, falling back to the CPU binary gracefully when no usable Vulkan device is present or the probe times out."
+        "Serve the chat host on the CPU/Metal binary first, then a-la-carte provision the host's preferred GPU backend (background-fetch the vendor-native CUDA/ROCm/SYCL else Vulkan llama-server from the pinned llama.cpp release, SHA256-verified), wait for the chat model to serve, and hot-restart onto it with a native->Vulkan->CPU functional-probe fallback."
       ],
       "owner": "internal/daemon",
       "sourcePaths": [
