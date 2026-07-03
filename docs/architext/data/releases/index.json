@@ -640,6 +640,15 @@
       "posture": "release-candidate",
       "targetDate": "2026-07-03",
       "lastUpdated": "2026-07-03T00:00:00Z"
+    },
+    {
+      "id": "v1-4-0",
+      "version": "1.4.0",
+      "name": "v1.4.0",
+      "status": "planned",
+      "posture": "on-track",
+      "targetDate": "2026-08-01",
+      "lastUpdated": "2026-07-03T00:00:00Z"
     }
   ]
 }

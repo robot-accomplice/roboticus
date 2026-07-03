@@ -1,0 +1,382 @@
+{
+  "id": "v1-4-0",
+  "version": "1.4.0",
+  "name": "v1.4.0",
+  "status": "planned",
+  "posture": "on-track",
+  "targetDate": "2026-08-01",
+  "summary": "Planned minor (operator-approved scope 2026-07-03). HEADLINE: agent operational self-service parity with the user CLI + operator-behest agent self-config. Plus five approved workstreams: Identity/RBAC (the multi-user self-service prerequisite), local-model runtime hardening (Duncan: graceful degradation, ctx clamp, GBNF/stop-sequences, measured model suggest, timeout stage detail), mechanic autonomy (conclude->recommend->ACT, host tuning ownership, self-completing repairs, tool-bloat), model selection + hardware-fit (first-boot profiling, whichllm-style measured selection, dynamic HF catalog), and knowledge-graph/memory (agent-owned Obsidian vault, KG projection, HippoRAG). Selected from the roadmap pool; each item keeps source: roadmap. Fund-moving + secret-writing stay agent-absent by design.",
+  "targetWindow": "Next minor after the v1.3.x patch line. Scope approved 2026-07-03; not yet started.",
+  "lastUpdated": "2026-07-03T00:00:00Z",
+  "updateSource": "v1.4.0 Release Planning (2026-07-03): operator approved the full scope below across 6 workstreams (24 items), promoting selected roadmap items into a reviewed release plan. Not started; v1.3.10 (the current release-candidate) ships first. This is a planning target, not current Release Truth of completed work.",
+  "scope": {
+    "required": [
+      {
+        "id": "agent-operator-authorized-self-config",
+        "title": "Agent updates its own configuration at the operator's behest",
+        "kind": "feature",
+        "status": "planned",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "agent-self-service",
+        "dependsOn": [],
+        "summary": "v1.4.0: expose config mutation as an operator-authorized agent capability.",
+        "evidence": [
+          "roadmap: agent-operator-authorized-self-config"
+        ]
+      },
+      {
+        "id": "agent-operational-self-service-parity",
+        "title": "Agent operational self-service parity with the user CLI",
+        "kind": "feature",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "agent-self-service",
+        "dependsOn": [],
+        "summary": "North star (operator 2026-07-03): the agent's tool surface should equal the user CLI for SAFE, authority-gated operational self-service — every non-code task the operator needs external help with is a UX gap.",
+        "evidence": [
+          "roadmap: agent-operational-self-service-parity"
+        ]
+      },
+      {
+        "id": "agent-mcp-status-tool",
+        "title": "Agent-facing MCP status tool (read-only)",
+        "kind": "feature",
+        "status": "planned",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "agent-self-service",
+        "dependsOn": [],
+        "summary": "Read-only agent tool reporting which MCP servers are configured and which need authorizing, so the assistant can proactively tell the operator (e.g. run mcp auth notion). Today the agent only sees ALREADY-connected servers.",
+        "evidence": [
+          "deferred from v1.3.10 (v1-3-10.json): agent-mcp-status-tool",
+          "internal/agent/tools/mcp_bridge.go only bridges connected servers"
+        ]
+      },
+      {
+        "id": "dashboard-oauth-connect",
+        "title": "Dashboard OAuth Connect button (non-CLI MCP auth)",
+        "kind": "feature",
+        "status": "planned",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "agent-self-service",
+        "dependsOn": [],
+        "summary": "Non-CLI MCP OAuth: a Connect button in the server modal + a daemon-side async OAuth endpoint (the modal today only exposes the static auth_token_env field). Complements the CLI-first mcp auth shipped in v1.3.10.",
+        "evidence": [
+          "deferred from v1.3.10 (v1-3-10.json): dashboard-oauth-connect"
+        ]
+      },
+      {
+        "id": "rbac-identity-role-unification",
+        "title": "Heal the fractured security model into RBAC: managed user identities <-> roles <-> channel IDs",
+        "kind": "feature",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "identity-rbac",
+        "dependsOn": [],
+        "summary": "Operator strategic directive 2026-06-26: 'we still have a fractured approach to security that needs to be healed.",
+        "evidence": [
+          "roadmap: rbac-identity-role-unification"
+        ]
+      },
+      {
+        "id": "multi-user-rbac-operator-delegated-roles",
+        "title": "Operator-delegated human roles: map RBAC to real-world roles + ship packaged turnkey roles",
+        "kind": "feature",
+        "status": "planned",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "identity-rbac",
+        "dependsOn": [],
+        "summary": "The primary user/operator is not necessarily the only human who interacts with the agent.",
+        "evidence": [
+          "roadmap: multi-user-rbac-operator-delegated-roles"
+        ]
+      },
+      {
+        "id": "telegram-group-onboarding-authority-gated",
+        "title": "F18: in-chat, authority-gated Telegram group onboarding (replace manual allowed_chat_ids)",
+        "kind": "feature",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "identity-rbac",
+        "dependsOn": [],
+        "summary": "Strixfeind/Neufreund triage 2026-06-26 (operator feature directive; framework-fault-first).",
+        "evidence": [
+          "roadmap: telegram-group-onboarding-authority-gated"
+        ]
+      },
+      {
+        "id": "agents-page-autonomy-ux-and-permission-clarity",
+        "title": "Agents page UX: slider navigation bug, confirm-vs-error toast, autonomy != permission (F20-F22)",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "identity-rbac",
+        "dependsOn": [],
+        "summary": "Strixfeind triage 2026-06-26 (operator actively configuring via the Agents page).",
+        "evidence": [
+          "roadmap: agents-page-autonomy-ux-and-permission-clarity"
+        ]
+      },
+      {
+        "id": "bundled-local-deadline-graceful-degradation",
+        "title": "Bundled-local: a slow local model degrades gracefully instead of tripping the breaker",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "local-runtime",
+        "dependsOn": [],
+        "summary": "Strixfeind triage remediation-direction 2026-06-25 (defense-in-depth behind the v1.3.6 host-scaled thread fix).",
+        "evidence": [
+          "roadmap: bundled-local-deadline-graceful-degradation"
+        ]
+      },
+      {
+        "id": "context-budget-clamp-to-sidecar-ctx",
+        "title": "Clamp the context budget to the bundled host's real ctx-size + expose a ctx_size knob (F14)",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "local-runtime",
+        "dependsOn": [],
+        "summary": "Strixfeind triage F14 2026-06-25.",
+        "evidence": [
+          "roadmap: context-budget-clamp-to-sidecar-ctx"
+        ]
+      },
+      {
+        "id": "bundled-chat-loop-control-stop-and-grammar",
+        "title": "Bundled chat sidecar: stop sequences + GBNF grammar for agent loop/parser reliability",
+        "kind": "feature",
+        "status": "planned",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "local-runtime",
+        "dependsOn": [],
+        "summary": "Make the bundled llama.cpp chat route bulletproof for the framework's own loop/parser.",
+        "evidence": [
+          "roadmap: bundled-chat-loop-control-stop-and-grammar"
+        ]
+      },
+      {
+        "id": "models-suggest-local-first-measured-not-coldstart",
+        "title": "models suggest: local-first + measured-only, not cloud-first on cold-start priors",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "local-runtime",
+        "dependsOn": [],
+        "summary": "`roboticus models suggest` recommends a CLOUD-FIRST chain on a fresh box (primary openrouter/deepseek-v4-pro + 4 cloud fallbacks, each 'uncalibrated cold-start prior' 0.76-0.91) and buries the only local model last ('no baseline, run exercise'), with [A] Apply replacing primary+fallbacks with the cloud chain — the OPPOSITE of local-first, and on a capable local box (Ryzen AI Max) it defaults the user to paid cloud.",
+        "evidence": [
+          "roadmap: models-suggest-local-first-measured-not-coldstart"
+        ]
+      },
+      {
+        "id": "inference-timeout-rca-stage-detail",
+        "title": "Capture stage detail on the inference-timeout failure path (no 'no stage detail recorded')",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "local-runtime",
+        "dependsOn": [],
+        "summary": "Strixfeind triage S1 2026-06-25 (Rule 14 RCA instrumentation gap).",
+        "evidence": [
+          "roadmap: inference-timeout-rca-stage-detail"
+        ]
+      },
+      {
+        "id": "autonomic-mechanic-conclude-recommend-act",
+        "title": "Autonomic mechanic: conclude -> recommend -> ACT over the RCA instrumentation",
+        "kind": "feature",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "mechanic-autonomy",
+        "dependsOn": [],
+        "summary": "The mechanic records rich RCA state (structured event trails, captured payloads, outcome write-backs) but stops at reporting.",
+        "evidence": [
+          "roadmap: autonomic-mechanic-conclude-recommend-act"
+        ]
+      },
+      {
+        "id": "mechanic-llamacpp-host-tuning",
+        "title": "Mechanic OWNS host-adaptive llama.cpp tuning (installer delegates) — F17 + F15 (mechanic-owned)",
+        "kind": "feature",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "mechanic-autonomy",
+        "dependsOn": [],
+        "summary": "OWNERSHIP DIRECTIVE (operator, explicit 2026-06-25): host-adaptive llama.cpp tuning MUST be implemented AS MECHANIC functionality — the mechanic is the owner/home, NOT a one-off installer step or scattered framework code.",
+        "evidence": [
+          "roadmap: mechanic-llamacpp-host-tuning"
+        ]
+      },
+      {
+        "id": "mechanic-completes-repairs-no-manual-punt",
+        "title": "Mechanic self-completes install/runtime repairs (no needs_manual_action punt)",
+        "kind": "feature",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "mechanic-autonomy",
+        "dependsOn": [],
+        "summary": "Operator directive: the mechanic must FULLY repair, not offload manual work.",
+        "evidence": [
+          "roadmap: mechanic-completes-repairs-no-manual-punt"
+        ]
+      },
+      {
+        "id": "mechanic-tool-bloat-detect-warn-correct",
+        "title": "Mechanic tool-bloat domain: detect -> warn -> correct (approval-gated) on recorded tool-token state",
+        "kind": "feature",
+        "status": "planned",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "mechanic-autonomy",
+        "dependsOn": [],
+        "summary": "A mechanic domain that reads the recorded per-turn tool-token/tool-count state, detects tool-surface bloat (a stale wide tool base, or a tool-schema preamble inflating the prompt), warns, and applies the approval-gated correction (migrate to the lean base, prune stale pins) — the #40/#19 config-repair pattern generalized to tool-surface hygiene.",
+        "evidence": [
+          "roadmap: mechanic-tool-bloat-detect-warn-correct"
+        ]
+      },
+      {
+        "id": "hardware-profile-fit-and-throughput",
+        "title": "First-boot hardware analysis + opt-in throughput profiling (model-fit basis)",
+        "kind": "feature",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "model-selection",
+        "dependsOn": [],
+        "summary": "Operator directive 2026-06-25.",
+        "evidence": [
+          "roadmap: hardware-profile-fit-and-throughput"
+        ]
+      },
+      {
+        "id": "whichllm-hardware-aware-model-selection",
+        "title": "whichllm-style hardware-aware model selection fed the MEASURED usable footprint",
+        "kind": "feature",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "model-selection",
+        "dependsOn": [],
+        "summary": "Integrate a whichllm-style hardware-aware, benchmark-ranked model selector that recommends local models from the MEASURED usable footprint (real RAM/VRAM headroom + measured throughput from the first-boot profiler), not static priors.",
+        "evidence": [
+          "roadmap: whichllm-hardware-aware-model-selection"
+        ]
+      },
+      {
+        "id": "dynamic-huggingface-model-catalog",
+        "title": "Dynamic HuggingFace-sourced local model catalog (live monitoring + presented options)",
+        "kind": "feature",
+        "status": "planned",
+        "priority": "low",
+        "owner": "maintainer",
+        "workstreamId": "model-selection",
+        "dependsOn": [],
+        "summary": "Today the local chat-model catalog (internal/llm/chat_catalog.go) is a STATIC, hand-curated list of clean-license (Apache-2.0/MIT) Q4_K_M instruct GGUFs with real pinned revisions+SHA256, selected by detected RAM and offered/applied via setup + the recommend_local_model/set_local_model concierge tools.",
+        "evidence": [
+          "roadmap: dynamic-huggingface-model-catalog"
+        ]
+      },
+      {
+        "id": "obsidian-vault-knowledge-graph",
+        "title": "Agent-owned Obsidian vault as the knowledge graph (in the .roboticus workspace)",
+        "kind": "feature",
+        "status": "planned",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "knowledge-memory",
+        "dependsOn": [],
+        "summary": "The agent's knowledge graph IS a dedicated, AGENT-OWNED Obsidian vault living in the .roboticus agent workspace (cfg.Agent.Workspace) — not the user's vault.",
+        "evidence": [
+          "roadmap: obsidian-vault-knowledge-graph"
+        ]
+      },
+      {
+        "id": "knowledge-graph-substrate",
+        "title": "Knowledge-graph projection: a relationship index over authoritative sources",
+        "kind": "architecture",
+        "status": "planned",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "knowledge-memory",
+        "dependsOn": [],
+        "summary": "Framing for the knowledge-graph initiative: the graph is a PROJECTION / INDEXING SUBSTRATE, NOT a single source of truth.",
+        "evidence": [
+          "roadmap: knowledge-graph-substrate"
+        ]
+      },
+      {
+        "id": "investigate-hipporag-associative-memory-retrieval",
+        "title": "Investigate HippoRAG (hippocampal-indexing knowledge-graph + PageRank associative retrieval) for the memory system",
+        "kind": "feature",
+        "status": "planned",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "knowledge-memory",
+        "dependsOn": [],
+        "summary": "INVESTIGATION (operator-provided reference 2026-06-17: https://www.opensourceprojects.dev/post/hipporag).",
+        "evidence": [
+          "roadmap: investigate-hipporag-associative-memory-retrieval"
+        ]
+      },
+      {
+        "id": "empty-recall-steering-reflectable-scaffolding",
+        "title": "Empty-recall steering leaks reflectable prose; move it into the recall_memory description + single-source the EmptyRecallSignal contract",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "knowledge-memory",
+        "dependsOn": [],
+        "summary": "renderMemoryResults' EMPTY branch returned imperative prose ('answer from conversation; do not tell the user a lookup failed / topic not stored') that a weak local model can parrot as its user-facing answer — the same echo-fidelity class as the populated-branch fix shipped in v1.3.10 (recall_memory result presented as data, not an echoed imperative).",
+        "evidence": [
+          "roadmap: empty-recall-steering-reflectable-scaffolding"
+        ]
+      }
+    ],
+    "stretch": [],
+    "planned": [],
+    "deferred": []
+  },
+  "workstreams": [
+    {
+      "id": "agent-self-service",
+      "title": "Agent self-service — operator-behest self-config, CLI parity, MCP"
+    },
+    {
+      "id": "identity-rbac",
+      "title": "Identity + RBAC — the prerequisite for multi-user self-service"
+    },
+    {
+      "id": "local-runtime",
+      "title": "Local-model runtime hardening (Duncan)"
+    },
+    {
+      "id": "mechanic-autonomy",
+      "title": "Mechanic autonomy — conclude/recommend/ACT + host ownership"
+    },
+    {
+      "id": "model-selection",
+      "title": "Model selection + hardware-fit"
+    },
+    {
+      "id": "knowledge-memory",
+      "title": "Knowledge graph + memory (longer-horizon)"
+    }
+  ]
+}

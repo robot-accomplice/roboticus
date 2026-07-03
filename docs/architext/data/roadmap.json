@@ -1902,6 +1902,48 @@
         "pairs with the v1.3.10 populated-branch recall-scaffolding fix (95f29ccb) + task_3e74774e",
         "operator directive 2026-07-03: add to the v1.4.0 list"
       ]
+    },
+    {
+      "id": "autonomic-mechanic-conclude-recommend-act",
+      "title": "Autonomic mechanic: conclude -> recommend -> ACT over the RCA instrumentation",
+      "summary": "The mechanic records rich RCA state (structured event trails, captured payloads, outcome write-backs) but stops at reporting. Close the loop: on a recorded failure the mechanic CONCLUDES a root cause from its own instrumentation, RECOMMENDS a fix, and ACTS on the deterministic, approval-gated ones (config-repair, DB hygiene, provisioning, host tuning), with audit records for every autonomous action. Operator standing directive (#31). Builds on the shipped deterministic repairers; the new part is the conclude/recommend/act loop over recorded state, not subagent delegation.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "high",
+      "section": "Mechanic",
+      "dateAdded": "2026-07-03T00:00:00Z",
+      "evidence": [
+        "operator standing directive (#31) 2026-07-03 (v1.4.0)",
+        "builds on the shipped mechanic deterministic repairers + RCA instrumentation (Rule 14)"
+      ]
+    },
+    {
+      "id": "mechanic-tool-bloat-detect-warn-correct",
+      "title": "Mechanic tool-bloat domain: detect -> warn -> correct (approval-gated) on recorded tool-token state",
+      "summary": "A mechanic domain that reads the recorded per-turn tool-token/tool-count state, detects tool-surface bloat (a stale wide tool base, or a tool-schema preamble inflating the prompt), warns, and applies the approval-gated correction (migrate to the lean base, prune stale pins) — the #40/#19 config-repair pattern generalized to tool-surface hygiene. Couples with the responsiveness work (the tool-schema preamble is the dominant latency driver).",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Mechanic",
+      "dateAdded": "2026-07-03T00:00:00Z",
+      "evidence": [
+        "operator 2026-07-03 (v1.4.0); board #37",
+        "generalizes the #40 stale tool_search.top_k config-repair to tool-surface bloat"
+      ]
+    },
+    {
+      "id": "whichllm-hardware-aware-model-selection",
+      "title": "whichllm-style hardware-aware model selection fed the MEASURED usable footprint",
+      "summary": "Integrate a whichllm-style hardware-aware, benchmark-ranked model selector that recommends local models from the MEASURED usable footprint (real RAM/VRAM headroom + measured throughput from the first-boot profiler), not static priors. Feeds setup (initial local pick) and the mechanic (re-recommend on hardware/observed-latency change). Distinct from 'models suggest' (the CLI surface): this is the selection ALGORITHM keyed on measured footprint. whichllm is the operator's existing hardware-aware selector to draw from.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "high",
+      "section": "Model routing & benchmarks",
+      "dateAdded": "2026-07-03T00:00:00Z",
+      "evidence": [
+        "operator 2026-07-03 (v1.4.0); board #39",
+        "consumes hardware-profile-fit-and-throughput + measured benchmark evidence; feeds setup + mechanic"
+      ]
     }
   ]
 }
