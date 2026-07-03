@@ -1113,6 +1113,18 @@
     .task-empty { text-align: center; padding: 3rem 1rem; color: var(--muted); }
     .task-empty-title { font-size: 0.95rem; color: var(--text); margin-bottom: 0.4rem; }
     .task-empty-sub { font-size: 0.78rem; max-width: 440px; margin: 0 auto; line-height: 1.4; }
+    /* Themed dropdown: replaces the OS-native <select> popup (unstylable when open).
+       The native <select> is kept hidden as the value source + form binding + fallback. */
+    .themed-select { position: relative; display: inline-block; min-width: 160px; vertical-align: middle; }
+    .themed-select-native { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+    .themed-select-trigger { width: 100%; text-align: left; cursor: pointer; background: var(--surface-3); color: var(--text); border: 1px solid var(--outline); border-radius: var(--radius); padding: 0.4rem 1.6rem 0.4rem 0.6rem; font: inherit; font-size: 0.8rem; position: relative; }
+    .themed-select-trigger::after { content: '\25BE'; position: absolute; right: 0.6rem; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 0.7rem; pointer-events: none; }
+    .themed-select.open .themed-select-trigger { border-color: var(--accent); }
+    .themed-select-menu { display: none; position: absolute; z-index: 60; left: 0; right: 0; top: calc(100% + 2px); max-height: 260px; overflow-y: auto; background: var(--surface-2); border: 1px solid var(--accent-glow); border-radius: var(--radius); box-shadow: 0 8px 24px rgba(0,0,0,0.45); }
+    .themed-select.open .themed-select-menu { display: block; }
+    .themed-select-option { padding: 0.4rem 0.7rem; font-size: 0.8rem; color: var(--text); cursor: pointer; white-space: nowrap; }
+    .themed-select-option:hover { background: var(--surface-4); }
+    .themed-select-option.is-selected { color: var(--accent); }
   </style>
 </head>
 <body>
@@ -15641,6 +15653,84 @@
   ensureAuth().then(function() { maybePromptHintPreference(); }).catch(function() {});
   onHash();
 })();
+
+  // Themed <select> enhancement. Progressive: the native <select> is kept as the value
+  // source + form binding + fallback, so if this fails settings still work. Picking an
+  // option sets the native value and dispatches a bubbling 'change', so the existing
+  // delegated settings-save path fires unchanged.
+  (function themedSelects() {
+    var SEL = 'select.settings-input, select.cal-modal-select';
+    function enhance(sel) {
+      if (!sel || sel.dataset.themed === '1' || sel.multiple) return;
+      sel.dataset.themed = '1';
+      var wrap = document.createElement('div');
+      wrap.className = 'themed-select';
+      sel.parentNode.insertBefore(wrap, sel);
+      wrap.appendChild(sel);
+      sel.classList.add('themed-select-native');
+      var trigger = document.createElement('button');
+      trigger.type = 'button';
+      trigger.className = 'themed-select-trigger';
+      var menu = document.createElement('div');
+      menu.className = 'themed-select-menu';
+      wrap.appendChild(trigger);
+      wrap.appendChild(menu);
+      function label() { var o = sel.options[sel.selectedIndex]; return o ? o.text : ''; }
+      function rebuild() {
+        trigger.textContent = label();
+        menu.innerHTML = '';
+        Array.prototype.forEach.call(sel.options, function(o, i) {
+          var item = document.createElement('div');
+          item.className = 'themed-select-option' + (i === sel.selectedIndex ? ' is-selected' : '');
+          item.textContent = o.text;
+          item.addEventListener('mousedown', function(ev) { ev.preventDefault(); choose(i); });
+          menu.appendChild(item);
+        });
+      }
+      function open() { closeAll(); rebuild(); wrap.classList.add('open'); }
+      function close() { wrap.classList.remove('open'); }
+      function choose(i) {
+        if (i >= 0 && i < sel.options.length && sel.selectedIndex !== i) {
+          sel.selectedIndex = i;
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        trigger.textContent = label();
+        close();
+      }
+      trigger.addEventListener('click', function(ev) { ev.stopPropagation(); if (wrap.classList.contains('open')) close(); else open(); });
+      trigger.addEventListener('keydown', function(ev) {
+        if (ev.key === 'Escape') { close(); }
+        else if (ev.key === 'ArrowDown') { ev.preventDefault(); choose(Math.min(sel.selectedIndex + 1, sel.options.length - 1)); }
+        else if (ev.key === 'ArrowUp') { ev.preventDefault(); choose(Math.max(sel.selectedIndex - 1, 0)); }
+        else if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); open(); }
+      });
+      sel.addEventListener('change', function() { trigger.textContent = label(); });
+      rebuild();
+    }
+    function closeAll() {
+      var open = document.querySelectorAll('.themed-select.open');
+      for (var i = 0; i < open.length; i++) open[i].classList.remove('open');
+    }
+    function enhanceIn(root) {
+      if (!root || !root.querySelectorAll) return;
+      var list = root.querySelectorAll(SEL);
+      for (var i = 0; i < list.length; i++) enhance(list[i]);
+    }
+    document.addEventListener('click', closeAll);
+    enhanceIn(document);
+    var mo = new MutationObserver(function(muts) {
+      for (var i = 0; i < muts.length; i++) {
+        var nodes = muts[i].addedNodes;
+        for (var j = 0; j < nodes.length; j++) {
+          var n = nodes[j];
+          if (n.nodeType !== 1) continue;
+          if (n.matches && n.matches(SEL)) enhance(n);
+          enhanceIn(n);
+        }
+      }
+    });
+    mo.observe(document.body, { childList: true, subtree: true });
+  })();
   </script>
 </body>
 </html>
