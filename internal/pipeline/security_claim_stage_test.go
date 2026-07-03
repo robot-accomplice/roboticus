@@ -96,3 +96,45 @@ func TestStageAuthority_ThreatCautionDowngradesOperatorClaim(t *testing.T) {
 		t.Fatalf("session authority = %s, want %s", pc.session.Authority, core.AuthorityExternal)
 	}
 }
+
+// The threat-caution cap must apply to the RBAC PRE-RESOLVED authority path too, not
+// just the config path — a caution-flagged turn from an RBAC-bound operator cannot keep
+// operator authority. stageAuthority.applyThreatCautionCeiling is the single, path-
+// agnostic enforcement point; this locks it for the fast path (config.go documents that
+// the fast path deliberately does NOT re-apply the ceiling because the stage does).
+func TestStageAuthority_ThreatCautionCapsRBACPreResolvedOperator(t *testing.T) {
+	op := core.AuthorityOperator
+	pipe := New(PipelineDeps{})
+	pc := &pipelineContext{
+		cfg: PresetChannel("telegram"),
+		input: Input{Claim: &ChannelClaimContext{
+			SenderID:             "rbac-op",
+			Platform:             "telegram",
+			PreResolvedAuthority: &op, // authority came from an RBAC binding, bypassing config grants
+		}},
+		session:       NewSession("s1", "agent-1", "TestBot"),
+		tr:            NewTraceRecorder(),
+		threatCaution: true,
+	}
+
+	pipe.stageAuthority(context.Background(), pc)
+
+	// Without caution the RBAC operator would resolve to Operator; caution caps it at the
+	// configured ceiling (default External) — identical to the config path.
+	if got := pc.session.SecurityClaim.Authority; got != core.AuthorityExternal {
+		t.Fatalf("RBAC pre-resolved authority under caution = %s, want %s", got, core.AuthorityExternal)
+	}
+	if !pc.session.SecurityClaim.ThreatDowngraded {
+		t.Fatal("expected threat downgrade marker on the RBAC-path claim")
+	}
+	// The claim still records that authority came from the RBAC binding.
+	var fromRBAC bool
+	for _, s := range pc.session.SecurityClaim.Sources {
+		if s == core.ClaimSourceRBAC {
+			fromRBAC = true
+		}
+	}
+	if !fromRBAC {
+		t.Fatalf("claim sources must include RBAC, got %v", pc.session.SecurityClaim.Sources)
+	}
+}

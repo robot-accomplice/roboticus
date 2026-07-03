@@ -315,18 +315,15 @@ func (c Config) ResolveBudget() int {
 }
 
 func ResolveSecurityClaim(mode AuthorityMode, claim *ChannelClaimContext, sec core.ClaimSecurityConfig) core.SecurityClaim {
-	// Pre-resolved authority (Phase 2: RBAC principal lookup) bypasses
-	// config-based resolution. nil on every Phase 1 path, so the switch below
-	// (the current behavior) runs unchanged when no authority was pre-resolved.
-	//
-	// KNOWN ASYMMETRY (recorded rationale, security-review 2026-06-30): unlike the
-	// config path (ResolveChannelClaim), this fast-path does NOT apply a threat
-	// ceiling — a threat-flagged turn from an RBAC-bound sender would keep its role
-	// authority. This is currently INERT because ThreatIsCaution is never set on the
-	// ChannelClaimContext built for channel turns (daemon_handlers.go), so no channel
-	// claim carries a threat downgrade today. If/when threat-downgrade is wired for
-	// channel turns, this fast-path MUST apply minAuthority(role, threatCeiling) so a
-	// hijacked RBAC operator turn can't execute operator actions. Tracked with RCA.
+	// Pre-resolved authority (Phase 2: RBAC principal lookup) bypasses config-based
+	// GRANT resolution — the RBAC role authority is authoritative and wins over config
+	// grants. The threat-caution ceiling is NOT applied here, and does not need to be:
+	// Pipeline.stageAuthority applies applyThreatCautionCeiling to the resolved authority
+	// path-agnostically (config AND this RBAC fast-path alike) when the turn is flagged
+	// caution, so a hijacked RBAC operator turn is still capped to the ceiling. That is
+	// the single enforcement point for the caution downgrade; duplicating it here would
+	// be a second, dead mechanism (the input claim never carries the caution signal —
+	// stageAuthority sources it from injection detection). nil on every Phase 1 path.
 	if claim != nil && claim.PreResolvedAuthority != nil {
 		return core.SecurityClaim{
 			Authority: *claim.PreResolvedAuthority,
