@@ -4,6 +4,42 @@ All notable changes to Roboticus are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.11] - 2026-07-03
+
+A Windows hotfix: the upgrade path was bricked on Windows by two coupled defects.
+
+### Fixed
+
+- **`roboticus upgrade all` no longer aborts on a locked embedder DLL (Windows).**
+  Windows cannot overwrite a file held open by another process, so re-provisioning
+  the bundled embedder runtime while the daemon is running failed to extract
+  `libomp140.x86_64.dll`. That transient lock was misclassified as a broken artifact
+  and returned as a **fatal** error — aborting the whole upgrade even though the main
+  binary had already updated. It is now treated as a **transient, retryable** condition:
+  a non-fatal warning with a "stop Roboticus and re-run" hint, so the binary upgrade
+  completes and embeddings run on the n-gram fallback until re-provisioned. (The
+  fail-loud classification for a genuinely corrupt asset or a bad extractor is
+  unchanged.) The over-classification dated to the v1.3.3 "fail loud on broken runtime
+  provisioning" change, which did not account for a Windows in-use lock.
+- **`roboticus daemon stop` works on Windows.** It previously failed with
+  `signal SIGTERM to pid …: not supported by windows` — Go's `os.Process.Signal` does
+  not support `SIGTERM`/`SIGKILL` on Windows, so stop errored before doing anything.
+  The stop signal is now delivered through a platform-specific path: `TerminateProcess`
+  on Windows, POSIX signals unchanged on Unix/macOS.
+
+### Documentation
+
+- Folded the v1.3.10 turnkey MCP OAuth feature (`mcp auth`) into the evergreen
+  reference docs — the wiki MCP section and the `[[mcp.servers]]` field table (incl.
+  the `oauth` / `oauth_client_id` / `oauth_token_url` fields) in `configuration.md`.
+
+### Known follow-up
+
+- On Windows the daemon's embedder/chat sidecars are not yet grouped in a Job Object,
+  so a forceful `daemon stop` can orphan the embedder `llama-server` and keep its DLL
+  locked. Full embedder re-provisioning on Windows needs that Job Object (tracked); the
+  above fixes un-brick the upgrade and restore `daemon stop`.
+
 ## [1.3.10] - 2026-07-03
 
 A fast patch focused on making a bundled local model (a 7-9B, thoroughly

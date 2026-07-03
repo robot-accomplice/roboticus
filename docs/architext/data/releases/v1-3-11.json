@@ -1,0 +1,88 @@
+{
+  "id": "v1-3-11",
+  "version": "1.3.11",
+  "name": "v1.3.11",
+  "status": "implementing",
+  "posture": "release-candidate",
+  "targetDate": "2026-07-03",
+  "summary": "Windows hotfix. Two coupled pre-existing defects had bricked the Windows upgrade path in a catch-22, surfaced by a real operator upgrade on windows/amd64: (1) `roboticus upgrade all` aborted because it could not overwrite the in-use embedder DLL (Windows cannot replace a file held open by the running daemon/sidecar) — the transient lock was misclassified as a broken artifact and returned FATAL; now classified as transient (non-fatal warning + stop-and-retry hint), so the binary upgrade completes with embeddings on the n-gram fallback. (2) `roboticus daemon stop` failed on Windows ('signal SIGTERM: not supported by windows') — Go's os.Process.Signal supports neither SIGTERM nor SIGKILL on Windows; stop now delivers via TerminateProcess on Windows, POSIX signals unchanged on Unix. Also folds the v1.3.10 MCP OAuth feature into the evergreen wiki/config reference docs (collateral catch-up). Soak waived by operator (Windows install-mechanics fix; unit-tested + GOOS=windows build-verified + full go test green).",
+  "targetWindow": "Patch-only hotfix. Soak waived (operator). Candidate 2026-07-03.",
+  "lastUpdated": "2026-07-03T00:00:00Z",
+  "updateSource": "v1.3.11 Windows hotfix (2026-07-03): RCA'd from the operator's windows/amd64 upgrade output (Rule 17). BUG 1 fatal-classification traced to v1.3.3 6cfb50ff (fail-loud on broken runtime provisioning) over-reaching to the Windows in-use lock; BUG 2 SIGTERM-stop long-standing since the PID-file control verbs. Both fixed on c/v1.3.10: isFileInUseErr (platform-tagged: Windows ERROR_SHARING_VIOLATION/LOCK_VIOLATION/ACCESS_DENIED, Unix ETXTBSY) reclassifies the extract lock as transient (runtimeExtractFailure), and SignalProcess routes through a platform-tagged deliverSignal (TerminateProcess on Windows). Unit-tested (transient lock does NOT trigger the fatal runtimeRefreshError), GOOS=windows + native builds clean, vet + daemon/updatecmd tests green, full `go test ./...` green. I am on darwin: cross-compiled + unit-tested but CANNOT runtime-test Windows — operator validates on their box. KNOWN REMAINING (task_9af58d72, needs a Windows box): sidecars are not Job-Object-grouped, so a forceful stop can orphan the embedder llama-server and keep the DLL locked; a Windows Job Object is required for full embedder re-provision. This hotfix un-bricks the upgrade + restores daemon stop.",
+  "scope": {
+    "required": [
+      {
+        "id": "windows-upgrade-locked-dll-nonfatal",
+        "title": "Windows upgrade: a locked embedder DLL is transient, not a fatal broken artifact",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "critical",
+        "owner": "maintainer",
+        "workstreamId": "windows-hotfix",
+        "dependsOn": [],
+        "summary": "Windows cannot overwrite an in-use file, so re-provisioning the embedder runtime while the daemon runs fails to extract libomp140.x86_64.dll. That transient lock was tagged brokenRuntimeArtifact and returned FATAL, aborting the whole upgrade after the main binary had already updated. isFileInUseErr (Windows sharing/lock/access-denied errnos; Unix ETXTBSY) now reclassifies it as transient via runtimeExtractFailure: non-fatal warning + stop-and-retry hint, upgrade completes, embeddings on n-gram until re-provisioned. Corrupt asset / bad extractor still fails loud. Regression from v1.3.3 6cfb50ff.",
+        "evidence": [
+          "cmd/updatecmd/fileinuse_windows.go + fileinuse_other.go (isFileInUseErr)",
+          "cmd/updatecmd/update_runtime.go runtimeExtractFailure at the 2 extract sites",
+          "TestRuntimeExtractFailure_TransientLockIsNotFatal (transient lock != fatal runtimeRefreshError)"
+        ]
+      },
+      {
+        "id": "windows-daemon-stop-terminateprocess",
+        "title": "`daemon stop` works on Windows (TerminateProcess, not SIGTERM)",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "critical",
+        "owner": "maintainer",
+        "workstreamId": "windows-hotfix",
+        "dependsOn": [],
+        "summary": "roboticus daemon stop failed on Windows with 'signal SIGTERM to pid: not supported by windows' — Go's os.Process.Signal supports neither SIGTERM nor SIGKILL on Windows. SignalProcess now routes through a platform-tagged deliverSignal: TerminateProcess (proc.Kill) for terminate/kill signals on Windows, POSIX Signal unchanged (byte-identical) on Unix/macOS. Long-standing gap since the PID-file control verbs.",
+        "evidence": [
+          "internal/daemon/signal_delivery_windows.go + signal_delivery_unix.go (deliverSignal)",
+          "internal/daemon/pidfile.go SignalProcess -> deliverSignal",
+          "GOOS=windows go build clean; daemon tests green"
+        ]
+      },
+      {
+        "id": "mcp-oauth-evergreen-docs",
+        "title": "Fold v1.3.10 MCP OAuth into the evergreen reference docs",
+        "kind": "chore",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "windows-hotfix",
+        "dependsOn": [],
+        "summary": "Collateral catch-up (standing rule): the v1.3.10 headline feature (turnkey MCP OAuth, mcp auth) was in the release notes but not the evergreen reference docs. Added a wiki MCP authorize-flow section + a documented [[mcp.servers]] field table (incl. oauth/oauth_client_id/oauth_token_url) in configuration.md.",
+        "evidence": [
+          "docs/wiki/Skills-Plugins-And-MCP.md + docs/configuration.md",
+          "product-knowledge sources this wiki page"
+        ]
+      }
+    ],
+    "stretch": [],
+    "planned": [],
+    "deferred": [
+      {
+        "id": "windows-sidecar-job-object",
+        "title": "Windows: reap embedder/chat sidecars on daemon stop (Job Object)",
+        "kind": "bug-fix",
+        "status": "deferred",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "windows-hotfix",
+        "dependsOn": [],
+        "summary": "DEFERRED (needs a Windows box to validate; task_9af58d72): the daemon's sidecars are not grouped in a Windows Job Object, so a forceful stop can orphan the embedder llama-server, which keeps libomp140.dll locked — so the embedder cannot fully re-provision on Windows even after daemon stop. WHY deferred: a Windows Job Object (CreateJobObject + AssignProcessToJobObject + KILL_ON_JOB_CLOSE, with careful CREATE_SUSPENDED/assign/resume ordering) is subtle syscall work that could break sidecar startup if done blind; the maintainer is on darwin and cannot runtime-test Windows. The two shipped fixes un-brick the upgrade + restore daemon stop; this completes full embedder restoration.",
+        "evidence": [
+          "task_9af58d72 (started in a parallel session)",
+          "internal/daemon/embedder_sidecar.go + chat_sidecar.go spawn no Job Object"
+        ]
+      }
+    ]
+  },
+  "workstreams": [
+    {
+      "id": "windows-hotfix",
+      "title": "Windows hotfix — upgrade unbrick + daemon stop + docs catch-up"
+    }
+  ]
+}
