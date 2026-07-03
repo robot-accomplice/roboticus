@@ -150,6 +150,21 @@ func ClaimSecurityConfigFromConfig(cfg *Config) ClaimSecurityConfig {
 	return sec
 }
 
+// MatchesOperatorIdentity reports whether a sender matches the configured operator
+// identity (security.operator_sender_ids) — the agent's own owner, captured at
+// onboarding. A match is by sender id OR chat id (either identifies the owner's
+// channel). It is the single check shared by the config claim path
+// (ResolveChannelClaim) and the RBAC fast-path owner-floor, so the two operator-
+// identity sources are reconciled through one definition.
+func MatchesOperatorIdentity(senderID, chatID string, operatorSenderIDs []string) bool {
+	for _, id := range operatorSenderIDs {
+		if id != "" && (id == senderID || id == chatID) {
+			return true
+		}
+	}
+	return false
+}
+
 // ResolveChannelClaim resolves a SecurityClaim for a channel-originated message.
 // This is the single authority resolution path for Telegram, Discord, WhatsApp,
 // Signal, and Email messages.
@@ -181,14 +196,9 @@ func ResolveChannelClaim(ctx *ChannelClaimContext, sec ClaimSecurityConfig) Secu
 	// onboarding. A match grants Operator (OR-composed), so the operator's own
 	// channel is recognized without manual trusted_sender_ids wiring. A
 	// non-operator allowlisted peer is unaffected and stays Peer.
-	if len(ctx.OperatorSenderIDs) > 0 {
-		for _, id := range ctx.OperatorSenderIDs {
-			if id == ctx.ChatID || id == ctx.SenderID {
-				grants = append(grants, sec.OperatorAuthority)
-				sources = append(sources, ClaimSourceOperatorIdentity)
-				break
-			}
-		}
+	if MatchesOperatorIdentity(ctx.SenderID, ctx.ChatID, ctx.OperatorSenderIDs) {
+		grants = append(grants, sec.OperatorAuthority)
+		sources = append(sources, ClaimSourceOperatorIdentity)
 	}
 
 	// Negative ceilings (AND — strictest restriction wins)

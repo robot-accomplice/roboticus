@@ -323,11 +323,26 @@ func ResolveSecurityClaim(mode AuthorityMode, claim *ChannelClaimContext, sec co
 	// caution, so a hijacked RBAC operator turn is still capped to the ceiling. That is
 	// the single enforcement point for the caution downgrade; duplicating it here would
 	// be a second, dead mechanism (the input claim never carries the caution signal —
-	// stageAuthority sources it from injection detection). nil on every Phase 1 path.
+	// stageAuthority sources it from injection detection). PreResolvedAuthority is LIVE:
+	// the daemon wires rbacPreResolvedAuthority for every inbound message, so this branch
+	// runs whenever the sender has an RBAC binding (nil = no binding -> config path below).
 	if claim != nil && claim.PreResolvedAuthority != nil {
+		authority := *claim.PreResolvedAuthority
+		sources := []core.ClaimSource{core.ClaimSourceRBAC}
+		// UNIFY the two operator-identity sources: the configured operator (the owner,
+		// security.operator_sender_ids) is an un-downgradable FLOOR. RBAC may RAISE
+		// authority for others, but a low-role RBAC binding must never silently downgrade
+		// the owner below Operator and lock them out of their own agent. This only ever
+		// raises the OWNER to their config-granted level — it cannot escalate a non-owner
+		// — and threat caution still caps it downstream (stageAuthority), so it is not a
+		// caution bypass.
+		if core.MatchesOperatorIdentity(claim.SenderID, claim.ChatID, claim.OperatorSenderIDs) && sec.OperatorAuthority > authority {
+			authority = sec.OperatorAuthority
+			sources = append(sources, core.ClaimSourceOperatorIdentity)
+		}
 		return core.SecurityClaim{
-			Authority: *claim.PreResolvedAuthority,
-			Sources:   []core.ClaimSource{core.ClaimSourceRBAC},
+			Authority: authority,
+			Sources:   sources,
 			Ceiling:   core.AuthorityOperator,
 			SenderID:  claim.SenderID,
 			Channel:   claim.Platform,
