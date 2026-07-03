@@ -5,8 +5,22 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/rs/zerolog/log"
+
 	"roboticus/internal/db"
 )
+
+// phaseClustering rebuilds the knowledge-graph clusters over the freshly-backfilled embeddings as
+// part of memory curation, so cluster-aware recall + the dashboard view see current groupings
+// without a manual `memory cluster` run. Best-effort: a clustering failure never fails curation.
+func (p *ConsolidationPipeline) phaseClustering(ctx context.Context, store *db.Store) int {
+	n, err := ClusterMemories(ctx, store, DefaultClusterThreshold)
+	if err != nil {
+		log.Warn().Err(err).Msg("memory curation: clustering pass failed (non-fatal)")
+		return 0
+	}
+	return n
+}
 
 // DefaultClusterThreshold is the cosine cutoff the clustering pass uses when the caller passes 0:
 // tuned so semantically-related memories group while distinct topics stay separate. Tunable by

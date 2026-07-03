@@ -81,3 +81,34 @@ func TestClusterMemories_RoundTrip(t *testing.T) {
 		t.Fatalf("re-run must replace, not accumulate: got %d cluster rows", clusterRows)
 	}
 }
+
+// The consolidation clustering phase rebuilds clusters over current embeddings (best-effort).
+func TestPhaseClustering(t *testing.T) {
+	store, err := db.Open(filepath.Join(t.TempDir(), "phase.db"))
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	ctx := context.Background()
+	seed := func(id string, vec []float32) {
+		if _, err := store.ExecContext(ctx,
+			`INSERT INTO embeddings (source_table, source_id, embedding_blob, dimensions, content_preview, embedding_version)
+			 VALUES ('semantic_memory', ?, ?, ?, 'topic content', 'test')`,
+			id, db.EmbeddingToBlob(vec), len(vec)); err != nil {
+			t.Fatalf("seed: %v", err)
+		}
+	}
+	seed("s1", []float32{1, 0})
+	seed("s2", []float32{0.99, 0.1})
+
+	if n := (&ConsolidationPipeline{}).phaseClustering(ctx, store); n < 1 {
+		t.Fatalf("phaseClustering must form at least one cluster, got %d", n)
+	}
+	var clusters int
+	if err := store.QueryRowContext(ctx, `SELECT COUNT(*) FROM memory_clusters`).Scan(&clusters); err != nil {
+		t.Fatalf("count: %v", err)
+	}
+	if clusters < 1 {
+		t.Fatal("phaseClustering must persist clusters")
+	}
+}
