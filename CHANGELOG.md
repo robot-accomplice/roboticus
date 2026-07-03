@@ -4,6 +4,68 @@ All notable changes to Roboticus are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.3.10] - 2026-07-03
+
+A fast patch focused on making a bundled local model (a 7-9B, thoroughly
+quantized GGUF) an effective everyday assistant, plus turnkey MCP OAuth.
+
+### Added
+
+- **Turnkey MCP OAuth — `roboticus mcp auth <NAME>`.** Authorize an OAuth-protected
+  MCP server with no token to paste: the CLI runs the full discovery chain
+  (RFC 9728 protected-resource metadata → RFC 8414 authorization-server metadata →
+  RFC 7591 dynamic client registration), opens the authorize page, completes the
+  PKCE code exchange on a loopback redirect, and stores the token in the machine
+  keystore. The daemon resolves and refreshes that token on startup, so a
+  configured OAuth server connects on the next restart. Static `auth_token_env`
+  bearer servers keep working unchanged.
+- **`roboticus daemon restart` reports both the old and the new PID**, so a restart
+  is verifiable at a glance instead of leaving you to guess whether the process
+  actually rolled.
+
+### Changed
+
+- **The embedding-provider dropdown always offers "bundled-llama.cpp (recommended)"**
+  as a first-class option, folding the legacy `llama-cpp` / `bundled-embedder`
+  spellings into it — the local-first embedder is always one click away, no manual
+  provider string required.
+- **Dashboard dropdowns are themed** to match the rest of the console (a styled
+  custom control layered over the native `<select>` via progressive enhancement, so
+  it stays keyboard- and screen-reader-accessible and degrades to the native control
+  if scripting is off).
+- **The "bundled-local" placeholder is gone from routing and config.** The bundled
+  chat host reports and routes by the real model name/file
+  (e.g. `bundled-llama.cpp/Qwen2.5-7B-Instruct-Q4_K_M.gguf`) everywhere — CLI,
+  `/status`, diagnostics, and setup — so what you configured is what you see.
+
+### Fixed
+
+- **Thinking-model reasoning never leaks into the answer.** Unclosed `<think>` and
+  dangling `</think>` fragments (emitted by reasoning GGUFs that get cut off) are
+  stripped alongside closed reasoning blocks, so a local thinking model's scratch
+  work stays out of the user-visible reply.
+- **Weak local models can no longer be blocked from a tool they named.** A direct
+  call to a real, registered catalog tool auto-hydrates that tool onto the session
+  surface and proceeds (authority still enforced), instead of bouncing the model
+  into a request-tools two-step it often fumbles on a small box.
+- **The constrained router judges the drafted reply, not the bare request.** The
+  LittleLamb backstop now sees the model's own draft answer and only forces a tool
+  call when that draft genuinely fails the request — it no longer over-forces tools
+  on turns the model already answered well.
+- **Answer-fidelity guards catch weak-model context-dump echoes**, so framework
+  scaffolding (topic anchors, evidence refs, tool-operations headers) a small model
+  parrots back never reaches the user.
+
+### Documentation
+
+- **Full documentation sweep:** removed superseded/orphaned artifacts, corrected the
+  README guard chain and stale counts, fixed false fields and defaults in
+  `configuration.md`, reconciled `memory-architecture-spec.md`'s FTS-trigger
+  contradictions (including a false `marshalOpenAI()` reference), refreshed wiki
+  staleness (bundled embedder vs. "Ollama by default", v1.3.0 framing), rewrote the
+  orphaned health-check doc to the real `health` / `mechanic` surfaces, and fixed all
+  dead links.
+
 ## [1.3.9] - 2026-07-02
 
 ### Added
