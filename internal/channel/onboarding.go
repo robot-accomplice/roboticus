@@ -27,12 +27,7 @@ type OnboardingIntent struct {
 // unknown values at External — and, for a preset, carries a starting tool policy); it
 // is NOT an authority decision.
 func validOnboardingRole(role string) bool {
-	switch role {
-	case core.RoleOperator, core.RolePeer, core.RoleExternal:
-		return true
-	}
-	_, ok := core.RolePresetByName(role)
-	return ok
+	return core.IsGrantableRole(role)
 }
 
 // onboardingRoleNames lists the accepted grant names (base roles + packaged presets)

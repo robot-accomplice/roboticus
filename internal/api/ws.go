@@ -320,6 +320,10 @@ const (
 	controlCronRun               = "cron.run"
 	controlDBMaintenance         = "db.maintenance.run"
 	controlDBReset               = "db.reset.run"
+	controlRBACSnapshot          = "rbac.access.snapshot"
+	controlRBACGrant             = "rbac.grant"
+	controlRBACRolePolicySet     = "rbac.role_policy.set"
+	controlRBACUserRemove        = "rbac.user.remove"
 	authorityConfirmation        = "CONFIRM AGENCY AUTHORITY CHANGE"
 )
 

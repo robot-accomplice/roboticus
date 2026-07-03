@@ -67,6 +67,14 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleDBMaintenanceControl(ctx, deps, cmd)
 	case controlDBReset:
 		return handleDBResetControl(ctx, deps, cmd)
+	case controlRBACSnapshot:
+		return handleRBACSnapshotControl(ctx, deps, cmd)
+	case controlRBACGrant:
+		return handleRBACGrantControl(ctx, deps, cmd)
+	case controlRBACRolePolicySet:
+		return handleRBACRolePolicySetControl(ctx, deps, cmd)
+	case controlRBACUserRemove:
+		return handleRBACUserRemoveControl(ctx, deps, cmd)
 	case controlPluginInstall:
 		return handlePluginInstallControl(ctx, deps, cmd)
 	case controlAppInstall:

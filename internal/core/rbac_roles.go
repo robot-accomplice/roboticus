@@ -36,6 +36,21 @@ func RoleToAuthority(role string) AuthorityLevel {
 	return AuthorityExternal
 }
 
+// IsGrantableRole reports whether role is a real grant target: a base RBAC role
+// (operator/peer/external) or a packaged preset. Unlike RoleToAuthority — which
+// FLOORS an unknown role at External so resolution never fails — this REJECTS
+// unknowns, so a grant surface can refuse a typo instead of silently binding a dead
+// role string. It is the single validity check shared by the CLI, the in-chat /grant
+// parser, and the dashboard RBAC surface.
+func IsGrantableRole(role string) bool {
+	switch role {
+	case RoleOperator, RolePeer, RoleExternal:
+		return true
+	}
+	_, ok := RolePresetByName(role)
+	return ok
+}
+
 // PrincipalSource identifies how a PrincipalResolution was produced.
 type PrincipalSource int
 
