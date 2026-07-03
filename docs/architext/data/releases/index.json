@@ -645,10 +645,10 @@
       "id": "v1-3-11",
       "version": "1.3.11",
       "name": "v1.3.11",
-      "status": "implementing",
-      "posture": "release-candidate",
-      "targetDate": "2026-07-03",
-      "lastUpdated": "2026-07-03T00:00:00Z"
+      "status": "completed",
+      "posture": "shipped",
+      "releasedAt": "2026-07-03T15:01:45Z",
+      "lastUpdated": "2026-07-03T15:01:45Z"
     },
     {
       "id": "v1-4-0",
