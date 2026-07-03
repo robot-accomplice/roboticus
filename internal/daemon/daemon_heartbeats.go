@@ -171,6 +171,11 @@ func (d *Daemon) newMaintenanceHeartbeat() (*schedule.HeartbeatDaemon, schedule.
 		// security config (the security domain never mutates). The operator runs
 		// `roboticus mechanic security`.
 		SecurityFindingsReport: d.reportSecurityFindingsAvailable,
+		// Report-only: surface a self-heal the mechanic CONCLUDED from recorded
+		// diagnostics (e.g. a memory-pressure ctx_size reduction), WITHOUT applying it
+		// (the autonomic domain rewrites config; prompt-first). The operator applies via
+		// `roboticus mechanic --repair`.
+		AutonomicReport: d.reportAutonomicAvailable,
 	}
 	interval := d.maintenanceHeartbeatInterval()
 	daemon := schedule.NewHeartbeatDaemon(interval, []schedule.HeartbeatTask{task})
@@ -242,6 +247,47 @@ func (d *Daemon) reportConfigRepairsAvailable(ctx context.Context) string {
 		Str("path", d.configPath).
 		Msg("config_repair: invalid persisted config values found; run `roboticus mechanic config-repair` to heal (prompt-first; heartbeat does not auto-rewrite)")
 	return fmt.Sprintf("%d (%s)", len(repairs), strings.Join(fields, ","))
+}
+
+// reportAutonomicAvailable runs the autonomic domain in PROPOSE mode against recorded
+// turn_diagnostics and returns a short summary when the mechanic CONCLUDES a self-heal
+// (e.g. a memory-pressure ctx_size reduction). REPORT-ONLY: the autonomic domain rewrites
+// config, so the heartbeat surfaces the recommendation but never applies it (prompt-first);
+// the operator applies via `roboticus mechanic --repair`. An empty config path / store /
+// config, or a healthy host, returns "".
+func (d *Daemon) reportAutonomicAvailable(ctx context.Context) string {
+	if strings.TrimSpace(d.configPath) == "" || d.store == nil || d.cfg == nil {
+		return ""
+	}
+	rep, err := mechanic.RunMechanic(ctx, mechanic.Deps{Store: d.store, Config: d.cfg, ConfigPath: d.configPath}, mechanic.Options{
+		Domains: []string{mechanic.DomainAutonomic},
+		Apply:   false,
+	})
+	if err != nil {
+		log.Warn().Err(err).Msg("autonomic: heartbeat detection failed")
+		return ""
+	}
+	if errs := rep.Errors(); len(errs) > 0 {
+		log.Warn().Err(errs[0]).Msg("autonomic: heartbeat detection failed")
+		return ""
+	}
+	for _, dom := range rep.Domains {
+		if dom.Domain != mechanic.DomainAutonomic {
+			continue
+		}
+		rec, ok := dom.Detail.(mechanic.CtxReductionRecommendation)
+		if !ok {
+			return ""
+		}
+		log.Warn().
+			Str("reason", rec.ReasonCode).
+			Int("current_ctx", rec.CurrentCtxSize).
+			Int("proposed_ctx", rec.ProposedCtxSize).
+			Str("evidence", rec.Evidence).
+			Msg("autonomic: memory-pressure self-heal recommended; run `roboticus mechanic --repair` to apply (prompt-first; heartbeat does not auto-apply)")
+		return fmt.Sprintf("ctx_size %d->%d", rec.CurrentCtxSize, rec.ProposedCtxSize)
+	}
+	return ""
 }
 
 // reportWorkspaceDetritusAvailable runs the propose-only workspace domain against

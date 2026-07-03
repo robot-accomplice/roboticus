@@ -205,9 +205,16 @@ type MaintenanceLoopTask struct {
 	// hook only surfaces a count the operator reviews via
 	// `roboticus mechanic security`. Returns "" when none.
 	SecurityFindingsReport func(ctx context.Context) string
-	lastBackup             time.Time
-	lastIntegrity          time.Time
-	lastHygiene            time.Time
+	// AutonomicReport surfaces a self-healing recommendation the mechanic CONCLUDED from
+	// recorded diagnostics (e.g. reduce local_chat_host.ctx_size under sustained memory
+	// saturation). REPORT-ONLY on the heartbeat by the same prompt-first contract: the
+	// autonomic domain rewrites config, so the heartbeat never applies it — this hook only
+	// surfaces the recommendation the operator applies via `roboticus mechanic --repair`.
+	// Returns "" when the host is healthy.
+	AutonomicReport func(ctx context.Context) string
+	lastBackup      time.Time
+	lastIntegrity   time.Time
+	lastHygiene     time.Time
 }
 
 func (t *MaintenanceLoopTask) shouldRunHygiene() bool {
@@ -297,6 +304,16 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 		}
 	}
 
+	// Report-only autonomic surfacing: the autonomic domain rewrites config, so the
+	// heartbeat never applies it; this only tells the operator a self-heal is recommended
+	// (apply via `roboticus mechanic --repair`).
+	var autonomicMsg string
+	if t.AutonomicReport != nil {
+		if summary := t.AutonomicReport(ctx); summary != "" {
+			autonomicMsg = " autonomic_recommendation=" + summary
+		}
+	}
+
 	var integrityMsg string
 	if t.Database != nil && t.shouldRunIntegrity() {
 		healthy, quickCheck, err := t.Database.CheckDatabaseIntegrity(ctx)
@@ -336,7 +353,7 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 
 	return TaskResult{
 		Success: true,
-		Message: fmt.Sprintf("leases_cleared=%d%s%s%s%s%s%s%s", leases, hygieneMsg, configRepairMsg, workspaceDetritusMsg, pluginsSkillsMsg, securityMsg, integrityMsg, backupMsg),
+		Message: fmt.Sprintf("leases_cleared=%d%s%s%s%s%s%s%s%s", leases, hygieneMsg, configRepairMsg, workspaceDetritusMsg, pluginsSkillsMsg, securityMsg, autonomicMsg, integrityMsg, backupMsg),
 	}
 }
 
