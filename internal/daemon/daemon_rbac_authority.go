@@ -10,10 +10,12 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-// rbacPreResolvedAuthority is the daemon-side wiring of RBAC Phase 2: a (channel,
-// sender) pair bound to a managed user pre-resolves the claim authority from its
-// role, bypassing the config-based scalar path. It returns nil to fall back to that
-// path.
+// rbacPreResolvedPrincipal is the daemon-side wiring of RBAC Phase 2: a (channel,
+// sender) pair bound to a managed user pre-resolves the full principal (role +
+// role-derived authority) from its identity binding, bypassing the config-based
+// scalar path. It returns nil to fall back to that path. The whole principal (not
+// just its authority) is threaded through so the consuming claim can populate
+// SecurityClaim.PrincipalResolution and the per-role tool policy can enforce.
 //
 // FAIL-SAFE by construction — RBAC can only ADD a resolution, never block a turn or
 // escalate on error: a nil store, no binding for the pair, or any lookup error all
@@ -21,9 +23,8 @@ import (
 // single code-defined core.RoleToAuthority mapping (an unknown/absent role floors at
 // External), bindings are operator-created + audited, and the consuming claim caps
 // the ceiling at operator — so a stored role can never be silently promoted past
-// what the pipeline gates on. With no bindings yet (the `roboticus user` CLI is the
-// remaining Phase-2 piece) this is a no-op, so wiring it now is behavior-preserving.
-func rbacPreResolvedAuthority(ctx context.Context, store *db.Store, channel, senderID string) *core.AuthorityLevel {
+// what the pipeline gates on.
+func rbacPreResolvedPrincipal(ctx context.Context, store *db.Store, channel, senderID string) *core.PrincipalResolution {
 	if store == nil {
 		return nil
 	}
@@ -33,11 +34,7 @@ func rbacPreResolvedAuthority(ctx context.Context, store *db.Store, channel, sen
 			Msg("rbac principal lookup failed; using config-based authority")
 		return nil
 	}
-	if res == nil {
-		return nil
-	}
-	auth := res.Authority
-	return &auth
+	return res
 }
 
 // recordInboundUsername passively records the sender's @handle -> id in the RBAC

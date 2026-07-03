@@ -12,7 +12,7 @@ import (
 // authority was actually derived.
 func TestResolveSecurityClaim_RBACSource(t *testing.T) {
 	auth := core.AuthorityPeer
-	claim := &ChannelClaimContext{PreResolvedAuthority: &auth, SenderID: "555", Platform: "telegram"}
+	claim := &ChannelClaimContext{PreResolvedPrincipal: &core.PrincipalResolution{Authority: auth}, SenderID: "555", Platform: "telegram"}
 
 	got := ResolveSecurityClaim(AuthorityChannel, claim, core.DefaultClaimSecurityConfig())
 	if got.Authority != core.AuthorityPeer {

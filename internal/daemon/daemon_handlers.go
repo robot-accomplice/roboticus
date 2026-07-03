@@ -107,9 +107,11 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 		TrustedSenderIDs:    trustedIDs,
 		OperatorSenderIDs:   operatorIDs,
 	}
-	// RBAC Phase 2: a managed identity binding pre-resolves authority from its role
-	// (fail-safe; nil = the config-based path above, the default until bindings exist).
-	claim.PreResolvedAuthority = rbacPreResolvedAuthority(ctx, d.store, msg.Platform, msg.SenderID)
+	// RBAC Phase 2: a managed identity binding pre-resolves the principal (role +
+	// authority) from its binding (fail-safe; nil = the config-based path above). The
+	// full principal is carried so the claim populates PrincipalResolution and the
+	// per-role tool policy enforces.
+	claim.PreResolvedPrincipal = rbacPreResolvedPrincipal(ctx, d.store, msg.Platform, msg.SenderID)
 
 	// Passively record this sender's @handle -> id so an operator can later onboard by
 	// @handle (/grant assistant @alice). Telegram's API can't resolve an arbitrary

@@ -52,17 +52,17 @@ func TestResolveSecurityClaim_APIAuthorityFromConfig(t *testing.T) {
 	}
 }
 
-// TestResolveSecurityClaim_PreResolvedAuthorityBypassesConfig proves the Phase 1
+// TestResolveSecurityClaim_PreResolvedPrincipalBypassesConfig proves the RBAC
 // resolution-plumbing seam: when a ChannelClaimContext carries a non-nil
-// PreResolvedAuthority, the claim is built directly from it and config-based
-// resolution is bypassed. Here the allowlist config would otherwise resolve
-// Peer, but the pre-resolved Operator wins.
-func TestResolveSecurityClaim_PreResolvedAuthorityBypassesConfig(t *testing.T) {
+// PreResolvedPrincipal, the claim is built directly from its role-derived authority
+// and config-based resolution is bypassed. Here the allowlist config would otherwise
+// resolve Peer, but the pre-resolved Operator wins.
+func TestResolveSecurityClaim_PreResolvedPrincipalBypassesConfig(t *testing.T) {
 	op := core.AuthorityOperator
 	claim := &ChannelClaimContext{
 		SenderID: "peer-1", ChatID: "peer-1", Platform: "telegram",
 		SenderInAllowlist: true, AllowlistConfigured: true, // would resolve Peer
-		PreResolvedAuthority: &op,
+		PreResolvedPrincipal: &core.PrincipalResolution{Authority: op},
 	}
 	got := ResolveSecurityClaim(AuthorityChannel, claim, core.DefaultClaimSecurityConfig())
 	if got.Authority != core.AuthorityOperator {
@@ -73,6 +73,29 @@ func TestResolveSecurityClaim_PreResolvedAuthorityBypassesConfig(t *testing.T) {
 	}
 }
 
+// TestResolveSecurityClaim_CarriesPrincipalResolution is the regression guard for the
+// empty-seam defect that shipped the RBAC per-role tool policy inert: the resolved
+// principal (its ROLE) MUST be threaded onto the returned SecurityClaim, or the
+// per-role tool policy rule (internal/agent/policy) always no-ops because
+// SecurityClaim.PrincipalResolution is nil. This test fails if that wiring is dropped.
+func TestResolveSecurityClaim_CarriesPrincipalResolution(t *testing.T) {
+	principal := &core.PrincipalResolution{
+		Role:      core.RolePeer,
+		Authority: core.RoleToAuthority(core.RolePeer),
+	}
+	claim := &ChannelClaimContext{
+		SenderID: "user-7", ChatID: "chat-7", Platform: "telegram",
+		PreResolvedPrincipal: principal,
+	}
+	got := ResolveSecurityClaim(AuthorityChannel, claim, core.DefaultClaimSecurityConfig())
+	if got.PrincipalResolution == nil {
+		t.Fatal("live claim dropped PrincipalResolution — per-role tool policy would never enforce")
+	}
+	if got.PrincipalResolution.Role != core.RolePeer {
+		t.Fatalf("claim carried role %q, want %q", got.PrincipalResolution.Role, core.RolePeer)
+	}
+}
+
 // TestResolveSecurityClaim_NilPreResolvedPreservesBehavior is the no-behavior-
 // change proof for Phase 1: with PreResolvedAuthority nil (every Phase 1 path),
 // resolution is identical to before — an allowlisted sender resolves to Peer.
@@ -80,7 +103,7 @@ func TestResolveSecurityClaim_NilPreResolvedPreservesBehavior(t *testing.T) {
 	claim := &ChannelClaimContext{
 		SenderID: "peer-1", ChatID: "peer-1", Platform: "telegram",
 		SenderInAllowlist: true, AllowlistConfigured: true,
-		PreResolvedAuthority: nil,
+		PreResolvedPrincipal: nil,
 	}
 	got := ResolveSecurityClaim(AuthorityChannel, claim, core.DefaultClaimSecurityConfig())
 	if got.Authority != core.AuthorityPeer {

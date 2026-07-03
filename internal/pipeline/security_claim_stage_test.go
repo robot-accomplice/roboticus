@@ -110,7 +110,7 @@ func TestStageAuthority_ThreatCautionCapsRBACPreResolvedOperator(t *testing.T) {
 		input: Input{Claim: &ChannelClaimContext{
 			SenderID:             "rbac-op",
 			Platform:             "telegram",
-			PreResolvedAuthority: &op, // authority came from an RBAC binding, bypassing config grants
+			PreResolvedPrincipal: &core.PrincipalResolution{Authority: op}, // authority came from an RBAC binding, bypassing config grants
 		}},
 		session:       NewSession("s1", "agent-1", "TestBot"),
 		tr:            NewTraceRecorder(),

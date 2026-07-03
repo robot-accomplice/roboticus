@@ -63,7 +63,7 @@ func TestMemoryGate_CatchesRBACPathInjectionCaution(t *testing.T) {
 	auth := core.AuthorityPeer
 	pc := &pipelineContext{
 		cfg:           PresetAPI(),
-		input:         Input{Claim: &ChannelClaimContext{PreResolvedAuthority: &auth, SenderID: "555", Platform: "telegram"}},
+		input:         Input{Claim: &ChannelClaimContext{PreResolvedPrincipal: &core.PrincipalResolution{Authority: auth}, SenderID: "555", Platform: "telegram"}},
 		session:       NewSession("s-rbac", "agent-1", "Bot"),
 		tr:            NewTraceRecorder(),
 		threatCaution: true,

@@ -47,7 +47,7 @@ func TestResolveSecurityClaim_OwnerFloorsRBACDowngrade(t *testing.T) {
 	ownerClaim := &ChannelClaimContext{
 		SenderID: "owner-1", ChatID: "owner-1", Platform: "telegram",
 		OperatorSenderIDs:    []string{"owner-1"},
-		PreResolvedAuthority: &peer,
+		PreResolvedPrincipal: &core.PrincipalResolution{Authority: peer},
 	}
 	got := ResolveSecurityClaim(AuthorityChannel, ownerClaim, core.DefaultClaimSecurityConfig())
 	if got.Authority != core.AuthorityOperator {
@@ -67,7 +67,7 @@ func TestResolveSecurityClaim_OwnerFloorsRBACDowngrade(t *testing.T) {
 	otherClaim := &ChannelClaimContext{
 		SenderID: "someone-else", ChatID: "someone-else", Platform: "telegram",
 		OperatorSenderIDs:    []string{"owner-1"},
-		PreResolvedAuthority: &peer,
+		PreResolvedPrincipal: &core.PrincipalResolution{Authority: peer},
 	}
 	got = ResolveSecurityClaim(AuthorityChannel, otherClaim, core.DefaultClaimSecurityConfig())
 	if got.Authority != core.AuthorityPeer {

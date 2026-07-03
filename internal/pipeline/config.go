@@ -288,12 +288,13 @@ type ChannelClaimContext struct {
 	// (security.operator_sender_ids). A match grants the operator (owner) the top
 	// human authority via ClaimSourceOperatorIdentity.
 	OperatorSenderIDs []string
-	// PreResolvedAuthority, when non-nil, is an authority level already resolved
-	// upstream (Phase 2: the daemon's RBAC principal lookup). When set,
-	// ResolveSecurityClaim builds the claim directly from it and bypasses
-	// config-based resolution. It is nil on every path wired in Phase 1, so the
-	// current config-based resolution runs unchanged.
-	PreResolvedAuthority *core.AuthorityLevel
+	// PreResolvedPrincipal, when non-nil, is the RBAC principal already resolved
+	// upstream (the daemon's RBAC identity-binding lookup). When set,
+	// ResolveSecurityClaim builds the claim directly from its role-derived
+	// Authority AND carries the principal onto the claim so the per-role tool
+	// policy can enforce; it bypasses config-based resolution. It is nil when the
+	// sender has no RBAC binding, so config-based resolution runs unchanged.
+	PreResolvedPrincipal *core.PrincipalResolution
 }
 
 // ResolveSecurityClaim resolves a full SecurityClaim using the core resolvers.
@@ -323,11 +324,12 @@ func ResolveSecurityClaim(mode AuthorityMode, claim *ChannelClaimContext, sec co
 	// caution, so a hijacked RBAC operator turn is still capped to the ceiling. That is
 	// the single enforcement point for the caution downgrade; duplicating it here would
 	// be a second, dead mechanism (the input claim never carries the caution signal —
-	// stageAuthority sources it from injection detection). PreResolvedAuthority is LIVE:
-	// the daemon wires rbacPreResolvedAuthority for every inbound message, so this branch
+	// stageAuthority sources it from injection detection). PreResolvedPrincipal is LIVE:
+	// the daemon wires rbacPreResolvedPrincipal for every inbound message, so this branch
 	// runs whenever the sender has an RBAC binding (nil = no binding -> config path below).
-	if claim != nil && claim.PreResolvedAuthority != nil {
-		authority := *claim.PreResolvedAuthority
+	if claim != nil && claim.PreResolvedPrincipal != nil {
+		principal := claim.PreResolvedPrincipal
+		authority := principal.Authority
 		sources := []core.ClaimSource{core.ClaimSourceRBAC}
 		// UNIFY the two operator-identity sources: the configured operator (the owner,
 		// security.operator_sender_ids) is an un-downgradable FLOOR. RBAC may RAISE
@@ -340,12 +342,19 @@ func ResolveSecurityClaim(mode AuthorityMode, claim *ChannelClaimContext, sec co
 			authority = sec.OperatorAuthority
 			sources = append(sources, core.ClaimSourceOperatorIdentity)
 		}
+		// Carry the resolved principal onto the claim so the per-role tool policy rule
+		// (internal/agent/policy) can enforce the bound role's tool allow/deny list. Without
+		// this, PrincipalResolution is nil on the live path and the rule always no-ops — the
+		// policy would be a finished-but-inert mechanism. The owner-floor above only raises
+		// AUTHORITY; the role (and thus its tool policy) is unchanged, so an operator who has
+		// deliberately bound themselves a restrictive role still gets that role's tool policy.
 		return core.SecurityClaim{
-			Authority: authority,
-			Sources:   sources,
-			Ceiling:   core.AuthorityOperator,
-			SenderID:  claim.SenderID,
-			Channel:   claim.Platform,
+			Authority:           authority,
+			Sources:             sources,
+			Ceiling:             core.AuthorityOperator,
+			SenderID:            claim.SenderID,
+			Channel:             claim.Platform,
+			PrincipalResolution: principal,
 		}
 	}
 	switch mode {
