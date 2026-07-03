@@ -171,8 +171,8 @@ func TestRecallMemory_TopicNoResults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
-	if !strings.Contains(result.Output, "No stored memories matched") {
-		t.Errorf("should indicate no results, got: %s", result.Output)
+	if !strings.Contains(result.Output, emptyRecallSignal) {
+		t.Errorf("empty recall should return the neutral %q signal, got: %s", emptyRecallSignal, result.Output)
 	}
 }
 

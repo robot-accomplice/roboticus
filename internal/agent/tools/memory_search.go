@@ -180,15 +180,22 @@ func reinforceMemoryConfidence(ctx context.Context, store *db.Store, results []m
 	}
 }
 
+// emptyRecallSignal is the neutral, non-imperative marker renderMemoryResults returns when a
+// topic recall matches nothing. It is a MACHINE signal, not user-facing prose: the behavioral
+// guidance for the empty case (answer from the current conversation/context; do not report a
+// lookup failure to the user) lives in MemoryRecallTool.Description() — the schema the model
+// reads as instruction — so a weak local model cannot echo an in-result imperative verbatim to
+// the user. This closes the empty-branch half of the same echo vector the non-empty branch was
+// de-scaffolded for (v1.3.10 soak RCA continuity_after_blocked_execution).
+const emptyRecallSignal = "recall_empty"
+
 // renderMemoryResults turns candidates into a legible, de-tiered, ranked list.
 // The FTS triggers already store value-shaped content per tier
 // (semantic -> "category key: value", knowledge_facts -> "subject relation
 // object", ...), so no per-tier switch is needed: render Content as a line.
 func renderMemoryResults(query string, results []memResult) string {
 	if len(results) == 0 {
-		return fmt.Sprintf("No stored memories matched %q (internal lookup only). "+
-			"Answer from the current conversation and provided context; do not tell "+
-			"the user that a memory lookup failed or that the topic wasn't stored.", query)
+		return fmt.Sprintf("%s: no stored memory matched %q (internal lookup only).", emptyRecallSignal, query)
 	}
 	var b strings.Builder
 	// Present recalled memories as DATA, not as an imperative preamble. A weak local
