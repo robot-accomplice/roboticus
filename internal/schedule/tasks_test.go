@@ -139,8 +139,51 @@ func TestMaintenanceLoopTask_Run_ExecutesCleanupQueries(t *testing.T) {
 	if !strings.Contains(store.queries[0], "UPDATE cron_jobs SET lease_holder = NULL") {
 		t.Fatalf("query should clear expired leases, got %q", store.queries[0])
 	}
-	if result.Message != "leases_cleared=1" {
+	if !strings.HasPrefix(result.Message, "leases_cleared=1") {
 		t.Fatalf("message = %q", result.Message)
+	}
+	// Every completing tick now records its wall-clock cost (Rule 14).
+	if !strings.Contains(result.Message, "elapsed=") {
+		t.Fatalf("message must record elapsed, got %q", result.Message)
+	}
+}
+
+// A maintenance tick that outlasts its OverrunBudget must ALARM (Rule 14) — a pass
+// contending with live turns is a real degradation, not a silent slowdown. The injectable
+// clock makes the elapsed deterministic. maintenanceOverrunAlarm is the pure threshold.
+func TestMaintenanceLoopTask_OverrunAlarm(t *testing.T) {
+	// Pure helper: below/at budget is quiet; above alarms.
+	if _, over := maintenanceOverrunAlarm(30*time.Second, time.Minute); over {
+		t.Fatal("under budget must not alarm")
+	}
+	if _, over := maintenanceOverrunAlarm(2*time.Minute, time.Minute); !over {
+		t.Fatal("over budget must alarm")
+	}
+	if _, over := maintenanceOverrunAlarm(2*time.Minute, 0); over {
+		t.Fatal("a zero budget disables the alarm")
+	}
+
+	// Integration: a tick whose clock advances past the budget surfaces overrun= in the message.
+	base := time.Unix(1_700_000_000, 0)
+	calls := 0
+	store := &stubDB{}
+	task := &MaintenanceLoopTask{
+		Store:         store,
+		OverrunBudget: time.Minute,
+		Now: func() time.Time {
+			calls++
+			if calls == 1 {
+				return base // start
+			}
+			return base.Add(2 * time.Minute) // end: overran the 1m budget
+		},
+	}
+	result := task.Run(context.Background(), &TickContext{})
+	if !result.Success {
+		t.Fatalf("task should still succeed on overrun: %+v", result)
+	}
+	if !strings.Contains(result.Message, "overrun=") {
+		t.Fatalf("overrunning tick must surface overrun= in the message, got %q", result.Message)
 	}
 }
 

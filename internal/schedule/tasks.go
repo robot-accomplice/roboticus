@@ -212,9 +212,35 @@ type MaintenanceLoopTask struct {
 	// surfaces the recommendation the operator applies via `roboticus mechanic --repair`.
 	// Returns "" when the host is healthy.
 	AutonomicReport func(ctx context.Context) string
-	lastBackup      time.Time
-	lastIntegrity   time.Time
-	lastHygiene     time.Time
+	// OverrunBudget is the wall-clock budget for a single maintenance tick. When >0 and a
+	// completing tick exceeds it, Run alarms (Rule 14): background maintenance contending
+	// with live turns on a small box is a real degradation the operator must see, not a
+	// silent slowdown. 0 disables the alarm.
+	OverrunBudget time.Duration
+	// Now returns the current time; overridable in tests for a deterministic elapsed.
+	// nil = time.Now.
+	Now           func() time.Time
+	lastBackup    time.Time
+	lastIntegrity time.Time
+	lastHygiene   time.Time
+}
+
+// clock returns the current time, using the injectable Now (tests) or time.Now.
+func (t *MaintenanceLoopTask) clock() time.Time {
+	if t.Now != nil {
+		return t.Now()
+	}
+	return time.Now()
+}
+
+// maintenanceOverrunAlarm reports whether a tick that took elapsed overran budget, with an
+// operator-facing detail. A zero/negative budget disables the alarm (returns "", false). Pure
+// so the alarm threshold is deterministically testable independent of the wall clock.
+func maintenanceOverrunAlarm(elapsed, budget time.Duration) (string, bool) {
+	if budget <= 0 || elapsed <= budget {
+		return "", false
+	}
+	return fmt.Sprintf("took %s > budget %s", elapsed.Round(time.Millisecond), budget.Round(time.Millisecond)), true
 }
 
 func (t *MaintenanceLoopTask) shouldRunHygiene() bool {
@@ -230,6 +256,7 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 	if t.Store == nil {
 		return TaskResult{Success: false, Message: "no store configured"}
 	}
+	start := t.clock()
 
 	// Clean up expired leases.
 	res2, err2 := t.Store.ExecContext(ctx,
@@ -351,9 +378,22 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 		}
 	}
 
+	// Rule 14: record the tick's wall-clock cost, and ALARM when it overran its budget —
+	// a maintenance pass that outlasts its interval is contending with live turns (the
+	// judge-flood degradation), which must be visible, not silent.
+	elapsed := t.clock().Sub(start)
+	elapsedMsg := " elapsed=" + elapsed.Round(time.Millisecond).String()
+	if detail, overran := maintenanceOverrunAlarm(elapsed, t.OverrunBudget); overran {
+		log.Warn().
+			Dur("elapsed", elapsed).
+			Dur("budget", t.OverrunBudget).
+			Msg("maintenance loop: tick OVERRAN its budget — background maintenance is contending with live turns; consider a longer maintenance interval or lighter passes")
+		elapsedMsg += " overrun=" + detail
+	}
+
 	return TaskResult{
 		Success: true,
-		Message: fmt.Sprintf("leases_cleared=%d%s%s%s%s%s%s%s%s", leases, hygieneMsg, configRepairMsg, workspaceDetritusMsg, pluginsSkillsMsg, securityMsg, autonomicMsg, integrityMsg, backupMsg),
+		Message: fmt.Sprintf("leases_cleared=%d%s%s%s%s%s%s%s%s%s", leases, hygieneMsg, configRepairMsg, workspaceDetritusMsg, pluginsSkillsMsg, securityMsg, autonomicMsg, integrityMsg, backupMsg, elapsedMsg),
 	}
 }
 

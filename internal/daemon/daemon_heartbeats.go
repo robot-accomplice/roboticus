@@ -176,6 +176,9 @@ func (d *Daemon) newMaintenanceHeartbeat() (*schedule.HeartbeatDaemon, schedule.
 		// (the autonomic domain rewrites config; prompt-first). The operator applies via
 		// `roboticus mechanic --repair`.
 		AutonomicReport: d.reportAutonomicAvailable,
+		// Rule 14: alarm when a maintenance tick outlasts its own interval — a pass that
+		// overruns is contending with live turns on a small box, a real degradation.
+		OverrunBudget: d.maintenanceHeartbeatInterval(),
 	}
 	interval := d.maintenanceHeartbeatInterval()
 	daemon := schedule.NewHeartbeatDaemon(interval, []schedule.HeartbeatTask{task})
