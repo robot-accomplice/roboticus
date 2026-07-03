@@ -81,6 +81,45 @@ func TestDeliveryRepository_MarkFailed_DeadLetter(t *testing.T) {
 	}
 }
 
+// ReplayAllDeadLetters is the mechanic's dead-letter self-complete: it resets every
+// dead-lettered delivery to pending for retry and clears its last_error, and leaves
+// non-dead-lettered rows untouched. It returns the count requeued.
+func TestDeliveryRepository_ReplayAllDeadLetters(t *testing.T) {
+	store := testTempStore(t)
+	repo := NewDeliveryRepository(store)
+	ctx := context.Background()
+
+	// Two dead-lettered deliveries (max_attempts=1, one failure each).
+	for _, id := range []string{"dq-1", "dq-2"} {
+		_ = repo.Enqueue(ctx, DeliveryRow{ID: id, Channel: "email", RecipientID: "u", Content: "x", MaxAttempts: 1})
+		_ = repo.MarkInFlight(ctx, id)
+		_ = repo.MarkFailed(ctx, id, "boom", "2099-01-01 00:00:00")
+	}
+	// One healthy pending delivery that must NOT be touched.
+	_ = repo.Enqueue(ctx, DeliveryRow{ID: "dq-live", Channel: "slack", RecipientID: "u", Content: "y", MaxAttempts: 3})
+
+	replayed, err := repo.ReplayAllDeadLetters(ctx)
+	if err != nil {
+		t.Fatalf("ReplayAllDeadLetters: %v", err)
+	}
+	if replayed != 2 {
+		t.Fatalf("replayed = %d, want 2", replayed)
+	}
+	for _, id := range []string{"dq-1", "dq-2"} {
+		got, _ := repo.GetByID(ctx, id)
+		if got.Status != "pending" {
+			t.Errorf("%s status = %q, want pending after replay", id, got.Status)
+		}
+		if got.LastError != "" {
+			t.Errorf("%s last_error = %q, want cleared", id, got.LastError)
+		}
+	}
+	// The already-pending row is unaffected and a second replay is a no-op.
+	if again, _ := repo.ReplayAllDeadLetters(ctx); again != 0 {
+		t.Errorf("second replay requeued %d, want 0 (nothing dead-lettered)", again)
+	}
+}
+
 func TestDeliveryRepository_CountByStatus(t *testing.T) {
 	store := testTempStore(t)
 	repo := NewDeliveryRepository(store)
