@@ -8948,9 +8948,12 @@
         + '<button class="' + (tab === 'list' ? 'active' : '') + '" data-agents-tab="list">Subagents</button>'
         + '<button class="' + (tab === 'workspace' ? 'active' : '') + '" data-agents-tab="workspace">Workspace</button>'
         + '<button class="' + (tab === 'agency' ? 'active' : '') + '" data-agents-tab="agency">Agency</button>'
+        + '<button class="' + (tab === 'access' ? 'active' : '') + '" data-agents-tab="access">Access</button>'
         + '</div>';
       var render;
-      if (tab === 'agency') {
+      if (tab === 'access') {
+        render = self._renderAccessTab();
+      } else if (tab === 'agency') {
         // Agency authority lives here (moved from Settings — it governs agent autonomy). It
         // reads the shared config draft, so subscribe to 'config' and render once present.
         if (!self._configSnapshot) {
@@ -8967,6 +8970,79 @@
         var bodyClass = tab === 'workspace' ? 'agents-workspace-tab' : 'agents-tab-body';
         return tabs + '<div class="' + bodyClass + '">' + body + '</div>';
       });
+    },
+    _renderAccessTab: function() {
+      var self = this;
+      // Identity data comes from a one-shot control (not a live topic): fetch once,
+      // cache in _rbacSnapshot, re-render. _rbacRefresh() clears the cache after a write.
+      if (!self._rbacSnapshot && !self._rbacLoading) {
+        self._rbacLoading = true;
+        App._wsControlRequest('rbac.access.snapshot', {}, 15000).then(function(r) {
+          self._rbacSnapshot = r || { users: [], policies: [], presets: [], roles: [] };
+          self._rbacLoading = false; App.navigate('agents');
+        }).catch(function(err) {
+          self._rbacSnapshot = { users: [], policies: [], presets: [], roles: [], error: (err && err.message) || String(err) };
+          self._rbacLoading = false; App.navigate('agents');
+        });
+      }
+      if (!self._rbacSnapshot) {
+        return Promise.resolve('<div style="padding:1.5rem;color:var(--muted)">Loading identity…</div>');
+      }
+      var snap = self._rbacSnapshot;
+      var errBanner = snap.error
+        ? '<div style="margin-bottom:1rem;padding:12px 16px;background:var(--surface-2);border:1px solid var(--error);border-radius:6px;color:var(--error);font-size:0.82rem">Could not load identity: ' + esc(snap.error) + '</div>'
+        : '';
+
+      // Grant options: base roles + preset names.
+      var grantOpts = (snap.roles || []).concat((snap.presets || []).map(function(p) { return p.name; }));
+      var grantSelect = '<select id="rbac-grant-role" style="min-width:140px">'
+        + grantOpts.map(function(r) { return '<option value="' + esc(r) + '">' + esc(r) + '</option>'; }).join('') + '</select>';
+      var grantForm = '<div style="margin-bottom:1.5rem;padding:14px 18px;background:var(--surface-2);border:1px solid var(--border-ghost);border-radius:6px">'
+        + '<div style="font-size:0.78rem;font-weight:600;margin-bottom:9px">Grant a role or preset</div>'
+        + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">'
+        + '<input id="rbac-grant-channel" placeholder="channel" value="telegram" style="width:110px">'
+        + '<input id="rbac-grant-sender" placeholder="sender id" style="width:150px">'
+        + grantSelect
+        + '<button class="btn" data-rbac-grant="1">Grant</button></div>'
+        + '<div style="font-size:0.7rem;color:var(--muted);margin-top:7px">Granting a preset also installs its starting tool policy (unless the role’s policy was already customized).</div></div>';
+
+      // Users table.
+      var usersRows = (snap.users || []).map(function(u) {
+        var binds = (u.bindings || []).map(function(b) { return esc(b.channel + ':' + b.sender_id); }).join(', ') || '—';
+        return '<tr>'
+          + '<td style="font-family:var(--font-mono)">' + esc(u.name) + '</td>'
+          + '<td>' + esc(u.role || '—') + '</td>'
+          + '<td><span class="badge">' + esc(u.authority) + '</span></td>'
+          + '<td style="font-family:var(--font-mono);font-size:0.72rem">' + binds + '</td>'
+          + '<td><button class="btn secondary" data-rbac-remove-user="' + esc(u.id) + '" style="font-size:0.62rem;padding:2px 9px">Remove</button></td>'
+          + '</tr>';
+      }).join('');
+      var usersTable = '<div style="font-size:0.78rem;font-weight:600;margin-bottom:7px">Managed users (' + (snap.users || []).length + ')</div>'
+        + ((snap.users || []).length
+          ? '<table class="data-table" style="width:100%;margin-bottom:1.5rem"><thead><tr><th>User</th><th>Role</th><th>Authority</th><th>Bindings</th><th></th></tr></thead><tbody>' + usersRows + '</tbody></table>'
+          : '<div style="color:var(--muted);font-size:0.8rem;margin-bottom:1.5rem">No managed users yet. Grant a role above, or use <code>/grant</code> in chat.</div>');
+
+      // Role tool policies (with a compact set form + clear).
+      var polRows = (snap.policies || []).map(function(p) {
+        return '<tr>'
+          + '<td>' + esc(p.role) + '</td>'
+          + '<td>' + esc(p.mode) + '</td>'
+          + '<td style="font-family:var(--font-mono);font-size:0.72rem">' + esc((p.tools || []).join(', ')) + '</td>'
+          + '<td><button class="btn secondary" data-rbac-clear-policy="' + esc(p.role) + '" style="font-size:0.62rem;padding:2px 9px">Clear</button></td>'
+          + '</tr>';
+      }).join('');
+      var polTable = '<div style="font-size:0.78rem;font-weight:600;margin-bottom:7px">Role tool policies</div>'
+        + '<div style="font-size:0.7rem;color:var(--muted);margin-bottom:9px">Purely restrictive: a policy only forbids tools a role’s authority would otherwise allow.</div>'
+        + ((snap.policies || []).length
+          ? '<table class="data-table" style="width:100%;margin-bottom:1rem"><thead><tr><th>Role</th><th>Mode</th><th>Tools</th><th></th></tr></thead><tbody>' + polRows + '</tbody></table>'
+          : '<div style="color:var(--muted);font-size:0.8rem;margin-bottom:1rem">No custom role policies. Authority gating alone applies.</div>')
+        + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">'
+        + '<input id="rbac-policy-role" placeholder="role" style="width:120px">'
+        + '<select id="rbac-policy-mode"><option value="deny">deny</option><option value="allow">allow</option></select>'
+        + '<input id="rbac-policy-tools" placeholder="tool1, tool2" style="width:200px">'
+        + '<button class="btn" data-rbac-set-policy="1">Set policy</button></div>';
+
+      return Promise.resolve(errBanner + grantForm + usersTable + polTable);
     },
     _renderRosterTab: function() {
       if (!this._rosterSnapshot) this._wsSubscribe(['roster']);
@@ -12709,6 +12785,42 @@
     var agentsTab = e.target.closest('[data-agents-tab]');
     if (agentsTab) { setActiveTab('agents', agentsTab.getAttribute('data-agents-tab') || 'roster'); return; }
 
+    if (e.target.closest('[data-rbac-grant]')) {
+      var gChannel = (document.getElementById('rbac-grant-channel') || {}).value || '';
+      var gSender = (document.getElementById('rbac-grant-sender') || {}).value || '';
+      var gRole = (document.getElementById('rbac-grant-role') || {}).value || '';
+      if (!gChannel.trim() || !gSender.trim()) { toast('Channel and sender id are required', 'error'); return; }
+      App._rbacWrite('rbac.grant', { channel: gChannel.trim(), sender_id: gSender.trim(), role: gRole },
+        'Granted ' + gRole + ' to ' + gChannel.trim() + ':' + gSender.trim());
+      return;
+    }
+    var rbacRemove = e.target.closest('[data-rbac-remove-user]');
+    if (rbacRemove) {
+      var ruId = rbacRemove.getAttribute('data-rbac-remove-user');
+      requestDashboardConfirmation('Remove this user and all their identity bindings and role?',
+        { title: 'Remove user', confirmLabel: 'Remove' }).then(function(ok) {
+        if (ok) App._rbacWrite('rbac.user.remove', { user_id: ruId }, 'User removed');
+      });
+      return;
+    }
+    var rbacClear = e.target.closest('[data-rbac-clear-policy]');
+    if (rbacClear) {
+      var cRole = rbacClear.getAttribute('data-rbac-clear-policy');
+      App._rbacWrite('rbac.role_policy.set', { role: cRole, clear: true }, 'Cleared ' + cRole + ' tool policy');
+      return;
+    }
+    if (e.target.closest('[data-rbac-set-policy]')) {
+      var pRole = (document.getElementById('rbac-policy-role') || {}).value || '';
+      var pMode = (document.getElementById('rbac-policy-mode') || {}).value || 'deny';
+      var pToolsRaw = (document.getElementById('rbac-policy-tools') || {}).value || '';
+      var pTools = pToolsRaw.split(',').map(function(s) { return s.trim(); }).filter(Boolean);
+      if (!pRole.trim()) { toast('Role is required', 'error'); return; }
+      if (!pTools.length) { toast('List at least one tool (or use Clear)', 'error'); return; }
+      App._rbacWrite('rbac.role_policy.set', { role: pRole.trim(), mode: pMode, tools: pTools },
+        'Set ' + pMode + ' policy on ' + pRole.trim());
+      return;
+    }
+
     var tasksView = e.target.closest('[data-tasks-view]');
     if (tasksView) { App._tasksViewMode = tasksView.getAttribute('data-tasks-view'); App.navigate('tasks'); return; }
     var tasksAge = e.target.closest('[data-tasks-age]');
@@ -15190,6 +15302,18 @@
         delete App._wsPendingRequests[requestId];
         reject(new Error('WebSocket control channel is not connected.'));
       }
+    });
+  };
+  // Issue an RBAC management control, then refresh the Access tab from the server
+  // (clear the cached snapshot and re-render). successMsg is toasted on success; any
+  // backend "warning" (e.g. a preset granted but its tool policy failed to install) is
+  // surfaced too, never swallowed.
+  App._rbacWrite = function(command, patch, successMsg) {
+    return App._wsControlRequest(command, patch, 15000).then(function(r) {
+      if (r && r.warning) { toast(r.warning, 'error'); } else { toast(successMsg, 'success'); }
+      App._rbacSnapshot = null; App.navigate('agents');
+    }).catch(function(err) {
+      toast((command.replace('rbac.', '') + ' failed: ') + ((err && err.message) || err), 'error');
     });
   };
   // Install a model, handling the "a download is already underway" conflict with a
