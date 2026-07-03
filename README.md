@@ -529,7 +529,7 @@ roboticus/
 ```bash
 go test ./...                            # Full suite (287 test files, 23 packages)
 go test -race ./...                      # With race detector
-go test -v -run TestLiveSmokeTest .      # Smoke test (boots server, hits 60+ endpoints)
+go test -v -run '^TestSmoke_' .      # Smoke test (boots server, hits 60+ endpoints)
 SOAK_ROUNDS=10 ./scripts/run-soak-fuzz.sh  # Soak + fuzz battery
 ```
 

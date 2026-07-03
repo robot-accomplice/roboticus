@@ -327,7 +327,7 @@ jobs:
           go-version-file: ${{ env.GO_VERSION_FILE }}
 
       - name: Run smoke test
-        run: go test -v -run TestLiveSmokeTest -timeout 120s .
+        run: go test -v -run '^TestSmoke_' -timeout 120s .
 
   # --------------------------------------------------------------------------
   # Stage 2c: Fuzz Testing

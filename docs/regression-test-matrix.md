@@ -22,7 +22,7 @@ Blocking commands for feature-complete releases:
 - `go test ./internal/api -run Architecture -count=1`
 - `go test ./internal/llm ./internal/db ./internal/api -count=1`
 - `go test ./internal/parity -count=1`
-- `go test -v -run TestLiveSmokeTest .`
+- `go test -v -run '^TestSmoke_' .`
 
 ## Matrix
 

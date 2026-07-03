@@ -40,7 +40,7 @@ coverage:
     go tool cover -func=coverage.out | tail -1
 
 smoke:
-    go test -v -run TestLiveSmokeTest -timeout 120s .
+    go test -v -run '^TestSmoke_' -timeout 120s .
 
 architecture:
     go test -v -run TestArchitecture ./internal/api/
