@@ -411,7 +411,9 @@
         "Propagate cancellation and graceful shutdown.",
         "Compose shared services.",
         "Wire sandbox confinement (SandboxApplier) onto the MCP manager, embedder sidecar, and browser children.",
-        "Serve the chat host on the CPU/Metal binary first, then a-la-carte provision the host's preferred GPU backend (background-fetch the vendor-native CUDA/ROCm/SYCL else Vulkan llama-server from the pinned llama.cpp release, SHA256-verified), wait for the chat model to serve, and hot-restart onto it with a native->Vulkan->CPU functional-probe fallback."
+        "Serve the chat host on the CPU/Metal binary first, then a-la-carte provision the host's preferred GPU backend (background-fetch the vendor-native CUDA/ROCm/SYCL else Vulkan llama-server from the pinned llama.cpp release, SHA256-verified), wait for the chat model to serve, and hot-restart onto it with a native->Vulkan->CPU functional-probe fallback.",
+        "On each inbound message, pre-resolve RBAC authority for the (channel, sender) pair (fail-safe: a nil store, no binding, or any error falls back to config-based authority) and passively record the sender's @handle->id in the username directory (recordInboundUsername) so operators can later /grant by @handle.",
+        "Handle operator-gated in-chat onboarding (/grant): parse in the connector, authorize + write in the daemon (hard operator gate against the operator's own security config, no self-grant, atomic + audited), accepting base roles or packaged presets and an @username (resolved via the directory) or a raw sender id."
       ],
       "owner": "internal/daemon",
       "sourcePaths": [
@@ -419,7 +421,9 @@
         "internal/daemon/control.go",
         "internal/daemon/embedder_sidecar.go",
         "internal/core/config_sandbox.go",
-        "internal/daemon/chat_sidecar.go"
+        "internal/daemon/chat_sidecar.go",
+        "internal/daemon/daemon_rbac_authority.go",
+        "internal/daemon/daemon_onboarding.go"
       ],
       "runtime": "Go daemon/service",
       "interfaces": [
@@ -874,10 +878,12 @@
         "scheduler-state",
         "runtime-config",
         "mail-content",
-        "wallet-data"
+        "wallet-data",
+        "identity-rbac-data"
       ],
       "security": [
-        "Tests must use isolated stores and must never mutate production state."
+        "Tests must use isolated stores and must never mutate production state.",
+        "Holds the audited RBAC authority tables (rbac_users, rbac_identity_bindings, rbac_role_assignments, rbac_role_tool_policies, rbac_audit_events) as the identity source of truth, plus a passive, non-authority rbac_channel_usernames directory (@handle->sender_id, populated from inbound messages) used only to resolve /grant by @handle."
       ],
       "observability": [
         "Database health checks, quick_check, migration status, repair reports."

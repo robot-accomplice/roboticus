@@ -65,6 +65,12 @@
       "name": "Public documentation and catalog metadata",
       "sensitivity": "low",
       "handling": "Public docs, skill/plugin catalog metadata, themes, and non-secret release metadata may be cached and rendered broadly, but source integrity still matters."
+    },
+    {
+      "id": "identity-rbac-data",
+      "name": "RBAC identity, role, and authority mappings",
+      "sensitivity": "high",
+      "handling": "The audited RBAC tables (rbac_users, rbac_identity_bindings, rbac_role_assignments, rbac_role_tool_policies) are the source of truth for who holds which role and the trust level (AuthorityLevel) the pipeline gates on; every mutation is operator-gated and appended to rbac_audit_events. The role->authority mapping is code-defined (core.RoleToAuthority), never config or DB, so a stored role can never silently escalate. A separate rbac_channel_usernames table is a passive, NON-authority per-channel @handle->sender_id directory populated from inbound messages solely to resolve /grant by @handle; it must never be treated as an authority record. The configured operator identity (security.operator_sender_ids) is an un-downgradable floor over any RBAC binding."
     }
   ]
 }
