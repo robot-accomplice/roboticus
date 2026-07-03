@@ -111,12 +111,12 @@ The database uses WAL journal mode with foreign keys enabled and a 5-second busy
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `mode` | string | `"primary"` | Routing mode: `"primary"` (always use primary) or `"metascore"` (complexity-based tier selection). |
+| `mode` | string | `"auto"` | Routing mode: `"auto"` (default), `"primary"`, `"fallback"`, `"routed"`, or `"metascore"`. |
 | `confidence_threshold` | float | `0.9` | Minimum confidence score for accepting a local model's response. [0.0, 1.0]. |
-| `estimated_output_tokens` | int | `512` | Expected output tokens for cost estimation. |
-| `accuracy_floor` | float | `0.7` | Minimum accuracy for a model to be considered. [0.0, 1.0]. |
+| `estimated_output_tokens` | int | `500` | Expected output tokens for cost estimation. |
+| `accuracy_floor` | float | `0.5` | Minimum accuracy for a model to be considered. [0.0, 1.0]. |
 | `accuracy_min_obs` | int | `10` | Minimum observations before accuracy is evaluated. |
-| `cost_aware` | bool | `true` | Prefer cheaper models within the same tier. |
+| `cost_aware` | bool | `false` | Prefer cheaper models within the same tier. |
 | `cost_weight` | float | — | Weight for cost vs quality trade-off. [0.0, 1.0]. |
 | `canary_fraction` | float | `0.0` | Fraction of requests routed to the canary model for A/B testing. |
 | `canary_model` | string | `""` | Model for canary testing. Required if `canary_fraction > 0`. |
@@ -127,12 +127,12 @@ The database uses WAL journal mode with foreign keys enabled and a 5-second busy
 ```toml
 [models]
 primary = "claude-sonnet-4-20250514"
-fallback = ["gpt-4o", "gemini-2.0-flash"]
+fallbacks = ["gpt-4o", "gemini-2.0-flash"]
 
 [models.routing]
 mode = "metascore"
 confidence_threshold = 0.9
-cost_aware = true
+cost_aware = false
 per_provider_timeout_seconds = 30
 ```
 
@@ -365,8 +365,6 @@ external setup requires no action — the notice does not repeat until the next 
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `ttl_seconds` | int | `3600` | Cache entry time-to-live. |
-| `similarity_threshold` | float | `0.85` | Minimum similarity for cache hits (exact match currently). |
 
 ---
 
@@ -381,7 +379,6 @@ safely to a no-op with a warning. `CGO_ENABLED=0` is preserved.
 |-------|------|---------|-------------|
 | `enabled` | bool | `false` | Turn on OS sandbox enforcement. Opt-in. |
 | `allowed_paths` | list | `[]` | Filesystem write allowlist for the confined process. |
-| `workspace_dir` | string | `""` | Workspace root added to the write allowlist. |
 | `max_memory_bytes` | int | `0` | Memory cap for the confined process (`0` = unlimited). |
 
 ---
@@ -576,7 +573,7 @@ The configuration is validated on load. Validation errors prevent startup.
 11. `treasury.minimum_reserve` must be >= 0
 12. If `security.filesystem.deny_on_empty_allowlist` is `false` (fail-open), validation still passes, a warning is logged, and dashboard/API saves require explicit unsafe-action confirmation
 13. All `security.script_allowed_paths` must be absolute paths
-14. `models.routing.mode` must be `"primary"` or `"metascore"`
+14. `models.routing.mode` must be `"primary"`, `"fallback"`, `"auto"`, `"routed"`, or `"metascore"`
 15. `models.routing.confidence_threshold` must be [0.0, 1.0]
 16. `models.routing.accuracy_floor` must be [0.0, 1.0]
 17. `models.routing.canary_fraction` must be [0.0, 1.0]
