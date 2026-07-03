@@ -7660,7 +7660,14 @@
         ? statusBadgeHTML('success', 'semantic configured')
         : statusBadgeHTML('warning', 'n-gram floor');
       var opts = '<option value=""' + (ep === '' ? ' selected' : '') + '>(auto-detect: local-first)</option>';
+      // Always offer the bundled llama.cpp embedder as the recommended local option,
+      // even when it is not in the configured [providers.*] list (it is the synthetic,
+      // key-free sidecar). The legacy aliases 'llama-cpp' / 'bundled-embedder' resolve to
+      // it server-side, so fold them in and show this option as selected for them.
+      var isBundledEmbed = function(p) { return p === 'bundled-llama.cpp' || p === 'llama-cpp' || p === 'bundled-embedder'; };
+      opts += '<option value="bundled-llama.cpp"' + (isBundledEmbed(ep) ? ' selected' : '') + '>bundled-llama.cpp (recommended)</option>';
       provs.forEach(function(p) {
+        if (isBundledEmbed(p)) return; // folded into the recommended option above
         var loc = draft.providers[p] && draft.providers[p].is_local ? ' • local' : '';
         opts += '<option value="' + esc(p) + '"' + (p === ep ? ' selected' : '') + '>' + esc(p) + loc + '</option>';
       });
