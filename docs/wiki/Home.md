@@ -16,7 +16,7 @@ through one runtime pipeline instead of scattering behavior across connectors.
 
 ## Current Focus
 
-The headline work for `v1.3.0` is the multi-domain mechanic: one maintenance and
+A headline capability (established in `v1.3.0`, extended since) is the multi-domain mechanic: one maintenance and
 repair plane that inspects and heals Roboticus across database, config,
 workspace, plugins/skills, and security, auto-applying only low-risk database
 hygiene and proposing everything sensitive for operator confirmation.

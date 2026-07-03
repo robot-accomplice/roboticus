@@ -556,6 +556,24 @@ quarantine_retention_days = 30
 
 ---
 
+## Additional configuration sections
+
+Beyond the sections detailed above, the `Config` struct (`internal/core/config*.go`)
+defines further sections that follow the same validated pattern. They are not yet
+documented field-by-field here; the **Settings page** in the dashboard is the
+authoritative, always-current surface for every field (it is generated from the struct,
+so it cannot drift), and `roboticus config validate` checks any file against it. These
+include:
+
+`[mcp]` (+ `[[mcp.servers]]`), `[approvals]`, `[abuse]`, `[rate_limit]`, `[matrix]`,
+`[classifier]`, `[planner]`, `[themes]`, `[dkim]`, `[cors]`, `[revenue]`, `[heartbeat]`,
+`[circuit_breaker]`, `[self_funding]`, `[yield]`, `[a2a]`, `[context]`, `[context_budget]`,
+`[browser]`, `[daemon]`, `[update]`, `[tier_adapt]`, `[personality]`, `[digest]`,
+`[compaction]`, `[learning]`, `[multimodal]`, `[voice]`, `[camera]`, `[knowledge]`,
+`[workspace]`, `[devices]`, `[discovery]`, `[obsidian]`, `[tool_search]`, `[apps]`.
+
+---
+
 ## Validation Rules
 
 The configuration is validated on load. Validation errors prevent startup.

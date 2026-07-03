@@ -20,7 +20,7 @@ guards can run at semantic strength. Pull it with:
 roboticus models provision-embedder
 ```
 
-This resolves the configured local embedding provider (Ollama by default) and
+This resolves the configured local embedding provider (the bundled llama.cpp embedder sidecar, serving a nomic GGUF, by default; Ollama was decommissioned in v1.2.0) and
 ensures its embedding model is present. When a local embedder is reachable with
 its model, the guards run at semantic strength; otherwise they fall back to the
 deterministic n-gram floor. Cloud embedders need no pull and are rejected by this
