@@ -256,7 +256,7 @@ func (d *Daemon) reportConfigRepairsAvailable(ctx context.Context) string {
 // turn_diagnostics and returns a short summary when the mechanic CONCLUDES a self-heal
 // (e.g. a memory-pressure ctx_size reduction). REPORT-ONLY: the autonomic domain rewrites
 // config, so the heartbeat surfaces the recommendation but never applies it (prompt-first);
-// the operator applies via `roboticus mechanic --repair`. An empty config path / store /
+// the operator applies via `roboticus mechanic autonomic`. An empty config path / store /
 // config, or a healthy host, returns "".
 func (d *Daemon) reportAutonomicAvailable(ctx context.Context) string {
 	if strings.TrimSpace(d.configPath) == "" || d.store == nil || d.cfg == nil {
@@ -283,7 +283,7 @@ func (d *Daemon) reportAutonomicAvailable(ctx context.Context) string {
 				Int("current_ctx", rec.CurrentCtxSize).
 				Int("proposed_ctx", rec.ProposedCtxSize).
 				Str("evidence", rec.Evidence).
-				Msg("autonomic: memory-pressure self-heal recommended; run `roboticus mechanic --repair` to apply (prompt-first; heartbeat does not auto-apply)")
+				Msg("autonomic: memory-pressure self-heal recommended; run `roboticus mechanic autonomic` to apply (prompt-first; heartbeat does not auto-apply)")
 			parts = append(parts, fmt.Sprintf("ctx_size %d->%d", rec.CurrentCtxSize, rec.ProposedCtxSize))
 		case mechanic.ToolSearchReductionRecommendation:
 			log.Warn().
@@ -291,7 +291,7 @@ func (d *Daemon) reportAutonomicAvailable(ctx context.Context) string {
 				Int("current_top_k", rec.CurrentTopK).
 				Int("proposed_top_k", rec.ProposedTopK).
 				Str("evidence", rec.Evidence).
-				Msg("autonomic: tool-surface bloat self-heal recommended; run `roboticus mechanic --repair` to apply (prompt-first; heartbeat does not auto-apply)")
+				Msg("autonomic: tool-surface bloat self-heal recommended; run `roboticus mechanic autonomic` to apply (prompt-first; heartbeat does not auto-apply)")
 			parts = append(parts, fmt.Sprintf("top_k %d->%d", rec.CurrentTopK, rec.ProposedTopK))
 		case mechanic.ModelFitRecommendation:
 			log.Warn().

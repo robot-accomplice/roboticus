@@ -138,6 +138,7 @@ func init() {
 	mechanicCmd.AddCommand(newMechanicRepairCmd("repair"))
 	mechanicCmd.AddCommand(newMechanicRepairCmd("fix"))
 	mechanicCmd.AddCommand(newMechanicConfigRepairCmd())
+	mechanicCmd.AddCommand(newMechanicAutonomicCmd())
 	mechanicCmd.AddCommand(newMechanicWorkspaceCmd())
 	mechanicCmd.AddCommand(newMechanicPluginsSkillsCmd())
 	mechanicCmd.AddCommand(newMechanicSecurityCmd())
