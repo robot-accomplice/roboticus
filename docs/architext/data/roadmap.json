@@ -1886,6 +1886,22 @@
         "Duncan session: operator ran config set / mcp add / models exercise / daemon restart because no agent tool exists",
         "paired with agent-operator-authorized-self-config (config subset) and the v1.3.10 MCP OAuth work"
       ]
+    },
+    {
+      "id": "empty-recall-steering-reflectable-scaffolding",
+      "title": "Empty-recall steering leaks reflectable prose; move it into the recall_memory description + single-source the EmptyRecallSignal contract",
+      "summary": "renderMemoryResults' EMPTY branch returned imperative prose ('answer from conversation; do not tell the user a lookup failed / topic not stored') that a weak local model can parrot as its user-facing answer — the same echo-fidelity class as the populated-branch fix shipped in v1.3.10 (recall_memory result presented as data, not an echoed imperative). The empty-recall Output is a LOAD-BEARING contract consumed by THREE live negative-output detectors (synthesizeProactiveActionNoEvidenceResult at loop_synthesize.go:113, wired at loop_finalize.go:162; the memory-hygiene filter at db/hygiene.go:34; and negative-output classification at manager_classify.go:143), so it cannot be changed naively — a plain '(no matches)' would silently disable all three. Fix: return a minimal EmptyRecallSignal='(no matching memory)' that retains the shared 'no matching' token (all three detectors keep working with ZERO production changes) and move the steering into the recall_memory tool Description (persistent, system-framed, not echoed as answer content). DRY follow-up: the three detectors should reference the exported EmptyRecallSignal const instead of their own magic 'no matching' substrings. Held out of v1.3.10: it is a load-bearing behavioral change converting conditional per-result steering into persistent every-turn steering, needs its own behavioral soak, and the v1.3.10 soak did not flag it (that failure was the populated branch, already fixed).",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "high",
+      "section": "Behavioral correctness",
+      "dateAdded": "2026-07-03T00:00:00Z",
+      "evidence": [
+        "branch jm/heuristic-kilby-5eafe5 (worktree) — verified gofmt/vet/golangci-lint clean, go test ./internal/agent/tools ./internal/agent pass; ready, needs a behavioral soak before ship",
+        "load-bearing contract consumers: loop_synthesize.go:113, db/hygiene.go:34, manager_classify.go:143",
+        "pairs with the v1.3.10 populated-branch recall-scaffolding fix (95f29ccb) + task_3e74774e",
+        "operator directive 2026-07-03: add to the v1.4.0 list"
+      ]
     }
   ]
 }
