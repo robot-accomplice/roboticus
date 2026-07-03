@@ -346,7 +346,13 @@ func NewSystemPromptLeakGuard(markers ...string) *SystemPromptLeakGuard {
 			// the memory-recall reflection lines (agent/memory/reflection.go). None is
 			// ever legitimate user-answer content, so echoing one re-infers for a clean
 			// reply rather than shipping the raw context dump.
-			"### Tool Operations",
+			//
+			// The Tool Operations marker is anchored to the heading PLUS the framework's
+			// distinctive first bullet (prompt_dynamic.go:105-106). A bare "### Tool
+			// Operations" H3 over-matches legitimate answers (runbooks, deployment guides)
+			// and redacts them into a retry (v1.3.10 ABORT C1b); the heading+bullet form
+			// is unmistakably the scaffolding dump and cannot collide with a real answer.
+			"### Tool Operations\n- File tools default to the workspace root",
 			"[Tool Operations]",
 			"[Current-session earlier topic",
 			"[Current-session topic anchor",

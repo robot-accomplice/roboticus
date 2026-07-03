@@ -14,6 +14,7 @@ import (
 // authorization-server metadata → RFC 7591 dynamic client registration → a ready PKCE
 // config. One test server plays both the MCP resource and its authorization server.
 func TestDiscoverAndRegister_TurnkeyChain(t *testing.T) {
+	useUnguardedOAuthClient(t)
 	var gotRegBody map[string]any
 	mux := http.NewServeMux()
 	srv := httptest.NewServer(mux)
@@ -73,6 +74,7 @@ func TestDiscoverAndRegister_TurnkeyChain(t *testing.T) {
 // registration_endpoint cannot be onboarded token-free — the error must say so clearly
 // (a pre-registered client_id is required) rather than fail obscurely.
 func TestDiscoverAndRegister_NoDynamicRegistration(t *testing.T) {
+	useUnguardedOAuthClient(t)
 	mux := http.NewServeMux()
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
@@ -90,4 +92,29 @@ func TestDiscoverAndRegister_NoDynamicRegistration(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "dynamic client registration") {
 		t.Fatalf("want a clear 'no dynamic client registration' error, got %v", err)
 	}
+}
+
+// TestDiscoverAndRegister_BlocksPrivateHost proves the SSRF guard is wired into the
+// production discovery client (v1.3.10 ABORT C2a): a server URL that points discovery at
+// a private/loopback/metadata address must be refused, so a compromised or DNS-rebound
+// MCP endpoint cannot drive the daemon at internal infrastructure. Uses the DEFAULT
+// (guarded) client, not the unguarded test seam.
+func TestDiscoverAndRegister_BlocksPrivateHost(t *testing.T) {
+	for _, host := range []string{"http://127.0.0.1:1/", "http://169.254.169.254/", "http://10.0.0.5/"} {
+		_, err := DiscoverAndRegister(context.Background(), host, 18790, nil)
+		if err == nil || !strings.Contains(err.Error(), "egress blocked") {
+			t.Errorf("discovery against %s must be egress-blocked, got %v", host, err)
+		}
+	}
+}
+
+// useUnguardedOAuthClient points the OAuth discovery client at a plain client for the
+// duration of a test so the RFC-chain protocol tests can reach a loopback httptest
+// server. The production client is SSRF-guarded and blocks loopback by design (covered by
+// TestDiscoverAndRegister_BlocksPrivateHost and internal/netguard).
+func useUnguardedOAuthClient(t *testing.T) {
+	t.Helper()
+	prev := oauthHTTPClient
+	oauthHTTPClient = &http.Client{}
+	t.Cleanup(func() { oauthHTTPClient = prev })
 }

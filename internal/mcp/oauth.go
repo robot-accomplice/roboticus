@@ -14,6 +14,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/core"
+	"roboticus/internal/netguard"
 	"roboticus/internal/oauth"
 )
 
@@ -39,6 +40,14 @@ import (
 // small handful of GET/POSTs to well-known endpoints; a wedged endpoint must not hang
 // the operator's `mcp add` indefinitely.
 const oauthDiscoveryTimeout = 20 * time.Second
+
+// oauthHTTPClient guards every discovery/registration/token-endpoint call against SSRF:
+// the authorization server, registration endpoint, and token endpoint are all read from
+// metadata a (potentially compromised or DNS-rebound) MCP server returns, so they must
+// not be able to point the daemon at a private/reserved/cloud-metadata address. The
+// guarded client validates the dial IP and every redirect hop (netguard) — the same
+// egress control http_fetch/web_search enforce.
+var oauthHTTPClient = netguard.GuardedHTTPClient(oauthDiscoveryTimeout)
 
 // protectedResourceMetadata is the RFC 9728 document served at
 // <resource>/.well-known/oauth-protected-resource. AuthorizationServers lists the
@@ -161,7 +170,7 @@ func registerClient(ctx context.Context, registrationEndpoint, redirectURI strin
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := oauthHTTPClient.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("mcp oauth: dynamic client registration POST %s: %w", registrationEndpoint, err)
 	}
@@ -198,19 +207,31 @@ func getJSON(ctx context.Context, u string, out any) error {
 		return err
 	}
 	req.Header.Set("Accept", "application/json")
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := oauthHTTPClient.Do(req)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("GET %s returned %d", u, resp.StatusCode)
-	}
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return err
 	}
+	if resp.StatusCode != http.StatusOK {
+		// Carry the status AND a bounded body snippet so a failed discovery hop is
+		// diagnosable from the returned/printed error (Rule 14), not just "returned 4xx".
+		return fmt.Errorf("GET %s returned %d: %s", u, resp.StatusCode, snippet(raw, 256))
+	}
 	return json.Unmarshal(raw, out)
+}
+
+// snippet returns a bounded, single-line view of a response body for error messages.
+func snippet(b []byte, max int) string {
+	s := strings.TrimSpace(string(b))
+	s = strings.ReplaceAll(s, "\n", " ")
+	if len(s) > max {
+		return s[:max] + "…"
+	}
+	return s
 }
 
 // MCPOAuthTokenKey is the keystore key holding the OAuth token JSON for an MCP server.
@@ -294,16 +315,25 @@ func resolveMCPOAuthBearer(ctx context.Context, entry core.MCPServerEntry, ks *c
 // resolution from the keystore (with auto-refresh) for OAuth-enabled entries. The daemon
 // uses this on connect; the pure ConfigsFromCoreEntries stays for validation/tests with
 // no keystore. A failed/absent token connects the server WITHOUT the Bearer rather than
-// dropping it (the server itself then returns 401, which is diagnosable).
-func ConfigsFromCoreEntriesWithAuth(ctx context.Context, entries []core.MCPServerEntry, ks *core.Keystore) []McpServerConfig {
+// dropping it (the server itself then returns 401, which is diagnosable). It also RETURNS
+// the per-server bearer-resolution errors so the daemon records them through its
+// structured error bus — a token that won't refresh must be diagnosable as a token
+// problem, not only as a generic downstream 401 (Rule 14).
+func ConfigsFromCoreEntriesWithAuth(ctx context.Context, entries []core.MCPServerEntry, ks *core.Keystore) ([]McpServerConfig, []error) {
 	out := ConfigsFromCoreEntries(entries)
+	var authErrs []error
 	for i := range entries {
 		if !entries[i].OAuth {
 			continue
 		}
 		bearer, err := resolveMCPOAuthBearer(ctx, entries[i], ks)
 		if err != nil {
-			log.Warn().Str("server", entries[i].Name).Err(err).Msg("mcp: OAuth bearer resolution failed; connecting without it")
+			log.Error().
+				Str("event", "mcp_oauth_bearer_unresolved").
+				Str("server", entries[i].Name).
+				Err(err).
+				Msg("mcp: OAuth bearer resolution failed; connecting without it (server will 401)")
+			authErrs = append(authErrs, err)
 			continue
 		}
 		if bearer == "" {
@@ -314,5 +344,5 @@ func ConfigsFromCoreEntriesWithAuth(ctx context.Context, entries []core.MCPServe
 		}
 		out[i].Headers["Authorization"] = bearer
 	}
-	return out
+	return out, authErrs
 }

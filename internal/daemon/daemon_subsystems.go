@@ -239,7 +239,12 @@ func (d *Daemon) startMCPSubsystem(ctx context.Context) {
 		// OAuth-authorized servers apply + auto-refresh their keystore token on connect;
 		// a nil keystore or unauthorized server simply connects without the Bearer.
 		mcpKS, _ := core.OpenKeystoreMachineForConfig(d.cfg)
-		mcpServers := mcp.ConfigsFromCoreEntriesWithAuth(mcpCtx, d.cfg.MCP.Servers, mcpKS)
+		mcpServers, authErrs := mcp.ConfigsFromCoreEntriesWithAuth(mcpCtx, d.cfg.MCP.Servers, mcpKS)
+		for _, authErr := range authErrs {
+			if d.errBus != nil {
+				d.errBus.ReportIfErr(authErr, "mcp", "oauth_bearer_resolve", core.SevWarning)
+			}
+		}
 		connected := d.appState.MCP.ConnectAll(mcpCtx, mcpServers)
 		mcpCancel()
 		log.Info().Int("connected", connected).Int("configured", len(d.cfg.MCP.Servers)).Msg("MCP server connections established")

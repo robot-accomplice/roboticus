@@ -15,7 +15,16 @@ import (
 	"time"
 
 	"github.com/rs/zerolog/log"
+
+	"roboticus/internal/netguard"
 )
+
+// tokenHTTPClient guards the token exchange/refresh POSTs against SSRF. tokenURL comes
+// from authorization-server metadata (RFC 8414) that an MCP server influences via
+// discovery, so it must not be able to point these calls at a private/reserved/metadata
+// address. The guarded client validates the dial IP and every redirect hop (netguard) —
+// a legitimate OAuth token endpoint is always a public host.
+var tokenHTTPClient = netguard.GuardedHTTPClient(20 * time.Second)
 
 // OAuthPKCEConfig holds the parameters for an OAuth 2.0 PKCE flow.
 type OAuthPKCEConfig struct {
@@ -185,7 +194,7 @@ func exchangeCodeForToken(ctx context.Context, tokenURL, clientID, code, redirec
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := tokenHTTPClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("token exchange: %w", err)
 	}
@@ -220,7 +229,7 @@ func RefreshOAuthToken(ctx context.Context, tokenURL, clientID, refreshToken str
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := tokenHTTPClient.Do(req)
 	if err != nil {
 		return nil, err
 	}
