@@ -55,6 +55,17 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay []string) *buildState {
 	st := &buildState{budget: cb.config.effectiveBudget()}
 
+	// Latency-aware trim (#29): on a slow local route, cap the total budget to a generous
+	// ceiling so deep history is trimmed (uncached prefill dominates local latency). Only
+	// bites when the resolved budget is above the ceiling (high-tier turns with long
+	// history); the system prompt (soul cap below) and memory are protected — history,
+	// selected last, absorbs the cut. Off on cloud routes and when nothing exceeds it.
+	if session != nil && session.SlowLocalRoute() && cb.config.BudgetConfig != nil {
+		if ceiling := cb.config.BudgetConfig.EffectiveSlowRouteBudget(); ceiling > 0 && ceiling < st.budget {
+			st.budget = ceiling
+		}
+	}
+
 	// Always include system prompt.
 	if cb.systemPrompt != "" {
 		st.sysTokCount = cb.estimateTokens(cb.systemPrompt)

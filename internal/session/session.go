@@ -95,6 +95,7 @@ type Session struct {
 	lastAssistantPhase string
 	continuation       *ContinuationArtifact
 	forceToolCall      bool
+	slowLocalRoute     bool
 	pendingAction      *PendingActionArtifact
 
 	// readOnlyToolSurface confines this turn to read-only tools. Set for
@@ -193,6 +194,14 @@ func (s *Session) ConsumeContinuationArtifact() *ContinuationArtifact {
 func (s *Session) SetForceToolCall(force bool) {
 	s.forceToolCall = force
 }
+
+// SetSlowLocalRoute records whether this turn resolved to a slow local route. The
+// pipeline sets it each turn from the resolved route; the context builder reads it
+// (SlowLocalRoute) to cap the history budget on such turns (latency-aware trim, #29).
+func (s *Session) SetSlowLocalRoute(slow bool) { s.slowLocalRoute = slow }
+
+// SlowLocalRoute reports whether this turn is on a slow local route.
+func (s *Session) SlowLocalRoute() bool { return s.slowLocalRoute }
 
 // ConsumeForceToolCall reports whether the next inference must force a tool call,
 // clearing the flag so it applies to a single inference only.
