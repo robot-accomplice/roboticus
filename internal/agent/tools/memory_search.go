@@ -202,7 +202,10 @@ func renderMemoryResults(query string, results []memResult) string {
 	for i, r := range results {
 		preview := strings.TrimSpace(r.Content)
 		if len(preview) > memoryPreviewCap {
-			preview = preview[:memoryPreviewCap] + "..."
+			// Rune-safe cut: LIKE-fallback tiers (relationship/procedural/knowledge_facts)
+			// are NOT pre-truncated like the FTS path (line 99), so a raw byte slice here
+			// could split a multi-byte rune into invalid UTF-8 in model-facing output.
+			preview = truncateRunesSafe(preview, memoryPreviewCap) + "..."
 		}
 		fmt.Fprintf(&b, "%d. %s (recall id: %s)\n", i+1, preview, r.SourceID)
 	}

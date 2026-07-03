@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"roboticus/testutil"
 )
@@ -38,6 +39,23 @@ func TestRenderMemoryResults_LegibleAndDeTiered(t *testing.T) {
 		if strings.Contains(out, echoVector) {
 			t.Fatalf("recall result must not embed an echo-prone imperative %q, got: %q", echoVector, out)
 		}
+	}
+}
+
+func TestRenderMemoryResults_LIKEFallbackPreviewIsValidUTF8(t *testing.T) {
+	// LIKE-fallback tiers (relationship/procedural/knowledge_facts) are NOT pre-truncated
+	// like the FTS path, so renderMemoryResults must cut the preview rune-safely — a raw
+	// byte slice would split a multi-byte rune into invalid UTF-8 in model-facing output.
+	content := "x" + strings.Repeat("世", 200) // 1 + 200*3 = 601 bytes; a 3-byte rune straddles byte 300
+	// Precondition: the cap must land mid-rune, else the test proves nothing about the split.
+	if utf8.RuneStart(content[memoryPreviewCap]) {
+		t.Fatalf("test precondition: memoryPreviewCap=%d must land mid-rune to exercise the split; adjust the fixture", memoryPreviewCap)
+	}
+	out := renderMemoryResults("q", []memResult{
+		{SourceTable: "relationship_memory", SourceID: "r1", Content: content},
+	})
+	if !utf8.ValidString(out) {
+		t.Fatalf("rendered output is not valid UTF-8 (rune split at the preview cut)")
 	}
 }
 
