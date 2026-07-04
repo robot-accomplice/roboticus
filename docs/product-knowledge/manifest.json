@@ -1,6 +1,6 @@
 {
   "schema_version": "0.1.0",
-  "release": "v1.3.11",
+  "release": "v1.4.0",
   "authority": "source_backed",
   "rules": [
     "do_not_store_derivable_content",
@@ -348,7 +348,7 @@
     },
     {
       "id": "release-notes",
-      "path": "docs/releases/v1.3.11-release-notes.md",
+      "path": "docs/releases/v1.4.0-release-notes.md",
       "audience": "operator",
       "surfaces": [
         "release"
