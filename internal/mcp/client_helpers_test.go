@@ -86,14 +86,30 @@ func (m *mockTransport) Send(_ context.Context, msg json.RawMessage) error {
 	return nil
 }
 
-func (m *mockTransport) Receive(_ context.Context) (json.RawMessage, error) {
+func (m *mockTransport) Receive(ctx context.Context) (json.RawMessage, error) {
 	m.mu.Lock()
-	defer m.mu.Unlock()
 	if m.recvErr != nil {
-		return nil, m.recvErr
+		err := m.recvErr
+		m.mu.Unlock()
+		return nil, err
 	}
 	if len(m.responses) == 0 {
-		return nil, fmt.Errorf("no more responses")
+		m.mu.Unlock()
+		// A real transport's Receive blocks on the underlying stream until a
+		// message arrives or the connection is torn down; it never synthesizes
+		// an error merely because no bytes are buffered. Mirror that: once the
+		// prebuilt responses drain, block until the receive context is
+		// cancelled (Connection.Close), then report that cancellation.
+		//
+		// Returning a synthetic error here instead races Connection.call's
+		// post-startReceiver receiverErr() check (client.go): the receiver
+		// goroutine delivers the valid result to the buffered pending channel,
+		// loops, drains the slice, and sets a bogus receiver error before call()
+		// reads the result, making CallTool intermittently fail with
+		// "no more responses" under load. queuedTransport blocks for the same
+		// reason and is stable.
+		<-ctx.Done()
+		return nil, ctx.Err()
 	}
 	resp := m.responses[0]
 	m.responses = m.responses[1:]
@@ -115,6 +131,7 @@ func (m *mockTransport) Receive(_ context.Context) (json.RawMessage, error) {
 			}
 		}
 	}
+	m.mu.Unlock()
 	return resp, nil
 }
 

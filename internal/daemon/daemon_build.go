@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -64,6 +65,16 @@ func (b *daemonBuilder) phaseChannels() {
 			WebhookSecret:  webhookSecret,
 		}
 		tgAdapter := channel.NewTelegramAdapter(tgCfg)
+		// F18: live in-chat group admission — a group an operator onboarded with /admit
+		// passes the gate without a config edit. Backed by the RBAC admitted-chats table;
+		// fail-CLOSED (a lookup error is treated as not-admitted, never fail-open).
+		if b.store != nil {
+			store := b.store
+			tgAdapter.SetChatAdmissionChecker(func(chatID int64) bool {
+				ok, err := db.NewRBACRepository(store).IsChatAdmitted(context.Background(), "telegram", strconv.FormatInt(chatID, 10))
+				return err == nil && ok
+			})
+		}
 		b.telegramWebhook = tgAdapter
 		// Clear any stale webhook so getUpdates polling works.
 		if err := tgAdapter.DeleteWebhook(context.Background()); err != nil {
@@ -161,43 +172,57 @@ func (b *daemonBuilder) phasePipeline() {
 		b.skillMatcher.SetEmbedder(&skillRelevanceEmbedder{ec: b.embedClient})
 	}
 
+	// Per-session HMAC trust-boundary key registry, SHARED by the executor + stream
+	// adapters so a session signs its prompt with ONE key across turns (the pipeline
+	// builds a fresh *session.Session each turn, so without this the key regenerated
+	// per turn and the signed prompt prefix's byte-0 digest varied → the KV cache never
+	// reused). Evicted when a session is archived so the key dies at the session boundary.
+	boundaryKeyReg := newBoundaryKeyRegistry()
+	b.store.OnSessionArchived(func(_ context.Context, sessionID string) { boundaryKeyReg.evict(sessionID) })
+
 	b.pipe = pipeline.New(pipeline.PipelineDeps{
-		Store:     b.store,
-		LLM:       b.llmSvc,
-		Injection: &injectionAdapter{det: b.injection},
-		Retriever: &retrieverAdapter{r: b.retriever},
-		Skills:    &skillAdapter{matcher: b.skillMatcher, tools: b.tools, store: b.store},
+		Store:            b.store,
+		LLM:              b.llmSvc,
+		SlowPathNotifier: slowPathRouterNotifier{router: b.router},
+		Injection:        &injectionAdapter{det: b.injection},
+		Retriever:        &retrieverAdapter{r: b.retriever},
+		Skills:           &skillAdapter{matcher: b.skillMatcher, tools: b.tools, store: b.store},
 		Executor: &executorAdapter{
-			llmSvc:          b.llmSvc,
-			store:           b.store,
-			tools:           b.tools,
-			policy:          b.policyEngine,
-			approvals:       b.approvalMgr,
-			injection:       b.injection,
-			memMgr:          b.memMgr,
-			embedClient:     b.embedClient,
-			toolSearchCfg:   b.toolSearchCfg,
-			promptConfig:    b.basePromptCfg,
-			budgetCfg:       &b.cfg.ContextBudget,
-			cacheCfg:        &b.cfg.Cache,
-			useDigest:       b.cfg.Compaction.UseDigest,
-			maxTurnDuration: time.Duration(b.cfg.Agent.AutonomyMaxTurnDurationSecs) * time.Second,
-			toolRecorder:    &toolCallRecorderAdapter{store: b.store},
-			skillNames:      b.skillInv.Names,
+			llmSvc:             b.llmSvc,
+			store:              b.store,
+			tools:              b.tools,
+			policy:             b.policyEngine,
+			approvals:          b.approvalMgr,
+			injection:          b.injection,
+			memMgr:             b.memMgr,
+			embedClient:        b.embedClient,
+			toolSearchCfg:      b.toolSearchCfg,
+			promptConfig:       b.basePromptCfg,
+			budgetCfg:          &b.cfg.ContextBudget,
+			bundledChatCtxSize: resolveChatTuning(b.cfg).CtxSize,
+			cacheCfg:           &b.cfg.Cache,
+			useDigest:          b.cfg.Compaction.UseDigest,
+			maxTurnDuration:    time.Duration(b.cfg.Agent.AutonomyMaxTurnDurationSecs) * time.Second,
+			toolRecorder:       &toolCallRecorderAdapter{store: b.store},
+			skillNames:         b.skillInv.Names,
+			littleLamb:         buildConstrainedCaller(b.cfg),
+			boundaryKeys:       boundaryKeyReg,
 		},
 		Ingestor: &ingestorAdapter{m: b.memMgr},
 		Refiner:  &nicknameAdapter{llm: b.llmSvc, store: b.store},
 		Streamer: &streamAdapter{
-			llmSvc:        b.llmSvc,
-			store:         b.store,
-			tools:         b.tools,
-			embedClient:   b.embedClient,
-			toolSearchCfg: b.toolSearchCfg,
-			promptConfig:  b.basePromptCfg,
-			budgetCfg:     &b.cfg.ContextBudget,
-			cacheCfg:      &b.cfg.Cache,
-			useDigest:     b.cfg.Compaction.UseDigest,
-			skillNames:    b.skillInv.Names,
+			bundledChatCtxSize: resolveChatTuning(b.cfg).CtxSize,
+			llmSvc:             b.llmSvc,
+			store:              b.store,
+			tools:              b.tools,
+			embedClient:        b.embedClient,
+			toolSearchCfg:      b.toolSearchCfg,
+			promptConfig:       b.basePromptCfg,
+			budgetCfg:          &b.cfg.ContextBudget,
+			cacheCfg:           &b.cfg.Cache,
+			useDigest:          b.cfg.Compaction.UseDigest,
+			skillNames:         b.skillInv.Names,
+			boundaryKeys:       boundaryKeyReg,
 		},
 		Pruner: &prunerAdapter{
 			tools:         b.tools,
@@ -330,7 +355,10 @@ func (b *daemonBuilder) phaseSupport() error {
 		b.appState.SetEmbeddingTier(tier)
 		return tier, nil
 	}
-	b.agencySvc = newAgencyService(b.cfg, b.store, b.embedClient)
+	// One shared scan cache memoizes the vault across the boot scan and later agency-config
+	// rebuilds (see vaultScanCache): reconfig reuses the boot scan instead of re-walking.
+	b.vaultScan = &vaultScanCache{}
+	b.agencySvc = newAgencyService(b.cfg, b.store, b.embedClient, b.vaultScan)
 
 	bootStep(11, bootSteps, "Hippocampus, approvals, events ready")
 	log.Info().Msg("[startup 11/12] hippocampus, approvals, events ready")

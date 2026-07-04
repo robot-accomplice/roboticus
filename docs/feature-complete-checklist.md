@@ -51,7 +51,7 @@ The following must exist and be current for the target release:
 2. Changelog section: `CHANGELOG.md`
 3. Regression coverage updates: `docs/regression-test-matrix.md`
 4. Architecture docs updated for any changed seam or accepted deviation:
-   - `docs/architecture-gap-report.md`
+   - `docs/architext/data/**` (run `architext validate`)
    - `docs/architecture-rules-diagrams.md`
 5. Site changelog/update payload prepared for `roboticus-site`
 

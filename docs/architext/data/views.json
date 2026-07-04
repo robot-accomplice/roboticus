@@ -49,7 +49,8 @@
             "mail-service",
             "wallet-service",
             "config-keystore",
-            "observability-system"
+            "observability-system",
+            "hardware-assessment"
           ]
         },
         {
@@ -139,7 +140,8 @@
           "name": "External Runtime Dependencies",
           "nodeIds": [
             "external-model-providers",
-            "local-model-provider"
+            "local-model-provider",
+            "whichllm-external-tool"
           ]
         }
       ]

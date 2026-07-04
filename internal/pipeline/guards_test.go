@@ -74,6 +74,13 @@ func TestSystemPromptLeakGuard_CatchesRuntimeStateScaffolding(t *testing.T) {
 		"capability snapshot":        "This snapshot is authoritative runtime state for capability questions. Use it directly before reaching for exploratory introspection tools.",
 		"configured-access header":   "## Configured Access\n- email: configured=false",
 		"capability header":          "## Capability Snapshot\n- Live tool surface (3): recall_memory, introspect",
+		// Weak-model context-dump echoes observed in the Duncan session (Phi-4-mini):
+		// the model regurgitated its injected runtime/topic/memory scaffolding as the
+		// "answer" instead of using it as background. These must not ship.
+		"tool-operations echo":         `[Tool Operations] - read_inbox: {"name": "read_inbox", "params": {"since": "yesterday"}}`,
+		"tool-operations heading dump": "Sure! ### Tool Operations\n- File tools default to the workspace root. Use relative paths unless the user specifies an absolute destination.",
+		"topic-continuity echo":        `[Current-session earlier topic (topic-21, 1 messages): request="weather in Bern" outcome="I apologize for the confusion earlier."]`,
+		"memory-recall echo":           "[episodic, 1.76, via=hybrid] Goal: Capital of France? | Outcome: conversation | EvidenceRefs: [episodic, 1.12]",
 	}
 	for name, leaked := range cases {
 		res := g.Check(leaked)
@@ -82,6 +89,23 @@ func TestSystemPromptLeakGuard_CatchesRuntimeStateScaffolding(t *testing.T) {
 		}
 		if !res.Retry {
 			t.Errorf("%s: scaffolding leak should request a clean re-inference", name)
+		}
+	}
+
+	// Guard-rail: ordinary answers that merely mention these concepts in prose must
+	// NOT trip the guard (the markers are the framework's exact bracketed/pipe forms,
+	// not the words). Prevents over-stripping legitimate replies.
+	for name, clean := range map[string]string{
+		"prose about tools":   "I ran a couple of tool operations to check your inbox and found 3 new emails.",
+		"prose about topics":  "Earlier in this session we discussed the weather; here is the follow-up.",
+		"markdown table cell": "| Field | EvidenceRefs |\n|---|---|\n| goal | none |",
+		// v1.3.10 ABORT C1b: a legitimate answer (a runbook, a deployment guide) that
+		// uses a "### Tool Operations" H3 must NOT be redacted — the marker is anchored
+		// to the framework's heading+bullet, not the bare heading.
+		"runbook tool-operations h3": "# Deployment Runbook\n\n### Tool Operations\n\n- Run `kubectl get pods` to check status.\n- Restart with `kubectl rollout restart`.",
+	} {
+		if res := g.Check(clean); !res.Passed {
+			t.Errorf("%s: legitimate answer must pass the leak guard, got retry=%v reason=%q", name, res.Retry, res.Reason)
 		}
 	}
 }

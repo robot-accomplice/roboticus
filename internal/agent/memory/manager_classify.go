@@ -171,6 +171,127 @@ func shouldSkipVolatileToolEventMemory(content string) bool {
 	return false
 }
 
+// lowValueTurnMaxLen bounds the "short reply" class: a bare acknowledgement or bot
+// self-status is content-free AND short. A longer reply that happens to contain one of
+// these markers is treated as substantive and kept (precision over recall — memory is
+// load-bearing, so we never suppress a reply that might carry a real fact).
+const lowValueTurnMaxLen = 96
+
+// greetingSeeds are the openers a pure-greeting reply must START with to even be
+// considered social. A reply that does not begin with one of these is never treated as a
+// greeting (so "Good news: the deploy passed" is kept — it starts with "good news", not a seed).
+var greetingSeeds = []string{
+	"how can i help", "how can i assist", "how may i help", "how may i assist",
+	"what can i help you with", "nice to meet you", "you re welcome",
+	"good morning", "good afternoon", "good evening", "greetings",
+	"happy to help", "glad to help", "my pleasure",
+	"hello there", "hi there", "hey there", "hello", "hey", "hi",
+}
+
+// socialPhrases are consumed after a greeting seed. If the whole message reduces to nothing
+// once seeds + these are stripped, it is a pure greeting/pleasantry with no recallable fact.
+// Ordered longest-first at match time so multi-word phrases win over their prefixes.
+var socialPhrases = []string{
+	"what can i help you with", "how can i help you", "how can i assist you",
+	"how may i help you", "how may i assist you", "how are you doing",
+	"how can i help", "how can i assist", "how may i help", "how may i assist",
+	"hope you re doing well", "i m here to help", "i am here to help",
+	"nice to meet you", "how are you", "you re welcome", "youre welcome",
+	"happy to help", "glad to help", "my pleasure", "there", "today",
+	"and", "so", "well", "again", "you", "with", "doing", "hope",
+}
+
+// lowValueShortMarkers only apply to a SHORT reply (see lowValueTurnMaxLen): bare
+// acknowledgements and bot self-status. These recur verbatim and, once stored, get
+// recalled and re-emitted — the self-reinforcing greeting/status loop this cures (#18).
+// Written in punctuation-normalized form (apostrophes become spaces, so "i'm" -> "i m").
+var lowValueShortMarkers = []string{
+	"i m doing well", "i am doing well", "i m just a", "i am just a", "as an ai",
+	"i m here to help", "i am here to help", "i m functioning", "i am functioning",
+	"is there anything else", "anything else i can help", "let me know if you need",
+}
+
+// normalizeSocialText lowercases and replaces every non-alphanumeric rune with a space,
+// then collapses runs of spaces. So "Hello, your balance is $42.17!" becomes
+// "hello your balance is 42 17" — punctuation can no longer mask a word boundary.
+func normalizeSocialText(content string) string {
+	lower := strings.ToLower(content)
+	var b strings.Builder
+	b.Grow(len(lower))
+	prevSpace := false
+	for _, r := range lower {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+			prevSpace = false
+			continue
+		}
+		if !prevSpace {
+			b.WriteByte(' ')
+			prevSpace = true
+		}
+	}
+	return strings.TrimSpace(b.String())
+}
+
+// shouldSkipLowValueTurnSummary reports whether an assistant reply is a pure greeting,
+// bare acknowledgement, or bot self-status — content with no recallable fact. Storing such
+// replies as durable working memory is the amplifier for the recall loop on a small local
+// model (greeting → stored → recalled → re-emitted). Substantive replies are deliberately
+// NOT filtered here: the whole-message social test keeps this high-precision, so a greeting
+// that prefixes a real fact ("hello, your balance is $42") is KEPT. Failure/giveup replies
+// are intentionally out of scope — a canned giveup and a real negative observation
+// ("I couldn't find any errors in the logs") share surface form, so suppressing them by
+// heuristic would silently drop load-bearing recall.
+func shouldSkipLowValueTurnSummary(content string) bool {
+	norm := normalizeSocialText(content)
+	if norm == "" {
+		return true
+	}
+	// Pure-greeting test: must start with a greeting seed, then reduce to empty once the
+	// seed and any trailing social phrases are stripped. Anything substantive left => keep.
+	if rest, seeded := stripLeadingPhrase(norm, greetingSeeds); seeded {
+		for {
+			rest = strings.TrimSpace(rest)
+			if rest == "" {
+				return true
+			}
+			next, ok := stripLeadingPhrase(rest, socialPhrases)
+			if !ok {
+				break
+			}
+			rest = next
+		}
+	}
+	// Bare acknowledgement / bot self-status: only in a SHORT reply (a long reply containing
+	// one of these markers is substantive and kept).
+	if len(norm) <= lowValueTurnMaxLen {
+		for _, m := range lowValueShortMarkers {
+			if strings.Contains(norm, m) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// stripLeadingPhrase removes the longest matching phrase from the front of s (on a word
+// boundary) and reports whether one matched. Phrases are tried longest-first so a multi-word
+// phrase wins over a shorter prefix of it.
+func stripLeadingPhrase(s string, phrases []string) (string, bool) {
+	best := ""
+	for _, p := range phrases {
+		if p == s || strings.HasPrefix(s, p+" ") {
+			if len(p) > len(best) {
+				best = p
+			}
+		}
+	}
+	if best == "" {
+		return s, false
+	}
+	return strings.TrimPrefix(strings.TrimPrefix(s, best), " "), true
+}
+
 // summarizeToolOutput produces a human-readable summary of a tool's output.
 func summarizeToolOutput(toolName, content string) string {
 	trimmed := strings.TrimSpace(content)

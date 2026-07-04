@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -51,8 +52,30 @@ func ConnectMCPServer(mgr *mcp.ConnectionManager, surface MCPToolSurface) http.H
 			writeError(w, http.StatusBadRequest, "invalid JSON")
 			return
 		}
+		// Validate required fields up front so a missing/invalid request is a clear 400
+		// (client error), not a generic 500. After this, the config is structurally
+		// sound, so any Connect failure is an upstream/transport problem (502).
+		if strings.TrimSpace(cfg.Name) == "" {
+			writeError(w, http.StatusBadRequest, "name is required")
+			return
+		}
+		switch cfg.Transport {
+		case "stdio":
+			if strings.TrimSpace(cfg.Command) == "" {
+				writeError(w, http.StatusBadRequest, "command is required for stdio transport")
+				return
+			}
+		case "sse":
+			if strings.TrimSpace(cfg.URL) == "" {
+				writeError(w, http.StatusBadRequest, "url is required for sse transport")
+				return
+			}
+		default:
+			writeError(w, http.StatusBadRequest, `transport must be "stdio" or "sse"`)
+			return
+		}
 		if err := mgr.Connect(r.Context(), cfg); err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
+			writeError(w, http.StatusBadGateway, err.Error())
 			return
 		}
 		syncMCPToolSurface(r.Context(), surface, mgr)

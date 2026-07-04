@@ -325,6 +325,15 @@ func (p *Process) watchExit() {
 	p.waitErr = err
 	p.exited = true
 	p.waitMu.Unlock()
+	// Wait for the stderr collector to finish draining before signaling Done, so a caller that
+	// reads Diagnostic() after <-Done() always sees the captured stderr rather than an empty buffer
+	// mid-drain (the exit reap and the pipe drain are separate goroutines). Bounded by
+	// stderrDrainGrace so a grandchild that holds the stderr pipe open past the child's exit cannot
+	// wedge Done() forever — the same grace Close already waits on.
+	select {
+	case <-p.stderrDone:
+	case <-time.After(stderrDrainGrace):
+	}
 	close(p.waitDone)
 }
 

@@ -108,11 +108,13 @@ func SidecarHealthURL(port int) string {
 	return SidecarBaseURL(port) + sidecarHealthPath
 }
 
-// BundledEmbedderProviderName is the reserved provider name for the daemon-managed
-// nomic sidecar. Selecting it (memory.embedding_provider) resolves to the bundled
-// embedder (probed + validated), not a cfg.Providers entry — so the resolver prefers
-// a reachable bundled embedder over the n-gram floor, named + honest in logs/status.
-const BundledEmbedderProviderName = "bundled-embedder"
+// BundledEmbedderProviderName is the reserved provider name for the daemon-managed bundled
+// embedder: the SAME bundled llama.cpp runtime that serves the chat model (BundledRuntimeName), so
+// the embed model is presented as "bundled-llama.cpp / <model>" like any other provider. Selecting
+// it (memory.embedding_provider) resolves to the bundled embedder (probed + validated), not a
+// cfg.Providers entry. Legacy names ("bundled-embedder", "llama-cpp") still resolve here because
+// SelectEmbeddingProvider routes any non-configured embedder name to the bundled sidecar.
+const BundledEmbedderProviderName = BundledRuntimeName
 
 // SidecarProvider builds the Provider that binds the EmbeddingClient to the
 // loopback sidecar. It is a local, key-free, OpenAI-compatible embedder.
@@ -212,7 +214,34 @@ func SidecarBinaryPath(cfg *core.Config) string {
 	if runtime.GOOS == "windows" {
 		name += ".exe"
 	}
-	return filepath.Join(core.InstanceDir(cfg), "embedder", "bin", name)
+	return filepath.Join(core.InstanceDir(cfg), embedderDirName, "bin", name)
+}
+
+// ChatSidecarGPUBinaryPath is where the bundled cross-vendor Vulkan llama-server (the GPU
+// chat-host binary) lives, instance-local alongside the CPU binary. It returns "" when the GPU
+// binary was not bundled for this platform (macOS -- Metal is built into the CPU binary -- and any
+// build without a Vulkan asset). The chat sidecar tries this binary first and falls back to the
+// CPU binary on any start/serve failure (the functional probe lives in the supervisor): a present
+// GPU device is necessary but NOT sufficient -- the libvulkan loader can be missing or broken
+// independent of the device, which a file-exists check would miss and would crash-loop a headless
+// box into something worse than the working CPU baseline.
+func ChatSidecarGPUBinaryPath(cfg *core.Config) string {
+	name := "llama-server"
+	if runtime.GOOS == "windows" {
+		name += ".exe"
+	}
+	p := filepath.Join(ChatSidecarGPUBinaryDir(cfg), name)
+	if _, err := os.Stat(p); err != nil {
+		return ""
+	}
+	return p
+}
+
+// ChatSidecarGPUBinaryDir is the directory the GPU (Vulkan) chat-host binary is
+// installed into, returned unconditionally (unlike ChatSidecarGPUBinaryPath, which
+// stats). ProvisionGPUBinary needs the target dir even when the binary is absent.
+func ChatSidecarGPUBinaryDir(cfg *core.Config) string {
+	return filepath.Join(core.InstanceDir(cfg), embedderDirName, "bin-gpu")
 }
 
 // EnsureSidecarBinaryExecutable verifies the bundled sidecar binary exists and is

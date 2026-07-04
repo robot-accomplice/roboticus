@@ -41,22 +41,43 @@ func daemonStatus(cfg *core.Config) (raw, display string) {
 	return raw, raw
 }
 
-// restartedDaemonStatus reports the daemon status after a restart, reporting the
-// PID that IS now running rather than the previous one. daemon.Control("restart")
-// returns before the new daemon writes its PID file, so a plain status read catches
-// a stale or absent PID; this polls briefly for a PID that differs from oldPID
-// before falling back to the current status display.
+// restartPIDReportTimeout bounds how long `daemon restart` waits for the restarted
+// daemon to publish its new PID. daemon.Control("restart") returns once the old
+// process is reaped and the service manager (launchd/systemd) has been asked to start
+// the new one, but the new daemon writes its PID file only after it boots to ready —
+// which on a local-first host (config, DB, and hardware assessment run before the PID
+// write) routinely takes longer than a couple of seconds. The poll returns the instant
+// the new live PID appears, so a fast restart is never penalized; this only caps the
+// wait before the command reports the PID as still-pending rather than blocking forever.
+const restartPIDReportTimeout = 15 * time.Second
+
+// restartPIDPollInterval is how often restartedDaemonStatus re-reads the PID file
+// while waiting for the restarted daemon to publish its new PID.
+const restartPIDPollInterval = 100 * time.Millisecond
+
+// restartedDaemonStatus reports the daemon status after a restart, reporting the PID
+// that IS now running rather than the previous one. daemon.Control("restart") returns
+// before the new daemon writes its PID file, so this polls (up to timeout) for a LIVE
+// PID that differs from oldPID. If the new daemon is up per the service manager but
+// has not published its PID within the window, it says so honestly — never a bare
+// "running" that hides whether the restart actually took hold.
 func restartedDaemonStatus(cfg *core.Config, oldPID int, timeout time.Duration) string {
 	deadline := time.Now().Add(timeout)
 	for {
-		if pid, found, err := daemon.ReadPIDFile(daemon.PIDFilePath(cfg)); err == nil && found && pid > 0 && pid != oldPID {
+		if pid, found, err := daemon.ReadPIDFile(daemon.PIDFilePath(cfg)); err == nil && found && pid > 0 && pid != oldPID && daemon.ProcessIsAlive(pid) {
 			return fmt.Sprintf("running (PID %d)", pid)
 		}
 		if time.Now().After(deadline) {
-			_, display := daemonStatus(cfg)
+			// The service manager can report the new daemon as up while it is still
+			// early in boot (before it writes its PID file). Report that pending state
+			// truthfully rather than dropping to a bare "running" with no PID.
+			raw, display := daemonStatus(cfg)
+			if raw == "running" && display == "running" {
+				return "running (new PID pending — run `roboticus daemon status`)"
+			}
 			return display
 		}
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(restartPIDPollInterval)
 	}
 }
 
@@ -177,7 +198,7 @@ func newServiceRestartCmd() *cobra.Command {
 			if err := daemon.Control(&cfg, "restart"); err != nil {
 				return fmt.Errorf("restart failed: %w", err)
 			}
-			cmdutil.PrintOK("restarted — now: %s", restartedDaemonStatus(&cfg, oldPID, 3*time.Second))
+			cmdutil.PrintOK("restarted — now: %s", restartedDaemonStatus(&cfg, oldPID, restartPIDReportTimeout))
 			return nil
 		},
 	}

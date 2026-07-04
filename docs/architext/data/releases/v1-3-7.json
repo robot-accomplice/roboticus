@@ -2,12 +2,12 @@
   "id": "v1-3-7",
   "version": "1.3.7",
   "name": "v1.3.7",
-  "status": "in-progress",
-  "posture": "on-track",
-  "summary": "GATE GO (2026-06-26): full behavioral soak GREEN (9/9) + ABORT premortem GO; 3 real defects the gate caught were fixed (session-expiry updated_at keying, chat-provider port, vault-scan boot hang). Real-world local-first hardening: everything surfaced running roboticus for real on a Fedora/SELinux server (strixfeind triage). TIER 1 (install-blocking + correctness): the installer trio (SELinux exec context, systemd User/HOME, sane RestartSec) so the install produces a WORKING service; a provider circuit breaker that recovers on health (a stuck breaker = total outage on a cloud-disabled local-only box); F4 embedder<->correction binding (correctness floor); F10 live-swap model identity (models.primary + status/health + Comparison re-key); the schema-registry dual-format columns_json fix (false WRN every boot). TIER 2 (cost/control/hygiene): the guards cull + bounded guard-retries; model-exerciser backoff on an open breaker; agency-runs-local + autonomous-spend cost guard; per-provider disable/keep/re-enable (F12); log-honesty (walletless ERROR->INFO + keyless-fallback warning); Integrations compact rows; /status model line. Tier 3 (download no-cap+cancel, model removal/GC, hardware-profile, GPU offload, controller-sidecar) parked as v1.3.8 candidates, pulled only if Tier 1+2 land fast. Patch cadence: focused + complete.",
+  "status": "completed",
+  "posture": "shipped",
+  "summary": "SHIPPED 2026-06-27 (tag v1.3.7; release workflow success: Preflight/Validation/5-platform Build/Publish/Release-Report all green; 23 assets + SHA256SUMS). GATE GO (2026-06-26): full behavioral soak GREEN (9/9) + ABORT premortem GO; 3 real defects the gate caught were fixed (session-expiry updated_at keying, chat-provider port, vault-scan boot hang). Real-world local-first hardening: everything surfaced running roboticus for real on a Fedora/SELinux server (strixfeind triage). TIER 1 (install-blocking + correctness): the installer trio (SELinux exec context, systemd User/HOME, sane RestartSec) so the install produces a WORKING service; a provider circuit breaker that recovers on health (a stuck breaker = total outage on a cloud-disabled local-only box); F4 embedder<->correction binding (correctness floor); F10 live-swap model identity (models.primary + status/health + Comparison re-key); the schema-registry dual-format columns_json fix (false WRN every boot). TIER 2 (cost/control/hygiene): the guards cull + bounded guard-retries; model-exerciser backoff on an open breaker; agency-runs-local + autonomous-spend cost guard; per-provider disable/keep/re-enable (F12); log-honesty (walletless ERROR->INFO + keyless-fallback warning); Integrations compact rows; /status model line. Tier 3 (download no-cap+cancel, model removal/GC, hardware-profile, GPU offload, controller-sidecar) parked as v1.3.8 candidates, pulled only if Tier 1+2 land fast. Patch cadence: focused + complete.",
   "targetWindow": "Patch ceremony per docs/testing/release-procedure.md; fast-follow to v1.3.6 (operator: get 1.3.7 ready the second v1.3.6 is out).",
-  "lastUpdated": "2026-06-27T00:00:00Z",
-  "updateSource": "v1.3.7-release-ceremony (gate GO: full soak GREEN + ABORT GO)",
+  "lastUpdated": "2026-06-27T09:19:01.000Z",
+  "updateSource": "v1.3.7 SHIPPED (tag v1.3.7, GitHub release live, 23 assets, site-sync dispatched)",
   "scope": {
     "required": [
       {
@@ -472,5 +472,6 @@
       "id": "tier2-hygiene-and-control",
       "title": "Tier 2 — cost, control, and hygiene"
     }
-  ]
+  ],
+  "releasedAt": "2026-06-27T09:19:01.000Z"
 }

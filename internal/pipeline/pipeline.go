@@ -27,6 +27,11 @@ type Outcome struct {
 	ModelShiftTo       string `json:"model_shift_to,omitempty"`
 	ModelShiftWarning  string `json:"model_shift_warning,omitempty"`
 	ModelShiftDegraded bool   `json:"model_shift_degraded,omitempty"`
+	// ResponseRejected is true when the shipped content is framework-authored
+	// (guard/verifier blocker, typed-evidence recovery, or similar) rather than
+	// the model's evaluable answer. Benchmark exercise scoring must not treat
+	// these rows as model-quality evidence.
+	ResponseRejected bool `json:"response_rejected,omitempty"`
 
 	// Trace artifacts (not serialized to clients — used for pipeline-internal persistence).
 	reactTrace      *ReactTrace      `json:"-"`
@@ -163,6 +168,7 @@ type Pipeline struct {
 	turnClassifier        *TurnClassifier
 	errBus                *core.ErrorBus
 	dashboard             DashboardNotifier
+	slowPathNotifier      SlowPathNotifier
 	capabilities          CapabilitySummarizer
 	configuredAccess      ConfiguredAccessSummarizer
 	groundingJudge        *GroundingJudge
@@ -181,7 +187,17 @@ type Pipeline struct {
 	securityClaimCfg core.ClaimSecurityConfig
 	sessionLocksMu   sync.Mutex
 	sessionLocks     map[string]*pipelineSessionLock
+	// slowPathSessions records session IDs that have already seen the slow-path
+	// "still working" interstitial, so it fires once per CONVERSATION, not once per
+	// turn (consecutive slow turns previously repeated it). Bounded (slowPathSessionsCap)
+	// so a long-lived daemon cannot leak. Written/read under slowPathSessionsMu.
+	slowPathSessionsMu sync.Mutex
+	slowPathSessions   map[string]struct{}
 }
+
+// slowPathSessionsCap bounds the slow-path dedup set. On overflow the set resets, so the
+// worst case is one extra interstitial for an already-informed session — never a leak.
+const slowPathSessionsCap = 4096
 
 type pipelineSessionLock struct {
 	mu   sync.Mutex
@@ -190,23 +206,28 @@ type pipelineSessionLock struct {
 
 // PipelineDeps bundles dependencies for the Pipeline.
 type PipelineDeps struct {
-	Store        *db.Store
-	LLM          *llm.Service
-	Injection    InjectionChecker
-	Retriever    MemoryRetriever
-	Skills       SkillMatcher
-	Executor     ToolExecutor
-	Ingestor     Ingestor
-	Refiner      NicknameRefiner
-	Streamer     StreamPreparer
-	Pruner       ToolPruner
-	Guards       *GuardChain
-	BGWorker     *core.BackgroundWorker
-	Embeddings   *llm.EmbeddingClient
-	ErrBus       *core.ErrorBus
-	Dashboard    DashboardNotifier
-	Capabilities CapabilitySummarizer
-	Access       ConfiguredAccessSummarizer
+	Store      *db.Store
+	LLM        *llm.Service
+	Injection  InjectionChecker
+	Retriever  MemoryRetriever
+	Skills     SkillMatcher
+	Executor   ToolExecutor
+	Ingestor   Ingestor
+	Refiner    NicknameRefiner
+	Streamer   StreamPreparer
+	Pruner     ToolPruner
+	Guards     *GuardChain
+	BGWorker   *core.BackgroundWorker
+	Embeddings *llm.EmbeddingClient
+	ErrBus     *core.ErrorBus
+	Dashboard  DashboardNotifier
+	// SlowPathNotifier delivers proactive in-flight "still working" notices to the
+	// user's channel mid-turn (feedback_failure_ux_inform_not_giveup). Nil (the
+	// zero value) is a safe no-op for tests and non-channel callers; the daemon
+	// wires a concrete notifier that routes to the channel router.
+	SlowPathNotifier SlowPathNotifier
+	Capabilities     CapabilitySummarizer
+	Access           ConfiguredAccessSummarizer
 
 	// DelegationDisabled stops the pipeline from dispatching delegated subagent
 	// work (agent.delegation_enabled=false). Zero-value (false) preserves the
@@ -270,6 +291,10 @@ func New(deps PipelineDeps) *Pipeline {
 	if secClaimCfg == (core.ClaimSecurityConfig{}) {
 		secClaimCfg = core.DefaultClaimSecurityConfig()
 	}
+	botCmds := NewBotCommandHandler(deps.LLM, deps.Store)
+	// Give /status the embedder so it can report the active tier (semantic vs
+	// n-gram fallback) instead of hiding a silently-degraded embedder.
+	botCmds.embeddings = deps.Embeddings
 	return &Pipeline{
 		store:                 deps.Store,
 		modelHistory:          db.NewModelSelectionRepository(deps.Store),
@@ -295,9 +320,10 @@ func New(deps PipelineDeps) *Pipeline {
 		turnClassifier:        NewTurnClassifier(deps.Embeddings),
 		errBus:                deps.ErrBus,
 		dashboard:             deps.Dashboard,
+		slowPathNotifier:      deps.SlowPathNotifier,
 		capabilities:          deps.Capabilities,
 		configuredAccess:      deps.Access,
-		botCmds:               NewBotCommandHandler(deps.LLM, deps.Store),
+		botCmds:               botCmds,
 		groundingJudge:        NewGroundingJudge(deps.LLM, deps.GroundingJudgeModel, time.Duration(deps.GroundingJudgeTimeoutMs)*time.Millisecond),
 		groundingJudgeEnabled: deps.GroundingJudgeEnabled,
 		delegationDisabled:    deps.DelegationDisabled,

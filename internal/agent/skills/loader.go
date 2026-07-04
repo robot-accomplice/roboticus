@@ -66,6 +66,10 @@ type Manifest struct {
 	PairedTool  string          `yaml:"paired_tool" json:"paired_tool"`
 	Priority    int             `yaml:"priority" json:"priority"`
 	ToolChain   []ToolChainStep `yaml:"tool_chain" json:"tool_chain"`
+	// CLIAllowlist names the bare CLI binaries this skill permits the scoped_cli
+	// runner to execute when enabled (F19). Bare names only (cargo, rustc); the
+	// runner rejects absolute paths and path separators.
+	CLIAllowlist []string `yaml:"cli_allowlist" json:"cli_allowlist"`
 }
 
 // Skill wraps a loaded skill with its hash for change detection.

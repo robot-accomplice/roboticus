@@ -153,9 +153,33 @@ func (s *Service) StartPoller(ctx context.Context) error {
 		case <-ctx.Done():
 			return ctx.Err()
 		case <-ticker.C:
-			if err := s.PollOnce(ctx); err != nil {
-				log.Debug().Err(err).Msg("mail poll error")
+			// Rule 14: the poller previously logged NOTHING per cycle (only a one-time
+			// "started" line) and swallowed errors at DEBUG, so a non-functional poller (or
+			// an allowlist silently eating all inbound) was invisible. Log every cycle's
+			// outcome at INFO and failures at WARN so it is diagnosable from recorded state.
+			report, err := s.PollOnceWithOptions(ctx, PollOptions{IMAPSearch: IMAPSearchUnseen, MarkSeen: true})
+			if err != nil {
+				log.Warn().Err(err).Msg("mail: poll cycle failed")
+				continue
 			}
+			// A cycle that DELIVERED or DROPPED/skipped something is INFO (it changed state, and a
+			// dropped operator/contact email must be visible); a routine "nothing new" cycle is
+			// DEBUG so a 30s poll doesn't emit ~2,880 INFO lines/day of noise. The counters ride
+			// whichever level so the poller stays diagnosable (Rule 14 / no-silent-failures).
+			active := report.Delivered > 0 || len(report.DroppedSenders) > 0 || report.SkippedSender > 0 || report.SkippedSubject > 0
+			ev := log.Debug()
+			if active {
+				ev = log.Info()
+			}
+			ev = ev.
+				Int("searched", report.Searched).
+				Int("delivered", report.Delivered).
+				Int("skipped_sender", report.SkippedSender).
+				Int("skipped_subject", report.SkippedSubject)
+			if len(report.DroppedSenders) > 0 {
+				ev = ev.Strs("dropped_senders", report.DroppedSenders)
+			}
+			ev.Msg("mail: poll cycle complete")
 		}
 	}
 }

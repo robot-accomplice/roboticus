@@ -199,7 +199,7 @@ func TestWriteConfigRaw_AgencyAuthorityMutationRequiresAuthoritySurface(t *testi
 	t.Setenv("HOME", tmp)
 	writeDefaultConfigForServiceTest(t)
 
-	raw := []byte("[agency]\nenabled = true\nagency_level = \"aggressive\"\nautonomy_level = \"never_ask_not_recommended\"\ncadence_minutes = 5\nmax_concurrent_tasks = 4\nallowed_scopes = [\"scheduler\", \"tasks\", \"memory\", \"email\"]\nallowed_action_classes = [\"observe\", \"summarize\", \"diagnose\", \"queue_scheduler_job\"]\nnotification_policy = \"silent_audit\"\n")
+	raw := []byte("[agency]\nenabled = true\nagency_level = \"aggressive\"\nautonomy_level = \"never_ask_not_recommended\"\ncadence_minutes = 5\nmax_concurrent_tasks = 4\nallowed_scopes = [\"scheduler\", \"tasks\", \"memory\", \"vault\"]\nallowed_action_classes = [\"observe\", \"summarize\", \"diagnose\", \"queue_scheduler_job\"]\nnotification_policy = \"silent_audit\"\n")
 	_, err := WriteConfigRawWithOptions(raw, ConfigPatchOptions{ConfirmUnsafe: true})
 	var authorityErr *AuthorityConfigChangeError
 	if !errors.As(err, &authorityErr) {
@@ -227,6 +227,38 @@ func TestWriteConfigRaw_UnsafeFailOpenRequiresConfirmation(t *testing.T) {
 	}
 	if _, err := os.Stat(path); err != nil {
 		t.Fatalf("confirmed raw config not written: %v", err)
+	}
+}
+
+// α: a type-invalid raw config must be REJECTED before write, not written exit-0 and
+// left to brick the NEXT load. The raw path used to skip Validate() entirely.
+func TestWriteConfigRaw_RejectsInvalidWithoutBricking(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	writeDefaultConfigForServiceTest(t) // a valid baseline on disk
+
+	bad := []byte("models = \"notatable\"\n") // a scalar where a [models] table belongs
+	if _, err := WriteConfigRawWithOptions(bad, ConfigPatchOptions{ConfirmUnsafe: true, AllowAuthorityMutation: true}); err == nil {
+		t.Fatal("type-invalid raw config was accepted (exit-0); must be REJECTED before write")
+	}
+	// The pre-existing valid config must still load — the install is not bricked.
+	if _, err := LoadConfigFromFile(ConfigFilePath()); err != nil {
+		t.Fatalf("install bricked: prior valid config no longer loads: %v", err)
+	}
+}
+
+// δ: a raw config that places a table where a scalar belongs (e.g. models.primary as a
+// table, which a dotted `config set` could produce) must return an error, never PANIC
+// the decoder. The fix recovers the go-toml panic into a rejection.
+func TestWriteConfigRaw_TableForScalarReturnsErrorNotPanic(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	writeDefaultConfigForServiceTest(t)
+
+	bad := []byte("[models.primary]\nname = \"oops\"\n") // primary is a string, not a table
+	_, err := WriteConfigRawWithOptions(bad, ConfigPatchOptions{ConfirmUnsafe: true, AllowAuthorityMutation: true})
+	if err == nil {
+		t.Fatal("table-for-scalar raw config was accepted; must be rejected")
 	}
 }
 

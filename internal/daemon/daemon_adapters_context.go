@@ -99,8 +99,9 @@ func buildAgentContext(ctx context.Context, sess *session.Session, store *db.Sto
 
 	selectedDefs, searchStats, searchSource, selectedSet := selectContextTools(ctx, sess, tools, embedClient, toolSearchCfg, ctxBuilder)
 
-	cfg, promptProfile, systemPrompt := buildContextSystemPrompt(ctx, store, sess, promptCfg, selectedDefs, selectedSet)
+	cfg, promptProfile, systemPrompt, dynamicTail := buildContextSystemPrompt(ctx, store, sess, promptCfg, selectedDefs, selectedSet)
 	ctxBuilder.SetSystemPrompt(systemPrompt)
+	ctxBuilder.SetDynamicGroundingTail(dynamicTail)
 
 	log.Info().
 		Str("agent_name", cfg.AgentName).
@@ -170,8 +171,10 @@ func selectContextTools(ctx context.Context, sess *session.Session, tools *agent
 // buildContextSystemPrompt resolves the prompt profile for the session, aligns
 // the prompt-layer tool roster with the structured surface, injects
 // pipeline-owned grounding facts, and assembles the HMAC-boundary-tagged system
-// prompt. Returns the resolved config, the profile name, and the final prompt.
-func buildContextSystemPrompt(ctx context.Context, store *db.Store, sess *session.Session, promptCfg agent.PromptConfig, selectedDefs []llm.ToolDef, selectedSet bool) (agent.PromptConfig, string, string) {
+// prompt. Returns the resolved config, the profile name, the STABLE (HMAC-wrapped) system
+// prompt, and the SEPARATE (HMAC-wrapped) per-turn dynamic grounding tail — the caller injects
+// the tail as its own post-catalog message so msg[0] stays byte-stable for prefix caching.
+func buildContextSystemPrompt(ctx context.Context, store *db.Store, sess *session.Session, promptCfg agent.PromptConfig, selectedDefs []llm.ToolDef, selectedSet bool) (cfgOut agent.PromptConfig, promptProfileOut, systemPromptOut, dynamicTailOut string) {
 	cfg, promptProfile := applyPromptProfileForSession(ctx, store, sess, promptCfg)
 	// Keep the prompt-layer roster aligned with the structured tool surface
 	// sent in llm.Request.Tools. Pre-v1.0.6 this block kept the daemon boot's
@@ -180,6 +183,10 @@ func buildContextSystemPrompt(ctx context.Context, store *db.Store, sess *sessio
 	if selectedSet {
 		cfg.ToolNames, cfg.ToolDescs = promptToolSurface(selectedDefs)
 	}
+	// The full hydratable catalog band (session-stable), so the STABLE prompt prefix can key
+	// capability wording ("real shell access") on what the agent CAN use, not this turn's pruned
+	// selection — keeping the prefix byte-stable for the KV cache.
+	cfg.CatalogToolNames = sess.CatalogToolNames()
 	cfg.CapabilitySummary = buildCapabilitySummary(
 		ctx,
 		store,
@@ -206,18 +213,35 @@ func buildContextSystemPrompt(ctx context.Context, store *db.Store, sess *sessio
 	cfg.DestinationTarget = sess.DestinationTargetSummary()
 	cfg.ToolProfile = sess.TurnToolProfile()
 	cfg.ProofObligations = buildTurnProofObligations(sess, selectedDefs)
-	systemPrompt := agent.BuildSystemPrompt(cfg)
-
-	// HMAC trust boundary: wrap system prompt so model output verification
-	// can detect forged prompt injections (Rust parity).
+	// Split the prompt so the STABLE prefix is HMAC-wrapped INDEPENDENTLY and stays
+	// byte-identical within a session (llama.cpp KV-cache reuse), while the volatile
+	// DYNAMIC tail is wrapped separately and appended AFTER the cacheable prefix.
+	// Wrapping the whole prompt as one blob made the byte-0 <<<TRUST_BOUNDARY:HMAC>>>
+	// vary EVERY turn (it signed the volatile Local-time / proof-obligation tail), so the
+	// prefix cache died at ~token 9 and every turn re-prefilled the entire prompt (the
+	// dominant responsiveness defect). Security is unchanged: BOTH parts stay HMAC-signed
+	// with the same per-session key, and the load-bearing authoritative content
+	// (firmware/directives) remains inside the signed stable prefix. The marker's security
+	// is the SECRET KEY being unknown to an injector, never its byte-0 placement or
+	// per-turn rotation.
+	stablePrompt, dynamicPrompt := agent.BuildSystemPromptParts(cfg)
+	systemPrompt := stablePrompt
+	tail := dynamicPrompt
 	if len(cfg.BoundaryKey) > 0 {
-		systemPrompt = agent.TagContent(systemPrompt, cfg.BoundaryKey)
+		systemPrompt = agent.TagContent(stablePrompt, cfg.BoundaryKey)
 		// Sanity check: verify immediately after injection (matches Rust).
 		if _, ok := agent.VerifyHMACBoundary(systemPrompt, cfg.BoundaryKey); !ok {
 			log.Error().Msg("HMAC boundary verification failed immediately after injection")
 		}
+		if strings.TrimSpace(tail) != "" {
+			tail = agent.TagContent(tail, cfg.BoundaryKey)
+		}
 	}
-	return cfg, promptProfile, systemPrompt
+	// Return the dynamic tail SEPARATELY (not concatenated into systemPrompt). The caller
+	// injects it as its own system message after the tool catalog so msg[0] stays byte-stable
+	// cross-turn and the whole static prefix caches (Duncan+Neufreund RCA: concatenating it
+	// here diverged msg[0] on every Local-time tick and capped the prefix cache mid-message).
+	return cfg, promptProfile, systemPrompt, tail
 }
 
 // injectSessionMemory serves the pipeline-prepared memory context, memory

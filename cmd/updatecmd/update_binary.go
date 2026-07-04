@@ -4,7 +4,6 @@
 package updatecmd
 
 import (
-	"bufio"
 	"context"
 	"fmt"
 	"io"
@@ -14,7 +13,6 @@ import (
 	"roboticus/cmd/internal/cmdutil"
 	"roboticus/internal/update"
 	"runtime"
-	"strings"
 )
 
 // binaryName returns the expected release artifact name for the current platform.
@@ -88,10 +86,8 @@ func performUpdate(ctx context.Context, rel LatestRelease, skipConfirm bool) err
 	}
 
 	if !skipConfirm {
-		fmt.Printf("Update to %s? [y/N] ", rel.TagName)
-		scanner := bufio.NewScanner(os.Stdin)
-		if !scanner.Scan() || !strings.HasPrefix(strings.ToLower(strings.TrimSpace(scanner.Text())), "y") {
-			fmt.Println("Update cancelled.")
+		if !cmdutil.Confirm(os.Stdin, os.Stdout, fmt.Sprintf("Update to %s?", rel.TagName), false) {
+			cmdutil.PrintNote("Update cancelled.")
 			return nil
 		}
 	}

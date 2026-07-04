@@ -1,5 +1,5 @@
 {
-  "currentReleaseId": "v1-3-7",
+  "currentReleaseId": "v1-3-11",
   "releases": [
     {
       "id": "v1-0-0",
@@ -609,8 +609,66 @@
       "id": "v1-3-7",
       "version": "1.3.7",
       "name": "v1.3.7",
-      "status": "in-progress",
-      "posture": "on-track"
+      "status": "completed",
+      "posture": "shipped",
+      "releasedAt": "2026-06-27T09:19:01.000Z",
+      "lastUpdated": "2026-06-27T09:19:01.000Z"
+    },
+    {
+      "id": "v1-3-8",
+      "version": "1.3.8",
+      "name": "v1.3.8",
+      "status": "completed",
+      "posture": "shipped",
+      "releasedAt": "2026-06-30T19:38:34Z",
+      "lastUpdated": "2026-07-03T00:00:00Z"
+    },
+    {
+      "id": "v1-3-9",
+      "version": "1.3.9",
+      "name": "v1.3.9",
+      "status": "completed",
+      "posture": "shipped",
+      "releasedAt": "2026-07-02T20:41:11Z",
+      "lastUpdated": "2026-07-03T00:00:00Z"
+    },
+    {
+      "id": "v1-3-10",
+      "version": "1.3.10",
+      "name": "v1.3.10",
+      "status": "completed",
+      "posture": "shipped",
+      "releasedAt": "2026-07-03T13:46:05Z",
+      "lastUpdated": "2026-07-03T13:46:05Z"
+    },
+    {
+      "id": "v1-3-11",
+      "version": "1.3.11",
+      "name": "v1.3.11",
+      "status": "completed",
+      "posture": "shipped",
+      "releasedAt": "2026-07-03T15:01:45Z",
+      "lastUpdated": "2026-07-03T15:01:45Z"
+    },
+    {
+      "id": "v1-4-0",
+      "version": "1.4.0",
+      "name": "v1.4.0",
+      "status": "implementing",
+      "posture": "on-track",
+      "targetDate": "2026-08-01",
+      "lastUpdated": "2026-07-04T00:00:00Z",
+      "summary": "Agent self-service parity + operator-behest self-config, plus 5 workstreams (Identity/RBAC, local-runtime, mechanic autonomy, model selection, knowledge-graph/memory). 24 scope items BUILT+TESTED on the c/v1.3.10 line (unreleased). /abort gate RUN: NO-GO->GO after 4 blockers found+fixed (fund-config write; OAuth race; config lost-update); all gates incl. -race green on HEAD 84697e73. Awaiting behavioral soak + cut.",
+      "counts": {
+        "features": 17,
+        "bugFixes": 6,
+        "workstreams": 6,
+        "blockers": 0,
+        "complete": 21,
+        "inProgress": 3,
+        "planned": 0,
+        "stretch": 0
+      }
     }
   ]
 }

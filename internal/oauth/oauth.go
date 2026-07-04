@@ -15,7 +15,16 @@ import (
 	"time"
 
 	"github.com/rs/zerolog/log"
+
+	"roboticus/internal/netguard"
 )
+
+// tokenHTTPClient guards the token exchange/refresh POSTs against SSRF. tokenURL comes
+// from authorization-server metadata (RFC 8414) that an MCP server influences via
+// discovery, so it must not be able to point these calls at a private/reserved/metadata
+// address. The guarded client validates the dial IP and every redirect hop (netguard) —
+// a legitimate OAuth token endpoint is always a public host.
+var tokenHTTPClient = netguard.GuardedHTTPClient(20 * time.Second)
 
 // OAuthPKCEConfig holds the parameters for an OAuth 2.0 PKCE flow.
 type OAuthPKCEConfig struct {
@@ -24,6 +33,11 @@ type OAuthPKCEConfig struct {
 	ClientID     string // OAuth client ID (public, no secret)
 	RedirectPort int    // Local port for redirect callback (default 18788)
 	Scopes       []string
+	// OnAuthURL, when set, receives the authorization URL the user must visit. A CLI
+	// caller leaves it nil and the URL is printed to stdout; a non-CLI caller (the
+	// dashboard "Connect" button) sets it to surface the URL to the browser while the
+	// flow continues to wait on the localhost callback in the background.
+	OnAuthURL func(string)
 }
 
 // OAuthToken holds the result of a successful OAuth flow.
@@ -153,8 +167,14 @@ func RunOAuthPKCEFlow(ctx context.Context, cfg OAuthPKCEConfig) (*OAuthToken, er
 	}()
 	defer func() { _ = server.Shutdown(context.Background()) }()
 
-	// Return the authorization URL — caller must open it in a browser.
-	fmt.Printf("\nOpen this URL in your browser to authorize:\n\n  %s\n\nWaiting for callback...\n", authorizationURL)
+	// Surface the authorization URL — the caller must open it in a browser. A non-CLI
+	// caller supplies OnAuthURL to receive it (and returns to its own UI); the CLI path
+	// prints it to stdout. Either way the flow keeps waiting on the localhost callback.
+	if cfg.OnAuthURL != nil {
+		cfg.OnAuthURL(authorizationURL)
+	} else {
+		fmt.Printf("\nOpen this URL in your browser to authorize:\n\n  %s\n\nWaiting for callback...\n", authorizationURL)
+	}
 
 	// Wait for callback or timeout.
 	select {
@@ -185,7 +205,7 @@ func exchangeCodeForToken(ctx context.Context, tokenURL, clientID, code, redirec
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := tokenHTTPClient.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("token exchange: %w", err)
 	}
@@ -220,7 +240,7 @@ func RefreshOAuthToken(ctx context.Context, tokenURL, clientID, refreshToken str
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := tokenHTTPClient.Do(req)
 	if err != nil {
 		return nil, err
 	}

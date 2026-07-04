@@ -1,0 +1,110 @@
+package db
+
+// retentionBucket records HOW a timestamped, potentially-growing table earns its place in
+// state.db. The operator's retention principle (2026-06-29): nothing is kept forever; usefulness
+// is the criterion, and the MECHANISM of proving usefulness varies by data type. The enumeration
+// test (TestRetentionRegistry_EveryTimestampedTableClassified) fails on any created_at-bearing
+// table missing from retentionClassification, so a new growth-prone table cannot silently bloat
+// the hot DB the way working/episodic memory and pipeline_traces did before pruning.
+type retentionBucket int
+
+const (
+	// retentionAgeBounded: telemetry/diagnostics/operational records useful only within an RCA or
+	// operational window; pruned by age (some via existing rules in hygiene_recurring.go, others
+	// pending a rule). The default for append-only event/trace/log rows.
+	retentionAgeBounded retentionBucket = iota
+	// retentionUsageDriven: memory that earns its place by recall/reinforcement, not a clock;
+	// retained by the decay->stale->prune lifecycle. (Recall-reinforcement wiring is roadmapped;
+	// today the basis is value/age + decontamination — this bucket records the INTENDED basis.)
+	retentionUsageDriven
+	// retentionUserDecided: the user sets the lifetime (a sensible default, overridable shorter OR
+	// longer); the framework educates on the consequence of an override, never forbids. Audit,
+	// security, financial, and authority/consent trails live here — a compliance call the operator
+	// delegated to the user, not a framework keep-forever.
+	retentionUserDecided
+	// retentionStaticExempt: not append-only growth — bounded by domain cardinality (one row per
+	// identity/role/device/skill/config) or a derived cache whose lifecycle follows its source, so
+	// independent age-retention does not apply.
+	retentionStaticExempt
+)
+
+// retentionClass pairs a bucket with a specific reason. The reason documents the keep/prune
+// intent (Rule 16): why this table earns its place the way it does, so a classification is a
+// recorded decision, not a silent omission.
+type retentionClass struct {
+	bucket retentionBucket
+	reason string
+}
+
+// retentionClassification classifies every table that carries a created_at timestamp. The
+// enumeration test enforces completeness; this map is the single declarative source of the
+// keep/prune intent. Detection is by created_at column, NOT by naming — session_messages, a
+// worst-offender for bloat, does not match a *_events/_log naming heuristic.
+var retentionClassification = map[string]retentionClass{
+	// --- age-bounded telemetry / diagnostics / traces (RCA window) ---
+	"turn_diagnostic_events":     {retentionAgeBounded, "per-turn RCA diagnostics; pruned past the RCA-floor window (repairAgedTurnDiagnostics)"},
+	"turn_diagnostics":           {retentionAgeBounded, "per-turn diagnostic rows; RCA-window telemetry, prune by age"},
+	"model_selection_events":     {retentionAgeBounded, "per-turn model-selection trace; pruned past the RCA-floor window (repairAgedModelSelectionEvents)"},
+	"pipeline_traces":            {retentionAgeBounded, "per-turn pipeline trace (~46MB at the bloat outage); pruned on session cascade + age"},
+	"react_traces":               {retentionAgeBounded, "per-turn ReAct reasoning trace; RCA telemetry, prune by age"},
+	"tool_calls":                 {retentionAgeBounded, "per-turn tool-invocation log; RCA telemetry, prune by age"},
+	"consolidation_log":          {retentionAgeBounded, "memory-consolidation run log; operational telemetry, prune by age"},
+	"hygiene_log":                {retentionAgeBounded, "DB-hygiene run log; operational telemetry, prune by age"},
+	"heartbeat_task_results":     {retentionAgeBounded, "heartbeat task outcomes; loss-tolerant telemetry, prune by age"},
+	"metric_snapshots":           {retentionAgeBounded, "periodic metric snapshots; time-series telemetry, prune by age"},
+	"session_model_performance":  {retentionAgeBounded, "per-session model performance samples; telemetry, prune by age"},
+	"shadow_routing_predictions": {retentionAgeBounded, "shadow model-routing predictions; ML evaluation telemetry, prune by age"},
+	"agency_evaluations":         {retentionAgeBounded, "agency self-evaluation records; telemetry, prune by age"},
+	"agent_delegation_outcomes":  {retentionAgeBounded, "delegation outcome records; per-delegation telemetry, prune by age"},
+	"task_events":                {retentionAgeBounded, "task lifecycle event log; per-event telemetry, prune by age"},
+	"task_steps":                 {retentionAgeBounded, "task step records; child of tasks, prune with the parent task window"},
+	"os_personality_history":     {retentionAgeBounded, "personality-change history log; append-only audit-of-self, prune older entries by age"},
+	"turn_feedback":              {retentionAgeBounded, "per-turn user feedback signal; prune by age once aggregated"},
+	"revenue_feedback":           {retentionAgeBounded, "agency revenue-seeking feedback telemetry, prune by age"},
+	"session_digests":            {retentionAgeBounded, "rolling session summary digests; prune stale digests by age"},
+	"context_snapshots":          {retentionAgeBounded, "transient context snapshots; prune by age"},
+	"context_checkpoints":        {retentionAgeBounded, "transient context checkpoints; prune by age"},
+	"tasks":                      {retentionAgeBounded, "stale pending orchestration tasks pruned past staleDeadTaskRetentionDays (repairStaleDeadTasks)"},
+	"agent_tasks":                {retentionAgeBounded, "completed/abandoned agent tasks; prune terminal rows by age"},
+	"service_requests":           {retentionAgeBounded, "resolved service-request records; prune terminal rows by age"},
+	"revenue_opportunities":      {retentionAgeBounded, "agency opportunity records; prune stale/closed opportunities by age"},
+	"discovered_agents":          {retentionAgeBounded, "network-discovery records; prune stale discoveries by age (re-discoverable)"},
+	"sessions":                   {retentionAgeBounded, "conversation sessions; expired sessions pruned past a window (cascade parent of messages/turns)"},
+	"session_messages":           {retentionAgeBounded, "conversation messages (the worst bloat offender); prune by age, preserving recall-index consistency"},
+	"turns":                      {retentionAgeBounded, "conversation turns; prune with expired sessions by age"},
+	"exercise_results":           {retentionAgeBounded, "model-exercise/benchmark rows; prune raw rows generously, confirming scorecard aggregates persist first"},
+
+	// --- usage-driven memory (decay->stale->prune; earns its place by recall/reinforcement) ---
+	"episodic_memory":     {retentionUsageDriven, "earns its place by recall/reinforcement; demoted decay->stale then pruned (repairAgedStaleMemory)"},
+	"semantic_memory":     {retentionUsageDriven, "earns its place by recall/reinforcement; demoted decay->stale then pruned (repairAgedStaleMemory)"},
+	"procedural_memory":   {retentionUsageDriven, "procedural how-to memory; earns its place by reuse, decay the unused"},
+	"relationship_memory": {retentionUsageDriven, "relationship memory; earns its place by recall, decay the unused"},
+	"knowledge_facts":     {retentionUsageDriven, "learned facts; earn their place by recall (false-capability facts decontaminated separately)"},
+	"hippocampus":         {retentionUsageDriven, "memory-formation structure; retained by the memory lifecycle, not a clock"},
+	"memory_index":        {retentionUsageDriven, "recall index over memory; lifecycle follows the memory it indexes"},
+	"learned_skills":      {retentionUsageDriven, "skills earn their place by reinforcement (learning.go reinforce success/failure), not age"},
+
+	// --- user-decided audit / security / financial / authority (lifetime configurable; educate) ---
+	"rbac_audit_events": {retentionUserDecided, "RBAC authority audit trail; lifetime is the user's call (compliance), educate on shortening below a forensics floor"},
+	"abuse_events":      {retentionUserDecided, "abuse/security forensics; user-set lifetime, educate on the consequence"},
+	"transactions":      {retentionUserDecided, "financial transaction records; user/compliance-set lifetime, educate on shortening below an accounting floor"},
+	"x402_payments":     {retentionUserDecided, "x402 payment records; financial, user-set lifetime with education"},
+	"inference_costs":   {retentionUserDecided, "per-inference spend records; financial accounting, user-set lifetime (default prunes, extendable for books)"},
+	"policy_decisions":  {retentionUserDecided, "authority/policy decision records; accountability trail, user-set lifetime"},
+	"consent_requests":  {retentionUserDecided, "consent records; authority/consent trail, user-set lifetime"},
+	"approval_requests": {retentionUserDecided, "approval records; authority trail, user-set lifetime"},
+	"agency_decisions":  {retentionUserDecided, "autonomous-action decisions (Rule 14 accountability); user-set lifetime with education"},
+
+	// --- static / domain-bounded / derived (no independent age-retention) ---
+	"working_memory":         {retentionStaticExempt, "agency executive state; lifecycle owned by session-orphan + agency-churn repair, not age or recall"},
+	"embeddings":             {retentionStaticExempt, "derived embedding vectors; pruned with their source row, no independent age policy"},
+	"tool_embeddings":        {retentionStaticExempt, "derived tool embeddings; bounded by tool count, refreshed on tool change"},
+	"skills":                 {retentionStaticExempt, "skill catalog; bounded by the defined skill set"},
+	"model_policies":         {retentionStaticExempt, "model routing policies; configuration, bounded"},
+	"rbac_users":             {retentionStaticExempt, "RBAC users; bounded by user cardinality"},
+	"rbac_role_assignments":  {retentionStaticExempt, "RBAC role assignments; bounded by users x roles"},
+	"rbac_identity_bindings": {retentionStaticExempt, "RBAC identity bindings; bounded by identities"},
+	"rbac_admitted_chats":    {retentionStaticExempt, "in-chat /admit admissions; one row per admitted chat, bounded by chat cardinality, lifecycle owned by admit/revoke-chat not age"},
+	"sub_agents":             {retentionStaticExempt, "sub-agent registry; bounded by the configured sub-agent set"},
+	"delivery_queue":         {retentionStaticExempt, "outbound delivery queue; drains operationally, bounded by pending volume"},
+}

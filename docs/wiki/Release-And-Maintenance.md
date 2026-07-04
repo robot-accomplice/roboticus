@@ -46,6 +46,16 @@ another process still holds the file.
 If the rerun still cannot remove the sidecar, follow the elevated PowerShell
 fallback printed by the CLI.
 
+**Windows: stop Roboticus before upgrading for a full re-provision.** Windows cannot
+replace a file that is currently open, so `roboticus upgrade all` cannot swap the bundled
+embedder runtime (e.g. `libomp140.x86_64.dll`) while the daemon and its embedder sidecar
+are running. As of v1.3.11 this no longer aborts the upgrade — the binary and content
+packs still update and embeddings fall back to the built-in n-gram path — but to
+re-provision the embedder itself, run `roboticus daemon stop` first, then
+`roboticus upgrade all`. (Note: until the sidecar Job-Object hardening lands, a forceful
+stop can leave the embedder `llama-server` running; if the DLL is still reported locked
+after a stop, end that process or reboot before re-running the upgrade.)
+
 ## Release Evidence
 
 Before a release is considered ready:

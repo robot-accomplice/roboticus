@@ -73,15 +73,19 @@ func responseSkeleton(content string, placeholderOnly bool) string {
 	return skeleton
 }
 
-func (l *Loop) detectSameRouteNoProgress(route string, resp *llm.Response, placeholderOnly bool, toolResultsSeen int) bool {
+func (l *Loop) detectSameRouteNoProgress(ctx context.Context, route string, resp *llm.Response, placeholderOnly bool, toolResultsSeen int) bool {
 	threshold := l.config.MaxSameRouteNoProgress
 	if threshold <= 0 {
 		return false
 	}
 	if resp == nil || len(resp.ToolCalls) > 0 {
 		l.mu.Lock()
+		priorStreak := l.lastNoProgress.streak
 		l.lastNoProgress = recentInferenceOutcome{}
 		l.mu.Unlock()
+		// A building no-progress streak broke because this turn called a tool: real
+		// progress. Record the escape so a soak can measure the recovery rate.
+		l.recordSameRouteStreakRecovered(ctx, route, priorStreak, "tool_call")
 		return false
 	}
 	current := recentInferenceOutcome{
@@ -92,14 +96,50 @@ func (l *Loop) detectSameRouteNoProgress(route string, resp *llm.Response, place
 		streak:          1,
 	}
 	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.lastNoProgress.route == current.route &&
+	matched := l.lastNoProgress.route == current.route &&
 		l.lastNoProgress.skeleton == current.skeleton &&
-		l.lastNoProgress.toolResultsSeen == current.toolResultsSeen {
+		l.lastNoProgress.toolResultsSeen == current.toolResultsSeen
+	priorStreak := l.lastNoProgress.streak
+	if matched {
 		current.streak = l.lastNoProgress.streak + 1
 	}
 	l.lastNoProgress = current
+	l.mu.Unlock()
+	if !matched {
+		// The streak reset: this turn produced a DIFFERENT response skeleton instead of
+		// repeating, so the detector treats it as progress. Record so a soak measures how
+		// often the pre-termination same-route sample actually escapes (recovery rate),
+		// which decides whether MaxSameRouteNoProgress should drop to 1 on a slow local route.
+		l.recordSameRouteStreakRecovered(ctx, route, priorStreak, "different_skeleton")
+	}
 	return current.streak >= threshold
+}
+
+// recordSameRouteStreakRecovered emits the Rule-14 streak-recovery counter: when a
+// same-route no-progress streak that was BUILDING (priorStreak >= 1) breaks instead of
+// terminating, it records the escape and the streak length it reached. Paired with the
+// loop_terminated same_route_no_progress event (the non-recovery), a soak can compute the
+// recovery rate at the pre-termination point (priorStreak == threshold-1) and decide on
+// DATA whether the extra same-route sample earns its wall-clock on a slow local route,
+// rather than dropping the threshold to 1 on the plausibility that a weak model never
+// escapes. No-op when no streak was building or no observer is attached (unit tests).
+func (l *Loop) recordSameRouteStreakRecovered(ctx context.Context, route string, priorStreak int, breakReason string) {
+	if priorStreak < 1 {
+		return
+	}
+	obs := llm.InferenceObserverFromContext(ctx)
+	if obs == nil {
+		return
+	}
+	obs.RecordEvent("same_route_streak_recovered", "info",
+		"same-route no-progress streak broke before termination",
+		"A same-route no-progress streak was building, but the next sample changed shape or called a tool, so the streak reset instead of terminating. Recorded to measure the recovery rate that decides whether the pre-termination same-route retry earns its cost on a slow local route.",
+		map[string]any{
+			"route":        route,
+			"prior_streak": priorStreak,
+			"break_reason": breakReason,
+			"threshold":    max(1, l.config.MaxSameRouteNoProgress),
+		})
 }
 
 func (l *Loop) shouldTerminateReadOnlyExploration(session *Session, toolName string) bool {

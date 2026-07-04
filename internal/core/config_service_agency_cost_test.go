@@ -1,0 +1,31 @@
+package core
+
+import (
+	"strings"
+	"testing"
+)
+
+// Operator directive: agency defaults to local with NO fail-to-cloud; enabling cloud
+// agency spend is a change the user must CONFIRM, and the confirmation must carry a
+// warning about what cloud agency could COST (educate-not-forbid). This pins that the
+// 0 -> N cloud-limit change produces a gating, COST-focused warning (not just generic
+// authority text) so the config-set confirm path blocks it with that warning.
+func TestAuthorityWarnings_EnablingCloudSpendIsCostEducational(t *testing.T) {
+	before := DefaultConfig().Agency // CloudTokenDailyLimit == 0 by default (local, no cloud)
+	if before.CloudTokenDailyLimit != 0 {
+		t.Fatalf("default agency must start local-only (cloud_token_daily_limit==0), got %d", before.CloudTokenDailyLimit)
+	}
+	after := before
+	after.CloudTokenDailyLimit = 50000
+
+	warnings := authorityWarningsFromConfigChange(before, after)
+	if len(warnings) == 0 {
+		t.Fatal("enabling cloud spend must produce a gating authority warning so the confirm path blocks it")
+	}
+	joined := strings.ToLower(strings.Join(warnings, " | "))
+	for _, want := range []string{"cloud spend", "real money", "autonomous"} {
+		if !strings.Contains(joined, want) {
+			t.Errorf("enabling cloud agency must warn about COST (missing %q); warnings=%v", want, warnings)
+		}
+	}
+}

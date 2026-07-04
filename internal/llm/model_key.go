@@ -2,6 +2,81 @@ package llm
 
 import "strings"
 
+// StripDefaultModelTag removes a trailing ":latest" tag. Ollama and many
+// providers treat tagless names as :latest; persisted exercise evidence often
+// includes the tag while routing config omits it.
+func StripDefaultModelTag(model string) string {
+	model = strings.TrimSpace(model)
+	if model == "" {
+		return ""
+	}
+	if i := strings.LastIndex(model, ":"); i > 0 {
+		if strings.EqualFold(model[i+1:], "latest") {
+			return model[:i]
+		}
+	}
+	return model
+}
+
+// ComparisonModelKey returns a deterministic merge key for model comparison
+// tables. It normalizes default tags and provider-qualified aliases so
+// scorecard rows like "ollama/phi4-mini:latest" collapse with routing config
+// entries like "ollama/phi4-mini".
+func ComparisonModelKey(spec string) string {
+	spec = strings.ToLower(strings.TrimSpace(StripDefaultModelTag(spec)))
+	if spec == "" {
+		return ""
+	}
+	provider, model := splitModelSpec(spec)
+	if model != "" && provider != "" {
+		return provider + "/" + model
+	}
+	return spec
+}
+
+// ModelSpecsMatch reports whether two model specs refer to the same exercised or
+// routed model across alias forms (provider prefix, bare name, :latest tag).
+func ModelSpecsMatch(a, b string) bool {
+	a = strings.TrimSpace(a)
+	b = strings.TrimSpace(b)
+	if a == "" || b == "" {
+		return false
+	}
+	if strings.EqualFold(a, b) {
+		return true
+	}
+	setA := modelIdentityKeySet(a)
+	for key := range modelIdentityKeySet(b) {
+		if _, ok := setA[key]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+func modelIdentityKeySet(spec string) map[string]struct{} {
+	spec = strings.ToLower(strings.TrimSpace(StripDefaultModelTag(spec)))
+	set := make(map[string]struct{})
+	if spec == "" {
+		return set
+	}
+	provider, model := splitModelSpec(spec)
+	var keys []string
+	if model != "" {
+		keys = modelIdentityKeys(provider, model)
+	} else {
+		keys = modelIdentityKeys("", spec)
+	}
+	for _, key := range keys {
+		key = strings.ToLower(strings.TrimSpace(StripDefaultModelTag(key)))
+		if key != "" {
+			set[key] = struct{}{}
+		}
+	}
+	set[spec] = struct{}{}
+	return set
+}
+
 // canonicalModelKey normalizes provider-qualified model specs to the bare model
 // identifier used by RouteTarget.Model. This keeps routing telemetry,
 // historical performance, and live selections on the same key space.

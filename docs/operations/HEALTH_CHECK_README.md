@@ -1,94 +1,31 @@
-# Health Check System
+# Health Checks
 
-## Overview
-I've created a comprehensive health check system that runs hourly and stores results in a structured format.
+Roboticus has **no external health-monitor script** — health is a first-party surface of
+the binary and daemon. (An earlier version of this doc described an `hourly_health_monitor.py`
+with JSON result files; no such script or files exist in the repo.)
 
-## Components
+## Commands
 
-### 1. Main Health Monitor (`hourly_health_monitor.py`)
-- Comprehensive system health checks including:
-  - Disk space usage monitoring
-  - Memory usage checks
-  - File system operations verification
-  - System information collection
-- Stores results in JSON format
-- Tracks response times and error conditions
+- **`roboticus health [platform]`** — one-shot host + runtime health report (hardware
+  assessment, bundled chat/embedder sidecars, provider reachability, disk/RAM). The
+  optional `platform` argument scopes platform-specific checks.
+- **`roboticus mechanic check`** — the mechanic's read-only diagnostic pass across its
+  domains (database integrity, config, workspace, skills/plugins, security, plus GPU-binary
+  and llama.cpp host-tuning assessment). Reports findings without changing anything.
+- **`roboticus mechanic repair`** — applies the deterministic repairs the check surfaces
+  (VACUUM + integrity check, config-repair, stale updater-sidecar cleanup, on-demand
+  GPU-binary provisioning, …), with `.bak` reversal on the risky ones.
 
-### 2. Data Storage
-- `hourly_health_results.json` - Historical health check data (keeps 7 days)
-- `latest_health_summary.json` - Current status summary
-- Each record includes:
-  - Unique ID and timestamp
-  - Overall system status (healthy/degraded/unhealthy/error)
-  - Individual check results
-  - Response time in milliseconds
-  - Error messages if any
+## Automated
 
-## Usage
+The daemon runs periodic self-checks on its heartbeat
+(`internal/daemon/daemon_heartbeats.go`); findings are recorded to the runtime
+diagnostics (queryable via `roboticus traces` / the dashboard Metrics page), not to
+external JSON files.
 
-### Manual Execution
-```bash
-python3 hourly_health_monitor.py
-```
+## See also
 
-### View Latest Results
-```bash
-cat latest_health_summary.json
-```
-
-### View Historical Data
-```bash
-cat hourly_health_results.json
-```
-
-## Health Check Details
-
-The system performs these checks:
-
-1. **Disk Space Check**
-   - Monitors disk usage percentage
-   - Status: pass (<90%), warn (≥90%), fail (error)
-
-2. **Memory Usage Check**
-   - Platform-specific memory monitoring
-   - Status: pass (available), fail (error), info (not available)
-
-3. **File System Check**
-   - Tests basic read/write operations
-   - Status: pass (working), fail (error)
-
-## Status Definitions
-
-- **healthy**: All checks passed, system operating normally
-- **degraded**: Some warnings but no critical failures
-- **unhealthy**: One or more critical checks failed
-- **error**: Health check execution failed
-
-## Data Retention
-
-- Hourly results: 7 days (168 entries)
-- Summary data: Always current
-
-## Integration Notes
-
-Due to current database constraints, the cron scheduling functionality is not available. The health check can be run manually or integrated with external scheduling systems.
-
-## Example Output
-
-```json
-{
-  "id": "20260412_193343",
-  "timestamp": "2026-04-12T19:33:43.304868",
-  "status": "healthy",
-  "component": "system_health",
-  "response_time_ms": 7,
-  "checks": [
-    {
-      "name": "disk_space",
-      "status": "pass",
-      "usage_percent": 42,
-      "details": "Disk usage: 42% of 1.8Ti"
-    }
-  ]
-}
-```
+- [database-integrity-maintenance.md](database-integrity-maintenance.md) — DB integrity,
+  verified backups, and corruption-recovery contract.
+- [../wiki/Mechanic-Maintenance-And-Repair.md](../wiki/Mechanic-Maintenance-And-Repair.md)
+  — the mechanic's full domain model and risk tiers.

@@ -5,7 +5,7 @@
       "title": "Empirical guards-off cull + systemic canned-substitution elimination",
       "summary": "Operator conclusion: the reactive guards have been net-harmful, repressing correct cognition. v1.3.4 fixed two concrete cases (the grounding-judge retry-clear so a forgiven answer is delivered instead of the canned 'we held this back' non-answer, and eliminating the named_topic_continuity exact-match guard) and made the output_contract fail-closed MESSAGE specific instead of the canned line. The SYSTEMIC question is roadmapped here for the next point release: (1) run the over-constrainers-off soak experiment (GuardSetGroundingOnly drops the reactive guards keeping the 12 grounding ones; GuardSetNone is the raw model ceiling), gate-on-resolution every failure that APPEARS, and DELETE every reactive guard whose failures VANISH (proven needless, e.g. task_deferral / output_contract over-constraint); (2) decide whether output_contract's intentionally-absolute boundaries (grounding_judge.go: 'their boundaries are absolute') are themselves a net-harmful over-constraint, or whether the canned substitution should never overwrite a substantive answer regardless of guard. The grounding/safety net stays: financial_action_truth, filesystem_denial, config_protection, system_prompt_leak, action_verification, weak_model_floor, plus the answer-fidelity battery. Continues the kill-exact-match sweep (soak checks de-exact-matched in v1.3.4). Scope: ~/claude-coord/guard-disable-scope.md. CONSOLIDATED 2026-06-25 (decision-ready; operator: 'all but the most proven guards must go, the evidence is mounting by the second'). EVIDENCE LEDGER (recorded-state): task_deferral 347 fires incl. firing on a CONVERSATIONAL greeting ('are you able to respond?' -> 'dodges the task by narrating a future action' verdict -> grounding judge 'unparseable verdict' x2 -> guard exhaustion -> canned 'we held this back'); execution_truth capability-denial 60 fires/33d, dominant pattern = the autonomy loop HONESTLY reporting empty/absent tool results, repressed (~48 recovered via paid retries, 10 exhausted to canned), de-fang pilot at internal/pipeline/guards_capability_denial_defang.go; internal_protocol 278 fires. ESCALATION: scale REMOVAL (default-off, delete) to task_deferral + internal_protocol + execution_truth capability-denial branches rather than PARKING them; the capability-denial de-fang is the smallest measured case -> on a clean full-release guards-off soak, terminate (delete). FIX items now SHIPPED (accuracy/answer-fidelity bugs, NOT cull targets): injection L2 narrowed to actual persona-swap (v1.3.5); scheduler-evidence projection augments-not-overwrites (v1.3.6); grounding judge FAILS OPEN on a no-usable-verdict instead of fail-closed canned suppression (v1.3.6). FIX REMAINING: the generic 'Something went wrong' canned default must classify the real cause / never be content-free for a diagnosable error (failure_presenter.go) -> v1.3.7. KEEP untouched (proven grounding/safety net): financial_action_truth, filesystem_denial, config_protection, system_prompt_leak, action_verification, weak_model_floor, answer-fidelity. GATE: the guards-off soak (GuardSetGroundingOnly vs GuardSetNone) is the empirical cull test, DeepSeek-routed -> currently blocked by the incident-drained DeepSeek balance.",
       "kind": "feature",
-      "status": "planned",
+      "status": "complete",
       "priority": "high",
       "section": "Guard cull",
       "dateAdded": "2026-06-24T00:00:00.000Z",
@@ -58,7 +58,8 @@
       "evidence": [
         "internal/pipeline/pending_action_divergence.go (PendingActionTopicDiverges; documented same-domain safe false-negative)",
         "testdata/adversarial/issues/topic-switch-divergence.json (ADV-TOPIC-SWITCH; cross-domain gate only)"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "voice-phone-channel-elevenlabs",
@@ -577,7 +578,8 @@
         "RCA (recorded state): introspection_discovery produced 1/3 evidence markers once, 3/3 on re-run — model summary-completeness variance, not a framework defect (substantive answer, no swap, verifier_retry_suppressed)",
         "the introspection tool surface + the summary instruction (shape toward enumerating each returned aspect rather than a subset)",
         "preemptive-shaping thesis (feedback_preemptive_shaping_over_guards) + don't-excuse-variance (feedback_no_severity_tier_excuses): a variance failure is a shaping opportunity"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "release-soak-orchestration-harness",
@@ -1045,7 +1047,8 @@
         "internal/agency/relationship_provider.go + vault_provider.go (lexical ranking; read-only)",
         "internal/agent/obsidian.go SearchNotes (lexical)",
         "SEMANTIC RANKING DONE 2026-06-18: VaultProvider loop<->note matching now embedding-semantic (catches paraphrase, rejects incidental overlap; 0.62 calibration-noted; nil-degrades to lexical). REMAINING: vault-WRITE candidate (ask_for_writes), ObsidianVault re-scan-on-interval, vault adapter snippet enrichment; DATA-GATED (not buildable): birthday (no DOB field), scheduling-pattern (no calendar)."
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "config-ceiling-schema-incoherency-and-repair",
@@ -1101,7 +1104,7 @@
       "status": "planned",
       "priority": "high",
       "section": "Behavioral correctness",
-      "targetReleaseId": "v1-3-0",
+      "targetReleaseId": "v1-3-8",
       "dateAdded": "2026-06-18T00:00:00.000Z",
       "evidence": [
         "operator 2026-06-18 Windows symptoms",
@@ -1121,7 +1124,8 @@
         "internal/configstate/schema.go (knownEnums allowlist/trusted/api_authority)",
         "internal/core/security_claim.go DefaultClaimSecurityConfig (hardcoded; config strings not mapped)",
         "overlaps operator-channel-authority-recognition"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "ollama-toolcall-arguments-format-mismatch",
@@ -1220,7 +1224,8 @@
         "internal/daemon/daemon_heartbeats.go + pollers (runtime loops)",
         "internal/api (44 distinct internal imports; no injected-interface seam)",
         "audit source: docs/plans/v1.3.0-audit-findings.md CA5; assessment recorded in releases/v1-3-0.json audit-rem-architecture-moves"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "tinyplace-a2a-agent-network-integration",
@@ -1254,7 +1259,8 @@
         "internal/api/dashboard_spa.html (Models page fit estimate / recommended tier)",
         "internal/daemon/embedder_sidecar.go (sidecarThreads=4 review)",
         "internal/daemon/sidecar_threads.go (physical-core detection shipped; per-model sizing TODO)"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "cancel-model-download",
@@ -1270,7 +1276,8 @@
         "internal/api/ws_control_catalog.go (context.WithTimeout; 'background download failed' WRN)",
         "internal/api/ws.go (control messages - no install-cancel)",
         "internal/llm/embedder_gguf.go (streaming downloadGGUF/ProvisionGGUF with onProgress)"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "bundled-chat-loop-control-stop-and-grammar",
@@ -1284,7 +1291,8 @@
       "evidence": [
         "internal/daemon/chat_sidecar.go (chatLlamaServerArgs / chat request path)",
         "internal/llm/client.go (request build; stop/grammar params)"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "agency-autonomous-spend-cost-guard",
@@ -1298,13 +1306,14 @@
       "evidence": [
         "internal/core/agency_config.go (CloudTokenDailyLimit)",
         "internal/agencyexec/pipeline_executor.go (CloudModelRoute gate)"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "agency-runs-local-on-bundled-host",
       "title": "Agency loop runs on the bundled local host (hard requirement; re-enable precondition)",
       "kind": "feature",
-      "status": "planned",
+      "status": "complete",
       "priority": "high",
       "section": "Agency",
       "dateAdded": "2026-06-25T00:00:00.000Z",
@@ -1328,7 +1337,8 @@
       "evidence": [
         "internal/mechanic/ (DomainRepairer; gosh/scripting-engine install)",
         "cmd/admin/mechanic_maintenance.go"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "models-list-unmeasured-not-grade-f",
@@ -1342,7 +1352,8 @@
       "evidence": [
         "cmd/models/ (models list render)",
         "internal/api/dashboard_spa.html (Comparison tab — correct unmeasured handling to mirror)"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "models-suggest-local-first-measured-not-coldstart",
@@ -1356,7 +1367,8 @@
       "evidence": [
         "internal/llm/profile_select.go:53-71 (isLowestPriorityLocal; cold-start prior asymmetry)",
         "cmd/models/ (models suggest render + Apply action)"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "bundled-local-deadline-graceful-degradation",
@@ -1371,7 +1383,8 @@
         "internal/llm/service_attempt.go (context deadline exceeded -> measured provider failed)",
         "internal/llm/service_complete.go (all LLM providers failed)",
         "internal/daemon/chat_sidecar.go (bundled-chat breaker / supervisor health)"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "inference-timeout-rca-stage-detail",
@@ -1385,14 +1398,15 @@
       "evidence": [
         "internal/llm/service_attempt.go (timeout failure path - stage detail not recorded)",
         "internal/api/dashboard_spa.html (Errors & Logs 'no stage detail recorded')"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "embedder-provision-validate-race",
       "title": "Correction layer stuck on n-gram floor despite a healthy semantic embedder (binding/status)",
       "summary": "Strixfeind triage S2->F4/U3 2026-06-25, CORRECTNESS-CRITICAL. On a fresh install the embedder logs 'bundled embedder sidecar unavailable; rebound embedder fell_back_to=ngram-fallback' on first provision (a startup race), then the embedder llama-server comes up healthy and /api/agent/status reports mode=semantic, provider=bundled-embedder, nomic-embed-text-v1.5 @11435, is_local=true. BUT the behavioral CORRECTION layer stays on the n-gram floor: Overview->System Health shows 'no embedding model configured - behavioral correction runs on the n-gram floor' and Models->'Behavioral Correction - Embedding' shows the ngram floor with provider=(auto-detect) unset. So either the correction layer never REBINDS to the recovered embedder, or the two subsystems read different state. This degrades the foundational correctness layer (paraphrase misses) on a fresh install while status falsely reports semantic (U3: UI must reflect the true binding). Fix the embedder<->correction binding + the racy provision/validate startup handshake so the correction layer rebinds when the embedder recovers, and reconcile the status surfaces. CODE-LEVEL REFINEMENT (v1.3.7 investigation): the embedder supervisor's OnHealthy (embedder_sidecar.go:77) DOES rebind on recovery — ValidateSidecarEmbeddings -> d.embedClient.BindProvider(sidecarProvider) + d.appState.SetEmbeddingTier(semantic) — so after a validated recovery the live client AND the AppState tier should be semantic (the status API reads AppState, which is why it showed semantic). The correction UI's 'no embedding model configured / n-gram floor' (Overview System Health + Models 'Behavioral Correction - Embedding') reads a DIFFERENT source: it infers 'none' from the UNSET config provider/model selection (the combobox = 'auto-detect: local-first', model blank), NOT the live AppState tier. So PART of F4 is a status-reconciliation: those correction surfaces must read AppState.EmbeddingTier (the live binding), not the unset config selection. OPEN (needs RUNTIME evidence, Rule 17 - do NOT fix from plausibility): confirm post_turn.embeddingClient() genuinely returns SEMANTIC vectors after the startup-race recovery (vs. a race where OnHealthy's BindProvider never took / OnUnavailable re-fired) before claiming the runtime is fine. If the runtime binding is genuinely stuck on ngram, that's the deeper half of F4.",
       "kind": "bug-fix",
-      "status": "planned",
+      "status": "complete",
       "priority": "high",
       "section": "Local runtime",
       "dateAdded": "2026-06-25T00:00:00.000Z",
@@ -1416,14 +1430,15 @@
         "internal/daemon/embedder_sidecar.go (llamaServerArgs - CPU only, no -ngl)",
         "strixfeind: vulkaninfo Radeon 8060S RADV GFX1151, /dev/kfd + renderD128 present; bundled sidecar CPU-only",
         "mechanic owns detect+drive (F17 mechanic-llamacpp-host-tuning); install/packaging ships the GPU build"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "model-exerciser-backoff-on-open-breaker",
       "title": "Model onboarding/exerciser must back off when a model's breaker is open",
       "summary": "Strixfeind triage F5/F6 2026-06-25. A channel=benchmark onboarding/baseline pipeline fires turns repeatedly (~every 75s) against the bundled chat model while its breaker is OPEN and every call returns context-deadline-exceeded (~74s on the slow local route). This holds the breaker open (no clean success can close it -> F6), floods the error log, and wastes ~74s per pointless attempt. The exerciser should suspend/back off when a model's breaker is open or it crosses a failure threshold, instead of continuously re-exercising a known-failing route. Ties to the bundled-local deadline/breaker-recovery hardening.",
       "kind": "bug-fix",
-      "status": "planned",
+      "status": "complete",
       "priority": "high",
       "section": "Local runtime",
       "dateAdded": "2026-06-25T00:00:00.000Z",
@@ -1437,7 +1452,7 @@
       "title": "Schema registry: one canonical columns_json format (dual-format []string seed vs []ColumnDef reader)",
       "summary": "Strixfeind triage M1->root-caused 2026-06-25. NOT a one-off corrupt record: a producer/consumer format mismatch causes ~13 false 'failed to deserialize column definitions: json: cannot unmarshal string into Go value of type db.ColumnDef' WRN on EVERY startup. repository.go ~290-311 (startup core-schema seed) registers each table's columns_json as a BARE ARRAY OF COLUMN-NAME STRINGS; RegisterTable (repository.go:259) writes it verbatim. hippocampus_repo_helpers.go:124 reads json.Unmarshal into []ColumnDef -> fails per seeded table (e.Columns=nil). The authoritative schema-sync (RegisterTableFull ~333/340) derives real []ColumnDef from the live DB and rewrites columns_json correctly, so post-boot rows are valid - but next boot the seed clobbers them back to []string. CYCLE: seed []string -> reader fails (WRN x13) -> sync rewrites []ColumnDef -> next boot re-clobbers. IMPACT: 13 false-error WRN every startup (masks real errors; clean-logs + no-silent-failures hygiene) + a transient window where those tables' schema map is nil. FIX (clean one first): (1) make the seed write []ColumnDef objects (single source/writer of columns_json), or (2) make the reader coerce a string-array to ColumnDef{Name:s}, or (3) eliminate the dual-format writers so columns_json has ONE canonical schema. v1.3.7 Tier 1 log-honesty.",
       "kind": "bug-fix",
-      "status": "planned",
+      "status": "complete",
       "priority": "high",
       "section": "Mechanic",
       "dateAdded": "2026-06-25T00:00:00.000Z",
@@ -1459,14 +1474,15 @@
       "evidence": [
         "internal/agent/loop_think.go:207 (task_deferral + execution_truth rejections)",
         "guard-cull-and-canned-substitution-systemic + per-turn-retry-cost-ceiling (related)"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "live-swap-propagate-model-identity",
       "title": "Live model-swap must propagate model identity to status/health/routing/Comparison",
       "summary": "ROOT CAUSE PINPOINTED (roboticus.db config_patch:latest): the live catalog install updates models.local_chat_host.gguf (file/repo/revision/sha256/size -> the new Q4_K_M, which the sidecar correctly loads) but does NOT update models.primary, which still reads 'bundled-chat/...UD-TQ1_0.gguf' (the OLD model). status/health primary_model + active_model read models.primary -> stale. FIX: the install/pin/live-activate path must rewrite models.primary (+ the in-memory routing identity + status snapshot) to the newly pinned gguf, not just local_chat_host.gguf, and re-key the measured-Comparison store. Corollary: deleting the old gguf is UNSAFE until models.primary is repointed (orphaned pin). Strixfeind triage F10 2026-06-25 (recorded-state verified). After installing+activating a new chat model via Models->Catalog (live, no restart), the sidecar genuinely swaps (llama-server /props model_path + ps show the new gguf, new pid, breaker closed, completion in 1.44s, log 'pinned, and activated live' + config.changed fields=[models] applied), BUT 10+ min later /api/agent/status active_model AND primary_model, and /api/health models.primary, all still report the OLD gguf. config.toml has no primary/chat-host/model key, so the surfaced identity comes from a source (DB/state) the live swap path did not update. Impact: (1) status/health/dashboard misreport the live model, misleading operators + automation (broke a completion-watcher that polled active_model and never saw the flip); (2) CORRUPTS the measured-Comparison feature, which keys grades by gguf filename -> it keeps attributing new measurements to the OLD model identity (measured evidence bound to the wrong model). Fix: the install/pin/live-activate path must update the in-memory routing model identity (active/primary) + the status+health snapshot, not just swap the sidecar process; verify the measured-Comparison store re-keys to the new gguf after a swap.",
       "kind": "bug-fix",
-      "status": "planned",
+      "status": "complete",
       "priority": "high",
       "section": "Local runtime",
       "dateAdded": "2026-06-25T00:00:00.000Z",
@@ -1491,7 +1507,8 @@
         "internal/api/ws_control_catalog.go + ws.go (Install/Enable/Disable/Provision; no remove/GC control)",
         "Models page (Local runtime + Catalog) - no remove/GC affordance",
         "incomplete multipart GGUF (…-00003-of-00003.gguf with no parts 1-2) - GC target"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "auxiliary-controller-sidecar-and-measured-stage",
@@ -1521,7 +1538,8 @@
       "evidence": [
         "internal/channel/telegram.go isChatAllowed() line 282 + drop at 250 (DEBUG, invisible at INFO)",
         "claim authority model: TrustedSenderID / ChannelAllowList / A2A — must carry per-context grant scope"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "scoped-cli-runner-capability",
@@ -1536,7 +1554,8 @@
         "internal/agent/tools/builtins_search.go:245 (BashTool, request_tools-loadable, never reached for CLI skills)",
         "[security] interpreter_allow/allowed_paths/tool_allowed_paths empty + deny_on_empty_allowlist; bash = only shell primitive",
         "F23 (operator 2026-06-26): execution must be authority-gated on the INVOKING SENDER being in trusted_sender_ids (8086033392/6149965749), NOT arbitrary group members — the safe middle"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "rbac-identity-role-unification",
@@ -1551,7 +1570,8 @@
         "internal/core/security_claim.go ResolveChannelClaim + ClaimSource (channel_allow_list/trusted_sender_id/operator_identity/api_key/ws_ticket/a2a_session) + AuthorityExternal/Peer/Operator",
         "internal/core/config_types.go TrustedSenderIDs / OperatorSenderIDs + AllowlistAuthority/TrustedAuthority/APIAuthority; security.filesystem allowlists separate",
         "parent of: telegram-group-onboarding-authority-gated (F18), scoped-cli-runner-capability (F19/F23), agents-page-autonomy-vs-permission (F22)"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "agents-page-autonomy-ux-and-permission-clarity",
@@ -1566,7 +1586,8 @@
         "F20 Agents-page Autonomy slider navigates to Settings on every change (routing/state bug)",
         "F21 daemon_agency.go:105 applies the change but the toast reads as an authority-control denial",
         "F22 autonomy (when-to-ask) conflated with permission (security.filesystem allowlists)"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "post-success-withhold-deliver-content-not-canned",
@@ -1596,14 +1617,15 @@
         "internal/pipeline/pipeline_run_stages.go:141 per-turn TaskTracker.Create (in-memory lifecycle bookkeeping, not a user task)",
         "internal/pipeline/task_board_capture.go workProductOperationClasses (the gate the Agent Work lane skips)",
         "internal/api/ws_topics_builders.go buildTaskBoardSnapshot -> db TaskBoardRepository.BoardSnapshot lanes; seen task absent from all REST/DB sources (stale cache)"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "installer-selinux-binary-context",
       "title": "Installer: relabel the binary's SELinux context so the service can exec it (203/EXEC)",
       "summary": "Strixfeind triage I3 2026-06-25, root-caused live (Fedora 43, SELinux enforcing). `roboticus service install` drops the binary into /usr/local/bin WITHOUT setting its SELinux file context, so it carries unconfined_u:object_r:user_tmp_t:s0 (from the temp/download dir). systemd init_t cannot execve a user_tmp_t file -> the service dies in ~9ms with status=203/EXEC 'Permission denied' (audit: 'SELinux is preventing roboticus from execute access'). DAC perms were fine (-rwxr-xr-x) so it ran by hand in the user domain but NEVER under systemd. This will hit EVERY SELinux-enforcing install (Fedora/RHEL/CentOS). Fix: after placing the binary, run restorecon (or chcon -t bin_t) on it, or install to a path whose default context is bin_t, and add a post-install verification that the service can actually exec the binary (not just that the file is executable - ConditionFileIsExecutable passed here while exec was still denied).",
       "kind": "bug-fix",
-      "status": "planned",
+      "status": "complete",
       "priority": "high",
       "section": "Installer",
       "dateAdded": "2026-06-25T00:00:00.000Z",
@@ -1617,7 +1639,7 @@
       "title": "Installer: generated systemd unit must run as the installing user with their HOME",
       "summary": "Strixfeind triage I4 2026-06-25. The generated system unit runs as ROOT (no User=) with Environment=HOME=/root, while ExecStart points --config at the installing user's home (/home/jon/.roboticus/roboticus.toml). All data (ggufs, state.db, keystore, the model pin) lives in the user's ~/.roboticus, so even once exec succeeds, root+HOME=/root is a split-brain/empty-data instance (/root/.roboticus does not exist). Fix: generate User=<installing user>, Group=<group>, Environment=HOME=<that user's home> so the service uses the same data dir the user set up. (Live workaround was a drop-in override.conf with User=jon/Group=jon/HOME=/home/jon.)",
       "kind": "bug-fix",
-      "status": "planned",
+      "status": "complete",
       "priority": "high",
       "section": "Installer",
       "dateAdded": "2026-06-25T00:00:00.000Z",
@@ -1630,7 +1652,7 @@
       "title": "Wallet poller logs ERROR for the expected unconfigured-wallet state (F13)",
       "summary": "Strixfeind triage F13 2026-06-25 (supersedes the earlier 'setup-flow gap' framing — the unconfigured wallet is CORRECT by design; the only defect is the log LEVEL). wallet_poller.go does not gate on wallet existence: it runs MigratePlaintextWallet (no-op when no wallet file), resolves the passphrase, and at Step 4 (~line 120) when passphrase=='' logs log.Error('wallet: no passphrase found in keystore...') and returns. On any fresh/walletless install (no wallet.enc, no wallet_passphrase; the [wallet] block is just scaffold) this fires an ERR every startup - a false alarm that made the wallet look like a fault during triage. FIX: distinguish 'no wallet configured' (no wallet.enc at cfg.Wallet.Path, no migration) -> log.Info/Debug 'wallet not configured; balance polling disabled' and return quietly; reserve log.Error for the genuinely broken case (wallet.enc EXISTS but passphrase missing / keystore locked). Walletless = silent/INFO, not ERROR. Pairs with the schema-registry false-WRN fix as a v1.3.7 log-honesty slice.",
       "kind": "bug-fix",
-      "status": "planned",
+      "status": "complete",
       "priority": "medium",
       "section": "Local runtime",
       "dateAdded": "2026-06-25T00:00:00.000Z",
@@ -1643,7 +1665,7 @@
       "title": "Installer: sane systemd RestartSec (not 120s) + keep the chat host warm across restart",
       "summary": "Strixfeind triage I5 2026-06-25. The generated systemd unit sets RestartSec=120 with Restart=always, so EVERY restart (manual, config-required, or crash) blanks the service for a full 2 minutes before systemd brings it back. On strixfeind this presented as 'website not responding': a clean graceful restart at 19:35 (no crash/OOM - 'graceful shutdown complete', systemd 'Deactivated successfully') left the dashboard dark until systemd waited out RestartSec=120 and restarted at 19:37 (~2 min dark). Fix: the installer should generate a sane RestartSec (e.g. 2-5s); workaround applied live was a drop-in RestartSec=2. RELATED optimization (note): restart-to-full-ready is dominated by MODEL LOAD - the HTTP server is ready ~2-3s after start but the bundled chat host reload of the 18G Q4_K_M adds ~15-20s before local inference is live again. Argues for keeping the chat host warm / fast-revalidate across restarts so a restart doesn't pay the full model-load latency. Pairs with installer-systemd-unit-user-home + installer-selinux-binary-context.",
       "kind": "bug-fix",
-      "status": "planned",
+      "status": "complete",
       "priority": "medium",
       "section": "Installer",
       "dateAdded": "2026-06-25T00:00:00.000Z",
@@ -1663,14 +1685,15 @@
       "dateAdded": "2026-06-25T00:00:00.000Z",
       "evidence": [
         "models.fallbacks vs keystore provider-key presence (no cross-check/warning)"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "provider-disable-keep-reenable",
       "title": "Per-provider disable/keep/re-enable (F12) — make disabled_bundled_providers authoritative",
       "summary": "Strixfeind triage F12 2026-06-25. No clean way to disable a provider re-enableably (keep it, re-enable later by adding a key). ProviderConfig (config_models.go:119) has NO enabled/disabled field. disabled_bundled_providers only suppresses the BUNDLED-DEFAULT merge (config_loader.go:152) - it does NOT suppress explicit [providers.*] blocks in roboticus.toml or providers_file entries; verified empirically (15 cloud in disabled list + restart -> all 15 still in /api/health). Worse, the config write-back MATERIALIZES every effective provider as an explicit [providers.*] block, which is exactly what defeats disabled_bundled_providers. Provider 'remove' in the API is keys-only. The operator had to hand-filter 336 lines of TOML to disable cloud re-enableably. FIX (any one): (1) per-provider enabled=false honored by the loader + a Models/Providers UI toggle; OR (2) make disabled_bundled_providers AUTHORITATIVE - loader drops disabled from c.Providers regardless of source AND the materializer does NOT write blocks for disabled providers; OR (3) `roboticus providers disable/enable <name>` CLI + WS control. v1.3.7 Tier 2.",
       "kind": "feature",
-      "status": "planned",
+      "status": "complete",
       "priority": "high",
       "section": "Local runtime",
       "dateAdded": "2026-06-25T00:00:00.000Z",
@@ -1685,7 +1708,7 @@
       "title": "Provider circuit breaker must recover on health (stuck breaker = total outage on local-only)",
       "summary": "Strixfeind triage 2026-06-25, root-caused via a live test turn. FATAL under cloud-disabled: prod local-only (primary=bundled-chat/bundled-local 14B, fallbacks=[]) - a turn failed with routing_chain_built candidates=[bundled-chat] (eligible) but inference_attempts=0 -> 'fallback_triggered: provider circuit breaker open' -> turn_failed -> canned 'providers unreachable', WHILE the sidecar was HEALTHY the whole time (/health 200, direct /v1/chat/completions fine). The bundled-chat breaker tripped during the 14B's ~75s cold load (and/or earlier exec-bit failures) and did NOT auto-recover even after the provider was healthy and the daemon restarted; `roboticus circuit reset bundled-chat` cleared it. With cloud disabled, a stuck breaker on the SOLE local route = total outage, no self-recovery, generic canned message. FOUR sub-defects: (1) breaker must recover on provider HEALTH (sidecar /health 200 -> close/half-open), not just cooldown; (2) slow model LOAD (60-90s for a 14B) must not be counted as provider failure and trip the breaker; (3) restart must clear in-memory breakers (verify - it re-tripped in the post-restart load window); (4) failure_presenter must name 'circuit breaker open for bundled-chat' distinctly, not the generic 'providers unreachable'. v1.3.7 TIER 1. Upgrades/relates to bundled-local-deadline-graceful-degradation + model-exerciser-backoff-on-open-breaker.",
       "kind": "bug-fix",
-      "status": "planned",
+      "status": "complete",
       "priority": "critical",
       "section": "Local runtime",
       "dateAdded": "2026-06-25T00:00:00.000Z",
@@ -1700,7 +1723,7 @@
       "title": "Integrations page: compact channel rows with inline TEST (cards are oversized + empty)",
       "summary": "Operator UI review 2026-06-25 (screenshot). Each channel on the Integrations page is a full-width card that is ~90% empty whitespace with a TEST button stranded as a separate block at the bottom. No reason the TEST button is separated from the card, and no reason the cards are gigantic + empty. FIX: collapse each channel to a compact ROW - name + status pill + Received/Sent + an INLINE TEST button on one line (or a tight two-line card) - so the five channels fit in the space one currently wastes. Same page as integration-test-buttons-noop (a real TEST should send a verifiable message). v1.3.7 UI.",
       "kind": "feature",
-      "status": "planned",
+      "status": "complete",
       "priority": "medium",
       "section": "UI",
       "dateAdded": "2026-06-25T00:00:00.000Z",
@@ -1713,7 +1736,7 @@
       "title": "/status Model line reflects neither configured nor executing model",
       "summary": "Strixfeind triage 2026-06-25 (corroborated twice). /status 'Model:' showed deepseek/deepseek-v4-pro while the live route was bundled-chat/bundled-local (verified by an actual turn) - the Model line reflects neither the configured primary nor the executing model. Relates to F10 (live-swap identity) + the served-vs-pinned status defects. FIX: /status must report the DEFAULT/configured model and, distinctly, the model actually executing the route. v1.3.7.",
       "kind": "bug-fix",
-      "status": "planned",
+      "status": "complete",
       "priority": "medium",
       "section": "Observability",
       "dateAdded": "2026-06-25T00:00:00.000Z",
@@ -1734,7 +1757,8 @@
         "internal/daemon/chat_sidecar.go (chatCtxSize=16384, not a knob)",
         "[context] max_tokens=128000 + [context_budget] tiers vs the sidecar ctx (16x mismatch)",
         "tool catalog enumeration bypasses tool_search token_budget=4000"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "skill-retrieval-terse-index-lazy-activation",
@@ -1748,7 +1772,8 @@
       "evidence": [
         "internal/agent/tools/introspection_status.go:322 AvailableSkillsTool (returns full skill.Description ~375)",
         "skill schema (no short brief/summary field for the index)"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "mechanic-llamacpp-host-tuning",
@@ -1763,7 +1788,8 @@
         "internal/daemon/mechanic_* (DB/workspace only; no sidecar tuning)",
         "internal/daemon/chat_sidecar.go (static llama.cpp args)",
         "relates: hardware-profile-fit-and-throughput, bundled-sidecar-gpu-offload, mechanic-framework-native-charter"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "installer-hardware-watchdog-default",
@@ -1779,7 +1805,8 @@
         "strixfeind hard freeze ~11:06 Fri 06-26",
         "/dev/watchdog0 present but unused",
         "existing Restart=always + boot-enable (I3/I4)"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "installer-crash-capture-default",
@@ -1794,7 +1821,8 @@
         "triage F27 2026-06-26",
         "no pstore/ramoops/kdump on the frozen host",
         "Rule 14 (RCA instrumentation requirement)"
-      ]
+      ],
+      "targetReleaseId": "v1-3-8"
     },
     {
       "id": "db-access-fairness-writer-budget",
@@ -1812,6 +1840,109 @@
         "Store.ExecContext+BeginTx single choke point",
         "CLI second-connection opens (cmd/admin/mechanic.go, cmd/internal/cmdutil/store.go)",
         "prod corruption Apr 2026 (db-contention-discipline)"
+      ]
+    },
+    {
+      "id": "littlelamb-router-context-aware-tool-grounding",
+      "title": "LittleLamb backstop over-forces tools on context-answerable turns (degrades correct answers)",
+      "summary": "RCA (2026-07-02, DeepSeek answer-fidelity soak, multifact_summary_survives): the LittleLamb constrained-router backstop (internal/agent/loop_textfallback.go applyLittleLambBackstop) grammar-forces a tool call whenever tools are selected and the model emitted none, calling Route() with ONLY lastUserMessage(req) — not the conversation. For a recall/repeat-back turn ('repeat back the three values I gave you') the router cannot see the values were already provided in context, routes to a tool, DISCARDS the model's correct direct answer, and runs a second tool-polluted inference that hallucinated wrong values. A naive content-based skip is INSUFFICIENT: the backstop legitimately fires when the model GIVES UP on a tool-requiring turn ('I can't access that link right now'), which a content heuristic cannot distinguish from a real recall-answer (it regresses TestLoop_LittleLambBackstopForcesToolCall). The proper fix makes the router context-aware — route a turn answerable from conversation context to DIRECT_ANSWER instead of forcing a tool — and needs its own soak. Mitigated in v1.3.9 by the verifier reflect-phase serious-cluster carve-out, which retries the wrong answer instead of shipping it.",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "high",
+      "section": "Behavioral correctness",
+      "dateAdded": "2026-07-02T00:00:00Z",
+      "evidence": [
+        "internal/agent/loop_textfallback.go applyLittleLambBackstop (Route called with only lastUserMessage)",
+        "internal/agent/littlelamb/littlelamb.go Route()",
+        "RCA: DeepSeek soak turn 3f62b22d seq 7 littlelamb_tool_call_forced -> seq 11 hallucinated 1234/us-east-1/$500"
+      ]
+    },
+    {
+      "id": "agent-operator-authorized-self-config",
+      "title": "Agent updates its own configuration at the operator's behest",
+      "summary": "v1.4.0: expose config mutation as an operator-authorized agent capability. On an authenticated operator request the agent applies validated config changes (model, agency/autonomy, allowlists, integrations/MCP) through the SAME validated write path as `config set` (safeUnmarshalConfig + Validate + atomicWriteFile), gated by authority (authority-increasing changes require an operator claim, mirroring `config set --confirm-authority`), surfaced and audited. Motivated by the Duncan setup where the operator had to hand-edit TOML + restart; the agent should do this itself on request.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Agent capabilities",
+      "dateAdded": "2026-07-03T00:00:00Z",
+      "evidence": [
+        "cmd/configcmd/config_cmd.go set (validated write path)",
+        "internal/core/config_local_chat_host.go writeModelsConfig",
+        "operator directive 2026-07-03 (v1.4.0)"
+      ]
+    },
+    {
+      "id": "agent-operational-self-service-parity",
+      "title": "Agent operational self-service parity with the user CLI",
+      "summary": "North star (operator 2026-07-03): the agent's tool surface should equal the user CLI for SAFE, authority-gated operational self-service — every non-code task the operator needs external help with is a UX gap. Concrete gaps surfaced in the Duncan setup where the operator/Claude had to act because the agent could not: config self-management (config get/set/validate for agency, autonomy, allowlists, obsidian, mcp — beyond set_local_model), MCP registration (add/list/test + OAuth authorize-page flow), model self-management (exercise, gc, provision-embedder, routing diagnostics), daemon self-management (status, restart), and richer self-introspection (sessions, traces, diagnostics). EXCLUDED by design (fund-safety-by-absence): fund-moving and keystore secret-writing stay agent-absent. Each gap = an authority-gated agent tool + matching user CLI.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "high",
+      "section": "Agent capabilities",
+      "dateAdded": "2026-07-03T00:00:00Z",
+      "evidence": [
+        "agent tool surface (~20 tools) is a strict subset of the ~90-verb user CLI",
+        "Duncan session: operator ran config set / mcp add / models exercise / daemon restart because no agent tool exists",
+        "paired with agent-operator-authorized-self-config (config subset) and the v1.3.10 MCP OAuth work"
+      ]
+    },
+    {
+      "id": "empty-recall-steering-reflectable-scaffolding",
+      "title": "Empty-recall steering leaks reflectable prose; move it into the recall_memory description + single-source the EmptyRecallSignal contract",
+      "summary": "renderMemoryResults' EMPTY branch returned imperative prose ('answer from conversation; do not tell the user a lookup failed / topic not stored') that a weak local model can parrot as its user-facing answer — the same echo-fidelity class as the populated-branch fix shipped in v1.3.10 (recall_memory result presented as data, not an echoed imperative). The empty-recall Output is a LOAD-BEARING contract consumed by THREE live negative-output detectors (synthesizeProactiveActionNoEvidenceResult at loop_synthesize.go:113, wired at loop_finalize.go:162; the memory-hygiene filter at db/hygiene.go:34; and negative-output classification at manager_classify.go:143), so it cannot be changed naively — a plain '(no matches)' would silently disable all three. Fix: return a minimal EmptyRecallSignal='(no matching memory)' that retains the shared 'no matching' token (all three detectors keep working with ZERO production changes) and move the steering into the recall_memory tool Description (persistent, system-framed, not echoed as answer content). DRY follow-up: the three detectors should reference the exported EmptyRecallSignal const instead of their own magic 'no matching' substrings. Held out of v1.3.10: it is a load-bearing behavioral change converting conditional per-result steering into persistent every-turn steering, needs its own behavioral soak, and the v1.3.10 soak did not flag it (that failure was the populated branch, already fixed).",
+      "kind": "bug-fix",
+      "status": "planned",
+      "priority": "high",
+      "section": "Behavioral correctness",
+      "dateAdded": "2026-07-03T00:00:00Z",
+      "evidence": [
+        "branch jm/heuristic-kilby-5eafe5 (worktree) — verified gofmt/vet/golangci-lint clean, go test ./internal/agent/tools ./internal/agent pass; ready, needs a behavioral soak before ship",
+        "load-bearing contract consumers: loop_synthesize.go:113, db/hygiene.go:34, manager_classify.go:143",
+        "pairs with the v1.3.10 populated-branch recall-scaffolding fix (95f29ccb) + task_3e74774e",
+        "operator directive 2026-07-03: add to the v1.4.0 list"
+      ]
+    },
+    {
+      "id": "autonomic-mechanic-conclude-recommend-act",
+      "title": "Autonomic mechanic: conclude -> recommend -> ACT over the RCA instrumentation",
+      "summary": "The mechanic records rich RCA state (structured event trails, captured payloads, outcome write-backs) but stops at reporting. Close the loop: on a recorded failure the mechanic CONCLUDES a root cause from its own instrumentation, RECOMMENDS a fix, and ACTS on the deterministic, approval-gated ones (config-repair, DB hygiene, provisioning, host tuning), with audit records for every autonomous action. Operator standing directive (#31). Builds on the shipped deterministic repairers; the new part is the conclude/recommend/act loop over recorded state, not subagent delegation.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "high",
+      "section": "Mechanic",
+      "dateAdded": "2026-07-03T00:00:00Z",
+      "evidence": [
+        "operator standing directive (#31) 2026-07-03 (v1.4.0)",
+        "builds on the shipped mechanic deterministic repairers + RCA instrumentation (Rule 14)"
+      ]
+    },
+    {
+      "id": "mechanic-tool-bloat-detect-warn-correct",
+      "title": "Mechanic tool-bloat domain: detect -> warn -> correct (approval-gated) on recorded tool-token state",
+      "summary": "A mechanic domain that reads the recorded per-turn tool-token/tool-count state, detects tool-surface bloat (a stale wide tool base, or a tool-schema preamble inflating the prompt), warns, and applies the approval-gated correction (migrate to the lean base, prune stale pins) — the #40/#19 config-repair pattern generalized to tool-surface hygiene. Couples with the responsiveness work (the tool-schema preamble is the dominant latency driver).",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Mechanic",
+      "dateAdded": "2026-07-03T00:00:00Z",
+      "evidence": [
+        "operator 2026-07-03 (v1.4.0); board #37",
+        "generalizes the #40 stale tool_search.top_k config-repair to tool-surface bloat"
+      ]
+    },
+    {
+      "id": "whichllm-hardware-aware-model-selection",
+      "title": "whichllm-style hardware-aware model selection fed the MEASURED usable footprint",
+      "summary": "Integrate a whichllm-style hardware-aware, benchmark-ranked model selector that recommends local models from the MEASURED usable footprint (real RAM/VRAM headroom + measured throughput from the first-boot profiler), not static priors. Feeds setup (initial local pick) and the mechanic (re-recommend on hardware/observed-latency change). Distinct from 'models suggest' (the CLI surface): this is the selection ALGORITHM keyed on measured footprint. whichllm is the operator's existing hardware-aware selector to draw from.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "high",
+      "section": "Model routing & benchmarks",
+      "dateAdded": "2026-07-03T00:00:00Z",
+      "evidence": [
+        "operator 2026-07-03 (v1.4.0); board #39",
+        "consumes hardware-profile-fit-and-throughput + measured benchmark evidence; feeds setup + mechanic"
       ]
     }
   ]

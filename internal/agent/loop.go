@@ -12,6 +12,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"roboticus/internal/agent/littlelamb"
 	"roboticus/internal/agent/policy"
 	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/db"
@@ -72,7 +73,7 @@ const (
 	reflectContinuePrefix = "CONTINUE_EXECUTION"
 )
 
-const reflectInstruction = "Post-observation reflection mode: tools are disabled. You are receiving a canonical TOTOF artifact: task, authoritative observed results, key tool outcomes, open issues, and a bounded finalization instruction. Interpret the artifact, finalize directly when the observed results are sufficient, and only if more execution is strictly required start the first line with CONTINUE_EXECUTION and then briefly explain what remains to be done."
+const reflectInstruction = "Post-observation reflection mode: tools are disabled. You are receiving a canonical TOTOF artifact: task, authoritative observed results, key tool outcomes, open issues, and a bounded finalization instruction. Write the final answer to the user's task now, directly and in your own words, using the authoritative observed results as your facts. Give only the answer itself: do not restate the task, do not mention the artifact or these instructions, and do not say whether the results are sufficient or whether further action is needed. Only if more execution is strictly required, instead make the first line CONTINUE_EXECUTION and then briefly explain what remains to be done."
 const continuationInstruction = "Post-observation continuation mode: you are resuming execution from a canonical continuation artifact rather than raw session replay. Use the authoritative observations, tool outcomes, and explicit remaining-work summary to decide the next bounded execution step. Continue execution only as far as needed to close the named remaining work, then return to observation/reflection."
 
 // continueSentinelSpan finds a discrete CONTINUE_EXECUTION control token in
@@ -236,10 +237,12 @@ type Loop struct {
 	recentCalls               []recentCall
 	lastNoProgress            recentInferenceOutcome
 	readOnlyExplorationStreak int
+	lengthRetries             int               // per-turn count of finish_reason=length answerless-overrun continuations (bounded by maxLengthTruncationRetries)
 	failedCalls               map[string]int    // tool+params → failure count (error dedup)
 	successfulCalls           map[string]int    // protected resource/effect fingerprint → prior successes in this turn
 	traceEntries              []ReactTraceEntry // flight recorder
 	doneReason                string
+	promptInventoryRecorded   bool // one-shot guard: the assembled-prompt inventory is recorded once per turn (the system prompt is stable across ReAct iterations)
 
 	// Dependencies injected at construction.
 	llm        llm.Completer
@@ -252,6 +255,13 @@ type Loop struct {
 	context    *ContextBuilder
 	normalizer *agenttools.NormalizationFactory
 	store      *db.Store
+	// littleLamb is the optional constrained-call BACKSTOP. nil = disabled (no
+	// behavior change). When non-nil and a think turn produces no tool call after
+	// native + text-fallback, it grammar-forces one via the bundled sidecar.
+	littleLamb *littlelamb.ConstrainedCaller
+	// fetchAsset downloads a remote binary asset (image/media) for the fetch_asset
+	// tool; nil = fetch_asset degrades gracefully.
+	fetchAsset func(ctx context.Context, url string, maxBytes int64) (*agenttools.FetchedAsset, error)
 }
 
 // LoopDeps bundles the dependencies for a Loop.
@@ -272,6 +282,12 @@ type LoopDeps struct {
 	Context     *ContextBuilder
 	Normalizers *agenttools.NormalizationFactory
 	Store       *db.Store
+	// LittleLamb is the optional constrained-call backstop. nil leaves the loop
+	// behavior unchanged.
+	LittleLamb *littlelamb.ConstrainedCaller
+	// FetchAsset downloads a remote binary asset via the SSRF-safe channel
+	// MediaService; wires the fetch_asset tool. nil leaves fetch_asset a graceful no-op.
+	FetchAsset func(ctx context.Context, url string, maxBytes int64) (*agenttools.FetchedAsset, error)
 }
 
 type ToolExecutionRecord struct {
@@ -305,6 +321,8 @@ func NewLoop(cfg LoopConfig, deps LoopDeps) *Loop {
 		context:         deps.Context,
 		normalizer:      deps.Normalizers,
 		store:           deps.Store,
+		littleLamb:      deps.LittleLamb,
+		fetchAsset:      deps.FetchAsset,
 	}
 }
 
@@ -346,6 +364,9 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 	// deadline branch entirely. Production callers route through
 	// effectiveLoopDuration, which never yields a non-positive value.
 	deadline := time.Now().Add(loopDuration)
+	l.mu.Lock()
+	l.lengthRetries = 0 // per-turn: length-overrun continuations are bounded within a single Run
+	l.mu.Unlock()
 	log.Debug().Str("session", session.ID).Int("max_turns", l.config.MaxTurns).Msg("ReAct loop started")
 
 	for {

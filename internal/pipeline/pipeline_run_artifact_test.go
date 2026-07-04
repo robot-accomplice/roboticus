@@ -217,7 +217,7 @@ func TestPipeline_SameTreeInspectionFollowupReusesPriorRoot(t *testing.T) {
 		t.Fatalf("executor calls = %d, want runtime direct handling", len(exec.rootsByCall))
 	}
 	if !strings.Contains(followup.Content, docsRoot) ||
-		!strings.Contains(followup.Content, "architecture-gap-report.md") {
+		!strings.Contains(followup.Content, "architecture-rules-diagrams.md") {
 		t.Fatalf("follow-up content did not reuse prior docs root: %q", followup.Content)
 	}
 }

@@ -124,9 +124,12 @@ type ToolSearchConfig struct {
 	AlwaysInclude []string
 }
 
-// defaultNativeTopK is the default native tool cap: the floor (always-include
-// pinned tools) plus a small query-ranked head; the rest go to the catalog.
-const defaultNativeTopK = 9
+// defaultNativeTopK is the default native tool cap: the lean 3-tool base (the
+// always-include pinned set) with NO query-ranked head by default; every other tool
+// goes to the catalog, hydrated on demand via request_tools/get_tool_list. Shipping 9
+// full schemas every turn was the proven cross-box responsiveness anchor (~20-30K-token
+// pp-dominated prompt). Operators raise tool_search.top_k for an opportunistic head.
+const defaultNativeTopK = 3
 
 // ToolCatalogEntry is a thin, embedder-ranked catalog row: enough for the model
 // to decide whether to hydrate the full schema via request_tools, no schema.
@@ -158,9 +161,7 @@ func DefaultToolSearchConfig() ToolSearchConfig {
 		AlwaysInclude: []string{
 			"request_tools",
 			"recall_memory",
-			"get_memory_stats",
-			"introspect",
-			"get_runtime_context",
+			"get_tool_list",
 		},
 	}
 }
@@ -273,11 +274,24 @@ func SearchAndPrune(tools []*ToolDescriptor, queryEmbedding []float32, config To
 		alwaysSet[name] = struct{}{}
 	}
 
-	var pinned, rest []RankedTool
+	// Emit the pinned base in FIXED AlwaysInclude order (query-INDEPENDENT), NOT in
+	// per-query ranked order. A stable tool-block prefix lets llama.cpp prefix-cache it
+	// (measured ~23x: ~91ms warm vs a full re-eval of the whole preamble). Ranking the
+	// base per query reshuffles the prefix every turn and defeats the cache — the base is
+	// a fixed set, so its order must be fixed too. Ranked non-pinned tools ("rest") remain
+	// score-ordered and land AFTER the stable base, so only the opportunistic tail varies.
+	byName := make(map[string]RankedTool, len(ranked))
 	for _, r := range ranked {
-		if _, ok := alwaysSet[r.Descriptor.Name]; ok {
+		byName[r.Descriptor.Name] = r
+	}
+	var pinned, rest []RankedTool
+	for _, name := range config.AlwaysInclude {
+		if r, ok := byName[name]; ok {
 			pinned = append(pinned, r)
-		} else {
+		}
+	}
+	for _, r := range ranked {
+		if _, ok := alwaysSet[r.Descriptor.Name]; !ok {
 			rest = append(rest, r)
 		}
 	}

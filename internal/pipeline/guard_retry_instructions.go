@@ -31,8 +31,15 @@ func shouldDiscardRejectedAssistantForRetry(policy RetryPolicy, result ApplyResu
 // violationsWarrantForcedToolCall reports whether a guard rejection was an
 // action narrated without tool evidence — the case a tool_choice=required retry
 // fixes (the model must actually call a tool, not describe one). Keyed on the
-// guard names that mean exactly that.
-func violationsWarrantForcedToolCall(violations []string) bool {
+// guard names that mean exactly that AND only when the turn actually required
+// observable tool proof. Self-contained conversational/meta questions (exercise
+// DELEGATION:C0/INTROSPECTION:C0/MEMORY_RECALL:C0) may still trip task_deferral
+// on narrated phrasing; forcing required there is incorrect and fails on Jamba-
+// class models that cannot honor forced tool choice.
+func violationsWarrantForcedToolCall(violations []string, guardCtx *GuardContext) bool {
+	if guardCtx == nil || !requiresActionSpecificEvidence(guardCtx) {
+		return false
+	}
 	for _, violation := range violations {
 		name := strings.TrimSpace(strings.SplitN(violation, ":", 2)[0])
 		if name == "task_deferral" || name == "execution_truth" {

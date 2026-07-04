@@ -42,6 +42,11 @@ type SkillManifest struct {
 	RiskLevel       RiskLevel       `json:"risk_level"`
 	Version         string          `json:"version"`
 	Author          string          `json:"author"`
+	// CLIAllowlist names the bare CLI binaries (e.g. "cargo", "rustc") this skill
+	// permits the scoped_cli runner to execute when the skill is enabled (F19).
+	// Empty grants nothing; entries are bare binary names resolved via PATH, never
+	// absolute paths or names containing path separators.
+	CLIAllowlist []string `json:"cli_allowlist,omitempty"`
 }
 
 // DefaultSkillManifest returns a SkillManifest with sensible defaults.

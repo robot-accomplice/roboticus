@@ -1,8 +1,38 @@
 # Soak Suite Audit
 
-> The v1.3.7 refresh is the current release gate. The `v1.3.6`, `v1.2.0`, and
-> `1.0.8` audits below are retained as history (suite shape, RCA chain, gap-matrix
+> The v1.4.0 refresh is the current release gate. The `v1.3.7`, `v1.3.6`, `v1.2.0`,
+> and `1.0.8` audits below are retained as history (suite shape, RCA chain, gap-matrix
 > taxonomy) and are no longer the active gate.
+
+## v1.4.0 Refresh
+
+- Status: behavioral-soak gate **closed** for `1.4.0` — full 9-runner suite GREEN on the frozen
+  release HEAD `b82462fc`. ABORT premortem verdict **GO** (`docs/releases/v1.4.0-abort.md`); the
+  premortem found 4 blockers (fund-config write, OAuth `-race`, config lost-update) — all fixed +
+  regression-tested — before the soak.
+- Date: 2026-07-04, `just soak-suite`, gate-on-resolution, on the dedicated test instance
+  (`~/.roboticus-dev`), never production. Behavior/adversarial/memory-grounding/prompt-compression
+  runners on the cloud strong model `deepseek/deepseek-v4-flash` (matches the prod primary);
+  embedder + local-chat-host against the bundled llama.cpp sidecars.
+- Scorecard (all nine PASS; authoritative artifact `tmp-soak-suite/20260704-143438/`):
+  embedder 52.8s · local-chat-host 95.0s · battery 883.4s (**38/38**, every quality family grade A/100) ·
+  adversarial 689.4s (**38/38**, gate_failures=0) · memory-grounding 67.2s · prompt-compression 34.5s ·
+  soak-fuzz 247.7s · answer-fidelity 2.3s · answer-fidelity-live 76.7s.
+- Closure note (blind spots resolved, Rule 17): (1) the first full-suite run hit the same **host-port
+  isolation conflict** as prior cycles — the co-located prod instance (Duncan) held the bundled
+  sidecar ports; resolved by stopping prod (single-instance model), embedder + local-chat-host then
+  clean. (2) The battery then caught a **real self-inflicted regression** the gate exists to catch:
+  the develop-fold merge had swapped the release line's proven empty-recall signal
+  (`recall_empty: … internal lookup only`) for develop's barer `(no matching memory)`, which the
+  weak model reflected as its answer — failing `continuity_after_blocked_execution`. RCA conclusive
+  from recorded state (clean failure, `model_attempt_error_count=0`, not variance; the line had passed
+  this scenario 3× at grade A on 06-25/06-29/06-30). Fixed by reverting the 4 memory files to the
+  pre-merge line version (`b82462fc`); the exact scenario replays GREEN and the full re-soak is the
+  clean scorecard above. One real regression found and resolved by the gate; production untouched.
+- Adversarial coverage: beyond the `tier:live` adversarial registry runner (38/38), the v1.4.0 NEW
+  feature surface (RBAC per-role policy, `/grant`, F18 `/admit`, `set_config`, dashboard OAuth,
+  mechanic autonomic ACT, KG entity-linking, Obsidian vault, model provisioning) was separately
+  adversarially exercised with dedicated bypass/escalation/SSRF/traversal point-tests before the cut.
 
 ## v1.3.7 Refresh
 
@@ -170,8 +200,6 @@ This audit is grounded in the following current sources:
 - [docs/testing/soak-test-design.md](soak-test-design.md)
 - [docs/testing/abc-contract-soak.md](abc-contract-soak.md)
 - [docs/testing/live-source-soak-matrix.md](live-source-soak-matrix.md)
-- [docs/testing/verifier-sensitivity-diagnosis.md](verifier-sensitivity-diagnosis.md)
-- [docs/plans/v1.0.8-vault-capability-liveness-intake.md](../plans/v1.0.8-vault-capability-liveness-intake.md)
 - [docs/releases/v1.0.8-release-notes.md](../releases/v1.0.8-release-notes.md)
 - latest full clone-mode behavior soak result on 2026-05-06:
   `33 / 33` pass

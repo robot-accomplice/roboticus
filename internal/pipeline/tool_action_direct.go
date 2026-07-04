@@ -39,17 +39,15 @@ func (p *Pipeline) stageToolActionDirect(ctx context.Context, pc *pipelineContex
 	}
 	resolved, err := agenttools.ResolvePath(target, pc.session.Workspace, &agenttools.ToolSandboxSnapshot{AllowedPaths: pc.session.AllowedPaths})
 	if err != nil {
-		_ = p.recordDirectToolExecution(ctx, pc, "list_directory", mustJSON(map[string]string{"path": target}), "Error: "+err.Error(), "error", 0)
-		pc.tr.EndSpan("error")
-		return nil, err
+		// Unresolvable/out-of-sandbox target: decline to the normal pipeline instead of 500-ing.
+		return p.declineDirectStageOnTargetError(ctx, pc, "list_directory", mustJSON(map[string]string{"path": target}), err.Error(), 0)
 	}
 	start := time.Now()
 	entries, err := os.ReadDir(resolved)
 	duration := time.Since(start).Milliseconds()
 	if err != nil {
-		_ = p.recordDirectToolExecution(ctx, pc, "list_directory", mustJSON(map[string]string{"path": target}), "Error: "+err.Error(), "error", duration)
-		pc.tr.EndSpan("error")
-		return nil, err
+		// Missing/inaccessible directory: same decline contract.
+		return p.declineDirectStageOnTargetError(ctx, pc, "list_directory", mustJSON(map[string]string{"path": target}), err.Error(), duration)
 	}
 	names := visibleEntryNames(entries, 5)
 	sort.Strings(names)

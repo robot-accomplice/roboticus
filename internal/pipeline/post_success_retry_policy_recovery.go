@@ -217,7 +217,6 @@ func webReadRetryReasonRecoverableFromEvidence(reason string) bool {
 	}
 	return strings.Contains(lower, "successful web evidence") ||
 		strings.Contains(lower, "observed web evidence") ||
-		strings.Contains(lower, "falsely denied capability") ||
 		strings.Contains(lower, "web-read evidence") ||
 		strings.Contains(lower, "web evidence")
 }

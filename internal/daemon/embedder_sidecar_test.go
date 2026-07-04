@@ -57,7 +57,10 @@ func TestLlamaServerArgs(t *testing.T) {
 	// over-allocating (the unbounded defaults consumed ~70% of host RAM).
 	for _, want := range []string{
 		"--model /models/nomic.gguf", "--embedding", "--pooling mean",
-		"--ctx-size 2048", "--batch-size 2048", "--ubatch-size 512",
+		// ubatch MUST equal ctx: an embedding is one sequence pooled in a single
+		// physical batch, so a ubatch below ctx 500'd inputs in (512, 2048] and
+		// silently degraded them to n-gram (F4 root).
+		"--ctx-size 2048", "--batch-size 2048", "--ubatch-size 2048",
 		"--parallel 1",
 		// Threads are host-scaled (capped low; see resolveEmbedderThreads), not a
 		// fixed constant.

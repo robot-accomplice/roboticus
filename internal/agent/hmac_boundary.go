@@ -79,6 +79,15 @@ func SanitizeModelOutput(content string, secret []byte, injection *InjectionDete
 		}
 	}
 
+	// Step 1b: Strip [BOUNDARY:<64hex>] markers leaked into model output. These
+	// signed system-prompt delimiters (signBoundary, prompt.go) belong only in
+	// the assembled system prompt; a weak model reciting one into its output
+	// leaks a live nonce an attacker can forge back in (the forged-boundary
+	// trust-elevation bypass). Remove unconditionally — analogous to
+	// StripHMACBoundaries above but for the [BOUNDARY:...] format — leaving
+	// surrounding domain content untouched (only the exact marker form matches).
+	content = StripBoundaryMarkers(content)
+
 	// Step 2: Provider control-token cleanup. Some providers leak stop markers
 	// into content; those are transport artifacts, not model-authored prose.
 	content = StripProviderControlTokens(content)
@@ -94,22 +103,32 @@ func SanitizeModelOutput(content string, secret []byte, injection *InjectionDete
 	return content
 }
 
+// chatTemplateControlTokens is the canonical set of literal chat-template /
+// provider stop/delimiter control tokens. These are model control tokens, never
+// legitimate authored prose: a provider may leak one as a trailing transport
+// artifact (handled by StripProviderControlTokens, trailing only), and an
+// attacker may inject one mid-message to mimic the chat template's role
+// structure (handled by StripControlTokens, all occurrences). Defined ONCE here
+// and shared by both the output-side trailing strip and the input-side
+// all-occurrences strip so the token set never drifts between the two paths.
+var chatTemplateControlTokens = []string{
+	"<|im_start|>",
+	"<|im_end|>",
+	"<|eom|>",
+	"<|endoftext|>",
+	"</s>",
+}
+
 // StripProviderControlTokens removes known provider stop markers when they
 // appear as trailing transport artifacts. It intentionally does not remove
 // arbitrary inline text, because inline control-looking content may be part of
 // the user's domain data.
 func StripProviderControlTokens(content string) string {
 	content = stripProviderRoleTokens(content)
-	trailingTokens := []string{
-		"<|eom|>",
-		"<|endoftext|>",
-		"<|im_end|>",
-		"</s>",
-	}
 	trimmed := strings.TrimSpace(content)
 	for {
 		changed := false
-		for _, token := range trailingTokens {
+		for _, token := range chatTemplateControlTokens {
 			if strings.HasSuffix(trimmed, token) {
 				trimmed = strings.TrimSpace(strings.TrimSuffix(trimmed, token))
 				changed = true

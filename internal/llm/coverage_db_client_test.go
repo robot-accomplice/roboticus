@@ -472,3 +472,67 @@ func TestService_Complete_RequiredToolChoiceWithToolCallIsAccepted(t *testing.T)
 		t.Fatalf("ToolCalls = %d, want 1", len(resp.ToolCalls))
 	}
 }
+
+// Regression: kimi/reasoner-class models downgrade tool_choice=required to auto at
+// the wire layer. A prose-only response must not be rejected as "ignored required".
+func TestService_Complete_DowngradedRequiredToolChoiceAcceptsProse(t *testing.T) {
+	mock := &mockHTTP{
+		statusCode: 200,
+		body: `{
+			"id": "kimi-test",
+			"model": "kimi-k2.7-code",
+			"choices": [{"message": {"content": "I'll delegate that to a sub-agent."}, "finish_reason": "stop"}],
+			"usage": {"prompt_tokens": 5, "completion_tokens": 8}
+		}`,
+	}
+	client, _ := NewClientWithHTTP(&Provider{
+		Name: "moonshot", URL: "http://mock", Format: FormatOpenAI,
+	}, mock)
+	svc, _ := NewService(ServiceConfig{Primary: "moonshot"}, nil)
+	svc.providers["moonshot"] = client
+
+	resp, err := svc.Complete(context.Background(), &Request{
+		Model:      "kimi-k2.7-code",
+		Messages:   []Message{{Role: "user", Content: "say hello"}},
+		Tools:      []ToolDef{{Type: "function", Function: ToolFuncDef{Name: "delegate"}}},
+		ToolChoice: ToolChoiceRequired,
+	})
+	if err != nil {
+		t.Fatalf("downgraded required must not fail as ignored required: %v", err)
+	}
+	if resp == nil || resp.Content == "" {
+		t.Fatal("expected prose response to be accepted")
+	}
+}
+
+// Regression: Jamba-class models downgrade tool_choice=required to auto at the wire
+// layer. Exercise/benchmark guard retries must not surface as transport failures.
+func TestService_Complete_DowngradedRequiredToolChoiceAcceptsProse_Jamba(t *testing.T) {
+	mock := &mockHTTP{
+		statusCode: 200,
+		body: `{
+			"id": "jamba-test",
+			"model": "ai21/jamba-large-1.7",
+			"choices": [{"message": {"content": "Hello! How can I help you today?"}, "finish_reason": "stop"}],
+			"usage": {"prompt_tokens": 5, "completion_tokens": 8}
+		}`,
+	}
+	client, _ := NewClientWithHTTP(&Provider{
+		Name: "openrouter", URL: "http://mock", Format: FormatOpenAI,
+	}, mock)
+	svc, _ := NewService(ServiceConfig{Primary: "openrouter"}, nil)
+	svc.providers["openrouter"] = client
+
+	resp, err := svc.Complete(context.Background(), &Request{
+		Model:      "openrouter/ai21/jamba-large-1.7",
+		Messages:   []Message{{Role: "user", Content: "Say hello."}},
+		Tools:      []ToolDef{{Type: "function", Function: ToolFuncDef{Name: "delegate"}}},
+		ToolChoice: ToolChoiceRequired,
+	})
+	if err != nil {
+		t.Fatalf("downgraded required must not fail as ignored required: %v", err)
+	}
+	if resp == nil || resp.Content == "" {
+		t.Fatal("expected prose response to be accepted")
+	}
+}

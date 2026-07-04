@@ -121,6 +121,9 @@ func NormalizeExerciseResultClass(row db.ExerciseResultRow) string {
 	if class != "" {
 		return class
 	}
+	if llm.ExerciseContentIsFrameworkWithheld(row.Content) {
+		return string(llm.ExerciseOutcomeResponseRejected)
+	}
 	if strings.TrimSpace(row.ErrorMsg) != "" {
 		return classifyLegacyExerciseError(row.ErrorMsg)
 	}
@@ -146,7 +149,8 @@ func ExerciseResultClassCountsAsEfficacy(class string) bool {
 		string(llm.ExerciseOutcomeProviderServerError),
 		string(llm.ExerciseOutcomeProviderSelection),
 		string(llm.ExerciseOutcomeRunnerFailure),
-		string(llm.ExerciseOutcomeValidityAmbiguous):
+		string(llm.ExerciseOutcomeValidityAmbiguous),
+		string(llm.ExerciseOutcomeResponseRejected):
 		return false
 	default:
 		return true

@@ -16,10 +16,16 @@ import (
 )
 
 type Snapshot struct {
-	AgentName       string
-	AgentStatus     string
-	Version         string
-	Model           string
+	AgentName   string
+	AgentStatus string
+	Version     string
+	Model       string
+	// ChatHostCtxSize is the RESOLVED effective context window (tokens) the bundled
+	// llama.cpp chat sidecar launches with — the real --ctx-size after auto-derivation
+	// from RAM, not the raw config value (0/"auto"). Zero when the bundled chat host is
+	// disabled (a config-resolved provider is primary), so status hides the line then.
+	// Populated by the cmd layer (statusview must not import daemon).
+	ChatHostCtxSize int
 	Uptime          string
 	SessionsActive  int
 	SkillsEnabled   int

@@ -160,6 +160,12 @@ func (d *Daemon) run(ctx context.Context) {
 	// llama-server binary is provisioned; manages its own WaitGroup entry.
 	d.startEmbedderSidecar(ctx)
 
+	// Runtime-health rebind watcher — for a CONFIGURED (non-bundled) embedding
+	// provider that silently degrades to the n-gram floor while its process stays
+	// up, rebind to the validated bundled sidecar so degraded vectors don't poison
+	// recall. No-op under the bundled engine; manages its own WaitGroup entry.
+	d.startEmbedderRuntimeRebindWatcher(ctx)
+
 	// Bundled chat host sidecar — no-op unless enabled, a chat GGUF is configured,
 	// and the llama-server binary is provisioned; manages its own WaitGroup entry.
 	d.startChatSidecar(ctx)
@@ -230,7 +236,15 @@ func (d *Daemon) startMCPSubsystem(ctx context.Context) {
 	// Non-fatal: individual server failures are logged, not fatal.
 	if len(d.cfg.MCP.Servers) > 0 {
 		mcpCtx, mcpCancel := context.WithTimeout(ctx, 30*time.Second)
-		mcpServers := mcp.ConfigsFromCoreEntries(d.cfg.MCP.Servers)
+		// OAuth-authorized servers apply + auto-refresh their keystore token on connect;
+		// a nil keystore or unauthorized server simply connects without the Bearer.
+		mcpKS, _ := core.OpenKeystoreMachineForConfig(d.cfg)
+		mcpServers, authErrs := mcp.ConfigsFromCoreEntriesWithAuth(mcpCtx, d.cfg.MCP.Servers, mcpKS)
+		for _, authErr := range authErrs {
+			if d.errBus != nil {
+				d.errBus.ReportIfErr(authErr, "mcp", "oauth_bearer_resolve", core.SevWarning)
+			}
+		}
 		connected := d.appState.MCP.ConnectAll(mcpCtx, mcpServers)
 		mcpCancel()
 		log.Info().Int("connected", connected).Int("configured", len(d.cfg.MCP.Servers)).Msg("MCP server connections established")
@@ -240,6 +254,13 @@ func (d *Daemon) startMCPSubsystem(ctx context.Context) {
 		if d.appState.Tools != nil && connected > 0 {
 			mcpTools := agenttools.RegisterMCPTools(d.appState.Tools, d.appState.MCP)
 			log.Info().Int("mcp_tools", mcpTools).Msg("MCP tools registered in agent tool registry")
+		}
+
+		// Register the read-only mcp_status tool regardless of how many servers connected:
+		// its whole job is to surface the CONFIGURED-but-unconnected servers (needs `mcp
+		// auth`) that RegisterMCPTools — which bridges connected tools only — cannot show.
+		if d.appState.Tools != nil && len(d.cfg.MCP.Servers) > 0 {
+			d.appState.Tools.Register(agenttools.NewMcpStatusTool(d.cfg.MCP.Servers, d.appState.MCP))
 		}
 	}
 
@@ -261,7 +282,12 @@ func (d *Daemon) startMCPSubsystem(ctx context.Context) {
 func (d *Daemon) executeCronJob(ctx context.Context, job *schedule.CronJob) error {
 	log.Info().Str("job", job.Name).Str("agent", job.AgentID).Msg("cron job executing")
 	input := pipeline.Input{
-		Content: job.PayloadJSON,
+		// Bind any unbound location placeholder ("current location") the task
+		// was authored with to the agent's configured home location, so a
+		// location-relative scheduled task (e.g. daily weather) targets the real
+		// place instead of a web provider's datacenter default. No-op when no
+		// home location is configured.
+		Content: schedule.BindLocationPlaceholders(job.PayloadJSON, d.cfg.Agent.HomeLocation),
 		AgentID: job.AgentID,
 		// Autonomous turn: an honest capability denial (a cron task
 		// asking for more than the agent can do) must complete the job

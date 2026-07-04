@@ -2,6 +2,7 @@ package core
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -48,6 +49,34 @@ func TestSkillManifest_JSONRoundTrip(t *testing.T) {
 	}
 	if len(back.Triggers.Keywords) != 2 {
 		t.Errorf("expected 2 keywords, got %d", len(back.Triggers.Keywords))
+	}
+}
+
+// TestSkillManifest_CLIAllowlistJSON proves the F19 cli_allowlist field
+// serializes under its documented JSON key and round-trips, so a skill manifest
+// can declare the bare CLI binaries the scoped_cli runner may execute.
+func TestSkillManifest_CLIAllowlistJSON(t *testing.T) {
+	m := SkillManifest{Name: "rust-cli", CLIAllowlist: []string{"cargo", "rustc"}}
+	data, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !json.Valid(data) || !strings.Contains(string(data), `"cli_allowlist":["cargo","rustc"]`) {
+		t.Fatalf("expected cli_allowlist key in JSON, got %s", data)
+	}
+	var back SkillManifest
+	if err := json.Unmarshal(data, &back); err != nil {
+		t.Fatal(err)
+	}
+	if len(back.CLIAllowlist) != 2 || back.CLIAllowlist[0] != "cargo" || back.CLIAllowlist[1] != "rustc" {
+		t.Fatalf("round-trip lost cli_allowlist: %#v", back.CLIAllowlist)
+	}
+
+	// omitempty: an empty allowlist must not emit the key (the secure default is
+	// "grants nothing", and an absent key reads back as nil/empty).
+	empty, _ := json.Marshal(SkillManifest{Name: "no-cli"})
+	if strings.Contains(string(empty), "cli_allowlist") {
+		t.Fatalf("empty allowlist should omit the key, got %s", empty)
 	}
 }
 

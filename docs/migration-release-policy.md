@@ -123,7 +123,6 @@ This policy works together with:
 
 - `docs/feature-complete-checklist.md`
 - `docs/regression-test-matrix.md`
-- `docs/roadmap-architecture-intake.md`
 - `docs/release-ceremony.md`
 - `docs/roboticus-ai-integration-plan.md`
 
@@ -132,8 +131,6 @@ Roles of each document:
 - `migration-release-policy.md`: defines the transition and release rules
 - `feature-complete-checklist.md`: defines what parity-complete means
 - `regression-test-matrix.md`: defines the minimum evidence required
-- `roadmap-architecture-intake.md`: defines future roadmap pressure that should
-  shape architecture during the parity push
 - `release-ceremony.md`: defines mature release and rollout requirements
 - `roboticus-ai-integration-plan.md`: defines site, installer, and upgrade
   compatibility requirements

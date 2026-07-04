@@ -75,6 +75,12 @@ type TopicSnapshotFunc func() any
 
 // WSHandlerDeps bundles dependencies for the WebSocket handler.
 type WSHandlerDeps struct {
+	// BackgroundCtx is the server-lifecycle context. Handlers that spawn work which
+	// must OUTLIVE the WS request but not the daemon (e.g. the dashboard OAuth flow,
+	// a browser round-trip) bind that goroutine to this ctx so daemon shutdown cancels
+	// it instead of it leaking. Nil outside the daemon (tests) → callers fall back to
+	// context.Background().
+	BackgroundCtx       context.Context
 	Bus                 *EventBus
 	APIKey              string
 	Tickets             *TicketStore
@@ -294,6 +300,7 @@ const (
 	controlCatalogSearch         = "models.catalog.search"
 	controlCatalogFiles          = "models.catalog.files"
 	controlCatalogInstall        = "models.catalog.install"
+	controlCatalogInstallCancel  = "models.catalog.install.cancel"
 	controlPluginInstall         = "plugin.catalog.install"
 	controlAppInstall            = "app.catalog.install"
 	controlSkillsReload          = "skills.reload"
@@ -327,6 +334,12 @@ const (
 	controlCronRun               = "cron.run"
 	controlDBMaintenance         = "db.maintenance.run"
 	controlDBReset               = "db.reset.run"
+	controlRBACSnapshot          = "rbac.access.snapshot"
+	controlRBACGrant             = "rbac.grant"
+	controlRBACRolePolicySet     = "rbac.role_policy.set"
+	controlRBACUserRemove        = "rbac.user.remove"
+	controlMemoryClustersList    = "memory.clusters.list"
+	controlMCPOAuthStart         = "mcp.oauth.start"
 	authorityConfirmation        = "CONFIRM AGENCY AUTHORITY CHANGE"
 )
 

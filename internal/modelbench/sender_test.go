@@ -9,13 +9,20 @@ import (
 )
 
 type captureRunner struct {
-	cfg   pipeline.Config
-	input pipeline.Input
+	cfg     pipeline.Config
+	input   pipeline.Input
+	outcome *pipeline.Outcome
 }
 
 func (r *captureRunner) Run(_ context.Context, cfg pipeline.Config, input pipeline.Input) (*pipeline.Outcome, error) {
 	r.cfg = cfg
 	r.input = input
+	if r.outcome != nil {
+		if r.outcome.TurnID == "" {
+			r.outcome.TurnID = input.TurnID
+		}
+		return r.outcome, nil
+	}
 	return &pipeline.Outcome{Content: "ok", TurnID: input.TurnID}, nil
 }
 
@@ -39,5 +46,21 @@ func TestPipelinePromptSender_UsesBenchmarkPreset(t *testing.T) {
 	}
 	if !runner.input.NoEscalate {
 		t.Fatalf("benchmark sender must disable escalation: %#v", runner.input)
+	}
+}
+
+func TestPipelinePromptSender_PropagatesResponseRejected(t *testing.T) {
+	runner := &captureRunner{
+		outcome: &pipeline.Outcome{
+			Content:          "We couldn't complete the requested file write.",
+			ResponseRejected: true,
+		},
+	}
+	dispatch, err := PipelinePromptSender(runner, nil, "Duncan")(t.Context(), "provider/model", "hello", time.Second)
+	if err != nil {
+		t.Fatalf("PipelinePromptSender: %v", err)
+	}
+	if !dispatch.ResponseRejected {
+		t.Fatal("expected ResponseRejected=true on withheld framework outcome")
 	}
 }

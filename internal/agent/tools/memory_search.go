@@ -180,47 +180,38 @@ func reinforceMemoryConfidence(ctx context.Context, store *db.Store, results []m
 	}
 }
 
-// EmptyRecallSignal is the model-facing Output for a topic recall that matched
-// nothing. It is a minimal, non-imperative status token by design: it carries no
-// directive prose, because a weak model that reflects tool output verbatim would
-// otherwise echo steering as its user-facing answer. This is the sibling of the
-// v1.3.10 populated-branch answer-fidelity RCA — the worst case here was literally
-// emitting "do not tell the user that a memory lookup failed". The persistent
-// guidance for how to behave on an empty recall lives in the recall_memory tool
-// Description (see memory_recall.go), delivered every turn rather than as
-// reflectable per-result Output.
-//
-// It must remain recognizable to the negative-tool-output detectors that key off
-// the shared "no matching" token: synthesizeProactiveActionNoEvidenceResult
-// (internal/agent/loop_synthesize.go), and the hygiene / classify filters
-// (internal/db/hygiene.go, internal/agent/memory/manager_classify.go) that stop an
-// empty recall from being persisted as memory or mistaken for real evidence.
-// Change the wording only in lockstep with those detectors.
-const EmptyRecallSignal = "(no matching memory)"
+// emptyRecallSignal is the neutral, non-imperative marker renderMemoryResults returns when a
+// topic recall matches nothing. It is a MACHINE signal, not user-facing prose: the behavioral
+// guidance for the empty case (answer from the current conversation/context; do not report a
+// lookup failure to the user) lives in MemoryRecallTool.Description() — the schema the model
+// reads as instruction — so a weak local model cannot echo an in-result imperative verbatim to
+// the user. This closes the empty-branch half of the same echo vector the non-empty branch was
+// de-scaffolded for (v1.3.10 soak RCA continuity_after_blocked_execution).
+const emptyRecallSignal = "recall_empty"
 
 // renderMemoryResults turns candidates into a legible, de-tiered, ranked list.
 // The FTS triggers already store value-shaped content per tier
 // (semantic -> "category key: value", knowledge_facts -> "subject relation
 // object", ...), so no per-tier switch is needed: render Content as a line.
-//
-// The populated result carries values ONLY — no narration header and no
-// imperative preamble. A weak model reflects tool-result imperatives back as
-// its user-facing answer (observed: "Found N memories matching Q. Answer
-// directly from the values below; call recall_memory ..." echoed verbatim
-// instead of the real answer). The "answer directly / recall id for more
-// detail" guidance is system-framed in the recall_memory tool Description, so
-// it must not be duplicated into the echo-prone Output here.
 func renderMemoryResults(query string, results []memResult) string {
 	if len(results) == 0 {
-		return EmptyRecallSignal
+		return fmt.Sprintf("%s: no stored memory matched %q (internal lookup only).", emptyRecallSignal, query)
 	}
 	var b strings.Builder
+	// Present recalled memories as DATA, not as an imperative preamble. A weak local
+	// model echoes an in-result instruction ("Answer directly from the values below; ...")
+	// verbatim as its user-facing answer instead of using it as background (found via the
+	// v1.3.10 soak RCA: continuity_after_blocked_execution). The how-to-use guidance
+	// ("answer from these directly; fetch more via a recall id") lives in the tool
+	// description (schema the model reads, not content it parrots), so dropping it here
+	// removes the echo vector without losing the guidance.
+	fmt.Fprintf(&b, "recall_memory found %d stored value(s) for %q:\n", len(results), query)
 	for i, r := range results {
 		preview := strings.TrimSpace(r.Content)
 		if len(preview) > memoryPreviewCap {
-			// Rune-safe cut: LIKE-fallback content is not pre-truncated, so a
-			// raw byte slice here could split a multi-byte rune into invalid
-			// UTF-8 (matches the FTS path in appendFTSMemoryMatches).
+			// Rune-safe cut: LIKE-fallback tiers (relationship/procedural/knowledge_facts)
+			// are NOT pre-truncated like the FTS path (line 99), so a raw byte slice here
+			// could split a multi-byte rune into invalid UTF-8 in model-facing output.
 			preview = truncateRunesSafe(preview, memoryPreviewCap) + "..."
 		}
 		fmt.Fprintf(&b, "%d. %s (recall id: %s)\n", i+1, preview, r.SourceID)

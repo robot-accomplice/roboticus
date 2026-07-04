@@ -189,3 +189,17 @@ func TestSignalFormatter_EmptyReturnsEmpty(t *testing.T) {
 		t.Errorf("empty input should return empty, got %q", result)
 	}
 }
+
+// A model name's intraword underscores (Q4_K_M) must stay LITERAL (escaped), not be
+// consumed as italic delimiters — that mangled "Q4_K_M" into "Q4KM" on Telegram.
+func TestTelegramFormatter_IntrawordUnderscoreStaysLiteral(t *testing.T) {
+	f := FormatFor("telegram")
+	result := f.Format("Model: Qwen2.5-7B-Instruct-Q4_K_M")
+	if !strings.Contains(result, `Q4\_K\_M`) {
+		t.Errorf("intraword underscores must be escaped literally, not italicized; got %q", result)
+	}
+	// Legit emphasis is unaffected: *word* still converts to Telegram italic _word_.
+	if it := f.Format("This is *subtle* emphasis"); !strings.Contains(it, "_subtle_") {
+		t.Errorf("legit italic regressed; got %q", it)
+	}
+}

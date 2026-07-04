@@ -266,7 +266,7 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 		// live with AI21 Jamba). Its answer is a narration/fabrication for an action
 		// turn, so do not trust it: try the next model. If none honor required, the
 		// loop exits to the fail-loud terminal path instead of delivering it.
-		if req.ToolChoice == ToolChoiceRequired && clientHonorsRequiredToolChoice(client) && len(resp.ToolCalls) == 0 {
+		if req.ToolChoice == ToolChoiceRequired && clientHonorsRequiredToolChoice(client, pm.model) && len(resp.ToolCalls) == 0 {
 			lastErr = core.NewError(core.ErrLLM, fmt.Sprintf("provider %s ignored tool_choice=required (returned no tool calls)", pm.provider))
 			log.Warn().Str("provider", pm.provider).Str("model", pm.model).Msg("model ignored tool_choice=required, trying next provider")
 			if obs != nil && !req.NoEscalate {

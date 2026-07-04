@@ -13,6 +13,8 @@ func TestModelRejectsRequiredToolChoice(t *testing.T) {
 		// moonshot kimi (k2 family) runs with thinking enabled and returns 400
 		// "tool_choice 'required' is incompatible with thinking enabled".
 		"moonshot/kimi-k2.6", "moonshot/kimi-k2-turbo-preview", "moonshot/kimi-latest",
+		// AI21 Jamba accepts required on the wire but returns prose with no tool calls.
+		"openrouter/ai21/jamba-large-1.7", "ai21/jamba-large-1.7",
 	}
 	for _, m := range reject {
 		if !modelRejectsRequiredToolChoice(m) {
@@ -39,5 +41,32 @@ func TestOpenAICompatibleToolChoice_DowngradesForReasoner(t *testing.T) {
 	}
 	if got := c.openAICompatibleToolChoice(ToolChoiceRequired, "deepseek/deepseek-v4-pro"); got != string(ToolChoiceRequired) {
 		t.Fatalf("tool-capable model: tool_choice = %q, want required", got)
+	}
+	if got := c.openAICompatibleToolChoice(ToolChoiceRequired, "openrouter/ai21/jamba-large-1.7"); got != string(ToolChoiceAuto) {
+		t.Fatalf("jamba model: tool_choice = %q, want auto", got)
+	}
+}
+
+// TestClientHonorsRequiredToolChoice_MirrorsDowngrade pins the service-layer
+// ignored-required guard: when openAICompatibleToolChoice downgrades to auto
+// (reasoner/kimi class), clientHonorsRequiredToolChoice must return false so a
+// prose-only response is not misclassified as "ignored tool_choice=required".
+func TestClientHonorsRequiredToolChoice_MirrorsDowngrade(t *testing.T) {
+	client := &Client{provider: &Provider{Format: FormatOpenAI}}
+	if clientHonorsRequiredToolChoice(client, "moonshot/kimi-k2.7-code") {
+		t.Fatal("kimi model downgrades required to auto; honors-required must be false")
+	}
+	if clientHonorsRequiredToolChoice(client, "deepseek/deepseek-reasoner") {
+		t.Fatal("reasoner model downgrades required to auto; honors-required must be false")
+	}
+	if !clientHonorsRequiredToolChoice(client, "deepseek/deepseek-v4-pro") {
+		t.Fatal("tool-capable model should honor required tool_choice")
+	}
+	if clientHonorsRequiredToolChoice(client, "openrouter/ai21/jamba-large-1.7") {
+		t.Fatal("jamba downgrades required to auto; honors-required must be false")
+	}
+	ollama := &Client{provider: &Provider{Format: FormatOllama}}
+	if clientHonorsRequiredToolChoice(ollama, "ollama/qwen3:14b") {
+		t.Fatal("ollama provider downgrades required to auto; honors-required must be false")
 	}
 }

@@ -45,9 +45,7 @@ The design should be anchored to current evidence, not invented from scratch:
 
 - [docs/testing/live-source-soak-matrix.md](live-source-soak-matrix.md)
 - [docs/testing/abc-contract-soak.md](abc-contract-soak.md)
-- [docs/testing/verifier-sensitivity-diagnosis.md](verifier-sensitivity-diagnosis.md)
 - [docs/testing/benchmark-rca-checklist.md](benchmark-rca-checklist.md)
-- [docs/plans/v1.0.8-vault-capability-liveness-intake.md](../plans/v1.0.8-vault-capability-liveness-intake.md)
 - [docs/releases/v1.0.8-release-notes.md](../releases/v1.0.8-release-notes.md)
 - `scripts/run-agent-behavior-soak.py`
 

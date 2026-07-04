@@ -100,7 +100,7 @@ func runMechanicRepairPhase(ctx context.Context, store *db.Store, cfg core.Confi
 	// shared repair routine already computed them; in the daemon-routed
 	// path they are direct reads (no second-process write).
 	if localRepair != nil {
-		renderDeadLetterStatus(report, localRepair.DeadLetters, jsonOut)
+		renderDeadLetterStatus(ctx, store, report, localRepair.DeadLetters, jsonOut)
 	} else {
 		deadCount, oldest, deadErr := db.NewRouteQueries(store).DeadLetterSummary(ctx)
 		if deadErr != nil {
@@ -109,7 +109,7 @@ func runMechanicRepairPhase(ctx context.Context, store *db.Store, cfg core.Confi
 				printMechanicAction(mechanicRepairAction{Name: "dead_letters", Status: "failed", Detail: deadErr.Error()})
 			}
 		} else {
-			renderDeadLetterStatus(report, mechanic.DeadLetterStatus{Count: deadCount, OldestCreatedAt: oldest}, jsonOut)
+			renderDeadLetterStatus(ctx, store, report, mechanic.DeadLetterStatus{Count: deadCount, OldestCreatedAt: oldest}, jsonOut)
 		}
 	}
 
@@ -166,6 +166,13 @@ func runMechanicRepairPhase(ctx context.Context, store *db.Store, cfg core.Confi
 		for _, action := range localActions {
 			printMechanicAction(action)
 		}
+	}
+
+	gpuAction := repairGPUBinary(ctx, cfg)
+	report["gpu_binary"] = gpuAction
+	if !jsonOut {
+		printMechanicSection("GPU runtime")
+		printMechanicAction(gpuAction)
 	}
 
 	if !jsonOut {

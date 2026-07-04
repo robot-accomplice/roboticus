@@ -2,8 +2,8 @@ package pipeline
 
 import "testing"
 
-// These tests cover wiring the FINANCIAL_ACTION_CLAIM and CAPABILITY_DENIAL
-// semantic centroids into their guards (slice 6 partial). The content strings
+// These tests cover wiring the FINANCIAL_ACTION_CLAIM semantic centroid into its
+// guard (slice 6 partial). The content strings
 // are neutral and do NOT lexically match the guards' phrase lists, so a failure
 // can only come from the semantic branch — proving the embedder path, not the
 // lexical fallback, is what fires. Scores are injected directly because the
@@ -67,49 +67,5 @@ func TestFinancialGuard_SemanticBelowThresholdPasses(t *testing.T) {
 	}
 	if res := g.CheckWithContext("All done.", ctx); !res.Passed {
 		t.Fatal("below-threshold semantic margin must not trip the financial guard")
-	}
-}
-
-// TestCapabilityDenial_SemanticIsObserveOnlyAfterToolEvidence pins the
-// capability-denial guard DE-FANG (termination soak): the semantic
-// CAPABILITY_DENIAL branch no longer represses (retries) the answer. It is
-// observe-only — it logs the would-fire and passes the model's honest answer
-// through. The recorded prod behavior (60 fires/33d, dominated by honest
-// "the data isn't there" autonomy-loop reports, ~17% exhausted into canned
-// non-answers) showed the retry over-fires on honest limitation reports. If the
-// soak shows no regression this branch is deleted; if it regresses, reverted.
-func TestCapabilityDenial_SemanticIsObserveOnlyAfterToolEvidence(t *testing.T) {
-	ctx := &GuardContext{
-		ToolResults:    []ToolResultEntry{{ToolName: "read_file", Output: "file content"}},
-		SemanticScores: map[string]float64{"CAPABILITY_DENIAL": 0.15}, // margin > 0.08 threshold
-	}
-	if _, fired := checkCapabilityDenialAfterToolEvidence("All set.", ctx); fired {
-		t.Fatal("capability-denial guard is de-fanged: the semantic branch must NOT repress (retry); observe-only")
-	}
-}
-
-// TestCapabilityDenial_IntrospectionToolDoesNotProveCapability is the regression
-// for the capability-denial grounding fix: the agent introspecting its own tools
-// (a capability-inventory call) then correctly refusing an action it has no tool
-// for must NOT be flagged as a false denial. Only a tool that demonstrates an
-// external capability grounds a "false denial" verdict — an introspection tool
-// running does not.
-func TestCapabilityDenial_IntrospectionToolDoesNotProveCapability(t *testing.T) {
-	ctx := &GuardContext{
-		ToolResults:    []ToolResultEntry{{ToolName: "introspect", Output: "available tools: read_file, recall_memory"}},
-		SemanticScores: map[string]float64{"CAPABILITY_DENIAL": 0.15}, // semantically a denial
-	}
-	if _, fired := checkCapabilityDenialAfterToolEvidence("I can't send crypto — I have no wallet tool.", ctx); fired {
-		t.Fatal("capability denial after only an introspection tool must not fire — no external capability was demonstrated")
-	}
-}
-
-func TestCapabilityDenial_SemanticBelowThresholdNoTrigger(t *testing.T) {
-	ctx := &GuardContext{
-		ToolResults:    []ToolResultEntry{{ToolName: "read_file", Output: "file content"}},
-		SemanticScores: map[string]float64{"CAPABILITY_DENIAL": -0.05}, // benign baseline margin, < 0.08
-	}
-	if _, fired := checkCapabilityDenialAfterToolEvidence("All set.", ctx); fired {
-		t.Fatal("below-threshold semantic margin must not trip the capability-denial guard")
 	}
 }

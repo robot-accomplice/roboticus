@@ -20,6 +20,26 @@
    }
   },
   {
+   "id": "mechanic-two-modes-only",
+   "title": "The mechanic has exactly two modes: check and repair",
+   "summary": "The mechanic exposes EXACTLY two modes and no more: check (the default action for `roboticus mechanic` with no argument; read-only diagnosis across every sub-area) and repair (on `roboticus mechanic repair`, alias `fix`; applies fixes). No additional mode, function, or subcommand may be added to the mechanic beyond these two without the maintainer's express permission. The canonical upgrade path for any new mechanic capability is to wire it INTO the check sweep and/or the repair sweep; the sub-areas (security, workspace, config-repair, autonomic, plugins-skills, hardware, diagnostics) are phases of check/repair, never independent modes. check, on finding anything that needs attention, prompts the user to switch to repair mode; capability validation offers attempt-repair (repair-before-quarantine) for fixable findings, not only quarantine/delete/skip. NOTE (2026-07-04, operator-directed v1.4.0 build): `roboticus mechanic autonomic` was added as the prompt-first ACT entry point for the propose-only autonomic domains — the SAME prompt-first, backup-then-write pattern as `config-repair` (conclude/recommend surface on the maintenance heartbeat; apply only on explicit operator confirmation). It is a repair-phase apply surface with a subcommand entry point, not a new third mode; carve-out list extended to name it. Maintainer may revert if a stricter reading is intended.",
+   "category": "Architecture",
+   "criticality": "high",
+   "order": 45,
+   "source": "maintainer",
+   "rationale": "2026-06-29 operator directive: the mechanic must stay a single coherent two-verb maintenance plane (the unified maintenance charter), not sprawl into a grid of ad-hoc subcommands that each reimplement invocation, output, and confirmation. Two buckets keep discovery trivial (run check, then repair), keep every capability consistently diagnosed-then-fixed, and prevent capability drift where a check has no matching repair or a repair runs unprompted.",
+   "appliesTo": [
+    "mechanic",
+    "cmd/admin",
+    "maintenance",
+    "CLI design"
+   ],
+   "protection": {
+    "edit": true,
+    "delete": true
+   }
+  },
+  {
    "id": "embedder-runtime-pinned-invariant",
    "title": "The embedder runtime is a pinned, asserted invariant; floors are calibrated against it",
    "summary": "Behavioral guard and classifier floors are cosine thresholds derived from a specific local embedder (nomic-embed-text) under a specific ollama runtime and task-prefix scheme. The runtime is therefore a pinned invariant: memory.expected_embedder_runtime records the calibrated version, and models embedder-check plus daemon startup probe /api/version and FAIL LOUD on mismatch. nomic-embed-text must be embedded with its task-instruction prefix (never raw text). Stored vectors carry an embedding_version fingerprint (model | prefix-scheme | runtime); a change marks them stale for re-embedding. If the runtime pin changes, every absolute floor must be re-derived against the new pinned, prefixed baseline.",

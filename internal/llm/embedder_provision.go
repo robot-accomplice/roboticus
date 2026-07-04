@@ -25,6 +25,14 @@ const (
 	pullResponseHeaderTimeout = 30 * time.Second
 )
 
+// BundledRuntimeName is the provider name of the bundled inference runtime -- the llama.cpp server
+// roboticus ships and manages itself. The bundled chat and embedder models are presented exactly
+// like any other provider's models: the provider name plus the REAL model file, with no
+// bundled-only alias, shortcut, or label. So `roboticus models list` and the exercise/provision
+// surfaces read "bundled-llama.cpp / <model-file>" the same way an Ollama model reads
+// "ollama / <model>" -- the loaded model stays unambiguous and coherent if the user switches runners.
+const BundledRuntimeName = "bundled-llama.cpp"
+
 // pullHTTPClient streams /api/pull with connection- and header-level timeouts
 // but no overall request timeout (see pullResponseHeaderTimeout).
 var pullHTTPClient = &http.Client{
@@ -45,6 +53,21 @@ func EnsureEmbeddingModel(ctx context.Context, cfg *core.Config, onStatus func(s
 	name := SelectEmbeddingProvider(cfg)
 	if name == "" {
 		return "", "", errors.New("no embedding provider configured")
+	}
+	// The bundled embedder is daemon-managed: a local GGUF served by the bundled llama.cpp host,
+	// with NO [providers.*] config block (BundledEmbedderProviderName is reserved). Provision its
+	// GGUF directly rather than looking it up in config -- the config lookup is exactly what
+	// produced the prod 2026-06-26 "embedding provider \"bundled-embedder\" is not defined in
+	// config" failure. ProvisionGGUF is the same fetch+verify the daemon's embedder sidecar uses,
+	// and is idempotent (a no-op when the GGUF is already present and verified).
+	if name == BundledEmbedderProviderName {
+		spec := BundledNomicGGUF
+		dest := BundledGGUFPath(cfg, spec)
+		if err := ProvisionGGUF(ctx, spec, dest, pullHTTPClient, func(msg string) { emitStatus(onStatus, msg) }, nil); err != nil {
+			return BundledRuntimeName, spec.File, fmt.Errorf("provision %s %s: %w", BundledRuntimeName, spec.File, err)
+		}
+		emitStatus(onStatus, "ready")
+		return BundledRuntimeName, spec.File, nil
 	}
 	pc, ok := cfg.Providers[name]
 	if !ok {

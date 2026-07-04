@@ -237,20 +237,24 @@ func TestSearchAndPrune_PreservesDescriptorOrderOnEqualScores(t *testing.T) {
 // pins only names that are
 // actually registered, so
 // every pin is guaranteed to survive ranking — there are no silent no-op pins.
-func TestDefaultToolSearchConfig_MatchesRustParity(t *testing.T) {
+// TestDefaultToolSearchConfig_LeanBase pins the responsiveness trim (operator directive,
+// shaping-over-guards): the default surface is a LEAN 3-tool base, NOT the old Rust-parity
+// 9-cap / 5-pin that shipped ~20-30K tokens of tool schemas every turn (the proven
+// cross-box latency anchor). The base is the minimal always-present set; the model pulls
+// more via request_tools/get_tool_list on demand. This is a deliberate divergence from the
+// Rust SearchConfig default. tool_search.top_k is TOML-tunable for an opportunistic head.
+func TestDefaultToolSearchConfig_LeanBase(t *testing.T) {
 	cfg := DefaultToolSearchConfig()
-	if cfg.TopK != 9 {
-		t.Fatalf("TopK = %d; want 9 (floor+ranked cap)", cfg.TopK)
+	if cfg.TopK != 3 {
+		t.Fatalf("TopK = %d; want 3 (lean base, base-only by default)", cfg.TopK)
 	}
 	if cfg.TokenBudget != 4000 {
-		t.Fatalf("TokenBudget = %d; want 4000 (Rust parity)", cfg.TokenBudget)
+		t.Fatalf("TokenBudget = %d; want 4000", cfg.TokenBudget)
 	}
 	wantIncludes := map[string]bool{
-		"request_tools":       true, // v1.1.0 catalog hydration — always resident
-		"recall_memory":       true, // polymorphic memory verb (id or topic)
-		"get_memory_stats":    true, // Rust parity
-		"introspect":          true, // canonical runtime capability discovery
-		"get_runtime_context": true, // Rust parity
+		"request_tools": true, // escape hatch: pull any catalog tool on demand
+		"recall_memory": true, // memory access
+		"get_tool_list": true, // discovery: search the full catalog, then pull
 	}
 	if len(cfg.AlwaysInclude) != len(wantIncludes) {
 		t.Fatalf("AlwaysInclude = %v; want %d entries: %v", cfg.AlwaysInclude, len(wantIncludes), wantIncludes)
@@ -259,6 +263,31 @@ func TestDefaultToolSearchConfig_MatchesRustParity(t *testing.T) {
 		if !wantIncludes[name] {
 			t.Fatalf("AlwaysInclude contains unexpected %q; want one of %v", name, wantIncludes)
 		}
+	}
+}
+
+// The pinned base must be emitted in FIXED AlwaysInclude order regardless of per-query
+// scores, so the tool-block prefix stays byte-stable and llama.cpp prefix-caches it
+// (Neufreund measured ~23x: warm ~91ms vs a full re-eval). Ranking the base per query
+// would reshuffle the prefix every turn and defeat the cache.
+func TestSearchAndPrune_PinnedBaseEmittedInFixedAlwaysIncludeOrder(t *testing.T) {
+	// alpha embeds orthogonal to the query (low score); bravo embeds parallel (high score).
+	// By SCORE bravo would come first; AlwaysInclude declares [alpha, bravo], so alpha must.
+	tools := []*ToolDescriptor{
+		{Name: "alpha", Source: ToolSourceBuiltIn, TokenCost: 10, Embedding: []float32{0, 1}},
+		{Name: "bravo", Source: ToolSourceBuiltIn, TokenCost: 10, Embedding: []float32{1, 0}},
+		{Name: "charlie", Source: ToolSourceBuiltIn, TokenCost: 10, Embedding: []float32{0.5, 0.5}},
+	}
+	cfg := DefaultToolSearchConfig()
+	cfg.TopK = 3
+	cfg.AlwaysInclude = []string{"alpha", "bravo"}
+	selected, _ := SearchAndPrune(tools, []float32{1, 0}, cfg)
+	if len(selected) < 2 {
+		t.Fatalf("expected >=2 selected, got %d", len(selected))
+	}
+	if selected[0].Descriptor.Name != "alpha" || selected[1].Descriptor.Name != "bravo" {
+		t.Fatalf("pinned base must follow AlwaysInclude order [alpha, bravo] (cache-stable prefix), not score order; got [%s, %s]",
+			selected[0].Descriptor.Name, selected[1].Descriptor.Name)
 	}
 }
 

@@ -71,8 +71,13 @@ func TestBuildSystemPrompt_OperationalIntrospectionBlock(t *testing.T) {
 	if !strings.Contains(prompt, "Operational Introspection") {
 		t.Error("L2 should contain full operational introspection block")
 	}
-	if !strings.Contains(prompt, "3 selected tool(s) as structured definitions") {
-		t.Error("L2 should expose selected tool count without a verbose roster")
+	// The per-turn selected-tool count now lives in the dynamic-tail
+	// "## Selected Tools" block (moved out of the introspection prose so that
+	// block stays byte-stable for the KV-cache prefix). The intent is unchanged:
+	// the model is told the count, without a verbose roster.
+	if !strings.Contains(prompt, "## Selected Tools") ||
+		!strings.Contains(prompt, "3 selected runtime tool(s) as structured definitions") {
+		t.Error("L2 should expose the selected tool count via the dynamic Selected Tools block, without a verbose roster")
 	}
 	if strings.Contains(prompt, "search, read_file, shell") {
 		t.Error("L2 should not list selected tool names as prompt roster text")
@@ -239,8 +244,12 @@ func TestBuildSystemPrompt_ToolBlockUsesCompactCapabilityHint(t *testing.T) {
 		},
 	}
 	prompt := BuildSystemPrompt(cfg)
-	if !strings.Contains(prompt, "This request includes 2 selected runtime tool(s)") {
-		t.Fatal("tool block should include compact selected-tool count")
+	// The compact count moved to the dynamic-tail "## Selected Tools" block to
+	// keep the tool-use prose byte-stable for the KV-cache prefix. Still a compact
+	// count, never a verbose roster.
+	if !strings.Contains(prompt, "## Selected Tools") ||
+		!strings.Contains(prompt, "2 selected runtime tool(s) as structured definitions") {
+		t.Fatal("prompt should include the compact selected-tool count via the dynamic Selected Tools block")
 	}
 	if !strings.Contains(prompt, "Tool names and schemas are attached to this request as structured tool definitions") {
 		t.Fatal("tool block should point to structured tool definitions")

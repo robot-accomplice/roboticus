@@ -39,7 +39,9 @@ func buildLLMService(cfg *core.Config, store *db.Store, ks *core.Keystore, bgWor
 		// in practice. (Kept out of the shared ProvidersFromConfig so the mechanic judge
 		// doesn't pick up a disabled host.)
 		providers = append(providers, *llm.SidecarChatProvider(llm.SidecarPortFromEnv(llm.EnvChatSidecarPort, llm.DefaultChatSidecarPort)))
-		fallbacks = append(append([]string(nil), fallbacks...), llm.SidecarChatRoutingSpec())
+		// Name the last-resort route by the real floor model (e.g. Qwen2.5-1.5B-Instruct-Q4_K_M.gguf),
+		// not the "bundled-local" placeholder, so /status and /model report the actual model (#28).
+		fallbacks = append(append([]string(nil), fallbacks...), llm.SidecarChatRoutingSpecForSpec(llm.BundledChatFloorSpec(cfg)))
 	}
 
 	// Wire keystore into LLM key resolution.
@@ -116,6 +118,7 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	// Execution tools.
 	tools.Register(&agenttools.EchoTool{})
 	tools.Register(&agenttools.BashTool{})
+	tools.Register(agenttools.NewScopedCLITool())
 
 	// Filesystem tools.
 	tools.Register(&agenttools.ReadFileTool{})
@@ -139,6 +142,8 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	tools.Register(introspection)
 	tools.Register(agenttools.NewIntrospectionAliasTool("introspection", introspection))
 	tools.Register(&agenttools.RequestToolsTool{})
+	tools.Register(&agenttools.GetToolListTool{})
+	tools.Register(&agenttools.FetchAssetTool{})
 
 	// Agent-invocable mechanic self-repair (user-directed): runs the same shared
 	// database-repair routine as `roboticus mechanic --repair`, online-safe on the
@@ -151,6 +156,7 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	// (user-directed) via the canonical validated config path.
 	tools.Register(agenttools.NewRecommendLocalModelTool())
 	tools.Register(agenttools.NewSetLocalModelTool(store))
+	tools.Register(agenttools.NewConfigSetTool(store))
 
 	// Memory tools.
 	tools.Register(agenttools.NewMemoryRecallTool(store))
@@ -202,6 +208,18 @@ func buildPolicyAndMemory(cfg *core.Config, store *db.Store) (*policy.Engine, *m
 	policyCfg.RateLimitPerMinute = 30
 	policyCfg.WorkspaceOnly = cfg.Security.IsWorkspaceConfined()
 	policyCfg.AllowedPaths = cfg.Security.AllowedPaths
+	// Per-role tool gating (v1.4.0 RBAC): the engine consults each turn's bound-user role
+	// tool policy. Read-through the RBAC repo; a lookup error allows the tool (authority
+	// gating still applies) rather than failing a whole turn on a policy-table hiccup.
+	rbacRepo := db.NewRBACRepository(store)
+	policyCfg.RoleToolPolicyLoader = func(role string) *core.RoleToolPolicy {
+		p, err := rbacRepo.GetRoleToolPolicy(context.Background(), role)
+		if err != nil {
+			log.Warn().Err(err).Str("role", role).Msg("role tool policy lookup failed; allowing (authority gating still applies)")
+			return nil
+		}
+		return p
+	}
 	policyEngine := policy.NewEngine(policyCfg)
 	memMgr := memory.NewManager(memory.Config{
 		TotalTokenBudget: 2048,

@@ -134,6 +134,18 @@ func breakerActionForError(err error) breakerAction {
 	}
 }
 
+// inferenceTimeoutStage labels WHERE a deadline timeout fired so the failure is
+// self-diagnosable (Rule 14): no response bytes means the model never produced a
+// first token (TTFT stall — still computing / loading), whereas partial bytes mean
+// it stalled mid-response. Without this the timeout event carried only the bare
+// reason_code "provider_timeout".
+func inferenceTimeoutStage(rawResponse []byte) string {
+	if len(rawResponse) > 0 {
+		return "mid_response"
+	}
+	return "awaiting_response"
+}
+
 func recordFailedAttempt(ctx context.Context, req *Request, err error, pm providerModel, cb *CircuitBreaker, trackBreaker, isLocal bool, obs InferenceObserver, start time.Time, parentEventID string, rawResponse, requestBody []byte) {
 	attemptEndResources := hostresources.Sample(ctx)
 	// Distinguish permanent errors from transient failures.
@@ -188,6 +200,13 @@ func recordFailedAttempt(ctx context.Context, req *Request, err error, pm provid
 			"error":          err.Error(),
 			"reason_code":    reasonCode,
 			"host_resources": attemptEndResources,
+		}
+		// Deadline-timeout self-diagnosis (Rule 14): record WHERE the time went and
+		// how long elapsed, so a "provider_timeout" is diagnosable from this one
+		// event instead of "no stage detail recorded".
+		if isDeadlineTimeoutError(err) {
+			details["timeout_stage"] = inferenceTimeoutStage(rawResponse)
+			details["elapsed_ms"] = time.Since(start).Milliseconds()
 		}
 		if responseJSON != "" {
 			details["provider_response_json"] = responseJSON

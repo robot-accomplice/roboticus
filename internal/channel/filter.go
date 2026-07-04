@@ -27,13 +27,22 @@ func (fc *FilterChain) ShouldProcess(msg *InboundMessage) bool {
 	return true
 }
 
-// MentionFilter passes messages that mention the bot by name (case-insensitive).
+// MentionFilter passes messages that address the bot by name. It prefers an
+// adapter-provided explicit mention signal (metadata "mentions_bot", set from a real
+// @handle mention — exact and multi-bot-safe) over a display-name substring, which
+// false-positives on merely TALKING ABOUT the bot ("is Neufreund online?"). The
+// substring remains only as a fallback for channels that do not parse mentions.
 type MentionFilter struct {
 	BotName string
 }
 
 func (f *MentionFilter) ShouldProcess(msg *InboundMessage) bool {
-	return strings.Contains(strings.ToLower(msg.Content), strings.ToLower(f.BotName))
+	if msg.Metadata != nil {
+		if mentioned, ok := msg.Metadata["mentions_bot"].(bool); ok {
+			return mentioned
+		}
+	}
+	return f.BotName != "" && strings.Contains(strings.ToLower(msg.Content), strings.ToLower(f.BotName))
 }
 
 // ReplyFilter passes messages that are replies to the bot.

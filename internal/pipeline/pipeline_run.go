@@ -65,7 +65,7 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (*Outcome, 
 	// cheap (one RWMutex.RLock + tiny snapshot copy) so the
 	// instrumentation has no measurable steady-state cost.
 	watchdogDone := make(chan struct{})
-	go p.runStageWatchdog(ctx, pc.tr, pc.dr, watchdogDone)
+	go p.runStageWatchdog(ctx, pc, watchdogDone)
 	defer close(watchdogDone)
 
 	// Stages 1-2: validation + injection defense.

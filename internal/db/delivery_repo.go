@@ -131,6 +131,20 @@ func (r *DeliveryRepository) ReplayDeadLetter(ctx context.Context, id string) (i
 	return res.RowsAffected()
 }
 
+// ReplayAllDeadLetters resets every dead-lettered item to pending for retry and
+// returns the number requeued. It is the bulk form the mechanic uses to self-complete
+// the dead-letter repair (prompt-first, operator-gated): re-arming a delivery just
+// retries it — if the underlying failure persists it dead-letters again after its
+// attempts, so this is reversible and loses no record (attempts/max_attempts are kept).
+func (r *DeliveryRepository) ReplayAllDeadLetters(ctx context.Context) (int64, error) {
+	res, err := r.q.ExecContext(ctx,
+		`UPDATE delivery_queue SET status = 'pending', last_error = NULL WHERE status = 'dead_letter'`)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 func scanDeliveryRows(rows *sql.Rows) ([]DeliveryRow, error) {
 	var result []DeliveryRow
 	for rows.Next() {

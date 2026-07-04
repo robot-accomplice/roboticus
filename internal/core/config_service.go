@@ -58,7 +58,21 @@ func ApplyConfigPatchWithOptions(ctx context.Context, store DBExecer, patch map[
 // ApplyConfigPatchAtPathWithOptions applies a structured config patch to the
 // selected runtime config file. This keeps first-party controls on the same
 // runtime instance they booted, instead of silently falling back to ~/.roboticus.
+// The load->merge->write cycle is serialized against every other config writer
+// (see config_writer.go) so concurrent writers cannot lose each other's updates.
 func ApplyConfigPatchAtPathWithOptions(ctx context.Context, store DBExecer, path string, patch map[string]any, opts ConfigPatchOptions) (string, error) {
+	var outPath string
+	err := RunSerializedConfigWrite(ctx, func() error {
+		p, e := applyConfigPatchAtPathLocked(ctx, store, path, patch, opts)
+		outPath = p
+		return e
+	})
+	return outPath, err
+}
+
+// applyConfigPatchAtPathLocked is the serialized body of ApplyConfigPatchAtPathWithOptions;
+// invoke ONLY through that wrapper (never re-enter RunSerializedConfigWrite).
+func applyConfigPatchAtPathLocked(ctx context.Context, store DBExecer, path string, patch map[string]any, opts ConfigPatchOptions) (string, error) {
 	path = selectedConfigPath(path)
 
 	// Load the existing config from disk (falls back to defaults if absent).
@@ -146,7 +160,7 @@ func ApplyConfigPatchAtPathWithOptions(ctx context.Context, store DBExecer, path
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return path, fmt.Errorf("failed to create config dir: %w", err)
 	}
-	if err := os.WriteFile(path, tomlBytes, 0o644); err != nil {
+	if err := atomicWriteFile(path, tomlBytes, 0o644); err != nil {
 		return path, fmt.Errorf("failed to write config file: %w", err)
 	}
 
@@ -235,7 +249,14 @@ func authorityWarningsFromConfigChange(before AgencyConfig, after AgencyConfig) 
 		warnings = append(warnings, fmt.Sprintf("agency.max_concurrent_tasks increases from %d to %d and requires an authority-control surface", before.MaxConcurrentTasks, after.MaxConcurrentTasks))
 	}
 	if after.CloudTokenDailyLimit > before.CloudTokenDailyLimit {
-		warnings = append(warnings, fmt.Sprintf("agency.cloud_token_daily_limit increases from %d to %d and requires an authority-control surface", before.CloudTokenDailyLimit, after.CloudTokenDailyLimit))
+		if before.CloudTokenDailyLimit == 0 {
+			// 0 -> N ENABLES autonomous cloud spend. The default (0) keeps agency on the
+			// free local route with no cloud fallback; this turns on real-money autonomous
+			// charges, so the warning is COST-focused (educate, don't forbid).
+			warnings = append(warnings, fmt.Sprintf("agency.cloud_token_daily_limit %d -> %d ENABLES AUTONOMOUS CLOUD SPEND: the agency will make PAID cloud API calls on its own (up to ~%d tokens/day, repeating every agency cadence) -- this costs REAL MONEY with no per-call confirmation. The default (0) keeps agency on the free local route. Confirm only if you accept recurring autonomous cloud charges.", before.CloudTokenDailyLimit, after.CloudTokenDailyLimit, after.CloudTokenDailyLimit))
+		} else {
+			warnings = append(warnings, fmt.Sprintf("agency.cloud_token_daily_limit raises the autonomous cloud-spend cap from %d to %d tokens/day -- the agency may make MORE paid cloud calls on its own, increasing real-money spend per day.", before.CloudTokenDailyLimit, after.CloudTokenDailyLimit))
+		}
 	}
 	if before.CadenceMinutes > 0 && after.CadenceMinutes > 0 && after.CadenceMinutes < before.CadenceMinutes {
 		warnings = append(warnings, fmt.Sprintf("agency.cadence_minutes decreases from %d to %d and requires an authority-control surface", before.CadenceMinutes, after.CadenceMinutes))
@@ -401,6 +422,19 @@ func WriteConfigRawWithOptions(content []byte, opts ConfigPatchOptions) (string,
 // path after applying the canonical unsafe and authority mutation contracts.
 func WriteConfigRawToPathWithOptions(path string, content []byte, opts ConfigPatchOptions) (string, error) {
 	path = selectedConfigPath(path)
+
+	// Parse + validate BEFORE writing: a type-invalid or structurally malformed raw
+	// config must be REJECTED, never written exit-0 and left to brick the next load.
+	// safeUnmarshalConfig also recovers a decoder panic (a table where a scalar
+	// belongs, which a dotted `config set` can produce) into an error.
+	parsed, err := safeUnmarshalConfig(content)
+	if err != nil {
+		return path, &ConfigValidationError{Message: fmt.Sprintf("invalid config: %v", err), Err: err}
+	}
+	if err := parsed.Validate(); err != nil {
+		return path, &ConfigValidationError{Message: fmt.Sprintf("validation failed: %v", err), Err: err}
+	}
+
 	if warnings := authorityWarningsFromRawAtPath(path, content); len(warnings) > 0 && !opts.AllowAuthorityMutation {
 		return path, &AuthorityConfigChangeError{Warnings: warnings}
 	}
@@ -410,7 +444,7 @@ func WriteConfigRawToPathWithOptions(path string, content []byte, opts ConfigPat
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return path, fmt.Errorf("create config dir: %w", err)
 	}
-	if err := os.WriteFile(path, content, 0o644); err != nil {
+	if err := atomicWriteFile(path, content, 0o644); err != nil {
 		return path, fmt.Errorf("write config: %w", err)
 	}
 	return path, nil

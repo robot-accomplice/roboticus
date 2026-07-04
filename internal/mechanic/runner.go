@@ -75,6 +75,17 @@ func selectDomains(deps Deps, filter []string) []DomainRepairer {
 	if deps.Config != nil {
 		all = append(all, securityDomain{cfg: deps.Config, path: deps.ConfigPath})
 	}
+	// Autonomic self-healing needs the store (recorded diagnoses), the config (effective
+	// ctx window), and a config path to write the propose-only ctx_size reduction.
+	if deps.Store != nil && deps.Config != nil && deps.ConfigPath != "" {
+		all = append(all, autonomicDomain{store: deps.Store, cfg: deps.Config, path: deps.ConfigPath})
+		all = append(all, toolBloatDomain{store: deps.Store, cfg: deps.Config, path: deps.ConfigPath})
+	}
+	// Model-fit is advisory (no config write of its own), so it needs only the store +
+	// config, not a writable ConfigPath.
+	if deps.Store != nil && deps.Config != nil {
+		all = append(all, modelFitDomain{store: deps.Store, cfg: deps.Config})
+	}
 
 	if len(filter) == 0 {
 		return all

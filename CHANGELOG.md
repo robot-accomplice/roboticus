@@ -4,7 +4,341 @@ All notable changes to Roboticus are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.4.0] - 2026-07-04
+
+Feature minor: the agent earns operational parity with the operator's tooling, safely —
+self-service config/MCP-auth/model-fit at the operator's behest, with fund-moving and
+secret-writing absent by design. Plus knowledge-graph memory, an autonomic mechanic that acts on
+its own diagnostics, hardware-aware model selection, and runtime hardening. Gated by a five-lens
+ABORT premortem that found and fixed four blockers before cut (see `docs/releases/v1.4.0-abort.md`).
+
+### Added
+
+- **RBAC:** per-role tool policy, in-chat `/grant` with presets + `@username`, F18 in-chat group
+  onboarding (`/admit`) with `user admitted-chats` / `user revoke-chat` CLI, dashboard Access tab.
+- **Agent self-service:** `set_config` (operator-authorized config mutation), read-only
+  `mcp_status`, dashboard "Connect (OAuth)" turnkey MCP authorization, `provider balance`.
+- **Autonomic mechanic:** memory-pressure / tool-bloat / model-fit domains that
+  conclude→recommend→act (operator-confirmed), with per-tick overrun instrumentation.
+- **Model selection:** footprint-fit selection, whichllm bridge, jargon-free onboarding, download
+  cancel/queue, measured throughput in the model exercise.
+- **Knowledge graph:** clustering (incremental + cluster-aware retrieval + dashboard view), entity
+  linking, HippoRAG PPR prototype, agent-owned Obsidian vault projection.
+- **Runtime:** a-la-carte GPU backend provisioning for the bundled chat host, local-route stop
+  sequences, latency-aware context budget on slow local routes.
+
+### Changed
+
+- Empty memory recall returns a neutral, non-reflectable signal and memory previews are rune-safe,
+  so weak local models no longer parrot recall scaffolding as the answer.
+
+### Fixed
+
+- **Windows upgrade (#164):** the embedder runtime re-provisions in place by quiescing the bundled
+  sidecars first (freeing the locked DLL), then resuming them — no manual daemon stop.
+
+### Security
+
+- **`set_config` refuses the fund-config class** (`wallet`/`treasury`/`yield`/`revenue`/`self_funding`),
+  closing an agent-reachable fund-redirection / spend-cap-removal path found by the ABORT premortem.
+- **Config writes are serialized** through a single channel-actor so concurrent daemon writers
+  cannot lose updates; the dashboard OAuth flow is bound to the daemon lifecycle and no longer
+  data-races the config path.
+
+## [1.3.11] - 2026-07-03
+
+A Windows hotfix: the upgrade path was bricked on Windows by two coupled defects.
+
+### Fixed
+
+- **`roboticus upgrade all` no longer aborts on a locked embedder DLL (Windows).**
+  Windows cannot overwrite a file held open by another process, so re-provisioning
+  the bundled embedder runtime while the daemon is running failed to extract
+  `libomp140.x86_64.dll`. That transient lock was misclassified as a broken artifact
+  and returned as a **fatal** error — aborting the whole upgrade even though the main
+  binary had already updated. It is now treated as a **transient, retryable** condition:
+  a non-fatal warning with a "stop Roboticus and re-run" hint, so the binary upgrade
+  completes and embeddings run on the n-gram fallback until re-provisioned. (The
+  fail-loud classification for a genuinely corrupt asset or a bad extractor is
+  unchanged.) The over-classification dated to the v1.3.3 "fail loud on broken runtime
+  provisioning" change, which did not account for a Windows in-use lock.
+- **`roboticus daemon stop` works on Windows.** It previously failed with
+  `signal SIGTERM to pid …: not supported by windows` — Go's `os.Process.Signal` does
+  not support `SIGTERM`/`SIGKILL` on Windows, so stop errored before doing anything.
+  The stop signal is now delivered through a platform-specific path: `TerminateProcess`
+  on Windows, POSIX signals unchanged on Unix/macOS.
+
+### Documentation
+
+- Folded the v1.3.10 turnkey MCP OAuth feature (`mcp auth`) into the evergreen
+  reference docs — the wiki MCP section and the `[[mcp.servers]]` field table (incl.
+  the `oauth` / `oauth_client_id` / `oauth_token_url` fields) in `configuration.md`.
+
+### Known follow-up
+
+- On Windows the daemon's embedder/chat sidecars are not yet grouped in a Job Object,
+  so a forceful `daemon stop` can orphan the embedder `llama-server` and keep its DLL
+  locked. Full embedder re-provisioning on Windows needs that Job Object (tracked); the
+  above fixes un-brick the upgrade and restore `daemon stop`.
+
+## [1.3.10] - 2026-07-03
+
+A fast patch focused on making a bundled local model (a 7-9B, thoroughly
+quantized GGUF) an effective everyday assistant, plus turnkey MCP OAuth.
+
+### Added
+
+- **Turnkey MCP OAuth — `roboticus mcp auth <NAME>`.** Authorize an OAuth-protected
+  MCP server with no token to paste: the CLI runs the full discovery chain
+  (RFC 9728 protected-resource metadata → RFC 8414 authorization-server metadata →
+  RFC 7591 dynamic client registration), opens the authorize page, completes the
+  PKCE code exchange on a loopback redirect, and stores the token in the machine
+  keystore. The daemon resolves and refreshes that token on startup, so a
+  configured OAuth server connects on the next restart. Static `auth_token_env`
+  bearer servers keep working unchanged.
+- **`roboticus daemon restart` reports both the old and the new PID**, so a restart
+  is verifiable at a glance instead of leaving you to guess whether the process
+  actually rolled.
+
+### Changed
+
+- **The embedding-provider dropdown always offers "bundled-llama.cpp (recommended)"**
+  as a first-class option, folding the legacy `llama-cpp` / `bundled-embedder`
+  spellings into it — the local-first embedder is always one click away, no manual
+  provider string required.
+- **Dashboard dropdowns are themed** to match the rest of the console (a styled
+  custom control layered over the native `<select>` via progressive enhancement, so
+  it stays keyboard- and screen-reader-accessible and degrades to the native control
+  if scripting is off).
+- **The "bundled-local" placeholder is gone from routing and config.** The bundled
+  chat host reports and routes by the real model name/file
+  (e.g. `bundled-llama.cpp/Qwen2.5-7B-Instruct-Q4_K_M.gguf`) everywhere — CLI,
+  `/status`, diagnostics, and setup — so what you configured is what you see.
+
+### Fixed
+
+- **Thinking-model reasoning never leaks into the answer.** Unclosed `<think>` and
+  dangling `</think>` fragments (emitted by reasoning GGUFs that get cut off) are
+  stripped alongside closed reasoning blocks, so a local thinking model's scratch
+  work stays out of the user-visible reply.
+- **Weak local models can no longer be blocked from a tool they named.** A direct
+  call to a real, registered catalog tool auto-hydrates that tool onto the session
+  surface and proceeds (authority still enforced), instead of bouncing the model
+  into a request-tools two-step it often fumbles on a small box.
+- **The constrained router judges the drafted reply, not the bare request.** The
+  LittleLamb backstop now sees the model's own draft answer and only forces a tool
+  call when that draft genuinely fails the request — it no longer over-forces tools
+  on turns the model already answered well.
+- **Answer-fidelity guards catch weak-model context-dump echoes**, so framework
+  scaffolding (topic anchors, evidence refs, tool-operations headers) a small model
+  parrots back never reaches the user.
+
+### Documentation
+
+- **Full documentation sweep:** removed superseded/orphaned artifacts, corrected the
+  README guard chain and stale counts, fixed false fields and defaults in
+  `configuration.md`, reconciled `memory-architecture-spec.md`'s FTS-trigger
+  contradictions (including a false `marshalOpenAI()` reference), refreshed wiki
+  staleness (bundled embedder vs. "Ollama by default", v1.3.0 framing), rewrote the
+  orphaned health-check doc to the real `health` / `mechanic` surfaces, and fixed all
+  dead links.
+
+## [1.3.9] - 2026-07-02
+
+### Added
+
+- **Broad GPU offload (CUDA / ROCm / SYCL), pulled a la carte.** No GPU binary is
+  bundled any longer; the package ships only the CPU/Metal binary and stays light.
+  On boot the chat host detects the host GPU vendor and, in the background, fetches
+  ONLY the matching vendor-native llama.cpp backend for that silicon (NVIDIA CUDA,
+  AMD ROCm/HIP, Intel SYCL), else the cross-vendor Vulkan binary, SHA256-verified
+  fail-closed, then hot-restarts onto it (the sidecar serves on CPU/Metal until it
+  lands, so boot is never blocked and an offline box just stays on CPU). A
+  vendor-native binary that fails at runtime downgrades to Vulkan before CPU, and
+  `/status` reports the real offload backend in use (`cuda-gpu` / `rocm-gpu` /
+  `sycl-gpu` / `vulkan-gpu` / `metal` / `cpu`).
+- **`get_tool_list`** — active discovery of the full tool catalog by keyword, so
+  the model finds and loads a tool before ever claiming a capability is unavailable.
+- **`fetch_asset`** — download remote binary media.
+- **`roboticus models catalog` and `models catalog install`** — search the model
+  catalog and its files from the CLI, and download + SHA-verify + pin a catalog
+  GGUF, at parity with the dashboard Catalog tab.
+
+### Changed
+
+- **Local responsiveness: the prompt now reuses the llama.cpp KV prefix cache.**
+  The bundled chat host was re-prefilling the entire framework prompt every turn.
+  The stable system prefix is HMAC-wrapped independently and byte-stable across
+  turns, the per-session boundary key persists (instead of regenerating each turn),
+  and the per-turn dynamic tail (local time, proof obligations, capability snapshot)
+  is a separate post-catalog message so it can never perturb the cached prefix.
+  Cross-turn prompt-eval collapses by roughly 20-30x on the measured hardware.
+- **Lean base tool surface.** Every turn ships a minimal base tool set in a fixed
+  order for prefix-cache stability; the model pulls more on demand via
+  `request_tools` / `get_tool_list`. Installs carrying a stale
+  `tool_search.top_k=15` are migrated to the lean default on repair.
+- **Thinking-model lifecycle is first-class.** A reasoning-emitting local model is
+  probed as alive (not mistaken for a dead host), its reasoning is bounded by a
+  config-driven `--reasoning-budget`, an answerless `finish_reason=length` is
+  handled as a budget overrun (not no-progress churn), and completion `max_tokens`
+  is sized to the real answer headroom.
+- **Group chat speaks only when addressed**, recognizing `@handle` mentions via the
+  platform `getMe` identity rather than display-name substring matching.
+- **`/status` tells the truth, cleanly.** Each section renders as a heading with
+  bulleted facts, the executing model shows a clean name (not the raw GGUF path),
+  and the bundled host reports the REAL model, not a `bundled-local` placeholder.
+
+### Fixed
+
+- **The everyday-assistant recall loop.** `/clear` now actually resets context (it
+  archives the session so the next turn starts fresh); greetings, bare
+  acknowledgements, and bot self-status are no longer stored as durable recallable
+  memory; working-memory recall is deduped; and a config-driven `--repeat-penalty`
+  curbs token-level repetition. Together these break the self-reinforcing
+  greeting/status loop on a small local model.
+- **Verifier over-fired on trivial turns.** A simple arithmetic answer is now
+  recognized as derivable and no longer forced through a grounding-evidence retry.
+- **`read_inbox` honored the wrong window.** The requested days window is enforced
+  client-side.
+- **The mail poller was silently non-functional.** Every poll cycle is instrumented
+  (searched / delivered / skipped) and allowlist-dropped senders are surfaced above
+  DEBUG.
+- **Stale bundled-chat routing pin** is migrated to the current provider on upgrade.
+- **Weather cron bound the wrong location.** Unbound location placeholders bind to
+  the configured home location at cron execution.
+- **Maintenance intervals are completion-gated** (last-run stamped after work, not
+  before), and background memory curation defers while a user turn is in flight.
+- **Bundled-route context budget** is sized to the sidecar's real context window
+  (fixing two context-overflow bugs), with the resolved window surfaced in `/status`.
+- **GPU serve-probe waits for generation-readiness** (retry until the model can
+  actually generate, not a one-shot probe at first `/health`) and scales its window
+  with GGUF size, so a slow-loading large model is no longer stranded on CPU.
+- **Telegram formatting**: `- ` / `* ` list markers render as bullets.
+
+### Security
+
+- **web_search SSRF parity.** web_search refuses a redirect that escalates onto a
+  private, reserved, or cloud-metadata address (reusing `http_fetch`'s egress
+  policy), while still trusting the operator-configured endpoint (including a local
+  search gateway).
+- **Fail-closed SHA256 verify** on every fetched llama.cpp binary (CPU, Vulkan, and
+  the vendor-native GPU backends), the binary-side parallel of the GGUF gate.
+- **Answer-fidelity shaping.** The model no longer narrates internal tool-plumbing
+  (`request_tools` / `get_tool_list` / the catalog), names tools it does not have,
+  or confabulates framework rationale in the user-facing answer; a `request_tools`
+  plumbing string is never shipped as the final answer.
+
+## [1.3.8] - 2026-06-30
+
+### Added
+
+- **In-chat operator onboarding.** An operator can `/grant <role> <sender>` in a
+  channel to bind a new sender to an RBAC role — hard operator-gated, no
+  self-claim.
+- **Proactive slow-path notice.** A slow-but-not-failed turn now tells the user
+  it's still working (cold-start aware) and, near the deadline, offers to raise the
+  limit — instead of a silent wait that ends in a give-up.
+- **`roboticus models gc`** — pin-safe reclaim of orphaned model weights (never
+  deletes the active embedder or chat-host GGUF; dry-run by default).
+- **Scoped CLI runner** — a skill can run allowlisted CLI binaries without a full
+  bash grant, executed directly (no shell, so metacharacters are inert),
+  operator/self-gen-gated, sandboxed. (Security-ratified; see Security below.)
+
+### Changed
+
+- **Mechanic owns host tuning.** llama.cpp ctx-size is RAM-derived (clamped) and
+  flash-attn is enabled only where the backend supports it (Metal), both reported
+  by the mechanic.
+
+### Fixed
+
+- **Degraded embeddings no longer poison recall**, and **wrong-identity / low-quality
+  turns are kept out of memory** — both on ingest and via decontamination of
+  already-stored rows.
+- **Explicit cancellation is honored** ("cancel that" neutralizes a pending action
+  even on-topic).
+- **Bundled chat host fails loud** when a model has no usable chat template, instead
+  of silently serving garbage.
+
+### Folded model-lifecycle work
+
+- **`roboticus models remove <model>`** (alias `delete`) — drop a model from the
+  primary/fallback routing chain and clear its per-model settings (policy,
+  role-eligibility, overrides, timeouts, blocked/canary references). Promotes the
+  first fallback when the primary is removed; alias-aware so `ollama/x:latest`
+  matches the configured `ollama/x`.
+- **`models list --include-inactive`** — by default the comparison table now shows
+  only active models (in routing, provider configured); `--include-inactive`
+  reveals scorecard history with a `ROUTE` column and guidance (routed models →
+  `models remove`; history-only rows → `models reset`).
+- **Terse skill index.** `list-available-skills` returns a lean id + brief index
+  (full detail on demand via `{"skill":"<id>"}`) so verbose skills no longer blow
+  the agent prompt budget.
+- **Introspection-completeness shaping.** Self-assessment / "what can you do" turns
+  are shaped to cover their full surface (capabilities, tools, memory, limits),
+  grounded in verifiable facts — placed so it never perturbs the KV-cache prefix.
+
+### Fixed
+
+- **Removed models no longer reappear.** The models-config write now does a full
+  `[models]`-table rewrite instead of an `ApplyConfigPatch` JSON-merge, so map-key
+  deletions (policy/overrides/timeouts) persist instead of being resurrected.
+- **Scorecard alias double-counting.** Scorecard rows collapse provider/`:latest`
+  aliases (`ollama/phi4-mini:latest` == `ollama/phi4-mini`) into one row.
+- **Benchmark tool-choice fidelity.** Jamba-class models that accept
+  `tool_choice=required` but answer in prose are downgraded to `auto` (and a prose
+  reply is no longer misclassified as "ignored required"); self-contained C0
+  prompts no longer arm a forced tool call they cannot honor.
+- **Scorecard scores models, not the framework.** Framework-authored
+  guard-exhaustion content (typed-evidence recovery / honest blocker) is tagged
+  `response_rejected` and excluded from the exercise scorecard.
+- **Degraded embeddings no longer poison recall.** When a configured embedding
+  provider silently drops to the n-gram floor at runtime, the daemon rebinds to the
+  validated bundled sidecar (debounced, fail-closed) instead of serving floor-grade
+  vectors.
+- **Memory no longer ingests its own degradation.** Wrong-identity ("developed by
+  Microsoft…") and degenerate low-quality turns are refused at the memory-ingest
+  gate, so they can't be recalled and compound.
+- **Explicit cancellation is honored.** "Cancel that" / "never mind" / "do X
+  instead" now neutralizes a pending action even when it stays on-topic, instead of
+  the stale action surviving.
+- **Benchmark daemon-down honesty.** `models exercise` of the bundled host with the
+  daemon down now fails with an actionable message instead of a raw connection
+  error.
+- **Bundled chat host starts on Metal again (release blocker).** The bundled
+  llama.cpp server changed `--flash-attn` to a valued argument; roboticus was
+  emitting a bare flag, so the bundled chat host failed to launch on macOS (the
+  flagship no-Ollama path). It now passes `--flash-attn on`/`off` explicitly.
+- **Honest answers are no longer withheld.** When the grounding judge forgives a
+  response as honest grounded content, that forgiveness is now terminal across the
+  verifier retry too — a forgiven answer is delivered instead of being re-run to
+  exhaustion and replaced with a canned "we held this back" non-answer.
+- **A typo in `config set` no longer bricks the install.** The raw config-write path
+  now validates (and recovers from a decoder panic) before writing, and all config
+  writes are atomic (temp + rename). `models remove` fully purges a model that is
+  both primary and a fallback.
+- **Telegram rendering.** Model filenames with intraword underscores
+  (`…-Q4_K_M`) render literally instead of being mangled into italics, and `/status`
+  uses clean section headers instead of terminal box-drawing rails.
+- **Clearer failure messages** for context overflow (names the local-host
+  `ctx_size`/RAM remedy) and provider outages (topology-accurate, no false "fell
+  back to a limited model"); `/api/mcp/connect` returns 400/502 for client/upstream
+  errors instead of a blanket 500.
+
+### Security
+
+- **Onboarding authority moved to the daemon.** The in-chat `/grant` flow now parses
+  in the connector and decides authority + writes RBAC in the daemon, resolving the
+  operator's actual configured authority (a config/TOML operator is no longer
+  silently refused), rejecting operator self-grant, and writing the role atomically.
+- **Scoped CLI runner ratified.** Cleared by an independent security review and an
+  adversarial pass (no-shell direct exec, bare-name allowlist enforced on both
+  sides, fail-closed when unconfigured, gated as a dangerous capability) — its
+  threat surface is a strict subset of the existing bash tool.
+- **The tool-policy gate fails closed.** With no policy engine wired, a dangerous
+  tool is denied rather than allowed.
+- **Subprocess execution hardened** — output is bounded at write time and the
+  process group is killed on timeout.
 
 ## [1.3.7] - 2026-06-27
 

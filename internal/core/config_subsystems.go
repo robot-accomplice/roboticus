@@ -281,6 +281,29 @@ type ContextBudgetConfig struct {
 	L3                int     `json:"l3" toml:"l3" mapstructure:"l3"`
 	ChannelMinimum    string  `json:"channel_minimum" toml:"channel_minimum" mapstructure:"channel_minimum"`
 	SoulMaxContextPct float64 `json:"soul_max_context_pct" toml:"soul_max_context_pct" mapstructure:"soul_max_context_pct"`
+	// SlowRouteBudget caps the TOTAL context budget on a slow local route (the bundled
+	// chat host and other local providers), where uncached prefill dominates latency: a
+	// generous ceiling that only bites when history is long, trimming deep history on
+	// high-tier turns while leaving normal short conversations untouched. The system
+	// prompt (soul cap) and memory are protected; history — selected last — absorbs the
+	// cut. 0 = the code default (DefaultSlowRouteContextBudget); set higher to trim less
+	// (more history) or lower to trim more (faster, less continuity).
+	SlowRouteBudget int `json:"slow_route_budget,omitempty" toml:"slow_route_budget" mapstructure:"slow_route_budget"`
+}
+
+// DefaultSlowRouteContextBudget is the generous default ceiling ContextBudgetConfig.
+// SlowRouteBudget resolves to when unset (0). Chosen so it only trims high-tier (L2/L3)
+// turns carrying a long history — the pathological uncached-prefill case on a slow local
+// route — while leaving typical turns (already at or below it) unaffected.
+const DefaultSlowRouteContextBudget = 12288
+
+// EffectiveSlowRouteBudget resolves the slow-local-route context ceiling: the operator's
+// SlowRouteBudget when set (>0), else the generous default.
+func (c ContextBudgetConfig) EffectiveSlowRouteBudget() int {
+	if c.SlowRouteBudget > 0 {
+		return c.SlowRouteBudget
+	}
+	return DefaultSlowRouteContextBudget
 }
 
 // BudgetForTier returns the token budget for a given tier (0=L0, 1=L1, 2=L2, 3=L3).

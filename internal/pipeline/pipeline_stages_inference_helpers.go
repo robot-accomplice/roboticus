@@ -59,7 +59,12 @@ func (p *Pipeline) recordPreInferenceDiagnostics(ctx context.Context, session *S
 			toolNames = append(toolNames, def.Function.Name)
 		}
 		approxTokens := approximateSessionTokens(session)
-		pressure := classifyContextPressure(approxTokens, toolCount)
+		// The tool-schema preamble is rendered inline into the system block and is
+		// often the dominant term on a tool-heavy turn, so the pressure signal must
+		// see it; a messages-only figure is blind to exactly the turns that overflow.
+		toolTokens := toolSchemaTokens(selectedTools)
+		assembledApproxTokens := approxTokens + toolTokens
+		pressure := classifyContextPressure(assembledApproxTokens, toolCount)
 		dr.SetSummaryField("turn_id", turnID)
 		dr.SetSummaryField("session_id", session.ID)
 		dr.SetSummaryField("channel", cfg.ChannelLabel)
@@ -71,6 +76,11 @@ func (p *Pipeline) recordPreInferenceDiagnostics(ctx context.Context, session *S
 		dr.SetSummaryField("request_messages_json", captureAssembledPrompt(messages))
 		dr.SetSummaryField("request_tools", toolCount)
 		dr.SetSummaryField("request_approx_tokens", approxTokens)
+		// Rule 14: record the tool-schema preamble and the assembled total separately
+		// so a context-window overflow (dominated by the tool preamble, not the
+		// conversation) is provable from recorded state instead of inferred.
+		dr.SetSummaryField("request_tool_schema_tokens", toolTokens)
+		dr.SetSummaryField("request_assembled_tokens", assembledApproxTokens)
 		dr.SetSummaryField("context_pressure", pressure)
 		dr.SetSummaryField("user_narrative", "")
 		dr.SetSummaryField("operator_narrative", "")
@@ -205,7 +215,7 @@ func (p *Pipeline) recordGuardOutcomeDiagnostics(ctx context.Context, session *S
 // signals a terminal failure. Returns done=true with a non-nil err only when
 // the turn must fail. Extracted verbatim from runStandardInferenceWithTrace
 // (~120-line function cap).
-func (p *Pipeline) handleGuardExhaustion(ctx context.Context, session *Session, guardRun *GuardRetryRun, result string, finalGuardResult ApplyResult, guardExhaustedBlocked bool, dr *TurnDiagnosticsRecorder) (string, bool, error, bool) {
+func (p *Pipeline) handleGuardExhaustion(ctx context.Context, session *Session, guardRun *GuardRetryRun, result string, finalGuardResult ApplyResult, guardExhaustedBlocked bool, dr *TurnDiagnosticsRecorder) (string, bool, bool, error, bool) {
 	guardCtx := p.buildGuardContext(session)
 	previous := result
 	// A recovery must not ship machine noise: if the projected recovery is raw
@@ -275,7 +285,12 @@ func (p *Pipeline) handleGuardExhaustion(ctx context.Context, session *Session, 
 			Int("delivered_len", len(result)).
 			Msg("guard exhaustion: delivering model content instead of a canned substitution (F25)")
 	}
-	return result, guardExhaustedBlocked, nil, false
+	// A recovered or blocked outcome ships framework-authored content (a typed-evidence
+	// projection or honest blocker), not the model's evaluable answer. Tag it so the
+	// exercise scorecard does not score framework prose as model quality. The default
+	// (F25 passthrough) ships the model's own content, so it is NOT rejected.
+	responseRejected := kind != guardExhaustionNone
+	return result, guardExhaustedBlocked, responseRejected, nil, false
 }
 
 // handleInitialGuardError handles a terminal error from the guard-retry loop:

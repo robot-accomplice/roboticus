@@ -51,7 +51,7 @@ func TestBuildAgentContext_IntrospectionQueryGetsCapabilitySnapshot(t *testing.T
 	if len(req.Messages) == 0 || req.Messages[0].Role != "system" {
 		t.Fatalf("expected system prompt in first message")
 	}
-	prompt := req.Messages[0].Content
+	prompt := systemText(req)
 	if !strings.Contains(prompt, "## Capability Snapshot") {
 		t.Fatal("expected capability snapshot in system prompt")
 	}
@@ -87,7 +87,7 @@ func TestBuildAgentContext_NonIntrospectionQueryDoesNotInjectCapabilitySnapshot(
 	if len(req.Messages) == 0 || req.Messages[0].Role != "system" {
 		t.Fatalf("expected system prompt in first message")
 	}
-	if strings.Contains(req.Messages[0].Content, "## Capability Snapshot") {
+	if strings.Contains(systemText(req), "## Capability Snapshot") {
 		t.Fatal("non-introspection turn should not pay capability snapshot prompt tax")
 	}
 }
@@ -148,7 +148,7 @@ func TestBuildAgentContext_ToolCapabilityQueryGetsCapabilitySnapshot(t *testing.
 	if len(req.Messages) == 0 || req.Messages[0].Role != "system" {
 		t.Fatalf("expected system prompt in first message")
 	}
-	prompt := req.Messages[0].Content
+	prompt := systemText(req)
 	if !strings.Contains(prompt, "## Capability Snapshot") {
 		t.Fatal("expected capability snapshot for tool-capability query")
 	}

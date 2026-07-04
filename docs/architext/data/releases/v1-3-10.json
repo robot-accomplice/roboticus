@@ -1,0 +1,232 @@
+{
+  "id": "v1-3-10",
+  "version": "1.3.10",
+  "name": "v1.3.10",
+  "status": "completed",
+  "posture": "shipped",
+  "targetDate": "2026-07-03",
+  "releasedAt": "2026-07-03T13:46:05Z",
+  "summary": "A fast patch (forestalling v1.4.0) whose litmus is: a bundled local 7-9B quantized GGUF works as an effective everyday assistant. HEADLINE: turnkey MCP OAuth — `roboticus mcp auth <NAME>` runs the full RFC 9728 -> 8414 -> 7591 discovery + PKCE flow, stores the token in the machine keystore, and the daemon resolves + refreshes it on startup, so an OAuth-protected MCP server connects with no token to paste. Plus local-assistant behavioral fixes (strip unclosed/dangling <think> so thinking-model reasoning never leaks; auto-hydrate a directly-called catalog tool so a weak model isn't blocked from a tool it named; the LittleLamb router judges the drafted reply instead of the bare request; answer-fidelity guards catch context-dump echoes); honest labeling (the bundled-local placeholder eliminated from routing + config, real model name everywhere; embedding dropdown always offers bundled-llama.cpp; themed dashboard dropdowns); daemon restart reports old+new PID; and a full documentation sweep. Candidate pending soak + ABORT premortem + operator tag gate.",
+  "targetWindow": "Patch-only cadence (v1.3.4+): soak + ABORT gated. Candidate 2026-07-03.",
+  "lastUpdated": "2026-07-03T00:00:00Z",
+  "updateSource": "v1.3.10 ABORT + hardening (2026-07-03): the release premortem (docs/releases/v1.3.10-abort.md) returned NO-GO on 4 confirmed defects in 2 clusters — answer-fidelity over-match (the <think>-strip truncated any answer containing the literal tags; the '### Tool Operations' guard marker redacted legit runbooks) and MCP OAuth under-hardening (SSRF in discovery/registration/token; no structured RCA trail). All 4 converted on new frozen HEAD f2252e90: transform.go anchored to leading reasoning; guards.go anchored to heading+bullet; new internal/netguard.GuardedHTTPClient (dial + per-redirect egress validation) wired into mcp/oauth + oauth token calls; getJSON status+body + ConfigsFromCoreEntriesWithAuth -> daemon errBus. Each fix regression-tested. THREE behavioral soaks run across the cycle (Mac prod stopped to remove contention); every v1.3.10-changed path passed clean and the recall fix was net-positive (continuity_after_blocked_execution went red->green). The residual battery/answer-fidelity-live failures ROTATED every run and RCA'd from the retained state.db to ONE pre-existing systemic root — a weak cloud model relaying a raw tool result verbatim ('Here is what I gathered: <tool> result: ...') for any tool (recall_memory fixed narrowly this cycle; obsidian_write et al remain). Not v1.3.10-introduced; the systemic generation-time answer-fidelity fix is scoped to v1.4.0 (task_86700bde). Also folded this cycle: smoke-gate repoint (the vacuous TestLiveSmokeTest gate now runs the real 18 TestSmoke_* tests) and a rune-safe recall preview truncation (invalid-UTF-8 correctness bug). Full `go test ./...` + `go test -race ./...` + vet GREEN on the tagged HEAD; content gates (marker/notes/changelog) green. OPERATOR GO 2026-07-03: tag v1.3.10; systemic answer-fidelity fix leads v1.4.0. Two parity features (agent MCP status tool; dashboard OAuth Connect) queued to v1.4.0 — named + justified below. Reconcile to completed/shipped after the release pipeline is green.",
+  "scope": {
+    "required": [
+      {
+        "id": "mcp-oauth-turnkey",
+        "title": "Turnkey MCP OAuth — `mcp auth`, no token to paste",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "mcp-connectivity",
+        "dependsOn": [],
+        "summary": "`roboticus mcp auth <NAME>` runs the full discovery chain (RFC 9728 protected-resource metadata -> RFC 8414 authorization-server metadata -> RFC 7591 dynamic client registration) + a PKCE authorize-code flow on a loopback redirect, stores the token in the machine keystore, and the daemon resolves + refreshes it on startup (ConfigsFromCoreEntriesWithAuth) so a configured OAuth MCP server connects on next restart. Static auth_token_env bearer servers keep working unchanged (additive).",
+        "evidence": [
+          "06820311 OAuth turnkey discovery + dynamic client registration (foundation)",
+          "ec95d130 mcp auth CLI + token storage + apply + auto-refresh",
+          "internal/mcp/oauth.go DiscoverAndRegister/AuthorizeMCPServer/resolveMCPOAuthBearer",
+          "internal/daemon/daemon_subsystems.go ConfigsFromCoreEntriesWithAuth"
+        ]
+      },
+      {
+        "id": "thinking-model-leak-strip",
+        "title": "Strip unclosed/dangling <think> so reasoning never leaks",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "local-assistant",
+        "dependsOn": [],
+        "summary": "ReasoningExtractor.Transform now strips an unclosed <think>...(EOF) and a dangling ...</think> after removing closed reasoning blocks, so a reasoning GGUF cut off mid-thought never leaks scratch work into the user-visible answer.",
+        "evidence": [
+          "91b90c66 strip unclosed/dangling <think> (unclosedThinkRe + danglingThinkCloseRe)"
+        ]
+      },
+      {
+        "id": "weak-model-tool-hydration",
+        "title": "Auto-hydrate a directly-called catalog tool",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "local-assistant",
+        "dependsOn": [],
+        "summary": "A direct call to a real, registered catalog tool that is off the current session surface auto-hydrates that tool and proceeds (SetSelectedToolDefs + tool_auto_hydrated), instead of bouncing a weak model into a request_tools two-step it often fumbles. Runs BEFORE enforceToolPolicy, so authority is still enforced.",
+        "evidence": [
+          "e2b584cd auto-hydrate catalog tools on direct call (loop_act_guards.go blockToolNotOnSurface)"
+        ]
+      },
+      {
+        "id": "littlelamb-context-aware",
+        "title": "LittleLamb router judges the drafted reply, not the bare request",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "local-assistant",
+        "dependsOn": [],
+        "summary": "Route(ctx, userMessage, assistantDraft, tools): the constrained-router backstop now sees the model's own draft answer and forces a tool call only when the draft genuinely fails the request (adequacy judgement), instead of over-forcing tools on turns already answered well. Roots the v1.3.9 answer-fidelity RCA (littlelamb-router-context-aware-tool-grounding).",
+        "evidence": [
+          "e1ede0c2 context-aware router — judge the draft (buildPrompt reframed to adequacy)",
+          "loop_textfallback.go passes resp.Content as the draft"
+        ]
+      },
+      {
+        "id": "answer-fidelity-context-dump-guard",
+        "title": "Guards catch weak-model context-dump echoes",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "local-assistant",
+        "dependsOn": [],
+        "summary": "SystemPromptLeakGuard's marker list gains the framework-scaffolding echoes a small model parrots back (### Tool Operations, [Current-session ... topic anchor, | EvidenceRefs:, | FailedHypotheses:, ...), so context-dump leaks never reach the user.",
+        "evidence": [
+          "4d06baaa catch weak-model context-dump echoes (guards.go marker list)"
+        ]
+      },
+      {
+        "id": "bundled-local-placeholder-eliminated",
+        "title": "Eliminate the bundled-local placeholder — real model name everywhere",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "honesty-docs",
+        "dependsOn": [],
+        "summary": "The bundled chat host routes + reports by the real model name/file (bundled-llama.cpp/<gguf>) in routing and config, not a bundled-local placeholder. Follows the v1.3.9 chat-host reporting fix (#28) into the routing/config layer (Jon's 4th flag on this).",
+        "evidence": [
+          "3edddde1 SidecarChatRoutingSpecForSpec(BundledChatFloorSpec) replaces the placeholder in providers_from_config.go + setup.go"
+        ]
+      },
+      {
+        "id": "embedding-provider-bundled-default",
+        "title": "Embedding dropdown always offers bundled-llama.cpp (recommended)",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "dashboard-ux",
+        "dependsOn": [],
+        "summary": "The embedding-provider dropdown always offers 'bundled-llama.cpp (recommended)' as a first-class option, folding the legacy llama-cpp / bundled-embedder spellings into it — the local-first embedder is always one click away.",
+        "evidence": [
+          "776ddd62 always offer bundled-llama.cpp as the embedding provider (#6a, dashboard_spa.html)"
+        ]
+      },
+      {
+        "id": "themed-dropdowns",
+        "title": "Themed dashboard dropdowns (progressive enhancement)",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "low",
+        "owner": "maintainer",
+        "workstreamId": "dashboard-ux",
+        "dependsOn": [],
+        "summary": "A styled custom control is layered over the native <select> via progressive enhancement (MutationObserver, textContent-safe, dispatches a bubbling change), so dropdowns match the console theme while staying keyboard/screen-reader accessible and degrading to native if scripting is off.",
+        "evidence": [
+          "053c2930 themed custom dropdown replaces the unstyled native <select> (#6b)"
+        ]
+      },
+      {
+        "id": "daemon-restart-pid",
+        "title": "daemon restart reports old + new PID",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "low",
+        "owner": "maintainer",
+        "workstreamId": "local-assistant",
+        "dependsOn": [],
+        "summary": "roboticus daemon restart reports both the old and the new PID, so a restart is verifiable at a glance instead of guessing whether the process rolled. (The minor feature the operator requested at the top of the cycle.)",
+        "evidence": [
+          "1677bfc8 reliably report the restarted daemon's NEW pid"
+        ]
+      },
+      {
+        "id": "documentation-sweep",
+        "title": "Full documentation sweep",
+        "kind": "chore",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "honesty-docs",
+        "dependsOn": [],
+        "summary": "Remove superseded/orphaned artifacts + dedup root stubs + fix all dead links; correct the README guard chain (real 15-guard chain) + stale counts; fix false fields/defaults in configuration.md + add an honest section index; reconcile memory-architecture-spec.md FTS-trigger contradictions (incl. the false marshalOpenAI() ref); rewrite the orphaned HEALTH_CHECK doc to the real health/mechanic surfaces; refresh wiki staleness (bundled embedder vs Ollama, v1.3.0 framing).",
+        "evidence": [
+          "8db29425 sweep phase 1 (remove superseded, dedup, dead links)",
+          "259ef5de link/index fixes missed by 8db29425",
+          "1b5284ad README guard chain + counts",
+          "de841a98 configuration.md fields + HEALTH_CHECK rewrite",
+          "f946f015 memory-spec FTS + wiki staleness + config section index",
+          "e92e98ff/39f93622 architext GPU + Release Truth reconcile"
+        ]
+      }
+    ],
+    "stretch": [],
+    "planned": [],
+    "deferred": [
+      {
+        "id": "agent-mcp-status-tool",
+        "title": "Agent-facing MCP visibility (read-only status tool)",
+        "kind": "feature",
+        "status": "deferred",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "mcp-connectivity",
+        "dependsOn": [],
+        "summary": "QUEUED to v1.4.0: today the agent only sees tools from ALREADY-CONNECTED MCP servers (RegisterMCPTools/SyncMCPTools), so a configured-but-unauthorized server is invisible — the assistant can't tell the operator 'Notion is wired but needs authorizing (mcp auth notion)'. WHY deferred: it is a NEW agent capability (Context plumbing for config + connection-manager + keystore, new tool + schema + tests + prompt surface, and it adds to the tool-schema preamble this line has been trimming for latency) — the same class as the operator-behest self-config feature already scheduled for v1.4.0. Keeping it out preserves the fast-patch scope.",
+        "evidence": [
+          "91718c1d docs(roadmap): agent operational self-service parity with the user CLI",
+          "internal/agent/tools/mcp_bridge.go only bridges connected servers"
+        ]
+      },
+      {
+        "id": "dashboard-oauth-connect",
+        "title": "Dashboard OAuth Connect button (non-CLI MCP auth)",
+        "kind": "feature",
+        "status": "deferred",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "mcp-connectivity",
+        "dependsOn": [],
+        "summary": "QUEUED to v1.4.0: MCP OAuth ships CLI-first (mcp auth). A non-CLI dashboard path (a Connect button in the server modal, which today only exposes the static auth_token_env field) needs a daemon-side ASYNC OAuth endpoint — the browser authorize flow driven from a background daemon rather than a foreground CLI. WHY deferred: that is a design pass (async redirect handling + SPA round-trip), not a patch-sized change.",
+        "evidence": [
+          "internal/api/dashboard_spa.html MCP server modal exposes only auth_token_env",
+          "cmd/channels/mcp_cmd.go mcpAuthCmd is the current (CLI) surface"
+        ]
+      },
+      {
+        "id": "agent-self-config",
+        "title": "Agent updates its own config at operator behest",
+        "kind": "feature",
+        "status": "deferred",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "local-assistant",
+        "dependsOn": [],
+        "summary": "QUEUED to v1.4.0 (operator directive): let the agent update its own configuration at the behest of its operator. WHY deferred: it is the flagship v1.4.0 capability and needs its own authority/validation design (the validated write path: safeUnmarshalConfig + Validate + atomicWriteFile, with authority increases gated).",
+        "evidence": [
+          "d4808241 docs(roadmap): v1.4.0 — agent updates its own config at operator behest"
+        ]
+      }
+    ]
+  },
+  "workstreams": [
+    {
+      "id": "mcp-connectivity",
+      "title": "MCP connectivity — turnkey OAuth + agent/dashboard parity (v1.4.0)"
+    },
+    {
+      "id": "local-assistant",
+      "title": "Local assistant — thinking-leak, tool hydration, router, guards"
+    },
+    {
+      "id": "dashboard-ux",
+      "title": "Dashboard UX — bundled embedder default + themed dropdowns"
+    },
+    {
+      "id": "honesty-docs",
+      "title": "Honesty + documentation — real model name, full doc sweep"
+    }
+  ]
+}

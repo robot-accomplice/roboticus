@@ -559,7 +559,7 @@
           "from": "memory-system",
           "to": "sqlite-store",
           "action": "curate and repair memory",
-          "summary": "Background maintenance dedupes, indexes, prunes, and repairs memory state.",
+          "summary": "Background maintenance dedupes, indexes, prunes, repairs memory state, and rebuilds the knowledge-graph clusters (phaseClustering) over the freshly-backfilled embeddings, persisting a wholesale-replaced grouping.",
           "data": ["memory-records", "telemetry"]
         },
         {
@@ -1382,6 +1382,85 @@
       "observability": ["release notes", "scorecards", "manual evidence files", "CI status"],
       "verification": ["Release checklist", "Manual release drill", "Final architecture-rules audit"],
       "knownGaps": ["v1.1.0 closure plan still has open manual and implementation gates."]
+    },
+    {
+      "id": "chat-host-startup",
+      "name": "A-la-carte GPU backend provisioning for the bundled chat host",
+      "summary": "No GPU binary is bundled (v1.3.9). The chat sidecar starts immediately on the CPU/Metal binary, the daemon detects the host silicon, background-fetches ONLY that GPU backend's llama-server (SHA256-verified) from the pinned llama.cpp release, waits for the chat model to finish downloading and serve, then hot-restarts the sidecar onto the GPU binary — falling back native to Vulkan to CPU so a no-GPU or offline host stays on the working CPU/Metal baseline.",
+      "trigger": "Daemon startup (startChatSidecar) or a vendor-native GPU binary failing its runtime probe (native to Vulkan downgrade).",
+      "actors": ["daemon-runtime", "hardware-assessment", "llm-service"],
+      "status": "implemented",
+      "steps": [
+        {
+          "id": "serve-cpu-first",
+          "from": "daemon-runtime",
+          "to": "llm-service",
+          "action": "start the chat sidecar immediately on the CPU/Metal binary (never boot-blocking)",
+          "summary": "The local chat route is up on the working baseline before any GPU work; macOS uses Metal built into the CPU binary.",
+          "data": ["telemetry"]
+        },
+        {
+          "id": "detect-silicon",
+          "from": "daemon-runtime",
+          "to": "hardware-assessment",
+          "action": "detect host GPU silicon → preferred backend",
+          "summary": "PreferredGPUBackend picks the vendor-native backend (CUDA/ROCm/SYCL) else the cross-vendor Vulkan; macOS / CPU-only hosts have no fetchable backend and stay on CPU/Metal.",
+          "data": ["runtime-config"]
+        },
+        {
+          "id": "fetch-backend",
+          "from": "daemon-runtime",
+          "to": "llm-service",
+          "action": "background-fetch ONLY the preferred backend's llama-server from the pinned llama.cpp release, SHA256-verified fail-closed",
+          "summary": "ProvisionGPUBinaryBackend pulls the backend-keyed asset from the ggml-org/llama.cpp b9632 release over the network and verifies its digest before extraction; skipped when already deployed or the backend was marked unusable.",
+          "data": ["tool-artifacts", "public-metadata"]
+        },
+        {
+          "id": "await-model-serving",
+          "from": "llm-service",
+          "to": "daemon-runtime",
+          "action": "wait for the chat GGUF to finish downloading and the sidecar to serve before restarting",
+          "summary": "waitForChatSidecarServing gates the hot-restart so it never cancels the in-flight model download that runs under the sidecar context (the first-boot race that stranded an AMD host on CPU).",
+          "data": ["telemetry"]
+        },
+        {
+          "id": "hot-restart-onto-gpu",
+          "from": "daemon-runtime",
+          "to": "llm-service",
+          "action": "hot-restart the chat sidecar onto the fetched GPU binary with no daemon restart",
+          "summary": "RestartChatSidecar swaps the warm, model-loaded process onto the GPU binary; ProvisionGGUF finds the verified model already on disk so the restart cannot re-race the download.",
+          "data": ["runtime-config"]
+        },
+        {
+          "id": "runtime-fallback",
+          "from": "llm-service",
+          "to": "daemon-runtime",
+          "action": "functional-probe the GPU binary at generation; on vendor-native failure mark it unusable and downgrade native → Vulkan → CPU",
+          "summary": "runChatWithGPUFallback validates via /health + one-shot generation; a failed vendor-native backend is recorded unusable and the daemon fetches the cross-vendor Vulkan binary, so a Vulkan-capable host recovers a GPU path instead of being stranded on CPU.",
+          "data": ["telemetry"]
+        }
+      ],
+      "guarantees": [
+        "No GPU binary is bundled: a fresh install serves the local chat route on the CPU/Metal baseline immediately and never boot-blocks on the GPU fetch.",
+        "The GPU-binary archive is SHA256-verified fail-closed before extraction; a digest mismatch aborts the swap and leaves the CPU/Metal binary running.",
+        "The hot-restart waits for the chat model to finish downloading and serve, so it never cancels the in-flight GGUF download (first-boot race).",
+        "macOS always uses Metal (built into the CPU binary); no fetchable GPU backend, so no provision runs."
+      ],
+      "failureBehavior": [
+        "An offline or failed GPU-binary fetch leaves the box on the working CPU/Metal baseline and is retried on the next boot.",
+        "A vendor-native GPU binary that fails its functional probe is marked unusable and the daemon downgrades to the cross-vendor Vulkan binary; Vulkan or absent is terminal CPU, so there is no downgrade loop."
+      ],
+      "observability": [
+        "Backend selection, fetch outcome (fetched / already-deployed / failed), the model-ready wait, the hot-restart, and the probe result are logged at chat-host startup; /status reports the resolved backend (cuda-gpu / rocm-gpu / sycl-gpu / vulkan-gpu / metal / cpu)."
+      ],
+      "knownGaps": [
+        "Vendor-native CUDA offload is validated on hardware post-v1.3.9 (no Linux CUDA in the b9632 asset set; a Windows RTX 3080 pass is pending); Vulkan / ROCm / SYCL selection and the native→Vulkan→CPU fallback are unit + race tested."
+      ],
+      "verification": [
+        "internal/daemon chat_sidecar_provision (waitForChatSidecarServing) + chat sidecar tests + -race",
+        "internal/llm gpu_binary_provision (backend asset table, b9632 SHA256 pins, release-drift test)",
+        "internal/hardware PreferredGPUBackend / classifyGPU / Detect tests"
+      ]
     },
     {
       "id": "upgrade-embedder-runtime-quiesce",

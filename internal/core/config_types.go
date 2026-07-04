@@ -52,6 +52,14 @@ type MCPServerEntry struct {
 	Enabled       bool              `json:"enabled" toml:"enabled" mapstructure:"enabled"`
 	AuthTokenEnv  string            `json:"auth_token_env,omitempty" toml:"auth_token_env" mapstructure:"auth_token_env"`
 	ToolAllowlist []string          `json:"tool_allowlist,omitempty" toml:"tool_allowlist" mapstructure:"tool_allowlist"`
+	// OAuth marks a server authorized via the turnkey OAuth flow (`mcp auth <name>`):
+	// the access/refresh token lives in the keystore (key "mcp_oauth_<name>"), and the
+	// runtime applies + auto-refreshes it on connect. OAuthClientID/OAuthTokenURL are
+	// the dynamically-registered client id and the token endpoint used to refresh; they
+	// are non-secret, so they persist in config while the token stays in the keystore.
+	OAuth         bool   `json:"oauth,omitempty" toml:"oauth" mapstructure:"oauth"`
+	OAuthClientID string `json:"oauth_client_id,omitempty" toml:"oauth_client_id" mapstructure:"oauth_client_id"`
+	OAuthTokenURL string `json:"oauth_token_url,omitempty" toml:"oauth_token_url" mapstructure:"oauth_token_url"`
 }
 
 // ApprovalsConfig controls human-in-the-loop tool gating.
@@ -101,6 +109,13 @@ type AgentConfig struct {
 	GroundingJudgeEnabled       bool    `json:"grounding_judge_enabled" toml:"grounding_judge_enabled" mapstructure:"grounding_judge_enabled"`
 	GroundingJudgeModel         string  `json:"grounding_judge_model" toml:"grounding_judge_model" mapstructure:"grounding_judge_model"`
 	GroundingJudgeTimeoutMs     int     `json:"grounding_judge_timeout_ms" toml:"grounding_judge_timeout_ms" mapstructure:"grounding_judge_timeout_ms"`
+	// HomeLocation is the agent's default physical location (e.g. "Geneva,
+	// Switzerland"). Empty means unset. Scheduled tasks authored from natural
+	// language may carry an unbound placeholder ("current location") that a web
+	// provider resolves to its own default (a datacenter city); at execution the
+	// scheduler binds such placeholders to this value so location-relative tasks
+	// target the real place. See internal/schedule/location_binding.go.
+	HomeLocation string `json:"home_location" toml:"home_location" mapstructure:"home_location"`
 }
 
 // ServerConfig holds HTTP server settings.

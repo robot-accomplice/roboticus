@@ -130,6 +130,34 @@ func (r *MemoryRepository) StoreEpisodic(ctx context.Context, id, classification
 	return err
 }
 
+// MarkContacted bumps last_contacted_at = now for the given memory rows in table
+// (episodic_memory or semantic_memory), recording a recall/reinforcement "contact". This is what
+// lets recalled or reinforced memory keep its place: the cold-demotion (repairColdMemory) only
+// demotes memory whose last contact is older than the cold window, so a contacted memory's clock
+// is reset here and it never ages out. Set-based single UPDATE (brief writer lock, contention
+// discipline); a no-op on empty ids. table is a fixed internal value guarded to the known memory
+// tables, and ids are parameterized.
+func (r *MemoryRepository) MarkContacted(ctx context.Context, table string, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	if table != "episodic_memory" && table != "semantic_memory" {
+		return fmt.Errorf("MarkContacted: unsupported memory table %q", table)
+	}
+	ph := make([]byte, 0, len(ids)*2)
+	args := make([]any, len(ids))
+	for i, id := range ids {
+		if i > 0 {
+			ph = append(ph, ',')
+		}
+		ph = append(ph, '?')
+		args[i] = id
+	}
+	_, err := r.q.ExecContext(ctx,
+		"UPDATE "+table+" SET last_contacted_at = datetime('now') WHERE id IN ("+string(ph)+")", args...)
+	return err
+}
+
 // StoreSemantic upserts a semantic-memory fact.
 func (r *MemoryRepository) StoreSemantic(ctx context.Context, id, category, key, value string, confidence float64) error {
 	_, err := r.q.ExecContext(ctx,

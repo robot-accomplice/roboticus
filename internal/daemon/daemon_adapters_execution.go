@@ -12,6 +12,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/agent"
+	"roboticus/internal/agent/littlelamb"
 	"roboticus/internal/agent/memory"
 	"roboticus/internal/agent/policy"
 	"roboticus/internal/agent/skills"
@@ -50,6 +51,71 @@ type executorAdapter struct {
 	maxTurnDuration time.Duration
 	toolRecorder    agent.ToolCallRecorder
 	skillNames      func() []string
+	// boundaryKeys carries each session's HMAC trust-boundary key across the per-turn
+	// fresh *session.Session so the signed prompt prefix stays byte-stable (KV-cache reuse);
+	// SHARED with streamAdapter so both paths of a session sign with the same key.
+	boundaryKeys *boundaryKeyRegistry
+	// littleLamb is the optional constrained-call backstop, constructed once at
+	// build time when the bundled chat host AND the backstop are both enabled.
+	// nil leaves the loop behavior unchanged.
+	littleLamb *littlelamb.ConstrainedCaller
+	// bundledChatCtxSize is the resolved --ctx-size of the bundled chat sidecar
+	// (resolveChatTuning). It clamps the context budget when the primary is the
+	// bundled-local route, whose dynamic window is absent from the static model
+	// table; 0 when not applicable.
+	bundledChatCtxSize int
+}
+
+// effectiveContextWindow resolves the context window fed to the budgeter. A known
+// static model window wins; otherwise, when the primary is the bundled-local
+// sidecar (its window is the operator-configurable --ctx-size, absent from the
+// static table), clamp to that real ctx-size so heavy turns do not build requests
+// the sidecar 400s on. Else 0, and the budgeter falls back to its configured tier.
+func effectiveContextWindow(primary string, bundledCtxSize int) int {
+	return clampContextWindow(
+		llm.ContextWindowForModel(primary),
+		bundledCtxSize,
+		llm.IsBundledChatRoute(primary),
+	)
+}
+
+// clampContextWindow is the pure window-selection rule (see effectiveContextWindow).
+func clampContextWindow(staticWindow, bundledCtxSize int, primaryIsBundled bool) int {
+	if primaryIsBundled && bundledCtxSize > 0 {
+		// The bundled sidecar physically caps at its resolved --ctx-size, so a model's
+		// LARGER theoretical (static-table) window must NOT override it: a recognized
+		// bundled model (e.g. Qwen2.5-7B's 32k window) served at a smaller RAM-derived
+		// --ctx-size would otherwise let the budgeter size past what the sidecar accepts
+		// and 400 on overflow. Take the min, so the budget never exceeds the real window.
+		if staticWindow > 0 && staticWindow < bundledCtxSize {
+			return staticWindow
+		}
+		return bundledCtxSize
+	}
+	if staticWindow > 0 {
+		return staticWindow
+	}
+	return 0
+}
+
+// sessionBoundaryKey returns the session's per-session HMAC trust-boundary signing secret,
+// generating it on the session's first turn and reusing it for every later turn. Per-SESSION
+// rotation is the defense-in-depth second layer behind the deterministic forged-boundary I/O
+// strip: a leaked [BOUNDARY] sig dies at the session boundary instead of surviving the whole
+// process lifetime. Per-session (not per-turn) keeps the signed system-prompt prefix
+// byte-stable within the session, preserving its KV-cache (no per-turn prompt recompute).
+// The same key signs the prompt (promptCfg.BoundaryKey) and verifies that turn's output
+// (loopCfg.BoundarySecret), as the boundary protocol requires.
+func sessionBoundaryKey(sess *session.Session) ([]byte, error) {
+	if key := sess.BoundaryKey(); len(key) > 0 {
+		return key, nil
+	}
+	key, err := newBoundarySecret()
+	if err != nil {
+		return nil, fmt.Errorf("generate session trust-boundary key: %w", err)
+	}
+	sess.SetBoundaryKey(key)
+	return key, nil
 }
 
 func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (string, int, error) {
@@ -57,8 +123,13 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	if a.skillNames != nil {
 		promptCfg.Skills = a.skillNames()
 	}
+	key, err := a.boundaryKeys.keyFor(sess)
+	if err != nil {
+		return "", 0, err
+	}
+	promptCfg.BoundaryKey = key
 	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg, a.useDigest)
-	ctxBuilder.SetModelContextWindow(llm.ContextWindowForModel(a.llmSvc.Primary()))
+	ctxBuilder.SetModelContextWindow(effectiveContextWindow(a.llmSvc.Primary(), a.bundledChatCtxSize))
 
 	loopCfg := agent.DefaultLoopConfig()
 	loopCfg.MaxLoopDuration = effectiveLoopDuration(a.maxTurnDuration, sess, loopCfg.MaxLoopDuration, a.llmSvc.ModelCallTimeout(a.llmSvc.Primary()))
@@ -67,19 +138,39 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	// against forged boundaries.
 	loopCfg.BoundarySecret = promptCfg.BoundaryKey
 	loop := agent.NewLoop(loopCfg, agent.LoopDeps{
-		LLM:       a.llmSvc,
-		Tools:     a.tools,
-		Recorder:  a.toolRecorder,
-		Policy:    a.policy,
-		Approvals: a.approvals,
-		Injection: a.injection,
-		Memory:    a.memMgr,
-		Context:   ctxBuilder,
-		Store:     a.store,
+		LLM:        a.llmSvc,
+		Tools:      a.tools,
+		Recorder:   a.toolRecorder,
+		Policy:     a.policy,
+		Approvals:  a.approvals,
+		Injection:  a.injection,
+		Memory:     a.memMgr,
+		Context:    ctxBuilder,
+		Store:      a.store,
+		LittleLamb: a.littleLamb,
+		FetchAsset: fetchAssetProvider,
 	})
 
 	content, err := loop.Run(ctx, sess)
 	return content, loop.TurnCount(), err
+}
+
+// buildConstrainedCaller constructs the LittleLamb backstop, or returns nil to
+// leave the loop behavior unchanged. It is enabled ONLY when the bundled chat
+// host is on AND the operator opted into the constrained caller — the backstop
+// targets the bundled chat sidecar's /completion endpoint, so it is meaningless
+// without that sidecar. The base URL is the same loopback host/port the chat
+// sidecar provider uses (honoring the ROBOTICUS_CHAT_SIDECAR_PORT override).
+func buildConstrainedCaller(cfg *core.Config) *littlelamb.ConstrainedCaller {
+	if cfg == nil {
+		return nil
+	}
+	host := cfg.Models.LocalChatHost
+	if !host.Enable || !host.EnableConstrainedCaller {
+		return nil
+	}
+	port := llm.SidecarPortFromEnv(llm.EnvChatSidecarPort, llm.DefaultChatSidecarPort)
+	return littlelamb.New(llm.SidecarBaseURL(port), true)
 }
 
 func effectiveLoopDuration(configured time.Duration, sess *session.Session, fallback time.Duration, modelCallTimeout time.Duration) time.Duration {
@@ -353,6 +444,11 @@ type streamAdapter struct {
 	cacheCfg      *core.CacheConfig
 	useDigest     bool
 	skillNames    func() []string
+	// bundledChatCtxSize clamps the budget to the bundled sidecar ctx-size on the
+	// bundled-local route (see effectiveContextWindow).
+	bundledChatCtxSize int
+	// boundaryKeys is the SHARED per-session HMAC key registry (see executorAdapter).
+	boundaryKeys *boundaryKeyRegistry
 }
 
 func (a *streamAdapter) PrepareStream(ctx context.Context, sess *session.Session) (*llm.Request, error) {
@@ -360,8 +456,13 @@ func (a *streamAdapter) PrepareStream(ctx context.Context, sess *session.Session
 	if a.skillNames != nil {
 		promptCfg.Skills = a.skillNames()
 	}
+	key, err := a.boundaryKeys.keyFor(sess)
+	if err != nil {
+		return nil, err
+	}
+	promptCfg.BoundaryKey = key
 	ctxBuilder := buildAgentContext(ctx, sess, a.store, a.tools, a.embedClient, a.toolSearchCfg, promptCfg, a.budgetCfg, a.cacheCfg, a.useDigest)
-	ctxBuilder.SetModelContextWindow(llm.ContextWindowForModel(a.llmSvc.Primary()))
+	ctxBuilder.SetModelContextWindow(effectiveContextWindow(a.llmSvc.Primary(), a.bundledChatCtxSize))
 	req := ctxBuilder.BuildRequest(sess)
 	req.Stream = true
 	return req, nil

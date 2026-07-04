@@ -97,6 +97,30 @@ triggers:
 	}
 }
 
+// TestLoader_ParsesCLIAllowlist proves the loader reads the F19 cli_allowlist
+// from a structured manifest so the bare CLI binaries a skill grants flow into
+// runtime persistence and the scoped_cli gate.
+func TestLoader_ParsesCLIAllowlist(t *testing.T) {
+	dir := t.TempDir()
+	content := `name: rust-cli-tools
+description: Rust toolchain skill
+cli_allowlist:
+  - cargo
+  - rustc
+`
+	path := filepath.Join(dir, "rust.yaml")
+	_ = os.WriteFile(path, []byte(content), 0644)
+
+	skills := NewLoader().LoadFromDir(dir)
+	if len(skills) != 1 {
+		t.Fatalf("expected 1 skill, got %d", len(skills))
+	}
+	allow := skills[0].Manifest.CLIAllowlist
+	if len(allow) != 2 || allow[0] != "cargo" || allow[1] != "rustc" {
+		t.Fatalf("cli_allowlist = %#v, want [cargo rustc]", allow)
+	}
+}
+
 func TestLoader_Subdirectories(t *testing.T) {
 	dir := t.TempDir()
 

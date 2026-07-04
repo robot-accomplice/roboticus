@@ -98,6 +98,33 @@ func DefaultContextConfig() ContextConfig {
 // the budget is derived from ModelContextWindow.
 const defaultInputBudgetFraction = 0.75
 
+// completionSafetyMargin reserves a few tokens between the assembled input plus the
+// completion budget and the hard context window, so BOS/formatting/off-by-a-few token
+// counting never tips a request over the sidecar's --ctx-size (which 400s on overflow).
+const completionSafetyMargin = 256
+
+// minCompletionBudget is the floor answer budget: even on a RAM-tight window a turn must
+// get enough room for a short answer rather than a zero/negative cap.
+const minCompletionBudget = 512
+
+// completionBudget bounds generation (max_tokens) to the real answer headroom so a model —
+// especially a THINKING model — cannot run generation to the full context window before
+// producing an answer (the finish_reason=length empty pass). It is the resolved context
+// window minus the assembled input minus a safety margin, floored to minCompletionBudget.
+// Returns 0 (no cap, let the provider decide) when the window is unknown, so a cloud route
+// with no resolved window is never handed a wrong ceiling. Pairs with the sidecar
+// --reasoning-budget (which reserves answer room WITHIN this budget for thinking models).
+func (cb *ContextBuilder) completionBudget(messages []llm.Message) int {
+	window := cb.config.ModelContextWindow
+	if window <= 0 {
+		return 0
+	}
+	if headroom := window - cb.sumMessageTokens(messages) - completionSafetyMargin; headroom > minCompletionBudget {
+		return headroom
+	}
+	return minCompletionBudget
+}
+
 // residentMemoryCeiling bounds the always-resident memory block in tokens. A
 // large model window must be spent on conversation/evidence, not bulk memory:
 // without this cap, the budget/4 share scales with the window (e.g. ~12k on a
@@ -145,6 +172,17 @@ type ContextBuilder struct {
 	memory       string // current memory block
 	memoryIndex  string // lightweight memory index for recall_memory
 	toolCatalog  string // thin tool catalog injected so the model can call request_tools
+
+	// dynamicGroundingTail is the per-turn-varying grounding block (selected-tool count,
+	// proof obligations, capability snapshot, Local time / runtime metadata) that
+	// BuildSystemPromptParts splits off from the stable system prefix. It is injected as its
+	// OWN system message positioned AFTER the tool catalog — past the byte-stable static
+	// framework — so a per-turn change (esp. Local time ticking) can never perturb msg[0] and
+	// bust the llama.cpp prefix cache. Concatenating it into the system prompt (the pre-fix
+	// behavior) kept the cache capped at the Local-time offset inside msg[0]; splitting it into
+	// a distinct message is what lets the whole static prefix cache cross-turn (Duncan+Neufreund
+	// recorded-state RCA). HMAC-wrapped independently by the daemon; security is unchanged.
+	dynamicGroundingTail string
 
 	// systemNotes are additional ambient system messages produced by
 	// pipeline stages (e.g. hippocampus summary, checkpoint restore note)
@@ -196,6 +234,11 @@ func (cb *ContextBuilder) SetMemoryIndex(index string) {
 // descriptions) injected as a system message so the model can see what it may
 // hydrate via request_tools.
 func (cb *ContextBuilder) SetToolCatalog(catalog string) { cb.toolCatalog = catalog }
+
+// SetDynamicGroundingTail sets the per-turn grounding tail injected as its own system
+// message after the tool catalog (see the field doc). Empty leaves it off — a turn whose
+// prompt has no dynamic tail keeps the same message shape as before.
+func (cb *ContextBuilder) SetDynamicGroundingTail(tail string) { cb.dynamicGroundingTail = tail }
 
 // SetModelContextWindow sets the resolved model's input context window so the
 // budget tracks the model's real capacity instead of the fixed tier. A value of

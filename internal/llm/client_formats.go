@@ -65,6 +65,17 @@ func (c *Client) marshalOpenAICompatibleWithMessages(req *Request, msgs []map[st
 		"messages": msgs,
 		"stream":   req.Stream,
 	}
+	// cache_prompt asks a llama.cpp server to REUSE the slot's KV cache for the matching
+	// prompt prefix instead of re-prefilling the whole prompt every turn. On the bundled
+	// local host this is the dominant responsiveness lever (measured: two byte-identical
+	// back-to-back requests reused only ~6 tokens → the ~3900-token stable prefix was
+	// re-evaluated every turn at ~293 tok/s ≈ 27s of prompt-eval). It is a llama.cpp
+	// extension, so it is sent ONLY to a local provider — a cloud OpenAI-compatible API
+	// may reject an unknown field. Its reuse only extends as far as the prompt matches
+	// byte-for-byte from the front, so it pairs with a stable-prefix message ordering.
+	if c.provider != nil && c.provider.IsLocal {
+		payload["cache_prompt"] = true
+	}
 	if req.MaxTokens > 0 {
 		payload["max_tokens"] = req.MaxTokens
 	}
@@ -81,9 +92,27 @@ func (c *Client) marshalOpenAICompatibleWithMessages(req *Request, msgs []map[st
 	}
 	if len(req.Stop) > 0 {
 		payload["stop"] = req.Stop
+	} else if c.provider != nil && c.provider.IsLocal {
+		// A local llama.cpp / Ollama chat model can emit chat-template turn/EOS control
+		// tokens as TEXT past its turn (the same leak StripProviderControlTokens cleans from
+		// OUTPUT); stop generation ON them so the agent loop's parse boundary stays clean and
+		// the model does not run on into a hallucinated next turn (wasted generation on the
+		// single local cognition slot). These markers never appear inside a single legitimate
+		// assistant turn, so a model family that doesn't use one simply never trips it (no-op).
+		// Local-only, mirroring cache_prompt above; cloud providers apply their own templates
+		// and keep the caller's explicit Stop.
+		payload["stop"] = localChatStopSequences
 	}
 	return json.Marshal(payload)
 }
+
+// localChatStopSequences are the chat-template turn/EOS control tokens generation stops on
+// for a LOCAL chat route (bundled llama.cpp sidecar or local Ollama). It is the union of the
+// common instruct families — ChatML (<|im_start|>/<|im_end|>), GPT (<|endoftext|>), Llama
+// (</s>) — so it is model-agnostic within the local catalog. It mirrors the agent-side output
+// strip list (chatTemplateControlTokens) but is a distinct generation-control concern applied
+// at the provider request boundary.
+var localChatStopSequences = []string{"<|im_start|>", "<|im_end|>", "<|eom|>", "<|endoftext|>", "</s>"}
 
 func (c *Client) marshalAnthropic(req *Request) ([]byte, error) {
 	meta := c.normalizeProviderMessages(req)

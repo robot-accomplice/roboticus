@@ -13,6 +13,44 @@ func TestBuildSystemPrompt_ContainsAgentName(t *testing.T) {
 	}
 }
 
+// The STABLE prompt part must be byte-identical when only DYNAMIC content changes, so the
+// daemon's HMAC-wrapped stable prefix stays byte-identical across turns and the llama.cpp KV
+// cache reuses it (the prefix-cache responsiveness fix: wrapping the whole prompt made the
+// byte-0 HMAC vary every turn because it signed the volatile tail). Verified with AND without
+// a boundary key (the signed per-section markers on stable sections must also be stable).
+func TestBuildSystemPromptParts_StablePrefixByteStableAcrossDynamicChange(t *testing.T) {
+	base := PromptConfig{AgentName: "Roboticus", ToolNames: []string{"recall_memory"}}
+	cfgA, cfgB := base, base
+	cfgA.CapabilitySummary, cfgA.ProofObligations = "capability snapshot A", "prove alpha"
+	cfgB.CapabilitySummary, cfgB.ProofObligations = "capability snapshot B totally different", "prove beta gamma delta"
+
+	stableA, dynamicA := BuildSystemPromptParts(cfgA)
+	stableB, dynamicB := BuildSystemPromptParts(cfgB)
+
+	if stableA != stableB {
+		t.Fatalf("stable prefix must be byte-identical when only dynamic content changes (prefix-cache fix); it differed")
+	}
+	if dynamicA == dynamicB {
+		t.Fatalf("dynamic tail must reflect the changed dynamic content; it was identical")
+	}
+	if strings.Contains(stableA, "capability snapshot A") {
+		t.Errorf("dynamic capability snapshot leaked into the stable prefix (would poison the cache)")
+	}
+	if !strings.Contains(dynamicA, "capability snapshot A") {
+		t.Errorf("capability snapshot must be in the dynamic tail")
+	}
+
+	// With a boundary key, the signed per-section markers on the stable sections must ALSO be
+	// stable (same key + same stable content), so the daemon's TagContent(stable) is byte-identical.
+	key := []byte("test-boundary-key-0123456789abcdef")
+	cfgA.BoundaryKey, cfgB.BoundaryKey = key, key
+	kStableA, _ := BuildSystemPromptParts(cfgA)
+	kStableB, _ := BuildSystemPromptParts(cfgB)
+	if kStableA != kStableB {
+		t.Fatalf("with a boundary key, the signed stable prefix must still be byte-identical across a dynamic change")
+	}
+}
+
 func TestBuildSystemPrompt_FirmwareAlwaysPresentAndFirst(t *testing.T) {
 	cfg := PromptConfig{AgentName: "Roboticus"}
 	prompt := BuildSystemPrompt(cfg)
@@ -259,5 +297,101 @@ func TestBuildSystemPrompt_Empty(t *testing.T) {
 	prompt := BuildSystemPrompt(cfg)
 	if prompt == "" {
 		t.Error("should produce non-empty prompt even with empty config")
+	}
+}
+
+// TestBuildSystemPrompt_StablePrefixBeforeDynamicTail pins the KV-cache prefix
+// contract: every per-turn-STABLE section must appear before every per-turn-
+// DYNAMIC section. llama-server (and any prefix-caching backend) reuses the
+// longest common prompt prefix across consecutive turns and re-prefills from the
+// first divergent token; a representative measurement on the bundled chat host
+// showed a ~3900-token stable prefix reused in ~58ms vs a ~11s full re-prefill
+// when a single per-turn token was injected at the START. So if any dynamic block
+// (local time, selected-tool count, turn-targeted grounding) leaks back into the
+// stable prefix, the cache is defeated and every turn pays full prefill. This
+// test fails loudly on that regression.
+func TestBuildSystemPrompt_StablePrefixBeforeDynamicTail(t *testing.T) {
+	// Populate every conditional section so all of them render.
+	cfg := PromptConfig{
+		AgentName:               "Bot",
+		Personality:             "Stable identity text.",
+		Operator:                "Operator context.",
+		Directives:              "Active directive.",
+		Skills:                  []string{"alpha"},
+		SkillDescriptions:       map[string]string{"alpha": "alpha skill"},
+		Version:                 "9.9.9",
+		Model:                   "test-model",
+		Workspace:               "/tmp/ws",
+		ToolNames:               []string{"search", "read_file", "bash", "write_file"},
+		ToolDescs:               [][2]string{{"search", "s"}, {"read_file", "r"}},
+		BoundaryKey:             []byte("k"),
+		BudgetTier:              0, // L0 -> explicit Safety block in the stable prefix
+		ProofObligations:        "Ground the answer.",
+		CapabilitySummary:       "cap snapshot",
+		ConfiguredAccessSummary: "configured access facts",
+		SkillGuidance:           "skill steering",
+		OnboardingGuidance:      "onboarding nudge",
+		InspectionTarget:        "/tmp/target",
+		FailedSources:           "http://failed.example",
+		DestinationTarget:       "/tmp/dest",
+		ToolProfile:             "focused_source_code",
+	}
+	prompt := BuildSystemPrompt(cfg)
+
+	// Stable-prefix section headers (byte-identical across turns for this agent).
+	stable := []string{
+		"## Immutable User-Agent Contract",
+		"## Identity",
+		"## Active Skills",
+		"## Framework Vocabulary",
+		"## Tool Use",
+		"## Introspection", // matches both "## Introspection" and "## Operational Introspection"
+		"## Safety",
+		"## Trust Boundaries",
+	}
+	// Dynamic-tail section headers (per-turn-varying).
+	dynamic := []string{
+		"## Selected Tools",
+		"## Turn Proof Obligations",
+		"## Capability Snapshot",
+		"## Configured Access",
+		"## Active Skill Guidance",
+		"## Onboarding",
+		"## Inspection Target",
+		"## Previously Failed Sources",
+		"## Destination Target",
+		"## Source-Backed Code Contract",
+		"## Runtime Context", // carries the per-turn local time
+	}
+
+	// The latest stable section must come before the earliest dynamic section.
+	lastStable := -1
+	for _, h := range stable {
+		idx := strings.Index(prompt, h)
+		if idx < 0 {
+			t.Fatalf("expected stable section %q to be present", h)
+		}
+		if idx > lastStable {
+			lastStable = idx
+		}
+	}
+	firstDynamic := len(prompt)
+	for _, h := range dynamic {
+		idx := strings.Index(prompt, h)
+		if idx < 0 {
+			t.Fatalf("expected dynamic section %q to be present", h)
+		}
+		if idx < firstDynamic {
+			firstDynamic = idx
+		}
+	}
+	if lastStable >= firstDynamic {
+		t.Fatalf("KV-cache prefix regression: a dynamic section (at byte %d) precedes a stable section (latest at byte %d); all per-turn dynamic content must be in the tail", firstDynamic, lastStable)
+	}
+
+	// The per-turn local time must NOT appear before any stable section — the
+	// sharpest single cache-breaker. Assert it lands in the dynamic tail.
+	if ltIdx := strings.Index(prompt, "- Local time:"); ltIdx < 0 || ltIdx < lastStable {
+		t.Fatalf("local time must be in the dynamic tail (after the stable prefix); got index %d, lastStable %d", ltIdx, lastStable)
 	}
 }

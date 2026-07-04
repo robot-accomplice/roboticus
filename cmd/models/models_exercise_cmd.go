@@ -24,6 +24,12 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// exerciseResultBatchSize is how many scored prompt rows the exercise buffers before
+// flushing them to state.db in ONE transaction. Batching keeps the SQLite writer lock
+// held briefly and INFREQUENTLY so a concurrent daemon's API handlers are not starved
+// (the observed wedge). Small enough that a crash loses few (re-runnable) rows.
+const exerciseResultBatchSize = 16
+
 // modelsExerciseCmd is the single consolidated exercise command,
 // replacing the formerly separate `exercise` (single-model) and
 // `baseline` (all-models) commands. They did the same thing — exercise
@@ -122,6 +128,11 @@ scored latency averages. Cloud models skip warm-up.`,
 		if err != nil {
 			return err
 		}
+		// A long exercise shares state.db with a daemon on the same instance. Batched
+		// result writes (below) keep that from wedging the daemon, but contention can
+		// still skew the measurement -- warn so the operator can quiesce for the
+		// cleanest baseline.
+		warnIfDaemonRunningOnInstance(cmd, &cfg)
 		config := exerciseConfigMap(cfg)
 		exerciseCfg := &cfg
 		store, closeStore, err := cmdutil.OpenRuntimeStore(&cfg)
@@ -217,10 +228,23 @@ scored latency averages. Cloud models skip warm-up.`,
 		// for the same GPU/CPU; a local model MAY overlap with cloud models. So a
 		// slow local leg runs alongside the cloud leg instead of blocking it.
 		var (
-			mu         sync.Mutex // guards persistErr, report.Models, and the progress/scorecard writer
+			mu         sync.Mutex // guards persistErr, report.Models, resultBuf, and the progress/scorecard writer
 			persistErr error
 			report     = llm.ExerciseReport{}
+			resultBuf  []db.ExerciseResultRow // scored rows buffered for batched persistence (flushed under mu)
 		)
+		// flushResultBuf persists the buffered rows in ONE transaction. Caller MUST hold mu.
+		// Uses cmd.Context() (not runCtx) so a cancellation still flushes already-scored rows.
+		flushResultBuf := func() {
+			if len(resultBuf) == 0 || persistErr != nil {
+				return
+			}
+			if err := db.InsertExerciseResults(cmd.Context(), store, resultBuf); err != nil {
+				persistErr = err
+				return
+			}
+			resultBuf = resultBuf[:0]
+		}
 		// unreachableLocalProviders is touched only by the serialized local lane
 		// (cloud models skip the IsLocal-gated unreachable path), so it needs no lock.
 		unreachableLocalProviders := make(map[string]struct{})
@@ -264,10 +288,13 @@ scored latency averages. Cloud models skip warm-up.`,
 					if persistErr != nil {
 						return
 					}
-					// Persist on cmd.Context(), not runCtx: a cancellation must not
-					// drop rows already scored before the abort.
-					if err := appendExerciseRunResult(cmd.Context(), store, runID, o); err != nil {
-						persistErr = err
+					// Buffer the scored row; flush in batches so the writer lock is held
+					// briefly and infrequently (a long exercise must not starve a
+					// concurrent daemon on the shared state.db). The final flush after
+					// wg.Wait() persists the tail, including on cancellation.
+					resultBuf = append(resultBuf, buildExerciseResultRow(runID, o))
+					if len(resultBuf) >= exerciseResultBatchSize {
+						flushResultBuf()
 					}
 				},
 				Progress: os.Stdout,
@@ -340,6 +367,12 @@ scored latency averages. Cloud models skip warm-up.`,
 			}(plan)
 		}
 		wg.Wait()
+
+		// Flush any rows still buffered (covers both normal completion and a
+		// cancellation -- the scored tail must not be dropped).
+		mu.Lock()
+		flushResultBuf()
+		mu.Unlock()
 
 		if firstErr != nil {
 			if errors.Is(firstErr, context.Canceled) || errors.Is(firstErr, context.DeadlineExceeded) {

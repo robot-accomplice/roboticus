@@ -236,9 +236,17 @@ func (mm *Manager) IngestTurn(ctx context.Context, session *session.Session) {
 	}
 
 	// Working memory: store turn summary with correct importance (Rust: importance=3).
+	// Recall-hygiene: a pure greeting / bare acknowledgement / bot self-status carries no
+	// recallable fact — storing it makes it retrievable, so it gets recalled and re-emitted
+	// (the self-reinforcing greeting loop on a small local model). Skip those; keep all
+	// substantive replies (the predicate is high-precision by design — see #18).
 	if last.Role == "assistant" && last.Content != "" {
-		summary := safeUTF8Truncate(last.Content, 200)
-		mm.storeWorkingMemoryWithImportance(ctx, session.ID, "turn_summary", summary, 3)
+		if shouldSkipLowValueTurnSummary(last.Content) {
+			log.Debug().Msg("skipping low-value turn summary (greeting/ack/self-status) in memory ingestion")
+		} else {
+			summary := safeUTF8Truncate(last.Content, 200)
+			mm.storeWorkingMemoryWithImportance(ctx, session.ID, "turn_summary", summary, 3)
+		}
 	}
 
 	// Episodic: tool use events (skip derivable tools to avoid stale facts).

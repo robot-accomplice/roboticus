@@ -183,7 +183,7 @@ func TestCheckpointRepository_SaveRecordPersistsFullShape(t *testing.T) {
 
 	err = repo.SaveRecord(ctx, CheckpointRecord{
 		SessionID:          sess.ID,
-		SystemPromptHash:   "abcd1234",
+		MemorySummaryHash:  "abcd1234",
 		MemorySummary:      "memory summary",
 		ActiveTasks:        `["t1"]`,
 		ConversationDigest: "last digest",
@@ -229,7 +229,7 @@ func TestCheckpointRepository_LoadLatestRecordReturnsFullShape(t *testing.T) {
 	}
 	if err := repo.SaveRecord(ctx, CheckpointRecord{
 		SessionID:          sess.ID,
-		SystemPromptHash:   "hash-1",
+		MemorySummaryHash:  "hash-1",
 		MemorySummary:      "older summary",
 		ConversationDigest: "older digest",
 		TurnCount:          10,
@@ -238,7 +238,7 @@ func TestCheckpointRepository_LoadLatestRecordReturnsFullShape(t *testing.T) {
 	}
 	if err := repo.SaveRecord(ctx, CheckpointRecord{
 		SessionID:          sess.ID,
-		SystemPromptHash:   "hash-2",
+		MemorySummaryHash:  "hash-2",
 		MemorySummary:      "latest summary",
 		ActiveTasks:        `["task-b"]`,
 		ConversationDigest: "latest digest",
@@ -254,7 +254,7 @@ func TestCheckpointRepository_LoadLatestRecordReturnsFullShape(t *testing.T) {
 	if rec == nil {
 		t.Fatal("LoadLatestRecord returned nil")
 	}
-	if rec.SystemPromptHash != "hash-2" || rec.MemorySummary != "latest summary" || rec.TurnCount != 20 {
+	if rec.MemorySummaryHash != "hash-2" || rec.MemorySummary != "latest summary" || rec.TurnCount != 20 {
 		t.Fatalf("latest checkpoint core = %+v", rec)
 	}
 	if rec.ActiveTasks != `["task-b"]` {

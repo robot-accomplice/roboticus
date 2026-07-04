@@ -317,7 +317,7 @@ CREATE INDEX idx_embeddings_source ON embeddings(source_table, source_id);
 
 ### 2.2 FTS5 Triggers
 
-Only **two** SQL triggers exist, both on episodic_memory:
+Multiple SQL triggers maintain FTS across the memory stores (see `internal/db/schema_ddl.go` + migrations 038/048); the pre-v1.0.2 "only two triggers on episodic_memory" state below is retained for history:
 
 ```sql
 CREATE TRIGGER episodic_ai AFTER INSERT ON episodic_memory BEGIN
@@ -330,7 +330,7 @@ CREATE TRIGGER episodic_ad AFTER DELETE ON episodic_memory BEGIN
 END;
 ```
 
-- **No UPDATE trigger**: If episodic content changes, FTS goes stale.
+- ~~No UPDATE trigger~~ (RESOLVED v1.0.2, migration 038 `episodic_memory_fts_au`): episodic FTS stays current on content change.
 - **No triggers for semantic/working**: FTS is maintained by application code
   in `store_working()` and `store_semantic()` (DELETE + INSERT in transaction).
 - **No FTS for procedural/relationship/learned_skills**: These tiers use
@@ -630,7 +630,7 @@ Assistant messages with tool_calls must serialize `content` as an explicit
 empty string `""`, not omit the field (Go's `omitempty` behavior). Tool result
 messages must include `tool_call_id`, `content`, and `name`.
 
-This is enforced in `marshalOpenAI()` via explicit message construction
+This is enforced in `marshalOpenAICompatibleWithMessages()` via explicit message construction
 (not struct serialization), ensuring providers can correlate tool results
 back to the originating tool call.
 
@@ -815,7 +815,7 @@ plus `knowledge_facts` (added in v1.0.6 via migration 043). Migration 048
 completed the missing trigger surface so INSERT/UPDATE/DELETE synchronization
 now holds across the FTS-covered tiers used by HybridSearch-first retrieval.
 
-### 7.5 No UPDATE Trigger on Episodic FTS (OPEN)
+### 7.5 No UPDATE Trigger on Episodic FTS (RESOLVED — migration 038)
 
 If episodic content is updated, the FTS entry becomes stale.
 
@@ -882,7 +882,7 @@ writes.
 | **P2** | Episodic-to-semantic promotion | Consolidation Phase 4 |
 | ~~P2~~ | ~~No FTS for procedural/relationship~~ | **CLOSED v1.0.2** -- triggers added |
 | ~~P2~~ | ~~Auto-indexing in ingest path~~ | **CLOSED v1.0.2** -- autoIndex() after every store_* |
-| **P3** | No UPDATE trigger on episodic FTS | Stale FTS on content change |
+| ~~P3~~ | No UPDATE trigger on episodic FTS (RESOLVED, migration 038) | — |
 
 ### 8.3 Testing Results (2026-04-12)
 

@@ -3,12 +3,15 @@
 package llm
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
+
+	"roboticus/internal/core"
 )
 
 type ProviderStatus struct {
@@ -73,6 +76,23 @@ func (s *Service) ApplyModelPolicies(policies map[string]ModelPolicy) {
 	s.router.ApplyModelPolicies(policies)
 }
 
+// SetChatHostBackend records the active bundled chat-host offload backend, published by
+// the daemon when the chat sidecar serves: "vulkan-gpu" when the bundled GPU (Vulkan)
+// binary serves, "metal" on macOS (the CPU binary uses Metal), "cpu" otherwise. This is
+// the live ACTIVE backend (which binary actually served), not the configured GpuLayers.
+func (s *Service) SetChatHostBackend(backend string) {
+	s.chatHostBackend.Store(backend)
+}
+
+// ChatHostBackend returns the active bundled chat-host offload backend, or "" when the
+// bundled chat host has not reported one yet (no bundled host, or not started/served).
+func (s *Service) ChatHostBackend() string {
+	if v, ok := s.chatHostBackend.Load().(string); ok {
+		return v
+	}
+	return ""
+}
+
 // Primary returns the configured primary model name.
 func (s *Service) Primary() string {
 	return s.primary
@@ -118,6 +138,25 @@ func (s *Service) RouteIsLocal(model string) bool {
 	return false
 }
 
+// EffectiveRouteIsLocal reports whether the route this turn will ACTUALLY take is
+// local, honoring a per-turn model override (core.WithModelOverride) exactly as
+// Complete() routes — so a caller gating on "is this a slow local route" can never
+// disagree with where the inference actually goes. It falls back to the configured
+// primary when no override is set.
+//
+// This is the SINGLE systemic resolution of the effective route; callers must not
+// re-derive "is local" from Primary() (the F28 blind spot: a cloud-primary host with
+// an agency/prefer-local turn overrides to the bundled-local route, yet a Primary()-
+// based gate still read the cloud primary and let the post-success guard/verifier
+// re-runs storm the one slow local slot).
+func (s *Service) EffectiveRouteIsLocal(ctx context.Context) bool {
+	model := core.ModelOverrideFromCtx(ctx)
+	if model == "" {
+		model = s.Primary()
+	}
+	return s.RouteIsLocal(model)
+}
+
 // Fallbacks returns the ordered fallback model list.
 func (s *Service) Fallbacks() []string {
 	return s.fallbacks
@@ -160,11 +199,15 @@ func modelSupportsTools(model string, allowlist, blocklist []string) bool {
 // sent to the provider rather than downgraded to auto. Mirrors the downgrade in
 // openAICompatibleToolChoice so the ignored-required detection only fires when the
 // model genuinely received (and disregarded) the forced-tool instruction.
-func clientHonorsRequiredToolChoice(client *Client) bool {
+func clientHonorsRequiredToolChoice(client *Client, model string) bool {
 	if client == nil || client.provider == nil {
 		return false
 	}
-	return client.provider.Format != FormatOllama && !client.provider.Behavior.RejectRequiredToolChoice
+	providerRejects := client.provider.Format == FormatOllama || client.provider.Behavior.RejectRequiredToolChoice
+	if providerRejects || modelRejectsRequiredToolChoice(model) {
+		return false
+	}
+	return true
 }
 
 func requestRejectedUnsupportedTools(err error, rawResponse []byte) bool {
