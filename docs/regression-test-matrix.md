@@ -1038,6 +1038,27 @@ Blocking commands for feature-complete releases:
 > test wallet + a real 402 (dormant by default, so optional for the dormant
 > ship). See `docs/releases/v1.2.0-release-notes.md` § "Pre-ship live gates".
 
+### R-140: v1.4.0 agent self-service + RBAC + new-feature adversarial hardening
+
+| ID | Behavior pinned | Test(s) | Layer |
+|----|-----------------|---------|-------|
+| R-140-1 | **set_config refuses the fund-config class.** The agent config tool refuses `wallet`/`treasury`/`yield`/`revenue`/`self_funding` (plus authority/secret sections, map-typed sections, fail-open toggles) so prompt injection cannot redirect funds or remove spend caps. | `internal/agent/tools/config_set_test.go::{TestConfigSetTool_RefusesFinancialSections,TestConfigSetTool_RefusesProtectedSections}`, `internal/agent/tools/config_set_v140_adversarial_test.go` | L1/L4 |
+| R-140-2 | **set_config fails loud on an unknown section.** An obfuscated/unknown top-level section (case/whitespace/homoglyph variant) reports an honest "no change", never a misleading "validated" success for a write the typed unmarshal discards. | `internal/agent/tools/config_set_test.go::TestConfigSetTool_UnknownSectionReportsNoChange` (via `core.IsKnownConfigSection`) | L1 |
+| R-140-3 | **GGUF install path containment.** BundledGGUFPath flattens an untrusted HuggingFace tree path to a contained basename and ProvisionGGUF fail-closes an empty/traversal-only name, so a crafted repo path cannot escape the instance embedder dir as a write destination. | `internal/llm/model_provision_v140_adversarial_test.go::TestAdversary_BundledGGUFPath_NoContainmentEscape` | L1/L4 |
+| R-140-4 | **RBAC per-role tool policy is purely restrictive + fail-safe.** A role policy can only forbid tools, never grant beyond authority; an empty ALLOW-list denies all (fail-safe lockdown, not a no-op). | `internal/agent/policy/role_tool_policy_v140_adversarial_test.go::{TestAdversarial_*,TestAdversarial_EmptyAllowList_FailsSafeToLockdown}`, `internal/core/rbac_v140_adversarial_test.go` | L1/L4 |
+| R-140-5 | **Authority floors hold.** No `/grant` preset confers Operator; the config-operator floor never matches an empty identity; the threat-caution ceiling caps every authority (incl. Operator) after the principal-resolution refactor. | `internal/core/rbac_v140_adversarial_test.go` | L1 |
+| R-140-6 | **Mechanic autonomic ACT is confirm-gated.** No heartbeat/domain path writes config without an explicit operator `Apply && Confirmed`; a positive control confirms it DOES write when confirmed. | `internal/mechanic/autonomic_v140_adversarial_test.go` | L1/L4 |
+| R-140-7 | **KG entity-linking never over-merges; vault writes stay contained; clustering rolls back.** Distinct entities keep distinct keys (16 collapse attempts); the canonical key never leaks into persisted facts; the Obsidian vault strips path traversal; `ReplaceMemoryClusters` rolls back on mid-tx failure. | `internal/agent/memory/kg_v140_adversarial_test.go`, `internal/db/memory_clusters_v140_adversarial_test.go` | L1/L4 |
+| R-140-8 | **Dashboard OAuth SSRF-guarded + lifecycle-bound; config writes serialized.** OAuth discovery/registration/token route through the egress-guarded client (metadata/private/DNS-rebind/cross-host blocked); the OAuth goroutine binds to the daemon lifecycle; every config read-modify-write serializes through the channel-actor (no lost update). | `internal/mcp/oauth_v140_adversarial_test.go`, `internal/api/ws_control_mcp_oauth_test.go`, `internal/core/config_writer_test.go` | L1/L4 |
+| R-140-9 | **Empty recall is a non-reflectable signal.** An empty topic recall returns `recall_empty: … (internal lookup only)` (steering lives in the tool Description), so a weak local model does not parrot the empty-recall scaffolding as its answer. | `internal/agent/tools/memory_search_test.go`, `scripts/run-agent-behavior-soak.py::continuity_after_blocked_execution` | L1/L4 |
+| R-140-10 | **Model-remove routing + download queue robustness.** Removing the sole primary with no fallback fails loud; hostile model names never strip the wrong model; the download cancel/queue is race-clean (no leak/double-drain). | `cmd/models/models_v140_adversarial_test.go`, `internal/api/chat_downloads_v140_adversarial_test.go` | L1 |
+
+> **v1.4.0 live (non-CI) gates** — full 9-runner `just soak-suite` GREEN on the frozen
+> release HEAD (dev instance, DeepSeek), scorecard in `docs/releases/v1.4.0-release-notes.md`;
+> ABORT premortem GO (`docs/releases/v1.4.0-abort.md`); a dedicated new-feature adversarial
+> exercise (the `*_v140_adversarial_test.go` suite) run before the cut, which found + fixed one
+> real blocker (GGUF path containment) and hardened two non-blocking defects.
+
 ## Governance Rules
 
 1. Every bug fix touching an advertised feature should add or update at least
