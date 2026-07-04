@@ -47,8 +47,10 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 	// group message is ignored before any work (no typing indicator, no pipeline), so
 	// the bot does not respond to every line of group traffic. DMs always pass. This
 	// wires internal/channel's addressability chain, previously defined but unused.
-	// Onboarding commands (/grant ...) are explicit bot commands and bypass the gate.
-	if _, isOnboarding, _ := channel.ParseOnboarding(msg.Content); !isOnboarding &&
+	// Onboarding commands (/grant ..., /admit) are explicit bot commands and bypass the gate.
+	_, isOnboarding, _ := channel.ParseOnboarding(msg.Content)
+	isGroupAdmit, _ := channel.ParseGroupAdmit(msg.Content)
+	if !isOnboarding && !isGroupAdmit &&
 		!channel.DefaultAddressabilityChain(agentName).ShouldProcess(&msg) {
 		log.Debug().Str("platform", msg.Platform).Str("chat", msg.ChatID).Str("message_id", msg.ID).
 			Msg("group message does not address the bot; ignored")
@@ -126,6 +128,20 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 	if intent, isCmd, usage := channel.ParseOnboarding(msg.Content); isCmd {
 		close(typingDone)
 		reply := d.handleInboundOnboarding(ctx, msg, claim, intent, usage)
+		obCfg := core.DefaultConfig()
+		if d.cfg != nil {
+			obCfg = *d.cfg
+		}
+		d.sendPipelineReply(ctx, msg, reply, obCfg)
+		return
+	}
+
+	// Operator-initiated group onboarding (/admit): PARSE in the connector, AUTHORIZE +
+	// WRITE in the daemon (handleInboundGroupAdmit — hard operator gate, admits the chat).
+	// Never routed to the model.
+	if isCmd, usage := channel.ParseGroupAdmit(msg.Content); isCmd {
+		close(typingDone)
+		reply := d.handleInboundGroupAdmit(ctx, msg, claim, usage)
 		obCfg := core.DefaultConfig()
 		if d.cfg != nil {
 			obCfg = *d.cfg

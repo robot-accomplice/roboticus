@@ -39,6 +39,18 @@ type TelegramAdapter struct {
 	// until resolved or if getMe fails (then mention-matching relies on reply-to-bot).
 	botUsername         string
 	botUsernameResolved bool
+	// isChatAdmitted, when set, is the live admission checker (F18): a chat onboarded
+	// in-chat via /admit passes the gate even when it is not in the static config
+	// allowlist. nil outside the daemon (tests / pure config gating), where only the
+	// config allowlist applies.
+	isChatAdmitted func(chatID int64) bool
+}
+
+// SetChatAdmissionChecker wires the live in-chat group-admission gate (F18): a chat an
+// operator admitted with /admit is allowed even if it is not in channels.telegram.
+// allowed_chat_ids. The daemon supplies a checker backed by the RBAC admitted-chats table.
+func (t *TelegramAdapter) SetChatAdmissionChecker(check func(chatID int64) bool) {
+	t.isChatAdmitted = check
 }
 
 type telegramMessagePayload struct {
@@ -297,8 +309,14 @@ func (t *TelegramAdapter) inboundFromUpdate(ctx context.Context, msg *telegramMe
 
 	chatID := strconv.FormatInt(msg.Chat.ID, 10)
 	if !t.isChatAllowed(msg.Chat.ID) {
-		notifyDeniedSender("telegram", chatID)
-		return nil, nil
+		// F18: a not-yet-admitted chat is dropped EXCEPT for an /admit command, which must
+		// reach the daemon so an operator can onboard the group from inside it. The daemon
+		// authority-gates it (a non-operator's /admit is refused there), so letting only this
+		// one command through does not weaken the gate — it just enables onboarding.
+		if isAdmit, _ := ParseGroupAdmit(content); !isAdmit {
+			notifyDeniedSender("telegram", chatID)
+			return nil, nil
+		}
 	}
 
 	senderID := ""
@@ -321,13 +339,18 @@ func (t *TelegramAdapter) inboundFromUpdate(ctx context.Context, msg *telegramMe
 }
 
 func (t *TelegramAdapter) isChatAllowed(chatID int64) bool {
-	if len(t.cfg.AllowedChatIDs) == 0 {
-		return !t.cfg.DenyOnEmpty
-	}
 	for _, id := range t.cfg.AllowedChatIDs {
 		if id == chatID {
 			return true
 		}
+	}
+	// Live in-chat admission (F18): a group an operator onboarded with /admit passes
+	// even though it is not in the static config allowlist.
+	if t.isChatAdmitted != nil && t.isChatAdmitted(chatID) {
+		return true
+	}
+	if len(t.cfg.AllowedChatIDs) == 0 {
+		return !t.cfg.DenyOnEmpty
 	}
 	return false
 }

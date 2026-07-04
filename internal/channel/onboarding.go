@@ -12,6 +12,31 @@ import (
 // operator confers a role on someone; a sender can never self-claim one.
 const onboardingCommand = "/grant"
 
+// groupAdmitCommand is the in-chat verb that onboards the CURRENT chat/group so the bot may
+// operate in it (F18), replacing hand-edited channels.telegram.allowed_chat_ids. Like
+// /grant it is operator-INITIATED: the connector only recognizes the verb, and the daemon
+// authority-gates it (an AuthorityOperator check) before recording the admission.
+const groupAdmitCommand = "/admit"
+
+// ParseGroupAdmit recognizes the /admit verb, which onboards the chat the message was sent
+// in (no arguments — it admits the current group). The connector's only job is to
+// recognize it so the message is routed to the daemon even from a not-yet-admitted chat;
+// the daemon performs the authority check and the admission write.
+//
+//	isCommand=false               -> not an /admit command; route normally.
+//	isCommand=true, usage==""      -> a well-formed /admit for the daemon to authorize.
+//	isCommand=true, usage!=""      -> the verb matched but had stray args; usage is the reply.
+func ParseGroupAdmit(text string) (isCommand bool, usage string) {
+	fields := strings.Fields(text)
+	if len(fields) == 0 || fields[0] != groupAdmitCommand {
+		return false, ""
+	}
+	if len(fields) != 1 {
+		return true, "Usage: /admit  (send it inside the group to onboard that group; takes no arguments)"
+	}
+	return true, ""
+}
+
 // OnboardingIntent is the PARSED /grant command. The connector's only job is to
 // recognize and structure the command (connectors parse/call/format only) — the
 // authority gate and the RBAC write live in the daemon/service layer, which owns

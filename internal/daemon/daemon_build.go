@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -64,6 +65,16 @@ func (b *daemonBuilder) phaseChannels() {
 			WebhookSecret:  webhookSecret,
 		}
 		tgAdapter := channel.NewTelegramAdapter(tgCfg)
+		// F18: live in-chat group admission — a group an operator onboarded with /admit
+		// passes the gate without a config edit. Backed by the RBAC admitted-chats table;
+		// fail-CLOSED (a lookup error is treated as not-admitted, never fail-open).
+		if b.store != nil {
+			store := b.store
+			tgAdapter.SetChatAdmissionChecker(func(chatID int64) bool {
+				ok, err := db.NewRBACRepository(store).IsChatAdmitted(context.Background(), "telegram", strconv.FormatInt(chatID, 10))
+				return err == nil && ok
+			})
+		}
 		b.telegramWebhook = tgAdapter
 		// Clear any stale webhook so getUpdates polling works.
 		if err := tgAdapter.DeleteWebhook(context.Background()); err != nil {

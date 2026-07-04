@@ -116,3 +116,37 @@ func installPresetPolicy(ctx context.Context, repo *db.RBACRepository, role, act
 		return ""
 	}
 }
+
+// handleInboundGroupAdmit authorizes and performs a parsed /admit command (F18): it admits
+// the CURRENT chat so the bot may operate in it, replacing hand-edited allowed_chat_ids.
+// Like /grant, authority lives in the daemon: it resolves the invoker's effective authority
+// from the OPERATOR's configured security policy and HARD-gates on AuthorityOperator (a
+// non-operator's /admit is refused and audit-logged, never silently), then records the
+// admission so the channel gate allows the chat live. Returns the operator-facing reply.
+func (d *Daemon) handleInboundGroupAdmit(ctx context.Context, msg channel.InboundMessage, claim *pipeline.ChannelClaimContext, usage string) string {
+	if usage != "" {
+		// The verb matched but had stray args; the parser produced the explicit reply.
+		return usage
+	}
+	invokerAuthority := pipeline.ResolveSecurityClaim(
+		pipeline.AuthorityChannel, claim, core.ClaimSecurityConfigFromConfig(d.cfg)).Authority
+	if invokerAuthority != core.AuthorityOperator {
+		// Rule 14: record the refused admission attempt — the bypass let this command reach
+		// the daemon precisely so it could be authorized here, so a boundary probe must leave
+		// a trail rather than vanish.
+		log.Warn().Str("platform", msg.Platform).Str("sender", msg.SenderID).Str("chat", msg.ChatID).
+			Msg("group admit: /admit refused, invoker is not an operator")
+		return "Refused: only an operator can admit a group. Ask your operator to run /admit here."
+	}
+	if strings.TrimSpace(msg.ChatID) == "" {
+		return "Refused: I can't determine this chat's id, so I can't admit it."
+	}
+	if err := db.NewRBACRepository(d.store).AdmitChat(ctx, msg.Platform, msg.ChatID, msg.SenderID); err != nil {
+		log.Error().Err(err).Str("platform", msg.Platform).Str("chat", msg.ChatID).
+			Msg("group admit: AdmitChat write failed")
+		return "Onboarding failed: could not record this group's admission. Nothing was changed."
+	}
+	log.Info().Str("platform", msg.Platform).Str("chat", msg.ChatID).Str("admitted_by", msg.SenderID).
+		Msg("group admit: chat admitted in-chat")
+	return "This group is now onboarded — I'll respond to messages that address me here. (Revoke later from the operator CLI.)"
+}
