@@ -384,8 +384,15 @@ func formatPromptLatency(o llm.PromptOutcome) promptLatencyColumns {
 	if roboticusMs < 0 {
 		roboticusMs = 0
 	}
+	// Surface the measured effective throughput alongside the model-latency column, so an
+	// exercise run reports how FAST each model produces answers on this host (opt-in
+	// throughput profiling), not just whether it passed.
+	llm := formatBenchmarkSeconds(llmMs)
+	if o.TokensPerSec > 0 {
+		llm += fmt.Sprintf(" (%.0f tok/s)", o.TokensPerSec)
+	}
 	return promptLatencyColumns{
-		LLM:       formatBenchmarkSeconds(llmMs),
+		LLM:       llm,
 		Roboticus: formatBenchmarkSeconds(roboticusMs),
 		Total:     formatBenchmarkSeconds(totalMs),
 	}

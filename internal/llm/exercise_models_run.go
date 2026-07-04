@@ -183,6 +183,7 @@ func runExercisePrompt(ctx context.Context, req ExerciseRequest, model string, m
 		TotalIterations:   req.Iterations,
 		LatencyMs:         dispatch.LatencyMs,
 		ModelLatencyMs:    modelLatencyMs,
+		TokensPerSec:      EffectiveTokensPerSecond(dispatch.ResponseText, modelLatencyMs),
 		PromptTimeoutMs:   promptTimeout.Milliseconds(),
 		TurnID:            dispatch.TurnID,
 		PhaseTimings:      dispatch.PhaseTimings,
