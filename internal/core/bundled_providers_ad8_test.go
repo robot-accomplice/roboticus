@@ -36,3 +36,17 @@ func TestBundledProviders_AD8CloudMenu(t *testing.T) {
 		}
 	}
 }
+
+// TestBundledProviders_DeepSeekBalancePath verifies DeepSeek declares the
+// balance endpoint that `provider balance` reads. Without it the command reports
+// "balance not supported", so this is the capability gate for credit lookups.
+func TestBundledProviders_DeepSeekBalancePath(t *testing.T) {
+	providers := parseBundledProviders()
+	p, ok := providers["deepseek"]
+	if !ok {
+		t.Fatal("deepseek missing from bundled registry")
+	}
+	if p.BalancePath != "/user/balance" {
+		t.Errorf("deepseek balance_path = %q, want /user/balance", p.BalancePath)
+	}
+}

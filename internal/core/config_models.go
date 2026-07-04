@@ -126,7 +126,12 @@ type ProviderConfig struct {
 	Tier   string `json:"tier" toml:"tier" mapstructure:"tier"`
 	Format string `json:"format,omitempty" toml:"format" mapstructure:"format"`
 	// APIKeyEnv removed — keys must come from the keystore, not environment variables.
-	ChatPath            string `json:"chat_path,omitempty" toml:"chat_path" mapstructure:"chat_path"`
+	ChatPath string `json:"chat_path,omitempty" toml:"chat_path" mapstructure:"chat_path"`
+	// BalancePath is the provider-relative endpoint that reports remaining
+	// account credit (e.g. DeepSeek "/user/balance"). Optional: a provider
+	// without it does not support the `provider balance` command. Config-driven
+	// so no provider-name conditionals live in code.
+	BalancePath         string `json:"balance_path,omitempty" toml:"balance_path" mapstructure:"balance_path"`
 	EmbeddingPath       string `json:"embedding_path,omitempty" toml:"embedding_path" mapstructure:"embedding_path"`
 	EmbeddingModel      string `json:"embedding_model,omitempty" toml:"embedding_model" mapstructure:"embedding_model"`
 	EmbeddingDimensions int    `json:"embedding_dimensions,omitempty" toml:"embedding_dimensions" mapstructure:"embedding_dimensions"`
