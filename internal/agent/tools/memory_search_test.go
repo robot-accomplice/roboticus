@@ -31,31 +31,59 @@ func TestRenderMemoryResults_LegibleAndDeTiered(t *testing.T) {
 	if !strings.Contains(out, "s1") || !strings.Contains(out, "k1") {
 		t.Fatalf("expected pull-by-id ids in output, got: %q", out)
 	}
-	// v1.3.10 soak RCA: the result must NOT carry an echo-prone imperative preamble.
-	// A weak model parroted "Answer directly from the values below; ..." verbatim as its
-	// user-facing answer (continuity_after_blocked_execution). The how-to-use guidance
-	// lives in the tool description now, not in the result content.
-	for _, echoVector := range []string{"Answer directly from the values below", "only if you need more detail"} {
-		if strings.Contains(out, echoVector) {
-			t.Fatalf("recall result must not embed an echo-prone imperative %q, got: %q", echoVector, out)
-		}
+}
+
+// Regression: renderMemoryResults truncated the preview with a raw byte slice.
+// LIKE-fallback tiers (relationship_memory, procedural_memory, knowledge_facts)
+// are NOT pre-truncated by truncateRunesSafe (only the FTS leg is), so a cut at
+// memoryPreviewCap could land mid-rune and emit invalid UTF-8 into model-facing
+// output. WHY it matters: the model must never be handed a corrupted replacement
+// char in place of a real character. The content is built from multi-byte runes
+// with one straddling the cap so a raw byte slice would split it.
+func TestRenderMemoryResults_LIKEFallbackPreviewIsValidUTF8(t *testing.T) {
+	// "x" + 200×"世" (3 bytes each) = 601 bytes; byte index memoryPreviewCap
+	// (300) falls inside a rune, so a raw preview[:300] would be invalid UTF-8.
+	content := "x" + strings.Repeat("世", 200)
+	if len(content) <= memoryPreviewCap || utf8.RuneStart(content[memoryPreviewCap]) {
+		t.Fatalf("test setup: byte %d must be mid-rune to exercise the split", memoryPreviewCap)
+	}
+	// relationship_memory is a LIKE-fallback tier — its content reaches
+	// renderMemoryResults without any prior rune-safe truncation.
+	results := []memResult{{SourceTable: "relationship_memory", SourceID: "rel-1", Content: content}}
+
+	out := renderMemoryResults("世", results)
+
+	if !utf8.ValidString(out) {
+		t.Fatalf("rendered output is not valid UTF-8 — preview cut split a multi-byte rune")
+	}
+	if !strings.Contains(out, "...") {
+		t.Fatalf("expected truncated preview to end with ellipsis, got: %q", out)
 	}
 }
 
-func TestRenderMemoryResults_LIKEFallbackPreviewIsValidUTF8(t *testing.T) {
-	// LIKE-fallback tiers (relationship/procedural/knowledge_facts) are NOT pre-truncated
-	// like the FTS path, so renderMemoryResults must cut the preview rune-safely — a raw
-	// byte slice would split a multi-byte rune into invalid UTF-8 in model-facing output.
-	content := "x" + strings.Repeat("世", 200) // 1 + 200*3 = 601 bytes; a 3-byte rune straddles byte 300
-	// Precondition: the cap must land mid-rune, else the test proves nothing about the split.
-	if utf8.RuneStart(content[memoryPreviewCap]) {
-		t.Fatalf("test precondition: memoryPreviewCap=%d must land mid-rune to exercise the split; adjust the fixture", memoryPreviewCap)
+// Answer-fidelity regression (v1.3.10 soak RCA): the populated recall Output
+// must carry values ONLY — no narration header, no imperative preamble. A weak
+// model reflects tool-result imperatives back as its user-facing answer, so
+// "Found N memories matching Q" and "Answer directly ... call recall_memory"
+// echoed verbatim replaced the real answer and dropped the load-bearing fact.
+// This asserts the scaffolding is gone; the values/ids stay (covered above).
+func TestRenderMemoryResults_NoReflectableScaffolding(t *testing.T) {
+	results := []memResult{
+		{SourceTable: "semantic_memory", SourceID: "s1", Content: "preferences seat_pref: 14C", Category: "preferences"},
 	}
-	out := renderMemoryResults("q", []memResult{
-		{SourceTable: "relationship_memory", SourceID: "r1", Content: content},
-	})
-	if !utf8.ValidString(out) {
-		t.Fatalf("rendered output is not valid UTF-8 (rune split at the preview cut)")
+	out := strings.ToLower(renderMemoryResults("seat", results))
+
+	// The exact phrases the weak model parroted, plus the narration header.
+	for _, scaffold := range []string{
+		"answer directly",
+		"call recall_memory",
+		"found 1 memories",
+		"memories matching",
+		"if you need more detail",
+	} {
+		if strings.Contains(out, scaffold) {
+			t.Fatalf("reflectable scaffolding leaked into recall Output: found %q in %q", scaffold, out)
+		}
 	}
 }
 
@@ -164,6 +192,13 @@ func TestRecallMemory_TopicFindsKnowledgeFacts(t *testing.T) {
 	}
 }
 
+// TestRecallMemory_TopicNoResults pins the empty-recall answer-fidelity contract
+// (sibling of the v1.3.10 populated-branch RCA). The empty-recall Output must be a
+// minimal, non-imperative signal — a weak model that reflects tool output verbatim
+// must never be handed steering prose to echo, whose worst case here was literally
+// emitting "do not tell the user that a memory lookup failed". The steering that
+// used to live in this per-result Output is now persistent, every-turn steering in
+// the tool Description; assert it moved rather than vanished.
 func TestRecallMemory_TopicNoResults(t *testing.T) {
 	store := testutil.TempStore(t)
 	tool := NewMemoryRecallTool(store)
@@ -171,8 +206,20 @@ func TestRecallMemory_TopicNoResults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
-	if !strings.Contains(result.Output, emptyRecallSignal) {
-		t.Errorf("empty recall should return the neutral %q signal, got: %s", emptyRecallSignal, result.Output)
+	// The Output is the minimal signal and nothing else.
+	if result.Output != EmptyRecallSignal {
+		t.Fatalf("empty recall Output must be the minimal signal %q, got: %q", EmptyRecallSignal, result.Output)
+	}
+	// No reflectable directive prose may leak into the model-facing Output.
+	for _, imperative := range []string{"do not", "answer from", "lookup failed", "was not stored", "internal lookup"} {
+		if strings.Contains(strings.ToLower(result.Output), imperative) {
+			t.Fatalf("empty recall Output must carry no reflectable steering; found %q in %q", imperative, result.Output)
+		}
+	}
+	// The steering now lives in the persistent tool Description.
+	desc := strings.ToLower(tool.Description())
+	if !strings.Contains(desc, "no matches") || !strings.Contains(desc, "current conversation") {
+		t.Fatalf("empty-recall steering must live in the recall_memory Description, got: %q", tool.Description())
 	}
 }
 

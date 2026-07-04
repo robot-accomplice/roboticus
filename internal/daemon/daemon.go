@@ -65,11 +65,24 @@ type Daemon struct {
 	gpuProvisionInFlight atomic.Bool
 	chatSidecarStop      context.CancelFunc
 	chatSidecarDone      chan struct{}
-	memMgr               *memory.Manager
-	skillInv             *skillInventory
-	agencySvc            *agency.Service
-	agencyRunner         pipeline.Runner
-	configWatcher        *core.ConfigWatcher
+	// Embedder-sidecar runtime lifecycle, mirroring the chat fields: stop+done track
+	// the current embedder sidecar so it can be stopped-and-waited independently of
+	// full daemon shutdown. This is what lets QuiesceBundledSidecars free the mapped
+	// embedder/bin files (libomp140.x86_64.dll on Windows) during an upgrade.
+	embedderSidecarMu   sync.Mutex
+	embedderSidecarStop context.CancelFunc
+	embedderSidecarDone chan struct{}
+	// Upgrade quiesce state: an `upgrade all` control call stops the bundled
+	// sidecars and arms quiesceTimer to auto-resume quiesceRec if the CLI never
+	// sends the resume (crash/kill mid-extract). Guarded by quiesceMu.
+	quiesceMu     sync.Mutex
+	quiesceTimer  *time.Timer
+	quiesceRec    sidecarQuiesceRecord
+	memMgr        *memory.Manager
+	skillInv      *skillInventory
+	agencySvc     *agency.Service
+	agencyRunner  pipeline.Runner
+	configWatcher *core.ConfigWatcher
 
 	startupStart       time.Time
 	runtimeCtx         context.Context

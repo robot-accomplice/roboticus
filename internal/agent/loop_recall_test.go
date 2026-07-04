@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/llm"
 )
 
@@ -108,8 +109,12 @@ func TestRecallMemory_BackfillSkippedWhenIDPresent(t *testing.T) {
 	}
 }
 
+// Fail-loud guard on the empty-recall contract: the proactive-no-evidence
+// synthesizer must still recognize the canonical EmptyRecallSignal. If a future
+// wording change drifts the signal out of the negative-output detectors' range,
+// this goes red instead of silently disabling the safe fallback.
 func TestProactiveNoEvidence_ReadsRecallMemoryOutput(t *testing.T) {
-	msgs := []llm.Message{{Role: "tool", Name: "recall_memory", Content: "No stored memories matched 'x' (internal lookup only)."}}
+	msgs := []llm.Message{{Role: "tool", Name: "recall_memory", Content: agenttools.EmptyRecallSignal}}
 	out := synthesizeProactiveActionNoEvidenceResult("take proactive action using memories", msgs)
 	if out == "" {
 		t.Fatalf("expected a synthesized no-evidence observation for recall_memory")

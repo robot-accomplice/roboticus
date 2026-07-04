@@ -127,8 +127,12 @@ func applyEmbedderRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, e
 	// runtime pending the tracked internal/update unification). Destination is
 	// <ConfigDir>/embedder, so the archive's bin/ lands at embedder/bin/.
 	destRoot := filepath.Join(core.ConfigDir(), embedderRuntimeSubdir)
-	if err := extractVoiceRuntimeArchive(archivePath, assetName, destRoot); err != nil {
-		return false, fmt.Errorf("extract %s: %w", assetName, runtimeExtractFailure(err))
+	// Quiesce a running daemon's bundled sidecars first (Windows only) so their
+	// open handles on embedder/bin do not block the in-place replacement.
+	// extractEmbedderRuntime delegates to the shared extractVoiceRuntimeArchive
+	// extractor, so the runtime-extract unification is preserved under the quiesce.
+	if err := extractEmbedderRuntime(ctx, archivePath, assetName, destRoot); err != nil {
+		return false, fmt.Errorf("extract %s: %w", assetName, brokenRuntimeArtifact(err))
 	}
 	state.InstalledContent.EmbedderRuntime = &contentRecord{
 		Version:     normalizeVersion(rel.TagName),

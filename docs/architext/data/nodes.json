@@ -106,7 +106,8 @@
         "first-party-local-control",
         "model-inference",
         "media-turn",
-        "release-validation"
+        "release-validation",
+        "upgrade-embedder-runtime-quiesce"
       ],
       "relatedDecisions": [
         "local-surfaces-direct-services",
@@ -469,7 +470,8 @@
         "scheduler-execution",
         "first-party-state-sync",
         "release-validation",
-        "chat-host-startup"
+        "chat-host-startup",
+        "upgrade-embedder-runtime-quiesce"
       ],
       "relatedDecisions": [
         "centralized-pipeline",

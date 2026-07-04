@@ -75,21 +75,27 @@ type TopicSnapshotFunc func() any
 
 // WSHandlerDeps bundles dependencies for the WebSocket handler.
 type WSHandlerDeps struct {
-	Bus                      *EventBus
-	APIKey                   string
-	Tickets                  *TicketStore
-	Store                    *db.Store
-	Config                   *core.Config
-	ConfigPath               string
-	Keystore                 *core.Keystore
-	LLM                      *llm.Service
-	Pipeline                 pipeline.Runner
-	AgentName                string
-	Plugins                  *plugin.Registry
-	Tools                    *tools.Registry
-	Embeddings               *llm.EmbeddingClient
-	ReprovisionEmbedder      func(context.Context) (llm.EmbeddingTier, error)
-	RestartChatSidecar       func(context.Context) error
+	Bus                 *EventBus
+	APIKey              string
+	Tickets             *TicketStore
+	Store               *db.Store
+	Config              *core.Config
+	ConfigPath          string
+	Keystore            *core.Keystore
+	LLM                 *llm.Service
+	Pipeline            pipeline.Runner
+	AgentName           string
+	Plugins             *plugin.Registry
+	Tools               *tools.Registry
+	Embeddings          *llm.EmbeddingClient
+	ReprovisionEmbedder func(context.Context) (llm.EmbeddingTier, error)
+	RestartChatSidecar  func(context.Context) error
+	// QuiesceRuntimeForUpgrade stops the bundled llama-server sidecars and returns
+	// which it stopped; ResumeRuntimeForUpgrade relaunches them. `upgrade all` calls
+	// these over the control channel to free embedder/bin (the locked DLL on
+	// Windows) around an in-place runtime extract, with no manual daemon stop.
+	QuiesceRuntimeForUpgrade func(context.Context) []string
+	ResumeRuntimeForUpgrade  func()
 	MCP                      *mcp.ConnectionManager
 	MCPSurface               mcpstate.ToolSurface
 	ReloadSkills             func(context.Context) error
@@ -279,6 +285,8 @@ const (
 	controlBreakerOpen           = "routing.breaker.open"
 	controlRosterModelPatch      = "roster.model.patch"
 	controlProvisionEmbedder     = "models.provision-embedder"
+	controlRuntimeQuiesce        = "runtime.sidecars.quiesce"
+	controlRuntimeResume         = "runtime.sidecars.resume"
 	controlLocalChatHostSet      = "local_runtime.set_model"
 	controlLocalChatHostDisable  = "local_runtime.disable_model"
 	controlModelSetOrder         = "models.routing.set_order"

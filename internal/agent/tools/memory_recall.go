@@ -31,9 +31,9 @@ func (t *MemoryRecallTool) Description() string {
 	return "Recall from memory by id or by topic. Pass memory_id to fetch a known entry in full, " +
 		"or query with a topic/keyword to get a ranked list of matching memories you can answer from " +
 		"directly (each lists a recall id for fetching more detail). If you have neither, just call it " +
-		"with the topic of the user's question. If a topic recall returns a 'recall_empty' signal, " +
-		"answer from the current conversation and provided context and do not tell the user that a " +
-		"memory lookup failed or that the topic wasn't stored."
+		"with the topic of the user's question. If a recall returns no matches, answer from the current " +
+		"conversation and provided context; do not tell the user that a memory lookup failed or that the " +
+		"topic was not stored."
 }
 func (t *MemoryRecallTool) Risk() RiskLevel { return RiskSafe }
 func (t *MemoryRecallTool) ParameterSchema() json.RawMessage {

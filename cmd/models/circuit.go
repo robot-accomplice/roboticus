@@ -3,15 +3,10 @@ package models
 import (
 	"context"
 	"fmt"
-	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 
 	"roboticus/cmd/internal/cmdutil"
-	"roboticus/internal/core"
-	"roboticus/internal/daemoncontrol"
 )
 
 var circuitCmd = &cobra.Command{
@@ -23,7 +18,7 @@ var circuitStatusCmd = &cobra.Command{
 	Use:   "status",
 	Short: "Show circuit breaker status for all providers",
 	RunE: func(cmd *cobra.Command, args []string) error {
-		client, err := circuitControlClient()
+		client, err := cmdutil.DaemonControlClient()
 		if err != nil {
 			return err
 		}
@@ -41,7 +36,7 @@ var circuitResetCmd = &cobra.Command{
 	Short: "Reset the circuit breaker for a provider",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		client, err := circuitControlClient()
+		client, err := cmdutil.DaemonControlClient()
 		if err != nil {
 			return err
 		}
@@ -65,7 +60,7 @@ var circuitOpenCmd = &cobra.Command{
 		"`roboticus circuit reset <provider>`.",
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		client, err := circuitControlClient()
+		client, err := cmdutil.DaemonControlClient()
 		if err != nil {
 			return err
 		}
@@ -82,29 +77,6 @@ var circuitOpenCmd = &cobra.Command{
 
 func init() {
 	circuitCmd.AddCommand(circuitStatusCmd, circuitResetCmd, circuitOpenCmd)
-}
-
-func circuitControlClient() (daemoncontrol.Client, error) {
-	cfg, err := cmdutil.LoadConfig()
-	if err != nil {
-		return daemoncontrol.Client{}, err
-	}
-	endpoint := strings.TrimSpace(viper.GetString("gateway.url"))
-	if endpoint == "" {
-		bind := strings.TrimSpace(cfg.Server.Bind)
-		if bind == "" || bind == "0.0.0.0" || bind == "::" {
-			bind = "127.0.0.1"
-		}
-		port := cfg.Server.Port
-		if port == 0 {
-			port = core.DefaultServerPort
-		}
-		endpoint = fmt.Sprintf("http://%s:%d", bind, port)
-	}
-	return daemoncontrol.Client{
-		Endpoint: endpoint,
-		Timeout:  10 * time.Second,
-	}, nil
 }
 
 func printBreakerStatus(data any) {

@@ -42,10 +42,26 @@ func (d *Daemon) startEmbedderSidecar(ctx context.Context) {
 	if healed {
 		log.Warn().Str("path", binPath).Msg("embedder llama-server was not executable (stripped exec bit from install/upgrade); restored 0755")
 	}
+	d.launchEmbedderSidecar(ctx, binPath)
+}
+
+// launchEmbedderSidecar runs the embedder sidecar under a CANCELABLE child of
+// parentCtx, tracking its cancel + a done channel so QuiesceBundledSidecars can
+// stop-and-wait it independently of full daemon shutdown (freeing the mapped
+// embedder/bin files for an in-place upgrade). Mirrors launchChatSidecar; the
+// goroutine joins the daemon WaitGroup so shutdown still reaps it.
+func (d *Daemon) launchEmbedderSidecar(parentCtx context.Context, binPath string) {
+	sidecarCtx, cancel := context.WithCancel(parentCtx)
+	done := make(chan struct{})
+	d.embedderSidecarMu.Lock()
+	d.embedderSidecarStop = cancel
+	d.embedderSidecarDone = done
+	d.embedderSidecarMu.Unlock()
 	d.wg.Add(1)
 	go func() {
 		defer d.wg.Done()
-		d.runEmbedderSidecar(ctx, binPath)
+		defer close(done)
+		d.runEmbedderSidecar(sidecarCtx, binPath)
 	}()
 }
 

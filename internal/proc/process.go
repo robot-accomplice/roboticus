@@ -137,6 +137,13 @@ func Start(ctx context.Context, opts Options) (*Process, error) {
 		return nil, fmt.Errorf("proc: start %q: %w", opts.Command, err)
 	}
 
+	// Windows: enroll the child in the daemon-wide kill-on-close job so it is
+	// reaped when the daemon exits, including the abrupt TerminateProcess path
+	// where no graceful shutdown (and thus no killOnCancel) runs. No-op off
+	// Windows. Done before the watch goroutines and while we still hold the only
+	// reference to cmd, so nothing races the Pid we read.
+	assignChildToJob(cmd)
+
 	if collectStderr != nil {
 		go collectStderr()
 	}

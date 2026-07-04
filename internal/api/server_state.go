@@ -28,6 +28,8 @@ type AppState struct {
 	embeddingTier            atomic.Pointer[llm.EmbeddingTier] // honest post-probe tier; hot-swapped on reprovision
 	ReprovisionEmbedder      func(context.Context) (llm.EmbeddingTier, error)
 	RestartChatSidecar       func(context.Context) error
+	QuiesceRuntimeForUpgrade func(context.Context) []string
+	ResumeRuntimeForUpgrade  func()
 	Config                   *core.Config
 	ConfigPath               string
 	Keystore                 *core.Keystore

@@ -188,7 +188,7 @@ var derivableTools = map[string]bool{
 	// let its "project" tokens match fact queries like "project codename" and the
 	// agent grounded on the scan instead of the real fact (memory-grounding RCA).
 	"inventory_projects": true,
-	// Meta-recall output ("recall_memory: Found N memories matching ..."):
+	// Meta-recall output (a recall_memory result's ranked value list):
 	// persisting a recall result as a memory creates recursive recall noise that
 	// matches later fact queries (observed polluting product-launch-date recall).
 	"recall_memory": true,
