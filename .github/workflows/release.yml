@@ -203,7 +203,7 @@ jobs:
 
       - name: Run smoke test
         if: steps.ci_reuse.outputs.reuse_ci != 'true'
-        run: go test -v -run TestLiveSmokeTest -timeout 120s .
+        run: go test -v -run '^TestSmoke_' -timeout 120s .
 
       - name: Run architecture tests
         if: steps.ci_reuse.outputs.reuse_ci != 'true'

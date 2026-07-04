@@ -7,7 +7,7 @@ Canonical developer guide for humans and AI assistants. **Documentation hub:** [
 ```bash
 go build ./...              # Build all packages
 go test ./...               # Run full test suite
-go test -v -run TestLiveSmokeTest .  # Live smoke test (boots server, hits all endpoints)
+go test -v -run '^TestSmoke_' .  # Live smoke test (boots server, hits all endpoints)
 go vet ./...                # Lint
 ./roboticus parity-audit --rust-dir=../roboticus-rust  # Feature parity check
 ```

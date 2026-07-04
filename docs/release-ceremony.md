@@ -113,7 +113,7 @@ The release candidate must pass:
 - `go test ./...`
 - `go test ./internal/api -run Architecture -count=1`
 - `go test ./internal/llm ./internal/db ./internal/api -count=1`
-- `go test -v -run TestLiveSmokeTest .`
+- `go test -v -run '^TestSmoke_' .`
 - CI unit-test proof on Linux, macOS, and Windows
 - CI cross-platform compile proof for linux/amd64, linux/arm64, darwin/amd64,
   darwin/arm64, and windows/amd64
