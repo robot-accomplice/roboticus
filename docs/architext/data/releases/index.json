@@ -1,5 +1,5 @@
 {
-  "currentReleaseId": "v1-3-11",
+  "currentReleaseId": "v1-4-0",
   "releases": [
     {
       "id": "v1-0-0",
@@ -654,10 +654,10 @@
       "id": "v1-4-0",
       "version": "1.4.0",
       "name": "v1.4.0",
-      "status": "implementing",
-      "posture": "on-track",
+      "status": "released",
+      "posture": "shipped",
       "targetDate": "2026-08-01",
-      "lastUpdated": "2026-07-04T00:00:00Z",
+      "lastUpdated": "2026-07-04T16:00:00Z",
       "summary": "Agent self-service parity + operator-behest self-config, plus 5 workstreams (Identity/RBAC, local-runtime, mechanic autonomy, model selection, knowledge-graph/memory). 24 scope items BUILT+TESTED on the c/v1.3.10 line (unreleased). /abort gate RUN: NO-GO->GO after 4 blockers found+fixed (fund-config write; OAuth race; config lost-update); all gates incl. -race green on HEAD 84697e73. Awaiting behavioral soak + cut.",
       "counts": {
         "features": 17,
@@ -668,7 +668,8 @@
         "inProgress": 3,
         "planned": 0,
         "stretch": 0
-      }
+      },
+      "releasedAt": "2026-07-04T15:58:05Z"
     }
   ]
 }
