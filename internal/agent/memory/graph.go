@@ -19,7 +19,6 @@ package memory
 
 import (
 	"context"
-	"strings"
 
 	"roboticus/internal/db"
 )
@@ -85,8 +84,8 @@ func NewKnowledgeGraph(facts []GraphFactRow) *KnowledgeGraph {
 		if fact.Subject == "" || fact.Object == "" {
 			continue
 		}
-		subKey := strings.ToLower(fact.Subject)
-		objKey := strings.ToLower(fact.Object)
+		subKey := canonicalEntityKey(fact.Subject)
+		objKey := canonicalEntityKey(fact.Object)
 		if _, ok := g.originals[subKey]; !ok {
 			g.originals[subKey] = fact.Subject
 		}
@@ -124,7 +123,7 @@ func (g *KnowledgeGraph) EdgeCount() int { return g.facts }
 // HasNode reports whether the graph contains the given node name
 // (case-insensitive).
 func (g *KnowledgeGraph) HasNode(name string) bool {
-	_, ok := g.originals[strings.ToLower(name)]
+	_, ok := g.originals[canonicalEntityKey(name)]
 	return ok
 }
 
@@ -136,8 +135,8 @@ func (g *KnowledgeGraph) ShortestPath(from, to string, maxDepth int) []GraphEdge
 	if g == nil || maxDepth <= 0 {
 		return nil
 	}
-	fromKey := strings.ToLower(from)
-	toKey := strings.ToLower(to)
+	fromKey := canonicalEntityKey(from)
+	toKey := canonicalEntityKey(to)
 	if fromKey == "" || toKey == "" {
 		return nil
 	}
@@ -157,7 +156,7 @@ func (g *KnowledgeGraph) ShortestPath(from, to string, maxDepth int) []GraphEdge
 		queue = queue[1:]
 
 		for _, edge := range g.neighborsUndirected(current.Node) {
-			nextKey := strings.ToLower(edge.To)
+			nextKey := canonicalEntityKey(edge.To)
 			if _, seen := visited[nextKey]; seen {
 				continue
 			}
@@ -193,7 +192,7 @@ func (g *KnowledgeGraph) traverse(seed string, maxDepth int, reverse bool) []Gra
 	if g == nil || maxDepth <= 0 {
 		return nil
 	}
-	seedKey := strings.ToLower(seed)
+	seedKey := canonicalEntityKey(seed)
 	if seedKey == "" {
 		return nil
 	}
@@ -224,7 +223,7 @@ func (g *KnowledgeGraph) traverse(seed string, maxDepth int, reverse bool) []Gra
 			edges = g.forward[current.Node]
 		}
 		for _, edge := range edges {
-			nextKey := strings.ToLower(edge.To)
+			nextKey := canonicalEntityKey(edge.To)
 			depth := current.Depth + 1
 			if prior, seen := visitedDepth[nextKey]; seen && prior <= depth {
 				continue
