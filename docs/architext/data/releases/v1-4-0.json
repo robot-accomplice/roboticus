@@ -2,13 +2,13 @@
   "id": "v1-4-0",
   "version": "1.4.0",
   "name": "v1.4.0",
-  "status": "implementing",
-  "posture": "on-track",
+  "status": "released",
+  "posture": "shipped",
   "targetDate": "2026-08-01",
-  "summary": "Minor in development (operator-approved scope 2026-07-03). HEADLINE: agent operational self-service parity + operator-behest agent self-config. Six workstreams: Identity/RBAC, local-model runtime hardening (Duncan), mechanic autonomy, model selection + hardware-fit, knowledge-graph/memory, agent self-service. STATUS (2026-07-04): the 24 scope items are BUILT+TESTED on the c/v1.3.10 line, and the mandatory /abort ship gate has now RUN. develop (6 unique fixes) was folded into the line first so it is a clean superset. The 5-lens ABORT premortem (frozen HEAD 85820bc6) found 4 release blockers — all FIXED: set_config could write fund-config sections treasury/yield (fund redirection) [db65c909]; the dashboard OAuth 'Connect' goroutine had a -race-proven config-path data race and was not daemon-lifecycle-bound [8a74e682]; and no lock serialized the config read-modify-write across concurrent daemon writers (lost update), now a channel-actor [345d3fbd]. Remediated HEAD 84697e73: build (darwin/win/linux) + vet + architext + go test + go test -race (82 pkgs, 0 races) ALL GREEN. GATE REMAINING: a clean behavioral soak on the remediated HEAD, then the release cut. Rule-16-justified deferred facets remain (throughput->selection + VRAM-fit; dynamic-HF monitoring; HippoRAG A/B; CLI-parity read tools) plus 3 non-blocking abort follow-ups (systemic fail-closed fund-section guard; mechanic ACT state.db audit row; cross-process config file-locking). Fund-moving + secret-writing stay agent-absent by design.",
-  "targetWindow": "Next minor after the v1.3.x patch line. 24 scope items BUILT+TESTED on the c/v1.3.10 line (UNRELEASED); /abort gate RUN (NO-GO->GO after 4 blockers fixed); awaiting a clean behavioral soak on remediated HEAD 84697e73 + the release cut.",
-  "lastUpdated": "2026-07-04T00:00:00Z",
-  "updateSource": "v1.4.0 abort + remediation (2026-07-04): the 5-lens ABORT premortem ran on frozen HEAD 85820bc6 (docs/releases/v1.4.0-abort.md). It verified far more clean than broken (RBAC wiring, OAuth SSRF egress-guarded, answer-fidelity hot path, entity-linking non-destructive, mechanic autonomic loop closed) but found 4 blockers across 2 clusters — a fund-config write hole in set_config and a config-write concurrency cluster (OAuth goroutine race + unserialized read-modify-write). All were reproduced RED and fixed GREEN (db65c909, 8a74e682, 345d3fbd, 7f5f988f) with regression tests; every mechanical gate incl. full -race is green on remediated HEAD 84697e73. develop was folded in first (merge) so the line is a clean superset ahead of the cut. Release stays 'implementing' pending the behavioral soak + cut. Deferred facets are Rule-16 justified.",
+  "summary": "SHIPPED 2026-07-04 (tag v1.4.0 on main; GitHub release published). HEADLINE: agent operational self-service parity + operator-behest agent self-config. Six workstreams: Identity/RBAC, local-model runtime hardening, mechanic autonomy, model selection + hardware-fit, knowledge-graph/memory, agent self-service. The mandatory /abort ship gate ran (GO after 4 blockers found+fixed: set_config fund-config write, OAuth -race, config lost-update). An operator-requested new-feature adversarial gate found+fixed 1 more blocker (GGUF install path traversal) and hardened 2 non-blocking defects. Full 9-runner behavioral soak GREEN (battery 38/38, adversarial 38/38); all mechanical gates incl. full -race green; the develop/main drift (v1.3.8-v1.3.11 unmerged) was healed by this promotion. Rule-16 deferred facets remain (throughput->selection + VRAM-fit; dynamic-HF monitoring; HippoRAG A/B; CLI-parity read tools) plus 3 non-blocking abort follow-ups (systemic fail-closed fund-section guard; mechanic ACT state.db audit row; cross-process config file-locking). Fund-moving + secret-writing stay agent-absent by design.",
+  "targetWindow": "Shipped 2026-07-04 as the next minor after the v1.3.x patch line. Tag v1.4.0 on main; GitHub release live; develop + main reconciled current.",
+  "lastUpdated": "2026-07-04T16:00:00Z",
+  "updateSource": "v1.4.0 SHIPPED (2026-07-04): ABORT premortem GO + new-feature adversarial gate + full 9-runner soak GREEN; promoted c/v1.4.0 -> develop (#167) -> main (#168), tagged v1.4.0, GitHub release published (23 assets, SHA256SUMS, all platforms), release workflow + self-eval green. This promotion also healed the release-line drift (v1.3.8-v1.3.11 had shipped on c/ branches without a develop/main merge).",
   "scope": {
     "required": [
       {
@@ -403,5 +403,6 @@
       "id": "knowledge-memory",
       "title": "Knowledge graph + memory (longer-horizon)"
     }
-  ]
+  ],
+  "releasedAt": "2026-07-04T15:58:05Z"
 }
