@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"roboticus/testutil"
 )
@@ -29,6 +30,34 @@ func TestRenderMemoryResults_LegibleAndDeTiered(t *testing.T) {
 	// Each row exposes a recall id for the pull-by-id escape hatch.
 	if !strings.Contains(out, "s1") || !strings.Contains(out, "k1") {
 		t.Fatalf("expected pull-by-id ids in output, got: %q", out)
+	}
+}
+
+// Regression: renderMemoryResults truncated the preview with a raw byte slice.
+// LIKE-fallback tiers (relationship_memory, procedural_memory, knowledge_facts)
+// are NOT pre-truncated by truncateRunesSafe (only the FTS leg is), so a cut at
+// memoryPreviewCap could land mid-rune and emit invalid UTF-8 into model-facing
+// output. WHY it matters: the model must never be handed a corrupted replacement
+// char in place of a real character. The content is built from multi-byte runes
+// with one straddling the cap so a raw byte slice would split it.
+func TestRenderMemoryResults_LIKEFallbackPreviewIsValidUTF8(t *testing.T) {
+	// "x" + 200×"世" (3 bytes each) = 601 bytes; byte index memoryPreviewCap
+	// (300) falls inside a rune, so a raw preview[:300] would be invalid UTF-8.
+	content := "x" + strings.Repeat("世", 200)
+	if len(content) <= memoryPreviewCap || utf8.RuneStart(content[memoryPreviewCap]) {
+		t.Fatalf("test setup: byte %d must be mid-rune to exercise the split", memoryPreviewCap)
+	}
+	// relationship_memory is a LIKE-fallback tier — its content reaches
+	// renderMemoryResults without any prior rune-safe truncation.
+	results := []memResult{{SourceTable: "relationship_memory", SourceID: "rel-1", Content: content}}
+
+	out := renderMemoryResults("世", results)
+
+	if !utf8.ValidString(out) {
+		t.Fatalf("rendered output is not valid UTF-8 — preview cut split a multi-byte rune")
+	}
+	if !strings.Contains(out, "...") {
+		t.Fatalf("expected truncated preview to end with ellipsis, got: %q", out)
 	}
 }
 
