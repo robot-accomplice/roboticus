@@ -22,7 +22,7 @@ echo "1) Deterministic soak loops"
 for i in $(seq 1 "$SOAK_ROUNDS"); do
   echo "  - soak round ${i}/${SOAK_ROUNDS}"
   go test -run TestArchitecture ./internal/api/
-  go test -run TestLiveSmokeTest -timeout 120s .
+  go test -run '^TestSmoke_' -timeout 120s .
 done
 
 # ── Stage 2: Bounded fuzz targets ────────────────────────────────
