@@ -602,6 +602,42 @@ include:
 
 ---
 
+## Agent Self-Service Configuration (`set_config`)
+
+The agent can update its own configuration **at the operator's request**, using the
+`set_config` tool — the agent-side equivalent of `roboticus config set`. This exists so
+the operator can ask the assistant, in chat, to change a runtime setting (e.g. "raise the
+slow-route context budget", "switch the primary model", "lower the tool_search top_k")
+without opening a terminal. It is authority-gated and deliberately narrow.
+
+**How it works.** The agent passes a dotted key and a value (e.g.
+`context_budget.slow_route_budget = 4000`). The change is validated against the config
+schema before it is written, an audit record is kept, and **some keys take effect only
+after the next daemon restart** (the agent should say so). The write is serialized against
+every other config writer, so a concurrent dashboard/CLI change cannot be lost.
+
+**What it will NOT change (refused by design — the operator must use the CLI/dashboard):**
+
+- **Fund-config** — `[wallet]`, `[treasury]`, `[yield]`, `[revenue]`, `[self_funding]`.
+  Fund-moving and spend-cap settings stay operator-CLI-only. This is the same
+  *absence-of-capability* guarantee that keeps fund-moving tools off the agent surface:
+  the agent cannot redirect funds or raise its own spend caps even if asked.
+- **Authority / trust / secrets** — `[security]`, `[server]`, `[a2a]`, `[approvals]`, and
+  any `[agency]` authority/autonomy change. The agent cannot escalate its own authority or
+  disable a safety control.
+- **Keyed / map-typed sections** — e.g. `[providers.<name>]`. Setting one field through the
+  tool would replace the whole map and drop the other entries; edit these via the dashboard
+  (which sends the full object) or `roboticus config`.
+- **Fail-open security toggles** and **unknown sections**. An unknown or misspelled section
+  reports an honest **"no change"** rather than a false success.
+
+When a change is refused, the agent reports the refusal reason and points the operator at
+the CLI. Two read-only companions round out the self-service surface: **`mcp_status`**
+(which configured MCP servers still need authorizing) and **`provider balance`** (remaining
+account credit for a provider).
+
+---
+
 ## Validation Rules
 
 The configuration is validated on load. Validation errors prevent startup.
