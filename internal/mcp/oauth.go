@@ -246,6 +246,15 @@ func MCPOAuthTokenKey(serverName string) string {
 // non-secret OAuth fields to persist so later connects can auto-refresh without
 // re-authorizing. The operator pastes NO token.
 func AuthorizeMCPServer(ctx context.Context, entry core.MCPServerEntry, ks *core.Keystore) (core.MCPServerEntry, error) {
+	return AuthorizeMCPServerWithAuthURL(ctx, entry, ks, nil)
+}
+
+// AuthorizeMCPServerWithAuthURL is AuthorizeMCPServer with a hook that receives the
+// authorization URL the user must visit. The CLI passes nil (the URL prints to stdout);
+// the dashboard passes a hook so it can surface the URL to the browser while the callback
+// is awaited in the background. onAuthURL may be called from within the flow before it
+// returns; it must not block.
+func AuthorizeMCPServerWithAuthURL(ctx context.Context, entry core.MCPServerEntry, ks *core.Keystore, onAuthURL func(string)) (core.MCPServerEntry, error) {
 	if strings.TrimSpace(entry.URL) == "" {
 		return entry, fmt.Errorf("mcp oauth: server %q has no URL to discover an authorization server from", entry.Name)
 	}
@@ -256,6 +265,7 @@ func AuthorizeMCPServer(ctx context.Context, entry core.MCPServerEntry, ks *core
 	if err != nil {
 		return entry, err
 	}
+	pkceCfg.OnAuthURL = onAuthURL
 	token, err := oauth.RunOAuthPKCEFlow(ctx, pkceCfg)
 	if err != nil {
 		return entry, err
@@ -268,6 +278,31 @@ func AuthorizeMCPServer(ctx context.Context, entry core.MCPServerEntry, ks *core
 	entry.OAuthTokenURL = pkceCfg.TokenURL
 	entry.AuthTokenEnv = "" // the OAuth Bearer supersedes any static token env for this server
 	return entry, nil
+}
+
+// PersistOAuthEntry writes one MCP server's updated OAuth fields (OAuth/OAuthClientID/
+// OAuthTokenURL) back to the config file after AuthorizeMCPServer succeeds, so a later
+// connect can auto-refresh without re-authorizing. It loads fresh from disk (never mutating
+// a caller's shared in-memory config) and is the config-ownership seam the dashboard OAuth
+// route delegates to, keeping config I/O out of the route layer. The token itself already
+// lives in the keystore; this only persists the non-secret pointers.
+func PersistOAuthEntry(name string, updated core.MCPServerEntry) error {
+	cfg, err := core.LoadConfigFromFile(core.ConfigFilePath())
+	if err != nil {
+		return err
+	}
+	for i := range cfg.MCP.Servers {
+		if cfg.MCP.Servers[i].Name == name {
+			cfg.MCP.Servers[i] = updated
+			content, err := core.MarshalTOML(&cfg)
+			if err != nil {
+				return err
+			}
+			_, err = core.WriteConfigRawWithOptions(content, core.ConfigPatchOptions{})
+			return err
+		}
+	}
+	return fmt.Errorf("mcp oauth: server %q no longer in config", name)
 }
 
 func storeMCPOAuthToken(ks *core.Keystore, name string, token *oauth.OAuthToken) error {

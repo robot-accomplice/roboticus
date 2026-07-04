@@ -7303,6 +7303,7 @@
       // Footer
       formHtml += '</div>'
         + '<div style="display:flex;gap:0.5rem;justify-content:flex-end;padding:0.75rem 1rem;border-top:1px solid var(--border-ghost)">'
+        + ((isEdit && srv.url) ? '<button class="btn secondary" id="mcp-modal-oauth" title="Authorize this server via OAuth (no token to paste). Save the server first." style="font-size:0.75rem;padding:0.375rem 0.875rem;margin-right:auto">Connect (OAuth)</button>' : '')
         + '<button class="btn secondary" data-mcp-modal-close style="font-size:0.75rem;padding:0.375rem 0.875rem">Cancel</button>'
         + '<button class="btn" id="mcp-modal-save" style="font-size:0.75rem;padding:0.375rem 0.875rem">' + (isEdit ? 'Update' : 'Add') + '</button></div></div>';
 
@@ -7328,6 +7329,9 @@
         }
         if (ev.target.id === 'mcp-modal-save' || ev.target.closest('#mcp-modal-save')) {
           self._mcpSaveFromModal(isEdit ? editIdx : null);
+        }
+        if (ev.target.id === 'mcp-modal-oauth' || ev.target.closest('#mcp-modal-oauth')) {
+          self._mcpStartOAuth(srv.name);
         }
       });
       document.body.appendChild(modal);
@@ -7387,6 +7391,21 @@
       self._mcpCloseMod();
       toast(isEdit ? 'Server updated (save to apply)' : 'Server added (save to apply)');
       App.navigate('settings');
+    },
+    _mcpStartOAuth: function(name) {
+      // Non-CLI MCP OAuth via the websocket control seam: the daemon discovers + registers
+      // + starts the flow and returns the authorize URL; it completes the localhost callback
+      // and stores the token in the background (equivalent to `roboticus mcp auth <name>`).
+      // Targets the RUNNING config, so the server must already be saved+applied.
+      toast('Starting OAuth for "' + name + '"...');
+      App._wsControlRequest('mcp.oauth.start', { name: name }, 60000).then(function(r) {
+        if (r && r.authorize_url) {
+          window.open(r.authorize_url, '_blank', 'noopener');
+          toast('Authorize in the opened tab; the server connects after you approve (restart to apply).');
+        } else {
+          toast('OAuth start failed: ' + ((r && r.error) || 'unknown error'));
+        }
+      }).catch(function(e) { toast('OAuth start failed: ' + (e && e.message ? e.message : e)); });
     },
     _mcpDeleteServer: function(idx, name) {
       var self = this;
