@@ -28,11 +28,11 @@ func TestShouldSkipLowValueTurnSummary(t *testing.T) {
 	}
 
 	keep := []string{
-		"Hello, your account balance is $42.17.",                       // greeting-prefixed real content
-		"The current time in Geneva is 14:32.",                         // substantive short fact
-		"Yes, 5 + 5 = 10.",                                             // short but load-bearing
+		"Hello, your account balance is $42.17.",                        // greeting-prefixed real content
+		"The current time in Geneva is 14:32.",                          // substantive short fact
+		"Yes, 5 + 5 = 10.",                                              // short but load-bearing
 		"I couldn't find any errors in the logs for the last 24 hours.", // real negative observation (out of scope)
-		"Here are your three most recent unread emails: ...",           // substantive
+		"Here are your three most recent unread emails: ...",            // substantive
 		"Good news: the deploy succeeded and all health checks pass.",   // starts with 'good' but not a greeting
 	}
 	for _, s := range keep {
