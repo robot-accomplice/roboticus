@@ -28,8 +28,55 @@ func Commands() []*cobra.Command {
 		newCreateCmd(), newListCmd(), newShowCmd(),
 		newBindCmd(), newUnbindCmd(), newRoleCmd(), newRemoveCmd(),
 		newRolePolicyCmd(), newPresetsCmd(), newGrantPresetCmd(),
+		newAdmittedChatsCmd(), newRevokeChatCmd(),
 	)
 	return []*cobra.Command{userCmd}
+}
+
+// newAdmittedChatsCmd lists the chats/groups onboarded in-chat via /admit (F18), with the
+// admitting operator and timestamp — the operator surface the /admit reply points at.
+func newAdmittedChatsCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "admitted-chats <channel>",
+		Short: "List chats/groups admitted in-chat via /admit (admitter + when)",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, args []string) error {
+			return withRBAC(func(ctx context.Context, r *db.RBACRepository) error {
+				chats, err := r.ListAdmittedChats(ctx, args[0])
+				if err != nil {
+					return err
+				}
+				if len(chats) == 0 {
+					fmt.Printf("No chats admitted in-chat for %q.\n", args[0])
+					return nil
+				}
+				w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+				fmt.Fprintln(w, "CHAT_ID\tADMITTED_BY\tWHEN")
+				for _, c := range chats {
+					fmt.Fprintf(w, "%s\t%s\t%s\n", c.ChatID, c.AdmittedBy, c.CreatedAt)
+				}
+				return w.Flush()
+			})
+		},
+	}
+}
+
+// newRevokeChatCmd revokes a chat/group admission (undoes /admit), audited.
+func newRevokeChatCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "revoke-chat <channel> <chat_id>",
+		Short: "Revoke a chat/group admission (undo /admit)",
+		Args:  cobra.ExactArgs(2),
+		RunE: func(_ *cobra.Command, args []string) error {
+			return withRBAC(func(ctx context.Context, r *db.RBACRepository) error {
+				if err := r.RevokeChatAdmission(ctx, args[0], args[1], cliActor()); err != nil {
+					return err
+				}
+				fmt.Printf("Revoked admission for %s chat %s.\n", args[0], args[1])
+				return nil
+			})
+		},
+	}
 }
 
 // withRBAC opens the store, runs fn with an RBAC repository, and closes the store.

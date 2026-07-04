@@ -19,6 +19,8 @@ const (
 	rbacAuditSetRole             = "set_role"
 	rbacAuditSetRoleToolPolicy   = "set_role_tool_policy"
 	rbacAuditClearRoleToolPolicy = "clear_role_tool_policy"
+	rbacAuditAdmitChat           = "admit_chat"
+	rbacAuditRevokeChat          = "revoke_chat"
 )
 
 // rbacWrite runs fn against the serialized writer in a single transaction when

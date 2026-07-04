@@ -148,5 +148,7 @@ func (d *Daemon) handleInboundGroupAdmit(ctx context.Context, msg channel.Inboun
 	}
 	log.Info().Str("platform", msg.Platform).Str("chat", msg.ChatID).Str("admitted_by", msg.SenderID).
 		Msg("group admit: chat admitted in-chat")
-	return "This group is now onboarded — I'll respond to messages that address me here. (Revoke later from the operator CLI.)"
+	return fmt.Sprintf("This group is now onboarded — I'll respond to messages that address me here. "+
+		"(List: `roboticus user admitted-chats %s`; revoke: `roboticus user revoke-chat %s %s`.)",
+		msg.Platform, msg.Platform, msg.ChatID)
 }

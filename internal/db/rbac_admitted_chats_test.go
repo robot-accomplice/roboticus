@@ -34,11 +34,16 @@ func TestRBAC_AdmittedChats(t *testing.T) {
 	}
 
 	list, err := repo.ListAdmittedChats(ctx, "telegram")
-	if err != nil || len(list) != 1 || list[0] != "-100123" {
+	if err != nil || len(list) != 1 || list[0].ChatID != "-100123" {
 		t.Fatalf("ListAdmittedChats = %v, err=%v", list, err)
 	}
+	// The admitter is READABLE (not a write-only column) and idempotent re-admit kept the
+	// ORIGINAL admitter, not "someone-else".
+	if list[0].AdmittedBy != "operator-42" {
+		t.Errorf("admitted_by = %q, want operator-42 (idempotent re-admit must keep the original)", list[0].AdmittedBy)
+	}
 
-	if err := repo.RevokeChatAdmission(ctx, "telegram", "-100123"); err != nil {
+	if err := repo.RevokeChatAdmission(ctx, "telegram", "-100123", "operator-42"); err != nil {
 		t.Fatalf("Revoke: %v", err)
 	}
 	if ok, _ := repo.IsChatAdmitted(ctx, "telegram", "-100123"); ok {

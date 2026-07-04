@@ -308,15 +308,9 @@ func (t *TelegramAdapter) inboundFromUpdate(ctx context.Context, msg *telegramMe
 	}
 
 	chatID := strconv.FormatInt(msg.Chat.ID, 10)
-	if !t.isChatAllowed(msg.Chat.ID) {
-		// F18: a not-yet-admitted chat is dropped EXCEPT for an /admit command, which must
-		// reach the daemon so an operator can onboard the group from inside it. The daemon
-		// authority-gates it (a non-operator's /admit is refused there), so letting only this
-		// one command through does not weaken the gate — it just enables onboarding.
-		if isAdmit, _ := ParseGroupAdmit(content); !isAdmit {
-			notifyDeniedSender("telegram", chatID)
-			return nil, nil
-		}
+	if !t.admissionGateAllows(msg.Chat.ID, content) {
+		notifyDeniedSender("telegram", chatID)
+		return nil, nil
 	}
 
 	senderID := ""
@@ -353,6 +347,20 @@ func (t *TelegramAdapter) isChatAllowed(chatID int64) bool {
 		return !t.cfg.DenyOnEmpty
 	}
 	return false
+}
+
+// admissionGateAllows is the SINGLE inbound gate both ingress paths (long-poll
+// inboundFromUpdate and webhook ProcessWebhookBatch) share, so they cannot diverge. A
+// not-yet-admitted chat is dropped EXCEPT for an /admit command, which must reach the daemon
+// so an operator can onboard the group from inside it (F18); the daemon authority-gates the
+// /admit, so letting only that one command through does not weaken the gate. Callers
+// notifyDeniedSender on a false result.
+func (t *TelegramAdapter) admissionGateAllows(chatID int64, content string) bool {
+	if t.isChatAllowed(chatID) {
+		return true
+	}
+	isAdmit, _ := ParseGroupAdmit(content)
+	return isAdmit
 }
 
 // ProcessWebhook handles an incoming Telegram webhook payload.
@@ -395,7 +403,8 @@ func (t *TelegramAdapter) ProcessWebhookBatch(data []byte) ([]InboundMessage, er
 	}
 
 	chatID := msg.Chat.ID
-	if !t.isChatAllowed(chatID) {
+	if !t.admissionGateAllows(chatID, content) {
+		notifyDeniedSender("telegram", strconv.FormatInt(chatID, 10))
 		return nil, nil
 	}
 

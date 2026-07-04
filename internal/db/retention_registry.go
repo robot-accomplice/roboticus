@@ -104,6 +104,7 @@ var retentionClassification = map[string]retentionClass{
 	"rbac_users":             {retentionStaticExempt, "RBAC users; bounded by user cardinality"},
 	"rbac_role_assignments":  {retentionStaticExempt, "RBAC role assignments; bounded by users x roles"},
 	"rbac_identity_bindings": {retentionStaticExempt, "RBAC identity bindings; bounded by identities"},
+	"rbac_admitted_chats":    {retentionStaticExempt, "in-chat /admit admissions; one row per admitted chat, bounded by chat cardinality, lifecycle owned by admit/revoke-chat not age"},
 	"sub_agents":             {retentionStaticExempt, "sub-agent registry; bounded by the configured sub-agent set"},
 	"delivery_queue":         {retentionStaticExempt, "outbound delivery queue; drains operationally, bounded by pending volume"},
 }
