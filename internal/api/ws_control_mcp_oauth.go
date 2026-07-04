@@ -60,10 +60,17 @@ func handleMCPOAuthStartControl(_ context.Context, deps WSHandlerDeps, cmd Contr
 	urlCh := make(chan string, 1)
 	errCh := make(chan error, 1)
 	ks := deps.Keystore
+	// The flow OUTLIVES this control request (the operator authorizes in a browser and
+	// the localhost callback completes it later), but it must NOT outlive the daemon —
+	// bind it to the server-lifecycle ctx so shutdown cancels the flow (RunOAuthPKCEFlow
+	// has a <-ctx.Done() arm) instead of the goroutine leaking. Falls back to Background
+	// outside the daemon (tests), where the flow's own timeout still bounds it.
+	flowCtx := deps.BackgroundCtx
+	if flowCtx == nil {
+		flowCtx = context.Background()
+	}
 	go func() {
-		// Background context: the flow OUTLIVES this control request — the operator
-		// authorizes in a browser and the localhost callback completes it later.
-		updated, err := mcpAuthorizeWithAuthURL(context.Background(), server, ks, func(u string) {
+		updated, err := mcpAuthorizeWithAuthURL(flowCtx, server, ks, func(u string) {
 			select {
 			case urlCh <- u: // buffered(1), non-blocking so the flow never stalls on us
 			default:
