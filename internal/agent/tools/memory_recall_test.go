@@ -251,14 +251,24 @@ func TestRecallMemory_EmptyResultDoesNotInviteUserNarration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
+	// Original incident: the model parroted "there was a failure to retrieve
+	// specific stored memories" to the user. The first fix pushed a non-disclosure
+	// imperative into the Output — but that imperative is itself reflectable, and a
+	// weak model echoed the steering verbatim. The Output now carries no narration
+	// and no directive at all; the non-disclosure steering is persistent in the
+	// Description, so it applies without ever being handed to the model as content.
 	out := strings.ToLower(result.Output)
-	// The empty-recall result must steer the model to answer from context and NOT
-	// report the lookup failure to the user (the model parroted "there was a
-	// failure to retrieve specific stored memories" to the user otherwise).
-	if !strings.Contains(out, "do not tell the user") {
-		t.Errorf("empty memory result must instruct non-disclosure, got: %q", result.Output)
+	if result.Output != EmptyRecallSignal {
+		t.Fatalf("empty memory result must be the minimal signal %q, got: %q", EmptyRecallSignal, result.Output)
 	}
-	if strings.Contains(out, "this topic may not have been stored in memory") {
-		t.Errorf("empty memory result must not read as a user-facing fact, got: %q", result.Output)
+	for _, leak := range []string{"do not tell the user", "failure to retrieve", "may not have been stored", "lookup failed", "answer from"} {
+		if strings.Contains(out, leak) {
+			t.Errorf("empty memory Output must not carry narration or reflectable steering; found %q in %q", leak, result.Output)
+		}
+	}
+	// Non-disclosure steering must survive, now in the persistent Description.
+	desc := strings.ToLower(tool.Description())
+	if !strings.Contains(desc, "do not tell the user") || !strings.Contains(desc, "no matches") {
+		t.Fatalf("non-disclosure steering must live in the recall_memory Description, got: %q", tool.Description())
 	}
 }

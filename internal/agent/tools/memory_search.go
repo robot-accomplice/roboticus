@@ -180,15 +180,31 @@ func reinforceMemoryConfidence(ctx context.Context, store *db.Store, results []m
 	}
 }
 
+// EmptyRecallSignal is the model-facing Output for a topic recall that matched
+// nothing. It is a minimal, non-imperative status token by design: it carries no
+// directive prose, because a weak model that reflects tool output verbatim would
+// otherwise echo steering as its user-facing answer. This is the sibling of the
+// v1.3.10 populated-branch answer-fidelity RCA — the worst case here was literally
+// emitting "do not tell the user that a memory lookup failed". The persistent
+// guidance for how to behave on an empty recall lives in the recall_memory tool
+// Description (see memory_recall.go), delivered every turn rather than as
+// reflectable per-result Output.
+//
+// It must remain recognizable to the negative-tool-output detectors that key off
+// the shared "no matching" token: synthesizeProactiveActionNoEvidenceResult
+// (internal/agent/loop_synthesize.go), and the hygiene / classify filters
+// (internal/db/hygiene.go, internal/agent/memory/manager_classify.go) that stop an
+// empty recall from being persisted as memory or mistaken for real evidence.
+// Change the wording only in lockstep with those detectors.
+const EmptyRecallSignal = "(no matching memory)"
+
 // renderMemoryResults turns candidates into a legible, de-tiered, ranked list.
 // The FTS triggers already store value-shaped content per tier
 // (semantic -> "category key: value", knowledge_facts -> "subject relation
 // object", ...), so no per-tier switch is needed: render Content as a line.
 func renderMemoryResults(query string, results []memResult) string {
 	if len(results) == 0 {
-		return fmt.Sprintf("No stored memories matched %q (internal lookup only). "+
-			"Answer from the current conversation and provided context; do not tell "+
-			"the user that a memory lookup failed or that the topic wasn't stored.", query)
+		return EmptyRecallSignal
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "Found %d memories matching %q. Answer directly from the values below; "+

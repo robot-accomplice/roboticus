@@ -137,6 +137,13 @@ func TestRecallMemory_TopicFindsKnowledgeFacts(t *testing.T) {
 	}
 }
 
+// TestRecallMemory_TopicNoResults pins the empty-recall answer-fidelity contract
+// (sibling of the v1.3.10 populated-branch RCA). The empty-recall Output must be a
+// minimal, non-imperative signal — a weak model that reflects tool output verbatim
+// must never be handed steering prose to echo, whose worst case here was literally
+// emitting "do not tell the user that a memory lookup failed". The steering that
+// used to live in this per-result Output is now persistent, every-turn steering in
+// the tool Description; assert it moved rather than vanished.
 func TestRecallMemory_TopicNoResults(t *testing.T) {
 	store := testutil.TempStore(t)
 	tool := NewMemoryRecallTool(store)
@@ -144,8 +151,20 @@ func TestRecallMemory_TopicNoResults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
-	if !strings.Contains(result.Output, "No stored memories matched") {
-		t.Errorf("should indicate no results, got: %s", result.Output)
+	// The Output is the minimal signal and nothing else.
+	if result.Output != EmptyRecallSignal {
+		t.Fatalf("empty recall Output must be the minimal signal %q, got: %q", EmptyRecallSignal, result.Output)
+	}
+	// No reflectable directive prose may leak into the model-facing Output.
+	for _, imperative := range []string{"do not", "answer from", "lookup failed", "was not stored", "internal lookup"} {
+		if strings.Contains(strings.ToLower(result.Output), imperative) {
+			t.Fatalf("empty recall Output must carry no reflectable steering; found %q in %q", imperative, result.Output)
+		}
+	}
+	// The steering now lives in the persistent tool Description.
+	desc := strings.ToLower(tool.Description())
+	if !strings.Contains(desc, "no matches") || !strings.Contains(desc, "current conversation") {
+		t.Fatalf("empty-recall steering must live in the recall_memory Description, got: %q", tool.Description())
 	}
 }
 
