@@ -266,8 +266,19 @@ func LoadKnowledgeGraphWithLimit(ctx context.Context, store *db.Store, maxFacts 
 }
 
 func loadGraph(ctx context.Context, store *db.Store, maxFacts int) (*KnowledgeGraph, error) {
+	facts, err := LoadGraphFacts(ctx, store, maxFacts)
+	if err != nil {
+		return nil, err
+	}
+	return NewKnowledgeGraph(facts), nil
+}
+
+// LoadGraphFacts reads knowledge_facts rows (most-recent first; maxFacts 0 = all) as the raw
+// (subject, relation, object) triples, for callers that need the facts themselves rather than
+// the in-memory adjacency — e.g. the agent-owned Obsidian vault projection.
+func LoadGraphFacts(ctx context.Context, store *db.Store, maxFacts int) ([]GraphFactRow, error) {
 	if store == nil {
-		return NewKnowledgeGraph(nil), nil
+		return nil, nil
 	}
 	query := `SELECT id, subject, relation, object, confidence,
 		 julianday('now') - julianday(updated_at) AS age_days
@@ -300,8 +311,5 @@ func loadGraph(ctx context.Context, store *db.Store, maxFacts int) (*KnowledgeGr
 		}
 		facts = append(facts, fact)
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return NewKnowledgeGraph(facts), nil
+	return facts, rows.Err()
 }
