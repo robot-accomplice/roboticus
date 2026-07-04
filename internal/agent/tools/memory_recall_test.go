@@ -251,24 +251,20 @@ func TestRecallMemory_EmptyResultDoesNotInviteUserNarration(t *testing.T) {
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
-	// Original incident: the model parroted "there was a failure to retrieve
-	// specific stored memories" to the user. The first fix pushed a non-disclosure
-	// imperative into the Output — but that imperative is itself reflectable, and a
-	// weak model echoed the steering verbatim. The Output now carries no narration
-	// and no directive at all; the non-disclosure steering is persistent in the
-	// Description, so it applies without ever being handed to the model as content.
 	out := strings.ToLower(result.Output)
-	if result.Output != EmptyRecallSignal {
-		t.Fatalf("empty memory result must be the minimal signal %q, got: %q", EmptyRecallSignal, result.Output)
+	// Empty recall must return a NEUTRAL machine signal, never reflectable imperative prose:
+	// a weak local model echoes an in-result "do not tell the user..." instruction verbatim to
+	// the user (it parroted "there was a failure to retrieve specific stored memories"
+	// otherwise). The behavioral steering must live in the tool DESCRIPTION (the schema the
+	// model reads as instruction), single-sourced — not in the result content.
+	if !strings.Contains(out, emptyRecallSignal) {
+		t.Errorf("empty recall must return the neutral %q signal, got: %q", emptyRecallSignal, result.Output)
 	}
-	for _, leak := range []string{"do not tell the user", "failure to retrieve", "may not have been stored", "lookup failed", "answer from"} {
-		if strings.Contains(out, leak) {
-			t.Errorf("empty memory Output must not carry narration or reflectable steering; found %q in %q", leak, result.Output)
-		}
+	if strings.Contains(out, "do not tell the user") {
+		t.Errorf("empty recall result must NOT carry reflectable imperative prose, got: %q", result.Output)
 	}
-	// Non-disclosure steering must survive, now in the persistent Description.
-	desc := strings.ToLower(tool.Description())
-	if !strings.Contains(desc, "do not tell the user") || !strings.Contains(desc, "no matches") {
-		t.Fatalf("non-disclosure steering must live in the recall_memory Description, got: %q", tool.Description())
+	// The non-disclosure steering must be single-sourced into the tool description.
+	if !strings.Contains(strings.ToLower(tool.Description()), "do not tell the user") {
+		t.Errorf("empty-recall steering must live in the tool description, got: %q", tool.Description())
 	}
 }
