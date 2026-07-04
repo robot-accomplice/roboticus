@@ -52,6 +52,25 @@ func TestConfigSetTool_RefusesProtectedSections(t *testing.T) {
 	}
 }
 
+// Financial sections must be refused at the agent surface: treasury (autonomous-spend
+// caps) and yield (pool_address is a live fund-destination the wallet supplies USDC to).
+// If the agent could set these, prompt injection could raise/remove the spend backstop or
+// redirect funds to an attacker address — exactly the fund-safety-by-absence guarantee the
+// tool documents. WHY this test: these were missing from the blocklist (v1.4.0 ABORT
+// finding); a passing test here is the recorded proof the fund surface stays operator-only.
+func TestConfigSetTool_RefusesFinancialSections(t *testing.T) {
+	tool := NewConfigSetTool(nil)
+	for _, key := range []string{"treasury.daily_cap", "treasury.per_payment_cap", "yield.pool_address", "yield.protocol"} {
+		res, err := tool.Execute(context.Background(), `{"key":"`+key+`","value":"1000000"}`, nil)
+		if err != nil {
+			t.Fatalf("%s: reached the write path instead of being refused at the section gate: %v", key, err)
+		}
+		if !strings.Contains(strings.ToLower(res.Output), "refused") {
+			t.Errorf("%s must be refused (fund-moving section stays operator-only), got: %q", key, res.Output)
+		}
+	}
+}
+
 // A dotted key into a map-typed section (providers) is refused, not written — a bare-leaf
 // patch would replace the whole map and destroy the other providers. And a fail-open
 // security toggle is refused. Both fail loud with store nil (no write path reached).

@@ -13,7 +13,9 @@ import (
 )
 
 // agentProtectedConfigSections are top-level config sections the agent may NEVER mutate,
-// even at the operator's request through this tool: fund-moving (wallet), infrastructure
+// even at the operator's request through this tool: fund-moving (wallet, plus the
+// treasury spend caps and the yield/revenue/self_funding fund-destination addresses),
+// infrastructure
 // / transport secrets (server, a2a), the authority/trust model (security), and the
 // tool-gating allow/deny lists (approvals — a self-unblock vector). These stay
 // operator-CLI-only by design, the same absence-of-capability guarantee that keeps
@@ -21,11 +23,15 @@ import (
 // write path ALSO refuses agency/authority mutations (AllowAuthorityMutation=false); this
 // is the belt to that suspenders, refusing whole sections before the write is attempted.
 var agentProtectedConfigSections = map[string]bool{
-	"wallet":    true,
-	"server":    true,
-	"a2a":       true,
-	"security":  true,
-	"approvals": true,
+	"wallet":       true,
+	"treasury":     true, // autonomous-spend caps (daily/per-payment/transfer limits) — enforced in internal/wallet/treasury.go
+	"yield":        true, // pool_address is a live fund-destination the wallet supplies USDC to (internal/wallet/yield.go)
+	"revenue":      true, // destination_wallet — fund-destination class (defense-in-depth; unwired this cycle)
+	"self_funding": true, // destination_wallet — fund-destination class (defense-in-depth; unwired this cycle)
+	"server":       true,
+	"a2a":          true,
+	"security":     true,
+	"approvals":    true,
 }
 
 // agentMapTypedSections are top-level config sections backed by a Go map (not a struct).
