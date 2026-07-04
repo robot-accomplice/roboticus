@@ -180,6 +180,7 @@ func configureRootCommandGroups() {
 		"apps":       cliGroupConfig,
 		"auth":       cliGroupConfig,
 		"keystore":   cliGroupConfig,
+		"provider":   cliGroupConfig,
 		"security":   cliGroupConfig,
 		"operator":   cliGroupConfig,
 		"wallet":     cliGroupConfig,

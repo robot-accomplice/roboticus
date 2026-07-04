@@ -61,6 +61,32 @@ func TestRenderMemoryResults_LIKEFallbackPreviewIsValidUTF8(t *testing.T) {
 	}
 }
 
+// Answer-fidelity regression (v1.3.10 soak RCA): the populated recall Output
+// must carry values ONLY — no narration header, no imperative preamble. A weak
+// model reflects tool-result imperatives back as its user-facing answer, so
+// "Found N memories matching Q" and "Answer directly ... call recall_memory"
+// echoed verbatim replaced the real answer and dropped the load-bearing fact.
+// This asserts the scaffolding is gone; the values/ids stay (covered above).
+func TestRenderMemoryResults_NoReflectableScaffolding(t *testing.T) {
+	results := []memResult{
+		{SourceTable: "semantic_memory", SourceID: "s1", Content: "preferences seat_pref: 14C", Category: "preferences"},
+	}
+	out := strings.ToLower(renderMemoryResults("seat", results))
+
+	// The exact phrases the weak model parroted, plus the narration header.
+	for _, scaffold := range []string{
+		"answer directly",
+		"call recall_memory",
+		"found 1 memories",
+		"memories matching",
+		"if you need more detail",
+	} {
+		if strings.Contains(out, scaffold) {
+			t.Fatalf("reflectable scaffolding leaked into recall Output: found %q in %q", scaffold, out)
+		}
+	}
+}
+
 func TestRecallFactEnvelope_CarriesTierMachineOnly(t *testing.T) {
 	results := []memResult{
 		{SourceTable: "semantic_memory", SourceID: "s1", Content: "preferences seat_pref: 14C", Category: "preferences"},

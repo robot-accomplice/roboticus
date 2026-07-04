@@ -202,13 +202,19 @@ const EmptyRecallSignal = "(no matching memory)"
 // The FTS triggers already store value-shaped content per tier
 // (semantic -> "category key: value", knowledge_facts -> "subject relation
 // object", ...), so no per-tier switch is needed: render Content as a line.
+//
+// The populated result carries values ONLY — no narration header and no
+// imperative preamble. A weak model reflects tool-result imperatives back as
+// its user-facing answer (observed: "Found N memories matching Q. Answer
+// directly from the values below; call recall_memory ..." echoed verbatim
+// instead of the real answer). The "answer directly / recall id for more
+// detail" guidance is system-framed in the recall_memory tool Description, so
+// it must not be duplicated into the echo-prone Output here.
 func renderMemoryResults(query string, results []memResult) string {
 	if len(results) == 0 {
 		return EmptyRecallSignal
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Found %d memories matching %q. Answer directly from the values below; "+
-		"call recall_memory with the listed id only if you need more detail than shown:\n", len(results), query)
 	for i, r := range results {
 		preview := strings.TrimSpace(r.Content)
 		if len(preview) > memoryPreviewCap {

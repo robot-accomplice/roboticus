@@ -121,6 +121,7 @@ url = "https://api.deepseek.com"
 tier = "T3"
 format = "openai"
 chat_path = "/chat/completions"
+balance_path = "/user/balance"
 api_key_env = "DEEPSEEK_API_KEY"
 cost_per_input_token = 0.0
 cost_per_output_token = 0.0
