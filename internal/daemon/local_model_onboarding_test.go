@@ -24,7 +24,10 @@ func TestLocalModelNudgeGuidance_PureDecision(t *testing.T) {
 		if g == "" {
 			t.Fatal("expected a nudge")
 		}
-		want := llm.SelectChatModel(16 * llm.GiB).ID
+		// The nudge is contention-aware (SHARED default), so it names the right-sized
+		// pick (phi-3.5-mini on a 16GB SHARED box — the 7B would swap under a live app
+		// pile), not SelectChatModel's total-RAM pick.
+		want := llm.SelectChatModelContended(16*llm.GiB, llm.HostProfileShared).ID
 		if want == floorID {
 			t.Fatal("test premise wrong: 16GB should select a non-floor model")
 		}

@@ -238,8 +238,7 @@ deterministic repairs. `architext sync [path]` runs the same doctor diagnostics
 before converging lifecycle state. Use `architext prompt [path]` to print the
 current agent build-out or maintenance instructions.
 Do not claim the architecture documentation is current if validation fails or
-was skipped.
-## Architext Project Rules
+was skipped.## Architext Project Rules
 
 Project rules are maintained in `docs/architext/data/rules.json`.
 Read that file before changing code, update it when project rules change, and run `architext validate [path]` after Architext data edits.

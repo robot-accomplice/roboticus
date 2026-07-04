@@ -108,17 +108,15 @@ func (p *Pipeline) stageFilesystemCountDirect(ctx context.Context, pc *pipelineC
 	}
 	resolved, err := agenttools.ResolvePath(target, pc.session.Workspace, &agenttools.ToolSandboxSnapshot{AllowedPaths: pc.session.AllowedPaths})
 	if err != nil {
-		_ = p.recordDirectToolExecution(ctx, pc, "glob_files", mustJSON(map[string]string{"path": target, "pattern": "**/*.md"}), "Error: "+err.Error(), "error", 0)
-		pc.tr.EndSpan("error")
-		return nil, err
+		// Unresolvable/out-of-sandbox target: decline to the normal pipeline instead of 500-ing.
+		return p.declineDirectStageOnTargetError(ctx, pc, "glob_files", mustJSON(map[string]string{"path": target, "pattern": "**/*.md"}), err.Error(), 0)
 	}
 	start := time.Now()
 	count, err := countMarkdownFiles(resolved)
 	duration := time.Since(start).Milliseconds()
 	if err != nil {
-		_ = p.recordDirectToolExecution(ctx, pc, "glob_files", mustJSON(map[string]string{"path": target, "pattern": "**/*.md"}), "Error: "+err.Error(), "error", duration)
-		pc.tr.EndSpan("error")
-		return nil, err
+		// Missing/inaccessible root (WalkDir error): same decline contract.
+		return p.declineDirectStageOnTargetError(ctx, pc, "glob_files", mustJSON(map[string]string{"path": target, "pattern": "**/*.md"}), err.Error(), duration)
 	}
 	output := "count=" + strconv.Itoa(count)
 	if err := p.recordDirectToolExecution(ctx, pc, "glob_files", mustJSON(map[string]string{"path": target, "pattern": "**/*.md"}), output, "success", duration); err != nil {

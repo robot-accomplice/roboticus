@@ -67,6 +67,12 @@ func NewEngine(cfg Config) *Engine {
 		&validationRule{maxParamBytes: cfg.MaxParamBytes},
 		&configProtectionRule{},
 	}
+	// Per-role tool gating (v1.4.0 RBAC): only when a loader is injected (daemon over
+	// the RBAC repo). Purely restrictive — one more deny-only rule in a first-denial-wins
+	// chain, so it can never grant a tool authority would deny.
+	if cfg.RoleToolPolicyLoader != nil {
+		rules = append(rules, &roleToolPolicyRule{load: cfg.RoleToolPolicyLoader})
+	}
 	return &Engine{rules: rules}
 }
 
@@ -77,6 +83,10 @@ type Config struct {
 	MaxParamBytes      int      // max serialized param size (default 102400)
 	WorkspaceOnly      bool     // if true, deny absolute paths outside allowed paths and /tmp
 	AllowedPaths       []string // paths allowed when WorkspaceOnly is true
+	// RoleToolPolicyLoader, when non-nil, enables per-role tool gating (v1.4.0 RBAC):
+	// the engine adds a rule that denies a tool the bound user's RBAC role forbids.
+	// Injected by the daemon over the RBAC repo; nil elsewhere leaves behavior unchanged.
+	RoleToolPolicyLoader RoleToolPolicyLoader
 }
 
 // DefaultConfig returns sensible defaults.

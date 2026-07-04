@@ -45,6 +45,7 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 
 	var result string
 	var turns int
+	var responseRejected bool
 
 	finalGuardResult := ApplyResult{}
 	guardRetried := false
@@ -64,14 +65,13 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 		// All-in-on-shaping makes this safe: exhaustion (here, the first attempt)
 		// delivers the model's content rather than a canned substitution, so capping
 		// re-runs to zero costs no answer, only the doomed slow re-runs.
-		if p.inferenceRouteIsLocal() {
+		if p.inferenceRouteIsLocal(ctx) {
 			liveRetryPolicy.MaxRetries = 0
 		}
 		liveRetryPolicy.ErrorOnExhaust = false
 		guardRun, guardErr := retryWithGuardsDetailed(ctx, p.executor, session, activeGuards, liveRetryPolicy, func() *GuardContext {
 			return p.buildGuardContext(session)
-		}, guardRetryDecisionWithCostCeiling(dr), p.groundingJudgeForgiveFunc(dr),
-			p.widenEnvelopeForCapabilityRetryFunc(ctx, session, policy, dr),
+		}, guardRetryDecisionWithCostCeiling(dr), p.groundingJudgeForgiveFunc(ctx, dr),
 			func() bool { return p.widenEnvelopeForToolNotSelected(ctx, session, policy, dr) })
 		if guardErr != nil {
 			var initErr error
@@ -89,11 +89,10 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 		guardResult := guardRun.InitialGuardResult
 		p.applyAllToolEvidenceProjections(ctx, session, activeGuards, &guardRun, &result, &finalGuardResult, dr)
 		if guardRetried && finalGuardResult.RetryRequested &&
-			(guardExhaustionMustFailClosed(finalGuardResult.Violations) ||
-				retryReasonIsCapabilityOrAuthorityFalsehood(finalGuardResult)) {
+			guardExhaustionMustFailClosed(finalGuardResult.Violations) {
 			var exhErr error
 			var exhDone bool
-			result, guardExhaustedBlocked, exhErr, exhDone = p.handleGuardExhaustion(ctx, session, &guardRun, result, finalGuardResult, guardExhaustedBlocked, dr)
+			result, guardExhaustedBlocked, responseRejected, exhErr, exhDone = p.handleGuardExhaustion(ctx, session, &guardRun, result, finalGuardResult, guardExhaustedBlocked, dr)
 			if exhDone {
 				return nil, exhErr
 			}
@@ -111,6 +110,62 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 	result, finalGuardResult, turns, verifierOutcome, verifierErr, verifierDone = p.runVerifierPass(ctx, cfg, session, policy, result, msgID, turnID, turns, guardRetried, guardExhaustedBlocked, finalGuardResult, activeGuards, tr, dr)
 	if verifierDone {
 		return verifierOutcome, verifierErr
+	}
+
+	// Framework memory scaffolding (the "[Memory Index ...]" handle and the raw
+	// recalled-record lines it lists) is CONTEXT for the model, never the answer.
+	// Strip a leaked leading scaffold block (DEFECT 1, preserving any genuine
+	// answer authored after it); if the content is substantially a raw
+	// recalled-record dump (DEFECT 2), blank it so the empty-final-response
+	// handling below treats it as the non-answer it is, rather than persisting
+	// and delivering internal turn-metadata as the reply.
+	if cleaned, isDump := sanitizeFrameworkMemoryScaffold(result); isDump {
+		if dr != nil {
+			dr.RecordEvent("memory_scaffold_dump_rejected", "warning",
+				"raw recalled-record dump rejected as a non-answer",
+				"The final assistant content was substantially a raw memory-index / recalled-record dump (framework context echoed as the reply); it was treated as a non-answer so the standard empty-response recovery applies instead of delivering the dump.",
+				map[string]any{"original_head": diagSnippet(result, 200), "original_len": len(result)},
+			)
+			p.storeTurnDiagnostics(ctx, dr)
+		}
+		result = ""
+	} else if cleaned != result {
+		if dr != nil {
+			dr.RecordEvent("memory_scaffold_prefix_stripped", "warning",
+				"leaked memory-index scaffold prefix stripped from the answer",
+				"A genuine answer carried a leaked '[Memory Index ...]' framework scaffold prefix; the scaffold block was removed and the authored answer preserved (answer fidelity).",
+				map[string]any{"stripped_len": len(result) - len(cleaned)},
+			)
+			p.storeTurnDiagnostics(ctx, dr)
+		}
+		result = cleaned
+	}
+
+	// The TOTOF continuation artifact (the TASK / AUTHORITATIVE OBSERVED RESULTS /
+	// FINALIZATION INSTRUCTION turn scaffold) is also context for the model, never
+	// the answer. A weak model echoes it instead of synthesizing; strip a single
+	// leaked header (preserving authored synthesis) or blank a full multi-section
+	// echo so the synthesize-from-observation recovery below delivers a clean reply.
+	if cleaned, isLeak := sanitizeContinuationArtifactScaffold(result); isLeak {
+		if dr != nil {
+			dr.RecordEvent("totof_scaffold_dump_rejected", "warning",
+				"TOTOF continuation-artifact echo rejected as a non-answer",
+				"The final assistant content was a full echo of the framework's TOTOF turn scaffold (TASK / AUTHORITATIVE OBSERVED RESULTS / FINALIZATION INSTRUCTION) rather than a synthesized answer; it was treated as a non-answer so the observation-recovery below delivers a clean reply instead of the scaffold.",
+				map[string]any{"original_head": diagSnippet(result, 200), "original_len": len(result)},
+			)
+			p.storeTurnDiagnostics(ctx, dr)
+		}
+		result = ""
+	} else if cleaned != result {
+		if dr != nil {
+			dr.RecordEvent("totof_scaffold_prefix_stripped", "warning",
+				"leaked TOTOF scaffold header stripped from the answer",
+				"A genuine answer carried a leaked TOTOF section header (e.g. 'FINALIZATION INSTRUCTION'); the header line was removed and the authored answer preserved (answer fidelity).",
+				map[string]any{"stripped_len": len(result) - len(cleaned)},
+			)
+			p.storeTurnDiagnostics(ctx, dr)
+		}
+		result = cleaned
 	}
 
 	if strings.TrimSpace(result) == "" {
@@ -138,7 +193,7 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 		return nil, core.NewError(core.ErrGuardExhausted, "standard inference rejected empty assistant content")
 	}
 
-	return p.finalizeStandardResponse(ctx, cfg, session, result, msgID, turnID, turns, guardRetried, finalGuardResult, tr, dr)
+	return p.finalizeStandardResponse(ctx, cfg, session, result, msgID, turnID, turns, guardRetried, finalGuardResult, responseRejected, tr, dr)
 }
 
 // finalizeStandardResponse persists the assistant message, updates turn
@@ -146,7 +201,7 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 // Extracted verbatim from runStandardInferenceWithTrace's finalize tail; the
 // former `goto finalizeResponse` sites now call this directly (~500-line cap,
 // ~120-line function cap).
-func (p *Pipeline) finalizeStandardResponse(ctx context.Context, cfg Config, session *Session, result, msgID, turnID string, turns int, guardRetried bool, finalGuardResult ApplyResult, tr *TraceRecorder, dr *TurnDiagnosticsRecorder) (*Outcome, error) {
+func (p *Pipeline) finalizeStandardResponse(ctx context.Context, cfg Config, session *Session, result, msgID, turnID string, turns int, guardRetried bool, finalGuardResult ApplyResult, responseRejected bool, tr *TraceRecorder, dr *TurnDiagnosticsRecorder) (*Outcome, error) {
 	// Store assistant response with topic tag (matching Rust: append_message_with_topic).
 	// Route through the single persist seam (non-cancellable ctx so a disconnect
 	// can't drop it). On failure, RECORD LOUDLY (assistant_persist_failed
@@ -225,12 +280,13 @@ func (p *Pipeline) finalizeStandardResponse(ctx context.Context, cfg Config, ses
 	}
 
 	return &Outcome{
-		SessionID:       session.ID,
-		MessageID:       msgID,
-		TurnID:          turnID,
-		Content:         result,
-		Model:           actualModel,
-		ReactTurns:      turns,
-		inferenceParams: params,
+		SessionID:        session.ID,
+		MessageID:        msgID,
+		TurnID:           turnID,
+		Content:          result,
+		Model:            actualModel,
+		ReactTurns:       turns,
+		ResponseRejected: responseRejected,
+		inferenceParams:  params,
 	}, nil
 }

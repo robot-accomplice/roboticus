@@ -46,7 +46,7 @@ func TestMaybeCheckpoint_UsesRepositoryShape(t *testing.T) {
 		  ORDER BY created_at DESC, rowid DESC
 		  LIMIT 1`,
 		sess.ID,
-	).Scan(&rec.SessionID, &rec.SystemPromptHash, &rec.MemorySummary, &activeTasks, &digest, &rec.TurnCount)
+	).Scan(&rec.SessionID, &rec.MemorySummaryHash, &rec.MemorySummary, &activeTasks, &digest, &rec.TurnCount)
 	if err != nil {
 		t.Fatalf("query checkpoint: %v", err)
 	}
@@ -56,8 +56,8 @@ func TestMaybeCheckpoint_UsesRepositoryShape(t *testing.T) {
 	if rec.SessionID != sess.ID {
 		t.Fatalf("SessionID = %q, want %q", rec.SessionID, sess.ID)
 	}
-	if rec.SystemPromptHash == "" {
-		t.Fatal("SystemPromptHash should not be empty")
+	if rec.MemorySummaryHash == "" {
+		t.Fatal("MemorySummaryHash should not be empty")
 	}
 	if rec.MemorySummary == "" {
 		t.Fatal("MemorySummary should not be empty")

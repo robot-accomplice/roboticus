@@ -85,7 +85,7 @@ func PresentUserVisibleFailure(input FailurePresentationInput) string {
 		case voice.FailureDisabled:
 			return appendFailureRecommendation(voiceDisabledMessage(voiceErr), input.Summary)
 		case voice.FailureUnsupported:
-			return appendFailureRecommendation("We can't use the configured voice backend — it isn't supported. Update the voice backend configuration, then try again.", input.Summary)
+			return appendFailureRecommendation("We can't use the configured voice backend: it isn't supported. Update the voice backend configuration, then try again.", input.Summary)
 		case voice.FailureUnavailable:
 			return appendFailureRecommendation("We couldn't reach the configured voice service. Check the voice executable and model paths, then try again.", input.Summary)
 		case voice.FailureInvalidAudio:
@@ -108,19 +108,19 @@ func PresentUserVisibleFailure(input FailurePresentationInput) string {
 		// actually running. On a cloud-disabled local-only box this is the
 		// stuck-breaker outage — naming it (and the recovery) is far more honest
 		// than "providers unreachable (network or credit limits)", which it isn't.
-		message = fmt.Sprintf("The model route (%s) was temporarily blocked by its circuit breaker — it tripped after recent errors, often a slow local model load, and hadn't cleared yet. It recovers automatically once the model is healthy again, so try again in a moment. If it persists, run `roboticus circuit reset %s`.", breakerProvider, breakerProvider)
+		message = fmt.Sprintf("The model route (%s) was temporarily blocked by its circuit breaker: it tripped after recent errors, often a slow local model load, and hadn't cleared yet. It recovers automatically once the model is healthy again, so try again in a moment. If it persists, run `roboticus circuit reset %s`.", breakerProvider, breakerProvider)
 	case strings.Contains(lower, "sqlite_busy") || strings.Contains(lower, "database is locked"):
 		// Transient single-writer contention (e.g. a maintenance hygiene run
 		// holding the WAL writer), not a failure of the request. Name the real,
 		// temporary cause and invite a resend instead of the generic message,
 		// which reads as the request itself failing.
-		message = "The system was briefly busy writing to its local store and couldn't process this just now — please resend in a moment. This is temporary contention, not your request."
+		message = "The system was briefly busy writing to its local store and couldn't process this just now. Please resend in a moment. This is temporary contention, not your request."
 	case modelsIgnoredRequiredToolDuringTurn(input.Events) &&
 		(errors.Is(err, core.ErrGuardExhausted) || errors.Is(err, core.ErrLLM) || strings.Contains(lower, "empty response")):
 		// The turn needed a tool action, but the only reachable model(s) accepted the
 		// forced tool-call instruction and didn't call a tool. Say that honestly
 		// rather than narrate or fabricate the action.
-		message = "We couldn't do this safely — it needs a tool action, but the only model we could reach right now won't actually run tools (it describes them instead of calling them). Our usual tool-capable model is unavailable; try again in a moment."
+		message = "We couldn't do this safely: it needs a tool action, but the only model we could reach right now won't actually run tools (it describes them instead of calling them). Our usual tool-capable model is unavailable; try again in a moment."
 	case timeoutOnlyDegradation(input.Events) &&
 		(errors.Is(err, core.ErrGuardExhausted) || errors.Is(err, core.ErrLLM) || strings.Contains(lower, "empty response")):
 		// The degradation was purely inference TIMEOUTS, not a network/credit outage:
@@ -130,12 +130,12 @@ func PresentUserVisibleFailure(input FailurePresentationInput) string {
 			// Cold start: the bundled model is still loading into memory after a
 			// (re)start/upgrade (llama-server /health is 503 "loading"). A slow first
 			// turn against a cold model is not a failure — say it's warming up.
-			message = "The local model is still starting up — it's loading into memory after a restart, and the first response is slow until that finishes. Your request is fine: give it a few seconds and send it again."
+			message = "The local model is still starting up: it's loading into memory after a restart, and the first response is slow until that finishes. Your request is fine: give it a few seconds and send it again."
 		} else {
 			// Genuine per-turn speed limit on the CPU-bound local model. Attribute it
 			// precisely (not "network or credit limits", not "try again in a moment")
 			// and give a concrete next step — speed — rather than a dead end.
-			message = "The model took longer to respond than the current per-turn time limit allows" + turnElapsedSuffix(input.Summary) + ". That's a local-model speed limit on our side, not a problem with your request, and not a network or billing issue. The bundled local model runs on CPU today, so it can be slow; a faster or lighter local model — or enabling GPU offload for the bundled model — lets turns like this finish. Your request was understood; it just needs the model fast enough to answer within the limit."
+			message = "The model took longer to respond than the current per-turn time limit allows" + turnElapsedSuffix(input.Summary) + ". That's a local-model speed limit on our side, not a problem with your request, and not a network or billing issue. The bundled local model runs on CPU today, so it can be slow; a faster or lighter local model (or enabling GPU offload for the bundled model) lets turns like this finish. Your request was understood; it just needs the model fast enough to answer within the limit."
 		}
 	case providerDegradationDuringTurn(input.Events) &&
 		(errors.Is(err, core.ErrGuardExhausted) || errors.Is(err, core.ErrLLM) || strings.Contains(lower, "empty response")):
@@ -145,7 +145,7 @@ func PresentUserVisibleFailure(input FailurePresentationInput) string {
 		// honest alternative to a generic "couldn't get a confident answer" — which
 		// reads as the model's judgment — or to delivering a weak fallback's
 		// fabrication. This is a temporary provider condition, not the request.
-		message = "We couldn't get a reliable answer for this — our usual model providers were unreachable just now (network or credit limits), so we fell back to a limited model that couldn't complete it. This is a temporary provider issue, not your request; try again in a moment."
+		message = "We couldn't get a reliable answer for this: our usual model providers were unreachable just now (network or credit limits), so the request couldn't be completed. This is a temporary provider issue, not your request; try again in a moment."
 	case errors.Is(err, core.ErrGuardExhausted):
 		message = framedAttempt(input.Summary, "couldn't get an answer we were confident enough to send.")
 	case errors.Is(err, core.ErrCreditExhausted):
@@ -165,11 +165,18 @@ func PresentUserVisibleFailure(input FailurePresentationInput) string {
 		// the generic ErrLLM case, which the context-capacity error is wrapped
 		// in. We know the request overflowed the model's context window, so we
 		// say so instead of a generic failure.
-		message = "This request exceeded the selected model's context window — the system prompt, memory, tools, and conversation together were too large to fit. Trim the conversation or memory, or switch to a model with a larger context window, then try again."
+		message = "This request exceeded the selected model's context window: the system prompt, memory, tools, and conversation together were too large to fit. Trim the conversation or memory, switch to a model with a larger context window, or (if you're on the bundled local model) raise `models.local_chat_host.ctx_size` (its window is auto-sized to your RAM and can be small on a sub-16 GB host) or free up RAM, then try again."
 	case errors.Is(err, core.ErrLLM):
-		message = framedAttempt(input.Summary, "were unable to get a meaningful response from the model.")
+		// Generic, unclassified model-layer error reached AFTER the routing/fallback and
+		// retry machinery already tried and failed. Do not emit a content-free, model-
+		// blaming dead-end ("no meaningful response"): name it honestly as our-side and
+		// recoverable, with a concrete next step, same bar as every other case here.
+		message = framedAttempt(input.Summary, "ran into an unexpected model error with no specific cause we could identify. This is on our side, not your request, so send it again. If it keeps happening, check the logs or switch `models.primary`, since the configured model may be failing to respond cleanly.")
 	default:
-		message = "Something went wrong and we couldn't complete this request."
+		// Truly unclassified error: still not a flat dead-end. Say it's unexpected and
+		// give a next step (resend, then logs for the specific cause) rather than leaving
+		// the operator with nothing to act on.
+		message = "Something unexpected went wrong and we couldn't complete this request. Try again in a moment; if it keeps happening, check the logs for the specific error."
 	}
 	return appendFailureRecommendation(message, input.Summary)
 }
@@ -291,7 +298,7 @@ func attemptCount(summary *TurnDiagnosticSummary) int {
 // framedAttempt builds a plain-language, platform-voice ("we") failure line.
 // It prefixes the honest attempt count only when the turn actually retried
 // (>= 2 attempts). rest continues the sentence after "we " — e.g.
-// "were unable to get a meaningful response from the model.".
+// "couldn't get an answer we were confident enough to send.".
 func framedAttempt(summary *TurnDiagnosticSummary, rest string) string {
 	if n := attemptCount(summary); n >= 2 {
 		return fmt.Sprintf("After %d attempts, we %s", n, rest)

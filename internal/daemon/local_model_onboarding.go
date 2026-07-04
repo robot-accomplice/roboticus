@@ -57,7 +57,11 @@ func localModelNudgeGuidance(hostEnabled, onFloor bool, totalRAMBytes uint64) st
 	if !hostEnabled || !onFloor {
 		return ""
 	}
-	best := llm.SelectChatModel(totalRAMBytes)
+	// Default to the SHARED profile: this nudge fires on machines the user also uses
+	// for other work, so reserve headroom rather than suggest a model that swaps under
+	// a live app pile (a 14B "fit" a 32GB box but swapped; SHARED suggests the 7B). The
+	// setup wizard can select DEDICATED for a headless box.
+	best := llm.SelectChatModelContended(totalRAMBytes, llm.HostProfileShared)
 	if best.ID == llm.FloorChatModel().ID {
 		return "" // nothing better fits this hardware
 	}

@@ -3,8 +3,12 @@ package db
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
+
+	"roboticus/internal/core"
 )
 
 // SkillRow represents a row in the skills table.
@@ -26,22 +30,24 @@ type SkillRow struct {
 	Version             string
 	Author              string
 	RegistrySource      string
+	CLIAllowlistJSON    string // JSON array of bare CLI binary names this skill may run (F19)
 }
 
 // DiscoveredSkillRow represents a file-backed runtime skill discovered during
 // inventory reconciliation. Discovery refreshes metadata but preserves any
 // existing operator enable/disable decision.
 type DiscoveredSkillRow struct {
-	Name           string
-	Kind           string
-	Description    string
-	SourcePath     string
-	ContentHash    string
-	TriggersJSON   string
-	ToolChainJSON  string
-	Version        string
-	Author         string
-	RegistrySource string
+	Name             string
+	Kind             string
+	Description      string
+	SourcePath       string
+	ContentHash      string
+	TriggersJSON     string
+	ToolChainJSON    string
+	Version          string
+	Author           string
+	RegistrySource   string
+	CLIAllowlistJSON string // JSON array of bare CLI binary names this skill may run (F19)
 }
 
 // SkillsRepository handles skill persistence.
@@ -59,8 +65,9 @@ func (r *SkillsRepository) Upsert(ctx context.Context, row SkillRow) error {
 	_, err := r.q.ExecContext(ctx,
 		`INSERT INTO skills
 		 (id, name, kind, description, source_path, content_hash, triggers_json, tool_chain_json,
-		  policy_overrides_json, script_path, risk_level, enabled, last_loaded_at, version, author, registry_source)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		  policy_overrides_json, script_path, risk_level, enabled, last_loaded_at, version, author, registry_source,
+		  cli_allowlist_json)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		 ON CONFLICT(name) DO UPDATE SET
 		   kind = excluded.kind,
 		   description = excluded.description,
@@ -75,11 +82,13 @@ func (r *SkillsRepository) Upsert(ctx context.Context, row SkillRow) error {
 		   last_loaded_at = excluded.last_loaded_at,
 		   version = excluded.version,
 		   author = excluded.author,
-		   registry_source = excluded.registry_source`,
+		   registry_source = excluded.registry_source,
+		   cli_allowlist_json = excluded.cli_allowlist_json`,
 		row.ID, row.Name, row.Kind, nullIfEmpty(row.Description), row.SourcePath, row.ContentHash,
 		nullIfEmpty(row.TriggersJSON), nullIfEmpty(row.ToolChainJSON), nullIfEmpty(row.PolicyOverridesJSON),
 		nullIfEmpty(row.ScriptPath), row.RiskLevel, boolToInt(row.Enabled),
-		nullIfEmpty(row.LastLoadedAt), row.Version, row.Author, row.RegistrySource)
+		nullIfEmpty(row.LastLoadedAt), row.Version, row.Author, row.RegistrySource,
+		nullIfEmpty(row.CLIAllowlistJSON))
 	return err
 }
 
@@ -89,8 +98,8 @@ func (r *SkillsRepository) UpsertDiscovered(ctx context.Context, row DiscoveredS
 	_, err := r.q.ExecContext(ctx,
 		`INSERT INTO skills
 		 (id, name, kind, description, source_path, content_hash, triggers_json, tool_chain_json,
-		  risk_level, enabled, last_loaded_at, version, author, registry_source)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Caution', 1, datetime('now'), ?, ?, ?)
+		  risk_level, enabled, last_loaded_at, version, author, registry_source, cli_allowlist_json)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Caution', 1, datetime('now'), ?, ?, ?, ?)
 		 ON CONFLICT(name) DO UPDATE SET
 		   kind = excluded.kind,
 		   description = excluded.description,
@@ -101,10 +110,12 @@ func (r *SkillsRepository) UpsertDiscovered(ctx context.Context, row DiscoveredS
 		   last_loaded_at = datetime('now'),
 		   version = excluded.version,
 		   author = excluded.author,
-		   registry_source = excluded.registry_source`,
+		   registry_source = excluded.registry_source,
+		   cli_allowlist_json = excluded.cli_allowlist_json`,
 		NewID(), row.Name, row.Kind, nullIfEmpty(row.Description), row.SourcePath, row.ContentHash,
 		nullIfEmpty(row.TriggersJSON), nullIfEmpty(row.ToolChainJSON),
-		stringOr(row.Version, "0.0.0"), stringOr(row.Author, "local"), stringOr(row.RegistrySource, "local"))
+		stringOr(row.Version, "0.0.0"), stringOr(row.Author, "local"), stringOr(row.RegistrySource, "local"),
+		nullIfEmpty(row.CLIAllowlistJSON))
 	return err
 }
 
@@ -132,13 +143,14 @@ func (r *SkillsRepository) GetByName(ctx context.Context, name string) (*SkillRo
 		`SELECT id, name, kind, COALESCE(description,''), source_path, content_hash,
 		        COALESCE(triggers_json,''), COALESCE(tool_chain_json,''), COALESCE(policy_overrides_json,''),
 		        COALESCE(script_path,''), risk_level, enabled, COALESCE(last_loaded_at,''), created_at,
-		        version, author, registry_source
+		        version, author, registry_source, COALESCE(cli_allowlist_json,'')
 		 FROM skills WHERE name = ?`, name)
 	var s SkillRow
 	var enabled int
 	err := row.Scan(&s.ID, &s.Name, &s.Kind, &s.Description, &s.SourcePath, &s.ContentHash,
 		&s.TriggersJSON, &s.ToolChainJSON, &s.PolicyOverridesJSON, &s.ScriptPath,
-		&s.RiskLevel, &enabled, &s.LastLoadedAt, &s.CreatedAt, &s.Version, &s.Author, &s.RegistrySource)
+		&s.RiskLevel, &enabled, &s.LastLoadedAt, &s.CreatedAt, &s.Version, &s.Author, &s.RegistrySource,
+		&s.CLIAllowlistJSON)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -154,7 +166,7 @@ func (r *SkillsRepository) List(ctx context.Context, kind string) ([]SkillRow, e
 	query := `SELECT id, name, kind, COALESCE(description,''), source_path, content_hash,
 		         COALESCE(triggers_json,''), COALESCE(tool_chain_json,''), COALESCE(policy_overrides_json,''),
 		         COALESCE(script_path,''), risk_level, enabled, COALESCE(last_loaded_at,''), created_at,
-		         version, author, registry_source
+		         version, author, registry_source, COALESCE(cli_allowlist_json,'')
 		  FROM skills`
 	var args []any
 	if kind != "" {
@@ -174,13 +186,54 @@ func (r *SkillsRepository) List(ctx context.Context, kind string) ([]SkillRow, e
 		var enabled int
 		if err := rows.Scan(&s.ID, &s.Name, &s.Kind, &s.Description, &s.SourcePath, &s.ContentHash,
 			&s.TriggersJSON, &s.ToolChainJSON, &s.PolicyOverridesJSON, &s.ScriptPath,
-			&s.RiskLevel, &enabled, &s.LastLoadedAt, &s.CreatedAt, &s.Version, &s.Author, &s.RegistrySource); err != nil {
+			&s.RiskLevel, &enabled, &s.LastLoadedAt, &s.CreatedAt, &s.Version, &s.Author, &s.RegistrySource,
+			&s.CLIAllowlistJSON); err != nil {
 			return nil, err
 		}
 		s.Enabled = enabled == 1
 		result = append(result, s)
 	}
 	return result, rows.Err()
+}
+
+// EnabledCLIAllowlist returns the UNION of every ENABLED skill's cli_allowlist
+// (F19). This is the authoritative set of bare CLI binary names the scoped_cli
+// runner is permitted to execute: a binary not granted by any currently-enabled
+// skill is refused. Disabling a skill immediately revokes the binaries it (and
+// only it) granted. Bare names are trimmed and de-duplicated; malformed JSON in a
+// single row is skipped (fail-closed for that row) rather than aborting the query.
+func (r *SkillsRepository) EnabledCLIAllowlist(ctx context.Context) (map[string]struct{}, error) {
+	rows, err := r.q.QueryContext(ctx,
+		`SELECT cli_allowlist_json FROM skills
+		 WHERE enabled = 1 AND cli_allowlist_json IS NOT NULL AND cli_allowlist_json != ''`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	allow := make(map[string]struct{})
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var names []string
+		if err := json.Unmarshal([]byte(raw), &names); err != nil {
+			// A single malformed row grants nothing; never widen the allowlist on
+			// bad data. Skip it rather than failing the whole gate closed-then-open.
+			continue
+		}
+		for _, n := range names {
+			// Defense-in-depth: only bare executable names enter the allowlist, so
+			// a manifest declaring a path/whitespace entry ("/tmp/evil", "cargo
+			// build") is silently dropped here too — not just rejected at exec — and
+			// can't become a live grant if the pre-exec check is ever relaxed.
+			if n = strings.TrimSpace(n); core.IsBareBinaryName(n) {
+				allow[n] = struct{}{}
+			}
+		}
+	}
+	return allow, rows.Err()
 }
 
 // SetEnabled toggles a skill's enabled state.

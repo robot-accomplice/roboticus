@@ -149,7 +149,9 @@ var configSetCmd = &cobra.Command{
 		_ = raw
 
 		parts := strings.Split(key, ".")
-		setNestedValue(tree, parts, autoType(value))
+		if err := setNestedValue(tree, parts, autoType(value)); err != nil {
+			return err
+		}
 
 		newRaw, err := toml.Marshal(tree)
 		if err != nil {
@@ -277,9 +279,12 @@ func navigatePath(m map[string]any, path string) (any, bool) {
 	return current, true
 }
 
-// setNestedValue navigates to the parent map for the given path parts and sets the leaf value.
-// Intermediate maps are created as needed.
-func setNestedValue(m map[string]any, parts []string, value any) {
+// setNestedValue navigates to the parent map for the given path parts and sets the leaf
+// value. Intermediate maps are created as needed. It ERRORS if a path part traverses an
+// existing scalar (e.g. `config set models.primary.x` where primary is a value, not a
+// section) instead of silently overwriting the scalar with a table — which produced a
+// config tree that crashed the TOML decoder.
+func setNestedValue(m map[string]any, parts []string, value any) error {
 	current := m
 	for i := 0; i < len(parts)-1; i++ {
 		next, ok := current[parts[i]]
@@ -291,14 +296,12 @@ func setNestedValue(m map[string]any, parts []string, value any) {
 		}
 		cm, ok := next.(map[string]any)
 		if !ok {
-			child := make(map[string]any)
-			current[parts[i]] = child
-			current = child
-			continue
+			return fmt.Errorf("cannot set %s: %q is a value, not a section", strings.Join(parts, "."), strings.Join(parts[:i+1], "."))
 		}
 		current = cm
 	}
 	current[parts[len(parts)-1]] = value
+	return nil
 }
 
 // deleteNestedKey navigates to the parent map and deletes the leaf key.

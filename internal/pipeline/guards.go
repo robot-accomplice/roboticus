@@ -68,6 +68,11 @@ type ApplyResult struct {
 	BlockReason    string
 	Violations     []string
 	ContractEvents []GuardContractEvent
+	// GroundingForgiven is set when the forgive-only grounding judge accepted this
+	// response as honest grounded content. It makes forgiveness TERMINAL across the
+	// downstream retry paths (guard exhaustion AND the verifier pass): a forgiven
+	// answer must not be re-run and risk exhausting to a canned non-answer.
+	GroundingForgiven bool
 }
 
 // Len returns the number of guards in the chain.
@@ -334,6 +339,26 @@ func NewSystemPromptLeakGuard(markers ...string) *SystemPromptLeakGuard {
 			"## Configured Access",
 			configuredAccessAuthoritativeStateMarker,
 			configuredAccessNoInferDirective,
+			// More runtime-context scaffolding that a WEAK local model dumps into its
+			// answer verbatim instead of using as background (observed on Phi-4-mini,
+			// Duncan session): the Tool Operations subsection (agent/prompt_dynamic.go),
+			// the topic-continuity blocks (agent/topic.go, agent/context_topic.go), and
+			// the memory-recall reflection lines (agent/memory/reflection.go). None is
+			// ever legitimate user-answer content, so echoing one re-infers for a clean
+			// reply rather than shipping the raw context dump.
+			//
+			// The Tool Operations marker is anchored to the heading PLUS the framework's
+			// distinctive first bullet (prompt_dynamic.go:105-106). A bare "### Tool
+			// Operations" H3 over-matches legitimate answers (runbooks, deployment guides)
+			// and redacts them into a retry (v1.3.10 ABORT C1b); the heading+bullet form
+			// is unmistakably the scaffolding dump and cannot collide with a real answer.
+			"### Tool Operations\n- File tools default to the workspace root",
+			"[Tool Operations]",
+			"[Current-session earlier topic",
+			"[Current-session topic anchor",
+			"[Current-session named narrowed topic",
+			"| EvidenceRefs:",
+			"| FailedHypotheses:",
 		}
 	}
 	return &SystemPromptLeakGuard{markers: markers}

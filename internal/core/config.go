@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 )
 
 // Config is the top-level application configuration, loaded from TOML.
@@ -76,13 +77,18 @@ type Config struct {
 // configFilePathOverride, when set, is the config file the process actually loaded
 // (--config / ROBOTICUS_CONFIG / --profile / search), recorded once at startup so every
 // config WRITE (ApplyConfigPatch and all callers built on ConfigFilePath) targets the
-// running instance's config instead of the hardcoded ~/.roboticus default. Set once
-// before the server serves; read by later request goroutines.
-var configFilePathOverride string
+// running instance's config instead of the hardcoded ~/.roboticus default. Normally set
+// once before the server serves and read by later request goroutines, but a background
+// worker (the dashboard OAuth flow) can read it concurrently with a test/next-process
+// override, so it is an atomic to keep that access data-race-free.
+var configFilePathOverride atomic.Pointer[string]
 
 // SetConfigFilePathOverride records the resolved config file the process loaded. Pass
 // "" to clear (tests). Called once at startup by the CLI root after the config loads.
-func SetConfigFilePathOverride(path string) { configFilePathOverride = strings.TrimSpace(path) }
+func SetConfigFilePathOverride(path string) {
+	trimmed := strings.TrimSpace(path)
+	configFilePathOverride.Store(&trimmed)
+}
 
 func ConfigDir() string {
 	return filepath.Join(homeDir(), ".roboticus")
@@ -93,8 +99,8 @@ func ConfigDir() string {
 // single-instance case — unchanged behavior). This is the write target for config
 // patches, so honoring the loaded path keeps writes inside the running instance.
 func ConfigFilePath() string {
-	if configFilePathOverride != "" {
-		return configFilePathOverride
+	if p := configFilePathOverride.Load(); p != nil && *p != "" {
+		return *p
 	}
 	return filepath.Join(ConfigDir(), "roboticus.toml")
 }

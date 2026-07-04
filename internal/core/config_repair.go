@@ -1,11 +1,53 @@
 package core
 
 import (
+	"context"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/rs/zerolog/log"
 )
+
+// legacyBundledChatProvider is the pre-rename provider prefix some installs still
+// carry in models.primary ("bundled-chat/bundled-local"). The bundled chat host's
+// real provider is now bundled-llama.cpp (llm.BundledRuntimeName); the stale prefix no
+// longer resolves, so RouteIsLocal reads the local primary as NON-local (which also
+// bypasses the maintenance workspace-judge local-slot guard) and the Models UI shows
+// "no data". currentBundledChatProvider must equal llm.BundledRuntimeName + "/" —
+// TestBundledChatProviderMatchesRuntime guards the literal against drift.
+const (
+	legacyBundledChatProvider  = "bundled-chat/"
+	currentBundledChatProvider = "bundled-llama.cpp/"
+)
+
+// legacyDefaultToolSearchTopK is the pre-lean-base tool_search.top_k default (Rust parity: 15).
+// An install created before the lean 3-tool base persisted an explicit top_k=15, which keeps
+// ~15 full tool schemas in every prompt and defeats the lean base the responsiveness work
+// established. We migrate ONLY this exact old-default value to the current default; a top_k the
+// operator deliberately set to anything else is intentional tuning and is left untouched
+// (advise, don't parent). Someone who genuinely wanted exactly 15 is indistinguishable from
+// never-touched — the inherent limit of a default-drift migration, accepted here (#40).
+const legacyDefaultToolSearchTopK = 15
+
+// healLegacyToolSearchTopK converges the stale old-default top_k (15) onto the current default,
+// leaving every other value (including 0 = "use default", and any operator custom) unchanged.
+func healLegacyToolSearchTopK(current int) int {
+	if current == legacyDefaultToolSearchTopK {
+		return defaultToolSearchConfig().TopK
+	}
+	return current
+}
+
+// migrateLegacyBundledChatModelID rewrites a stale "bundled-chat/…" routing id to the
+// current "bundled-llama.cpp/…" provider, preserving the model name. Returns
+// (id, false) unchanged for any other id.
+func migrateLegacyBundledChatModelID(id string) (string, bool) {
+	if rest, ok := strings.CutPrefix(id, legacyBundledChatProvider); ok {
+		return currentBundledChatProvider + rest, true
+	}
+	return id, false
+}
 
 // ConfigRepair describes one persisted-config field whose on-disk value is
 // invalid and the value the heal primitives would converge it onto. It is the
@@ -114,6 +156,28 @@ func proposedConfigRepairsFor(cfg Config) []ConfigRepair {
 		})
 	}
 
+	// Stale bundled chat-host provider rename ("bundled-chat/…" -> "bundled-llama.cpp/…").
+	// An install that pinned the local chat host before the provider rename carries an id
+	// that no longer resolves: the Models routing shows "no data" and RouteIsLocal reads
+	// it as non-local. Migrate models.primary to the current provider on repair/upgrade.
+	if migrated, changed := migrateLegacyBundledChatModelID(cfg.Models.Primary); changed {
+		repairs = append(repairs, ConfigRepair{
+			Field:    "models.primary",
+			Current:  cfg.Models.Primary,
+			Proposed: migrated,
+		})
+	}
+
+	// Stale pre-lean-base tool_search.top_k default (15 -> the lean 3-tool base). See
+	// legacyDefaultToolSearchTopK: only the exact old default migrates; custom values are left.
+	if healed := healLegacyToolSearchTopK(cfg.ToolSearch.TopK); healed != cfg.ToolSearch.TopK {
+		repairs = append(repairs, ConfigRepair{
+			Field:    "tool_search.top_k",
+			Current:  fmt.Sprintf("%d", cfg.ToolSearch.TopK),
+			Proposed: fmt.Sprintf("%d", healed),
+		})
+	}
+
 	return repairs
 }
 
@@ -180,6 +244,11 @@ func ApplyConfigRepairs(path string, confirmed bool) (applied []ConfigRepair, ba
 				lines, err = setScalarValue(lines, "security", "trusted_authority", quoteTOML(r.Proposed))
 			case "security.api_authority":
 				lines, err = setScalarValue(lines, "security", "api_authority", quoteTOML(r.Proposed))
+			case "models.primary":
+				lines, err = setScalarValue(lines, "models", "primary", quoteTOML(r.Proposed))
+			case "tool_search.top_k":
+				// Integer scalar: write the bare number, not a quoted string.
+				lines, err = setScalarValue(lines, "tool_search", "top_k", r.Proposed)
 			default:
 				return nil, fmt.Errorf("config_repair: no surgical edit for field %q", r.Field)
 			}
@@ -234,6 +303,60 @@ func SetConfigSkillsDirectory(path, value string) (backupPath string, err error)
 	return backupPath, nil
 }
 
+// SetLocalChatHostCtxSize comment-preservingly rewrites [local_chat_host].ctx_size at
+// path to ctxSize (an integer scalar, written bare — not quoted), backing up the
+// original and validating the result (restoring on failure, like every config repair).
+// It is the ACT primitive for the autonomic mechanic's memory-pressure repair: pinning
+// an explicit, lower context window on a RAM-tight host that is swap-thrashing on the
+// AUTO-sized window. The change takes effect on the next chat-sidecar restart.
+func SetLocalChatHostCtxSize(path string, ctxSize int) (backupPath string, err error) {
+	path = selectedConfigPath(path)
+	backupPath, err = BackupConfigFile(path, configRepairBackupMaxCount, configRepairBackupMaxAgeDays)
+	if err != nil {
+		return "", fmt.Errorf("backup config before ctx_size repair: %w", err)
+	}
+	edit := func(lines []string) ([]string, error) {
+		// Upsert: ctx_size is commonly UNSET (AUTO) on the hosts this repair targets, so
+		// it must be inserted, not only replaced. The field lives under [models.local_chat_host].
+		return setOrInsertScalarValue(lines, "models.local_chat_host", "ctx_size", fmt.Sprintf("%d", ctxSize))
+	}
+	if err := surgicalRewriteConfig(path, backupPath, edit); err != nil {
+		return backupPath, err
+	}
+	log.Warn().
+		Str("path", path).
+		Int("ctx_size", ctxSize).
+		Str("backup", backupPath).
+		Msg("config: surgically rewrote [models.local_chat_host].ctx_size (comments preserved)")
+	return backupPath, nil
+}
+
+// SetToolSearchTopK comment-preservingly rewrites [tool_search].top_k at path to topK (an
+// integer scalar, written bare), backing up the original and validating the result
+// (restoring on failure). It is the ACT primitive for the autonomic mechanic's tool-bloat
+// repair: reducing an inflated tool_search.top_k back toward the lean base shrinks the tool
+// schema carried in every prompt (the dominant prompt-latency driver). Takes effect on the
+// next turn (tool selection reads config live).
+func SetToolSearchTopK(path string, topK int) (backupPath string, err error) {
+	path = selectedConfigPath(path)
+	backupPath, err = BackupConfigFile(path, configRepairBackupMaxCount, configRepairBackupMaxAgeDays)
+	if err != nil {
+		return "", fmt.Errorf("backup config before tool_search.top_k repair: %w", err)
+	}
+	edit := func(lines []string) ([]string, error) {
+		return setOrInsertScalarValue(lines, "tool_search", "top_k", fmt.Sprintf("%d", topK))
+	}
+	if err := surgicalRewriteConfig(path, backupPath, edit); err != nil {
+		return backupPath, err
+	}
+	log.Warn().
+		Str("path", path).
+		Int("top_k", topK).
+		Str("backup", backupPath).
+		Msg("config: surgically rewrote [tool_search].top_k (comments preserved)")
+	return backupPath, nil
+}
+
 // quoteTOML renders a string as a TOML double-quoted scalar. The repaired
 // authority/ceiling values are simple identifiers (no quotes/backslashes), so a
 // plain double-quote wrap is exact; %q would also escape correctly if they ever
@@ -247,7 +370,18 @@ func quoteTOML(v string) string {
 // Validates it. If the rewritten file is unparseable or fails Validate(), it is
 // restored from backupPath and a loud error is returned — a broken config is
 // never left on disk. backupPath must already contain the original bytes.
+// surgicalRewriteConfig serializes its whole read->edit->write->validate cycle through
+// the single config writer (config_writer.go): it is the shared read-modify-write for
+// the [config] repair + Set* ACT primitives, so serializing it here covers that whole
+// family against concurrent config writers without wrapping each caller. Its callers are
+// never themselves serialized, so there is no re-entry.
 func surgicalRewriteConfig(path, backupPath string, edit func([]string) ([]string, error)) error {
+	return RunSerializedConfigWrite(context.Background(), func() error {
+		return surgicalRewriteConfigLocked(path, backupPath, edit)
+	})
+}
+
+func surgicalRewriteConfigLocked(path, backupPath string, edit func([]string) ([]string, error)) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("read config for surgical rewrite %s: %w", path, err)

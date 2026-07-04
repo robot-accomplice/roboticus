@@ -59,6 +59,13 @@ func (d *Daemon) Start(s service.Service) error {
 	// disable) so an installed or toggled model activates without a daemon restart.
 	if d.appState != nil {
 		d.appState.RestartChatSidecar = d.RestartChatSidecar
+		// Expose bundled-sidecar quiesce/resume so `upgrade all` can free the mapped
+		// embedder/bin files (the locked DLL on Windows) around an in-place runtime
+		// extract without a manual daemon stop.
+		d.appState.QuiesceRuntimeForUpgrade = func(ctx context.Context) []string {
+			return d.QuiesceForUpgrade(ctx).names()
+		}
+		d.appState.ResumeRuntimeForUpgrade = d.ResumeForUpgrade
 	}
 
 	log.Info().Str("agent", d.cfg.Agent.Name).Str("platform", service.Platform()).Int("port", d.cfg.Server.Port).Msg("roboticus starting")
@@ -84,6 +91,10 @@ func (d *Daemon) Stop(s service.Service) error {
 	// evaluation loop, restartable via WS control) refuse to register new
 	// workers once we head toward wg.Wait().
 	d.stopping.Store(true)
+
+	// Stop any armed upgrade auto-resume timer so it can't fire a sidecar relaunch
+	// (wg.Add) after wg.Wait below. Paired with the stopping guard in ResumeForUpgrade.
+	d.cancelQuiesceTimer()
 
 	// Persist working memory before shutdown — like going to sleep.
 	// Must happen before context cancellation.

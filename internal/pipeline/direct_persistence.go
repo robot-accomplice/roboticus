@@ -65,5 +65,13 @@ func (p *Pipeline) persistAssistantMessage(ctx context.Context, sess *Session, c
 	); err != nil {
 		return "", err
 	}
+	// Stamp session activity: sessions.updated_at was only ever written at create /
+	// archive, so ListSessions (ORDER BY updated_at DESC) never reflected real use and
+	// the DB quiescence check went permanently stale. Bump it on each reply so recency
+	// is live.
+	if _, err := p.store.ExecContext(context.WithoutCancel(ctx),
+		`UPDATE sessions SET updated_at = datetime('now') WHERE id = ?`, sess.ID); err != nil {
+		log.Warn().Err(err).Str("session_id", sess.ID).Msg("failed to stamp session activity")
+	}
 	return id, nil
 }

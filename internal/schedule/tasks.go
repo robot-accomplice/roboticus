@@ -205,9 +205,42 @@ type MaintenanceLoopTask struct {
 	// hook only surfaces a count the operator reviews via
 	// `roboticus mechanic security`. Returns "" when none.
 	SecurityFindingsReport func(ctx context.Context) string
-	lastBackup             time.Time
-	lastIntegrity          time.Time
-	lastHygiene            time.Time
+	// AutonomicReport surfaces a self-healing recommendation the mechanic CONCLUDED from
+	// recorded diagnostics (e.g. reduce local_chat_host.ctx_size under sustained memory
+	// saturation). REPORT-ONLY on the heartbeat by the same prompt-first contract: the
+	// autonomic domain rewrites config, so the heartbeat never applies it — this hook only
+	// surfaces the recommendation the operator applies via `roboticus mechanic --repair`.
+	// Returns "" when the host is healthy.
+	AutonomicReport func(ctx context.Context) string
+	// OverrunBudget is the wall-clock budget for a single maintenance tick. When >0 and a
+	// completing tick exceeds it, Run alarms (Rule 14): background maintenance contending
+	// with live turns on a small box is a real degradation the operator must see, not a
+	// silent slowdown. 0 disables the alarm.
+	OverrunBudget time.Duration
+	// Now returns the current time; overridable in tests for a deterministic elapsed.
+	// nil = time.Now.
+	Now           func() time.Time
+	lastBackup    time.Time
+	lastIntegrity time.Time
+	lastHygiene   time.Time
+}
+
+// clock returns the current time, using the injectable Now (tests) or time.Now.
+func (t *MaintenanceLoopTask) clock() time.Time {
+	if t.Now != nil {
+		return t.Now()
+	}
+	return time.Now()
+}
+
+// maintenanceOverrunAlarm reports whether a tick that took elapsed overran budget, with an
+// operator-facing detail. A zero/negative budget disables the alarm (returns "", false). Pure
+// so the alarm threshold is deterministically testable independent of the wall clock.
+func maintenanceOverrunAlarm(elapsed, budget time.Duration) (string, bool) {
+	if budget <= 0 || elapsed <= budget {
+		return "", false
+	}
+	return fmt.Sprintf("took %s > budget %s", elapsed.Round(time.Millisecond), budget.Round(time.Millisecond)), true
 }
 
 func (t *MaintenanceLoopTask) shouldRunHygiene() bool {
@@ -223,6 +256,7 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 	if t.Store == nil {
 		return TaskResult{Success: false, Message: "no store configured"}
 	}
+	start := t.clock()
 
 	// Clean up expired leases.
 	res2, err2 := t.Store.ExecContext(ctx,
@@ -239,8 +273,17 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 
 	var hygieneMsg string
 	if t.shouldRunHygiene() {
+		report, err := t.Hygiene(ctx)
+		// Completion-gate: stamp the interval clock AFTER the work returns (even on
+		// error), not before it starts. shouldRunHygiene gates on time.Since(lastHygiene)
+		// >= interval; stamping at START meant an overrun (the judge flood: N files x
+		// ~6-7s each >> the 60s interval) left time.Since already >= interval at
+		// completion, so the very next tick refired immediately -> back-to-back runs with
+		// ZERO recovery gap, amplifying the storm. Measured from completion, every run now
+		// gets a full inter-run interval regardless of how long it took. (Run itself is
+		// invoked synchronously by the heartbeat, so it never overlaps itself.)
 		t.lastHygiene = time.Now()
-		if report, err := t.Hygiene(ctx); err != nil {
+		if err != nil {
 			log.Warn().Err(err).Msg("maintenance loop: hygiene failed")
 			hygieneMsg = " hygiene_error=" + err.Error()
 		} else if report != "" {
@@ -288,10 +331,20 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 		}
 	}
 
+	// Report-only autonomic surfacing: the autonomic domain rewrites config, so the
+	// heartbeat never applies it; this only tells the operator a self-heal is recommended
+	// (apply via `roboticus mechanic --repair`).
+	var autonomicMsg string
+	if t.AutonomicReport != nil {
+		if summary := t.AutonomicReport(ctx); summary != "" {
+			autonomicMsg = " autonomic_recommendation=" + summary
+		}
+	}
+
 	var integrityMsg string
 	if t.Database != nil && t.shouldRunIntegrity() {
-		t.lastIntegrity = time.Now()
 		healthy, quickCheck, err := t.Database.CheckDatabaseIntegrity(ctx)
+		t.lastIntegrity = time.Now() // completion-gate: measure the interval from completion (even on error), not start
 		switch {
 		case err != nil:
 			return TaskResult{Success: false, Message: fmt.Sprintf("database integrity check failed: %v", err)}
@@ -315,8 +368,8 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 
 	var backupMsg string
 	if t.Database != nil && t.BackupsEnabled && t.shouldRunBackup() {
-		t.lastBackup = time.Now()
 		path, err := t.Database.CreateVerifiedDatabaseBackup(ctx, t.BackupDir, t.BackupRetention, t.BackupMaxCount, "maintenance")
+		t.lastBackup = time.Now() // completion-gate: measure the interval from completion (even on error), not start
 		if err != nil {
 			return TaskResult{Success: false, Message: fmt.Sprintf("database backup failed: %v", err)}
 		}
@@ -325,9 +378,22 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 		}
 	}
 
+	// Rule 14: record the tick's wall-clock cost, and ALARM when it overran its budget —
+	// a maintenance pass that outlasts its interval is contending with live turns (the
+	// judge-flood degradation), which must be visible, not silent.
+	elapsed := t.clock().Sub(start)
+	elapsedMsg := " elapsed=" + elapsed.Round(time.Millisecond).String()
+	if detail, overran := maintenanceOverrunAlarm(elapsed, t.OverrunBudget); overran {
+		log.Warn().
+			Dur("elapsed", elapsed).
+			Dur("budget", t.OverrunBudget).
+			Msg("maintenance loop: tick OVERRAN its budget — background maintenance is contending with live turns; consider a longer maintenance interval or lighter passes")
+		elapsedMsg += " overrun=" + detail
+	}
+
 	return TaskResult{
 		Success: true,
-		Message: fmt.Sprintf("leases_cleared=%d%s%s%s%s%s%s%s", leases, hygieneMsg, configRepairMsg, workspaceDetritusMsg, pluginsSkillsMsg, securityMsg, integrityMsg, backupMsg),
+		Message: fmt.Sprintf("leases_cleared=%d%s%s%s%s%s%s%s%s%s", leases, hygieneMsg, configRepairMsg, workspaceDetritusMsg, pluginsSkillsMsg, securityMsg, autonomicMsg, integrityMsg, backupMsg, elapsedMsg),
 	}
 }
 
@@ -382,70 +448,4 @@ func (t *MetricSnapshotTask) Run(ctx context.Context, tctx *TickContext) TaskRes
 	}
 
 	return TaskResult{Success: true, Message: "snapshot recorded"}
-}
-
-// ---------------------------------------------------------------------------
-// SessionGovernorTask — session rotation/governance.
-// Matches Rust's session loop: closes stale sessions, enforces max session age.
-// ---------------------------------------------------------------------------
-
-type SessionGovernorTask struct {
-	Store         DB
-	MaxSessionAge time.Duration // default 24h
-	ResetSchedule string        // optional cron expression for session rotation
-}
-
-func (t *SessionGovernorTask) Kind() HeartbeatTaskKind { return TaskSessionGovernor }
-
-func (t *SessionGovernorTask) Run(ctx context.Context, tctx *TickContext) TaskResult {
-	if t.Store == nil {
-		return TaskResult{Success: false, Message: "no store configured"}
-	}
-
-	maxAge := t.MaxSessionAge
-	if maxAge <= 0 {
-		maxAge = 24 * time.Hour
-	}
-
-	cutoff := time.Now().Add(-maxAge).Format(time.RFC3339)
-
-	// Mark stale sessions as expired.
-	res, err := t.Store.ExecContext(ctx,
-		`UPDATE sessions SET status = 'expired'
-		 WHERE status = 'active' AND updated_at < ?`, cutoff)
-	expired := int64(0)
-	if err == nil {
-		expired, _ = res.RowsAffected()
-	}
-
-	if expired > 0 {
-		log.Debug().Int64("expired", expired).Msg("session governor: expired stale sessions")
-	}
-
-	// Session rotation via reset_schedule cron expression.
-	rotated := int64(0)
-	if t.ResetSchedule != "" && matchesCron(t.ResetSchedule, tctx.Timestamp) {
-		// Archive the current active session and create a new one.
-		res, err := t.Store.ExecContext(ctx,
-			`UPDATE sessions SET status = 'archived', updated_at = datetime('now')
-			 WHERE status = 'active'
-			 ORDER BY updated_at DESC LIMIT 1`)
-		if err == nil {
-			rotated, _ = res.RowsAffected()
-		}
-		if rotated > 0 {
-			// Create a fresh session.
-			if _, err := t.Store.ExecContext(ctx,
-				`INSERT INTO sessions (id, status, created_at, updated_at)
-				 VALUES (hex(randomblob(16)), 'active', datetime('now'), datetime('now'))`); err != nil {
-				log.Warn().Err(err).Msg("session governor: failed to create rotated session")
-			}
-			log.Debug().Str("schedule", t.ResetSchedule).Msg("session governor: rotated session via reset_schedule")
-		}
-	}
-
-	return TaskResult{
-		Success: true,
-		Message: fmt.Sprintf("expired=%d rotated=%d", expired, rotated),
-	}
 }

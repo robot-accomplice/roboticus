@@ -76,8 +76,9 @@ func (p *Pipeline) stageArchitectureInspectionDirect(ctx context.Context, pc *pi
 	}
 	resolved, err := agenttools.ResolvePath(intent.Root, pc.session.Workspace, &agenttools.ToolSandboxSnapshot{AllowedPaths: pc.session.AllowedPaths})
 	if err != nil {
-		pc.tr.EndSpan("error")
-		return nil, err
+		// Unresolvable/out-of-sandbox root: decline to the normal pipeline instead of 500-ing
+		// (consistent with the non-project-root decline just below).
+		return p.declineDirectStageOnTargetError(ctx, pc, "glob_files", mustJSON(map[string]string{"path": intent.Root, "pattern": "**/*architecture*.md"}), err.Error(), 0)
 	}
 	if !intent.DocsOnly && !looksLikeProjectRoot(resolved) {
 		pc.tr.EndSpan("skipped")
@@ -87,9 +88,8 @@ func (p *Pipeline) stageArchitectureInspectionDirect(ctx context.Context, pc *pi
 	docs, err := findArchitectureDocs(resolved, directArchitectureInspectionLimit)
 	duration := time.Since(start).Milliseconds()
 	if err != nil {
-		_ = p.recordDirectToolExecution(ctx, pc, "glob_files", mustJSON(map[string]string{"path": intent.Root, "pattern": "**/*architecture*.md"}), "Error: "+err.Error(), "error", duration)
-		pc.tr.EndSpan("error")
-		return nil, err
+		// Missing/inaccessible root (WalkDir error): decline to the normal pipeline, not a 500.
+		return p.declineDirectStageOnTargetError(ctx, pc, "glob_files", mustJSON(map[string]string{"path": intent.Root, "pattern": "**/*architecture*.md"}), err.Error(), duration)
 	}
 	output := architectureDocsToolOutput(resolved, docs)
 	if err := p.recordDirectToolExecution(ctx, pc, "glob_files", mustJSON(map[string]string{"path": intent.Root, "pattern": "**/*architecture*.md"}), output, "success", duration); err != nil {

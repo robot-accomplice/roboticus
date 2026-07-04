@@ -35,4 +35,10 @@ type pipelineContext struct {
 	memoryBlock      string
 	delegationResult string
 	secClaim         core.SecurityClaim
+
+	// slowPathInformed records that the proactive user-facing "still working"
+	// notice has already fired for this turn. Written and read only by the
+	// watchdog goroutine (slowPathInform) so a long stage producing repeated
+	// liveness probes delivers exactly ONE inform — never spam.
+	slowPathInformed bool
 }

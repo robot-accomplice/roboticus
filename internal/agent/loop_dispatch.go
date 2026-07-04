@@ -56,12 +56,26 @@ func (l *Loop) enforceApprovalGate(ctx context.Context, session *Session, tc llm
 
 func (l *Loop) enforceToolPolicy(ctx context.Context, session *Session, tc llm.ToolCall, execToolName, execArgs string) bool {
 	if l.policy == nil {
+		// Fail CLOSED: with no policy engine wired we cannot evaluate authority, so a
+		// dangerous/forbidden tool must NOT proceed ungated. Prod always builds the
+		// engine (daemon_phases.go); this guards a misconfiguration or test harness from
+		// silently disabling the security gate for EVERY tool, scoped_cli and bash alike.
+		if l.tools != nil {
+			if t := l.tools.Get(execToolName); t != nil && t.Risk() >= agenttools.RiskDangerous {
+				result := "Tool denied: no policy engine is configured, so a dangerous tool cannot be authorized."
+				l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, result, "denied", true, 0)
+				log.Error().Str("tool", execToolName).Str("session", session.ID).
+					Msg("policy engine missing; denying dangerous tool (fail-closed)")
+				return true
+			}
+		}
 		return false
 	}
 	decision := l.policy.EvaluateWithTools(&policy.ToolCallRequest{
-		ToolName:  execToolName,
-		Arguments: execArgs,
-		Authority: session.Authority,
+		ToolName:      execToolName,
+		Arguments:     execArgs,
+		Authority:     session.Authority,
+		SecurityClaim: session.SecurityClaim,
 	}, l.tools)
 	if !decision.Denied() {
 		return false
@@ -136,7 +150,7 @@ func (l *Loop) resolveExecutableToolName(ctx context.Context, session *Session, 
 // It resolves names against the full registry, appends matching defs to the
 // session's selected set (dedup, no drop), and reports unknown names. The next
 // BuildRequest reflects the grown set (ContextBuilder refreshes from the session).
-func buildRequestToolsHook(_ context.Context, session *Session, reg *ToolRegistry, _ *llm.EmbeddingClient) func([]string) ([]string, []string) {
+func buildRequestToolsHook(ctx context.Context, session *Session, reg *ToolRegistry, _ *llm.EmbeddingClient) func([]string) ([]string, []string) {
 	return func(names []string) (loaded, unknown []string) {
 		current := session.SelectedToolDefs()
 		have := make(map[string]struct{}, len(current))
@@ -171,7 +185,36 @@ func buildRequestToolsHook(_ context.Context, session *Session, reg *ToolRegistr
 			loaded = append(loaded, canonical)
 		}
 		session.SetSelectedToolDefs(current)
+		// Rule 14: record the hydration attempt (requested / loaded / unknown) so a
+		// later capability-denial is traceable to a request_tools call from recorded
+		// state instead of being a guess — the discover->hydrate chain was previously
+		// invisible to turn_diagnostics.
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("tools_hydrated", "ok",
+				"request_tools hydrated tools onto the surface",
+				"The model widened its tool surface via request_tools.",
+				map[string]any{"requested": names, "loaded": loaded, "unknown": unknown})
+		}
 		return loaded, unknown
+	}
+}
+
+// buildListToolsHook returns the get_tool_list discovery hook: the full registry as
+// name+description catalog entries, optionally filtered by a case-insensitive query on
+// name or description. Closes over the registry so a tool compacted out of the passive
+// injected catalog is still discoverable on demand.
+func buildListToolsHook(reg *ToolRegistry) func(string) []agenttools.ToolCatalogEntry {
+	return func(query string) []agenttools.ToolCatalogEntry {
+		q := strings.ToLower(strings.TrimSpace(query))
+		var out []agenttools.ToolCatalogEntry
+		for _, nd := range reg.NamesWithDescriptions() {
+			name, desc := nd[0], nd[1]
+			if q != "" && !strings.Contains(strings.ToLower(name), q) && !strings.Contains(strings.ToLower(desc), q) {
+				continue
+			}
+			out = append(out, agenttools.ToolCatalogEntry{Name: name, Description: desc})
+		}
+		return out
 	}
 }
 

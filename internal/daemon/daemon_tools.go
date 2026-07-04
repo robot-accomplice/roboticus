@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -23,7 +24,7 @@ import (
 // real vault scan; any finite bound saves the boot. A var (not const) so a test can shorten it.
 var vaultScanBootTimeout = 15 * time.Second
 
-func newAgencyService(cfg *core.Config, store *db.Store, embedClient *llm.EmbeddingClient) *agency.Service {
+func newAgencyService(cfg *core.Config, store *db.Store, embedClient *llm.EmbeddingClient, vaultCache *vaultScanCache) *agency.Service {
 	candidates := db.NewAgencyCandidateRepository(store)
 	providers := []agency.CandidateProvider{
 		agency.NewSchedulerProvider(candidates),
@@ -36,40 +37,100 @@ func newAgencyService(cfg *core.Config, store *db.Store, embedClient *llm.Embedd
 	// and the ProactiveMemory read as the open-loop source. The scope ("vault") is
 	// off by default, so even when wired it stays dormant until the operator opts in.
 	if cfg.Obsidian.Enabled && strings.TrimSpace(cfg.Obsidian.VaultPath) != "" {
-		vault := agent.NewObsidianVault(agent.ObsidianConfig{VaultPath: cfg.Obsidian.VaultPath})
-		// BOUND the vault scan: it filepath.Walk's the configured path, and a path on a
-		// TCC-gated / iCloud / hung filesystem (e.g. ~/Desktop for a launchd daemon) blocks in
-		// os.OpenFile indefinitely, hanging the ENTIRE daemon boot at the support phase (RCA
-		// 2026-06-26: prod hung opening `/Users/.../Desktop/My Vault`). A misconfigured or
-		// inaccessible vault path must NEVER brick the boot, so the OPTIONAL (off-by-default)
-		// vault provider is skipped if the scan exceeds the timeout. The scan goroutine may stay
-		// blocked on the un-cancelable open syscall (a blocking syscall cannot be context-canceled),
-		// but it no longer holds the boot — a bounded one-per-boot leak only on a broken vault path.
-		scanDone := make(chan error, 1)
-		go func() { scanDone <- vault.Scan() }()
-		select {
-		case err := <-scanDone:
-			if err != nil {
-				log.Warn().Err(err).Str("vault", vault.Root()).Msg("vault provider disabled: vault scan failed")
-			} else {
-				vaultProvider := agency.NewVaultProvider(
-					&obsidianVaultSearch{vault: vault},
-					&proactiveOpenLoops{candidates: candidates},
-				)
-				// Upgrade open-loop↔note matching from lexical to embedding-semantic
-				// relevance when the embedding client is wired (mirrors the skills
-				// relevance gate). A nil client leaves the provider lexical-only.
-				if embedClient != nil {
-					vaultProvider.SetEmbedder(&agencyVaultEmbedder{ec: embedClient})
-				}
-				providers = append(providers, vaultProvider)
+		if vault := scanVaultBounded(vaultCache, cfg.Obsidian.VaultPath); vault != nil {
+			vaultProvider := agency.NewVaultProvider(
+				&obsidianVaultSearch{vault: vault},
+				&proactiveOpenLoops{candidates: candidates},
+			)
+			// Upgrade open-loop↔note matching from lexical to embedding-semantic
+			// relevance when the embedding client is wired (mirrors the skills
+			// relevance gate). A nil client leaves the provider lexical-only.
+			if embedClient != nil {
+				vaultProvider.SetEmbedder(&agencyVaultEmbedder{ec: embedClient})
 			}
-		case <-time.After(vaultScanBootTimeout):
-			log.Warn().Str("vault", vault.Root()).Dur("timeout", vaultScanBootTimeout).
-				Msg("vault provider disabled: vault scan exceeded the boot timeout (inaccessible path / hung filesystem); the daemon must not hang on it")
+			providers = append(providers, vaultProvider)
 		}
 	}
 	return agency.NewService(cfg.Agency, db.NewAgencyRepository(store), providers...)
+}
+
+// vaultScanCache memoizes the scanned Obsidian vault for the current vault path so that
+// rebuilding the agency service (an agency-config-apply) reuses the existing scan instead of
+// re-walking the filesystem. Without it, every reconfig re-runs the bounded scan, and on a
+// wedged vault path each re-scan abandons another goroutine blocked on the un-cancelable open
+// syscall — turning the documented one-per-boot residual into an unbounded per-reconfig leak.
+// The in-flight guard caps it at one running scan per path, and the scan goroutine clears the
+// guard on completion so a filesystem that recovers is re-scanned on the next rebuild.
+type vaultScanCache struct {
+	mu       sync.Mutex
+	path     string               // the vault path the cached state describes
+	vault    *agent.ObsidianVault // non-nil once a scan for path succeeded; reused on reconfig
+	scanning bool                 // a scan for path is in-flight (possibly blocked on a wedged FS)
+}
+
+// scanVaultBounded returns a scanned vault for path, bounded so a misconfigured or wedged vault
+// path can never hang the daemon or accumulate goroutines across reconfigs. It reuses a prior
+// successful scan for the same path (no re-walk on reconfig), skips spawning when a scan for the
+// path is already in-flight (the bounded residual), and otherwise runs the scan under
+// vaultScanBootTimeout. On timeout the scan goroutine is abandoned — the blocking open syscall
+// cannot be context-canceled (RCA 2026-06-26: prod hung opening `~/Desktop/My Vault`) — but it
+// stays the single in-flight scan for the path and self-clears the guard if the filesystem
+// recovers. Returns nil when no vault is available; the optional, off-by-default vault provider
+// is simply not wired this cycle. A nil cache disables memoization (scan every call, e.g. tests).
+func scanVaultBounded(cache *vaultScanCache, path string) *agent.ObsidianVault {
+	if cache != nil {
+		cache.mu.Lock()
+		if cache.path != path { // path changed: drop stale state for the old path
+			cache.path, cache.vault, cache.scanning = path, nil, false
+		}
+		switch {
+		case cache.vault != nil:
+			v := cache.vault
+			cache.mu.Unlock()
+			return v // reuse the prior successful scan; no re-walk on reconfig
+		case cache.scanning:
+			cache.mu.Unlock()
+			log.Debug().Str("vault", path).
+				Msg("vault scan already in-flight for this path; skipping a duplicate scan (bounds the wedged-path residual to one goroutine)")
+			return nil
+		}
+		cache.scanning = true
+		cache.mu.Unlock()
+	}
+
+	vault := agent.NewObsidianVault(agent.ObsidianConfig{VaultPath: path})
+	scanDone := make(chan error, 1)
+	go func() {
+		err := vault.Scan()
+		if cache != nil {
+			cache.mu.Lock()
+			if cache.path == path { // still the current path: publish the outcome
+				cache.scanning = false
+				if err == nil {
+					cache.vault = vault
+				}
+			}
+			cache.mu.Unlock()
+		}
+		scanDone <- err // buffered (cap 1): never blocks, even after the select moved on
+	}()
+
+	select {
+	case err := <-scanDone:
+		if err != nil {
+			log.Warn().Err(err).Str("vault", vault.Root()).Msg("vault provider disabled: vault scan failed")
+			return nil
+		}
+		return vault
+	case <-time.After(vaultScanBootTimeout):
+		// Abandon the scan: the blocking open syscall on a wedged FS cannot be context-canceled.
+		// Instrumented (Rule 14) and bounded — `scanning` stays true so reconfigs skip
+		// re-spawning, and the goroutine above clears it (caching a late success) if the path
+		// recovers. So this is one in-flight scan per path, never a per-reconfig accumulation.
+		log.Warn().Str("vault", vault.Root()).Dur("timeout", vaultScanBootTimeout).
+			Msg("vault provider disabled: vault scan exceeded the timeout (inaccessible path / hung filesystem); scan goroutine abandoned on the un-cancelable open, will self-clear if the path recovers")
+		return nil
+	}
 }
 
 // agencyVaultEmbedder adapts *llm.EmbeddingClient to agency.agencyEmbedder so the

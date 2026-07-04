@@ -8,6 +8,7 @@ const (
 	ContextKindMemory           = "memory"
 	ContextKindMemoryIndex      = "memory_index"
 	ContextKindToolCatalog      = "tool_catalog"
+	ContextKindDynamicGrounding = "dynamic_grounding"
 	ContextKindAmbient          = "ambient"
 	ContextKindExecutionOverlay = "execution_overlay"
 	ContextKindReflection       = "reflection"
@@ -127,7 +128,7 @@ func messageTextForFootprint(msg Message) string {
 func normalizeContextKind(kind, role string) string {
 	switch strings.TrimSpace(strings.ToLower(kind)) {
 	case ContextKindSystem, ContextKindTools, ContextKindMemory, ContextKindMemoryIndex,
-		ContextKindToolCatalog, ContextKindAmbient, ContextKindExecutionOverlay, ContextKindReflection,
+		ContextKindToolCatalog, ContextKindDynamicGrounding, ContextKindAmbient, ContextKindExecutionOverlay, ContextKindReflection,
 		ContextKindTopicSummary, ContextKindHistory, ContextKindCurrentUser:
 		return strings.TrimSpace(strings.ToLower(kind))
 	}

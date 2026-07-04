@@ -14,6 +14,23 @@ func TestReasoningExtractor(t *testing.T) {
 		{"multiline think", "<think>\nstep 1\nstep 2\n</think>\nFinal answer", "Final answer"},
 		{"multiple blocks", "<think>a</think>Middle<think>b</think>End", "MiddleEnd"},
 		{"empty after strip", "<think>only reasoning</think>", ""},
+		// v1.3.10: a weak thinking model that overran its budget emits an UNCLOSED
+		// <think> that OPENS the content (answerless finish_reason=length) — the whole
+		// response is reasoning; strip it so the raw chain-of-thought never leaks.
+		{"unclosed leading overrun", "<think>let me reason about this and I never finish", ""},
+		{"unclosed leading overrun multiline", "<think>\nstep 1\nstep 2\nand cut off", ""},
+		// A dangling </think> ON ITS OWN LINE (opening tag lost / model began
+		// mid-reasoning): strip the leading reasoning, keep the answer after the close.
+		{"dangling close own line", "leftover reasoning\nmore reasoning\n</think>\nThe real answer", "The real answer"},
+		// --- Answer-fidelity guards (v1.3.10 ABORT C1a): a legitimate answer that
+		// merely MENTIONS the tags mid-body must survive unchanged. These are the
+		// over-match cases the release premortem reproduced. ---
+		{"answer mentions close tag inline", "To remove reasoning, delete everything up to </think> in the output.", "To remove reasoning, delete everything up to </think> in the output."},
+		{"answer mentions open tag inline", "Step 1: open <think>. Step 2: close it.", "Step 1: open <think>. Step 2: close it."},
+		{"closed block then mentions tag", "<think>a</think>Here is the answer, and note the closing </think> tag syntax.", "Here is the answer, and note the closing </think> tag syntax."},
+		{"mid-answer open not stripped", "quick note<think>a mid-body mention", "quick note<think>a mid-body mention"},
+		// Guard-rail: ordinary prose that merely says "think" (no tags) is untouched.
+		{"prose mentions think", "Let me think about that — the answer is yes.", "Let me think about that — the answer is yes."},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

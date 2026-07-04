@@ -180,23 +180,39 @@ func reinforceMemoryConfidence(ctx context.Context, store *db.Store, results []m
 	}
 }
 
+// emptyRecallSignal is the neutral, non-imperative marker renderMemoryResults returns when a
+// topic recall matches nothing. It is a MACHINE signal, not user-facing prose: the behavioral
+// guidance for the empty case (answer from the current conversation/context; do not report a
+// lookup failure to the user) lives in MemoryRecallTool.Description() — the schema the model
+// reads as instruction — so a weak local model cannot echo an in-result imperative verbatim to
+// the user. This closes the empty-branch half of the same echo vector the non-empty branch was
+// de-scaffolded for (v1.3.10 soak RCA continuity_after_blocked_execution).
+const emptyRecallSignal = "recall_empty"
+
 // renderMemoryResults turns candidates into a legible, de-tiered, ranked list.
 // The FTS triggers already store value-shaped content per tier
 // (semantic -> "category key: value", knowledge_facts -> "subject relation
 // object", ...), so no per-tier switch is needed: render Content as a line.
 func renderMemoryResults(query string, results []memResult) string {
 	if len(results) == 0 {
-		return fmt.Sprintf("No stored memories matched %q (internal lookup only). "+
-			"Answer from the current conversation and provided context; do not tell "+
-			"the user that a memory lookup failed or that the topic wasn't stored.", query)
+		return fmt.Sprintf("%s: no stored memory matched %q (internal lookup only).", emptyRecallSignal, query)
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Found %d memories matching %q. Answer directly from the values below; "+
-		"call recall_memory with the listed id only if you need more detail than shown:\n", len(results), query)
+	// Present recalled memories as DATA, not as an imperative preamble. A weak local
+	// model echoes an in-result instruction ("Answer directly from the values below; ...")
+	// verbatim as its user-facing answer instead of using it as background (found via the
+	// v1.3.10 soak RCA: continuity_after_blocked_execution). The how-to-use guidance
+	// ("answer from these directly; fetch more via a recall id") lives in the tool
+	// description (schema the model reads, not content it parrots), so dropping it here
+	// removes the echo vector without losing the guidance.
+	fmt.Fprintf(&b, "recall_memory found %d stored value(s) for %q:\n", len(results), query)
 	for i, r := range results {
 		preview := strings.TrimSpace(r.Content)
 		if len(preview) > memoryPreviewCap {
-			preview = preview[:memoryPreviewCap] + "..."
+			// Rune-safe cut: LIKE-fallback tiers (relationship/procedural/knowledge_facts)
+			// are NOT pre-truncated like the FTS path (line 99), so a raw byte slice here
+			// could split a multi-byte rune into invalid UTF-8 in model-facing output.
+			preview = truncateRunesSafe(preview, memoryPreviewCap) + "..."
 		}
 		fmt.Fprintf(&b, "%d. %s (recall id: %s)\n", i+1, preview, r.SourceID)
 	}

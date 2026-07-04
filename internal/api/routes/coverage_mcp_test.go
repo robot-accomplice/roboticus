@@ -106,6 +106,8 @@ func TestConnectMCPServer_InvalidJSON(t *testing.T) {
 	}
 }
 
+// An unknown transport is a CLIENT error (invalid field value), so the handler must
+// reject it 400 before ever attempting a connection — not the old generic 500.
 func TestConnectMCPServer_BadTransport(t *testing.T) {
 	mgr := mcp.NewConnectionManager()
 	handler := ConnectMCPServer(mgr, nil)
@@ -114,8 +116,37 @@ func TestConnectMCPServer_BadTransport(t *testing.T) {
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d, want 500", rec.Code)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400 (invalid transport is a client error)", rec.Code)
+	}
+}
+
+// A missing required field is a 400, not a 500.
+func TestConnectMCPServer_MissingName(t *testing.T) {
+	mgr := mcp.NewConnectionManager()
+	handler := ConnectMCPServer(mgr, nil)
+	req := httptest.NewRequest("POST", "/api/mcp/connect",
+		strings.NewReader(`{"transport":"sse","url":"http://x"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400 (missing name)", rec.Code)
+	}
+}
+
+// A structurally-valid config whose connection fails is an upstream/transport problem:
+// 502, not 500 (our internal state is fine; the MCP server couldn't be reached/spawned).
+func TestConnectMCPServer_ConnectFailureIsBadGateway(t *testing.T) {
+	mgr := mcp.NewConnectionManager()
+	handler := ConnectMCPServer(mgr, nil)
+	req := httptest.NewRequest("POST", "/api/mcp/connect",
+		strings.NewReader(`{"name":"test","transport":"stdio","command":"/nonexistent/mcp-binary-xyz"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("status = %d, want 502 (connect/transport failure)", rec.Code)
 	}
 }
 

@@ -34,6 +34,23 @@ type TelegramAdapter struct {
 	lastUpdateID  int64
 	mu            sync.Mutex
 	messageBuffer []InboundMessage
+	// botUsername is the bot's own @handle (lowercased, no "@"), fetched once via
+	// getMe and cached, used to recognize @-mentions that address THIS bot. Empty
+	// until resolved or if getMe fails (then mention-matching relies on reply-to-bot).
+	botUsername         string
+	botUsernameResolved bool
+	// isChatAdmitted, when set, is the live admission checker (F18): a chat onboarded
+	// in-chat via /admit passes the gate even when it is not in the static config
+	// allowlist. nil outside the daemon (tests / pure config gating), where only the
+	// config allowlist applies.
+	isChatAdmitted func(chatID int64) bool
+}
+
+// SetChatAdmissionChecker wires the live in-chat group-admission gate (F18): a chat an
+// operator admitted with /admit is allowed even if it is not in channels.telegram.
+// allowed_chat_ids. The daemon supplies a checker backed by the RBAC admitted-chats table.
+func (t *TelegramAdapter) SetChatAdmissionChecker(check func(chatID int64) bool) {
+	t.isChatAdmitted = check
 }
 
 type telegramMessagePayload struct {
@@ -46,14 +63,15 @@ type telegramMessagePayload struct {
 		ID   int64  `json:"id"`
 		Type string `json:"type"`
 	} `json:"chat"`
-	Date     int64           `json:"date"`
-	Text     string          `json:"text"`
-	Caption  string          `json:"caption"`
-	Voice    *telegramFile   `json:"voice"`
-	Audio    *telegramFile   `json:"audio"`
-	Video    *telegramFile   `json:"video"`
-	Document *telegramFile   `json:"document"`
-	Photo    []telegramPhoto `json:"photo"`
+	Date     int64                   `json:"date"`
+	Text     string                  `json:"text"`
+	Caption  string                  `json:"caption"`
+	Voice    *telegramFile           `json:"voice"`
+	Audio    *telegramFile           `json:"audio"`
+	Video    *telegramFile           `json:"video"`
+	Document *telegramFile           `json:"document"`
+	Photo    []telegramPhoto         `json:"photo"`
+	ReplyTo  *telegramMessagePayload `json:"reply_to_message"`
 }
 
 type telegramFile struct {
@@ -134,6 +152,49 @@ func (t *TelegramAdapter) DeleteWebhook(ctx context.Context) error {
 
 func (t *TelegramAdapter) apiURL(method string) string {
 	return fmt.Sprintf("https://api.telegram.org/bot%s/%s", t.cfg.Token, method)
+}
+
+// botUsernameLower returns the bot's own @handle (lowercased, no leading "@"),
+// resolving it once via getMe and caching the result. It never blocks a second time:
+// a failed getMe caches "" so the adapter degrades to reply-to-bot addressing rather
+// than re-calling the API on every message. Used to match @-mentions of this bot.
+func (t *TelegramAdapter) botUsernameLower(ctx context.Context) string {
+	t.mu.Lock()
+	resolved, cached := t.botUsernameResolved, t.botUsername
+	t.mu.Unlock()
+	if resolved {
+		return cached
+	}
+	username := t.fetchBotUsername(ctx)
+	t.mu.Lock()
+	t.botUsername, t.botUsernameResolved = username, true
+	t.mu.Unlock()
+	return username
+}
+
+// fetchBotUsername calls getMe and returns the bot's username lowercased (no "@"),
+// or "" on any error — the caller treats "" as "unknown handle" and falls back to
+// reply-to-bot addressing, so a transient getMe failure never drops the gate open.
+func (t *TelegramAdapter) fetchBotUsername(ctx context.Context) string {
+	req, err := http.NewRequestWithContext(ctx, "POST", t.apiURL("getMe"), nil)
+	if err != nil {
+		return ""
+	}
+	resp, err := t.client.Do(req)
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var result struct {
+		OK     bool `json:"ok"`
+		Result struct {
+			Username string `json:"username"`
+		} `json:"result"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil || !result.OK {
+		return ""
+	}
+	return strings.ToLower(strings.TrimPrefix(strings.TrimSpace(result.Result.Username), "@"))
 }
 
 // Recv polls getUpdates and returns the next buffered message.
@@ -247,7 +308,7 @@ func (t *TelegramAdapter) inboundFromUpdate(ctx context.Context, msg *telegramMe
 	}
 
 	chatID := strconv.FormatInt(msg.Chat.ID, 10)
-	if !t.isChatAllowed(msg.Chat.ID) {
+	if !t.admissionGateAllows(msg.Chat.ID, content) {
 		notifyDeniedSender("telegram", chatID)
 		return nil, nil
 	}
@@ -257,15 +318,7 @@ func (t *TelegramAdapter) inboundFromUpdate(ctx context.Context, msg *telegramMe
 		senderID = strconv.FormatInt(msg.From.ID, 10)
 	}
 
-	metadata := map[string]any{
-		"is_group": telegramChatIsGroup(msg.Chat.Type, msg.Chat.ID),
-	}
-	if msg.Chat.Type != "" {
-		metadata["chat_type"] = msg.Chat.Type
-	}
-	if msg.From != nil && msg.From.Username != "" {
-		metadata["sender_username"] = msg.From.Username
-	}
+	metadata := telegramInboundMetadata(msg, telegramBotIDFromToken(t.cfg.Token), t.botUsernameLower(ctx))
 
 	return &InboundMessage{
 		ID:        strconv.FormatInt(msg.MessageID, 10),
@@ -280,15 +333,34 @@ func (t *TelegramAdapter) inboundFromUpdate(ctx context.Context, msg *telegramMe
 }
 
 func (t *TelegramAdapter) isChatAllowed(chatID int64) bool {
-	if len(t.cfg.AllowedChatIDs) == 0 {
-		return !t.cfg.DenyOnEmpty
-	}
 	for _, id := range t.cfg.AllowedChatIDs {
 		if id == chatID {
 			return true
 		}
 	}
+	// Live in-chat admission (F18): a group an operator onboarded with /admit passes
+	// even though it is not in the static config allowlist.
+	if t.isChatAdmitted != nil && t.isChatAdmitted(chatID) {
+		return true
+	}
+	if len(t.cfg.AllowedChatIDs) == 0 {
+		return !t.cfg.DenyOnEmpty
+	}
 	return false
+}
+
+// admissionGateAllows is the SINGLE inbound gate both ingress paths (long-poll
+// inboundFromUpdate and webhook ProcessWebhookBatch) share, so they cannot diverge. A
+// not-yet-admitted chat is dropped EXCEPT for an /admit command, which must reach the daemon
+// so an operator can onboard the group from inside it (F18); the daemon authority-gates the
+// /admit, so letting only that one command through does not weaken the gate. Callers
+// notifyDeniedSender on a false result.
+func (t *TelegramAdapter) admissionGateAllows(chatID int64, content string) bool {
+	if t.isChatAllowed(chatID) {
+		return true
+	}
+	isAdmit, _ := ParseGroupAdmit(content)
+	return isAdmit
 }
 
 // ProcessWebhook handles an incoming Telegram webhook payload.
@@ -331,7 +403,8 @@ func (t *TelegramAdapter) ProcessWebhookBatch(data []byte) ([]InboundMessage, er
 	}
 
 	chatID := msg.Chat.ID
-	if !t.isChatAllowed(chatID) {
+	if !t.admissionGateAllows(chatID, content) {
+		notifyDeniedSender("telegram", strconv.FormatInt(chatID, 10))
 		return nil, nil
 	}
 
@@ -348,15 +421,7 @@ func (t *TelegramAdapter) ProcessWebhookBatch(data []byte) ([]InboundMessage, er
 		Content:   content,
 		Timestamp: time.Unix(msg.Date, 0),
 		Media:     media,
-		Metadata: map[string]any{
-			"is_group": telegramChatIsGroup(msg.Chat.Type, chatID),
-		},
-	}
-	if msg.Chat.Type != "" {
-		inbound.Metadata["chat_type"] = msg.Chat.Type
-	}
-	if msg.From != nil && msg.From.Username != "" {
-		inbound.Metadata["sender_username"] = msg.From.Username
+		Metadata:  telegramInboundMetadata(msg, telegramBotIDFromToken(t.cfg.Token), t.botUsernameLower(context.Background())),
 	}
 	SanitizeInbound(&inbound)
 	return []InboundMessage{inbound}, nil
@@ -369,6 +434,49 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+// telegramBotIDFromToken extracts the bot's own numeric user id from its API
+// token, which is formatted "<botid>:<authsecret>". Returns 0 if the token is
+// empty or malformed. This avoids a getMe round-trip just to recognize replies
+// addressed to the bot.
+func telegramBotIDFromToken(token string) int64 {
+	idPart, _, found := strings.Cut(token, ":")
+	if !found {
+		return 0
+	}
+	id, err := strconv.ParseInt(strings.TrimSpace(idPart), 10, 64)
+	if err != nil {
+		return 0
+	}
+	return id
+}
+
+// telegramInboundMetadata builds the canonical inbound metadata shared by the
+// long-poll and webhook paths: the group flag and chat type drive the group
+// addressability gate, and reply_to_bot marks a message that replies to one of the
+// bot's own messages (a first-class "addressed" signal for ReplyFilter, alongside
+// an @mention). sender_username is retained for identity display.
+func telegramInboundMetadata(msg *telegramMessagePayload, botID int64, botUsername string) map[string]any {
+	metadata := map[string]any{
+		"is_group": telegramChatIsGroup(msg.Chat.Type, msg.Chat.ID),
+	}
+	if msg.Chat.Type != "" {
+		metadata["chat_type"] = msg.Chat.Type
+	}
+	if msg.From != nil && msg.From.Username != "" {
+		metadata["sender_username"] = msg.From.Username
+	}
+	if botID != 0 && msg.ReplyTo != nil && msg.ReplyTo.From != nil && msg.ReplyTo.From.ID == botID {
+		metadata["reply_to_bot"] = true
+	}
+	// Explicit @-mention of THIS bot's handle (not a display-name substring), so the
+	// group addressability gate matches the operator's "recognize when called by name"
+	// intent and disambiguates in a multi-bot group.
+	if containsBotMention(telegramMessageContent(msg), botUsername) {
+		metadata["mentions_bot"] = true
+	}
+	return metadata
 }
 
 func telegramChatIsGroup(chatType string, chatID int64) bool {

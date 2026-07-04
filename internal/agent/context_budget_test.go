@@ -1,10 +1,34 @@
 package agent
 
 import (
+	"strings"
 	"testing"
 
 	"roboticus/internal/core"
+	"roboticus/internal/llm"
 )
+
+// completionBudget bounds max_tokens to the real answer headroom so a thinking model
+// cannot run generation to the full window before answering. Unknown window → no cap;
+// known window → window − input − margin; a tight window floors to a usable answer budget.
+func TestCompletionBudget(t *testing.T) {
+	noWindow := NewContextBuilder(ContextConfig{CharsPerToken: 4})
+	if got := noWindow.completionBudget(nil); got != 0 {
+		t.Fatalf("unknown window must yield no cap (0), got %d", got)
+	}
+
+	cb := NewContextBuilder(ContextConfig{ModelContextWindow: 16384, CharsPerToken: 4})
+	msgs := []llm.Message{{Content: strings.Repeat("x", 4000)}}
+	input := cb.sumMessageTokens(msgs)
+	if want, got := 16384-input-completionSafetyMargin, cb.completionBudget(msgs); got != want {
+		t.Fatalf("completionBudget = %d, want %d (window-input-margin)", got, want)
+	}
+
+	tight := NewContextBuilder(ContextConfig{ModelContextWindow: 600, CharsPerToken: 4})
+	if got := tight.completionBudget(msgs); got != minCompletionBudget {
+		t.Fatalf("tight window must floor to minCompletionBudget (%d), got %d", minCompletionBudget, got)
+	}
+}
 
 func TestResidentMemoryCap_DoesNotScaleWithLargeWindow(t *testing.T) {
 	// At a small budget the legacy budget/4 share applies.

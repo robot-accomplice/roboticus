@@ -13,6 +13,23 @@ import (
 	"time"
 )
 
+// systemText joins every system-role message's content. Per-turn grounding (proof
+// obligations, capability snapshot, selected-tool count, Local time) now lands in a SEPARATE
+// dynamic_grounding system message after the tool catalog — not concatenated into msg[0] —
+// so the static prefix (msg[0]) stays byte-stable for prefix caching. Assertions about what
+// the model RECEIVES in its system context must look across all system messages, not just
+// msg[0]; a negative check over systemText is stronger (content absent everywhere, not just msg[0]).
+func systemText(req *llm.Request) string {
+	var b strings.Builder
+	for _, m := range req.Messages {
+		if m.Role == "system" {
+			b.WriteString(m.Content)
+			b.WriteString("\n")
+		}
+	}
+	return b.String()
+}
+
 // ---------------------------------------------------------------------------
 // buildAgentContext
 // ---------------------------------------------------------------------------
@@ -70,8 +87,10 @@ func TestBuildAgentContext_PromptToolRosterUsesSelectedDefs(t *testing.T) {
 	if len(req.Messages) == 0 || req.Messages[0].Role != "system" {
 		t.Fatalf("expected system prompt in first message")
 	}
-	prompt := req.Messages[0].Content
-	if !strings.Contains(prompt, "This request includes 1 selected runtime tool(s)") {
+	prompt := systemText(req)
+	// The compact count moved to the dynamic-tail "## Selected Tools" block to
+	// keep the tool-use prose byte-stable for the KV-cache prefix.
+	if !strings.Contains(prompt, "1 selected runtime tool(s) as structured definitions") {
 		t.Fatal("expected compact selected-tool hint in prompt")
 	}
 	if strings.Contains(prompt, "Echo a string back") || strings.Contains(prompt, "Search long-term memory") {
@@ -103,7 +122,7 @@ func TestBuildAgentContext_AddsWebProofObligationsForRequiredWebRead(t *testing.
 	if len(req.Messages) == 0 || req.Messages[0].Role != "system" {
 		t.Fatalf("expected system prompt in first message")
 	}
-	prompt := req.Messages[0].Content
+	prompt := systemText(req)
 	if !strings.Contains(prompt, "## Turn Proof Obligations") {
 		t.Fatal("expected proof-obligation block for selected web-read tool")
 	}
@@ -138,7 +157,7 @@ func TestBuildAgentContext_DoesNotAddWebProofObligationsForAvailableWebToolOnly(
 		AgentName: "TestBot",
 	}, nil, nil, false)
 	req := ctx.BuildRequest(sess)
-	prompt := req.Messages[0].Content
+	prompt := systemText(req)
 	if strings.Contains(prompt, "Live/current external-information turns") {
 		t.Fatal("available web-read tools alone must not create live-web proof obligations")
 	}
@@ -158,7 +177,7 @@ func TestBuildAgentContext_AddsMemoryActionProofObligations(t *testing.T) {
 		AgentName: "TestBot",
 	}, nil, nil, false)
 	req := ctx.BuildRequest(sess)
-	prompt := req.Messages[0].Content
+	prompt := systemText(req)
 	if !strings.Contains(prompt, "Memory-backed proactive-action turns") {
 		t.Fatal("expected proactive memory proof obligation")
 	}
@@ -181,7 +200,7 @@ func TestBuildAgentContext_AddsLiteralPhraseProofObligations(t *testing.T) {
 	if len(req.Messages) == 0 || req.Messages[0].Role != "system" {
 		t.Fatalf("expected system prompt in first message")
 	}
-	prompt := req.Messages[0].Content
+	prompt := systemText(req)
 	if !strings.Contains(prompt, "Literal output-contract turns") {
 		t.Fatal("expected literal output-contract proof obligation")
 	}
@@ -210,7 +229,7 @@ func TestBuildAgentContext_PromptToolRosterClearsWhenSelectedDefsEmpty(t *testin
 	if len(req.Messages) == 0 || req.Messages[0].Role != "system" {
 		t.Fatalf("expected system prompt in first message")
 	}
-	prompt := req.Messages[0].Content
+	prompt := systemText(req)
 	if strings.Contains(prompt, "Echo a string back") || strings.Contains(prompt, "Search long-term memory") {
 		t.Fatal("prompt should not advertise verbose tool descriptions when the pipeline selected zero tools")
 	}
@@ -354,10 +373,10 @@ func TestBuildAgentContext_ReusesSelectedToolSurfaceAcrossLoopTurns(t *testing.T
 	if len(req2.Tools) != 1 || req2.Tools[0].Function.Name != "echo" {
 		t.Fatalf("loop-turn request tool surface = %+v, want only echo", req2.Tools)
 	}
-	if strings.Contains(req2.Messages[0].Content, "Search the web") {
+	if strings.Contains(systemText(req2), "Search the web") {
 		t.Fatal("prompt drifted back to verbose registry tool descriptions on later loop turn")
 	}
-	if !strings.Contains(req2.Messages[0].Content, "This request includes 1 selected runtime tool(s)") {
+	if !strings.Contains(systemText(req2), "1 selected runtime tool(s) as structured definitions") {
 		t.Fatal("prompt lost compact selected-tool hint on later loop turn")
 	}
 }

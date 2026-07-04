@@ -26,8 +26,9 @@ const (
 	// run concurrently against the same binary; loopback only, never exposed.
 	DefaultChatSidecarPort = 11436
 
-	// SidecarChatProviderName is the stable provider name the router routes to.
-	SidecarChatProviderName = "bundled-chat"
+	// SidecarChatProviderName is the stable provider name the router routes to: the bundled
+	// llama.cpp runtime, presented exactly like any other provider (BundledRuntimeName).
+	SidecarChatProviderName = BundledRuntimeName
 
 	// SidecarChatModelName is the model field sent in chat requests. llama-server
 	// serves a single loaded model, so the value is advisory for the wire format;
@@ -129,8 +130,57 @@ func SidecarChatProvider(port int) *Provider {
 
 // SidecarChatRoutingSpec is the "provider/model" token the daemon appends to the
 // fallback chain so the router treats the chat host as a genuine local route.
+//
+// It uses the "bundled-local" placeholder model token; prefer SidecarChatRoutingSpecForSpec
+// so the route DISPLAYS the real resolved model. Retained for callers that have no resolved
+// GGUF (and for the placeholder's identity in migration/tests). IsBundledChatRoute keys on the
+// provider prefix, so either token routes identically.
 func SidecarChatRoutingSpec() string {
 	return SidecarChatProviderName + "/" + SidecarChatModelName
+}
+
+// SidecarChatModelToken returns the routing/display model token for the bundled chat host: the
+// real resolved GGUF filename when one is configured, falling back to the "bundled-local"
+// placeholder only when no GGUF is resolvable. Kept consistent with syncBundledChatPrimary
+// (which writes gguf.File into models.primary when a model is pinned) so a pinned primary and
+// the last-resort floor route display the SAME real model name — the host no longer reports the
+// "bundled-local" placeholder to the user (#28).
+func SidecarChatModelToken(spec GGUFSpec) string {
+	if f := strings.TrimSpace(spec.File); f != "" {
+		return f
+	}
+	return SidecarChatModelName
+}
+
+// SidecarChatRoutingSpecForSpec builds the "provider/model" routing token using the effective
+// GGUF's real filename (see SidecarChatModelToken). IsBundledChatRoute keys on the provider
+// prefix, so a real-filename token routes identically to the placeholder while displaying honestly.
+func SidecarChatRoutingSpecForSpec(spec GGUFSpec) string {
+	return SidecarChatProviderName + "/" + SidecarChatModelToken(spec)
+}
+
+// BundledChatFloorSpec resolves the GGUF the bundled chat host WOULD serve if activated: the
+// operator-configured spec when present, else the packaged floor (BundledChatGGUF). Unlike
+// EffectiveChatHost it ignores the Enable flag, so the last-resort routing candidate can name
+// the real model even before the host is turned on.
+func BundledChatFloorSpec(cfg *core.Config) GGUFSpec {
+	if cfg == nil {
+		return BundledChatGGUF
+	}
+	return chatGGUFSpec(cfg.Models.LocalChatHost)
+}
+
+// IsBundledChatRoute reports whether a "provider/model" route spec targets the
+// bundled llama.cpp chat host, identified by its PROVIDER prefix rather than the
+// model token. The bundled host's model token VARIES: it is the real resolved GGUF
+// filename once a model is pinned via the Models page (syncBundledChatPrimary writes
+// prefix + gguf.File into models.primary), and only the "bundled-local" placeholder
+// before that. So any identity check that keys on the model token (e.g. Contains
+// "bundled-local") silently returns false for a correctly-configured host, which is
+// how the context-window clamp came to be disabled for the real bundled route.
+// Keying on the provider is the single robust predicate for "is this the bundled host."
+func IsBundledChatRoute(routeSpec string) bool {
+	return strings.HasPrefix(routeSpec, SidecarChatProviderName+"/")
 }
 
 // sidecarGenerationProbe is the one-shot prompt the generation validator sends.
@@ -142,29 +192,54 @@ const sidecarGenerationProbe = "Reply with exactly the single word: roboticus"
 // sidecarGenerationProbeToken is the token a correctly-serving model must emit.
 const sidecarGenerationProbeToken = "roboticus"
 
+// sidecarGenerationProbeMaxTokens bounds the probe completion. Large enough to
+// hold the trivial answer AND to let a hybrid "thinking" model emit some
+// reasoning (so reasoning_content is populated as proof-of-life), small enough
+// that the probe stays cheap. A non-thinking model stops after the single word.
+const sidecarGenerationProbeMaxTokens = 64
+
 // ValidateSidecarGeneration is the fail-closed gate run before the chat host is
 // treated as a live route. Analogous to ValidateSidecarEmbeddings: /health only
 // proves the process is up; this proves it actually SERVES generation by running
-// a tiny one-shot completion and confirming non-empty, on-prompt output. A
-// process that is healthy but not generating must not be advertised as a route —
-// honest degrade over a fabricated local capability.
+// a tiny one-shot completion. It gates on LIVENESS (is the host generating?), not
+// final-answer correctness — see the thinking-model handling below.
 func ValidateSidecarGeneration(ctx context.Context, c *Client) error {
 	zero := 0.0
 	resp, err := c.Complete(ctx, &Request{
 		Model:       SidecarChatModelName,
 		Messages:    []Message{{Role: "user", Content: sidecarGenerationProbe}},
 		Temperature: &zero,
-		MaxTokens:   16,
+		MaxTokens:   sidecarGenerationProbeMaxTokens,
 		NoEscalate:  true,
 	})
 	if err != nil {
 		return fmt.Errorf("sidecar generation probe failed: %w", err)
 	}
-	if resp == nil || strings.TrimSpace(resp.Content) == "" {
-		return fmt.Errorf("sidecar generation probe returned empty content (process up but not generating)")
+	if resp == nil {
+		return fmt.Errorf("sidecar generation probe returned no response (process up but not generating)")
 	}
-	if !strings.Contains(strings.ToLower(resp.Content), sidecarGenerationProbeToken) {
-		return fmt.Errorf("sidecar generation probe output did not contain the requested token %q: got %q", sidecarGenerationProbeToken, resp.Content)
+	return evaluateSidecarGenerationProbe(resp.Content, resp.ReasoningContent)
+}
+
+// evaluateSidecarGenerationProbe decides liveness from a probe response's content and
+// reasoning_content. It gates on LIVENESS, not final-answer correctness. A hybrid
+// "thinking" model (Qwen3, GLM-4.5-Air) routes its output through reasoning_content and
+// can return EMPTY content within a small probe budget -- that is a LIVE, generating
+// host, not a dead one. The old gate required non-empty on-prompt content, so installing
+// any thinking GGUF from the Catalog marked the local route down and killed every local
+// inference (recorded prod: Qwen3-8B). Proof-of-life is therefore content OR
+// reasoning_content; a dead / embedding-only / wrong-endpoint host yields neither. When
+// a non-thinking model returns a final answer with NO reasoning, the probe token is still
+// required so a wrong-model / garbage host is caught (reliable there; the pre-existing
+// guard). A thinking model is accepted as live even if the token stayed in the reasoning.
+func evaluateSidecarGenerationProbe(rawContent, rawReasoning string) error {
+	content := strings.TrimSpace(rawContent)
+	reasoning := strings.TrimSpace(rawReasoning)
+	if content == "" && reasoning == "" {
+		return fmt.Errorf("sidecar generation probe returned empty content and no reasoning (process up but not generating)")
+	}
+	if reasoning == "" && !strings.Contains(strings.ToLower(content), sidecarGenerationProbeToken) {
+		return fmt.Errorf("sidecar generation probe output did not contain the requested token %q and produced no reasoning: got %q", sidecarGenerationProbeToken, content)
 	}
 	return nil
 }

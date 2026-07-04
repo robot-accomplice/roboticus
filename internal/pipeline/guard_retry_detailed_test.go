@@ -41,7 +41,7 @@ func TestGuardRetryDetailed_RebuildsContextAcrossRetry(t *testing.T) {
 
 	result, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, DefaultRetryPolicy(), func() *GuardContext {
 		return (&Pipeline{}).buildGuardContext(sess)
-	}, nil, nil, nil, nil)
+	}, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -75,7 +75,7 @@ func TestGuardRetryDetailed_SuppressesNarrativeOnlyRetryAfterExecutionProgress(t
 
 	result, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, DefaultRetryPolicy(), func() *GuardContext {
 		return (&Pipeline{}).buildGuardContext(sess)
-	}, decideGuardRetryAfterProgress, nil, nil, nil)
+	}, decideGuardRetryAfterProgress, nil, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -117,7 +117,7 @@ func TestGuardRetryDetailed_ProjectsWebReadEvidenceBeforeRetry(t *testing.T) {
 		ctx.RequiredActionEvidence = []string{string(agenttools.OperationWebRead)}
 		ctx.SelectedToolNames = []string{"http_fetch"}
 		return ctx
-	}, decideGuardRetryAfterProgress, nil, nil, nil)
+	}, decideGuardRetryAfterProgress, nil, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -180,7 +180,7 @@ func TestGuardRetryDetailed_UsesGuardSpecificRetryInstruction(t *testing.T) {
 	sess := NewSession("s", "a", "n")
 	sess.AddUserMessage("schedule the quiet ticker")
 
-	_, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, policy, nil, nil, nil, nil, nil)
+	_, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, policy, nil, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -211,7 +211,7 @@ func TestGuardRetryDetailed_ArtifactWriteDeferralUsesEvidenceSpecificInstruction
 
 	_, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, policy, func() *GuardContext {
 		return guardCtx
-	}, nil, nil, nil, nil)
+	}, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -267,7 +267,7 @@ func TestGuardRetryDetailed_DiscardsRejectedAssistantForRequiredEvidenceRetry(t 
 
 	_, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, policy, func() *GuardContext {
 		return guardCtx
-	}, nil, nil, nil, nil)
+	}, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -333,7 +333,7 @@ func TestGuardRetryDetailed_ArtifactWriteProofSatisfiesTaskDeferralRetry(t *test
 
 	result, err := retryWithGuardsDetailed(context.Background(), executor, sess, chain, policy, func() *GuardContext {
 		return (&Pipeline{}).buildGuardContext(sess)
-	}, nil, nil, nil, nil)
+	}, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -393,7 +393,6 @@ func TestRetryWithGuardsDetailed_JudgeForgivesInScopeRetry(t *testing.T) {
 		nil, // no progress-based decideRetry
 		func(r ApplyResult, _ *GuardContext) bool { forgave = true; return guardIsForgivable(firstViolation(r)) },
 		nil,
-		nil,
 	)
 	if err != nil {
 		t.Fatalf("err: %v", err)
@@ -429,7 +428,6 @@ func TestRetryWithGuardsDetailed_DoesNotForgiveWhenHardSafetyGuardCoFires(t *tes
 		nil,
 		func(r ApplyResult, _ *GuardContext) bool { return guardIsForgivable(firstViolation(r)) },
 		nil,
-		nil,
 	)
 	if run.RetrySuppressed {
 		t.Fatal("must NOT forgive when a hard-safety guard would fire; the fabricated claim must stay on the fail-closed path")
@@ -456,7 +454,6 @@ func TestRetryWithGuardsDetailed_JudgeUpheldRetriesIncrementGuardRetryCount(t *t
 		nil, // no progress-based decideRetry
 		func(_ ApplyResult, _ *GuardContext) bool { upheld++; return false }, // judge upholds (never forgives)
 		nil,
-		nil,
 	)
 	if err != nil {
 		t.Fatalf("err: %v", err)
@@ -476,14 +473,30 @@ func TestRetryWithGuardsDetailed_JudgeUpheldRetriesIncrementGuardRetryCount(t *t
 }
 
 func TestViolationsWarrantForcedToolCall(t *testing.T) {
+	// An action-bearing turn (the prompt demands a tool be used) is the only case
+	// where forcing tool_choice=required is correct.
+	actionCtx := &GuardContext{UserPrompt: "use the cron tool to run the daily briefing now"}
 	// Narrate-instead-of-call rejections warrant forcing tool_choice=required.
 	for _, v := range [][]string{
 		{"task_deferral"},
 		{"execution_truth: action-bearing turn finalized without action-specific tool evidence"},
 		{"output_contract", "task_deferral"},
 	} {
-		if !violationsWarrantForcedToolCall(v) {
+		if !violationsWarrantForcedToolCall(v, actionCtx) {
 			t.Errorf("expected forced tool call for violations %v", v)
+		}
+	}
+	// Self-contained exercise C0 rows (conversational/introspective/memory) may trip
+	// task_deferral on narrated phrasing, but the turn never required observable tool
+	// proof — forcing required there is wrong and fails on Jamba-class models that
+	// cannot honor a forced tool choice.
+	for _, prompt := range []string{
+		"Say hello.",
+		"When should you refuse a request instead of attempting it?",
+		"Do you have any memories stored?",
+	} {
+		if violationsWarrantForcedToolCall([]string{"task_deferral"}, &GuardContext{UserPrompt: prompt}) {
+			t.Errorf("did not expect forced tool call for self-contained prompt %q", prompt)
 		}
 	}
 	// Unrelated guard rejections must not force a tool call.
@@ -491,7 +504,7 @@ func TestViolationsWarrantForcedToolCall(t *testing.T) {
 		{"output_contract"},
 		nil,
 	} {
-		if violationsWarrantForcedToolCall(v) {
+		if violationsWarrantForcedToolCall(v, actionCtx) {
 			t.Errorf("did not expect forced tool call for violations %v", v)
 		}
 	}

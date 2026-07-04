@@ -35,6 +35,7 @@ func TestGeneratePKCEProducesS256Challenge(t *testing.T) {
 }
 
 func TestExchangeCodeForTokenPostsPKCEFormAndComputesExpiry(t *testing.T) {
+	useUnguardedTokenClient(t)
 	var got url.Values
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
@@ -78,6 +79,7 @@ func TestExchangeCodeForTokenPostsPKCEFormAndComputesExpiry(t *testing.T) {
 }
 
 func TestRefreshOAuthTokenPostsRefreshGrant(t *testing.T) {
+	useUnguardedTokenClient(t)
 	var got url.Values
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := r.ParseForm(); err != nil {
@@ -103,6 +105,7 @@ func TestRefreshOAuthTokenPostsRefreshGrant(t *testing.T) {
 }
 
 func TestExchangeCodeForTokenHonorsContextCancellation(t *testing.T) {
+	useUnguardedTokenClient(t)
 	block := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		<-block
@@ -115,4 +118,28 @@ func TestExchangeCodeForTokenHonorsContextCancellation(t *testing.T) {
 	if _, err := exchangeCodeForToken(ctx, srv.URL, "client-id", "auth-code", "http://localhost/callback", "verifier"); err == nil {
 		t.Fatalf("expected canceled exchange to fail")
 	}
+}
+
+// TestTokenClientBlocksPrivateHost proves the SSRF guard is wired into the production
+// token client (v1.3.10 ABORT C2a): a token_endpoint that resolves to a private/metadata
+// address is refused, so an authorization server discovered from MCP metadata cannot
+// point the token exchange/refresh at internal infrastructure. Uses the DEFAULT (guarded)
+// client, not the unguarded test seam.
+func TestTokenClientBlocksPrivateHost(t *testing.T) {
+	for _, u := range []string{"http://127.0.0.1:1/token", "http://169.254.169.254/token"} {
+		if _, err := RefreshOAuthToken(context.Background(), u, "client-id", "refresh"); err == nil || !strings.Contains(err.Error(), "egress blocked") {
+			t.Errorf("refresh against %s must be egress-blocked, got %v", u, err)
+		}
+	}
+}
+
+// useUnguardedTokenClient points the token client at a plain client for the duration of a
+// test so the protocol tests can reach a loopback httptest server. The production client
+// is SSRF-guarded and blocks loopback by design (covered by TestTokenClientBlocksPrivateHost
+// and internal/netguard).
+func useUnguardedTokenClient(t *testing.T) {
+	t.Helper()
+	prev := tokenHTTPClient
+	tokenHTTPClient = &http.Client{}
+	t.Cleanup(func() { tokenHTTPClient = prev })
 }

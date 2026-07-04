@@ -304,12 +304,18 @@ func contextualizeShortFollowup(session *Session, content string, topicDiverges 
 	}
 
 	pending := session.PendingActionArtifact()
-	// Topic-shift displacement: a short message whose topic has clearly shifted
-	// away from the pending action is not a continuation of it, so it must not
-	// resume that stale action. Fully neutralizes the pending state (so the
-	// "execute the resolved pending action now" injection cannot fire) and lets
-	// the message proceed as a fresh turn.
-	pendingDisplaced := pending != nil && topicDiverges != nil && topicDiverges(content, pending.ProposedAction)
+	// Pending-action displacement. Two independent signals neutralize a stale
+	// pending action so the "execute the resolved pending action now" injection
+	// cannot fire and the message proceeds as a fresh turn:
+	//   1. Topic-shift: a short message whose topic has clearly shifted away from
+	//      the pending action is not a continuation of it (embedder-backed).
+	//   2. Explicit cancellation: a clear cancel/stop/redirection speech act
+	//      displaces regardless of topic similarity — an on-topic "cancel that"
+	//      must still neutralize the action, not merely fail to auto-resume. This
+	//      is a deterministic lexical judgement, so it does not require the
+	//      optional embedder (fires even when topicDiverges is nil).
+	topicShifted := pending != nil && topicDiverges != nil && topicDiverges(content, pending.ProposedAction)
+	pendingDisplaced := pending != nil && (topicShifted || isExplicitCancellation(content))
 	if pendingDisplaced {
 		pending = nil
 	}

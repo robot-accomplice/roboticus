@@ -12,7 +12,7 @@ import (
 // pipeline path.
 type CheckpointRecord struct {
 	SessionID          string
-	SystemPromptHash   string
+	MemorySummaryHash  string
 	MemorySummary      string
 	ActiveTasks        string
 	ConversationDigest string
@@ -47,7 +47,7 @@ func (r *CheckpointRepository) SaveRecord(ctx context.Context, rec CheckpointRec
 		 VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		id,
 		rec.SessionID,
-		rec.SystemPromptHash,
+		rec.MemorySummaryHash,
 		rec.MemorySummary,
 		nullIfEmptyCheckpoint(rec.ActiveTasks),
 		nullIfEmptyCheckpoint(rec.ConversationDigest),
@@ -75,7 +75,7 @@ func (r *CheckpointRepository) LoadLatestRecord(ctx context.Context, sessionID s
 	var activeTasks, digest sql.NullString
 	err := row.Scan(
 		&rec.SessionID,
-		&rec.SystemPromptHash,
+		&rec.MemorySummaryHash,
 		&rec.MemorySummary,
 		&activeTasks,
 		&digest,

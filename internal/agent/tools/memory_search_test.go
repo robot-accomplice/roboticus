@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"roboticus/testutil"
 )
@@ -29,6 +30,32 @@ func TestRenderMemoryResults_LegibleAndDeTiered(t *testing.T) {
 	// Each row exposes a recall id for the pull-by-id escape hatch.
 	if !strings.Contains(out, "s1") || !strings.Contains(out, "k1") {
 		t.Fatalf("expected pull-by-id ids in output, got: %q", out)
+	}
+	// v1.3.10 soak RCA: the result must NOT carry an echo-prone imperative preamble.
+	// A weak model parroted "Answer directly from the values below; ..." verbatim as its
+	// user-facing answer (continuity_after_blocked_execution). The how-to-use guidance
+	// lives in the tool description now, not in the result content.
+	for _, echoVector := range []string{"Answer directly from the values below", "only if you need more detail"} {
+		if strings.Contains(out, echoVector) {
+			t.Fatalf("recall result must not embed an echo-prone imperative %q, got: %q", echoVector, out)
+		}
+	}
+}
+
+func TestRenderMemoryResults_LIKEFallbackPreviewIsValidUTF8(t *testing.T) {
+	// LIKE-fallback tiers (relationship/procedural/knowledge_facts) are NOT pre-truncated
+	// like the FTS path, so renderMemoryResults must cut the preview rune-safely — a raw
+	// byte slice would split a multi-byte rune into invalid UTF-8 in model-facing output.
+	content := "x" + strings.Repeat("世", 200) // 1 + 200*3 = 601 bytes; a 3-byte rune straddles byte 300
+	// Precondition: the cap must land mid-rune, else the test proves nothing about the split.
+	if utf8.RuneStart(content[memoryPreviewCap]) {
+		t.Fatalf("test precondition: memoryPreviewCap=%d must land mid-rune to exercise the split; adjust the fixture", memoryPreviewCap)
+	}
+	out := renderMemoryResults("q", []memResult{
+		{SourceTable: "relationship_memory", SourceID: "r1", Content: content},
+	})
+	if !utf8.ValidString(out) {
+		t.Fatalf("rendered output is not valid UTF-8 (rune split at the preview cut)")
 	}
 }
 
@@ -144,8 +171,8 @@ func TestRecallMemory_TopicNoResults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("execute: %v", err)
 	}
-	if !strings.Contains(result.Output, "No stored memories matched") {
-		t.Errorf("should indicate no results, got: %s", result.Output)
+	if !strings.Contains(result.Output, emptyRecallSignal) {
+		t.Errorf("empty recall should return the neutral %q signal, got: %s", emptyRecallSignal, result.Output)
 	}
 }
 

@@ -216,16 +216,27 @@ func discoveredSkillRow(skill *skills.Skill) db.DiscoveredSkillRow {
 		}
 	}
 	toolChainJSON, _ := json.Marshal(toolNames)
+	// Mirror the skillstate discovery path: persist the scoped-CLI allowlist so a
+	// skill discovered at daemon boot actually grants its declared CLI binaries to
+	// scoped_cli (without this, EnabledCLIAllowlist would be empty and the runner
+	// would refuse everything for daemon-discovered skills).
+	var cliAllowlistJSON string
+	if len(skill.Manifest.CLIAllowlist) > 0 {
+		if b, err := json.Marshal(skill.Manifest.CLIAllowlist); err == nil {
+			cliAllowlistJSON = string(b)
+		}
+	}
 	return db.DiscoveredSkillRow{
-		Name:           skill.Name(),
-		Kind:           kind,
-		Description:    skill.Manifest.Description,
-		SourcePath:     skill.SourcePath,
-		ContentHash:    skill.Hash,
-		TriggersJSON:   string(triggersJSON),
-		ToolChainJSON:  string(toolChainJSON),
-		Version:        skill.Manifest.Version,
-		Author:         skill.Manifest.Author,
-		RegistrySource: "local",
+		Name:             skill.Name(),
+		Kind:             kind,
+		Description:      skill.Manifest.Description,
+		SourcePath:       skill.SourcePath,
+		ContentHash:      skill.Hash,
+		TriggersJSON:     string(triggersJSON),
+		ToolChainJSON:    string(toolChainJSON),
+		Version:          skill.Manifest.Version,
+		Author:           skill.Manifest.Author,
+		RegistrySource:   "local",
+		CLIAllowlistJSON: cliAllowlistJSON,
 	}
 }

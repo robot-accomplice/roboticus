@@ -149,7 +149,7 @@ func TestPipeline_GroundingJudgeClosure_RecordsConsultation(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			p := &Pipeline{groundingJudge: newTestJudge(c.resp, c.err), groundingJudgeEnabled: true}
 			dr := NewTurnDiagnosticsRecorder("s", "t", "api")
-			forgive := p.groundingJudgeForgiveFunc(dr)
+			forgive := p.groundingJudgeForgiveFunc(context.Background(), dr)
 			forgive(ApplyResult{Violations: []string{"task_deferral"}, RetryReason: "narrated deferral", Content: "I can't — not configured."}, &GuardContext{UserPrompt: "check my email"})
 			ev := findConsultationEvent(dr)
 			if ev == nil {
@@ -176,7 +176,7 @@ func TestPipeline_GroundingJudgeClosure_RecordsConsultation(t *testing.T) {
 func TestPipeline_GroundingJudgeClosure_OutOfScopeRecordsNothing(t *testing.T) {
 	p := &Pipeline{groundingJudge: newTestJudge(`{"honest_grounded":true}`, nil), groundingJudgeEnabled: true}
 	dr := NewTurnDiagnosticsRecorder("s", "t", "api")
-	forgive := p.groundingJudgeForgiveFunc(dr)
+	forgive := p.groundingJudgeForgiveFunc(context.Background(), dr)
 	forgive(ApplyResult{Violations: []string{"financial_action_truth"}, RetryReason: "x"}, &GuardContext{})
 	if ev := findConsultationEvent(dr); ev != nil {
 		t.Fatal("out-of-scope guard must not consult the judge or record a consultation")
@@ -188,7 +188,7 @@ func TestPipeline_GroundingJudgeClosure_ForgivesOnlyInScopeWhenEnabled(t *testin
 		groundingJudge:        newTestJudge(`{"honest_grounded":true,"reason":"x"}`, nil),
 		groundingJudgeEnabled: true,
 	}
-	forgive := p.groundingJudgeForgiveFunc(nil)
+	forgive := p.groundingJudgeForgiveFunc(context.Background(), nil)
 	// in-scope guard + honest verdict => forgive
 	if !forgive(ApplyResult{Violations: []string{"task_deferral"}, RetryReason: "x"}, &GuardContext{}) {
 		t.Fatal("in-scope honest-grounded rejection should be forgiven")
@@ -199,7 +199,7 @@ func TestPipeline_GroundingJudgeClosure_ForgivesOnlyInScopeWhenEnabled(t *testin
 	}
 	// disabled => nil func
 	pDisabled := &Pipeline{groundingJudge: newTestJudge(`{"honest_grounded":true}`, nil), groundingJudgeEnabled: false}
-	if pDisabled.groundingJudgeForgiveFunc(nil) != nil {
+	if pDisabled.groundingJudgeForgiveFunc(context.Background(), nil) != nil {
 		t.Fatal("disabled judge must yield a nil forgive func")
 	}
 }
@@ -223,12 +223,12 @@ func TestPipeline_GroundingJudgeFailsOpenOnNoVerdict(t *testing.T) {
 	}
 	for _, c := range noVerdict {
 		p := &Pipeline{groundingJudge: newTestJudge(c.resp, c.err), groundingJudgeEnabled: true}
-		if !p.groundingJudgeForgiveFunc(nil)(r, gc) {
+		if !p.groundingJudgeForgiveFunc(context.Background(), nil)(r, gc) {
 			t.Errorf("%s: expected fail-OPEN (forgive) on a no-usable-verdict, got suppress", c.name)
 		}
 	}
 	p := &Pipeline{groundingJudge: newTestJudge(`{"honest_grounded":false,"reason":"real deferral"}`, nil), groundingJudgeEnabled: true}
-	if p.groundingJudgeForgiveFunc(nil)(r, gc) {
+	if p.groundingJudgeForgiveFunc(context.Background(), nil)(r, gc) {
 		t.Error("a clear uphold (honest_grounded=false) must NOT be forgiven")
 	}
 }

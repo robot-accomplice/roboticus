@@ -196,9 +196,16 @@ func handleConfigPatchControl(ctx context.Context, deps WSHandlerDeps, cmd Contr
 func handleConfigRawUpdateControl(deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
 	requestID, _ := cmd.Patch["request_id"].(string)
 	raw, _ := cmd.Patch["raw"].(string)
-	path, err := core.WriteConfigRawToPathWithOptions(effectiveWSConfigPath(deps), []byte(raw), core.ConfigPatchOptions{
-		ConfirmUnsafe:          cmd.ConfirmUnsafe,
-		AllowAuthorityMutation: false,
+	// Serialize the raw overwrite against every other config writer (config_writer.go)
+	// so it never interleaves with a concurrent OAuth persist / set_config write.
+	var path string
+	err := core.RunSerializedConfigWrite(context.Background(), func() error {
+		p, e := core.WriteConfigRawToPathWithOptions(effectiveWSConfigPath(deps), []byte(raw), core.ConfigPatchOptions{
+			ConfirmUnsafe:          cmd.ConfirmUnsafe,
+			AllowAuthorityMutation: false,
+		})
+		path = p
+		return e
 	})
 	if err != nil {
 		if unsafeErr, ok := core.IsUnsafeConfigChangeError(err); ok {

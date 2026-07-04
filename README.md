@@ -21,12 +21,12 @@
 [![Tests](https://img.shields.io/badge/tests-287_files-brightgreen)](.)
 [![Fuzz](https://img.shields.io/badge/fuzz-12_targets-blue)](.)
 [![Channels](https://img.shields.io/badge/channels-8-purple)](.)
-[![Providers](https://img.shields.io/badge/providers-10-orange)](.)
-[![Guards](https://img.shields.io/badge/guards-25-red)](.)
+[![Providers](https://img.shields.io/badge/providers-20-orange)](.)
+[![Guards](https://img.shields.io/badge/guards-15-red)](.)
 
 Roboticus is an autonomous agent runtime that ships as a single Go binary backed by a single SQLite database. It manages its own personality, memory, tools, scheduling, financial operations, and multi-channel communication. It runs local-first out of the box — a bundled llama.cpp chat sidecar and nomic embedder sidecar mean no external dependencies and no Ollama; cloud providers are optional, added by API key.
 
-**Multi-model routing** | **5-tier memory** | **8 channels** | **25-guard output pipeline** | **On-chain wallet** | **Full dashboard SPA**
+**Multi-model routing** | **5-tier memory** | **8 channels** | **15-guard output pipeline** | **On-chain wallet** | **Full dashboard SPA**
 
 ### Universal product rule
 
@@ -50,7 +50,7 @@ Most agent frameworks are libraries you call. Roboticus is a **runtime you deplo
 - **Personality system** with OS/Firmware/Operator/Directives layers (TOML-based, hot-reloadable)
 - **Claim-based security** with `min(max(grants), min(ceilings))` authority composition
 - **Metascore routing** across 6 dimensions (efficacy, cost, availability, locality, confidence, speed)
-- **25 output guards** protecting against fabrication, repetition, identity confusion, protocol leaks, and more
+- **15 output guards** protecting against fabrication, repetition, identity confusion, protocol leaks, and more
 - **Durable scheduling** with lease-based distributed locking
 - **On-chain wallet** with EIP-3009 payment signing and yield optimization
 
@@ -66,7 +66,7 @@ Most agent frameworks are libraries you call. Roboticus is a **runtime you deplo
 │                    Connector-Factory Pipeline                      │
 │  Validate → Injection Defense → Session → Decomposition →          │
 │  Skill Match → Shortcut → Authority → Delegation →                 │
-│  ReAct Loop → Guard Chain (25 guards) → Memory Ingest              │
+│  ReAct Loop → Guard Chain (15 guards) → Memory Ingest              │
 ├────────────────────────────────────────────────────────────────────┤
 │  Agent Loop         │  Memory (5-tier)     │  Tools (20+)          │
 │  ┌───────────────┐  │  Working             │  bash, read_file      │
@@ -85,7 +85,7 @@ Most agent frameworks are libraries you call. Roboticus is a **runtime you deplo
 │  Voice (STT/TTS)    │  Dedup + Compression  │                      │
 │  Email (IMAP/SMTP)  │  Tiered Inference     │  Wallet              │
 │  Matrix (E2E)       │  ML Router (logistic) │  secp256k1 ECDSA     │
-│  A2A (X25519+AES)   │  10 Bundled Providers │  x402 EIP-3009       │
+│  A2A (X25519+AES)   │  20 Bundled Providers │  x402 EIP-3009       │
 ├────────────────────────────────────────────────────────────────────┤
 │  Personality Layer       │  Security                               │
 │  OS.toml (identity)      │  Claim-based RBAC                       │
@@ -94,7 +94,7 @@ Most agent frameworks are libraries you call. Roboticus is a **runtime you deplo
 │  DIRECTIVES.toml (goals) │  Prompt HMAC-SHA256 trust boundaries    │
 ├────────────────────────────────────────────────────────────────────┤
 │                    SQLite + FTS5 + WAL Mode                        │
-│              30 migrations │ 25+ tables │ Pool(8)                  │
+│              65 migrations │ 38+ tables │ Pool(1w/4r)              │
 └────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -167,11 +167,11 @@ The **metascore** is a weighted combination of all 6 axes, with weights configur
 ### Baseline & Exercise
 
 ```bash
-roboticus models baseline -n 3   # Flush scores, exercise all models 3x with 20-prompt matrix
-roboticus models exercise gemma4  # Exercise single model across 4 intent classes
+roboticus models exercise -n 3    # Exercise all configured models 3x across the prompt matrix
+roboticus models exercise gemma4  # Exercise single model across 7 intent classes
 ```
 
-The exercise matrix tests 20 prompts across 4 intent classes (Execution, Delegation, Introspection, Conversation) and 5 complexity levels, with per-intent latency scorecards (Avg/P50/P95).
+The exercise matrix tests 35 prompts across 7 intent classes (Execution, Delegation, Introspection, Conversation, Memory Recall, Tool Use, Coding) and complexity levels, with per-intent latency scorecards (Avg/P50/P95).
 
 ---
 
@@ -209,23 +209,22 @@ conversations are not competing with memory lifecycle changes.
 
 ## Guard Chain
 
-25 output guards organized in dependency order, with 3 chain variants:
+15 output guards organized in dependency order, with two chain presets (the reactive
+style/voice/jargon guards of earlier versions were deliberately culled — see
+`internal/pipeline/guard_registry.go`):
 
 | Chain | Guards | When |
 | ------- | -------- | ------ |
-| **Full** | 25 | Standard inference |
-| **Cached** | 21 | Cache hits (excludes Perspective, DeclaredAction, UserEcho, ActionVerification) |
-| **Streaming** | 6 | SSE (SubagentClaim, CurrentEventsTruth, PersonalityIntegrity, InternalJargon, NonRepetition, InternalProtocol) |
+| **Full** | 15 | Standard inference |
+| **Streaming** | 3 | SSE (`subagent_claim`, `current_events_truth`, `output_contract`) |
 
-### Guard Categories
+### Guards
 
-**Truthfulness**: ExecutionTruth (intent-gated, 11 intents), ModelIdentityTruth (length-based rewrite vs redact), CurrentEventsTruth (12 stale-knowledge markers), LiteraryQuoteRetry (refusal detection), ActionVerification (financial claim vs tool execution), FinancialActionTruth
+**Truthfulness**: `execution_truth` (intent-gated), `action_verification` (claimed action vs tool execution), `financial_action_truth`, `current_events_truth` (stale-knowledge markers), `model_identity_truth`
 
-**Behavioral**: SubagentClaim (15 markers + short-turn exemption), TaskDeferral (8 introspection tools), InternalJargon (line stripping + infrastructure markers), DeclaredAction (20 action verbs, 20 resolution indicators), Perspective (first-person narration), InternalProtocol (JSON + delegation + orchestration + XML markers)
+**Behavioral / quality**: `subagent_claim`, `task_deferral`, `empty_response` (retry, not rewrite), `output_contract` (exact bullet count), `code_audit_evidence_order`, `weak_model_floor` (a tool-required, no-tool turn becomes an honest blocker)
 
-**Quality**: EmptyResponse (retry, not rewrite), NonRepetition (cross-turn echo + fresh-delta detection), LowValueParroting (triple threshold: overlap 0.88, prefix 0.55, length 1.35), OutputContract (exact bullet count), UserEcho (8-word contiguous match)
-
-**Safety**: SystemPromptLeak, ConfigProtection, FilesystemDenial, ExecutionBlock, DelegationMetadata, ContentClassification, PersonalityIntegrity (13 foreign identity markers)
+**Safety**: `system_prompt_leak`, `config_protection`, `filesystem_denial`, `execution_block`
 
 Each guard can **Pass**, **Rewrite** (deterministic fix), or **RetryRequested** (re-run inference with guard-specific directives and token budgets).
 
@@ -311,7 +310,7 @@ Positive grants OR across authentication layers (any layer can grant). Negative 
 
 Embedded SPA served from the binary via `go:embed`. No build step, no npm, no CDN.
 
-- **12 pages** — Overview, Sessions, Context, Memory, Skills, Agents, Scheduler, Metrics, Efficiency, Wallet, Workspace, Settings
+- **12 pages** — Overview, Sessions, Memory, Skills, Agents, Scheduler, Metrics, Models, Integrations, Tasks, Wallet, Settings
 - **4 themes** — AI Purple (default), CRT Orange, CRT Green, Psychedelic
 - **Real-time** — WebSocket event streaming with ticket-based auth (32-byte entropy, 30s TTL)
 - **Security** — CSP nonce injection, X-Frame-Options, HSTS, RFC 6585 rate limit headers
@@ -350,7 +349,7 @@ Open `http://localhost:18789` for the dashboard.
 ./roboticus models scan
 
 # Baseline all models
-./roboticus models baseline -n 2
+./roboticus models exercise -n 2
 
 # Check status
 ./roboticus status
@@ -440,7 +439,7 @@ Pre-configured and available without TOML entries:
 | Anthropic | `api.anthropic.com` | T3 (cloud) | Anthropic |
 | Google | `generativelanguage.googleapis.com` | T3 (cloud) | Google |
 | OpenRouter | `openrouter.ai/api` | T2 (proxy) | OpenAI |
-| Moonshot | `api.moonshot.cn` | T2 (proxy) | OpenAI |
+| Moonshot | `api.moonshot.ai` | T2 (proxy) | OpenAI |
 | DeepSeek | `api.deepseek.com` | T3 (cloud) | OpenAI |
 | Venice | `api.venice.ai/api/v1` | T3 (cloud) | OpenAI |
 
@@ -507,10 +506,10 @@ roboticus/
 │   ├── channel/            # 8 channel adapters + delivery queue + formatters
 │   ├── core/               # Config, types, security claims, keystore, personality
 │   ├── daemon/             # Daemon lifecycle, channel wiring, heartbeat
-│   ├── db/                 # SQLite store, 25+ tables, 30 migrations
+│   ├── db/                 # SQLite store, 38+ tables, 65 migrations
 │   ├── llm/                # LLM client (5 formats), router, cache, embedding
 │   ├── mcp/                # Model Context Protocol client
-│   ├── pipeline/           # 12-stage pipeline, 25 guards, intent registry
+│   ├── pipeline/           # 12-stage pipeline, 15 guards, intent registry
 │   ├── plugin/             # Plugin registry, script execution, catalog
 │   ├── schedule/           # Durable scheduler, heartbeat, domain loops
 │   ├── security/           # OS-level sandboxing
@@ -530,7 +529,7 @@ roboticus/
 ```bash
 go test ./...                            # Full suite (287 test files, 23 packages)
 go test -race ./...                      # With race detector
-go test -v -run TestLiveSmokeTest .      # Smoke test (boots server, hits 60+ endpoints)
+go test -v -run '^TestSmoke_' .      # Smoke test (boots server, hits 60+ endpoints)
 SOAK_ROUNDS=10 ./scripts/run-soak-fuzz.sh  # Soak + fuzz battery
 ```
 

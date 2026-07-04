@@ -3,6 +3,7 @@ package models
 // Code organization: test file split by responsibility (~500-line cap).
 
 import (
+	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
 	"strings"
@@ -10,6 +11,84 @@ import (
 
 	"github.com/spf13/viper"
 )
+
+func TestFilterActiveComparisonRows_KeepsOnlyRoutedEnabledProviders(t *testing.T) {
+	cfg := core.DefaultConfig()
+	cfg.Models.Primary = "openrouter/openai/gpt-4o-mini"
+	cfg.Models.Fallback = []string{"ollama/gemma4"}
+	cfg.Providers = map[string]core.ProviderConfig{
+		"openrouter": {URL: "https://openrouter.example"},
+	}
+
+	rows := []comparisonRow{
+		{Model: "openrouter/openai/gpt-4o-mini"},
+		{Model: "ollama/gemma4"},
+		{Model: "anthropic/claude-opus-4.1"},
+	}
+	filtered := filterActiveComparisonRows(rows, cfg)
+	if len(filtered) != 1 {
+		t.Fatalf("filtered rows = %d, want 1", len(filtered))
+	}
+	if filtered[0].Model != "openrouter/openai/gpt-4o-mini" {
+		t.Fatalf("filtered model = %q, want openrouter primary", filtered[0].Model)
+	}
+}
+
+func TestComparisonRowActive_MatchesRoutingAliasesAndProviderPresence(t *testing.T) {
+	cfg := core.DefaultConfig()
+	cfg.Models.Primary = "openrouter/openai/gpt-4o-mini"
+	cfg.Models.Fallback = []string{"ollama/gemma4"}
+	cfg.Providers = map[string]core.ProviderConfig{
+		"openrouter": {URL: "https://openrouter.example"},
+		"ollama":     {URL: "http://127.0.0.1:11434"},
+	}
+
+	if !comparisonRowActive(cfg, "ollama/gemma4:latest") {
+		t.Fatal("expected :latest alias to match configured fallback with enabled provider")
+	}
+	if comparisonRowActive(cfg, "anthropic/claude-opus-4.1") {
+		t.Fatal("model not in routing should be inactive")
+	}
+	if comparisonRowActive(cfg, "ollama/retired-model") {
+		t.Fatal("model in routing chain name only should not match unrelated ollama model")
+	}
+}
+
+func TestBuildComparisonRows_MergesAliasModelNames(t *testing.T) {
+	rows := buildComparisonRows(llm.ExerciseReport{}, []db.ExerciseScorecardEntry{
+		{Model: "ollama/phi4-mini:latest", IntentClass: "TOOL_USE", AvgQuality: 0.83, AvgLatencyMs: 1200, Count: 5},
+		{Model: "ollama/phi4-mini", IntentClass: "CODING", AvgQuality: 0.70, AvgLatencyMs: 900, Count: 3},
+	})
+	if len(rows) != 1 {
+		t.Fatalf("comparison rows = %d, want 1 merged alias row", len(rows))
+	}
+	if rows[0].Intent["TOOL_USE"] != 0.83 || rows[0].Intent["CODING"] != 0.70 {
+		t.Fatalf("merged intent evidence = %#v", rows[0].Intent)
+	}
+}
+
+func TestMarkRoutingModels_FlagsConfiguredAliases(t *testing.T) {
+	cfg := testModelsConfig("openrouter/openai/gpt-4o-mini", []string{"ollama/phi4-mini"})
+	rows := markRoutingModels([]comparisonRow{{Model: "ollama/phi4-mini:latest"}}, cfg)
+	if len(rows) != 1 || !rows[0].InRouting {
+		t.Fatalf("routing flag = %#v, want InRouting true for alias", rows)
+	}
+}
+
+func TestFilterActiveComparisonRows_DropsScorecardOnlyModels(t *testing.T) {
+	cfg := testModelsConfig("openrouter/openai/gpt-4o-mini", []string{"ollama/gemma4"})
+	cfg.Providers = map[string]core.ProviderConfig{
+		"openrouter": {URL: "https://openrouter.example"},
+		"ollama":     {URL: "http://127.0.0.1:11434"},
+	}
+	rows := filterActiveComparisonRows([]comparisonRow{
+		{Model: "ollama/phi4-mini:latest"},
+		{Model: "ollama/gemma4"},
+	}, cfg)
+	if len(rows) != 1 || rows[0].Model != "ollama/gemma4" {
+		t.Fatalf("active rows = %#v, want only configured routing model", rows)
+	}
+}
 
 func TestPrintModelComparisonRowsRendersQualitativeGrades(t *testing.T) {
 	rows := []comparisonRow{{
@@ -20,7 +99,7 @@ func TestPrintModelComparisonRowsRendersQualitativeGrades(t *testing.T) {
 		AvgLatencyMs:    1200,
 	}}
 	out := captureStdout(t, func() {
-		printModelComparisonRows("Model Comparison", rows, false)
+		printModelComparisonRows("Model Comparison", rows, false, false)
 	})
 	for _, want := range []string{"GRADE", "B-", "1/7", "1.200s", "MODEL AVG TIME"} {
 		if !strings.Contains(out, want) {

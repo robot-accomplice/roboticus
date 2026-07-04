@@ -172,7 +172,8 @@ func exerciseOutcomeCountsAsEfficacyEvidence(class ExerciseOutcomeClass) bool {
 		ExerciseOutcomeProviderServerError,
 		ExerciseOutcomeProviderSelection,
 		ExerciseOutcomeRunnerFailure,
-		ExerciseOutcomeValidityAmbiguous:
+		ExerciseOutcomeValidityAmbiguous,
+		ExerciseOutcomeResponseRejected:
 		return false
 	default:
 		return true
@@ -208,6 +209,17 @@ func runnerFailure(snapshot *modelstate.Snapshot) bool {
 	}
 	return strings.EqualFold(snapshot.StateClass, "runner_failure") ||
 		strings.EqualFold(snapshot.StateClass, "runner_failed")
+}
+
+// ExerciseContentIsFrameworkWithheld reports persisted exercise content that is
+// a known framework-authored withheld-response template rather than model output.
+func ExerciseContentIsFrameworkWithheld(content string) bool {
+	lower := strings.ToLower(strings.TrimSpace(content))
+	if lower == "" {
+		return false
+	}
+	return strings.Contains(lower, "held this back rather than send it") ||
+		strings.Contains(lower, "repeatedly failed a required accuracy or safety check")
 }
 
 func filterExerciseMatrix(intent IntentClass) []ExercisePrompt {

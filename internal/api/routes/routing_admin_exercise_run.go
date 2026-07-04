@@ -124,13 +124,19 @@ type promptResult struct {
 // under the run. It mirrors the prior inline onPrompt closure: persistence stops
 // after the first error, recorded in Err.
 type exerciseResultCollector struct {
-	store    *db.Store
-	runID    string
-	model    string
-	notifier topicNotifier
-	Results  []promptResult
-	Err      error
+	store     *db.Store
+	runID     string
+	model     string
+	notifier  topicNotifier
+	Results   []promptResult
+	resultBuf []db.ExerciseResultRow // scored rows buffered for batched persistence (one collector = one model = serial onPrompt, so no mutex)
+	Err       error
 }
+
+// apiExerciseResultBatchSize is how many scored rows the dashboard exercise route buffers
+// before one write transaction -- keeps the SQLite writer lock held briefly + infrequently
+// (the writer-lock-contention discipline), matching the CLI exercise path.
+const apiExerciseResultBatchSize = 16
 
 // newExerciseResultCollector sizes the result buffer from the active filters.
 func newExerciseResultCollector(store *db.Store, p exerciseModelParams, notifier topicNotifier) *exerciseResultCollector {
@@ -183,7 +189,7 @@ func (c *exerciseResultCollector) onPrompt(o llm.PromptOutcome) {
 	if o.Err != nil {
 		errMsg = o.Err.Error()
 	}
-	if err := db.InsertExerciseResult(context.Background(), c.store, db.ExerciseResultRow{
+	c.resultBuf = append(c.resultBuf, db.ExerciseResultRow{
 		ID:              db.NewID(),
 		RunID:           c.runID,
 		TurnID:          o.TurnID,
@@ -202,9 +208,25 @@ func (c *exerciseResultCollector) onPrompt(o llm.PromptOutcome) {
 		ResourceEnd:     o.ResourceEnd,
 		ModelStateStart: o.ModelStateStart,
 		ModelStateEnd:   o.ModelStateEnd,
-	}); err != nil {
+	})
+	if len(c.resultBuf) >= apiExerciseResultBatchSize {
+		c.Flush()
+	}
+}
+
+// Flush persists the buffered exercise rows in ONE transaction (batched to keep the SQLite
+// writer lock held briefly and INFREQUENTLY -- the writer-lock-contention discipline). Sets
+// Err on failure; a no-op on an empty buffer. Called per chunk during the run (from
+// onPrompt) and once at completion for the tail; notifies stats-changed only when rows
+// actually persist.
+func (c *exerciseResultCollector) Flush() {
+	if c.store == nil || c.Err != nil || len(c.resultBuf) == 0 {
+		return
+	}
+	if err := db.InsertExerciseResults(context.Background(), c.store, c.resultBuf); err != nil {
 		c.Err = err
 		return
 	}
+	c.resultBuf = c.resultBuf[:0]
 	notifyStatsChanged(c.notifier)
 }

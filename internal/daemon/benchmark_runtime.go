@@ -48,7 +48,9 @@ func NewBenchmarkRuntime(ctx context.Context, cfg *core.Config, store *db.Store)
 		return nil, fmt.Errorf("benchmark runtime: store is required")
 	}
 
-	providers := benchmarkProviders(cfg)
+	providers := pruneUnreachableBundledChat(benchmarkProviders(cfg), func() bool {
+		return bundledChatSidecarReachable(ctx)
+	})
 
 	ks, ksErr := core.OpenKeystoreMachineForConfig(cfg)
 	if ksErr != nil {
@@ -199,37 +201,6 @@ func newBenchmarkLLMService(ctx context.Context, cfg *core.Config, store *db.Sto
 	return llmSvc, nil
 }
 
-// benchmarkProviders translates the operator config provider map into the
-// llm.Provider slice the LLM service expects.
-func benchmarkProviders(cfg *core.Config) []llm.Provider {
-	providers := make([]llm.Provider, 0, len(cfg.Providers))
-	for name, pc := range cfg.Providers {
-		providers = append(providers, llm.Provider{
-			Name:             name,
-			URL:              pc.URL,
-			Format:           llm.APIFormat(pc.Format),
-			APIKeyRef:        pc.APIKeyRef,
-			ChatPath:         pc.ChatPath,
-			EmbeddingPath:    pc.EmbeddingPath,
-			EmbeddingModel:   pc.EmbeddingModel,
-			IsLocal:          pc.IsLocal,
-			CostPerInputTok:  pc.CostPerInputToken,
-			CostPerOutputTok: pc.CostPerOutputToken,
-			AuthHeader:       pc.AuthHeader,
-			ExtraHeaders:     pc.ExtraHeaders,
-			TPMLimit:         pc.TPMLimit,
-			RPMLimit:         pc.RPMLimit,
-			TimeoutSecs:      pc.TimeoutSecs,
-			Behavior: llm.ProviderBehavior{
-				RequireReasoningContentForToolCalls: pc.Behavior.RequiresReasoningContentForToolCalls(),
-				RejectImageContent:                  pc.Behavior.RejectsImageContent(),
-				RejectRequiredToolChoice:            pc.Behavior.RejectsRequiredToolChoice(),
-			},
-		})
-	}
-	return providers
-}
-
 // benchmarkPipelineParams carries the constructed runtime dependencies into
 // newBenchmarkPipeline so the pipeline wiring lives apart from NewBenchmarkRuntime.
 type benchmarkPipelineParams struct {
@@ -262,36 +233,38 @@ func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 		Retriever: &retrieverAdapter{r: p.retriever},
 		Skills:    &skillAdapter{matcher: p.skillMatcher, tools: p.tools, store: p.store},
 		Executor: &executorAdapter{
-			llmSvc:          p.llmSvc,
-			store:           p.store,
-			tools:           p.tools,
-			policy:          p.policyEngine,
-			approvals:       p.approvalMgr,
-			injection:       p.injection,
-			memMgr:          p.memMgr,
-			embedClient:     p.embedClient,
-			toolSearchCfg:   toolSearchCfg,
-			promptConfig:    p.basePromptCfg,
-			budgetCfg:       &cfg.ContextBudget,
-			cacheCfg:        &cfg.Cache,
-			useDigest:       false,
-			maxTurnDuration: time.Duration(cfg.Agent.AutonomyMaxTurnDurationSecs) * time.Second,
-			toolRecorder:    &toolCallRecorderAdapter{store: p.store},
-			skillNames:      p.skillInv.Names,
+			llmSvc:             p.llmSvc,
+			store:              p.store,
+			tools:              p.tools,
+			policy:             p.policyEngine,
+			approvals:          p.approvalMgr,
+			injection:          p.injection,
+			memMgr:             p.memMgr,
+			embedClient:        p.embedClient,
+			toolSearchCfg:      toolSearchCfg,
+			promptConfig:       p.basePromptCfg,
+			budgetCfg:          &cfg.ContextBudget,
+			bundledChatCtxSize: resolveChatTuning(cfg).CtxSize,
+			cacheCfg:           &cfg.Cache,
+			useDigest:          false,
+			maxTurnDuration:    time.Duration(cfg.Agent.AutonomyMaxTurnDurationSecs) * time.Second,
+			toolRecorder:       &toolCallRecorderAdapter{store: p.store},
+			skillNames:         p.skillInv.Names,
 		},
 		Ingestor: &ingestorAdapter{m: p.memMgr},
 		Refiner:  &nicknameAdapter{llm: p.llmSvc, store: p.store},
 		Streamer: &streamAdapter{
-			llmSvc:        p.llmSvc,
-			store:         p.store,
-			tools:         p.tools,
-			embedClient:   p.embedClient,
-			toolSearchCfg: toolSearchCfg,
-			promptConfig:  p.basePromptCfg,
-			budgetCfg:     &cfg.ContextBudget,
-			cacheCfg:      &cfg.Cache,
-			useDigest:     false,
-			skillNames:    p.skillInv.Names,
+			bundledChatCtxSize: resolveChatTuning(cfg).CtxSize,
+			llmSvc:             p.llmSvc,
+			store:              p.store,
+			tools:              p.tools,
+			embedClient:        p.embedClient,
+			toolSearchCfg:      toolSearchCfg,
+			promptConfig:       p.basePromptCfg,
+			budgetCfg:          &cfg.ContextBudget,
+			cacheCfg:           &cfg.Cache,
+			useDigest:          false,
+			skillNames:         p.skillInv.Names,
 		},
 		Pruner: &prunerAdapter{
 			tools:         p.tools,
@@ -342,6 +315,8 @@ func benchmarkToolRegistry(cfg *core.Config, store *db.Store) *agent.ToolRegistr
 	tools.Register(introspection)
 	tools.Register(agenttools.NewIntrospectionAliasTool("introspection", introspection))
 	tools.Register(&agenttools.RequestToolsTool{})
+	tools.Register(&agenttools.GetToolListTool{})
+	tools.Register(&agenttools.FetchAssetTool{})
 	tools.Register(agenttools.NewMechanicRepairTool(store, cfg.Mechanic.QuarantineRetentionDays))
 	tools.Register(agenttools.NewMemoryRecallTool(store))
 	tools.Register(agenttools.NewGraphQueryTool(store))

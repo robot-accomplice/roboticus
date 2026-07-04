@@ -190,7 +190,9 @@ func SignalProcess(pid int, sig syscall.Signal) error {
 	if err != nil {
 		return fmt.Errorf("find process %d: %w", pid, err)
 	}
-	return proc.Signal(sig)
+	// deliverSignal is platform-tagged: POSIX Signal on Unix, TerminateProcess on
+	// Windows (whose os.Process.Signal supports neither SIGTERM nor SIGKILL).
+	return deliverSignal(proc, sig)
 }
 
 // WaitForExit polls every pollInterval until the process is no
@@ -235,27 +237,7 @@ func readPIDFromFile(path string) (int, error) {
 	return pid, nil
 }
 
-func processIsAlive(pid int) bool {
-	if pid <= 0 {
-		return false
-	}
-	// Unix: kill(pid, 0) is the standard liveness check. Returns nil
-	// when the process exists and we can signal it; ESRCH when the
-	// PID isn't taken; EPERM when the PID is alive but we lack
-	// signaling permission (which still means the process is running,
-	// so we report alive=true). os.FindProcess on Unix never returns
-	// an error — only the Signal call does.
-	proc, err := os.FindProcess(pid)
-	if err != nil {
-		return false
-	}
-	err = proc.Signal(syscall.Signal(0))
-	if err == nil {
-		return true
-	}
-	// EPERM means the PID is alive but in another security context.
-	if errors.Is(err, syscall.EPERM) {
-		return true
-	}
-	return false
-}
+// processIsAlive reports whether a process with the given PID is currently
+// running. Its implementation is platform-specific (kill(pid, 0) on Unix, an
+// OpenProcess exit-code probe on Windows) and lives in pidfile_liveness_unix.go
+// and pidfile_liveness_windows.go.

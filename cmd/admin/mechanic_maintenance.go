@@ -120,11 +120,30 @@ func runConsolidatedMaintenance(ctx context.Context, store *db.Store, cfg core.C
 // renderDeadLetterStatus projects the dead-letter queue summary into the
 // mechanic --repair report map and console output, preserving the original
 // three-way status (failed/needs_manual_action/healthy).
-func renderDeadLetterStatus(report map[string]any, status mechanic.DeadLetterStatus, jsonOut bool) {
+func renderDeadLetterStatus(ctx context.Context, store *db.Store, report map[string]any, status mechanic.DeadLetterStatus, jsonOut bool) {
 	if status.Count > 0 {
 		detail := fmt.Sprintf("%d dead-letter item(s)", status.Count)
 		if status.OldestCreatedAt != "" {
 			detail += "; oldest " + status.OldestCreatedAt
+		}
+		// Prompt-first self-complete (converts the former hard needs_manual_action punt): in
+		// an interactive repair, offer to replay the failed deliveries — reset them to pending
+		// so the delivery worker retries. Re-arming is reversible and loses no record: a
+		// delivery that keeps failing simply dead-letters again after its attempts. Under
+		// --json there is no operator to confirm, so it stays a surfaced needs_manual_action.
+		if !jsonOut && store != nil && confirmMechanicAction(
+			fmt.Sprintf("Replay %d dead-lettered delivery(ies) (reset to pending for retry)?", status.Count),
+			"reset status='dead_letter' rows to 'pending' in delivery_queue",
+		) {
+			replayed, err := db.NewDeliveryRepository(store).ReplayAllDeadLetters(ctx)
+			if err != nil {
+				report["dead_letters"] = map[string]any{"status": "failed", "count": status.Count, "detail": err.Error()}
+				printMechanicAction(mechanicRepairAction{Name: "dead_letters", Status: "failed", Detail: "replay failed: " + err.Error()})
+				return
+			}
+			report["dead_letters"] = map[string]any{"status": "repaired", "replayed": replayed}
+			printMechanicAction(mechanicRepairAction{Name: "dead_letters", Status: "repaired", Detail: fmt.Sprintf("replayed %d delivery(ies) to pending for retry", replayed)})
+			return
 		}
 		report["dead_letters"] = map[string]any{"status": "needs_manual_action", "count": status.Count, "oldest_created_at": status.OldestCreatedAt}
 		if !jsonOut {

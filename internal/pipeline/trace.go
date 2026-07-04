@@ -91,6 +91,19 @@ func NewTraceRecorder() *TraceRecorder {
 	return &TraceRecorder{start: time.Now()}
 }
 
+// backdateCurrentSpanForTest pushes the in-flight span's start time back by d so
+// CurrentSpan().Duration reports as if the stage had already been running for d.
+// It lets watchdog tests exercise the real threshold-crossing path without
+// waiting out the (production) liveness threshold in wall-clock time. No-op when
+// no span is active.
+func (r *TraceRecorder) backdateCurrentSpanForTest(d time.Duration) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.current != nil {
+		r.current.start = r.current.start.Add(-d)
+	}
+}
+
 // BeginSpan starts a named timing span. Any active span is auto-ended first.
 func (r *TraceRecorder) BeginSpan(name string) {
 	r.mu.Lock()

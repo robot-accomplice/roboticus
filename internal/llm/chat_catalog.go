@@ -80,6 +80,60 @@ var chatModelCatalog = []ChatModel{
 	},
 }
 
+// chatModelEvalCandidates are SHA-pinned models under active comparative evaluation
+// (the model-eval wave), provisionable BY ID via ChatModelByID so the eval can swap the
+// bundled host to each one. They are deliberately NOT in chatModelCatalog (the hardware
+// auto-pick) for two reasons:
+//
+//  1. Invariant: chatModelCatalog is one-model-per-RAM-tier, size-ascending, and
+//     SelectChatModel/SelectChatModelWeighted rely on that ordering. Four ~8-9B models at
+//     the 16GiB tier would break the size-ascending math and silently hijack the
+//     cold-start nudge from the validated qwen2.5-7b.
+//  2. License: chatModelCatalog promises Apache-2.0/MIT (an unrestricted bundled
+//     default). NONE of these clear that bar — Ministral-8B is Mistral Research License
+//     (NON-COMMERCIAL, ineligible as a bundled default), Llama-3.1 is the Llama 3.1
+//     Community License, Gemma-2 is the Gemma Terms of Use (both commercial-OK but
+//     custom-restricted). Promotion of an eval winner into chatModelCatalog therefore
+//     requires an explicit operator license decision, not just a quality verdict.
+var chatModelEvalCandidates = []ChatModel{
+	{
+		ID:          "llama-3.1-8b",
+		Label:       "Llama 3.1 8B Instruct (Llama 3.1 Community License)",
+		MinRAMBytes: 16 * GiB,
+		GGUF: GGUFSpec{
+			Repo:     "bartowski/Meta-Llama-3.1-8B-Instruct-GGUF",
+			Revision: "bf5b95e96dac0462e2a09145ec66cae9a3f12067",
+			File:     "Meta-Llama-3.1-8B-Instruct-Q4_K_M.gguf",
+			SHA256:   "7b064f5842bf9532c91456deda288a1b672397a54fa729aa665952863033557c",
+			Size:     4920739232,
+		},
+	},
+	{
+		ID:          "ministral-8b",
+		Label:       "Ministral 8B Instruct 2410 (Mistral Research License, non-commercial)",
+		MinRAMBytes: 16 * GiB,
+		GGUF: GGUFSpec{
+			Repo:     "bartowski/Ministral-8B-Instruct-2410-GGUF",
+			Revision: "b4e2ea74eb4eecb178aa88d482c3126b34ad0157",
+			File:     "Ministral-8B-Instruct-2410-Q4_K_M.gguf",
+			SHA256:   "bbe8d91c196491b1802b20aba121d2ef38945a8e6c6c6a8710bfd2ef393fe73f",
+			Size:     4911500096,
+		},
+	},
+	{
+		ID:          "gemma-2-9b",
+		Label:       "Gemma 2 9B Instruct (Gemma Terms of Use)",
+		MinRAMBytes: 16 * GiB,
+		GGUF: GGUFSpec{
+			Repo:     "bartowski/gemma-2-9b-it-GGUF",
+			Revision: "d731033f3dc4018261fd39896e50984d398b4ac5",
+			File:     "gemma-2-9b-it-Q4_K_M.gguf",
+			SHA256:   "13b2a7b4115bbd0900162edcebe476da1ba1fc24e718e8b40d32f6e300f56dfe",
+			Size:     5761057728,
+		},
+	},
+}
+
 // ChatCatalog returns the curated local chat-model catalog (a copy, floor first).
 // The advisor tool and CLI surface use it to ground recommendations in real,
 // pinned options instead of model guesswork.
@@ -92,9 +146,16 @@ func ChatCatalog() []ChatModel {
 // running model helps the user pick a hardware-appropriate upgrade.
 func FloorChatModel() ChatModel { return chatModelCatalog[0] }
 
-// ChatModelByID looks up a catalog entry by its stable ID.
+// ChatModelByID looks up a model by its stable ID across both the curated catalog and
+// the eval candidates, so the model-eval wave can provision a candidate by ID without it
+// leaking into the hardware auto-pick (SelectChatModel*) or the curated recommendations.
 func ChatModelByID(id string) (ChatModel, bool) {
 	for _, m := range chatModelCatalog {
+		if m.ID == id {
+			return m, true
+		}
+	}
+	for _, m := range chatModelEvalCandidates {
 		if m.ID == id {
 			return m, true
 		}
@@ -119,6 +180,78 @@ func (m ChatModel) FitsRAM(totalRAMBytes uint64) bool {
 // are unaffected (degrade-not-regress).
 var BundledChatGGUF = chatModelCatalog[0].GGUF
 
+// chatModelRuntimeOverheadNumer/Denom express the resident memory a served GGUF carries
+// beyond its file size (KV cache + runtime), ~25% — calibrated to observed RSS (the 14B-Q4's
+// ~9.0GB GGUF runs ~11.4GB resident; phi-class ~1.25x likewise). An integer ratio keeps the
+// fit math exact (no float drift).
+const (
+	chatModelRuntimeOverheadNumer = 5
+	chatModelRuntimeOverheadDenom = 4
+)
+
+// EstimatedFootprintForSize estimates the resident memory a served GGUF of the given file
+// size needs (weights + KV/runtime overhead). Exported so a caller holding only a size — e.g.
+// the config's pinned [models.local_chat_host].gguf — computes the SAME footprint the catalog
+// uses, without re-deriving the overhead ratio (DRY).
+func EstimatedFootprintForSize(sizeBytes int64) uint64 {
+	if sizeBytes <= 0 {
+		return 0
+	}
+	return uint64(sizeBytes) * chatModelRuntimeOverheadNumer / chatModelRuntimeOverheadDenom
+}
+
+// EstimatedFootprintBytes estimates the resident memory the model needs when served: the
+// GGUF weights plus KV-cache/runtime overhead. It fits a model to a MEASURED available-RAM
+// budget (the mechanic's contended footprint) — distinct from MinRAMBytes, the coarse total-RAM
+// TIER used at setup before any turn has run.
+func (m ChatModel) EstimatedFootprintBytes() uint64 {
+	return EstimatedFootprintForSize(m.GGUF.Size)
+}
+
+// FitsBudget reports whether the model's estimated footprint fits within availableBytes — a
+// MEASURED available-RAM budget (e.g. the mechanic's contended footprint from turn diagnostics),
+// as opposed to FitsRAM's total-RAM tier check. The floor always fits so a recommendation is
+// always possible.
+func (m ChatModel) FitsBudget(availableBytes uint64) bool {
+	return m.EstimatedFootprintBytes() <= availableBytes || m.ID == chatModelCatalog[0].ID
+}
+
+// ChatModelFit is a catalog model annotated with its estimated footprint and whether it fits a
+// given available-RAM budget — the shape the setup/mechanic surfaces render ("these fit; these
+// are too large for how this box is actually used").
+type ChatModelFit struct {
+	Model     ChatModel
+	Footprint uint64
+	Fits      bool
+}
+
+// SelectChatModelForAvailableRAM returns the largest catalog model whose ESTIMATED FOOTPRINT
+// fits within availableBytes (the measured/contended available RAM), falling back to the floor.
+// It is the measured-footprint counterpart to SelectChatModelContended's total-RAM tier pick —
+// the primitive the autonomic mechanic uses to right-size a model against how the box is
+// ACTUALLY used, not its idle total. The catalog is size-ascending, so the last fitting entry is
+// the largest (highest-capability) model that fits.
+func SelectChatModelForAvailableRAM(availableBytes uint64) ChatModel {
+	choice := chatModelCatalog[0]
+	for _, m := range chatModelCatalog[1:] {
+		if m.FitsBudget(availableBytes) {
+			choice = m
+		}
+	}
+	return choice
+}
+
+// RankChatModelsForBudget annotates every catalog model with its footprint and whether it fits
+// availableBytes, floor first (size-ascending). The surfaces render it to show the fitting set
+// and, advisory, the models too large for the measured budget.
+func RankChatModelsForBudget(availableBytes uint64) []ChatModelFit {
+	out := make([]ChatModelFit, 0, len(chatModelCatalog))
+	for _, m := range chatModelCatalog {
+		out = append(out, ChatModelFit{Model: m, Footprint: m.EstimatedFootprintBytes(), Fits: m.FitsBudget(availableBytes)})
+	}
+	return out
+}
+
 // SelectChatModel returns the largest catalog model whose MinRAMBytes fits the
 // given total system RAM. It always returns a usable model: if the machine has
 // less RAM than even the floor requires, or detection failed (totalRAMBytes == 0),
@@ -132,6 +265,58 @@ func SelectChatModel(totalRAMBytes uint64) ChatModel {
 		}
 	}
 	return choice
+}
+
+// HostUsageProfile distinguishes a machine DEDICATED to the agent from one SHARED
+// with the user's own apps. It drives how much RAM the bundled model may claim: a
+// shared desktop must RESERVE headroom so a burst of user apps (browser, calls,
+// work apps) does not push the model into swap, where inference stalls into
+// timeouts (RCA: a 14B "fit" a 32GB box in isolation but swapped once ~9GB of app
+// pile was live). The default-safe profile is SHARED.
+type HostUsageProfile int
+
+const (
+	HostProfileShared    HostUsageProfile = iota // default-safe: reserve headroom for user apps
+	HostProfileDedicated                         // framework + model only: the catalog MinRAM tiers already reserve
+)
+
+// Fraction of TOTAL RAM the model may fit within, per profile. DEDICATED uses the
+// full total — the catalog MinRAM tiers are already conservative (the 14B's tier is
+// 32GiB vs its ~11GiB resident), so a headless box that fits the tier won't swap.
+// SHARED reserves ~40%, calibrated to the catalog: 0.6*32GiB = 19.2GiB clears the
+// 7B's 16GiB tier but NOT the 14B's 32GiB tier, so a 32GB desktop selects the 7B
+// instead of the 14B that swapped under a live app pile.
+const (
+	dedicatedHostRAMFraction = 1.0
+	sharedHostRAMFraction    = 0.6
+)
+
+// contentionAwareRAM converts the host's TOTAL RAM into the RAM budget a chat model
+// may fit within for the given usage profile. "Fit RAM" means the share usable
+// under contention, not total idle RAM.
+func contentionAwareRAM(totalRAMBytes uint64, profile HostUsageProfile) uint64 {
+	frac := sharedHostRAMFraction
+	if profile == HostProfileDedicated {
+		frac = dedicatedHostRAMFraction
+	}
+	return uint64(float64(totalRAMBytes) * frac)
+}
+
+// SelectChatModelContended picks the largest catalog model that fits the host's
+// CONTENTION-AWARE RAM budget (see contentionAwareRAM + HostUsageProfile) — the
+// RAM-fit dimension that keeps the bundled default from swapping into timeouts on a
+// shared desktop. SHARED is the safe default profile.
+func SelectChatModelContended(totalRAMBytes uint64, profile HostUsageProfile) ChatModel {
+	return SelectChatModel(contentionAwareRAM(totalRAMBytes, profile))
+}
+
+// SelectChatModelContendedWeighted is the setup pick: it fits the contention-aware RAM budget
+// (from the resource-sharing answer -> profile) AND applies the quality-vs-speed weighting (from
+// the preference answer). Among the models that fit how the box is actually used, a quality-leaning
+// weight picks the largest fitting tier and a speed-leaning weight a smaller, faster one — so the
+// two jargon-free setup levers jointly determine the recommendation.
+func SelectChatModelContendedWeighted(totalRAMBytes uint64, profile HostUsageProfile, weights RoutingWeights) ChatModel {
+	return SelectChatModelWeighted(contentionAwareRAM(totalRAMBytes, profile), weights)
 }
 
 // SelectChatModelWeighted recommends a curated chat tier for the given hardware, honoring

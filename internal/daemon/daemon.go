@@ -23,18 +23,35 @@ import (
 // Implements kardianos/service.Interface for cross-platform service management
 // (systemd on Linux, launchd on macOS, SCM on Windows).
 type Daemon struct {
-	cfg             *core.Config
-	configPath      string
-	store           *db.Store
-	llm             *llm.Service
-	pipe            pipeline.Runner
-	router          *channel.Router
-	appState        *api.AppState
-	eventBus        *api.EventBus
-	bgWorker        *core.BackgroundWorker
-	errBus          *core.ErrorBus
-	inboundDeduper  inboundMessageClaimer
-	embedClient     *llm.EmbeddingClient
+	cfg            *core.Config
+	configPath     string
+	store          *db.Store
+	llm            *llm.Service
+	pipe           pipeline.Runner
+	router         *channel.Router
+	appState       *api.AppState
+	eventBus       *api.EventBus
+	bgWorker       *core.BackgroundWorker
+	errBus         *core.ErrorBus
+	inboundDeduper inboundMessageClaimer
+	embedClient    *llm.EmbeddingClient
+	// vaultScan memoizes the scanned Obsidian vault across agency-service rebuilds so an
+	// agency-config-apply reuses the boot scan instead of re-walking the filesystem — which on a
+	// wedged vault path would otherwise abandon another goroutine on the un-cancelable open per
+	// reconfig. Bounds the documented residual to one in-flight scan per process/path.
+	vaultScan *vaultScanCache
+	// workspaceJudgeCache memoizes workspace-detritus verdicts ACROSS maintenance
+	// heartbeats so a stable file is LLM-classified at most once, not re-judged every
+	// ~60s cycle. Lazily initialized (workspaceVerdictCache); persists for the process.
+	workspaceJudgeCache   *workspaceJudgeVerdictCache
+	workspaceJudgeCacheMu sync.Mutex
+	// inFlightTurns counts user turns currently executing. Background LLM memory
+	// maintenance (consolidation/curation) must NOT run while a turn is in flight on a
+	// single-slot local host — it competes for the one inference slot and serializes
+	// behind the live turn, inflating latency (recorded: curation ran mid-turn, ~60s
+	// each on the serial slot). The DB quiescence gate was inert (sessions.updated_at is
+	// never bumped per turn), so this is the live, exact in-flight signal.
+	inFlightTurns   atomic.Int64
 	embedderSidecar atomic.Pointer[proc.Supervisor]
 	chatSidecar     atomic.Pointer[proc.Supervisor]
 	// Chat-sidecar runtime lifecycle: stop+done track the current sidecar so it can be
@@ -43,13 +60,29 @@ type Daemon struct {
 	// fields; chatSidecarRestartMu serializes whole restarts so two can't race the port.
 	chatSidecarMu        sync.Mutex
 	chatSidecarRestartMu sync.Mutex
+	// gpuProvisionInFlight guards the async a-la-carte GPU-backend provisioner so only one
+	// background fetch runs at a time (see maybeProvisionPreferredGPUBackend).
+	gpuProvisionInFlight atomic.Bool
 	chatSidecarStop      context.CancelFunc
 	chatSidecarDone      chan struct{}
-	memMgr               *memory.Manager
-	skillInv             *skillInventory
-	agencySvc            *agency.Service
-	agencyRunner         pipeline.Runner
-	configWatcher        *core.ConfigWatcher
+	// Embedder-sidecar runtime lifecycle, mirroring the chat fields: stop+done track
+	// the current embedder sidecar so it can be stopped-and-waited independently of
+	// full daemon shutdown. This is what lets QuiesceBundledSidecars free the mapped
+	// embedder/bin files (libomp140.x86_64.dll on Windows) during an upgrade.
+	embedderSidecarMu   sync.Mutex
+	embedderSidecarStop context.CancelFunc
+	embedderSidecarDone chan struct{}
+	// Upgrade quiesce state: an `upgrade all` control call stops the bundled
+	// sidecars and arms quiesceTimer to auto-resume quiesceRec if the CLI never
+	// sends the resume (crash/kill mid-extract). Guarded by quiesceMu.
+	quiesceMu     sync.Mutex
+	quiesceTimer  *time.Timer
+	quiesceRec    sidecarQuiesceRecord
+	memMgr        *memory.Manager
+	skillInv      *skillInventory
+	agencySvc     *agency.Service
+	agencyRunner  pipeline.Runner
+	configWatcher *core.ConfigWatcher
 
 	startupStart       time.Time
 	runtimeCtx         context.Context

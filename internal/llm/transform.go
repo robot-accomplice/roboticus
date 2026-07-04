@@ -80,9 +80,46 @@ type ReasoningExtractor struct{}
 
 var thinkBlockRe = regexp.MustCompile(`(?s)<think>.*?</think>`)
 
+// closeTagOnOwnLine matches a </think> that sits alone on its line (only surrounding
+// whitespace). This is the structural signature of a reasoning-block terminator, as
+// opposed to a </think> a legitimate answer merely mentions mid-sentence (a runbook,
+// a discussion of thinking models, a code sample). Used to anchor the dangling-close
+// strip so it cannot truncate real answer text.
+var closeTagOnOwnLine = regexp.MustCompile(`(?m)^[ \t]*</think>[ \t]*$`)
+
 func (r *ReasoningExtractor) Transform(content string) string {
 	result := thinkBlockRe.ReplaceAllString(content, "")
+	// Closed blocks are gone; a thinking model that overran or emitted a malformed
+	// block can still leave an unbalanced reasoning prefix. Reasoning is a LEADING
+	// phenomenon (it precedes the answer), so we strip only a leading unbalanced block
+	// and never a <think>/</think> that a legitimate answer contains mid-body.
+	result = stripLeadingReasoning(result)
 	return strings.TrimSpace(result)
+}
+
+// stripLeadingReasoning removes an unbalanced reasoning prefix that closed-block
+// removal cannot catch, without corrupting a legitimate answer that merely mentions
+// the tags. Two cases, both anchored to the start:
+//   - an unclosed <think> that opens the content and never closes (a thinking model
+//     that overran its budget: answerless finish_reason=length — the whole content is
+//     reasoning); and
+//   - a dangling </think> on its own line, with no <think> before it, terminating a
+//     leading reasoning span whose opening tag was lost.
+//
+// A <think>/</think> appearing mid-answer (not a leading opener, not a close alone on
+// its line) is left untouched — that is real answer content, not reasoning.
+func stripLeadingReasoning(s string) string {
+	trimmed := strings.TrimLeft(s, " \t\r\n")
+	// Case 1: content opens with an unclosed reasoning block (no close anywhere).
+	if strings.HasPrefix(trimmed, "<think>") && !strings.Contains(trimmed, "</think>") {
+		return ""
+	}
+	// Case 2: a dangling close on its own line, with no reasoning-opener before it,
+	// ends a leading reasoning span; the answer follows it.
+	if loc := closeTagOnOwnLine.FindStringIndex(s); loc != nil && !strings.Contains(s[:loc[0]], "<think>") {
+		return s[loc[1]:]
+	}
+	return s
 }
 
 // ExtractReasoning returns the concatenated content of all <think> blocks.

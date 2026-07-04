@@ -30,13 +30,25 @@ func (p *Pipeline) runVerifierPass(ctx context.Context, cfg Config, session *Ses
 			Reason: "turn already reached a truthful hard-contract blocker after bounded guard retries",
 		}
 	}
-	if !verifyResult.Passed && session.LastAssistantPhase() == "reflect" {
+	if !verifyResult.Passed && finalGuardResult.GroundingForgiven {
+		// Forgiveness is TERMINAL. The forgive-only grounding judge already accepted this
+		// answer as honest grounded content and cleared the GUARD retry at the forgiveness
+		// source (guard_retry.go); the verifier pass (e.g. subgoal_coverage) must not then
+		// re-run the model over a forgiven answer and risk exhausting to a canned "held this
+		// back" non-answer (the answer-fidelity north-star: no recovery discards a correct
+		// answer). The verifier finding is still recorded as RCA evidence below.
+		verifyRetryDisposition = RetryDisposition{
+			Allow:  false,
+			Reason: "grounding judge forgave the answer as honest grounded content; forgiveness is terminal over the verifier retry",
+		}
+	}
+	if !verifyResult.Passed && reflectPhaseSuppressesVerifierRetry(session.LastAssistantPhase(), verifyResult) {
 		verifyRetryDisposition = RetryDisposition{
 			Allow:  false,
 			Reason: "turn already completed reflective finalization after successful execution; generic verifier retry would violate the R-TEOR-R boundary",
 		}
 	}
-	if !verifyResult.Passed && verifyRetryDisposition.Allow && p.inferenceRouteIsLocal() {
+	if !verifyResult.Passed && verifyRetryDisposition.Allow && p.inferenceRouteIsLocal(ctx) {
 		// Slow local route: a verifier re-run re-runs the model on a single-slot
 		// CPU-bound host, serializing behind one slot and compounding the F28 wedge.
 		// Deliver the shaped answer and record the finding as RCA evidence instead of
@@ -349,7 +361,7 @@ func (p *Pipeline) handleVerifierRetryGuardExhaustion(ctx context.Context, cfg C
 			)
 			p.storeTurnDiagnostics(ctx, dr)
 		}
-		o, e := p.finalizeStandardResponse(ctx, cfg, session, result, msgID, turnID, turns, guardRetried, finalGuardResult, tr, dr)
+		o, e := p.finalizeStandardResponse(ctx, cfg, session, result, msgID, turnID, turns, guardRetried, finalGuardResult, true, tr, dr)
 		return result, o, e
 	}
 	if kind == guardExhaustionBlocked {
@@ -370,7 +382,7 @@ func (p *Pipeline) handleVerifierRetryGuardExhaustion(ctx context.Context, cfg C
 			)
 			p.storeTurnDiagnostics(ctx, dr)
 		}
-		o, e := p.finalizeStandardResponse(ctx, cfg, session, result, msgID, turnID, turns, guardRetried, finalGuardResult, tr, dr)
+		o, e := p.finalizeStandardResponse(ctx, cfg, session, result, msgID, turnID, turns, guardRetried, finalGuardResult, true, tr, dr)
 		return result, o, e
 	}
 	// No specific honest blocker matched — DELIVER the model's content rather than a
@@ -379,6 +391,6 @@ func (p *Pipeline) handleVerifierRetryGuardExhaustion(ctx context.Context, cfg C
 	log.Info().Strs("violations", finalGuardResult.Violations).Str("retry_reason", finalGuardResult.RetryReason).
 		Int("delivered_len", len(result)).
 		Msg("guard exhaustion: delivering model content instead of a canned substitution (F25)")
-	o, e := p.finalizeStandardResponse(ctx, cfg, session, result, msgID, turnID, turns, guardRetried, finalGuardResult, tr, dr)
+	o, e := p.finalizeStandardResponse(ctx, cfg, session, result, msgID, turnID, turns, guardRetried, finalGuardResult, false, tr, dr)
 	return result, o, e
 }

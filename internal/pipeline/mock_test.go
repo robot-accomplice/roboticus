@@ -3,6 +3,7 @@ package pipeline_test
 import (
 	"context"
 
+	"roboticus/internal/agent"
 	"roboticus/internal/core"
 	"roboticus/internal/llm"
 	"roboticus/internal/pipeline"
@@ -21,8 +22,9 @@ var (
 
 // mockInjectionChecker is a test double for pipeline.InjectionChecker.
 type mockInjectionChecker struct {
-	CheckInputFunc func(string) core.ThreatScore
-	SanitizeFunc   func(string) string
+	CheckInputFunc                 func(string) core.ThreatScore
+	SanitizeFunc                   func(string) string
+	StripInboundControlMarkersFunc func(string) string
 }
 
 func (m *mockInjectionChecker) CheckInput(text string) core.ThreatScore {
@@ -37,6 +39,13 @@ func (m *mockInjectionChecker) Sanitize(text string) string {
 		return m.SanitizeFunc(text)
 	}
 	return text
+}
+
+func (m *mockInjectionChecker) StripInboundControlMarkers(text string) string {
+	if m.StripInboundControlMarkersFunc != nil {
+		return m.StripInboundControlMarkersFunc(text)
+	}
+	return agent.StripControlTokens(agent.StripBoundaryMarkers(text))
 }
 
 // mockMemoryRetriever is a test double for pipeline.MemoryRetriever.

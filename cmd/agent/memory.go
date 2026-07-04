@@ -3,6 +3,9 @@ package agent
 import (
 	"context"
 	"fmt"
+	"path/filepath"
+	"strings"
+
 	"roboticus/cmd/internal/cmdutil"
 	memorycore "roboticus/internal/agent/memory"
 	"roboticus/internal/memorystate"
@@ -142,12 +145,124 @@ var memoryReindexCmd = &cobra.Command{
 	},
 }
 
+var memoryClusterCmd = &cobra.Command{
+	Use:   "cluster",
+	Short: "Group memories into knowledge-graph clusters by embedding similarity",
+	Long: "Runs a threshold-incremental clustering pass over all embedded memories, grouping\n" +
+		"topically-related ones and persisting the clusters (with keyword labels). Rebuildable:\n" +
+		"a run replaces the prior grouping. Feeds cluster-aware recall, consolidation, and the\n" +
+		"dashboard cluster view.",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		data, err := runLocalMemoryCluster(commandContext(cmd))
+		if err != nil {
+			return err
+		}
+		cmdutil.PrintJSON(data)
+		return nil
+	},
+}
+
+func runLocalMemoryCluster(ctx context.Context) (map[string]any, error) {
+	store, closeStore, err := cmdutil.OpenStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	n, err := memorycore.ClusterMemories(ctx, store, 0)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"clusters": n}, nil
+}
+
+var memoryVaultCmd = &cobra.Command{
+	Use:   "vault",
+	Short: "Rebuild the agent-owned knowledge-graph Obsidian vault (markdown + wikilinks)",
+	Long: "Project the knowledge_facts graph into an AGENT-OWNED Obsidian-style markdown vault\n" +
+		"under the agent workspace (<workspace>/knowledge-graph): one note per entity, YAML\n" +
+		"frontmatter, and relations as [[wikilinks]]. Rebuildable projection — knowledge_facts\n" +
+		"stay authoritative; a run rewrites the vault wholesale.",
+	RunE: func(cmd *cobra.Command, args []string) error {
+		data, err := runLocalMemoryVault(commandContext(cmd))
+		if err != nil {
+			return err
+		}
+		cmdutil.PrintJSON(data)
+		return nil
+	},
+}
+
+func runLocalMemoryVault(ctx context.Context) (map[string]any, error) {
+	cfg, err := cmdutil.LoadConfig()
+	if err != nil {
+		return nil, err
+	}
+	workspace := strings.TrimSpace(cfg.Agent.Workspace)
+	if workspace == "" {
+		return nil, fmt.Errorf("agent.workspace is not configured; the knowledge vault is agent-owned and needs a workspace")
+	}
+	store, closeStore, err := cmdutil.OpenStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	facts, err := memorycore.LoadGraphFacts(ctx, store, 0)
+	if err != nil {
+		return nil, err
+	}
+	root := filepath.Join(workspace, "knowledge-graph")
+	n, err := memorycore.WriteKnowledgeVault(root, facts)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"entities": n, "vault": root}, nil
+}
+
+var memoryAssociateCmd = &cobra.Command{
+	Use:   "associate <entity> [entity...]",
+	Short: "HippoRAG-style associative retrieval over the knowledge graph (Personalized PageRank)",
+	Long: "Return the entities most ASSOCIATED with the seed entities via multi-hop paths in\n" +
+		"the knowledge_facts graph — spreading activation (Personalized PageRank), not just\n" +
+		"directly-connected neighbors. A v1.4.0 HippoRAG investigation prototype.",
+	Args: cobra.MinimumNArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		data, err := runLocalMemoryAssociate(commandContext(cmd), args)
+		if err != nil {
+			return err
+		}
+		cmdutil.PrintJSON(data)
+		return nil
+	},
+}
+
+func runLocalMemoryAssociate(ctx context.Context, seeds []string) (map[string]any, error) {
+	store, closeStore, err := cmdutil.OpenStore()
+	if err != nil {
+		return nil, err
+	}
+	defer closeStore()
+	g, err := memorycore.LoadKnowledgeGraph(ctx, store)
+	if err != nil {
+		return nil, err
+	}
+	ranked := g.PersonalizedPageRank(seeds, 0, 0)
+	const limit = 10
+	items := make([]map[string]any, 0, limit)
+	for i, r := range ranked {
+		if i >= limit {
+			break
+		}
+		items = append(items, map[string]any{"entity": r.Name, "score": r.Score})
+	}
+	return map[string]any{"seeds": seeds, "associations": items}, nil
+}
+
 func init() {
 	memoryWorkingCmd.Flags().String("session", "", "Filter by session ID")
 	memorySemanticCmd.Flags().String("category", "", "Filter by category")
 
 	memoryCmd.AddCommand(memoryWorkingCmd, memoryEpisodicCmd, memorySemanticCmd,
-		memorySearchCmd, memoryStatsCmd, memoryConsolidateCmd, memoryReindexCmd)
+		memorySearchCmd, memoryStatsCmd, memoryConsolidateCmd, memoryReindexCmd, memoryClusterCmd, memoryVaultCmd, memoryAssociateCmd)
 }
 
 func readLocalWorkingMemory(ctx context.Context, sessionID string, limit int) (map[string]any, error) {

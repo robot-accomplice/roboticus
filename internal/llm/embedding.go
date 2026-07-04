@@ -36,6 +36,18 @@ type EmbeddingClient struct {
 	// time. It feeds the embedding_version fingerprint so stored vectors carry the
 	// runtime they were produced under. Empty when unknown / non-ollama.
 	runtimeVer atomic.Pointer[string]
+	// runtimeFallback records that the MOST RECENT provider embed call actually
+	// degraded to the n-gram floor at runtime (provider unreachable / errored /
+	// returned an unusable envelope) even though a provider is configured. It is
+	// the runtime counterpart to the static UsesFallback() config check: Mode()
+	// reads it so status surfaces report the tier actually being served, not the
+	// tier merely configured. Self-healing — a later successful provider embed
+	// clears it. atomic so the shared client stays concurrency-safe.
+	runtimeFallback atomic.Bool
+	// runtimeFallbackAt is the unix-nano timestamp of the last runtime fallback,
+	// kept for diagnosability (no-silent-failure): the degradation is recorded,
+	// not just reflected in a bare bool.
+	runtimeFallbackAt atomic.Int64
 }
 
 // NewEmbeddingClient creates an embedding client using the given provider.
@@ -69,11 +81,16 @@ const (
 	EmbedModeFallback = "ngram-fallback"
 )
 
-// Mode reports whether the client uses a configured embedding provider or the
-// local character-n-gram fallback. It lets status, UI, and benchmark surfaces
-// make the active embedding tier visible instead of silently degrading.
+// Mode reports the embedding tier actually being SERVED right now, not merely
+// the one configured. It reports the n-gram floor when either (a) no provider is
+// configured (the static UsesFallback case) or (b) a provider IS configured but
+// the most recent embed call degraded to n-gram at runtime (provider down /
+// unreachable / unusable response). Reporting only (a) would claim "semantic"
+// while recall silently runs on the floor — the field-confirmed status-honesty
+// bug. It lets status, UI, and benchmark surfaces make the active tier visible
+// instead of silently degrading.
 func (ec *EmbeddingClient) Mode() string {
-	if ec.UsesFallback() {
+	if ec.UsesFallback() || ec.RuntimeFallbackActive() {
 		return EmbedModeFallback
 	}
 	return EmbedModeProvider
@@ -123,20 +140,36 @@ func (ec *EmbeddingClient) ProviderModel() string {
 func (ec *EmbeddingClient) Embed(ctx context.Context, texts []string, task EmbedTask) ([][]float32, error) {
 	p := ec.provider.Load()
 	if p == nil || p.EmbeddingPath == "" {
+		// No provider configured: this is the static UsesFallback() floor, not a
+		// runtime degradation of a configured provider, so the runtime signal is
+		// left untouched (Mode already reports the floor via UsesFallback).
 		return ec.fallbackNgram(texts), nil
 	}
 
+	var (
+		vecs [][]float32
+		err  error
+	)
 	switch p.Format {
 	case FormatOpenAI, FormatOllama:
-		return ec.embedOpenAI(ctx, p, texts, task)
+		vecs, err = ec.embedOpenAI(ctx, p, texts, task)
 	case FormatAnthropic:
 		// Anthropic doesn't have a public embedding endpoint; fall back.
-		return ec.fallbackNgram(texts), nil
+		vecs, err = ec.fallbackNgram(texts), nil
 	case FormatGoogle:
-		return ec.embedGoogle(ctx, p, texts)
+		vecs, err = ec.embedGoogle(ctx, p, texts)
 	default:
-		return ec.embedOpenAI(ctx, p, texts, task)
+		vecs, err = ec.embedOpenAI(ctx, p, texts, task)
 	}
+	// A provider was configured for this call: record whether it actually served
+	// a semantic vector or silently degraded to the n-gram floor, so Mode()/status
+	// reflect the runtime tier. An error (e.g. caller-context cancellation) returns
+	// no usable vector and is not a provider-health verdict, so leave the signal as
+	// it was rather than misattributing the abandoned call as a degrade.
+	if err == nil {
+		ec.recordRuntimeTier(vecs)
+	}
+	return vecs, err
 }
 
 // isNomicEmbedModel reports whether the embedding model is a nomic-embed-text
@@ -192,6 +225,36 @@ func (ec *EmbeddingClient) Dimensions() int {
 	return ngramDim
 }
 
+// localEmbedMaxInputChars bounds a single input to the bundled local embedder's
+// context window (sidecar ctx ≈ 2048 tokens) at a conservative ~3.4 chars/token
+// with margin for the task prefix. An input beyond it would exceed the physical
+// batch (HTTP 500) and degrade that content to the n-gram floor; truncating here
+// keeps a real semantic embedding of the head instead. A chunk + mean-pool path
+// that preserves the FULL content of very long inputs is the lossless follow-on
+// (scoped as the F4 quality enhancement).
+const localEmbedMaxInputChars = 7000
+
+// capLocalEmbedInputs truncates oversize inputs (rune-safe) to the local
+// embedder's context budget so they embed instead of 500'ing into a silent
+// n-gram degrade. Truncation is logged (never silent). Short inputs are untouched.
+func capLocalEmbedInputs(inputs []string) []string {
+	out := make([]string, len(inputs))
+	truncated := 0
+	for i, s := range inputs {
+		if len([]rune(s)) > localEmbedMaxInputChars {
+			out[i] = string([]rune(s)[:localEmbedMaxInputChars])
+			truncated++
+			continue
+		}
+		out[i] = s
+	}
+	if truncated > 0 {
+		log.Warn().Int("truncated_inputs", truncated).Int("cap_chars", localEmbedMaxInputChars).
+			Msg("local embedder: truncated oversize input(s) to the context budget (would otherwise exceed the physical batch and degrade to n-gram); chunk+mean-pool is the lossless follow-on")
+	}
+	return out
+}
+
 // embedOpenAI calls the OpenAI-compatible /v1/embeddings endpoint using the
 // provider snapshot taken by Embed.
 func (ec *EmbeddingClient) embedOpenAI(ctx context.Context, p *Provider, texts []string, task EmbedTask) ([][]float32, error) {
@@ -202,6 +265,15 @@ func (ec *EmbeddingClient) embedOpenAI(ctx context.Context, p *Provider, texts [
 	input := texts
 	if isNomicEmbedModel(p.EmbeddingModel) {
 		input = applyTaskPrefix(task, texts)
+	}
+	// The bundled LOCAL embedder pools each input in one physical batch sized to its
+	// context window (the sidecar's ubatch = ctx); an input past that is rejected
+	// (HTTP 500) and would silently degrade THAT content to the n-gram floor (F4).
+	// Cap local inputs to the context budget so they embed (truncated + logged)
+	// instead of failing — far better recall than n-gram on the whole entry. Cloud
+	// embedders (8k+ token windows) manage their own length, so they are not capped.
+	if p.IsLocal {
+		input = capLocalEmbedInputs(input)
 	}
 	body := map[string]any{
 		"input": input,

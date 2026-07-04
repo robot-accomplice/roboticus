@@ -127,10 +127,11 @@ func PipelinePromptSender(p pipeline.Runner, store *db.Store, agentName string) 
 			turnID = outcome.TurnID
 		}
 		return llm.PromptDispatch{
-			ResponseText: outcome.Content,
-			LatencyMs:    latencyMs,
-			TurnID:       turnID,
-			PhaseTimings: ExercisePhaseTimingsFromStore(ctx, store, turnID),
+			ResponseText:     outcome.Content,
+			LatencyMs:        latencyMs,
+			TurnID:           turnID,
+			PhaseTimings:     ExercisePhaseTimingsFromStore(ctx, store, turnID),
+			ResponseRejected: outcome.ResponseRejected,
 		}, nil
 	}
 }

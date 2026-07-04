@@ -1113,6 +1113,18 @@
     .task-empty { text-align: center; padding: 3rem 1rem; color: var(--muted); }
     .task-empty-title { font-size: 0.95rem; color: var(--text); margin-bottom: 0.4rem; }
     .task-empty-sub { font-size: 0.78rem; max-width: 440px; margin: 0 auto; line-height: 1.4; }
+    /* Themed dropdown: replaces the OS-native <select> popup (unstylable when open).
+       The native <select> is kept hidden as the value source + form binding + fallback. */
+    .themed-select { position: relative; display: inline-block; min-width: 160px; vertical-align: middle; }
+    .themed-select-native { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+    .themed-select-trigger { width: 100%; text-align: left; cursor: pointer; background: var(--surface-3); color: var(--text); border: 1px solid var(--outline); border-radius: var(--radius); padding: 0.4rem 1.6rem 0.4rem 0.6rem; font: inherit; font-size: 0.8rem; position: relative; }
+    .themed-select-trigger::after { content: '\25BE'; position: absolute; right: 0.6rem; top: 50%; transform: translateY(-50%); color: var(--muted); font-size: 0.7rem; pointer-events: none; }
+    .themed-select.open .themed-select-trigger { border-color: var(--accent); }
+    .themed-select-menu { display: none; position: absolute; z-index: 60; left: 0; right: 0; top: calc(100% + 2px); max-height: 260px; overflow-y: auto; background: var(--surface-2); border: 1px solid var(--accent-glow); border-radius: var(--radius); box-shadow: 0 8px 24px rgba(0,0,0,0.45); }
+    .themed-select.open .themed-select-menu { display: block; }
+    .themed-select-option { padding: 0.4rem 0.7rem; font-size: 0.8rem; color: var(--text); cursor: pointer; white-space: nowrap; }
+    .themed-select-option:hover { background: var(--surface-4); }
+    .themed-select-option.is-selected { color: var(--accent); }
   </style>
 </head>
 <body>
@@ -3397,6 +3409,55 @@
     return requestDashboardConfirmation(unsafeConfigWarningText(err.data), { confirmLabel: 'Save Anyway' });
   }
 
+  // Three-way prompt shown when a model download is requested while one is already
+  // underway. Resolves 'replace' | 'queue' | 'cancel'. Mirrors requestDashboardConfirmation's
+  // overlay so it feels native, but offers three actions instead of a binary confirm.
+  function requestDownloadConflictChoice(activeLabel, newLabel) {
+    return new Promise(function(resolve) {
+      var existing = document.getElementById('dashboard-confirm-overlay');
+      if (existing && existing.parentNode) existing.parentNode.removeChild(existing);
+      var overlay = document.createElement('div');
+      overlay.id = 'dashboard-confirm-overlay';
+      overlay.setAttribute('role', 'dialog');
+      overlay.setAttribute('aria-modal', 'true');
+      overlay.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,0.62);display:flex;align-items:center;justify-content:center;padding:1rem';
+      var panel = document.createElement('div');
+      panel.style.cssText = 'max-width:36rem;width:min(36rem,100%);background:var(--surface);border:1px solid var(--border);box-shadow:0 20px 70px rgba(0,0,0,0.45);border-radius:var(--radius);padding:1rem;color:var(--text)';
+      var title = document.createElement('div');
+      title.style.cssText = 'font-family:var(--font-headline);font-size:0.75rem;letter-spacing:0.16em;text-transform:uppercase;color:var(--accent);margin-bottom:0.75rem';
+      title.textContent = 'Download already underway';
+      var body = document.createElement('div');
+      body.style.cssText = 'white-space:pre-wrap;line-height:1.45;color:var(--text);font-size:0.9rem;margin-bottom:1rem';
+      body.textContent = 'A model file download is already underway (' + activeLabel + '). Would you like to cancel that download and download "' + newLabel + '" instead, add the new model file to the queue, or cancel the new download?';
+      var actions = document.createElement('div');
+      actions.style.cssText = 'display:flex;gap:0.5rem;justify-content:flex-end;flex-wrap:wrap';
+      var done = function(value) {
+        document.removeEventListener('keydown', onKey);
+        if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+        resolve(value);
+      };
+      var onKey = function(e) { if (e.key === 'Escape') done('cancel'); };
+      var mk = function(label, cls, val) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = cls;
+        b.textContent = label;
+        b.addEventListener('click', function() { done(val); });
+        return b;
+      };
+      actions.appendChild(mk('Cancel the new download', 'btn secondary', 'cancel'));
+      actions.appendChild(mk('Add to queue', 'btn secondary', 'queue'));
+      actions.appendChild(mk('Cancel that & download this', 'btn', 'replace'));
+      panel.appendChild(title);
+      panel.appendChild(body);
+      panel.appendChild(actions);
+      overlay.appendChild(panel);
+      overlay.addEventListener('click', function(e) { if (e.target === overlay) done('cancel'); });
+      document.addEventListener('keydown', onKey);
+      document.body.appendChild(overlay);
+    });
+  }
+
   function requestDashboardConfirmation(message, options) {
     options = options || {};
     return new Promise(function(resolve) {
@@ -4668,6 +4729,42 @@
     _memoryCategory: '',
     _memoryFilter: '',
     _memoryPage: 0,
+    _renderMemoryClustersTab: function(tabButtons) {
+      var self = this;
+      // One-shot fetch, cached; cleared on tab entry elsewhere isn't needed for a browse view.
+      if (!self._clustersSnapshot && !self._clustersLoading) {
+        self._clustersLoading = true;
+        App._wsControlRequest('memory.clusters.list', {}, 15000).then(function(r) {
+          self._clustersSnapshot = (r && r.clusters) || [];
+          self._clustersLoading = false; App.navigate('memory');
+        }).catch(function(err) {
+          self._clustersError = (err && err.message) || String(err);
+          self._clustersSnapshot = [];
+          self._clustersLoading = false; App.navigate('memory');
+        });
+      }
+      if (!self._clustersSnapshot) {
+        return Promise.resolve(tabButtons + '<div style="padding:1.5rem;color:var(--muted)">Loading clusters…</div>');
+      }
+      var clusters = self._clustersSnapshot;
+      var header = '<div style="font-size:0.78rem;color:var(--muted);margin:0.6rem 0 0.4rem">What the agent knows, grouped by topic (embedding similarity). Bar = relative cluster size.</div>';
+      var body;
+      if (!clusters.length) {
+        body = '<div style="color:var(--muted);font-size:0.85rem;padding:0.5rem 0">No knowledge-graph clusters yet — they form during memory curation, or run <code>roboticus memory cluster</code>.</div>';
+      } else {
+        var maxSize = clusters.reduce(function(m, c) { return Math.max(m, c.size || 0); }, 1);
+        body = '<div style="display:flex;flex-direction:column;gap:8px;padding-top:0.3rem">'
+          + clusters.map(function(c) {
+            var w = Math.round(((c.size || 0) / maxSize) * 100);
+            return '<div style="display:flex;align-items:center;gap:10px">'
+              + '<div style="min-width:150px;font-family:var(--font-mono);font-size:0.8rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(c.label || '(unlabeled)') + '</div>'
+              + '<div style="flex:1;height:14px;background:var(--surface);border-radius:3px;overflow:hidden"><div style="height:100%;width:' + w + '%;background:var(--accent);transition:width 0.3s"></div></div>'
+              + '<div style="min-width:44px;text-align:right;color:var(--muted);font-size:0.75rem">' + (c.size || 0) + '</div></div>';
+          }).join('')
+          + '</div>';
+      }
+      return Promise.resolve(tabButtons + header + body);
+    },
     renderMemory: function() {
       if (!this._memorySnapshot) this._wsSubscribe(['memory']);
       var tab = this._memoryTab;
@@ -4677,8 +4774,13 @@
         + '<button class="' + (tab === 'working' ? 'active' : '') + '" data-tab="working">Working</button>'
         + '<button class="' + (tab === 'episodic' ? 'active' : '') + '" data-tab="episodic">Episodic</button>'
         + '<button class="' + (tab === 'semantic' ? 'active' : '') + '" data-tab="semantic">Semantic</button>'
+        + '<button class="' + (tab === 'clusters' ? 'active' : '') + '" data-tab="clusters">Clusters</button>'
         + '<button class="' + (tab === 'search' ? 'active' : '') + '" data-tab="search">Search</button>'
         + '</div>';
+      // Knowledge-graph clusters come from a one-shot control (not the memory topic snapshot).
+      if (tab === 'clusters') {
+        return this._renderMemoryClustersTab(tabButtons);
+      }
       if (!this._memorySnapshot) {
         return Promise.resolve(tabButtons + renderTopicLoadingCard('memory', 'memory data'));
       }
@@ -7201,6 +7303,7 @@
       // Footer
       formHtml += '</div>'
         + '<div style="display:flex;gap:0.5rem;justify-content:flex-end;padding:0.75rem 1rem;border-top:1px solid var(--border-ghost)">'
+        + ((isEdit && srv.url) ? '<button class="btn secondary" id="mcp-modal-oauth" title="Authorize this server via OAuth (no token to paste). Save the server first." style="font-size:0.75rem;padding:0.375rem 0.875rem;margin-right:auto">Connect (OAuth)</button>' : '')
         + '<button class="btn secondary" data-mcp-modal-close style="font-size:0.75rem;padding:0.375rem 0.875rem">Cancel</button>'
         + '<button class="btn" id="mcp-modal-save" style="font-size:0.75rem;padding:0.375rem 0.875rem">' + (isEdit ? 'Update' : 'Add') + '</button></div></div>';
 
@@ -7226,6 +7329,9 @@
         }
         if (ev.target.id === 'mcp-modal-save' || ev.target.closest('#mcp-modal-save')) {
           self._mcpSaveFromModal(isEdit ? editIdx : null);
+        }
+        if (ev.target.id === 'mcp-modal-oauth' || ev.target.closest('#mcp-modal-oauth')) {
+          self._mcpStartOAuth(srv.name);
         }
       });
       document.body.appendChild(modal);
@@ -7285,6 +7391,21 @@
       self._mcpCloseMod();
       toast(isEdit ? 'Server updated (save to apply)' : 'Server added (save to apply)');
       App.navigate('settings');
+    },
+    _mcpStartOAuth: function(name) {
+      // Non-CLI MCP OAuth via the websocket control seam: the daemon discovers + registers
+      // + starts the flow and returns the authorize URL; it completes the localhost callback
+      // and stores the token in the background (equivalent to `roboticus mcp auth <name>`).
+      // Targets the RUNNING config, so the server must already be saved+applied.
+      toast('Starting OAuth for "' + name + '"...');
+      App._wsControlRequest('mcp.oauth.start', { name: name }, 60000).then(function(r) {
+        if (r && r.authorize_url) {
+          window.open(r.authorize_url, '_blank', 'noopener');
+          toast('Authorize in the opened tab; the server connects after you approve (restart to apply).');
+        } else {
+          toast('OAuth start failed: ' + ((r && r.error) || 'unknown error'));
+        }
+      }).catch(function(e) { toast('OAuth start failed: ' + (e && e.message ? e.message : e)); });
     },
     _mcpDeleteServer: function(idx, name) {
       var self = this;
@@ -7660,7 +7781,14 @@
         ? statusBadgeHTML('success', 'semantic configured')
         : statusBadgeHTML('warning', 'n-gram floor');
       var opts = '<option value=""' + (ep === '' ? ' selected' : '') + '>(auto-detect: local-first)</option>';
+      // Always offer the bundled llama.cpp embedder as the recommended local option,
+      // even when it is not in the configured [providers.*] list (it is the synthetic,
+      // key-free sidecar). The legacy aliases 'llama-cpp' / 'bundled-embedder' resolve to
+      // it server-side, so fold them in and show this option as selected for them.
+      var isBundledEmbed = function(p) { return p === 'bundled-llama.cpp' || p === 'llama-cpp' || p === 'bundled-embedder'; };
+      opts += '<option value="bundled-llama.cpp"' + (isBundledEmbed(ep) ? ' selected' : '') + '>bundled-llama.cpp (recommended)</option>';
       provs.forEach(function(p) {
+        if (isBundledEmbed(p)) return; // folded into the recommended option above
         var loc = draft.providers[p] && draft.providers[p].is_local ? ' • local' : '';
         opts += '<option value="' + esc(p) + '"' + (p === ep ? ' selected' : '') + '>' + esc(p) + loc + '</option>';
       });
@@ -8492,8 +8620,10 @@
       var dlBanner = '';
       if (cd && cd.status === 'downloading') {
         dlBanner = '<div style="margin-bottom:1.25rem;padding:14px 18px;background:var(--surface-2);border:1px solid var(--accent-glow);border-radius:6px">'
-          + '<div style="display:flex;justify-content:space-between;align-items:center;font-size:0.8rem;color:var(--text);margin-bottom:9px"><span>Downloading <b style="font-family:var(--font-mono)">' + esc(cd.file || cd.repo || 'model') + '</b></span><span style="display:flex;align-items:center;gap:10px"><span id="chat-dl-elapsed" style="font-family:var(--font-mono);color:var(--text-dim)">' + (cd.started_at ? fmtDlElapsed(cd.started_at) : '0:00') + '</span><span id="chat-dl-pct" style="font-family:var(--font-mono);color:var(--accent)">' + (cd.pct || 0) + '%</span></span></div>'
-          + '<div style="height:8px;background:var(--surface);border-radius:4px;overflow:hidden"><div id="chat-dl-bar" style="height:100%;width:' + (cd.pct || 0) + '%;background:var(--accent);transition:width 0.3s"></div></div></div>';
+          + '<div style="display:flex;justify-content:space-between;align-items:center;font-size:0.8rem;color:var(--text);margin-bottom:9px"><span>Downloading <b style="font-family:var(--font-mono)">' + esc(cd.file || cd.repo || 'model') + '</b></span><span style="display:flex;align-items:center;gap:10px"><span id="chat-dl-elapsed" style="font-family:var(--font-mono);color:var(--text-dim)">' + (cd.started_at ? fmtDlElapsed(cd.started_at) : '0:00') + '</span><span id="chat-dl-pct" style="font-family:var(--font-mono);color:var(--accent)">' + (cd.pct || 0) + '%</span><button type="button" data-chat-dl-cancel="1" class="btn secondary" style="font-size:0.62rem;padding:2px 9px;line-height:1.25">Cancel</button></span></div>'
+          + '<div style="height:8px;background:var(--surface);border-radius:4px;overflow:hidden"><div id="chat-dl-bar" style="height:100%;width:' + (cd.pct || 0) + '%;background:var(--accent);transition:width 0.3s"></div></div>'
+          + ((cd.queued && cd.queued.length) ? '<div style="margin-top:9px;font-size:0.72rem;color:var(--muted)">Queued: ' + cd.queued.map(function(q) { return '<span style="font-family:var(--font-mono)">' + esc(q.file || q.repo) + '</span>'; }).join(', ') + '</div>' : '')
+          + '</div>';
       } else if (cd && cd.status === 'done') {
         dlBanner = '<div style="margin-bottom:1.25rem;padding:14px 18px;background:var(--surface-2);border:1px solid var(--border-ghost);border-left:3px solid var(--accent);border-radius:6px;font-size:0.82rem;color:var(--text)"><span class="badge success" style="font-size:0.6rem;margin-right:8px">downloaded</span><b style="font-family:var(--font-mono)">' + esc(cd.file || cd.repo || 'model') + '</b> is downloaded and pinned. The local runtime is bringing it up; confirm it is serving in Local runtime health above before relying on it (a degraded supervisor means it is not active yet).</div>';
       } else if (cd && cd.status === 'failed') {
@@ -8878,9 +9008,12 @@
         + '<button class="' + (tab === 'list' ? 'active' : '') + '" data-agents-tab="list">Subagents</button>'
         + '<button class="' + (tab === 'workspace' ? 'active' : '') + '" data-agents-tab="workspace">Workspace</button>'
         + '<button class="' + (tab === 'agency' ? 'active' : '') + '" data-agents-tab="agency">Agency</button>'
+        + '<button class="' + (tab === 'access' ? 'active' : '') + '" data-agents-tab="access">Access</button>'
         + '</div>';
       var render;
-      if (tab === 'agency') {
+      if (tab === 'access') {
+        render = self._renderAccessTab();
+      } else if (tab === 'agency') {
         // Agency authority lives here (moved from Settings — it governs agent autonomy). It
         // reads the shared config draft, so subscribe to 'config' and render once present.
         if (!self._configSnapshot) {
@@ -8897,6 +9030,79 @@
         var bodyClass = tab === 'workspace' ? 'agents-workspace-tab' : 'agents-tab-body';
         return tabs + '<div class="' + bodyClass + '">' + body + '</div>';
       });
+    },
+    _renderAccessTab: function() {
+      var self = this;
+      // Identity data comes from a one-shot control (not a live topic): fetch once,
+      // cache in _rbacSnapshot, re-render. _rbacRefresh() clears the cache after a write.
+      if (!self._rbacSnapshot && !self._rbacLoading) {
+        self._rbacLoading = true;
+        App._wsControlRequest('rbac.access.snapshot', {}, 15000).then(function(r) {
+          self._rbacSnapshot = r || { users: [], policies: [], presets: [], roles: [] };
+          self._rbacLoading = false; App.navigate('agents');
+        }).catch(function(err) {
+          self._rbacSnapshot = { users: [], policies: [], presets: [], roles: [], error: (err && err.message) || String(err) };
+          self._rbacLoading = false; App.navigate('agents');
+        });
+      }
+      if (!self._rbacSnapshot) {
+        return Promise.resolve('<div style="padding:1.5rem;color:var(--muted)">Loading identity…</div>');
+      }
+      var snap = self._rbacSnapshot;
+      var errBanner = snap.error
+        ? '<div style="margin-bottom:1rem;padding:12px 16px;background:var(--surface-2);border:1px solid var(--error);border-radius:6px;color:var(--error);font-size:0.82rem">Could not load identity: ' + esc(snap.error) + '</div>'
+        : '';
+
+      // Grant options: base roles + preset names.
+      var grantOpts = (snap.roles || []).concat((snap.presets || []).map(function(p) { return p.name; }));
+      var grantSelect = '<select id="rbac-grant-role" style="min-width:140px">'
+        + grantOpts.map(function(r) { return '<option value="' + esc(r) + '">' + esc(r) + '</option>'; }).join('') + '</select>';
+      var grantForm = '<div style="margin-bottom:1.5rem;padding:14px 18px;background:var(--surface-2);border:1px solid var(--border-ghost);border-radius:6px">'
+        + '<div style="font-size:0.78rem;font-weight:600;margin-bottom:9px">Grant a role or preset</div>'
+        + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">'
+        + '<input id="rbac-grant-channel" placeholder="channel" value="telegram" style="width:110px">'
+        + '<input id="rbac-grant-sender" placeholder="sender id" style="width:150px">'
+        + grantSelect
+        + '<button class="btn" data-rbac-grant="1">Grant</button></div>'
+        + '<div style="font-size:0.7rem;color:var(--muted);margin-top:7px">Granting a preset also installs its starting tool policy (unless the role’s policy was already customized).</div></div>';
+
+      // Users table.
+      var usersRows = (snap.users || []).map(function(u) {
+        var binds = (u.bindings || []).map(function(b) { return esc(b.channel + ':' + b.sender_id); }).join(', ') || '—';
+        return '<tr>'
+          + '<td style="font-family:var(--font-mono)">' + esc(u.name) + '</td>'
+          + '<td>' + esc(u.role || '—') + '</td>'
+          + '<td><span class="badge">' + esc(u.authority) + '</span></td>'
+          + '<td style="font-family:var(--font-mono);font-size:0.72rem">' + binds + '</td>'
+          + '<td><button class="btn secondary" data-rbac-remove-user="' + esc(u.id) + '" style="font-size:0.62rem;padding:2px 9px">Remove</button></td>'
+          + '</tr>';
+      }).join('');
+      var usersTable = '<div style="font-size:0.78rem;font-weight:600;margin-bottom:7px">Managed users (' + (snap.users || []).length + ')</div>'
+        + ((snap.users || []).length
+          ? '<table class="data-table" style="width:100%;margin-bottom:1.5rem"><thead><tr><th>User</th><th>Role</th><th>Authority</th><th>Bindings</th><th></th></tr></thead><tbody>' + usersRows + '</tbody></table>'
+          : '<div style="color:var(--muted);font-size:0.8rem;margin-bottom:1.5rem">No managed users yet. Grant a role above, or use <code>/grant</code> in chat.</div>');
+
+      // Role tool policies (with a compact set form + clear).
+      var polRows = (snap.policies || []).map(function(p) {
+        return '<tr>'
+          + '<td>' + esc(p.role) + '</td>'
+          + '<td>' + esc(p.mode) + '</td>'
+          + '<td style="font-family:var(--font-mono);font-size:0.72rem">' + esc((p.tools || []).join(', ')) + '</td>'
+          + '<td><button class="btn secondary" data-rbac-clear-policy="' + esc(p.role) + '" style="font-size:0.62rem;padding:2px 9px">Clear</button></td>'
+          + '</tr>';
+      }).join('');
+      var polTable = '<div style="font-size:0.78rem;font-weight:600;margin-bottom:7px">Role tool policies</div>'
+        + '<div style="font-size:0.7rem;color:var(--muted);margin-bottom:9px">Purely restrictive: a policy only forbids tools a role’s authority would otherwise allow.</div>'
+        + ((snap.policies || []).length
+          ? '<table class="data-table" style="width:100%;margin-bottom:1rem"><thead><tr><th>Role</th><th>Mode</th><th>Tools</th><th></th></tr></thead><tbody>' + polRows + '</tbody></table>'
+          : '<div style="color:var(--muted);font-size:0.8rem;margin-bottom:1rem">No custom role policies. Authority gating alone applies.</div>')
+        + '<div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">'
+        + '<input id="rbac-policy-role" placeholder="role" style="width:120px">'
+        + '<select id="rbac-policy-mode"><option value="deny">deny</option><option value="allow">allow</option></select>'
+        + '<input id="rbac-policy-tools" placeholder="tool1, tool2" style="width:200px">'
+        + '<button class="btn" data-rbac-set-policy="1">Set policy</button></div>';
+
+      return Promise.resolve(errBanner + grantForm + usersTable + polTable);
     },
     _renderRosterTab: function() {
       if (!this._rosterSnapshot) this._wsSubscribe(['roster']);
@@ -9858,7 +10064,6 @@
             'canary_model': 'Model to test with canary traffic for evaluation.',
             'blocked_models': 'Models excluded from routing. Overrides all other routing logic.',
             'per_provider_timeout_seconds': 'Max seconds to wait for a single provider response.',
-            'max_total_inference_seconds': 'Hard ceiling on total inference time including retries.',
             'max_fallback_attempts': 'Maximum number of fallback models to try before giving up.',
             'local_first': 'Prefer locally-hosted models when available and capable.',
             // --- Tiered Inference ---
@@ -12640,6 +12845,42 @@
     var agentsTab = e.target.closest('[data-agents-tab]');
     if (agentsTab) { setActiveTab('agents', agentsTab.getAttribute('data-agents-tab') || 'roster'); return; }
 
+    if (e.target.closest('[data-rbac-grant]')) {
+      var gChannel = (document.getElementById('rbac-grant-channel') || {}).value || '';
+      var gSender = (document.getElementById('rbac-grant-sender') || {}).value || '';
+      var gRole = (document.getElementById('rbac-grant-role') || {}).value || '';
+      if (!gChannel.trim() || !gSender.trim()) { toast('Channel and sender id are required', 'error'); return; }
+      App._rbacWrite('rbac.grant', { channel: gChannel.trim(), sender_id: gSender.trim(), role: gRole },
+        'Granted ' + gRole + ' to ' + gChannel.trim() + ':' + gSender.trim());
+      return;
+    }
+    var rbacRemove = e.target.closest('[data-rbac-remove-user]');
+    if (rbacRemove) {
+      var ruId = rbacRemove.getAttribute('data-rbac-remove-user');
+      requestDashboardConfirmation('Remove this user and all their identity bindings and role?',
+        { title: 'Remove user', confirmLabel: 'Remove' }).then(function(ok) {
+        if (ok) App._rbacWrite('rbac.user.remove', { user_id: ruId }, 'User removed');
+      });
+      return;
+    }
+    var rbacClear = e.target.closest('[data-rbac-clear-policy]');
+    if (rbacClear) {
+      var cRole = rbacClear.getAttribute('data-rbac-clear-policy');
+      App._rbacWrite('rbac.role_policy.set', { role: cRole, clear: true }, 'Cleared ' + cRole + ' tool policy');
+      return;
+    }
+    if (e.target.closest('[data-rbac-set-policy]')) {
+      var pRole = (document.getElementById('rbac-policy-role') || {}).value || '';
+      var pMode = (document.getElementById('rbac-policy-mode') || {}).value || 'deny';
+      var pToolsRaw = (document.getElementById('rbac-policy-tools') || {}).value || '';
+      var pTools = pToolsRaw.split(',').map(function(s) { return s.trim(); }).filter(Boolean);
+      if (!pRole.trim()) { toast('Role is required', 'error'); return; }
+      if (!pTools.length) { toast('List at least one tool (or use Clear)', 'error'); return; }
+      App._rbacWrite('rbac.role_policy.set', { role: pRole.trim(), mode: pMode, tools: pTools },
+        'Set ' + pMode + ' policy on ' + pRole.trim());
+      return;
+    }
+
     var tasksView = e.target.closest('[data-tasks-view]');
     if (tasksView) { App._tasksViewMode = tasksView.getAttribute('data-tasks-view'); App.navigate('tasks'); return; }
     var tasksAge = e.target.closest('[data-tasks-age]');
@@ -12768,6 +13009,12 @@
       });
       return;
     }
+    var dlCancelBtn = e.target.closest('[data-chat-dl-cancel]');
+    if (dlCancelBtn) {
+      dlCancelBtn.disabled = true;
+      App._cancelChatDownload();
+      return;
+    }
     var mifBtn = e.target.closest('[data-mif-repo]');
     if (mifBtn) {
       var mifRepo = mifBtn.getAttribute('data-mif-repo');
@@ -12778,12 +13025,7 @@
       ).then(function(ok) {
         if (!ok) return;
         mifBtn.disabled = true;
-        App._wsControlRequest('models.catalog.install', { repo: mifRepo, file: mifFile }, 30000).then(function(r) {
-          toast('Downloading ' + ((r && r.file) || mifFile) + '\u2026 watch the progress bar', 'success'); App._wsSubscribe(['local_runtime']);
-        }).catch(function(err) {
-          toast('Install failed: ' + ((err && err.message) || err), 'error');
-          mifBtn.disabled = false;
-        });
+        App._installModelWithConflict({ repo: mifRepo, file: mifFile }, mifFile, mifBtn);
       });
       return;
     }
@@ -12796,12 +13038,7 @@
       ).then(function(ok) {
         if (!ok) return;
         installBtn.disabled = true;
-        App._wsControlRequest('models.catalog.install', { repo: instRepo }, 30000).then(function(r) {
-          toast('Downloading ' + ((r && r.file) || instRepo) + ((r && r.quant) ? ' (' + r.quant + ')' : '') + '\u2026 watch the progress bar', 'success'); App._wsSubscribe(['local_runtime']);
-        }).catch(function(err) {
-          toast('Install failed: ' + ((err && err.message) || err), 'error');
-          installBtn.disabled = false;
-        });
+        App._installModelWithConflict({ repo: instRepo }, instRepo, installBtn);
       });
       return;
     }
@@ -15127,6 +15364,55 @@
       }
     });
   };
+  // Issue an RBAC management control, then refresh the Access tab from the server
+  // (clear the cached snapshot and re-render). successMsg is toasted on success; any
+  // backend "warning" (e.g. a preset granted but its tool policy failed to install) is
+  // surfaced too, never swallowed.
+  App._rbacWrite = function(command, patch, successMsg) {
+    return App._wsControlRequest(command, patch, 15000).then(function(r) {
+      if (r && r.warning) { toast(r.warning, 'error'); } else { toast(successMsg, 'success'); }
+      App._rbacSnapshot = null; App.navigate('agents');
+    }).catch(function(err) {
+      toast((command.replace('rbac.', '') + ' failed: ') + ((err && err.message) || err), 'error');
+    });
+  };
+  // Install a model, handling the "a download is already underway" conflict with a
+  // three-way prompt (cancel-and-replace / queue / cancel-new). Recursive: the chosen
+  // action re-issues the install with an on_conflict directive the backend honors.
+  App._installModelWithConflict = function(patch, label, btn) {
+    return App._wsControlRequest('models.catalog.install', patch, 30000).then(function(r) {
+      if (r && r.active && !patch.on_conflict) {
+        var activeName = (r.active && (r.active.file || r.active.repo)) || 'a model';
+        return requestDownloadConflictChoice(activeName, label).then(function(choice) {
+          if (!choice || choice === 'cancel') { if (btn) btn.disabled = false; return; }
+          var p2 = {};
+          Object.keys(patch).forEach(function(k) { p2[k] = patch[k]; });
+          p2.on_conflict = choice;
+          return App._installModelWithConflict(p2, label, btn);
+        });
+      }
+      if (r && r.queued) {
+        toast('Queued ' + label + (r.position ? ' (position ' + r.position + ')' : '') + ' — starts when the current download finishes', 'success');
+        App._wsSubscribe(['local_runtime']);
+        return;
+      }
+      toast('Downloading ' + ((r && r.file) || label) + ((r && r.quant) ? ' (' + r.quant + ')' : '') + ((r && r.replacing) ? ' (replacing the previous download)' : '') + '… watch the progress bar', 'success');
+      App._wsSubscribe(['local_runtime']);
+    }).catch(function(err) {
+      toast('Install failed: ' + ((err && err.message) || err), 'error');
+      if (btn) btn.disabled = false;
+    });
+  };
+
+  // Cancel the in-flight model download (the backend aborts it and, if one is queued,
+  // starts the next). Wired to the Cancel button on the download progress banner.
+  App._cancelChatDownload = function() {
+    return App._wsControlRequest('models.catalog.install.cancel', {}, 15000).then(function(r) {
+      toast(r && r.canceled ? 'Download canceled' : 'No download to cancel', r && r.canceled ? 'success' : 'info');
+      App._wsSubscribe(['local_runtime']);
+    }).catch(function(err) { toast('Cancel failed: ' + ((err && err.message) || err), 'error'); });
+  };
+
   App._wsDesiredTopics = [];
   // Subscribe to page-specific topics on navigation, unsubscribe from old ones.
   App._wsSetPageTopics = function(topics, force) {
@@ -15635,6 +15921,84 @@
   ensureAuth().then(function() { maybePromptHintPreference(); }).catch(function() {});
   onHash();
 })();
+
+  // Themed <select> enhancement. Progressive: the native <select> is kept as the value
+  // source + form binding + fallback, so if this fails settings still work. Picking an
+  // option sets the native value and dispatches a bubbling 'change', so the existing
+  // delegated settings-save path fires unchanged.
+  (function themedSelects() {
+    var SEL = 'select.settings-input, select.cal-modal-select';
+    function enhance(sel) {
+      if (!sel || sel.dataset.themed === '1' || sel.multiple) return;
+      sel.dataset.themed = '1';
+      var wrap = document.createElement('div');
+      wrap.className = 'themed-select';
+      sel.parentNode.insertBefore(wrap, sel);
+      wrap.appendChild(sel);
+      sel.classList.add('themed-select-native');
+      var trigger = document.createElement('button');
+      trigger.type = 'button';
+      trigger.className = 'themed-select-trigger';
+      var menu = document.createElement('div');
+      menu.className = 'themed-select-menu';
+      wrap.appendChild(trigger);
+      wrap.appendChild(menu);
+      function label() { var o = sel.options[sel.selectedIndex]; return o ? o.text : ''; }
+      function rebuild() {
+        trigger.textContent = label();
+        menu.innerHTML = '';
+        Array.prototype.forEach.call(sel.options, function(o, i) {
+          var item = document.createElement('div');
+          item.className = 'themed-select-option' + (i === sel.selectedIndex ? ' is-selected' : '');
+          item.textContent = o.text;
+          item.addEventListener('mousedown', function(ev) { ev.preventDefault(); choose(i); });
+          menu.appendChild(item);
+        });
+      }
+      function open() { closeAll(); rebuild(); wrap.classList.add('open'); }
+      function close() { wrap.classList.remove('open'); }
+      function choose(i) {
+        if (i >= 0 && i < sel.options.length && sel.selectedIndex !== i) {
+          sel.selectedIndex = i;
+          sel.dispatchEvent(new Event('change', { bubbles: true }));
+        }
+        trigger.textContent = label();
+        close();
+      }
+      trigger.addEventListener('click', function(ev) { ev.stopPropagation(); if (wrap.classList.contains('open')) close(); else open(); });
+      trigger.addEventListener('keydown', function(ev) {
+        if (ev.key === 'Escape') { close(); }
+        else if (ev.key === 'ArrowDown') { ev.preventDefault(); choose(Math.min(sel.selectedIndex + 1, sel.options.length - 1)); }
+        else if (ev.key === 'ArrowUp') { ev.preventDefault(); choose(Math.max(sel.selectedIndex - 1, 0)); }
+        else if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); open(); }
+      });
+      sel.addEventListener('change', function() { trigger.textContent = label(); });
+      rebuild();
+    }
+    function closeAll() {
+      var open = document.querySelectorAll('.themed-select.open');
+      for (var i = 0; i < open.length; i++) open[i].classList.remove('open');
+    }
+    function enhanceIn(root) {
+      if (!root || !root.querySelectorAll) return;
+      var list = root.querySelectorAll(SEL);
+      for (var i = 0; i < list.length; i++) enhance(list[i]);
+    }
+    document.addEventListener('click', closeAll);
+    enhanceIn(document);
+    var mo = new MutationObserver(function(muts) {
+      for (var i = 0; i < muts.length; i++) {
+        var nodes = muts[i].addedNodes;
+        for (var j = 0; j < nodes.length; j++) {
+          var n = nodes[j];
+          if (n.nodeType !== 1) continue;
+          if (n.matches && n.matches(SEL)) enhance(n);
+          enhanceIn(n);
+        }
+      }
+    });
+    mo.observe(document.body, { childList: true, subtree: true });
+  })();
   </script>
 </body>
 </html>

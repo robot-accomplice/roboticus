@@ -1,47 +1,11 @@
 package daemon
 
 import (
-	"runtime"
 	"testing"
 
 	"roboticus/internal/core"
+	"roboticus/internal/hardware"
 )
-
-// sample /proc/cpuinfo for a 2-physical-core, 2-threads-per-core CPU: 4 logical
-// processors, physical id 0, core ids 0,0,1,1 -> 2 physical cores.
-const procCPUInfo2Core4Thread = `processor	: 0
-physical id	: 0
-core id		: 0
-processor	: 1
-physical id	: 0
-core id		: 0
-processor	: 2
-physical id	: 0
-core id		: 1
-processor	: 3
-physical id	: 0
-core id		: 1
-`
-
-func TestParseLinuxPhysicalCores(t *testing.T) {
-	if got := parseLinuxPhysicalCores(procCPUInfo2Core4Thread); got != 2 {
-		t.Errorf("collapsing SMT siblings: got %d physical cores, want 2", got)
-	}
-	if got := parseLinuxPhysicalCores(""); got != 0 {
-		t.Errorf("empty cpuinfo: got %d, want 0 (caller falls back)", got)
-	}
-	// No topology fields (some VMs/containers) -> 0 so the caller falls back.
-	if got := parseLinuxPhysicalCores("processor\t: 0\nprocessor\t: 1\n"); got != 0 {
-		t.Errorf("no physical/core id: got %d, want 0", got)
-	}
-}
-
-func TestPhysicalCoreCountInvariant(t *testing.T) {
-	got := physicalCoreCount()
-	if got < 1 || got > runtime.NumCPU() {
-		t.Errorf("physicalCoreCount()=%d must be in [1, NumCPU()=%d]", got, runtime.NumCPU())
-	}
-}
 
 // The two core shares partition the whole machine — the design rationale (chat
 // gets the majority, the embedder the rest), not three opaque magic numbers.
@@ -55,14 +19,14 @@ func TestCoreSharesPartitionTheBox(t *testing.T) {
 // coresForShare returns share% of physical cores, floored at the minimum and
 // capped by the usable (cgroup-aware) budget.
 func TestCoresForShare(t *testing.T) {
-	phys := physicalCoreCount()
+	phys := hardware.PhysicalCores()
 	for _, pct := range []int{chatCoreSharePercent, embedderCoreSharePercent} {
 		want := phys * pct / wholePercent
 		if want < minSidecarThreads {
 			want = minSidecarThreads
 		}
-		if want > usableCPUs() {
-			want = usableCPUs()
+		if want > hardware.UsableCPUs() {
+			want = hardware.UsableCPUs()
 		}
 		if got := coresForShare(pct); got != want {
 			t.Errorf("coresForShare(%d): got %d, want %d (%d%% of %d physical)", pct, got, want, pct, phys)
@@ -85,29 +49,23 @@ func TestResolveChatThreads(t *testing.T) {
 	}
 	// Knob above the usable CPU budget is clamped to it (cgroup-aware ceiling).
 	cfg.Models.LocalChatHost.Threads = 1 << 20
-	if got := resolveChatThreads(cfg); got != usableCPUs() {
-		t.Errorf("oversized knob: got %d, want clamp to usable budget %d", got, usableCPUs())
+	if got := resolveChatThreads(cfg); got != hardware.UsableCPUs() {
+		t.Errorf("oversized knob: got %d, want clamp to usable budget %d", got, hardware.UsableCPUs())
 	}
 	// Auto (knob unset) == the chat core share.
-	phys := physicalCoreCount()
+	phys := hardware.PhysicalCores()
 	if got, want := resolveChatThreads(&core.Config{}), coresForShare(chatCoreSharePercent); got != want {
 		t.Errorf("auto: got %d, want %d (%d%% of %d physical)", got, want, chatCoreSharePercent, phys)
 	}
 	// Never exceed the usable CPU budget — the container-oversubscription guard.
-	if got := resolveChatThreads(&core.Config{}); got > usableCPUs() {
-		t.Errorf("auto threads %d exceed usable CPU budget %d (would oversubscribe a CPU-limited host)", got, usableCPUs())
+	if got := resolveChatThreads(&core.Config{}); got > hardware.UsableCPUs() {
+		t.Errorf("auto threads %d exceed usable CPU budget %d (would oversubscribe a CPU-limited host)", got, hardware.UsableCPUs())
 	}
 	// The regression: a host with enough physical cores AND budget must scale past the old fixed 4.
-	if phys >= 7 && usableCPUs() >= 7 {
+	if phys >= 7 && hardware.UsableCPUs() >= 7 {
 		if got := resolveChatThreads(&core.Config{}); got <= 4 {
 			t.Errorf("on a %d-physical host auto threads must exceed the old fixed 4, got %d", phys, got)
 		}
-	}
-}
-
-func TestUsableCPUsInvariant(t *testing.T) {
-	if got := usableCPUs(); got < 1 || got > runtime.NumCPU() {
-		t.Errorf("usableCPUs()=%d must be in [1, NumCPU()=%d]", got, runtime.NumCPU())
 	}
 }
 
@@ -115,7 +73,37 @@ func TestResolveEmbedderThreads(t *testing.T) {
 	if got, want := resolveEmbedderThreads(), coresForShare(embedderCoreSharePercent); got != want {
 		t.Errorf("embedder: got %d, want %d (%d%% of physical)", got, want, embedderCoreSharePercent)
 	}
-	if got := resolveEmbedderThreads(); got < minSidecarThreads || got > usableCPUs() {
-		t.Errorf("resolveEmbedderThreads()=%d must be in [%d, %d]", got, minSidecarThreads, usableCPUs())
+	if got := resolveEmbedderThreads(); got < minSidecarThreads || got > hardware.UsableCPUs() {
+		t.Errorf("resolveEmbedderThreads()=%d must be in [%d, %d]", got, minSidecarThreads, hardware.UsableCPUs())
+	}
+}
+
+// TestResolveChatTuning pins the no-hardcoding contract for the chat sidecar
+// invocation: an empty config falls back to the built-in defaults (behavior-
+// preserving), and explicit operator knobs are honored verbatim.
+func TestResolveChatTuning(t *testing.T) {
+	// AUTO (empty config): batch/ubatch fall back to the built-in defaults and GpuLayers
+	// stays 0 (flag omitted). CtxSize is host-adaptive (RAM-derived), NOT a fixed default, so
+	// it is pinned via an injected host snapshot rather than the live hardware.Detect path,
+	// which is environment-dependent: a RAM-tight CI runner derives a window below the ceiling
+	// (the prior `!= chatCtxSize` assertion failed on a ~14 GiB Linux runner, deriving 14336).
+	// On an ample-RAM host the derivation saturates at the ceiling.
+	def := resolveChatTuningFor(&core.Config{}, hardware.Assessment{TotalRAMBytes: 64 * gib})
+	if def.CtxSize != chatCtxCeiling || def.BatchSize != chatBatchSize || def.UbatchSize != chatUbatchSize {
+		t.Errorf("AUTO tuning must derive the ctx ceiling on an ample-RAM host and default batch/ubatch; got %+v", def)
+	}
+	// AUTO GpuLayers is now hardware-derived (resolveGpuLayers): 0 on a CPU-only host so
+	// the flag is omitted, full offload where a GPU backend serves. Pin the CPU case
+	// deterministically via an injected assessment (the full backend matrix is covered
+	// by TestResolveGpuLayers).
+	if cpu := resolveChatTuningFor(&core.Config{}, hardware.Assessment{GPU: hardware.GPUBackendCPU}); cpu.GpuLayers != 0 {
+		t.Errorf("AUTO GpuLayers on a CPU host must be 0 (omit --n-gpu-layers); got %d", cpu.GpuLayers)
+	}
+	// Explicit knobs are honored verbatim.
+	cfg := &core.Config{}
+	cfg.Models.LocalChatHost = core.LocalChatHostConfig{CtxSize: 4096, BatchSize: 128, UbatchSize: 64, GpuLayers: 15}
+	got := resolveChatTuning(cfg)
+	if got.CtxSize != 4096 || got.BatchSize != 128 || got.UbatchSize != 64 || got.GpuLayers != 15 {
+		t.Errorf("explicit knobs must be honored; got %+v", got)
 	}
 }

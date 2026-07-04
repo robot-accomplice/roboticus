@@ -183,6 +183,7 @@ func runExercisePrompt(ctx context.Context, req ExerciseRequest, model string, m
 		TotalIterations:   req.Iterations,
 		LatencyMs:         dispatch.LatencyMs,
 		ModelLatencyMs:    modelLatencyMs,
+		TokensPerSec:      EffectiveTokensPerSecond(dispatch.ResponseText, modelLatencyMs),
 		PromptTimeoutMs:   promptTimeout.Milliseconds(),
 		TurnID:            dispatch.TurnID,
 		PhaseTimings:      dispatch.PhaseTimings,
@@ -197,6 +198,10 @@ func runExercisePrompt(ctx context.Context, req ExerciseRequest, model string, m
 		mr.Fail++
 		outcome.Err = err
 		outcome.OutcomeClass = classifyExerciseFailure(err, dispatch.LatencyMs, promptTimeout, outcome.ModelStateStart, outcome.ModelStateEnd)
+	case dispatch.ResponseRejected || ExerciseContentIsFrameworkWithheld(dispatch.ResponseText):
+		mr.Fail++
+		outcome.Content = dispatch.ResponseText
+		outcome.OutcomeClass = ExerciseOutcomeResponseRejected
 	case dispatch.ResponseText == "":
 		mr.Fail++
 		outcome.OutcomeClass = ExerciseOutcomeEmptyResponse

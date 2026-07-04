@@ -250,11 +250,9 @@ func TestAvailableSkillsTool_WithStore(t *testing.T) {
 
 	var out struct {
 		Skills []struct {
-			Name      string   `json:"name"`
-			Kind      string   `json:"kind"`
-			Triggers  []string `json:"triggers"`
-			ToolChain []string `json:"tool_chain"`
-			Enabled   bool     `json:"enabled"`
+			ID      string `json:"id"`
+			Brief   string `json:"brief"`
+			Enabled bool   `json:"enabled"`
 		} `json:"skills"`
 		Count   int `json:"count"`
 		Enabled int `json:"enabled_count"`
@@ -265,11 +263,11 @@ func TestAvailableSkillsTool_WithStore(t *testing.T) {
 	if out.Count != 1 || out.Enabled != 1 {
 		t.Fatalf("counts = %+v", out)
 	}
-	if len(out.Skills) != 1 || out.Skills[0].Name != "research-skill" {
+	if len(out.Skills) != 1 || out.Skills[0].ID != "research-skill" {
 		t.Fatalf("skills = %+v", out.Skills)
 	}
-	if len(out.Skills[0].Triggers) != 2 || len(out.Skills[0].ToolChain) != 2 {
-		t.Fatalf("expected parsed trigger/tool arrays, got %+v", out.Skills[0])
+	if out.Skills[0].Brief != "Research helper" {
+		t.Fatalf("expected terse brief from description, got %q", out.Skills[0].Brief)
 	}
 }
 

@@ -50,6 +50,26 @@ relying on auto-detection.
 A non-operator allow-listed peer is unaffected by this and stays at peer. A2A
 peers receive peer authority and never operator.
 
+## Onboarding Others In-Chat
+
+Once you are the operator, you can confer a role on another sender from within a
+channel, without editing config on the host:
+
+```
+/grant <role> <sender_id>      # role: operator, peer, or external
+```
+
+For example `/grant peer 12345` binds sender `12345` to the peer role. Onboarding
+is operator-initiated by design: the command is HARD-gated on operator authority,
+a sender can never self-claim a role, and an operator cannot grant a role to
+themselves. The `/grant` verb is parsed in the connector and never routed to the
+model, so it cannot be reinterpreted as a normal turn; the daemon then resolves
+your actual configured authority (a config/TOML operator is recognized, not
+silently refused), authorizes the request, and writes the RBAC binding atomically.
+A malformed command or an unknown role gets an explicit refusal reply, never a
+silent drop. The RBAC binding is authoritative: removing the sender from
+`operator_sender_ids` later does not revoke a role conferred this way.
+
 ## Operator Was Formerly Creator
 
 The top human authority level was previously named `Creator`. It was renamed to

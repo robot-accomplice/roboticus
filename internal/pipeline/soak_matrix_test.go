@@ -277,8 +277,9 @@ func TestSoakMatrix_TurnCreated(t *testing.T) {
 // blockingInjection is a test injection checker that always blocks.
 type blockingInjection struct{}
 
-func (b *blockingInjection) CheckInput(_ string) core.ThreatScore { return 0.9 }
-func (b *blockingInjection) Sanitize(s string) string             { return s }
+func (b *blockingInjection) CheckInput(_ string) core.ThreatScore       { return 0.9 }
+func (b *blockingInjection) Sanitize(s string) string                   { return s }
+func (b *blockingInjection) StripInboundControlMarkers(s string) string { return s }
 
 // TestSoak_ConcurrentSafety runs multiple concurrent pipeline invocations
 // to verify there are no data races.

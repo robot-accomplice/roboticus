@@ -221,30 +221,30 @@ func (p *Pipeline) persistenceContext() (context.Context, context.CancelFunc) {
 // inference-storm suspect), and with all-in-on-shaping its forgiveness is redundant
 // because guard exhaustion delivers the model's content anyway. So the judge is
 // skipped in that case.
-// inferenceRouteIsLocal reports whether this turn's inference routes to a slow
-// local model (the primary route is local). On such a route — typically a
-// single-slot CPU-bound host — post-success guard/verifier RE-RUNS serialize
-// behind the one slot and compound into a multi-minute wedge that saturates the
-// model and trips the breaker (F28: strixfeind, a verification/guard-recovery turn
-// ground 169s, pegged the sidecar to ~892% CPU, then opened the breaker for every
-// later turn). So when true the pipeline issues NO extra model re-runs (it delivers
-// the first shaped output) and skips the grounding judge — consistent with all-in-
-// on-shaping, where guard exhaustion delivers the model's content anyway.
+// inferenceRouteIsLocal reports whether THIS turn's inference routes to a slow local
+// model. On such a route — typically a single-slot CPU-bound host — post-success
+// guard/verifier RE-RUNS serialize behind the one slot and compound into a multi-minute
+// wedge that saturates the model and trips the breaker (F28: strixfeind, a
+// verification/guard-recovery turn ground 169s, pegged the sidecar to ~892% CPU, then
+// opened the breaker for every later turn). So when true the pipeline issues NO extra
+// model re-runs (it delivers the first shaped output) and skips the grounding judge —
+// consistent with all-in-on-shaping, where guard exhaustion delivers the model's
+// content anyway.
 //
-// It tests the route the call ACTUALLY takes (the primary), not whether a cloud
-// provider is merely configured: prod/strixfeind keep cloud configured-but-off yet
-// route the turn (and its re-runs) to the local primary — exactly the blind spot
-// the old Status()-based check and the workspace judge's anyNonLocalProvider gate
-// both had.
-func (p *Pipeline) inferenceRouteIsLocal() bool {
-	return p.llmSvc != nil && p.llmSvc.RouteIsLocal(p.llmSvc.Primary())
+// It delegates to llm.Service.EffectiveRouteIsLocal, which resolves the route the turn
+// ACTUALLY takes — honoring the per-turn model override (agency/prefer-local turns bind
+// to the bundled-local route) the same way Complete() routes. Re-deriving from Primary()
+// here was the F28 blind spot: a cloud-primary host with a prefer-local override read
+// the cloud primary and let the slow-local re-runs storm the one slot.
+func (p *Pipeline) inferenceRouteIsLocal(ctx context.Context) bool {
+	return p.llmSvc != nil && p.llmSvc.EffectiveRouteIsLocal(ctx)
 }
 
 // groundingJudgeRouteSlow reports whether the grounding judge would run on a slow
 // local route — skip it then: under all-in-on-shaping its forgiveness is redundant
 // (exhaustion delivers content) and a slow-local judge call is a wedge/storm suspect.
-func (p *Pipeline) groundingJudgeRouteSlow() bool {
-	return p.inferenceRouteIsLocal()
+func (p *Pipeline) groundingJudgeRouteSlow(ctx context.Context) bool {
+	return p.inferenceRouteIsLocal(ctx)
 }
 
 // groundingJudgeForgiveFunc returns the forgive-only adjudication closure for
@@ -252,7 +252,7 @@ func (p *Pipeline) groundingJudgeRouteSlow() bool {
 // judge only for in-scope behavioral guards, and records an observable
 // consultation event (forgave/upheld/error + reason + latency) for the turn via
 // dr — so the judge's decision is never silent. dr may be nil (telemetry skipped).
-func (p *Pipeline) groundingJudgeForgiveFunc(dr *TurnDiagnosticsRecorder) func(ApplyResult, *GuardContext) bool {
+func (p *Pipeline) groundingJudgeForgiveFunc(ctx context.Context, dr *TurnDiagnosticsRecorder) func(ApplyResult, *GuardContext) bool {
 	if !p.groundingJudgeEnabled || p.groundingJudge == nil {
 		return nil
 	}
@@ -265,7 +265,7 @@ func (p *Pipeline) groundingJudgeForgiveFunc(dr *TurnDiagnosticsRecorder) func(A
 		// forgiveness is redundant (guard exhaustion now delivers the model's content
 		// regardless). A slow-local judge call is a guaranteed-slow waste and a
 		// storm suspect (it runs on a detached context against the busy local host).
-		if p.groundingJudgeRouteSlow() {
+		if p.groundingJudgeRouteSlow(ctx) {
 			return false
 		}
 		guardName := strings.SplitN(r.Violations[0], ":", 2)[0]

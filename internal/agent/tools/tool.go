@@ -77,6 +77,32 @@ type Context struct {
 	// names actually loaded and any unknown names. Nil when hydration is not
 	// wired (tests, non-loop callers) — request_tools degrades gracefully.
 	RequestTools func(names []string) (loaded []string, unknown []string)
+
+	// ListTools returns the discoverable tool catalog (name + one-line description),
+	// optionally filtered by a search query. Set by the ReAct loop (closes over the
+	// registry). Nil when not wired (tests, non-loop callers) — get_tool_list degrades
+	// gracefully. This is the ACTIVE counterpart to the passively-injected catalog:
+	// the injected catalog is token-capped and compacts out the long tail on a large
+	// tool set, so this lets the model see a tool that was dropped from the passive
+	// view before it request_tools it by name.
+	ListTools func(query string) []ToolCatalogEntry
+
+	// FetchAsset downloads a remote binary asset (image/media) to bytes via the
+	// SSRF-protected, size-capped channel MediaService, so the agent can actually
+	// fulfill "download this image" instead of falsely denying the capability. Set by
+	// the daemon (which owns MediaService); nil when not wired — fetch_asset degrades
+	// gracefully. The tool writes the returned bytes to the per-turn artifact dir.
+	FetchAsset func(ctx context.Context, url string, maxBytes int64) (*FetchedAsset, error)
+}
+
+// FetchedAsset is the result of a FetchAsset download: raw bytes plus the server's
+// content-type, a suggested filename, and the byte size. A tools-package type so this
+// package never imports the channel layer that produces it.
+type FetchedAsset struct {
+	Data        []byte
+	ContentType string
+	Filename    string
+	SizeBytes   int64
 }
 
 // GetFS returns the filesystem, defaulting to real OS operations.

@@ -91,7 +91,16 @@ func evaluateOutputQuality(output, taskDescription string) QualityResult {
 
 // ── Prefer Local Model ──────────────────────────────────────────────────────
 // Matches Rust's prefer_local_model: scan fallbacks for a local provider.
-
+//
+// findLocalModel and findAgencyLocalRoute deliberately SELECT the override
+// target by provider HEALTH (Status().State == 0 / closed), not by RouteIsLocal:
+// they choose WHICH local provider a turn binds to, and the gate
+// EffectiveRouteIsLocal then reads that selected override — so the selector and
+// the gate cannot disagree on a given turn (the F28 divergence is closed at the
+// gate, not here). Selecting an unhealthy provider would only bind a turn to a
+// dead route, so health is the correct selection predicate here. Documented-
+// intentional second predicate, NOT a silent third routing path (Auditor
+// residual, 2026-06-27).
 func (p *Pipeline) findLocalModel() string {
 	if p.llmSvc == nil {
 		return ""
@@ -188,14 +197,15 @@ func (p *Pipeline) maybeCheckpoint(ctx context.Context, session *Session, turnID
 		}
 	}
 
-	// System prompt hash for versioning.
+	// Memory-summary hash for checkpoint versioning (NOT the assembled system prompt;
+	// the assembled-prompt hash lives in the system_prompt_assembled diagnostic).
 	h := sha256.Sum256([]byte(memorySummary))
-	promptHash := hex.EncodeToString(h[:8])
+	memorySummaryHash := hex.EncodeToString(h[:8])
 
 	repo := db.NewCheckpointRepository(p.store)
 	err := repo.SaveRecord(ctx, db.CheckpointRecord{
 		SessionID:          session.ID,
-		SystemPromptHash:   promptHash,
+		MemorySummaryHash:  memorySummaryHash,
 		MemorySummary:      memorySummary,
 		ConversationDigest: digest,
 		TurnCount:          turnCount,

@@ -51,6 +51,7 @@ var (
 )
 
 func preprocess(content string) string {
+	content = stripControlChars(content)
 	content = internalMetadataRe.ReplaceAllString(content, "")
 	content = orchestrationRe.ReplaceAllString(content, "")
 	content = bracketCitationRe.ReplaceAllString(content, "")

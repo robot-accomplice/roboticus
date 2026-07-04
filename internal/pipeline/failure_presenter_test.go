@@ -46,13 +46,32 @@ func TestUserVisibleFailureMessage_DatabaseBusyIsHonestTransient(t *testing.T) {
 	if !strings.Contains(strings.ToLower(msg), "busy") {
 		t.Fatalf("message = %q, want honest transient-busy explanation", msg)
 	}
-	if strings.Contains(msg, "Something went wrong and we couldn't complete this request.") {
+	if strings.Contains(msg, "Something unexpected went wrong and we couldn't complete this request.") {
 		t.Fatalf("transient database-busy was masked as a generic request failure: %q", msg)
 	}
 	for _, leaked := range []string{"SQLITE_BUSY", "database is locked"} {
 		if strings.Contains(msg, leaked) {
 			t.Fatalf("message leaked raw driver detail %q: %q", leaked, msg)
 		}
+	}
+}
+
+// The generic ErrLLM catch-all (an unclassified model-layer error, reached after the
+// routing/fallback + retry machinery already failed) must NOT be a content-free,
+// model-blaming dead-end. The scrapped "unable to get a meaningful response" giveup
+// violated the presenter's bar: honest our-side attribution + a concrete next step,
+// never a giveup. WHY this matters: a dead-end giveup reads as the model judging the
+// request unanswerable and leaves the operator with nothing to do.
+func TestUserVisibleFailureMessage_GenericLLMErrorIsHonestNotADeadEnd(t *testing.T) {
+	msg := UserVisibleFailureMessage(core.WrapError(core.ErrLLM, "thinking failed", errors.New("unexpected decode glitch")))
+	if strings.Contains(strings.ToLower(msg), "meaningful response") {
+		t.Fatalf("the scrapped canned giveup resurfaced: %q", msg)
+	}
+	if !strings.Contains(strings.ToLower(msg), "on our side") {
+		t.Fatalf("message must attribute the failure to our side, not the request: %q", msg)
+	}
+	if !strings.Contains(strings.ToLower(msg), "send it again") {
+		t.Fatalf("message must offer a concrete next step, not give up: %q", msg)
 	}
 }
 

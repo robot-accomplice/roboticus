@@ -116,7 +116,20 @@ func cmdWhoami(_ context.Context, _ string, s *Session) (*Outcome, error) {
 
 // ── /clear ────────────────────────────────────────────────────────────────────
 
-func cmdClear(_ context.Context, _ string, s *Session) (*Outcome, error) {
+func (h *BotCommandHandler) cmdClear(ctx context.Context, _ string, s *Session) (*Outcome, error) {
+	// Real /clear: archive the current active session so the NEXT message in this scope
+	// resolves to a FRESH session. resolveSession selects the scope's status='active'
+	// session; archiving the current one leaves none, forcing createSessionWithScope to
+	// mint a new session with empty context. Archiving also fires the OnSessionArchived
+	// hooks, which evict this session's prefix-cache boundary key (daemon eviction path).
+	// Previously this returned the same session ID and archived nothing, so /clear cleared
+	// nothing — the next turn kept every prior message (the recall-loop's amplifier).
+	if h.store == nil {
+		return &Outcome{SessionID: s.ID, Content: "Cannot clear: session store unavailable."}, nil
+	}
+	if err := h.store.ArchiveSession(ctx, s.ID); err != nil {
+		return nil, fmt.Errorf("clear: archive session: %w", err)
+	}
 	return &Outcome{
 		SessionID: s.ID,
 		Content:   "Context cleared. Starting fresh.",

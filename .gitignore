@@ -92,3 +92,6 @@ docs/plans/
 tmp-audit/
 brag-output/
 tmp-soak-suite/
+
+# Ephemeral working artifacts (logs, captures, packets, mockups) are never tracked
+tmp-*

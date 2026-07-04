@@ -252,13 +252,19 @@ func TestRecallMemory_EmptyResultDoesNotInviteUserNarration(t *testing.T) {
 		t.Fatalf("execute: %v", err)
 	}
 	out := strings.ToLower(result.Output)
-	// The empty-recall result must steer the model to answer from context and NOT
-	// report the lookup failure to the user (the model parroted "there was a
-	// failure to retrieve specific stored memories" to the user otherwise).
-	if !strings.Contains(out, "do not tell the user") {
-		t.Errorf("empty memory result must instruct non-disclosure, got: %q", result.Output)
+	// Empty recall must return a NEUTRAL machine signal, never reflectable imperative prose:
+	// a weak local model echoes an in-result "do not tell the user..." instruction verbatim to
+	// the user (it parroted "there was a failure to retrieve specific stored memories"
+	// otherwise). The behavioral steering must live in the tool DESCRIPTION (the schema the
+	// model reads as instruction), single-sourced — not in the result content.
+	if !strings.Contains(out, emptyRecallSignal) {
+		t.Errorf("empty recall must return the neutral %q signal, got: %q", emptyRecallSignal, result.Output)
 	}
-	if strings.Contains(out, "this topic may not have been stored in memory") {
-		t.Errorf("empty memory result must not read as a user-facing fact, got: %q", result.Output)
+	if strings.Contains(out, "do not tell the user") {
+		t.Errorf("empty recall result must NOT carry reflectable imperative prose, got: %q", result.Output)
+	}
+	// The non-disclosure steering must be single-sourced into the tool description.
+	if !strings.Contains(strings.ToLower(tool.Description()), "do not tell the user") {
+		t.Errorf("empty-recall steering must live in the tool description, got: %q", tool.Description())
 	}
 }

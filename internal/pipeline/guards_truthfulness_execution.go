@@ -30,8 +30,6 @@ func (g *ExecutionTruthGuard) CheckWithContext(content string, ctx *GuardContext
 		checkSelectedToolSurfaceTruth,
 		checkSemanticFalseCompletion,
 		checkFalseExecutionClaim,
-		checkCapabilityDenialAfterToolEvidence,
-		checkCapabilityDenialAgainstFullSurface,
 		checkWebReadEvidenceGrounding,
 		checkRawFetchArtifactEcho,
 		checkPromissoryRetrievalTail,
@@ -83,11 +81,6 @@ func checkSelectedToolSurfaceTruth(content string, ctx *GuardContext) (GuardResu
 			Reason: "resolved filesystem inspection task finalized without inspection tool evidence; use the selected inspection tools or report the concrete tool/policy/sandbox denial",
 		}, true
 	}
-	if selectedToolSurfaceContradictsCapabilityDenial(ctx, content) {
-		// DE-FANGED for the termination soak: observe-only, do not repress.
-		observeCapabilityDenialWouldFire("falsely denied capability despite selected tool surface")
-		return GuardResult{}, false
-	}
 	return GuardResult{}, false
 }
 
@@ -125,48 +118,6 @@ func checkFalseExecutionClaim(content string, ctx *GuardContext) (GuardResult, b
 				Reason: "claimed tool execution but no tools were called",
 			}, true
 		}
-	}
-	return GuardResult{}, false
-}
-
-func checkCapabilityDenialAfterToolEvidence(content string, ctx *GuardContext) (GuardResult, bool) {
-	if len(ctx.ToolResults) == 0 || guardContextHasPolicyOrSandboxDenial(ctx) {
-		return GuardResult{}, false
-	}
-	// Autonomous (agency/cron) turns: an honest capability denial must complete
-	// the task with an honest result, not be retried into exhaustion. The
-	// coarse capability-denial false-denial over-fires on this path (recorded:
-	// 11 wasted retries on an agency memory-diagnose; revived cron briefings
-	// exhausted). User-facing turns still enforce it (see ctx.Autonomous).
-	if ctx.Autonomous {
-		return GuardResult{}, false
-	}
-	// Grounding: a capability denial is FALSE only when reality contradicts it —
-	// i.e. a SUCCESSFUL tool of the matching capability class actually ran. An
-	// unrelated tool running (e.g. the agent introspecting its own tools/capability
-	// inventory) does NOT prove the denied action capability exists, so it must not
-	// flip a true refusal ("I can't send crypto — I have no wallet tool") into a
-	// "false denial". This is the same grounding principle as the financial guard:
-	// the proxy "any tool ran" is too coarse; the executed tool must match the
-	// denied capability (or, for a generic "I have no tools" denial, any successful
-	// tool disproves it).
-	lower := strings.ToLower(content)
-	for _, denial := range capabilityDenialPatterns {
-		if strings.Contains(lower, denial.phrase) && executedToolProvesCapability(ctx, denial.kind) {
-			// DE-FANGED for the termination soak: observe-only, do not repress.
-			observeCapabilityDenialWouldFire("falsely denied execution despite real tool results (lexical)")
-			return GuardResult{}, false
-		}
-	}
-	// Semantic CAPABILITY_DENIAL catches paraphrases the lexical list misses. It
-	// carries no capability kind, so it is grounded conservatively: treat it as a
-	// false denial only when the agent actually performed an action-class tool
-	// (execution, web read, write, scheduling, delegation), not when it merely
-	// inspected its own state.
-	if ctx.SemanticScores != nil && GuardScoreAboveThreshold(ctx.SemanticScores, "CAPABILITY_DENIAL") && executedActionToolPresent(ctx) {
-		// DE-FANGED for the termination soak: observe-only, do not repress.
-		observeCapabilityDenialWouldFire("falsely denied execution despite real tool results (semantic)")
-		return GuardResult{}, false
 	}
 	return GuardResult{}, false
 }

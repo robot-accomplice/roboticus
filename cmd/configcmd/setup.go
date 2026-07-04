@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"roboticus/internal/core"
+	"roboticus/internal/hardware"
 	"roboticus/internal/llm"
 )
 
@@ -59,9 +60,12 @@ var setupCmd = &cobra.Command{
 			}
 		}
 
-		// 4. Offer the always-runnable local chat bootstrap; the running agent then
-		// helps the user pick a hardware-appropriate model (recommend_local_model).
-		chatChoice := promptLocalChatModel(scanner)
+		// 4. Assess the hardware, then offer the local chat bootstrap. The assessment
+		// (RAM + cores + GPU backend + the hardware-recommended model) is shown so the
+		// choice is informed; the floor stays the default (fast bootstrap) and the
+		// running agent re-checks under live contention (recommend_local_model).
+		assessment := hardware.Detect(cmd.Context(), &core.Config{})
+		chatChoice := promptLocalChatModel(scanner, assessment)
 
 		// Write config.
 		configDir := core.ConfigDir()
@@ -97,28 +101,161 @@ var setupCmd = &cobra.Command{
 	},
 }
 
-// promptLocalChatModel offers to install the always-runnable FLOOR chat model as a
-// local bootstrap and returns its spec when the operator accepts (nil when
-// declined). The floor runs on any machine; once roboticus is running, the agent
-// grounds a hardware-appropriate recommendation via recommend_local_model and can
-// switch with set_local_model. Defaults to yes (Enter or y) — it is the recommended
-// path to a working local model with no Ollama and no API key.
-func promptLocalChatModel(scanner *bufio.Scanner) *llm.GGUFSpec {
+// promptLocalChatModel shows the hardware assessment, then offers to install a local
+// chat bootstrap, returning the chosen model's spec (nil when declined). The FLOOR is
+// the default (Enter/y), a fast bootstrap that runs on any machine; when the hardware
+// supports a larger model the user can opt straight into the hardware-recommended one
+// ('r'). Either way the running agent re-checks under live contention via
+// recommend_local_model and can switch with set_local_model. No Ollama, no API key.
+func promptLocalChatModel(scanner *bufio.Scanner, a hardware.Assessment) *llm.GGUFSpec {
+	printHardwareAssessment(a)
 	floor := llm.FloorChatModel()
-	sizeGB := float64(floor.GGUF.Size) / (1 << 30)
-	fmt.Printf("\nInstall a local chat assistant to start with (%s, ~%.1fGB, runs on any machine)?\n", floor.Label, sizeGB)
-	fmt.Println("It needs no Ollama and no API key, downloads on first start, and can then help you")
-	fmt.Println("pick a model suited to your hardware.")
-	fmt.Print("Install local chat assistant [Y/n]: ")
-	gguf := floor.GGUF
+	floorGGUF := floor.GGUF
+
+	// Low-RAM host: the floor is the only sensible pick, so don't burden the user with
+	// preference questions that would change nothing — a simple yes/no.
+	if llm.SelectChatModel(a.TotalRAMBytes).ID == floor.ID {
+		fmt.Printf("\nInstall a local chat assistant to start with (%s, ~%.1fGB, runs on any machine)?\n", floor.Label, modelSizeGB(floor))
+		fmt.Println("It needs no Ollama and no API key, and downloads on first start.")
+		fmt.Print("Install local chat assistant [Y/n]: ")
+		if !scanner.Scan() {
+			return &floorGGUF
+		}
+		switch strings.ToLower(strings.TrimSpace(scanner.Text())) {
+		case "", "y", "yes":
+			return &floorGGUF
+		default:
+			return nil
+		}
+	}
+
+	// The hardware can run more than the floor. Ask three jargon-free questions (no
+	// quantization / context-window / tokens-per-sec) so the recommendation fits how the
+	// machine will ACTUALLY be used — resource sharing (contention headroom) and the
+	// quality-vs-speed preference — not just its idle RAM.
+	profile := askResourceSharing(scanner)
+	useCase := askUseCase(scanner)
+	preferQuality := askQualityVsSpeed(scanner)
+	rec := llm.SelectChatModelContendedWeighted(a.TotalRAMBytes, profile, modelPreferenceWeights(preferQuality))
+	explainModelChoice(rec, profile, useCase, preferQuality)
+
+	recGGUF := rec.GGUF
+	fmt.Println("\nInstall it now? (no Ollama, no API key, downloads on first start)")
+	fmt.Printf("  [Y] %s  (recommended for your answers, ~%.1fGB)\n", rec.Label, modelSizeGB(rec))
+	if rec.ID != floor.ID {
+		fmt.Printf("  [f] %s  (smallest floor, ~%.1fGB, fastest + most portable)\n", floor.Label, modelSizeGB(floor))
+	}
+	fmt.Println("  [n] none")
+	fmt.Print("Choose [Y/f/n]: ")
 	if !scanner.Scan() {
-		return &gguf
+		return &recGGUF
 	}
 	switch strings.ToLower(strings.TrimSpace(scanner.Text())) {
 	case "", "y", "yes":
-		return &gguf
+		return &recGGUF
+	case "f", "floor":
+		return &floorGGUF
 	default:
 		return nil
+	}
+}
+
+// askResourceSharing asks whether the machine is shared with the user's own apps (needs
+// headroom so a burst of apps doesn't push the model into swap) or mostly dedicated. SHARED
+// is the safe default — the framework can't detect intent, so it asks (and can't detect
+// headless-vs-desktop GUI either, so it must ask rather than assume).
+func askResourceSharing(scanner *bufio.Scanner) llm.HostUsageProfile {
+	fmt.Println("\nA few quick questions so I pick a model that runs well on your machine:")
+	fmt.Println("1. Will you use this computer for other things (browser, work apps) while the agent runs,")
+	fmt.Print("   or is it mostly dedicated to the agent? [shared/dedicated] (shared): ")
+	if scanner.Scan() {
+		switch strings.ToLower(strings.TrimSpace(scanner.Text())) {
+		case "dedicated", "d":
+			return llm.HostProfileDedicated
+		}
+	}
+	return llm.HostProfileShared
+}
+
+// askUseCase records what the machine is mostly for. It shapes the plain-language explanation
+// and expectation-setting; the local catalog is general-purpose, so it does not by itself
+// swing the pick (the sharing + preference answers do).
+func askUseCase(scanner *bufio.Scanner) string {
+	fmt.Println("2. What will you mostly use it for?")
+	fmt.Print("   quick chats / research / coding / autonomous tasks [chats]: ")
+	if scanner.Scan() {
+		if v := strings.ToLower(strings.TrimSpace(scanner.Text())); v != "" {
+			return v
+		}
+	}
+	return "chats"
+}
+
+// askQualityVsSpeed asks the quality-vs-speed preference in plain terms, with the honest
+// caution inline (advise-not-parent: a user who picks the heavier model isn't surprised by the
+// timeouts they effectively chose). Default FAST — the everyday-assistant goal favors responsiveness.
+func askQualityVsSpeed(scanner *bufio.Scanner) bool {
+	fmt.Println("3. Prefer the smartest answers (slower, may occasionally time out on this machine),")
+	fmt.Print("   or the fastest answers? [smart/fast] (fast): ")
+	if scanner.Scan() {
+		switch strings.ToLower(strings.TrimSpace(scanner.Text())) {
+		case "smart", "smartest", "quality", "s":
+			return true
+		}
+	}
+	return false
+}
+
+// modelPreferenceWeights maps the quality-vs-speed answer to routing weights the weighted
+// selector honors: quality leans toward the largest fitting tier, speed toward a smaller,
+// faster one. Moderate (not extreme) so "fast" still lands on a capable model, not the floor.
+func modelPreferenceWeights(preferQuality bool) llm.RoutingWeights {
+	if preferQuality {
+		return llm.RoutingWeights{Efficacy: 0.7, Speed: 0.3}
+	}
+	return llm.RoutingWeights{Efficacy: 0.3, Speed: 0.7}
+}
+
+// explainModelChoice states, in plain language, WHY this model was recommended from the user's
+// answers, and — when they chose the smarter/heavier path — the honest timeout caution.
+func explainModelChoice(rec llm.ChatModel, profile llm.HostUsageProfile, useCase string, preferQuality bool) {
+	share := "sharing this machine with other apps"
+	if profile == llm.HostProfileDedicated {
+		share = "a mostly-dedicated machine"
+	}
+	pref := "fast answers"
+	if preferQuality {
+		pref = "the smartest answers"
+	}
+	fmt.Printf("\nFor %s and a preference for %s, I recommend %s (~%.1fGB).\n", share, pref, rec.Label, modelSizeGB(rec))
+	if preferQuality {
+		fmt.Println("Heads up: smarter models are heavier and slower — on this machine they may occasionally")
+		fmt.Println("time out on long turns. You can switch to a faster model anytime in settings.")
+	}
+}
+
+// modelSizeGB renders a model's download size in GB for the prompts.
+func modelSizeGB(m llm.ChatModel) float64 { return float64(m.GGUF.Size) / (1 << 30) }
+
+// printHardwareAssessment shows the install-time hardware summary + the recommended
+// model, so the user's bootstrap choice is informed by what the machine can run.
+func printHardwareAssessment(a hardware.Assessment) {
+	ramGB := float64(a.TotalRAMBytes) / (1 << 30)
+	fmt.Printf("\nHardware assessment: %.1f GB RAM, %d physical cores, %s.\n", ramGB, a.PhysicalCores, gpuDescription(a.GPU))
+	fmt.Printf("Recommended local chat model for this hardware: %s.\n", a.RecommendedChatModel.Label)
+}
+
+// gpuDescription renders the GPU backend honestly: Metal is confirmed on macOS; Vulkan
+// is a platform capability used only IF a compatible GPU is present (confirmed at first
+// run by the chat host's functional probe); otherwise CPU inference.
+func gpuDescription(b hardware.GPUBackend) string {
+	switch b {
+	case hardware.GPUBackendMetal:
+		return "Metal GPU acceleration"
+	case hardware.GPUBackendVulkan:
+		return "Vulkan GPU acceleration (if a compatible GPU is present)"
+	default:
+		return "CPU inference (no GPU offload)"
 	}
 }
 
@@ -152,7 +289,11 @@ func buildConfigTOML(name, provider, apiKey string) string {
 		// Local-first bundled llama.cpp chat sidecar: a synthetic loopback provider
 		// (no [providers.*] block, no API key). The router routes the primary to the
 		// bundled chat host, which serves the local_chat_host GGUF configured below.
-		fmt.Fprintf(&sb, "primary = %q\n\n", llm.SidecarChatRoutingSpec())
+		// Name the real bundled floor model, never the "bundled-local" placeholder (#2):
+		// IsBundledChatRoute keys on the provider prefix so routing is identical, and a
+		// fresh install's primary reads as the actual model. syncBundledChatPrimary keeps
+		// it in sync if the operator later pins a different local model.
+		fmt.Fprintf(&sb, "primary = %q\n\n", llm.SidecarChatRoutingSpecForSpec(llm.BundledChatGGUF))
 	case "openai":
 		sb.WriteString("primary = \"gpt-4o\"\n\n")
 		sb.WriteString("[providers.openai]\n")

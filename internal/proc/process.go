@@ -137,6 +137,13 @@ func Start(ctx context.Context, opts Options) (*Process, error) {
 		return nil, fmt.Errorf("proc: start %q: %w", opts.Command, err)
 	}
 
+	// Windows: enroll the child in the daemon-wide kill-on-close job so it is
+	// reaped when the daemon exits, including the abrupt TerminateProcess path
+	// where no graceful shutdown (and thus no killOnCancel) runs. No-op off
+	// Windows. Done before the watch goroutines and while we still hold the only
+	// reference to cmd, so nothing races the Pid we read.
+	assignChildToJob(cmd)
+
 	if collectStderr != nil {
 		go collectStderr()
 	}
@@ -318,6 +325,15 @@ func (p *Process) watchExit() {
 	p.waitErr = err
 	p.exited = true
 	p.waitMu.Unlock()
+	// Wait for the stderr collector to finish draining before signaling Done, so a caller that
+	// reads Diagnostic() after <-Done() always sees the captured stderr rather than an empty buffer
+	// mid-drain (the exit reap and the pipe drain are separate goroutines). Bounded by
+	// stderrDrainGrace so a grandchild that holds the stderr pipe open past the child's exit cannot
+	// wedge Done() forever — the same grace Close already waits on.
+	select {
+	case <-p.stderrDone:
+	case <-time.After(stderrDrainGrace):
+	}
 	close(p.waitDone)
 }
 

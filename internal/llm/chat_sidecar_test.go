@@ -252,3 +252,101 @@ func TestValidateSidecarGeneration_FailsOnTransportError(t *testing.T) {
 		t.Fatal("expected failure when the sidecar is not reachable")
 	}
 }
+
+// chatProbeServerReasoning stands in for a hybrid "thinking" model that routes its
+// output through reasoning_content and returns the given (possibly empty) content.
+func chatProbeServerReasoning(t *testing.T, content, reasoning string) *Client {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		resp := map[string]any{
+			"id":    "probe",
+			"model": SidecarChatModelName,
+			"choices": []map[string]any{{
+				"message":       map[string]any{"role": "assistant", "content": content, "reasoning_content": reasoning},
+				"finish_reason": "length",
+			}},
+			"usage": map[string]any{"prompt_tokens": 5, "completion_tokens": 64},
+		}
+		_ = json.NewEncoder(w).Encode(resp)
+	}))
+	t.Cleanup(srv.Close)
+	c, err := NewClient(&Provider{
+		Name:     SidecarChatProviderName,
+		URL:      srv.URL,
+		Format:   FormatOpenAI,
+		ChatPath: sidecarChatCompletionsPath,
+		IsLocal:  true,
+	})
+	if err != nil {
+		t.Fatalf("new client: %v", err)
+	}
+	return c
+}
+
+// The prod regression: installing Qwen3-8B (a hybrid thinking model) took the local
+// route DOWN because the probe required non-empty content, but Qwen3 returns EMPTY
+// content with its answer in reasoning_content (finish_reason=length, still thinking).
+// A host emitting reasoning IS generating — it must validate as a LIVE route, end to
+// end (proving the wire's reasoning_content is read), or every thinking GGUF from the
+// Catalog kills local inference.
+func TestValidateSidecarGeneration_ThinkingModelEmptyContentIsAlive(t *testing.T) {
+	c := chatProbeServerReasoning(t, "", "Okay, the user wants me to reply with exactly the single word roboticus. Let me make sure I")
+	if err := ValidateSidecarGeneration(context.Background(), c); err != nil {
+		t.Fatalf("a thinking model emitting reasoning must validate as alive; got %v", err)
+	}
+}
+
+// evaluateSidecarGenerationProbe is the liveness decision; test it directly across the
+// content/reasoning matrix so the thinking-model handling is pinned independent of the
+// HTTP path.
+func TestEvaluateSidecarGenerationProbe(t *testing.T) {
+	cases := []struct {
+		name      string
+		content   string
+		reasoning string
+		wantErr   bool
+	}{
+		{"non-thinking clean answer", "roboticus", "", false},
+		{"thinking model, empty content + reasoning (Qwen3 prod case)", "", "Okay, let me think about roboticus...", false},
+		{"thinking model, off-token content but reasoning present", "Sure thing", "reasoning about the request", false},
+		{"non-thinking garbage (no token, no reasoning) fails", "I am a teapot", "", true},
+		{"dead host: empty content and no reasoning fails", "", "", true},
+		{"whitespace-only content and reasoning fails", "   ", "  ", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := evaluateSidecarGenerationProbe(tc.content, tc.reasoning)
+			if tc.wantErr && err == nil {
+				t.Errorf("expected an error for content=%q reasoning=%q", tc.content, tc.reasoning)
+			}
+			if !tc.wantErr && err != nil {
+				t.Errorf("expected liveness pass for content=%q reasoning=%q, got %v", tc.content, tc.reasoning, err)
+			}
+		})
+	}
+}
+
+// IsBundledChatRoute must key on the PROVIDER, not the model token: once a model is
+// pinned via the Models page, models.primary carries the real GGUF filename
+// (syncBundledChatPrimary), NOT the "bundled-local" placeholder. An identity check
+// that matched the placeholder token silently failed for a correctly-configured host.
+func TestIsBundledChatRoute(t *testing.T) {
+	cases := []struct {
+		name  string
+		route string
+		want  bool
+	}{
+		{"real pinned GGUF filename under bundled provider", SidecarChatProviderName + "/qwen2.5-7b-instruct-q4_k_m.gguf", true},
+		{"bundled-local placeholder route", SidecarChatRoutingSpec(), true},
+		{"cloud route is not the bundled host", "deepseek/deepseek-chat", false},
+		{"bare provider without a model is not a route", SidecarChatProviderName, false},
+		{"empty spec", "", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := IsBundledChatRoute(tc.route); got != tc.want {
+				t.Errorf("IsBundledChatRoute(%q) = %v, want %v", tc.route, got, tc.want)
+			}
+		})
+	}
+}

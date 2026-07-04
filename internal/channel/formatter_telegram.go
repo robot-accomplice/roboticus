@@ -1,7 +1,18 @@
 // Code organization: part of package channel, split from formatter.go (~500-line cap).
 package channel
 
-import "strings"
+import (
+	"strings"
+	"unicode"
+)
+
+// isTelegramWordChar reports whether r is a word character (letter or digit). An
+// underscore flanked by word characters on BOTH sides is intraword (e.g. the model
+// name Qwen2.5-7B-Q4_K_M), which CommonMark treats as a literal underscore, NOT
+// emphasis — so the inline parser must not consume it as an italic delimiter.
+func isTelegramWordChar(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r)
+}
 
 // --- Telegram Formatter ---
 
@@ -105,6 +116,19 @@ func telegramConvertLine(line string) string {
 		return ">"
 	}
 
+	// List item: "- text" or "* text" (the trailing space distinguishes a list marker
+	// from bold/italic "*", which has no following space) → a bullet glyph. Telegram
+	// DOES render bullets; previously the marker fell through to inline conversion,
+	// which escaped the leading "-"/"*" to a literal "\-" (the operator's /status
+	// report of stray dashes). "•" (U+2022) is not a MarkdownV2 special char, so it
+	// needs no escaping.
+	if rest, ok := strings.CutPrefix(line, "- "); ok {
+		return "• " + telegramConvertInline(rest)
+	}
+	if rest, ok := strings.CutPrefix(line, "* "); ok {
+		return "• " + telegramConvertInline(rest)
+	}
+
 	return telegramConvertInline(line)
 }
 
@@ -190,8 +214,12 @@ func telegramConvertInline(text string) string {
 			}
 		}
 
-		// Italic: _text_ (single underscores).
-		if chars[i] == '_' && (i == 0 || chars[i-1] != '_') && i+1 < n && chars[i+1] != '_' {
+		// Italic: _text_ (single underscores). CommonMark: an underscore flanked by word
+		// characters on BOTH sides is intraword (e.g. Qwen2.5-7B-Q4_K_M) and is NOT
+		// emphasis — fall through so it is escaped to a literal underscore, not consumed
+		// as an italic delimiter (which mangled "Q4_K_M" to "Q4KM").
+		intraword := i > 0 && isTelegramWordChar(chars[i-1]) && i+1 < n && isTelegramWordChar(chars[i+1])
+		if chars[i] == '_' && !intraword && (i == 0 || chars[i-1] != '_') && i+1 < n && chars[i+1] != '_' {
 			if end, ok := findClosingNotDoubled(chars, i+1, '_'); ok {
 				inner := string(chars[i+1 : end])
 				b.WriteByte('_')

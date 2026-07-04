@@ -20,11 +20,23 @@ type WebSearchTool struct {
 	apiKey     string
 }
 
-// NewWebSearchTool creates a web search tool.
+// NewWebSearchTool creates a web search tool. Its client applies http_fetch's SSRF policy
+// (publicIPForHost) at the boundary that matters for web_search: REDIRECTS. The initial endpoint
+// is operator-configured and trusted — including a local search gateway (e.g. SearxNG on
+// localhost), which must keep working — and the model controls only the query param, never the
+// host, so there is no model-driven initial-host SSRF. The real vector is a (malicious or
+// compromised) search provider redirecting onto 169.254.169.254 / a private host; the redirect
+// guard refuses that escalation and bounds redirect chains. This closes the #41 parity gap
+// without parenting the operator's own configured endpoint.
 func NewWebSearchTool(searchURL, apiKey string) *WebSearchTool {
+	trimmed := strings.TrimSpace(searchURL)
+	trustedHost := ""
+	if u, err := url.Parse(trimmed); err == nil {
+		trustedHost = u.Hostname() // the operator-configured endpoint is trusted (may be a local gateway)
+	}
 	return &WebSearchTool{
-		httpClient: &http.Client{Timeout: 15 * time.Second},
-		searchURL:  strings.TrimSpace(searchURL),
+		httpClient: newRedirectGuardedClient(15*time.Second, trustedHost, net.DefaultResolver),
+		searchURL:  trimmed,
 		apiKey:     apiKey,
 	}
 }
@@ -278,6 +290,51 @@ func (t *HTTPFetchTool) httpClientForFetch(resolver hostResolver) *http.Client {
 	}
 	cloned.Transport = pinnedTransport
 	return &cloned
+}
+
+// newRedirectGuardedClient returns an *http.Client that trusts the initial (operator-configured)
+// request host but refuses a REDIRECT onto a private/reserved/metadata address, and bounds
+// redirect chains to 5. It reuses http_fetch's SSRF policy (publicIPForHost/isBlockedFetchIP —
+// single source) at web_search's real trust boundary: the initial endpoint is trusted (a local
+// search gateway must keep working), while a search provider redirecting us to 169.254.169.254 or
+// a private host is the actual SSRF escalation and is blocked. resolver is package-injectable for
+// deterministic tests.
+func newRedirectGuardedClient(timeout time.Duration, trustedHost string, resolver hostResolver) *http.Client {
+	if resolver == nil {
+		resolver = net.DefaultResolver
+	}
+	transport := http.DefaultTransport.(*http.Transport).Clone()
+	transport.Proxy = nil // a proxy could bypass the IP pin
+	dialer := &net.Dialer{Timeout: timeout, KeepAlive: 30 * time.Second}
+	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		host, port, err := net.SplitHostPort(address)
+		if err != nil {
+			return nil, fmt.Errorf("invalid dial target: %w", err)
+		}
+		// The operator-configured endpoint is trusted (it may legitimately be a local gateway) and
+		// is dialed as-is. ANY OTHER host is a redirect target: resolve + validate it to a public IP
+		// and PIN that IP for the dial, so a private/reserved/metadata redirect is refused and a
+		// DNS-rebind between the check and the dial cannot slip a second, private resolution through
+		// (the gap http_fetch already closes with its pinned dialer).
+		if trustedHost != "" && strings.EqualFold(host, trustedHost) {
+			return dialer.DialContext(ctx, network, address)
+		}
+		ip, err := publicIPForHost(ctx, resolver, host)
+		if err != nil {
+			return nil, fmt.Errorf("search redirect blocked: %w", err)
+		}
+		return dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
+	}
+	return &http.Client{
+		Timeout:   timeout,
+		Transport: transport,
+		CheckRedirect: func(_ *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return fmt.Errorf("too many redirects")
+			}
+			return nil
+		},
+	}
 }
 
 func publicIPForHost(ctx context.Context, resolver hostResolver, host string) (net.IP, error) {

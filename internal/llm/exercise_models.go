@@ -50,6 +50,7 @@ const (
 	ExerciseOutcomeValidityAmbiguous     ExerciseOutcomeClass = "validity_ambiguous"
 	ExerciseOutcomeEmptyResponse         ExerciseOutcomeClass = "empty_response"
 	ExerciseOutcomeQualityGateFailure    ExerciseOutcomeClass = "quality_gate_failure"
+	ExerciseOutcomeResponseRejected      ExerciseOutcomeClass = "response_rejected"
 )
 
 type ExerciseWarmupMode string
@@ -89,10 +90,11 @@ type ExercisePhaseTimings struct {
 
 // PromptDispatch is the transport result for one exercised prompt.
 type PromptDispatch struct {
-	ResponseText string
-	LatencyMs    int64
-	TurnID       string
-	PhaseTimings *ExercisePhaseTimings
+	ResponseText     string
+	LatencyMs        int64
+	TurnID           string
+	PhaseTimings     *ExercisePhaseTimings
+	ResponseRejected bool
 }
 
 // PromptOutcome is the per-prompt result surfaced to the OnPromptFn
@@ -110,9 +112,15 @@ type PromptOutcome struct {
 	TotalIterations   int
 	// LatencyMs is whole prompt dispatch latency. ModelLatencyMs is the
 	// model-attributable portion used by benchmark scorecards.
-	LatencyMs        int64
-	ModelLatencyMs   int64
-	PromptTimeoutMs  int64
+	LatencyMs       int64
+	ModelLatencyMs  int64
+	PromptTimeoutMs int64
+	// TokensPerSec is the measured EFFECTIVE throughput of this prompt: estimated output
+	// tokens produced per model-attributable wall-second (end-to-end, so it reflects what a
+	// user experiences on this host, not raw generation eval rate). 0 when there is no
+	// response or no measurable latency. This is the "opt-in throughput profiling" signal a
+	// model's fit needs beyond static RAM footprint — a model can fit RAM yet be too slow.
+	TokensPerSec     float64
 	TurnID           string
 	Content          string  // response text (empty on err)
 	Quality          float64 // measured quality for evaluable rows

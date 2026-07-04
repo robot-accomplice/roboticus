@@ -37,6 +37,31 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 		return
 	}
 
+	agentName := d.cfg.Agent.Name
+	if agentName == "" {
+		agentName = "Roboticus"
+	}
+
+	// Group participation gate: in a group, the bot is a quiet participant that only
+	// acts when ADDRESSED (an @mention or a reply to its own message). An un-addressed
+	// group message is ignored before any work (no typing indicator, no pipeline), so
+	// the bot does not respond to every line of group traffic. DMs always pass. This
+	// wires internal/channel's addressability chain, previously defined but unused.
+	// Onboarding commands (/grant ..., /admit) are explicit bot commands and bypass the gate.
+	_, isOnboarding, _ := channel.ParseOnboarding(msg.Content)
+	isGroupAdmit, _ := channel.ParseGroupAdmit(msg.Content)
+	if !isOnboarding && !isGroupAdmit &&
+		!channel.DefaultAddressabilityChain(agentName).ShouldProcess(&msg) {
+		log.Debug().Str("platform", msg.Platform).Str("chat", msg.ChatID).Str("message_id", msg.ID).
+			Msg("group message does not address the bot; ignored")
+		return
+	}
+
+	// Mark a user turn in flight so background LLM memory maintenance defers instead of
+	// competing for the single local inference slot (see Daemon.inFlightTurns).
+	d.inFlightTurns.Add(1)
+	defer d.inFlightTurns.Add(-1)
+
 	// Send typing indicator on a loop until the pipeline completes.
 	// Telegram's typing action expires after 5s, so we repeat every 4s.
 	// Uses orDone pattern: the goroutine exits when typingDone closes.
@@ -57,10 +82,6 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 		}
 	}()
 
-	agentName := d.cfg.Agent.Name
-	if agentName == "" {
-		agentName = "Roboticus"
-	}
 	// Build channel claim context so the policy engine grants appropriate tool
 	// authority. Without this, channel messages resolve to AuthorityExternal and
 	// all caution-level tools (query_table, recall_memory, etc.) are denied.
@@ -87,6 +108,46 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 		AllowlistConfigured: true,
 		TrustedSenderIDs:    trustedIDs,
 		OperatorSenderIDs:   operatorIDs,
+	}
+	// RBAC Phase 2: a managed identity binding pre-resolves the principal (role +
+	// authority) from its binding (fail-safe; nil = the config-based path above). The
+	// full principal is carried so the claim populates PrincipalResolution and the
+	// per-role tool policy enforces.
+	claim.PreResolvedPrincipal = rbacPreResolvedPrincipal(ctx, d.store, msg.Platform, msg.SenderID)
+
+	// Passively record this sender's @handle -> id so an operator can later onboard by
+	// @handle (/grant assistant @alice). Telegram's API can't resolve an arbitrary
+	// @username, so the only source of the mapping is the messages we see. Best-effort:
+	// a directory write never blocks or fails a turn.
+	d.recordInboundUsername(ctx, msg)
+
+	// Operator-initiated onboarding (/grant <role> <sender>): PARSE in the connector,
+	// AUTHORIZE + WRITE in the daemon layer (handleInboundOnboarding — hard operator
+	// gate against the operator's OWN security config, atomic grant, no self-claim).
+	// Never routed to the model, so a /grant can't be interpreted as a normal turn.
+	if intent, isCmd, usage := channel.ParseOnboarding(msg.Content); isCmd {
+		close(typingDone)
+		reply := d.handleInboundOnboarding(ctx, msg, claim, intent, usage)
+		obCfg := core.DefaultConfig()
+		if d.cfg != nil {
+			obCfg = *d.cfg
+		}
+		d.sendPipelineReply(ctx, msg, reply, obCfg)
+		return
+	}
+
+	// Operator-initiated group onboarding (/admit): PARSE in the connector, AUTHORIZE +
+	// WRITE in the daemon (handleInboundGroupAdmit — hard operator gate, admits the chat).
+	// Never routed to the model.
+	if isCmd, usage := channel.ParseGroupAdmit(msg.Content); isCmd {
+		close(typingDone)
+		reply := d.handleInboundGroupAdmit(ctx, msg, claim, usage)
+		obCfg := core.DefaultConfig()
+		if d.cfg != nil {
+			obCfg = *d.cfg
+		}
+		d.sendPipelineReply(ctx, msg, reply, obCfg)
+		return
 	}
 
 	mediaCfg := core.DefaultConfig()

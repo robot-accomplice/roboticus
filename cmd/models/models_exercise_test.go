@@ -18,6 +18,31 @@ import (
 	"github.com/spf13/viper"
 )
 
+func TestResetExerciseScorecardClearsAliasModelRows(t *testing.T) {
+	store, err := db.Open(filepath.Join(t.TempDir(), "reset-alias.db"))
+	if err != nil {
+		t.Fatalf("open temp db: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	ctx := context.Background()
+	if err := db.InsertBaselineRun(ctx, store, db.BaselineRunRow{RunID: "run-a", Models: []string{"ollama/phi4-mini:latest"}, Status: "completed"}); err != nil {
+		t.Fatalf("InsertBaselineRun: %v", err)
+	}
+	if err := db.InsertExerciseResult(ctx, store, db.ExerciseResultRow{
+		ID: "row-a", RunID: "run-a", Model: "ollama/phi4-mini:latest", IntentClass: "EXECUTION", Complexity: "trivial", Prompt: "a",
+	}); err != nil {
+		t.Fatalf("InsertExerciseResult: %v", err)
+	}
+
+	cleared, err := resetExerciseScorecard(ctx, store, "ollama/phi4-mini")
+	if err != nil {
+		t.Fatalf("resetExerciseScorecard(alias): %v", err)
+	}
+	if cleared != 1 {
+		t.Fatalf("cleared = %d, want 1", cleared)
+	}
+}
+
 func TestResetExerciseScorecardClearsModelRows(t *testing.T) {
 	store, err := db.Open(filepath.Join(t.TempDir(), "reset-scorecard.db"))
 	if err != nil {

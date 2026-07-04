@@ -383,6 +383,7 @@ func registerInterviewApprovalRoutes(r chi.Router, state *AppState) {
 func registerWebSocketRoutes(r chi.Router, ctx context.Context, cfg ServerConfig, state *AppState, mcpToolSurface *mcpToolSurface) {
 	wsTickets := NewTicketStore(ctx, 60*time.Second)
 	r.Get("/ws", HandleWebSocket(WSHandlerDeps{
+		BackgroundCtx:            ctx,
 		Bus:                      state.EventBus,
 		APIKey:                   cfg.APIKey,
 		Tickets:                  wsTickets,
@@ -398,6 +399,8 @@ func registerWebSocketRoutes(r chi.Router, ctx context.Context, cfg ServerConfig
 		Embeddings:               state.Embeddings,
 		ReprovisionEmbedder:      state.ReprovisionEmbedder,
 		RestartChatSidecar:       state.RestartChatSidecar,
+		QuiesceRuntimeForUpgrade: state.QuiesceRuntimeForUpgrade,
+		ResumeRuntimeForUpgrade:  state.ResumeRuntimeForUpgrade,
 		MCP:                      state.MCP,
 		MCPSurface:               mcpToolSurface,
 		ReloadSkills:             state.ReloadSkills,

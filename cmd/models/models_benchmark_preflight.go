@@ -11,7 +11,27 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"roboticus/internal/core"
+	"roboticus/internal/daemon"
 )
+
+// warnIfDaemonRunningOnInstance warns (does not block) when a roboticus daemon is live
+// on the SAME instance. Batched exercise writes (db.InsertExerciseResults) free the
+// SQLite writer lock between chunks, so a concurrent daemon + exercise no longer wedges
+// the daemon -- concurrency is safe, not forbidden. But a live daemon still adds host +
+// writer contention that can skew latency/quality measurement, so the cleanest baseline
+// is still a quiesced host. Detection is per-instance via the PID file, so a daemon on a
+// DIFFERENT instance never trips it. (Defense-in-depth alongside the batching fix; the
+// older same-model concurrent-run guard in the exercise command is separate.)
+func warnIfDaemonRunningOnInstance(cmd *cobra.Command, cfg *core.Config) {
+	pidPath := daemon.PIDFilePath(cfg)
+	pid, found, err := daemon.ReadPIDFile(pidPath)
+	if err != nil || !found || pid <= 0 || !daemon.ProcessIsAlive(pid) {
+		return // no live daemon on this instance
+	}
+	_, _ = fmt.Fprintf(cmd.ErrOrStderr(), "  NOTE: a roboticus daemon (PID %d) is running on this instance. Batched benchmark writes keep this from wedging the daemon, but host + writer contention can still skew the measurement; stop the daemon (`roboticus daemon stop`) for the cleanest baseline.\n", pid)
+}
 
 func confirmBenchmarkQuiescedEnvironment(cmd *cobra.Command, assumeQuiesced bool) error {
 	out := cmd.OutOrStdout()

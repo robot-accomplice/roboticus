@@ -34,10 +34,12 @@ const stageLivenessProbeInterval = 10 * time.Second
 // recovery. This keeps the watchdog out of the hot path and out of
 // the recovery decisions (which are already nuanced — a cold-start
 // LLM is "slow" but not "stuck").
-func (p *Pipeline) runStageWatchdog(ctx context.Context, tr *TraceRecorder, dr *TurnDiagnosticsRecorder, done <-chan struct{}) {
-	if tr == nil {
+func (p *Pipeline) runStageWatchdog(ctx context.Context, pc *pipelineContext, done <-chan struct{}) {
+	if pc == nil || pc.tr == nil {
 		return
 	}
+	tr := pc.tr
+	dr := pc.dr
 	ticker := time.NewTicker(stageLivenessProbeInterval)
 	defer ticker.Stop()
 
@@ -49,6 +51,81 @@ func (p *Pipeline) runStageWatchdog(ctx context.Context, tr *TraceRecorder, dr *
 	var lastLoggedSpan string
 	var lastLogTime time.Time
 
+	// probe runs one liveness check. Run immediately on entry (so a stage that is
+	// ALREADY past threshold — e.g. a watchdog started during a slow stage — is
+	// caught without waiting a full probe interval) and on every ticker fire.
+	probe := func() {
+		cs := tr.CurrentSpan()
+		if cs.Name == "" {
+			lastLoggedSpan = ""
+			return
+		}
+		if cs.Duration < stageLivenessThreshold {
+			return
+		}
+		// Log on first detection OR after another probe
+		// interval has elapsed. Prevents both spam (every
+		// probe) and silence (only on transitions).
+		if cs.Name != lastLoggedSpan || time.Since(lastLogTime) >= stageLivenessProbeInterval {
+			live := LivenessSnapshot{
+				Scope:    "stage",
+				Phase:    "orchestration_wait",
+				Message:  "pipeline stage exceeded the liveness threshold",
+				Severity: "error",
+				Details: map[string]any{
+					"stage":          cs.Name,
+					"running_for_ms": cs.Duration.Milliseconds(),
+				},
+			}
+			if dr != nil {
+				live = dr.LivenessSnapshot(cs.Name, cs.Duration)
+			}
+			runningFor := livenessRunningFor(live, cs.Duration)
+			if runningFor < stageLivenessThreshold {
+				return
+			}
+			// Proactive user-facing inform (feedback_failure_ux_inform_not_giveup):
+			// the same threshold crossing that signals operators now tells the USER
+			// the turn is still working (cold-start aware), once per turn. Fired
+			// before the operator log so a slow-but-not-failed turn is never silent
+			// to the user until it completes or times out.
+			p.slowPathInform(ctx, pc)
+			provider, _ := live.Details["provider"].(string)
+			model, _ := live.Details["model"].(string)
+			modelCallPurpose, _ := live.Details["model_call_purpose"].(string)
+			retryKind, _ := live.Details["retry_kind"].(string)
+			llmRoute := model
+			if provider != "" && model != "" {
+				llmRoute = provider + "/" + model
+			}
+			if llmRoute == "" {
+				llmRoute = "unknown"
+			}
+			log.Warn().
+				Str("stage", cs.Name).
+				Str("scope", live.Scope).
+				Str("phase", live.Phase).
+				Str("llm", llmRoute).
+				Str("provider", provider).
+				Str("model", model).
+				Str("model_call_purpose", modelCallPurpose).
+				Str("retry_kind", retryKind).
+				Dur("running_for", runningFor).
+				Msg(live.Message)
+			if dr != nil {
+				dr.RecordEvent("stage_liveness_warning", "error",
+					live.Message,
+					"The system detected that this turn is stalled and recorded where the delay is happening.",
+					live.Details,
+				)
+				p.storeTurnDiagnostics(ctx, dr)
+			}
+			lastLoggedSpan = cs.Name
+			lastLogTime = time.Now()
+		}
+	}
+
+	probe()
 	for {
 		select {
 		case <-done:
@@ -56,68 +133,7 @@ func (p *Pipeline) runStageWatchdog(ctx context.Context, tr *TraceRecorder, dr *
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			cs := tr.CurrentSpan()
-			if cs.Name == "" {
-				lastLoggedSpan = ""
-				continue
-			}
-			if cs.Duration < stageLivenessThreshold {
-				continue
-			}
-			// Log on first detection OR after another probe
-			// interval has elapsed. Prevents both spam (every
-			// probe) and silence (only on transitions).
-			if cs.Name != lastLoggedSpan || time.Since(lastLogTime) >= stageLivenessProbeInterval {
-				live := LivenessSnapshot{
-					Scope:    "stage",
-					Phase:    "orchestration_wait",
-					Message:  "pipeline stage exceeded the liveness threshold",
-					Severity: "error",
-					Details: map[string]any{
-						"stage":          cs.Name,
-						"running_for_ms": cs.Duration.Milliseconds(),
-					},
-				}
-				if dr != nil {
-					live = dr.LivenessSnapshot(cs.Name, cs.Duration)
-				}
-				runningFor := livenessRunningFor(live, cs.Duration)
-				if runningFor < stageLivenessThreshold {
-					continue
-				}
-				provider, _ := live.Details["provider"].(string)
-				model, _ := live.Details["model"].(string)
-				modelCallPurpose, _ := live.Details["model_call_purpose"].(string)
-				retryKind, _ := live.Details["retry_kind"].(string)
-				llmRoute := model
-				if provider != "" && model != "" {
-					llmRoute = provider + "/" + model
-				}
-				if llmRoute == "" {
-					llmRoute = "unknown"
-				}
-				log.Warn().
-					Str("stage", cs.Name).
-					Str("scope", live.Scope).
-					Str("phase", live.Phase).
-					Str("llm", llmRoute).
-					Str("provider", provider).
-					Str("model", model).
-					Str("model_call_purpose", modelCallPurpose).
-					Str("retry_kind", retryKind).
-					Dur("running_for", runningFor).
-					Msg(live.Message)
-				if dr != nil {
-					dr.RecordEvent("stage_liveness_warning", "error",
-						live.Message,
-						"The system detected that this turn is stalled and recorded where the delay is happening.",
-						live.Details,
-					)
-					p.storeTurnDiagnostics(ctx, dr)
-				}
-				lastLoggedSpan = cs.Name
-				lastLogTime = time.Now()
-			}
+			probe()
 		}
 	}
 }

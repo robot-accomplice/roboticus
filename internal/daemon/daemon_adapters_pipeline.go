@@ -31,6 +31,10 @@ func (a *injectionAdapter) Sanitize(text string) string {
 	return a.det.Sanitize(text)
 }
 
+func (a *injectionAdapter) StripInboundControlMarkers(text string) string {
+	return a.det.StripInboundControlMarkers(text)
+}
+
 // retrieverAdapter wraps *memory.Retriever → pipeline.MemoryRetriever.
 type retrieverAdapter struct {
 	r *memory.Retriever

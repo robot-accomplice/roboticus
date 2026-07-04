@@ -75,21 +75,33 @@ type TopicSnapshotFunc func() any
 
 // WSHandlerDeps bundles dependencies for the WebSocket handler.
 type WSHandlerDeps struct {
-	Bus                      *EventBus
-	APIKey                   string
-	Tickets                  *TicketStore
-	Store                    *db.Store
-	Config                   *core.Config
-	ConfigPath               string
-	Keystore                 *core.Keystore
-	LLM                      *llm.Service
-	Pipeline                 pipeline.Runner
-	AgentName                string
-	Plugins                  *plugin.Registry
-	Tools                    *tools.Registry
-	Embeddings               *llm.EmbeddingClient
-	ReprovisionEmbedder      func(context.Context) (llm.EmbeddingTier, error)
-	RestartChatSidecar       func(context.Context) error
+	// BackgroundCtx is the server-lifecycle context. Handlers that spawn work which
+	// must OUTLIVE the WS request but not the daemon (e.g. the dashboard OAuth flow,
+	// a browser round-trip) bind that goroutine to this ctx so daemon shutdown cancels
+	// it instead of it leaking. Nil outside the daemon (tests) → callers fall back to
+	// context.Background().
+	BackgroundCtx       context.Context
+	Bus                 *EventBus
+	APIKey              string
+	Tickets             *TicketStore
+	Store               *db.Store
+	Config              *core.Config
+	ConfigPath          string
+	Keystore            *core.Keystore
+	LLM                 *llm.Service
+	Pipeline            pipeline.Runner
+	AgentName           string
+	Plugins             *plugin.Registry
+	Tools               *tools.Registry
+	Embeddings          *llm.EmbeddingClient
+	ReprovisionEmbedder func(context.Context) (llm.EmbeddingTier, error)
+	RestartChatSidecar  func(context.Context) error
+	// QuiesceRuntimeForUpgrade stops the bundled llama-server sidecars and returns
+	// which it stopped; ResumeRuntimeForUpgrade relaunches them. `upgrade all` calls
+	// these over the control channel to free embedder/bin (the locked DLL on
+	// Windows) around an in-place runtime extract, with no manual daemon stop.
+	QuiesceRuntimeForUpgrade func(context.Context) []string
+	ResumeRuntimeForUpgrade  func()
 	MCP                      *mcp.ConnectionManager
 	MCPSurface               mcpstate.ToolSurface
 	ReloadSkills             func(context.Context) error
@@ -279,6 +291,8 @@ const (
 	controlBreakerOpen           = "routing.breaker.open"
 	controlRosterModelPatch      = "roster.model.patch"
 	controlProvisionEmbedder     = "models.provision-embedder"
+	controlRuntimeQuiesce        = "runtime.sidecars.quiesce"
+	controlRuntimeResume         = "runtime.sidecars.resume"
 	controlLocalChatHostSet      = "local_runtime.set_model"
 	controlLocalChatHostDisable  = "local_runtime.disable_model"
 	controlModelSetOrder         = "models.routing.set_order"
@@ -286,6 +300,7 @@ const (
 	controlCatalogSearch         = "models.catalog.search"
 	controlCatalogFiles          = "models.catalog.files"
 	controlCatalogInstall        = "models.catalog.install"
+	controlCatalogInstallCancel  = "models.catalog.install.cancel"
 	controlPluginInstall         = "plugin.catalog.install"
 	controlAppInstall            = "app.catalog.install"
 	controlSkillsReload          = "skills.reload"
@@ -319,6 +334,12 @@ const (
 	controlCronRun               = "cron.run"
 	controlDBMaintenance         = "db.maintenance.run"
 	controlDBReset               = "db.reset.run"
+	controlRBACSnapshot          = "rbac.access.snapshot"
+	controlRBACGrant             = "rbac.grant"
+	controlRBACRolePolicySet     = "rbac.role_policy.set"
+	controlRBACUserRemove        = "rbac.user.remove"
+	controlMemoryClustersList    = "memory.clusters.list"
+	controlMCPOAuthStart         = "mcp.oauth.start"
 	authorityConfirmation        = "CONFIRM AGENCY AUTHORITY CHANGE"
 )
 

@@ -31,6 +31,16 @@ import (
 type InjectionChecker interface {
 	CheckInput(text string) core.ThreatScore
 	Sanitize(text string) string
+	// StripInboundControlMarkers removes illegitimate framework/model control
+	// markers from untrusted inbound content: forged [BOUNDARY:<64hex>] /
+	// <<<TRUST_BOUNDARY:...>>> trust markers AND chat-template / provider role
+	// control tokens (<|im_start|>, <|im_end|>, <|system|>, <|user|>,
+	// <|assistant|>, …). Run unconditionally (not gated on the caution score)
+	// because both vectors — a forged-boundary wrapper and a chat-template
+	// role-structure injection — score clean, so gating on caution would leave
+	// them live. Both are illegitimate in user content by provenance (only the
+	// framework emits them), so removal needs no model.
+	StripInboundControlMarkers(text string) string
 }
 
 // MemoryRetriever fetches relevant memories for context assembly.

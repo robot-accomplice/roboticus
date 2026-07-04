@@ -44,11 +44,34 @@ func (s GGUFSpec) DownloadURL() string {
 	return fmt.Sprintf("https://huggingface.co/%s/resolve/%s/%s", s.Repo, s.Revision, s.File)
 }
 
+// embedderDirName is the instance-local subdirectory that holds the bundled
+// embedder + chat GGUFs and the llama-server binaries. Centralized so the path
+// is defined once across the provision, sidecar, and gc paths.
+const embedderDirName = "embedder"
+
 // BundledGGUFPath is where a provisioned GGUF lives for a given config. It is
 // instance-local (via InstanceDir) so a --config test instance never reads or
 // writes the operator's production embedder.
+//
+// The local file is stored under a CONTAINED basename: spec.File can originate from
+// an untrusted HuggingFace repo tree path (the recursive=true tree carries verbatim
+// paths), so a crafted "../../roboticus.toml" or an absolute path must never escape
+// the instance embedder dir as a write destination. safeEmbedderBasename collapses
+// any directory/traversal segments to a single flat filename that filepath.Join
+// cannot climb out of. The download URL still uses the full spec.File (see
+// DownloadURL); only the on-disk destination is flattened. ProvisionGGUF fail-closes
+// the residual empty/traversal-only case.
 func BundledGGUFPath(cfg *core.Config, spec GGUFSpec) string {
-	return filepath.Join(core.InstanceDir(cfg), "embedder", spec.File)
+	return filepath.Join(core.InstanceDir(cfg), embedderDirName, safeEmbedderBasename(spec.File))
+}
+
+// safeEmbedderBasename reduces an untrusted GGUF path to a single filename that
+// cannot escape the embedder dir. Anchoring with a leading "/" before Clean means
+// leading ".." segments are discarded (climb above root is a no-op) rather than
+// surviving as a ".." basename, so filepath.Base then yields a contained name for
+// every input; an empty/traversal-only path collapses to "/" (rejected on write).
+func safeEmbedderBasename(file string) string {
+	return filepath.Base(filepath.Clean("/" + file))
 }
 
 // ProvisionGGUF ensures destPath holds the exact pinned GGUF, downloading it
@@ -63,6 +86,15 @@ func BundledGGUFPath(cfg *core.Config, spec GGUFSpec) string {
 // and a fixed http.Client.Timeout would abort it mid-stream; cancellation rides
 // on ctx instead (same contract as the Ollama pull path).
 func ProvisionGGUF(ctx context.Context, spec GGUFSpec, destPath string, client *http.Client, onStatus func(string), onProgress func(written, total int64)) error {
+	// Fail-closed on a filename that is not a usable single file. BundledGGUFPath
+	// flattens spec.File to a contained basename so the write cannot escape the
+	// embedder dir, but an empty/traversal-only path collapses to "/" or "." with no
+	// real filename — refuse rather than write to the embedder dir itself.
+	base := safeEmbedderBasename(spec.File)
+	if base == "." || base == ".." || base == "" || base == string(filepath.Separator) {
+		return fmt.Errorf("refusing to provision GGUF with unsafe filename %q", spec.File)
+	}
+
 	if existing, err := fileSHA256(destPath); err == nil {
 		if existing == spec.SHA256 {
 			emitStatus(onStatus, "already provisioned")
@@ -74,7 +106,7 @@ func ProvisionGGUF(ctx context.Context, spec GGUFSpec, destPath string, client *
 	if err := os.MkdirAll(filepath.Dir(destPath), 0o755); err != nil {
 		return fmt.Errorf("create embedder dir: %w", err)
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(destPath), spec.File+".part-*")
+	tmp, err := os.CreateTemp(filepath.Dir(destPath), base+".part-*")
 	if err != nil {
 		return fmt.Errorf("create temp file: %w", err)
 	}

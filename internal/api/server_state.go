@@ -28,6 +28,8 @@ type AppState struct {
 	embeddingTier            atomic.Pointer[llm.EmbeddingTier] // honest post-probe tier; hot-swapped on reprovision
 	ReprovisionEmbedder      func(context.Context) (llm.EmbeddingTier, error)
 	RestartChatSidecar       func(context.Context) error
+	QuiesceRuntimeForUpgrade func(context.Context) []string
+	ResumeRuntimeForUpgrade  func()
 	Config                   *core.Config
 	ConfigPath               string
 	Keystore                 *core.Keystore
@@ -55,11 +57,24 @@ func (s *AppState) SetEmbeddingTier(t llm.EmbeddingTier) { s.embeddingTier.Store
 // CurrentEmbeddingTier returns the live embedding tier, or a zero (fallback)
 // value before one has been set. Callers must read it per-request, not capture
 // it at route registration, so a reprovision is reflected immediately.
+//
+// The stored tier is the honest POST-PROBE tier captured at boot/reprovision; it
+// cannot see a provider that goes down AFTER the probe. When the shared embedding
+// client reports that it is actually serving the n-gram floor at runtime, the
+// reported tier is downgraded to fallback so /api/agent/status reflects the tier
+// being SERVED, not merely the one that probed healthy — the field-confirmed
+// status=semantic-while-recall-on-ngram bug. The degradation is surfaced in
+// Detail (no-silent-failure), not flipped silently.
 func (s *AppState) CurrentEmbeddingTier() llm.EmbeddingTier {
+	tier := llm.EmbeddingTier{}
 	if p := s.embeddingTier.Load(); p != nil {
-		return *p
+		tier = *p
 	}
-	return llm.EmbeddingTier{}
+	if tier.Mode == llm.EmbedModeProvider && s.Embeddings.RuntimeFallbackActive() {
+		tier.Mode = llm.EmbedModeFallback
+		tier.Detail = "configured provider degraded to n-gram fallback at runtime"
+	}
+	return tier
 }
 
 type routesWebhookBatchParser interface {

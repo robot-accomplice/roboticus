@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"roboticus/internal/agent/littlelamb"
 	"roboticus/internal/llm"
 	"strings"
 
@@ -68,6 +69,78 @@ func (l *Loop) applyTextFallbackToolCalls(ctx context.Context, req *llm.Request,
 		Str("tool", call.Name).
 		Bool("selected", call.Selected).
 		Msg("parsed text fallback tool call into canonical tool-call path")
+}
+
+// applyLittleLambBackstop runs the LittleLamb constrained ROUTER as a backstop: it
+// fires only when a think turn produced NO tool call after both native tool-calling
+// and the text fallback above, and a LittleLamb caller is wired (opt-in; nil =
+// disabled, no behavior change). It asks the grammar-constrained sidecar /completion
+// router to choose, from the on-surface tools PLUS a DIRECT_ANSWER option, what the
+// turn needs:
+//   - DecisionToolCall: rewrite the response onto the canonical tool-call path so
+//     policy, execution, evidence, and diagnostics stay centralized (exactly as the
+//     text fallback does), letting the turn make grounded progress. When this fires,
+//     the WeakModelFloorGuard no longer trips, because the turn now carries real
+//     tool evidence instead of a tool_call_count=0 confabulation.
+//   - DecisionDirectAnswer: the router declined a tool, so the model's existing
+//     unconstrained answer is KEPT — this is what stops a conversational / no-tool
+//     turn from being force-tooled (the over-fire a tool-only backstop had).
+//
+// FAIL-OPEN: any router error is logged and swallowed so the turn falls through to
+// the existing honest-failure path (WeakModelFloorGuard converts a tool-required,
+// no-tool turn into an honest blocker). The router never blocks a turn.
+func (l *Loop) applyLittleLambBackstop(ctx context.Context, req *llm.Request, resp *llm.Response) {
+	if l == nil || l.littleLamb == nil || resp == nil || len(resp.ToolCalls) > 0 || req == nil || len(req.Tools) == 0 {
+		return
+	}
+	decision, tc, err := l.littleLamb.Route(ctx, lastUserMessage(req), resp.Content, req.Tools)
+	if err != nil {
+		log.Warn().Err(err).Msg("littlelamb constrained router failed; falling through to the honest-failure path")
+		return
+	}
+	switch decision {
+	case littlelamb.DecisionDirectAnswer:
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("littlelamb_routed_direct_answer", "info",
+				"constrained router selected a direct answer (no tool needed)",
+				"The constrained router was offered the on-surface tools plus a DIRECT_ANSWER option and chose to answer directly, so the framework kept the model's unconstrained reply instead of forcing a tool call.",
+				nil,
+			)
+		}
+		log.Debug().Msg("littlelamb routed to a direct answer; keeping the unconstrained reply")
+	case littlelamb.DecisionToolCall:
+		resp.ToolCalls = []llm.ToolCall{tc}
+		resp.Content = ""
+		resp.FinishReason = "tool_calls"
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("littlelamb_tool_call_forced", "info",
+				"constrained router forced a valid tool call",
+				"The model emitted no tool call, so the framework grammar-forced a valid, on-surface tool call through the bundled chat sidecar so the turn could make grounded progress instead of failing.",
+				map[string]any{
+					"tool_name": tc.Function.Name,
+				},
+			)
+		}
+		log.Debug().
+			Str("tool", tc.Function.Name).
+			Msg("littlelamb forced a constrained tool call into the canonical tool-call path")
+	}
+}
+
+// lastUserMessage returns the most recent user message content in the request. The
+// backstop pairs it with the model's drafted reply (resp.Content) so the router can
+// judge whether that reply already handles the request; the json_schema grammar does
+// the forcing, not full-context comprehension.
+func lastUserMessage(req *llm.Request) string {
+	if req == nil {
+		return ""
+	}
+	for i := len(req.Messages) - 1; i >= 0; i-- {
+		if req.Messages[i].Role == "user" {
+			return req.Messages[i].Content
+		}
+	}
+	return ""
 }
 
 func parseTextFallbackToolCall(content string, selected []llm.ToolDef) (textFallbackToolCall, bool) {

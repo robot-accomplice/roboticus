@@ -3,6 +3,7 @@ package modelbench
 import (
 	"testing"
 
+	"roboticus/internal/db"
 	"roboticus/internal/llm"
 )
 
@@ -32,5 +33,20 @@ func TestClassifyLegacyExerciseError_ProviderContractSignatures(t *testing.T) {
 				t.Fatalf("classifyLegacyExerciseError() = %q, want %q", got, llm.ExerciseOutcomeInvalidRequest)
 			}
 		})
+	}
+}
+
+func TestNormalizeExerciseResultClass_FrameworkWithheldContent(t *testing.T) {
+	withheld := "We held this back rather than send it — it repeatedly failed a required accuracy or safety check."
+	got := NormalizeExerciseResultClass(db.ExerciseResultRow{
+		Content: withheld,
+		Passed:  false,
+		Quality: 0.72,
+	})
+	if got != string(llm.ExerciseOutcomeResponseRejected) {
+		t.Fatalf("NormalizeExerciseResultClass() = %q, want %q", got, llm.ExerciseOutcomeResponseRejected)
+	}
+	if ExerciseResultClassCountsAsEfficacy(got) {
+		t.Fatalf("%q must not count as efficacy evidence", got)
 	}
 }

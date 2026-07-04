@@ -94,39 +94,10 @@ func decideGuardRetryAfterProgress(result ApplyResult, ctx *GuardContext) RetryD
 		}
 	}
 
-	// A HARD contract whose SEMANTICS are a capability/authority/delegation
-	// FALSEHOOD is a correctness verdict, never narrative-only — it must never be
-	// suppressed by execution progress (Defect A). The live denial (session
-	// 8faa17de) ran one successful tool, then surfaced a capability/authority
-	// falsehood that an after-progress decision classed "narrative-only", shipping a
-	// false permanent capability/authority refusal. Gating on
-	// the violation CLASS (the reason text, not just the bare guard name) keeps
-	// plain jargon-stripping suppressible while never suppressing a false
-	// capability/authority verdict.
-	if retryReasonIsCapabilityOrAuthorityFalsehood(result) {
-		return RetryDisposition{Allow: true}
-	}
-
 	return RetryDisposition{
 		Allow:  false,
 		Reason: "turn already made substantive execution progress and the guard finding is narrative-only",
 	}
-}
-
-// retryReasonIsCapabilityOrAuthorityFalsehood reports whether the guard
-// rejection is a capability/authority/delegation falsehood by its CLASS — the
-// reason carried on the violation — rather than its guard name. This is the
-// distinguisher between a style finding (jargon stripping, narrative-only) and a
-// correctness finding (the narration IS a false capability/authority verdict).
-// It matches the semantic CAPABILITY_DENIAL reason and the
-// full-surface capability-denial grounding reason (Defect B), all of which
-// indicate the answer asserted something the runtime contradicts.
-func retryReasonIsCapabilityOrAuthorityFalsehood(result ApplyResult) bool {
-	reason := strings.ToLower(result.RetryReason)
-	return strings.Contains(reason, "capability_denial") ||
-		strings.Contains(reason, "falsely denied capability") ||
-		strings.Contains(reason, "falsely denied execution") ||
-		strings.Contains(reason, "permanent boundary that the full tool surface supports")
 }
 
 func guardRetryRemainsBlockingAfterProgress(name string) bool {
@@ -212,4 +183,29 @@ func verifierRetryRemainsBlockingAfterProgress(code string) bool {
 	default:
 		return false
 	}
+}
+
+// verifierResultRemainsBlockingAfterProgress reports whether any of the verifier's issues is in the
+// serious-claim cluster (subgoal_coverage, unsupported/fabricated claims, artifact mismatches, ...).
+// Such a finding means the answer is WRONG, so it must still force a retry even after the turn made
+// tool-backed progress OR reached reflective finalization. The suppression those gates provide is
+// for GENERIC (soft/narrative) findings only.
+func verifierResultRemainsBlockingAfterProgress(result VerificationResult) bool {
+	for _, issue := range result.Issues {
+		if verifierRetryRemainsBlockingAfterProgress(issue.Code) {
+			return true
+		}
+	}
+	return false
+}
+
+// reflectPhaseSuppressesVerifierRetry reports whether a completed reflective finalization (the
+// R-TEOR-R loop's terminal step) should suppress the verifier retry. It suppresses GENERIC
+// (soft/narrative) findings — re-running a reflected answer over those risks discarding a correct
+// answer — but NEVER a serious-cluster finding: a reflected answer that covers 0/2 of the request
+// (subgoal_coverage, hard) is wrong, and reflection completing does not make it right.
+// RCA (2026-07-02, DeepSeek answer-fidelity soak): a forced-tool-call react loop reached "reflect"
+// and this gate silenced a hard subgoal_coverage finding, shipping a hallucinated repeat-back.
+func reflectPhaseSuppressesVerifierRetry(lastAssistantPhase string, result VerificationResult) bool {
+	return lastAssistantPhase == "reflect" && !verifierResultRemainsBlockingAfterProgress(result)
 }

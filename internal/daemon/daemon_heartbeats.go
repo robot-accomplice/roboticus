@@ -80,6 +80,14 @@ func (d *Daemon) newTreasuryRefresh() (*schedule.HeartbeatDaemon, schedule.Domai
 func (d *Daemon) newConsolidationHeartbeat() (*schedule.HeartbeatDaemon, schedule.DomainIntervals, func() *schedule.TickContext) {
 	task := &schedule.MemoryLoopTask{
 		Consolidate: func(ctx context.Context, force bool) string {
+			// Defer LLM memory curation while a user turn is in flight: on a single-slot
+			// local host it serializes behind the live turn on the one inference slot
+			// (recorded: distillation ran mid-turn, ~60s each). force bypasses the
+			// interval gate, NOT this quiescence safety — a live turn's latency wins.
+			if d.inFlightTurns.Load() > 0 {
+				log.Debug().Msg("memory curation: deferred (user turn in flight)")
+				return "deferred: user turn in flight"
+			}
 			report := pipeline.RunMemoryConsolidation(ctx, d.store, force, pipeline.ConsolidationOpts{
 				EmbedClient: d.embedClient,
 				LLMService:  d.llm,
@@ -163,6 +171,14 @@ func (d *Daemon) newMaintenanceHeartbeat() (*schedule.HeartbeatDaemon, schedule.
 		// security config (the security domain never mutates). The operator runs
 		// `roboticus mechanic security`.
 		SecurityFindingsReport: d.reportSecurityFindingsAvailable,
+		// Report-only: surface a self-heal the mechanic CONCLUDED from recorded
+		// diagnostics (e.g. a memory-pressure ctx_size reduction), WITHOUT applying it
+		// (the autonomic domain rewrites config; prompt-first). The operator applies via
+		// `roboticus mechanic --repair`.
+		AutonomicReport: d.reportAutonomicAvailable,
+		// Rule 14: alarm when a maintenance tick outlasts its own interval — a pass that
+		// overruns is contending with live turns on a small box, a real degradation.
+		OverrunBudget: d.maintenanceHeartbeatInterval(),
 	}
 	interval := d.maintenanceHeartbeatInterval()
 	daemon := schedule.NewHeartbeatDaemon(interval, []schedule.HeartbeatTask{task})
@@ -234,6 +250,62 @@ func (d *Daemon) reportConfigRepairsAvailable(ctx context.Context) string {
 		Str("path", d.configPath).
 		Msg("config_repair: invalid persisted config values found; run `roboticus mechanic config-repair` to heal (prompt-first; heartbeat does not auto-rewrite)")
 	return fmt.Sprintf("%d (%s)", len(repairs), strings.Join(fields, ","))
+}
+
+// reportAutonomicAvailable runs the autonomic domain in PROPOSE mode against recorded
+// turn_diagnostics and returns a short summary when the mechanic CONCLUDES a self-heal
+// (e.g. a memory-pressure ctx_size reduction). REPORT-ONLY: the autonomic domain rewrites
+// config, so the heartbeat surfaces the recommendation but never applies it (prompt-first);
+// the operator applies via `roboticus mechanic autonomic`. An empty config path / store /
+// config, or a healthy host, returns "".
+func (d *Daemon) reportAutonomicAvailable(ctx context.Context) string {
+	if strings.TrimSpace(d.configPath) == "" || d.store == nil || d.cfg == nil {
+		return ""
+	}
+	rep, err := mechanic.RunMechanic(ctx, mechanic.Deps{Store: d.store, Config: d.cfg, ConfigPath: d.configPath}, mechanic.Options{
+		Domains: []string{mechanic.DomainAutonomic, mechanic.DomainToolBloat, mechanic.DomainModelFit},
+		Apply:   false,
+	})
+	if err != nil {
+		log.Warn().Err(err).Msg("autonomic: heartbeat detection failed")
+		return ""
+	}
+	if errs := rep.Errors(); len(errs) > 0 {
+		log.Warn().Err(errs[0]).Msg("autonomic: heartbeat detection failed")
+		return ""
+	}
+	var parts []string
+	for _, dom := range rep.Domains {
+		switch rec := dom.Detail.(type) {
+		case mechanic.CtxReductionRecommendation:
+			log.Warn().
+				Str("reason", rec.ReasonCode).
+				Int("current_ctx", rec.CurrentCtxSize).
+				Int("proposed_ctx", rec.ProposedCtxSize).
+				Str("evidence", rec.Evidence).
+				Msg("autonomic: memory-pressure self-heal recommended; run `roboticus mechanic autonomic` to apply (prompt-first; heartbeat does not auto-apply)")
+			parts = append(parts, fmt.Sprintf("ctx_size %d->%d", rec.CurrentCtxSize, rec.ProposedCtxSize))
+		case mechanic.ToolSearchReductionRecommendation:
+			log.Warn().
+				Str("reason", rec.ReasonCode).
+				Int("current_top_k", rec.CurrentTopK).
+				Int("proposed_top_k", rec.ProposedTopK).
+				Str("evidence", rec.Evidence).
+				Msg("autonomic: tool-surface bloat self-heal recommended; run `roboticus mechanic autonomic` to apply (prompt-first; heartbeat does not auto-apply)")
+			parts = append(parts, fmt.Sprintf("top_k %d->%d", rec.CurrentTopK, rec.ProposedTopK))
+		case mechanic.ModelFitRecommendation:
+			log.Warn().
+				Str("reason", rec.ReasonCode).
+				Str("recommended_model", rec.RecommendedID).
+				Str("evidence", rec.Evidence).
+				Msg("autonomic: local model is oversized for the host's measured RAM; switch via the Models page (advisory — a model switch downloads + restarts)")
+			parts = append(parts, "model->"+rec.RecommendedID)
+		}
+	}
+	if len(parts) == 0 {
+		return ""
+	}
+	return strings.Join(parts, ",")
 }
 
 // reportWorkspaceDetritusAvailable runs the propose-only workspace domain against

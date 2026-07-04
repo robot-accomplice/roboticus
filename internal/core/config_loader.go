@@ -168,6 +168,9 @@ func (c *Config) mergeProviderDefaults(defaults map[string]ProviderConfig) {
 			if existing.ChatPath == "" {
 				existing.ChatPath = bcfg.ChatPath
 			}
+			if existing.BalancePath == "" {
+				existing.BalancePath = bcfg.BalancePath
+			}
 			if existing.APIKeyRef == "" {
 				existing.APIKeyRef = bcfg.APIKeyRef
 			}
@@ -284,6 +287,8 @@ func parseProvidersTOMLLegacy(data string) map[string]ProviderConfig {
 			cfg.Format = val
 		case "chat_path":
 			cfg.ChatPath = val
+		case "balance_path":
+			cfg.BalancePath = val
 		case "api_key_env":
 			// Ignored — keys come from keystore, not env vars.
 		case "api_key_ref":

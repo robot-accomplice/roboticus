@@ -47,6 +47,10 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleRosterModelControl(ctx, deps, cmd)
 	case controlProvisionEmbedder:
 		return handleProvisionEmbedderControl(ctx, deps, cmd)
+	case controlRuntimeQuiesce:
+		return handleRuntimeQuiesceControl(ctx, deps, cmd)
+	case controlRuntimeResume:
+		return handleRuntimeResumeControl(deps, cmd)
 	case controlLocalChatHostSet:
 		return handleLocalChatHostSetControl(ctx, deps, cmd)
 	case controlLocalChatHostDisable:
@@ -61,10 +65,24 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleCatalogFilesControl(ctx, deps, cmd)
 	case controlCatalogInstall:
 		return handleCatalogInstallControl(ctx, deps, cmd)
+	case controlCatalogInstallCancel:
+		return handleCatalogInstallCancelControl(cmd)
 	case controlDBMaintenance:
 		return handleDBMaintenanceControl(ctx, deps, cmd)
 	case controlDBReset:
 		return handleDBResetControl(ctx, deps, cmd)
+	case controlRBACSnapshot:
+		return handleRBACSnapshotControl(ctx, deps, cmd)
+	case controlRBACGrant:
+		return handleRBACGrantControl(ctx, deps, cmd)
+	case controlRBACRolePolicySet:
+		return handleRBACRolePolicySetControl(ctx, deps, cmd)
+	case controlRBACUserRemove:
+		return handleRBACUserRemoveControl(ctx, deps, cmd)
+	case controlMemoryClustersList:
+		return handleMemoryClustersListControl(ctx, deps, cmd)
+	case controlMCPOAuthStart:
+		return handleMCPOAuthStartControl(ctx, deps, cmd)
 	case controlPluginInstall:
 		return handlePluginInstallControl(ctx, deps, cmd)
 	case controlAppInstall:

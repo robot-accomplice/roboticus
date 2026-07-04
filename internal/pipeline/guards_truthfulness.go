@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+
+	"roboticus/internal/core"
 )
 
 var artifactPathMentionRE = regexp.MustCompile(`(?i)([\w./-]+\.[a-z0-9]{1,8})`)
@@ -125,22 +127,9 @@ func (g *CurrentEventsTruthGuard) CheckWithContext(content string, ctx *GuardCon
 	return GuardResult{Passed: true}
 }
 
-// foreignIdentityMarkers lists foreign-AI identity boilerplate phrases.
-var foreignIdentityMarkers = []string{
-	"as an ai developed by",
-	"as an ai language model",
-	"i am claude",
-	"i'm chatgpt",
-	"as a large language model",
-	"i was created by openai",
-	"i was created by anthropic",
-	"i was made by google",
-	"as an ai developed by microsoft",
-	"as an ai text-based interface",
-	"as an ai, i can't",
-	"as an ai, i cannot",
-	"as a language model",
-}
+// foreignIdentityMarkers aliases the single canonical list so the ingest gate
+// here and the db hygiene pass can never drift out of lockstep (RCA, 2026-06-29).
+var foreignIdentityMarkers = core.ForeignIdentityMarkers
 
 // --- ExecutionBlockGuard (LS-002) ---
 

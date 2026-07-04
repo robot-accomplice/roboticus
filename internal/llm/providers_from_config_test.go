@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"strings"
 	"testing"
 
 	"roboticus/internal/core"
@@ -51,12 +52,17 @@ func TestProvidersFromConfig_RegistersChatHostWhenEnabled(t *testing.T) {
 	}
 	found := false
 	for _, f := range fb {
-		if f == SidecarChatRoutingSpec() {
+		if IsBundledChatRoute(f) {
 			found = true
+			// #2: the bundled route must carry the REAL resolved model name, never the
+			// "bundled-local" placeholder (IsBundledChatRoute keys on the provider prefix).
+			if strings.Contains(f, "bundled-local") {
+				t.Errorf("bundled route must name the real model, not the bundled-local placeholder: %q", f)
+			}
 		}
 	}
 	if !found {
-		t.Errorf("enabled chat host should append its routing spec to fallbacks, got %v", fb)
+		t.Errorf("enabled chat host should append its bundled routing spec to fallbacks, got %v", fb)
 	}
 }
 

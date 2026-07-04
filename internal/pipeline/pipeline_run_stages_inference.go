@@ -73,6 +73,12 @@ func (p *Pipeline) stagePrepareInference(ctx context.Context, pc *pipelineContex
 
 	p.PrepareForInference(ctx, pc.session, pc.memoryBlock, pc.cfg.BudgetTier, pc.policy)
 
+	// Latency-aware context budget (#29): mark whether this turn resolved to a slow local
+	// route, so the context builder caps history budget for it (uncached prefill dominates
+	// local latency). Set every turn from the resolved route so a prior local turn's flag
+	// never leaks onto a later cloud turn in the same session.
+	pc.session.SetSlowLocalRoute(p.inferenceRouteIsLocal(ctx))
+
 	// Annotate context budget allocation so the dashboard shows where tokens go.
 	{
 		budget := pc.policy.ContextBudget

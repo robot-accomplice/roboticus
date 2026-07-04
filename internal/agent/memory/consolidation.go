@@ -125,6 +125,9 @@ type ConsolidationReport struct {
 	TierSynced         int
 	SkillsConfSynced   int
 	EmbeddingsBackfill int
+	// Clustered is the number of knowledge-graph clusters formed by the clustering phase,
+	// which rebuilds the topical grouping over the freshly-backfilled embeddings.
+	Clustered int
 }
 
 // ReindexReport records a focused memory_index rebuild.
@@ -195,6 +198,9 @@ func (p *ConsolidationPipeline) Run(ctx context.Context, store *db.Store) Consol
 	report.DerivableStale = p.Phase0_MarkDerivableStale(ctx, store)
 	report.Indexed = p.phaseIndexBackfill(ctx, store)
 	report.EmbeddingsBackfill = p.phaseEmbeddingBackfill(ctx, store)
+	// Rebuild knowledge-graph clusters after the embeddings are current, so cluster-aware
+	// recall + the dashboard cluster view reflect the latest memory (kg-clusters slice 3).
+	report.Clustered = p.phaseClustering(ctx, store)
 	report.ObsidianScanned = p.Phase2_ObsidianVaultScan(ctx, store)
 	report.Deduped = p.phaseWithinTierDedup(ctx, store)
 	report.Promoted = p.phaseEpisodicPromotion(ctx, store)
@@ -214,6 +220,7 @@ func (p *ConsolidationPipeline) Run(ctx context.Context, store *db.Store) Consol
 		Int("derivable_stale", report.DerivableStale).
 		Int("indexed", report.Indexed).
 		Int("embeddings_backfill", report.EmbeddingsBackfill).
+		Int("clustered", report.Clustered).
 		Int("deduped", report.Deduped).
 		Int("obsidian_scanned", report.ObsidianScanned).
 		Int("promoted", report.Promoted).

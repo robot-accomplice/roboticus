@@ -26,6 +26,44 @@ type ModelsConfig struct {
 // default the operator/release populates). With the flag on but no GGUF
 // supplied, the host stays disabled — the documented "no chat model configured
 // -> host disabled" path.
+// LocalChatHostCtxFloor and LocalChatHostCtxStep are the shared llama.cpp KV-cache
+// sizing bounds for the bundled chat host's context window. The daemon's AUTO
+// derivation clamps a RAM-sized window to the floor and snaps it to the step; the
+// autonomic mechanic's memory-pressure repair reduces ctx_size one step at a time,
+// floored here, so a swap-thrashing host converges gradually instead of off a cliff.
+// Centralized so the derivation (internal/daemon/sidecar_tuning.go) and the repair
+// (internal/mechanic) cannot drift on the boundary. Below the floor a real agent
+// prompt 400s with "exceeds context size".
+const (
+	LocalChatHostCtxFloor   = 4096
+	LocalChatHostCtxStep    = 2048
+	LocalChatHostCtxCeiling = 16384
+)
+
+// DeriveLocalChatHostCtxSize resolves the bundled chat host's effective context window.
+// An explicit operator knob (>0) always wins. AUTO (knob 0) sizes the window linearly
+// with total RAM up to the reference RAM, clamped to [Floor, Ceiling] and snapped to
+// Step, so a RAM-tight host shrinks its KV-cache footprint instead of OOM-killing the
+// sidecar; a zero/unknown RAM probe degrades to the floor. Shared by the daemon's sidecar
+// launch (internal/daemon/sidecar_tuning.go) and the autonomic mechanic's memory-pressure
+// repair, so both reason about the SAME window a given host is actually running.
+func DeriveLocalChatHostCtxSize(knob int, totalRAMBytes uint64) int {
+	if knob > 0 {
+		return knob
+	}
+	const refRAMGiB = 16
+	ramGiB := float64(totalRAMBytes) / float64(1<<30)
+	scaled := int(ramGiB / refRAMGiB * LocalChatHostCtxCeiling)
+	scaled = scaled / LocalChatHostCtxStep * LocalChatHostCtxStep // snap down to a clean boundary
+	if scaled < LocalChatHostCtxFloor {
+		return LocalChatHostCtxFloor
+	}
+	if scaled > LocalChatHostCtxCeiling {
+		return LocalChatHostCtxCeiling
+	}
+	return scaled
+}
+
 type LocalChatHostConfig struct {
 	// Enable turns the chat host on. Off by default; on its own it does nothing
 	// until a chat GGUF is also configured.
@@ -46,6 +84,54 @@ type LocalChatHostConfig struct {
 	// and warns if N exceeds physical cores (SMT siblings buy ~nothing for CPU
 	// inference). A fixed default throttled a large model on a many-core host.
 	Threads int `json:"threads,omitempty" toml:"threads" mapstructure:"threads"`
+	// CtxSize overrides the llama.cpp --ctx-size (context window) for the chat
+	// sidecar. 0 or unset = AUTO (the built-in default sized to a real agent prompt).
+	// A lower N shrinks the per-turn KV-cache footprint (a memory-pressure lever on a
+	// RAM-tight host); too low rejects real turns with HTTP 400 "exceeds context size".
+	CtxSize int `json:"ctx_size,omitempty" toml:"ctx_size" mapstructure:"ctx_size"`
+	// BatchSize overrides the llama.cpp --batch-size (logical prompt-ingest batch).
+	// 0 or unset = AUTO (the built-in default).
+	BatchSize int `json:"batch_size,omitempty" toml:"batch_size" mapstructure:"batch_size"`
+	// UbatchSize overrides the llama.cpp --ubatch-size (physical micro-batch).
+	// 0 or unset = AUTO (the built-in default).
+	UbatchSize int `json:"ubatch_size,omitempty" toml:"ubatch_size" mapstructure:"ubatch_size"`
+	// GpuLayers overrides the llama.cpp --n-gpu-layers (layers offloaded to the GPU).
+	// 0 or unset = AUTO: no flag is passed, so llama.cpp uses its own default (full
+	// offload where a GPU backend — Metal/CUDA/ROCm/Vulkan — is present). Set N to CAP
+	// offload (e.g. when full offload over-commits a shared GPU).
+	GpuLayers int `json:"gpu_layers,omitempty" toml:"gpu_layers" mapstructure:"gpu_layers"`
+	// FlashAttn overrides the llama.cpp --flash-attn (flash-attention kernel) for the
+	// chat sidecar. nil or unset = AUTO: on only where the bundled binary supports it
+	// reliably (macOS Metal), fail-safe OFF everywhere else because --flash-attn on an
+	// unsupported backend can fail the sidecar's launch. Set true to force it on (e.g.
+	// a Vulkan device known to support it) or false to force it off.
+	FlashAttn *bool `json:"flash_attn,omitempty" toml:"flash_attn" mapstructure:"flash_attn"`
+	// ReasoningBudget overrides the llama.cpp --reasoning-budget (the max thinking tokens
+	// a "thinking" model may emit before it is forced to conclude). 0 or unset = AUTO: a
+	// conservative anti-runaway default derived from the ctx window, so a hybrid thinking
+	// model (Qwen3, GLM) cannot spend the WHOLE context window on reasoning_content and
+	// hit finish_reason=length with an EMPTY answer (the observed ~62s empty pass). -1 =
+	// UNLIMITED (restore the pre-cap behavior). N>0 pins the thinking-token cap. Paired
+	// with llama-server's --reasoning-budget-message so hitting the cap forces a graceful
+	// final answer instead of a hard cut. No effect on non-thinking models (they emit no
+	// reasoning to bound). Tuned per-model from soak evidence.
+	ReasoningBudget int `json:"reasoning_budget,omitempty" toml:"reasoning_budget" mapstructure:"reasoning_budget"`
+	// RepeatPenalty overrides the llama.cpp --repeat-penalty (token repetition penalty).
+	// 0 or unset = AUTO: a mild anti-repetition default (defaultRepeatPenalty) so a weak
+	// local model cannot degenerate into repeating the same phrases — the token-level half
+	// of the group "quiet confidence storm" loop-cure (the other half is recall-hygiene:
+	// not storing/recalling greetings). 1.0 disables it; >1.0 strengthens it. Applies to
+	// the bundled chat sidecar's default sampling (honored by its completions endpoint when
+	// a request does not override it). Tuned per-model from soak evidence.
+	RepeatPenalty float64 `json:"repeat_penalty,omitempty" toml:"repeat_penalty" mapstructure:"repeat_penalty"`
+	// EnableConstrainedCaller opts into the LittleLamb constrained-call BACKSTOP:
+	// when a weak local turn emits no tool call (native + text-fallback both empty),
+	// the framework grammar-forces a single on-surface tool call via this chat
+	// sidecar's /completion endpoint so the turn can make grounded progress instead
+	// of failing the WeakModelFloorGuard. Off by default; requires Enable=true (the
+	// backstop targets THIS bundled chat sidecar). Backstop-only and fail-open: it
+	// never replaces a real tool call and never blocks a turn on its own error.
+	EnableConstrainedCaller bool `json:"enable_constrained_caller,omitempty" toml:"enable_constrained_caller" mapstructure:"enable_constrained_caller"`
 }
 
 // GGUFSpecConfig is the config-surface form of a SHA-pinned GGUF model file. It
@@ -126,7 +212,12 @@ type ProviderConfig struct {
 	Tier   string `json:"tier" toml:"tier" mapstructure:"tier"`
 	Format string `json:"format,omitempty" toml:"format" mapstructure:"format"`
 	// APIKeyEnv removed — keys must come from the keystore, not environment variables.
-	ChatPath            string `json:"chat_path,omitempty" toml:"chat_path" mapstructure:"chat_path"`
+	ChatPath string `json:"chat_path,omitempty" toml:"chat_path" mapstructure:"chat_path"`
+	// BalancePath is the provider-relative endpoint that reports remaining
+	// account credit (e.g. DeepSeek "/user/balance"). Optional: a provider
+	// without it does not support the `provider balance` command. Config-driven
+	// so no provider-name conditionals live in code.
+	BalancePath         string `json:"balance_path,omitempty" toml:"balance_path" mapstructure:"balance_path"`
 	EmbeddingPath       string `json:"embedding_path,omitempty" toml:"embedding_path" mapstructure:"embedding_path"`
 	EmbeddingModel      string `json:"embedding_model,omitempty" toml:"embedding_model" mapstructure:"embedding_model"`
 	EmbeddingDimensions int    `json:"embedding_dimensions,omitempty" toml:"embedding_dimensions" mapstructure:"embedding_dimensions"`

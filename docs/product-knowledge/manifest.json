@@ -1,6 +1,6 @@
 {
   "schema_version": "0.1.0",
-  "release": "v1.3.7",
+  "release": "v1.4.0",
   "authority": "source_backed",
   "rules": [
     "do_not_store_derivable_content",
@@ -300,21 +300,18 @@
       ]
     },
     {
-      "id": "manual-release-drill",
-      "path": "docs/testing/v1.1.0-manual-release-drill.md",
+      "id": "install-upgrade-audit",
+      "path": "docs/testing/install-upgrade-audit.md",
       "audience": "maintainer",
       "surfaces": [
+        "cli",
         "release"
       ],
       "categories": [
-        "release_gates",
-        "voice",
-        "camera",
-        "mail",
+        "installation",
+        "upgrade_repair",
         "windows_repair",
-        "web-ui",
-        "cli",
-        "tui"
+        "troubleshooting"
       ]
     },
     {
@@ -351,7 +348,7 @@
     },
     {
       "id": "release-notes",
-      "path": "docs/releases/v1.2.0-release-notes.md",
+      "path": "docs/releases/v1.4.0-release-notes.md",
       "audience": "operator",
       "surfaces": [
         "release"
