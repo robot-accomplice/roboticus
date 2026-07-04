@@ -21,12 +21,20 @@ type RoleToolPolicy struct {
 	Tools []string `json:"tools"` // tool names the mode applies to
 }
 
-// DeniesTool reports whether this policy forbids the named tool. A nil or empty-list
-// policy denies nothing. An unrecognized mode is treated as deny-list (fail-open on the
-// mode, since the list itself is the operator's explicit restriction).
+// DeniesTool reports whether this policy forbids the named tool. A nil policy (no
+// policy set) denies nothing — authority gating only. For an EMPTY tool list the
+// behavior is mode-dependent and fail-SAFE: an empty deny-list forbids nothing, but
+// an empty ALLOW-list permits nothing (its documented "ONLY the listed tools are
+// allowed" contract with an empty list), so it denies every tool rather than silently
+// allowing all — an operator who lands an empty allow-list gets a lockdown, not a
+// no-op. An unrecognized mode is treated as deny-list (the list itself is the
+// operator's explicit restriction).
 func (p *RoleToolPolicy) DeniesTool(tool string) bool {
-	if p == nil || len(p.Tools) == 0 {
+	if p == nil {
 		return false
+	}
+	if len(p.Tools) == 0 {
+		return p.Mode == RoleToolPolicyAllow
 	}
 	inList := false
 	for _, t := range p.Tools {

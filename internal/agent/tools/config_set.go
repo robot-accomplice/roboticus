@@ -131,6 +131,16 @@ func (t *ConfigSetTool) Execute(ctx context.Context, params string, _ *Context) 
 			"Refused: %q is a fail-open security toggle (an active downgrade, not a normal setting); it stays operator-CLI-only.", key), Source: "builtin"}, nil
 	}
 
+	// Reject an unknown top-level section rather than report a misleading success:
+	// a section that is not a real config tag (e.g. a case/whitespace/homoglyph variant
+	// of a real one) becomes an inert phantom key the typed unmarshal silently discards,
+	// so the write "succeeds" while changing nothing — a fund-adjacent fail-loud gap
+	// (an agent could believe it lowered a treasury cap it never touched). Fail loud.
+	if !core.IsKnownConfigSection(section) {
+		return &Result{Output: fmt.Sprintf(
+			"No change: %q is not a known config section, so nothing was written. Check the key's top-level section name.", section), Source: "builtin"}, nil
+	}
+
 	// Build the nested patch {section: {sub: {... : value}}} from the dotted key so
 	// json-merge preserves the section's other fields (partial struct patch).
 	patch := map[string]any{section: buildNested(parts[1:], coerceConfigValue(args.Value))}

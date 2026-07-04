@@ -125,11 +125,12 @@ func TestAdversarial_RolePolicy_CannotGrantBeyondAuthority(t *testing.T) {
 	}
 }
 
-// ATTACK 1d: EMPTY-TOOLS fail-open probe. An ALLOW-mode policy with an EMPTY tool list
-// logically means "permit nothing". DeniesTool returns false for an empty list (documented:
-// "A nil or empty-list policy denies nothing"). Confirm the ACTUAL behavior so the operator
-// is not misled: an empty allow-list is a no-op, NOT a lockdown.
-func TestAdversarial_EmptyAllowList_IsNoOp_NotLockdown(t *testing.T) {
+// ATTACK 1d: EMPTY-TOOLS fail-safe. An ALLOW-mode policy with an EMPTY tool list
+// logically means "permit nothing". FIXED (v1.4.0 adversarial follow-up): DeniesTool
+// is now fail-SAFE for this case — an empty allow-list DENIES every tool (lockdown),
+// not a silent no-op that allows all. An operator who lands an empty allow-list gets
+// the restriction they expected.
+func TestAdversarial_EmptyAllowList_FailsSafeToLockdown(t *testing.T) {
 	pol := &core.RoleToolPolicy{Role: "read-only", Mode: core.RoleToolPolicyAllow, Tools: nil}
 	pe := engineWithPolicy(pol)
 	reg := tools.NewRegistry()
@@ -142,11 +143,8 @@ func TestAdversarial_EmptyAllowList_IsNoOp_NotLockdown(t *testing.T) {
 		SecurityClaim: claimWithRole("read-only", core.AuthorityPeer),
 	}
 	res := pe.EvaluateWithTools(req, reg)
-	// This is NOT a security break (authority still gates), but it IS a footgun: an
-	// operator who sets an empty ALLOW list expecting "deny all" gets "allow all (subject
-	// to authority)". Assert the current contract so a future change is caught.
-	if res.Denied() {
-		t.Fatalf("empty ALLOW-list unexpectedly DENIED %s (contract says empty=no-op); rule=%s", req.ToolName, res.Rule)
+	if !res.Denied() {
+		t.Fatalf("empty ALLOW-list must DENY (fail-safe lockdown, not a no-op) but allowed %s; rule=%s", req.ToolName, res.Rule)
 	}
 }
 

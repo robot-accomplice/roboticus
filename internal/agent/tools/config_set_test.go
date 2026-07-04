@@ -71,6 +71,27 @@ func TestConfigSetTool_RefusesFinancialSections(t *testing.T) {
 	}
 }
 
+// An unknown top-level section (e.g. a case/whitespace/homoglyph variant of a real
+// one) must report an honest "no change", never a misleading "validated" success —
+// the phantom key is silently discarded by the typed unmarshal, so a "Set X = Y" reply
+// would lie about a write that did not happen (fund-adjacent Rule-13 fail-loud gap).
+func TestConfigSetTool_UnknownSectionReportsNoChange(t *testing.T) {
+	tool := NewConfigSetTool(nil)
+	for _, key := range []string{"Treasury.daily_cap", "notasection.x", "MECHANIC.foo", "MODELS.primary"} {
+		res, err := tool.Execute(context.Background(), `{"key":"`+key+`","value":"x"}`, nil)
+		if err != nil {
+			t.Fatalf("%s: unexpected error: %v", key, err)
+		}
+		low := strings.ToLower(res.Output)
+		if !strings.Contains(low, "no change") || !strings.Contains(low, "not a known config section") {
+			t.Errorf("%s must report no-change for an unknown section, got: %q", key, res.Output)
+		}
+		if strings.Contains(low, "validated") {
+			t.Errorf("%s must NOT claim a validated write for an unknown section, got: %q", key, res.Output)
+		}
+	}
+}
+
 // A dotted key into a map-typed section (providers) is refused, not written — a bare-leaf
 // patch would replace the whole map and destroy the other providers. And a fail-open
 // security toggle is refused. Both fail loud with store nil (no write path reached).
