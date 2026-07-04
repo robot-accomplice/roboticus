@@ -47,6 +47,10 @@ func handleWebSocketControl(ctx context.Context, deps WSHandlerDeps, data json.R
 		return handleRosterModelControl(ctx, deps, cmd)
 	case controlProvisionEmbedder:
 		return handleProvisionEmbedderControl(ctx, deps, cmd)
+	case controlRuntimeQuiesce:
+		return handleRuntimeQuiesceControl(ctx, deps, cmd)
+	case controlRuntimeResume:
+		return handleRuntimeResumeControl(deps, cmd)
 	case controlLocalChatHostSet:
 		return handleLocalChatHostSetControl(ctx, deps, cmd)
 	case controlLocalChatHostDisable:

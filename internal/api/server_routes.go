@@ -398,6 +398,8 @@ func registerWebSocketRoutes(r chi.Router, ctx context.Context, cfg ServerConfig
 		Embeddings:               state.Embeddings,
 		ReprovisionEmbedder:      state.ReprovisionEmbedder,
 		RestartChatSidecar:       state.RestartChatSidecar,
+		QuiesceRuntimeForUpgrade: state.QuiesceRuntimeForUpgrade,
+		ResumeRuntimeForUpgrade:  state.ResumeRuntimeForUpgrade,
 		MCP:                      state.MCP,
 		MCPSurface:               mcpToolSurface,
 		ReloadSkills:             state.ReloadSkills,

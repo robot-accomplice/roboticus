@@ -1382,6 +1382,102 @@
       "observability": ["release notes", "scorecards", "manual evidence files", "CI status"],
       "verification": ["Release checklist", "Manual release drill", "Final architecture-rules audit"],
       "knownGaps": ["v1.1.0 closure plan still has open manual and implementation gates."]
+    },
+    {
+      "id": "upgrade-embedder-runtime-quiesce",
+      "name": "Seamless embedder runtime re-provision",
+      "status": "implemented",
+      "summary": "`upgrade all` replaces the bundled embedder runtime in place by asking a running daemon to quiesce its bundled llama-server sidecars (freeing the mapped files, e.g. the locked libomp DLL on Windows), extracting, then resuming them — no manual daemon stop.",
+      "trigger": "Operator runs `roboticus upgrade all` while the daemon is running (Windows; other platforms extract directly).",
+      "actors": ["operator", "cli", "daemon-runtime"],
+      "steps": [
+        {
+          "id": "start-embedder-runtime-extract",
+          "from": "operator",
+          "to": "cli",
+          "action": "run upgrade all",
+          "summary": "The upgrade command downloads and SHA256-verifies the embedder runtime archive, then must replace embedder/bin in place.",
+          "data": ["operator-input", "runtime-config"]
+        },
+        {
+          "id": "quiesce-bundled-sidecars",
+          "from": "cli",
+          "to": "websocket-control-plane",
+          "action": "send runtime.sidecars.quiesce",
+          "summary": "On Windows only, the CLI sends the quiesce control command over the daemon control channel so open sidecar handles do not block replacing embedder/bin (the locked libomp DLL).",
+          "data": ["operator-input"]
+        },
+        {
+          "id": "stop-and-wait-sidecars",
+          "from": "websocket-control-plane",
+          "to": "daemon-runtime",
+          "action": "stop and wait for sidecar exit",
+          "summary": "The daemon stops both bundled llama-server sidecars (embedder + chat), waits for each to exit (releasing mapped files), records which were running, and arms an auto-resume safety timer.",
+          "data": ["runtime-config", "telemetry"]
+        },
+        {
+          "id": "quiesced-set-returned",
+          "from": "daemon-runtime",
+          "to": "cli",
+          "kind": "return",
+          "returnOf": "quiesce-bundled-sidecars",
+          "action": "return quiesced set",
+          "summary": "The daemon returns which sidecars it stopped; a control failure (daemon down or unsupported) makes the CLI fall back to a direct extract.",
+          "data": ["telemetry"]
+        },
+        {
+          "id": "extract-embedder-runtime",
+          "from": "cli",
+          "to": "cli",
+          "kind": "process",
+          "action": "extract runtime over embedder/bin",
+          "summary": "With the sidecars quiesced, the CLI extracts the verified embedder runtime archive over embedder/bin in place.",
+          "data": ["runtime-config"]
+        },
+        {
+          "id": "resume-bundled-sidecars",
+          "from": "cli",
+          "to": "websocket-control-plane",
+          "action": "send runtime.sidecars.resume",
+          "summary": "The CLI sends the resume control command (always, even if the extract failed) so the daemon relaunches exactly the sidecars it stopped and cancels the safety timer.",
+          "data": ["operator-input"]
+        },
+        {
+          "id": "relaunch-recorded-sidecars",
+          "from": "websocket-control-plane",
+          "to": "daemon-runtime",
+          "action": "relaunch recorded sidecars",
+          "summary": "The daemon relaunches the recorded sidecars under the long-lived runtime context (skipped while shutting down) and cancels the auto-resume safety timer.",
+          "data": ["runtime-config", "telemetry"]
+        },
+        {
+          "id": "resume-ack-returned",
+          "from": "daemon-runtime",
+          "to": "cli",
+          "kind": "return",
+          "returnOf": "resume-bundled-sidecars",
+          "action": "return resume acknowledgement",
+          "summary": "The daemon acknowledges resume; the embedder rebinds off the n-gram floor once the new runtime is healthy.",
+          "data": ["telemetry"]
+        }
+      ],
+      "guarantees": [
+        "On non-Windows the CLI extracts directly (inode semantics make in-place replacement safe) with no sidecar bounce.",
+        "Resume always runs when a quiesce succeeded, even if the extract fails, so a failed upgrade never strands the sidecars down.",
+        "A daemon-side auto-resume safety timer relaunches the sidecars if the CLI dies between quiesce and resume."
+      ],
+      "failureBehavior": [
+        "A quiesce control failure (daemon unreachable or an older daemon without the capability) is non-fatal: the CLI falls back to a direct extract, and a still-locked extract stays a non-fatal warning (embeddings on the n-gram floor).",
+        "Relaunch is skipped while the daemon is shutting down to avoid racing graceful shutdown's wg.Wait."
+      ],
+      "observability": ["CLI upgrade output", "daemon sidecar lifecycle logs", "quiesce/resume control acknowledgements"],
+      "verification": [
+        "internal/daemon quiesce/resume, auto-resume timer, and shutdown-guard tests",
+        "internal/api runtime control handler tests",
+        "internal/daemoncontrol runtime client round-trip tests",
+        "cmd/updatecmd extract orchestration tests"
+      ],
+      "knownGaps": ["End-to-end DLL-release behavior requires a Windows host to validate; the mechanism is unit-tested cross-platform."]
     }
   ]
 }
