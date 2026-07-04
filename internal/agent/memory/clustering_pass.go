@@ -104,7 +104,7 @@ var labelClusterStopwords = map[string]bool{
 func labelTokens(text string) []string {
 	var out []string
 	for _, raw := range strings.FieldsFunc(strings.ToLower(text), func(r rune) bool {
-		return !(r >= 'a' && r <= 'z')
+		return r < 'a' || r > 'z'
 	}) {
 		if len(raw) >= 4 && !labelClusterStopwords[raw] {
 			out = append(out, raw)

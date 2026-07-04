@@ -53,7 +53,7 @@ func newModelsWhichLLMCmd() *cobra.Command {
 			budget := vramGB
 			if budget <= 0 {
 				budget = availableRAMGiB()
-				fmt.Fprintf(cmd.OutOrStdout(), "Budgeting whichllm to this host's measured available RAM: ~%dGB (override with --vram).\n", budget)
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Budgeting whichllm to this host's measured available RAM: ~%dGB (override with --vram).\n", budget)
 			}
 			run := exec.CommandContext(cmd.Context(), "uvx", whichllmArgs(budget, args)...)
 			run.Stdout, run.Stderr, run.Stdin = os.Stdout, os.Stderr, os.Stdin

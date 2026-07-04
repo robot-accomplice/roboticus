@@ -51,9 +51,9 @@ func newAdmittedChatsCmd() *cobra.Command {
 					return nil
 				}
 				w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-				fmt.Fprintln(w, "CHAT_ID\tADMITTED_BY\tWHEN")
+				_, _ = fmt.Fprintln(w, "CHAT_ID\tADMITTED_BY\tWHEN")
 				for _, c := range chats {
-					fmt.Fprintf(w, "%s\t%s\t%s\n", c.ChatID, c.AdmittedBy, c.CreatedAt)
+					_, _ = fmt.Fprintf(w, "%s\t%s\t%s\n", c.ChatID, c.AdmittedBy, c.CreatedAt)
 				}
 				return w.Flush()
 			})
