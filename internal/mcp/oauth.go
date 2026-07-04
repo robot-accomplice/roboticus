@@ -287,22 +287,28 @@ func AuthorizeMCPServerWithAuthURL(ctx context.Context, entry core.MCPServerEntr
 // route delegates to, keeping config I/O out of the route layer. The token itself already
 // lives in the keystore; this only persists the non-secret pointers.
 func PersistOAuthEntry(name string, updated core.MCPServerEntry) error {
-	cfg, err := core.LoadConfigFromFile(core.ConfigFilePath())
-	if err != nil {
-		return err
-	}
-	for i := range cfg.MCP.Servers {
-		if cfg.MCP.Servers[i].Name == name {
-			cfg.MCP.Servers[i] = updated
-			content, err := core.MarshalTOML(&cfg)
-			if err != nil {
-				return err
-			}
-			_, err = core.WriteConfigRawWithOptions(content, core.ConfigPatchOptions{})
+	// Serialize the whole load->mutate->write against every other config writer in
+	// this process (config_writer.go): a write-only guard would let this reload stale
+	// and drop a concurrent set_config/model-install change (lost update). The inner
+	// WriteConfigRawWithOptions is the unwrapped leaf write, so there is no re-entry.
+	return core.RunSerializedConfigWrite(context.Background(), func() error {
+		cfg, err := core.LoadConfigFromFile(core.ConfigFilePath())
+		if err != nil {
 			return err
 		}
-	}
-	return fmt.Errorf("mcp oauth: server %q no longer in config", name)
+		for i := range cfg.MCP.Servers {
+			if cfg.MCP.Servers[i].Name == name {
+				cfg.MCP.Servers[i] = updated
+				content, err := core.MarshalTOML(&cfg)
+				if err != nil {
+					return err
+				}
+				_, err = core.WriteConfigRawWithOptions(content, core.ConfigPatchOptions{})
+				return err
+			}
+		}
+		return fmt.Errorf("mcp oauth: server %q no longer in config", name)
+	})
 }
 
 func storeMCPOAuthToken(ks *core.Keystore, name string, token *oauth.OAuthToken) error {

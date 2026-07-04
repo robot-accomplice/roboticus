@@ -31,13 +31,19 @@ import (
 // the stale model. chatProviderName is the bundled chat provider name, passed by
 // callers (which import llm) so core needn't import llm.
 func SetLocalChatHostModel(ctx context.Context, store DBExecer, gguf GGUFSpecConfig, chatProviderName string) (string, error) {
-	cfg, err := LoadConfigFromFile(ConfigFilePath())
-	if err != nil {
-		return "", fmt.Errorf("load config: %w", err)
-	}
-	cfg.Models.LocalChatHost = LocalChatHostConfig{Enable: true, GGUF: gguf}
-	syncBundledChatPrimary(&cfg, chatProviderName, gguf.File)
-	return writeModelsConfig(ctx, store, cfg)
+	var path string
+	err := RunSerializedConfigWrite(ctx, func() error {
+		cfg, e := LoadConfigFromFile(ConfigFilePath())
+		if e != nil {
+			return fmt.Errorf("load config: %w", e)
+		}
+		cfg.Models.LocalChatHost = LocalChatHostConfig{Enable: true, GGUF: gguf}
+		syncBundledChatPrimary(&cfg, chatProviderName, gguf.File)
+		p, e := writeModelsConfig(ctx, store, cfg)
+		path = p
+		return e
+	})
+	return path, err
 }
 
 // syncBundledChatPrimary repoints models.primary to the newly pinned bundled-chat
@@ -59,12 +65,18 @@ func syncBundledChatPrimary(cfg *Config, chatProviderName, ggufFile string) {
 // model). Mirror of SetLocalChatHostModel for the Models-page disable control; the
 // change takes effect on the next daemon start.
 func DisableLocalChatHost(ctx context.Context, store DBExecer) (string, error) {
-	cfg, err := LoadConfigFromFile(ConfigFilePath())
-	if err != nil {
-		return "", fmt.Errorf("load config: %w", err)
-	}
-	cfg.Models.LocalChatHost.Enable = false
-	return writeModelsConfig(ctx, store, cfg)
+	var path string
+	err := RunSerializedConfigWrite(ctx, func() error {
+		cfg, e := LoadConfigFromFile(ConfigFilePath())
+		if e != nil {
+			return fmt.Errorf("load config: %w", e)
+		}
+		cfg.Models.LocalChatHost.Enable = false
+		p, e := writeModelsConfig(ctx, store, cfg)
+		path = p
+		return e
+	})
+	return path, err
 }
 
 // writeModelsConfig replaces the complete [models] table on disk. Callers load

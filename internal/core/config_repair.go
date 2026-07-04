@@ -1,6 +1,7 @@
 package core
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"strings"
@@ -369,7 +370,18 @@ func quoteTOML(v string) string {
 // Validates it. If the rewritten file is unparseable or fails Validate(), it is
 // restored from backupPath and a loud error is returned — a broken config is
 // never left on disk. backupPath must already contain the original bytes.
+// surgicalRewriteConfig serializes its whole read->edit->write->validate cycle through
+// the single config writer (config_writer.go): it is the shared read-modify-write for
+// the [config] repair + Set* ACT primitives, so serializing it here covers that whole
+// family against concurrent config writers without wrapping each caller. Its callers are
+// never themselves serialized, so there is no re-entry.
 func surgicalRewriteConfig(path, backupPath string, edit func([]string) ([]string, error)) error {
+	return RunSerializedConfigWrite(context.Background(), func() error {
+		return surgicalRewriteConfigLocked(path, backupPath, edit)
+	})
+}
+
+func surgicalRewriteConfigLocked(path, backupPath string, edit func([]string) ([]string, error)) error {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return fmt.Errorf("read config for surgical rewrite %s: %w", path, err)
