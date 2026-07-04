@@ -1,3 +1,9 @@
+//go:build !windows
+
+// This test classifies the in-use lock via the Unix ETXTBSY errno, so it is gated to
+// non-Windows. The Windows in-use errnos (sharing/lock/access-denied) and the same
+// transient-vs-broken gate are covered by fileinuse_windows_test.go.
+
 package updatecmd
 
 import (
