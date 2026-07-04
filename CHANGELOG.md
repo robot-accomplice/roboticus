@@ -4,6 +4,47 @@ All notable changes to Roboticus are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] - 2026-07-04
+
+Feature minor: the agent earns operational parity with the operator's tooling, safely —
+self-service config/MCP-auth/model-fit at the operator's behest, with fund-moving and
+secret-writing absent by design. Plus knowledge-graph memory, an autonomic mechanic that acts on
+its own diagnostics, hardware-aware model selection, and runtime hardening. Gated by a five-lens
+ABORT premortem that found and fixed four blockers before cut (see `docs/releases/v1.4.0-abort.md`).
+
+### Added
+
+- **RBAC:** per-role tool policy, in-chat `/grant` with presets + `@username`, F18 in-chat group
+  onboarding (`/admit`) with `user admitted-chats` / `user revoke-chat` CLI, dashboard Access tab.
+- **Agent self-service:** `set_config` (operator-authorized config mutation), read-only
+  `mcp_status`, dashboard "Connect (OAuth)" turnkey MCP authorization, `provider balance`.
+- **Autonomic mechanic:** memory-pressure / tool-bloat / model-fit domains that
+  conclude→recommend→act (operator-confirmed), with per-tick overrun instrumentation.
+- **Model selection:** footprint-fit selection, whichllm bridge, jargon-free onboarding, download
+  cancel/queue, measured throughput in the model exercise.
+- **Knowledge graph:** clustering (incremental + cluster-aware retrieval + dashboard view), entity
+  linking, HippoRAG PPR prototype, agent-owned Obsidian vault projection.
+- **Runtime:** a-la-carte GPU backend provisioning for the bundled chat host, local-route stop
+  sequences, latency-aware context budget on slow local routes.
+
+### Changed
+
+- Empty memory recall returns a neutral, non-reflectable signal and memory previews are rune-safe,
+  so weak local models no longer parrot recall scaffolding as the answer.
+
+### Fixed
+
+- **Windows upgrade (#164):** the embedder runtime re-provisions in place by quiescing the bundled
+  sidecars first (freeing the locked DLL), then resuming them — no manual daemon stop.
+
+### Security
+
+- **`set_config` refuses the fund-config class** (`wallet`/`treasury`/`yield`/`revenue`/`self_funding`),
+  closing an agent-reachable fund-redirection / spend-cap-removal path found by the ABORT premortem.
+- **Config writes are serialized** through a single channel-actor so concurrent daemon writers
+  cannot lose updates; the dashboard OAuth flow is bound to the daemon lifecycle and no longer
+  data-races the config path.
+
 ## [1.3.11] - 2026-07-03
 
 A Windows hotfix: the upgrade path was bricked on Windows by two coupled defects.
