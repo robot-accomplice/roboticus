@@ -559,7 +559,7 @@
           "from": "memory-system",
           "to": "sqlite-store",
           "action": "curate and repair memory",
-          "summary": "Background maintenance dedupes, indexes, prunes, and repairs memory state.",
+          "summary": "Background maintenance dedupes, indexes, prunes, repairs memory state, and rebuilds the knowledge-graph clusters (phaseClustering) over the freshly-backfilled embeddings, persisting a wholesale-replaced grouping.",
           "data": ["memory-records", "telemetry"]
         },
         {

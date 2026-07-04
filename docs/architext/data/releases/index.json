@@ -654,10 +654,21 @@
       "id": "v1-4-0",
       "version": "1.4.0",
       "name": "v1.4.0",
-      "status": "planned",
+      "status": "implementing",
       "posture": "on-track",
       "targetDate": "2026-08-01",
-      "lastUpdated": "2026-07-03T00:00:00Z"
+      "lastUpdated": "2026-07-04T00:00:00Z",
+      "summary": "Agent self-service parity + operator-behest self-config, plus 5 workstreams (Identity/RBAC, local-runtime, mechanic autonomy, model selection, knowledge-graph/memory). All 24 scope items BUILT+TESTED on c/v1.3.10 (unreleased); awaiting per-feature /abort + cut.",
+      "counts": {
+        "features": 17,
+        "bugFixes": 6,
+        "workstreams": 6,
+        "blockers": 0,
+        "complete": 21,
+        "inProgress": 3,
+        "planned": 0,
+        "stretch": 0
+      }
     }
   ]
 }

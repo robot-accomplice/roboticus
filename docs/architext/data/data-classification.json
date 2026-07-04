@@ -22,7 +22,7 @@
       "id": "memory-records",
       "name": "Agent memory records",
       "sensitivity": "high",
-      "handling": "Working, episodic, semantic, and indexed memory can contain private user context. Ingest, retrieval, curation, and repair must be scoped to the configured store and isolated during tests."
+      "handling": "Working, episodic, semantic, and indexed memory can contain private user context. Ingest, retrieval, curation, and repair must be scoped to the configured store and isolated during tests. A derived, rebuildable knowledge-graph clustering projection (the memory_clusters table plus embeddings.cluster_id) is computed by a threshold-incremental pass over existing embeddings and replaced wholesale on each run — it is never a source of truth and is scoped/isolated exactly as the memory records it groups."
     },
     {
       "id": "tool-artifacts",
@@ -70,7 +70,7 @@
       "id": "identity-rbac-data",
       "name": "RBAC identity, role, and authority mappings",
       "sensitivity": "high",
-      "handling": "The audited RBAC tables (rbac_users, rbac_identity_bindings, rbac_role_assignments, rbac_role_tool_policies) are the source of truth for who holds which role and the trust level (AuthorityLevel) the pipeline gates on; every mutation is operator-gated and appended to rbac_audit_events. The role->authority mapping is code-defined (core.RoleToAuthority), never config or DB, so a stored role can never silently escalate. A separate rbac_channel_usernames table is a passive, NON-authority per-channel @handle->sender_id directory populated from inbound messages solely to resolve /grant by @handle; it must never be treated as an authority record. The configured operator identity (security.operator_sender_ids) is an un-downgradable floor over any RBAC binding."
+      "handling": "The audited RBAC tables (rbac_users, rbac_identity_bindings, rbac_role_assignments, rbac_role_tool_policies) are the source of truth for who holds which role and the trust level (AuthorityLevel) the pipeline gates on; every mutation is operator-gated and appended to rbac_audit_events. The role->authority mapping is code-defined (core.RoleToAuthority), never config or DB, so a stored role can never silently escalate. A separate rbac_channel_usernames table is a passive, NON-authority per-channel @handle->sender_id directory populated from inbound messages solely to resolve /grant by @handle; it must never be treated as an authority record. The rbac_admitted_chats table (migration 081, F18 in-chat /admit group onboarding) is likewise an ADMISSION record ('the bot may operate in this chat'), NOT an authority record: roles stay only in the audited rbac_* tables. It is consulted FAIL-CLOSED by the channel gate (telegram isChatAllowed / isChatAdmitted) and written only by an operator-gated /admit. The configured operator identity (security.operator_sender_ids) is an un-downgradable floor over any RBAC binding."
     }
   ]
 }

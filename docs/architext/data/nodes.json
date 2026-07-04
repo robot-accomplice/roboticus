@@ -412,8 +412,9 @@
         "Compose shared services.",
         "Wire sandbox confinement (SandboxApplier) onto the MCP manager, embedder sidecar, and browser children.",
         "Serve the chat host on the CPU/Metal binary first, then a-la-carte provision the host's preferred GPU backend (background-fetch the vendor-native CUDA/ROCm/SYCL else Vulkan llama-server from the pinned llama.cpp release, SHA256-verified), wait for the chat model to serve, and hot-restart onto it with a native->Vulkan->CPU functional-probe fallback.",
-        "On each inbound message, pre-resolve RBAC authority for the (channel, sender) pair (fail-safe: a nil store, no binding, or any error falls back to config-based authority) and passively record the sender's @handle->id in the username directory (recordInboundUsername) so operators can later /grant by @handle.",
-        "Handle operator-gated in-chat onboarding (/grant): parse in the connector, authorize + write in the daemon (hard operator gate against the operator's own security config, no self-grant, atomic + audited), accepting base roles or packaged presets and an @username (resolved via the directory) or a raw sender id."
+        "On each inbound message, pre-resolve the RBAC PRINCIPAL for the (channel, sender) pair (rbacPreResolvedPrincipal — role + role-derived authority) and thread it onto SecurityClaim.PrincipalResolution so the per-role tool policy ENFORCES (previously only authority was resolved and the policy was inert); fail-safe: a nil store, no binding, or any error falls back to config-based authority; passively record the sender's @handle->id (recordInboundUsername).",
+        "Handle operator-gated in-chat onboarding (/grant): parse in the connector, authorize + write in the daemon (hard operator gate against the operator's own security config, no self-grant, atomic + audited), accepting base roles or packaged presets and an @username (resolved via the directory) or a raw sender id.",
+        "Handle operator-gated in-chat GROUP onboarding (/admit, F18): the connector lets an /admit command through the chat drop-gate so the daemon can hard-gate it on AuthorityOperator (handleInboundGroupAdmit — non-operators refused + audit-logged) and record the chat in rbac_admitted_chats, admitting the group LIVE without editing allowed_chat_ids."
       ],
       "owner": "internal/daemon",
       "sourcePaths": [
@@ -423,7 +424,9 @@
         "internal/core/config_sandbox.go",
         "internal/daemon/chat_sidecar.go",
         "internal/daemon/daemon_rbac_authority.go",
-        "internal/daemon/daemon_onboarding.go"
+        "internal/daemon/daemon_onboarding.go",
+        "internal/daemon/daemon_handlers.go",
+        "internal/db/rbac_admitted_chats.go"
       ],
       "runtime": "Go daemon/service",
       "interfaces": [
@@ -558,18 +561,28 @@
         "Dispatch confirmed control commands.",
         "Accept configured-size media control payloads.",
         "Return typed control errors.",
-        "Avoid becoming a business-logic owner."
+        "Avoid becoming a business-logic owner.",
+        "Serialize chat-model downloads through a single install slot with a FIFO queue: models.catalog.install honors on_conflict=queue|replace, and with neither returns models.catalog.install.conflict.response carrying the requested + active download so the UI can prompt (cancel-and-replace / queue / cancel-the-new); a canceled or completed download's goroutine drains the queue so queued and cancel-and-replace downloads never race the slot.",
+        "Return the persisted knowledge-graph clusters (memory.clusters.list) for the dashboard Memory page.",
+        "Start non-CLI MCP OAuth (mcp.oauth.start): run discovery/dynamic-registration + the PKCE flow on a BACKGROUND context, return the authorize URL for the browser to open, and complete the localhost callback + token storage + config persist asynchronously — the dashboard 'Connect (OAuth)' seam, operator-gated at the connection level."
       ],
       "owner": "internal/api/ws.go and internal/api/ws_topics.go",
       "sourcePaths": [
         "internal/api/ws.go",
         "internal/api/ws_topics.go",
-        "internal/api/ws_control_test.go"
+        "internal/api/ws_control_test.go",
+        "internal/api/chat_downloads.go",
+        "internal/api/ws_control_catalog.go",
+        "internal/api/ws_control_memory_clusters.go",
+        "internal/api/ws_control_mcp_oauth.go"
       ],
       "runtime": "Go WebSocket handler",
       "interfaces": [
         "/ws subscribe/unsubscribe",
-        "/ws control commands"
+        "/ws control commands",
+        "models.catalog.install (on_conflict=queue|replace; conflict/queued responses)",
+        "memory.clusters.list",
+        "mcp.oauth.start (returns authorize_url; background flow completes token storage)"
       ],
       "dependencies": [
         "api-server",
@@ -691,7 +704,10 @@
         "Normalize provider message formats.",
         "Record model route and latency.",
         "Enforce provider fallback and circuit behavior.",
-        "Support benchmark exercises."
+        "Support benchmark exercises.",
+        "Rank and select the bundled local chat-model catalog by the MEASURED available-RAM footprint (GGUF size x calibrated factor via EstimatedFootprintForSize / FitsBudget / SelectChatModelForAvailableRAM / RankChatModelsForBudget), with a contention-aware weighted pick (SelectChatModelContendedWeighted) — distinct from the coarse total-RAM tier used at first-boot setup.",
+        "On LOCAL routes only (provider.IsLocal), send chat-template turn/EOS control tokens (<|im_start|>, <|im_end|>, </s>, ...) as stop sequences so llama.cpp/Ollama halts generation at the turn boundary instead of relying solely on post-hoc StripProviderControlTokens output cleanup; cloud providers and an explicit caller Stop are unaffected.",
+        "Measure EFFECTIVE generation throughput (EffectiveTokensPerSecond: estimated output tokens / model-attributable wall-time) per prompt in the model exercise, surfaced as tok/s so selection has a measured-speed signal beyond static footprint fit."
       ],
       "owner": "internal/llm",
       "sourcePaths": [
@@ -699,7 +715,10 @@
         "internal/llm/router.go",
         "internal/llm/message_sanitize.go",
         "internal/llm/exercise.go",
-        "internal/llm/embedder_resolve.go"
+        "internal/llm/embedder_resolve.go",
+        "internal/llm/chat_catalog.go",
+        "internal/llm/client_formats.go",
+        "internal/llm/throughput.go"
       ],
       "runtime": "Go service with external/local provider calls",
       "interfaces": [
@@ -846,6 +865,44 @@
       ]
     },
     {
+      "id": "whichllm-external-tool",
+      "type": "external-service",
+      "name": "whichllm model-selection CLI (uvx bridge)",
+      "summary": "Operator-invoked, advisory-only bridge to the external whichllm CLI (a hardware-aware, benchmark-ranked HuggingFace model selector) run via uvx and budgeted to this host's MEASURED available RAM.",
+      "responsibilities": [
+        "On operator request (roboticus models whichllm), rank the broader benchmark-ranked model universe for the current host by feeding whichllm the measured available-RAM budget (availableRAMGiB), not whichllm's own idle/total-RAM default.",
+        "Return advisory suggestions only — never pins, downloads, or switches a model; the operator acts on the output."
+      ],
+      "owner": "External tool (whichllm on PyPI) invoked via uv/uvx",
+      "sourcePaths": [
+        "cmd/models/models_whichllm.go"
+      ],
+      "runtime": "External Python process spawned on demand via uvx (requires uv)",
+      "interfaces": [
+        "uvx whichllm@latest --vram <measured-available-GiB> [passthrough]"
+      ],
+      "dependencies": [],
+      "dataHandled": [
+        "operator-input",
+        "telemetry"
+      ],
+      "security": [
+        "Spawned via raw exec.CommandContext, NOT routed through the internal/proc supervised-process seam / Landlock sandbox used for MCP, browser, and the embedder sidecar (see decision supervised-process-confinement) — an accepted gap for an operator-initiated, discovery-only CLI that moves nothing and holds no secrets.",
+        "Reaches PyPI to resolve whichllm@latest at invocation time (network dependency); operator-triggered only."
+      ],
+      "observability": [
+        "Command output streamed to the operator; failures surface the uvx/uv error (e.g. uv not installed)."
+      ],
+      "relatedFlows": [],
+      "relatedDecisions": [
+        "supervised-process-confinement"
+      ],
+      "knownRisks": [],
+      "verification": [
+        "cmd/models whichllm arg-construction and available-RAM budgeting unit tests"
+      ]
+    },
+    {
       "id": "sqlite-store",
       "type": "data-store",
       "name": "SQLite store",
@@ -918,20 +975,34 @@
         "Retrieve relevant context.",
         "Persist post-turn memory.",
         "Maintain indexes.",
-        "Curate and repair memory records."
+        "Curate and repair memory records.",
+        "Group memory embeddings into a rebuildable knowledge-graph clustering (threshold-incremental cosine grouping) so episodic recall spans topics and semantic structure is queryable.",
+        "Link entity surface forms to one knowledge-graph node (canonicalEntityKey folds case/whitespace/punctuation/leading-article variants) so traversal spans variants; in-memory KnowledgeGraph only, knowledge_facts unchanged.",
+        "Project the knowledge_facts graph into an AGENT-OWNED, rebuildable Obsidian-style markdown vault under the agent workspace (WriteKnowledgeVault) — a new filesystem write surface distinct from the SQLite store.",
+        "Offer HippoRAG-style associative retrieval (PersonalizedPageRank spreading activation over the existing graph adjacency) as a prototype for multi-hop memory association."
       ],
       "owner": "internal/agent/memory, internal/memorystate, internal/db memory repositories",
       "sourcePaths": [
         "internal/agent/memory/",
+        "internal/agent/memory/clustering.go",
+        "internal/agent/memory/clustering_pass.go",
+        "internal/agent/memory/entity_canonical.go",
+        "internal/agent/memory/obsidian_vault.go",
+        "internal/agent/memory/hipporag.go",
         "internal/memorystate/",
         "internal/db/memory_repo.go",
+        "internal/db/memory_clusters.go",
         "docs/memory-architecture-spec.md"
       ],
       "runtime": "Go services backed by SQLite",
       "interfaces": [
         "memory manager",
         "retrieval",
-        "memory topic snapshots"
+        "memory topic snapshots",
+        "knowledge-graph clustering (AssignClusters, ClusterMemories) — threshold-incremental cosine clustering over embeddings, cluster-aware episodic recall diversity, memory.clusters.list WS control, roboticus memory cluster CLI",
+        "entity linking (canonicalEntityKey) for graph node identity",
+        "agent-owned Obsidian knowledge-graph vault projection (WriteKnowledgeVault, roboticus memory vault CLI) — writes markdown + [[wikilinks]] under <workspace>/knowledge-graph",
+        "associative retrieval (PersonalizedPageRank, roboticus memory associate CLI) — HippoRAG-style spreading activation prototype"
       ],
       "dependencies": [
         "sqlite-store",
@@ -1219,11 +1290,14 @@
         "Manage MCP servers.",
         "Expose MCP tools/resources to the agent runtime.",
         "Fetch MCP catalog metadata through runtime-owned services.",
-        "Refresh and test tool catalogs."
+        "Refresh and test tool catalogs.",
+        "Authorize OAuth-protected MCP servers turnkey (AuthorizeMCPServerWithAuthURL: RFC 9728/8414/7591 discovery + dynamic client registration + PKCE), storing the token in the keystore and persisting the non-secret OAuth fields via PersistOAuthEntry (the config-ownership seam). Driven identically by the CLI (mcp auth) and the dashboard 'Connect (OAuth)' path (mcp.oauth.start), which surfaces the authorize URL via an OnAuthURL hook."
       ],
       "owner": "internal/mcp and internal/mcpstate",
       "sourcePaths": [
         "internal/mcp/",
+        "internal/mcp/oauth.go",
+        "internal/oauth/",
         "internal/mcpstate/",
         "internal/proc/"
       ],
@@ -1804,19 +1878,24 @@
       "responsibilities": [
         "Run eligible tools.",
         "Preserve tool outputs and metadata.",
-        "Attach artifact, read, inspection, and media proofs."
+        "Attach artifact, read, inspection, and media proofs.",
+        "Expose operator-authorized SELF-SERVICE tools that keep the fund/secret/authority absence-of-capability by construction: mcp_status (RiskSafe, read-only report of which configured MCP servers are connected vs need `mcp auth`), and set_config (RiskDangerous, routes through core.ApplyConfigPatchWithOptions with AllowAuthorityMutation AND ConfirmUnsafe hardwired false, and additionally refuses the wallet/server/a2a/security/approvals sections, map-typed sections that replace-on-patch, and fail-open toggles outright)."
       ],
       "owner": "internal/pipeline and internal/agent/tools",
       "sourcePaths": [
         "internal/pipeline/tool_result_evidence.go",
-        "internal/agent/tools/"
+        "internal/agent/tools/",
+        "internal/agent/tools/mcp_status.go",
+        "internal/agent/tools/config_set.go"
       ],
       "runtime": "Go module",
       "interfaces": [
         "ToolResultEntry",
         "ArtifactProof",
         "ArtifactReadProof",
-        "InspectionProof"
+        "InspectionProof",
+        "mcp_status agent tool (RiskSafe, read-only)",
+        "set_config agent tool (RiskDangerous, gated + section/toggle refusals)"
       ],
       "dependencies": [
         "mcp-system",
@@ -3101,7 +3180,9 @@
         "Wrap the consolidated database-repair pass (maintenance + hygiene + dead-letter summary + integrity recheck) as the auto-apply DATABASE domain.",
         "Wrap the prompt-first config heal as the propose-only CONFIG domain.",
         "Run with SYSTEM authority by construction (framework code; no subagent delegation, no peer-trust gate); fail loud per domain and continue the pass.",
-        "Surface the host hardware assessment (RAM, CPU, GPU backend, recommended chat model) in the mechanic diagnostics output."
+        "Surface the host hardware assessment (RAM, CPU, GPU backend, recommended chat model) in the mechanic diagnostics output.",
+        "Conclude, recommend, and (on operator confirmation) act over the RCA instrumentation via three propose-only autonomic domains: AUTONOMIC reduces the local chat-host ctx_size when recorded turn_diagnostics show memory pressure; TOOL_BLOAT lowers tool_search top_k when recorded request-tool counts show a bloated tool surface; MODEL_FIT recommends a smaller/faster local chat model when the pinned model does not fit the measured host (advisory-only, never writes).",
+        "Keep every autonomic domain TierProposeOnly: each concludes from recorded state with a pure I/O-free conclude* function and writes only through a config-setter primitive after explicit operator confirmation — never auto-applied."
       ],
       "owner": "internal/mechanic",
       "sourcePaths": [
@@ -3109,14 +3190,26 @@
         "internal/mechanic/domains.go",
         "internal/mechanic/runner.go",
         "internal/mechanic/repair.go",
+        "internal/mechanic/autonomic.go",
+        "internal/mechanic/autonomic_domain.go",
+        "internal/mechanic/tool_bloat.go",
+        "internal/mechanic/tool_bloat_domain.go",
+        "internal/mechanic/model_fit.go",
+        "internal/mechanic/model_fit_domain.go",
         "internal/core/config_repair.go",
-        "cmd/admin/mechanic_hardware.go"
+        "internal/db/turn_diagnostics_read.go",
+        "cmd/admin/mechanic_hardware.go",
+        "cmd/admin/mechanic_autonomic.go",
+        "cmd/admin/mechanic_maintenance.go"
       ],
       "runtime": "Go framework subsystem (daemon-resident and CLI-invoked)",
       "interfaces": [
         "RunMechanic(ctx, deps, opts) -> MechanicReport",
         "DomainRepairer contract",
-        "mechanic CLI (--repair, config-repair)",
+        "autonomic domains (AUTONOMIC / TOOL_BLOAT / MODEL_FIT): pure conclude* over recorded turn_diagnostics -> propose-only DomainReport",
+        "mechanic CLI (--repair, config-repair, autonomic)",
+        "mechanic autonomic: the prompt-first operator ACT entry point that applies the propose-only autonomic domains — previously operator-unreachable (the heartbeat pointed at --repair, which does not drive these domains); NOTE this is a new top-level subcommand vs the rule mechanic-two-modes-only (surfaced for maintainer sign-off)",
+        "dead-letter self-complete: the dead-letter check now prompt-first bulk-replays failed deliveries (ReplayAllDeadLetters), reversible; --json still surfaces needs_manual_action (no silent auto-drain)",
         "maintenance heartbeat",
         "agent self-repair tool"
       ],
@@ -3135,13 +3228,16 @@
         "Runs with SYSTEM authority by construction; it is framework code and is decoupled from the peer-trust authority gate."
       ],
       "observability": [
-        "Unified report distinguishes auto-applied vs proposed actions; each action records what was done/proposed and how to reverse it (Rule 14)."
+        "Unified report distinguishes auto-applied vs proposed actions; each action records what was done/proposed and how to reverse it (Rule 14).",
+        "The maintenance heartbeat runs the three autonomic domains in PROPOSE mode each tick (reportAutonomicAvailable) and logs a warn-level nudge (ctx_size reduction, top_k reduction, or model-switch recommendation) without ever writing — surfaced through the same risk-tiered choke point as the config/workspace/plugins/security reports.",
+        "Maintenance ticks record elapsed duration and raise an overrun alarm when a pass exceeds its own heartbeat interval (OverrunBudget), because a maintenance pass contending with live turns on a small box is a real degradation (Rule 14)."
       ],
       "relatedFlows": [],
       "relatedDecisions": [],
       "knownRisks": [],
       "verification": [
-        "internal/mechanic shell tests (tier safety, propose-vs-apply, single-domain filter, database-domain behavior preservation)"
+        "internal/mechanic shell tests (tier safety, propose-vs-apply, single-domain filter, database-domain behavior preservation)",
+        "autonomic domain tests (conclude* pure-function unit tests for memory-pressure ctx_size, tool-bloat top_k, and advisory model-fit; propose-only never-writes assertions)"
       ]
     },
     {
