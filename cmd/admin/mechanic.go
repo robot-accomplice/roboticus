@@ -111,6 +111,15 @@ func runMechanic(repair bool) error {
 
 		if repair {
 			runMechanicRepairPhase(ctx, store, cfg, report, jsonOut)
+			// Fold in the propose-only maintenance domains (config, workspace,
+			// plugins-skills, security, autonomic, model-fit, tool-bloat): propose,
+			// show, and apply on one explicit confirmation. Interactive only — under
+			// --json there is no operator to confirm the reversible writes.
+			if !jsonOut {
+				if err := repairMechanicDomains(ctx, buildMechanicDeps(store, &cfg), confirmMechanicAction); err != nil {
+					printMechanicAction(mechanicRepairAction{Name: "maintenance", Status: "failed", Detail: err.Error()})
+				}
+			}
 		}
 
 		if jsonOut {

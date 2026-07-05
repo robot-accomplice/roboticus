@@ -60,3 +60,77 @@ func reportMechanicDomains(ctx context.Context, deps mechanic.Deps) (bool, error
 	}
 	return proposedAny, nil
 }
+
+// repairMechanicDomains is the apply half `repair` folds in: it proposes across all
+// propose-only maintenance domains, shows each proposal, then — on a single explicit
+// confirmation — applies them all through the SAME risk-tiered choke point that
+// protects the heartbeat (RunMechanic with Apply && Confirmed). Every action is
+// reversible (skills enabled=0, plugin dirs quarantined, config backed up). The
+// confirm func is injected so the mutation gate is unit-testable. Under --json (no
+// interactive operator) callers pass a confirm that returns false.
+func repairMechanicDomains(ctx context.Context, deps mechanic.Deps, confirm func(question, command string) bool) error {
+	printMechanicSection("Maintenance")
+
+	proposeRep, err := mechanic.RunMechanic(ctx, deps, mechanic.Options{
+		Domains: mechanic.ReportableDomains(),
+		Apply:   false,
+	})
+	if err != nil {
+		return err
+	}
+	if errs := proposeRep.Errors(); len(errs) > 0 {
+		return errs[0]
+	}
+
+	total, domainsWith := 0, 0
+	for _, d := range proposeRep.Domains {
+		if len(d.Proposed) == 0 {
+			continue
+		}
+		domainsWith++
+		total += len(d.Proposed)
+		printMechanicAction(mechanicRepairAction{
+			Name:   d.Domain,
+			Status: "needs_manual_action",
+			Detail: fmt.Sprintf("%d proposal(s)", len(d.Proposed)),
+		})
+		for _, a := range d.Proposed {
+			printMechanicProposal(a)
+		}
+	}
+	if total == 0 {
+		printMechanicAction(mechanicRepairAction{Name: "maintenance", Status: "healthy", Detail: "no maintenance actions proposed"})
+		return nil
+	}
+
+	if !confirm(
+		"Apply the proposed maintenance actions? (reversible: skills enabled=0, plugin dirs quarantined, config backed up)",
+		fmt.Sprintf("apply %d proposal(s) across %d domain(s)", total, domainsWith),
+	) {
+		printMechanicAction(mechanicRepairAction{Name: "maintenance", Status: "needs_manual_action", Detail: "declined; nothing changed"})
+		return nil
+	}
+
+	applyRep, err := mechanic.RunMechanic(ctx, deps, mechanic.Options{
+		Domains:   mechanic.ReportableDomains(),
+		Apply:     true,
+		Confirmed: true,
+	})
+	if err != nil {
+		return err
+	}
+	if errs := applyRep.Errors(); len(errs) > 0 {
+		return errs[0]
+	}
+	for _, d := range applyRep.Domains {
+		if len(d.Applied) == 0 {
+			continue
+		}
+		printMechanicAction(mechanicRepairAction{
+			Name:   d.Domain,
+			Status: "repaired",
+			Detail: fmt.Sprintf("applied %d (reversible)", len(d.Applied)),
+		})
+	}
+	return nil
+}
