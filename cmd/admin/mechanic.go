@@ -134,7 +134,7 @@ func runMechanic(repair bool) error {
 func newMechanicRepairCmd(use string) *cobra.Command {
 	return &cobra.Command{
 		Use:   use,
-		Short: "Run install diagnostics and repairs",
+		Short: "Apply repairs: install, database, and all maintenance domains (with confirmation)",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runMechanic(true)
 		},

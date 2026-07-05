@@ -18,7 +18,7 @@ import (
 func newCheckCmd(hidden bool) *cobra.Command {
 	return &cobra.Command{
 		Use:    "check",
-		Short:  "Validate config, database, and provider connectivity",
+		Short:  "Read-only diagnostics: config, database, provider, and all maintenance domains",
 		Hidden: hidden,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runCheck()
