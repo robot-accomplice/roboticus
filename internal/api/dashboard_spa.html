@@ -8368,11 +8368,6 @@
     // weights ≈ file size, plus KV-cache + runtime overhead. The ~3.6x factor is
     // calibrated to the bundled catalog's own size→RAM tiers (0.99GB→4, 4.7GB→16,
     // 9.0GB→32). Floored at 4 GB.
-    _ggufMinRamGb: function(sizeBytes) {
-      var gb = this._ggufSizeGb(sizeBytes);
-      if (gb == null) return null;
-      return Math.max(4, Math.ceil(gb * 3.6));
-    },
     _renderModelsCatalog: function() {
       var self = this;
       var q = self._catalogQuery || '';
@@ -8407,7 +8402,7 @@
             filesHtml = '<div style="margin-top:11px;color:var(--muted);font-size:0.74rem;display:flex;align-items:center;gap:7px"><span class="mini-spin"></span>Listing GGUF files…</div>';
           } else if (files) {
             var rows = files.map(function(f) {
-              var minRam = self._ggufMinRamGb(f.size);
+              var minRam = (f.min_ram_gb != null) ? f.min_ram_gb : null;
               var fits = (ramGb != null && minRam != null) ? (minRam <= ramGb) : null;
               var sizeGb = self._ggufSizeGb(f.size);
               var chip;
