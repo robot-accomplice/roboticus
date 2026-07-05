@@ -56,19 +56,80 @@ Once you are the operator, you can confer a role on another sender from within a
 channel, without editing config on the host:
 
 ```
-/grant <role> <sender_id>      # role: operator, peer, or external
+/grant <role|preset> <@username|sender_id>    # order-independent
 ```
 
-For example `/grant peer 12345` binds sender `12345` to the peer role. Onboarding
-is operator-initiated by design: the command is HARD-gated on operator authority,
-a sender can never self-claim a role, and an operator cannot grant a role to
-themselves. The `/grant` verb is parsed in the connector and never routed to the
-model, so it cannot be reinterpreted as a normal turn; the daemon then resolves
-your actual configured authority (a config/TOML operator is recognized, not
-silently refused), authorizes the request, and writes the RBAC binding atomically.
-A malformed command or an unknown role gets an explicit refusal reply, never a
-silent drop. The RBAC binding is authoritative: removing the sender from
-`operator_sender_ids` later does not revoke a role conferred this way.
+For example `/grant peer 12345` binds sender `12345` to the peer role. The two
+arguments may be given in EITHER order (`/grant assistant @alice` or
+`/grant @alice assistant`): the grant is whichever argument is a recognized
+role or preset, the other is the target. An `@handle` is resolved
+case-insensitively from senders the agent has already seen (Telegram's API
+can't resolve an arbitrary `@username`), so you can onboard by the handle
+visible in a group chat; an `@handle` the agent has never seen, or an ambiguous
+target, is refused explicitly rather than guessed.
+
+Onboarding is operator-initiated by design: the command is HARD-gated on
+operator authority, a sender can never self-claim a role, and an operator cannot
+grant a role to themselves. The `/grant` verb is parsed in the connector and
+never routed to the model, so it cannot be reinterpreted as a normal turn; the
+daemon then resolves your actual configured authority (a config/TOML operator is
+recognized, not silently refused), authorizes the request, and writes the RBAC
+binding atomically. A malformed command or an unknown role gets an explicit
+refusal reply, never a silent drop. The RBAC binding is authoritative: removing
+the sender from `operator_sender_ids` later does not revoke a role conferred this
+way.
+
+### Role Presets
+
+A preset is a turnkey role: a code-defined authority level plus a starting tool
+policy, so you can confer a ready-made role instead of hand-listing tools.
+`/grant <preset> <target>` (or, from the host, `roboticus user grant-preset
+<channel> <sender_id> <preset>`) binds the identity, assigns the preset as its
+role, and installs the preset's starting tool policy — without clobbering a
+policy you have already customized.
+
+| Preset | Role | Starting tool policy |
+|--------|------|----------------------|
+| `assistant` | peer | deny `bash` |
+| `read-only` | external | allow only `recall_memory`, `web_search`, `http_fetch`, `get_tool_list`, `read_inbox` |
+| `restricted` | peer | deny `bash`, `write_file`, `edit_file` |
+
+A preset's authority is defined in code, never in config or the database, so a
+stored preset role can never silently escalate past the trust level the pipeline
+gates on.
+
+### Per-Role Tool Policy
+
+You can restrict which tools the agent may call on behalf of a bound user of a
+given role. This layers ON TOP of authority gating and is PURELY RESTRICTIVE — a
+policy can only forbid tools, never grant one the role's authority would deny.
+
+```bash
+roboticus user role-policy <role> --deny <t1,t2>   # forbid these, allow the rest
+roboticus user role-policy <role> --allow <t1,t2>  # allow ONLY these
+roboticus user role-policy <role> --clear          # authority gating only
+```
+
+`--deny` and `--allow` are mutually exclusive, and an empty allow-list denies
+all tools. Roles are `operator`, `peer`, and `external`. With no flags the
+command prints the current policy. Every change is audited.
+
+## Admitting a Group In-Chat
+
+To let the agent operate in a group chat, run `/admit` inside that chat. It takes
+no arguments — it onboards the chat the message was sent in, replacing
+hand-edited `allowed_chat_ids`. Like `/grant` it is operator-initiated: the
+connector only recognizes the verb, and the daemon authority-gates it on operator
+authority (a non-operator's `/admit` is refused and audit-logged, never silently
+dropped). It is idempotent — re-admitting a chat keeps the original admitter — and
+the admission is audited.
+
+Manage admissions from the host:
+
+```bash
+roboticus user admitted-chats <channel>            # list admitted chats (admitter + when)
+roboticus user revoke-chat <channel> <chat_id>     # revoke an admission (undo /admit)
+```
 
 ## Operator Was Formerly Creator
 
