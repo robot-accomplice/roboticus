@@ -181,11 +181,16 @@ func TestModelsCmd_SubcommandRegistration(t *testing.T) {
 	for _, sub := range cmd.Commands() {
 		subcommands[sub.Name()] = true
 	}
-	// v1.0.6: `baseline` consolidated into `exercise` — see
-	// cmd/models/models.go modelsExerciseCmd docstring.
-	for _, name := range []string{"list", "diagnostics", "scan", "exercise", "suggest", "reset"} {
+	// v1.0.6: `baseline` consolidated into `exercise`. v1.4.1: `suggest` and
+	// `whichllm` consolidated into `recommend` (--scan / --discover).
+	for _, name := range []string{"list", "diagnostics", "scan", "exercise", "recommend", "reset"} {
 		if !subcommands[name] {
 			t.Errorf("models command missing subcommand %q", name)
+		}
+	}
+	for _, gone := range []string{"suggest", "whichllm"} {
+		if subcommands[gone] {
+			t.Errorf("models should no longer expose %q (folded into `recommend`)", gone)
 		}
 	}
 }
