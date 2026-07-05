@@ -154,6 +154,9 @@ func fetchGGUFCandidates(ctx context.Context, client *http.Client, repo string) 
 		if f.Type == "directory" || !strings.HasSuffix(strings.ToLower(f.Path), ".gguf") {
 			continue
 		}
+		if isProjectorGGUF(f.Path) {
+			continue // CLIP/vision projector — a companion file, not a chat model
+		}
 		oid, size := "", f.Size
 		if f.LFS != nil {
 			oid, size = f.LFS.OID, f.LFS.Size
@@ -181,6 +184,16 @@ func getJSON(ctx context.Context, client *http.Client, url string, out any) erro
 		return fmt.Errorf("status %d", resp.StatusCode)
 	}
 	return json.NewDecoder(resp.Body).Decode(out)
+}
+
+// isProjectorGGUF reports whether a GGUF is a multimodal projector (a CLIP vision
+// adapter, named "*mmproj*.gguf") rather than a standalone chat model. Projectors
+// are companions to a multimodal model and cannot serve chat on their own — the
+// bundled llama.cpp host fails to load one ("unsupported model architecture:
+// 'clip'") — so they must never be offered as installable chat models (a pinned
+// projector becomes a junk, unloadable entry in the routing chain).
+func isProjectorGGUF(path string) bool {
+	return strings.Contains(strings.ToLower(path), "mmproj")
 }
 
 // extractQuant pulls a human quant label (e.g. Q4_K_M) out of a GGUF filename.
