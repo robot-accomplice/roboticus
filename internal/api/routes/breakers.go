@@ -23,12 +23,10 @@ func ResetBreakers(svc *llm.Service) http.HandlerFunc {
 			writeError(w, http.StatusServiceUnavailable, "LLM service not available")
 			return
 		}
-		breakers := svc.Breakers()
-		if breakers == nil {
-			writeError(w, http.StatusServiceUnavailable, "breaker registry not available")
-			return
-		}
-		count := breakers.ResetAll()
+		// Route through the Service so the durable credit-trip record is cleared too
+		// (Breakers().ResetAll() only resets the in-memory breakers, leaving a topped-up
+		// provider re-excluded on the next restart).
+		count := svc.ResetAllBreakers()
 		writeJSON(w, http.StatusOK, map[string]any{
 			"status": "reset",
 			"count":  count,
@@ -44,12 +42,9 @@ func ResetBreakerProvider(svc *llm.Service) http.HandlerFunc {
 			writeError(w, http.StatusServiceUnavailable, "LLM service not available")
 			return
 		}
-		breakers := svc.Breakers()
-		if breakers == nil {
-			writeError(w, http.StatusServiceUnavailable, "breaker registry not available")
-			return
-		}
-		if !breakers.ResetProvider(provider) {
+		// Route through the Service so the durable credit-trip record is cleared too;
+		// Breakers().ResetProvider() alone leaves the provider re-excluded on restart.
+		if err := svc.ResetBreaker(provider); err != nil {
 			writeError(w, http.StatusNotFound, "provider breaker not found: "+provider)
 			return
 		}

@@ -342,7 +342,9 @@ func handleBreakerResetControl(deps WSHandlerDeps, cmd ControlCommand) ServerMes
 		return controlErrorWithRequest("routing.breaker.error", "llm_unavailable", "LLM breaker registry is unavailable", nil, requestID)
 	}
 	if provider == "" {
-		count := deps.LLM.Breakers().ResetAll()
+		// Route through the Service so the durable credit-trip record is cleared too
+		// (registry-only ResetAll leaves a topped-up provider re-excluded on restart).
+		count := deps.LLM.ResetAllBreakers()
 		if deps.Bus != nil {
 			deps.Bus.NotifyTopicChanged(TopicRouting)
 			deps.Bus.NotifyTopicChanged(TopicBreakers)
@@ -353,7 +355,8 @@ func handleBreakerResetControl(deps WSHandlerDeps, cmd ControlCommand) ServerMes
 			Timestamp: time.Now().UTC().Format(time.RFC3339),
 		}
 	}
-	if !deps.LLM.Breakers().ResetProvider(provider) {
+	// Route through the Service so an operator reset clears the durable credit-trip.
+	if err := deps.LLM.ResetBreaker(provider); err != nil {
 		return controlErrorWithRequest("routing.breaker.error", "not_found", "provider breaker not found: "+provider, nil, requestID)
 	}
 	if deps.Bus != nil {
