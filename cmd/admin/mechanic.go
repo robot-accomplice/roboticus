@@ -143,15 +143,12 @@ func newMechanicRepairCmd(use string) *cobra.Command {
 
 func init() {
 	mechanicCmd.Flags().Bool("repair", false, "run VACUUM and integrity check")
-	mechanicCmd.Flags().Bool("fix", false, "alias for --repair")
+	// mechanic is TWO subcommands: `check` (read-only diagnostics across all
+	// maintenance domains) and `repair` (apply, with confirmation). The former
+	// per-domain subcommands (config-repair, autonomic, workspace, plugins-skills,
+	// security) and the `fix` alias are folded into these two.
 	mechanicCmd.AddCommand(newCheckCmd(false))
 	mechanicCmd.AddCommand(newMechanicRepairCmd("repair"))
-	mechanicCmd.AddCommand(newMechanicRepairCmd("fix"))
-	mechanicCmd.AddCommand(newMechanicConfigRepairCmd())
-	mechanicCmd.AddCommand(newMechanicAutonomicCmd())
-	mechanicCmd.AddCommand(newMechanicWorkspaceCmd())
-	mechanicCmd.AddCommand(newMechanicPluginsSkillsCmd())
-	mechanicCmd.AddCommand(newMechanicSecurityCmd())
 }
 
 func repairLocalInstallLayout(cfg core.Config, configPath string, repair bool) ([]mechanicRepairAction, error) {

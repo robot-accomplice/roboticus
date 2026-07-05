@@ -196,7 +196,7 @@ func TestCLI_SubcommandSets(t *testing.T) {
 		{"channels", []string{"list", "test", "dead-letter"}},
 		{"profile", []string{"list", "create", "switch", "delete"}},
 		{"metrics", []string{"costs", "cache", "capacity"}},
-		{"mechanic", []string{"check"}},
+		{"mechanic", []string{"check", "repair"}},
 		{"skills", []string{"list", "reload", "catalog"}},
 		{"plugins", []string{"list", "info", "install", "uninstall", "enable", "disable", "search", "pack"}},
 		{"keystore", []string{"status", "list", "set", "get", "remove", "import", "rekey"}},

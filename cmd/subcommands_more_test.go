@@ -138,32 +138,24 @@ func TestMechanicCmd_Flags(t *testing.T) {
 		t.Errorf("expected default repair 'false', got %q", f.DefValue)
 	}
 
-	// --fix is an accepted synonym for --repair.
-	fixFlag := cmd.Flags().Lookup("fix")
-	if fixFlag == nil {
-		t.Fatal("expected 'fix' flag on mechanic command as a synonym for --repair")
-	}
-	if fixFlag.DefValue != "false" {
-		t.Errorf("expected default fix 'false', got %q", fixFlag.DefValue)
-	}
-
 	subcommands := commandMap(cmd)
-	// Bare `fix` and `repair` subcommands must be usable without the leading --
-	// and must each carry a RunE that drives the repair path.
-	for _, name := range []string{"check", "fix", "repair"} {
-		sub, ok := subcommands[name]
-		if !ok {
-			t.Errorf("mechanic command missing subcommand %q", name)
-			continue
-		}
-		if (name == "fix" || name == "repair") && sub.RunE == nil {
-			t.Errorf("mechanic %q subcommand must have a RunE that runs the repair path", name)
+	// mechanic is exactly TWO subcommands: `check` (read-only diagnostics across all
+	// maintenance domains) and `repair` (apply, with confirmation). The former
+	// per-domain subcommands (config-repair, autonomic, workspace, plugins-skills,
+	// security), the `fix` alias, and its `--fix` flag were folded into these two.
+	if _, ok := subcommands["check"]; !ok {
+		t.Error("mechanic command missing 'check' subcommand")
+	}
+	if sub, ok := subcommands["repair"]; !ok || sub.RunE == nil {
+		t.Error("mechanic 'repair' subcommand must exist with a RunE that runs the repair path")
+	}
+	for _, gone := range []string{"fix", "defrag", "config-repair", "autonomic", "workspace", "plugins-skills", "security"} {
+		if _, ok := subcommands[gone]; ok {
+			t.Errorf("mechanic should no longer expose the %q subcommand (folded into check/repair)", gone)
 		}
 	}
-	// defrag was retired: its DB maintenance folded into `mechanic --repair`,
-	// its code scanner rehomed to `go run ./scripts/codescan`.
-	if _, ok := subcommands["defrag"]; ok {
-		t.Errorf("mechanic should no longer expose the retired 'defrag' subcommand")
+	if cmd.Flags().Lookup("fix") != nil {
+		t.Error("mechanic should no longer expose the --fix flag alias (fix folded into repair)")
 	}
 }
 
