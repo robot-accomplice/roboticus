@@ -13,6 +13,68 @@ import (
 	"roboticus/testutil"
 )
 
+// TestFindStaleSkills_90DayFloorAndNeverUsedLabel pins the skill-retirement
+// policy: only skills untouched past the 90-day floor (used-then-cold) OR never
+// used and installed past the floor are proposed — a niche skill idle for a few
+// weeks is NOT detritus. Never-used skills are labeled distinctly from cold ones
+// so the operator can tell "abandoned" from "never triggered."
+func TestFindStaleSkills_90DayFloorAndNeverUsedLabel(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	at := func(daysAgo int) string { return now.AddDate(0, 0, -daysAgo).Format(skillTimeLayout) }
+
+	// used-then-cold, 100 days > floor -> flagged
+	insertSkill(t, store, "s-cold", "cold-skill", 1, at(100))
+	// used 40 days ago -> under the 90-day floor -> NOT flagged
+	insertSkill(t, store, "s-recent", "recent-skill", 1, at(40))
+	insertNeverUsedSkill(t, store, "s-old", "old-unused", at(100)) // never used, installed 100d ago -> flagged
+	insertNeverUsedSkill(t, store, "s-new", "new-unused", at(10))  // never used, installed 10d ago -> grace, NOT flagged
+
+	d := pluginsSkillsDomain{store: store, cfg: &core.Config{Learning: core.LearningConfig{StaleProceduralDays: 30}}}
+	findings, err := d.findStaleSkills(ctx)
+	if err != nil {
+		t.Fatalf("findStaleSkills: %v", err)
+	}
+	byName := map[string]SkillFinding{}
+	for _, f := range findings {
+		byName[f.Name] = f
+	}
+	if _, ok := byName["recent-skill"]; ok {
+		t.Fatal("a skill used 40 days ago was flagged; the retirement floor is 90 days")
+	}
+	if _, ok := byName["new-unused"]; ok {
+		t.Fatal("a never-used skill installed 10 days ago was flagged; it is within the grace window")
+	}
+	cold, ok := byName["cold-skill"]
+	if !ok {
+		t.Fatal("a skill cold for 100 days was not flagged")
+	}
+	if !strings.Contains(cold.Reason, "not used in") {
+		t.Fatalf("cold skill reason = %q, want a 'not used in >N days' phrasing", cold.Reason)
+	}
+	old, ok := byName["old-unused"]
+	if !ok {
+		t.Fatal("a never-used skill installed 100 days ago was not flagged")
+	}
+	if !strings.Contains(old.Reason, "never used") {
+		t.Fatalf("never-used skill must be labeled distinctly, got %q", old.Reason)
+	}
+}
+
+// insertNeverUsedSkill inserts an enabled skill with a NULL last_used_at and an
+// explicit created_at, so tests can exercise the never-used branch.
+func insertNeverUsedSkill(t *testing.T, store *db.Store, id, name, createdAt string) {
+	t.Helper()
+	_, err := store.ExecContext(context.Background(),
+		`INSERT INTO skills (id, name, kind, source_path, content_hash, enabled, last_used_at, created_at)
+		 VALUES (?, ?, 'instruction', ?, 'hash', 1, NULL, ?)`,
+		id, name, "/skills/"+name+".md", createdAt)
+	if err != nil {
+		t.Fatalf("insert never-used skill %s: %v", name, err)
+	}
+}
+
 // writeValidPlugin writes a minimal loadable plugin (valid manifest.toml) under
 // dir/name and returns its directory.
 func writeValidPlugin(t *testing.T, dir, name string) string {
@@ -123,16 +185,15 @@ func TestPluginsSkillsDomain_ProposeAndApply(t *testing.T) {
 	writeValidPlugin(t, pluginsDir, "goodplugin")
 	writeDeadPlugin(t, pluginsDir, "deadplugin")
 
-	// Skills: one fresh (recently used) and one stale (used long ago).
-	staleDays := 30
+	// Skills: one fresh (recently used) and one stale (past the 90-day floor).
 	freshUsed := time.Now().UTC().Format("2006-01-02T15:04:05Z")
-	staleUsed := time.Now().UTC().AddDate(0, 0, -(staleDays + 10)).Format("2006-01-02T15:04:05Z")
+	staleUsed := time.Now().UTC().AddDate(0, 0, -(staleSkillRetirementDays + 10)).Format("2006-01-02T15:04:05Z")
 	insertSkill(t, store, "s-fresh", "fresh-skill", 1, freshUsed)
 	insertSkill(t, store, "s-stale", "stale-skill", 1, staleUsed)
 
 	cfg := &core.Config{}
 	cfg.Plugins.Dir = pluginsDir
-	cfg.Learning.StaleProceduralDays = staleDays
+	cfg.Learning.StaleProceduralDays = 30 // >0 keeps detection enabled
 	cfg.Learning.DeadSkillPriorityThreshold = 0
 
 	d := pluginsSkillsDomain{store: store, cfg: cfg}
