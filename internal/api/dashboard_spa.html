@@ -7776,16 +7776,22 @@
           if (cpc && (cpc.embedding_path || cpc.embedding_model)) { effProvider = provs[ci]; sel = cpc; }
         }
       }
-      var configuredSemantic = !!(sel && (sel.embedding_path || sel.embedding_model));
+      // The legacy aliases 'llama-cpp' / 'bundled-embedder' resolve to the bundled,
+      // synthetic, key-free sidecar embedder server-side.
+      var isBundledEmbed = function(p) { return p === 'bundled-llama.cpp' || p === 'llama-cpp' || p === 'bundled-embedder'; };
+      // The bundled embedder carries no embedding_path/model in its [providers.*] block
+      // (it is synthetic) — the chosen model lives in memory.embedding_model. Treat a
+      // bundled provider with a model set as configured semantic strength, else the
+      // recommended bundled setup reads as the n-gram floor and the card falsely alarms
+      // over a system that is embedding correctly.
+      var configuredSemantic = (isBundledEmbed(ep) && em !== '') || !!(sel && (sel.embedding_path || sel.embedding_model));
       var badge = configuredSemantic
         ? statusBadgeHTML('success', 'semantic configured')
-        : statusBadgeHTML('warning', 'n-gram floor');
+        : statusBadgeHTML('warning', 'keyword only');
       var opts = '<option value=""' + (ep === '' ? ' selected' : '') + '>(auto-detect: local-first)</option>';
       // Always offer the bundled llama.cpp embedder as the recommended local option,
       // even when it is not in the configured [providers.*] list (it is the synthetic,
-      // key-free sidecar). The legacy aliases 'llama-cpp' / 'bundled-embedder' resolve to
-      // it server-side, so fold them in and show this option as selected for them.
-      var isBundledEmbed = function(p) { return p === 'bundled-llama.cpp' || p === 'llama-cpp' || p === 'bundled-embedder'; };
+      // key-free sidecar), and show it selected for the legacy aliases too.
       opts += '<option value="bundled-llama.cpp"' + (isBundledEmbed(ep) ? ' selected' : '') + '>bundled-llama.cpp (recommended)</option>';
       provs.forEach(function(p) {
         if (isBundledEmbed(p)) return; // folded into the recommended option above
@@ -7794,8 +7800,8 @@
       });
       var criticalBadge = '<span class="badge" style="background:' + ERR_FILL + ';color:var(--error);border:1px solid ' + ERR_BORDER + ';font-size:0.55rem;vertical-align:middle">critical</span>';
       var warn = configuredSemantic ? '' :
-        '<div style="background:' + ERR_FILL + ';border:1px solid ' + ERR_BORDER + ';border-radius:var(--radius);padding:0.6rem 0.8rem;margin:0.6rem 0;font-size:0.78rem;color:var(--error);line-height:1.5">'
-        + '<span aria-hidden="true">⚠</span> Behavioral correction is the framework’s foundational correctness layer. With no local embedding model it runs at the deterministic <strong>n-gram floor</strong> (misses paraphrases). Select a local provider and provision its model to run at semantic strength.</div>';
+        '<div style="background:rgba(234,179,8,0.1);border:1px solid rgba(234,179,8,0.4);border-radius:var(--radius);padding:0.6rem 0.8rem;margin:0.6rem 0;font-size:0.78rem;color:var(--warning);line-height:1.5">'
+        + '<span aria-hidden="true">⚠</span> Using basic keyword matching for memory. Provision a local embedding model to enable full semantic recall (catches paraphrases, not just exact words).</div>';
       return '<div style="margin-bottom:1.25rem;background:var(--surface-2);border:1px solid var(--accent-glow);border-radius:var(--radius);padding:1rem 1.25rem 1.1rem">'
         + '<div style="display:flex;align-items:baseline;justify-content:space-between;gap:0.75rem;flex-wrap:wrap">'
         + '<div class="settings-section-title" style="margin-bottom:0.35rem">Behavioral Correction — Embedding</div>' + badge + '</div>'
