@@ -140,6 +140,7 @@ func TestCLI_CommandGroups(t *testing.T) {
 		"traces":     cliGroupIntelligence,
 		"memory":     cliGroupIntelligence,
 		"agency":     cliGroupIntelligence,
+		"pack":       cliGroupIntelligence,
 		"channels":   cliGroupAutomation,
 		"video":      cliGroupAutomation,
 		"cron":       cliGroupAutomation,
