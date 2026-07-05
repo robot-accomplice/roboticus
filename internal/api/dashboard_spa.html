@@ -8338,7 +8338,7 @@
           + '<span>overall ' + self._gradeChip(m.grade) + '</span>'
           + '<span>quality <b style="font-family:var(--font-mono);color:var(--text)">' + oq + '</b></span>'
           + '<span>evidence <b style="font-family:var(--font-mono);color:var(--text)">' + (m.evidence || 0) + '</b></span>'
-          + '<span>latency <b style="font-family:var(--font-mono);color:var(--text)">' + (m.avg_latency_ms || 0) + 'ms</b></span>'
+          + '<span>latency <b style="font-family:var(--font-mono);color:var(--text)">' + self._fmtDuration(m.avg_latency_ms) + '</b></span>'
           + action
           + '</span></div>'
           + (axisChips ? '<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">' + axisChips + '</div>' : '')
@@ -8363,6 +8363,18 @@
     _ggufSizeGb: function(sizeBytes) {
       var n = Number(sizeBytes) || 0;
       return n > 0 ? (n / 1e9) : null;
+    },
+    // Adaptive duration label: sub-second in ms, seconds up to a minute, then
+    // minutes+seconds — so a "104459ms" reads as "1m 44s" instead of a wall of digits.
+    _fmtDuration: function(ms) {
+      ms = Number(ms) || 0;
+      if (ms <= 0) return '0ms';
+      if (ms < 1000) return Math.round(ms) + 'ms';
+      var s = ms / 1000;
+      if (s < 60) return (s < 10 ? s.toFixed(1) : String(Math.round(s))) + 's';
+      var m = Math.floor(s / 60);
+      var rem = Math.round(s - m * 60);
+      return rem > 0 ? (m + 'm ' + rem + 's') : (m + 'm');
     },
     // Min-RAM from the REAL GGUF download size (not a guess from the model name):
     // weights ≈ file size, plus KV-cache + runtime overhead. The ~3.6x factor is
