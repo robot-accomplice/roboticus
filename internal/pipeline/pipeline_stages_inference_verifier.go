@@ -116,6 +116,30 @@ func (p *Pipeline) runVerifierPass(ctx context.Context, cfg Config, session *Ses
 	return result, finalGuardResult, turns, nil, nil, false
 }
 
+// retryMadeNoVerifierProgress reports whether a still-failing verifier retry left
+// every original issue code unresolved (original issues ⊆ retry issues). Such a retry
+// did not fix what it was asked to fix, so finalizing it over the original is pure
+// churn that can DROP load-bearing content the original carried. v1.4.1 RCA: a
+// subgoal_coverage retry re-rolled a correct "9300" into "930" — both attempts flagged
+// subgoal_coverage, so the retry made no progress yet replaced the correct original.
+// A fidelity-motivated retry must never reduce fidelity: preserve the original when
+// the retry resolved none of the original issues.
+func retryMadeNoVerifierProgress(originalIssues, retryIssues []string) bool {
+	if len(originalIssues) == 0 {
+		return false
+	}
+	retry := make(map[string]bool, len(retryIssues))
+	for _, c := range retryIssues {
+		retry[c] = true
+	}
+	for _, c := range originalIssues {
+		if !retry[c] {
+			return false // an original issue is gone -> the retry resolved something
+		}
+	}
+	return true // every original issue still present -> no progress
+}
+
 // executeVerifierRetry runs the single bounded verifier-requested re-inference,
 // re-applies the guard chain to the retry output (recovering or fail-closing on
 // exhaustion), and re-verifies the revised answer. Returns done=true only when
@@ -209,6 +233,32 @@ func (p *Pipeline) executeVerifierRetry(ctx context.Context, cfg Config, session
 	}
 	_, retryVerifyResult, retryVerifySummary := p.verifyAssistantResult(session, retryContent, tr)
 	if !retryVerifyResult.Passed {
+		// Preservation guarantee (v1.4.1 fidelity RCA): a retry that fixed none of the
+		// original issues AND is strictly shorter than the original made no progress
+		// while dropping content — replacing the original with it is a fidelity loss
+		// (9300 -> 930, both flagged subgoal_coverage). Keep the original in that case,
+		// mirroring the empty-retry preservation above. The strict-shorter qualifier
+		// preserves the deliberate artifact-correction behavior: a retry that grows or
+		// rewrites the answer (an overclaim correction) is longer-or-equal and is taken.
+		origTrimmed := strings.TrimSpace(result)
+		if origTrimmed != "" &&
+			retryMadeNoVerifierProgress(verifySummary.IssueCodes, retryVerifySummary.IssueCodes) &&
+			len(strings.TrimSpace(retryContent)) < len(origTrimmed) {
+			if dr != nil {
+				dr.RecordEvent("verifier_retry_no_progress_preserved_original", "warning",
+					"verifier retry made no progress; preserved the original answer",
+					"The verifier-requested retry still failed verification with the same unresolved concerns, so the pipeline kept the original task answer rather than finalize a re-rolled answer that could have dropped correct content.",
+					map[string]any{
+						"initial_issue_codes": verifySummary.IssueCodes,
+						"retry_issue_codes":   retryVerifySummary.IssueCodes,
+						"original_head":       diagSnippet(result, 200),
+						"retry_head":          diagSnippet(retryContent, 200),
+					},
+				)
+				p.storeTurnDiagnostics(ctx, dr)
+			}
+			return result, finalGuardResult, turns, nil, nil, false
+		}
 		if dr != nil {
 			dr.RecordEvent("verifier_retry_rechecked", "error",
 				"verifier retry still failed final verification",

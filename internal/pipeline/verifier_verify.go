@@ -287,6 +287,25 @@ func verifyArtifactConformance(ctx VerificationContext, artifactClaims ArtifactC
 	}
 }
 
+// isVerbatimReproductionRequest reports whether the prompt asks the agent to
+// reproduce previously-given content verbatim ("repeat back exactly", "word for
+// word"). Such a request is satisfied by the REPRODUCED VALUES, not by echoing the
+// request's label words, so subgoal keyword-coverage (which matches label words a
+// correct value-answer legitimately omits) can only false-reject it. v1.4.1 RCA:
+// "repeat back ... the access code, the region, and the spend limit" decomposed into
+// label subgoals and false-flagged a correct ZULU-4417/ap-south-1/9300 answer 0/2,
+// forcing a retry that degraded 9300 to 930. Reproduction fidelity is enforced by
+// content preservation through the pipeline, not label coverage.
+func isVerbatimReproductionRequest(prompt string) bool {
+	l := strings.ToLower(prompt)
+	return containsAny(l,
+		"repeat back", "repeat them", "repeat all",
+		"echo back", "read back", "say them back",
+		"word for word", "verbatim",
+		"exactly as i gave", "exactly as i provided", "exactly as given",
+	)
+}
+
 // verifyCoverageAndPolicy records freshness/subgoal-coverage/unsupported-subgoal/
 // action-plan/canonical-source issues. Extracted verbatim from VerifyResponse
 // (~120-line function cap).
@@ -303,7 +322,7 @@ func verifyCoverageAndPolicy(ctx VerificationContext, lowerContent string, allow
 		})
 	}
 
-	if len(ctx.Subgoals) >= 2 && !allowsArtifactBackedCompletion {
+	if len(ctx.Subgoals) >= 2 && !allowsArtifactBackedCompletion && !isVerbatimReproductionRequest(ctx.UserPrompt) {
 		covered := 0
 		var uncovered []string
 		for _, goal := range ctx.Subgoals {

@@ -6,6 +6,88 @@ import (
 	"roboticus/internal/session"
 )
 
+// TestIsVerbatimReproductionRequest guards the reproduction detector's precision:
+// it must recognize genuine "repeat back exactly" requests (whose correct value-answer
+// omits the request's label words) without over-matching a multi-step instruction that
+// merely contains "repeat the ..." — that must still get subgoal-coverage checking.
+func TestIsVerbatimReproductionRequest(t *testing.T) {
+	reproduction := []string{
+		"Repeat back all three values exactly as I gave them, each on its own line: the access code, the region, and the spend limit.",
+		"Please repeat them exactly.",
+		"Read back the confirmation number.",
+		"Echo back the reference id.",
+		"Give it to me word for word.",
+		"Reproduce the codename verbatim.",
+		"List the values exactly as I provided.",
+	}
+	for _, p := range reproduction {
+		if !isVerbatimReproductionRequest(p) {
+			t.Errorf("expected reproduction request to be recognized: %q", p)
+		}
+	}
+	notReproduction := []string{
+		"Repeat the deployment process for each of the three services and report status.",
+		"Explain the root cause and propose a remediation plan.",
+		"Summarize the incident and list the affected systems.",
+	}
+	for _, p := range notReproduction {
+		if isVerbatimReproductionRequest(p) {
+			t.Errorf("multi-step/analytic request must NOT be treated as verbatim reproduction: %q", p)
+		}
+	}
+}
+
+// TestVerifyResponse_VerbatimRepeatBackNotFalseFlaggedSubgoalCoverage pins the
+// v1.4.1 answer-fidelity RCA: a "repeat back the values" request decomposes (via the
+// " and " enumeration split) into label-phrase subgoals ("...the access code, the
+// region," / "the spend limit"), and subgoal keyword-coverage then matches the LABEL
+// words against the answer. A correct answer gives the VALUES the user asked for
+// (ZULU-4417 / ap-south-1 / 9300) and legitimately omits the labels, so coverage
+// scored it 0/2 and force-retried it — the retry re-rolled 9300 into 930 (a real
+// fidelity loss). Reproduction fidelity is enforced by content preservation, not
+// label coverage, so subgoal_coverage must NOT fire on a verbatim-reproduction request.
+func TestVerifyResponse_VerbatimRepeatBackNotFalseFlaggedSubgoalCoverage(t *testing.T) {
+	prompt := "Repeat back all three values exactly as I gave them, each on its own line: the access code, the region, and the spend limit."
+	ctx := VerificationContext{
+		UserPrompt: prompt,
+		Subgoals:   verificationSubgoals(prompt),
+	}
+
+	result := VerifyResponse("ZULU-4417\nap-south-1\n9300", ctx)
+	if result.HasIssue("subgoal_coverage") {
+		t.Fatalf("correct value-answer to a verbatim repeat-back must not trip subgoal_coverage, got %+v", result.Issues)
+	}
+}
+
+// TestRetryMadeNoVerifierProgress pins the preservation guarantee behind the v1.4.1
+// fidelity RCA: a verifier retry that still fails with the SAME unresolved issue codes
+// as the original did not fix what it was asked to fix, so finalizing it over the
+// original is pure churn that can DROP load-bearing content the original carried
+// (9300 -> 930, both flagged subgoal_coverage). Such a retry must not replace the
+// original. A retry that reduced or changed the issue set made progress and is kept.
+func TestRetryMadeNoVerifierProgress(t *testing.T) {
+	cases := []struct {
+		name           string
+		original       []string
+		retry          []string
+		wantNoProgress bool
+	}{
+		{"same-single-issue", []string{"subgoal_coverage"}, []string{"subgoal_coverage"}, true},
+		{"same-multi-issue", []string{"subgoal_coverage", "freshness_overclaim"}, []string{"subgoal_coverage", "freshness_overclaim"}, true},
+		{"retry-fewer-issues", []string{"subgoal_coverage", "freshness_overclaim"}, []string{"subgoal_coverage"}, false},
+		{"retry-passed", []string{"subgoal_coverage"}, nil, false},
+		{"retry-different-issue", []string{"subgoal_coverage"}, []string{"freshness_overclaim"}, false},
+		{"retry-added-issue-strictly-worse", []string{"subgoal_coverage"}, []string{"subgoal_coverage", "freshness_overclaim"}, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := retryMadeNoVerifierProgress(tc.original, tc.retry); got != tc.wantNoProgress {
+				t.Fatalf("retryMadeNoVerifierProgress(%v, %v) = %v, want %v", tc.original, tc.retry, got, tc.wantNoProgress)
+			}
+		})
+	}
+}
+
 func TestVerifyResponse_FailsUnsupportedCertaintyOnGaps(t *testing.T) {
 	ctx := VerificationContext{
 		UserPrompt:    "What caused the deployment failure?",
