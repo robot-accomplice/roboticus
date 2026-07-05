@@ -1,0 +1,75 @@
+# Product-knowledge pack release — INDEPENDENT of the code release.
+#
+# The pack is versioned (docs/product-knowledge/manifest.json `pack_version`) and shipped
+# on its own cadence: push a tag `pack-v<pack_version>` (or run this workflow manually) and
+# it packages the pack, checksums it, and publishes a GitHub release carrying the tarball +
+# SHA256. `roboticus pack update` then fetches the newest `pack-v*` release and installs it,
+# so the running agent's knowledge is refreshed without a binary upgrade.
+name: Pack Release
+
+on:
+  push:
+    tags:
+      - "pack-v*"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Package and checksum only; do not publish a release"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  publish-pack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve pack version from the manifest
+        id: ver
+        run: |
+          set -euo pipefail
+          PACK_VERSION="$(jq -r '.pack_version' docs/product-knowledge/manifest.json)"
+          if [ -z "$PACK_VERSION" ] || [ "$PACK_VERSION" = "null" ]; then
+            echo "::error::manifest has no pack_version"; exit 1
+          fi
+          echo "pack_version=$PACK_VERSION" >> "$GITHUB_OUTPUT"
+          echo "tag=pack-v$PACK_VERSION" >> "$GITHUB_OUTPUT"
+          # On a tag push, the tag must match the manifest pack_version (no drift).
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ] && [ "${GITHUB_REF_NAME:-}" != "pack-v$PACK_VERSION" ]; then
+            echo "::error::tag ${GITHUB_REF_NAME} does not match manifest pack_version $PACK_VERSION (expected pack-v$PACK_VERSION)"; exit 1
+          fi
+
+      - name: Package the pack
+        id: pkg
+        env:
+          PACK_VERSION: ${{ steps.ver.outputs.pack_version }}
+        run: |
+          set -euo pipefail
+          OUT="product-knowledge-${PACK_VERSION}.tar.gz"
+          bash scripts/package-product-knowledge.sh "$OUT"
+          # Deterministic tarball -> a stable checksum. Emit the "<hex>  <name>" file the
+          # `roboticus pack update` client reads.
+          sha256sum "$OUT" | awk -v n="$OUT" '{print $1"  "n}' > "$OUT.sha256"
+          echo "tarball=$OUT" >> "$GITHUB_OUTPUT"
+          echo "--- $OUT ---"; sha256sum "$OUT"
+
+      - name: Publish the pack release
+        if: ${{ github.event_name == 'push' || inputs.dry_run == false }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.ver.outputs.tag }}
+          TARBALL: ${{ steps.pkg.outputs.tarball }}
+          PACK_VERSION: ${{ steps.ver.outputs.pack_version }}
+        run: |
+          set -euo pipefail
+          # Idempotent: (re)create the release for this pack version and attach the assets.
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$TARBALL" "$TARBALL.sha256" --clobber
+          else
+            gh release create "$TAG" "$TARBALL" "$TARBALL.sha256" \
+              --title "Product Knowledge $TAG" \
+              --notes "Product-knowledge pack ${PACK_VERSION}. Install with \`roboticus pack update\`. Independent of the code release."
+          fi
