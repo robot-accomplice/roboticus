@@ -71,8 +71,9 @@ func runMechanic(repair bool) error {
 			"repair":        repair,
 		}
 		if !jsonOut {
+			// printMechanicBanner already prints the version under the ASCII art; a
+			// second "Version X" line here was redundant.
 			printMechanicBanner(repair)
-			fmt.Printf("Version %s\n", cmdutil.Version)
 		}
 
 		// Report disk usage.
