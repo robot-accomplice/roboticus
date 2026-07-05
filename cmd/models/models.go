@@ -18,6 +18,7 @@ const (
 	benchmarkModelColumnWidth       = 30
 	benchmarkPromptPreviewRunes     = 180
 	benchmarkPromptPreviewWidth     = 68
+	benchmarkProgressModelWidth     = 18
 	benchmarkProgressPromptWidth    = 18
 	benchmarkProgressStatusWidth    = 5
 	benchmarkProgressOutcomeWidth   = 13

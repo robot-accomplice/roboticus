@@ -103,13 +103,12 @@ type PromptDispatch struct {
 // The orchestrator has already categorized the outcome via Passed +
 // Quality; callers use those rather than reinterpreting Content/Err.
 type PromptOutcome struct {
-	PromptIndex       int            // 1-based index within TotalPrompts for this model
-	TotalPrompts      int            // iterations × len(ExerciseMatrix)
-	Prompt            ExercisePrompt // the prompt that was dispatched
-	PromptPrefixWidth int            // visible width already printed before OnPrompt renders result columns
-	Model             string
-	Iteration         int // 1-based iteration number
-	TotalIterations   int
+	PromptIndex     int            // 1-based index within TotalPrompts for this model
+	TotalPrompts    int            // iterations × len(ExerciseMatrix)
+	Prompt          ExercisePrompt // the prompt that was dispatched
+	Model           string
+	Iteration       int // 1-based iteration number
+	TotalIterations int
 	// LatencyMs is whole prompt dispatch latency. ModelLatencyMs is the
 	// model-attributable portion used by benchmark scorecards.
 	LatencyMs       int64

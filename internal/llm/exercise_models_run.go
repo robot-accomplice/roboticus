@@ -7,25 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"roboticus/internal/core"
 	"roboticus/internal/hostresources"
 	"roboticus/internal/modelstate"
 	"strings"
 	"time"
 )
-
-const exerciseProgressSelectorWidth = 18
-
-func formatExerciseProgressPrefix(promptNum, totalPrompts int, prompt ExercisePrompt) string {
-	selector := fmt.Sprintf("%s:C%d", prompt.Intent.String(), prompt.Complexity)
-	totalDigits := len(fmt.Sprintf("%d", totalPrompts))
-	if totalDigits < 2 {
-		totalDigits = 2
-	}
-	index := fmt.Sprintf("[%*d/%*d]", totalDigits, promptNum, totalDigits, totalPrompts)
-	indexWidth := (2 * totalDigits) + 3
-	return fmt.Sprintf("    %-*s  %-*s  ", indexWidth, index, exerciseProgressSelectorWidth, selector)
-}
 
 // ExerciseModels runs the full exercise flow for each requested model:
 // warm-up → iterations × scored matrix → per-intent aggregation. The
@@ -136,13 +122,15 @@ func (a *exerciseAccumulator) finalize(mr *ModelExerciseResult) {
 // classification and pass/fail counters on mr, and folds efficacy-bearing rows
 // into the accumulator. Behavior-preserving extraction from ExerciseModels.
 func runExercisePrompt(ctx context.Context, req ExerciseRequest, model string, modelTimeout time.Duration, ep ExercisePrompt, promptNum, totalPrompts, iter int, mr *ModelExerciseResult, acc *exerciseAccumulator) PromptOutcome {
-	// Per the v1.0.6 "no silent blocking calls" rule:
-	// print a prefix line and run the prompt dispatch
-	// under a spinner so the operator has visible
-	// feedback during the wait. core.RunWithSpinner is
-	// a no-op on non-TTY progress writers, so piped /
-	// logged output stays clean.
-	prefix := formatExerciseProgressPrefix(promptNum, totalPrompts, ep)
+	// The result row (including its "[N/M] MODEL INTENT:Cx" label) is rendered by
+	// the OnPrompt callback AFTER the dispatch returns, in one atomic write under
+	// the orchestrator's output mutex. We deliberately do NOT print a prefix or run
+	// an animated per-prompt spinner here: this function is invoked from a local
+	// lane and N cloud lanes CONCURRENTLY (see ExerciseModels callers), and a
+	// per-goroutine spinner writing to the shared progress stream interleaves the
+	// lanes' prefixes/spinners and lets one lane's result close another's prefix
+	// line — cross-wiring the row label and the response. Streaming complete rows
+	// as each prompt finishes keeps the operator informed without that hazard.
 	var (
 		dispatch        PromptDispatch
 		err             error
@@ -155,9 +143,7 @@ func runExercisePrompt(ctx context.Context, req ExerciseRequest, model string, m
 	resourceStart := hostresources.Sample(ctx)
 	start := time.Now()
 	promptTimeout := ExercisePromptTimeout(modelTimeout, ep)
-	core.RunWithSpinner(req.Progress, prefix, func() {
-		dispatch, err = req.SendPrompt(ctx, model, ep.Prompt, promptTimeout)
-	})
+	dispatch, err = req.SendPrompt(ctx, model, ep.Prompt, promptTimeout)
 	resourceEnd := hostresources.Sample(ctx)
 	if req.SampleModelState != nil {
 		modelStateEnd = req.SampleModelState(ctx, model)
@@ -174,23 +160,22 @@ func runExercisePrompt(ctx context.Context, req ExerciseRequest, model string, m
 	intent := ep.Intent.String()
 	mr.IntentAttempts[intent]++
 	outcome := PromptOutcome{
-		PromptIndex:       promptNum,
-		TotalPrompts:      totalPrompts,
-		Prompt:            ep,
-		PromptPrefixWidth: len([]rune(prefix)),
-		Model:             model,
-		Iteration:         iter,
-		TotalIterations:   req.Iterations,
-		LatencyMs:         dispatch.LatencyMs,
-		ModelLatencyMs:    modelLatencyMs,
-		TokensPerSec:      EffectiveTokensPerSecond(dispatch.ResponseText, modelLatencyMs),
-		PromptTimeoutMs:   promptTimeout.Milliseconds(),
-		TurnID:            dispatch.TurnID,
-		PhaseTimings:      dispatch.PhaseTimings,
-		ResourceStart:     &resourceStart,
-		ResourceEnd:       &resourceEnd,
-		ModelStateStart:   modelStateStart,
-		ModelStateEnd:     modelStateEnd,
+		PromptIndex:     promptNum,
+		TotalPrompts:    totalPrompts,
+		Prompt:          ep,
+		Model:           model,
+		Iteration:       iter,
+		TotalIterations: req.Iterations,
+		LatencyMs:       dispatch.LatencyMs,
+		ModelLatencyMs:  modelLatencyMs,
+		TokensPerSec:    EffectiveTokensPerSecond(dispatch.ResponseText, modelLatencyMs),
+		PromptTimeoutMs: promptTimeout.Milliseconds(),
+		TurnID:          dispatch.TurnID,
+		PhaseTimings:    dispatch.PhaseTimings,
+		ResourceStart:   &resourceStart,
+		ResourceEnd:     &resourceEnd,
+		ModelStateStart: modelStateStart,
+		ModelStateEnd:   modelStateEnd,
 	}
 
 	switch {
