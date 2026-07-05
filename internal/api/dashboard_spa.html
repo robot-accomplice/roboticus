@@ -8531,7 +8531,8 @@
         + '<div style="display:flex;align-items:center;gap:11px;font-size:0.82rem;color:var(--muted);flex:1;min-width:240px"><span style="width:18px;height:18px;border-radius:50%;border:1.4px solid var(--accent);color:var(--accent);display:flex;align-items:center;justify-content:center;font-size:0.7rem;flex-shrink:0">i</span>Local runtime, routing, measured comparison, providers, and the live model catalog: all model management, in one place.</div>'
         + (d && d.sidecar ? '<div style="display:flex;align-items:center;gap:1rem;font-family:var(--font-headline);font-size:0.625rem;letter-spacing:0.1em;text-transform:uppercase;color:var(--muted)">'
             + '<span style="display:inline-flex;align-items:center;gap:0.4rem">' + dotFor(d.sidecar.chat) + 'Chat host</span>'
-            + '<span style="display:inline-flex;align-items:center;gap:0.4rem">' + dotFor(d.sidecar.embedder) + 'Embedder</span></div>' : '')
+            + '<span style="display:inline-flex;align-items:center;gap:0.4rem">' + dotFor(d.sidecar.embedder) + 'Embedder</span>'
+            + '<span style="display:inline-flex;align-items:center;gap:0.4rem" title="LittleLamb constrained tool-caller (rides the chat sidecar; enable with models.local_chat_host.enable_constrained_caller)">' + dotFor(d.sidecar.tool_caller) + 'Tool caller</span></div>' : '')
         + '</div>';
 
       var body;

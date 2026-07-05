@@ -18,6 +18,29 @@ func TestReadLocalRuntime_NilConfig(t *testing.T) {
 	}
 }
 
+// TestReadLocalRuntime_ToolCallerStatus pins that the snapshot exposes the
+// LittleLamb constrained tool-caller status (previously invisible in the UI):
+// disabled by default, enabled only when the chat host AND enable_constrained_caller
+// are both on.
+func TestReadLocalRuntime_ToolCallerStatus(t *testing.T) {
+	off := ReadLocalRuntime(context.Background(), &core.Config{}, nil, llm.RoutingWeights{})
+	tc, ok := off["tool_caller"].(map[string]any)
+	if !ok {
+		t.Fatalf("tool_caller missing/wrong type: %T", off["tool_caller"])
+	}
+	if tc["enabled"].(bool) {
+		t.Fatal("tool_caller must be disabled when enable_constrained_caller is off")
+	}
+
+	cfg := &core.Config{}
+	cfg.Models.LocalChatHost.Enable = true
+	cfg.Models.LocalChatHost.EnableConstrainedCaller = true
+	on := ReadLocalRuntime(context.Background(), cfg, nil, llm.RoutingWeights{})
+	if !on["tool_caller"].(map[string]any)["enabled"].(bool) {
+		t.Fatal("tool_caller must be enabled when host.Enable && EnableConstrainedCaller")
+	}
+}
+
 func TestReadLocalRuntime_CatalogAndRecommendation(t *testing.T) {
 	cfg := &core.Config{}
 	out := ReadLocalRuntime(context.Background(), cfg, nil, llm.RoutingWeights{})

@@ -106,6 +106,14 @@ func ReadLocalRuntime(ctx context.Context, cfg *core.Config, sidecar *SidecarSta
 			"current_repo": host.GGUF.Repo,
 			"current_file": host.GGUF.File,
 		},
+		// LittleLamb constrained-call backstop — a tool-calling helper that rides the
+		// bundled chat sidecar. Opt-in (enable_constrained_caller); only "serving" when
+		// the chat host it rides is healthy. Surfaced so the UI can show whether the
+		// tool sidecar is enabled and operational (it was previously invisible).
+		"tool_caller": map[string]any{
+			"enabled": host.Enable && host.EnableConstrainedCaller,
+			"serving": host.Enable && host.EnableConstrainedCaller && chatHealthy,
+		},
 		"hardware": map[string]any{
 			"ram_detected": ram > 0,
 			"ram_total_gb": fmt.Sprintf("%.0f", float64(ram)/gib),
@@ -121,7 +129,11 @@ func ReadLocalRuntime(ctx context.Context, cfg *core.Config, sidecar *SidecarSta
 		"tiers":              tiers,
 	}
 	if sidecar != nil {
-		out["sidecar"] = map[string]any{"chat": sidecar.Chat, "embedder": sidecar.Embedder}
+		out["sidecar"] = map[string]any{
+			"chat":        sidecar.Chat,
+			"embedder":    sidecar.Embedder,
+			"tool_caller": host.Enable && host.EnableConstrainedCaller && chatHealthy,
+		}
 	}
 	return out
 }
