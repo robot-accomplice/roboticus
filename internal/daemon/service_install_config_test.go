@@ -45,6 +45,24 @@ func TestServiceInstallConfig_EmbedsConfigPath(t *testing.T) {
 	}
 }
 
+// TestServiceInstallConfig_PinsManagedBinary is the F10 invariant: the installed
+// service's Executable must be pinned to the single-source-of-truth managed binary
+// path, not left empty for kardianos to re-resolve os.Executable() at service
+// runtime — which, on a shadowed PATH, can be a DIFFERENT stale binary than the one
+// the operator installed. Empty here would silently reintroduce the dual-binary bug.
+func TestServiceInstallConfig_PinsManagedBinary(t *testing.T) {
+	cfg := core.DefaultConfig()
+	svc := ServiceInstallConfig(&cfg, "/tmp/cfg.toml")
+
+	want := core.ManagedBinaryPath()
+	if want == "" {
+		t.Skip("ManagedBinaryPath unresolvable in this environment; nothing to pin")
+	}
+	if svc.Executable != want {
+		t.Fatalf("service Executable must be pinned to ManagedBinaryPath()=%q; got %q", want, svc.Executable)
+	}
+}
+
 // TestServiceInstallConfig_EmptyPathSkipsConfigArg verifies that an empty
 // configPath does NOT result in a dangling `--config` with no value. That
 // would break the service invocation completely. If the caller didn't

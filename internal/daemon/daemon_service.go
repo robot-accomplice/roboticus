@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/kardianos/service"
+	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/core"
 )
@@ -91,6 +92,18 @@ func snapshotServiceConfig(cfg *service.Config) *serviceConfigSnapshot {
 // agent, add it here with a note explaining why.
 func ServiceInstallConfig(_ *core.Config, configPath string) *service.Config {
 	cfg := ServiceConfig()
+	// F10: pin the service to the managed binary path — the single source of truth
+	// shared with the self-updater and installers — instead of letting kardianos
+	// default cfg.Executable to whatever os.Executable() happened to be at install
+	// time, which could be a stale go-install binary that later in-place upgrades
+	// never touch (the Windows dual-binary shadow this audit found). Only pin a real
+	// path; if resolution fails, surface it and leave kardianos to resolve at runtime
+	// rather than registering an empty Executable it would silently reinterpret.
+	if exe := core.ManagedBinaryPath(); exe != "" {
+		cfg.Executable = exe
+	} else {
+		log.Warn().Msg("service install: could not resolve managed binary path; leaving service to resolve os.Executable() at runtime")
+	}
 	args := []string{"serve"}
 	if strings.TrimSpace(configPath) != "" {
 		args = append(args, "--config", configPath)
