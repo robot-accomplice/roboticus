@@ -185,6 +185,40 @@ func CanonicalSourceReadToolForExpectedURL(requested string, selected []string, 
 var toolNameAliases = map[string][]string{
 	"artifact_write": {"write_file", "obsidian_write", "edit_file"},
 	"web_fetch":      {"http_fetch", "fetch_url", "fetchurl"},
+	// Email: models reach for the integration NAME (Proton Bridge) or a guessed
+	// verb instead of the real read_inbox tool, then narrate the resulting
+	// "tool not available" block as a capability denial (field bug: "check my
+	// email" dead-ended on a hallucinated proton_bridge call).
+	"proton_bridge": {"read_inbox"},
+	"proton-bridge": {"read_inbox"},
+	"check_email":   {"read_inbox"},
+	"check_emails":  {"read_inbox"},
+	"read_email":    {"read_inbox"},
+	"read_emails":   {"read_inbox"},
+	"get_email":     {"read_inbox"},
+	"get_emails":    {"read_inbox"},
+	"check_inbox":   {"read_inbox"},
+}
+
+// KnownRegisteredAlias maps a model-facing tool name (e.g. an integration NAME
+// like "proton_bridge" for the read_inbox tool, or a guessed verb) to a real
+// REGISTERED canonical tool — regardless of the current turn surface. It runs
+// before surface enforcement so a hallucinated name is redirected to the real
+// tool, which the catalog auto-hydrate then surfaces, instead of dead-ending on a
+// bare "not on the surface" block. isRegistered reports whether a candidate exists
+// in the tool registry; a requested name that is ALREADY a real tool is never
+// re-aliased.
+func KnownRegisteredAlias(requested string, isRegistered func(string) bool) (string, bool) {
+	trimmed := strings.TrimSpace(requested)
+	if trimmed == "" || isRegistered == nil || isRegistered(trimmed) {
+		return requested, false
+	}
+	for _, candidate := range toolNameAliases[strings.ToLower(trimmed)] {
+		if isRegistered(candidate) {
+			return candidate, true
+		}
+	}
+	return requested, false
 }
 
 // ReplayClassForName returns whether a tool can be safely replayed inside the

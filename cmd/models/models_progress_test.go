@@ -21,6 +21,81 @@ func TestWrapExerciseField(t *testing.T) {
 	}
 }
 
+// TestRenderPromptProgressEmitsSelfContainedRow proves each result row is a
+// COMPLETE, self-labeled line — index, model tag, intent selector, status, and
+// response all emitted by the render callback itself. This is the concurrency
+// contract: with a local lane and N cloud lanes writing to one stdout, a row may
+// NOT depend on a separately-printed prefix (that is what cross-wired a coding
+// lane's response onto a TOOL_USE row). If this regresses, the live exercise
+// stream scrambles again.
+func TestRenderPromptProgressEmitsSelfContainedRow(t *testing.T) {
+	oldColor := viper.GetString("color")
+	viper.Set("color", "never")
+	t.Cleanup(func() { viper.Set("color", oldColor) })
+
+	out := captureStdout(t, func() {
+		renderPromptProgress(llm.PromptOutcome{
+			PromptIndex:    20,
+			TotalPrompts:   35,
+			Model:          "openrouter/openai/gpt-4o-mini",
+			Prompt:         llm.ExercisePrompt{Intent: llm.IntentToolUse, Complexity: llm.ComplexityModerate},
+			Content:        "No sessions were created today.",
+			Quality:        0.66,
+			Passed:         true,
+			LatencyMs:      3600,
+			ModelLatencyMs: 3600,
+		})
+	})
+
+	for _, want := range []string{"[20/35]", "gpt-4o-mini", "TOOL_USE:C2", "PASS", "No sessions were created today"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("self-contained row missing %q (label must be emitted by the renderer, not a pre-printed prefix):\n%s", want, out)
+		}
+	}
+	// The label and response must land on the SAME physical line (one atomic
+	// write), so a concurrent lane cannot interleave between them.
+	first := strings.SplitN(out, "\n", 2)[0]
+	for _, want := range []string{"[20/35]", "gpt-4o-mini", "TOOL_USE:C2", "PASS"} {
+		if !strings.Contains(first, want) {
+			t.Fatalf("row label/result split across lines — %q not on the row's first line:\n%s", want, out)
+		}
+	}
+}
+
+// TestFormatExerciseRowLabelAlignsSelectorsAndModel pins column alignment for
+// the row label: the model tag is fixed-width so the INTENT:Cx selector lands in
+// the same column regardless of model name length, and equal prompt totals keep
+// the selector aligned regardless of index digits. Alignment is what makes the
+// concurrent (multi-model) stream scannable.
+func TestFormatExerciseRowLabelAlignsSelectorsAndModel(t *testing.T) {
+	execution := formatExerciseRowLabel(llm.PromptOutcome{
+		PromptIndex: 1, TotalPrompts: 35, Model: "ollama/qwen2.5:7b",
+		Prompt: llm.ExercisePrompt{Intent: llm.IntentExecution, Complexity: llm.ComplexityTrivial},
+	})
+	memory := formatExerciseRowLabel(llm.PromptOutcome{
+		PromptIndex: 5, TotalPrompts: 35, Model: "openrouter/openai/gpt-4o-mini",
+		Prompt: llm.ExercisePrompt{Intent: llm.IntentMemoryRecall, Complexity: llm.ComplexityTrivial},
+	})
+	if strings.Contains(execution, "...") || strings.Contains(memory, "...") {
+		t.Fatalf("label should not render a floating ellipsis column:\n%q\n%q", execution, memory)
+	}
+	if strings.Index(execution, "EXECUTION:C0") != strings.Index(memory, "MEMORY_RECALL:C0") {
+		t.Fatalf("selectors not column-aligned (model tag must be fixed-width):\n%q\n%q", execution, memory)
+	}
+
+	early := formatExerciseRowLabel(llm.PromptOutcome{
+		PromptIndex: 1, TotalPrompts: 135, Model: "m",
+		Prompt: llm.ExercisePrompt{Intent: llm.IntentExecution, Complexity: llm.ComplexityTrivial},
+	})
+	late := formatExerciseRowLabel(llm.PromptOutcome{
+		PromptIndex: 135, TotalPrompts: 135, Model: "m",
+		Prompt: llm.ExercisePrompt{Intent: llm.IntentExecution, Complexity: llm.ComplexityTrivial},
+	})
+	if strings.Index(early, "EXECUTION:C0") != strings.Index(late, "EXECUTION:C0") {
+		t.Fatalf("wide prompt counters not column-aligned:\n%q\n%q", early, late)
+	}
+}
+
 func TestFormatPromptProgressPrefixAlignsScoreFields(t *testing.T) {
 	oldColor := viper.GetString("color")
 	viper.Set("color", "never")
@@ -176,7 +251,7 @@ func TestRenderPromptProgressHeaderNamesLatencyAndResponseColumns(t *testing.T) 
 	t.Cleanup(func() { viper.Set("color", oldColor) })
 
 	out := captureStdout(t, func() { renderPromptProgressHeader(135) })
-	for _, want := range []string{"ROW", "PROMPT", "STATE", "DETAIL", "LLM", "ROBOTICUS", "TOTAL", "RESPONSE"} {
+	for _, want := range []string{"ROW", "MODEL", "PROMPT", "STATE", "DETAIL", "LLM", "ROBOTICUS", "TOTAL", "RESPONSE"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("progress header missing %q:\n%s", want, out)
 		}

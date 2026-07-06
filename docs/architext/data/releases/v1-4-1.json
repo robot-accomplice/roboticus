@@ -1,0 +1,198 @@
+{
+  "id": "v1-4-1",
+  "version": "1.4.1",
+  "name": "v1.4.1",
+  "status": "implementing",
+  "posture": "release-candidate",
+  "targetDate": "2026-08-01",
+  "summary": "Correctness-and-consolidation patch on top of v1.4.0. Two workstreams. ANSWER FIDELITY: the verifier no longer degrades a correct answer — subgoal_coverage stopped false-rejecting verbatim/value-recall answers (it was matching request LABEL words the correct value-answer omits, force-retrying, and the re-roll dropped a digit 9300->930), and a verifier retry that resolves no original concern while shortening the answer no longer replaces the original (empty-preservation extended to degraded-preservation); plus best-of-N soak-gate robustness so a single-shot nondeterministic-model flake no longer red-blocks the gate. CORRECTNESS + CONSOLIDATION: two breaking CLI collapses (mechanic -> check/repair; models suggest+whichllm -> one recommend advisor), durable circuit-breaker credit-trip recovery on operator reset, catalog RAM-footprint fix + mmproj/CLIP exclusion, exercise-row atomic rendering, embedding-card false-alarm fix, tool-caller (LittleLamb) status surfacing, hallucinated-email-tool redirect, skill-usage-on-activation credit + 90-day retirement floor, and independent product-knowledge pack 1.4.0.2. Verified through a five-lens ABORT premortem, the full test suite, and the behavioral soak. Being CUT NOW; not yet shipped.",
+  "targetWindow": "Patch release; formal cut after the five-lens ABORT premortem + full suite + behavioral soak per docs/testing/release-procedure.md (patch-only cadence). Being cut now off c/v1.4.1; not yet tagged/published.",
+  "lastUpdated": "2026-07-06T00:00:00Z",
+  "updateSource": "Release Truth drafted from docs/releases/v1.4.1-release-notes.md, docs/releases/v1.4.1-fidelity-rca.md, and the c/v1.4.1 commit log (develop..c/v1.4.1). Pre-ship posture: verifier fidelity fix + best-of-N gate validated; consolidation + field-defect batch landed. Awaiting tag/publish.",
+  "scope": {
+    "required": [
+      {
+        "id": "verifier-answer-fidelity-no-false-reject",
+        "title": "Verifier no longer degrades a correct answer (subgoal_coverage false-reject + non-preservation retry)",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "answer-fidelity",
+        "dependsOn": [],
+        "summary": "subgoal_coverage false-rejected correct value/verbatim answers (matched request LABEL keywords the correct value-answer omits), forced a retry, and the re-roll dropped a digit (9300->930). Coverage now skips verbatim-reproduction requests and a no-progress shortening retry no longer replaces the original.",
+        "evidence": [
+          "docs/releases/v1.4.1-fidelity-rca.md (recorded per-attempt turn_diagnostic_events trail; not v1.4.1-specific, affects production/flash primary)",
+          "4645e5b0 fix(verifier): stop subgoal_coverage false-rejecting correct answers; preserve original on no-progress retry",
+          "internal/pipeline/verifier_verify.go / verifier_goal.go; validated answer-fidelity-live green + 8/8 isolation, zero 9300->930 degradation"
+        ]
+      },
+      {
+        "id": "best-of-n-soak-gate-robustness",
+        "title": "Best-of-N soak-gate robustness for nondeterministic-model scenarios",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "answer-fidelity",
+        "dependsOn": [],
+        "summary": "The single-shot gate over a nondeterministic cloud model false-blocked (~0.97^38 all-pass); distinct scenarios flaked across runs, each passing 3/3 in isolation. Scenario-level best-of-N (SOAK_SCENARIO_RETRY_ATTEMPTS, default 3) re-samples a failed probe, passes if any attempt clears, fails if all fail, and surfaces flaked=N/total so model variance stays visible (not masked).",
+        "evidence": [
+          "docs/releases/v1.4.1-fidelity-rca.md (Post-fix validation + gate robustness; geopolitical_sitrep + continuity_after_blocked_execution flakes recovered via best-of-N)",
+          "08b8d5a7 test(soak): best-of-N gate robustness for model-driven scenarios",
+          "bc835bec docs(release): record fidelity RCA post-fix validation + best-of-N gate; re-affirm ABORT"
+        ]
+      },
+      {
+        "id": "mechanic-collapse-check-repair",
+        "title": "Breaking: collapse mechanic to two subcommands — check + repair",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "consolidation-correctness",
+        "dependsOn": [],
+        "summary": "mechanic is now exactly `check` (read-only diagnostics across all maintenance domains) and `repair` (apply, one confirmation, reversible, risk-tiered choke point). The per-domain subcommands (config-repair, autonomic, workspace, plugins-skills, security) and the fix alias/--fix flag are REMOVED; their logic runs inside check/repair. Breaking CLI change.",
+        "evidence": [
+          "b7825142 check reports all domains read-only (stage 1); 74eb0138 repair folds in all domains (stage 2); 5a85ed52 collapse to two subcommands (stage 3)",
+          "da233cee accurate check/repair Short descriptions; 4820caf0 drop redundant 'Version X' line in repair banner"
+        ]
+      },
+      {
+        "id": "models-recommend-unified-advisor",
+        "title": "Breaking: unify models suggest + whichllm into one recommend advisor",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "consolidation-correctness",
+        "dependsOn": [],
+        "summary": "models recommend is the single 'what should I run?' command: default ranks recorded benchmark evidence, --scan probes configured providers and applies a chain (was models suggest), --discover ranks installable HuggingFace models for this host's RAM (was models whichllm). models suggest and models whichllm are REMOVED. Breaking CLI change.",
+        "evidence": [
+          "da5a73be feat(models): unify suggest + whichllm into one 'recommend' advisor",
+          "d2be9790 docs(pack): update Local-Models doc for the recommend unification"
+        ]
+      },
+      {
+        "id": "breaker-reset-clears-durable-credit-trip",
+        "title": "Operator breaker reset clears the durable credit-trip",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "consolidation-correctness",
+        "dependsOn": [],
+        "summary": "A 402-exhausted provider is recorded in durable funding state and restored as credit-tripped on every restart; the prior CLI/dashboard reset was in-memory only, so a topped-up provider came back OPEN on the next boot. All operator reset paths now route through the Service and clear the durable record synchronously.",
+        "evidence": [
+          "5540ccc7 fix(routing): operator breaker reset now clears the durable credit-trip",
+          "memory: circuit-reset-credit-trip-bugs (v1.4.1)"
+        ]
+      },
+      {
+        "id": "catalog-ram-footprint-and-mmproj",
+        "title": "Catalog RAM footprint fix (~3x inflation) + mmproj/CLIP exclusion",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "consolidation-correctness",
+        "dependsOn": [],
+        "summary": "The GGUF picker computed the RAM estimate client-side with a hardcoded 3.6x multiplier (a ~23GB quant advertised ~67GB); it now uses the backend's authoritative estimator. Multimodal projector (mmproj/CLIP) GGUFs are excluded from the chat catalog — they cannot serve chat and could be pinned into the routing chain as unloadable junk.",
+        "evidence": [
+          "4c58aee0 fix(catalog): stop advertising ~3x-inflated RAM footprints for GGUF quants",
+          "4a84891c fix(catalog): exclude multimodal projector (mmproj/CLIP) GGUFs from the chat catalog"
+        ]
+      },
+      {
+        "id": "models-exercise-and-comparison-fixes",
+        "title": "models exercise atomic rows + adaptive latency + bundled-host probe",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "consolidation-correctness",
+        "dependsOn": [],
+        "summary": "Concurrent local+cloud exercise lanes no longer interleave or cross-wire a row's label and response (each row is model-tagged); model-comparison latency formats adaptively (min/sec/ms) instead of raw ms; the bundled chat host state is probed instead of mislabeled provider_unconfigured.",
+        "evidence": [
+          "1f594968 fix(models): render exercise rows atomically so concurrent lanes don't cross-wire",
+          "22179294 fix(dashboard): adaptive min/sec/ms latency in the model comparison",
+          "62657872 fix(modelsampler): probe the bundled chat host instead of mislabeling it unconfigured"
+        ]
+      },
+      {
+        "id": "embedding-card-false-alarm",
+        "title": "Embedding 'Behavioral Correction' card no longer false-alarms with the bundled embedder live",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "consolidation-correctness",
+        "dependsOn": [],
+        "summary": "A host running the bundled embedder at semantic strength is recognized instead of shown at the n-gram floor; the genuine unconfigured case gets calmer, plainer copy. (Ties to the bundled-embedder synthetic-provider gotcha — config-only checks false-alarmed it.)",
+        "evidence": [
+          "53006017 fix(dashboard): stop the embedding card false-alarming when the bundled embedder is live",
+          "memory: bundled-embedder-synthetic-gotcha (bit card + sampler in v1.4.1)"
+        ]
+      },
+      {
+        "id": "tool-caller-status-and-email-redirect",
+        "title": "Surface tool-caller (LittleLamb) status + redirect hallucinated email tool names to read_inbox",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "consolidation-correctness",
+        "dependsOn": [],
+        "summary": "The tool-caller (LittleLamb) sidecar status is surfaced in Models -> Local Runtime. A 'check my email' turn that reaches for a nonexistent proton_bridge now redirects to the real read_inbox tool instead of dead-ending on a hallucinated tool name.",
+        "evidence": [
+          "0e905f70 feat(models): surface the tool-caller (LittleLamb) sidecar status in the UI",
+          "0f294938 fix(agent): redirect hallucinated email tool names to read_inbox"
+        ]
+      },
+      {
+        "id": "skill-usage-credit-and-retirement",
+        "title": "Credit skill usage on activation + 90-day retirement floor",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "consolidation-correctness",
+        "dependsOn": [],
+        "summary": "Pulling a skill's full detail by name (the dominant activation path) now records usage, so the mechanic no longer false-flags actively-used skills as stale. Skill retirement uses a 90-day floor and labels never-used skills distinctly from used-then-cold ones.",
+        "evidence": [
+          "279889a1 fix(skills): credit usage when the agent activates a skill by name",
+          "969c8eec fix(mechanic): 90-day skill-retirement floor + honest never-used labeling"
+        ]
+      },
+      {
+        "id": "product-knowledge-pack-1-4-0-2",
+        "title": "Independent product-knowledge pack 1.4.0.2 (recommend advisor, mechanic check/repair, RBAC, KG memory)",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "consolidation-correctness",
+        "dependsOn": [],
+        "summary": "The source-backed pack reflects mechanic check/repair, the unified recommend advisor, knowledge-graph memory, and RBAC onboarding, versioned independently at pack_version 1.4.0.2 and deliverable via roboticus pack update without a binary upgrade.",
+        "evidence": [
+          "d7d79201 feat(pack): independent product-knowledge pack versioning + delivery (roboticus pack update)",
+          "79954253 ci(pack): pack-release workflow — publish the pack on its own pack-v* tag",
+          "607e8eb1 / ecf17f05 fold v1.4.0/v1.4.1 capabilities into the product-knowledge wiki + config self-service doc"
+        ]
+      }
+    ],
+    "stretch": [],
+    "planned": [],
+    "deferred": []
+  },
+  "workstreams": [
+    {
+      "id": "answer-fidelity",
+      "title": "Answer fidelity — verifier no-false-reject/preservation + best-of-N soak gate"
+    },
+    {
+      "id": "consolidation-correctness",
+      "title": "Correctness + consolidation — CLI collapses, breaker recovery, catalog/models/mechanic/pack fixes"
+    }
+  ]
+}

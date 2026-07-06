@@ -88,20 +88,28 @@ truthfulness guards judge the answer rather than hard-failing the turn.
 
 ## Choosing A Model
 
-Two commands turn benchmark evidence into a configuration:
+One command — `roboticus models recommend` — is the unified "what should I run on
+this box?" advisor, across three horizons (the former `models suggest` and `models
+whichllm` commands are folded in as flags):
 
 ```bash
-roboticus models recommend   # rank recorded evidence into per-use-case picks
-roboticus models suggest     # probe providers + interactively recommend a chain
+roboticus models recommend              # default: rank recorded evidence into per-use-case picks
+roboticus models recommend --scan       # probe configured providers, rank + interactively apply a chain
+roboticus models recommend --discover   # rank installable HuggingFace models for this host's RAM (external whichllm; needs uv)
 ```
 
-`recommend` ranks the recorded per-(model, intent) benchmark aggregates into up
-to three LOCAL and three CLOUD recommendations per use-case: coding,
+The default mode ranks the recorded per-(model, intent) benchmark aggregates into
+up to three LOCAL and three CLOUD recommendations per use-case: coding,
 general-purpose assistant, and chat bot. It is deterministic over existing
 evidence: no model is asked, no benchmark is run, and the dynamic router is not
 changed. Models without enough recorded observations on a use-case's key intents
 are omitted rather than guessed, so the coding pick is grounded in the recorded
 coding signal rather than a generic average.
+
+`--scan` probes the configured providers, ranks the available models by quality
+baseline, locality, and cost, and offers to apply the chain to your config.
+`--discover` reaches beyond the curated catalog to the broad benchmark-ranked
+HuggingFace universe, budgeted to this host's measured available RAM.
 
 `suggest` probes all configured providers for available models, scores them using
 quality baselines, locality, and cost, then presents an interactive

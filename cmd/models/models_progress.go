@@ -16,40 +16,43 @@ import (
 	"github.com/spf13/viper"
 )
 
-// renderPromptPrefix is the OnBeforePromptFn callback. Prints the
-// "[N/M] INTENT:Cx ... " prefix line (no newline) and starts a
-// renderPromptProgress is the OnPromptFn callback that streams a
-// result trailer (PASS/FAIL + quality + latency) onto the prefix
-// line the orchestrator already printed. The orchestrator emits
-// "[N/M] INTENT:Cx ... " with a spinner before the call; this
-// callback closes out that line with the result and a newline.
-//
-// Per the v1.0.6 "no silent blocking calls" rule: prefix + spinner
-// are emitted from inside the business logic (ExerciseModels uses
-// core.RunWithSpinner) so every code path gets the same feedback
-// uniformly — not just the CLI path.
+// renderPromptProgress is the OnPromptFn callback, invoked once per scored
+// prompt AFTER the dispatch returns. It renders the ENTIRE result row in one
+// write — "[N/M] MODEL INTENT:Cx  STATE … RESPONSE" — because the orchestrator
+// exercises a local lane and N cloud lanes concurrently and calls this callback
+// under a shared output mutex. Emitting the whole self-labeled row atomically is
+// what keeps concurrent lanes from interleaving (and from closing each other's
+// half-printed prefix line, which cross-wired the label and the response).
 func renderPromptProgress(o llm.PromptOutcome) {
 	latency := formatPromptLatency(o)
+	// The row label (index, model tag, intent selector) is emitted HERE, by the
+	// render callback the orchestrator invokes under its output mutex — not by a
+	// separate pre-call print. `models exercise` runs a local lane plus N cloud
+	// lanes concurrently; a split "print prefix now, close the line later" design
+	// let one lane's result close another lane's prefix, cross-wiring the row
+	// label and the response. Rendering the whole row in one atomic write keeps
+	// each line self-labeled and un-interleavable.
+	label := formatExerciseRowLabel(o)
 	switch {
 	case o.Err != nil:
 		printPromptProgressWithResponse(
-			o.PromptPrefixWidth,
-			formatPromptProgressPrefix(benchmarkStatusFail, formatOutcomeClass(o.OutcomeClass), nil, latency),
+			0,
+			label+formatPromptProgressPrefix(benchmarkStatusFail, formatOutcomeClass(o.OutcomeClass), nil, latency),
 			formatExerciseFailureDetail(o),
 			"",
 		)
 	case !o.Passed && strings.TrimSpace(o.Content) == "":
 		printPromptProgressWithResponse(
-			o.PromptPrefixWidth,
-			formatPromptProgressPrefix(benchmarkStatusFail, formatOutcomeClass(o.OutcomeClass), nil, latency),
+			0,
+			label+formatPromptProgressPrefix(benchmarkStatusFail, formatOutcomeClass(o.OutcomeClass), nil, latency),
 			"",
 			formatModelStateSummary(o.ModelStateEnd),
 		)
 	case !o.Passed:
 		preview := formatExercisePreview(o.Content, benchmarkPromptPreviewRunes)
 		printPromptProgressWithResponse(
-			o.PromptPrefixWidth,
-			formatPromptProgressPrefix(benchmarkStatusFail, formatOutcomeClass(o.OutcomeClass), &o.Quality, latency),
+			0,
+			label+formatPromptProgressPrefix(benchmarkStatusFail, formatOutcomeClass(o.OutcomeClass), &o.Quality, latency),
 			preview,
 			formatModelStateSummary(o.ModelStateEnd),
 		)
@@ -63,22 +66,61 @@ func renderPromptProgress(o llm.PromptOutcome) {
 			outcome = "slow"
 		}
 		printPromptProgressWithResponse(
-			o.PromptPrefixWidth,
-			formatPromptProgressPrefix(benchmarkStatusPass, outcome, &o.Quality, latency),
+			0,
+			label+formatPromptProgressPrefix(benchmarkStatusPass, outcome, &o.Quality, latency),
 			preview,
 			"",
 		)
 	}
 }
 
+// formatExerciseRowLabel builds the self-contained "[N/M]  MODEL  INTENT:Cx"
+// leading segment of a result row. It carries the model tag so concurrently
+// exercised models (local lane + cloud lanes) are attributable on one stream,
+// and it aligns to the ROW/MODEL/PROMPT header columns.
+func formatExerciseRowLabel(o llm.PromptOutcome) string {
+	totalDigits := len(fmt.Sprintf("%d", o.TotalPrompts))
+	if totalDigits < 2 {
+		totalDigits = 2
+	}
+	index := fmt.Sprintf("[%*d/%*d]", totalDigits, o.PromptIndex, totalDigits, o.TotalPrompts)
+	selector := fmt.Sprintf("%s:C%d", o.Prompt.Intent.String(), int(o.Prompt.Complexity))
+	return fmt.Sprintf(
+		"%s%-*s  %-*s  %-*s  ",
+		benchmarkFieldIndent,
+		benchmarkProgressIndexWidth(o.TotalPrompts),
+		index,
+		benchmarkProgressModelWidth,
+		shortModelLabel(o.Model),
+		benchmarkProgressPromptWidth,
+		truncateBenchmarkField(selector, benchmarkProgressPromptWidth),
+	)
+}
+
+// shortModelLabel is the compact per-row model tag: the final path segment
+// (dropping provider prefixes and a .gguf suffix), truncated to the MODEL column.
+func shortModelLabel(model string) string {
+	m := strings.TrimSpace(model)
+	if i := strings.LastIndex(m, "/"); i >= 0 {
+		m = m[i+1:]
+	}
+	m = strings.TrimSuffix(m, ".gguf")
+	if m == "" {
+		m = "?"
+	}
+	return truncateBenchmarkField(m, benchmarkProgressModelWidth)
+}
+
 func renderPromptProgressHeader(totalPrompts int) {
 	theme := benchmarkCLITheme()
 	indexWidth := benchmarkProgressIndexWidth(totalPrompts)
 	header := fmt.Sprintf(
-		"%s%-*s  %-*s  %-*s  %-*s  %*s  %*s  %*s  %*s  %*s  %s",
+		"%s%-*s  %-*s  %-*s  %-*s  %-*s  %*s  %*s  %*s  %*s  %*s  %s",
 		benchmarkFieldIndent,
 		indexWidth,
 		"ROW",
+		benchmarkProgressModelWidth,
+		"MODEL",
 		benchmarkProgressPromptWidth,
 		"PROMPT",
 		benchmarkProgressStatusWidth,

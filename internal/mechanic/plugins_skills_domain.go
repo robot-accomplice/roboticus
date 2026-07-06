@@ -13,10 +13,10 @@
 //     plugin inventory (it builds the manifest-backed registry the daemon uses).
 //     A plugin DIRECTORY present on disk but absent from that inventory is
 //     "installed but not loadable" — the registry skips unparseable manifests.
-//   - Skills: the `skills` DB table (enabled flag) + the config learning
-//     thresholds (Learning.StaleProceduralDays) decide staleness. Retirement is
-//     the same enabled=0 toggle db.Installer uses, applied here in propose-only
-//     form.
+//   - Skills: the `skills` DB table (enabled flag). Staleness uses a 90-day
+//     retirement floor (staleSkillRetirementDays); Learning.StaleProceduralDays<=0
+//     disables detection. Retirement is the same enabled=0 toggle db.Installer
+//     uses, applied here in propose-only form.
 //   - Learned skills: the `learned_skills` DB table (priority + memory_state).
 //     A still-active row whose priority fell below
 //     Learning.DeadSkillPriorityThreshold is dead-by-priority and a retirement
@@ -46,6 +46,13 @@ const (
 	pluginQuarantineSubdir = "mechanic-quarantine"
 	// skillTimeLayout matches the skills table's text timestamp format.
 	skillTimeLayout = "2006-01-02T15:04:05Z"
+	// staleSkillRetirementDays is the age past which an ENABLED skill with no recent
+	// use is proposed for retirement. Deliberately more conservative than the
+	// procedural-memory hygiene sweep (Learning.StaleProceduralDays, 30d): a niche
+	// skill can legitimately sit idle for weeks between the situations that trigger
+	// it, so it is only flagged after 90 days. A never-used skill is flagged only
+	// once it is this old since install (created_at), never right after install.
+	staleSkillRetirementDays = 90
 	// learnedSkillActiveState / learnedSkillPrunedState are the learned_skills
 	// memory_state values. A retired learned skill is soft-marked 'pruned' (the
 	// established reversible convention used by the session governor and excluded
@@ -195,22 +202,26 @@ func loadablePluginNames(cfg *core.Config) (map[string]struct{}, error) {
 	return out, nil
 }
 
-// findStaleSkills returns skills in the `skills` table that are enabled but have
-// not been used within Learning.StaleProceduralDays. Staleness uses last_used_at
-// (falling back to created_at when never used). A non-positive threshold disables
-// staleness detection (no retirement proposed).
+// findStaleSkills returns enabled skills in the `skills` table that are past the
+// 90-day skill-retirement floor (staleSkillRetirementDays): used-then-cold, or
+// never used and installed that long ago (staleness uses last_used_at, falling
+// back to created_at when never used, so a freshly-installed skill is never
+// flagged). Never-used skills carry a distinct reason. Learning.StaleProceduralDays
+// <= 0 is the operator escape hatch that disables staleness detection entirely.
 func (d pluginsSkillsDomain) findStaleSkills(ctx context.Context) ([]SkillFinding, error) {
 	if d.store == nil || d.cfg == nil {
 		return nil, nil
 	}
-	staleDays := d.cfg.Learning.StaleProceduralDays
-	if staleDays <= 0 {
+	// StaleProceduralDays <= 0 is the operator's escape hatch to disable staleness
+	// detection entirely; when enabled, skill retirement uses its own 90-day floor,
+	// not the (shorter) procedural-memory sweep window.
+	if d.cfg.Learning.StaleProceduralDays <= 0 {
 		return nil, nil
 	}
-	cutoff := time.Now().UTC().AddDate(0, 0, -staleDays).Format(skillTimeLayout)
+	cutoff := time.Now().UTC().AddDate(0, 0, -staleSkillRetirementDays).Format(skillTimeLayout)
 
 	rows, err := d.store.QueryContext(ctx,
-		`SELECT id, name, COALESCE(last_used_at, created_at)
+		`SELECT id, name, COALESCE(last_used_at, '')
 		   FROM skills
 		  WHERE enabled = 1
 		    AND COALESCE(last_used_at, created_at) < ?
@@ -226,11 +237,17 @@ func (d pluginsSkillsDomain) findStaleSkills(ctx context.Context) ([]SkillFindin
 		if err := rows.Scan(&id, &name, &lastUsed); err != nil {
 			return nil, fmt.Errorf("plugins/skills domain: scan stale skill: %w", err)
 		}
+		// Distinguish "used then went cold" from "never triggered": the latter is
+		// not abandoned in the same sense, so the operator sees an honest reason.
+		reason := fmt.Sprintf("not used in >%d day(s)", staleSkillRetirementDays)
+		if lastUsed == "" {
+			reason = fmt.Sprintf("never used (installed >%d day(s) ago)", staleSkillRetirementDays)
+		}
 		out = append(out, SkillFinding{
 			ID:       id,
 			Name:     name,
 			LastUsed: lastUsed,
-			Reason:   fmt.Sprintf("not used in >%d day(s)", staleDays),
+			Reason:   reason,
 		})
 	}
 	if err := rows.Err(); err != nil {
@@ -375,7 +392,7 @@ func proposePluginsSkills(deadPlugins []PluginFinding, staleSkills []SkillFindin
 	}
 	for _, s := range staleSkills {
 		out = append(out, Action{
-			Summary:  fmt.Sprintf("skill %s: stale (%s); propose retire (enabled=0)", s.Name, s.Reason),
+			Summary:  fmt.Sprintf("skill %s: %s; propose retire (enabled=0)", s.Name, s.Reason),
 			Reversal: "decline the proposal; nothing is disabled until confirmed",
 		})
 	}

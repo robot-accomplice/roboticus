@@ -49,6 +49,48 @@ provenance so the agent can distinguish:
 If a document can be derived from source code or command help, do not store a
 second authoritative copy. Improve the source or derivation path instead.
 
+## Knowledge Graph
+
+Roboticus derives a knowledge graph from memory so recall can span topics and
+associate related entities, not just match nearest neighbors.
+
+**Clustering.** A threshold-incremental cosine clustering pass groups memories by
+their embeddings: each item joins the nearest existing centroid at or above the
+threshold, or seeds a new cluster if none qualifies. It is deterministic in input
+order (a stable ordering yields stable clusters run to run). The clustering is
+rebuilt atomically during the consolidation pass, so cluster-aware recall and the
+dashboard Memory cluster view always see current groupings. Cluster-aware recall
+caps how many results come from any one cluster so a query spans topics rather
+than saturating on one; it degrades to identical output when nothing is clustered
+yet. Run it directly with `roboticus memory cluster`.
+
+**Entity linking.** A conservative canonical key gives one graph node per entity
+across surface-form variants. It folds case, collapses internal whitespace, trims
+surrounding punctuation, and strips a single leading article — but it NEVER drops
+content words, so "The Ledger" and "ledger" merge, while "ledger" and "ledger
+service" stay distinct. The key drives node identity for the in-memory graph and
+the Obsidian projection; stored `knowledge_facts` are unchanged, so entity
+linking is non-destructive.
+
+**Associative retrieval (HippoRAG prototype).** Where ordinary graph queries
+answer "what is directly connected to X", associative retrieval surfaces entities
+ASSOCIATED with a seed set even without a direct edge:
+
+```bash
+roboticus memory associate <entity> [entity...]
+```
+
+It runs Personalized PageRank (spreading activation) over the `knowledge_facts`
+graph, treating relations as bidirectional. It is read-only and reuses the
+existing graph — a v1.4.0 investigation prototype, not a new store.
+
+**Obsidian vault projection.** `roboticus memory vault` projects `knowledge_facts`
+into a rebuildable Markdown vault under `<agent workspace>/knowledge-graph`: one
+note per entity, YAML frontmatter, and relations as `[[wikilinks]]`. The vault is
+agent-owned and rebuilt wholesale, so a deleted entity does not linger. Entities
+use the same canonical key as the in-memory graph, and `knowledge_facts` stay
+authoritative — the vault is a projection, never the source of truth.
+
 ## Database Integrity
 
 Database corruption can break recall, cron pickup, and release evidence.

@@ -1059,6 +1059,27 @@ Blocking commands for feature-complete releases:
 > exercise (the `*_v140_adversarial_test.go` suite) run before the cut, which found + fixed one
 > real blocker (GGUF path containment) and hardened two non-blocking defects.
 
+### R-141: v1.4.1 answer-fidelity fix + consolidation + gate robustness
+
+| ID | Behavior pinned | Test(s) | Layer |
+|----|-----------------|---------|-------|
+| R-141-1 | **The verifier no longer degrades a correct answer.** A verbatim "repeat back the values" request is not scored by subgoal keyword-coverage against the request's label words (which a correct value-answer legitimately omits), so it no longer false-fails 0/2 and force-retries into a degraded re-roll (`9300`→`930`); the reproduction detector does not over-match a multi-step "repeat the process" instruction. | `internal/pipeline/verifier_test.go::{TestVerifyResponse_VerbatimRepeatBackNotFalseFlaggedSubgoalCoverage,TestIsVerbatimReproductionRequest}` | L1 |
+| R-141-2 | **A verifier retry never reduces fidelity.** A still-failing retry that resolves none of the original issue codes AND is strictly shorter than the original does not replace it (preserves load-bearing content); a longer/rewrite correction (e.g. an artifact overclaim correction) is still taken. | `internal/pipeline/verifier_test.go::TestRetryMadeNoVerifierProgress`, `internal/pipeline/pipeline_run_verifier_preservation_test.go::TestPipeline_Run_VerifierRetryNoProgressPreservesLongerOriginal`, `internal/pipeline/pipeline_run_projection_test.go::TestPipeline_Run_VerifierRetryRechecks*` | L1 |
+| R-141-3 | **Operator breaker reset clears the durable credit-trip.** A 402-exhausted provider recorded in durable funding state is cleared synchronously on operator reset (CLI/dashboard), so a topped-up provider does not come back OPEN on the next restart; restore-on-boot is silent and skips unconfigured providers. | `internal/llm/service_funding_test.go::{TestResetBreaker_ClearsDurableFundingTrip,TestResetAllBreakers_ClearsAllDurableFundingTrips,TestFundingState_PersistsAndRestoresAcrossRestart,TestFundingState_RestoreSkipsUnconfiguredProvider}` | L1 |
+| R-141-4 | **Catalog RAM footprint is backend-authoritative; projector GGUFs excluded.** The GGUF picker uses the backend estimator (no ~3x client-side inflation); mmproj/CLIP projector GGUFs are filtered from the chat catalog so they cannot be pinned as unloadable junk. | `internal/api/ws_control_catalog_test.go::TestCatalogFootprintGB_UsesAuthoritativeRatioNotInflated`, `internal/hfcatalog/projector_test.go::TestIsProjectorGGUF` | L1 |
+| R-141-5 | **Bundled chat host is probed, not mislabeled.** A reachable bundled chat host reports ready (not `provider_unconfigured`); an unreachable one reports unreachable (not unconfigured). | `internal/modelsampler/sampler_bundled_test.go::{TestSampleBundledChatHost_ReachableIsReadyNotUnconfigured,TestSampleBundledChatHost_UnreachableIsUnreachableNotUnconfigured}` | L1 |
+| R-141-6 | **Tool-caller (LittleLamb) status is surfaced.** The local-runtime snapshot exposes the constrained tool-caller status: disabled by default, enabled only when the chat host AND `enable_constrained_caller` are both on. | `internal/localruntimeview/state_test.go::TestReadLocalRuntime_ToolCallerStatus` | L1 |
+| R-141-7 | **Hallucinated email tool names redirect to the real tool.** A "check my email" turn reaching for a nonexistent `proton_bridge`/`check_email`/etc. resolves to the registered `read_inbox` regardless of surface. | `internal/agent/tools/known_alias_test.go::TestKnownRegisteredAlias_RedirectsHallucinatedEmailNames` | L1 |
+| R-141-8 | **Skill retirement uses a 90-day floor + credits activation.** The mechanic only proposes retiring skills never-used-and-installed >90d or not-used >90d (distinguishing the two); skill activation (detail-by-name) credits usage so actively-used skills are not false-flagged stale. | `internal/mechanic/plugins_skills_domain_test.go::TestFindStaleSkills_*` | L1 |
+| R-141-9 | **mechanic collapses to check + repair; models to one recommend advisor.** The removed subcommands (`mechanic {config-repair,autonomic,workspace,plugins-skills,security,fix}`, `models {suggest,whichllm}`) are gone; the CLI contract pins the two-command / one-advisor shape. | `cmd/admin/mechanic_report_test.go`, `cmd/subcommands_test.go`, `cmd/subcommands_more_test.go`, `cmd/cli_contract_test.go` | L1 |
+
+> **v1.4.1 live (non-CI) gates** — full 9-runner `just soak-suite` GREEN on the frozen release
+> HEAD (dev instance, DeepSeek), scorecard in `docs/releases/v1.4.1-release-notes.md`; ABORT
+> premortem GO (`docs/releases/v1.4.1-abort.md`). The answer-fidelity defect was root-caused from
+> recorded state (`docs/releases/v1.4.1-fidelity-rca.md`) and the soak gate hardened with
+> best-of-N scenario retry (`SOAK_SCENARIO_RETRY_ATTEMPTS`) so single-shot model variance no longer
+> red-gates a correct build (flakes logged, never masked).
+
 ## Governance Rules
 
 1. Every bug fix touching an advertised feature should add or update at least

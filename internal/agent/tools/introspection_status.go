@@ -468,6 +468,13 @@ func (t *AvailableSkillsTool) lazyDetail(ctx context.Context, name string, tctx 
 	if err != nil {
 		return &Result{Output: fmt.Sprintf(`{"error":"skill not found","skill":%q}`, name)}, nil
 	}
+	// Activating a skill's full detail by name is how the agent pulls a skill in to
+	// follow it — the dominant use path for instruction/knowledge skills, which the
+	// per-turn best-match (TryMatch) recorder never sees. Credit usage here so
+	// last_used_at reflects reality and the mechanic does not false-flag actively
+	// used skills as stale detritus. Best-effort: a failed telemetry write must never
+	// break the detail the model asked for.
+	_ = db.NewSkillsRepository(tctx.Store).TouchSkillUsage(ctx, name)
 	_ = json.Unmarshal([]byte(triggersJSON), &skill.Triggers)
 	_ = json.Unmarshal([]byte(chainJSON), &skill.ToolChain)
 

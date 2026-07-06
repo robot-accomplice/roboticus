@@ -76,9 +76,12 @@ func (t *ConfigSetTool) Description() string {
 	return "Update a SAFE operational configuration value at the operator's request (the agent-side " +
 		"equivalent of `roboticus config set`). Pass key (a dotted path, e.g. " +
 		"\"context_budget.slow_route_budget\") and value. The change is validated before it is written and " +
-		"an audit record is kept; some keys take effect after a restart. Refused (operator must use the CLI): " +
-		"wallet, server, a2a, security, approvals, and any authority/agency or unsafe-filesystem change. " +
-		"Only call this when the operator asks to change a setting; report the refusal reason if it is blocked."
+		"an audit record is kept; some keys take effect only after a restart (say so). Refused (operator must " +
+		"use the CLI): the fund-config sections wallet, treasury, yield, revenue, self_funding; the " +
+		"infrastructure/secret sections server, a2a, security, approvals; any authority/agency or " +
+		"unsafe-filesystem change; keyed/map sections like providers (they would drop siblings). An unknown " +
+		"section reports 'no change' (nothing is written). Only call this when the operator asks to change a " +
+		"setting; report the refusal or no-change reason if it is blocked."
 }
 
 func (t *ConfigSetTool) Risk() RiskLevel { return RiskDangerous }

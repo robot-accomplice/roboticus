@@ -34,9 +34,27 @@ func (s *Service) ResetBreaker(providerName string) error {
 	}
 	s.breakers.Get(providerName).Reset()
 	// An operator reset is the manual "I've topped this up" signal — drop the
-	// durable funding record so it does not re-exclude the provider on restart.
-	s.clearFundingTrip(providerName)
+	// durable funding record SYNCHRONOUSLY so it does not re-exclude the provider on
+	// restart (the async path no-ops without a bgWorker, which is how a reset failed
+	// to stick).
+	s.clearFundingTripSync(providerName)
 	return nil
+}
+
+// ResetAllBreakers resets every provider's circuit breaker and clears all durable
+// credit-trips — the operator "reset all" all-clear. Returns the number of breakers
+// reset. Unlike Breakers().ResetAll() alone, it also clears the durable funding
+// record so a topped-up account is not re-excluded on the next restart.
+func (s *Service) ResetAllBreakers() int {
+	if s == nil {
+		return 0
+	}
+	n := 0
+	if s.breakers != nil {
+		n = s.breakers.ResetAll()
+	}
+	s.clearAllFundingSync()
+	return n
 }
 
 // RecoverBreakerOnHealth closes a provider's breaker in response to a verified

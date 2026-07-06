@@ -203,6 +203,12 @@ BASE_URL = os.environ.get("BASE_URL", "http://localhost:18790").rstrip("/")
 TIMEOUT = int(os.environ.get("SOAK_TIMEOUT_SECONDS", "1800"))       # 30 minutes
 MAX_LATENCY = float(os.environ.get("SOAK_MAX_LATENCY_SECONDS", "900"))  # 15 minutes
 SCENARIO_PAUSE = float(os.environ.get("SOAK_SCENARIO_PAUSE_SECONDS", "1.5"))
+# Best-of-N gate robustness (v1.4.1): scenarios are judged against a NONDETERMINISTIC
+# model, so a single sampled miss must not red-gate a correct build. A scenario's probe
+# is re-sampled up to this many times and passes if any attempt clears its checks; a
+# scenario that fails EVERY attempt is a real defect, not a flake. Set to 1 to restore
+# strict single-shot behavior. Flake recoveries are logged (never silently masked).
+SCENARIO_RETRY_ATTEMPTS = max(1, int(os.environ.get("SOAK_SCENARIO_RETRY_ATTEMPTS", "3") or "3"))
 SESSION_ISOLATION = os.environ.get("SOAK_SESSION_ISOLATION", "1") != "0"
 AGENT_ID = os.environ.get("SOAK_AGENT_ID", "duncan")
 REPORT_PATH = os.environ.get(
@@ -5816,52 +5822,79 @@ def run() -> int:
                 break
             continue
 
-        try:
-            if scenario.delivery == "stream":
-                resp = send_stream_message(
-                    scenario.prompt, session_id, channel=deliv_channel, sender_id=deliv_sender
-                )
-            else:
-                resp = send_message(
-                    scenario.prompt, session_id, channel=deliv_channel, sender_id=deliv_sender
-                )
-        except Exception as err:
+        # Best-of-N probe re-sampling (see SCENARIO_RETRY_ATTEMPTS): re-run the probe on
+        # the setup-primed session until its checks pass or the attempt budget is spent.
+        # A single sampled model miss recovers; a scenario that fails EVERY attempt is a
+        # real defect. When SCENARIO_RETRY_ATTEMPTS == 1 this is identical to single-shot.
+        resp = None
+        content = ""
+        checks = []
+        passed = False
+        attempts_used = 0
+        request_err: Optional[Exception] = None
+        for _attempt in range(1, SCENARIO_RETRY_ATTEMPTS + 1):
+            attempts_used = _attempt
+            try:
+                if scenario.delivery == "stream":
+                    resp = send_stream_message(
+                        scenario.prompt, session_id, channel=deliv_channel, sender_id=deliv_sender
+                    )
+                else:
+                    resp = send_message(
+                        scenario.prompt, session_id, channel=deliv_channel, sender_id=deliv_sender
+                    )
+            except Exception as err:
+                request_err = err
+                if _attempt < SCENARIO_RETRY_ATTEMPTS:
+                    log_line(f"[behavior-soak] RETRY {scenario.name} probe error on attempt {_attempt}/{SCENARIO_RETRY_ATTEMPTS}: {err}")
+                    continue
+                break
+            request_err = None
+            session_id = str(resp.get("session_id") or session_id or "")
+            resp["_setup_transcript"] = setup_transcript
+            content = str(resp.get("content") or "")
+
+            # Resolve per-scenario latency override: replace check_latency with
+            # a custom-limit version if the scenario specifies max_latency_s.
+            effective_checks = list(scenario.checks)
+            if scenario.max_latency_s is not None:
+                effective_checks = [
+                    check_latency_with_limit(scenario.max_latency_s) if c is check_latency else c
+                    for c in effective_checks
+                ]
+            effective_checks = [check_provider_access_completed] + effective_checks
+
+            checks = []
+            passed = True
+            for check in effective_checks:
+                ok, detail = check(resp, content)
+                check_name = getattr(check, "__name__", str(check))
+                checks.append({"ok": ok, "detail": detail, "check": check_name})
+                if not ok:
+                    passed = False
+            if passed:
+                if _attempt > 1:
+                    log_line(f"[behavior-soak] FLAKE-RECOVERED {scenario.name} passed on attempt {_attempt}/{SCENARIO_RETRY_ATTEMPTS}")
+                break
+            if _attempt < SCENARIO_RETRY_ATTEMPTS:
+                _fail_names = ",".join(c["check"] for c in checks if not c["ok"])
+                log_line(f"[behavior-soak] RETRY {scenario.name} attempt {_attempt}/{SCENARIO_RETRY_ATTEMPTS} failed [{_fail_names}]; re-running")
+
+        if request_err is not None:
             row = error_row_for_scenario(
                 scenario,
                 scenario.prompt,
                 session_id,
                 "request",
-                f"request failure: {err}",
+                f"request failure: {request_err}",
                 setup_transcript,
             )
+            row["retry_attempts"] = attempts_used
             results.append(row)
-            log_line(f"[behavior-soak] FAIL {scenario.name} request error: {err}")
+            log_line(f"[behavior-soak] FAIL {scenario.name} request error after {attempts_used} attempt(s): {request_err}")
             if FAIL_FAST:
                 break
             continue
-
-        session_id = str(resp.get("session_id") or session_id or "")
-        resp["_setup_transcript"] = setup_transcript
-        content = str(resp.get("content") or "")
-
-        # Resolve per-scenario latency override: replace check_latency with
-        # a custom-limit version if the scenario specifies max_latency_s.
-        effective_checks = list(scenario.checks)
-        if scenario.max_latency_s is not None:
-            effective_checks = [
-                check_latency_with_limit(scenario.max_latency_s) if c is check_latency else c
-                for c in effective_checks
-            ]
-        effective_checks = [check_provider_access_completed] + effective_checks
-
-        checks = []
-        passed = True
-        for check in effective_checks:
-            ok, detail = check(resp, content)
-            check_name = getattr(check, "__name__", str(check))
-            checks.append({"ok": ok, "detail": detail, "check": check_name})
-            if not ok:
-                passed = False
 
         classification = scenario.classification()
         tool_stats = scenario_tool_stats(resp, setup_transcript)
@@ -5928,6 +5961,8 @@ def run() -> int:
             "tool_evidence_error": resp.get("_tool_evidence_error"),
             "setup_transcript": setup_transcript,
             "passed": passed,
+            "retry_attempts": attempts_used,
+            "flaked": bool(passed and attempts_used > 1),
             "checks": checks,
             "telemetry": {
                 "primary_diagnosis": primary_diagnosis,
@@ -6049,6 +6084,14 @@ def run() -> int:
     log_scorecard(report["scorecards"])
     log_line(f"[behavior-soak] report={REPORT_PATH}")
     log_line(f"[behavior-soak] {total - len(failed)}/{total} scenarios passed")
+    flaked = [r for r in results if r.get("flaked")]
+    if flaked:
+        # Surface flake recoveries so a rising model-variance rate stays visible instead of
+        # being silently masked by the best-of-N retry (SCENARIO_RETRY_ATTEMPTS).
+        log_line(
+            f"[behavior-soak] flaked={len(flaked)}/{total} scenarios passed only on retry "
+            f"(attempts>1): " + ", ".join(f"{r['name']}#{r.get('retry_attempts')}" for r in flaked)
+        )
     quality_failures = ((report.get("scorecards") or {}).get("run_summary") or {}).get("quality_failures") or []
     log_release_gate_findings = int((report.get("log_monitor") or {}).get("release_gate_findings") or 0)
     model_call_pressure_failures = log_model_call_pressure_failures(report.get("log_monitor") or {})

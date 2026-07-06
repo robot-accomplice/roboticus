@@ -128,8 +128,26 @@ func (s *Service) persistFundingTrip(provider string) {
 	})
 }
 
-// clearFundingTrip removes a provider from durable funding state after a recovery
-// probe succeeds or an operator resets its breaker.
+// clearFundingProviderLocked removes provider from durable funding state and fires
+// the recovery observer. Caller MUST hold fundingMu. Returns true if a record was
+// removed. Shared by the async (recovery-probe) and synchronous (operator reset)
+// clear paths so both agree on the write + observer semantics.
+func (s *Service) clearFundingProviderLocked(ctx context.Context, provider string) bool {
+	state := s.loadFundingState(ctx)
+	if _, present := state[provider]; !present {
+		return false
+	}
+	delete(state, provider)
+	s.saveFundingState(ctx, state)
+	log.Info().Str("provider", provider).
+		Msg("funding-state: cleared — provider funded again, routing restored")
+	s.fireFundingObserver(provider, false)
+	return true
+}
+
+// clearFundingTrip removes a provider from durable funding state on the background
+// worker — the recovery-probe success path, which must not block the inference hot
+// path. Silently a no-op when no background worker is wired.
 func (s *Service) clearFundingTrip(provider string) {
 	if s == nil || s.store == nil || s.bgWorker == nil {
 		return
@@ -137,14 +155,41 @@ func (s *Service) clearFundingTrip(provider string) {
 	s.bgWorker.Submit("clearFundingTrip", func(ctx context.Context) {
 		s.fundingMu.Lock()
 		defer s.fundingMu.Unlock()
-		state := s.loadFundingState(ctx)
-		if _, present := state[provider]; !present {
-			return
-		}
-		delete(state, provider)
-		s.saveFundingState(ctx, state)
-		log.Info().Str("provider", provider).
-			Msg("funding-state: cleared — provider funded again, routing restored")
-		s.fireFundingObserver(provider, false)
+		s.clearFundingProviderLocked(ctx, provider)
 	})
+}
+
+// clearFundingTripSync removes a provider from durable funding state synchronously.
+// The operator reset path uses this: a deliberate, cold-path "I've topped this up"
+// action that must take effect immediately and reliably, without depending on a
+// background worker (the async path silently no-ops when bgWorker is nil, which is
+// how an operator `circuit reset` failed to clear the durable trip and the provider
+// re-tripped on restart).
+func (s *Service) clearFundingTripSync(provider string) {
+	if s == nil || s.store == nil {
+		return
+	}
+	s.fundingMu.Lock()
+	defer s.fundingMu.Unlock()
+	s.clearFundingProviderLocked(context.Background(), provider)
+}
+
+// clearAllFundingSync drops every durable credit-trip synchronously — the operator
+// "reset all" all-clear.
+func (s *Service) clearAllFundingSync() {
+	if s == nil || s.store == nil {
+		return
+	}
+	s.fundingMu.Lock()
+	defer s.fundingMu.Unlock()
+	state := s.loadFundingState(context.Background())
+	if len(state) == 0 {
+		return
+	}
+	for provider := range state {
+		s.fireFundingObserver(provider, false)
+	}
+	s.saveFundingState(context.Background(), map[string]time.Time{})
+	log.Info().Int("cleared", len(state)).
+		Msg("funding-state: all credit-trips cleared by operator reset-all")
 }
