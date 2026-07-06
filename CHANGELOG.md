@@ -4,6 +4,57 @@ All notable changes to Roboticus are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.1] - 2026-07-06
+
+Correctness-and-consolidation patch. Closes a framework answer-fidelity defect that could degrade
+a correct answer during verification, folds three overlapping model-selection commands and eight
+mechanic subcommands into coherent single entry points, and hardens circuit-breaker recovery.
+Gated by a re-affirmed five-lens ABORT premortem and a behavioral soak hardened against
+single-shot model variance (see `docs/releases/v1.4.1-abort.md`, `docs/releases/v1.4.1-fidelity-rca.md`).
+
+### Added
+
+- **`models recommend` unified advisor:** one command across three horizons — default ranks
+  recorded benchmark evidence, `--scan` probes configured providers and applies a chain (was
+  `models suggest`), `--discover` ranks installable HuggingFace models for this host's RAM (was
+  `models whichllm`).
+- **Tool-caller (LittleLamb) sidecar status** surfaced in Models → Local Runtime.
+
+### Changed
+
+- **Breaking — `mechanic` is now exactly two subcommands:** `check` (read-only diagnostics across
+  all maintenance domains) and `repair` (apply, with confirmation). The per-domain subcommands
+  (`config-repair`, `autonomic`, `workspace`, `plugins-skills`, `security`) and the `fix` alias
+  are removed; their logic runs inside `check`/`repair`.
+- **Breaking — `models` selection is one advisor:** `models suggest` and `models whichllm` are
+  removed, folded into `models recommend` (see Added).
+- Product-knowledge pack refreshed to `1.4.0.2` (recommend advisor, mechanic check/repair, RBAC
+  onboarding, knowledge-graph memory), deliverable via `roboticus pack update` without a binary
+  upgrade.
+
+### Fixed
+
+- **Answer fidelity — the verifier no longer degrades a correct answer.** A verbatim "repeat back
+  the values I gave you" request was scored by subgoal coverage against the request's label words
+  ("access code", "region", "spend limit"), which a correct value-answer legitimately omits — so it
+  false-failed 0/2, force-retried, and the re-roll could drop a digit (`9300`→`930`). Coverage now
+  skips verbatim-reproduction requests (their fidelity is enforced by content preservation, not
+  label matching), and a verifier retry that resolves none of the original concerns while
+  shortening the answer no longer replaces the original.
+- **Circuit breaker:** operator reset now clears the durable credit-trip, so a topped-up 402
+  provider no longer comes back OPEN on the next restart.
+- **Catalog RAM footprints** are no longer ~3x inflated (backend-authoritative estimator; a ~23 GB
+  quant no longer advertises "needs ~67 GB"); multimodal projector (mmproj/CLIP) GGUFs are excluded
+  from the chat catalog.
+- **`models exercise`** rows render atomically (concurrent local + cloud lanes no longer
+  cross-wire); model-comparison latency is formatted adaptively (min/sec/ms); the bundled chat host
+  is probed instead of mislabeled `provider_unconfigured`.
+- **Embedding "Behavioral Correction" card** no longer false-alarms when the bundled embedder is
+  serving at semantic strength; the genuine unconfigured case shows calmer, plainer copy.
+- **Hallucinated email tool names** (e.g. `proton_bridge`) redirect to the real `read_inbox`.
+- **Skill usage is credited on activation** and retirement uses a 90-day floor, so the mechanic no
+  longer false-flags actively-used skills as stale.
+
 ## [1.4.0] - 2026-07-04
 
 Feature minor: the agent earns operational parity with the operator's tooling, safely —

@@ -128,6 +128,23 @@ func (l *Loop) resolveExecutableToolName(ctx context.Context, session *Session, 
 			)
 		}
 	}
+	// Redirect a hallucinated integration NAME / guessed verb to the real registered
+	// tool even when it is not yet on the surface (the catalog auto-hydrate then
+	// surfaces it) — e.g. a "proton_bridge" call becomes read_inbox instead of
+	// dead-ending on a not-on-surface block the model narrates as a capability denial.
+	if l.tools != nil {
+		if canonicalName, changed := agenttools.KnownRegisteredAlias(execToolName, func(n string) bool { return l.tools.Get(n) != nil }); changed {
+			requested := execToolName
+			execToolName = canonicalName
+			if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+				obs.RecordEvent("tool_call_name_alias_normalized", "info",
+					"hallucinated tool name mapped to the real registered tool",
+					"The framework redirected a model-facing integration name / guessed verb to the real registered tool so the catalog auto-hydrate can surface it, instead of dead-ending on a not-on-surface block.",
+					map[string]any{"tool_call_id": tc.ID, "requested": requested, "canonical": canonicalName},
+				)
+			}
+		}
+	}
 	if canonicalName, changed := agenttools.CanonicalSourceReadToolForExpectedURL(execToolName, selectedToolNamesForTurnSurface(session), session.ExpectedSourceURLs()); changed {
 		previousToolName := execToolName
 		execToolName = canonicalName

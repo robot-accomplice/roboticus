@@ -75,6 +75,38 @@ func TestFundingState_RoundTripLoadSave(t *testing.T) {
 	}
 }
 
+// TestResetBreaker_ClearsDurableFundingTrip pins the operator-reset contract: a
+// manual reset is the "I've topped this up" signal, so it must clear the durable
+// credit-trip SYNCHRONOUSLY — otherwise the provider re-trips on the next restart
+// (field bug: `circuit reset` looked successful but moonshot came back OPEN after
+// a restart because the durable record was never cleared).
+func TestResetBreaker_ClearsDurableFundingTrip(t *testing.T) {
+	s := fundingTestService(t, "moonshot")
+	ctx := context.Background()
+	s.saveFundingState(ctx, map[string]time.Time{"moonshot": time.Now().Add(-time.Hour)})
+
+	if err := s.ResetBreaker("moonshot"); err != nil {
+		t.Fatalf("ResetBreaker: %v", err)
+	}
+	if _, present := s.loadFundingState(ctx)["moonshot"]; present {
+		t.Fatal("operator ResetBreaker must clear the durable credit-trip (no bgWorker in test — must be synchronous)")
+	}
+}
+
+// TestResetAllBreakers_ClearsAllDurableFundingTrips pins the same for the
+// reset-all path: an operator all-clear drops every durable credit-trip.
+func TestResetAllBreakers_ClearsAllDurableFundingTrips(t *testing.T) {
+	s := fundingTestService(t, "moonshot")
+	s.providers["deepseek"] = &Client{}
+	ctx := context.Background()
+	s.saveFundingState(ctx, map[string]time.Time{"moonshot": time.Now(), "deepseek": time.Now()})
+
+	s.ResetAllBreakers()
+	if got := len(s.loadFundingState(ctx)); got != 0 {
+		t.Fatalf("operator ResetAllBreakers must clear ALL durable credit-trips; %d remain", got)
+	}
+}
+
 // TestFundingObserver_RestoreIsSilent pins the no-boot-spam guarantee: restoring
 // persisted funding state at startup must NOT fire the funding observer. The
 // user was already told when the provider first tripped; re-announcing every

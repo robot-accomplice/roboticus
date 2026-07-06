@@ -119,6 +119,43 @@ func TestAvailableSkillsTool_LazyDetailForNamedSkill(t *testing.T) {
 	}
 }
 
+// TestAvailableSkillsTool_LazyDetailRecordsActivationUsage encodes WHY activation
+// must credit usage: pulling a skill's full detail by name is how the agent
+// ACTIVATES it to follow it (the dominant path for instruction/knowledge skills).
+// If activation records nothing, last_used_at stays stale and the mechanic
+// false-flags actively-used skills as never-used detritus (field-confirmed bug).
+func TestAvailableSkillsTool_LazyDetailRecordsActivationUsage(t *testing.T) {
+	store := testutil.TempStore(t)
+	if _, err := store.ExecContext(context.Background(),
+		`INSERT INTO skills
+		    (id, name, kind, description, source_path, content_hash, triggers_json, tool_chain_json, enabled, risk_level, version, author, registry_source, usage_count, last_used_at)
+		  VALUES
+		    ('sk-1', 'rust-cli-tools', 'structured', ?, '/tmp/rust.md', 'abc123',
+		     '["rust","cli"]', '["bash"]', 1, 'Caution', '1.2.3', 'local', 'local', 7, '2026-04-20T12:00:00Z')`,
+		verboseDescription); err != nil {
+		t.Fatalf("insert skill: %v", err)
+	}
+
+	tool := &AvailableSkillsTool{}
+	if _, err := tool.Execute(context.Background(), `{"skill":"rust-cli-tools"}`, &Context{Store: store}); err != nil {
+		t.Fatalf("execute: %v", err)
+	}
+
+	var count int
+	var lastUsed string
+	if err := store.QueryRowContext(context.Background(),
+		`SELECT usage_count, COALESCE(last_used_at, '') FROM skills WHERE name = 'rust-cli-tools'`).
+		Scan(&count, &lastUsed); err != nil {
+		t.Fatalf("query usage: %v", err)
+	}
+	if count != 8 {
+		t.Fatalf("activation did not increment usage_count: got %d, want 8", count)
+	}
+	if strings.HasPrefix(lastUsed, "2026-04-20") || lastUsed == "" {
+		t.Fatalf("activation did not refresh last_used_at (still %q); activating a skill to follow it must count as use", lastUsed)
+	}
+}
+
 // TestAvailableSkillsTool_LazyDetailUnknownSkill fails loud (Rule 12) when the
 // model requests detail for a skill that does not exist.
 func TestAvailableSkillsTool_LazyDetailUnknownSkill(t *testing.T) {

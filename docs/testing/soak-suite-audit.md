@@ -1,8 +1,39 @@
 # Soak Suite Audit
 
-> The v1.4.0 refresh is the current release gate. The `v1.3.7`, `v1.3.6`, `v1.2.0`,
+> The v1.4.1 refresh is the current release gate. The `v1.4.0`, `v1.3.7`, `v1.3.6`, `v1.2.0`,
 > and `1.0.8` audits below are retained as history (suite shape, RCA chain, gap-matrix
 > taxonomy) and are no longer the active gate.
+
+## v1.4.1 Refresh
+
+- Status: behavioral-soak gate **closed** for `1.4.1` — full 9-runner suite GREEN on the frozen
+  release HEAD, uncontended. ABORT premortem verdict **GO** (`docs/releases/v1.4.1-abort.md`),
+  re-affirmed on the new HEAD after the answer-fidelity fix + best-of-N gate landed.
+- Date: 2026-07-06, `just soak-suite`, gate-on-resolution, on the dedicated test instance
+  (`~/.roboticus-dev`), never production. Behavior/adversarial/memory-grounding/prompt-compression
+  runners on `deepseek/deepseek-v4-flash` (matches the prod primary); embedder + local-chat-host
+  against the bundled llama.cpp sidecars.
+- Scorecard (all nine PASS; authoritative artifact `tmp-soak-suite/20260706-092348/`):
+  embedder 48.9s · local-chat-host 96.1s · battery 811.1s (**38/38**, every quality family grade A/100) ·
+  adversarial 575.3s (**38/38**, gate_failures=0) · memory-grounding 88.1s · prompt-compression 22.0s ·
+  soak-fuzz 237.2s · answer-fidelity 2.2s · answer-fidelity-live 64.6s (**4/4**, gate_failures=0).
+- Closure note (blind spots resolved, Rule 17): the release soak surfaced `answer-fidelity-live`
+  failures that RCA traced — from the recorded per-attempt `turn_diagnostic_events` trail, not
+  plausibility — to a **pre-existing verifier defect**: `subgoal_coverage` keyword-matched a verbatim
+  repeat-back request's LABEL words against the answer, false-failing a correct value-answer and
+  force-retrying it into a degraded re-roll (`9300`→`930`). Fixed (skip coverage for
+  verbatim-reproduction requests; preservation-safe retry) and validated; full detail in
+  `docs/releases/v1.4.1-fidelity-rca.md`. Two further findings, both proven NOT regressions and NOT
+  caused by the fix: (1) the battery failed a *different* single model-variance scenario each run
+  (`geopolitical_sitrep`, then `continuity_after_blocked_execution`), each passing 3/3 in isolation
+  with the fix uninvolved in recorded state — structural single-shot flakiness over a
+  nondeterministic model, resolved with **best-of-N** scenario retry (`SOAK_SCENARIO_RETRY_ATTEMPTS`,
+  flakes logged never masked); (2) a `soak-fuzz` stall under host memory pressure late in a loaded
+  run, non-reproducible on an uncontended re-run (code byte-identical to develop). The clean
+  scorecard above is that uncontended full-suite green.
+- Instrument follow-ups (pre-existing, model-driven, tracked as dedicated investigations): the flash
+  model frequently omits the blocked-execution fact in continuity follow-ups; general-knowledge
+  questions can deflect to memory recall (`retrieval_reason: question_default`).
 
 ## v1.4.0 Refresh
 

@@ -20,6 +20,24 @@ const (
 	DomainSecurity      = "security"
 )
 
+// ReportableDomains returns the propose-only domain names — everything
+// `mechanic repair` can propose and `mechanic check` reports read-only. The
+// auto-apply database domain is deliberately excluded: RunMechanic always applies
+// a TierAutoApply domain, so a read-only check must never run it. Co-located with
+// the domain definitions so a future propose-only domain is added in one place and
+// automatically flows into check.
+func ReportableDomains() []string {
+	return []string{
+		DomainConfig,
+		DomainWorkspace,
+		DomainPluginsSkills,
+		DomainSecurity,
+		DomainAutonomic,
+		DomainModelFit,
+		DomainToolBloat,
+	}
+}
+
 // databaseDomain is the TierAutoApply repair domain wrapping the existing
 // consolidated database-repair pass (RunDatabaseRepair). It is low-risk and
 // idempotent — maintenance + hygiene + dead-letter summary + integrity recheck

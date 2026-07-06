@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"os"
@@ -17,7 +18,7 @@ import (
 func newCheckCmd(hidden bool) *cobra.Command {
 	return &cobra.Command{
 		Use:    "check",
-		Short:  "Validate config, database, and provider connectivity",
+		Short:  "Read-only diagnostics: config, database, provider, and all maintenance domains",
 		Hidden: hidden,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return runCheck()
@@ -30,9 +31,9 @@ func runCheck() error {
 
 	// 1. Config validation.
 	fmt.Print("Config... ")
-	cfg, err := cmdutil.LoadConfig()
-	if err != nil {
-		fmt.Printf("FAIL: %v\n", err)
+	cfg, cfgErr := cmdutil.LoadConfig()
+	if cfgErr != nil {
+		fmt.Printf("FAIL: %v\n", cfgErr)
 		allOK = false
 	} else {
 		fmt.Println("OK")
@@ -66,6 +67,24 @@ func runCheck() error {
 	fmt.Println(pMsg)
 	if !pOK {
 		allOK = false
+	}
+
+	// 4. Maintenance domains — report (read-only) everything `mechanic repair` would
+	//    propose (stale skills, dead plugins, config/security/workspace/model-fit), so
+	//    `check` is the read-only equivalent of `repair`. Never mutates (Apply=false;
+	//    the auto-apply database domain is excluded from the reportable set).
+	if cfgErr == nil {
+		if store, closeStore, sErr := cmdutil.OpenStore(); sErr == nil {
+			proposed, mErr := reportMechanicDomains(context.Background(), buildMechanicDeps(store, &cfg))
+			closeStore()
+			switch {
+			case mErr != nil:
+				fmt.Printf("Maintenance... FAIL: %v\n", mErr)
+				allOK = false
+			case !proposed:
+				fmt.Println("Maintenance... OK (no actions proposed)")
+			}
+		}
 	}
 
 	if !allOK {

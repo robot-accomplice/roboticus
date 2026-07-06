@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"roboticus/internal/core"
+	"roboticus/internal/llm"
 	"roboticus/internal/modelstate"
 )
 
@@ -71,6 +72,14 @@ func sampleLive(ctx context.Context, cfg *core.Config, model string) modelstate.
 		s.StateClass = "provider_unconfigured"
 		s.Errors = append(s.Errors, "provider config unavailable")
 		return s
+	}
+	// The bundled llama.cpp chat host is a synthetic, key-free provider that
+	// ProvidersFromConfig injects at route-build time (SidecarChatProvider) — it is
+	// NOT a cfg.Providers entry, so the raw-map lookup below would mislabel a
+	// correctly-running bundled primary as "provider_unconfigured". Recognize the
+	// route and probe the sidecar for the truthful state instead.
+	if llm.IsBundledChatRoute(model) {
+		return sampleBundledChat(ctx, cfg, s)
 	}
 	prov, ok := cfg.Providers[provider]
 	if !ok || strings.TrimSpace(prov.URL) == "" {
@@ -158,6 +167,45 @@ func sampleOllama(ctx context.Context, baseURL, model string, snapshot modelstat
 	} else {
 		snapshot.StateClass = "installed_not_loaded"
 	}
+	return snapshot
+}
+
+// sampleBundledChat probes the bundled llama.cpp chat sidecar's health endpoint
+// on its resolved loopback port. The bundled host is a configured local runtime
+// (managed by the daemon), so a running sidecar reports "ready" (no scary state
+// annotation), a disabled host reports "installed_not_loaded", and an
+// enabled-but-down sidecar reports the truthful "provider_unreachable" — never
+// the misleading "provider_unconfigured".
+func sampleBundledChat(ctx context.Context, cfg *core.Config, snapshot modelstate.Snapshot) modelstate.Snapshot {
+	snapshot.IsLocal = true
+	snapshot.ProviderConfigured = true
+	if _, enabled := llm.EffectiveChatHost(cfg); !enabled {
+		snapshot.StateClass = "installed_not_loaded"
+		snapshot.Errors = append(snapshot.Errors, "bundled chat host not enabled")
+		return snapshot
+	}
+
+	sampleCtx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	if deadline, ok := ctx.Deadline(); ok {
+		if remaining := time.Until(deadline); remaining > 0 && remaining < 500*time.Millisecond {
+			cancel()
+			sampleCtx, cancel = context.WithTimeout(context.Background(), remaining)
+			defer cancel()
+		}
+	}
+
+	port := llm.SidecarPortFromEnv(llm.EnvChatSidecarPort, llm.DefaultChatSidecarPort)
+	client := &http.Client{Timeout: 450 * time.Millisecond}
+	resp, err := probeJSON(sampleCtx, client, llm.SidecarHealthURL(port))
+	if err != nil {
+		snapshot.StateClass = "provider_unreachable"
+		snapshot.Errors = append(snapshot.Errors, "bundled chat sidecar health probe failed: "+err.Error())
+		return snapshot
+	}
+	snapshot.ProviderReachable = true
+	snapshot.ProviderHTTPStatus = resp.status
+	snapshot.StateClass = "ready"
 	return snapshot
 }
 

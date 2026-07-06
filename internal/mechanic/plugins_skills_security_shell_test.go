@@ -23,13 +23,13 @@ func TestShell_PluginsSkillsSecurity_ReportOnlyNeverMutate(t *testing.T) {
 	home := t.TempDir()
 
 	writeDeadPlugin(t, pluginsDir, "deadplugin")
-	staleDays := 30
-	staleUsed := time.Now().UTC().AddDate(0, 0, -(staleDays + 5)).Format(skillTimeLayout)
+	// Past the 90-day skill-retirement floor (distinct from StaleProceduralDays).
+	staleUsed := time.Now().UTC().AddDate(0, 0, -(staleSkillRetirementDays + 5)).Format(skillTimeLayout)
 	insertSkill(t, store, "s-stale", "stale-skill", 1, staleUsed)
 
 	cfg := &core.Config{}
 	cfg.Plugins.Dir = pluginsDir
-	cfg.Learning.StaleProceduralDays = staleDays
+	cfg.Learning.StaleProceduralDays = 30 // >0 keeps staleness detection enabled
 	cfg.Database.Path = filepath.Join(home, "state.db")
 	cfg.Security.ProtectedPaths = []string{"/"}
 

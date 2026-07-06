@@ -18,24 +18,6 @@ type fakeSender struct {
 	model     string   // captured: should stay consistent per call
 }
 
-func TestFormatExerciseProgressPrefixAlignsSelectors(t *testing.T) {
-	execution := formatExerciseProgressPrefix(1, 35, ExercisePrompt{Intent: IntentExecution, Complexity: ComplexityTrivial})
-	memory := formatExerciseProgressPrefix(5, 35, ExercisePrompt{Intent: IntentMemoryRecall, Complexity: ComplexityTrivial})
-
-	if strings.Contains(execution, "...") || strings.Contains(memory, "...") {
-		t.Fatalf("prefix should not render a floating ellipsis column:\n%q\n%q", execution, memory)
-	}
-	if strings.Index(execution, "EXECUTION:C0") != strings.Index(memory, "MEMORY_RECALL:C0") {
-		t.Fatalf("prompt selectors are not column-aligned:\n%q\n%q", execution, memory)
-	}
-
-	early := formatExerciseProgressPrefix(1, 135, ExercisePrompt{Intent: IntentExecution, Complexity: ComplexityTrivial})
-	late := formatExerciseProgressPrefix(135, 135, ExercisePrompt{Intent: IntentExecution, Complexity: ComplexityTrivial})
-	if strings.Index(early, "EXECUTION:C0") != strings.Index(late, "EXECUTION:C0") {
-		t.Fatalf("wide prompt counters are not column-aligned:\n%q\n%q", early, late)
-	}
-}
-
 func (f *fakeSender) promptSender(ctx context.Context, model, content string, timeout time.Duration) (PromptDispatch, error) {
 	f.prompts = append(f.prompts, content)
 	f.model = model

@@ -1,5 +1,5 @@
 {
-  "currentReleaseId": "v1-3-11",
+  "currentReleaseId": "v1-4-1",
   "releases": [
     {
       "id": "v1-0-0",
@@ -654,10 +654,10 @@
       "id": "v1-4-0",
       "version": "1.4.0",
       "name": "v1.4.0",
-      "status": "implementing",
-      "posture": "on-track",
+      "status": "released",
+      "posture": "shipped",
       "targetDate": "2026-08-01",
-      "lastUpdated": "2026-07-04T00:00:00Z",
+      "lastUpdated": "2026-07-04T16:00:00Z",
       "summary": "Agent self-service parity + operator-behest self-config, plus 5 workstreams (Identity/RBAC, local-runtime, mechanic autonomy, model selection, knowledge-graph/memory). 24 scope items BUILT+TESTED on the c/v1.3.10 line (unreleased). /abort gate RUN: NO-GO->GO after 4 blockers found+fixed (fund-config write; OAuth race; config lost-update); all gates incl. -race green on HEAD 84697e73. Awaiting behavioral soak + cut.",
       "counts": {
         "features": 17,
@@ -666,6 +666,27 @@
         "blockers": 0,
         "complete": 21,
         "inProgress": 3,
+        "planned": 0,
+        "stretch": 0
+      },
+      "releasedAt": "2026-07-04T15:58:05Z"
+    },
+    {
+      "id": "v1-4-1",
+      "version": "1.4.1",
+      "name": "v1.4.1",
+      "status": "implementing",
+      "posture": "release-candidate",
+      "targetDate": "2026-08-01",
+      "lastUpdated": "2026-07-06T00:00:00Z",
+      "summary": "Correctness-and-consolidation patch. Two workstreams: (1) answer fidelity — verifier subgoal_coverage no longer false-rejects correct verbatim/value-recall answers and a no-progress shortening retry no longer replaces the original (fixes 9300->930 degradation), plus best-of-N soak-gate robustness for nondeterministic-model scenarios; (2) consolidation + field-defect batch — breaking mechanic->check/repair and models suggest+whichllm->recommend collapses, durable circuit-breaker credit-trip recovery on operator reset, catalog RAM-footprint fix + mmproj/CLIP exclusion, exercise-row atomic rendering, embedding-card false-alarm fix, tool-caller (LittleLamb) status, hallucinated-email-tool redirect, skill-usage-on-activation credit + 90-day retirement, and product-knowledge pack 1.4.0.2. Being cut now; not yet shipped.",
+      "counts": {
+        "features": 5,
+        "bugFixes": 6,
+        "workstreams": 2,
+        "blockers": 0,
+        "complete": 11,
+        "inProgress": 0,
         "planned": 0,
         "stretch": 0
       }

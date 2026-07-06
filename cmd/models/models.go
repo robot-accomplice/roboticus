@@ -18,6 +18,7 @@ const (
 	benchmarkModelColumnWidth       = 30
 	benchmarkPromptPreviewRunes     = 180
 	benchmarkPromptPreviewWidth     = 68
+	benchmarkProgressModelWidth     = 18
 	benchmarkProgressPromptWidth    = 18
 	benchmarkProgressStatusWidth    = 5
 	benchmarkProgressOutcomeWidth   = 13
@@ -141,8 +142,8 @@ func init() {
 	modelsListCmd.Flags().Bool("include-inactive", false, "Include scorecard rows for models not in routing or whose provider is no longer in config")
 	modelsMediaBenchmarkCmd.Flags().StringSlice("family", nil, "Media benchmark family to run (repeatable): stt, tts, vision_preprocessing, camera, video, end_to_end_media_turn, or all")
 	modelsGCCmd.Flags().Bool("yes", false, "Delete the orphaned weights (default is a dry run that only lists them)")
+	// `suggest` and `whichllm` are folded into `recommend` (--scan / --discover).
 	modelsCmd.AddCommand(modelsListCmd, modelsDiagnosticsCmd, modelsScanCmd,
-		modelsExerciseCmd, modelsMediaBenchmarkCmd, modelsSuggestCmd, modelsRemoveCmd, modelsGCCmd, modelsResetCmd, modelsRescoreCmd,
-		modelsProvisionEmbedderCmd, modelsEmbedderCheckCmd, modelsRecommendCmd, modelsReseedBaselinesCmd, modelsCatalogCmd,
-		newModelsWhichLLMCmd())
+		modelsExerciseCmd, modelsMediaBenchmarkCmd, modelsRemoveCmd, modelsGCCmd, modelsResetCmd, modelsRescoreCmd,
+		modelsProvisionEmbedderCmd, modelsEmbedderCheckCmd, modelsRecommendCmd, modelsReseedBaselinesCmd, modelsCatalogCmd)
 }

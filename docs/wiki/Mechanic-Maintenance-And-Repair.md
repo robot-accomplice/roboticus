@@ -5,39 +5,56 @@ is framework-native deterministic code, not a subagent it delegates to: the
 runner runs with system authority by construction and does not route through the
 peer-trust authority gate.
 
-The mechanic spans five domains. Each domain has a stable name, a risk tier, and
-either auto-applies low-risk work or proposes and waits for your confirmation.
-The contract below is enforced once, centrally, so no caller (CLI, agent tool,
-or the maintenance heartbeat) can drift from it.
+The mechanic is exactly two subcommands. Each maintenance domain has a stable
+name, a risk tier, and either auto-applies low-risk work or proposes and waits
+for your confirmation. The contract below is enforced once, centrally, so no
+caller (CLI, agent tool, or the maintenance heartbeat) can drift from it.
 
-## The Five Domains
+## The Two Subcommands
 
-| Domain | CLI | What it covers |
-|--------|-----|----------------|
-| `database` | `roboticus mechanic check`, `roboticus mechanic repair` (alias `fix`) | SQLite maintenance, state hygiene, dead-letter summary, integrity recheck |
-| `config` | `roboticus mechanic config-repair` | Heals invalid values in the persisted `roboticus.toml` |
-| `workspace` | `roboticus mechanic workspace` | Quarantines unambiguous mechanical detritus in the agent workspace |
-| `plugins-skills` | `roboticus mechanic plugins-skills` | Reconciles dead plugins and stale skills |
-| `security` | `roboticus mechanic security` | Reports security posture findings and applies the safe ones on approval |
+The former per-domain subcommands (`config-repair`, `autonomic`, `workspace`,
+`plugins-skills`, `security`) and the `fix` alias were removed and folded into
+these two:
 
-`roboticus mechanic check` validates config, database, and provider
-connectivity. `roboticus mechanic repair` (and its `fix` alias, and the
-top-level `--repair`/`--fix` flags) runs the database maintenance pass: VACUUM
-and integrity check plus the consolidated hygiene work.
+- `roboticus mechanic check` — read-only diagnostics. It validates config,
+  database, and primary-provider connectivity, then reports what every
+  propose-only maintenance domain WOULD propose. It never mutates anything; the
+  auto-apply `database` domain is excluded from the read-only report.
+- `roboticus mechanic repair` — runs the install and database repair AND folds
+  in every propose-only maintenance domain. It proposes across all of them,
+  shows each proposal, and on ONE explicit confirmation applies them (all
+  reversible). The top-level `--repair`/`--fix` flags run the same path.
+  `--json` skips the interactive apply, since there is no operator present to
+  confirm the reversible writes.
+
+## The Maintenance Domains
+
+| Domain | Tier | What it covers |
+|--------|------|----------------|
+| `database` | auto-apply | The ONLY auto-applied domain: VACUUM, integrity check, state hygiene, dead-letter summary, and quarantine-prune. Applied by the heartbeat and by `repair`. |
+| `config` | propose-only | Heals an invalid persisted config (`roboticus.toml`); backs up the original first. |
+| `workspace` | propose-only | Quarantines unambiguous workspace detritus; reversible via the quarantine directory. |
+| `plugins-skills` | propose-only | Quarantines dead plugins and retires stale skills (sets `enabled=0`); reversible. |
+| `security` | propose-only | Reports posture findings and applies the safe ones on confirmation. |
+| `autonomic` | propose-only | Memory-pressure self-heal: reduces `models.local_chat_host.ctx_size` by one 2048 step (floored at 4096) when recent turns show swap-thrash. |
+| `tool-bloat` | propose-only | Reduces `tool_search.top_k` back to the lean base of 3 when recent turns exposed 10 or more tools. |
+| `model-fit` | advisory-only | Never writes: recommends a smaller catalog model when the pinned local model's footprint exceeds measured available RAM. |
 
 ## Risk Tiers
 
 Every domain declares a risk tier, and the tier decides whether the mechanic may
 act without asking:
 
-- `database` is the only auto-apply domain. Its work is low-risk and idempotent
-  (maintenance, hygiene, dead-letter summary, integrity recheck against the
-  store's own connection), so it applies with no confirmation. Its reversal is
-  the nightly database snapshot under `backups/`.
-- `config`, `workspace`, `plugins-skills`, and `security` are propose-only. They
-  detect and describe in propose mode and write nothing until you both request
-  apply and confirm it. This single choke point is what guarantees a sensitive
-  domain is never auto-written.
+- `TierAutoApply` always applies. `database` is the only auto-apply domain. Its
+  work is low-risk and idempotent (maintenance, hygiene, dead-letter summary,
+  integrity recheck against the store's own connection), so it applies with no
+  confirmation. Its reversal is the nightly database snapshot under `backups/`.
+- `TierProposeOnly` applies only on Apply && Confirmed. `config`, `workspace`,
+  `plugins-skills`, `security`, `autonomic`, and `tool-bloat` are propose-only,
+  and `model-fit` is advisory-only (it never writes at all). They detect and
+  describe in propose mode and write nothing until you both request apply and
+  confirm it. This single choke point is what guarantees a sensitive domain is
+  never auto-written.
 
 Security is the one exception worth calling out: it is propose-only on the
 heartbeat, but when you confirm a repairable finding on the CLI it actually
@@ -67,20 +84,24 @@ manual and are never auto-applied.
 
 ## The Heartbeat Only Reports
 
-The maintenance heartbeat runs the mechanic in propose mode (apply off) for the
-sensitive domains. It detects available config repairs, workspace detritus,
-plugin/skill reconciliations, and security findings, logs a nudge with a count,
-and surfaces them in the maintenance task message. It never rewrites your config,
-moves your files, retires skills, or changes posture on its own. The low-risk
-database heal is the only work the heartbeat applies automatically.
+The maintenance heartbeat runs the propose-only domains in propose mode (apply
+off). It detects available config repairs, workspace detritus, plugin/skill
+reconciliations, security findings, autonomic ctx_size reductions, and
+tool-bloat top_k reductions, logs a nudge with a count, and surfaces them in the
+maintenance task message. It never rewrites your config, moves your files,
+retires skills, or changes posture on its own — it never auto-applies a
+propose-only domain. The low-risk database heal is the only work the heartbeat
+applies automatically. When a maintenance tick exceeds its wall-clock budget the
+heartbeat emits an overrun alarm, so background maintenance contending for
+resources is surfaced rather than silent.
 
-When the heartbeat reports something is available, run the matching
-`roboticus mechanic <domain>` command to review and confirm it.
+When the heartbeat reports something is available, run `roboticus mechanic
+repair` to review each proposal and confirm the ones you want applied.
 
 ## Troubleshooting
 
 - If a propose-only domain reports findings but nothing changed, that is expected
-  on the heartbeat. Run the domain command directly and confirm to apply.
+  on the heartbeat. Run `roboticus mechanic repair` and confirm to apply.
 - If a config or security repair is listed as manual, it needs your action: the
   mechanic will not auto-apply it.
 - If a workspace file you expected to be tidied was not moved, the domain only

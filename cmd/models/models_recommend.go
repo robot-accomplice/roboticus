@@ -17,21 +17,47 @@ import (
 	"roboticus/internal/modelbench"
 )
 
-// modelsRecommendCmd turns the recorded benchmark scorecard into a decision:
-// up to three LOCAL and three CLOUD model picks per use-case (coding /
-// general-purpose assistant / chat bot). The ranking is deterministic and
-// ROUTING-NEUTRAL — it does not change the dynamic router; it is a static aid
-// for operators who want to LOCK to a single model for a known workload.
+// recommend flag state (see init below). The single "what should I run?" surface:
+// default = benchmark evidence; --scan = probe configured providers; --discover =
+// hardware-ranked HuggingFace discovery. Unifies the former suggest + whichllm
+// commands so the hardware-aware ranking is not buried behind an obscure command.
+var (
+	recommendScan     bool
+	recommendDiscover bool
+	recommendVRAM     int
+)
+
+func init() {
+	modelsRecommendCmd.Flags().BoolVar(&recommendScan, "scan", false,
+		"probe configured providers, rank available models, and offer to apply a chain (was `models suggest`)")
+	modelsRecommendCmd.Flags().BoolVar(&recommendDiscover, "discover", false,
+		"discover installable HuggingFace models ranked for this host's measured RAM (was `models whichllm`; requires uv)")
+	modelsRecommendCmd.Flags().IntVar(&recommendVRAM, "vram", 0,
+		"RAM budget in GB for --discover (0 = auto-detect measured available RAM)")
+}
+
+// modelsRecommendCmd is the unified model-selection advisor — "what should I run on
+// this box?" — across three horizons: recorded benchmark evidence (default), the
+// configured-provider scan (--scan), and hardware-ranked HuggingFace discovery
+// (--discover). It folds in the former `suggest` and `whichllm` commands.
 var modelsRecommendCmd = &cobra.Command{
-	Use:   "recommend",
-	Short: "Recommend models per use-case from recorded benchmark evidence",
-	Long: "Ranks the recorded per-(model, intent) benchmark aggregates into up to three " +
-		"LOCAL and three CLOUD recommendations per use-case (coding, general-purpose " +
-		"assistant, chat bot). Deterministic over existing evidence — no model is asked, " +
-		"no benchmark is run, and the dynamic router is not changed. Models without enough " +
-		"recorded observations on a use-case's key intents are omitted rather than guessed.",
-	Args: cobra.NoArgs,
-	RunE: func(cmd *cobra.Command, _ []string) error {
+	Use:   "recommend [-- extra --discover flags]",
+	Short: "Recommend what to run: benchmark evidence (default), provider scan (--scan), or hardware discovery (--discover)",
+	Long: "The unified model-selection advisor. By DEFAULT it ranks the recorded per-(model, " +
+		"intent) benchmark aggregates into up to three LOCAL and three CLOUD recommendations " +
+		"per use-case (coding, general-purpose assistant, chat bot) — deterministic over existing " +
+		"evidence, routing-neutral. With --scan it probes all configured providers and ranks the " +
+		"available models by quality/locality/cost with an interactive apply (formerly `models " +
+		"suggest`). With --discover it ranks installable HuggingFace models for this host's measured " +
+		"available RAM via the external whichllm (formerly `models whichllm`; requires uv).",
+	Args: cobra.ArbitraryArgs, // passthrough args for --discover
+	RunE: func(cmd *cobra.Command, args []string) error {
+		switch {
+		case recommendScan:
+			return runModelsSuggestScan(cmd, args)
+		case recommendDiscover:
+			return runWhichLLMDiscovery(cmd, recommendVRAM, args)
+		}
 		cfg, err := cmdutil.LoadConfig()
 		if err != nil {
 			return err

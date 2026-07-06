@@ -140,6 +140,7 @@ func TestCLI_CommandGroups(t *testing.T) {
 		"traces":     cliGroupIntelligence,
 		"memory":     cliGroupIntelligence,
 		"agency":     cliGroupIntelligence,
+		"pack":       cliGroupIntelligence,
 		"channels":   cliGroupAutomation,
 		"video":      cliGroupAutomation,
 		"cron":       cliGroupAutomation,
@@ -187,7 +188,7 @@ func TestCLI_SubcommandSets(t *testing.T) {
 		{"memory", []string{"working", "episodic", "semantic", "search", "stats"}},
 		// v1.0.6: `baseline` consolidated into `exercise` — see
 		// cmd/models/models.go modelsExerciseCmd docstring.
-		{"models", []string{"list", "diagnostics", "scan", "exercise", "suggest", "remove", "reset"}},
+		{"models", []string{"list", "diagnostics", "scan", "exercise", "recommend", "remove", "reset"}},
 		{"config", []string{"show", "get", "validate"}},
 		{"auth", []string{"status", "login", "logout"}},
 		{"mcp", []string{"list", "connect", "disconnect", "validate-sse"}},
@@ -195,7 +196,7 @@ func TestCLI_SubcommandSets(t *testing.T) {
 		{"channels", []string{"list", "test", "dead-letter"}},
 		{"profile", []string{"list", "create", "switch", "delete"}},
 		{"metrics", []string{"costs", "cache", "capacity"}},
-		{"mechanic", []string{"check"}},
+		{"mechanic", []string{"check", "repair"}},
 		{"skills", []string{"list", "reload", "catalog"}},
 		{"plugins", []string{"list", "info", "install", "uninstall", "enable", "disable", "search", "pack"}},
 		{"keystore", []string{"status", "list", "set", "get", "remove", "import", "rekey"}},

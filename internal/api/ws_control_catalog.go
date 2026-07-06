@@ -55,13 +55,31 @@ func handleCatalogFilesControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 	}
 	items := make([]map[string]any, 0, len(files))
 	for _, f := range files {
-		items = append(items, map[string]any{"file": f.File, "quant": f.Quant, "size": f.Size})
+		item := map[string]any{"file": f.File, "quant": f.Quant, "size": f.Size}
+		if gb := catalogFootprintGB(f.Size); gb > 0 {
+			item["min_ram_gb"] = gb
+		}
+		items = append(items, item)
 	}
 	return ServerMessage{
 		Type:      "models.catalog.files.response",
 		Data:      map[string]any{"request_id": requestID, "repo": repo, "files": items},
 		Timestamp: time.Now().UTC().Format(time.RFC3339),
 	}
+}
+
+// catalogFootprintGB is the estimated resident RAM (whole GB, rounded up) a served
+// GGUF of sizeBytes needs. It routes through the SINGLE authoritative estimator
+// (llm.EstimatedFootprintForSize — weights + KV/runtime overhead) that the catalog
+// fit and the mechanic model-fit already use, so the Models page renders the same
+// number instead of re-deriving it with a divergent client-side multiplier. Returns
+// 0 for an unknown size (callers omit the field rather than show a fabricated floor).
+func catalogFootprintGB(sizeBytes int64) int {
+	if sizeBytes <= 0 {
+		return 0
+	}
+	b := llm.EstimatedFootprintForSize(sizeBytes)
+	return int((b + llm.GiB - 1) / llm.GiB) // ceil to whole GB
 }
 
 // handleCatalogInstallControl installs a HuggingFace GGUF: it resolves the repo (and,

@@ -17,6 +17,7 @@ import (
 	"roboticus/cmd/media"
 	"roboticus/cmd/models"
 	"roboticus/cmd/operatorcmd"
+	"roboticus/cmd/packcmd"
 	"roboticus/cmd/schedule"
 	"roboticus/cmd/servecmd"
 	"roboticus/cmd/skills"
@@ -142,6 +143,7 @@ func registerSubpackageCommands() {
 	rootCmd.AddCommand(schedule.Commands()...)
 	rootCmd.AddCommand(wallet.Commands()...)
 	rootCmd.AddCommand(operatorcmd.Commands()...)
+	rootCmd.AddCommand(packcmd.Commands()...)
 	rootCmd.AddCommand(usercmd.Commands()...)
 	rootCmd.AddCommand(admin.Commands()...)
 	rootCmd.AddCommand(skills.Commands()...)
@@ -198,6 +200,7 @@ func configureRootCommandGroups() {
 		"plugins":    cliGroupIntelligence,
 		"mcp":        cliGroupIntelligence,
 		"ingest":     cliGroupIntelligence,
+		"pack":       cliGroupIntelligence,
 		"schedule":   cliGroupAutomation,
 		"cron":       cliGroupAutomation,
 		"channels":   cliGroupAutomation,
