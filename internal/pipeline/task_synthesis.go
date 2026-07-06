@@ -121,6 +121,15 @@ func shouldRetrieveForTurn(intent, content string, sessionTurns int, capabilityF
 	}
 
 	if intent == "question" {
+		// Pure general-knowledge questions are answerable from the model's own
+		// world knowledge. Routing them into memory recall makes an empty store
+		// deflect with a false capability denial ("I don't have any stored
+		// information ..."), the v1.4.1 fidelity regression. Genuine recall
+		// questions (referencing what the user stored or told the agent) still
+		// fall through to retrieval.
+		if looksLikeGeneralKnowledgeQuestion(content) {
+			return false, "none", false
+		}
 		return true, "question_default", proceduralUncertainty
 	}
 
@@ -277,6 +286,51 @@ func looksLikeSimpleArithmeticQuestion(lower string) bool {
 		}
 	}
 	return false
+}
+
+// looksLikeGeneralKnowledgeQuestion reports whether a question is answerable from
+// the model's own world knowledge: a conceptual "why/how/explain" question with no
+// reference to the user's own stored facts or the session's history. These must
+// answer from model knowledge rather than routing into memory recall, which
+// deflects with a false capability denial on empty memory. The user/session-context
+// guard keeps genuine recall questions ("what did I tell you to remember?", "how
+// does the access code I gave you work?") on the retrieval path.
+func looksLikeGeneralKnowledgeQuestion(content string) bool {
+	lower := strings.ToLower(strings.TrimSpace(content))
+	if !hasConceptualExplanationShape(lower) {
+		return false
+	}
+	return !referencesUserOrSessionContext(lower)
+}
+
+func hasConceptualExplanationShape(lower string) bool {
+	conceptualMarkers := []string{
+		"explain", "why do", "why does", "why is", "why are", "why can",
+		"how do", "how does", "how is", "how are", "how can", "how would",
+		"difference between", "what is the purpose of", "what causes",
+		"what does it mean", "describe how", "describe why",
+	}
+	return containsAnyMarker(lower, conceptualMarkers)
+}
+
+// referencesUserOrSessionContext reports whether a question points at the user's
+// own stored facts or the conversation's history — the signal that the answer
+// lives in memory, not the model's world knowledge. Bare assistant-addressee
+// "you" ("can you explain ...") is deliberately excluded; only recall
+// collocations ("you told me", "did you tell") and first-person/possessive
+// references count.
+func referencesUserOrSessionContext(lower string) bool {
+	recallMarkers := []string{
+		"remember", "recall",
+		"you told me", "you said", "you mentioned", "you noted",
+		"you stored", "you saved", "did you tell", "you already",
+		"i told you", "i already told", "did i tell", "what did i", "have i told",
+		"i mentioned", "i gave you", "i gave", "i shared",
+		"we discussed", "we discuss", "we talked", "we agreed", "we established",
+		"earlier", "last time", "previously", "as before", "same as before",
+		"my", "mine",
+	}
+	return containsAnyMarker(lower, recallMarkers)
 }
 
 func looksLikeLanguageRuntimeFactQuestion(lower string) bool {
