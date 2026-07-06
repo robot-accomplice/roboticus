@@ -2,12 +2,40 @@ package memory
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
 	"roboticus/testutil"
 )
+
+// TestDedupWithinTier_PreservesDistinctLoadBearingToken reproduces A6: two entries
+// can exceed the Jaccard dedup threshold yet differ in a load-bearing token (a port,
+// version, id, path). Marking the lower-scored one 'deduped' silently drops that
+// distinct fact. Entries differing only by such a token must NOT be deduped.
+func TestDedupWithinTier_PreservesDistinctLoadBearingToken(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+
+	base := "the production api gateway service listens on the configured tcp network port %s for all incoming external client traffic requests"
+	_, _ = store.ExecContext(ctx,
+		`INSERT INTO episodic_memory (id, classification, content, importance, memory_state) VALUES (?,'fact',?,5,'active')`,
+		db.NewID(), fmt.Sprintf(base, "8080"))
+	_, _ = store.ExecContext(ctx,
+		`INSERT INTO episodic_memory (id, classification, content, importance, memory_state) VALUES (?,'fact',?,5,'active')`,
+		db.NewID(), fmt.Sprintf(base, "9090"))
+
+	n := NewConsolidationPipeline().dedupWithinTier(ctx, store, "episodic")
+	if n != 0 {
+		t.Fatalf("entries differing only by a load-bearing token (8080 vs 9090) must not be deduped, got %d deduped", n)
+	}
+	var active int
+	_ = store.QueryRowContext(ctx, `SELECT COUNT(*) FROM episodic_memory WHERE memory_state='active'`).Scan(&active)
+	if active != 2 {
+		t.Fatalf("both distinct entries must stay active, got %d", active)
+	}
+}
 
 // mockDistiller is a test double for LLM-assisted distillation.
 type mockDistiller struct {
