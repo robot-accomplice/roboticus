@@ -246,6 +246,27 @@ function Expand-RuntimeArchive {
     return $false
 }
 
+function Write-InstallMarker {
+    param([string]$BinaryPath)
+    # F10: record where the managed binary landed so the service registration and the
+    # self-updater resolve the SAME path via core.ManagedBinaryPath (~/.roboticus/
+    # install_path.json). Best-effort — like the bundled runtimes, a marker-write failure
+    # must NOT abort an already-successful binary install (the reader falls back to
+    # os.Executable() without it). Write UTF-8 WITHOUT a BOM: Go's json.Unmarshal does not
+    # strip a BOM and would reject the file, silently disabling the marker.
+    try {
+        $markerDir = Join-Path $env:USERPROFILE ".roboticus"
+        if (-not (Test-Path $markerDir)) { New-Item -ItemType Directory -Path $markerDir -Force | Out-Null }
+        $marker = Join-Path $markerDir "install_path.json"
+        $json = (@{ path = $BinaryPath } | ConvertTo-Json -Compress)
+        [System.IO.File]::WriteAllText($marker, $json, (New-Object System.Text.UTF8Encoding($false)))
+        Write-Ok "Recorded managed binary path"
+    }
+    catch {
+        Write-WarnLine "Could not record managed binary path (non-fatal): $($_.Exception.Message)"
+    }
+}
+
 function Install-VoiceRuntime {
     param(
         [string]$Version,
@@ -370,6 +391,7 @@ try {
     Write-Ok "roboticus installed to $destPath"
     & $destPath version
     Test-PathShadowing -InstalledExe $destPath
+    Write-InstallMarker -BinaryPath $destPath
 
     # F11: runtime refresh is opportunistic — a failure warns but does NOT abort
     # the (already-completed) binary install. The daemon was quiesced before the

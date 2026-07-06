@@ -28,12 +28,18 @@ func InstallMarkerPath() string {
 // on a marker-less install, while a marker (once an installer has written one) gives
 // the service and updater a single agreed path.
 //
-// Scope: unit-1 wires only the service registration. The self-updater
-// (cmd/updatecmd) still resolves via os.Executable() until unit-3 routes it through
-// here too; until then, on a machine where a marker path differs from the running
-// process's os.Executable() the two can still diverge. The marker is user-writable
-// state — unit-2/3 restrict writes to the installer and validate the marker path
-// against the expected install root before trusting it for an elevated service install.
+// Scope: unit-1 wires the service registration; unit-2 makes the installers write the
+// marker. The self-updater (cmd/updatecmd) still resolves via os.Executable() until
+// unit-3 routes it through here too, so a marker path that differs from the running
+// process's os.Executable() can still diverge until then.
+//
+// TRUST BOUNDARY — STILL OPEN, owed to unit-3: the marker is user-writable state, and
+// readInstallMarker below validates only absolute + regular-file, NOT provenance or an
+// install root. An elevated `service install` therefore still trusts a locally-planted
+// marker to point cfg.Executable at an arbitrary binary. Unit-3 must validate the marker
+// names a trusted install location (or have the elevated caller prefer os.Executable())
+// before this path is safe against a hostile local writer. Deferred here because that
+// validation needs the elevated-caller context unit-3 introduces.
 func ManagedBinaryPath() string {
 	return managedBinaryPath(InstallMarkerPath(), os.Executable)
 }
