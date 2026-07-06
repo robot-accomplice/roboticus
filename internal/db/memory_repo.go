@@ -130,6 +130,12 @@ func (r *MemoryRepository) StoreEpisodic(ctx context.Context, id, classification
 	return err
 }
 
+// RecallReinforcement is the confidence increment a durable (semantic) memory earns
+// each time it is recalled. Chosen well above one 0.995/day decay step so a single
+// recall offsets many days of decay, making retention usefulness-driven rather than
+// timer-driven while still letting never-recalled memory age out.
+const RecallReinforcement = 0.05
+
 // MarkContacted bumps last_contacted_at = now for the given memory rows in table
 // (episodic_memory or semantic_memory), recording a recall/reinforcement "contact". This is what
 // lets recalled or reinforced memory keep its place: the cold-demotion (repairColdMemory) only
@@ -153,8 +159,18 @@ func (r *MemoryRepository) MarkContacted(ctx context.Context, table string, ids 
 		ph = append(ph, '?')
 		args[i] = id
 	}
+	// Reinforce on recall: recalling a durable (semantic) memory earns it confidence,
+	// so usefulness — not a blind decay timer — keeps it above the 0.15 prune line.
+	// This reverses the exclude->never-contacted->decay->prune starvation now that
+	// durable memory is a first-class recall candidate. Capped at 1.0; a single recall
+	// bump (RecallReinforcement) far exceeds one decay step, so used memory survives
+	// while never-recalled memory still ages out (retention-by-usefulness preserved).
+	setClause := "last_contacted_at = datetime('now')"
+	if table == "semantic_memory" {
+		setClause += fmt.Sprintf(", confidence = MIN(1.0, confidence + %g)", RecallReinforcement)
+	}
 	_, err := r.q.ExecContext(ctx,
-		"UPDATE "+table+" SET last_contacted_at = datetime('now') WHERE id IN ("+string(ph)+")", args...)
+		"UPDATE "+table+" SET "+setClause+" WHERE id IN ("+string(ph)+")", args...)
 	return err
 }
 

@@ -350,6 +350,13 @@ func (mr *Retriever) selectModeAndEmbedding(ctx context.Context, sessionID, quer
 		queryEmbed, err = ec.EmbedSingle(ctx, query, llm.TaskSearchQuery)
 		if err != nil {
 			log.Warn().Err(err).Msg("failed to embed query, falling back to recency")
+			// Rule-14: surface the degradation to recorded state so a later
+			// "recall found nothing" is diagnosable as embed-failure -> recency-only,
+			// not silently indistinguishable from an empty store.
+			if tracer := retrievalTracerFromContext(ctx); tracer != nil {
+				tracer.Annotate("retrieval.query_embed_failed", true)
+				tracer.Annotate("retrieval.query_embed_error", err.Error())
+			}
 		}
 	}
 	return mode, queryEmbed
