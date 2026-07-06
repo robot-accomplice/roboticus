@@ -38,10 +38,10 @@ func newStatusCmd() *cobra.Command {
 			dir := packDir()
 			v := packupdate.InstalledVersion(dir)
 			if v == "" {
-				fmt.Fprintf(cmd.OutOrStdout(), "No product-knowledge pack installed at %s.\nRun `roboticus pack update` to fetch it.\n", dir)
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "No product-knowledge pack installed at %s.\nRun `roboticus pack update` to fetch it.\n", dir)
 				return nil
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "Product-knowledge pack %s installed at %s.\n", v, dir)
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Product-knowledge pack %s installed at %s.\n", v, dir)
 			return nil
 		},
 	}
@@ -66,10 +66,10 @@ func newUpdateCmd() *cobra.Command {
 				return err
 			}
 			if from == to {
-				fmt.Fprintf(cmd.OutOrStdout(), "Product-knowledge pack already at %s (reinstalled).\n", to)
+				_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Product-knowledge pack already at %s (reinstalled).\n", to)
 				return nil
 			}
-			fmt.Fprintf(cmd.OutOrStdout(), "Product-knowledge pack updated: %s -> %s.\nRestart the daemon (`roboticus daemon stop` then start) to load it.\n", orNone(from), to)
+			_, _ = fmt.Fprintf(cmd.OutOrStdout(), "Product-knowledge pack updated: %s -> %s.\nRestart the daemon (`roboticus daemon stop` then start) to load it.\n", orNone(from), to)
 			return nil
 		},
 	}
