@@ -6,6 +6,7 @@ import (
 	"roboticus/internal/agent"
 	agentmemory "roboticus/internal/agent/memory"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/rs/zerolog/log"
 )
@@ -233,10 +234,16 @@ func outcomePatternStrings(patterns []agentmemory.EpisodeOutcomePattern) []strin
 	return out
 }
 
-// truncatePreview truncates text for storage as a content preview.
+// truncatePreview truncates text for storage as a content preview. maxLen is a
+// byte budget; the cut backs off to a UTF-8 rune boundary so a multibyte rune
+// (emoji, CJK, accented text) is never split — a raw byte slice produced invalid
+// UTF-8 that broke the sqlite reader and the memory-grounding persistence query.
 func truncatePreview(s string, maxLen int) string {
 	if len(s) <= maxLen {
 		return s
+	}
+	for maxLen > 0 && !utf8.RuneStart(s[maxLen]) {
+		maxLen--
 	}
 	return s[:maxLen] + "..."
 }
