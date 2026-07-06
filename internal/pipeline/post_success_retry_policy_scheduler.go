@@ -31,9 +31,10 @@ func projectSchedulerInventoryResultFromEvidence(content string, ctx *GuardConte
 	return outcome, true
 }
 
-// schedulerMetaProseMarkers identify a model "I'll go look" non-answer that
-// promises investigation rather than reporting an outcome.
-var schedulerMetaProseMarkers = []string{
+// investigateLaterMetaProseMarkers identify a model "I'll go look" non-answer that
+// promises investigation rather than reporting an outcome. Shared by the scheduler
+// projector and the general evidence-recovery non-answer gate (contentIsNonAnswer).
+var investigateLaterMetaProseMarkers = []string{
 	"already checked earlier", "already retrieved earlier", "already inspected earlier",
 	"let me examine", "let me inspect", "let me check", "i'll analyze", "i will analyze",
 }
@@ -43,11 +44,7 @@ var schedulerMetaProseMarkers = []string{
 // investigate-later meta-prose. Such content is replaced by the observed
 // inventory; anything else is augmented, never discarded.
 func schedulerContentIsNonAnswer(content string) bool {
-	trimmed := strings.TrimSpace(content)
-	if trimmed == "" || responseIsPureTaskDeferral(trimmed) {
-		return true
-	}
-	return containsAnyMarker(strings.ToLower(trimmed), schedulerMetaProseMarkers)
+	return contentIsNonAnswer(content)
 }
 
 type schedulerInventoryJobEvidence struct {
@@ -181,7 +178,7 @@ func schedulerInventoryContentIsSufficient(content string, ctx *GuardContext, jo
 		return false
 	}
 	lower := strings.ToLower(trimmed)
-	if containsAnyMarker(lower, schedulerMetaProseMarkers) && !contentMentionsSchedulerEvidence(trimmed, jobs) {
+	if containsAnyMarker(lower, investigateLaterMetaProseMarkers) && !contentMentionsSchedulerEvidence(trimmed, jobs) {
 		return false
 	}
 	if !contentMentionsSchedulerEvidence(trimmed, jobs) {
