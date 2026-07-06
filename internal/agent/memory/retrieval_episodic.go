@@ -137,6 +137,62 @@ func (mr *Retriever) gatherEpisodicCandidates(ctx context.Context, query string,
 		}
 	}
 
+	// Leg 3: promoted-fallback. When the active legs found nothing, recover
+	// query-relevant + recent CONSOLIDATED (promoted) memories. Content promoted to
+	// the semantic tier still carries real recall value, and that tier may since have
+	// been pruned — returning empty here is the dominant cross-session "no stored
+	// memories" miss (M1) even when the store is full. Only fires as a last resort.
+	if len(candidates) == 0 {
+		// Query-relevant promoted memories via FTS (when a query + FTS index exist).
+		if query != "" {
+			if ftsQuery := db.SanitizeFTSQuery(query); ftsQuery != "" {
+				rows, err := mr.store.QueryContext(ctx,
+					`SELECT em.id, em.content, julianday('now') - julianday(em.created_at) as age_days
+					 FROM memory_fts fts
+					 JOIN episodic_memory em ON em.id = fts.source_id
+					 WHERE fts.source_table = 'episodic_memory'
+					   AND memory_fts MATCH ?
+					   AND em.memory_state = 'promoted'
+					 LIMIT 20`, ftsQuery)
+				if err == nil {
+					for rows.Next() {
+						var c episodicCandidate
+						if rows.Scan(&c.id, &c.content, &c.ageDays) != nil {
+							continue
+						}
+						if _, dup := seen[c.id]; dup {
+							continue
+						}
+						c.ftsHit = true
+						seen[c.id] = struct{}{}
+						candidates = append(candidates, c)
+					}
+					_ = rows.Close()
+				}
+			}
+		}
+		// Recency over promoted — guarantees a non-empty recall when consolidated
+		// memory exists, so "what do you remember?" recovers instead of denying.
+		rows, err := mr.store.QueryContext(ctx,
+			`SELECT id, content, julianday('now') - julianday(created_at) as age_days
+			 FROM episodic_memory WHERE memory_state = 'promoted'
+			 ORDER BY created_at DESC LIMIT 20`)
+		if err == nil {
+			for rows.Next() {
+				var c episodicCandidate
+				if rows.Scan(&c.id, &c.content, &c.ageDays) != nil {
+					continue
+				}
+				if _, dup := seen[c.id]; dup {
+					continue
+				}
+				seen[c.id] = struct{}{}
+				candidates = append(candidates, c)
+			}
+			_ = rows.Close()
+		}
+	}
+
 	return candidates
 }
 

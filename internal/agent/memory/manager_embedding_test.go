@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"roboticus/internal/db"
@@ -337,5 +338,30 @@ func TestEmbedAndStore_TagsCurrentVersionAndBackfillSkips(t *testing.T) {
 	r := pipe.Run(ctx, store)
 	if r.EmbeddingsBackfill != 0 {
 		t.Fatalf("current-version vector was needlessly re-embedded: backfilled=%d", r.EmbeddingsBackfill)
+	}
+}
+
+// TestRetrieveEpisodic_PromotedFallbackWhenActiveEmpty reproduces M1: recall filtered
+// memory_state='active' on every leg, but consolidation leaves only ~4% active (most
+// are 'promoted' to semantic). When the active legs find nothing, a valuable promoted
+// memory must still be recoverable — otherwise "what do you remember?" returns the
+// dominant "no stored memories" miss even though the store is full.
+func TestRetrieveEpisodic_PromotedFallbackWhenActiveEmpty(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+
+	// A valuable memory that has been PROMOTED (consolidated up) — no active episodics.
+	_, err := store.ExecContext(ctx,
+		`INSERT INTO episodic_memory (id, classification, content, importance, memory_state)
+		 VALUES (?, 'fact', 'the operator deploys the aegis chain to the gcc islamic finance network', 8, 'promoted')`,
+		db.NewID())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	retriever := NewRetriever(DefaultRetrievalConfig(), DefaultTierBudget(), store)
+	out := retriever.retrieveEpisodic(ctx, "aegis chain deployment", nil, 500, 1)
+	if !strings.Contains(out, "aegis chain") {
+		t.Fatalf("promoted memory must be recoverable when active recall is empty (M1); got %q", out)
 	}
 }
