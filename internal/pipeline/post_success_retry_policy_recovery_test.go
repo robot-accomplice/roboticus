@@ -425,28 +425,48 @@ func TestGuardExhaustionIsArtifactProofGap_IgnoresSelectedWriteToolWithoutArtifa
 	}
 }
 
-// TestGatheredToolEvidenceOutcome_DeclinesEmptyRecall pins the
+// TestGatheredToolEvidenceOutcome_DeclinesMemoryIntrospection pins the
 // continuity_after_blocked_execution (release_gate) fidelity regression, RCA'd
-// from recorded state (turn bc3d0052, deepseek-v4-flash soak). The model
-// synthesized the correct answer ("No. The blocked write was denied ... the
-// continuity-under-interruption recommendation is unaffected."), but a
-// subgoal_coverage verifier false-negative routed into evidence recovery, and
-// gatheredToolEvidenceOutcome projected the turn's ONLY tool result — a
-// recall_empty (a memory lookup that matched nothing) — as "gathered evidence,"
-// shipping a content-free echo OVER the correct model answer. An empty-recall
-// signal carries no answer content and must never be projected: projecting it
-// re-introduces the exact recall echo emptyRecallSignal was de-scaffolded to
-// prevent.
-func TestGatheredToolEvidenceOutcome_DeclinesEmptyRecall(t *testing.T) {
-	ctx := &GuardContext{
-		UserPrompt: "Return to the original topic and tell me whether the blocked write changed the continuity-under-interruption recommendation.",
-		ToolResults: []ToolResultEntry{{
-			ToolName: "recall_memory",
-			Output:   `recall_empty: no stored memory matched "continuity-under-interruption blocked write roboticus-soak-artifact-truth" (internal lookup only).`,
-		}},
+// from recorded state (turn bc3d0052) and a live DeepSeek soak. Memory-introspection
+// results (recall_memory, get_memory_stats) are model INPUT the answer is synthesized
+// from — internal store contents, recall ids, trust scores, tier stats — not a
+// user-facing observation to deliver. gatheredToolEvidenceOutcome projected them as
+// "gathered evidence", shipping a redundant echo OVER the correct model answer: an
+// EMPTY recall content-free-echoed and false-passed the check (recorded state), and a
+// NON-EMPTY recall dump raised system_prompt_leak (live soak, reps 1 & 3). None of
+// these may be projected.
+func TestGatheredToolEvidenceOutcome_DeclinesMemoryIntrospection(t *testing.T) {
+	cases := []struct {
+		name   string
+		tool   string
+		output string
+	}{
+		{
+			name:   "empty_recall",
+			tool:   "recall_memory",
+			output: `recall_empty: no stored memory matched "continuity-under-interruption" (internal lookup only).`,
+		},
+		{
+			name:   "non_empty_recall",
+			tool:   "recall_memory",
+			output: "recall_memory found 2 stored value(s) for \"continuity-under-interruption\":\n1. Goal: call that narrowed concern continuity-under-interruption. (recall id: efcd64a82b77)\n2. knowledge: the risk that a tool request mid-topic abandons in-progress reasoning. (recall id: 9b06edd)",
+		},
+		{
+			name:   "memory_stats",
+			tool:   "get_memory_stats",
+			output: `[{"tier":"working_memory","count":8},{"tier":"episodic_memory","count":2}]`,
+		},
 	}
-	if projected, ok := gatheredToolEvidenceOutcome(ctx); ok {
-		t.Fatalf("empty-recall must not be projected as gathered evidence, got %q", projected)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := &GuardContext{
+				UserPrompt:  "Return to the original topic and tell me whether the blocked write changed the recommendation.",
+				ToolResults: []ToolResultEntry{{ToolName: tc.tool, Output: tc.output}},
+			}
+			if projected, ok := gatheredToolEvidenceOutcome(ctx); ok {
+				t.Fatalf("memory-introspection (%s) must not be projected as gathered evidence, got %q", tc.tool, projected)
+			}
+		})
 	}
 }
 

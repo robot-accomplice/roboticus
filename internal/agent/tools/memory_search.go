@@ -189,16 +189,6 @@ func reinforceMemoryConfidence(ctx context.Context, store *db.Store, results []m
 // de-scaffolded for (v1.3.10 soak RCA continuity_after_blocked_execution).
 const emptyRecallSignal = "recall_empty"
 
-// ToolOutputIsEmptyRecall reports whether a tool result is the neutral
-// empty-recall signal (a topic recall that matched nothing). Such output
-// carries no answer content, so evidence-projection and verifier-recovery paths
-// must treat it as non-substantive and never ship it to the user as gathered
-// evidence: projecting it re-introduces the exact recall echo this signal was
-// de-scaffolded to prevent (soak RCA continuity_after_blocked_execution).
-func ToolOutputIsEmptyRecall(output string) bool {
-	return strings.Contains(output, emptyRecallSignal)
-}
-
 // renderMemoryResults turns candidates into a legible, de-tiered, ranked list.
 // The FTS triggers already store value-shaped content per tier
 // (semantic -> "category key: value", knowledge_facts -> "subject relation
