@@ -365,3 +365,24 @@ func TestRetrieveEpisodic_PromotedFallbackWhenActiveEmpty(t *testing.T) {
 		t.Fatalf("promoted memory must be recoverable when active recall is empty (M1); got %q", out)
 	}
 }
+
+// TestRetrieveEpisodic_DurableRecallIsFirstClass: a query-relevant PROMOTED (durable)
+// memory must be recalled even when active content also matches — durable memory is
+// ~80% of the store and must not be ignored (only surfaced as an empty-only fallback).
+func TestRetrieveEpisodic_DurableRecallIsFirstClass(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	// An active memory on an unrelated topic + a durable (promoted) memory on-topic.
+	_, _ = store.ExecContext(ctx,
+		`INSERT INTO episodic_memory (id, classification, content, importance, memory_state)
+		 VALUES (?, 'fact', 'the weather today is sunny and mild', 5, 'active')`, db.NewID())
+	_, _ = store.ExecContext(ctx,
+		`INSERT INTO episodic_memory (id, classification, content, importance, memory_state)
+		 VALUES (?, 'fact', 'the operator prefers the aegis chain for gcc islamic finance settlement', 8, 'promoted')`, db.NewID())
+
+	out := NewRetriever(DefaultRetrievalConfig(), DefaultTierBudget(), store).
+		retrieveEpisodic(ctx, "aegis chain settlement", nil, 500, 2)
+	if !strings.Contains(out, "aegis chain") {
+		t.Fatalf("query-relevant durable memory must be recalled first-class, not only when active is empty; got %q", out)
+	}
+}

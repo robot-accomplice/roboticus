@@ -202,3 +202,32 @@ func TestStoreKnowledgeFact_RejectsFragmentSubject(t *testing.T) {
 		t.Fatalf("legitimate fact not persisted: got %d rows, want 1", n)
 	}
 }
+
+// TestMarkContacted_ReinforcesSemanticConfidence: recalling a durable (semantic)
+// memory must raise its confidence, so usefulness keeps it above the 0.15 prune line
+// (reverses the exclude->decay->prune starvation). Episodic contact only resets the
+// clock (no confidence column in its prune).
+func TestMarkContacted_ReinforcesSemanticConfidence(t *testing.T) {
+	store := testTempStore(t)
+	repo := NewMemoryRepository(store)
+	ctx := context.Background()
+
+	_, err := store.ExecContext(ctx,
+		`INSERT INTO semantic_memory (id, category, key, value, confidence, memory_state)
+		 VALUES ('sem-r', 'k', 'key', 'a durable fact', 0.5, 'active')`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.MarkContacted(ctx, "semantic_memory", []string{"sem-r"}); err != nil {
+		t.Fatalf("MarkContacted: %v", err)
+	}
+
+	var conf float64
+	if err := store.QueryRowContext(ctx,
+		`SELECT confidence FROM semantic_memory WHERE id = 'sem-r'`).Scan(&conf); err != nil {
+		t.Fatalf("query: %v", err)
+	}
+	if conf <= 0.5 {
+		t.Fatalf("recall must reinforce durable confidence (0.5 + %g); got %.3f", RecallReinforcement, conf)
+	}
+}
