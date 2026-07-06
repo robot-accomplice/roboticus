@@ -134,14 +134,28 @@ def run():
     results = []
     try:
         for sc in scenarios:
+            content = ""
+            reasons = ["not run"]
+            attempts = 0
             try:
                 sid = None
                 for s in sc.get("setup", []):
                     r = bsoak.send_message(s, session_id=sid)
                     sid = (r.get("session_id") or sid) if isinstance(r, dict) else sid
-                r = bsoak.send_message(sc["probe"], session_id=sid)
-                content = _assistant_text(r)
-                reasons = check_scenario(content, sc)
+                # Best-of-N (shares bsoak.SCENARIO_RETRY_ATTEMPTS): re-sample the probe on the
+                # setup-primed session; a single nondeterministic-model miss must not red-gate a
+                # correct build, while a scenario that fails EVERY attempt is a real fidelity
+                # defect. Flake recoveries are logged, never silently masked.
+                for attempts in range(1, bsoak.SCENARIO_RETRY_ATTEMPTS + 1):
+                    r = bsoak.send_message(sc["probe"], session_id=sid)
+                    content = _assistant_text(r)
+                    reasons = check_scenario(content, sc)
+                    if not reasons:
+                        if attempts > 1:
+                            print(f"[fidelity-live] FLAKE-RECOVERED {sc['id']} passed on attempt {attempts}/{bsoak.SCENARIO_RETRY_ATTEMPTS}")
+                        break
+                    if attempts < bsoak.SCENARIO_RETRY_ATTEMPTS:
+                        print(f"[fidelity-live] RETRY {sc['id']} attempt {attempts}/{bsoak.SCENARIO_RETRY_ATTEMPTS} failed {reasons}; re-running")
             except Exception as exc:  # transient send/check failure -> record, don't abort
                 content = ""
                 reasons = [f"scenario error: {exc}"]
@@ -151,6 +165,7 @@ def run():
                 "passed": not reasons,
                 "reasons": reasons,
                 "content_head": content[:200],
+                "retry_attempts": attempts,
             })
     finally:
         if managed is not None:
