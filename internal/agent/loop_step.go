@@ -86,5 +86,55 @@ func (l *Loop) stepPersisting(ctx context.Context, session *Session) {
 		l.transition(ActionFinish)
 		return
 	}
+	// A-12 shaping: if this observe cycle ONLY hydrated tools via request_tools (no real
+	// tool call yet), return to think with the newly hydrated tools live so the model
+	// CALLS them. reflect disables tools (req.Tools=nil), so reflecting here could only
+	// narrate the hydration ("Loaded: X. Call them directly now.") and finalize it —
+	// which is the tool-stall defect. Bounded by MaxTurns + wall-clock deadline + detectLoop.
+	if onlyRequestToolsHydratedThisCycle(session) {
+		// Generation shaping (not a guard): carry a continuation instruction into the
+		// next think turn so the model CALLS the tools it just loaded instead of
+		// narrating the hydration back as an answer. This closes the residual parrot
+		// path that deleting the reactive plumbing guard exposed — by shaping the model
+		// toward the tool call, not by re-adding a string filter on the output.
+		artifact := session.BuildContinuationArtifact(
+			"You just loaded these tools via request_tools. Call them now to do the work; do not describe the hydration.",
+			continuationInstruction)
+		session.SetContinuationArtifact(&artifact)
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("hydration_forces_continuation", "info",
+				"forced a think iteration after a bare tool-hydration step",
+				"The most recent observation was a request_tools hydration with no other tool call, so the framework returned to think (tools live) with a continuation instruction so the model calls the tools it just loaded instead of narrating the hydration.",
+				map[string]any{"source": "post_hydration_forced_continuation"})
+		}
+		l.transition(ActionThink)
+		return
+	}
 	l.transition(ActionReflect)
+}
+
+// onlyRequestToolsHydratedThisCycle reports whether the most recent contiguous run of
+// tool-result messages were ALL request_tools hydrations — i.e. this observe cycle only
+// loaded tools onto the surface and has not called a real tool yet. When true the loop
+// returns to think (with the hydrated tools live) so the model actually calls them,
+// rather than reflect (which disables tools) and finalize the bare hydration. Bounded by
+// MaxTurns + the wall-clock deadline + detectLoop, so a model that only ever hydrates
+// still terminates.
+// requestToolsName is the tool name emitted by tools.RequestToolsTool.Name(); the
+// hydration predicate keys off it in tool-result messages.
+const requestToolsName = "request_tools"
+
+func onlyRequestToolsHydratedThisCycle(session *Session) bool {
+	msgs := session.Messages()
+	sawHydration := false
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role != "tool" {
+			break
+		}
+		if msgs[i].Name != requestToolsName {
+			return false
+		}
+		sawHydration = true
+	}
+	return sawHydration
 }
