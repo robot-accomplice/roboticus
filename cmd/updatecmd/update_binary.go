@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/core"
 	"roboticus/internal/update"
 	"runtime"
 )
@@ -173,8 +174,36 @@ func performUpdate(ctx context.Context, rel LatestRelease, skipConfirm bool) err
 	// systemd kills it 203/EXEC). Best-effort; never fails a completed update.
 	ensureBinaryLaunchable(execPath)
 
+	// F10: the install marker records where the installer put the binary. If this
+	// in-place update landed at a DIFFERENT path than the recorded install location,
+	// the service (registered against one path) and the binary may have drifted — warn
+	// so the operator can reconcile (reinstall the service). Advisory only: the marker
+	// is never trusted to redirect anything, only to flag a mismatch.
+	if rec := core.RecordedInstallPath(); installPathDrifted(rec, execPath) {
+		cmdutil.PrintWarn("updated binary at %s differs from the installer-recorded path %s; if you run roboticus as a service, reinstall it so its registered path matches", execPath, rec)
+	}
+
 	cmdutil.PrintOK("Updated to %s", rel.TagName)
 	return nil
+}
+
+// installPathDrifted reports whether the installer-recorded path names a DIFFERENT real
+// file than the just-updated executable — used only for an advisory warning. It compares
+// by file IDENTITY (os.SameFile: device+inode), so a case-only difference (Windows is
+// case-insensitive) or any path-form difference for the SAME file does not false-positive.
+func installPathDrifted(recorded, execPath string) bool {
+	if recorded == "" || execPath == "" || recorded == execPath {
+		return false
+	}
+	ri, err := os.Stat(recorded)
+	if err != nil {
+		return false
+	}
+	ei, err := os.Stat(execPath)
+	if err != nil {
+		return false
+	}
+	return !os.SameFile(ri, ei)
 }
 
 // copyFile copies src to dst using read+write (works across filesystems).
