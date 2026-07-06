@@ -108,6 +108,94 @@ func TestEpisodicPromotion_FallbackWithoutLLM(t *testing.T) {
 	}
 }
 
+// TestEpisodicPromotion_DistinctFactSharingPrefixNotLost reproduces A1: the promotion
+// key was a bare 80-char content prefix with no disambiguating hash, and the
+// ON CONFLICT(category,key) upsert never wrote value=excluded.value. So a promoted
+// fact whose longest member shares its first 80 chars with an existing semantic entry
+// of the same category collides on (category,key) and its distilled value is silently
+// discarded. Here a pre-existing semantic row occupies the colliding key; the promoted
+// fact must still land somewhere rather than vanish.
+func TestEpisodicPromotion_DistinctFactSharingPrefixNotLost(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+
+	// 83-char shared prefix -> every variant truncates to the SAME 80-char key,
+	// so the promotion key is deterministic regardless of which entry scores "best".
+	prefix := "the production incident postmortem review meeting notes summary document reference "
+	if len(prefix) < 80 {
+		t.Fatalf("prefix must exceed the 80-char key truncation, got %d", len(prefix))
+	}
+	collidingKey := prefix[:80]
+
+	// A distinct pre-existing semantic fact already occupies that (category,key).
+	_, _ = store.ExecContext(ctx,
+		`INSERT INTO semantic_memory (id, category, key, value, confidence, memory_state)
+		 VALUES (?, 'tool_event', ?, 'unrelated preexisting fact about billing cycles', 0.7, 'active')`,
+		db.NewID(), collidingKey)
+
+	// Episodic cluster: shared 80-char prefix + varied suffixes (Jaccard 0.5-0.85 so
+	// it survives dedup and promotes). best.content[:80] == collidingKey.
+	for _, s := range []string{
+		"root cause was expired tls certificate on gateway alpha node one",
+		"root cause was misconfigured dns entry on gateway beta node two",
+		"root cause was exhausted disk quota on gateway gamma node three",
+	} {
+		_, _ = store.ExecContext(ctx,
+			`INSERT INTO episodic_memory (id, classification, content, importance)
+			 VALUES (?, 'tool_event', ?, 5)`,
+			db.NewID(), prefix+s)
+	}
+
+	distilled := "DISTILLED PROMOTED FACT gateway node incident root causes"
+	pipe := NewConsolidationPipeline()
+	pipe.MinInterval = 0
+	pipe.Distiller = &mockDistiller{outputs: []string{distilled}}
+	report := pipe.Run(ctx, store)
+	if report.Promoted < 1 {
+		t.Fatalf("precondition: expected the episodic cluster to promote, got %d (deduped=%d)", report.Promoted, report.Deduped)
+	}
+
+	// The distilled promoted fact must be present — not silently dropped by the
+	// key collision with the pre-existing entry.
+	var found int
+	if err := store.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM semantic_memory WHERE value = ?`, distilled).Scan(&found); err != nil {
+		t.Fatalf("query promoted value: %v", err)
+	}
+	if found < 1 {
+		t.Fatalf("promoted distilled fact was lost to the 80-char key collision (value not found)")
+	}
+}
+
+// TestTierStateSync_DemotesStaleEpisodicIndex reproduces A2: Phase4_TierStateSync's
+// episodic branch filtered source_table='episodic' but every writer stores
+// 'episodic_memory', so the branch matched zero rows and a stale/promoted episodic
+// entry's index confidence was never demoted — superseded episodic facts keep
+// surfacing at full confidence.
+func TestTierStateSync_DemotesStaleEpisodicIndex(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+
+	epID := db.NewID()
+	_, _ = store.ExecContext(ctx,
+		`INSERT INTO episodic_memory (id, classification, content, importance, memory_state)
+		 VALUES (?, 'tool_event', 'a stale episodic fact that should stop surfacing', 5, 'stale')`, epID)
+	_, _ = store.ExecContext(ctx,
+		`INSERT INTO memory_index (id, source_table, source_id, summary, confidence)
+		 VALUES (?, 'episodic_memory', ?, 'summary', 0.9)`, db.NewID(), epID)
+
+	NewConsolidationPipeline().Phase4_TierStateSync(ctx, store)
+
+	var conf float64
+	if err := store.QueryRowContext(ctx,
+		`SELECT confidence FROM memory_index WHERE source_id = ?`, epID).Scan(&conf); err != nil {
+		t.Fatalf("query index confidence: %v", err)
+	}
+	if conf > 0.1 {
+		t.Fatalf("stale episodic index confidence should be demoted to 0.1, got %.2f (dead branch)", conf)
+	}
+}
+
 func TestEpisodicPromotion_CostCap(t *testing.T) {
 	store := testutil.TempStore(t)
 	ctx := context.Background()

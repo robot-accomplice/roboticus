@@ -245,10 +245,13 @@ func TestPhase4_TierStateSync(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Create an index entry for it with high confidence.
+	// Create an index entry for it with high confidence. source_table MUST be
+	// 'episodic_memory' — the value every writer actually stores (the prior test used
+	// the fictional 'episodic', so it passed while production 'episodic_memory' rows
+	// were never synced).
 	_, err = store.ExecContext(ctx,
 		`INSERT INTO memory_index (id, source_table, source_id, summary, confidence)
-		 VALUES ('mi-ep', 'episodic', 'ep-pruned', 'pruned content', 0.9)`)
+		 VALUES ('mi-ep', 'episodic_memory', 'ep-pruned', 'pruned content', 0.9)`)
 	if err != nil {
 		t.Fatal(err)
 	}

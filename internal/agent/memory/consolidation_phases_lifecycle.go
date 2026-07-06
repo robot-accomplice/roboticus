@@ -85,12 +85,17 @@ func (p *ConsolidationPipeline) phaseEpisodicPromotion(ctx context.Context, stor
 			}
 		}
 
-		// Create semantic entry.
-		key := safeUTF8Truncate(best.content, 80)
+		// Create semantic entry. The key MUST carry a content hash (semanticKey, the
+		// same convention the ingestion path uses) — a bare content prefix collides
+		// two distinct facts that share their first chars onto one (category,key), and
+		// the upsert must write value=excluded.value, or the colliding fact's value is
+		// silently discarded (load-bearing semantic-fact loss during consolidation).
+		key := semanticKey(best.content)
 		_, err := store.ExecContext(ctx,
 			`INSERT INTO semantic_memory (id, category, key, value, confidence, memory_state, state_reason)
 			 VALUES (?, ?, ?, ?, 0.7, 'active', 'promoted from episodic')
 			 ON CONFLICT(category, key) DO UPDATE SET
+			   value = excluded.value,
 			   confidence = MAX(confidence, 0.7),
 			   updated_at = datetime('now')`,
 			db.NewID(), best.classification, key, semanticValue)
