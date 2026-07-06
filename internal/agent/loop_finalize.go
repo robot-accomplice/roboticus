@@ -17,8 +17,7 @@ func (l *Loop) finalizeContent(session *Session) string {
 	// must not ship: it once surfaced a `### Ran Playwright code … [ref=e2]`
 	// snapshot as a geopolitical sitrep. Prefer a synthesis from the readable tool
 	// evidence; if none is readable, report the limitation honestly.
-	if strings.TrimSpace(content) == "" || agenttools.ToolOutputLacksReadableContent(content) ||
-		agenttools.IsRequestToolsPlumbing(content) {
+	if strings.TrimSpace(content) == "" || agenttools.ToolOutputLacksReadableContent(content) {
 		if synth := l.synthesizeFromToolResults(session); strings.TrimSpace(synth) != "" &&
 			!agenttools.ToolOutputLacksReadableContent(synth) {
 			return synth

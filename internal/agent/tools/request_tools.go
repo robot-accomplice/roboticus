@@ -36,7 +36,13 @@ func (t *RequestToolsTool) Execute(_ context.Context, params string, tctx *Conte
 	loaded, unknown := tctx.RequestTools(p.Names)
 	var b strings.Builder
 	if len(loaded) > 0 {
-		fmt.Fprintf(&b, "Loaded: %s. Call them directly now.", strings.Join(loaded, ", "))
+		// Factual tool-surface status, NOT an imperative: an earlier imperative
+		// ("Call them directly now.") was parroted back to the user as an answer. The
+		// loop now forces a think iteration (with a continuation instruction) after a
+		// bare hydration so the model calls these on its own; this string only reports
+		// what became available. A model can still parrot any string, but that residual
+		// is bounded by MaxTurns/deadline, not shipped structurally as it was before.
+		fmt.Fprintf(&b, "Hydrated onto your tool surface: %s.", strings.Join(loaded, ", "))
 	}
 	if len(unknown) > 0 {
 		if b.Len() > 0 {
@@ -45,33 +51,4 @@ func (t *RequestToolsTool) Execute(_ context.Context, params string, tctx *Conte
 		fmt.Fprintf(&b, "Not in the catalog: %s. Check the tool catalog for exact names.", strings.Join(unknown, ", "))
 	}
 	return &Result{Output: b.String()}, nil
-}
-
-// IsRequestToolsPlumbing reports whether s is (or is dominated by) a request_tools
-// tool-RESULT string — the hydration/catalog plumbing this tool returns. request_tools
-// is a two-step tool (load a tool now, call it on the NEXT step), and a small model
-// sometimes PARROTS the result as its final answer instead of taking that next step
-// (recorded: "Loaded: web_search. Call them directly now." and "Not in the catalog:
-// rust-cli-tools. …" delivered to the user as answers). Such a "final answer" is tool
-// plumbing, not a response, so the loop must not ship it (finalizeContent treats it
-// like unreadable machine noise: synthesize from real evidence or report honestly).
-// The markers below are exactly the stable suffix/prefix strings Execute emits above;
-// TestIsRequestToolsPlumbing_MatchesExecuteOutput guards them against drift.
-func IsRequestToolsPlumbing(s string) bool {
-	t := strings.ToLower(strings.TrimSpace(s))
-	if t == "" {
-		return false
-	}
-	for _, marker := range []string{
-		"call them directly now.",                 // "Loaded: <names>. Call them directly now."
-		"not in the catalog:",                     // "Not in the catalog: <names>. …"
-		"check the tool catalog for exact names.", // invalid-name variant tail
-		"no tool names provided.",                 // empty-args result
-		"tool hydration is unavailable",           // no-hook result
-	} {
-		if strings.Contains(t, marker) {
-			return true
-		}
-	}
-	return false
 }
