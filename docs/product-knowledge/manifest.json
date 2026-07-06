@@ -1,7 +1,7 @@
 {
   "schema_version": "0.1.0",
   "pack_version": "1.4.0.2",
-  "release": "v1.4.0",
+  "release": "v1.4.1",
   "authority": "source_backed",
   "rules": [
     "do_not_store_derivable_content",
