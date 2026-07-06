@@ -79,6 +79,15 @@ func gatheredToolEvidenceOutcome(ctx *GuardContext) (string, bool) {
 		if toolResultSignalsFailure(tr) {
 			continue
 		}
+		// An empty-recall signal (a memory lookup that matched nothing) carries no
+		// answer content. Projecting it as "gathered evidence" ships a content-free
+		// echo OVER the model's own synthesis and re-introduces the recall echo that
+		// emptyRecallSignal was de-scaffolded to prevent (soak RCA
+		// continuity_after_blocked_execution: a correct model answer was replaced by
+		// the recall_empty echo, which then false-passed the keyword check). Skip it.
+		if agenttools.ToolOutputIsEmptyRecall(tr.Output) {
+			continue
+		}
 		body := strings.TrimSpace(tr.Output)
 		if tr.ReadProof != nil && strings.TrimSpace(tr.ReadProof.Content) != "" {
 			body = strings.TrimSpace(tr.ReadProof.Content)

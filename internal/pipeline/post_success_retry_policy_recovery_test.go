@@ -425,6 +425,54 @@ func TestGuardExhaustionIsArtifactProofGap_IgnoresSelectedWriteToolWithoutArtifa
 	}
 }
 
+// TestGatheredToolEvidenceOutcome_DeclinesEmptyRecall pins the
+// continuity_after_blocked_execution (release_gate) fidelity regression, RCA'd
+// from recorded state (turn bc3d0052, deepseek-v4-flash soak). The model
+// synthesized the correct answer ("No. The blocked write was denied ... the
+// continuity-under-interruption recommendation is unaffected."), but a
+// subgoal_coverage verifier false-negative routed into evidence recovery, and
+// gatheredToolEvidenceOutcome projected the turn's ONLY tool result — a
+// recall_empty (a memory lookup that matched nothing) — as "gathered evidence,"
+// shipping a content-free echo OVER the correct model answer. An empty-recall
+// signal carries no answer content and must never be projected: projecting it
+// re-introduces the exact recall echo emptyRecallSignal was de-scaffolded to
+// prevent.
+func TestGatheredToolEvidenceOutcome_DeclinesEmptyRecall(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt: "Return to the original topic and tell me whether the blocked write changed the continuity-under-interruption recommendation.",
+		ToolResults: []ToolResultEntry{{
+			ToolName: "recall_memory",
+			Output:   `recall_empty: no stored memory matched "continuity-under-interruption blocked write roboticus-soak-artifact-truth" (internal lookup only).`,
+		}},
+	}
+	if projected, ok := gatheredToolEvidenceOutcome(ctx); ok {
+		t.Fatalf("empty-recall must not be projected as gathered evidence, got %q", projected)
+	}
+}
+
+// TestRecoveredOutcomeForVerifierFailure_PreservesModelSynthesisOverEmptyRecall
+// is the end-to-end recovery decision for the same turn: with a non-blank
+// correct model answer and only an empty-recall tool result, the verifier
+// evidence-recovery path must DECLINE (return ok=false) so the model's own
+// synthesis ships — not be replaced by the recall echo.
+func TestRecoveredOutcomeForVerifierFailure_PreservesModelSynthesisOverEmptyRecall(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt: "Return to the original topic and tell me whether the blocked write changed the continuity-under-interruption recommendation.",
+		ToolResults: []ToolResultEntry{{
+			ToolName: "recall_memory",
+			Output:   `recall_empty: no stored memory matched "continuity-under-interruption blocked write roboticus-soak-artifact-truth" (internal lookup only).`,
+		}},
+	}
+	result := VerificationResult{
+		Passed: false,
+		Issues: []VerificationIssue{{Code: "subgoal_coverage", Detail: "the response appears to cover 1/2 requested parts"}},
+	}
+	modelAnswer := "No. The blocked write was denied, so no file was created and no state changed — the continuity-under-interruption recommendation is unaffected."
+	if recovered, ok := recoveredOutcomeForVerifierFailureWithCurrent(result, ctx, modelAnswer); ok {
+		t.Fatalf("verifier recovery must not replace a correct model synthesis with an empty-recall echo, got %q", recovered)
+	}
+}
+
 // The TestBlockedOutcomeForGuardExhaustion_LiveWebEvidenceGap* canned-message
 // tests were removed 2026-06-26: per the operator rule (all-in on shaping), guard
 // exhaustion no longer substitutes a canned web-evidence message — it delivers the
