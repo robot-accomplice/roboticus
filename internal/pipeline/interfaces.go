@@ -95,7 +95,11 @@ type Ingestor interface {
 // background worker alongside IngestTurn. This keeps the always-required Ingestor
 // port narrow while wiring the engine producer with no extra config.
 type CompactionDigester interface {
-	RunCompactionDigest(ctx context.Context, session *session.Session)
+	// RunCompactionDigest builds and stores a session's compaction digest from the
+	// persisted message projection (db.LoadRecentContextMessages), the SAME base the
+	// runtime reloads — so it never touches the live session (no race) and the digest's
+	// coverage boundary aligns with what the consumer sees.
+	RunCompactionDigest(ctx context.Context, sessionID string)
 }
 
 // NicknameRefiner generates session nicknames via LLM.

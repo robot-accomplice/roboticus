@@ -327,7 +327,10 @@ func (p *Pipeline) submitCompactionDigest(taskName string, sess *session.Session
 	if !ok {
 		return
 	}
+	// The producer reloads the persisted projection from the DB by id (it never reads
+	// the live session), so there is nothing to snapshot and no race — just pass the id.
+	sid := sess.ID
 	p.bgWorker.Submit(taskName, func(bgCtx context.Context) {
-		digester.RunCompactionDigest(bgCtx, sess)
+		digester.RunCompactionDigest(bgCtx, sid)
 	})
 }

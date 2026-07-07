@@ -5,10 +5,65 @@ import (
 	"strings"
 	"testing"
 
+	"roboticus/internal/compaction"
 	"roboticus/internal/db"
+	"roboticus/internal/llm"
 	"roboticus/internal/session"
 	"roboticus/testutil"
 )
+
+// TestRunCompactionDigest_BuildsFromPersistedBase is the Finding-1 regression: the
+// producer must build the digest from the SAME persisted session_messages base the
+// consumer reloads (db.LoadRecentContextMessages), NOT the live session. The live
+// session carries tool results + intermediate ReAct/empty-content assistant turns that
+// are never persisted, so a live window indexes a different message at the coverage
+// boundary than the consumer reloads -> the fingerprint never matches and the digest is
+// discarded unused. Sharing one persisted base is the fix.
+func TestRunCompactionDigest_BuildsFromPersistedBase(t *testing.T) {
+	store := testutil.TempStore(t)
+	mm := NewManager(DefaultConfig(), store)
+	ctx := context.Background()
+	sid := db.NewID()
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO sessions (id, agent_id, status) VALUES (?, 'a', 'active')`, sid); err != nil {
+		t.Fatalf("seed session: %v", err)
+	}
+	// Persist ONLY user + final-assistant rows (exactly what the real pipeline persists).
+	persist := func(role, content string) {
+		if _, err := store.ExecContext(ctx,
+			`INSERT INTO session_messages (id, session_id, role, content) VALUES (?, ?, ?, ?)`,
+			db.NewID(), sid, role, content); err != nil {
+			t.Fatalf("persist: %v", err)
+		}
+	}
+	for i := 0; i < 8; i++ {
+		persist("user", "question about the deployment with 42 items")
+		persist("assistant", "checking now, here is a longer answer with prose content")
+	}
+
+	mm.RunCompactionDigest(ctx, sid)
+	rec, err := db.NewSessionDigestRepository(store).LoadLatest(ctx, sid)
+	if err != nil || rec == nil {
+		t.Fatalf("no digest stored: %v", err)
+	}
+
+	// The boundary must anchor to the persisted base the consumer reloads.
+	rows, err := store.LoadRecentContextMessages(ctx, sid)
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	base := make([]llm.Message, 0, len(rows))
+	for _, r := range rows {
+		base = append(base, llm.Message{Role: r.Role, Content: r.Content})
+	}
+	older := base[:len(base)-compactionKeepRecentTurns]
+	if rec.SourceMessages != len(older) {
+		t.Fatalf("SourceMessages must count the persisted older window; got %d want %d", rec.SourceMessages, len(older))
+	}
+	if rec.BoundaryFingerprint != compaction.MessageFingerprint(older[len(older)-1]) {
+		t.Fatal("boundary fingerprint must anchor to the persisted boundary so the consumer's reload matches")
+	}
+}
 
 // buildDigestableSession returns a session whose older window carries a
 // load-bearing quantitative fact ("160") plus enough turns to compact.
@@ -20,18 +75,33 @@ func buildDigestableSession(t *testing.T, store *db.Store) *session.Session {
 		t.Fatalf("seed session: %v", err)
 	}
 	sess := session.New(sessionID, "test-agent", "test-scope")
+	// PERSIST each message to session_messages (the base the producer reloads via
+	// LoadRecentContextMessages) AND mirror into the in-memory session — so the test
+	// exercises the real produce path, not a hand-built list.
+	add := func(role, content string) {
+		if _, err := store.ExecContext(context.Background(),
+			`INSERT INTO session_messages (id, session_id, role, content) VALUES (?, ?, ?, ?)`,
+			db.NewID(), sessionID, role, content); err != nil {
+			t.Fatalf("persist message: %v", err)
+		}
+		if role == "user" {
+			sess.AddUserMessage(content)
+		} else {
+			sess.AddAssistantMessage(content, nil)
+		}
+	}
 	// Older window (will be compacted): includes a load-bearing count.
-	sess.AddUserMessage("How many markdown files are under docs?")
-	sess.AddAssistantMessage("I scanned the tree. There are 160 markdown files under docs.", nil)
+	add("user", "How many markdown files are under docs?")
+	add("assistant", "I scanned the tree. There are 160 markdown files under docs.")
 	for i := 0; i < 6; i++ {
-		sess.AddUserMessage("Tell me more about the project, please, with lots of filler context.")
-		sess.AddAssistantMessage("Sure, here is a long elaboration with filler content and prose.", nil)
+		add("user", "Tell me more about the project, please, with lots of filler context.")
+		add("assistant", "Sure, here is a long elaboration with filler content and prose.")
 	}
 	// Recent tail (kept verbatim, not compacted).
-	sess.AddUserMessage("What is next?")
-	sess.AddAssistantMessage("Next we ship.", nil)
-	sess.AddUserMessage("Great.")
-	sess.AddAssistantMessage("Acknowledged.", nil)
+	add("user", "What is next?")
+	add("assistant", "Next we ship.")
+	add("user", "Great.")
+	add("assistant", "Acknowledged.")
 	return sess
 }
 
@@ -43,7 +113,7 @@ func TestRunCompactionDigest_ProducesPreservedDigest(t *testing.T) {
 	mm := NewManager(DefaultConfig(), store)
 	sess := buildDigestableSession(t, store)
 
-	mm.RunCompactionDigest(context.Background(), sess)
+	mm.RunCompactionDigest(context.Background(), sess.ID)
 
 	rec, err := db.NewSessionDigestRepository(store).LoadLatest(context.Background(), sess.ID)
 	if err != nil {
@@ -72,13 +142,13 @@ func TestRunCompactionDigest_Idempotent(t *testing.T) {
 	sess := buildDigestableSession(t, store)
 	repo := db.NewSessionDigestRepository(store)
 
-	mm.RunCompactionDigest(context.Background(), sess)
+	mm.RunCompactionDigest(context.Background(), sess.ID)
 	first, err := repo.LoadLatest(context.Background(), sess.ID)
 	if err != nil || first == nil {
 		t.Fatalf("first run: %v (rec=%v)", err, first)
 	}
 
-	mm.RunCompactionDigest(context.Background(), sess)
+	mm.RunCompactionDigest(context.Background(), sess.ID)
 	second, err := repo.LoadLatest(context.Background(), sess.ID)
 	if err != nil || second == nil {
 		t.Fatalf("second run: %v (rec=%v)", err, second)
@@ -96,7 +166,7 @@ func TestRunCompactionDigest_Idempotent(t *testing.T) {
 // without a store (mirrors IngestTurn's guard).
 func TestRunCompactionDigest_NoStore_NoPanic(t *testing.T) {
 	mm := NewManager(DefaultConfig(), nil)
-	mm.RunCompactionDigest(context.Background(), session.New("s", "a", "b"))
+	mm.RunCompactionDigest(context.Background(), "s")
 }
 
 // TestRunCompactionDigest_TooShort_NoDigest proves a short session (no older
@@ -113,7 +183,7 @@ func TestRunCompactionDigest_TooShort_NoDigest(t *testing.T) {
 	sess.AddUserMessage("hi")
 	sess.AddAssistantMessage("hello", nil)
 
-	mm.RunCompactionDigest(context.Background(), sess)
+	mm.RunCompactionDigest(context.Background(), sess.ID)
 
 	rec, err := db.NewSessionDigestRepository(store).LoadLatest(context.Background(), sess.ID)
 	if err != nil {

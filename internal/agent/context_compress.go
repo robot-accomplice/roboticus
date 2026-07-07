@@ -34,6 +34,7 @@
 package agent
 
 import (
+	"roboticus/internal/compaction"
 	"roboticus/internal/llm"
 )
 
@@ -98,8 +99,17 @@ func isCompressibleHistoryMessage(msg llm.Message) bool {
 // [1, len(messages)]); otherwise it returns the window unchanged + false so the
 // caller falls back to the normal compression path. The digest already preserved
 // every load-bearing token from messages[:sourceMessages] (compaction.Engine proof).
-func consumeDigest(messages, digest []llm.Message, sourceMessages int) ([]llm.Message, bool) {
+func consumeDigest(messages, digest []llm.Message, sourceMessages int, boundaryFP string) ([]llm.Message, bool) {
 	if len(digest) == 0 || sourceMessages <= 0 || sourceMessages > len(messages) {
+		return messages, false
+	}
+	// IDENTITY ANCHOR (not a bare count): the digest covers messages[:sourceMessages]
+	// AS THEY WERE at produce time. Verify the boundary (last-covered) message still
+	// sits at that index. A front-slide — messages aged out of the reloaded window —
+	// shifts the boundary to a lower index, so this fingerprint check fails and we fall
+	// back to the ladder instead of splicing at a stale count and DROPPING live,
+	// uncovered messages. Empty fingerprint (legacy digest) is treated as unsafe.
+	if boundaryFP == "" || compaction.MessageFingerprint(messages[sourceMessages-1]) != boundaryFP {
 		return messages, false
 	}
 	out := make([]llm.Message, 0, len(digest)+len(messages)-sourceMessages)

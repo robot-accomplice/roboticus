@@ -13,13 +13,14 @@ import (
 // internal/db does not import internal/llm (which imports internal/db) — the
 // memory package owns the marshal/unmarshal at the boundary.
 type SessionDigestRecord struct {
-	SessionID          string
-	DigestMessagesJSON string
-	ProofSummary       string
-	AllPreserved       bool
-	SourceTokens       int
-	DigestTokens       int
-	SourceMessages     int // count of leading source messages this digest represents (coverage boundary)
+	SessionID           string
+	DigestMessagesJSON  string
+	ProofSummary        string
+	AllPreserved        bool
+	SourceTokens        int
+	DigestTokens        int
+	SourceMessages      int    // count of leading source messages this digest represents (coverage boundary)
+	BoundaryFingerprint string // identity of the last covered message; lets the consumer detect a slid window before splicing (empty on legacy rows)
 }
 
 // SessionDigestRepository persists per-session runtime compaction digests.
@@ -42,8 +43,8 @@ func (r *SessionDigestRepository) Save(ctx context.Context, rec SessionDigestRec
 	}
 	_, err := r.q.ExecContext(ctx,
 		`INSERT INTO session_digests
-		     (id, session_id, digest_messages_json, proof_summary, all_preserved, source_tokens, digest_tokens, source_messages)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		     (id, session_id, digest_messages_json, proof_summary, all_preserved, source_tokens, digest_tokens, source_messages, boundary_fingerprint)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		NewID(),
 		rec.SessionID,
 		rec.DigestMessagesJSON,
@@ -52,6 +53,7 @@ func (r *SessionDigestRepository) Save(ctx context.Context, rec SessionDigestRec
 		rec.SourceTokens,
 		rec.DigestTokens,
 		rec.SourceMessages,
+		rec.BoundaryFingerprint,
 	)
 	return err
 }
@@ -66,7 +68,8 @@ func (r *SessionDigestRepository) LoadLatest(ctx context.Context, sessionID stri
 		        all_preserved,
 		        source_tokens,
 		        digest_tokens,
-		        source_messages
+		        source_messages,
+		        COALESCE(boundary_fingerprint, '')
 		   FROM session_digests
 		  WHERE session_id = ?
 		  ORDER BY created_at DESC, rowid DESC
@@ -83,6 +86,7 @@ func (r *SessionDigestRepository) LoadLatest(ctx context.Context, sessionID stri
 		&rec.SourceTokens,
 		&rec.DigestTokens,
 		&rec.SourceMessages,
+		&rec.BoundaryFingerprint,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil

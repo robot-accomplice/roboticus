@@ -69,6 +69,14 @@ func (a *ingestorAdapter) IngestTurn(ctx context.Context, session *session.Sessi
 	a.m.IngestTurn(ctx, session)
 }
 
+// RunCompactionDigest forwards the optional pipeline.CompactionDigester capability to
+// the wrapped Manager (A3 — activate the compaction Engine in prod). Without this
+// method the pipeline's `ingestor.(CompactionDigester)` assertion silently fails and
+// the Engine never runs (0 digests) — the capability was swallowed by this adapter.
+func (a *ingestorAdapter) RunCompactionDigest(ctx context.Context, sessionID string) {
+	a.m.RunCompactionDigest(ctx, sessionID)
+}
+
 // resolveToolSearchConfig translates the operator-facing core.ToolSearchConfig
 // into the agent-local agenttools.ToolSearchConfig used at ranking time.
 // Zero-valued fields fall back to the package default so a partially-filled
