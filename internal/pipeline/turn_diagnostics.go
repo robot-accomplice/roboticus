@@ -309,7 +309,7 @@ func (r *TurnDiagnosticsRecorder) SnapshotForFlush(finalStatus string) (TurnDiag
 			summary.RecommendationsJSON = string(buf)
 		}
 	}
-	derivedStatus := diagnosticsStatusFromEvents(r.events)
+	derivedStatus := finalTurnStatus(summary, r.events)
 	if summary.Status == "" || summary.Status == diagStatusRunning || summary.Status == diagStatusOK || (summary.Status == diagStatusDegraded && derivedStatus == diagStatusOK) {
 		summary.Status = derivedStatus
 	}

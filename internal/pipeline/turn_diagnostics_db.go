@@ -91,7 +91,7 @@ func (p *Pipeline) storeTurnDiagnostics(ctx context.Context, dr *TurnDiagnostics
 		return
 	}
 	if summary.Status == "" {
-		summary.Status = diagnosticsStatusFromEvents(events)
+		summary.Status = finalTurnStatus(summary, events)
 	}
 	summary = DeriveInterpretiveDiagnosticsSummary(summary, events)
 

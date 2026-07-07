@@ -280,6 +280,34 @@ func diagnosticsStatusFromEvents(events []TurnDiagnosticEvent) string {
 	return diagStatusOK
 }
 
+// finalTurnStatus derives the turn status from events, then applies the F-A3
+// toolless-stall override: a turn that was OFFERED tools but executed NONE while a
+// liveness warning fired is a silent failure (the model stalled and took no action),
+// which diagnosticsStatusFromEvents alone reports "ok" because stage_liveness_warning
+// is excluded from degradation. Surface it as degraded (no-silent-failures). Guarded on
+// the liveness signal so a legitimate no-tool conversational answer stays ok.
+func finalTurnStatus(summary TurnDiagnosticSummary, events []TurnDiagnosticEvent) string {
+	status := diagnosticsStatusFromEvents(events)
+	if status == diagStatusOK && toollessStallSilentFailure(summary, events) {
+		return diagStatusDegraded
+	}
+	return status
+}
+
+// toollessStallSilentFailure reports whether a turn was offered tools, executed none,
+// and stalled (a stage_liveness_warning fired) — the recorded silent-failure signature.
+func toollessStallSilentFailure(summary TurnDiagnosticSummary, events []TurnDiagnosticEvent) bool {
+	if summary.RequestTools == 0 || summary.ToolCallCount > 0 {
+		return false
+	}
+	for _, ev := range events {
+		if ev.Type == "stage_liveness_warning" {
+			return true
+		}
+	}
+	return false
+}
+
 func diagnosticsEventsShowCleanGuardRecovery(events []TurnDiagnosticEvent) bool {
 	hasRecoverableGuardRetry := false
 	for _, ev := range events {
