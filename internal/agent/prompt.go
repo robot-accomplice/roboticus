@@ -172,14 +172,19 @@ func BuildSystemPromptParts(cfg PromptConfig) (stableOut, dynamicOut string) {
 	// onboarding, inspection/source/destination hints, focused tool profiles).
 	dynamic = append(dynamic, buildDynamicTargetedSections(cfg)...)
 
-	// 10. Runtime metadata — enriched (Rust parity). Carries the per-turn local
-	// time, so it must live in the dynamic tail.
-	dynamic = append(dynamic, buildRuntimeMetadataBlock(cfg))
-
-	// 11. Obsidian directive (#52).
+	// 10. Obsidian directive (#52). Emitted BEFORE runtime metadata so the
+	// guaranteed-per-turn local time is the ABSOLUTE-last dynamic block: a
+	// time tick then invalidates only the trailing metadata, never a
+	// (session-stable) obsidian directive ahead of it in the KV prefix.
 	if obsBlock := buildObsidianDirective(cfg); obsBlock != "" {
 		dynamic = append(dynamic, obsBlock)
 	}
+
+	// 11. Runtime metadata — enriched (Rust parity). Carries the per-turn local
+	// time, so it lands LAST in the dynamic tail: the most-volatile block sits at
+	// the very end of the prompt, minimizing the tokens a per-turn tick re-prefills
+	// (the llama.cpp KV cache reuses everything up to the first changed token).
+	dynamic = append(dynamic, buildRuntimeMetadataBlock(cfg))
 
 	return joinPromptSections(stable, cfg.BoundaryKey), joinPromptSections(dynamic, cfg.BoundaryKey)
 }
