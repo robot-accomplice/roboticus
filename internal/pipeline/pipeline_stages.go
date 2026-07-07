@@ -327,12 +327,10 @@ func (p *Pipeline) submitCompactionDigest(taskName string, sess *session.Session
 	if !ok {
 		return
 	}
-	// Snapshot the session id + messages HERE (the main goroutine that owns the
-	// session) so the background digest reads a private copy and never races a
-	// concurrent mutation of the live session slice (#5).
+	// The producer reloads the persisted projection from the DB by id (it never reads
+	// the live session), so there is nothing to snapshot and no race — just pass the id.
 	sid := sess.ID
-	snapshot := append([]llm.Message(nil), sess.Messages()...)
 	p.bgWorker.Submit(taskName, func(bgCtx context.Context) {
-		digester.RunCompactionDigest(bgCtx, sid, snapshot)
+		digester.RunCompactionDigest(bgCtx, sid)
 	})
 }

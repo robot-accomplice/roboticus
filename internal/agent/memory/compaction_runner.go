@@ -61,19 +61,31 @@ var compactionEngine = compaction.NewEngine(nil)
 // the window), idempotent (re-running over the same window stores an equivalent
 // digest; the proof guarantee is invariant), and performs a single short DB
 // write. It is safe to call from a background worker and never affects the turn.
-func (mm *Manager) RunCompactionDigest(ctx context.Context, sessionID string, messages []llm.Message) {
+func (mm *Manager) RunCompactionDigest(ctx context.Context, sessionID string) {
 	if mm.store == nil || sessionID == "" {
 		return
 	}
 
-	// Project to the SAME tool-free base the consumer reloads. Tool results are never
-	// restored across turns (their facts live in episodic memory — observation masking
-	// at the persistence layer), so the consumer's context is user/assistant/system
-	// only. Building the digest from the live with-tools sequence would index a
-	// different message at the coverage boundary than the consumer sees, so the
-	// boundary fingerprint would never match and the digest would be discarded unused
-	// (Finding 1). Filtering here aligns producer and consumer.
-	window := compactionOlderWindow(toolFreeProjection(messages))
+	// Build the window from the SAME persisted projection the consumer reloads
+	// (db.LoadRecentContextMessages), NOT the live session. The live session carries
+	// tool results + intermediate ReAct/empty-content assistant turns that are never
+	// persisted, so a live window would index a different message at the coverage
+	// boundary than the consumer sees -> the boundary fingerprint would never match and
+	// the digest would be discarded unused (Finding 1). Sharing one authoritative base
+	// is the fix, and it means the producer never touches the live session (no race).
+	rows, err := mm.store.LoadRecentContextMessages(ctx, sessionID)
+	if err != nil {
+		if mm.errBus != nil {
+			mm.errBus.ReportIfErr(err, "memory", "compaction_digest_load", core.SevWarning)
+		}
+		return
+	}
+	messages := make([]llm.Message, 0, len(rows))
+	for _, r := range rows {
+		messages = append(messages, llm.Message{Role: r.Role, Content: r.Content})
+	}
+
+	window := compactionOlderWindow(messages)
 	if len(window) < compactionMinWindow {
 		return
 	}
@@ -130,20 +142,6 @@ func (mm *Manager) RunCompactionDigest(ctx context.Context, sessionID string, me
 		Int("digest_tokens", digest.DigestTokens).
 		Bool("all_preserved", digest.Proof.AllPreserved).
 		Msg("stored runtime compaction digest")
-}
-
-// toolFreeProjection drops tool-result messages (role "tool") so the producer's
-// window matches the consumer's reloaded, tool-free context. Assistant tool CALLS are
-// kept (they are user/assistant/system-role and carry the reasoning record).
-func toolFreeProjection(messages []llm.Message) []llm.Message {
-	out := make([]llm.Message, 0, len(messages))
-	for _, m := range messages {
-		if m.Role == "tool" {
-			continue
-		}
-		out = append(out, m)
-	}
-	return out
 }
 
 // compactionOlderWindow returns the older tail of a message window — everything

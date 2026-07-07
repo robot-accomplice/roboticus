@@ -13,12 +13,14 @@ import (
 	"roboticus/testutil"
 )
 
-// TestConsumeDigest_EndToEnd_ToolBearingSession is the Finding-1 end-to-end proof
-// across the real produce->consume path: the producer sees a LIVE session with tool
-// results; the consumer reloads a TOOL-FREE base (tool results are never restored).
-// With the tool-free projection fix, the boundary fingerprint anchors to a message the
-// consumer actually has, so the digest CONSUMES instead of falling back to the ladder.
-func TestConsumeDigest_EndToEnd_ToolBearingSession(t *testing.T) {
+// TestConsumeDigest_EndToEnd_Persisted is the Finding-1 end-to-end proof across the
+// REAL produce->consume path: the producer builds the digest from the persisted
+// session_messages base (db.LoadRecentContextMessages), and the consumer reloads that
+// SAME base. So the boundary fingerprint anchors to a message the consumer actually
+// has, and the digest CONSUMES instead of falling back. This persists what the real
+// pipeline persists (user + final-assistant only) and reloads through the shared
+// loader — it does NOT hand-build a convenient list.
+func TestConsumeDigest_EndToEnd_Persisted(t *testing.T) {
 	store := testutil.TempStore(t)
 	ctx := context.Background()
 	sid := db.NewID()
@@ -26,24 +28,30 @@ func TestConsumeDigest_EndToEnd_ToolBearingSession(t *testing.T) {
 		`INSERT INTO sessions (id, agent_id, status) VALUES (?, 'a', 'active')`, sid); err != nil {
 		t.Fatalf("seed session: %v", err)
 	}
-
-	var live []llm.Message
-	for i := 0; i < 8; i++ {
-		live = append(live,
-			llm.Message{Role: "user", Content: "older question about the plan with 7 items"},
-			llm.Message{Role: "assistant", Content: "on it"},
-			llm.Message{Role: "tool", ToolCallID: "c", Name: "bash", Content: "BIG-TOOL-OUTPUT never reloaded"},
-		)
-	}
-	live = append(live, llm.Message{Role: "user", Content: "RECENT-question-now"})
-
-	memory.NewManager(memory.DefaultConfig(), store).RunCompactionDigest(ctx, sid, live)
-
-	var reloaded []llm.Message // consumer's tool-free reload
-	for _, m := range live {
-		if m.Role != "tool" {
-			reloaded = append(reloaded, m)
+	persist := func(role, content string) {
+		if _, err := store.ExecContext(ctx,
+			`INSERT INTO session_messages (id, session_id, role, content) VALUES (?, ?, ?, ?)`,
+			db.NewID(), sid, role, content); err != nil {
+			t.Fatalf("persist: %v", err)
 		}
+	}
+	for i := 0; i < 8; i++ {
+		persist("user", "older question about the plan with 7 items")
+		persist("assistant", "here is a longer answer with prose to compact")
+	}
+	persist("user", "RECENT-question-now")
+
+	// Producer builds the digest from the persisted base.
+	memory.NewManager(memory.DefaultConfig(), store).RunCompactionDigest(ctx, sid)
+
+	// Consumer reloads the SAME persisted base via the shared loader.
+	rows, err := store.LoadRecentContextMessages(ctx, sid)
+	if err != nil {
+		t.Fatalf("reload: %v", err)
+	}
+	var reloaded []llm.Message
+	for _, r := range rows {
+		reloaded = append(reloaded, llm.Message{Role: r.Role, Content: r.Content})
 	}
 
 	rec, err := db.NewSessionDigestRepository(store).LoadLatest(ctx, sid)
@@ -56,14 +64,11 @@ func TestConsumeDigest_EndToEnd_ToolBearingSession(t *testing.T) {
 	}
 	out, used := consumeDigest(reloaded, digestMsgs, rec.SourceMessages, rec.BoundaryFingerprint)
 	if !used {
-		t.Fatal("digest must CONSUME against the tool-free reload (Finding 1 end-to-end); it fell back")
+		t.Fatal("digest must CONSUME against the persisted reload (Finding 1 end-to-end); it fell back")
 	}
 	var joined string
 	for _, m := range out {
 		joined += " " + m.Content
-	}
-	if strings.Contains(joined, "BIG-TOOL-OUTPUT") {
-		t.Fatal("tool output must not appear post-splice")
 	}
 	if !strings.Contains(joined, "RECENT-question-now") {
 		t.Fatal("recent tail must be preserved verbatim after the splice")

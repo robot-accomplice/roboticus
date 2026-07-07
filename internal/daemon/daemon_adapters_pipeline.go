@@ -9,7 +9,6 @@ import (
 	"roboticus/internal/agent/memory"
 	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/core"
-	"roboticus/internal/llm"
 	"roboticus/internal/pipeline"
 	"roboticus/internal/session"
 )
@@ -74,8 +73,8 @@ func (a *ingestorAdapter) IngestTurn(ctx context.Context, session *session.Sessi
 // the wrapped Manager (A3 — activate the compaction Engine in prod). Without this
 // method the pipeline's `ingestor.(CompactionDigester)` assertion silently fails and
 // the Engine never runs (0 digests) — the capability was swallowed by this adapter.
-func (a *ingestorAdapter) RunCompactionDigest(ctx context.Context, sessionID string, messages []llm.Message) {
-	a.m.RunCompactionDigest(ctx, sessionID, messages)
+func (a *ingestorAdapter) RunCompactionDigest(ctx context.Context, sessionID string) {
+	a.m.RunCompactionDigest(ctx, sessionID)
 }
 
 // resolveToolSearchConfig translates the operator-facing core.ToolSearchConfig

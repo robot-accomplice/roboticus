@@ -41,12 +41,20 @@ func TestIngestorAdapter_ForwardsCompactionDigest(t *testing.T) {
 		t.Fatal("ingestorAdapter must satisfy pipeline.CompactionDigester (A3: capability swallowed -> 0 digests in prod)")
 	}
 
-	var msgs []llm.Message
+	// Persist the messages (the producer reloads them from session_messages).
 	for i := 0; i < 12; i++ {
-		msgs = append(msgs, llm.Message{Role: "user", Content: "older turn discussing the deployment plan for 42 items"})
-		msgs = append(msgs, llm.Message{Role: "assistant", Content: "acknowledged and will proceed accordingly with care"})
+		if _, err := store.ExecContext(ctx,
+			`INSERT INTO session_messages (id, session_id, role, content) VALUES (?, ?, 'user', 'older turn discussing the deployment plan for 42 items')`,
+			db.NewID(), sid); err != nil {
+			t.Fatalf("persist user: %v", err)
+		}
+		if _, err := store.ExecContext(ctx,
+			`INSERT INTO session_messages (id, session_id, role, content) VALUES (?, ?, 'assistant', 'acknowledged and will proceed accordingly with care')`,
+			db.NewID(), sid); err != nil {
+			t.Fatalf("persist assistant: %v", err)
+		}
 	}
-	digester.RunCompactionDigest(ctx, sid, msgs)
+	digester.RunCompactionDigest(ctx, sid)
 
 	rec, err := db.NewSessionDigestRepository(store).LoadLatest(ctx, sid)
 	if err != nil {
