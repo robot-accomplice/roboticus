@@ -2,6 +2,7 @@ package compaction
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"roboticus/internal/llm"
@@ -10,6 +11,32 @@ import (
 // repairRole is the role used for the verbatim self-repair message appended when
 // the proof finds a load-bearing token missing from the assembled digest.
 const repairRole = "system"
+
+// observationMaskThreshold is the minimum tool-output length (chars) worth masking.
+// Below it, a placeholder saves nothing, so the small observation is kept as-is.
+const observationMaskThreshold = 200
+
+// isToolObservation reports whether a message is a tool RESULT (observed evidence),
+// as opposed to an assistant tool CALL. These are re-fetchable scratchpad, not
+// elastic prose — the highest-value thing to clear in an agent's older context.
+func isToolObservation(m llm.Message) bool {
+	return m.Role == "tool" && len(m.ToolCalls) == 0
+}
+
+// maskObservation replaces a tool output's bytes with a compact record placeholder,
+// keeping WHICH tool ran and how big the output was (so the model still sees that
+// the call happened and can re-fetch), while dropping the re-fetchable bytes. This
+// is "observation masking" / "tool-result clearing": durable facts from the output
+// live in the memory tier, so the raw output need not sit in the compacted context.
+func maskObservation(m llm.Message) llm.Message {
+	name := strings.TrimSpace(m.Name)
+	if name == "" {
+		name = "tool"
+	}
+	out := m
+	out.Content = fmt.Sprintf("[tool output cleared: %s, %d chars]", name, len(m.Content))
+	return out
+}
 
 // Engine is the intelligent compaction core. It is stateless and safe to reuse;
 // the optional ChaffSummarizer is the only dependency, injected at construction.
@@ -82,6 +109,13 @@ func (e *Engine) Compact(ctx context.Context, window []llm.Message, budget int) 
 func (e *Engine) assemble(ctx context.Context, window []llm.Message, budget int) []llm.Message {
 	out := make([]llm.Message, 0, len(window))
 	for _, m := range window {
+		// Observation masking (the highest-value agent reduction): clear old tool
+		// OUTPUTS to a compact record. Durable facts live in the memory tier, so the
+		// re-fetchable bytes need not stay in context. Excluded from the scalar proof.
+		if isToolObservation(m) && len(m.Content) > observationMaskThreshold {
+			out = append(out, maskObservation(m))
+			continue
+		}
 		if len(m.ToolCalls) > 0 || strings.TrimSpace(m.Content) == "" {
 			out = append(out, m)
 			continue

@@ -13,6 +13,12 @@ func loadBearingTokens(msgs []llm.Message) []string {
 	seen := make(map[string]bool)
 	var out []string
 	for _, m := range msgs {
+		// Tool OUTPUTS are masked (observation masking) and their durable facts live
+		// in the memory tier, so they are deliberately NOT part of the in-context
+		// scalar guarantee — including them would trigger a repair that un-masks them.
+		if isToolObservation(m) {
+			continue
+		}
 		for _, tok := range strings.Fields(m.Content) {
 			if llm.IsLoadBearingToken(tok) && !seen[tok] {
 				seen[tok] = true
@@ -65,8 +71,12 @@ func repairSpans(missing []string, source []llm.Message) []string {
 	var repairs []string
 	added := make(map[string]bool)
 	// Walk source spans in order; emit a span as soon as it covers a still-missing
-	// token, then mark all of that span's missing tokens covered.
+	// token, then mark all of that span's missing tokens covered. Skip tool outputs:
+	// they are masked, so repairing from them would un-mask the cleared observation.
 	for _, m := range source {
+		if isToolObservation(m) {
+			continue
+		}
 		for _, s := range splitSpans(m.Content) {
 			toks := strings.Fields(s)
 			covers := false
