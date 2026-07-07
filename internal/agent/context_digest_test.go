@@ -1,12 +1,74 @@
 package agent
 
 import (
+	"context"
+	"encoding/json"
 	"strings"
 	"testing"
 
+	"roboticus/internal/agent/memory"
 	"roboticus/internal/compaction"
+	"roboticus/internal/db"
 	"roboticus/internal/llm"
+	"roboticus/testutil"
 )
+
+// TestConsumeDigest_EndToEnd_ToolBearingSession is the Finding-1 end-to-end proof
+// across the real produce->consume path: the producer sees a LIVE session with tool
+// results; the consumer reloads a TOOL-FREE base (tool results are never restored).
+// With the tool-free projection fix, the boundary fingerprint anchors to a message the
+// consumer actually has, so the digest CONSUMES instead of falling back to the ladder.
+func TestConsumeDigest_EndToEnd_ToolBearingSession(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	sid := db.NewID()
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO sessions (id, agent_id, status) VALUES (?, 'a', 'active')`, sid); err != nil {
+		t.Fatalf("seed session: %v", err)
+	}
+
+	var live []llm.Message
+	for i := 0; i < 8; i++ {
+		live = append(live,
+			llm.Message{Role: "user", Content: "older question about the plan with 7 items"},
+			llm.Message{Role: "assistant", Content: "on it"},
+			llm.Message{Role: "tool", ToolCallID: "c", Name: "bash", Content: "BIG-TOOL-OUTPUT never reloaded"},
+		)
+	}
+	live = append(live, llm.Message{Role: "user", Content: "RECENT-question-now"})
+
+	memory.NewManager(memory.DefaultConfig(), store).RunCompactionDigest(ctx, sid, live)
+
+	var reloaded []llm.Message // consumer's tool-free reload
+	for _, m := range live {
+		if m.Role != "tool" {
+			reloaded = append(reloaded, m)
+		}
+	}
+
+	rec, err := db.NewSessionDigestRepository(store).LoadLatest(ctx, sid)
+	if err != nil || rec == nil {
+		t.Fatalf("no digest: %v", err)
+	}
+	var digestMsgs []llm.Message
+	if err := json.Unmarshal([]byte(rec.DigestMessagesJSON), &digestMsgs); err != nil {
+		t.Fatalf("unmarshal digest: %v", err)
+	}
+	out, used := consumeDigest(reloaded, digestMsgs, rec.SourceMessages, rec.BoundaryFingerprint)
+	if !used {
+		t.Fatal("digest must CONSUME against the tool-free reload (Finding 1 end-to-end); it fell back")
+	}
+	var joined string
+	for _, m := range out {
+		joined += " " + m.Content
+	}
+	if strings.Contains(joined, "BIG-TOOL-OUTPUT") {
+		t.Fatal("tool output must not appear post-splice")
+	}
+	if !strings.Contains(joined, "RECENT-question-now") {
+		t.Fatal("recent tail must be preserved verbatim after the splice")
+	}
+}
 
 func mkMsg(role, content string) llm.Message { return llm.Message{Role: role, Content: content} }
 
