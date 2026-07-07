@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/rs/zerolog/log"
+
 	"roboticus/internal/core"
 )
 
@@ -186,6 +188,25 @@ func BuildSystemPromptParts(cfg PromptConfig) (stableOut, dynamicOut string) {
 	// (the llama.cpp KV cache reuses everything up to the first changed token).
 	dynamic = append(dynamic, buildRuntimeMetadataBlock(cfg))
 
+	// Rule-14 tail diagnostic: at debug, fingerprint each dynamic-tail SECTION so a
+	// "which tail block re-prefills every turn" RCA can diff two turns and see exactly
+	// which section's bytes move (capping KV reuse). Snippet is the section's leading
+	// header (## ...). Gated on Debug().Enabled() so hashing is never paid on a normal turn.
+	if log.Debug().Enabled() {
+		for i, sec := range dynamic {
+			sum := sha256.Sum256([]byte(sec))
+			head := sec
+			if len(head) > 44 {
+				head = head[:44]
+			}
+			log.Debug().
+				Int("sec", i).
+				Int("chars", len(sec)).
+				Str("sha8", hex.EncodeToString(sum[:4])).
+				Str("head", strings.ReplaceAll(head, "\n", " ")).
+				Msg("dynamic tail section fingerprint")
+		}
+	}
 	return joinPromptSections(stable, cfg.BoundaryKey), joinPromptSections(dynamic, cfg.BoundaryKey)
 }
 
