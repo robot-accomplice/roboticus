@@ -8,8 +8,23 @@ import (
 	"roboticus/internal/agent/littlelamb"
 	"roboticus/internal/llm"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/rs/zerolog/log"
+)
+
+const (
+	// llConvoMaxMessages bounds how many recent turns feed the constrained router. The
+	// router's PRIMARY adequacy signal is the un-truncated draft; the conversation is
+	// supplementary context to tell a context-answerable DIRECT_ANSWER from a give-up,
+	// so it is bounded to keep the minimal-prompt router lean. A referent older than this
+	// window is backstopped by augment-not-replace draft preservation (a wrong force can
+	// never destroy a correct answer), and the fire/change ratio is measured in soak.
+	llConvoMaxMessages = 8
+	// llConvoMaxPerMessage caps each rendered message. Truncation keeps the TAIL — the
+	// answerable referent ("the values are X") is usually most recent — on a rune
+	// boundary so the router prompt stays valid UTF-8.
+	llConvoMaxPerMessage = 800
 )
 
 type textFallbackToolCall struct {
@@ -71,10 +86,12 @@ func (l *Loop) applyTextFallbackToolCalls(ctx context.Context, req *llm.Request,
 		Msg("parsed text fallback tool call into canonical tool-call path")
 }
 
-// applyLittleLambBackstop runs the LittleLamb constrained ROUTER as a backstop: it
-// fires only when a think turn produced NO tool call after both native tool-calling
-// and the text fallback above, and a LittleLamb caller is wired (opt-in; nil =
-// disabled, no behavior change). It asks the grammar-constrained sidecar /completion
+// applyLittleLambBackstop runs the LittleLamb constrained ROUTER as the deterministic
+// tool-caller: it fires whenever a think turn produced NO tool call after both native
+// tool-calling and the text fallback above (a valid native call — including a
+// multi-tool one, which the single-call grammar cannot represent — is kept as-is),
+// and a LittleLamb caller is wired (default-on when the bundled chat host is enabled;
+// nil = no sidecar / opted out, no behavior change). It asks the grammar-constrained sidecar /completion
 // router to choose, from the on-surface tools PLUS a DIRECT_ANSWER option, what the
 // turn needs:
 //   - DecisionToolCall: rewrite the response onto the canonical tool-call path so
@@ -93,10 +110,41 @@ func (l *Loop) applyLittleLambBackstop(ctx context.Context, req *llm.Request, re
 	if l == nil || l.littleLamb == nil || resp == nil || len(resp.ToolCalls) > 0 || req == nil || len(req.Tools) == 0 {
 		return
 	}
-	decision, tc, err := l.littleLamb.Route(ctx, lastUserMessage(req), resp.Content, req.Tools)
+	// Readiness gate: skip while the bundled sidecar is loading its model, so a no-tool
+	// turn during the load window fails open in ~2s (the health probe) instead of
+	// stalling on the router's 60s /completion timeout.
+	if llm.BundledChatSidecarLoading() {
+		return
+	}
+	convo := recentConversation(req)
+	draft := resp.Content
+	decision, tc, err := l.littleLamb.Route(ctx, convo, draft, req.Tools)
 	if err != nil {
+		// Fail-open, but RECORD it (Rule 14 / no-silent-failures): a router silently
+		// erroring every turn (sidecar wedged, schema drift) must be visible in recorded
+		// state, not only a log line, so a steady-state degradation is diagnosable.
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("littlelamb_route_failed", "warning",
+				"constrained router failed; fell through to the honest-failure path",
+				"The constrained tool-caller could not reach a decision (sidecar error), so the framework left the turn to the existing honest-failure path.",
+				map[string]any{"error": err.Error()},
+			)
+		}
 		log.Warn().Err(err).Msg("littlelamb constrained router failed; falling through to the honest-failure path")
 		return
+	}
+	// Rule 14: record what the router SAW (conversation + draft) and CHOSE on BOTH
+	// decisions, so an over-fire (or a wrong direct-answer) is replayable from recorded
+	// state — this is the exact path v1.3.9 failed on, and it must be RCA-able.
+	routeDetails := func(extra map[string]any) map[string]any {
+		d := map[string]any{
+			"router_conversation": llBoundedSnippet(convo, 1200),
+			"router_draft":        llBoundedSnippet(draft, 1200),
+		}
+		for k, v := range extra {
+			d[k] = v
+		}
+		return d
 	}
 	switch decision {
 	case littlelamb.DecisionDirectAnswer:
@@ -104,21 +152,26 @@ func (l *Loop) applyLittleLambBackstop(ctx context.Context, req *llm.Request, re
 			obs.RecordEvent("littlelamb_routed_direct_answer", "info",
 				"constrained router selected a direct answer (no tool needed)",
 				"The constrained router was offered the on-surface tools plus a DIRECT_ANSWER option and chose to answer directly, so the framework kept the model's unconstrained reply instead of forcing a tool call.",
-				nil,
+				routeDetails(nil),
 			)
 		}
 		log.Debug().Msg("littlelamb routed to a direct answer; keeping the unconstrained reply")
 	case littlelamb.DecisionToolCall:
 		resp.ToolCalls = []llm.ToolCall{tc}
-		resp.Content = ""
+		// Augment, do NOT replace (the v1.3.9 fix): KEEP the drafted answer (resp.Content)
+		// alongside the forced tool call. loop_think blanks only genuine placeholder /
+		// promissory filler (nonTerminalFiller); a real drafted answer is preserved in
+		// history, so a wrong force can never irreversibly destroy a correct answer.
 		resp.FinishReason = "tool_calls"
 		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
 			obs.RecordEvent("littlelamb_tool_call_forced", "info",
 				"constrained router forced a valid tool call",
 				"The model emitted no tool call, so the framework grammar-forced a valid, on-surface tool call through the bundled chat sidecar so the turn could make grounded progress instead of failing.",
-				map[string]any{
-					"tool_name": tc.Function.Name,
-				},
+				routeDetails(map[string]any{
+					"tool_name":       tc.Function.Name,
+					"tool_arguments":  llBoundedSnippet(tc.Function.Arguments, 800),
+					"draft_preserved": strings.TrimSpace(draft) != "",
+				}),
 			)
 		}
 		log.Debug().
@@ -127,20 +180,66 @@ func (l *Loop) applyLittleLambBackstop(ctx context.Context, req *llm.Request, re
 	}
 }
 
-// lastUserMessage returns the most recent user message content in the request. The
-// backstop pairs it with the model's drafted reply (resp.Content) so the router can
-// judge whether that reply already handles the request; the json_schema grammar does
-// the forcing, not full-context comprehension.
-func lastUserMessage(req *llm.Request) string {
-	if req == nil {
+// llBoundedSnippet caps a diagnostic string at a rune boundary so a recorded router
+// input/decision stays bounded and valid UTF-8 in the turn-diagnostics payload.
+func llBoundedSnippet(s string, max int) string {
+	s = strings.TrimSpace(s)
+	if len(s) <= max {
+		return s
+	}
+	cut := max
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "…"
+}
+
+// recentConversation renders the tail of the conversation for the constrained
+// router. The router pairs it with the model's drafted reply (resp.Content) to
+// judge whether that reply already handles the request; feeding the recent turns
+// (not just the last user message) lets it tell a legitimate context-answerable
+// DIRECT_ANSWER ("repeat the values I gave you") from a give-up, closing the
+// history gap the draft-only prompt still had. Bounded and per-message truncated
+// because the json_schema grammar does the forcing, not full-context comprehension
+// — the context only needs to be enough to judge adequacy, not a fat prompt.
+func recentConversation(req *llm.Request) string {
+	if req == nil || len(req.Messages) == 0 {
 		return ""
 	}
-	for i := len(req.Messages) - 1; i >= 0; i-- {
-		if req.Messages[i].Role == "user" {
-			return req.Messages[i].Content
-		}
+	start := len(req.Messages) - llConvoMaxMessages
+	if start < 0 {
+		start = 0
 	}
-	return ""
+	var b strings.Builder
+	for _, m := range req.Messages[start:] {
+		if m.Role == "system" {
+			continue
+		}
+		content := strings.TrimSpace(m.Content)
+		if content == "" {
+			continue
+		}
+		b.WriteString(m.Role)
+		b.WriteString(": ")
+		b.WriteString(llTailSnippet(content, llConvoMaxPerMessage))
+		b.WriteString("\n")
+	}
+	return strings.TrimSpace(b.String())
+}
+
+// llTailSnippet keeps the LAST max bytes of s on a rune boundary (the answerable
+// referent is usually most recent), prefixing "…" when truncated. Byte-slicing a
+// multibyte rune would emit invalid UTF-8 into the router prompt, corrupting the very
+// context the router judges adequacy against.
+func llTailSnippet(s string, max int) string {
+	if len(s) <= max {
+		return s
+	}
+	start := len(s) - max
+	for start < len(s) && !utf8.RuneStart(s[start]) {
+		start++
+	}
+	return "…" + s[start:]
 }
 
 func parseTextFallbackToolCall(content string, selected []llm.ToolDef) (textFallbackToolCall, bool) {

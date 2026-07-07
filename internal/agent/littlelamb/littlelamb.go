@@ -14,21 +14,23 @@ import (
 
 // nPredict caps the constrained completion's generated tokens. A single tool
 // call is small; 256 is ample headroom while bounding the worst-case latency of
-// the backstop call. temperature 0 makes the forced selection deterministic.
+// the constrained-router call. temperature 0 makes the forced selection deterministic.
 const (
 	nPredict       = 256
 	temperature    = 0.0
 	requestTimeout = 60 * time.Second
 )
 
-// ConstrainedCaller is the LittleLamb backstop. It speaks the bundled chat
-// sidecar's non-OAI /completion endpoint with a `json_schema` constraint to
-// force a single valid tool call when the normal think path produced none.
+// ConstrainedCaller is the LittleLamb constrained tool-caller — the DEFAULT-ON
+// deterministic tool-calling path (not an opt-in safety net). It speaks the bundled
+// chat sidecar's non-OAI /completion endpoint with a `json_schema` constraint to
+// decide tool-vs-direct and force a single valid tool call whenever the normal think
+// path produced none, so tool-calling does not depend on each model emitting well-formed
+// calls. It fires as the last step of a no-native-call turn.
 //
-// It is opt-in (enabled) and fail-open: every "I could not force a call" outcome
-// returns (zero, false, nil) or (zero, false, err) so the call site can fall
-// through to the existing honest-failure path (WeakModelFloorGuard) rather than
-// block the turn.
+// It is fail-open: every "I could not force a call" outcome returns (zero, false, nil)
+// or (zero, false, err) so the call site can fall through to the existing honest-failure
+// path (WeakModelFloorGuard) rather than block the turn.
 type ConstrainedCaller struct {
 	baseURL    string
 	httpClient *http.Client
@@ -100,13 +102,13 @@ const (
 //     name (fail-open: the call site logs and uses the honest-failure path);
 //   - (DecisionDirectAnswer, zero, nil) when the router declined a tool;
 //   - (DecisionToolCall, call, nil) on a valid, on-surface forced tool call.
-func (c *ConstrainedCaller) Route(ctx context.Context, userMessage, assistantDraft string, tools []llm.ToolDef) (Decision, llm.ToolCall, error) {
+func (c *ConstrainedCaller) Route(ctx context.Context, conversation, assistantDraft string, tools []llm.ToolDef) (Decision, llm.ToolCall, error) {
 	if c == nil || !c.enabled || len(tools) == 0 {
 		return DecisionFallThrough, llm.ToolCall{}, nil
 	}
 
 	reqBody := completionRequest{
-		Prompt:      buildPrompt(userMessage, assistantDraft, tools),
+		Prompt:      buildPrompt(conversation, assistantDraft, tools),
 		JSONSchema:  toolCallJSONSchema(tools),
 		NPredict:    nPredict,
 		Temperature: temperature,
@@ -159,7 +161,11 @@ func (c *ConstrainedCaller) Route(ctx context.Context, userMessage, assistantDra
 	}
 
 	return DecisionToolCall, llm.ToolCall{
-		ID:   "littlelamb_forced_tool_call",
+		// The "text_" provenance prefix marks this as a lower-trust framework-forced
+		// call (like the text-fallback path), so RecoveredFromText() is true and the
+		// recovered-call exfiltration guard (blockRecoveredExfilComposition) runs on it.
+		// Without the prefix the guard silently skipped every grammar-forced call.
+		ID:   "text_littlelamb_forced_tool_call",
 		Type: "function",
 		Function: llm.ToolCallFunc{
 			Name:      name,
@@ -168,11 +174,11 @@ func (c *ConstrainedCaller) Route(ctx context.Context, userMessage, assistantDra
 	}, nil
 }
 
-// buildPrompt assembles the MINIMAL backstop prompt: a short instruction naming
+// buildPrompt assembles the MINIMAL router prompt: a short instruction naming
 // the available tools plus the user message only. It deliberately omits the full
 // agent context/history/memory — the json_schema constraint forces a valid call
 // regardless of comprehension, so a fat prompt would only add latency.
-func buildPrompt(userMessage, assistantDraft string, tools []llm.ToolDef) string {
+func buildPrompt(conversation, assistantDraft string, tools []llm.ToolDef) string {
 	names := make([]string, 0, len(tools))
 	for _, t := range tools {
 		names = append(names, t.Function.Name)
@@ -192,8 +198,8 @@ func buildPrompt(userMessage, assistantDraft string, tools []llm.ToolDef) string
 	b.WriteString("Select a tool ONLY if the drafted reply fails to handle the request (it declines, says it cannot access or retrieve something, or is empty) AND one of the available tools would let it succeed.\n")
 	b.WriteString("Available tools: ")
 	b.WriteString(strings.Join(names, ", "))
-	b.WriteString("\n\nUser request:\n")
-	b.WriteString(strings.TrimSpace(userMessage))
+	b.WriteString("\n\nRecent conversation:\n")
+	b.WriteString(strings.TrimSpace(conversation))
 	b.WriteString("\n\nAssistant's drafted reply:\n")
 	draft := strings.TrimSpace(assistantDraft)
 	if draft == "" {

@@ -155,18 +155,19 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	return content, loop.TurnCount(), err
 }
 
-// buildConstrainedCaller constructs the LittleLamb backstop, or returns nil to
-// leave the loop behavior unchanged. It is enabled ONLY when the bundled chat
-// host is on AND the operator opted into the constrained caller — the backstop
-// targets the bundled chat sidecar's /completion endpoint, so it is meaningless
-// without that sidecar. The base URL is the same loopback host/port the chat
-// sidecar provider uses (honoring the ROBOTICUS_CHAT_SIDECAR_PORT override).
+// buildConstrainedCaller constructs the LittleLamb constrained tool-caller, or
+// returns nil to leave native tool-calling unbacked. It is the DEFAULT-ON
+// deterministic tool-caller whenever the bundled chat host is on (nil flag = on;
+// ConstrainedCallerActive gates it), suppressed only by an explicit opt-out — it
+// routes through the bundled chat sidecar's /completion grammar endpoint, so it is
+// meaningless without that sidecar. The base URL is the same loopback host/port the
+// chat sidecar provider uses (honoring the ROBOTICUS_CHAT_SIDECAR_PORT override).
 func buildConstrainedCaller(cfg *core.Config) *littlelamb.ConstrainedCaller {
 	if cfg == nil {
 		return nil
 	}
 	host := cfg.Models.LocalChatHost
-	if !host.Enable || !host.EnableConstrainedCaller {
+	if !host.ConstrainedCallerActive() {
 		return nil
 	}
 	port := llm.SidecarPortFromEnv(llm.EnvChatSidecarPort, llm.DefaultChatSidecarPort)

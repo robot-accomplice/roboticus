@@ -111,8 +111,8 @@ func ReadLocalRuntime(ctx context.Context, cfg *core.Config, sidecar *SidecarSta
 		// the chat host it rides is healthy. Surfaced so the UI can show whether the
 		// tool sidecar is enabled and operational (it was previously invisible).
 		"tool_caller": map[string]any{
-			"enabled": host.Enable && host.EnableConstrainedCaller,
-			"serving": host.Enable && host.EnableConstrainedCaller && chatHealthy,
+			"enabled": host.ConstrainedCallerActive(),
+			"serving": host.ConstrainedCallerActive() && chatHealthy,
 		},
 		"hardware": map[string]any{
 			"ram_detected": ram > 0,
@@ -132,7 +132,7 @@ func ReadLocalRuntime(ctx context.Context, cfg *core.Config, sidecar *SidecarSta
 		out["sidecar"] = map[string]any{
 			"chat":        sidecar.Chat,
 			"embedder":    sidecar.Embedder,
-			"tool_caller": host.Enable && host.EnableConstrainedCaller && chatHealthy,
+			"tool_caller": host.ConstrainedCallerActive() && chatHealthy,
 		}
 	}
 	return out
