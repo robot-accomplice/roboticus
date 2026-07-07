@@ -51,9 +51,7 @@ func installGlobalMiddleware(ctx context.Context, r chi.Router, state *AppState)
 			// endpoints — inference can legitimately take 30-120s with slow
 			// models or cold-start local providers. The client controls its
 			// own deadline via http.Client.Timeout.
-			if r.URL.Path == "/ws" || strings.HasSuffix(r.URL.Path, "/stream") ||
-				r.URL.Path == "/api/agent/message" ||
-				r.URL.Path == "/api/models/exercise" {
+			if isLongRunningInferencePath(r.URL.Path) {
 				next.ServeHTTP(w, r)
 				return
 			}
@@ -68,6 +66,21 @@ func installGlobalMiddleware(ctx context.Context, r chi.Router, state *AppState)
 		state.Config.RateLimit.RequestsPerWindow,
 		state.Config.RateLimit.WindowSeconds,
 	))
+}
+
+// isLongRunningInferencePath reports whether a request path is a synchronous agent
+// inference endpoint that must be EXEMPT from the 60s fast-endpoint timeout — inference
+// can legitimately take 30-120s on a slow or cold-start local model, bounded instead by
+// the model-call (300s) and loop budgets. The session message endpoint
+// (POST /api/sessions/{id}/messages) was previously missing from this list, so every
+// local turn that ran past 60s was killed with a 504 before it could finish (recorded
+// state: local multi-inference tool turns 504 at exactly 60s despite the 300s call budget).
+func isLongRunningInferencePath(path string) bool {
+	return path == "/ws" ||
+		strings.HasSuffix(path, "/stream") ||
+		strings.HasSuffix(path, "/messages") || // POST /api/sessions/{id}/messages — the agent chat turn
+		path == "/api/agent/message" ||
+		path == "/api/models/exercise"
 }
 
 // newAnalysisLimiter returns a middleware that bounds concurrent heavy analysis
