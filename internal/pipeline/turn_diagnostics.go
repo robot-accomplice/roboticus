@@ -17,6 +17,10 @@ type TurnDiagnosticSummary struct {
 	FinalProvider          string  `json:"final_provider,omitempty"`
 	TotalMs                int64   `json:"total_ms"`
 	InferenceAttempts      int     `json:"inference_attempts"`
+	TotalInferenceMs       int64   `json:"total_inference_ms"`
+	MaxAttemptMs           int64   `json:"max_attempt_ms"`
+	PromptTokensTotal      int     `json:"prompt_tokens_total"`
+	DecodeTokensTotal      int     `json:"decode_tokens_total"`
 	FallbackCount          int     `json:"fallback_count"`
 	ToolCallCount          int     `json:"tool_call_count"`
 	GuardRetryCount        int     `json:"guard_retry_count"`
@@ -428,6 +432,17 @@ func (r *TurnDiagnosticsRecorder) applyLifecycleEvent(eventType, status string, 
 			r.activeAttempt = nil
 		}
 		r.completedAttempts++
+		// Rule-14: aggregate per-inference timing so a latency RCA is answerable
+		// from turn-level recorded state. Every finished attempt (ok or error) that
+		// re-prefills an uncached prompt shows up here as another high-latency,
+		// high-prompt-token slice — the KV-cache-miss fingerprint.
+		attemptMs := int64(diagnosticToInt(details["latency_ms"]))
+		r.summary.TotalInferenceMs += attemptMs
+		if attemptMs > r.summary.MaxAttemptMs {
+			r.summary.MaxAttemptMs = attemptMs
+		}
+		r.summary.PromptTokensTotal += diagnosticToInt(details["tokens_in"])
+		r.summary.DecodeTokensTotal += diagnosticToInt(details["tokens_out"])
 		if status == diagStatusOK {
 			r.lastRetryKind = ""
 		}
@@ -442,51 +457,4 @@ func (r *TurnDiagnosticsRecorder) applyLifecycleEvent(eventType, status string, 
 	}
 }
 
-func cloneDiagnosticMap(in map[string]any) map[string]any {
-	if len(in) == 0 {
-		return nil
-	}
-	out := make(map[string]any, len(in))
-	for k, v := range in {
-		out[k] = v
-	}
-	return out
-}
-
-func diagnosticToString(v any) string {
-	s, _ := v.(string)
-	return s
-}
-
-func diagnosticToInt(v any) int {
-	switch x := v.(type) {
-	case int:
-		return x
-	case int64:
-		return int(x)
-	case float64:
-		return int(x)
-	default:
-		return 0
-	}
-}
-
-func diagnosticToFloat64(v any) float64 {
-	switch x := v.(type) {
-	case float64:
-		return x
-	case int:
-		return float64(x)
-	case int64:
-		return float64(x)
-	default:
-		return 0
-	}
-}
-
-func diagnosticMapString(m map[string]any, key string) string {
-	if len(m) == 0 {
-		return ""
-	}
-	return diagnosticToString(m[key])
-}
+// coercion + map helpers moved to turn_diagnostics_coerce.go (500-line cap).
