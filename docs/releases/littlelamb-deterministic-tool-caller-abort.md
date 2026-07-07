@@ -86,3 +86,36 @@ A parallel adversarial diff review (4 lenses, findings adversarially verified) r
 
 The swarm review does not change the verdict; it strengthens cluster C2 and adds the UTF-8 fix. No swarm finding contradicts a station.
 
+---
+
+## Closure — conditions met, re-run ABORT
+
+Conditions cleared on branch `feature/littlelamb-context-aware` (commit `9f2ebaf3` + fold-in), then the five stations were RE-RUN against the fixed HEAD (diffing `git show 9f2ebaf3`).
+
+**How each condition was addressed:**
+1. **[SECURITY]** Forced-call ID now carries the `text_` provenance prefix → `RecoveredFromText()` true → `blockRecoveredExfilComposition` runs on forced calls. Test asserts `RecoveredFromText()`.
+2. **[FIDELITY / the one fix]** Removed `resp.Content = ""` on the forced-call branch; `loop_think` preserves a real drafted answer (blanks only genuine filler). Test proven RED/GREEN.
+3. **[FIDELITY BUG]** `recentConversation` truncates from the TAIL on a rune boundary (UTF-8-safe, `llTailSnippet`); magic numbers hoisted to `llConvoMaxMessages=8` / `llConvoMaxPerMessage=800`. Tests: tail-kept + valid UTF-8 on a multibyte boundary.
+4. **[INSTRUMENTATION]** Both route events record `router_conversation` + `router_draft` + decision; the fail-open branch emits `littlelamb_route_failed`. Tests assert the event details and the fail-open event.
+5. **[READINESS]** Skip the router when `BundledChatSidecarLoading()` (2s-capped 503 probe), so a load-window turn fails open in ~2s not 60s. Test pins the 503-body match + healthy/down cases.
+6. **[TRIGGER]** Re-verified as a design constraint, not a defect: a hard pre-router "tool-required" gate is impossible (the router inference IS the classifier; a content-based skip reintroduces v1.3.9). Disposed as monitor-in-soak, since #2 makes an over-fire harmless and #5 removes the stall.
+Plus fold-in: a `recordingObserver` event-details test, the readiness-probe test, and retiring the misleading "backstop" naming.
+
+**Re-run station verdicts (fixed HEAD):**
+| Station | Original | Re-verify |
+|---|---|---|
+| 1 Adversarial Attacker | NO-GO | **GO** — exfil bypass provably closed; ID inert to dedup/replay/correlation |
+| 2 Worst-Case Customer | GO-WITH-COND | GO-WITH-COND — 60s stall closed; slow-but-healthy tail unchanged (pre-existing) |
+| 3 Resource Auditor | GO-WITH-COND | GO-WITH-COND — impossibility argument sound; residual is latency-only, measurable |
+| 4 Future Maintainer | NO-GO | GO-WITH-COND — RCA path closed end-to-end; naming retired |
+| 5 Fidelity (veto) | GO-WITH-COND | **GO** — irreversible-discard closed, proven RED/GREEN; veto discharged |
+
+### REVISED VERDICT: **GO-WITH-CONDITIONS** → cleared to soak
+
+Both NO-GO stations cleared; the fidelity veto discharged. No unmitigated dealbreaker remains. Remaining conditions are soak-run obligations, not code blockers:
+- **Soak must publish BOTH the `littlelamb_routed_direct_answer` : `littlelamb_tool_call_forced` ratio AND the added per-turn latency** under a single-slot local-primary host (Station 3). A high forced-ratio with heavy slot contention reopens trigger-scope and gates a draft-adequacy fast-path heuristic.
+- Soak must exercise the v1.3.9 class on default-on (referent in-window / >8 msgs back / past the truncation cap) — RED-before / GREEN-after from recorded turn state.
+- **Merge caveat (Station 5):** the invariant holds only once `9f2ebaf3` merges to develop (develop still carries the old blanking code) — verify the merge lands before release.
+
+**Project-lead summary:** front-loading the premortem before the soak did its job — it turned a fleet-wide hallucination risk into six code-local fixes; the re-run confirms both NO-GO blockers and the fidelity veto are discharged; the change is cleared to soak, with the soak scoped to measure the one residual (trigger latency) the board could not close in code.
+

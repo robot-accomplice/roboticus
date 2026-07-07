@@ -14,21 +14,23 @@ import (
 
 // nPredict caps the constrained completion's generated tokens. A single tool
 // call is small; 256 is ample headroom while bounding the worst-case latency of
-// the backstop call. temperature 0 makes the forced selection deterministic.
+// the constrained-router call. temperature 0 makes the forced selection deterministic.
 const (
 	nPredict       = 256
 	temperature    = 0.0
 	requestTimeout = 60 * time.Second
 )
 
-// ConstrainedCaller is the LittleLamb backstop. It speaks the bundled chat
-// sidecar's non-OAI /completion endpoint with a `json_schema` constraint to
-// force a single valid tool call when the normal think path produced none.
+// ConstrainedCaller is the LittleLamb constrained tool-caller — the DEFAULT-ON
+// deterministic tool-calling path (not an opt-in safety net). It speaks the bundled
+// chat sidecar's non-OAI /completion endpoint with a `json_schema` constraint to
+// decide tool-vs-direct and force a single valid tool call whenever the normal think
+// path produced none, so tool-calling does not depend on each model emitting well-formed
+// calls. It fires as the last step of a no-native-call turn.
 //
-// It is opt-in (enabled) and fail-open: every "I could not force a call" outcome
-// returns (zero, false, nil) or (zero, false, err) so the call site can fall
-// through to the existing honest-failure path (WeakModelFloorGuard) rather than
-// block the turn.
+// It is fail-open: every "I could not force a call" outcome returns (zero, false, nil)
+// or (zero, false, err) so the call site can fall through to the existing honest-failure
+// path (WeakModelFloorGuard) rather than block the turn.
 type ConstrainedCaller struct {
 	baseURL    string
 	httpClient *http.Client
@@ -172,7 +174,7 @@ func (c *ConstrainedCaller) Route(ctx context.Context, conversation, assistantDr
 	}, nil
 }
 
-// buildPrompt assembles the MINIMAL backstop prompt: a short instruction naming
+// buildPrompt assembles the MINIMAL router prompt: a short instruction naming
 // the available tools plus the user message only. It deliberately omits the full
 // agent context/history/memory — the json_schema constraint forces a valid call
 // regardless of comprehension, so a fat prompt would only add latency.

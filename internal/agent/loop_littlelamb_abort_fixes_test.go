@@ -58,6 +58,74 @@ func TestLoop_LittleLambForcedCallPreservesDraft(t *testing.T) {
 	}
 }
 
+// TestLoop_LittleLambRecordsRouterInputAndDecision is the ABORT #4 guard (Rule 14):
+// a forced call must record what the router SAW (conversation + draft) and CHOSE
+// (arguments), so a future over-fire is replayable from recorded state. It fails if a
+// refactor drops those keys.
+func TestLoop_LittleLambRecordsRouterInputAndDecision(t *testing.T) {
+	sidecar := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"content": `{"name":"recall_memory","arguments":{"query":"values"}}`,
+		})
+	}))
+	defer sidecar.Close()
+
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+		LLM:        &requestCapturingCompleter{responses: []*llm.Response{{Content: "a drafted reply", FinishReason: "stop"}}},
+		Context:    NewContextBuilder(DefaultContextConfig()),
+		LittleLamb: littlelamb.New(sidecar.URL, true),
+	})
+	session := NewSession("sess-ll-rca", "agent-1", "TestBot")
+	session.AddUserMessage("do the thing")
+	session.SetSelectedToolDefs([]llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{Name: "recall_memory"}}})
+
+	obs := &recordingObserver{}
+	if _, err := loop.think(llm.WithInferenceObserver(context.Background(), obs), session); err != nil {
+		t.Fatalf("think: %v", err)
+	}
+	var forced *observerEvent
+	for i := range obs.events {
+		if obs.events[i].eventType == "littlelamb_tool_call_forced" {
+			forced = &obs.events[i]
+		}
+	}
+	if forced == nil {
+		t.Fatalf("missing littlelamb_tool_call_forced event; got %v", obs.events)
+	}
+	for _, k := range []string{"router_conversation", "router_draft", "tool_name", "tool_arguments"} {
+		if _, ok := forced.details[k]; !ok {
+			t.Errorf("forced-call event missing RCA detail %q (Rule 14); details = %v", k, forced.details)
+		}
+	}
+}
+
+// TestLoop_LittleLambFailOpenRecordsEvent is the ABORT #4 guard for the fail-open
+// branch: a router error must be RECORDED (not only logged), so a steady-state
+// degradation (wedged sidecar) is visible in recorded state.
+func TestLoop_LittleLambFailOpenRecordsEvent(t *testing.T) {
+	sidecar := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "boom", http.StatusInternalServerError)
+	}))
+	defer sidecar.Close()
+
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+		LLM:        &requestCapturingCompleter{responses: []*llm.Response{{Content: "best guess", FinishReason: "stop"}}},
+		Context:    NewContextBuilder(DefaultContextConfig()),
+		LittleLamb: littlelamb.New(sidecar.URL, true),
+	})
+	session := NewSession("sess-ll-failopen-evt", "agent-1", "TestBot")
+	session.AddUserMessage("do the thing")
+	session.SetSelectedToolDefs([]llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{Name: "recall_memory"}}})
+
+	obs := &recordingObserver{}
+	if _, err := loop.think(llm.WithInferenceObserver(context.Background(), obs), session); err != nil {
+		t.Fatalf("think must not error on a router failure (fail-open): %v", err)
+	}
+	if !observerSawEvent(obs, "littlelamb_route_failed") {
+		t.Errorf("fail-open must record littlelamb_route_failed (Rule 14 / no-silent-failures); got %v", obs.events)
+	}
+}
+
 // TestLLTailSnippet is the ABORT #3 guard: recentConversation truncation must keep the
 // TAIL (the answerable referent is usually most recent) and never emit invalid UTF-8
 // by byte-slicing through a multibyte rune.
