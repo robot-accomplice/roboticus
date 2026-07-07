@@ -43,7 +43,7 @@ func TestRunCompactionDigest_ProducesPreservedDigest(t *testing.T) {
 	mm := NewManager(DefaultConfig(), store)
 	sess := buildDigestableSession(t, store)
 
-	mm.RunCompactionDigest(context.Background(), sess)
+	mm.RunCompactionDigest(context.Background(), sess.ID, sess.Messages())
 
 	rec, err := db.NewSessionDigestRepository(store).LoadLatest(context.Background(), sess.ID)
 	if err != nil {
@@ -72,13 +72,13 @@ func TestRunCompactionDigest_Idempotent(t *testing.T) {
 	sess := buildDigestableSession(t, store)
 	repo := db.NewSessionDigestRepository(store)
 
-	mm.RunCompactionDigest(context.Background(), sess)
+	mm.RunCompactionDigest(context.Background(), sess.ID, sess.Messages())
 	first, err := repo.LoadLatest(context.Background(), sess.ID)
 	if err != nil || first == nil {
 		t.Fatalf("first run: %v (rec=%v)", err, first)
 	}
 
-	mm.RunCompactionDigest(context.Background(), sess)
+	mm.RunCompactionDigest(context.Background(), sess.ID, sess.Messages())
 	second, err := repo.LoadLatest(context.Background(), sess.ID)
 	if err != nil || second == nil {
 		t.Fatalf("second run: %v (rec=%v)", err, second)
@@ -96,7 +96,7 @@ func TestRunCompactionDigest_Idempotent(t *testing.T) {
 // without a store (mirrors IngestTurn's guard).
 func TestRunCompactionDigest_NoStore_NoPanic(t *testing.T) {
 	mm := NewManager(DefaultConfig(), nil)
-	mm.RunCompactionDigest(context.Background(), session.New("s", "a", "b"))
+	mm.RunCompactionDigest(context.Background(), "s", nil)
 }
 
 // TestRunCompactionDigest_TooShort_NoDigest proves a short session (no older
@@ -113,7 +113,7 @@ func TestRunCompactionDigest_TooShort_NoDigest(t *testing.T) {
 	sess.AddUserMessage("hi")
 	sess.AddAssistantMessage("hello", nil)
 
-	mm.RunCompactionDigest(context.Background(), sess)
+	mm.RunCompactionDigest(context.Background(), sess.ID, sess.Messages())
 
 	rec, err := db.NewSessionDigestRepository(store).LoadLatest(context.Background(), sess.ID)
 	if err != nil {

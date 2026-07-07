@@ -11,7 +11,6 @@ import (
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
-	"roboticus/internal/session"
 )
 
 // Compaction runner — the RUNTIME digest route.
@@ -62,12 +61,12 @@ var compactionEngine = compaction.NewEngine(nil)
 // the window), idempotent (re-running over the same window stores an equivalent
 // digest; the proof guarantee is invariant), and performs a single short DB
 // write. It is safe to call from a background worker and never affects the turn.
-func (mm *Manager) RunCompactionDigest(ctx context.Context, session *session.Session) {
-	if mm.store == nil || session == nil {
+func (mm *Manager) RunCompactionDigest(ctx context.Context, sessionID string, messages []llm.Message) {
+	if mm.store == nil || sessionID == "" {
 		return
 	}
 
-	window := compactionOlderWindow(session.Messages())
+	window := compactionOlderWindow(messages)
 	if len(window) < compactionMinWindow {
 		return
 	}
@@ -99,7 +98,7 @@ func (mm *Manager) RunCompactionDigest(ctx context.Context, session *session.Ses
 	)
 
 	rec := db.SessionDigestRecord{
-		SessionID:          session.ID,
+		SessionID:          sessionID,
 		DigestMessagesJSON: string(msgsJSON),
 		ProofSummary:       proofSummary,
 		AllPreserved:       digest.Proof.AllPreserved,
@@ -119,7 +118,7 @@ func (mm *Manager) RunCompactionDigest(ctx context.Context, session *session.Ses
 	}
 
 	log.Debug().
-		Str("session", session.ID).
+		Str("session", sessionID).
 		Int("source_tokens", digest.SourceTokens).
 		Int("digest_tokens", digest.DigestTokens).
 		Bool("all_preserved", digest.Proof.AllPreserved).
