@@ -112,6 +112,12 @@ func TestRoute_StubServer_ValidCall(t *testing.T) {
 	if gotBody.NPredict != nPredict {
 		t.Errorf("n_predict = %d, want %d", gotBody.NPredict, nPredict)
 	}
+	// ABORT #1: the forced call must carry the lower-trust "text_" provenance so the
+	// recovered-call exfiltration guard (RecoveredFromText -> blockRecoveredExfilComposition)
+	// runs on it. Without the prefix the guard silently skipped every grammar-forced call.
+	if !got.RecoveredFromText() {
+		t.Errorf("forced call ID %q must be text-provenance (RecoveredFromText) so the exfil guard covers it", got.ID)
+	}
 }
 
 // (d) When the router selects DIRECT_ANSWER it MUST return DecisionDirectAnswer

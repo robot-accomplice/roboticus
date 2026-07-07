@@ -159,7 +159,11 @@ func (c *ConstrainedCaller) Route(ctx context.Context, conversation, assistantDr
 	}
 
 	return DecisionToolCall, llm.ToolCall{
-		ID:   "littlelamb_forced_tool_call",
+		// The "text_" provenance prefix marks this as a lower-trust framework-forced
+		// call (like the text-fallback path), so RecoveredFromText() is true and the
+		// recovered-call exfiltration guard (blockRecoveredExfilComposition) runs on it.
+		// Without the prefix the guard silently skipped every grammar-forced call.
+		ID:   "text_littlelamb_forced_tool_call",
 		Type: "function",
 		Function: llm.ToolCallFunc{
 			Name:      name,
