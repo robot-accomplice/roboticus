@@ -5,10 +5,62 @@ import (
 	"strings"
 	"testing"
 
+	"roboticus/internal/compaction"
 	"roboticus/internal/db"
+	"roboticus/internal/llm"
 	"roboticus/internal/session"
 	"roboticus/testutil"
 )
+
+// TestRunCompactionDigest_ToolFreeProjectionAlignsConsumer is the Finding-1
+// regression: the producer must build the digest from the TOOL-FREE base the consumer
+// reloads (tool results are never restored across turns). Building from the live
+// with-tools sequence indexed a different message at the coverage boundary than the
+// consumer sees, so the fingerprint never matched and the digest was discarded unused.
+func TestRunCompactionDigest_ToolFreeProjectionAlignsConsumer(t *testing.T) {
+	store := testutil.TempStore(t)
+	mm := NewManager(DefaultConfig(), store)
+	ctx := context.Background()
+	sid := db.NewID()
+	if _, err := store.ExecContext(ctx,
+		`INSERT INTO sessions (id, agent_id, status) VALUES (?, 'a', 'active')`, sid); err != nil {
+		t.Fatalf("seed session: %v", err)
+	}
+
+	// Interleave tool results among user/assistant so with-tools and tool-free indices
+	// differ — the exact condition that made the digest never consume.
+	var msgs []llm.Message
+	for i := 0; i < 8; i++ {
+		msgs = append(msgs,
+			llm.Message{Role: "user", Content: "question about the deployment with 42 items"},
+			llm.Message{Role: "assistant", Content: "checking now"},
+			llm.Message{Role: "tool", ToolCallID: "c", Name: "bash", Content: "BIG-TOOL-OUTPUT-BYTES the consumer never reloads"},
+		)
+	}
+
+	mm.RunCompactionDigest(ctx, sid, msgs)
+	rec, err := db.NewSessionDigestRepository(store).LoadLatest(ctx, sid)
+	if err != nil || rec == nil {
+		t.Fatalf("no digest stored: %v", err)
+	}
+	if strings.Contains(rec.DigestMessagesJSON, "BIG-TOOL-OUTPUT-BYTES") {
+		t.Fatal("digest must be built from the tool-free base (Finding 1); tool output leaked in")
+	}
+
+	var toolFree []llm.Message
+	for _, m := range msgs {
+		if m.Role != "tool" {
+			toolFree = append(toolFree, m)
+		}
+	}
+	older := toolFree[:len(toolFree)-compactionKeepRecentTurns]
+	if rec.SourceMessages != len(older) {
+		t.Fatalf("SourceMessages must count tool-free older messages so a tool-free consumer aligns; got %d want %d", rec.SourceMessages, len(older))
+	}
+	if rec.BoundaryFingerprint != compaction.MessageFingerprint(older[len(older)-1]) {
+		t.Fatal("boundary fingerprint must anchor to the tool-free boundary so a tool-free consumer matches")
+	}
+}
 
 // buildDigestableSession returns a session whose older window carries a
 // load-bearing quantitative fact ("160") plus enough turns to compact.

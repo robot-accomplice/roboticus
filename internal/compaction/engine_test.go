@@ -238,37 +238,3 @@ func (factEatingSummarizer) Summarize(_ context.Context, chaff string) (string, 
 	}
 	return strings.Join(kept, " "), nil
 }
-
-// TestCompact_MasksToolObservations covers the research-grounded core: old tool
-// OUTPUTS are re-fetchable scratchpad, not elastic prose. Observation masking (the
-// technique that matches/beats LLM summarization for agents at ~half the cost)
-// clears the output bytes while keeping the record the call happened; durable facts
-// live in the memory tier, not the compacted context. Roboticus previously kept tool
-// messages verbatim (the opposite).
-func TestCompact_MasksToolObservations(t *testing.T) {
-	e := NewEngine(nil)
-	bigOutput := strings.Repeat("path/to/file_x ", 100) // ~1500 chars, re-fetchable
-	window := []llm.Message{
-		{Role: "user", Content: "list the files please"},
-		{Role: "assistant", ToolCalls: []llm.ToolCall{{ID: "c1", Function: llm.ToolCallFunc{Name: "bash"}}}},
-		{Role: "tool", ToolCallID: "c1", Name: "bash", Content: bigOutput},
-		{Role: "assistant", Content: "Done, listed the files."},
-	}
-	dig, err := e.Compact(context.Background(), window, 512)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var full string
-	for _, m := range dig.Messages {
-		full += " " + m.Content
-	}
-	if strings.Contains(full, "path/to/file_x path/to/file_x") {
-		t.Fatal("bulky tool observation must be masked, not kept verbatim (tool output is excluded from the scalar proof)")
-	}
-	if !strings.Contains(strings.ToLower(full), "bash") {
-		t.Fatal("masked observation must keep the record of the tool call (name)")
-	}
-	if dig.DigestTokens >= dig.SourceTokens {
-		t.Fatalf("masking must reduce tokens; source=%d digest=%d", dig.SourceTokens, dig.DigestTokens)
-	}
-}

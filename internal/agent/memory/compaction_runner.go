@@ -66,7 +66,14 @@ func (mm *Manager) RunCompactionDigest(ctx context.Context, sessionID string, me
 		return
 	}
 
-	window := compactionOlderWindow(messages)
+	// Project to the SAME tool-free base the consumer reloads. Tool results are never
+	// restored across turns (their facts live in episodic memory — observation masking
+	// at the persistence layer), so the consumer's context is user/assistant/system
+	// only. Building the digest from the live with-tools sequence would index a
+	// different message at the coverage boundary than the consumer sees, so the
+	// boundary fingerprint would never match and the digest would be discarded unused
+	// (Finding 1). Filtering here aligns producer and consumer.
+	window := compactionOlderWindow(toolFreeProjection(messages))
 	if len(window) < compactionMinWindow {
 		return
 	}
@@ -123,6 +130,20 @@ func (mm *Manager) RunCompactionDigest(ctx context.Context, sessionID string, me
 		Int("digest_tokens", digest.DigestTokens).
 		Bool("all_preserved", digest.Proof.AllPreserved).
 		Msg("stored runtime compaction digest")
+}
+
+// toolFreeProjection drops tool-result messages (role "tool") so the producer's
+// window matches the consumer's reloaded, tool-free context. Assistant tool CALLS are
+// kept (they are user/assistant/system-role and carry the reasoning record).
+func toolFreeProjection(messages []llm.Message) []llm.Message {
+	out := make([]llm.Message, 0, len(messages))
+	for _, m := range messages {
+		if m.Role == "tool" {
+			continue
+		}
+		out = append(out, m)
+	}
+	return out
 }
 
 // compactionOlderWindow returns the older tail of a message window — everything
