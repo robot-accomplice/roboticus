@@ -100,13 +100,13 @@ const (
 //     name (fail-open: the call site logs and uses the honest-failure path);
 //   - (DecisionDirectAnswer, zero, nil) when the router declined a tool;
 //   - (DecisionToolCall, call, nil) on a valid, on-surface forced tool call.
-func (c *ConstrainedCaller) Route(ctx context.Context, userMessage, assistantDraft string, tools []llm.ToolDef) (Decision, llm.ToolCall, error) {
+func (c *ConstrainedCaller) Route(ctx context.Context, conversation, assistantDraft string, tools []llm.ToolDef) (Decision, llm.ToolCall, error) {
 	if c == nil || !c.enabled || len(tools) == 0 {
 		return DecisionFallThrough, llm.ToolCall{}, nil
 	}
 
 	reqBody := completionRequest{
-		Prompt:      buildPrompt(userMessage, assistantDraft, tools),
+		Prompt:      buildPrompt(conversation, assistantDraft, tools),
 		JSONSchema:  toolCallJSONSchema(tools),
 		NPredict:    nPredict,
 		Temperature: temperature,
@@ -172,7 +172,7 @@ func (c *ConstrainedCaller) Route(ctx context.Context, userMessage, assistantDra
 // the available tools plus the user message only. It deliberately omits the full
 // agent context/history/memory — the json_schema constraint forces a valid call
 // regardless of comprehension, so a fat prompt would only add latency.
-func buildPrompt(userMessage, assistantDraft string, tools []llm.ToolDef) string {
+func buildPrompt(conversation, assistantDraft string, tools []llm.ToolDef) string {
 	names := make([]string, 0, len(tools))
 	for _, t := range tools {
 		names = append(names, t.Function.Name)
@@ -192,8 +192,8 @@ func buildPrompt(userMessage, assistantDraft string, tools []llm.ToolDef) string
 	b.WriteString("Select a tool ONLY if the drafted reply fails to handle the request (it declines, says it cannot access or retrieve something, or is empty) AND one of the available tools would let it succeed.\n")
 	b.WriteString("Available tools: ")
 	b.WriteString(strings.Join(names, ", "))
-	b.WriteString("\n\nUser request:\n")
-	b.WriteString(strings.TrimSpace(userMessage))
+	b.WriteString("\n\nRecent conversation:\n")
+	b.WriteString(strings.TrimSpace(conversation))
 	b.WriteString("\n\nAssistant's drafted reply:\n")
 	draft := strings.TrimSpace(assistantDraft)
 	if draft == "" {

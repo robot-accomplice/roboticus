@@ -93,7 +93,7 @@ func (l *Loop) applyLittleLambBackstop(ctx context.Context, req *llm.Request, re
 	if l == nil || l.littleLamb == nil || resp == nil || len(resp.ToolCalls) > 0 || req == nil || len(req.Tools) == 0 {
 		return
 	}
-	decision, tc, err := l.littleLamb.Route(ctx, lastUserMessage(req), resp.Content, req.Tools)
+	decision, tc, err := l.littleLamb.Route(ctx, recentConversation(req), resp.Content, req.Tools)
 	if err != nil {
 		log.Warn().Err(err).Msg("littlelamb constrained router failed; falling through to the honest-failure path")
 		return
@@ -127,20 +127,42 @@ func (l *Loop) applyLittleLambBackstop(ctx context.Context, req *llm.Request, re
 	}
 }
 
-// lastUserMessage returns the most recent user message content in the request. The
-// backstop pairs it with the model's drafted reply (resp.Content) so the router can
-// judge whether that reply already handles the request; the json_schema grammar does
-// the forcing, not full-context comprehension.
-func lastUserMessage(req *llm.Request) string {
-	if req == nil {
+// recentConversation renders the tail of the conversation for the constrained
+// router. The router pairs it with the model's drafted reply (resp.Content) to
+// judge whether that reply already handles the request; feeding the recent turns
+// (not just the last user message) lets it tell a legitimate context-answerable
+// DIRECT_ANSWER ("repeat the values I gave you") from a give-up, closing the
+// history gap the draft-only prompt still had. Bounded and per-message truncated
+// because the json_schema grammar does the forcing, not full-context comprehension
+// — the context only needs to be enough to judge adequacy, not a fat prompt.
+func recentConversation(req *llm.Request) string {
+	if req == nil || len(req.Messages) == 0 {
 		return ""
 	}
-	for i := len(req.Messages) - 1; i >= 0; i-- {
-		if req.Messages[i].Role == "user" {
-			return req.Messages[i].Content
-		}
+	const maxMessages = 6
+	const maxPerMessage = 600
+	start := len(req.Messages) - maxMessages
+	if start < 0 {
+		start = 0
 	}
-	return ""
+	var b strings.Builder
+	for _, m := range req.Messages[start:] {
+		if m.Role == "system" {
+			continue
+		}
+		content := strings.TrimSpace(m.Content)
+		if content == "" {
+			continue
+		}
+		if len(content) > maxPerMessage {
+			content = content[:maxPerMessage] + "…"
+		}
+		b.WriteString(m.Role)
+		b.WriteString(": ")
+		b.WriteString(content)
+		b.WriteString("\n")
+	}
+	return strings.TrimSpace(b.String())
 }
 
 func parseTextFallbackToolCall(content string, selected []llm.ToolDef) (textFallbackToolCall, bool) {
