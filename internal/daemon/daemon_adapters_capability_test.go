@@ -4,6 +4,7 @@ package daemon
 import (
 	"context"
 	"roboticus/internal/agent"
+	"roboticus/internal/agent/memory"
 	"roboticus/internal/agent/tools"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
@@ -14,6 +15,58 @@ import (
 	"strings"
 	"testing"
 )
+
+// TestIngestorAdapter_ForwardsCompactionDigest is the functional proof for A3
+// (activation): the prod pipeline type-asserts its ingestor to
+// pipeline.CompactionDigester and submits the digest producer only if it succeeds.
+// ingestorAdapter previously implemented only IngestTurn, so the assertion silently
+// failed and the compaction Engine produced ZERO digests across all prod sessions.
+// This proves the adapter forwards the capability AND a digest (with the #2 boundary
+// anchor) actually lands.
+func TestIngestorAdapter_ForwardsCompactionDigest(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	if _, err := store.FindOrCreateSession(ctx, "a1", "scope:digest"); err != nil {
+		t.Fatalf("FindOrCreateSession: %v", err)
+	}
+	var sid string
+	if err := store.QueryRowContext(ctx,
+		`SELECT id FROM sessions WHERE agent_id = 'a1' ORDER BY created_at DESC, rowid DESC LIMIT 1`).Scan(&sid); err != nil {
+		t.Fatalf("load session id: %v", err)
+	}
+
+	adapter := &ingestorAdapter{m: memory.NewManager(memory.DefaultConfig(), store)}
+	digester, ok := interface{}(adapter).(pipeline.CompactionDigester)
+	if !ok {
+		t.Fatal("ingestorAdapter must satisfy pipeline.CompactionDigester (A3: capability swallowed -> 0 digests in prod)")
+	}
+
+	// Persist the messages (the producer reloads them from session_messages).
+	for i := 0; i < 12; i++ {
+		if _, err := store.ExecContext(ctx,
+			`INSERT INTO session_messages (id, session_id, role, content) VALUES (?, ?, 'user', 'older turn discussing the deployment plan for 42 items')`,
+			db.NewID(), sid); err != nil {
+			t.Fatalf("persist user: %v", err)
+		}
+		if _, err := store.ExecContext(ctx,
+			`INSERT INTO session_messages (id, session_id, role, content) VALUES (?, ?, 'assistant', 'acknowledged and will proceed accordingly with care')`,
+			db.NewID(), sid); err != nil {
+			t.Fatalf("persist assistant: %v", err)
+		}
+	}
+	digester.RunCompactionDigest(ctx, sid)
+
+	rec, err := db.NewSessionDigestRepository(store).LoadLatest(ctx, sid)
+	if err != nil {
+		t.Fatalf("LoadLatest digest: %v", err)
+	}
+	if rec == nil {
+		t.Fatal("expected a stored session digest through the prod adapter; got none (producer never ran)")
+	}
+	if rec.BoundaryFingerprint == "" {
+		t.Fatal("digest must record a boundary fingerprint (#2 anchor)")
+	}
+}
 
 func TestBuildAgentContext_IntrospectionQueryGetsCapabilitySnapshot(t *testing.T) {
 	store := testutil.TempStore(t)

@@ -130,7 +130,8 @@ func TestAnswerFidelitySoak_CompactionPreservesCorrectAnswer(t *testing.T) {
 				t.Errorf("[%s r%d] engine proof violated: AllPreserved=false missing=%v", c.name, round, digest.Proof.Missing)
 			}
 
-			consumed, ok := consumeDigest(full, digest.Messages, len(c.older))
+			boundaryFP := compaction.MessageFingerprint(full[len(c.older)-1])
+			consumed, ok := consumeDigest(full, digest.Messages, len(c.older), boundaryFP)
 			if !ok {
 				failures++
 				t.Errorf("[%s r%d] consumeDigest fell back (ok=false) on a valid coverage boundary", c.name, round)

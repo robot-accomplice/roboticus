@@ -4,6 +4,37 @@ All notable changes to Roboticus are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.2] - 2026-07-07
+
+Memory-recall-and-retention patch. Restores durable memory to recall (an agent was reaching only a
+fraction of what it had stored, presenting as slow "forgetting" on long-lived instances), activates
+the proof-carrying context-compaction digest that had been configured on yet producing nothing, and
+hardens the tool-hydration loop and the Windows installer. Gated by `go test -race`, three
+adversarial-review rounds on the compaction fix, and a full behavioral soak.
+
+### Fixed
+
+- **Recall no longer ignores durable memory:** recall was excluding consolidated ("promoted")
+  memory — roughly four-fifths of stored content on a long-lived instance — and decaying the rest
+  on a blind timer, so an agent progressively lost reach of its own history. Durable memory is now
+  a first-class recall candidate (promoted-fallback leg) and recall reinforces confidence, so
+  usefulness keeps memory alive rather than a timer aging it out. Plus six consolidation
+  correctness fixes: silent semantic-fact loss during promotion, a dead index-sync branch that
+  never demoted stale entries, distinct load-bearing-token preservation through dedup, UTF-8-safe
+  content previews, and fail-loud episodic dedup.
+- **Context-compaction digest now runs:** the proof-carrying digest Engine was configured on yet
+  producing zero digests, because the producer built from a different message base than the
+  consumer read, so every digest was discarded. Producer and consumer now build from one shared
+  persisted base, and the splice is anchored to a content fingerprint of the coverage boundary so a
+  shifted window can never drop a live turn. Load-bearing tokens (numbers, paths) are preserved.
+- **Tool-hydration stall:** an agent loading tools on demand could stall by describing the load
+  instead of calling the freshly hydrated tools; the loop no longer treats hydration as a terminal
+  step, and the reactive guard that papered over it is removed.
+- **Windows install hardening:** `install.ps1` upgrades in place over an on-PATH binary (with a
+  shadowing warning), quiesces a running daemon before replacing its binary, and retries runtime
+  extraction under file-in-use. A single source-of-truth managed-binary path keeps self-update, the
+  service, and the installer agreed on the authoritative binary.
+
 ## [1.4.1] - 2026-07-06
 
 Correctness-and-consolidation patch. Closes a framework answer-fidelity defect that could degrade

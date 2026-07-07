@@ -327,6 +327,10 @@ func (mm *Manager) episodicContentExists(ctx context.Context, content string) bo
 		content,
 	)
 	if err := row.Scan(&count); err != nil {
+		// Fail loud: a scan error here is treated as "not a duplicate", so the caller
+		// inserts (a duplicate self-heals via consolidation dedup — losing the memory
+		// by returning true would not). Surface it rather than swallowing silently.
+		log.Warn().Err(err).Msg("episodic dedup check failed; treating as not-duplicate (may insert a duplicate)")
 		return false
 	}
 	return count > 0

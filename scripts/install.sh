@@ -424,6 +424,26 @@ main() {
     ok "roboticus installed to ${INSTALL_DIR}/${BINARY_NAME}"
     "${INSTALL_DIR}/${BINARY_NAME}" version
 
+    # F10: record where the managed binary landed so the service registration and the
+    # self-updater resolve the SAME real path via core.ManagedBinaryPath. Best-effort:
+    # a marker-write failure must not fail an already-successful install (the reader
+    # falls back to os.Executable()). Resolve the INVOKING user's home even under
+    # `sudo bash install.sh` — else the marker lands in root's ~/.roboticus, invisible
+    # to the daemon that runs as the real user. JSON-escape the path, and only claim
+    # success if the write actually succeeded.
+    marker_home="${HOME}"
+    if [ -n "${SUDO_USER:-}" ]; then
+        marker_home="$(eval echo "~${SUDO_USER}")"
+    fi
+    marker_dir="${marker_home}/.roboticus"
+    esc_path="$(printf '%s' "${INSTALL_DIR}/${BINARY_NAME}" | sed 's/\\/\\\\/g; s/"/\\"/g')"
+    if mkdir -p "$marker_dir" 2>/dev/null && printf '{"path":"%s"}' "$esc_path" > "${marker_dir}/install_path.json" 2>/dev/null; then
+        chmod 600 "${marker_dir}/install_path.json" 2>/dev/null || true
+        ok "Recorded managed binary path"
+    else
+        warn "Could not record managed binary path (non-fatal)"
+    fi
+
     install_voice_runtime "$VERSION" "$OS" "$ARCH" "$BASE_URL" "${TMPDIR}/SHA256SUMS.txt" "$TMPDIR"
     install_embedder_runtime "$VERSION" "$OS" "$ARCH" "$BASE_URL" "${TMPDIR}/SHA256SUMS.txt" "$TMPDIR"
 

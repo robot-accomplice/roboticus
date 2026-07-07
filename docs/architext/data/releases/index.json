@@ -1,5 +1,5 @@
 {
-  "currentReleaseId": "v1-4-1",
+  "currentReleaseId": "v1-4-2",
   "releases": [
     {
       "id": "v1-0-0",
@@ -675,10 +675,10 @@
       "id": "v1-4-1",
       "version": "1.4.1",
       "name": "v1.4.1",
-      "status": "implementing",
-      "posture": "release-candidate",
+      "status": "released",
+      "posture": "shipped",
       "targetDate": "2026-08-01",
-      "lastUpdated": "2026-07-06T00:00:00Z",
+      "lastUpdated": "2026-07-07T00:00:00Z",
       "summary": "Correctness-and-consolidation patch. Two workstreams: (1) answer fidelity — verifier subgoal_coverage no longer false-rejects correct verbatim/value-recall answers and a no-progress shortening retry no longer replaces the original (fixes 9300->930 degradation), plus best-of-N soak-gate robustness for nondeterministic-model scenarios; (2) consolidation + field-defect batch — breaking mechanic->check/repair and models suggest+whichllm->recommend collapses, durable circuit-breaker credit-trip recovery on operator reset, catalog RAM-footprint fix + mmproj/CLIP exclusion, exercise-row atomic rendering, embedding-card false-alarm fix, tool-caller (LittleLamb) status, hallucinated-email-tool redirect, skill-usage-on-activation credit + 90-day retirement, and product-knowledge pack 1.4.0.2. Being cut now; not yet shipped.",
       "counts": {
         "features": 5,
@@ -686,6 +686,26 @@
         "workstreams": 2,
         "blockers": 0,
         "complete": 11,
+        "inProgress": 0,
+        "planned": 0,
+        "stretch": 0
+      }
+    },
+    {
+      "id": "v1-4-2",
+      "version": "1.4.2",
+      "name": "v1.4.2",
+      "status": "implementing",
+      "posture": "release-candidate",
+      "targetDate": "2026-08-01",
+      "lastUpdated": "2026-07-07T00:00:00Z",
+      "summary": "Memory-recall-and-retention patch on top of v1.4.1, plus context-compaction activation and Windows install hardening. Three workstreams. MEMORY RECALL/RETENTION (#181, the headline): recall was ignoring roughly four-fifths of stored memory — durable (consolidated/'promoted') content was excluded at query time, and what remained decayed on a blind timer, presenting as progressive 'forgetting' on long-lived instances (recorded-state: on the prod instance, 0% of pre-June episodic AND semantic memory was still reachable). Fixed at the root: durable memory is a first-class recall candidate (promoted-fallback leg), recall reinforces so usefulness (not a timer) keeps memory alive, plus six consolidation correctness fixes (silent semantic-fact loss, dead index-sync branch, distinct load-bearing-token preservation through dedup, UTF-8-safe previews, fail-loud dedup). CONTEXT COMPACTION (#182): the proof-carrying digest Engine was configured-on yet producing zero digests across prod because producer and consumer built from different message bases; producer and consumer now share one persisted base and the splice is anchored to a content fingerprint of the coverage boundary so a shifted window can never drop a live turn. PLATFORM HARDENING: tool-hydration stall fix (#180 — loop no longer stalls describing a just-hydrated tool instead of calling it; reactive guard removed), Windows in-place install hardening + file-in-use resilience (#178), and a single-source-of-truth managed-binary path across self-update/service/installer (#179). Verified through go test -race, three adversarial-review rounds on compaction, and a full 9-runner behavioral soak green. Being CUT NOW off c/v1.4.2; not yet shipped.",
+      "counts": {
+        "features": 0,
+        "bugFixes": 6,
+        "workstreams": 3,
+        "blockers": 0,
+        "complete": 6,
         "inProgress": 0,
         "planned": 0,
         "stretch": 0

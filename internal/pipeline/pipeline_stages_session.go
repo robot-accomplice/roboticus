@@ -121,40 +121,25 @@ func (p *Pipeline) loadSession(ctx context.Context, input Input) (*Session, erro
 		return nil, err
 	}
 
-	rows, err := p.store.QueryContext(ctx,
-		`SELECT role, content, COALESCE(content_parts_json, ''), COALESCE(topic_tag, '')
-		   FROM (
-		     SELECT rowid, role, content, content_parts_json, created_at, topic_tag
-		       FROM session_messages
-		      WHERE session_id = ?
-		      ORDER BY datetime(created_at) DESC, rowid DESC
-		      LIMIT 50
-		   )
-		  ORDER BY datetime(created_at) ASC, rowid ASC`,
-		input.SessionID,
-	)
+	// Shared authoritative projection — the SAME rows the compaction digest producer
+	// builds its window from, so producer and consumer can never drift (Finding 1).
+	rows, err := p.store.LoadRecentContextMessages(ctx, input.SessionID)
 	if err != nil {
 		log.Warn().Err(err).Str("session_id", input.SessionID).Msg("failed to load session history, continuing without context")
 		return sess, nil
 	}
-	defer func() { _ = rows.Close() }()
-
-	for rows.Next() {
-		var role, content, contentPartsJSON, topicTag string
-		if err := rows.Scan(&role, &content, &contentPartsJSON, &topicTag); err != nil {
-			continue
-		}
-		switch role {
+	for _, r := range rows {
+		switch r.Role {
 		case "user":
-			parts, err := llm.UnmarshalContentPartsJSON(contentPartsJSON)
+			parts, err := llm.UnmarshalContentPartsJSON(r.ContentPartsJSON)
 			if err != nil {
 				log.Warn().Err(err).Str("session_id", input.SessionID).Msg("failed to restore multimodal content parts; using text projection")
 			}
-			sess.AddUserMessageWithParts(content, parts, topicTag)
+			sess.AddUserMessageWithParts(r.Content, parts, r.TopicTag)
 		case "assistant":
-			sess.AddAssistantMessageWithTopic(content, nil, topicTag)
+			sess.AddAssistantMessageWithTopic(r.Content, nil, r.TopicTag)
 		case "system":
-			sess.AddSystemMessage(content)
+			sess.AddSystemMessage(r.Content)
 		}
 	}
 	p.restoreRecentInspectionRoot(ctx, sess)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"strings"
+	"unicode/utf8"
 	"testing"
 
 	"roboticus/internal/session"
@@ -400,4 +401,18 @@ func containsAll(haystack string, needles ...string) bool {
 		}
 	}
 	return true
+}
+
+// TestTruncatePreview_NeverSplitsRune reproduces A5: truncatePreview raw-sliced
+// bytes, so a cut landing mid-multibyte-rune yielded invalid UTF-8 (which broke the
+// sqlite reader + memory-grounding query). The rune-boundary backoff must keep every
+// cut valid.
+func TestTruncatePreview_NeverSplitsRune(t *testing.T) {
+	s := strings.Repeat("a", 8) + "😀�lang漢字" // ascii + 4-byte emoji + multibyte CJK
+	for maxLen := 1; maxLen < len(s); maxLen++ {
+		out := truncatePreview(s, maxLen)
+		if !utf8.ValidString(out) {
+			t.Fatalf("maxLen=%d produced invalid UTF-8: %q", maxLen, out)
+		}
+	}
 }

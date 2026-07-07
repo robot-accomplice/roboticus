@@ -272,17 +272,41 @@ func (p *ConsolidationPipeline) dedupWithinTier(ctx context.Context, store *db.S
 			continue
 		}
 		// Keep the higher-scored entry, mark the other as deduped.
-		var loserID string
-		if a.score >= b.score {
-			loserID = b.id
-		} else {
-			loserID = a.id
+		loser, winner := b, a
+		if a.score < b.score {
+			loser, winner = a, b
 		}
-		p.markDeduped(ctx, store, tier, loserID)
-		removed[loserID] = true
+		// Preserve distinct load-bearing facts: two entries can exceed the Jaccard
+		// threshold yet differ in a load-bearing token (port, version, id, path).
+		// Deduping them would silently drop that fact — keep both when the loser
+		// carries a load-bearing token the winner lacks.
+		if hasDistinctLoadBearingToken(loser.content, winner.content) {
+			continue
+		}
+		p.markDeduped(ctx, store, tier, loser.id)
+		removed[loser.id] = true
 		deduped++
 	}
 	return deduped
+}
+
+// hasDistinctLoadBearingToken reports whether loser carries a load-bearing token
+// (number, version, id, path — see llm.IsLoadBearingToken) that winner does not, in
+// which case the two are not true duplicates and deduping would silently drop a fact.
+func hasDistinctLoadBearingToken(loser, winner string) bool {
+	winnerTokens := make(map[string]struct{})
+	for _, tok := range strings.Fields(strings.ToLower(winner)) {
+		winnerTokens[tok] = struct{}{}
+	}
+	for _, tok := range strings.Fields(loser) {
+		if !llm.IsLoadBearingToken(tok) {
+			continue
+		}
+		if _, ok := winnerTokens[strings.ToLower(tok)]; !ok {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *ConsolidationPipeline) markDeduped(ctx context.Context, store *db.Store, table, id string) {

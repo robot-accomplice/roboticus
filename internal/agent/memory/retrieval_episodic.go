@@ -137,6 +137,64 @@ func (mr *Retriever) gatherEpisodicCandidates(ctx context.Context, query string,
 		}
 	}
 
+	// Leg 3a: query-relevant DURABLE recall — FIRST-CLASS, always runs. Content
+	// promoted (consolidated) out of episodic is ~80% of the store and was previously
+	// ignored entirely by the active-only legs. Promotion means "we learned to always
+	// recall this", so a query-relevant promoted memory is a normal recall candidate,
+	// not a last resort. Returning it as evidence also re-contacts it (MarkContacted),
+	// which resets its cold-demotion clock — so recalling durable memory keeps it alive.
+	if query != "" {
+		if ftsQuery := db.SanitizeFTSQuery(query); ftsQuery != "" {
+			rows, err := mr.store.QueryContext(ctx,
+				`SELECT em.id, em.content, julianday('now') - julianday(em.created_at) as age_days
+				 FROM memory_fts fts
+				 JOIN episodic_memory em ON em.id = fts.source_id
+				 WHERE fts.source_table = 'episodic_memory'
+				   AND memory_fts MATCH ?
+				   AND em.memory_state = 'promoted'
+				 LIMIT 20`, ftsQuery)
+			if err == nil {
+				for rows.Next() {
+					var c episodicCandidate
+					if rows.Scan(&c.id, &c.content, &c.ageDays) != nil {
+						continue
+					}
+					if _, dup := seen[c.id]; dup {
+						continue
+					}
+					c.ftsHit = true
+					seen[c.id] = struct{}{}
+					candidates = append(candidates, c)
+				}
+				_ = rows.Close()
+			}
+		}
+	}
+
+	// Leg 3b: recency over promoted — last-resort only. When nothing else matched,
+	// recover recent CONSOLIDATED memory so "what do you remember?" answers instead of
+	// denying, rather than returning empty against a full store.
+	if len(candidates) == 0 {
+		rows, err := mr.store.QueryContext(ctx,
+			`SELECT id, content, julianday('now') - julianday(created_at) as age_days
+			 FROM episodic_memory WHERE memory_state = 'promoted'
+			 ORDER BY created_at DESC LIMIT 20`)
+		if err == nil {
+			for rows.Next() {
+				var c episodicCandidate
+				if rows.Scan(&c.id, &c.content, &c.ageDays) != nil {
+					continue
+				}
+				if _, dup := seen[c.id]; dup {
+					continue
+				}
+				seen[c.id] = struct{}{}
+				candidates = append(candidates, c)
+			}
+			_ = rows.Close()
+		}
+	}
+
 	return candidates
 }
 

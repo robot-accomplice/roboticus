@@ -68,9 +68,12 @@ func (p *ConsolidationPipeline) Phase4_TierStateSync(ctx context.Context, store 
 	synced := 0
 
 	// Sync episodic entries: if source is not active, lower index confidence.
+	// source_table is 'episodic_memory' (every writer uses that); the prior 'episodic'
+	// filter matched zero rows, so stale/promoted episodic index entries were never
+	// demoted and kept surfacing at full confidence.
 	res, err := store.ExecContext(ctx,
 		`UPDATE memory_index SET confidence = 0.1
-		 WHERE source_table = 'episodic'
+		 WHERE source_table = 'episodic_memory'
 		 AND source_id IN (
 			SELECT id FROM episodic_memory WHERE memory_state IN ('stale', 'deduped', 'pruned', 'promoted')
 		 )
