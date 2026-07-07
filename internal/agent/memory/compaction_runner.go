@@ -106,6 +106,10 @@ func (mm *Manager) RunCompactionDigest(ctx context.Context, session *session.Ses
 		SourceTokens:       digest.SourceTokens,
 		DigestTokens:       digest.DigestTokens,
 		SourceMessages:     len(window),
+		// Anchor the coverage boundary to the identity of the last covered message so
+		// the consumer can detect a slid window and fall back instead of dropping live
+		// messages at a stale count.
+		BoundaryFingerprint: compaction.MessageFingerprint(window[len(window)-1]),
 	}
 	if err := db.NewSessionDigestRepository(mm.store).Save(ctx, rec); err != nil {
 		if mm.errBus != nil {

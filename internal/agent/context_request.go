@@ -33,8 +33,8 @@ func (cb *ContextBuilder) buildRequestFromMessages(session *Session, messages []
 	// the covered prefix verbatim. This reduces runtime context with the engine's
 	// fact-preservation guarantee instead of the lossy SmartCompress fallback.
 	if cb.digestProvider != nil && session != nil {
-		if dg, srcCount, ok := cb.digestProvider(session.ID); ok {
-			if spliced, used := consumeDigest(messages, dg, srcCount); used {
+		if dg, srcCount, boundaryFP, ok := cb.digestProvider(session.ID); ok {
+			if spliced, used := consumeDigest(messages, dg, srcCount, boundaryFP); used {
 				messages = spliced
 				st.digestConsumed = true
 			}

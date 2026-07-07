@@ -84,16 +84,16 @@ func buildAgentContext(ctx context.Context, sess *session.Session, store *db.Sto
 	// fact-preservation guarantee instead of the lossy SmartCompress fallback.
 	if useDigest && store != nil {
 		digestStore := store
-		ctxBuilder.SetDigestProvider(func(sid string) ([]llm.Message, int, bool) {
+		ctxBuilder.SetDigestProvider(func(sid string) ([]llm.Message, int, string, bool) {
 			rec, err := db.NewSessionDigestRepository(digestStore).LoadLatest(context.Background(), sid)
 			if err != nil || rec == nil || !rec.AllPreserved || rec.SourceMessages <= 0 || strings.TrimSpace(rec.DigestMessagesJSON) == "" {
-				return nil, 0, false
+				return nil, 0, "", false
 			}
 			var msgs []llm.Message
 			if err := json.Unmarshal([]byte(rec.DigestMessagesJSON), &msgs); err != nil || len(msgs) == 0 {
-				return nil, 0, false
+				return nil, 0, "", false
 			}
-			return msgs, rec.SourceMessages, true
+			return msgs, rec.SourceMessages, rec.BoundaryFingerprint, true
 		})
 	}
 
