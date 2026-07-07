@@ -71,10 +71,12 @@ func (l *Loop) applyTextFallbackToolCalls(ctx context.Context, req *llm.Request,
 		Msg("parsed text fallback tool call into canonical tool-call path")
 }
 
-// applyLittleLambBackstop runs the LittleLamb constrained ROUTER as a backstop: it
-// fires only when a think turn produced NO tool call after both native tool-calling
-// and the text fallback above, and a LittleLamb caller is wired (opt-in; nil =
-// disabled, no behavior change). It asks the grammar-constrained sidecar /completion
+// applyLittleLambBackstop runs the LittleLamb constrained ROUTER as the deterministic
+// tool-caller: it fires whenever a think turn produced NO tool call after both native
+// tool-calling and the text fallback above (a valid native call — including a
+// multi-tool one, which the single-call grammar cannot represent — is kept as-is),
+// and a LittleLamb caller is wired (default-on when the bundled chat host is enabled;
+// nil = no sidecar / opted out, no behavior change). It asks the grammar-constrained sidecar /completion
 // router to choose, from the on-surface tools PLUS a DIRECT_ANSWER option, what the
 // turn needs:
 //   - DecisionToolCall: rewrite the response onto the canonical tool-call path so
