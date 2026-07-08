@@ -149,7 +149,10 @@ func AssembleContext(
 	}
 
 	// Gaps: detect which tiers returned no results and preserve their semantics.
-	gapAssessment := detectGaps(evidence)
+	// A "no evidence" gap is reclassified as index-degraded when the active corpus
+	// still holds memories dark to FTS (RCA CC-3) so the scaffold never asserts a
+	// false "no memory exists" denial from what is really a gutted index.
+	gapAssessment := upgradeGapForIndexHealth(ctx, store, detectGaps(evidence))
 	ac.Gaps = gapAssessment.Rendered
 	ac.GapKind = gapAssessment.Kind
 	ac.MissingTiers = append([]string(nil), gapAssessment.MissingTiers...)
@@ -300,6 +303,37 @@ type gapAssessment struct {
 	Rendered     string
 	Kind         session.MemoryGapKind
 	MissingTiers []string
+}
+
+// upgradeGapForIndexHealth reclassifies a MemoryGapNoEvidence assessment as
+// MemoryGapIndexDegraded when the active corpus holds memories missing their FTS
+// rows (RCA CC-3). An empty retrieval is then UNRELIABLE — some active memory is
+// unsearchable this turn — so the assembler renders a non-denying notice instead of
+// "no evidence retrieved from any tier", killing the false "no memory" denial at its
+// source. Runs ONLY on the empty-retrieval path (bounded cost) and only with a store;
+// a probe failure leaves the original no_evidence assessment (fail toward the honest
+// current behaviour, never fabricate a degraded state).
+func upgradeGapForIndexHealth(ctx context.Context, store *db.Store, ga gapAssessment) gapAssessment {
+	if store == nil || ga.Kind != session.MemoryGapNoEvidence {
+		return ga
+	}
+	health, err := store.MemoryIndexHealth(ctx)
+	if err != nil {
+		log.Warn().Err(err).Msg("memory index-health probe failed; leaving gap as no_evidence")
+		return ga
+	}
+	if !health.FTSDegraded() {
+		return ga
+	}
+	log.Warn().
+		Int64("missing_fts", health.MissingFTSTotal()).
+		Int64("active_total", health.ActiveTotal()).
+		Msg("retrieval empty but active corpus has dark FTS rows; rendering degraded gap, not a false no-memory denial")
+	return gapAssessment{
+		Rendered:     "- " + session.MemoryIndexDegradedNotice,
+		Kind:         session.MemoryGapIndexDegraded,
+		MissingTiers: ga.MissingTiers,
+	}
 }
 
 // detectGaps identifies which memory tiers were queried but returned no results.

@@ -82,18 +82,6 @@ func (p *Pipeline) stageMemoryRetrieval(ctx context.Context, pc *pipelineContext
 		}
 	}
 
-	// Working/ambient pre-render. NOTE: it is a fallback, not pure waste — when full Retrieve
-	// runs but finds no evidence (empty block), it does NOT overwrite MemoryContext, so this
-	// pre-render's active working state is what the model sees (proven by
-	// TestPipeline_LightweightTurnStillReceivesActiveWorkingMemory). De-duping it safely needs a
-	// Retrieve-first-then-fallback reorder (deferred), not an unconditional skip.
-	if pc.policy.AllowRetrieval && p.retriever != nil {
-		if activeContext := retrieveActiveMemoryContext(ctx, p.retriever, pc.session.ID, 512); activeContext != "" {
-			pc.session.SetMemoryContext(activeContext)
-			pc.tr.Annotate(TraceNSRetrieval+".active_context", true)
-		}
-	}
-
 	if p.retriever != nil && retrievalStrat.Strategy != "none" {
 		pc.tr.BeginSpan("memory_retrieval")
 		// M3.2: attach the active trace recorder to ctx so memory tier
@@ -159,6 +147,22 @@ func (p *Pipeline) stageMemoryRetrieval(ctx context.Context, pc *pipelineContext
 		AnnotateMemoryTrace(pc.tr, tiersQueried, hitsPerTier, budgetConsumed)
 		pc.tr.Annotate(TraceNSRetrieval+".reason", retrievalStrat.Reason)
 		pc.tr.EndSpan("ok")
+	}
+
+	// Working/ambient fallback — runs ONLY when full retrieval did not populate
+	// MemoryContext (strategy=="none", or Retrieve found no evidence). It used to run
+	// UNCONDITIONALLY before Retrieve and was immediately overwritten — a wasted
+	// second AssembleContext().Format() every retrieval turn (RCA #1 latency). As a
+	// fallback it delivers the same active working state a lightweight/retrieval-empty
+	// turn needs (TestPipeline_LightweightTurnStillReceivesActiveWorkingMemory) with a
+	// single assembly. Guards match the prior pre-render exactly (AllowRetrieval +
+	// retriever present); when retrieval succeeded its block already carries working+
+	// ambient state, so skipping the fallback loses nothing.
+	if pc.policy.AllowRetrieval && p.retriever != nil && strings.TrimSpace(pc.session.MemoryContext()) == "" {
+		if activeContext := retrieveActiveMemoryContext(ctx, p.retriever, pc.session.ID, 512); activeContext != "" {
+			pc.session.SetMemoryContext(activeContext)
+			pc.tr.Annotate(TraceNSRetrieval+".active_context", true)
+		}
 	}
 }
 
