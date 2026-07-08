@@ -236,6 +236,7 @@ type Loop struct {
 	noOpCount                 int
 	recentCalls               []recentCall
 	lastNoProgress            recentInferenceOutcome
+	avoidedRoutes             map[string]bool // per-turn: "provider/model" routes excluded after a no-progress churn so the next inference advances to a fallback (F-A5)
 	readOnlyExplorationStreak int
 	lengthRetries             int               // per-turn count of finish_reason=length answerless-overrun continuations (bounded by maxLengthTruncationRetries)
 	failedCalls               map[string]int    // tool+params → failure count (error dedup)
@@ -365,7 +366,8 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 	// effectiveLoopDuration, which never yields a non-positive value.
 	deadline := time.Now().Add(loopDuration)
 	l.mu.Lock()
-	l.lengthRetries = 0 // per-turn: length-overrun continuations are bounded within a single Run
+	l.lengthRetries = 0   // per-turn: length-overrun continuations are bounded within a single Run
+	l.avoidedRoutes = nil // per-turn: churn-avoided routes get a fresh chance next turn (transient issues resolve)
 	l.mu.Unlock()
 	log.Debug().Str("session", session.ID).Int("max_turns", l.config.MaxTurns).Msg("ReAct loop started")
 

@@ -127,6 +127,13 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	nonTerminalFiller := placeholderOnly || (promissoryOnly && isDirectExecutionTurn(session))
 	toolResultsSeen := toolResultCount(session)
 	if l.detectSameRouteNoProgress(ctx, route, resp, nonTerminalFiller, toolResultsSeen) {
+		// F-A5: before giving up, try to ADVANCE off this dead route to a fallback.
+		// Only terminate once the route can no longer be avoided (already excluded and
+		// still churning, or no fallback exists) — surfacing a degraded turn on the
+		// churning route while a healthy fallback sat unused was the recorded defect.
+		if l.advanceOffChurningRoute(ctx, route) {
+			return ActionThink, nil
+		}
 		return l.terminateSameRouteNoProgress(ctx, session, route, resp, placeholderOnly, nonTerminalFiller, toolResultsSeen), nil
 	}
 	if nonTerminalFiller {
@@ -226,6 +233,13 @@ func (l *Loop) buildThinkRequest(ctx context.Context, session *Session) *llm.Req
 		req = l.context.BuildRequest(session)
 	}
 	applyRequestControlsFromContext(ctx, req)
+	// F-A5: carry any routes this turn has excluded after a no-progress churn so the
+	// selector advances to a fallback instead of re-churning the dead route.
+	l.mu.Lock()
+	for r := range l.avoidedRoutes {
+		req.AvoidRoutes = append(req.AvoidRoutes, r)
+	}
+	l.mu.Unlock()
 	if phaseInstruction, constrained := constrainRequestToolsForArtifactWritePhase(session, req); constrained {
 		req.Messages = append(req.Messages, llm.Message{
 			Role:    "system",
@@ -299,6 +313,34 @@ func logThinkResponse(turn int, session *Session, route string, resp *llm.Respon
 		Str("model", resp.Model).
 		Str("content_preview", respSnippet).
 		Msg("agent loop: LLM response received")
+}
+
+// advanceOffChurningRoute excludes a no-progress route for the rest of the turn so the
+// next inference routes to a fallback (F-A5). Returns false when the route is already
+// excluded and still churning — the caller then terminates rather than loop forever. The
+// per-route no-progress streak is reset so the fallback route gets a fresh budget; the
+// avoided set is bounded by the number of distinct routes, and MaxLoopDuration/MaxTurns
+// still cap the turn. A nil selector that ignores AvoidRoutes degrades safely: the same
+// route churns again, the route is already avoided, and the turn terminates as before.
+func (l *Loop) advanceOffChurningRoute(ctx context.Context, route string) bool {
+	l.mu.Lock()
+	if l.avoidedRoutes[route] {
+		l.mu.Unlock()
+		return false
+	}
+	if l.avoidedRoutes == nil {
+		l.avoidedRoutes = map[string]bool{}
+	}
+	l.avoidedRoutes[route] = true
+	l.lastNoProgress = recentInferenceOutcome{} // fresh streak for the fallback route
+	l.mu.Unlock()
+	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+		obs.RecordEvent("route_advanced_on_churn", "info",
+			"advanced off a no-progress route to a fallback",
+			"The route kept producing no-progress responses (same-route churn), so the framework excluded it for the rest of the turn and routed the next inference to a fallback instead of terminating.",
+			map[string]any{"avoided_route": route})
+	}
+	return true
 }
 
 // terminateSameRouteNoProgress records the termination event and finalizes the

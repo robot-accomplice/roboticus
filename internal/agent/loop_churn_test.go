@@ -10,8 +10,14 @@ import (
 )
 
 func TestLoop_TerminatesSameRouteNoProgressChurn(t *testing.T) {
+	// The only route keeps churning (mockCompleter returns the same placeholder even
+	// after F-A5 excludes it — modelling never-strand: the selector returns the sole
+	// route anyway). F-A5 advances ONCE, the route stays dead, and the loop terminates
+	// rather than looping forever — the advance never masks a genuinely dead single route.
 	mock := &mockCompleter{
 		responses: []*llm.Response{
+			{Model: "kimi-k2-turbo-preview", Provider: "moonshot", Content: "[agent message]"},
+			{Model: "kimi-k2-turbo-preview", Provider: "moonshot", Content: "[agent message]"},
 			{Model: "kimi-k2-turbo-preview", Provider: "moonshot", Content: "[agent message]"},
 			{Model: "kimi-k2-turbo-preview", Provider: "moonshot", Content: "[agent message]"},
 			{Model: "kimi-k2-turbo-preview", Provider: "moonshot", Content: "[agent message]"},
@@ -395,5 +401,62 @@ func TestLoop_FocusedInspectionLargeArtifactReadsDoNotCountAsExploratoryChurn(t 
 	}
 	if got := loop.DoneReason(); got != "" {
 		t.Fatalf("done reason = %q, want empty", got)
+	}
+}
+
+// routeAvoidingCompleter churns (returns a placeholder from churnRoute) until that route
+// appears in the request's AvoidRoutes, then returns a substantive answer — modelling a
+// primary route that makes no progress and a healthy fallback route. F-A5 harness.
+type routeAvoidingCompleter struct {
+	churnProvider, churnModel string
+	fallback                  *llm.Response
+	sawAvoid                  bool
+}
+
+func (m *routeAvoidingCompleter) Complete(_ context.Context, req *llm.Request) (*llm.Response, error) {
+	for _, r := range req.AvoidRoutes {
+		if strings.Contains(r, m.churnProvider) {
+			m.sawAvoid = true
+			return m.fallback, nil
+		}
+	}
+	return &llm.Response{Provider: m.churnProvider, Model: m.churnModel, Content: "[agent message]"}, nil
+}
+
+func (m *routeAvoidingCompleter) Stream(_ context.Context, _ *llm.Request) (<-chan llm.StreamChunk, <-chan error) {
+	ch := make(chan llm.StreamChunk)
+	errs := make(chan error)
+	close(ch)
+	close(errs)
+	return ch, errs
+}
+
+// F-A5: on same-route no-progress churn the loop must ADVANCE to a fallback route (via
+// AvoidRoutes) and use its answer — not terminate on the churning route while a healthy
+// fallback exists (recorded state: 16 prod churn turns, fallback_count~0, all degraded).
+func TestLoop_AdvancesOffChurningRouteToFallback(t *testing.T) {
+	mock := &routeAvoidingCompleter{
+		churnProvider: "moonshot",
+		churnModel:    "kimi-k2-turbo-preview",
+		fallback:      &llm.Response{Provider: "deepseek", Model: "deepseek-chat", Content: "The capital of France is Paris."},
+	}
+	cfg := DefaultLoopConfig()
+	cfg.MaxSameRouteNoProgress = 2
+	deps := LoopDeps{LLM: mock, Tools: NewToolRegistry(), Context: NewContextBuilder(DefaultContextConfig())}
+	loop := NewLoop(cfg, deps)
+	session := NewSession("sess-1", "agent-1", "TestBot")
+	session.AddUserMessage("what is the capital of France?")
+	obs := &recordingObserver{}
+	ctx := llm.WithInferenceObserver(context.Background(), obs)
+
+	result, err := loop.Run(ctx, session)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !mock.sawAvoid {
+		t.Fatalf("loop never set AvoidRoutes for the churning route — it did not advance (done=%q)", loop.DoneReason())
+	}
+	if !strings.Contains(result, "Paris") {
+		t.Fatalf("expected the fallback route's answer after advancing off churn, got %q (done=%q)", result, loop.DoneReason())
 	}
 }
