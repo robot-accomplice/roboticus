@@ -214,6 +214,12 @@ type Request struct {
 	// ContextBudget is the active turn-envelope budget used to assemble this
 	// request. It is internal RCA/dashboard evidence and is not sent to providers.
 	ContextBudget int `json:"-"`
+	// AvoidRoutes lists "provider/model" routes the selector must SKIP for this
+	// request when a viable alternative exists — the agent loop populates it after a
+	// same-route no-progress churn so the next inference advances to a fallback route
+	// instead of re-churning the dead one (F-A5). Never strands: if avoiding would
+	// leave zero candidates, the avoidance is ignored. Not sent to the provider.
+	AvoidRoutes []string `json:"-"`
 }
 
 // Response is a provider-agnostic inference response.
