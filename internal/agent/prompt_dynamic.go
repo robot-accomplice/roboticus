@@ -92,7 +92,6 @@ func buildRuntimeMetadataBlock(cfg PromptConfig) string {
 	var sb strings.Builder
 	hasBash := promptHasTool(cfg.ToolNames, "bash")
 	sb.WriteString("## Runtime Context\n")
-	fmt.Fprintf(&sb, "- Local time: %s\n", time.Now().Format(time.RFC3339))
 	if cfg.Model != "" {
 		fmt.Fprintf(&sb, "- Active model: %s\n", cfg.Model)
 	}
@@ -147,6 +146,12 @@ func buildRuntimeMetadataBlock(cfg PromptConfig) string {
 	// underlying tool would have surfaced (real errors, real counts,
 	// etc.).
 	sb.WriteString("- EXECUTE IMMEDIATELY for imperative requests. When the user asks you to perform a discrete action (count X, list Y, find Z, run W, fetch V), do it in this turn — call the tool, observe the result, and return the result in this same response. Do NOT acknowledge intent (\"Got it, I'll do that\") and stop — that strands the user waiting for an execution that never comes.\n")
+	// Local time is the ONLY per-turn-varying line in this block and this block is the
+	// last dynamic-tail section, so the timestamp is emitted LAST of all: llama.cpp reuses
+	// the KV prefix up to the first changed token, so putting the tick at the very end lets
+	// the entire session-stable prefix above it cache (recorded-state RCA: this section was
+	// the sole dynamic block whose hash moved cross-turn, capping local KV reuse at ~78%).
+	fmt.Fprintf(&sb, "\n### Current Time\n- Local time: %s\n", time.Now().Format(time.RFC3339))
 	return sb.String()
 }
 

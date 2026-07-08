@@ -2,6 +2,8 @@
 package agent
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -189,6 +191,26 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 
 	overlayTokCount := cb.resolveTrailingOverlay(session, trailingSystemOverlay, st)
 	st.remaining = st.budget - st.sysTokCount - st.memTokCount - st.toolTokCount - overlayTokCount
+
+	// Rule-14 prompt-cache fingerprint: at debug level, emit a (kind, chars, hash) line per
+	// system message so a "why did the KV prefix not cache" RCA can diff two consecutive
+	// turns and see exactly which system block's bytes changed cross-turn (the block whose
+	// hash moves is the prefix-cache defeater). Gated on Debug().Enabled() so the hashing is
+	// never paid on a normal turn.
+	if log.Debug().Enabled() {
+		for i, m := range st.result {
+			if m.Role != "system" {
+				continue
+			}
+			sum := sha256.Sum256([]byte(m.Content))
+			log.Debug().
+				Int("idx", i).
+				Str("kind", string(m.ContextKind)).
+				Int("chars", len(m.Content)).
+				Str("sha8", hex.EncodeToString(sum[:4])).
+				Msg("prompt cache fingerprint")
+		}
+	}
 	return st
 }
 
