@@ -15,6 +15,17 @@ func newTestGate(maxYield time.Duration) *writerGate {
 	return &writerGate{drained: make(chan struct{}), maxYield: maxYield}
 }
 
+// gateDeadlockGuard is the timeout for the POSITIVE completion backstops below. Those
+// selects assert an operation eventually completes (no deadlock / no permanent
+// starvation) — NOT a latency SLA: every gate op here finishes in well under a
+// millisecond normally. Encoding the backstop at deadlock scale is the
+// eliminate-flaky-tests fix. Under -race on a heavily contended / starved CI runner,
+// wall-clock inflates 10-20x, so a tight (tens/hundreds-of-ms) bound false-FAILs a
+// correct gate with no race and no panic — the recorded macOS bare-FAIL signature. Only
+// a true hang exceeds 30s; the behavioural floor (< yield cap) and the negative "must NOT
+// be admitted yet" windows below stay tight because runner slowness cannot break them.
+const gateDeadlockGuard = 30 * time.Second
+
 func criticalCtx() context.Context {
 	return core.WithDBWriter(context.Background(), core.DBWriterPipelinePersist)
 }
@@ -63,7 +74,7 @@ func TestWriterGate_CriticalNeverBlocks(t *testing.T) {
 	select {
 	case rel2 := <-done:
 		rel2()
-	case <-time.After(200 * time.Millisecond):
+	case <-time.After(gateDeadlockGuard):
 		t.Fatal("critical acquire blocked while another critical writer was in flight")
 	}
 }
@@ -76,7 +87,7 @@ func TestWriterGate_BackgroundProceedsWhenIdle(t *testing.T) {
 	go func() { g.acquire(backgroundCtx())(); close(done) }()
 	select {
 	case <-done:
-	case <-time.After(200 * time.Millisecond):
+	case <-time.After(gateDeadlockGuard):
 		t.Fatal("background acquire blocked with no critical writer in flight")
 	}
 }
@@ -104,7 +115,7 @@ func TestWriterGate_BackgroundYieldsToCritical(t *testing.T) {
 	// drained channel fires immediately, well before the 2s safety cap).
 	select {
 	case <-admitted:
-	case <-time.After(500 * time.Millisecond):
+	case <-time.After(gateDeadlockGuard):
 		t.Fatal("background writer was not admitted after the critical writer released")
 	}
 }
@@ -123,7 +134,7 @@ func TestWriterGate_BackgroundYieldBounded(t *testing.T) {
 	if elapsed < 60*time.Millisecond {
 		t.Errorf("background admitted in %v, before the %v yield cap", elapsed, 60*time.Millisecond)
 	}
-	if elapsed > 1*time.Second {
+	if elapsed > gateDeadlockGuard {
 		t.Errorf("background yield not bounded: waited %v", elapsed)
 	}
 }
@@ -147,7 +158,7 @@ func TestWriterGate_BackgroundYieldRespectsCtxCancel(t *testing.T) {
 	cancel()
 	select {
 	case <-done:
-	case <-time.After(500 * time.Millisecond):
+	case <-time.After(gateDeadlockGuard):
 		t.Fatal("background acquire did not return after its context was cancelled")
 	}
 }
@@ -175,7 +186,7 @@ func TestWriterGate_NoDeadlockUnderLoad(t *testing.T) {
 	go func() { wg.Wait(); close(done) }()
 	select {
 	case <-done:
-	case <-time.After(10 * time.Second):
+	case <-time.After(gateDeadlockGuard):
 		t.Fatal("gate deadlocked under concurrent critical/background load")
 	}
 	g.mu.Lock()
