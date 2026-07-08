@@ -337,6 +337,43 @@ func SelectChatModelContendedWeighted(totalRAMBytes uint64, profile HostUsagePro
 	return SelectChatModelWeighted(contentionAwareRAM(totalRAMBytes, profile), weights)
 }
 
+// throughputContendedRAM converts total RAM into the budget the model auto-pick may fit
+// within, applying the MORE CONSERVATIVE of two independent discounts: the contention headroom
+// (don't swap under a shared desktop) and the backend throughput fraction (don't pick a model
+// the backend can't run at interactive speed). It takes the min rather than the product so the
+// two never double-discount into the floor: on a fast discrete GPU (throughput 1.0) it is
+// exactly the existing contention budget (no regression); on a slow backend the throughput
+// fraction caps it (an M4-base's Metal at 0.5 pins 16GB to the 8GB Phi tier regardless of the
+// contention profile — Metal is prefill-bound whether or not the box is shared).
+func throughputContendedRAM(totalRAMBytes uint64, profile HostUsageProfile, throughputFraction float64) uint64 {
+	frac := sharedHostRAMFraction
+	if profile == HostProfileDedicated {
+		frac = dedicatedHostRAMFraction
+	}
+	if throughputFraction > 0 && throughputFraction < frac {
+		frac = throughputFraction
+	}
+	return uint64(float64(totalRAMBytes) * frac)
+}
+
+// SelectChatModelContendedThroughput is the hardware-SPEED-aware pick used by the runtime
+// hardware assessment: a model that merely FITS RAM is only auto-selected when the machine can
+// run it at INTERACTIVE speed — the throughput signal the RAM tier alone lacked. Cross-platform
+// measurement (2026-07-08): a discrete GPU (NVIDIA CUDA RTX 3080) runs the 7B at ~5-9s/turn ->
+// fraction 1.0 (RAM is the real constraint, contention governs); an M4-base (Apple Metal, 16GB)
+// runs the SAME 7B at ~50s/turn deadline-failing but Phi-3.5-mini at ~22s -> fraction ~0.5 pins
+// 16GB to the 8GB Phi tier. Callers derive the fraction from hardware.BackendThroughputFraction.
+func SelectChatModelContendedThroughput(totalRAMBytes uint64, profile HostUsageProfile, throughputFraction float64) ChatModel {
+	return SelectChatModel(throughputContendedRAM(totalRAMBytes, profile, throughputFraction))
+}
+
+// SelectChatModelContendedWeightedThroughput is the SETUP pick: contention- + speed- + weight-
+// aware. It fits the throughput-and-contention budget (above) and applies the operator's
+// quality-vs-speed weighting.
+func SelectChatModelContendedWeightedThroughput(totalRAMBytes uint64, profile HostUsageProfile, weights RoutingWeights, throughputFraction float64) ChatModel {
+	return SelectChatModelWeighted(throughputContendedRAM(totalRAMBytes, profile, throughputFraction), weights)
+}
+
 // SelectChatModelWeighted recommends a curated chat tier for the given hardware, honoring
 // the operator's metascore weights — that is the point of the weighting. Among the tiers
 // that fit RAM it scores each by the real routing metascore using size-based priors: a
