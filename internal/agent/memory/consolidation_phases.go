@@ -24,6 +24,10 @@ func (p *ConsolidationPipeline) phaseEmbeddingBackfill(ctx context.Context, stor
 	// (re)embedded. This makes a prefix-scheme or ollama-runtime change
 	// self-healing instead of silently mixing incompatible vectors.
 	version := p.EmbedClient.CurrentEmbeddingVersion()
+	batch := p.EmbeddingBackfillBatch
+	if batch <= 0 {
+		batch = defaultEmbeddingBackfillBatch
+	}
 
 	backfilled := 0
 	// Backfill episodic entries lacking a current-version embedding.
@@ -31,20 +35,20 @@ func (p *ConsolidationPipeline) phaseEmbeddingBackfill(ctx context.Context, stor
 		`SELECT em.id, em.content FROM episodic_memory em
 		 WHERE em.memory_state = 'active'
 		 AND NOT EXISTS (SELECT 1 FROM embeddings e WHERE e.source_table = 'episodic_memory' AND e.source_id = em.id AND e.embedding_version = ?)
-		 LIMIT 25`, version)
+		 LIMIT ?`, version, batch)
 
 	// Backfill semantic entries lacking a current-version embedding.
 	backfilled += p.backfillTierEmbeddings(ctx, store, "semantic_memory",
 		`SELECT sm.id, sm.key || ': ' || sm.value FROM semantic_memory sm
 		 WHERE sm.memory_state = 'active'
 		 AND NOT EXISTS (SELECT 1 FROM embeddings e WHERE e.source_table = 'semantic_memory' AND e.source_id = sm.id AND e.embedding_version = ?)
-		 LIMIT 25`, version)
+		 LIMIT ?`, version, batch)
 
 	return backfilled
 }
 
-func (p *ConsolidationPipeline) backfillTierEmbeddings(ctx context.Context, store *db.Store, sourceTable, query, version string) int {
-	rows, err := store.QueryContext(ctx, query, version)
+func (p *ConsolidationPipeline) backfillTierEmbeddings(ctx context.Context, store *db.Store, sourceTable, query, version string, args ...any) int {
+	rows, err := store.QueryContext(ctx, query, append([]any{version}, args...)...)
 	if err != nil {
 		log.Debug().Err(err).Str("tier", sourceTable).Msg("consolidation: embedding backfill query failed")
 		return 0

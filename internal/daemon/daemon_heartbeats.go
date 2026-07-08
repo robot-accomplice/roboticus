@@ -89,8 +89,9 @@ func (d *Daemon) newConsolidationHeartbeat() (*schedule.HeartbeatDaemon, schedul
 				return "deferred: user turn in flight"
 			}
 			report := pipeline.RunMemoryConsolidation(ctx, d.store, force, pipeline.ConsolidationOpts{
-				EmbedClient: d.embedClient,
-				LLMService:  d.llm,
+				EmbedClient:            d.embedClient,
+				LLMService:             d.llm,
+				EmbeddingBackfillBatch: d.cfg.Memory.EmbeddingBackfillBatch,
 			})
 			event := log.Info()
 			if report.Indexed == 0 && report.Deduped == 0 && report.Promoted == 0 && report.Pruned == 0 {
