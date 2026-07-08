@@ -24,13 +24,17 @@ reads were corrected by the RCA (recorded below, Rule 17) — the "120s framewor
 The inference control and turn-diagnostics layer assumes providers are fast, fungible, and
 multi-candidate. A slow, sole, self-healing **local** provider is misjudged by those assumptions.
 
-- **Circuit breaker is net-harmful on a sole local provider.** Opens after 5 failures / 60s,
-  counts a *timeout* as a failure identical to a broken provider, records one failure per failed
-  *attempt* (so a single turn's react/verifier/fallback attempts stack toward the threshold in
-  one turn), and re-trips with exponential backoff to 300s. On `fallbacks=[]` a trip has **no
-  failover to offer** — it only converts "slow" into "down." `internal/llm/circuit.go:46` (config),
-  `:377` (any err → `RecordFailure`). A `RecoverFromHealth()` escape hatch exists (`:283`) but
-  isn't firing fast enough.
+- **Circuit breaker is net-harmful on a sole local provider.** `recordFailedAttempt` **already
+  exempts** local load/deadline timeouts and framework-built-bad-request errors from tripping
+  (`internal/llm/service_attempt.go:194` `breakerSkipLoadTimeout`), so "every timeout trips it" is
+  NOT the issue (an earlier read of only `circuit.go` overstated this — Rule 17). The residual gap:
+  *other* non-health-signal errors — notably a **caller cancellation** (`context canceled`, which is
+  what the earlier 120s cancels were, partly the bash test harness) — still count toward the
+  5-failures/60s threshold, and on a `fallbacks=[]` sole-local route **any** trip has no failover to
+  offer, so it converts a transient/slow local into a total outage, then re-trips with exponential
+  backoff to 300s. `circuit.go:46` (config); `service_attempt.go:187-218` (classify-then-record);
+  `RecoverFromHealth()` (`circuit.go:283`) exists but isn't firing fast enough. Systemic fix: a
+  sole-route bypass (leverage #4) complementing the existing exemption.
 - **Correct, finalized answers stamped `degraded`.** Turn status is derived by OR-ing sub-event
   error status: any event with `Status=="error"` (except `stage_liveness_warning`) degrades the
   whole turn. A turn with `model_attempt_finished|ok` + `response_finalized|ok` +

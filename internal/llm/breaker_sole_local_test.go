@@ -6,14 +6,14 @@ import (
 )
 
 // A circuit breaker exists to fail OVER to an alternative provider. A sole local
-// route (the only candidate, and it is local) has no alternative, so an ordinary
-// failure-threshold trip — accumulated slow/timed-out turns, which are normal for a
-// local model and are NOT evidence the provider is broken — must not BLOCK the only
-// model. Blocking it converts "slow" into "down": the exact net-harmful behavior the
-// operator flagged ("that circuit breaker is way too sensitive, particularly for a
-// local model"). These tests pin that intent, and pin that the two EXPLICIT trips
-// (payment exhaustion and the operator force-open kill-switch) still block even a
-// sole local route.
+// route (the only candidate, and it is local) has no alternative, so once its
+// breaker is open — from whatever non-exempt errors accumulated (local load/deadline
+// timeouts are already exempted in recordFailedAttempt) — it must not BLOCK the only
+// model. Blocking converts a transient/slow local into a total outage: the
+// net-harmful over-sensitive-breaker-on-a-local-model the operator flagged ("that
+// circuit breaker is way too sensitive, particularly for a local model"). These
+// tests pin that intent, and pin that the two EXPLICIT trips (payment exhaustion and
+// the operator force-open kill-switch) still block even a sole local route.
 
 // tripOrdinary opens the breaker via the ordinary failure threshold.
 func tripOrdinary(cb *CircuitBreaker) {

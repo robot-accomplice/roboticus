@@ -227,7 +227,7 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 		)
 	}
 
-	for _, pm := range chain {
+	for i, pm := range chain {
 		client, ok := s.providers[pm.provider]
 		if !ok {
 			continue
@@ -238,6 +238,11 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 		// A sole local route has no failover to offer, so its breaker must not
 		// block on an ordinary (slow/timed-out) trip — see breakerSkipError.
 		soleLocalRoute := len(chain) == 1 && client.provider.IsLocal
+		// fallback_count counts real fallback HOPS: a failed attempt is only a
+		// fallback when a later candidate remains to try. On the last (or sole)
+		// candidate a failure is terminal, not a fallback — otherwise a sole-local
+		// turn reports a phantom "fallbacks=1".
+		hasFallbackRemaining := i < len(chain)-1
 		if trackBreaker {
 			if err := breakerSkipError(ctx, cb, pm, soleLocalRoute); err != nil {
 				lastErr = err
@@ -245,7 +250,7 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 			}
 		}
 
-		prepared, inferReq, perr, skip := s.prepareInferenceAttempt(ctx, req, client, pm)
+		prepared, inferReq, perr, skip := s.prepareInferenceAttempt(ctx, req, client, pm, hasFallbackRemaining)
 		if skip {
 			if perr != nil {
 				lastErr = perr
@@ -267,7 +272,7 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 		latencyMs := time.Since(start).Milliseconds()
 		if err != nil {
 			wasCreditTripped := trackBreaker && cb.IsCreditTripped()
-			recordFailedAttempt(ctx, req, err, pm, cb, trackBreaker, client.provider.IsLocal, obs, start, parentEventID, rawResponse, requestBody)
+			recordFailedAttempt(ctx, req, err, pm, cb, trackBreaker, client.provider.IsLocal, hasFallbackRemaining, obs, start, parentEventID, rawResponse, requestBody)
 			// Persist funding state on the transition INTO credit-exhaustion so
 			// routing keeps avoiding this provider across restarts (anchored to the
 			// first trip, not refreshed each skipped attempt).

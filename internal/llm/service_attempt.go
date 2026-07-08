@@ -177,7 +177,7 @@ func inferenceTimeoutStage(rawResponse []byte) string {
 	return "awaiting_response"
 }
 
-func recordFailedAttempt(ctx context.Context, req *Request, err error, pm providerModel, cb *CircuitBreaker, trackBreaker, isLocal bool, obs InferenceObserver, start time.Time, parentEventID string, rawResponse, requestBody []byte) {
+func recordFailedAttempt(ctx context.Context, req *Request, err error, pm providerModel, cb *CircuitBreaker, trackBreaker, isLocal, hasFallbackRemaining bool, obs InferenceObserver, start time.Time, parentEventID string, rawResponse, requestBody []byte) {
 	attemptEndResources := hostresources.Sample(ctx)
 	// Distinguish permanent errors from transient failures.
 	// Credit exhaustion permanently trips the breaker — 402 means
@@ -256,8 +256,10 @@ func recordFailedAttempt(ctx context.Context, req *Request, err error, pm provid
 		eventDescription := "One model attempt failed, so the system will try another option."
 		if req.NoEscalate {
 			eventDescription = "The directly measured model failed; fallback is disabled for this request."
-		} else {
+		} else if hasFallbackRemaining {
 			obs.IncrementSummaryCounter("fallback_count", 1)
+		} else {
+			eventDescription = "The model attempt failed and no fallback route remained."
 		}
 		obs.RecordTimedEvent("model_attempt_finished", "error",
 			"inference attempt failed",
@@ -288,12 +290,13 @@ func recordFailedAttempt(ctx context.Context, req *Request, err error, pm provid
 //
 // soleLocalRoute is true when this is the only candidate in the chain AND it is a
 // local provider. A circuit breaker exists to fail OVER to an alternative; a sole
-// local route has none, so an ordinary failure-threshold trip (accumulated slow or
-// timed-out turns, which are the norm for a local model, not a broken provider)
-// must not BLOCK the only model — that just converts "slow" into "down". Credit
+// local route has none. recordFailedAttempt already exempts local load/deadline
+// timeouts from tripping the breaker, but other non-health-signal errors (e.g. a
+// caller cancellation) can still open it — and on a sole local route any open state
+// has no failover to offer, so blocking just converts a transient/slow local into a
+// total outage. So an ordinary open state must not BLOCK the only model. Credit
 // exhaustion (402) and the operator force-open kill-switch are explicit decisions
-// and still block. The trip is recorded either way; here we only decline to let an
-// ordinary open state gate the sole local route.
+// and still block.
 func breakerSkipError(ctx context.Context, cb *CircuitBreaker, pm providerModel, soleLocalRoute bool) error {
 	if cb.Allow() {
 		return nil
@@ -403,7 +406,7 @@ func completePreparedWithToolRetry(ctx context.Context, client *Client, req *Req
 // fallback event) so the caller can update lastErr, while skip with a nil err is
 // a benign no-error skip (escalation-mode tool incompatibility).
 // Behavior-preserving extraction from completeWithFallback.
-func (s *Service) prepareInferenceAttempt(ctx context.Context, req *Request, client *Client, pm providerModel) (*preparedRequest, Request, error, bool) {
+func (s *Service) prepareInferenceAttempt(ctx context.Context, req *Request, client *Client, pm providerModel, hasFallbackRemaining bool) (*preparedRequest, Request, error, bool) {
 	// Set the model for this provider.
 	inferReq := *req
 	inferReq.Model = pm.model
@@ -463,7 +466,9 @@ func (s *Service) prepareInferenceAttempt(ctx context.Context, req *Request, cli
 						"reason_code": reasonCode,
 					},
 				)
-				obs.IncrementSummaryCounter("fallback_count", 1)
+				if hasFallbackRemaining {
+					obs.IncrementSummaryCounter("fallback_count", 1)
+				}
 			}
 			obs.SetSummaryField("resource_pressure", pressure)
 		}
