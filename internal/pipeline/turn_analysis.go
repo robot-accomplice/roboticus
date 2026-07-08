@@ -30,6 +30,10 @@ type AnalysisResult struct {
 // analysis is unit-testable with a fake and decoupled from the concrete service.
 type TurnAnalysisLLM interface {
 	Complete(ctx context.Context, req *llm.Request) (*llm.Response, error)
+	// MaintenanceModel pins this background diagnostic to the configured local
+	// maintenance route (RCA CC-4) so it never lets the complexity router re-decide
+	// per call and drift to cloud when a cloud fallback exists. *llm.Service satisfies it.
+	MaintenanceModel() string
 }
 
 // AnalyzeRecordedTurn is the shared turn-analysis core. It runs the
@@ -53,8 +57,10 @@ func AnalyzeRecordedTurn(ctx context.Context, td *TurnData, llmSvc TurnAnalysisL
 	// caller registry in ARCHITECTURE.md.
 	if llmSvc != nil {
 		resp, err := llmSvc.Complete(ctx, &llm.Request{
+			Model:     llmSvc.MaintenanceModel(),
 			Messages:  []llm.Message{{Role: "user", Content: BuildTurnAnalysisPrompt(td, tips)}},
 			MaxTokens: 1200,
+			AgentRole: "subagent",
 		})
 		if err == nil {
 			analysisText = resp.Content

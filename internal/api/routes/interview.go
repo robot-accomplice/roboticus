@@ -111,6 +111,12 @@ func InterviewStart(mgr *InterviewManager) http.HandlerFunc {
 					{Role: "user", Content: userMsg},
 				},
 				MaxTokens: 1024,
+				// Pin to the local maintenance route (RCA CC-4): a session-less
+				// background caller must not let the router re-decide to cloud when a
+				// fallback exists. Conservative default — see R2 (interview quality may
+				// warrant a stronger model; make it explicit if so, don't drift silently).
+				Model:     mgr.llmSvc.MaintenanceModel(),
+				AgentRole: "subagent",
 			})
 			if err != nil {
 				log.Warn().Err(err).Msg("interview: LLM failed to generate opening")
@@ -191,6 +197,8 @@ func InterviewTurn(mgr *InterviewManager) http.HandlerFunc {
 			resp, err := mgr.llmSvc.Complete(r.Context(), &llm.Request{
 				Messages:  messages,
 				MaxTokens: 1024,
+				Model:     mgr.llmSvc.MaintenanceModel(), // RCA CC-4 pin (see R2)
+				AgentRole: "subagent",
 			})
 			if err != nil {
 				log.Warn().Err(err).Msg("interview: LLM failed to generate next questions")
@@ -256,6 +264,8 @@ func InterviewFinish(mgr *InterviewManager) http.HandlerFunc {
 			resp, err := mgr.llmSvc.Complete(r.Context(), &llm.Request{
 				Messages:  messages,
 				MaxTokens: 4096,
+				Model:     mgr.llmSvc.MaintenanceModel(), // RCA CC-4 pin (see R2)
+				AgentRole: "subagent",
 			})
 			if err != nil {
 				log.Warn().Err(err).Msg("interview: LLM failed to generate TOML files")
