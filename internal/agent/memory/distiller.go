@@ -34,7 +34,13 @@ func (d *ServiceDistiller) Distill(ctx context.Context, entries []string) (strin
 	// history into a one-sentence fact for storage. It is maintenance over
 	// already-captured data, not agent-turn inference, and has no guard-chain
 	// requirements. See the off-pipeline LLM caller registry in ARCHITECTURE.md.
+	// Pin to the maintenance (local primary) route + subagent role: distillation is maintenance
+	// over already-captured data, and this context-free Complete would otherwise let the
+	// complexity router re-decide onto a cloud fallback (foundation RCA CC-4). An empty primary
+	// (unconfigured/test) leaves Model empty, preserving prior behavior.
 	resp, err := d.LLMSvc.Complete(ctx, &llm.Request{
+		Model:     d.LLMSvc.MaintenanceModel(),
+		AgentRole: "subagent",
 		Messages:  []llm.Message{{Role: "user", Content: prompt.String()}},
 		MaxTokens: 100,
 	})
