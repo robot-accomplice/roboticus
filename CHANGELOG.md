@@ -4,6 +4,48 @@ All notable changes to Roboticus are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.3] - 2026-07-08
+
+Local-primary readiness release. Makes a capable LOCAL model a viable working primary: the bundled
+chat host's tool-calling no longer depends on each model emitting well-formed calls, local-primary
+latency drops via llama.cpp KV-cache prefix reuse, and setup now picks the local model by measured
+throughput, not RAM alone. Promotes the LittleLamb constrained tool-caller to the default
+tool-decision path, with a hard guarantee that a correct drafted answer is preserved, never
+discarded. Gated by `go test -race`, a five-station ABORT premortem on the frozen HEAD, and the full
+behavioral soak including a new LittleLamb repeat-back gate.
+
+### Added
+
+- **LittleLamb default-on deterministic tool-caller:** when the bundled chat host is enabled, a
+  no-native-tool-call turn now asks the sidecar's grammar-constrained decision whether to force a
+  valid on-surface tool call or keep the model's direct answer, so local tool-calling no longer
+  depends on each model emitting well-formed calls. Augment-not-replace: a correct drafted answer is
+  preserved alongside any forced call, and every routing decision (router input, choice, and
+  fail-open error) is recorded in turn diagnostics for RCA.
+- **Speed-aware local model auto-pick:** setup and install choose the local chat model by measured
+  backend throughput, not RAM alone. A discrete NVIDIA/AMD GPU gets the larger tier; an
+  Apple/integrated (Metal/Vulkan) or CPU backend is capped to a model it can actually run at
+  interactive speed, so a machine is never handed a model that fits memory but crawls. Adds
+  Qwen2.5-3B as an eval candidate (the measured sweet spot for integrated GPUs).
+
+### Fixed
+
+- **Local-primary latency:** dynamic grounding (local time, proof obligations) is emitted after
+  conversation history, so the static prefix and the growing history reuse the llama.cpp KV cache
+  across a turn's ReAct inferences and across turns; only the volatile tail re-prefills. The bundled
+  chat endpoint is exempted from the 60s fast-endpoint timeout so a legitimately long local
+  inference is not cut off mid-generation. A no-progress route now advances to a fallback route
+  before terminating instead of churning in place.
+- **Durable memory reactivation:** a one-time heal re-activates durable memory that decay wrongly
+  pruned (follow-through on the v1.4.2 recall fix), touching only decay-pruned entries and never
+  those superseded, deduplicated, or derivable.
+
+### Instrumentation
+
+- Per-attempt local KV-cache reuse, per-turn inference timing (migration 084), toolless-stall
+  silent-failure detection, and full LittleLamb routing telemetry recorded in turn diagnostics
+  (Rule 14).
+
 ## [1.4.2] - 2026-07-07
 
 Memory-recall-and-retention patch. Restores durable memory to recall (an agent was reaching only a

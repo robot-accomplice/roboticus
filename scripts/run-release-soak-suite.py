@@ -124,6 +124,16 @@ SUITE: List[SoakRunner] = [
         argv=["python3", os.path.join(SCRIPTS, "run-answer-fidelity-live-soak.py")],
         env=DEEPSEEK_ENV,
     ),
+    SoakRunner(
+        # LOCAL-primary (bundled chat host), NOT DeepSeek: LittleLamb is the tool-decision
+        # path only on a local primary, so this runner forces the local route itself.
+        # Discharges the LittleLamb default-on GO-WITH-CONDITIONS obligation: v1.3.9
+        # repeat-back correct-answer survival + published DIRECT_ANSWER:forced ratio + router latency.
+        name="littlelamb-ratio",
+        title="LittleLamb default-on obligation soak (v1.3.9 repeat-back survival + DIRECT_ANSWER:forced ratio + router latency; local-primary bundled chat host)",
+        argv=["python3", os.path.join(SCRIPTS, "run-littlelamb-ratio-soak.py")],
+        env={},
+    ),
 ]
 
 

@@ -86,6 +86,50 @@ func (l *Loop) applyTextFallbackToolCalls(ctx context.Context, req *llm.Request,
 		Msg("parsed text fallback tool call into canonical tool-call path")
 }
 
+// draftWarrantsConstrainedRouter reports whether the model's draft is INADEQUATE — empty, a
+// placeholder, promissory execution text on a direct-execution turn, or a false capability
+// denial ("I can't access that") — the "the model punted instead of answering" cases the
+// LittleLamb constrained caller exists to rescue. It gates applyLittleLambBackstop so a
+// SUBSTANTIVE direct answer is trusted and kept, never second-guessed into an over-fired
+// tool call (condition 6): the router's adequacy-first prompt is correct, but a weak local
+// model still force-tools a context-answerable turn (~50% DIRECT_ANSWER on a 3B in soak),
+// so the trigger is narrowed here rather than trusting the weak router to decline.
+//
+// It reuses the same placeholder/promissory predicates loop_think uses for nonTerminalFiller,
+// plus a focused inability check so LittleLamb keeps its core value (forcing the tool a
+// false-denial turn needed). A missed inability (false negative here) is safe: it degrades to
+// the existing WeakModelFloorGuard honest-failure path, never a wrong answer; a substantive
+// answer is trusted.
+func draftWarrantsConstrainedRouter(session *Session, content string) bool {
+	if strings.TrimSpace(content) == "" {
+		return true
+	}
+	return isPlaceholderAssistantContent(content) ||
+		isInabilityAssistantContent(content) ||
+		(isPromissoryAssistantContent(content) && isDirectExecutionTurn(session))
+}
+
+// isInabilityAssistantContent matches a draft that DECLINES on a false capability denial —
+// the model claiming it cannot access/retrieve/read/reach/fetch something a tool could get.
+// Focused on tool-relevant inability (not a general "I can't help") to keep false positives
+// low: a genuine substantive answer does not contain these phrases, so gating LittleLamb to
+// fire on them rescues the false denial without re-opening the over-fire on good answers.
+func isInabilityAssistantContent(content string) bool {
+	t := strings.ToLower(content)
+	for _, m := range []string{
+		"can't access", "cannot access", "can not access", "don't have access", "do not have access",
+		"can't retrieve", "cannot retrieve", "can't read", "cannot read", "can't reach", "cannot reach",
+		"can't fetch", "cannot fetch", "unable to access", "unable to retrieve", "unable to read",
+		"unable to reach", "unable to fetch", "couldn't access", "could not access", "couldn't retrieve",
+		"could not retrieve", "wasn't able to access", "was not able to access", "don't have the ability to",
+	} {
+		if strings.Contains(t, m) {
+			return true
+		}
+	}
+	return false
+}
+
 // applyLittleLambBackstop runs the LittleLamb constrained ROUTER as the deterministic
 // tool-caller: it fires whenever a think turn produced NO tool call after both native
 // tool-calling and the text fallback above (a valid native call — including a
@@ -106,8 +150,26 @@ func (l *Loop) applyTextFallbackToolCalls(ctx context.Context, req *llm.Request,
 // FAIL-OPEN: any router error is logged and swallowed so the turn falls through to
 // the existing honest-failure path (WeakModelFloorGuard converts a tool-required,
 // no-tool turn into an honest blocker). The router never blocks a turn.
-func (l *Loop) applyLittleLambBackstop(ctx context.Context, req *llm.Request, resp *llm.Response) {
+func (l *Loop) applyLittleLambBackstop(ctx context.Context, req *llm.Request, resp *llm.Response, draftInadequate bool) {
 	if l == nil || l.littleLamb == nil || resp == nil || len(resp.ToolCalls) > 0 || req == nil || len(req.Tools) == 0 {
+		return
+	}
+	// Trigger narrowing (condition 6): only run the constrained router when the model's
+	// draft is INADEQUATE (empty / placeholder / promissory execution text) — i.e. the model
+	// punted instead of answering, which is exactly what LittleLamb is for. Forcing a tool
+	// onto a SUBSTANTIVE direct answer is a net-negative over-fire: the weak local router
+	// picks a wrong tool (soak-observed: get_memory_stats on a "repeat the value I gave you"
+	// turn) and the forced tool round-trip degrades the already-correct answer into raw tool
+	// noise. Soak-proven on a 3B local primary (the tier whichllm auto-selects), where the
+	// pre-narrowing DIRECT_ANSWER rate was ~50%. A substantive draft is kept as-is.
+	if !draftInadequate {
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("littlelamb_skipped_adequate_draft", "info",
+				"constrained router skipped: the model already produced a substantive direct answer",
+				"The model produced a substantive direct answer (not a placeholder or a promise to act), so the framework kept it instead of running the constrained tool-caller, which on a weak local model could force an unneeded tool and degrade a correct answer.",
+				map[string]any{"draft_len": len(strings.TrimSpace(resp.Content))},
+			)
+		}
 		return
 	}
 	// Readiness gate: skip while the bundled sidecar is loading its model, so a no-tool
