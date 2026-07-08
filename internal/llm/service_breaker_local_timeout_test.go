@@ -22,7 +22,7 @@ func TestRecordFailedAttempt_LocalLoadTimeoutDoesNotTripBreaker(t *testing.T) {
 
 	call := func(cb *CircuitBreaker, err error, isLocal bool, n int) {
 		for i := 0; i < n; i++ {
-			recordFailedAttempt(context.Background(), &Request{}, err, pm, cb, true, isLocal, nil, time.Now(), "", nil, nil)
+			recordFailedAttempt(context.Background(), &Request{}, err, pm, cb, true, isLocal, false, nil, time.Now(), "", nil, nil)
 		}
 	}
 
