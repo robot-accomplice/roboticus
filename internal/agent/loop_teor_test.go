@@ -94,7 +94,7 @@ func TestLoop_TEORReflectDisablesToolsAfterObservation(t *testing.T) {
 		if msg.Role == "system" && strings.Contains(msg.Content, "Post-observation reflection mode") {
 			foundReflectInstruction = true
 		}
-		if msg.Role == "system" && strings.Contains(msg.Content, "TASK") && strings.Contains(msg.Content, "KEY TOOL OUTCOMES") {
+		if msg.Role == "system" && strings.Contains(msg.Content, "FINALIZATION INSTRUCTION") {
 			foundTOTOFTask = true
 		}
 		if msg.Role == "user" && strings.Contains(msg.Content, "run the tool and tell me what happened") {
@@ -105,7 +105,10 @@ func TestLoop_TEORReflectDisablesToolsAfterObservation(t *testing.T) {
 		t.Fatal("reflect request missing reflection contract system message")
 	}
 	if !foundTOTOFTask {
-		t.Fatal("reflect request missing TOTOF payload (must be a trailing system overlay, not a synthetic user message)")
+		// Post-RCA-#1 the overlay is compact (finalization + open issues only); the
+		// task/observed/tool sections are dropped as history duplicates. It must still be
+		// a trailing SYSTEM overlay, never a synthetic user message.
+		t.Fatal("reflect request missing the trailing reflect overlay (finalization instruction)")
 	}
 	if !foundOriginalUserTask {
 		t.Fatal("reflect request missing original user message — history was replaced instead of layered (regression)")
