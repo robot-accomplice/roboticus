@@ -119,6 +119,33 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 	// recalled-record dump (DEFECT 2), blank it so the empty-final-response
 	// handling below treats it as the non-answer it is, rather than persisting
 	// and delivering internal turn-metadata as the reply.
+	// Provenance-first scaffold strip (RCA CC-2): match the answer against the ACTUAL scaffold
+	// injected this turn, so a reshaped/repositioned echo is caught wherever it appears — not
+	// only as a leading "[Memory Index" block. The legacy sanitize* filters below stay as a
+	// secondary pass (paraphrase case). Reuses the same diagnostic event names so RCA queries
+	// and the soak leak-monitor keep working.
+	if provCleaned, isDump := stripScaffoldByProvenance(result, scaffoldProvenanceStrings(session)); isDump {
+		if dr != nil {
+			dr.RecordEvent("memory_scaffold_dump_rejected", "warning",
+				"framework scaffold echo rejected as a non-answer (provenance match)",
+				"The final assistant content reproduced the framework scaffold injected this turn (memory/executive context echoed as the reply, matched by provenance rather than by a rendered prefix); it was treated as a non-answer so the standard empty-response recovery applies.",
+				map[string]any{"original_head": diagSnippet(result, 200), "original_len": len(result)},
+			)
+			p.storeTurnDiagnostics(ctx, dr)
+		}
+		result = ""
+	} else if provCleaned != result {
+		if dr != nil {
+			dr.RecordEvent("memory_scaffold_prefix_stripped", "warning",
+				"leaked framework scaffold stripped from the answer (provenance match)",
+				"A genuine answer carried leaked framework-scaffold lines (matched against the scaffold injected this turn); the scaffold lines were removed and the authored answer preserved (answer fidelity).",
+				map[string]any{"stripped_len": len(result) - len(provCleaned)},
+			)
+			p.storeTurnDiagnostics(ctx, dr)
+		}
+		result = provCleaned
+	}
+
 	if cleaned, isDump := sanitizeFrameworkMemoryScaffold(result); isDump {
 		if dr != nil {
 			dr.RecordEvent("memory_scaffold_dump_rejected", "warning",

@@ -73,16 +73,20 @@ func (p *Pipeline) stageMemoryRetrieval(ctx context.Context, pc *pipelineContext
 	// handles must stay out of the prompt; otherwise stale prior episodes can
 	// steer a focused action surface away from the current request.
 	if pc.policy.AllowRetrieval && p.store != nil && !shouldKeepSocialTurnAmbientContextMinimal(pc.policy, pc.synthesis) {
-		index := agenttools.BuildMemoryIndex(ctx, p.store, 20, pc.content)
-		if index == "" {
-			index = "[Memory Index: No memories stored yet. " +
-				"Memories will accumulate as conversations continue. " +
-				"If the current turn still needs prior knowledge and no retrieved evidence answers it, " +
-				"use recall_memory(query) to check; otherwise be honest that you don't have stored memories about it yet.]"
+		// Usefulness gate (#1): inject the index only when it has real rows. The old "No
+		// memories stored yet" fallback was itself echoable scaffold (a weak model could parrot
+		// it as its answer); an absent block is strictly better — the recall_memory tool stays
+		// available so the model can still search on an empty corpus.
+		if index := agenttools.BuildMemoryIndex(ctx, p.store, 20, pc.content); index != "" {
+			pc.session.SetMemoryIndex(index)
 		}
-		pc.session.SetMemoryIndex(index)
 	}
 
+	// Working/ambient pre-render. NOTE: it is a fallback, not pure waste — when full Retrieve
+	// runs but finds no evidence (empty block), it does NOT overwrite MemoryContext, so this
+	// pre-render's active working state is what the model sees (proven by
+	// TestPipeline_LightweightTurnStillReceivesActiveWorkingMemory). De-duping it safely needs a
+	// Retrieve-first-then-fallback reorder (deferred), not an unconditional skip.
 	if pc.policy.AllowRetrieval && p.retriever != nil {
 		if activeContext := retrieveActiveMemoryContext(ctx, p.retriever, pc.session.ID, 512); activeContext != "" {
 			pc.session.SetMemoryContext(activeContext)
