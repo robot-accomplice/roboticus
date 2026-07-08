@@ -7,8 +7,12 @@ root-cause clusters), sequenced to a clean GA re-run.
 **Priority principle (operator directive, 2026-07-08):** *answer-fidelity is as destructive
 to trust as a security breach.* So **fidelity and security are the SAME tier (P0)** — a
 product that silently returns wrong/empty/leaked answers loses users exactly as fast as one
-that leaks a key. P0 blocks GA; P1/P2/P3 are hardening that can trail the tag with justified
-deferrals but must be tracked.
+that leaks a key. All P0 blocks GA. **Execution order is operator-directed foundation-first
+(see Sequencing):** behavioral correctness (P0-D), memory-recall accuracy, and the operational
+fail-loud/deadline elements (P1) plus the data-integrity/fund fences (P2) are pulled AHEAD of the
+security-containment tier (P0-A/B/C), because a trustworthy behavioral + memory substrate is the
+precondition for verifying everything built on top of it. Priority label (P0/P1/…) = GA-blocking
+weight; Phase (1/2/3) = execution order.
 
 **Leverage:** most P0-security items share ONE root — *untrusted input crosses a trust
 boundary without a central guard* — so a single containment pass neutralizes the whole
@@ -183,16 +187,63 @@ The framework must never silently degrade, erase, leak, or mis-attribute its own
 
 ---
 
-## Sequencing
+## Sequencing (operator-directed: foundation first)
 
-- **GA-hardening milestone (blocks the GA tag):** all of P0-A, P0-B, P0-C, P0-D. Suggest
-  splitting into two release cuts to keep them chunky and soak-able: **containment + secrets +
-  signing** (P0-A/B/C) and **answer-fidelity** (P0-D) — but BOTH must land before GA.
-- **Post-GA-hardening:** P1 (operational fail-loud + deadlines), then P2 (latent fences), then
-  P3 (privacy) — each with a justified deferral if it trails the tag.
-- **Gate:** a whole-product ABORT **re-run on the frozen post-fix HEAD** must come back clean
-  on the fund-safety, prompt-injection, data-integrity, and answer-fidelity axes before the GA
-  tag is cut.
+**Principle (operator, 2026-07-08): foundational behavioral correctness and effective, accurate
+memory recall are the basis on which everything else is built. Address them early and completely
+— it aids the resolution of every other problem.** Rationale: (1) you cannot *verify* the
+security hardening if the agent silently degrades, leaks its own monologue, or misremembers — a
+trustworthy behavioral + memory substrate is the precondition for validating everything above it;
+(2) the fidelity/memory/operational defects are cross-cutting — they touch every interaction — so
+fixing them collapses symptoms across the board; (3) they are eroding trust *now* (the pronoun
+scramble, monologue leak, silent degradation are live). So P0-D + P1 + P2 come FIRST, complete and
+demonstrably resolved, before the security-containment tier.
+
+### Phase 1 — Foundation: behavioral correctness + memory recall + operational reliability (FIRST, complete)
+
+Delivered as one coherent, soak-verified milestone before any Phase-2 work. Three pillars:
+
+- **Pillar 1 — Answer-fidelity / behavioral correctness (P0-D, items 12-15):** no silent
+  empty/erased turn; verifier findings always recorded; the pronoun/identity scramble (task #11);
+  the internal-monologue leak. These share the executive-state `[Working State]` scaffold root, so
+  fix that root once.
+- **Pillar 2 — Memory recall accuracy (P2 item 21 + the carried-forward recall work):** dead
+  memories never surface (`memory_state`↔FTS/vector sync, item 21); valuable pruned durable memory
+  is restored (roadmap: *systemic re-activation pass*, follow-through on the v1.4.2 recall fix);
+  the empty-recall prose leak is single-sourced (P0-D carried-forward). *Accurate recall is a
+  foundation, not a fence:* it is elevated out of P2 into Phase 1.
+- **Pillar 3 — Operational reliability / fail-loud + deadlines (P1, items 16-20):** cron per-job
+  deadline, MCP boot deadline, stream-path credit-trip persistence, treasury surfaced, channel
+  logging — so foundation failures are visible and bounded, not silent.
+- **Also in Phase 1 (P2 fund-safety fence, item 22):** fold TreasuryPolicy into the yield type
+  signature (or delete the unwired engine) — a structural data-integrity/fund fence that belongs
+  with the foundation.
+
+**Demonstrate resolution (the gate out of Phase 1):** a dedicated foundation soak proves, from
+recorded state — zero silent-empty/degraded returns on well-formed tasks; identity questions never
+become `subgoal verified` entries and "Who am I?" resolves to the operator; no scaffold/monologue in
+delivered output; recall never surfaces a pruned/stale memory and reaches the right durable memory;
+a hung cron job / wedged MCP child does not freeze the system and its failure is visible. Phase 1 is
+not "done" until that soak is green.
+
+### Phase 2 — Security containment (P0-A + P0-B + P0-C)
+
+Built ON the now-trustworthy foundation: the injection→exfiltration chain (P0-A), config secret
+redaction + local-API authorization (P0-B), artifact signing (P0-C). Deliverable of the
+operator-green-lit input-isolation architecture. Chunky, soak-able cuts. (Interim exposure is
+bounded — the daemon is loopback-only and the injection paths require the operator to connect an
+untrusted MCP server / plugin — so foundation-first does not leave a wide-open window; but all of
+P0 still blocks the GA tag.)
+
+### Phase 3 — Remaining hardening + carried-forward + audit
+
+P3 (device-capture privacy), the carried-forward operational/architecture debt (launchd KeepAlive,
+`ResolveViaDaemon` migration + boundary-test evasion, capability-denial guard soak gate, CA5
+god-package containment, autonomous-spend cap), the local-primary latency & robustness workstream,
+and the full-codebase triple-lens audit. Each with a justified deferral if it trails the tag.
+
+- **Gate:** a whole-product ABORT **re-run on the frozen post-fix HEAD** must come back clean on
+  fund-safety, prompt-injection, data-integrity, and answer-fidelity before the GA tag is cut.
 
 ## Process notes
 
