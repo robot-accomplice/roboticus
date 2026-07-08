@@ -45,7 +45,13 @@ type HygieneReport struct {
 	InactiveFTSRows       int64 `json:"inactive_fts_rows"`
 	InactiveEmbeddingRows int64 `json:"inactive_embedding_rows"`
 	ReactivatedFTSRows    int64 `json:"reactivated_fts_rows"`
-	PurgedQuarantine      int64 `json:"purged_quarantine"`
+	// Post-repair index-coverage gauge (RCA CC-3 observability): active memory vs how
+	// many active rows are STILL missing their FTS row after the reactivation rebuild.
+	// A non-zero AfterRepair count is a red flag — recall is still partially dark and
+	// the rebuild did not fully heal (surfaced in the mechanic hygiene report).
+	ActiveMemoryTotal           int64 `json:"active_memory_total"`
+	ActiveMemoryMissingFTSAfter int64 `json:"active_memory_missing_fts_after"`
+	PurgedQuarantine            int64 `json:"purged_quarantine"`
 
 	VolatileToolEventStaled      int64 `json:"volatile_tool_event_staled"`
 	VolatileToolEventQuarantined int64 `json:"volatile_tool_event_quarantined"`
@@ -156,6 +162,13 @@ func (s *Store) RunHygiene(ctx context.Context, retentionDays int, now time.Time
 	// keys on memory_state, so a pruned->active memory stays unrecallable (RCA CC-3).
 	if r.ReactivatedFTSRows, err = s.repairReactivatedMemoryDerivedRows(ctx); err != nil {
 		return r, err
+	}
+	// Post-repair coverage gauge: after the rebuild above, how much active memory is
+	// still dark to FTS. A non-zero AfterRepair count means recall did not fully heal
+	// (RCA CC-3). Best-effort — a probe error must not fail the hygiene run.
+	if health, herr := s.MemoryIndexHealth(ctx); herr == nil {
+		r.ActiveMemoryTotal = health.ActiveTotal()
+		r.ActiveMemoryMissingFTSAfter = health.MissingFTSTotal()
 	}
 	if r.PurgedQuarantine, err = s.PurgeExpiredMechanicQuarantine(ctx, now); err != nil {
 		return r, err
