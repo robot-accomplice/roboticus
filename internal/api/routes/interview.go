@@ -111,12 +111,11 @@ func InterviewStart(mgr *InterviewManager) http.HandlerFunc {
 					{Role: "user", Content: userMsg},
 				},
 				MaxTokens: 1024,
-				// Pin to the local maintenance route (RCA CC-4): a session-less
-				// background caller must not let the router re-decide to cloud when a
-				// fallback exists. Conservative default — see R2 (interview quality may
-				// warrant a stronger model; make it explicit if so, don't drift silently).
-				Model:     mgr.llmSvc.MaintenanceModel(),
-				AgentRole: "subagent",
+				// No model pin: the one-time onboarding interview is a quality-sensitive,
+				// user-facing flow, so it may use the configured best model (cloud included)
+				// via the router rather than being forced onto the local maintenance route
+				// (R2 — operator decision). Other CC-4 background callers stay pinned; this
+				// flow is deliberately exempt.
 			})
 			if err != nil {
 				log.Warn().Err(err).Msg("interview: LLM failed to generate opening")
@@ -197,8 +196,8 @@ func InterviewTurn(mgr *InterviewManager) http.HandlerFunc {
 			resp, err := mgr.llmSvc.Complete(r.Context(), &llm.Request{
 				Messages:  messages,
 				MaxTokens: 1024,
-				Model:     mgr.llmSvc.MaintenanceModel(), // RCA CC-4 pin (see R2)
-				AgentRole: "subagent",
+				// No model pin (R2): quality-sensitive onboarding may use the configured
+				// best model via the router. See the InterviewStart note.
 			})
 			if err != nil {
 				log.Warn().Err(err).Msg("interview: LLM failed to generate next questions")
@@ -264,8 +263,8 @@ func InterviewFinish(mgr *InterviewManager) http.HandlerFunc {
 			resp, err := mgr.llmSvc.Complete(r.Context(), &llm.Request{
 				Messages:  messages,
 				MaxTokens: 4096,
-				Model:     mgr.llmSvc.MaintenanceModel(), // RCA CC-4 pin (see R2)
-				AgentRole: "subagent",
+				// No model pin (R2): quality-sensitive onboarding may use the configured
+				// best model via the router. See the InterviewStart note.
 			})
 			if err != nil {
 				log.Warn().Err(err).Msg("interview: LLM failed to generate TOML files")
