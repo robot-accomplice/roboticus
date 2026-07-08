@@ -1,0 +1,128 @@
+{
+ "id": "v1-4-3",
+ "version": "1.4.3",
+ "name": "v1.4.3",
+ "status": "in-progress",
+ "posture": "release-prep",
+ "targetDate": "2026-07-08",
+ "summary": "Local-primary readiness release. Makes a capable LOCAL model a viable working primary: the bundled chat host's tool-calling no longer depends on each model emitting well-formed calls, local-primary latency drops via llama.cpp KV-cache prefix reuse, and setup picks the local model by measured throughput, not RAM alone. Two workstreams. LOCAL-PRIMARY READINESS (the headline): LittleLamb, the grammar-constrained tool-caller, is promoted to the DEFAULT tool-decision path when the bundled chat host is enabled (#189/#190) — on a no-native-tool-call turn it forces a valid on-surface tool or keeps the model's direct answer, so local tool-calling no longer depends on each small model emitting well-formed calls; a correct drafted answer is preserved, never discarded. The mandated LittleLamb obligation soak caught a real over-fire (a weak 3B router force-tooling a context-answerable turn and degrading a correct answer to tool noise, ~50% adequate-handling) and it was fixed at the root by narrowing the trigger to inadequate drafts only (condition 6, #196), re-verified to 100% adequate-handling with zero over-fires. Speed-aware auto-pick (#193/#195) chooses the local chat model by backend throughput, not RAM alone, so a slow backend is never handed a model it can hold but not run interactively (adds Qwen2.5-3B as the integrated-GPU sweet spot). Local-primary latency (#191/#192/#194): dynamic grounding emitted after history for llama.cpp KV-cache prefix reuse, the bundled chat endpoint exempted from the 60s fast-endpoint timeout, and a no-progress route advances to a fallback before terminating. Rule-14 instrumentation: per-attempt KV reuse, per-turn inference timing (migration 084), toolless-stall silent-failure detection, and full LittleLamb routing telemetry in turn diagnostics. MEMORY HEAL: a one-time reactivation heal (#187, migration 083) re-activates durable memory that decay wrongly pruned (follow-through on the v1.4.2 recall fix), touching only decay-pruned entries. Gated by go test -race, a five-station ABORT premortem on the frozen HEAD (docs/releases/v1.4.3-abort.md, GO after the over-fire fix), and the full behavioral soak including the new LittleLamb repeat-back gate.",
+ "targetWindow": "Minor release on the ~2-3 day cadence. Formal cut after the release soak (including the new LittleLamb obligation runner) + preflight content gates per docs/testing/release-procedure.md.",
+ "lastUpdated": "2026-07-08T10:00:00Z",
+ "updateSource": "Release Truth drafted from docs/releases/v1.4.3-release-notes.md, docs/releases/v1.4.3-abort.md, and the develop commit log (v1.4.2..develop): PRs #187 (memory reactivation heal), #189/#190 (LittleLamb context-aware default-on), #191 (local-primary latency + diagnostics), #192 (grounding-after-history + /messages timeout exemption), #193 (Qwen2.5-3B eval candidate), #194 (F-A5 route-advance), #195 (whichllm speed-aware auto-pick), #196 (LittleLamb over-fire narrowing, condition 6). Pre-ship posture: ABORT premortem GO on the frozen HEAD after the condition-6 fix; behavioral soak pending final green.",
+ "scope": {
+  "required": [
+   {
+    "id": "littlelamb-default-on-deterministic-caller",
+    "title": "LittleLamb promoted to the default-on deterministic tool-caller",
+    "kind": "feature",
+    "status": "complete",
+    "priority": "high",
+    "owner": "maintainer",
+    "workstreamId": "local-primary-readiness",
+    "dependsOn": [],
+    "summary": "When the bundled chat host is enabled, a no-native-tool-call turn asks the sidecar's grammar-constrained decision whether to force a valid on-surface tool call or keep the model's direct answer, so local tool-calling no longer depends on each small model emitting well-formed calls. Conversation-aware (step 1) then default-on (step 2). Augment-not-replace: a correct drafted answer is preserved alongside any forced call; the forced-call provenance ID carries the text_ prefix so the recovered-call exfil guard runs on it; every routing decision (input, choice, fail-open) is recorded in turn diagnostics for RCA.",
+    "evidence": [
+     "#190 56d74dea feat(littlelamb): make the constrained router conversation-aware (step 1)",
+     "#190 2f743cee feat(littlelamb): promote the constrained caller to default-on (step 2)",
+     "internal/core/config_models.go ConstrainedCallerActive; internal/agent/littlelamb/littlelamb.go; internal/agent/loop_textfallback.go",
+     "docs/releases/littlelamb-deterministic-tool-caller-abort.md (NO-GO -> GO-WITH-CONDITIONS -> cleared to soak)"
+    ]
+   },
+   {
+    "id": "littlelamb-overfire-narrowing-condition6",
+    "title": "LittleLamb over-fire fix: narrow the trigger to inadequate drafts (condition 6)",
+    "kind": "bug-fix",
+    "status": "complete",
+    "priority": "high",
+    "owner": "maintainer",
+    "workstreamId": "local-primary-readiness",
+    "dependsOn": ["littlelamb-default-on-deterministic-caller"],
+    "summary": "The mandated LittleLamb obligation soak (new, run on a local 3B primary — the tier whichllm auto-selects) caught a real regression the DeepSeek cloud soak cannot: on a context-answerable repeat-back the model drafted the CORRECT answer, but the weak router force-tooled an irrelevant tool (get_memory_stats) and the forced round-trip degraded the correct answer into raw tool noise on the user-facing answer (~50% adequate-handling, even with grounding_judge on). Root cause is not model-blame — the router prompt is already adequacy-first; the 3B is too weak to follow it. Fixed by running the router ONLY on an inadequate draft (empty/placeholder/promissory/false-denial); a substantive answer is trusted and kept. Re-verified from recorded soak state: 100% adequate-handling, zero over-fires, deterministic.",
+    "evidence": [
+     "#196 af3c8543 fix(littlelamb): narrow the fire trigger to inadequate drafts (condition 6)",
+     "internal/agent/loop_textfallback.go draftWarrantsConstrainedRouter + applyLittleLambBackstop gate; internal/agent/loop_think.go",
+     "TestLoop_LittleLambSkipsOverFireOnSubstantiveDraft (RED/GREEN); TestDraftWarrantsConstrainedRouter",
+     "scripts/run-littlelamb-ratio-soak.py (obligation runner); docs/releases/v1.4.3-abort.md Closure (REVISED VERDICT: GO)"
+    ]
+   },
+   {
+    "id": "speed-aware-model-autopick",
+    "title": "Speed-aware local chat-model auto-pick (whichllm)",
+    "kind": "feature",
+    "status": "complete",
+    "priority": "high",
+    "owner": "maintainer",
+    "workstreamId": "local-primary-readiness",
+    "dependsOn": [],
+    "summary": "Setup and install choose the local chat model by measured backend throughput, not RAM alone: a discrete NVIDIA/AMD GPU gets the larger tier, an Apple/integrated (Metal/Vulkan) or CPU backend is capped to a model it can run at interactive speed (BackendThroughputFraction), so a 16 GB machine with a slow backend is not handed a 7B it runs at tens of seconds per turn. Adds Qwen2.5-3B as an eval candidate (the measured sweet spot for integrated GPUs). Known monitor item: the integrated-GPU fraction is grounded on a single Apple-silicon measurement; a wrong guess only under-picks, never selects an unusable model.",
+    "evidence": [
+     "#193 9b2757b8 feat(catalog): add Qwen2.5-3B to eval candidates",
+     "#195 4b5926ad whichllm speed-aware chat-model auto-pick",
+     "internal/hardware/assessment.go BackendThroughputFraction; internal/llm/chat_catalog.go SelectChatModelContendedThroughput; cmd/configcmd/setup.go"
+    ]
+   },
+   {
+    "id": "local-primary-latency",
+    "title": "Local-primary latency: KV-cache prefix reuse + endpoint timeout exemption + route-advance",
+    "kind": "bug-fix",
+    "status": "complete",
+    "priority": "high",
+    "owner": "maintainer",
+    "workstreamId": "local-primary-readiness",
+    "dependsOn": [],
+    "summary": "Dynamic grounding (local time, proof obligations) is emitted after conversation history, so the static system prefix and growing history reuse the llama.cpp KV cache across a turn's ReAct inferences and across turns; only the volatile tail re-prefills (recorded-state RCA: the runtime-context block was the sole dynamic-tail block whose hash moved cross-turn, capping local KV reuse at ~78%). The bundled chat endpoint is exempted from the 60s fast-endpoint timeout so a legitimately long local inference is not cut off mid-generation. A no-progress route advances to a fallback route before terminating instead of churning in place (F-A5).",
+    "evidence": [
+     "#192 e1994ddb perf(prompt): emit dynamic grounding AFTER history so the KV cache reuses it",
+     "#192 37de39d4 fix(api): exempt the session chat endpoint from the 60s fast-endpoint timeout",
+     "#194 0b2c614d fix(routing): advance off a no-progress route to a fallback before terminating (F-A5)",
+     "internal/agent/prompt.go; internal/agent/context_request_assembly.go; internal/api/server.go isLongRunningInferencePath; internal/agent/loop_think.go advanceOffChurningRoute"
+    ]
+   },
+   {
+    "id": "rule14-local-primary-instrumentation",
+    "title": "Rule-14 instrumentation: KV reuse, per-turn inference timing, toolless-stall, LittleLamb telemetry",
+    "kind": "bug-fix",
+    "status": "complete",
+    "priority": "medium",
+    "owner": "maintainer",
+    "workstreamId": "local-primary-readiness",
+    "dependsOn": [],
+    "summary": "Recorded-state coverage for the local-primary latency surface: per-attempt local KV-cache reuse (timings.cache_n/prompt_n), per-turn inference-timing aggregation (migration 084, kept migration-only and added to schema via the migration chain), toolless-stall silent-failure detection (a turn offered tools and executed none is degraded, F-A3), and full LittleLamb routing telemetry (router input + decision + fail-open, plus the skipped-adequate-draft narrowing event).",
+    "evidence": [
+     "#191 09c3dd5f feat(diagnostics): surface local KV-cache reuse per attempt",
+     "#191 e6a88658 feat(diagnostics): aggregate per-turn inference timing (migration 084)",
+     "#191 7404523a fix(diagnostics): surface toolless-stall silent failures as degraded (F-A3)",
+     "internal/llm/service_attempt.go; internal/pipeline/turn_diagnostics*.go; internal/db/migrations/084_turn_diagnostics_inference_timing.sql"
+    ]
+   },
+   {
+    "id": "durable-memory-reactivation-heal",
+    "title": "One-time durable-memory reactivation heal",
+    "kind": "bug-fix",
+    "status": "complete",
+    "priority": "medium",
+    "owner": "maintainer",
+    "workstreamId": "memory-heal",
+    "dependsOn": [],
+    "summary": "A one-time heal re-activates durable memory that decay wrongly pruned (follow-through on the v1.4.2 recall fix). It re-activates only decay-pruned entries (low confidence / low-importance-and-old) and never those pruned for a real reason (superseded, deduplicated, derivable), lifting confidence/importance above the prune floor; ledger-guarded so it runs once. Genuinely-unused entries re-decay on the normal cycle (self-correcting).",
+    "evidence": [
+     "#187 111046a0 feat(memory): one-time heal — re-activate durable memory wrongly pruned by decay",
+     "internal/db/migrations/083_reactivate_pruned_durable_memory.sql; internal/db/migrations/083_..._test.go"
+    ]
+   }
+  ],
+  "stretch": [],
+  "planned": [],
+  "deferred": []
+ },
+ "workstreams": [
+  {
+   "id": "local-primary-readiness",
+   "title": "Local-primary readiness — LittleLamb default-on deterministic tool-caller (+ over-fire narrowing), speed-aware model pick, KV-cache latency, Rule-14 instrumentation"
+  },
+  {
+   "id": "memory-heal",
+   "title": "Memory heal — one-time durable-memory reactivation of decay-mispruned entries"
+  }
+ ]
+}
