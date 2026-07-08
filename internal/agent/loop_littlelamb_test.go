@@ -85,9 +85,11 @@ func TestLoop_LittleLambBackstopFailOpen(t *testing.T) {
 	defer sidecar.Close()
 
 	contextBuilder := NewContextBuilder(DefaultContextConfig())
+	// Inadequate draft (false capability denial) so the narrowed trigger fires the router;
+	// the router then errors, exercising the fail-open path this test guards.
 	mock := &requestCapturingCompleter{
 		responses: []*llm.Response{{
-			Content:      "Here's my best guess without the tool.",
+			Content:      "I can't access that link right now.",
 			FinishReason: "stop",
 		}},
 	}

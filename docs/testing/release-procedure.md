@@ -44,22 +44,29 @@ If any of those are still open, stop. The ceremony has not started yet.
 
 ## ABORT premortem gate
 
-Run AFTER the soak audit (precondition 4) and BEFORE the `develop` -> `main` promotion
-(Required Order step 6), on the frozen release HEAD. Invoke the `abort` skill on the
-decision "ship v{X.Y.Z} in its current state"; it spawns genuinely independent adversary
-subagents (premortem autopsy, red-team fault lines, failure-review board, binary
-go/no-go poll). The verdict gates the release:
+**Front-load it BEFORE the soak** (standard practice as of 2026-07-07), on the frozen
+implementation — so security, answer-fidelity, instrumentation (Rule 14), and correctness
+blockers are caught and fixed BEFORE any soak cycle is spent proving a known-broken change.
+The premortem is the cheap adversarial pre-gate; the soak then validates the ABORT-cleared
+HEAD, and the verdict is re-affirmed on the final frozen release HEAD before the `develop` ->
+`main` promotion (Required Order step 6). Invoke the `abort` skill on the ship decision; it
+spawns genuinely independent adversary subagents (premortem autopsy, red-team fault lines,
+failure-review board, binary go/no-go poll). The verdict gates the soak, then the release:
 
-- **GO** -> proceed.
-- **GO-WITH-CONDITIONS** -> implement and re-verify every condition, then proceed.
-- **NO-GO** -> do not promote; the dealbreaker must be fixed first (which may itself
-  require a separate corrective release).
+- **GO** -> proceed to the soak.
+- **GO-WITH-CONDITIONS** -> implement and re-verify every condition, then proceed to the soak.
+- **NO-GO** -> **do not soak**; the dealbreaker must be fixed first. Do not spend soak cycles
+  on a change the premortem has already blocked (which may itself require reworking the change).
 
 Save the report as `docs/releases/v{X.Y.Z}-abort.md`. This is a human/agent judgment gate,
 not a CI check. Proven 2026-06-23: this premortem caught the silently-inert content-pack
 update channel (a frozen version-equality gate that made `upgrade` report success while
 delivering nothing) that a normal "is this ready?" review missed entirely — turning a
-"ship it" into the v1.3.2 corrective fix.
+"ship it" into the v1.3.2 corrective fix. Front-loading proven 2026-07-07: running it
+BEFORE the soak on the LittleLamb default-on tool-caller returned NO-GO with 6 convertibility
+conditions — an exfil-guard bypass, a Rule-14 un-RCA-able over-fire, a fleet-wide
+correct-answer-discard, and a UTF-8 truncation bug, all caught before a single soak cycle ran
+(see `docs/releases/littlelamb-deterministic-tool-caller-abort.md`).
 
 ## Behavioral Soak Suite (release gate)
 

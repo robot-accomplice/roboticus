@@ -177,6 +177,30 @@ func (s *Service) resolveRequestModel(ctx context.Context, req *Request) {
 	}
 }
 
+// filterAvoidedRoutes drops "provider/model" routes the caller excluded via req.AvoidRoutes
+// (F-A5 churn advance), UNLESS that would empty the chain — in which case the avoidance is
+// ignored so a request never strands with zero candidates. The order of the surviving
+// routes is preserved.
+func filterAvoidedRoutes(req *Request, chain []providerModel) []providerModel {
+	if len(req.AvoidRoutes) == 0 || len(chain) == 0 {
+		return chain
+	}
+	avoid := make(map[string]bool, len(req.AvoidRoutes))
+	for _, r := range req.AvoidRoutes {
+		avoid[r] = true
+	}
+	kept := make([]providerModel, 0, len(chain))
+	for _, pm := range chain {
+		if !avoid[pm.provider+"/"+pm.model] {
+			kept = append(kept, pm)
+		}
+	}
+	if len(kept) == 0 {
+		return chain // never strand: all routes avoided -> ignore the avoidance
+	}
+	return kept
+}
+
 func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Response, error) {
 	s.resolveRequestModel(ctx, req)
 
@@ -184,6 +208,9 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 	if err != nil {
 		return nil, err
 	}
+	// F-A5: honor routes the agent loop excluded after a no-progress churn, so the next
+	// inference advances to a fallback instead of re-churning the dead route.
+	chain = filterAvoidedRoutes(req, chain)
 
 	var lastErr error
 

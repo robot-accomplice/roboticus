@@ -1045,7 +1045,13 @@ def enforce_release_soak_model_route(text: str, isolated_root: Path) -> str:
 
 def model_route_is_local(model: str, config_text: str, isolated_root: Path) -> bool:
     provider = model.split("/", 1)[0].strip().lower()
-    if provider in {"ollama", "llamacpp", "llama.cpp", "lmstudio", "mlx", "vllm", "kobold"}:
+    # The bundled chat host (bundled-chat/bundled-local) and bundled embedder
+    # (bundled-llama.cpp) are the in-process llama.cpp sidecars on loopback — the most
+    # local route there is. They are not providers.toml entries, so classify them here so
+    # a local-primary behavior soak (e.g. the LittleLamb default-on obligation runner) can
+    # clone/pin a bundled primary without tripping the anti-cloud-drift guard.
+    if provider in {"ollama", "llamacpp", "llama.cpp", "lmstudio", "mlx", "vllm", "kobold",
+                    "bundled-chat", "bundled-llama.cpp"}:
         return True
     return provider_declares_local(provider, config_text, isolated_root)
 

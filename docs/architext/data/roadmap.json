@@ -5,11 +5,12 @@
       "title": "Systemic re-activation pass for valuable pruned durable memory (restore starved history)",
       "summary": "RECORDED-STATE FINDING (2026-07-07, Duncan recovery analysis): the memory lifecycle starved the active recall surface into a recency window. On Duncan (prod), 0% of episodic AND 0% of semantic memory learned before ~June 2026 is still 'active' (reachable) — 100% of Feb-Mar semantic is pruned. This is progressive retrograde amnesia and it tracks a measured response 'flattening' (refusals ~8x up, recall-miss + 'as an AI' denials up). PR #181 (recall/retention, shipping in v1.4.2) recovers the PROMOTED tier (~3982 promoted episodics via the promoted-fallback recall leg) and reverses the decay via reinforce-on-recall, so used memory re-strengthens going forward. But the PRUNED durable tier is NOT recovered by the fallback (which only reaches memory_state='promoted'): ~2303 pruned semantic (incl. all of early-Duncan's durable self) + ~1611 decay-pruned episodic stay lost. SPEC a ONE-TIME systemic re-activation: a consolidation phase (or a mechanic/models command) that re-promotes/re-activates decay-pruned entries above a value threshold, so the promoted-fallback + reinforce-on-recall can then keep the genuinely-useful ones alive. CRITERIA: re-activate only DECAY-pruned (state_reason 'low confidence' / 'low importance and old'), ranked by importance/confidence/recency; CAP the count (don't flood the surface); DO NOT re-activate 'stale'/'superseded' (contradicted — correct loss) or 'deduped' (canonical survives). SAFETY: systemic code (heals every instance, NOT prod surgery / no hand-edit of ~/.roboticus), and reversible (a re-activated entry that stays unused simply re-decays). This is what could restore EARLY Duncan, not just stop the bleeding; #181 stops the bleeding. Not yet approved scope — planning entry; promote into a release via Release Planning if adopted. Ties recall/retention (#181), retention-usefulness, chat-host-serves-floor / configured-on-functionally-inert diagnostic discipline.",
       "kind": "feature",
-      "status": "planned",
+      "status": "in-progress",
       "priority": "high",
       "section": "Memory & retention",
       "dateAdded": "2026-07-07T00:00:00.000Z",
       "evidence": [
+        "IMPLEMENTED (develop, ships next release): internal/db/migrations/083_reactivate_pruned_durable_memory.sql — one-time heal, migration-ledger-guarded; TDD internal/db/migration_083_reactivate_pruned_durable_memory_test.go (re-activates decay-pruned durable memory above the prune floor; leaves superseded/deduped/derivable pruned; active untouched)",
         "internal/agent/memory/consolidation_phases_lifecycle.go (phasePruning: semantic confidence<0.15 'low confidence'; episodic importance<=1 & old 'low importance and old')",
         "internal/agent/memory/retrieval_episodic.go (promoted-fallback recall leg reaches memory_state='promoted' only, not 'pruned')",
         "internal/agent/memory/manager.go MarkContacted -> internal/db/memory_repo.go RecallReinforcement (reinforce-on-recall keeps re-activated memory alive if used)",
@@ -1875,14 +1876,15 @@
     },
     {
       "id": "littlelamb-router-context-aware-tool-grounding",
-      "title": "LittleLamb backstop over-forces tools on context-answerable turns (degrades correct answers)",
+      "title": "LittleLamb as the default-on deterministic tool-caller (conversation-aware + promoted from backstop)",
       "summary": "RCA (2026-07-02, DeepSeek answer-fidelity soak, multifact_summary_survives): the LittleLamb constrained-router backstop (internal/agent/loop_textfallback.go applyLittleLambBackstop) grammar-forces a tool call whenever tools are selected and the model emitted none, calling Route() with ONLY lastUserMessage(req) — not the conversation. For a recall/repeat-back turn ('repeat back the three values I gave you') the router cannot see the values were already provided in context, routes to a tool, DISCARDS the model's correct direct answer, and runs a second tool-polluted inference that hallucinated wrong values. A naive content-based skip is INSUFFICIENT: the backstop legitimately fires when the model GIVES UP on a tool-requiring turn ('I can't access that link right now'), which a content heuristic cannot distinguish from a real recall-answer (it regresses TestLoop_LittleLambBackstopForcesToolCall). The proper fix makes the router context-aware — route a turn answerable from conversation context to DIRECT_ANSWER instead of forcing a tool — and needs its own soak. Mitigated in v1.3.9 by the verifier reflect-phase serious-cluster carve-out, which retries the wrong answer instead of shipping it.",
       "kind": "bug-fix",
-      "status": "planned",
+      "status": "in-progress",
       "priority": "high",
       "section": "Behavioral correctness",
       "dateAdded": "2026-07-02T00:00:00Z",
       "evidence": [
+        "IN PROGRESS (feature/littlelamb-context-aware, soak-gated): step 1 conversation-aware router (recentConversation feeds recent turns, not just last user message); step 2 promote to default-on — enable_constrained_caller bool->*bool (nil=on when bundled chat host enabled), LocalChatHostConfig.ConstrainedCallerActive(). Recorded-state proof: Duncan who-am-i turn offered recall_memory, model narrated instead of calling it, router was off. Ships behind end-to-end soak (answer-fidelity + memory-grounding + narrated-instead-of-called + latency).",
         "internal/agent/loop_textfallback.go applyLittleLambBackstop (Route called with only lastUserMessage)",
         "internal/agent/littlelamb/littlelamb.go Route()",
         "RCA: DeepSeek soak turn 3f62b22d seq 7 littlelamb_tool_call_forced -> seq 11 hallucinated 1234/us-east-1/$500"

@@ -19,25 +19,36 @@ func TestReadLocalRuntime_NilConfig(t *testing.T) {
 }
 
 // TestReadLocalRuntime_ToolCallerStatus pins that the snapshot exposes the
-// LittleLamb constrained tool-caller status (previously invisible in the UI):
-// disabled by default, enabled only when the chat host AND enable_constrained_caller
-// are both on.
+// LittleLamb constrained tool-caller status (previously invisible in the UI).
+// It is now the DEFAULT-ON deterministic tool-caller: disabled only when the chat
+// host is off or it is explicitly opted out, enabled by default when the host is on.
 func TestReadLocalRuntime_ToolCallerStatus(t *testing.T) {
+	// Host off (zero-value): no sidecar to route through -> disabled.
 	off := ReadLocalRuntime(context.Background(), &core.Config{}, nil, llm.RoutingWeights{})
 	tc, ok := off["tool_caller"].(map[string]any)
 	if !ok {
 		t.Fatalf("tool_caller missing/wrong type: %T", off["tool_caller"])
 	}
 	if tc["enabled"].(bool) {
-		t.Fatal("tool_caller must be disabled when enable_constrained_caller is off")
+		t.Fatal("tool_caller must be disabled when the chat host is off")
 	}
 
-	cfg := &core.Config{}
-	cfg.Models.LocalChatHost.Enable = true
-	cfg.Models.LocalChatHost.EnableConstrainedCaller = true
-	on := ReadLocalRuntime(context.Background(), cfg, nil, llm.RoutingWeights{})
-	if !on["tool_caller"].(map[string]any)["enabled"].(bool) {
-		t.Fatal("tool_caller must be enabled when host.Enable && EnableConstrainedCaller")
+	// Host on, flag unset (nil): default-ON.
+	on := &core.Config{}
+	on.Models.LocalChatHost.Enable = true
+	onSnap := ReadLocalRuntime(context.Background(), on, nil, llm.RoutingWeights{})
+	if !onSnap["tool_caller"].(map[string]any)["enabled"].(bool) {
+		t.Fatal("tool_caller must be enabled by default when the chat host is on")
+	}
+
+	// Host on, explicitly opted out (false): disabled.
+	optOut := &core.Config{}
+	optOut.Models.LocalChatHost.Enable = true
+	no := false
+	optOut.Models.LocalChatHost.EnableConstrainedCaller = &no
+	optOutSnap := ReadLocalRuntime(context.Background(), optOut, nil, llm.RoutingWeights{})
+	if optOutSnap["tool_caller"].(map[string]any)["enabled"].(bool) {
+		t.Fatal("tool_caller must be disabled when explicitly opted out (enable_constrained_caller=false)")
 	}
 }
 

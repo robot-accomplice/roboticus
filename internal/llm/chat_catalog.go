@@ -97,6 +97,24 @@ var chatModelCatalog = []ChatModel{
 //     requires an explicit operator license decision, not just a quality verdict.
 var chatModelEvalCandidates = []ChatModel{
 	{
+		// Validated (2026-07-07, M4-base + LittleLamb) as the capability/speed sweet spot for
+		// local tool-use: 3/3 correct multi-step tool turns that complete, where the 7B is too
+		// slow (deadline) and the 1.5B too weak (0/3). NOT in chatModelCatalog because the Qwen
+		// Research License is non-commercial (ineligible as a bundled default — Phi-3.5-mini is
+		// the license-clean equivalent). Kept here so it is provisionable BY ID for a personal
+		// instance without leaking into the hardware auto-pick.
+		ID:          "qwen2.5-3b",
+		Label:       "Qwen2.5 3B Instruct (Qwen Research License, non-commercial)",
+		MinRAMBytes: 8 * GiB,
+		GGUF: GGUFSpec{
+			Repo:     "bartowski/Qwen2.5-3B-Instruct-GGUF",
+			Revision: "f302c64a2269a69fb27b2f9473b362f5bb8e78d8",
+			File:     "Qwen2.5-3B-Instruct-Q4_K_M.gguf",
+			SHA256:   "9c9f56a391a3abbd5b89d0245bf6106081bcc3173119d4229235dd9d23253f94",
+			Size:     1929903264,
+		},
+	},
+	{
 		ID:          "llama-3.1-8b",
 		Label:       "Llama 3.1 8B Instruct (Llama 3.1 Community License)",
 		MinRAMBytes: 16 * GiB,
@@ -317,6 +335,43 @@ func SelectChatModelContended(totalRAMBytes uint64, profile HostUsageProfile) Ch
 // two jargon-free setup levers jointly determine the recommendation.
 func SelectChatModelContendedWeighted(totalRAMBytes uint64, profile HostUsageProfile, weights RoutingWeights) ChatModel {
 	return SelectChatModelWeighted(contentionAwareRAM(totalRAMBytes, profile), weights)
+}
+
+// throughputContendedRAM converts total RAM into the budget the model auto-pick may fit
+// within, applying the MORE CONSERVATIVE of two independent discounts: the contention headroom
+// (don't swap under a shared desktop) and the backend throughput fraction (don't pick a model
+// the backend can't run at interactive speed). It takes the min rather than the product so the
+// two never double-discount into the floor: on a fast discrete GPU (throughput 1.0) it is
+// exactly the existing contention budget (no regression); on a slow backend the throughput
+// fraction caps it (an M4-base's Metal at 0.5 pins 16GB to the 8GB Phi tier regardless of the
+// contention profile — Metal is prefill-bound whether or not the box is shared).
+func throughputContendedRAM(totalRAMBytes uint64, profile HostUsageProfile, throughputFraction float64) uint64 {
+	frac := sharedHostRAMFraction
+	if profile == HostProfileDedicated {
+		frac = dedicatedHostRAMFraction
+	}
+	if throughputFraction > 0 && throughputFraction < frac {
+		frac = throughputFraction
+	}
+	return uint64(float64(totalRAMBytes) * frac)
+}
+
+// SelectChatModelContendedThroughput is the hardware-SPEED-aware pick used by the runtime
+// hardware assessment: a model that merely FITS RAM is only auto-selected when the machine can
+// run it at INTERACTIVE speed — the throughput signal the RAM tier alone lacked. Cross-platform
+// measurement (2026-07-08): a discrete GPU (NVIDIA CUDA RTX 3080) runs the 7B at ~5-9s/turn ->
+// fraction 1.0 (RAM is the real constraint, contention governs); an M4-base (Apple Metal, 16GB)
+// runs the SAME 7B at ~50s/turn deadline-failing but Phi-3.5-mini at ~22s -> fraction ~0.5 pins
+// 16GB to the 8GB Phi tier. Callers derive the fraction from hardware.BackendThroughputFraction.
+func SelectChatModelContendedThroughput(totalRAMBytes uint64, profile HostUsageProfile, throughputFraction float64) ChatModel {
+	return SelectChatModel(throughputContendedRAM(totalRAMBytes, profile, throughputFraction))
+}
+
+// SelectChatModelContendedWeightedThroughput is the SETUP pick: contention- + speed- + weight-
+// aware. It fits the throughput-and-contention budget (above) and applies the operator's
+// quality-vs-speed weighting.
+func SelectChatModelContendedWeightedThroughput(totalRAMBytes uint64, profile HostUsageProfile, weights RoutingWeights, throughputFraction float64) ChatModel {
+	return SelectChatModelWeighted(throughputContendedRAM(totalRAMBytes, profile, throughputFraction), weights)
 }
 
 // SelectChatModelWeighted recommends a curated chat tier for the given hardware, honoring

@@ -124,14 +124,25 @@ type LocalChatHostConfig struct {
 	// the bundled chat sidecar's default sampling (honored by its completions endpoint when
 	// a request does not override it). Tuned per-model from soak evidence.
 	RepeatPenalty float64 `json:"repeat_penalty,omitempty" toml:"repeat_penalty" mapstructure:"repeat_penalty"`
-	// EnableConstrainedCaller opts into the LittleLamb constrained-call BACKSTOP:
-	// when a weak local turn emits no tool call (native + text-fallback both empty),
-	// the framework grammar-forces a single on-surface tool call via this chat
-	// sidecar's /completion endpoint so the turn can make grounded progress instead
-	// of failing the WeakModelFloorGuard. Off by default; requires Enable=true (the
-	// backstop targets THIS bundled chat sidecar). Backstop-only and fail-open: it
-	// never replaces a real tool call and never blocks a turn on its own error.
-	EnableConstrainedCaller bool `json:"enable_constrained_caller,omitempty" toml:"enable_constrained_caller" mapstructure:"enable_constrained_caller"`
+	// EnableConstrainedCaller controls the LittleLamb constrained-call router: when a
+	// turn's native tool-calling emits no tool call (native + text-fallback both
+	// empty), the framework grammar-forces a single on-surface tool call via this
+	// sidecar's /completion endpoint, deterministically, instead of leaving
+	// tool-calling to each model's whim. It is the DEFAULT-ON deterministic
+	// tool-caller (nil = on) rather than an opt-in backstop; set it false to opt out.
+	// It only activates when Enable=true (it routes through THIS bundled sidecar's
+	// grammar endpoint) and is fail-open — it never replaces a valid tool call and
+	// never blocks a turn on its own error. Tri-state *bool (nil=default-on) matches
+	// the FlashAttn convention above.
+	EnableConstrainedCaller *bool `json:"enable_constrained_caller,omitempty" toml:"enable_constrained_caller" mapstructure:"enable_constrained_caller"`
+}
+
+// ConstrainedCallerActive reports whether the LittleLamb constrained tool-caller
+// should run for this host: default-ON whenever the bundled chat sidecar is enabled
+// (nil pointer = on), suppressed only by an explicit false. It can never be active
+// without the sidecar (Enable=false), since it routes through that sidecar.
+func (h LocalChatHostConfig) ConstrainedCallerActive() bool {
+	return h.Enable && (h.EnableConstrainedCaller == nil || *h.EnableConstrainedCaller)
 }
 
 // GGUFSpecConfig is the config-surface form of a SHA-pinned GGUF model file. It

@@ -4,6 +4,7 @@ package llm
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"roboticus/internal/core"
@@ -13,6 +14,29 @@ import (
 
 	"github.com/rs/zerolog/log"
 )
+
+// localKVTimings extracts a llama.cpp server's per-request KV-cache stats from the raw
+// response — cache_n (prompt tokens REUSED from the slot's KV cache), prompt_n (tokens
+// RE-EVALUATED), and prompt_ms (prompt-eval wall time). Present only for the bundled
+// local host; cloud responses have no `timings` object (ok=false). Surfacing these makes
+// KV reuse queryable per attempt (the harness for diagnosing single-slot prefix-cache
+// eviction on the local chat host) instead of buried in the raw provider_response_json.
+func localKVTimings(rawResponse []byte) (cacheN, promptN int, promptMs float64, ok bool) {
+	if len(rawResponse) == 0 {
+		return 0, 0, 0, false
+	}
+	var envelope struct {
+		Timings *struct {
+			CacheN   int     `json:"cache_n"`
+			PromptN  int     `json:"prompt_n"`
+			PromptMs float64 `json:"prompt_ms"`
+		} `json:"timings"`
+	}
+	if err := json.Unmarshal(rawResponse, &envelope); err != nil || envelope.Timings == nil {
+		return 0, 0, 0, false
+	}
+	return envelope.Timings.CacheN, envelope.Timings.PromptN, envelope.Timings.PromptMs, true
+}
 
 // finalizeSuccessfulAttempt tags the response with provider metadata, applies
 // response transforms, records quality/latency/cost observations, and emits the
@@ -67,6 +91,13 @@ func (s *Service) finalizeSuccessfulAttempt(ctx context.Context, req *Request, r
 			"latency_ms":     latencyMs,
 			"is_local":       resp.IsLocal,
 			"host_resources": attemptEndResources,
+		}
+		// Surface local KV-cache reuse (cache_n reused / prompt_n re-evaluated) as first-
+		// class fields so single-slot prefix-cache diagnosis is queryable per attempt.
+		if cacheN, promptN, promptMs, ok := localKVTimings(rawResponse); ok {
+			details["kv_cache_n"] = cacheN
+			details["kv_prompt_n"] = promptN
+			details["kv_prompt_ms"] = promptMs
 		}
 		if responseJSON != "" {
 			details["provider_response_json"] = responseJSON
