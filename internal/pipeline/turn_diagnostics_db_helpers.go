@@ -281,11 +281,13 @@ func diagnosticsStatusFromEvents(events []TurnDiagnosticEvent) string {
 }
 
 // finalTurnStatus derives the turn status from events, then applies the F-A3
-// toolless-stall override: a turn that was OFFERED tools but executed NONE while a
-// liveness warning fired is a silent failure (the model stalled and took no action),
-// which diagnosticsStatusFromEvents alone reports "ok" because stage_liveness_warning
-// is excluded from degradation. Surface it as degraded (no-silent-failures). Guarded on
-// the liveness signal so a legitimate no-tool conversational answer stays ok.
+// toolless-stall override: a turn that was OFFERED tools, executed NONE, PRODUCED NO
+// ANSWER, and fired a liveness warning is a silent failure (the model stalled and took
+// no action), which diagnosticsStatusFromEvents alone reports "ok" because
+// stage_liveness_warning is excluded from degradation. Surface that as degraded
+// (no-silent-failures). Guarded on BOTH the liveness signal AND the absence of a
+// finalized answer so a legitimate no-tool direct answer — including a slow local model
+// that trips the liveness timer while answering from recall — stays ok (RCA CC-1 fix).
 func finalTurnStatus(summary TurnDiagnosticSummary, events []TurnDiagnosticEvent) string {
 	status := diagnosticsStatusFromEvents(events)
 	if status == diagStatusOK && toollessStallSilentFailure(summary, events) {
@@ -295,9 +297,22 @@ func finalTurnStatus(summary TurnDiagnosticSummary, events []TurnDiagnosticEvent
 }
 
 // toollessStallSilentFailure reports whether a turn was offered tools, executed none,
-// and stalled (a stage_liveness_warning fired) — the recorded silent-failure signature.
+// and PRODUCED NO ANSWER while a liveness warning fired — the true silent-failure
+// signature (the model stalled and took no action).
+//
+// The answer-produced guard is the RCA CC-1 / F-A3 fix (confirmed live on prod): a
+// slow local model answering a question DIRECTLY from recall or world-knowledge
+// legitimately offers tools, calls none, and trips the liveness timer — yet finalizes
+// a clean, correct, non-empty answer. Gating only on the liveness coincidence stamped
+// those correct turns `degraded`, poisoning the quality tracker and feeding the
+// self-reinforcing local-avoidance the foundation RCA targets. A turn that finalized a
+// non-empty answer is NOT a stall regardless of the liveness timer; the coincidence
+// only counts when NO answer was produced.
 func toollessStallSilentFailure(summary TurnDiagnosticSummary, events []TurnDiagnosticEvent) bool {
 	if summary.RequestTools == 0 || summary.ToolCallCount > 0 {
+		return false
+	}
+	if finalizedAnswerNonEmpty(events) {
 		return false
 	}
 	for _, ev := range events {
@@ -306,6 +321,19 @@ func toollessStallSilentFailure(summary TurnDiagnosticSummary, events []TurnDiag
 		}
 	}
 	return false
+}
+
+// finalizedAnswerNonEmpty reports whether the turn's latest response_finalized event
+// recorded a non-empty answer. Both finalize paths carry the length under their own
+// key — the streaming path as content_len, the ReAct/inference path as selected_len —
+// so either being positive proves the turn actually answered.
+func finalizedAnswerNonEmpty(events []TurnDiagnosticEvent) bool {
+	finalized := latestDiagnosticEvent(events, "response_finalized")
+	if finalized == nil {
+		return false
+	}
+	return diagnosticDetailInt(finalized, "content_len") > 0 ||
+		diagnosticDetailInt(finalized, "selected_len") > 0
 }
 
 func diagnosticsEventsShowCleanGuardRecovery(events []TurnDiagnosticEvent) bool {
