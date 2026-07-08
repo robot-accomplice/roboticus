@@ -40,7 +40,7 @@ func (p *Pipeline) growExecutiveState(ctx context.Context, session *Session, ass
 		return result
 	}
 
-	vctx := BuildVerificationContext(session)
+	vctx := p.buildVerificationContext(session)
 	if len(vctx.Subgoals) == 0 {
 		return result
 	}

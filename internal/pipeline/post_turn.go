@@ -255,8 +255,7 @@ func (p *Pipeline) reflectOnTurn(ctx context.Context, turnID, userContent string
 	// Enriched reflection: pass evidence items and verifier outcome so the
 	// summary captures evidence refs, fix patterns, failed hypotheses, and
 	// a blended result-quality score.
-	verifyCtx := BuildVerificationContext(session)
-	verifyCtx.CertaintyClassifier = p.certaintyClass
+	verifyCtx := p.buildVerificationContext(session)
 	verifyResult := VerifyResponse(session.LastAssistantContent(), verifyCtx)
 	summary := agentmemory.AnalyzeEpisode(agentmemory.EpisodeInput{
 		UserContent:         userContent,
