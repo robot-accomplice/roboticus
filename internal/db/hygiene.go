@@ -44,6 +44,7 @@ type HygieneReport struct {
 	InactiveIndexRows     int64 `json:"inactive_index_rows"`
 	InactiveFTSRows       int64 `json:"inactive_fts_rows"`
 	InactiveEmbeddingRows int64 `json:"inactive_embedding_rows"`
+	ReactivatedFTSRows    int64 `json:"reactivated_fts_rows"`
 	PurgedQuarantine      int64 `json:"purged_quarantine"`
 
 	VolatileToolEventStaled      int64 `json:"volatile_tool_event_staled"`
@@ -148,6 +149,12 @@ func (s *Store) RunHygiene(ctx context.Context, retentionDays int, now time.Time
 		return r, err
 	}
 	if r.InactiveIndexRows, r.InactiveFTSRows, r.InactiveEmbeddingRows, err = s.repairInactiveMemoryDerivedRows(ctx); err != nil {
+		return r, err
+	}
+	// Inverse of the delete pass above: rebuild FTS for memories that are active but dark.
+	// Reactivation (mig 083 / upsert / reinforce) heals base memory_state, but no FTS trigger
+	// keys on memory_state, so a pruned->active memory stays unrecallable (RCA CC-3).
+	if r.ReactivatedFTSRows, err = s.repairReactivatedMemoryDerivedRows(ctx); err != nil {
 		return r, err
 	}
 	if r.PurgedQuarantine, err = s.PurgeExpiredMechanicQuarantine(ctx, now); err != nil {
