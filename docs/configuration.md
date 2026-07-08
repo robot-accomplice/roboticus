@@ -136,6 +136,31 @@ cost_aware = false
 per_provider_timeout_seconds = 30
 ```
 
+### `[models.local_chat_host]` — Bundled Chat Host
+
+The optional roboticus-managed `llama-server` that serves generation locally from a
+SHA-pinned chat GGUF (registered as the `bundled-chat` / `bundled-llama.cpp` provider).
+Off until enabled; `roboticus setup` writes it when you accept a local model. Tuning
+fields left at `0` are host-derived by the mechanic (see the Local Models wiki).
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `enable` | bool | `false` | Enable the bundled chat host. |
+| `enable_constrained_caller` | bool | `true` (when host enabled) | Run the LittleLamb grammar-constrained tool-caller as the default tool-decision path: on a no-native-tool-call turn where the model punted (empty / placeholder / promissory / false-denial draft) it forces a valid on-surface tool; a substantive direct answer is trusted and kept. Set `false` to opt out. |
+| `gpu_layers` | int | `0` (auto) | Layers to offload to the GPU; `0` lets the host decide. |
+| `ctx_size` | int | `0` (auto) | `llama-server` context window; `0` derives from RAM and clamps to a safe ceiling. |
+| `[models.local_chat_host.gguf]` | table | — | Pinned model: `repo`, `revision`, `file`, `sha256`, `size` (catalog entry). |
+
+```toml
+[models.local_chat_host]
+enable = true
+# enable_constrained_caller = false   # opt out of default-on deterministic tool-calling
+
+[models.local_chat_host.gguf]
+repo = "bartowski/Qwen2.5-3B-Instruct-GGUF"
+file = "Qwen2.5-3B-Instruct-Q4_K_M.gguf"
+```
+
 ---
 
 ## `[providers.<name>]` — LLM Provider Configuration

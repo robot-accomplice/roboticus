@@ -55,8 +55,14 @@ uses two tools:
 
 - `recommend_local_model` (read-only) reports detected RAM and CPU plus the curated
   catalog (each model's size, the RAM it needs, and whether it fits this machine)
-  and the deterministic best fit. The model uses this to advise; it does not invent
-  model names or sizes.
+  and the deterministic best fit. The best fit is **speed-aware**, not just
+  RAM-aware: the pick is discounted by how fast this machine's inference backend
+  actually runs, so a model is only recommended if the box can run it at interactive
+  speed. A discrete NVIDIA/AMD GPU gets the larger tier (RAM is the constraint); an
+  Apple/integrated (Metal/Vulkan) or CPU backend is capped to a smaller model it can
+  actually run, so a 16 GB laptop with a slow backend is never handed a 7B it holds
+  in memory but runs at tens of seconds per turn. The model uses this to advise; it
+  does not invent model names or sizes.
 - `set_local_model` switches the bundled chat host to a catalog model and enables it,
   only when you ask. It writes through the validated config path and is constrained
   to catalog entries, so the agent cannot pin an arbitrary or unverified download.
@@ -69,6 +75,24 @@ and is SHA-verified on first start. You can still pin any model directly via the
 config GGUF spec, which takes precedence; if the host is enabled without a configured
 model it falls back to the floor, and if no model is resolvable it honestly resolves
 to disabled rather than inventing a route.
+
+### Deterministic local tool-calling (LittleLamb)
+
+Small local models are unreliable at emitting well-formed tool calls, so when the
+bundled chat host is enabled Roboticus runs a grammar-constrained tool-caller
+(LittleLamb) as the default tool-decision path. On a turn where the model produced
+no native tool call, LittleLamb asks the same bundled sidecar — under a strict JSON
+grammar — whether the turn needs one of the on-surface tools, and if so forces a
+single valid call. Local tool-calling no longer depends on each model emitting
+perfect tool syntax.
+
+It only steps in when the model actually punted: an empty, placeholder, promissory
+("let me check…"), or false-capability-denial ("I can't access that") draft. A
+substantive direct answer is trusted and kept as-is — LittleLamb never second-guesses
+a good answer into an unneeded tool call, so a correct reply is never degraded. It is
+fail-open (a sidecar hiccup just leaves the turn on the normal path) and every
+decision is recorded in turn diagnostics. It is on by default with the chat host; set
+`enable_constrained_caller = false` under `[models.local_chat_host]` to opt out.
 
 ## External Backends Are First-Class Peers
 
