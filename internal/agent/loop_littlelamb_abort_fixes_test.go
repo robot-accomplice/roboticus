@@ -13,14 +13,17 @@ import (
 	"roboticus/internal/llm"
 )
 
-// TestLoop_LittleLambForcedCallPreservesDraft is the ABORT #2 / v1.3.9 regression
-// guard: when the router (wrongly) forces a tool on a turn the model already answered
-// CORRECTLY, the drafted answer must NOT be destroyed. Augment, don't replace — the
-// correct answer stays on the assistant turn alongside the forced tool call, so one
-// weak-model misclassification can never irreversibly ship a discarded correct answer.
-func TestLoop_LittleLambForcedCallPreservesDraft(t *testing.T) {
+// TestLoop_LittleLambSkipsOverFireOnSubstantiveDraft is the condition-6 / v1.3.9 regression
+// guard: when the model already produced a SUBSTANTIVE direct answer, the constrained router
+// must NOT run at all — even a sidecar that WOULD force a tool must never be consulted, so a
+// weak local router can never force an irrelevant tool (soak-observed: get_memory_stats on a
+// "repeat the values" turn) and degrade the correct answer into tool noise. The narrowing is
+// stronger than augment-not-replace: the over-fire is prevented, not merely survived.
+func TestLoop_LittleLambSkipsOverFireOnSubstantiveDraft(t *testing.T) {
+	fired := false
 	sidecar := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		// Simulate an OVER-FIRE: force a tool even though the draft already answered.
+		// If this is ever hit, LittleLamb was (wrongly) consulted on a substantive answer.
+		fired = true
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"content": `{"name":"recall_memory","arguments":{"query":"values"}}`,
 		})
@@ -37,24 +40,26 @@ func TestLoop_LittleLambForcedCallPreservesDraft(t *testing.T) {
 		LittleLamb: littlelamb.New(sidecar.URL, true),
 	})
 
-	session := NewSession("sess-preserve-draft", "agent-1", "TestBot")
+	session := NewSession("sess-skip-substantive", "agent-1", "TestBot")
 	session.AddUserMessage("What were the three values I gave you?")
 	session.SetSelectedToolDefs([]llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{Name: "recall_memory"}}})
 
-	action, err := loop.think(context.Background(), session)
+	obs := &recordingObserver{}
+	action, err := loop.think(llm.WithInferenceObserver(context.Background(), obs), session)
 	if err != nil {
 		t.Fatalf("think: %v", err)
 	}
-	if action != ActionAct {
-		t.Fatalf("action = %v, want ActionAct (tool forced)", action)
+	if fired {
+		t.Fatalf("LittleLamb consulted the router on a SUBSTANTIVE answer (over-fire risk); it must skip")
 	}
-	last := session.Messages()[len(session.Messages())-1]
-	if len(last.ToolCalls) != 1 {
-		t.Fatalf("expected the forced tool call, got %+v", last.ToolCalls)
+	if action == ActionAct {
+		t.Fatalf("action = ActionAct: a tool was forced on a substantive answer (the over-fire this guards)")
 	}
-	// The correct drafted answer must survive on the assistant turn (not blanked).
-	if !strings.Contains(last.Content, "9300") {
-		t.Fatalf("forced call DESTROYED the correct draft (v1.3.9 regression); assistant content = %q", last.Content)
+	if observerSawEvent(obs, "littlelamb_tool_call_forced") {
+		t.Fatalf("littlelamb_tool_call_forced on a substantive answer (v1.3.9 over-fire); got %v", obs.events)
+	}
+	if !observerSawEvent(obs, "littlelamb_skipped_adequate_draft") {
+		t.Errorf("expected littlelamb_skipped_adequate_draft (narrowing observability, Rule 14); got %v", obs.events)
 	}
 }
 
@@ -70,8 +75,10 @@ func TestLoop_LittleLambRecordsRouterInputAndDecision(t *testing.T) {
 	}))
 	defer sidecar.Close()
 
+	// An INADEQUATE draft (a false capability denial) so the narrowed trigger still fires the
+	// router — that is when the RCA detail must be recorded.
 	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
-		LLM:        &requestCapturingCompleter{responses: []*llm.Response{{Content: "a drafted reply", FinishReason: "stop"}}},
+		LLM:        &requestCapturingCompleter{responses: []*llm.Response{{Content: "I can't access that resource right now.", FinishReason: "stop"}}},
 		Context:    NewContextBuilder(DefaultContextConfig()),
 		LittleLamb: littlelamb.New(sidecar.URL, true),
 	})
@@ -108,8 +115,10 @@ func TestLoop_LittleLambFailOpenRecordsEvent(t *testing.T) {
 	}))
 	defer sidecar.Close()
 
+	// Inadequate draft (false denial) so the narrowed trigger fires the router — the fire that
+	// then errors is what must be RECORDED (not just logged).
 	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
-		LLM:        &requestCapturingCompleter{responses: []*llm.Response{{Content: "best guess", FinishReason: "stop"}}},
+		LLM:        &requestCapturingCompleter{responses: []*llm.Response{{Content: "I can't access it.", FinishReason: "stop"}}},
 		Context:    NewContextBuilder(DefaultContextConfig()),
 		LittleLamb: littlelamb.New(sidecar.URL, true),
 	})
@@ -123,6 +132,32 @@ func TestLoop_LittleLambFailOpenRecordsEvent(t *testing.T) {
 	}
 	if !observerSawEvent(obs, "littlelamb_route_failed") {
 		t.Errorf("fail-open must record littlelamb_route_failed (Rule 14 / no-silent-failures); got %v", obs.events)
+	}
+}
+
+// TestDraftWarrantsConstrainedRouter locks the condition-6 trigger narrowing: LittleLamb runs
+// only on an INADEQUATE draft (empty / placeholder / false capability denial), never on a
+// substantive direct answer — the distinction that stops the over-fire that degraded a correct
+// answer to tool noise on a weak local primary.
+func TestDraftWarrantsConstrainedRouter(t *testing.T) {
+	sess := NewSession("s", "a", "B")
+	cases := []struct {
+		name  string
+		draft string
+		want  bool
+	}{
+		{"substantive answer is trusted (no fire)", "The vault token is LAMB-INWIN-7731.", false},
+		{"ordinary conversation is trusted (no fire)", "Sure, happy to help — what would you like next?", false},
+		{"empty draft fires", "   ", true},
+		{"placeholder fires", "[assistant message]", true},
+		{"false denial: access fires", "I can't access that link right now.", true},
+		{"false denial: retrieve fires", "I'm unable to retrieve the file you mentioned.", true},
+		{"false denial: no access fires", "I don't have access to your email.", true},
+	}
+	for _, c := range cases {
+		if got := draftWarrantsConstrainedRouter(sess, c.draft); got != c.want {
+			t.Errorf("%s: draftWarrantsConstrainedRouter(%q) = %v, want %v", c.name, c.draft, got, c.want)
+		}
 	}
 }
 
