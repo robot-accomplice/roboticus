@@ -177,16 +177,16 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 		}
 	}
 
-	// Per-turn dynamic grounding tail: injected as its OWN system message AFTER the tool
-	// catalog so the byte-stable static framework (system prompt + notes + catalog) stays a
-	// clean cacheable prefix. This is the inter-message split that lets llama.cpp reuse the
-	// whole static prefix cross-turn — the pre-fix code concatenated this tail into the system
-	// prompt, so a per-turn change (Local time ticking) diverged msg[0] and capped the prefix
-	// cache mid-message (Duncan+Neufreund recorded-state RCA). Placed before topic anchors /
-	// history / user so it is the first per-turn-varying message — exactly the cache boundary.
+	// Per-turn dynamic grounding tail: token-accounted HERE (so the budget is unchanged) but
+	// the MESSAGE is injected LAST, after the conversation history, in assembleRequest — NOT in
+	// this leading preamble. Its per-inference change (the local-time tick) must land after the
+	// cacheable, growing history, or it caps the llama.cpp KV prefix at the static preamble and
+	// forces the ENTIRE history to re-prefill on every ReAct inference (~200 tok/s on the local
+	// host = the dominant local latency). Moving it past the history lets [static prefix +
+	// history] reuse the KV cache; only the trailing grounding + current user re-prefill.
+	// (Recorded-state RCA: cache_n reuse stopped exactly at the static prefix with grounding here.)
 	if strings.TrimSpace(cb.dynamicGroundingTail) != "" {
 		st.sysTokCount += cb.estimateTokens(cb.dynamicGroundingTail)
-		st.result = append(st.result, llm.Message{Role: "system", Content: cb.dynamicGroundingTail, ContextKind: llm.ContextKindDynamicGrounding})
 	}
 
 	overlayTokCount := cb.resolveTrailingOverlay(session, trailingSystemOverlay, st)
