@@ -203,3 +203,87 @@ The framework must never silently degrade, erase, leak, or mis-attribute its own
   passed its own isolated audit — testing the composition is the whole point.
 - Promote these workstreams into `docs/architext/data/roadmap.json` once the plan is approved
   (Release Planning is the approval boundary).
+
+---
+
+## Carried-forward debt from the v1.3.x–v1.4.x line (deferred / warrants-own-release)
+
+Folded in so nothing punted from the recent cycle falls off the GA-readiness picture. Several
+were already deferred as "its own release / future architectural build" and **overlap the ABORT
+clusters** — confirming the review re-surfaced known debt. Pure feature-expansion deferrals
+(voice phone channel, realtime A/V ingestion, knowledge-graph/HippoRAG, tiny.place, new yield
+chains, ASR) stay in `roadmap.json` as feature scope, NOT GA blockers.
+
+### Reinforces existing P0 items (already deferred, now GA-blocking)
+
+- **[P0-A] Input-isolation architecture** — v1.3.8 finding, **operator green-lit** as a "MAJOR
+  architectural build for a future release": untrusted user/tool content must NEVER be parsed
+  as authoritative instructions (injection not model-solvable at 7-9B, broadly susceptible on
+  Qwen-7B, not just mimicry), plus action-side control-plane binding and a memory-quality gate.
+  This IS the root of P0-A; treat P0-A as the delivery of this green-lit item, not a new idea.
+  (v1-3-8.json:1242)
+- **[P0-D] Canned-200 / no `degraded` field** — v1.3.8 Adversary #22.3: the all-providers-failed
+  path returns canned content as a normal HTTP 200, so clients cannot distinguish success from
+  graceful degradation. Add a non-breaking `degraded:true`/`reason` field. Same silent-failure
+  DNA as P0-D. (v1-3-8.json:1132)
+- **[P0-D] Empty-recall steering leaks reflectable prose** — the empty-recall signal leaks as
+  prose the model can reflect back; single-source the `EmptyRecallSignal` contract into the
+  `recall_memory` description. Same scaffold/monologue-leak family as item 15. (roadmap)
+- **[P0-B] Unwired authority config** — `security.allowlist_authority/trusted_authority/
+  api_authority` config strings are offered in the UI but consumed by nothing ("configured-on
+  but inert" — the recurring class). Wire them or remove them; directly relevant to the
+  config-authority hardening in P0-B. (roadmap v1-3-8)
+
+### New — Local-primary latency & robustness workstream [P1]
+
+The Path-B theme (a capable local model as the working primary) has a coherent deferred cluster;
+this is also why Duncan currently falls back to cloud instead of serving on its local 12B:
+
+- Latency-aware history trim on a slow local route (#29) and the 3-4-serialized-LLM-inferences-
+  per-turn root (#30) — deferred v1.3.9 as "architectural, needs its own soak." (v1-3-9.json:260)
+- Bundled 7B times out on full ~15-tool turns (56% of the prompt is the tool catalog; tool-surface
+  pruning exists but is embedder-driven, so a down embedder means no pruning). Lever: aggressive
+  local-turn tool-surface reduction + embedder-readiness. (v1-3-8.json:1132)
+- Bound guard-triggered retries on slow local routes (each rejection ~doubles turn cost). (roadmap)
+- Bundled-local: a slow local model degrades gracefully instead of tripping the breaker
+  (silent-failure adjacent). (roadmap)
+- Clamp the context budget to the bundled host's real ctx-size + expose a `ctx_size` knob (F14).
+  (roadmap)
+- Bundled sidecar stop-sequences + GBNF grammar for loop/parser reliability (fidelity-adjacent —
+  reduces malformed local tool-calls that LittleLamb exists to paper over). (roadmap)
+
+*(This workstream also closes the loop on the deferred `local-only integration soak`, task #10.)*
+
+### New — Operational / architecture debt [P1–P2]
+
+- **launchd KeepAlive respawn** — `service stop` only SIGTERMs, launchd (KeepAlive=true) respawns
+  the daemon; needs `SuccessfulExit=false` or a bootout/disable on stop. (Hit live during this
+  session's soak.) (v1-1-2.json:145)
+- **cmdutil.ResolveViaDaemon migration + a real boundary-test evasion** — ~28 `readLocal*` CLI
+  readers do direct `state.db` reads (contention); the migration was deferred to the sanctioned
+  non-REST daemon-control seam. **Live finding:** `resolveSessions` currently EVADES the
+  first-party-CLI boundary test via `"%s/api/sessions"` string interpolation — inside the banned
+  behavior while passing CI. Fix the evasion regardless. (v1-3-8.json:547)
+- **Capability-denial guard: named termination soak gate + delete-or-keep deadline** — the
+  de-fanged guard shipped observe-only and needs a bounded soak-decision, not indefinite carry.
+  (v1-3-7.json:147)
+- **CA5: contain the daemon + api god-packages** (extract runtime loops; inject api service
+  interfaces) — the same api/daemon surface the ABORT flagged for the MCP-boot-hang and
+  unauth-config issues; decomposition makes those fixes safer. (roadmap v1-3-8)
+- **Cost/circuit guard caps autonomous (agency) paid spend** — a fund-safety fence adjacent to
+  P2 item 22; caps runaway autonomous spend even though no fund-moving tool exists today. (roadmap)
+
+### New — Larger architectural, own-cycle [P2]
+
+- **Autonomic mechanic loop: conclude → recommend → ACT over the RCA instrumentation** (#31, Jon
+  directive) — deferred v1.3.9 as "subsystem-scale, own release." (v1-3-9.json:274)
+- **Full-codebase triple-lens audit** — the comprehensive architectural + clean-code +
+  clean-architecture sweep owed as the opening activity of a release cycle (the 2026-06-10 run
+  was partial/hot-paths only). A natural companion to the GA-hardening milestone. (roadmap)
+
+### Explicitly "own release" feature scope (NOT GA blockers — tracked in roadmap.json)
+
+Voice phone channel ("a new external channel warrants its own release + soak", gated on realtime
+A/V ingestion), realtime video/audio ingestion, knowledge-graph/HippoRAG memory, tiny.place A2A,
+additional yield protocols/chains, local ASR (Nemotron). Listed for completeness; these are
+product expansion, not GA-readiness remediation.
