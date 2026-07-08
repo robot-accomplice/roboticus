@@ -1,9 +1,6 @@
 package pipeline
 
-import (
-	"context"
-	"testing"
-)
+import "testing"
 
 // The typed-subgoal classifier decides kind from the embedding intent classifier's SEMANTIC
 // verdict, never from phrase/word matching. These tests pin the deterministic part we own — the
@@ -46,7 +43,7 @@ func TestSubgoalKindForIntent_AbstainFailsOpenToTask(t *testing.T) {
 
 func TestClassifySubgoals_NilClassifierFailsOpenToTask(t *testing.T) {
 	goals := []string{"who am I", "list files in /tmp", "what is the capital of Japan"}
-	typed := classifySubgoals(context.Background(), nil, goals)
+	typed := classifySubgoals(nil, goals)
 	for _, tg := range typed {
 		if tg.Kind != SubgoalTask {
 			t.Errorf("nil classifier: %q classified %v, want SubgoalTask (fail-open)", tg.Text, tg.Kind)

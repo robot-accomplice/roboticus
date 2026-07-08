@@ -1,7 +1,5 @@
 package pipeline
 
-import "context"
-
 // SubgoalKind types a derived subgoal so executive-state population and the verifier coverage
 // contract can treat it by kind. The untyped subgoal list was the root of the pronoun-scramble
 // defect (foundation RCA CC-2): a conversational identity question captured as an executive-state
@@ -50,15 +48,16 @@ func subgoalKindForIntent(intent Intent, conf float64) SubgoalKind {
 }
 
 // classifySubgoals types each derived subgoal via the embedding intent classifier (semantic,
-// language- and phrasing-robust — no string matching). A nil/unavailable classifier abstains and
-// every subgoal defaults to SubgoalTask (fail-open toward more verification).
-func classifySubgoals(ctx context.Context, classifier *SemanticIntentClassifier, goals []string) []TypedSubgoal {
+// language- and phrasing-robust — no string matching). Uses ClassifyIntent (cached centroids,
+// background context) so callers without a context.Context can classify. A nil/unavailable
+// classifier abstains and every subgoal defaults to SubgoalTask (fail-open toward more coverage).
+func classifySubgoals(classifier *SemanticIntentClassifier, goals []string) []TypedSubgoal {
 	typed := make([]TypedSubgoal, 0, len(goals))
 	for _, g := range goals {
 		var intent Intent
 		var conf float64
 		if classifier != nil {
-			intent, conf = classifier.Classify(ctx, g)
+			intent, conf = classifier.ClassifyIntent(g)
 		}
 		typed = append(typed, TypedSubgoal{Text: g, Kind: subgoalKindForIntent(intent, conf)})
 	}
