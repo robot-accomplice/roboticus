@@ -112,9 +112,15 @@ func promptLocalChatModel(scanner *bufio.Scanner, a hardware.Assessment) *llm.GG
 	floor := llm.FloorChatModel()
 	floorGGUF := floor.GGUF
 
-	// Low-RAM host: the floor is the only sensible pick, so don't burden the user with
-	// preference questions that would change nothing — a simple yes/no.
-	if llm.SelectChatModel(a.TotalRAMBytes).ID == floor.ID {
+	// Speed-aware budget discount: a model that FITS RAM is only recommended when this
+	// machine's inference backend can run it at interactive speed (a discrete GPU can; an
+	// integrated/CPU backend can't run the larger tiers fast enough). Derived once, applied to
+	// both the floor check and the recommendation below.
+	throughputFrac := hardware.BackendThroughputFraction(a.GPU, a.GPUVendor)
+
+	// Low-RAM (or throughput-limited) host: the floor is the only sensible pick, so don't
+	// burden the user with preference questions that would change nothing — a simple yes/no.
+	if llm.SelectChatModelContendedThroughput(a.TotalRAMBytes, llm.HostProfileShared, throughputFrac).ID == floor.ID {
 		fmt.Printf("\nInstall a local chat assistant to start with (%s, ~%.1fGB, runs on any machine)?\n", floor.Label, modelSizeGB(floor))
 		fmt.Println("It needs no Ollama and no API key, and downloads on first start.")
 		fmt.Print("Install local chat assistant [Y/n]: ")
@@ -136,7 +142,7 @@ func promptLocalChatModel(scanner *bufio.Scanner, a hardware.Assessment) *llm.GG
 	profile := askResourceSharing(scanner)
 	useCase := askUseCase(scanner)
 	preferQuality := askQualityVsSpeed(scanner)
-	rec := llm.SelectChatModelContendedWeighted(a.TotalRAMBytes, profile, modelPreferenceWeights(preferQuality))
+	rec := llm.SelectChatModelContendedWeightedThroughput(a.TotalRAMBytes, profile, modelPreferenceWeights(preferQuality), throughputFrac)
 	explainModelChoice(rec, profile, useCase, preferQuality)
 
 	recGGUF := rec.GGUF

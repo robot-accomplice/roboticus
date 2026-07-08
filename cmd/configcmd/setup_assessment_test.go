@@ -19,11 +19,14 @@ func TestPromptLocalChatModel_OffersAndHonorsRecommended(t *testing.T) {
 	if llm.SelectChatModel(host).ID == floor.ID {
 		t.Skip("single-tier catalog: no larger-than-floor recommendation to offer")
 	}
-	a := hardware.Assessment{TotalRAMBytes: host}
+	// A discrete GPU (NVIDIA) — a machine that can actually RUN the larger tier fast, so the
+	// throughput-aware pick (below) recommends it. On a slow backend (Metal/CPU) the same RAM
+	// would be capped to a smaller model; that speed-aware logic is unit-tested in internal/llm.
+	a := hardware.Assessment{TotalRAMBytes: host, GPU: hardware.GPUBackendVulkan, GPUVendor: hardware.GPUVendorNVIDIA}
 
-	// "shared + smart" -> the largest model fitting the contended budget; Enter installs it.
-	// Inputs in order: resource-sharing, use-case, quality-vs-speed, final choice.
-	want := llm.SelectChatModelContendedWeighted(host, llm.HostProfileShared, modelPreferenceWeights(true))
+	// "shared + smart" -> the largest model fitting the contended, throughput-aware budget;
+	// Enter installs it. Inputs in order: resource-sharing, use-case, quality-vs-speed, final choice.
+	want := llm.SelectChatModelContendedWeightedThroughput(host, llm.HostProfileShared, modelPreferenceWeights(true), hardware.BackendThroughputFraction(a.GPU, a.GPUVendor))
 	if got := promptLocalChatModel(bufio.NewScanner(strings.NewReader("shared\nchats\nsmart\n\n")), a); got == nil || got.File != want.GGUF.File {
 		t.Fatalf("Enter must install the recommended model %q, got %+v", want.GGUF.File, got)
 	}

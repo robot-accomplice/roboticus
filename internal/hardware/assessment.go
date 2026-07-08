@@ -40,6 +40,10 @@ type Assessment struct {
 	// records whether a separate GPU (Vulkan) binary was shipped for this platform.
 	GPU              GPUBackend
 	GPUBinaryBundled bool
+	// GPUVendor is the detected GPU silicon vendor (NVIDIA/AMD/Intel/Unknown); with GPU it
+	// drives the throughput-aware model pick — a discrete CUDA/ROCm GPU runs large models
+	// fast, an integrated/Metal/CPU backend does not (BackendThroughputFraction).
+	GPUVendor GPUVendor
 	// RecommendedChatModel is the largest catalog model that fits this host's RAM with
 	// shared-host contention headroom (the conservative profile the runtime nudge
 	// uses), so the suggestion is one the box can actually run well, not just hold. It
@@ -54,13 +58,38 @@ type Assessment struct {
 func Detect(ctx context.Context, cfg *core.Config) Assessment {
 	ram := hostresources.Sample(ctx).MemoryTotalBytes
 	gpu, bundled := classifyGPU(llm.ChatSidecarGPUBinaryPath(cfg))
+	vendor := DetectGPUVendor()
 	return Assessment{
-		TotalRAMBytes:        ram,
-		PhysicalCores:        PhysicalCores(),
-		UsableCores:          UsableCPUs(),
-		GPU:                  gpu,
-		GPUBinaryBundled:     bundled,
-		RecommendedChatModel: llm.SelectChatModelContended(ram, llm.HostProfileShared),
+		TotalRAMBytes:    ram,
+		PhysicalCores:    PhysicalCores(),
+		UsableCores:      UsableCPUs(),
+		GPU:              gpu,
+		GPUBinaryBundled: bundled,
+		GPUVendor:        vendor,
+		// Speed-aware: a model that FITS RAM is only recommended if this backend can run it at
+		// interactive speed. RAM alone over-picked the 7B on an M4-base (Metal, prefill-bound).
+		RecommendedChatModel: llm.SelectChatModelContendedThroughput(ram, llm.HostProfileShared, BackendThroughputFraction(gpu, vendor)),
+	}
+}
+
+// BackendThroughputFraction reports the fraction of a machine's RAM budget the model auto-pick
+// may use, discounted by how fast this inference backend actually runs — the throughput signal
+// the RAM tier lacks. A model that fits RAM is only auto-selected when the backend can run it at
+// interactive speed. Cross-platform measurement (2026-07-08): a discrete GPU (NVIDIA CUDA, RTX
+// 3080) runs the 7B at ~5-9s/turn -> 1.0 (RAM is the constraint); an M4-base (Apple Metal, 16GB)
+// runs the SAME 7B at ~50s/turn (deadline-failing) but Phi-3.5-mini at ~22s -> 0.5 (16GB resolves
+// to the 8GB Phi tier; a larger model then requires more RAM, a proxy for a faster Apple chip);
+// CPU is slowest. Discrete AMD (ROCm) is treated like NVIDIA; Intel/Unknown fall to the
+// integrated fraction (conservative — a wrong guess only under-picks, never selects an unusably
+// slow model). This is the shippable core of the whichllm speed-aware selection.
+func BackendThroughputFraction(backend GPUBackend, vendor GPUVendor) float64 {
+	switch {
+	case vendor == GPUVendorNVIDIA || vendor == GPUVendorAMD:
+		return 1.0
+	case backend == GPUBackendMetal || backend == GPUBackendVulkan:
+		return 0.5
+	default: // GPUBackendCPU — slowest; floor-leaning (larger tiers are unusable on CPU)
+		return 0.2
 	}
 }
 
