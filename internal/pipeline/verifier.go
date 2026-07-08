@@ -183,6 +183,12 @@ func BuildVerificationContext(session *Session) VerificationContext {
 	if len(ctx.Subgoals) == 0 {
 		ctx.Subgoals = normalizeSemanticSubgoals(verificationSubgoals(ctx.UserPrompt))
 	}
+	// Convergence-point filter for BOTH sources (task-synthesis/decomposition via
+	// TaskSubgoals AND the user-prompt fallback): a self-referential identity question must
+	// never become an executive-state subgoal — it pollutes [Working State] and scrambles
+	// operator/agent pronouns (RCA 2026-07-08). Filtering only the fallback missed the
+	// decomposition path (swarm review), so gate here where both sources converge.
+	ctx.Subgoals = dropConversationalIdentityGoals(ctx.Subgoals)
 	ctx.PolicySensitive = verificationPolicySensitive(ctx.UserPrompt, ctx.Intent)
 	ctx.RequiresFreshness = verificationRequiresFreshness(ctx.UserPrompt, ctx.Intent)
 	ctx.RequiresActionPlan = verificationRequiresActionPlan(ctx.UserPrompt, ctx.Subgoals)
@@ -190,6 +196,51 @@ func BuildVerificationContext(session *Session) VerificationContext {
 	return ctx
 }
 
+// dropConversationalIdentityGoals removes self-referential identity/meta questions from a
+// derived subgoal list; they are conversational, not verifiable tasks. Recording them as
+// executive-state "subgoal verified" entries pollutes the [Working State] scaffold and
+// scrambles the model's operator-vs-agent pronoun resolution (RCA 2026-07-08 from prod
+// recorded state — the executive state held "Am I a human operator or a Roboticus agent?"
+// as the agent's OWN verified subgoal, so the model read the operator's "I" as its own).
+func dropConversationalIdentityGoals(goals []string) []string {
+	if len(goals) == 0 {
+		return goals
+	}
+	kept := goals[:0:0]
+	for _, g := range goals {
+		if !isConversationalIdentityGoal(g) {
+			kept = append(kept, g)
+		}
+	}
+	return kept
+}
+
+// isConversationalIdentityGoal reports whether a derived "subgoal" is really a
+// self-referential identity / conversational question (who/what am I, who are you), which
+// must never become an executive-state subgoal.
+func isConversationalIdentityGoal(goal string) bool {
+	l := strings.Trim(strings.ToLower(strings.TrimSpace(goal)), "?.! ")
+	// Exact self/agent identity questions — the whole goal IS the identity question.
+	switch l {
+	case "who am i", "who i am", "what am i", "who are you", "who you are", "what are you":
+		return true
+	}
+	// Identity openers that are unambiguously about self/agent nature. These require an
+	// identity determiner/word so a real task ("am i supposed to deploy", "what am i building")
+	// is NOT caught (over-filtering guard, per swarm review).
+	for _, p := range []string{
+		"am i a ", "am i an ", "am i the ", "am i human", "am i really ",
+		"are you a ", "are you an ", "are you the ", "are you really ",
+		"how can i help you", "how do i help you",
+	} {
+		if strings.HasPrefix(l, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// verificationSubgoals derives the task subgoals a response must cover from a user prompt.
 func verificationSubgoals(prompt string) []string {
 	prompt = stripOutputShapeDirectives(prompt)
 	var goals []string
