@@ -83,16 +83,23 @@ type VerificationContext struct {
 	RequiresFreshness    bool
 	RequiresActionPlan   bool
 	Subgoals             []string
-	EvidenceItems        []string
-	Contradictions       []sessionpkg.ContradictionEvidence
-	ToolResults          []ToolResultEntry
-	ArtifactProofs       []agenttools.ArtifactProof
-	SourceArtifactProofs []agenttools.ArtifactReadProof
-	InspectionProofs     []agenttools.InspectionProof
-	ExpectedArtifacts    []ExpectedArtifactSpec
-	SourceArtifacts      []string
-	ArtifactConformance  ArtifactConformance
-	SourceConformance    SourceArtifactConformance
+	// WorldKnowledgeSubgoals is the set of Subgoals the embedding intent classifier
+	// confidently judged general-knowledge questions (Gate 2). Their answers come from
+	// parametric knowledge, so the unsupported_subgoal check treats them as
+	// evidence-optional and does not trigger a wasted verifier repair. Nil/empty means
+	// "classify every subgoal as evidence-requiring" — today's behaviour, so the field
+	// being unset (tests, string-compat callers) never changes verdicts.
+	WorldKnowledgeSubgoals map[string]bool
+	EvidenceItems          []string
+	Contradictions         []sessionpkg.ContradictionEvidence
+	ToolResults            []ToolResultEntry
+	ArtifactProofs         []agenttools.ArtifactProof
+	SourceArtifactProofs   []agenttools.ArtifactReadProof
+	InspectionProofs       []agenttools.InspectionProof
+	ExpectedArtifacts      []ExpectedArtifactSpec
+	SourceArtifacts        []string
+	ArtifactConformance    ArtifactConformance
+	SourceConformance      SourceArtifactConformance
 
 	// Executive state surfaces the current plan, assumptions, unresolved
 	// questions, verified conclusions, decision checkpoints, and stopping

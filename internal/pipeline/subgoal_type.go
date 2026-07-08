@@ -24,6 +24,16 @@ const (
 type TypedSubgoal struct {
 	Text string
 	Kind SubgoalKind
+	// WorldKnowledge marks a task subgoal the classifier CONFIDENTLY placed in
+	// IntentQuestion — a general-knowledge question answerable from the model's
+	// parametric knowledge (e.g. "how does TCP congestion control work"). Such a
+	// subgoal's answer needs no RETRIEVED evidence, so the verifier must not fire
+	// unsupported_subgoal on it and trigger a wasted full-prefill repair (Gate 2 /
+	// foundation RCA CC-2 latency). Evidence-REQUIRING subgoals route to other intent
+	// categories (IntentFinancialAction owns "what's my balance", IntentFileOperation
+	// owns "read the config"), so IntentQuestion is a clean world-knowledge signal;
+	// abstain leaves this false (require evidence — the safe, non-regressing default).
+	WorldKnowledge bool
 }
 
 // conversationalIntents are the SemanticIntentClassifier categories that are not verifiable task
@@ -59,9 +69,31 @@ func classifySubgoals(classifier *SemanticIntentClassifier, goals []string) []Ty
 		if classifier != nil {
 			intent, conf = classifier.ClassifyIntent(g)
 		}
-		typed = append(typed, TypedSubgoal{Text: g, Kind: subgoalKindForIntent(intent, conf)})
+		typed = append(typed, TypedSubgoal{
+			Text:           g,
+			Kind:           subgoalKindForIntent(intent, conf),
+			WorldKnowledge: conf > 0 && intent == IntentQuestion,
+		})
 	}
 	return typed
+}
+
+// worldKnowledgeSubgoals returns the set of TASK-subgoal texts the classifier confidently
+// judged general-knowledge questions (Gate 2). The verifier reads this to treat those
+// subgoals' answers as not requiring retrieved evidence. Empty when the classifier
+// abstained on every goal — the safe default that preserves today's require-evidence
+// behaviour (no regression to the entity/artifact/freshness/policy evidence demands).
+func worldKnowledgeSubgoals(typed []TypedSubgoal) map[string]bool {
+	var out map[string]bool
+	for _, t := range typed {
+		if t.Kind == SubgoalTask && t.WorldKnowledge {
+			if out == nil {
+				out = make(map[string]bool)
+			}
+			out[t.Text] = true
+		}
+	}
+	return out
 }
 
 // taskSubgoals returns just the SubgoalTask texts — the only kind that flows into executive-state
