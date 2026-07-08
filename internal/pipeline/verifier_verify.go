@@ -101,6 +101,12 @@ func verificationRequiresGapAwareUncertainty(ctx VerificationContext) bool {
 		return false
 	case sessionpkg.MemoryGapNoEvidence:
 		return !verificationPromptIsDerivable(ctx)
+	case sessionpkg.MemoryGapIndexDegraded:
+		// A degraded index is NOT proof of absence: retrieval surfaced nothing
+		// only because active memory is dark to FTS this turn (RCA CC-3). Require
+		// the answer to hedge rather than confidently deny having any memory —
+		// unless the prompt is answerable without recall (arithmetic, time, etc.).
+		return !verificationPromptIsDerivable(ctx)
 	case sessionpkg.MemoryGapLegacy:
 		return true
 	default:

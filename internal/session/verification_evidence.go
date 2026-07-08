@@ -36,7 +36,20 @@ const (
 	MemoryGapMissingTiers MemoryGapKind = "missing_tiers"
 	MemoryGapNoEvidence   MemoryGapKind = "no_evidence"
 	MemoryGapLegacy       MemoryGapKind = "legacy_unknown"
+	// MemoryGapIndexDegraded means retrieval surfaced nothing BUT the active
+	// corpus holds memories missing their derived FTS rows (RCA CC-3). An empty
+	// result here is UNRELIABLE — some active memory is unsearchable this turn —
+	// so it must not be treated, or rendered, as proof that no memory exists.
+	MemoryGapIndexDegraded MemoryGapKind = "index_degraded"
 )
+
+// MemoryIndexDegradedNotice is the [Gaps] line rendered for MemoryGapIndexDegraded.
+// It deliberately does NOT assert absence (a degraded index is not proof of
+// no-memory) and points the model at recall_memory instead of inviting the false
+// "I have no memory of that" denial the RCA traced to a gutted FTS index. Kept in
+// the session leaf so the memory-package renderer and the string-compat derive
+// bridge below agree on one source of truth (memory imports session, not vice-versa).
+const MemoryIndexDegradedNotice = "Memory recall is temporarily degraded (index rebuild in progress); this does NOT mean no memory exists — use recall_memory to search."
 
 const (
 	MemoryConfidenceContradicts = -1
@@ -167,6 +180,8 @@ func deriveMemoryGapKind(memoryContext string) (MemoryGapKind, []string) {
 	for _, item := range items {
 		lower := strings.ToLower(item)
 		switch {
+		case strings.Contains(lower, "recall is temporarily degraded"):
+			return MemoryGapIndexDegraded, []string{"episodic", "semantic", "procedural", "relationship"}
 		case strings.Contains(lower, "no evidence retrieved from any tier"):
 			kind = MemoryGapNoEvidence
 		case strings.Contains(lower, "past experiences") || strings.Contains(lower, "missing episodic"):
