@@ -70,7 +70,9 @@ func concreteDiagnosticsRecorderFromContext(ctx context.Context) *TurnDiagnostic
 func (p *Pipeline) buildVerificationContext(session *Session) VerificationContext {
 	vctx := BuildVerificationContext(session)
 	vctx.CertaintyClassifier = p.certaintyClass
-	vctx.Subgoals = taskSubgoals(classifySubgoals(p.intentSemantic, vctx.Subgoals))
+	typed := classifySubgoals(p.intentSemantic, vctx.Subgoals)
+	vctx.Subgoals = taskSubgoals(typed)
+	vctx.WorldKnowledgeSubgoals = worldKnowledgeSubgoals(typed)
 	vctx.RequiresActionPlan = verificationRequiresActionPlan(vctx.UserPrompt, vctx.Subgoals)
 	return vctx
 }
