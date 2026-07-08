@@ -285,9 +285,27 @@ func recordFailedAttempt(ctx context.Context, req *Request, err error, pm provid
 // breakerSkipError returns a non-nil error (and records the observer fallback
 // event) when the provider's circuit breaker is open, so the caller can skip the
 // candidate and try the next one. Returns nil when the breaker permits the call.
-// Behavior-preserving extraction from completeWithFallback.
-func breakerSkipError(ctx context.Context, cb *CircuitBreaker, pm providerModel) error {
+//
+// soleLocalRoute is true when this is the only candidate in the chain AND it is a
+// local provider. A circuit breaker exists to fail OVER to an alternative; a sole
+// local route has none, so an ordinary failure-threshold trip (accumulated slow or
+// timed-out turns, which are the norm for a local model, not a broken provider)
+// must not BLOCK the only model — that just converts "slow" into "down". Credit
+// exhaustion (402) and the operator force-open kill-switch are explicit decisions
+// and still block. The trip is recorded either way; here we only decline to let an
+// ordinary open state gate the sole local route.
+func breakerSkipError(ctx context.Context, cb *CircuitBreaker, pm providerModel, soleLocalRoute bool) error {
 	if cb.Allow() {
+		return nil
+	}
+	if soleLocalRoute && !cb.IsCreditTripped() && !cb.IsForcedOpen() {
+		if obs := inferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("breaker_bypassed_sole_local", "warning",
+				"circuit breaker bypassed: sole local provider has no fallback",
+				"The only available model's circuit breaker was open after recent slow or failed turns, but since there is no other model to fall back to, the system tried it anyway instead of refusing outright.",
+				map[string]any{"provider": pm.provider, "model": pm.model},
+			)
+		}
 		return nil
 	}
 	reasonCode := "provider_circuit_open"

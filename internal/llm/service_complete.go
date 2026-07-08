@@ -235,8 +235,11 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 
 		cb := s.breakers.Get(pm.provider)
 		trackBreaker := !req.NoEscalate
+		// A sole local route has no failover to offer, so its breaker must not
+		// block on an ordinary (slow/timed-out) trip — see breakerSkipError.
+		soleLocalRoute := len(chain) == 1 && client.provider.IsLocal
 		if trackBreaker {
-			if err := breakerSkipError(ctx, cb, pm); err != nil {
+			if err := breakerSkipError(ctx, cb, pm, soleLocalRoute); err != nil {
 				lastErr = err
 				continue
 			}
@@ -281,6 +284,14 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 			// state so routing fully restores it.
 			wasCreditTripped := cb.IsCreditTripped()
 			cb.RecordSuccess()
+			// A sole local route whose ordinary breaker was open just served a real
+			// request successfully — stronger evidence of health than a /health probe
+			// — so clear the stale trip (credit/force-open are preserved by
+			// RecoverFromHealth) instead of leaving the breaker perpetually "open"
+			// while it serves fine.
+			if soleLocalRoute {
+				cb.RecoverFromHealth()
+			}
 			if wasCreditTripped && !cb.IsCreditTripped() {
 				s.clearFundingTrip(pm.provider)
 			}
