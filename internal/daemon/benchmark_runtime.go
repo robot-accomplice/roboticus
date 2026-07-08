@@ -367,7 +367,7 @@ func benchmarkRetrievalConfig(cfg *core.Config) memory.RetrievalConfig {
 	retrievalCfg.LLMReranker.MinCandidates = cfg.Memory.LLMRerankerMinCandidates
 	retrievalCfg.LLMReranker.MaxCandidates = cfg.Memory.LLMRerankerMaxCandidates
 	retrievalCfg.LLMReranker.KeepTop = cfg.Memory.LLMRerankerKeepTop
-	retrievalCfg.LLMReranker.Model = strings.TrimSpace(cfg.Memory.LLMRerankerModel)
+	retrievalCfg.LLMReranker.Model = effectiveLLMRerankerModel(cfg)
 	return retrievalCfg
 }
 

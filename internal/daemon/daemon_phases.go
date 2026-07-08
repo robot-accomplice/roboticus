@@ -242,7 +242,7 @@ func buildPolicyAndMemory(cfg *core.Config, store *db.Store) (*policy.Engine, *m
 	retrievalCfg.LLMReranker.MinCandidates = cfg.Memory.LLMRerankerMinCandidates
 	retrievalCfg.LLMReranker.MaxCandidates = cfg.Memory.LLMRerankerMaxCandidates
 	retrievalCfg.LLMReranker.KeepTop = cfg.Memory.LLMRerankerKeepTop
-	retrievalCfg.LLMReranker.Model = strings.TrimSpace(cfg.Memory.LLMRerankerModel)
+	retrievalCfg.LLMReranker.Model = effectiveLLMRerankerModel(cfg)
 	retriever := memory.NewRetriever(retrievalCfg, memory.TierBudget{
 		Working:      cfg.Memory.WorkingBudget / 100.0,
 		Episodic:     cfg.Memory.EpisodicBudget / 100.0,
