@@ -176,7 +176,7 @@ func TestScrubControlSentinels_RemovesInlineSentinelText(t *testing.T) {
 	}
 }
 
-func TestLoop_ReflectBriefRendersFullTOTOFSections(t *testing.T) {
+func TestLoop_ReflectOverlayIsCompactWithFactsFromHistory(t *testing.T) {
 	contextBuilder := NewContextBuilder(DefaultContextConfig())
 	contextBuilder.SetTools([]llm.ToolDef{{
 		Type: "function",
@@ -217,29 +217,37 @@ func TestLoop_ReflectBriefRendersFullTOTOFSections(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	refReq := mock.requests[1]
-	var brief string
+	// Post-RCA-#1 (Render-2), the reflect overlay is COMPACT: the finalization
+	// instruction (and any open issues) only. The TASK / AUTHORITATIVE OBSERVED RESULTS
+	// / KEY TOOL OUTCOMES sections are NOT restated — they duplicate the full
+	// conversation history the request already carries above (msg7≈msg2 prefill dedup).
+	var overlay string
 	for i := len(refReq.Messages) - 1; i >= 0; i-- {
 		m := refReq.Messages[i]
-		if m.Role != "system" {
-			continue
-		}
-		if strings.Contains(m.Content, "TASK\n") && strings.Contains(m.Content, "KEY TOOL OUTCOMES") {
-			brief = m.Content
+		if m.Role == "system" && strings.Contains(m.Content, "FINALIZATION INSTRUCTION") {
+			overlay = m.Content
 			break
 		}
 	}
-	if brief == "" {
-		t.Fatal("no trailing TOTOF system brief found (R-AGENT-199)")
+	if overlay == "" {
+		t.Fatal("no trailing reflect overlay (finalization instruction) found (R-AGENT-199)")
 	}
-	for _, needle := range []string{
-		"TASK\n",
-		"AUTHORITATIVE OBSERVED RESULTS",
-		"KEY TOOL OUTCOMES",
-		"FINALIZATION INSTRUCTION",
-	} {
-		if !strings.Contains(brief, needle) {
-			t.Fatalf("TOTOF brief missing %q\n---\n%s", needle, brief)
+	for _, banned := range []string{"TASK\n", "AUTHORITATIVE OBSERVED RESULTS", "KEY TOOL OUTCOMES"} {
+		if strings.Contains(overlay, banned) {
+			t.Fatalf("compact reflect overlay must NOT restate %q — it duplicates the conversation history\n---\n%s", banned, overlay)
 		}
+	}
+	// The facts must still reach the model: the tool result stays in the conversation
+	// history the reflect request carries (the overlay points the model there).
+	foundToolResult := false
+	for _, m := range refReq.Messages {
+		if m.Role == "tool" {
+			foundToolResult = true
+			break
+		}
+	}
+	if !foundToolResult {
+		t.Fatal("reflect request must still carry the tool results in history (the facts source after the overlay trim)")
 	}
 }
 
