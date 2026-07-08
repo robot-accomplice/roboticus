@@ -2,6 +2,7 @@ package llm
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -112,5 +113,54 @@ func TestRecordModelSelection_IsIdempotentPerTurn(t *testing.T) {
 	}
 	if userExcerpt != "second excerpt" {
 		t.Fatalf("user_excerpt = %q", userExcerpt)
+	}
+}
+
+// TestRecordModelSelection_SessionlessBackgroundCallIsAudited is the RCA CC-4 / Rule-14
+// recording fix: a session-less background selection (no turn/session in ctx — the
+// distiller/turn-analysis/interview shape) used to early-return unrecorded, so the
+// router's decision for context-free calls was never audited (prod: 209 events, 0 with
+// an empty turn_id). Now each such selection writes a DISTINCT auditable row with a
+// background strategy marker (unique sentinel turn_id, so two calls do not collapse into
+// one via the ON CONFLICT upsert).
+func TestRecordModelSelection_SessionlessBackgroundCallIsAudited(t *testing.T) {
+	store := tempStore(t)
+	client, _ := NewClientWithHTTP(&Provider{Name: "bg-p", URL: "http://bg", Format: FormatOpenAI}, &mockHTTP{
+		statusCode: 200,
+		body:       `{"id":"bg","model":"bg-model","choices":[{"message":{"content":"ok"},"finish_reason":"stop"}],"usage":{"prompt_tokens":3,"completion_tokens":2}}`,
+	})
+	svc, err := NewService(ServiceConfig{
+		Primary:   "bg-p/bg-model",
+		Providers: []Provider{{Name: "bg-p", URL: "http://bg", Format: FormatOpenAI}},
+	}, store)
+	if err != nil {
+		t.Fatalf("NewService: %v", err)
+	}
+	t.Cleanup(func() { svc.Drain(2 * time.Second) })
+	svc.providers["bg-p"] = client
+
+	// No session/turn/channel in ctx — the session-less background caller shape.
+	// Distinct content per call so the response cache does not short-circuit the
+	// second selection (we are asserting the recording path, not the cache).
+	for _, content := range []string{"distill batch one", "distill batch two"} {
+		if _, err := svc.Complete(context.Background(), &Request{
+			Messages: []Message{{Role: "user", Content: content}},
+		}); err != nil {
+			t.Fatalf("Complete: %v", err)
+		}
+	}
+
+	var count int
+	var strategy string
+	if err := store.QueryRowContext(context.Background(),
+		`SELECT COUNT(*), MAX(strategy) FROM model_selection_events WHERE turn_id LIKE 'bg-%'`).
+		Scan(&count, &strategy); err != nil {
+		t.Fatalf("query model_selection_events: %v", err)
+	}
+	if count != 2 {
+		t.Fatalf("session-less background selections recorded = %d, want 2 distinct rows (not collapsed)", count)
+	}
+	if !strings.Contains(strategy, "background") {
+		t.Fatalf("background selection strategy = %q, want a background marker", strategy)
 	}
 }
