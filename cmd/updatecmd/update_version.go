@@ -12,6 +12,23 @@ func normalizeVersion(v string) string {
 	return strings.TrimPrefix(strings.TrimSpace(v), "v")
 }
 
+// hasNumericBase reports whether a version base's first dotted segment is an
+// integer (a real semver base like "1.5.0"), distinguishing it from a dev/source
+// build base like "dev" (as in the "dev-<sha>" stamp a `go build` produces).
+func hasNumericBase(base string) bool {
+	first, _, _ := strings.Cut(base, ".")
+	_, err := strconv.Atoi(first)
+	return err == nil
+}
+
+// isDevBuild reports whether a version string is a dev/source build (its base is
+// not a numeric semver, e.g. "dev-8605c0b3"). A dev build must upgrade to a real
+// release, never report itself already up to date.
+func isDevBuild(v string) bool {
+	base, _, _ := strings.Cut(normalizeVersion(v), "-")
+	return !hasNumericBase(base)
+}
+
 func compareVersions(a, b string) int {
 	a = normalizeVersion(a)
 	b = normalizeVersion(b)
@@ -25,6 +42,21 @@ func compareVersions(a, b string) int {
 	// base.
 	aBase, aPre, aHasPre := strings.Cut(a, "-")
 	bBase, bPre, bHasPre := strings.Cut(b, "-")
+
+	// A build whose base is not a numeric semver (a source build stamped
+	// "dev-<sha>", base "dev") is a dev build and is OLDER than any real release,
+	// so `upgrade` replaces it with the release. Without this, comparing base
+	// "dev" against "1.5.0" falls through to a lexical compare where "dev" > "1"
+	// (ASCII 'd' > '1'), ranking the dev build ABOVE the release and reporting it
+	// already up to date (the bug that stranded a source build on an old commit).
+	aDev := !hasNumericBase(aBase)
+	bDev := !hasNumericBase(bBase)
+	if aDev != bDev {
+		if aDev {
+			return -1
+		}
+		return 1
+	}
 
 	if c := compareDottedParts(aBase, bBase); c != 0 {
 		return c

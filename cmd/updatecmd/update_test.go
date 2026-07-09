@@ -55,6 +55,47 @@ func TestCompareVersionsPrereleaseOrdersBelowSameBaseRelease(t *testing.T) {
 	}
 }
 
+// TestCompareVersions_SourceBuildIsOlderThanRelease pins the fix for a source
+// build never upgrading to a release. A `go build` stamps a "dev-<sha>" version
+// (a "dev-" prefix, NO numeric semver base), unlike the "1.5.0-dev.<sha>" form the
+// prerelease ordering handled. Before the fix, comparing base "dev" against "1.5.0"
+// fell through to a lexical compare where "dev" > "1" (ASCII), ranking the dev build
+// ABOVE the release and reporting "already up to date" (observed 2026-07-09:
+// dev-8605c0b3 would not upgrade to v1.5.0). A dev build must sort OLDER than any
+// real release.
+func TestCompareVersions_SourceBuildIsOlderThanRelease(t *testing.T) {
+	cmp := []struct {
+		a, b string
+		want int
+	}{
+		{"dev-8605c0b3", "1.5.0", -1}, // the exact repro: source build is older than the release
+		{"1.5.0", "dev-8605c0b3", 1},
+		{"dev-8605c0b3", "dev-8605c0b3", 0},
+		{"dev", "1.0.0", -1},
+	}
+	for _, tt := range cmp {
+		if got := compareVersions(tt.a, tt.b); got != tt.want {
+			t.Errorf("compareVersions(%q, %q) = %d, want %d", tt.a, tt.b, got, tt.want)
+		}
+	}
+
+	dev := []struct {
+		v    string
+		want bool
+	}{
+		{"dev-8605c0b3", true},
+		{"dev", true},
+		{"1.5.0", false},
+		{"v1.5.0", false},
+		{"1.5.0-dev.06be37e8", false}, // numeric base -> a real prerelease, not a source build
+	}
+	for _, tt := range dev {
+		if got := isDevBuild(tt.v); got != tt.want {
+			t.Errorf("isDevBuild(%q) = %v, want %v", tt.v, got, tt.want)
+		}
+	}
+}
+
 func TestCheckForUpdate(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
