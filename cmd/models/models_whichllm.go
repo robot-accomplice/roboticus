@@ -39,7 +39,7 @@ func availableRAMGiB() int {
 // --discover` so the hardware-aware ranking is not buried behind a separate command.
 func runWhichLLMDiscovery(cmd *cobra.Command, vramGB int, passthrough []string) error {
 	if _, err := exec.LookPath("uvx"); err != nil {
-		return fmt.Errorf("uvx not found — install uv to use --discover: https://docs.astral.sh/uv/getting-started/installation/")
+		return fmt.Errorf("uvx not found; install uv to use --discover: https://docs.astral.sh/uv/getting-started/installation/")
 	}
 	budget := vramGB
 	if budget <= 0 {

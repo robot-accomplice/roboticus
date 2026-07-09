@@ -49,7 +49,7 @@ const (
 // "I have no memory of that" denial the RCA traced to a gutted FTS index. Kept in
 // the session leaf so the memory-package renderer and the string-compat derive
 // bridge below agree on one source of truth (memory imports session, not vice-versa).
-const MemoryIndexDegradedNotice = "Memory recall is temporarily degraded (index rebuild in progress); this does NOT mean no memory exists — use recall_memory to search."
+const MemoryIndexDegradedNotice = "Memory recall is temporarily degraded (index rebuild in progress); this does NOT mean no memory exists; use recall_memory to search."
 
 const (
 	MemoryConfidenceContradicts = -1

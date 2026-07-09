@@ -131,17 +131,17 @@ func (h *BotCommandHandler) cmdHelp(_ context.Context, _ string, s *Session) (*O
 			"- Scheduling and reminders\n"+
 			"- Financial operations\n\n"+
 			"Commands:\n"+
-			"  /help     — this message\n"+
-			"  /status   — operational status\n"+
-			"  /model    — show/set model override\n"+
-			"  /models   — list available models\n"+
-			"  /breaker  — circuit breaker status\n"+
-			"  /retry    — replay last response\n"+
-			"  /memory   — search/stats\n"+
-			"  /tools    — available tools\n"+
-			"  /skills   — available skills\n"+
-			"  /whoami   — your identity\n"+
-			"  /clear    — clear context", s.AgentName),
+			"  /help     : this message\n"+
+			"  /status   : operational status\n"+
+			"  /model    : show/set model override\n"+
+			"  /models   : list available models\n"+
+			"  /breaker  : circuit breaker status\n"+
+			"  /retry    : replay last response\n"+
+			"  /memory   : search/stats\n"+
+			"  /tools    : available tools\n"+
+			"  /skills   : available skills\n"+
+			"  /whoami   : your identity\n"+
+			"  /clear    : clear context", s.AgentName),
 	}, nil
 }
 
@@ -245,7 +245,7 @@ func breakerHealthLine(statuses []llm.ProviderStatus) string {
 	closed := len(statuses) - len(tripped)
 	line := fmt.Sprintf("breakers %d/%d closed", closed, len(statuses))
 	if len(tripped) > 0 {
-		line += " — " + strings.Join(tripped, ", ")
+		line += ": " + strings.Join(tripped, ", ")
 	}
 	return line
 }

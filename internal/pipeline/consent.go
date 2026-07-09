@@ -59,7 +59,7 @@ func (p *Pipeline) checkCrossChannelConsent(ctx context.Context, session *Sessio
 		// Fail closed: cross-channel consent is a security control (Rule 4.4).
 		// If we can't create the consent request due to DB errors, we must
 		// deny the cross-channel access rather than silently granting it.
-		log.Error().Err(err).Msg("consent request creation failed — denying cross-channel access (fail-closed)")
+		log.Error().Err(err).Msg("consent request creation failed; denying cross-channel access (fail-closed)")
 		return ConsentBlocked, "Cross-channel access temporarily unavailable. Please try again."
 	}
 

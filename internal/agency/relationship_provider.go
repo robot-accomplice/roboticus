@@ -57,7 +57,7 @@ func relationshipCandidate(c core.AgencyDormantContactRow) CandidateAction {
 	// is propose-only and it can NEVER auto-message anyone.
 	return CandidateAction{
 		ID:                 "relationship-observe-" + c.ID,
-		Summary:            fmt.Sprintf("Consider reaching out to %s — last interaction %d days ago.", contactName(c), c.DormancyDays),
+		Summary:            fmt.Sprintf("Consider reaching out to %s: last interaction %d days ago.", contactName(c), c.DormancyDays),
 		Scope:              "relationship",
 		ActionClass:        "observe",
 		MinimumAgencyLevel: core.AgencyLevelProactive,

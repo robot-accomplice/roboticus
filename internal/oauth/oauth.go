@@ -136,7 +136,7 @@ func RunOAuthPKCEFlow(ctx context.Context, cfg OAuthPKCEConfig) (*OAuthToken, er
 			return
 		}
 		if errMsg := r.URL.Query().Get("error"); errMsg != "" {
-			errCh <- fmt.Errorf("OAuth error: %s — %s", errMsg, r.URL.Query().Get("error_description"))
+			errCh <- fmt.Errorf("OAuth error: %s: %s", errMsg, r.URL.Query().Get("error_description"))
 			http.Error(w, "Authorization failed", http.StatusBadRequest)
 			return
 		}

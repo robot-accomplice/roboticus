@@ -119,7 +119,7 @@ func (p *Pipeline) stageMemoryRetrieval(ctx context.Context, pc *pipelineContext
 		if pc.memoryBlock == "" && pc.session.TurnCount() <= 3 && !isSubagent {
 			personalityBoost := "[Identity Reinforcement] This is an early turn in the conversation. " +
 				"Your personality, voice, and behavioral directives from the system prompt are " +
-				"your PRIMARY guide for tone, style, and approach. Embody them fully — do not " +
+				"your PRIMARY guide for tone, style, and approach. Embody them fully. Do not " +
 				"fall back to generic AI assistant behavior. Respond as the character defined in " +
 				"your system prompt, not as a generic helpful assistant."
 			pc.session.AddSystemMessage(personalityBoost)

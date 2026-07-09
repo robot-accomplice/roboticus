@@ -15,7 +15,7 @@ const (
 
 // Punctuation and list markers.
 const (
-	CLIMissingMark = "—" // em dash for missing/empty table cells
+	CLIMissingMark = "-" // dash for missing/empty table cells
 	CLIBullet      = "•"
 )
 

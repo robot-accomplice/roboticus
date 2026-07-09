@@ -477,7 +477,7 @@ func extractLearnings(events []ToolEvent) []string {
 		}
 	}
 	if allFailed && len(events) > 0 {
-		learnings = append(learnings, "all tool calls failed — may need different approach")
+		learnings = append(learnings, "all tool calls failed, may need different approach")
 	}
 
 	return learnings

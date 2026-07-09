@@ -90,7 +90,7 @@ func (h *X402Handler) HandlePayment(body []byte) (string, error) {
 	}
 	// Fail-closed: never authorize an autonomous payment without a spend policy.
 	if h.policy == nil {
-		return "", fmt.Errorf("x402: no treasury policy configured — refusing autonomous payment")
+		return "", fmt.Errorf("x402: no treasury policy configured; refusing autonomous payment")
 	}
 
 	amount, err := MoneyFromDollars(reqs.Amount)

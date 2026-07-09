@@ -39,7 +39,7 @@ func (e PipelineExecutor) Execute(ctx context.Context, candidate agency.Candidat
 	// agency cloud spend.
 	preferLocal := e.AgencyConfig.PreferLocalModel
 	if e.CloudModelRoute && e.AgencyConfig.CloudTokenDailyLimit <= 0 {
-		log.Info().Msg("agency: cloud token budget is zero — running this autonomous turn on the free local route instead of paid cloud (raise agency.cloud_token_daily_limit to allow agency cloud)")
+		log.Info().Msg("agency: cloud token budget is zero, running this autonomous turn on the free local route instead of paid cloud (raise agency.cloud_token_daily_limit to allow agency cloud)")
 		preferLocal = true
 	}
 	content := agencyPipelinePrompt(candidate, decision)

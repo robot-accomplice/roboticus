@@ -280,7 +280,7 @@ func handleWalletKeyImportControl(deps WSHandlerDeps, cmd ControlCommand) Server
 		return controlErrorWithRequest("wallet.key.error", "keystore_unavailable", "keystore not initialized", nil, requestID)
 	}
 	if !deps.Keystore.IsUnlocked() {
-		return controlErrorWithRequest("wallet.key.error", "keystore_locked", "keystore is locked — unlock it before importing a wallet key", nil, requestID)
+		return controlErrorWithRequest("wallet.key.error", "keystore_locked", "keystore is locked; unlock it before importing a wallet key", nil, requestID)
 	}
 	if key == "" {
 		return controlErrorWithRequest("wallet.key.error", "invalid_request", "private key is required", nil, requestID)

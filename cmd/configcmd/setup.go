@@ -33,7 +33,7 @@ var setupCmd = &cobra.Command{
 
 		// 2. LLM provider. 'bundled' is the local-first default: the agent runs a
 		// bundled llama.cpp chat sidecar (no API key, no separate install, no Ollama).
-		fmt.Println("Primary LLM provider — 'bundled' runs a local llama.cpp model with no API key (recommended, no Ollama needed).")
+		fmt.Println("Primary LLM provider: 'bundled' runs a local llama.cpp model with no API key (recommended, no Ollama needed).")
 		fmt.Print("Provider (bundled/ollama/openai/anthropic/google/moonshot/openrouter/deepseek/venice) [bundled]: ")
 		provider := "bundled"
 		if scanner.Scan() {
@@ -42,7 +42,7 @@ var setupCmd = &cobra.Command{
 				case "bundled", "ollama", "openai", "anthropic", "google", "moonshot", "openrouter", "deepseek", "venice":
 					provider = v
 				default:
-					return fmt.Errorf("unsupported provider %q — choose bundled, ollama, openai, anthropic, google, moonshot, openrouter, deepseek, or venice", v)
+					return fmt.Errorf("unsupported provider %q; choose bundled, ollama, openai, anthropic, google, moonshot, openrouter, deepseek, or venice", v)
 				}
 			}
 		}
@@ -56,7 +56,7 @@ var setupCmd = &cobra.Command{
 				apiKey = strings.TrimSpace(scanner.Text())
 			}
 			if apiKey == "" {
-				fmt.Fprintf(os.Stderr, "warning: no API key provided — set %s in the keystore later\n", keyName)
+				fmt.Fprintf(os.Stderr, "warning: no API key provided; set %s in the keystore later\n", keyName)
 			}
 		}
 
@@ -82,11 +82,11 @@ var setupCmd = &cobra.Command{
 		if apiKey != "" {
 			ks, err := core.OpenKeystoreMachine()
 			if err != nil {
-				fmt.Fprintf(os.Stderr, "warning: API key not stored — failed to open keystore: %v\n", err)
+				fmt.Fprintf(os.Stderr, "warning: API key not stored (failed to open keystore): %v\n", err)
 			} else if err := ks.Set(provider+"_api_key", apiKey); err != nil {
-				fmt.Fprintf(os.Stderr, "warning: API key not stored — failed to update keystore: %v\n", err)
+				fmt.Fprintf(os.Stderr, "warning: API key not stored (failed to update keystore): %v\n", err)
 			} else if err := ks.Save(); err != nil {
-				fmt.Fprintf(os.Stderr, "warning: API key not stored — failed to save keystore: %v\n", err)
+				fmt.Fprintf(os.Stderr, "warning: API key not stored (failed to save keystore): %v\n", err)
 			}
 		}
 
@@ -235,7 +235,7 @@ func explainModelChoice(rec llm.ChatModel, profile llm.HostUsageProfile, useCase
 	}
 	fmt.Printf("\nFor %s and a preference for %s, I recommend %s (~%.1fGB).\n", share, pref, rec.Label, modelSizeGB(rec))
 	if preferQuality {
-		fmt.Println("Heads up: smarter models are heavier and slower — on this machine they may occasionally")
+		fmt.Println("Heads up: smarter models are heavier and slower; on this machine they may occasionally")
 		fmt.Println("time out on long turns. You can switch to a faster model anytime in settings.")
 	}
 }

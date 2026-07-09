@@ -67,7 +67,7 @@ func summarizeCodingAxes(asn CodingAssignment, ev CodingArtifactEvidence) string
 		return "no code artifact found in the response"
 	}
 	if !ev.Compiled {
-		return fmt.Sprintf("%s: artifact does NOT compile (compile gate failed) — correctness ungradable", asn.ID)
+		return fmt.Sprintf("%s: artifact does NOT compile (compile gate failed): correctness ungradable", asn.ID)
 	}
 	fmtLint := "gofmt-clean"
 	if !ev.GofmtClean {

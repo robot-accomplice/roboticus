@@ -199,7 +199,7 @@ func (d *Daemon) startAPIServer(ctx context.Context) bool {
 	if err != nil {
 		log.Error().Err(err).
 			Str("addr", httpSrv.Addr).
-			Msg("FATAL: cannot bind API address — another process owns it; stopping the daemon instead of running half-alive")
+			Msg("FATAL: cannot bind API address, another process owns it; stopping the daemon instead of running half-alive")
 		if d.errBus != nil {
 			d.errBus.ReportIfErr(err, "daemon", "api_bind", core.SevCritical)
 		}

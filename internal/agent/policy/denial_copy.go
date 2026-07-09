@@ -34,7 +34,7 @@ func FormatDeniedToolResult(toolName string, decision DecisionResult, auth core.
 // FormatBlockedToolResult is the tool-result string when a tool is listed under
 // agent.approvals.blocked_tools (classification runs before the policy engine).
 func FormatBlockedToolResult(toolName string) string {
-	return fmt.Sprintf("[Tool %s blocked]: Invoked policy: approvals layer — `agent.approvals.blocked_tools` in roboticus.toml (tool explicitly blocked from execution). Operators remove %q from that list (or update config via the admin API) to allow it.", toolName, toolName)
+	return fmt.Sprintf("[Tool %s blocked]: Invoked policy: approvals layer: `agent.approvals.blocked_tools` in roboticus.toml (tool explicitly blocked from execution). Operators remove %q from that list (or update config via the admin API) to allow it.", toolName, toolName)
 }
 
 func toolPolicyRulePriority(rule string) int {
@@ -84,7 +84,7 @@ func authorityDenialRemediation(toolName, reason string, auth core.AuthorityLeve
 	threatCapped := claim != nil && claim.ThreatDowngraded && auth == core.AuthorityExternal
 
 	var para []string
-	para = append(para, fmt.Sprintf("Trust level for this session is %q (tool: %q). This is a local Roboticus gate—not a claim that the remote website or URL is unreachable or blocked.", auth.String(), toolName))
+	para = append(para, fmt.Sprintf("Trust level for this session is %q (tool: %q). This is a local Roboticus gate, not a claim that the remote website or URL is unreachable or blocked.", auth.String(), toolName))
 
 	switch {
 	case strings.Contains(reason, "caution tools require"):
@@ -105,7 +105,7 @@ func authorityDenialRemediation(toolName, reason string, auth core.AuthorityLeve
 		para = append(para, "Authority may have been capped after injection-defense flagged this turn; reviewing the user content and threat settings can restore the usual tier when appropriate.")
 	}
 
-	para = append(para, "When replying, name the invoked policy rule (e.g. authority) verbatim from the lines above; then paraphrase the rest. This was blocked by local trust settings, not by the remote site—unless a fetch tool later returns a real HTTP/network error.")
+	para = append(para, "When replying, name the invoked policy rule (e.g. authority) verbatim from the lines above; then paraphrase the rest. This was blocked by local trust settings, not by the remote site, unless a fetch tool later returns a real HTTP/network error.")
 
 	return strings.Join(para, " ")
 }

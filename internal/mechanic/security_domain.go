@@ -215,7 +215,7 @@ func manualPathFindings(kind string, paths []string) []SecurityFinding {
 func securityProposals(findings []SecurityFinding) []Action {
 	out := make([]Action, 0, len(findings))
 	for _, f := range findings {
-		reversal := "manual — needs your action; the mechanic never auto-applies this finding"
+		reversal := "manual: needs your action; the mechanic never auto-applies this finding"
 		if f.Repairable {
 			reversal = "applied on confirmation (decline to leave the config unchanged)"
 		}

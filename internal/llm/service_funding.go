@@ -100,7 +100,7 @@ func (s *Service) restoreFundingState() {
 		}
 		s.breakers.Get(provider).RestoreCreditTripped(trippedAt)
 		log.Info().Str("provider", provider).Time("tripped_at", trippedAt).
-			Msg("funding-state: restored credit-exhausted provider from durable state — routing will avoid it until a recovery probe succeeds")
+			Msg("funding-state: restored credit-exhausted provider from durable state; routing will avoid it until a recovery probe succeeds")
 	}
 }
 
@@ -123,7 +123,7 @@ func (s *Service) persistFundingTrip(provider string) {
 		state[provider] = time.Now()
 		s.saveFundingState(ctx, state)
 		log.Warn().Str("provider", provider).
-			Msg("funding-state: persisted credit-exhausted provider — routing will avoid it across restarts until topped up")
+			Msg("funding-state: persisted credit-exhausted provider; routing will avoid it across restarts until topped up")
 		s.fireFundingObserver(provider, true)
 	})
 }
@@ -140,7 +140,7 @@ func (s *Service) clearFundingProviderLocked(ctx context.Context, provider strin
 	delete(state, provider)
 	s.saveFundingState(ctx, state)
 	log.Info().Str("provider", provider).
-		Msg("funding-state: cleared — provider funded again, routing restored")
+		Msg("funding-state: cleared: provider funded again, routing restored")
 	s.fireFundingObserver(provider, false)
 	return true
 }

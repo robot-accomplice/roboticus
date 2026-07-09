@@ -360,7 +360,7 @@ var updateAllCmd = &cobra.Command{
 	Long: `Download and install the latest binary release.
 
 Provider config (providers.toml) and skills are treated as user-owned
-data. By default they are PRESERVED across upgrades — only the binary
+data. By default they are PRESERVED across upgrades: only the binary
 is updated, and only the binary's checksum is verified.
 
 Pass --refresh-config to also overwrite providers.toml and skills/*.md

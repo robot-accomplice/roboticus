@@ -58,7 +58,7 @@ func replaceRunningBinary(stagePath, execPath string) error {
 	if err := os.Rename(stagePath, execPath); err != nil {
 		// Roll back so the operator is left with a working installation.
 		if rbErr := os.Rename(sidecarPath, execPath); rbErr != nil {
-			return fmt.Errorf("windows self-update: failed to install new binary (%v) AND rollback failed (%v) — manual recovery required (sidecar at %s)", err, rbErr, sidecarPath)
+			return fmt.Errorf("windows self-update: failed to install new binary (%v) AND rollback failed (%v); manual recovery required (sidecar at %s)", err, rbErr, sidecarPath)
 		}
 		return fmt.Errorf("windows self-update: failed to install new binary (rolled back): %w", err)
 	}

@@ -180,7 +180,7 @@ var memoryVaultCmd = &cobra.Command{
 	Short: "Rebuild the agent-owned knowledge-graph Obsidian vault (markdown + wikilinks)",
 	Long: "Project the knowledge_facts graph into an AGENT-OWNED Obsidian-style markdown vault\n" +
 		"under the agent workspace (<workspace>/knowledge-graph): one note per entity, YAML\n" +
-		"frontmatter, and relations as [[wikilinks]]. Rebuildable projection — knowledge_facts\n" +
+		"frontmatter, and relations as [[wikilinks]]. Rebuildable projection: knowledge_facts\n" +
 		"stay authoritative; a run rewrites the vault wholesale.",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		data, err := runLocalMemoryVault(commandContext(cmd))
@@ -222,7 +222,7 @@ var memoryAssociateCmd = &cobra.Command{
 	Use:   "associate <entity> [entity...]",
 	Short: "HippoRAG-style associative retrieval over the knowledge graph (Personalized PageRank)",
 	Long: "Return the entities most ASSOCIATED with the seed entities via multi-hop paths in\n" +
-		"the knowledge_facts graph — spreading activation (Personalized PageRank), not just\n" +
+		"the knowledge_facts graph, spreading activation (Personalized PageRank), not just\n" +
 		"directly-connected neighbors. A v1.4.0 HippoRAG investigation prototype.",
 	Args: cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {

@@ -38,7 +38,7 @@ func resolveSessions(ctx context.Context, limit int) (map[string]any, error) {
 	if urlFlag != "" {
 		return nil, fmt.Errorf("could not reach the daemon at %s: %w (it may be down; not falling back to the local database, which would show a different source than the one you targeted)", base, err)
 	}
-	cmdutil.OutputMessage("(the daemon is not reachable; reading sessions from the local database directly — this may differ from a running daemon's view)")
+	cmdutil.OutputMessage("(the daemon is not reachable; reading sessions from the local database directly, which may differ from a running daemon's view)")
 	return readLocalSessions(ctx, limit)
 }
 

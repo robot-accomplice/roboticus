@@ -159,7 +159,7 @@ func (rr *Reranker) Filter(candidates []Evidence, maxResults int) []Evidence {
 			log.Warn().
 				Float64("spread", spread).
 				Int("capped_to", limit).
-				Msg("reranker: collapse detected — score spread near zero, capping results")
+				Msg("reranker: collapse detected (score spread near zero), capping results")
 			survivors = survivors[:limit]
 		}
 	}

@@ -51,5 +51,5 @@ func recordTerminalInferenceFailureCaller(ctx context.Context, err error) {
 	buf := make([]byte, 8192)
 	n := runtime.Stack(buf, false)
 	log.Warn().Str("llm_caller", "untagged").Err(err).Str("goroutine_stack", string(buf[:n])).
-		Msg("inference failed from an UNTAGGED caller — recording the goroutine stack to identify the background driver (Rule 14)")
+		Msg("inference failed from an UNTAGGED caller; recording the goroutine stack to identify the background driver (Rule 14)")
 }

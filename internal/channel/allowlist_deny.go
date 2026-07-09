@@ -48,5 +48,5 @@ func notifyDeniedSender(channel, sender string) {
 		return
 	}
 	log.Warn().Str("channel", channel).Str("sender", sender).
-		Msg("channel: dropped a message from a sender NOT in the allowlist — add this sender to the channel's allowlist to permit it")
+		Msg("channel: dropped a message from a sender NOT in the allowlist; add this sender to the channel's allowlist to permit it")
 }

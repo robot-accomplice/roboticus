@@ -92,15 +92,15 @@ var selfContainedExemplars = []string{
 // miss ("enough about that", "set that aside", "before I forget — different thing").
 var topicShiftExemplars = []string{
 	"let's move on to another subject: how are your cron jobs doing?",
-	"enough about that — what's in my task list?",
+	"enough about that, what's in my task list?",
 	"set that aside for now and show me the wallet instead",
 	"okay, different thing entirely: how does your memory system work?",
-	"changing gears — what files are in the workspace?",
+	"changing gears, what files are in the workspace?",
 	"forget the weather, tell me about your scheduled jobs",
 	"that's all I needed on that. now, about the database backups",
 	"new topic: what's your update policy?",
 	"putting that aside, I want to talk about security",
-	"before I forget, something unrelated — is the server healthy?",
+	"before I forget, something unrelated, is the server healthy?",
 	"let's drop this and look at the budget numbers",
 	"switching to something else: any open alerts?",
 }
@@ -113,7 +113,7 @@ var topicShiftExemplars = []string{
 var topicContinuationExemplars = []string{
 	"no, I meant the one in Switzerland",
 	"actually, it's spelled M-E-Y-R-I-N",
-	"you misheard me — the city is Meyrin, not Mayran",
+	"you misheard me, the city is Meyrin, not Mayran",
 	"what about tomorrow?",
 	"and in fahrenheit?",
 	"show me the sources you used for that",

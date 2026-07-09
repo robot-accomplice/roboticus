@@ -260,7 +260,7 @@ func stopByPID(pid int, pidPath string) error {
 		return fmt.Errorf("signal SIGKILL to pid %d: %w", pid, err)
 	}
 	if !WaitForExit(pid, stopForceKillTimeout, 50*time.Millisecond) {
-		return fmt.Errorf("daemon pid %d did not exit after SIGKILL within %s — kernel reap delay or zombie state", pid, stopForceKillTimeout)
+		return fmt.Errorf("daemon pid %d did not exit after SIGKILL within %s (kernel reap delay or zombie state)", pid, stopForceKillTimeout)
 	}
 	_ = RemovePIDFile(pidPath)
 	log.Info().Int("pid", pid).Msg("daemon force-killed; pid file removed")

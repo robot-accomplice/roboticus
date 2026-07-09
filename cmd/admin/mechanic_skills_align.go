@@ -160,7 +160,7 @@ func resolveSkillsAlignment(cfg core.Config, report map[string]any, jsonOut bool
 			"current": a.Current, "options": []string{"move-to-canonical", "adopt-current", "skip"},
 		}
 		if !jsonOut {
-			printMechanicAction(mechanicRepairAction{Name: "skills_dir_alignment", Status: "needs_manual_action", Detail: summary + " — re-run `roboticus mechanic repair` interactively to resolve"})
+			printMechanicAction(mechanicRepairAction{Name: "skills_dir_alignment", Status: "needs_manual_action", Detail: summary + "; re-run `roboticus mechanic repair` interactively to resolve"})
 		}
 		return
 	}

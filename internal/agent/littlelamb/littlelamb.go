@@ -194,7 +194,7 @@ func buildPrompt(conversation, assistantDraft string, tools []llm.ToolDef) strin
 	b.WriteString("The assistant was given a request and drafted a reply. Decide whether the drafted reply already handles the request, or whether one of the available tools must be called to handle it.\n")
 	b.WriteString("Select ")
 	b.WriteString(DirectAnswerAction)
-	b.WriteString(" if the drafted reply already answers or appropriately handles the request (including ordinary conversation) — do NOT force a tool when the reply is already adequate.\n")
+	b.WriteString(" if the drafted reply already answers or appropriately handles the request (including ordinary conversation); do NOT force a tool when the reply is already adequate.\n")
 	b.WriteString("Select a tool ONLY if the drafted reply fails to handle the request (it declines, says it cannot access or retrieve something, or is empty) AND one of the available tools would let it succeed.\n")
 	b.WriteString("Available tools: ")
 	b.WriteString(strings.Join(names, ", "))

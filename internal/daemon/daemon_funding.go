@@ -80,7 +80,7 @@ func (d *Daemon) publishFundingNotification(provider string, paused bool) {
 		state = "paused"
 	}
 	log.Warn().Str("provider", provider).Bool("paused", paused).
-		Msg("provider funding transition — surfacing to operator (once per episode)")
+		Msg("provider funding transition, surfacing to operator (once per episode)")
 	d.eventBus.PublishEvent("breakers.funding", map[string]any{
 		"provider":      provider,
 		"state":         state,
@@ -100,8 +100,8 @@ func fundingOperatorText(provider string, paused bool) string {
 			"⚠️ %s is out of credits and has been paused. Your requests are still being handled by other models. "+
 				"Top up your %s account and roboticus will automatically retry it within about an hour, "+
 				"or run `roboticus circuit reset %s` to restore it immediately. "+
-				"This is a one-time alert — you will only hear about %s again when it is back.",
+				"This is a one-time alert. You will only hear about %s again when it is back.",
 			provider, provider, provider, provider)
 	}
-	return fmt.Sprintf("✅ %s funding restored — it is back in rotation.", provider)
+	return fmt.Sprintf("✅ %s funding restored, it is back in rotation.", provider)
 }
