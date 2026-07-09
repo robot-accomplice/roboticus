@@ -365,6 +365,7 @@ Budget percentages control how much of the context window is allocated to each m
 | `procedural_budget` | float | `10.0` | % allocated to procedural memory (tool statistics). |
 | `relationship_budget` | float | `10.0` | % allocated to relationship memory (entity tracking). |
 | `embedding_engine` | string | `bundled` | Which backend computes the embedding vectors used for memory recall and semantic search. `bundled` runs roboticus's own built-in local engine (a daemon-supervised `llama.cpp` process serving `nomic-embed-text` on loopback — no external dependency, runs offline). Any other value (`ollama`, `custom`, or an explicit `embedding_provider`) routes to that provider instead. New installs adopt `bundled`; an explicit selection always wins. |
+| `embedding_backfill_batch` | int | `0` | Per-tier cap on how many active-but-unembedded memories the consolidation cycle re-embeds each run. `0` uses the built-in default (25). Raise it to heal a large dark corpus faster (more embed calls per cycle); lower it to ease a slow local embedder. |
 
 ```toml
 [memory]
@@ -373,6 +374,7 @@ episodic_budget = 25.0
 semantic_budget = 15.0
 procedural_budget = 10.0
 relationship_budget = 10.0
+# embedding_backfill_batch = 0   # 0 = default 25 rows/tier re-embedded per consolidation cycle
 # Built-in local embedder (default). Switch to an external provider with e.g.
 #   embedding_engine = "ollama"   (and configure it under [providers]).
 embedding_engine = "bundled"
