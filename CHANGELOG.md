@@ -4,6 +4,117 @@ All notable changes to Roboticus are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.4] - 2026-07-09
+
+Foundation-RCA remediation release. Everything since v1.4.3 traces to a single root-cause pass
+(`docs/releases/foundation-rca.md`) that collapsed a cluster of fidelity, recall, and
+local-primary symptoms into four common causes, each fixed here: **CC-1** — the control and
+diagnostic plane was calibrated for cloud, so the circuit breaker was net-harmful on a sole-local
+route and correct answers were being stamped `degraded`; **CC-2** — the prompt scaffold was untyped
+text on the generation surface, causing the internal monologue to leak, operator/agent pronouns to
+scramble, and verifier repairs to be wasted; **CC-3** — an `active` memory was not actually
+recallable (its derived FTS/embedding index was gutted on decay, leaving ~75% of active memory dark
+and producing false "no memory" denials); and **CC-4** — non-primary and background paths ran
+context-free and drifted to cloud (the recorded 47,541 `gpt-4o-mini` distillation calls). Gated by
+`go test -race`, an ABORT premortem on the frozen HEAD, and the full behavioral soak (all 10 runners
+green).
+
+### Added
+
+- **Recall index-health coverage gauge:** `RunHygiene` records, after the reactivation FTS rebuild,
+  the active-memory total and how many active rows are still missing their FTS row
+  (`HygieneReport.ActiveMemoryTotal` / `ActiveMemoryMissingFTSAfter`, via a `db.MemoryIndexHealth`
+  probe). Post-repair the deficit should be `0`; a non-zero value is the red flag that recall did
+  not fully heal, surfaced in the mechanic hygiene report. Best-effort — a probe error never fails
+  the hygiene run.
+- **Config-driven embedding backfill batch:** the embedding backfill's hardcoded `LIMIT 25` becomes
+  `memory.embedding_backfill_batch` (`0` = built-in default 25), so a large dark corpus can be
+  healed faster or a slow local embedder eased, without a binary change.
+
+### Changed
+
+- **Semantic subgoal typing replaces the pronoun-scramble denylist (CC-2):** derived subgoals are
+  typed via the embedding intent classifier, and only genuine task subgoals flow into executive-state
+  population and the verifier coverage contract; conversational (identity/chat/ack/roleplay)
+  fragments are excluded. This retires the brittle, language-specific `dropConversationalIdentityGoals`
+  phrase denylist — no phrase or word matching. The shared classifier exemplars are untouched.
+- **Background and off-pipeline callers are pinned to the local maintenance route (CC-4):** the
+  distillation heartbeat, `turn_analysis`, and the session-less `sessions_analyze` diagnostic now
+  request `Service.MaintenanceModel()` with `AgentRole=subagent` instead of re-deciding the route
+  per call. The LLM reranker resolves an empty model to `Models.Primary` at both assembly seams
+  (mirroring the already-safe workspace judge). Under the current local-only prod config this is
+  structural regression-proofing; it keeps these callers local even if a cloud fallback is later
+  added. The onboarding interview is intentionally left un-pinned pending an operator product call.
+- **Render-2 reflect/continuation overlay is compacted:** the trailing reflect/continuation overlay
+  no longer restates TASK, AUTHORITATIVE OBSERVED RESULTS, and KEY TOOL OUTCOMES, because the full
+  conversation history is already sent above the overlay; `TOTOF.RenderOverlay` /
+  `ContinuationArtifact.RenderOverlay` emit only open issues plus the finalization/continuation
+  instruction, cutting a re-prefill worth roughly 37% of local prefill on those inferences.
+- **Go toolchain bumped to 1.26.5** (the `go` directive in `go.mod`, which CI reads), patching the
+  reachable `crypto/tls` stdlib vulnerability GO-2026-5856.
+
+### Fixed
+
+- **Circuit breaker is no longer net-harmful on a sole-local route (CC-1):** a breaker exists to fail
+  over, so a sole-local route (`fallbacks=[]`) with nowhere to fail over must not block the only
+  model once its breaker opens — that converted a transient or slow local into a total outage.
+  `breakerSkipError` now bypasses an ordinary open state for a sole-local route, a successful bypassed
+  serve heals the stale trip, and credit-exhaustion (402) plus operator force-open still block.
+  `fallback_count` no longer reports a phantom `fallbacks=1` on a sole-candidate turn (it is gated on
+  a real remaining candidate).
+- **A turn that answered is no longer stamped `degraded` (CC-1, F-A3):** the toolless-stall override
+  fired on `RequestTools>0 && ToolCallCount==0` plus a liveness warning, with no check that the turn
+  actually failed to answer, so a slow local model answering directly from recall or world-knowledge
+  was mislabeled `degraded` and poisoned the quality tracker. The silent-failure signal now also
+  requires that no non-empty answer was finalized; the true stall (offered tools, ran none, empty
+  answer, stalled) still degrades.
+- **Leaked scaffold is stripped by provenance (CC-2):** a weak model echoing the injected
+  memory/executive scaffold (`[Memory Index]` / `[Active Memory]` / `[Working State]` / TOTOF) as its
+  answer is now caught by matching the answer against the actual scaffold strings injected this turn,
+  not by re-recognizing a rendered prefix — so a reshaped or repositioned echo no longer leaks. A
+  majority-scaffold answer becomes a non-answer recovery; a stray leaked line is stripped with authored
+  prose preserved. The echoable empty-index fallback string is dropped so the model cannot parrot it.
+- **Reactivated memory is rebuilt into recall — heals 75% dark memory (CC-3):** decay-hygiene deletes
+  a memory's `memory_fts` rows on inactivation, but the reactivation paths healed only base
+  `memory_state`, so reactivated memories stayed dark to recall and rendered false "no memory"
+  denials (measured on prod: 584/779, 75%, of active semantic memories were missing from
+  `memory_fts`). A `repairReactivatedMemoryDerivedRows` pass — the exact inverse of the inactivation
+  delete, idempotent and byte-identical to trigger-built rows — runs each hygiene cycle, and
+  **migration 085** one-time-heals the existing dark backlog.
+- **A gutted index no longer produces a confident false denial (CC-3):** `AssembleContext`
+  reclassifies a `no_evidence` gap as `MemoryGapIndexDegraded` when the active corpus has dark FTS
+  rows, rendering a non-denying, `recall_memory`-pointing notice instead of asserting absence; the
+  verifier treats that state as not-proof-of-absence, so a non-derivable prompt must hedge while a
+  recall-free prompt (arithmetic/time) stays unconstrained. The wasted working/ambient pre-render is
+  reordered to a fallback that runs only when retrieval did not populate context (one assembly per
+  turn instead of two).
+- **World-knowledge subgoals skip the wasted verifier repair (CC-2 latency):** a covered factual
+  subgoal fired `unsupported_subgoal` and triggered a second full-prefill verifier repair, because
+  the evidence-optional gate never covered world-knowledge facts. A task subgoal the embedding
+  classifier confidently places in `IntentQuestion` is marked `WorldKnowledge` and treated as
+  evidence-optional, but only after every existing evidence-requiring guard still runs (entity-support,
+  freshness, policy, action-plan, tool/artifact proofs), so it is non-regressing by construction.
+- **Pronoun scramble at the executive-state seam:** identity questions were being recorded as the
+  agent's own verified subgoals, scrambling operator-vs-agent pronouns; they are filtered at the
+  `BuildVerificationContext` convergence point across both the decomposition/task-synthesis path and
+  the user-prompt fallback (superseded by the CC-2 semantic typing above, landed first as the
+  foundation fix).
+- **Flaky `-race internal/db` writer-gate FAIL:** the writer-gate completion backstops were tight
+  wall-clock bounds (200ms–1s) on ops that finish in under 1ms, so a correct gate tripped them under
+  pathological runner slowness. They now route through one deadlock-scale constant
+  (`gateDeadlockGuard = 30s`) — only a true hang trips it; the tight fairness/ordering assertions that
+  slowness cannot break are kept.
+
+### Instrumentation
+
+- Session-less router selections are now audited (Rule 14): `recordModelSelectionFromRequest`
+  previously early-returned when turn/session were absent, so every background selection was
+  unrecorded (prod: 209 events, 0 with a background turn id). It now substitutes unique sentinels
+  (`turn_id = "bg-"+db.NewID()`, `session = "background"`, a `-background` strategy suffix) so a
+  context-free router decision is auditable and background events are not collapsed into one row by
+  the upsert. Recall index-health (`db.MemoryIndexHealth`) surfaces active-vs-indexed coverage in the
+  hygiene report.
+
 ## [1.4.3] - 2026-07-08
 
 Local-primary readiness release. Makes a capable LOCAL model a viable working primary: the bundled

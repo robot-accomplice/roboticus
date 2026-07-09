@@ -1080,6 +1080,37 @@ Blocking commands for feature-complete releases:
 > best-of-N scenario retry (`SOAK_SCENARIO_RETRY_ATTEMPTS`) so single-shot model variance no longer
 > red-gates a correct build (flakes logged, never masked).
 
+### R-144: v1.4.4 foundation-RCA remediation (CC-1/2/3/4)
+
+> There is no R-142 / R-143 section (v1.4.2 and v1.4.3 shipped without a dedicated matrix block — a
+> pre-existing gap, not fabricated here); this section is numbered R-144 to match the release version,
+> consistent with the R-140/R-141 = v1.4.0/v1.4.1 convention.
+
+| ID | Behavior pinned | Test(s) | Layer |
+|----|-----------------|---------|-------|
+| R-144-1 | **Sole-local breaker does not block the only model (CC-1).** A sole-local route (`fallbacks=[]`) bypasses an ordinary open breaker state (`breakerSkipError`) so a transient/slow local is not converted into a total outage; credit-exhaustion (402) and operator force-open still block. | `internal/llm/breaker_sole_local_test.go` | L1 |
+| R-144-2 | **A turn that answered is not stamped `degraded` (CC-1, F-A3).** The toolless-stall silent-failure signal also requires that no non-empty answer was finalized (`content_len`/`selected_len`), so a slow local answering directly from recall/world-knowledge is not mislabeled; the true stall (offered tools, ran none, empty answer, stalled) still degrades. | `internal/pipeline/turn_diagnostics_toolless_test.go::TestFinalTurnStatus_ToollessStallIsDegraded` | L1 |
+| R-144-3 | **Derived subgoals are typed; conversational fragments never become verified subgoals (CC-2).** Confident conversational (identity/chat/ack/roleplay) intents are excluded from executive-state and the verifier coverage contract; task intents stay task; abstain/nil fails open to task. No phrase denylist. | `internal/pipeline/subgoal_type_test.go` | L1 |
+| R-144-4 | **Leaked scaffold is stripped by provenance, not by rendered prefix (CC-2).** A verbatim scaffold echo is rejected; a reshaped/repositioned leak is stripped while authored prose is preserved; a normal answer is untouched; absent provenance is a no-op. | `internal/pipeline/framework_scaffold_provenance_filter_test.go` | L1 |
+| R-144-5 | **World-knowledge subgoals skip the `unsupported_subgoal` repair (CC-2 latency).** A task subgoal confidently classified `IntentQuestion` is evidence-optional only after every evidence-requiring guard still runs; a covered world-knowledge subgoal does not false-fire `unsupported_subgoal` against tangential evidence, while the same turn without the signal still does. | `internal/pipeline/pipeline_gate2_test.go::{TestVerificationGoalEvidenceIsOptional_WorldKnowledge,TestVerifyResponse_WorldKnowledgeSubgoalNotUnsupported,TestWorldKnowledgeSubgoals_OnlyConfidentQuestionTasks}` | L1 |
+| R-144-6 | **An active memory is recallable — reactivation rebuilds derived FTS (CC-3).** `repairReactivatedMemoryDerivedRows` rebuilds active-but-dark `memory_fts` rows byte-identical to trigger-built rows (content/category parity, idempotent); migration 085 one-time-heals the existing dark backlog. | `internal/db/hygiene_reactivation_test.go::{TestRepairReactivatedMemoryDerivedRows_RebuildsActiveDarkFTS,TestMigration085RebuildsReactivatedMemoryFTS}` | L1 |
+| R-144-7 | **Index-health coverage is measurable and drift is surfaced (CC-3).** `db.MemoryIndexHealth` counts dark active rows; `RunHygiene` reports the active total and a healed (0) after-repair FTS deficit so a non-zero residual is a visible red flag. | `internal/db/memory_index_health_test.go::TestMemoryIndexHealth_CountsDarkActiveRows`, `internal/db/hygiene_index_coverage_test.go::TestRunHygiene_ReportsIndexCoverageAfterRepair` | L1 |
+| R-144-8 | **A gutted index renders a degraded notice, not a false denial (CC-3).** `AssembleContext` renders no-evidence for a genuinely empty corpus but the `recall_memory`-pointing degraded notice when the active corpus has dark FTS rows; `deriveMemoryGapKind` recognizes that notice as index-degraded rather than plain absence. | `internal/agent/memory/context_assembly_cc3_test.go`, `internal/session/memory_gap_degraded_test.go::TestDeriveMemoryGapKind_RecognizesDegradedNotice` | L1 |
+| R-144-9 | **The verifier hedges on a degraded index; the pre-render assembles once (CC-3).** The active/ambient pre-render runs only as a fallback when Retrieve was empty (one assembly per turn); the verifier requires gap-aware uncertainty when the index is degraded (blocks a confident false denial), leaving recall-free prompts unconstrained. | `internal/pipeline/pipeline_cc3_test.go::{TestStageMemoryRetrieval_ActiveFallbackOnlyWhenRetrieveEmpty,TestVerificationRequiresGapAwareUncertainty_IndexDegraded}` | L1 |
+| R-144-10 | **Background/off-pipeline callers are pinned local (CC-4).** `turn_analysis` carries the pinned maintenance model + `subagent` role; an unset LLM reranker model resolves to `Models.Primary` (configured value honoured), so a context-free background call cannot drift to a cloud fallback. | `internal/pipeline/turn_analysis_pin_test.go::TestAnalyzeRecordedTurn_PinsMaintenanceModel`, `internal/daemon/reranker_model_pin_test.go::TestEffectiveLLMRerankerModel_PinsPrimaryWhenUnset` | L1 |
+| R-144-11 | **Render-2 overlay drops history-duplicated sections without losing facts (RCA #1).** `TOTOF.RenderOverlay` / `ContinuationArtifact.RenderOverlay` emit only open issues + finalization/continuation instruction (facts sourced from the conversation history above the overlay); the full `Render()` still carries everything for the legacy `Messages()` path. | `internal/session/reflection_overlay_test.go::{TestTOTOF_RenderOverlay_OmitsHistoryDuplicates,TestContinuationArtifact_RenderOverlay_OmitsHistoryDuplicates}` | L1 |
+| R-144-12 | **Session-less router selections are audited (CC-4, Rule 14).** A background `Complete` with no turn/session in ctx writes a distinct auditable `model_selection_events` row (unique `bg-` sentinel turn id, `-background` strategy), so a context-free router decision is no longer silently unrecorded and two background calls are not collapsed by the upsert. | `internal/llm/model_selection_event_test.go::TestRecordModelSelection_SessionlessBackgroundCallIsAudited` | L1 |
+
+> **v1.4.4 live (non-CI) gates** — full 10-runner `just soak-suite` GREEN on the frozen release
+> HEAD (`8605c0b3`, dev instance, DeepSeek for behavior runners; bundled local stack for
+> embedder/local-chat-host), scorecard in `docs/releases/v1.4.4-release-notes.md`; ABORT premortem
+> on the frozen HEAD (`docs/releases/v1.4.4-abort.md`). The dark-memory (CC-3) and
+> toolless-stall/breaker (CC-1) fixes were root-caused from recorded prod state
+> (`docs/releases/foundation-rca.md`): 584/779 active semantic memories missing from `memory_fts`, a
+> live `status=degraded` correct turn on Duncan, and 47,541 recorded background cloud distillation
+> calls. The Render-2 overlay compaction is soak-gated (not unit-test-gated) and isolated for
+> independent revert.
+
 ## Governance Rules
 
 1. Every bug fix touching an advertised feature should add or update at least
