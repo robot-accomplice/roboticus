@@ -42,10 +42,17 @@ FUZZ_TARGETS=(
   "FuzzMatchesCron:./internal/schedule/"
 )
 
+# Route through the deterministic fuzz-gate wrapper (scripts/ci-fuzz.sh) so a bare
+# "context deadline exceeded" from the fuzzing coordinator's shutdown race under
+# CI-runner contention is tolerated, while real crashers/panics still fail. Without
+# it, the raw `go test -fuzz` here flaked this job on an unchanged tree (v1.4.4 main,
+# FuzzTelegramFormatter, 2026-07-09). Same guard the fast Fuzz job uses -> one
+# wrapper for all CI fuzzing (DRY).
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 for target_spec in "${FUZZ_TARGETS[@]}"; do
   IFS=: read -r target pkg <<< "$target_spec"
   echo "  - fuzzing ${target} in ${pkg} for ${FUZZ_SECONDS}s"
-  go test -fuzz="${target}" -fuzztime="${FUZZ_SECONDS}s" "${pkg}"
+  bash "${SCRIPT_DIR}/ci-fuzz.sh" "${target}" "${pkg}" "${FUZZ_SECONDS}s"
 done
 
 echo ""

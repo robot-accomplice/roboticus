@@ -179,13 +179,13 @@ func createMachineID(path string) string {
 	if dir := filepath.Dir(path); dir != "" {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			log.Error().Err(err).Str("path", path).
-				Msg("keystore: failed to create machine-id dir; passphrase will not persist — stored secrets may be unreadable on the next run")
+				Msg("keystore: failed to create machine-id dir; passphrase will not persist, so stored secrets may be unreadable on the next run")
 			return id
 		}
 	}
 	if err := os.WriteFile(path, []byte(id), 0o600); err != nil {
 		log.Error().Err(err).Str("path", path).
-			Msg("keystore: failed to persist machine-id; passphrase will not persist — stored secrets may be unreadable on the next run")
+			Msg("keystore: failed to persist machine-id; passphrase will not persist, so stored secrets may be unreadable on the next run")
 	}
 	return id
 }
@@ -205,7 +205,7 @@ func (ks *Keystore) Get(name string) (string, error) {
 	// it visible — once per name to avoid log spam.
 	if val := os.Getenv(name); val != "" {
 		if _, warned := ks.envWarned.LoadOrStore(name, true); !warned {
-			log.Warn().Str("secret", name).Msg("keystore: resolved secret from environment variable, not the encrypted keystore — store it with `roboticus keystore set` for stronger protection")
+			log.Warn().Str("secret", name).Msg("keystore: resolved secret from environment variable, not the encrypted keystore; store it with `roboticus keystore set` for stronger protection")
 		}
 		return val, nil
 	}

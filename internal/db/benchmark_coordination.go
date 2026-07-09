@@ -37,7 +37,7 @@ func CloseOrphanedBenchmarks(ctx context.Context, store *Store, staleAfter time.
 		`UPDATE baseline_runs
 		    SET status = 'canceled',
 		        finished_at = datetime('now'),
-		        notes = TRIM(COALESCE(notes, '') || ' [auto-closed: aborted/orphaned — process did not finalize]')
+		        notes = TRIM(COALESCE(notes, '') || ' [auto-closed: aborted/orphaned, process did not finalize]')
 		  WHERE status = 'running'
 		    AND started_at < datetime('now', ?)`,
 		fmt.Sprintf("-%d seconds", int(staleAfter.Seconds())),
@@ -61,7 +61,7 @@ func CloseDaemonOrphanedBenchmarks(ctx context.Context, store *Store) (int64, er
 		`UPDATE baseline_runs
 		    SET status = 'canceled',
 		        finished_at = datetime('now'),
-		        notes = TRIM(COALESCE(notes, '') || ' [auto-closed: daemon restart — exercise did not finalize]')
+		        notes = TRIM(COALESCE(notes, '') || ' [auto-closed: daemon restart, exercise did not finalize]')
 		  WHERE status = 'running' AND initiator = 'api'`)
 	if err != nil {
 		return 0, err

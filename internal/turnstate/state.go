@@ -245,14 +245,14 @@ func readTools(ctx context.Context, rq *db.RouteQueries, turnID string) []map[st
 func buildTokenTips(tokIn, tokOut int64) []map[string]string {
 	tips := make([]map[string]string, 0)
 	if tokIn > 4000 {
-		msg := "High input tokens — consider trimming context window"
+		msg := "High input tokens: consider trimming context window"
 		tips = append(tips, map[string]string{
 			"type": "optimization", "message": msg,
 			"severity": tipSeverity("optimization"), "suggestion": msg,
 		})
 	}
 	if tokOut > 2000 {
-		msg := "High output tokens — consider setting max_tokens"
+		msg := "High output tokens: consider setting max_tokens"
 		tips = append(tips, map[string]string{
 			"type": "optimization", "message": msg,
 			"severity": tipSeverity("optimization"), "suggestion": msg,

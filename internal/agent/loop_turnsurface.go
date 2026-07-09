@@ -283,7 +283,7 @@ func constrainRequestToolsForDelegationPhase(session *Session, req *llm.Request,
 			}
 		}
 	}
-	return "You were asked to delegate to a subagent. The next valid action is an orchestrate-subagents tool call — describing or narrating the handoff in prose does not perform it. If native tool calling is unavailable, emit only the JSON fallback tool_call block for orchestrate-subagents.", true
+	return "You were asked to delegate to a subagent. The next valid action is an orchestrate-subagents tool call. Describing or narrating the handoff in prose does not perform it. If native tool calling is unavailable, emit only the JSON fallback tool_call block for orchestrate-subagents.", true
 }
 
 func toolMessageLooksFailed(content string) bool {

@@ -13,7 +13,7 @@ import (
 
 var mcpAuthCmd = &cobra.Command{
 	Use:   "auth <NAME>",
-	Short: "Authorize an MCP server via OAuth — opens a browser authorize page, no token to paste",
+	Short: "Authorize an MCP server via OAuth (opens a browser authorize page, no token to paste)",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		name := args[0]
@@ -29,7 +29,7 @@ var mcpAuthCmd = &cobra.Command{
 			}
 		}
 		if idx < 0 {
-			return fmt.Errorf("no MCP server named %q — add it under [[mcp.servers]] first", name)
+			return fmt.Errorf("no MCP server named %q; add it under [[mcp.servers]] first", name)
 		}
 		ks, err := core.OpenKeystoreMachineForConfig(&cfg)
 		if err != nil {
@@ -48,7 +48,7 @@ var mcpAuthCmd = &cobra.Command{
 		if _, err := core.WriteConfigRawWithOptions(content, core.ConfigPatchOptions{}); err != nil {
 			return fmt.Errorf("persist config: %w", err)
 		}
-		cmdutil.PrintOK("authorized — OAuth token stored in the keystore; %s connects with it on next daemon restart", name)
+		cmdutil.PrintOK("authorized: OAuth token stored in the keystore; %s connects with it on next daemon restart", name)
 		return nil
 	},
 }

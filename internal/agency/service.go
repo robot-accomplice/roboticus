@@ -320,7 +320,7 @@ func (s *Service) candidateBudgetGate(ctx context.Context, candidate CandidateAc
 				ActionClass: strings.TrimSpace(candidate.ActionClass),
 				Disposition: DispositionObserveOnly,
 				Reason: fmt.Sprintf(
-					"parked after %d executed attempts within %dh without resolution; will not retry before %dh pass — address or dismiss the underlying item to revive it",
+					"parked after %d executed attempts within %dh without resolution; will not retry before %dh pass; address or dismiss the underlying item to revive it",
 					attempts, windowHours, s.cfg.ParkRetryAfterHours),
 				EvidenceRefs: append([]string(nil), candidate.EvidenceRefs...),
 			}

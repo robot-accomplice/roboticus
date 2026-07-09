@@ -232,6 +232,46 @@ func TestConfigWatcher_CurrentReturnsLatest(t *testing.T) {
 		"Current() should reflect the last successfully applied config")
 }
 
+// TestConfigWatcher_DetectsContentChangeWithUnchangedMtime pins the fix for a
+// windows-latest CI flake (2026-07-09): the poll loop compared file mtime, so two
+// writes sharing a coarse-granularity mtime tick (common on Windows) were invisible
+// and the config never reloaded (TestConfigWatcher_CurrentReturnsLatest failed with
+// "Condition never satisfied"). Detection must be content-based: a changed file with
+// an UNCHANGED mtime must still reload. This reproduces that condition
+// deterministically on any OS by forcing v2 to reuse v1's exact mtime.
+func TestConfigWatcher_DetectsContentChangeWithUnchangedMtime(t *testing.T) {
+	dir := t.TempDir()
+	cfgPath := filepath.Join(dir, "roboticus.toml")
+	writeTestConfig(t, cfgPath, "v1")
+
+	// Pin v1's mtime so we can force v2 to reuse it exactly.
+	fixed := time.Now().Add(-time.Hour).Truncate(time.Second)
+	require.NoError(t, os.Chtimes(cfgPath, fixed, fixed))
+
+	hub := events.NewHub()
+	w := NewConfigWatcher(cfgPath, hub)
+	w.PollInterval(20 * time.Millisecond)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	require.NoError(t, w.Load(ctx))
+	require.Equal(t, "v1", w.Current().Agent.Name)
+
+	// Atomically replace the file with v2 at the SAME mtime as v1: rename preserves
+	// the source inode's mtime, so no transient newer mtime is ever observable and
+	// only a content check can detect this change.
+	tmp := cfgPath + ".next"
+	require.NoError(t, os.WriteFile(tmp, []byte("agent.name = \"v2\"\nagent.id = \"test-id\"\n"), 0o644))
+	require.NoError(t, os.Chtimes(tmp, fixed, fixed))
+	require.NoError(t, os.Rename(tmp, cfgPath))
+
+	assert.Eventually(t, func() bool {
+		c := w.Current()
+		return c != nil && c.Agent.Name == "v2"
+	}, 5*time.Second, 20*time.Millisecond,
+		"watcher must detect a content change even when the file mtime is unchanged")
+}
+
 func TestConfigWatcher_WatchSeedsWithoutInitialApply(t *testing.T) {
 	// Watch is the daemon wiring entry point: the boot path has already
 	// loaded the config (with viper overlays) and constructed every

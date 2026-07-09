@@ -111,13 +111,13 @@ func renderTurn(ctx context.Context, rq *db.RouteQueries, turnID string) error {
 	var raw string
 	switch err := rq.GetTurnAssembledPrompt(ctx, turnID).Scan(&raw); {
 	case err == sql.ErrNoRows:
-		cmdutil.PrintSection("Assembled prompt — " + turnID)
+		cmdutil.PrintSection("Assembled prompt: " + turnID)
 		cmdutil.PrintWarn("no turn_diagnostics row found for turn %q", turnID)
 		return nil
 	case err != nil:
 		return fmt.Errorf("read assembled prompt: %w", err)
 	}
-	cmdutil.PrintSection("Assembled prompt — " + turnID)
+	cmdutil.PrintSection("Assembled prompt: " + turnID)
 	renderCapture(raw)
 	return nil
 }
@@ -137,7 +137,7 @@ func renderSession(ctx context.Context, rq *db.RouteQueries, sessionID string, l
 		if err := rows.Scan(&turnID, &createdAt, &raw); err != nil {
 			return fmt.Errorf("scan session prompt: %w", err)
 		}
-		cmdutil.PrintSection(fmt.Sprintf("Assembled prompt — %s  (%s)", turnID, createdAt))
+		cmdutil.PrintSection(fmt.Sprintf("Assembled prompt: %s  (%s)", turnID, createdAt))
 		renderCapture(raw)
 		shown++
 	}
@@ -145,7 +145,7 @@ func renderSession(ctx context.Context, rq *db.RouteQueries, sessionID string, l
 		return fmt.Errorf("iterate session prompts: %w", err)
 	}
 	if shown == 0 {
-		cmdutil.PrintSection("Assembled prompt — session " + sessionID)
+		cmdutil.PrintSection("Assembled prompt: session " + sessionID)
 		cmdutil.PrintWarn("no turn_diagnostics rows found for session %q", sessionID)
 	}
 	return nil

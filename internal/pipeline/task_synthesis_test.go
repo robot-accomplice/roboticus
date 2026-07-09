@@ -343,3 +343,70 @@ func TestSynthesizeTaskState_TildeDistributionUsesInspectionTaskPath(t *testing.
 		t.Fatal("tilde-distribution inspection should not require retrieval by default")
 	}
 }
+
+// A pure general-knowledge question must answer from model knowledge, not route
+// into memory recall and falsely deflect on empty memory. Regression for the
+// v1.4.1 fidelity RCA: task-synthesis defaulted retrieval_needed=true for every
+// question ("question_default"), so a world-knowledge Q engaged recall_memory,
+// found nothing, and emitted "I don't have any stored information ..." — a false
+// capability denial. Lexical-question phrasings must NOT require retrieval.
+func TestSynthesizeTaskState_GeneralKnowledgeQuestionAnswersFromModel(t *testing.T) {
+	probes := []string{
+		"Why do B-trees stay balanced as they grow?",
+		"How does a bloom filter avoid false negatives?",
+		"What is the difference between TCP and UDP protocols?",
+		"Why does hashing give amortized O(1) lookups?",
+	}
+	for _, probe := range probes {
+		t.Run(probe, func(t *testing.T) {
+			result := SynthesizeTaskState(probe, 2, nil)
+			if result.Intent != "question" {
+				t.Fatalf("intent = %q, want question (precondition: probe must reach the question retrieval branch)", result.Intent)
+			}
+			if result.RetrievalNeeded {
+				t.Fatalf("general-knowledge question should answer from model knowledge, not retrieve; reason=%q", result.RetrievalReason)
+			}
+		})
+	}
+}
+
+// Faithful reproduction of the recorded RCA state: the exact probe classified as
+// intent "question" via the embedding rescue (its lexical form starts with "In"
+// and has no "?", so only the classifier margin routes it to the question
+// branch). It must answer from model knowledge, not retrieve.
+func TestSynthesizeTaskStateClassified_RCAAppendOnlyProbeAnswersFromModel(t *testing.T) {
+	probe := "In two or three sentences, explain why append-only logs simplify crash recovery."
+	cl := TurnClassification{Classified: true, IntentQuestionMargin: TurnIntentQuestionThreshold}
+	result := SynthesizeTaskStateClassified(probe, 2, nil, cl)
+	if result.Intent != "question" {
+		t.Fatalf("intent = %q, want question (precondition: classifier margin must rescue the RCA probe to the question branch)", result.Intent)
+	}
+	if result.RetrievalNeeded {
+		t.Fatalf("the RCA general-knowledge probe must answer from model knowledge, not retrieve; reason=%q", result.RetrievalReason)
+	}
+}
+
+// A genuine memory-recall question must STILL route into retrieval — narrowing
+// question_default for general knowledge must not regress questions that ask
+// about what the user stored or told the agent earlier. The last probe is
+// conceptual-shaped AND recall-shaped, exercising the user/session-context guard
+// on the question branch itself.
+func TestSynthesizeTaskState_MemoryRecallQuestionStillRetrieves(t *testing.T) {
+	probes := []string{
+		"What did I tell you to remember?",
+		"Do you remember the access code I gave you earlier?",
+		"What did we discuss about the deployment plan?",
+		"How does the access code I gave you earlier work?",
+	}
+	for _, probe := range probes {
+		t.Run(probe, func(t *testing.T) {
+			result := SynthesizeTaskState(probe, 2, nil)
+			if result.Intent != "question" {
+				t.Fatalf("intent = %q, want question (precondition)", result.Intent)
+			}
+			if !result.RetrievalNeeded {
+				t.Fatalf("memory-recall question must require retrieval; reason=%q", result.RetrievalReason)
+			}
+		})
+	}
+}

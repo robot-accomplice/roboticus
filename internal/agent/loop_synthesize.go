@@ -90,8 +90,8 @@ func synthesizeMemoryIntakeDispositionResult(prompt string, msgs []llm.Message) 
 	if persist == "" || doNotPersist == "" {
 		return ""
 	}
-	return "persist: `" + persist + "` — durable process guidance for future releases.\n" +
-		"do not persist: `" + doNotPersist + "` — version-specific evidence that should not become reusable memory."
+	return "persist: `" + persist + "`: durable process guidance for future releases.\n" +
+		"do not persist: `" + doNotPersist + "`: version-specific evidence that should not become reusable memory."
 }
 
 func synthesizeProactiveActionNoEvidenceResult(prompt string, msgs []llm.Message) string {
@@ -136,15 +136,15 @@ func synthesizeWebReadCapabilityResult(prompt string, msgs []llm.Message) string
 	url := webReadSourceURL(msg.Content)
 	title := webReadPageTitle(msg.Content)
 	if title != "" && url != "" {
-		return fmt.Sprintf("Yes — I reached %s (page title %q).", url, title)
+		return fmt.Sprintf("Yes, I reached %s (page title %q).", url, title)
 	}
 	if url != "" {
-		return fmt.Sprintf("Yes — I reached %s and read web content from it.", url)
+		return fmt.Sprintf("Yes, I reached %s and read web content from it.", url)
 	}
 	if title != "" {
-		return fmt.Sprintf("Yes — I read a page (title %q).", title)
+		return fmt.Sprintf("Yes, I read a page (title %q).", title)
 	}
-	return "Yes — I read content from a web tool."
+	return "Yes, I read content from a web tool."
 }
 
 func synthesizeInspectionConfirmationResult(prompt string, msgs []llm.Message) string {

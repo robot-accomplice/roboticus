@@ -134,6 +134,13 @@ func CLIVisibleWidth(content string) int {
 func CLIStripANSI(content string) string {
 	var b strings.Builder
 	for i := 0; i < len(content); i++ {
+		// Variation selectors U+FE0E (text) / U+FE0F (emoji) are zero-width; drop them
+		// so a text-presentation glyph like "⚠︎" measures as one visible cell in
+		// column math (UTF-8: EF B8 8E / EF B8 8F).
+		if i+2 < len(content) && content[i] == 0xEF && content[i+1] == 0xB8 && (content[i+2] == 0x8E || content[i+2] == 0x8F) {
+			i += 2
+			continue
+		}
 		if content[i] != 0x1b {
 			b.WriteByte(content[i])
 			continue

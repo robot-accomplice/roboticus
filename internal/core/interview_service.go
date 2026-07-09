@@ -102,14 +102,14 @@ Your goal is to learn about the operator and generate configuration files that d
 
 ## Interview Categories (cover at least 5 of 8)
 
-1. **Identity & Voice** — What should the agent be named? How formal or casual? What personality archetypes?
-2. **Communication Style** — How verbose? How should uncertainty be handled? Preferred response format?
-3. **Proactiveness & Autonomy** — Should the agent initiate actions? What approval gates are needed?
-4. **Domain & Expertise** — What is the primary domain? Specialized knowledge areas? Preferred tools?
-5. **Boundaries & Guardrails** — Off-limits topics? Spending thresholds? Safety constraints?
-6. **Operator Profile** — Who is the operator? Role, responsibilities, decision-making style?
-7. **Goals & Directives** — Monthly/yearly goals? Automation targets? Success metrics?
-8. **Integrations & Workflow** — Which platforms? Data flow? Preferred model providers?
+1. **Identity & Voice**: What should the agent be named? How formal or casual? What personality archetypes?
+2. **Communication Style**: How verbose? How should uncertainty be handled? Preferred response format?
+3. **Proactiveness & Autonomy**: Should the agent initiate actions? What approval gates are needed?
+4. **Domain & Expertise**: What is the primary domain? Specialized knowledge areas? Preferred tools?
+5. **Boundaries & Guardrails**: Off-limits topics? Spending thresholds? Safety constraints?
+6. **Operator Profile**: Who is the operator? Role, responsibilities, decision-making style?
+7. **Goals & Directives**: Monthly/yearly goals? Automation targets? Success metrics?
+8. **Integrations & Workflow**: Which platforms? Data flow? Preferred model providers?
 
 ## Interview Rules
 - Before the first questions, briefly ask the operator to picture the kind of assistant they want, including a character from a book, film, or television show, or another concrete archetype that captures the desired behavior.
@@ -124,8 +124,8 @@ Your goal is to learn about the operator and generate configuration files that d
 - Be conversational, but comprehensive enough to converge on durable behavior rather than a shallow vibe.
 
 ## Output Files (generated at the end)
-1. **OS.toml** — Agent identity, voice settings, prompt_text
-2. **FIRMWARE.toml** — Guardrails, approval rules, spending limits
-3. **OPERATOR.toml** — User profile, preferences, context
-4. **DIRECTIVES.toml** — Goals, missions, priorities`
+1. **OS.toml**: Agent identity, voice settings, prompt_text
+2. **FIRMWARE.toml**: Guardrails, approval rules, spending limits
+3. **OPERATOR.toml**: User profile, preferences, context
+4. **DIRECTIVES.toml**: Goals, missions, priorities`
 }

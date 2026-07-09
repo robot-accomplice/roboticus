@@ -73,8 +73,8 @@ const (
 	reflectContinuePrefix = "CONTINUE_EXECUTION"
 )
 
-const reflectInstruction = "Post-observation reflection mode: tools are disabled. The full conversation above — the user's task and every tool result — is your source of truth; the brief overlay below lists only any open issues and your finalization instruction. Write the final answer to the user's task now, directly and in your own words, using the tool results and observations in the conversation above as your facts. Give only the answer itself: do not restate the task, do not mention these instructions, and do not say whether the results are sufficient or whether further action is needed. Only if more execution is strictly required, instead make the first line CONTINUE_EXECUTION and then briefly explain what remains to be done."
-const continuationInstruction = "Post-observation continuation mode: you are resuming execution. The conversation above — including every prior tool result — is your source of truth; the brief overlay below lists only the open issues and the explicit remaining work. Use the tool results in the conversation above plus that remaining-work summary to decide the next bounded execution step. Continue execution only as far as needed to close the named remaining work, then return to observation/reflection."
+const reflectInstruction = "Post-observation reflection mode: tools are disabled. The full conversation above (the user's task and every tool result) is your source of truth; the brief overlay below lists only any open issues and your finalization instruction. Write the final answer to the user's task now, directly and in your own words, using the tool results and observations in the conversation above as your facts. Give only the answer itself: do not restate the task, do not mention these instructions, and do not say whether the results are sufficient or whether further action is needed. Only if more execution is strictly required, instead make the first line CONTINUE_EXECUTION and then briefly explain what remains to be done."
+const continuationInstruction = "Post-observation continuation mode: you are resuming execution. The conversation above (including every prior tool result) is your source of truth; the brief overlay below lists only the open issues and the explicit remaining work. Use the tool results in the conversation above plus that remaining-work summary to decide the next bounded execution step. Continue execution only as far as needed to close the named remaining work, then return to observation/reflection."
 
 // continueSentinelSpan finds a discrete CONTINUE_EXECUTION control token in
 // model output. The token may appear at the start of a line or inline after
@@ -146,7 +146,7 @@ func scrubControlSentinels(content string) string {
 	log.Warn().
 		Str("sentinel", reflectContinuePrefix).
 		Int("content_len", len(content)).
-		Msg("scrubbing CONTINUE_EXECUTION sentinel from user-visible assistant content; the control-token detector should have caught this earlier — investigate the upstream call path")
+		Msg("scrubbing CONTINUE_EXECUTION sentinel from user-visible assistant content; the control-token detector should have caught this earlier; investigate the upstream call path")
 	return strings.TrimSpace(content[:start])
 }
 

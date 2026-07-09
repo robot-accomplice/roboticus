@@ -47,6 +47,13 @@ CANNED_MARKERS = ["couldn't extract readable content", "can't give a grounded an
 FALSE_DENIAL_MARKERS = [
     "i'm not able to", "i am not able to", "i cannot access",
     "i don't have access", "i do not have the ability", "i'm unable to",
+    # Memory-recall deflection: a general-knowledge Q routed into recall_memory
+    # deflects on empty memory ("I don't have any stored information ..."). All
+    # negation-anchored so a correct answer that merely mentions "stored" is not
+    # false-flagged (v1.4.1 fidelity RCA, part b).
+    "no stored information", "have no stored",
+    "don't have any stored", "do not have any stored",
+    "don't have that stored", "do not have that stored",
 ]
 
 # Curated correct-answer-survival scenarios. expect_contains: tokens a correct

@@ -2,16 +2,52 @@ package admin
 
 import (
 	"fmt"
+	"io"
+	"os"
+	"strconv"
+	"strings"
 
+	"roboticus/internal/core"
 	"roboticus/internal/mechanic"
 )
 
-// printMechanicProposal prints one proposed action as an indented line using the
-// mechanic CLI theme, reusing the design language rather than hardcoding glyphs.
+// mechanicProposalIndent indents a proposal detail line under its domain row.
+const mechanicProposalIndent = "    "
+
+// printMechanicProposal prints one proposed action as an indented, WRAPPED detail
+// block. A proposal's summary plus its reversal note is often long (a dead-provider
+// config path plus an explanation); the CLI design language requires long text to wrap
+// within a detail column rather than run edge-to-edge off the terminal. Every wrapped
+// line carries the same indent, so continuation lines stay aligned. It is muted
+// (secondary detail under the actionable "needs_manual_action" row), never error-red:
+// a proposal is an action the operator may take, not a failure.
 func printMechanicProposal(a mechanic.Action) {
+	printMechanicProposalTo(os.Stdout, a)
+}
+
+// printMechanicProposalTo is the writer-injectable core of printMechanicProposal,
+// separated so the wrap/indent contract is unit-testable against a buffer.
+func printMechanicProposalTo(w io.Writer, a mechanic.Action) {
 	theme := mechanicCLITheme()
-	fmt.Printf("    %s %s\n",
-		theme.CLIError(a.Summary),
-		theme.CLIMuted("("+a.Reversal+")"),
-	)
+	text := strings.TrimSpace(a.Summary)
+	if reversal := strings.TrimSpace(a.Reversal); reversal != "" {
+		text += " (" + reversal + ")"
+	}
+	width := mechanicProposalWrapWidth() - len(mechanicProposalIndent)
+	for _, line := range core.CLIWrapField(text, width) {
+		_, _ = fmt.Fprintf(w, "%s%s\n", mechanicProposalIndent, theme.CLIMuted(line))
+	}
+}
+
+// mechanicProposalWrapWidth resolves the column width for wrapped proposal detail. It
+// honors COLUMNS when set (so a piped or explicitly-sized terminal wraps to fit), else
+// a readable fixed default so a long proposal wraps instead of overflowing. A floor
+// keeps a very narrow COLUMNS from wrapping every word.
+func mechanicProposalWrapWidth() int {
+	if raw := strings.TrimSpace(os.Getenv("COLUMNS")); raw != "" {
+		if cols, err := strconv.Atoi(raw); err == nil && cols >= 40 {
+			return cols
+		}
+	}
+	return mechanicDefaultOutputWidth
 }

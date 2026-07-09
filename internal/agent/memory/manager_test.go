@@ -347,7 +347,7 @@ func TestSummarizeToolOutput_EmptyArray(t *testing.T) {
 
 func TestSummarizeToolOutput_JSONError(t *testing.T) {
 	got := summarizeToolOutput("query_table", `{"error":"table not found"}`)
-	want := "query_table: error — table not found"
+	want := "query_table: error: table not found"
 	if got != want {
 		t.Errorf("error: got %q, want %q", got, want)
 	}
@@ -391,7 +391,7 @@ func TestSummarizeToolOutput_LongContent(t *testing.T) {
 	if len(got) > 150 {
 		t.Errorf("too long: len=%d, got %q", len(got), got)
 	}
-	if !strings.HasPrefix(got, "tool: error — ") {
+	if !strings.HasPrefix(got, "tool: error: ") {
 		t.Errorf("wrong prefix: got %q", got)
 	}
 }

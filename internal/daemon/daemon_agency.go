@@ -337,7 +337,7 @@ func agencyOutcomeOperatorText(decision agency.Decision, outcome, detail string)
 		return fmt.Sprintf("Agency action completed: %s", summary)
 	case agency.OutcomeParked:
 		if strings.TrimSpace(detail) != "" {
-			return fmt.Sprintf("Agency parked an item that isn't making progress: %s — %s", summary, strings.TrimSpace(detail))
+			return fmt.Sprintf("Agency parked an item that isn't making progress: %s (%s)", summary, strings.TrimSpace(detail))
 		}
 		return fmt.Sprintf("Agency parked an item that isn't making progress: %s", summary)
 	case "execution_failed":
@@ -351,7 +351,7 @@ func agencyOutcomeOperatorText(decision agency.Decision, outcome, detail string)
 		return fmt.Sprintf("Agency action was refused because the current policy no longer admits it: %s", summary)
 	case agencyStandingBlockOutcome:
 		if strings.TrimSpace(detail) != "" {
-			return fmt.Sprintf("Agency proposal has been blocked for %d straight cycles and isn't recovering: %s — %s", standingBlockThreshold, summary, strings.TrimSpace(detail))
+			return fmt.Sprintf("Agency proposal has been blocked for %d straight cycles and isn't recovering: %s (%s)", standingBlockThreshold, summary, strings.TrimSpace(detail))
 		}
 		return fmt.Sprintf("Agency proposal has been blocked for %d straight cycles and isn't recovering: %s", standingBlockThreshold, summary)
 	default:

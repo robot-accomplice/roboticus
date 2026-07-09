@@ -111,7 +111,7 @@ var modelsCatalogFilesCmd = &cobra.Command{
 			_ = printBenchmarkField(os.Stdout, "Hardware", fmt.Sprintf("%.0f GB total RAM (fit is advisory, ~%.1fx headroom)", float64(totalRAM)/(1<<30), ggufFitRAMMultiplier))
 		}
 
-		_ = printBenchmarkField(os.Stdout, "Catalog", fmt.Sprintf("%d GGUF files in %s (smallest first) — install with `models catalog install %s --file <file>`", len(files), repo, repo))
+		_ = printBenchmarkField(os.Stdout, "Catalog", fmt.Sprintf("%d GGUF files in %s (smallest first); install with `models catalog install %s --file <file>`", len(files), repo, repo))
 		for _, f := range files {
 			quant := f.Quant
 			if quant == "" {

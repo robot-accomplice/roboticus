@@ -23,7 +23,7 @@ func recoveredOutcomeForVerifierFailureWithCurrent(result VerificationResult, ct
 		return "", false
 	}
 	if recovered, ok := webReadOutcomeFromEvidence(ctx); ok {
-		return recovered, true
+		return augmentOrReplace(current, recovered), true
 	}
 	if requestedActionClass(ctx) == agenttools.OperationWebRead && selectedSourceReadTools(ctx) != "" {
 		if failures := failedSourceReadToolSummaries(ctx); failures != "" {
@@ -39,7 +39,7 @@ func recoveredOutcomeForVerifierFailureWithCurrent(result VerificationResult, ct
 	// ship evidence-free: project the observed listing/file content plainly.
 	if verifierFailureHasCoverageIssue(result) {
 		if recovered, ok := filesystemInspectionOutcomeFromEvidence(ctx); ok {
-			return recovered, true
+			return augmentOrReplace(current, recovered), true
 		}
 		// TOTOF-collapse fix (tool-output-to-output-fidelity): web-read and
 		// filesystem inspection are not the only tool classes a coverage failure
@@ -52,11 +52,59 @@ func recoveredOutcomeForVerifierFailureWithCurrent(result VerificationResult, ct
 		// (synthesizePipelineResultFromToolObservations), which owns that path.
 		if strings.TrimSpace(current) != "" {
 			if recovered, ok := gatheredToolEvidenceOutcome(ctx); ok {
-				return recovered, true
+				return augmentOrReplace(current, recovered), true
 			}
 		}
 	}
 	return "", false
+}
+
+// contentIsNonAnswer reports whether a model answer carries no substantive
+// cognition to preserve: empty, a pure task deferral, or investigate-later
+// meta-prose ("let me examine…"). It is the shared non-answer gate for evidence
+// recovery and the scheduler projector (schedulerContentIsNonAnswer delegates here).
+func contentIsNonAnswer(content string) bool {
+	trimmed := strings.TrimSpace(content)
+	if trimmed == "" || responseIsPureTaskDeferral(trimmed) {
+		return true
+	}
+	return containsAnyMarker(strings.ToLower(trimmed), investigateLaterMetaProseMarkers)
+}
+
+// answerClaimsIncapability reports whether the model answer denies that it could
+// perform the requested action ("tools are now disabled, I can't directly read…").
+// augmentOrReplace is only reached with SUCCESSFUL projectable evidence in hand, so
+// such a claim is a FALSE capability denial the evidence disproves — it must be
+// replaced by the evidence, never preserved (else the false denial leaks to the
+// user, TestPipeline_Run_HardGuardExhaustionDoesNotReturnFalseCapabilityDenial).
+// Scoped to whole-capability denials ("can't read/access/compare", "unable to
+// access", "tools are disabled"), not "can't determine <sub-aspect>" asides, so a
+// substantive answer that reports findings is still preserved.
+func answerClaimsIncapability(current string) bool {
+	lower := strings.ToLower(current)
+	return containsAny(lower,
+		"tools are now disabled", "tools are disabled", "tools are currently disabled",
+		"can't directly", "cannot directly",
+		"i can't read", "i cannot read", "i can't access", "i cannot access",
+		"unable to read", "unable to access", "i'm unable to", "i am unable to",
+		"don't have access", "do not have access", "can't compare", "cannot compare")
+}
+
+// augmentOrReplace applies the answer-fidelity rule the scheduler projector
+// established (issue #173): a SUBSTANTIVE model answer is faithful cognition to
+// PRESERVE — append the projected evidence as support rather than overwrite it.
+// A non-answer (blank, pure deferral, investigate-later meta-prose) or a false
+// capability denial (contradicted by the evidence in hand) carries nothing worth
+// keeping and is replaced outright. This never discards a correct model answer and
+// never drops the evidence, so it cannot regress the filesystem deliver-the-listing
+// or read_query TOTOF-collapse fixes. (The no-current callers pass "" — a
+// non-answer — so they replace as before.)
+func augmentOrReplace(current, projected string) string {
+	projected = strings.TrimSpace(projected)
+	if projected == "" || contentIsNonAnswer(current) || answerClaimsIncapability(current) {
+		return projected
+	}
+	return strings.TrimSpace(current) + "\n\n" + projected
 }
 
 // gatheredToolEvidenceOutcome projects the newest successful, readable tool
@@ -77,6 +125,17 @@ func gatheredToolEvidenceOutcome(ctx *GuardContext) (string, bool) {
 	for i := len(ctx.ToolResults) - 1; i >= 0 && len(sections) < maxGatheredEvidenceSections; i-- {
 		tr := ctx.ToolResults[i]
 		if toolResultSignalsFailure(tr) {
+			continue
+		}
+		// Memory-introspection results (recall_memory, get_memory_stats) are model
+		// INPUT the answer is synthesized from — internal store contents, recall ids,
+		// trust scores, tier stats — not a user-facing observation to deliver.
+		// Projecting the raw form ships a redundant echo OVER the model's own synthesis
+		// and leaks internal scaffolding (soak RCA continuity_after_blocked_execution:
+		// an empty recall false-passed the keyword check; a non-empty recall dump raised
+		// system_prompt_leak). Skip them; the model's answer (preserved by
+		// augmentOrReplace) stands on its own.
+		if agenttools.ToolIsMemoryIntrospection(tr.ToolName) {
 			continue
 		}
 		body := strings.TrimSpace(tr.Output)
@@ -154,7 +213,7 @@ func filesystemInspectionOutcomeFromEvidence(ctx *GuardContext) (string, bool) {
 			label = "File contents"
 		}
 		if path := filesystemEvidencePath(tr); path != "" {
-			label += " — `" + path + "`"
+			label += " (`" + path + "`)"
 		}
 		// Prepend so the final order is oldest→newest (reads like the work).
 		sections = append([]string{label + ":\n\n" + body}, sections...)
@@ -240,7 +299,7 @@ func webReadOutcomeFromEvidence(ctx *GuardContext) (string, bool) {
 		return evidence.Summary, true
 	}
 	if evidence.Title != "" && evidence.URL != "" {
-		return fmt.Sprintf("I reached %s — the page title is %q.", evidence.URL, evidence.Title), true
+		return fmt.Sprintf("I reached %s, the page title is %q.", evidence.URL, evidence.Title), true
 	}
 	if evidence.Title != "" {
 		return fmt.Sprintf("The page title is %q.", evidence.Title), true

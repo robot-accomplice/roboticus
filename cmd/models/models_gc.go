@@ -16,7 +16,7 @@ var modelsGCCmd = &cobra.Command{
 	Use:   "gc",
 	Short: "Reclaim disk from orphaned model weights (GGUF files)",
 	Long: `List, and with --yes delete, downloaded GGUF model weights in the instance
-embedder directory that are NOT in active use — neither the bundled embedder nor
+embedder directory that are NOT in active use, neither the bundled embedder nor
 the enabled local chat host model.
 
 By default this is a DRY RUN that only shows what would be reclaimed. The active
@@ -32,7 +32,7 @@ re-downloaded automatically if its model is re-enabled.`,
 			return err
 		}
 		if len(orphans) == 0 {
-			fmt.Println("No orphaned model weights — nothing to reclaim.")
+			fmt.Println("No orphaned model weights; nothing to reclaim.")
 			return nil
 		}
 

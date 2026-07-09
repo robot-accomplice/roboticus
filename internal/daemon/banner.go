@@ -148,7 +148,7 @@ func bootShutdown() {
 	d, b, r := t.Dim(), t.Bold(), t.Reset()
 	warn := t.IconWarn()
 	fmt.Fprintln(os.Stderr)
-	fmt.Fprintf(os.Stderr, "  %s %sShutting down%s %s(graceful — draining in-flight work)%s\n", warn, b, r, d, r)
+	fmt.Fprintf(os.Stderr, "  %s %sShutting down%s %s(graceful, draining in-flight work)%s\n", warn, b, r, d, r)
 }
 
 // bootSystemWarningsBanner prints any system warnings collected during

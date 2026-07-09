@@ -196,7 +196,7 @@ func (h *HippocampusRegistry) SchemaSummary(ctx context.Context) (string, error)
 			}
 			desc := ""
 			if col.Description != "" {
-				desc = " — " + col.Description
+				desc = ": " + col.Description
 			}
 			fmt.Fprintf(&sb, "- `%s` (%s%s)%s\n", col.Name, col.ColType, nullStr, desc)
 		}
@@ -223,10 +223,10 @@ func (h *HippocampusRegistry) CompactSummary(ctx context.Context) (string, error
 	for _, entry := range tables {
 		if entry.AgentOwned {
 			agentLines = append(agentLines,
-				fmt.Sprintf("- %s (%d rows) — %s", entry.TableName, entry.RowCount, entry.Description))
+				fmt.Sprintf("- %s (%d rows): %s", entry.TableName, entry.RowCount, entry.Description))
 		} else if strings.HasPrefix(entry.TableName, "knowledge:") {
 			knowledgeLines = append(knowledgeLines,
-				fmt.Sprintf("- %s (%d chunks) — %s", entry.TableName, entry.RowCount, entry.Description))
+				fmt.Sprintf("- %s (%d chunks): %s", entry.TableName, entry.RowCount, entry.Description))
 		} else {
 			systemNames = append(systemNames, entry.TableName)
 		}

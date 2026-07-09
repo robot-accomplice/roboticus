@@ -35,7 +35,7 @@ var cfgFile string
 // rootCmd is the base command for roboticus.
 var rootCmd = &cobra.Command{
 	Use:   "roboticus",
-	Short: "Roboticus — autonomous agent runtime",
+	Short: "Roboticus: autonomous agent runtime",
 	Long:  `Roboticus is an autonomous agent runtime with multi-channel chat, LLM orchestration, memory, and tool execution.`,
 }
 
@@ -273,7 +273,7 @@ func initConfig() {
 			// catch the silent-default failure mode that produced the
 			// v1.0.5 rogue-DB report.
 			fmt.Fprintf(os.Stderr,
-				"warning: no roboticus config file found (%s); using built-in defaults — this is likely not what you want.\n"+
+				"warning: no roboticus config file found (%s); using built-in defaults, this is likely not what you want.\n"+
 					"  Run `roboticus init` to create one, or pass --config / set ROBOTICUS_CONFIG to point at an existing file.\n",
 				searchSource)
 			// Also record on the system-warnings surface so the
@@ -283,7 +283,7 @@ func initConfig() {
 			// underlying condition.
 			core.AddSystemWarning(core.SystemWarning{
 				Code:     core.WarningCodeConfigDefaultsUsed,
-				Title:    "No config file loaded — running on built-in defaults",
+				Title:    "No config file loaded, running on built-in defaults",
 				Detail:   "Searched: " + searchSource + ". Without a config file, the daemon will open the default database (~/.roboticus/roboticus.db) and run with the default agent identity, which is almost certainly not the runtime you intended.",
 				Remedy:   "Run `roboticus init` to create a config, or pass --config / set ROBOTICUS_CONFIG to point at an existing file.",
 				Severity: core.SystemWarningSeverityHigh,

@@ -77,7 +77,7 @@ func analyzeTurnContextRules(td *TurnData, budget int64) []Tip {
 				Severity:   "warning",
 				Category:   "budget",
 				RuleName:   "BudgetPressure",
-				Message:    fmt.Sprintf("Token budget utilization is %.0f%% — context is nearly full.", utilization*100),
+				Message:    fmt.Sprintf("Token budget utilization is %.0f%%, context is nearly full.", utilization*100),
 				Suggestion: "Reduce system prompt length, lower memory budget, or increase token limit.",
 			})
 		}
@@ -122,7 +122,7 @@ func analyzeTurnContextRules(td *TurnData, budget int64) []Tip {
 			Severity:   "info",
 			Category:   "tools",
 			RuleName:   "HighToolDensity",
-			Message:    fmt.Sprintf("Turn used %d tool calls — high tool density.", td.ToolCallCount),
+			Message:    fmt.Sprintf("Turn used %d tool calls: high tool density.", td.ToolCallCount),
 			Suggestion: "Consider decomposing into subtasks or using batch-capable tools.",
 		})
 	}
@@ -155,7 +155,7 @@ func analyzeTurnCostRules(td *TurnData, budget int64) []Tip {
 			Severity:   "warning",
 			Category:   "cost",
 			RuleName:   "ExpensiveTurn",
-			Message:    fmt.Sprintf("Turn cost $%.4f — above typical threshold.", td.Cost),
+			Message:    fmt.Sprintf("Turn cost $%.4f, above typical threshold.", td.Cost),
 			Suggestion: "Route to a cheaper model for simpler tasks or enable caching.",
 		})
 	}
@@ -199,7 +199,7 @@ func analyzeTurnCostRules(td *TurnData, budget int64) []Tip {
 			Severity:   "info",
 			Category:   "cost",
 			RuleName:   "CachedTurnSavings",
-			Message:    "This turn was served from cache — zero inference cost.",
+			Message:    "This turn was served from cache: zero inference cost.",
 			Suggestion: "Cache is working well for this query pattern.",
 		})
 	}
@@ -213,7 +213,7 @@ func analyzeTurnCostRules(td *TurnData, budget int64) []Tip {
 				Category:   "cost",
 				RuleName:   "SystemPromptTax",
 				Message:    fmt.Sprintf("System prompt accounts for ~%.0f%% of input tokens.", sysCostFraction*100),
-				Suggestion: "Large system prompts are re-sent every turn — consider trimming or caching.",
+				Suggestion: "Large system prompts are re-sent every turn; consider trimming or caching.",
 			})
 		}
 	}
@@ -271,7 +271,7 @@ func analyzeSessionResourceRules(sd *SessionData, n int) []Tip {
 			Severity:   "warning",
 			Category:   "quality",
 			RuleName:   "ModelChurn",
-			Message:    fmt.Sprintf("Session used %d different models — excessive switching.", len(models)),
+			Message:    fmt.Sprintf("Session used %d different models: excessive switching.", len(models)),
 			Suggestion: "Pin a primary model or adjust routing thresholds.",
 		})
 	}
@@ -305,7 +305,7 @@ func analyzeSessionResourceRules(sd *SessionData, n int) []Tip {
 				Category:   "tools",
 				RuleName:   "ToolSuccessRate",
 				Message:    fmt.Sprintf("Session tool failure rate is %.0f%% (%d/%d).", failRate*100, totalFails, totalTools),
-				Suggestion: "Investigate failing tool patterns — may indicate config or permission issues.",
+				Suggestion: "Investigate failing tool patterns; may indicate config or permission issues.",
 			})
 		}
 	}
@@ -366,7 +366,7 @@ func analyzeSessionGradeRules(sd *SessionData, n int) []Tip {
 			Severity:   "critical",
 			Category:   "cost",
 			RuleName:   "CostQualityMismatch",
-			Message:    fmt.Sprintf("Session cost $%.4f with average grade %.1f — poor cost-quality tradeoff.", totalCost, avgGrade),
+			Message:    fmt.Sprintf("Session cost $%.4f with average grade %.1f: poor cost-quality tradeoff.", totalCost, avgGrade),
 			Suggestion: "The model may be overqualified for this task, or the prompt needs refinement.",
 		})
 	}
@@ -430,7 +430,7 @@ func analyzeSessionQualityRules(sd *SessionData, n int) []Tip {
 					Severity:   "info",
 					Category:   "memory",
 					RuleName:   "MemoryHelps",
-					Message:    fmt.Sprintf("Quality is %.1f with memory vs %.1f without — memory retrieval is helping.", withAvg, withoutAvg),
+					Message:    fmt.Sprintf("Quality is %.1f with memory vs %.1f without, memory retrieval is helping.", withAvg, withoutAvg),
 					Suggestion: "Memory retrieval is positively correlated with quality. Consider increasing memory budgets.",
 				})
 			}
@@ -443,7 +443,7 @@ func analyzeSessionQualityRules(sd *SessionData, n int) []Tip {
 			Severity:   "info",
 			Category:   "quality",
 			RuleName:   "LowCoverageWarning",
-			Message:    fmt.Sprintf("Only %d/%d turns have feedback grades — limited analysis confidence.", len(sd.Grades), n),
+			Message:    fmt.Sprintf("Only %d/%d turns have feedback grades: limited analysis confidence.", len(sd.Grades), n),
 			Suggestion: "Enable automatic quality scoring or encourage user feedback.",
 		})
 	}

@@ -31,7 +31,7 @@ func anchorVerifierRetryToCurrentRequest(userPrompt, retryMessage string) string
 	if r := []rune(q); len(r) > 300 {
 		q = string(r[:300]) + "…"
 	}
-	return "Revise your answer to the user's CURRENT request — answer THIS exact request, not any earlier question in the conversation: \"" + q + "\"\n\n" + retryMessage
+	return "Revise your answer to the user's CURRENT request: answer THIS exact request, not any earlier question in the conversation: \"" + q + "\"\n\n" + retryMessage
 }
 
 func buildVerifierRetryPlan(result VerificationResult, ctx VerificationContext, selected []llm.ToolDef) verifierRetryPlan {

@@ -264,12 +264,12 @@ func renderHygieneReport(report map[string]any, h db.HygieneReport, retentionDay
 			"repair_rationale": "prior-Postgres 'pg:' identity keys describe tables/data/personas absent here and are an active hallucination source",
 		}
 		if !jsonOut {
-			printMechanicAction(mechanicRepairAction{Name: "foreign_identity_residue", Status: "repaired", Detail: fmt.Sprintf("quarantined+purged %d pg: identity key(s)", h.ForeignIdentityResiduePurged)})
+			printMechanicAction(mechanicRepairAction{Name: "foreign_identity_residue", Status: "repaired", Detail: fmt.Sprintf("quarantined+purged %d foreign-identity key(s)", h.ForeignIdentityResiduePurged)})
 		}
 	} else {
 		report["foreign_identity_residue"] = map[string]any{"status": "healthy", "purged_rows": int64(0)}
 		if !jsonOut {
-			printMechanicAction(mechanicRepairAction{Name: "foreign_identity_residue", Status: "healthy", Detail: "no pg: identity residue found"})
+			printMechanicAction(mechanicRepairAction{Name: "foreign_identity_residue", Status: "healthy", Detail: "no foreign-identity residue found"})
 		}
 	}
 

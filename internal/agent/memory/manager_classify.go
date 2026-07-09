@@ -320,7 +320,7 @@ func summarizeJSON(toolName, content string) (string, bool) {
 		if json.Unmarshal(raw, &errMsg) != nil {
 			errMsg = strings.Trim(string(raw), `"`)
 		}
-		return safeUTF8Truncate(fmt.Sprintf("%s: error — %s", toolName, errMsg), 150), true
+		return safeUTF8Truncate(fmt.Sprintf("%s: error: %s", toolName, errMsg), 150), true
 	}
 
 	if raw, ok := obj["status"]; ok {

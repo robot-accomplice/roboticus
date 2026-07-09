@@ -159,7 +159,7 @@ func deadRefActions(refs []core.DeadModelRef) []Action {
 	for _, r := range refs {
 		out = append(out, Action{
 			Summary:  fmt.Sprintf("%s references dead provider: %s (%s)", r.Field, quote(r.Reference), r.Reason),
-			Reversal: "manual — needs your action; the mechanic never auto-removes a model reference (it may become live once you add the provider)",
+			Reversal: "manual: needs your action; the mechanic never auto-removes a model reference (it may become live once you add the provider)",
 		})
 	}
 	return out

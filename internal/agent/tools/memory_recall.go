@@ -402,7 +402,7 @@ func renderMemoryIndex(entries []memoryIndexEntry) string {
 			lines = append(lines, fmt.Sprintf("- %s (recall: %s)", e.summary, e.id))
 		}
 	}
-	return "[Memory Index — call recall_memory(id) for full detail, or recall_memory(topic) to search]\n" +
+	return "[Memory Index: call recall_memory(id) for full detail, or recall_memory(topic) to search]\n" +
 		strings.Join(lines, "\n") +
 		"\n\nWhen asked about a specific topic, person, or past event: first scan this index " +
 		"for relevant entries and call recall_memory(id). If nothing matches, call " +

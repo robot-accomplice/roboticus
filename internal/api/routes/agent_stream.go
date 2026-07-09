@@ -53,7 +53,7 @@ func AgentMessageStream(p pipeline.Runner, llmSvc *llm.Service, agentName string
 
 		streamReq := outcome.StreamRequest
 		if streamReq == nil {
-			log.Warn().Msg("SSE streaming without StreamPreparer — context will be incomplete")
+			log.Warn().Msg("SSE streaming without StreamPreparer; context will be incomplete")
 			streamReq = &llm.Request{Messages: []llm.Message{{Role: "user", Content: req.Content, ContentParts: req.ContentParts}}}
 		}
 		streamReq.Stream = true

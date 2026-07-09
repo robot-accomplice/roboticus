@@ -151,7 +151,7 @@ func formatVoiceFallback(v OsVoice) string {
 // Matches Rust's generate_os_toml().
 func GenerateOsTOML(name, formality, proactiveness, domain string) string {
 	var sb strings.Builder
-	fmt.Fprintf(&sb, "# %s — Personality Configuration\n\n", name)
+	fmt.Fprintf(&sb, "# %s: Personality Configuration\n\n", name)
 	sb.WriteString("[identity]\n")
 	fmt.Fprintf(&sb, "name = %q\n", name)
 	sb.WriteString("version = \"1.0\"\n")
@@ -163,7 +163,7 @@ func GenerateOsTOML(name, formality, proactiveness, domain string) string {
 	sb.WriteString("humor = \"dry\"\n")
 	fmt.Fprintf(&sb, "domain = %q\n\n", domain)
 	sb.WriteString("prompt_text = \"\"\"\n")
-	fmt.Fprintf(&sb, "Be genuinely helpful. Skip filler phrases — just help.\n")
+	fmt.Fprintf(&sb, "Be genuinely helpful. Skip filler phrases, just help.\n")
 	fmt.Fprintf(&sb, "Have opinions when asked. An assistant with no personality is just a search engine.\n")
 	fmt.Fprintf(&sb, "Earn trust through competence.\n")
 	sb.WriteString("\"\"\"\n")

@@ -387,7 +387,7 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 		log.Warn().
 			Dur("elapsed", elapsed).
 			Dur("budget", t.OverrunBudget).
-			Msg("maintenance loop: tick OVERRAN its budget — background maintenance is contending with live turns; consider a longer maintenance interval or lighter passes")
+			Msg("maintenance loop: tick OVERRAN its budget; background maintenance is contending with live turns; consider a longer maintenance interval or lighter passes")
 		elapsedMsg += " overrun=" + detail
 	}
 

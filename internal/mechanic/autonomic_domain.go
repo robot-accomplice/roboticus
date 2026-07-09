@@ -55,7 +55,7 @@ func (d autonomicDomain) Repair(ctx context.Context, apply bool) (DomainReport, 
 		return report, nil // healthy or nothing safe to reduce: the quiet, common path.
 	}
 	report.Detail = *rec
-	summary := fmt.Sprintf("%s — reduce local_chat_host.ctx_size %d -> %d (%s)",
+	summary := fmt.Sprintf("%s: reduce local_chat_host.ctx_size %d -> %d (%s)",
 		rec.Conclusion, rec.CurrentCtxSize, rec.ProposedCtxSize, rec.Evidence)
 
 	if !apply {

@@ -107,8 +107,8 @@ jobs:
             "Test (macos-latest)"
             "Test (windows-latest)"
             "Integration (Smoke)"
-            "Fuzz"
-            "Soak/Fuzz"
+            "Fuzz Crash Gate"
+            "Soak + Extended Fuzz"
             "Architecture"
             "Build"
             "Security (govulncheck)"
@@ -331,10 +331,12 @@ jobs:
 
   # --------------------------------------------------------------------------
   # Stage 2c: Fuzz Testing
-  # Short fuzz run (10s per target) to catch panics and obvious crashes.
+  # Short fuzz run (10s per target) to catch panics and obvious crashes fast.
+  # Distinct from "Soak + Extended Fuzz": this is the quick per-target crash gate;
+  # that job runs deterministic soak loops plus a longer bounded fuzz sweep.
   # --------------------------------------------------------------------------
   fuzz:
-    name: Fuzz
+    name: Fuzz Crash Gate
     needs: [tree-reuse-gate, lint]
     if: |
       (github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop') &&
@@ -375,11 +377,14 @@ jobs:
         run: bash scripts/ci-fuzz.sh FuzzMatchesCron ./internal/schedule/
 
   # --------------------------------------------------------------------------
-  # Stage 2d: Soak/Fuzz Battery
-  # Deterministic soak loops + bounded fuzzing (reduced rounds for CI).
+  # Stage 2d: Soak + Extended Fuzz Battery
+  # Deterministic soak loops + a longer bounded fuzz sweep (reduced rounds for CI).
+  # Distinct from "Fuzz Crash Gate" (the fast per-target crash check): this repeats
+  # smoke/architecture tests to surface flaky behavior, then fuzzes each target for
+  # longer. Both route fuzzing through scripts/ci-fuzz.sh (the deadline-race guard).
   # --------------------------------------------------------------------------
   soak-fuzz:
-    name: Soak/Fuzz
+    name: Soak + Extended Fuzz
     needs: [tree-reuse-gate, lint]
     if: |
       (github.event_name != 'pull_request' || github.base_ref != 'main' || github.head_ref != 'develop') &&
