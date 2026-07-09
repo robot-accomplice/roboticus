@@ -1,4 +1,4 @@
-package updatecmd
+package llm
 
 import (
 	"os"
@@ -39,14 +39,14 @@ func TestIsMachOFile(t *testing.T) {
 	}
 }
 
-// TestSignBundledRuntimeBinaries_ResignsMachOKeepsRunnable pins the fix for the
+// TestEnsureRuntimeBinariesSigned_ResignsMachOKeepsRunnable pins the fix for the
 // v1.5.0 macOS sidecar incident: an extracted runtime binary whose signature macOS
 // rejects at exec (SIGKILL "Code Signature Invalid") must be re-signed ad-hoc so it
 // runs. It re-signs a real Mach-O, confirms it still executes and passes codesign,
 // and confirms a co-located non-Mach-O file is left untouched.
-func TestSignBundledRuntimeBinaries_ResignsMachOKeepsRunnable(t *testing.T) {
+func TestEnsureRuntimeBinariesSigned_ResignsMachOKeepsRunnable(t *testing.T) {
 	if runtime.GOOS != "darwin" {
-		t.Skip("codesign is macOS-only; off darwin signBundledRuntimeBinaries is a no-op")
+		t.Skip("codesign is macOS-only; off darwin EnsureRuntimeBinariesSigned is a no-op")
 	}
 	if _, err := exec.LookPath("codesign"); err != nil {
 		t.Skip("codesign not available")
@@ -67,8 +67,8 @@ func TestSignBundledRuntimeBinaries_ResignsMachOKeepsRunnable(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := signBundledRuntimeBinaries(binDir); err != nil {
-		t.Fatalf("signBundledRuntimeBinaries: %v", err)
+	if err := EnsureRuntimeBinariesSigned(binDir); err != nil {
+		t.Fatalf("EnsureRuntimeBinariesSigned: %v", err)
 	}
 
 	// The Mach-O is re-signed ad-hoc and still runs.
@@ -84,11 +84,11 @@ func TestSignBundledRuntimeBinaries_ResignsMachOKeepsRunnable(t *testing.T) {
 	}
 }
 
-func TestSignBundledRuntimeBinaries_NoopOffDarwin(t *testing.T) {
+func TestEnsureRuntimeBinariesSigned_NoopOffDarwin(t *testing.T) {
 	if runtime.GOOS == "darwin" {
 		t.Skip("this asserts the off-darwin no-op")
 	}
-	if err := signBundledRuntimeBinaries(t.TempDir()); err != nil {
+	if err := EnsureRuntimeBinariesSigned(t.TempDir()); err != nil {
 		t.Fatalf("off-darwin must be a no-op, got: %v", err)
 	}
 }

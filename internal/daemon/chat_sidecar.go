@@ -53,6 +53,7 @@ func (d *Daemon) startChatSidecar(ctx context.Context) {
 	if healed {
 		log.Warn().Str("path", binPath).Msg("chat llama-server was not executable (stripped exec bit from install/upgrade); restored 0755")
 	}
+	d.ensureBundledRuntimeSigned(binPath)
 	d.launchChatSidecar(ctx, binPath, spec, resolveChatTuning(d.cfg))
 	// GPU binaries are pulled a la carte (nothing bundled): fetch this host's preferred backend
 	// in the background and hot-restart onto it. Non-blocking — the sidecar is already serving on
