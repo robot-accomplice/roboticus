@@ -5,10 +5,13 @@ package updatecmd
 
 import (
 	"context"
+	"encoding/binary"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"roboticus/cmd/internal/cmdutil"
 	"roboticus/internal/core"
@@ -61,6 +64,9 @@ func applyVoiceRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, erro
 	}
 	if err := extractVoiceRuntimeArchive(archivePath, assetName, core.ConfigDir()); err != nil {
 		return false, fmt.Errorf("extract %s: %w", assetName, runtimeExtractFailure(err))
+	}
+	if err := signBundledRuntimeBinaries(filepath.Join(core.ConfigDir(), "bin")); err != nil {
+		return false, fmt.Errorf("sign %s: %w", assetName, brokenRuntimeArtifact(err))
 	}
 	state.InstalledContent.VoiceRuntime = &contentRecord{
 		Version:     normalizeVersion(rel.TagName),
@@ -133,6 +139,9 @@ func applyEmbedderRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, e
 	// extractor, so the runtime-extract unification is preserved under the quiesce.
 	if err := extractEmbedderRuntime(ctx, archivePath, assetName, destRoot); err != nil {
 		return false, fmt.Errorf("extract %s: %w", assetName, brokenRuntimeArtifact(err))
+	}
+	if err := signBundledRuntimeBinaries(filepath.Join(destRoot, "bin")); err != nil {
+		return false, fmt.Errorf("sign %s: %w", assetName, brokenRuntimeArtifact(err))
 	}
 	state.InstalledContent.EmbedderRuntime = &contentRecord{
 		Version:     normalizeVersion(rel.TagName),
@@ -272,4 +281,73 @@ func bundledRuntimeFileMode(name string) fs.FileMode {
 		return 0o755
 	}
 	return 0o644
+}
+
+// signBundledRuntimeBinaries ad-hoc code-signs every Mach-O binary and dylib under
+// binDir on macOS. Runtime archives (the embedder llama.cpp build, the voice piper
+// build) ship binaries whose code signature macOS AMFI/taskgated REJECTS once they
+// are extracted to the instance runtime dir: the kernel SIGKILLs the process at exec
+// ("Code Signature Invalid" / "Taskgated Invalid Signature") before it runs an
+// instruction, silently bricking the bundled sidecars (embedder falls to the n-gram
+// floor, the chat host is connection-refused). A fresh ad-hoc `codesign --force
+// --sign -` per Mach-O file makes them runnable — the exact recovery a v1.5.0 prod
+// incident needed by hand. No-op off darwin. It fails loud (the caller tags
+// brokenRuntimeArtifact) so a runtime that cannot execute is never recorded as a
+// clean install; a genuinely missing `codesign` warns and proceeds rather than
+// aborting the whole upgrade over an absent dev tool.
+func signBundledRuntimeBinaries(binDir string) error {
+	if runtime.GOOS != "darwin" {
+		return nil
+	}
+	codesignPath, err := exec.LookPath("codesign")
+	if err != nil {
+		cmdutil.PrintNote("codesign not found; skipping runtime binary signing (bundled sidecars may fail to start)")
+		return nil
+	}
+	return filepath.WalkDir(binDir, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		// Sign real files only: symlinks resolve to a target that is signed on its
+		// own pass, and directories are not signable here.
+		if d.IsDir() || d.Type()&fs.ModeSymlink != 0 {
+			return nil
+		}
+		machO, err := isMachOFile(path)
+		if err != nil {
+			return err
+		}
+		if !machO {
+			return nil // LICENSE, model GGUFs, configs, etc. are not signable
+		}
+		cmd := exec.Command(codesignPath, "--force", "--sign", "-", path)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("codesign %s: %w: %s", filepath.Base(path), err, strings.TrimSpace(string(out)))
+		}
+		return nil
+	})
+}
+
+// isMachOFile reports whether path begins with a Mach-O (thin or universal/fat)
+// magic number, so signBundledRuntimeBinaries skips co-located non-executables
+// (LICENSE, model GGUFs, JSON). The four raw bytes are compared in both byte orders
+// because a thin arm64/x86-64 image is little-endian on disk while a fat header is
+// big-endian.
+func isMachOFile(path string) (bool, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = f.Close() }()
+	var magic [4]byte
+	if _, err := io.ReadFull(f, magic[:]); err != nil {
+		return false, nil // shorter than 4 bytes: not Mach-O
+	}
+	switch binary.BigEndian.Uint32(magic[:]) {
+	case 0xFEEDFACE, 0xFEEDFACF, // MH_MAGIC / MH_MAGIC_64 (big-endian on disk)
+		0xCEFAEDFE, 0xCFFAEDFE, // MH_CIGAM / MH_CIGAM_64 (little-endian thin image on disk)
+		0xCAFEBABE, 0xBEBAFECA: // FAT_MAGIC / FAT_CIGAM (universal binary)
+		return true, nil
+	}
+	return false, nil
 }
