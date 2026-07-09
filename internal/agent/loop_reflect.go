@@ -186,7 +186,7 @@ func (l *Loop) continueReflectionWithToolCalls(ctx context.Context, sess *Sessio
 // Architecture-rule anchor: docs/architecture-rules-diagrams.md
 // §6.7 "ReAct Reflection Memory Layering".
 func (l *Loop) buildReflectRequest(ctx context.Context, sess *Session, totof session.TOTOF) *llm.Request {
-	overlay := []string{reflectInstruction, totof.Render()}
+	overlay := []string{reflectInstruction, totof.RenderOverlay()}
 	req := l.context.BuildRequestWithTrailingSystemOverlay(sess, overlay)
 	applyRequestControlsFromContext(ctx, req)
 	req.Tools = nil

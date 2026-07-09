@@ -116,6 +116,15 @@ func (s *Service) Primary() string {
 	return s.primary
 }
 
+// MaintenanceModel returns the model that background/maintenance callers (memory
+// distillation, turn analysis, ...) must pin, so the complexity router never re-decides a
+// context-free background call onto a cloud fallback (foundation RCA CC-4). It is the
+// configured local primary today; named separately so the maintenance route has one place to
+// diverge from Primary if that ever becomes desirable (no speculative config now).
+func (s *Service) MaintenanceModel() string {
+	return s.primary
+}
+
 // ModelCallTimeout returns the effective per-inference-call timeout for a model,
 // resolved from its provider client (provider override → local 300s → cloud
 // 120s). It is the unit the ReAct loop budget is derived from so a slow local

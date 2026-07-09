@@ -227,7 +227,7 @@ func (l *Loop) buildThinkRequest(ctx context.Context, session *Session) *llm.Req
 	continuation := session.ConsumeContinuationArtifact()
 	var req *llm.Request
 	if continuation != nil {
-		overlay := []string{continuationInstruction, continuation.Render()}
+		overlay := []string{continuationInstruction, continuation.RenderOverlay()}
 		req = l.context.BuildRequestWithTrailingSystemOverlay(session, overlay)
 	} else {
 		req = l.context.BuildRequest(session)

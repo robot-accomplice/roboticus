@@ -150,6 +150,25 @@ func (t TOTOF) Render() string {
 	return strings.TrimSpace(strings.Join(sections, "\n\n"))
 }
 
+// RenderOverlay is the COMPACT trailing-overlay projection for the tools-disabled
+// reflect inference: ONLY the open issues and the finalization instruction. The task,
+// authoritative observed results, and key tool outcomes are DELIBERATELY omitted —
+// they duplicate the full conversation history the request already carries
+// (BuildRequestWithTrailingSystemOverlay sends session.Messages() above the overlay),
+// which was the msg7≈msg2 re-prefill (~37% of local prefill, RCA #1 latency). The
+// reflect instruction points the model at the conversation above for its facts. The
+// full Render() is retained for the legacy Messages() path.
+func (t TOTOF) RenderOverlay() string {
+	var sections []string
+	if len(t.OpenIssues) > 0 {
+		sections = append(sections, totofHeaderOpenIssues+"\n"+renderBullets(t.OpenIssues))
+	}
+	if instr := strings.TrimSpace(t.FinalizationInstruction); instr != "" {
+		sections = append(sections, totofHeaderFinalization+"\n"+instr)
+	}
+	return strings.TrimSpace(strings.Join(sections, "\n\n"))
+}
+
 // Messages converts the artifact into a minimal [system instruction, user
 // payload] pair. Prefer Render() and the trailing-system-overlay request path
 // — see TOTOF.Messages() deprecation note.
@@ -197,6 +216,26 @@ func (c ContinuationArtifact) Render() string {
 		}
 		sections = append(sections, "KEY TOOL OUTCOMES\n"+renderBullets(outcomes))
 	}
+	if len(c.OpenIssues) > 0 {
+		sections = append(sections, "OPEN ISSUES\n"+renderBullets(c.OpenIssues))
+	}
+	if remaining := strings.TrimSpace(c.RemainingWork); remaining != "" {
+		sections = append(sections, "REMAINING WORK\n"+remaining)
+	}
+	if instr := strings.TrimSpace(c.ContinuationInstruction); instr != "" {
+		sections = append(sections, "CONTINUATION INSTRUCTION\n"+instr)
+	}
+	return strings.TrimSpace(strings.Join(sections, "\n\n"))
+}
+
+// RenderOverlay is the COMPACT trailing-overlay projection for a continuation
+// inference: the open issues, the explicit remaining work, and the continuation
+// instruction. The task, authoritative observed results, and key tool outcomes are
+// omitted for the same reason as TOTOF.RenderOverlay — they duplicate the conversation
+// history the request already carries (RCA #1 latency). The continuation instruction
+// points the model at the conversation above for its facts.
+func (c ContinuationArtifact) RenderOverlay() string {
+	var sections []string
 	if len(c.OpenIssues) > 0 {
 		sections = append(sections, "OPEN ISSUES\n"+renderBullets(c.OpenIssues))
 	}

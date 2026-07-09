@@ -88,6 +88,18 @@ func effectiveWorkspaceJudgeModel(cfg *core.Config) string {
 	return cfg.Models.Primary
 }
 
+// effectiveLLMRerankerModel pins the LLM reranker — a background retrieval caller — to the
+// configured local primary when no reranker model is set (RCA CC-4). An empty Model would
+// let the router re-decide per rerank and drift to cloud if a fallback exists; the reranker
+// already sets NoEscalate, so binding it to the primary keeps the whole recall path local by
+// construction. Mirrors effectiveWorkspaceJudgeModel (that caller resolves empty->primary too).
+func effectiveLLMRerankerModel(cfg *core.Config) string {
+	if m := strings.TrimSpace(cfg.Memory.LLMRerankerModel); m != "" {
+		return m
+	}
+	return cfg.Models.Primary
+}
+
 // maintenanceWorkspaceJudge returns the workspace judge for the maintenance
 // heartbeat, or nil when the judge's call would route to a slow local model — the
 // confirmed delayed-start 6s inference storm (RCA 2026-06-26, pinned by the

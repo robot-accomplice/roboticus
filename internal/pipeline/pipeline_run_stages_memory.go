@@ -73,20 +73,12 @@ func (p *Pipeline) stageMemoryRetrieval(ctx context.Context, pc *pipelineContext
 	// handles must stay out of the prompt; otherwise stale prior episodes can
 	// steer a focused action surface away from the current request.
 	if pc.policy.AllowRetrieval && p.store != nil && !shouldKeepSocialTurnAmbientContextMinimal(pc.policy, pc.synthesis) {
-		index := agenttools.BuildMemoryIndex(ctx, p.store, 20, pc.content)
-		if index == "" {
-			index = "[Memory Index: No memories stored yet. " +
-				"Memories will accumulate as conversations continue. " +
-				"If the current turn still needs prior knowledge and no retrieved evidence answers it, " +
-				"use recall_memory(query) to check; otherwise be honest that you don't have stored memories about it yet.]"
-		}
-		pc.session.SetMemoryIndex(index)
-	}
-
-	if pc.policy.AllowRetrieval && p.retriever != nil {
-		if activeContext := retrieveActiveMemoryContext(ctx, p.retriever, pc.session.ID, 512); activeContext != "" {
-			pc.session.SetMemoryContext(activeContext)
-			pc.tr.Annotate(TraceNSRetrieval+".active_context", true)
+		// Usefulness gate (#1): inject the index only when it has real rows. The old "No
+		// memories stored yet" fallback was itself echoable scaffold (a weak model could parrot
+		// it as its answer); an absent block is strictly better — the recall_memory tool stays
+		// available so the model can still search on an empty corpus.
+		if index := agenttools.BuildMemoryIndex(ctx, p.store, 20, pc.content); index != "" {
+			pc.session.SetMemoryIndex(index)
 		}
 	}
 
@@ -155,6 +147,22 @@ func (p *Pipeline) stageMemoryRetrieval(ctx context.Context, pc *pipelineContext
 		AnnotateMemoryTrace(pc.tr, tiersQueried, hitsPerTier, budgetConsumed)
 		pc.tr.Annotate(TraceNSRetrieval+".reason", retrievalStrat.Reason)
 		pc.tr.EndSpan("ok")
+	}
+
+	// Working/ambient fallback — runs ONLY when full retrieval did not populate
+	// MemoryContext (strategy=="none", or Retrieve found no evidence). It used to run
+	// UNCONDITIONALLY before Retrieve and was immediately overwritten — a wasted
+	// second AssembleContext().Format() every retrieval turn (RCA #1 latency). As a
+	// fallback it delivers the same active working state a lightweight/retrieval-empty
+	// turn needs (TestPipeline_LightweightTurnStillReceivesActiveWorkingMemory) with a
+	// single assembly. Guards match the prior pre-render exactly (AllowRetrieval +
+	// retriever present); when retrieval succeeded its block already carries working+
+	// ambient state, so skipping the fallback loses nothing.
+	if pc.policy.AllowRetrieval && p.retriever != nil && strings.TrimSpace(pc.session.MemoryContext()) == "" {
+		if activeContext := retrieveActiveMemoryContext(ctx, p.retriever, pc.session.ID, 512); activeContext != "" {
+			pc.session.SetMemoryContext(activeContext)
+			pc.tr.Annotate(TraceNSRetrieval+".active_context", true)
+		}
 	}
 }
 

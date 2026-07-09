@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"roboticus/internal/core"
+	"roboticus/internal/db"
 	"strings"
 )
 
@@ -54,8 +55,26 @@ func (s *Service) recordModelSelectionFromRequest(ctx context.Context, req *Requ
 	turnID := core.TurnIDFromCtx(ctx)
 	sessionID := core.SessionIDFromCtx(ctx)
 	channel := core.ChannelLabelFromCtx(ctx)
-	if turnID == "" || sessionID == "" {
-		return
+	// Session-less / background selections (distiller, turn-analysis, interview, any
+	// off-pipeline caller) carry no turn or session in ctx. They used to early-return
+	// here, so the router's decision for a context-free call was NEVER audited (Rule 14:
+	// prod had 209 selection events, 0 with an empty turn_id — total blindness). Substitute
+	// unique sentinels so the pick is recorded. The event id is "mse-<turnID>" with an
+	// ON CONFLICT upsert, so a CONSTANT background turnID would collapse every background
+	// event into one row — the sentinel turnID must be unique per event, hence db.NewID().
+	if turnID == "" {
+		turnID = "bg-" + db.NewID()
+		if strings.TrimSpace(strategy) == "" {
+			strategy = "routed-background"
+		} else {
+			strategy += "-background"
+		}
+	}
+	if sessionID == "" {
+		sessionID = "background"
+	}
+	if channel == "" {
+		channel = "background"
 	}
 	candidates := make([]string, 0, len(s.router.Targets()))
 	for _, rt := range filterTargetsForRole(s.router.Targets(), req) {

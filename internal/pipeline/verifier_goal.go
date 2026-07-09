@@ -136,7 +136,14 @@ func verificationGoalSupportedByEvidence(goal, response string, evidenceItems []
 }
 
 func verificationGoalEvidenceIsOptional(goal string, ctx VerificationContext) bool {
-	if !verificationPromptIsDerivable(ctx) {
+	// A subgoal's answer needs no RETRIEVED evidence when it is derivable compute
+	// (code/time/arithmetic — a whole-prompt property) OR the classifier confidently
+	// judged THIS subgoal a general-knowledge question (Gate 2, per-goal). The
+	// whole-prompt derivable set alone was too narrow: it never covered world-knowledge
+	// facts, so a covered factual subgoal fired unsupported_subgoal and a wasted
+	// full-prefill verifier repair. Every evidence-REQUIRING guard below still runs, so
+	// an entity/artifact/freshness/policy subgoal is never let through on this signal.
+	if !verificationPromptIsDerivable(ctx) && !ctx.WorldKnowledgeSubgoals[goal] {
 		return false
 	}
 	if verificationGoalAllowsPlanInference(goal) {

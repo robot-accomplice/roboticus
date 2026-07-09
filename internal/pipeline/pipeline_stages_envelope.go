@@ -61,9 +61,24 @@ func concreteDiagnosticsRecorderFromContext(ctx context.Context) *TurnDiagnostic
 	return dr
 }
 
+// buildVerificationContext builds the verification context and applies the pipeline-level
+// enrichments that need the embedding classifiers: the claim-certainty classifier, and the
+// semantic subgoal typing that keeps conversational/identity fragments out of executive state
+// and the coverage contract (RCA CC-2, pronoun scramble — replaces the phrase denylist). A
+// derived signal that depends on the subgoal set (RequiresActionPlan) is recomputed on the
+// task-only list.
+func (p *Pipeline) buildVerificationContext(session *Session) VerificationContext {
+	vctx := BuildVerificationContext(session)
+	vctx.CertaintyClassifier = p.certaintyClass
+	typed := classifySubgoals(p.intentSemantic, vctx.Subgoals)
+	vctx.Subgoals = taskSubgoals(typed)
+	vctx.WorldKnowledgeSubgoals = worldKnowledgeSubgoals(typed)
+	vctx.RequiresActionPlan = verificationRequiresActionPlan(vctx.UserPrompt, vctx.Subgoals)
+	return vctx
+}
+
 func (p *Pipeline) verifyAssistantResult(session *Session, content string, tr *TraceRecorder) (VerificationContext, VerificationResult, VerifierSummary) {
-	verifyCtx := BuildVerificationContext(session)
-	verifyCtx.CertaintyClassifier = p.certaintyClass
+	verifyCtx := p.buildVerificationContext(session)
 	verifyResult := VerifyResponse(content, verifyCtx)
 	AnnotateVerifierTrace(tr, verifyResult)
 	return verifyCtx, verifyResult, SummarizeVerification(verifyResult)

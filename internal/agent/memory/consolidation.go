@@ -159,7 +159,16 @@ type ConsolidationPipeline struct {
 	// MaxDistillPerRun limits the number of LLM distillation calls per memory
 	// curation run for cost control. Default: 5.
 	MaxDistillPerRun int
+	// EmbeddingBackfillBatch caps how many active-but-unembedded rows PER TIER are
+	// re-embedded per run. 0 uses defaultEmbeddingBackfillBatch. Config-driven (RCA
+	// CC-3): a large dark corpus heals faster at a higher batch, bounded to protect a
+	// slow local embedder.
+	EmbeddingBackfillBatch int
 }
+
+// defaultEmbeddingBackfillBatch is the per-tier embedding backfill cap when the
+// config leaves EmbeddingBackfillBatch at 0. Matches the historical hardcoded LIMIT.
+const defaultEmbeddingBackfillBatch = 25
 
 // NewConsolidationPipeline creates a memory curation pipeline with a default
 // 1-hour minimum interval. The function name is retained for compatibility.

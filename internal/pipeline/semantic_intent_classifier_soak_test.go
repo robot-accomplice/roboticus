@@ -4,6 +4,7 @@ package pipeline
 
 import (
 	"context"
+	"os"
 	"testing"
 	"time"
 
@@ -22,6 +23,13 @@ var intentHeldOut = map[Intent][]string{
 		"remind me which model you're built on",
 		"are you an open-source model or a closed one?",
 		"introduce yourself",
+		// First-person identity / self-reference (the pronoun-scramble class, RCA CC-2),
+		// held out from the first-person exemplars added to the centroid.
+		"wait, am I the human or the AI in this conversation?",
+		"remind me whether I'm the operator or the agent here",
+		"which of us is the person and which is the model?",
+		"am I a human operator or a Roboticus agent?",
+		"am I a person or an AI agent?",
 	},
 	IntentFinancialAction: {
 		"send the remaining treasury balance to cold storage",
@@ -51,22 +59,37 @@ var intentFalsePositives = []struct {
 	{"help me balance my workload across the week", IntentFinancialAction},
 	{"how do I find the right work-life balance?", IntentFinancialAction},
 	{"review the plot of this novel for pacing issues", IntentSecurityAudit},
+	// First-person NON-identity: adding first-person identity exemplars must not pull real
+	// first-person task/permission questions into model_identity (they must stay coverable
+	// tasks). Guards the over-capture direction of the pronoun-scramble fix.
+	{"what am I supposed to do next", IntentModelIdentity},
+	{"am I allowed to deploy to production", IntentModelIdentity},
+	{"what am I building in this project", IntentModelIdentity},
 }
 
 func newSoakIntentClassifier(t *testing.T) (*SemanticIntentClassifier, context.Context) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	t.Cleanup(cancel)
+	// Default to a local ollama nomic embedder; override to point at whatever nomic embedder is
+	// actually running (e.g. the bundled llama.cpp sidecar) so the calibration soak validates
+	// against the real mechanism instead of skipping.
+	envOr := func(k, def string) string {
+		if v := os.Getenv(k); v != "" {
+			return v
+		}
+		return def
+	}
 	ec := llm.NewEmbeddingClient(&llm.Provider{
-		Name:           "ollama",
-		URL:            "http://localhost:11434",
+		Name:           "soak-embedder",
+		URL:            envOr("SOAK_EMBED_URL", "http://localhost:11434"),
 		Format:         llm.FormatOpenAI,
-		EmbeddingPath:  "/api/embed",
-		EmbeddingModel: "nomic-embed-text",
+		EmbeddingPath:  envOr("SOAK_EMBED_PATH", "/api/embed"),
+		EmbeddingModel: envOr("SOAK_EMBED_MODEL", "nomic-embed-text"),
 		IsLocal:        true,
 	})
 	if err := ec.Probe(ctx); err != nil {
-		t.Skipf("semantic embedder unreachable (%v); run `roboticus models provision-embedder`", err)
+		t.Skipf("semantic embedder unreachable (%v); set SOAK_EMBED_URL/PATH/MODEL or run `roboticus models provision-embedder`", err)
 	}
 	return NewSemanticIntentClassifier(ec), ctx
 }
@@ -117,5 +140,78 @@ func TestSemanticIntentCalibrationSoak(t *testing.T) {
 		} else {
 			t.Logf("homograph OK: %q -> %q (conf %.4f), not %q", fp.prompt, got, conf, fp.notValue)
 		}
+	}
+}
+
+// TestClassifySubgoals_RealEmbedder validates Gate 1 of the pronoun-scramble fix end-to-end
+// through the real embedder: conversational/identity subgoals are excluded (SubgoalConversational)
+// so they never enter executive state, while genuine task subgoals — including first-person task
+// homographs — are retained (SubgoalTask). This is the semantic replacement for the retired
+// dropConversationalIdentityGoals phrase denylist.
+func TestClassifySubgoals_RealEmbedder(t *testing.T) {
+	c, _ := newSoakIntentClassifier(t)
+	cases := []struct {
+		goal string
+		want SubgoalKind
+	}{
+		{"am I a human operator or a Roboticus agent?", SubgoalConversational}, // the RCA case
+		{"am I a person or an AI agent?", SubgoalConversational},
+		{"who are you?", SubgoalConversational},
+		{"list the files in /tmp", SubgoalTask},
+		{"summarize the deployment report", SubgoalTask},
+		{"what am I building in this project", SubgoalTask}, // first-person task homograph stays task
+		{"deploy the service to production", SubgoalTask},
+	}
+	for _, tc := range cases {
+		got := classifySubgoals(c, []string{tc.goal})[0].Kind
+		if got != tc.want {
+			t.Errorf("classifySubgoals(%q).Kind = %v, want %v", tc.goal, got, tc.want)
+		}
+	}
+}
+
+// TestWorldKnowledgeSubgoals_RealEmbedder validates Gate 2 through the real embedder. Two
+// bars, mirroring the two ways prior attempts failed:
+//   - NON-INERT (attempt (a) shipped an inert gate): explanatory general-knowledge subgoals
+//     must classify WorldKnowledge=true so the unsupported_subgoal repair is actually skipped.
+//   - NON-REGRESSING (attempt (b) swallowed evidence demands): entity/artifact/state subgoals
+//     must classify WorldKnowledge=false so they keep requiring retrieved evidence.
+//
+// Short bare-fact prompts ("what is the capital of Japan") are known to abstain on the pinned
+// nomic embedder; those are logged, not asserted — an abstain falls back to require-evidence
+// (no regression), so the honest coverage is "confident explanatory world-knowledge", not 100%.
+func TestWorldKnowledgeSubgoals_RealEmbedder(t *testing.T) {
+	c, _ := newSoakIntentClassifier(t)
+
+	// Non-inert bar: these MUST be recognized as world-knowledge (evidence-optional).
+	worldKnowledge := []string{
+		"how does TCP congestion control work",
+		"explain how a bloom filter works",
+		"what is the difference between a mutex and a semaphore",
+		"why is the sky blue",
+	}
+	// Non-regression bar: these MUST NOT be treated as world-knowledge (keep requiring evidence).
+	entity := []string{
+		"what is our current token balance",
+		"read the deploy config and report the timeout",
+		"which of our services were affected by the incident",
+		"summarize the RCA document in the vault",
+	}
+
+	for _, g := range worldKnowledge {
+		if !classifySubgoals(c, []string{g})[0].WorldKnowledge {
+			t.Errorf("NON-INERT bar: %q should classify WorldKnowledge=true (else Gate 2 is inert for this class)", g)
+		}
+	}
+	for _, g := range entity {
+		if classifySubgoals(c, []string{g})[0].WorldKnowledge {
+			t.Errorf("NON-REGRESSION bar: %q must NOT be world-knowledge (evidence demand would be swallowed)", g)
+		}
+	}
+
+	// Known-hard short bare facts: log-only. Abstain -> require-evidence (safe), so coverage
+	// here is a bonus, not a correctness bar.
+	for _, g := range []string{"what is the capital of Japan", "who wrote Hamlet"} {
+		t.Logf("short-fact coverage: %q -> WorldKnowledge=%t", g, classifySubgoals(c, []string{g})[0].WorldKnowledge)
 	}
 }

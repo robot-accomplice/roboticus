@@ -184,6 +184,11 @@ type MemoryConfig struct {
 	LLMRerankerMaxCandidates int     `json:"llm_reranker_max_candidates" toml:"llm_reranker_max_candidates" mapstructure:"llm_reranker_max_candidates"`
 	LLMRerankerKeepTop       int     `json:"llm_reranker_keep_top" toml:"llm_reranker_keep_top" mapstructure:"llm_reranker_keep_top"`
 	LLMRerankerModel         string  `json:"llm_reranker_model,omitempty" toml:"llm_reranker_model" mapstructure:"llm_reranker_model"`
+	// EmbeddingBackfillBatch caps how many active-but-unembedded memories the
+	// consolidation embedding-backfill re-embeds per cycle. 0 = the built-in default.
+	// Raising it heals a large dark corpus (RCA CC-3) faster at the cost of more
+	// embed calls per cycle; lowering it eases load on a slow local embedder.
+	EmbeddingBackfillBatch int `json:"embedding_backfill_batch,omitempty" toml:"embedding_backfill_batch" mapstructure:"embedding_backfill_batch"`
 }
 
 // CacheConfig holds prompt-compression settings. The semantic response cache

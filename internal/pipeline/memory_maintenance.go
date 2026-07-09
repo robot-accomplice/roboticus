@@ -25,6 +25,9 @@ type MemoryMaintenanceReport struct {
 type ConsolidationOpts struct {
 	EmbedClient *llm.EmbeddingClient
 	LLMService  *llm.Service
+	// EmbeddingBackfillBatch is the config-driven per-tier embedding backfill cap
+	// (0 = the pipeline default). Threaded to ConsolidationPipeline (RCA CC-3).
+	EmbeddingBackfillBatch int
 }
 
 // RunMemoryConsolidation executes production Memory Curation from the canonical
@@ -46,6 +49,7 @@ func RunMemoryConsolidation(ctx context.Context, store *db.Store, force bool, op
 		if o.LLMService != nil {
 			pipe.Distiller = &agentmemory.ServiceDistiller{LLMSvc: o.LLMService}
 		}
+		pipe.EmbeddingBackfillBatch = o.EmbeddingBackfillBatch
 	}
 	return pipe.Run(ctx, store)
 }

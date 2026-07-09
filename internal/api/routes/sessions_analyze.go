@@ -135,6 +135,10 @@ func buildSessionAnalysisText(ctx context.Context, llmSvc *llm.Service, sessionI
 	resp, err := llmSvc.Complete(ctx, &llm.Request{
 		Messages:  []llm.Message{{Role: "user", Content: prompt}},
 		MaxTokens: 1800,
+		// Pin to the local maintenance route (RCA CC-4): a session-less dashboard
+		// diagnostic must not let the router re-decide to cloud when a fallback exists.
+		Model:     llmSvc.MaintenanceModel(),
+		AgentRole: "subagent",
 	})
 	if err != nil {
 		return sessionAnalysisResult{Text: pipeline.BuildHeuristicSummary(dedupedTips)}

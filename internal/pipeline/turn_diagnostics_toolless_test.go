@@ -2,13 +2,15 @@ package pipeline
 
 import "testing"
 
-// F-A3 (no-silent-failures): a turn that was OFFERED tools (request_tools>0) but
-// executed NONE (tool_call_count==0) AND stalled (a stage_liveness_warning fired) is a
-// silent failure — the model was asked to act, hung, produced no tool action, yet the
-// turn is currently reported "ok" because stage_liveness_warning is excluded from
-// degradation. Surface it as degraded. Guarded on the liveness signal so a legitimate
-// no-tool conversational answer (tools offered but not needed, no stall) stays ok.
-// Recorded-state RCA: 46 local turns marked ok with 0 tools despite ~8 offered.
+// F-A3 (no-silent-failures): a turn that was OFFERED tools (request_tools>0),
+// executed NONE (tool_call_count==0), produced NO ANSWER, and stalled (a
+// stage_liveness_warning fired) is a silent failure — surface it as degraded even
+// though stage_liveness_warning is otherwise excluded from degradation.
+//
+// The answer-produced guard is the RCA CC-1 fix: a legitimate no-tool direct answer —
+// including a slow local model that trips the liveness timer while answering from
+// recall — finalizes a non-empty response and must stay ok. Gating on the liveness
+// coincidence ALONE (the original) stamped those correct turns degraded on prod.
 func TestFinalTurnStatus_ToollessStallIsDegraded(t *testing.T) {
 	stall := []TurnDiagnosticEvent{{Type: "stage_liveness_warning", Status: diagStatusError}}
 
@@ -41,6 +43,33 @@ func TestFinalTurnStatus_ToollessStallIsDegraded(t *testing.T) {
 			summary:  TurnDiagnosticSummary{RequestTools: 8, ToolCallCount: 2},
 			events:   stall,
 			expected: diagStatusOK,
+		},
+		{
+			// RCA CC-1 / F-A3 false positive, confirmed live on Duncan: a slow local
+			// model answered directly from recall (no tool needed), tripped the liveness
+			// timer, yet finalized a clean non-empty answer (inference path -> selected_len).
+			// That is NOT a stall and must stay ok, or the quality tracker is poisoned.
+			name:    "offered tools, none run, stalled, but finalized a non-empty answer -> ok",
+			summary: TurnDiagnosticSummary{RequestTools: 3, ToolCallCount: 0},
+			events: append(append([]TurnDiagnosticEvent{}, stall...),
+				TurnDiagnosticEvent{Type: "response_finalized", Status: diagStatusOK, Details: map[string]any{"selected_len": 412}}),
+			expected: diagStatusOK,
+		},
+		{
+			name:    "streaming finalize path (content_len) also proves an answer -> ok",
+			summary: TurnDiagnosticSummary{RequestTools: 3, ToolCallCount: 0},
+			events: append(append([]TurnDiagnosticEvent{}, stall...),
+				TurnDiagnosticEvent{Type: "response_finalized", Status: diagStatusOK, Details: map[string]any{"content_len": 88}}),
+			expected: diagStatusOK,
+		},
+		{
+			// The true silent failure survives the guard: offered tools, ran none,
+			// stalled, and finalized an EMPTY answer (len 0) -> still degraded.
+			name:    "offered tools, none run, stalled, finalized empty answer -> degraded",
+			summary: TurnDiagnosticSummary{RequestTools: 8, ToolCallCount: 0},
+			events: append(append([]TurnDiagnosticEvent{}, stall...),
+				TurnDiagnosticEvent{Type: "response_finalized", Status: diagStatusOK, Details: map[string]any{"selected_len": 0}}),
+			expected: diagStatusDegraded,
 		},
 	}
 	for _, tc := range cases {
