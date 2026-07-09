@@ -180,6 +180,42 @@ func TestRegistry_ScanDirectory_FindsManifests(t *testing.T) {
 	}
 }
 
+func TestRegistry_ScanDirectory_SkipsQuarantine(t *testing.T) {
+	base := t.TempDir()
+
+	// A live plugin at the top level.
+	live := filepath.Join(base, "live")
+	_ = os.MkdirAll(live, 0o755)
+	_ = os.WriteFile(filepath.Join(live, "manifest.toml"), []byte("name = \"live\"\nversion = \"0.1.0\"\n"), 0o644)
+
+	// A VALID manifest sitting inside the mechanic quarantine subtree — it WOULD
+	// register if scanned. The scan must skip it so a plugin the mechanic quarantined
+	// stays out of service, instead of re-registering (and, for a strict-blocked one,
+	// re-failing) on every heartbeat.
+	quar := filepath.Join(base, QuarantineSubdir, "claude-code")
+	_ = os.MkdirAll(quar, 0o755)
+	_ = os.WriteFile(filepath.Join(quar, "plugin.toml"), []byte("name = \"claude-code\"\nversion = \"0.1.0\"\n"), 0o644)
+
+	reg := NewRegistry(nil, nil, PermissionPolicy{})
+	n, err := reg.ScanDirectory(base)
+	if err != nil {
+		t.Fatalf("scan: %v", err)
+	}
+	if n != 1 {
+		t.Errorf("registered %d plugins, want 1 (quarantined plugin must be skipped)", n)
+	}
+	names := map[string]bool{}
+	for _, p := range reg.List() {
+		names[p.Name] = true
+	}
+	if names["claude-code"] {
+		t.Error("quarantined plugin was registered; scan must skip the quarantine subtree")
+	}
+	if !names["live"] {
+		t.Error("live top-level plugin should be registered")
+	}
+}
+
 func TestRegistry_ScanDirectory_YAMLManifest(t *testing.T) {
 	base := t.TempDir()
 	dir := filepath.Join(base, "yamlplugin")
