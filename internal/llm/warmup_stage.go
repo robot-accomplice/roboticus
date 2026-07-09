@@ -151,7 +151,7 @@ func RunWarmupStage(
 	default:
 		marker := "OK"
 		if !out.WarmTransitionOK {
-			marker = "SLOW — warm-up may not have fully primed the model"
+			marker = "SLOW: warm-up may not have fully primed the model"
 		}
 		_, _ = fmt.Fprintf(progress, "%.1fs  (%s)\n", float64(warmRes.LatencyMs)/1000.0, marker)
 	}

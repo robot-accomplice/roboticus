@@ -140,10 +140,10 @@ func TestRenderToolCatalog_FormatsProperly(t *testing.T) {
 	if !strings.Contains(got, "Tool catalog") {
 		t.Fatalf("renderToolCatalog output missing header: %q", got)
 	}
-	if !strings.Contains(got, "- calendar_read — Read calendar events") {
+	if !strings.Contains(got, "- calendar_read: Read calendar events") {
 		t.Fatalf("renderToolCatalog output missing first entry: %q", got)
 	}
-	if !strings.Contains(got, "- crm_query — Query the CRM") {
+	if !strings.Contains(got, "- crm_query: Query the CRM") {
 		t.Fatalf("renderToolCatalog output missing second entry: %q", got)
 	}
 }

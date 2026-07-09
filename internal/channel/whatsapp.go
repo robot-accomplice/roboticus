@@ -146,7 +146,7 @@ func (w *WhatsAppAdapter) ValidateWebhookSignature(body []byte, signature string
 		// authenticated, so reject forged payloads. An operator who genuinely
 		// wants the (insecure) skip must opt in explicitly.
 		if w.cfg.AllowUnsignedWebhooks {
-			log.Warn().Msg("whatsapp: accepting webhook WITHOUT signature verification (allow_unsigned_webhooks=true) — insecure, dev only")
+			log.Warn().Msg("whatsapp: accepting webhook WITHOUT signature verification (allow_unsigned_webhooks=true): insecure, dev only")
 			return true
 		}
 		return false

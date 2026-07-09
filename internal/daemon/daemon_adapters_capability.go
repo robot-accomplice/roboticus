@@ -153,11 +153,11 @@ func renderToolCatalog(entries []agenttools.ToolCatalogEntry) string {
 		return ""
 	}
 	var sb strings.Builder
-	sb.WriteString("Tool catalog — additional tools you can load with request_tools(names):\n")
+	sb.WriteString("Tool catalog: additional tools you can load with request_tools(names):\n")
 	for _, e := range entries {
 		sb.WriteString("- ")
 		sb.WriteString(e.Name)
-		sb.WriteString(" — ")
+		sb.WriteString(": ")
 		sb.WriteString(e.Description)
 		sb.WriteByte('\n')
 	}

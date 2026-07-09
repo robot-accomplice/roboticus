@@ -197,18 +197,18 @@ func recordFailedAttempt(ctx context.Context, req *Request, err error, pm provid
 		switch action {
 		case breakerRecordCreditError:
 			cb.RecordCreditError()
-			log.Error().Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("provider credit exhausted — circuit breaker tripped permanently")
+			log.Error().Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("provider credit exhausted: circuit breaker tripped permanently")
 		case breakerSkipFrameworkError:
 			// WE built a malformed request; the provider correctly rejected it. Do
 			// not penalize a healthy provider's breaker (that sidelines a funded
 			// provider and cascades the same guaranteed-400 down the chain). Fail
 			// loud as a framework bug instead.
-			log.Error().Err(err).Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("framework contract error (invalid request the framework built) — provider is healthy; breaker NOT tripped, fix the request shape")
+			log.Error().Err(err).Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("framework contract error (invalid request the framework built): provider is healthy; breaker NOT tripped, fix the request shape")
 		case breakerSkipLoadTimeout:
 			// Slow/loading local model: failing this attempt is honest, but tripping
 			// the breaker would block the sole local route. The route self-recovers
 			// once the model finishes loading (and OnHealthy clears any stale trip).
-			log.Warn().Err(err).Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("local model load/deadline timeout — slow, not unhealthy; breaker NOT tripped (route self-recovers when it finishes loading)")
+			log.Warn().Err(err).Str("llm", pm.provider+"/"+pm.model).Str("provider", pm.provider).Str("model", pm.model).Msg("local model load/deadline timeout: slow, not unhealthy; breaker NOT tripped (route self-recovers when it finishes loading)")
 		default:
 			// Transient/auth/5xx/network: count against provider health. Auth (401)
 			// auto-recovers via cooldown; its cause is recorded by the observer's

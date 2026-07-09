@@ -42,7 +42,7 @@ var modelsExerciseCmd = &cobra.Command{
 	Long: `Exercise runs models through the 35-prompt matrix across 7 intent classes
 (Execution, Delegation, Introspection, Conversation, Memory Recall, Tool Use,
 Coding) and produces per-intent quality + latency scorecards. The cross-model
-comparison table is ALWAYS shown — absolute scores are meaningless without
+comparison table is ALWAYS shown, absolute scores are meaningless without
 peer context. Exercised models are highlighted with a star (★) so operators
 can see their fresh run in the context of the full baselined landscape.
 
@@ -161,7 +161,7 @@ scored latency averages. Cloud models skip warm-up.`,
 			kept := plans[:0]
 			for _, p := range plans {
 				if rb, ok := running[p.Model]; ok {
-					fmt.Fprintf(os.Stderr, "  skipping %s: a benchmark is already underway (run %s, started by %s at %s) — let it finish or cancel it first\n", p.Model, rb.RunID, rb.Initiator, rb.StartedAt)
+					fmt.Fprintf(os.Stderr, "  skipping %s: a benchmark is already underway (run %s, started by %s at %s); let it finish or cancel it first\n", p.Model, rb.RunID, rb.Initiator, rb.StartedAt)
 					continue
 				}
 				kept = append(kept, p)

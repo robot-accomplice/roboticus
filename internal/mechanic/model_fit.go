@@ -45,7 +45,7 @@ func concludeModelFit(currentFootprint uint64, currentLabel string, medianAvaila
 		return nil // the best-fitting catalog model is not actually smaller — nothing to gain.
 	}
 	return &ModelFitRecommendation{
-		Conclusion:    "the pinned local model is larger than this host's measured available RAM — it risks swapping into timeouts",
+		Conclusion:    "the pinned local model is larger than this host's measured available RAM; it risks swapping into timeouts",
 		ReasonCode:    modelFitDownsizeReason,
 		Evidence:      fmt.Sprintf("model footprint ~%s > measured available ~%s; %s (~%s) fits", humanGB(currentFootprint), humanGB(medianAvailable), rec.ID, humanGB(rec.EstimatedFootprintBytes())),
 		CurrentLabel:  currentLabel,

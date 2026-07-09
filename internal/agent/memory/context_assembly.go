@@ -79,7 +79,7 @@ func (ac *AssembledContext) Format() string {
 	// conflict — especially for current or changeable state (scheduled jobs, task
 	// lists, balances, files, counts). This stops a stale recalled record from
 	// being trusted over what the agent just read this turn.
-	const recallGroundingCaveat = "[Active Memory] (recalled context — may be stale; live tool results and current-turn evidence take precedence when they conflict, especially for current/changeable state like jobs, tasks, balances, files, or counts)"
+	const recallGroundingCaveat = "[Active Memory] (recalled context, may be stale; live tool results and current-turn evidence take precedence when they conflict, especially for current/changeable state like jobs, tasks, balances, files, or counts)"
 	return recallGroundingCaveat + "\n\n" + strings.Join(sections, "\n\n")
 }
 

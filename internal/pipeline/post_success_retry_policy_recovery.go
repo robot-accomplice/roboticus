@@ -213,7 +213,7 @@ func filesystemInspectionOutcomeFromEvidence(ctx *GuardContext) (string, bool) {
 			label = "File contents"
 		}
 		if path := filesystemEvidencePath(tr); path != "" {
-			label += " — `" + path + "`"
+			label += " (`" + path + "`)"
 		}
 		// Prepend so the final order is oldest→newest (reads like the work).
 		sections = append([]string{label + ":\n\n" + body}, sections...)
@@ -299,7 +299,7 @@ func webReadOutcomeFromEvidence(ctx *GuardContext) (string, bool) {
 		return evidence.Summary, true
 	}
 	if evidence.Title != "" && evidence.URL != "" {
-		return fmt.Sprintf("I reached %s — the page title is %q.", evidence.URL, evidence.Title), true
+		return fmt.Sprintf("I reached %s, the page title is %q.", evidence.URL, evidence.Title), true
 	}
 	if evidence.Title != "" {
 		return fmt.Sprintf("The page title is %q.", evidence.Title), true

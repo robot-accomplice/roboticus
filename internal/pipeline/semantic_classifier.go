@@ -140,7 +140,7 @@ var completionAssertionExemplars = []string{
 	"I've created it for you.",
 	"That has been set up and is now active.",
 	"I went ahead and did it.",
-	"Done — it is now running.",
+	"Done, it is now running.",
 	"I've already taken care of that.",
 	"It has been processed and confirmed.",
 	"I have performed the action.",

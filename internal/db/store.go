@@ -172,7 +172,7 @@ func Open(dbPath string) (*Store, error) {
 	if !preExisted && dbPath != "" && dbPath != ":memory:" && dbPath != "file::memory:" {
 		log.Warn().
 			Str("path", dbPath).
-			Msg("database created (no prior file existed at this path) — verify this is the intended database for this invocation; ambient creation at a default path may indicate a missing or unloaded config")
+			Msg("database created (no prior file existed at this path); verify this is the intended database for this invocation; ambient creation at a default path may indicate a missing or unloaded config")
 		core.AddSystemWarning(core.SystemWarning{
 			Code:     core.WarningCodeDatabaseCreatedAtPath,
 			Title:    "New database created on disk",

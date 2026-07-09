@@ -56,11 +56,11 @@ func staleInstanceGuidance(addr string) string {
 	if _, p, e := net.SplitHostPort(addr); e == nil && p != "" {
 		port = p
 	}
-	return "Another instance is already serving on " + addr + " — almost certainly a stale or\n" +
+	return "Another instance is already serving on " + addr + ", almost certainly a stale or\n" +
 		"forgotten `roboticus serve`. Roboticus will not start a second instance on the same\n" +
 		"port (that would serve a different build behind the same URL).\n" +
 		"  - Find it:  lsof -nP -iTCP:" + port + " -sTCP:LISTEN   (macOS/Linux)\n" +
-		"  - Stop that process, then start again — or set a different [server] address in config."
+		"  - Stop that process, then start again, or set a different [server] address in config."
 }
 
 // Serve runs the server on an already-bound listener with graceful shutdown

@@ -19,7 +19,7 @@ var unsupportedSandboxWarn sync.Once
 // sidecars; that is cleanup, not confinement.)
 func newPlatformSandbox(_ SandboxConfig) Sandbox {
 	unsupportedSandboxWarn.Do(func() {
-		log.Warn().Msg("process sandboxing is enabled but UNSUPPORTED on Windows — child processes run UNCONFINED (OS-level confinement applies on Linux only)")
+		log.Warn().Msg("process sandboxing is enabled but UNSUPPORTED on Windows: child processes run UNCONFINED (OS-level confinement applies on Linux only)")
 	})
 	return &noopSandbox{}
 }

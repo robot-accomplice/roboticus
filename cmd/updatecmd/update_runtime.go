@@ -229,7 +229,7 @@ func brokenRuntimeArtifact(err error) error {
 // is tagged errRuntimeArtifactBroken and fails loud.
 func runtimeExtractFailure(err error) error {
 	if isFileInUseErr(err) {
-		return fmt.Errorf("%w — held by the running Roboticus; stop it (`roboticus daemon stop`) and re-run `roboticus upgrade all` to finish provisioning", err)
+		return fmt.Errorf("%w (held by the running Roboticus; stop it (`roboticus daemon stop`) and re-run `roboticus upgrade all` to finish provisioning)", err)
 	}
 	return brokenRuntimeArtifact(err)
 }

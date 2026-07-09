@@ -183,9 +183,9 @@ func (p *Pipeline) executeVerifierRetry(ctx context.Context, cfg Config, session
 		// pre-retry answer below (canned prose is worse), but surface the cause at
 		// warn and distinguish a framework contract error from a real provider fault.
 		if llm.ProviderContractErrorSignature(retryErr.Error()) {
-			log.Warn().Err(retryErr).Str("session", session.ID).Msg("verifier retry failed on a FRAMEWORK contract error (a malformed request the framework built) — preserving the pre-retry answer; fix the request shape, do not blame the model or provider")
+			log.Warn().Err(retryErr).Str("session", session.ID).Msg("verifier retry failed on a FRAMEWORK contract error (a malformed request the framework built); preserving the pre-retry answer; fix the request shape, do not blame the model or provider")
 		} else {
-			log.Warn().Err(retryErr).Str("session", session.ID).Msg("verifier retry inference failed (provider/runtime error) — preserving the pre-retry answer")
+			log.Warn().Err(retryErr).Str("session", session.ID).Msg("verifier retry inference failed (provider/runtime error): preserving the pre-retry answer")
 		}
 		if dr != nil {
 			dr.RecordEvent("verifier_retry_failed", "error",

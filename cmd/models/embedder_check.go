@@ -47,7 +47,7 @@ var modelsEmbedderCheckCmd = &cobra.Command{
 				}
 				_ = printBenchmarkField(os.Stdout, "Runtime", got)
 				if got != want {
-					return fmt.Errorf("release gate FAIL: embedder runtime %s != pinned %s — guard floors were calibrated against %s; recalibrate or pin the runtime (set memory.expected_embedder_runtime)", got, want, want)
+					return fmt.Errorf("release gate FAIL: embedder runtime %s != pinned %s; guard floors were calibrated against %s; recalibrate or pin the runtime (set memory.expected_embedder_runtime)", got, want, want)
 				}
 			}
 			_ = printBenchmarkField(os.Stdout, "Gate", "PASS")
@@ -57,6 +57,6 @@ var modelsEmbedderCheckCmd = &cobra.Command{
 		if detail == "" {
 			detail = "no embedding provider configured"
 		}
-		return fmt.Errorf("release gate FAIL: no working semantic embedder (%s) — run `roboticus models provision-embedder`", detail)
+		return fmt.Errorf("release gate FAIL: no working semantic embedder (%s); run `roboticus models provision-embedder`", detail)
 	},
 }

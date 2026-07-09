@@ -111,7 +111,7 @@ func (p *Pipeline) PostTurnIngest(ctx context.Context, session *Session, turnID 
 //     repetitive). A degraded non-answer must not be recalled as if it were experience.
 func turnUnsafeToIngest(session *Session, assistantContent string) (bool, string) {
 	if c := session.SecurityClaim; c != nil && c.ThreatDowngraded {
-		return true, "injection-caution turn (authority downgraded) — output not trusted as durable memory"
+		return true, "injection-caution turn (authority downgraded): output not trusted as durable memory"
 	}
 	if _, isDump := sanitizeFrameworkMemoryScaffold(assistantContent); isDump {
 		return true, "leaked framework scaffold dump (TOTOF/memory-scaffold echo), not an authored answer"

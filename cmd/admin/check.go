@@ -130,7 +130,7 @@ func checkPrimaryProviderReachable(cfg core.Config) (ok bool, msg string) {
 	resp, err := client.Do(req)
 	if err != nil {
 		if bundled {
-			return false, fmt.Sprintf("FAIL (bundled chat sidecar unreachable at %s: %v — is the daemon running? the sidecar starts with it)", url, err)
+			return false, fmt.Sprintf("FAIL (bundled chat sidecar unreachable at %s: %v; is the daemon running? the sidecar starts with it)", url, err)
 		}
 		return false, fmt.Sprintf("FAIL (primary provider %q unreachable at %s: %v)", providerName, url, err)
 	}
@@ -144,7 +144,7 @@ func checkPrimaryProviderReachable(cfg core.Config) (ok bool, msg string) {
 	}
 	switch resp.StatusCode {
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return false, fmt.Sprintf("FAIL (primary provider %q reachable but rejected our credentials, HTTP %d — check the API key)", providerName, resp.StatusCode)
+		return false, fmt.Sprintf("FAIL (primary provider %q reachable but rejected our credentials, HTTP %d; check the API key)", providerName, resp.StatusCode)
 	case http.StatusPaymentRequired:
 		return false, fmt.Sprintf("FAIL (primary provider %q reachable but out of credit, HTTP 402)", providerName)
 	default:

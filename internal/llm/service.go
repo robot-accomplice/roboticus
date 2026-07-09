@@ -125,7 +125,7 @@ func NewService(cfg ServiceConfig, store *db.Store) (*Service, error) {
 	}
 
 	if len(clients) == 0 {
-		log.Warn().Msg("no LLM providers configured — inference will fail until a provider is added")
+		log.Warn().Msg("no LLM providers configured; inference will fail until a provider is added")
 	}
 
 	floor := 0.7

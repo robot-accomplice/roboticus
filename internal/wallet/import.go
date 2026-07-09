@@ -90,7 +90,7 @@ func ImportPrivateKey(cfg WalletConfig, privKeyHex string) (*Wallet, error) {
 
 	if cfg.Path != "" {
 		if _, statErr := os.Stat(cfg.Path); statErr == nil {
-			return nil, fmt.Errorf("wallet: a wallet already exists at %s — back it up and remove it before importing a new key", cfg.Path)
+			return nil, fmt.Errorf("wallet: a wallet already exists at %s; back it up and remove it before importing a new key", cfg.Path)
 		}
 		enc, err := w.encrypt(keyBytes)
 		if err != nil {

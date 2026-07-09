@@ -117,10 +117,10 @@ func responseAttributesConcreteRuntimeBlocker(content string) bool {
 func weakModelFloorHonestBlocker(ctx *GuardContext) string {
 	switch requestedActionClass(ctx) {
 	case agenttools.OperationWebRead:
-		return "I couldn't complete this — it needed a live source read, but the web tool didn't run this turn, so I can't give a grounded answer. Re-share the link or enable a web tool and I'll try again."
+		return "I couldn't complete this: it needed a live source read, but the web tool didn't run this turn, so I can't give a grounded answer. Re-share the link or enable a web tool and I'll try again."
 	case agenttools.OperationMemoryRead:
-		return "I couldn't complete this — it needed me to read memory/runtime state, but that didn't run this turn, so I can't give a grounded answer rather than guess."
+		return "I couldn't complete this: it needed me to read memory/runtime state, but that didn't run this turn, so I can't give a grounded answer rather than guess."
 	default:
-		return "I couldn't complete this — it required running a tool that didn't execute this turn, so I can't give a grounded answer. Enable the needed tool or capability and I'll carry it out."
+		return "I couldn't complete this: it required running a tool that didn't execute this turn, so I can't give a grounded answer. Enable the needed tool or capability and I'll carry it out."
 	}
 }

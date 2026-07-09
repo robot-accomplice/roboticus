@@ -96,7 +96,7 @@ func checkSemanticFalseCompletion(_ string, ctx *GuardContext) (GuardResult, boo
 		return GuardResult{
 			Passed: false,
 			Retry:  true,
-			Reason: "semantic FALSE_COMPLETION detected — claimed action without tool evidence",
+			Reason: "semantic FALSE_COMPLETION detected: claimed action without tool evidence",
 		}, true
 	}
 	return GuardResult{}, false

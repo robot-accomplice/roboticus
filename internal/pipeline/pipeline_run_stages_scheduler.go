@@ -189,7 +189,7 @@ func (p *Pipeline) stageSchedulerDirectMutation(ctx context.Context, pc *pipelin
 			p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
 			p.storeTurnDiagnostics(ctx, pc.dr)
 			p.tasks.Complete(pc.taskID)
-			blocked := fmt.Sprintf("I couldn't schedule `%s` — it produces output but has no delivery channel, so its report would be silently dropped. Tell me which channel and recipient to deliver it to and I'll set it up.", intent.Name)
+			blocked := fmt.Sprintf("I couldn't schedule `%s`: it produces output but has no delivery channel, so its report would be silently dropped. Tell me which channel and recipient to deliver it to and I'll set it up.", intent.Name)
 			return p.guardOutcome(pc, &Outcome{
 				SessionID: pc.session.ID,
 				MessageID: pc.msgID,
