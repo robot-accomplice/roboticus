@@ -105,7 +105,7 @@ func (h *huggingBay) ListGGUFs(ctx context.Context, repo string) ([]GGUF, error)
 		out = append(out, h.ggufFromRow(r))
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf("Hugging Bay has no hosted GGUF files for repo %q", repo)
+		return nil, fmt.Errorf("no hosted GGUF files for repo %q on Hugging Bay", repo)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Size < out[j].Size })
 	return out, nil
@@ -136,7 +136,7 @@ func (h *huggingBay) ResolveFile(ctx context.Context, repo, file string) (GGUF, 
 			return g, nil
 		}
 	}
-	return GGUF{}, fmt.Errorf("Hugging Bay repo %q has no hosted GGUF file %q", repo, file)
+	return GGUF{}, fmt.Errorf("no hosted GGUF file %q in Hugging Bay repo %q", file, repo)
 }
 
 // fetchGGUFRows fetches the hosted-files pack and returns only the GGUF rows that
