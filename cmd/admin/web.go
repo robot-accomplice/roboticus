@@ -35,6 +35,6 @@ func openBrowser(url string) error {
 	case "windows":
 		return exec.Command("cmd", "/c", "start", url).Start()
 	default:
-		return fmt.Errorf("unsupported platform %s — open %s manually", runtime.GOOS, url)
+		return fmt.Errorf("unsupported platform %s; open %s manually", runtime.GOOS, url)
 	}
 }

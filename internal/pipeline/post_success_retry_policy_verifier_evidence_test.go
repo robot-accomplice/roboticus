@@ -42,6 +42,95 @@ func TestRecoveredOutcomeForVerifierFailure_DeliversNonWebNonFilesystemEvidence(
 	}
 }
 
+// TestRecoveredOutcomeForVerifierFailure_AugmentsSubstantiveAnswerWithEvidence pins the
+// answer-fidelity fix (issue #173): when the model already produced a SUBSTANTIVE answer that
+// the verifier under-covered, evidence recovery must PRESERVE that cognition and append the
+// observed evidence — never overwrite a correct model answer with a raw tool-evidence dump.
+// Recorded regressions: a correct "no subagents configured" answer replaced by a raw
+// introspection capability dump; clean weather/memory-stats syntheses replaced by raw bytes.
+func TestRecoveredOutcomeForVerifierFailure_AugmentsSubstantiveAnswerWithEvidence(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt: "List my configured subagents.",
+		ToolResults: []ToolResultEntry{{
+			ToolName: "introspection",
+			Output:   "## Capabilities\n- Agent: Duncan\n- Tools: recall_memory, http_fetch",
+		}},
+	}
+	result := VerificationResult{
+		Passed: false,
+		Issues: []VerificationIssue{{Code: "subgoal_coverage"}},
+	}
+	current := "I currently have no subagents configured — the roster is empty."
+
+	recovered, ok := recoveredOutcomeForVerifierFailureWithCurrent(result, ctx, current)
+	if !ok {
+		t.Fatal("expected recovery to fire on a coverage failure with gathered evidence")
+	}
+	if !strings.Contains(recovered, "no subagents configured") {
+		t.Fatalf("a substantive model answer must be PRESERVED, not overwritten by raw evidence: %q", recovered)
+	}
+}
+
+// TestRecoveredOutcomeForVerifierFailure_ReplacesNonAnswerWithEvidence guards the other side:
+// a pure non-answer (a deferral carrying no cognition) is still replaced outright by the
+// gathered evidence, so augment-not-replace does not preserve empty meta-prose.
+func TestRecoveredOutcomeForVerifierFailure_ReplacesNonAnswerWithEvidence(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt: "List my configured subagents.",
+		ToolResults: []ToolResultEntry{{
+			ToolName: "introspection",
+			Output:   "## Capabilities\n- Agent: Duncan\n- Tools: recall_memory, http_fetch",
+		}},
+	}
+	result := VerificationResult{
+		Passed: false,
+		Issues: []VerificationIssue{{Code: "subgoal_coverage"}},
+	}
+
+	recovered, ok := recoveredOutcomeForVerifierFailureWithCurrent(result, ctx, "Let me examine the configured subagents.")
+	if !ok {
+		t.Fatal("expected recovery to fire")
+	}
+	if strings.Contains(recovered, "Let me examine") {
+		t.Fatalf("a pure deferral non-answer must be replaced, not preserved: %q", recovered)
+	}
+	if !strings.Contains(recovered, "Capabilities") {
+		t.Fatalf("the gathered evidence must be delivered when the answer is a non-answer: %q", recovered)
+	}
+}
+
+// TestRecoveredOutcomeForVerifierFailure_ReplacesFalseCapabilityDenial pins that augment
+// does not preserve a FALSE capability denial: since recovery holds successful evidence, a
+// "tools are disabled, I can't read it" answer is contradicted by that evidence and must be
+// replaced by it, not shipped as a preamble (else the false denial leaks — the
+// TestPipeline_Run_HardGuardExhaustionDoesNotReturnFalseCapabilityDenial invariant).
+func TestRecoveredOutcomeForVerifierFailure_ReplacesFalseCapabilityDenial(t *testing.T) {
+	ctx := &GuardContext{
+		UserPrompt:      "Inspect the docs tree and tell me what architecture files you see.",
+		InspectionRoots: []string{"/Users/jmachen/code/roboticus"},
+		ToolResults: []ToolResultEntry{{
+			ToolName: "list_directory",
+			Output:   "ARCHITECTURE.md\narchitecture_rules.md\ndocs",
+		}},
+	}
+	result := VerificationResult{
+		Passed: false,
+		Issues: []VerificationIssue{{Code: "subgoal_coverage"}},
+	}
+	denial := "The architecture documentation was located, but because tools are now disabled, I can't directly read or compare its content with the code implementation."
+
+	recovered, ok := recoveredOutcomeForVerifierFailureWithCurrent(result, ctx, denial)
+	if !ok {
+		t.Fatal("expected recovery to deliver the observed listing")
+	}
+	if strings.Contains(recovered, "tools are now disabled") || strings.Contains(recovered, "can't directly") {
+		t.Fatalf("a false capability denial must be replaced by the evidence, not preserved: %q", recovered)
+	}
+	if !strings.Contains(recovered, "ARCHITECTURE.md") {
+		t.Fatalf("the observed listing must be delivered: %q", recovered)
+	}
+}
+
 // TestRecoveredOutcomeForVerifierFailure_DeclinesWhenGatheredEvidenceIsNoise pins that the
 // general projector applies the same machine-noise filter the other sinks use: raw transport
 // status / unreadable bytes must NOT be shipped as a recovery answer (audit Group B5/C lineage).

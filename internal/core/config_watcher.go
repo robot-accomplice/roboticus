@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"reflect"
@@ -33,12 +34,25 @@ type namedReloader struct {
 type ConfigWatcher struct {
 	filePath  string
 	hub       *events.Hub
-	pollDelay time.Duration // file-stat poll; default 5s
+	pollDelay time.Duration // file-content poll; default 5s
 
-	mu          sync.RWMutex
-	current     *Config
-	lastModTime time.Time
-	reloaders   []namedReloader
+	mu              sync.RWMutex
+	current         *Config
+	lastContentHash [32]byte
+	reloaders       []namedReloader
+}
+
+// hashConfigFile returns the SHA-256 of the config file's bytes. Change detection
+// hashes content rather than comparing mtime: two writes can share a coarse mtime
+// tick (observed flaking config-watcher tests on windows-latest), which an mtime
+// check misses entirely, so a real edit could go undetected. Content hashing makes
+// detection independent of filesystem timestamp granularity.
+func hashConfigFile(path string) ([32]byte, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return [32]byte{}, err
+	}
+	return sha256.Sum256(data), nil
 }
 
 // NewConfigWatcher creates a watcher with a 5-second poll cycle.
@@ -86,8 +100,8 @@ func (w *ConfigWatcher) Load(ctx context.Context) error {
 
 	w.mu.Lock()
 	w.current = &cfg
-	if info, err := os.Stat(w.filePath); err == nil {
-		w.lastModTime = info.ModTime()
+	if h, err := hashConfigFile(w.filePath); err == nil {
+		w.lastContentHash = h
 	}
 	reloaders := make([]namedReloader, len(w.reloaders))
 	copy(reloaders, w.reloaders)
@@ -128,8 +142,8 @@ func (w *ConfigWatcher) Watch(ctx context.Context, initial *Config) {
 	}
 	w.mu.Lock()
 	w.current = initial
-	if info, err := os.Stat(w.filePath); err == nil {
-		w.lastModTime = info.ModTime()
+	if h, err := hashConfigFile(w.filePath); err == nil {
+		w.lastContentHash = h
 	}
 	w.mu.Unlock()
 	go w.pollLoop(ctx)
@@ -143,7 +157,7 @@ func (w *ConfigWatcher) Current() *Config {
 	return w.current
 }
 
-// pollLoop is the background goroutine that checks the file mtime on a
+// pollLoop is the background goroutine that checks the file's content hash on a
 // ticker and triggers a reload when the file changes.
 func (w *ConfigWatcher) pollLoop(ctx context.Context) {
 	ticker := time.NewTicker(w.pollDelay)
@@ -154,21 +168,21 @@ func (w *ConfigWatcher) pollLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			info, err := os.Stat(w.filePath)
+			hash, err := hashConfigFile(w.filePath)
 			if err != nil {
 				// File disappeared or is inaccessible — wait for next tick.
-				w.emitError("config_file_stat", fmt.Sprintf("cannot stat config file: %v", err))
+				w.emitError("config_file_read", fmt.Sprintf("cannot read config file: %v", err))
 				continue
 			}
 			w.mu.RLock()
-			lastMod := w.lastModTime
+			lastHash := w.lastContentHash
 			w.mu.RUnlock()
-			if info.ModTime().Equal(lastMod) || info.ModTime().Before(lastMod) {
+			if hash == lastHash {
 				continue
 			}
 
 			w.mu.Lock()
-			w.lastModTime = info.ModTime()
+			w.lastContentHash = hash
 			w.mu.Unlock()
 
 			w.emitEvent(events.ConfigFileChanged, events.ConfigChangePayload{

@@ -16,7 +16,7 @@ var unsupportedSandboxWarn sync.Once
 // an operator who enabled sandboxing must know it isn't actually applied here.
 func newPlatformSandbox(cfg SandboxConfig) Sandbox {
 	unsupportedSandboxWarn.Do(func() {
-		log.Warn().Msg("process sandboxing is enabled but UNSUPPORTED on this platform — child processes run UNCONFINED (sandboxing applies on Linux only)")
+		log.Warn().Msg("process sandboxing is enabled but UNSUPPORTED on this platform; child processes run UNCONFINED (sandboxing applies on Linux only)")
 	})
 	return &noopSandbox{}
 }

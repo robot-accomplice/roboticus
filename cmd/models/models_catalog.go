@@ -10,9 +10,9 @@ import (
 	"github.com/spf13/cobra"
 
 	"roboticus/cmd/internal/cmdutil"
+	"roboticus/internal/catalog"
 	"roboticus/internal/core"
 	"roboticus/internal/hardware"
-	"roboticus/internal/hfcatalog"
 	"roboticus/internal/llm"
 )
 
@@ -42,12 +42,18 @@ func humanGB(bytes int64) string {
 
 var catalogFitsFlag bool
 
+// catalogSource selects the discovery/download source for the catalog subcommands.
+// Empty resolves to the default (HuggingFace); "huggingbay" uses Hugging Bay. Bound
+// as a persistent flag so search, files, and install all honor it.
+var catalogSource string
+
 var modelsCatalogCmd = &cobra.Command{
 	Use:   "catalog",
-	Short: "Browse and install local chat models from the HuggingFace GGUF catalog",
-	Long: "The CLI equivalent of the dashboard Models > Catalog tab: search HuggingFace for " +
+	Short: "Browse and install local chat models from the HuggingFace or Hugging Bay GGUF catalog",
+	Long: "The CLI equivalent of the dashboard Models > Catalog tab: search a catalog source for " +
 		"GGUF chat models, list a repo's quant files with real sizes, and (install) pin one as " +
-		"the local chat host. Shares the same backend (internal/hfcatalog) as the dashboard.",
+		"the local chat host. Use --source to pick the source (huggingface, the default, or " +
+		"huggingbay). Shares the same backend (internal/catalog) as the dashboard.",
 }
 
 var modelsCatalogSearchCmd = &cobra.Command{
@@ -56,7 +62,11 @@ var modelsCatalogSearchCmd = &cobra.Command{
 	Args:  cobra.MinimumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		query := strings.TrimSpace(strings.Join(args, " "))
-		results, err := hfcatalog.Search(cmd.Context(), nil, query, catalogSearchLimit)
+		src, err := catalog.ByName(catalogSource, nil)
+		if err != nil {
+			return err
+		}
+		results, err := src.Search(cmd.Context(), query, catalogSearchLimit)
 		if err != nil {
 			return fmt.Errorf("catalog search %q: %w", query, err)
 		}
@@ -78,7 +88,11 @@ var modelsCatalogFilesCmd = &cobra.Command{
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		repo := strings.TrimSpace(args[0])
-		files, err := hfcatalog.ListGGUFs(cmd.Context(), nil, repo)
+		src, err := catalog.ByName(catalogSource, nil)
+		if err != nil {
+			return err
+		}
+		files, err := src.ListGGUFs(cmd.Context(), repo)
 		if err != nil {
 			return fmt.Errorf("catalog files %q: %w", repo, err)
 		}
@@ -97,7 +111,7 @@ var modelsCatalogFilesCmd = &cobra.Command{
 			_ = printBenchmarkField(os.Stdout, "Hardware", fmt.Sprintf("%.0f GB total RAM (fit is advisory, ~%.1fx headroom)", float64(totalRAM)/(1<<30), ggufFitRAMMultiplier))
 		}
 
-		_ = printBenchmarkField(os.Stdout, "Catalog", fmt.Sprintf("%d GGUF files in %s (smallest first) — install with `models catalog install %s --file <file>`", len(files), repo, repo))
+		_ = printBenchmarkField(os.Stdout, "Catalog", fmt.Sprintf("%d GGUF files in %s (smallest first); install with `models catalog install %s --file <file>`", len(files), repo, repo))
 		for _, f := range files {
 			quant := f.Quant
 			if quant == "" {
@@ -138,18 +152,22 @@ var modelsCatalogInstallCmd = &cobra.Command{
 			ctx = context.Background()
 		}
 
-		var resolved hfcatalog.ResolvedGGUF
+		src, err := catalog.ByName(catalogSource, nil)
+		if err != nil {
+			return err
+		}
+		var resolved catalog.GGUF
 		if file := strings.TrimSpace(catalogInstallFile); file != "" {
-			resolved, err = hfcatalog.ResolveFile(ctx, nil, repo, file)
+			resolved, err = src.ResolveFile(ctx, repo, file)
 		} else {
-			resolved, err = hfcatalog.Resolve(ctx, nil, repo)
+			resolved, err = src.Resolve(ctx, repo)
 		}
 		if err != nil {
 			return fmt.Errorf("resolve %s: %w", repo, err)
 		}
 		_ = printBenchmarkField(os.Stdout, "Model", fmt.Sprintf("%s / %s (%s, %s)", resolved.Repo, resolved.File, resolved.Quant, humanGB(resolved.Size)))
 
-		spec := llm.GGUFSpec{Repo: resolved.Repo, Revision: resolved.Revision, File: resolved.File, SHA256: resolved.SHA256, Size: resolved.Size}
+		spec := llm.GGUFSpec{Repo: resolved.Repo, Revision: resolved.Revision, File: resolved.File, SHA256: resolved.SHA256, Size: resolved.Size, URL: resolved.URL}
 		dest := llm.BundledGGUFPath(&cfg, spec)
 		// Timeout-free client: a multi-GB body read must not be aborted by a fixed
 		// client timeout; cancellation rides on ctx (same contract as ProvisionGGUF).
@@ -165,7 +183,7 @@ var modelsCatalogInstallCmd = &cobra.Command{
 		if store != nil {
 			execer = store
 		}
-		pin := core.GGUFSpecConfig{Repo: resolved.Repo, Revision: resolved.Revision, File: resolved.File, SHA256: resolved.SHA256, Size: resolved.Size}
+		pin := core.GGUFSpecConfig{Repo: resolved.Repo, Revision: resolved.Revision, File: resolved.File, SHA256: resolved.SHA256, Size: resolved.Size, URL: resolved.URL}
 		if _, err := core.SetLocalChatHostModel(ctx, execer, pin, llm.SidecarChatProviderName); err != nil {
 			return fmt.Errorf("pin local chat host: %w", err)
 		}
@@ -176,6 +194,7 @@ var modelsCatalogInstallCmd = &cobra.Command{
 }
 
 func init() {
+	modelsCatalogCmd.PersistentFlags().StringVar(&catalogSource, "source", "", "catalog source: huggingface (default) or huggingbay")
 	modelsCatalogFilesCmd.Flags().BoolVar(&catalogFitsFlag, "fits", false, "annotate each file with whether it fits this host's RAM")
 	modelsCatalogInstallCmd.Flags().StringVar(&catalogInstallFile, "file", "", "install a specific GGUF file (quant) from the repo instead of the preferred one")
 	modelsCatalogCmd.AddCommand(modelsCatalogSearchCmd, modelsCatalogFilesCmd, modelsCatalogInstallCmd)

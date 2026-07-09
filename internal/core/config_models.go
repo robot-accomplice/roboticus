@@ -154,6 +154,12 @@ type GGUFSpecConfig struct {
 	File     string `json:"file,omitempty" toml:"file" mapstructure:"file"`             // file name within the repo
 	SHA256   string `json:"sha256,omitempty" toml:"sha256" mapstructure:"sha256"`       // lowercase hex SHA256 of the file content
 	Size     int64  `json:"size,omitempty" toml:"size" mapstructure:"size"`             // expected byte size (pre-hash sanity check)
+	// URL, when set, is the explicit download URL for the pinned bytes, overriding
+	// the HuggingFace-derived resolve URL. Persisted so a model installed from an
+	// alternative source (e.g. Hugging Bay) re-provisions from that same source on
+	// the next daemon start instead of falling back to a HuggingFace URL it has no
+	// commit revision for. Mirrors llm.GGUFSpec.URL.
+	URL string `json:"url,omitempty" toml:"url" mapstructure:"url"`
 }
 
 // ModelRoleConfig controls whether a configured model is eligible for the

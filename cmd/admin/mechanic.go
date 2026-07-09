@@ -29,6 +29,13 @@ const (
 	mechanicQuarantineRetentionAction = "mechanic_quarantine_retention"
 
 	mechanicActionNameWidth = 30
+	// mechanicStatusColWidth is the fixed width of the status column so the detail
+	// column aligns across rows regardless of status length ("healthy" is 7,
+	// "needs_manual_action" is 19).
+	mechanicStatusColWidth = 19
+	// mechanicDefaultOutputWidth is the fallback wrap width for long detail when
+	// COLUMNS is unset (readable line length; long proposals wrap, never overflow).
+	mechanicDefaultOutputWidth = 100
 )
 
 type mechanicRepairAction struct {

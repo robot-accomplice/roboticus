@@ -42,7 +42,7 @@ func NewAgentBrowserBackend(cfg AgentBrowserConfig) *AgentBrowserBackend {
 	_, err := exec.LookPath(cfg.BinaryPath)
 	available := err == nil
 	if !available {
-		log.Warn().Str("binary", cfg.BinaryPath).Msg("agent-browser binary not found — backend will be unavailable")
+		log.Warn().Str("binary", cfg.BinaryPath).Msg("agent-browser binary not found, backend will be unavailable")
 	}
 
 	return &AgentBrowserBackend{cfg: cfg, available: available}

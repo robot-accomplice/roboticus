@@ -14,7 +14,7 @@ import (
 // The async round-trip test asks the operator to REPLY so two-way delivery can be
 // confirmed; the [test <token>] tag lets both the operator and the correlator see
 // which test a reply belongs to.
-const testMessagePrefix = "Roboticus channel test — reply to this message to confirm two-way delivery."
+const testMessagePrefix = "Roboticus channel test: reply to this message to confirm two-way delivery."
 
 // testMessageBody builds the outbound test message body for a given token.
 func testMessageBody(token string) string {

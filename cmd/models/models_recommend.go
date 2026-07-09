@@ -45,7 +45,7 @@ var modelsRecommendCmd = &cobra.Command{
 	Short: "Recommend what to run: benchmark evidence (default), provider scan (--scan), or hardware discovery (--discover)",
 	Long: "The unified model-selection advisor. By DEFAULT it ranks the recorded per-(model, " +
 		"intent) benchmark aggregates into up to three LOCAL and three CLOUD recommendations " +
-		"per use-case (coding, general-purpose assistant, chat bot) — deterministic over existing " +
+		"per use-case (coding, general-purpose assistant, chat bot), deterministic over existing " +
 		"evidence, routing-neutral. With --scan it probes all configured providers and ranks the " +
 		"available models by quality/locality/cost with an interactive apply (formerly `models " +
 		"suggest`). With --discover it ranks installable HuggingFace models for this host's measured " +

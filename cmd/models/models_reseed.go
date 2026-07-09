@@ -69,7 +69,7 @@ var modelsReseedBaselinesCmd = &cobra.Command{
 			fmt.Fprintf(os.Stderr, "[reseed-baselines] dropped %d row(s) from excluded provider(s): %s\n", droppedProvider, strings.Join(excludeProviders, ", "))
 		}
 		if len(kept) == 0 {
-			return fmt.Errorf("no measured baselines: the ExerciseScorecard has no non-zero rows — run `roboticus models exercise <models>` first")
+			return fmt.Errorf("no measured baselines: the ExerciseScorecard has no non-zero rows; run `roboticus models exercise <models>` first")
 		}
 		fmt.Print(formatBaselinesLiteral(kept))
 		return nil

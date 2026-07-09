@@ -78,7 +78,7 @@ func detectStructuredContradictions(evidence []Evidence) []session.Contradiction
 		contradictions = append(contradictions, session.ContradictionEvidence{
 			Kind:          "score_spread",
 			Topic:         tier.String(),
-			Summary:       fmt.Sprintf("%s tier: high score spread (%.2f) — evidence may be inconsistent", tier, spread),
+			Summary:       fmt.Sprintf("%s tier: high score spread (%.2f), evidence may be inconsistent", tier, spread),
 			EvidenceItems: items,
 		})
 	}

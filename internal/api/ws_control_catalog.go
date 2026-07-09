@@ -9,22 +9,35 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"roboticus/internal/catalog"
 	"roboticus/internal/core"
-	"roboticus/internal/hfcatalog"
 	"roboticus/internal/llm"
 )
 
-// handleCatalogSearchControl runs a read-only HuggingFace GGUF search for the Models
-// page Catalog tab. On-demand (a control, not a topic): the user types a query and
-// the response carries the hits. Install (download + SHA verification) is a separate
-// control.
+// resolveCatalogSource selects the catalog Source from the control's optional
+// "source" param (empty -> HuggingFace default; "huggingbay" -> Hugging Bay), so the
+// dashboard Catalog tab can browse and install from either registry through the same
+// controls. An unknown source is an operator-actionable error, surfaced to the UI.
+func resolveCatalogSource(cmd ControlCommand) (catalog.Source, error) {
+	return catalog.ByName(strings.TrimSpace(stringFromPatch(cmd.Patch, "source")), nil)
+}
+
+// handleCatalogSearchControl runs a read-only GGUF search for the Models page
+// Catalog tab against the selected source (HuggingFace by default, or Hugging Bay
+// via the "source" param). On-demand (a control, not a topic): the user types a
+// query and the response carries the hits. Install (download + SHA verification) is
+// a separate control.
 func handleCatalogSearchControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
 	requestID, _ := cmd.Patch["request_id"].(string)
 	query := strings.TrimSpace(stringFromPatch(cmd.Patch, "query"))
 	if query == "" {
 		return controlErrorWithRequest("models.catalog.search.error", "missing_query", "a search query is required", nil, requestID)
 	}
-	results, err := hfcatalog.Search(ctx, nil, query, 24)
+	src, err := resolveCatalogSource(cmd)
+	if err != nil {
+		return controlErrorWithRequest("models.catalog.search.error", "unknown_source", err.Error(), nil, requestID)
+	}
+	results, err := src.Search(ctx, query, 24)
 	if err != nil {
 		return controlErrorWithRequest("models.catalog.search.error", "search_failed", err.Error(), nil, requestID)
 	}
@@ -49,7 +62,11 @@ func handleCatalogFilesControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 	if repo == "" {
 		return controlErrorWithRequest("models.catalog.files.error", "missing_repo", "a repo is required", nil, requestID)
 	}
-	files, err := hfcatalog.ListGGUFs(ctx, nil, repo)
+	src, err := resolveCatalogSource(cmd)
+	if err != nil {
+		return controlErrorWithRequest("models.catalog.files.error", "unknown_source", err.Error(), nil, requestID)
+	}
+	files, err := src.ListGGUFs(ctx, repo)
 	if err != nil {
 		return controlErrorWithRequest("models.catalog.files.error", "list_failed", err.Error(), nil, requestID)
 	}
@@ -108,12 +125,15 @@ func handleCatalogInstallControl(ctx context.Context, deps WSHandlerDeps, cmd Co
 		return controlErrorWithRequest("models.catalog.install.error", "config_unavailable", "configuration unavailable", nil, requestID)
 	}
 	file := strings.TrimSpace(stringFromPatch(cmd.Patch, "file"))
-	var resolved hfcatalog.ResolvedGGUF
-	var err error
+	src, err := resolveCatalogSource(cmd)
+	if err != nil {
+		return controlErrorWithRequest("models.catalog.install.error", "unknown_source", err.Error(), nil, requestID)
+	}
+	var resolved catalog.GGUF
 	if file != "" {
-		resolved, err = hfcatalog.ResolveFile(ctx, nil, repo, file)
+		resolved, err = src.ResolveFile(ctx, repo, file)
 	} else {
-		resolved, err = hfcatalog.Resolve(ctx, nil, repo)
+		resolved, err = src.Resolve(ctx, repo)
 	}
 	if err != nil {
 		return controlErrorWithRequest("models.catalog.install.error", "resolve_failed", err.Error(), nil, requestID)
@@ -125,6 +145,7 @@ func handleCatalogInstallControl(ctx context.Context, deps WSHandlerDeps, cmd Co
 		File:     resolved.File,
 		SHA256:   resolved.SHA256,
 		Size:     resolved.Size,
+		URL:      resolved.URL,
 	}
 	pin := core.GGUFSpecConfig{
 		Repo:     resolved.Repo,
@@ -132,6 +153,7 @@ func handleCatalogInstallControl(ctx context.Context, deps WSHandlerDeps, cmd Co
 		File:     resolved.File,
 		SHA256:   resolved.SHA256,
 		Size:     resolved.Size,
+		URL:      resolved.URL,
 	}
 	// A download is already underway: instead of silently rejecting, honor the caller's
 	// on_conflict directive (from the UI prompt) or, with none, return a conflict so the UI

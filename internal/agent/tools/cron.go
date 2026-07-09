@@ -63,7 +63,7 @@ type CronTool struct{}
 
 func (t *CronTool) Name() string { return "cron" }
 func (t *CronTool) Description() string {
-	return "Manage scheduled cron jobs (create, list, history, run, delete). List returns schedule and task payload evidence. History returns recent run evidence. Run queues an enabled job for immediate scheduler pickup; verify completion with history. Create requires a schedule and task/payload: for a RECURRING task use a cron expression (e.g. */5 * * * *); for a ONE-TIME task use 'now' or an ISO-8601 timestamp — a one-time task runs exactly once and is NOT left as a recurring job. Never use a recurring cron expression for a task meant to run once; ask for missing create inputs before calling."
+	return "Manage scheduled cron jobs (create, list, history, run, delete). List returns schedule and task payload evidence. History returns recent run evidence. Run queues an enabled job for immediate scheduler pickup; verify completion with history. Create requires a schedule and task/payload: for a RECURRING task use a cron expression (e.g. */5 * * * *); for a ONE-TIME task use 'now' or an ISO-8601 timestamp: a one-time task runs exactly once and is NOT left as a recurring job. Never use a recurring cron expression for a task meant to run once; ask for missing create inputs before calling."
 }
 func (t *CronTool) Risk() RiskLevel { return RiskCaution }
 func (t *CronTool) ParameterSchema() json.RawMessage {

@@ -80,7 +80,7 @@ func MigratePlaintextWallet(path string) (*MigrateResult, error) {
 	log.Info().
 		Str("address", w.address).
 		Str("path", path).
-		Msg("wallet encrypted successfully — plaintext key removed from disk")
+		Msg("wallet encrypted successfully; plaintext key removed from disk")
 
 	return &MigrateResult{
 		Migrated:   true,

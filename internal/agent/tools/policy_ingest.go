@@ -91,7 +91,7 @@ func (t *PolicyIngestTool) ParameterSchema() json.RawMessage {
 			},
 			"effective_date": {
 				"type": "string",
-				"description": "When the policy became authoritative in the real world (ISO 8601 / YYYY-MM-DD). Empty means unknown — it will NOT be silently defaulted to now."
+				"description": "When the policy became authoritative in the real world (ISO 8601 / YYYY-MM-DD). Empty means unknown; it will NOT be silently defaulted to now."
 			},
 			"canonical": {
 				"type": "boolean",

@@ -299,7 +299,7 @@ func (d *Daemon) reportAutonomicAvailable(ctx context.Context) string {
 				Str("reason", rec.ReasonCode).
 				Str("recommended_model", rec.RecommendedID).
 				Str("evidence", rec.Evidence).
-				Msg("autonomic: local model is oversized for the host's measured RAM; switch via the Models page (advisory — a model switch downloads + restarts)")
+				Msg("autonomic: local model is oversized for the host's measured RAM; switch via the Models page (advisory: a model switch downloads + restarts)")
 			parts = append(parts, "model->"+rec.RecommendedID)
 		}
 	}

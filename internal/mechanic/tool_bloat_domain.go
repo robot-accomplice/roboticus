@@ -42,7 +42,7 @@ func (d toolBloatDomain) Repair(ctx context.Context, apply bool) (DomainReport, 
 		return report, nil // lean, or bloat not sustained: the quiet, common path.
 	}
 	report.Detail = *rec
-	summary := fmt.Sprintf("%s — reduce tool_search.top_k %d -> %d (%s)",
+	summary := fmt.Sprintf("%s: reduce tool_search.top_k %d -> %d (%s)",
 		rec.Conclusion, rec.CurrentTopK, rec.ProposedTopK, rec.Evidence)
 
 	if !apply {

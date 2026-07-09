@@ -8,7 +8,7 @@ var ThemeRegistryBaseURL = "https://roboticus.ai/registry/themes"
 var catalogMu sync.RWMutex
 
 var builtinThemes = []ThemeManifest{
-	{ID: "ai-purple", Name: "AI Purple", Description: "Default — purple accent with lavender body text", Author: "roboticus", Swatch: "#6366f1",
+	{ID: "ai-purple", Name: "AI Purple", Description: "Default: purple accent with lavender body text", Author: "roboticus", Swatch: "#6366f1",
 		Variables: map[string]string{
 			"--bg": "#0a0a0a", "--surface": "#1a1a2e", "--accent": "#6366f1",
 			"--text": "#e0e0e0", "--highlight": "#818cf8", "--secondary": "#a78bfa",
@@ -40,7 +40,7 @@ var builtinThemes = []ThemeManifest{
 		},
 		Fonts:   []string{"https://fonts.googleapis.com/css2?family=VT323&display=swap"},
 		Version: "1.0.0", Source: "builtin"},
-	{ID: "psychedelic-freakout", Name: "Psychedelic Freakout", Description: "Mind-melting color cycling chaos — not for the faint of heart", Author: "roboticus", Swatch: "#ff00ff",
+	{ID: "psychedelic-freakout", Name: "Psychedelic Freakout", Description: "Mind-melting color cycling chaos, not for the faint of heart", Author: "roboticus", Swatch: "#ff00ff",
 		Variables: map[string]string{
 			"--bg": "#0a0014", "--surface": "#1a0028", "--surface-2": "#2a0042",
 			"--accent": "#ff00ff", "--text": "#ff88ff", "--muted": "#cc66cc",
@@ -133,7 +133,7 @@ var catalogThemes = []ThemeManifest{
 		},
 		Fonts:   []string{"https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap"},
 		Version: "1.0.0", Source: "catalog"},
-	{ID: "minimal", Name: "Minimal", Description: "High-contrast grayscale with no distractions — accessibility focused", Author: "Roboticus", Swatch: "#ffffff",
+	{ID: "minimal", Name: "Minimal", Description: "High-contrast grayscale with no distractions, accessibility focused", Author: "Roboticus", Swatch: "#ffffff",
 		Variables: map[string]string{
 			"--bg": "#1a1a1a", "--surface": "#2a2a2a", "--surface-2": "#333333",
 			"--accent": "#ffffff", "--text": "#cccccc", "--muted": "#888888",
@@ -151,7 +151,7 @@ var catalogThemes = []ThemeManifest{
 		},
 		Fonts:   []string{"https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap"},
 		Version: "1.0.0", Source: "catalog"},
-	{ID: "ancient-castle", Name: "Ancient Castle", Description: "Dark medieval fortress with stone and iron — for the keeper of secrets", Author: "Roboticus", Swatch: "#8b7355",
+	{ID: "ancient-castle", Name: "Ancient Castle", Description: "Dark medieval fortress with stone and iron, for the keeper of secrets", Author: "Roboticus", Swatch: "#8b7355",
 		Variables: map[string]string{
 			"--bg": "#1a1510", "--surface": "#2a2318", "--surface-2": "#352d20",
 			"--accent": "#8b7355", "--text": "#d4c8a8", "--muted": "#9b8b6f",

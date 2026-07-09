@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"strings"
 	"testing"
 
 	"roboticus/internal/session"
@@ -259,6 +260,67 @@ func TestBuildVerificationContext_PrefersPipelineTaskHints(t *testing.T) {
 	}
 	if !ctx.RequiresActionPlan {
 		t.Fatal("expected remediation-oriented subgoal to require action plan coverage")
+	}
+}
+
+// TestVerifyResponse_IgnoresNonContentDirectivesInCoverage is the subgoal_coverage
+// false-negative RCA (issue #172). The decomposition emits non-content directives —
+// brevity/format, tool-routing, method ("use tools not memory"), conditional fallback
+// ("if the source is unavailable, say the blocker") — as subgoals. verificationGoalCovered
+// is a keyword matcher that can never credit them (a correct answer satisfies them by its
+// FORM/METHOD, not by restating their keywords), so they inflate the denominator and fire
+// subgoal_coverage on a complete answer. Each is enforced by a dedicated gate already
+// (output-contract, tool-evidence, freshness), so they must not count as content coverage.
+func TestVerifyResponse_IgnoresNonContentDirectivesInCoverage(t *testing.T) {
+	cases := []struct {
+		name     string
+		subgoals []string
+		content  string
+	}{
+		{
+			name:     "brevity",
+			subgoals: []string{"what is the current weather in Meyrin", "keep it brief"},
+			content:  "The current weather in Meyrin is sunny, 22°C.",
+		},
+		{
+			name:     "tool_routing",
+			subgoals: []string{"report the page title", "use the Playwright MCP or another available browser or web tool to open https://example.com"},
+			content:  `The page title is "Example Domain".`,
+		},
+		{
+			name:     "conditional_external_evidence",
+			subgoals: []string{"give the current weather in Zurich", "use current external evidence if available; if the source is unavailable, say the concrete blocker instead of guessing"},
+			content:  "The weather in Zurich right now is clear, 23°C.",
+		},
+		{
+			name:     "method_not_from_memory",
+			subgoals: []string{"tell me the observed page title", "use tools now rather than answering from memory"},
+			content:  `The observed page title is "Example Domain".`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := VerificationContext{UserPrompt: strings.Join(tc.subgoals, ". "), Subgoals: tc.subgoals}
+			result := VerifyResponse(tc.content, ctx)
+			if result.HasIssue("subgoal_coverage") {
+				t.Fatalf("a non-content directive must not fire subgoal_coverage on a complete answer, got %+v", result.Issues)
+			}
+		})
+	}
+}
+
+// TestVerifyResponse_StillFailsRealUncoverageAlongsideDirective guards the fix from
+// over-reaching: excluding a non-content directive must NOT suppress a genuine content
+// coverage failure. Two real content parts + a brevity directive, one content part
+// uncovered → subgoal_coverage must still fire.
+func TestVerifyResponse_StillFailsRealUncoverageAlongsideDirective(t *testing.T) {
+	ctx := VerificationContext{
+		UserPrompt: "Explain the root cause and propose a remediation plan. Keep it brief.",
+		Subgoals:   []string{"Explain the root cause", "propose a remediation plan", "keep it brief"},
+	}
+	result := VerifyResponse("The root cause was a stale cache entry in the billing service.", ctx)
+	if !result.HasIssue("subgoal_coverage") {
+		t.Fatalf("a genuinely uncovered content part must still fire subgoal_coverage, got %+v", result.Issues)
 	}
 }
 

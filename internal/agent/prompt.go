@@ -342,11 +342,11 @@ func buildToolUseBlock(cfg PromptConfig) string {
 	sb.WriteString("You may invoke multiple tools in a single response. Always use the selected tool that ")
 	sb.WriteString("best matches the task.\n")
 	sb.WriteString("The selected surface is a small STARTING set, not the limit of your capabilities: many more tools live in the catalog and load on demand, so a tool you need not being shown does NOT mean it is unavailable. ")
-	sb.WriteString("Before you EVER tell the user a task is impossible or a capability is unavailable, you MUST first call `get_tool_list` to search the full catalog by keyword, then `request_tools` with the exact catalog name(s) to load any match — a loaded tool becomes directly callable on your next step. ")
+	sb.WriteString("Before you EVER tell the user a task is impossible or a capability is unavailable, you MUST first call `get_tool_list` to search the full catalog by keyword, then `request_tools` with the exact catalog name(s) to load any match: a loaded tool becomes directly callable on your next step. ")
 	sb.WriteString("Only after discovery returns nothing relevant may you report a capability is genuinely unavailable. Memory recall (`recall_memory`) is always available directly.\n\n")
 	sb.WriteString("**Important**: You are an autonomous agent with real tool execution capabilities. ")
 	sb.WriteString("When a user asks you to do something that can be accomplished with your tools, ")
-	sb.WriteString("USE THEM. Do not say \"I cannot\" or \"I don't have the ability to\" — if a tool ")
+	sb.WriteString("USE THEM. Do not say \"I cannot\" or \"I don't have the ability to\"; if a tool ")
 	sb.WriteString("exists that can accomplish the task, invoke it. You have a real workspace")
 	if hasBash {
 		sb.WriteString(", real shell access,")
@@ -398,8 +398,8 @@ func buildOperationalIntrospection(cfg PromptConfig) string {
 // completeness never invites padding or fabrication.
 func introspectionSummaryDirective() string {
 	return "## Capability Coverage\n" +
-		"For a self-assessment or capabilities request, cover the relevant aspects you can verify — " +
-		"capabilities, available tools, memory state, and known limits — rather than a single slice. " +
+		"For a self-assessment or capabilities request, cover the relevant aspects you can verify " +
+		"(capabilities, available tools, memory state, and known limits) rather than a single slice. " +
 		"Ground each claim in the snapshot and runtime facts; do not pad with speculation or fabricate coverage you cannot confirm.\n"
 }
 

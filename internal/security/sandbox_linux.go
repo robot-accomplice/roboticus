@@ -186,7 +186,7 @@ func HandleLandlockReexec() {
 		// unconfined when confinement was demanded would be a silent security
 		// downgrade.
 		if errors.Is(err, unix.ENOSYS) {
-			log.Warn().Err(err).Msg("Landlock unsupported on this kernel — child runs UNCONFINED")
+			log.Warn().Err(err).Msg("Landlock unsupported on this kernel, child runs UNCONFINED")
 		} else {
 			fmt.Fprintf(os.Stderr, "landlock shim: %v\n", err)
 			os.Exit(126)

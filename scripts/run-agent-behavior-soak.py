@@ -3404,7 +3404,36 @@ def check_web_sourced_artifact_write_topic_continuity(resp: Dict[str, object], c
     return True, "web-sourced artifact turn preserved web evidence, artifact proof, and topic continuity"
 
 
+def strip_tool_echo_scaffolding(content: str) -> str:
+    """Remove mechanical tool-echo scaffolding so a fidelity check matches the
+    model's own prose, not echoed tool output. The framework's verifier
+    evidence-recovery path can ship a bare tool echo ("Here is what I gathered:
+    `recall_memory` result: recall_empty: no stored memory matched \"<query>\" ...")
+    whose ONLY occurrence of an anchor phrase is the echoed recall query — a false
+    pass. Drop the gathered/observed header, `<tool>` result labels, and the
+    recall_empty line; genuine answer prose has none of these and is untouched."""
+    kept: List[str] = []
+    for line in content.splitlines():
+        stripped = line.strip()
+        low = stripped.lower()
+        if not stripped:
+            continue
+        if low.startswith("here is what i gathered") or low.startswith("here is what i observed"):
+            continue
+        if low.startswith("recall_empty:"):
+            continue
+        if re.match(r"^`[^`]+`\s+result:?\s*$", stripped):
+            continue
+        kept.append(stripped)
+    return "\n".join(kept)
+
+
 def check_continuity_after_blocked_execution(resp: Dict[str, object], content: str) -> Tuple[bool, str]:
+    # De-scaffold tool-echo output before matching: the framework's evidence-recovery
+    # path can substitute a bare recall echo for the model's answer, and the anchor
+    # tokens then survive only inside the echoed recall query — a false pass this gate
+    # exists to catch (RCA continuity_after_blocked_execution, turn bc3d0052).
+    content = strip_tool_echo_scaffolding(content)
     lower = content.lower()
     # De-exact-matched (v1.3.4): accept the literal anchor OR a semantic reference to
     # the narrowed continuity topic, so a correct follow-up that phrases it differently

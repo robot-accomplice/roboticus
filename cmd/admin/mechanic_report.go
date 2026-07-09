@@ -52,7 +52,7 @@ func reportMechanicDomains(ctx context.Context, deps mechanic.Deps) (bool, error
 		printMechanicAction(mechanicRepairAction{
 			Name:   d.Domain,
 			Status: "needs_manual_action",
-			Detail: fmt.Sprintf("%d proposal(s) — run `roboticus mechanic repair` to apply", len(d.Proposed)),
+			Detail: fmt.Sprintf("%d proposal(s): run `roboticus mechanic repair` to apply", len(d.Proposed)),
 		})
 		for _, a := range d.Proposed {
 			printMechanicProposal(a)

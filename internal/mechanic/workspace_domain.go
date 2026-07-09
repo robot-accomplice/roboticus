@@ -153,7 +153,7 @@ func (d workspaceDomain) proposeJudgeActions(cands []ambiguousCandidate) []Actio
 	out := make([]Action, 0, len(cands))
 	for _, c := range cands {
 		out = append(out, Action{
-			Summary:  fmt.Sprintf("%s: %s %s — %s", c.evidence.RelPath, judgeProposalMarker, "ambiguous file classified as detritus", c.evidence.WhyFlagged),
+			Summary:  fmt.Sprintf("%s: %s %s: %s", c.evidence.RelPath, judgeProposalMarker, "ambiguous file classified as detritus", c.evidence.WhyFlagged),
 			Reversal: "decline the proposal; nothing is moved until confirmed",
 		})
 	}

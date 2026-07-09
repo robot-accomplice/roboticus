@@ -67,7 +67,7 @@ func (d modelFitDomain) Repair(ctx context.Context, _ bool) (DomainReport, error
 	}
 	report.Detail = *rec
 	report.Proposed = []Action{{
-		Summary: fmt.Sprintf("%s — switch the local chat model to %s (%s). %s",
+		Summary: fmt.Sprintf("%s. Switch the local chat model to %s (%s). %s",
 			rec.Conclusion, rec.RecommendedID, rec.RecommendedLabel, rec.Evidence),
 		Reversal: "advisory only; switch via the Models page or `roboticus models install`, which downloads + pins + restarts",
 	}}

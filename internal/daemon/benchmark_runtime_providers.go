@@ -65,7 +65,7 @@ func pruneUnreachableBundledChat(providers []llm.Provider, reachable func() bool
 	for _, p := range providers {
 		if p.Name == llm.SidecarChatProviderName && !reachable() {
 			log.Warn().Str("provider", p.Name).
-				Msg("benchmark: bundled chat host is not reachable on its sidecar port — skipping it (start the daemon to benchmark the bundled local model)")
+				Msg("benchmark: bundled chat host is not reachable on its sidecar port, skipping it (start the daemon to benchmark the bundled local model)")
 			continue
 		}
 		out = append(out, p)

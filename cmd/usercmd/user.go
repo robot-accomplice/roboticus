@@ -264,7 +264,7 @@ func newGrantPresetCmd() *cobra.Command {
 		Short: "Bind a channel identity to a packaged role preset (e.g. assistant, read-only)",
 		Long: "Atomically binds the (channel, sender_id) identity to a user, assigns the preset\n" +
 			"as its role (with the preset's code-defined authority), and installs the preset's\n" +
-			"starting tool policy for that role — unless the role's policy was already customized\n" +
+			"starting tool policy for that role, unless the role's policy was already customized\n" +
 			"(then it is left as-is). See available presets: roboticus user presets.",
 		Args: cobra.ExactArgs(3),
 		RunE: func(_ *cobra.Command, args []string) error {
@@ -301,7 +301,7 @@ func newRolePolicyCmd() *cobra.Command {
 		Use:   "role-policy <role>",
 		Short: "View or set a role's tool policy (restrict which tools the role may call)",
 		Long: "Restrict which tools the agent may call on behalf of a bound user of the given role.\n" +
-			"Layered on top of authority gating and purely restrictive — a policy can only forbid\n" +
+			"Layered on top of authority gating and purely restrictive: a policy can only forbid\n" +
 			"tools, never grant one the role's authority would deny.\n\n" +
 			"  --deny t1,t2    forbid these tools (allow all others)\n" +
 			"  --allow t1,t2   allow ONLY these tools (forbid all others)\n" +

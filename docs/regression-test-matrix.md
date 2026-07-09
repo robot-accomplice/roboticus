@@ -1101,15 +1101,35 @@ Blocking commands for feature-complete releases:
 | R-144-11 | **Render-2 overlay drops history-duplicated sections without losing facts (RCA #1).** `TOTOF.RenderOverlay` / `ContinuationArtifact.RenderOverlay` emit only open issues + finalization/continuation instruction (facts sourced from the conversation history above the overlay); the full `Render()` still carries everything for the legacy `Messages()` path. | `internal/session/reflection_overlay_test.go::{TestTOTOF_RenderOverlay_OmitsHistoryDuplicates,TestContinuationArtifact_RenderOverlay_OmitsHistoryDuplicates}` | L1 |
 | R-144-12 | **Session-less router selections are audited (CC-4, Rule 14).** A background `Complete` with no turn/session in ctx writes a distinct auditable `model_selection_events` row (unique `bg-` sentinel turn id, `-background` strategy), so a context-free router decision is no longer silently unrecorded and two background calls are not collapsed by the upsert. | `internal/llm/model_selection_event_test.go::TestRecordModelSelection_SessionlessBackgroundCallIsAudited` | L1 |
 
-> **v1.4.4 live (non-CI) gates** — full 10-runner `just soak-suite` GREEN on the frozen release
-> HEAD (`8605c0b3`, dev instance, DeepSeek for behavior runners; bundled local stack for
-> embedder/local-chat-host), scorecard in `docs/releases/v1.4.4-release-notes.md`; ABORT premortem
-> on the frozen HEAD (`docs/releases/v1.4.4-abort.md`). The dark-memory (CC-3) and
+> **Foundation-RCA (CC-1/2/3/4) live gates** — full 10-runner `just soak-suite` GREEN on the
+> foundation-RCA frozen HEAD (`8605c0b3`, dev instance, DeepSeek for behavior runners; bundled local
+> stack for embedder/local-chat-host). This block ships in **v1.5.0**: the foundation-RCA core was
+> assembled as v1.4.4 but consolidated into v1.5.0 before tagging, and the consolidated release
+> re-runs the suite (see the R-150 gate note). Scorecard / ABORT premortem in
+> `docs/releases/v1.5.0-release-notes.md` / `docs/releases/v1.5.0-abort.md`. The dark-memory (CC-3) and
 > toolless-stall/breaker (CC-1) fixes were root-caused from recorded prod state
 > (`docs/releases/foundation-rca.md`): 584/779 active semantic memories missing from `memory_fts`, a
 > live `status=degraded` correct turn on Duncan, and 47,541 recorded background cloud distillation
 > calls. The Render-2 overlay compaction is soak-gated (not unit-test-gated) and isolated for
 > independent revert.
+
+### R-150: v1.5.0 consolidation — Hugging Bay catalog source + CI reliability
+
+> Additional hardening layered on the foundation-RCA core (R-144) in the v1.5.0 consolidated release.
+> R-150 = v1.5.0, consistent with the R-140/R-141/R-144 = v1.4.0/v1.4.1/v1.4.4 convention.
+
+| ID | Behavior pinned | Test(s) | Layer |
+|----|-----------------|---------|-------|
+| R-150-1 | **Hugging Bay is a selectable catalog source behind one interface.** `catalog.ByName` resolves huggingface (default) / huggingbay with aliases and errors on an unknown source; the Hugging Bay `Source` parses the live `downloadable-files` shape into installable GGUFs (format/hash/projector filtering, smallest-first sort, absolute download URL, Q4_K_M preference, not-found). | `internal/catalog/source_test.go`, `internal/catalog/huggingbay_test.go` | L1 |
+| R-150-2 | **A URL-sourced GGUF is provisionable and locates its bytes without a HF revision.** `GGUFSpec.DownloadURL` honours an explicit `url`; `IsConfigured` accepts url-or-revision so a Hugging Bay pin (no HF commit sha) is valid, and the SHA-256 fail-closed verification in `ProvisionGGUF` is unchanged (origin-agnostic trust boundary). | `internal/llm` chat-sidecar/embedder-gguf tests | L1 |
+| R-150-3 | **CI fuzzing tolerates the coordinator deadline race, never a real crasher.** The Soak + Extended Fuzz job routes through `scripts/ci-fuzz.sh`, which fails on any reproducer/panic/timeout but tolerates a bare `context deadline exceeded` with no reproducer (the Go fuzzing shutdown race under runner contention). | `scripts/ci_genuine_run_test.go`, `scripts/ci_workflow_contract_test.go` (job names/keys); `scripts/ci-fuzz.sh` | L0/L1 |
+| R-150-4 | **Config changes are detected by content hash, not mtime.** `ConfigWatcher` reloads when the file content changes even if the mtime is unchanged (two writes sharing a coarse Windows mtime tick), closing both a CI flake and a latent same-tick-edit correctness bug. | `internal/core/config_watcher_test.go::TestConfigWatcher_DetectsContentChangeWithUnchangedMtime` | L1 |
+| R-150-5 | **User-facing CLI output has no em dashes and the mechanic block wraps/aligns.** An AST guard fails the build on any em dash in a user-facing `.go` string literal; the mechanic proposal/status block wraps within its column and aligns the status column. | `cmd/no_em_dash_in_output_test.go`, `cmd/admin/mechanic_render_format_test.go` | L1 |
+
+> **v1.5.0 live gates** — the full 10-runner `just soak-suite` is re-run on the frozen v1.5.0 HEAD
+> (dev instance, DeepSeek for behavior runners; bundled local stack for embedder/local-chat-host) and
+> an ABORT premortem is done on that HEAD; scorecard/verdict land in
+> `docs/releases/v1.5.0-release-notes.md` / `docs/releases/v1.5.0-abort.md` before the tag is cut.
 
 ## Governance Rules
 

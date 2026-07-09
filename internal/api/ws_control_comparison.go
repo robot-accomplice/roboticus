@@ -39,7 +39,7 @@ func handleComparisonRunExerciseControl(deps WSHandlerDeps, cmd ControlCommand) 
 	if running, err := db.RunningBenchmarks(context.Background(), deps.Store, db.DefaultBenchmarkStaleAfter); err == nil {
 		if rb, ok := running[model]; ok {
 			return controlErrorWithRequest("models.comparison.run_exercise.error", "already_running",
-				fmt.Sprintf("a benchmark for %s is already underway (run %s, started by %s at %s) — let it finish or cancel it first", model, rb.RunID, rb.Initiator, rb.StartedAt), nil, requestID)
+				fmt.Sprintf("a benchmark for %s is already underway (run %s, started by %s at %s); let it finish or cancel it first", model, rb.RunID, rb.Initiator, rb.StartedAt), nil, requestID)
 		}
 	}
 	if !exerciseRuns.start(model) {

@@ -21,7 +21,7 @@ var walletImportCmd = &cobra.Command{
 	Long: `Import a user-supplied secp256k1 private key so the agent signs from YOUR
 wallet rather than a roboticus-generated one.
 
-The key is read from a file (--key-file) or piped via stdin — never from the
+The key is read from a file (--key-file) or piped via stdin, never from the
 command line, so it is not written to your shell history. It is stored encrypted
 with a keystore-managed passphrase. roboticus keeps no copy of your key beyond
 the encrypted file at wallet.path.`,
@@ -39,7 +39,7 @@ the encrypted file at wallet.path.`,
 			return fmt.Errorf("wallet import: open keystore: %w", err)
 		}
 		if !ks.IsUnlocked() {
-			return fmt.Errorf("wallet import: keystore is locked — cannot manage the wallet passphrase")
+			return fmt.Errorf("wallet import: keystore is locked; cannot manage the wallet passphrase")
 		}
 
 		key, err := readImportKey(cmd)
@@ -56,7 +56,7 @@ the encrypted file at wallet.path.`,
 		if err != nil {
 			return err
 		}
-		cmdutil.PrintOK("imported — the agent will sign from your wallet")
+		cmdutil.PrintOK("imported: the agent will sign from your wallet")
 		cmdutil.PrintNote("address: %s", w.Address())
 		cmdutil.PrintNote("self-custody: roboticus stores only the encrypted key at %s", cfg.Wallet.Path)
 		return nil

@@ -76,7 +76,7 @@ func (t *McpStatusTool) Execute(_ context.Context, _ string, _ *Context) (*Resul
 		case !s.Enabled:
 			fmt.Fprintf(&b, "- %s: disabled in config\n", s.Name)
 		case s.OAuth:
-			fmt.Fprintf(&b, "- %s: NOT connected — OAuth server needs authorization; run `roboticus mcp auth %s`", s.Name, s.Name)
+			fmt.Fprintf(&b, "- %s: NOT connected (OAuth server needs authorization); run `roboticus mcp auth %s`", s.Name, s.Name)
 			if known && st.Error != "" {
 				fmt.Fprintf(&b, " (last error: %s)", st.Error)
 			}
@@ -89,7 +89,7 @@ func (t *McpStatusTool) Execute(_ context.Context, _ string, _ *Context) (*Resul
 		}
 	}
 	if len(needAuth) > 0 {
-		fmt.Fprintf(&b, "\nNeeds authorization: %s — tell the operator to run `roboticus mcp auth <name>` for each.", strings.Join(needAuth, ", "))
+		fmt.Fprintf(&b, "\nNeeds authorization: %s; tell the operator to run `roboticus mcp auth <name>` for each.", strings.Join(needAuth, ", "))
 	}
 	return &Result{Output: strings.TrimRight(b.String(), "\n"), Source: "builtin"}, nil
 }

@@ -73,7 +73,7 @@ func restartedDaemonStatus(cfg *core.Config, oldPID int, timeout time.Duration) 
 			// truthfully rather than dropping to a bare "running" with no PID.
 			raw, display := daemonStatus(cfg)
 			if raw == "running" && display == "running" {
-				return "running (new PID pending — run `roboticus daemon status`)"
+				return "running (new PID pending: run `roboticus daemon status`)"
 			}
 			return display
 		}
@@ -142,7 +142,7 @@ func newServiceStartCmd() *cobra.Command {
 			cmdutil.PrintSection("Daemon · start")
 			raw, display := daemonStatus(&cfg)
 			if raw == "running" {
-				cmdutil.PrintNote("already %s — start skipped", display)
+				cmdutil.PrintNote("already %s, start skipped", display)
 				return nil
 			}
 			cmdutil.PrintStep("was: %s", display)
@@ -150,7 +150,7 @@ func newServiceStartCmd() *cobra.Command {
 				return fmt.Errorf("start failed: %w", err)
 			}
 			_, after := daemonStatus(&cfg)
-			cmdutil.PrintOK("started — now: %s", after)
+			cmdutil.PrintOK("started, now: %s", after)
 			return nil
 		},
 	}
@@ -168,7 +168,7 @@ func newServiceStopCmd() *cobra.Command {
 			cmdutil.PrintSection("Daemon · stop")
 			raw, display := daemonStatus(&cfg)
 			if raw != "running" {
-				cmdutil.PrintWarn("no daemon is running — stop aborted")
+				cmdutil.PrintWarn("no daemon is running, stop aborted")
 				return nil
 			}
 			cmdutil.PrintStep("stopping %s", display)
@@ -176,7 +176,7 @@ func newServiceStopCmd() *cobra.Command {
 				return fmt.Errorf("stop failed: %w", err)
 			}
 			_, after := daemonStatus(&cfg)
-			cmdutil.PrintOK("stopped — now: %s", after)
+			cmdutil.PrintOK("stopped, now: %s", after)
 			return nil
 		},
 	}
@@ -198,7 +198,7 @@ func newServiceRestartCmd() *cobra.Command {
 			if err := daemon.Control(&cfg, "restart"); err != nil {
 				return fmt.Errorf("restart failed: %w", err)
 			}
-			cmdutil.PrintOK("restarted — now: %s", restartedDaemonStatus(&cfg, oldPID, restartPIDReportTimeout))
+			cmdutil.PrintOK("restarted, now: %s", restartedDaemonStatus(&cfg, oldPID, restartPIDReportTimeout))
 			return nil
 		},
 	}
@@ -236,7 +236,7 @@ func newServiceUninstallCmd() *cobra.Command {
 			}
 			cmdutil.PrintSection("Daemon · uninstall")
 			if raw, display := daemonStatus(&cfg); raw == "running" {
-				cmdutil.PrintNote("daemon is %s — uninstalling leaves it running until next stop", display)
+				cmdutil.PrintNote("daemon is %s; uninstalling leaves it running until next stop", display)
 			}
 			if err := daemon.Uninstall(&cfg); err != nil {
 				return fmt.Errorf("uninstall failed: %w", err)

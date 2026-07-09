@@ -53,7 +53,7 @@ var circuitResetCmd = &cobra.Command{
 
 var circuitOpenCmd = &cobra.Command{
 	Use:   "open [provider]",
-	Short: "Quarantine a provider — force its breaker open to halt a runaway loop (operator kill-switch)",
+	Short: "Quarantine a provider: force its breaker open to halt a runaway loop (operator kill-switch)",
 	Long: "Force-open (quarantine) a provider's circuit breaker so the router stops " +
 		"sending it traffic. Use this to surgically halt a runaway or flapping provider " +
 		"loop without killing the daemon. It stays quarantined until you run " +
@@ -69,7 +69,7 @@ var circuitOpenCmd = &cobra.Command{
 			return err
 		}
 		cmdutil.OutputResult(result, func(any) {
-			fmt.Printf("quarantined provider %s (breaker forced open) — restore with `roboticus circuit reset %s`\n", args[0], args[0])
+			fmt.Printf("quarantined provider %s (breaker forced open); restore with `roboticus circuit reset %s`\n", args[0], args[0])
 		})
 		return nil
 	},
@@ -107,9 +107,9 @@ func printBreakerStatus(data any) {
 		funding := "ok"
 		if tripped, _ := entry["credit_tripped"].(bool); tripped {
 			anyUnfunded = true
-			funding = "unfunded — paused"
+			funding = "unfunded, paused"
 			if probing, _ := entry["credit_probing"].(bool); probing {
-				funding = "unfunded — retrying"
+				funding = "unfunded, retrying"
 			}
 		}
 		rows = append(rows, []string{provider, health, funding})
