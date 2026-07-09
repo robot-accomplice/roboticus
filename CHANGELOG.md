@@ -4,9 +4,13 @@ All notable changes to Roboticus are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [1.4.4] - 2026-07-09
+## [1.5.0] - 2026-07-09
 
-Foundation-RCA remediation release. Everything since v1.4.3 traces to a single root-cause pass
+Consolidated release. Its core is a foundation-RCA remediation pass; on top of that it lands the
+first alternative model-catalog source (**Hugging Bay**, the feature that makes this a minor bump),
+a batch of evidence-recovery and verifier-coverage correctness fixes, a systemic CLI-output
+formatting fix, two CI-reliability fixes, and a crypto dependency bump. The foundation-RCA core:
+everything in it traces to a single root-cause pass
 (`docs/releases/foundation-rca.md`) that collapsed a cluster of fidelity, recall, and
 local-primary symptoms into four common causes, each fixed here: **CC-1** — the control and
 diagnostic plane was calibrated for cloud, so the circuit breaker was net-harmful on a sole-local
@@ -16,11 +20,19 @@ scramble, and verifier repairs to be wasted; **CC-3** — an `active` memory was
 recallable (its derived FTS/embedding index was gutted on decay, leaving ~75% of active memory dark
 and producing false "no memory" denials); and **CC-4** — non-primary and background paths ran
 context-free and drifted to cloud (the recorded 47,541 `gpt-4o-mini` distillation calls). Gated by
-`go test -race`, an ABORT premortem on the frozen HEAD, and the full behavioral soak (all 10 runners
-green).
+`go test -race`, an ABORT premortem on the frozen HEAD, and the full behavioral soak.
 
 ### Added
 
+- **Hugging Bay as a selectable model-catalog source:** `roboticus models catalog {search,files,install}`
+  and the dashboard Catalog controls can now discover and install GGUF chat models from
+  [Hugging Bay](https://huggingbay.xyz) as well as HuggingFace, selected with `--source huggingbay`
+  (CLI) or the `source` control param (dashboard). A new `internal/catalog.Source` interface fronts
+  both registries; `GGUFSpec` gains an optional `url` so a source that hosts files by a self-contained
+  URL (rather than a repo/revision/file triple) can be installed and re-provisioned on restart. The
+  SHA-256 pin remains the single trust boundary: downloaded bytes are fail-closed verified against the
+  resolved hash regardless of origin, so an alternative source's hosted bytes are untrusted and the
+  content hash is the control (identical guarantee to the HuggingFace path).
 - **Recall index-health coverage gauge:** `RunHygiene` records, after the reactivation FTS rebuild,
   the active-memory total and how many active rows are still missing their FTS row
   (`HygieneReport.ActiveMemoryTotal` / `ActiveMemoryMissingFTSAfter`, via a `db.MemoryIndexHealth`
@@ -52,6 +64,10 @@ green).
   instruction, cutting a re-prefill worth roughly 37% of local prefill on those inferences.
 - **Go toolchain bumped to 1.26.5** (the `go` directive in `go.mod`, which CI reads), patching the
   reachable `crypto/tls` stdlib vulnerability GO-2026-5856.
+- **`golang.org/x/crypto` bumped 0.49.0 → 0.52.0** (dependabot security update).
+- **The onboarding interview may use the best available model (R2 decision):** resolving the product
+  call noted above, the first-run interview is allowed to route to the strongest model rather than the
+  pinned local maintenance route, so onboarding quality is not floor-bound.
 
 ### Fixed
 
@@ -104,6 +120,24 @@ green).
   pathological runner slowness. They now route through one deadlock-scale constant
   (`gateDeadlockGuard = 30s`) — only a true hang trips it; the tight fairness/ordering assertions that
   slowness cannot break are kept.
+- **Evidence-recovery augments the model's answer instead of replacing it (issue #173):** the
+  post-success verifier retry was discarding a correct model answer and substituting recovered
+  evidence; it now augments, never replaces, so a right answer survives the recovery path. Evidence
+  projection also skips all memory-introspection (not only the empty-recall case), keeping the
+  projected evidence clean.
+- **Verifier subgoal-coverage excludes non-content directives (issue #172):** framework/scaffold
+  directive fragments were counted as uncovered subgoals, firing spurious coverage failures; they are
+  filtered before the coverage contract is evaluated.
+- **CLI / mechanic output honors the house formatting rules:** user-facing output had em dashes
+  (against the no-em-dash rule) and the mechanic proposal/status block did not wrap or column-align;
+  the block now wraps within its column, aligns the status column, and uses text-presentation warn/gear
+  glyphs so Windows Terminal does not eat the trailing space. An AST guard test fails the build on any
+  em dash in a user-facing string literal.
+- **CI fuzz + config-watcher flakes eliminated at root:** the Soak + Extended Fuzz job routed through
+  the deterministic `ci-fuzz.sh` guard so the Go fuzzing coordinator's benign "context deadline
+  exceeded" shutdown race under runner contention no longer fails the build (real crashers still fail),
+  and `ConfigWatcher` detects changes by content hash instead of mtime so two writes sharing a coarse
+  mtime tick (a Windows flake, and a latent same-tick-edit correctness bug) are no longer missed.
 
 ### Instrumentation
 
