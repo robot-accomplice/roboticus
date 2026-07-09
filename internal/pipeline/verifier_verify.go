@@ -328,23 +328,33 @@ func verifyCoverageAndPolicy(ctx VerificationContext, lowerContent string, allow
 		})
 	}
 
-	if len(ctx.Subgoals) >= 2 && !allowsArtifactBackedCompletion && !isVerbatimReproductionRequest(ctx.UserPrompt) {
+	// Size coverage against CONTENT subgoals only: non-content directives
+	// (brevity/format, tool-routing, method, conditional fallback) are satisfied
+	// by the answer's form/method, not by restating their keywords, so the keyword
+	// matcher below can never credit them. Counting them inflates the denominator
+	// and fires false subgoal_coverage on complete answers — the trigger that routed
+	// correct answers into evidence recovery (issue #172). They are enforced by
+	// dedicated gates (output-contract, tool-evidence, freshness) instead. The
+	// verbatim-reproduction guard (sibling fix on develop) still applies: a
+	// repeat-back request is graded by content preservation, not label coverage.
+	contentGoals := contentCoverageSubgoals(ctx.Subgoals)
+	if len(contentGoals) >= 2 && !allowsArtifactBackedCompletion && !isVerbatimReproductionRequest(ctx.UserPrompt) {
 		covered := 0
 		var uncovered []string
-		for _, goal := range ctx.Subgoals {
+		for _, goal := range contentGoals {
 			if verificationGoalCovered(goal, lowerContent) {
 				covered++
 			} else {
 				uncovered = append(uncovered, goal)
 			}
 		}
-		if covered < len(ctx.Subgoals) {
+		if covered < len(contentGoals) {
 			// Name the uncovered part(s), not just the count: the count alone
 			// ("covered 1/2") is non-actionable on retry — the model can't target
 			// what it can't see. Naming the unaddressed subgoal makes the bounded
 			// verifier retry able to close the gap (continuity_after_blocked_execution
 			// RCA: count-only feedback failed both retry attempts).
-			detail := fmt.Sprintf("the response appears to cover %d/%d requested parts", covered, len(ctx.Subgoals))
+			detail := fmt.Sprintf("the response appears to cover %d/%d requested parts", covered, len(contentGoals))
 			// Name only genuine user-requested parts; framework continuation
 			// scaffolds are excluded so the retry feedback never leaks them into
 			// the durable/mined transcript (assertNoFrameworkContinuationScaffold).
