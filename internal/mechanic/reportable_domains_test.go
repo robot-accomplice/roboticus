@@ -17,7 +17,7 @@ func TestReportableDomains_ExcludesAutoApplyDatabase(t *testing.T) {
 		got[d] = true
 	}
 	for _, want := range []string{
-		DomainConfig, DomainWorkspace, DomainPluginsSkills, DomainSecurity, DomainAutonomic,
+		DomainConfig, DomainWorkspace, DomainPluginsSkills, DomainSecurity, DomainAutonomic, DomainDisk,
 	} {
 		if !got[want] {
 			t.Fatalf("ReportableDomains missing propose-only domain %q", want)

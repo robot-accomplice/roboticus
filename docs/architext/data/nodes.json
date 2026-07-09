@@ -3184,7 +3184,9 @@
         "Run with SYSTEM authority by construction (framework code; no subagent delegation, no peer-trust gate); fail loud per domain and continue the pass.",
         "Surface the host hardware assessment (RAM, CPU, GPU backend, recommended chat model) in the mechanic diagnostics output.",
         "Conclude, recommend, and (on operator confirmation) act over the RCA instrumentation via three propose-only autonomic domains: AUTONOMIC reduces the local chat-host ctx_size when recorded turn_diagnostics show memory pressure; TOOL_BLOAT lowers tool_search top_k when recorded request-tool counts show a bloated tool surface; MODEL_FIT recommends a smaller/faster local chat model when the pinned model does not fit the measured host (advisory-only, never writes).",
-        "Keep every autonomic domain TierProposeOnly: each concludes from recorded state with a pure I/O-free conclude* function and writes only through a config-setter primitive after explicit operator confirmation — never auto-applied."
+        "Keep every autonomic domain TierProposeOnly: each concludes from recorded state with a pure I/O-free conclude* function and writes only through a config-setter primitive after explicit operator confirmation — never auto-applied.",
+        "Reclaim stale safety/undo artifacts via the propose-only DISK domain: retention-bounded, config-driven deletion of over-retention verified DB snapshots, corruption forensics, recovery snapshots, unpruned config-file/ad-hoc backups, and orphaned model weights. Retention IS the reversibility (the newest N of each class — the recovery window — are always retained); never auto-applied.",
+        "Sweep disposable-scratch workspace artifacts (author-declared `.scratch.md`/`.scratch.txt` suffix) via the propose-only WORKSPACE domain, reversibly quarantined on apply."
       ],
       "owner": "internal/mechanic",
       "sourcePaths": [
@@ -3192,6 +3194,9 @@
         "internal/mechanic/domains.go",
         "internal/mechanic/runner.go",
         "internal/mechanic/repair.go",
+        "internal/mechanic/disk_domain.go",
+        "internal/mechanic/disk_scan.go",
+        "internal/mechanic/workspace_domain.go",
         "internal/mechanic/autonomic.go",
         "internal/mechanic/autonomic_domain.go",
         "internal/mechanic/tool_bloat.go",
@@ -3212,6 +3217,8 @@
         "mechanic CLI (--repair, config-repair, autonomic)",
         "mechanic autonomic: the prompt-first operator ACT entry point that applies the propose-only autonomic domains — previously operator-unreachable (the heartbeat pointed at --repair, which does not drive these domains); NOTE this is a new top-level subcommand vs the rule mechanic-two-modes-only (surfaced for maintainer sign-off)",
         "dead-letter self-complete: the dead-letter check now prompt-first bulk-replays failed deliveries (ReplayAllDeadLetters), reversible; --json still surfaces needs_manual_action (no silent auto-drain)",
+        "disk domain (DISK): propose-only, config-driven retention reclaim of over-retention safety/undo artifacts and orphaned model weights (never auto-applied)",
+        "DiskReclaimReport heartbeat hook: report-only reclaimable-bytes nudge (disk_reclaimable=<size> across <n> artifact(s)); surfaces, never deletes",
         "maintenance heartbeat",
         "agent self-repair tool"
       ],
@@ -3227,12 +3234,14 @@
       ],
       "security": [
         "Sensitive domains (config and future workspace/plugins/skills/security) are never auto-applied; they propose and write only after explicit operator confirmation.",
-        "Runs with SYSTEM authority by construction; it is framework code and is decoupled from the peer-trust authority gate."
+        "Runs with SYSTEM authority by construction; it is framework code and is decoupled from the peer-trust authority gate.",
+        "The DISK domain is destructive to disk, including the mechanic's OWN recovery artifacts (DB snapshots, corruption forensics, recovery snapshots) that the database-corruption risk mitigation and Rule-14 RCA rely on; config-driven retention counts (defaults 3/1/3/7) bound how much recovery/RCA history survives, and it is propose-only — never auto-applied until the operator confirms via `roboticus mechanic --repair`."
       ],
       "observability": [
         "Unified report distinguishes auto-applied vs proposed actions; each action records what was done/proposed and how to reverse it (Rule 14).",
         "The maintenance heartbeat runs the three autonomic domains in PROPOSE mode each tick (reportAutonomicAvailable) and logs a warn-level nudge (ctx_size reduction, top_k reduction, or model-switch recommendation) without ever writing — surfaced through the same risk-tiered choke point as the config/workspace/plugins/security reports.",
-        "Maintenance ticks record elapsed duration and raise an overrun alarm when a pass exceeds its own heartbeat interval (OverrunBudget), because a maintenance pass contending with live turns on a small box is a real degradation (Rule 14)."
+        "Maintenance ticks record elapsed duration and raise an overrun alarm when a pass exceeds its own heartbeat interval (OverrunBudget), because a maintenance pass contending with live turns on a small box is a real degradation (Rule 14).",
+        "The maintenance heartbeat runs the DISK domain in PROPOSE mode each tick (reportDiskReclaimAvailable) and surfaces `disk_reclaimable=<size> across <n> artifact(s)` in the maintenance task message plus a warn-level nudge, without ever deleting."
       ],
       "relatedFlows": [],
       "relatedDecisions": [],

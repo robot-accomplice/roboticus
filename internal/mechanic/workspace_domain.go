@@ -52,16 +52,30 @@ var detritusExactNames = map[string]struct{}{
 // "important.tmp.md" (ends in .md) are NOT matched — only a file whose name
 // genuinely ends in one of these signatures is flagged.
 //
-// Deliberately EXCLUDED for safety: any "scratch prefix" convention. A grep of
+// Deliberately EXCLUDED for safety: any "scratch PREFIX" convention. A grep of
 // the codebase found no proven scratch/tmp naming convention for workspace
 // writes, so flagging by prefix would be guessing — omitted per the conservative
-// rule (flag only what we can prove is detritus).
+// rule (flag only what we can prove is detritus). The explicit, opt-in scratch
+// SUFFIX convention below is the sanctioned exception: a file is disposable only
+// if its author named it so.
 var detritusSuffixes = []string{
 	"~",     // editor backup (foo~)
 	".swp",  // vim swap
 	".swo",  // vim swap (secondary)
 	".tmp",  // generic temporary
 	".temp", // generic temporary
+}
+
+// scratchSuffixes are the EXPLICIT disposable-scratch naming convention: a file
+// whose base name ends in one of these opts in to being reclaimed by the mechanic.
+// Because the signal is an author-declared suffix (not age, size, or a guessed
+// prefix), an ordinary `.md`/`.txt` working file is never matched — only a file
+// deliberately named `<name>.scratch.md` / `<name>.scratch.txt`. This is the
+// deterministic sweep for agent-written scratch / cost-report artifacts; see
+// docs/configuration.md (the `[mechanic]` scratch convention).
+var scratchSuffixes = []string{
+	".scratch.md",
+	".scratch.txt",
 }
 
 // workspaceDomain tidies the agent workspace root. root is the expanded agent
@@ -244,6 +258,17 @@ func isDetritus(name string) bool {
 			return true
 		}
 	}
+	return isScratchArtifact(name)
+}
+
+// isScratchArtifact reports whether a base name opts in to the disposable-scratch
+// convention (ends in a scratchSuffix, with at least one character before it).
+func isScratchArtifact(name string) bool {
+	for _, suffix := range scratchSuffixes {
+		if len(name) > len(suffix) && strings.HasSuffix(name, suffix) {
+			return true
+		}
+	}
 	return false
 }
 
@@ -301,6 +326,11 @@ func detritusReason(name string) string {
 	for _, suffix := range detritusSuffixes {
 		if len(name) > len(suffix) && strings.HasSuffix(name, suffix) {
 			return "editor/temp suffix " + suffix
+		}
+	}
+	for _, suffix := range scratchSuffixes {
+		if len(name) > len(suffix) && strings.HasSuffix(name, suffix) {
+			return "disposable scratch artifact (convention: " + suffix + ")"
 		}
 	}
 	return "detritus"

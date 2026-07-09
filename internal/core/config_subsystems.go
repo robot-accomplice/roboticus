@@ -271,6 +271,50 @@ type BackupsConfig struct {
 // MechanicConfig holds local repair and quarantine settings.
 type MechanicConfig struct {
 	QuarantineRetentionDays int `json:"quarantine_retention_days" toml:"quarantine_retention_days" mapstructure:"quarantine_retention_days"`
+
+	// Disk-reclaim retention counts. Each bounds how many artifacts of a class the
+	// mechanic DISK domain keeps (newest-first); older ones are proposed for
+	// reclaim. 0 means "use the code default" (Effective* below) so the knob is
+	// config-driven, never a hardcoded literal in the domain.
+	DiskDBSnapshotRetentionCount      int `json:"disk_db_snapshot_retention_count" toml:"disk_db_snapshot_retention_count" mapstructure:"disk_db_snapshot_retention_count"`
+	DiskCorruptForensicRetentionCount int `json:"disk_corrupt_forensic_retention_count" toml:"disk_corrupt_forensic_retention_count" mapstructure:"disk_corrupt_forensic_retention_count"`
+	DiskRecoveryRetentionCount        int `json:"disk_recovery_retention_count" toml:"disk_recovery_retention_count" mapstructure:"disk_recovery_retention_count"`
+	DiskAdHocBackupRetentionCount     int `json:"disk_adhoc_backup_retention_count" toml:"disk_adhoc_backup_retention_count" mapstructure:"disk_adhoc_backup_retention_count"`
+}
+
+// EffectiveDiskDBSnapshotRetentionCount resolves the verified-DB-snapshot keep
+// count: the operator's value when set (>0), else the conservative default.
+func (c MechanicConfig) EffectiveDiskDBSnapshotRetentionCount() int {
+	if c.DiskDBSnapshotRetentionCount > 0 {
+		return c.DiskDBSnapshotRetentionCount
+	}
+	return DefaultDiskDBSnapshotRetentionCount
+}
+
+// EffectiveDiskCorruptForensicRetentionCount resolves the kept corruption-forensic
+// event-set count (newest N events retained as complete sets).
+func (c MechanicConfig) EffectiveDiskCorruptForensicRetentionCount() int {
+	if c.DiskCorruptForensicRetentionCount > 0 {
+		return c.DiskCorruptForensicRetentionCount
+	}
+	return DefaultDiskCorruptForensicRetentionCount
+}
+
+// EffectiveDiskRecoveryRetentionCount resolves the kept recovery-snapshot dir count.
+func (c MechanicConfig) EffectiveDiskRecoveryRetentionCount() int {
+	if c.DiskRecoveryRetentionCount > 0 {
+		return c.DiskRecoveryRetentionCount
+	}
+	return DefaultDiskRecoveryRetentionCount
+}
+
+// EffectiveDiskAdHocBackupRetentionCount resolves the kept count for unclassified
+// hand-named backups (config-file siblings + ad-hoc backups/ entries).
+func (c MechanicConfig) EffectiveDiskAdHocBackupRetentionCount() int {
+	if c.DiskAdHocBackupRetentionCount > 0 {
+		return c.DiskAdHocBackupRetentionCount
+	}
+	return DefaultDiskAdHocBackupRetentionCount
 }
 
 // ContextBudgetConfig holds per-layer context budget settings.
