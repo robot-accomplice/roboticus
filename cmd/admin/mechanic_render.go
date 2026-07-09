@@ -53,7 +53,14 @@ func printMechanicActionBodyTo(w io.Writer, action mechanicRepairAction) {
 	theme := mechanicCLITheme()
 	icon := mechanicStatusIcon(status)
 	name := theme.CLIFieldLabel(mechanicActionDisplayName(action.Name), mechanicActionNameWidth)
-	value := mechanicStatusText(status) + " " + action.Detail
+	// Pad the status word to a fixed column width so the detail column aligns across
+	// rows (status is plain ASCII, so len is its visible width); the colored status
+	// keeps its severity color and the trailing pad is uncolored spaces.
+	statusPad := mechanicStatusColWidth - len(status)
+	if statusPad < 0 {
+		statusPad = 0
+	}
+	value := mechanicStatusText(status) + strings.Repeat(" ", statusPad) + " " + action.Detail
 	_, _ = fmt.Fprintf(w, "%s%s %s\n", icon, name, value)
 	if action.SuggestedCommand != "" {
 		_, _ = fmt.Fprintln(w, theme.CLIFieldLine("    ", "Suggested", action.SuggestedCommand, 12))

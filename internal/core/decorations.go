@@ -21,11 +21,16 @@ const (
 
 // Status glyphs — Unicode default forms used by Theme and boot output.
 const (
-	GlyphOK      = "✓ "
-	GlyphError   = "✗ "
-	GlyphWarn    = "⚠ "
+	GlyphOK    = "✓ "
+	GlyphError = "✗ "
+	// GlyphWarn / GlyphGear carry a text-presentation variation selector (U+FE0E) so
+	// U+26A0 / U+2699 render as a single-cell TEXT glyph instead of a 2-cell emoji.
+	// Without it Windows Terminal renders them emoji-wide and swallows the trailing
+	// space, jamming the following label ("⚠config"). The selector is zero-width in
+	// CLIVisibleWidth (CLIStripANSI drops it), so column math is unaffected.
+	GlyphWarn    = "⚠︎ "
 	GlyphArrow   = "→ "
-	GlyphGear    = "⚙ "
+	GlyphGear    = "⚙︎ "
 	GlyphNeutral = "○ "
 )
 
