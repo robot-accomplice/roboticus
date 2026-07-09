@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"roboticus/internal/core"
 )
@@ -24,6 +25,13 @@ type GGUFSpec struct {
 	File     string // file name within the repo
 	SHA256   string // lowercase hex SHA256 of the file content (the Git-LFS oid)
 	Size     int64  // expected byte size (fast pre-hash sanity check)
+	// URL, when set, is the exact download URL to fetch the bytes from, overriding
+	// the HuggingFace-derived resolve URL. It exists for alternative catalog sources
+	// (e.g. Hugging Bay) whose hosted files are addressed by a self-contained URL
+	// rather than a repo/revision/file triple. The SHA256 pin still governs
+	// tamper-evidence: the origin of the URL is untrusted, the content hash is the
+	// control (identical fail-closed verification as the HF path).
+	URL string
 }
 
 // BundledNomicGGUF is the embedder the sidecar bundles: nomic-embed-text-v1.5 in
@@ -38,9 +46,15 @@ var BundledNomicGGUF = GGUFSpec{
 	Size:     274290560,
 }
 
-// DownloadURL builds the pinned-revision HuggingFace resolve URL. Using the
-// commit SHA (not /main) guarantees the bytes can't change under us.
+// DownloadURL returns the URL to fetch the pinned bytes from. An explicit spec.URL
+// (an alternative catalog source such as Hugging Bay) wins verbatim; otherwise it
+// builds the pinned-revision HuggingFace resolve URL. Using the commit SHA (not
+// /main) guarantees the HF bytes can't change under us; for a URL source the
+// SHA256 pin is what guarantees the same.
 func (s GGUFSpec) DownloadURL() string {
+	if u := strings.TrimSpace(s.URL); u != "" {
+		return u
+	}
 	return fmt.Sprintf("https://huggingface.co/%s/resolve/%s/%s", s.Repo, s.Revision, s.File)
 }
 

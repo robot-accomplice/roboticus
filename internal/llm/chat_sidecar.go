@@ -55,11 +55,18 @@ const SidecarChatSlots = 1
 // IsConfigured reports whether a GGUFSpec has been populated with the minimum
 // fields needed to provision it. A zero/partial spec means "no chat model
 // configured" and is the disabled signal, never an error.
+//
+// Provisioning needs Repo + File + SHA256 always, plus a way to locate the bytes:
+// either a HuggingFace Revision (the resolve URL is built from repo/revision/file)
+// OR an explicit URL (an alternative source such as Hugging Bay whose hosted file
+// is self-addressed). Requiring one of the two keeps HF-pinned specs unchanged
+// while admitting URL-sourced specs that legitimately have no HF commit SHA.
 func (s GGUFSpec) IsConfigured() bool {
+	locatable := strings.TrimSpace(s.Revision) != "" || strings.TrimSpace(s.URL) != ""
 	return strings.TrimSpace(s.Repo) != "" &&
-		strings.TrimSpace(s.Revision) != "" &&
 		strings.TrimSpace(s.File) != "" &&
-		strings.TrimSpace(s.SHA256) != ""
+		strings.TrimSpace(s.SHA256) != "" &&
+		locatable
 }
 
 // EffectiveChatHost resolves the chat host's enablement and the GGUF it should
@@ -100,6 +107,7 @@ func chatGGUFSpec(host core.LocalChatHostConfig) GGUFSpec {
 		File:     strings.TrimSpace(host.GGUF.File),
 		SHA256:   strings.TrimSpace(host.GGUF.SHA256),
 		Size:     host.GGUF.Size,
+		URL:      strings.TrimSpace(host.GGUF.URL),
 	}
 	if cfgSpec.IsConfigured() {
 		return cfgSpec
