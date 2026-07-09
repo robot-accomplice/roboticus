@@ -149,7 +149,7 @@ fields left at `0` are host-derived by the mechanic (see the Local Models wiki).
 | `enable_constrained_caller` | bool | `true` (when host enabled) | Run the LittleLamb grammar-constrained tool-caller as the default tool-decision path: on a no-native-tool-call turn where the model punted (empty / placeholder / promissory / false-denial draft) it forces a valid on-surface tool; a substantive direct answer is trusted and kept. Set `false` to opt out. |
 | `gpu_layers` | int | `0` (auto) | Layers to offload to the GPU; `0` lets the host decide. |
 | `ctx_size` | int | `0` (auto) | `llama-server` context window; `0` derives from RAM and clamps to a safe ceiling. |
-| `[models.local_chat_host.gguf]` | table | — | Pinned model: `repo`, `revision`, `file`, `sha256`, `size` (catalog entry). |
+| `[models.local_chat_host.gguf]` | table | — | Pinned model: `repo`, `revision`, `file`, `sha256`, `size` (catalog entry). An optional `url` overrides the download URL for models installed from an alternative source (Hugging Bay); HuggingFace models leave it unset and derive the URL from `repo`/`revision`/`file`. |
 
 ```toml
 [models.local_chat_host]
@@ -160,6 +160,15 @@ enable = true
 repo = "bartowski/Qwen2.5-3B-Instruct-GGUF"
 file = "Qwen2.5-3B-Instruct-Q4_K_M.gguf"
 ```
+
+**Catalog source.** `roboticus models catalog {search,files,install}` (and the
+dashboard Models > Catalog tab) discover and install GGUF chat models from a
+selectable source. The default is HuggingFace; pass `--source huggingbay` (dashboard:
+the `source` control param) to browse and install from
+[Hugging Bay](https://huggingbay.xyz), an open registry that mirrors HuggingFace
+artifacts and hosts the file bytes with a published per-file SHA-256. Either way the
+download is fail-closed verified against that hash before the model is pinned, so the
+source of the bytes is untrusted and the content hash is the control.
 
 ---
 

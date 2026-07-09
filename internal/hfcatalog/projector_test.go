@@ -18,8 +18,8 @@ func TestIsProjectorGGUF(t *testing.T) {
 		"Meta-Llama-3.1-8B-Instruct.Q5_K_M.gguf": false,
 	}
 	for name, want := range cases {
-		if got := isProjectorGGUF(name); got != want {
-			t.Errorf("isProjectorGGUF(%q) = %v, want %v", name, got, want)
+		if got := IsProjectorGGUF(name); got != want {
+			t.Errorf("IsProjectorGGUF(%q) = %v, want %v", name, got, want)
 		}
 	}
 }
