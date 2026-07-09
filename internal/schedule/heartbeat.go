@@ -70,6 +70,22 @@ func (d *HeartbeatDaemon) Tasks() []HeartbeatTask {
 	return out
 }
 
+// drainPendingTick removes a single tick a time.Ticker may have buffered while a
+// pass ran to completion. A time.Ticker keeps the most recent tick that arrived
+// while the receiver was busy (its channel holds one) and would deliver it
+// IMMEDIATELY on the next receive — firing the next pass back-to-back the instant a
+// long one finishes, which thrashes a single-slot local host. Draining it makes an
+// overrunning pass RESUME AT THE NEXT INTERVAL instead: the heartbeat runs each pass
+// to completion, then rests until the next real tick (single-flight; overlapping
+// triggers are dropped, never stacked). Non-blocking: a no-op when the pass finished
+// within its interval and nothing is buffered.
+func drainPendingTick(c <-chan time.Time) {
+	select {
+	case <-c:
+	default:
+	}
+}
+
 // Run starts the heartbeat loop. Blocks until context is cancelled.
 func (d *HeartbeatDaemon) Run(ctx context.Context, tickCtxFn func() *TickContext) {
 	ticker := time.NewTicker(d.interval)
@@ -107,6 +123,10 @@ func (d *HeartbeatDaemon) Run(ctx context.Context, tickCtxFn func() *TickContext
 					task.Run(ctx, tctx)
 				}
 			}
+
+			// Single-flight: an overrunning pass resumes at the next interval, not
+			// back-to-back. See drainPendingTick.
+			drainPendingTick(ticker.C)
 		}
 	}
 }
@@ -195,6 +215,9 @@ func (d *HeartbeatDaemon) RunDistributed(ctx context.Context, intervals DomainIn
 								Msg("heartbeat distributed task failed")
 						}
 					}
+					// Single-flight: a pass that overran its interval resumes at the
+					// next interval boundary, not back-to-back. See drainPendingTick.
+					drainPendingTick(ticker.C)
 				}
 			}
 		}(domain, tasks, interval)
