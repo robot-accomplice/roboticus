@@ -79,6 +79,17 @@ func gatheredToolEvidenceOutcome(ctx *GuardContext) (string, bool) {
 		if toolResultSignalsFailure(tr) {
 			continue
 		}
+		// Memory-introspection results (recall_memory, get_memory_stats) are model
+		// INPUT the answer is synthesized from — internal store contents, recall ids,
+		// trust scores, tier stats — not a user-facing observation to deliver.
+		// Projecting the raw form ships a redundant echo OVER the model's own synthesis
+		// and leaks internal scaffolding (soak RCA continuity_after_blocked_execution:
+		// an empty recall false-passed the keyword check; a non-empty recall dump raised
+		// system_prompt_leak). Skip them; the model's answer (preserved by
+		// augmentOrReplace) stands on its own.
+		if agenttools.ToolIsMemoryIntrospection(tr.ToolName) {
+			continue
+		}
 		body := strings.TrimSpace(tr.Output)
 		if tr.ReadProof != nil && strings.TrimSpace(tr.ReadProof.Content) != "" {
 			body = strings.TrimSpace(tr.ReadProof.Content)

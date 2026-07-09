@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"strings"
 	"sync"
 
 	"github.com/rs/zerolog/log"
@@ -221,6 +222,22 @@ var memoryRecallFloor = []string{"recall_memory", "get_memory_stats"}
 // MemoryRecallFloor returns the always-resident memory-recall tool names.
 func MemoryRecallFloor() []string {
 	return append([]string(nil), memoryRecallFloor...)
+}
+
+// ToolIsMemoryIntrospection reports whether a tool name is a memory-introspection
+// tool (recall_memory, get_memory_stats). Their output is model INPUT the answer is
+// synthesized from — internal store contents, recall ids, trust scores, tier stats —
+// not a user-facing observation to deliver. Evidence-recovery projection must skip
+// them: projecting the raw form is redundant with the model's own answer and leaks
+// internal scaffolding (soak: system_prompt_leak on continuity_after_blocked_execution).
+func ToolIsMemoryIntrospection(name string) bool {
+	name = strings.TrimSpace(name)
+	for _, floor := range memoryRecallFloor {
+		if name == floor {
+			return true
+		}
+	}
+	return false
 }
 
 // mandatoryToolFloor names the tools that must be on the surface of EVERY turn,
