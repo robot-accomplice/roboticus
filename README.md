@@ -79,7 +79,7 @@ Most agent frameworks are libraries you call. Roboticus is a **runtime you deplo
 │  │ Policy (7)    │  │  + FTS5 + ANN index  │  alter/drop_table     │
 │  └───────────────┘  │                      │  get_runtime_context  │
 ├────────────────────────────────────────────────────────────────────┤
-│  Channels (8)       │  LLM Service          │  Scheduler           │
+│  Channels (7)       │  LLM Service          │  Scheduler           │
 │  Telegram           │  Metascore Router     │  Cron (5-field + TZ) │
 │  Discord            │  Cascade Optimizer    │  Lease-based locking │
 │  Signal             │  Circuit Breaker      │  Interval + One-shot │
@@ -96,7 +96,7 @@ Most agent frameworks are libraries you call. Roboticus is a **runtime you deplo
 │  DIRECTIVES.toml (goals) │  Prompt HMAC-SHA256 trust boundaries    │
 ├────────────────────────────────────────────────────────────────────┤
 │                    SQLite + FTS5 + WAL Mode                        │
-│              65 migrations │ 38+ tables │ Pool(1w/4r)              │
+│              73 migrations │ 38+ tables │ Pool(1w/4r)              │
 └────────────────────────────────────────────────────────────────────┘
 ```
 
