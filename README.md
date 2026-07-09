@@ -22,13 +22,13 @@
 [![Build Status](https://img.shields.io/github/actions/workflow/status/robot-accomplice/roboticus/ci.yml?branch=develop&logo=github&label=CI)](https://github.com/robot-accomplice/roboticus/actions)
 [![Tests](https://img.shields.io/badge/tests-1200%2B_files-brightgreen)](.)
 [![Fuzz](https://img.shields.io/badge/fuzz-10_targets-blue)](.)
-[![Channels](https://img.shields.io/badge/channels-7-purple)](.)
+[![Channels](https://img.shields.io/badge/channels-8-purple)](.)
 [![Providers](https://img.shields.io/badge/providers-20%2B-orange)](.)
 [![Guards](https://img.shields.io/badge/guards-15-red)](.)
 
 Roboticus is an autonomous agent runtime that ships as a single Go binary backed by a single SQLite database. It manages its own personality, memory, tools, scheduling, financial operations, and multi-channel communication. It runs local-first out of the box — a bundled llama.cpp chat sidecar and nomic embedder sidecar mean no external dependencies and no Ollama; cloud providers are optional, added by API key. Local models install from HuggingFace or Hugging Bay through a selectable catalog source.
 
-**Multi-model routing** | **5-tier memory** | **7 channels** | **15-guard output pipeline** | **Selectable model catalog** | **On-chain wallet** | **Full dashboard SPA**
+**Multi-model routing** | **5-tier memory** | **8 channels** | **15-guard output pipeline** | **Selectable model catalog** | **On-chain wallet** | **Full dashboard SPA**
 
 ### Universal product rule
 
@@ -79,7 +79,7 @@ Most agent frameworks are libraries you call. Roboticus is a **runtime you deplo
 │  │ Policy (7)    │  │  + FTS5 + ANN index  │  alter/drop_table     │
 │  └───────────────┘  │                      │  get_runtime_context  │
 ├────────────────────────────────────────────────────────────────────┤
-│  Channels (7)       │  LLM Service          │  Scheduler           │
+│  Channels (8)       │  LLM Service          │  Scheduler           │
 │  Telegram           │  Metascore Router     │  Cron (5-field + TZ) │
 │  Discord            │  Cascade Optimizer    │  Lease-based locking │
 │  Signal             │  Circuit Breaker      │  Interval + One-shot │
@@ -444,6 +444,16 @@ Pre-configured and available without TOML entries:
 | Moonshot | `api.moonshot.ai` | T2 (proxy) | OpenAI |
 | DeepSeek | `api.deepseek.com` | T3 (cloud) | OpenAI |
 | Venice | `api.venice.ai/api/v1` | T3 (cloud) | OpenAI |
+| Mistral | `api.mistral.ai` | T3 (cloud) | OpenAI |
+| Together | `api.together.xyz` | T3 (cloud) | OpenAI |
+| Fireworks | `api.fireworks.ai/inference` | T3 (cloud) | OpenAI |
+| Groq | `api.groq.com/openai` | T3 (cloud) | OpenAI |
+| xAI | `api.x.ai` | T3 (cloud) | OpenAI |
+| Cerebras | `api.cerebras.ai` | T3 (cloud) | OpenAI |
+| Voyage | `api.voyageai.com` | T3 (cloud) | OpenAI (embeddings) |
+| Jina | `api.jina.ai` | T3 (cloud) | OpenAI (embeddings) |
+
+All 20 are pre-configured; adding an API key activates a cloud provider. Local T1 providers (Ollama, sglang, vLLM, docker-model-runner, llama-cpp) are detected on their default ports.
 
 ---
 
@@ -508,7 +518,7 @@ roboticus/
 │   ├── channel/            # 8 channel adapters + delivery queue + formatters
 │   ├── core/               # Config, types, security claims, keystore, personality
 │   ├── daemon/             # Daemon lifecycle, channel wiring, heartbeat
-│   ├── db/                 # SQLite store, 38+ tables, 65 migrations
+│   ├── db/                 # SQLite store, 38+ tables, 73 migrations
 │   ├── llm/                # LLM client (5 formats), router, cache, embedding
 │   ├── mcp/                # Model Context Protocol client
 │   ├── pipeline/           # 12-stage pipeline, 15 guards, intent registry
@@ -529,7 +539,7 @@ roboticus/
 ## Testing
 
 ```bash
-go test ./...                            # Full suite (287 test files, 23 packages)
+go test ./...                            # Full suite (1,200+ test files, 100+ packages)
 go test -race ./...                      # With race detector
 go test -v -run '^TestSmoke_' .      # Smoke test (boots server, hits 60+ endpoints)
 SOAK_ROUNDS=10 ./scripts/run-soak-fuzz.sh  # Soak + fuzz battery
@@ -537,13 +547,13 @@ SOAK_ROUNDS=10 ./scripts/run-soak-fuzz.sh  # Soak + fuzz battery
 
 ### CI Pipeline
 
-Lint (golangci-lint) > Test (race detector, ubuntu + macOS) > Smoke > Fuzz (12 targets) > Soak > Architecture > Build > Security (govulncheck)
+Lint (golangci-lint) > Test (race detector, ubuntu + macOS) > Smoke > Fuzz (10 targets) > Soak > Architecture > Build > Security (govulncheck)
 
 ### Test Infrastructure
 
 - `testutil.TempStore(t)` — isolated SQLite per test
 - `testutil.MockLLMServer(t, handler)` — mock LLM for integration tests
-- 12 fuzz targets across injection, formatting, scheduling, and phone validation
+- 10 fuzz targets across injection, formatting, scheduling, web-evidence, and phone validation
 - Soak tests with behavioral checks (no stale knowledge, no identity leaks, no metadata exposure)
 - Architecture tests enforce Connector-Factory pattern
 
@@ -559,10 +569,6 @@ Roboticus is a Go implementation of the [Rust reference](https://github.com/robo
 - **22 deferred** structural items (embedding format migration, revenue DB modules, MCP HTTP/SSE transport, Discord WebSocket gateway)
 
 See `docs/round4-exhaustive/gaps/gap-register.md` for the complete audit.
-
-```bash
-./roboticus parity-audit --rust-dir=../roboticus-rust
-```
 
 ---
 
