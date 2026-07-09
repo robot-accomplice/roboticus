@@ -1,16 +1,18 @@
 # Roboticus
 
 ```text
-        ╔═══╗
-        ║◉ ◉║
-        ║ ▬ ║
-        ╚═╤═╝
-      ╔═══╪═══╗       R O B O T I C U S
-  ╔═══╣ ▓▓║▓▓ ╠═══╗   Autonomous Agent Runtime
-  █   ║ ▓▓║▓▓ ║   █
-      ╚══╤═╤══╝
-         ║ ║
-        ═╩═╩═
+           ●
+    ╭──────┴──────╮
+    │             │
+    │   ██   ██   │
+    │    ▭▭▭▭▭    │
+    ╰──────┬──────╯
+   ╭───────┴───────╮
+ ‖ │ ============= │ ‖       R O B O T I C U S
+ ‖ │ ============= │ ‖       Autonomous Agent Runtime
+ ‖ │ ============= │ ‖
+   ╰───────────────╯
+      ██       ██
 ```
 
 > **One binary. One database. One agent that remembers, reasons, and acts.**
@@ -18,15 +20,15 @@
 [![Go](https://img.shields.io/badge/Go-1.26-00ADD8?logo=go&logoColor=white)](https://go.dev)
 [![License](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![Build Status](https://img.shields.io/github/actions/workflow/status/robot-accomplice/roboticus/ci.yml?branch=develop&logo=github&label=CI)](https://github.com/robot-accomplice/roboticus/actions)
-[![Tests](https://img.shields.io/badge/tests-287_files-brightgreen)](.)
-[![Fuzz](https://img.shields.io/badge/fuzz-12_targets-blue)](.)
-[![Channels](https://img.shields.io/badge/channels-8-purple)](.)
-[![Providers](https://img.shields.io/badge/providers-20-orange)](.)
+[![Tests](https://img.shields.io/badge/tests-1200%2B_files-brightgreen)](.)
+[![Fuzz](https://img.shields.io/badge/fuzz-10_targets-blue)](.)
+[![Channels](https://img.shields.io/badge/channels-7-purple)](.)
+[![Providers](https://img.shields.io/badge/providers-20%2B-orange)](.)
 [![Guards](https://img.shields.io/badge/guards-15-red)](.)
 
-Roboticus is an autonomous agent runtime that ships as a single Go binary backed by a single SQLite database. It manages its own personality, memory, tools, scheduling, financial operations, and multi-channel communication. It runs local-first out of the box — a bundled llama.cpp chat sidecar and nomic embedder sidecar mean no external dependencies and no Ollama; cloud providers are optional, added by API key.
+Roboticus is an autonomous agent runtime that ships as a single Go binary backed by a single SQLite database. It manages its own personality, memory, tools, scheduling, financial operations, and multi-channel communication. It runs local-first out of the box — a bundled llama.cpp chat sidecar and nomic embedder sidecar mean no external dependencies and no Ollama; cloud providers are optional, added by API key. Local models install from HuggingFace or Hugging Bay through a selectable catalog source.
 
-**Multi-model routing** | **5-tier memory** | **8 channels** | **15-guard output pipeline** | **On-chain wallet** | **Full dashboard SPA**
+**Multi-model routing** | **5-tier memory** | **7 channels** | **15-guard output pipeline** | **Selectable model catalog** | **On-chain wallet** | **Full dashboard SPA**
 
 ### Universal product rule
 
