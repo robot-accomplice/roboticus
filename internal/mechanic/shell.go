@@ -139,6 +139,15 @@ type Deps struct {
 	Config *core.Config
 }
 
+// Progress is the opt-in per-domain liveness hook a RunMechanic caller may set on
+// Options. It is called once immediately before each selected domain's Repair runs,
+// handed the domain name and its 1-based position out of the total selected; the
+// func it returns is invoked once when that domain finishes (including on error).
+// It is the seam that lets an interactive CLI show a spinner during an otherwise
+// silent, potentially long pass (the LLM-backed workspace grounding judge, the
+// multi-GB disk scan). Background callers (the daemon heartbeat) leave it nil.
+type Progress func(domain string, index, total int) (done func())
+
 // Options configures one RunMechanic pass.
 type Options struct {
 	// Domains filters which domains run (empty = all). Names match DomainRepairer.Name().
@@ -149,4 +158,10 @@ type Options struct {
 	// Confirmed records that the operator confirmed the propose-only writes. A
 	// propose-only domain is applied ONLY when Apply && Confirmed.
 	Confirmed bool
+	// Progress, when non-nil, provides per-domain liveness feedback: a long pass —
+	// the LLM-backed workspace grounding judge, the multi-GB disk scan — otherwise
+	// looks like a frozen terminal. Interactive CLI callers set it to render a
+	// spinner; background callers (the daemon heartbeat) leave it nil and stay
+	// silent. See the Progress type for the exact call contract.
+	Progress Progress
 }

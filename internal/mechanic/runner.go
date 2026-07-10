@@ -24,9 +24,20 @@ func RunMechanic(ctx context.Context, deps Deps, opts Options) (MechanicReport, 
 	domains := selectDomains(deps, opts.Domains)
 
 	var report MechanicReport
-	for _, d := range domains {
+	for i, d := range domains {
+		// Liveness feedback (opt-in): announce the domain about to run so an
+		// interactive caller can spin while a slow domain (workspace LLM judge,
+		// disk scan) works. done() fires after Repair returns even on error, so
+		// the caller's spinner is always stopped. nil Progress = silent (heartbeat).
+		var done func()
+		if opts.Progress != nil {
+			done = opts.Progress(d.Name(), i+1, len(domains))
+		}
 		apply := shouldApply(d.Tier(), opts)
 		domainReport, _ := d.Repair(ctx, apply)
+		if done != nil {
+			done()
+		}
 		// Repair already records its error in domainReport.Err; we keep iterating.
 		report.Domains = append(report.Domains, domainReport)
 	}

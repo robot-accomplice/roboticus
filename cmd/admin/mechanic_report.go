@@ -3,6 +3,8 @@ package admin
 import (
 	"context"
 	"fmt"
+	"io"
+	"os"
 	"strings"
 
 	"roboticus/cmd/internal/cmdutil"
@@ -11,6 +13,36 @@ import (
 	"roboticus/internal/db"
 	"roboticus/internal/mechanic"
 )
+
+// mechanicDomainProgress builds the opt-in RunMechanic progress callback that
+// shows per-domain liveness during a maintenance pass. It renders a transient
+// "[i/N] <domain>… " line with the shared SpinWhileBlocking animation while a
+// domain runs, then clears the line when the domain finishes — so the
+// authoritative proposal/results rendering that follows is byte-for-byte what it
+// was before, and the only addition is an alive signal during the otherwise-silent
+// wait (the LLM-backed workspace grounding judge and the multi-GB disk scan are the
+// slow ones). Returns nil on a non-TTY writer (piped/redirected/CI output), which
+// leaves Options.Progress nil so the pass stays silent — the same TTY gate the
+// spinner itself uses.
+func mechanicDomainProgress(w io.Writer) mechanic.Progress {
+	if !core.IsTerminalWriter(w) {
+		return nil
+	}
+	theme := mechanicCLITheme()
+	return func(domain string, index, total int) func() {
+		label := fmt.Sprintf("  %s %s… ",
+			theme.CLIMuted(fmt.Sprintf("[%d/%d]", index, total)),
+			mechanicActionDisplayName(domain))
+		_, _ = fmt.Fprint(w, label)
+		stop := core.SpinWhileBlocking(w)
+		return func() {
+			stop()
+			// Clear the transient progress line (carriage return + erase-to-EOL) so
+			// the final report is unchanged and the next domain's label starts fresh.
+			_, _ = fmt.Fprint(w, "\r\x1b[K")
+		}
+	}
+}
 
 // buildMechanicDeps assembles the full mechanic Deps from the effective store and
 // config so `check` and `repair` drive the SAME domain set. The workspace grounding
@@ -34,8 +66,9 @@ func buildMechanicDeps(store *db.Store, cfg *core.Config) mechanic.Deps {
 // true when any domain proposed an action.
 func reportMechanicDomains(ctx context.Context, deps mechanic.Deps) (bool, error) {
 	rep, err := mechanic.RunMechanic(ctx, deps, mechanic.Options{
-		Domains: mechanic.ReportableDomains(),
-		Apply:   false,
+		Domains:  mechanic.ReportableDomains(),
+		Apply:    false,
+		Progress: mechanicDomainProgress(os.Stdout),
 	})
 	if err != nil {
 		return false, err
@@ -72,8 +105,9 @@ func repairMechanicDomains(ctx context.Context, deps mechanic.Deps, confirm func
 	printMechanicSection("Maintenance")
 
 	proposeRep, err := mechanic.RunMechanic(ctx, deps, mechanic.Options{
-		Domains: mechanic.ReportableDomains(),
-		Apply:   false,
+		Domains:  mechanic.ReportableDomains(),
+		Apply:    false,
+		Progress: mechanicDomainProgress(os.Stdout),
 	})
 	if err != nil {
 		return err
@@ -115,6 +149,7 @@ func repairMechanicDomains(ctx context.Context, deps mechanic.Deps, confirm func
 		Domains:   mechanic.ReportableDomains(),
 		Apply:     true,
 		Confirmed: true,
+		Progress:  mechanicDomainProgress(os.Stdout),
 	})
 	if err != nil {
 		return err

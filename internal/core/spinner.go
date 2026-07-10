@@ -59,7 +59,7 @@ type SpinStop func()
 // to call from any goroutine. The spinner writes are serialized
 // internally so callers don't need to lock w themselves.
 func SpinWhileBlocking(w io.Writer) SpinStop {
-	if !isTerminalWriter(w) {
+	if !IsTerminalWriter(w) {
 		return func() {}
 	}
 
@@ -192,11 +192,14 @@ func RunWithSpinner(w io.Writer, prefix string, fn func()) {
 	fn()
 }
 
-// isTerminalWriter reports whether w is a terminal (stdout/stderr on
+// IsTerminalWriter reports whether w is a terminal (stdout/stderr on
 // a tty). Falls back to "not a terminal" for anything we can't stat
 // — the conservative answer, since writing spinner escape sequences
-// to a file is ugly.
-func isTerminalWriter(w io.Writer) bool {
+// to a file is ugly. Exported so callers that emit companion output
+// alongside a spinner (labels, progress lines that clear themselves)
+// gate on the SAME TTY check the spinner uses, keeping piped/CI/file
+// capture clean.
+func IsTerminalWriter(w io.Writer) bool {
 	f, ok := w.(*os.File)
 	if !ok {
 		return false
