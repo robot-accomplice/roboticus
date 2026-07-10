@@ -44,6 +44,14 @@ func TestIsMachOFile(t *testing.T) {
 // rejects at exec (SIGKILL "Code Signature Invalid") must be re-signed ad-hoc so it
 // runs. It re-signs a real Mach-O, confirms it still executes and passes codesign,
 // and confirms a co-located non-Mach-O file is left untouched.
+//
+// The sample Mach-O is a probe we `go build` ourselves — NOT a copy of a system
+// binary like /bin/echo. A SIP platform binary that is copied and ad-hoc re-signed is
+// SIGKILLed at exec on a strict macOS (as the CI runner is), which is a property of
+// platform-binary validation, not of the re-signing under test: the runtime binaries
+// this signs (llama-server + dylibs) are ordinary third-party Mach-O, which ad-hoc
+// re-signing makes runnable. Using /bin/echo made the test fail on CI for the wrong
+// reason.
 func TestEnsureRuntimeBinariesSigned_ResignsMachOKeepsRunnable(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("codesign is macOS-only; off darwin EnsureRuntimeBinariesSigned is a no-op")
@@ -51,16 +59,21 @@ func TestEnsureRuntimeBinariesSigned_ResignsMachOKeepsRunnable(t *testing.T) {
 	if _, err := exec.LookPath("codesign"); err != nil {
 		t.Skip("codesign not available")
 	}
-	src := "/bin/echo"
-	machO, err := os.ReadFile(src)
+	goBin, err := exec.LookPath("go")
 	if err != nil {
-		t.Skipf("no %s to copy: %v", src, err)
+		t.Skip("go toolchain not available to build the probe binary")
 	}
 
 	binDir := t.TempDir()
-	bin := filepath.Join(binDir, "echo")
-	if err := os.WriteFile(bin, machO, 0o755); err != nil {
+	// Build a genuine, non-platform Mach-O we own.
+	srcDir := t.TempDir()
+	src := filepath.Join(srcDir, "main.go")
+	if err := os.WriteFile(src, []byte("package main\nfunc main() { println(\"ok\") }\n"), 0o644); err != nil {
 		t.Fatal(err)
+	}
+	bin := filepath.Join(binDir, "probe")
+	if out, err := exec.Command(goBin, "build", "-o", bin, src).CombinedOutput(); err != nil {
+		t.Fatalf("build probe binary: %v: %s", err, out)
 	}
 	license := filepath.Join(binDir, "LICENSE")
 	if err := os.WriteFile(license, []byte("Apache License 2.0"), 0o644); err != nil {
@@ -72,7 +85,7 @@ func TestEnsureRuntimeBinariesSigned_ResignsMachOKeepsRunnable(t *testing.T) {
 	}
 
 	// The Mach-O is re-signed ad-hoc and still runs.
-	if out, err := exec.Command(bin, "ok").CombinedOutput(); err != nil {
+	if out, err := exec.Command(bin).CombinedOutput(); err != nil {
 		t.Fatalf("re-signed binary does not run: %v: %s", err, out)
 	}
 	if err := exec.Command("codesign", "-v", bin).Run(); err != nil {
