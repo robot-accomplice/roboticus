@@ -104,7 +104,7 @@ func repairMechanicDomains(ctx context.Context, deps mechanic.Deps, confirm func
 	}
 
 	if !confirm(
-		"Apply the proposed maintenance actions? (reversible: skills enabled=0, plugin dirs quarantined, config backed up)",
+		"Apply the proposed maintenance actions? Each is reversible as noted per item above.",
 		fmt.Sprintf("apply %d proposal(s) across %d domain(s)", total, domainsWith),
 	) {
 		printMechanicAction(mechanicRepairAction{Name: "maintenance", Status: "needs_manual_action", Detail: "declined; nothing changed"})

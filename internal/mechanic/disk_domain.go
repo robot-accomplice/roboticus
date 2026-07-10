@@ -110,14 +110,17 @@ func (d diskDomain) Repair(_ context.Context, apply bool) (DomainReport, error) 
 		return report, err
 	}
 
+	// Count what emit actually proposed (apply=false) or freed (apply=true), NOT the
+	// full removal set: a containment-skipped entry is never acted on, and on an apply
+	// error mid-class the entries past the failure are never deleted. Pre-summing
+	// c.remove would overstate "bytes freed" in the returned report (Rule 14 telemetry).
 	var candidates int
 	var bytes int64
 	for _, c := range classes {
-		for _, e := range c.remove {
-			candidates++
-			bytes += e.SizeBytes
-		}
-		if err := d.emit(c, apply, &report); err != nil {
+		n, b, err := d.emit(c, apply, &report)
+		candidates += n
+		bytes += b
+		if err != nil {
 			report.Detail = DiskReclaimResult{InstanceDir: d.instanceDir, Candidates: candidates, Bytes: bytes}
 			return report, err
 		}
@@ -216,8 +219,11 @@ func (d diskDomain) classes() ([]reclaimClass, error) {
 }
 
 // emit proposes (apply=false) or reclaims (apply=true) each entry in a class,
-// re-verifying containment and failing loud on a delete error.
-func (d diskDomain) emit(c reclaimClass, apply bool, report *DomainReport) error {
+// re-verifying containment and failing loud on a delete error. It returns the count
+// and total bytes of the entries it ACTUALLY proposed/freed (excluding
+// containment-skipped entries, and on an apply error the entries never reached), so
+// the caller's telemetry reflects real work rather than the full removal set.
+func (d diskDomain) emit(c reclaimClass, apply bool, report *DomainReport) (count int, bytes int64, err error) {
 	for _, e := range c.remove {
 		if !core.IsPathAllowed(e.Path, c.root, nil) {
 			continue // containment belt-and-suspenders: never act outside the scan root
@@ -228,18 +234,22 @@ func (d diskDomain) emit(c reclaimClass, apply bool, report *DomainReport) error
 				Summary:  fmt.Sprintf("%s: %s (%s) reclaimable", c.label, rel, HumanizeReclaimBytes(e.SizeBytes)),
 				Reversal: "decline the proposal; nothing is deleted until confirmed",
 			})
+			count++
+			bytes += e.SizeBytes
 			continue
 		}
 		if err := removeReclaimEntry(e); err != nil {
 			report.Err = err
-			return fmt.Errorf("disk domain: reclaim %q: %w", rel, err)
+			return count, bytes, fmt.Errorf("disk domain: reclaim %q: %w", rel, err)
 		}
 		report.Applied = append(report.Applied, Action{
 			Summary:  fmt.Sprintf("%s: reclaimed %s (%s)", c.label, rel, HumanizeReclaimBytes(e.SizeBytes)),
 			Reversal: c.reversal,
 		})
+		count++
+		bytes += e.SizeBytes
 	}
-	return nil
+	return count, bytes, nil
 }
 
 // removeReclaimEntry deletes an entry: RemoveAll for a directory snapshot, Remove

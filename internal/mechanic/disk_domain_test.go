@@ -94,6 +94,13 @@ func TestDiskDomain_ProposeMutatesNothing(t *testing.T) {
 	if after := countFiles(t, inst); after != before {
 		t.Fatalf("propose mutated the filesystem: %d -> %d files", before, after)
 	}
+	// Telemetry must reflect real work: the reported candidate count equals the
+	// number of proposals actually recorded, not a pre-sum of the removal set.
+	if detail, ok := rep.Detail.(DiskReclaimResult); !ok {
+		t.Fatalf("Detail is %T, want DiskReclaimResult", rep.Detail)
+	} else if detail.Candidates != len(rep.Proposed) {
+		t.Fatalf("reported Candidates=%d must equal proposed=%d", detail.Candidates, len(rep.Proposed))
+	}
 }
 
 // TestDiskDomain_ApplyKeepsNewestAndSpparesLiveFiles: apply reclaims the older
@@ -110,6 +117,13 @@ func TestDiskDomain_ApplyKeepsNewestAndSparesLiveFiles(t *testing.T) {
 	}
 	if len(rep.Applied) == 0 {
 		t.Fatal("apply should have reclaimed over-retention artifacts")
+	}
+	// Telemetry must reflect bytes ACTUALLY freed: the reported count equals the
+	// number of entries actually reclaimed (Rule 14 — no pre-sum over-count).
+	if detail, ok := rep.Detail.(DiskReclaimResult); !ok {
+		t.Fatalf("Detail is %T, want DiskReclaimResult", rep.Detail)
+	} else if detail.Candidates != len(rep.Applied) {
+		t.Fatalf("reported Candidates=%d must equal applied=%d", detail.Candidates, len(rep.Applied))
 	}
 
 	// Live files must survive.
