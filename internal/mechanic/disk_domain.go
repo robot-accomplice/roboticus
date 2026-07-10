@@ -101,7 +101,23 @@ type DiskReclaimResult struct {
 // Repair scans every reclaim class. apply=false populates Proposed only (no
 // mutation); apply=true deletes each over-retention artifact and records Applied.
 // It is idempotent: once the older artifacts are reclaimed, a re-run finds none.
+// apply=true reclaims EVERY candidate (wholesale); the runner routes a confirmed
+// apply with a per-item Selection through RepairSelected instead.
 func (d diskDomain) Repair(_ context.Context, apply bool) (DomainReport, error) {
+	return d.reclaim(apply, nil)
+}
+
+// RepairSelected is the subset-apply variant (selectiveRepairer): it reclaims only
+// the candidates the operator accepted, keyed by Action.Key. A nil Selection
+// reclaims everything (identical to Repair(ctx, true)).
+func (d diskDomain) RepairSelected(_ context.Context, sel Selection) (DomainReport, error) {
+	return d.reclaim(true, sel)
+}
+
+// reclaim scans every class and, when apply is set, reclaims each accepted
+// candidate (sel filters; nil sel accepts all). Propose mode ignores sel and
+// surfaces every candidate with its stable key.
+func (d diskDomain) reclaim(apply bool, sel Selection) (DomainReport, error) {
 	report := DomainReport{Domain: d.Name(), Tier: d.Tier()}
 
 	classes, err := d.classes()
@@ -117,7 +133,7 @@ func (d diskDomain) Repair(_ context.Context, apply bool) (DomainReport, error) 
 	var candidates int
 	var bytes int64
 	for _, c := range classes {
-		n, b, err := d.emit(c, apply, &report)
+		n, b, err := d.emit(c, apply, sel, &report)
 		candidates += n
 		bytes += b
 		if err != nil {
@@ -128,6 +144,12 @@ func (d diskDomain) Repair(_ context.Context, apply bool) (DomainReport, error) 
 	report.Detail = DiskReclaimResult{InstanceDir: d.instanceDir, Candidates: candidates, Bytes: bytes}
 	return report, nil
 }
+
+// diskKey derives a reclaim candidate's stable Selection key from its absolute
+// path (unique within the instance tree and identical across the propose and apply
+// scans). It is the single source of the key format shared by emit's propose and
+// apply branches.
+func diskKey(path string) string { return "disk:" + path }
 
 // classes gathers every reclaim class and computes its over-retention removal set.
 // A gatherer error is fail-loud (returned), never a silent empty class.
@@ -223,14 +245,20 @@ func (d diskDomain) classes() ([]reclaimClass, error) {
 // and total bytes of the entries it ACTUALLY proposed/freed (excluding
 // containment-skipped entries, and on an apply error the entries never reached), so
 // the caller's telemetry reflects real work rather than the full removal set.
-func (d diskDomain) emit(c reclaimClass, apply bool, report *DomainReport) (count int, bytes int64, err error) {
+func (d diskDomain) emit(c reclaimClass, apply bool, sel Selection, report *DomainReport) (count int, bytes int64, err error) {
 	for _, e := range c.remove {
 		if !core.IsPathAllowed(e.Path, c.root, nil) {
 			continue // containment belt-and-suspenders: never act outside the scan root
 		}
+		key := diskKey(e.Path)
+		// On apply, skip candidates the operator declined (nil sel accepts all).
+		if apply && !sel.Accepts(key) {
+			continue
+		}
 		rel := displayPath(e.Path, d.instanceDir)
 		if !apply {
 			report.Proposed = append(report.Proposed, Action{
+				Key:      key,
 				Summary:  fmt.Sprintf("%s: %s (%s) reclaimable", c.label, rel, HumanizeReclaimBytes(e.SizeBytes)),
 				Reversal: "decline the proposal; nothing is deleted until confirmed",
 			})

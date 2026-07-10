@@ -123,7 +123,7 @@ func runMechanic(repair bool) error {
 			// show, and apply on one explicit confirmation. Interactive only — under
 			// --json there is no operator to confirm the reversible writes.
 			if !jsonOut {
-				if err := repairMechanicDomains(ctx, buildMechanicDeps(store, &cfg), confirmMechanicAction); err != nil {
+				if err := repairMechanicDomains(ctx, buildMechanicDeps(store, &cfg), promptMechanicItem); err != nil {
 					printMechanicAction(mechanicRepairAction{Name: "maintenance", Status: "failed", Detail: err.Error()})
 				}
 			}
@@ -438,6 +438,30 @@ func confirmMechanicAction(question, command string) bool {
 	}
 	answer := strings.ToLower(strings.TrimSpace(line))
 	return answer == "y" || answer == "yes"
+}
+
+// promptMechanicItem is the interactive item prompter for the granular maintenance
+// walk: it asks whether to apply one proposed unit, offering yes / no / all / none
+// where all and none are scoped to the current domain (all = accept every
+// remaining unit in this domain; none = decline them). An empty or unrecognized
+// answer declines just this unit (safe default); EOF/read error declines the rest
+// of the domain, so ambiguous input never applies a reversible-but-unwanted change.
+func promptMechanicItem(domain string, index, total int) mechanicDecision {
+	fmt.Printf("  apply %s proposal %d/%d? [y]es/[n]o/[a]ll/[none]: ", domain, index, total)
+	line, err := bufio.NewReader(os.Stdin).ReadString('\n')
+	if err != nil {
+		return decideNoneInDomain
+	}
+	switch strings.ToLower(strings.TrimSpace(line)) {
+	case "y", "yes":
+		return decideYes
+	case "a", "all":
+		return decideAllInDomain
+	case "none":
+		return decideNoneInDomain
+	default: // "n", "no", empty, or unrecognized: decline this unit, keep going
+		return decideNo
+	}
 }
 
 func platformGoInstallCommand() string {

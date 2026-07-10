@@ -106,41 +106,123 @@ type PluginsSkillsReport struct {
 
 // Repair detects dead plugins + stale skills. apply=false proposes only and
 // mutates nothing; apply=true (confirmed) quarantines dead plugin dirs and sets
-// enabled=0 on stale skills (both reversible). It is idempotent.
+// enabled=0 on stale skills (both reversible). It is idempotent. apply=true here
+// reconciles EVERY detected item (wholesale); the runner routes a confirmed apply
+// with a per-item Selection through RepairSelected instead.
 func (d pluginsSkillsDomain) Repair(ctx context.Context, apply bool) (DomainReport, error) {
-	report := DomainReport{Domain: d.Name(), Tier: d.Tier()}
-
-	deadPlugins, err := d.findDeadPlugins()
-	if err != nil {
-		report.Err = err
-		return report, err
-	}
-	staleSkills, err := d.findStaleSkills(ctx)
-	if err != nil {
-		report.Err = err
-		return report, err
-	}
-	deadLearned, err := d.findDeadLearnedSkills(ctx)
-	if err != nil {
-		report.Err = err
-		return report, err
-	}
-
 	if !apply {
-		report.Proposed = proposePluginsSkills(deadPlugins, staleSkills, deadLearned)
-		report.Detail = PluginsSkillsReport{Plugins: deadPlugins, Skills: staleSkills, LearnedSkills: deadLearned}
-		return report, nil
+		return d.propose(ctx)
 	}
+	return d.applySelected(ctx, nil)
+}
 
-	// apply=true reaches here ONLY after the runner verified operator
-	// confirmation. Reconcile reversibly: quarantine dead plugin dirs, disable
-	// stale catalog skills, and prune dead-by-priority learned skills.
+// RepairSelected is the subset-apply variant (selectiveRepairer): it reconciles
+// only the detected items the operator accepted, keyed by Action.Key. A nil
+// Selection reconciles everything (identical to Repair(ctx, true)).
+func (d pluginsSkillsDomain) RepairSelected(ctx context.Context, sel Selection) (DomainReport, error) {
+	return d.applySelected(ctx, sel)
+}
+
+// propose runs pure detection and renders the per-item proposals (no mutation).
+func (d pluginsSkillsDomain) propose(ctx context.Context) (DomainReport, error) {
+	report := DomainReport{Domain: d.Name(), Tier: d.Tier()}
+	deadPlugins, staleSkills, deadLearned, err := d.detect(ctx)
+	if err != nil {
+		report.Err = err
+		return report, err
+	}
+	report.Proposed = proposePluginsSkills(deadPlugins, staleSkills, deadLearned)
+	report.Detail = PluginsSkillsReport{Plugins: deadPlugins, Skills: staleSkills, LearnedSkills: deadLearned}
+	return report, nil
+}
+
+// applySelected re-detects, narrows each finding class to the accepted keys (nil
+// sel accepts all), then reconciles reversibly: quarantine dead plugin dirs,
+// disable stale catalog skills, and prune dead-by-priority learned skills. It
+// reaches here ONLY after the runner verified operator confirmation.
+func (d pluginsSkillsDomain) applySelected(ctx context.Context, sel Selection) (DomainReport, error) {
+	report := DomainReport{Domain: d.Name(), Tier: d.Tier()}
+	deadPlugins, staleSkills, deadLearned, err := d.detect(ctx)
+	if err != nil {
+		report.Err = err
+		return report, err
+	}
+	deadPlugins = selectedPlugins(deadPlugins, sel)
+	staleSkills = selectedSkills(staleSkills, sel)
+	deadLearned = selectedLearned(deadLearned, sel)
+
 	applied, failed, reconciledPlugins, retiredSkills, retiredLearned, err := d.reconcile(ctx, deadPlugins, staleSkills, deadLearned)
 	report.Applied = applied
 	report.Failed = failed
 	report.Detail = PluginsSkillsReport{Plugins: reconciledPlugins, Skills: retiredSkills, LearnedSkills: retiredLearned}
 	report.Err = err
 	return report, err
+}
+
+// detect runs the three pure detectors used by both the propose and apply paths,
+// failing loud on the first error.
+func (d pluginsSkillsDomain) detect(ctx context.Context) ([]PluginFinding, []SkillFinding, []LearnedSkillFinding, error) {
+	deadPlugins, err := d.findDeadPlugins()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	staleSkills, err := d.findStaleSkills(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	deadLearned, err := d.findDeadLearnedSkills(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return deadPlugins, staleSkills, deadLearned, nil
+}
+
+// pluginKey / skillKey / learnedSkillKey derive an item's stable Selection key.
+// They are the SINGLE source of the key format shared by the propose renderer and
+// the apply-side filters, so a key selected during propose names the same item on
+// apply. Skills and learned skills key on their immutable DB id (names are not
+// guaranteed unique); plugins key on their on-disk directory name.
+func pluginKey(name string) string     { return "plugin:" + name }
+func skillKey(id string) string        { return "skill:" + id }
+func learnedSkillKey(id string) string { return "learned:" + id }
+
+func selectedPlugins(in []PluginFinding, sel Selection) []PluginFinding {
+	if sel == nil {
+		return in
+	}
+	var out []PluginFinding
+	for _, p := range in {
+		if sel.Accepts(pluginKey(p.Name)) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func selectedSkills(in []SkillFinding, sel Selection) []SkillFinding {
+	if sel == nil {
+		return in
+	}
+	var out []SkillFinding
+	for _, s := range in {
+		if sel.Accepts(skillKey(s.ID)) {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func selectedLearned(in []LearnedSkillFinding, sel Selection) []LearnedSkillFinding {
+	if sel == nil {
+		return in
+	}
+	var out []LearnedSkillFinding
+	for _, ls := range in {
+		if sel.Accepts(learnedSkillKey(ls.ID)) {
+			out = append(out, ls)
+		}
+	}
+	return out
 }
 
 // findDeadPlugins compares plugin DIRECTORIES on disk against the loadable
@@ -405,18 +487,21 @@ func proposePluginsSkills(deadPlugins []PluginFinding, staleSkills []SkillFindin
 	out := make([]Action, 0, len(deadPlugins)+len(staleSkills)+len(deadLearned))
 	for _, p := range deadPlugins {
 		out = append(out, Action{
+			Key:      pluginKey(p.Name),
 			Summary:  fmt.Sprintf("plugin %s: installed but not loadable (orphaned in %s)", p.Name, p.Dir),
 			Reversal: "decline the proposal; nothing is moved until confirmed",
 		})
 	}
 	for _, s := range staleSkills {
 		out = append(out, Action{
+			Key:      skillKey(s.ID),
 			Summary:  fmt.Sprintf("skill %s: %s; propose retire (enabled=0)", s.Name, s.Reason),
 			Reversal: "decline the proposal; nothing is disabled until confirmed",
 		})
 	}
 	for _, ls := range deadLearned {
 		out = append(out, Action{
+			Key: learnedSkillKey(ls.ID),
 			Summary: fmt.Sprintf("learned skill %s: dead (%s); propose retire (memory_state=%s)",
 				ls.Name, ls.Reason, learnedSkillPrunedState),
 			Reversal: "decline the proposal; nothing is retired until confirmed",

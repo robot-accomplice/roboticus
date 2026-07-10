@@ -176,9 +176,17 @@ type ConfigApplyResult struct {
 	DeadRefs   []core.DeadModelRef `json:"dead_refs,omitempty"`
 }
 
+// configRepairsKey is the SINGLE Selection key shared by every config repair. The
+// config heal (core.ApplyConfigRepairs) rewrites the healable fields atomically —
+// applying a subset would leave a half-healed TOML — so config is accepted or
+// declined as a whole, not per field. One shared key gives the operator exactly
+// that all-or-nothing choice through the same per-item confirm surface.
+const configRepairsKey = "config:repairs"
+
 // configActions renders config repairs as unified Actions. Applied actions carry
 // the backup path as their reversal (restore the .bak); proposals describe the
-// would-be apply as the reversal path.
+// would-be apply as the reversal path. Every repair shares configRepairsKey so the
+// operator's confirm is one all-or-nothing decision for the atomic heal.
 func configActions(repairs []core.ConfigRepair, applied bool, backupPath ...string) []Action {
 	out := make([]Action, 0, len(repairs))
 	for _, r := range repairs {
@@ -195,7 +203,7 @@ func configActions(repairs []core.ConfigRepair, applied bool, backupPath ...stri
 				reversal = "restore the previous config from backups/"
 			}
 		}
-		out = append(out, Action{Summary: summary, Reversal: reversal})
+		out = append(out, Action{Key: configRepairsKey, Summary: summary, Reversal: reversal})
 	}
 	return out
 }

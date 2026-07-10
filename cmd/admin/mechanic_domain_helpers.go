@@ -39,6 +39,14 @@ func printMechanicProposalTo(w io.Writer, a mechanic.Action) {
 	}
 }
 
+// printMechanicNote prints one muted, indented note line under a domain row (for
+// example the collapsed "+ N more accepted" summary of an all/none decision). It
+// reuses the proposal indent so the note aligns with the proposals above it.
+func printMechanicNote(text string) {
+	theme := mechanicCLITheme()
+	fmt.Printf("%s%s\n", mechanicProposalIndent, theme.CLIMuted(strings.TrimSpace(text)))
+}
+
 // mechanicProposalWrapWidth resolves the column width for wrapped proposal detail. It
 // honors COLUMNS when set (so a piped or explicitly-sized terminal wraps to fit), else
 // a readable fixed default so a long proposal wraps instead of overflowing. A floor

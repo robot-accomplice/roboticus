@@ -14,6 +14,11 @@ const DomainToolBloat = "tool-bloat"
 // toolBloatWindow is how many recent turns the tool-bloat conclusion aggregates.
 const toolBloatWindow = 20
 
+// toolBloatTopKKey is the Selection key for the single top_k-reduction proposal
+// this domain ever emits. One item, so accept/decline is the whole domain; the
+// domain applies wholesale (no selectiveRepairer).
+const toolBloatTopKKey = "tool-bloat:top_k"
+
 // toolBloatDomain reads recorded per-turn exposed-tool counts (turn_diagnostics.request_tools),
 // CONCLUDES a sustained tool-surface bloat, RECOMMENDS reducing tool_search.top_k toward the
 // lean base, and — only after operator confirmation — ACTS via the config-repair primitive.
@@ -47,6 +52,7 @@ func (d toolBloatDomain) Repair(ctx context.Context, apply bool) (DomainReport, 
 
 	if !apply {
 		report.Proposed = []Action{{
+			Key:      toolBloatTopKKey,
 			Summary:  summary,
 			Reversal: "decline the proposal; nothing is written until confirmed",
 		}}
