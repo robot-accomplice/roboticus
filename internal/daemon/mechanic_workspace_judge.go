@@ -32,11 +32,11 @@ import (
 // BuildMechanicWorkspaceJudgeFromConfig builds a bounded workspace grounding judge
 // for offline/CLI use (`roboticus mechanic workspace`), backed by a MINIMAL LLM
 // service constructed from config + keystore. It returns nil when no providers are
-// configured or the service cannot be built, so the workspace domain degrades to
-// mechanical-only (the judge is purely additive). Provider keys resolve through the
-// keystore when it is unlocked; a locked keystore or a cloud-only install without
-// keys simply means cloud judge calls fail-safe to working-file verdicts, while
-// local providers (Ollama, the bundled chat host) still classify keyless.
+// configured, the service cannot be built, or the judge's route is not local (the
+// judge is pinned local and never uses cloud — see below), so the workspace domain
+// degrades to mechanical-only (the judge is purely additive). Provider keys resolve
+// through the keystore when it is unlocked; the local route (Ollama, the bundled chat
+// host) classifies keyless.
 //
 // It reuses llm.ProvidersFromConfig and the same newMechanicWorkspaceJudge adapter
 // the daemon heartbeat uses, so the CLI and daemon judges are identical.
@@ -62,18 +62,18 @@ func BuildMechanicWorkspaceJudgeFromConfig(cfg *core.Config, ks *core.Keystore) 
 	if err != nil {
 		return nil
 	}
-	// Skip when the judge's call ROUTES to a slow local model: its 6s-bounded
-	// (workspaceJudgeTimeout) classify call cannot complete on a CPU-bound local
-	// model, so it fails per file — and on the daemon heartbeat that repetition is
-	// an inference storm that trips the local breaker (RCA 2026-06-26). ClassifyFile
-	// is fail-safe (keep the file), so skipping degrades to mechanical-only with the
-	// same outcome. Route-aware, NOT "is a cloud provider configured": prod has cloud
-	// providers configured-but-off yet routes its empty-judge-model call to the local
-	// primary, which the old anyNonLocalProvider gate missed.
-	if svc.RouteIsLocal(effectiveWorkspaceJudgeModel(cfg)) {
+	// Run the judge ONLY when its call routes to a LOCAL model, and pin it there
+	// (ClassifyFile sets NoEscalate + a local model). Hygiene/maintenance
+	// classification must NEVER ride a paid cloud provider: that is the whole point of
+	// the CC-4 local pin the reranker already has (operator directive). The old gate
+	// was inverted — it ran the judge only when the route was NOT local, which let an
+	// empty-judge-model call escalate to OpenRouter. When the route is not local,
+	// degrade to mechanical-only; ClassifyFile is fail-safe (keep the file), so the
+	// operator can still classify by hand — we never make a cloud call.
+	if !svc.RouteIsLocal(effectiveWorkspaceJudgeModel(cfg)) {
 		return nil
 	}
-	return newMechanicWorkspaceJudge(svc, cfg.Agent.GroundingJudgeModel)
+	return newMechanicWorkspaceJudge(svc, effectiveWorkspaceJudgeModel(cfg))
 }
 
 // effectiveWorkspaceJudgeModel resolves the model the workspace judge's call will
@@ -108,19 +108,22 @@ func (d *Daemon) maintenanceWorkspaceJudge() mechanic.WorkspaceJudge {
 	if d.llm == nil {
 		return nil
 	}
-	if d.llm.RouteIsLocal(effectiveWorkspaceJudgeModel(d.cfg)) {
+	// Never route hygiene classification to cloud: run ONLY when the judge's call
+	// routes to a local model (ClassifyFile pins it there with NoEscalate). When the
+	// route is not local, degrade to mechanical-only rather than escalate to a paid
+	// provider (operator directive; the inverted old gate is what let the heartbeat
+	// hammer OpenRouter). See BuildMechanicWorkspaceJudgeFromConfig.
+	if !d.llm.RouteIsLocal(effectiveWorkspaceJudgeModel(d.cfg)) {
 		return nil
 	}
-	// Route-health skip: never classify files while the bundled local chat host is
-	// present but NOT yet healthy (mid-load). Judging on a loading model is the
-	// worst-case contention (recorded: judge calls collided with a cold load and
-	// stretched a user turn to ~296s). This is defense-in-depth for the case the
-	// RouteIsLocal guard above misses because Models.Primary is a stale alias
-	// (e.g. "bundled-chat/bundled-local") that does not resolve to the local provider.
+	// Route-health skip: even on a local route, never classify files while the bundled
+	// chat host is present but NOT yet healthy (mid-load). Judging on a loading model is
+	// the worst-case contention on the single serial slot (recorded: judge calls
+	// collided with a cold load and stretched a user turn to ~296s).
 	if state := d.ChatSidecarState(); state != "" && state != "healthy" {
 		return nil
 	}
-	inner := newMechanicWorkspaceJudge(d.llm, d.cfg.Agent.GroundingJudgeModel)
+	inner := newMechanicWorkspaceJudge(d.llm, effectiveWorkspaceJudgeModel(d.cfg))
 	if inner == nil {
 		return nil
 	}
@@ -226,7 +229,10 @@ func (j *mechanicWorkspaceJudge) ClassifyFile(ctx context.Context, ev mechanic.F
 	if j == nil || j.llm == nil {
 		return keep, nil
 	}
-	cctx, cancel := context.WithTimeout(ctx, workspaceJudgeTimeout)
+	// Tag the caller (Rule 14) so a failed maintenance classification is attributable
+	// by name in the inference-failure log instead of dumping a throttled goroutine
+	// stack from an "untagged" caller.
+	cctx, cancel := context.WithTimeout(core.WithLLMCaller(ctx, "mechanic_workspace_judge"), workspaceJudgeTimeout)
 	defer cancel()
 
 	var b strings.Builder
@@ -239,6 +245,11 @@ func (j *mechanicWorkspaceJudge) ClassifyFile(ctx context.Context, ev mechanic.F
 
 	req := &llm.Request{
 		Model: j.model,
+		// NoEscalate pins this hygiene call to its (local) route with no fallback
+		// fan-out, so it can NEVER escalate to a paid cloud provider — the caller only
+		// wires this judge when the route is local (see maintenanceWorkspaceJudge /
+		// BuildMechanicWorkspaceJudgeFromConfig). Belt-and-suspenders for that gate.
+		NoEscalate: true,
 		Messages: []llm.Message{
 			{Role: "system", Content: workspaceJudgeSystemPrompt},
 			{Role: "user", Content: b.String()},

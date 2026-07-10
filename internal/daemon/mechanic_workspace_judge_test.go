@@ -1,14 +1,19 @@
 package daemon
 
 import (
+	"context"
 	"testing"
 
 	"roboticus/internal/core"
+	"roboticus/internal/llm"
 	"roboticus/internal/mechanic"
 )
 
 // TestBuildMechanicWorkspaceJudgeFromConfig covers the CLI seam: a judge is built
-// when providers exist, and nil (degrade to mechanical-only) when they don't.
+// only when the route is LOCAL (hygiene classification runs on the local model,
+// pinned there), and nil (degrade to mechanical-only) when there are no providers OR
+// the route is a paid cloud provider. Hygiene work must never touch cloud (operator
+// directive; the old gate was inverted and let the heartbeat hammer OpenRouter).
 func TestBuildMechanicWorkspaceJudgeFromConfig(t *testing.T) {
 	if j := BuildMechanicWorkspaceJudgeFromConfig(nil, nil); j != nil {
 		t.Error("nil config must yield no judge")
@@ -21,23 +26,61 @@ func TestBuildMechanicWorkspaceJudgeFromConfig(t *testing.T) {
 		t.Error("no providers must yield no judge (domain stays mechanical-only)")
 	}
 
-	// Local-only routing skips the judge: its bounded classify call can't be met by a
-	// slow local model (a storm-suspect call), and ClassifyFile is fail-safe.
+	// A LOCAL route builds the judge: hygiene classification runs on the local model,
+	// pinned there (NoEscalate) so it can never escalate to a paid provider.
 	localOnly := core.DefaultConfig()
 	localOnly.Providers = map[string]core.ProviderConfig{"ollama": {URL: "http://localhost:11434", Format: "ollama", IsLocal: true}}
 	localOnly.Models.Primary = "ollama/llama3.2"
 	localOnly.Models.LocalChatHost = core.LocalChatHostConfig{}
-	if j := BuildMechanicWorkspaceJudgeFromConfig(&localOnly, nil); j != nil {
-		t.Error("local-only routing must skip the workspace judge")
+	if j := BuildMechanicWorkspaceJudgeFromConfig(&localOnly, nil); j == nil {
+		t.Error("a local route must yield a live judge (pinned local)")
 	}
 
-	// A non-local (cloud) provider gives a route that can meet the fast budget, so the
-	// judge is built.
+	// A non-local (cloud) route must NOT build the judge: hygiene work never routes to a
+	// paid cloud provider. Degrade to mechanical-only instead.
 	cfg := core.DefaultConfig()
 	cfg.Providers = map[string]core.ProviderConfig{"openai": {URL: "https://api.openai.com", Format: "openai"}}
 	cfg.Models.Primary = "openai/gpt-4o"
-	if j := BuildMechanicWorkspaceJudgeFromConfig(&cfg, nil); j == nil {
-		t.Error("a non-local provider must yield a live judge")
+	cfg.Models.LocalChatHost = core.LocalChatHostConfig{}
+	if j := BuildMechanicWorkspaceJudgeFromConfig(&cfg, nil); j != nil {
+		t.Error("a cloud route must NOT yield a judge: hygiene must never use cloud")
+	}
+}
+
+// capturingJudgeLLM records the request and context an adapter issues, so a test can
+// assert how the call is shaped.
+type capturingJudgeLLM struct {
+	req    *llm.Request
+	caller string
+}
+
+func (c *capturingJudgeLLM) Complete(ctx context.Context, req *llm.Request) (*llm.Response, error) {
+	c.req = req
+	c.caller = core.LLMCallerFromCtx(ctx)
+	return &llm.Response{Content: `{"classification":"working_file","confidence":0.5}`}, nil
+}
+
+// TestWorkspaceJudgePinsRequestLocalAndTagsCaller pins the operator directive at the
+// request level: the hygiene classification call sets NoEscalate (no fallback fan-out,
+// so it can never reach a paid cloud provider) on the pinned local model, and tags the
+// caller so a failure is attributable by name instead of dumping a goroutine stack.
+func TestWorkspaceJudgePinsRequestLocalAndTagsCaller(t *testing.T) {
+	fake := &capturingJudgeLLM{}
+	j := newMechanicWorkspaceJudge(fake, "ollama/llama3.2")
+	if _, err := j.ClassifyFile(context.Background(), mechanic.FileEvidence{Name: "x.tmp"}); err != nil {
+		t.Fatalf("ClassifyFile: %v", err)
+	}
+	if fake.req == nil {
+		t.Fatal("no request captured")
+	}
+	if !fake.req.NoEscalate {
+		t.Error("hygiene classification must set NoEscalate (never escalate to cloud)")
+	}
+	if fake.req.Model != "ollama/llama3.2" {
+		t.Errorf("request model = %q, want the pinned local model", fake.req.Model)
+	}
+	if fake.caller != "mechanic_workspace_judge" {
+		t.Errorf("caller tag = %q, want mechanic_workspace_judge (Rule 14)", fake.caller)
 	}
 }
 

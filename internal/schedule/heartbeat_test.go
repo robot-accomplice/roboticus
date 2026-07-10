@@ -9,6 +9,29 @@ import (
 	"roboticus/internal/core"
 )
 
+// TestDrainPendingTick pins the single-flight primitive: an overlap tick buffered
+// while a pass ran to completion is removed (so the next pass waits for the next real
+// interval instead of firing back-to-back), and draining an empty channel never
+// blocks. This is what stops a heartbeat pass that outruns its interval from thrashing
+// a single-slot local host.
+func TestDrainPendingTick(t *testing.T) {
+	c := make(chan time.Time, 1)
+	c <- time.Now() // a tick that fired while the previous pass was still running
+	drainPendingTick(c)
+	if len(c) != 0 {
+		t.Fatalf("drainPendingTick left %d buffered ticks, want 0 (overlap not dropped)", len(c))
+	}
+
+	// Non-blocking no-op when nothing is pending (the pass finished within its interval).
+	done := make(chan struct{})
+	go func() { drainPendingTick(c); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("drainPendingTick blocked on an empty channel")
+	}
+}
+
 // mockTask implements HeartbeatTask for testing.
 type mockTask struct {
 	kind      HeartbeatTaskKind
