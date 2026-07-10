@@ -45,6 +45,15 @@ type Action struct {
 	// Reversal describes how to undo (or, for proposals, how the apply could be
 	// reverted). Empty only when genuinely not reversible.
 	Reversal string `json:"reversal,omitempty"`
+	// Remediation is the EXACT operator-executable command or steps for a finding
+	// the mechanic surfaces but genuinely cannot perform itself — because it would
+	// need a secret it must not fabricate (a provider API key, a wallet passphrase)
+	// or a deployment-topology decision only the operator can make (loopback vs.
+	// exposed bind). The charter is conclude -> recommend -> ACT; when the mechanic
+	// cannot ACT, this carries the precise next step so no finding dead-ends on a
+	// bare "needs your action". Empty for actions the mechanic applies or proposes
+	// to apply itself.
+	Remediation string `json:"remediation,omitempty"`
 }
 
 // DomainReport is one repair domain's typed sub-report aggregated into the
