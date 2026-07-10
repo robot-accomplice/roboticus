@@ -42,8 +42,9 @@ import (
 const (
 	// pluginQuarantineSubdir is the sibling dir (under the plugins dir) where a
 	// dead/unloadable plugin install is MOVED on apply. Mirrors the workspace and
-	// DB-hygiene quarantine precedent so reconciliation is reversible.
-	pluginQuarantineSubdir = "mechanic-quarantine"
+	// DB-hygiene quarantine precedent so reconciliation is reversible. Single source
+	// of truth in internal/plugin so the registry scan skips the same dir it moves to.
+	pluginQuarantineSubdir = plugin.QuarantineSubdir
 	// skillTimeLayout matches the skills table's text timestamp format.
 	skillTimeLayout = "2006-01-02T15:04:05Z"
 	// staleSkillRetirementDays is the age past which an ENABLED skill with no recent
