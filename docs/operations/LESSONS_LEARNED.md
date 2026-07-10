@@ -347,9 +347,12 @@ persistent false positives. `hybrid_search`, `cron_worker`, `eip3009`, `csp_nonc
 `plugin_registry` are all implemented in roboticus under different names/files but flagged
 as missing every time.
 
-**Recommendation:** The parity audit should use semantic matching or maintain an explicit
-aliases map (e.g., `hybrid_search → retrieval.go`, `eip3009 → x402.go`) to suppress
-known false positives.
+**Resolution:** The `parity-audit` command was removed as vestigial dev tooling precisely
+because of these persistent keyword-matching false positives. Parity is now verified by
+tests (`go test ./cmd/ ./internal/parity/`) and the parity ledger
+(`docs/parity-forensics/parity-ledger.md`) rather than a runtime command. The standing
+lesson holds: when a gap is flagged, grep for existing implementations under different
+names before writing new code.
 
 #### 5. Go Log Capture Is Simpler Than Rust File-Based Approach (NEW — Go Improvement)
 

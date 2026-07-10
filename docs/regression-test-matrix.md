@@ -438,7 +438,7 @@ Blocking commands for feature-complete releases:
 | ID | Regression Class | Required Coverage | Layer |
 | --- | --- | --- | --- |
 | R-REL-01 | Live smoke must cover every advertised subsystem | `smoke_test.go` | L3 |
-| R-REL-02 | Parity audit must report no remaining required gaps versus frozen Roboticus baseline | parity-audit + tests | L3/L4 |
+| R-REL-02 | Parity verification must report no remaining required gaps versus frozen Roboticus baseline | parity ledger (`docs/parity-forensics/parity-ledger.md`) + `go test ./cmd/ ./internal/parity/` | L3/L4 |
 | R-REL-03 | Feature-complete checklist and docs stay aligned with shipped behavior | doc/release review gate | L4 |
 | R-REL-04 | Release artifacts and `SHA256SUMS.txt` are complete and installer-compatible | release gate + artifact validation tests | L4 |
 | R-REL-05 | `roboticus.ai` sync succeeds from the Go release source and publishes matching metadata | site-sync dry run + deploy gate | L4 |
