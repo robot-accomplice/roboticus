@@ -58,6 +58,15 @@ type Action struct {
 	// resilience), so a single item's failure records its cause here instead of
 	// aborting the whole batch. Empty for applied and proposed actions.
 	Error string `json:"error,omitempty"`
+	// Remediation is the EXACT operator-executable command or steps for a finding
+	// the mechanic surfaces but genuinely cannot perform itself — because it would
+	// need a secret it must not fabricate (a provider API key, a wallet passphrase)
+	// or a deployment-topology decision only the operator can make (loopback vs.
+	// exposed bind). The charter is conclude -> recommend -> ACT; when the mechanic
+	// cannot ACT, this carries the precise next step so no finding dead-ends on a
+	// bare "needs your action". Empty for actions the mechanic applies or proposes
+	// to apply itself.
+	Remediation string `json:"remediation,omitempty"`
 }
 
 // Selection is the operator's per-item apply decision, keyed by Action.Key. A nil

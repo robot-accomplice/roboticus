@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -31,12 +32,18 @@ func TestSecurityDomain_ManualAnomalyNeverApplied(t *testing.T) {
 	ctx := context.Background()
 	home := t.TempDir()
 	path := filepath.Join(home, "roboticus.toml")
-	if err := os.WriteFile(path, []byte("[security]\nprotected_paths = [\"/\"]\n"), 0o600); err != nil {
+	// sandbox + rate limiting already enabled so the ONLY finding is the manual
+	// overbroad "/" path — this test isolates that the manual finding is never
+	// auto-applied (the enable repairs are covered by their own tests).
+	original := "[security]\nprotected_paths = [\"/\"]\n\n[sandbox]\nenabled = true\n\n[rate_limit]\nenabled = true\nrequests_per_window = 100\n"
+	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
 
 	cfg := &core.Config{}
 	cfg.Security.ProtectedPaths = []string{"/"}
+	cfg.Sandbox.Enabled = true
+	cfg.RateLimit.Enabled = true
 	cfg.Database.Path = filepath.Join(home, "state.db")
 
 	d := securityDomain{cfg: cfg, path: path}
@@ -65,7 +72,7 @@ func TestSecurityDomain_ManualAnomalyNeverApplied(t *testing.T) {
 	}
 	// SAFETY: the overbroad path must remain on disk verbatim (never auto-narrowed).
 	after, _ := os.ReadFile(path)
-	if string(after) != "[security]\nprotected_paths = [\"/\"]\n" {
+	if string(after) != original {
 		t.Fatalf("confirmed apply must not touch the manual overbroad path; file now:\n%s", after)
 	}
 }
@@ -78,7 +85,9 @@ func TestSecurityDomain_RepairableAppliedOnConfirm(t *testing.T) {
 	ctx := context.Background()
 	home := t.TempDir()
 	path := filepath.Join(home, "roboticus.toml")
-	original := "[security]\nprotected_paths = [\"/etc/secrets\", \"\"]\n\n[security.filesystem]\ndeny_on_empty_allowlist = false\n\n[sandbox]\nenabled = true\nallowed_paths = []\n"
+	// rate limiting already enabled to isolate the normalize + tighten behavior this
+	// test targets from the separate enable repairs (sandbox is already on).
+	original := "[security]\nprotected_paths = [\"/etc/secrets\", \"\"]\n\n[security.filesystem]\ndeny_on_empty_allowlist = false\n\n[sandbox]\nenabled = true\nallowed_paths = []\n\n[rate_limit]\nenabled = true\nrequests_per_window = 100\n"
 	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
 		t.Fatalf("write config: %v", err)
 	}
@@ -86,6 +95,7 @@ func TestSecurityDomain_RepairableAppliedOnConfirm(t *testing.T) {
 	cfg := &core.Config{}
 	cfg.Security.ProtectedPaths = []string{"/etc/secrets", ""}
 	cfg.Sandbox.Enabled = true
+	cfg.RateLimit.Enabled = true
 	cfg.Database.Path = filepath.Join(home, "state.db")
 
 	d := securityDomain{cfg: cfg, path: path}
@@ -131,14 +141,17 @@ func TestSecurityDomain_RepairableAppliedOnConfirm(t *testing.T) {
 func TestSecurityDomain_HealthyProposesNothing(t *testing.T) {
 	ctx := context.Background()
 	home := t.TempDir()
-	path := writeTempSecurityConfig(t, "[security]\nprotected_paths = [\""+filepath.ToSlash(filepath.Join(home, "secrets"))+"\"]\n")
+	// A genuinely healthy posture now also requires the shared posture checks to be
+	// clean (#18): sandbox + rate-limiting enabled, a provider key present, and no
+	// plaintext wallet — otherwise the mechanic correctly surfaces (and offers to
+	// act on) those warnings. The persisted file must match cfg, because the
+	// repairable-enable detector reads the file (in prod cfg is loaded from it).
+	secrets := filepath.ToSlash(filepath.Join(home, "secrets"))
+	path := writeTempSecurityConfig(t, "[security]\nprotected_paths = [\""+secrets+"\"]\n\n[sandbox]\nenabled = true\n\n[rate_limit]\nenabled = true\nrequests_per_window = 100\n")
 
 	cfg := &core.Config{}
 	cfg.Security.ProtectedPaths = []string{filepath.Join(home, "secrets")}
 	cfg.Database.Path = filepath.Join(home, "state.db")
-	// A genuinely healthy posture now also requires the shared posture checks to be
-	// clean (#18): sandbox + rate-limiting enabled, a provider key present, and no
-	// plaintext wallet — otherwise the mechanic correctly surfaces those warnings.
 	cfg.Sandbox.Enabled = true
 	cfg.RateLimit.Enabled = true
 	cfg.Providers = map[string]core.ProviderConfig{"deepseek": {APIKeyRef: "ref"}}
@@ -154,21 +167,25 @@ func TestSecurityDomain_HealthyProposesNothing(t *testing.T) {
 	}
 }
 
-// TestSecurityDomain_SurfacesPostureWarnings pins the #18 fix: when posture is
-// degraded (sandbox + rate-limiting disabled — exactly what the authoritative
-// `roboticus security audit` warns on), the mechanic must SURFACE those warnings as
-// manual findings rather than printing "healthy: no security posture issues detected".
-func TestSecurityDomain_SurfacesPostureWarnings(t *testing.T) {
+// TestSecurityDomain_SurfacesAndActsOnPostureWarnings pins the #18 fix AND the
+// charter fix: when posture is degraded (sandbox + rate-limiting disabled — exactly
+// what the authoritative `roboticus security audit` warns on), the mechanic must not
+// only SURFACE those warnings (never print "healthy" while degraded) but now OFFER TO
+// FIX them as apply-on-confirm enables — not punt them as "needs your action". Each
+// must appear exactly ONCE (no duplicate manual + repairable for the same issue).
+func TestSecurityDomain_SurfacesAndActsOnPostureWarnings(t *testing.T) {
 	ctx := context.Background()
 	home := t.TempDir()
-	path := writeTempSecurityConfig(t, "[security]\nprotected_paths = [\""+filepath.ToSlash(filepath.Join(home, "secrets"))+"\"]\n")
+	secrets := filepath.ToSlash(filepath.Join(home, "secrets"))
+	// File and cfg both show sandbox + rate limiting disabled (in prod cfg is loaded
+	// from the file). Nothing else is degraded, so these are the only findings.
+	path := writeTempSecurityConfig(t, "[security]\nprotected_paths = [\""+secrets+"\"]\n\n[sandbox]\nenabled = false\n\n[rate_limit]\nenabled = false\n")
 
 	cfg := &core.Config{}
 	cfg.Security.ProtectedPaths = []string{filepath.Join(home, "secrets")}
 	cfg.Database.Path = filepath.Join(home, "state.db")
 	cfg.Providers = map[string]core.ProviderConfig{"deepseek": {APIKeyRef: "ref"}}
 	cfg.Wallet.Path = filepath.Join(home, "no-wallet.json")
-	// Disabled — the authoritative audit warns on both.
 	cfg.Sandbox.Enabled = false
 	cfg.RateLimit.Enabled = false
 
@@ -177,11 +194,156 @@ func TestSecurityDomain_SurfacesPostureWarnings(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Repair: %v", err)
 	}
-	var summaries string
-	for _, p := range rep.Proposed {
-		summaries += p.Summary + "\n"
+
+	// Each degraded subsystem is surfaced exactly once, as a repairable enable
+	// (Reversal = "applied on confirmation"), never as a dead-end manual finding.
+	sandbox := actionsMatching(rep.Proposed, "sandbox.enabled")
+	ratelimit := actionsMatching(rep.Proposed, "rate_limit.enabled")
+	if len(sandbox) != 1 || len(ratelimit) != 1 {
+		t.Fatalf("expected exactly one sandbox + one rate_limit finding (no duplicate manual+repairable), got sandbox=%d ratelimit=%d in %+v", len(sandbox), len(ratelimit), rep.Proposed)
 	}
-	if !strings.Contains(summaries, "Sandbox") || !strings.Contains(summaries, "Rate limiting") {
-		t.Fatalf("mechanic must surface Sandbox + Rate limiting posture warnings (#18), got:\n%s", summaries)
+	for _, a := range append(sandbox, ratelimit...) {
+		if !strings.Contains(a.Reversal, "applied on confirmation") {
+			t.Fatalf("posture warning must be an apply-on-confirm enable, not a manual punt: %+v", a)
+		}
 	}
+}
+
+// TestSecurityDomain_ResidualManualCarriesRemediation proves the charter contract
+// for findings the mechanic genuinely cannot perform: a missing provider API key
+// (it must not fabricate a secret) is surfaced as a MANUAL finding that carries
+// EXACT operator steps in Remediation — never a bare "needs your action". It also
+// pins the DKIM enable dedupe: DKIM-enabled-without-require-valid appears once, as a
+// repairable enable, not duplicated as a manual posture warning.
+func TestSecurityDomain_ResidualManualCarriesRemediation(t *testing.T) {
+	ctx := context.Background()
+	home := t.TempDir()
+	secrets := filepath.ToSlash(filepath.Join(home, "secrets"))
+	// Sandbox + rate limiting on (so they don't add findings), DKIM on but not
+	// requiring valid, and NO provider key.
+	path := writeTempSecurityConfig(t, "[security]\nprotected_paths = [\""+secrets+"\"]\n\n[sandbox]\nenabled = true\n\n[rate_limit]\nenabled = true\nrequests_per_window = 100\n\n[dkim]\nenabled = true\n")
+
+	cfg := &core.Config{}
+	cfg.Security.ProtectedPaths = []string{filepath.Join(home, "secrets")}
+	cfg.Database.Path = filepath.Join(home, "state.db")
+	cfg.Sandbox.Enabled = true
+	cfg.RateLimit.Enabled = true
+	cfg.DKIM.Enabled = true
+	cfg.Wallet.Path = filepath.Join(home, "no-wallet.json")
+	// No cfg.Providers -> AuditPosture warns "Provider API keys".
+
+	d := securityDomain{cfg: cfg, path: path}
+	rep, err := d.Repair(ctx, false)
+	if err != nil {
+		t.Fatalf("Repair: %v", err)
+	}
+
+	// The missing-key finding is manual and MUST carry exact remediation steps.
+	var keyFinding *Action
+	for i := range rep.Proposed {
+		if strings.Contains(rep.Proposed[i].Summary, "Provider API keys") {
+			keyFinding = &rep.Proposed[i]
+		}
+	}
+	if keyFinding == nil {
+		t.Fatalf("expected a Provider API keys manual finding, got %+v", rep.Proposed)
+	}
+	if strings.TrimSpace(keyFinding.Remediation) == "" {
+		t.Fatalf("manual finding must carry exact remediation steps, not dead-end: %+v", keyFinding)
+	}
+	if !strings.Contains(keyFinding.Remediation, "roboticus") {
+		t.Fatalf("remediation should give a concrete roboticus command: %q", keyFinding.Remediation)
+	}
+
+	// DKIM require-valid appears exactly once, as a repairable enable (not a
+	// duplicate manual "DKIM signatures" warning).
+	dkim := actionsMatching(rep.Proposed, "dkim.require_valid")
+	if len(dkim) != 1 {
+		t.Fatalf("expected exactly one dkim.require_valid enable, got %+v", rep.Proposed)
+	}
+	// The manual AuditPosture DKIM warning ("...does not require valid signatures")
+	// must be deduped away — only the repairable enable represents this issue.
+	if actionMentions(rep.Proposed, "does not require valid") {
+		t.Fatalf("DKIM posture warning must be deduped (handled as repairable enable), got %+v", rep.Proposed)
+	}
+}
+
+// TestSecurityDomain_ConfigPermsPerformedNotPunted proves the operator directive
+// "nothing the mechanic can do itself should require manual action": a
+// group/other-accessible config file is surfaced as an apply-on-confirm action (not
+// a manual "chmod 600" remediation step), and confirmed apply actually restricts it
+// to owner-only.
+func TestSecurityDomain_ConfigPermsPerformedNotPunted(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("config-file mode bits are POSIX-only")
+	}
+	ctx := context.Background()
+	home := t.TempDir()
+	secrets := filepath.ToSlash(filepath.Join(home, "secrets"))
+	path := filepath.Join(home, "roboticus.toml")
+	// sandbox + rate limiting on so config-perms is the only finding of interest.
+	toml := "[security]\nprotected_paths = [\"" + secrets + "\"]\n\n[sandbox]\nenabled = true\n\n[rate_limit]\nenabled = true\nrequests_per_window = 100\n"
+	if err := os.WriteFile(path, []byte(toml), 0o644); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	if err := os.Chmod(path, 0o644); err != nil { // force broad perms regardless of umask
+		t.Fatalf("chmod: %v", err)
+	}
+
+	cfg := &core.Config{}
+	cfg.Security.ProtectedPaths = []string{filepath.Join(home, "secrets")}
+	cfg.Database.Path = filepath.Join(home, "state.db")
+	cfg.Sandbox.Enabled = true
+	cfg.RateLimit.Enabled = true
+	cfg.Providers = map[string]core.ProviderConfig{"deepseek": {APIKeyRef: "ref"}}
+	cfg.Wallet.Path = filepath.Join(home, "no-wallet.json")
+
+	d := securityDomain{cfg: cfg, path: path}
+
+	// Propose: config-perms is a repairable apply-on-confirm action, NOT a manual
+	// remediation step, and not duplicated as a manual "Config file permissions".
+	prop, err := d.Repair(ctx, false)
+	if err != nil {
+		t.Fatalf("propose: %v", err)
+	}
+	cp := actionsMatching(prop.Proposed, "config_file_permissions")
+	if len(cp) != 1 {
+		t.Fatalf("expected exactly one repairable config_file_permissions action, got %+v", prop.Proposed)
+	}
+	if !strings.Contains(cp[0].Reversal, "applied on confirmation") {
+		t.Fatalf("config perms must be an apply-on-confirm action, not a manual step: %+v", cp[0])
+	}
+	if strings.TrimSpace(cp[0].Remediation) != "" || actionMentions(prop.Proposed, "chmod 600") {
+		t.Fatalf("config perms must be PERFORMED, not punted as a chmod remediation step: %+v", prop.Proposed)
+	}
+	if info, _ := os.Stat(path); info.Mode().Perm() != 0o644 {
+		t.Fatalf("propose mode must not chmod; perm now %o", info.Mode().Perm())
+	}
+
+	// Apply: the mechanic performs the chmod to owner-only.
+	appl, err := d.Repair(ctx, true)
+	if err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat: %v", err)
+	}
+	if info.Mode().Perm() != 0o600 {
+		t.Fatalf("apply must restrict config to 0600; perm now %o", info.Mode().Perm())
+	}
+	if !actionMentions(appl.Applied, "config_file_permissions") {
+		t.Fatalf("apply must report the performed chmod as an applied action, got %+v", appl.Applied)
+	}
+}
+
+// actionsMatching returns the proposed actions whose summary contains substr.
+func actionsMatching(actions []Action, substr string) []Action {
+	var out []Action
+	for _, a := range actions {
+		if strings.Contains(a.Summary, substr) {
+			out = append(out, a)
+		}
+	}
+	return out
 }
