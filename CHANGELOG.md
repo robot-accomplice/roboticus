@@ -4,6 +4,66 @@ All notable changes to Roboticus are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.5.1] - 2026-07-10
+
+v1.5.0 stability aftercare. A patch release that hardens the v1.5.0 rollout: it fixes the macOS
+bundled-sidecar outage (an extracted llama.cpp runtime whose code signature macOS rejected at exec,
+SIGKILLing both sidecars) and makes the daemon self-heal it before spawn; corrects a cluster of
+mechanic defects observed live in production (hygiene classification hammering a paid cloud provider,
+a quarantined plugin re-registering and failing on every heartbeat, multi-GB stale backups never
+reclaimed); fixes a source/dev build that reported itself up to date instead of upgrading to a
+release; makes the maintenance heartbeat single-flight; and lands a full README accuracy audit. No
+new user-facing capability beyond the mechanic disk-reclaim domain. Gated by `go test -race`, an
+ABORT premortem on the frozen HEAD (GO, `docs/releases/v1.5.1-abort.md`), and the full behavioral
+soak suite (10/10 green).
+
+### Added
+
+- **Mechanic disk-reclaim domain:** a propose-only maintenance domain that reclaims over-retained
+  safety/undo artifacts under the instance dir — redundant verified DB snapshots, corruption
+  forensics, recovery snapshots, unpruned config-file backups, and orphaned model weights — each by
+  structural signature match with a newest-N retention floor and live-file exclusion. Surfaced on the
+  maintenance heartbeat (report-only) and applied only through an explicit operator confirm via
+  `roboticus mechanic`, matching the workspace/plugins-skills domains. Addresses multi-GB backup
+  accumulation that the mechanic previously never cleaned.
+
+### Fixed
+
+- **macOS bundled-sidecar SIGKILL (v1.5.0 prod outage):** the update/runtime-install path did not
+  ad-hoc code-sign the extracted llama.cpp binaries+dylibs on macOS, so AMFI/taskgated rejected the
+  runtime-invalid signature and SIGKILLed llama-server at exec (both the embedder :11435 and chat
+  host :11436), silently degrading to the n-gram embedder floor and a connection-refused chat route.
+  Install-time now ad-hoc-signs the runtime, and the daemon **self-heals** it once per lifetime
+  before spawning either sidecar (unconditional re-sign, since `codesign --verify` passes on disk
+  even while the kernel rejects the signature at exec).
+- **Mechanic hygiene routed to a paid cloud provider:** the workspace grounding-judge classified
+  ambiguous files by escalating to OpenRouter on every maintenance heartbeat (an inverted route gate)
+  and timed out noisily. It is now pinned to the local route with `NoEscalate` (cloud impossible by
+  construction) and runs only when that route is healthy, degrading to mechanical-only otherwise; the
+  caller is tagged (Rule 14) so a failure is attributable without a goroutine-stack dump.
+- **Quarantined plugin re-registered every heartbeat:** the plugin registry scan walked recursively
+  into the mechanic quarantine subtree and re-registered a dead plugin, failing (and log-spamming) on
+  every scan. `ScanDirectory` now skips the quarantine subtree via a single shared constant so the
+  scanner and the quarantiner agree on the path.
+- **Source/dev build reported up to date instead of upgrading:** version comparison ranked a
+  non-numeric `dev-<sha>` base above a real release (lexical `d > 1`), so a source build never
+  upgraded. A non-numeric base now sorts older than any release.
+- **Maintenance heartbeat could stack overlapping passes:** an over-running heartbeat re-fired
+  back-to-back on the buffered ticker tick. The loop now drains the pending tick after each pass
+  (single-flight), resuming at the next interval; a no-op on the happy path.
+- **Disk-reclaim telemetry over-counted freed bytes** on a partial-apply failure, and the apply
+  confirm prompt hard-coded a stale per-domain reversal list. Both corrected (count reflects work
+  actually done; the prompt is domain-agnostic).
+- **README accuracy:** a full line-by-line audit reconciled the banner, badges, and counts with the
+  source of truth (channels 8, migrations 73, fuzz targets 10, bundled providers 20, test-file
+  count), and removed an invocation of the non-existent `parity-audit` command (also excised from the
+  developer docs).
+
+### Changed
+
+- The scheduler lease-renewal test is now deterministic (event-synchronized rather than
+  wall-clock-bound), eliminating a slow-CI-runner timing flake.
+
 ## [1.5.0] - 2026-07-09
 
 Consolidated release. Its core is a foundation-RCA remediation pass; on top of that it lands the
