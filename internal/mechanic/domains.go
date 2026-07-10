@@ -18,6 +18,7 @@ const (
 	DomainWorkspace     = "workspace"
 	DomainPluginsSkills = "plugins-skills"
 	DomainSecurity      = "security"
+	DomainDisk          = "disk"
 )
 
 // ReportableDomains returns the propose-only domain names — everything
@@ -35,6 +36,7 @@ func ReportableDomains() []string {
 		DomainAutonomic,
 		DomainModelFit,
 		DomainToolBloat,
+		DomainDisk,
 	}
 }
 

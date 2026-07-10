@@ -579,15 +579,44 @@ runtime influence only through auditable repair primitives.
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `quarantine_retention_days` | int | `30` | Days to retain mechanic-quarantined rows before they are eligible for permanent purge. |
+| `disk_db_snapshot_retention_count` | int | `3` | Verified database snapshots (`backups/database/*.db`) the `disk` domain keeps (newest-first); older ones are reclaimed. `0` = default. |
+| `disk_corrupt_forensic_retention_count` | int | `1` | Corruption-forensic event sets (`<db>.corrupt.<stamp>.bak`) kept as complete newest sets. `0` = default. |
+| `disk_recovery_retention_count` | int | `3` | Recovery snapshot directories (`recovery/<event>/`) kept newest-first. `0` = default. |
+| `disk_adhoc_backup_retention_count` | int | `7` | Unpruned config-file backup siblings + ad-hoc `backups/` entries kept newest-first. `0` = default. |
 
 Rows copied to mechanic quarantine are still removed from active runtime query
 surfaces separately. Quarantine preserves the original row payload for review,
 restore attempts, diffing, and lifecycle forensics; it is not a runtime memory
 state by itself.
 
+The propose-only `disk` domain reclaims the safety/undo artifacts the mechanic
+and config-writer create but never prune: over-retention database snapshots,
+corruption forensics, recovery snapshots, unpruned config-file/ad-hoc backups,
+and orphaned model weights. Retention IS the reversibility — the newest N of each
+class (the recovery window) are always retained, so only redundant/regenerable
+copies beyond N are deleted; orphaned model weights are re-downloaded on demand.
+It is propose-only: the maintenance heartbeat only surfaces the reclaimable
+amount, and deletion happens only on an explicit `roboticus mechanic --repair`
+confirmation. Every count above resolves `0 → the code default`, so the policy is
+config-driven, never a hardcoded literal.
+
+**Disposable-scratch convention.** The propose-only `workspace` domain sweeps
+files that opt in to the disposable-scratch naming convention — a base name ending
+in `.scratch.md` or `.scratch.txt` (e.g. `session-cost-2026-07-09.scratch.md`).
+The signal is the author-declared suffix, so an ordinary `.md`/`.txt` working file
+is never matched; only files deliberately named as scratch are reclaimed. Like all
+workspace-domain actions this is reversible (apply moves the file to the workspace
+quarantine, never a hard delete). Name agent-written throwaway notes and
+cost-report artifacts with a `.scratch.md`/`.scratch.txt` suffix so the mechanic
+can reclaim them.
+
 ```toml
 [mechanic]
 quarantine_retention_days = 30
+disk_db_snapshot_retention_count = 3
+disk_corrupt_forensic_retention_count = 1
+disk_recovery_retention_count = 3
+disk_adhoc_backup_retention_count = 7
 ```
 
 ---
