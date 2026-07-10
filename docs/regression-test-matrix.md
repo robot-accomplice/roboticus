@@ -1133,6 +1133,21 @@ Blocking commands for feature-complete releases:
 > an ABORT premortem is done on that HEAD; scorecard/verdict land in
 > `docs/releases/v1.5.0-release-notes.md` / `docs/releases/v1.5.0-abort.md` before the tag is cut.
 
+### R-151: v1.5.1 stability aftercare
+
+> Patch release hardening the v1.5.0 rollout. Each fix carries its own unit gate; the release is
+> additionally gated by the full 10-runner soak on the frozen HEAD `5edd058c` and an ABORT premortem
+> (GO). Scorecard/verdict in `docs/releases/v1.5.1-release-notes.md` / `docs/releases/v1.5.1-abort.md`.
+
+| ID | Requirement | Evidence | Layer |
+| --- | --- | --- | --- |
+| R-151-1 | **A macOS-invalid runtime code signature is re-signed before sidecar spawn.** The daemon self-heals the extracted llama.cpp runtime (unconditional ad-hoc re-sign, since `codesign --verify` passes on disk while the kernel rejects it at exec), and install-time signs it too — closing the v1.5.0 SIGKILL outage. | `internal/llm/runtime_codesign_test.go`; release soak `embedder` + `local-chat-host` runners bring the real sidecars up | L1/L4 |
+| R-151-2 | **Mechanic hygiene classification never routes to cloud.** The workspace grounding-judge is built only on a healthy local route and its request carries `NoEscalate` (no fallback fan-out), so cloud is impossible by construction; the caller is tagged (Rule 14). | `internal/daemon/mechanic_workspace_judge_test.go::TestWorkspaceJudgePinsRequestLocalAndTagsCaller` | L1 |
+| R-151-3 | **The plugin scan does not re-register quarantined plugins.** `ScanDirectory` skips the mechanic quarantine subtree via a shared constant, so a dead quarantined plugin no longer re-registers and log-spams every heartbeat. | `internal/plugin/coverage_registry_test.go::TestRegistry_ScanDirectory_SkipsQuarantine` | L1 |
+| R-151-4 | **A source/dev build upgrades to a release.** A non-numeric `dev-<sha>` version base sorts older than any real release instead of lexically above it. | `cmd/updatecmd/update_test.go` (source-build-upgrades-to-release) | L1 |
+| R-151-5 | **The maintenance heartbeat is single-flight.** An over-running pass drains the buffered ticker tick and resumes at the next interval; a no-op on the happy path. | `internal/schedule/heartbeat_test.go`; `internal/schedule` `-race` | L1 |
+| R-151-6 | **Disk-reclaim telemetry reflects work actually done.** `DiskReclaimResult.Candidates/Bytes` count only entries actually proposed/freed, not the pre-summed removal set (Rule 14). | `internal/mechanic/disk_domain_test.go` (count invariant) | L1 |
+
 ## Governance Rules
 
 1. Every bug fix touching an advertised feature should add or update at least

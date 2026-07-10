@@ -1,5 +1,5 @@
 {
- "currentReleaseId": "v1-4-3",
+ "currentReleaseId": "v1-5-1",
  "releases": [
   {
    "id": "v1-0-0",
@@ -733,6 +733,29 @@
     "stretch": 0
    },
    "file": "v1-4-3.json"
+  },
+  {
+   "id": "v1-5-1",
+   "version": "1.5.1",
+   "name": "v1.5.1",
+   "status": "released",
+   "posture": "shipped",
+   "targetDate": "2026-07-10",
+   "targetWindow": "Patch release on the ~2-3 day cadence. Formal cut after the release soak + preflight content gates per docs/testing/release-procedure.md.",
+   "lastUpdated": "2026-07-10T12:00:00Z",
+   "releasedAt": "2026-07-10T12:00:00Z",
+   "summary": "v1.5.0 stability aftercare. A patch release hardening the v1.5.0 rollout. Its spine is the macOS bundled-sidecar outage fix: the update/runtime-install path did not ad-hoc code-sign the extracted llama.cpp binaries+dylibs, so macOS AMFI/taskgated rejected the runtime-invalid signature and SIGKILLed both sidecars (embedder :11435 + chat host :11436) at exec, silently degrading to the n-gram embedder floor and a connection-refused local chat route. Install-time now ad-hoc-signs the runtime and the daemon self-heals it once per lifetime before spawning either sidecar (unconditional re-sign, since codesign --verify passes on disk even while the kernel rejects the signature at exec). On top of that: a cluster of mechanic defects seen live on production are fixed (the workspace grounding-judge hammering OpenRouter on every maintenance heartbeat is pinned local with NoEscalate + tagged Rule 14; a quarantined plugin re-registering and log-spamming every heartbeat is fixed by skipping the quarantine subtree in the registry scan; a new propose-only disk-reclaim domain reclaims multi-GB over-retained safety/undo artifacts the mechanic never cleaned); a source/dev build that ranked its non-numeric dev-<sha> base above a real release and never upgraded now sorts older than any release; the maintenance heartbeat is single-flight; and a full README line-by-line accuracy audit reconciled banner/badges/counts with source and removed a non-existent parity-audit command. Gated by go test -race, an ABORT premortem on the frozen HEAD (GO, two low-severity telemetry/UX conditions fixed pre-tag), and the full behavioral soak suite 10/10 green.",
+   "counts": {
+    "features": 1,
+    "bugFixes": 5,
+    "workstreams": 2,
+    "blockers": 0,
+    "complete": 7,
+    "inProgress": 0,
+    "planned": 0,
+    "stretch": 0
+   },
+   "file": "v1-5-1.json"
   }
  ]
 }

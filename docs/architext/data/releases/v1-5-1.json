@@ -1,0 +1,147 @@
+{
+ "id": "v1-5-1",
+ "version": "1.5.1",
+ "name": "v1.5.1",
+ "status": "released",
+ "posture": "shipped",
+ "targetDate": "2026-07-10",
+ "releasedAt": "2026-07-10T12:00:00Z",
+ "summary": "v1.5.0 stability aftercare. A patch release hardening the v1.5.0 rollout. Its spine is the macOS bundled-sidecar outage fix: the update/runtime-install path did not ad-hoc code-sign the extracted llama.cpp binaries+dylibs, so macOS AMFI/taskgated rejected the runtime-invalid signature and SIGKILLed both sidecars (embedder :11435 + chat host :11436) at exec, silently degrading to the n-gram embedder floor and a connection-refused local chat route. Install-time now ad-hoc-signs the runtime and the daemon self-heals it once per lifetime before spawning either sidecar (unconditional re-sign, since codesign --verify passes on disk even while the kernel rejects the signature at exec). On top of that: a cluster of mechanic defects seen live on production are fixed (the workspace grounding-judge hammering OpenRouter on every maintenance heartbeat is pinned local with NoEscalate + tagged Rule 14; a quarantined plugin re-registering and log-spamming every heartbeat is fixed by skipping the quarantine subtree in the registry scan; a new propose-only disk-reclaim domain reclaims multi-GB over-retained safety/undo artifacts the mechanic never cleaned); a source/dev build that ranked its non-numeric dev-<sha> base above a real release and never upgraded now sorts older than any release; the maintenance heartbeat is single-flight; and a full README line-by-line accuracy audit reconciled banner/badges/counts with source and removed a non-existent parity-audit command. Gated by go test -race, an ABORT premortem on the frozen HEAD (GO, two low-severity telemetry/UX conditions fixed pre-tag), and the full behavioral soak suite 10/10 green.",
+ "targetWindow": "Patch release on the ~2-3 day cadence. Formal cut after the release soak + preflight content gates per docs/testing/release-procedure.md.",
+ "lastUpdated": "2026-07-10T12:00:00Z",
+ "updateSource": "Release Truth drafted from docs/releases/v1.5.1-release-notes.md, docs/releases/v1.5.1-abort.md, and the develop commit log (v1.5.0..develop): PRs #228 (source/dev build upgrades to a release), #230 (mechanic disk-reclaim domain), #231 (macOS runtime code-signing + daemon self-heal), #232 (workspace-judge local-pin + single-flight heartbeat), #233 (plugin quarantine-scan fix), #229 (README accuracy audit), #234 (disk-reclaim telemetry + confirm prompt), #235 (deterministic lease-renewal test), #236 (dev-docs parity-audit excision). Frozen HEAD 5edd058c: develop push-CI green; ABORT premortem GO (independent security + concurrency adversaries cleared the disk-deletion and scheduler changes; two low-severity conditions fixed in #234 pre-soak); full behavioral soak-suite 10/10 green on DeepSeek.",
+ "workstreams": [
+  {
+   "id": "macos-sidecar-recovery",
+   "title": "macOS bundled-sidecar outage recovery — runtime code-signing + daemon self-heal, source/dev-build upgrade"
+  },
+  {
+   "id": "mechanic-hardening",
+   "title": "Mechanic hardening — local-pinned hygiene, quarantine-scan fix, disk-reclaim domain, single-flight heartbeat, README accuracy"
+  }
+ ],
+ "scope": {
+  "required": [
+   {
+    "id": "macos-runtime-codesign-selfheal",
+    "title": "macOS runtime code-signing + daemon self-heal",
+    "kind": "bug-fix",
+    "status": "complete",
+    "priority": "high",
+    "owner": "maintainer",
+    "workstreamId": "macos-sidecar-recovery",
+    "dependsOn": [],
+    "summary": "Install-time ad-hoc-signs the extracted llama.cpp runtime, and the daemon self-heals a runtime-invalid signature once per lifetime before spawning either sidecar. Unconditional re-sign because codesign --verify passes on disk while the kernel rejects the signature at exec. Shared helper llm.EnsureRuntimeBinariesSigned backs both installer and daemon.",
+    "evidence": [
+     "#231 683d01ad fix(update): ad-hoc code-sign extracted runtime binaries on macOS",
+     "#231 15557954 feat(daemon): self-heal invalid runtime code signature before sidecar spawn",
+     "internal/llm/runtime_codesign.go; internal/daemon/sidecar_runtime_sign.go; cmd/updatecmd/update_runtime.go",
+     "internal/llm/runtime_codesign_test.go (builds a genuine non-platform Mach-O probe); release soak embedder + local-chat-host runners"
+    ]
+   },
+   {
+    "id": "mechanic-workspace-judge-local-pin",
+    "title": "Pin mechanic hygiene classification to local, never cloud",
+    "kind": "bug-fix",
+    "status": "complete",
+    "priority": "high",
+    "owner": "maintainer",
+    "workstreamId": "mechanic-hardening",
+    "dependsOn": [],
+    "summary": "The workspace grounding-judge escalated ambiguous-file classification to OpenRouter on every maintenance heartbeat (inverted route gate) and timed out noisily. Now pinned to the local route with NoEscalate (cloud impossible by construction), runs only when the route is healthy, degrades to mechanical-only otherwise, and tags the caller (Rule 14).",
+    "evidence": [
+     "#232 e34dde09 fix(mechanic): pin workspace-judge hygiene calls to local, never cloud",
+     "internal/daemon/mechanic_workspace_judge.go; internal/daemon/mechanic_workspace_judge_test.go"
+    ]
+   },
+   {
+    "id": "plugin-scan-skips-quarantine",
+    "title": "Plugin scan skips the mechanic quarantine subtree",
+    "kind": "bug-fix",
+    "status": "complete",
+    "priority": "high",
+    "owner": "maintainer",
+    "workstreamId": "mechanic-hardening",
+    "dependsOn": [],
+    "summary": "The plugin registry scan recursed into the mechanic quarantine subtree and re-registered a dead plugin, failing and log-spamming every heartbeat. ScanDirectory now skips the quarantine subtree via a single shared constant so scanner and quarantiner agree on the path.",
+    "evidence": [
+     "#233 e6cee9b8 fix(plugin): skip the mechanic quarantine subtree when scanning plugins",
+     "internal/plugin/plugin.go (QuarantineSubdir); internal/mechanic/plugins_skills_domain.go; internal/plugin/coverage_registry_test.go"
+    ]
+   },
+   {
+    "id": "mechanic-disk-reclaim-domain",
+    "title": "Mechanic disk-reclaim domain",
+    "kind": "feature",
+    "status": "complete",
+    "priority": "medium",
+    "owner": "maintainer",
+    "workstreamId": "mechanic-hardening",
+    "dependsOn": [],
+    "summary": "A propose-only maintenance domain that reclaims over-retained safety/undo artifacts (redundant DB snapshots, corruption forensics, recovery snapshots, unpruned config backups, orphaned model weights) by structural signature match with a newest-N retention floor and live-file exclusion. Report-only on the heartbeat; applied only through an explicit operator confirm. Telemetry counts only work actually done (#234).",
+    "evidence": [
+     "#230 d239754d feat(mechanic): disk-reclaim domain for safety/undo artifacts",
+     "#234 f37bf0b8 fix(mechanic): accurate disk-reclaim telemetry + honest confirm prompt",
+     "internal/mechanic/disk_domain.go; internal/mechanic/disk_scan.go; internal/mechanic/disk_domain_test.go"
+    ]
+   },
+   {
+    "id": "source-build-upgrades-to-release",
+    "title": "Source/dev build upgrades to a release",
+    "kind": "bug-fix",
+    "status": "complete",
+    "priority": "medium",
+    "owner": "maintainer",
+    "workstreamId": "macos-sidecar-recovery",
+    "dependsOn": [],
+    "summary": "Version comparison ranked a non-numeric dev-<sha> base above a real release (lexical d > 1), so a source build reported itself up to date and never upgraded. A non-numeric base now sorts older than any release.",
+    "evidence": [
+     "#228 88cc3e28 fix(upgrade): a source/dev build upgrades to a release instead of reporting up-to-date",
+     "cmd/updatecmd/update_version.go; cmd/updatecmd/update.go"
+    ]
+   },
+   {
+    "id": "single-flight-heartbeat",
+    "title": "Single-flight maintenance heartbeat",
+    "kind": "bug-fix",
+    "status": "complete",
+    "priority": "medium",
+    "owner": "maintainer",
+    "workstreamId": "mechanic-hardening",
+    "dependsOn": [],
+    "summary": "An over-running heartbeat pass re-fired back-to-back on the buffered ticker tick. The loop now drains the pending tick after each pass and resumes at the next interval (a no-op on the happy path). Reviewed -race clean by an independent concurrency adversary.",
+    "evidence": [
+     "#232 5bc89fb0 fix(schedule): single-flight heartbeat — run a pass to completion, drop overlapping ticks",
+     "internal/schedule/heartbeat.go; internal/schedule/heartbeat_test.go"
+    ]
+   },
+   {
+    "id": "readme-accuracy-audit",
+    "title": "README line-by-line accuracy audit",
+    "kind": "docs",
+    "status": "complete",
+    "priority": "low",
+    "owner": "maintainer",
+    "workstreamId": "mechanic-hardening",
+    "dependsOn": [],
+    "summary": "A full line-by-line audit reconciled the banner, badges, and counts with the source of truth (channels 8, migrations 73, fuzz targets 10, bundled providers 20, ~1,200 test files) and removed an invocation of the non-existent parity-audit command (also excised from the developer docs).",
+    "evidence": [
+     "#229 6b6b7625/39afcfb3/4296f5c6 docs(readme): refresh + line-audit corrections",
+     "#236 151f1ac1 docs: excise removed parity-audit command from developer docs",
+     "README.md; docs/contributing.md; docs/regression-test-matrix.md"
+    ]
+   }
+  ]
+ },
+ "counts": {
+  "features": 1,
+  "bugFixes": 5,
+  "workstreams": 2,
+  "blockers": 0,
+  "complete": 7,
+  "inProgress": 0,
+  "planned": 0,
+  "stretch": 0
+ },
+ "file": "v1-5-1.json"
+}
