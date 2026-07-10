@@ -15,7 +15,9 @@
 //     copies beyond N are reclaimed. Orphaned GGUFs are re-downloaded on demand.
 //   - Containment: every deletion is re-verified inside the class's scanned root via
 //     core.IsPathAllowed, so the domain can never act outside the instance tree.
-//   - Fail-loud: a delete error surfaces (report.Err) with whatever was reclaimed.
+//   - Per-item resilient + fail-loud: a single delete error is recorded as a Failed
+//     action and the batch continues; a scan/gather error (can't plan the reclaim)
+//     surfaces via report.Err and aborts the pass.
 //   - The live DB, live wal/shm, and live config files are never candidates by
 //     construction (they are excluded by every gatherer's signature).
 
