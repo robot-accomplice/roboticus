@@ -40,11 +40,40 @@ func (t RiskTier) String() string {
 // 14 it records BOTH what happened/was proposed and how to reverse it, so the
 // unified report is self-describing for root-cause and operator review.
 type Action struct {
+	// Key is the stable, per-item identity used to accept or decline THIS proposal
+	// independently on the confirmed apply pass (see Selection). It must be stable
+	// across the propose and apply passes (both re-detect deterministically) so a
+	// key selected during propose reliably names the same item on apply. An EMPTY
+	// key marks an informational/manual proposal that cannot be auto-applied (a
+	// dead model reference, a manual security finding): it is shown but never
+	// prompted and never applied. Applied actions do not need a key.
+	Key string `json:"key,omitempty"`
 	// Summary describes what was done or what is proposed.
 	Summary string `json:"summary"`
 	// Reversal describes how to undo (or, for proposals, how the apply could be
 	// reverted). Empty only when genuinely not reversible.
 	Reversal string `json:"reversal,omitempty"`
+}
+
+// Selection is the operator's per-item apply decision, keyed by Action.Key. A nil
+// Selection means "apply every proposed item" — auto-apply domains and any caller
+// that applies wholesale rely on this. A non-nil Selection applies ONLY the keys
+// it contains, so a domain that supports subset apply (selectiveRepairer) skips
+// the items the operator declined.
+type Selection map[string]bool
+
+// Accepts reports whether the item with the given key should be applied. An empty
+// key (informational/manual proposal) is never accepted. A nil Selection accepts
+// every non-empty key (wholesale); a non-nil Selection accepts only the keys it
+// holds.
+func (s Selection) Accepts(key string) bool {
+	if key == "" {
+		return false
+	}
+	if s == nil {
+		return true
+	}
+	return s[key]
 }
 
 // DomainReport is one repair domain's typed sub-report aggregated into the
@@ -74,6 +103,17 @@ type DomainRepairer interface {
 	Name() string
 	Tier() RiskTier
 	Repair(ctx context.Context, apply bool) (DomainReport, error)
+}
+
+// selectiveRepairer is the OPTIONAL contract a propose-only domain implements when
+// it can apply a SUBSET of its proposed items, filtered by Selection.Accepts on
+// each item's Action.Key. On the confirmed apply pass the runner dispatches to
+// RepairSelected instead of Repair for domains that implement it, so the operator
+// can accept some items and decline others within one domain. A domain that does
+// NOT implement it applies wholesale — its proposals share a single key, so the
+// operator's accept/decline is all-or-nothing for that domain.
+type selectiveRepairer interface {
+	RepairSelected(ctx context.Context, sel Selection) (DomainReport, error)
 }
 
 // MechanicReport is the single unified report aggregating every domain that ran.
@@ -149,4 +189,9 @@ type Options struct {
 	// Confirmed records that the operator confirmed the propose-only writes. A
 	// propose-only domain is applied ONLY when Apply && Confirmed.
 	Confirmed bool
+	// Selection, when set, filters WHICH proposed items a selectiveRepairer applies
+	// on the confirmed apply pass (keyed by Action.Key). Nil applies every item of
+	// every confirmed domain (wholesale). It has no effect on the propose pass or on
+	// domains that do not implement selectiveRepairer.
+	Selection Selection
 }

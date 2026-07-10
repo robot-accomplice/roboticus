@@ -209,17 +209,29 @@ func manualPathFindings(kind string, paths []string) []SecurityFinding {
 	return findings
 }
 
+// securityRepairsKey is the SINGLE Selection key shared by every REPAIRABLE
+// security finding. The safe-repair writer (core.ApplySecurityRepairs) rewrites
+// the healable posture fields atomically, so the repairable findings are accepted
+// or declined as a whole. Manual findings get no key: they are informational and
+// never auto-applied.
+const securityRepairsKey = "security:repairs"
+
 // securityProposals renders findings as Proposed actions. The Reversal makes the
 // contract explicit per finding: a repairable one is applied on confirm (decline
 // to leave it); a manual one is never auto-applied and needs operator action.
+// Repairable findings share securityRepairsKey (one all-or-nothing confirm);
+// manual findings are keyless (shown, never prompted, never applied).
 func securityProposals(findings []SecurityFinding) []Action {
 	out := make([]Action, 0, len(findings))
 	for _, f := range findings {
 		reversal := "manual: needs your action; the mechanic never auto-applies this finding"
+		key := ""
 		if f.Repairable {
 			reversal = "applied on confirmation (decline to leave the config unchanged)"
+			key = securityRepairsKey
 		}
 		out = append(out, Action{
+			Key:      key,
 			Summary:  fmt.Sprintf("%s: %s", f.Check, f.Detail),
 			Reversal: reversal,
 		})

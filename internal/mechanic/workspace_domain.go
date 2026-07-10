@@ -38,6 +38,13 @@ const (
 	// (internal/db/hygiene_recovery_artifacts.go) of a "mechanic-quarantine"
 	// sibling so removal is reversible. It is itself skipped by the scan.
 	workspaceQuarantineSubdir = "mechanic-quarantine"
+
+	// workspaceQuarantineKey is the SINGLE Selection key shared by every workspace
+	// proposal (structural detritus and judge-confirmed ambiguous files alike). The
+	// workspace domain accepts or declines its quarantine sweep as a whole through
+	// the per-item confirm surface; every move is reversible (quarantined, never
+	// deleted).
+	workspaceQuarantineKey = "workspace:quarantine"
 )
 
 // detritusExactNames are OS/editor artifacts matched by EXACT base name. These
@@ -167,6 +174,7 @@ func (d workspaceDomain) proposeJudgeActions(cands []ambiguousCandidate) []Actio
 	out := make([]Action, 0, len(cands))
 	for _, c := range cands {
 		out = append(out, Action{
+			Key:      workspaceQuarantineKey,
 			Summary:  fmt.Sprintf("%s: %s %s: %s", c.evidence.RelPath, judgeProposalMarker, "ambiguous file classified as detritus", c.evidence.WhyFlagged),
 			Reversal: "decline the proposal; nothing is moved until confirmed",
 		})
@@ -278,6 +286,7 @@ func (d workspaceDomain) proposeActions(names []string) []Action {
 	out := make([]Action, 0, len(names))
 	for _, name := range names {
 		out = append(out, Action{
+			Key:      workspaceQuarantineKey,
 			Summary:  fmt.Sprintf("%s: unambiguous workspace detritus (%s)", name, detritusReason(name)),
 			Reversal: "decline the proposal; nothing is moved until confirmed",
 		})
