@@ -625,6 +625,23 @@
       "relatedFlows": []
     },
     {
+      "id": "mechanic-apply-contention-tolerant",
+      "status": "accepted",
+      "title": "Make the mechanic apply a contention-tolerant DIRECT write (never daemon-dependent) and per-item resilient",
+      "context": "The mechanic propose-only DOMAIN apply writes state.db directly from the CLI process: the plugins/skills domain retires a stale skill with UPDATE skills SET enabled=0 (and prunes learned_skills) on the CLI's own Store. On a live v1.5.1 prod run this surfaced as '✗ maintenance failed - plugins/skills domain: retire skill \"audit-service\": database is locked (5) (SQLITE_BUSY)'. Diagnosis from a reproduction (two Store handles on one file, the WAL write lock being an OS file lock, so it contends exactly like two processes): db.Open ALREADY sets busy_timeout=30000 and it ENGAGES cross-connection — a peer holding the writer 2s makes the next write WAIT ~2s then SUCCEED. So the failure was NOT a missing busy_timeout; it required the daemon holding the single writer LONGER than one 30s window (a heavy maintenance/consolidation pass). Compounding it, reconcile aborted on the first item error, so one SQLITE_BUSY killed all remaining proposals in the batch. An earlier iteration of this fix routed the whole confirmed apply through the daemon over the WS control seam; that was reverted per an explicit guardrail (below).",
+      "decision": "Fix the SQLITE_BUSY with contention TOLERANCE on the DIRECT write, keeping the mechanic a standalone CLI that works whether or not a daemon is running. WAL allows concurrent readers plus one writer; the CLI just waits its turn. Keep the 30s busy_timeout (handles all sub-30s contention) and add a bounded retry-with-backoff on residual SQLITE_BUSY for the rare >30s peer hold, as a reusable, daemon-independent Store primitive (db.Store.ExecContextRetry / retryOnBusy / isBusyErr in internal/db/busy_retry.go). The mechanic reconcile writes through ExecContextRetry. Separately, make the apply per-item resilient: each item (plugin quarantine, skill retire, learned-skill prune) is attempted independently; a single failure is recorded with its reason and the batch CONTINUES, with per-item outcomes (applied / failed+reason) reported at the end. The learned-skills prune shifts from one set-based UPDATE to per-item so one contended row cannot fail the set.",
+      "consequences": [
+        "GUARDRAIL (operator directive): routing mechanic writes THROUGH the daemon must NOT become a functional dependency on a healthy daemon. The mechanic is a standalone maintenance tool that must work daemon-DOWN (offline/crashed-daemon repair) and coexist daemon-UP. So the write path is always DIRECT and contention-tolerant; routing/notifying a running daemon is at most an OPTIONAL best-effort live-reload nudge, never the write path. Net invariant: the mechanic never fails because no daemon runs, and never fails with SQLITE_BUSY because one does.",
+        "busy_timeout is not the gap (it was already 30s and engages); the bounded retry is a tail defense for a peer hold exceeding one 30s window, layered on top — not a substitute.",
+        "A single item's failure (residual SQLITE_BUSY, filesystem error, contended row) no longer aborts the run; the batch applies what it can and reports each failure loudly, so operators can re-run to retry only the failures.",
+        "ExecContextRetry is the shared daemon-independent write primitive the v1.6.0 per-item apply queue reuses for its synchronous per-item apply.",
+        "The learned-skills prune is now N per-row UPDATEs instead of one set-based UPDATE - a deliberate trade of the DB-contention batching guidance for per-item resilience.",
+        "FOLLOW-UP (not this change): an optional best-effort live-reload nudge (e.g. skills.reload) after a direct retire so a running daemon reflects it without a restart; explicitly optional and never required for the write to land."
+      ],
+      "relatedNodes": ["mechanic-subsystem", "sqlite-store"],
+      "relatedFlows": []
+    },
+    {
       "id": "behavior-correction-advisory-posture",
       "status": "accepted",
       "title": "Keep the pipeline, flip behavior-correction from overriding to advisory",

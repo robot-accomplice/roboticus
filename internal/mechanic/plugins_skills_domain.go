@@ -135,14 +135,12 @@ func (d pluginsSkillsDomain) Repair(ctx context.Context, apply bool) (DomainRepo
 	// apply=true reaches here ONLY after the runner verified operator
 	// confirmation. Reconcile reversibly: quarantine dead plugin dirs, disable
 	// stale catalog skills, and prune dead-by-priority learned skills.
-	applied, reconciledPlugins, retiredSkills, retiredLearned, err := d.reconcile(ctx, deadPlugins, staleSkills, deadLearned)
+	applied, failed, reconciledPlugins, retiredSkills, retiredLearned, err := d.reconcile(ctx, deadPlugins, staleSkills, deadLearned)
 	report.Applied = applied
+	report.Failed = failed
 	report.Detail = PluginsSkillsReport{Plugins: reconciledPlugins, Skills: retiredSkills, LearnedSkills: retiredLearned}
-	if err != nil {
-		report.Err = err
-		return report, err
-	}
-	return report, nil
+	report.Err = err
+	return report, err
 }
 
 // findDeadPlugins compares plugin DIRECTORIES on disk against the loadable
@@ -308,40 +306,60 @@ func (d pluginsSkillsDomain) findDeadLearnedSkills(ctx context.Context) ([]Learn
 // reconcile applies the proposed actions reversibly. It quarantines each dead
 // plugin dir (MOVE, never delete), disables each stale catalog skill
 // (enabled=0), and soft-retires each dead-by-priority learned skill
-// (memory_state='pruned'). It is fail-loud: the first error returns what was
-// already applied.
-func (d pluginsSkillsDomain) reconcile(ctx context.Context, deadPlugins []PluginFinding, staleSkills []SkillFinding, deadLearned []LearnedSkillFinding) ([]Action, []PluginFinding, []SkillFinding, []LearnedSkillFinding, error) {
-	var applied []Action
-	var reconciledPlugins []PluginFinding
-	var retiredSkills []SkillFinding
-	var retiredLearned []LearnedSkillFinding
-
+// (memory_state='pruned').
+//
+// Per-item resilience: every item is applied INDEPENDENTLY. A single item's
+// failure (a transient SQLITE_BUSY, a filesystem error, a contended row) is
+// recorded in the returned failed slice with its reason and the batch CONTINUES
+// — one bad item never aborts the remaining proposals (the v1.5.1 defect where a
+// single skill-retire SQLITE_BUSY killed a 44-proposal run). It stays fail-loud:
+// when any item failed, the returned error summarizes the partial failure so the
+// caller surfaces a non-success while still reporting every per-item outcome.
+func (d pluginsSkillsDomain) reconcile(ctx context.Context, deadPlugins []PluginFinding, staleSkills []SkillFinding, deadLearned []LearnedSkillFinding) (applied, failed []Action, reconciledPlugins []PluginFinding, retiredSkills []SkillFinding, retiredLearned []LearnedSkillFinding, err error) {
 	if len(deadPlugins) > 0 {
 		dir := strings.TrimSpace(d.cfg.Plugins.Dir)
 		quarantineDir := filepath.Join(dir, pluginQuarantineSubdir)
-		if err := os.MkdirAll(quarantineDir, 0o700); err != nil {
-			return applied, reconciledPlugins, retiredSkills, retiredLearned,
-				fmt.Errorf("plugins/skills domain: create plugin quarantine %q: %w", quarantineDir, err)
-		}
-		for _, p := range deadPlugins {
-			dst := filepath.Join(quarantineDir, p.Name)
-			if err := os.Rename(p.Dir, dst); err != nil {
-				return applied, reconciledPlugins, retiredSkills, retiredLearned,
-					fmt.Errorf("plugins/skills domain: quarantine plugin %q: %w", p.Name, err)
+		// A failed quarantine-dir creation blocks every plugin move but must not
+		// abort the DB reconciliation below: record each plugin as failed, then
+		// fall through to the skills.
+		if mkErr := os.MkdirAll(quarantineDir, 0o700); mkErr != nil {
+			for _, p := range deadPlugins {
+				failed = append(failed, Action{
+					Summary: fmt.Sprintf("plugin %s: quarantine skipped (destination unavailable)", p.Name),
+					Error:   fmt.Sprintf("create plugin quarantine %q: %v", quarantineDir, mkErr),
+				})
 			}
-			applied = append(applied, Action{
-				Summary:  fmt.Sprintf("plugin %s: unloadable install moved to quarantine", p.Name),
-				Reversal: "restore from " + dst,
-			})
-			reconciledPlugins = append(reconciledPlugins, p)
+		} else {
+			for _, p := range deadPlugins {
+				dst := filepath.Join(quarantineDir, p.Name)
+				if renErr := os.Rename(p.Dir, dst); renErr != nil {
+					failed = append(failed, Action{
+						Summary: fmt.Sprintf("plugin %s: quarantine failed", p.Name),
+						Error:   fmt.Sprintf("quarantine plugin %q: %v", p.Name, renErr),
+					})
+					continue
+				}
+				applied = append(applied, Action{
+					Summary:  fmt.Sprintf("plugin %s: unloadable install moved to quarantine", p.Name),
+					Reversal: "restore from " + dst,
+				})
+				reconciledPlugins = append(reconciledPlugins, p)
+			}
 		}
 	}
 
 	for _, s := range staleSkills {
-		if _, err := d.store.ExecContext(ctx,
-			`UPDATE skills SET enabled = 0 WHERE id = ?`, s.ID); err != nil {
-			return applied, reconciledPlugins, retiredSkills, retiredLearned,
-				fmt.Errorf("plugins/skills domain: retire skill %q: %w", s.Name, err)
+		// ExecContextRetry (not ExecContext): the mechanic writes state.db DIRECTLY
+		// and must tolerate the daemon holding the WAL writer — busy_timeout plus a
+		// bounded retry absorb the wait, with no daemon dependency. A still-busy item
+		// falls through to the per-item failed path below rather than aborting.
+		if _, execErr := d.store.ExecContextRetry(ctx,
+			`UPDATE skills SET enabled = 0 WHERE id = ?`, s.ID); execErr != nil {
+			failed = append(failed, Action{
+				Summary: fmt.Sprintf("skill %s: retire failed", s.Name),
+				Error:   fmt.Sprintf("retire skill %q: %v", s.Name, execErr),
+			})
+			continue
 		}
 		applied = append(applied, Action{
 			Summary:  fmt.Sprintf("skill %s: retired (enabled=0; %s)", s.Name, s.Reason),
@@ -350,35 +368,35 @@ func (d pluginsSkillsDomain) reconcile(ctx context.Context, deadPlugins []Plugin
 		retiredSkills = append(retiredSkills, s)
 	}
 
-	if len(deadLearned) > 0 {
-		ids := make([]string, len(deadLearned))
-		for i, ls := range deadLearned {
-			ids[i] = ls.ID
-		}
-		// Set-based, short tx: one UPDATE marks every dead learned skill pruned.
-		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
-		args := make([]any, 0, len(ids)+2)
-		args = append(args, learnedSkillPrunedState, learnedSkillActiveState)
-		for _, id := range ids {
-			args = append(args, id)
-		}
-		if _, err := d.store.ExecContext(ctx,
-			fmt.Sprintf(`UPDATE learned_skills SET memory_state = ?
-			              WHERE memory_state = ? AND id IN (%s)`, placeholders), args...); err != nil {
-			return applied, reconciledPlugins, retiredSkills, retiredLearned,
-				fmt.Errorf("plugins/skills domain: prune dead learned skills: %w", err)
-		}
-		for _, ls := range deadLearned {
-			applied = append(applied, Action{
-				Summary: fmt.Sprintf("learned skill %s: retired (memory_state=%s; %s)",
-					ls.Name, learnedSkillPrunedState, ls.Reason),
-				Reversal: fmt.Sprintf("re-activate: UPDATE learned_skills SET memory_state = %q WHERE id = %q",
-					learnedSkillActiveState, ls.ID),
+	// Per-item (not set-based) prune: a set-based UPDATE would make one contended
+	// row fail the whole batch, which is exactly the abort behavior this path is
+	// fixing. The DB-contention batching guidance is superseded here by the per-
+	// item resilience requirement — and the apply now runs on the single daemon
+	// writer, so per-row writes no longer contend across processes.
+	for _, ls := range deadLearned {
+		if _, execErr := d.store.ExecContextRetry(ctx,
+			`UPDATE learned_skills SET memory_state = ?
+			  WHERE memory_state = ? AND id = ?`,
+			learnedSkillPrunedState, learnedSkillActiveState, ls.ID); execErr != nil {
+			failed = append(failed, Action{
+				Summary: fmt.Sprintf("learned skill %s: retire failed", ls.Name),
+				Error:   fmt.Sprintf("prune dead learned skill %q: %v", ls.Name, execErr),
 			})
-			retiredLearned = append(retiredLearned, ls)
+			continue
 		}
+		applied = append(applied, Action{
+			Summary: fmt.Sprintf("learned skill %s: retired (memory_state=%s; %s)",
+				ls.Name, learnedSkillPrunedState, ls.Reason),
+			Reversal: fmt.Sprintf("re-activate: UPDATE learned_skills SET memory_state = %q WHERE id = %q",
+				learnedSkillActiveState, ls.ID),
+		})
+		retiredLearned = append(retiredLearned, ls)
 	}
-	return applied, reconciledPlugins, retiredSkills, retiredLearned, nil
+
+	if len(failed) > 0 {
+		err = fmt.Errorf("plugins/skills domain: %d item(s) failed to apply; %d applied", len(failed), len(applied))
+	}
+	return applied, failed, reconciledPlugins, retiredSkills, retiredLearned, err
 }
 
 // proposePluginsSkills renders dead plugins + stale catalog skills + dead-by-

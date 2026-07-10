@@ -111,6 +111,11 @@ func repairMechanicDomains(ctx context.Context, deps mechanic.Deps, confirm func
 		return nil
 	}
 
+	// Apply the confirmed proposals DIRECTLY (contention-tolerant writes; see the
+	// domain's ExecContextRetry — busy_timeout + bounded retry, no daemon
+	// dependency). A setup failure is fail-loud (returned); per-ITEM failures are
+	// carried in the report and rendered below, so one failed item never aborts the
+	// batch of proposals (the v1.5.1 SQLITE_BUSY defect).
 	applyRep, err := mechanic.RunMechanic(ctx, deps, mechanic.Options{
 		Domains:   mechanic.ReportableDomains(),
 		Apply:     true,
@@ -119,18 +124,41 @@ func repairMechanicDomains(ctx context.Context, deps mechanic.Deps, confirm func
 	if err != nil {
 		return err
 	}
-	if errs := applyRep.Errors(); len(errs) > 0 {
-		return errs[0]
-	}
-	for _, d := range applyRep.Domains {
-		if len(d.Applied) == 0 {
-			continue
+	renderMechanicApplyResult(mechanic.SummarizeApply(applyRep))
+	return nil
+}
+
+// renderMechanicApplyResult prints each domain's applied count and, per-item, any
+// failure with its reason (fail-loud at the item level), then a partial-failure
+// summary when some items failed — instead of a single top-level abort. This is
+// the operator-facing half of the per-item apply resilience.
+func renderMechanicApplyResult(result mechanic.ApplyResult) {
+	for _, d := range result.Domains {
+		if len(d.Applied) > 0 {
+			printMechanicAction(mechanicRepairAction{
+				Name:   d.Domain,
+				Status: "repaired",
+				Detail: fmt.Sprintf("applied %d (reversible)", len(d.Applied)),
+			})
 		}
+		for _, f := range d.Failed {
+			detail := f.Summary
+			if f.Error != "" {
+				detail += ": " + f.Error
+			}
+			printMechanicAction(mechanicRepairAction{
+				Name:   d.Domain,
+				Status: "failed",
+				Detail: detail,
+			})
+		}
+	}
+	if result.FailedCount > 0 {
 		printMechanicAction(mechanicRepairAction{
-			Name:   d.Domain,
-			Status: "repaired",
-			Detail: fmt.Sprintf("applied %d (reversible)", len(d.Applied)),
+			Name:   "maintenance",
+			Status: "needs_manual_action",
+			Detail: fmt.Sprintf("%d applied, %d failed; re-run `roboticus mechanic repair` to retry the failures",
+				result.AppliedCount, result.FailedCount),
 		})
 	}
-	return nil
 }

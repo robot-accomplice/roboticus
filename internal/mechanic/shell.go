@@ -45,6 +45,11 @@ type Action struct {
 	// Reversal describes how to undo (or, for proposals, how the apply could be
 	// reverted). Empty only when genuinely not reversible.
 	Reversal string `json:"reversal,omitempty"`
+	// Error is the failure reason when this action was ATTEMPTED but failed. It is
+	// set only on entries collected in DomainReport.Failed (per-item apply
+	// resilience), so a single item's failure records its cause here instead of
+	// aborting the whole batch. Empty for applied and proposed actions.
+	Error string `json:"error,omitempty"`
 }
 
 // DomainReport is one repair domain's typed sub-report aggregated into the
@@ -54,9 +59,15 @@ type Action struct {
 // for database, []core.ConfigRepair for config) so callers can render rich,
 // domain-specific output without the shell knowing each domain's internals.
 type DomainReport struct {
-	Domain   string   `json:"domain"`
-	Tier     RiskTier `json:"tier"`
-	Applied  []Action `json:"applied,omitempty"`
+	Domain  string   `json:"domain"`
+	Tier    RiskTier `json:"tier"`
+	Applied []Action `json:"applied,omitempty"`
+	// Failed lists items the domain ATTEMPTED to apply but could not, each carrying
+	// its Error reason. Per-item apply resilience: a single item's failure (e.g. a
+	// transient SQLITE_BUSY or a filesystem error) is recorded here and the batch
+	// continues, so one bad item never aborts the remaining proposals. Err below
+	// still summarizes the partial failure so the pass stays fail-loud.
+	Failed   []Action `json:"failed,omitempty"`
 	Proposed []Action `json:"proposed,omitempty"`
 	Detail   any      `json:"detail,omitempty"`
 	// Err records a per-domain failure. The runner is fail-loud per domain: it
