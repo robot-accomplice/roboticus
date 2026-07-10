@@ -22,6 +22,16 @@ type CronWorker struct {
 
 	leaseDuration   time.Duration
 	leaseRenewEvery time.Duration
+
+	// Test seams (nil in production, so behaviour is unchanged):
+	//   newRenewTicker overrides the lease-renewal tick source so a test can drive
+	//     renewal deterministically instead of on a wall clock (no background
+	//     ticker flooding the single serialized writer).
+	//   onLeaseRenewed, if set, is invoked after each renewal that actually
+	//     extended the held lease, so a test can synchronize on the event instead
+	//     of polling the whole-second-rounded lease_expires_at.
+	newRenewTicker func(time.Duration) (<-chan time.Time, func())
+	onLeaseRenewed func()
 }
 
 // CronExecutor defines how a cron job is executed.
@@ -146,64 +156,6 @@ func (w *CronWorker) listEnabledJobs(ctx context.Context) ([]*CronJob, error) {
 	return jobs, nil
 }
 
-func (w *CronWorker) acquireLease(ctx context.Context, jobID string) bool {
-	// Use inline lease columns on cron_jobs (matches roboticus approach).
-	// Atomically claim the job if unleased or if the previous lease has expired.
-	res, err := w.store.ExecContext(ctx,
-		`UPDATE cron_jobs
-		 SET lease_holder = ?, lease_expires_at = datetime('now', ?)
-		 WHERE id = ? AND (lease_holder IS NULL OR lease_expires_at < datetime('now'))`,
-		w.instanceID, sqliteLeaseModifier(w.effectiveLeaseDuration()), jobID)
-	if err != nil {
-		return false
-	}
-	n, _ := res.RowsAffected()
-	return n > 0
-}
-
-func (w *CronWorker) claimJobExecution(ctx context.Context, job *CronJob, now time.Time) bool {
-	nextRun := w.scheduler.CalculateNextRun(job, now)
-	var nextRunStr *string
-	if nextRun != nil {
-		s := nextRun.UTC().Format(time.RFC3339)
-		nextRunStr = &s
-	}
-	res, err := w.store.ExecContext(ctx,
-		`UPDATE cron_jobs
-		 SET lease_holder = ?, lease_expires_at = datetime('now', ?), next_run_at = ?
-		 WHERE id = ? AND (lease_holder IS NULL OR lease_expires_at < datetime('now'))`,
-		w.instanceID, sqliteLeaseModifier(w.effectiveLeaseDuration()), nextRunStr, job.ID)
-	if err != nil {
-		w.reportSchedulerErr(err, "claim_job")
-		return false
-	}
-	n, _ := res.RowsAffected()
-	return n > 0
-}
-
-func (w *CronWorker) renewLease(ctx context.Context, jobID string) {
-	res, err := w.store.ExecContext(ctx,
-		`UPDATE cron_jobs SET lease_expires_at = datetime('now', ?)
-		 WHERE id = ? AND lease_holder = ?`,
-		sqliteLeaseModifier(w.effectiveLeaseDuration()), jobID, w.instanceID)
-	if err != nil {
-		w.reportSchedulerErr(err, "renew_lease")
-		return
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		log.Warn().Str("job_id", jobID).Str("instance", w.instanceID).Msg("cron worker: lease renewal found no matching held lease")
-	}
-}
-
-func (w *CronWorker) releaseLease(ctx context.Context, jobID string) {
-	if _, err := w.store.ExecContext(ctx,
-		`UPDATE cron_jobs SET lease_holder = NULL, lease_expires_at = NULL
-		 WHERE id = ? AND lease_holder = ?`,
-		jobID, w.instanceID); err != nil {
-		w.reportSchedulerErr(err, "release_lease")
-	}
-}
-
 func (w *CronWorker) executeJob(ctx context.Context, job *CronJob, now time.Time) error {
 	stopLeaseRenewal := w.startLeaseRenewal(ctx, job.ID)
 	defer stopLeaseRenewal()
@@ -250,58 +202,6 @@ func (w *CronWorker) executeJob(ctx context.Context, job *CronJob, now time.Time
 		w.updateLastRun(ctx, job, now)
 	}
 	return nil
-}
-
-func (w *CronWorker) startLeaseRenewal(ctx context.Context, jobID string) func() {
-	interval := w.effectiveLeaseRenewEvery()
-	renewCtx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		ticker := time.NewTicker(interval)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-renewCtx.Done():
-				return
-			case <-ticker.C:
-				w.renewLease(renewCtx, jobID)
-			}
-		}
-	}()
-	return func() {
-		cancel()
-		<-done
-	}
-}
-
-func (w *CronWorker) effectiveLeaseDuration() time.Duration {
-	if w.leaseDuration <= 0 {
-		return 60 * time.Second
-	}
-	return w.leaseDuration
-}
-
-func (w *CronWorker) effectiveLeaseRenewEvery() time.Duration {
-	if w.leaseRenewEvery > 0 {
-		return w.leaseRenewEvery
-	}
-	duration := w.effectiveLeaseDuration()
-	if duration < 3*time.Second {
-		return time.Second
-	}
-	return duration / 3
-}
-
-func sqliteLeaseModifier(duration time.Duration) string {
-	seconds := int64(duration / time.Second)
-	if duration%time.Second != 0 {
-		seconds++
-	}
-	if seconds < 1 {
-		seconds = 1
-	}
-	return fmt.Sprintf("+%d seconds", seconds)
 }
 
 func (w *CronWorker) reportSchedulerErr(err error, op string) {
