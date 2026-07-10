@@ -9,7 +9,7 @@ go build ./...              # Build all packages
 go test ./...               # Run full test suite
 go test -v -run '^TestSmoke_' .  # Live smoke test (boots server, hits all endpoints)
 go vet ./...                # Lint
-./roboticus parity-audit --rust-dir=../roboticus-rust  # Feature parity check
+go test ./cmd/ ./internal/parity/  # Feature-parity contract + resolved-gap tests
 ```
 
 ## Operating principles
@@ -50,15 +50,19 @@ The scheduler lease system originally referenced a nonexistent `cron_leases` tab
 
 SQLite `ALTER TABLE ADD COLUMN` works for adding columns with defaults but does not support `RENAME COLUMN` in older versions.
 
-### Parity audit false positives
+### Verifying feature parity
 
-The `parity-audit` command uses keyword matching to detect gaps. Many “gaps” are false positives where the Go implementation uses different naming. Always verify manually before implementing.
+Parity against the reference Rust CLI is enforced by tests, not a runtime command. (The old `parity-audit` command was removed as vestigial dev tooling — it used keyword matching and produced many false positives where the Go implementation used different naming.) Parity is verified by:
 
-Example: `hybrid_search` was flagged as missing but existed in `retrieval.go` under a different function name.
+- `go test ./cmd/` — CLI contract parity (`cli_contract_test.go`) and the no-placeholder guard (`parity_placeholder_test.go`).
+- `go test ./internal/parity/` — resolved-gap regression tests.
+- [parity-forensics/parity-ledger.md](parity-forensics/parity-ledger.md) — the authoritative parity surface (per-system status and remaining gaps).
+
+When a gap is flagged, verify manually before implementing — the Go implementation often uses different naming. Example: `hybrid_search` was flagged as missing but existed in `retrieval.go` under a different function name.
 
 ### Existing code before writing new
 
-Always check for existing implementations before writing new code. The plugin system (`script.go`) already had a full `ScriptPlugin` with `ExecuteTool`, but the parity audit flagged it as missing because the registry lacked `ScanDirectory`.
+Always check for existing implementations before writing new code. The plugin system (`script.go`) already had a full `ScriptPlugin` with `ExecuteTool`, but the (since-removed) parity audit flagged it as missing because the registry lacked `ScanDirectory`.
 
 ### Test infrastructure
 
