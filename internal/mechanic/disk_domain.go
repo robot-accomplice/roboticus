@@ -127,19 +127,16 @@ func (d diskDomain) reclaim(apply bool, sel Selection) (DomainReport, error) {
 	}
 
 	// Count what emit actually proposed (apply=false) or freed (apply=true), NOT the
-	// full removal set: a containment-skipped entry is never acted on, and on an apply
-	// error mid-class the entries past the failure are never deleted. Pre-summing
-	// c.remove would overstate "bytes freed" in the returned report (Rule 14 telemetry).
+	// full removal set: a containment-skipped or per-item-failed entry is never
+	// counted, so the returned "bytes freed" reflects real work (Rule 14 telemetry).
+	// Per-item apply failures are recorded in report.Failed and never abort the
+	// remaining classes.
 	var candidates int
 	var bytes int64
 	for _, c := range classes {
-		n, b, err := d.emit(c, apply, sel, &report)
+		n, b := d.emit(c, apply, sel, &report)
 		candidates += n
 		bytes += b
-		if err != nil {
-			report.Detail = DiskReclaimResult{InstanceDir: d.instanceDir, Candidates: candidates, Bytes: bytes}
-			return report, err
-		}
 	}
 	report.Detail = DiskReclaimResult{InstanceDir: d.instanceDir, Candidates: candidates, Bytes: bytes}
 	return report, nil
@@ -245,7 +242,7 @@ func (d diskDomain) classes() ([]reclaimClass, error) {
 // and total bytes of the entries it ACTUALLY proposed/freed (excluding
 // containment-skipped entries, and on an apply error the entries never reached), so
 // the caller's telemetry reflects real work rather than the full removal set.
-func (d diskDomain) emit(c reclaimClass, apply bool, sel Selection, report *DomainReport) (count int, bytes int64, err error) {
+func (d diskDomain) emit(c reclaimClass, apply bool, sel Selection, report *DomainReport) (count int, bytes int64) {
 	for _, e := range c.remove {
 		if !core.IsPathAllowed(e.Path, c.root, nil) {
 			continue // containment belt-and-suspenders: never act outside the scan root
@@ -267,8 +264,15 @@ func (d diskDomain) emit(c reclaimClass, apply bool, sel Selection, report *Doma
 			continue
 		}
 		if err := removeReclaimEntry(e); err != nil {
-			report.Err = err
-			return count, bytes, fmt.Errorf("disk domain: reclaim %q: %w", rel, err)
+			// Per-item apply resilience: one entry's delete failure is recorded and the
+			// batch continues, so a single locked/busy file never abandons the rest of
+			// the accepted reclaim set.
+			report.Failed = append(report.Failed, Action{
+				Key:     key,
+				Summary: fmt.Sprintf("%s: %s (%s)", c.label, rel, HumanizeReclaimBytes(e.SizeBytes)),
+				Error:   fmt.Sprintf("reclaim %q: %v", rel, err),
+			})
+			continue
 		}
 		report.Applied = append(report.Applied, Action{
 			Summary:  fmt.Sprintf("%s: reclaimed %s (%s)", c.label, rel, HumanizeReclaimBytes(e.SizeBytes)),
@@ -277,7 +281,7 @@ func (d diskDomain) emit(c reclaimClass, apply bool, sel Selection, report *Doma
 		count++
 		bytes += e.SizeBytes
 	}
-	return count, bytes, nil
+	return count, bytes
 }
 
 // removeReclaimEntry deletes an entry: RemoveAll for a directory snapshot, Remove

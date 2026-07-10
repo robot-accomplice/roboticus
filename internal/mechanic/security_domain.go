@@ -136,9 +136,23 @@ func (d securityDomain) Repair(_ context.Context, apply bool) (DomainReport, err
 		report.Err = applyErr
 		return report, applyErr
 	}
+	// Record the durably-applied TOML repairs immediately, BEFORE the independent
+	// config-file chmod. The chmod can fail on its own (ownership, read-only FS); if
+	// it does, the rewrites that already succeeded on disk must still surface in the
+	// report rather than being dropped along with the error.
 	actions := securityAppliedActions(applied, backupPath)
+	report.Detail = SecurityPostureReport{Findings: manual, Applied: applied, BackupPath: backupPath}
+	report.Proposed = securityProposals(manual)
 	if permBroad {
 		if err := os.Chmod(d.path, configFileMode); err != nil {
+			// Per-item resilience: the chmod is one item. Its failure is recorded as a
+			// Failed action (fail-loud via report.Err) WITHOUT discarding the TOML
+			// repairs above, which are already applied on disk.
+			report.Applied = actions
+			report.Failed = append(report.Failed, Action{
+				Summary: fmt.Sprintf("config_file_permissions: restrict %s to %#o", d.path, configFileMode),
+				Error:   err.Error(),
+			})
 			report.Err = err
 			return report, err
 		}
@@ -147,9 +161,7 @@ func (d securityDomain) Repair(_ context.Context, apply bool) (DomainReport, err
 			Reversal: fmt.Sprintf("chmod %#o %s", oldPerm, d.path),
 		})
 	}
-	report.Detail = SecurityPostureReport{Findings: manual, Applied: applied, BackupPath: backupPath}
 	report.Applied = actions
-	report.Proposed = securityProposals(manual)
 	return report, nil
 }
 

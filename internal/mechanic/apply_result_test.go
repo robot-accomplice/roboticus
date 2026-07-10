@@ -2,8 +2,48 @@ package mechanic
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 )
+
+// TestSummarizeApply_FoldsDroppedDomainErr proves a domain that hard-failed before
+// recording any applied/failed item still surfaces as a failed action instead of
+// being silently dropped. Without the fold, a domain whose apply pass errors (e.g.
+// security's ApplySecurityRepairs rewriting config, then failing) is skipped by the
+// empty-domain filter and renders as a clean no-op — the operator never learns the
+// finding is unresolved. This is the fail-loud contract at the apply boundary.
+func TestSummarizeApply_FoldsDroppedDomainErr(t *testing.T) {
+	rep := MechanicReport{Domains: []DomainReport{
+		{Domain: DomainSecurity, Err: errors.New("chmod: read-only file system")},
+	}}
+
+	got := SummarizeApply(rep)
+	if got.FailedCount != 1 {
+		t.Fatalf("FailedCount = %d, want 1 (dropped domain Err must surface)", got.FailedCount)
+	}
+	d := findApplyDomain(t, got, DomainSecurity)
+	if len(d.Failed) != 1 || d.Failed[0].Error != "chmod: read-only file system" {
+		t.Fatalf("domain Err not folded into a failed action: %+v", d.Failed)
+	}
+}
+
+// TestSummarizeApply_ErrWithRecordedFailureNotDoubled proves the fold does not
+// double-report: a domain that already recorded a per-item Failed for its error
+// (security's chmod path records both Applied TOML repairs and a Failed chmod) keeps
+// exactly that one failure — the synthetic fold action is not added on top.
+func TestSummarizeApply_ErrWithRecordedFailureNotDoubled(t *testing.T) {
+	rep := MechanicReport{Domains: []DomainReport{{
+		Domain:  DomainSecurity,
+		Applied: []Action{{Summary: "sandbox: enabled"}},
+		Failed:  []Action{{Summary: "config_file_permissions: restrict", Error: "operation not permitted"}},
+		Err:     errors.New("operation not permitted"),
+	}}}
+
+	got := SummarizeApply(rep)
+	if got.AppliedCount != 1 || got.FailedCount != 1 {
+		t.Fatalf("counts = applied %d/failed %d, want 1/1 (no double-report)", got.AppliedCount, got.FailedCount)
+	}
+}
 
 // TestSummarizeApply_ProjectsPerItemOutcomes proves the control-channel
 // projection preserves per-domain applied/failed outcomes and their counts, so a

@@ -32,16 +32,25 @@ type ApplyResult struct {
 func SummarizeApply(rep MechanicReport) ApplyResult {
 	out := ApplyResult{}
 	for _, d := range rep.Domains {
-		if len(d.Applied) == 0 && len(d.Failed) == 0 {
+		failed := d.Failed
+		// Fold a domain-level error that recorded no per-item failure into a synthetic
+		// failed action, so a domain that hard-failed before recording any item still
+		// surfaces (never a silent no-op) in both the CLI render and the --json control
+		// surface. Domains that already recorded a per-item Failed for their error (e.g.
+		// security's chmod) are left as-is — no double-reporting.
+		if d.Err != nil && len(failed) == 0 {
+			failed = []Action{{Summary: "repair failed", Error: d.Err.Error()}}
+		}
+		if len(d.Applied) == 0 && len(failed) == 0 {
 			continue
 		}
 		out.Domains = append(out.Domains, ApplyDomainResult{
 			Domain:  d.Domain,
 			Applied: d.Applied,
-			Failed:  d.Failed,
+			Failed:  failed,
 		})
 		out.AppliedCount += len(d.Applied)
-		out.FailedCount += len(d.Failed)
+		out.FailedCount += len(failed)
 	}
 	return out
 }
