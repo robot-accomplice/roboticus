@@ -191,7 +191,7 @@ func runUpdateAll(ctx context.Context, currentVersion, pinnedVersion string, yes
 	printedRepairs := map[string]struct{}{}
 	printRepairActions(os.Stdout, preflight.Actions, printedRepairs, true)
 	binaryChanged := false
-	if !upToDate || normalizeVersion(currentVersion) == "dev" {
+	if !upToDate || isDevBuild(currentVersion) {
 		if err := updateBinaryFunc(ctx, rel, yes); err != nil {
 			return err
 		}
