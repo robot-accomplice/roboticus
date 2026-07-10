@@ -42,6 +42,7 @@ func (d *Daemon) startEmbedderSidecar(ctx context.Context) {
 	if healed {
 		log.Warn().Str("path", binPath).Msg("embedder llama-server was not executable (stripped exec bit from install/upgrade); restored 0755")
 	}
+	d.ensureBundledRuntimeSigned(binPath)
 	d.launchEmbedderSidecar(ctx, binPath)
 }
 

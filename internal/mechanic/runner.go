@@ -75,6 +75,12 @@ func selectDomains(deps Deps, filter []string) []DomainRepairer {
 	if deps.Config != nil {
 		all = append(all, securityDomain{cfg: deps.Config, path: deps.ConfigPath})
 	}
+	// Disk-reclaim needs the effective config (instance dir, DB path, workspace,
+	// retention knobs, orphaned-GGUF set). ConfigPath is optional — without it the
+	// domain still reclaims DB/recovery/GGUF classes, just not config-file siblings.
+	if deps.Config != nil {
+		all = append(all, newDiskDomain(deps.Config, deps.ConfigPath))
+	}
 	// Autonomic self-healing needs the store (recorded diagnoses), the config (effective
 	// ctx window), and a config path to write the propose-only ctx_size reduction.
 	if deps.Store != nil && deps.Config != nil && deps.ConfigPath != "" {

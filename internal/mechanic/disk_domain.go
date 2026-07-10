@@ -1,0 +1,285 @@
+// disk_domain.go — Mechanic DISK domain (disk-reclaim of safety/undo artifacts).
+//
+// diskDomain is the TierProposeOnly domain that reclaims the backup/undo detritus
+// the mechanic and the config-writer create but never prune: verified DB
+// snapshots, corruption forensics, recovery snapshots, unpruned config-file
+// backups, ad-hoc backups/ entries, and superseded model weights. It is the
+// systemic fix for the mechanic-charter gap where those artifacts hoard disk with
+// no retention policy.
+//
+// SAFETY MODEL (mirrors workspaceDomain):
+//   - Propose-only: apply=false surfaces candidates and mutates nothing; apply=true
+//     runs only after operator confirmation through the runner's tier choke point.
+//   - Retention IS the reversibility: each class keeps the newest N artifacts, so
+//     the recovery window we promise is always retained; only redundant/regenerable
+//     copies beyond N are reclaimed. Orphaned GGUFs are re-downloaded on demand.
+//   - Containment: every deletion is re-verified inside the class's scanned root via
+//     core.IsPathAllowed, so the domain can never act outside the instance tree.
+//   - Fail-loud: a delete error surfaces (report.Err) with whatever was reclaimed.
+//   - The live DB, live wal/shm, and live config files are never candidates by
+//     construction (they are excluded by every gatherer's signature).
+
+package mechanic
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+)
+
+func (d diskDomain) Name() string   { return DomainDisk }
+func (d diskDomain) Tier() RiskTier { return TierProposeOnly }
+
+// diskRetention holds the resolved keep-counts for each reclaim class (already
+// defaulted via MechanicConfig.EffectiveDisk*).
+type diskRetention struct {
+	dbSnapshots int
+	corrupt     int
+	recovery    int
+	adHoc       int
+}
+
+// diskDomain reclaims safety/undo artifacts under the instance tree. All paths are
+// resolved once from the effective config so Repair is pure filesystem work.
+type diskDomain struct {
+	cfg         *core.Config
+	instanceDir string
+	dbPath      string
+	configPaths []string // live config files whose unpruned siblings are swept
+	ret         diskRetention
+}
+
+// newDiskDomain resolves every managed path + retention count from the effective
+// config. configPath is the live roboticus.toml; FIRMWARE.toml siblings in the
+// agent workspace are swept too when a workspace is configured.
+func newDiskDomain(cfg *core.Config, configPath string) diskDomain {
+	var configPaths []string
+	if p := strings.TrimSpace(configPath); p != "" {
+		configPaths = append(configPaths, p)
+	}
+	if ws := strings.TrimSpace(cfg.Agent.Workspace); ws != "" {
+		configPaths = append(configPaths, filepath.Join(ws, "FIRMWARE.toml"))
+	}
+	m := cfg.Mechanic
+	return diskDomain{
+		cfg:         cfg,
+		instanceDir: core.InstanceDir(cfg),
+		dbPath:      strings.TrimSpace(cfg.Database.Path),
+		configPaths: configPaths,
+		ret: diskRetention{
+			dbSnapshots: m.EffectiveDiskDBSnapshotRetentionCount(),
+			corrupt:     m.EffectiveDiskCorruptForensicRetentionCount(),
+			recovery:    m.EffectiveDiskRecoveryRetentionCount(),
+			adHoc:       m.EffectiveDiskAdHocBackupRetentionCount(),
+		},
+	}
+}
+
+// reclaimClass is one retention pass: a labelled set of over-retention entries to
+// reclaim, the scan root they must stay contained within, and the reversal note
+// describing the retained recovery window.
+type reclaimClass struct {
+	label    string
+	root     string
+	reversal string
+	remove   []reclaimEntry
+}
+
+// DiskReclaimResult is the typed Detail of a disk pass: the instance tree scanned
+// and the reclaim candidate count + total bytes (proposed, or freed on apply).
+type DiskReclaimResult struct {
+	InstanceDir string `json:"instance_dir"`
+	Candidates  int    `json:"candidates"`
+	Bytes       int64  `json:"bytes"`
+}
+
+// Repair scans every reclaim class. apply=false populates Proposed only (no
+// mutation); apply=true deletes each over-retention artifact and records Applied.
+// It is idempotent: once the older artifacts are reclaimed, a re-run finds none.
+func (d diskDomain) Repair(_ context.Context, apply bool) (DomainReport, error) {
+	report := DomainReport{Domain: d.Name(), Tier: d.Tier()}
+
+	classes, err := d.classes()
+	if err != nil {
+		report.Err = err
+		return report, err
+	}
+
+	// Count what emit actually proposed (apply=false) or freed (apply=true), NOT the
+	// full removal set: a containment-skipped entry is never acted on, and on an apply
+	// error mid-class the entries past the failure are never deleted. Pre-summing
+	// c.remove would overstate "bytes freed" in the returned report (Rule 14 telemetry).
+	var candidates int
+	var bytes int64
+	for _, c := range classes {
+		n, b, err := d.emit(c, apply, &report)
+		candidates += n
+		bytes += b
+		if err != nil {
+			report.Detail = DiskReclaimResult{InstanceDir: d.instanceDir, Candidates: candidates, Bytes: bytes}
+			return report, err
+		}
+	}
+	report.Detail = DiskReclaimResult{InstanceDir: d.instanceDir, Candidates: candidates, Bytes: bytes}
+	return report, nil
+}
+
+// classes gathers every reclaim class and computes its over-retention removal set.
+// A gatherer error is fail-loud (returned), never a silent empty class.
+func (d diskDomain) classes() ([]reclaimClass, error) {
+	var out []reclaimClass
+
+	// 1. Verified DB snapshots (backups/database/*.db) — keep newest N.
+	dbDir := filepath.Join(d.instanceDir, backupsDirName, dbBackupSubdir)
+	snaps, err := gatherDBSnapshots(dbDir)
+	if err != nil {
+		return nil, fmt.Errorf("disk domain: scan DB snapshots: %w", err)
+	}
+	out = append(out, reclaimClass{
+		label: "db-snapshot", root: dbDir,
+		reversal: fmt.Sprintf("redundant DB snapshot; the newest %d verified snapshots are retained as the recovery set", d.ret.dbSnapshots),
+		remove:   planRetention(snaps, d.ret.dbSnapshots),
+	})
+
+	// 2. Corruption forensics (<db>*.corrupt.<stamp>.bak) — keep newest N complete sets.
+	if d.dbPath != "" {
+		groups, err := gatherCorruptForensics(d.dbPath)
+		if err != nil {
+			return nil, fmt.Errorf("disk domain: scan corruption forensics: %w", err)
+		}
+		out = append(out, reclaimClass{
+			label: "corrupt-forensic", root: filepath.Dir(d.dbPath),
+			reversal: fmt.Sprintf("corruption forensic copy; the newest %d event set(s) are retained", d.ret.corrupt),
+			remove:   planRetentionGroups(groups, d.ret.corrupt),
+		})
+	}
+
+	// 3. Recovery snapshots (recovery/<event>/) — keep newest N dirs.
+	recDir := filepath.Join(d.instanceDir, recoveryDirName)
+	recs, err := gatherRecoveryDirs(recDir)
+	if err != nil {
+		return nil, fmt.Errorf("disk domain: scan recovery snapshots: %w", err)
+	}
+	out = append(out, reclaimClass{
+		label: "recovery-snapshot", root: recDir,
+		reversal: fmt.Sprintf("recovery snapshot; the newest %d are retained", d.ret.recovery),
+		remove:   planRetention(recs, d.ret.recovery),
+	})
+
+	// 4. Unpruned config-file backup siblings — keep newest N per config file.
+	var configBases []string
+	for _, cp := range d.configPaths {
+		configBases = append(configBases, filepath.Base(cp))
+		sibs, err := gatherConfigSiblings(cp)
+		if err != nil {
+			return nil, fmt.Errorf("disk domain: scan config siblings: %w", err)
+		}
+		out = append(out, reclaimClass{
+			label: "config-backup", root: filepath.Dir(cp),
+			reversal: fmt.Sprintf("unpruned config backup; the newest %d are retained (restore any from the retained set)", d.ret.adHoc),
+			remove:   planRetention(sibs, d.ret.adHoc),
+		})
+	}
+
+	// 5. Ad-hoc backups/ entries (migration dirs + loose files) — keep newest N.
+	backupsDir := filepath.Join(d.instanceDir, backupsDirName)
+	adhoc, err := gatherBackupsAdHoc(backupsDir, configBases)
+	if err != nil {
+		return nil, fmt.Errorf("disk domain: scan ad-hoc backups: %w", err)
+	}
+	out = append(out, reclaimClass{
+		label: "adhoc-backup", root: backupsDir,
+		reversal: fmt.Sprintf("unclassified backup; the newest %d are retained", d.ret.adHoc),
+		remove:   planRetention(adhoc, d.ret.adHoc),
+	})
+
+	// 6. Superseded model weights — reclaim every orphaned GGUF (regenerable).
+	orphans, err := llm.OrphanedGGUFs(d.cfg)
+	if err != nil {
+		return nil, fmt.Errorf("disk domain: scan orphaned model weights: %w", err)
+	}
+	if len(orphans) > 0 {
+		embDir := filepath.Dir(orphans[0].Path)
+		var remove []reclaimEntry
+		for _, o := range orphans {
+			remove = append(remove, reclaimEntry{Path: o.Path, SizeBytes: o.SizeBytes})
+		}
+		out = append(out, reclaimClass{
+			label: "orphan-gguf", root: embDir,
+			reversal: "orphaned model weight; re-downloaded automatically if its model is re-enabled",
+			remove:   remove,
+		})
+	}
+	return out, nil
+}
+
+// emit proposes (apply=false) or reclaims (apply=true) each entry in a class,
+// re-verifying containment and failing loud on a delete error. It returns the count
+// and total bytes of the entries it ACTUALLY proposed/freed (excluding
+// containment-skipped entries, and on an apply error the entries never reached), so
+// the caller's telemetry reflects real work rather than the full removal set.
+func (d diskDomain) emit(c reclaimClass, apply bool, report *DomainReport) (count int, bytes int64, err error) {
+	for _, e := range c.remove {
+		if !core.IsPathAllowed(e.Path, c.root, nil) {
+			continue // containment belt-and-suspenders: never act outside the scan root
+		}
+		rel := displayPath(e.Path, d.instanceDir)
+		if !apply {
+			report.Proposed = append(report.Proposed, Action{
+				Summary:  fmt.Sprintf("%s: %s (%s) reclaimable", c.label, rel, HumanizeReclaimBytes(e.SizeBytes)),
+				Reversal: "decline the proposal; nothing is deleted until confirmed",
+			})
+			count++
+			bytes += e.SizeBytes
+			continue
+		}
+		if err := removeReclaimEntry(e); err != nil {
+			report.Err = err
+			return count, bytes, fmt.Errorf("disk domain: reclaim %q: %w", rel, err)
+		}
+		report.Applied = append(report.Applied, Action{
+			Summary:  fmt.Sprintf("%s: reclaimed %s (%s)", c.label, rel, HumanizeReclaimBytes(e.SizeBytes)),
+			Reversal: c.reversal,
+		})
+		count++
+		bytes += e.SizeBytes
+	}
+	return count, bytes, nil
+}
+
+// removeReclaimEntry deletes an entry: RemoveAll for a directory snapshot, Remove
+// for a file. This is the single mutation point of the disk domain.
+func removeReclaimEntry(e reclaimEntry) error {
+	if e.IsDir {
+		return os.RemoveAll(e.Path)
+	}
+	return os.Remove(e.Path)
+}
+
+// displayPath renders a path relative to the instance dir for readable reports,
+// falling back to the base name when it is not under the instance dir.
+func displayPath(path, instanceDir string) string {
+	if rel, err := filepath.Rel(instanceDir, path); err == nil && !strings.HasPrefix(rel, "..") {
+		return rel
+	}
+	return filepath.Base(path)
+}
+
+// HumanizeReclaimBytes renders a byte count for the reclaim report.
+func HumanizeReclaimBytes(n int64) string {
+	const unit = 1024
+	if n < unit {
+		return fmt.Sprintf("%d B", n)
+	}
+	div, exp := int64(unit), 0
+	for n/div >= unit && exp < 3 {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGT"[exp])
+}

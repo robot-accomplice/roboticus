@@ -323,6 +323,13 @@ func (r *Registry) isPermissionAllowed(perm string) bool {
 	return false
 }
 
+// QuarantineSubdir is the directory name (a sibling under the plugins dir) into
+// which the mechanic moves dead/unloadable plugins. It lives INSIDE the scanned
+// plugins tree, so ScanDirectory must skip it: a quarantined plugin is out of
+// service and must not be re-registered. Single source of truth — the mechanic's
+// plugins/skills domain references this same constant for the dir it moves to.
+const QuarantineSubdir = "mechanic-quarantine"
+
 // ScanDirectory walks a directory and auto-registers plugins found via manifest files.
 func (r *Registry) ScanDirectory(dir string) (int, error) {
 	if dir == "" {
@@ -331,8 +338,19 @@ func (r *Registry) ScanDirectory(dir string) (int, error) {
 
 	count := 0
 	err := filepath.Walk(dir, func(path string, info os.FileInfo, walkErr error) error {
-		if walkErr != nil || info.IsDir() {
+		if walkErr != nil {
 			return walkErr
+		}
+		if info.IsDir() {
+			// Never descend into the mechanic's quarantine subtree. A plugin the
+			// mechanic quarantined (dead/unloadable — e.g. a strict-mode-blocked
+			// permission) must stay OUT of service; re-registering it here would fail
+			// on every scan/heartbeat (log spam) and never actually load. The
+			// quarantine dir is inside the scanned tree, so skip it explicitly.
+			if info.Name() == QuarantineSubdir {
+				return filepath.SkipDir
+			}
+			return nil
 		}
 		base := strings.ToLower(info.Name())
 		if base != "manifest.toml" && base != "manifest.yaml" && base != "manifest.yml" && base != "plugin.toml" && base != "plugin.yaml" && base != "plugin.yml" {

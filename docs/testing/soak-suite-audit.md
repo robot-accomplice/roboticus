@@ -1,8 +1,26 @@
 # Soak Suite Audit
 
-> The v1.4.1 refresh is the current release gate. The `v1.4.0`, `v1.3.7`, `v1.3.6`, `v1.2.0`,
-> and `1.0.8` audits below are retained as history (suite shape, RCA chain, gap-matrix
+> The v1.5.1 refresh is the current release gate. Earlier audits (`v1.4.1`, `v1.4.0`, `v1.3.7`,
+> `v1.3.6`, `v1.2.0`, `1.0.8`) below are retained as history (suite shape, RCA chain, gap-matrix
 > taxonomy) and are no longer the active gate.
+
+## v1.5.1 Refresh
+
+- Status: behavioral-soak gate **closed** for `1.5.1` — full 10-runner suite GREEN on the frozen
+  release HEAD `5edd058c`, uncontended (prod stopped for the run). ABORT premortem verdict **GO**
+  (`docs/releases/v1.5.1-abort.md`); the two low-severity conditions it surfaced were fixed pre-soak
+  (#234), so no soak cycle was spent on a known-imperfect tree.
+- Date: 2026-07-10, `just soak-suite` (from source, `go run`), gate-on-resolution, on the dedicated
+  test instance (`~/.roboticus-dev`), never production. Behavior/adversarial/memory-grounding/
+  prompt-compression runners on `deepseek/deepseek-v4-pro`; embedder + local-chat-host against the
+  bundled llama.cpp sidecars (the runners that directly exercise the release's codesign self-heal).
+- Scorecard (all ten PASS; authoritative artifact `tmp-soak-suite/20260710-114940/scorecard.json`):
+  embedder 64.3s · local-chat-host 225.3s · battery 781.7s · adversarial 736.0s · memory-grounding
+  56.7s · prompt-compression 44.1s · soak-fuzz 258.0s · answer-fidelity 3.8s · answer-fidelity-live
+  92.1s · littlelamb-ratio 927.9s.
+- Coverage note: this is a patch release of prod-stability aftercare; the highest-value gate is the
+  `embedder` + `local-chat-host` runners bringing the real bundled sidecars up on the frozen HEAD,
+  which is exactly the codesign self-heal path that the outage motivated.
 
 ## v1.4.1 Refresh
 

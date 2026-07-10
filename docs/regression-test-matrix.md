@@ -438,7 +438,7 @@ Blocking commands for feature-complete releases:
 | ID | Regression Class | Required Coverage | Layer |
 | --- | --- | --- | --- |
 | R-REL-01 | Live smoke must cover every advertised subsystem | `smoke_test.go` | L3 |
-| R-REL-02 | Parity audit must report no remaining required gaps versus frozen Roboticus baseline | parity-audit + tests | L3/L4 |
+| R-REL-02 | Parity verification must report no remaining required gaps versus frozen Roboticus baseline | parity ledger (`docs/parity-forensics/parity-ledger.md`) + `go test ./cmd/ ./internal/parity/` | L3/L4 |
 | R-REL-03 | Feature-complete checklist and docs stay aligned with shipped behavior | doc/release review gate | L4 |
 | R-REL-04 | Release artifacts and `SHA256SUMS.txt` are complete and installer-compatible | release gate + artifact validation tests | L4 |
 | R-REL-05 | `roboticus.ai` sync succeeds from the Go release source and publishes matching metadata | site-sync dry run + deploy gate | L4 |
@@ -690,6 +690,8 @@ Blocking commands for feature-complete releases:
 | R-UPGRADE-4 | `roboticus upgrade all` runs safe cleanup before and after binary replacement: stale updater state is reconciled, stale Windows `.old*` sidecars are removed or reported once per run, blocked sidecars explain that a running daemon/process may hold the old executable, and provider/skill refresh failures are classified without leaving the install ambiguous | `cmd/updatecmd/update_repair_test.go` | L1 |
 | R-UPGRADE-5 | Update-check 404s and missing assets are actionable: errors distinguish release lookup failure, missing platform binary, missing `SHA256SUMS.txt`, and checksum lookup failure instead of surfacing a generic unexplained update failure | `cmd/updatecmd/update_repair_test.go`, `cmd/updatecmd/update_parity_test.go` | L1 |
 | R-MECHANIC-1 | `roboticus mechanic --repair` runs deterministic, idempotent repair primitives shared with upgrade: updater-state reconciliation, stale sidecar reporting, schema drift repair, orphan ReAct trace cleanup, dead-letter visibility, local layout repair, sensitive file permission repair, prompted repair proposals for authority-sensitive actions, DB integrity check, and clear status semantics where checked/no-op items report `healthy` rather than `skipped` | `cmd/admin/mechanic_repair_test.go` | L1 |
+| R-MECHANIC-2 | The propose-only `disk` domain reclaims stale safety/undo artifacts by config-driven retention (keep newest N of verified DB snapshots, corruption-forensic event sets, recovery snapshots, and unpruned config-file/ad-hoc backups; every orphaned model weight): retention IS the reversibility (the promised recovery window is always retained), check-mode mutates nothing, apply deletes only over-retention artifacts and is idempotent, deletions are containment-checked inside the instance tree, and the live DB/wal/shm and live config files are never candidates. Retention counts resolve `0 → code default` via `MechanicConfig.EffectiveDisk*`, never hardcoded literals | `internal/mechanic/disk_scan_test.go`, `internal/mechanic/disk_gather_test.go`, `internal/mechanic/disk_domain_test.go` | L1 |
+| R-MECHANIC-3 | The `workspace` domain sweeps disposable-scratch artifacts by an explicit opt-in suffix convention (`*.scratch.md` / `*.scratch.txt`) — proposed in check mode, quarantined (reversible move, never hard-deleted) on apply — while ordinary `.md`/`.txt` content is never matched (author-declared suffix, not a guessed prefix/age) | `internal/mechanic/workspace_scratch_test.go` | L1 |
 | R-OBS-CTRL-1 | Delegation observability endpoints tolerate old/drifted `delegation_outcomes` schemas and return stable empty/zero payloads instead of 500s when optional columns such as `duration_ms`, `subtask_count`, or `quality_score` are absent | `internal/api/routes/observability_test.go`, `internal/db/route_queries_observability_test.go` | L1/L2 |
 | R-OBS-CTRL-2 | Flight-recorder session listing and turn lookup use the actual ReAct trace schema (`pipeline_trace_id`) and fallback trace sidecar (`pipeline_traces.react_trace_json`) so existing traces are visible and cleanup does not reference a nonexistent `trace_id` column | `internal/db/traces_repo_test.go`, `internal/api/routes/sessions_test.go` | L1/L2 |
 | R-UPGRADE-4 | `applyProvidersUpdate(refreshConfig=true)` is the documented opt-in escape hatch: downloads, verifies the SHA, and overwrites the local file even when customized | `cmd/updatecmd/update_parity_test.go` | L1 |
@@ -1130,6 +1132,21 @@ Blocking commands for feature-complete releases:
 > (dev instance, DeepSeek for behavior runners; bundled local stack for embedder/local-chat-host) and
 > an ABORT premortem is done on that HEAD; scorecard/verdict land in
 > `docs/releases/v1.5.0-release-notes.md` / `docs/releases/v1.5.0-abort.md` before the tag is cut.
+
+### R-151: v1.5.1 stability aftercare
+
+> Patch release hardening the v1.5.0 rollout. Each fix carries its own unit gate; the release is
+> additionally gated by the full 10-runner soak on the frozen HEAD `5edd058c` and an ABORT premortem
+> (GO). Scorecard/verdict in `docs/releases/v1.5.1-release-notes.md` / `docs/releases/v1.5.1-abort.md`.
+
+| ID | Requirement | Evidence | Layer |
+| --- | --- | --- | --- |
+| R-151-1 | **A macOS-invalid runtime code signature is re-signed before sidecar spawn.** The daemon self-heals the extracted llama.cpp runtime (unconditional ad-hoc re-sign, since `codesign --verify` passes on disk while the kernel rejects it at exec), and install-time signs it too — closing the v1.5.0 SIGKILL outage. | `internal/llm/runtime_codesign_test.go`; release soak `embedder` + `local-chat-host` runners bring the real sidecars up | L1/L4 |
+| R-151-2 | **Mechanic hygiene classification never routes to cloud.** The workspace grounding-judge is built only on a healthy local route and its request carries `NoEscalate` (no fallback fan-out), so cloud is impossible by construction; the caller is tagged (Rule 14). | `internal/daemon/mechanic_workspace_judge_test.go::TestWorkspaceJudgePinsRequestLocalAndTagsCaller` | L1 |
+| R-151-3 | **The plugin scan does not re-register quarantined plugins.** `ScanDirectory` skips the mechanic quarantine subtree via a shared constant, so a dead quarantined plugin no longer re-registers and log-spams every heartbeat. | `internal/plugin/coverage_registry_test.go::TestRegistry_ScanDirectory_SkipsQuarantine` | L1 |
+| R-151-4 | **A source/dev build upgrades to a release.** A non-numeric `dev-<sha>` version base sorts older than any real release instead of lexically above it. | `cmd/updatecmd/update_test.go` (source-build-upgrades-to-release) | L1 |
+| R-151-5 | **The maintenance heartbeat is single-flight.** An over-running pass drains the buffered ticker tick and resumes at the next interval; a no-op on the happy path. | `internal/schedule/heartbeat_test.go`; `internal/schedule` `-race` | L1 |
+| R-151-6 | **Disk-reclaim telemetry reflects work actually done.** `DiskReclaimResult.Candidates/Bytes` count only entries actually proposed/freed, not the pre-summed removal set (Rule 14). | `internal/mechanic/disk_domain_test.go` (count invariant) | L1 |
 
 ## Governance Rules
 

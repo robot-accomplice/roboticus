@@ -9,8 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/stretchr/testify/assert"
-
 	"roboticus/internal/db"
 	"roboticus/testutil"
 )
@@ -200,46 +198,49 @@ func TestExecuteJobRenewsLeaseWhileRunning(t *testing.T) {
 		<-release
 		return nil
 	}), nil)
-	// Lease is long relative to the renew interval so whole-second rounding in
-	// SQLite's datetime('now') can never shrink the margin to zero, and renewal
-	// fires many times before the lease would expire. The old test bet on a
-	// single fixed 1.5s window (lease 1s / renew 100ms), which flaked when the
-	// renewal goroutine didn't land inside (1.0s, 1.5s) under load.
 	w.leaseDuration = 3 * time.Second
-	w.leaseRenewEvery = 50 * time.Millisecond
+
+	// Drive lease renewal deterministically instead of on a wall clock. The old
+	// test relied on a real 50ms renewal ticker plus two fixed wall-clock budgets
+	// (a 3s "expiry advanced" poll and a 2s teardown wait). That ticker flooded
+	// the single serialized DB writer, and on a slow/contended CI runner a single
+	// write could hold the writer >1s; the teardown writes then queued behind it
+	// and blew the 2s budget ("executeJob did not finish") even though the logic
+	// was correct. Here the test owns the tick source, so it fires renewal exactly
+	// once, waits on a signal that the renewal actually landed (no wall-clock
+	// budget, no whole-second datetime('now') rounding dependency), and — because
+	// no background ticker keeps firing — the post-release teardown runs
+	// uncontended and cannot lose a timing race.
+	tick := make(chan time.Time, 1)
+	w.newRenewTicker = func(time.Duration) (<-chan time.Time, func()) {
+		return tick, func() {}
+	}
+	renewed := make(chan struct{}, 8)
+	w.onLeaseRenewed = func() { renewed <- struct{}{} }
 
 	if !w.acquireLease(ctx, "lease-renew-1") {
 		t.Fatal("runner should acquire lease")
 	}
-
-	readExpiry := func() string {
-		var expiry string
-		row := store.QueryRowContext(ctx, `SELECT lease_expires_at FROM cron_jobs WHERE id = 'lease-renew-1'`)
-		if err := row.Scan(&expiry); err != nil {
-			t.Fatalf("read lease_expires_at: %v", err)
-		}
-		return expiry
-	}
-	originalExpiry := readExpiry()
 
 	done := make(chan struct{})
 	go func() {
 		_ = w.executeJob(ctx, &CronJob{ID: "lease-renew-1", Name: "renew"}, time.Now())
 		close(done)
 	}()
-	<-started
+	<-started // Executor is running and blocked on <-release.
 
-	// Prove renewal actually happened: poll until lease_expires_at advances past
-	// the value observed at acquire time. Because expiry is rounded to whole
-	// seconds, a strictly-later string is unambiguous evidence the renewal
-	// goroutine extended the lease while the job is still running. Generous
-	// budget so a slow/contended runner can't flake it; the job stays blocked on
-	// <-release the whole time.
-	assert.Eventually(t, func() bool {
-		return readExpiry() > originalExpiry
-	}, 3*time.Second, 25*time.Millisecond, "lease was not renewed while the job was running")
+	// Fire one renewal tick and wait for the renewal to actually land. onLeaseRenewed
+	// only fires when the UPDATE matched the held lease, so receiving it is proof the
+	// lease was renewed WHILE the job is still running. The timeout is a deadlock
+	// guard (orders of magnitude above any real duration), not a timing assertion.
+	tick <- time.Time{}
+	select {
+	case <-renewed:
+	case <-time.After(30 * time.Second):
+		t.Fatal("lease renewal did not fire while the job was running")
+	}
 
-	// With the lease held and renewed, a contender must be blocked mid-run.
+	// With the lease held and freshly renewed, a contender must be blocked mid-run.
 	contender := NewCronWorker(store, "contender", time.Second, nopExecutor(), nil)
 	if contender.acquireLease(ctx, "lease-renew-1") {
 		t.Fatal("contender acquired lease while original execution was still running")
@@ -248,8 +249,8 @@ func TestExecuteJobRenewsLeaseWhileRunning(t *testing.T) {
 	close(release)
 	select {
 	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("executeJob did not finish")
+	case <-time.After(30 * time.Second): // Deadlock guard, not a timing assertion.
+		t.Fatal("executeJob did not finish after the job was released")
 	}
 }
 

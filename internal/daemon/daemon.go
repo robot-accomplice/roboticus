@@ -72,6 +72,11 @@ type Daemon struct {
 	embedderSidecarMu   sync.Mutex
 	embedderSidecarStop context.CancelFunc
 	embedderSidecarDone chan struct{}
+	// runtimeSignOnce guards the pre-spawn macOS self-heal that ad-hoc re-signs the
+	// bundled llama.cpp runtime binaries (shared by both sidecars). Once per daemon
+	// lifetime is enough — both sidecars resolve the same bin dir. See
+	// ensureBundledRuntimeSigned.
+	runtimeSignOnce sync.Once
 	// Upgrade quiesce state: an `upgrade all` control call stops the bundled
 	// sidecars and arms quiesceTimer to auto-resume quiesceRec if the CLI never
 	// sends the resume (crash/kill mid-extract). Guarded by quiesceMu.

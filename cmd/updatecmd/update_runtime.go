@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"roboticus/cmd/internal/cmdutil"
 	"roboticus/internal/core"
+	"roboticus/internal/llm"
 	"roboticus/internal/update"
 	"runtime"
 	"strings"
@@ -61,6 +62,9 @@ func applyVoiceRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, erro
 	}
 	if err := extractVoiceRuntimeArchive(archivePath, assetName, core.ConfigDir()); err != nil {
 		return false, fmt.Errorf("extract %s: %w", assetName, runtimeExtractFailure(err))
+	}
+	if err := llm.EnsureRuntimeBinariesSigned(filepath.Join(core.ConfigDir(), "bin")); err != nil {
+		return false, fmt.Errorf("sign %s: %w", assetName, brokenRuntimeArtifact(err))
 	}
 	state.InstalledContent.VoiceRuntime = &contentRecord{
 		Version:     normalizeVersion(rel.TagName),
@@ -133,6 +137,9 @@ func applyEmbedderRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, e
 	// extractor, so the runtime-extract unification is preserved under the quiesce.
 	if err := extractEmbedderRuntime(ctx, archivePath, assetName, destRoot); err != nil {
 		return false, fmt.Errorf("extract %s: %w", assetName, brokenRuntimeArtifact(err))
+	}
+	if err := llm.EnsureRuntimeBinariesSigned(filepath.Join(destRoot, "bin")); err != nil {
+		return false, fmt.Errorf("sign %s: %w", assetName, brokenRuntimeArtifact(err))
 	}
 	state.InstalledContent.EmbedderRuntime = &contentRecord{
 		Version:     normalizeVersion(rel.TagName),
@@ -273,3 +280,8 @@ func bundledRuntimeFileMode(name string) fs.FileMode {
 	}
 	return 0o644
 }
+
+// Runtime binary ad-hoc code-signing lives in internal/llm
+// (EnsureRuntimeBinariesSigned): it is shared between install-time provisioning
+// here and the daemon's pre-spawn self-heal so both repair a runtime-invalid
+// signature the same way.

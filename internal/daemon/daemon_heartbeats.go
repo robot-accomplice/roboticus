@@ -177,6 +177,10 @@ func (d *Daemon) newMaintenanceHeartbeat() (*schedule.HeartbeatDaemon, schedule.
 		// (the autonomic domain rewrites config; prompt-first). The operator applies via
 		// `roboticus mechanic --repair`.
 		AutonomicReport: d.reportAutonomicAvailable,
+		// Report-only: surface how much disk the mechanic could reclaim from stale
+		// safety/undo artifacts, WITHOUT deleting anything (the disk domain deletes
+		// files; prompt-first). The operator applies via `roboticus mechanic --repair`.
+		DiskReclaimReport: d.reportDiskReclaimAvailable,
 		// Rule 14: alarm when a maintenance tick outlasts its own interval — a pass that
 		// overruns is contending with live turns on a small box, a real degradation.
 		OverrunBudget: d.maintenanceHeartbeatInterval(),
@@ -307,6 +311,46 @@ func (d *Daemon) reportAutonomicAvailable(ctx context.Context) string {
 		return ""
 	}
 	return strings.Join(parts, ",")
+}
+
+// reportDiskReclaimAvailable runs the propose-only disk domain and returns a short
+// summary of how much disk is reclaimable from stale safety/undo artifacts.
+// REPORT-ONLY: the disk domain DELETES files, so prompt-first forbids the heartbeat
+// from acting (Apply=false is the choke point). It logs a nudge and returns a
+// human size for the maintenance task message. An absent config or a healthy
+// (nothing over-retention) tree returns "".
+func (d *Daemon) reportDiskReclaimAvailable(ctx context.Context) string {
+	if d.cfg == nil {
+		return ""
+	}
+	rep, err := mechanic.RunMechanic(ctx, mechanic.Deps{Config: d.cfg, ConfigPath: d.configPath}, mechanic.Options{
+		Domains: []string{mechanic.DomainDisk},
+		Apply:   false,
+	})
+	if err != nil {
+		log.Warn().Err(err).Msg("disk_reclaim: heartbeat detection failed")
+		return ""
+	}
+	if errs := rep.Errors(); len(errs) > 0 {
+		log.Warn().Err(errs[0]).Msg("disk_reclaim: heartbeat detection failed")
+		return ""
+	}
+	var bytes int64
+	var candidates int
+	for _, dom := range rep.Domains {
+		if res, ok := dom.Detail.(mechanic.DiskReclaimResult); ok {
+			bytes += res.Bytes
+			candidates += res.Candidates
+		}
+	}
+	if candidates == 0 {
+		return ""
+	}
+	log.Warn().
+		Int("candidates", candidates).
+		Int64("bytes", bytes).
+		Msg("disk_reclaim: stale safety/undo artifacts are reclaimable; run `roboticus mechanic --repair` to reclaim (prompt-first; heartbeat does not delete)")
+	return fmt.Sprintf("%s across %d artifact(s)", mechanic.HumanizeReclaimBytes(bytes), candidates)
 }
 
 // reportWorkspaceDetritusAvailable runs the propose-only workspace domain against

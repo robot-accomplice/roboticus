@@ -2,8 +2,6 @@ package core
 
 import "path/filepath"
 
-const DefaultMechanicQuarantineRetentionDays = 30
-
 // DefaultAgencyMaxCandidateAttempts is the executed-attempt budget after which
 // an agency candidate is parked (service gate) and its working-memory source
 // is eligible for hygiene removal (repairAgencyChurnArtifacts).
