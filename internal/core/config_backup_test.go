@@ -3,6 +3,7 @@ package core
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -13,6 +14,9 @@ import (
 // cannot read the tightened config could read the backup and recover the key. The
 // backup file must be owner-only and its dir owner-only.
 func TestBackupConfigFile_RestrictsPermissions(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX permission bits are not meaningful on Windows (ACL-based); owner-only backup is a Unix multi-user-host concern")
+	}
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "roboticus.toml")
 	if err := os.WriteFile(cfgPath, []byte("[server]\napi_key = \"secret\"\n"), 0o644); err != nil {
@@ -48,6 +52,9 @@ func TestBackupConfigFile_RestrictsPermissions(t *testing.T) {
 // than 0600 (e.g. read-only 0400) keeps its stricter mode in the backup rather than
 // being loosened to the 0600 default.
 func TestBackupConfigFile_PreservesStricterSourceMode(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX permission bits are not meaningful on Windows (ACL-based)")
+	}
 	dir := t.TempDir()
 	cfgPath := filepath.Join(dir, "roboticus.toml")
 	if err := os.WriteFile(cfgPath, []byte("x = 1\n"), 0o400); err != nil {

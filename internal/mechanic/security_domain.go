@@ -297,7 +297,7 @@ func postureRemediation(check string) string {
 	case "Provider API keys":
 		return "add a provider key: `roboticus setup` (guided), or `roboticus keystore set <name>_api_key <VALUE>` then set [providers.<name>].api_key_ref"
 	case "Bind address", "Network exposure":
-		return "bind to loopback: `roboticus config set server.bind localhost` — or, if remote exposure is intended, add an API key: `roboticus keystore set <name>_api_key <VALUE>`"
+		return "bind to loopback: `roboticus config set server.bind localhost`; or, if remote exposure is intended, add an API key: `roboticus keystore set <name>_api_key <VALUE>`"
 	case "Wallet file":
 		return "secure the wallet key material yourself (encrypt at rest / `chmod 600` the file); the mechanic never reads or rewrites wallet keys"
 	default:
