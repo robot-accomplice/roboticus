@@ -2,8 +2,46 @@ package browser
 
 import (
 	"fmt"
+	"net"
+	"net/url"
 	"strings"
 )
+
+// ClassifyNavigateHost reports whether a navigation URL targets an internal, loopback,
+// link-local, or cloud-metadata host. The swarm chose warn-not-block (D3): the web-workflow
+// use case deliberately targets localhost/RFC1918 internal apps, so a hard deny-list would
+// break the product. Instead the navigate tool records a loud diagnostic when it reaches an
+// internal host — preserving intentional internal navigation while flagging SSRF-shaped hits
+// (e.g. 169.254.169.254 metadata) for the RCA trail. A non-internal or unparseable host
+// returns (false, ""); DNS-rebinding is out of scope for a warn-only guard.
+func ClassifyNavigateHost(rawURL string) (internal bool, reason string) {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u.Host == "" {
+		return false, ""
+	}
+	host := strings.ToLower(u.Hostname())
+	switch host {
+	case "169.254.169.254", "metadata.google.internal", "metadata":
+		return true, "cloud metadata endpoint"
+	case "localhost", "localhost.localdomain":
+		return true, "loopback host"
+	}
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false, ""
+	}
+	switch {
+	case ip.IsLoopback():
+		return true, "loopback address"
+	case ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast():
+		return true, "link-local address"
+	case ip.IsPrivate():
+		return true, "private (RFC1918/ULA) address"
+	case ip.IsUnspecified():
+		return true, "unspecified address"
+	}
+	return false, ""
+}
 
 // blockedSchemes lists URL schemes that must not be navigated to.
 var blockedSchemes = []string{

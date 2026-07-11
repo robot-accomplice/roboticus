@@ -6,8 +6,25 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/rs/zerolog/log"
+
 	"roboticus/internal/browser"
 )
+
+// maxBrowserOutputChars caps the text a browser read/eval tool injects into the model's
+// context. The native CDP read_page/evaluate return the whole document.body.innerText (and
+// the raw Runtime.evaluate envelope), which is unbounded — dumping it verbatim bloats context
+// and degrades answer fidelity. Truncate with a visible marker instead.
+const maxBrowserOutputChars = 20000
+
+// clampBrowserOutput truncates oversized tool output, appending a byte-count marker so the
+// truncation is visible (never a silent drop) to both the model and the transcript.
+func clampBrowserOutput(s string) string {
+	if len(s) <= maxBrowserOutputChars {
+		return s
+	}
+	return s[:maxBrowserOutputChars] + fmt.Sprintf("\n… [truncated %d bytes]", len(s)-maxBrowserOutputChars)
+}
 
 // BrowserActuator is the managed browser the native web-actuation tools drive: the
 // daemon injects a shared, lazily-started browser (operator-detected Chrome over CDP)
@@ -64,11 +81,21 @@ func (t *BrowserNavigateTool) Execute(ctx context.Context, params string, tctx *
 	if strings.TrimSpace(p.URL) == "" {
 		return &Result{Output: "url is required", Source: "builtin"}, nil
 	}
+	// SSRF posture (swarm D3 = warn-not-block): the web-workflow use case deliberately reaches
+	// localhost/RFC1918 internal apps, so we do NOT block; we record a loud diagnostic (captured
+	// by the daemon log ring buffer) and annotate the tool output so an internal/metadata hit
+	// leaves an RCA trail without breaking intentional internal navigation.
+	note := ""
+	if internal, reason := browser.ClassifyNavigateHost(p.URL); internal {
+		log.Warn().Str("tool", "browser_navigate").Str("url", p.URL).Str("reason", reason).
+			Msg("browser navigating to internal/metadata host (allowed; SSRF-shaped)")
+		note = fmt.Sprintf(" (note: internal target — %s)", reason)
+	}
 	res, early := runBrowserAction(ctx, tctx, &browser.BrowserAction{Kind: browser.ActionNavigate, URL: p.URL})
 	if early != nil {
 		return early, nil
 	}
-	return &Result{Output: "Navigated to " + p.URL + ".", Metadata: res.Data, Source: "builtin"}, nil
+	return &Result{Output: "Navigated to " + p.URL + "." + note, Metadata: res.Data, Source: "builtin"}, nil
 }
 
 // --- browser_read_page (read-tier) -----------------------------------------------
@@ -88,7 +115,7 @@ func (t *BrowserReadPageTool) Execute(ctx context.Context, params string, tctx *
 	if early != nil {
 		return early, nil
 	}
-	return &Result{Output: string(res.Data), Metadata: res.Data, Source: "builtin"}, nil
+	return &Result{Output: clampBrowserOutput(string(res.Data)), Metadata: res.Data, Source: "builtin"}, nil
 }
 
 // --- browser_screenshot (read-tier) ----------------------------------------------
@@ -108,11 +135,15 @@ func (t *BrowserScreenshotTool) Execute(ctx context.Context, params string, tctx
 	if early != nil {
 		return early, nil
 	}
-	// Summarize rather than dump the base64 into the model's context.
-	var shot browser.ScreenshotResult
-	if err := json.Unmarshal(res.Data, &shot); err == nil && shot.DataBase64 != "" {
+	// Summarize rather than dump the base64 into the model's context. The native CDP
+	// Page.captureScreenshot result is {"data":"<base64 png>"} (not the ScreenshotResult
+	// shape), so read the CDP field directly and report the captured image size.
+	var shot struct {
+		Data string `json:"data"`
+	}
+	if err := json.Unmarshal(res.Data, &shot); err == nil && shot.Data != "" {
 		return &Result{
-			Output:   fmt.Sprintf("Captured a %dx%d %s screenshot (%d bytes of image data recorded).", shot.Width, shot.Height, shot.Format, len(shot.DataBase64)),
+			Output:   fmt.Sprintf("Captured a PNG screenshot (%d bytes of base64 image data recorded).", len(shot.Data)),
 			Metadata: res.Data,
 			Source:   "builtin",
 		}, nil
@@ -205,5 +236,5 @@ func (t *BrowserEvaluateTool) Execute(ctx context.Context, params string, tctx *
 	if early != nil {
 		return early, nil
 	}
-	return &Result{Output: string(res.Data), Metadata: res.Data, Source: "builtin"}, nil
+	return &Result{Output: clampBrowserOutput(string(res.Data)), Metadata: res.Data, Source: "builtin"}, nil
 }

@@ -28,42 +28,6 @@ const (
 	browserUnavailable = "browser backend unavailable"
 )
 
-// BrowserConfig holds browser automation configuration.
-type BrowserConfig struct {
-	Enabled        bool   `mapstructure:"enabled"`
-	Headless       bool   `mapstructure:"headless"`        // default true
-	CDPPort        int    `mapstructure:"cdp_port"`        // default 9222
-	ExecutablePath string `mapstructure:"executable_path"` // custom chromium binary
-	Backend        string `mapstructure:"backend"`
-	CarbonylPath   string `mapstructure:"carbonyl_path"`
-	CarbonylArgs   string `mapstructure:"carbonyl_args"`
-	TimeoutSeconds int    `mapstructure:"timeout_seconds"` // default 30
-	// Sandbox confines spawned browser child processes before they start. Nil
-	// leaves them unconfined (sandboxing disabled). Set from
-	// core.Config.SandboxApplier where this config is built. Not a mapstructure
-	// field — it is a runtime hook, not operator-set config.
-	Sandbox func(*exec.Cmd) `mapstructure:"-"`
-}
-
-// ConfigFromCore is the single translation seam from the operator-facing
-// core.BrowserConfig to the browser runtime's config (mirrors the
-// mailruntime/voice ConfigFromCore idiom). It installs the sandbox hook that
-// confines any spawned browser child process; pass core.Config.SandboxApplier()
-// (nil leaves child processes unconfined).
-func ConfigFromCore(c core.BrowserConfig, sandbox func(*exec.Cmd)) BrowserConfig {
-	return BrowserConfig{
-		Enabled:        c.Enabled,
-		Headless:       c.Headless,
-		CDPPort:        c.CDPPort,
-		ExecutablePath: c.ExecutablePath,
-		Backend:        c.Backend,
-		CarbonylPath:   c.CarbonylPath,
-		CarbonylArgs:   c.CarbonylArgs,
-		TimeoutSeconds: c.TimeoutSeconds,
-		Sandbox:        sandbox,
-	}
-}
-
 type BackendStatus struct {
 	Backend     string `json:"backend"`
 	Available   bool   `json:"available"`
@@ -132,14 +96,20 @@ type PageContent struct {
 
 // Browser manages a headless Chromium process and CDP session.
 type Browser struct {
-	cfg     BrowserConfig
-	mu      sync.Mutex
-	process *exec.Cmd
-	backend Backend
-	client  httpx.HTTPDoer
-	running bool
-	session *CdpSession
-	lastErr string
+	cfg BrowserConfig
+	// actionMu is the single-active-holder lock: Start, Execute, and Stop each hold it
+	// for their whole duration, so exactly one lifecycle op runs at a time and the shared
+	// CDP session is never read (executeAction -> cdp* helpers) while another goroutine
+	// mutates it (Start/Stop/recover). Lock order is always actionMu -> mu; the short mu
+	// critical sections below exist only for concurrent Status()/IsRunning() readers.
+	actionMu sync.Mutex
+	mu       sync.Mutex
+	process  *exec.Cmd
+	backend  Backend
+	client   httpx.HTTPDoer
+	running  bool
+	session  *CdpSession
+	lastErr  string
 }
 
 // NewBrowser creates a browser automation instance.
@@ -205,21 +175,27 @@ func (b *Browser) httpGet(url string) (*http.Response, error) {
 }
 
 // Start launches the Chromium process with CDP enabled.
+// Start lazily launches/attaches the browser. It is idempotent (a no-op once running)
+// and serialized against Execute/Stop by actionMu, so a concurrent turn cannot read the
+// CDP session while Start is (re)building it.
 func (b *Browser) Start() error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+	b.actionMu.Lock()
+	defer b.actionMu.Unlock()
+	return b.startLocked()
+}
 
-	if b.running {
+// startLocked is the body of Start; callers MUST hold actionMu (Start and recover do).
+func (b *Browser) startLocked() error {
+	if b.IsRunning() {
 		return nil
 	}
 	if b.cfg.Backend != BackendNativeCDP {
 		if b.backend == nil || !b.backend.IsAvailable() {
 			err := b.unsupportedBackendError()
-			b.lastErr = err.Error()
+			b.setState(false, nil, err.Error())
 			return err
 		}
-		b.running = true
-		b.lastErr = ""
+		b.setState(true, nil, "")
 		log.Info().Str("backend", b.cfg.Backend).Msg("browser external backend ready")
 		return nil
 	}
@@ -239,73 +215,115 @@ func (b *Browser) Start() error {
 		"--disable-background-networking",
 		"--disable-sync",
 	}
+	if b.cfg.ProfileDir != "" {
+		args = append(args, "--user-data-dir="+b.cfg.ProfileDir)
+	}
 	if b.cfg.Headless {
 		args = append(args, "--headless=new")
 	}
 
-	b.process = exec.Command(execPath, args...)
-	if err := b.process.Start(); err != nil {
+	proc := exec.Command(execPath, args...)
+	if b.cfg.Sandbox != nil {
+		b.cfg.Sandbox(proc)
+	}
+	if err := proc.Start(); err != nil {
 		return fmt.Errorf("browser: start: %w", err)
 	}
+	b.process = proc
 
 	// Wait for CDP to be ready.
 	if err := b.waitForCDP(5 * time.Second); err != nil {
-		_ = b.process.Process.Kill()
+		_ = proc.Process.Kill()
 		return fmt.Errorf("browser: CDP not ready: %w", err)
 	}
 
-	b.running = true
-
-	// Connect CDP WebSocket session to the first page target.
+	// Connect the CDP WebSocket session to the first page target. A failure here is
+	// FATAL to Start (kill the process, return the error) rather than swallowed: leaving
+	// running=true with a nil session wedged the browser permanently, because a later
+	// Start() short-circuits on running and never retries the connect (no-silent-failure).
 	target, err := FindPageTarget(b.cdpURL(""))
-	if err == nil && target.WebSocketDebuggerURL != "" {
-		timeout := time.Duration(b.cfg.TimeoutSeconds) * time.Second
-		sess, sessErr := ConnectCdp(context.Background(), target.WebSocketDebuggerURL, timeout)
-		if sessErr == nil {
-			b.session = sess
-			// Enable required domains (non-fatal; some may be optional).
-			ctx := context.Background()
-			if _, err := sess.SendCommand(ctx, "Page.enable", nil); err != nil {
-				log.Warn().Err(err).Msg("browser: failed to enable Page domain")
-			}
-			if _, err := sess.SendCommand(ctx, "Runtime.enable", nil); err != nil {
-				log.Warn().Err(err).Msg("browser: failed to enable Runtime domain")
-			}
-			if _, err := sess.SendCommand(ctx, "Network.enable", nil); err != nil {
-				log.Warn().Err(err).Msg("browser: failed to enable Network domain")
-			}
-		}
+	if err != nil {
+		_ = proc.Process.Kill()
+		return fmt.Errorf("browser: find page target: %w", err)
+	}
+	if target.WebSocketDebuggerURL == "" {
+		_ = proc.Process.Kill()
+		return fmt.Errorf("browser: no debuggable page target")
+	}
+	timeout := time.Duration(b.cfg.TimeoutSeconds) * time.Second
+	sess, sessErr := ConnectCdp(context.Background(), target.WebSocketDebuggerURL, timeout)
+	if sessErr != nil {
+		_ = proc.Process.Kill()
+		return fmt.Errorf("browser: connect CDP session: %w", sessErr)
+	}
+
+	// Live session established: publish state only now, so running implies a usable session.
+	b.setState(true, sess, "")
+
+	// Enable required domains (non-fatal; some may be optional).
+	ctx := context.Background()
+	if _, err := sess.SendCommand(ctx, "Page.enable", nil); err != nil {
+		log.Warn().Err(err).Msg("browser: failed to enable Page domain")
+	}
+	if _, err := sess.SendCommand(ctx, "Runtime.enable", nil); err != nil {
+		log.Warn().Err(err).Msg("browser: failed to enable Runtime domain")
+	}
+	if _, err := sess.SendCommand(ctx, "Network.enable", nil); err != nil {
+		log.Warn().Err(err).Msg("browser: failed to enable Network domain")
 	}
 
 	log.Info().Int("port", b.cfg.CDPPort).Msg("browser started")
 	return nil
 }
 
-// Stop terminates the browser process.
+// Stop terminates the browser process. Serialized against Start/Execute by actionMu so
+// shutdown waits for any in-flight action instead of racing its CDP session.
 func (b *Browser) Stop() error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
+	b.actionMu.Lock()
+	defer b.actionMu.Unlock()
+	return b.stopLocked()
+}
 
-	if !b.running {
+// stopLocked is the body of Stop; callers MUST hold actionMu (Stop and recover do).
+func (b *Browser) stopLocked() error {
+	if !b.IsRunning() {
 		return nil
 	}
 	if b.cfg.Backend != BackendNativeCDP {
+		b.mu.Lock()
 		b.running = false
+		b.mu.Unlock()
 		log.Info().Str("backend", b.cfg.Backend).Msg("browser external backend stopped")
 		return nil
 	}
 
-	if b.session != nil {
-		b.session.Close()
-		b.session = nil
-	}
-	if b.process != nil && b.process.Process != nil {
-		_ = b.process.Process.Kill()
-		_ = b.process.Wait()
-	}
+	b.mu.Lock()
+	sess := b.session
+	proc := b.process
+	b.session = nil
 	b.running = false
+	b.mu.Unlock()
+
+	if sess != nil {
+		sess.Close()
+	}
+	if proc != nil && proc.Process != nil {
+		_ = proc.Process.Kill()
+		_ = proc.Wait()
+	}
 	log.Info().Msg("browser stopped")
 	return nil
+}
+
+// setState atomically publishes the running flag, session pointer, and last error for
+// concurrent Status()/IsRunning() readers. Callers hold actionMu; this only guards the
+// short field window against the mu-only readers.
+func (b *Browser) setState(running bool, sess *CdpSession, lastErr string) {
+	b.mu.Lock()
+	b.running = running
+	b.session = sess
+	b.lastErr = lastErr
+	b.mu.Unlock()
 }
 
 // IsRunning returns whether the browser is active.
@@ -343,8 +361,13 @@ func (b *Browser) Status() BackendStatus {
 	}
 }
 
-// Execute performs a browser action via CDP.
+// Execute performs a browser action via CDP. It holds actionMu for the whole action so
+// the shared CDP session cannot be torn down (Stop/recover) mid-action by a concurrent
+// turn, and so two turns cannot interleave CDP commands on the one shared page.
 func (b *Browser) Execute(ctx context.Context, action *BrowserAction) ActionResult {
+	b.actionMu.Lock()
+	defer b.actionMu.Unlock()
+
 	b.mu.Lock()
 	running := b.running
 	backend := b.backend

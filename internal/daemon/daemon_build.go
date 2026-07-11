@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -134,6 +135,25 @@ func (b *daemonBuilder) phaseChannels() {
 	log.Info().Int("adapters", len(b.router.Adapters())).Msg("[startup 8/12] channel adapters registered")
 }
 
+// effectiveGatedTools is the operator's gated_tools list plus the browser tools the swarm
+// voted to default-gate. Currently: browser_evaluate (arbitrary in-page JavaScript, which is
+// RCE-equivalent and cannot be defended by a local model against prompt injection) requires
+// operator approval by default whenever the browser runtime is enabled — even if the operator
+// did not list it. browser_click/type are intentionally NOT auto-gated (validated, selector-
+// bound, and auto-gating them causes approval fatigue that itself degrades security); they stay
+// on the authority engine plus optional gated_tools. This does NOT enable approvals: with
+// approvals disabled the gate is a no-op, matching the "advise, not parent" posture.
+func effectiveGatedTools(cfg *core.Config) []string {
+	gated := append([]string(nil), cfg.Approvals.GatedTools...)
+	if cfg.Browser.Enabled {
+		name := (&agenttools.BrowserEvaluateTool{}).Name()
+		if !slices.Contains(gated, name) {
+			gated = append(gated, name)
+		}
+	}
+	return gated
+}
+
 // ── Phase 10: Pipeline assembly ─────────────────────────────────────────────
 func (b *daemonBuilder) phasePipeline() {
 	// Resolve the operator-configured tool-search knobs into the agent-
@@ -149,7 +169,7 @@ func (b *daemonBuilder) phasePipeline() {
 	// architectural dead code (closed in v1.0.8).
 	b.approvalMgr = policy.NewApprovalManager(policy.ApprovalsConfig{
 		Enabled:        b.cfg.Approvals.Enabled,
-		GatedTools:     b.cfg.Approvals.GatedTools,
+		GatedTools:     effectiveGatedTools(b.cfg),
 		BlockedTools:   b.cfg.Approvals.BlockedTools,
 		TimeoutSeconds: b.cfg.Approvals.TimeoutSeconds,
 	})

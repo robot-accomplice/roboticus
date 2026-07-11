@@ -22,9 +22,12 @@ func (b *Browser) waitForCDP(timeout time.Duration) error {
 	return fmt.Errorf("timeout waiting for CDP")
 }
 
+// recover tears down and re-establishes the session after a recoverable CDP error. It is
+// called only from Execute, which already holds actionMu, so it uses the *Locked variants
+// to avoid re-acquiring (deadlocking on) actionMu.
 func (b *Browser) recover() error {
-	_ = b.Stop()
-	return b.Start()
+	_ = b.stopLocked()
+	return b.startLocked()
 }
 
 // isRecoverable checks if the error indicates a session disconnect that
