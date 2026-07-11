@@ -61,13 +61,13 @@ type executorAdapter struct {
 	littleLamb *littlelamb.ConstrainedCaller
 	// bundledChatCtxSize is the resolved --ctx-size of the bundled chat sidecar
 	// (resolveChatTuning). It clamps the context budget when the primary is the
-	// bundled-local route, whose dynamic window is absent from the static model
+	// bundled chat route, whose dynamic window is absent from the static model
 	// table; 0 when not applicable.
 	bundledChatCtxSize int
 }
 
 // effectiveContextWindow resolves the context window fed to the budgeter. A known
-// static model window wins; otherwise, when the primary is the bundled-local
+// static model window wins; otherwise, when the primary is the bundled chat
 // sidecar (its window is the operator-configurable --ctx-size, absent from the
 // static table), clamp to that real ctx-size so heavy turns do not build requests
 // the sidecar 400s on. Else 0, and the budgeter falls back to its configured tier.
@@ -446,7 +446,7 @@ type streamAdapter struct {
 	useDigest     bool
 	skillNames    func() []string
 	// bundledChatCtxSize clamps the budget to the bundled sidecar ctx-size on the
-	// bundled-local route (see effectiveContextWindow).
+	// bundled chat route (see effectiveContextWindow).
 	bundledChatCtxSize int
 	// boundaryKeys is the SHARED per-session HMAC key registry (see executorAdapter).
 	boundaryKeys *boundaryKeyRegistry

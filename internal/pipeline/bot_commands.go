@@ -297,7 +297,7 @@ func (h *BotCommandHandler) cmdStatus(ctx context.Context, _ string, s *Session)
 	// configured identity (F10), or on a local-first box where a configured cloud
 	// primary is unreachable and turns run on the bundled local route — reporting
 	// only one misrepresents the other (status once showed deepseek while the
-	// live route was bundled-chat/bundled-local).
+	// live route was bundled-llama.cpp/<gguf>).
 	if h.llmSvc != nil {
 		modelLine := fmt.Sprintf("%s (configured)", h.llmSvc.Primary())
 		if execProvider, execModel := latestExecutedModel(ctx, h.store); execModel != "" {

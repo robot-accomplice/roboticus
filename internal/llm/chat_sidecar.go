@@ -175,13 +175,12 @@ func BundledChatFloorSpec(cfg *core.Config) GGUFSpec {
 
 // IsBundledChatRoute reports whether a "provider/model" route spec targets the
 // bundled llama.cpp chat host, identified by its PROVIDER prefix rather than the
-// model token. The bundled host's model token VARIES: it is the real resolved GGUF
-// filename once a model is pinned via the Models page (syncBundledChatPrimary writes
-// prefix + gguf.File into models.primary), and only the "bundled-local" placeholder
-// before that. So any identity check that keys on the model token (e.g. Contains
-// "bundled-local") silently returns false for a correctly-configured host, which is
-// how the context-window clamp came to be disabled for the real bundled route.
-// Keying on the provider is the single robust predicate for "is this the bundled host."
+// model token. The bundled host's model token VARIES — it is always the real resolved
+// GGUF filename (the configured pin, else the packaged floor). So any identity check
+// that keys on a specific model token silently returns false for a correctly-configured
+// host, which is how the context-window clamp once came to be disabled for the real
+// bundled route. Keying on the provider is the single robust predicate for "is this the
+// bundled host."
 func IsBundledChatRoute(routeSpec string) bool {
 	return strings.HasPrefix(routeSpec, SidecarChatProviderName+"/")
 }

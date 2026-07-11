@@ -40,7 +40,7 @@ func buildLLMService(cfg *core.Config, store *db.Store, ks *core.Keystore, bgWor
 		// doesn't pick up a disabled host.)
 		providers = append(providers, *llm.SidecarChatProvider(llm.SidecarPortFromEnv(llm.EnvChatSidecarPort, llm.DefaultChatSidecarPort)))
 		// Name the last-resort route by the real floor model (e.g. Qwen2.5-1.5B-Instruct-Q4_K_M.gguf),
-		// not the "bundled-local" placeholder, so /status and /model report the actual model (#28).
+		// not the an opaque placeholder, so /status and /model report the actual model (#28).
 		fallbacks = append(append([]string(nil), fallbacks...), llm.SidecarChatRoutingSpecForSpec(llm.BundledChatFloorSpec(cfg)))
 	}
 

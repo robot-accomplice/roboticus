@@ -383,7 +383,7 @@ port = 18789
 bind = "localhost"
 
 [models]
-primary = "bundled-chat/bundled-local"   # bundled llama.cpp sidecar — local-first, no API key, no Ollama
+primary = "bundled-llama.cpp/Qwen2.5-1.5B-Instruct-Q4_K_M.gguf"   # bundled llama.cpp sidecar (names the real GGUF); local-first, no API key, no Ollama. `roboticus setup` writes this for you.
 fallbacks = ["openai/gpt-4o-mini", "anthropic/claude-sonnet-4-20250514"]
 
 [models.routing]
