@@ -30,11 +30,6 @@ const (
 	// llama.cpp runtime, presented exactly like any other provider (BundledRuntimeName).
 	SidecarChatProviderName = BundledRuntimeName
 
-	// SidecarChatModelName is the model field sent in chat requests. llama-server
-	// serves a single loaded model, so the value is advisory for the wire format;
-	// it is also the model token used in the "provider/model" routing spec.
-	SidecarChatModelName = "bundled-local"
-
 	sidecarChatCompletionsPath = "/v1/chat/completions"
 )
 
@@ -139,25 +134,25 @@ func SidecarChatProvider(port int) *Provider {
 // SidecarChatRoutingSpec is the "provider/model" token the daemon appends to the
 // fallback chain so the router treats the chat host as a genuine local route.
 //
-// It uses the "bundled-local" placeholder model token; prefer SidecarChatRoutingSpecForSpec
-// so the route DISPLAYS the real resolved model. Retained for callers that have no resolved
-// GGUF (and for the placeholder's identity in migration/tests). IsBundledChatRoute keys on the
-// provider prefix, so either token routes identically.
+// It names the packaged-floor GGUF (the model the host serves when nothing else is
+// pinned), never an opaque placeholder — callers with a resolved config spec should
+// prefer SidecarChatRoutingSpecForSpec so the route displays the ACTUAL pinned model.
+// IsBundledChatRoute keys on the provider prefix, so either token routes identically.
 func SidecarChatRoutingSpec() string {
-	return SidecarChatProviderName + "/" + SidecarChatModelName
+	return SidecarChatRoutingSpecForSpec(BundledChatGGUF)
 }
 
 // SidecarChatModelToken returns the routing/display model token for the bundled chat host: the
-// real resolved GGUF filename when one is configured, falling back to the "bundled-local"
-// placeholder only when no GGUF is resolvable. Kept consistent with syncBundledChatPrimary
-// (which writes gguf.File into models.primary when a model is pinned) so a pinned primary and
-// the last-resort floor route display the SAME real model name — the host no longer reports the
-// "bundled-local" placeholder to the user (#28).
+// real resolved GGUF filename when one is configured, falling back to the packaged-floor GGUF's
+// real filename when the passed spec is empty. It NEVER returns an opaque placeholder — the host
+// always reports a real model name. Kept consistent with syncBundledChatPrimary (which writes
+// gguf.File into models.primary when a model is pinned) so a pinned primary and the last-resort
+// floor route display the SAME real model name.
 func SidecarChatModelToken(spec GGUFSpec) string {
 	if f := strings.TrimSpace(spec.File); f != "" {
 		return f
 	}
-	return SidecarChatModelName
+	return BundledChatGGUF.File
 }
 
 // SidecarChatRoutingSpecForSpec builds the "provider/model" routing token using the effective
@@ -214,7 +209,7 @@ const sidecarGenerationProbeMaxTokens = 64
 func ValidateSidecarGeneration(ctx context.Context, c *Client) error {
 	zero := 0.0
 	resp, err := c.Complete(ctx, &Request{
-		Model:       SidecarChatModelName,
+		Model:       BundledChatGGUF.File,
 		Messages:    []Message{{Role: "user", Content: sidecarGenerationProbe}},
 		Temperature: &zero,
 		MaxTokens:   sidecarGenerationProbeMaxTokens,

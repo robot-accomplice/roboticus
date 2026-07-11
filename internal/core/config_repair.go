@@ -19,6 +19,17 @@ import (
 const (
 	legacyBundledChatProvider  = "bundled-chat/"
 	currentBundledChatProvider = "bundled-llama.cpp/"
+	// legacyBundledLocalModel is the RETIRED opaque model placeholder that used to stand
+	// in for the bundled chat host's model in models.primary. It named no real GGUF, so
+	// status/routing could not show what actually served turns; it is healed to
+	// bundledChatCanonicalPrimary (the real packaged-floor route).
+	legacyBundledLocalModel = "bundled-local"
+	// bundledChatCanonicalPrimary is the current canonical bundled chat route: the
+	// bundled-llama.cpp provider naming the packaged-floor GGUF's REAL filename. core
+	// cannot import llm (import cycle), so this literal mirrors llm.SidecarChatRoutingSpec();
+	// TestBundledChatCanonicalRouteID (internal/llm) fails if the provider or floor GGUF
+	// drifts, forcing this to be updated in lockstep.
+	bundledChatCanonicalPrimary = currentBundledChatProvider + "Qwen2.5-1.5B-Instruct-Q4_K_M.gguf"
 )
 
 // legacyDefaultToolSearchTopK is the pre-lean-base tool_search.top_k default (Rust parity: 15).
@@ -39,10 +50,18 @@ func healLegacyToolSearchTopK(current int) int {
 	return current
 }
 
-// migrateLegacyBundledChatModelID rewrites a stale "bundled-chat/…" routing id to the
-// current "bundled-llama.cpp/…" provider, preserving the model name. Returns
-// (id, false) unchanged for any other id.
+// migrateLegacyBundledChatModelID heals a stale bundled chat routing id to the current
+// canonical form. Two heals: (1) the retired opaque "bundled-local" model placeholder —
+// under EITHER the legacy "bundled-chat/" or current "bundled-llama.cpp/" prefix — becomes
+// bundledChatCanonicalPrimary, so a healed models.primary names the REAL packaged-floor GGUF
+// instead of an opaque token (a genuine pin is written by syncBundledChatPrimary, not here);
+// (2) the legacy provider prefix on any other bundled id modernizes to bundled-llama.cpp,
+// preserving a real pinned model name. Returns (id, false) unchanged for any non-bundled id.
 func migrateLegacyBundledChatModelID(id string) (string, bool) {
+	if id == legacyBundledChatProvider+legacyBundledLocalModel ||
+		id == currentBundledChatProvider+legacyBundledLocalModel {
+		return bundledChatCanonicalPrimary, true
+	}
 	if rest, ok := strings.CutPrefix(id, legacyBundledChatProvider); ok {
 		return currentBundledChatProvider + rest, true
 	}

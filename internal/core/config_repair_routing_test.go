@@ -8,9 +8,15 @@ func TestMigrateLegacyBundledChatModelID(t *testing.T) {
 		want    string
 		changed bool
 	}{
-		{"bundled-chat/bundled-local", "bundled-llama.cpp/bundled-local", true},
-		{"bundled-llama.cpp/bundled-local", "bundled-llama.cpp/bundled-local", false}, // already current
-		{"openai/gpt-4", "openai/gpt-4", false},                                       // unrelated
+		// The retired "bundled-local" placeholder heals to the real packaged-floor route
+		// under EITHER prefix — no vestige of the opaque token survives.
+		{"bundled-chat/bundled-local", bundledChatCanonicalPrimary, true},
+		{"bundled-llama.cpp/bundled-local", bundledChatCanonicalPrimary, true},
+		// A real pinned model is preserved; only the legacy provider prefix modernizes.
+		{"bundled-chat/Custom-3B-Q4_K_M.gguf", "bundled-llama.cpp/Custom-3B-Q4_K_M.gguf", true},
+		// A current-prefix real pin is already valid — untouched.
+		{"bundled-llama.cpp/Custom-3B-Q4_K_M.gguf", "bundled-llama.cpp/Custom-3B-Q4_K_M.gguf", false},
+		{"openai/gpt-4", "openai/gpt-4", false}, // unrelated
 		{"", "", false},
 	}
 	for _, tc := range cases {
@@ -21,11 +27,11 @@ func TestMigrateLegacyBundledChatModelID(t *testing.T) {
 	}
 }
 
-// A config that pinned the local chat host before the provider rename carries
-// "bundled-chat/bundled-local" — which no longer resolves (Models UI "no data";
-// RouteIsLocal reads it as non-local, bypassing the workspace-judge local guard). The
-// config-repairer must propose migrating it to the current provider, and must leave a
-// current pin untouched.
+// A config carrying the retired bundled-local placeholder — under the legacy
+// "bundled-chat/" prefix OR the current "bundled-llama.cpp/" prefix — must propose a
+// repair that heals it to the REAL packaged-floor route, so models.primary names the
+// actual model instead of an opaque token. A current pin naming a real model is left
+// untouched.
 func TestProposedConfigRepairs_MigratesLegacyBundledChatPrimary(t *testing.T) {
 	find := func(repairs []ConfigRepair, field string) (ConfigRepair, bool) {
 		for _, r := range repairs {
@@ -36,20 +42,22 @@ func TestProposedConfigRepairs_MigratesLegacyBundledChatPrimary(t *testing.T) {
 		return ConfigRepair{}, false
 	}
 
-	stale := DefaultConfig()
-	stale.Models.Primary = "bundled-chat/bundled-local"
-	r, ok := find(proposedConfigRepairsFor(stale), "models.primary")
-	if !ok {
-		t.Fatal("a stale bundled-chat primary must propose a models.primary repair")
-	}
-	if r.Current != "bundled-chat/bundled-local" || r.Proposed != "bundled-llama.cpp/bundled-local" {
-		t.Errorf("repair = %+v, want current=bundled-chat/bundled-local proposed=bundled-llama.cpp/bundled-local", r)
+	for _, current := range []string{"bundled-chat/bundled-local", "bundled-llama.cpp/bundled-local"} {
+		stale := DefaultConfig()
+		stale.Models.Primary = current
+		r, ok := find(proposedConfigRepairsFor(stale), "models.primary")
+		if !ok {
+			t.Fatalf("a %q primary must propose a models.primary repair", current)
+		}
+		if r.Current != current || r.Proposed != bundledChatCanonicalPrimary {
+			t.Errorf("repair = %+v, want current=%q proposed=%q", r, current, bundledChatCanonicalPrimary)
+		}
 	}
 
-	current := DefaultConfig()
-	current.Models.Primary = "bundled-llama.cpp/bundled-local"
-	if _, ok := find(proposedConfigRepairsFor(current), "models.primary"); ok {
-		t.Error("a current bundled-llama.cpp primary must NOT propose a repair")
+	valid := DefaultConfig()
+	valid.Models.Primary = "bundled-llama.cpp/Custom-3B-Q4_K_M.gguf"
+	if _, ok := find(proposedConfigRepairsFor(valid), "models.primary"); ok {
+		t.Error("a current bundled-llama.cpp primary naming a real model must NOT propose a repair")
 	}
 }
 
@@ -68,7 +76,7 @@ func TestApplyConfigRepairs_RewritesLegacyBundledChatPrimary(t *testing.T) {
 	}
 	var found bool
 	for _, r := range applied {
-		if r.Field == "models.primary" && r.Proposed == "bundled-llama.cpp/bundled-local" {
+		if r.Field == "models.primary" && r.Proposed == bundledChatCanonicalPrimary {
 			found = true
 		}
 	}
@@ -80,7 +88,7 @@ func TestApplyConfigRepairs_RewritesLegacyBundledChatPrimary(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("re-read config: ok=%v err=%v", ok, err)
 	}
-	if cfg.Models.Primary != "bundled-llama.cpp/bundled-local" {
-		t.Errorf("on-disk models.primary = %q, want bundled-llama.cpp/bundled-local", cfg.Models.Primary)
+	if cfg.Models.Primary != bundledChatCanonicalPrimary {
+		t.Errorf("on-disk models.primary = %q, want %q", cfg.Models.Primary, bundledChatCanonicalPrimary)
 	}
 }
