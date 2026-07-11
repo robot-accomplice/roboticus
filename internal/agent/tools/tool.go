@@ -68,6 +68,7 @@ type Context struct {
 	Store                  db.Querier         // database access (narrow port, not the concrete *db.Store); may be nil in tests
 	FS                     FileSystem         // file operations; nil defaults to OSFileSystem
 	Runner                 core.ProcessRunner // subprocess execution; nil defaults to OSProcessRunner
+	Browser                BrowserActuator    // native web-actuation (managed browser); nil disables the browser_* tools
 
 	// MemoryBudgets holds configured budget percentages per tier (e.g., "working" -> 30).
 	MemoryBudgets map[string]float64

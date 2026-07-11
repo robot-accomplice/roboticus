@@ -1,0 +1,209 @@
+package tools
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"roboticus/internal/browser"
+)
+
+// BrowserActuator is the managed browser the native web-actuation tools drive: the
+// daemon injects a shared, lazily-started browser (operator-detected Chrome over CDP)
+// so the agent can actuate the web WITHOUT the external Playwright MCP. A nil actuator
+// disables the browser_* tools gracefully (a clear message, not an error) so a build or
+// config without a browser degrades cleanly. Input is validated inside browser.Execute
+// (scheme/selector/expression guards), so these wrappers stay thin.
+type BrowserActuator interface {
+	// Start lazily launches/attaches the browser; it is idempotent (a no-op once running).
+	Start() error
+	Execute(ctx context.Context, action *browser.BrowserAction) browser.ActionResult
+}
+
+// runBrowserAction lazy-starts the injected browser and runs one action, centralizing
+// the nil-actuator graceful degrade and the start/failure handling. Returns an "early"
+// *Result when the tool should short-circuit (no browser, start failed, action failed);
+// otherwise returns the successful ActionResult for the caller to render.
+func runBrowserAction(ctx context.Context, tctx *Context, action *browser.BrowserAction) (browser.ActionResult, *Result) {
+	if tctx == nil || tctx.Browser == nil {
+		return browser.ActionResult{}, &Result{
+			Output: "Native browser actuation is not available: no managed browser is configured on this instance.",
+			Source: "builtin",
+		}
+	}
+	if err := tctx.Browser.Start(); err != nil {
+		return browser.ActionResult{}, &Result{Output: "The browser could not start: " + err.Error(), Source: "builtin"}
+	}
+	res := tctx.Browser.Execute(ctx, action)
+	if !res.Success {
+		return res, &Result{Output: "Browser action failed: " + res.Error, Source: "builtin"}
+	}
+	return res, nil
+}
+
+// --- browser_navigate (read-tier) ------------------------------------------------
+
+type BrowserNavigateTool struct{}
+
+func (t *BrowserNavigateTool) Name() string { return "browser_navigate" }
+func (t *BrowserNavigateTool) Description() string {
+	return "Navigate the managed browser to an http/https URL and load the page. Use browser_read_page or browser_screenshot afterwards to observe the result."
+}
+func (t *BrowserNavigateTool) Risk() RiskLevel { return RiskCaution }
+func (t *BrowserNavigateTool) ParameterSchema() json.RawMessage {
+	return json.RawMessage(`{"type":"object","properties":{"url":{"type":"string","description":"Absolute http/https URL to navigate to."}},"required":["url"]}`)
+}
+func (t *BrowserNavigateTool) Execute(ctx context.Context, params string, tctx *Context) (*Result, error) {
+	var p struct {
+		URL string `json:"url"`
+	}
+	if err := json.Unmarshal([]byte(params), &p); err != nil {
+		return nil, fmt.Errorf("invalid params: %w", err)
+	}
+	if strings.TrimSpace(p.URL) == "" {
+		return &Result{Output: "url is required", Source: "builtin"}, nil
+	}
+	res, early := runBrowserAction(ctx, tctx, &browser.BrowserAction{Kind: browser.ActionNavigate, URL: p.URL})
+	if early != nil {
+		return early, nil
+	}
+	return &Result{Output: "Navigated to " + p.URL + ".", Metadata: res.Data, Source: "builtin"}, nil
+}
+
+// --- browser_read_page (read-tier) -----------------------------------------------
+
+type BrowserReadPageTool struct{}
+
+func (t *BrowserReadPageTool) Name() string { return "browser_read_page" }
+func (t *BrowserReadPageTool) Description() string {
+	return "Read the current page's title, URL, and extracted text from the managed browser."
+}
+func (t *BrowserReadPageTool) Risk() RiskLevel { return RiskCaution }
+func (t *BrowserReadPageTool) ParameterSchema() json.RawMessage {
+	return json.RawMessage(`{"type":"object","properties":{}}`)
+}
+func (t *BrowserReadPageTool) Execute(ctx context.Context, params string, tctx *Context) (*Result, error) {
+	res, early := runBrowserAction(ctx, tctx, &browser.BrowserAction{Kind: browser.ActionReadPage})
+	if early != nil {
+		return early, nil
+	}
+	return &Result{Output: string(res.Data), Metadata: res.Data, Source: "builtin"}, nil
+}
+
+// --- browser_screenshot (read-tier) ----------------------------------------------
+
+type BrowserScreenshotTool struct{}
+
+func (t *BrowserScreenshotTool) Name() string { return "browser_screenshot" }
+func (t *BrowserScreenshotTool) Description() string {
+	return "Capture a screenshot of the current page in the managed browser. Returns capture metadata (the image bytes are recorded, not inlined into the reply)."
+}
+func (t *BrowserScreenshotTool) Risk() RiskLevel { return RiskCaution }
+func (t *BrowserScreenshotTool) ParameterSchema() json.RawMessage {
+	return json.RawMessage(`{"type":"object","properties":{}}`)
+}
+func (t *BrowserScreenshotTool) Execute(ctx context.Context, params string, tctx *Context) (*Result, error) {
+	res, early := runBrowserAction(ctx, tctx, &browser.BrowserAction{Kind: browser.ActionScreenshot})
+	if early != nil {
+		return early, nil
+	}
+	// Summarize rather than dump the base64 into the model's context.
+	var shot browser.ScreenshotResult
+	if err := json.Unmarshal(res.Data, &shot); err == nil && shot.DataBase64 != "" {
+		return &Result{
+			Output:   fmt.Sprintf("Captured a %dx%d %s screenshot (%d bytes of image data recorded).", shot.Width, shot.Height, shot.Format, len(shot.DataBase64)),
+			Metadata: res.Data,
+			Source:   "builtin",
+		}, nil
+	}
+	return &Result{Output: "Screenshot captured.", Metadata: res.Data, Source: "builtin"}, nil
+}
+
+// --- browser_click (execution-tier) ----------------------------------------------
+
+type BrowserClickTool struct{}
+
+func (t *BrowserClickTool) Name() string { return "browser_click" }
+func (t *BrowserClickTool) Description() string {
+	return "Click the first element matching a CSS selector in the managed browser."
+}
+func (t *BrowserClickTool) Risk() RiskLevel { return RiskDangerous }
+func (t *BrowserClickTool) ParameterSchema() json.RawMessage {
+	return json.RawMessage(`{"type":"object","properties":{"selector":{"type":"string","description":"CSS selector of the element to click."}},"required":["selector"]}`)
+}
+func (t *BrowserClickTool) Execute(ctx context.Context, params string, tctx *Context) (*Result, error) {
+	var p struct {
+		Selector string `json:"selector"`
+	}
+	if err := json.Unmarshal([]byte(params), &p); err != nil {
+		return nil, fmt.Errorf("invalid params: %w", err)
+	}
+	if strings.TrimSpace(p.Selector) == "" {
+		return &Result{Output: "selector is required", Source: "builtin"}, nil
+	}
+	res, early := runBrowserAction(ctx, tctx, &browser.BrowserAction{Kind: browser.ActionClick, Selector: p.Selector})
+	if early != nil {
+		return early, nil
+	}
+	return &Result{Output: "Clicked " + p.Selector + ".", Metadata: res.Data, Source: "builtin"}, nil
+}
+
+// --- browser_type (execution-tier) -----------------------------------------------
+
+type BrowserTypeTool struct{}
+
+func (t *BrowserTypeTool) Name() string { return "browser_type" }
+func (t *BrowserTypeTool) Description() string {
+	return "Set the value of a form field matching a CSS selector in the managed browser and fire an input event."
+}
+func (t *BrowserTypeTool) Risk() RiskLevel { return RiskDangerous }
+func (t *BrowserTypeTool) ParameterSchema() json.RawMessage {
+	return json.RawMessage(`{"type":"object","properties":{"selector":{"type":"string","description":"CSS selector of the input field."},"text":{"type":"string","description":"Text to enter."}},"required":["selector","text"]}`)
+}
+func (t *BrowserTypeTool) Execute(ctx context.Context, params string, tctx *Context) (*Result, error) {
+	var p struct {
+		Selector string `json:"selector"`
+		Text     string `json:"text"`
+	}
+	if err := json.Unmarshal([]byte(params), &p); err != nil {
+		return nil, fmt.Errorf("invalid params: %w", err)
+	}
+	if strings.TrimSpace(p.Selector) == "" {
+		return &Result{Output: "selector is required", Source: "builtin"}, nil
+	}
+	res, early := runBrowserAction(ctx, tctx, &browser.BrowserAction{Kind: browser.ActionType, Selector: p.Selector, Text: p.Text})
+	if early != nil {
+		return early, nil
+	}
+	return &Result{Output: "Entered text into " + p.Selector + ".", Metadata: res.Data, Source: "builtin"}, nil
+}
+
+// --- browser_evaluate (execution-tier) -------------------------------------------
+
+type BrowserEvaluateTool struct{}
+
+func (t *BrowserEvaluateTool) Name() string { return "browser_evaluate" }
+func (t *BrowserEvaluateTool) Description() string {
+	return "Evaluate a JavaScript expression in the current page of the managed browser and return its result. Powerful; use only when the read/click/type tools cannot do the job."
+}
+func (t *BrowserEvaluateTool) Risk() RiskLevel { return RiskDangerous }
+func (t *BrowserEvaluateTool) ParameterSchema() json.RawMessage {
+	return json.RawMessage(`{"type":"object","properties":{"script":{"type":"string","description":"JavaScript expression to evaluate in the page."}},"required":["script"]}`)
+}
+func (t *BrowserEvaluateTool) Execute(ctx context.Context, params string, tctx *Context) (*Result, error) {
+	var p struct {
+		Script string `json:"script"`
+	}
+	if err := json.Unmarshal([]byte(params), &p); err != nil {
+		return nil, fmt.Errorf("invalid params: %w", err)
+	}
+	if strings.TrimSpace(p.Script) == "" {
+		return &Result{Output: "script is required", Source: "builtin"}, nil
+	}
+	res, early := runBrowserAction(ctx, tctx, &browser.BrowserAction{Kind: browser.ActionEvaluate, Script: p.Script})
+	if early != nil {
+		return early, nil
+	}
+	return &Result{Output: string(res.Data), Metadata: res.Data, Source: "builtin"}, nil
+}
