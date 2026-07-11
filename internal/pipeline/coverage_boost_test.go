@@ -34,54 +34,6 @@ func TestToolDef_EstimateTokens(t *testing.T) {
 }
 
 // ---------------------------------------------------------------------------
-// normalization.go — NormalizationPattern.String() and intToStr coverage
-// ---------------------------------------------------------------------------
-
-func TestNormalizationPattern_String(t *testing.T) {
-	tests := []struct {
-		p    NormalizationPattern
-		want string
-	}{
-		{PatternNone, "none"},
-		{PatternMalformedToolCall, "malformed_tool_call"},
-		{PatternNarratedToolUse, "narrated_tool_use"},
-		{PatternEmptyAction, "empty_action"},
-	}
-	for _, tt := range tests {
-		if got := tt.p.String(); got != tt.want {
-			t.Errorf("NormalizationPattern(%d).String() = %q, want %q", tt.p, got, tt.want)
-		}
-	}
-}
-
-func TestIntToStr(t *testing.T) {
-	tests := []struct {
-		n    int
-		want string
-	}{
-		{0, "0"},
-		{1, "1"},
-		{9, "9"},
-		{10, "10"},
-		{42, "42"},
-		{100, "100"},
-		{999, "999"},
-	}
-	for _, tt := range tests {
-		if got := intToStr(tt.n); got != tt.want {
-			t.Errorf("intToStr(%d) = %q, want %q", tt.n, got, tt.want)
-		}
-	}
-}
-
-func TestNormalizationRetryPrompt_None(t *testing.T) {
-	p := NormalizationRetryPrompt(PatternNone, 5)
-	if p != "" {
-		t.Errorf("PatternNone should return empty, got %q", p)
-	}
-}
-
-// ---------------------------------------------------------------------------
 // trace.go — Annotate on nil span, Finish with active span, EndSpan no-op
 // ---------------------------------------------------------------------------
 

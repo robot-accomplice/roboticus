@@ -381,8 +381,7 @@ type ClassifierConfig struct {
 
 // PlannerConfig holds action planner settings.
 type PlannerConfig struct {
-	Enabled                 bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	MaxNormalizationRetries int  `json:"max_normalization_retries" toml:"max_normalization_retries" mapstructure:"max_normalization_retries"`
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
 }
 
 // ThemesConfig holds theme marketplace settings.
