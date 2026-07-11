@@ -14,6 +14,7 @@ import (
 	"roboticus/internal/agent/skills"
 	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/api"
+	"roboticus/internal/browser"
 	"roboticus/internal/channel"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
@@ -88,6 +89,11 @@ type daemonBuilder struct {
 	mcpMgr         *mcp.ConnectionManager
 	pluginRegistry *plugin.Registry
 	inboundDeduper *db.InboundReceiptRepository
+	// browser is the shared managed browser runtime, constructed in phasePipeline
+	// when cfg.Browser.Enabled. Consumed by the executor adapter (native browser_*
+	// tools) and api.AppState (/api/browser/* routes); Stopped on shutdown. nil when
+	// the browser runtime is disabled.
+	browser *browser.Browser
 
 	appState  *api.AppState
 	agencySvc *agency.Service

@@ -307,6 +307,7 @@ func (l *Loop) buildToolContext(session *Session) *ToolContext {
 		Channel:                session.Channel,
 		RecipientID:            session.ReplyRecipient,
 		Store:                  db.QuerierOrNil(l.store),
+		Browser:                l.browser,
 	}
 }
 

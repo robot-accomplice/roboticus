@@ -193,6 +193,20 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 
 	registerWebTools(tools, cfg.WebTools)
 
+	// Native web actuation: expose the managed browser as six first-class tools when
+	// the operator opts in. The browser runtime itself is injected per turn via the
+	// ToolContext (constructed in phasePipeline); these tool structs are stateless.
+	// Gated so a disabled runtime does not advertise tools that can only report
+	// "unavailable".
+	if cfg.Browser.Enabled {
+		tools.Register(&agenttools.BrowserNavigateTool{})
+		tools.Register(&agenttools.BrowserReadPageTool{})
+		tools.Register(&agenttools.BrowserScreenshotTool{})
+		tools.Register(&agenttools.BrowserClickTool{})
+		tools.Register(&agenttools.BrowserTypeTool{})
+		tools.Register(&agenttools.BrowserEvaluateTool{})
+	}
+
 	bootStep(5, bootSteps, "Identity resolved")
 	bootDetail("name", cfg.Agent.Name)
 	bootDetail("id", cfg.Agent.ID)

@@ -14,6 +14,7 @@ import (
 	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/api"
 	"roboticus/internal/api/routes"
+	"roboticus/internal/browser"
 	"roboticus/internal/channel"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
@@ -156,6 +157,15 @@ func (b *daemonBuilder) phasePipeline() {
 	// observability) and reconcile any pending rows orphaned by a prior restart.
 	b.wireApprovalPersistence()
 
+	// Managed browser runtime (native web actuation). Constructed once and shared by
+	// the agent's native browser_* tools (injected per turn via ToolContext) and the
+	// /api/browser/* routes; api.AppState holds it and it is Stopped on shutdown.
+	// Opt-in — only when the operator enables it. Construction is lazy: Start()
+	// attaches to Chrome over CDP on first use, so this does not launch a browser.
+	if b.cfg.Browser.Enabled {
+		b.browser = browser.NewBrowser(browser.ConfigFromCore(b.cfg.Browser, b.cfg.SandboxApplier()))
+	}
+
 	b.eventBus = api.NewEventBus(256)
 	productKnowledgeSvc, productKnowledgeErr := productknowledge.NewServiceFromCandidates(
 		productknowledge.CandidateRoots(filepath.Join(core.ConfigDir(), "product-knowledge")),
@@ -210,6 +220,7 @@ func (b *daemonBuilder) phasePipeline() {
 			skillNames:         b.skillInv.Names,
 			littleLamb:         buildConstrainedCaller(b.cfg),
 			boundaryKeys:       boundaryKeyReg,
+			browser:            b.browser,
 		},
 		Ingestor: &ingestorAdapter{m: b.memMgr},
 		Refiner:  &nicknameAdapter{llm: b.llmSvc, store: b.store},
@@ -314,6 +325,7 @@ func (b *daemonBuilder) phaseSupport() error {
 		Tools:           b.tools,
 		MCP:             b.mcpMgr,
 		Plugins:         b.pluginRegistry,
+		Browser:         b.browser,
 		TelegramWebhook: b.telegramWebhook,
 		WhatsAppWebhook: b.whatsAppWebhook,
 		InboundMessages: b.inboundDeduper,

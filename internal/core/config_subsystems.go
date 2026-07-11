@@ -149,6 +149,12 @@ type ObsidianConfig struct {
 
 // BrowserConfig holds headless browser / CDP settings.
 type BrowserConfig struct {
+	// Enabled opts the instance into the managed browser runtime: the native
+	// web-actuation tools (browser_navigate/read_page/screenshot/click/type/evaluate)
+	// and the /api/browser/* mutating routes light up only when this is true.
+	// Default false — the runtime attaches to an operator-launched Chrome over CDP,
+	// so it is opt-in rather than started on every daemon.
+	Enabled        bool   `json:"enabled" toml:"enabled" mapstructure:"enabled"`
 	CDPPort        int    `json:"cdp_port" toml:"cdp_port" mapstructure:"cdp_port"`
 	TimeoutSeconds int    `json:"timeout_seconds" toml:"timeout_seconds" mapstructure:"timeout_seconds"`
 	ProfileDir     string `json:"profile_dir,omitempty" toml:"profile_dir" mapstructure:"profile_dir"`

@@ -17,6 +17,7 @@ import (
 	"roboticus/internal/agent/policy"
 	"roboticus/internal/agent/skills"
 	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/browser"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
@@ -64,6 +65,10 @@ type executorAdapter struct {
 	// bundled chat route, whose dynamic window is absent from the static model
 	// table; 0 when not applicable.
 	bundledChatCtxSize int
+	// browser is the shared managed browser injected into each turn's ToolContext
+	// to back the native browser_* web-actuation tools. nil (browser runtime
+	// disabled) leaves those tools gracefully unavailable.
+	browser *browser.Browser
 }
 
 // effectiveContextWindow resolves the context window fed to the budgeter. A known
@@ -137,7 +142,7 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	// system prompt (promptCfg.BoundaryKey), or model output can't be checked
 	// against forged boundaries.
 	loopCfg.BoundarySecret = promptCfg.BoundaryKey
-	loop := agent.NewLoop(loopCfg, agent.LoopDeps{
+	deps := agent.LoopDeps{
 		LLM:        a.llmSvc,
 		Tools:      a.tools,
 		Recorder:   a.toolRecorder,
@@ -149,7 +154,14 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 		Store:      a.store,
 		LittleLamb: a.littleLamb,
 		FetchAsset: fetchAssetProvider,
-	})
+	}
+	// Inject the managed browser only when one exists: assigning a typed-nil
+	// *browser.Browser into the BrowserActuator interface would make the interface
+	// non-nil and defeat the tools' nil-actuator graceful degrade.
+	if a.browser != nil {
+		deps.Browser = a.browser
+	}
+	loop := agent.NewLoop(loopCfg, deps)
 
 	content, err := loop.Run(ctx, sess)
 	return content, loop.TurnCount(), err

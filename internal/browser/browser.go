@@ -45,6 +45,25 @@ type BrowserConfig struct {
 	Sandbox func(*exec.Cmd) `mapstructure:"-"`
 }
 
+// ConfigFromCore is the single translation seam from the operator-facing
+// core.BrowserConfig to the browser runtime's config (mirrors the
+// mailruntime/voice ConfigFromCore idiom). It installs the sandbox hook that
+// confines any spawned browser child process; pass core.Config.SandboxApplier()
+// (nil leaves child processes unconfined).
+func ConfigFromCore(c core.BrowserConfig, sandbox func(*exec.Cmd)) BrowserConfig {
+	return BrowserConfig{
+		Enabled:        c.Enabled,
+		Headless:       c.Headless,
+		CDPPort:        c.CDPPort,
+		ExecutablePath: c.ExecutablePath,
+		Backend:        c.Backend,
+		CarbonylPath:   c.CarbonylPath,
+		CarbonylArgs:   c.CarbonylArgs,
+		TimeoutSeconds: c.TimeoutSeconds,
+		Sandbox:        sandbox,
+	}
+}
+
 type BackendStatus struct {
 	Backend     string `json:"backend"`
 	Available   bool   `json:"available"`

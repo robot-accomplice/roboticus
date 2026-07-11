@@ -263,6 +263,10 @@ type Loop struct {
 	// fetchAsset downloads a remote binary asset (image/media) for the fetch_asset
 	// tool; nil = fetch_asset degrades gracefully.
 	fetchAsset func(ctx context.Context, url string, maxBytes int64) (*agenttools.FetchedAsset, error)
+	// browser is the shared managed browser injected into each turn's ToolContext,
+	// backing the native browser_* web-actuation tools. nil disables those tools
+	// gracefully (a clear message, not an error).
+	browser agenttools.BrowserActuator
 }
 
 // LoopDeps bundles the dependencies for a Loop.
@@ -289,6 +293,9 @@ type LoopDeps struct {
 	// FetchAsset downloads a remote binary asset via the SSRF-safe channel
 	// MediaService; wires the fetch_asset tool. nil leaves fetch_asset a graceful no-op.
 	FetchAsset func(ctx context.Context, url string, maxBytes int64) (*agenttools.FetchedAsset, error)
+	// Browser is the shared managed browser backing the native browser_* tools;
+	// nil disables them gracefully.
+	Browser agenttools.BrowserActuator
 }
 
 type ToolExecutionRecord struct {
@@ -324,6 +331,7 @@ func NewLoop(cfg LoopConfig, deps LoopDeps) *Loop {
 		store:           deps.Store,
 		littleLamb:      deps.LittleLamb,
 		fetchAsset:      deps.FetchAsset,
+		browser:         deps.Browser,
 	}
 }
 
