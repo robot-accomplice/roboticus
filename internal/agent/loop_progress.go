@@ -264,7 +264,8 @@ func (l *Loop) recordToolExecution(ctx context.Context, rec ToolExecutionRecord)
 	if rec.ToolName == "" {
 		return
 	}
-	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+	obs := llm.InferenceObserverFromContext(ctx)
+	if obs != nil {
 		obs.IncrementSummaryCounter("tool_call_count", 1)
 		obs.RecordEvent("tool_call_finished", rec.Status,
 			"tool execution recorded",
@@ -281,7 +282,22 @@ func (l *Loop) recordToolExecution(ctx context.Context, rec ToolExecutionRecord)
 		return
 	}
 	if err := l.recorder.RecordToolExecution(ctx, rec); err != nil {
+		// Fail-loud: a lost tool_calls row silently undercounts tool-call metrics
+		// (Rule 14 / no-silent-failures). Surface it in the turn's diagnostic trail,
+		// not only in a log line, so the recording gap is reconstructable from state.
 		log.Warn().Err(err).Str("tool", rec.ToolName).Str("turn", rec.TurnID).Msg("failed to persist tool execution record")
+		if obs != nil {
+			obs.RecordEvent("tool_call_record_persist_failed", "error",
+				"tool execution record failed to persist",
+				"A completed tool call could not be saved, so tool-call metrics may undercount for this turn.",
+				map[string]any{
+					"tool_call_id": rec.ToolCallID,
+					"tool_name":    rec.ToolName,
+					"status":       rec.Status,
+					"error":        err.Error(),
+				},
+			)
+		}
 	}
 }
 

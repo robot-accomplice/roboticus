@@ -322,6 +322,10 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 			continue
 		}
 
+		// RCA instrumentation (Rule 14): record a raw parser-rejected tool-call
+		// emission BEFORE the agent-layer LittleLamb backstop, so the malformed-
+		// emission rate is reconstructable and measurable from recorded state.
+		recordMalformedToolEmission(obs, resp, pm)
 		s.finalizeSuccessfulAttempt(ctx, req, resp, pm, client, latencyMs, obs, start, parentEventID, rawResponse)
 		return resp, nil
 	}
