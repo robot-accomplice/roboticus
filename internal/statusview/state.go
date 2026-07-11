@@ -3,6 +3,7 @@ package statusview
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"strings"
 	"time"
 
@@ -76,6 +77,17 @@ func BuildSnapshot(ctx context.Context, store *db.Store, cfg *core.Config) (Snap
 		}
 		if cfg.Models.Primary != "" {
 			snap.Model = cfg.Models.Primary
+			// When the primary routes to the bundled chat host, report the model the
+			// sidecar is ACTUALLY serving (queried live), not just the configured
+			// expectation — a sidecar reuses an already-provisioned GGUF across restarts,
+			// so it can serve a different model than the config names. Falls back to the
+			// configured value when the sidecar is unreachable (daemon down).
+			if cfg.Models.LocalChatHost.Enable && llm.IsBundledChatRoute(cfg.Models.Primary) {
+				port := llm.SidecarPortFromEnv(llm.EnvChatSidecarPort, llm.DefaultChatSidecarPort)
+				if actual, ok := llm.ProbeBundledChatModel(ctx, fmt.Sprintf("http://127.0.0.1:%d", port), 2*time.Second); ok {
+					snap.Model = llm.SidecarChatProviderName + "/" + actual
+				}
+			}
 		}
 		snap.AgentStatus = "local_snapshot"
 		snap.Providers = providerStatuses(cfg)

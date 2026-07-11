@@ -59,6 +59,16 @@ func TestProposedConfigRepairs_MigratesLegacyBundledChatPrimary(t *testing.T) {
 	if _, ok := find(proposedConfigRepairsFor(valid), "models.primary"); ok {
 		t.Error("a current bundled-llama.cpp primary naming a real model must NOT propose a repair")
 	}
+
+	// Pin-aware: a placeholder primary with a real local_chat_host pin heals to the PIN,
+	// not the packaged floor, so the healed primary matches what the host actually serves.
+	pinned := DefaultConfig()
+	pinned.Models.Primary = "bundled-chat/bundled-local"
+	pinned.Models.LocalChatHost.GGUF.File = "gemma-4-12b-it-qat-q4_0.gguf"
+	r, ok := find(proposedConfigRepairsFor(pinned), "models.primary")
+	if !ok || r.Proposed != "bundled-llama.cpp/gemma-4-12b-it-qat-q4_0.gguf" {
+		t.Errorf("pinned heal = %+v, want proposed=bundled-llama.cpp/gemma-4-12b-it-qat-q4_0.gguf", r)
+	}
 }
 
 // End-to-end: confirming the repair must surgically rewrite models.primary on disk to

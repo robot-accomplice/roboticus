@@ -180,6 +180,14 @@ func proposedConfigRepairsFor(cfg Config) []ConfigRepair {
 	// that no longer resolves: the Models routing shows "no data" and RouteIsLocal reads
 	// it as non-local. Migrate models.primary to the current provider on repair/upgrade.
 	if migrated, changed := migrateLegacyBundledChatModelID(cfg.Models.Primary); changed {
+		// Pin-aware heal: when the retired placeholder healed to the packaged-floor route
+		// but this config actually pins a local_chat_host GGUF, name THAT model instead so
+		// the healed primary matches what the bundled host really serves (not the floor).
+		if migrated == bundledChatCanonicalPrimary {
+			if f := strings.TrimSpace(cfg.Models.LocalChatHost.GGUF.File); f != "" {
+				migrated = currentBundledChatProvider + f
+			}
+		}
 		repairs = append(repairs, ConfigRepair{
 			Field:    "models.primary",
 			Current:  cfg.Models.Primary,
