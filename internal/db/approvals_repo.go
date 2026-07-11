@@ -81,6 +81,34 @@ func (r *ApprovalsRepository) Deny(ctx context.Context, id, decidedBy string) er
 	return err
 }
 
+// Decide records a terminal decision (approved / denied / timed_out) for a request,
+// stamping the reviewer and decision time. One method covers every terminal status so
+// the approval manager mirrors its in-memory transition with a single call.
+func (r *ApprovalsRepository) Decide(ctx context.Context, id, status, decidedBy string) error {
+	_, err := r.q.ExecContext(ctx,
+		`UPDATE approval_requests
+		 SET status = ?, decided_by = ?, decided_at = datetime('now')
+		 WHERE id = ?`,
+		status, decidedBy, id)
+	return err
+}
+
+// ExpirePending marks every still-pending request as timed_out. Called once at daemon
+// start: in the synchronous approval model a pending request's turn does not survive a
+// restart, so leftover pendings are orphaned and must not linger as false "waiting"
+// rows. Returns the number reconciled. (Re-entrant resume replaces this in a later
+// increment.)
+func (r *ApprovalsRepository) ExpirePending(ctx context.Context) (int64, error) {
+	res, err := r.q.ExecContext(ctx,
+		`UPDATE approval_requests
+		 SET status = 'timed_out', decided_by = 'restart', decided_at = datetime('now')
+		 WHERE status = 'pending'`)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
 // listByStatus is a shared helper for filtering by status.
 func (r *ApprovalsRepository) listByStatus(ctx context.Context, status string) ([]ApprovalRow, error) {
 	rows, err := r.q.QueryContext(ctx,

@@ -152,6 +152,9 @@ func (b *daemonBuilder) phasePipeline() {
 		BlockedTools:   b.cfg.Approvals.BlockedTools,
 		TimeoutSeconds: b.cfg.Approvals.TimeoutSeconds,
 	})
+	// Durably mirror the approval lifecycle to state.db (audit + cross-restart
+	// observability) and reconcile any pending rows orphaned by a prior restart.
+	b.wireApprovalPersistence()
 
 	b.eventBus = api.NewEventBus(256)
 	productKnowledgeSvc, productKnowledgeErr := productknowledge.NewServiceFromCandidates(

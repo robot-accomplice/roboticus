@@ -53,13 +53,35 @@ type ApprovalsConfig struct {
 	TimeoutSeconds int      `toml:"timeout_seconds"`
 }
 
-// ApprovalManager manages in-memory approval requests.
+// ApprovalPersister durably records approval lifecycle transitions so the pending
+// queue and its decision audit survive a daemon restart and are queryable. It is an
+// OPTIONAL, best-effort augment: the in-memory manager stays the source of truth for
+// the live decision, so a persistence failure never blocks or changes an approval.
+// Implementations log their own failures and use a background context — these are
+// audit writes that must not be cancelled by a turn's deadline. Defined here (not in
+// the db package) so policy never depends on db; the daemon adapts a db repo to it.
+type ApprovalPersister interface {
+	Create(id, toolName, toolInput, sessionID, timeoutAt string)
+	Decide(id, status, decidedBy string)
+}
+
+// ApprovalManager manages approval requests in memory, optionally mirroring their
+// lifecycle to a durable ApprovalPersister for audit and cross-restart observability.
 type ApprovalManager struct {
-	config   ApprovalsConfig
-	mu       sync.Mutex
-	requests map[string]*ApprovalRequest
-	gated    map[string]bool
-	blocked  map[string]bool
+	config    ApprovalsConfig
+	mu        sync.Mutex
+	requests  map[string]*ApprovalRequest
+	gated     map[string]bool
+	blocked   map[string]bool
+	persister ApprovalPersister
+}
+
+// SetPersister installs the optional durable store. Called once at daemon build,
+// before any approval is requested.
+func (m *ApprovalManager) SetPersister(p ApprovalPersister) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.persister = p
 }
 
 // NewApprovalManager creates an approval manager from config.
@@ -114,6 +136,9 @@ func (m *ApprovalManager) RequestApproval(id, toolName, toolInput, sessionID, tu
 		done:      make(chan struct{}),
 	}
 	m.requests[id] = req
+	if m.persister != nil {
+		m.persister.Create(id, toolName, toolInput, sessionID, req.TimeoutAt.Format(time.RFC3339))
+	}
 	return req
 }
 
@@ -173,6 +198,9 @@ func (m *ApprovalManager) expire(id string) {
 	req.Status = ApprovalTimedOut
 	req.DecidedAt = &now
 	close(req.done)
+	if m.persister != nil {
+		m.persister.Decide(id, string(ApprovalTimedOut), "system")
+	}
 }
 
 // statusOf returns the current status of a request, or ApprovalDenied when it is gone.
@@ -203,6 +231,9 @@ func (m *ApprovalManager) Approve(id, operator string) error {
 	req.Operator = operator
 	req.DecidedAt = &now
 	close(req.done)
+	if m.persister != nil {
+		m.persister.Decide(id, string(ApprovalApproved), operator)
+	}
 	return nil
 }
 
@@ -225,6 +256,9 @@ func (m *ApprovalManager) Deny(id, operator, reason string) error {
 	req.Reason = reason
 	req.DecidedAt = &now
 	close(req.done)
+	if m.persister != nil {
+		m.persister.Decide(id, string(ApprovalDenied), operator)
+	}
 	return nil
 }
 
@@ -274,6 +308,9 @@ func (m *ApprovalManager) ExpireTimedOut() int {
 			t := now
 			req.DecidedAt = &t
 			close(req.done)
+			if m.persister != nil {
+				m.persister.Decide(req.ID, string(ApprovalTimedOut), "system")
+			}
 			count++
 		}
 	}
