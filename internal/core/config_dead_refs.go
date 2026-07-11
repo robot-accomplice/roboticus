@@ -109,5 +109,18 @@ func knownProviderNames(cfg Config) map[string]struct{} {
 	for name := range parseBundledProviders() {
 		known[name] = struct{}{}
 	}
+	// The bundled chat host is a DAEMON-SYNTHESIZED runtime route, not a
+	// cfg.Providers entry and not in bundled_providers.toml. Setup writes the local
+	// primary as "bundled-llama.cpp/<gguf>" and migrateLegacyBundledChatModelID
+	// actively renames stale refs ONTO that same provider — so a config-only scan
+	// that did not know it would mislabel the live local primary as a dead
+	// reference (the false positive this guards against). When the local chat host
+	// is enabled the daemon registers that provider (llm.EffectiveChatHost gates on
+	// the same Enable flag), so the ref IS resolvable and must count as known.
+	// Gated on Enable: a spec pointing at the bundled host while the host is OFF
+	// genuinely cannot route and still surfaces.
+	if cfg.Models.LocalChatHost.Enable {
+		known[strings.TrimSuffix(currentBundledChatProvider, "/")] = struct{}{}
+	}
 	return known
 }

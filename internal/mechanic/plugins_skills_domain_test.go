@@ -242,6 +242,60 @@ func TestPluginsSkillsDomain_ProposeAndApply(t *testing.T) {
 	}
 }
 
+// TestPluginsSkillsDomain_Apply_PerItemResilience_ContinuesPastFailure pins the
+// per-item apply contract: a single item's failure must NOT abort the batch. It
+// stands in for the live v1.5.1 SQLITE_BUSY that killed a 44-proposal run at one
+// skill retirement. Here the deterministic per-item failure is a filesystem one
+// (POSIX rename onto a NON-EMPTY dir fails with ENOTEMPTY): "dead-a" quarantines
+// cleanly, "dead-b" cannot, and a stale skill retired AFTER the plugin section
+// must still be applied. Pre-fix, reconcile returned on the first error, so that
+// skill was silently left enabled — that is the regression this test catches.
+func TestPluginsSkillsDomain_Apply_PerItemResilience_ContinuesPastFailure(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+	pluginsDir := t.TempDir()
+
+	writeDeadPlugin(t, pluginsDir, "dead-a")
+	writeDeadPlugin(t, pluginsDir, "dead-b")
+
+	// Pre-occupy dead-b's quarantine destination with a NON-EMPTY directory so its
+	// os.Rename fails deterministically while dead-a's succeeds.
+	blockedDst := filepath.Join(pluginsDir, pluginQuarantineSubdir, "dead-b")
+	if err := os.MkdirAll(blockedDst, 0o755); err != nil {
+		t.Fatalf("pre-create blocked dst: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(blockedDst, "occupied"), []byte("x"), 0o644); err != nil {
+		t.Fatalf("occupy blocked dst: %v", err)
+	}
+
+	staleUsed := time.Now().UTC().AddDate(0, 0, -(staleSkillRetirementDays + 10)).Format("2006-01-02T15:04:05Z")
+	insertSkill(t, store, "s-stale", "stale-skill", 1, staleUsed)
+
+	cfg := &core.Config{}
+	cfg.Plugins.Dir = pluginsDir
+	cfg.Learning.StaleProceduralDays = 30
+
+	d := pluginsSkillsDomain{store: store, cfg: cfg}
+	rep, err := d.Repair(ctx, true)
+
+	// Fail-loud: a partial failure must surface, never be swallowed.
+	if err == nil && rep.Err == nil {
+		t.Fatal("a per-item failure must be surfaced (fail-loud), got no error")
+	}
+	// The clean item succeeded despite the sibling failure.
+	if !actionMentions(rep.Applied, "dead-a") {
+		t.Fatalf("dead-a should have quarantined; applied=%+v", rep.Applied)
+	}
+	// The failed item is recorded with a reason, not dropped silently.
+	if !actionMentions(rep.Failed, "dead-b") {
+		t.Fatalf("dead-b failure must be recorded in Failed; failed=%+v", rep.Failed)
+	}
+	// The batch CONTINUED past the failed plugin: the later stale skill is retired.
+	if got := skillEnabledFlag(t, store, "stale-skill"); got != 0 {
+		t.Fatalf("batch must continue past the failed item and retire the stale skill: enabled=%d, want 0", got)
+	}
+}
+
 // TestPluginsSkillsDomain_HealthyProposesNothing proves a clean install (a valid
 // loadable plugin + a fresh skill, no thresholds breached) proposes nothing.
 func TestPluginsSkillsDomain_HealthyProposesNothing(t *testing.T) {

@@ -12,9 +12,9 @@ import (
 )
 
 // TestPrintMechanicProposal_WrapsLongDetailWithinColumn pins the operator-raised fix:
-// a long proposal (a dead-provider path plus an explanation) must WRAP within the
-// terminal width with every line carrying the indent, instead of running edge-to-edge
-// off the terminal as one unwrapped line.
+// a long proposal (a dead-provider path plus an explanation and exact remediation
+// steps) must WRAP within the terminal width with every line carrying the indent,
+// instead of running edge-to-edge off the terminal as one unwrapped line.
 func TestPrintMechanicProposal_WrapsLongDetailWithinColumn(t *testing.T) {
 	viper.Set("color", "off")
 	defer viper.Set("color", "")
@@ -22,13 +22,15 @@ func TestPrintMechanicProposal_WrapsLongDetailWithinColumn(t *testing.T) {
 
 	var buf bytes.Buffer
 	printMechanicProposalTo(&buf, mechanic.Action{
-		Summary:  `models.primary references dead provider: "bundled-llama.cpp/Qwen2.5-7B-Instruct-Q4_K_M.gguf" (provider "bundled-llama.cpp" is not configured and is not a known bundled provider)`,
-		Reversal: "manual: needs your action; the mechanic never auto-removes a model reference (it may become live once you add the provider)",
+		Summary:     `models.primary references dead provider: "ghostprovider/some-model" (provider "ghostprovider" is not configured and is not a known bundled provider)`,
+		Reversal:    "the mechanic does not edit model references automatically",
+		Remediation: "repoint models.primary to a configured provider (e.g. `roboticus config set models.primary <provider>/<model>`), or add the missing [providers.ghostprovider] entry so the reference resolves",
 	})
 
-	lines := strings.Split(strings.TrimRight(buf.String(), "\n"), "\n")
+	out := buf.String()
+	lines := strings.Split(strings.TrimRight(out, "\n"), "\n")
 	if len(lines) < 2 {
-		t.Fatalf("a long proposal must wrap into multiple lines, got %d:\n%s", len(lines), buf.String())
+		t.Fatalf("a long proposal must wrap into multiple lines, got %d:\n%s", len(lines), out)
 	}
 	for i, line := range lines {
 		if !strings.HasPrefix(line, mechanicProposalIndent) {
@@ -37,6 +39,11 @@ func TestPrintMechanicProposal_WrapsLongDetailWithinColumn(t *testing.T) {
 		if w := core.CLIVisibleWidth(line); w > 80 {
 			t.Fatalf("wrapped line %d exceeds the terminal width 80 (=%d): %q", i, w, line)
 		}
+	}
+	// The exact remediation steps must be rendered (no finding dead-ends without
+	// telling the operator how to act). Assert on tokens that survive word-wrap.
+	if !strings.Contains(out, "To fix:") || !strings.Contains(out, "config set models.primary") {
+		t.Fatalf("remediation steps not rendered:\n%s", out)
 	}
 }
 
