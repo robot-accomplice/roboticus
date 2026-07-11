@@ -3,12 +3,14 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/agent/policy"
 	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
 )
@@ -38,20 +40,75 @@ func (l *Loop) enforceApprovalGate(ctx context.Context, session *Session, tc llm
 		log.Warn().Str("tool", execToolName).Str("session", session.ID).Msg("tool call blocked by approval classification")
 		return true
 	case policy.ToolGated:
-		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-			obs.RecordEvent("tool_call_gated", "warning",
-				"gated tool executed without explicit approval",
-				"The framework executed a tool that was configured as gated. Until human-in-the-loop approvals are wired through the API layer, gated tools proceed with a warning so the operator sees the call in audit logs.",
-				map[string]any{
-					"tool_call_id": tc.ID,
-					"tool_name":    execToolName,
-					"reason_code":  "tool_gated",
-				},
-			)
+		if !l.approvals.Enabled() {
+			// Approval enforcement is off: keep the audited warn-and-proceed behavior so a
+			// gated_tools list without approvals.enabled never silently changes execution
+			// semantics.
+			if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+				obs.RecordEvent("tool_call_gated", "warning",
+					"gated tool executed without explicit approval",
+					"The framework executed a tool configured as gated. Approval enforcement is off (approvals.enabled=false), so gated tools proceed with a warning for the audit log.",
+					map[string]any{
+						"tool_call_id": tc.ID,
+						"tool_name":    execToolName,
+						"reason_code":  "tool_gated",
+					},
+				)
+			}
+			log.Warn().Str("tool", execToolName).Str("session", session.ID).Msg("gated tool executed (approval enforcement off)")
+			return false
 		}
-		log.Warn().Str("tool", execToolName).Str("session", session.ID).Msg("gated tool executed without explicit approval flow")
+		// Enforce: pause the call and block until an operator decides via the shared
+		// approval surface (POST /api/approvals/{id}/approve|deny), or it times out.
+		return l.awaitApprovalDecision(ctx, session, tc, execToolName, execArgs)
 	}
 	return false
+}
+
+// awaitApprovalDecision creates a pending approval for a gated tool call and blocks
+// the turn until an operator approves or denies it (or it times out). Approved →
+// proceed to execution; denied/timed-out → record a non-error-free tool result the
+// model sees next turn and skip execution. The wait resolves on the SAME shared
+// ApprovalManager the daemon's /api/approvals routes mutate, so an operator decision
+// resumes the turn immediately. It is fail-closed: an unknown, cancelled, or expired
+// request never executes the tool.
+func (l *Loop) awaitApprovalDecision(ctx context.Context, session *Session, tc llm.ToolCall, execToolName, execArgs string) bool {
+	turnID := core.TurnIDFromCtx(ctx)
+	approvalID := fmt.Sprintf("%s:%s:%s", turnID, execToolName, tc.ID)
+	l.approvals.RequestApproval(approvalID, execToolName, execArgs, session.ID, turnID)
+	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+		obs.RecordEvent("tool_call_awaiting_approval", "warning",
+			"gated tool call awaiting operator approval",
+			"The framework paused a gated tool call and is waiting for the operator to approve or deny it.",
+			map[string]any{"approval_id": approvalID, "tool_call_id": tc.ID, "tool_name": execToolName},
+		)
+	}
+
+	status := l.approvals.Wait(ctx, approvalID)
+	if status == policy.ApprovalApproved {
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("tool_call_approved", "ok",
+				"gated tool call approved",
+				"The operator approved the gated tool call; it will now run.",
+				map[string]any{"approval_id": approvalID, "tool_name": execToolName},
+			)
+		}
+		return false // proceed to execution
+	}
+
+	// Denied or timed out: do not execute.
+	l.resetReadOnlyExploration()
+	output := fmt.Sprintf("Tool %s was not approved by the operator (%s); it did not run. "+
+		"Ask the operator to approve it, or choose a different action.", execToolName, status)
+	l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, string(status), true, 0)
+	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+		obs.RecordEvent("tool_call_denied_by_approval", "error",
+			"gated tool call not approved",
+			"The gated tool call was denied or timed out awaiting approval, so it did not run.",
+			map[string]any{"approval_id": approvalID, "tool_name": execToolName, "decision": string(status)},
+		)
+	}
+	return true // do not execute
 }
 
 func (l *Loop) enforceToolPolicy(ctx context.Context, session *Session, tc llm.ToolCall, execToolName, execArgs string) bool {

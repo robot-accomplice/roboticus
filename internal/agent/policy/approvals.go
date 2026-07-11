@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"context"
 	"fmt"
 	"sync"
 	"time"
@@ -38,6 +39,10 @@ type ApprovalRequest struct {
 	CreatedAt time.Time      `json:"created_at"`
 	DecidedAt *time.Time     `json:"decided_at,omitempty"`
 	TimeoutAt time.Time      `json:"timeout_at"`
+	// done is closed exactly once, when the request leaves Pending (approved, denied,
+	// or timed out). It drives Wait so a blocked turn resumes the instant an operator
+	// decides, without polling. Unexported: never serialized.
+	done chan struct{}
 }
 
 // ApprovalsConfig controls the approval system.
@@ -106,9 +111,78 @@ func (m *ApprovalManager) RequestApproval(id, toolName, toolInput, sessionID, tu
 		Status:    ApprovalPending,
 		CreatedAt: now,
 		TimeoutAt: now.Add(time.Duration(m.config.TimeoutSeconds) * time.Second),
+		done:      make(chan struct{}),
 	}
 	m.requests[id] = req
 	return req
+}
+
+// Enabled reports whether approval ENFORCEMENT is on. When false, a gated tool is not
+// paused for approval (the caller keeps its audited warn-and-proceed behavior), so a
+// gated_tools list without approvals.enabled never silently changes execution
+// semantics. Blocked tools are a hard control and are enforced independently of this.
+func (m *ApprovalManager) Enabled() bool { return m.config.Enabled }
+
+// Wait blocks until the request leaves Pending (approved/denied/timed_out) or ctx is
+// cancelled, returning the terminal status. It self-expires at TimeoutAt so a gated
+// tool never blocks a turn indefinitely even if no external sweeper runs; ctx
+// cancellation (turn deadline / shutdown) also resolves to a terminal, non-approved
+// status — fail closed, the tool does not execute.
+func (m *ApprovalManager) Wait(ctx context.Context, id string) ApprovalStatus {
+	m.mu.Lock()
+	req, ok := m.requests[id]
+	if !ok {
+		m.mu.Unlock()
+		return ApprovalDenied // unknown request: fail closed
+	}
+	if req.Status != ApprovalPending {
+		st := req.Status
+		m.mu.Unlock()
+		return st
+	}
+	done := req.done
+	wait := time.Until(req.TimeoutAt)
+	m.mu.Unlock()
+
+	if wait <= 0 {
+		m.expire(id)
+		return m.statusOf(id)
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+		m.expire(id)
+	case <-ctx.Done():
+		m.expire(id)
+	}
+	return m.statusOf(id)
+}
+
+// expire transitions a still-pending request to TimedOut and closes its done channel.
+// The pending-status guard makes it idempotent and safe against a racing decision.
+func (m *ApprovalManager) expire(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	req, ok := m.requests[id]
+	if !ok || req.Status != ApprovalPending {
+		return
+	}
+	now := time.Now()
+	req.Status = ApprovalTimedOut
+	req.DecidedAt = &now
+	close(req.done)
+}
+
+// statusOf returns the current status of a request, or ApprovalDenied when it is gone.
+func (m *ApprovalManager) statusOf(id string) ApprovalStatus {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if req, ok := m.requests[id]; ok {
+		return req.Status
+	}
+	return ApprovalDenied
 }
 
 // Approve marks a request as approved.
@@ -128,6 +202,7 @@ func (m *ApprovalManager) Approve(id, operator string) error {
 	req.Status = ApprovalApproved
 	req.Operator = operator
 	req.DecidedAt = &now
+	close(req.done)
 	return nil
 }
 
@@ -149,6 +224,7 @@ func (m *ApprovalManager) Deny(id, operator, reason string) error {
 	req.Operator = operator
 	req.Reason = reason
 	req.DecidedAt = &now
+	close(req.done)
 	return nil
 }
 
@@ -197,6 +273,7 @@ func (m *ApprovalManager) ExpireTimedOut() int {
 			req.Status = ApprovalTimedOut
 			t := now
 			req.DecidedAt = &t
+			close(req.done)
 			count++
 		}
 	}
