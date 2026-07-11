@@ -55,3 +55,26 @@ func validateExpression(expr string) error {
 	}
 	return nil
 }
+
+// validateAction runs the per-action input guards before an action is dispatched to ANY
+// backend: navigation scheme allow-list (blocks file://javascript://data:// etc.),
+// selector safety (length + no curly-brace injection into the click/type JS), and
+// expression length. These guards existed but were never wired into the action path, so
+// every caller — /api/browser/action today, agent tools next — accepted unvalidated
+// input. Gating in Execute (not just the native-CDP branch) covers every backend.
+func validateAction(action *BrowserAction) error {
+	if action == nil {
+		return fmt.Errorf("browser: nil action")
+	}
+	switch action.Kind {
+	case ActionNavigate:
+		if !isSchemeAllowed(action.URL) {
+			return fmt.Errorf("browser: navigation blocked (disallowed scheme): %q", action.URL)
+		}
+	case ActionEvaluate:
+		return validateExpression(action.Script)
+	case ActionClick, ActionType:
+		return validateSelector(action.Selector)
+	}
+	return nil
+}

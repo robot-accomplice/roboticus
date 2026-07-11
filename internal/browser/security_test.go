@@ -79,3 +79,34 @@ func TestValidateExpression(t *testing.T) {
 		t.Fatalf("unexpected error at exact limit: %v", err)
 	}
 }
+
+// TestValidateAction proves Execute's per-action input gate routes each action kind to
+// the right guard (scheme for navigate, selector for click/type, expression for
+// evaluate) and fails closed on nil — so no backend receives unvalidated input.
+func TestValidateAction(t *testing.T) {
+	cases := []struct {
+		name    string
+		action  *BrowserAction
+		wantErr bool
+	}{
+		{"navigate-ok", &BrowserAction{Kind: ActionNavigate, URL: "https://example.com"}, false},
+		{"navigate-file-blocked", &BrowserAction{Kind: ActionNavigate, URL: "file:///etc/passwd"}, true},
+		{"navigate-javascript-blocked", &BrowserAction{Kind: ActionNavigate, URL: "javascript:alert(1)"}, true},
+		{"click-ok", &BrowserAction{Kind: ActionClick, Selector: "#submit"}, false},
+		{"click-brace-injection", &BrowserAction{Kind: ActionClick, Selector: "a{alert(1)}"}, true},
+		{"type-ok", &BrowserAction{Kind: ActionType, Selector: "input[name=q]", Text: "hi"}, false},
+		{"type-brace-injection", &BrowserAction{Kind: ActionType, Selector: "in{}put", Text: "x"}, true},
+		{"evaluate-ok", &BrowserAction{Kind: ActionEvaluate, Script: "document.title"}, false},
+		{"evaluate-too-long", &BrowserAction{Kind: ActionEvaluate, Script: strings.Repeat("x", MaxExpressionLength+1)}, true},
+		{"screenshot-no-input-ok", &BrowserAction{Kind: ActionScreenshot}, false},
+		{"nil-fails-closed", nil, true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := validateAction(tc.action)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("validateAction = %v, wantErr %v", err, tc.wantErr)
+			}
+		})
+	}
+}

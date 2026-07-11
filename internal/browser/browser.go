@@ -331,6 +331,14 @@ func (b *Browser) Execute(ctx context.Context, action *BrowserAction) ActionResu
 	backend := b.backend
 	b.mu.Unlock()
 
+	// Fail-closed input validation for EVERY backend, before any dispatch.
+	if err := validateAction(action); err != nil {
+		b.mu.Lock()
+		b.lastErr = err.Error()
+		b.mu.Unlock()
+		return ActionResult{Action: action.Kind, Success: false, Error: err.Error()}
+	}
+
 	if b.cfg.Backend != BackendNativeCDP {
 		if backend == nil || !backend.IsAvailable() {
 			err := b.unsupportedBackendError()
