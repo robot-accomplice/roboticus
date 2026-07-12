@@ -104,9 +104,10 @@ func (p *Pipeline) resolveSession(ctx context.Context, cfg Config, input Input) 
 
 // seedResumeCall reconstructs the suspended gated tool call from its approval row and seeds it
 // onto the session (an assistant tool_call message, which sets pendingCalls) so the loop's
-// resume-entry dispatches it directly instead of re-calling the LLM. yieldForApproval recomputes
-// the content-derived approval id (session + hash(tool,args)) from the seeded call and reads the
-// operator's approval — the reconstructed name/args match what was stored at suspend time.
+// resume-entry dispatches it directly instead of re-calling the LLM. The seeded call's ID is
+// ResumeToolCallIDPrefix+<approval id>, so on resume yieldForApproval reads the ORIGINAL approval id
+// straight back from tc.ID (resolveAsyncApprovalID), rather than recomputing it — which is exactly
+// why the fresh resumed turn's turn_id (now part of a FRESH call's id, C1) does not break the match.
 func (p *Pipeline) seedResumeCall(ctx context.Context, sess *Session, approvalID string) error {
 	row, err := db.NewApprovalsRepository(p.store).Get(ctx, approvalID)
 	if err != nil {
