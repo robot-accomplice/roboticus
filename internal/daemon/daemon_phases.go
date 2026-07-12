@@ -204,6 +204,7 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 		tools.Register(&agenttools.BrowserScreenshotTool{})
 		tools.Register(&agenttools.BrowserClickTool{})
 		tools.Register(&agenttools.BrowserTypeTool{})
+		tools.Register(&agenttools.BrowserSetFileInputTool{})
 		tools.Register(&agenttools.BrowserEvaluateTool{})
 		// Key-safety (native governance): register the operator's own secret values so the browser
 		// read/eval output redaction scrubs any a page echoes back verbatim (page-exposed tokens are

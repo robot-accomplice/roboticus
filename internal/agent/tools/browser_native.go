@@ -221,6 +221,39 @@ func (t *BrowserTypeTool) Execute(ctx context.Context, params string, tctx *Cont
 	return &Result{Output: "Entered text into " + p.Selector + ".", Metadata: res.Data, Source: "builtin"}, nil
 }
 
+// --- browser_set_file_input (execution-tier) -------------------------------------
+
+type BrowserSetFileInputTool struct{}
+
+func (t *BrowserSetFileInputTool) Name() string { return "browser_set_file_input" }
+func (t *BrowserSetFileInputTool) Description() string {
+	return "Attach one or more local files to a file <input> matched by a CSS selector, so a document (e.g. a résumé) can be uploaded without a native file dialog. Provide absolute file paths. The form is still submitted separately (browser_click)."
+}
+func (t *BrowserSetFileInputTool) Risk() RiskLevel { return RiskDangerous }
+func (t *BrowserSetFileInputTool) ParameterSchema() json.RawMessage {
+	return json.RawMessage(`{"type":"object","properties":{"selector":{"type":"string","description":"CSS selector of the file input element."},"files":{"type":"array","items":{"type":"string"},"description":"Absolute local file paths to attach."}},"required":["selector","files"]}`)
+}
+func (t *BrowserSetFileInputTool) Execute(ctx context.Context, params string, tctx *Context) (*Result, error) {
+	var p struct {
+		Selector string   `json:"selector"`
+		Files    []string `json:"files"`
+	}
+	if err := json.Unmarshal([]byte(params), &p); err != nil {
+		return nil, fmt.Errorf("invalid params: %w", err)
+	}
+	if strings.TrimSpace(p.Selector) == "" {
+		return &Result{Output: "selector is required", Source: "builtin"}, nil
+	}
+	if len(p.Files) == 0 {
+		return &Result{Output: "at least one file path is required", Source: "builtin"}, nil
+	}
+	res, early := runBrowserAction(ctx, tctx, &browser.BrowserAction{Kind: browser.ActionSetFileInput, Selector: p.Selector, Files: p.Files})
+	if early != nil {
+		return early, nil
+	}
+	return &Result{Output: fmt.Sprintf("Attached %d file(s) to %s.", len(p.Files), p.Selector), Metadata: res.Data, Source: "builtin"}, nil
+}
+
 // --- browser_evaluate (execution-tier) -------------------------------------------
 
 type BrowserEvaluateTool struct{}

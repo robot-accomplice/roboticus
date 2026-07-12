@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -113,6 +115,33 @@ func validateAction(action *BrowserAction) error {
 		return validateExpression(action.Script)
 	case ActionClick, ActionType:
 		return validateSelector(action.Selector)
+	case ActionSetFileInput:
+		if err := validateSelector(action.Selector); err != nil {
+			return err
+		}
+		return validateFileInputPaths(action.Files)
+	}
+	return nil
+}
+
+// validateFileInputPaths guards the files handed to a file <input>: at least one, each an
+// absolute path to an existing regular file. This bounds a file-upload action to real local files
+// (no directories, no relative-path ambiguity) before it reaches privileged CDP.
+func validateFileInputPaths(files []string) error {
+	if len(files) == 0 {
+		return fmt.Errorf("browser: set_file_input requires at least one file path")
+	}
+	for _, f := range files {
+		if !filepath.IsAbs(f) {
+			return fmt.Errorf("browser: file input path must be absolute: %q", f)
+		}
+		info, err := os.Stat(f)
+		if err != nil {
+			return fmt.Errorf("browser: file input path not accessible: %q: %w", f, err)
+		}
+		if info.IsDir() {
+			return fmt.Errorf("browser: file input path is a directory, not a file: %q", f)
+		}
 	}
 	return nil
 }

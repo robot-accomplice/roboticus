@@ -43,6 +43,7 @@ const (
 	ActionNavigate     ActionKind = "navigate"
 	ActionClick        ActionKind = "click"
 	ActionType         ActionKind = "type"
+	ActionSetFileInput ActionKind = "set_file_input"
 	ActionScreenshot   ActionKind = "screenshot"
 	ActionPDF          ActionKind = "pdf"
 	ActionEvaluate     ActionKind = "evaluate"
@@ -61,6 +62,9 @@ type BrowserAction struct {
 	Selector string     `json:"selector,omitempty"`
 	Text     string     `json:"text,omitempty"`
 	Script   string     `json:"script,omitempty"`
+	// Files are absolute local paths set on a file <input> for ActionSetFileInput. Page JS
+	// cannot set input.files (browser security), so this routes through privileged CDP.
+	Files []string `json:"files,omitempty"`
 }
 
 // ActionResult contains the outcome of a browser action.
@@ -459,6 +463,8 @@ func (b *Browser) executeAction(ctx context.Context, action *BrowserAction) Acti
 	case ActionType:
 		script := fmt.Sprintf(`(function(){var el=document.querySelector(%q);el.value=%q;el.dispatchEvent(new Event('input'))})()`, action.Selector, action.Text)
 		return b.cdpEvaluate(ctx, script)
+	case ActionSetFileInput:
+		return b.cdpSetFileInput(ctx, action.Selector, action.Files)
 	default:
 		return ActionResult{Action: action.Kind, Error: "unknown action"}
 	}
