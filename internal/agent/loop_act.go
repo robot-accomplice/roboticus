@@ -83,6 +83,11 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 		}
 
 		if l.enforceApprovalGate(ctx, session, tc, execToolName, execArgs) {
+			if l.suspended != nil {
+				// Async approval yielded the turn: stop dispatching further calls; Run's
+				// top-of-loop check terminates with ErrTurnSuspended.
+				return ActionObserve, nil
+			}
 			continue
 		}
 		if l.enforceToolPolicy(ctx, session, tc, execToolName, execArgs) {

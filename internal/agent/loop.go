@@ -33,6 +33,7 @@ const (
 	StateReflecting                  // Interpreting observed results without reopening tools
 	StateIdle                        // No progress detected
 	StateDone                        // Terminal state
+	StateSuspended                   // Terminal for THIS run: turn yielded awaiting async approval; a reconciler resumes it
 )
 
 func (s LoopState) String() string {
@@ -51,6 +52,8 @@ func (s LoopState) String() string {
 		return "idle"
 	case StateDone:
 		return "done"
+	case StateSuspended:
+		return "suspended"
 	default:
 		return fmt.Sprintf("unknown(%d)", int(s))
 	}
@@ -267,6 +270,11 @@ type Loop struct {
 	// backing the native browser_* web-actuation tools. nil disables those tools
 	// gracefully (a clear message, not an error).
 	browser agenttools.BrowserActuator
+	// suspended is set (async approval mode only) when a gated tool call yielded the turn
+	// awaiting operator approval. Non-nil makes Run terminate with ErrTurnSuspended; a
+	// reconciler later re-runs the turn, which resumes from the persisted session.
+	// See loop_suspend.go for the suspend/resume mechanism.
+	suspended *suspendInfo
 }
 
 // LoopDeps bundles the dependencies for a Loop.
@@ -376,6 +384,13 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 	l.mu.Lock()
 	l.lengthRetries = 0   // per-turn: length-overrun continuations are bounded within a single Run
 	l.avoidedRoutes = nil // per-turn: churn-avoided routes get a fresh chance next turn (transient issues resolve)
+	// Resume entry: when the resume driver has seeded a previously-yielded (now approved)
+	// tool call onto the session, start in StateActing so we dispatch it directly from the
+	// message history instead of re-calling the LLM (which could emit a different call). A
+	// fresh turn has no pending calls and stays in StateThinking.
+	if len(session.PendingToolCalls()) > 0 {
+		l.state = StateActing
+	}
 	l.mu.Unlock()
 	log.Debug().Str("session", session.ID).Int("max_turns", l.config.MaxTurns).Msg("ReAct loop started")
 
@@ -386,6 +401,11 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 			final := l.finalizeContent(session)
 			l.recordTerminalSelection(ctx, session, final, "state_done.finalizeContent")
 			return final, nil
+		}
+		if l.suspended != nil {
+			l.state = StateSuspended
+			l.mu.Unlock()
+			return l.finalizeSuspend(ctx, session)
 		}
 		state := l.state
 		l.mu.Unlock()

@@ -51,6 +51,10 @@ type ApprovalsConfig struct {
 	GatedTools     []string `toml:"gated_tools"`
 	BlockedTools   []string `toml:"blocked_tools"`
 	TimeoutSeconds int      `toml:"timeout_seconds"`
+	// Async selects yield-resume enforcement instead of the synchronous block. See
+	// core.ApprovalsConfig.Async. The manager itself is model-agnostic; the loop reads
+	// Async() to decide whether to suspend the turn or block on Wait.
+	Async bool `toml:"async"`
 }
 
 // ApprovalPersister durably records approval lifecycle transitions so the pending
@@ -147,6 +151,23 @@ func (m *ApprovalManager) RequestApproval(id, toolName, toolInput, sessionID, tu
 // gated_tools list without approvals.enabled never silently changes execution
 // semantics. Blocked tools are a hard control and are enforced independently of this.
 func (m *ApprovalManager) Enabled() bool { return m.config.Enabled }
+
+// Async reports whether gated tools use yield-resume (suspend the turn) instead of the
+// synchronous block. Meaningful only when Enabled(); the loop consults it at the gate.
+func (m *ApprovalManager) Async() bool { return m.config.Async }
+
+// Status returns the current status of a request, or ApprovalStatus("") when the manager
+// has never seen the id. Yield-resume reads it at the gate on every (re)entry: an approved
+// id proceeds to execution, a pending/unknown id suspends, a denied/timed_out id is
+// recorded and skipped — so a resumed turn dispatches the approved call without re-waiting.
+func (m *ApprovalManager) Status(id string) ApprovalStatus {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if req, ok := m.requests[id]; ok {
+		return req.Status
+	}
+	return ApprovalStatus("")
+}
 
 // Wait blocks until the request leaves Pending (approved/denied/timed_out) or ctx is
 // cancelled, returning the terminal status. It self-expires at TimeoutAt so a gated

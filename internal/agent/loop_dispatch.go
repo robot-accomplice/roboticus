@@ -58,11 +58,67 @@ func (l *Loop) enforceApprovalGate(ctx context.Context, session *Session, tc llm
 			log.Warn().Str("tool", execToolName).Str("session", session.ID).Msg("gated tool executed (approval enforcement off)")
 			return false
 		}
-		// Enforce: pause the call and block until an operator decides via the shared
-		// approval surface (POST /api/approvals/{id}/approve|deny), or it times out.
+		// Enforce. Two models: synchronous block (the turn goroutine waits), or async
+		// yield-resume (the turn suspends and a reconciler resumes it after approval).
+		if l.approvals.Async() {
+			return l.yieldForApproval(ctx, session, tc, execToolName, execArgs)
+		}
 		return l.awaitApprovalDecision(ctx, session, tc, execToolName, execArgs)
 	}
 	return false
+}
+
+// asyncApprovalID keys an async approval on session + tool_call_id. Both survive a restart
+// (the row stores session_id; the tool_call_id lives in the persisted assistant message),
+// and both are identical when the turn is re-run on resume — unlike turn_id, which is not
+// persisted and changes per run — so the resumed loop reconstructs the SAME id and reads
+// the operator's decision instead of opening a duplicate request.
+func asyncApprovalID(sessionID, toolCallID string) string {
+	return sessionID + ":" + toolCallID
+}
+
+// yieldForApproval is the async (yield-resume) gate for a gated tool call. On each entry it
+// reads the persisted decision: approved -> proceed to execution (idempotent, because a call
+// with a committed tool-result message is no longer pending); denied/timed_out -> record a
+// model-visible result and skip; pending/unknown -> open the request on first sight and
+// SUSPEND the turn (set l.suspended), returning skip so act/Run unwind and Run returns
+// ErrTurnSuspended. The turn goroutine is freed; a reconciler re-runs the turn after approval.
+func (l *Loop) yieldForApproval(ctx context.Context, session *Session, tc llm.ToolCall, execToolName, execArgs string) bool {
+	approvalID := asyncApprovalID(session.ID, tc.ID)
+	switch l.approvals.Status(approvalID) {
+	case policy.ApprovalApproved:
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("tool_call_approved", "ok",
+				"gated tool call approved (resumed)",
+				"The operator approved the gated tool call; the suspended turn resumed and will now run it.",
+				map[string]any{"approval_id": approvalID, "tool_name": execToolName})
+		}
+		return false // proceed to execution
+	case policy.ApprovalDenied, policy.ApprovalTimedOut:
+		l.resetReadOnlyExploration()
+		output := fmt.Sprintf("Tool %s was not approved by the operator; it did not run. "+
+			"Ask the operator to approve it, or choose a different action.", execToolName)
+		l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, string(l.approvals.Status(approvalID)), true, 0)
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("tool_call_denied_by_approval", "error",
+				"gated tool call not approved",
+				"The gated tool call was denied or timed out awaiting approval, so it did not run.",
+				map[string]any{"approval_id": approvalID, "tool_name": execToolName})
+		}
+		return true // skip; the loop continues so the model sees the denial
+	default: // pending (already open, re-entered) or unknown (first sight)
+		if l.approvals.Status(approvalID) == policy.ApprovalStatus("") {
+			l.approvals.RequestApproval(approvalID, execToolName, execArgs, session.ID, core.TurnIDFromCtx(ctx))
+		}
+		l.suspended = &suspendInfo{approvalID: approvalID, toolName: execToolName, toolCallID: tc.ID}
+		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+			obs.RecordEvent("tool_call_suspended_for_approval", "warning",
+				"turn suspended awaiting operator approval",
+				"A gated tool call yielded the turn; it will resume after the operator approves via /api/approvals.",
+				map[string]any{"approval_id": approvalID, "tool_call_id": tc.ID, "tool_name": execToolName})
+		}
+		return true // skip; act/Run unwind and Run returns ErrTurnSuspended
+	}
 }
 
 // awaitApprovalDecision creates a pending approval for a gated tool call and blocks
