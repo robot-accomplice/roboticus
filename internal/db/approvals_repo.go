@@ -17,6 +17,9 @@ type ApprovalRow struct {
 	DecidedAt string
 	TimeoutAt string
 	CreatedAt string
+	// ResumeError is non-empty when a claimed resume failed to complete (the dead-letter marker);
+	// populated only by ListStrandedResumes.
+	ResumeError string
 }
 
 // ApprovalsRepository handles tool-call approval queue persistence.
@@ -185,6 +188,56 @@ func (r *ApprovalsRepository) ClaimDeniedForResume(ctx context.Context, id strin
 	res, err := r.q.ExecContext(ctx,
 		`UPDATE approval_requests SET resumed_at = datetime('now')
 		 WHERE id = ? AND status IN ('denied', 'timed_out') AND resumed_at IS NULL`, id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
+// RecordResumeError records why a claimed resume did not complete, moving the row into the
+// dead-letter queue (a non-NULL resume_error) so a permanently-stranded turn (e.g. a shutdown
+// mid-resume) is visible and actionable instead of silently lost (ABORT AD-15).
+func (r *ApprovalsRepository) RecordResumeError(ctx context.Context, id, msg string) error {
+	_, err := r.q.ExecContext(ctx,
+		`UPDATE approval_requests SET resume_error = ? WHERE id = ?`, msg, id)
+	return err
+}
+
+// ListStrandedResumes returns rows whose resume was claimed but failed to complete (resume_error
+// set) — the yield-resume dead-letter queue for operator inspection.
+func (r *ApprovalsRepository) ListStrandedResumes(ctx context.Context) ([]ApprovalRow, error) {
+	rows, err := r.q.QueryContext(ctx,
+		`SELECT id, tool_name, tool_input, COALESCE(session_id, ''), status,
+		        COALESCE(decided_by, ''), COALESCE(decided_at, ''), timeout_at, created_at, COALESCE(resume_error, '')
+		 FROM approval_requests
+		 WHERE resume_error IS NOT NULL
+		 ORDER BY created_at ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var result []ApprovalRow
+	for rows.Next() {
+		var a ApprovalRow
+		if err := rows.Scan(&a.ID, &a.ToolName, &a.ToolInput, &a.SessionID, &a.Status,
+			&a.DecidedBy, &a.DecidedAt, &a.TimeoutAt, &a.CreatedAt, &a.ResumeError); err != nil {
+			return nil, err
+		}
+		result = append(result, a)
+	}
+	return result, rows.Err()
+}
+
+// ReopenForResume clears the claim (resumed_at) and the dead-letter marker (resume_error) so the
+// reconciler resumes the row again. This is OPERATOR-EXPLICIT recovery: it deliberately bypasses the
+// at-most-once guard (a claimed row is never auto-re-run because the approved tool may already have
+// executed), so the caller must judge that re-running the approved tool is safe. Returns true when a
+// stranded row was reopened.
+func (r *ApprovalsRepository) ReopenForResume(ctx context.Context, id string) (bool, error) {
+	res, err := r.q.ExecContext(ctx,
+		`UPDATE approval_requests SET resumed_at = NULL, resume_error = NULL
+		 WHERE id = ? AND resume_error IS NOT NULL`, id)
 	if err != nil {
 		return false, err
 	}

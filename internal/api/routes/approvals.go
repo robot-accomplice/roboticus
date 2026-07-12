@@ -7,6 +7,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"roboticus/internal/approvalstate"
+	"roboticus/internal/db"
 )
 
 // ApprovalEntry is a JSON-serializable approval request (avoids agent import).
@@ -87,5 +88,45 @@ func DenyRequest(svc ApprovalService) http.HandlerFunc {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "denied"})
+	}
+}
+
+// ListStrandedApprovals returns the yield-resume dead-letter queue: approvals whose claimed resume
+// failed to complete (e.g. a shutdown mid-resume) and were recorded rather than silently lost (AD-15).
+func ListStrandedApprovals(store *db.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		rows, err := db.NewApprovalsRepository(store).ListStrandedResumes(r.Context())
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		out := make([]map[string]any, 0, len(rows))
+		for _, row := range rows {
+			out = append(out, map[string]any{
+				"id": row.ID, "tool_name": row.ToolName, "session_id": row.SessionID,
+				"status": row.Status, "resume_error": row.ResumeError,
+			})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"stranded": out})
+	}
+}
+
+// ReopenStrandedApproval re-opens a stranded (dead-lettered) yield-resume approval so the reconciler
+// resumes it again. OPERATOR-EXPLICIT recovery (AD-15): a claimed resume is never auto-re-run because
+// the approved tool may already have executed, so re-opening deliberately bypasses that guard and the
+// operator must judge that re-running the approved tool is safe.
+func ReopenStrandedApproval(store *db.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id := chi.URLParam(r, "id")
+		reopened, err := db.NewApprovalsRepository(store).ReopenForResume(r.Context(), id)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if !reopened {
+			writeError(w, http.StatusNotFound, "no stranded resume with that id")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "reopened"})
 	}
 }

@@ -90,7 +90,7 @@ func (d *Daemon) resumeApprovedTurn(ctx context.Context, repo *db.ApprovalsRepos
 	if !won {
 		return
 	}
-	d.finishResume(ctx, row, policy.ApprovalApproved)
+	d.finishResume(ctx, repo, row, policy.ApprovalApproved)
 }
 
 // resumeDeniedTurn resumes ONE denied/timed_out suspended turn so the model records the denial and
@@ -106,13 +106,13 @@ func (d *Daemon) resumeDeniedTurn(ctx context.Context, repo *db.ApprovalsReposit
 	if !won {
 		return
 	}
-	d.finishResume(ctx, row, policy.ApprovalStatus(row.Status))
+	d.finishResume(ctx, repo, row, policy.ApprovalStatus(row.Status))
 }
 
 // finishResume restores the decision into the in-memory manager (empty after a restart), re-runs the
 // suspended turn with the gated call seeded, and delivers the answer to the session's origin channel.
 // Shared by the approved and denied/timed_out paths.
-func (d *Daemon) finishResume(ctx context.Context, row db.ApprovalRow, status policy.ApprovalStatus) {
+func (d *Daemon) finishResume(ctx context.Context, repo *db.ApprovalsRepository, row db.ApprovalRow, status policy.ApprovalStatus) {
 	if d.approvalMgr != nil {
 		d.approvalMgr.RestoreDecided(row.ID, row.ToolName, row.ToolInput, row.SessionID, status)
 	}
@@ -134,7 +134,13 @@ func (d *Daemon) finishResume(ctx context.Context, row db.ApprovalRow, status po
 		// re-sweeping would re-seed and DOUBLE-EXECUTE the approved action; we fail loud and leave the
 		// row claimed. (On the denied path the tool never runs, so this only means the denial reply
 		// wasn't delivered on this errored attempt — safe, best-effort.)
-		log.Error().Err(err).Str("approval", row.ID).Msg("approval reconciler: resumed turn errored after claim; NOT retrying (at-most-once — avoids double-executing an approved tool)")
+		// Dead-letter the stranded turn (AD-15): record why it failed so a permanently-claimed row is
+		// VISIBLE and operator-recoverable (ReopenForResume) instead of silently lost. The claim itself
+		// stays (at-most-once); only an explicit operator reopen re-runs it.
+		if rerr := repo.RecordResumeError(ctx, row.ID, err.Error()); rerr != nil {
+			log.Warn().Err(rerr).Str("approval", row.ID).Msg("approval reconciler: failed to dead-letter the stranded resume")
+		}
+		log.Error().Err(err).Str("approval", row.ID).Msg("approval reconciler: resumed turn errored after claim; dead-lettered, NOT retrying (at-most-once — avoids double-executing an approved tool)")
 		return
 	}
 	if outcome != nil && outcome.Parked {

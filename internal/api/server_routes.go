@@ -376,6 +376,11 @@ func registerInterviewApprovalRoutes(r chi.Router, state *AppState) {
 		r.Get("/api/approvals/{id}", routes.GetApproval(state.Approvals))
 		r.Post("/api/approvals/{id}/approve", routes.ApproveRequest(state.Approvals))
 		r.Post("/api/approvals/{id}/deny", routes.DenyRequest(state.Approvals))
+		if state.Store != nil {
+			// Yield-resume dead-letter recovery (AD-15): inspect stranded resumes and re-open one.
+			r.Get("/api/approvals/stranded", routes.ListStrandedApprovals(state.Store))
+			r.Post("/api/approvals/{id}/reopen", routes.ReopenStrandedApproval(state.Store))
+		}
 	}
 }
 

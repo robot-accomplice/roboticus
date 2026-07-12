@@ -77,6 +77,58 @@ func TestApprovalsRepository_DeniedResumeQueue(t *testing.T) {
 	}
 }
 
+// TestApprovalsRepository_StrandedResumeDeadLetter covers the C2 lifecycle: a claimed resume that
+// fails is dead-lettered (visible, out of the normal queue) and recoverable via an operator reopen.
+func TestApprovalsRepository_StrandedResumeDeadLetter(t *testing.T) {
+	store := testTempStore(t)
+	repo := NewApprovalsRepository(store)
+	ctx := context.Background()
+
+	if err := repo.Create(ctx, ApprovalRow{ID: "x1", ToolName: "browser_click", ToolInput: "{}", SessionID: "s", TimeoutAt: "2099-01-01 00:00:00"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Decide(ctx, "x1", "approved", "op"); err != nil {
+		t.Fatal(err)
+	}
+	if won, err := repo.ClaimApprovedForResume(ctx, "x1"); err != nil || !won {
+		t.Fatalf("claim: won=%v err=%v", won, err)
+	}
+	if s, _ := repo.ListStrandedResumes(ctx); len(s) != 0 {
+		t.Fatalf("not stranded until a resume error is recorded, got %d", len(s))
+	}
+
+	// Record the resume failure -> dead-letter.
+	if err := repo.RecordResumeError(ctx, "x1", "context canceled"); err != nil {
+		t.Fatal(err)
+	}
+	stranded, err := repo.ListStrandedResumes(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stranded) != 1 || stranded[0].ID != "x1" || stranded[0].ResumeError != "context canceled" {
+		t.Fatalf("stranded = %+v, want [x1 with resume_error]", stranded)
+	}
+	// A stranded (claimed) row is NOT re-swept by the normal approved queue (at-most-once).
+	if a, _ := repo.ListApprovedUnresumed(ctx); len(a) != 0 {
+		t.Fatalf("stranded row must not be in the approved-unresumed queue, got %d", len(a))
+	}
+
+	// Operator reopen -> clears claim + dead-letter, back in the resume queue.
+	if reopened, err := repo.ReopenForResume(ctx, "x1"); err != nil || !reopened {
+		t.Fatalf("reopen: reopened=%v err=%v", reopened, err)
+	}
+	if s, _ := repo.ListStrandedResumes(ctx); len(s) != 0 {
+		t.Fatalf("after reopen, nothing stranded, got %d", len(s))
+	}
+	if a, _ := repo.ListApprovedUnresumed(ctx); len(a) != 1 || a[0].ID != "x1" {
+		t.Fatalf("after reopen, x1 must return to the approved-unresumed queue, got %+v", a)
+	}
+	// Reopening a non-stranded row is a no-op.
+	if reopened, _ := repo.ReopenForResume(ctx, "x1"); reopened {
+		t.Fatal("reopening a non-stranded row must be a no-op")
+	}
+}
+
 func TestApprovalsRepository_ApproveAndDeny(t *testing.T) {
 	store := testTempStore(t)
 	repo := NewApprovalsRepository(store)
