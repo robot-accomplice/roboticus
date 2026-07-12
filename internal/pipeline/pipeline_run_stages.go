@@ -60,7 +60,10 @@ func (p *Pipeline) stageValidation(_ context.Context, pc *pipelineContext) error
 			pc.input.Content = pc.input.Content + "\n" + projection
 		}
 	}
-	if pc.input.Content == "" {
+	// A yield-resume turn carries no user content — the work is the seeded, operator-approved
+	// tool call reconstructed from its approval row, not a new message. Allow empty content only
+	// on that path; every normal turn still requires content.
+	if pc.input.Content == "" && pc.input.ResumeApprovalID == "" {
 		pc.tr.EndSpan("error")
 		return core.NewError(core.ErrConfig, "empty message content")
 	}
