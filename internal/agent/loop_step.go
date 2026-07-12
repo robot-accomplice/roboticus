@@ -110,7 +110,24 @@ func (l *Loop) stepPersisting(ctx context.Context, session *Session) {
 		l.transition(ActionThink)
 		return
 	}
-	l.transition(ActionReflect)
+	// SHAPING (not a guard), generalizing the request_tools hydration precedent above: after a REAL
+	// tool observation, return to THINK with tools LIVE so the model can CHAIN the next tool call
+	// (navigate -> read -> fill -> submit) rather than reflect (which disables tools) and be forced
+	// into promissory narration that a brittle phrase-matcher then had to catch to continue. Reflect
+	// is now the FINALIZER, entered from think only when the model stops calling tools (loop_think.go),
+	// so its grounded synthesis + open-issue checks still fire exactly once, on the finalization turn.
+	// Bounded by MaxTurns + wall-clock deadline + detectLoop.
+	artifact := session.BuildContinuationArtifact(
+		"You now have new tool results above. If more tool calls are needed to complete the task, make them now; otherwise write the final answer grounded in what the tools actually returned.",
+		continuationInstruction)
+	session.SetContinuationArtifact(&artifact)
+	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+		obs.RecordEvent("post_tool_continuation", "info",
+			"returned to think (tools live) after a tool observation",
+			"After a real tool result the framework returned to the think phase with tools live so the model can chain the next tool call, rather than reflecting (tools disabled) after every single tool.",
+			map[string]any{"source": "post_tool_think_continuation"})
+	}
+	l.transition(ActionThink)
 }
 
 // onlyRequestToolsHydratedThisCycle reports whether the most recent contiguous run of

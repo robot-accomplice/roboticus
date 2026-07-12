@@ -122,9 +122,13 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 		return action, nil
 	}
 
+	// nonTerminalFiller is placeholder scaffolding only ("...", "[assistant message]") — malformed
+	// output that must not persist. The brittle isPromissoryAssistantContent phrase-matcher that used
+	// to also gate here was the failing continuation detector the RCA indicts; it is removed. Multi-step
+	// continuation is now handled by shaping (stepPersisting returns to think with tools live so the
+	// model chains naturally) and the reflect finalizer, not by matching future-tense prose.
 	placeholderOnly := isPlaceholderAssistantContent(resp.Content)
-	promissoryOnly := isPromissoryAssistantContent(resp.Content)
-	nonTerminalFiller := placeholderOnly || (promissoryOnly && isDirectExecutionTurn(session))
+	nonTerminalFiller := placeholderOnly
 	toolResultsSeen := toolResultCount(session)
 	if l.detectSameRouteNoProgress(ctx, route, resp, nonTerminalFiller, toolResultsSeen) {
 		// F-A5: before giving up, try to ADVANCE off this dead route to a fallback.
@@ -156,22 +160,6 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 		return ActionAct, nil
 	}
 
-	if promissoryOnly && toolResultsSeen > 0 {
-		artifact := session.BuildContinuationArtifact(strings.TrimSpace(resp.Content), continuationInstruction)
-		session.SetContinuationArtifact(&artifact)
-		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-			obs.RecordEvent("think_continues_execution", "warning",
-				"post-tool think returned promissory execution text",
-				"The normal think phase described a future execution step after tool evidence instead of finalizing, so the framework treated it as continuation state.",
-				map[string]any{
-					"source": "promissory_think",
-					"reason": strings.TrimSpace(resp.Content),
-				},
-			)
-		}
-		return ActionThink, nil
-	}
-
 	// Final placeholder-only content is malformed model output; retry instead of
 	// committing it to history or returning it to the user.
 	if nonTerminalFiller {
@@ -191,17 +179,35 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 		return ActionThink, nil
 	}
 
-	// Add assistant response to session history.
-	//
-	// Defensive scrub: the line-aware detectContinueExecution lives in
-	// the reflect phase, not here. If the model nevertheless emits the
-	// sentinel during a normal think turn (e.g. a regression in prompt
-	// shaping), scrubControlSentinels strips it before persistence so
-	// the literal control token never reaches user-visible chat
-	// (R-AGENT-198).
-	session.AddAssistantMessageWithPhase(scrubControlSentinels(resp.Content), nil, "think")
+	// CONTINUE_EXECUTION is a model-EMITTED control sentinel (semantic, NOT a phrase heuristic): the
+	// model explicitly asks for another execution pass. Post-tool finalization now happens in think
+	// (the model chains with tools live), so this control — previously handled only in the reflect
+	// phase — must be honored here too, or the model's explicit "keep going" is dropped and the turn
+	// finalizes prematurely. Distinct from the removed isPromissoryAssistantContent phrase-matcher:
+	// this fires only on an explicit sentinel the model itself emits.
+	if taken, remainder := detectContinueExecution(resp.Content); taken {
+		artifact := session.BuildContinuationArtifact(remainder, continuationInstruction)
+		session.SetContinuationArtifact(&artifact)
+		return ActionThink, nil
+	}
 
-	// No tool calls — this is a final response.
+	// No tool calls: the model has stopped acting. A NON-EMPTY answer is the model's grounded final
+	// response — it had tools live and CHOSE to answer rather than chain, and it already passed the
+	// structured required-evidence gate above — so finalize it directly: no redundant second inference,
+	// no answer drift from re-synthesizing a good answer. Only an EMPTY answer that has tool evidence to
+	// synthesize is handed to the reflect FINALIZER, whose tools-disabled LLM synthesis is a grounded
+	// answer (better than the deterministic synthesizeFromToolResults skeleton) for the weak-model empty
+	// case. This is a code-forced refinement of the design vote's "reflect-as-finalizer" (which would
+	// re-infer EVERY no-tool turn, doubling inference and risking drift); see .swarm/bus/escalations.md.
+	if strings.TrimSpace(resp.Content) == "" && toolResultsSeen > 0 {
+		return ActionReflect, nil
+	}
+
+	// Defensive scrub: the line-aware detectContinueExecution lives in the reflect phase, not here.
+	// If the model nevertheless emits the sentinel during a normal think turn (e.g. a regression in
+	// prompt shaping), scrubControlSentinels strips it before persistence so the literal control
+	// token never reaches user-visible chat (R-AGENT-198).
+	session.AddAssistantMessageWithPhase(scrubControlSentinels(resp.Content), nil, "think")
 	return ActionFinish, nil
 }
 
