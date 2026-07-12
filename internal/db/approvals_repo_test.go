@@ -149,3 +149,53 @@ func TestApprovalsRepository_ExpirePending(t *testing.T) {
 		t.Fatalf("p2 status = %q, want timed_out", p2.Status)
 	}
 }
+
+func TestApprovalsRepository_ClaimApprovedForResume(t *testing.T) {
+	store := testTempStore(t)
+	repo := NewApprovalsRepository(store)
+	ctx := context.Background()
+
+	// A pending (undecided) request must NOT be claimable.
+	if err := repo.Create(ctx, ApprovalRow{ID: "pend", ToolName: "bash", ToolInput: "{}", SessionID: "s", TimeoutAt: "2099-01-01 00:00:00"}); err != nil {
+		t.Fatalf("Create pending: %v", err)
+	}
+	if won, err := repo.ClaimApprovedForResume(ctx, "pend"); err != nil || won {
+		t.Fatalf("claim of pending: won=%v err=%v, want won=false", won, err)
+	}
+
+	// An approved request is claimable exactly once (the single-resume idempotency guard).
+	if err := repo.Create(ctx, ApprovalRow{ID: "appr", ToolName: "browser_evaluate", ToolInput: `{"script":"x"}`, SessionID: "s2", TimeoutAt: "2099-01-01 00:00:00"}); err != nil {
+		t.Fatalf("Create approved: %v", err)
+	}
+	if err := repo.Approve(ctx, "appr", "operator"); err != nil {
+		t.Fatalf("Approve: %v", err)
+	}
+
+	// Before claim, it is in the reconciler's work queue.
+	q, err := repo.ListApprovedUnresumed(ctx)
+	if err != nil || len(q) != 1 || q[0].ID != "appr" {
+		t.Fatalf("ListApprovedUnresumed before claim: %v (err %v), want [appr]", q, err)
+	}
+
+	won1, err := repo.ClaimApprovedForResume(ctx, "appr")
+	if err != nil || !won1 {
+		t.Fatalf("first claim: won=%v err=%v, want won=true", won1, err)
+	}
+	won2, err := repo.ClaimApprovedForResume(ctx, "appr")
+	if err != nil || won2 {
+		t.Fatalf("second claim must lose (already resumed): won=%v err=%v, want won=false", won2, err)
+	}
+
+	// After claim, it leaves the work queue.
+	if q, err := repo.ListApprovedUnresumed(ctx); err != nil || len(q) != 0 {
+		t.Fatalf("ListApprovedUnresumed after claim: %v (err %v), want empty", q, err)
+	}
+
+	// A released claim (failed resume) is re-claimable so a transient failure can retry.
+	if err := repo.ReleaseResumeClaim(ctx, "appr"); err != nil {
+		t.Fatalf("ReleaseResumeClaim: %v", err)
+	}
+	if won, err := repo.ClaimApprovedForResume(ctx, "appr"); err != nil || !won {
+		t.Fatalf("re-claim after release: won=%v err=%v, want won=true", won, err)
+	}
+}

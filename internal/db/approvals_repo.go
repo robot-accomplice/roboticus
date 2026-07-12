@@ -109,6 +109,58 @@ func (r *ApprovalsRepository) ExpirePending(ctx context.Context) (int64, error) 
 	return res.RowsAffected()
 }
 
+// ClaimApprovedForResume atomically claims an approved request for a SINGLE resume: it stamps
+// resumed_at only when the request is approved and not yet claimed. Returns true when THIS
+// caller won the claim (RowsAffected==1), false when it was already claimed or is not approved.
+// This is the idempotency guard for yield-resume: concurrent reconciler sweeps (or an approval
+// event racing the periodic sweep) resume a suspended turn exactly once. Used instead of
+// "result-message present" because the reloaded session projection drops tool messages.
+func (r *ApprovalsRepository) ClaimApprovedForResume(ctx context.Context, id string) (bool, error) {
+	res, err := r.q.ExecContext(ctx,
+		`UPDATE approval_requests SET resumed_at = datetime('now')
+		 WHERE id = ? AND status = 'approved' AND resumed_at IS NULL`, id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
+// ReleaseResumeClaim clears resumed_at so a failed resume attempt can be retried by a later
+// sweep. Called when the reconstructed turn errors before completing, so a transient failure
+// (e.g. the model provider was down) does not strand an approved workflow as permanently
+// "resumed" without ever having run.
+func (r *ApprovalsRepository) ReleaseResumeClaim(ctx context.Context, id string) error {
+	_, err := r.q.ExecContext(ctx,
+		`UPDATE approval_requests SET resumed_at = NULL WHERE id = ?`, id)
+	return err
+}
+
+// ListApprovedUnresumed returns approved requests not yet claimed for resume — the reconciler's
+// work queue. Oldest-first so suspended turns resume in approval order.
+func (r *ApprovalsRepository) ListApprovedUnresumed(ctx context.Context) ([]ApprovalRow, error) {
+	rows, err := r.q.QueryContext(ctx,
+		`SELECT id, tool_name, tool_input, COALESCE(session_id, ''), status,
+		        COALESCE(decided_by, ''), COALESCE(decided_at, ''), timeout_at, created_at
+		 FROM approval_requests
+		 WHERE status = 'approved' AND resumed_at IS NULL
+		 ORDER BY created_at ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var result []ApprovalRow
+	for rows.Next() {
+		var a ApprovalRow
+		if err := rows.Scan(&a.ID, &a.ToolName, &a.ToolInput, &a.SessionID, &a.Status,
+			&a.DecidedBy, &a.DecidedAt, &a.TimeoutAt, &a.CreatedAt); err != nil {
+			return nil, err
+		}
+		result = append(result, a)
+	}
+	return result, rows.Err()
+}
+
 // listByStatus is a shared helper for filtering by status.
 func (r *ApprovalsRepository) listByStatus(ctx context.Context, status string) ([]ApprovalRow, error) {
 	rows, err := r.q.QueryContext(ctx,
