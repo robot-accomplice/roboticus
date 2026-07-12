@@ -89,7 +89,7 @@ func (t *BrowserNavigateTool) Execute(ctx context.Context, params string, tctx *
 	if internal, reason := browser.ClassifyNavigateHost(p.URL); internal {
 		log.Warn().Str("tool", "browser_navigate").Str("url", p.URL).Str("reason", reason).
 			Msg("browser navigating to internal/metadata host (allowed; SSRF-shaped)")
-		note = fmt.Sprintf(" (note: internal target — %s)", reason)
+		note = fmt.Sprintf(" (note: internal target: %s)", reason)
 	}
 	res, early := runBrowserAction(ctx, tctx, &browser.BrowserAction{Kind: browser.ActionNavigate, URL: p.URL})
 	if early != nil {
