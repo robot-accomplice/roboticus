@@ -121,6 +121,16 @@ func RedactCookieValues(data []byte) []byte {
 	return out
 }
 
+// RedactToolInput scrubs credential shapes and registered operator literals from a tool's INPUT
+// arguments before they are persisted to a durable/audit sink (the tool_calls record, the approval
+// row, turn diagnostics). The tool has already executed with the REAL arguments; only the recorded
+// copy is redacted, so a pasted API key or (once operator profile facts are registered) personal
+// data typed into a form does not persist verbatim into state.db, logs, or the transcript.
+func RedactToolInput(args string) string {
+	red, _ := RedactSecrets(args)
+	return red
+}
+
 func appendUnique(xs []string, x string) []string {
 	for _, e := range xs {
 		if e == x {

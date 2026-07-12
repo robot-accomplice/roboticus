@@ -394,7 +394,7 @@ func (l *Loop) normalizeToolExecutionArgs(ctx context.Context, session *Session,
 					"transformer":   callNorm.Transformer,
 					"fidelity":      string(callNorm.Fidelity),
 					"disposition":   string(callNorm.Disposition),
-					"original_args": tc.Function.Arguments,
+					"original_args": agenttools.RedactToolInput(tc.Function.Arguments),
 				},
 			)
 		}
@@ -415,7 +415,7 @@ func (l *Loop) normalizeToolExecutionArgs(ctx context.Context, session *Session,
 					"fidelity":     string(callNorm.Fidelity),
 					"disposition":  string(callNorm.Disposition),
 					"reason":       callNorm.Reason,
-					"raw_args":     tc.Function.Arguments,
+					"raw_args":     agenttools.RedactToolInput(tc.Function.Arguments),
 				},
 			)
 		}

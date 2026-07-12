@@ -264,6 +264,10 @@ func (l *Loop) recordToolExecution(ctx context.Context, rec ToolExecutionRecord)
 	if rec.ToolName == "" {
 		return
 	}
+	// PII/secret-safe persistence (D2): tool INPUT is an audit field, never replayed, so scrub
+	// credential shapes and registered operator literals out of it before it reaches durable storage
+	// (state.db tool_calls) — the tool already ran with the real args; only the recorded copy is redacted.
+	rec.Input = agenttools.RedactToolInput(rec.Input)
 	obs := llm.InferenceObserverFromContext(ctx)
 	if obs != nil {
 		obs.IncrementSummaryCounter("tool_call_count", 1)

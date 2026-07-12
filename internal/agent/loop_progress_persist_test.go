@@ -3,10 +3,36 @@ package agent
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"roboticus/internal/llm"
 )
+
+// TestRecordToolExecution_RedactsSecretsFromInput proves the D2 tool-input chokepoint: a credential
+// (or, once operator profile facts are registered, personal data) in a tool's arguments is scrubbed
+// before the record reaches durable storage, so it cannot persist verbatim into state.db, logs, or the
+// transcript. The tool already ran with the real args; only the recorded copy is redacted.
+func TestRecordToolExecution_RedactsSecretsFromInput(t *testing.T) {
+	rec := &recordingToolCallRecorder{}
+	l := &Loop{recorder: rec}
+	l.recordToolExecution(context.Background(), ToolExecutionRecord{
+		ToolCallID: "c1",
+		ToolName:   "browser_type",
+		Input:      `{"selector":"#t","text":"api_key=sk-abcdef0123456789ABCDEFghij"}`,
+		Status:     "ok",
+	})
+	if len(rec.records) != 1 {
+		t.Fatalf("records = %d, want 1", len(rec.records))
+	}
+	got := rec.records[0].Input
+	if strings.Contains(got, "sk-abcdef0123456789ABCDEF") {
+		t.Fatalf("tool input persisted a secret verbatim to durable storage: %q", got)
+	}
+	if !strings.Contains(got, "[REDACTED:") {
+		t.Fatalf("expected a redaction marker in the persisted tool input, got %q", got)
+	}
+}
 
 type erroringToolCallRecorder struct{}
 
