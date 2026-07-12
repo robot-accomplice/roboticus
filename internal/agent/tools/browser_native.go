@@ -26,6 +26,16 @@ func clampBrowserOutput(s string) string {
 	return s[:maxBrowserOutputChars] + fmt.Sprintf("\n… [truncated %d bytes]", len(s)-maxBrowserOutputChars)
 }
 
+// scrubBrowserData is the key-safety pass for untrusted browser output (read_page / evaluate):
+// it redacts credentials from the page content BEFORE truncation (so a secret can't be split
+// across the cut) and returns the redacted Output (clamped) and Metadata (unclamped) plus the
+// redaction-rule hits, so an operator's own secrets and page-exposed tokens never reach the model
+// context, logs, or transcript. Redaction runs on the full data first, then the size clamp.
+func scrubBrowserData(data []byte) (output string, metadata json.RawMessage, hits []string) {
+	red, hits := RedactSecrets(string(data))
+	return clampBrowserOutput(red), json.RawMessage(red), hits
+}
+
 // BrowserActuator is the managed browser the native web-actuation tools drive: the
 // daemon injects a shared, lazily-started browser (operator-detected Chrome over CDP)
 // so the agent can actuate the web WITHOUT the external Playwright MCP. A nil actuator
@@ -115,7 +125,8 @@ func (t *BrowserReadPageTool) Execute(ctx context.Context, params string, tctx *
 	if early != nil {
 		return early, nil
 	}
-	return &Result{Output: clampBrowserOutput(string(res.Data)), Metadata: res.Data, Source: "builtin"}, nil
+	out, meta, _ := scrubBrowserData(res.Data)
+	return &Result{Output: out, Metadata: meta, Source: "builtin"}, nil
 }
 
 // --- browser_screenshot (read-tier) ----------------------------------------------
@@ -236,5 +247,6 @@ func (t *BrowserEvaluateTool) Execute(ctx context.Context, params string, tctx *
 	if early != nil {
 		return early, nil
 	}
-	return &Result{Output: clampBrowserOutput(string(res.Data)), Metadata: res.Data, Source: "builtin"}, nil
+	out, meta, _ := scrubBrowserData(res.Data)
+	return &Result{Output: out, Metadata: meta, Source: "builtin"}, nil
 }

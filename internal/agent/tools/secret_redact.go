@@ -1,0 +1,93 @@
+package tools
+
+import (
+	"regexp"
+	"strings"
+	"sync"
+)
+
+// Secret redaction for untrusted tool output — the native-governance (key-safety) control for
+// v1.6.0 web actuation. Browser page content and JS-eval results are attacker-influenced and
+// routinely carry credentials (API keys in page JSON, bearer/JWT tokens, cookies/localStorage via
+// browser_evaluate, and the operator's OWN secrets echoed back after a browser_type). Without
+// scrubbing, those flow verbatim into the model context, the logs, and the persisted transcript.
+// RedactSecrets removes them before that happens; it is applied to the browser read/eval tools.
+
+const minLiteralSecretLen = 8
+
+var (
+	secretValuesMu sync.RWMutex
+	secretValues   []string // the operator's own literal secrets (keystore/config) to scrub exactly
+)
+
+// RegisterSecretValues installs the operator's literal secret values (from the keystore/config) so
+// RedactSecrets can scrub any that a page echoes back verbatim. Called once at daemon boot. Values
+// shorter than minLiteralSecretLen are ignored (too short to be a credential, high false-positive).
+func RegisterSecretValues(vals []string) {
+	seen := make(map[string]struct{})
+	out := make([]string, 0, len(vals))
+	for _, v := range vals {
+		if len(v) < minLiteralSecretLen {
+			continue
+		}
+		if _, dup := seen[v]; dup {
+			continue
+		}
+		seen[v] = struct{}{}
+		out = append(out, v)
+	}
+	secretValuesMu.Lock()
+	secretValues = out
+	secretValuesMu.Unlock()
+}
+
+// secretPatterns are well-defined credential token formats. Deliberately precise (not a broad
+// high-entropy heuristic) to avoid redacting legitimate page content (hashes, ids, base64 images).
+var secretPatterns = []struct {
+	name string
+	re   *regexp.Regexp
+}{
+	{"jwt", regexp.MustCompile(`eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`)},
+	{"openai_key", regexp.MustCompile(`sk-[A-Za-z0-9]{20,}`)},
+	{"aws_access_key", regexp.MustCompile(`AKIA[0-9A-Z]{16}`)},
+	{"github_token", regexp.MustCompile(`gh[pousr]_[A-Za-z0-9]{20,}`)},
+	{"slack_token", regexp.MustCompile(`xox[baprs]-[A-Za-z0-9-]{10,}`)},
+	{"google_api_key", regexp.MustCompile(`AIza[0-9A-Za-z_-]{30,}`)},
+	{"bearer", regexp.MustCompile(`(?i)bearer\s+[A-Za-z0-9._~+/-]{16,}=*`)},
+	{"secret_kv", regexp.MustCompile(`(?i)(?:api[_-]?key|secret|token|password|passwd|pwd|access[_-]?key|private[_-]?key)["']?\s*[:=]\s*["']?[A-Za-z0-9._~+/\-]{12,}`)},
+}
+
+// RedactSecrets scrubs likely secrets from untrusted tool output and returns the redacted string
+// plus the set of rule names that fired (for RCA / Rule 14 recorded state). Literal operator
+// secrets are scrubbed first (exact match), then well-known credential token patterns.
+func RedactSecrets(s string) (string, []string) {
+	if s == "" {
+		return s, nil
+	}
+	var hits []string
+	secretValuesMu.RLock()
+	vals := secretValues
+	secretValuesMu.RUnlock()
+	for _, v := range vals {
+		if strings.Contains(s, v) {
+			s = strings.ReplaceAll(s, v, "[REDACTED:operator-secret]")
+			hits = appendUnique(hits, "operator_secret")
+		}
+	}
+	for _, p := range secretPatterns {
+		if p.re.MatchString(s) {
+			s = p.re.ReplaceAllString(s, "[REDACTED:"+p.name+"]")
+			hits = appendUnique(hits, p.name)
+		}
+	}
+	return s, hits
+}
+
+func appendUnique(xs []string, x string) []string {
+	for _, e := range xs {
+		if e == x {
+			return xs
+		}
+	}
+	return append(xs, x)
+}
