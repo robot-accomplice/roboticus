@@ -9,7 +9,10 @@ import (
 
 // BrowserConfig holds browser automation configuration.
 type BrowserConfig struct {
-	Enabled        bool   `mapstructure:"enabled"`
+	Enabled bool `mapstructure:"enabled"`
+	// Mode is the CODE-ENFORCED actuation posture (shadow|assisted|autonomous); empty/unknown
+	// fail-closes to shadow (block actuation). Enforced at Browser.Execute.
+	Mode           string `mapstructure:"mode"`
 	Headless       bool   `mapstructure:"headless"`        // default true
 	CDPPort        int    `mapstructure:"cdp_port"`        // default 9222
 	ExecutablePath string `mapstructure:"executable_path"` // custom chromium binary
@@ -33,6 +36,7 @@ type BrowserConfig struct {
 func ConfigFromCore(c core.BrowserConfig, sandbox func(*exec.Cmd)) BrowserConfig {
 	return BrowserConfig{
 		Enabled:        c.Enabled,
+		Mode:           c.Mode,
 		Headless:       c.Headless,
 		CDPPort:        c.CDPPort,
 		ExecutablePath: c.ExecutablePath,

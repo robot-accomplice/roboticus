@@ -398,6 +398,19 @@ func (b *Browser) Execute(ctx context.Context, action *BrowserAction) ActionResu
 		return ActionResult{Action: action.Kind, Success: false, Error: err.Error()}
 	}
 
+	// CODE-ENFORCED shadow mode at the single actuation chokepoint. In shadow (the default, and the
+	// fail-closed resolution of any unknown/unset mode) the framework REFUSES to actuate: a form
+	// submit, a portal filing, a keystroke into a field — any state-mutating action — is STAGED, not
+	// executed, so a prompt-injection or a model slip cannot take an irreversible real-world action.
+	// Read/observe actions still run so the agent can navigate and plan. This is not model-trusted.
+	if NormalizeMode(b.cfg.Mode) == ModeShadow && isActuationKind(action.Kind) {
+		return ActionResult{
+			Action:  action.Kind,
+			Success: false,
+			Error:   fmt.Sprintf("shadow mode: %q is plan-only and was STAGED, not executed. Record the intended action in your plan; the operator must promote the browser execution mode to assisted or autonomous to actuate.", action.Kind),
+		}
+	}
+
 	if b.cfg.Backend != BackendNativeCDP {
 		if backend == nil || !backend.IsAvailable() {
 			err := b.unsupportedBackendError()
