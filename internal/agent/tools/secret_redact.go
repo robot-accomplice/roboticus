@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"encoding/json"
 	"regexp"
 	"strings"
 	"sync"
@@ -87,6 +88,37 @@ func RedactSecrets(s string) (string, []string) {
 		}
 	}
 	return s, hits
+}
+
+// RedactCookieValues blanks cookie values in a CDP Network.getCookies envelope
+// ({"cookies":[{"name":..,"value":..}]}). A cookie value is a session credential regardless of its
+// NAME, and it sits under a dedicated "value" key that the credential token patterns (which key on
+// name<delimiter>value) structurally cannot match. Redacting it at the envelope level is a STRUCTURAL
+// scrub, not a brittle name regex: it keys on the cookie SHAPE, so no cookie name has to be enumerated
+// and no legitimate page content is touched. Non-envelope input is returned unchanged (a no-op), so
+// this is safe to apply on the cookies route without coupling to any specific cookie name.
+func RedactCookieValues(data []byte) []byte {
+	var env struct {
+		Cookies []map[string]json.RawMessage `json:"cookies"`
+	}
+	if err := json.Unmarshal(data, &env); err != nil || len(env.Cookies) == 0 {
+		return data
+	}
+	changed := false
+	for _, c := range env.Cookies {
+		if _, ok := c["value"]; ok {
+			c["value"] = json.RawMessage(`"[REDACTED:cookie]"`)
+			changed = true
+		}
+	}
+	if !changed {
+		return data
+	}
+	out, err := json.Marshal(env)
+	if err != nil {
+		return data
+	}
+	return out
 }
 
 func appendUnique(xs []string, x string) []string {

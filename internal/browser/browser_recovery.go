@@ -36,6 +36,19 @@ func (b *Browser) waitForCDP(timeout time.Duration) error {
 	return fmt.Errorf("timeout waiting for CDP")
 }
 
+// cdpEndpointResponds reports whether a CDP HTTP endpoint is already answering on the configured
+// port. Start uses it as a pre-flight (QA-2): a positive result means another browser or an orphaned
+// daemon already owns the port, so spawning-and-attaching would silently target the wrong browser. A
+// closed port fails fast (connection refused), so the negative path adds no meaningful start latency.
+func (b *Browser) cdpEndpointResponds() bool {
+	resp, err := b.httpGet(b.cdpURL("/json/version"))
+	if err != nil {
+		return false
+	}
+	_ = resp.Body.Close()
+	return true
+}
+
 // recover tears down and re-establishes the session after a recoverable CDP error. It is
 // called only from Execute, which already holds actionMu, so it uses the *Locked variants
 // to avoid re-acquiring (deadlocking on) actionMu.

@@ -83,13 +83,19 @@ func BrowserAction(b browser.Runtime) http.HandlerFunc {
 		// (read_page/evaluate/get_cookies), so it must apply the same credential redaction before the
 		// page content leaves the process — otherwise cookies/tokens/secrets flow out unredacted here.
 		if len(result.Data) > 0 {
-			if red, _ := tools.RedactSecrets(string(result.Data)); red != "" {
-				meta := json.RawMessage(red)
-				if !json.Valid(meta) {
-					meta = json.RawMessage(`{"redacted":true}`)
-				}
-				result.Data = meta
+			data := result.Data
+			// get_cookies returns a {"cookies":[{"name":..,"value":..}]} envelope whose secret sits under
+			// a "value" key that the credential patterns (keyed on name<delim>value) cannot match; cookie
+			// values are session credentials regardless of name, so scrub them structurally first.
+			if req.Action == browser.ActionGetCookies {
+				data = tools.RedactCookieValues(data)
 			}
+			red, _ := tools.RedactSecrets(string(data))
+			meta := json.RawMessage(red)
+			if !json.Valid(meta) {
+				meta = json.RawMessage(`{"redacted":true}`)
+			}
+			result.Data = meta
 		}
 
 		status := http.StatusOK

@@ -6,6 +6,34 @@ import (
 	"testing"
 )
 
+// TestRedactCookieValues is the regression guard for the get_cookies redaction gap (QA-1): the CDP
+// Network.getCookies envelope puts the secret under a "value" key that the credential token patterns
+// (keyed on name<delimiter>value) cannot match, so cookie values must be scrubbed structurally.
+func TestRedactCookieValues(t *testing.T) {
+	in := []byte(`{"cookies":[{"name":"sessionid","value":"abc123SECRETdef456ghi","domain":".x.com"},{"name":"theme","value":"dark"}]}`)
+	out := RedactCookieValues(in)
+	if strings.Contains(string(out), "abc123SECRETdef456ghi") {
+		t.Fatalf("cookie value leaked: %s", out)
+	}
+	var env struct {
+		Cookies []map[string]any `json:"cookies"`
+	}
+	if err := json.Unmarshal(out, &env); err != nil {
+		t.Fatalf("redacted cookies must stay valid JSON: %v (%s)", err, out)
+	}
+	if len(env.Cookies) != 2 || env.Cookies[0]["name"] != "sessionid" || env.Cookies[0]["domain"] != ".x.com" {
+		t.Fatalf("cookie name/other fields must survive: %+v", env.Cookies)
+	}
+	if env.Cookies[0]["value"] != "[REDACTED:cookie]" {
+		t.Fatalf("cookie value must be redacted, got %v", env.Cookies[0]["value"])
+	}
+	// Non-envelope input (e.g. read_page JSON) is a pass-through no-op.
+	plain := []byte(`{"url":"https://x","text":"hello world"}`)
+	if string(RedactCookieValues(plain)) != string(plain) {
+		t.Fatalf("non-envelope input must be unchanged, got %s", RedactCookieValues(plain))
+	}
+}
+
 func TestRedactSecrets_Patterns(t *testing.T) {
 	cases := []struct {
 		name   string

@@ -212,6 +212,15 @@ func (b *Browser) startLocked() error {
 		return fmt.Errorf("browser: chromium not found")
 	}
 
+	// Correct-attach guard (QA-2): if the CDP port is ALREADY serving, a prior browser or a crashed
+	// daemon's orphaned Chrome owns it. Spawning ours now would fail to bind --remote-debugging-port,
+	// yet waitForCDP/FindPageTarget would still find the pre-existing endpoint and silently attach to
+	// that UNRELATED browser — after which Stop() kills the wrong (our) process and leaks the orphan.
+	// Refuse loudly instead of attaching to an unknown browser (single-instance discipline, fail-loud).
+	if b.cdpEndpointResponds() {
+		return fmt.Errorf("browser: CDP port %d is already serving; a prior browser or an orphaned daemon may be running — stop it before starting", b.cfg.CDPPort)
+	}
+
 	args := []string{
 		fmt.Sprintf("--remote-debugging-port=%d", b.cfg.CDPPort),
 		"--no-first-run",
