@@ -166,3 +166,12 @@ is reliability-gated; justified because the default and engagement Phase-4 postu
 
 **Gate:** GO for the shadow-first engagement once D2-source is closed; the deferrals are re-verified when
 the promotion path is exercised. The batched end-soak follows a clean D2-source close.
+
+**UPDATE (`54d79452`): D2-source CLOSED.** Operator decision: identity/PII lives in the keystore. The
+keystore→RegisterSecretValues→RedactSecrets→D2-chokepoint path now runs every boot (moved out of the
+`if cfg.Browser.Enabled` guard, since tool-input redaction is not browser-specific), so a keystore-stored
+name/DOB/address is scrubbed from every durable tool-input sink in any posture. TDD proves a registered
+PII literal is redacted from recorded tool input. **Verdict is now GO for the shadow-first engagement.**
+The promotion-path deferrals (SF-1/D3, D1c cookie, AD-9 dedup, D1 inc.2 assisted element-role gating)
+remain documented and reliability-gated; they are re-verified before shadow→assisted→autonomous promotion.
+Next: pre-PR collateral (parallel, not a gate) + the batched end-soak on the frozen HEAD (operator-run).
