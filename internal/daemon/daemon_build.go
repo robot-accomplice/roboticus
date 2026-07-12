@@ -184,7 +184,22 @@ func (b *daemonBuilder) phasePipeline() {
 	// Opt-in — only when the operator enables it. Construction is lazy: Start()
 	// attaches to Chrome over CDP on first use, so this does not launch a browser.
 	if b.cfg.Browser.Enabled {
-		b.browser = browser.NewBrowser(browser.ConfigFromCore(b.cfg.Browser, b.cfg.SandboxApplier()))
+		bcfg := b.cfg.Browser
+		// CDP automation REQUIRES a dedicated --user-data-dir: launching Chrome with the default
+		// profile (no user-data-dir) while the user's own Chrome is already running just opens a
+		// window in that existing process and SILENTLY ignores --remote-debugging-port, so no CDP
+		// endpoint ever appears ("CDP not ready"). Default to a managed profile UNDER THE AGENT'S
+		// WORKSPACE — the browser is the agent acting AS its operator, so its browsing identity and
+		// persistent login sessions belong with the agent's other workspace state. An operator-set
+		// profile_dir is respected (must be distinct from a running Chrome).
+		if strings.TrimSpace(bcfg.ProfileDir) == "" {
+			base := strings.TrimSpace(b.cfg.Agent.Workspace)
+			if base == "" {
+				base = filepath.Dir(b.opts.ConfigPath)
+			}
+			bcfg.ProfileDir = filepath.Join(base, "browser-profile")
+		}
+		b.browser = browser.NewBrowser(browser.ConfigFromCore(bcfg, b.cfg.SandboxApplier()))
 	}
 
 	b.eventBus = api.NewEventBus(256)

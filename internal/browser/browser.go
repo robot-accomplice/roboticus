@@ -235,8 +235,12 @@ func (b *Browser) startLocked() error {
 	}
 	b.process = proc
 
-	// Wait for CDP to be ready.
-	if err := b.waitForCDP(5 * time.Second); err != nil {
+	// Wait for CDP to be ready. A freshly spawned Chrome — especially a non-headless cold start on
+	// macOS (app launch + window server) — routinely needs more than a few seconds to expose its
+	// CDP endpoint. A hardcoded 5s here made Start kill a browser that HAD in fact launched
+	// ("CDP not ready: timeout waiting for CDP"), so use the configured browser timeout with a
+	// floor instead of a magic number.
+	if err := b.waitForCDP(b.cdpReadyTimeout()); err != nil {
 		_ = proc.Process.Kill()
 		return fmt.Errorf("browser: CDP not ready: %w", err)
 	}

@@ -9,6 +9,20 @@ import (
 	"time"
 )
 
+// minCDPReadySeconds floors the CDP-readiness wait so a tiny operator-set action timeout can't
+// starve a real Chrome cold start.
+const minCDPReadySeconds = 15
+
+// cdpReadyTimeout bounds how long Start waits for a freshly spawned Chrome to expose its CDP
+// endpoint. Config-driven (the browser timeout, default 30s) with a floor — never a magic number.
+func (b *Browser) cdpReadyTimeout() time.Duration {
+	secs := b.cfg.TimeoutSeconds
+	if secs < minCDPReadySeconds {
+		secs = minCDPReadySeconds
+	}
+	return time.Duration(secs) * time.Second
+}
+
 func (b *Browser) waitForCDP(timeout time.Duration) error {
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
