@@ -95,7 +95,7 @@
       "severity": "high",
       "status": "open",
       "summary": "Memory FTS or other SQLite corruption can break heartbeat, curation, memory, or startup work.",
-      "mitigations": ["quick_check and repair paths.", "Backups as built-in maintenance.", "Do not share production DB with tests.", "Mechanic repair workflows."],
+      "mitigations": ["quick_check and repair paths.", "Backups as built-in maintenance (integrity-verified snapshots; retention-bounded by the mechanic disk domain, default keeps the newest 3 verified snapshots via disk_db_snapshot_retention_count).", "Do not share production DB with tests.", "Mechanic repair workflows."],
       "relatedNodes": ["sqlite-store", "memory-system"],
       "relatedFlows": ["memory-lifecycle", "release-validation"]
     },
