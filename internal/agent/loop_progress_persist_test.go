@@ -6,8 +6,37 @@ import (
 	"strings"
 	"testing"
 
+	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/llm"
 )
+
+// TestRecordToolExecution_RedactsRegisteredPII proves D2-source: an operator identity/PII literal
+// registered from the keystore (RegisterSecretValues, wired at daemon boot) is scrubbed from tool-input
+// before it persists, so personal data typed into a form does not land verbatim in state.db tool_calls
+// (ABORT AD-8). The keystore is where the operator stores identity facts; this is the chokepoint that
+// keeps them out of durable storage.
+func TestRecordToolExecution_RedactsRegisteredPII(t *testing.T) {
+	agenttools.RegisterSecretValues([]string{"Jonathan Machen"})
+	t.Cleanup(func() { agenttools.RegisterSecretValues(nil) }) // reset the shared scrub registry
+	rec := &recordingToolCallRecorder{}
+	l := &Loop{recorder: rec}
+	l.recordToolExecution(context.Background(), ToolExecutionRecord{
+		ToolCallID: "c1",
+		ToolName:   "browser_type",
+		Input:      `{"selector":"#name","text":"Jonathan Machen"}`,
+		Status:     "ok",
+	})
+	if len(rec.records) != 1 {
+		t.Fatalf("records = %d, want 1", len(rec.records))
+	}
+	got := rec.records[0].Input
+	if strings.Contains(got, "Jonathan Machen") {
+		t.Fatalf("registered operator PII persisted verbatim to durable storage: %q", got)
+	}
+	if !strings.Contains(got, "[REDACTED:operator-secret]") {
+		t.Fatalf("expected operator-secret redaction marker in persisted tool input, got %q", got)
+	}
+}
 
 // TestRecordToolExecution_RedactsSecretsFromInput proves the D2 tool-input chokepoint: a credential
 // (or, once operator profile facts are registered, personal data) in a tool's arguments is scrubbed

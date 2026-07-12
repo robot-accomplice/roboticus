@@ -206,16 +206,21 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 		tools.Register(&agenttools.BrowserTypeTool{})
 		tools.Register(&agenttools.BrowserSetFileInputTool{})
 		tools.Register(&agenttools.BrowserEvaluateTool{})
-		// Key-safety (native governance): register the operator's own secret values so the browser
-		// read/eval output redaction scrubs any a page echoes back verbatim (page-exposed tokens are
-		// caught by pattern). Values are read from the unlocked keystore at boot; harmless when nil.
-		if ks != nil {
-			vals := make([]string, 0, ks.Count())
-			for _, name := range ks.List() {
-				vals = append(vals, ks.GetOrEmpty(name))
-			}
-			agenttools.RegisterSecretValues(vals)
+	}
+
+	// Key-safety: register the operator's keystore values as scrub-literals so RedactSecrets removes any
+	// that leak into (a) browser read/eval OUTPUT a page echoes back, and (b) TOOL-INPUT persisted to a
+	// durable sink (state.db tool_calls, approval rows, diagnostics — the D2 redaction chokepoint). This
+	// is where the operator's own identity/PII (name/DOB/address stored in the keystore) is scrubbed from
+	// form-typed tool input before it persists (ABORT AD-8 / D2-source). Registered REGARDLESS of the
+	// browser feature, because tool-input redaction is not browser-specific. Values are read from the
+	// unlocked keystore at boot; harmless when nil.
+	if ks != nil {
+		vals := make([]string, 0, ks.Count())
+		for _, name := range ks.List() {
+			vals = append(vals, ks.GetOrEmpty(name))
 		}
+		agenttools.RegisterSecretValues(vals)
 	}
 
 	bootStep(5, bootSteps, "Identity resolved")
