@@ -4,7 +4,9 @@ package pipeline
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"roboticus/internal/agent"
 	"roboticus/internal/db"
 	"strings"
 
@@ -28,6 +30,10 @@ type DelegationOutcome struct {
 	Complete bool
 	// Quality holds the output quality evaluation.
 	Quality QualityResult
+	// Parked is true when a delegated subtask yielded at a gated tool call awaiting async
+	// approval. stageDelegation converts it to agent.ErrTurnSuspended so the turn parks (not
+	// a delegation failure and not a threaded error note).
+	Parked bool
 }
 
 // executeDelegation attempts to execute delegated subtasks through the tool
@@ -60,6 +66,11 @@ func (p *Pipeline) executeDelegation(ctx context.Context, session *Session, deco
 	// orchestrate-subagents if registered).
 	result, turns, err := p.executor.RunLoop(ctx, session)
 	if err != nil {
+		// Yield-resume: a suspended subtask is PARKED, not failed. Do not mark the workflow
+		// failed or thread an error note; signal a park so stageDelegation returns the sentinel.
+		if errors.Is(err, agent.ErrTurnSuspended) {
+			return &DelegationOutcome{Parked: true}
+		}
 		if workflowID != "" {
 			_ = p.markDelegationWorkflowFailed(ctx, workflowID, err.Error())
 		}
@@ -83,6 +94,8 @@ func (p *Pipeline) executeDelegation(ctx context.Context, session *Session, deco
 			result = retryResult
 			turns += retryTurns
 			quality = evaluateOutputQuality(result, strings.Join(decomp.Subtasks, " "))
+		} else if errors.Is(retryErr, agent.ErrTurnSuspended) {
+			return &DelegationOutcome{Parked: true}
 		} else if workflowID != "" {
 			_ = p.markDelegationWorkflowFailed(ctx, workflowID, retryErr.Error())
 		}
