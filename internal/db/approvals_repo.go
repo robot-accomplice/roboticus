@@ -126,16 +126,6 @@ func (r *ApprovalsRepository) ClaimApprovedForResume(ctx context.Context, id str
 	return n == 1, err
 }
 
-// ReleaseResumeClaim clears resumed_at so a failed resume attempt can be retried by a later
-// sweep. Called when the reconstructed turn errors before completing, so a transient failure
-// (e.g. the model provider was down) does not strand an approved workflow as permanently
-// "resumed" without ever having run.
-func (r *ApprovalsRepository) ReleaseResumeClaim(ctx context.Context, id string) error {
-	_, err := r.q.ExecContext(ctx,
-		`UPDATE approval_requests SET resumed_at = NULL WHERE id = ?`, id)
-	return err
-}
-
 // ListApprovedUnresumed returns approved requests not yet claimed for resume — the reconciler's
 // work queue. Oldest-first so suspended turns resume in approval order.
 func (r *ApprovalsRepository) ListApprovedUnresumed(ctx context.Context) ([]ApprovalRow, error) {

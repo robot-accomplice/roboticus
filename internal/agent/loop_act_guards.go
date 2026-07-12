@@ -27,6 +27,13 @@ func (l *Loop) blockToolNotOnSurface(ctx context.Context, session *Session, tc l
 	if toolAllowedForTurnSurface(session, execToolName) {
 		return false
 	}
+	// An operator-approved resumed call (yield-resume) must run regardless of surface pruning:
+	// its authorization is the approval, and the empty-content resume turn may have dropped the
+	// gated tool from both surface and catalog. Surface it and proceed to policy + execution.
+	if strings.HasPrefix(tc.ID, ResumeToolCallIDPrefix) && l.tools != nil && l.tools.Get(execToolName) != nil {
+		session.SetSelectedToolDefs(append(session.SelectedToolDefs(), l.tools.DefFor(execToolName)))
+		return false
+	}
 	isRealRegisteredTool := l.tools != nil && l.tools.Get(execToolName) != nil
 	// Rule 14: distinguish "the tool was in the catalog band (discoverable; the model
 	// should have hydrated it via request_tools) but not on the surface" from "truly

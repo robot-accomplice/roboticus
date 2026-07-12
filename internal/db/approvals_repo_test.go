@@ -186,16 +186,9 @@ func TestApprovalsRepository_ClaimApprovedForResume(t *testing.T) {
 		t.Fatalf("second claim must lose (already resumed): won=%v err=%v, want won=false", won2, err)
 	}
 
-	// After claim, it leaves the work queue.
+	// After claim, it leaves the work queue and stays claimed: the claim is one-shot (never
+	// released), so an approved side-effecting tool is resumed at most once even if the turn errors.
 	if q, err := repo.ListApprovedUnresumed(ctx); err != nil || len(q) != 0 {
 		t.Fatalf("ListApprovedUnresumed after claim: %v (err %v), want empty", q, err)
-	}
-
-	// A released claim (failed resume) is re-claimable so a transient failure can retry.
-	if err := repo.ReleaseResumeClaim(ctx, "appr"); err != nil {
-		t.Fatalf("ReleaseResumeClaim: %v", err)
-	}
-	if won, err := repo.ClaimApprovedForResume(ctx, "appr"); err != nil || !won {
-		t.Fatalf("re-claim after release: won=%v err=%v, want won=true", won, err)
 	}
 }

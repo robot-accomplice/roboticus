@@ -130,7 +130,10 @@ func (m *ApprovalManager) ClassifyTool(name string) ToolClassification {
 func (m *ApprovalManager) RestoreDecided(id, toolName, toolInput, sessionID string, status ApprovalStatus) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if existing, ok := m.requests[id]; ok && existing.Status != ApprovalPending {
+	// Only populate an ABSENT id (the empty in-memory map after a restart). Never overwrite a
+	// live entry — including a Pending one whose done channel a Wait() may be selecting on — so
+	// this can't corrupt the synchronous path or a future event-driven warm resume.
+	if _, ok := m.requests[id]; ok {
 		return
 	}
 	done := make(chan struct{})

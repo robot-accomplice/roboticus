@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"roboticus/internal/agent"
 	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
@@ -115,7 +116,7 @@ func (p *Pipeline) seedResumeCall(ctx context.Context, sess *Session, approvalID
 		return core.NewError(core.ErrConfig, "resume approval not found: "+approvalID)
 	}
 	sess.AddAssistantMessage("", []llm.ToolCall{{
-		ID:       "resume-" + approvalID,
+		ID:       agent.ResumeToolCallIDPrefix + approvalID,
 		Type:     "function",
 		Function: llm.ToolCallFunc{Name: row.ToolName, Arguments: row.ToolInput},
 	}})

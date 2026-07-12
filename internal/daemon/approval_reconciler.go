@@ -84,8 +84,15 @@ func (d *Daemon) resumeApprovedTurn(ctx context.Context, repo *db.ApprovalsRepos
 		ResumeApprovalID: row.ID,
 	})
 	if err != nil {
-		log.Warn().Err(err).Str("approval", row.ID).Msg("approval reconciler: resume turn failed; releasing claim for retry")
-		_ = repo.ReleaseResumeClaim(ctx, row.ID)
+		// AT-MOST-ONCE: the claim is NOT released on error. The approved (possibly side-effecting)
+		// tool runs FIRST in the resumed turn, so a later error (e.g. the continuation inference
+		// failing) means the tool likely already executed — and the reloaded session projection
+		// drops tool messages, so the framework's own replay guard cannot see the prior run.
+		// Re-sweeping would re-seed and DOUBLE-EXECUTE the approved action. So we fail loud and
+		// leave the row claimed: the operator sees the action's own effect but no chat answer, and
+		// can re-trigger deliberately. Correctness (never double-fire an approved action) over
+		// automatic answer recovery.
+		log.Error().Err(err).Str("approval", row.ID).Msg("approval reconciler: resumed turn errored after claim; NOT retrying (at-most-once — avoids double-executing the approved tool)")
 		return
 	}
 	if outcome != nil && outcome.Parked {

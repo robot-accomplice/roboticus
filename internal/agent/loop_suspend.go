@@ -13,6 +13,12 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
+// ResumeToolCallIDPrefix marks a tool_call synthesized by the yield-resume driver from an
+// approval row (not model-emitted). The loop uses it to exempt an operator-approved resumed call
+// from surface-membership pruning: its authorization is the approval, not the pruned tool
+// surface, and the empty-content resume turn may have pruned the gated tool off the surface.
+const ResumeToolCallIDPrefix = "resume-"
+
 // suspendInfo captures why a turn yielded, for diagnostics and the terminal reason.
 type suspendInfo struct {
 	approvalID string
