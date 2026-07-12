@@ -122,6 +122,26 @@ func (m *ApprovalManager) ClassifyTool(name string) ToolClassification {
 	return ToolSafe
 }
 
+// RestoreDecided re-inserts an already-decided request into memory so Status() reflects a
+// persisted decision after a restart (the in-memory map starts empty). Yield-resume needs it so
+// a reconciler-driven resume reads the operator's prior approval instead of re-opening the
+// request and re-suspending forever. The done channel is pre-closed (the decision is terminal).
+// No-op if a terminal decision is already present in memory (the live daemon is authoritative).
+func (m *ApprovalManager) RestoreDecided(id, toolName, toolInput, sessionID string, status ApprovalStatus) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if existing, ok := m.requests[id]; ok && existing.Status != ApprovalPending {
+		return
+	}
+	done := make(chan struct{})
+	close(done)
+	now := time.Now()
+	m.requests[id] = &ApprovalRequest{
+		ID: id, ToolName: toolName, ToolInput: toolInput, SessionID: sessionID,
+		Status: status, CreatedAt: now, TimeoutAt: now, done: done,
+	}
+}
+
 // RequestApproval creates a new pending approval request. Returns the request ID.
 func (m *ApprovalManager) RequestApproval(id, toolName, toolInput, sessionID, turnID string) *ApprovalRequest {
 	m.mu.Lock()

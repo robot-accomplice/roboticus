@@ -307,6 +307,7 @@ func (b *daemonBuilder) finish() (*Daemon, error) {
 		pipe:               b.pipe,
 		router:             b.router,
 		appState:           b.appState,
+		approvalMgr:        b.approvalMgr,
 		eventBus:           b.eventBus,
 		inboundDeduper:     b.inboundDeduper,
 		bgWorker:           b.bgWorker,

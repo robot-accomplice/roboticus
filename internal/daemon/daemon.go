@@ -9,6 +9,7 @@ import (
 
 	"roboticus/internal/agency"
 	"roboticus/internal/agent/memory"
+	"roboticus/internal/agent/policy"
 	"roboticus/internal/agent/skills"
 	"roboticus/internal/api"
 	"roboticus/internal/channel"
@@ -23,13 +24,17 @@ import (
 // Implements kardianos/service.Interface for cross-platform service management
 // (systemd on Linux, launchd on macOS, SCM on Windows).
 type Daemon struct {
-	cfg            *core.Config
-	configPath     string
-	store          *db.Store
-	llm            *llm.Service
-	pipe           pipeline.Runner
-	router         *channel.Router
-	appState       *api.AppState
+	cfg        *core.Config
+	configPath string
+	store      *db.Store
+	llm        *llm.Service
+	pipe       pipeline.Runner
+	router     *channel.Router
+	appState   *api.AppState
+	// approvalMgr is the shared approval manager (also held by the executor and API routes).
+	// The yield-resume reconciler uses it to restore a persisted approval into memory before
+	// re-running a suspended turn after a restart. nil outside the daemon build.
+	approvalMgr    *policy.ApprovalManager
 	eventBus       *api.EventBus
 	bgWorker       *core.BackgroundWorker
 	errBus         *core.ErrorBus

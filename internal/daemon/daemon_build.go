@@ -169,6 +169,7 @@ func (b *daemonBuilder) phasePipeline() {
 	// architectural dead code (closed in v1.0.8).
 	b.approvalMgr = policy.NewApprovalManager(policy.ApprovalsConfig{
 		Enabled:        b.cfg.Approvals.Enabled,
+		Async:          b.cfg.Approvals.Async,
 		GatedTools:     effectiveGatedTools(b.cfg),
 		BlockedTools:   b.cfg.Approvals.BlockedTools,
 		TimeoutSeconds: b.cfg.Approvals.TimeoutSeconds,

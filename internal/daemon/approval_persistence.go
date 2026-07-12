@@ -46,10 +46,16 @@ func (b *daemonBuilder) wireApprovalPersistence() {
 		return
 	}
 	repo := db.NewApprovalsRepository(b.store)
-	if n, err := repo.ExpirePending(context.Background()); err != nil {
-		log.Warn().Err(err).Msg("failed to reconcile orphaned pending approvals at startup")
-	} else if n > 0 {
-		log.Info().Int64("count", n).Msg("reconciled orphaned pending approvals from prior run (marked timed_out)")
+	// In the synchronous model a pending request's turn does not survive a restart, so orphaned
+	// pendings are force-timed-out. In the async (yield-resume) model they MUST be kept: a pending
+	// request is a suspended turn still awaiting the operator's decision, and the reconciler resumes
+	// it once approved — force-timing-out would silently kill in-flight workflows across a restart.
+	if !b.cfg.Approvals.Async {
+		if n, err := repo.ExpirePending(context.Background()); err != nil {
+			log.Warn().Err(err).Msg("failed to reconcile orphaned pending approvals at startup")
+		} else if n > 0 {
+			log.Info().Int64("count", n).Msg("reconciled orphaned pending approvals from prior run (marked timed_out)")
+		}
 	}
 	b.approvalMgr.SetPersister(approvalPersister{repo: repo})
 }
