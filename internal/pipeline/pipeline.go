@@ -100,6 +100,12 @@ type Input struct {
 	// interactive user turn and route a human conversation to a weaker local model.
 	PreferLocalModel bool
 	Claim            *ChannelClaimContext
+	// ResumeApprovalID, when set, marks this as a yield-resume turn: after the session is
+	// loaded, the pipeline reconstructs the previously-suspended gated tool call from this
+	// approval row and seeds it onto the session so the loop dispatches it directly (the
+	// reload projection drops tool messages, so the call cannot be recovered from history).
+	// Set only by the approval reconciler.
+	ResumeApprovalID string
 }
 
 // preferLocalModelForTurn reports whether a turn should resolve to a local model.

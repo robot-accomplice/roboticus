@@ -10,6 +10,7 @@ import (
 
 	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/core"
+	"roboticus/internal/db"
 	"roboticus/internal/llm"
 
 	"github.com/rs/zerolog/log"
@@ -85,8 +86,44 @@ func precomputeGuardScores(ctx *GuardContext, content string) {
 	}
 }
 
-// resolveSession finds or creates a session based on the resolution mode.
+// resolveSession finds or creates a session based on the resolution mode, then (for a
+// yield-resume turn) seeds the previously-suspended gated call onto it.
 func (p *Pipeline) resolveSession(ctx context.Context, cfg Config, input Input) (*Session, error) {
+	sess, err := p.resolveSessionByMode(ctx, cfg, input)
+	if err != nil || sess == nil {
+		return sess, err
+	}
+	if input.ResumeApprovalID != "" {
+		if serr := p.seedResumeCall(ctx, sess, input.ResumeApprovalID); serr != nil {
+			return nil, serr
+		}
+	}
+	return sess, nil
+}
+
+// seedResumeCall reconstructs the suspended gated tool call from its approval row and seeds it
+// onto the session (an assistant tool_call message, which sets pendingCalls) so the loop's
+// resume-entry dispatches it directly instead of re-calling the LLM. yieldForApproval recomputes
+// the content-derived approval id (session + hash(tool,args)) from the seeded call and reads the
+// operator's approval — the reconstructed name/args match what was stored at suspend time.
+func (p *Pipeline) seedResumeCall(ctx context.Context, sess *Session, approvalID string) error {
+	row, err := db.NewApprovalsRepository(p.store).Get(ctx, approvalID)
+	if err != nil {
+		return err
+	}
+	if row == nil {
+		return core.NewError(core.ErrConfig, "resume approval not found: "+approvalID)
+	}
+	sess.AddAssistantMessage("", []llm.ToolCall{{
+		ID:       "resume-" + approvalID,
+		Type:     "function",
+		Function: llm.ToolCallFunc{Name: row.ToolName, Arguments: row.ToolInput},
+	}})
+	return nil
+}
+
+// resolveSessionByMode finds or creates a session based on the resolution mode.
+func (p *Pipeline) resolveSessionByMode(ctx context.Context, cfg Config, input Input) (*Session, error) {
 	switch cfg.SessionResolution {
 	case SessionFromBody:
 		if input.SessionID != "" {
