@@ -33,7 +33,14 @@ func clampBrowserOutput(s string) string {
 // context, logs, or transcript. Redaction runs on the full data first, then the size clamp.
 func scrubBrowserData(data []byte) (output string, metadata json.RawMessage, hits []string) {
 	red, hits := RedactSecrets(string(data))
-	return clampBrowserOutput(red), json.RawMessage(red), hits
+	meta := json.RawMessage(red)
+	// Defense in depth: keyword/value redactions preserve JSON, but if any redaction left the
+	// Metadata non-JSON, do NOT ship an invalid json.RawMessage (it breaks downstream Unmarshal in
+	// replay-fingerprint / RCA). Fall back to a valid placeholder; the Output still carries the text.
+	if !json.Valid(meta) {
+		meta = json.RawMessage(`{"redacted":true}`)
+	}
+	return clampBrowserOutput(red), meta, hits
 }
 
 // BrowserActuator is the managed browser the native web-actuation tools drive: the

@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -55,5 +56,27 @@ func TestRedactSecrets_CleanContentUntouched(t *testing.T) {
 	out, hits := RedactSecrets(clean)
 	if out != clean || len(hits) != 0 {
 		t.Errorf("clean content altered: %q hits=%v", out, hits)
+	}
+}
+
+func TestRedactSecrets_PreservesJSON(t *testing.T) {
+	in := `{"access_token":"abcxyz1234567890ABCDEF","ok":true}`
+	out, hits := RedactSecrets(in)
+	if !json.Valid([]byte(out)) {
+		t.Fatalf("redaction produced invalid JSON: %q", out)
+	}
+	if strings.Contains(out, "abcxyz1234567890ABCDEF") {
+		t.Fatalf("token survived: %q", out)
+	}
+	if len(hits) == 0 {
+		t.Fatal("expected a hit")
+	}
+}
+
+func TestRedactSecrets_SessionCookie(t *testing.T) {
+	in := "document.cookie -> PHPSESSID=a1b2c3d4e5f6g7h8i9j0; other=plain"
+	out, _ := RedactSecrets(in)
+	if strings.Contains(out, "a1b2c3d4e5f6g7h8i9j0") {
+		t.Fatalf("session cookie survived: %q", out)
 	}
 }

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 
+	"roboticus/internal/agent/tools"
 	"roboticus/internal/browser"
 )
 
@@ -77,6 +78,19 @@ func BrowserAction(b browser.Runtime) http.HandlerFunc {
 			ctx = context.Background()
 		}
 		result := b.Execute(ctx, action)
+
+		// Key-safety: this route is the OTHER consumer of the same CDP dispatch the agent tools use
+		// (read_page/evaluate/get_cookies), so it must apply the same credential redaction before the
+		// page content leaves the process — otherwise cookies/tokens/secrets flow out unredacted here.
+		if len(result.Data) > 0 {
+			if red, _ := tools.RedactSecrets(string(result.Data)); red != "" {
+				meta := json.RawMessage(red)
+				if !json.Valid(meta) {
+					meta = json.RawMessage(`{"redacted":true}`)
+				}
+				result.Data = meta
+			}
+		}
 
 		status := http.StatusOK
 		if !result.Success {

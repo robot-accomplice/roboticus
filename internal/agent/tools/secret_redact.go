@@ -43,18 +43,24 @@ func RegisterSecretValues(vals []string) {
 
 // secretPatterns are well-defined credential token formats. Deliberately precise (not a broad
 // high-entropy heuristic) to avoid redacting legitimate page content (hashes, ids, base64 images).
+// The keyword/value forms (secret_kv, session_cookie) capture the key+delimiter in group 1 and
+// replace ONLY the value (repl "${1}[REDACTED:…]"), so redacting inside a JSON envelope keeps the
+// JSON well-formed (the surrounding quotes and structure survive). Fixed-prefix token formats have
+// no group and replace the whole match.
 var secretPatterns = []struct {
 	name string
 	re   *regexp.Regexp
+	repl string
 }{
-	{"jwt", regexp.MustCompile(`eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`)},
-	{"openai_key", regexp.MustCompile(`sk-[A-Za-z0-9]{20,}`)},
-	{"aws_access_key", regexp.MustCompile(`AKIA[0-9A-Z]{16}`)},
-	{"github_token", regexp.MustCompile(`gh[pousr]_[A-Za-z0-9]{20,}`)},
-	{"slack_token", regexp.MustCompile(`xox[baprs]-[A-Za-z0-9-]{10,}`)},
-	{"google_api_key", regexp.MustCompile(`AIza[0-9A-Za-z_-]{30,}`)},
-	{"bearer", regexp.MustCompile(`(?i)bearer\s+[A-Za-z0-9._~+/-]{16,}=*`)},
-	{"secret_kv", regexp.MustCompile(`(?i)(?:api[_-]?key|secret|token|password|passwd|pwd|access[_-]?key|private[_-]?key)["']?\s*[:=]\s*["']?[A-Za-z0-9._~+/\-]{12,}`)},
+	{"jwt", regexp.MustCompile(`eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`), "[REDACTED:jwt]"},
+	{"openai_key", regexp.MustCompile(`sk-[A-Za-z0-9]{20,}`), "[REDACTED:openai_key]"},
+	{"aws_access_key", regexp.MustCompile(`AKIA[0-9A-Z]{16}`), "[REDACTED:aws_access_key]"},
+	{"github_token", regexp.MustCompile(`gh[pousr]_[A-Za-z0-9]{20,}`), "[REDACTED:github_token]"},
+	{"slack_token", regexp.MustCompile(`xox[baprs]-[A-Za-z0-9-]{10,}`), "[REDACTED:slack_token]"},
+	{"google_api_key", regexp.MustCompile(`AIza[0-9A-Za-z_-]{30,}`), "[REDACTED:google_api_key]"},
+	{"bearer", regexp.MustCompile(`(?i)bearer\s+[A-Za-z0-9._~+/-]{16,}=*`), "[REDACTED:bearer]"},
+	{"secret_kv", regexp.MustCompile(`(?i)((?:api[_-]?key|secret|token|password|passwd|pwd|access[_-]?key|private[_-]?key)["']?\s*[:=]\s*["']?)[A-Za-z0-9._~+/\-]{12,}`), "${1}[REDACTED:secret_kv]"},
+	{"session_cookie", regexp.MustCompile(`(?i)((?:PHPSESSID|JSESSIONID|connect\.sid|sessionid|csrf[_-]?token|xsrf[_-]?token|__Host-[A-Za-z0-9_-]+|__Secure-[A-Za-z0-9_-]+|[A-Za-z0-9_.-]*session[A-Za-z0-9_.-]*)["']?\s*[:=]\s*["']?)[A-Za-z0-9%._~+/\-]{12,}`), "${1}[REDACTED:session_cookie]"},
 }
 
 // RedactSecrets scrubs likely secrets from untrusted tool output and returns the redacted string
@@ -76,7 +82,7 @@ func RedactSecrets(s string) (string, []string) {
 	}
 	for _, p := range secretPatterns {
 		if p.re.MatchString(s) {
-			s = p.re.ReplaceAllString(s, "[REDACTED:"+p.name+"]")
+			s = p.re.ReplaceAllString(s, p.repl)
 			hits = appendUnique(hits, p.name)
 		}
 	}
