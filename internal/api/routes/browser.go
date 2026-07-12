@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"roboticus/internal/agent/tools"
 	"roboticus/internal/browser"
+	"roboticus/internal/redact"
 )
 
 // BrowserStatus returns backend-aware browser runtime status. It is always registered
@@ -88,9 +88,9 @@ func BrowserAction(b browser.Runtime) http.HandlerFunc {
 			// a "value" key that the credential patterns (keyed on name<delim>value) cannot match; cookie
 			// values are session credentials regardless of name, so scrub them structurally first.
 			if req.Action == browser.ActionGetCookies {
-				data = tools.RedactCookieValues(data)
+				data = redact.RedactCookieValues(data)
 			}
-			red, _ := tools.RedactSecrets(string(data))
+			red, _ := redact.RedactSecrets(string(data))
 			meta := json.RawMessage(red)
 			if !json.Valid(meta) {
 				meta = json.RawMessage(`{"redacted":true}`)

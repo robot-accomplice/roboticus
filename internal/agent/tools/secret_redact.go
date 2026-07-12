@@ -1,141 +1,20 @@
 package tools
 
-import (
-	"encoding/json"
-	"regexp"
-	"strings"
-	"sync"
-)
+// Secret/PII redaction now lives in the domain-agnostic internal/redact package so the HTTP browser
+// route can scrub CDP output without importing the agent package (the routes->agent architecture
+// boundary forbids it). These thin re-exports keep the agent-side call sites (browser_native.go,
+// loop_progress, loop_dispatch, and the daemon boot wiring) on the tools.* API unchanged. All share
+// the single registered-secret state in the redact package.
+import "roboticus/internal/redact"
 
-// Secret redaction for untrusted tool output — the native-governance (key-safety) control for
-// v1.6.0 web actuation. Browser page content and JS-eval results are attacker-influenced and
-// routinely carry credentials (API keys in page JSON, bearer/JWT tokens, cookies/localStorage via
-// browser_evaluate, and the operator's OWN secrets echoed back after a browser_type). Without
-// scrubbing, those flow verbatim into the model context, the logs, and the persisted transcript.
-// RedactSecrets removes them before that happens; it is applied to the browser read/eval tools.
+// RegisterSecretValues installs the operator's literal secret values; see redact.RegisterSecretValues.
+func RegisterSecretValues(vals []string) { redact.RegisterSecretValues(vals) }
 
-const minLiteralSecretLen = 8
+// RedactSecrets scrubs likely secrets from untrusted output; see redact.RedactSecrets.
+func RedactSecrets(s string) (string, []string) { return redact.RedactSecrets(s) }
 
-var (
-	secretValuesMu sync.RWMutex
-	secretValues   []string // the operator's own literal secrets (keystore/config) to scrub exactly
-)
+// RedactCookieValues structurally blanks cookie values in a CDP getCookies envelope; see redact.RedactCookieValues.
+func RedactCookieValues(data []byte) []byte { return redact.RedactCookieValues(data) }
 
-// RegisterSecretValues installs the operator's literal secret values (from the keystore/config) so
-// RedactSecrets can scrub any that a page echoes back verbatim. Called once at daemon boot. Values
-// shorter than minLiteralSecretLen are ignored (too short to be a credential, high false-positive).
-func RegisterSecretValues(vals []string) {
-	seen := make(map[string]struct{})
-	out := make([]string, 0, len(vals))
-	for _, v := range vals {
-		if len(v) < minLiteralSecretLen {
-			continue
-		}
-		if _, dup := seen[v]; dup {
-			continue
-		}
-		seen[v] = struct{}{}
-		out = append(out, v)
-	}
-	secretValuesMu.Lock()
-	secretValues = out
-	secretValuesMu.Unlock()
-}
-
-// secretPatterns are well-defined credential token formats. Deliberately precise (not a broad
-// high-entropy heuristic) to avoid redacting legitimate page content (hashes, ids, base64 images).
-// The keyword/value forms (secret_kv, session_cookie) capture the key+delimiter in group 1 and
-// replace ONLY the value (repl "${1}[REDACTED:…]"), so redacting inside a JSON envelope keeps the
-// JSON well-formed (the surrounding quotes and structure survive). Fixed-prefix token formats have
-// no group and replace the whole match.
-var secretPatterns = []struct {
-	name string
-	re   *regexp.Regexp
-	repl string
-}{
-	{"jwt", regexp.MustCompile(`eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}`), "[REDACTED:jwt]"},
-	{"openai_key", regexp.MustCompile(`sk-[A-Za-z0-9]{20,}`), "[REDACTED:openai_key]"},
-	{"aws_access_key", regexp.MustCompile(`AKIA[0-9A-Z]{16}`), "[REDACTED:aws_access_key]"},
-	{"github_token", regexp.MustCompile(`gh[pousr]_[A-Za-z0-9]{20,}`), "[REDACTED:github_token]"},
-	{"slack_token", regexp.MustCompile(`xox[baprs]-[A-Za-z0-9-]{10,}`), "[REDACTED:slack_token]"},
-	{"google_api_key", regexp.MustCompile(`AIza[0-9A-Za-z_-]{30,}`), "[REDACTED:google_api_key]"},
-	{"bearer", regexp.MustCompile(`(?i)bearer\s+[A-Za-z0-9._~+/-]{16,}=*`), "[REDACTED:bearer]"},
-	{"secret_kv", regexp.MustCompile(`(?i)((?:api[_-]?key|secret|token|password|passwd|pwd|access[_-]?key|private[_-]?key)["']?\s*[:=]\s*["']?)[A-Za-z0-9._~+/\-]{12,}`), "${1}[REDACTED:secret_kv]"},
-	{"session_cookie", regexp.MustCompile(`(?i)((?:PHPSESSID|JSESSIONID|connect\.sid|sessionid|csrf[_-]?token|xsrf[_-]?token|__Host-[A-Za-z0-9_-]+|__Secure-[A-Za-z0-9_-]+|[A-Za-z0-9_.-]*session[A-Za-z0-9_.-]*)["']?\s*[:=]\s*["']?)[A-Za-z0-9%._~+/\-]{12,}`), "${1}[REDACTED:session_cookie]"},
-}
-
-// RedactSecrets scrubs likely secrets from untrusted tool output and returns the redacted string
-// plus the set of rule names that fired (for RCA / Rule 14 recorded state). Literal operator
-// secrets are scrubbed first (exact match), then well-known credential token patterns.
-func RedactSecrets(s string) (string, []string) {
-	if s == "" {
-		return s, nil
-	}
-	var hits []string
-	secretValuesMu.RLock()
-	vals := secretValues
-	secretValuesMu.RUnlock()
-	for _, v := range vals {
-		if strings.Contains(s, v) {
-			s = strings.ReplaceAll(s, v, "[REDACTED:operator-secret]")
-			hits = appendUnique(hits, "operator_secret")
-		}
-	}
-	for _, p := range secretPatterns {
-		if p.re.MatchString(s) {
-			s = p.re.ReplaceAllString(s, p.repl)
-			hits = appendUnique(hits, p.name)
-		}
-	}
-	return s, hits
-}
-
-// RedactCookieValues blanks cookie values in a CDP Network.getCookies envelope
-// ({"cookies":[{"name":..,"value":..}]}). A cookie value is a session credential regardless of its
-// NAME, and it sits under a dedicated "value" key that the credential token patterns (which key on
-// name<delimiter>value) structurally cannot match. Redacting it at the envelope level is a STRUCTURAL
-// scrub, not a brittle name regex: it keys on the cookie SHAPE, so no cookie name has to be enumerated
-// and no legitimate page content is touched. Non-envelope input is returned unchanged (a no-op), so
-// this is safe to apply on the cookies route without coupling to any specific cookie name.
-func RedactCookieValues(data []byte) []byte {
-	var env struct {
-		Cookies []map[string]json.RawMessage `json:"cookies"`
-	}
-	if err := json.Unmarshal(data, &env); err != nil || len(env.Cookies) == 0 {
-		return data
-	}
-	changed := false
-	for _, c := range env.Cookies {
-		if _, ok := c["value"]; ok {
-			c["value"] = json.RawMessage(`"[REDACTED:cookie]"`)
-			changed = true
-		}
-	}
-	if !changed {
-		return data
-	}
-	out, err := json.Marshal(env)
-	if err != nil {
-		return data
-	}
-	return out
-}
-
-// RedactToolInput scrubs credential shapes and registered operator literals from a tool's INPUT
-// arguments before they are persisted to a durable/audit sink (the tool_calls record, the approval
-// row, turn diagnostics). The tool has already executed with the REAL arguments; only the recorded
-// copy is redacted, so a pasted API key or (once operator profile facts are registered) personal
-// data typed into a form does not persist verbatim into state.db, logs, or the transcript.
-func RedactToolInput(args string) string {
-	red, _ := RedactSecrets(args)
-	return red
-}
-
-func appendUnique(xs []string, x string) []string {
-	for _, e := range xs {
-		if e == x {
-			return xs
-		}
-	}
-	return append(xs, x)
-}
+// RedactToolInput scrubs secrets from tool input before durable persistence; see redact.RedactToolInput.
+func RedactToolInput(args string) string { return redact.RedactToolInput(args) }
