@@ -33,6 +33,50 @@ func TestApprovalsRepository_CreateAndList(t *testing.T) {
 	}
 }
 
+// TestApprovalsRepository_DeniedResumeQueue covers the C3 denial-delivery path: denied and timed_out
+// requests (not approved) surface for resume, and the claim is one-shot + denied-only.
+func TestApprovalsRepository_DeniedResumeQueue(t *testing.T) {
+	store := testTempStore(t)
+	repo := NewApprovalsRepository(store)
+	ctx := context.Background()
+
+	for _, tc := range []struct{ id, status string }{
+		{"d1", "denied"}, {"t1", "timed_out"}, {"a1", "approved"},
+	} {
+		if err := repo.Create(ctx, ApprovalRow{ID: tc.id, ToolName: "browser_type", ToolInput: "{}", SessionID: "s", TimeoutAt: "2099-01-01 00:00:00"}); err != nil {
+			t.Fatalf("Create %s: %v", tc.id, err)
+		}
+		if err := repo.Decide(ctx, tc.id, tc.status, "op"); err != nil {
+			t.Fatalf("Decide %s: %v", tc.id, err)
+		}
+	}
+
+	rows, err := repo.ListDeniedUnresumed(ctx)
+	if err != nil {
+		t.Fatalf("ListDeniedUnresumed: %v", err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("ListDeniedUnresumed = %d rows, want 2 (denied + timed_out, NOT approved)", len(rows))
+	}
+
+	// Claim is one-shot and denied-only.
+	if won, err := repo.ClaimDeniedForResume(ctx, "d1"); err != nil || !won {
+		t.Fatalf("first denied claim must win: won=%v err=%v", won, err)
+	}
+	if won, err := repo.ClaimDeniedForResume(ctx, "d1"); err != nil || won {
+		t.Fatalf("second denied claim must lose (already resumed): won=%v err=%v", won, err)
+	}
+	if wonA, _ := repo.ClaimDeniedForResume(ctx, "a1"); wonA {
+		t.Fatal("an approved row must NOT be claimable via the denied claim")
+	}
+
+	// After claiming d1, only the still-unresumed timed_out row remains.
+	rows, _ = repo.ListDeniedUnresumed(ctx)
+	if len(rows) != 1 || rows[0].ID != "t1" {
+		t.Fatalf("after claim, remaining denied-unresumed = %+v, want [t1]", rows)
+	}
+}
+
 func TestApprovalsRepository_ApproveAndDeny(t *testing.T) {
 	store := testTempStore(t)
 	repo := NewApprovalsRepository(store)

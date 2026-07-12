@@ -151,6 +151,47 @@ func (r *ApprovalsRepository) ListApprovedUnresumed(ctx context.Context) ([]Appr
 	return result, rows.Err()
 }
 
+// ListDeniedUnresumed returns denied/timed_out requests not yet claimed for resume. A denied gated
+// call's SUSPENDED turn must still be resumed so the model records the denial and DELIVERS a reply;
+// otherwise the operator's "deny" (or a timeout) silently abandons the turn forever with no answer
+// (ABORT AD-16). The tool is NOT executed on this resume — the loop's denied branch records the
+// "not approved" result and skips it — so, unlike the approved path, re-running is side-effect-free.
+func (r *ApprovalsRepository) ListDeniedUnresumed(ctx context.Context) ([]ApprovalRow, error) {
+	rows, err := r.q.QueryContext(ctx,
+		`SELECT id, tool_name, tool_input, COALESCE(session_id, ''), status,
+		        COALESCE(decided_by, ''), COALESCE(decided_at, ''), timeout_at, created_at
+		 FROM approval_requests
+		 WHERE status IN ('denied', 'timed_out') AND resumed_at IS NULL
+		 ORDER BY created_at ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var result []ApprovalRow
+	for rows.Next() {
+		var a ApprovalRow
+		if err := rows.Scan(&a.ID, &a.ToolName, &a.ToolInput, &a.SessionID, &a.Status,
+			&a.DecidedBy, &a.DecidedAt, &a.TimeoutAt, &a.CreatedAt); err != nil {
+			return nil, err
+		}
+		result = append(result, a)
+	}
+	return result, rows.Err()
+}
+
+// ClaimDeniedForResume atomically claims a denied/timed_out request for a single resume-and-deliver,
+// mirroring ClaimApprovedForResume so concurrent/overlapping sweeps deliver the denial reply exactly once.
+func (r *ApprovalsRepository) ClaimDeniedForResume(ctx context.Context, id string) (bool, error) {
+	res, err := r.q.ExecContext(ctx,
+		`UPDATE approval_requests SET resumed_at = datetime('now')
+		 WHERE id = ? AND status IN ('denied', 'timed_out') AND resumed_at IS NULL`, id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
 // listByStatus is a shared helper for filtering by status.
 func (r *ApprovalsRepository) listByStatus(ctx context.Context, status string) ([]ApprovalRow, error) {
 	rows, err := r.q.QueryContext(ctx,

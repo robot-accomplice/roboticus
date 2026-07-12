@@ -26,7 +26,7 @@ const approvalReconcileInterval = 10 * time.Second
 // and on a ticker until ctx is cancelled.
 func (d *Daemon) runApprovalReconciler(ctx context.Context) {
 	log.Info().Dur("interval", approvalReconcileInterval).Msg("yield-resume approval reconciler started")
-	d.sweepApprovedForResume(ctx)
+	d.sweepForResume(ctx)
 	ticker := time.NewTicker(approvalReconcileInterval)
 	defer ticker.Stop()
 	for {
@@ -34,8 +34,32 @@ func (d *Daemon) runApprovalReconciler(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			d.sweepApprovedForResume(ctx)
+			d.sweepForResume(ctx)
 		}
+	}
+}
+
+// sweepForResume drives both resume paths: approved suspended turns (run the approved call and
+// deliver) and denied/timed_out suspended turns (deliver the denial reply without executing the tool).
+func (d *Daemon) sweepForResume(ctx context.Context) {
+	d.sweepApprovedForResume(ctx)
+	d.sweepDeniedForResume(ctx)
+}
+
+// sweepDeniedForResume resumes denied/timed_out suspended turns so each delivers its "not approved"
+// reply instead of being silently abandoned (ABORT AD-16).
+func (d *Daemon) sweepDeniedForResume(ctx context.Context) {
+	if d.store == nil || d.pipe == nil {
+		return
+	}
+	repo := db.NewApprovalsRepository(d.store)
+	rows, err := repo.ListDeniedUnresumed(ctx)
+	if err != nil {
+		log.Warn().Err(err).Msg("approval reconciler: failed to list denied-unresumed requests")
+		return
+	}
+	for _, row := range rows {
+		d.resumeDeniedTurn(ctx, repo, row)
 	}
 }
 
@@ -54,11 +78,9 @@ func (d *Daemon) sweepApprovedForResume(ctx context.Context) {
 	}
 }
 
-// resumeApprovedTurn resumes ONE approved suspended turn: claim atomically (so a concurrent
-// sweep resumes exactly once), restore the approval into the in-memory manager (empty after a
-// restart) so the loop reads the operator's decision, re-run the turn with the pending call
-// seeded, and deliver the answer to the session's origin channel. A turn error releases the
-// claim so a later sweep retries instead of stranding the workflow.
+// resumeApprovedTurn resumes ONE approved suspended turn: claim atomically (so a concurrent sweep
+// resumes exactly once), then run the shared resume-and-deliver body which restores the decision,
+// re-runs the turn with the approved call seeded, and delivers the answer.
 func (d *Daemon) resumeApprovedTurn(ctx context.Context, repo *db.ApprovalsRepository, row db.ApprovalRow) {
 	won, err := repo.ClaimApprovedForResume(ctx, row.ID)
 	if err != nil {
@@ -68,8 +90,31 @@ func (d *Daemon) resumeApprovedTurn(ctx context.Context, repo *db.ApprovalsRepos
 	if !won {
 		return
 	}
+	d.finishResume(ctx, row, policy.ApprovalApproved)
+}
+
+// resumeDeniedTurn resumes ONE denied/timed_out suspended turn so the model records the denial and
+// DELIVERS a reply — otherwise the operator's "deny" (or a timeout) silently abandons the turn with
+// no answer (ABORT AD-16). The gated tool is NOT executed on this resume: the loop's denied branch
+// records the "not approved" result and skips it, so this path is side-effect-free.
+func (d *Daemon) resumeDeniedTurn(ctx context.Context, repo *db.ApprovalsRepository, row db.ApprovalRow) {
+	won, err := repo.ClaimDeniedForResume(ctx, row.ID)
+	if err != nil {
+		log.Warn().Err(err).Str("approval", row.ID).Msg("approval reconciler: denied-claim failed")
+		return
+	}
+	if !won {
+		return
+	}
+	d.finishResume(ctx, row, policy.ApprovalStatus(row.Status))
+}
+
+// finishResume restores the decision into the in-memory manager (empty after a restart), re-runs the
+// suspended turn with the gated call seeded, and delivers the answer to the session's origin channel.
+// Shared by the approved and denied/timed_out paths.
+func (d *Daemon) finishResume(ctx context.Context, row db.ApprovalRow, status policy.ApprovalStatus) {
 	if d.approvalMgr != nil {
-		d.approvalMgr.RestoreDecided(row.ID, row.ToolName, row.ToolInput, row.SessionID, policy.ApprovalApproved)
+		d.approvalMgr.RestoreDecided(row.ID, row.ToolName, row.ToolInput, row.SessionID, status)
 	}
 
 	platform, chatID := sessionScope(ctx, d.store, row.SessionID)
@@ -84,15 +129,12 @@ func (d *Daemon) resumeApprovedTurn(ctx context.Context, repo *db.ApprovalsRepos
 		ResumeApprovalID: row.ID,
 	})
 	if err != nil {
-		// AT-MOST-ONCE: the claim is NOT released on error. The approved (possibly side-effecting)
-		// tool runs FIRST in the resumed turn, so a later error (e.g. the continuation inference
-		// failing) means the tool likely already executed — and the reloaded session projection
-		// drops tool messages, so the framework's own replay guard cannot see the prior run.
-		// Re-sweeping would re-seed and DOUBLE-EXECUTE the approved action. So we fail loud and
-		// leave the row claimed: the operator sees the action's own effect but no chat answer, and
-		// can re-trigger deliberately. Correctness (never double-fire an approved action) over
-		// automatic answer recovery.
-		log.Error().Err(err).Str("approval", row.ID).Msg("approval reconciler: resumed turn errored after claim; NOT retrying (at-most-once — avoids double-executing the approved tool)")
+		// AT-MOST-ONCE: the claim is NOT released on error. On the APPROVED path the (possibly
+		// side-effecting) tool runs first, and the reloaded session projection drops tool messages, so
+		// re-sweeping would re-seed and DOUBLE-EXECUTE the approved action; we fail loud and leave the
+		// row claimed. (On the denied path the tool never runs, so this only means the denial reply
+		// wasn't delivered on this errored attempt — safe, best-effort.)
+		log.Error().Err(err).Str("approval", row.ID).Msg("approval reconciler: resumed turn errored after claim; NOT retrying (at-most-once — avoids double-executing an approved tool)")
 		return
 	}
 	if outcome != nil && outcome.Parked {
