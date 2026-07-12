@@ -58,7 +58,10 @@ func TestLoop_AsyncApproval_SuspendThenResumeExecutesOnce(t *testing.T) {
 	if loop1.State() != StateSuspended {
 		t.Errorf("run1: expected StateSuspended, got %v", loop1.State())
 	}
-	approvalID := asyncApprovalID(session.ID, toolCall.ID)
+	if loop1.suspended == nil {
+		t.Fatal("run1: expected loop.suspended to be set")
+	}
+	approvalID := loop1.suspended.approvalID
 	if got := approvals.Status(approvalID); got != policy.ApprovalPending {
 		t.Fatalf("run1: expected pending approval %q, got %q", approvalID, got)
 	}

@@ -384,11 +384,15 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 	l.mu.Lock()
 	l.lengthRetries = 0   // per-turn: length-overrun continuations are bounded within a single Run
 	l.avoidedRoutes = nil // per-turn: churn-avoided routes get a fresh chance next turn (transient issues resolve)
-	// Resume entry: when the resume driver has seeded a previously-yielded (now approved)
-	// tool call onto the session, start in StateActing so we dispatch it directly from the
-	// message history instead of re-calling the LLM (which could emit a different call). A
-	// fresh turn has no pending calls and stays in StateThinking.
-	if len(session.PendingToolCalls()) > 0 {
+	// Resume entry (async approval only): when the resume driver has seeded a previously-
+	// yielded tool call onto the session, start in StateActing so we dispatch it directly from
+	// the message history instead of re-calling the LLM (which could emit a different call).
+	// Gated on Async(): in the synchronous model (and thus all current prod turns) a leftover
+	// unresolved pending call — e.g. one dropped by loop detection — must NOT hijack a
+	// guard-retry / delegation / verifier re-run of the same in-memory session into replaying
+	// the stale call and skipping inference. A fresh turn has no pending calls anyway.
+	// (3b replaces this pendingCalls inference with an explicit reconciler-set resume marker.)
+	if l.approvals != nil && l.approvals.Async() && len(session.PendingToolCalls()) > 0 {
 		l.state = StateActing
 	}
 	l.mu.Unlock()

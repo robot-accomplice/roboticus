@@ -3,6 +3,8 @@ package agent
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"strings"
 
@@ -68,13 +70,18 @@ func (l *Loop) enforceApprovalGate(ctx context.Context, session *Session, tc llm
 	return false
 }
 
-// asyncApprovalID keys an async approval on session + tool_call_id. Both survive a restart
-// (the row stores session_id; the tool_call_id lives in the persisted assistant message),
-// and both are identical when the turn is re-run on resume — unlike turn_id, which is not
-// persisted and changes per run — so the resumed loop reconstructs the SAME id and reads
-// the operator's decision instead of opening a duplicate request.
-func asyncApprovalID(sessionID, toolCallID string) string {
-	return sessionID + ":" + toolCallID
+// asyncApprovalID keys an async approval on the session AND a content hash of the exact
+// gated call (tool name + arguments). It deliberately does NOT use the model-supplied
+// tool_call_id: for text-recovered tool calls (local models) that id is "text_<name>" —
+// unique per tool NAME, not per invocation — so keying on it would let an operator's
+// approval of one call auto-approve a LATER, different-argument call to the same tool in the
+// same session (no re-review). Hashing (name, args) instead means different arguments key to
+// a different id and require fresh approval, while the SAME call re-run on resume reconstructs
+// the identical id (session_id and the args survive a restart in the approval row; turn_id
+// does not, which is why it is excluded).
+func asyncApprovalID(sessionID, toolName, args string) string {
+	sum := sha256.Sum256([]byte(toolName + "\x00" + args))
+	return sessionID + ":" + hex.EncodeToString(sum[:16])
 }
 
 // yieldForApproval is the async (yield-resume) gate for a gated tool call. On each entry it
@@ -84,7 +91,7 @@ func asyncApprovalID(sessionID, toolCallID string) string {
 // SUSPEND the turn (set l.suspended), returning skip so act/Run unwind and Run returns
 // ErrTurnSuspended. The turn goroutine is freed; a reconciler re-runs the turn after approval.
 func (l *Loop) yieldForApproval(ctx context.Context, session *Session, tc llm.ToolCall, execToolName, execArgs string) bool {
-	approvalID := asyncApprovalID(session.ID, tc.ID)
+	approvalID := asyncApprovalID(session.ID, execToolName, execArgs)
 	switch l.approvals.Status(approvalID) {
 	case policy.ApprovalApproved:
 		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
