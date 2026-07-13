@@ -230,6 +230,21 @@ func TestBrowserType_CredentialRefResolvesAtActuationWithoutLeaking(t *testing.T
 	}
 }
 
+// TestBrowserType_CredentialRefFailsLoudOnUnresolved is the credential twin of the identity
+// fail-loud invariant: an unresolved credential reference NEVER types an empty string into a login
+// form (which would silently submit blank credentials) — it surfaces an error and does not actuate.
+func TestBrowserType_CredentialRefFailsLoudOnUnresolved(t *testing.T) {
+	m := &mockActuator{}
+	out, _ := (&BrowserTypeTool{}).Execute(context.Background(),
+		`{"ref":"e7","credential_ref":"credential.portal_password"}`, &Context{Browser: m, Identity: fakeIdentityResolver{}})
+	if len(m.actions) != 0 {
+		t.Fatal("must NOT actuate on an unresolved credential reference — no empty string typed into the login form")
+	}
+	if !strings.Contains(out.Output, "did not resolve") {
+		t.Fatalf("must fail loud on an unresolved credential reference: %q", out.Output)
+	}
+}
+
 // TestBrowserType_CredentialRefRefusesNonCredentialNamespace proves the tool-level namespace gate for
 // credentials: a reference outside credential.* passed as credential_ref is refused before any
 // resolver call, so this parameter cannot be used to reach wallet_passphrase / provider keys.
