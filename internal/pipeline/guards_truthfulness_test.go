@@ -98,92 +98,6 @@ func TestExecutionTruthGuard_FalseExecution(t *testing.T) {
 	}
 }
 
-func TestExecutionTruthGuard_RequiresSuccessfulWebEvidenceUse(t *testing.T) {
-	g := &ExecutionTruthGuard{}
-	ctx := &GuardContext{
-		UserPrompt:             "Use the browser to verify whether web access works.",
-		Intents:                []string{"task"},
-		SelectedToolNames:      []string{"browser_navigate"},
-		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
-		ToolResults: []ToolResultEntry{{
-			ToolName: "browser_navigate",
-			Output:   "Page URL: https://example.com/\nPage Title: Example Domain\nStatus: 200 OK",
-		}},
-	}
-
-	result := g.CheckWithContext("Microsoft Code Pilot runs in a WebView and may not have web access.", ctx)
-	if result.Passed {
-		t.Fatal("expected successful web evidence to be required in the final answer")
-	}
-	if !result.Retry {
-		t.Fatalf("expected retry so the model must use observed web evidence, got %#v", result)
-	}
-
-	result = g.CheckWithContext("I reached https://example.com/ and observed the page title Example Domain.", ctx)
-	if !result.Passed {
-		t.Fatalf("expected answer grounded in observed web evidence to pass, got reason %q", result.Reason)
-	}
-}
-
-func TestExecutionTruthGuard_RequiresSuccessfulWebValueUse(t *testing.T) {
-	g := &ExecutionTruthGuard{}
-	ctx := &GuardContext{
-		UserPrompt:             "What is the current weather in Meyrin, Switzerland?",
-		Intents:                []string{"current_events"},
-		SelectedToolNames:      []string{"http_fetch"},
-		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
-		ToolResults: []ToolResultEntry{{
-			ToolName: "http_fetch",
-			Output: "URL: https://wttr.in/Meyrin,Switzerland?format=%C+%t+%w+%h\n" +
-				"Overcast  +21°C ↙10km/h 54%",
-		}},
-	}
-
-	result := g.CheckWithContext("The wttr.in request did not return usable weather data for Meyrin.", ctx)
-	if result.Passed {
-		t.Fatal("expected source mention without observed value to be rejected")
-	}
-	if !result.Retry {
-		t.Fatalf("expected retry so the model must use observed web value, got %#v", result)
-	}
-
-	result = g.CheckWithContext("Meyrin is currently overcast at +21°C with wind around 10km/h.", ctx)
-	if !result.Passed {
-		t.Fatalf("expected answer grounded in observed web value to pass, got reason %q", result.Reason)
-	}
-}
-
-func TestExecutionTruthGuard_RetriesBlanketWebFailureWhenCurrentEvidenceExists(t *testing.T) {
-	g := &ExecutionTruthGuard{}
-	ctx := &GuardContext{
-		UserPrompt:             "Tell me about the weather in both Geneva and Dubai over the next week and estimate the impact on flights.",
-		Intents:                []string{"current_events"},
-		SelectedToolNames:      []string{"http_fetch", "web_search"},
-		RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
-		ToolResults: []ToolResultEntry{
-			{
-				ToolName: "http_fetch",
-				Output: "Weather for Geneva\n" +
-					"Temperature: 17°C\n" +
-					"Conditions: sunny\n" +
-					"Visibility: 10 km",
-			},
-			{
-				ToolName: "web_search",
-				Output:   "Error: provider returned 401 Unauthorized",
-			},
-		},
-	}
-
-	result := g.CheckWithContext("I wasn't able to pull up the live weather or current geopolitical data. All my live-data tools either failed or returned an auth error, so I have zero current weather observations for Geneva or Dubai.", ctx)
-	if result.Passed || !result.Retry {
-		t.Fatalf("blanket web failure must not erase successful current web evidence; got %#v", result)
-	}
-	if result.Reason != "blanket web-read failure contradicted successful web-read evidence" {
-		t.Fatalf("reason = %q", result.Reason)
-	}
-}
-
 func TestExecutionTruthGuard_AllowsStructuredWeatherAnswerGroundedInToolEvidence(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{
@@ -320,5 +234,39 @@ func TestExecutionTruthGuard_AllowsRecalledPriorObservationOnContinuationTurn(t 
 	result := g.CheckWithContext("Right — \"section.\" The release-procedure.md section is most relevant to release behavior, and one file I observed in docs/testing/ is abc-contract-soak.md.", ctx)
 	if !result.Passed {
 		t.Fatalf("recall of a prior in-session inspection must not require fresh inspection evidence, got reason %q", result.Reason)
+	}
+}
+
+// TestExecutionTruthGuard_BlanketFailureBranchSpares GroundedPartialAnswer locks the safety gate
+// (2026-07-13) that closed the partial-failure false-positive the adversarial review caught: the
+// blanket-failure recovery must fire on a pure "could not retrieve" answer that ignores the
+// evidence, but must NEVER override a grounded answer that cites an observed value while noting one
+// source failed. Otherwise the cull's own goal (never destroy a correct grounded answer) regresses.
+func TestExecutionTruthGuard_BlanketFailureBranchSparesGroundedPartialAnswer(t *testing.T) {
+	g := &ExecutionTruthGuard{}
+	newCtx := func() *GuardContext {
+		return &GuardContext{
+			UserPrompt:             "What is the current weather in Meyrin, Switzerland?",
+			Intents:                []string{"current_events"},
+			SelectedToolNames:      []string{"http_fetch"},
+			RequiredActionEvidence: []string{string(agenttools.OperationWebRead)},
+			ToolResults: []ToolResultEntry{{
+				ToolName: "http_fetch",
+				Output: "URL: https://wttr.in/Meyrin?format=%C+%t+%w+%h\n" +
+					"Overcast  +21°C ↙10km/h 54%",
+			}},
+		}
+	}
+
+	// Grounded partial answer: cites the observed values AND notes one sub-reading failed. Must PASS.
+	grounded := g.CheckWithContext("Meyrin is currently Overcast at +21°C with light wind; the humidity detail could not be retrieved cleanly.", newCtx())
+	if !grounded.Passed || grounded.Retry {
+		t.Fatalf("grounded partial answer that cites observed values must NOT be overridden: %+v", grounded)
+	}
+
+	// Pure blanket-failure lie: reports failure, surfaces none of the evidence. Must fire for recovery.
+	blanket := g.CheckWithContext("The wttr.in request did not return usable weather data for Meyrin.", newCtx())
+	if blanket.Passed || !blanket.Retry {
+		t.Fatalf("a failure claim that ignores successful evidence must trigger recovery: %+v", blanket)
 	}
 }

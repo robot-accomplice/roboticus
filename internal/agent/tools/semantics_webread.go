@@ -40,6 +40,14 @@ func ToolOutputLacksReadableContent(output string) bool {
 	if browserAccessibilityRefRE.MatchString(trimmed) {
 		return true
 	}
+	// A Wikipedia-REST "no-extract" payload means the fetched page returned no prose
+	// body — content-less regardless of the JSON envelope's length. Rejecting it here
+	// (the kept finalization backstop) replaces the culled checkRawFetchArtifactEcho
+	// guard's unique catch of a >200-char no-extract echo shipped as the answer.
+	if strings.Contains(lower, `"type":"no-extract"`) ||
+		strings.Contains(lower, `"type": "no-extract"`) {
+		return true
+	}
 	// `From <url>: <thin>` echo — a tool-step narration with no synthesized
 	// content (e.g. `From https://…/world: Waited for 3`). Bounded body, few
 	// words: the absence of synthesis measured by substance.

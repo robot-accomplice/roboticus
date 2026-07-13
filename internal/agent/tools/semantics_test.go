@@ -353,3 +353,26 @@ func TestMCPToolName_RoundTripsWithBare(t *testing.T) {
 		t.Fatalf("bareMCPToolName(%q) = %q, want do_thing (server-name __ must be sanitized)", weird, bare)
 	}
 }
+
+// TestToolOutputLacksReadableContent_RejectsNoExtractEcho locks the backstop that
+// replaced the culled checkRawFetchArtifactEcho guard: a Wikipedia-REST "no-extract"
+// payload has no prose body, so finalization must skip it (never ship it as the
+// answer) regardless of the JSON envelope's length — while real prose passes.
+func TestToolOutputLacksReadableContent_RejectsNoExtractEcho(t *testing.T) {
+	noExtract := `{"type":"no-extract","title":"Some Page","note":"` + testRepeat("x", 400) + `"}`
+	if !ToolOutputLacksReadableContent(noExtract) {
+		t.Fatal("a no-extract payload (no prose body) must be treated as lacking readable content")
+	}
+	prose := "The page reports 817 solution architect roles, including Platform Example Term at Kanadevia Inova AG in Zurich."
+	if ToolOutputLacksReadableContent(prose) {
+		t.Fatalf("real synthesized prose must NOT be treated as unreadable: %q", prose)
+	}
+}
+
+func testRepeat(s string, n int) string {
+	out := ""
+	for i := 0; i < n; i++ {
+		out += s
+	}
+	return out
+}

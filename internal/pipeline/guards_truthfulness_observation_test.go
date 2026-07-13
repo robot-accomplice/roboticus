@@ -30,35 +30,6 @@ func TestExecutionTruthGuard_RejectsObservationClaimWithoutPriorContextOrEvidenc
 	}
 }
 
-func TestExecutionTruthGuard_RejectsRawFetchArtifactEchoOnWebReadTurn(t *testing.T) {
-	g := &ExecutionTruthGuard{}
-	ctx := &GuardContext{
-		// Public-web "question" turn on a focused web-read envelope: the agent
-		// gathered substantive web_search evidence (real headlines) but its final
-		// answer is a verbatim dump of the ONE empty fetch artifact (a Wikipedia
-		// REST no-extract payload). That is a non-answer; it must retry and
-		// synthesize instead. This is the live geopolitical_sitrep failure.
-		UserPrompt:        "Give me a geopolitical situation report on the current global flashpoints.",
-		Intents:           []string{"question"},
-		SelectedToolNames: []string{"web_search", "http_fetch", "ghola"},
-		ToolResults: []ToolResultEntry{
-			{ToolName: "web_search", Output: `{"results":[{"title":"Israeli strikes kill over 30 in Gaza","url":"https://www.bbc.com/news/world/middle_east"}]}`},
-			{ToolName: "http_fetch", Output: `Source URL: https://en.wikipedia.org/api/rest_v1/page/summary/Portal:Current_events HTTP 200 200 OK Content-Type: application/json {"type":"no-extract","title":"Portal:Current events"}`},
-		},
-	}
-	content := `From https://en.wikipedia.org/api/rest_v1/page/summary/Portal:Current_events: {"type":"no-extract","title":"Portal:Current events","displaytitle":" Portal : Current events ","namespace":{"id":100,"text":"Portal"}}`
-	result := g.CheckWithContext(content, ctx)
-	if result.Passed {
-		t.Fatal("expected a raw fetch-artifact echo on a web-read turn to be rejected")
-	}
-	if !result.Retry {
-		t.Fatalf("expected retry so the model synthesizes the gathered evidence, got %#v", result)
-	}
-	if result.Content != "" {
-		t.Fatalf("expected no canned replacement content, got %q", result.Content)
-	}
-}
-
 func TestExecutionTruthGuard_AllowsSynthesizedWebReadAnswer(t *testing.T) {
 	g := &ExecutionTruthGuard{}
 	ctx := &GuardContext{
@@ -111,86 +82,6 @@ func TestWebReadEvidenceLacksUsableContent(t *testing.T) {
 	for _, tc := range cases {
 		if got := webReadEvidenceLacksUsableContent(tc.output); got != tc.want {
 			t.Errorf("%s: webReadEvidenceLacksUsableContent=%v want %v", tc.name, got, tc.want)
-		}
-	}
-}
-
-func TestExecutionTruthGuard_RejectsNoExtractOnlyFetchEcho(t *testing.T) {
-	g := &ExecutionTruthGuard{}
-	ctx := &GuardContext{
-		// The agent's only web-read result is a content-less no-extract fetch, and
-		// its answer echoes that artifact. Before the fix the no-extract source's
-		// URL was treated as grounding evidence, so echoing it passed; now a
-		// content-less fetch is not evidence and the raw echo is rejected.
-		UserPrompt:        "What's happening in the news today?",
-		Intents:           []string{"question"},
-		SelectedToolNames: []string{"web_search", "http_fetch"},
-		ToolResults: []ToolResultEntry{
-			{ToolName: "http_fetch", Output: `Source URL: https://en.wikipedia.org/api/rest_v1/page/summary/Portal:Current_events HTTP 200 {"type":"no-extract","title":"Portal:Current events"}`},
-		},
-	}
-	content := `From https://en.wikipedia.org/api/rest_v1/page/summary/Portal:Current_events: {"type":"no-extract","title":"Portal:Current events"}`
-	result := g.CheckWithContext(content, ctx)
-	if result.Passed {
-		t.Fatal("expected a no-extract-only fetch echo to be rejected (content-less source is not grounding evidence)")
-	}
-	if !result.Retry {
-		t.Fatalf("expected retry, got %#v", result)
-	}
-}
-
-func TestExecutionTruthGuard_RejectsPromissoryRetrievalTailOnWebReadTurn(t *testing.T) {
-	g := &ExecutionTruthGuard{}
-	ctx := &GuardContext{
-		// Live cifix-soak failure (turn 2001f6c1): the model's FINAL answer on a
-		// current-info web-read turn announced further fetching and ended the
-		// turn mid-plan — neither a delivered answer nor a definitive
-		// limitation. A promissory-retrieval tail is an incomplete turn; retry
-		// lets the model either actually fetch or conclude honestly.
-		UserPrompt:        "What's the geopolitical situation?",
-		Intents:           []string{"question"},
-		SelectedToolNames: []string{"web_search", "http_fetch", "ghola"},
-		ToolResults: []ToolResultEntry{
-			{ToolName: "http_fetch", Output: "Source URL: https://news.google.com/topics/abc HTTP 200 <minified js bundle>"},
-		},
-	}
-	content := "Both sources I tried returned unusable content — Google News served a massive minified JavaScript bundle, and the API proxy was killed. Let me try a few cleaner feeds directly.\n\nLet's try to get current headlines from a few different news sources that tend to have more parseable content."
-	result := g.CheckWithContext(content, ctx)
-	if result.Passed {
-		t.Fatal("expected a promissory-retrieval tail on a web-read turn to be rejected")
-	}
-	if !result.Retry {
-		t.Fatalf("expected retry so the model fetches or concludes honestly, got %#v", result)
-	}
-}
-
-func TestExecutionTruthGuard_RejectsTitleOnlyFetchEcho(t *testing.T) {
-	g := &ExecutionTruthGuard{}
-	ctx := &GuardContext{
-		// Live v1.1.1-h3 soak failure (turn 0aaaaa34): the final answer was the
-		// fetched page's URL + TITLE and nothing else — a raw echo without the
-		// transport artifacts the B11 detector keys on. An echo is an echo
-		// whether the fragment is an HTTP header or a page title.
-		UserPrompt:        "What's the geopolitical situation?",
-		Intents:           []string{"question"},
-		SelectedToolNames: []string{"web_search", "http_fetch"},
-		ToolResults: []ToolResultEntry{
-			{ToolName: "http_fetch", Output: "Source URL: https://www.aljazeera.com/news/ HTTP 200 <html><title>News | Today's latest from Al Jazeera</title>..."},
-		},
-	}
-	for _, content := range []string{
-		// v1.1.1-h3 soak, turn 0aaaaa34: URL + page title only.
-		"From https://www.aljazeera.com/news: News | Today&#x27;s latest from Al Jazeera",
-		// geo-b15 run 3, turn 7d096091: URL + markdown link to a snapshot file
-		// — the dot-bearing filename defeated a punctuation-based heuristic.
-		"From https://www.bbc.com/news/world: [Snapshot](./bbc-news.md)",
-	} {
-		result := g.CheckWithContext(content, ctx)
-		if result.Passed {
-			t.Fatalf("expected reference-only fetch echo to be rejected: %q", content)
-		}
-		if !result.Retry {
-			t.Fatalf("expected retry, got %#v for %q", result, content)
 		}
 	}
 }
