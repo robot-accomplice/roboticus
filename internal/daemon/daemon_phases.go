@@ -217,10 +217,20 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	// unlocked keystore at boot; harmless when nil.
 	if ks != nil {
 		vals := make([]string, 0, ks.Count())
+		var identityVals []string
 		for _, name := range ks.List() {
-			vals = append(vals, ks.GetOrEmpty(name))
+			v := ks.GetOrEmpty(name)
+			vals = append(vals, v)
+			if strings.HasPrefix(strings.ToLower(name), agenttools.IdentityRefPrefix) {
+				identityVals = append(identityVals, v)
+			}
 		}
 		agenttools.RegisterSecretValues(vals)
+		// Identity values ALSO get a word-boundary, no-length-floor scrub so SHORT identity fields
+		// (first name, ZIP, 2-letter country/state code) are scrubbed from any page read-back after an
+		// identity_ref fill — the 8-char floor on RegisterSecretValues silently skips them (security
+		// review finding 2). Word boundaries keep "US" from redacting "USE".
+		agenttools.RegisterIdentityValues(identityVals)
 	}
 
 	bootStep(5, bootSteps, "Identity resolved")
@@ -287,7 +297,7 @@ func buildPolicyAndMemory(cfg *core.Config, store *db.Store) (*policy.Engine, *m
 
 // buildSkillsAndPrompt loads the skill inventory and personality/operator/
 // directive configs, then assembles the shared base prompt config. (Boot phase 7.)
-func buildSkillsAndPrompt(cfg *core.Config, store *db.Store, tools *agent.ToolRegistry) (*skillInventory, *skills.Matcher, agent.PromptConfig, error) {
+func buildSkillsAndPrompt(cfg *core.Config, store *db.Store, tools *agent.ToolRegistry, ks *core.Keystore) (*skillInventory, *skills.Matcher, agent.PromptConfig, error) {
 	// Load skills through the live runtime inventory. File artifacts remain the
 	// executable source of truth; DB rows provide governance and metadata.
 	skillLoader := skills.NewLoader()
@@ -336,17 +346,18 @@ func buildSkillsAndPrompt(cfg *core.Config, store *db.Store, tools *agent.ToolRe
 	}
 
 	basePromptCfg := agent.PromptConfig{
-		AgentName:   cfg.Agent.Name,
-		Firmware:    core.FormatFirmwareRules(fwCfg),
-		Personality: core.FormatOsPersonality(osCfg),
-		Operator:    core.FormatOperatorContext(opCfg),
-		Directives:  core.FormatDirectives(dirCfg),
-		Workspace:   cfg.Agent.Workspace,
-		Skills:      skillNames,
-		Model:       cfg.Models.Primary,
-		ToolNames:   tools.Names(),
-		ToolDescs:   tools.NamesWithDescriptions(),
-		BoundaryKey: boundaryKey,
+		AgentName:      cfg.Agent.Name,
+		Firmware:       core.FormatFirmwareRules(fwCfg),
+		Personality:    core.FormatOsPersonality(osCfg),
+		Operator:       core.FormatOperatorContext(opCfg),
+		Directives:     core.FormatDirectives(dirCfg),
+		Workspace:      cfg.Agent.Workspace,
+		Skills:         skillNames,
+		Model:          cfg.Models.Primary,
+		ToolNames:      tools.Names(),
+		ToolDescs:      tools.NamesWithDescriptions(),
+		BoundaryKey:    boundaryKey,
+		IdentityFields: identityFieldCatalog(ks),
 	}
 	if len(loadedSkills) > 0 {
 		bootStep(7, bootSteps, "Skills loaded")

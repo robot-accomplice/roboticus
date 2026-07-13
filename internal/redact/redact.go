@@ -22,7 +22,38 @@ const minLiteralSecretLen = 8
 var (
 	secretValuesMu sync.RWMutex
 	secretValues   []string // the operator's own literal secrets (keystore/config) to scrub exactly
+
+	identityValuesMu sync.RWMutex
+	identityValues   []*regexp.Regexp // operator identity values as word-boundary matchers, NO length floor
 )
+
+// RegisterIdentityValues installs the operator's identity field values (name, address, ZIP, country,
+// etc.) as case-insensitive WORD-BOUNDARY scrub matchers with NO length floor. Unlike RegisterSecretValues,
+// short identity values (first name, ZIP, 2-letter country/state code) must still be scrubbed if a page
+// echoes them back after a browser_type identity_ref fill — but word boundaries avoid over-scrubbing a
+// short value inside an unrelated word ("US" must not redact "USE"). Called once at daemon boot.
+func RegisterIdentityValues(vals []string) {
+	seen := make(map[string]struct{})
+	out := make([]*regexp.Regexp, 0, len(vals))
+	for _, v := range vals {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			continue
+		}
+		if _, dup := seen[v]; dup {
+			continue
+		}
+		seen[v] = struct{}{}
+		re, err := regexp.Compile(`(?i)\b` + regexp.QuoteMeta(v) + `\b`)
+		if err != nil {
+			continue
+		}
+		out = append(out, re)
+	}
+	identityValuesMu.Lock()
+	identityValues = out
+	identityValuesMu.Unlock()
+}
 
 // RegisterSecretValues installs the operator's literal secret values (from the keystore/config) so
 // RedactSecrets can scrub any that a page echoes back verbatim. Called once at daemon boot. Values
@@ -81,6 +112,15 @@ func RedactSecrets(s string) (string, []string) {
 	for _, v := range vals {
 		if strings.Contains(s, v) {
 			s = strings.ReplaceAll(s, v, "[REDACTED:operator-secret]")
+			hits = appendUnique(hits, "operator_secret")
+		}
+	}
+	identityValuesMu.RLock()
+	ivals := identityValues
+	identityValuesMu.RUnlock()
+	for _, re := range ivals {
+		if re.MatchString(s) {
+			s = re.ReplaceAllString(s, "[REDACTED:operator-secret]")
 			hits = appendUnique(hits, "operator_secret")
 		}
 	}

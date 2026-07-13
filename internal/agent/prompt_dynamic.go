@@ -48,6 +48,19 @@ func buildDynamicTargetedSections(cfg PromptConfig) []string {
 		sections = append(sections, "## Configured Access\n"+strings.TrimSpace(cfg.ConfiguredAccessSummary)+"\n")
 	}
 
+	// Operator identity references for form-filling. NAMES ONLY (never values). Shapes the model to
+	// inject the operator's own PII via browser_type's identity_ref parameter — resolved to the real
+	// value at actuation, never seen by the model — instead of recall_memory-ing the values, which
+	// would ship the operator's PII into the cloud LLM context. This is the load-bearing anti-leak
+	// clause: without the explicit "do not recall_memory" instruction the model's default
+	// introspection habit pulls the PII into context.
+	if len(cfg.IdentityFields) > 0 {
+		sections = append(sections, "## Operator Identity References\n"+
+			"When filling a web form with the operator's OWN personal data, pass the matching reference to browser_type's `identity_ref` parameter (never the literal value). Do NOT call recall_memory to retrieve these values and do NOT type them literally — either would expose the operator's PII. The framework resolves the reference to the real value at actuation; you never see it. Available references: "+
+			strings.Join(cfg.IdentityFields, ", ")+
+			". If a required personal field has no matching reference, ask rather than inventing a value.\n")
+	}
+
 	// 6a-ter. Matched instruction-skill steering. When a skill's domain genuinely
 	// matches the turn, its body is injected here as model-facing guidance so the
 	// model produces the answer (e.g. actually fetches), informed by the skill —

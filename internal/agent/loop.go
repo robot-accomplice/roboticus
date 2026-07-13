@@ -270,6 +270,9 @@ type Loop struct {
 	// backing the native browser_* web-actuation tools. nil disables those tools
 	// gracefully (a clear message, not an error).
 	browser agenttools.BrowserActuator
+	// identity is the resolve-only, identity.*-scoped keystore view backing browser_type's
+	// identity_ref injection. nil disables identity_ref gracefully.
+	identity agenttools.IdentityResolver
 	// suspended is set (async approval mode only) when a gated tool call yielded the turn
 	// awaiting operator approval. Non-nil makes Run terminate with ErrTurnSuspended; a
 	// reconciler later re-runs the turn, which resumes from the persisted session.
@@ -304,6 +307,9 @@ type LoopDeps struct {
 	// Browser is the shared managed browser backing the native browser_* tools;
 	// nil disables them gracefully.
 	Browser agenttools.BrowserActuator
+	// Identity is the resolve-only, identity.*-scoped keystore view backing browser_type's
+	// identity_ref injection; nil disables identity_ref gracefully.
+	Identity agenttools.IdentityResolver
 }
 
 type ToolExecutionRecord struct {
@@ -340,6 +346,7 @@ func NewLoop(cfg LoopConfig, deps LoopDeps) *Loop {
 		littleLamb:      deps.LittleLamb,
 		fetchAsset:      deps.FetchAsset,
 		browser:         deps.Browser,
+		identity:        deps.Identity,
 	}
 }
 

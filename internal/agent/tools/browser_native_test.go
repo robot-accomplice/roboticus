@@ -135,3 +135,82 @@ func TestBrowserSetFileInput_SandboxBypass(t *testing.T) {
 		t.Fatalf("dispatched files = %+v, want [%s]", mOK.actions[0].Files, wantResolved)
 	}
 }
+
+// fakeIdentityResolver is a test IdentityResolver over an in-memory map. It enforces the same
+// identity.* namespace gate a real resolver must, so tests exercise the closed-namespace guarantee.
+type fakeIdentityResolver map[string]string
+
+func (f fakeIdentityResolver) Resolve(ref string) (string, bool) {
+	if !IsIdentityRef(ref) {
+		return "", false
+	}
+	v, ok := f[ref]
+	return v, ok && v != ""
+}
+
+// TestBrowserType_IdentityRefResolvesAtActuationWithoutLeaking is the core reference-injection
+// invariant: an identity_ref resolves to the real value that reaches the live form (property a),
+// but the value NEVER appears in the tool output returned to the model / cloud LLM (property b).
+func TestBrowserType_IdentityRefResolvesAtActuationWithoutLeaking(t *testing.T) {
+	m := &mockActuator{result: browser.ActionResult{Success: true}}
+	id := fakeIdentityResolver{"identity.email": "test.user@example.com"}
+	out, err := (&BrowserTypeTool{}).Execute(context.Background(),
+		`{"selector":"#email","identity_ref":"identity.email"}`, &Context{Browser: m, Identity: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.actions) != 1 || m.actions[0].Text != "test.user@example.com" {
+		t.Fatalf("resolved value must reach the live browser action Text; got %+v", m.actions)
+	}
+	if strings.Contains(out.Output, "test.user@example.com") {
+		t.Fatalf("resolved PII leaked into the tool output returned to the model: %q", out.Output)
+	}
+	if out.Metadata != nil {
+		t.Fatalf("identity_ref path must not surface CDP eval metadata (could echo the value): %v", out.Metadata)
+	}
+	if !strings.Contains(out.Output, "identity.email") {
+		t.Fatalf("output should name the reference, not the value: %q", out.Output)
+	}
+}
+
+// TestBrowserType_IdentityRefFailsLoudOnUnresolved proves an unresolved reference NEVER types an
+// empty string into the form (silent failure) — it surfaces an error instead.
+func TestBrowserType_IdentityRefFailsLoudOnUnresolved(t *testing.T) {
+	m := &mockActuator{}
+	out, _ := (&BrowserTypeTool{}).Execute(context.Background(),
+		`{"selector":"#email","identity_ref":"identity.email"}`, &Context{Browser: m, Identity: fakeIdentityResolver{}})
+	if len(m.actions) != 0 {
+		t.Fatal("must NOT actuate on an unresolved reference — no empty string typed into the form")
+	}
+	if !strings.Contains(out.Output, "did not resolve") {
+		t.Fatalf("must fail loud on an unresolved reference: %q", out.Output)
+	}
+}
+
+// TestBrowserType_IdentityRefRefusesNonIdentityNamespace proves the tool-level namespace gate: a
+// reference outside identity.* is refused before any resolver call, so a compromised turn cannot
+// reach wallet_passphrase / provider keys through this tool.
+func TestBrowserType_IdentityRefRefusesNonIdentityNamespace(t *testing.T) {
+	m := &mockActuator{}
+	out, _ := (&BrowserTypeTool{}).Execute(context.Background(),
+		`{"selector":"#x","identity_ref":"wallet_passphrase"}`, &Context{Browser: m, Identity: fakeIdentityResolver{"identity.x": "y"}})
+	if len(m.actions) != 0 {
+		t.Fatal("must not actuate on a non-identity reference")
+	}
+	if !strings.Contains(out.Output, "not a valid identity reference") {
+		t.Fatalf("must refuse a non-identity namespace: %q", out.Output)
+	}
+}
+
+// TestBrowserType_LiteralTextStillWorks proves the non-personal literal path is unchanged.
+func TestBrowserType_LiteralTextStillWorks(t *testing.T) {
+	m := &mockActuator{result: browser.ActionResult{Success: true}}
+	out, _ := (&BrowserTypeTool{}).Execute(context.Background(),
+		`{"selector":"#q","text":"remote solution architect"}`, &Context{Browser: m})
+	if len(m.actions) != 1 || m.actions[0].Text != "remote solution architect" {
+		t.Fatalf("literal text path regressed: %+v", m.actions)
+	}
+	if !strings.Contains(out.Output, "Entered text into") {
+		t.Fatalf("unexpected output: %q", out.Output)
+	}
+}

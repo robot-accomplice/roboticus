@@ -69,6 +69,9 @@ type executorAdapter struct {
 	// to back the native browser_* web-actuation tools. nil (browser runtime
 	// disabled) leaves those tools gracefully unavailable.
 	browser *browser.Browser
+	// identity is the resolve-only, identity.*-scoped keystore view backing browser_type's
+	// identity_ref injection. nil (no unlocked keystore) leaves identity_ref gracefully unavailable.
+	identity agenttools.IdentityResolver
 }
 
 // effectiveContextWindow resolves the context window fed to the budgeter. A known
@@ -161,6 +164,8 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	if a.browser != nil {
 		deps.Browser = a.browser
 	}
+	// a.identity is a real nil interface when no keystore, so a direct assign is safe (no typed-nil).
+	deps.Identity = a.identity
 	loop := agent.NewLoop(loopCfg, deps)
 
 	content, err := loop.Run(ctx, sess)

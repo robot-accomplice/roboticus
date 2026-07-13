@@ -258,7 +258,7 @@ func (b *daemonBuilder) phasePolicyMemory() {
 
 // ── Phase 7: Skills ─────────────────────────────────────────────────────────
 func (b *daemonBuilder) phaseSkills() error {
-	skillInv, skillMatcher, basePromptCfg, err := buildSkillsAndPrompt(b.cfg, b.store, b.tools)
+	skillInv, skillMatcher, basePromptCfg, err := buildSkillsAndPrompt(b.cfg, b.store, b.tools, b.ks)
 	if err != nil {
 		return err
 	}

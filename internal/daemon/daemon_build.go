@@ -257,6 +257,7 @@ func (b *daemonBuilder) phasePipeline() {
 			littleLamb:         buildConstrainedCaller(b.cfg),
 			boundaryKeys:       boundaryKeyReg,
 			browser:            b.browser,
+			identity:           identityResolverForConfig(b.cfg, b.ks),
 		},
 		Ingestor: &ingestorAdapter{m: b.memMgr},
 		Refiner:  &nicknameAdapter{llm: b.llmSvc, store: b.store},

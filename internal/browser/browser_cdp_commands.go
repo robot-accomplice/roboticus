@@ -33,7 +33,37 @@ func (b *Browser) cdpEvaluate(ctx context.Context, script string) ActionResult {
 	if err != nil {
 		return ActionResult{Action: ActionEvaluate, Error: err.Error()}
 	}
+	// A CDP protocol success still carries an IN-PAGE exception (bad/stale selector, thrown
+	// TypeError) in exceptionDetails. Treat that as a FAILED action rather than reporting fabricated
+	// success — a browser_type whose el.value=... threw did NOT fill the field, and reporting success
+	// would let the agent believe an application was submitted when nothing was actuated.
+	if msg := evalExceptionText(result); msg != "" {
+		return ActionResult{Action: ActionEvaluate, Error: msg}
+	}
 	return ActionResult{Action: ActionEvaluate, Success: true, Data: result}
+}
+
+// evalExceptionText extracts a human-readable message from a Runtime.evaluate result's
+// exceptionDetails, or "" if the script completed without throwing.
+func evalExceptionText(result json.RawMessage) string {
+	var r struct {
+		ExceptionDetails *struct {
+			Text      string `json:"text"`
+			Exception *struct {
+				Description string `json:"description"`
+			} `json:"exception"`
+		} `json:"exceptionDetails"`
+	}
+	if err := json.Unmarshal(result, &r); err != nil || r.ExceptionDetails == nil {
+		return ""
+	}
+	if r.ExceptionDetails.Exception != nil && r.ExceptionDetails.Exception.Description != "" {
+		return r.ExceptionDetails.Exception.Description
+	}
+	if r.ExceptionDetails.Text != "" {
+		return r.ExceptionDetails.Text
+	}
+	return "script raised an exception in the page"
 }
 
 func (b *Browser) cdpScreenshot(ctx context.Context) ActionResult {

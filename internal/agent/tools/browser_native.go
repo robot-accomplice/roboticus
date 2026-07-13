@@ -204,16 +204,18 @@ type BrowserTypeTool struct{}
 
 func (t *BrowserTypeTool) Name() string { return "browser_type" }
 func (t *BrowserTypeTool) Description() string {
-	return "Set the value of a form field matching a CSS selector in the managed browser and fire an input event."
+	return "Set the value of a form field matching a CSS selector in the managed browser and fire an input event. " +
+		"For the OPERATOR'S OWN personal data (name, email, phone, address, and other keystore identity fields), pass an identity reference in `identity_ref` (e.g. \"identity.email\"), NOT `text`: the framework resolves it to the real value at actuation, you never see the value, and it never leaves the machine or reaches the model. Do NOT recall_memory personal values and do NOT type them literally. Use `text` only for non-personal, page-derived values. Provide exactly one of text or identity_ref."
 }
 func (t *BrowserTypeTool) Risk() RiskLevel { return RiskDangerous }
 func (t *BrowserTypeTool) ParameterSchema() json.RawMessage {
-	return json.RawMessage(`{"type":"object","properties":{"selector":{"type":"string","description":"CSS selector of the input field."},"text":{"type":"string","description":"Text to enter."}},"required":["selector","text"]}`)
+	return json.RawMessage(`{"type":"object","properties":{"selector":{"type":"string","description":"CSS selector of the input field."},"text":{"type":"string","description":"Literal, non-personal text to enter. Provide exactly one of text or identity_ref."},"identity_ref":{"type":"string","description":"An identity reference like \"identity.email\" for the operator's own personal data; resolved to the real value at actuation and never exposed to you. Provide exactly one of text or identity_ref."}},"required":["selector"]}`)
 }
 func (t *BrowserTypeTool) Execute(ctx context.Context, params string, tctx *Context) (*Result, error) {
 	var p struct {
-		Selector string `json:"selector"`
-		Text     string `json:"text"`
+		Selector    string `json:"selector"`
+		Text        string `json:"text"`
+		IdentityRef string `json:"identity_ref"`
 	}
 	if err := json.Unmarshal([]byte(params), &p); err != nil {
 		return nil, fmt.Errorf("invalid params: %w", err)
@@ -221,9 +223,36 @@ func (t *BrowserTypeTool) Execute(ctx context.Context, params string, tctx *Cont
 	if strings.TrimSpace(p.Selector) == "" {
 		return &Result{Output: "selector is required", Source: "builtin"}, nil
 	}
-	res, early := runBrowserAction(ctx, tctx, &browser.BrowserAction{Kind: browser.ActionType, Selector: p.Selector, Text: p.Text})
+	ref := strings.TrimSpace(p.IdentityRef)
+	usingRef := ref != ""
+	text := p.Text
+	if usingRef {
+		// Resolve the operator's identity value AT ACTUATION. The plaintext lives only in the
+		// BrowserAction.Text below and the CDP command; it never enters the recorded tool-input
+		// (execArgs carries identity_ref, not the value) nor the output string.
+		if !IsIdentityRef(ref) {
+			return &Result{Output: fmt.Sprintf("identity_ref %q is not a valid identity reference (must be identity.<field>)", ref), Source: "builtin"}, nil
+		}
+		if tctx == nil || tctx.Identity == nil {
+			return &Result{Output: "identity resolver unavailable; cannot fill " + ref, Source: "builtin"}, nil
+		}
+		v, ok := tctx.Identity.Resolve(ref)
+		if !ok || v == "" {
+			// FAIL LOUD: never type an empty string into a form on an unresolved reference.
+			return &Result{Output: fmt.Sprintf("identity reference %q did not resolve to a stored value; refusing to type an empty value. Store it with `roboticus keystore set %s`.", ref, ref), Source: "builtin"}, nil
+		}
+		text = v
+	} else if strings.TrimSpace(p.Text) == "" {
+		return &Result{Output: "provide exactly one of text or identity_ref", Source: "builtin"}, nil
+	}
+	res, early := runBrowserAction(ctx, tctx, &browser.BrowserAction{Kind: browser.ActionType, Selector: p.Selector, Text: text})
 	if early != nil {
 		return early, nil
+	}
+	if usingRef {
+		// Name the reference, never the resolved value. Drop res.Data: the CDP eval envelope for a
+		// type action could echo the injected script (which contains the value) into Metadata.
+		return &Result{Output: fmt.Sprintf("Entered the identity value for %s into %s.", ref, p.Selector), Source: "builtin"}, nil
 	}
 	return &Result{Output: "Entered text into " + p.Selector + ".", Metadata: res.Data, Source: "builtin"}, nil
 }
