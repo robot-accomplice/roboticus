@@ -121,7 +121,7 @@ type BrowserReadPageTool struct{}
 
 func (t *BrowserReadPageTool) Name() string { return "browser_read_page" }
 func (t *BrowserReadPageTool) Description() string {
-	return "Read the current page's title, URL, and extracted text from the managed browser."
+	return "Read the current page in the managed browser: its title, URL, extracted text, AND a bounded list of the page's actionable elements (links, buttons, inputs), each tagged with a stable ref like \"e12\" plus its role/name/href. Call this BEFORE any browser_click or browser_type, and act on a ref you see here rather than authoring a CSS selector for an element you have not read. Refs are invalidated by any navigation or click, so read again after acting."
 }
 func (t *BrowserReadPageTool) Risk() RiskLevel { return RiskCaution }
 func (t *BrowserReadPageTool) ParameterSchema() json.RawMessage {
@@ -175,27 +175,33 @@ type BrowserClickTool struct{}
 
 func (t *BrowserClickTool) Name() string { return "browser_click" }
 func (t *BrowserClickTool) Description() string {
-	return "Click the first element matching a CSS selector in the managed browser."
+	return "Click an element in the managed browser. Prefer `ref` (a stable ref from the latest browser_read_page). Use `selector` only as a fallback, and only a valid standard CSS selector: :contains() and :has-text() are NOT valid CSS and will fail. If you have not read the page this turn, call browser_read_page first. Provide exactly one of ref or selector."
 }
 func (t *BrowserClickTool) Risk() RiskLevel { return RiskDangerous }
 func (t *BrowserClickTool) ParameterSchema() json.RawMessage {
-	return json.RawMessage(`{"type":"object","properties":{"selector":{"type":"string","description":"CSS selector of the element to click."}},"required":["selector"]}`)
+	return json.RawMessage(`{"type":"object","properties":{"ref":{"type":"string","description":"Stable element ref from the latest browser_read_page (e.g. \"e12\"). PREFERRED. Do not guess a ref you did not see in a read_page listing."},"selector":{"type":"string","description":"CSS selector, fallback only when no ref matches. Must be valid standard CSS (no :contains()/:has-text())."}},"required":[]}`)
 }
 func (t *BrowserClickTool) Execute(ctx context.Context, params string, tctx *Context) (*Result, error) {
 	var p struct {
+		Ref      string `json:"ref"`
 		Selector string `json:"selector"`
 	}
 	if err := json.Unmarshal([]byte(params), &p); err != nil {
 		return nil, fmt.Errorf("invalid params: %w", err)
 	}
-	if strings.TrimSpace(p.Selector) == "" {
-		return &Result{Output: "selector is required", Source: "builtin"}, nil
+	ref, sel := strings.TrimSpace(p.Ref), strings.TrimSpace(p.Selector)
+	if (ref == "") == (sel == "") {
+		return &Result{Output: "provide exactly one of ref (preferred, from browser_read_page) or selector", Source: "builtin"}, nil
 	}
-	res, early := runBrowserAction(ctx, tctx, &browser.BrowserAction{Kind: browser.ActionClick, Selector: p.Selector})
+	res, early := runBrowserAction(ctx, tctx, &browser.BrowserAction{Kind: browser.ActionClick, Ref: ref, Selector: sel})
 	if early != nil {
 		return early, nil
 	}
-	return &Result{Output: "Clicked " + p.Selector + ".", Metadata: res.Data, Source: "builtin"}, nil
+	target := sel
+	if ref != "" {
+		target = "ref " + ref
+	}
+	return &Result{Output: "Clicked " + target + ".", Metadata: res.Data, Source: "builtin"}, nil
 }
 
 // --- browser_type (execution-tier) -----------------------------------------------
@@ -204,15 +210,16 @@ type BrowserTypeTool struct{}
 
 func (t *BrowserTypeTool) Name() string { return "browser_type" }
 func (t *BrowserTypeTool) Description() string {
-	return "Set the value of a form field matching a CSS selector in the managed browser and fire an input event. " +
-		"For the OPERATOR'S OWN personal data (name, email, phone, address, and other keystore identity fields), pass an identity reference in `identity_ref` (e.g. \"identity.email\"), NOT `text`: the framework resolves it to the real value at actuation, you never see the value, and it never leaves the machine or reaches the model. Do NOT recall_memory personal values and do NOT type them literally. Use `text` only for non-personal, page-derived values. Provide exactly one of text or identity_ref."
+	return "Set the value of a form field in the managed browser and fire an input event. TARGET the field with `ref` (a stable ref from the latest browser_read_page; preferred) or `selector` (valid CSS, fallback). " +
+		"For the OPERATOR'S OWN personal data (name, email, phone, address, and other keystore identity fields), pass an identity reference in `identity_ref` (e.g. \"identity.email\") as the VALUE, NOT `text`: the framework resolves it to the real value at actuation, you never see the value, and it never leaves the machine or reaches the model. Do NOT recall_memory personal values and do NOT type them literally. Use `text` only for non-personal, page-derived values. Provide exactly one of ref/selector (target) and exactly one of text/identity_ref (value)."
 }
 func (t *BrowserTypeTool) Risk() RiskLevel { return RiskDangerous }
 func (t *BrowserTypeTool) ParameterSchema() json.RawMessage {
-	return json.RawMessage(`{"type":"object","properties":{"selector":{"type":"string","description":"CSS selector of the input field."},"text":{"type":"string","description":"Literal, non-personal text to enter. Provide exactly one of text or identity_ref."},"identity_ref":{"type":"string","description":"An identity reference like \"identity.email\" for the operator's own personal data; resolved to the real value at actuation and never exposed to you. Provide exactly one of text or identity_ref."}},"required":["selector"]}`)
+	return json.RawMessage(`{"type":"object","properties":{"ref":{"type":"string","description":"Stable element ref from the latest browser_read_page (e.g. \"e14\"). PREFERRED target. Provide exactly one of ref or selector."},"selector":{"type":"string","description":"CSS selector of the input field, fallback target. Provide exactly one of ref or selector."},"text":{"type":"string","description":"Literal, non-personal value to enter. Provide exactly one of text or identity_ref."},"identity_ref":{"type":"string","description":"An identity reference like \"identity.email\" for the operator's own personal data; resolved to the real value at actuation and never exposed to you. Provide exactly one of text or identity_ref."}},"required":[]}`)
 }
 func (t *BrowserTypeTool) Execute(ctx context.Context, params string, tctx *Context) (*Result, error) {
 	var p struct {
+		Ref         string `json:"ref"`
 		Selector    string `json:"selector"`
 		Text        string `json:"text"`
 		IdentityRef string `json:"identity_ref"`
@@ -220,41 +227,46 @@ func (t *BrowserTypeTool) Execute(ctx context.Context, params string, tctx *Cont
 	if err := json.Unmarshal([]byte(params), &p); err != nil {
 		return nil, fmt.Errorf("invalid params: %w", err)
 	}
-	if strings.TrimSpace(p.Selector) == "" {
-		return &Result{Output: "selector is required", Source: "builtin"}, nil
+	targetRef, targetSel := strings.TrimSpace(p.Ref), strings.TrimSpace(p.Selector)
+	if (targetRef == "") == (targetSel == "") {
+		return &Result{Output: "provide exactly one of ref (preferred, from browser_read_page) or selector to target the field", Source: "builtin"}, nil
 	}
-	ref := strings.TrimSpace(p.IdentityRef)
-	usingRef := ref != ""
+	targetDesc := targetSel
+	if targetRef != "" {
+		targetDesc = "ref " + targetRef
+	}
+	idRef := strings.TrimSpace(p.IdentityRef)
+	usingIdentity := idRef != ""
 	text := p.Text
-	if usingRef {
+	if usingIdentity {
 		// Resolve the operator's identity value AT ACTUATION. The plaintext lives only in the
 		// BrowserAction.Text below and the CDP command; it never enters the recorded tool-input
 		// (execArgs carries identity_ref, not the value) nor the output string.
-		if !IsIdentityRef(ref) {
-			return &Result{Output: fmt.Sprintf("identity_ref %q is not a valid identity reference (must be identity.<field>)", ref), Source: "builtin"}, nil
+		if !IsIdentityRef(idRef) {
+			return &Result{Output: fmt.Sprintf("identity_ref %q is not a valid identity reference (must be identity.<field>)", idRef), Source: "builtin"}, nil
 		}
 		if tctx == nil || tctx.Identity == nil {
-			return &Result{Output: "identity resolver unavailable; cannot fill " + ref, Source: "builtin"}, nil
+			return &Result{Output: "identity resolver unavailable; cannot fill " + idRef, Source: "builtin"}, nil
 		}
-		v, ok := tctx.Identity.Resolve(ref)
+		v, ok := tctx.Identity.Resolve(idRef)
 		if !ok || v == "" {
 			// FAIL LOUD: never type an empty string into a form on an unresolved reference.
-			return &Result{Output: fmt.Sprintf("identity reference %q did not resolve to a stored value; refusing to type an empty value. Store it with `roboticus keystore set %s`.", ref, ref), Source: "builtin"}, nil
+			return &Result{Output: fmt.Sprintf("identity reference %q did not resolve to a stored value; refusing to type an empty value. Store it with `roboticus keystore set %s`.", idRef, idRef), Source: "builtin"}, nil
 		}
 		text = v
 	} else if strings.TrimSpace(p.Text) == "" {
-		return &Result{Output: "provide exactly one of text or identity_ref", Source: "builtin"}, nil
+		return &Result{Output: "provide exactly one of text or identity_ref for the value", Source: "builtin"}, nil
 	}
-	res, early := runBrowserAction(ctx, tctx, &browser.BrowserAction{Kind: browser.ActionType, Selector: p.Selector, Text: text})
+	res, early := runBrowserAction(ctx, tctx, &browser.BrowserAction{Kind: browser.ActionType, Ref: targetRef, Selector: targetSel, Text: text})
 	if early != nil {
 		return early, nil
 	}
-	if usingRef {
+	if usingIdentity {
 		// Name the reference, never the resolved value. Drop res.Data: the CDP eval envelope for a
 		// type action could echo the injected script (which contains the value) into Metadata.
-		return &Result{Output: fmt.Sprintf("Entered the identity value for %s into %s.", ref, p.Selector), Source: "builtin"}, nil
+		return &Result{Output: fmt.Sprintf("Entered the identity value for %s into %s.", idRef, targetDesc), Source: "builtin"}, nil
 	}
-	return &Result{Output: "Entered text into " + p.Selector + ".", Metadata: res.Data, Source: "builtin"}, nil
+	return &Result{Output: "Entered text into " + targetDesc + ".", Metadata: res.Data, Source: "builtin"}, nil
 }
 
 // --- browser_set_file_input (execution-tier) -------------------------------------
@@ -263,22 +275,24 @@ type BrowserSetFileInputTool struct{}
 
 func (t *BrowserSetFileInputTool) Name() string { return "browser_set_file_input" }
 func (t *BrowserSetFileInputTool) Description() string {
-	return "Attach one or more local files to a file <input> matched by a CSS selector, so a document (e.g. a résumé) can be uploaded without a native file dialog. Provide absolute file paths. The form is still submitted separately (browser_click)."
+	return "Attach one or more local files to a file <input>, targeted by `ref` (from browser_read_page; preferred) or `selector` (CSS, fallback), so a document (e.g. a résumé) can be uploaded without a native file dialog. Provide absolute file paths. The form is still submitted separately (browser_click)."
 }
 func (t *BrowserSetFileInputTool) Risk() RiskLevel { return RiskDangerous }
 func (t *BrowserSetFileInputTool) ParameterSchema() json.RawMessage {
-	return json.RawMessage(`{"type":"object","properties":{"selector":{"type":"string","description":"CSS selector of the file input element."},"files":{"type":"array","items":{"type":"string"},"description":"Absolute local file paths to attach."}},"required":["selector","files"]}`)
+	return json.RawMessage(`{"type":"object","properties":{"ref":{"type":"string","description":"Stable element ref of the file input from the latest browser_read_page (e.g. \"e9\"). PREFERRED. Provide exactly one of ref or selector."},"selector":{"type":"string","description":"CSS selector of the file input element, fallback. Provide exactly one of ref or selector."},"files":{"type":"array","items":{"type":"string"},"description":"Absolute local file paths to attach."}},"required":["files"]}`)
 }
 func (t *BrowserSetFileInputTool) Execute(ctx context.Context, params string, tctx *Context) (*Result, error) {
 	var p struct {
+		Ref      string   `json:"ref"`
 		Selector string   `json:"selector"`
 		Files    []string `json:"files"`
 	}
 	if err := json.Unmarshal([]byte(params), &p); err != nil {
 		return nil, fmt.Errorf("invalid params: %w", err)
 	}
-	if strings.TrimSpace(p.Selector) == "" {
-		return &Result{Output: "selector is required", Source: "builtin"}, nil
+	targetRef, targetSel := strings.TrimSpace(p.Ref), strings.TrimSpace(p.Selector)
+	if (targetRef == "") == (targetSel == "") {
+		return &Result{Output: "provide exactly one of ref (preferred, from browser_read_page) or selector to target the file input", Source: "builtin"}, nil
 	}
 	if len(p.Files) == 0 {
 		return &Result{Output: "at least one file path is required", Source: "builtin"}, nil
@@ -300,7 +314,7 @@ func (t *BrowserSetFileInputTool) Execute(ctx context.Context, params string, tc
 		}
 		resolved[i] = r
 	}
-	res, early := runBrowserAction(ctx, tctx, &browser.BrowserAction{Kind: browser.ActionSetFileInput, Selector: p.Selector, Files: resolved})
+	res, early := runBrowserAction(ctx, tctx, &browser.BrowserAction{Kind: browser.ActionSetFileInput, Ref: targetRef, Selector: targetSel, Files: resolved})
 	if early != nil {
 		return early, nil
 	}

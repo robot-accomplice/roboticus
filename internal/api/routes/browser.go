@@ -47,6 +47,7 @@ func BrowserStop(b browser.Runtime) http.HandlerFunc {
 type browserActionRequest struct {
 	Action   browser.ActionKind `json:"action"`
 	URL      string             `json:"url,omitempty"`
+	Ref      string             `json:"ref,omitempty"`
 	Selector string             `json:"selector,omitempty"`
 	Text     string             `json:"text,omitempty"`
 	Script   string             `json:"script,omitempty"`
@@ -68,6 +69,7 @@ func BrowserAction(b browser.Runtime) http.HandlerFunc {
 		action := &browser.BrowserAction{
 			Kind:     req.Action,
 			URL:      req.URL,
+			Ref:      req.Ref,
 			Selector: req.Selector,
 			Text:     req.Text,
 			Script:   req.Script,

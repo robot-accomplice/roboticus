@@ -87,6 +87,34 @@ func validateSelector(sel string) error {
 	return nil
 }
 
+// validateRefOrSelector enforces that a click/type/set-file action targets EXACTLY ONE of a
+// read_page ref (preferred) or a raw CSS selector (fallback), and validates whichever is present.
+func validateRefOrSelector(action *BrowserAction) error {
+	hasRef := strings.TrimSpace(action.Ref) != ""
+	hasSel := strings.TrimSpace(action.Selector) != ""
+	if hasRef == hasSel {
+		return fmt.Errorf("browser: provide exactly one of ref or selector")
+	}
+	if hasRef {
+		return validateRef(action.Ref)
+	}
+	return validateSelector(action.Selector)
+}
+
+// validateRef bounds a stable element ref to a short alphanumeric/underscore token, so it can be
+// safely interpolated into the [data-rbt-ref="..."] attribute selector with no injection surface.
+func validateRef(ref string) error {
+	if len(ref) == 0 || len(ref) > 32 {
+		return fmt.Errorf("browser: invalid ref length (expected a short token from browser_read_page)")
+	}
+	for _, r := range ref {
+		if r != '_' && !(r >= '0' && r <= '9') && !(r >= 'a' && r <= 'z') && !(r >= 'A' && r <= 'Z') {
+			return fmt.Errorf("browser: invalid ref %q (alphanumeric/underscore only, from browser_read_page)", ref)
+		}
+	}
+	return nil
+}
+
 // validateExpression checks a JavaScript expression for safety.
 // It rejects expressions that exceed the maximum length.
 func validateExpression(expr string) error {
@@ -114,9 +142,9 @@ func validateAction(action *BrowserAction) error {
 	case ActionEvaluate:
 		return validateExpression(action.Script)
 	case ActionClick, ActionType:
-		return validateSelector(action.Selector)
+		return validateRefOrSelector(action)
 	case ActionSetFileInput:
-		if err := validateSelector(action.Selector); err != nil {
+		if err := validateRefOrSelector(action); err != nil {
 			return err
 		}
 		return validateFileInputPaths(action.Files)

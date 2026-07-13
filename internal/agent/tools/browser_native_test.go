@@ -214,3 +214,40 @@ func TestBrowserType_LiteralTextStillWorks(t *testing.T) {
 		t.Fatalf("unexpected output: %q", out.Output)
 	}
 }
+
+// TestBrowserClick_RefTargetsByRef proves browser_click targets a read_page ref via BrowserAction.Ref
+// (not a guessed selector), and rejects ambiguous ref+selector or neither.
+func TestBrowserClick_RefTargetsByRef(t *testing.T) {
+	m := &mockActuator{result: browser.ActionResult{Success: true}}
+	out, _ := (&BrowserClickTool{}).Execute(context.Background(), `{"ref":"e12"}`, &Context{Browser: m})
+	if len(m.actions) != 1 || m.actions[0].Ref != "e12" || m.actions[0].Selector != "" {
+		t.Fatalf("click by ref must set BrowserAction.Ref only: %+v", m.actions)
+	}
+	if !strings.Contains(out.Output, "e12") {
+		t.Fatalf("output should name the ref: %q", out.Output)
+	}
+	both := &mockActuator{result: browser.ActionResult{Success: true}}
+	o2, _ := (&BrowserClickTool{}).Execute(context.Background(), `{"ref":"e1","selector":"#x"}`, &Context{Browser: both})
+	if len(both.actions) != 0 || !strings.Contains(o2.Output, "exactly one") {
+		t.Fatalf("ref+selector must be rejected without actuation: %q %+v", o2.Output, both.actions)
+	}
+	none := &mockActuator{result: browser.ActionResult{Success: true}}
+	o3, _ := (&BrowserClickTool{}).Execute(context.Background(), `{}`, &Context{Browser: none})
+	if len(none.actions) != 0 || !strings.Contains(o3.Output, "exactly one") {
+		t.Fatalf("neither ref nor selector must be rejected: %q", o3.Output)
+	}
+}
+
+// TestBrowserType_RefTargetPlusIdentityValue proves the ref target composes with the identity value:
+// the field is targeted by ref, filled with the resolved identity value, and the value never leaks.
+func TestBrowserType_RefTargetPlusIdentityValue(t *testing.T) {
+	m := &mockActuator{result: browser.ActionResult{Success: true}}
+	id := fakeIdentityResolver{"identity.email": "test.user@example.com"}
+	out, _ := (&BrowserTypeTool{}).Execute(context.Background(), `{"ref":"e14","identity_ref":"identity.email"}`, &Context{Browser: m, Identity: id})
+	if len(m.actions) != 1 || m.actions[0].Ref != "e14" || m.actions[0].Text != "test.user@example.com" {
+		t.Fatalf("type by ref must set Ref + resolved value: %+v", m.actions)
+	}
+	if strings.Contains(out.Output, "test.user@example.com") {
+		t.Fatalf("resolved value leaked into output: %q", out.Output)
+	}
+}

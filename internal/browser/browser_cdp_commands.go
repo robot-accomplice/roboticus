@@ -77,20 +77,78 @@ func (b *Browser) cdpScreenshot(ctx context.Context) ActionResult {
 	return ActionResult{Action: ActionScreenshot, Success: true, Data: result}
 }
 
+// readPageJS enumerates the current page's VISIBLE, actionable elements, stamps each with a stable
+// data-rbt-ref so a later click/type can find it back, and returns a bounded, PII-safe record set
+// (no input values; href pathname only). This turns read_page into the single source of real element
+// references so the agent targets observed elements instead of guessing CSS selectors.
+const readPageJS = `(function(){
+  var out={url:document.URL,title:document.title,text:document.body?document.body.innerText:'',elements:[]};
+  document.querySelectorAll('[data-rbt-ref]').forEach(function(el){el.removeAttribute('data-rbt-ref')});
+  var sel='a[href],button,input:not([type=hidden]),select,textarea,[role=button],[role=link],[role=checkbox],[role=tab],[role=menuitem],[contenteditable=true],summary';
+  var els=document.querySelectorAll(sel),n=0,cap=150;
+  for(var i=0;i<els.length&&n<cap;i++){
+    var el=els[i];
+    if(!el.getClientRects().length)continue;
+    var st=getComputedStyle(el);
+    if(st.visibility==='hidden'||st.display==='none')continue;
+    if(el.disabled)continue;
+    var ref='e'+n;el.setAttribute('data-rbt-ref',ref);
+    var name=((el.getAttribute('aria-label')||el.getAttribute('name')||el.getAttribute('placeholder')||(el.textContent||'').trim()||'')+'').replace(/\s+/g,' ').slice(0,60);
+    var href=el.getAttribute('href')||'';
+    if(href){try{href=new URL(href,document.baseURI).pathname}catch(e){}}
+    var rec={ref:ref,tag:el.tagName.toLowerCase(),role:el.getAttribute('role')||'',name:name};
+    if(el.type)rec.type=el.type;
+    if(href)rec.href=href;
+    out.elements.push(rec);n++;
+  }
+  if(els.length>cap)out.more=els.length-cap;
+  return out;
+})()`
+
 func (b *Browser) cdpReadPage(ctx context.Context) ActionResult {
-	return b.cdpEvaluate(ctx, `({url: document.URL, title: document.title, text: document.body.innerText, htmlLength: document.documentElement.outerHTML.length})`)
+	return b.cdpEvaluate(ctx, readPageJS)
 }
 
-// cdpSetFileInput sets files on a file <input> matched by selector. It resolves the element to a
-// live objectId (Runtime.evaluate) and hands it to DOM.setFileInputFiles — a privileged CDP op
-// that page JavaScript cannot perform (browsers block setting input.files), which is exactly why a
-// dedicated tool is needed for résumé/document uploads that would otherwise require a native dialog.
-func (b *Browser) cdpSetFileInput(ctx context.Context, selector string, files []string) ActionResult {
+// elementLookupJS returns a document.querySelector(...) expression targeting a stamped ref
+// (preferred, from read_page) or a raw CSS selector (fallback). The ref is validated alnum upstream
+// (security.go) so it is safe to interpolate into the attribute selector.
+func elementLookupJS(action *BrowserAction) string {
+	if action.Ref != "" {
+		return fmt.Sprintf(`document.querySelector('[data-rbt-ref=%q]')`, action.Ref)
+	}
+	return fmt.Sprintf(`document.querySelector(%q)`, action.Selector)
+}
+
+// staleRefError is the in-page throw when a ref/selector matches nothing; evalExceptionText turns it
+// into a FAILED ActionResult (no fabricated success), telling the agent to re-read for fresh refs.
+const staleRefError = `element not found; the ref or selector matched nothing (the page likely changed). Re-run browser_read_page for fresh refs, then retry.`
+
+func (b *Browser) cdpClick(ctx context.Context, action *BrowserAction) ActionResult {
+	script := fmt.Sprintf(`(function(){var el=%s;if(!el)throw new Error(%q);el.click();return true;})()`, elementLookupJS(action), staleRefError)
+	res := b.cdpEvaluate(ctx, script)
+	res.Action = ActionClick
+	return res
+}
+
+func (b *Browser) cdpType(ctx context.Context, action *BrowserAction) ActionResult {
+	// action.Text is set on the element for actuation ONLY; the function returns true (never the
+	// value), and the not-found error never includes it, so a resolved identity value cannot leak.
+	script := fmt.Sprintf(`(function(){var el=%s;if(!el)throw new Error(%q);el.value=%q;el.dispatchEvent(new Event('input',{bubbles:true}));return true;})()`, elementLookupJS(action), staleRefError, action.Text)
+	res := b.cdpEvaluate(ctx, script)
+	res.Action = ActionType
+	return res
+}
+
+// cdpSetFileInput sets files on a file <input> matched by ref (preferred) or selector. It resolves
+// the element to a live objectId (Runtime.evaluate) and hands it to DOM.setFileInputFiles — a
+// privileged CDP op that page JavaScript cannot perform (browsers block setting input.files), which
+// is why a dedicated tool is needed for résumé/document uploads that would else require a dialog.
+func (b *Browser) cdpSetFileInput(ctx context.Context, action *BrowserAction) ActionResult {
 	if b.session == nil {
 		return ActionResult{Action: ActionSetFileInput, Error: "no CDP session"}
 	}
 	evalRes, err := b.session.SendCommand(ctx, "Runtime.evaluate", map[string]any{
-		"expression":    fmt.Sprintf("document.querySelector(%q)", selector),
+		"expression":    elementLookupJS(action),
 		"returnByValue": false,
 	})
 	if err != nil {
@@ -102,10 +160,10 @@ func (b *Browser) cdpSetFileInput(ctx context.Context, selector string, files []
 		} `json:"result"`
 	}
 	if e := json.Unmarshal(evalRes, &ev); e != nil || ev.Result.ObjectID == "" {
-		return ActionResult{Action: ActionSetFileInput, Error: "file input element not found for selector: " + selector}
+		return ActionResult{Action: ActionSetFileInput, Error: "file input element not found; re-run browser_read_page for fresh refs"}
 	}
 	if _, err := b.session.SendCommand(ctx, "DOM.setFileInputFiles", map[string]any{
-		"files":    files,
+		"files":    action.Files,
 		"objectId": ev.Result.ObjectID,
 	}); err != nil {
 		return ActionResult{Action: ActionSetFileInput, Error: err.Error()}

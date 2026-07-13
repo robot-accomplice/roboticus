@@ -61,6 +61,15 @@ func buildDynamicTargetedSections(cfg PromptConfig) []string {
 			". If a required personal field has no matching reference, ask rather than inventing a value.\n")
 	}
 
+	// Web Actuation. Shapes reliable browser navigation: read-first, act on real element refs, and
+	// never fabricate a selector or URL. Gated on the browser read tool being on the turn surface.
+	if promptHasTool(cfg.ToolNames, "browser_read_page") {
+		sections = append(sections, "## Web Actuation\n"+
+			"To click or type on a web page, FIRST call browser_read_page to get the current element refs, THEN act on a ref (e.g. browser_click {\"ref\":\"e12\"}). Do not author a CSS selector for an element you have not just read, and never use :contains() or :has-text() (they are not valid CSS and always fail). "+
+			"Navigate only to a URL you actually observed: a real link from a browser_read_page listing (act on its ref) or a URL the operator gave you. Do NOT construct, guess, or complete a URL from a pattern (e.g. inventing /listings/detail/<id>); if you cannot see a link to the destination, read the current page and follow the ref that leads there. "+
+			"Refs come only from the most recent browser_read_page on the current page and are invalidated by any navigation or click, so read the page again after you act. If an action fails, read the page again for fresh refs and retry; only if the element is still not listed may you fall back to a valid CSS selector; if neither works, report what you observed rather than inventing a selector or URL.\n")
+	}
+
 	// 6a-ter. Matched instruction-skill steering. When a skill's domain genuinely
 	// matches the turn, its body is injected here as model-facing guidance so the
 	// model produces the answer (e.g. actually fetches), informed by the skill —
