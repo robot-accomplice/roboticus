@@ -124,7 +124,7 @@ func (l *Loop) stepPersisting(ctx context.Context, session *Session) {
 	// didn't say" replies, so the model stays grounded without an output-matching guard.
 	remainder := "You now have new tool results above. If more tool calls are needed to complete the task, make them now; otherwise write the final answer grounded in what the tools actually returned."
 	if lastToolObservationIsWebRead(session) {
-		remainder = "You now have web content above from the page(s) you fetched. Base your answer only on that retrieved content — cite the specific text you actually read, not prior knowledge. If the fetched page did not contain the answer, say so plainly rather than filling the gap from memory. If you still need to open or fetch another source, do that now; otherwise write the final answer grounded strictly in the retrieved page content."
+		remainder = "You now have web content above from the page(s) you fetched. Base your answer only on that retrieved content; cite the specific text you actually read, not prior knowledge. If the fetched page did not contain the answer, say so plainly rather than filling the gap from memory. If you still need to open or fetch another source, do that now; otherwise write the final answer grounded strictly in the retrieved page content."
 	}
 	artifact := session.BuildContinuationArtifact(remainder, continuationInstruction)
 	session.SetContinuationArtifact(&artifact)

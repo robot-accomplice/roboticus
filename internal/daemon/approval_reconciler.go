@@ -140,7 +140,7 @@ func (d *Daemon) finishResume(ctx context.Context, repo *db.ApprovalsRepository,
 		if rerr := repo.RecordResumeError(ctx, row.ID, err.Error()); rerr != nil {
 			log.Warn().Err(rerr).Str("approval", row.ID).Msg("approval reconciler: failed to dead-letter the stranded resume")
 		}
-		log.Error().Err(err).Str("approval", row.ID).Msg("approval reconciler: resumed turn errored after claim; dead-lettered, NOT retrying (at-most-once — avoids double-executing an approved tool)")
+		log.Error().Err(err).Str("approval", row.ID).Msg("approval reconciler: resumed turn errored after claim; dead-lettered, NOT retrying (at-most-once, avoids double-executing an approved tool)")
 		return
 	}
 	if outcome != nil && outcome.Parked {

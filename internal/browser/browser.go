@@ -218,7 +218,7 @@ func (b *Browser) startLocked() error {
 	// that UNRELATED browser — after which Stop() kills the wrong (our) process and leaks the orphan.
 	// Refuse loudly instead of attaching to an unknown browser (single-instance discipline, fail-loud).
 	if b.cdpEndpointResponds() {
-		return fmt.Errorf("browser: CDP port %d is already serving; a prior browser or an orphaned daemon may be running — stop it before starting", b.cfg.CDPPort)
+		return fmt.Errorf("browser: CDP port %d is already serving; a prior browser or an orphaned daemon may be running; stop it before starting", b.cfg.CDPPort)
 	}
 
 	args := []string{

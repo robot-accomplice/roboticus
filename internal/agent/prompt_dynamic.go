@@ -56,7 +56,7 @@ func buildDynamicTargetedSections(cfg PromptConfig) []string {
 	// introspection habit pulls the PII into context.
 	if len(cfg.IdentityFields) > 0 {
 		sections = append(sections, "## Operator Identity References\n"+
-			"When filling a web form with the operator's OWN personal data, pass the matching reference to browser_type's `identity_ref` parameter (never the literal value). Do NOT call recall_memory to retrieve these values and do NOT type them literally — either would expose the operator's PII. The framework resolves the reference to the real value at actuation; you never see it. Available references: "+
+			"When filling a web form with the operator's OWN personal data, pass the matching reference to browser_type's `identity_ref` parameter (never the literal value). Do NOT call recall_memory to retrieve these values and do NOT type them literally; either would expose the operator's PII. The framework resolves the reference to the real value at actuation; you never see it. Available references: "+
 			strings.Join(cfg.IdentityFields, ", ")+
 			". If a required personal field has no matching reference, ask rather than inventing a value.\n")
 	}
