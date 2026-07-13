@@ -108,7 +108,8 @@ func validateRef(ref string) error {
 		return fmt.Errorf("browser: invalid ref length (expected a short token from browser_read_page)")
 	}
 	for _, r := range ref {
-		if r != '_' && !(r >= '0' && r <= '9') && !(r >= 'a' && r <= 'z') && !(r >= 'A' && r <= 'Z') {
+		isAlnum := r == '_' || (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')
+		if !isAlnum {
 			return fmt.Errorf("browser: invalid ref %q (alphanumeric/underscore only, from browser_read_page)", ref)
 		}
 	}
