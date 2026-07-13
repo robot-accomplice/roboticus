@@ -82,7 +82,8 @@ func (b *Browser) cdpScreenshot(ctx context.Context) ActionResult {
 // (no input values; href pathname only). This turns read_page into the single source of real element
 // references so the agent targets observed elements instead of guessing CSS selectors.
 const readPageJS = `(function(){
-  var out={url:document.URL,title:document.title,text:document.body?document.body.innerText:'',elements:[]};
+  var txt=(document.body?document.body.innerText:'').replace(/\n\s*\n\s*\n+/g,'\n\n');
+  var out={url:document.URL,title:document.title,text:txt,elements:[]};
   document.querySelectorAll('[data-rbt-ref]').forEach(function(el){el.removeAttribute('data-rbt-ref')});
   var sel='a[href],button,input:not([type=hidden]),select,textarea,[role=button],[role=link],[role=checkbox],[role=tab],[role=menuitem],[contenteditable=true],summary';
   var els=document.querySelectorAll(sel),n=0,cap=150;
