@@ -29,3 +29,29 @@ func TestRegisterIdentityValues_WordBoundaryNoFloor(t *testing.T) {
 		t.Fatalf("standalone 'Sam' must be scrubbed: %q", red)
 	}
 }
+
+// TestRegisterCredentialValues_ExactSubstringNoFloor locks the credential scrub contract: a SHORT
+// password containing non-word characters is scrubbed on read-back — the case both the 8-char secret
+// floor (RegisterSecretValues skips it) and word-boundary matching (RegisterIdentityValues would not
+// fire around '@'/'!') miss.
+func TestRegisterCredentialValues_ExactSubstringNoFloor(t *testing.T) {
+	t.Cleanup(func() { RegisterCredentialValues(nil) })
+	RegisterCredentialValues([]string{"p@ss1"}) // 5 chars, below the secret floor, non-word chars
+
+	red, hits := RedactSecrets("Login echoed back: p@ss1 (bad)")
+	if strings.Contains(red, "p@ss1") {
+		t.Fatalf("short credential value must be scrubbed on read-back: %q", red)
+	}
+	if !strings.Contains(red, "[REDACTED:operator-credential]") {
+		t.Fatalf("expected credential redaction marker: %q", red)
+	}
+	found := false
+	for _, h := range hits {
+		if h == "operator_credential" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected operator_credential hit for RCA trail; got %v", hits)
+	}
+}

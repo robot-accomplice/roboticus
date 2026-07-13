@@ -137,11 +137,12 @@ func TestBrowserSetFileInput_SandboxBypass(t *testing.T) {
 }
 
 // fakeIdentityResolver is a test IdentityResolver over an in-memory map. It enforces the same
-// identity.* namespace gate a real resolver must, so tests exercise the closed-namespace guarantee.
+// identity.*/credential.* namespace gate a real resolver must, so tests exercise the closed-namespace
+// guarantee for both PII and login-secret references.
 type fakeIdentityResolver map[string]string
 
 func (f fakeIdentityResolver) Resolve(ref string) (string, bool) {
-	if !IsIdentityRef(ref) {
+	if !IsIdentityRef(ref) && !IsCredentialRef(ref) {
 		return "", false
 	}
 	v, ok := f[ref]
@@ -199,6 +200,63 @@ func TestBrowserType_IdentityRefRefusesNonIdentityNamespace(t *testing.T) {
 	}
 	if !strings.Contains(out.Output, "not a valid identity reference") {
 		t.Fatalf("must refuse a non-identity namespace: %q", out.Output)
+	}
+}
+
+// TestBrowserType_CredentialRefResolvesAtActuationWithoutLeaking is the credential twin of the
+// identity invariant: a credential_ref resolves to the real login secret that reaches the live form,
+// but the secret NEVER appears in the tool output returned to the model / cloud LLM.
+func TestBrowserType_CredentialRefResolvesAtActuationWithoutLeaking(t *testing.T) {
+	m := &mockActuator{result: browser.ActionResult{Success: true}}
+	// A short password with a non-word character — the case the exact-substring, no-floor credential
+	// redaction exists for, and which must still resolve+inject correctly.
+	id := fakeIdentityResolver{"credential.portal_password": "p@ss1"}
+	out, err := (&BrowserTypeTool{}).Execute(context.Background(),
+		`{"ref":"e7","credential_ref":"credential.portal_password"}`, &Context{Browser: m, Identity: id})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.actions) != 1 || m.actions[0].Text != "p@ss1" {
+		t.Fatalf("resolved secret must reach the live browser action Text; got %+v", m.actions)
+	}
+	if strings.Contains(out.Output, "p@ss1") {
+		t.Fatalf("resolved credential leaked into the tool output returned to the model: %q", out.Output)
+	}
+	if out.Metadata != nil {
+		t.Fatalf("credential_ref path must not surface CDP eval metadata (could echo the value): %v", out.Metadata)
+	}
+	if !strings.Contains(out.Output, "credential.portal_password") {
+		t.Fatalf("output should name the reference, not the value: %q", out.Output)
+	}
+}
+
+// TestBrowserType_CredentialRefRefusesNonCredentialNamespace proves the tool-level namespace gate for
+// credentials: a reference outside credential.* passed as credential_ref is refused before any
+// resolver call, so this parameter cannot be used to reach wallet_passphrase / provider keys.
+func TestBrowserType_CredentialRefRefusesNonCredentialNamespace(t *testing.T) {
+	m := &mockActuator{}
+	out, _ := (&BrowserTypeTool{}).Execute(context.Background(),
+		`{"ref":"e1","credential_ref":"wallet_passphrase"}`, &Context{Browser: m, Identity: fakeIdentityResolver{"identity.x": "y"}})
+	if len(m.actions) != 0 {
+		t.Fatal("must not actuate on a non-credential reference")
+	}
+	if !strings.Contains(out.Output, "not a valid credential reference") {
+		t.Fatalf("must refuse a non-credential namespace: %q", out.Output)
+	}
+}
+
+// TestBrowserType_RejectsMultipleValueSources proves the exactly-one-of value guard: supplying both a
+// literal and a reference (or two references) is refused, so a value cannot be smuggled past the
+// reference path by also setting text.
+func TestBrowserType_RejectsMultipleValueSources(t *testing.T) {
+	m := &mockActuator{}
+	out, _ := (&BrowserTypeTool{}).Execute(context.Background(),
+		`{"ref":"e1","text":"literal","credential_ref":"credential.pw"}`, &Context{Browser: m, Identity: fakeIdentityResolver{"credential.pw": "x"}})
+	if len(m.actions) != 0 {
+		t.Fatal("must not actuate when more than one value source is provided")
+	}
+	if !strings.Contains(out.Output, "exactly one value source") {
+		t.Fatalf("must refuse multiple value sources: %q", out.Output)
 	}
 }
 

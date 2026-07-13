@@ -7,11 +7,11 @@ import (
 	"roboticus/internal/core"
 )
 
-// identityResolverForConfig returns the identity resolver ONLY when the browser backend is the
-// confined native CDP path. Other backends (e.g. the agent_browser subprocess) pass tool values as
-// os/exec argv, which would expose the operator's resolved PII via ps / /proc/<pid>/cmdline; on those
-// backends identity_ref fails loud ("identity resolver unavailable") rather than leaking. (Security
-// review finding 4.)
+// identityResolverForConfig returns the identity/credential resolver ONLY when the browser backend is
+// the confined native CDP path. Other backends (e.g. the agent_browser subprocess) pass tool values
+// as os/exec argv, which would expose the operator's resolved PII — or, worse, a resolved password —
+// via ps / /proc/<pid>/cmdline; on those backends identity_ref/credential_ref fail loud ("identity
+// resolver unavailable") rather than leaking. (Security review finding 4.)
 func identityResolverForConfig(cfg *core.Config, ks *core.Keystore) agenttools.IdentityResolver {
 	backend := strings.ToLower(strings.TrimSpace(cfg.Browser.Backend))
 	if backend != "" && backend != strings.ToLower(core.DefaultBrowserBackend) {
@@ -20,14 +20,16 @@ func identityResolverForConfig(cfg *core.Config, ks *core.Keystore) agenttools.I
 	return newKeystoreIdentityResolver(ks)
 }
 
-// keystoreIdentityResolver is the resolve-only, identity.*-scoped view over the operator's keystore
-// that backs browser_type's identity_ref injection. It gates on the "identity." prefix BEFORE any
-// keystore access, so it can never read wallet_passphrase, provider *_api_key, or tokens — the agent
-// emits a reference from a closed namespace, never a filesystem path or a raw keystore handle.
+// keystoreIdentityResolver is the resolve-only view over the operator's keystore that backs
+// browser_type's identity_ref/credential_ref injection. It gates on the "identity." / "credential."
+// prefixes BEFORE any keystore access, so it can never read wallet_passphrase, provider *_api_key, or
+// tokens — the agent emits a reference from a closed namespace, never a filesystem path or a raw
+// keystore handle.
 type keystoreIdentityResolver struct{ ks *core.Keystore }
 
 // newKeystoreIdentityResolver returns a resolver over ks, or nil when there is no unlocked keystore
-// (which disables identity_ref cleanly — the tool then reports "identity resolver unavailable").
+// (which disables identity_ref/credential_ref cleanly — the tool then reports "identity resolver
+// unavailable").
 func newKeystoreIdentityResolver(ks *core.Keystore) agenttools.IdentityResolver {
 	if ks == nil || !ks.IsUnlocked() {
 		return nil
@@ -37,7 +39,8 @@ func newKeystoreIdentityResolver(ks *core.Keystore) agenttools.IdentityResolver 
 
 func (r keystoreIdentityResolver) Resolve(ref string) (string, bool) {
 	ref = strings.TrimSpace(ref)
-	if !agenttools.IsIdentityRef(ref) { // namespace gate, before any keystore access
+	// Namespace gate, before any keystore access: only the two closed reference namespaces resolve.
+	if !agenttools.IsIdentityRef(ref) && !agenttools.IsCredentialRef(ref) {
 		return "", false
 	}
 	// identity.email was stored under identity.email_api_key (keystoreSetName canonicalization);
@@ -55,6 +58,19 @@ func (r keystoreIdentityResolver) Resolve(ref string) (string, bool) {
 // ("identity.email", "identity.full_name", ...) for the agent's prompt catalog. It never returns
 // values, and strips the "_api_key" storage suffix so the names match the reference the agent passes.
 func identityFieldCatalog(ks *core.Keystore) []string {
+	return refFieldCatalog(ks, agenttools.IdentityRefPrefix)
+}
+
+// credentialFieldCatalog returns the NAMES ONLY of credential references stored in the keystore
+// ("credential.portal_username", ...) for the agent's prompt catalog. Names only, never values.
+func credentialFieldCatalog(ks *core.Keystore) []string {
+	return refFieldCatalog(ks, agenttools.CredentialRefPrefix)
+}
+
+// refFieldCatalog returns the names-only catalog of keystore references carrying prefix, stripping the
+// "_api_key" storage suffix so each name matches the reference the agent passes. Shared by the
+// identity and credential catalogs so both stay in lockstep with the storage-key canonicalization.
+func refFieldCatalog(ks *core.Keystore, prefix string) []string {
 	if ks == nil || !ks.IsUnlocked() {
 		return nil
 	}
@@ -62,7 +78,7 @@ func identityFieldCatalog(ks *core.Keystore) []string {
 	var out []string
 	for _, name := range ks.List() {
 		lower := strings.ToLower(strings.TrimSpace(name))
-		if !strings.HasPrefix(lower, agenttools.IdentityRefPrefix) {
+		if !strings.HasPrefix(lower, prefix) {
 			continue
 		}
 		ref := strings.TrimSuffix(lower, "_api_key")

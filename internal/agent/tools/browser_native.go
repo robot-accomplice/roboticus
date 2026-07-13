@@ -211,18 +211,19 @@ type BrowserTypeTool struct{}
 func (t *BrowserTypeTool) Name() string { return "browser_type" }
 func (t *BrowserTypeTool) Description() string {
 	return "Set the value of a form field in the managed browser and fire an input event. TARGET the field with `ref` (a stable ref from the latest browser_read_page; preferred) or `selector` (valid CSS, fallback). " +
-		"For the OPERATOR'S OWN personal data (name, email, phone, address, and other keystore identity fields), pass an identity reference in `identity_ref` (e.g. \"identity.email\") as the VALUE, NOT `text`: the framework resolves it to the real value at actuation, you never see the value, and it never leaves the machine or reaches the model. Do NOT recall_memory personal values and do NOT type them literally. Use `text` only for non-personal, page-derived values. Provide exactly one of ref/selector (target) and exactly one of text/identity_ref (value)."
+		"For the OPERATOR'S OWN personal data (name, email, phone, address, and other keystore identity fields), pass an identity reference in `identity_ref` (e.g. \"identity.email\") as the VALUE, NOT `text`. For a LOGIN SECRET the operator authorized (username/password on a sign-in form), pass a credential reference in `credential_ref` (e.g. \"credential.portal_password\") as the VALUE, NOT `text`. In both cases the framework resolves the reference to the real value at actuation: you never see the value, and it never leaves the machine or reaches the model. Do NOT recall_memory personal or secret values and do NOT type them literally. Use `text` only for non-personal, page-derived values. Provide exactly one of ref/selector (target) and exactly one of text/identity_ref/credential_ref (value)."
 }
 func (t *BrowserTypeTool) Risk() RiskLevel { return RiskDangerous }
 func (t *BrowserTypeTool) ParameterSchema() json.RawMessage {
-	return json.RawMessage(`{"type":"object","properties":{"ref":{"type":"string","description":"Stable element ref from the latest browser_read_page (e.g. \"e14\"). PREFERRED target. Provide exactly one of ref or selector."},"selector":{"type":"string","description":"CSS selector of the input field, fallback target. Provide exactly one of ref or selector."},"text":{"type":"string","description":"Literal, non-personal value to enter. Provide exactly one of text or identity_ref."},"identity_ref":{"type":"string","description":"An identity reference like \"identity.email\" for the operator's own personal data; resolved to the real value at actuation and never exposed to you. Provide exactly one of text or identity_ref."}},"required":[]}`)
+	return json.RawMessage(`{"type":"object","properties":{"ref":{"type":"string","description":"Stable element ref from the latest browser_read_page (e.g. \"e14\"). PREFERRED target. Provide exactly one of ref or selector."},"selector":{"type":"string","description":"CSS selector of the input field, fallback target. Provide exactly one of ref or selector."},"text":{"type":"string","description":"Literal, non-personal value to enter. Provide exactly one of text, identity_ref, or credential_ref."},"identity_ref":{"type":"string","description":"An identity reference like \"identity.email\" for the operator's own personal data; resolved to the real value at actuation and never exposed to you. Provide exactly one of text, identity_ref, or credential_ref."},"credential_ref":{"type":"string","description":"A credential reference like \"credential.portal_password\" for an operator-authorized login secret; resolved at actuation and never exposed to you. Provide exactly one of text, identity_ref, or credential_ref."}},"required":[]}`)
 }
 func (t *BrowserTypeTool) Execute(ctx context.Context, params string, tctx *Context) (*Result, error) {
 	var p struct {
-		Ref         string `json:"ref"`
-		Selector    string `json:"selector"`
-		Text        string `json:"text"`
-		IdentityRef string `json:"identity_ref"`
+		Ref           string `json:"ref"`
+		Selector      string `json:"selector"`
+		Text          string `json:"text"`
+		IdentityRef   string `json:"identity_ref"`
+		CredentialRef string `json:"credential_ref"`
 	}
 	if err := json.Unmarshal([]byte(params), &p); err != nil {
 		return nil, fmt.Errorf("invalid params: %w", err)
@@ -235,36 +236,54 @@ func (t *BrowserTypeTool) Execute(ctx context.Context, params string, tctx *Cont
 	if targetRef != "" {
 		targetDesc = "ref " + targetRef
 	}
-	idRef := strings.TrimSpace(p.IdentityRef)
-	usingIdentity := idRef != ""
+
+	// Exactly one value source: a literal, an identity reference (operator PII), or a credential
+	// reference (operator-authorized login secret). The two reference kinds share one resolution path
+	// (tctx.Identity), differing only in the namespace-validity check and the label they report.
+	idRef, credRef := strings.TrimSpace(p.IdentityRef), strings.TrimSpace(p.CredentialRef)
+	literal := strings.TrimSpace(p.Text)
+	sources := 0
+	for _, present := range []bool{literal != "", idRef != "", credRef != ""} {
+		if present {
+			sources++
+		}
+	}
+	if sources != 1 {
+		return &Result{Output: "provide exactly one value source: text (literal, non-personal), identity_ref (operator PII), or credential_ref (login secret)", Source: "builtin"}, nil
+	}
+
 	text := p.Text
-	if usingIdentity {
-		// Resolve the operator's identity value AT ACTUATION. The plaintext lives only in the
-		// BrowserAction.Text below and the CDP command; it never enters the recorded tool-input
-		// (execArgs carries identity_ref, not the value) nor the output string.
-		if !IsIdentityRef(idRef) {
-			return &Result{Output: fmt.Sprintf("identity_ref %q is not a valid identity reference (must be identity.<field>)", idRef), Source: "builtin"}, nil
+	refValue, refKind := idRef, "identity"
+	if credRef != "" {
+		refValue, refKind = credRef, "credential"
+	}
+	usingRef := idRef != "" || credRef != ""
+	if usingRef {
+		// Resolve the operator's value AT ACTUATION. The plaintext lives only in the BrowserAction.Text
+		// below and the CDP command; it never enters the recorded tool-input (execArgs carries the
+		// reference, not the value) nor the output string.
+		validRef := (refKind == "identity" && IsIdentityRef(refValue)) || (refKind == "credential" && IsCredentialRef(refValue))
+		if !validRef {
+			return &Result{Output: fmt.Sprintf("%s_ref %q is not a valid %s reference (must be %s<field>)", refKind, refValue, refKind, refKind+"."), Source: "builtin"}, nil
 		}
 		if tctx == nil || tctx.Identity == nil {
-			return &Result{Output: "identity resolver unavailable; cannot fill " + idRef, Source: "builtin"}, nil
+			return &Result{Output: "identity resolver unavailable; cannot fill " + refValue, Source: "builtin"}, nil
 		}
-		v, ok := tctx.Identity.Resolve(idRef)
+		v, ok := tctx.Identity.Resolve(refValue)
 		if !ok || v == "" {
 			// FAIL LOUD: never type an empty string into a form on an unresolved reference.
-			return &Result{Output: fmt.Sprintf("identity reference %q did not resolve to a stored value; refusing to type an empty value. Store it with `roboticus keystore set %s`.", idRef, idRef), Source: "builtin"}, nil
+			return &Result{Output: fmt.Sprintf("%s reference %q did not resolve to a stored value; refusing to type an empty value. Store it with `roboticus keystore set %s`.", refKind, refValue, refValue), Source: "builtin"}, nil
 		}
 		text = v
-	} else if strings.TrimSpace(p.Text) == "" {
-		return &Result{Output: "provide exactly one of text or identity_ref for the value", Source: "builtin"}, nil
 	}
 	res, early := runBrowserAction(ctx, tctx, &browser.BrowserAction{Kind: browser.ActionType, Ref: targetRef, Selector: targetSel, Text: text})
 	if early != nil {
 		return early, nil
 	}
-	if usingIdentity {
+	if usingRef {
 		// Name the reference, never the resolved value. Drop res.Data: the CDP eval envelope for a
 		// type action could echo the injected script (which contains the value) into Metadata.
-		return &Result{Output: fmt.Sprintf("Entered the identity value for %s into %s.", idRef, targetDesc), Source: "builtin"}, nil
+		return &Result{Output: fmt.Sprintf("Entered the %s value for %s into %s.", refKind, refValue, targetDesc), Source: "builtin"}, nil
 	}
 	return &Result{Output: "Entered text into " + targetDesc + ".", Metadata: res.Data, Source: "builtin"}, nil
 }

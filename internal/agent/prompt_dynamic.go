@@ -61,6 +61,16 @@ func buildDynamicTargetedSections(cfg PromptConfig) []string {
 			". If a required personal field has no matching reference, ask rather than inventing a value.\n")
 	}
 
+	// Operator credential references for authenticated flows. NAMES ONLY (never values). Same anti-leak
+	// mechanism as identity references, but scoped tighter: credentials are login secrets, so the model
+	// is told to use them ONLY on a sign-in form the workflow directs, never as a general form value.
+	if len(cfg.CredentialFields) > 0 {
+		sections = append(sections, "## Operator Credential References\n"+
+			"On a sign-in form the operator asked you to authenticate, pass the matching reference to browser_type's `credential_ref` parameter (never the literal value). Do NOT call recall_memory to retrieve these and do NOT type them literally; either would expose the operator's login secret. The framework resolves the reference to the real value at actuation; you never see it. Use these ONLY to fill authentication fields (username/password) on a login the operator directed, never for any other field. Available references: "+
+			strings.Join(cfg.CredentialFields, ", ")+
+			".\n")
+	}
+
 	// Web Actuation. Shapes reliable browser navigation: read-first, act on real element refs, and
 	// never fabricate a selector or URL. Gated on the browser read tool being on the turn surface.
 	if promptHasTool(cfg.ToolNames, "browser_read_page") {

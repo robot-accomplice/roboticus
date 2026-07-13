@@ -25,6 +25,9 @@ var (
 
 	identityValuesMu sync.RWMutex
 	identityValues   []*regexp.Regexp // operator identity values as word-boundary matchers, NO length floor
+
+	credentialValuesMu sync.RWMutex
+	credentialValues   []string // operator login secrets scrubbed as EXACT substrings, NO length floor
 )
 
 // RegisterIdentityValues installs the operator's identity field values (name, address, ZIP, country,
@@ -53,6 +56,31 @@ func RegisterIdentityValues(vals []string) {
 	identityValuesMu.Lock()
 	identityValues = out
 	identityValuesMu.Unlock()
+}
+
+// RegisterCredentialValues installs the operator's login secret values (credential.* keystore
+// references) so RedactSecrets scrubs any that a page echoes back after a browser_type credential_ref
+// fill. Unlike RegisterSecretValues there is NO length floor — a short password must still be scrubbed
+// — and unlike RegisterIdentityValues the match is EXACT-SUBSTRING, not word-boundary, because a
+// password may contain non-word characters (@, !, /) for which word boundaries would not fire. Called
+// once at daemon boot.
+func RegisterCredentialValues(vals []string) {
+	seen := make(map[string]struct{})
+	out := make([]string, 0, len(vals))
+	for _, v := range vals {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			continue
+		}
+		if _, dup := seen[v]; dup {
+			continue
+		}
+		seen[v] = struct{}{}
+		out = append(out, v)
+	}
+	credentialValuesMu.Lock()
+	credentialValues = out
+	credentialValuesMu.Unlock()
 }
 
 // RegisterSecretValues installs the operator's literal secret values (from the keystore/config) so
@@ -113,6 +141,15 @@ func RedactSecrets(s string) (string, []string) {
 		if strings.Contains(s, v) {
 			s = strings.ReplaceAll(s, v, "[REDACTED:operator-secret]")
 			hits = appendUnique(hits, "operator_secret")
+		}
+	}
+	credentialValuesMu.RLock()
+	cvals := credentialValues
+	credentialValuesMu.RUnlock()
+	for _, v := range cvals {
+		if strings.Contains(s, v) {
+			s = strings.ReplaceAll(s, v, "[REDACTED:operator-credential]")
+			hits = appendUnique(hits, "operator_credential")
 		}
 	}
 	identityValuesMu.RLock()

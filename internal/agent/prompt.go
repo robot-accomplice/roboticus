@@ -47,6 +47,7 @@ type PromptConfig struct {
 	BudgetTier              int                  // 0=L0, 1=L1, 2=L2, 3=L3 — controls prompt compaction
 	Obsidian                *core.ObsidianConfig // optional Obsidian config for vault directive
 	IdentityFields          []string             // NAMES ONLY of keystore identity references (identity.email, ...) the agent may inject via browser_type identity_ref; never values
+	CredentialFields        []string             // NAMES ONLY of keystore credential references (credential.portal_password, ...) the agent may inject via browser_type credential_ref; never values
 }
 
 // BuildSystemPrompt constructs the full system prompt from config sections.

@@ -217,12 +217,16 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	// unlocked keystore at boot; harmless when nil.
 	if ks != nil {
 		vals := make([]string, 0, ks.Count())
-		var identityVals []string
+		var identityVals, credentialVals []string
 		for _, name := range ks.List() {
 			v := ks.GetOrEmpty(name)
 			vals = append(vals, v)
-			if strings.HasPrefix(strings.ToLower(name), agenttools.IdentityRefPrefix) {
+			lower := strings.ToLower(name)
+			if strings.HasPrefix(lower, agenttools.IdentityRefPrefix) {
 				identityVals = append(identityVals, v)
+			}
+			if strings.HasPrefix(lower, agenttools.CredentialRefPrefix) {
+				credentialVals = append(credentialVals, v)
 			}
 		}
 		agenttools.RegisterSecretValues(vals)
@@ -231,6 +235,11 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 		// identity_ref fill — the 8-char floor on RegisterSecretValues silently skips them (security
 		// review finding 2). Word boundaries keep "US" from redacting "USE".
 		agenttools.RegisterIdentityValues(identityVals)
+		// Credential values get an exact-substring, no-length-floor scrub so a SHORT password echoed
+		// back after a credential_ref fill is still removed (the 8-char floor on RegisterSecretValues
+		// skips it), and so passwords containing non-word characters (@, !, /) are matched where the
+		// word-boundary identity scrub would not fire.
+		agenttools.RegisterCredentialValues(credentialVals)
 	}
 
 	bootStep(5, bootSteps, "Identity resolved")
@@ -346,18 +355,19 @@ func buildSkillsAndPrompt(cfg *core.Config, store *db.Store, tools *agent.ToolRe
 	}
 
 	basePromptCfg := agent.PromptConfig{
-		AgentName:      cfg.Agent.Name,
-		Firmware:       core.FormatFirmwareRules(fwCfg),
-		Personality:    core.FormatOsPersonality(osCfg),
-		Operator:       core.FormatOperatorContext(opCfg),
-		Directives:     core.FormatDirectives(dirCfg),
-		Workspace:      cfg.Agent.Workspace,
-		Skills:         skillNames,
-		Model:          cfg.Models.Primary,
-		ToolNames:      tools.Names(),
-		ToolDescs:      tools.NamesWithDescriptions(),
-		BoundaryKey:    boundaryKey,
-		IdentityFields: identityFieldCatalog(ks),
+		AgentName:        cfg.Agent.Name,
+		Firmware:         core.FormatFirmwareRules(fwCfg),
+		Personality:      core.FormatOsPersonality(osCfg),
+		Operator:         core.FormatOperatorContext(opCfg),
+		Directives:       core.FormatDirectives(dirCfg),
+		Workspace:        cfg.Agent.Workspace,
+		Skills:           skillNames,
+		Model:            cfg.Models.Primary,
+		ToolNames:        tools.Names(),
+		ToolDescs:        tools.NamesWithDescriptions(),
+		BoundaryKey:      boundaryKey,
+		IdentityFields:   identityFieldCatalog(ks),
+		CredentialFields: credentialFieldCatalog(ks),
 	}
 	if len(loadedSkills) > 0 {
 		bootStep(7, bootSteps, "Skills loaded")
