@@ -1,6 +1,6 @@
 ---
 name: web-interaction-method
-description: How to interact with the web reliably: which browser method to prefer (native DOM tools first, Playwright and screenshots as deliberate fallbacks), when to switch, and why each is ordered the way it is.
+description: How to interact with the web reliably, and which browser method to prefer (native DOM tools first, Playwright and screenshots as deliberate fallbacks), when to switch, and why each is ordered the way it is.
 version: 1.0.0
 author: roboticus
 triggers:
