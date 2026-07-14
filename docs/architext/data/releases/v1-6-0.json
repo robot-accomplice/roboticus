@@ -3,12 +3,12 @@
  "version": "1.6.0",
  "name": "v1.6.0 complex, web-interactive workflow execution",
  "status": "in-progress",
- "posture": "code-complete; pre-release exercise green; soak-gated",
+ "posture": "code-complete; shadow exercise green on a cloud model; local-model re-validation exposed and fixed tool-selection cohesion + large-model provisioning defects (local grounded read-then-act now proven); soak-gated; functional gate (an agent locating, applying to, and recording a real posting end-to-end) still open",
  "targetDate": "",
- "summary": "Enables the general framework to accomplish a complex, web-interactive workflow execution task. Spine: native CDP browser actuation exposed as first-class agent tools (navigate/read/click/type/set_file_input/evaluate, no Playwright MCP) with direct file-input upload; a code-enforced shadow execution mode (actuation staged-not-executed, fail-closed) as the default posture; a human-in-the-loop approval + yield-resume spine (gated tools, persisted lifecycle, park-and-resume a suspended turn, per-turn ids killing cross-turn double-exec, denied-turn resume, dead-letter recovery, at-most-once); and a secret + operator-PII redaction chokepoint that scrubs identity from durable tool-input/output (keystore values registered as scrub-literals every boot). The release's loop-shaping spine makes multi-step web-interactive execution actually complete: an earlier fix shaped navigate->read->fill tool chaining, and the closing fix culls the net-harmful web-read output-policing guard cluster (a literal-marker grounding guard was destroying correct grounded answers and a deterministic web-read finalizer was ending the loop after a single navigate; root-caused from recorded turn diagnostics), replacing their real protections with generation-time shaping + a kept content-quality backstop rather than post-hoc policing. Validated by a front-loaded ABORT premortem (NO-GO -> remediation -> GO) and a pre-release engagement exercise: a real, private, recurring complex web-interactive workflow executed end-to-end in strict shadow on the remediated build (chained recall -> grounded discovery/ranking from a live JS source -> eligibility/dedup -> field->identity-reference filled-form plan -> gate detection -> per-integration coverage + promotion criteria), never actuating a consequential step. Known accepted residual (Rule 16): a low-frequency reflect-phase promissory-tail is no longer caught deterministically.",
+ "summary": "Enables the general framework to accomplish a complex, web-interactive workflow execution task. Spine: native CDP browser actuation exposed as first-class agent tools (navigate/read/click/type/set_file_input/evaluate, no Playwright MCP) with direct file-input upload; a code-enforced shadow execution mode (actuation staged-not-executed, fail-closed) as the default posture; a human-in-the-loop approval + yield-resume spine (gated tools, persisted lifecycle, park-and-resume a suspended turn, per-turn ids killing cross-turn double-exec, denied-turn resume, dead-letter recovery, at-most-once); and a secret + operator-PII redaction chokepoint that scrubs identity from durable tool-input/output (keystore values registered as scrub-literals every boot). The release's loop-shaping spine makes multi-step web-interactive execution actually complete: an earlier fix shaped navigate->read->fill tool chaining, and the closing fix culls the net-harmful web-read output-policing guard cluster (a literal-marker grounding guard was destroying correct grounded answers and a deterministic web-read finalizer was ending the loop after a single navigate; root-caused from recorded turn diagnostics), replacing their real protections with generation-time shaping + a kept content-quality backstop rather than post-hoc policing. Validated by a front-loaded ABORT premortem (NO-GO -> remediation -> GO) and a pre-release engagement exercise: a real, private, recurring complex web-interactive workflow executed end-to-end in strict shadow on the remediated build (chained recall -> grounded discovery/ranking from a live JS source -> eligibility/dedup -> field->identity-reference filled-form plan -> gate detection -> per-integration coverage + promotion criteria), never actuating a consequential step. Known accepted residual (Rule 16): a low-frequency reflect-phase promissory-tail is no longer caught deterministically. Local-only re-validation (2026-07-14, RTX 3080, Qwen2.5-14B) then exposed that the shadow exercise's success (a cloud model) did not hold for a local model: the tool selector offered browser_navigate without browser_read_page, so the local model could only guess URLs and looped. Fixed by classifying the native browser tools OperationWebRead and delivering the browser as a cohesive tool set (read/navigate/click/type travel together), plus two provisioning fixes (large-model GGUF download no longer cancelled by the load-sized probe window; a catalog-pinned model sources authoritative size/sha from the catalog). Post-fix the local 14B does grounded read-then-act on real refs. The framework blocker is removed; the functional gate (a real posting located, applied to, recorded) is not yet met.",
  "targetWindow": "Minor feature release. Formal cut after the front-loaded ABORT premortem (done, GO at 5d641a46) and the release soak + preflight content gates. No firm date; gated on the soak and PR to develop.",
- "lastUpdated": "2026-07-13T00:00:00Z",
- "updateSource": "Release Truth drafted from the swarm/roboticus-v160/work commit log (develop..HEAD, 51 commits) and verified against source. Spine: native CDP browser actuation, code-enforced shadow mode, the human-in-the-loop approval + yield-resume spine, the secret/PII redaction chokepoint, and the loop-shaping cull that makes multi-step web-interactive execution work. Front-loaded ABORT premortem run on frozen HEAD (NO-GO -> remediation -> GO, 5d641a46). Pre-release engagement exercise (a real, private, recurring complex web-interactive workflow) executed end-to-end in strict shadow on the remediated build and produced grounded deliverables — the functional proof of the headline capability.",
+ "lastUpdated": "2026-07-14T00:00:00Z",
+ "updateSource": "Release Truth drafted from the swarm/roboticus-v160/work commit log and verified against source. Spine: native CDP browser actuation, code-enforced shadow mode, the human-in-the-loop approval + yield-resume spine, the secret/PII redaction chokepoint, and the loop-shaping cull that makes multi-step web-interactive execution work. Front-loaded ABORT premortem run on frozen HEAD (NO-GO -> remediation -> GO, 5d641a46). Shadow engagement exercise executed end-to-end on a cloud model. 2026-07-14 update: local-only re-validation on the RTX 3080 (Qwen2.5-14B) exposed and fixed the tool-selection browser-cohesion defect (4019bb94) plus two large-model provisioning defects (74df7134, 3f78b89c) that had made a local model unable to read-then-act; attributed from the tool_calls ledger. Local grounded actuation now proven; the functional gate (a real posting located/applied/recorded end-to-end) remains open.",
  "workstreams": [
   {
    "id": "native-web-actuation",
@@ -130,6 +130,24 @@
      "docs/releases/v1-6-0-abort.md",
      "Phase 4 shadow run: 7 chained react turns, natural completion, grounded deliverable (dev instance ~/.roboticus-dev, DeepSeek, native CDP)"
     ]
+   },
+   {
+    "id": "local-model-web-actuation-cohesion",
+    "title": "Local-model web actuation: tool-selection cohesion + capable-model provisioning",
+    "kind": "bug-fix",
+    "status": "complete",
+    "priority": "high",
+    "owner": "maintainer",
+    "workstreamId": "loop-shaping-web-workflow",
+    "dependsOn": ["native-browser-actuation-tools", "loop-shaping-multistep-web"],
+    "summary": "Local-only re-validation (RTX 3080, Qwen2.5-14B) exposed that the shadow exercise's success (run on a cloud model) did not hold for a local model: the tool selector offered browser_navigate WITHOUT browser_read_page, so a local model could only guess deep URLs and looped indefinitely while the read-first enforcement correctly refused each fabrication. Root cause, attributed from the tool_calls ledger (not logs): the native browser_read_page/browser_screenshot were misclassified OperationUnknown, and there was no cohesion, so the ranker handed out navigate alone and relied on a request_tools self-hydration call weak local models never make. Fix: classify the native browser tools OperationWebRead; deliver the browser as a COHESIVE capability via a new pipeline.CohesionProvider (the working set read_page/navigate/click/type travels together past the MaxTools cap whenever any native browser tool is selected); log the selected tool NAMES so a selection failure is diagnosable from the daemon log, not only a buried diagnostic. Provisioning fixes enabling a capable local primary: the large-model chat GGUF download was cancelled by the load-sized generation-readiness probe window (now provisioned up front on the durable ctx before the probe-timed serve), and a config-pinned catalog model now sources authoritative size/sha/revision from the catalog (a stale size can no longer false-fail the download). Post-fix, the local 14B performs grounded read-then-act on real element refs (browser_read_page then browser_type into the search box by ref) where before it made 28 navigate guesses and zero reads. Every one of these gains applies to cloud models too and eliminates wasted turns/tokens. Does not by itself meet the release's functional gate (an agent locating, applying to, and recording a real posting end-to-end); it removes the framework blocker that made a local model unable to even begin.",
+    "evidence": [
+     "4019bb94 fix(tools): deliver the native browser as a cohesive capability, not a prunable fragment",
+     "74df7134 fix(daemon): provision chat GGUF before probe-timed GPU serve (large-model download cancel)",
+     "3f78b89c fix(llm): the catalog owns a shipped model's byte-facts, not drift-prone config",
+     "internal/agent/tools/semantics.go (BrowserCohesionSet + OperationWebRead); internal/pipeline/turn_policy_filter.go (CohesionProvider); internal/daemon/daemon_adapters_toolpruning_surface.go (CohesionDefs); internal/daemon/daemon_adapters_context.go (tool_names log); internal/llm/chat_catalog.go + chat_sidecar.go (reconcileChatSpecWithCatalog)",
+     "Attributed from the roboticus.db tool_calls ledger on arrakis (RTX 3080): offered tool set went from [browser_navigate,request_tools,recall_memory] to the full native browser working set"
+    ]
    }
   ],
   "planned": [
@@ -151,10 +169,10 @@
  },
  "counts": {
   "features": 4,
-  "bugFixes": 2,
+  "bugFixes": 3,
   "workstreams": 4,
   "blockers": 0,
-  "complete": 6,
+  "complete": 7,
   "inProgress": 0,
   "planned": 1,
   "stretch": 0
