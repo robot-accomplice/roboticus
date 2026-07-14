@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/rs/zerolog/log"
+
 	"roboticus/internal/core"
 )
 
@@ -105,9 +107,37 @@ func chatGGUFSpec(host core.LocalChatHostConfig) GGUFSpec {
 		URL:      strings.TrimSpace(host.GGUF.URL),
 	}
 	if cfgSpec.IsConfigured() {
-		return cfgSpec
+		return reconcileChatSpecWithCatalog(cfgSpec)
 	}
 	return BundledChatGGUF
+}
+
+// reconcileChatSpecWithCatalog is the "framework owns what it supplies" rule for the chat GGUF: when
+// the operator pins a model the framework SHIPS in its catalog (matched by repo+file), the immutable
+// byte-facts of that file (Size, SHA256, Revision) are the framework's to supply, not the operator's
+// to keep in sync. A stale or omitted size/hash in config must never break a model we ship (the RCA
+// case: a 14B pinned with a 7B's leftover `size` false-failed the download's size check), so the
+// catalog's authoritative values win over drift-prone config copies. The operator's real override is
+// the model CHOICE (repo/file) and the runtime knobs, not the file's bytes. A repo/file the framework
+// does not ship is returned unchanged (a genuinely custom pin is fully operator-owned); a URL-addressed
+// spec is left alone (its bytes come from the URL, governed by the config SHA).
+func reconcileChatSpecWithCatalog(spec GGUFSpec) GGUFSpec {
+	if spec.URL != "" {
+		return spec
+	}
+	cat, ok := CatalogGGUFByRepoFile(spec.Repo, spec.File)
+	if !ok {
+		return spec
+	}
+	if (spec.Size != 0 && spec.Size != cat.Size) ||
+		(spec.SHA256 != "" && !strings.EqualFold(spec.SHA256, cat.SHA256)) ||
+		(spec.Revision != "" && !strings.EqualFold(spec.Revision, cat.Revision)) {
+		log.Warn().Str("repo", spec.Repo).Str("file", spec.File).
+			Int64("config_size", spec.Size).Int64("catalog_size", cat.Size).
+			Msg("chat host: pinned model is a shipped catalog entry but its config byte-facts drift from the catalog; using the catalog's authoritative size/sha/revision (the framework owns provisioning facts for a model it ships)")
+	}
+	spec.Size, spec.SHA256, spec.Revision = cat.Size, cat.SHA256, cat.Revision
+	return spec
 }
 
 // SidecarChatProvider builds the Provider that registers the chat sidecar as a

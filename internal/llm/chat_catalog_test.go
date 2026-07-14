@@ -88,3 +88,40 @@ func TestSelectChatModel(t *testing.T) {
 		prevSize = size
 	}
 }
+
+// TestReconcileChatSpecWithCatalog is the RCA fix for the functional-gate provisioning failure: a 14B pinned in
+// config with a leftover 7B `size` false-failed the download's size check. The framework OWNS the
+// byte-facts of a model it ships, so a config that names a catalog model (repo+file) gets the
+// catalog's authoritative size/sha/revision, not a drift-prone hand-maintained copy.
+func TestReconcileChatSpecWithCatalog(t *testing.T) {
+	want14b, ok := CatalogGGUFByRepoFile("bartowski/Qwen2.5-14B-Instruct-GGUF", "Qwen2.5-14B-Instruct-Q4_K_M.gguf")
+	if !ok {
+		t.Fatal("14B must be a shipped catalog model")
+	}
+
+	// The exact RCA: 14B pinned, but size is the 7B's leftover value. Catalog size wins.
+	drifted := GGUFSpec{
+		Repo: "bartowski/Qwen2.5-14B-Instruct-GGUF",
+		File: "Qwen2.5-14B-Instruct-Q4_K_M.gguf",
+		Size: 4683074240, // the 7B's size, wrong for the 14B
+	}
+	got := reconcileChatSpecWithCatalog(drifted)
+	if got.Size != want14b.Size {
+		t.Errorf("drifted size not reconciled: got %d, want catalog %d", got.Size, want14b.Size)
+	}
+	if got.SHA256 != want14b.SHA256 || got.Revision != want14b.Revision {
+		t.Errorf("sha/revision not sourced from catalog: got sha=%s rev=%s", got.SHA256, got.Revision)
+	}
+
+	// A genuinely custom pin (repo the framework does not ship) is left fully operator-owned.
+	custom := GGUFSpec{Repo: "someone/Custom-Model-GGUF", File: "custom.gguf", Size: 123, SHA256: "deadbeef"}
+	if out := reconcileChatSpecWithCatalog(custom); out.Size != 123 || out.SHA256 != "deadbeef" {
+		t.Errorf("custom pin must be untouched; got %+v", out)
+	}
+
+	// A URL-addressed spec is left alone (its bytes come from the URL, governed by the config SHA).
+	urlSpec := GGUFSpec{Repo: "bartowski/Qwen2.5-14B-Instruct-GGUF", File: "Qwen2.5-14B-Instruct-Q4_K_M.gguf", URL: "https://example/x.gguf", Size: 7}
+	if out := reconcileChatSpecWithCatalog(urlSpec); out.Size != 7 {
+		t.Errorf("URL-addressed spec must be untouched; got size %d", out.Size)
+	}
+}
