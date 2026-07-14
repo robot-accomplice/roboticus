@@ -1061,13 +1061,15 @@
     .task-col-head { display: flex; justify-content: space-between; align-items: center; padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--border-ghost); position: sticky; top: 0; background: var(--surface-2); }
     .task-col-name { font-size: 0.74rem; font-weight: 600; color: var(--text); }
     .task-col-count { font-size: 0.7rem; color: var(--muted); }
-    .task-col-body { padding: 0.5rem; display: flex; flex-direction: column; gap: 0.5rem; overflow-y: auto; min-height: 56px; flex: 1; }
+    .task-col-body { padding: 0.5rem; display: flex; flex-direction: column; gap: 0.5rem; overflow-y: auto; overflow-x: hidden; min-height: 56px; flex: 1; }
+    /* An empty column has nothing to scroll — suppress the phantom scrollbar the placeholder's height would otherwise trigger. */
+    .task-col-body.is-empty { overflow: hidden; }
     .task-col-empty { color: var(--border-ghost); text-align: center; padding: 0.9rem 0; font-size: 1rem; user-select: none; }
     .task-card { background: var(--bg); border: 1px solid var(--border-ghost); border-radius: var(--radius); padding: 0.55rem 0.6rem; }
     .task-card-title .status-dot { margin-right: 0.4rem; vertical-align: middle; }
     .task-card-count { font-size: 0.62rem; font-weight: 700; color: var(--accent); background: var(--accent-dim); border-radius: 3px; padding: 1px 5px; margin-left: 0.4rem; vertical-align: middle; }
-    .task-card-title { font-size: 0.8rem; color: var(--text); font-weight: 500; line-height: 1.3; }
-    .task-card-desc { font-size: 0.72rem; color: var(--muted); margin-top: 0.25rem; line-height: 1.35; }
+    .task-card-title { font-size: 0.8rem; color: var(--text); font-weight: 500; line-height: 1.3; overflow-wrap: anywhere; }
+    .task-card-desc { font-size: 0.72rem; color: var(--muted); margin-top: 0.25rem; line-height: 1.35; overflow-wrap: anywhere; }
     .task-card-product { font-size: 0.68rem; color: var(--muted); margin-top: 0.3rem; line-height: 1.3; word-break: break-word; }
     .task-card-product-name { color: var(--text); }
     .task-card-product-loc a { color: var(--accent); text-decoration: none; }
@@ -1078,6 +1080,9 @@
     .task-list-wrap { overflow-x: auto; border: 1px solid var(--border-ghost); border-radius: var(--radius); }
     .task-list-table { width: 100%; border-collapse: collapse; font-size: 0.78rem; }
     .task-list-table th { text-align: left; padding: 0.5rem 0.7rem; color: var(--muted); font-weight: 600; font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.03em; border-bottom: 1px solid var(--border-ghost); }
+    .task-sort-th { cursor: pointer; user-select: none; white-space: nowrap; transition: color 0.15s; }
+    .task-sort-th:hover { color: var(--text); }
+    .task-sort-ind { color: var(--accent); font-size: 0.65rem; }
     .task-list-table td { padding: 0.5rem 0.7rem; border-bottom: 1px solid var(--border-ghost); color: var(--text); }
     .task-list-title { font-weight: 500; }
     .task-list-summary { color: var(--muted); max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -5930,6 +5935,29 @@
       this._tasksListLimit += 50;
       this.navigate('tasks');
     },
+    _tasksListSort: { col: 'updated', dir: 'desc' },
+    // _setTasksListSort toggles/sets the List-view sort. Clicking the active column flips asc<->desc;
+    // clicking a new column sorts it (text ascending, numeric/time descending by default).
+    _setTasksListSort: function(col) {
+      var s = this._tasksListSort || { col: 'updated', dir: 'desc' };
+      if (s.col === col) { s.dir = (s.dir === 'asc') ? 'desc' : 'asc'; }
+      else { s.col = col; s.dir = (col === 'updated' || col === 'priority') ? 'desc' : 'asc'; }
+      this._tasksListSort = s;
+      this.navigate('tasks');
+    },
+    // _taskSortValue returns a task's comparable value for a column (number for priority/updated,
+    // lower-cased string otherwise), using the structured summary where the card does.
+    _taskSortValue: function(t, col) {
+      switch (col) {
+        case 'title': return (this._taskSummary(t).understood || this._taskTitle(t) || '').toLowerCase();
+        case 'actor': return (((t && t.agent) || this._taskActor(t)) || '').toLowerCase();
+        case 'summary': return (this._taskSummary(t).done || (t && t.description) || '').toLowerCase();
+        case 'status': return ((t && t.status) || '').toLowerCase();
+        case 'priority': return (t && t.priority) || 0;
+        case 'updated': return this._taskParseTime(t && t.updated_at);
+        default: return 0;
+      }
+    },
 
     _setTasksLaneState: function(key, state) {
       this._tasksLaneState[key] = state;
@@ -6216,7 +6244,7 @@
             ? grouped.map(function(g) { return self._taskCard(g.task, g.count); }).join('')
             : '<div class="task-col-empty">—</div>';
           var dotCls = c === 'failed' ? 'error' : (c === 'in_progress' ? 'live' : (c === 'done' ? 'success' : 'neutral'));
-          return '<div class="task-col task-colstatus-' + c + '"><div class="task-col-head"><span style="display:inline-flex;align-items:center"><span class="status-dot ' + dotCls + '"></span><span class="task-col-name">' + esc(self._taskColLabel(c)) + '</span></span><span class="task-col-count">' + list.length + '</span></div><div class="task-col-body">' + cards + '</div></div>';
+          return '<div class="task-col task-colstatus-' + c + '"><div class="task-col-head"><span style="display:inline-flex;align-items:center"><span class="status-dot ' + dotCls + '"></span><span class="task-col-name">' + esc(self._taskColLabel(c)) + '</span></span><span class="task-col-count">' + list.length + '</span></div><div class="task-col-body' + (grouped.length ? '' : ' is-empty') + '">' + cards + '</div></div>';
         }).join('');
         var state = (self._tasksLaneState && self._tasksLaneState[lane[0]]) || 'normal';
         var minimized = state === 'minimized';
@@ -6251,7 +6279,12 @@
           return hay.indexOf(q) !== -1;
         });
       }
-      var sorted = matched.slice().sort(function(a, b) { return self._taskParseTime(b.updated_at) - self._taskParseTime(a.updated_at); });
+      var sc = self._tasksListSort || { col: 'updated', dir: 'desc' };
+      var sorted = matched.slice().sort(function(a, b) {
+        var av = self._taskSortValue(a, sc.col), bv = self._taskSortValue(b, sc.col);
+        var cmp = (typeof av === 'number' && typeof bv === 'number') ? (av - bv) : String(av).localeCompare(String(bv));
+        return sc.dir === 'asc' ? cmp : -cmp;
+      });
 
       // A5: empty must read distinctly. With a filter active, say so calmly; otherwise
       // fall back to the shared empty state. (Loading/error are handled in renderTasks.)
@@ -6265,9 +6298,11 @@
       var limit = self._tasksListLimit || 50;
       var page = sorted.slice(0, limit);
       var rows = page.map(function(t) {
-        var actor = self._taskActor(t);
-        var summary = t.description ? String(t.description).slice(0, 90) : '';
-        return '<tr><td class="task-list-title">' + esc(self._taskTitle(t)) + '</td>'
+        var sum = self._taskSummary(t);
+        var actor = (t.agent || self._taskActor(t));
+        var title = sum.understood || self._taskTitle(t);
+        var summary = sum.done || (t.description ? String(t.description).slice(0, 90) : '');
+        return '<tr><td class="task-list-title">' + esc(title) + '</td>'
           + '<td>' + esc(actor) + '</td>'
           + '<td class="task-list-summary">' + esc(summary) + '</td>'
           + '<td>' + self._taskStatusBadge(t.status) + '</td>'
@@ -6279,7 +6314,13 @@
         : '';
       var countNote = '<div class="task-list-countnote" style="font-size:0.66rem;color:var(--muted);padding:0.3rem 0 0.4rem">Showing ' + Math.min(limit, sorted.length) + ' of ' + sorted.length + (q ? ' matching' : '') + '</div>';
       // T8: header reads "Actor" to match the cell value (was "Source", a label/value mismatch).
-      return '<div class="task-list-wrap">' + filterBar + countNote + '<table class="task-list-table"><thead><tr><th>Title</th><th>Actor</th><th>Summary</th><th>Status</th><th class="task-num">Priority</th><th>Updated</th></tr></thead><tbody>' + rows + '</tbody></table>' + more + '</div>';
+      // Headers are click-to-sort: the active column shows a ▲/▼ direction indicator.
+      function sortTh(col, label, cls) {
+        var ind = sc.col === col ? ' <span class="task-sort-ind">' + (sc.dir === 'asc' ? '▲' : '▼') + '</span>' : '';
+        return '<th class="task-sort-th' + (cls ? ' ' + cls : '') + '" onclick="App._setTasksListSort(\'' + col + '\')" title="Sort by ' + label + '">' + esc(label) + ind + '</th>';
+      }
+      var thead = '<thead><tr>' + sortTh('title', 'Title') + sortTh('actor', 'Actor') + sortTh('summary', 'Summary') + sortTh('status', 'Status') + sortTh('priority', 'Priority', 'task-num') + sortTh('updated', 'Updated') + '</tr></thead>';
+      return '<div class="task-list-wrap">' + filterBar + countNote + '<table class="task-list-table">' + thead + '<tbody>' + rows + '</tbody></table>' + more + '</div>';
     },
 
     _renderTasksTimeline: function(tasks) {
