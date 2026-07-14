@@ -132,12 +132,37 @@ func (b *Browser) cdpClick(ctx context.Context, action *BrowserAction) ActionRes
 }
 
 func (b *Browser) cdpType(ctx context.Context, action *BrowserAction) ActionResult {
-	// action.Text is set on the element for actuation ONLY; the function returns true (never the
-	// value), and the not-found error never includes it, so a resolved identity value cannot leak.
-	script := fmt.Sprintf(`(function(){var el=%s;if(!el)throw new Error(%q);el.value=%q;el.dispatchEvent(new Event('input',{bubbles:true}));return true;})()`, elementLookupJS(action), staleRefError, action.Text)
-	res := b.cdpEvaluate(ctx, script)
+	res := b.cdpEvaluate(ctx, cdpTypeScript(action))
 	res.Action = ActionType
 	return res
+}
+
+// cdpTypeScript builds the in-page script that sets a field's value and fires the events a real user
+// edit would.
+//
+// action.Text is interpolated for actuation ONLY; the function returns true (never the value), and the
+// not-found error never includes it, so a resolved identity/credential value cannot leak.
+//
+// Framework-controlled inputs (React/Vue/Angular) track their value on the ELEMENT INSTANCE and ignore
+// a plain `el.value = x`, so a naive assignment "succeeds" at the DOM level but the app never registers
+// the value: the form then submits empty and the agent loops (RCA: example-target.test search submitted with an
+// empty term after browser_type reported success). Set the value through the native PROTOTYPE setter,
+// which frameworks do not override, then fire input AND change so their listeners pick it up.
+// focus()/blur() bracket the edit like a real user so on-focus/on-blur validators fire.
+func cdpTypeScript(action *BrowserAction) string {
+	return fmt.Sprintf(`(function(){
+  var el=%s;
+  if(!el)throw new Error(%q);
+  var v=%q;
+  el.focus();
+  var proto=Object.getPrototypeOf(el);
+  var desc=proto?Object.getOwnPropertyDescriptor(proto,'value'):null;
+  if(desc&&desc.set){desc.set.call(el,v);}else{el.value=v;}
+  el.dispatchEvent(new Event('input',{bubbles:true}));
+  el.dispatchEvent(new Event('change',{bubbles:true}));
+  el.dispatchEvent(new Event('blur',{bubbles:true}));
+  return true;
+})()`, elementLookupJS(action), staleRefError, action.Text)
 }
 
 // cdpSetFileInput sets files on a file <input> matched by ref (preferred) or selector. It resolves
