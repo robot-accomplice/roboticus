@@ -1,9 +1,68 @@
 package daemon
 
 import (
+	"context"
+
 	"roboticus/internal/core"
 	"roboticus/internal/hardware"
+	"roboticus/internal/llm"
 )
+
+// chatSidecarTuning is the resolved, config-overridable llama-server invocation
+// tuning for the chat sidecar. Every value is config-driven (models.local_chat_host.*)
+// with a 0=AUTO fallback to the built-in default, so nothing is hardcoded at the call
+// site. Resolved once per (re)launch by resolveChatTuning.
+type chatSidecarTuning struct {
+	Threads         int
+	CtxSize         int
+	BatchSize       int
+	UbatchSize      int
+	GpuLayers       int
+	FlashAttn       bool
+	ReasoningBudget int
+	RepeatPenalty   float64
+}
+
+// resolveChatTuning maps config (with its 0/nil=AUTO knobs) to the concrete
+// llama-server tuning, applying the built-in defaults wherever the operator left a
+// knob unset. The host-ADAPTIVE knobs (RAM-sized --ctx-size, backend-gated
+// --flash-attn, VRAM-fit --n-gpu-layers) are derived from a host snapshot
+// (internal/hardware), so the same derivation the daemon launches is the one the
+// mechanic reports.
+func resolveChatTuning(cfg *core.Config) chatSidecarTuning {
+	return resolveChatTuningFor(cfg, hardware.Detect(context.Background(), cfg))
+}
+
+// resolveChatTuningFor is resolveChatTuning with the host snapshot injected, so the
+// host-adaptive derivation is deterministically testable without touching the real
+// machine. resolveChatTuning passes a live hardware.Detect; the mechanic passes the
+// assessment it already computed.
+func resolveChatTuningFor(cfg *core.Config, a hardware.Assessment) chatSidecarTuning {
+	lh := cfg.Models.LocalChatHost
+	ctxSize := deriveChatCtxSize(lh.CtxSize, a.TotalRAMBytes)
+	// spec.Size is the (catalog-reconciled) model byte size and BundledGGUFPath is where the file lives;
+	// both feed the VRAM-fit offload sizing. spec is empty when the host is not configured, in which
+	// case resolveChatGpuLayers degrades to the backend default.
+	spec, _ := llm.EffectiveChatHost(cfg)
+	return chatSidecarTuning{
+		Threads:         resolveChatThreads(cfg),
+		CtxSize:         ctxSize,
+		BatchSize:       knobOrDefault(lh.BatchSize, chatBatchSize),
+		UbatchSize:      knobOrDefault(lh.UbatchSize, chatUbatchSize),
+		GpuLayers:       resolveChatGpuLayers(lh.GpuLayers, a, spec.Size, llm.BundledGGUFPath(cfg, spec), ctxSize), // AUTO: VRAM-fit partial offload on a measurable discrete GPU, else full offload where it happens
+		FlashAttn:       resolveFlashAttn(lh.FlashAttn, a.GPU),
+		ReasoningBudget: deriveReasoningBudget(lh.ReasoningBudget, ctxSize),
+		RepeatPenalty:   deriveRepeatPenalty(lh.RepeatPenalty),
+	}
+}
+
+// knobOrDefault returns the operator's explicit value when set (>0), else the default.
+func knobOrDefault(knob, def int) int {
+	if knob > 0 {
+		return knob
+	}
+	return def
+}
 
 // Mechanic-owned llama.cpp host-adaptive tuning. The daemon still APPLIES the
 // resolved args at launch, but the DERIVATION (RAM-sized context window,

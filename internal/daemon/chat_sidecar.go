@@ -10,7 +10,6 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/core"
-	"roboticus/internal/hardware"
 	"roboticus/internal/llm"
 	"roboticus/internal/proc"
 )
@@ -423,58 +422,6 @@ const (
 // with no multi-slot KV-cache multiplication. threads is the resolved CPU generation
 // thread count (see resolveChatThreads): host-scaled, not a fixed value that
 // throttled a large model on a many-core host.
-// chatSidecarTuning is the resolved, config-overridable llama-server invocation
-// tuning for the chat sidecar. Every value is config-driven (models.local_chat_host.*)
-// with a 0=AUTO fallback to the built-in default, so nothing is hardcoded at the call
-// site. Resolved once per (re)launch by resolveChatTuning.
-type chatSidecarTuning struct {
-	Threads         int
-	CtxSize         int
-	BatchSize       int
-	UbatchSize      int
-	GpuLayers       int
-	FlashAttn       bool
-	ReasoningBudget int
-	RepeatPenalty   float64
-}
-
-// resolveChatTuning maps config (with its 0/nil=AUTO knobs) to the concrete
-// llama-server tuning, applying the built-in defaults wherever the operator left a
-// knob unset. The host-ADAPTIVE knobs (RAM-sized --ctx-size, backend-gated
-// --flash-attn) are derived by the mechanic-owned functions in sidecar_tuning.go
-// from a host snapshot (internal/hardware), so the same derivation the daemon launches
-// is the one the mechanic reports.
-func resolveChatTuning(cfg *core.Config) chatSidecarTuning {
-	return resolveChatTuningFor(cfg, hardware.Detect(context.Background(), cfg))
-}
-
-// resolveChatTuningFor is resolveChatTuning with the host snapshot injected, so the
-// host-adaptive derivation is deterministically testable without touching the real
-// machine. resolveChatTuning passes a live hardware.Detect; the mechanic passes the
-// assessment it already computed.
-func resolveChatTuningFor(cfg *core.Config, a hardware.Assessment) chatSidecarTuning {
-	lh := cfg.Models.LocalChatHost
-	ctxSize := deriveChatCtxSize(lh.CtxSize, a.TotalRAMBytes)
-	return chatSidecarTuning{
-		Threads:         resolveChatThreads(cfg),
-		CtxSize:         ctxSize,
-		BatchSize:       knobOrDefault(lh.BatchSize, chatBatchSize),
-		UbatchSize:      knobOrDefault(lh.UbatchSize, chatUbatchSize),
-		GpuLayers:       resolveGpuLayers(lh.GpuLayers, a.GPU, a.GPUBinaryBundled), // AUTO: full offload where it actually happens (Metal; Vulkan only with the GPU binary)
-		FlashAttn:       resolveFlashAttn(lh.FlashAttn, a.GPU),
-		ReasoningBudget: deriveReasoningBudget(lh.ReasoningBudget, ctxSize),
-		RepeatPenalty:   deriveRepeatPenalty(lh.RepeatPenalty),
-	}
-}
-
-// knobOrDefault returns the operator's explicit value when set (>0), else the default.
-func knobOrDefault(knob, def int) int {
-	if knob > 0 {
-		return knob
-	}
-	return def
-}
-
 // probeChatHealth is the supervisor health probe: a bounded GET of llama-server's
 // /health on the chat port. Reuses the embedder's health-timeout and status-error
 // contract.
