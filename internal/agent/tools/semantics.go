@@ -273,7 +273,20 @@ func KnownRegisteredAlias(requested string, isRegistered func(string) bool) (str
 // ReplayClassForName returns whether a tool can be safely replayed inside the
 // same turn after a prior success. This keeps replay protection centralized in
 // the same semantics map that already owns tool-shaping policy.
+// idempotentActuations are OperationExecution tools whose effect is IDEMPOTENT: running them again
+// leaves the world in the same state, so they are ReplaySafe even though they actuate. Browser
+// field-fills set a field to a value (however many times it runs, the field holds that one value), and
+// re-filling after a stale-ref failure (the page changed, the model re-reads, then re-fills the now
+// valid ref) is legitimate recovery, not replay-risky non-idempotent work. Replay protection is for
+// submit/send/pay style effects (browser_click can submit, so it stays protected), not field fills.
+var idempotentActuations = map[string]struct{}{
+	"browser_type": {}, "browser_fill_form": {}, "browser_select_option": {}, "browser_set_file_input": {},
+}
+
 func ReplayClassForName(name string) ReplayClass {
+	if _, ok := idempotentActuations[strings.ToLower(strings.TrimSpace(name))]; ok {
+		return ReplaySafe
+	}
 	switch OperationClassForName(name) {
 	case OperationInspection,
 		OperationRuntimeContextRead,

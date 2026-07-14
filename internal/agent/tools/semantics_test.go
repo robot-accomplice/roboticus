@@ -418,3 +418,22 @@ func testRepeat(s string, n int) string {
 	}
 	return out
 }
+
+// TestReplayClass_BrowserFieldFillsAreIdempotent is the stale-ref-recovery fix: a browser field-fill
+// re-run after a stale-ref failure (re-read then re-fill the now-valid ref) must NOT be suppressed as a
+// duplicate replay, because filling a field is idempotent. browser_click can submit, so it stays
+// protected.
+func TestReplayClass_BrowserFieldFillsAreIdempotent(t *testing.T) {
+	for _, name := range []string{"browser_type", "browser_fill_form", "browser_select_option", "browser_set_file_input"} {
+		if RequiresReplayProtection(name) {
+			t.Errorf("%s is an idempotent field-fill and must NOT require replay protection", name)
+		}
+		if ReplayClassForName(name) != ReplaySafe {
+			t.Errorf("%s must be ReplaySafe, got %v", name, ReplayClassForName(name))
+		}
+	}
+	// A click can submit/be non-idempotent: it stays replay-protected.
+	if !RequiresReplayProtection("browser_click") {
+		t.Error("browser_click can submit and must stay replay-protected")
+	}
+}
