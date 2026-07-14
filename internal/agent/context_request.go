@@ -26,20 +26,46 @@ type buildState struct {
 	digestConsumed  bool // a runtime compaction digest replaced the older history
 }
 
-// browserReadSupersededStub replaces the content of a browser_read_page tool result that a newer
-// read has superseded. It keeps the message (and its tool-call pairing) intact while dropping the
-// stale page dump.
-const browserReadSupersededStub = "[previous page read, superseded; its element refs are stale. The current page is the most recent browser_read_page. Re-read if you need fresh refs.]"
+// browserReadSupersededStub replaces the content of a browser page snapshot (native browser_read_page
+// or an MCP browser tool result) that a newer read has superseded. It keeps the message (and its
+// tool-call pairing) intact while dropping the stale page dump.
+const browserReadSupersededStub = "[previous browser page snapshot, superseded by a later one; its element refs are stale. Re-read the current page if you need fresh content or refs.]"
 
-// dropSupersededBrowserReads returns a request-only copy of messages where every browser_read_page
-// tool result EXCEPT the most recent is collapsed to browserReadSupersededStub. Only the latest read
-// reflects the current page; earlier ones are dead weight (their refs are invalidated by any later
-// action). The assistant's tool calls between reads still record what was done. Does not mutate the
-// session history — it copies before editing.
+// mcpBrowserSnapshotFloor is the content length above which an MCP browser tool result is treated as a
+// full page snapshot (dead weight once superseded) rather than a small action acknowledgement. The
+// native browser_read_page is always a snapshot regardless of size; MCP browser tools (e.g. the
+// Playwright fallback, which returns an accessibility snapshot after every action) are size-gated so a
+// short "clicked"/"closed" ack is not collapsed.
+const mcpBrowserSnapshotFloor = 1500
+
+// isBrowserPageSnapshot reports whether a tool result is a browser page dump that a later read
+// supersedes: the native browser_read_page, or a large MCP browser tool result (the Playwright
+// fallback path returns a full snapshot per action). Keeping only the latest such result is the
+// dominant context-growth control for multi-step web navigation on EITHER path — the native path was
+// covered before, but an agent that fell back to the MCP browser tools accumulated snapshots
+// uncollapsed and overflowed the context window.
+func isBrowserPageSnapshot(m llm.Message) bool {
+	if m.Role != "tool" {
+		return false
+	}
+	if m.Name == "browser_read_page" {
+		return true
+	}
+	return strings.HasPrefix(m.Name, "mcp__") &&
+		strings.Contains(strings.ToLower(m.Name), "browser") &&
+		len(m.Content) >= mcpBrowserSnapshotFloor
+}
+
+// dropSupersededBrowserReads returns a request-only copy of messages where every browser page snapshot
+// (native browser_read_page OR a large MCP browser result, e.g. the Playwright fallback) EXCEPT the
+// most recent is collapsed to browserReadSupersededStub. Only the latest read reflects the current
+// page; earlier ones are dead weight (their refs/snapshot are invalidated by any later action). The
+// assistant's tool calls between reads still record what was done. Does not mutate the session
+// history — it copies before editing.
 func dropSupersededBrowserReads(messages []llm.Message) []llm.Message {
 	last := -1
-	for i, m := range messages {
-		if m.Role == "tool" && m.Name == "browser_read_page" {
+	for i := range messages {
+		if isBrowserPageSnapshot(messages[i]) {
 			last = i
 		}
 	}
@@ -49,7 +75,7 @@ func dropSupersededBrowserReads(messages []llm.Message) []llm.Message {
 	out := make([]llm.Message, len(messages))
 	copy(out, messages)
 	for i := 0; i < last; i++ {
-		if out[i].Role == "tool" && out[i].Name == "browser_read_page" && out[i].Content != browserReadSupersededStub {
+		if isBrowserPageSnapshot(out[i]) && out[i].Content != browserReadSupersededStub {
 			out[i].Content = browserReadSupersededStub
 			out[i].ContentParts = nil
 			out[i].Metadata = nil

@@ -74,10 +74,19 @@ func buildDynamicTargetedSections(cfg PromptConfig) []string {
 	// Web Actuation. Shapes reliable browser navigation: read-first, act on real element refs, and
 	// never fabricate a selector or URL. Gated on the browser read tool being on the turn surface.
 	if promptHasTool(cfg.ToolNames, "browser_read_page") {
-		sections = append(sections, "## Web Actuation\n"+
-			"To click or type on a web page, FIRST call browser_read_page to get the current element refs, THEN act on a ref (e.g. browser_click {\"ref\":\"e12\"}). Do not author a CSS selector for an element you have not just read, and never use :contains() or :has-text() (they are not valid CSS and always fail). "+
-			"Navigate only to a URL you actually observed: a real link from a browser_read_page listing (act on its ref) or a URL the operator gave you. Do NOT construct, guess, or complete a URL from a pattern (e.g. inventing /listings/detail/<id>); if you cannot see a link to the destination, read the current page and follow the ref that leads there. "+
-			"Refs come only from the most recent browser_read_page on the current page and are invalidated by any navigation or click, so read the page again after you act. If an action fails, read the page again for fresh refs and retry; only if the element is still not listed may you fall back to a valid CSS selector; if neither works, report what you observed rather than inventing a selector or URL.\n")
+		web := "## Web Actuation\n" +
+			"To click or type on a web page, FIRST call browser_read_page to get the current element refs, THEN act on a ref (e.g. browser_click {\"ref\":\"e12\"}). Do not author a CSS selector for an element you have not just read, and never use :contains() or :has-text() (they are not valid CSS and always fail). " +
+			"Navigate only to a URL you actually observed: a real link from a browser_read_page listing (act on its ref) or a URL the operator gave you. Do NOT construct, guess, or complete a URL from a pattern (e.g. inventing /listings/detail/<id>); if you cannot see a link to the destination, read the current page and follow the ref that leads there. " +
+			"Refs come only from the most recent browser_read_page on the current page and are invalidated by any navigation or click, so read the page again after you act. If an action fails, read the page again for fresh refs and retry; only if the element is still not listed may you fall back to a valid CSS selector; if neither works, report what you observed rather than inventing a selector or URL.\n"
+		if promptHasMCPBrowserTool(cfg.ToolNames) {
+			// Native-primary / MCP-fallback steering, added only when an MCP browser provider (e.g. the
+			// Playwright MCP) is ALSO on the surface and would otherwise shadow the native tools. The
+			// native tools are the governed path (identity/credential injection, secret redaction, one
+			// managed logged-in session, superseded-read purge); the MCP browser tools bypass all of that
+			// and, used as the default, flood the context with per-action snapshots.
+			web += "The native browser_* tools are your PRIMARY web-actuation path: they drive your one managed, already-logged-in browser session and are governed (they inject the operator's personal data and credentials at actuation without ever exposing the values, and redact secrets from page output). Treat the mcp__playwright__* browser tools as a FALLBACK: use them ONLY when a native browser tool genuinely cannot accomplish a step. Do not open a Playwright browser for work the native tools can do; it is a SEPARATE session that is not logged in and does not carry your identity/credential injection.\n"
+		}
+		sections = append(sections, web)
 	}
 
 	// 6a-ter. Matched instruction-skill steering. When a skill's domain genuinely

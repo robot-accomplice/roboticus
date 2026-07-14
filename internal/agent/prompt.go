@@ -417,3 +417,17 @@ func promptHasTool(toolNames []string, want string) bool {
 	}
 	return false
 }
+
+// promptHasMCPBrowserTool reports whether the toolset includes an MCP-provided browser tool (e.g. the
+// Playwright MCP registers mcp__playwright__browser_*). Such tools shadow the native browser_* tools;
+// this gates the native-primary / MCP-fallback steering so it is emitted only when both paths are on
+// the surface.
+func promptHasMCPBrowserTool(toolNames []string) bool {
+	for _, name := range toolNames {
+		n := strings.ToLower(strings.TrimSpace(name))
+		if strings.HasPrefix(n, "mcp__") && strings.Contains(n, "browser") {
+			return true
+		}
+	}
+	return false
+}
