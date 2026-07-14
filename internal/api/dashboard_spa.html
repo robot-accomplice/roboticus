@@ -1068,6 +1068,10 @@
     .task-card-count { font-size: 0.62rem; font-weight: 700; color: var(--accent); background: var(--accent-dim); border-radius: 3px; padding: 1px 5px; margin-left: 0.4rem; vertical-align: middle; }
     .task-card-title { font-size: 0.8rem; color: var(--text); font-weight: 500; line-height: 1.3; }
     .task-card-desc { font-size: 0.72rem; color: var(--muted); margin-top: 0.25rem; line-height: 1.35; }
+    .task-card-product { font-size: 0.68rem; color: var(--muted); margin-top: 0.3rem; line-height: 1.3; word-break: break-word; }
+    .task-card-product-name { color: var(--text); }
+    .task-card-product-loc a { color: var(--accent); text-decoration: none; }
+    .task-card-product-loc a:hover { text-decoration: underline; }
     .task-card-meta { display: flex; justify-content: space-between; align-items: center; margin-top: 0.45rem; }
     .task-src-badge { font-size: 0.58rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); background: var(--surface-3); padding: 1px 6px; border-radius: 3px; }
     .task-card-time { font-size: 0.66rem; color: var(--muted); }
@@ -6086,14 +6090,53 @@
       if (c === 'pending') return 'task-status-pending';
       return ''; // in_progress / unknown → neutral base color
     },
+    // _taskSummary parses the background-LLM card summary JSON ({understood,done,product,location})
+    // attached to a work-output task. Returns {} when absent or unparseable, so the card falls back to
+    // the raw title/description.
+    _taskSummary: function(t) {
+      if (!t || !t.summary) return {};
+      try { var s = JSON.parse(t.summary); return (s && typeof s === 'object') ? s : {}; }
+      catch (e) { return {}; }
+    },
+
+    // _taskLocation renders the product location as a link when it is an http(s) URL, else plain text.
+    _taskLocation: function(loc) {
+      loc = String(loc || '').trim();
+      if (!loc) return '';
+      if (/^https?:\/\//i.test(loc)) {
+        return '<a href="' + esc(loc) + '" target="_blank" rel="noopener noreferrer">' + esc(loc) + '</a>';
+      }
+      return esc(loc);
+    },
+
     _taskCard: function(t, count) {
-      var src = this._taskActor(t);
-      var desc = t.description ? '<div class="task-card-desc">' + esc(String(t.description).slice(0, 140)) + '</div>' : '';
+      var sum = this._taskSummary(t);
+      var agent = String((t && t.agent) || '').trim() || this._taskActor(t);
+      var title = String(sum.understood || '').trim() || this._taskTitle(t);
       var countBadge = (count && count > 1) ? '<span class="task-card-count" title="' + count + ' identical tasks">' + count + '×</span>' : '';
+
+      // "done": what the agent did. Prefer the summary; fall back to the raw description.
+      var doneText = String(sum.done || '').trim();
+      if (!doneText && t.description) doneText = String(t.description).slice(0, 140);
+      var done = doneText ? '<div class="task-card-desc">' + esc(doneText) + '</div>' : '';
+
+      // "product + where it can be found".
+      var product = '';
+      var prodText = String(sum.product || '').trim();
+      var locHTML = this._taskLocation(sum.location);
+      if (prodText || locHTML) {
+        product = '<div class="task-card-product">' + esc('📦') + ' '
+          + (prodText ? '<span class="task-card-product-name">' + esc(prodText) + '</span>' : '')
+          + (prodText && locHTML ? ' · ' : '')
+          + (locHTML ? '<span class="task-card-product-loc">' + locHTML + '</span>' : '')
+          + '</div>';
+      }
+
       return '<div class="task-card task-status-' + esc((t.status || '').toLowerCase()) + '">'
-        + '<div class="task-card-title">' + this._taskStatusDot(t.status) + esc(this._taskTitle(t)) + countBadge + '</div>'
-        + desc
-        + '<div class="task-card-meta"><span class="task-src-badge">' + esc(src) + '</span><span class="task-card-time">' + esc(this._taskTimeAgo(t.updated_at)) + '</span></div>'
+        + '<div class="task-card-title">' + this._taskStatusDot(t.status) + esc(title) + countBadge + '</div>'
+        + done
+        + product
+        + '<div class="task-card-meta"><span class="task-src-badge" title="Performed by">' + esc(agent) + '</span><span class="task-card-time">' + esc(this._taskTimeAgo(t.updated_at)) + '</span></div>'
         + '</div>';
     },
 
