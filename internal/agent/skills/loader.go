@@ -187,18 +187,25 @@ func (sl *Loader) loadInstruction(path string) (*Skill, error) {
 	if err != nil {
 		return nil, err
 	}
+	return parseInstruction(data, path)
+}
 
+// parseInstruction parses instruction-skill bytes (markdown + YAML frontmatter) into a Skill. Shared
+// by the file loader and the embedded builtin-skill loader so both honor the exact same frontmatter,
+// body, hashing, and default-priority rules. sourcePath is recorded on the Skill for diagnostics (a
+// filesystem path for dir skills, a "builtin:<name>" marker for embedded ones).
+func parseInstruction(data []byte, sourcePath string) (*Skill, error) {
 	content := string(data)
 	hash := fmt.Sprintf("%x", sha256.Sum256(data))
 
 	// Parse YAML frontmatter between --- delimiters.
 	if !strings.HasPrefix(content, "---") {
-		return nil, fmt.Errorf("no frontmatter in %s", path)
+		return nil, fmt.Errorf("no frontmatter in %s", sourcePath)
 	}
 
 	end := strings.Index(content[3:], "---")
 	if end < 0 {
-		return nil, fmt.Errorf("unclosed frontmatter in %s", path)
+		return nil, fmt.Errorf("unclosed frontmatter in %s", sourcePath)
 	}
 
 	frontmatter := content[3 : end+3]
@@ -206,7 +213,7 @@ func (sl *Loader) loadInstruction(path string) (*Skill, error) {
 
 	var manifest Manifest
 	if err := yaml.Unmarshal([]byte(frontmatter), &manifest); err != nil {
-		return nil, fmt.Errorf("invalid frontmatter in %s: %w", path, err)
+		return nil, fmt.Errorf("invalid frontmatter in %s: %w", sourcePath, err)
 	}
 
 	if manifest.Priority == 0 {
@@ -218,7 +225,7 @@ func (sl *Loader) loadInstruction(path string) (*Skill, error) {
 		Manifest:   manifest,
 		Body:       body,
 		Hash:       hash,
-		SourcePath: path,
+		SourcePath: sourcePath,
 	}, nil
 }
 
