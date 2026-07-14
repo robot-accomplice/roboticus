@@ -21,6 +21,10 @@ type BrowserConfig struct {
 	CarbonylPath   string `mapstructure:"carbonyl_path"`
 	CarbonylArgs   string `mapstructure:"carbonyl_args"`
 	TimeoutSeconds int    `mapstructure:"timeout_seconds"` // default 30
+	// RequireObservedNavigation is the read-first contract: when true (default), browser_navigate
+	// refuses a URL the agent has not observed on a page it read (a fabricated deep link), permitting
+	// only a site's first entry and links it can actually see. Set false to allow free-form navigation.
+	RequireObservedNavigation bool `mapstructure:"require_observed_navigation"`
 	// Sandbox confines spawned browser child processes before they start. Nil
 	// leaves them unconfined (sandboxing disabled). Set from
 	// core.Config.SandboxApplier where this config is built. Not a mapstructure
@@ -45,6 +49,8 @@ func ConfigFromCore(c core.BrowserConfig, sandbox func(*exec.Cmd)) BrowserConfig
 		CarbonylPath:   c.CarbonylPath,
 		CarbonylArgs:   c.CarbonylArgs,
 		TimeoutSeconds: c.TimeoutSeconds,
-		Sandbox:        sandbox,
+
+		RequireObservedNavigation: c.RequireObservedNavigation,
+		Sandbox:                   sandbox,
 	}
 }

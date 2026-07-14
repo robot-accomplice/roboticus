@@ -15,10 +15,16 @@ func (b *Browser) cdpNavigate(ctx context.Context, url string) ActionResult {
 	if b.session == nil {
 		return ActionResult{Action: ActionNavigate, Error: "no CDP session"}
 	}
+	// Read-first contract: refuse a URL the agent never observed (a fabricated deep link), steering it
+	// to read the page and follow a real ref. The first entry to a site and any observed link pass.
+	if b.cfg.RequireObservedNavigation && !b.nav.allowNavigate(url) {
+		return ActionResult{Action: ActionNavigate, Error: navReadFirstError(url)}
+	}
 	result, err := b.session.SendCommand(ctx, "Page.navigate", map[string]string{"url": url})
 	if err != nil {
 		return ActionResult{Action: ActionNavigate, Error: err.Error()}
 	}
+	b.nav.record(url)
 	return ActionResult{Action: ActionNavigate, Success: true, Data: result}
 }
 
@@ -96,7 +102,7 @@ const readPageJS = `(function(){
     var ref='e'+n;el.setAttribute('data-rbt-ref',ref);
     var name=((el.getAttribute('aria-label')||el.getAttribute('name')||el.getAttribute('placeholder')||(el.textContent||'').trim()||'')+'').replace(/\s+/g,' ').slice(0,60);
     var href=el.getAttribute('href')||'';
-    if(href){try{href=new URL(href,document.baseURI).pathname}catch(e){}}
+    if(href){try{href=new URL(href,document.baseURI).href}catch(e){}}
     var rec={ref:ref,tag:el.tagName.toLowerCase(),role:el.getAttribute('role')||'',name:name};
     if(el.type)rec.type=el.type;
     if(href)rec.href=href;
@@ -107,7 +113,12 @@ const readPageJS = `(function(){
 })()`
 
 func (b *Browser) cdpReadPage(ctx context.Context) ActionResult {
-	return b.cdpEvaluate(ctx, readPageJS)
+	res := b.cdpEvaluate(ctx, readPageJS)
+	if res.Success {
+		// Every link the agent can now see becomes a legitimate navigation target (read-first contract).
+		b.nav.recordFromReadResult(res.Data)
+	}
+	return res
 }
 
 // elementLookupJS returns a document.querySelector(...) expression targeting a stamped ref

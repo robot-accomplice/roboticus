@@ -168,6 +168,11 @@ type BrowserConfig struct {
 	CarbonylPath   string `json:"carbonyl_path,omitempty" toml:"carbonyl_path" mapstructure:"carbonyl_path"`
 	CarbonylArgs   string `json:"carbonyl_args,omitempty" toml:"carbonyl_args" mapstructure:"carbonyl_args"`
 	Headless       bool   `json:"headless" toml:"headless" mapstructure:"headless"`
+	// RequireObservedNavigation is the read-first navigation contract (default true): browser_navigate
+	// refuses a URL the agent has not observed on a page it read — permitting a site's first entry and
+	// any link it can see, but rejecting a fabricated deep URL — so a model that ignores the read-first
+	// shaping cannot guess its way around the page. Set false to allow free-form navigation.
+	RequireObservedNavigation bool `json:"require_observed_navigation" toml:"require_observed_navigation" mapstructure:"require_observed_navigation"`
 }
 
 const DefaultWebSearchURL = ""

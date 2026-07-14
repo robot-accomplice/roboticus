@@ -115,7 +115,7 @@ func DefaultConfig() Config {
 		Yield:          defaultYieldConfig(),
 		A2A:            defaultA2AConfig(),
 		Context:        defaultContextConfig(),
-		Browser:        BrowserConfig{CDPPort: 9222, TimeoutSeconds: 30, Backend: DefaultBrowserBackend, Headless: true},
+		Browser:        BrowserConfig{CDPPort: 9222, TimeoutSeconds: 30, Backend: DefaultBrowserBackend, Headless: true, RequireObservedNavigation: true},
 		WebTools:       WebToolsConfig{WebSearchEnabled: false, WebSearchURL: DefaultWebSearchURL, HTTPFetchEnabled: false, GholaEnabled: false},
 		Daemon:         DaemonConfig{AutoRestart: false},
 		Update:         UpdateConfig{Enabled: true, CheckIntervalHours: 24},

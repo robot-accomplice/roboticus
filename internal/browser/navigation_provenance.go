@@ -1,0 +1,114 @@
+package browser
+
+import (
+	"encoding/json"
+	"net/url"
+	"strings"
+	"sync"
+)
+
+// navProvenance is the read-first TOOL CONTRACT for browser_navigate. It tracks which URLs the agent
+// has actually OBSERVED — a page it read, or a link href on such a page — and which site origins it has
+// already entered. browser_navigate then permits the first entry to any site plus any observed URL, and
+// refuses a URL the agent never saw. This is not a behavioral guard on a correct action: it makes the
+// navigate tool refuse a FABRICATED url — the recurring failure where a model that ignores the
+// read-first shaping invents a plausible deep link (example-target.test/search?query=…, /listing/<slug>.html) instead
+// of reading the page and following a real ref. The rejection message steers back to read-first.
+type navProvenance struct {
+	mu       sync.Mutex
+	observed map[string]struct{} // normalized URLs seen on a read page (the page url + its link hrefs)
+	origins  map[string]struct{} // scheme://host the agent has already entered
+}
+
+func newNavProvenance() *navProvenance {
+	return &navProvenance{observed: map[string]struct{}{}, origins: map[string]struct{}{}}
+}
+
+// navReadFirstError is the message returned when browser_navigate refuses an unobserved URL. It names
+// what to do instead so the model corrects rather than retries the same fabricated URL.
+func navReadFirstError(target string) string {
+	return "navigation refused: you have not observed " + target + " on any page you read. Do NOT guess or construct a URL. Open the site's homepage, call browser_read_page, and follow a link you can actually see (browser_click by its ref) — or use a URL the operator gave you."
+}
+
+// normalizeURL reduces a URL to scheme://host/path?query (lowercased host, fragment dropped, a trailing
+// slash trimmed off non-root paths) so an observed link and a navigate target compare equal despite
+// trivial differences. Returns "" for an unparseable or host-less (relative) URL.
+func normalizeURL(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	path := u.EscapedPath()
+	if len(path) > 1 {
+		path = strings.TrimRight(path, "/")
+	}
+	out := strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host) + path
+	if u.RawQuery != "" {
+		out += "?" + u.RawQuery
+	}
+	return out
+}
+
+func originOf(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Host == "" {
+		return ""
+	}
+	return strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host)
+}
+
+// record marks a URL as observed (a page the agent read, or a link on it).
+func (p *navProvenance) record(raw string) {
+	if n := normalizeURL(raw); n != "" {
+		p.mu.Lock()
+		p.observed[n] = struct{}{}
+		p.mu.Unlock()
+	}
+}
+
+// recordFromReadResult extracts the page URL and every link href from a browser_read_page CDP result
+// envelope and records them as observed, so the agent can navigate to any link it can actually see.
+func (p *navProvenance) recordFromReadResult(data json.RawMessage) {
+	var env struct {
+		Result struct {
+			Value struct {
+				URL      string `json:"url"`
+				Elements []struct {
+					Href string `json:"href"`
+				} `json:"elements"`
+			} `json:"value"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(data, &env); err != nil {
+		return
+	}
+	p.record(env.Result.Value.URL)
+	for _, el := range env.Result.Value.Elements {
+		if el.Href != "" {
+			p.record(el.Href)
+		}
+	}
+}
+
+// allowNavigate reports whether navigating to target is permitted, recording the origin/target as a
+// side effect when it is. The first navigation to a site origin is always allowed (the agent must be
+// able to open a site); thereafter only URLs the agent has observed pass. An unparseable/relative
+// target is not blocked here — the scheme validator owns that.
+func (p *navProvenance) allowNavigate(target string) bool {
+	n := normalizeURL(target)
+	origin := originOf(target)
+	if n == "" || origin == "" {
+		return true
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if _, entered := p.origins[origin]; !entered {
+		p.origins[origin] = struct{}{}
+		p.observed[n] = struct{}{}
+		return true
+	}
+	if _, ok := p.observed[n]; ok {
+		return true
+	}
+	return false
+}
