@@ -6270,7 +6270,7 @@
       // unbounded dump. The filter input mirrors the file's existing filter pattern
       // (mem-filter-input / wallet-tx-filter): inline oninput → state → re-render.
       var q = (self._tasksListFilter || '').toLowerCase().trim();
-      var filterBar = '<div class="task-list-filterbar" style="margin-bottom:0.6rem"><input type="text" class="task-list-filter" placeholder="Filter tasks…" value="' + esc(self._tasksListFilter || '') + '" oninput="App._setTasksListFilter(this.value)" style="padding:0.4rem 0.75rem;background:var(--surface);border:1px solid var(--border-ghost);border-radius:4px;color:var(--text);width:100%;max-width:300px;font-family:var(--font);font-size:0.8125rem"></div>';
+      var filterBar = '<div class="task-list-filterbar" style="margin-bottom:0.6rem"><input type="text" class="task-list-filter" data-tasks-filter="1" placeholder="Filter tasks…" value="' + esc(self._tasksListFilter || '') + '" style="padding:0.4rem 0.75rem;background:var(--surface);border:1px solid var(--border-ghost);border-radius:4px;color:var(--text);width:100%;max-width:300px;font-family:var(--font);font-size:0.8125rem"></div>';
 
       var matched = tasks;
       if (q) {
@@ -6310,14 +6310,14 @@
           + '<td>' + esc(self._taskTimeAgo(t.updated_at)) + '</td></tr>';
       }).join('');
       var more = sorted.length > limit
-        ? '<div class="task-list-more" style="text-align:center;padding:0.6rem 0"><button class="btn secondary" style="font-size:0.7rem;padding:0.3rem 0.7rem" onclick="App._showMoreTasksList()">Show more (' + (sorted.length - limit) + ')</button></div>'
+        ? '<div class="task-list-more" style="text-align:center;padding:0.6rem 0"><button class="btn secondary" style="font-size:0.7rem;padding:0.3rem 0.7rem" data-tasks-showmore="1">Show more (' + (sorted.length - limit) + ')</button></div>'
         : '';
       var countNote = '<div class="task-list-countnote" style="font-size:0.66rem;color:var(--muted);padding:0.3rem 0 0.4rem">Showing ' + Math.min(limit, sorted.length) + ' of ' + sorted.length + (q ? ' matching' : '') + '</div>';
       // T8: header reads "Actor" to match the cell value (was "Source", a label/value mismatch).
       // Headers are click-to-sort: the active column shows a ▲/▼ direction indicator.
       function sortTh(col, label, cls) {
         var ind = sc.col === col ? ' <span class="task-sort-ind">' + (sc.dir === 'asc' ? '▲' : '▼') + '</span>' : '';
-        return '<th class="task-sort-th' + (cls ? ' ' + cls : '') + '" onclick="App._setTasksListSort(\'' + col + '\')" title="Sort by ' + label + '">' + esc(label) + ind + '</th>';
+        return '<th class="task-sort-th' + (cls ? ' ' + cls : '') + '" data-tasks-sort="' + col + '" title="Sort by ' + label + '">' + esc(label) + ind + '</th>';
       }
       var thead = '<thead><tr>' + sortTh('title', 'Title') + sortTh('actor', 'Actor') + sortTh('summary', 'Summary') + sortTh('status', 'Status') + sortTh('priority', 'Priority', 'task-num') + sortTh('updated', 'Updated') + '</tr></thead>';
       return '<div class="task-list-wrap">' + filterBar + countNote + '<table class="task-list-table">' + thead + '<tbody>' + rows + '</tbody></table>' + more + '</div>';
@@ -12991,6 +12991,10 @@
     if (laneMin) { var lk = laneMin.getAttribute('data-tasks-lane-min'); App._setTasksLaneState(lk, App._tasksLaneState[lk] === 'minimized' ? 'normal' : 'minimized'); return; }
     var laneMax = e.target.closest('[data-tasks-lane-max]');
     if (laneMax) { var lk2 = laneMax.getAttribute('data-tasks-lane-max'); App._setTasksLaneState(lk2, App._tasksLaneState[lk2] === 'maximized' ? 'normal' : 'maximized'); return; }
+    var tasksSort = e.target.closest('[data-tasks-sort]');
+    if (tasksSort) { App._setTasksListSort(tasksSort.getAttribute('data-tasks-sort')); return; }
+    var tasksMore = e.target.closest('[data-tasks-showmore]');
+    if (tasksMore) { App._showMoreTasksList(); return; }
 
     var skillsTab = e.target.closest('[data-skills-tab]');
     if (skillsTab) { setActiveTab('skills', skillsTab.getAttribute('data-skills-tab') || 'installed'); return; }
@@ -14355,6 +14359,18 @@
     if (e.target.id === 'mem-filter-input') { App._memoryFilter = e.target.value; App._memoryPage = 0; App.navigate('memory'); return; }
   });
   document.addEventListener('input', function(e) {
+    var tasksFilter = e.target && e.target.closest && e.target.closest('[data-tasks-filter]');
+    if (tasksFilter) {
+      // The filter re-renders the tasks view; the input node is replaced, so save the caret and
+      // re-focus the fresh input after the (async) render so typing is not interrupted.
+      var pos = tasksFilter.selectionStart;
+      App._setTasksListFilter(tasksFilter.value || '');
+      requestAnimationFrame(function() {
+        var ni = document.querySelector('[data-tasks-filter]');
+        if (ni) { ni.focus(); try { ni.setSelectionRange(pos, pos); } catch (_) {} }
+      });
+      return;
+    }
     if (!e.target || e.target.id !== 'session-msg-input') return;
     App._saveActiveSessionDraft(e.target.value || '');
   });
