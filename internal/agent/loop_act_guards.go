@@ -315,6 +315,24 @@ func (l *Loop) normalizeAndScanToolResult(ctx context.Context, tc llm.ToolCall, 
 // recordToolSuccess records the successful tool trace, persists the result to
 // session history, updates replay-protection bookkeeping, and writes the tool
 // execution record.
+// browserReadPageToolName is the native page-read tool. A successful read re-assigns element refs and
+// therefore invalidates ref-based replay identity (see resetBrowserReplayTracking).
+const browserReadPageToolName = "browser_read_page"
+
+// resetBrowserReplayTracking drops in-turn replay-success entries for browser actuation tools (their
+// fingerprint keys are "browser_<tool>:..."). It runs after every page read because refs (eN) are
+// re-assigned per read, so a prior "browser_click:{\"ref\":\"e5\"}" success no longer denotes the same
+// element and must not suppress a legitimate re-click on the freshly-read page.
+func (l *Loop) resetBrowserReplayTracking() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for k := range l.successfulCalls {
+		if strings.HasPrefix(k, "browser_") {
+			delete(l.successfulCalls, k)
+		}
+	}
+}
+
 func (l *Loop) recordToolSuccess(ctx context.Context, session *Session, tc llm.ToolCall, execToolName, execArgs string, result *agenttools.Result, replayFingerprint agenttools.ReplayFingerprint, toolDuration int64) {
 	l.recordSuccessfulToolTrace(execToolName, toolDuration, result)
 
@@ -328,6 +346,15 @@ func (l *Loop) recordToolSuccess(ctx context.Context, session *Session, tc llm.T
 		l.mu.Lock()
 		l.successfulCalls[key]++
 		l.mu.Unlock()
+	}
+	// A page read re-assigns element refs (eN now denotes a different element), so any prior
+	// browser-action replay-success keyed on a ref is stale: a later click/type on the same ref number
+	// is a NEW action on a NEW element, not a duplicate. Clear browser-action replay tracking on each
+	// read so a legitimate re-action after re-reading is not suppressed as a duplicate replay. Same-read
+	// repeats (no read in between) stay protected. Without this a multi-step web workflow hangs: it
+	// re-reads a dynamic SPA, re-clicks a ref, and the guard blocks the click as a "duplicate replay".
+	if execToolName == browserReadPageToolName {
+		l.resetBrowserReplayTracking()
 	}
 	l.noteToolOutcome(session, execToolName, result)
 	l.recordToolExecution(ctx, ToolExecutionRecord{
