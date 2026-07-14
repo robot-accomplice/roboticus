@@ -1,7 +1,7 @@
 ---
 name: web-interaction-method
 description: How to interact with the web reliably, and which browser method to prefer (native DOM tools first, Playwright and screenshots as deliberate fallbacks), when to switch, and why each is ordered the way it is.
-version: 1.0.0
+version: 1.1.0
 author: roboticus
 triggers:
   - browser
@@ -12,6 +12,9 @@ triggers:
   - fill out the
   - on the site
   - apply on
+  - search for
+  - search results
+  - no results
   - playwright
   - screenshot the page
 priority: 20
@@ -58,7 +61,27 @@ image-based UI, an ambiguous layout, or to verify a visual state such as an erro
 result. A screenshot gives you no actionable refs and images are heavy, so use it to disambiguate and
 then act through the native refs.
 
+## Searching within a site
+A site's search is a set of FIELDS, not one box to cram everything into. Getting no results is almost
+always a query-formulation problem, not proof that nothing matches, so do not conclude "there are none"
+from a single narrow search.
+- One concept per field. Put the subject in the search/term box and use the site's OWN structured
+  controls for the rest: a location field for a place, a category or department filter for a kind of
+  thing, a date or price control for a range. A place or a category typed INTO the free-text term
+  usually returns nothing.
+- One subject at a time. Search a single thing, not several alternatives jammed together. Two titles,
+  or a title and a place, concatenated into one term match a literal phrase and return zero; search
+  one, read the results, then try the other.
+- No results is a cue to REFORMULATE, not to stop. Before concluding a site has nothing, loosen the
+  query: drop the narrowest word, move the location out of the term and into the location filter, try a
+  synonym or a broader category. Only after a genuinely broad query still returns nothing is "none
+  available" a finding worth reporting.
+- Confirm by reading. After a search, read the results page and note the actual count or the explicit
+  no-results message before you act or conclude; do not assume the outcome you expected.
+
 ## Decision, in one line
 Read the DOM and act on refs; if a native action truly cannot be done, fall back to Playwright for
 that step only; if the page is visually unclear, screenshot to understand it and then act through refs.
-When none of them works, report exactly what you observed rather than inventing a URL or a selector.
+Formulate a search as fields (one subject in the term box, filters for place/category), and reformulate
+on no results rather than concluding nothing matches. When none of them works, report exactly what you
+observed rather than inventing a URL or a selector.
