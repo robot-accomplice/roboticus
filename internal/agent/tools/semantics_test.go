@@ -65,6 +65,8 @@ func TestOperationClassForName_v108CoverageGaps(t *testing.T) {
 		{"fetchurl", OperationWebRead},
 		{"ghola", OperationWebRead},
 		{"browser_navigate", OperationWebRead},
+		{"browser_read_page", OperationWebRead},  // native observation tool: MUST be web-read, or every web-cohesion path excludes it
+		{"browser_screenshot", OperationWebRead}, // native screenshot (distinct from the MCP browser_take_screenshot name)
 		{"browser_snapshot", OperationWebRead},
 		{"browser_get_source", OperationWebRead},
 		{"browser_click", OperationExecution},
@@ -73,6 +75,46 @@ func TestOperationClassForName_v108CoverageGaps(t *testing.T) {
 		if got := OperationClassForName(c.name); got != c.want {
 			t.Errorf("OperationClassForName(%q) = %q, want %q", c.name, got, c.want)
 		}
+	}
+}
+
+// TestBrowserCohesionSet is the RCA fix for the functional-gate web-workflow loop: a local model offered
+// browser_navigate ALONE (no browser_read_page) could only guess URLs and looped forever. Cohesion
+// guarantees the native browser working set travels together so navigate never ships without the tool
+// to observe the page and act on it.
+func TestBrowserCohesionSet(t *testing.T) {
+	asSet := func(ss []string) map[string]bool {
+		m := map[string]bool{}
+		for _, s := range ss {
+			m[s] = true
+		}
+		return m
+	}
+	// The failing case: navigate selected alone -> cohesion pulls in the rest of the working set.
+	got := asSet(BrowserCohesionSet([]string{"browser_navigate", "request_tools", "recall_memory"}))
+	for _, want := range []string{"browser_read_page", "browser_click", "browser_type"} {
+		if !got[want] {
+			t.Errorf("navigate-alone cohesion must add %q; got %v", want, got)
+		}
+	}
+	if got["browser_navigate"] {
+		t.Error("cohesion must not re-add an already-present tool")
+	}
+	// No native browser tool on the surface -> cohesion does not fire (nothing added to non-web turns).
+	if add := BrowserCohesionSet([]string{"web_search", "recall_memory"}); len(add) != 0 {
+		t.Errorf("cohesion must not fire without a native browser tool; got %v", add)
+	}
+	// A non-navigate native browser tool still triggers the full set (you can be handed click first).
+	if add := BrowserCohesionSet([]string{"browser_click"}); len(add) == 0 {
+		t.Error("any native browser tool must trigger cohesion")
+	}
+	// Complete set present -> nothing to add.
+	if add := BrowserCohesionSet([]string{"browser_read_page", "browser_navigate", "browser_click", "browser_type"}); len(add) != 0 {
+		t.Errorf("a complete working set needs no additions; got %v", add)
+	}
+	// MCP Playwright browser tools are an external backend, not force-cohered by the native set.
+	if IsNativeBrowserTool("mcp__playwright__browser_navigate") {
+		t.Error("namespaced MCP browser tools must not count as native")
 	}
 }
 

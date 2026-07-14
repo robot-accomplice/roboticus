@@ -122,43 +122,6 @@ func (a *prunerAdapter) ToolCapabilityLexicon() []string {
 	return corpus
 }
 
-// AlwaysIncluded implements pipeline.AlwaysIncluder so the policy stage
-// can preserve operator-pinned tool names through `filterToolDefsForPolicy`
-// (operation-class admit list) and `MaxTools` truncation. The set is the
-// same one PruneTools constructs from the session-derived overlays, so the
-// pin contract observed by the agent loop matches the pin contract observed
-// by the ranker.
-func (a *prunerAdapter) AlwaysIncluded(sess *session.Session) []string {
-	if a == nil {
-		return nil
-	}
-	cfg := a.resolvedSearchConfig(sess)
-	if len(cfg.AlwaysInclude) == 0 {
-		return nil
-	}
-	out := make([]string, len(cfg.AlwaysInclude))
-	copy(out, cfg.AlwaysInclude)
-	return out
-}
-
-// MandatoryFloorDefs implements pipeline.MandatoryFloorProvider: the hard floor
-// (request_tools, recall_memory) that no envelope/policy may drop, built from the
-// registry so the defs carry their real schemas/descriptions. Unlike the
-// operator-configurable AlwaysIncluded pins, this floor is unconditional.
-func (a *prunerAdapter) MandatoryFloorDefs() []llm.ToolDef {
-	if a == nil || a.tools == nil {
-		return nil
-	}
-	floor := agenttools.MandatoryToolFloor()
-	defs := make([]llm.ToolDef, 0, len(floor))
-	for _, name := range floor {
-		if def := a.tools.DefFor(name); def.Function.Name != "" {
-			defs = append(defs, def)
-		}
-	}
-	return defs
-}
-
 // resolvedSearchConfig produces the per-session ToolSearchConfig used both
 // by PruneTools (to drive ranking) and by AlwaysIncluded (to declare the
 // pin set to the policy stage). Centralizing the overlay here keeps the

@@ -116,6 +116,7 @@ func buildAgentContext(ctx context.Context, sess *session.Session, store *db.Sto
 		Int("fallback_tool_token_savings", searchStats.TokenSavings).
 		Str("fallback_tool_search_status", searchStats.EmbeddingStatus).
 		Int("tool_names_in_prompt", len(cfg.ToolNames)).
+		Strs("tool_names", cfg.ToolNames). // the actual selected surface, so a tool-selection failure is diagnosable from the log (not only the buried turn diagnostic)
 		Int("tool_catalog_size", len(sess.ToolCatalog())).
 		Bool("memory_ctx_present", sess.MemoryContext() != "").
 		Bool("memory_idx_present", sess.MemoryIndex() != "").
