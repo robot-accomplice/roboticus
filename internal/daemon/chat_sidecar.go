@@ -141,6 +141,21 @@ func (d *Daemon) RestartChatSidecar(ctx context.Context) error {
 // CPU binary) so it goes straight to runChatSidecar. The fallback is INFORMED (logged + surfaced via
 // the chat-sidecar state), never a silent degrade.
 func (d *Daemon) runChatWithGPUFallback(ctx context.Context, cpuBin string, spec llm.GGUFSpec, tuning chatSidecarTuning) {
+	// Provision the pinned GGUF up front on the durable ctx, BEFORE the probe-timed GPU attempt
+	// below. chatGPUProbeWindowFor sizes its window for MODEL LOAD (base 90s + 4s/GB), but the GPU
+	// goroutine runs ProvisionGGUF (the DOWNLOAD) inside that same probe-timed gpuCtx. For a large
+	// model on anything but a fast link the download alone exceeds the load window (a ~8.5GB GGUF at
+	// ~46MB/s is ~185s vs a 122s window), so the probe timer fires mid-download, cancels gpuCtx, and
+	// aborts the in-flight download (context canceled) -- discarding the file so the model can NEVER
+	// provision on the GPU path. Downloading here on ctx (cancelled only by daemon shutdown) means the
+	// probe-timed serve times only the load; the inner ProvisionGGUF calls are then fast idempotent
+	// no-ops (sha256 already matches). The download stays interruptible by shutdown via ctx.
+	if err := llm.ProvisionGGUF(ctx, spec, llm.BundledGGUFPath(d.cfg, spec), provisionHTTPClient(), func(msg string) {
+		log.Info().Str("chat_host", "provision").Msg(msg)
+	}, nil); err != nil {
+		log.Error().Err(err).Msg("chat host GGUF provisioning failed; local chat route stays unavailable")
+		return
+	}
 	if gpuBin := llm.ChatSidecarGPUBinaryPath(d.cfg); gpuBin != "" {
 		// The ACTUAL deployed backend (cuda/rocm/sycl/vulkan), so fallback logs name the real
 		// backend that failed instead of a hardcoded "Vulkan" (an RCA-blind mislabel on an AMD/
