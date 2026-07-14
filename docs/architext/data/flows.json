@@ -1436,7 +1436,7 @@
           "from": "llm-service",
           "to": "daemon-runtime",
           "action": "functional-probe the GPU binary at generation; on vendor-native failure mark it unusable and downgrade native → Vulkan → CPU",
-          "summary": "runChatWithGPUFallback validates via /health + one-shot generation; a failed vendor-native backend is recorded unusable and the daemon fetches the cross-vendor Vulkan binary, so a Vulkan-capable host recovers a GPU path instead of being stranded on CPU.",
+          "summary": "runChatWithGPUFallback provisions the pinned GGUF up front on the durable ctx (before the probe-timed attempt, so a large download exceeding the load-sized probe window is never cancelled/discarded) and sizes a VRAM-fitting partial offload (resolveChatGpuLayers), then validates via /health + one-shot generation; a failed vendor-native backend is recorded unusable and the daemon fetches the cross-vendor Vulkan binary, so a Vulkan-capable host recovers a GPU path instead of being stranded on CPU.",
           "data": ["telemetry"]
         }
       ],
