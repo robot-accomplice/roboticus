@@ -27,7 +27,7 @@ func newNavProvenance() *navProvenance {
 // navReadFirstError is the message returned when browser_navigate refuses an unobserved URL. It names
 // what to do instead so the model corrects rather than retries the same fabricated URL.
 func navReadFirstError(target string) string {
-	return "navigation refused: you have not observed " + target + " on any page you read. Do NOT guess or construct a URL. Open the site's homepage, call browser_read_page, and follow a link you can actually see (browser_click by its ref) — or use a URL the operator gave you."
+	return "navigation refused: you have not observed " + target + " on any page you read. Do NOT guess or construct a URL. Open the site's homepage, call browser_read_page, and follow a link you can actually see (browser_click by its ref), or use a URL the operator gave you."
 }
 
 // normalizeURL reduces a URL to scheme://host/path?query (lowercased host, fragment dropped, a trailing
