@@ -71,7 +71,15 @@ func runBrowserAction(ctx context.Context, tctx *Context, action *browser.Browse
 	}
 	res := tctx.Browser.Execute(ctx, action)
 	if !res.Success {
-		return res, &Result{Output: "Browser action failed: " + res.Error, Source: "builtin"}
+		out := "Browser action failed: " + res.Error
+		// A stale-ref recovery attaches the freshly re-read page; surface it (redacted) so the agent can
+		// re-target a CURRENT ref in its next action instead of spending a separate browser_read_page turn.
+		if len(res.Data) > 0 {
+			if rendered, _, _ := scrubBrowserData(res.Data); strings.TrimSpace(rendered) != "" {
+				out += "\n" + rendered
+			}
+		}
+		return res, &Result{Output: out, Source: "builtin"}
 	}
 	return res, nil
 }

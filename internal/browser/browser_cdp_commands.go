@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 )
 
 func (b *Browser) cdpURL(path string) string {
@@ -167,7 +168,7 @@ func (b *Browser) cdpClick(ctx context.Context, action *BrowserAction) ActionRes
 	script := fmt.Sprintf(`(function(){var el=%s;if(!el)throw new Error(%q);el.click();return true;})()`, elementLookupJS(action), staleRefError)
 	res := b.cdpEvaluate(ctx, script)
 	res.Action = ActionClick
-	return res
+	return b.recoverStaleRef(ctx, res)
 }
 
 func (b *Browser) cdpType(ctx context.Context, action *BrowserAction) ActionResult {
@@ -177,7 +178,28 @@ func (b *Browser) cdpType(ctx context.Context, action *BrowserAction) ActionResu
 	}
 	res := b.cdpEvaluate(ctx, cdpTypeScript(action))
 	res.Action = ActionType
-	return res
+	return b.recoverStaleRef(ctx, res)
+}
+
+// staleRefRecoveryError is returned (with the fresh page read attached) when a click/type targeted a
+// ref that had gone stale. It tells the agent to re-target a CURRENT ref from the attached read in its
+// next action, instead of spending a whole browser_read_page turn re-reading first.
+const staleRefRecoveryError = `target ref was stale (the page changed); the page has been re-read for you. Re-issue the action with a CURRENT ref from the elements below. Do not repeat the stale ref.`
+
+// recoverStaleRef turns a stale-ref failure into a single-turn recovery: it re-reads the page and hands
+// the fresh element refs back WITH the failure, so the agent re-targets a current ref on its next action
+// rather than churning read -> act -> stale -> re-read -> act. That read/act/re-read cycle is the
+// dominant iteration multiplier on a re-rendering SPA, and cutting it keeps the run short, which is what
+// keeps the context bounded. A non-stale failure (or a re-read that itself fails) is returned unchanged.
+func (b *Browser) recoverStaleRef(ctx context.Context, res ActionResult) ActionResult {
+	if res.Success || !strings.Contains(res.Error, "element not found") {
+		return res
+	}
+	read := b.cdpReadPage(ctx)
+	if !read.Success {
+		return res
+	}
+	return ActionResult{Action: res.Action, Success: false, Error: staleRefRecoveryError, Data: read.Data}
 }
 
 // cdpTypeScript builds the in-page script that sets a field's value and fires the events a real user
