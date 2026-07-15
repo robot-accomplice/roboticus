@@ -2050,6 +2050,7 @@
       "dateAdded": "2026-07-15T00:00:00Z",
       "evidence": [
         "arrakis 2026-07-15: continuation turn fired ~15 fabricated-ref tool calls (submit_button, modal_not_yet, email, city) in one turn; all failed as stale (recovery caught them), nothing submitted",
+        "LANDED 2B (soak-gated, f3d2e848): internal/agent/loop_actuation_shaping.go enforceGroundedActuationRef -> when the primary decode emits a browser actuation whose ref is not in the live set, the ref-constrained LittleLamb decode re-grounds it in place (or drops the invented call if it declines a tool); wired in loop_think before applyLittleLambBackstop. Also collapses a blind fabricated BATCH into one grounded call. REMAINING: end-to-end soak on the 7B, then RETIRE the selector curb; optional loop-shape for a valid-ref read->fill->submit batch.",
         "LANDED Phase 1+2A: internal/browser/navigation_provenance.go (currentRefs), Browser.CurrentRefs; internal/agent/browser_ref_constraint.go (constrainBrowserRefsToLiveSet) wired in buildThinkRequest",
         "2B mechanism: internal/agent/littlelamb + internal/llm response_format/json_schema on the bundled sidecar; selector curb removal is internal/browser/browser_cdp_commands.go selectorCurbRefusal",
         "operator directive 2026-07-15: shape the ref space at generation, retire the curb (anti-guard); build 2A now, 2B as a soak-gated follow-up"
