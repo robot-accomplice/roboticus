@@ -1992,6 +1992,20 @@
         "repo: https://github.com/memvid/memvid",
         "compare vs current memory subsystem: internal/db state.db, bundled embedder, hippocampus, knowledge-graph clusters (migration 080)"
       ]
+    },
+    {
+      "id": "web-apply-account-choice-navigation",
+      "title": "Circumnavigate the apply-flow account-choice junction (login / continue-without-account / create-account)",
+      "summary": "On a real job-apply flow (example-target.test) a modal offers Login here / Continue without an account / Create an account. A local 14B SEES all three as clean clickable refs but does not REASON to select the correct one (Continue without an account), and account creation is a hard human gate. Give the agent a reliable path past this junction, in layers: (1) PRIMARY - support pre-authenticating the source site before the run (same pattern as the target site login) so an apply goes straight to the logged-in form and the modal never appears; (2) SECONDARY - shape account-choice handling in the web-interaction skill / task guidance (at a login/guest/create choice, pick Continue without an account; never create an account; log in only with available credentials) so an unattended guest apply can proceed; (3) ASSIST - the read-result reduction (demote nav chrome, surface the modal options) so a weak model attends to the right ref. Account creation stays PROHIBITED/human-gated throughout. Verified this was a judgment gap, not a visibility gap (the modal options were present in the read result).",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "high",
+      "section": "Agent capabilities",
+      "dateAdded": "2026-07-15T00:00:00Z",
+      "evidence": [
+        "operator 2026-07-15 (functional-gate full-workflow run; agent stalled on the account-choice modal, e84 'Continue without an account' unclicked)",
+        "relates to read-result reduction + web-interaction skill; account creation stays a hard human gate"
+      ]
     }
   ]
 }
