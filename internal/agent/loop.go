@@ -246,7 +246,8 @@ type Loop struct {
 	successfulCalls           map[string]int    // protected resource/effect fingerprint → prior successes in this turn
 	traceEntries              []ReactTraceEntry // flight recorder
 	doneReason                string
-	promptInventoryRecorded   bool // one-shot guard: the assembled-prompt inventory is recorded once per turn (the system prompt is stable across ReAct iterations)
+	promptInventoryRecorded   bool   // one-shot guard: the STABLE system-prompt-prefix inventory is recorded once (byte-stable across ReAct iterations)
+	dynamicTailHash           string // last-recorded hash of the DYNAMIC grounding tail; it varies per turn, so its inventory is re-recorded whenever the hash changes
 
 	// Dependencies injected at construction.
 	llm        llm.Completer

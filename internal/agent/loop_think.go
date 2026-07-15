@@ -33,33 +33,58 @@ func (l *Loop) recordPromptInventory(ctx context.Context, req *llm.Request) {
 	if req == nil {
 		return
 	}
-	l.mu.Lock()
-	already := l.promptInventoryRecorded
-	l.promptInventoryRecorded = true
-	l.mu.Unlock()
-	if already {
-		return
-	}
 	obs := llm.InferenceObserverFromContext(ctx)
 	if obs == nil {
 		return
 	}
-	systemPrompt, ok := assembledSystemPrompt(req.Messages)
-	if !ok {
-		return
+
+	// Stable prefix: byte-stable within a session, so record its inventory once.
+	if systemPrompt, ok := assembledSystemPrompt(req.Messages); ok {
+		l.mu.Lock()
+		already := l.promptInventoryRecorded
+		l.promptInventoryRecorded = true
+		l.mu.Unlock()
+		if !already {
+			l.emitPromptBand(obs, "system_prompt_assembled",
+				"captured the assembled system-prompt section inventory + content hash",
+				"Recorded the model-facing STABLE system-prompt prefix's section list, total size, and a content fingerprint so prompt duplication, bloat, or drift can be diagnosed from recorded state.",
+				systemPrompt)
+		}
 	}
-	inv := BuildPromptInventory(systemPrompt)
-	details := PromptInventoryDetails(inv)
+
+	// Dynamic grounding tail (## Active Skill Guidance, proof obligations, capability snapshot, runtime
+	// metadata) is injected as its OWN system message AFTER the tool catalog and VARIES per turn. A
+	// one-shot guard would capture only the first turn's tail and miss the very section an RCA needs to
+	// confirm from recorded state whether the matched skill body actually reached the model on a given
+	// turn. So re-record it whenever its content hash changes.
+	if tail, ok := assembledDynamicTail(req.Messages); ok {
+		inv := BuildPromptInventory(tail)
+		l.mu.Lock()
+		changed := inv.SHA256 != l.dynamicTailHash
+		l.dynamicTailHash = inv.SHA256
+		l.mu.Unlock()
+		if changed {
+			l.emitPromptBand(obs, "dynamic_grounding_assembled",
+				"captured the assembled dynamic grounding-tail inventory + content hash",
+				"Recorded the per-turn DYNAMIC system tail (skill guidance, proof obligations, capability snapshot, runtime metadata) section list, total size, and a content fingerprint so an RCA can confirm from recorded state whether the matched skill body reached the model this turn.",
+				tail)
+		}
+	}
+}
+
+// emitPromptBand records one model-facing prompt band (the stable prefix or the dynamic grounding tail)
+// as a diagnostics event: its section inventory, total size, and content hash, plus the sanitized full
+// text when the ROBOTICUS_DIAG_PROMPT_FULLTEXT gate is set. Dedup is the CALLER's concern (the stable
+// prefix records once; the dynamic tail records whenever its hash changes), so this helper only builds
+// and emits.
+func (l *Loop) emitPromptBand(obs llm.InferenceObserver, event, summary, detail, text string) {
+	details := PromptInventoryDetails(BuildPromptInventory(text))
 	if os.Getenv(promptFullTextEnvVar) == "1" {
 		// Boundary-stripped so the captured text never carries the per-turn
 		// [BOUNDARY:<hex>] nonces into the diagnostics store.
-		details["full_text"] = StripBoundaryMarkers(systemPrompt)
+		details["full_text"] = StripBoundaryMarkers(text)
 	}
-	obs.RecordEvent("system_prompt_assembled", "ok",
-		"captured the assembled system-prompt section inventory + content hash",
-		"Recorded the model-facing system prompt's section list, total size, and a content fingerprint so prompt duplication, bloat, or drift can be diagnosed from recorded state.",
-		details,
-	)
+	obs.RecordEvent(event, "ok", summary, detail, details)
 }
 
 // assembledSystemPrompt returns the model-facing system prompt from the request
@@ -71,6 +96,20 @@ func (l *Loop) recordPromptInventory(ctx context.Context, req *llm.Request) {
 func assembledSystemPrompt(messages []llm.Message) (string, bool) {
 	for _, m := range messages {
 		if m.ContextKind == llm.ContextKindSystem {
+			return m.Content, true
+		}
+	}
+	return "", false
+}
+
+// assembledDynamicTail returns the model-facing DYNAMIC grounding tail: the separate system message
+// (ContextKind == llm.ContextKindDynamicGrounding) the daemon injects AFTER the tool catalog so the
+// stable prefix stays byte-stable for the KV cache. It carries the per-turn "## Active Skill Guidance"
+// (matched instruction-skill body), proof obligations, capability snapshot, and runtime metadata, none
+// of which the stable-prefix capture sees.
+func assembledDynamicTail(messages []llm.Message) (string, bool) {
+	for _, m := range messages {
+		if m.ContextKind == llm.ContextKindDynamicGrounding {
 			return m.Content, true
 		}
 	}
