@@ -135,8 +135,26 @@ func elementLookupJS(action *BrowserAction) string {
 // into a FAILED ActionResult (no fabricated success), telling the agent to re-read for fresh refs.
 const staleRefError = `element not found; the ref or selector matched nothing (the page likely changed). Re-run browser_read_page for fresh refs, then retry.`
 
+// selectorCurbError steers the agent off FABRICATED CSS selectors and back to observed refs. It fires
+// when the agent authors a `selector` while the page already carries read-stamped refs from
+// browser_read_page: the agent HAS real element references and must use one, exactly as the read-first
+// navigation contract refuses a fabricated URL. Guessed selectors are the selector-analog of guessed
+// URLs, the recurring failure where a local model invents ".search-button" instead of clicking a ref it
+// actually read.
+const selectorCurbError = `selector refused: you authored a CSS selector, but this page has element refs from browser_read_page. Do NOT guess selectors. Use a ref you can see in the read result, e.g. browser_click or browser_type with "ref": "e12". Call browser_read_page again if you need fresh refs.`
+
+// selectorCurbJS returns an in-page guard clause that throws selectorCurbError when the action targets a
+// raw selector while the page carries read-stamped refs. It is empty for a ref-based action (no curb)
+// and for a page with no stamped refs (nothing read yet, so a selector is the agent's only lever).
+func selectorCurbJS(action *BrowserAction) string {
+	if action.Ref != "" || action.Selector == "" {
+		return ""
+	}
+	return fmt.Sprintf(`if(document.querySelector('[data-rbt-ref]'))throw new Error(%q);`, selectorCurbError)
+}
+
 func (b *Browser) cdpClick(ctx context.Context, action *BrowserAction) ActionResult {
-	script := fmt.Sprintf(`(function(){var el=%s;if(!el)throw new Error(%q);el.click();return true;})()`, elementLookupJS(action), staleRefError)
+	script := fmt.Sprintf(`(function(){%svar el=%s;if(!el)throw new Error(%q);el.click();return true;})()`, selectorCurbJS(action), elementLookupJS(action), staleRefError)
 	res := b.cdpEvaluate(ctx, script)
 	res.Action = ActionClick
 	return res
@@ -162,6 +180,7 @@ func (b *Browser) cdpType(ctx context.Context, action *BrowserAction) ActionResu
 // focus()/blur() bracket the edit like a real user so on-focus/on-blur validators fire.
 func cdpTypeScript(action *BrowserAction) string {
 	return fmt.Sprintf(`(function(){
+  %s
   var el=%s;
   if(!el)throw new Error(%q);
   var v=%q;
@@ -173,7 +192,7 @@ func cdpTypeScript(action *BrowserAction) string {
   el.dispatchEvent(new Event('change',{bubbles:true}));
   el.dispatchEvent(new Event('blur',{bubbles:true}));
   return true;
-})()`, elementLookupJS(action), staleRefError, action.Text)
+})()`, selectorCurbJS(action), elementLookupJS(action), staleRefError, action.Text)
 }
 
 // cdpSetFileInput sets files on a file <input> matched by ref (preferred) or selector. It resolves
