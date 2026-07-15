@@ -153,7 +153,7 @@ const selectorCurbError = `selector refused: you authored a CSS selector, but yo
 // read-state, not the in-page data-rbt-ref stamps, so it stays armed across the SPA re-renders that wipe
 // those stamps exactly when a weak model reaches for a selector. The caller sets Action.
 func (b *Browser) selectorCurbRefusal(action *BrowserAction) *ActionResult {
-	if action.Ref != "" || action.Selector == "" || !b.nav.hasReadStamped() {
+	if b.nav == nil || action.Ref != "" || action.Selector == "" || !b.nav.hasReadStamped() {
 		return nil
 	}
 	return &ActionResult{Error: selectorCurbError}
