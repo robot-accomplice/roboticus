@@ -2038,6 +2038,22 @@
         "manual fix (kill stale roboticus-profile Chrome) freed 9222 but logged the operator out of example-target.test + example-filing.test, forcing re-login",
         "internal/browser Browser.Start / native CDP launch (dedicated profile, CDPPort 9222)"
       ]
+    },
+    {
+      "id": "browser-ref-space-shaping-primary-decode",
+      "title": "Shape the browser actuation ref space at the PRIMARY decode (constrain ref to the live set; retire the selector curb)",
+      "summary": "Live-run finding (2026-07-15, arrakis 14B functional-gate apply): pushed to act at the submission form, the local model CONFABULATED an entire apply flow with FABRICATED ref names (browser_click{ref: 'submit_button'}, 'modal_not_yet', 'email', 'city') that were never in any read, firing ~15 invented tool calls in one blind turn. The stale-ref recovery failed them safe (nothing submitted), but fabrication is only caught AFTER the fact. The selector curb refuses fabricated SELECTORS and navProvenance refuses fabricated URLs, but a fabricated REF slipped through. The operator's principle (anti-guard: a guard firing = a shaping gap) points to shaping, not another provenance check: make a fabricated ref UNREPRESENTABLE at generation. LANDED foundation (Phase 1+2A): the browser retains the live ref set from the latest read (navProvenance.currentRefs, Browser.CurrentRefs); per turn the actuation tools' 'ref' parameter is rewritten to an enum of exactly those refs, 'ref' made required, and 'selector' dropped (constrainBrowserRefsToLiveSet in buildThinkRequest). That constrains native tool-callers that honor param enums and the LittleLamb argument grammar. REMAINING (2B, this item, soak-gated): the FABRICATION came through the model's PRIMARY decode, which LittleLamb (a post-hoc backstop that only fires when no tool call was emitted) never touches. Constrain the primary actuation decode itself: route web-actuation turns through the json_schema/response_format constrained path (the bundled sidecar honors json_schema on /completion AND the OAI /v1/chat/completions response_format path) with the per-turn ref enum, i.e. promote LittleLamb (or an equivalent grammar hook on the local provider) to AUTHORITATIVE for actuation turns. Also loop-shape the batch-confabulation (force a read between actuations at a form so the model cannot emit read->fill->submit blind). When 2B is soak-validated, RETIRE the selector curb (selectorCurbRefusal/selectorCurbError): a constrainer subsumed by shaping is dead code to remove, not keep. Benefits every model size and is what makes stepping down to a faster/smaller local primary actually work (a constrained model cannot bluff the apply step). Depends on and extends [[littlelamb-router-context-aware-tool-grounding]].",
+      "kind": "architecture",
+      "status": "in-progress",
+      "priority": "high",
+      "section": "Behavioral correctness",
+      "dateAdded": "2026-07-15T00:00:00Z",
+      "evidence": [
+        "arrakis 2026-07-15: continuation turn fired ~15 fabricated-ref tool calls (submit_button, modal_not_yet, email, city) in one turn; all failed as stale (recovery caught them), nothing submitted",
+        "LANDED Phase 1+2A: internal/browser/navigation_provenance.go (currentRefs), Browser.CurrentRefs; internal/agent/browser_ref_constraint.go (constrainBrowserRefsToLiveSet) wired in buildThinkRequest",
+        "2B mechanism: internal/agent/littlelamb + internal/llm response_format/json_schema on the bundled sidecar; selector curb removal is internal/browser/browser_cdp_commands.go selectorCurbRefusal",
+        "operator directive 2026-07-15: shape the ref space at generation, retire the curb (anti-guard); build 2A now, 2B as a soak-gated follow-up"
+      ]
     }
   ]
 }
