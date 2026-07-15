@@ -60,3 +60,23 @@ func TestAllowNavigate_RelativeNotBlockedHere(t *testing.T) {
 		t.Fatal("relative URL must not be blocked by the provenance check")
 	}
 }
+
+// TestNavProvenance_CurrentRefs locks Phase 1 of ref-space shaping: the live ref set from the latest
+// read is retained (so the actuation decode can be constrained to it) and cleared on a hard nav (the
+// prior page's refs are gone). A ref outside this set is a fabrication the shaping must make
+// unrepresentable.
+func TestNavProvenance_CurrentRefs(t *testing.T) {
+	p := newNavProvenance()
+	if p.refs() != nil {
+		t.Fatalf("no refs before any read, got %v", p.refs())
+	}
+	data := json.RawMessage(`{"result":{"value":{"url":"https://x.com","elements":[{"ref":"e0","href":"https://x.com/a"},{"ref":"e1"},{"ref":"e2","href":"https://x.com/b"}]}}}`)
+	p.recordFromReadResult(data)
+	if got := p.refs(); len(got) != 3 || got[0] != "e0" || got[1] != "e1" || got[2] != "e2" {
+		t.Fatalf("live ref set = %v, want [e0 e1 e2]", got)
+	}
+	p.clearReadStamped()
+	if p.refs() != nil {
+		t.Fatalf("hard nav must clear the live ref set, got %v", p.refs())
+	}
+}

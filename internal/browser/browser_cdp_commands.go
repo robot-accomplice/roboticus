@@ -116,6 +116,17 @@ const readPageJS = `(function(){
   return out;
 })()`
 
+// CurrentRefs returns the live element-ref set from the latest browser_read_page for the current page
+// (nil if none read since the last navigation). It is the real, actionable vocabulary the actuation
+// tool-call decode is shaped against: constraining a click/type ref to this set makes a fabricated ref
+// unrepresentable at generation.
+func (b *Browser) CurrentRefs() []string {
+	if b.nav == nil {
+		return nil
+	}
+	return b.nav.refs()
+}
+
 func (b *Browser) cdpReadPage(ctx context.Context) ActionResult {
 	res := b.cdpEvaluate(ctx, readPageJS)
 	if res.Success {

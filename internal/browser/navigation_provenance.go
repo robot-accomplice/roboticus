@@ -19,11 +19,15 @@ type navProvenance struct {
 	observed map[string]struct{} // normalized URLs seen on a read page (the page url + its link hrefs)
 	origins  map[string]struct{} // scheme://host the agent has already entered
 	// readSinceNav records that a browser_read_page has run since the last hard navigation, i.e. the
-	// agent has been handed element refs for the current page. It gates the selector curb: with refs
-	// available the agent must act on a ref, not author a fabricated CSS selector. This is browser Go
-	// state (not the in-page data-rbt-ref stamps), so it survives an SPA re-render that wipes the stamps
-	// exactly when a weak model reaches for a selector.
+	// agent has been handed element refs for the current page. This is browser Go state (not the in-page
+	// data-rbt-ref stamps), so it survives an SPA re-render that wipes the stamps.
 	readSinceNav bool
+	// currentRefs is the exact set of element refs (e0, e1, ...) the LATEST read_page handed the agent
+	// for this page. It is the live vocabulary of real, actionable references: a click/type ref outside
+	// this set is a fabrication. It exists so the actuation tool-call decode can be SHAPED (the ref
+	// parameter constrained to this enum), making a fabricated ref unrepresentable at generation rather
+	// than rejected after the fact. Cleared on a hard navigation (the prior page's refs are gone).
+	currentRefs []string
 }
 
 func newNavProvenance() *navProvenance {
@@ -80,6 +84,7 @@ func (p *navProvenance) recordFromReadResult(data json.RawMessage) {
 			Value struct {
 				URL      string `json:"url"`
 				Elements []struct {
+					Ref  string `json:"ref"`
 					Href string `json:"href"`
 				} `json:"elements"`
 			} `json:"value"`
@@ -89,11 +94,30 @@ func (p *navProvenance) recordFromReadResult(data json.RawMessage) {
 		return
 	}
 	p.record(env.Result.Value.URL)
+	refs := make([]string, 0, len(env.Result.Value.Elements))
 	for _, el := range env.Result.Value.Elements {
 		if el.Href != "" {
 			p.record(el.Href)
 		}
+		if el.Ref != "" {
+			refs = append(refs, el.Ref)
+		}
 	}
+	p.mu.Lock()
+	p.currentRefs = refs
+	p.mu.Unlock()
+}
+
+// refs returns a copy of the live ref set from the latest read (empty if no read since the last nav).
+func (p *navProvenance) refs() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.currentRefs) == 0 {
+		return nil
+	}
+	out := make([]string, len(p.currentRefs))
+	copy(out, p.currentRefs)
+	return out
 }
 
 // markReadStamped records that a browser_read_page has run for the current page (refs handed to the
@@ -104,11 +128,12 @@ func (p *navProvenance) markReadStamped() {
 	p.mu.Unlock()
 }
 
-// clearReadStamped runs on a hard navigation: the page changed, the prior page's refs are gone, so a
-// selector is again the agent's only lever until it reads the new page.
+// clearReadStamped runs on a hard navigation: the page changed, so the prior page's refs are gone and
+// the live ref set is emptied until the new page is read.
 func (p *navProvenance) clearReadStamped() {
 	p.mu.Lock()
 	p.readSinceNav = false
+	p.currentRefs = nil
 	p.mu.Unlock()
 }
 
