@@ -1977,6 +1977,20 @@
         "operator 2026-07-03 (v1.4.0); board #39",
         "consumes hardware-profile-fit-and-throughput + measured benchmark evidence; feeds setup + mechanic"
       ]
+    },
+    {
+      "id": "investigate-memvid-single-file-memory-layer",
+      "title": "Investigate Memvid: single-file (mp4-container) portable memory layer for the agent memory/RAG subsystem",
+      "summary": "Evaluate Memvid (memvid.com, Apache-2.0, ~15.7k stars; Python/Node/Rust/CLI), a portable memory layer that packages data + embeddings + search index + metadata into ONE file (an mp4 container) with no database, server, WAL, lock, or sidecar, and an append-only git-like model (rewind / replay / branch past agent state, offline, model-agnostic). Assess FIT and the real delta against roboticus's current memory stack (SQLite state.db + bundled embedder + hippocampus + knowledge-graph clusters): does single-file portability, offline operation, and versioned/time-travel memory meaningfully improve the agent's recall, portability, or debuggability? VERIFY the headline claims independently before assigning any adoption weight: LoCoMo +35% recall, +76% multi-hop, +56% temporal, ~0.025ms P50 / 0.075ms P99 latency, ~1372x throughput. The mp4 container is a packaging/portability choice, not an inherent speed source, and the benchmark deltas must be reproduced (open LoCoMo eval, LLM-as-judge) on roboticus's actual recall workload, not taken from marketing. The Rust SDK aligns with the roboticus-rust sibling. Outcome: adopt as an alternative/augmentation to the embedder+state.db path, borrow the single-file-portable + versioned-memory ideas into the existing stack, or decline with rationale.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Memory & retention",
+      "dateAdded": "2026-07-15T00:00:00Z",
+      "evidence": [
+        "operator 2026-07-15 (shared memvid.com screenshot + summary; requested a roadmap investigation)",
+        "compare vs current memory subsystem: internal/db state.db, bundled embedder, hippocampus, knowledge-graph clusters (migration 080)"
+      ]
     }
   ]
 }
