@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"os/exec"
 	"sync"
-	"time"
 
 	"github.com/rs/zerolog/log"
 
@@ -165,13 +164,22 @@ func (b *Browser) startLocked() error {
 		return fmt.Errorf("browser: chromium not found")
 	}
 
-	// Correct-attach guard (QA-2): if the CDP port is ALREADY serving, a prior browser or a crashed
-	// daemon's orphaned Chrome owns it. Spawning ours now would fail to bind --remote-debugging-port,
-	// yet waitForCDP/FindPageTarget would still find the pre-existing endpoint and silently attach to
-	// that UNRELATED browser — after which Stop() kills the wrong (our) process and leaks the orphan.
-	// Refuse loudly instead of attaching to an unknown browser (single-instance discipline, fail-loud).
+	// Connect-or-launch: if the CDP port is ALREADY serving, it is a prior browser or a crashed daemon's
+	// orphaned Chrome. If our ownership marker confirms WE launched it (our dedicated profile), ADOPT it
+	// instead of refusing: a daemon restart then reuses the already-running, already-logged-in browser
+	// (login preserved) rather than failing to bind the port. We did NOT spawn it, so b.process stays nil
+	// and Stop() will never kill it, so it persists for the next daemon (that persistence IS the reuse).
+	// An endpoint WITHOUT our marker is still refused (QA-2): adopting it would let us drive, and later
+	// misattribute, an unknown browser.
 	if b.cdpEndpointResponds() {
-		return fmt.Errorf("browser: CDP port %d is already serving; a prior browser or an orphaned daemon may be running; stop it before starting", b.cfg.CDPPort)
+		if !b.ownsRunningCDPEndpoint() {
+			return fmt.Errorf("browser: CDP port %d is already serving a browser this daemon did not launch; stop it before starting", b.cfg.CDPPort)
+		}
+		if err := b.connectRunningCDP(); err != nil {
+			return fmt.Errorf("browser: adopt running CDP endpoint on port %d: %w", b.cfg.CDPPort, err)
+		}
+		log.Info().Int("port", b.cfg.CDPPort).Msg("browser adopted an existing CDP endpoint (login preserved across restart)")
+		return nil
 	}
 
 	args := []string{
@@ -211,36 +219,15 @@ func (b *Browser) startLocked() error {
 	// FATAL to Start (kill the process, return the error) rather than swallowed: leaving
 	// running=true with a nil session wedged the browser permanently, because a later
 	// Start() short-circuits on running and never retries the connect (no-silent-failure).
-	target, err := FindPageTarget(b.cdpURL(""))
-	if err != nil {
+	if err := b.connectRunningCDP(); err != nil {
 		_ = proc.Process.Kill()
-		return fmt.Errorf("browser: find page target: %w", err)
-	}
-	if target.WebSocketDebuggerURL == "" {
-		_ = proc.Process.Kill()
-		return fmt.Errorf("browser: no debuggable page target")
-	}
-	timeout := time.Duration(b.cfg.TimeoutSeconds) * time.Second
-	sess, sessErr := ConnectCdp(context.Background(), target.WebSocketDebuggerURL, timeout)
-	if sessErr != nil {
-		_ = proc.Process.Kill()
-		return fmt.Errorf("browser: connect CDP session: %w", sessErr)
+		b.process = nil
+		return fmt.Errorf("browser: %w", err)
 	}
 
-	// Live session established: publish state only now, so running implies a usable session.
-	b.setState(true, sess, "")
-
-	// Enable required domains (non-fatal; some may be optional).
-	ctx := context.Background()
-	if _, err := sess.SendCommand(ctx, "Page.enable", nil); err != nil {
-		log.Warn().Err(err).Msg("browser: failed to enable Page domain")
-	}
-	if _, err := sess.SendCommand(ctx, "Runtime.enable", nil); err != nil {
-		log.Warn().Err(err).Msg("browser: failed to enable Runtime domain")
-	}
-	if _, err := sess.SendCommand(ctx, "Network.enable", nil); err != nil {
-		log.Warn().Err(err).Msg("browser: failed to enable Network domain")
-	}
+	// Record that we own this endpoint so a later daemon restart adopts it (login preserved) instead of
+	// refusing the still-running orphan.
+	b.writeCdpOwnerMarker()
 
 	log.Info().Int("port", b.cfg.CDPPort).Msg("browser started")
 	return nil
