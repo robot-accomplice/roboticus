@@ -1989,6 +1989,7 @@
       "dateAdded": "2026-07-15T00:00:00Z",
       "evidence": [
         "operator 2026-07-15 (shared memvid.com screenshot + summary; requested a roadmap investigation)",
+        "repo: https://github.com/memvid/memvid",
         "compare vs current memory subsystem: internal/db state.db, bundled embedder, hippocampus, knowledge-graph clusters (migration 080)"
       ]
     }
