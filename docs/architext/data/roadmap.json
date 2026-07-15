@@ -1994,17 +1994,18 @@
       ]
     },
     {
-      "id": "web-apply-account-choice-navigation",
-      "title": "Circumnavigate the apply-flow account-choice junction (login / continue-without-account / create-account)",
-      "summary": "On a real job-apply flow (example-target.test) a modal offers Login here / Continue without an account / Create an account. A local 14B SEES all three as clean clickable refs but does not REASON to select the correct one (Continue without an account), and account creation is a hard human gate. Give the agent a reliable path past this junction, in layers: (1) PRIMARY - support pre-authenticating the source site before the run (same pattern as the target site login) so an apply goes straight to the logged-in form and the modal never appears; (2) SECONDARY - shape account-choice handling in the web-interaction skill / task guidance (at a login/guest/create choice, pick Continue without an account; never create an account; log in only with available credentials) so an unattended guest apply can proceed; (3) ASSIST - the read-result reduction (demote nav chrome, surface the modal options) so a weak model attends to the right ref. Account creation stays PROHIBITED/human-gated throughout. Verified this was a judgment gap, not a visibility gap (the modal options were present in the read result).",
-      "kind": "feature",
+      "id": "web-workflow-decision-junction-navigation",
+      "title": "Navigate arbitrary decision junctions in autonomous web workflows (modals, consent gates, multi-option choices) under policy constraints",
+      "summary": "GENERIC PROBLEM: autonomous web workflows repeatedly hit DECISION JUNCTIONS that are not the happy path - modal dialogs, account/login/guest choices, cookie/consent banners, 'are you sure?' confirmations, region/language/plan pickers, disambiguation prompts. The agent must select the CORRECT option under policy and context constraints, and some options are PROHIBITED or consequential (create-account, accept-terms, pay, irreversible actions). A weak local model can SEE the options as clickable refs yet fails to REASON reliably to the right one, and blind guessing risks taking a prohibited/consequential path. First observed at a example-target.test apply account-choice (Login / Continue-without-account / Create-account: the 14B saw 'Continue without an account' as a ref but did not select it), but this is the general junction-navigation problem, not an account-choice quirk. BROADLY-APPLICABLE SOLUTION, in layers: (1) DECISION-JUNCTION DETECTION + POLICY - recognize a junction (a small set of actionable choices gating progress) and apply declared constraints: a deny-list of prohibited paths (never create an account, never accept non-essential consent, never pay) and preferred paths (guest/continue, decline non-essential), derived from the standing safety rules + task guidance; (2) HUMAN-IN-THE-LOOP ESCALATION reusing the EXISTING approval + yield-resume spine - a junction that is consequential OR low-confidence PARKS the turn and asks the operator (the built gated-tool approval + park/resume machinery), then resumes on the answer, instead of the agent guessing; this is the safe generic fallback for ANY junction; (3) SHAPING - a general junction-handling heuristic in the web-interaction skill (identify the choices, apply known constraints, take the least-consequential path that advances the goal, escalate when uncertain or when the only advancing option is gated); (4) ASSIST - the read-result reduction so real choice options are surfaced over page chrome. Consequential choices (account creation, terms, payment) stay HARD human gates throughout. Pre-authenticating a site before a run is a per-site shortcut that sidesteps its login junction but is NOT the general fix.",
+      "kind": "architecture",
       "status": "planned",
       "priority": "high",
-      "section": "Agent capabilities",
+      "section": "Agent supervision & safety",
       "dateAdded": "2026-07-15T00:00:00Z",
       "evidence": [
-        "operator 2026-07-15 (functional-gate full-workflow run; agent stalled on the account-choice modal, e84 'Continue without an account' unclicked)",
-        "relates to read-result reduction + web-interaction skill; account creation stays a hard human gate"
+        "operator 2026-07-15: generalize the account-choice stall into the generic decision-junction problem with a broadly applicable solution",
+        "first instance: functional-gate run, example-target.test apply modal, e84 'Continue without an account' seen-but-unselected (judgment gap, not visibility)",
+        "reuses the existing human-in-the-loop approval + yield-resume spine; relates to read-result reduction + web-interaction skill"
       ]
     }
   ]
