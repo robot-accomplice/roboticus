@@ -2007,6 +2007,22 @@
         "first instance: functional-gate run, example-target.test apply modal, e84 'Continue without an account' seen-but-unselected (judgment gap, not visibility)",
         "reuses the existing human-in-the-loop approval + yield-resume spine; relates to read-result reduction + web-interaction skill"
       ]
+    },
+    {
+      "id": "web-read-result-orientation-reduction",
+      "title": "Reduce the browser read result to navigationally-salient elements + a reading-mode text orientation",
+      "summary": "PERCEPTION/ORIENTATION AID for autonomous web workflows (also a context-cost reducer). The native browser_read_page result is a flat, largely unranked element list: on the example-target.test apply flow it ran ~88 elements dominated by nav/footer chrome, with the actual modal choice ('Continue without an account') buried at the bottom, so a weak local model had to reason through mostly-irrelevant refs to find the option that mattered. TWO COMPLEMENTARY LEVERS, both raised by the operator 2026-07-15: (1) ALGORITHMIC SALIENCE REDUCTION of the read result - rank/keep the elements that actually gate progress (actionable controls, form fields, modal options, primary links) and demote or fold boilerplate site chrome (global nav, footer, cookie scaffolding), so the model sees the decision-relevant elements first without losing the ability to request the full set; (2) READING-MODE TEXT ORIENTATION - a Readability-style simplified, text-only projection of the page (as modern browsers' reading mode produces) the model can read to ORIENT before it acts, separate from the ref-bearing actionable view it acts through. Both lower the model's reasoning load AND cut prompt/context bytes on every web turn (a local-efficacy gain that is also a cloud + token-savings gain). Feeds the decision-junction item (surfaces real choices over chrome) and the context-control work (a large read result is a major per-turn context contributor). This is an orientation/perception aid, not an actuator: it never selects or submits; the existing read-first navigation contract and selector curb still govern actuation.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "high",
+      "section": "Agent supervision & safety",
+      "dateAdded": "2026-07-15T00:00:00Z",
+      "evidence": [
+        "operator 2026-07-15: 'algorithmically reduce the page to only the essential navigational elements for the benefit of the model'",
+        "operator 2026-07-15: browsers' reading mode returns a simplified text-only page the model could use to orient before acting",
+        "functional-gate run: example-target.test apply read result ~88 elements, real modal option buried under nav chrome (judgment load, not a visibility bug)",
+        "assists web-workflow-decision-junction-navigation; supports the v1.6.0 context-control work (read result is a large per-turn context contributor)"
+      ]
     }
   ]
 }

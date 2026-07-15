@@ -1,181 +1,234 @@
 {
- "id": "v1-6-0",
- "version": "1.6.0",
- "name": "v1.6.0 complex, web-interactive workflow execution",
- "status": "in-progress",
- "posture": "code-complete; shadow exercise green on a cloud model; local-model re-validation exposed and fixed tool-selection cohesion + large-model provisioning defects (local grounded read-then-act now proven); soak-gated; functional gate (an agent locating, applying to, and recording a real posting end-to-end) still open",
- "targetDate": "",
- "summary": "Enables the general framework to accomplish a complex, web-interactive workflow execution task. Spine: native CDP browser actuation exposed as first-class agent tools (navigate/read/click/type/set_file_input/evaluate, no Playwright MCP) with direct file-input upload; a code-enforced shadow execution mode (actuation staged-not-executed, fail-closed) as the default posture; a human-in-the-loop approval + yield-resume spine (gated tools, persisted lifecycle, park-and-resume a suspended turn, per-turn ids killing cross-turn double-exec, denied-turn resume, dead-letter recovery, at-most-once); and a secret + operator-PII redaction chokepoint that scrubs identity from durable tool-input/output (keystore values registered as scrub-literals every boot). The release's loop-shaping spine makes multi-step web-interactive execution actually complete: an earlier fix shaped navigate->read->fill tool chaining, and the closing fix culls the net-harmful web-read output-policing guard cluster (a literal-marker grounding guard was destroying correct grounded answers and a deterministic web-read finalizer was ending the loop after a single navigate; root-caused from recorded turn diagnostics), replacing their real protections with generation-time shaping + a kept content-quality backstop rather than post-hoc policing. Validated by a front-loaded ABORT premortem (NO-GO -> remediation -> GO) and a pre-release engagement exercise: a real, private, recurring complex web-interactive workflow executed end-to-end in strict shadow on the remediated build (chained recall -> grounded discovery/ranking from a live JS source -> eligibility/dedup -> field->identity-reference filled-form plan -> gate detection -> per-integration coverage + promotion criteria), never actuating a consequential step. Known accepted residual (Rule 16): a low-frequency reflect-phase promissory-tail is no longer caught deterministically. Local-only re-validation (2026-07-14, RTX 3080, Qwen2.5-14B) then exposed that the shadow exercise's success (a cloud model) did not hold for a local model: the tool selector offered browser_navigate without browser_read_page, so the local model could only guess URLs and looped. Fixed by classifying the native browser tools OperationWebRead and delivering the browser as a cohesive tool set (read/navigate/click/type travel together), plus two provisioning fixes (large-model GGUF download no longer cancelled by the load-sized probe window; a catalog-pinned model sources authoritative size/sha from the catalog). Post-fix the local 14B does grounded read-then-act on real refs. The framework blocker is removed; the functional gate (a real posting located, applied to, recorded) is not yet met.",
- "targetWindow": "Minor feature release. Formal cut after the front-loaded ABORT premortem (done, GO at 5d641a46) and the release soak + preflight content gates. No firm date; gated on the soak and PR to develop.",
- "lastUpdated": "2026-07-14T00:00:00Z",
- "updateSource": "Release Truth drafted from the swarm/roboticus-v160/work commit log and verified against source. Spine: native CDP browser actuation, code-enforced shadow mode, the human-in-the-loop approval + yield-resume spine, the secret/PII redaction chokepoint, and the loop-shaping cull that makes multi-step web-interactive execution work. Front-loaded ABORT premortem run on frozen HEAD (NO-GO -> remediation -> GO, 5d641a46). Shadow engagement exercise executed end-to-end on a cloud model. 2026-07-14 update: local-only re-validation on the RTX 3080 (Qwen2.5-14B) exposed and fixed the tool-selection browser-cohesion defect (4019bb94) plus two large-model provisioning defects (74df7134, 3f78b89c) that had made a local model unable to read-then-act; attributed from the tool_calls ledger. Local grounded actuation now proven; the functional gate (a real posting located/applied/recorded end-to-end) remains open.",
- "workstreams": [
-  {
-   "id": "native-web-actuation",
-   "title": "Native CDP web actuation + code-enforced shadow mode (no Playwright MCP)"
-  },
-  {
-   "id": "approval-yield-resume-spine",
-   "title": "Human-in-the-loop approval + yield-resume suspend/resume spine"
-  },
-  {
-   "id": "governance-key-safety",
-   "title": "Governance / key-safety — secret + operator-PII redaction chokepoint"
-  },
-  {
-   "id": "loop-shaping-web-workflow",
-   "title": "Loop shaping for multi-step web-interactive execution"
-  }
- ],
- "scope": {
-  "required": [
-   {
-    "id": "native-browser-actuation-tools",
-    "title": "Native browser-actuation agent tools (CDP)",
-    "kind": "feature",
-    "status": "complete",
-    "priority": "high",
-    "owner": "maintainer",
-    "workstreamId": "native-web-actuation",
-    "dependsOn": [],
-    "summary": "The managed browser is exposed as first-class agent tools (navigate, read_page, screenshot, click, type, set_file_input, evaluate) driven over CDP with no Playwright MCP dependency. Direct file-input actuation (browser_set_file_input) uploads a document without a native file dialog. Native CDP launch uses a dedicated profile and a real CDP-ready wait. All actuation flows through the single Browser.Execute chokepoint.",
-    "evidence": [
-     "a5477b17 feat(tools): native browser-actuation agent tools (CDP, no Playwright MCP)",
-     "8be927bd feat(browser): wire the managed browser runtime into the agent",
-     "ff63ec79 feat(browser): direct file-input actuation (browser_set_file_input)",
-     "dc85081d fix(browser): make native CDP launch actually work (dedicated profile + real CDP-ready wait)",
-     "internal/browser/browser.go; internal/agent/tools/browser_native.go"
-    ]
-   },
-   {
-    "id": "code-enforced-shadow-mode",
-    "title": "Code-enforced shadow execution mode",
-    "kind": "feature",
-    "status": "complete",
-    "priority": "high",
-    "owner": "maintainer",
-    "workstreamId": "native-web-actuation",
-    "dependsOn": ["native-browser-actuation-tools"],
-    "summary": "An execution-mode enum (shadow | assisted | autonomous) gates actuation in Browser.Execute: in shadow, actuation-kind actions (click/type/set_file_input/evaluate/clear-cookies) are staged-not-executed while navigate/read stay live. NormalizeMode fails closed to shadow. This is the default posture for the web-workflow capability.",
-    "evidence": [
-     "b784f144 feat(browser): code-enforced shadow execution mode (ABORT remediation, D1 inc.1)",
-     "internal/browser/browser_mode.go; internal/browser/browser.go (mode gate in Execute)"
-    ]
-   },
-   {
-    "id": "approval-yield-resume-spine",
-    "title": "Human-in-the-loop approval + yield-resume spine",
-    "kind": "feature",
-    "status": "complete",
-    "priority": "high",
-    "owner": "maintainer",
-    "workstreamId": "approval-yield-resume-spine",
-    "dependsOn": [],
-    "summary": "Gated tools require human approval; the approval lifecycle is persisted for audit and restart reconcile. A suspended turn is parked (not failed) and resumed by a reconciler when the approval resolves; a denial delivers a reply. Per-turn approval ids kill cross-turn double-exec (C1); denied/timed-out turns resume (C3); stranded resumes dead-letter with operator recovery (C2), at-most-once.",
-    "evidence": [
-     "70672e7c feat(agent): enforce human-in-the-loop approval for gated tools (spine 1)",
-     "a5465d25 feat(approvals): persist approval lifecycle for audit + restart reconcile (spine 2)",
-     "3cc4a87a/cc2bc7ee feat: yield-resume suspend/resume loop + reconciler (spine 3a/3b)",
-     "b1c78544 (C1 per-turn id), 5f081026 (C3 denied resume), 66f544e6 (C2 dead-letter recovery)",
-     "internal/daemon/approval_reconciler.go; internal/db/approvals_repo.go; internal/db/migrations/086-088"
-    ]
-   },
-   {
-    "id": "secret-pii-redaction-chokepoint",
-    "title": "Secret + operator-PII redaction chokepoint",
-    "kind": "feature",
-    "status": "complete",
-    "priority": "high",
-    "owner": "maintainer",
-    "workstreamId": "governance-key-safety",
-    "dependsOn": [],
-    "summary": "Secrets are redacted from browser tool OUTPUT a page echoes back, and from TOOL-INPUT before it persists to any durable sink (state.db tool_calls, approval rows, diagnostics) at the D2 chokepoint. Keystore values (incl. operator identity/PII) are registered as scrub-literals at every boot regardless of the browser feature, so form-typed identity does not land verbatim in durable storage. Redaction impl lives in internal/redact (no agent dependency) to keep routes off the agent import boundary.",
-    "evidence": [
-     "c1e660dc feat(governance): redact secrets from browser tool output (key-safety)",
-     "644c0cc5 feat(agent): redact tool-input before durable sinks (D2 mechanism)",
-     "54d79452 fix(daemon): register keystore values regardless of browser (D2-source PII leak)",
-     "26bf1941 refactor(redact): extract secret redaction to internal/redact (routes->agent boundary)",
-     "internal/redact/redact.go; internal/daemon/daemon_phases.go; internal/agent/loop_progress.go"
-    ]
-   },
-   {
-    "id": "loop-shaping-multistep-web",
-    "title": "Loop shaping for multi-step web-interactive execution; cull net-harmful web-read guards",
-    "kind": "bug-fix",
-    "status": "complete",
-    "priority": "high",
-    "owner": "maintainer",
-    "workstreamId": "loop-shaping-web-workflow",
-    "dependsOn": ["native-browser-actuation-tools"],
-    "summary": "The ReAct loop finalized after a single browser_navigate and the execution_truth web-read grounding guard destroyed correct, evidence-grounded answers (shipping a raw tool echo). Root-caused from recorded turn diagnostics. Fix: remove the deterministic web-read finalizer that pre-empted navigate->read->synthesize chaining, cull the web-read output-policing guards (marker-grounding false-positive, raw-fetch-artifact echo, promissory-retrieval tail) + orphaned helpers, and replace their genuine protections with shaping/backstop not policing (web-read grounding continuation instruction; no-extract check relocated into the kept finalizeContent backstop; blanket-failure contradiction->evidence recovery gated to fire only when the answer surfaces none of the gathered evidence). Multi-step tool chaining was already shaped earlier in the workstream (9573d5c9).",
-    "evidence": [
-     "6f5f4baf fix(agent,pipeline): cull net-harmful web-read guard cluster; ground via shaping",
-     "9573d5c9 fix(agent): shape multi-step tool chaining; retire the promissory phrase-guard",
-     "internal/pipeline/guards_truthfulness_execution.go; internal/agent/loop_step.go; internal/agent/loop_synthesize.go; internal/agent/tools/semantics_webread.go",
-     "Swarm design (3 read-only stations) + adversarial diff review (caught + fixed a HIGH partial-failure false-positive regression, negative safety gate + regression test)"
-    ]
-   },
-   {
-    "id": "abort-premortem-and-exercise",
-    "title": "Front-loaded ABORT premortem + pre-release engagement exercise",
-    "kind": "process",
-    "status": "complete",
-    "priority": "high",
-    "owner": "maintainer",
-    "workstreamId": "loop-shaping-web-workflow",
-    "dependsOn": ["code-enforced-shadow-mode", "secret-pii-redaction-chokepoint", "approval-yield-resume-spine", "loop-shaping-multistep-web"],
-    "summary": "ABORT premortem run front-loaded on the frozen HEAD (NO-GO first; dealbreakers remediated across shadow enforcement, the PII chokepoint, and the approval spine; re-run GO at 5d641a46). The pre-release engagement exercise (a real, private, recurring complex web-interactive workflow) then executed end-to-end in strict shadow on the remediated build: recall seeded task brief + profile, discover and rank candidates from a live JS-rendered source grounded in what the page returned, apply eligibility + dedup filters, stage a filled-form plan as field->identity-reference (never plaintext in durable records), detect the human gates, and assess per-integration coverage + promotion criteria. Never actuated a consequential step. The functional proof of the headline capability.",
-    "evidence": [
-     "cea06d7a/5d641a46 docs(release): v1.6.0 ABORT premortem re-run -> GO",
-     "docs/releases/v1-6-0-abort.md",
-     "Phase 4 shadow run: 7 chained react turns, natural completion, grounded deliverable (dev instance ~/.roboticus-dev, DeepSeek, native CDP)"
-    ]
-   },
-   {
-    "id": "local-model-web-actuation-cohesion",
-    "title": "Local-model web actuation: tool-selection cohesion + capable-model provisioning",
-    "kind": "bug-fix",
-    "status": "complete",
-    "priority": "high",
-    "owner": "maintainer",
-    "workstreamId": "loop-shaping-web-workflow",
-    "dependsOn": ["native-browser-actuation-tools", "loop-shaping-multistep-web"],
-    "summary": "Local-only re-validation (RTX 3080, Qwen2.5-14B) exposed that the shadow exercise's success (run on a cloud model) did not hold for a local model: the tool selector offered browser_navigate WITHOUT browser_read_page, so a local model could only guess deep URLs and looped indefinitely while the read-first enforcement correctly refused each fabrication. Root cause, attributed from the tool_calls ledger (not logs): the native browser_read_page/browser_screenshot were misclassified OperationUnknown, and there was no cohesion, so the ranker handed out navigate alone and relied on a request_tools self-hydration call weak local models never make. Fix: classify the native browser tools OperationWebRead; deliver the browser as a COHESIVE capability via a new pipeline.CohesionProvider (the working set read_page/navigate/click/type travels together past the MaxTools cap whenever any native browser tool is selected); log the selected tool NAMES so a selection failure is diagnosable from the daemon log, not only a buried diagnostic. Provisioning fixes enabling a capable local primary: the large-model chat GGUF download was cancelled by the load-sized generation-readiness probe window (now provisioned up front on the durable ctx before the probe-timed serve), and a config-pinned catalog model now sources authoritative size/sha/revision from the catalog (a stale size can no longer false-fail the download). Post-fix, the local 14B performs grounded read-then-act on real element refs (browser_read_page then browser_type into the search box by ref) where before it made 28 navigate guesses and zero reads. Every one of these gains applies to cloud models too and eliminates wasted turns/tokens. Does not by itself meet the release's functional gate (an agent locating, applying to, and recording a real posting end-to-end); it removes the framework blocker that made a local model unable to even begin.",
-    "evidence": [
-     "4019bb94 fix(tools): deliver the native browser as a cohesive capability, not a prunable fragment",
-     "74df7134 fix(daemon): provision chat GGUF before probe-timed GPU serve (large-model download cancel)",
-     "3f78b89c fix(llm): the catalog owns a shipped model's byte-facts, not drift-prone config",
-     "internal/agent/tools/semantics.go (BrowserCohesionSet + OperationWebRead); internal/pipeline/turn_policy_filter.go (CohesionProvider); internal/daemon/daemon_adapters_toolpruning_surface.go (CohesionDefs); internal/daemon/daemon_adapters_context.go (tool_names log); internal/llm/chat_catalog.go + chat_sidecar.go (reconcileChatSpecWithCatalog)",
-     "Attributed from the roboticus.db tool_calls ledger on arrakis (RTX 3080): offered tool set went from [browser_navigate,request_tools,recall_memory] to the full native browser working set"
-    ]
-   }
+  "id": "v1-6-0",
+  "version": "1.6.0",
+  "name": "v1.6.0 complex, web-interactive workflow execution",
+  "status": "in-progress",
+  "posture": "code-complete; shadow exercise green on a cloud model; local-model re-validation exposed and fixed tool-selection cohesion + large-model provisioning, then the SPA churn / context-size-control cluster (selector curb, stale-ref auto-recovery, replay-reset, VRAM-fit offload) plus skill-guidance instrumentation; soak-gated; functional gate (an agent locating, applying to, and recording a real posting end-to-end) still open",
+  "targetDate": "",
+  "summary": "Enables the general framework to accomplish a complex, web-interactive workflow execution task. Spine: native CDP browser actuation exposed as first-class agent tools (navigate/read/click/type/set_file_input/evaluate, no Playwright MCP) with direct file-input upload; a code-enforced shadow execution mode (actuation staged-not-executed, fail-closed) as the default posture; a human-in-the-loop approval + yield-resume spine (gated tools, persisted lifecycle, park-and-resume a suspended turn, per-turn ids killing cross-turn double-exec, denied-turn resume, dead-letter recovery, at-most-once); and a secret + operator-PII redaction chokepoint that scrubs identity from durable tool-input/output (keystore values registered as scrub-literals every boot). The release's loop-shaping spine makes multi-step web-interactive execution actually complete: an earlier fix shaped navigate->read->fill tool chaining, and the closing fix culls the net-harmful web-read output-policing guard cluster (a literal-marker grounding guard was destroying correct grounded answers and a deterministic web-read finalizer was ending the loop after a single navigate; root-caused from recorded turn diagnostics), replacing their real protections with generation-time shaping + a kept content-quality backstop rather than post-hoc policing. Validated by a front-loaded ABORT premortem (NO-GO -> remediation -> GO) and a pre-release engagement exercise: a real, private, recurring complex web-interactive workflow executed end-to-end in strict shadow on the remediated build (chained recall -> grounded discovery/ranking from a live JS source -> eligibility/dedup -> field->identity-reference filled-form plan -> gate detection -> per-integration coverage + promotion criteria), never actuating a consequential step. Known accepted residual (Rule 16): a low-frequency reflect-phase promissory-tail is no longer caught deterministically. Local-only re-validation (2026-07-14, RTX 3080, Qwen2.5-14B) then exposed that the shadow exercise's success (a cloud model) did not hold for a local model: the tool selector offered browser_navigate without browser_read_page, so the local model could only guess URLs and looped. Fixed by classifying the native browser tools OperationWebRead and delivering the browser as a cohesive tool set (read/navigate/click/type travel together), plus two provisioning fixes (large-model GGUF download no longer cancelled by the load-sized probe window; a catalog-pinned model sources authoritative size/sha from the catalog). Post-fix the local 14B does grounded read-then-act on real refs. The framework blocker is removed; the functional gate (a real posting located, applied to, recorded) is not yet met.",
+  "targetWindow": "Minor feature release. Formal cut after the front-loaded ABORT premortem (done, GO at 5d641a46) and the release soak + preflight content gates. No firm date; gated on the soak and PR to develop.",
+  "lastUpdated": "2026-07-15T00:00:00Z",
+  "updateSource": "Release Truth drafted from the swarm/roboticus-v160/work commit log and verified against source. Spine: native CDP browser actuation, code-enforced shadow mode, the human-in-the-loop approval + yield-resume spine, the secret/PII redaction chokepoint, and the loop-shaping cull that makes multi-step web-interactive execution work. Front-loaded ABORT premortem run on frozen HEAD (NO-GO -> remediation -> GO, 5d641a46). Shadow engagement exercise executed end-to-end on a cloud model. 2026-07-14 update: local-only re-validation on the RTX 3080 (Qwen2.5-14B) exposed and fixed the tool-selection browser-cohesion defect (4019bb94) plus two large-model provisioning defects (74df7134, 3f78b89c) that had made a local model unable to read-then-act; attributed from the tool_calls ledger. Local grounded actuation now proven; the functional gate (a real posting located/applied/recorded end-to-end) remains open. 2026-07-15 update: recorded the local-model churn / context-size-control cluster (VRAM-fit offload 1171641e, search-form skill b9b4914e, browser_type ReplaySafe fec38df6, replay-reset 09b343d0, read-first selector curb e3b210a0/a62f160e/385b3984, stale-ref auto-recovery 98d75994) and the dynamic-tail skill-guidance instrumentation (a150ca02). RCA attributed from the tool_calls ledger + turn diagnostics: context bloat on a flailing run is churn-driven ReAct-trail accumulation, not a model context-ceiling; the intentional context controls hold on short runs. Functional gate remains open.",
+  "workstreams": [
+    {
+      "id": "native-web-actuation",
+      "title": "Native CDP web actuation + code-enforced shadow mode (no Playwright MCP)"
+    },
+    {
+      "id": "approval-yield-resume-spine",
+      "title": "Human-in-the-loop approval + yield-resume suspend/resume spine"
+    },
+    {
+      "id": "governance-key-safety",
+      "title": "Governance / key-safety — secret + operator-PII redaction chokepoint"
+    },
+    {
+      "id": "loop-shaping-web-workflow",
+      "title": "Loop shaping for multi-step web-interactive execution"
+    }
   ],
-  "planned": [
-   {
-    "id": "reflect-phase-promissory-recontinuation",
-    "title": "Reflect-phase promissory-tail re-continuation (accepted residual)",
-    "kind": "bug-fix",
-    "status": "planned",
-    "priority": "low",
-    "owner": "maintainer",
-    "workstreamId": "loop-shaping-web-workflow",
-    "dependsOn": ["loop-shaping-multistep-web"],
-    "summary": "Culling checkPromissoryRetrievalTail leaves a low-frequency reflect-phase gap: a promissory retrieval tail emitted AS the final answer is no longer caught deterministically (the post-tool continuation shapes the common path). Justified deferral (Rule 16): low frequency, and reinstating an output-policing guard conflicts with the always-cull-guards directive. Future fix is reflect-phase re-continuation on a detected mid-plan tail, not a phrase-matcher.",
-    "evidence": [
-     "Adversarial diff-review Finding 3 (knowingly-accepted residual, recorded on the swarm bus)"
+  "scope": {
+    "required": [
+      {
+        "id": "native-browser-actuation-tools",
+        "title": "Native browser-actuation agent tools (CDP)",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "native-web-actuation",
+        "dependsOn": [],
+        "summary": "The managed browser is exposed as first-class agent tools (navigate, read_page, screenshot, click, type, set_file_input, evaluate) driven over CDP with no Playwright MCP dependency. Direct file-input actuation (browser_set_file_input) uploads a document without a native file dialog. Native CDP launch uses a dedicated profile and a real CDP-ready wait. All actuation flows through the single Browser.Execute chokepoint.",
+        "evidence": [
+          "a5477b17 feat(tools): native browser-actuation agent tools (CDP, no Playwright MCP)",
+          "8be927bd feat(browser): wire the managed browser runtime into the agent",
+          "ff63ec79 feat(browser): direct file-input actuation (browser_set_file_input)",
+          "dc85081d fix(browser): make native CDP launch actually work (dedicated profile + real CDP-ready wait)",
+          "internal/browser/browser.go; internal/agent/tools/browser_native.go"
+        ]
+      },
+      {
+        "id": "code-enforced-shadow-mode",
+        "title": "Code-enforced shadow execution mode",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "native-web-actuation",
+        "dependsOn": [
+          "native-browser-actuation-tools"
+        ],
+        "summary": "An execution-mode enum (shadow | assisted | autonomous) gates actuation in Browser.Execute: in shadow, actuation-kind actions (click/type/set_file_input/evaluate/clear-cookies) are staged-not-executed while navigate/read stay live. NormalizeMode fails closed to shadow. This is the default posture for the web-workflow capability.",
+        "evidence": [
+          "b784f144 feat(browser): code-enforced shadow execution mode (ABORT remediation, D1 inc.1)",
+          "internal/browser/browser_mode.go; internal/browser/browser.go (mode gate in Execute)"
+        ]
+      },
+      {
+        "id": "approval-yield-resume-spine",
+        "title": "Human-in-the-loop approval + yield-resume spine",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "approval-yield-resume-spine",
+        "dependsOn": [],
+        "summary": "Gated tools require human approval; the approval lifecycle is persisted for audit and restart reconcile. A suspended turn is parked (not failed) and resumed by a reconciler when the approval resolves; a denial delivers a reply. Per-turn approval ids kill cross-turn double-exec (C1); denied/timed-out turns resume (C3); stranded resumes dead-letter with operator recovery (C2), at-most-once.",
+        "evidence": [
+          "70672e7c feat(agent): enforce human-in-the-loop approval for gated tools (spine 1)",
+          "a5465d25 feat(approvals): persist approval lifecycle for audit + restart reconcile (spine 2)",
+          "3cc4a87a/cc2bc7ee feat: yield-resume suspend/resume loop + reconciler (spine 3a/3b)",
+          "b1c78544 (C1 per-turn id), 5f081026 (C3 denied resume), 66f544e6 (C2 dead-letter recovery)",
+          "internal/daemon/approval_reconciler.go; internal/db/approvals_repo.go; internal/db/migrations/086-088"
+        ]
+      },
+      {
+        "id": "secret-pii-redaction-chokepoint",
+        "title": "Secret + operator-PII redaction chokepoint",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "governance-key-safety",
+        "dependsOn": [],
+        "summary": "Secrets are redacted from browser tool OUTPUT a page echoes back, and from TOOL-INPUT before it persists to any durable sink (state.db tool_calls, approval rows, diagnostics) at the D2 chokepoint. Keystore values (incl. operator identity/PII) are registered as scrub-literals at every boot regardless of the browser feature, so form-typed identity does not land verbatim in durable storage. Redaction impl lives in internal/redact (no agent dependency) to keep routes off the agent import boundary.",
+        "evidence": [
+          "c1e660dc feat(governance): redact secrets from browser tool output (key-safety)",
+          "644c0cc5 feat(agent): redact tool-input before durable sinks (D2 mechanism)",
+          "54d79452 fix(daemon): register keystore values regardless of browser (D2-source PII leak)",
+          "26bf1941 refactor(redact): extract secret redaction to internal/redact (routes->agent boundary)",
+          "internal/redact/redact.go; internal/daemon/daemon_phases.go; internal/agent/loop_progress.go"
+        ]
+      },
+      {
+        "id": "loop-shaping-multistep-web",
+        "title": "Loop shaping for multi-step web-interactive execution; cull net-harmful web-read guards",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "loop-shaping-web-workflow",
+        "dependsOn": [
+          "native-browser-actuation-tools"
+        ],
+        "summary": "The ReAct loop finalized after a single browser_navigate and the execution_truth web-read grounding guard destroyed correct, evidence-grounded answers (shipping a raw tool echo). Root-caused from recorded turn diagnostics. Fix: remove the deterministic web-read finalizer that pre-empted navigate->read->synthesize chaining, cull the web-read output-policing guards (marker-grounding false-positive, raw-fetch-artifact echo, promissory-retrieval tail) + orphaned helpers, and replace their genuine protections with shaping/backstop not policing (web-read grounding continuation instruction; no-extract check relocated into the kept finalizeContent backstop; blanket-failure contradiction->evidence recovery gated to fire only when the answer surfaces none of the gathered evidence). Multi-step tool chaining was already shaped earlier in the workstream (9573d5c9).",
+        "evidence": [
+          "6f5f4baf fix(agent,pipeline): cull net-harmful web-read guard cluster; ground via shaping",
+          "9573d5c9 fix(agent): shape multi-step tool chaining; retire the promissory phrase-guard",
+          "internal/pipeline/guards_truthfulness_execution.go; internal/agent/loop_step.go; internal/agent/loop_synthesize.go; internal/agent/tools/semantics_webread.go",
+          "Swarm design (3 read-only stations) + adversarial diff review (caught + fixed a HIGH partial-failure false-positive regression, negative safety gate + regression test)"
+        ]
+      },
+      {
+        "id": "abort-premortem-and-exercise",
+        "title": "Front-loaded ABORT premortem + pre-release engagement exercise",
+        "kind": "process",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "loop-shaping-web-workflow",
+        "dependsOn": [
+          "code-enforced-shadow-mode",
+          "secret-pii-redaction-chokepoint",
+          "approval-yield-resume-spine",
+          "loop-shaping-multistep-web"
+        ],
+        "summary": "ABORT premortem run front-loaded on the frozen HEAD (NO-GO first; dealbreakers remediated across shadow enforcement, the PII chokepoint, and the approval spine; re-run GO at 5d641a46). The pre-release engagement exercise (a real, private, recurring complex web-interactive workflow) then executed end-to-end in strict shadow on the remediated build: recall seeded task brief + profile, discover and rank candidates from a live JS-rendered source grounded in what the page returned, apply eligibility + dedup filters, stage a filled-form plan as field->identity-reference (never plaintext in durable records), detect the human gates, and assess per-integration coverage + promotion criteria. Never actuated a consequential step. The functional proof of the headline capability.",
+        "evidence": [
+          "cea06d7a/5d641a46 docs(release): v1.6.0 ABORT premortem re-run -> GO",
+          "docs/releases/v1-6-0-abort.md",
+          "Phase 4 shadow run: 7 chained react turns, natural completion, grounded deliverable (dev instance ~/.roboticus-dev, DeepSeek, native CDP)"
+        ]
+      },
+      {
+        "id": "local-model-web-actuation-cohesion",
+        "title": "Local-model web actuation: tool-selection cohesion + capable-model provisioning",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "loop-shaping-web-workflow",
+        "dependsOn": [
+          "native-browser-actuation-tools",
+          "loop-shaping-multistep-web"
+        ],
+        "summary": "Local-only re-validation (RTX 3080, Qwen2.5-14B) exposed that the shadow exercise's success (run on a cloud model) did not hold for a local model: the tool selector offered browser_navigate WITHOUT browser_read_page, so a local model could only guess deep URLs and looped indefinitely while the read-first enforcement correctly refused each fabrication. Root cause, attributed from the tool_calls ledger (not logs): the native browser_read_page/browser_screenshot were misclassified OperationUnknown, and there was no cohesion, so the ranker handed out navigate alone and relied on a request_tools self-hydration call weak local models never make. Fix: classify the native browser tools OperationWebRead; deliver the browser as a COHESIVE capability via a new pipeline.CohesionProvider (the working set read_page/navigate/click/type travels together past the MaxTools cap whenever any native browser tool is selected); log the selected tool NAMES so a selection failure is diagnosable from the daemon log, not only a buried diagnostic. Provisioning fixes enabling a capable local primary: the large-model chat GGUF download was cancelled by the load-sized generation-readiness probe window (now provisioned up front on the durable ctx before the probe-timed serve), and a config-pinned catalog model now sources authoritative size/sha/revision from the catalog (a stale size can no longer false-fail the download). Post-fix, the local 14B performs grounded read-then-act on real element refs (browser_read_page then browser_type into the search box by ref) where before it made 28 navigate guesses and zero reads. Every one of these gains applies to cloud models too and eliminates wasted turns/tokens. Does not by itself meet the release's functional gate (an agent locating, applying to, and recording a real posting end-to-end); it removes the framework blocker that made a local model unable to even begin.",
+        "evidence": [
+          "4019bb94 fix(tools): deliver the native browser as a cohesive capability, not a prunable fragment",
+          "74df7134 fix(daemon): provision chat GGUF before probe-timed GPU serve (large-model download cancel)",
+          "3f78b89c fix(llm): the catalog owns a shipped model's byte-facts, not drift-prone config",
+          "internal/agent/tools/semantics.go (BrowserCohesionSet + OperationWebRead); internal/pipeline/turn_policy_filter.go (CohesionProvider); internal/daemon/daemon_adapters_toolpruning_surface.go (CohesionDefs); internal/daemon/daemon_adapters_context.go (tool_names log); internal/llm/chat_catalog.go + chat_sidecar.go (reconcileChatSpecWithCatalog)",
+          "Attributed from the roboticus.db tool_calls ledger on arrakis (RTX 3080): offered tool set went from [browser_navigate,request_tools,recall_memory] to the full native browser working set"
+        ]
+      },
+      {
+        "id": "local-model-web-churn-and-context-control",
+        "title": "Local-model web workflow: capable-primary provisioning + churn / context-size control",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "loop-shaping-web-workflow",
+        "dependsOn": [
+          "local-model-web-actuation-cohesion"
+        ],
+        "summary": "After cohesion let the local 14B BEGIN the web workflow, local-only re-runs (RTX 3080) showed it FLAILING on a re-rendering SPA (example-target.test apply): prompt tokens climbed ~6.5K->15K across ~27 iterations toward the 16384 ctx limit, degrading the model into further flailing. Attributed from the tool_calls ledger and turn diagnostics (not plausibility): the bloat is the accumulating ReAct trail from CHURN, NOT a model context-ceiling. The framework's intentional context-size controls (superseded-read collapse, token budgets) HOLD on short runs (yesterday's runs were ~10-13 turns); churn is what makes runs long. Fixes attack the churn sources so runs stay short: (1) SELECTOR CURB - once the page has been read (refs available), a browser_click/type authoring a fabricated CSS selector is refused and steered to a ref; keyed on browser read-state (navProvenance.readSinceNav) so it survives SPA re-renders that wipe the in-page ref stamps, the exact moment a weak model reaches for a selector; (2) STALE-REF AUTO-RECOVERY - a click/type on a stale ref re-reads the page in the SAME call and returns the fresh refs inline, collapsing the read->act->stale->re-read->act cycle (the dominant iteration multiplier) into one turn; (3) REPLAY-TRACKING RESET ON READ + browser_type reclassified ReplaySafe - a re-read clears replay suppression so recovery actions are not swallowed as duplicate actuations; (4) SEARCH-FORM SKILL GUIDANCE - a web-interaction skill section on searching within a site (one role + location filter); (5) CAPABLE LOCAL PRIMARY - VRAM-aware GPU-layer offload fits the 14B onto the 8GB card (never-OOM) so the capable primary actually runs on GPU. Every gain applies to cloud models and saves tokens. Does not by itself meet the release's functional gate (locate + apply + record a real posting end-to-end); it removes the churn that kept a local run from converging.",
+        "evidence": [
+          "1171641e feat: VRAM-aware GPU-layer offload for the bundled/chat sidecar (fit 14B in 8GB, never-OOM)",
+          "b9b4914e skill(web-interaction): searching within a site (one role + location filter)",
+          "fec38df6 fix(browser): browser_type classified ReplaySafe",
+          "09b343d0 fix(agent): reset browser replay tracking on read_page",
+          "e3b210a0 + a62f160e + 385b3984 feat(browser): read-first selector curb (refuse fabricated selectors when refs exist), keyed on browser read-state, nil-nav guarded",
+          "98d75994 feat(browser): stale-ref auto-recovery (re-read + hand fresh refs back inline)",
+          "internal/browser/browser_cdp_commands.go (selectorCurbRefusal, recoverStaleRef); internal/browser/navigation_provenance.go (readSinceNav); internal/agent/loop_act_guards.go (resetBrowserReplayTracking); internal/agent/tools/browser_native.go (surface recovery read); internal/daemon/chat_sidecar_gpu_fit.go (resolveChatGpuLayers/fitGPULayers)",
+          "Attributed from the roboticus.db tool_calls ledger + turn_diagnostic_events on arrakis (prompt tokens ~6.5K->15K across a flailing run)"
+        ]
+      },
+      {
+        "id": "web-workflow-skill-guidance-instrumentation",
+        "title": "Capture the dynamic grounding tail (skill guidance + proof obligations) in prompt inventory for from-recorded-state RCA",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "loop-shaping-web-workflow",
+        "dependsOn": [],
+        "summary": "The matched instruction-skill body ('## Active Skill Guidance') and the turn's proof obligations ride in the DYNAMIC grounding tail, injected as its own ContextKindDynamicGrounding system message AFTER the tool catalog to keep the stable prefix byte-stable for the KV cache. The prompt-inventory capture (system_prompt_assembled) recorded only the first ContextKindSystem message (the stable prefix), so whether the search-strategy skill guidance actually reached the model on a given web turn was NOT answerable from recorded state - the exact question an RCA of the flailing run needed, and a case the operator called out (add instrumentation where lacking; never use a cloud model as a control). Added a dynamic_grounding_assembled diagnostic recording the tail's section inventory + total size + content hash (and gated full text), hash-deduped so it re-records whenever the tail changes (skill matched on turn 1 but absent on turn 5). Enables Rule 17 diagnosis of skill delivery and proof-obligation presence without a cloud-model control.",
+        "evidence": [
+          "a150ca02 feat(agent): capture the dynamic grounding tail in prompt inventory (skill-guidance RCA)",
+          "internal/agent/loop_think.go (assembledDynamicTail, emitPromptBand, dynamic_grounding_assembled event); internal/agent/loop.go (dynamicTailHash)",
+          "internal/agent/prompt_inventory_test.go (TestRecordPromptInventory_CapturesDynamicSkillGuidance)"
+        ]
+      }
+    ],
+    "planned": [
+      {
+        "id": "reflect-phase-promissory-recontinuation",
+        "title": "Reflect-phase promissory-tail re-continuation (accepted residual)",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "low",
+        "owner": "maintainer",
+        "workstreamId": "loop-shaping-web-workflow",
+        "dependsOn": [
+          "loop-shaping-multistep-web"
+        ],
+        "summary": "Culling checkPromissoryRetrievalTail leaves a low-frequency reflect-phase gap: a promissory retrieval tail emitted AS the final answer is no longer caught deterministically (the post-tool continuation shapes the common path). Justified deferral (Rule 16): low frequency, and reinstating an output-policing guard conflicts with the always-cull-guards directive. Future fix is reflect-phase re-continuation on a detected mid-plan tail, not a phrase-matcher.",
+        "evidence": [
+          "Adversarial diff-review Finding 3 (knowingly-accepted residual, recorded on the swarm bus)"
+        ]
+      }
     ]
-   }
-  ]
- },
- "counts": {
-  "features": 4,
-  "bugFixes": 3,
-  "workstreams": 4,
-  "blockers": 0,
-  "complete": 7,
-  "inProgress": 0,
-  "planned": 1,
-  "stretch": 0
- },
- "file": "v1-6-0.json"
+  },
+  "counts": {
+    "features": 5,
+    "bugFixes": 3,
+    "workstreams": 4,
+    "blockers": 0,
+    "complete": 9,
+    "inProgress": 0,
+    "planned": 1,
+    "stretch": 0
+  },
+  "file": "v1-6-0.json"
 }
