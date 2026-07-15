@@ -149,6 +149,11 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	// Matches Rust's sanitize_model_output pipeline.
 	resp.Content = SanitizeModelOutput(resp.Content, l.config.BoundarySecret, l.injection)
 	l.applyTextFallbackToolCalls(ctx, req, resp)
+	// Ref-space shaping 2B: if the primary decode emitted a browser actuation on a ref that is not in the
+	// live read set (a fabrication the native decoder produced by ignoring the 2A ref enum), re-ground it
+	// through the ref-constrained decode before anything else acts on it. Runs first so the no-tool
+	// backstop sees the already-grounded (or dropped) call.
+	l.enforceGroundedActuationRef(ctx, req, resp)
 	l.applyLittleLambBackstop(ctx, req, resp, draftWarrantsConstrainedRouter(session, resp.Content))
 
 	route := routeForInferenceOutcome(req.Model, resp.Provider, resp.Model)
