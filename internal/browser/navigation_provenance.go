@@ -18,6 +18,12 @@ type navProvenance struct {
 	mu       sync.Mutex
 	observed map[string]struct{} // normalized URLs seen on a read page (the page url + its link hrefs)
 	origins  map[string]struct{} // scheme://host the agent has already entered
+	// readSinceNav records that a browser_read_page has run since the last hard navigation, i.e. the
+	// agent has been handed element refs for the current page. It gates the selector curb: with refs
+	// available the agent must act on a ref, not author a fabricated CSS selector. This is browser Go
+	// state (not the in-page data-rbt-ref stamps), so it survives an SPA re-render that wipes the stamps
+	// exactly when a weak model reaches for a selector.
+	readSinceNav bool
 }
 
 func newNavProvenance() *navProvenance {
@@ -88,6 +94,29 @@ func (p *navProvenance) recordFromReadResult(data json.RawMessage) {
 			p.record(el.Href)
 		}
 	}
+}
+
+// markReadStamped records that a browser_read_page has run for the current page (refs handed to the
+// agent), arming the selector curb.
+func (p *navProvenance) markReadStamped() {
+	p.mu.Lock()
+	p.readSinceNav = true
+	p.mu.Unlock()
+}
+
+// clearReadStamped runs on a hard navigation: the page changed, the prior page's refs are gone, so a
+// selector is again the agent's only lever until it reads the new page.
+func (p *navProvenance) clearReadStamped() {
+	p.mu.Lock()
+	p.readSinceNav = false
+	p.mu.Unlock()
+}
+
+// hasReadStamped reports whether the agent has read the current page (has refs) since the last hard nav.
+func (p *navProvenance) hasReadStamped() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.readSinceNav
 }
 
 // allowNavigate reports whether navigating to target is permitted, recording the origin/target as a

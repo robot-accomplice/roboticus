@@ -25,6 +25,9 @@ func (b *Browser) cdpNavigate(ctx context.Context, url string) ActionResult {
 		return ActionResult{Action: ActionNavigate, Error: err.Error()}
 	}
 	b.nav.record(url)
+	// New page: the prior page's refs are gone, so a selector is again the agent's only lever until it
+	// reads this page. Disarm the selector curb until the next browser_read_page.
+	b.nav.clearReadStamped()
 	return ActionResult{Action: ActionNavigate, Success: true, Data: result}
 }
 
@@ -117,6 +120,9 @@ func (b *Browser) cdpReadPage(ctx context.Context) ActionResult {
 	if res.Success {
 		// Every link the agent can now see becomes a legitimate navigation target (read-first contract).
 		b.nav.recordFromReadResult(res.Data)
+		// The agent now has element refs for this page: arm the selector curb so a later click/type must
+		// use a ref, not a fabricated CSS selector.
+		b.nav.markReadStamped()
 	}
 	return res
 }
@@ -136,31 +142,39 @@ func elementLookupJS(action *BrowserAction) string {
 const staleRefError = `element not found; the ref or selector matched nothing (the page likely changed). Re-run browser_read_page for fresh refs, then retry.`
 
 // selectorCurbError steers the agent off FABRICATED CSS selectors and back to observed refs. It fires
-// when the agent authors a `selector` while the page already carries read-stamped refs from
-// browser_read_page: the agent HAS real element references and must use one, exactly as the read-first
-// navigation contract refuses a fabricated URL. Guessed selectors are the selector-analog of guessed
-// URLs, the recurring failure where a local model invents ".search-button" instead of clicking a ref it
-// actually read.
-const selectorCurbError = `selector refused: you authored a CSS selector, but this page has element refs from browser_read_page. Do NOT guess selectors. Use a ref you can see in the read result, e.g. browser_click or browser_type with "ref": "e12". Call browser_read_page again if you need fresh refs.`
+// when the agent authors a `selector` AFTER it has read the page (refs are available): the agent HAS
+// real element references and must use one, exactly as the read-first navigation contract refuses a
+// fabricated URL. Guessed selectors are the selector-analog of guessed URLs, the recurring failure
+// where a local model invents ".search-button" instead of clicking a ref it actually read.
+const selectorCurbError = `selector refused: you authored a CSS selector, but you have element refs from browser_read_page. Do NOT guess selectors. Use a ref you can see in the read result, e.g. browser_click or browser_type with "ref": "e12". Call browser_read_page again if you need fresh refs.`
 
-// selectorCurbJS returns an in-page guard clause that throws selectorCurbError when the action targets a
-// raw selector while the page carries read-stamped refs. It is empty for a ref-based action (no curb)
-// and for a page with no stamped refs (nothing read yet, so a selector is the agent's only lever).
-func selectorCurbJS(action *BrowserAction) string {
-	if action.Ref != "" || action.Selector == "" {
-		return ""
+// selectorCurbRefusal returns a curb ActionResult when the action authors a raw selector after the agent
+// has read the current page (refs available since the last hard nav), else nil. Keyed on BROWSER
+// read-state, not the in-page data-rbt-ref stamps, so it stays armed across the SPA re-renders that wipe
+// those stamps exactly when a weak model reaches for a selector. The caller sets Action.
+func (b *Browser) selectorCurbRefusal(action *BrowserAction) *ActionResult {
+	if action.Ref != "" || action.Selector == "" || !b.nav.hasReadStamped() {
+		return nil
 	}
-	return fmt.Sprintf(`if(document.querySelector('[data-rbt-ref]'))throw new Error(%q);`, selectorCurbError)
+	return &ActionResult{Error: selectorCurbError}
 }
 
 func (b *Browser) cdpClick(ctx context.Context, action *BrowserAction) ActionResult {
-	script := fmt.Sprintf(`(function(){%svar el=%s;if(!el)throw new Error(%q);el.click();return true;})()`, selectorCurbJS(action), elementLookupJS(action), staleRefError)
+	if r := b.selectorCurbRefusal(action); r != nil {
+		r.Action = ActionClick
+		return *r
+	}
+	script := fmt.Sprintf(`(function(){var el=%s;if(!el)throw new Error(%q);el.click();return true;})()`, elementLookupJS(action), staleRefError)
 	res := b.cdpEvaluate(ctx, script)
 	res.Action = ActionClick
 	return res
 }
 
 func (b *Browser) cdpType(ctx context.Context, action *BrowserAction) ActionResult {
+	if r := b.selectorCurbRefusal(action); r != nil {
+		r.Action = ActionType
+		return *r
+	}
 	res := b.cdpEvaluate(ctx, cdpTypeScript(action))
 	res.Action = ActionType
 	return res
@@ -180,7 +194,6 @@ func (b *Browser) cdpType(ctx context.Context, action *BrowserAction) ActionResu
 // focus()/blur() bracket the edit like a real user so on-focus/on-blur validators fire.
 func cdpTypeScript(action *BrowserAction) string {
 	return fmt.Sprintf(`(function(){
-  %s
   var el=%s;
   if(!el)throw new Error(%q);
   var v=%q;
@@ -192,7 +205,7 @@ func cdpTypeScript(action *BrowserAction) string {
   el.dispatchEvent(new Event('change',{bubbles:true}));
   el.dispatchEvent(new Event('blur',{bubbles:true}));
   return true;
-})()`, selectorCurbJS(action), elementLookupJS(action), staleRefError, action.Text)
+})()`, elementLookupJS(action), staleRefError, action.Text)
 }
 
 // cdpSetFileInput sets files on a file <input> matched by ref (preferred) or selector. It resolves

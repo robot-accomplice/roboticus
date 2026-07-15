@@ -1,30 +1,33 @@
 package browser
 
-import (
-	"strings"
-	"testing"
-)
+import "testing"
 
-// TestSelectorCurbJS is the fix for the functional-gate selector-guessing flail: a browser_click/type that authors
-// a raw CSS selector while the page carries read-stamped refs is curbed in-page and steered to a ref,
-// the selector-analog of the read-first URL refusal. A ref-based action (or a page with nothing read)
-// is never curbed.
-func TestSelectorCurbJS(t *testing.T) {
-	// Selector-based action -> a guard that throws the curb error when refs are stamped.
-	got := selectorCurbJS(&BrowserAction{Selector: ".search-button"})
-	if !strings.Contains(got, "data-rbt-ref") || !strings.Contains(got, "throw new Error") {
-		t.Errorf("selector action must emit a ref-stamped guard that throws; got %q", got)
+// TestSelectorCurbRefusal is the properly-scoped fix for selector-guessing: once the agent has read
+// the page (refs available), a browser_click/type that authors a raw CSS selector is refused and
+// steered to a ref. Keyed on BROWSER read-state (survives SPA re-renders that wipe the in-page ref
+// stamps), not the stamps. A ref-based action, or a page not yet read, is never curbed; a hard nav
+// disarms it until the next read.
+func TestSelectorCurbRefusal(t *testing.T) {
+	b := &Browser{nav: newNavProvenance()}
+
+	// Nothing read yet -> a selector is the agent's only lever, not curbed.
+	if r := b.selectorCurbRefusal(&BrowserAction{Selector: ".search-button"}); r != nil {
+		t.Errorf("selector before any read must not be curbed; got %+v", r)
 	}
-	// Ref-based action -> no curb (the agent is already using an observed ref).
-	if got := selectorCurbJS(&BrowserAction{Ref: "e12"}); got != "" {
-		t.Errorf("ref-based action must not be curbed; got %q", got)
+
+	// After a read, refs are available -> a fabricated selector is refused.
+	b.nav.markReadStamped()
+	if r := b.selectorCurbRefusal(&BrowserAction{Selector: ".search-button"}); r == nil || r.Error == "" {
+		t.Error("selector after a read must be refused (curb)")
 	}
-	// A selector alongside a ref -> ref wins, no curb.
-	if got := selectorCurbJS(&BrowserAction{Ref: "e12", Selector: ".x"}); got != "" {
-		t.Errorf("ref present must suppress the selector curb; got %q", got)
+	// A ref-based action after a read is fine.
+	if r := b.selectorCurbRefusal(&BrowserAction{Ref: "e12"}); r != nil {
+		t.Errorf("ref-based action must not be curbed; got %+v", r)
 	}
-	// No target at all -> no curb.
-	if got := selectorCurbJS(&BrowserAction{}); got != "" {
-		t.Errorf("no target must not be curbed; got %q", got)
+
+	// A hard navigation disarms the curb (new page, prior refs gone) until the next read.
+	b.nav.clearReadStamped()
+	if r := b.selectorCurbRefusal(&BrowserAction{Selector: ".search-button"}); r != nil {
+		t.Errorf("selector after a nav (before re-read) must not be curbed; got %+v", r)
 	}
 }
