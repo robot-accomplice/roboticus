@@ -53,6 +53,9 @@ type BrowserActuator interface {
 	// Start lazily launches/attaches the browser; it is idempotent (a no-op once running).
 	Start() error
 	Execute(ctx context.Context, action *browser.BrowserAction) browser.ActionResult
+	// CurrentRefs returns the live element-ref set from the latest browser_read_page (nil if none read
+	// since the last navigation), so the actuation tool-call decode can be shaped to real refs.
+	CurrentRefs() []string
 }
 
 // runBrowserAction lazy-starts the injected browser and runs one action, centralizing

@@ -278,6 +278,13 @@ func (l *Loop) buildThinkRequest(ctx context.Context, session *Session) *llm.Req
 		req = l.context.BuildRequest(session)
 	}
 	applyRequestControlsFromContext(ctx, req)
+	// Shape the browser actuation ref space at generation: constrain each browser actuation tool's
+	// `ref` parameter to the live ref set from the latest read (and drop the selector), so a fabricated
+	// ref cannot be formed by a schema-honoring decoder rather than being caught after the fact. No-op
+	// when there is no browser or no read has run since the last navigation.
+	if l.browser != nil {
+		constrainBrowserRefsToLiveSet(req.Tools, l.browser.CurrentRefs())
+	}
 	// F-A5: carry any routes this turn has excluded after a no-progress churn so the
 	// selector advances to a fallback instead of re-churning the dead route.
 	l.mu.Lock()

@@ -17,7 +17,8 @@ type mockActuator struct {
 	result  browser.ActionResult
 }
 
-func (m *mockActuator) Start() error { m.started++; return nil }
+func (m *mockActuator) Start() error          { m.started++; return nil }
+func (m *mockActuator) CurrentRefs() []string { return nil }
 func (m *mockActuator) Execute(_ context.Context, a *browser.BrowserAction) browser.ActionResult {
 	m.actions = append(m.actions, a)
 	return m.result
