@@ -7,7 +7,7 @@
   "targetDate": "",
   "summary": "Enables the general framework to accomplish a complex, web-interactive workflow execution task. Spine: native CDP browser actuation exposed as first-class agent tools (navigate/read/click/type/set_file_input/evaluate, no Playwright MCP) with direct file-input upload; a code-enforced shadow execution mode (actuation staged-not-executed, fail-closed) as the default posture; a human-in-the-loop approval + yield-resume spine (gated tools, persisted lifecycle, park-and-resume a suspended turn, per-turn ids killing cross-turn double-exec, denied-turn resume, dead-letter recovery, at-most-once); and a secret + operator-PII redaction chokepoint that scrubs identity from durable tool-input/output (keystore values registered as scrub-literals every boot). The release's loop-shaping spine makes multi-step web-interactive execution actually complete: an earlier fix shaped navigate->read->fill tool chaining, and the closing fix culls the net-harmful web-read output-policing guard cluster (a literal-marker grounding guard was destroying correct grounded answers and a deterministic web-read finalizer was ending the loop after a single navigate; root-caused from recorded turn diagnostics), replacing their real protections with generation-time shaping + a kept content-quality backstop rather than post-hoc policing. Validated by a front-loaded ABORT premortem (NO-GO -> remediation -> GO) and a pre-release engagement exercise: a real, private, recurring complex web-interactive workflow executed end-to-end in strict shadow on the remediated build (chained recall -> grounded discovery/ranking from a live JS source -> eligibility/dedup -> field->identity-reference filled-form plan -> gate detection -> per-integration coverage + promotion criteria), never actuating a consequential step. Known accepted residual (Rule 16): a low-frequency reflect-phase promissory-tail is no longer caught deterministically. Local-only re-validation (2026-07-14, RTX 3080, Qwen2.5-14B) then exposed that the shadow exercise's success (a cloud model) did not hold for a local model: the tool selector offered browser_navigate without browser_read_page, so the local model could only guess URLs and looped. Fixed by classifying the native browser tools OperationWebRead and delivering the browser as a cohesive tool set (read/navigate/click/type travel together), plus two provisioning fixes (large-model GGUF download no longer cancelled by the load-sized probe window; a catalog-pinned model sources authoritative size/sha from the catalog). Post-fix the local 14B does grounded read-then-act on real refs. The framework blocker is removed; the functional gate (a real posting located, applied to, recorded) is not yet met.",
   "targetWindow": "Minor feature release. Formal cut after the front-loaded ABORT premortem (done, GO at 5d641a46) and the release soak + preflight content gates. No firm date; gated on the soak and PR to develop.",
-  "lastUpdated": "2026-07-16T00:00:00Z",
+  "lastUpdated": "2026-07-16T17:30:00.000Z",
   "updateSource": "Release Truth drafted from the swarm/roboticus-v160/work commit log and verified against source. Spine: native CDP browser actuation, code-enforced shadow mode, the human-in-the-loop approval + yield-resume spine, the secret/PII redaction chokepoint, and the loop-shaping cull that makes multi-step web-interactive execution work. Front-loaded ABORT premortem run on frozen HEAD (NO-GO -> remediation -> GO, 5d641a46). Shadow engagement exercise executed end-to-end on a cloud model. 2026-07-14 update: local-only re-validation on the RTX 3080 (Qwen2.5-14B) exposed and fixed the tool-selection browser-cohesion defect (4019bb94) plus two large-model provisioning defects (74df7134, 3f78b89c) that had made a local model unable to read-then-act; attributed from the tool_calls ledger. Local grounded actuation now proven; the functional gate (a real posting located/applied/recorded end-to-end) remains open. 2026-07-15 update: recorded the local-model churn / context-size-control cluster (VRAM-fit offload 1171641e, search-form skill b9b4914e, browser_type ReplaySafe fec38df6, replay-reset 09b343d0, read-first selector curb e3b210a0/a62f160e/385b3984, stale-ref auto-recovery 98d75994) and the dynamic-tail skill-guidance instrumentation (a150ca02). RCA attributed from the tool_calls ledger + turn diagnostics: context bloat on a flailing run is churn-driven ReAct-trail accumulation, not a model context-ceiling; the intentional context controls hold on short runs. Functional gate remains open.",
   "workstreams": [
     {
@@ -20,7 +20,7 @@
     },
     {
       "id": "governance-key-safety",
-      "title": "Governance / key-safety — secret + operator-PII redaction chokepoint"
+      "title": "Governance / key-safety \u2014 secret + operator-PII redaction chokepoint"
     },
     {
       "id": "loop-shaping-web-workflow",
@@ -494,6 +494,38 @@
           "live probe after fix: TEXT LEN 2116, ELEMENTS 124, read 4.25s",
           "internal/browser/browser_page_settle.go; internal/browser/browser_page_settle_test.go"
         ]
+      },
+      {
+        "id": "tool-result-structured-outcome",
+        "title": "tools.Result.Outcome: tools report their own result",
+        "status": "complete",
+        "detail": "The primitive the claim-grounding chain sits on. The (Result, error) contract was mutually exclusive with useful feedback -- the error branch replaced the tool's Output, so a tool needing to hand back recovery context had to return nil error and be recorded as success while failing. Adds an enum {Unknown,Success,Failed,Partial}; zero value Unknown so silence is never a success claim; the dispatcher records status from it and stops dropping Output on the error path; browser actuation reports OutcomeFailed at the site that already knew. Fail-closed migration: unmigrated tools keep today's exact behaviour and the three string-match sites retire per-tool.",
+        "workstreamId": "loop-shaping-web-workflow",
+        "kind": "feature"
+      },
+      {
+        "id": "actuation-ledger",
+        "title": "Actuation ledger: per-action terminal outcome the model cannot author",
+        "status": "complete",
+        "detail": "Keyed (session, normalized page URL, kind), not by tool ref and not by action class. Ref-keying fails because a stale-ref re-read renumbers elements; class-keying fails OPEN because one session applies to several targets and a genuine success would clear a fabricated claim about a different one. Terminal defaults to unverified; only a deterministic tool outcome upgrades it. Honest limit: a submit's success means the click landed, not that the recipient accepted -- acceptance is outside the trust boundary and is recorded as unverified rather than guessed.",
+        "workstreamId": "loop-shaping-web-workflow",
+        "kind": "feature"
+      },
+      {
+        "id": "web-actuation-claim-topic",
+        "title": "WEB_ACTUATION_CLAIM: the classifier's missing recall leg for actuation",
+        "status": "complete",
+        "detail": "The classifier is three legs by design: per-domain topic centroids for recall, one domain-agnostic completion-assertion signal for the claim, and tool-truth as ground truth. Actuation had the claim leg and now has tool-truth, but no topic, so nothing recalled the domain and the infrastructure exemplars strained to +0.0402 against a real record. Measured with controls on the live embedder. Recorded limit: a field-value assertion cannot be classified (embeddings do not carry polarity in a short field: 'Success: Yes' and 'Success: No' are nearly the same vector), so a field outcome must be framework-owned, not classified.",
+        "workstreamId": "loop-shaping-web-workflow",
+        "kind": "feature"
+      },
+      {
+        "id": "qwen-bare-tag-tool-call-parse",
+        "title": "Parse the tool-call dialect of the bundled local model",
+        "status": "complete",
+        "detail": "The bundled local chat host's own GGUF template instructs it to emit <tool_call>{...}</tool_call>, and neither content fallback recognised that dialect -- both keyed on markers it never emits -- so a valid tool call was SKIPPED, the loop saw no tool calls, concluded the agent had finished, and terminated mid-task. Killed two live runs at the point of filling a form field. Confirmed server-side parsing is fine (50/52 turns) so this was our parser gap. Closes a shared Rule-14 blind spot for free: the malformed-emission diagnostic keyed on the same marker.",
+        "workstreamId": "loop-shaping-web-workflow",
+        "kind": "bug-fix"
       }
     ],
     "planned": [
@@ -525,5 +557,14 @@
     "planned": 1,
     "stretch": 0
   },
-  "file": "v1-6-0.json"
+  "file": "v1-6-0.json",
+  "blockers": [
+    {
+      "id": "unverified-success-claim-on-external-record",
+      "title": "Agent asserts a completed action its own tools reported as failed",
+      "severity": "critical",
+      "status": "in-progress",
+      "detail": "Observed 2026-07-16 on a real local run: the agent stated three times, in its own words, that a submission was unsuccessful and no confirmation was received, then composed an external-record entry asserting the submission SUCCEEDED. No fabricated record was filed -- the run died first, by luck, not by design. Root cause is framework-side, not the model's: tools.Result had no outcome field, so runBrowserAction converted a known failure (browser ActionResult.Success=false) into prose and the dispatcher recorded status=success. The recorded trail asserted the opposite of what happened, three call sites had to string-match failure out of that prose, and the truthfulness guards could only ask whether a tool RAN, not whether it SUCCEEDED. The model was downstream of a fact the framework destroyed. Blocks the functional gate: an agent that reports unverified success will file a false entry into an external compliance record the moment it gets enough turns."
+    }
+  ]
 }
