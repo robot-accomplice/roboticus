@@ -236,3 +236,41 @@ func cascadeDeletes(t *testing.T, store *Store, tbl string) bool {
 	}
 	return n == 0
 }
+
+// TestListSessions_OrdersByRealActivityNotArchiveTime pins the recency fix.
+//
+// ListSessions ordered by updated_at, which is bumped ONLY on archive -- never per turn or
+// message. So the list ranked the most recently ARCHIVED session first, while a conversation
+// someone used minutes ago sat wherever its creation date put it. That is the same trap the
+// session-expiry predicate documents and the H1 reap had to avoid: updated_at is not recency.
+func TestListSessions_OrdersByRealActivityNotArchiveTime(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	old := now.AddDate(0, 0, -60).Format("2006-01-02 15:04:05")
+	recent := now.Format("2006-01-02 15:04:05")
+
+	// Created long ago, but USED just now: must rank first.
+	insReapSession(t, store, "old-but-active", "active", old)
+	insReapTurn(t, store, "t-recent", "old-but-active", recent)
+
+	// Created long ago and ARCHIVED just now, so its updated_at is the newest value in the
+	// table. Under the old ordering this jumped to the top purely for being archived.
+	insReapSession(t, store, "just-archived", "active", old)
+	if _, err := store.ExecContext(ctx,
+		`UPDATE sessions SET status='archived', updated_at=? WHERE id='just-archived'`, recent); err != nil {
+		t.Fatal(err)
+	}
+
+	sessions, err := store.ListSessions(ctx, "duncan", 10)
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if len(sessions) < 2 {
+		t.Fatalf("expected both sessions, got %d", len(sessions))
+	}
+	if sessions[0].ID != "old-but-active" {
+		t.Errorf("the session with REAL recent activity must rank first; got %q "+
+			"(ordering by archive time is not recency)", sessions[0].ID)
+	}
+}
