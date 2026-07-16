@@ -397,14 +397,19 @@
         "id": "audit-h2-core-god-package",
         "title": "H2: internal/core is a god package (72 files, imported by 59)",
         "kind": "architecture",
-        "status": "planned",
+        "status": "in-progress",
         "priority": "medium",
         "owner": "maintainer",
         "workstreamId": "audit-remediation-v160",
         "dependsOn": [],
-        "summary": "72 files / 11.7k LOC imported by 59 packages, mixing config, RBAC, keystore, process management, error bus AND terminal spinner/styling. 59 packages recompile to touch presentation logic. FIX: split into config, keystore, rbac, proc, errbus; move spinner/style/* to an outer render package.",
+        "summary": "IN PROGRESS (7e86a168 security, + wallet). OPERATOR CHOSE option B: domain packages own their config; core COMPOSES. Two clean extractions landed: SecurityConfig -> security.Config and WalletConfig -> wallet.Config (both packages import core ZERO times, so composing them adds no cycle). Cost was FAR below the 'touches 60 packages' estimate: callers use FIELD access (cfg.Security.X), never the type name -- the only tree-wide reference to core.SecurityConfig was inside a comment -- so the composed field changes type with NO call-site edits. A TOML-contract test pins each move, because the failure mode is SILENT: a section that stops decoding does not error, it evaporates the operator's setting into a zero value (for security.sandbox_required, confinement they asked for and did not get). MEASURED BLOCKER (the important finding): the remaining domains cannot follow, for three distinct reasons, and only the first is what B addresses. (1) Domains take the WHOLE composed *core.Config as a parameter (39 core.Config + 31 core.DefaultConfig references) -- the god-STRUCT in its purest form, every domain seeing every other domain's settings. They need signature changes to take only their own sub-config. (2) A REAL CYCLE: core holds agency's own domain types (AgencyDecision/AgencyLevel*/AgencyMemoryRow, agency_types.go+agency_candidates.go), and internal/db uses them while internal/agency imports internal/db -- so moving those types to internal/agency creates db -> agency -> db. Those types are in core BECAUSE core is the shared leaf both db and agency can depend on: that part of the god package is doing legitimate work. Breaking it requires agency to stop importing db (take a repository interface instead), which IS H9. (3) Several domains (browser, mcp, daemon, voice) deliberately use a ConfigFromCore MAPPER: core owns the TOML struct, the domain owns a different RUNTIME shape (browser's takes a sandbox func TOML cannot express). That is a better pattern than B for those, not a defect, and forcing B on them would fight it. CONSEQUENCE: the dependency runs H9 -> H2, the reverse of the assumed order. Completing B needs, in sequence: H9's persistence boundary (domains take repository interfaces, not *db.Store), then domain types move, then per-domain signature changes off *core.Config, then core composes. That is a project, not an audit fix -- and doing it half-way is worse than not starting.",
         "evidence": [
-          "fable audit 2026-07-16 H2"
+          "fable audit 2026-07-16 H2",
+          "7e86a168 (security.Config)",
+          "wallet.Config extraction",
+          "internal/core/config_composition_test.go (TOML contract pinned)",
+          "MEASURED: internal/agency imports internal/db while internal/db uses core.Agency* -> db->agency->db cycle",
+          "MEASURED: 39 core.Config + 31 core.DefaultConfig refs = domains take the whole composed config"
         ]
       },
       {
