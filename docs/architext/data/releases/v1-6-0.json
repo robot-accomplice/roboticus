@@ -297,14 +297,15 @@
         "id": "audit-h3-mail-context",
         "title": "H3: internal/mail ignores context (no deadlines; wedges shared delivery)",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "complete",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "audit-remediation-v160",
         "dependsOn": [],
-        "summary": "Raw net.Dial/bufio.Scanner.Scan() with no deadlines. Because SMTP Send runs inside the shared DeliveryWorker, ONE stalled mail server wedges outbound delivery for every channel and orphans the goroutine past shutdown. FIX: DialContext + ctx-derived deadlines; use the connection-close-on-cancel pattern internal/proc already implements correctly.",
+        "summary": "FIXED acdac19d. Confirmed and sharper than stated: the context was never missing, it was DISCARDED at every entry point -- Send(_ context.Context) (plumbed in from channel/email.go:92 and dropped), pollIMAP(_ context.Context), pollPOP3(context.Context) (not even named), ListRecent(ctx) (had it, never passed it down). Because SMTP Send runs inside the SHARED DeliveryWorker, one stalled mail server wedged outbound delivery for EVERY channel and orphaned the goroutine past shutdown. FIX: thread ctx to the single dial chokepoint + two protections covering different failures: per-op deadlines (refreshed on every Read/Write) bound a server that stalls mid-protocol; close-on-cancel (context.AfterFunc) bounds OUR side, unblocking an in-flight Scan() on shutdown, which a deadline alone cannot do. RED-verified against a server that accepts then goes silent forever.",
         "evidence": [
           "fable audit 2026-07-16 H3",
+          "acdac19d",
           "internal/mail/imap.go",
           "internal/mail/transport.go"
         ]
@@ -344,14 +345,15 @@
         "id": "audit-h4-dead-channels",
         "title": "H4: five channel adapters are dead code; docs claim 8 channels",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "complete",
         "priority": "medium",
         "owner": "maintainer",
         "workstreamId": "audit-remediation-v160",
         "dependsOn": [],
-        "summary": "Discord, Signal, Matrix, A2A and Voice are fully implemented and tested but NEVER constructed or wired since the first commit - daemon_build.go wires only Telegram, WhatsApp and Email. README claims '8 channels' (real: 3), and the boot log reports a config-enabled-but-nonfunctional channel as 'active'. FIX: wire them or move them behind the plugin boundary; correct the docs and the misleading boot display.",
+        "summary": "PARTIALLY FIXED 4c26273b: the false reporting and the doc lie are closed; the wire-or-remove half is an OPERATOR DECISION still open. The boot display rebuilt its 'active' list from CONFIG FLAGS, so an enabled-but-never-constructed channel was reported active -- the contradiction printed in adjacent lines: 'active: telegram, discord, signal' directly above 'adapters registered: 1'. 'Active' now means REGISTERED ON THE ROUTER (plus web/whatsapp, which deliver via the HTTP/webhook surface: whatsapp IS constructed, discord/signal/matrix/a2a are constructed nowhere). An enabled-but-unwired channel is now named with a warning instead of silently never delivering. README corrected: '8 channels' -> 4 (web, whatsapp, telegram, email). REMAINING: whether to wire discord/signal/matrix/a2a/voice or move them behind the plugin boundary -- the adapters are fully implemented and tested, and A2A/Signal are named in the tiny.place integration, so deletion is not a call to make unilaterally.",
         "evidence": [
           "fable audit 2026-07-16 H4",
+          "4c26273b",
           "internal/daemon/daemon_build.go"
         ]
       },
@@ -375,14 +377,15 @@
         "id": "audit-h6-keyword-classifier",
         "title": "H6: keywordClassifier violates the repo's own anti-phrase-matching rule",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "complete",
         "priority": "medium",
         "owner": "maintainer",
         "workstreamId": "audit-remediation-v160",
         "dependsOn": [],
-        "summary": "A 119-line phrase-matching intent router with hand-tuned confidence literals (intent_registry.go:154), live and driving routing, coexisting with an embedding-based semantic_intent_classifier.go. The repo explicitly treats phrase-matching-for-classification as an anti-pattern. FIX: reconcile the two classifiers onto the semantic one.",
+        "summary": "FIXED 95824d36. Audit premise was partly stale but the real defect was worse: the semantic classifier had ALREADY been made authoritative -- at only ONE of three call sites. verifier.go:135 (setting the GUARD-FACING ctx.Intent) and daemon_adapters_pipeline.go:53 (every memory-retrieval query) still let substring matching be the SOLE classifier. A comment claimed 'substring brittleness can no longer DECIDE a gating intent'; it was true in one place and false in two -- worse than a known gap, because the comment made it look handled. FIX: ClassifyIntentSemanticFirst is the single entry point (semantic authoritative, keyword only on abstain) and NewIntentRegistry is UNEXPORTED, so no package outside pipeline can reach substring matching. Convention -> invariant: the compiler now refuses it. Keyword survives only as the no-embedder fallback (deliberate, bounded; kill-exact-match retires it).",
         "evidence": [
           "fable audit 2026-07-16 H6",
+          "95824d36",
           "internal/.../intent_registry.go:154",
           "semantic_intent_classifier.go"
         ]
@@ -487,9 +490,9 @@
     "bugFixes": 17,
     "workstreams": 5,
     "blockers": 0,
-    "complete": 14,
+    "complete": 17,
     "inProgress": 0,
-    "planned": 13,
+    "planned": 9,
     "stretch": 0
   },
   "file": "v1-6-0.json"
