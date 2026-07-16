@@ -280,6 +280,16 @@ func AuthorizeMCPServerWithAuthURL(ctx context.Context, entry core.MCPServerEntr
 	return entry, nil
 }
 
+// PersistOAuthEntry is a deliberate, reviewed exception to "a domain package does not know about
+// TOML" (the mail/mailruntime boundary this codebase follows elsewhere). Managing MCP server
+// entries IS this subsystem's job -- the entries are config -- so relocating this one function
+// behind an injected persist-callback would buy indirection, not clarity. Reviewed 2026-07-16
+// during the H2 config-boundary work and left as-is on purpose.
+//
+// What keeps it honest: the write is serialized against every other config writer (no lost
+// updates), and the SECRET never lands here -- the OAuth token goes to the keystore
+// (storeMCPOAuthToken); only non-secret pointers reach the config file.
+//
 // PersistOAuthEntry writes one MCP server's updated OAuth fields (OAuth/OAuthClientID/
 // OAuthTokenURL) back to the config file after AuthorizeMCPServer succeeds, so a later
 // connect can auto-refresh without re-authorizing. It loads fresh from disk (never mutating

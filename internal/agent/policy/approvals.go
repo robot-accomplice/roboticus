@@ -111,7 +111,23 @@ func NewApprovalManager(cfg ApprovalsConfig) *ApprovalManager {
 	}
 }
 
-// ClassifyTool returns how a tool should be handled.
+// ClassifyTool returns how a tool should be handled according to the OPERATOR'S EXPLICIT LISTS.
+//
+// It is NOT the authority gate, and an unlisted tool returning ToolSafe is not a fail-open. This
+// was raised as one (audit 2026-07-16, MEDIUM: "approval classification FAILS OPEN") and verified
+// as a mischaracterisation, recorded here so it is not re-raised or "fixed":
+//
+//   - The authority gate is Loop.enforceToolPolicy -> policy.Engine, which FAILS CLOSED: with no
+//     engine wired it DENIES any tool at RiskDangerous or above rather than letting it through.
+//   - Declared risk reaches that gate intact: a plugin manifest's dangerous=true becomes
+//     plugin.RiskLevelHigh -> pluginRisk() -> tools.RiskDangerous -> the policy engine.
+//   - This function is the operator's opt-in layer ON TOP: blocked_tools and gated_tools, by name.
+//
+// Making unlisted tools gate-by-default would mean approving every read, every recall, every
+// status call. That is the approval fatigue effectiveGatedTools (daemon_build.go) explicitly
+// identifies as SECURITY-DEGRADING, and it would violate the advise-not-parent posture. The
+// framework already default-gates the one RCE-equivalent surface (browser_evaluate) regardless of
+// this list, which is the targeted version of the same instinct.
 func (m *ApprovalManager) ClassifyTool(name string) ToolClassification {
 	if m.blocked[name] {
 		return ToolBlocked

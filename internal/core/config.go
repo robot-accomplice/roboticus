@@ -9,6 +9,27 @@ import (
 )
 
 // Config is the top-level application configuration, loaded from TOML.
+//
+// It is a struct of structs (56 of 59 fields are typed sections), and internal/core is a shared
+// config+primitives LEAF that ~60 packages import. That shape has been raised as a god package
+// (audit 2026-07-16, H2: "72 files, imported by 59") and the premise was measured and rejected;
+// recorded here so it is not re-raised:
+//
+//   - Of the 60 importers, only TWO need a sub-config type. 35 take the whole *Config, and 50 need
+//     primitives (errors/logging/ctx). Relocating sub-structs into domain packages -- the obvious
+//     "fix" -- therefore addresses 2 of 60, while making core's dependency CONE bigger. It was
+//     tried and reverted (security, wallet); the wallet attempt pulled net/http into core and
+//     tripped TestArchitecture_CoreDoesNotDependOnNetHTTP.
+//   - It is also anti-idiomatic: it pushes TOML tags INTO domains. The Go answer, which this
+//     codebase already demonstrates in internal/mail + internal/mailruntime, is the reverse: the
+//     DOMAIN owns a tag-free config describing what it needs, an adapter translates, and the
+//     composition root wires. See internal/browserruntime for the second instance.
+//   - So the real target is not this struct. It is the 35 packages that take the whole *Config as
+//     a parameter -- the widest possible interface, every domain seeing every other domain's
+//     settings. Each one converted to the mailruntime shape is one fewer.
+//
+// The remaining blocker is recorded in Release Truth: agency's types cannot leave core until
+// internal/agency stops importing internal/db (db -> agency -> db), which is H9, not H2.
 type Config struct {
 	Agent     AgentConfig               `json:"agent" toml:"agent" mapstructure:"agent"`
 	Server    ServerConfig              `json:"server" toml:"server" mapstructure:"server"`
