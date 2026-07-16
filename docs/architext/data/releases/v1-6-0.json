@@ -415,15 +415,18 @@
         "id": "audit-h9-state-convention-erosion",
         "title": "H9: *state persistence convention eroding",
         "kind": "architecture",
-        "status": "planned",
+        "status": "in-progress",
         "priority": "medium",
         "owner": "maintainer",
         "workstreamId": "audit-remediation-v160",
         "dependsOn": [],
-        "summary": "~9 non-state packages run raw SQL (worst: agent/memory/workflow.go:115); memory has a split-brain writer (memorystate reads, agent/memory writes); turnstate imports pipeline, inverting the persistence-leaf boundary. FIX: heal the boundary.",
+        "summary": "PARTIALLY FIXED (3eb32024); the audit's scale is understated by an order of magnitude and two of its three specifics do not hold as written. MEASURED: raw SQL outside internal/db is not '~9 packages' -- it is 14 packages and ~800 call sites, led by internal/agent/memory (365), internal/pipeline (211), internal/agent/tools (92), internal/schedule (62). Healing that wholesale is a multi-week project, not an audit fix, and it is recorded as such rather than half-started. (1) SPLIT-BRAIN - FIXED, and it was real but not live: procedural_memory had two writers with different contracts (agent/memory/workflow.go INSERTs the full record and bumps version; db/memory_repo.go StoreProcedural INSERTed only id/name/steps with ON CONFLICT DO UPDATE SET steps -- no version bump, no memory_state, no lifecycle columns). StoreProcedural had ZERO production callers (only its own test) and the live schema defaults the lifecycle columns sensibly (memory_state='active', confidence=1.0), so nothing had gone dark. Removed rather than reconciled: a dead writer contradicting the live one is a trap, because the next person wanting 'store a procedure' finds an inviting repository method that silently skips the versioning and lifecycle the real writer maintains. All writes now live in one package. NOTE the audit's framing ('memorystate reads, agent/memory writes') does NOT hold: internal/memorystate runs no raw SQL at all and never touches procedural_memory. (2) turnstate -> pipeline INVERSION - CONFIRMED, open: turnstate/state.go:207 calls pipeline.AnalyzeRecordedTurn, so a persistence projection depends on the agent's pipeline. It is a genuine layering inversion (not a cycle: pipeline does not import turnstate). The fix is a type-ownership decision -- pipeline.TurnData is the analysis input contract, so either it moves down or the caller (internal/api) orchestrates read-then-analyze instead of turnstate doing both. Bounded, but a design call rather than a mechanical move. (3) RAW SQL EVERYWHERE - open, and the real work: agent/memory bypasses internal/db entirely. This is also what blocks H2: internal/agency imports internal/db, so core cannot stop holding agency's types until agency takes a repository INTERFACE instead. Recommend scoping this as its own release: the correct target is per-package repository extraction, highest-value first (agent/memory), each step compiling green, NOT a single sweep.",
         "evidence": [
-          "fable audit 2026-07-16 H9",
-          "internal/agent/memory/workflow.go:115"
+          "fable audit 2026-07-16 H9 (scale understated ~10x; 2 of 3 specifics re-measured)",
+          "3eb32024 (dead second writer of procedural_memory removed)",
+          "MEASURED: 14 packages / ~800 raw SQL sites outside internal/db (agent/memory 365, pipeline 211, agent/tools 92, schedule 62)",
+          "internal/turnstate/state.go:207 (calls pipeline.AnalyzeRecordedTurn -- confirmed inversion)",
+          "internal/memorystate runs NO raw SQL (audit's split-brain framing does not hold)"
         ]
       },
       {
@@ -498,8 +501,8 @@
     "workstreams": 5,
     "blockers": 0,
     "complete": 21,
-    "inProgress": 3,
-    "planned": 2,
+    "inProgress": 4,
+    "planned": 1,
     "stretch": 0
   },
   "file": "v1-6-0.json"
