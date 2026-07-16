@@ -26,6 +26,7 @@ var xmlFunctionCallsWrapperPattern = regexp.MustCompile(`</?function_calls>`)
 
 func containsTextToolCallMarker(content string) bool {
 	return strings.Contains(content, `"tool_call"`) ||
+		strings.Contains(content, `"tool_calls"`) ||
 		strings.Contains(content, `"functionCall"`) ||
 		strings.Contains(content, "<｜｜DSML｜｜tool_calls") ||
 		strings.Contains(content, "<｜｜DSML｜｜invoke") ||
@@ -53,6 +54,7 @@ func ParseToolCallsFromText(content string) []ToolCall {
 	calls = append(calls, parseXMLInvokeToolCalls(unquoted, xmlInvokePattern, xmlInvokeParamPattern, "text_xml_invoke")...)
 	calls = append(calls, parseXMLInvokeToolCalls(unquoted, xmlToolCallPattern, xmlToolCallParamPattern, "text_xml_toolcall")...)
 	calls = append(calls, parseBareTagToolCalls(unquoted)...)
+	calls = append(calls, parseToolCallsArrayEnvelope(content)...)
 	calls = append(calls, parseMarkedJSONToolCalls(content, `"tool_call"`)...)
 	calls = append(calls, parseMarkedJSONToolCalls(content, `"functionCall"`)...)
 
@@ -598,4 +600,29 @@ candidates:
 		}
 	}
 	return 0, false
+}
+
+// toolCallsArrayPattern matches the PLURAL envelope {"tool_calls": [ ... ]}.
+//
+// `"tool_calls"` does not contain the substring `"tool_call"` -- the closing quote differs -- so this
+// shape missed the marker gate and every matcher behind it. It was reachable only through the agent
+// layer's own duplicate parser, which is exactly the drift that keeping two parsers produces.
+var toolCallsArrayPattern = regexp.MustCompile(`(?s)\{\s*"tool_calls"\s*:\s*(\[.*?\])\s*\}`)
+
+// parseToolCallsArrayEnvelope recovers every invocation from a plural {"tool_calls": [...]} block.
+func parseToolCallsArrayEnvelope(content string) []ToolCall {
+	var calls []ToolCall
+	for _, m := range toolCallsArrayPattern.FindAllStringSubmatch(content, -1) {
+		var items []json.RawMessage
+		if err := json.Unmarshal([]byte(m[1]), &items); err != nil {
+			continue
+		}
+		for _, item := range items {
+			if tc, ok := extractToolInvocation(string(item)); ok {
+				tc.ID = fmt.Sprintf("text_tool_calls_%d", len(calls)+1)
+				calls = append(calls, tc)
+			}
+		}
+	}
+	return calls
 }
