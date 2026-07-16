@@ -3,11 +3,11 @@
   "version": "1.6.0",
   "name": "v1.6.0 complex, web-interactive workflow execution",
   "status": "in-progress",
-  "posture": "code-complete; shadow exercise green on a cloud model; local-model re-validation exposed and fixed tool-selection cohesion + large-model provisioning, then the SPA churn / context-size-control cluster (selector curb, stale-ref auto-recovery, replay-reset, VRAM-fit offload) plus skill-guidance instrumentation; soak-gated; functional gate (an agent locating, applying to, and recording a real posting end-to-end) still open",
+  "posture": "code-complete on the web-interactive spine; a full-codebase audit (2026-07-16) found a CRITICAL drive-by RCE (C1, FIXED) plus C2 + H1-H9 + MEDIUM/LOW. OPERATOR DECISION: all audit findings are v1.6.0 scope, not deferred to later releases. Release is gated on that remediation AND on the functional gate (an agent locating, applying to, and recording a real posting end-to-end), which remains open.",
   "targetDate": "",
   "summary": "Enables the general framework to accomplish a complex, web-interactive workflow execution task. Spine: native CDP browser actuation exposed as first-class agent tools (navigate/read/click/type/set_file_input/evaluate, no Playwright MCP) with direct file-input upload; a code-enforced shadow execution mode (actuation staged-not-executed, fail-closed) as the default posture; a human-in-the-loop approval + yield-resume spine (gated tools, persisted lifecycle, park-and-resume a suspended turn, per-turn ids killing cross-turn double-exec, denied-turn resume, dead-letter recovery, at-most-once); and a secret + operator-PII redaction chokepoint that scrubs identity from durable tool-input/output (keystore values registered as scrub-literals every boot). The release's loop-shaping spine makes multi-step web-interactive execution actually complete: an earlier fix shaped navigate->read->fill tool chaining, and the closing fix culls the net-harmful web-read output-policing guard cluster (a literal-marker grounding guard was destroying correct grounded answers and a deterministic web-read finalizer was ending the loop after a single navigate; root-caused from recorded turn diagnostics), replacing their real protections with generation-time shaping + a kept content-quality backstop rather than post-hoc policing. Validated by a front-loaded ABORT premortem (NO-GO -> remediation -> GO) and a pre-release engagement exercise: a real, private, recurring complex web-interactive workflow executed end-to-end in strict shadow on the remediated build (chained recall -> grounded discovery/ranking from a live JS source -> eligibility/dedup -> field->identity-reference filled-form plan -> gate detection -> per-integration coverage + promotion criteria), never actuating a consequential step. Known accepted residual (Rule 16): a low-frequency reflect-phase promissory-tail is no longer caught deterministically. Local-only re-validation (2026-07-14, RTX 3080, Qwen2.5-14B) then exposed that the shadow exercise's success (a cloud model) did not hold for a local model: the tool selector offered browser_navigate without browser_read_page, so the local model could only guess URLs and looped. Fixed by classifying the native browser tools OperationWebRead and delivering the browser as a cohesive tool set (read/navigate/click/type travel together), plus two provisioning fixes (large-model GGUF download no longer cancelled by the load-sized probe window; a catalog-pinned model sources authoritative size/sha from the catalog). Post-fix the local 14B does grounded read-then-act on real refs. The framework blocker is removed; the functional gate (a real posting located, applied to, recorded) is not yet met.",
   "targetWindow": "Minor feature release. Formal cut after the front-loaded ABORT premortem (done, GO at 5d641a46) and the release soak + preflight content gates. No firm date; gated on the soak and PR to develop.",
-  "lastUpdated": "2026-07-15T00:00:00Z",
+  "lastUpdated": "2026-07-16T00:00:00Z",
   "updateSource": "Release Truth drafted from the swarm/roboticus-v160/work commit log and verified against source. Spine: native CDP browser actuation, code-enforced shadow mode, the human-in-the-loop approval + yield-resume spine, the secret/PII redaction chokepoint, and the loop-shaping cull that makes multi-step web-interactive execution work. Front-loaded ABORT premortem run on frozen HEAD (NO-GO -> remediation -> GO, 5d641a46). Shadow engagement exercise executed end-to-end on a cloud model. 2026-07-14 update: local-only re-validation on the RTX 3080 (Qwen2.5-14B) exposed and fixed the tool-selection browser-cohesion defect (4019bb94) plus two large-model provisioning defects (74df7134, 3f78b89c) that had made a local model unable to read-then-act; attributed from the tool_calls ledger. Local grounded actuation now proven; the functional gate (a real posting located/applied/recorded end-to-end) remains open. 2026-07-15 update: recorded the local-model churn / context-size-control cluster (VRAM-fit offload 1171641e, search-form skill b9b4914e, browser_type ReplaySafe fec38df6, replay-reset 09b343d0, read-first selector curb e3b210a0/a62f160e/385b3984, stale-ref auto-recovery 98d75994) and the dynamic-tail skill-guidance instrumentation (a150ca02). RCA attributed from the tool_calls ledger + turn diagnostics: context bloat on a flailing run is churn-driven ReAct-trail accumulation, not a model context-ceiling; the intentional context controls hold on short runs. Functional gate remains open.",
   "workstreams": [
     {
@@ -25,6 +25,10 @@
     {
       "id": "loop-shaping-web-workflow",
       "title": "Loop shaping for multi-step web-interactive execution"
+    },
+    {
+      "id": "audit-remediation-v160",
+      "title": "Full-codebase audit remediation (fable 2026-07-16), scoped to v1.6.0 by operator decision"
     }
   ],
   "scope": {
@@ -199,6 +203,227 @@
           "internal/agent/loop_think.go (assembledDynamicTail, emitPromptBand, dynamic_grounding_assembled event); internal/agent/loop.go (dynamicTailHash)",
           "internal/agent/prompt_inventory_test.go (TestRecordPromptInventory_CapturesDynamicSkillGuidance)"
         ]
+      },
+      {
+        "id": "audit-c1-drive-by-rce",
+        "title": "C1: drive-by RCE on the daemon REST surface (CORS default + no Origin check)",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation-v160",
+        "dependsOn": [],
+        "summary": "APIKeyAuth authorizes ANY loopback RemoteAddr when no API key is configured (the out-of-the-box state), and a fetch() from any site the operator has open IS loopback, so it IS authorized. The WS upgrade was origin-checked; REST was not. A remote page could POST /api/plugins/catalog/install with an arbitrary source_url and execute it. CORS cannot close it (a disallowed origin still reaches the handler; only the response read is blocked). FIXED: SameOriginGuard refuses unrecognized-Origin requests ahead of CORS/auth (no-Origin CLI, loopback, and operator-allowlisted origins pass); CORS default wildcard -> same-origin only. Tests encode the attack.",
+        "evidence": [
+          "d5347db0",
+          "internal/api/middleware.go SameOriginGuard + browserOriginLoopback",
+          "internal/api/server.go chain",
+          "internal/core/config_defaults.go CORS default",
+          "fable audit 2026-07-16 C1"
+        ]
+      },
+      {
+        "id": "audit-c2-script-exec-unsandboxed",
+        "title": "C2: plugin/skill scripts execute with zero OS sandbox",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation-v160",
+        "dependsOn": [],
+        "summary": "VERIFIED: there is NO wazero/WASM host in the codebase (prior claims of one are stale) - plugins are native subprocesses. core.ExecuteScript (script_exec.go:42) never constructs a security.Sandbox; Landlock is wired only to MCP/browser/sidecar spawns and is a no-op on macOS/Windows. Two call sites: plugin/script.go:103, agent/script_runner.go:57. With C1 closed the remote path is shut, but an operator-installed plugin still runs unconfined. FIX: thread an optional security.Sandbox through the single shared ExecuteScript seam; correct the stale wazero claims in roadmap + agent descriptions.",
+        "evidence": [
+          "fable audit 2026-07-16 C2",
+          "internal/core/script_exec.go:42",
+          "internal/plugin/script.go:103",
+          "internal/agent/script_runner.go:57"
+        ]
+      },
+      {
+        "id": "audit-h1-retention-reaper",
+        "title": "H1: unbounded DB growth (no age-based reclaim) - the repeat-outage vector",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation-v160",
+        "dependsOn": [],
+        "summary": "The turns family (turns, context_snapshots, session_messages, sessions) and inference_costs have no age-based reclaim. repairExpiredSessions MARKS sessions expired but nothing deletes them (hygiene_recurring.go:238); inference_costs is not even in the delete cascade. retention_registry.go labels these 'prune by age' and the enumeration test asserts CLASSIFICATION, not enforcement - a green test masking the exact vector of the 2026-06-26 1.29GB stall. FIX: age-driven session-cascade reaper + inference_costs retention + strengthen the test to FAIL when an age-bounded table has no prune rule.",
+        "evidence": [
+          "fable audit 2026-07-16 H1",
+          "internal/db/hygiene_recurring.go:238",
+          "internal/db/retention_registry.go",
+          "prior incident: 2026-06-26 1.29GB stall"
+        ]
+      },
+      {
+        "id": "audit-h3-mail-context",
+        "title": "H3: internal/mail ignores context (no deadlines; wedges shared delivery)",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation-v160",
+        "dependsOn": [],
+        "summary": "Raw net.Dial/bufio.Scanner.Scan() with no deadlines. Because SMTP Send runs inside the shared DeliveryWorker, ONE stalled mail server wedges outbound delivery for every channel and orphans the goroutine past shutdown. FIX: DialContext + ctx-derived deadlines; use the connection-close-on-cancel pattern internal/proc already implements correctly.",
+        "evidence": [
+          "fable audit 2026-07-16 H3",
+          "internal/mail/imap.go",
+          "internal/mail/transport.go"
+        ]
+      },
+      {
+        "id": "audit-h5-money-path-tests",
+        "title": "H5: money-path + routing code has zero tests",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation-v160",
+        "dependsOn": [],
+        "summary": "walletstate (writes payment tx hashes, state.go:141) and agentstate (model routing, 533 LOC) have zero tests, direct or indirect - while an exemplary financial-verification guard test exists elsewhere, so the pattern is known. FIX: cover the wallet write path and the routing decision surface.",
+        "evidence": [
+          "fable audit 2026-07-16 H5",
+          "internal/walletstate/state.go:141",
+          "internal/agentstate"
+        ]
+      },
+      {
+        "id": "audit-h7-hot-reload-false-applied",
+        "title": "H7: config hot-reload reports success it does not deliver",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation-v160",
+        "dependsOn": [],
+        "summary": "The watcher emits StatusApplied listing security/server/models fields, but ONLY agent.log_level has a registered reloader (config_reload.go:36). An operator tightening CORS or enabling approvals sees 'applied' while the change actually requires a restart - a false recorded state. FIX (minimum): report only what a registered reloader actually applied, and say so for the rest. Full live-apply is [[comprehensive-config-hot-reload]].",
+        "evidence": [
+          "fable audit 2026-07-16 H7",
+          "internal/daemon/config_reload.go:36"
+        ]
+      },
+      {
+        "id": "audit-h4-dead-channels",
+        "title": "H4: five channel adapters are dead code; docs claim 8 channels",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation-v160",
+        "dependsOn": [],
+        "summary": "Discord, Signal, Matrix, A2A and Voice are fully implemented and tested but NEVER constructed or wired since the first commit - daemon_build.go wires only Telegram, WhatsApp and Email. README claims '8 channels' (real: 3), and the boot log reports a config-enabled-but-nonfunctional channel as 'active'. FIX: wire them or move them behind the plugin boundary; correct the docs and the misleading boot display.",
+        "evidence": [
+          "fable audit 2026-07-16 H4",
+          "internal/daemon/daemon_build.go"
+        ]
+      },
+      {
+        "id": "audit-h8-instance-override-blindness",
+        "title": "H8: instance override-blindness leaks dev into prod",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation-v160",
+        "dependsOn": [],
+        "summary": "core.ConfigDir() is hardcoded ~/.roboticus; operative callers remain on the keystore setup path (setup.go:83), plugin/skill/profile roots and more. A ~/.roboticus-dev run can write secrets and plugin state into PROD. FIX: route every operative path through InstanceDir.",
+        "evidence": [
+          "fable audit 2026-07-16 H8",
+          "internal/core ConfigDir()",
+          "cmd/configcmd/setup.go:83"
+        ]
+      },
+      {
+        "id": "audit-h6-keyword-classifier",
+        "title": "H6: keywordClassifier violates the repo's own anti-phrase-matching rule",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation-v160",
+        "dependsOn": [],
+        "summary": "A 119-line phrase-matching intent router with hand-tuned confidence literals (intent_registry.go:154), live and driving routing, coexisting with an embedding-based semantic_intent_classifier.go. The repo explicitly treats phrase-matching-for-classification as an anti-pattern. FIX: reconcile the two classifiers onto the semantic one.",
+        "evidence": [
+          "fable audit 2026-07-16 H6",
+          "internal/.../intent_registry.go:154",
+          "semantic_intent_classifier.go"
+        ]
+      },
+      {
+        "id": "audit-h2-core-god-package",
+        "title": "H2: internal/core is a god package (72 files, imported by 59)",
+        "kind": "architecture",
+        "status": "planned",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation-v160",
+        "dependsOn": [],
+        "summary": "72 files / 11.7k LOC imported by 59 packages, mixing config, RBAC, keystore, process management, error bus AND terminal spinner/styling. 59 packages recompile to touch presentation logic. FIX: split into config, keystore, rbac, proc, errbus; move spinner/style/* to an outer render package.",
+        "evidence": [
+          "fable audit 2026-07-16 H2"
+        ]
+      },
+      {
+        "id": "audit-h9-state-convention-erosion",
+        "title": "H9: *state persistence convention eroding",
+        "kind": "architecture",
+        "status": "planned",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation-v160",
+        "dependsOn": [],
+        "summary": "~9 non-state packages run raw SQL (worst: agent/memory/workflow.go:115); memory has a split-brain writer (memorystate reads, agent/memory writes); turnstate imports pipeline, inverting the persistence-leaf boundary. FIX: heal the boundary.",
+        "evidence": [
+          "fable audit 2026-07-16 H9",
+          "internal/agent/memory/workflow.go:115"
+        ]
+      },
+      {
+        "id": "audit-medium-batch",
+        "title": "Audit MEDIUM remediation batch",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation-v160",
+        "dependsOn": [],
+        "summary": "Keystore Save is the one secret file still written NON-ATOMICALLY (keystore.go:293) - a crash mid-write bricks all stored keys. Config files written 0o644 (world-readable) despite inline API keys. Approval classification FAILS OPEN (ClassifyTool -> ToolSafe for unlisted; approvals disabled by default). Telegram's 429 handler blocks the shared poll loop with time.Sleep (telegram.go:233). sessions_analyze.go is 2N+1 queries. An 18-strong god-function cluster (worst 227 lines in cmd/models). A 2.9MB codescan binary tracked in git. Also: architext doctor auto-accepted an interactive repair prompt in a NON-INTERACTIVE shell and wrote to a tracked file - needs a --yes-required / --dry-run-default guard.",
+        "evidence": [
+          "fable audit 2026-07-16 MEDIUM",
+          "internal/core/keystore.go:293",
+          "internal/channels/telegram.go:233"
+        ]
+      },
+      {
+        "id": "audit-architext-v160-footprint",
+        "title": "Architext has zero footprint for the v1.6.0 browser subsystem; releases/index.json stale",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation-v160",
+        "dependsOn": [],
+        "summary": "The entire v1.6.0 browser subsystem - including browser_evaluate, an RCE-equivalent tool - has NO Architext representation (nodes/flows/trust boundaries), and releases/index.json has no v1-6-0 entry (currentReleaseId still v1-5-1). Recording the browser actuation surface + its trust boundary is exactly what the architecture docs are for. FIX: add the browser subsystem to Architext data and refresh the release index.",
+        "evidence": [
+          "fable audit 2026-07-16 MEDIUM/docs",
+          "docs/architext/data/releases/index.json",
+          "internal/browser + internal/agent/tools/browser_native.go"
+        ]
+      },
+      {
+        "id": "audit-low-batch",
+        "title": "Audit LOW remediation batch",
+        "kind": "bug-fix",
+        "status": "planned",
+        "priority": "low",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation-v160",
+        "dependsOn": [],
+        "summary": "ListSessions orders by the frozen updated_at (meaningless recency for active sessions). Self-disabling t.Skips where fixtures drifted. Brittle prose/log-string assertions (~68 files). engine/events and testutil/ misplaced outside internal/. Repo-root clutter (gitignored but obscures what is load-bearing).",
+        "evidence": [
+          "fable audit 2026-07-16 LOW"
+        ]
       }
     ],
     "planned": [
@@ -222,12 +447,12 @@
   },
   "counts": {
     "features": 5,
-    "bugFixes": 3,
-    "workstreams": 4,
+    "bugFixes": 15,
+    "workstreams": 5,
     "blockers": 0,
-    "complete": 9,
+    "complete": 10,
     "inProgress": 0,
-    "planned": 1,
+    "planned": 14,
     "stretch": 0
   },
   "file": "v1-6-0.json"
