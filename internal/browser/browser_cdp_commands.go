@@ -252,7 +252,7 @@ func cdpTypeScript(action *BrowserAction) string {
   var typeable=(tag==='input'||tag==='textarea'||tag==='select'||el.isContentEditable===true);
   if(tag==='input'){
     var it=(el.getAttribute('type')||'text').toLowerCase();
-    if(it==='file'||it==='hidden'||it==='submit'||it==='button'||it==='reset'||it==='image'){typeable=false;}
+    if(it==='file'||it==='hidden'||it==='submit'||it==='button'||it==='reset'||it==='image'||it==='checkbox'||it==='radio'){typeable=false;}
   }
   if(!typeable){
     var label=el.getAttribute('name')||el.getAttribute('aria-label')||(el.textContent||'').trim().slice(0,40);
@@ -265,6 +265,41 @@ func cdpTypeScript(action *BrowserAction) string {
   el.dispatchEvent(new Event('input',{bubbles:true}));
   el.dispatchEvent(new Event('change',{bubbles:true}));
   el.dispatchEvent(new Event('blur',{bubbles:true}));
+  // Ask the ACTED ELEMENT whether the page accepted the value. Landing text in the right element is
+  // not the same as the page ACCEPTING it, and only the second means the form was filled.
+  //
+  // The failure this closes: an agent typed a job title into the DATE field of a government
+  // follow-up-record form. The element was a text input, so every check we had passed and we reported
+  // success; the page meanwhile showed "Datumsformat ungültig" and refused to submit. The verdict
+  // was already in the DOM after this very blur -- nothing read it.
+  //
+  // Measured on that live form, which decided the shape (do not "simplify" this without re-measuring):
+  //   * aria-invalid: ZERO on the whole document. It is a real convention that this form ignores, so
+  //     it cannot be the only signal -- but it is kept, for the forms that do set it.
+  //   * checkValidity(): TRUE for a job title, because the field is <input type="text"> and its
+  //     validation is the framework's, not HTML5's. Useless here.
+  //   * PAGE-LEVEL counts (26 [role=alert], 15 :invalid, 13 .ng-invalid) cannot be attributed to the
+  //     field just acted on -- the empty required fields are in those counts. Field-scoped only.
+  //   * aria-describedby is the REASON, never the signal: a PRISTINE field carries a non-empty
+  //     describedby too, holding a HINT ("Start typing and choose a term from the list."). Reading
+  //     non-empty describedby as failure would reject clean fields.
+  //   * an invalid class WITH a touched/dirty marker is what actually discriminates: the rejected
+  //     field read "ng-invalid ng-dirty ng-touched"; a valid touched one read "ng-valid ng-dirty
+  //     ng-touched"; a pristine one carried neither. The blur above is what makes it touched.
+  var cls=' '+(el.className||'')+' ';
+  var invalidClass=/\s(ng-invalid|is-invalid|has-error|invalid|error)(\s|-)/.test(cls);
+  var touched=/\s(ng-touched|ng-dirty|touched|dirty)(\s|-)/.test(cls);
+  var rejected=(el.getAttribute('aria-invalid')==='true')||(invalidClass&&touched);
+  if(rejected){
+    var why='';
+    var ids=(el.getAttribute('aria-describedby')||'').split(/\s+/);
+    for(var i=0;i<ids.length;i++){
+      if(!ids[i])continue;
+      var d=document.getElementById(ids[i]);
+      if(d){var s=(d.textContent||'').trim(); if(s){why=s;break;}}
+    }
+    throw new Error('the page REJECTED this value'+(why?': '+why:'')+'. The text is in the field and the field is invalid, so the form is NOT filled. Read the page and enter a value this field accepts.');
+  }
   return true;
 })()`, elementLookupJS(action), staleRefError, action.Text)
 }
