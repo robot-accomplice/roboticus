@@ -449,6 +449,14 @@ func WriteConfigRawToPathWithOptions(path string, content []byte, opts ConfigPat
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return path, fmt.Errorf("create config dir: %w", err)
 	}
+	// Snapshot BEFORE replacing, for callers that overwrite wholesale. Taken here rather than in
+	// each wizard/importer so there is one backup discipline for every config write in the tree.
+	// A no-op when the file does not exist yet, which is the ordinary first run.
+	if opts.BackupExisting {
+		if _, err := BackupConfigFile(path, ConfigBackupMaxCount, ConfigBackupMaxAgeDays); err != nil {
+			return path, fmt.Errorf("back up existing config before replacing it: %w", err)
+		}
+	}
 	if err := atomicWriteFile(path, content, ConfigFilePerm); err != nil {
 		return path, fmt.Errorf("write config: %w", err)
 	}

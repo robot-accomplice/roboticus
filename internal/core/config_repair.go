@@ -86,8 +86,8 @@ type ConfigRepair struct {
 // BackupsConfig defaults (max_count=24) so config-repair backups age out the
 // same way every other config backup does rather than accumulating forever.
 const (
-	configRepairBackupMaxCount   = 24
-	configRepairBackupMaxAgeDays = 30
+	configRepairBackupMaxCount   = ConfigBackupMaxCount
+	configRepairBackupMaxAgeDays = ConfigBackupMaxAgeDays
 )
 
 // rawPersistedConfig reads the on-disk TOML into a Config WITHOUT running the

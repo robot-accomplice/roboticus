@@ -15,6 +15,13 @@ import (
 // empty string if the source file doesn't exist.
 //
 // Matches Rust's backup_config_file in config_utils.rs.
+// Retention for config backups. One policy for every caller that snapshots the config, so a
+// wizard, a mechanic repair, and a migration import cannot drift to different answers.
+const (
+	ConfigBackupMaxCount   = 24
+	ConfigBackupMaxAgeDays = 30
+)
+
 func BackupConfigFile(path string, maxCount int, maxAgeDays int) (string, error) {
 	info, err := os.Stat(path)
 	if err != nil {

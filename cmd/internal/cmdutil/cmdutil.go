@@ -266,3 +266,19 @@ func Context(cmd *cobra.Command) context.Context {
 	}
 	return cmd.Context()
 }
+
+// StdinIsInteractive reports whether stdin is a live terminal rather than a pipe or file.
+//
+// Interactive commands must not assume a human is present: `roboticus setup < answers.txt`, a CI
+// step, or a provisioning script all reach the same RunE. A prompt in those contexts reads EOF and
+// silently takes the default, which is how a "confirm before overwriting" guard turns into no guard
+// at all. Callers that would prompt must instead refuse and name the explicit flag.
+//
+// Dependency-free isatty, matching cmd/root.go's stderrIsTerminal.
+func StdinIsInteractive() bool {
+	fi, err := os.Stdin.Stat()
+	if err != nil {
+		return false
+	}
+	return fi.Mode()&os.ModeCharDevice != 0
+}
