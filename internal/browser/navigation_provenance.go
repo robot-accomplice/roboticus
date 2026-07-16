@@ -43,7 +43,13 @@ func navReadFirstError(target string) string {
 // normalizeURL reduces a URL to scheme://host/path?query (lowercased host, fragment dropped, a trailing
 // slash trimmed off non-root paths) so an observed link and a navigate target compare equal despite
 // trivial differences. Returns "" for an unparseable or host-less (relative) URL.
-func normalizeURL(raw string) string {
+// NormalizeURL is the canonical page identity used across the tree: lowercased scheme+host, a
+// trailing slash trimmed, and the query PRESERVED (a query-param listing id must not collapse two
+// distinct postings onto one key).
+//
+// Exported so the actuation ledger keys terminal outcomes on the same identity navigation
+// provenance already uses, rather than growing a second normalizer that could drift from it.
+func NormalizeURL(raw string) string {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Host == "" {
 		return ""
@@ -69,7 +75,7 @@ func originOf(raw string) string {
 
 // record marks a URL as observed (a page the agent read, or a link on it).
 func (p *navProvenance) record(raw string) {
-	if n := normalizeURL(raw); n != "" {
+	if n := NormalizeURL(raw); n != "" {
 		p.mu.Lock()
 		p.observed[n] = struct{}{}
 		p.mu.Unlock()
@@ -149,7 +155,7 @@ func (p *navProvenance) hasReadStamped() bool {
 // able to open a site); thereafter only URLs the agent has observed pass. An unparseable/relative
 // target is not blocked here — the scheme validator owns that.
 func (p *navProvenance) allowNavigate(target string) bool {
-	n := normalizeURL(target)
+	n := NormalizeURL(target)
 	origin := originOf(target)
 	if n == "" || origin == "" {
 		return true

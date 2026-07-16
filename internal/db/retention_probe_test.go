@@ -12,8 +12,11 @@ type probeColumn struct {
 	declType string
 	notNull  bool
 	hasDflt  bool
-	pk       bool
+	pkPos    int // PRAGMA table_info.pk: 0 = not a key; 1..n = position in a COMPOSITE key
 }
+
+// isPK reports whether the column participates in the primary key, single-column or composite.
+func (c probeColumn) isPK() bool { return c.pkPos > 0 }
 
 // probeTableColumns reads a table's real column definitions from SQLite.
 func probeTableColumns(ctx context.Context, store *Store, table string) ([]probeColumn, error) {
@@ -27,7 +30,7 @@ func probeTableColumns(ctx context.Context, store *Store, table string) ([]probe
 	var cols []probeColumn
 	for rows.Next() {
 		var c probeColumn
-		if err := rows.Scan(&c.name, &c.declType, &c.notNull, &c.hasDflt, &c.pk); err != nil {
+		if err := rows.Scan(&c.name, &c.declType, &c.notNull, &c.hasDflt, &c.pkPos); err != nil {
 			return nil, err
 		}
 		cols = append(cols, c)
@@ -111,7 +114,7 @@ func insertProbeRow(ctx context.Context, store *Store, table, id, createdAt stri
 		_, isParent := parents[c.name]
 		// Supply a value when the column demands one, or when it is a column the probe
 		// must control (identity, parent link, or the age the retention rule reads).
-		needed := c.notNull || c.pk || isParent || c.name == cutoffColumnFor(table) || c.name == "id"
+		needed := c.notNull || c.isPK() || isParent || c.name == cutoffColumnFor(table) || c.name == "id"
 		if !needed {
 			continue
 		}
@@ -121,7 +124,7 @@ func insertProbeRow(ctx context.Context, store *Store, table, id, createdAt stri
 		}
 		// An INTEGER PRIMARY KEY is SQLite's rowid alias (often AUTOINCREMENT): let the engine
 		// assign it rather than forcing a text id into an integer column.
-		if c.pk && c.name == "id" && strings.Contains(strings.ToUpper(c.declType), "INT") {
+		if c.isPK() && c.name == "id" && strings.Contains(strings.ToUpper(c.declType), "INT") {
 			continue
 		}
 		names = append(names, c.name)

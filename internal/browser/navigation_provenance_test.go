@@ -14,8 +14,8 @@ func TestNormalizeURL(t *testing.T) {
 		{"not a url", ""},
 	}
 	for _, c := range cases {
-		if got := normalizeURL(c.in); got != c.want {
-			t.Errorf("normalizeURL(%q) = %q, want %q", c.in, got, c.want)
+		if got := NormalizeURL(c.in); got != c.want {
+			t.Errorf("NormalizeURL(%q) = %q, want %q", c.in, got, c.want)
 		}
 	}
 }

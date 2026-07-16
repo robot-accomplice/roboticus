@@ -42,6 +42,7 @@ const exerciseResultRetentionDays = 180
 var agedTelemetryTables = []string{
 	"task_steps", // child of agent_tasks — must precede it
 	"agent_tasks",
+	"actuation_ledger",
 	"agency_evaluations",
 	"agent_delegation_outcomes",
 	"consolidation_log",
