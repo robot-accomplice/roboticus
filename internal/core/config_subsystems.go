@@ -475,3 +475,12 @@ type MatrixChannelConfig struct {
 	DeviceStorePath    string   `json:"device_store_path,omitempty" toml:"device_store_path" mapstructure:"device_store_path"`
 	DeviceDisplayName  string   `json:"device_display_name" toml:"device_display_name" mapstructure:"device_display_name"`
 }
+
+// FilesystemSecurityConfig holds fine-grained filesystem access control settings.
+// Nested under SecurityConfig as the "filesystem" sub-section.
+type FilesystemSecurityConfig struct {
+	ToolAllowedPaths     []string `json:"tool_allowed_paths" toml:"tool_allowed_paths" mapstructure:"tool_allowed_paths"`
+	ScriptAllowedPaths   []string `json:"script_allowed_paths" toml:"script_allowed_paths" mapstructure:"script_allowed_paths"`
+	WorkspaceOnly        bool     `json:"workspace_only" toml:"workspace_only" mapstructure:"workspace_only"`
+	DenyOnEmptyAllowlist bool     `json:"deny_on_empty_allowlist" toml:"deny_on_empty_allowlist" mapstructure:"deny_on_empty_allowlist"`
+}

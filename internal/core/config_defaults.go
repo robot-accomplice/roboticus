@@ -1,10 +1,6 @@
 package core
 
-import (
-	"path/filepath"
-
-	"roboticus/internal/security"
-)
+import "path/filepath"
 
 // DefaultAgencyMaxCandidateAttempts is the executed-attempt budget after which
 // an agency candidate is parked (service gate) and its working-memory source
@@ -297,13 +293,13 @@ func defaultAppsConfig() AppsConfig {
 	return AppsConfig{Source: DefaultAppsSourceURL}
 }
 
-// defaultSecurityConfig returns the default security.Config sub-struct.
-func defaultSecurityConfig() security.Config {
-	return security.Config{
+// defaultSecurityConfig returns the default SecurityConfig sub-struct.
+func defaultSecurityConfig() SecurityConfig {
+	return SecurityConfig{
 		AllowlistAuthority: "Peer",
 		TrustedAuthority:   "Operator",
 		APIAuthority:       "Operator",
-		Filesystem: security.FilesystemConfig{
+		Filesystem: FilesystemSecurityConfig{
 			WorkspaceOnly:        true,
 			DenyOnEmptyAllowlist: true,
 		},
