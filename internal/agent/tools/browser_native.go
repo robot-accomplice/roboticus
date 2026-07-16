@@ -289,6 +289,26 @@ func (t *BrowserTypeTool) Execute(ctx context.Context, params string, tctx *Cont
 	if sources != 1 {
 		return &Result{Output: "provide exactly one value source: text (literal, non-personal), identity_ref (operator PII), or credential_ref (login secret)", Source: "builtin"}, nil
 	}
+	// A reference passed as literal TEXT is a misuse, not a value. The one-of-sources check above
+	// counts `text` for PRESENCE only, so `text: "identity.first_name"` sailed through as a valid
+	// single source and got typed VERBATIM into the page -- the literal characters
+	// "identity.first_name", reported as success.
+	//
+	// Recorded: that is what a real run did on a live form, and nothing objected, because
+	// IsIdentityRef/IsCredentialRef were already here and simply never applied to this field. No new
+	// namespace logic; the existing guard, on the parameter it was never pointed at.
+	//
+	// Refuse rather than silently re-route: which reference the agent meant is its decision, and a
+	// framework that guesses would be inventing a value on the operator's behalf.
+	if literal != "" && (IsIdentityRef(literal) || IsCredentialRef(literal)) {
+		return &Result{
+			Output: fmt.Sprintf("text %q is a reference name, not a value: passing it as text would type "+
+				"those literal characters into the page. Pass it as identity_ref (operator PII) or "+
+				"credential_ref (login secret) so the framework resolves it.", literal),
+			Source:  "builtin",
+			Outcome: OutcomeFailed,
+		}, nil
+	}
 
 	text := p.Text
 	refValue, refKind := idRef, "identity"
