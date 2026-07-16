@@ -51,7 +51,7 @@ func (s *Service) Recv(context.Context) (*InboundMessage, error) {
 	return &msg, nil
 }
 
-func (s *Service) Send(_ context.Context, msg OutboundMessage) error {
+func (s *Service) Send(ctx context.Context, msg OutboundMessage) error {
 	messageID := fmt.Sprintf("<%s@%s>", uuid.New().String(), s.smtpDomain())
 
 	var headers strings.Builder
@@ -78,7 +78,7 @@ func (s *Service) Send(_ context.Context, msg OutboundMessage) error {
 	headers.WriteString("Content-Type: text/plain; charset=UTF-8\r\n")
 	headers.WriteString("\r\n")
 
-	if err := s.smtpSend(msg.To, headers.String()+msg.Body); err != nil {
+	if err := s.smtpSend(ctx, msg.To, headers.String()+msg.Body); err != nil {
 		return fmt.Errorf("email smtp send: %w", err)
 	}
 
@@ -91,8 +91,8 @@ func (s *Service) Send(_ context.Context, msg OutboundMessage) error {
 // connects plain and upgrades in-protocol; implicit-TLS and plain are dialed
 // directly by dialMailTransport. Authentication runs only over a secured
 // connection (after the STARTTLS upgrade or on an implicit-TLS dial).
-func (s *Service) smtpSend(to, payload string) error {
-	conn, err := dialMailTransport(s.cfg.SMTPHost, s.cfg.SMTPPort, s.cfg.SMTPSecurity)
+func (s *Service) smtpSend(ctx context.Context, to, payload string) error {
+	conn, err := dialMailTransport(ctx, s.cfg.SMTPHost, s.cfg.SMTPPort, s.cfg.SMTPSecurity)
 	if err != nil {
 		return fmt.Errorf("dial: %w", err)
 	}
