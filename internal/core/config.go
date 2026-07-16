@@ -35,6 +35,7 @@ type Config struct {
 	MCP           MCPConfig           `json:"mcp" toml:"mcp" mapstructure:"mcp"`
 	Matrix        MatrixChannelConfig `json:"matrix" toml:"matrix" mapstructure:"matrix"`
 	Sandbox       SandboxCfg          `json:"sandbox" toml:"sandbox" mapstructure:"sandbox"`
+	Sessions      SessionsConfig      `json:"sessions" toml:"sessions" mapstructure:"sessions"`
 	Classifier    ClassifierConfig    `json:"classifier" toml:"classifier" mapstructure:"classifier"`
 	Planner       PlannerConfig       `json:"planner" toml:"planner" mapstructure:"planner"`
 	Themes        ThemesConfig        `json:"themes" toml:"themes" mapstructure:"themes"`

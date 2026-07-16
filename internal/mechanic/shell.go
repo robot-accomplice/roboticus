@@ -179,6 +179,9 @@ type Deps struct {
 	Store                   *db.Store
 	ConfigPath              string
 	QuarantineRetentionDays int
+	// SessionRetentionDays bounds how long a dormant conversation is kept before the
+	// hygiene reap deletes it (sessions.retention_days). 0 = the configured default.
+	SessionRetentionDays int
 	// WorkspaceRoot is the agent's working directory (c.Agent.Workspace, already
 	// tilde-expanded). When set, the propose-only workspace domain is enabled.
 	WorkspaceRoot string

@@ -74,6 +74,12 @@ type HygieneReport struct {
 	// never-dispatched 'planned' state to a terminal 'failed' (the #20 backlog).
 	StuckPlannedDelegationsFailed int64 `json:"stuck_planned_delegations_failed"`
 
+	// AgedExpiredSessionsReaped counts dormant expired sessions DELETED with their full
+	// cascade (turns/messages/tool_calls/traces). Distinct from ExpiredSessions, which only
+	// counts state flips: a nonzero ExpiredSessions with a permanently zero count here is the
+	// signature of the unbounded-growth vector this reap closes.
+	AgedExpiredSessionsReaped int64 `json:"aged_expired_sessions_reaped"`
+
 	// ExpiredSessions counts stale 'active' sessions transitioned to 'expired'
 	// because no session governor was wired in the Go port (the #1 backlog).
 	ExpiredSessions int64 `json:"expired_sessions"`
@@ -83,12 +89,28 @@ type HygieneReport struct {
 	OrphanedBenchmarksClosed int64 `json:"orphaned_benchmarks_closed"`
 }
 
+// RetentionPolicy carries the operator's configured retention windows into hygiene.
+//
+// Named fields rather than positional ints on purpose: the quarantine window and the
+// conversation window are both plain day counts that differ by 3x, and only one of them
+// deletes the USER's data. A positional swap between them would be invisible at the call
+// site and destructive at runtime, so the type makes that mistake unrepresentable.
+type RetentionPolicy struct {
+	// QuarantineDays bounds quarantine/telemetry retention (mechanic.quarantine_retention_days).
+	// 0 = each repair's own floor.
+	QuarantineDays int
+	// SessionDays bounds how long a dormant conversation is kept (sessions.retention_days).
+	// 0 = core.DefaultSessionRetentionDays; floored at core.SessionRetentionMinDays.
+	SessionDays int
+}
+
 // RunHygiene runs the operator-grade memory/state hygiene repairs as a single
 // pipeline: orphan react-trace cleanup, false capability-denial quarantine,
-// inactive derived-row pruning, and quarantine retention. It lives in the db
-// layer so `mechanic --repair` can route it through the running daemon (its own
-// connection) instead of opening the live database from a second process.
-func (s *Store) RunHygiene(ctx context.Context, retentionDays int, now time.Time) (HygieneReport, error) {
+// inactive derived-row pruning, quarantine retention, and the aged-session reap. It
+// lives in the db layer so `mechanic --repair` can route it through the running daemon
+// (its own connection) instead of opening the live database from a second process.
+func (s *Store) RunHygiene(ctx context.Context, policy RetentionPolicy, now time.Time) (HygieneReport, error) {
+	retentionDays := policy.QuarantineDays
 	ctx = core.WithDBWriter(ctx, core.DBWriterHygiene) // tag every hygiene write for per-subsystem contention accounting
 	var r HygieneReport
 	var err error
@@ -174,6 +196,12 @@ func (s *Store) RunHygiene(ctx context.Context, retentionDays int, now time.Time
 		return r, err
 	}
 	if r.ExpiredSessions, err = s.repairExpiredSessions(ctx, now); err != nil {
+		return r, err
+	}
+	// Immediately after the expiry pass that produces its inputs: expiry only MARKS a
+	// session, and until this reap existed nothing ever deleted one, so the whole session
+	// cascade had no age trigger and grew forever (the 2026-06-26 1.29GB stall).
+	if r.AgedExpiredSessionsReaped, err = s.repairAgedExpiredSessions(ctx, policy.SessionDays, now); err != nil {
 		return r, err
 	}
 	if r.OrphanedBenchmarksClosed, err = CloseOrphanedBenchmarks(ctx, s, DefaultBenchmarkStaleAfter); err != nil {

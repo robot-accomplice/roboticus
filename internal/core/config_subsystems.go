@@ -284,6 +284,21 @@ type BackupsConfig struct {
 	IntegrityCheckIntervalMinutes   int    `json:"integrity_check_interval_minutes" toml:"integrity_check_interval_minutes" mapstructure:"integrity_check_interval_minutes"`
 }
 
+// SessionsConfig holds conversation-session retention settings.
+//
+// Conversation history is the USER's data, so its lifetime is a dial they own rather
+// than a framework constant: RetentionDays is deliberately separate from the mechanic's
+// quarantine window (which reclaims framework junk on a much shorter clock). The
+// framework educates on the consequence of shortening it; it never forbids a choice.
+type SessionsConfig struct {
+	// RetentionDays is how long a DORMANT conversation is kept before the reaper deletes
+	// it and its turns/messages/telemetry. It applies only after a session has already
+	// gone expired (7 dormant days), so an active conversation is never on this clock.
+	// 0 = DefaultSessionRetentionDays; any value is floored at SessionRetentionMinDays so
+	// a misconfigured value cannot wipe conversation history.
+	RetentionDays int `json:"retention_days" toml:"retention_days" mapstructure:"retention_days"`
+}
+
 // MechanicConfig holds local repair and quarantine settings.
 type MechanicConfig struct {
 	QuarantineRetentionDays int `json:"quarantine_retention_days" toml:"quarantine_retention_days" mapstructure:"quarantine_retention_days"`

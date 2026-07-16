@@ -9,6 +9,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/core"
+	"roboticus/internal/db"
 	"roboticus/internal/mechanic"
 	"roboticus/internal/pipeline"
 	"roboticus/internal/schedule"
@@ -145,7 +146,10 @@ func (d *Daemon) newMaintenanceHeartbeat() (*schedule.HeartbeatDaemon, schedule.
 		// `mechanic --repair`, so repair classes reach every install without
 		// operator action (daily cadence).
 		Hygiene: func(ctx context.Context) (string, error) {
-			report, err := d.store.RunHygiene(ctx, d.cfg.Mechanic.QuarantineRetentionDays, time.Now().UTC())
+			report, err := d.store.RunHygiene(ctx, db.RetentionPolicy{
+				QuarantineDays: d.cfg.Mechanic.QuarantineRetentionDays,
+				SessionDays:    d.cfg.Sessions.RetentionDays,
+			}, time.Now().UTC())
 			if err != nil {
 				return "", err
 			}

@@ -82,6 +82,7 @@ func selectDomains(deps Deps, filter []string) []DomainRepairer {
 				Prune:                   true,
 				FullVacuum:              false,
 				QuarantineRetentionDays: deps.QuarantineRetentionDays,
+				SessionRetentionDays:    deps.SessionRetentionDays,
 			},
 		})
 	}

@@ -54,6 +54,7 @@ func buildMechanicDeps(store *db.Store, cfg *core.Config) mechanic.Deps {
 		Config:                  cfg,
 		ConfigPath:              cmdutil.EffectiveConfigPath(),
 		QuarantineRetentionDays: cfg.Mechanic.QuarantineRetentionDays,
+		SessionRetentionDays:    cfg.Sessions.RetentionDays,
 		WorkspaceRoot:           strings.TrimSpace(cfg.Agent.Workspace),
 		WorkspaceVaultRoot:      strings.TrimSpace(cfg.Obsidian.VaultPath),
 		WorkspaceJudge:          daemon.BuildMechanicWorkspaceJudgeFromConfig(cfg, ks),

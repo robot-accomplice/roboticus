@@ -136,6 +136,7 @@ func DefaultConfig() Config {
 		Obsidian:      ObsidianConfig{Enabled: false},
 		Backups:       defaultBackupsConfig(),
 		Mechanic:      MechanicConfig{QuarantineRetentionDays: DefaultMechanicQuarantineRetentionDays},
+		Sessions:      SessionsConfig{RetentionDays: DefaultSessionRetentionDays},
 		Heartbeat:     defaultHeartbeatConfig(),
 		ContextBudget: defaultContextBudgetConfig(),
 		ToolSearch:    defaultToolSearchConfig(),
