@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 
 	"roboticus/internal/security"
+	"roboticus/internal/wallet"
 )
 
 // Config is the top-level application configuration, loaded from TOML.
@@ -27,7 +28,7 @@ type Config struct {
 	Security      security.Config     `json:"security" toml:"security" mapstructure:"security"`
 	Skills        SkillsConfig        `json:"skills" toml:"skills" mapstructure:"skills"`
 	Session       SessionConfig       `json:"session" toml:"session" mapstructure:"session"`
-	Wallet        WalletConfig        `json:"wallet" toml:"wallet" mapstructure:"wallet"`
+	Wallet        wallet.Config       `json:"wallet" toml:"wallet" mapstructure:"wallet"`
 	Plugins       PluginsConfig       `json:"plugins" toml:"plugins" mapstructure:"plugins"`
 	Apps          AppsConfig          `json:"apps" toml:"apps" mapstructure:"apps"`
 	Approvals     ApprovalsConfig     `json:"approvals" toml:"approvals" mapstructure:"approvals"`

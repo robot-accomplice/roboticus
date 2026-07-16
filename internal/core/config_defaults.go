@@ -4,6 +4,8 @@ import (
 	"path/filepath"
 
 	"roboticus/internal/security"
+
+	"roboticus/internal/wallet"
 )
 
 // DefaultAgencyMaxCandidateAttempts is the executed-attempt budget after which
@@ -268,9 +270,9 @@ func defaultTreasuryConfig() TreasuryConfig {
 	}
 }
 
-// defaultWalletConfig returns the default WalletConfig sub-struct.
-func defaultWalletConfig(dataDir string) WalletConfig {
-	return WalletConfig{
+// defaultWalletConfig returns the default wallet.Config sub-struct.
+func defaultWalletConfig(dataDir string) wallet.Config {
+	return wallet.Config{
 		Path:               filepath.Join(dataDir, "wallet.enc"),
 		ChainID:            8453,
 		RPCURL:             "https://mainnet.base.org",
