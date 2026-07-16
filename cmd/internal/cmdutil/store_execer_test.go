@@ -2,41 +2,42 @@ package cmdutil
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 )
 
-// Documents the trap StoreExecer exists to close.
+// Documents the trap StoreExecer exists to close, and how far it is now closed.
 //
-// openResolved returns a nil *db.Store on two ordinary paths (no configured database path, or the
-// file does not exist). Assigning that nil POINTER to an interface-typed variable yields a NON-nil
-// interface, so every downstream `if store != nil` guard passes and the first method call
-// dereferences a nil receiver.
+// The trap itself is Go semantics and is permanent: a nil *db.Store assigned to an interface yields
+// a NON-nil interface, so every downstream `if store != nil` guard passes. Optional stores are
+// ordinary -- OpenStoreFromConfig/OpenStoreOptional return a nil *Store when no database is
+// configured -- so this is reachable from normal code.
 //
-// This is not hypothetical: core.applyConfigPatchAtPathLocked guards its audit-trail write with
-// exactly `if store != nil`, so a command that opened an optional store on a machine with no
-// state.db would panic instead of writing config.
-func TestRawNilStore_ProducesNonNilInterface_AndPanics(t *testing.T) {
+// What CHANGED: db.Store's methods now guard their nil receiver (db.ErrNilStore), so a typed-nil
+// reaching a call site fails NAMED instead of dereferencing. This test previously asserted a panic
+// here, and correctly warned that if the panic ever stopped, "the `store != nil` guards are no
+// longer load-bearing" -- which is now the case, on purpose.
+//
+// StoreExecer therefore remains useful but is no longer the only thing preventing a crash: it lets
+// an `if store != nil` guard SKIP optional work (the audit-trail write) rather than attempt it and
+// take a named error.
+func TestRawNilStore_ProducesNonNilInterface_ButFailsNamed(t *testing.T) {
 	var store *db.Store //nolint:staticcheck // SA4023: the nil concrete type is the subject under test
 
-	// staticcheck flags the comparison below as "never true" (SA4023). That verdict IS the trap,
-	// stated by the analyzer: a nil *db.Store in an interface is never == nil, so every downstream
-	// `if store != nil` guard passes and the nil receiver is dereferenced. Asserted, not silenced.
 	var raw core.DBExecer = store //nolint:staticcheck // SA4023: the typed-nil is the subject under test
 	if raw == nil {               //nolint:staticcheck // SA4023: asserting the comparison is never true
 		t.Fatal("expected a typed-nil interface to compare NON-nil; if this now fails, Go's " +
 			"interface semantics changed and StoreExecer may be unnecessary")
 	}
 
-	defer func() {
-		if recover() == nil {
-			t.Error("expected ExecContext to panic on a nil *db.Store receiver: if it no longer " +
-				"panics, the `store != nil` guards are no longer load-bearing")
-		}
-	}()
-	_, _ = raw.ExecContext(context.Background(), "SELECT 1")
+	_, err := raw.ExecContext(context.Background(), "SELECT 1")
+	if !errors.Is(err, db.ErrNilStore) {
+		t.Errorf("err = %v, want db.ErrNilStore: a nil receiver must fail named rather than "+
+			"dereference", err)
+	}
 }
 
 // StoreExecer must collapse a nil *db.Store to a TRUE nil interface, so `if store != nil` guards
