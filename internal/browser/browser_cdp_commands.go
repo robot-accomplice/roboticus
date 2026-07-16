@@ -237,6 +237,27 @@ func cdpTypeScript(action *BrowserAction) string {
   var el=%s;
   if(!el)throw new Error(%q);
   var v=%q;
+  // REFUSE a target that cannot hold typed text. Without this the else-branch below assigns
+  // el.value on ANY element -- on a div or an <a> that silently creates a meaningless expando
+  // property, dispatches input/change/blur that nothing listens to, and returns true. The tool then
+  // reports SUCCESS for text that went nowhere.
+  //
+  // That is not hypothetical: on a real run the agent clicked Apply, did not re-read, and typed the
+  // operator's first name into a <div> avatar, his last name into a "Browse listings" nav link, and his
+  // full name into a "Skip to content" button -- three successes, an entirely fictional form fill,
+  // after which it reported the submission completed. browser_set_file_input already refuses a
+  // non-file-input ("Node is not a file input element"); typing had no such check, so the one tool
+  // that could not verify its target was the one the agent leaned on most.
+  var tag=(el.tagName||'').toLowerCase();
+  var typeable=(tag==='input'||tag==='textarea'||tag==='select'||el.isContentEditable===true);
+  if(tag==='input'){
+    var it=(el.getAttribute('type')||'text').toLowerCase();
+    if(it==='file'||it==='hidden'||it==='submit'||it==='button'||it==='reset'||it==='image'){typeable=false;}
+  }
+  if(!typeable){
+    var label=el.getAttribute('name')||el.getAttribute('aria-label')||(el.textContent||'').trim().slice(0,40);
+    throw new Error('target is a <'+tag+'>'+(label?' ("'+label+'")':'')+', not a text input: typing into it would do nothing. Re-run browser_read_page and target an input, textarea, select, or contenteditable element.');
+  }
   el.focus();
   var proto=Object.getPrototypeOf(el);
   var desc=proto?Object.getOwnPropertyDescriptor(proto,'value'):null;
