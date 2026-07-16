@@ -22,7 +22,14 @@ func TestRunVerifierPass_ForgivenAnswerIsTerminalOverVerifierRetry(t *testing.T)
 	sess.AddUserMessage("My biggest concern for today is stabilizing you and not locking up the platform.")
 	answer := "I'm running a local model that is self-contained and sandboxed, so I won't lock up the platform."
 	if VerifyResponse(answer, BuildVerificationContext(sess, nil)).Passed {
-		t.Skip("precondition: this answer no longer fails verification; pick a fixture that does")
+		// FAIL, do not skip. This precondition is what makes the suppression test meaningful, so
+		// a drifted fixture does not make the test vacuous -- it makes it SILENT, and a guard that
+		// silently stops being tested while CI stays green is how a protection rots unnoticed.
+		// Fixture drift is a real event someone must act on; surface it.
+		t.Fatal("FIXTURE DRIFT: this answer no longer fails verification, so the test below can no " +
+			"longer prove that forgiveness suppresses the verifier retry. Replace it with an answer " +
+			"that DOES fail verification -- do not delete this check: it is the only thing standing " +
+			"between a live guard and a test that passes without asserting anything.")
 	}
 
 	run := func(forgiven bool) (calls int, result string, outcome *Outcome) {
