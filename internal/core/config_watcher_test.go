@@ -18,6 +18,16 @@ import (
 type mockReloader struct {
 	applyCount atomic.Int32
 	accept     bool
+	owns       []string
+}
+
+// OwnedConfigFields reports what this reloader claims to live-apply. Defaults to agent.log_level
+// so existing tests exercise a realistic single-knob owner.
+func (m *mockReloader) OwnedConfigFields() []string {
+	if m.owns == nil {
+		return []string{"agent.log_level"}
+	}
+	return m.owns
 }
 
 func (m *mockReloader) ApplyConfig(ctx context.Context, old, new *Config) error {
@@ -372,7 +382,14 @@ func TestConfigWatcher_EventOnSuccessfulReload(t *testing.T) {
 
 	select {
 	case p := <-gotApplied:
-		assert.Equal(t, events.StatusApplied, p.Status)
+		// This test registers NO reloader and changes agent.name, which nothing live-applies.
+		// It previously asserted StatusApplied -- i.e. it encoded the H7 defect as the expected
+		// behaviour: the watcher claiming it had applied a change that in fact needed a restart.
+		// The honest report for an unowned change is restart_required.
+		assert.Equal(t, events.StatusRestartRequired, p.Status,
+			"a change no registered reloader owns must be reported restart-required, not applied")
+		assert.Contains(t, p.RestartRequired, "agent.name")
+		assert.Empty(t, p.Applied, "nothing was live-applied, so nothing may be claimed as applied")
 		assert.NotEmpty(t, p.Fields)
 		assert.NotNil(t, p.NewSnapshot)
 		assert.NotNil(t, p.OldSnapshot)
@@ -398,4 +415,43 @@ func TestChangedFields(t *testing.T) {
 	assert.Nil(t, changedFields(nil, &a))
 	assert.Nil(t, changedFields(&a, nil))
 	assert.Nil(t, changedFields(nil, nil))
+}
+
+// TestReload_ReportsOnlyWhatItActuallyApplied pins H7: the daemon must not report success it
+// did not deliver.
+//
+// The watcher used to emit StatusApplied listing every CHANGED section, while exactly ONE
+// reloader was registered (agent.log_level). So an operator tightening cors.allowed_origins was
+// told "applied" and kept serving the old origins until they happened to restart — a false
+// recorded state about a SECURITY control, which is the worst place to be optimistic.
+//
+// Ownership is asserted at LEAF granularity on purpose: a reloader owning agent.log_level must
+// NOT be able to claim agent.workspace changed beside it.
+func TestReload_ReportsOnlyWhatItActuallyApplied(t *testing.T) {
+	old := DefaultConfig()
+	new := DefaultConfig()
+	new.Agent.LogLevel = "debug"                               // owned -> genuinely applied
+	new.CORS.AllowedOrigins = []string{"https://evil.example"} // NOT owned -> needs restart
+	new.Agent.Workspace = "/tmp/elsewhere"                     // in the SAME section as the owned knob, still not owned
+
+	changed := changedLeafPaths(&old, &new)
+	applied, restartRequired := partitionByOwnership(changed, []string{"agent.log_level"})
+
+	assert.Equal(t, []string{"agent.log_level"}, applied,
+		"only the knob a reloader genuinely applies may be reported as applied")
+	assert.Contains(t, restartRequired, "cors.allowed_origins",
+		"a changed security control with no reloader MUST be reported restart-required, not applied")
+	assert.Contains(t, restartRequired, "agent.workspace",
+		"owning agent.log_level must not let a reloader claim its section-mates")
+}
+
+// TestOwnedConfigFields_CannotClaimASectionItDoesNotApply guards the ownership semantics
+// themselves: a prefix claim covers its children, so declaring a section is a real commitment to
+// reconstruct the whole thing. This is the lever that makes an over-claim visible in review.
+func TestOwnedConfigFields_PrefixClaimCoversChildren(t *testing.T) {
+	changed := []string{"cors.allowed_origins", "cors.max_age_seconds", "agent.log_level"}
+	applied, restartRequired := partitionByOwnership(changed, []string{"cors"})
+
+	assert.ElementsMatch(t, []string{"cors.allowed_origins", "cors.max_age_seconds"}, applied)
+	assert.Equal(t, []string{"agent.log_level"}, restartRequired)
 }

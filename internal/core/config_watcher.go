@@ -5,7 +5,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"os"
-	"reflect"
+	"strings"
 	"sync"
 	"time"
 
@@ -19,6 +19,22 @@ import (
 // reloader by calling ApplyConfig with the arguments swapped.
 type ComponentConfigReloader interface {
 	ApplyConfig(ctx context.Context, old, new *Config) error
+
+	// OwnedConfigFields returns the dotted config paths this reloader actually LIVE-APPLIES
+	// (e.g. "agent.log_level"). It is part of the interface, not an optional add-on, so a
+	// reloader cannot be registered without stating what it delivers.
+	//
+	// WHY this is mandatory: the watcher used to report every CHANGED section as "applied"
+	// while only one reloader existed, so an operator tightening cors.allowed_origins saw
+	// "applied" and kept running the old value until restart — the daemon reporting success it
+	// did not deliver. The watcher now reports only the intersection of what changed and what
+	// is genuinely owned, and names the rest as restart-required. That is only possible if
+	// ownership is declared.
+	//
+	// Paths are LEAF paths, not sections: log-level ownership is "agent.log_level", never
+	// "agent", because claiming the section would falsely cover agent.workspace and every
+	// other knob beside it. Declare only what ApplyConfig truly reconstructs.
+	OwnedConfigFields() []string
 }
 
 // namedReloader binds a component name to its reloader.
@@ -259,12 +275,35 @@ func (w *ConfigWatcher) reloadFromDisk(ctx context.Context) error {
 	w.current = &newCfg
 	w.mu.Unlock()
 
+	// 7. Report what actually happened, not merely what changed.
+	//
+	// This used to emit a bare StatusApplied listing every changed section, while only one
+	// reloader existed: an operator tightening cors.allowed_origins was told "applied" and kept
+	// running the old value until they restarted. The daemon was reporting success it had not
+	// delivered. Now the changed knobs are partitioned against what the registered reloaders
+	// genuinely own, and anything unowned is named as restart-required.
+	var owned []string
+	for _, nr := range reloaders {
+		owned = append(owned, nr.impl.OwnedConfigFields()...)
+	}
+	appliedPaths, restartRequired := partitionByOwnership(changedLeafPaths(oldCfg, &newCfg), owned)
+
+	status := events.StatusApplied
+	switch {
+	case len(restartRequired) > 0 && len(appliedPaths) > 0:
+		status = events.StatusPartiallyApplied
+	case len(restartRequired) > 0:
+		status = events.StatusRestartRequired
+	}
+
 	w.emitEvent(events.ConfigChanged, events.ConfigChangePayload{
-		Timestamp:   time.Now().Unix(),
-		Status:      events.StatusApplied,
-		Fields:      fields,
-		OldSnapshot: oldCfg,
-		NewSnapshot: &newCfg,
+		Timestamp:       time.Now().Unix(),
+		Status:          status,
+		Fields:          fields,
+		Applied:         appliedPaths,
+		RestartRequired: restartRequired,
+		OldSnapshot:     oldCfg,
+		NewSnapshot:     &newCfg,
 	})
 
 	return nil
@@ -304,58 +343,29 @@ func (w *ConfigWatcher) emitError(source, msg string) {
 	})
 }
 
-// changedFields performs a shallow top-level field comparison between two
-// Config values and returns the names of sections that differ. Fields is
-// always populated in order of Config struct fields for deterministic output.
+// changedFields returns the names of the config SECTIONS that differ, derived from
+// changedLeafPaths so it can never drift behind Config again.
+//
+// It used to be a hand-maintained if-list, and it had rotted badly: it compared only 15 of
+// Config's 57 sections, so changing cors, sandbox, approvals, rate_limit, plugins, browser (or
+// anything else added after someone last remembered this function) reported NO changed fields at
+// all -- while the watcher still emitted StatusApplied. A reflection walk cannot forget a section
+// the way a maintainer can.
 func changedFields(old, new *Config) []string {
 	if old == nil || new == nil {
 		return nil
 	}
-	var fields []string
-	if !reflect.DeepEqual(old.Agent, new.Agent) {
-		fields = append(fields, "agent")
+	seen := make(map[string]bool)
+	var sections []string
+	for _, path := range changedLeafPaths(old, new) {
+		section := path
+		if i := strings.Index(path, "."); i >= 0 {
+			section = path[:i]
+		}
+		if !seen[section] {
+			seen[section] = true
+			sections = append(sections, section)
+		}
 	}
-	if !reflect.DeepEqual(old.Server, new.Server) {
-		fields = append(fields, "server")
-	}
-	if !reflect.DeepEqual(old.Database, new.Database) {
-		fields = append(fields, "database")
-	}
-	if !reflect.DeepEqual(old.Models, new.Models) {
-		fields = append(fields, "models")
-	}
-	if old.ProvidersFile != new.ProvidersFile {
-		fields = append(fields, "providers_file")
-	}
-	if !reflect.DeepEqual(old.Memory, new.Memory) {
-		fields = append(fields, "memory")
-	}
-	if !reflect.DeepEqual(old.Cache, new.Cache) {
-		fields = append(fields, "cache")
-	}
-	if !reflect.DeepEqual(old.Treasury, new.Treasury) {
-		fields = append(fields, "treasury")
-	}
-	if !reflect.DeepEqual(old.Channels, new.Channels) {
-		fields = append(fields, "channels")
-	}
-	if !reflect.DeepEqual(old.Security, new.Security) {
-		fields = append(fields, "security")
-	}
-	if !reflect.DeepEqual(old.Skills, new.Skills) {
-		fields = append(fields, "skills")
-	}
-	if !reflect.DeepEqual(old.Session, new.Session) {
-		fields = append(fields, "session")
-	}
-	if !reflect.DeepEqual(old.Wallet, new.Wallet) {
-		fields = append(fields, "wallet")
-	}
-	if !reflect.DeepEqual(old.Agency, new.Agency) {
-		fields = append(fields, "agency")
-	}
-	if !reflect.DeepEqual(old.MCP, new.MCP) {
-		fields = append(fields, "mcp")
-	}
-	return fields
+	return sections
 }
