@@ -123,7 +123,11 @@ func (t *BrowserNavigateTool) Execute(ctx context.Context, params string, tctx *
 	if early != nil {
 		return early, nil
 	}
-	return &Result{Output: "Navigated to " + p.URL + "." + note, Metadata: res.Data, Source: "builtin"}, nil
+	out := "Navigated to " + p.URL + "." + note
+	if rp := captureActuationReceipt(ctx, tctx, "nav-"+p.URL); rp != "" {
+		out += " Receipt saved: " + rp
+	}
+	return &Result{Output: out, Metadata: res.Data, Source: "builtin"}, nil
 }
 
 // --- browser_read_page (read-tier) -----------------------------------------------
@@ -212,7 +216,11 @@ func (t *BrowserClickTool) Execute(ctx context.Context, params string, tctx *Con
 	if ref != "" {
 		target = "ref " + ref
 	}
-	return &Result{Output: "Clicked " + target + ".", Metadata: res.Data, Source: "builtin"}, nil
+	out := "Clicked " + target + "."
+	if rp := captureActuationReceipt(ctx, tctx, "click-"+target); rp != "" {
+		out += " Receipt saved: " + rp
+	}
+	return &Result{Output: out, Metadata: res.Data, Source: "builtin"}, nil
 }
 
 // --- browser_type (execution-tier) -----------------------------------------------
