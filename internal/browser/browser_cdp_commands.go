@@ -208,7 +208,18 @@ const staleRefError = `element not found; the ref or selector matched nothing (t
 // real element references and must use one, exactly as the read-first navigation contract refuses a
 // fabricated URL. Guessed selectors are the selector-analog of guessed URLs, the recurring failure
 // where a local model invents ".search-button" instead of clicking a ref it actually read.
-const selectorCurbError = `selector refused: you authored a CSS selector, but you have element refs from browser_read_page. Do NOT guess selectors. Use a ref you can see in the read result, e.g. browser_click or browser_type with "ref": "e12". Call browser_read_page again if you need fresh refs.`
+// selectorCurbError steers the agent back to a ref it can SEE. It deliberately names no example ref.
+//
+// It used to end: `use ... with "ref": "e12"`. Handing a model a concrete ref literal inside a refusal
+// is an invitation to copy it, and a copied ref is a fabrication with our fingerprints on it -- the one
+// failure this whole curb exists to prevent. (Recorded: the agent used "e12" after a read that armed
+// zero refs. Whether it took the literal from this string is NOT established -- e12 is also a
+// legitimate ref on any page with 13+ elements -- but a message that supplies one cannot be excluded,
+// and it costs nothing to remove.)
+//
+// It also no longer asserts "you have element refs" unconditionally: this fires only when refs exist,
+// so the claim is now true when it is made.
+const selectorCurbError = `selector refused: you authored a CSS selector, but browser_read_page gave you element refs for this page. Do NOT guess selectors. Target one of the refs listed in that read result, by its own ref id. If none of them is the element you want, call browser_read_page again for fresh refs -- do not invent a ref id.`
 
 // selectorCurbRefusal returns a curb ActionResult when the action authors a raw selector after the agent
 // has read the current page (refs available since the last hard nav), else nil. Keyed on BROWSER
@@ -216,6 +227,19 @@ const selectorCurbError = `selector refused: you authored a CSS selector, but yo
 // those stamps exactly when a weak model reaches for a selector. The caller sets Action.
 func (b *Browser) selectorCurbRefusal(action *BrowserAction) *ActionResult {
 	if b.nav == nil || action.Ref != "" || action.Selector == "" || !b.nav.hasReadStamped() {
+		return nil
+	}
+	// The curb arms on the agent HAVING REFS, not on a read having happened. A shell read (rendered
+	// nothing: "elements":[]) marks the page read while arming zero refs, and keying on the stamp alone
+	// refused the selector there -- while enforceGroundedActuationRef, which disarms on len(refs)==0,
+	// accepted ANY ref. That left one legal move and it was the dishonest one. Recorded, both after
+	// shell reads: browser_type{"ref":"e16"} -> "Entered text into ref e16." (a ref the page never
+	// handed out, accepted); browser_type{"selector":"#search-input-box"} -> refused. We shaped the
+	// agent into fabricating by refusing its only truthful alternative.
+	//
+	// This is the contract browser_ref_constraint.go already states: with no live ref set, a CSS
+	// selector remains the agent's only lever until it reads the page. The curb keyed on the wrong fact.
+	if len(b.nav.refs()) == 0 {
 		return nil
 	}
 	return &ActionResult{Error: selectorCurbError}
