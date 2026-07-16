@@ -41,8 +41,9 @@ func probeTableColumns(ctx context.Context, store *Store, table string) ([]probe
 // actually have written. A probe that inserted schema-invalid rows would prove nothing about
 // whether real data gets reclaimed.
 var probeOverrides = map[string]any{
-	"role":   "user",
-	"status": "completed",
+	"role":             "user",
+	"status":           "completed",
+	"complexity_level": "L1",
 }
 
 func probeOverride(table string, c probeColumn) (any, bool) {
@@ -56,6 +57,9 @@ func probeOverride(table string, c probeColumn) (any, bool) {
 // probeValue returns a type-appropriate placeholder for a column, following SQLite's declared
 // type affinity rules (substring matching, as SQLite itself does).
 func probeValue(table string, c probeColumn, id, createdAt string, parents map[string]string) any {
+	if c.name == cutoffColumnFor(table) {
+		return createdAt
+	}
 	switch c.name {
 	case "id":
 		return id
@@ -104,12 +108,17 @@ func insertProbeRow(ctx context.Context, store *Store, table, id, createdAt stri
 		_, isParent := parents[c.name]
 		// Supply a value when the column demands one, or when it is a column the probe
 		// must control (identity, parent link, or the age the retention rule reads).
-		needed := c.notNull || c.pk || isParent || c.name == "created_at" || c.name == "id"
+		needed := c.notNull || c.pk || isParent || c.name == cutoffColumnFor(table) || c.name == "id"
 		if !needed {
 			continue
 		}
 		// A defaulted column keeps its default unless the probe must control it.
-		if c.hasDflt && !isParent && c.name != "created_at" && c.name != "id" {
+		if c.hasDflt && !isParent && c.name != cutoffColumnFor(table) && c.name != "id" {
+			continue
+		}
+		// An INTEGER PRIMARY KEY is SQLite's rowid alias (often AUTOINCREMENT): let the engine
+		// assign it rather than forcing a text id into an integer column.
+		if c.pk && c.name == "id" && strings.Contains(strings.ToUpper(c.declType), "INT") {
 			continue
 		}
 		names = append(names, c.name)

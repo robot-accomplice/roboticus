@@ -36,6 +36,24 @@ type retentionClass struct {
 	reason string
 }
 
+// retentionCutoffColumn overrides the timestamp an age prune compares against, for tables that
+// do not stamp created_at. Without it "prune by age" does not name its own column: hygiene_log
+// stamps sweep_at, so it is invisible to the created_at-keyed enumeration test AND to any prune
+// or reclamation probe that assumes created_at. A map keyed only by the exceptions keeps the
+// classification entries themselves uncluttered.
+var retentionCutoffColumn = map[string]string{
+	"hygiene_log": "sweep_at",
+}
+
+// cutoffColumnFor returns the timestamp column an age prune (and the reclamation probe) must use
+// for table. created_at is the convention; the registry above records every departure from it.
+func cutoffColumnFor(table string) string {
+	if c, ok := retentionCutoffColumn[table]; ok {
+		return c
+	}
+	return "created_at"
+}
+
 // retentionClassification classifies every table that carries a created_at timestamp. The
 // enumeration test enforces completeness; this map is the single declarative source of the
 // keep/prune intent. Detection is by created_at column, NOT by naming — session_messages, a

@@ -74,6 +74,10 @@ type HygieneReport struct {
 	// never-dispatched 'planned' state to a terminal 'failed' (the #20 backlog).
 	StuckPlannedDelegationsFailed int64 `json:"stuck_planned_delegations_failed"`
 
+	// AgedTelemetryRemoved counts rows reclaimed from the standalone age-bounded tables
+	// (telemetry/operational records answering to no parent lifecycle).
+	AgedTelemetryRemoved int64 `json:"aged_telemetry_removed"`
+
 	// AgedExpiredSessionsReaped counts dormant expired sessions DELETED with their full
 	// cascade (turns/messages/tool_calls/traces). Distinct from ExpiredSessions, which only
 	// counts state flips: a nonzero ExpiredSessions with a permanently zero count here is the
@@ -202,6 +206,11 @@ func (s *Store) RunHygiene(ctx context.Context, policy RetentionPolicy, now time
 	// session, and until this reap existed nothing ever deleted one, so the whole session
 	// cascade had no age trigger and grew forever (the 2026-06-26 1.29GB stall).
 	if r.AgedExpiredSessionsReaped, err = s.repairAgedExpiredSessions(ctx, policy.SessionDays, now); err != nil {
+		return r, err
+	}
+	// The standalone age-bounded tables: no parent lifecycle reclaims these, so without their
+	// declared rules they grow forever regardless of the session reap above.
+	if r.AgedTelemetryRemoved, err = s.repairAgedTelemetry(ctx, policy.QuarantineDays, now); err != nil {
 		return r, err
 	}
 	if r.OrphanedBenchmarksClosed, err = CloseOrphanedBenchmarks(ctx, s, DefaultBenchmarkStaleAfter); err != nil {
