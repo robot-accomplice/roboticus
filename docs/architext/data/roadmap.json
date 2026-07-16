@@ -2104,6 +2104,48 @@
         "internal/security/sandbox.go (SandboxConfig has no network field)",
         "removed: SkillsConfig.NetworkAllowed + ToolSandboxSnapshot.NetworkAllowed (zero readers)"
       ]
+    },
+    {
+      "id": "test-assertions-behavioral-not-prose",
+      "title": "Retire brittle prose/log-string assertions (~68 files)",
+      "summary": "AUDIT LOW (fable 2026-07-16), deferred here by operator decision. ~68 test files assert on human-facing prose and log strings rather than behaviour, so a reworded message fails a test that was never about wording, and -- worse -- a test that passes on a string tells you nothing about whether the behaviour holds. This is the same class as the coverage-theatre found during the v1.6.0 audit (a config knob asserted by a test while read by no code; a ToolSandboxSnapshot field constructed but never asserted). WHY DEFERRED (Rule 16): mechanical, ~68 files of blast radius, and NO failing behaviour behind it -- the v1.6.0 audit prioritised defects that misbehave. Fix per-file as those areas are touched rather than one sweep: assert the state change or the returned value, never the sentence.",
+      "kind": "test",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Code quality",
+      "dateAdded": "2026-07-16T00:00:00Z",
+      "evidence": [
+        "fable audit 2026-07-16 LOW batch",
+        "deferred by operator decision 2026-07-16"
+      ]
+    },
+    {
+      "id": "engine-events-testutil-into-internal",
+      "title": "Move engine/events and testutil/ inside internal/",
+      "summary": "AUDIT LOW (fable 2026-07-16), deferred here by operator decision. engine/events and testutil/ sit OUTSIDE internal/, so they are importable by anything outside this module -- an accidental public API surface for packages that are implementation detail. Repo-root clutter (gitignored but obscuring what is load-bearing) belongs with this cleanup. WHY DEFERRED (Rule 16): a pure import-path move touching every consumer, with no behavioural defect behind it; sequencing it against the v1.6.0 functional gate buys nothing. Note the codescan binary from the same LOW batch WAS fixed (5fdfa03d) because a tracked 2.9MB artifact ships in every clone.",
+      "kind": "chore",
+      "status": "planned",
+      "priority": "low",
+      "section": "Structural debt",
+      "dateAdded": "2026-07-16T00:00:00Z",
+      "evidence": [
+        "fable audit 2026-07-16 LOW batch",
+        "deferred by operator decision 2026-07-16"
+      ]
+    },
+    {
+      "id": "god-function-cluster-decomposition",
+      "title": "Decompose the 18-strong god-function cluster (worst 227 lines, cmd/models)",
+      "summary": "AUDIT MEDIUM (fable 2026-07-16), deferred here by operator decision. 18 functions materially exceed a readable length, worst ~227 lines in cmd/models. The repo already enforces a ~500-line FILE cap; this is the same discipline at function granularity. WHY DEFERRED (Rule 16): no defect behind it -- every other MEDIUM item was a real failure (non-atomic keystore write bricking all secrets, world-readable config holding api_keys, a 429 sleep wedging the shared poll loop, a session-analysis query naming a column that does not exist) and those are FIXED. Decomposition is judgement-heavy refactoring with real regression surface and no failing behaviour, so it does not belong ahead of the functional gate. Split by responsibility when next touching each function.",
+      "kind": "chore",
+      "status": "planned",
+      "priority": "low",
+      "section": "Code quality",
+      "dateAdded": "2026-07-16T00:00:00Z",
+      "evidence": [
+        "fable audit 2026-07-16 MEDIUM batch",
+        "deferred by operator decision 2026-07-16"
+      ]
     }
   ]
 }
