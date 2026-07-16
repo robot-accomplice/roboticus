@@ -31,15 +31,7 @@ func precomputeGuardScores(ctx *GuardContext, content string) {
 	// substring brittleness can no longer DECIDE a gating intent
 	// ("what model of laptop" -> model_identity; "balance" -> financial_action).
 	if len(ctx.Intents) == 0 && ctx.UserPrompt != "" {
-		var intent Intent
-		if ctx.intentClassifier != nil {
-			if si, conf := ctx.intentClassifier.Classify(context.Background(), ctx.UserPrompt); conf > 0 {
-				intent = si
-			}
-		}
-		if intent == "" {
-			intent, _ = NewIntentRegistry().Classify(ctx.UserPrompt)
-		}
+		intent, _ := ClassifyIntentSemanticFirst(context.Background(), ctx.intentClassifier, ctx.UserPrompt)
 		ctx.Intents = append(ctx.Intents, string(intent))
 	}
 

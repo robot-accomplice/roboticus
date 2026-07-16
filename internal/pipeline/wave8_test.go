@@ -10,7 +10,7 @@ import (
 // --- #70 Intent & Classification Tests ---
 
 func TestExpandedIntents(t *testing.T) {
-	r := NewIntentRegistry()
+	r := newIntentRegistry()
 
 	tests := []struct {
 		input      string

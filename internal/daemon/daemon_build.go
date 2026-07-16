@@ -255,7 +255,7 @@ func (b *daemonBuilder) phasePipeline() {
 		LLM:              b.llmSvc,
 		SlowPathNotifier: slowPathRouterNotifier{router: b.router},
 		Injection:        &injectionAdapter{det: b.injection},
-		Retriever:        &retrieverAdapter{r: b.retriever},
+		Retriever:        &retrieverAdapter{r: b.retriever, intent: pipeline.NewSemanticIntentClassifier(b.embedClient)},
 		Skills:           &skillAdapter{matcher: b.skillMatcher, tools: b.tools, store: b.store},
 		Executor: &executorAdapter{
 			llmSvc:             b.llmSvc,

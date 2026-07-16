@@ -21,7 +21,7 @@ func TestRunVerifierPass_ForgivenAnswerIsTerminalOverVerifierRetry(t *testing.T)
 	sess := NewSession("s", "a", "n")
 	sess.AddUserMessage("My biggest concern for today is stabilizing you and not locking up the platform.")
 	answer := "I'm running a local model that is self-contained and sandboxed, so I won't lock up the platform."
-	if VerifyResponse(answer, BuildVerificationContext(sess)).Passed {
+	if VerifyResponse(answer, BuildVerificationContext(sess, nil)).Passed {
 		t.Skip("precondition: this answer no longer fails verification; pick a fixture that does")
 	}
 

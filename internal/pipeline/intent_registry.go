@@ -121,8 +121,8 @@ type IntentRegistry struct {
 	classifiers []IntentClassifier
 }
 
-// NewIntentRegistry creates a registry with the default keyword classifier.
-func NewIntentRegistry() *IntentRegistry {
+// newIntentRegistry creates a registry with the default keyword classifier.
+func newIntentRegistry() *IntentRegistry {
 	return &IntentRegistry{
 		classifiers: []IntentClassifier{&keywordClassifier{}},
 	}

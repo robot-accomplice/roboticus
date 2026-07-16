@@ -21,7 +21,7 @@ func TestIntentRegistry_Classify(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			reg := NewIntentRegistry()
+			reg := newIntentRegistry()
 			intent, conf := reg.Classify(tt.content)
 			if intent != tt.wantIntent {
 				t.Errorf("Classify(%q) intent = %q, want %q", tt.content, intent, tt.wantIntent)
@@ -34,7 +34,7 @@ func TestIntentRegistry_Classify(t *testing.T) {
 }
 
 func TestIntentRegistry_AddClassifier(t *testing.T) {
-	reg := NewIntentRegistry()
+	reg := newIntentRegistry()
 
 	// Add a custom classifier that always returns "custom" intent
 	reg.AddClassifier(IntentClassifierFunc(func(content string) (Intent, float64) {
