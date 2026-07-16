@@ -1,4 +1,4 @@
-package turnstate
+package turnanalysis
 
 import (
 	"context"

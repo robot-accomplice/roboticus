@@ -9,7 +9,6 @@ import (
 
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
-	"roboticus/internal/pipeline"
 )
 
 func readContext(ctx context.Context, store *db.Store, rq *db.RouteQueries, turnID, fallbackModel string) map[string]any {
@@ -75,6 +74,19 @@ func contextSnapshot(turnID, complexity, model string, budget, systemTokens, mem
 	}
 }
 
+// tracedStage is the minimal shape this package needs out of a persisted pipeline trace's
+// stages_json: the metadata bag, and nothing else.
+//
+// It is declared here rather than importing pipeline.TraceSpan on purpose. turnstate is a
+// PERSISTENCE PROJECTION; depending on the agent pipeline inverts the layering, and it bought
+// nothing -- of TraceSpan's four fields this code reads exactly one. Decoding into a narrow local
+// struct is the idiomatic Go answer for consuming JSON you did not define: encoding/json ignores
+// fields you omit, so this stays correct as TraceSpan grows, and a little copying is better than
+// a little dependency.
+type tracedStage struct {
+	Metadata map[string]any `json:"metadata,omitempty"`
+}
+
 func contextFootprintForTurn(ctx context.Context, store *db.Store, turnID string) (map[string]any, bool) {
 	var stagesJSON string
 	err := store.QueryRowContext(ctx,
@@ -84,7 +96,7 @@ func contextFootprintForTurn(ctx context.Context, store *db.Store, turnID string
 	if err != nil || stagesJSON == "" {
 		return nil, false
 	}
-	var stages []pipeline.TraceSpan
+	var stages []tracedStage
 	if err := json.Unmarshal([]byte(stagesJSON), &stages); err != nil {
 		return nil, false
 	}
