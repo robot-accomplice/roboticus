@@ -46,11 +46,15 @@ func (m *mockReloader) ApplyConfig(ctx context.Context, old, new *Config) error 
 // reloaders and breaking exactly-once / skip-invalid assertions. Real config
 // writers land changes atomically as well. Every write to a path the watcher is
 // polling must go through this helper.
+// It delegates to atomicWriteFile, the production writer, rather than reimplementing temp+rename.
+// The duplicate did the same thing on POSIX and a DIFFERENT thing on Windows, where renaming onto a
+// path another handle holds open returns "Access is denied" -- and the watcher's own poll holds it
+// open with os.ReadFile. So the copy raced the watcher and went red intermittently on CI while the
+// production writer, which now retries that errno, would not have. Delegating inherits the retry and
+// keeps the test exercising the same code path the daemon uses.
 func writeConfigAtomic(t *testing.T, path, content string) {
 	t.Helper()
-	tmp := path + ".tmp"
-	require.NoError(t, os.WriteFile(tmp, []byte(content), 0o644))
-	require.NoError(t, os.Rename(tmp, path))
+	require.NoError(t, atomicWriteFile(path, []byte(content), 0o644))
 }
 
 // writeTestConfig writes a minimal valid TOML config to the given path.

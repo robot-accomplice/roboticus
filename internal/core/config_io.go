@@ -58,7 +58,7 @@ func atomicWriteFile(path string, content []byte, perm os.FileMode) error {
 	if err := os.Chmod(tmpName, perm); err != nil {
 		return err
 	}
-	return os.Rename(tmpName, path)
+	return renameAtomic(tmpName, path)
 }
 
 // realUserHomeAtStartup is the actual user's home, captured at package init -- BEFORE any test can
