@@ -3,7 +3,7 @@
   "version": "1.6.0",
   "name": "v1.6.0 complex, web-interactive workflow execution",
   "status": "in-progress",
-  "posture": "code-complete on the web-interactive spine; a full-codebase audit (2026-07-16) found a CRITICAL drive-by RCE (C1, FIXED) plus C2 + H1-H9 + MEDIUM/LOW. OPERATOR DECISION: all audit findings are v1.6.0 scope, not deferred to later releases. Release is gated on that remediation AND on the functional gate (an agent locating, applying to, and recording a real posting end-to-end), which remains open.",
+  "posture": "code-complete on the web-interactive spine; a full-codebase audit (2026-07-16) found a CRITICAL drive-by RCE (C1, FIXED) plus C2 (FIXED) + H1-H9 + MEDIUM/LOW. OPERATOR DECISION: all audit findings are v1.6.0 scope, not deferred to later releases. Release is gated on that remediation AND on the functional gate (an agent locating, applying to, and recording a real posting end-to-end), which remains open.",
   "targetDate": "",
   "summary": "Enables the general framework to accomplish a complex, web-interactive workflow execution task. Spine: native CDP browser actuation exposed as first-class agent tools (navigate/read/click/type/set_file_input/evaluate, no Playwright MCP) with direct file-input upload; a code-enforced shadow execution mode (actuation staged-not-executed, fail-closed) as the default posture; a human-in-the-loop approval + yield-resume spine (gated tools, persisted lifecycle, park-and-resume a suspended turn, per-turn ids killing cross-turn double-exec, denied-turn resume, dead-letter recovery, at-most-once); and a secret + operator-PII redaction chokepoint that scrubs identity from durable tool-input/output (keystore values registered as scrub-literals every boot). The release's loop-shaping spine makes multi-step web-interactive execution actually complete: an earlier fix shaped navigate->read->fill tool chaining, and the closing fix culls the net-harmful web-read output-policing guard cluster (a literal-marker grounding guard was destroying correct grounded answers and a deterministic web-read finalizer was ending the loop after a single navigate; root-caused from recorded turn diagnostics), replacing their real protections with generation-time shaping + a kept content-quality backstop rather than post-hoc policing. Validated by a front-loaded ABORT premortem (NO-GO -> remediation -> GO) and a pre-release engagement exercise: a real, private, recurring complex web-interactive workflow executed end-to-end in strict shadow on the remediated build (chained recall -> grounded discovery/ranking from a live JS source -> eligibility/dedup -> field->identity-reference filled-form plan -> gate detection -> per-integration coverage + promotion criteria), never actuating a consequential step. Known accepted residual (Rule 16): a low-frequency reflect-phase promissory-tail is no longer caught deterministically. Local-only re-validation (2026-07-14, RTX 3080, Qwen2.5-14B) then exposed that the shadow exercise's success (a cloud model) did not hold for a local model: the tool selector offered browser_navigate without browser_read_page, so the local model could only guess URLs and looped. Fixed by classifying the native browser tools OperationWebRead and delivering the browser as a cohesive tool set (read/navigate/click/type travel together), plus two provisioning fixes (large-model GGUF download no longer cancelled by the load-sized probe window; a catalog-pinned model sources authoritative size/sha from the catalog). Post-fix the local 14B does grounded read-then-act on real refs. The framework blocker is removed; the functional gate (a real posting located, applied to, recorded) is not yet met.",
   "targetWindow": "Minor feature release. Formal cut after the front-loaded ABORT premortem (done, GO at 5d641a46) and the release soak + preflight content gates. No firm date; gated on the soak and PR to develop.",
@@ -226,17 +226,18 @@
         "id": "audit-c2-script-exec-unsandboxed",
         "title": "C2: plugin/skill scripts execute with zero OS sandbox",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "complete",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "audit-remediation-v160",
         "dependsOn": [],
-        "summary": "VERIFIED: there is NO wazero/WASM host in the codebase (prior claims of one are stale) - plugins are native subprocesses. core.ExecuteScript (script_exec.go:42) never constructs a security.Sandbox; Landlock is wired only to MCP/browser/sidecar spawns and is a no-op on macOS/Windows. Two call sites: plugin/script.go:103, agent/script_runner.go:57. With C1 closed the remote path is shut, but an operator-installed plugin still runs unconfined. FIX: thread an optional security.Sandbox through the single shared ExecuteScript seam; correct the stale wazero claims in roadmap + agent descriptions.",
+        "summary": "FIXED 025ab852. VERIFIED: there is NO wazero/WASM host (prior claims stale) - plugins are native subprocesses. The defect was narrower and sharper than the audit assumed: ExecuteScript builds its child via ProcessRunner rather than the proc seam, so it never reached Config.SandboxApplier, the single construction point every OTHER spawn site uses. So an operator who ENABLED sandbox.enabled got confinement for MCP/browser/embedder children and silently NOT for scripts - the highest-risk child (arbitrary repo-owned code under an interpreter). A silent hole in an operator-enabled control, not merely a missing feature. FIX: thread the same func(*exec.Cmd) hook proc.Options.Sandbox uses down the one LIVE path (registry -> PermissionPolicy -> ScriptPlugin -> ExecuteScript); it rides on OSProcessRunner because Run is the only place an exec.Cmd exists. Of the audit's two call sites only plugin/script.go is live: agent/script_runner.go is DEAD (ScriptRunner is constructed nowhere in internal/ or cmd/, and has no test) - removal pending operator decision. Also retired an inert knob: skills.script_max_memory_bytes was defaulted to 256 MiB and asserted by a config test yet read by NO code (a ceiling that looked covered and enforced nothing); it is now the per-script ceiling. Proved RED on the defective seam before GREEN.",
         "evidence": [
           "fable audit 2026-07-16 C2",
-          "internal/core/script_exec.go:42",
-          "internal/plugin/script.go:103",
-          "internal/agent/script_runner.go:57"
+          "025ab852 (fix: sandbox hook threaded to the live script path)",
+          "internal/core/config_sandbox.go:36 (ScriptSandboxApplier - shared construction point)",
+          "internal/core/script_sandbox_test.go:74 (TestExecuteScriptConfinesScriptChild - RED-verified)",
+          "internal/pluginstate/registry.go:225 (wired at the one live call site)"
         ]
       },
       {
@@ -450,9 +451,9 @@
     "bugFixes": 15,
     "workstreams": 5,
     "blockers": 0,
-    "complete": 10,
+    "complete": 11,
     "inProgress": 0,
-    "planned": 14,
+    "planned": 13,
     "stretch": 0
   },
   "file": "v1-6-0.json"
