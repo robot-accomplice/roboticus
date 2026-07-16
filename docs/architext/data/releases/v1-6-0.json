@@ -361,16 +361,17 @@
         "id": "audit-h8-instance-override-blindness",
         "title": "H8: instance override-blindness leaks dev into prod",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "complete",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "audit-remediation-v160",
         "dependsOn": [],
-        "summary": "core.ConfigDir() is hardcoded ~/.roboticus; operative callers remain on the keystore setup path (setup.go:83), plugin/skill/profile roots and more. A ~/.roboticus-dev run can write secrets and plugin state into PROD. FIX: route every operative path through InstanceDir.",
+        "summary": "FIXED ee9899d4. core.ConfigDir() was hardcoded ~/.roboticus while being the parent of operative instance-OWNED state: keystore.enc (SECRETS), machine-id, wallet.json, plugin/skill/profile/theme roots. A `--config ~/.roboticus-dev` run -- the documented way to test WITHOUT touching prod -- silently wrote its secrets and plugin state into PROD. FIX at the PRIMITIVE, not the ~12 call sites: the process already records the config file it loaded (SetConfigFilePathOverride, cmd/root.go:303), so ConfigDir derives from it and every caller becomes instance-aware at once (the audit's 'route each operative path through InstanceDir' needs a *Config those callers do not have). No override = ~/.roboticus unchanged, pinned by TestConfigDir_DefaultsToProdWhenNoOverride. RED-verified: with the hardcoded version a dev instance resolves to the operator's PRODUCTION directory for keystore.enc, machine-id, wallet.json, skills and profiles.",
         "evidence": [
           "fable audit 2026-07-16 H8",
-          "internal/core ConfigDir()",
-          "cmd/configcmd/setup.go:83"
+          "ee9899d4",
+          "internal/core/config.go (ConfigDir derives from the loaded config)",
+          "internal/core/config_instance_dir_test.go"
         ]
       },
       {
@@ -490,9 +491,9 @@
     "bugFixes": 17,
     "workstreams": 5,
     "blockers": 0,
-    "complete": 17,
+    "complete": 18,
     "inProgress": 0,
-    "planned": 9,
+    "planned": 8,
     "stretch": 0
   },
   "file": "v1-6-0.json"
