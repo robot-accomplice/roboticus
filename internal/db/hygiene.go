@@ -78,6 +78,10 @@ type HygieneReport struct {
 	// (telemetry/operational records answering to no parent lifecycle).
 	AgedTelemetryRemoved int64 `json:"aged_telemetry_removed"`
 
+	// AgedUserDecidedRemoved counts rows reclaimed from the compliance-governed classes
+	// (financial/audit/security) on the user-configured retention.* windows.
+	AgedUserDecidedRemoved int64 `json:"aged_user_decided_removed"`
+
 	// AgedExpiredSessionsReaped counts dormant expired sessions DELETED with their full
 	// cascade (turns/messages/tool_calls/traces). Distinct from ExpiredSessions, which only
 	// counts state flips: a nonzero ExpiredSessions with a permanently zero count here is the
@@ -106,6 +110,11 @@ type RetentionPolicy struct {
 	// SessionDays bounds how long a dormant conversation is kept (sessions.retention_days).
 	// 0 = core.DefaultSessionRetentionDays; floored at core.SessionRetentionMinDays.
 	SessionDays int
+	// The compliance-governed windows (retention.*). Each 0 = the class default, resolved by
+	// the caller from config; never "prune everything".
+	FinancialDays int
+	AuditDays     int
+	SecurityDays  int
 }
 
 // RunHygiene runs the operator-grade memory/state hygiene repairs as a single
@@ -211,6 +220,10 @@ func (s *Store) RunHygiene(ctx context.Context, policy RetentionPolicy, now time
 	// The standalone age-bounded tables: no parent lifecycle reclaims these, so without their
 	// declared rules they grow forever regardless of the session reap above.
 	if r.AgedTelemetryRemoved, err = s.repairAgedTelemetry(ctx, policy.QuarantineDays, now); err != nil {
+		return r, err
+	}
+	// The compliance-governed classes (money/authority/security) on the user own windows.
+	if r.AgedUserDecidedRemoved, err = s.repairAgedUserDecided(ctx, policy, now); err != nil {
 		return r, err
 	}
 	if r.OrphanedBenchmarksClosed, err = CloseOrphanedBenchmarks(ctx, s, DefaultBenchmarkStaleAfter); err != nil {

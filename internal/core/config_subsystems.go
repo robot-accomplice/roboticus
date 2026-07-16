@@ -284,6 +284,35 @@ type BackupsConfig struct {
 	IntegrityCheckIntervalMinutes   int    `json:"integrity_check_interval_minutes" toml:"integrity_check_interval_minutes" mapstructure:"integrity_check_interval_minutes"`
 }
 
+// RetentionConfig holds the lifetimes of the record classes whose retention is a COMPLIANCE
+// call rather than a framework one: money, authority, and security trails.
+//
+// These were classified "user-decided lifetime" in the retention registry while having no dial
+// and no prune -- keep-forever wearing a classification that claimed the user had chosen. These
+// knobs make the claim true.
+//
+// Three classes, not one, because the registry's own recorded reasons describe different
+// obligations: an accounting floor is not a forensics floor. Each is 0 = the class default.
+//
+// The framework EDUCATES and never forbids: a value below the class's advisory floor is HONORED
+// and logs a warning explaining the consequence. Only 0 falls back to the default, so a
+// misconfiguration cannot silently mean "delete the books".
+type RetentionConfig struct {
+	// FinancialDays bounds transactions, x402_payments, and inference_costs. Default
+	// DefaultFinancialRetentionDays; shortening below FinancialRetentionAdvisoryFloorDays warns
+	// (accounting/tax records typically must survive years).
+	FinancialDays int `json:"financial_days" toml:"financial_days" mapstructure:"financial_days"`
+	// AuditDays bounds the authority/accountability trails: rbac_audit_events, policy_decisions,
+	// agency_decisions, approval_requests, consent_requests. Default
+	// DefaultAuditRetentionDays. This is the Rule 14 record of what the agent did on its own
+	// authority, so shortening it below the advisory floor warns.
+	AuditDays int `json:"audit_days" toml:"audit_days" mapstructure:"audit_days"`
+	// SecurityDays bounds abuse_events (security forensics). Default
+	// DefaultSecurityRetentionDays; a short window warns because it shrinks the window in which
+	// an incident can still be investigated.
+	SecurityDays int `json:"security_days" toml:"security_days" mapstructure:"security_days"`
+}
+
 // SessionsConfig holds conversation-session retention settings.
 //
 // Conversation history is the USER's data, so its lifetime is a dial they own rather

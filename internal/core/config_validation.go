@@ -41,6 +41,11 @@ func (c *Config) Validate() error {
 
 	// Legacy E.164 validation removed — signal_account field is gone.
 
+	// Educate, never forbid: a compliance-governed retention window set below its advisory floor
+	// is HONORED and explained, not clamped or rejected. Runs after the validators because it
+	// reports on a valid config rather than gating it.
+	c.educateRetentionWindows()
+
 	return nil
 }
 

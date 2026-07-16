@@ -16,6 +16,33 @@ const DefaultMechanicQuarantineRetentionDays = 30
 // conversation history, which earns a far more generous default.
 const DefaultSessionRetentionDays = 90
 
+// Retention defaults for the compliance-governed record classes (retention.*). Each is
+// deliberately generous: these are the money, authority, and security trails, and the cost of
+// keeping a low-volume row too long is far smaller than the cost of not being able to answer a
+// question about it later. They are DEFAULTS, not limits -- the user may set any value, and the
+// advisory floors below only trigger education, never refusal.
+
+// DefaultFinancialRetentionDays keeps transactions/x402_payments/inference_costs for ~7 years,
+// the common statutory floor for accounting and tax records.
+const DefaultFinancialRetentionDays = 2555 // ~7 years
+
+// DefaultAuditRetentionDays keeps the authority/accountability trail (the Rule 14 record of what
+// the agent did autonomously) for ~2 years.
+const DefaultAuditRetentionDays = 730 // ~2 years
+
+// DefaultSecurityRetentionDays keeps abuse/security forensics for ~1 year, long enough to
+// investigate a slow-burn incident.
+const DefaultSecurityRetentionDays = 365 // ~1 year
+
+// Advisory floors. These do NOT clamp: a shorter value is honored and logged with the
+// consequence. The framework's job is to make sure the user knows what they are giving up, not to
+// overrule a compliance decision that is theirs to make.
+const (
+	FinancialRetentionAdvisoryFloorDays = 365
+	AuditRetentionAdvisoryFloorDays     = 180
+	SecurityRetentionAdvisoryFloorDays  = 90
+)
+
 // SessionRetentionMinDays floors sessions.retention_days. A misconfigured small or
 // zero value must degrade to a safe window rather than wipe conversation history --
 // the same fail-safe posture the diagnostics retention floor takes, but guarding user

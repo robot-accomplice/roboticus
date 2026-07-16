@@ -96,3 +96,69 @@ func (s *Store) repairAgedTelemetry(ctx context.Context, retentionDays int, now 
 	total += n
 	return total, err
 }
+
+// userDecidedClass binds a compliance-governed record class to the tables it covers. The split
+// mirrors the retention registry's OWN recorded reasons: an accounting floor and a forensics
+// floor are different obligations, so one dial for all of them would force the strictest to
+// govern every class.
+type userDecidedClass struct {
+	tables []string
+	days   func(RetentionPolicy) int
+}
+
+// userDecidedClasses are the record classes whose lifetime is the USER's compliance decision.
+//
+// Every one of these tables was classified retentionUserDecided -- "the user sets the
+// lifetime" -- while having no config knob and no prune anywhere in the codebase. That is
+// keep-forever wearing a classification that claims a choice the user was never offered. These
+// rules, plus the retention.* knobs, make the claim true.
+//
+// The framework does not clamp these: a window shorter than the advisory floor is honored and
+// explained at config load (Config.educateRetentionWindows). Deciding how long the books or the
+// authority trail live is the user's call; making sure they know what a short window costs is
+// ours.
+var userDecidedClasses = []userDecidedClass{
+	{
+		// Money. Pruning these deletes the books.
+		tables: []string{"transactions", "x402_payments", "inference_costs"},
+		days:   func(p RetentionPolicy) int { return p.FinancialDays },
+	},
+	{
+		// Authority + accountability: who authorized what, what the agent decided on its own
+		// (Rule 14), and what the user consented to. consent_requests/approval_requests are also
+		// reclaimed with their session cascade; this bounds the ones on still-live sessions.
+		tables: []string{
+			"rbac_audit_events", "policy_decisions", "agency_decisions",
+			"approval_requests", "consent_requests",
+		},
+		days: func(p RetentionPolicy) int { return p.AuditDays },
+	},
+	{
+		// Security forensics.
+		tables: []string{"abuse_events"},
+		days:   func(p RetentionPolicy) int { return p.SecurityDays },
+	},
+}
+
+// repairAgedUserDecided prunes the compliance-governed classes on the user's configured windows.
+// A zero window means the class default (0=auto), never "delete everything": an unset knob must
+// not be readable as an instruction to wipe the books.
+func (s *Store) repairAgedUserDecided(ctx context.Context, policy RetentionPolicy, now time.Time) (int64, error) {
+	var total int64
+	for _, class := range userDecidedClasses {
+		days := class.days(policy)
+		if days <= 0 {
+			continue // resolved to a default by the policy builder; a 0 here prunes nothing.
+		}
+		n, err := s.pruneByRetentionRule(ctx, retentionRule{
+			Tables:        class.tables,
+			CutoffColumn:  "created_at",
+			RetentionDays: days,
+		}, days, now)
+		total += n
+		if err != nil {
+			return total, err
+		}
+	}
+	return total, nil
+}

@@ -30,6 +30,9 @@ func handleDBMaintenanceControl(ctx context.Context, deps WSHandlerDeps, cmd Con
 	if deps.Config != nil {
 		policy.QuarantineDays = deps.Config.Mechanic.QuarantineRetentionDays
 		policy.SessionDays = deps.Config.Sessions.RetentionDays
+		policy.FinancialDays = deps.Config.Retention.FinancialDays
+		policy.AuditDays = deps.Config.Retention.AuditDays
+		policy.SecurityDays = deps.Config.Retention.SecurityDays
 	}
 	hygiene, herr := deps.Store.RunHygiene(ctx, policy, time.Now())
 	if herr != nil {

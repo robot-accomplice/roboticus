@@ -110,3 +110,104 @@ func countAged(ctx context.Context, store *Store, table, aged string) (int, erro
 		fmt.Sprintf("SELECT COUNT(*) FROM %s WHERE %s = ?", table, cutoffColumnFor(table)), aged).Scan(&n)
 	return n, err
 }
+
+// TestRetention_EveryUserDecidedTableIsActuallyReclaimed extends the reclamation guard to the
+// compliance-governed classes (money, authority, security).
+//
+// These were the LARGEST instance of the registry's core failure: all nine tables were classified
+// retentionUserDecided -- "the user sets the lifetime" -- while having no config knob and no prune
+// anywhere in the codebase. It was keep-forever wearing a classification that claimed a choice the
+// user was never actually offered. A classification test cannot catch that, because the
+// classification is what lied.
+//
+// Same contract as the age-bounded guard: a row far past the class window must be GONE after a
+// real hygiene run. If this fails, retention.* has become decorative again.
+func TestRetention_EveryUserDecidedTableIsActuallyReclaimed(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+	// Older than the most generous class window (financial, ~7 years).
+	aged := now.AddDate(0, 0, -(core.DefaultFinancialRetentionDays + 400)).Format("2006-01-02 15:04:05")
+
+	parents := map[string]string{}
+	insReapSession(t, store, "ud-session", "expired", aged)
+	parents["session_id"] = "ud-session"
+	insReapTurn(t, store, "ud-turn", "ud-session", aged)
+	parents["turn_id"] = "ud-turn"
+
+	var probed []string
+	for table, class := range retentionClassification {
+		if class.bucket != retentionUserDecided {
+			continue
+		}
+		if err := insertProbeRow(ctx, store, table, "ud-probe-"+table, aged, parents); err != nil {
+			t.Fatalf("probe fixture for %s: %v", table, err)
+		}
+		probed = append(probed, table)
+	}
+	sort.Strings(probed)
+
+	if _, err := store.RunHygiene(ctx, RetentionPolicy{
+		QuarantineDays: core.DefaultMechanicQuarantineRetentionDays,
+		SessionDays:    core.DefaultSessionRetentionDays,
+		FinancialDays:  core.DefaultFinancialRetentionDays,
+		AuditDays:      core.DefaultAuditRetentionDays,
+		SecurityDays:   core.DefaultSecurityRetentionDays,
+	}, now); err != nil {
+		t.Fatalf("hygiene: %v", err)
+	}
+
+	var unreclaimed []string
+	for _, table := range probed {
+		n, err := countAged(ctx, store, table, aged)
+		if err != nil {
+			t.Fatalf("count %s: %v", table, err)
+		}
+		if n > 0 {
+			unreclaimed = append(unreclaimed, table)
+		}
+	}
+	if len(unreclaimed) > 0 {
+		t.Errorf("these tables are classified retentionUserDecided -- 'the user sets the lifetime' -- but a "+
+			"row far past every class window SURVIVED a full hygiene run, so no lifetime is enforced and "+
+			"the classification promises a choice the user does not actually have:\n  %v\n"+
+			"Bind each to a retention.* class in userDecidedClasses, or reclassify it honestly as "+
+			"retained indefinitely.", unreclaimed)
+	}
+}
+
+// TestRetention_UserDecidedWindowsAreNotClamped pins educate-never-forbid: a window BELOW the
+// advisory floor must be honored, not silently raised to it. The floors exist to inform a
+// compliance decision, not to overrule one -- how long the books live is the user's call. (The
+// contrast is deliberate: sessions.retention_days IS floored, because that guards the user's data
+// against a misconfiguration rather than expressing a compliance choice.)
+func TestRetention_UserDecidedWindowsAreNotClamped(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+	now := time.Now().UTC()
+
+	// 40 days old: well under the 365-day advisory financial floor, but past a user-set 30-day
+	// window. An implementation that clamped to the floor would spare this row.
+	aged := now.AddDate(0, 0, -40).Format("2006-01-02 15:04:05")
+	if err := insertProbeRow(ctx, store, "transactions", "clamp-probe", aged, nil); err != nil {
+		t.Fatalf("probe: %v", err)
+	}
+
+	if _, err := store.RunHygiene(ctx, RetentionPolicy{
+		FinancialDays: 30, // deliberately below the advisory floor
+		AuditDays:     core.DefaultAuditRetentionDays,
+		SecurityDays:  core.DefaultSecurityRetentionDays,
+		SessionDays:   core.DefaultSessionRetentionDays,
+	}, now); err != nil {
+		t.Fatalf("hygiene: %v", err)
+	}
+
+	n, err := countAged(ctx, store, "transactions", aged)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Error("a financial window below the advisory floor must be HONORED, not clamped: the framework " +
+			"educates on the consequence and leaves the compliance decision to the user")
+	}
+}

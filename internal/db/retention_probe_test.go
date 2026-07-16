@@ -41,6 +41,9 @@ func probeTableColumns(ctx context.Context, store *Store, table string) ([]probe
 // actually have written. A probe that inserted schema-invalid rows would prove nothing about
 // whether real data gets reclaimed.
 var probeOverrides = map[string]any{
+	"severity":         "low",
+	"decision":         "allow",
+	"disposition":      "observe_only",
 	"role":             "user",
 	"status":           "completed",
 	"complexity_level": "L1",
