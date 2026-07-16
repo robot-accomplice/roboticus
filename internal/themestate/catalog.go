@@ -167,7 +167,7 @@ var catalogThemes = []ThemeManifest{
 func BuiltinThemes() []ThemeManifest {
 	catalogMu.RLock()
 	defer catalogMu.RUnlock()
-	return append([]ThemeManifest(nil), builtinThemes...)
+	return cloneManifests(builtinThemes)
 }
 
 // IsReservedThemeID reports whether id belongs to a builtin or catalog theme.
@@ -193,5 +193,44 @@ func IsReservedThemeID(id string) bool {
 func CatalogThemes() []ThemeManifest {
 	catalogMu.RLock()
 	defer catalogMu.RUnlock()
-	return append([]ThemeManifest(nil), catalogThemes...)
+	return cloneManifests(catalogThemes)
+}
+
+// clone returns a manifest that shares NO mutable state with the receiver.
+//
+// A plain struct copy of a ThemeManifest is a TRAP: Variables, Textures, and Fonts are a map,
+// a map, and a slice, so the copy aliases all three. The catalog and builtin templates are
+// package globals, so anything that copies an entry out and writes to one of those fields rewrites
+// the GLOBAL for the life of the process -- which is exactly how installing a themed catalog entry
+// once made every later install of it silently ship without its texture.
+//
+// catalogMu does not help: it serialises access to the SLICES, not to the maps a caller carries
+// away, so a caller mutating an aliased map races every other reader holding the read lock.
+func (m ThemeManifest) clone() ThemeManifest {
+	out := m
+	if m.Variables != nil {
+		out.Variables = make(map[string]string, len(m.Variables))
+		for k, v := range m.Variables {
+			out.Variables[k] = v
+		}
+	}
+	if m.Textures != nil {
+		out.Textures = make(map[string]ThemeTexture, len(m.Textures))
+		for k, v := range m.Textures {
+			out.Textures[k] = v
+		}
+	}
+	if m.Fonts != nil {
+		out.Fonts = append([]string(nil), m.Fonts...)
+	}
+	return out
+}
+
+// cloneManifests deep-copies a template slice so callers cannot reach back into the globals.
+func cloneManifests(src []ThemeManifest) []ThemeManifest {
+	out := make([]ThemeManifest, 0, len(src))
+	for _, m := range src {
+		out = append(out, m.clone())
+	}
+	return out
 }
