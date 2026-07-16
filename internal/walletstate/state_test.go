@@ -67,7 +67,7 @@ func TestTransitionServiceTask_RecordsThePaymentTxHash(t *testing.T) {
 }
 
 // TestTransitionServiceTask_LaterTransitionDoesNotEraseTheTxHash pins the money-safety invariant
-// encoded in the SQL (payment_tx_hash = CASE WHEN ? != '' THEN ? ELSE payment_tx_hash END).
+// encoded in the SQL (payment_tx_hash = CASE WHEN ? != ” THEN ? ELSE payment_tx_hash END).
 //
 // WHY it matters: a task moves through several states after payment (verified -> fulfilling ->
 // complete), and those later transitions carry no hash. If an empty hash overwrote the column,
