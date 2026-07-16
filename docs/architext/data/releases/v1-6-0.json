@@ -329,7 +329,7 @@
         "id": "audit-h7-hot-reload-false-applied",
         "title": "H7: config hot-reload reports success it does not deliver",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "complete",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "audit-remediation-v160",

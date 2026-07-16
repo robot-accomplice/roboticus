@@ -92,7 +92,20 @@ func SetConfigFilePathOverride(path string) {
 	configFilePathOverride.Store(&trimmed)
 }
 
+// ConfigDir returns the configuration directory OF THE RUNNING INSTANCE: the directory of the
+// config file the process actually loaded (--config / ROBOTICUS_CONFIG / --profile), falling back
+// to ~/.roboticus when no override was recorded (the plain single-instance case).
+//
+// WHY this must follow the loaded config rather than hardcode ~/.roboticus: this directory is the
+// parent of operative, instance-OWNED state — keystore.enc (SECRETS), machine-id, wallet.json,
+// and the plugin/skill/profile/theme roots. Hardcoded, a `--config ~/.roboticus-dev` run wrote
+// its secrets and plugin state straight into the operator's PRODUCTION instance: an eval box
+// silently mutating prod. Deriving it from the loaded config makes every one of those callers
+// instance-aware at once, instead of asking each of them to remember.
 func ConfigDir() string {
+	if p := configFilePathOverride.Load(); p != nil && *p != "" {
+		return filepath.Dir(*p)
+	}
 	return filepath.Join(homeDir(), ".roboticus")
 }
 
