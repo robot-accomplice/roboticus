@@ -2,6 +2,7 @@ package core
 
 import (
 	"os/exec"
+	"strings"
 
 	"roboticus/internal/security"
 )
@@ -60,6 +61,12 @@ func (c *Config) ScriptSandboxConfig() security.SandboxConfig {
 	sbCfg := c.SandboxConfig()
 	if c.Skills.ScriptMaxMemoryBytes > 0 {
 		sbCfg.MaxMemoryBytes = c.Skills.ScriptMaxMemoryBytes
+	}
+	// skills.workspace_dir is the operator's writable root FOR SCRIPTS. Without this it had no
+	// reader at all: an operator could point scripts at a scratch directory and the confinement
+	// still granted them the whole instance dir.
+	if dir := strings.TrimSpace(c.Skills.WorkspaceDir); dir != "" {
+		sbCfg.WorkspaceDir = dir
 	}
 	return sbCfg
 }

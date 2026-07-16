@@ -2089,6 +2089,21 @@
         "operator 2026-07-16: 'everything should be hot reloadable' - restart to change a path drops the example-filing.test login mid-functional-gate-workflow",
         "core.NewConfigWatcher already provides Register + validate/apply/rollback lifecycle to build on"
       ]
+    },
+    {
+      "id": "script-network-isolation",
+      "title": "Real network isolation for plugin script children (replacing the removed phantom knob)",
+      "summary": "skills.network_allowed existed, defaulted to false, and was read by NOTHING -- and security.SandboxConfig implements no network control at all. So an operator reading 'network_allowed = false' reasonably concluded their plugin scripts were network-isolated; they were not. It was a SECURITY promise with no mechanism, wearing the safe-looking value, which is strictly worse than an absent knob. The phantom was removed rather than left lying (see the C2-adjacent inert-knob remediation). This item is the real capability: confine a script child's network access at the OS level. It is genuinely platform-specific work -- Landlock covers filesystem, not network, so Linux needs seccomp/netns and macOS needs sandbox-exec -- which is why it is a roadmap item rather than a same-release fix, NOT because the need is doubted. Until it exists, the honest posture is that plugin scripts reach the network freely, and no config claims otherwise.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Security",
+      "dateAdded": "2026-07-16T00:00:00Z",
+      "evidence": [
+        "found during C2 remediation 2026-07-16 (inert-config class)",
+        "internal/security/sandbox.go (SandboxConfig has no network field)",
+        "removed: SkillsConfig.NetworkAllowed + ToolSandboxSnapshot.NetworkAllowed (zero readers)"
+      ]
     }
   ]
 }

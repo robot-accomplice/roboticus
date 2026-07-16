@@ -316,7 +316,6 @@ func defaultSkillsConfig() SkillsConfig {
 		SandboxEnv:           true,
 		HotReload:            true,
 		ScriptMaxMemoryBytes: 256 << 20, // 256 MiB
-		NetworkAllowed:       false,
 	}
 }
 

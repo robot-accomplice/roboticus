@@ -64,7 +64,6 @@ type SkillsConfig struct {
 	SandboxEnv           bool     `json:"sandbox_env" toml:"sandbox_env" mapstructure:"sandbox_env"`
 	HotReload            bool     `json:"hot_reload" toml:"hot_reload" mapstructure:"hot_reload"`
 	ScriptMaxMemoryBytes int64    `json:"script_max_memory_bytes" toml:"script_max_memory_bytes" mapstructure:"script_max_memory_bytes"`
-	NetworkAllowed       bool     `json:"network_allowed" toml:"network_allowed" mapstructure:"network_allowed"`
 	WorkspaceDir         string   `json:"workspace_dir,omitempty" toml:"workspace_dir" mapstructure:"workspace_dir"`
 }
 

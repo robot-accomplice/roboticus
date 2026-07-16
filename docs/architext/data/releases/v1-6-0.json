@@ -244,17 +244,18 @@
         "id": "audit-c2b-inert-skills-knobs",
         "title": "C2-adjacent: skills.* knobs the operator can set that do NOTHING (inert-config class)",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "complete",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "audit-remediation-v160",
         "dependsOn": [],
-        "summary": "Found while fixing C2; NOT in the fable audit. The recurring configured-on-but-functionally-inert class, in the skills script surface. VERIFIED by reference count: skills.script_timeout_seconds, skills.network_allowed, and skills.workspace_dir have ZERO live readers - an operator can set them and nothing happens. (skills.script_max_memory_bytes was a fourth, fixed in 025ab852; it was defaulted to 256 MiB AND asserted by a config test while read by no code - coverage theatre.) script_timeout_seconds is the sharpest: the live plugin path takes its bound from the PLUGIN'S OWN manifest.TimeoutSeconds (plugin/script.go:34-36) with a hardcoded 30s literal default, so the plugin self-declares its limit and the operator's config cannot bound it - a plugin declaring TimeoutSeconds=86400 is honored. FIX: make the operator's config the CEILING on a plugin-declared timeout (not merely a default), retire the magic 30s literal to a named constant, and either wire or remove network_allowed/workspace_dir - a knob that lies to the operator is worse than an absent one.",
+        "summary": "FIXED. Found during C2 remediation; NOT in the fable audit. The recurring configured-on-but-functionally-inert class, across FOUR skills knobs with zero readers. Each resolved on its merits rather than uniformly: (1) script_max_memory_bytes -- defaulted to 256 MiB AND asserted by a config test while read by no code (coverage theatre); now the live per-script ceiling (025ab852). (2) script_timeout_seconds -- the sharpest: the live plugin path took its bound from the PLUGIN'S OWN manifest.TimeoutSeconds with a hardcoded 30s literal, so a plugin declaring 86400 was honored and the operator's config could not bound it. The operator's value is now a CEILING (a plugin may ask for less, never more); the magic literal is now DefaultScriptTimeout. (3) workspace_dir -- now the script sandbox's writable root; before, an operator could point scripts at a scratch dir and confinement still granted the whole instance dir. (4) network_allowed -- REMOVED. It was the most dangerous of the four: declared, defaulted to false, read by NOTHING, and security.SandboxConfig implements no network control at all -- a SECURITY promise with no mechanism wearing the safe-looking value, so an operator reading 'network_allowed = false' reasonably believed scripts were isolated. A knob that lies is strictly worse than an absent one. Its test was constructing the field while asserting nothing about it. Real OS-level network isolation is roadmapped (script-network-isolation) as genuinely platform-specific work (Landlock covers filesystem, not network), not because the need is doubted.",
         "evidence": [
           "found during C2 remediation 2026-07-16, not in the fable audit",
-          "internal/plugin/script.go:34-36 (manifest-declared timeout + hardcoded 30s)",
-          "internal/core/config_subsystems.go (SkillsConfig: 3 knobs, 0 live readers)",
-          "025ab852 (the fourth knob, script_max_memory_bytes, now live)"
+          "025ab852 (memory ceiling)",
+          "internal/plugin/script.go (WithPolicy clamps to the operator ceiling)",
+          "internal/plugin/script_timeout_test.go",
+          "roadmap: script-network-isolation"
         ]
       },
       {
@@ -491,9 +492,9 @@
     "bugFixes": 17,
     "workstreams": 5,
     "blockers": 0,
-    "complete": 18,
+    "complete": 19,
     "inProgress": 0,
-    "planned": 8,
+    "planned": 7,
     "stretch": 0
   },
   "file": "v1-6-0.json"

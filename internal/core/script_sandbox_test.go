@@ -96,3 +96,22 @@ func TestExecuteScriptConfinesScriptChild(t *testing.T) {
 		t.Fatal("ExecuteScript must confine the script child with the configured sandbox hook")
 	}
 }
+
+// TestScriptSandboxConfig_HonorsTheOperatorsScriptWorkspace pins skills.workspace_dir, which had
+// ZERO readers: an operator could point scripts at a scratch directory and the confinement still
+// granted them the whole instance dir. A knob the operator sets must change something.
+func TestScriptSandboxConfig_HonorsTheOperatorsScriptWorkspace(t *testing.T) {
+	cfg := &Config{}
+	cfg.Sandbox.Enabled = true
+	cfg.Skills.WorkspaceDir = "/tmp/script-scratch"
+
+	if got := cfg.ScriptSandboxConfig().WorkspaceDir; got != "/tmp/script-scratch" {
+		t.Errorf("scripts must be confined to the operator's configured workspace: got %q", got)
+	}
+
+	// Unset falls back to the instance dir rather than confining scripts to nothing.
+	cfg.Skills.WorkspaceDir = "   "
+	if got := cfg.ScriptSandboxConfig().WorkspaceDir; got != InstanceDir(cfg) {
+		t.Errorf("an unset script workspace must inherit the instance dir, got %q", got)
+	}
+}

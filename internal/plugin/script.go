@@ -29,9 +29,13 @@ func NewScriptPlugin(manifest Manifest, dir string) *ScriptPlugin {
 	return NewScriptPluginWithRunner(manifest, dir, nil)
 }
 
+// DefaultScriptTimeout bounds a plugin script that declares no timeout of its own. The operator
+// ceiling (PermissionPolicy.MaxTimeoutSeconds) still applies on top.
+const DefaultScriptTimeout = 30 * time.Second
+
 // NewScriptPluginWithRunner creates a plugin with an injected process runner.
 func NewScriptPluginWithRunner(manifest Manifest, dir string, runner core.ProcessRunner) *ScriptPlugin {
-	timeout := 30 * time.Second
+	timeout := DefaultScriptTimeout
 	if manifest.TimeoutSeconds > 0 {
 		timeout = time.Duration(manifest.TimeoutSeconds) * time.Second
 	}
@@ -146,8 +150,18 @@ func (sp *ScriptPlugin) WithEnv(env map[string]string) *ScriptPlugin {
 }
 
 // WithPolicy applies the shared execution policy used by registry-owned plugins.
+//
+// It CLAMPS the plugin's timeout to the operator's ceiling. The timeout came from the PLUGIN'S
+// OWN manifest, so a plugin declaring timeout_seconds = 86400 held a script process for a day
+// and the operator's skills.script_timeout_seconds could not bound it — the knob had no reader
+// at all. A plugin may still ask for LESS than the ceiling; it may no longer ask for more.
 func (sp *ScriptPlugin) WithPolicy(policy PermissionPolicy) *ScriptPlugin {
 	sp.policy = policy
+	if policy.MaxTimeoutSeconds > 0 {
+		if ceiling := time.Duration(policy.MaxTimeoutSeconds) * time.Second; sp.timeout > ceiling {
+			sp.timeout = ceiling
+		}
+	}
 	return sp
 }
 

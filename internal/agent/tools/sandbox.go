@@ -15,7 +15,6 @@ type ToolSandboxSnapshot struct {
 	MaxFileBytes      int64
 	ReadOnly          bool
 	ScriptConfinement bool
-	NetworkAllowed    bool
 }
 
 // Sandbox limits.
