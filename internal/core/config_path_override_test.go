@@ -14,8 +14,8 @@ import (
 // mutate the production config (it wrote a chat-host pin into ~/.roboticus on 2026-06-22).
 func TestApplyConfigPatch_HonorsConfigFilePathOverride(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)   // Windows: os.UserHomeDir reads %USERPROFILE%, not $HOME
+	setHome(t, home)
+	setHome(t, home)                // Windows: os.UserHomeDir reads %USERPROFILE%, not $HOME
 	defaultPath := ConfigFilePath() // no override yet -> <home>/.roboticus/roboticus.toml
 
 	instanceDir := t.TempDir()
@@ -58,8 +58,8 @@ func TestApplyConfigPatch_HonorsConfigFilePathOverride(t *testing.T) {
 // case, no override) are completely unaffected.
 func TestConfigFilePath_FallsBackToDefaultWhenNoOverride(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home) // Windows: os.UserHomeDir reads %USERPROFILE%, not $HOME
+	setHome(t, home)
+	setHome(t, home) // Windows: os.UserHomeDir reads %USERPROFILE%, not $HOME
 	SetConfigFilePathOverride("")
 	want := filepath.Join(home, ".roboticus", "roboticus.toml")
 	if got := ConfigFilePath(); got != want {

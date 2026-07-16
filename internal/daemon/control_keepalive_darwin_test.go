@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"roboticus/testutil"
 	"strconv"
 	"testing"
 
@@ -20,7 +21,7 @@ import (
 // not signal the PID.
 func TestControlStop_BootsOutInstalledLaunchAgent(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 
 	// Install a LaunchAgent plist so launchAgentInstalled() returns true.
 	plistPath, err := macOSUserLaunchAgentPath(ServiceConfig().Name)
@@ -85,7 +86,7 @@ func TestControlStop_BootsOutInstalledLaunchAgent(t *testing.T) {
 // with no plist installed, controlStop must NOT route to bootout (the signal
 // path is correct there — no launchd to relaunch).
 func TestLaunchAgentInstalled_FalseWhenAbsent(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.SetHome(t, t.TempDir())
 	if launchAgentInstalled() {
 		t.Fatal("no LaunchAgent plist installed; launchAgentInstalled must be false")
 	}

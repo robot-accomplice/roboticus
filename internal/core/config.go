@@ -173,7 +173,38 @@ func expandTilde(path string) string {
 	return filepath.Join(homeDir(), strings.TrimPrefix(path, "~"))
 }
 
+// homeDirOverride pins the resolved home directory platform-agnostically.
+//
+// HOME (POSIX) and USERPROFILE (Windows) are ANALOGS of one concept, and homeDir below is the only
+// place that knows which one this platform reads. Without a single override, every caller that
+// needs to redirect the home -- above all tests -- has to know that mapping and set BOTH names, and
+// setting only the POSIX one FAILS SILENTLY on Windows: homeDir returns USERPROFILE and the caller
+// keeps resolving the REAL user home while believing it was redirected.
+//
+// That is not hypothetical. `go test ./internal/core/` on a Windows box DESTROYED an operator's
+// live 21KB config on 2026-07-16: the tests isolated with t.Setenv("HOME", t.TempDir()), which is
+// inert here, so ConfigFilePath resolved to the real C:\Users\<user>\.roboticus\roboticus.toml
+// and the config writers overwrote it with defaults. It passed CI, because a fresh Windows runner
+// has no config to destroy.
+//
+// So the override is the platform-agnostic seam: say WHERE home is, never which env var holds it.
+// Atomic for the same reason as configFilePathOverride -- concurrent readers vs a test override.
+var homeDirOverride atomic.Pointer[string]
+
+// SetHomeDirOverride pins the home directory every home-derived path resolves from, on every OS.
+// Pass "" to clear. Prefer testutil.SetHome, which also exports HOME/USERPROFILE for child
+// processes that resolve their own home.
+func SetHomeDirOverride(path string) {
+	trimmed := strings.TrimSpace(path)
+	homeDirOverride.Store(&trimmed)
+}
+
+// homeDir resolves the user's home directory. It is the SINGLE place in the tree that maps the
+// concept "home" onto this platform's env var; nothing else may reimplement that mapping.
 func homeDir() string {
+	if p := homeDirOverride.Load(); p != nil && *p != "" {
+		return *p
+	}
 	if runtime.GOOS == "windows" {
 		if h := os.Getenv("USERPROFILE"); h != "" {
 			return h

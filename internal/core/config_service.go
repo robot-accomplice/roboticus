@@ -76,7 +76,12 @@ func applyConfigPatchAtPathLocked(ctx context.Context, store DBExecer, path stri
 	path = selectedConfigPath(path)
 
 	// Load the existing config from disk (falls back to defaults if absent).
-	merged, err := LoadConfigFromFile(path)
+	// LoadConfigOrSeed, not LoadConfigFromFile: path was resolved by selectedConfigPath above and
+	// is BOTH the read and the write target, so a missing file means "first run, create it" -- not
+	// "the operator's config is elsewhere and about to be overwritten with defaults". Seeding is
+	// stated here rather than assumed by the loader, because only this caller knows the write lands
+	// on the same file it just failed to read.
+	merged, err := LoadConfigOrSeed(path)
 	if err != nil {
 		return path, fmt.Errorf("failed to load config: %w", err)
 	}

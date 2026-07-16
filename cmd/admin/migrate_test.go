@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"roboticus/testutil"
 	"testing"
 
 	"roboticus/internal/core"
@@ -11,7 +12,7 @@ import (
 
 func TestExportWorkspaceWritesManifestAndArtifacts(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 
 	cfgDir := core.ConfigDir()
 	if err := os.MkdirAll(cfgDir, 0o755); err != nil {
@@ -61,7 +62,7 @@ func TestExportWorkspaceWritesManifestAndArtifacts(t *testing.T) {
 
 func TestImportWorkspaceCopiesArtifacts(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 
 	cfg := core.DefaultConfig()
 	cfg.Database.Path = filepath.Join(home, "runtime", "roboticus.db")
@@ -94,7 +95,7 @@ func TestImportWorkspaceCopiesArtifacts(t *testing.T) {
 
 func TestImportWorkspaceRespectsOverwriteSafety(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 
 	cfg := core.DefaultConfig()
 	cfg.Database.Path = filepath.Join(home, "runtime", "roboticus.db")

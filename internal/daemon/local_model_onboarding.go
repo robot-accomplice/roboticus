@@ -31,7 +31,10 @@ func localModelOnboardingGuidance(ctx context.Context, store *db.Store) string {
 	if runtimeSettingTrue(ctx, rq, localModelNudgeKey) {
 		return ""
 	}
-	cfg, err := core.LoadConfigFromFile(core.ConfigFilePath())
+	// Seeding is the right call here and safe: a genuine first run has no config yet, and the
+	// nudge ("you have no local model set up") is exactly what that user should see. This path
+	// only READS -- it never writes cfg back -- so defaults cannot leak onto a real config.
+	cfg, err := core.LoadConfigOrSeed(core.ConfigFilePath())
 	if err != nil {
 		return ""
 	}

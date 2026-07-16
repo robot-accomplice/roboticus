@@ -64,7 +64,7 @@ func TestRecommendLocalModelTool(t *testing.T) {
 // silently pinning something wrong.
 func TestSetLocalModelTool(t *testing.T) {
 	store := testutil.TempStore(t)
-	t.Setenv("HOME", t.TempDir())
+	testutil.SetHome(t, t.TempDir())
 	if err := os.MkdirAll(filepath.Dir(core.ConfigFilePath()), 0o700); err != nil {
 		t.Fatal(err)
 	}

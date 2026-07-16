@@ -66,7 +66,7 @@ func TestLocalModelNudgeGuidance_PureDecision(t *testing.T) {
 // flag; the second call is silent (no nagging).
 func TestLocalModelOnboardingGuidance_FiresOnce(t *testing.T) {
 	store := testutil.TempStore(t)
-	t.Setenv("HOME", t.TempDir())
+	testutil.SetHome(t, t.TempDir())
 	if err := os.MkdirAll(filepath.Dir(core.ConfigFilePath()), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -96,7 +96,7 @@ func TestLocalModelOnboardingGuidance_FiresOnce(t *testing.T) {
 // install never nudges (and never even needs the flag).
 func TestLocalModelOnboardingGuidance_SilentWhenNotOnFloor(t *testing.T) {
 	store := testutil.TempStore(t)
-	t.Setenv("HOME", t.TempDir())
+	testutil.SetHome(t, t.TempDir())
 	if err := os.MkdirAll(filepath.Dir(core.ConfigFilePath()), 0o700); err != nil {
 		t.Fatal(err)
 	}

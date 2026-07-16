@@ -2,6 +2,7 @@ package core
 
 import (
 	_ "embed"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -52,6 +53,19 @@ var bundledProvidersTOML string
 // `workspace = "~/.roboticus/workspace"` never matched any real file.
 // Normalizing here means no caller can skip the step even if they don't
 // realize it exists.
+// LoadConfigOrSeed loads the config, returning normalized DEFAULTS when the file does not exist
+// yet. It is the EXPLICIT opt-in for a genuine first run.
+//
+// Use it only where "no config yet" is a legitimate state to proceed from -- never on a path that
+// then WRITES the result back, which is how a missing file turns into a wiped config.
+func LoadConfigOrSeed(path string) (Config, error) {
+	cfg, err := LoadConfigFromFile(path)
+	if errors.Is(err, ErrNotFound) {
+		return cfg, nil
+	}
+	return cfg, err
+}
+
 func LoadConfigFromFile(path string) (Config, error) {
 	cfg := DefaultConfig()
 	data, err := os.ReadFile(path)
@@ -60,7 +74,18 @@ func LoadConfigFromFile(path string) (Config, error) {
 			// DefaultConfig carries literal "~/..." paths too — normalize so the
 			// file-not-found branch matches the file-present branch.
 			cfg.NormalizePaths()
-			return cfg, nil
+			// Defaults are returned for a first run, but an ERROR is returned WITH them.
+			//
+			// This used to return (defaults, nil), which let a caller act on a fabricated config while
+			// believing it had read the operator's. The worst case is not a bad write, it is a silent
+			// SECURITY-POSTURE swap: a reader handed a path that does not resolve gets
+			// security.network_allowed, the filesystem allowlist, and agency authority at their DEFAULTS,
+			// and proceeds as if the operator had chosen them. 19 of the 21 callers in the tree only read.
+			//
+			// A loader cannot know whether a missing file means "first run, seed me" or "you were handed
+			// the wrong path", so it must not decide. Callers that have established seeding is correct
+			// call LoadConfigOrSeed and say so.
+			return cfg, fmt.Errorf("%w: config file %s", ErrNotFound, path)
 		}
 		return cfg, fmt.Errorf("read config: %w", err)
 	}

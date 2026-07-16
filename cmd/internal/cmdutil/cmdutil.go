@@ -3,6 +3,7 @@ package cmdutil
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 
 	"roboticus/internal/core"
@@ -245,4 +247,22 @@ func EffectiveConfigPathAbs() (string, error) {
 		return "", fmt.Errorf("resolve config path %q to absolute: %w", raw, err)
 	}
 	return abs, nil
+}
+
+// Context returns the command's context, never nil.
+//
+// cobra populates a command's context in Execute/ExecuteContext, so it is always present in
+// production. It is NOT present when a RunE is invoked directly, which the cmd fitness tests do --
+// and a nil context is not inert: core.RunSerializedConfigWrite selects on ctx.Done(), which panics
+// on a nil receiver. So a command whose RunE reaches a ctx-selecting callee must funnel through
+// here rather than pass cmd.Context() raw.
+//
+// This is the one place cmd/* handles that, so the `if ctx == nil` guard is not restated per call
+// site (where it is easy to omit, and its absence only shows up as a panic in whichever test
+// invokes RunE directly).
+func Context(cmd *cobra.Command) context.Context {
+	if cmd == nil || cmd.Context() == nil {
+		return context.Background()
+	}
+	return cmd.Context()
 }

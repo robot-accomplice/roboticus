@@ -192,7 +192,7 @@ func TestControlStop_IdempotentWhenNotRunning(t *testing.T) {
 	stubLaunchctlNotLoaded(t)
 
 	tmpHome := t.TempDir()
-	t.Setenv("HOME", tmpHome)
+	testutil.SetHome(t, tmpHome)
 
 	cfg := &core.Config{
 		Daemon: core.DaemonConfig{PIDFile: filepath.Join(tmpHome, "absent.pid")},
@@ -215,7 +215,7 @@ func TestControlStop_RemovesStalePIDFileAndReturnsNil(t *testing.T) {
 	stubLaunchctlNotLoaded(t)
 
 	tmpHome := t.TempDir()
-	t.Setenv("HOME", tmpHome)
+	testutil.SetHome(t, tmpHome)
 	pidPath := filepath.Join(tmpHome, "stale.pid")
 
 	cmd := exec.Command("sh", "-c", "exit 0")
@@ -259,7 +259,7 @@ func TestControlStop_SignalsLivePIDAndCleansUp(t *testing.T) {
 	}
 
 	tmpHome := t.TempDir()
-	t.Setenv("HOME", tmpHome)
+	testutil.SetHome(t, tmpHome)
 	pidPath := filepath.Join(tmpHome, "live.pid")
 
 	// Use a shorter graceful timeout for the test by spawning a

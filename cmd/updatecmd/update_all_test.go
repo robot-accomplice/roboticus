@@ -131,8 +131,7 @@ func TestCopyFile(t *testing.T) {
 
 func TestApplyProductKnowledgeUpdateInstallsSourceSnapshot(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testutil.SetHome(t, home)
 
 	bundle := makeProductKnowledgeBundle(t, map[string]string{
 		"docs/product-knowledge/manifest.json": `{
@@ -334,8 +333,7 @@ func TestExtractVoiceRuntimeZipRejectsTraversal(t *testing.T) {
 
 func TestApplyVoiceRuntimeUpdateSkipsInstalledMatchingRuntime(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testutil.SetHome(t, home)
 	root := filepath.Join(home, ".roboticus")
 	piperName := voiceRuntimePiperName
 	if runtime.GOOS == "windows" {

@@ -419,7 +419,10 @@ func surgicalRewriteConfigLocked(path, backupPath string, edit func([]string) ([
 		return fmt.Errorf("surgical edit: %w", err)
 	}
 	out := joinConfigLines(edited, trailingNewline)
-	if err := os.WriteFile(path, out, 0o600); err != nil {
+	// atomicWriteFile, not os.WriteFile: this rewrites the LIVE config, so a crash or disk-full
+	// mid-write would truncate it. It is also the chokepoint that refuses to write a real user
+	// file from a test.
+	if err := atomicWriteFile(path, out, ConfigFilePerm); err != nil {
 		return fmt.Errorf("write surgically edited config %s: %w", path, err)
 	}
 
@@ -445,7 +448,7 @@ func restoreFromBackup(path, backupPath string, cause error) error {
 	if rerr != nil {
 		return fmt.Errorf("%w; AND failed to read backup %s for restore: %v", cause, backupPath, rerr)
 	}
-	if werr := os.WriteFile(path, backup, 0o600); werr != nil {
+	if werr := atomicWriteFile(path, backup, ConfigFilePerm); werr != nil {
 		return fmt.Errorf("%w; AND failed to restore backup %s: %v", cause, backupPath, werr)
 	}
 	log.Error().

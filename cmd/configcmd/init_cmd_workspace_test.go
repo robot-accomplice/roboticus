@@ -5,6 +5,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"roboticus/testutil"
 	"runtime"
 	"strings"
 	"testing"
@@ -30,7 +31,7 @@ func TestInitCmd_CreatesWorkspaceDir(t *testing.T) {
 	// Isolate $HOME so core.ConfigDir() points into t.TempDir().
 	// homeDir() prefers $HOME on non-Windows.
 	isolated := t.TempDir()
-	t.Setenv("HOME", isolated)
+	testutil.SetHome(t, isolated)
 	// Some CI runners also set XDG_* — unset to keep the test
 	// deterministic if any upstream library starts honoring them.
 	t.Setenv("XDG_CONFIG_HOME", "")
@@ -85,7 +86,7 @@ func TestInitCmd_CreatesCustomWorkspaceOnReRun(t *testing.T) {
 		t.Skip("see TestInitCmd_CreatesWorkspaceDir for platform rationale")
 	}
 	isolated := t.TempDir()
-	t.Setenv("HOME", isolated)
+	testutil.SetHome(t, isolated)
 	t.Setenv("XDG_CONFIG_HOME", "")
 
 	// First init: creates the default config referencing ~/.roboticus/workspace.
@@ -131,7 +132,7 @@ func TestInitCmd_IsIdempotent(t *testing.T) {
 		t.Skip("see TestInitCmd_CreatesWorkspaceDir for platform rationale")
 	}
 	isolated := t.TempDir()
-	t.Setenv("HOME", isolated)
+	testutil.SetHome(t, isolated)
 	t.Setenv("XDG_CONFIG_HOME", "")
 
 	if err := initCmd.RunE(initCmd, []string{}); err != nil {
@@ -167,7 +168,7 @@ func TestInitCmd_UsesSharedOutputGrammar(t *testing.T) {
 		t.Skip("see TestInitCmd_CreatesWorkspaceDir for platform rationale")
 	}
 	isolated := t.TempDir()
-	t.Setenv("HOME", isolated)
+	testutil.SetHome(t, isolated)
 	t.Setenv("XDG_CONFIG_HOME", "")
 
 	out := captureConfigStdout(t, func() {
