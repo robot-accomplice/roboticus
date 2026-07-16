@@ -2073,6 +2073,22 @@
         "external-form apply: model could not get the employer's external application form into a usable read to fill document + identity fields",
         "arrakis 2026-07-16 validation run (11 turns): reached form-fill on all-real refs (2A validated, zero fabrication); browser_type used to enter file PATHS into e31/e35 instead of browser_set_file_input; narrate-stopped before the identity fields"
       ]
+    },
+    {
+      "id": "comprehensive-config-hot-reload",
+      "title": "Comprehensive config hot-reload: apply config changes live, no daemon restart (everything hot-reloadable)",
+      "summary": "Today the config watcher (internal/daemon/config_reload.go newDaemonConfigWatcher) registers ONLY logLevelReloader, so log_level is the one hot-reloadable setting; every other config change (security.allowed_paths, model routing/primary/fallbacks, loop limits like MaxTurns, browser settings, channels, agency, etc.) requires a full daemon RESTART to take effect. That restart is expensive and disruptive: it tears down the managed browser (dropping the operator's live logins, e.g. example-filing.test mid-functional-gate-workflow), interrupts in-flight agent turns, and cold-reloads the local model. GOAL: make config changes apply LIVE wherever possible. The ConfigWatcher already has the Register(name, reloader) seam and validate->apply->rollback lifecycle; extend it with a reloader per subsystem that re-applies changed fields without reconstruction. Two structural fixes underpin it: (1) SNAPSHOT-AT-STARTUP values must read from the LIVE config instead of a boot-time copy - e.g. the tool sandbox's AllowedPaths is snapshotted in daemon_build (b.cfg.Security.AllowedPaths) into the ToolContext, so an allowed_paths edit is invisible until restart; route it (and peers) through a live config accessor or re-snapshot on reload. (2) Classify each config domain as HOT (value read per use: allowed_paths, MaxTurns, routing weights, thresholds), RECONSTRUCT (needs a subsystem rebuild but no full restart: swap a model sidecar, re-open a channel, re-arm a watcher), or RESTART-ONLY (rare, genuinely process-global) and document why for the last. Preserve the existing rollback-on-invalid behavior. Outcome: an operator (or the mechanic/agent-self-config path) can retune security, models, and loop behavior without dropping the browser session or interrupting a workflow. Relates to [[agent-operator-authorized-self-config]] (the agent editing its own config benefits most from live apply) and [[browser-cdp-connect-or-launch-reuse]] (which mitigates, but does not remove, the restart-drops-login pain).",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "high",
+      "section": "Architecture",
+      "dateAdded": "2026-07-16T00:00:00Z",
+      "evidence": [
+        "internal/daemon/config_reload.go: newDaemonConfigWatcher registers only logLevelReloader; logLevelReloader is 'intentionally tiny'",
+        "internal/daemon/daemon_build.go:298 AllowedPaths: b.cfg.Security.AllowedPaths snapshotted into the tool context at startup -> allowed_paths edits need a restart",
+        "operator 2026-07-16: 'everything should be hot reloadable' - restart to change a path drops the example-filing.test login mid-functional-gate-workflow",
+        "core.NewConfigWatcher already provides Register + validate/apply/rollback lifecycle to build on"
+      ]
     }
   ]
 }
