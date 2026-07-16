@@ -216,6 +216,18 @@ type TreasuryConfig struct {
 	RevenueSwap          RevenueSwapConfig `json:"revenue_swap" toml:"revenue_swap" mapstructure:"revenue_swap"`
 }
 
+// WalletConfig holds crypto wallet settings.
+type WalletConfig struct {
+	Path               string `json:"path" toml:"path" mapstructure:"path"`
+	ChainID            uint64 `json:"chain_id" toml:"chain_id" mapstructure:"chain_id"`
+	RPCURL             string `json:"rpc_url" toml:"rpc_url" mapstructure:"rpc_url"`
+	BalancePollSeconds int    `json:"balance_poll_seconds" toml:"balance_poll_seconds" mapstructure:"balance_poll_seconds"` // 0 = disabled, default 60
+	// USDCAddress is the USDC ERC-20 contract for this chain, used by the x402
+	// autonomous-payment minimum-reserve gate to read the spendable balance. When
+	// empty, the reserve gate is disabled (per-payment + hourly/daily still
+	// enforce) and the daemon warns at activation.
+	USDCAddress string `json:"usdc_address,omitempty" toml:"usdc_address" mapstructure:"usdc_address"`
+}
 
 // PluginsConfig holds plugin discovery settings.
 type PluginsConfig struct {
