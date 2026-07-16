@@ -5,6 +5,7 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -107,31 +108,51 @@ func (b *daemonBuilder) phaseChannels() {
 		}
 	}
 
-	// Build channel list for display (Rust parity: serve.rs channels vec).
+	// "Active" means REGISTERED ON THE ROUTER, not merely enabled in config.
+	//
+	// This list used to be rebuilt from the config flags, so a channel the operator enabled was
+	// reported active even when no adapter for it was ever constructed — discord, signal, matrix
+	// and a2a have never been wired. The contradiction was printed in adjacent lines: "active:
+	// telegram, discord, signal" directly above "adapters registered: 1". The router is the only
+	// thing that knows what can actually carry a message, so ask it.
+	//
+	// web and whatsapp are listed separately because they are served by the HTTP/webhook surface
+	// rather than a router adapter — genuinely reachable, just not through this registry. The
+	// distinction matters: whatsapp is CONSTRUCTED (b.whatsAppWebhook) and can deliver, whereas
+	// discord/signal/matrix/a2a are constructed nowhere and cannot.
 	activeChannels := []string{"web"}
-	if telegramToken != "" {
-		activeChannels = append(activeChannels, "telegram")
-	}
-	if b.cfg.Channels.WhatsApp != nil && b.cfg.Channels.WhatsApp.Enabled {
+	if b.whatsAppWebhook != nil {
 		activeChannels = append(activeChannels, "whatsapp")
 	}
-	if b.cfg.Channels.Discord != nil && b.cfg.Channels.Discord.Enabled {
-		activeChannels = append(activeChannels, "discord")
+	for name := range b.router.Adapters() {
+		activeChannels = append(activeChannels, name)
 	}
-	if b.cfg.Channels.Signal != nil && b.cfg.Channels.Signal.Enabled {
-		activeChannels = append(activeChannels, "signal")
+	sort.Strings(activeChannels)
+
+	// Name the gap out loud rather than leaving the operator to infer it from a channel that
+	// silently never delivers: enabled-but-unwired is a configuration that cannot work.
+	var enabledButUnwired []string
+	for name, enabled := range map[string]bool{
+		"discord": b.cfg.Channels.Discord != nil && b.cfg.Channels.Discord.Enabled,
+		"signal":  b.cfg.Channels.Signal != nil && b.cfg.Channels.Signal.Enabled,
+		"matrix":  b.cfg.Matrix.Enabled,
+		"a2a":     b.cfg.A2A.Enabled,
+	} {
+		if enabled {
+			if _, registered := b.router.Adapters()[name]; !registered {
+				enabledButUnwired = append(enabledButUnwired, name)
+			}
+		}
 	}
-	if b.cfg.Matrix.Enabled {
-		activeChannels = append(activeChannels, "matrix")
-	}
-	if b.cfg.Channels.Email != nil && b.cfg.Channels.Email.Enabled {
-		activeChannels = append(activeChannels, "email")
-	}
-	if b.cfg.A2A.Enabled {
-		activeChannels = append(activeChannels, "a2a")
-	}
+	sort.Strings(enabledButUnwired)
+
 	bootStep(8, bootSteps, "Channel adapters ready")
 	bootDetail("active", strings.Join(activeChannels, ", "))
+	if len(enabledButUnwired) > 0 {
+		bootDetail("enabled but NOT wired (will not deliver)", strings.Join(enabledButUnwired, ", "))
+		log.Warn().Strs("channels", enabledButUnwired).
+			Msg("these channels are enabled in config but have no adapter wired: they cannot send or receive")
+	}
 	log.Info().Int("adapters", len(b.router.Adapters())).Msg("[startup 8/12] channel adapters registered")
 }
 
