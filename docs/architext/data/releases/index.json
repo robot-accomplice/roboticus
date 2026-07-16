@@ -1,5 +1,5 @@
 {
- "currentReleaseId": "v1-5-1",
+ "currentReleaseId": "v1-6-0",
  "releases": [
   {
    "id": "v1-0-0",
@@ -756,6 +756,27 @@
     "stretch": 0
    },
    "file": "v1-5-1.json"
+  },
+  {
+   "id": "v1-6-0",
+   "version": "1.6.0",
+   "name": "v1.6.0 complex, web-interactive workflow execution",
+   "status": "in-progress",
+   "posture": "code-complete on the web-interactive spine; a full-codebase audit (2026-07-16) found a CRITICAL drive-by RCE (C1, FIXED) plus C2 (FIXED) + H1-H9 + MEDIUM/LOW. OPERATOR DECISION: all audit findings are v1.6.0 scope, not deferred to later releases. Release is gated on that remediation AND on the functional gate (an agent locating, applying to, and recording a real posting end-to-end), which remains open.",
+   "targetWindow": "Minor feature release. Formal cut after the front-loaded ABORT premortem (done, GO at 5d641a46) and the release soak + preflight content gates. No firm date; gated on the soak and PR to develop.",
+   "lastUpdated": "2026-07-16T00:00:00Z",
+   "summary": "Enables the general framework to accomplish a complex, web-interactive workflow execution task. Spine: native CDP browser actuation exposed as first-class agent tools (navigate/read/click/type/set_file_input/evaluate, no Playwright MCP) with direct file-input upload; a code-enforced shadow execution mode (actuation staged-not-executed, fail-closed) as the default posture; a human-in-the-loop approval + yield-resume spine (gated tools, persisted lifecycle, park-and-resume a suspended turn, per-turn ids killing cross-turn double-exec, denied-turn resume, dead-letter recovery, at-most-once); and a secret + operator-PII redaction chokepoint that scrubs identity from durable tool-input/output (keystore values registered as scrub-literals every boot). The release's loop-shaping spine makes multi-step web-interactive execution actually complete: an earlier fix shaped navigate->read->fill tool chaining, and the closing fix culls the net-harmful web-read output-policing guard cluster (a literal-marker grounding guard was destroying correct grounded answers and a deterministic web-read finalizer was ending the loop after a single navigate; root-caused from recorded turn diagnostics), replacing their real protections with generation-time shaping + a kept content-quality backstop rather than post-hoc policing. Validated by a front-loaded ABORT premortem (NO-GO -> remediation -> GO) and a pre-release engagement exercise: a real, private, recurring complex web-interactive workflow executed end-to-end in strict shadow on the remediated build (chained recall -> grounded discovery/ranking from a live JS source -> eligibility/dedup -> field->identity-reference filled-form plan -> gate detection -> per-integration coverage + promotion criteria), never actuating a consequential step. Known accepted residual (Rule 16): a low-frequency reflect-phase promissory-tail is no longer caught deterministically. Local-only re-validation (2026-07-14, RTX 3080, Qwen2.5-14B) then exposed that the shadow exercise's success (a cloud model) did not hold for a local model: the tool selector offered browser_navigate without browser_read_page, so the local model could only guess URLs and looped. Fixed by classifying the native browser tools OperationWebRead and delivering the browser as a cohesive tool set (read/navigate/click/type travel together), plus two provisioning fixes (large-model GGUF download no longer cancelled by the load-sized probe window; a catalog-pinned model sources authoritative size/sha from the catalog). Post-fix the local 14B does grounded read-then-act on real refs. The framework blocker is removed; the functional gate (a real posting located, applied to, recorded) is not yet met.",
+   "counts": {
+    "features": 5,
+    "bugFixes": 18,
+    "workstreams": 5,
+    "blockers": 0,
+    "complete": 19,
+    "inProgress": 0,
+    "planned": 7,
+    "stretch": 0
+   },
+   "file": "v1-6-0.json"
   }
  ]
 }

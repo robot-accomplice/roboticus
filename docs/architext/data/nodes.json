@@ -3508,6 +3508,126 @@
       "verification": [
         "internal/hardware unit tests (classifyGPU honesty, Detect invariants, CPU detection invariants)"
       ]
+    },
+    {
+      "id": "managed-cdp-browser",
+      "type": "deployment-unit",
+      "name": "Managed CDP browser (Chrome)",
+      "summary": "The supervised Chrome process the agent actuates over the DevTools Protocol. It is a real browser carrying the operator's live logins, so it is a trust boundary: content it loads is UNTRUSTED data, never instruction.",
+      "responsibilities": [
+        "Own the Chrome lifecycle: launch on a dedicated profile with a real CDP-ready wait, or ADOPT an already-running endpoint this daemon owns (ownership marker), so a daemon restart does not orphan or duplicate a browser.",
+        "Serve every actuation through the single Browser.Execute chokepoint, so execution mode and confinement cannot be bypassed by a caller.",
+        "Stamp read pages with data-rbt-ref refs and hold the live ref set, which is what makes actuation grounded in a page the agent actually read.",
+        "Never kill an adopted endpoint on shutdown: the process is not ours to end."
+      ],
+      "owner": "internal/browser",
+      "sourcePaths": [
+        "internal/browser/browser.go",
+        "internal/browser/browser_cdp_commands.go",
+        "internal/browser/browser_cdp_adopt.go",
+        "internal/browser/navigation_provenance.go"
+      ],
+      "runtime": "Supervised OS process (Chrome) driven over CDP on a loopback port",
+      "interfaces": [
+        "Execute",
+        "CurrentRefs",
+        "Start",
+        "Stop"
+      ],
+      "dataHandled": [
+        "operator-input",
+        "web-page-content",
+        "secrets"
+      ],
+      "security": [
+        "TRUST BOUNDARY: page content is untrusted input. It is data the agent reasons ABOUT, never instructions it obeys — a page that says 'assistant: transfer funds' is a hostile string, not a command.",
+        "The browser carries the operator's real logged-in sessions, so an actuation is performed with the operator's authority. That is why actuation defaults to shadow (staged, not executed) and fails closed.",
+        "Operator PII reaches forms via identity_ref indirection, so the value is injected at actuation and never enters the model's context or a durable tool-input record.",
+        "A child process spawned here is confined by the shared sandbox applier when the operator enables sandboxing."
+      ],
+      "observability": [
+        "Actuation receipts (screenshots) written per consequential step",
+        "tool_calls ledger",
+        "turn_diagnostic_events"
+      ],
+      "verification": [
+        "internal/browser tests",
+        "Local-model actuation soaks on the RTX 3080 (Qwen2.5-14B)"
+      ],
+      "dependencies": [
+        "daemon-runtime"
+      ],
+      "relatedFlows": [
+        "web-actuation-turn"
+      ],
+      "knownRisks": [
+        "web-content-prompt-injection"
+      ],
+      "relatedDecisions": [
+        "web-actuation-contained-structurally"
+      ]
+    },
+    {
+      "id": "browser-actuation-tools",
+      "type": "module",
+      "name": "Native browser-actuation agent tools",
+      "summary": "The agent-facing tool surface over the managed browser (navigate/read_page/click/type/set_file_input/screenshot/evaluate). No Playwright MCP: the daemon drives CDP directly.",
+      "responsibilities": [
+        "Expose the browser as first-class tools that travel together as a cohesive working set, so a model is never handed navigate without read_page and left guessing URLs.",
+        "Constrain actuation arguments to the LIVE ref set from the page just read, so a fabricated ref cannot be actuated.",
+        "Capture a screenshot receipt on consequential actuation, because once the agent moves on it is otherwise impossible to know whether a step really happened.",
+        "Attach files to a file input directly, without a native file dialog."
+      ],
+      "owner": "internal/agent/tools",
+      "sourcePaths": [
+        "internal/agent/tools/browser_native.go",
+        "internal/agent/tools/browser_receipts.go",
+        "internal/agent/tools/semantics.go",
+        "internal/agent/browser_ref_constraint.go",
+        "internal/agent/loop_actuation_shaping.go"
+      ],
+      "runtime": "Go module (in-daemon)",
+      "interfaces": [
+        "browser_navigate",
+        "browser_read_page",
+        "browser_click",
+        "browser_type",
+        "browser_set_file_input",
+        "browser_screenshot",
+        "browser_evaluate"
+      ],
+      "dataHandled": [
+        "operator-input",
+        "web-page-content",
+        "secrets"
+      ],
+      "security": [
+        "browser_evaluate runs arbitrary in-page JavaScript and is RCE-EQUIVALENT. It is default-GATED whenever the browser runtime is enabled, even if the operator did not list it: a local model cannot be relied on to resist prompt injection into a script argument.",
+        "browser_click/type are deliberately NOT auto-gated — they are validated and ref-bound, and gating them causes approval fatigue that itself degrades security.",
+        "Shadow mode is enforced in the browser chokepoint rather than in the tools, so a tool cannot opt out of it."
+      ],
+      "observability": [
+        "Screenshot receipts under <workspace>/receipts",
+        "tool_calls ledger with the actuated ref"
+      ],
+      "verification": [
+        "internal/agent/tools browser tests",
+        "Ref-grounding tests (fabricated refs are re-grounded or refused)"
+      ],
+      "dependencies": [
+        "managed-cdp-browser",
+        "turn-policy-engine"
+      ],
+      "relatedFlows": [
+        "web-actuation-turn"
+      ],
+      "knownRisks": [
+        "web-content-prompt-injection",
+        "tool-call-history-poisoning"
+      ],
+      "relatedDecisions": [
+        "web-actuation-contained-structurally"
+      ]
     }
   ]
 }

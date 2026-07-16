@@ -1557,6 +1557,104 @@
         "cmd/updatecmd extract orchestration tests"
       ],
       "knownGaps": ["End-to-end DLL-release behavior requires a Windows host to validate; the mechanism is unit-tested cross-platform."]
+    },
+    {
+      "id": "web-actuation-turn",
+      "name": "Web-interactive actuation turn",
+      "status": "partial",
+      "summary": "The agent reads a real web page through the managed CDP browser and acts on it (click/type/upload). Read-then-act is the whole shape: actuation is only permitted against refs from a page the agent actually read, so the model cannot act on a page it imagined.",
+      "trigger": "A turn requires interacting with a live web page (locating a posting, filling a form, uploading a document).",
+      "actors": ["operator", "managed-cdp-browser"],
+      "steps": [
+        {
+          "id": "select-browser-tools",
+          "from": "turn-policy-engine",
+          "to": "browser-actuation-tools",
+          "action": "deliver the cohesive browser working set",
+          "summary": "The browser tools travel together past the MaxTools cap. Handing a model browser_navigate WITHOUT browser_read_page left it guessing URLs in a loop -- a fragment of a capability is not a capability.",
+          "kind": "process",
+          "data": ["operator-input"]
+        },
+        {
+          "id": "navigate",
+          "from": "browser-actuation-tools",
+          "to": "managed-cdp-browser",
+          "action": "browser_navigate",
+          "summary": "Load the target page.",
+          "data": ["operator-input"]
+        },
+        {
+          "id": "read-page",
+          "from": "managed-cdp-browser",
+          "to": "browser-actuation-tools",
+          "action": "return stamped refs + text",
+          "returnOf": "navigate",
+          "kind": "return",
+          "summary": "The page is stamped with data-rbt-ref refs and the live ref set is recorded. This is what makes the next step grounded.",
+          "data": ["web-page-content"]
+        },
+        {
+          "id": "constrain-refs",
+          "from": "browser-actuation-tools",
+          "to": "browser-actuation-tools",
+          "action": "constrain actuation args to the live ref set",
+          "kind": "decision",
+          "summary": "Actuation arguments are restricted to refs that exist on the page just read.",
+          "data": ["web-page-content"]
+        },
+        {
+          "id": "refuse-fabricated",
+          "from": "browser-actuation-tools",
+          "to": "operator",
+          "action": "re-ground or refuse",
+          "kind": "return",
+          "returnOf": "constrain-refs",
+          "summary": "OUTCOME: ref not in the live set -- a fabricated or stale ref is re-grounded against a fresh read, never actuated blind.",
+          "data": ["web-page-content"]
+        },
+        {
+          "id": "mode-gate",
+          "from": "browser-actuation-tools",
+          "to": "managed-cdp-browser",
+          "action": "Browser.Execute (mode chokepoint)",
+          "kind": "decision",
+          "summary": "OUTCOME: ref is live. Execution mode is enforced HERE, not in the tool, so no caller can opt out.",
+          "data": ["operator-input"]
+        },
+        {
+          "id": "shadow-stage",
+          "from": "managed-cdp-browser",
+          "to": "operator",
+          "action": "stage, do not execute",
+          "kind": "return",
+          "returnOf": "mode-gate",
+          "summary": "OUTCOME: shadow (the default, fail-closed) -- the actuation is recorded as planned and nothing consequential happens.",
+          "data": ["telemetry"]
+        },
+        {
+          "id": "actuate",
+          "from": "managed-cdp-browser",
+          "to": "managed-cdp-browser",
+          "action": "click / type / set_file_input",
+          "kind": "process",
+          "summary": "OUTCOME: assisted/autonomous -- the actuation executes with the operator's live session authority. Operator PII arrives via identity_ref indirection and is injected here, never through the model.",
+          "data": ["secrets", "operator-input"]
+        },
+        {
+          "id": "receipt",
+          "from": "managed-cdp-browser",
+          "to": "browser-actuation-tools",
+          "action": "capture screenshot receipt",
+          "kind": "artifact",
+          "summary": "A consequential step writes a receipt: once the agent moves on, there is otherwise no way to know whether the application was really submitted.",
+          "data": ["tool-artifacts"]
+        }
+      ],
+      "guarantees": ["Actuation is only possible against a ref from a page actually read (read-then-act).", "Shadow mode is the default and is enforced at the browser chokepoint, not in the tools.", "browser_evaluate is default-gated as RCE-equivalent whenever the browser runtime is enabled.", "Operator PII never enters the model context or durable tool-input records."],
+      "knownGaps": ["Prompt injection from page content is not solvable by a 7-9B local model; containment is structural (shadow default, gated evaluate, ref constraint), not model judgement.", "The functional gate is not yet met: an agent locating, applying to, and recording a real posting end-to-end remains unproven, which is why this flow is status: partial."],
+      "observability": ["Screenshot receipts under <workspace>/receipts", "tool_calls ledger with the actuated ref", "turn_diagnostic_events"],
+      "verification": ["internal/browser + internal/agent/tools tests", "Local-only actuation runs on the RTX 3080 (Qwen2.5-14B)"],
+      "failureBehavior": ["Fails CLOSED: an unparseable or unknown execution mode normalizes to shadow rather than to actuation.", "A ref that is not in the live set is re-grounded against a fresh read or refused -- never actuated blind.", "A stale ref (the page moved under the agent) returns fresh refs inline rather than silently acting on the wrong element.", "If the browser cannot be reached the tool reports the failure; it is never swallowed into a plausible-sounding answer."]
     }
   ]
 }
