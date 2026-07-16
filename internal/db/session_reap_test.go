@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 	"time"
 
@@ -141,4 +142,97 @@ func TestRepairAgedExpiredSessions_RetentionFloor(t *testing.T) {
 		t.Fatalf("0 must mean the %d-day default, not an unbounded reap (%d reaped)",
 			core.DefaultSessionRetentionDays, n)
 	}
+}
+
+// TestSessionCascade_CoversEverySessionForeignKey is a structural guard against
+// "recurring-source #1": a session-scoped dependent added later, carrying a sessions(id) FK
+// with no ON DELETE CASCADE and no entry in deleteSessionCascade.
+//
+// WHY structural rather than one test per table: session_digests was exactly this bug and it
+// shipped. Under foreign_keys=ON its FK made DELETE FROM sessions fail with error 787, which
+// broke BOTH the age reaper and the user's own "delete this conversation" — a data-loss-adjacent
+// failure that no amount of per-table testing would have predicted, because the defect is
+// introduced by the NEXT table someone adds. This asks SQLite for the real FK graph, so a new
+// dependent fails here the day it is created rather than the day a reap hits it in production.
+func TestSessionCascade_CoversEverySessionForeignKey(t *testing.T) {
+	store := openTestStore(t)
+	ctx := context.Background()
+
+	rows, err := store.QueryContext(ctx,
+		`SELECT m.name FROM sqlite_master m
+		  WHERE m.type = 'table' AND m.name NOT LIKE 'sqlite_%'
+		  ORDER BY m.name`)
+	if err != nil {
+		t.Fatalf("enumerate tables: %v", err)
+	}
+	var tables []string
+	for rows.Next() {
+		var n string
+		if err := rows.Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		tables = append(tables, n)
+	}
+	_ = rows.Close()
+
+	// working_memory is the one deliberate exclusion: its session_id is provenance, not
+	// ownership, so the agent's executive state outlives the session (repairAgencyChurnArtifacts
+	// owns its lifecycle). It carries no sessions(id) FK, so it cannot block a delete.
+	var blocking []string
+	for _, tbl := range tables {
+		fks, err := store.QueryContext(ctx, `SELECT "table", on_delete FROM pragma_foreign_key_list(?)`, tbl)
+		if err != nil {
+			t.Fatalf("fk list for %s: %v", tbl, err)
+		}
+		for fks.Next() {
+			var parent, onDelete string
+			if err := fks.Scan(&parent, &onDelete); err != nil {
+				t.Fatal(err)
+			}
+			if parent != "sessions" || onDelete == "CASCADE" {
+				continue // SQLite reclaims it for us
+			}
+			// A hard FK to sessions: deleteSessionCascade MUST delete it first or the
+			// parent delete fails under foreign_keys=ON.
+			if !cascadeDeletes(t, store, tbl) {
+				blocking = append(blocking, tbl)
+			}
+		}
+		_ = fks.Close()
+	}
+
+	if len(blocking) > 0 {
+		t.Errorf("these tables hold a sessions(id) FK with no ON DELETE CASCADE and are NOT deleted by "+
+			"deleteSessionCascade, so a session carrying one of their rows cannot be deleted at all "+
+			"(FK error 787) — breaking both the age reaper and user-initiated delete.\n"+
+			"Add each to deleteSessionCascade (repository.go), children-first:\n  %v", blocking)
+	}
+}
+
+// cascadeDeletes reports whether deleteSessionCascade actually removes tbl's rows, proven by
+// running it rather than by grepping source: a real session with a real child row must leave
+// zero rows behind. Behaviour, not a declaration that can drift out of date.
+func cascadeDeletes(t *testing.T, store *Store, tbl string) bool {
+	t.Helper()
+	ctx := context.Background()
+	sid := "cascade-probe-" + tbl
+	tid := "cascade-probe-turn-" + tbl
+	insReapSession(t, store, sid, "expired", "2020-01-01 00:00:00")
+	insReapTurn(t, store, tid, sid, "2020-01-01 00:00:00")
+
+	parents := map[string]string{"session_id": sid, "turn_id": tid}
+	if err := insertProbeRow(ctx, store, tbl, "probe-"+tbl, "2020-01-01 00:00:00", parents); err != nil {
+		t.Fatalf("insert probe row into %s: %v", tbl, err)
+	}
+	if err := store.InTx(ctx, func(tx *sql.Tx) error {
+		return deleteSessionCascade(ctx, tx, sid)
+	}); err != nil {
+		return false // the cascade could not even complete: definitionally not covered
+	}
+	var n int
+	if err := store.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM "+tbl+" WHERE session_id = ?", sid).Scan(&n); err != nil {
+		t.Fatalf("count %s: %v", tbl, err)
+	}
+	return n == 0
 }
