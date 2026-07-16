@@ -17,6 +17,7 @@ import (
 	"roboticus/internal/api"
 	"roboticus/internal/api/routes"
 	"roboticus/internal/browser"
+	"roboticus/internal/browserruntime"
 	"roboticus/internal/channel"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
@@ -220,7 +221,7 @@ func (b *daemonBuilder) phasePipeline() {
 			}
 			bcfg.ProfileDir = filepath.Join(base, "browser-profile")
 		}
-		b.browser = browser.NewBrowser(browser.ConfigFromCore(bcfg, b.cfg.SandboxApplier()))
+		b.browser = browser.NewBrowser(browserruntime.ConfigFromCore(bcfg, b.cfg.SandboxApplier()))
 	}
 
 	b.eventBus = api.NewEventBus(256)

@@ -9,8 +9,6 @@ import (
 	"sync"
 
 	"github.com/rs/zerolog/log"
-
-	"roboticus/internal/core"
 	"roboticus/internal/httpx"
 )
 
@@ -18,7 +16,7 @@ import (
 const (
 	DefaultCDPPort          = 9222
 	DefaultTimeoutSeconds   = 30
-	BackendNativeCDP        = core.DefaultBrowserBackend
+	BackendNativeCDP        = "native_cdp"
 	BackendCarbonyl         = "carbonyl"
 	BackendAgentBrowser     = "agent_browser"
 	BackendAgentBrowserDash = "agent-browser"
