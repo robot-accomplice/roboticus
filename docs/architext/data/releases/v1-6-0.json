@@ -458,12 +458,12 @@
         "id": "audit-low-batch",
         "title": "Audit LOW remediation batch",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "in-progress",
         "priority": "low",
         "owner": "maintainer",
         "workstreamId": "audit-remediation-v160",
         "dependsOn": [],
-        "summary": "ListSessions orders by the frozen updated_at (meaningless recency for active sessions). Self-disabling t.Skips where fixtures drifted. Brittle prose/log-string assertions (~68 files). engine/events and testutil/ misplaced outside internal/. Repo-root clutter (gitignored but obscures what is load-bearing).",
+        "summary": "PARTIALLY FIXED. DONE: (1) ListSessions now ranks by REAL activity (74e5bb74) -- it ordered by updated_at, which is bumped ONLY on archive, so 'recent sessions' put the most recently ARCHIVED session first while a conversation used minutes ago sank to its creation date. Same trap the expiry predicate documents and the H1 reap had to avoid; recency now derives from last turn/message, the SAME basis expiry and reap use, so all three agree instead of each inventing their own notion. Deliberately NOT fixed by bumping updated_at per turn: that puts a write on the serialized writer for every turn, which is why the column is archive-only. (2) The self-disabling t.Skip is gone (31888aab): TestRunVerifierPass_ForgivenAnswerIsTerminal skipped ITSELF on fixture drift -- the guard would stop being tested while CI stayed green. It passes today, so the skip was a latent trap, not an active one; drift now FAILS loudly. Audited the other t.Skips: all environment-gated (POSIX sh, Windows ACL, unset SCAFFOLD_REPLAY_DIR, absent codesign) and legitimately left alone. REMAINING (all structural, no behavioral defect): brittle prose/log-string assertions across ~68 files; engine/events + testutil/ sitting outside internal/; repo-root clutter. These are the same class as H2/H9 -- mechanical moves with broad blast radius and no failing behavior -- so they belong with that work rather than ahead of it.",
         "evidence": [
           "fable audit 2026-07-16 LOW"
         ]
@@ -494,8 +494,8 @@
     "workstreams": 5,
     "blockers": 0,
     "complete": 21,
-    "inProgress": 1,
-    "planned": 4,
+    "inProgress": 2,
+    "planned": 3,
     "stretch": 0
   },
   "file": "v1-6-0.json"
