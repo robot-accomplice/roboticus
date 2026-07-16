@@ -307,6 +307,12 @@ func (l *Loop) recordToolExecution(ctx context.Context, rec ToolExecutionRecord)
 
 func (l *Loop) addToolResultAndRecord(ctx context.Context, session *Session, tc llm.ToolCall, toolName, input, output, status string, isError bool, durationMs int64) {
 	session.AddToolResult(tc.ID, toolName, output, isError)
+	// A read_page result is ~85% element records whose refs die at the next navigation. Reclaim the
+	// dead ones the moment a newer read supersedes them, or a dozen reads blow the model's context
+	// carrying vocabulary the agent is forbidden to use (the functional-gate gate died exactly there).
+	if toolName == readPageToolName && !isError {
+		compactSupersededReadPages(session)
+	}
 	l.recordToolExecution(ctx, ToolExecutionRecord{
 		TurnID:     core.TurnIDFromCtx(ctx),
 		ToolCallID: tc.ID,
