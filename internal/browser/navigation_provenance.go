@@ -28,6 +28,10 @@ type navProvenance struct {
 	// parameter constrained to this enum), making a fabricated ref unrepresentable at generation rather
 	// than rejected after the fact. Cleared on a hard navigation (the prior page's refs are gone).
 	currentRefs []string
+	// actuatedSinceRead records that an actuation has LANDED since the last read_page. While set, a
+	// ref-targeted action is refused: the refs the agent holds describe the pre-actuation page, so a
+	// ref is a claim about an element it has not observed. Cleared by a read, set by a landed click.
+	actuatedSinceRead bool
 }
 
 func newNavProvenance() *navProvenance {
@@ -127,12 +131,59 @@ func (p *navProvenance) refs() []string {
 }
 
 // markReadStamped records that a browser_read_page has run for the current page (refs handed to the
-// agent), arming the selector curb.
+// agent), arming the selector curb. It also reopens ref-targeted actuation: the agent has now OBSERVED
+// what the refs mean, which is the whole precondition staleRefCurbRefusal enforces.
 func (p *navProvenance) markReadStamped() {
 	p.mu.Lock()
 	p.readSinceNav = true
+	p.actuatedSinceRead = false
 	p.mu.Unlock()
 }
+
+// markActuated records that an actuation LANDED, closing the gate on ref-targeted actions until the
+// agent reads the page again. Called only on a successful click: an action that never fired (a curb
+// refusal, a stale ref) changed nothing and must not cost a re-read.
+func (p *navProvenance) markActuated() {
+	p.mu.Lock()
+	p.actuatedSinceRead = true
+	p.mu.Unlock()
+}
+
+// staleRefCurbRefusal refuses a ref-targeted action taken after an actuation with no intervening read.
+//
+// The failure it exists to stop, recorded 2026-07-16 14:31 (see read_since_actuation_test.go): the
+// agent clicked e33 "Apply", never re-read, and typed its identity fields onto e34..e41 -- one field
+// per consecutive ref, in order, on refs it had never observed as a form. Those refs WERE live (a read
+// 14 seconds earlier armed them), so the grounding check passed them; they simply meant something
+// else. A ref is a claim about what an element IS, and after an actuation the agent's basis for that
+// claim is a page it has not looked at.
+//
+// It FAILS CLOSED, and deliberately leaves currentRefs and readSinceNav intact. The reverted first
+// attempt (cadff481) enforced this by CLEARING the ref set, which fails open: constrainBrowserRefsToLiveSet,
+// enforceGroundedActuationRef and selectorCurbRefusal all treat an empty set as "nothing to shape" and
+// disarm together, handing back the CSS-selector lever. Refusing adds a check; clearing removed three.
+//
+// This is a guard, not shaping: the model can still emit a stale ref and be refused. Shaping it away
+// (dropping the stale enum at decode) is the better mechanism and is not done here -- the obvious
+// route, emptying the ref enum, is exactly the fail-open that was just reverted.
+func (p *navProvenance) staleRefCurbRefusal(action *BrowserAction) *ActionResult {
+	if action == nil || action.Ref == "" {
+		return nil // a selector action is the selector curb's business
+	}
+	p.mu.Lock()
+	gated := p.actuatedSinceRead
+	p.mu.Unlock()
+	if !gated {
+		return nil
+	}
+	return &ActionResult{Error: staleRefCurbError}
+}
+
+// staleRefCurbError names the way out, so the model re-reads rather than retrying the same ref.
+const staleRefCurbError = "action refused: you have acted on this page (a click) and have NOT read it since, so " +
+	"the element refs you hold describe the page as it was BEFORE that action. Do NOT guess which ref a " +
+	"field is now, and do NOT assume a form appeared at the next refs in sequence. Call browser_read_page " +
+	"first and target a ref from that new result."
 
 // clearReadStamped runs on a hard navigation: the page changed, so the prior page's refs are gone and
 // the live ref set is emptied until the new page is read.

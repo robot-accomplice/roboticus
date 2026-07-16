@@ -226,14 +226,29 @@ func (b *Browser) cdpClick(ctx context.Context, action *BrowserAction) ActionRes
 		r.Action = ActionClick
 		return *r
 	}
+	if r := b.nav.staleRefCurbRefusal(action); r != nil {
+		r.Action = ActionClick
+		return *r
+	}
 	script := fmt.Sprintf(`(function(){var el=%s;if(!el)throw new Error(%q);el.click();return true;})()`, elementLookupJS(action), staleRefError)
 	res := b.cdpEvaluate(ctx, script)
 	res.Action = ActionClick
-	return b.recoverStaleRef(ctx, res)
+	res = b.recoverStaleRef(ctx, res)
+	// A click that LANDED may have changed the page, so every ref the agent holds now describes a page
+	// it has not looked at. Close the gate until it reads again. Gated on Success so a refused or
+	// stale click -- which changed nothing -- does not cost a needless re-read.
+	if res.Success {
+		b.nav.markActuated()
+	}
+	return res
 }
 
 func (b *Browser) cdpType(ctx context.Context, action *BrowserAction) ActionResult {
 	if r := b.selectorCurbRefusal(action); r != nil {
+		r.Action = ActionType
+		return *r
+	}
+	if r := b.nav.staleRefCurbRefusal(action); r != nil {
 		r.Action = ActionType
 		return *r
 	}
@@ -354,6 +369,12 @@ func cdpTypeScript(action *BrowserAction) string {
 func (b *Browser) cdpSetFileInput(ctx context.Context, action *BrowserAction) ActionResult {
 	if b.session == nil {
 		return ActionResult{Action: ActionSetFileInput, Error: "no CDP session"}
+	}
+	// Ref-targeted like click/type, and on the same recorded turn: 14:32:17, right after the identity
+	// fields went onto e34..e41, the agent attached the document by a ref from the same unobserved page.
+	if r := b.nav.staleRefCurbRefusal(action); r != nil {
+		r.Action = ActionSetFileInput
+		return *r
 	}
 	evalRes, err := b.session.SendCommand(ctx, "Runtime.evaluate", map[string]any{
 		"expression":    elementLookupJS(action),
