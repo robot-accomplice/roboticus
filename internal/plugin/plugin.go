@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -22,6 +23,10 @@ type PermissionPolicy struct {
 	AllowedInterpreters []string `json:"allowed_interpreters,omitempty"`
 	MaxOutputBytes      int      `json:"max_output_bytes,omitempty"`
 	SandboxEnv          bool     `json:"sandbox_env"`
+	// Sandbox confines the script child at the OS level (Config.ScriptSandboxApplier).
+	// nil = unconfined, the posture when sandboxing is disabled. Not serialized: it is a
+	// live hook, and the operator's sandbox settings are already reported from config.
+	Sandbox func(*exec.Cmd) `json:"-"`
 }
 
 type pluginEntry struct {

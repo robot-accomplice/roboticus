@@ -222,6 +222,7 @@ func BuildRegistry(cfg *core.Config, initPlugins bool) (*plugin.Registry, error)
 		AllowedInterpreters: append([]string(nil), cfg.Skills.AllowedInterpreters...),
 		MaxOutputBytes:      cfg.Skills.ScriptMaxOutputBytes,
 		SandboxEnv:          cfg.Skills.SandboxEnv,
+		Sandbox:             cfg.ScriptSandboxApplier(),
 	})
 
 	dir := strings.TrimSpace(cfg.Plugins.Dir)

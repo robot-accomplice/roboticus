@@ -107,6 +107,7 @@ func (sp *ScriptPlugin) ExecuteTool(ctx context.Context, toolName string, input 
 		MaxOutputBytes:      sp.policy.MaxOutputBytes,
 		SandboxEnv:          sp.policy.SandboxEnv,
 		BaseEnv:             baseEnv,
+		Sandbox:             sp.policy.Sandbox,
 		Runner:              sp.runner,
 	})
 	if err != nil {
