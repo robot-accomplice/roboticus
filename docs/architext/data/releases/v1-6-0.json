@@ -241,20 +241,56 @@
         ]
       },
       {
-        "id": "audit-h1-retention-reaper",
-        "title": "H1: unbounded DB growth (no age-based reclaim) - the repeat-outage vector",
+        "id": "audit-c2b-inert-skills-knobs",
+        "title": "C2-adjacent: skills.* knobs the operator can set that do NOTHING (inert-config class)",
         "kind": "bug-fix",
         "status": "planned",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "audit-remediation-v160",
         "dependsOn": [],
-        "summary": "The turns family (turns, context_snapshots, session_messages, sessions) and inference_costs have no age-based reclaim. repairExpiredSessions MARKS sessions expired but nothing deletes them (hygiene_recurring.go:238); inference_costs is not even in the delete cascade. retention_registry.go labels these 'prune by age' and the enumeration test asserts CLASSIFICATION, not enforcement - a green test masking the exact vector of the 2026-06-26 1.29GB stall. FIX: age-driven session-cascade reaper + inference_costs retention + strengthen the test to FAIL when an age-bounded table has no prune rule.",
+        "summary": "Found while fixing C2; NOT in the fable audit. The recurring configured-on-but-functionally-inert class, in the skills script surface. VERIFIED by reference count: skills.script_timeout_seconds, skills.network_allowed, and skills.workspace_dir have ZERO live readers - an operator can set them and nothing happens. (skills.script_max_memory_bytes was a fourth, fixed in 025ab852; it was defaulted to 256 MiB AND asserted by a config test while read by no code - coverage theatre.) script_timeout_seconds is the sharpest: the live plugin path takes its bound from the PLUGIN'S OWN manifest.TimeoutSeconds (plugin/script.go:34-36) with a hardcoded 30s literal default, so the plugin self-declares its limit and the operator's config cannot bound it - a plugin declaring TimeoutSeconds=86400 is honored. FIX: make the operator's config the CEILING on a plugin-declared timeout (not merely a default), retire the magic 30s literal to a named constant, and either wire or remove network_allowed/workspace_dir - a knob that lies to the operator is worse than an absent one.",
         "evidence": [
-          "fable audit 2026-07-16 H1",
-          "internal/db/hygiene_recurring.go:238",
-          "internal/db/retention_registry.go",
-          "prior incident: 2026-06-26 1.29GB stall"
+          "found during C2 remediation 2026-07-16, not in the fable audit",
+          "internal/plugin/script.go:34-36 (manifest-declared timeout + hardcoded 30s)",
+          "internal/core/config_subsystems.go (SkillsConfig: 3 knobs, 0 live readers)",
+          "025ab852 (the fourth knob, script_max_memory_bytes, now live)"
+        ]
+      },
+      {
+        "id": "audit-h1-retention-reaper",
+        "title": "H1: unbounded DB growth (no age-based reclaim) - the repeat-outage vector",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation-v160",
+        "dependsOn": [],
+        "summary": "FIXED a9a76f1c + 5b39034c + c076f476 + 73597c62. Audit was right and UNDERSTATED it. Measured: 26 of 31 tables classified retentionAgeBounded were pruned by NOTHING, and the entire 9-table retentionUserDecided bucket ('the user sets the lifetime') had no config knob and no prune at all - keep-forever wearing a classification claiming a choice never offered. Root cause sharper than 'no reaper': deleteSessionCascade ALWAYS worked but nothing ever TRIGGERED it by age, so the cascade had no trigger and the session family grew forever. FIX (4 parts): (1) repairAgedExpiredSessions reaps dormant expired sessions, keyed on DORMANCY not created_at (a 200-day-old session active last week must not die the moment it expires; updated_at is only bumped on archive - the 2026-06-26 premortem trap); window = new sessions.retention_days (default 90, floored 30) since this deletes the USER's conversation history. (2) 17 standalone tables given declared age rules. (3) retention.financial_days/audit_days/security_days + reap for the user-decided bucket, EDUCATE-never-forbid (a sub-floor window is honored + logged, only 0 = default, so an unset knob can never read as 'delete the books'). (4) THE SYSTEMIC FIX: enforcement is now proven by RECLAMATION, not classification - TestRetention_EveryAgeBoundedTableIsActuallyReclaimed inserts a 400-day-old row into every table, runs REAL hygiene, asserts it is gone. A declaration cannot catch a missing mechanism because the declaration is what lied. That test immediately found 2 defects nobody had named: `tasks` (repairStaleDeadTasks prunes only source=<one> AND status='pending', so COMPLETED tasks were never reclaimed - a narrow rule making the table look covered) and `hygiene_log` (stamps sweep_at not created_at, invisible to every created_at-keyed prune AND to the enumeration test policing it). All RED-verified before GREEN.",
+        "evidence": [
+          "fable audit 2026-07-16 H1 (understated: bucket-wide, not just inference_costs)",
+          "a9a76f1c (session reaper - the cascade's missing age trigger)",
+          "c076f476 (reclamation-based enforcement + 17 tables closed)",
+          "73597c62 (user-decided bucket: per-class knobs + reap + educate-not-forbid)",
+          "internal/db/retention_reclamation_test.go (proves reclamation, not classification)",
+          "internal/db/hygiene_retention_age_rules.go"
+        ]
+      },
+      {
+        "id": "audit-h1b-session-digests-fk-block",
+        "title": "H1-adjacent: session_digests FK blocked EVERY session delete (error 787), incl. the user's own",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation-v160",
+        "dependsOn": [],
+        "summary": "FIXED 5b39034c. Found while building the H1 reaper; NOT in the fable audit. session_digests.session_id is NOT NULL REFERENCES sessions(id) with NO ON DELETE CASCADE, and deleteSessionCascade never deleted it. Under foreign_keys=ON (DSN, store.go:88) any session carrying a digest could not be deleted AT ALL: 'FOREIGN KEY constraint failed (787)'. This broke the new age reaper AND - pre-existing and user-facing - the user's own 'delete this conversation' (DeleteSession) for every digest-bearing session, since session_digests shipped. Reproduced from recorded state (error 787 verbatim) before fixing. Fixed systemically: enumerating every sessions(id) FK against the cascade proved session_digests was the ONLY dependent missing, so the fix is exact rather than speculative. It is the newest instance of the cascade's documented 'recurring-source #1' class. Added TestSessionCascade_CoversEverySessionForeignKey, which reads the REAL FK graph (pragma_foreign_key_list) and proves coverage by RUNNING the cascade against a probe row - per-table tests could not catch this class because the defect arrives with the NEXT table someone adds.",
+        "evidence": [
+          "found during H1 remediation 2026-07-16, not in the fable audit",
+          "5b39034c (fix + structural guard)",
+          "internal/db/repository.go (cascade: session_digests added, FK-ordered)",
+          "internal/db/session_reap_test.go (TestSessionCascade_CoversEverySessionForeignKey)"
         ]
       },
       {
@@ -448,10 +484,10 @@
   },
   "counts": {
     "features": 5,
-    "bugFixes": 15,
+    "bugFixes": 17,
     "workstreams": 5,
     "blockers": 0,
-    "complete": 11,
+    "complete": 14,
     "inProgress": 0,
     "planned": 13,
     "stretch": 0
