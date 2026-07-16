@@ -58,6 +58,9 @@ func installGlobalMiddleware(ctx context.Context, r chi.Router, state *AppState)
 			timeout(next).ServeHTTP(w, r)
 		})
 	})
+	// Refuse cross-origin browser requests (drive-by RCE) before any route; honors the operator's
+	// explicit cors.allowed_origins. Must precede CORS/auth.
+	r.Use(SameOriginGuard(state.Config.CORS.AllowedOrigins))
 	r.Use(SecurityHeaders)
 	r.Use(CORSMiddleware(state.Config.CORS.AllowedOrigins, state.Config.CORS.MaxAgeSeconds))
 	r.Use(BodyLimit(1 << 20)) // 1MB
