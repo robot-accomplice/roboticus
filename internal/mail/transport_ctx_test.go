@@ -100,7 +100,7 @@ func TestMailConn_StalledReadHitsTheIOTimeout(t *testing.T) {
 	if !ok {
 		t.Fatalf("dialMailTransport must return a guarded connection, got %T", conn)
 	}
-	_ = mc.Conn.SetReadDeadline(time.Now().Add(50 * time.Millisecond))
+	_ = mc.SetReadDeadline(time.Now().Add(50 * time.Millisecond))
 
 	buf := make([]byte, 1)
 	_, err = mc.Conn.Read(buf)

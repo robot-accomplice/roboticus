@@ -69,12 +69,12 @@ type mailConn struct {
 }
 
 func (c *mailConn) Read(b []byte) (int, error) {
-	_ = c.Conn.SetReadDeadline(time.Now().Add(mailIOTimeout))
+	_ = c.SetReadDeadline(time.Now().Add(mailIOTimeout))
 	return c.Conn.Read(b)
 }
 
 func (c *mailConn) Write(b []byte) (int, error) {
-	_ = c.Conn.SetWriteDeadline(time.Now().Add(mailIOTimeout))
+	_ = c.SetWriteDeadline(time.Now().Add(mailIOTimeout))
 	return c.Conn.Write(b)
 }
 
