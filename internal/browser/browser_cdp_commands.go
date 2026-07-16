@@ -91,6 +91,27 @@ func (b *Browser) cdpScreenshot(ctx context.Context) ActionResult {
 // data-rbt-ref so a later click/type can find it back, and returns a bounded, PII-safe record set
 // (no input values; href pathname only). This turns read_page into the single source of real element
 // references so the agent targets observed elements instead of guessing CSS selectors.
+//
+// The `name` chain is the field's IDENTITY, and its order is the design. It was aria-label -> name
+// attr -> placeholder -> textContent, which named every labeled form field "": an <input> is a void
+// element with no textContent, Angular reactive forms (example-filing.test) bind via formControlName and set
+// no name attr, and neither aria-label nor placeholder is required of anyone. So the agent received
+// anonymous boxes and had to guess which was the surname -- and its guesses landed on the elements
+// that DID have names, which are exactly the nav links and buttons with textContent. We recorded that
+// as the model fabricating.
+//
+// Order, strongest statement of identity first:
+//  1. aria-label      -- the author naming the element outright.
+//  2. label text      -- el.labels is the DOM's OWN association (both <label for> and wrapping), so we
+//     do not reimplement the matching; getElementById/[for] are fallbacks for hosts
+//     where .labels is absent, and closest('label') covers an unassociated wrapper.
+//  3. name attr / placeholder / textContent -- the prior chain, kept intact for non-field elements.
+//
+// autocomplete is carried separately rather than folded into the name: it is a W3C-standardized
+// statement of what a field IS (given-name, family-name, email...), language-independent, which a
+// label on a de/fr/it site is not. Whether example-filing.test sets it is UNMEASURED -- the form needs an
+// authenticated session -- so it is an additional signal, never a required one, and its presence in a
+// real read_page result is how we find out.
 const readPageJS = `(function(){
   var txt=(document.body?document.body.innerText:'').replace(/\n\s*\n\s*\n+/g,'\n\n');
   var out={url:document.URL,title:document.title,text:txt,elements:[]};
@@ -104,11 +125,21 @@ const readPageJS = `(function(){
     if(st.visibility==='hidden'||st.display==='none')continue;
     if(el.disabled)continue;
     var ref='e'+n;el.setAttribute('data-rbt-ref',ref);
-    var name=((el.getAttribute('aria-label')||el.getAttribute('name')||el.getAttribute('placeholder')||(el.textContent||'').trim()||'')+'').replace(/\s+/g,' ').slice(0,60);
+    var lbl='';
+    try{
+      var lb=el.getAttribute('aria-labelledby');
+      if(lb){lb.split(/\s+/).forEach(function(id){var t=document.getElementById(id);if(t)lbl+=' '+(t.textContent||'')})}
+      if(!lbl.trim()&&el.labels&&el.labels.length){for(var j=0;j<el.labels.length;j++)lbl+=' '+(el.labels[j].textContent||'')}
+      if(!lbl.trim()&&el.id){var ex=document.querySelector('label[for="'+CSS.escape(el.id)+'"]');if(ex)lbl=ex.textContent||''}
+      if(!lbl.trim()){var w=el.closest('label');if(w)lbl=w.textContent||''}
+    }catch(e){}
+    var name=((el.getAttribute('aria-label')||lbl.trim()||el.getAttribute('name')||el.getAttribute('placeholder')||(el.textContent||'').trim()||'')+'').replace(/\s+/g,' ').slice(0,60);
     var href=el.getAttribute('href')||'';
     if(href){try{href=new URL(href,document.baseURI).href}catch(e){}}
     var rec={ref:ref,tag:el.tagName.toLowerCase(),role:el.getAttribute('role')||'',name:name};
     if(el.type)rec.type=el.type;
+    var ac=el.getAttribute('autocomplete');if(ac&&ac!=='off')rec.autocomplete=ac;
+    if(el.required)rec.required=true;
     if(href)rec.href=href;
     out.elements.push(rec);n++;
   }
@@ -186,7 +217,14 @@ func (b *Browser) cdpClick(ctx context.Context, action *BrowserAction) ActionRes
 	script := fmt.Sprintf(`(function(){var el=%s;if(!el)throw new Error(%q);el.click();return true;})()`, elementLookupJS(action), staleRefError)
 	res := b.cdpEvaluate(ctx, script)
 	res.Action = ActionClick
-	return b.recoverStaleRef(ctx, res)
+	res = b.recoverStaleRef(ctx, res)
+	// A click that landed may have changed the DOM without a navigation, so the refs the agent holds
+	// now describe a page that no longer exists. Gated on Success: a click that never fired (a curb
+	// refusal, a stale ref) changed nothing, and invalidating there would cost a re-read for no reason.
+	if res.Success {
+		b.nav.invalidateRefsOnActuation()
+	}
+	return res
 }
 
 func (b *Browser) cdpType(ctx context.Context, action *BrowserAction) ActionResult {

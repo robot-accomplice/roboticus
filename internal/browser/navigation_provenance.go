@@ -143,6 +143,22 @@ func (p *navProvenance) clearReadStamped() {
 	p.mu.Unlock()
 }
 
+// invalidateRefsOnActuation runs after a click: the refs the agent holds describe the PRE-click DOM,
+// and a click is exactly what changes it. Recorded consequence of not doing this (2026-07-16): the
+// agent read a job posting, clicked "Apply", the site swapped the DOM in place (an SPA route change,
+// so no Page.navigate and no clearReadStamped), and the posting's refs stayed live. The operator's
+// identity was then typed into the posting's chrome, and every downstream check passed it because the
+// refs WERE in the live set. The set was the thing that lied.
+//
+// This is a presumption, not a detection: we cannot know whether a given click mutated the DOM, and a
+// wrong "no" is unrecoverable while a wrong "yes" costs one browser_read_page. So the same thing that
+// makes a click useful -- it changes the page -- is what makes the prior refs unusable. Read-first is
+// the mechanism: the next ref-targeted action is impossible until a re-read re-arms the set, so a
+// stale-ref actuation is never generated rather than caught after the fact.
+func (p *navProvenance) invalidateRefsOnActuation() {
+	p.clearReadStamped()
+}
+
 // hasReadStamped reports whether the agent has read the current page (has refs) since the last hard nav.
 func (p *navProvenance) hasReadStamped() bool {
 	p.mu.Lock()
