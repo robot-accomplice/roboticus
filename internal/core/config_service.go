@@ -160,7 +160,7 @@ func applyConfigPatchAtPathLocked(ctx context.Context, store DBExecer, path stri
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return path, fmt.Errorf("failed to create config dir: %w", err)
 	}
-	if err := atomicWriteFile(path, tomlBytes, 0o644); err != nil {
+	if err := atomicWriteFile(path, tomlBytes, ConfigFilePerm); err != nil {
 		return path, fmt.Errorf("failed to write config file: %w", err)
 	}
 
@@ -444,7 +444,7 @@ func WriteConfigRawToPathWithOptions(path string, content []byte, opts ConfigPat
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return path, fmt.Errorf("create config dir: %w", err)
 	}
-	if err := atomicWriteFile(path, content, 0o644); err != nil {
+	if err := atomicWriteFile(path, content, ConfigFilePerm); err != nil {
 		return path, fmt.Errorf("write config: %w", err)
 	}
 	return path, nil

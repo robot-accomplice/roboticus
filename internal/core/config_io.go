@@ -23,6 +23,13 @@ func safeUnmarshalConfig(content []byte) (cfg Config, err error) {
 	return cfg, nil
 }
 
+// ConfigFilePerm is the mode every config write uses: OWNER-ONLY.
+//
+// The config carries inline provider api_key values, so writing it 0o644 leaked every credential
+// to any other local user on the machine — a world-readable secrets file. 0o600 costs nothing: the
+// daemon and CLI run as the config's owner, which is the only party with any business reading it.
+const ConfigFilePerm = 0o600
+
 // atomicWriteFile writes content to path atomically via a sibling temp file +
 // os.Rename, so a crash / disk-full / SIGKILL mid-write can never truncate the live
 // config: a reader sees either the complete old file or the complete new one.
