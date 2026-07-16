@@ -92,13 +92,20 @@ func (b *Browser) cdpScreenshot(ctx context.Context) ActionResult {
 // (no input values; href pathname only). This turns read_page into the single source of real element
 // references so the agent targets observed elements instead of guessing CSS selectors.
 //
-// The `name` chain is the field's IDENTITY, and its order is the design. It was aria-label -> name
-// attr -> placeholder -> textContent, which named every labeled form field "": an <input> is a void
-// element with no textContent, Angular reactive forms (example-filing.test) bind via formControlName and set
-// no name attr, and neither aria-label nor placeholder is required of anyone. So the agent received
-// anonymous boxes and had to guess which was the surname -- and its guesses landed on the elements
-// that DID have names, which are exactly the nav links and buttons with textContent. We recorded that
-// as the model fabricating.
+// The `name` chain is the field's IDENTITY. It was aria-label -> name attr -> placeholder ->
+// textContent, which names a label-only field "": an <input> is a void element with no textContent,
+// Angular reactive forms bind via formControlName and set no name attr, and neither aria-label nor
+// placeholder is required of anyone. Verified by running this JS against a real DOM; scoped to forms
+// setting none of those attributes (a plain HTML form with name="firstname" was always named, and a
+// <select> is named by its option text).
+//
+// NOT the cause of the 2026-07-16 gate failures, despite an earlier claim in this comment that it
+// was. The record refutes that: at 14:30:49 the agent read the listing page (16.5KB, untruncated),
+// clicked e33 "Apply", did NOT re-read, and typed identity into e34..e40 -- which that read shows
+// were "Price estimate from example-target.test", "See my results", "Example Vendor AG", "See vendor profile", "4
+// jobs". Every one of them NAMED. It walked forward from the ref it had just clicked and ignored the
+// names entirely. This chain fixes a real defect that had no part in that incident; the stale-ref
+// re-read gap did.
 //
 // Order, strongest statement of identity first:
 //  1. aria-label      -- the author naming the element outright.
@@ -126,12 +133,17 @@ const readPageJS = `(function(){
     if(el.disabled)continue;
     var ref='e'+n;el.setAttribute('data-rbt-ref',ref);
     var lbl='';
+    // Label resolution applies to FORM CONTROLS only. Running it for every element lets an <a> or
+    // <button> nested inside a <label> inherit that label's text: a link inside a consent checkbox's
+    // label would be named "I accept the Terms" -- identical to the checkbox, and preempting its own
+    // textContent. .labels exists only on labelable elements, which is exactly this set.
+    var lblbl=/^(input|select|textarea|meter|output|progress)$/.test(el.tagName.toLowerCase());
     try{
       var lb=el.getAttribute('aria-labelledby');
       if(lb){lb.split(/\s+/).forEach(function(id){var t=document.getElementById(id);if(t)lbl+=' '+(t.textContent||'')})}
-      if(!lbl.trim()&&el.labels&&el.labels.length){for(var j=0;j<el.labels.length;j++)lbl+=' '+(el.labels[j].textContent||'')}
-      if(!lbl.trim()&&el.id){var ex=document.querySelector('label[for="'+CSS.escape(el.id)+'"]');if(ex)lbl=ex.textContent||''}
-      if(!lbl.trim()){var w=el.closest('label');if(w)lbl=w.textContent||''}
+      if(lblbl&&!lbl.trim()&&el.labels&&el.labels.length){for(var j=0;j<el.labels.length;j++)lbl+=' '+(el.labels[j].textContent||'')}
+      if(lblbl&&!lbl.trim()&&el.id&&window.CSS&&CSS.escape){var ex=document.querySelector('label[for="'+CSS.escape(el.id)+'"]');if(ex)lbl=ex.textContent||''}
+      if(lblbl&&!lbl.trim()){var w=el.closest('label');if(w)lbl=w.textContent||''}
     }catch(e){}
     var name=((el.getAttribute('aria-label')||lbl.trim()||el.getAttribute('name')||el.getAttribute('placeholder')||(el.textContent||'').trim()||'')+'').replace(/\s+/g,' ').slice(0,60);
     var href=el.getAttribute('href')||'';
@@ -217,14 +229,7 @@ func (b *Browser) cdpClick(ctx context.Context, action *BrowserAction) ActionRes
 	script := fmt.Sprintf(`(function(){var el=%s;if(!el)throw new Error(%q);el.click();return true;})()`, elementLookupJS(action), staleRefError)
 	res := b.cdpEvaluate(ctx, script)
 	res.Action = ActionClick
-	res = b.recoverStaleRef(ctx, res)
-	// A click that landed may have changed the DOM without a navigation, so the refs the agent holds
-	// now describe a page that no longer exists. Gated on Success: a click that never fired (a curb
-	// refusal, a stale ref) changed nothing, and invalidating there would cost a re-read for no reason.
-	if res.Success {
-		b.nav.invalidateRefsOnActuation()
-	}
-	return res
+	return b.recoverStaleRef(ctx, res)
 }
 
 func (b *Browser) cdpType(ctx context.Context, action *BrowserAction) ActionResult {
