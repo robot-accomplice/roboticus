@@ -97,7 +97,7 @@ type ChannelClaimContext struct {
 }
 
 // ClaimSecurityConfig holds the configurable authority levels used by claim
-// resolution. These are typically sourced from the SecurityConfig in config.go.
+// resolution. These are typically sourced from the security.Config in config.go.
 type ClaimSecurityConfig struct {
 	AllowlistAuthority   AuthorityLevel
 	TrustedAuthority     AuthorityLevel
@@ -122,7 +122,7 @@ func DefaultClaimSecurityConfig() ClaimSecurityConfig {
 }
 
 // ClaimSecurityConfigFromConfig builds the runtime ClaimSecurityConfig that the
-// claim resolvers consume from the operator's SecurityConfig strings
+// claim resolvers consume from the operator's security.Config strings
 // (security.allowlist_authority / trusted_authority / api_authority). It starts
 // from DefaultClaimSecurityConfig() and overrides each authority level only when
 // the corresponding config string is set and parses to a known authority name;
