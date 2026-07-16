@@ -63,7 +63,7 @@ func (b *Browser) waitForPageSettled(ctx context.Context) {
 	for time.Now().Before(deadline) {
 		s, ok := b.samplePage(ctx)
 		if !ok {
-			return // cannot probe (no session / eval failure): let the read report the real error
+			return // the browser cannot answer at all (no session): polling cannot help
 		}
 		if s.rendered() && s == last {
 			if stable++; stable >= pageSettleStableSamples-1 {
@@ -87,10 +87,26 @@ func (b *Browser) waitForPageSettled(ctx context.Context) {
 // The probe returns a JSON STRING (not an object) so the CDP envelope is a plain
 // {result:{value:"..."}} regardless of Chrome's object serialization, matching how
 // recordFromReadResult unwraps read_page.
+// settleProbeFatal reports whether a failed settle probe can never recover by polling again.
+//
+// Only a browser that cannot answer at all qualifies. Everything else -- above all the navigate/
+// evaluate race, where Page.navigate destroys the execution context and an in-flight Runtime.evaluate
+// dies with it -- is TRANSIENT and resolves on the next poll. That race fires exactly when we are most
+// likely to be polling, and treating it as fatal is what let 11 of 112 recorded reads return an
+// unhydrated shell ({title, text:"", elements:[]}) as success, in 14ms against a >=30s budget.
+func settleProbeFatal(res ActionResult) bool {
+	return strings.Contains(res.Error, "no CDP session")
+}
+
 func (b *Browser) samplePage(ctx context.Context) (pageSample, bool) {
 	res := b.cdpEvaluate(ctx, pageSettleJS)
 	if !res.Success {
-		return pageSample{}, false
+		if settleProbeFatal(res) {
+			return pageSample{}, false
+		}
+		// Transient (context destroyed mid-navigation): report an unrendered sample so the loop keeps
+		// polling to its deadline rather than abandoning the wait and reading a shell.
+		return pageSample{}, true
 	}
 	var env struct {
 		Result struct {
