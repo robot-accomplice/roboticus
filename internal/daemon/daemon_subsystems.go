@@ -125,6 +125,15 @@ func (d *Daemon) run(ctx context.Context) {
 		}()
 	}
 
+	// Discord gateway (its RECEIVE path — see runDiscordGateway).
+	if d.cfg.Channels.Discord != nil && d.cfg.Channels.Discord.Enabled {
+		d.wg.Add(1)
+		go func() {
+			defer d.wg.Done()
+			d.runDiscordGateway(ctx)
+		}()
+	}
+
 	// Email poll loop.
 	if d.cfg.Channels.Email != nil && d.cfg.Channels.Email.Enabled {
 		d.wg.Add(1)

@@ -11,6 +11,8 @@ import (
 
 	"roboticus/internal/core"
 	"roboticus/internal/db"
+
+	"roboticus/internal/channel"
 )
 
 // discoverTelegramChatIDs extracts known Telegram chat IDs from existing
@@ -120,4 +122,23 @@ func (d *Daemon) runEmailPoller(ctx context.Context) {
 	}
 
 	d.runChannelPoller(ctx, "email", 30*time.Second)
+}
+
+// runDiscordGateway drives Discord's RECEIVE path.
+//
+// Discord does not poll: Recv drains a buffer that only the WebSocket gateway fills, so without
+// this loop a registered discord adapter can SEND but never hears anything -- wired in
+// appearance, half-dead in practice. ConnectGateway blocks until ctx is cancelled and
+// auto-reconnects internally; it returning at all means the connection could not be established,
+// which is worth saying out loud rather than exiting a goroutine in silence.
+func (d *Daemon) runDiscordGateway(ctx context.Context) {
+	adapter, ok := d.router.GetAdapter("discord").(*channel.DiscordAdapter)
+	if !ok || adapter == nil {
+		log.Warn().Msg("discord adapter not registered, gateway exiting")
+		return
+	}
+	log.Info().Msg("discord gateway started")
+	if err := adapter.ConnectGateway(ctx); err != nil && ctx.Err() == nil {
+		log.Error().Err(err).Msg("discord gateway stopped: the adapter can send but will receive nothing")
+	}
 }
