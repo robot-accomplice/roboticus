@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -14,6 +15,9 @@ import (
 // file, created by the framework itself, with no indication to the operator. The daemon and CLI
 // run as the config's owner, so owner-only costs nothing and closes the leak.
 func TestConfigWrite_IsOwnerOnly(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX permission bits are not meaningful on Windows (ACL-based); an owner-only config is a Unix multi-user-host concern")
+	}
 	path := filepath.Join(t.TempDir(), "roboticus.toml")
 	if err := os.WriteFile(path, []byte("agent.name = \"x\"\nagent.id = \"y\"\n"), 0o644); err != nil {
 		t.Fatal(err)
@@ -55,12 +59,17 @@ func TestKeystoreSave_IsAtomicAndOwnerOnly(t *testing.T) {
 		t.Fatalf("save: %v", err)
 	}
 
-	info, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if mode := info.Mode().Perm(); mode&0o077 != 0 {
-		t.Errorf("the keystore must be owner-only: mode %04o", mode)
+	// Only the PERMISSION check is Unix-specific. Atomicity and the round-trip below are
+	// platform-independent and must keep running on Windows: a crash mid-write bricks every secret
+	// there too, so skipping the whole test would drop the coverage that actually matters most.
+	if runtime.GOOS != "windows" {
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if mode := info.Mode().Perm(); mode&0o077 != 0 {
+			t.Errorf("the keystore must be owner-only: mode %04o", mode)
+		}
 	}
 
 	// A completed atomic write leaves no temp sibling behind: a lingering .tmp holding

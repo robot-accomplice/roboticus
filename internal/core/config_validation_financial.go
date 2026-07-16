@@ -83,7 +83,7 @@ func (c *Config) educateRetentionWindows() {
 				Int("configured_days", w.days).
 				Int("advisory_floor_days", w.floor).
 				Str("knob", w.knob).
-				Msgf("%s is below the advisory floor: %s. Honoring your setting — this is your compliance call, not the framework's.", w.knob, w.cost)
+				Msgf("%s is below the advisory floor: %s. Honoring your setting: this is your compliance call, not the framework's.", w.knob, w.cost)
 		}
 	}
 }
