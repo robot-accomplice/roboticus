@@ -128,6 +128,13 @@ func (b *Browser) CurrentRefs() []string {
 }
 
 func (b *Browser) cdpReadPage(ctx context.Context) ActionResult {
+	// Wait for the page to actually render before reading it. Page.navigate resolves when
+	// navigation STARTS, so without this the read fires at a DOM that has not rendered and returns
+	// a shell: title present, text "", elements []. On a JS-rendered site (example-target.test, example-filing.test --
+	// both SPAs) that is EVERY read, and an agent handed an empty page has nothing to act on, which
+	// ends a run at its first step. The wait lives here rather than in navigate so the contract
+	// holds however the agent arrived: navigate, click, or history.
+	b.waitForPageSettled(ctx)
 	res := b.cdpEvaluate(ctx, readPageJS)
 	if res.Success {
 		// Every link the agent can now see becomes a legitimate navigation target (read-first contract).
