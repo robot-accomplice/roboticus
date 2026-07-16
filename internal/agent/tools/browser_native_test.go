@@ -123,7 +123,8 @@ func TestBrowserSetFileInput_SandboxBypass(t *testing.T) {
 	if _, err := (&BrowserSetFileInputTool{}).Execute(context.Background(), string(params), &Context{Browser: mOK, Workspace: ws}); err != nil {
 		t.Fatal(err)
 	}
-	if len(mOK.actions) != 1 || mOK.actions[0].Kind != browser.ActionSetFileInput {
+	// actions[0] is the set_file_input dispatch (a receipt screenshot may follow as actions[1]).
+	if len(mOK.actions) == 0 || mOK.actions[0].Kind != browser.ActionSetFileInput {
 		t.Fatalf("in-sandbox file must dispatch a set_file_input action, got %+v", mOK.actions)
 	}
 	// The browser receives the resolved (sandbox-canonicalized) path, not the raw input; on macOS
@@ -134,6 +135,30 @@ func TestBrowserSetFileInput_SandboxBypass(t *testing.T) {
 	}
 	if len(mOK.actions[0].Files) != 1 || mOK.actions[0].Files[0] != wantResolved {
 		t.Fatalf("dispatched files = %+v, want [%s]", mOK.actions[0].Files, wantResolved)
+	}
+}
+
+// TestBrowserSetFileInput_ReportsRefTarget guards the correctness bug where the success message
+// interpolated the (empty on the ref path) selector, printing "Attached N file(s) to ." with a blank
+// target on the DOCUMENTED PREFERRED ref path - the document-upload flow the v1.6.0 gate depends on. The
+// recorded output must name the actual target.
+func TestBrowserSetFileInput_ReportsRefTarget(t *testing.T) {
+	ws := t.TempDir()
+	cv := filepath.Join(ws, "cv.pdf")
+	if err := os.WriteFile(cv, []byte("cv"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := &mockActuator{result: browser.ActionResult{Success: true}}
+	params, _ := json.Marshal(map[string]any{"ref": "e9", "files": []string{cv}})
+	out, err := (&BrowserSetFileInputTool{}).Execute(context.Background(), string(params), &Context{Browser: m, Workspace: ws})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(out.Output, "ref e9") {
+		t.Fatalf("ref-path attach must name the ref target, got %q", out.Output)
+	}
+	if strings.Contains(out.Output, "to .") {
+		t.Fatalf("ref-path attach must not print a blank target, got %q", out.Output)
 	}
 }
 

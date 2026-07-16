@@ -356,7 +356,18 @@ func (t *BrowserSetFileInputTool) Execute(ctx context.Context, params string, tc
 	if early != nil {
 		return early, nil
 	}
-	return &Result{Output: fmt.Sprintf("Attached %d file(s) to %s.", len(p.Files), p.Selector), Metadata: res.Data, Source: "builtin"}, nil
+	// Report the ACTUAL target: on the preferred ref path targetSel is empty, so interpolating it printed
+	// "Attached N file(s) to ." (blank target) - a misleading recorded state on the gate-critical document
+	// upload. A file attach is a consequential stage, so capture a receipt of the result too.
+	target := targetSel
+	if targetRef != "" {
+		target = "ref " + targetRef
+	}
+	out := fmt.Sprintf("Attached %d file(s) to %s.", len(p.Files), target)
+	if rp := captureActuationReceipt(ctx, tctx, "attach-"+target); rp != "" {
+		out += " Receipt saved: " + rp
+	}
+	return &Result{Output: out, Metadata: res.Data, Source: "builtin"}, nil
 }
 
 // --- browser_evaluate (execution-tier) -------------------------------------------
