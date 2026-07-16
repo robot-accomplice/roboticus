@@ -315,16 +315,17 @@
         "id": "audit-h5-money-path-tests",
         "title": "H5: money-path + routing code has zero tests",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "complete",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "audit-remediation-v160",
         "dependsOn": [],
-        "summary": "walletstate (writes payment tx hashes, state.go:141) and agentstate (model routing, 533 LOC) have zero tests, direct or indirect - while an exemplary financial-verification guard test exists elsewhere, so the pattern is known. FIX: cover the wallet write path and the routing decision surface.",
+        "summary": "FIXED 62b524c6. walletstate (payment tx hashes) and agentstate (model routing, 533 LOC) had zero tests, direct or indirect. Both now target the invariants already encoded in the code but unguarded -- the ones whose violation is SILENT and expensive. walletstate: the money-safety invariant lives in SQL (payment_tx_hash = CASE WHEN ? != '' THEN ? ELSE payment_tx_hash END). A task moves through several states AFTER payment (verified->fulfilling->complete) carrying no hash, so if an empty hash overwrote the column, ordinary progress would destroy the record of a REAL payment. Also pinned: unknown id returns ErrNoRowsAffected rather than reporting success (a silent failure on the money path), and a whitespace hash cannot overwrite real evidence. agentstate: PatchRosterModel owns the branch its own doc comment says connectors must not own (primary -> CONFIG, else -> subagent DB); misrouting either way is silent -- a subagent patch landing in models.primary repoints the whole roster, a primary patch landing in the subagent table leaves the orchestrator on the old model while reporting 'patched'. Also pinned: normalizeFallbacks must never list the primary as its own fallback, because failover would retry the SAME failing model -- an outage amplifier that looks like configured resilience. Real migrated stores, not mocks: these invariants live in SQL, so a mock would test a fiction. All RED-verified.",
         "evidence": [
           "fable audit 2026-07-16 H5",
-          "internal/walletstate/state.go:141",
-          "internal/agentstate"
+          "62b524c6",
+          "internal/walletstate/state_test.go",
+          "internal/agentstate/model_control_test.go"
         ]
       },
       {
@@ -425,12 +426,12 @@
         "id": "audit-medium-batch",
         "title": "Audit MEDIUM remediation batch",
         "kind": "bug-fix",
-        "status": "planned",
+        "status": "in-progress",
         "priority": "medium",
         "owner": "maintainer",
         "workstreamId": "audit-remediation-v160",
         "dependsOn": [],
-        "summary": "Keystore Save is the one secret file still written NON-ATOMICALLY (keystore.go:293) - a crash mid-write bricks all stored keys. Config files written 0o644 (world-readable) despite inline API keys. Approval classification FAILS OPEN (ClassifyTool -> ToolSafe for unlisted; approvals disabled by default). Telegram's 429 handler blocks the shared poll loop with time.Sleep (telegram.go:233). sessions_analyze.go is 2N+1 queries. An 18-strong god-function cluster (worst 227 lines in cmd/models). A 2.9MB codescan binary tracked in git. Also: architext doctor auto-accepted an interactive repair prompt in a NON-INTERACTIVE shell and wrote to a tracked file - needs a --yes-required / --dry-run-default guard.",
+        "summary": "PARTIALLY FIXED. DONE: (1) keystore Save is now ATOMIC (57947985) -- it used os.WriteFile, which truncates the live file, so a crash mid-write bricked ALL secrets at once, unrecoverably (the plaintext exists nowhere else); it now uses the temp+fsync+rename helper the CONFIG writer already had. (2) Config files are now owner-only ConfigFilePerm 0o600 (57947985) -- they were 0o644 while carrying inline provider api_key values, a world-readable secrets file created by the framework itself. (3) Telegram 429 backoff honors context (554a13b6) -- a bare time.Sleep(Retry-After) held the SHARED poll loop for a server-chosen window (minutes) and ignored shutdown; same class as H3. Splitting telegram.go (507 -> 411 + telegram_poll.go) was forced by the ~500-line cap. (4) The 2.9MB codescan Mach-O binary is untracked + gitignored (5fdfa03d); the real tool is run from source. (5) sessions_analyze 2N+1 -> 3 queries (fa8f3d88), AND that work exposed a defect the audit could not see from a static read: ListTurnsForAnalysis selected t.cached, a column turns has NEVER had, so session analysis FAILED for every session -- it was broken, not merely slow. cached now comes from inference_costs. FALSE POSITIVE (verified, not fixed): 'Approval classification FAILS OPEN (ClassifyTool -> ToolSafe for unlisted)' mischaracterizes the design. ClassifyTool is the operator's explicit blocked/gated NAME list, not the authority gate. The authority gate is enforceToolPolicy -> the policy engine, which FAILS CLOSED (it denies a RiskDangerous tool outright when no engine is wired), and the risk chain is intact: manifest dangerous=true -> plugin.RiskLevelHigh -> pluginRisk() -> RiskDangerous -> policy engine. Default-gating every unlisted tool would produce exactly the approval fatigue the codebase's own comments identify as security-DEGRADING, and would violate the advise-not-parent posture. REMAINING: the 18-strong god-function cluster (worst 227 lines, cmd/models) and the architext doctor --yes non-interactive prompt issue (tool-side; see the Architext item -- doctor also proposes deleting 8 shipped releases whose roadmap items still reference them).",
         "evidence": [
           "fable audit 2026-07-16 MEDIUM",
           "internal/core/keystore.go:293",
@@ -492,9 +493,9 @@
     "bugFixes": 18,
     "workstreams": 5,
     "blockers": 0,
-    "complete": 20,
-    "inProgress": 0,
-    "planned": 6,
+    "complete": 21,
+    "inProgress": 1,
+    "planned": 4,
     "stretch": 0
   },
   "file": "v1-6-0.json"
