@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -50,7 +51,58 @@ func captureActuationReceipt(ctx context.Context, tctx *Context, label string) s
 		log.Warn().Err(err).Msg("receipt: could not write screenshot")
 		return ""
 	}
+	pruneReceipts(dir)
 	return path
+}
+
+// Receipts are full-viewport lossless PNGs. Measured on a real box: 142 KB mean, and 9.7 MB/day
+// while merely EXERCISING the browser -- and nothing reclaims them. No retention path covers
+// <workspace>/receipts: the age-bounded prune is SQL-table only, the mechanic's disk domain owns
+// backup/undo, and its workspace domain is root-only, non-recursive by design. So the directory has
+// been growing without bound on the operator's machine.
+//
+// Bounding it HERE rather than in a sweep elsewhere keeps the policy with the only code that writes
+// the directory; a separate sweep is a second place to forget. Count-bounded rather than age-bounded
+// because the value of a receipt is positional (the last N actuations are what an RCA replays), and
+// a count bound is the one that cannot be defeated by a burst.
+const receiptRetentionMaxCount = 300 // ~43 MB at the measured mean
+
+// pruneReceipts keeps the newest receiptRetentionMaxCount receipts and removes the rest.
+// Best-effort and silent on the happy path: this must never fail an actuation.
+func pruneReceipts(dir string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	type aged struct {
+		path string
+		mod  time.Time
+	}
+	var files []aged
+	for _, e := range entries {
+		if e.IsDir() || !strings.HasSuffix(e.Name(), ".png") {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil {
+			continue
+		}
+		files = append(files, aged{filepath.Join(dir, e.Name()), info.ModTime()})
+	}
+	if len(files) <= receiptRetentionMaxCount {
+		return
+	}
+	sort.Slice(files, func(i, j int) bool { return files[i].mod.After(files[j].mod) })
+	var removed int
+	for _, f := range files[receiptRetentionMaxCount:] {
+		if err := os.Remove(f.path); err == nil {
+			removed++
+		}
+	}
+	if removed > 0 {
+		log.Debug().Int("removed", removed).Int("kept", receiptRetentionMaxCount).
+			Msg("receipt: pruned oldest receipts to the retention bound")
+	}
 }
 
 // sanitizeReceiptLabel reduces an action label to a short, filename-safe token.

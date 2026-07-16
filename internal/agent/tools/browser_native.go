@@ -87,6 +87,20 @@ func runBrowserAction(ctx context.Context, tctx *Context, action *browser.Browse
 				out += "\n" + rendered
 			}
 		}
+		// Capture the FAILURE too. This early-return is why the receipt machinery was failure-blind:
+		// all three consequential call sites (navigate, click, set_file_input) capture their receipt
+		// AFTER this point, so a mechanical failure -- a stale ref, a CDP error, a timeout -- returned
+		// here and produced no evidence at all. The one case where a reviewer most needs to see the
+		// page is the one we did not photograph.
+		//
+		// That is not academic: the frame that proved the agent had fabricated a filed record was
+		// captured only incidentally, by a click that happened to succeed. Had the decisive action
+		// failed mechanically, there would have been nothing to look at.
+		//
+		// Tagged "failed-" so the filename alone flags it as failure evidence.
+		if rp := captureActuationReceipt(ctx, tctx, "failed-"+string(action.Kind)); rp != "" {
+			out += "\nReceipt saved: " + rp
+		}
 		return res, &Result{Output: out, Source: "builtin", Outcome: OutcomeFailed}
 	}
 	return res, nil
