@@ -363,7 +363,27 @@ func (l *Loop) recordToolSuccess(ctx context.Context, session *Session, tc llm.T
 		ToolName:   execToolName,
 		Input:      execArgs,
 		Output:     result.Output,
-		Status:     "success",
+		Status:     toolExecutionStatus(result),
 		DurationMs: toolDuration,
 	})
+}
+
+// toolExecutionStatus is the recorded status for a tool that RAN (no Go error).
+//
+// Fail-closed by construction: an unmigrated tool leaves Outcome at its zero value and keeps
+// today's exact behaviour ("success" when Execute returned no error), so nothing regresses. Only a
+// tool that EXPLICITLY reports Failed/Partial changes what the trail says -- which is the point:
+// the trail used to record `status=success` for a browser action whose own Output read "Browser
+// action failed", and every consumer downstream then had to guess by string-matching that prose.
+func toolExecutionStatus(result *agenttools.Result) string {
+	if result == nil {
+		return "success"
+	}
+	switch result.Outcome {
+	case agenttools.OutcomeFailed, agenttools.OutcomePartial:
+		return result.Outcome.String()
+	default:
+		// OutcomeUnknown (not reported) or OutcomeSuccess: unchanged from today.
+		return "success"
+	}
 }

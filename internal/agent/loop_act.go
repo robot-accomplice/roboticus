@@ -106,6 +106,14 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 			// Record failure for error dedup.
 			l.recordFailedToolTrace(callKey, execToolName, toolDuration, err)
 			output := fmt.Sprintf("error: %v", err)
+			// Preserve the tool's own Output alongside the error. Dropping it is half of why the
+			// (Result, error) contract was unusable for actuation: a tool that returned rich
+			// recovery context AND an error lost the context, so tools that needed the context (the
+			// browser handing back a freshly re-read page) had to return nil error instead -- and
+			// were then recorded as "success" while failing.
+			if result != nil && strings.TrimSpace(result.Output) != "" {
+				output = result.Output + "\n" + output
+			}
 			l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, "error", true, toolDuration)
 			continue
 		}

@@ -65,15 +65,20 @@ type BrowserActuator interface {
 func runBrowserAction(ctx context.Context, tctx *Context, action *browser.BrowserAction) (browser.ActionResult, *Result) {
 	if tctx == nil || tctx.Browser == nil {
 		return browser.ActionResult{}, &Result{
-			Output: "Native browser actuation is not available: no managed browser is configured on this instance.",
-			Source: "builtin",
+			Output:  "Native browser actuation is not available: no managed browser is configured on this instance.",
+			Source:  "builtin",
+			Outcome: OutcomeFailed,
 		}
 	}
 	if err := tctx.Browser.Start(); err != nil {
-		return browser.ActionResult{}, &Result{Output: "The browser could not start: " + err.Error(), Source: "builtin"}
+		return browser.ActionResult{}, &Result{Output: "The browser could not start: " + err.Error(), Source: "builtin", Outcome: OutcomeFailed}
 	}
 	res := tctx.Browser.Execute(ctx, action)
 	if !res.Success {
+		// The browser layer KNOWS (ActionResult.Success). Report it structurally instead of only in
+		// prose: this is the site that used to destroy the fact. Returning a Go error here is not an
+		// option -- the dispatcher would replace the Output below, and the freshly re-read page in it
+		// is exactly what lets the agent re-target on the next turn.
 		out := "Browser action failed: " + res.Error
 		// A stale-ref recovery attaches the freshly re-read page; surface it (redacted) so the agent can
 		// re-target a CURRENT ref in its next action instead of spending a separate browser_read_page turn.
@@ -82,7 +87,7 @@ func runBrowserAction(ctx context.Context, tctx *Context, action *browser.Browse
 				out += "\n" + rendered
 			}
 		}
-		return res, &Result{Output: out, Source: "builtin"}
+		return res, &Result{Output: out, Source: "builtin", Outcome: OutcomeFailed}
 	}
 	return res, nil
 }
