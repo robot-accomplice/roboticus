@@ -132,10 +132,17 @@ func (rq *RouteQueries) SessionExists(ctx context.Context, id string) *sql.Row {
 }
 
 // ListTurnsForAnalysis returns turns with token/cost data for session analysis.
+//
+// cached comes from inference_costs, NOT from turns: this query used to select t.cached, a column
+// turns has never had, so it failed with "no such column: t.cached" on EVERY call and the session
+// analysis endpoint could not succeed for any session. Nothing caught it because the path had no
+// test. inference_costs is where cache state is actually recorded (it carries turn_id), and a turn
+// counts as cached when any inference for it was served from cache.
 func (rq *RouteQueries) ListTurnsForAnalysis(ctx context.Context, sessionID string) (*sql.Rows, error) {
 	return rq.q.QueryContext(ctx,
 		`SELECT t.id, COALESCE(t.model, ''), COALESCE(t.tokens_in, 0), COALESCE(t.tokens_out, 0),
-		        COALESCE(t.cost, 0), COALESCE(t.cached, 0)
+		        COALESCE(t.cost, 0),
+		        COALESCE((SELECT MAX(ic.cached) FROM inference_costs ic WHERE ic.turn_id = t.id), 0)
 		 FROM turns t WHERE t.session_id = ? ORDER BY t.created_at`, sessionID)
 }
 
@@ -350,4 +357,31 @@ func (rq *RouteQueries) UpdateTurnFeedback(ctx context.Context, turnID string, g
 func (rq *RouteQueries) ListTurnMessages(ctx context.Context, id string, limit int) (*sql.Rows, error) {
 	return rq.q.QueryContext(ctx,
 		`SELECT id, role, content, created_at FROM session_messages WHERE id = ? OR session_id = ? LIMIT ?`, id, id, limit)
+}
+
+// SessionContextSnapshots returns every turn's context snapshot for a session in ONE query,
+// keyed by turn_id. It replaces a per-turn ContextSnapshotForTurn call issued from inside the
+// open turns cursor: that shape was 2N+1 queries for an N-turn session, and worse than a plain
+// N+1 because the inner reads ran while the outer cursor was still held on a store whose writer
+// is serialized. One session's analysis could therefore hold read work proportional to its own
+// length. Riding idx_context_snapshots(turn_id) via the turns join keeps it an index lookup.
+func (rq *RouteQueries) SessionContextSnapshots(ctx context.Context, sessionID string) (*sql.Rows, error) {
+	return rq.q.QueryContext(ctx,
+		`SELECT cs.turn_id, COALESCE(cs.token_budget, 0), COALESCE(cs.system_prompt_tokens, 0),
+		        COALESCE(cs.memory_tokens, 0), COALESCE(cs.history_tokens, 0), COALESCE(cs.history_depth, 0)
+		   FROM context_snapshots cs
+		   JOIN turns t ON t.id = cs.turn_id
+		  WHERE t.session_id = ?`, sessionID)
+}
+
+// SessionToolCallCounts returns per-turn tool-call and failure counts for a session in ONE
+// grouped query, keyed by turn_id. Same rationale as SessionContextSnapshots.
+func (rq *RouteQueries) SessionToolCallCounts(ctx context.Context, sessionID string) (*sql.Rows, error) {
+	return rq.q.QueryContext(ctx,
+		`SELECT tc.turn_id, COUNT(*),
+		        COALESCE(SUM(CASE WHEN tc.status != 'success' THEN 1 ELSE 0 END), 0)
+		   FROM tool_calls tc
+		   JOIN turns t ON t.id = tc.turn_id
+		  WHERE t.session_id = ?
+		  GROUP BY tc.turn_id`, sessionID)
 }
