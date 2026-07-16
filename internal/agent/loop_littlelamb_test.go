@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"roboticus/internal/agent/littlelamb"
+	"roboticus/internal/browser"
 	"roboticus/internal/llm"
 )
 
@@ -119,4 +120,60 @@ func observerSawEvent(obs *recordingObserver, eventType string) bool {
 		}
 	}
 	return false
+}
+
+// refStubBrowser is a minimal BrowserActuator that reports a fixed live ref set, standing in for a
+// browser that has read a page (refs in hand) without launching Chrome.
+type refStubBrowser struct{ refs []string }
+
+func (b *refStubBrowser) Start() error { return nil }
+func (b *refStubBrowser) Execute(_ context.Context, _ *browser.BrowserAction) browser.ActionResult {
+	return browser.ActionResult{}
+}
+func (b *refStubBrowser) CurrentRefs() []string { return b.refs }
+
+// TestLoop_MidWebNarrateStopForcesActuation pins the narrate-stop perseverance fix: mid-web-workflow
+// (a live read set exists), a no-tool-call turn whose draft is a SUBSTANTIVE narration of the next
+// action ("I will now fill in the first name field") is exactly the finalize-instead-of-act failure the
+// phrase-based draftWarrantsConstrainedRouter misses. The semantic mid-web trigger must force the
+// constrained router so the turn actuates instead of finalizing. Control: with no live refs, the same
+// substantive draft is left alone (no force), proving the trigger is the browser state, not the phrase.
+func TestLoop_MidWebNarrateStopForcesActuation(t *testing.T) {
+	sidecar := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"content": `{"name":"browser_click","arguments":{"ref":"e12"}}`,
+		})
+	}))
+	defer sidecar.Close()
+
+	// A substantive next-action narration with NO inability/placeholder/promissory phrasing.
+	narration := "The application form is open. I will now fill in the first name field."
+
+	run := func(refs []string) (Action, *recordingObserver) {
+		mock := &requestCapturingCompleter{responses: []*llm.Response{{Content: narration, FinishReason: "stop"}}}
+		loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+			LLM:        mock,
+			Context:    NewContextBuilder(DefaultContextConfig()),
+			LittleLamb: littlelamb.New(sidecar.URL, true),
+			Browser:    &refStubBrowser{refs: refs},
+		})
+		session := NewSession("sess-midweb", "agent-1", "TestBot")
+		session.AddUserMessage("Open the listing and fill in the form.")
+		session.SetSelectedToolDefs([]llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{Name: "browser_click"}}})
+		obs := &recordingObserver{}
+		action, err := loop.think(llm.WithInferenceObserver(context.Background(), obs), session)
+		if err != nil {
+			t.Fatalf("think: %v", err)
+		}
+		return action, obs
+	}
+
+	// Live ref set -> mid-web narrate-stop -> the router is forced and actuates.
+	if action, obs := run([]string{"e12"}); action != ActionAct || !observerSawEvent(obs, "littlelamb_tool_call_forced") {
+		t.Fatalf("mid-web narrate-stop must force an actuation: action=%v events=%v", action, obs.events)
+	}
+	// No live ref set -> the same substantive draft is NOT force-tooled (trigger is browser state, not phrase).
+	if action, _ := run(nil); action == ActionAct {
+		t.Fatalf("without a live ref set a substantive draft must not be force-tooled; got ActionAct")
+	}
 }

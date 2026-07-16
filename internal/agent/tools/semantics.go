@@ -134,7 +134,9 @@ func OperationClassForName(name string) OperationClass {
 // ref, and browser_navigate alone (no read) forces the model to guess URLs. So whenever ANY native
 // browser tool lands on the selected surface, this whole set travels with it, rather than trusting
 // the model to hydrate the rest via request_tools (a call weaker local models do not reliably make).
-var nativeBrowserWorkingSet = []string{"browser_read_page", "browser_navigate", "browser_click", "browser_type"}
+// set_file_input is included so a file-upload form (document attach in the functional-gate apply) uses the right tool
+// instead of browser_type typing a path into an <input type=file>, which does not populate it.
+var nativeBrowserWorkingSet = []string{"browser_read_page", "browser_navigate", "browser_click", "browser_type", "browser_set_file_input"}
 
 // nativeBrowserTools is every framework-supplied (non-MCP) browser tool; the presence of any one on
 // the surface triggers browser cohesion. Bare names only: the MCP Playwright browser tools

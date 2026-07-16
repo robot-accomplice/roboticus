@@ -92,7 +92,7 @@ func TestBrowserCohesionSet(t *testing.T) {
 	}
 	// The failing case: navigate selected alone -> cohesion pulls in the rest of the working set.
 	got := asSet(BrowserCohesionSet([]string{"browser_navigate", "request_tools", "recall_memory"}))
-	for _, want := range []string{"browser_read_page", "browser_click", "browser_type"} {
+	for _, want := range []string{"browser_read_page", "browser_click", "browser_type", "browser_set_file_input"} {
 		if !got[want] {
 			t.Errorf("navigate-alone cohesion must add %q; got %v", want, got)
 		}
@@ -109,7 +109,7 @@ func TestBrowserCohesionSet(t *testing.T) {
 		t.Error("any native browser tool must trigger cohesion")
 	}
 	// Complete set present -> nothing to add.
-	if add := BrowserCohesionSet([]string{"browser_read_page", "browser_navigate", "browser_click", "browser_type"}); len(add) != 0 {
+	if add := BrowserCohesionSet([]string{"browser_read_page", "browser_navigate", "browser_click", "browser_type", "browser_set_file_input"}); len(add) != 0 {
 		t.Errorf("a complete working set needs no additions; got %v", add)
 	}
 	// MCP Playwright browser tools are an external backend, not force-cohered by the native set.
