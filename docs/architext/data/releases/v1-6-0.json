@@ -499,8 +499,8 @@
     "workstreams": 5,
     "blockers": 0,
     "complete": 21,
-    "inProgress": 2,
-    "planned": 3,
+    "inProgress": 3,
+    "planned": 2,
     "stretch": 0
   },
   "file": "v1-6-0.json"
