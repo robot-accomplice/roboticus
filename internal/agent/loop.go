@@ -170,7 +170,7 @@ type LoopConfig struct {
 // DefaultLoopConfig returns sensible defaults.
 func DefaultLoopConfig() LoopConfig {
 	return LoopConfig{
-		MaxTurns:               25,
+		MaxTurns:               40,                // headroom: complex web workflows (v1.6.0 find->apply(many fields)->record) take ~30 turns
 		MaxLoopDuration:        300 * time.Second, // 5 min — local models need 60-80s per call
 		IdleThreshold:          3,
 		LoopWindow:             3,
