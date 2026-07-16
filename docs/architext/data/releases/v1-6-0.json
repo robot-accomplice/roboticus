@@ -477,6 +477,23 @@
         "evidence": [
           "fable audit 2026-07-16 LOW"
         ]
+      },
+      {
+        "id": "oce-read-page-hydration-wait",
+        "title": "functional-gate blocker: read_page returned an unhydrated SPA shell (empty text/elements)",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "native-web-actuation",
+        "dependsOn": [],
+        "summary": "FIXED 089bbd1d, PROVEN on the live site. The functional-gate functional gate died at its FIRST step and the recorded state named it exactly: navigating to example-target.test returned {\"url\":\"https://www.example-target.test/en/\",\"title\":\"Search on example-target.test...\",\"text\":\"\",\"elements\":[]} -- title present, body EMPTY. ROOT CAUSE (framework, not model): Page.navigate resolves when navigation STARTS, and cdpReadPage was a bare cdpEvaluate(readPageJS) with NO wait, so the read fired at a DOM that had not rendered and returned the shell. On a JS-rendered site that is EVERY read -- and example-target.test and example-filing.test, the only two sites the gate touches, are both SPAs. An agent handed an empty page has nothing to act on, so the run ended at step one with the raw tool JSON as its answer. read_page promised a page and delivered a shell. FIX: waitForPageSettled polls until the document has finished loading AND something is actually on it, stable across consecutive samples, bounded by the operator's browser.timeout_seconds. Gating on readyState alone would NOT have fixed it -- that IS the bug: an SPA reaches complete with an empty body and hydrates afterwards. Text length OR element count both count as rendered (a search form is text-light but control-rich; an article is the reverse). The wait lives in read_page rather than navigate so the contract holds however the agent arrived (navigate/click/history), and is BEST-EFFORT: on timeout the read proceeds, because a page that never settles (a live ticker) is still readable. PROOF (live example-target.test, RTX 3080, no model in the loop): before = text 0 chars / 0 elements; after = text 2116 chars / 124 elements in 4.25s, with the adopted browser's login preserved (the logged-in avatar appears in the read).",
+        "evidence": [
+          "089bbd1d (waitForPageSettled wired into read_page)",
+          "functional-gate run 2026-07-16 13:40: recorded {\"text\":\"\",\"elements\":[]} on example-target.test",
+          "live probe after fix: TEXT LEN 2116, ELEMENTS 124, read 4.25s",
+          "internal/browser/browser_page_settle.go; internal/browser/browser_page_settle_test.go"
+        ]
       }
     ],
     "planned": [
@@ -500,10 +517,10 @@
   },
   "counts": {
     "features": 5,
-    "bugFixes": 18,
+    "bugFixes": 19,
     "workstreams": 5,
     "blockers": 0,
-    "complete": 23,
+    "complete": 24,
     "inProgress": 2,
     "planned": 1,
     "stretch": 0
