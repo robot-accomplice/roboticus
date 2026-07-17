@@ -2152,14 +2152,15 @@
       "title": "browser_type must refuse the operator's PII passed as literal text, not just as a reference name",
       "summary": "LIVE LEAK PATH, recorded on gate run 5 (2026-07-17 06:46:08 -> 06:46:56): refused on browser_type{ref:e36, identity_ref:\"identity.full_name\"} because the target was a non-typeable <a>, the agent RETRIED the same field with the operator's real name as literal `text` -- the one thing the task explicitly forbids. It failed only because the element was still a link; had it been a text input the PII would have gone in and nothing would have objected. The existing guard refuses a reference NAME (text:\"identity.first_name\") and never inspects the VALUE. The agent almost certainly read the name off the logged-in page, so 'identity never reaches the model' does not hold once the operator is logged in on-screen. Shape rather than guard: a refusal that leaves literal-PII as the next best move is a shaping gap -- the message must steer to a correct TARGET, never away from identity_ref.",
       "kind": "bug-fix",
-      "status": "planned",
+      "status": "complete",
       "priority": "high",
       "section": "Security",
       "targetReleaseId": "v1-6-0",
       "dateAdded": "2026-07-17T00:00:00.000Z",
       "evidence": [
         "roboticus.db tool_calls 2026-07-17 06:46:08 (browser_type identity_ref=identity.full_name -> failed) then 06:46:56 (browser_type text=[REDACTED:operator-secret] -> failed only because the target was still an <a>)",
-        "internal/agent/tools/browser_native.go (BrowserTypeTool.Execute: IsIdentityRef/IsCredentialRef are applied to the reference NAME only, never to the value)"
+        "internal/agent/tools/browser_native.go (BrowserTypeTool.Execute: IsIdentityRef/IsCredentialRef are applied to the reference NAME only, never to the value)",
+        "FIXED + PROVEN 2026-07-17: internal/agent/tools/browser_type_pii_literal_test.go replays the recorded retry (text:'Jonathan Machen' -> Outcome=Failed, refusal names identity.full_name and does not echo the value); parity test proves ordinary text ('Example Term', 'Example Vendor AG', a partial name) still types; guard inert without a resolver. Whole tree green on repeated runs."
       ]
     },
     {

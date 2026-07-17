@@ -168,6 +168,24 @@ func TestBrowserSetFileInput_ReportsRefTarget(t *testing.T) {
 // guarantee for both PII and login-secret references.
 type fakeIdentityResolver map[string]string
 
+// MatchesIdentity mirrors the real resolver: IDENTITY refs only, exact (trimmed, case-insensitive),
+// answering with the reference NAME and never the value.
+func (f fakeIdentityResolver) MatchesIdentity(literal string) (string, bool) {
+	needle := strings.TrimSpace(literal)
+	if needle == "" {
+		return "", false
+	}
+	for ref, v := range f {
+		if !IsIdentityRef(ref) {
+			continue
+		}
+		if strings.EqualFold(needle, strings.TrimSpace(v)) {
+			return ref, true
+		}
+	}
+	return "", false
+}
+
 func (f fakeIdentityResolver) Resolve(ref string) (string, bool) {
 	if !IsIdentityRef(ref) && !IsCredentialRef(ref) {
 		return "", false

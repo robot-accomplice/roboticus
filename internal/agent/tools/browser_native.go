@@ -310,6 +310,33 @@ func (t *BrowserTypeTool) Execute(ctx context.Context, params string, tctx *Cont
 	//
 	// Refuse rather than silently re-route: which reference the agent meant is its decision, and a
 	// framework that guesses would be inventing a value on the operator's behalf.
+	// The operator's own identity VALUE passed as literal text is a misuse too, and a worse one: the
+	// reference-name guard below catches text:"identity.first_name", never text:"<their actual name>".
+	//
+	// Recorded, gate run 5: refused on identity_ref because the TARGET was not typeable, the agent
+	// retried the same field with the operator's real name as literal text -- the one thing the task
+	// forbids. It failed only because the element was still a link. Had it been an input, the PII would
+	// have gone in and nothing here would have objected. It read the name off the page: on a site the
+	// operator is signed in to, their name is ON SCREEN, so the keystore's "never handed to the model"
+	// guarantee cannot cover what the page shows.
+	//
+	// Refuse and steer to the reference, rather than silently substituting it: which field this is
+	// remains the agent's call, and a framework that guessed would be authoring the operator's data for
+	// them. The refusal names the REFERENCE and never echoes the value -- echoing it would leak the
+	// value into the recorded trail this exists to keep it out of.
+	if literal != "" && tctx != nil && tctx.Identity != nil {
+		if ref, ok := tctx.Identity.MatchesIdentity(literal); ok {
+			return &Result{
+				Output: fmt.Sprintf("text refused: that value is your own personal data (%s). Do NOT type "+
+					"the operator's personal data literally -- pass identity_ref: %q instead and the "+
+					"framework resolves it at actuation. If this field is not %s, use the identity_ref that "+
+					"names the right field. If the field will not accept typing, fix the TARGET (re-read the "+
+					"page and pick an input), do not change the value source.", ref, ref, ref),
+				Source:  "builtin",
+				Outcome: OutcomeFailed,
+			}, nil
+		}
+	}
 	if literal != "" && (IsIdentityRef(literal) || IsCredentialRef(literal)) {
 		return &Result{
 			Output: fmt.Sprintf("text %q is a reference name, not a value: passing it as text would type "+

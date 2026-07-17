@@ -18,6 +18,16 @@ type IdentityResolver interface {
 	// reference to its live value. ok is false for an unknown/empty reference or one outside the
 	// allowed namespaces; callers MUST fail loud on !ok and never type an empty string into a form.
 	Resolve(ref string) (value string, ok bool)
+	// MatchesIdentity reports whether literal is EXACTLY one of the operator's stored IDENTITY values,
+	// returning the reference NAME it matched ("identity.full_name") and never the value.
+	//
+	// The comparison lives behind this port on purpose: the tools layer must never enumerate identity
+	// values in order to check one. It asks a yes/no question and gets back the reference to steer with.
+	//
+	// Identity only, never credentials: a password is never legitimately typed as literal text, and
+	// echoing "that is your credential.X" into a refusal would confirm a secret's value to whoever can
+	// read the trail. A credential literal is caught by the value-source rules, not by this.
+	MatchesIdentity(literal string) (ref string, ok bool)
 }
 
 // IdentityRefPrefix and CredentialRefPrefix are the closed namespaces an IdentityResolver will

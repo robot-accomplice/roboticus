@@ -91,6 +91,42 @@ func refFieldCatalog(ks *core.Keystore, prefix string) []string {
 	return out
 }
 
+// MatchesIdentity reports whether literal is EXACTLY one of the operator's stored IDENTITY values,
+// returning the reference NAME it matched and never the value.
+//
+// It exists because browser_type could refuse text:"identity.first_name" (a reference NAME) while
+// happily typing the operator's ACTUAL name. Recorded on gate run 5: refused on identity_ref because
+// the target was not typeable, the agent retried the same field with the real name as literal text --
+// caught only because the element was still a link.
+//
+// The comparison is HERE, behind the resolve-only port, so the tools layer never enumerates identity
+// values in order to check one. It reuses refFieldCatalog, so the set of fields stays in lockstep with
+// the storage-key canonicalization rather than growing a second enumerator that could drift.
+//
+// IDENTITY ONLY, never credentials: a password is never legitimately typed as literal text, and
+// answering "that is your credential.X" would confirm a secret's value to anyone who can read the
+// trail. Credential literals are caught by the value-source rules instead.
+//
+// EXACT match (trimmed, case-insensitive), never substring: the operator's first name inside a
+// sentence, or a city that happens to be theirs, are not disclosures of a field -- and substring
+// matching on a short value would refuse half the web.
+func (r keystoreIdentityResolver) MatchesIdentity(literal string) (string, bool) {
+	needle := strings.TrimSpace(literal)
+	if needle == "" {
+		return "", false
+	}
+	for _, ref := range refFieldCatalog(r.ks, agenttools.IdentityRefPrefix) {
+		v, ok := r.Resolve(ref)
+		if !ok || strings.TrimSpace(v) == "" {
+			continue
+		}
+		if strings.EqualFold(needle, strings.TrimSpace(v)) {
+			return ref, true
+		}
+	}
+	return "", false
+}
+
 // identityStoredKey maps a reference ("identity.email") to the canonical stored key
 // ("identity.email_api_key"), matching keystoreSetName / CanonicalProviderKeystoreName.
 func identityStoredKey(ref string) string {
