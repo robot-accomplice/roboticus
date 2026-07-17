@@ -46,9 +46,13 @@ const (
 	ActionGetCookies   ActionKind = "get_cookies"
 	ActionClearCookies ActionKind = "clear_cookies"
 	ActionReadPage     ActionKind = "read_page"
-	ActionGoBack       ActionKind = "go_back"
-	ActionGoForward    ActionKind = "go_forward"
-	ActionReload       ActionKind = "reload"
+	// ActionReadText is the page's PROSE. Separate from ActionReadPage on purpose: "what can I act on"
+	// and "what does this say" are different questions, and welding them made every actuation read
+	// carry the page's narrative in front of its refs.
+	ActionReadText  ActionKind = "read_text"
+	ActionGoBack    ActionKind = "go_back"
+	ActionGoForward ActionKind = "go_forward"
+	ActionReload    ActionKind = "reload"
 )
 
 // BrowserAction represents an action to perform in the browser.
@@ -427,6 +431,8 @@ func (b *Browser) executeAction(ctx context.Context, action *BrowserAction) Acti
 		return b.cdpType(ctx, action)
 	case ActionSetFileInput:
 		return b.cdpSetFileInput(ctx, action)
+	case ActionReadText:
+		return b.cdpReadText(ctx)
 	default:
 		return ActionResult{Action: action.Kind, Error: "unknown action"}
 	}

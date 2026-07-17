@@ -154,9 +154,14 @@ func (t *BrowserNavigateTool) Execute(ctx context.Context, params string, tctx *
 type BrowserReadPageTool struct{}
 
 func (t *BrowserReadPageTool) Name() string { return "browser_read_page" }
+
+// Description names the map and points prose at the tool that now owns it. A description that still
+// promised "extracted text" would be advertising a field the map no longer carries -- the tool
+// equivalent of an invented success.
 func (t *BrowserReadPageTool) Description() string {
-	return "Read the current page in the managed browser: its title, URL, extracted text, AND a bounded list of the page's actionable elements (links, buttons, inputs), each tagged with a stable ref like \"e12\" plus its role/name/href. Call this BEFORE any browser_click or browser_type, and act on a ref you see here rather than authoring a CSS selector for an element you have not read. Refs are invalidated by any navigation or click, so read again after acting."
+	return "Read the current page in the managed browser as an ACTIONABLE MAP: its url, title, and a bounded list of every visible element you can click or enter text into, each with a stable `ref` (e0, e1, ...), its tag/role, and its name (an input's name is its LABEL). ALWAYS call this before a browser_click, browser_type, or browser_set_file_input, and act ONLY on a ref you can see in the latest result -- do not guess a ref, and do not assume a form appeared at the next refs in sequence. This returns NO page prose: to read what the page SAYS (to summarize it, extract facts, or read a description), call browser_read_text."
 }
+
 func (t *BrowserReadPageTool) Risk() RiskLevel { return RiskCaution }
 func (t *BrowserReadPageTool) ParameterSchema() json.RawMessage {
 	return json.RawMessage(`{"type":"object","properties":{}}`)

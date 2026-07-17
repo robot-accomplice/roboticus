@@ -120,8 +120,7 @@ func (b *Browser) cdpScreenshot(ctx context.Context) ActionResult {
 // authenticated session -- so it is an additional signal, never a required one, and its presence in a
 // real read_page result is how we find out.
 const readPageJS = `(function(){
-  var txt=(document.body?document.body.innerText:'').replace(/\n\s*\n\s*\n+/g,'\n\n');
-  var out={url:document.URL,title:document.title,text:txt,elements:[]};
+  var out={url:document.URL,title:document.title,elements:[]};
   document.querySelectorAll('[data-rbt-ref]').forEach(function(el){el.removeAttribute('data-rbt-ref')});
   var sel='a[href],button,input:not([type=hidden]),select,textarea,[role=button],[role=link],[role=checkbox],[role=tab],[role=menuitem],[contenteditable=true],summary';
   var els=document.querySelectorAll(sel),n=0,cap=150;
@@ -185,7 +184,32 @@ func (b *Browser) cdpReadPage(ctx context.Context) ActionResult {
 		// The agent now has element refs for this page: arm the selector curb so a later click/type must
 		// use a ref, not a fabricated CSS selector.
 		b.nav.markReadStamped()
+		// ONLY NOW strip the hrefs. They have done their job above (provenance); the model cannot use
+		// one, because it acts on a ref. Stripping BEFORE recordFromReadResult would make every link on
+		// the page unobserved and browser_navigate would refuse all of them.
+		if lean, ok := stripHrefsForModel(res.Data); ok {
+			res.Data = lean
+		}
 	}
+	return res
+}
+
+// cdpReadText answers "what does this page say" -- the prose half, split out of read_page so the map
+// can be prose-less. An agent that must ingest and reason about page content asks for it deliberately,
+// rather than every actuation read carrying the page's narrative in front of its refs.
+//
+// Settle-waits like read_page: text read off an unhydrated document is a shell, and reporting that as
+// the page's content is the same fabricated success in a different costume.
+func (b *Browser) cdpReadText(ctx context.Context) ActionResult {
+	if b.session == nil {
+		return ActionResult{Action: ActionReadText, Error: "no CDP session"}
+	}
+	b.waitForPageSettled(ctx)
+	res := b.cdpEvaluate(ctx, readTextJS)
+	res.Action = ActionReadText
+	// Deliberately does NOT markReadStamped: reading text hands out no refs, so it must not arm the
+	// selector curb, and must not reopen ref-targeted actuation after a click. Reading what a page SAYS
+	// is not observing what it can DO.
 	return res
 }
 
