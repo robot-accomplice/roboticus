@@ -2,8 +2,6 @@ package pipeline
 
 import (
 	"strings"
-
-	"roboticus/internal/core"
 )
 
 // Intent represents a classified user intent.
@@ -50,60 +48,6 @@ const (
 	IntentTesting          Intent = "testing"
 )
 
-// IntentMetadata carries routing and caching hints for a classified intent.
-type IntentMetadata struct {
-	Priority      int            // Higher = more urgent (0 = default)
-	PreferredTier core.ModelTier // Routing hint for model selection
-}
-
-// intentMetadata maps expanded intents to their metadata.
-var intentMetadata = map[Intent]IntentMetadata{
-	IntentModelIdentity:    {Priority: 10, PreferredTier: core.ModelTierSmall},
-	IntentAcknowledgement:  {Priority: 1, PreferredTier: core.ModelTierSmall},
-	IntentFinancialAction:  {Priority: 9, PreferredTier: core.ModelTierLarge},
-	IntentCreativeWriting:  {Priority: 5, PreferredTier: core.ModelTierLarge},
-	IntentCodeGeneration:   {Priority: 7, PreferredTier: core.ModelTierFrontier},
-	IntentSystemAdmin:      {Priority: 8, PreferredTier: core.ModelTierMedium},
-	IntentCurrentEvents:    {Priority: 6, PreferredTier: core.ModelTierMedium},
-	IntentDelegation:       {Priority: 7, PreferredTier: core.ModelTierLarge},
-	IntentMemoryQuery:      {Priority: 4, PreferredTier: core.ModelTierSmall},
-	IntentFileOperation:    {Priority: 6, PreferredTier: core.ModelTierMedium},
-	IntentWebSearch:        {Priority: 5, PreferredTier: core.ModelTierMedium},
-	IntentScheduling:       {Priority: 6, PreferredTier: core.ModelTierMedium},
-	IntentMathCalculation:  {Priority: 5, PreferredTier: core.ModelTierMedium},
-	IntentTranslation:      {Priority: 4, PreferredTier: core.ModelTierMedium},
-	IntentSummarization:    {Priority: 4, PreferredTier: core.ModelTierMedium},
-	IntentDebug:            {Priority: 7, PreferredTier: core.ModelTierLarge},
-	IntentExplanation:      {Priority: 4, PreferredTier: core.ModelTierMedium},
-	IntentRolePlay:         {Priority: 3, PreferredTier: core.ModelTierLarge},
-	IntentImageGeneration:  {Priority: 5, PreferredTier: core.ModelTierLarge},
-	IntentDataExtraction:   {Priority: 5, PreferredTier: core.ModelTierMedium},
-	IntentConversation:     {Priority: 2, PreferredTier: core.ModelTierSmall},
-	IntentFeedback:         {Priority: 3, PreferredTier: core.ModelTierSmall},
-	IntentNavigation:       {Priority: 3, PreferredTier: core.ModelTierSmall},
-	IntentConfiguration:    {Priority: 7, PreferredTier: core.ModelTierMedium},
-	IntentHealthCheck:      {Priority: 8, PreferredTier: core.ModelTierSmall},
-	IntentPluginInvocation: {Priority: 6, PreferredTier: core.ModelTierMedium},
-	IntentToolUse:          {Priority: 6, PreferredTier: core.ModelTierMedium},
-	IntentSecurityAudit:    {Priority: 8, PreferredTier: core.ModelTierFrontier},
-	IntentDocumentation:    {Priority: 4, PreferredTier: core.ModelTierMedium},
-	IntentRefactoring:      {Priority: 6, PreferredTier: core.ModelTierLarge},
-	IntentTesting:          {Priority: 5, PreferredTier: core.ModelTierMedium},
-	IntentQuestion:         {Priority: 3, PreferredTier: core.ModelTierMedium},
-	IntentCommand:          {Priority: 6, PreferredTier: core.ModelTierMedium},
-	IntentCreative:         {Priority: 5, PreferredTier: core.ModelTierLarge},
-	IntentAnalysis:         {Priority: 5, PreferredTier: core.ModelTierLarge},
-	IntentChat:             {Priority: 1, PreferredTier: core.ModelTierSmall},
-}
-
-// GetIntentMetadata returns metadata for the given intent, or a zero-value default.
-func GetIntentMetadata(intent Intent) IntentMetadata {
-	if m, ok := intentMetadata[intent]; ok {
-		return m
-	}
-	return IntentMetadata{}
-}
-
 // IntentClassifier classifies user input into an intent with confidence.
 type IntentClassifier interface {
 	Classify(content string) (Intent, float64)
@@ -126,13 +70,6 @@ func newIntentRegistry() *IntentRegistry {
 	return &IntentRegistry{
 		classifiers: []IntentClassifier{&keywordClassifier{}},
 	}
-}
-
-// AddClassifier adds a custom classifier. Custom classifiers are checked
-// before the default keyword classifier.
-func (ir *IntentRegistry) AddClassifier(c IntentClassifier) {
-	// Prepend so custom classifiers take priority.
-	ir.classifiers = append([]IntentClassifier{c}, ir.classifiers...)
 }
 
 // Classify returns the highest-confidence intent across all classifiers.

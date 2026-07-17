@@ -307,14 +307,6 @@ func (c *GuardSemanticClassifier) Scores(ctx context.Context, responseText strin
 	return scores
 }
 
-// PrecomputeGuardScores computes semantic similarity scores for all guard
-// categories against the given response text using a transient classifier.
-// Production code uses a cached GuardSemanticClassifier (built once per
-// pipeline) instead; this helper remains for ad-hoc and test callers.
-func PrecomputeGuardScores(ctx context.Context, ec *llm.EmbeddingClient, responseText string) map[string]float64 {
-	return NewGuardSemanticClassifier(ec).Scores(ctx, responseText)
-}
-
 // computeCentroid embeds all exemplars and returns their element-wise mean vector.
 func computeCentroid(ctx context.Context, ec *llm.EmbeddingClient, phrases []string) []float32 {
 	if len(phrases) == 0 {

@@ -7,7 +7,7 @@
   "targetDate": "",
   "summary": "Enables the general framework to accomplish a complex, web-interactive workflow end to end. The gate is functional, not ceremonial: an agent must locate, apply to, and record a real posting on live sites, LOCAL model only. 9 bugFixes land the web-actuation truthfulness spine -- a structured tool Outcome (a known failure can no longer decay to prose), refusal of non-typeable targets and of a reference name passed as literal text, a read-since-actuation gate, a settle probe that no longer abandons its wait on a transient CDP race, a selector curb that keys on the agent HAVING refs rather than on a read having happened, and read_page reduced to a prose-less actionable map (70% smaller on real pages) with prose moved to browser_read_text. Gate run 5 proves the fabrication gone and the workflow still incomplete.",
   "targetWindow": "Minor feature release. Formal cut after the front-loaded ABORT premortem (done, GO at 5d641a46) and the release soak + preflight content gates. No firm date; gated on the soak and PR to develop.",
-  "lastUpdated": "2026-07-17T09:30:00.000Z",
+  "lastUpdated": "2026-07-17T11:00:00.000Z",
   "updateSource": "gate run 5 recorded state (roboticus.db) + source at HEAD 8e064d09",
   "workstreams": [
     {
@@ -549,7 +549,7 @@
   },
   "counts": {
     "features": 0,
-    "bugFixes": 9,
+    "bugFixes": 10,
     "workstreams": 5,
     "blockers": 1,
     "complete": 24,
@@ -612,6 +612,11 @@
       "id": "agent-superseded-read-compaction",
       "title": "Superseded reads compact to a url+title breadcrumb (99%), not a prose-keeping shrink",
       "detail": "The old pass dropped dead refs and KEPT the page text, reasoning nothing reasoned-about is lost. On a prose-heavy read that could make the message LONGER (measured 9,126 -> 9,289 chars: the note outweighed the refs reclaimed). Now 16,984 -> 267 on the real payload. The live read is untouched."
+    },
+    {
+      "id": "pipeline-remove-unreachable-intent-seams",
+      "title": "Remove three built-but-unwired pipeline seams, one of them created by v1.6.0",
+      "detail": "Found by a read-only sweep for the ledger's shape (present in the tree, never runs). (1) IntentRegistry.AddClassifier -- V1.6.0 CAUSED THIS: commit 95824d36 ('route every intent classification through the semantic classifier', H6) correctly demoted NewIntentRegistry -> newIntentRegistry, killing its 3 call sites, but left an exported registration method on an exported type that nothing could reach; the sole construction site does newIntentRegistry().Classify(prompt) -- constructs, calls, discards. (2) intentMetadata + GetIntentMetadata: a 36-entry {Priority, PreferredTier} table declaring a model-routing policy (financial -> Large, code -> Frontier, acknowledgement -> Small) that NOTHING routes on -- read only by a test. No intent-based tier routing exists anywhere; the table described a policy nobody implemented, so this removes a description, not a capability. If that routing is wanted it is a roadmap item, not a deletion. (3) PrecomputeGuardScores: zero callers including zero tests, while its doc claimed 'remains for ad-hoc and test callers' -- TestPrecomputeGuardScores actually calls the UNEXPORTED precomputeGuardScores, a name collision manufacturing false coverage. Their two tests were removed with them: TestIntentMetadata asserted 'FinancialAction tier = Large' and passed forever while nothing routed on it -- a green test masking the gap is itself the defect. The keyword classifier itself is NOT removed: it is a live fallback when the semantic classifier returns zero confidence (ClassifyIntentSemanticFirst). Killing string matching entirely is the standing kill-exact-match roadmap item, not a v1.6.0 cleanup."
     }
   ],
   "features": []

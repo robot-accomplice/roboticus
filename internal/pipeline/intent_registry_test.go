@@ -32,23 +32,3 @@ func TestIntentRegistry_Classify(t *testing.T) {
 		})
 	}
 }
-
-func TestIntentRegistry_AddClassifier(t *testing.T) {
-	reg := newIntentRegistry()
-
-	// Add a custom classifier that always returns "custom" intent
-	reg.AddClassifier(IntentClassifierFunc(func(content string) (Intent, float64) {
-		if content == "magic word" {
-			return Intent("custom"), 1.0
-		}
-		return "", 0
-	}))
-
-	intent, conf := reg.Classify("magic word")
-	if intent != Intent("custom") {
-		t.Errorf("intent = %q, want %q", intent, "custom")
-	}
-	if conf != 1.0 {
-		t.Errorf("confidence = %.2f, want 1.0", conf)
-	}
-}

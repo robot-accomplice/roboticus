@@ -3,8 +3,6 @@ package pipeline
 import (
 	"testing"
 	"time"
-
-	"roboticus/internal/core"
 )
 
 // --- #70 Intent & Classification Tests ---
@@ -38,22 +36,6 @@ func TestExpandedIntents(t *testing.T) {
 		if conf < 0.5 {
 			t.Errorf("Classify(%q) confidence %.2f too low", tt.input, conf)
 		}
-	}
-}
-
-func TestIntentMetadata(t *testing.T) {
-	m := GetIntentMetadata(IntentFinancialAction)
-	if m.Priority != 9 {
-		t.Errorf("FinancialAction priority = %d, want 9", m.Priority)
-	}
-	if m.PreferredTier != core.ModelTierLarge {
-		t.Errorf("FinancialAction tier = %v, want Large", m.PreferredTier)
-	}
-
-	// Unknown intent returns zero-value.
-	m2 := GetIntentMetadata(Intent("nonexistent"))
-	if m2.Priority != 0 || m2.PreferredTier != 0 {
-		t.Error("unknown intent should return zero-value metadata")
 	}
 }
 
