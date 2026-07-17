@@ -42,6 +42,13 @@ release branch:
 
 If any of those are still open, stop. The ceremony has not started yet.
 
+Beyond the numbered preconditions, `release_preflight` refuses to tag while the
+version's Release Truth detail (`docs/architext/data/releases/`) lists any
+blocker not in a closed state. A release-defining gate — e.g. a functional bar
+the release is named for — is recorded there as a blocker, so it cannot be
+shipped past by ceremony; closing it requires recorded evidence in the detail
+file.
+
 ## ABORT premortem gate
 
 **Front-load it BEFORE the soak** (standard practice as of 2026-07-07), on the frozen

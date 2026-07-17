@@ -125,6 +125,25 @@ jobs:
           fi
           echo "soak evidence present for v${ver}: scorecard embedded, audit refreshed, premortem artifact exists."
 
+      - name: Refuse to release past an open Release Truth blocker
+        # Release Truth (docs/architext/data/releases/) is the reviewed release
+        # source of truth. A release-defining blocker recorded there -- e.g. a
+        # functional gate the release is named for -- must not be shippable-past
+        # by ceremony: the tag is refused while any blocker on the version being
+        # released is not in a closed state. Closing a blocker requires recorded
+        # evidence in the detail file, which is exactly where reviewers look.
+        run: |
+          set -euo pipefail
+          ver="${TAG_NAME#v}"; ver="${ver%-rc*}"
+          detail="docs/architext/data/releases/v${ver//./-}.json"
+          [ -f "$detail" ] || { echo "::error title=Missing Release Truth::${detail} not found for release v${ver}. Author the Release Truth detail before tagging." >&2; exit 1; }
+          open="$(jq -r '[.blockers[]? | select((.status // "open") | IN("verified-mitigated","resolved","closed","fixed") | not) | "\(.id) [\(.status // "open")]"] | join("; ")' "$detail")"
+          if [ -n "$open" ]; then
+            echo "::error title=Open Release Truth blocker::release v${ver} has unresolved blocker(s): ${open}. Close them with recorded evidence (or record the justified pull) before tagging." >&2
+            exit 1
+          fi
+          echo "Release Truth blockers all closed for v${ver}."
+
   test:
     name: Pre-release Validation
     needs: [release_preflight]

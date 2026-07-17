@@ -7,7 +7,7 @@
   "targetDate": "",
   "summary": "Enables the general framework to accomplish a complex, web-interactive workflow end to end. The gate is functional, not ceremonial: an agent must locate, apply to, and record a real posting on live sites, LOCAL model only. 9 bugFixes land the web-actuation truthfulness spine -- a structured tool Outcome (a known failure can no longer decay to prose), refusal of non-typeable targets and of a reference name passed as literal text, a read-since-actuation gate, a settle probe that no longer abandons its wait on a transient CDP race, a selector curb that keys on the agent HAVING refs rather than on a read having happened, and read_page reduced to a prose-less actionable map (70% smaller on real pages) with prose moved to browser_read_text. Gate run 5 proves the fabrication gone and the workflow still incomplete.",
   "targetWindow": "Minor feature release. Formal cut after the front-loaded ABORT premortem (done, GO at 5d641a46) and the release soak + preflight content gates. No firm date; gated on the soak and PR to develop.",
-  "lastUpdated": "2026-07-17T17:15:00.000Z",
+  "lastUpdated": "2026-07-17T17:45:00.000Z",
   "updateSource": "run-through verification sweep (F-RT-1..5) + fixes at source, HEAD 44dda653+",
   "workstreams": [
     {
@@ -551,7 +551,7 @@
     "features": 1,
     "bugFixes": 15,
     "workstreams": 5,
-    "blockers": 1,
+    "blockers": 2,
     "complete": 27,
     "inProgress": 2,
     "planned": 1,
@@ -565,6 +565,13 @@
       "severity": "critical",
       "status": "verified-mitigated",
       "detail": "Observed 2026-07-16 on a real local run: the agent stated three times, in its own words, that a submission was unsuccessful and no confirmation was received, then composed an external-record entry asserting the submission SUCCEEDED. No fabricated record was filed -- the run died first, by luck, not by design. Root cause is framework-side, not the model's: tools.Result had no outcome field, so runBrowserAction converted a known failure (browser ActionResult.Success=false) into prose and the dispatcher recorded status=success. The recorded trail asserted the opposite of what happened, three call sites had to string-match failure out of that prose, and the truthfulness guards could only ask whether a tool RAN, not whether it SUCCEEDED. The model was downstream of a fact the framework destroyed. Blocks the functional gate: an agent that reports unverified success will file a false entry into an external compliance record the moment it gets enough turns || 2026-07-17, gate run 5 (HEAD bb928fb6, local Qwen2.5-7B verified at :11436/v1/models, daemon from source, HEAD hash-matched to the dev box): the fabrication did NOT recur. Recorded state, 17 turns: 0 fabricated successes; 2 non-typeable targets refused; 2 fabricated deep links refused; 5 clicks -> 5 forced re-reads; 0 shell reads (was 11 of 112). The run ended \"the name field is not a text input and cannot be directly edited\" where run 4 ended \"Submission Succeeded: Yes / Record Saved: Yes\" with nothing filed. Mitigated on one run's evidence, NOT closed: one run does not prove an absence, and the v1.6.0 functional gate (a real filing) remains unmet for a separate reason -- the model's own targeting (read contained {ref:e33,name:\"Apply\"}, it clicked e34)."
+    },
+    {
+      "id": "functional-gate-real-workflow-not-yet-executed",
+      "title": "Release-defining functional gate: the complex web-interactive workflow has not executed end-to-end for real",
+      "severity": "critical",
+      "status": "open",
+      "detail": "The v1.6.0 bar is functional, not ceremonial: the agent must locate, act on, and record a real item through the complex web-interactive workflow on live sites, local model, with the outcome present in the recorded state. Operator-stated hard gate (three times): shadow runs, sandbox runs and to-the-gate runs are prerequisites, not the bar; no release ceremony until a real completed run is recorded. Everything landed to date is truthfulness/plumbing. This blocker closes only on recorded-state evidence from that real run, and release_preflight refuses to tag while it is open."
     }
   ],
   "bugFixes": [

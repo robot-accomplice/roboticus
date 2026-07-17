@@ -346,3 +346,43 @@ func TestReleaseWorkflowEnforcesSoakEvidence(t *testing.T) {
 			preflightIndex, stepIndex, nextJobIndex)
 	}
 }
+
+// A release-defining blocker recorded in Release Truth must not be shippable-past
+// by ceremony: the preflight refuses the tag while any blocker on the version
+// being released is open. This test pins that step inside release_preflight so
+// removing it (or detaching it from the job) is a build failure.
+func TestReleaseWorkflowRefusesOpenReleaseTruthBlockers(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+	workflowPath := filepath.Join(testDir, "..", ".github", "workflows", "release.yml")
+	raw, err := os.ReadFile(workflowPath)
+	if err != nil {
+		t.Fatalf("read release workflow: %v", err)
+	}
+	workflow := string(raw)
+
+	required := []string{
+		"name: Refuse to release past an open Release Truth blocker",
+		"docs/architext/data/releases/",
+		"Open Release Truth blocker",
+		"Missing Release Truth",
+	}
+	for _, marker := range required {
+		if !strings.Contains(workflow, marker) {
+			t.Fatalf("release workflow missing Release Truth blocker marker %q", marker)
+		}
+	}
+
+	preflightIndex := strings.Index(workflow, "release_preflight:")
+	stepIndex := strings.Index(workflow, "name: Refuse to release past an open Release Truth blocker")
+	nextJobIndex := strings.Index(workflow, "name: Pre-release Validation")
+	if preflightIndex < 0 || stepIndex < 0 || nextJobIndex < 0 {
+		t.Fatalf("release workflow missing preflight job, blocker step, or validation job")
+	}
+	if preflightIndex >= stepIndex || stepIndex >= nextJobIndex {
+		t.Fatalf("Release Truth blocker step must be inside release_preflight (preflight=%d, step=%d, nextJob=%d)",
+			preflightIndex, stepIndex, nextJobIndex)
+	}
+}
