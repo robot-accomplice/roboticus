@@ -327,59 +327,6 @@ func (l *Loop) buildThinkRequest(ctx context.Context, session *Session) *llm.Req
 	return req
 }
 
-// logThinkRequest emits the turn-by-turn send-side instrumentation.
-//
-// v1.0.6: turn-by-turn instrumentation. Pre-v1.0.6 these log
-// lines existed at DEBUG level without content snippets, so an
-// operator watching live `roboticus serve` couldn't see WHICH
-// specific user message reached the model on a given turn.
-// That made the empty-prompt bug (where the user's request was
-// being silently dropped from the LLM context due to budget
-// underflow) invisible from the operator's perspective until the
-// behavioral soak surfaced it after months. Promoting these to
-// INFO with truncated content snippets means an operator
-// running serve can now grep "agent loop: send/recv" and
-// reconstruct the exact request/response of every turn — which
-// would have caught the empty-prompt bug on first reproduction.
-//
-// Snippet length cap: 200 chars on each end of the
-// representative content. Keeps log volume sane while
-// preserving enough text for operators to recognize the
-// scenario.
-func logThinkRequest(turn int, session *Session, req *llm.Request) {
-	lastUserSnippet := lastRoleSnippet(req.Messages, "user", 200)
-	lastSystemSnippet := lastRoleSnippet(req.Messages, "system", 100)
-	log.Info().
-		Int("turn", turn).
-		Str("session", session.ID).
-		Str("llm", routeForInferenceOutcome(req.Model, "", "")).
-		Int("tools_in_request", len(req.Tools)).
-		Int("messages", len(req.Messages)).
-		Str("model", req.Model).
-		Str("last_user", lastUserSnippet).
-		Str("last_system_prefix", lastSystemSnippet).
-		Msg("agent loop: sending LLM request")
-}
-
-// logThinkResponse emits the turn-by-turn receive-side instrumentation.
-func logThinkResponse(turn int, session *Session, route string, resp *llm.Response) {
-	respSnippet := resp.Content
-	if len(respSnippet) > 200 {
-		respSnippet = respSnippet[:200] + "…"
-	}
-	log.Info().
-		Int("turn", turn).
-		Str("session", session.ID).
-		Str("llm", route).
-		Str("provider", resp.Provider).
-		Int("tool_calls", len(resp.ToolCalls)).
-		Int("content_len", len(resp.Content)).
-		Str("finish_reason", resp.FinishReason).
-		Str("model", resp.Model).
-		Str("content_preview", respSnippet).
-		Msg("agent loop: LLM response received")
-}
-
 // advanceOffChurningRoute excludes a no-progress route for the rest of the turn so the
 // next inference routes to a fallback (F-A5). Returns false when the route is already
 // excluded and still churning — the caller then terminates rather than loop forever. The
