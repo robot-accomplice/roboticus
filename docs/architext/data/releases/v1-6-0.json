@@ -7,7 +7,7 @@
   "targetDate": "",
   "summary": "Enables the general framework to accomplish a complex, web-interactive workflow end to end. The gate is functional, not ceremonial: an agent must locate, apply to, and record a real posting on live sites, LOCAL model only. 9 bugFixes land the web-actuation truthfulness spine -- a structured tool Outcome (a known failure can no longer decay to prose), refusal of non-typeable targets and of a reference name passed as literal text, a read-since-actuation gate, a settle probe that no longer abandons its wait on a transient CDP race, a selector curb that keys on the agent HAVING refs rather than on a read having happened, and read_page reduced to a prose-less actionable map (70% smaller on real pages) with prose moved to browser_read_text. Gate run 5 proves the fabrication gone and the workflow still incomplete.",
   "targetWindow": "Minor feature release. Formal cut after the front-loaded ABORT premortem (done, GO at 5d641a46) and the release soak + preflight content gates. No firm date; gated on the soak and PR to develop.",
-  "lastUpdated": "2026-07-17T16:30:00.000Z",
+  "lastUpdated": "2026-07-17T17:15:00.000Z",
   "updateSource": "run-through verification sweep (F-RT-1..5) + fixes at source, HEAD 44dda653+",
   "workstreams": [
     {
@@ -548,11 +548,11 @@
     ]
   },
   "counts": {
-    "features": 0,
+    "features": 1,
     "bugFixes": 15,
     "workstreams": 5,
     "blockers": 1,
-    "complete": 26,
+    "complete": 27,
     "inProgress": 2,
     "planned": 1,
     "stretch": 0
@@ -644,5 +644,11 @@
       "detail": "CONFIG SHREDDER CLASS. Two defects in cmd/updatecmd. (1) roboticusHome() derived from os.UserHomeDir() only, ignoring --config/ROBOTICUS_CONFIG/--profile, so update_state.json, the providers.toml fallback, the skills/ fallback and product-knowledge/ (which had NO override at all) always resolved to ~/.roboticus -- `roboticus update --config ~/.roboticus-dev` read and wrote the PROD instance's artifacts, the exact hazard core.ConfigDir's doc comment records as having once written dev secrets into prod. Now derived from filepath.Dir(cmdutil.EffectiveConfigPath()). (2) applyRemovedLegacyConfigMigration/applySecurityConfigMigration string-spliced the operator's LIVE config and landed it with plain os.WriteFile: no validation (a bad splice would be written exit-0 and brick the next load), no snapshot, torn-file window on crash. Both now route through core.WriteConfigRawToPathWithOptions (validate -> backups/ snapshot -> atomic rename -> 0600); ConfirmUnsafe is passed deliberately because the unattended migration only preserves settings already live. FOUND BY THE FIX: the security migration wrote threat_caution_ceiling=\"external\" -- a value the validator rejects and the loader self-heals with a WARN on every boot; the migration was planting the exact bricked value the heal path exists to recover from. It now writes the canonical \"External\"."
     }
   ],
-  "features": []
+  "features": [
+    {
+      "id": "release-preflight-soak-evidence-gate",
+      "title": "release_preflight refuses to release without recorded soak + premortem evidence (F-RT-2 minimal slice)",
+      "detail": "Release-procedure preconditions 4, 10 and 11 had no CI teeth (audit F-PROC-2: only ~2 of 11 gates mechanical). The soak suite is local-only so CI cannot RUN it, but it can refuse to ship without the recorded evidence: the notes must embed the literal soak-suite scorecard block, docs/testing/soak-suite-audit.md's current refresh heading must name the version being tagged, and the ABORT premortem artifact must exist (its GO verdict stays human judgment; only artifact presence is enforced). Exercised offline: exit 0 for v1.5.1 (real shipped evidence, -rc strip verified), exit 1 for v1.6.0 (evidence not yet authored -- the gate correctly blocks this release until the soak runs). A contract test pins the step inside release_preflight so it cannot be silently deleted or detached. Operator decision 2026-07-17: minimal slice in 1.6.0; full gate enforcement is GH issue #252 (v1.7.0)."
+    }
+  ]
 }

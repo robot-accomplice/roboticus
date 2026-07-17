@@ -299,3 +299,50 @@ func TestReleaseWorkflowVerifiesLlamaAssetChecksums(t *testing.T) {
 		}
 	}
 }
+
+// The soak-evidence gate is an indelible part of release_preflight: the soak
+// suite is local-only so CI cannot run it, but a release must not ship without
+// the recorded evidence (scorecard embedded in the notes, audit refreshed for
+// the version, ABORT premortem artifact present). This test makes silently
+// deleting or detaching that step a build failure — the whole point of the gate
+// is that "self-attested" cannot quietly come back (release-procedure
+// preconditions 4, 10, 11).
+func TestReleaseWorkflowEnforcesSoakEvidence(t *testing.T) {
+	testDir, err := os.Getwd()
+	if err != nil {
+		t.Fatalf("cwd: %v", err)
+	}
+	workflowPath := filepath.Join(testDir, "..", ".github", "workflows", "release.yml")
+	raw, err := os.ReadFile(workflowPath)
+	if err != nil {
+		t.Fatalf("read release workflow: %v", err)
+	}
+	workflow := string(raw)
+
+	required := []string{
+		"name: Validate release soak and premortem evidence",
+		"=== Release soak suite scorecard ===",
+		"-release-notes.md",
+		"-abort.md",
+		"docs/testing/soak-suite-audit.md",
+		"Missing release soak evidence",
+	}
+	for _, marker := range required {
+		if !strings.Contains(workflow, marker) {
+			t.Fatalf("release workflow missing soak-evidence marker %q", marker)
+		}
+	}
+
+	// The step must live INSIDE release_preflight (before the next job), so no
+	// job re-ordering can publish without it.
+	preflightIndex := strings.Index(workflow, "release_preflight:")
+	stepIndex := strings.Index(workflow, "name: Validate release soak and premortem evidence")
+	nextJobIndex := strings.Index(workflow, "name: Pre-release Validation")
+	if preflightIndex < 0 || stepIndex < 0 || nextJobIndex < 0 {
+		t.Fatalf("release workflow missing preflight job, soak-evidence step, or validation job")
+	}
+	if !(preflightIndex < stepIndex && stepIndex < nextJobIndex) {
+		t.Fatalf("soak-evidence step must be inside release_preflight (preflight=%d, step=%d, nextJob=%d)",
+			preflightIndex, stepIndex, nextJobIndex)
+	}
+}

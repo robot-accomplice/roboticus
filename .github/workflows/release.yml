@@ -99,6 +99,31 @@ jobs:
           fi
           echo "product-knowledge pack release marker '$got' matches tag '${TAG_NAME}'."
 
+      - name: Validate release soak and premortem evidence
+        # Release-procedure preconditions 4, 10 and 11, enforced at the artifact
+        # level. The behavioral soak suite is local-only (CI has no model host),
+        # so CI cannot RUN it -- but it can refuse to release without the
+        # recorded evidence:
+        #   - the release notes must embed the real soak-suite scorecard (10)
+        #   - the soak-suite audit must be refreshed for THIS version (4)
+        #   - the ABORT premortem artifact must exist (11; its GO verdict stays
+        #     a human judgment gate -- only the artifact's presence is enforced)
+        run: |
+          set -euo pipefail
+          ver="${TAG_NAME#v}"; ver="${ver%-rc*}"
+          notes="docs/releases/v${ver}-release-notes.md"
+          abort="docs/releases/v${ver}-abort.md"
+          audit="docs/testing/soak-suite-audit.md"
+          fail() { echo "::error title=Missing release soak evidence::$1" >&2; exit 1; }
+          [ -f "$notes" ] || fail "$notes not found. Write the release notes with the embedded soak scorecard (release-procedure precondition 10)."
+          grep -q '=== Release soak suite scorecard ===' "$notes" || fail "$notes does not embed the soak-suite scorecard block ('=== Release soak suite scorecard ==='). Copy the real scorecard from the suite run, never summarize from memory (precondition 10)."
+          [ -f "$abort" ] || fail "$abort not found. Run the ABORT premortem on the frozen HEAD and save the report (precondition 11)."
+          current="$(grep -m1 -oE '^## v[0-9]+\.[0-9]+\.[0-9]+' "$audit" || true)"
+          if [ "${current#"## v"}" != "$ver" ]; then
+            fail "$audit current refresh heading is '${current:-none}' but the release is v${ver}. Refresh the soak-suite audit for this release; a stale prior-release audit does not satisfy 'current' (precondition 4)."
+          fi
+          echo "soak evidence present for v${ver}: scorecard embedded, audit refreshed, premortem artifact exists."
+
   test:
     name: Pre-release Validation
     needs: [release_preflight]
