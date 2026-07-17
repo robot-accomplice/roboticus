@@ -7,8 +7,8 @@
   "targetDate": "",
   "summary": "Enables the general framework to accomplish a complex, web-interactive workflow end to end. The gate is functional, not ceremonial: an agent must locate, apply to, and record a real posting on live sites, LOCAL model only. 9 bugFixes land the web-actuation truthfulness spine -- a structured tool Outcome (a known failure can no longer decay to prose), refusal of non-typeable targets and of a reference name passed as literal text, a read-since-actuation gate, a settle probe that no longer abandons its wait on a transient CDP race, a selector curb that keys on the agent HAVING refs rather than on a read having happened, and read_page reduced to a prose-less actionable map (70% smaller on real pages) with prose moved to browser_read_text. Gate run 5 proves the fabrication gone and the workflow still incomplete.",
   "targetWindow": "Minor feature release. Formal cut after the front-loaded ABORT premortem (done, GO at 5d641a46) and the release soak + preflight content gates. No firm date; gated on the soak and PR to develop.",
-  "lastUpdated": "2026-07-17T14:00:00.000Z",
-  "updateSource": "gate run 5 recorded state (roboticus.db) + source at HEAD 8e064d09",
+  "lastUpdated": "2026-07-17T16:30:00.000Z",
+  "updateSource": "run-through verification sweep (F-RT-1..5) + fixes at source, HEAD 44dda653+",
   "workstreams": [
     {
       "id": "native-web-actuation",
@@ -20,7 +20,7 @@
     },
     {
       "id": "governance-key-safety",
-      "title": "Governance / key-safety \u2014 secret + operator-PII redaction chokepoint"
+      "title": "Governance / key-safety — secret + operator-PII redaction chokepoint"
     },
     {
       "id": "loop-shaping-web-workflow",
@@ -549,10 +549,10 @@
   },
   "counts": {
     "features": 0,
-    "bugFixes": 13,
+    "bugFixes": 15,
     "workstreams": 5,
     "blockers": 1,
-    "complete": 24,
+    "complete": 26,
     "inProgress": 2,
     "planned": 1,
     "stretch": 0
@@ -632,6 +632,16 @@
       "id": "approval-resume-carries-the-requesters-claim",
       "title": "An approved action resumed as ANONYMOUS and stranded the turn (F-SEC-2)",
       "detail": "SEVERITY CORRECTED from the report: this is a FUNCTIONAL bug, not a privilege escalation. finishResume built pipeline.Input with no Claim, so ResolveSecurityClaim(AuthorityChannel, nil) resolved to AuthorityExternal/anonymous. Proven not an escalation: stageAuthority's only mutation is the threat-caution DOWNGRADE (applyThreatCautionCeiling) and there is no elevation path anywhere, so External is the floor and stays there; Ceiling is a cap, not a grant. The actual defect is the inverse -- an operator-APPROVED action resumed with anonymous authority, the tool it was approved for is refused, and under the at-most-once contract the claim is not released, so the row stays claimed and the work strands rather than retrying. ROOT: the requester was never persisted. approval_requests carried decided_by (who APPROVED) and nothing identifying who ASKED; sessions persist no authority or claim; scope_key is only platform:chatID, and for a group chat the chat is not the sender. The original claim was unreconstructible from stored state. FIX: migration 091 adds requester_sender_id + requester_platform, sourced from the claim the pipeline already resolves onto the session (session.SecurityClaim, stage 8) and threaded RequestApproval -> ApprovalPersister -> row; the reconciler rebuilds that turn's claim on resume. NO requester_chat_id: core.SecurityClaim carries SenderID+Channel and no ChatID, so that column could never be filled -- the ledger's record_write mistake one layer down; chatID is recovered from scope_key where it genuinely exists. An UNKNOWN requester (a row predating 091, or a turn with no resolved claim) leaves Claim nil and resolves anonymous exactly as before: we do not know who asked, so we must not invent one. DRY: claim_facts.go is now the ONE answer to 'who is this sender', shared by the webhook routes (F-SEC-1) and the reconciler -- three constructions existed and the two nobody looked at were the two that were wrong."
+    },
+    {
+      "id": "approvals-body-decode-swallowed",
+      "title": "Approvals API swallowed a malformed request body and proceeded with a defaulted operator (F-RT-1)",
+      "detail": "ATTRIBUTION. ApproveRequest/DenyRequest (internal/api/routes/approvals.go) discarded the JSON decode error with a blank identifier, so a malformed POST body was not refused: the handler proceeded with operator defaulted to \"api\" and the approval/denial EXECUTED. An approval executed under a defaulted operator is fabricated attribution -- the same class F-SEC-2 closed on the resume path. FIX: decodeOptionalBody refuses a present-but-malformed body with 400 before any state change; an ABSENT body (io.EOF) stays tolerated because bare-curl callers legitimately POST nothing and take the defaults. Tests pin both: malformed body -> 400 with the mock asserting the action did NOT execute; empty body -> 200 with the operator defaulting exactly as the {} case."
+    },
+    {
+      "id": "updatecmd-hardcoded-home-and-raw-config-writer",
+      "title": "`roboticus update` hardcoded ~/.roboticus past --config, and its migrations rewrote the live config with a raw non-atomic writer (F-RT-4, F-CFGW-3)",
+      "detail": "CONFIG SHREDDER CLASS. Two defects in cmd/updatecmd. (1) roboticusHome() derived from os.UserHomeDir() only, ignoring --config/ROBOTICUS_CONFIG/--profile, so update_state.json, the providers.toml fallback, the skills/ fallback and product-knowledge/ (which had NO override at all) always resolved to ~/.roboticus -- `roboticus update --config ~/.roboticus-dev` read and wrote the PROD instance's artifacts, the exact hazard core.ConfigDir's doc comment records as having once written dev secrets into prod. Now derived from filepath.Dir(cmdutil.EffectiveConfigPath()). (2) applyRemovedLegacyConfigMigration/applySecurityConfigMigration string-spliced the operator's LIVE config and landed it with plain os.WriteFile: no validation (a bad splice would be written exit-0 and brick the next load), no snapshot, torn-file window on crash. Both now route through core.WriteConfigRawToPathWithOptions (validate -> backups/ snapshot -> atomic rename -> 0600); ConfirmUnsafe is passed deliberately because the unattended migration only preserves settings already live. FOUND BY THE FIX: the security migration wrote threat_caution_ceiling=\"external\" -- a value the validator rejects and the loader self-heals with a WARN on every boot; the migration was planting the exact bricked value the heal path exists to recover from. It now writes the canonical \"External\"."
     }
   ],
   "features": []
