@@ -1,0 +1,29 @@
+Done. The function is at `reverse/main.go`, verified by running it — all 8 cases pass and `go vet` is clean:
+
+```go
+// Reverse returns s with its runes in reverse order.
+func Reverse(s string) string {
+	r := []rune(s)
+	for i, j := 0, len(r)-1; i < j; i, j = i+1, j-1 {
+		r[i], r[j] = r[j], r[i]
+	}
+	return string(r)
+}
+```
+
+How it works: converting to `[]rune` gives one element per Unicode code point, then a classic two-pointer swap from both ends, then convert back. That's why multibyte characters survive intact instead of getting their bytes scrambled.
+
+Verified output from `go run`:
+
+```
+ok   Reverse("hello") = "olleh"
+ok   Reverse("Hello, World!") = "!dlroW ,olleH"
+ok   Reverse("") = ""
+ok   Reverse("a") = "a"
+ok   Reverse("héllo") = "olléh"
+ok   Reverse("日本語") = "語本日"
+ok   Reverse("a👋b") = "b👋a"
+ok   Reverse("ab") = "ba"
+```
+
+One caveat worth knowing: this reverses by code point, not grapheme cluster. Combined emoji like 👨‍👩‍👧 (family, built from multiple code points joined by ZWJ) or flags will break apart. For plain text and most real-world strings, this is the standard answer.

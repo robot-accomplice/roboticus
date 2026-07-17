@@ -4,6 +4,7 @@ package llm
 
 import (
 	"context"
+	"encoding/json"
 	"go/parser"
 	"go/token"
 	"os"
@@ -53,6 +54,60 @@ func sharedCodeArtifactGoCache(evalDir string) string {
 	return filepath.Join(evalDir, "go-build-cache")
 }
 
+// writtenArtifactContentRE captures the JSON string value of a "content" field
+// as emitted by the write_file / artifact_write tool result. An agentic model
+// answers a "write a function" prompt by WRITING A FILE via its tools, so the
+// real source lives here (JSON-escaped), not in a fenced prose block.
+var writtenArtifactContentRE = regexp.MustCompile(`"content"\s*:\s*"((?:\\.|[^"\\])*)"`)
+
+// extractWrittenArtifact recovers code the model produced via a file-writing
+// tool. Without this, a correct solution written to disk scores 0: the fenced
+// scan finds nothing and the bare-content heuristic feeds the escaped JSON
+// envelope to the compiler, which fails. Each "content" value is JSON-unescaped
+// and kept only if it looks like source (guards against read_file of prose).
+func extractWrittenArtifact(content string) extractedCodeArtifact {
+	best := extractedCodeArtifact{}
+	for _, m := range writtenArtifactContentRE.FindAllStringSubmatch(content, -1) {
+		if len(m) < 2 {
+			continue
+		}
+		var decoded string
+		if err := json.Unmarshal([]byte(`"`+m[1]+`"`), &decoded); err != nil {
+			continue
+		}
+		decoded = strings.TrimSpace(decoded)
+		lower := strings.ToLower(decoded)
+		if !containsAny(lower, []string{"package ", "func ", "def ", "function ", "class "}) {
+			continue
+		}
+		if len(decoded) <= len(best.Code) {
+			continue
+		}
+		best = extractedCodeArtifact{Code: decoded}
+	}
+	return best
+}
+
+// codeLangTags are fenced-block info-string languages that mark a block as
+// source, so a code block is preferred over a longer non-code block.
+var codeLangTags = map[string]bool{
+	"go": true, "golang": true, "python": true, "py": true, "rust": true, "rs": true,
+	"javascript": true, "js": true, "typescript": true, "ts": true, "java": true,
+	"c": true, "cpp": true, "c++": true, "cs": true, "ruby": true, "rb": true,
+}
+
+// fencedBlockLooksLikeCode filters out the fenced OUTPUT/example blocks a model
+// commonly emits alongside its code ("ok Foo(x) = y ..."). The old longest-block
+// rule let such a block — often LONGER than the code — win and be graded as
+// source, failing correct solutions. A block counts as code if it has a code
+// language tag or contains a definition keyword.
+func fencedBlockLooksLikeCode(lang, code string) bool {
+	if codeLangTags[lang] {
+		return true
+	}
+	return containsAny(strings.ToLower(code), []string{"func ", "package ", "def ", "class ", "function "})
+}
+
 func extractPrimaryCodeArtifact(content string) extractedCodeArtifact {
 	matches := fencedCodeRE.FindAllStringSubmatch(content, -1)
 	best := extractedCodeArtifact{}
@@ -61,17 +116,22 @@ func extractPrimaryCodeArtifact(content string) extractedCodeArtifact {
 			continue
 		}
 		code := strings.TrimSpace(match[2])
+		lang := strings.ToLower(strings.TrimSpace(match[1]))
+		if !fencedBlockLooksLikeCode(lang, code) {
+			continue
+		}
 		if len(code) <= len(best.Code) {
 			continue
 		}
-		best = extractedCodeArtifact{
-			Language: strings.ToLower(strings.TrimSpace(match[1])),
-			Code:     code,
-			Fenced:   true,
-		}
+		best = extractedCodeArtifact{Language: lang, Code: code, Fenced: true}
 	}
 	if best.Code != "" {
 		return best
+	}
+	// Code written to a file via tools (before the bare-content heuristic, which
+	// would otherwise grab the whole escaped tool-result JSON and never compile).
+	if written := extractWrittenArtifact(content); written.Code != "" {
+		return written
 	}
 	lower := strings.ToLower(content)
 	if containsAny(lower, []string{"func ", "def ", "function ", "=>", "class ", "package "}) {
