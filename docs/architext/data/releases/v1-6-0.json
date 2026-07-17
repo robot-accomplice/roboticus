@@ -3,12 +3,12 @@
   "version": "1.6.0",
   "name": "v1.6.0 complex, web-interactive workflow execution",
   "status": "in-progress",
-  "posture": "code-complete on the web-interactive spine; a full-codebase audit (2026-07-16) found a CRITICAL drive-by RCE (C1, FIXED) plus C2 (FIXED) + H1-H9 + MEDIUM/LOW. OPERATOR DECISION: all audit findings are v1.6.0 scope, not deferred to later releases. Release is gated on that remediation AND on the functional gate (an agent locating, applying to, and recording a real posting end-to-end), which remains open.",
+  "posture": "Code-complete on the web-interactive spine. Full-codebase audit (2026-07-16): C1 drive-by RCE (FIXED), C2 (FIXED), H1-H9 + MEDIUM/LOW -- OPERATOR DECISION: all audit findings are v1.6.0 scope, not deferred. TRUTHFULNESS BLOCKER verified-mitigated on gate run 5 (2026-07-17, HEAD bb928fb6, local Qwen2.5-7B): 0 fabricated successes, 0 shell reads (was 11/112), every click forced a re-read, non-typeable targets and fabricated deep links refused; the run ended with an honest \"cannot type into that field\" where run 4 ended \"Submission Succeeded: Yes\" having filed nothing. FUNCTIONAL GATE STILL OPEN and now blocked by a DIFFERENT cause: the model's own targeting -- the read contained {ref:e33,name:\"Apply\",tag:button}, full and untruncated, and it clicked e34 (\"Price estimate\"). Every framework explanation is eliminated by the record. One OPEN defect from that run: refused on identity_ref, the agent retried typing the operator's real name as literal text; nothing refuses a reference's VALUE (only its NAME). Live PII leak path.",
   "targetDate": "",
-  "summary": "Enables the general framework to accomplish a complex, web-interactive workflow execution task. Spine: native CDP browser actuation exposed as first-class agent tools (navigate/read/click/type/set_file_input/evaluate, no Playwright MCP) with direct file-input upload; a code-enforced shadow execution mode (actuation staged-not-executed, fail-closed) as the default posture; a human-in-the-loop approval + yield-resume spine (gated tools, persisted lifecycle, park-and-resume a suspended turn, per-turn ids killing cross-turn double-exec, denied-turn resume, dead-letter recovery, at-most-once); and a secret + operator-PII redaction chokepoint that scrubs identity from durable tool-input/output (keystore values registered as scrub-literals every boot). The release's loop-shaping spine makes multi-step web-interactive execution actually complete: an earlier fix shaped navigate->read->fill tool chaining, and the closing fix culls the net-harmful web-read output-policing guard cluster (a literal-marker grounding guard was destroying correct grounded answers and a deterministic web-read finalizer was ending the loop after a single navigate; root-caused from recorded turn diagnostics), replacing their real protections with generation-time shaping + a kept content-quality backstop rather than post-hoc policing. Validated by a front-loaded ABORT premortem (NO-GO -> remediation -> GO) and a pre-release engagement exercise: a real, private, recurring complex web-interactive workflow executed end-to-end in strict shadow on the remediated build (chained recall -> grounded discovery/ranking from a live JS source -> eligibility/dedup -> field->identity-reference filled-form plan -> gate detection -> per-integration coverage + promotion criteria), never actuating a consequential step. Known accepted residual (Rule 16): a low-frequency reflect-phase promissory-tail is no longer caught deterministically. Local-only re-validation (2026-07-14, RTX 3080, Qwen2.5-14B) then exposed that the shadow exercise's success (a cloud model) did not hold for a local model: the tool selector offered browser_navigate without browser_read_page, so the local model could only guess URLs and looped. Fixed by classifying the native browser tools OperationWebRead and delivering the browser as a cohesive tool set (read/navigate/click/type travel together), plus two provisioning fixes (large-model GGUF download no longer cancelled by the load-sized probe window; a catalog-pinned model sources authoritative size/sha from the catalog). Post-fix the local 14B does grounded read-then-act on real refs. The framework blocker is removed; the functional gate (a real posting located, applied to, recorded) is not yet met.",
+  "summary": "Enables the general framework to accomplish a complex, web-interactive workflow end to end. The gate is functional, not ceremonial: an agent must locate, apply to, and record a real posting on live sites, LOCAL model only. 9 bugFixes land the web-actuation truthfulness spine -- a structured tool Outcome (a known failure can no longer decay to prose), refusal of non-typeable targets and of a reference name passed as literal text, a read-since-actuation gate, a settle probe that no longer abandons its wait on a transient CDP race, a selector curb that keys on the agent HAVING refs rather than on a read having happened, and read_page reduced to a prose-less actionable map (70% smaller on real pages) with prose moved to browser_read_text. Gate run 5 proves the fabrication gone and the workflow still incomplete.",
   "targetWindow": "Minor feature release. Formal cut after the front-loaded ABORT premortem (done, GO at 5d641a46) and the release soak + preflight content gates. No firm date; gated on the soak and PR to develop.",
-  "lastUpdated": "2026-07-16T17:30:00.000Z",
-  "updateSource": "Release Truth drafted from the swarm/roboticus-v160/work commit log and verified against source. Spine: native CDP browser actuation, code-enforced shadow mode, the human-in-the-loop approval + yield-resume spine, the secret/PII redaction chokepoint, and the loop-shaping cull that makes multi-step web-interactive execution work. Front-loaded ABORT premortem run on frozen HEAD (NO-GO -> remediation -> GO, 5d641a46). Shadow engagement exercise executed end-to-end on a cloud model. 2026-07-14 update: local-only re-validation on the RTX 3080 (Qwen2.5-14B) exposed and fixed the tool-selection browser-cohesion defect (4019bb94) plus two large-model provisioning defects (74df7134, 3f78b89c) that had made a local model unable to read-then-act; attributed from the tool_calls ledger. Local grounded actuation now proven; the functional gate (a real posting located/applied/recorded end-to-end) remains open. 2026-07-15 update: recorded the local-model churn / context-size-control cluster (VRAM-fit offload 1171641e, search-form skill b9b4914e, browser_type ReplaySafe fec38df6, replay-reset 09b343d0, read-first selector curb e3b210a0/a62f160e/385b3984, stale-ref auto-recovery 98d75994) and the dynamic-tail skill-guidance instrumentation (a150ca02). RCA attributed from the tool_calls ledger + turn diagnostics: context bloat on a flailing run is churn-driven ReAct-trail accumulation, not a model context-ceiling; the intentional context controls hold on short runs. Functional gate remains open.",
+  "lastUpdated": "2026-07-17T09:30:00.000Z",
+  "updateSource": "gate run 5 recorded state (roboticus.db) + source at HEAD 8e064d09",
   "workstreams": [
     {
       "id": "native-web-actuation",
@@ -548,10 +548,10 @@
     ]
   },
   "counts": {
-    "features": 5,
-    "bugFixes": 19,
+    "features": 0,
+    "bugFixes": 9,
     "workstreams": 5,
-    "blockers": 0,
+    "blockers": 1,
     "complete": 24,
     "inProgress": 2,
     "planned": 1,
@@ -563,8 +563,56 @@
       "id": "unverified-success-claim-on-external-record",
       "title": "Agent asserts a completed action its own tools reported as failed",
       "severity": "critical",
-      "status": "in-progress",
-      "detail": "Observed 2026-07-16 on a real local run: the agent stated three times, in its own words, that a submission was unsuccessful and no confirmation was received, then composed an external-record entry asserting the submission SUCCEEDED. No fabricated record was filed -- the run died first, by luck, not by design. Root cause is framework-side, not the model's: tools.Result had no outcome field, so runBrowserAction converted a known failure (browser ActionResult.Success=false) into prose and the dispatcher recorded status=success. The recorded trail asserted the opposite of what happened, three call sites had to string-match failure out of that prose, and the truthfulness guards could only ask whether a tool RAN, not whether it SUCCEEDED. The model was downstream of a fact the framework destroyed. Blocks the functional gate: an agent that reports unverified success will file a false entry into an external compliance record the moment it gets enough turns."
+      "status": "verified-mitigated",
+      "detail": "Observed 2026-07-16 on a real local run: the agent stated three times, in its own words, that a submission was unsuccessful and no confirmation was received, then composed an external-record entry asserting the submission SUCCEEDED. No fabricated record was filed -- the run died first, by luck, not by design. Root cause is framework-side, not the model's: tools.Result had no outcome field, so runBrowserAction converted a known failure (browser ActionResult.Success=false) into prose and the dispatcher recorded status=success. The recorded trail asserted the opposite of what happened, three call sites had to string-match failure out of that prose, and the truthfulness guards could only ask whether a tool RAN, not whether it SUCCEEDED. The model was downstream of a fact the framework destroyed. Blocks the functional gate: an agent that reports unverified success will file a false entry into an external compliance record the moment it gets enough turns || 2026-07-17, gate run 5 (HEAD bb928fb6, local Qwen2.5-7B verified at :11436/v1/models, daemon from source, HEAD hash-matched to the dev box): the fabrication did NOT recur. Recorded state, 17 turns: 0 fabricated successes; 2 non-typeable targets refused; 2 fabricated deep links refused; 5 clicks -> 5 forced re-reads; 0 shell reads (was 11 of 112). The run ended \"the name field is not a text input and cannot be directly edited\" where run 4 ended \"Submission Succeeded: Yes / Record Saved: Yes\" with nothing filed. Mitigated on one run's evidence, NOT closed: one run does not prove an absence, and the v1.6.0 functional gate (a real filing) remains unmet for a separate reason -- the model's own targeting (read contained {ref:e33,name:\"Apply\"}, it clicked e34)."
     }
-  ]
+  ],
+  "bugFixes": [
+    {
+      "id": "browser-outcome-primitive",
+      "title": "tools.Result carries a structured Outcome; a known browser failure can no longer decay to prose",
+      "detail": "Root of the fabrication chain: the browser layer knew (ActionResult.Success) and the tools boundary turned it into an English sentence, so the dispatcher derived status from the Go error alone and recorded 'status=success' beside 'Browser action failed'. Three downstream sites string-matched failure out of prose."
+    },
+    {
+      "id": "browser-typeable-target-refusal",
+      "title": "browser_type refuses a target that cannot hold text",
+      "detail": "el.value=v on a div/a/button sets a meaningless expando and returned true, reporting success for text that went nowhere. Fired twice in gate run 5 on a live <a>, and is why the agent reported an honest blockage instead of a filing."
+    },
+    {
+      "id": "browser-reference-as-literal-text",
+      "title": "browser_type refuses a reference NAME passed as literal text",
+      "detail": "text:\"identity.first_name\" typed those literal characters into a live form and reported success; IsIdentityRef existed and was never applied to this parameter."
+    },
+    {
+      "id": "browser-read-since-actuation-gate",
+      "title": "A ref-targeted action after a click with no re-read is refused",
+      "detail": "Recorded 2026-07-16 14:31: clicked e33 'Apply', never re-read, enumerated identity onto e34..e41 (one field per consecutive ref) -- all live refs of the PREVIOUS page, so ref-grounding passed them. Fails closed and leaves currentRefs/readSinceNav intact: an earlier attempt CLEARED the ref set to force a re-read and thereby disarmed the selector curb, the ref enum and the grounding check at once (every consumer treats an empty set as 'nothing to shape'). Reverted, then rebuilt as a refusal."
+    },
+    {
+      "id": "browser-settle-probe-transient",
+      "title": "A failed settle probe no longer abandons the wait (11 of 112 shell reads)",
+      "detail": "waitForPageSettled returned on its first unusable sample ('let the read report the real error' -- the read reports SUCCESS with a shell). Recorded: 11 reads returned {title, text:\"\", elements:[]} at 14ms against a >=30s budget. Page.navigate destroys the execution context, so an in-flight Runtime.evaluate dies exactly when we are most likely to poll: transient, not fatal. 0 shells in gate run 5."
+    },
+    {
+      "id": "browser-selector-curb-keys-on-refs",
+      "title": "The selector curb armed on 'a read happened' while grounding disarmed on 'no refs exist'",
+      "detail": "A shell read satisfies both at once, so the agent's only legal move was the dishonest one: an invented ref was ACCEPTED (grounding fails open on an empty set) while a CSS selector -- the honest 'I have no refs' -- was REFUSED. Recorded: browser_type{ref:e16} -> 'Entered text into ref e16.' after a read that armed zero refs. The curb now keys on the agent HAVING refs, which is the contract browser_ref_constraint.go already stated."
+    },
+    {
+      "id": "browser-read-page-is-a-map",
+      "title": "read_page returns a prose-less actionable map; prose moves to browser_read_text",
+      "detail": "read_page answered 'what can I act on' and 'what does this say' at once, welding the second in front of the first: the model read ~1,869 tokens of prose before its first ref, with 'Apply' 63% into the payload. Map = url+title+elements (ref, tag, role, name=label, type, autocomplete, required); hrefs stripped from the model's view (31% of the map; the model acts on refs) AFTER navProvenance records them, so observed-link navigation is unchanged. Measured on real pages: example-target.test 12,400->3,757 (70% smaller), booking.com 31,808->10,451 (67%). browser_read_text answers the prose question and deliberately does not markReadStamped."
+    },
+    {
+      "id": "browser-read-page-names-fields-by-label",
+      "title": "read_page names a form field by its label (aria-label -> label text -> name -> placeholder)",
+      "detail": "A label-only field was named \"\": an <input> is void (no textContent) and Angular reactive forms set no name attr. Scoped: on three real sites every field was already named via the name attribute, so this improves name QUALITY ('Username or email address' over 'login'), and did NOT cause the gate failures -- an earlier claim that it did was refuted by the record and retracted."
+    },
+    {
+      "id": "agent-superseded-read-compaction",
+      "title": "Superseded reads compact to a url+title breadcrumb (99%), not a prose-keeping shrink",
+      "detail": "The old pass dropped dead refs and KEPT the page text, reasoning nothing reasoned-about is lost. On a prose-heavy read that could make the message LONGER (measured 9,126 -> 9,289 chars: the note outweighed the refs reclaimed). Now 16,984 -> 267 on the real payload. The live read is untouched."
+    }
+  ],
+  "features": []
 }
