@@ -274,3 +274,21 @@ func TestApproveRequest_EmptyBodyStillDefaults(t *testing.T) {
 		t.Fatalf("status = %d, want 200 for empty body (operator defaults)", rec.Code)
 	}
 }
+
+// Trailing bytes after the first JSON value are malformed, not tolerated:
+// `{}garbage` must not slip through the malformed-body guarantee.
+func TestApproveRequest_TrailingGarbageRefused(t *testing.T) {
+	svc := newMockApprovalSvc()
+	r := chiRouter("POST", "/api/approvals/{id}/approve", ApproveRequest(svc))
+	req := httptest.NewRequest("POST", "/api/approvals/apr-1/approve",
+		strings.NewReader(`{"operator":"admin"} garbage`))
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400 for trailing garbage", rec.Code)
+	}
+	if svc.approved["apr-1"] {
+		t.Error("approval executed despite trailing garbage")
+	}
+}

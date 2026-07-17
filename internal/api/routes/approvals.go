@@ -17,12 +17,19 @@ import (
 // present-and-malformed body must refuse the request rather than silently proceed
 // with defaulted fields: an approval executed under a defaulted operator is a
 // fabricated attribution (the same class F-SEC-2 closed on the resume path).
+// Trailing bytes after the first JSON value are malformed too, or `{}garbage`
+// would slip through the guarantee.
 func decodeOptionalBody(w http.ResponseWriter, r *http.Request, dst any) bool {
-	if err := json.NewDecoder(r.Body).Decode(dst); err != nil && !errors.Is(err, io.EOF) {
-		writeError(w, http.StatusBadRequest, "invalid request body: "+err.Error())
-		return false
+	dec := json.NewDecoder(r.Body)
+	err := dec.Decode(dst)
+	if errors.Is(err, io.EOF) {
+		return true
 	}
-	return true
+	if err == nil && errors.Is(dec.Decode(new(json.RawMessage)), io.EOF) {
+		return true
+	}
+	writeError(w, http.StatusBadRequest, "invalid JSON body")
+	return false
 }
 
 // ApprovalEntry is a JSON-serializable approval request (avoids agent import).

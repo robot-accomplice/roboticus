@@ -23,8 +23,16 @@ import (
 // being updated, or `roboticus update --config ~/.roboticus-dev` reads and
 // writes another instance's state — the exact hazard core.ConfigDir's doc
 // comment records as having once written dev secrets into prod.
+//
+// The Abs variant, deliberately: EffectiveConfigPath returns the path AS TYPED,
+// so `--config roboticus.toml` would otherwise resolve home to "." and scatter
+// artifacts into whatever the process CWD happens to be.
 func roboticusHome() string {
-	return filepath.Dir(cmdutil.EffectiveConfigPath())
+	abs, err := cmdutil.EffectiveConfigPathAbs()
+	if err != nil {
+		return filepath.Dir(cmdutil.EffectiveConfigPath())
+	}
+	return filepath.Dir(abs)
 }
 
 func nowRFC3339() string {
