@@ -200,7 +200,21 @@ func applyRemovedLegacyConfigMigration(configPath string) error {
 	if !changed {
 		return nil
 	}
-	return os.WriteFile(configPath, []byte(strings.Join(filtered, "\n")), 0o600)
+	return writeMigratedConfig(configPath, []byte(strings.Join(filtered, "\n")))
+}
+
+// writeMigratedConfig lands a maintenance migration's rewrite of the LIVE config
+// through the canonical raw writer: validated before writing (a bad splice is
+// refused, never written exit-0), snapshot to backups/ first, atomic rename, 0600.
+// ConfirmUnsafe is deliberate — the migration runs unattended inside `roboticus
+// update` and only preserves settings already live in the operator's config, so
+// pre-existing unsafe-filesystem settings must not fail the update closed.
+func writeMigratedConfig(configPath string, content []byte) error {
+	_, err := core.WriteConfigRawToPathWithOptions(configPath, content, core.ConfigPatchOptions{
+		ConfirmUnsafe:  true,
+		BackupExisting: true,
+	})
+	return err
 }
 
 func applySecurityConfigMigration(configPath string) error {
@@ -216,15 +230,20 @@ func applySecurityConfigMigration(configPath string) error {
 		return nil
 	}
 
+	// "External" must be the CANONICAL casing from ValidThreatCautionCeilings():
+	// this migration used to write "external", which the validator rejects and the
+	// loader self-heals with a WARN on every boot — the migration was planting the
+	// exact bricked value the heal path exists to recover from. The canonical
+	// writer's validation now refuses such a write outright.
 	section := "\n" +
 		"# Security defaults added during update migration.\n" +
 		"[security]\n" +
 		"deny_on_empty_allowlist = true\n" +
 		"workspace_only = true\n" +
-		"threat_caution_ceiling = \"external\"\n"
+		"threat_caution_ceiling = \"External\"\n"
 
 	if !strings.HasSuffix(content, "\n") {
 		content += "\n"
 	}
-	return os.WriteFile(configPath, []byte(content+section), 0o600)
+	return writeMigratedConfig(configPath, []byte(content+section))
 }
