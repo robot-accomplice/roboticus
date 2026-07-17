@@ -28,6 +28,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"golang.org/x/tools/imports"
 )
 
 // CodingBenchmarkResult is the full outcome of one assignment evaluation.
@@ -91,7 +93,7 @@ func RunCodingBenchmark(asn CodingAssignment, content string, seed int64) Coding
 		}
 		// axis 3: gofmt + vet (only meaningful on compiling code).
 		evidence.GofmtClean = gofmtClean(src)
-		if runGoVetOnArtifact(src) {
+		if runGoVetOnArtifact(resolveGoImports(src)) {
 			evidence.VetCheck = ArtifactEvidencePassed
 		} else {
 			evidence.VetCheck = ArtifactEvidenceFailed
@@ -172,7 +174,7 @@ func runArtifactOverInputs(fnName, fnSource string, inputs []string) artifactRun
 		return artifactRunOutput{}
 	}
 
-	program := buildDriverProgram(fnName, fnSource)
+	program := resolveGoImports(buildDriverProgram(fnName, fnSource))
 	if err := os.WriteFile(filepath.Join(dir, "main.go"), []byte(program), 0o600); err != nil {
 		return artifactRunOutput{}
 	}
@@ -278,6 +280,22 @@ func main() {
 	}
 }
 `, fnSource, fnName, outputLineMarker)
+}
+
+// resolveGoImports adds the standard-library imports a snippet references but
+// omits (and drops unused ones) via goimports. Chat-style inline code routinely
+// leaves out the import block — a model that writes `strings.Builder` inline
+// without `import "strings"` is producing a CORRECT algorithm, and the fixed
+// import list the driver wraps it in would otherwise fail the compile gate and
+// score the answer 0. Pure std-lib resolution is deterministic and needs no
+// network. On any error the original source is returned unchanged, so a
+// genuinely non-compiling artifact still fails the compile gate loudly.
+func resolveGoImports(src string) string {
+	out, err := imports.Process("artifact.go", []byte(src), nil)
+	if err != nil {
+		return src
+	}
+	return string(out)
 }
 
 // normalizeGoArtifactSource ensures a package clause for parsing/build and a
