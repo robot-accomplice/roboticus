@@ -143,7 +143,7 @@ func runExercisePrompt(ctx context.Context, req ExerciseRequest, model string, m
 	resourceStart := hostresources.Sample(ctx)
 	start := time.Now()
 	promptTimeout := ExercisePromptTimeout(modelTimeout, ep)
-	dispatch, err = req.SendPrompt(ctx, model, ep.Prompt, promptTimeout)
+	dispatch, err = req.SendPrompt(ctx, model, ModelFacingPrompt(ep), promptTimeout)
 	resourceEnd := hostresources.Sample(ctx)
 	if req.SampleModelState != nil {
 		modelStateEnd = req.SampleModelState(ctx, model)
