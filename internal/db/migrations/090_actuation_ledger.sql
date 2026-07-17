@@ -21,7 +21,10 @@ CREATE TABLE IF NOT EXISTS actuation_ledger (
     session_id TEXT NOT NULL,
     -- Normalized URL at the moment of actuation (browser.NormalizeURL).
     page_key   TEXT NOT NULL,
-    -- Semantic action class, tool-declared: 'file_attach', 'form_submit', 'record_write'.
+    -- Semantic action class, tool-declared. Only kinds the framework can VERIFY from browser
+    -- facts: 'file_attach' (written today by set_file_input), 'form_submit' (pending a submit
+    -- detector). 'record_write' was removed: no browser-layer caller can honestly decide that a page
+    -- write is an external record of consequence -- that is a workflow judgement.
     kind       TEXT NOT NULL,
     -- Terminal outcome. 'unknown' is the DEFAULT and means UNVERIFIED: the framework holds no proof
     -- this action succeeded. Only a deterministic tool outcome upgrades it to 'success'. A model

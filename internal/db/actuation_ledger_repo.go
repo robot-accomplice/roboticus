@@ -20,11 +20,19 @@ type ActuationKind string
 const (
 	// ActuationFileAttach: a file was handed to a page input. set_file_input knows what it is.
 	ActuationFileAttach ActuationKind = "file_attach"
-	// ActuationFormSubmit: a form submission was actuated.
+	// ActuationFormSubmit: a form submission was actuated. NOT YET WRITTEN by any caller -- a click is
+	// just a click, and knowing one submitted a form needs a DOM check (the target is type=submit, or a
+	// submit event fired) that does not exist yet. Kept because it is DETECTABLE from browser facts and
+	// is the next writer; if that detector is not built, this constant goes the way of record_write.
 	ActuationFormSubmit ActuationKind = "form_submit"
-	// ActuationRecordWrite: an entry was written to an external record of consequence.
-	ActuationRecordWrite ActuationKind = "record_write"
 )
+
+// record_write ("an entry was written to an external record of consequence") was REMOVED, not merely
+// left unused. Nothing at the browser layer can detect it: whether a page write constitutes an
+// external record of consequence is a WORKFLOW judgement, not a browser fact. A kind no caller can
+// ever honestly write is a gated empty seam inside a table -- it invites a future maintainer to assume
+// the framework tracks external record-writes, which it does not and, from here, cannot. It was also
+// the one kind shaped by a single workflow (an functional-gate example-filing filing) rather than by the browser.
 
 // ActuationTerminal is the ledger's verdict for one (page, kind).
 type ActuationTerminal string
@@ -53,7 +61,7 @@ var ErrNoActuation = errors.New("db: no actuation recorded")
 // separates one job posting from the next. Keying on the action class alone would let a genuine
 // success for job A clear a fabricated claim about job B in the same session -- which is the
 // multi-apply flow, and fails OPEN on a fraud surface.
-func RecordActuation(ctx context.Context, store *Store, sessionID, pageKey string, kind ActuationKind, terminal ActuationTerminal, detail string) error {
+func RecordActuation(ctx context.Context, store Querier, sessionID, pageKey string, kind ActuationKind, terminal ActuationTerminal, detail string) error {
 	if store == nil {
 		return ErrNilStore
 	}
@@ -78,7 +86,7 @@ func RecordActuation(ctx context.Context, store *Store, sessionID, pageKey strin
 //
 // Returns ErrNoActuation when nothing was recorded. Callers MUST treat that as UNVERIFIED, never as
 // success: the whole point is that silence is not a claim.
-func ActuationOutcome(ctx context.Context, store *Store, sessionID, pageKey string, kind ActuationKind) (ActuationTerminal, string, error) {
+func ActuationOutcome(ctx context.Context, store Querier, sessionID, pageKey string, kind ActuationKind) (ActuationTerminal, string, error) {
 	if store == nil {
 		return ActuationUnverified, "", ErrNilStore
 	}
@@ -100,7 +108,7 @@ func ActuationOutcome(ctx context.Context, store *Store, sessionID, pageKey stri
 //
 // Serves the consumer that must report what actually happened across many turns: a record written
 // long after the action needs the outcome the framework observed, not the model's recollection of it.
-func SessionActuations(ctx context.Context, store *Store, sessionID string) ([]ActuationRow, error) {
+func SessionActuations(ctx context.Context, store Querier, sessionID string) ([]ActuationRow, error) {
 	if store == nil {
 		return nil, ErrNilStore
 	}

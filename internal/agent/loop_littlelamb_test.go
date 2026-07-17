@@ -131,6 +131,7 @@ func (b *refStubBrowser) Execute(_ context.Context, _ *browser.BrowserAction) br
 	return browser.ActionResult{}
 }
 func (b *refStubBrowser) CurrentRefs() []string { return b.refs }
+func (b *refStubBrowser) CurrentURL() string    { return "" }
 
 // TestLoop_MidWebNarrateStopForcesActuation pins the narrate-stop perseverance fix: mid-web-workflow
 // (a live read set exists), a no-tool-call turn whose draft is a SUBSTANTIVE narration of the next

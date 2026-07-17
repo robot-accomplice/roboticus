@@ -28,6 +28,11 @@ type navProvenance struct {
 	// parameter constrained to this enum), making a fabricated ref unrepresentable at generation rather
 	// than rejected after the fact. Cleared on a hard navigation (the prior page's refs are gone).
 	currentRefs []string
+	// currentURL is the page the agent is ON, normalized -- distinct from `observed`, which is the SET
+	// of every url it may navigate to. The actuation ledger keys on this: a terminal outcome is a fact
+	// about a PAGE, and nothing at the tools chokepoint could name the page before this existed (which
+	// is why the ledger sat built-but-unwired: its own primary key was unreachable).
+	currentURL string
 	// actuatedSinceRead records that an actuation has LANDED since the last read_page. While set, a
 	// ref-targeted action is refused: the refs the agent holds describe the pre-actuation page, so a
 	// ref is a claim about an element it has not observed. Cleared by a read, set by a landed click.
@@ -77,6 +82,24 @@ func originOf(raw string) string {
 	return strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host)
 }
 
+// setCurrent records the page the agent is now ON (and marks it observed). Called where the browser
+// genuinely knows: a navigation, and a read_page result's own url.
+func (p *navProvenance) setCurrent(raw string) {
+	p.record(raw)
+	if n := NormalizeURL(raw); n != "" {
+		p.mu.Lock()
+		p.currentURL = n
+		p.mu.Unlock()
+	}
+}
+
+// current returns the normalized page the agent is on ("" if it has not been anywhere yet).
+func (p *navProvenance) current() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.currentURL
+}
+
 // record marks a URL as observed (a page the agent read, or a link on it).
 func (p *navProvenance) record(raw string) {
 	if n := NormalizeURL(raw); n != "" {
@@ -103,7 +126,7 @@ func (p *navProvenance) recordFromReadResult(data json.RawMessage) {
 	if err := json.Unmarshal(data, &env); err != nil {
 		return
 	}
-	p.record(env.Result.Value.URL)
+	p.setCurrent(env.Result.Value.URL)
 	refs := make([]string, 0, len(env.Result.Value.Elements))
 	for _, el := range env.Result.Value.Elements {
 		if el.Href != "" {

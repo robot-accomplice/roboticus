@@ -56,6 +56,10 @@ type BrowserActuator interface {
 	// CurrentRefs returns the live element-ref set from the latest browser_read_page (nil if none read
 	// since the last navigation), so the actuation tool-call decode can be shaped to real refs.
 	CurrentRefs() []string
+	// CurrentURL returns the normalized page the agent is on ("" before any navigation). It is the
+	// actuation ledger's page key: a terminal outcome is a fact about a PAGE. Without it this layer
+	// could not name the page it was acting on, which is why the ledger sat built-but-unwired.
+	CurrentURL() string
 }
 
 // runBrowserAction lazy-starts the injected browser and runs one action, centralizing
@@ -74,6 +78,7 @@ func runBrowserAction(ctx context.Context, tctx *Context, action *browser.Browse
 		return browser.ActionResult{}, &Result{Output: "The browser could not start: " + err.Error(), Source: "builtin", Outcome: OutcomeFailed}
 	}
 	res := tctx.Browser.Execute(ctx, action)
+	recordActuationOutcome(ctx, tctx, action, res)
 	if !res.Success {
 		// The browser layer KNOWS (ActionResult.Success). Report it structurally instead of only in
 		// prose: this is the site that used to destroy the fact. Returning a Go error here is not an

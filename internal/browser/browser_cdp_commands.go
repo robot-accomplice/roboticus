@@ -25,7 +25,7 @@ func (b *Browser) cdpNavigate(ctx context.Context, url string) ActionResult {
 	if err != nil {
 		return ActionResult{Action: ActionNavigate, Error: err.Error()}
 	}
-	b.nav.record(url)
+	b.nav.setCurrent(url)
 	// New page: the prior page's refs are gone, so a selector is again the agent's only lever until it
 	// reads this page. Disarm the selector curb until the next browser_read_page.
 	b.nav.clearReadStamped()
@@ -157,6 +157,17 @@ const readPageJS = `(function(){
   if(els.length>cap)out.more=els.length-cap;
   return out;
 })()`
+
+// CurrentURL returns the normalized page the agent is on, or "" if it has not navigated yet. It is the
+// actuation ledger's page key: a terminal outcome (a document attached, a form submitted) is a fact about a
+// PAGE, not about a session. Uses the same NormalizeURL identity navigation provenance already keys on,
+// rather than growing a second normalizer that could drift from it.
+func (b *Browser) CurrentURL() string {
+	if b.nav == nil {
+		return ""
+	}
+	return b.nav.current()
+}
 
 // CurrentRefs returns the live element-ref set from the latest browser_read_page for the current page
 // (nil if none read since the last navigation). It is the real, actionable vocabulary the actuation

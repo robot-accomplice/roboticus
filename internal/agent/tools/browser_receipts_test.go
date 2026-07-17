@@ -15,6 +15,7 @@ type screenshotStubBrowser struct{ data string }
 
 func (b *screenshotStubBrowser) Start() error          { return nil }
 func (b *screenshotStubBrowser) CurrentRefs() []string { return nil }
+func (b *screenshotStubBrowser) CurrentURL() string    { return "" }
 func (b *screenshotStubBrowser) Execute(_ context.Context, a *browser.BrowserAction) browser.ActionResult {
 	if a.Kind == browser.ActionScreenshot {
 		return browser.ActionResult{Success: true, Data: json.RawMessage(`{"data":"` + b.data + `"}`)}
