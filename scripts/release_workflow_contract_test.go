@@ -341,7 +341,7 @@ func TestReleaseWorkflowEnforcesSoakEvidence(t *testing.T) {
 	if preflightIndex < 0 || stepIndex < 0 || nextJobIndex < 0 {
 		t.Fatalf("release workflow missing preflight job, soak-evidence step, or validation job")
 	}
-	if !(preflightIndex < stepIndex && stepIndex < nextJobIndex) {
+	if preflightIndex >= stepIndex || stepIndex >= nextJobIndex {
 		t.Fatalf("soak-evidence step must be inside release_preflight (preflight=%d, step=%d, nextJob=%d)",
 			preflightIndex, stepIndex, nextJobIndex)
 	}

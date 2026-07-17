@@ -140,7 +140,7 @@
         "summary": "ABORT premortem run front-loaded on the frozen HEAD (NO-GO first; dealbreakers remediated across shadow enforcement, the PII chokepoint, and the approval spine; re-run GO at 5d641a46). The pre-release engagement exercise (a real, private, recurring complex web-interactive workflow) then executed end-to-end in strict shadow on the remediated build: recall seeded task brief + profile, discover and rank candidates from a live JS-rendered source grounded in what the page returned, apply eligibility + dedup filters, stage a filled-form plan as field->identity-reference (never plaintext in durable records), detect the human gates, and assess per-integration coverage + promotion criteria. Never actuated a consequential step. The functional proof of the headline capability.",
         "evidence": [
           "cea06d7a/5d641a46 docs(release): v1.6.0 ABORT premortem re-run -> GO",
-          "docs/releases/v1-6-0-abort.md",
+          "docs/releases/v1.6.0-abort.md",
           "Phase 4 shadow run: 7 chained react turns, natural completion, grounded deliverable (dev instance ~/.roboticus-dev, DeepSeek, native CDP)"
         ]
       },

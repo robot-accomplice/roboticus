@@ -118,6 +118,7 @@ jobs:
           [ -f "$notes" ] || fail "$notes not found. Write the release notes with the embedded soak scorecard (release-procedure precondition 10)."
           grep -q '=== Release soak suite scorecard ===' "$notes" || fail "$notes does not embed the soak-suite scorecard block ('=== Release soak suite scorecard ==='). Copy the real scorecard from the suite run, never summarize from memory (precondition 10)."
           [ -f "$abort" ] || fail "$abort not found. Run the ABORT premortem on the frozen HEAD and save the report (precondition 11)."
+          [ -f "$audit" ] || fail "$audit not found. Refresh the soak-suite audit for this release (precondition 4)."
           current="$(grep -m1 -oE '^## v[0-9]+\.[0-9]+\.[0-9]+' "$audit" || true)"
           if [ "${current#"## v"}" != "$ver" ]; then
             fail "$audit current refresh heading is '${current:-none}' but the release is v${ver}. Refresh the soak-suite audit for this release; a stale prior-release audit does not satisfy 'current' (precondition 4)."
