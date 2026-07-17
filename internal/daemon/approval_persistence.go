@@ -17,13 +17,16 @@ type approvalPersister struct {
 	repo *db.ApprovalsRepository
 }
 
-func (p approvalPersister) Create(id, toolName, toolInput, sessionID, timeoutAt string) {
+func (p approvalPersister) Create(id, toolName, toolInput, sessionID, timeoutAt, requesterSenderID, requesterPlatform string) {
 	if err := p.repo.Create(context.Background(), db.ApprovalRow{
 		ID:        id,
 		ToolName:  toolName,
 		ToolInput: toolInput,
 		SessionID: sessionID,
 		TimeoutAt: timeoutAt,
+		// WHO asked, so the reconciler can rebuild this turn's claim on resume.
+		RequesterSenderID: requesterSenderID,
+		RequesterPlatform: requesterPlatform,
 	}); err != nil {
 		log.Warn().Err(err).Str("approval_id", id).
 			Msg("failed to persist approval request (audit only; live decision unaffected)")

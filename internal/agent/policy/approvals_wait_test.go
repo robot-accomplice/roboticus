@@ -11,7 +11,7 @@ import (
 // route calls Approve). The goroutine + channel synchronize deterministically — no sleep.
 func TestApprovalManager_Wait_Approve(t *testing.T) {
 	m := NewApprovalManager(ApprovalsConfig{Enabled: true, TimeoutSeconds: 60})
-	m.RequestApproval("a1", "bash", "{}", "s1", "t1")
+	m.RequestApproval("a1", "bash", "{}", "s1", "t1", Requester{})
 	go func() { _ = m.Approve("a1", "operator") }()
 	if st := m.Wait(context.Background(), "a1"); st != ApprovalApproved {
 		t.Fatalf("Wait = %s, want approved", st)
@@ -22,7 +22,7 @@ func TestApprovalManager_Wait_Approve(t *testing.T) {
 // not run).
 func TestApprovalManager_Wait_Deny(t *testing.T) {
 	m := NewApprovalManager(ApprovalsConfig{Enabled: true, TimeoutSeconds: 60})
-	m.RequestApproval("a1", "bash", "{}", "s1", "t1")
+	m.RequestApproval("a1", "bash", "{}", "s1", "t1", Requester{})
 	go func() { _ = m.Deny("a1", "operator", "too risky") }()
 	if st := m.Wait(context.Background(), "a1"); st != ApprovalDenied {
 		t.Fatalf("Wait = %s, want denied", st)
@@ -33,7 +33,7 @@ func TestApprovalManager_Wait_Deny(t *testing.T) {
 // rather than blocking the turn forever, even with no external sweeper running.
 func TestApprovalManager_Wait_Timeout(t *testing.T) {
 	m := NewApprovalManager(ApprovalsConfig{Enabled: true, TimeoutSeconds: 60})
-	req := m.RequestApproval("a1", "bash", "{}", "s1", "t1")
+	req := m.RequestApproval("a1", "bash", "{}", "s1", "t1", Requester{})
 	m.mu.Lock()
 	req.TimeoutAt = time.Now().Add(-time.Second) // already past
 	m.mu.Unlock()
@@ -46,7 +46,7 @@ func TestApprovalManager_Wait_Timeout(t *testing.T) {
 // shutdown) never resolves to Approved — the gated tool must not run.
 func TestApprovalManager_Wait_CtxCancelFailsClosed(t *testing.T) {
 	m := NewApprovalManager(ApprovalsConfig{Enabled: true, TimeoutSeconds: 60})
-	m.RequestApproval("a1", "bash", "{}", "s1", "t1")
+	m.RequestApproval("a1", "bash", "{}", "s1", "t1", Requester{})
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if st := m.Wait(ctx, "a1"); st == ApprovalApproved {

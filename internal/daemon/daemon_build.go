@@ -482,24 +482,10 @@ func (b *daemonBuilder) phaseSupport() error {
 		// set PreResolvedPrincipal, so the per-role tool policy was inert on that path. This is the same
 		// answer daemon_handlers.go builds for the long-poll path; sourcing both from here is what stops
 		// the two drifting again. A nil daemonRef fails CLOSED (anonymous/External).
+		// ONE answer to "who is this sender", shared with the approval reconciler (see claim_facts.go).
+		// The routes used to hardcode `SenderInAllowlist: true`; a second builder is how that happened.
 		ClaimFacts: func(ctx context.Context, platform, senderID, chatID string) routes.ClaimFacts {
-			d := b.daemonRef
-			if d == nil {
-				return routes.ClaimFacts{}
-			}
-			var trustedIDs, operatorIDs []string
-			if b.cfg.Security.TrustedSenderIDs != nil {
-				trustedIDs = b.cfg.Security.TrustedSenderIDs
-			}
-			if b.cfg.Security.OperatorSenderIDs != nil {
-				operatorIDs = b.cfg.Security.OperatorSenderIDs
-			}
-			return routes.ClaimFacts{
-				SenderInAllowlist:    d.isSenderAllowed(platform, senderID, chatID),
-				TrustedSenderIDs:     trustedIDs,
-				OperatorSenderIDs:    operatorIDs,
-				PreResolvedPrincipal: rbacPreResolvedPrincipal(ctx, d.store, platform, senderID),
-			}
+			return b.daemonRef.claimFacts(ctx, platform, senderID, chatID)
 		},
 		ChannelTester: &channelTestSender{router: b.router, cfg: b.cfg},
 		ReloadSkills: func(ctx context.Context) error {

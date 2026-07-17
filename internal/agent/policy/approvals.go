@@ -64,8 +64,20 @@ type ApprovalsConfig struct {
 // Implementations log their own failures and use a background context — these are
 // audit writes that must not be cancelled by a turn's deadline. Defined here (not in
 // the db package) so policy never depends on db; the daemon adapts a db repo to it.
+// Requester identifies WHO asked for an approval. Zero-valued means unknown -- the reconciler must
+// treat that as unknown rather than build a claim for sender "", which would be inventing an identity.
+type Requester struct {
+	SenderID string
+	Platform string
+}
+
 type ApprovalPersister interface {
-	Create(id, toolName, toolInput, sessionID, timeoutAt string)
+	// Create mirrors a new approval. requesterSenderID/Platform/ChatID identify WHO asked -- distinct
+	// from Decide's decidedBy, which is who APPROVED. The reconciler needs the requester to rebuild
+	// that turn's security claim on resume: a resume CONTINUES the original turn, so it must carry the
+	// original authority. Without it the resumed turn resolves to anonymous/External, the approved tool
+	// is refused, and (at-most-once) the row stays claimed and the work strands.
+	Create(id, toolName, toolInput, sessionID, timeoutAt, requesterSenderID, requesterPlatform string)
 	Decide(id, status, decidedBy string)
 }
 
@@ -162,7 +174,7 @@ func (m *ApprovalManager) RestoreDecided(id, toolName, toolInput, sessionID stri
 }
 
 // RequestApproval creates a new pending approval request. Returns the request ID.
-func (m *ApprovalManager) RequestApproval(id, toolName, toolInput, sessionID, turnID string) *ApprovalRequest {
+func (m *ApprovalManager) RequestApproval(id, toolName, toolInput, sessionID, turnID string, requester Requester) *ApprovalRequest {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -180,7 +192,8 @@ func (m *ApprovalManager) RequestApproval(id, toolName, toolInput, sessionID, tu
 	}
 	m.requests[id] = req
 	if m.persister != nil {
-		m.persister.Create(id, toolName, toolInput, sessionID, req.TimeoutAt.Format(time.RFC3339))
+		m.persister.Create(id, toolName, toolInput, sessionID, req.TimeoutAt.Format(time.RFC3339),
+			requester.SenderID, requester.Platform)
 	}
 	return req
 }

@@ -13,7 +13,7 @@ type fakePersister struct {
 	decided map[string]string // id -> status
 }
 
-func (f *fakePersister) Create(id, _, _, _, _ string) {
+func (f *fakePersister) Create(id, _, _, _, _, _, _ string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.created = append(f.created, id)
@@ -44,7 +44,7 @@ func TestApprovalManager_MirrorsLifecycleToPersister(t *testing.T) {
 	m.SetPersister(fp)
 
 	// Create.
-	m.RequestApproval("a1", "bash", "{}", "s1", "t1")
+	m.RequestApproval("a1", "bash", "{}", "s1", "t1", Requester{})
 	if len(fp.created) != 1 || fp.created[0] != "a1" {
 		t.Fatalf("create not mirrored: %+v", fp.created)
 	}
@@ -58,7 +58,7 @@ func TestApprovalManager_MirrorsLifecycleToPersister(t *testing.T) {
 	}
 
 	// Deny.
-	m.RequestApproval("a2", "bash", "{}", "s1", "t1")
+	m.RequestApproval("a2", "bash", "{}", "s1", "t1", Requester{})
 	if err := m.Deny("a2", "op", "no"); err != nil {
 		t.Fatalf("Deny: %v", err)
 	}
@@ -67,7 +67,7 @@ func TestApprovalManager_MirrorsLifecycleToPersister(t *testing.T) {
 	}
 
 	// Timeout (via Wait self-expiry).
-	req := m.RequestApproval("a3", "bash", "{}", "s1", "t1")
+	req := m.RequestApproval("a3", "bash", "{}", "s1", "t1", Requester{})
 	m.mu.Lock()
 	req.TimeoutAt = time.Now().Add(-time.Second)
 	m.mu.Unlock()

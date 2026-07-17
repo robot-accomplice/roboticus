@@ -121,11 +121,45 @@ func (d *Daemon) finishResume(ctx context.Context, repo *db.ApprovalsRepository,
 	cfg := pipeline.PresetChannel(platform)
 	// Resume the EXACT session by id, not by channel scope (the scope lookup is only for delivery).
 	cfg.SessionResolution = pipeline.SessionFromBody
+	// Rebuild the ORIGINAL requester's claim. A resume CONTINUES that turn, so it must carry that
+	// turn's authority. This Input used to carry no Claim at all, and ResolveSecurityClaim(
+	// AuthorityChannel, nil) resolves to AuthorityExternal/anonymous -- not an escalation (stageAuthority's
+	// only mutation is the threat-caution DOWNGRADE; there is no elevation path, so External is the
+	// floor) but the inverse: an operator-APPROVED action resumed anonymous, the approved tool was
+	// refused, and under at-most-once the claim is not released -- so the row stayed claimed and the
+	// turn stranded.
+	//
+	// The requester is read from the approval row (migration 091) because it is unreconstructible
+	// otherwise: sessions persist no authority or claim, and scope_key is only platform:chatID -- for a
+	// group chat the chat is not the sender.
+	//
+	// UNKNOWN requester (a row predating 091, or a turn with no resolved claim) leaves Claim nil, which
+	// resolves anonymous exactly as before. That is the honest answer: we do not know who asked, so we
+	// must not invent one -- an invented requester is a worse bug than a refused resume.
+	var claim *pipeline.ChannelClaimContext
+	if row.RequesterSenderID != "" {
+		reqPlatform := row.RequesterPlatform
+		if reqPlatform == "" {
+			reqPlatform = platform
+		}
+		facts := d.claimFacts(ctx, reqPlatform, row.RequesterSenderID, chatID)
+		claim = &pipeline.ChannelClaimContext{
+			SenderID:             row.RequesterSenderID,
+			ChatID:               chatID,
+			Platform:             reqPlatform,
+			AllowlistConfigured:  true,
+			SenderInAllowlist:    facts.SenderInAllowlist,
+			TrustedSenderIDs:     facts.TrustedSenderIDs,
+			OperatorSenderIDs:    facts.OperatorSenderIDs,
+			PreResolvedPrincipal: facts.PreResolvedPrincipal,
+		}
+	}
 	outcome, err := pipeline.RunPipeline(ctx, d.pipe, cfg, pipeline.Input{
 		SessionID:        row.SessionID,
 		AgentID:          d.cfg.Agent.ID,
 		Platform:         platform,
 		ChatID:           chatID,
+		Claim:            claim,
 		ResumeApprovalID: row.ID,
 	})
 	if err != nil {

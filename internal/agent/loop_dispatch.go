@@ -99,7 +99,7 @@ func (l *Loop) yieldForApproval(ctx context.Context, session *Session, tc llm.To
 		return true // skip; the loop continues so the model sees the denial
 	default: // pending (already open, re-entered) or unknown (first sight)
 		if l.approvals.Status(approvalID) == policy.ApprovalStatus("") {
-			l.approvals.RequestApproval(approvalID, execToolName, execArgs, session.ID, core.TurnIDFromCtx(ctx))
+			l.approvals.RequestApproval(approvalID, execToolName, execArgs, session.ID, core.TurnIDFromCtx(ctx), approvalRequester(session))
 		}
 		l.suspended = &suspendInfo{approvalID: approvalID, toolName: execToolName, toolCallID: tc.ID}
 		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
@@ -122,7 +122,7 @@ func (l *Loop) yieldForApproval(ctx context.Context, session *Session, tc llm.To
 func (l *Loop) awaitApprovalDecision(ctx context.Context, session *Session, tc llm.ToolCall, execToolName, execArgs string) bool {
 	turnID := core.TurnIDFromCtx(ctx)
 	approvalID := fmt.Sprintf("%s:%s:%s", turnID, execToolName, tc.ID)
-	l.approvals.RequestApproval(approvalID, execToolName, execArgs, session.ID, turnID)
+	l.approvals.RequestApproval(approvalID, execToolName, execArgs, session.ID, turnID, approvalRequester(session))
 	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
 		obs.RecordEvent("tool_call_awaiting_approval", "warning",
 			"gated tool call awaiting operator approval",
@@ -475,4 +475,21 @@ func (l *Loop) normalizeToolExecutionArgs(ctx context.Context, session *Session,
 		execArgs = normalizedArgs
 	}
 	return execArgs, true
+}
+
+// approvalRequester reads WHO asked for this turn from the claim the pipeline resolved onto the
+// session (stage 8). It is recorded with the approval so the reconciler can rebuild THIS turn's
+// authority on resume -- a resume continues the original turn, and without the requester it resolves
+// to anonymous/External, gets the approved tool refused, and strands the row under at-most-once.
+//
+// A zero Requester means unknown (no claim resolved, e.g. a non-channel turn) and is recorded as
+// empty. The reconciler must treat empty as unknown rather than build a claim for sender "".
+func approvalRequester(session *Session) policy.Requester {
+	if session == nil || session.SecurityClaim == nil {
+		return policy.Requester{}
+	}
+	return policy.Requester{
+		SenderID: session.SecurityClaim.SenderID,
+		Platform: session.SecurityClaim.Channel,
+	}
 }

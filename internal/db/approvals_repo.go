@@ -12,11 +12,17 @@ type ApprovalRow struct {
 	ToolName  string
 	ToolInput string
 	SessionID string
-	Status    string // "pending", "approved", "denied", "timed_out"
-	DecidedBy string
-	DecidedAt string
-	TimeoutAt string
-	CreatedAt string
+	// RequesterSenderID/Platform/ChatID identify WHO asked for this approval (DecidedBy is who
+	// approved it). The reconciler rebuilds the original requester's security claim from these on
+	// resume: the resume CONTINUES that turn, so it must carry that turn's authority. Empty means
+	// unknown (a row predating migration 091) and must not be treated as a real sender.
+	RequesterSenderID string
+	RequesterPlatform string
+	Status            string // "pending", "approved", "denied", "timed_out"
+	DecidedBy         string
+	DecidedAt         string
+	TimeoutAt         string
+	CreatedAt         string
 	// ResumeError is non-empty when a claimed resume failed to complete (the dead-letter marker);
 	// populated only by ListStrandedResumes.
 	ResumeError string
@@ -35,9 +41,11 @@ func NewApprovalsRepository(q Querier) *ApprovalsRepository {
 // Create inserts a new pending approval request.
 func (r *ApprovalsRepository) Create(ctx context.Context, row ApprovalRow) error {
 	_, err := r.q.ExecContext(ctx,
-		`INSERT INTO approval_requests (id, tool_name, tool_input, session_id, status, timeout_at)
-		 VALUES (?, ?, ?, ?, 'pending', ?)`,
-		row.ID, row.ToolName, row.ToolInput, row.SessionID, row.TimeoutAt)
+		`INSERT INTO approval_requests (id, tool_name, tool_input, session_id, status, timeout_at,
+		                               requester_sender_id, requester_platform)
+		 VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)`,
+		row.ID, row.ToolName, row.ToolInput, row.SessionID, row.TimeoutAt,
+		row.RequesterSenderID, row.RequesterPlatform)
 	return err
 }
 
@@ -50,10 +58,12 @@ func (r *ApprovalsRepository) ListPending(ctx context.Context) ([]ApprovalRow, e
 func (r *ApprovalsRepository) Get(ctx context.Context, id string) (*ApprovalRow, error) {
 	row := r.q.QueryRowContext(ctx,
 		`SELECT id, tool_name, tool_input, COALESCE(session_id, ''), status,
+		        COALESCE(requester_sender_id, ''), COALESCE(requester_platform, ''),
 		        COALESCE(decided_by, ''), COALESCE(decided_at, ''), timeout_at, created_at
 		 FROM approval_requests WHERE id = ?`, id)
 	var a ApprovalRow
 	err := row.Scan(&a.ID, &a.ToolName, &a.ToolInput, &a.SessionID, &a.Status,
+		&a.RequesterSenderID, &a.RequesterPlatform,
 		&a.DecidedBy, &a.DecidedAt, &a.TimeoutAt, &a.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -134,6 +144,7 @@ func (r *ApprovalsRepository) ClaimApprovedForResume(ctx context.Context, id str
 func (r *ApprovalsRepository) ListApprovedUnresumed(ctx context.Context) ([]ApprovalRow, error) {
 	rows, err := r.q.QueryContext(ctx,
 		`SELECT id, tool_name, tool_input, COALESCE(session_id, ''), status,
+		        COALESCE(requester_sender_id, ''), COALESCE(requester_platform, ''),
 		        COALESCE(decided_by, ''), COALESCE(decided_at, ''), timeout_at, created_at
 		 FROM approval_requests
 		 WHERE status = 'approved' AND resumed_at IS NULL
@@ -146,6 +157,7 @@ func (r *ApprovalsRepository) ListApprovedUnresumed(ctx context.Context) ([]Appr
 	for rows.Next() {
 		var a ApprovalRow
 		if err := rows.Scan(&a.ID, &a.ToolName, &a.ToolInput, &a.SessionID, &a.Status,
+			&a.RequesterSenderID, &a.RequesterPlatform,
 			&a.DecidedBy, &a.DecidedAt, &a.TimeoutAt, &a.CreatedAt); err != nil {
 			return nil, err
 		}
@@ -162,6 +174,7 @@ func (r *ApprovalsRepository) ListApprovedUnresumed(ctx context.Context) ([]Appr
 func (r *ApprovalsRepository) ListDeniedUnresumed(ctx context.Context) ([]ApprovalRow, error) {
 	rows, err := r.q.QueryContext(ctx,
 		`SELECT id, tool_name, tool_input, COALESCE(session_id, ''), status,
+		        COALESCE(requester_sender_id, ''), COALESCE(requester_platform, ''),
 		        COALESCE(decided_by, ''), COALESCE(decided_at, ''), timeout_at, created_at
 		 FROM approval_requests
 		 WHERE status IN ('denied', 'timed_out') AND resumed_at IS NULL
@@ -174,6 +187,7 @@ func (r *ApprovalsRepository) ListDeniedUnresumed(ctx context.Context) ([]Approv
 	for rows.Next() {
 		var a ApprovalRow
 		if err := rows.Scan(&a.ID, &a.ToolName, &a.ToolInput, &a.SessionID, &a.Status,
+			&a.RequesterSenderID, &a.RequesterPlatform,
 			&a.DecidedBy, &a.DecidedAt, &a.TimeoutAt, &a.CreatedAt); err != nil {
 			return nil, err
 		}
@@ -209,6 +223,7 @@ func (r *ApprovalsRepository) RecordResumeError(ctx context.Context, id, msg str
 func (r *ApprovalsRepository) ListStrandedResumes(ctx context.Context) ([]ApprovalRow, error) {
 	rows, err := r.q.QueryContext(ctx,
 		`SELECT id, tool_name, tool_input, COALESCE(session_id, ''), status,
+		        COALESCE(requester_sender_id, ''), COALESCE(requester_platform, ''),
 		        COALESCE(decided_by, ''), COALESCE(decided_at, ''), timeout_at, created_at, COALESCE(resume_error, '')
 		 FROM approval_requests
 		 WHERE resume_error IS NOT NULL
@@ -221,6 +236,7 @@ func (r *ApprovalsRepository) ListStrandedResumes(ctx context.Context) ([]Approv
 	for rows.Next() {
 		var a ApprovalRow
 		if err := rows.Scan(&a.ID, &a.ToolName, &a.ToolInput, &a.SessionID, &a.Status,
+			&a.RequesterSenderID, &a.RequesterPlatform,
 			&a.DecidedBy, &a.DecidedAt, &a.TimeoutAt, &a.CreatedAt, &a.ResumeError); err != nil {
 			return nil, err
 		}
@@ -249,6 +265,7 @@ func (r *ApprovalsRepository) ReopenForResume(ctx context.Context, id string) (b
 func (r *ApprovalsRepository) listByStatus(ctx context.Context, status string) ([]ApprovalRow, error) {
 	rows, err := r.q.QueryContext(ctx,
 		`SELECT id, tool_name, tool_input, COALESCE(session_id, ''), status,
+		        COALESCE(requester_sender_id, ''), COALESCE(requester_platform, ''),
 		        COALESCE(decided_by, ''), COALESCE(decided_at, ''), timeout_at, created_at
 		 FROM approval_requests
 		 WHERE status = ?
@@ -261,6 +278,7 @@ func (r *ApprovalsRepository) listByStatus(ctx context.Context, status string) (
 	for rows.Next() {
 		var a ApprovalRow
 		if err := rows.Scan(&a.ID, &a.ToolName, &a.ToolInput, &a.SessionID, &a.Status,
+			&a.RequesterSenderID, &a.RequesterPlatform,
 			&a.DecidedBy, &a.DecidedAt, &a.TimeoutAt, &a.CreatedAt); err != nil {
 			return nil, err
 		}

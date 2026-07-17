@@ -7,7 +7,7 @@
   "targetDate": "",
   "summary": "Enables the general framework to accomplish a complex, web-interactive workflow end to end. The gate is functional, not ceremonial: an agent must locate, apply to, and record a real posting on live sites, LOCAL model only. 9 bugFixes land the web-actuation truthfulness spine -- a structured tool Outcome (a known failure can no longer decay to prose), refusal of non-typeable targets and of a reference name passed as literal text, a read-since-actuation gate, a settle probe that no longer abandons its wait on a transient CDP race, a selector curb that keys on the agent HAVING refs rather than on a read having happened, and read_page reduced to a prose-less actionable map (70% smaller on real pages) with prose moved to browser_read_text. Gate run 5 proves the fabrication gone and the workflow still incomplete.",
   "targetWindow": "Minor feature release. Formal cut after the front-loaded ABORT premortem (done, GO at 5d641a46) and the release soak + preflight content gates. No firm date; gated on the soak and PR to develop.",
-  "lastUpdated": "2026-07-17T13:00:00.000Z",
+  "lastUpdated": "2026-07-17T14:00:00.000Z",
   "updateSource": "gate run 5 recorded state (roboticus.db) + source at HEAD 8e064d09",
   "workstreams": [
     {
@@ -549,7 +549,7 @@
   },
   "counts": {
     "features": 0,
-    "bugFixes": 12,
+    "bugFixes": 13,
     "workstreams": 5,
     "blockers": 1,
     "complete": 24,
@@ -627,6 +627,11 @@
       "id": "webhook-claim-allowlist-bypass-and-inert-rbac",
       "title": "Webhook routes asserted allowlist membership and left the RBAC tool policy inert (F-SEC-1)",
       "detail": "TRUST BOUNDARY. inboundToPipelineInput (internal/api/routes/admin_webhooks.go) hand-rolled a security claim with `SenderInAllowlist: true, AllowlistConfigured: true` HARDCODED, and never set PreResolvedPrincipal. Two defects on one path: (1) ALLOWLIST BYPASS -- core.ResolveChannelClaim grants sec.AllowlistAuthority on `AllowlistConfigured && SenderInAllowlist`, so every sender arriving over a webhook was granted allowlist authority with NO allowlist check, while the daemon's long-poll path calls d.isSenderAllowed() for exactly that decision. The route is secret-gated (ValidateWebhookSecret) so it is not open to the internet -- but every Telegram user who messages the bot arrives here, and the allowlist is what decides which of them may talk to the agent at all; a stranger got Peer where config says External. (2) RBAC TOOL POLICY INERT -- with PreResolvedPrincipal nil, ResolveSecurityClaim's RBAC branch never ran and PrincipalResolution stayed nil; config.go states the cost itself: 'the rule always no-ops -- the policy would be a finished-but-inert mechanism'. A sender bound to a restrictive role had their tool allow/deny list silently unenforced over the webhook. config.go:328 asserted the opposite of the code ('PreResolvedPrincipal is LIVE: the daemon wires rbacPreResolvedPrincipal for EVERY inbound message') -- false for this path. AFFECTED BOTH WEBHOOKS: Telegram AND WhatsApp share the helper (the original finding named only Telegram). FIX: a ClaimFactsFor seam -- the route asks the daemon for facts it cannot know (allowlist membership, trusted/operator ids, RBAC principal) instead of asserting them; the daemon answers from the same config+store as the long-poll path, so the two cannot drift. Fails CLOSED on a nil builder (anonymous/External): a route that cannot learn the facts must not invent them. Carries ctx so the RBAC store lookup is cancellable rather than detached."
+    },
+    {
+      "id": "approval-resume-carries-the-requesters-claim",
+      "title": "An approved action resumed as ANONYMOUS and stranded the turn (F-SEC-2)",
+      "detail": "SEVERITY CORRECTED from the report: this is a FUNCTIONAL bug, not a privilege escalation. finishResume built pipeline.Input with no Claim, so ResolveSecurityClaim(AuthorityChannel, nil) resolved to AuthorityExternal/anonymous. Proven not an escalation: stageAuthority's only mutation is the threat-caution DOWNGRADE (applyThreatCautionCeiling) and there is no elevation path anywhere, so External is the floor and stays there; Ceiling is a cap, not a grant. The actual defect is the inverse -- an operator-APPROVED action resumed with anonymous authority, the tool it was approved for is refused, and under the at-most-once contract the claim is not released, so the row stays claimed and the work strands rather than retrying. ROOT: the requester was never persisted. approval_requests carried decided_by (who APPROVED) and nothing identifying who ASKED; sessions persist no authority or claim; scope_key is only platform:chatID, and for a group chat the chat is not the sender. The original claim was unreconstructible from stored state. FIX: migration 091 adds requester_sender_id + requester_platform, sourced from the claim the pipeline already resolves onto the session (session.SecurityClaim, stage 8) and threaded RequestApproval -> ApprovalPersister -> row; the reconciler rebuilds that turn's claim on resume. NO requester_chat_id: core.SecurityClaim carries SenderID+Channel and no ChatID, so that column could never be filled -- the ledger's record_write mistake one layer down; chatID is recovered from scope_key where it genuinely exists. An UNKNOWN requester (a row predating 091, or a turn with no resolved claim) leaves Claim nil and resolves anonymous exactly as before: we do not know who asked, so we must not invent one. DRY: claim_facts.go is now the ONE answer to 'who is this sender', shared by the webhook routes (F-SEC-1) and the reconciler -- three constructions existed and the two nobody looked at were the two that were wrong."
     }
   ],
   "features": []
