@@ -2,6 +2,8 @@ package routes
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -9,6 +11,19 @@ import (
 	"roboticus/internal/approvalstate"
 	"roboticus/internal/db"
 )
+
+// decodeOptionalBody decodes an optional JSON request body. An absent body (io.EOF)
+// is legitimate — callers like bare curl POST nothing and take the defaults — but a
+// present-and-malformed body must refuse the request rather than silently proceed
+// with defaulted fields: an approval executed under a defaulted operator is a
+// fabricated attribution (the same class F-SEC-2 closed on the resume path).
+func decodeOptionalBody(w http.ResponseWriter, r *http.Request, dst any) bool {
+	if err := json.NewDecoder(r.Body).Decode(dst); err != nil && !errors.Is(err, io.EOF) {
+		writeError(w, http.StatusBadRequest, "invalid request body: "+err.Error())
+		return false
+	}
+	return true
+}
 
 // ApprovalEntry is a JSON-serializable approval request (avoids agent import).
 type ApprovalEntry struct {
@@ -56,7 +71,9 @@ func ApproveRequest(svc ApprovalService) http.HandlerFunc {
 		var body struct {
 			Operator string `json:"operator"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&body)
+		if !decodeOptionalBody(w, r, &body) {
+			return
+		}
 		if body.Operator == "" {
 			body.Operator = "api"
 		}
@@ -78,7 +95,9 @@ func DenyRequest(svc ApprovalService) http.HandlerFunc {
 			Operator string `json:"operator"`
 			Reason   string `json:"reason"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&body)
+		if !decodeOptionalBody(w, r, &body) {
+			return
+		}
 		if body.Operator == "" {
 			body.Operator = "api"
 		}
