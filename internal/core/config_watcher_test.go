@@ -342,19 +342,19 @@ func TestConfigWatcher_DoubleRegister(t *testing.T) {
 	w := NewConfigWatcher("/tmp/test.toml", hub)
 
 	w.Register("foo", &mockReloader{accept: true})
-	assert.Equal(t, 1, len(w.reloaders))
+	assert.Equal(t, 1, len(w.lifecycle.reloaders))
 
 	// Register same name again — allowed but becomes separate entry.
 	w.Register("foo", &mockReloader{accept: true})
-	assert.Equal(t, 2, len(w.reloaders))
+	assert.Equal(t, 2, len(w.lifecycle.reloaders))
 
 	// Register nil should be ignored.
 	w.Register("bar", nil)
-	assert.Equal(t, 2, len(w.reloaders))
+	assert.Equal(t, 2, len(w.lifecycle.reloaders))
 
 	// Register empty name should be ignored.
 	w.Register("", &mockReloader{accept: true})
-	assert.Equal(t, 2, len(w.reloaders))
+	assert.Equal(t, 2, len(w.lifecycle.reloaders))
 }
 
 func TestConfigWatcher_EventOnSuccessfulReload(t *testing.T) {

@@ -169,6 +169,13 @@ func applyConfigPatchAtPathLocked(ctx context.Context, store DBExecer, path stri
 		return path, fmt.Errorf("failed to write config file: %w", err)
 	}
 
+	// Notify the daemon lifecycle so hot-reloaders fire immediately and
+	// structured change events are emitted, instead of waiting for the
+	// next watcher poll (up to 5 second latency).
+	if lc := daemonLifecycle; lc != nil {
+		lc.ApplyFromFile(context.Background(), path) //nolint:errcheck — best-effort; rollback already emitted via event
+	}
+
 	return path, nil
 }
 
