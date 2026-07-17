@@ -9,13 +9,19 @@ import (
 // readPageToolName is the browser read whose results supersede one another.
 const readPageToolName = "browser_read_page"
 
-// supersededReadNote replaces the element set of an OLDER browser_read_page result. The page's text
-// is kept: the agent may still reason about what it saw ("which listing did I pick?"). Only the refs go,
-// and only because they are already dead.
-const supersededReadNote = "[elements omitted: a newer browser_read_page superseded this page. Its element refs were invalidated by navigation and can no longer be actuated. The page text above is retained.]"
+// supersededReadNote replaces the BODY of an OLDER browser_read_page result -- both its element set
+// and its page text. The url and title stay as a breadcrumb, so the agent can still say which page it
+// saw and which listing it picked.
+//
+// The text used to be kept, on the reasoning that "nothing the agent might reason about is lost". But
+// it is a page the agent has already read and can read again, it is 44-58% of the payload (7,477 of
+// 16,984 chars on the recorded example-target.test listing page), and it is exactly as superseded as the refs
+// dropped beside it. Keeping it inverted the result against what the agent needs: what it ACTS on is
+// the live element list, what it accumulated was stale narrative stacked in front of that list.
+const supersededReadNote = "[superseded: a newer browser_read_page replaced this page. Its element refs were invalidated and can no longer be actuated, and its text is no longer current. Read the page again if you need its content.]"
 
-// compactSupersededReadPages strips the element set out of every browser_read_page result EXCEPT the
-// most recent one.
+// compactSupersededReadPages collapses every browser_read_page result EXCEPT the most recent one down
+// to a url+title breadcrumb, dropping both its dead refs and its stale text.
 //
 // WHY: a read_page result is dominated by its elements, not its text. Measured on example-target.test: the search
 // page is 16,862 bytes of which 14,296 (85%) is 127 element records, each carrying an absolute href;
@@ -23,14 +29,17 @@ const supersededReadNote = "[elements omitted: a newer browser_read_page superse
 // dozen reads is ~50k tokens -- which is how a 12-turn run blew a 32k context and ended the functional-gate gate
 // mid-workflow with "context capacity exceeded".
 //
-// Dropping OLD elements cannot cost the agent anything, and that is the whole point: refs are
-// per-page and navigation clears them (navProvenance.clearReadStamped), so a previous page's refs are
-// ALREADY unusable. Keeping them spends ~4k tokens per stale read to carry vocabulary the agent is
-// forbidden to use. The live ref set -- the only actionable one -- is the newest read, which is left
-// untouched.
+// Dropping OLD elements cannot cost the agent anything: refs are per-page and a newer read re-stamps
+// every data-rbt-ref, so a previous page's refs are ALREADY unusable. Keeping them spends ~4k tokens
+// per stale read to carry vocabulary the agent is forbidden to use.
 //
-// This is deliberately narrower than trimming the trail wholesale: the text stays, so nothing the
-// agent might reason about is lost. It only stops paying for dead references.
+// The stale TEXT goes with them. It was previously kept, but it is a page the agent has already read
+// and can re-read, and on a prose-heavy read it is the bulk: dropping only the elements there could
+// even make the message LONGER (measured: 9,126 -> 9,289 chars, because the note outweighed the few
+// refs reclaimed). What the agent acts on is the live element list; carrying superseded narrative in
+// front of it is the cost with none of the use.
+//
+// The live read -- the only actionable one -- is left completely untouched, elements included.
 func compactSupersededReadPages(session *Session) {
 	msgs := session.Messages()
 
@@ -83,7 +92,7 @@ func stripReadPageElements(content string) (string, bool) {
 		return "", false
 	}
 	v := env.Result.Value
-	if len(v.Elements) == 0 {
+	if len(v.Elements) == 0 && v.Text == "" {
 		return "", false // nothing to reclaim (already compacted, or a non-read payload)
 	}
 
@@ -92,9 +101,8 @@ func stripReadPageElements(content string) (string, bool) {
 			"value": map[string]any{
 				"url":              v.URL,
 				"title":            v.Title,
-				"text":             v.Text,
 				"elements_omitted": len(v.Elements),
-				"elements_note":    supersededReadNote,
+				"note":             supersededReadNote,
 			},
 		},
 	}

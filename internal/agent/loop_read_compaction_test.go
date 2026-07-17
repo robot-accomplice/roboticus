@@ -78,12 +78,17 @@ func TestCompactSupersededReadPages(t *testing.T) {
 	if !strings.Contains(older, "elements_omitted") {
 		t.Error("the compacted read must SAY its elements were dropped, not silently lose them")
 	}
-	// ...but must keep what the agent may still reason about.
-	if !strings.Contains(older, "SEARCH PAGE TEXT") {
-		t.Error("the superseded page's TEXT must survive: the agent may still need what it said")
+	// ...and its stale TEXT with them. This assertion was inverted: it required the text to survive,
+	// on the reasoning that "the agent may still need what it said". It is a page the agent has already
+	// read and can re-read, it is 44-58% of the payload, and it is exactly as superseded as the refs
+	// dropped beside it. Keeping it left stale narrative stacked in front of the live element list --
+	// the only thing the agent can act on. Measured on a real recorded read: 16,984 -> 267 chars.
+	if strings.Contains(older, "SEARCH PAGE TEXT") {
+		t.Error("a superseded read must not keep its page text: it is stale narrative, and it is the bulk")
 	}
+	// The breadcrumb survives, so the agent can still say which page it saw and which listing it picked.
 	if !strings.Contains(older, "https://www.example-target.test/en/") {
-		t.Error("the superseded page's URL must survive")
+		t.Error("the superseded page's URL must survive as a breadcrumb")
 	}
 
 	// The whole point: it must actually be much smaller.
@@ -119,7 +124,15 @@ func TestStripReadPageElements_RefusesWhatItCannotParse(t *testing.T) {
 	if _, ok := stripReadPageElements("not json at all"); ok {
 		t.Error("must refuse to rewrite a payload it cannot parse")
 	}
-	if _, ok := stripReadPageElements(`{"result":{"value":{"url":"u","text":"t","elements":[]}}}`); ok {
+	// Idempotent on the CURRENT compacted shape: no elements AND no text left to reclaim, so a
+	// compaction pass running every turn must not thrash it.
+	if _, ok := stripReadPageElements(`{"result":{"value":{"url":"u","title":"t","elements_omitted":12,"note":"[superseded: ...]"}}}`); ok {
 		t.Error("an already-compacted read has nothing to reclaim; leave it be")
+	}
+	// The OLD compacted shape (text kept, elements dropped) still HAS prose to reclaim, so it is
+	// correctly compacted again rather than treated as done -- a session carried across the change
+	// converges instead of paying for the old shape forever.
+	if _, ok := stripReadPageElements(`{"result":{"value":{"url":"u","text":"stale prose","elements":[]}}}`); !ok {
+		t.Error("a read compacted under the old contract still carries prose; it must be reclaimed")
 	}
 }
