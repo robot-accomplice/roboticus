@@ -9,6 +9,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/channel"
+	"roboticus/internal/core"
 	"roboticus/internal/pipeline"
 )
 
@@ -29,20 +30,61 @@ type whatsappWebhookVerifier interface {
 	ValidateWebhookSignature(body []byte, signature string) bool
 }
 
-func inboundToPipelineInput(msg channel.InboundMessage) pipeline.Input {
+// ClaimFacts are the authority facts about a sender that ONLY the daemon can answer: it holds the
+// config (allowlist, trusted/operator sender ids) and the store (RBAC bindings). A route has none of
+// that, which is why this one used to invent them.
+type ClaimFacts struct {
+	SenderInAllowlist    bool
+	TrustedSenderIDs     []string
+	OperatorSenderIDs    []string
+	PreResolvedPrincipal *core.PrincipalResolution
+}
+
+// ClaimFactsFor answers the authority facts for one inbound sender. The daemon supplies it; nil means
+// the route cannot know, and a route that cannot know must not claim.
+type ClaimFactsFor func(ctx context.Context, platform, senderID, chatID string) ClaimFacts
+
+// inboundToPipelineInput converts an inbound message into a pipeline Input, sourcing its security claim
+// from facts rather than asserting them.
+//
+// It used to hardcode `SenderInAllowlist: true, AllowlistConfigured: true`, which is not a shortcut but
+// two security defects:
+//
+//  1. ALLOWLIST BYPASS. core.ResolveChannelClaim grants sec.AllowlistAuthority on
+//     `AllowlistConfigured && SenderInAllowlist`, so every sender reaching this route was granted
+//     allowlist authority with no allowlist check. The daemon's own inbound path calls
+//     d.isSenderAllowed(...) for precisely this decision. The route is secret-gated so it is not open
+//     to the internet -- but every Telegram user who messages the bot arrives here, and the allowlist
+//     is what decides which of them may talk to the agent at all.
+//  2. RBAC TOOL POLICY INERT. PreResolvedPrincipal was never set, so ResolveSecurityClaim's RBAC branch
+//     never ran and PrincipalResolution stayed nil. Per config.go: "Without this, PrincipalResolution
+//     is nil on the live path and the rule always no-ops -- the policy would be a finished-but-inert
+//     mechanism." A sender bound to a restrictive role had their tool allow/deny list unenforced here.
+//
+// FAILS CLOSED on a nil builder: SenderInAllowlist stays false and no principal is carried, so the
+// resolver treats the turn as anonymous/External. A route that cannot learn the facts must not invent
+// them -- inventing them is what this fix removes.
+func inboundToPipelineInput(ctx context.Context, msg channel.InboundMessage, facts ClaimFactsFor) pipeline.Input {
 	channel.SanitizeInbound(&msg)
+	claim := &pipeline.ChannelClaimContext{
+		SenderID:            msg.SenderID,
+		ChatID:              msg.ChatID,
+		Platform:            msg.Platform,
+		AllowlistConfigured: true,
+	}
+	if facts != nil {
+		f := facts(ctx, msg.Platform, msg.SenderID, msg.ChatID)
+		claim.SenderInAllowlist = f.SenderInAllowlist
+		claim.TrustedSenderIDs = f.TrustedSenderIDs
+		claim.OperatorSenderIDs = f.OperatorSenderIDs
+		claim.PreResolvedPrincipal = f.PreResolvedPrincipal
+	}
 	return pipeline.Input{
 		Content:  msg.Content,
 		Platform: msg.Platform,
 		SenderID: msg.SenderID,
 		ChatID:   msg.ChatID,
-		Claim: &pipeline.ChannelClaimContext{
-			SenderID:            msg.SenderID,
-			ChatID:              msg.ChatID,
-			Platform:            msg.Platform,
-			SenderInAllowlist:   true,
-			AllowlistConfigured: true,
-		},
+		Claim:    claim,
 	}
 }
 
@@ -51,7 +93,7 @@ func inboundToPipelineInput(msg channel.InboundMessage) pipeline.Input {
 // WebhookTelegram handles inbound Telegram webhook messages.
 // The adapter owns Telegram payload normalization; the route only bridges
 // normalized inbound messages into the pipeline.
-func WebhookTelegram(p pipeline.Runner, parser webhookBatchParser, verifier telegramWebhookVerifier, claimer inboundMessageClaimer) http.HandlerFunc {
+func WebhookTelegram(p pipeline.Runner, parser webhookBatchParser, verifier telegramWebhookVerifier, claimer inboundMessageClaimer, facts ClaimFactsFor) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if parser == nil {
 			writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "note": "telegram adapter not configured"})
@@ -95,7 +137,7 @@ func WebhookTelegram(p pipeline.Runner, parser webhookBatchParser, verifier tele
 				duplicates++
 				continue
 			}
-			outcome, err := pipeline.RunPipeline(r.Context(), p, pipeline.PresetChannel(msg.Platform), inboundToPipelineInput(msg))
+			outcome, err := pipeline.RunPipeline(r.Context(), p, pipeline.PresetChannel(msg.Platform), inboundToPipelineInput(r.Context(), msg, facts))
 			if err != nil {
 				log.Error().Err(err).Str("platform", "telegram").Msg("pipeline error on webhook")
 				writeJSON(w, http.StatusOK, map[string]string{"status": "error", "detail": err.Error()})
@@ -152,7 +194,7 @@ func WebhookWhatsAppVerify(verifier whatsappWebhookVerifier) http.HandlerFunc {
 // WebhookWhatsApp handles inbound WhatsApp messages from the Meta webhook API.
 // The adapter owns signature verification and payload normalization; the route
 // only bridges normalized inbound messages into the pipeline.
-func WebhookWhatsApp(p pipeline.Runner, parser webhookBatchParser, verifier whatsappWebhookVerifier, claimer inboundMessageClaimer) http.HandlerFunc {
+func WebhookWhatsApp(p pipeline.Runner, parser webhookBatchParser, verifier whatsappWebhookVerifier, claimer inboundMessageClaimer, facts ClaimFactsFor) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if parser == nil || verifier == nil {
 			writeJSON(w, http.StatusOK, map[string]string{"status": "ok", "note": "whatsapp adapter not configured"})
@@ -191,7 +233,7 @@ func WebhookWhatsApp(p pipeline.Runner, parser webhookBatchParser, verifier what
 				duplicates++
 				continue
 			}
-			_, err = pipeline.RunPipeline(r.Context(), p, pipeline.PresetChannel(msg.Platform), inboundToPipelineInput(msg))
+			_, err = pipeline.RunPipeline(r.Context(), p, pipeline.PresetChannel(msg.Platform), inboundToPipelineInput(r.Context(), msg, facts))
 			if err != nil {
 				log.Error().Err(err).Str("platform", "whatsapp").Str("from", msg.SenderID).Msg("pipeline error on webhook")
 			} else {

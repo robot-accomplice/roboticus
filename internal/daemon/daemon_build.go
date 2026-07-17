@@ -476,7 +476,32 @@ func (b *daemonBuilder) phaseSupport() error {
 		TelegramWebhook: b.telegramWebhook,
 		WhatsAppWebhook: b.whatsAppWebhook,
 		InboundMessages: b.inboundDeduper,
-		ChannelTester:   &channelTestSender{router: b.router, cfg: b.cfg},
+		// The webhook routes cannot know who a sender IS: the allowlist, the trusted/operator ids and
+		// the RBAC bindings live in the daemon's config and store. They used to hardcode
+		// `SenderInAllowlist: true` -- granting allowlist authority with NO allowlist check -- and never
+		// set PreResolvedPrincipal, so the per-role tool policy was inert on that path. This is the same
+		// answer daemon_handlers.go builds for the long-poll path; sourcing both from here is what stops
+		// the two drifting again. A nil daemonRef fails CLOSED (anonymous/External).
+		ClaimFacts: func(ctx context.Context, platform, senderID, chatID string) routes.ClaimFacts {
+			d := b.daemonRef
+			if d == nil {
+				return routes.ClaimFacts{}
+			}
+			var trustedIDs, operatorIDs []string
+			if b.cfg.Security.TrustedSenderIDs != nil {
+				trustedIDs = b.cfg.Security.TrustedSenderIDs
+			}
+			if b.cfg.Security.OperatorSenderIDs != nil {
+				operatorIDs = b.cfg.Security.OperatorSenderIDs
+			}
+			return routes.ClaimFacts{
+				SenderInAllowlist:    d.isSenderAllowed(platform, senderID, chatID),
+				TrustedSenderIDs:     trustedIDs,
+				OperatorSenderIDs:    operatorIDs,
+				PreResolvedPrincipal: rbacPreResolvedPrincipal(ctx, d.store, platform, senderID),
+			}
+		},
+		ChannelTester: &channelTestSender{router: b.router, cfg: b.cfg},
 		ReloadSkills: func(ctx context.Context) error {
 			_, err := b.skillInv.Reload(ctx)
 			return err

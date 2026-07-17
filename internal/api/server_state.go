@@ -43,6 +43,13 @@ type AppState struct {
 	TelegramWebhook          routesTelegramWebhook
 	WhatsAppWebhook          routesWhatsAppWebhook
 	InboundMessages          routesInboundMessageClaimer
+	// ClaimFacts answers the authority facts (allowlist membership, trusted/operator ids, RBAC
+	// principal) for an inbound sender. Only the daemon can: it holds the config and the store.
+	//
+	// It exists because the webhook routes used to hardcode `SenderInAllowlist: true` -- granting
+	// allowlist authority with no allowlist check -- and never set PreResolvedPrincipal, leaving the
+	// per-role tool policy inert on that path. A nil ClaimFacts fails CLOSED (anonymous/External).
+	ClaimFacts               routes.ClaimFactsFor
 	ReloadSkills             func(context.Context) error
 	ApplyAgencyRuntimeConfig func(context.Context, core.AgencyConfig) (map[string]any, error)
 	ChannelTester            workspacestate.ChannelTestSender       // live channel "Test" round-trip sender; nil outside the daemon

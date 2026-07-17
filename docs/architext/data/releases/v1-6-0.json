@@ -7,7 +7,7 @@
   "targetDate": "",
   "summary": "Enables the general framework to accomplish a complex, web-interactive workflow end to end. The gate is functional, not ceremonial: an agent must locate, apply to, and record a real posting on live sites, LOCAL model only. 9 bugFixes land the web-actuation truthfulness spine -- a structured tool Outcome (a known failure can no longer decay to prose), refusal of non-typeable targets and of a reference name passed as literal text, a read-since-actuation gate, a settle probe that no longer abandons its wait on a transient CDP race, a selector curb that keys on the agent HAVING refs rather than on a read having happened, and read_page reduced to a prose-less actionable map (70% smaller on real pages) with prose moved to browser_read_text. Gate run 5 proves the fabrication gone and the workflow still incomplete.",
   "targetWindow": "Minor feature release. Formal cut after the front-loaded ABORT premortem (done, GO at 5d641a46) and the release soak + preflight content gates. No firm date; gated on the soak and PR to develop.",
-  "lastUpdated": "2026-07-17T12:00:00.000Z",
+  "lastUpdated": "2026-07-17T13:00:00.000Z",
   "updateSource": "gate run 5 recorded state (roboticus.db) + source at HEAD 8e064d09",
   "workstreams": [
     {
@@ -549,7 +549,7 @@
   },
   "counts": {
     "features": 0,
-    "bugFixes": 11,
+    "bugFixes": 12,
     "workstreams": 5,
     "blockers": 1,
     "complete": 24,
@@ -622,6 +622,11 @@
       "id": "browser-refuse-identity-value-as-literal-text",
       "title": "browser_type refuses the operator's own identity VALUE as literal text (live PII leak path)",
       "detail": "Recorded, gate run 5 (roboticus.db 2026-07-17): 06:46:08 browser_type{ref:e36, identity_ref:'identity.full_name'} -> failed because the TARGET was a non-typeable <a>; 06:46:56 the agent retried the SAME field with the operator's real name as literal `text` -- the one thing the task forbids. It failed ONLY because the element was still a link; had e36 been a text input the PII would have gone in and nothing would have objected. The existing guard refuses a reference NAME (text:'identity.first_name') and never inspected the VALUE. The agent read the name off the logged-in page: the keystore's 'never handed to the model' guarantee cannot cover what the page displays once the operator is signed in. TRUST BOUNDARY CHANGE: the IdentityResolver port gained MatchesIdentity(literal) -> (ref, ok), answering with the reference NAME and NEVER a value, so the tools layer never enumerates identity values in order to check one; the comparison lives behind the resolve-only port, reusing refFieldCatalog so the field set stays in lockstep with storage-key canonicalization. IDENTITY ONLY, never credentials -- answering 'that is your credential.X' would confirm a secret's value to anyone reading the trail. EXACT match (trimmed, case-insensitive), never substring: a first name inside a sentence is not a disclosure, and substring matching on a short value would refuse half the web. The refusal names the reference, never echoes the value (that would leak it into the very trail this protects), and steers at the TARGET -- 'if the field will not accept typing, fix the target, do not change the value source' -- which is the loop that produced the retry. Shaping, not just guarding."
+    },
+    {
+      "id": "webhook-claim-allowlist-bypass-and-inert-rbac",
+      "title": "Webhook routes asserted allowlist membership and left the RBAC tool policy inert (F-SEC-1)",
+      "detail": "TRUST BOUNDARY. inboundToPipelineInput (internal/api/routes/admin_webhooks.go) hand-rolled a security claim with `SenderInAllowlist: true, AllowlistConfigured: true` HARDCODED, and never set PreResolvedPrincipal. Two defects on one path: (1) ALLOWLIST BYPASS -- core.ResolveChannelClaim grants sec.AllowlistAuthority on `AllowlistConfigured && SenderInAllowlist`, so every sender arriving over a webhook was granted allowlist authority with NO allowlist check, while the daemon's long-poll path calls d.isSenderAllowed() for exactly that decision. The route is secret-gated (ValidateWebhookSecret) so it is not open to the internet -- but every Telegram user who messages the bot arrives here, and the allowlist is what decides which of them may talk to the agent at all; a stranger got Peer where config says External. (2) RBAC TOOL POLICY INERT -- with PreResolvedPrincipal nil, ResolveSecurityClaim's RBAC branch never ran and PrincipalResolution stayed nil; config.go states the cost itself: 'the rule always no-ops -- the policy would be a finished-but-inert mechanism'. A sender bound to a restrictive role had their tool allow/deny list silently unenforced over the webhook. config.go:328 asserted the opposite of the code ('PreResolvedPrincipal is LIVE: the daemon wires rbacPreResolvedPrincipal for EVERY inbound message') -- false for this path. AFFECTED BOTH WEBHOOKS: Telegram AND WhatsApp share the helper (the original finding named only Telegram). FIX: a ClaimFactsFor seam -- the route asks the daemon for facts it cannot know (allowlist membership, trusted/operator ids, RBAC principal) instead of asserting them; the daemon answers from the same config+store as the long-poll path, so the two cannot drift. Fails CLOSED on a nil builder (anonymous/External): a route that cannot learn the facts must not invent them. Carries ctx so the RBAC store lookup is cancellable rather than detached."
     }
   ],
   "features": []
