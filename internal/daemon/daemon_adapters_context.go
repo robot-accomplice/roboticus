@@ -99,6 +99,13 @@ func buildAgentContext(ctx context.Context, sess *session.Session, store *db.Sto
 
 	selectedDefs, searchStats, searchSource, selectedSet := selectContextTools(ctx, sess, tools, embedClient, toolSearchCfg, ctxBuilder)
 
+	// The boot-stable registry roster: the only valid source for capability facts in the
+	// byte-stable prompt prefix. The selected/catalog bands both vary with the turn's query,
+	// and keying the shell-access phrase on them flipped ## Tool Use mid-session in prod
+	// (recorded 2026-07-17), busting the KV prefix. Same value every turn => byte-stable.
+	if tools != nil {
+		promptCfg.RegisteredToolNames = tools.Names()
+	}
 	cfg, promptProfile, systemPrompt, dynamicTail := buildContextSystemPrompt(ctx, store, sess, promptCfg, selectedDefs, selectedSet)
 	ctxBuilder.SetSystemPrompt(systemPrompt)
 	ctxBuilder.SetDynamicGroundingTail(dynamicTail)

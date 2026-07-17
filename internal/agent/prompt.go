@@ -32,9 +32,10 @@ type PromptConfig struct {
 	SkillDescriptions       map[string]string    // optional: skill name -> description
 	IsSubagent              bool                 // include orchestration workflow block
 	BoundaryKey             []byte               // HMAC-SHA256 key for trust boundary signing (nil = no signing)
-	ToolNames               []string             // registered tool names for introspection block
+	ToolNames               []string             // the per-turn SELECTED tool surface (overwritten on the daemon turn path; despite historical naming, not the registry)
 	ToolDescs               [][2]string          // selected tool metadata used only for compact capability hints
-	CatalogToolNames        []string             // the on-demand catalog band (tools hydratable via request_tools); used for STABLE capability checks in the byte-stable prompt prefix, not the per-turn selected surface
+	CatalogToolNames        []string             // the on-demand catalog band (tools hydratable via request_tools) — the bounded ranked tail of a per-turn query, NOT a stable surface
+	RegisteredToolNames     []string             // the full boot-stable tool registry; the ONLY valid source for capability facts in the byte-stable prompt prefix (selected/catalog bands both vary per turn — a prod recording caught the shell phrase flipping mid-session off the bands and busting the KV prefix)
 	CapabilitySummary       string               // compact runtime-owned capability snapshot for introspection-shaped turns
 	ConfiguredAccessSummary string               // authoritative configured-access facts for integration-access turns (grounds the model; never the user answer)
 	SkillGuidance           string               // matched instruction-skill body for the turn; steers the model (grounds it; never the user answer)
@@ -323,12 +324,16 @@ func buildToolUseBlock(cfg PromptConfig) string {
 	if len(cfg.ToolDescs) == 0 && len(cfg.ToolNames) == 0 {
 		return ""
 	}
-	// "real shell access" is a STABLE agent capability, so key it on whether bash is AVAILABLE to
-	// this agent (selected this turn OR hydratable from the catalog band) — NOT on the per-turn
-	// pruned selection. Keying on the selected set alone made this stable-prefix block change
-	// whenever bash entered/left the turn's surface (e.g. when tool_search.top_k is raised),
-	// busting the KV-cache prefix this release is built to preserve (ABORT resource-auditor finding).
-	hasBash := promptHasTool(cfg.ToolNames, "bash") || promptHasTool(cfg.CatalogToolNames, "bash")
+	// "real shell access" is a STABLE agent capability, so key it on the boot-stable REGISTRY.
+	// The previous keying (selected OR catalog band) was meant to be stable but is not: the
+	// catalog is the bounded ranked tail of a per-turn query, so bash can drop out of BOTH
+	// bands on some turns — recorded in prod 2026-07-17 as ## Tool Use flipping by exactly the
+	// 19-char phrase mid-session, busting the KV-cache prefix this block exists to preserve.
+	// Band fallback kept for callers that never populate RegisteredToolNames.
+	hasBash := promptHasTool(cfg.RegisteredToolNames, "bash")
+	if len(cfg.RegisteredToolNames) == 0 {
+		hasBash = promptHasTool(cfg.ToolNames, "bash") || promptHasTool(cfg.CatalogToolNames, "bash")
+	}
 
 	var sb strings.Builder
 	sb.WriteString("---\n## Tool Use\n")
