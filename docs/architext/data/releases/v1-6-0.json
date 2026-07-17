@@ -7,7 +7,7 @@
   "targetDate": "",
   "summary": "Enables the general framework to accomplish a complex, web-interactive workflow end to end. The gate is functional, not ceremonial: an agent must locate, apply to, and record a real posting on live sites, LOCAL model only. 9 bugFixes land the web-actuation truthfulness spine -- a structured tool Outcome (a known failure can no longer decay to prose), refusal of non-typeable targets and of a reference name passed as literal text, a read-since-actuation gate, a settle probe that no longer abandons its wait on a transient CDP race, a selector curb that keys on the agent HAVING refs rather than on a read having happened, and read_page reduced to a prose-less actionable map (70% smaller on real pages) with prose moved to browser_read_text. Gate run 5 proves the fabrication gone and the workflow still incomplete.",
   "targetWindow": "Minor feature release. Formal cut after the front-loaded ABORT premortem (done, GO at 5d641a46) and the release soak + preflight content gates. No firm date; gated on the soak and PR to develop.",
-  "lastUpdated": "2026-07-17T17:45:00.000Z",
+  "lastUpdated": "2026-07-17T18:10:00.000Z",
   "updateSource": "run-through verification sweep (F-RT-1..5) + fixes at source, HEAD 44dda653+",
   "workstreams": [
     {
@@ -29,6 +29,11 @@
     {
       "id": "audit-remediation-v160",
       "title": "Full-codebase audit remediation (fable 2026-07-16), scoped to v1.6.0 by operator decision"
+    },
+    {
+      "id": "local-model-serving-gate-track",
+      "name": "Local-model serving for the functional gate (two tracks)",
+      "summary": "Operator-approved two-track plan (2026-07-17) to make a capable turbo-quantized local model serve the functional-gate run at usable speed. Track A (Apple Silicon): prefix-cache-capable serving for turbo-quantized MoE models -- the current mlx_lm.server path full-re-prefills every request for hybrid-attention models, so each agent turn pays whole-prompt prefill (the recorded latency root). Track B (CUDA workstation): an equivalent serving mechanism on the operator's RTX 3080 box for the same model family (quantized KV cache + MoE expert offload). Both tracks are v1.6.0 scope by operator decision; the gate run uses whichever track proves fast enough."
     }
   ],
   "scope": {
@@ -526,6 +531,28 @@
         "detail": "The bundled local chat host's own GGUF template instructs it to emit <tool_call>{...}</tool_call>, and neither content fallback recognised that dialect -- both keyed on markers it never emits -- so a valid tool call was SKIPPED, the loop saw no tool calls, concluded the agent had finished, and terminated mid-task. Killed two live runs at the point of filling a form field. Confirmed server-side parsing is fine (50/52 turns) so this was our parser gap. Closes a shared Rule-14 blind spot for free: the malformed-emission diagnostic keyed on the same marker.",
         "workstreamId": "loop-shaping-web-workflow",
         "kind": "bug-fix"
+      },
+      {
+        "id": "mac-prefix-cache-serving",
+        "title": "Track A: prefix-cache-capable local serving for turbo-quantized MoE models (Apple Silicon)",
+        "kind": "feature",
+        "status": "in-progress",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "local-model-serving-gate-track",
+        "dependsOn": [],
+        "summary": "The measured win (MoE 4-bit ~31 tok/s decode vs ~2min/response dense) is negated per-turn by the serving cache: prefix-cache reuse is broken for hybrid-attention models in mlx_lm.server (upstream mlx-lm #980), so every request full-re-prefills -- the exact uncached-prefill latency root already on record. Deliverable: a serving route that reuses the prompt prefix across turns (candidate: vllm-mlx with SHA-dedup prefix caching; OpenAI-compatible so roboticus needs only a provider entry), measured before/after on per-turn time-to-first-token. Detail evidence pending from the review swarm's recorded experiments."
+      },
+      {
+        "id": "arrakis-turbo-quant-serving",
+        "title": "Track B: turbo-quantized model serving on the CUDA workstation",
+        "kind": "feature",
+        "status": "planned",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "local-model-serving-gate-track",
+        "dependsOn": [],
+        "summary": "MLX is Apple-silicon-only, so the workstation (RTX 3080, 10GB VRAM, Windows) needs the CUDA-side equivalent for the same model family: llama.cpp-served GGUF with quantized KV cache and MoE expert offload (attention on GPU, A3B experts in system RAM) -- a path with working prompt caching -- or a measured alternative. Proven functional = the daemon on the workstation completes a multi-turn agent workflow against it at usable per-turn latency. Known environment traps on record: BOM-free config writes, stale roboticus.exe holding the port."
       }
     ],
     "planned": [
@@ -550,11 +577,11 @@
   "counts": {
     "features": 1,
     "bugFixes": 15,
-    "workstreams": 5,
+    "workstreams": 6,
     "blockers": 2,
     "complete": 27,
-    "inProgress": 2,
-    "planned": 1,
+    "inProgress": 3,
+    "planned": 2,
     "stretch": 0
   },
   "file": "v1-6-0.json",
