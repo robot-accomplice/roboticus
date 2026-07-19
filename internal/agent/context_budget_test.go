@@ -8,9 +8,9 @@ import (
 	"roboticus/internal/llm"
 )
 
-// completionBudget bounds max_tokens to the real answer headroom so a thinking model
-// cannot run generation to the full window before answering. Unknown window → no cap;
-// known window → window − input − margin; a tight window floors to a usable answer budget.
+// completionBudget returns the response-space headroom used to SHAPE generation length (not to
+// cap it). Unknown window → 0 (no hint); known window → window − input − margin; a tight window
+// floors to a usable answer budget.
 func TestCompletionBudget(t *testing.T) {
 	noWindow := NewContextBuilder(ContextConfig{CharsPerToken: 4})
 	if got := noWindow.completionBudget(nil); got != 0 {

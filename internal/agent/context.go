@@ -104,13 +104,12 @@ const defaultInputBudgetFraction = 0.75
 const completionSafetyMargin = llm.CompletionSafetyMargin
 const minCompletionBudget = llm.MinCompletionBudget
 
-// completionBudget bounds generation (max_tokens) to the real answer headroom so a model —
-// especially a THINKING model — cannot run generation to the full context window before
-// producing an answer (the finish_reason=length empty pass). This is a PRE-ROUTING estimate
-// against the configured (primary) window; the service recomputes it against the model that
-// actually executes the attempt (llm.applyExecutingModelBudget). Returns 0 (no cap) when the
-// window is unknown. Pairs with the sidecar --reasoning-budget (which reserves answer room
-// WITHIN this budget for thinking models).
+// completionBudget returns the response-space headroom (window - input - margin, floored) used
+// to SHAPE generation length, not to cap it: the request defaults to no-limit and length is
+// controlled by an in-prompt size directive (responseSpaceShaping) rather than a hard max_tokens
+// guillotine that severed in-flight output. Returns 0 (no reliable budget → no hint) when the
+// window is unknown. Thinking-model answer room is reserved server-side by the sidecar
+// --reasoning-budget (ctxSize-derived), independent of this value.
 func (cb *ContextBuilder) completionBudget(messages []llm.Message) int {
 	return llm.CompletionBudgetForWindow(cb.config.ModelContextWindow, cb.sumMessageTokens(messages))
 }

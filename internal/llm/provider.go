@@ -214,15 +214,6 @@ type Request struct {
 	// ContextBudget is the active turn-envelope budget used to assemble this
 	// request. It is internal RCA/dashboard evidence and is not sent to providers.
 	ContextBudget int `json:"-"`
-	// AutoCompletionBudget opts this request into a per-attempt completion-budget
-	// recompute against the model that ACTUALLY executes the attempt. The agent
-	// loop sets it because MaxTokens is assembled pre-routing against the PRIMARY
-	// model's window; a turn that falls back to a different-window model would
-	// otherwise be budgeted by the wrong window (collapsing to the floor and
-	// chopping replies, or over-budgeting a smaller model). Explicit callers with a
-	// deliberate fixed cap leave it false and are never touched. Not sent to the
-	// provider.
-	AutoCompletionBudget bool `json:"-"`
 	// AvoidRoutes lists "provider/model" routes the selector must SKIP for this
 	// request when a viable alternative exists — the agent loop populates it after a
 	// same-route no-progress churn so the next inference advances to a fallback route
