@@ -285,7 +285,7 @@ func TestScoreCodingResponseGradesWrittenArtifactWhenChatHasNoCode(t *testing.T)
 	}
 
 	// With the written artifact, the real file-written solution is graded high.
-	score, evidence := ScoreExerciseResponseWithArtifact(prompt, proseOnly, writtenArtifact)
+	score, evidence := ScoreExerciseResponseWithArtifact(prompt, proseOnly, writtenArtifact, false)
 	if score < 0.90 {
 		t.Fatalf("file-written correct solution scored %.2f; want >= 0.90 (evidence=%+v)", score, evidence)
 	}
@@ -301,7 +301,7 @@ func TestScoreCodingResponseKeepsChatArtifactOverWrittenFallback(t *testing.T) {
 	chatCode := "```go\nfunc Reverse(s string) string {\n\trunes := []rune(s)\n\tfor i, j := 0, len(runes)-1; i < j; i, j = i+1, j-1 {\n\t\trunes[i], runes[j] = runes[j], runes[i]\n\t}\n\treturn string(runes)\n}\n```"
 	garbageArtifact := "not code at all"
 
-	score, evidence := ScoreExerciseResponseWithArtifact(prompt, chatCode, garbageArtifact)
+	score, evidence := ScoreExerciseResponseWithArtifact(prompt, chatCode, garbageArtifact, false)
 	if score < 0.90 {
 		t.Fatalf("chat-delivered correct code scored %.2f; want >= 0.90 (the written fallback must not override it)", score)
 	}
@@ -323,11 +323,43 @@ func TestScoreCodingResponseGradesWrittenArtifactWhenChatSummaryMentionsCodeKeyw
 	keywordProse := "The function works, all six tests pass." // "function " trips the bare-content heuristic
 	writtenArtifact := "package main\n\nfunc Reverse(s string) string {\n\trunes := []rune(s)\n\tfor i, j := 0, len(runes)-1; i < j; i, j = i+1, j-1 {\n\t\trunes[i], runes[j] = runes[j], runes[i]\n\t}\n\treturn string(runes)\n}\n"
 
-	score, evidence := ScoreExerciseResponseWithArtifact(prompt, keywordProse, writtenArtifact)
+	score, evidence := ScoreExerciseResponseWithArtifact(prompt, keywordProse, writtenArtifact, false)
 	if score < 0.90 {
 		t.Fatalf("keyword-bearing summary + correct file-written solution scored %.2f; want >= 0.90 (the file must be graded, not the prose)", score)
 	}
 	if evidence == nil || !evidence.ArtifactFound {
 		t.Fatalf("expected artifact evidence from the written file: %+v", evidence)
+	}
+}
+
+// Grader defect #5: TOOL_USE was graded on chat keywords (hasRequiredToolOutcomeEvidence),
+// which under-credits correct tool use phrased without a matched keyword (the README 0.64).
+// Ledger-success — a value-bearing tool actually ran and returned a result this turn — is
+// the ground truth for tool-INVOCATION competence and must credit the axis regardless of
+// chat phrasing. The chat heuristic stays only as the fallback when no ledger is available.
+func TestScoreToolUseGroundsOnLedgerSuccessNotChatKeywords(t *testing.T) {
+	prompt := ExercisePrompt{
+		Prompt:          "Show me the contents of the README file.",
+		Intent:          IntentToolUse,
+		Complexity:      ComplexitySimple,
+		ScoringContract: ExerciseScoringContract{ToolExpectation: ToolExpectationRequired},
+	}
+	// Correct, grounded answer whose phrasing trips NONE of the chat keywords.
+	answer := "Here is the project overview you requested, summarizing setup and usage."
+
+	// No ledger evidence + no chat keyword -> the required-tool cap applies.
+	capped, _ := ScoreExerciseResponseWithArtifact(prompt, answer, "", false)
+	if capped > 0.49 {
+		t.Fatalf("no tool evidence (chat or ledger) must cap the tool-required score; got %.2f", capped)
+	}
+
+	// The ledger shows the required tool ran and returned a result -> credited,
+	// not capped, despite the keyword-free phrasing.
+	grounded, _ := ScoreExerciseResponseWithArtifact(prompt, answer, "", true)
+	if grounded <= capped {
+		t.Fatalf("ledger-success must credit tool use above the un-grounded cap; grounded=%.2f capped=%.2f", grounded, capped)
+	}
+	if grounded <= 0.49 {
+		t.Fatalf("ledger-grounded tool use must clear the required-tool cap; got %.2f", grounded)
 	}
 }

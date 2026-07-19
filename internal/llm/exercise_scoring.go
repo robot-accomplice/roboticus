@@ -13,7 +13,17 @@ func ScoreExerciseResponse(prompt ExercisePrompt, content string) float64 {
 }
 
 func ScoreExerciseResponseWithEvidence(prompt ExercisePrompt, content string) (float64, *CodingArtifactEvidence) {
-	return ScoreExerciseResponseWithArtifact(prompt, content, "")
+	return ScoreExerciseResponseWithArtifact(prompt, content, "", false)
+}
+
+// toolUseGrounded reports whether this turn shows real tool-INVOCATION competence:
+// the tool_calls ledger recorded a value-bearing tool that succeeded (toolSucceeded),
+// OR — only as a fallback when no ledger is available, e.g. rescoring stored rows —
+// the chat text carries a tool-outcome marker. Grader defect #5: grading TOOL_USE on
+// chat keywords alone under-credits correct tool use the phrasing happens to miss
+// (the README 0.64). The ledger is ground truth; the keyword heuristic is the backstop.
+func toolUseGrounded(lower string, toolSucceeded bool) bool {
+	return toolSucceeded || hasRequiredToolOutcomeEvidence(lower)
 }
 
 // ScoreExerciseResponseWithArtifact grades a response given both the chat text
@@ -25,7 +35,7 @@ func ScoreExerciseResponseWithEvidence(prompt ExercisePrompt, content string) (f
 // code artifact of its own; the chat stays authoritative when it does (no
 // regression). Non-coding scoring is unchanged — it reads the chat only, which
 // is where conversation/relevance actually live.
-func ScoreExerciseResponseWithArtifact(prompt ExercisePrompt, content, writtenArtifact string) (float64, *CodingArtifactEvidence) {
+func ScoreExerciseResponseWithArtifact(prompt ExercisePrompt, content, writtenArtifact string, toolSucceeded bool) (float64, *CodingArtifactEvidence) {
 	if content == "" && writtenArtifact == "" {
 		return 0.0, nil
 	}
@@ -42,7 +52,7 @@ func ScoreExerciseResponseWithArtifact(prompt ExercisePrompt, content, writtenAr
 
 	score := 0.0
 	if hasExplicitScoringContract(prompt.ScoringContract) {
-		contractScore := scorePromptContract(prompt, lower, length)
+		contractScore := scorePromptContract(prompt, lower, length, toolSucceeded)
 		score = 0.7*contractScore + 0.15*relevanceScore + 0.15*structureScore
 	} else {
 		// Legacy fallback for prompts that do not yet declare a contract.
@@ -87,7 +97,7 @@ func ScoreExerciseResponseWithArtifact(prompt ExercisePrompt, content, writtenAr
 		return score, &evidence
 	}
 
-	if prompt.ScoringContract.ToolExpectation == ToolExpectationRequired && !hasRequiredToolOutcomeEvidence(lower) {
+	if prompt.ScoringContract.ToolExpectation == ToolExpectationRequired && !toolUseGrounded(lower, toolSucceeded) {
 		if hasToolFailureNonCompletion(lower) {
 			return minFloat(score, 0.49), nil
 		}
@@ -133,7 +143,7 @@ func hasExplicitScoringContract(c ExerciseScoringContract) bool {
 		c.ArtifactEvaluator != "" || len(c.SemanticHints) > 0
 }
 
-func scorePromptContract(prompt ExercisePrompt, lower string, length int) float64 {
+func scorePromptContract(prompt ExercisePrompt, lower string, length int, toolSucceeded bool) float64 {
 	contract := prompt.ScoringContract
 	score := 0.4
 
@@ -164,7 +174,7 @@ func scorePromptContract(prompt ExercisePrompt, lower string, length int) float6
 
 	switch contract.ToolExpectation {
 	case ToolExpectationRequired:
-		if hasRequiredToolOutcomeEvidence(lower) {
+		if toolUseGrounded(lower, toolSucceeded) {
 			score += 0.2
 		} else if hasPromissoryToolIntent(lower) {
 			score -= 0.2

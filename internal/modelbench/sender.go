@@ -28,17 +28,29 @@ func bareToolName(name string) string {
 	return s
 }
 
-// WrittenArtifactFromStore recovers the content the model wrote via file-writing
-// tools this turn, read from the tool_calls ledger by turnID. Concatenates the
-// `content` field of each write tool's arguments_json (newline-joined), so the
-// coding grader can score a file-written solution the chat never echoed.
-func WrittenArtifactFromStore(ctx context.Context, store *db.Store, turnID string) string {
+// TurnToolEvidence summarizes the tool_calls ledger for a turn: the code written
+// to disk (for the coding grader) and whether a value-bearing tool succeeded (for
+// the TOOL_USE grade). Read once so a single ledger pass populates both.
+type TurnToolEvidence struct {
+	WrittenArtifact string
+	ToolSucceeded   bool
+}
+
+// TurnToolEvidenceFromStore reads the tool_calls ledger for turnID and derives
+// both grading signals in one pass:
+//   - WrittenArtifact: the `content` of each file-write tool's arguments_json.
+//   - ToolSucceeded: a tool ran with status=success and a non-empty output —
+//     real tool INVOCATION evidence that grounds TOOL_USE independent of chat
+//     phrasing (defect #5). No-op/transport-only successes are excluded by the
+//     non-empty-output requirement.
+func TurnToolEvidenceFromStore(ctx context.Context, store *db.Store, turnID string) TurnToolEvidence {
+	var ev TurnToolEvidence
 	if store == nil || strings.TrimSpace(turnID) == "" {
-		return ""
+		return ev
 	}
 	rows, err := db.NewRouteQueries(store).ListToolCallsByTurn(ctx, turnID)
 	if err != nil {
-		return ""
+		return ev
 	}
 	defer func() { _ = rows.Close() }()
 	var parts []string
@@ -48,25 +60,30 @@ func WrittenArtifactFromStore(ctx context.Context, store *db.Store, turnID strin
 		if err := rows.Scan(&id, &tid, &toolName, &argsJSON, &output, &status, &durationMs, &createdAt); err != nil {
 			continue
 		}
-		if !fileWriteToolNames[bareToolName(toolName)] {
-			continue
+		if strings.EqualFold(strings.TrimSpace(status), "success") && strings.TrimSpace(output) != "" {
+			ev.ToolSucceeded = true
 		}
-		var args struct {
-			Content string `json:"content"`
-			Text    string `json:"text"`
-			Body    string `json:"body"`
-		}
-		if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
-			continue
-		}
-		if written := firstNonEmpty(args.Content, args.Text, args.Body); written != "" {
-			parts = append(parts, written)
+		if fileWriteToolNames[bareToolName(toolName)] {
+			var args struct {
+				Content string `json:"content"`
+				Text    string `json:"text"`
+				Body    string `json:"body"`
+			}
+			if err := json.Unmarshal([]byte(argsJSON), &args); err == nil {
+				if written := firstNonEmpty(args.Content, args.Text, args.Body); written != "" {
+					parts = append(parts, written)
+				}
+			}
 		}
 	}
-	if err := rows.Err(); err != nil {
-		return strings.Join(parts, "\n")
-	}
-	return strings.Join(parts, "\n")
+	ev.WrittenArtifact = strings.Join(parts, "\n")
+	return ev
+}
+
+// WrittenArtifactFromStore recovers the file-written code content for a turn.
+// Retained as a thin wrapper over TurnToolEvidenceFromStore for existing callers.
+func WrittenArtifactFromStore(ctx context.Context, store *db.Store, turnID string) string {
+	return TurnToolEvidenceFromStore(ctx, store, turnID).WrittenArtifact
 }
 
 func firstNonEmpty(vals ...string) string {
@@ -191,9 +208,11 @@ func PipelinePromptSender(p pipeline.Runner, store *db.Store, agentName string) 
 		if outcome.TurnID != "" {
 			turnID = outcome.TurnID
 		}
+		toolEvidence := TurnToolEvidenceFromStore(ctx, store, turnID)
 		return llm.PromptDispatch{
 			ResponseText:     outcome.Content,
-			WrittenArtifact:  WrittenArtifactFromStore(ctx, store, turnID),
+			WrittenArtifact:  toolEvidence.WrittenArtifact,
+			ToolSucceeded:    toolEvidence.ToolSucceeded,
 			LatencyMs:        latencyMs,
 			TurnID:           turnID,
 			PhaseTimings:     ExercisePhaseTimingsFromStore(ctx, store, turnID),

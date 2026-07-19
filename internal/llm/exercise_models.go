@@ -109,7 +109,12 @@ type PromptDispatch struct {
 	// falls back to it when the chat response summarizes the work instead of
 	// echoing the code (defect #3), so a file-written solution is graded rather
 	// than scored ~0.1 as "no artifact found".
-	WrittenArtifact  string
+	WrittenArtifact string
+	// ToolSucceeded is true when the tool_calls ledger recorded a value-bearing
+	// tool that succeeded this turn (status=success, non-empty output). It grounds
+	// the TOOL_USE grade on real tool INVOCATION rather than chat keywords (defect
+	// #5), so a correct tool use the phrasing happens to miss is still credited.
+	ToolSucceeded    bool
 	LatencyMs        int64
 	TurnID           string
 	PhaseTimings     *ExercisePhaseTimings
