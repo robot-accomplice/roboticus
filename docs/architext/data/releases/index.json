@@ -848,16 +848,16 @@
       "status": "in-progress",
       "posture": "Code-complete on the web-interactive spine. Full-codebase audit (2026-07-16): C1 drive-by RCE (FIXED), C2 (FIXED), H1-H9 + MEDIUM/LOW -- OPERATOR DECISION: all audit findings are v1.6.0 scope, not deferred. TRUTHFULNESS BLOCKER verified-mitigated on gate run 5 (2026-07-17, HEAD bb928fb6, local Qwen2.5-7B): 0 fabricated successes, 0 shell reads (was 11/112), every click forced a re-read, non-typeable targets and fabricated deep links refused; the run ended with an honest \"cannot type into that field\" where run 4 ended \"Submission Succeeded: Yes\" having filed nothing. FUNCTIONAL GATE STILL OPEN. Prior posture attributed the gate-run-5 mis-click (read had {ref:e33,name:Apply,tag:button}; the agent actuated e34, Price estimate) solely to model targeting, asserting every framework explanation was eliminated by the record. VETTED 2026-07-17, that over-claim is REFUTED: run 5 raw recorded state is in NO accessible DB (state.db + roboticus.db checked; the cited roboticus.db is schema-only, 0 rows), so no cause is reproducible from the record and a universal-negative the record cannot be replayed to support is unsupportable. From accessible bytes + current source: ref RESOLUTION is exonerated (constrainBrowserRefsToLiveSet enum-locks ref to the latest read, the emitted ref maps to that read element), so a mis-click required the model to emit a wrong-but-valid ref, a model error. But two framework contributions are code-verified: (1) the read presents opaque positional ref tokens where unrelated controls get ADJACENT refs (real example-target.test read: Apply e62, Salary-estimate e64), forcing a copy from a 105-tuple flat list; (2) browser_click/browser_type accept a bare ref with no declared intent (browser_native.go 226,266), so a wrong-ref selection is un-catchable. SHARED fault; systemic fix is framework-side but EVIDENCE-GATED: no guard is justified until a reproducible probe (feed the real read to the local model, measure mis-selection rate) proves shaping is insufficient. BLIND INSTRUMENTATION: the release-defining gate run left NO replayable trail; gate runs must persist state.db to a retained path.",
       "targetWindow": "Minor feature release. Formal cut after the front-loaded ABORT premortem (done, GO at 5d641a46) and the release soak + preflight content gates. No firm date; gated on the soak and PR to develop.",
-      "lastUpdated": "2026-07-17T19:21:37.000Z",
+      "lastUpdated": "2026-07-19T15:30:00.000Z",
       "summary": "Enables the general framework to accomplish a complex, web-interactive workflow end to end. The gate is functional, not ceremonial: an agent must locate, apply to, and record a real posting on live sites, LOCAL model only. 9 bugFixes land the web-actuation truthfulness spine -- a structured tool Outcome (a known failure can no longer decay to prose), refusal of non-typeable targets and of a reference name passed as literal text, a read-since-actuation gate, a settle probe that no longer abandons its wait on a transient CDP race, a selector curb that keys on the agent HAVING refs rather than on a read having happened, and read_page reduced to a prose-less actionable map (70% smaller on real pages) with prose moved to browser_read_text. Gate run 5 proves the fabrication gone and the workflow still incomplete.",
       "counts": {
         "features": 10,
         "bugFixes": 21,
         "workstreams": 6,
         "blockers": 2,
-        "complete": 28,
-        "inProgress": 4,
-        "planned": 2,
+        "complete": 33,
+        "inProgress": 0,
+        "planned": 1,
         "stretch": 0
       },
       "file": "v1-6-0.json"

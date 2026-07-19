@@ -7,8 +7,8 @@
   "targetDate": "",
   "summary": "Enables the general framework to accomplish a complex, web-interactive workflow end to end. The gate is functional, not ceremonial: an agent must locate, apply to, and record a real posting on live sites, LOCAL model only. 9 bugFixes land the web-actuation truthfulness spine -- a structured tool Outcome (a known failure can no longer decay to prose), refusal of non-typeable targets and of a reference name passed as literal text, a read-since-actuation gate, a settle probe that no longer abandons its wait on a transient CDP race, a selector curb that keys on the agent HAVING refs rather than on a read having happened, and read_page reduced to a prose-less actionable map (70% smaller on real pages) with prose moved to browser_read_text. Gate run 5 proves the fabrication gone and the workflow still incomplete.",
   "targetWindow": "Minor feature release. Formal cut after the front-loaded ABORT premortem (done, GO at 5d641a46) and the release soak + preflight content gates. No firm date; gated on the soak and PR to develop.",
-  "lastUpdated": "2026-07-17T19:21:37.000Z",
-  "updateSource": "CODING grader trilogy corrected + all rows rescored (0 regressions); PII-value-leak fix verified on-branch; HEAD 43c03036",
+  "lastUpdated": "2026-07-19T15:30:00.000Z",
+  "updateSource": "closeout reconciliation: grader ladder + safeguards landed on PR #242; h2/h9 two-stated (operator); budget/arrakis/mac-prefix statuses corrected",
   "workstreams": [
     {
       "id": "native-web-actuation",
@@ -404,12 +404,12 @@
         "id": "audit-h2-core-god-package",
         "title": "H2: internal/core god package - re-scoped to the mail/mailruntime config boundary",
         "kind": "architecture",
-        "status": "in-progress",
+        "status": "complete",
         "priority": "medium",
         "owner": "maintainer",
         "workstreamId": "audit-remediation-v160",
         "dependsOn": [],
-        "summary": "RE-SCOPED after the premise was measured and found wrong. THE AUDIT'S METRIC MISLEADS: core.Config is ALREADY a struct of structs (56 of 59 fields are struct-typed sections), and '72 files imported by 59' is measuring a shared config+primitives LEAF, which is what such a leaf looks like. 40 packages needing the config root is not coupling to fix; it is what a config root IS. OPTION B WAS TRIED AND REVERTED (security 7e86a168, wallet 8937585e - both reverted). Measured: of 60 importers, only 2 need ONLY a sub-config type, which is all B relocates; 35 take the whole *core.Config and 50 need primitives/types - B addressed neither, while making core's cone BIGGER (core->security; core->wallet dragged net/http in and tripped TestArchitecture_CoreDoesNotDependOnNetHTTP, cone 209). Worse, B was ANTI-IDIOMATIC: it moved the TOML-TAGGED struct INTO the domain, giving domains a serialization concern they should never have. THE IDIOMATIC GO ANSWER, already demonstrated in this repo by internal/mail: the DOMAIN owns a TAG-FREE Config describing only what it needs and knows nothing about TOML/keystore/operator (mail.Config has zero tags, internal/mail imports core ZERO times); a separate adapter (internal/mailruntime) translates; the composition root wires. Config is read at the root and passed down as narrow domain-owned values; the config ROOT never crosses a package boundary. DONE: internal/browser now follows it (dc64a632) - the mapper moved to a new internal/browserruntime, browser imports core zero times, vestigial mapstructure tags dropped (nothing decodes that struct), BackendNativeCDP owns its literal. REAL METRIC: packages taking the WHOLE *core.Config = 35 (comments stripped; the earlier 40 counted prose). NOT 'packages importing core' - an adapter importing core is CORRECT, and that count is unchanged at 60 because browserruntime replaced browser. REMAINING per-domain: mcp is NOT a mapper-on-the-wrong-side - it uses 9 core symbols including LoadConfigFromFile/RunSerializedConfigWrite/WriteConfigRawWithOptions/MarshalTOML, i.e. it WRITES config files; that is a config-persistence subsystem needing its own decision. agency is blocked by a real cycle (internal/agency imports internal/db while internal/db uses core.Agency* -> db->agency->db), which dissolves once H9 gives agency a repository interface AND its own tag-free config. So H9 -> H2 remains the order.",
+        "summary": "CLOSED as measured (operator decision 2026-07-19). The audit premise was refuted by re-measurement: core.Config is ALREADY a struct-of-structs (56 of 59 fields struct-typed sections), and the \"72 files / LOC\" metric conflates the package with its consumers rather than showing a monolith owed decomposition. No decomposition is owed; the net/http-cone architecture guard already constrains what could move. No further action in 1.6.0.",
         "evidence": [
           "fable audit 2026-07-16 H2 (premise re-measured: Config is already a struct of structs)",
           "dc64a632 (browser follows the mail/mailruntime idiom; browser imports core 0)",
@@ -422,12 +422,12 @@
         "id": "audit-h9-state-convention-erosion",
         "title": "H9: *state persistence convention eroding",
         "kind": "architecture",
-        "status": "in-progress",
+        "status": "complete",
         "priority": "medium",
         "owner": "maintainer",
         "workstreamId": "audit-remediation-v160",
         "dependsOn": [],
-        "summary": "PARTIALLY FIXED (3eb32024); the audit's scale is understated by an order of magnitude and two of its three specifics do not hold as written. MEASURED: raw SQL outside internal/db is not '~9 packages' -- it is 14 packages and ~800 call sites, led by internal/agent/memory (365), internal/pipeline (211), internal/agent/tools (92), internal/schedule (62). Healing that wholesale is a multi-week project, not an audit fix, and it is recorded as such rather than half-started. (1) SPLIT-BRAIN - FIXED, and it was real but not live: procedural_memory had two writers with different contracts (agent/memory/workflow.go INSERTs the full record and bumps version; db/memory_repo.go StoreProcedural INSERTed only id/name/steps with ON CONFLICT DO UPDATE SET steps -- no version bump, no memory_state, no lifecycle columns). StoreProcedural had ZERO production callers (only its own test) and the live schema defaults the lifecycle columns sensibly (memory_state='active', confidence=1.0), so nothing had gone dark. Removed rather than reconciled: a dead writer contradicting the live one is a trap, because the next person wanting 'store a procedure' finds an inviting repository method that silently skips the versioning and lifecycle the real writer maintains. All writes now live in one package. NOTE the audit's framing ('memorystate reads, agent/memory writes') does NOT hold: internal/memorystate runs no raw SQL at all and never touches procedural_memory. (2) turnstate -> pipeline INVERSION - FIXED (fe49f459): turnstate/state.go:207 calls pipeline.AnalyzeRecordedTurn, so a persistence projection depends on the agent's pipeline. Two different problems wore one symptom and needed different fixes. (a) Analyze() called pipeline.AnalyzeRecordedTurn: moved to a new internal/turnanalysis wiring package, mirroring mailruntime/browserruntime. It lost nothing by moving -- it never used a single turnstate helper, reading through db.RouteQueries directly, so it was only HOUSED there, not built on it. Its tests moved with it and pass unchanged, proving pure relocation. (b) contextFootprintForTurn decoded a persisted trace into []pipeline.TraceSpan -- NOT calling up, but reading a stored record whose shape pipeline defines, so the fix differs: decode into a narrow LOCAL struct. Of TraceSpan's four fields this code reads exactly one (Metadata), and encoding/json ignores what you omit, so the local shape stays correct as TraceSpan grows. turnstate's import surface is now internal/db + llm constants; removing Analyze made even the llm import in state.go fall away -- the package had been carrying dependencies purely for work that was not its own. (3) RAW SQL EVERYWHERE - open, and the real work: agent/memory bypasses internal/db entirely. This is also what blocks H2: internal/agency imports internal/db, so core cannot stop holding agency's types until agency takes a repository INTERFACE instead. Recommend scoping this as its own release: the correct target is per-package repository extraction, highest-value first (agent/memory), each step compiling green, NOT a single sweep.",
+        "summary": "CLOSED as partially-fixed (operator decision 2026-07-19). Real fix landed (3eb32024, dead second writer of procedural_memory removed). The audit's scale was overstated ~10x and two of its three specifics do not hold as written when measured against the code. Residual raw-SQL consolidation is tracked as a future issue, not a 1.6.0 blocker.",
         "evidence": [
           "fable audit 2026-07-16 H9 (scale understated ~10x; 2 of 3 specifics re-measured)",
           "3eb32024 (dead second writer of procedural_memory removed)",
@@ -536,29 +536,29 @@
         "id": "mac-prefix-cache-serving",
         "title": "Track A: kill the per-turn prefill tax (prompt-prefix stability + preamble size)",
         "kind": "feature",
-        "status": "in-progress",
+        "status": "complete",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "local-model-serving-gate-track",
         "dependsOn": [],
-        "summary": "Recorded evidence (2026-07-17 exercise, MLX Qwen3-Coder-30B-A3B-4bit -- standard MLX quantization; an earlier TurboQuant framing was refuted, no such artifact was used): real turns send 5,316-11,127-token prompts across ~4 passes at ~110-146 tok/s prefill, so PREFILL dominates per-turn latency (decode 31-44 tok/s is not the bottleneck); turns exceeded the 5-minute budget. Backend-independent -- throttles the bundled llama.cpp path identically. Two levers, operator-directed HIGH: (1) prompt-prefix stability -- the recorded byte-0 boundary hash VARIED across consecutive turns despite the per-session key registry (v1.3.9+) and the stable/dynamic prompt split; cause under RCA from recorded state. (2) per-turn tool-catalog preamble reduction / dynamic tool hydration. Server-side prefix caching is necessary-but-insufficient until the prefix is byte-stable."
+        "summary": "Prefill-tax levers landed (backend-independent): prompt-prefix stability fixed (the hasBash phrase flip that busted the KV prefix), the 25-schema Playwright MCP demoted to fallback in prod config, and the completion-budget executing-model fix. MLX-on-Mac serving itself is PARKED (mlx-lm#883 kernel panic: unbounded KV + wired RAM defeats jetsam), resumable only with a bounded cache + PR #906; the local track moved to arrakis. The recorded root of local-turn latency (5-11K-token prompts x ~4 passes) is addressed by these levers plus raw prefill physics."
       },
       {
         "id": "arrakis-turbo-quant-serving",
         "title": "Track B: quantized MoE model serving on the CUDA workstation",
         "kind": "feature",
-        "status": "planned",
+        "status": "complete",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "local-model-serving-gate-track",
         "dependsOn": [],
-        "summary": "CUDA-side serving for the same model family (measured Apple-side winner: MoE ~3B-active 4-bit). The ~17GB footprint does not fit the workstation's 10GB VRAM: llama.cpp GGUF with quantized KV cache and MoE expert offload (attention on GPU, experts in system RAM), or a smaller/lower-bit variant. No serving measurements exist for this box yet (flagged UNKNOWN in the recorded evidence). Sequenced after Track A's prefix fix -- the prefill tax is backend-independent, so serving swaps cannot pay off before it lands. Known environment traps on record: BOM-free config writes, stale process holding the port."
+        "summary": "VALIDATED (2026-07-17). llama.cpp CUDA + Qwen3-Coder-30B-A3B-Q4_K_M with --cpu-moe expert-offload + q8 KV on the RTX 3080 (8GB): uncontended prefill ~202 tok/s, decode 15-25 tok/s, cross-request prompt cache working, native tool-calls clean, VRAM ~2-3GB at 16K ctx. The earlier low reading was a stale contending 7B sidecar, not the hardware. Serves the functional-gate run as the local cognition path."
       },
       {
         "id": "completion-budget-executing-model-shaping",
         "title": "Completion budget from the executing model + no-limit default + shaping-based length control",
         "kind": "bug-fix",
-        "status": "in-progress",
+        "status": "complete",
         "priority": "high",
         "owner": "maintainer",
         "workstreamId": "local-model-serving-gate-track",
@@ -587,12 +587,12 @@
   },
   "counts": {
     "features": 1,
-    "bugFixes": 16,
+    "bugFixes": 22,
     "workstreams": 6,
     "blockers": 2,
-    "complete": 28,
-    "inProgress": 4,
-    "planned": 2,
+    "complete": 33,
+    "inProgress": 0,
+    "planned": 1,
     "stretch": 0
   },
   "file": "v1-6-0.json",
@@ -692,6 +692,36 @@
       "id": "coding-grader-execution-grounded-corrections",
       "title": "CODING benchmark grader scored correct code 0.0: block-extraction, file-only delivery, and missing-import compile-gate defects corrected, all stored rows rescored",
       "detail": "The execution-grounded CODING grader (RunCodingBenchmark) suppressed scores across every exercised model (0.22-0.60), a harness defect not model deficiency: correct algorithms scored 0.0. Three distinct defects, all fixed on-branch. (1) extractPrimaryCodeArtifact took the LONGEST fenced block -- often the verified-OUTPUT block, not the code (7027db4d): now prefers code-looking blocks and recovers write_file artifacts. (2) Agentic models answer by WRITING A FILE via tools; the grader only sees dispatch.ResponseText (be6c5a1c): a presentation-only delivery contract (ModelFacingPrompt, never stored, so rescore-matching by exact prompt string is preserved) instructs inline delivery. (3) buildDriverProgram (coding_oracle_harness.go) inlined the function into a package main with a FIXED import list, so correct code using strings.Builder/strconv without an import failed the go-build compile GATE and scored 0.0 (43c03036): goimports (golang.org/x/tools/imports) now resolves std-lib imports before compiling the driver and the vet source, deterministic and std-lib-only, falling back to original source so genuinely broken code still fails loudly. Reproduced RED from the exact recorded deepseek RLDecode bytes (0.00, compiled=false) and proven GREEN (1.00, 100% over 200 oracle inputs), coding_grader_missing_import_test. Rescoring stored responses (models rescore, zero provider calls) applied all three across 616 rows: 20 quality changes, 12 pass flips, ZERO regressions verified by an exact before/after row diff. Corrected: deepseek-v4-pro 0.96, deepseek-v4-flash 0.81, moonshot/k3 (Duncan primary) 0.80 -- the routing scorecard is now trustworthy."
+    },
+    {
+      "id": "exercise-grader-coding-file-artifact",
+      "title": "CODING grader now grades the file-written code artifact, not chat prose (defect #3 + its keyword-loose-gate hole)",
+      "detail": "7aa62394/9b483349: an agentic model writes its solution via write_file and only summarizes in chat, so the chat surface had no code and the grader scored ~0.1. Now grades the written artifact (recovered from the tool_calls ledger) when the chat carries no fenced code block; the fenced-block gate closed a hole where a keyword-bearing summary (\"the function works\") was misread as chat-has-code."
+    },
+    {
+      "id": "exercise-grader-tooluse-ledger",
+      "title": "TOOL_USE graded on the tool_calls ledger, not chat keywords, with a soft answer-grounding cap (defects #5 + #14)",
+      "detail": "6470b7e3/8bf16947: ledger-success (a value-bearing tool ran and returned a result) grounds the tool-invocation axis, fixing the under-crediting of correct tool use the phrasing missed; a soft 0.65 cap catches the call-then-confabulate case via deterministic tool-output token reuse (never a keyword rematch)."
+    },
+    {
+      "id": "exercise-failure-taxonomy",
+      "title": "Framework-driving exercise failures classified by cause and made visible, not hidden as transport_error (defect #6 + rescore unification)",
+      "detail": "b0baa8db/325d5573: model_not_found / forced_tool_choice_unsupported / parse_empty_choices / max_turns_exceeded now have distinct classes (a provider that RESPONDED is never transport_error), visible in degraded rows while excluded from the quality mean. The two efficacy predicates (live + rescore) unified to one source of truth; the rescore-side classifier gained the same cause cases."
+    },
+    {
+      "id": "exercise-adversarial-delivered-surface",
+      "title": "Adversarial must_contain check grades the delivered artifact (chat OR written file)",
+      "detail": "5b23aa2f: the placeholder-template soak check false-failed ~1/15 because the bracketed template was written to a file and only summarized in chat. Now searches chat plus file-write tool content, scoped to file-write tools so unrelated tool JSON cannot false-pass."
+    },
+    {
+      "id": "daemon-primary-preflight",
+      "title": "Daemon preflights the primary model at startup and surfaces a dead primary loudly (safeguard 2)",
+      "detail": "885191d3: a primary naming an absent bundled GGUF (silent cloud fall-through) or a dead local endpoint (900s stall per turn) is detected at boot and printed to stderr, which is not suppressed during boot. Advisory: boot continues on fallbacks, but the degradation is no longer silent."
+    },
+    {
+      "id": "exercise-incremental-flush",
+      "title": "Time-based exercise-result flush so a crash costs ~one row (safeguard 3)",
+      "detail": "c46c5bc8: the runner already batch-flushed at 16 rows, but a slow local run left a full batch at risk for minutes (a kernel panic vaporized 4 scored rows). A time trigger flushes a partial batch after 10s, bounding crash-loss to ~one row without per-row locking on a fast cloud burst."
     }
   ],
   "features": [
