@@ -146,6 +146,7 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 	if err := b.phaseLLM(); err != nil {
 		return nil, err
 	}
+	b.preflightPrimaryModel()
 	b.activateX402()
 	b.phaseTools()
 	b.phasePolicyMemory()
