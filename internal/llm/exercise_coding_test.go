@@ -309,3 +309,25 @@ func TestScoreCodingResponseKeepsChatArtifactOverWrittenFallback(t *testing.T) {
 		t.Fatalf("expected the fenced chat artifact to be graded, not the fallback: %+v", evidence)
 	}
 }
+
+// Defect #3 hole (peer antagonistic vet, 7aa62394): "chat is authoritative" was
+// gated on extractPrimaryCodeArtifact(content).Code != "", but that extractor's
+// bare-content fallback returns non-empty for ANY prose containing a code
+// keyword ("func "/"function "/"class "/...). So a keyword-bearing file-delivery
+// SUMMARY was misread as chat-has-code and the written-file fallback skipped —
+// the false-fail persisted for the large, common class of keyword-bearing
+// summaries. The gate must require REAL inlined code (a fenced block), not a
+// keyword the prose happens to mention.
+func TestScoreCodingResponseGradesWrittenArtifactWhenChatSummaryMentionsCodeKeywords(t *testing.T) {
+	prompt := reverseStringMatrixPrompt(t)
+	keywordProse := "The function works, all six tests pass." // "function " trips the bare-content heuristic
+	writtenArtifact := "package main\n\nfunc Reverse(s string) string {\n\trunes := []rune(s)\n\tfor i, j := 0, len(runes)-1; i < j; i, j = i+1, j-1 {\n\t\trunes[i], runes[j] = runes[j], runes[i]\n\t}\n\treturn string(runes)\n}\n"
+
+	score, evidence := ScoreExerciseResponseWithArtifact(prompt, keywordProse, writtenArtifact)
+	if score < 0.90 {
+		t.Fatalf("keyword-bearing summary + correct file-written solution scored %.2f; want >= 0.90 (the file must be graded, not the prose)", score)
+	}
+	if evidence == nil || !evidence.ArtifactFound {
+		t.Fatalf("expected artifact evidence from the written file: %+v", evidence)
+	}
+}

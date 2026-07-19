@@ -119,7 +119,15 @@ func codingArtifactContent(content, writtenArtifact string) string {
 	if strings.TrimSpace(writtenArtifact) == "" {
 		return content
 	}
-	if extractPrimaryCodeArtifact(content).Code != "" {
+	// Chat is authoritative only when it INLINES real code — a fenced code block
+	// (extractPrimaryCodeArtifact sets Fenced only for a block that passes
+	// fencedBlockLooksLikeCode). Gating on .Code instead would treat any prose
+	// mentioning a code keyword ("The function works, all tests pass") as
+	// chat-has-code and skip the file — the defect-#3 false-fail for the common
+	// class of keyword-bearing file-delivery summaries (caught by antagonistic
+	// review of 7aa62394). The bare-content extractor stays load-bearing for
+	// grading the raw written artifact below; only this gate changes.
+	if extractPrimaryCodeArtifact(content).Fenced {
 		return content
 	}
 	return writtenArtifact
