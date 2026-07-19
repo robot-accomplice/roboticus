@@ -98,31 +98,21 @@ func DefaultContextConfig() ContextConfig {
 // the budget is derived from ModelContextWindow.
 const defaultInputBudgetFraction = 0.75
 
-// completionSafetyMargin reserves a few tokens between the assembled input plus the
-// completion budget and the hard context window, so BOS/formatting/off-by-a-few token
-// counting never tips a request over the sidecar's --ctx-size (which 400s on overflow).
-const completionSafetyMargin = 256
-
-// minCompletionBudget is the floor answer budget: even on a RAM-tight window a turn must
-// get enough room for a short answer rather than a zero/negative cap.
-const minCompletionBudget = 512
+// completionSafetyMargin / minCompletionBudget alias the canonical constants in the llm
+// package so the pre-routing budget here and the per-attempt executing-model recompute in
+// the service share ONE definition instead of two drifting copies.
+const completionSafetyMargin = llm.CompletionSafetyMargin
+const minCompletionBudget = llm.MinCompletionBudget
 
 // completionBudget bounds generation (max_tokens) to the real answer headroom so a model —
 // especially a THINKING model — cannot run generation to the full context window before
-// producing an answer (the finish_reason=length empty pass). It is the resolved context
-// window minus the assembled input minus a safety margin, floored to minCompletionBudget.
-// Returns 0 (no cap, let the provider decide) when the window is unknown, so a cloud route
-// with no resolved window is never handed a wrong ceiling. Pairs with the sidecar
-// --reasoning-budget (which reserves answer room WITHIN this budget for thinking models).
+// producing an answer (the finish_reason=length empty pass). This is a PRE-ROUTING estimate
+// against the configured (primary) window; the service recomputes it against the model that
+// actually executes the attempt (llm.applyExecutingModelBudget). Returns 0 (no cap) when the
+// window is unknown. Pairs with the sidecar --reasoning-budget (which reserves answer room
+// WITHIN this budget for thinking models).
 func (cb *ContextBuilder) completionBudget(messages []llm.Message) int {
-	window := cb.config.ModelContextWindow
-	if window <= 0 {
-		return 0
-	}
-	if headroom := window - cb.sumMessageTokens(messages) - completionSafetyMargin; headroom > minCompletionBudget {
-		return headroom
-	}
-	return minCompletionBudget
+	return llm.CompletionBudgetForWindow(cb.config.ModelContextWindow, cb.sumMessageTokens(messages))
 }
 
 // residentMemoryCeiling bounds the always-resident memory block in tokens. A

@@ -291,15 +291,18 @@ func (cb *ContextBuilder) assembleRequest(session *Session, st *buildState, topi
 	}
 
 	return &llm.Request{
-		Messages:       result,
-		Tools:          cb.toolDefs,
-		ToolChoice:     requiredToolChoice(session, cb.toolDefs),
-		MaxTokens:      cb.completionBudget(result),
-		ContextBudget:  st.budget,
-		IntentClass:    llmIntentClassForSession(session),
-		AgentRole:      session.AgentRole(),
-		TurnWeight:     session.TurnWeight(),
-		TaskIntent:     session.TaskIntent(),
-		TaskComplexity: session.TaskComplexity(),
+		Messages:   result,
+		Tools:      cb.toolDefs,
+		ToolChoice: requiredToolChoice(session, cb.toolDefs),
+		MaxTokens:  cb.completionBudget(result),
+		// MaxTokens above is a pre-routing estimate against the PRIMARY window; the
+		// service recomputes it against the model that actually executes the attempt.
+		AutoCompletionBudget: true,
+		ContextBudget:        st.budget,
+		IntentClass:          llmIntentClassForSession(session),
+		AgentRole:            session.AgentRole(),
+		TurnWeight:           session.TurnWeight(),
+		TaskIntent:           session.TaskIntent(),
+		TaskComplexity:       session.TaskComplexity(),
 	}
 }

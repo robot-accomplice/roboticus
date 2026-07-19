@@ -410,6 +410,19 @@ func (s *Service) prepareInferenceAttempt(ctx context.Context, req *Request, cli
 	// Set the model for this provider.
 	inferReq := *req
 	inferReq.Model = pm.model
+	// Re-budget the completion against the model that will ACTUALLY execute this
+	// attempt: MaxTokens was assembled pre-routing against the PRIMARY window, so a
+	// fallback to a different-window cloud model would otherwise be chopped by the
+	// wrong ceiling. CLOUD ONLY: ContextWindowForModel returns a family default that
+	// is authoritative (and deliberately under-estimated) for cloud models, but the
+	// bundled/local model's real window is its configured --ctx-size, not the family
+	// default -- its pre-routing budget already used that, and llama.cpp physically
+	// bounds generation to the slot regardless. No-op unless the request opted in
+	// (AutoCompletionBudget). inferReq is a per-attempt copy, so this never leaks to
+	// the next fallback candidate.
+	if !client.provider.IsLocal {
+		applyExecutingModelBudget(&inferReq, pm.model)
+	}
 	// Live routing may skip tool-incompatible models and try another
 	// candidate. Direct measurement may not: strip the structured tool
 	// envelope and still call the requested model so benchmark rows measure
