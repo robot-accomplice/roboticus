@@ -153,7 +153,7 @@ func renderChurn(r churnReport) {
 	_ = printBenchmarkField(os.Stdout, "Session", r.sessionID)
 	_ = printBenchmarkField(os.Stdout, "Turns", fmt.Sprintf("%d", r.turns))
 	_ = printBenchmarkField(os.Stdout, "Model calls", fmt.Sprintf("%d total", r.totalCalls))
-	_ = printBenchmarkField(os.Stdout, "Wasted", fmt.Sprintf("%d (%.0f%%) — guard %d, verifier %d, fallback %d, replay-suppressed %d",
+	_ = printBenchmarkField(os.Stdout, "Wasted", fmt.Sprintf("%d (%.0f%%): guard %d, verifier %d, fallback %d, replay-suppressed %d",
 		r.wastedCalls, r.churnRatio()*100, r.guardRetries, r.verifierRt, r.fallbacks, r.replaySupp))
 	_ = printBenchmarkField(os.Stdout, "Tokens", fmt.Sprintf("%d prompt + %d decode", r.promptTokens, r.decodeTokens))
 
