@@ -34,6 +34,7 @@ func bareToolName(name string) string {
 type TurnToolEvidence struct {
 	WrittenArtifact string
 	ToolSucceeded   bool
+	ToolOutput      string
 }
 
 // TurnToolEvidenceFromStore reads the tool_calls ledger for turnID and derives
@@ -53,7 +54,7 @@ func TurnToolEvidenceFromStore(ctx context.Context, store *db.Store, turnID stri
 		return ev
 	}
 	defer func() { _ = rows.Close() }()
-	var parts []string
+	var parts, outputs []string
 	for rows.Next() {
 		var id, tid, toolName, argsJSON, output, status, createdAt string
 		var durationMs int64
@@ -62,6 +63,7 @@ func TurnToolEvidenceFromStore(ctx context.Context, store *db.Store, turnID stri
 		}
 		if strings.EqualFold(strings.TrimSpace(status), "success") && strings.TrimSpace(output) != "" {
 			ev.ToolSucceeded = true
+			outputs = append(outputs, output)
 		}
 		if fileWriteToolNames[bareToolName(toolName)] {
 			var args struct {
@@ -77,6 +79,7 @@ func TurnToolEvidenceFromStore(ctx context.Context, store *db.Store, turnID stri
 		}
 	}
 	ev.WrittenArtifact = strings.Join(parts, "\n")
+	ev.ToolOutput = strings.Join(outputs, "\n")
 	return ev
 }
 
@@ -213,6 +216,7 @@ func PipelinePromptSender(p pipeline.Runner, store *db.Store, agentName string) 
 			ResponseText:     outcome.Content,
 			WrittenArtifact:  toolEvidence.WrittenArtifact,
 			ToolSucceeded:    toolEvidence.ToolSucceeded,
+			ToolOutput:       toolEvidence.ToolOutput,
 			LatencyMs:        latencyMs,
 			TurnID:           turnID,
 			PhaseTimings:     ExercisePhaseTimingsFromStore(ctx, store, turnID),

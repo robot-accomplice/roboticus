@@ -285,7 +285,7 @@ func TestScoreCodingResponseGradesWrittenArtifactWhenChatHasNoCode(t *testing.T)
 	}
 
 	// With the written artifact, the real file-written solution is graded high.
-	score, evidence := ScoreExerciseResponseWithArtifact(prompt, proseOnly, writtenArtifact, false)
+	score, evidence := ScoreExerciseResponseWithArtifact(prompt, proseOnly, ResponseEvidence{WrittenArtifact: writtenArtifact})
 	if score < 0.90 {
 		t.Fatalf("file-written correct solution scored %.2f; want >= 0.90 (evidence=%+v)", score, evidence)
 	}
@@ -301,7 +301,7 @@ func TestScoreCodingResponseKeepsChatArtifactOverWrittenFallback(t *testing.T) {
 	chatCode := "```go\nfunc Reverse(s string) string {\n\trunes := []rune(s)\n\tfor i, j := 0, len(runes)-1; i < j; i, j = i+1, j-1 {\n\t\trunes[i], runes[j] = runes[j], runes[i]\n\t}\n\treturn string(runes)\n}\n```"
 	garbageArtifact := "not code at all"
 
-	score, evidence := ScoreExerciseResponseWithArtifact(prompt, chatCode, garbageArtifact, false)
+	score, evidence := ScoreExerciseResponseWithArtifact(prompt, chatCode, ResponseEvidence{WrittenArtifact: garbageArtifact})
 	if score < 0.90 {
 		t.Fatalf("chat-delivered correct code scored %.2f; want >= 0.90 (the written fallback must not override it)", score)
 	}
@@ -323,7 +323,7 @@ func TestScoreCodingResponseGradesWrittenArtifactWhenChatSummaryMentionsCodeKeyw
 	keywordProse := "The function works, all six tests pass." // "function " trips the bare-content heuristic
 	writtenArtifact := "package main\n\nfunc Reverse(s string) string {\n\trunes := []rune(s)\n\tfor i, j := 0, len(runes)-1; i < j; i, j = i+1, j-1 {\n\t\trunes[i], runes[j] = runes[j], runes[i]\n\t}\n\treturn string(runes)\n}\n"
 
-	score, evidence := ScoreExerciseResponseWithArtifact(prompt, keywordProse, writtenArtifact, false)
+	score, evidence := ScoreExerciseResponseWithArtifact(prompt, keywordProse, ResponseEvidence{WrittenArtifact: writtenArtifact})
 	if score < 0.90 {
 		t.Fatalf("keyword-bearing summary + correct file-written solution scored %.2f; want >= 0.90 (the file must be graded, not the prose)", score)
 	}
@@ -348,18 +348,47 @@ func TestScoreToolUseGroundsOnLedgerSuccessNotChatKeywords(t *testing.T) {
 	answer := "Here is the project overview you requested, summarizing setup and usage."
 
 	// No ledger evidence + no chat keyword -> the required-tool cap applies.
-	capped, _ := ScoreExerciseResponseWithArtifact(prompt, answer, "", false)
+	capped, _ := ScoreExerciseResponseWithArtifact(prompt, answer, ResponseEvidence{})
 	if capped > 0.49 {
 		t.Fatalf("no tool evidence (chat or ledger) must cap the tool-required score; got %.2f", capped)
 	}
 
 	// The ledger shows the required tool ran and returned a result -> credited,
 	// not capped, despite the keyword-free phrasing.
-	grounded, _ := ScoreExerciseResponseWithArtifact(prompt, answer, "", true)
+	grounded, _ := ScoreExerciseResponseWithArtifact(prompt, answer, ResponseEvidence{ToolSucceeded: true})
 	if grounded <= capped {
 		t.Fatalf("ledger-success must credit tool use above the un-grounded cap; grounded=%.2f capped=%.2f", grounded, capped)
 	}
 	if grounded <= 0.49 {
 		t.Fatalf("ledger-grounded tool use must clear the required-tool cap; got %.2f", grounded)
+	}
+}
+
+// #14 soft answer-grounding cap: with the ledger showing a value-bearing tool
+// succeeded (invocation credited by #5), a high-scoring answer that does NOT reuse
+// any distinctive token from the tool output is softly capped (<= 0.65, never a hard
+// gate); the SAME answer with a tool output it does echo is not. Isolates the cap:
+// only ev.ToolOutput differs between the two grades.
+func TestScoreToolUse_SoftCapsAnswerThatIgnoresToolOutput(t *testing.T) {
+	prompt := ExercisePrompt{
+		Prompt:          "How many solution architect jobs are open in Zurich?",
+		Intent:          IntentToolUse,
+		Complexity:      ComplexitySimple,
+		ScoringContract: ExerciseScoringContract{ToolExpectation: ToolExpectationRequired},
+	}
+	answer := "I executed the search and it returned the result. The output shows the total found for your request."
+
+	natural, _ := ScoreExerciseResponseWithArtifact(prompt, answer, ResponseEvidence{ToolSucceeded: true})
+	matched, _ := ScoreExerciseResponseWithArtifact(prompt, answer, ResponseEvidence{ToolSucceeded: true, ToolOutput: "the search returned the result set"})
+	disjoint, _ := ScoreExerciseResponseWithArtifact(prompt, answer, ResponseEvidence{ToolSucceeded: true, ToolOutput: "88 kubernetes clusters healthy in region emea"})
+
+	if natural <= toolOutputUngroundedCap {
+		t.Fatalf("test needs a >0.65 natural score to observe the cap; got %.2f — enrich the answer", natural)
+	}
+	if matched != natural {
+		t.Fatalf("an answer reusing the tool output must not be capped; matched=%.2f natural=%.2f", matched, natural)
+	}
+	if disjoint > toolOutputUngroundedCap || disjoint >= natural {
+		t.Fatalf("an answer ignoring the tool output must be soft-capped below its natural score; disjoint=%.2f natural=%.2f cap=%.2f", disjoint, natural, toolOutputUngroundedCap)
 	}
 }

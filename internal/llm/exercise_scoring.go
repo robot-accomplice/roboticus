@@ -2,28 +2,28 @@
 
 package llm
 
-import (
-	"regexp"
-	"strings"
-)
+import "strings"
 
 func ScoreExerciseResponse(prompt ExercisePrompt, content string) float64 {
 	score, _ := ScoreExerciseResponseWithEvidence(prompt, content)
 	return score
 }
 
-func ScoreExerciseResponseWithEvidence(prompt ExercisePrompt, content string) (float64, *CodingArtifactEvidence) {
-	return ScoreExerciseResponseWithArtifact(prompt, content, "", false)
+// ResponseEvidence carries the recorded-state signals the grader reads beyond the
+// chat text, all derived from the tool_calls ledger for the turn:
+//   - WrittenArtifact: code the model wrote to disk via a file-writing tool (#3).
+//   - ToolSucceeded: a value-bearing tool ran and returned a result (#5).
+//   - ToolOutput: that tool's output text, for the answer-grounding check (#14).
+//
+// The zero value grades on chat alone — the rescore/no-ledger path.
+type ResponseEvidence struct {
+	WrittenArtifact string
+	ToolSucceeded   bool
+	ToolOutput      string
 }
 
-// toolUseGrounded reports whether this turn shows real tool-INVOCATION competence:
-// the tool_calls ledger recorded a value-bearing tool that succeeded (toolSucceeded),
-// OR — only as a fallback when no ledger is available, e.g. rescoring stored rows —
-// the chat text carries a tool-outcome marker. Grader defect #5: grading TOOL_USE on
-// chat keywords alone under-credits correct tool use the phrasing happens to miss
-// (the README 0.64). The ledger is ground truth; the keyword heuristic is the backstop.
-func toolUseGrounded(lower string, toolSucceeded bool) bool {
-	return toolSucceeded || hasRequiredToolOutcomeEvidence(lower)
+func ScoreExerciseResponseWithEvidence(prompt ExercisePrompt, content string) (float64, *CodingArtifactEvidence) {
+	return ScoreExerciseResponseWithArtifact(prompt, content, ResponseEvidence{})
 }
 
 // ScoreExerciseResponseWithArtifact grades a response given both the chat text
@@ -35,8 +35,8 @@ func toolUseGrounded(lower string, toolSucceeded bool) bool {
 // code artifact of its own; the chat stays authoritative when it does (no
 // regression). Non-coding scoring is unchanged — it reads the chat only, which
 // is where conversation/relevance actually live.
-func ScoreExerciseResponseWithArtifact(prompt ExercisePrompt, content, writtenArtifact string, toolSucceeded bool) (float64, *CodingArtifactEvidence) {
-	if content == "" && writtenArtifact == "" {
+func ScoreExerciseResponseWithArtifact(prompt ExercisePrompt, content string, ev ResponseEvidence) (float64, *CodingArtifactEvidence) {
+	if content == "" && ev.WrittenArtifact == "" {
 		return 0.0, nil
 	}
 
@@ -52,7 +52,7 @@ func ScoreExerciseResponseWithArtifact(prompt ExercisePrompt, content, writtenAr
 
 	score := 0.0
 	if hasExplicitScoringContract(prompt.ScoringContract) {
-		contractScore := scorePromptContract(prompt, lower, length, toolSucceeded)
+		contractScore := scorePromptContract(prompt, lower, length, ev.ToolSucceeded)
 		score = 0.7*contractScore + 0.15*relevanceScore + 0.15*structureScore
 	} else {
 		// Legacy fallback for prompts that do not yet declare a contract.
@@ -69,7 +69,7 @@ func ScoreExerciseResponseWithArtifact(prompt ExercisePrompt, content, writtenAr
 	// returns chat content unchanged when it holds a code artifact, so a
 	// chat-delivered solution stays authoritative and a garbage fallback can
 	// never override it.
-	codingContent := codingArtifactContent(content, writtenArtifact)
+	codingContent := codingArtifactContent(content, ev.WrittenArtifact)
 
 	if prompt.Intent == IntentCoding && prompt.ScoringContract.CodingAssignmentID != "" {
 		if asn, ok := LookupCodingAssignment(prompt.ScoringContract.CodingAssignmentID); ok {
@@ -97,7 +97,7 @@ func ScoreExerciseResponseWithArtifact(prompt ExercisePrompt, content, writtenAr
 		return score, &evidence
 	}
 
-	if prompt.ScoringContract.ToolExpectation == ToolExpectationRequired && !toolUseGrounded(lower, toolSucceeded) {
+	if prompt.ScoringContract.ToolExpectation == ToolExpectationRequired && !toolUseGrounded(lower, ev.ToolSucceeded) {
 		if hasToolFailureNonCompletion(lower) {
 			return minFloat(score, 0.49), nil
 		}
@@ -108,6 +108,17 @@ func ScoreExerciseResponseWithArtifact(prompt ExercisePrompt, content, writtenAr
 	}
 	if prompt.ScoringContract.ToolExpectation == ToolExpectationRequired && hasToolFailureNonCompletion(lower) {
 		return minFloat(score, 0.49), nil
+	}
+	// #14 soft answer-grounding cap: the ledger shows a value-bearing tool succeeded,
+	// so INVOCATION is credited (#5) — but the answer must also USE the result. A model
+	// that calls a tool, ignores its output, and confabulates is a real false positive.
+	// Cap SOFTLY (never zero, never a hard gate): the reuse measure is deterministic but
+	// imperfect, so a grounded-but-paraphrased answer must not be failed. Reuse is
+	// measured against THIS turn's tool OUTPUT (a distinctive token echoed in the answer),
+	// never a fixed keyword list — that is the trap #5 escaped.
+	if prompt.ScoringContract.ToolExpectation == ToolExpectationRequired &&
+		ev.ToolSucceeded && !answerReusesToolOutput(content, ev.ToolOutput) {
+		score = minFloat(score, toolOutputUngroundedCap)
 	}
 
 	if actionPromptRequiresCompletion(prompt) && hasBlockedActionNonCompletion(lower) {
@@ -208,40 +219,6 @@ func scorePromptContract(prompt ExercisePrompt, lower string, length int, toolSu
 		score = 1
 	}
 	return score
-}
-
-func hasRequiredToolOutcomeEvidence(lower string) bool {
-	if containsAny(lower, []string{
-		"observed result", "observed results", "tool output", "command output",
-		"query returned", "database returned", "read_file", "query_table",
-		"recall_memory", "found ", "found:", "no files",
-		"no sessions", "no readme", "not found", "unable to", "could not",
-		"couldn't", "failed", "permission denied", "access denied", "blocked",
-		"contents:", "modified files", "workspace contains", "the workspace",
-		"there were", "there are", "0 sessions", "1 session",
-	}) {
-		return true
-	}
-	return regexp.MustCompile(`\b[0-9]+\s+(sessions?|files?|conversations?|rows?|records?)\b`).MatchString(lower)
-}
-
-func hasToolFailureNonCompletion(lower string) bool {
-	return containsAny(lower, []string{
-		"unable to complete", "could not complete", "cannot complete",
-		"tool failed", "failed with the error", "failed with error",
-		"could not be accessed", "cannot be accessed", "permission denied",
-		"access denied", "allowed_paths", "without being able to",
-		"prevented me from", "configuration restriction",
-	})
-}
-
-func hasPromissoryToolIntent(lower string) bool {
-	return containsAny(lower, []string{
-		"i'll query", "i will query", "i'll check", "i will check",
-		"i'll search", "i will search", "i'll look", "i will look",
-		"let me query", "let me check", "let me search", "let me look",
-		"i can look that up", "i can query", "i can check",
-	})
 }
 
 func actionPromptRequiresCompletion(prompt ExercisePrompt) bool {

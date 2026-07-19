@@ -114,7 +114,11 @@ type PromptDispatch struct {
 	// tool that succeeded this turn (status=success, non-empty output). It grounds
 	// the TOOL_USE grade on real tool INVOCATION rather than chat keywords (defect
 	// #5), so a correct tool use the phrasing happens to miss is still credited.
-	ToolSucceeded    bool
+	ToolSucceeded bool
+	// ToolOutput is the concatenated output of the succeeded value-bearing tool
+	// calls, for the #14 answer-grounding check: a distinctive token echoed in the
+	// answer proves the model USED the result rather than confabulating past it.
+	ToolOutput       string
 	LatencyMs        int64
 	TurnID           string
 	PhaseTimings     *ExercisePhaseTimings
