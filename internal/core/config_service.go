@@ -173,7 +173,9 @@ func applyConfigPatchAtPathLocked(ctx context.Context, store DBExecer, path stri
 	// structured change events are emitted, instead of waiting for the
 	// next watcher poll (up to 5 second latency).
 	if lc := daemonLifecycle; lc != nil {
-		lc.ApplyFromFile(context.Background(), path) //nolint:errcheck — best-effort; rollback already emitted via event
+		// Best-effort hot-reload notify: a failure here must not fail the config
+		// write that already succeeded, and any rollback is emitted via event.
+		_ = lc.ApplyFromFile(context.Background(), path)
 	}
 
 	return path, nil
