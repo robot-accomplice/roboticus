@@ -182,6 +182,15 @@ func ProviderContractErrorSignature(errorText string) bool {
 		strings.Contains(msg, "allof")
 }
 
+// ExerciseOutcomeCountsAsEfficacyEvidence is the SINGLE source of truth for whether
+// an exercise outcome class is model-quality evidence (vs an infra/framework failure
+// excluded from efficacy). Exported so the rescore path (internal/modelbench) delegates
+// to it instead of maintaining a second, drift-prone copy — the divergence between the
+// two lists is what let framework-driving failures be counted on one path (#13).
+func ExerciseOutcomeCountsAsEfficacyEvidence(class ExerciseOutcomeClass) bool {
+	return exerciseOutcomeCountsAsEfficacyEvidence(class)
+}
+
 func exerciseOutcomeCountsAsEfficacyEvidence(class ExerciseOutcomeClass) bool {
 	switch class {
 	case ExerciseOutcomeTransportError,

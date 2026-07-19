@@ -139,31 +139,14 @@ func NormalizeExerciseResultClass(row db.ExerciseResultRow) string {
 	return string(llm.ExerciseOutcomeQualityGateFailure)
 }
 
+// ExerciseResultClassCountsAsEfficacy delegates to the single source of truth in
+// package llm, so the live and rescore paths can never disagree on which classes are
+// efficacy evidence. The prior hand-maintained copy here had drifted — it omitted
+// auth/credit/circuit, so those failures wrongly counted as efficacy on the rescore
+// path (grader defect #6 tail). An unknown class string hits llm's default (counts),
+// preserving prior semantics for anything unrecognized.
 func ExerciseResultClassCountsAsEfficacy(class string) bool {
-	switch strings.TrimSpace(class) {
-	case string(llm.ExerciseOutcomeTransportError),
-		string(llm.ExerciseOutcomeProviderTimeout),
-		string(llm.ExerciseOutcomeProviderUnreachable),
-		string(llm.ExerciseOutcomeModelUnavailable),
-		string(llm.ExerciseOutcomeInvalidRequest),
-		string(llm.ExerciseOutcomeProviderServerError),
-		string(llm.ExerciseOutcomeProviderSelection),
-		string(llm.ExerciseOutcomeRunnerFailure),
-		string(llm.ExerciseOutcomeValidityAmbiguous),
-		string(llm.ExerciseOutcomeResponseRejected),
-		// Framework-driving / precise provider failures (grader defect #6): never
-		// efficacy evidence, same as their live-path counterparts. Kept in sync
-		// with llm.exerciseOutcomeCountsAsEfficacyEvidence; the divergence between
-		// these two lists (this one also omits auth/credit/circuit) is flagged for
-		// a follow-up DRY unification to one source of truth.
-		string(llm.ExerciseOutcomeModelNotFound),
-		string(llm.ExerciseOutcomeForcedToolChoiceUnsupported),
-		string(llm.ExerciseOutcomeParseEmptyChoices),
-		string(llm.ExerciseOutcomeMaxTurnsExceeded):
-		return false
-	default:
-		return true
-	}
+	return llm.ExerciseOutcomeCountsAsEfficacyEvidence(llm.ExerciseOutcomeClass(strings.TrimSpace(class)))
 }
 
 func classifyLegacyExerciseError(errorMsg string) string {
@@ -171,6 +154,22 @@ func classifyLegacyExerciseError(errorMsg string) string {
 	switch {
 	case msg == "":
 		return string(llm.ExerciseOutcomeTransportError)
+	// Framework-driving / precise provider causes FIRST, mirroring the live
+	// classifyExerciseFailure order (grader defect #6): each must beat a broader
+	// case below — model-not-found before the "model not found"->ModelUnavailable
+	// case (a 404's "resource_not_found" is a wrong id, not an unavailable model),
+	// and max-turns before the timeout case (loop exhaustion is not a timeout).
+	case strings.Contains(msg, "resource_not_found") ||
+		strings.Contains(msg, "model_not_found") ||
+		strings.Contains(msg, "not found the model") ||
+		(strings.Contains(msg, "does not exist") && strings.Contains(msg, "model")):
+		return string(llm.ExerciseOutcomeModelNotFound)
+	case strings.Contains(msg, "ignored tool_choice"):
+		return string(llm.ExerciseOutcomeForcedToolChoiceUnsupported)
+	case strings.Contains(msg, "empty choices"):
+		return string(llm.ExerciseOutcomeParseEmptyChoices)
+	case strings.Contains(msg, "max turns exceeded") || strings.Contains(msg, "max turns"):
+		return string(llm.ExerciseOutcomeMaxTurnsExceeded)
 	case strings.Contains(msg, "timeout") ||
 		strings.Contains(msg, "deadline exceeded") ||
 		strings.Contains(msg, "client.timeout") ||
