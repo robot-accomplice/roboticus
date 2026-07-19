@@ -339,3 +339,28 @@ func TestFormatExercisePreviewRendersChatRoleTokenAsLabel(t *testing.T) {
 		t.Fatalf("preview = %q, want role label", preview)
 	}
 }
+
+// #9: the exercise buffer must flush not only by COUNT (16, for db-contention) but
+// also by TIME, so a crash during a slow local run (rows ~30-60s apart) loses ~one
+// row, not a full 15-row batch — without per-row locking on a fast cloud burst.
+func TestShouldFlushExerciseBuf(t *testing.T) {
+	cases := []struct {
+		name  string
+		n     int
+		since time.Duration
+		want  bool
+	}{
+		{"empty never flushes", 0, time.Hour, false},
+		{"count trigger regardless of time", exerciseResultBatchSize, 0, true},
+		{"over count", exerciseResultBatchSize + 5, 0, true},
+		{"time trigger under count", 1, exerciseResultFlushInterval, true},
+		{"fresh partial batch waits", 3, exerciseResultFlushInterval / 2, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := shouldFlushExerciseBuf(tc.n, tc.since); got != tc.want {
+				t.Fatalf("shouldFlushExerciseBuf(%d, %v) = %v, want %v", tc.n, tc.since, got, tc.want)
+			}
+		})
+	}
+}
