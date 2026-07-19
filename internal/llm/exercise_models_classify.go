@@ -52,6 +52,29 @@ func classifyExerciseFailure(err error, latencyMs int64, promptTimeout time.Dura
 		return ExerciseOutcomeProviderTimeout
 	}
 	msg := strings.ToLower(err.Error())
+
+	// Framework-driving and precise provider failures FIRST — most specific, and
+	// each must beat a broader branch that would otherwise mislabel it (grader
+	// defect #6): a provider that RESPONDED is never transport_error, a 404
+	// wrong-model-id is not auth (its message says "permission denied"), and
+	// loop exhaustion is not a timeout (it burns the whole budget, tripping the
+	// latency heuristic below).
+	if strings.Contains(msg, "resource_not_found") ||
+		strings.Contains(msg, "model_not_found") ||
+		strings.Contains(msg, "not found the model") ||
+		strings.Contains(msg, "does not exist") && strings.Contains(msg, "model") {
+		return ExerciseOutcomeModelNotFound
+	}
+	if strings.Contains(msg, "ignored tool_choice") {
+		return ExerciseOutcomeForcedToolChoiceUnsupported
+	}
+	if strings.Contains(msg, "empty choices") {
+		return ExerciseOutcomeParseEmptyChoices
+	}
+	if strings.Contains(msg, "max turns exceeded") || strings.Contains(msg, "max turns") {
+		return ExerciseOutcomeMaxTurnsExceeded
+	}
+
 	if errors.Is(err, core.ErrUnauthorized) ||
 		strings.Contains(msg, "unauthorized") ||
 		strings.Contains(msg, "authentication fails") ||
@@ -173,7 +196,11 @@ func exerciseOutcomeCountsAsEfficacyEvidence(class ExerciseOutcomeClass) bool {
 		ExerciseOutcomeProviderSelection,
 		ExerciseOutcomeRunnerFailure,
 		ExerciseOutcomeValidityAmbiguous,
-		ExerciseOutcomeResponseRejected:
+		ExerciseOutcomeResponseRejected,
+		ExerciseOutcomeModelNotFound,
+		ExerciseOutcomeForcedToolChoiceUnsupported,
+		ExerciseOutcomeParseEmptyChoices,
+		ExerciseOutcomeMaxTurnsExceeded:
 		return false
 	default:
 		return true

@@ -150,7 +150,16 @@ func ExerciseResultClassCountsAsEfficacy(class string) bool {
 		string(llm.ExerciseOutcomeProviderSelection),
 		string(llm.ExerciseOutcomeRunnerFailure),
 		string(llm.ExerciseOutcomeValidityAmbiguous),
-		string(llm.ExerciseOutcomeResponseRejected):
+		string(llm.ExerciseOutcomeResponseRejected),
+		// Framework-driving / precise provider failures (grader defect #6): never
+		// efficacy evidence, same as their live-path counterparts. Kept in sync
+		// with llm.exerciseOutcomeCountsAsEfficacyEvidence; the divergence between
+		// these two lists (this one also omits auth/credit/circuit) is flagged for
+		// a follow-up DRY unification to one source of truth.
+		string(llm.ExerciseOutcomeModelNotFound),
+		string(llm.ExerciseOutcomeForcedToolChoiceUnsupported),
+		string(llm.ExerciseOutcomeParseEmptyChoices),
+		string(llm.ExerciseOutcomeMaxTurnsExceeded):
 		return false
 	default:
 		return true

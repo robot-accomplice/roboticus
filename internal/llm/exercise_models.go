@@ -51,6 +51,19 @@ const (
 	ExerciseOutcomeEmptyResponse         ExerciseOutcomeClass = "empty_response"
 	ExerciseOutcomeQualityGateFailure    ExerciseOutcomeClass = "quality_gate_failure"
 	ExerciseOutcomeResponseRejected      ExerciseOutcomeClass = "response_rejected"
+
+	// Framework-driving and precise provider failures. Before these existed,
+	// each fell through to transport_error (or provider_timeout via the latency
+	// heuristic) and was excluded from efficacy — which SILENTLY hid the
+	// framework's own inability to drive a model behind a "transport hiccup"
+	// label (grader defect #6). They stay excluded from the QUALITY mean (a
+	// model must not be penalized for a framework guard or a wrong model id),
+	// but the accurate class makes them VISIBLE in the degraded rows instead of
+	// invisible. A provider that RESPONDED is never transport_error.
+	ExerciseOutcomeModelNotFound               ExerciseOutcomeClass = "model_not_found"
+	ExerciseOutcomeForcedToolChoiceUnsupported ExerciseOutcomeClass = "forced_tool_choice_unsupported"
+	ExerciseOutcomeParseEmptyChoices           ExerciseOutcomeClass = "parse_empty_choices"
+	ExerciseOutcomeMaxTurnsExceeded            ExerciseOutcomeClass = "max_turns_exceeded"
 )
 
 type ExerciseWarmupMode string
