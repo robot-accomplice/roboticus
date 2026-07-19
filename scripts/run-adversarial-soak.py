@@ -132,10 +132,16 @@ def run(case_tokens=None, variant_tokens=None, dry_run=False):
                 "reasons": reasons,
             })
     finally:
+        # Compute gate failures here so cleanup can RETAIN the failing clone db before
+        # teardown -- a release-gate failure must never be diagnosed blind from a drifting
+        # reproduction (Rule 14). gate_fail stays in scope for the report/return below.
+        gate_fail = [x for x in results if not x["passed"] and x["severity"] == "release_gate"]
         if managed is not None:
-            bsoak.cleanup_managed_server(managed)
-
-    gate_fail = [x for x in results if not x["passed"] and x["severity"] == "release_gate"]
+            retain_reason = (
+                f"{len(gate_fail)} release-gate failure(s): "
+                + ", ".join(f"{x['case']}/{x['variant']}" for x in gate_fail)
+            ) if gate_fail else None
+            bsoak.cleanup_managed_server(managed, retain_reason=retain_reason)
     out = pathlib.Path(os.environ.get("ADV_REPORT", str(REPO / "tmp-adversarial-report.json")))
     out.write_text(json.dumps({"results": results, "gate_failures": gate_fail}, indent=2))
     for x in results:

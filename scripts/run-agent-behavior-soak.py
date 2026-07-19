@@ -215,6 +215,12 @@ REPORT_PATH = os.environ.get(
     "SOAK_REPORT_PATH", "/tmp/goboticus-agent-behavior-soak-report.json"
 )
 DB_SNAPSHOT_PATH = os.environ.get("SOAK_DB_SNAPSHOT_PATH", "").strip()
+# SOAK_FAILURE_DIR is where cleanup_managed_server auto-retains a failing runner's state.db
+# snapshot (one timestamped subdir per failure), so a release-gate failure is always RCA-able
+# from the ORIGINAL recorded state instead of a drifting reproduction. Config-driven default.
+SOAK_FAILURE_DIR = Path(
+    os.environ.get("SOAK_FAILURE_DIR", "/private/tmp/roboticus-soak-failures")
+).expanduser()
 SERVER_MODE = os.environ.get("SOAK_SERVER_MODE", "fresh").strip().lower()
 # SOAK_API_AUTHORITY patches [security].api_authority in the isolated config so a run can
 # exercise a specific authority level (External | Peer | SelfGenerated | Operator). Real
@@ -1376,21 +1382,37 @@ def stop_managed_server(managed: ManagedServer) -> None:
             managed.process.wait(timeout=5)
 
 
-def cleanup_managed_server(managed: ManagedServer) -> None:
+def cleanup_managed_server(managed: ManagedServer, retain_reason: Optional[str] = None) -> None:
     stop_managed_server(managed)
     if managed.log_handle is not None:
         managed.log_handle.close()
         managed.log_handle = None
-    # Retain a state.db snapshot before the isolated home is removed, so a soak
-    # that drives the server directly (e.g. the memory-grounding runner, which
-    # never reaches behavior-soak main()) still leaves recorded state to RCA from.
-    # Without this the next failure is diagnosed blind (Rule 14). Opt-in via
-    # SOAK_DB_SNAPSHOT_PATH; the server is already stopped so the copy is consistent.
+    # Retain a state.db snapshot before the isolated home is removed, so a failure
+    # leaves recorded state to RCA from (Rule 14). Two triggers:
+    #   - retain_reason set: a runner detected a gate FAILURE, so ALWAYS retain to a
+    #     durable auto-named path. A gate failure is then never diagnosed blind: the
+    #     ORIGINAL failing state survives even though reproduction drifts (a provider
+    #     goes down between the run and the retry, sampling varies, memory mutates).
+    #   - SOAK_DB_SNAPSHOT_PATH: explicit opt-in snapshot regardless of outcome.
+    # The server is already stopped, so the copy is consistent.
+    snapshot_targets: List[Path] = []
+    if retain_reason:
+        label = os.path.basename(sys.argv[0] or "soak")
+        if label.endswith(".py"):
+            label = label[:-3]
+        auto = SOAK_FAILURE_DIR / f"{label or 'soak'}-{time.strftime('%Y%m%d-%H%M%S')}" / "state.db"
+        snapshot_targets.append(auto)
     if DB_SNAPSHOT_PATH:
+        snapshot_targets.append(Path(DB_SNAPSHOT_PATH).expanduser())
+    for dst in snapshot_targets:
         try:
-            copy_sqlite_snapshot(managed.db_path, Path(DB_SNAPSHOT_PATH).expanduser())
+            copy_sqlite_snapshot(managed.db_path, dst)
+            if retain_reason and dst is snapshot_targets[0]:
+                msg = f"[behavior-soak] RETAINED failing state.db for RCA -> {dst} (reason: {retain_reason})"
+                log_line(msg, file=sys.stderr)
+                print(msg, flush=True)
         except Exception as e:
-            log_line(f"[behavior-soak] WARN could not retain state.db snapshot: {e}", file=sys.stderr)
+            log_line(f"[behavior-soak] WARN could not retain state.db snapshot to {dst}: {e}", file=sys.stderr)
     managed.restored_paths = verify_or_restore(managed)
     if not KEEP_ISOLATED_ROOT:
         shutil.rmtree(managed.isolated_root.parent if managed.mode == "clone" else managed.isolated_root.parent, ignore_errors=True)

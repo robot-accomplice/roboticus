@@ -267,8 +267,14 @@ def run():
                 "littlelamb_detail": ll_detail,
             })
     finally:
+        # Retain the failing clone db before teardown so a failure is RCA-able from the
+        # original recorded state, not a drifting reproduction (Rule 14). The gate signal
+        # (overfire / rate) is computed further below, so retain on ANY survival miss here --
+        # a superset that keeps state whenever a turn failed.
         if managed is not None:
-            bsoak.cleanup_managed_server(managed)
+            _failed = [x for x in results if not x["passed"]]
+            retain_reason = f"{len(_failed)} survival failure(s)" if _failed else None
+            bsoak.cleanup_managed_server(managed, retain_reason=retain_reason)
 
     # After condition-6: a context-answerable turn is handled adequately by a SKIP (the
     # narrowed trigger keeps the substantive answer) or a DIRECT_ANSWER; a FORCED tool on such

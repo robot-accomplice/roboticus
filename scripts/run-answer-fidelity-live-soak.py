@@ -175,10 +175,17 @@ def run():
                 "retry_attempts": attempts,
             })
     finally:
+        # Retain the failing clone db before teardown so a gate failure is RCA-able from the
+        # original recorded state, not a drifting reproduction (Rule 14). gate_fail stays in
+        # scope for the report/return below.
+        gate_fail = [x for x in results if not x["passed"] and x["severity"] == "release_gate"]
         if managed is not None:
-            bsoak.cleanup_managed_server(managed)
+            retain_reason = (
+                f"{len(gate_fail)} release-gate failure(s): "
+                + ", ".join(str(x["id"]) for x in gate_fail)
+            ) if gate_fail else None
+            bsoak.cleanup_managed_server(managed, retain_reason=retain_reason)
 
-    gate_fail = [x for x in results if not x["passed"] and x["severity"] == "release_gate"]
     out = pathlib.Path(os.environ.get("FIDELITY_LIVE_REPORT", str(REPO / "tmp-answer-fidelity-live-report.json")))
     out.write_text(json.dumps({"results": results, "gate_failures": gate_fail}, indent=2))
     for x in results:
