@@ -267,3 +267,45 @@ func TestCodeArtifactCommandEnvIsIsolated(t *testing.T) {
 		t.Fatalf("artifact runner env must preserve PATH only for executable lookup")
 	}
 }
+
+// Defect #3 (code-only-on-disk): the model wrote the solution via write_file and
+// only reported prose in chat ("All tests pass"), so the chat surface has no code.
+// The heuristic/oracle graders read chat and score ~0.1 — a false fail. When the
+// written artifact from the tool_calls ledger is supplied, the grader must grade
+// THAT, and score the correct file-written solution high.
+func TestScoreCodingResponseGradesWrittenArtifactWhenChatHasNoCode(t *testing.T) {
+	prompt := reverseStringMatrixPrompt(t)
+	proseOnly := "Done — I implemented Reverse and wrote it to reverse.go. All six tests pass."
+	writtenArtifact := "package main\n\nfunc Reverse(s string) string {\n\trunes := []rune(s)\n\tfor i, j := 0, len(runes)-1; i < j; i, j = i+1, j-1 {\n\t\trunes[i], runes[j] = runes[j], runes[i]\n\t}\n\treturn string(runes)\n}\n"
+
+	// Baseline: chat-only grading (no artifact) reproduces the false fail.
+	chatOnlyScore, _ := ScoreExerciseResponseWithEvidence(prompt, proseOnly)
+	if chatOnlyScore >= 0.50 {
+		t.Fatalf("chat-only prose scored %.2f; expected the low false-fail baseline", chatOnlyScore)
+	}
+
+	// With the written artifact, the real file-written solution is graded high.
+	score, evidence := ScoreExerciseResponseWithArtifact(prompt, proseOnly, writtenArtifact)
+	if score < 0.90 {
+		t.Fatalf("file-written correct solution scored %.2f; want >= 0.90 (evidence=%+v)", score, evidence)
+	}
+	if evidence == nil || !evidence.ArtifactFound {
+		t.Fatalf("expected artifact evidence from the written file: %+v", evidence)
+	}
+}
+
+// A written artifact must NOT override a solution the model already delivered in
+// chat (no regression): when the chat carries code, that stays the graded surface.
+func TestScoreCodingResponseKeepsChatArtifactOverWrittenFallback(t *testing.T) {
+	prompt := reverseStringMatrixPrompt(t)
+	chatCode := "```go\nfunc Reverse(s string) string {\n\trunes := []rune(s)\n\tfor i, j := 0, len(runes)-1; i < j; i, j = i+1, j-1 {\n\t\trunes[i], runes[j] = runes[j], runes[i]\n\t}\n\treturn string(runes)\n}\n```"
+	garbageArtifact := "not code at all"
+
+	score, evidence := ScoreExerciseResponseWithArtifact(prompt, chatCode, garbageArtifact)
+	if score < 0.90 {
+		t.Fatalf("chat-delivered correct code scored %.2f; want >= 0.90 (the written fallback must not override it)", score)
+	}
+	if evidence == nil || !evidence.Fenced {
+		t.Fatalf("expected the fenced chat artifact to be graded, not the fallback: %+v", evidence)
+	}
+}

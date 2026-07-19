@@ -13,6 +13,71 @@ import (
 	"roboticus/internal/pipeline"
 )
 
+// fileWriteToolNames are the tools whose invocation DELIVERS an artifact to
+// disk. Their arguments carry the code the model wrote — the coding grader's
+// fallback source when the chat response only summarizes the work (defect #3).
+var fileWriteToolNames = map[string]bool{
+	"write_file": true, "create_file": true, "append_file": true, "edit_file": true,
+}
+
+func bareToolName(name string) string {
+	s := strings.ToLower(strings.TrimSpace(name))
+	if i := strings.LastIndex(s, "."); i >= 0 {
+		s = s[i+1:]
+	}
+	return s
+}
+
+// WrittenArtifactFromStore recovers the content the model wrote via file-writing
+// tools this turn, read from the tool_calls ledger by turnID. Concatenates the
+// `content` field of each write tool's arguments_json (newline-joined), so the
+// coding grader can score a file-written solution the chat never echoed.
+func WrittenArtifactFromStore(ctx context.Context, store *db.Store, turnID string) string {
+	if store == nil || strings.TrimSpace(turnID) == "" {
+		return ""
+	}
+	rows, err := db.NewRouteQueries(store).ListToolCallsByTurn(ctx, turnID)
+	if err != nil {
+		return ""
+	}
+	defer func() { _ = rows.Close() }()
+	var parts []string
+	for rows.Next() {
+		var id, tid, toolName, argsJSON, output, status, createdAt string
+		var durationMs int64
+		if err := rows.Scan(&id, &tid, &toolName, &argsJSON, &output, &status, &durationMs, &createdAt); err != nil {
+			continue
+		}
+		if !fileWriteToolNames[bareToolName(toolName)] {
+			continue
+		}
+		var args struct {
+			Content string `json:"content"`
+			Text    string `json:"text"`
+			Body    string `json:"body"`
+		}
+		if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
+			continue
+		}
+		if written := firstNonEmpty(args.Content, args.Text, args.Body); written != "" {
+			parts = append(parts, written)
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return strings.Join(parts, "\n")
+	}
+	return strings.Join(parts, "\n")
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
+}
+
 func MarshalExercisePhaseTimings(t *llm.ExercisePhaseTimings) string {
 	if t == nil {
 		return ""
@@ -128,6 +193,7 @@ func PipelinePromptSender(p pipeline.Runner, store *db.Store, agentName string) 
 		}
 		return llm.PromptDispatch{
 			ResponseText:     outcome.Content,
+			WrittenArtifact:  WrittenArtifactFromStore(ctx, store, turnID),
 			LatencyMs:        latencyMs,
 			TurnID:           turnID,
 			PhaseTimings:     ExercisePhaseTimingsFromStore(ctx, store, turnID),

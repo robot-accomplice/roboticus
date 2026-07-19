@@ -90,7 +90,13 @@ type ExercisePhaseTimings struct {
 
 // PromptDispatch is the transport result for one exercised prompt.
 type PromptDispatch struct {
-	ResponseText     string
+	ResponseText string
+	// WrittenArtifact is code the model delivered to disk via a file-writing
+	// tool this turn, recovered from the tool_calls ledger. The coding grader
+	// falls back to it when the chat response summarizes the work instead of
+	// echoing the code (defect #3), so a file-written solution is graded rather
+	// than scored ~0.1 as "no artifact found".
+	WrittenArtifact  string
 	LatencyMs        int64
 	TurnID           string
 	PhaseTimings     *ExercisePhaseTimings

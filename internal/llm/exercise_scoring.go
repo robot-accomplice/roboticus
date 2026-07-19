@@ -13,7 +13,20 @@ func ScoreExerciseResponse(prompt ExercisePrompt, content string) float64 {
 }
 
 func ScoreExerciseResponseWithEvidence(prompt ExercisePrompt, content string) (float64, *CodingArtifactEvidence) {
-	if content == "" {
+	return ScoreExerciseResponseWithArtifact(prompt, content, "")
+}
+
+// ScoreExerciseResponseWithArtifact grades a response given both the chat text
+// and the writtenArtifact — the code the model delivered to disk via a
+// file-writing tool, recovered from the tool_calls ledger. Coding defect #3:
+// an agentic model writes the solution to a file and only SUMMARIZES in chat
+// ("all tests pass"), so the chat surface has no code and the grader scored it
+// ~0.1. The coding branch grades the written artifact when the chat carries no
+// code artifact of its own; the chat stays authoritative when it does (no
+// regression). Non-coding scoring is unchanged — it reads the chat only, which
+// is where conversation/relevance actually live.
+func ScoreExerciseResponseWithArtifact(prompt ExercisePrompt, content, writtenArtifact string) (float64, *CodingArtifactEvidence) {
+	if content == "" && writtenArtifact == "" {
 		return 0.0, nil
 	}
 
@@ -41,16 +54,23 @@ func ScoreExerciseResponseWithEvidence(prompt ExercisePrompt, content string) (f
 	// assignment, grade the artifact by running the real toolchain + comparing
 	// to the in-process oracle over randomized inputs. This score (and its
 	// machine evidence) replaces the heuristic artifact evaluator for this row.
+	// Coding branches grade the DELIVERED artifact: the chat when it carries
+	// code, else the file the model wrote (defect #3). codingArtifactContent
+	// returns chat content unchanged when it holds a code artifact, so a
+	// chat-delivered solution stays authoritative and a garbage fallback can
+	// never override it.
+	codingContent := codingArtifactContent(content, writtenArtifact)
+
 	if prompt.Intent == IntentCoding && prompt.ScoringContract.CodingAssignmentID != "" {
 		if asn, ok := LookupCodingAssignment(prompt.ScoringContract.CodingAssignmentID); ok {
-			res := RunCodingBenchmark(asn, content, exerciseCodingSeed(prompt))
+			res := RunCodingBenchmark(asn, codingContent, exerciseCodingSeed(prompt))
 			ev := res.Evidence
 			return res.Score, &ev
 		}
 	}
 
 	if prompt.Intent == IntentCoding && prompt.ScoringContract.ArtifactExpectation == ArtifactExpectationCodeRequired {
-		artifactEvaluation := evaluateCodingArtifact(prompt, content)
+		artifactEvaluation := evaluateCodingArtifact(prompt, codingContent)
 		artifactScore := artifactEvaluation.Score
 		if prompt.ScoringContract.ArtifactEvaluator != ArtifactEvaluatorNone {
 			score = 0.85*artifactScore + 0.15*score

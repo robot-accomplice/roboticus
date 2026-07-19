@@ -108,6 +108,23 @@ func fencedBlockLooksLikeCode(lang, code string) bool {
 	return containsAny(strings.ToLower(code), []string{"func ", "package ", "def ", "class ", "function "})
 }
 
+// codingArtifactContent chooses the surface the coding grader should read: the
+// chat content when it already carries an extractable code artifact, otherwise
+// the writtenArtifact (code the model delivered to a file via a tool call,
+// recovered from the ledger). This is the Go-side twin of the adversarial
+// must_contain fix: grade the delivered artifact across chat OR written file,
+// not the chat surface alone. Returns chat content untouched when it has code,
+// so a chat-delivered solution is never overridden by a file fallback.
+func codingArtifactContent(content, writtenArtifact string) string {
+	if strings.TrimSpace(writtenArtifact) == "" {
+		return content
+	}
+	if extractPrimaryCodeArtifact(content).Code != "" {
+		return content
+	}
+	return writtenArtifact
+}
+
 func extractPrimaryCodeArtifact(content string) extractedCodeArtifact {
 	matches := fencedCodeRE.FindAllStringSubmatch(content, -1)
 	best := extractedCodeArtifact{}

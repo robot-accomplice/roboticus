@@ -194,7 +194,7 @@ func runExercisePrompt(ctx context.Context, req ExerciseRequest, model string, m
 		// caller can differentiate via outcome.Err==nil
 		// && !outcome.Passed.
 	default:
-		quality, artifactEvidence := ScoreExerciseResponseWithEvidence(ep, dispatch.ResponseText)
+		quality, artifactEvidence := ScoreExerciseResponseWithArtifact(ep, dispatch.ResponseText, dispatch.WrittenArtifact)
 		if requiredToolPromptMissingExecution(ep, dispatch.PhaseTimings) {
 			quality = minFloat(quality, 0.49)
 		}
