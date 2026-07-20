@@ -56,19 +56,25 @@ func (l *Loop) enforceGroundedActuationRef(ctx context.Context, req *llm.Request
 		return false
 	}
 	if decision != littlelamb.DecisionToolCall {
-		// The constrained decoder chose no tool. Do NOT execute an invented ref: drop the fabricated
-		// call so the turn does not actuate on it (the model's draft answer is preserved by loop_think).
-		resp.ToolCalls = nil
+		// The constrained decoder chose no tool. Do NOT execute an invented ref: drop ONLY the
+		// fabricated call so the turn does not actuate on it. Sibling calls at other indices are
+		// valid (they named live refs, or are non-actuation tools) and must survive -- replacing the
+		// whole slice with nil destroyed them, silently dropping real work the model requested.
+		resp.ToolCalls = append(resp.ToolCalls[:idx:idx], resp.ToolCalls[idx+1:]...)
+		if len(resp.ToolCalls) == 0 {
+			resp.FinishReason = "stop" // no tool remains; loop_think preserves the draft answer
+		}
 		if obs != nil {
 			obs.RecordEvent("actuation_ref_shaping_declined", "info",
 				"constrained decode declined a tool for a fabricated-ref actuation; dropped the invented call",
-				"The primary decode invented a ref and the constrained decoder chose no tool for this turn, so the framework dropped the fabricated actuation rather than clicking an element that does not exist.",
-				map[string]any{"fabricated_ref": extractRefArg(fabricated.Function.Arguments)},
+				"The primary decode invented a ref and the constrained decoder chose no tool for this turn, so the framework dropped the fabricated actuation rather than clicking an element that does not exist. Any other tool calls in the same response were preserved.",
+				map[string]any{"fabricated_ref": extractRefArg(fabricated.Function.Arguments), "remaining_calls": len(resp.ToolCalls)},
 			)
 		}
 		return true
 	}
-	resp.ToolCalls = []llm.ToolCall{tc}
+	// Replace ONLY the fabricated call in place; keep sibling calls at other indices intact.
+	resp.ToolCalls[idx] = tc
 	resp.FinishReason = "tool_calls"
 	if obs != nil {
 		obs.RecordEvent("actuation_ref_shaped", "info",

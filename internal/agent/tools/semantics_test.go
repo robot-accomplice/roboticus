@@ -90,9 +90,11 @@ func TestBrowserCohesionSet(t *testing.T) {
 		}
 		return m
 	}
-	// The failing case: navigate selected alone -> cohesion pulls in the rest of the working set.
+	// The failing case: navigate selected alone -> cohesion pulls in the rest of the working set,
+	// including the tab tools (SURFACE-1: a click may open a new tab and the notice tells the model
+	// to switch/close it, so those tools must ride along rather than depend on request_tools).
 	got := asSet(BrowserCohesionSet([]string{"browser_navigate", "request_tools", "recall_memory"}))
-	for _, want := range []string{"browser_read_page", "browser_click", "browser_type", "browser_set_file_input"} {
+	for _, want := range []string{"browser_read_page", "browser_click", "browser_type", "browser_set_file_input", "browser_tabs", "browser_switch_tab", "browser_close_tab"} {
 		if !got[want] {
 			t.Errorf("navigate-alone cohesion must add %q; got %v", want, got)
 		}
@@ -109,7 +111,7 @@ func TestBrowserCohesionSet(t *testing.T) {
 		t.Error("any native browser tool must trigger cohesion")
 	}
 	// Complete set present -> nothing to add.
-	if add := BrowserCohesionSet([]string{"browser_read_page", "browser_navigate", "browser_click", "browser_type", "browser_set_file_input"}); len(add) != 0 {
+	if add := BrowserCohesionSet([]string{"browser_read_page", "browser_navigate", "browser_click", "browser_type", "browser_set_file_input", "browser_tabs", "browser_switch_tab", "browser_close_tab"}); len(add) != 0 {
 		t.Errorf("a complete working set needs no additions; got %v", add)
 	}
 	// MCP Playwright browser tools are an external backend, not force-cohered by the native set.
@@ -435,5 +437,19 @@ func TestReplayClass_BrowserFieldFillsAreIdempotent(t *testing.T) {
 	// A click can submit/be non-idempotent: it stays replay-protected.
 	if !RequiresReplayProtection("browser_click") {
 		t.Error("browser_click can submit and must stay replay-protected")
+	}
+}
+
+// TestClassifyOperation_TabTools locks SURFACE-1: browser_switch_tab and browser_close_tab must be
+// classified, not left OperationUnknown (which is silently dropped from every read-only surface).
+func TestClassifyOperation_TabTools(t *testing.T) {
+	if got := OperationClassForName("browser_switch_tab"); got != OperationWebRead {
+		t.Errorf("browser_switch_tab classified %v, want OperationWebRead (observe another open tab)", got)
+	}
+	if got := OperationClassForName("browser_close_tab"); got != OperationExecution {
+		t.Errorf("browser_close_tab classified %v, want OperationExecution (mutates browser state)", got)
+	}
+	if got := OperationClassForName("browser_tabs"); got != OperationWebRead {
+		t.Errorf("browser_tabs classified %v, want OperationWebRead", got)
 	}
 }

@@ -128,8 +128,7 @@ func LookupBaselineQuality(model string) BaselineQualityInfo {
 	// Concretely, the shipped CODING numbers were produced by the grader v1.6.0 REPAIRED --
 	// the one that scored correct file-written code near zero -- so the bundled local model
 	// carried a 0.0333 coding prior while any model with no data at all got 0.5.
-	if CommonIntentBaselinesRegime != ExerciseGradingRegime {
-		warnStaleBaselineRegime()
+	if !baselineRegimeCurrent() {
 		return BaselineQualityInfo{Known: false, AvgQuality: 0}
 	}
 	byIntent := make(map[string]float64)
@@ -177,6 +176,14 @@ func LookupBaselineQuality(model string) BaselineQualityInfo {
 // ExerciseResult holds the outcome of a single exercise prompt.
 
 func LookupBaseline(model string) (*ModelBaseline, bool) {
+	// BASELINE-1: apply the SAME regime guard LookupBaselineQuality enforces. CommonModelBaselines is
+	// derived from CommonIntentBaselines (buildLegacyBaselines), so when the shipped priors were
+	// measured under a grading regime this build no longer runs, they describe a grader that no longer
+	// exists. Returning them here fed `models report` stale v1.5.x numbers with the authority of a
+	// measurement -- the exact harm the guard on the quality path prevents. No prior beats a stale one.
+	if !baselineRegimeCurrent() {
+		return nil, false
+	}
 	baselines := CommonModelBaselines
 
 	// Exact match first.
@@ -204,6 +211,11 @@ func LookupBaseline(model string) (*ModelBaseline, bool) {
 // LookupIntentBaselines returns all per-intent baselines for a model.
 // Uses fuzzy matching consistent with LookupBaseline.
 func LookupIntentBaselines(model string) []IntentBaseline {
+	// BASELINE-1: same regime guard as LookupBaselineQuality / LookupBaseline. A stale-regime prior is
+	// worse than none, so refuse rather than hand back numbers from a grader this build does not run.
+	if !baselineRegimeCurrent() {
+		return nil
+	}
 	bare := bareModelName(model)
 
 	var result []IntentBaseline
@@ -386,6 +398,19 @@ var staleBaselineWarnOnce sync.Once
 
 // warnStaleBaselineRegime reports the refusal ONCE. Loud, because the symptom otherwise is
 // silence: models simply route as though they had no measured history, with nothing saying why.
+// baselineRegimeCurrent reports whether the shipped priors were measured under the grading regime
+// this build runs. When false, EVERY baseline read site must refuse the priors (return no-evidence)
+// rather than hand back numbers from a grader that no longer exists -- the single gate all three
+// lookups (LookupBaselineQuality, LookupBaseline, LookupIntentBaselines) share so they cannot drift.
+// It warns once so a stale-regime build says so loudly instead of silently serving folklore.
+func baselineRegimeCurrent() bool {
+	if CommonIntentBaselinesRegime != ExerciseGradingRegime {
+		warnStaleBaselineRegime()
+		return false
+	}
+	return true
+}
+
 func warnStaleBaselineRegime() {
 	staleBaselineWarnOnce.Do(func() {
 		log.Warn().

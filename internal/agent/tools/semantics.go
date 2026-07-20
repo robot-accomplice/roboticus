@@ -117,12 +117,18 @@ func OperationClassForName(name string) OperationClass {
 	case "web_search", "http_fetch", "fetch_url", "fetchurl", "ghola",
 		"browser_navigate", "browser_read_page", "browser_screenshot",
 		"browser_snapshot", "browser_take_screenshot",
-		"browser_wait_for", "browser_tabs", "browser_console_messages",
+		"browser_wait_for", "browser_tabs", "browser_switch_tab", "browser_console_messages",
 		"browser_network_requests", "browser_get_source":
+		// browser_switch_tab only changes which already-open tab is active so the agent can OBSERVE
+		// it -- a read/observe operation, available on read-only surfaces. (browser_tabs lists them.)
 		return OperationWebRead
 	case "browser_click", "browser_type", "browser_fill_form", "browser_press_key",
 		"browser_select_option", "browser_hover", "browser_evaluate",
-		"browser_run_code", "browser_drag", "browser_drop", "browser_file_upload":
+		"browser_run_code", "browser_drag", "browser_drop", "browser_file_upload",
+		"browser_close_tab":
+		// browser_close_tab mutates browser state (destroys a tab), so it is execution-tier and off
+		// read-only surfaces -- previously it (and browser_switch_tab) fell through to
+		// OperationUnknown and was dropped from EVERY read-only surface silently.
 		return OperationExecution
 	default:
 		return OperationUnknown
@@ -135,8 +141,12 @@ func OperationClassForName(name string) OperationClass {
 // browser tool lands on the selected surface, this whole set travels with it, rather than trusting
 // the model to hydrate the rest via request_tools (a call weaker local models do not reliably make).
 // set_file_input is included so a file-upload form (document attach in the functional-gate apply) uses the right tool
-// instead of browser_type typing a path into an <input type=file>, which does not populate it.
-var nativeBrowserWorkingSet = []string{"browser_read_page", "browser_navigate", "browser_click", "browser_type", "browser_set_file_input"}
+// instead of browser_type typing a path into an <input type=file>, which does not populate it. The
+// tab tools travel with the set too: a click that opens a new tab emits a notice instructing the
+// model to switch/list/close tabs, so those tools must already be on-surface -- relying on
+// request_tools hydration (a call weak local models do not reliably make) left the advertised tab
+// tools absent exactly when the flow needed them.
+var nativeBrowserWorkingSet = []string{"browser_read_page", "browser_navigate", "browser_click", "browser_type", "browser_set_file_input", "browser_tabs", "browser_switch_tab", "browser_close_tab"}
 
 // nativeBrowserTools is every framework-supplied (non-MCP) browser tool; the presence of any one on
 // the surface triggers browser cohesion. Bare names only: the MCP Playwright browser tools
@@ -144,6 +154,7 @@ var nativeBrowserWorkingSet = []string{"browser_read_page", "browser_navigate", 
 var nativeBrowserTools = map[string]struct{}{
 	"browser_navigate": {}, "browser_read_page": {}, "browser_screenshot": {},
 	"browser_click": {}, "browser_type": {}, "browser_set_file_input": {}, "browser_evaluate": {},
+	"browser_tabs": {}, "browser_switch_tab": {}, "browser_close_tab": {},
 }
 
 // IsNativeBrowserTool reports whether name is a framework-supplied native browser tool (exact,
