@@ -55,8 +55,11 @@ type executorAdapter struct {
 	// the same ceiling when hostile text arrives mid-turn in tool output. Sourced from
 	// core.ClaimSecurityConfigFromConfig so both paths honour one configured value.
 	threatCautionCeiling core.AuthorityLevel
-	toolRecorder         agent.ToolCallRecorder
-	skillNames           func() []string
+	// receiptRetentionMaxCount bounds actuation-receipt retention (0 = default, negative = keep all).
+	// Sourced from BrowserConfig so the audit-evidence window is operator-configured.
+	receiptRetentionMaxCount int
+	toolRecorder             agent.ToolCallRecorder
+	skillNames               func() []string
 	// boundaryKeys carries each session's HMAC trust-boundary key across the per-turn
 	// fresh *session.Session so the signed prompt prefix stays byte-stable (KV-cache reuse);
 	// SHARED with streamAdapter so both paths of a session sign with the same key.
@@ -151,6 +154,7 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	// against forged boundaries.
 	loopCfg.BoundarySecret = promptCfg.BoundaryKey
 	loopCfg.ThreatCautionCeiling = a.threatCautionCeiling
+	loopCfg.ReceiptRetentionMaxCount = a.receiptRetentionMaxCount
 	deps := agent.LoopDeps{
 		LLM:        a.llmSvc,
 		Tools:      a.tools,

@@ -54,7 +54,7 @@ func captureActuationReceipt(ctx context.Context, tctx *Context, label string) s
 		log.Warn().Err(err).Msg("receipt: could not write screenshot")
 		return ""
 	}
-	pruneReceipts(dir)
+	pruneReceipts(dir, tctx.ReceiptRetentionMaxCount)
 	return path
 }
 
@@ -68,11 +68,25 @@ func captureActuationReceipt(ctx context.Context, tctx *Context, label string) s
 // the directory; a separate sweep is a second place to forget. Count-bounded rather than age-bounded
 // because the value of a receipt is positional (the last N actuations are what an RCA replays), and
 // a count bound is the one that cannot be defeated by a burst.
-const receiptRetentionMaxCount = 300 // ~43 MB at the measured mean
+//
+// DefaultReceiptRetentionMaxCount is the fallback when BrowserConfig.ReceiptRetentionMaxCount is 0
+// (unset). It is the DEFAULT, not the only value: an operator whose audit needs exceed it raises the
+// config, and a negative config disables pruning entirely.
+const DefaultReceiptRetentionMaxCount = 300 // ~43 MB at the measured mean
 
-// pruneReceipts keeps the newest receiptRetentionMaxCount receipts and removes the rest.
-// Best-effort and silent on the happy path: this must never fail an actuation.
-func pruneReceipts(dir string) {
+// pruneReceipts keeps the newest `max` receipts and removes the rest. max <= 0 from the caller means
+// "unbounded" (config disabled pruning); 0 resolves to the default before this is called. Best-effort:
+// this must never fail an actuation. RCA-2 / fail-loud: an actuation receipt is the durable proof of
+// an autonomous real-world action, so reclaiming one is NOT a silent debug detail -- it shrinks the
+// audit window. Report at Info with the retention bound and the timestamp of the OLDEST kept receipt,
+// so an operator can see how far back the evidence now reaches.
+func pruneReceipts(dir string, max int) {
+	if max == 0 {
+		max = DefaultReceiptRetentionMaxCount
+	}
+	if max < 0 {
+		return // pruning disabled: operator opted to keep every receipt
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
@@ -92,19 +106,20 @@ func pruneReceipts(dir string) {
 		}
 		files = append(files, aged{filepath.Join(dir, e.Name()), info.ModTime()})
 	}
-	if len(files) <= receiptRetentionMaxCount {
+	if len(files) <= max {
 		return
 	}
 	sort.Slice(files, func(i, j int) bool { return files[i].mod.After(files[j].mod) })
 	var removed int
-	for _, f := range files[receiptRetentionMaxCount:] {
+	for _, f := range files[max:] {
 		if err := os.Remove(f.path); err == nil {
 			removed++
 		}
 	}
 	if removed > 0 {
-		log.Debug().Int("removed", removed).Int("kept", receiptRetentionMaxCount).
-			Msg("receipt: pruned oldest receipts to the retention bound")
+		oldestKept := files[max-1].mod
+		log.Info().Int("removed", removed).Int("kept", max).Time("oldest_kept", oldestKept).
+			Msg("receipt: pruned oldest actuation receipts to the retention bound; audit evidence older than oldest_kept is no longer on disk")
 	}
 }
 

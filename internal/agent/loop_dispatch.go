@@ -341,21 +341,22 @@ func buildListToolsHook(reg *ToolRegistry) func(string) []agenttools.ToolCatalog
 
 func (l *Loop) buildToolContext(session *Session) *ToolContext {
 	return &ToolContext{
-		SessionID:              session.ID,
-		AgentID:                session.AgentID,
-		AgentName:              session.AgentName,
-		Workspace:              session.Workspace,
-		PathAnchor:             singleInspectionRoot(session),
-		DestinationRoot:        session.DestinationTargetRoot(),
-		ExpectedArtifactPaths:  session.ExpectedArtifactPaths(),
-		ExpectedSourceURLs:     session.ExpectedSourceURLs(),
-		AllowedPaths:           session.AllowedPaths,
-		ProtectedReadOnlyPaths: session.SourceArtifacts(),
-		Channel:                session.Channel,
-		RecipientID:            session.ReplyRecipient,
-		Store:                  db.QuerierOrNil(l.store),
-		Browser:                l.browser,
-		Identity:               l.identity,
+		SessionID:                session.ID,
+		AgentID:                  session.AgentID,
+		AgentName:                session.AgentName,
+		Workspace:                session.Workspace,
+		PathAnchor:               singleInspectionRoot(session),
+		DestinationRoot:          session.DestinationTargetRoot(),
+		ExpectedArtifactPaths:    session.ExpectedArtifactPaths(),
+		ExpectedSourceURLs:       session.ExpectedSourceURLs(),
+		AllowedPaths:             session.AllowedPaths,
+		ProtectedReadOnlyPaths:   session.SourceArtifacts(),
+		Channel:                  session.Channel,
+		RecipientID:              session.ReplyRecipient,
+		Store:                    db.QuerierOrNil(l.store),
+		Browser:                  l.browser,
+		Identity:                 l.identity,
+		ReceiptRetentionMaxCount: l.config.ReceiptRetentionMaxCount,
 	}
 }
 

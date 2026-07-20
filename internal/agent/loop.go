@@ -167,6 +167,10 @@ type LoopConfig struct {
 	// text arrives mid-turn in TOOL OUTPUT, so a page the agent reads cannot be safer than the
 	// same content pasted into the request. Zero value (External) is the fail-closed default.
 	ThreatCautionCeiling core.AuthorityLevel
+	// ReceiptRetentionMaxCount bounds actuation-receipt retention, passed into each turn's ToolContext
+	// (0 = default, negative = keep all). Sourced from BrowserConfig so the audit-evidence window is
+	// operator-configured rather than a hardcoded ~4-day default.
+	ReceiptRetentionMaxCount int
 	// BoundarySecret is the HMAC key for output trust-boundary verification. It
 	// MUST match the key used to tag the system prompt; a nil/empty key makes
 	// boundary tags forgeable, defeating injection-boundary detection.

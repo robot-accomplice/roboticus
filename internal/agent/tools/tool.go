@@ -70,6 +70,9 @@ type Context struct {
 	Runner                 core.ProcessRunner // subprocess execution; nil defaults to OSProcessRunner
 	Browser                BrowserActuator    // native web-actuation (managed browser); nil disables the browser_* tools
 	Identity               IdentityResolver   // resolve-only, identity.*-scoped keystore view for form-fill reference injection; nil disables identity_ref
+	// ReceiptRetentionMaxCount bounds actuation-receipt retention (0 = DefaultReceiptRetentionMaxCount,
+	// negative = keep all). Sourced from BrowserConfig so the audit-evidence window is operator-configured.
+	ReceiptRetentionMaxCount int
 
 	// MemoryBudgets holds configured budget percentages per tier (e.g., "working" -> 30).
 	MemoryBudgets map[string]float64

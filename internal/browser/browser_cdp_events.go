@@ -33,7 +33,15 @@ func (b *Browser) addNotice(kind, detail string) {
 	defer b.mu.Unlock()
 	b.notices = append(b.notices, browserNotice{Kind: kind, Detail: detail})
 	if len(b.notices) > maxBrowserNotices {
+		// RCA-3 / fail-loud: notices carry exactly the page events that explain a silent no-op --
+		// a dismissed confirm() ("Submit this application?"), a refused download, a followed tab.
+		// Evicting the oldest with a bare reslice made a dropped notice invisible, unlike the CDP
+		// event queue (cdp_session.go) which logs loudly when it drops a handled event. Say so: an
+		// evicted notice may be the one that explains why an actuation appeared to do nothing.
+		dropped := b.notices[0]
 		b.notices = b.notices[len(b.notices)-maxBrowserNotices:]
+		log.Warn().Str("kind", dropped.Kind).Str("detail", dropped.Detail).Int("cap", maxBrowserNotices).
+			Msg("browser: notice buffer full, dropped the oldest UNREAD page notice; it will not reach the agent's next read (a dismissed dialog or refused download may go unexplained)")
 	}
 }
 

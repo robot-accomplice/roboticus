@@ -45,7 +45,11 @@ func (b *Browser) trustedClick(ctx context.Context, action *BrowserAction) Actio
 		var covered=!top||!(top===el||el.contains(top)||top.contains(el));
 		var by='';
 		if(covered&&top){by=(top.tagName||'').toLowerCase()+(top.id?'#'+top.id:'')+(top.className&&top.className.slice?'.'+String(top.className).trim().split(/\s+/)[0]:'');}
-		return {x:x,y:y,covered:covered,by:by};
+		var desc=(el.tagName||'').toLowerCase();
+		if(el.id)desc+='#'+el.id;
+		var nm=el.getAttribute&&el.getAttribute('name');if(nm)desc+='[name='+nm+']';
+		var label=((el.getAttribute&&(el.getAttribute('aria-label')||el.getAttribute('value')))||el.value||el.textContent||'').replace(/\s+/g,' ').trim().slice(0,80);
+		return {x:x,y:y,covered:covered,by:by,tag:(el.tagName||'').toLowerCase(),desc:desc,label:label};
 	})()`, elementLookupJS(action), staleRefError)
 
 	raw, err := b.session.SendCommand(ctx, "Runtime.evaluate", map[string]any{
@@ -65,6 +69,9 @@ func (b *Browser) trustedClick(ctx context.Context, action *BrowserAction) Actio
 				Y       float64 `json:"y"`
 				Covered bool    `json:"covered"`
 				By      string  `json:"by"`
+				Tag     string  `json:"tag"`
+				Desc    string  `json:"desc"`
+				Label   string  `json:"label"`
 			} `json:"value"`
 		} `json:"result"`
 	}
@@ -102,7 +109,51 @@ func (b *Browser) trustedClick(ctx context.Context, action *BrowserAction) Actio
 			return ActionResult{Action: ActionClick, Error: err.Error()}
 		}
 	}
-	return ActionResult{Action: ActionClick, Success: true}
+	// RCA-1: record WHAT was clicked and WHERE it led, in the structured result, not just prose.
+	// trustedClick already resolved the exact coordinates and the target element's identity above;
+	// discarding them left the tool_calls ledger reading only "Clicked ref e12" against a ref that
+	// is reassigned every read, so an autonomous submission could not be root-caused after the fact.
+	// Capture coordinates, the resolved element descriptor, and the post-click document.URL.
+	audit := clickAudit{
+		X: ev.Result.Value.X, Y: ev.Result.Value.Y,
+		Tag: ev.Result.Value.Tag, Element: ev.Result.Value.Desc, Label: ev.Result.Value.Label,
+		URL: b.documentURL(ctx),
+	}
+	data, _ := json.Marshal(audit)
+	return ActionResult{Action: ActionClick, Success: true, Data: data}
+}
+
+// clickAudit is the durable record of a trusted click: the resolved element (so a reassigned ref
+// is not the only identifier), the viewport coordinates the event was dispatched at, and the page
+// URL immediately after -- the four facts an RCA of an autonomous actuation needs.
+type clickAudit struct {
+	Tag     string  `json:"tag,omitempty"`
+	Element string  `json:"element,omitempty"`
+	Label   string  `json:"label,omitempty"`
+	X       float64 `json:"x"`
+	Y       float64 `json:"y"`
+	URL     string  `json:"post_click_url,omitempty"`
+}
+
+// documentURL reads the live document.URL after an actuation. Best-effort: a failure returns "" so
+// the click still records its element and coordinates rather than failing the whole action.
+func (b *Browser) documentURL(ctx context.Context) string {
+	raw, err := b.session.SendCommand(ctx, "Runtime.evaluate", map[string]any{
+		"expression":    "document.URL",
+		"returnByValue": true,
+	})
+	if err != nil {
+		return ""
+	}
+	var ev struct {
+		Result struct {
+			Value string `json:"value"`
+		} `json:"result"`
+	}
+	if json.Unmarshal(raw, &ev) != nil {
+		return ""
+	}
+	return ev.Result.Value
 }
 
 // listPageTargets returns every "page" CDP target (tab) currently open on the endpoint.

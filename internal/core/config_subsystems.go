@@ -172,6 +172,12 @@ type BrowserConfig struct {
 	// any link it can see, but rejecting a fabricated deep URL — so a model that ignores the read-first
 	// shaping cannot guess its way around the page. Set false to allow free-form navigation.
 	RequireObservedNavigation bool `json:"require_observed_navigation" toml:"require_observed_navigation" mapstructure:"require_observed_navigation"`
+	// ReceiptRetentionMaxCount bounds how many actuation-receipt screenshots (<workspace>/receipts)
+	// are kept; the oldest beyond it are pruned. A receipt is the durable proof of an autonomous
+	// real-world action, so the retention window IS the audit-evidence window — do not leave it an
+	// undocumented ~4-day default an operator never chose. 0 uses DefaultReceiptRetentionMaxCount;
+	// a negative value disables pruning (keep everything — the operator owns their disk).
+	ReceiptRetentionMaxCount int `json:"receipt_retention_max_count" toml:"receipt_retention_max_count" mapstructure:"receipt_retention_max_count"`
 }
 
 const DefaultWebSearchURL = ""

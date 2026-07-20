@@ -254,11 +254,43 @@ func (t *BrowserClickTool) Execute(ctx context.Context, params string, tctx *Con
 	if ref != "" {
 		target = "ref " + ref
 	}
-	out := "Clicked " + target + "."
+	// RCA-1: the ref is reassigned on every read, so "Clicked ref e12" alone is un-root-causable
+	// after the fact. Fold the resolved element + post-click URL that trustedClick recorded into the
+	// durable output text (not only the structured metadata), so the tool_calls row is self-describing.
+	out := "Clicked " + target + describeClickAudit(res.Data) + "."
 	if rp := captureActuationReceipt(ctx, tctx, "click-"+target); rp != "" {
 		out += " Receipt saved: " + rp
 	}
 	return &Result{Output: out, Metadata: res.Data, Source: "builtin"}, nil
+}
+
+// describeClickAudit renders the resolved element and resulting URL from a click's structured audit
+// data into a short human-readable suffix, so the durable tool output identifies what was actually
+// clicked even after the ref that named it is gone. Empty when there is nothing to add.
+func describeClickAudit(data json.RawMessage) string {
+	if len(data) == 0 {
+		return ""
+	}
+	var a struct {
+		Element string `json:"element"`
+		Label   string `json:"label"`
+		URL     string `json:"post_click_url"`
+	}
+	if json.Unmarshal(data, &a) != nil {
+		return ""
+	}
+	var b strings.Builder
+	if a.Element != "" {
+		b.WriteString(" (" + a.Element)
+		if a.Label != "" {
+			b.WriteString(" \"" + a.Label + "\"")
+		}
+		b.WriteString(")")
+	}
+	if a.URL != "" {
+		b.WriteString(" -> now at " + a.URL)
+	}
+	return b.String()
 }
 
 // --- browser_type (execution-tier) -----------------------------------------------
