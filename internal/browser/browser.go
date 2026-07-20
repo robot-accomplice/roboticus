@@ -77,6 +77,11 @@ type ActionResult struct {
 	Action  ActionKind      `json:"action"`
 	Error   string          `json:"error,omitempty"`
 	Data    json.RawMessage `json:"data,omitempty"`
+	// Notices are things the PAGE did on its own initiative that the framework answered
+	// for the agent since its last read: an auto-answered JavaScript dialog, a refused
+	// download. Reported so a dismissed confirm() is visible rather than presenting as a
+	// click that silently did nothing.
+	Notices []string `json:"notices,omitempty"`
 }
 
 // PageInfo holds basic page metadata.
@@ -121,6 +126,10 @@ type Browser struct {
 	// nav is the read-first navigation contract: it tracks observed URLs so cdpNavigate can refuse a
 	// fabricated deep link. Always constructed; enforcement is gated by cfg.RequireObservedNavigation.
 	nav *navProvenance
+	// notices records page-initiated events the framework answered on the agent's behalf
+	// (auto-answered JavaScript dialogs, refused downloads). Drained into browser_read_page
+	// so they are observed state rather than a silent swallow. Guarded by mu.
+	notices []browserNotice
 }
 
 // httpGet is a helper that wraps Do() for GET requests (HTTPDoer doesn't have Get).
@@ -380,6 +389,13 @@ func (b *Browser) Execute(ctx context.Context, action *BrowserAction) ActionResu
 		}
 	}
 
+	// Snapshot open tabs before any action that can open a window, so a window the page
+	// opens in response can be detected and followed below.
+	var targetsBefore map[string]struct{}
+	if canOpenWindow(action.Kind) {
+		targetsBefore = b.pageTargetIDs()
+	}
+
 	result := b.executeAction(ctx, action)
 
 	// Session recovery for idempotent actions.
@@ -390,7 +406,29 @@ func (b *Browser) Execute(ctx context.Context, action *BrowserAction) ActionResu
 		}
 	}
 
+	// Follow a window the action opened -- a new TAB or a POPUP (both are page targets):
+	// example-target.test "Quick submit" opens the record form in a new tab, and OAuth/SSO login
+	// flows open popups. Without this the session stays pinned to the old page and every
+	// later read is blind to the flow that actually opened, so the action reads as a
+	// silent no-op. Applies to every window-opening action, not clicks alone: a popup is
+	// just as easily raised by an Enter keypress or page script.
+	if targetsBefore != nil && result.Success {
+		b.followNewTab(ctx, targetsBefore)
+	}
+
 	return result
+}
+
+// canOpenWindow reports whether an action can cause the page to open a new tab or
+// popup. Pure reads (read_page, screenshot, cookie reads) cannot, so they skip the
+// target diff and pay nothing for it.
+func canOpenWindow(k ActionKind) bool {
+	switch k {
+	case ActionClick, ActionType, ActionEvaluate, ActionSetFileInput, ActionNavigate:
+		return true
+	default:
+		return false
+	}
 }
 
 func (b *Browser) unsupportedBackendError() error {

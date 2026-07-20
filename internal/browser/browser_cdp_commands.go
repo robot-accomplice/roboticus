@@ -202,6 +202,13 @@ func (b *Browser) cdpReadPage(ctx context.Context) ActionResult {
 			res.Data = lean
 		}
 	}
+	// Report anything the page raised on its own since the last read (auto-answered
+	// dialogs, refused downloads). A read is the agent's window onto page state, so this
+	// is where those belong -- otherwise a dismissed confirm() is invisible and the agent
+	// concludes its click did nothing.
+	for _, n := range b.drainNotices() {
+		res.Notices = append(res.Notices, n.Kind+": "+n.Detail)
+	}
 	return res
 }
 
@@ -289,16 +296,14 @@ func (b *Browser) cdpClick(ctx context.Context, action *BrowserAction) ActionRes
 		r.Action = ActionClick
 		return *r
 	}
-	before := b.pageTargetIDs()
 	res := b.trustedClick(ctx, action)
 	res = b.recoverStaleRef(ctx, res)
 	// A click that LANDED may have changed the page, so every ref the agent holds now describes a page
 	// it has not looked at. Close the gate until it reads again. Gated on Success so a refused or
 	// stale click -- which changed nothing -- does not cost a needless re-read.
+	// (Following a window the click opened is handled centrally in Execute, for every
+	// window-opening action rather than clicks alone.)
 	if res.Success {
-		// Follow a tab the click opened (e.g. example-target.test "Quick submit" opens the record form in a new
-		// tab): re-point the session to it so the next read_page sees the flow instead of the old page.
-		b.followNewTab(ctx, before)
 		b.nav.markActuated()
 	}
 	return res

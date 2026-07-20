@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -96,6 +97,14 @@ func listPageTargets(baseURL string) ([]CdpTarget, error) {
 	return pages, nil
 }
 
+// isFollowableURL reports whether a newly opened window carries real content worth
+// switching the session to. Blocked or not-yet-navigated popups sit at about:blank or
+// a chrome:// surface; adopting one loses the working page for a blank one.
+func isFollowableURL(raw string) bool {
+	u := strings.ToLower(strings.TrimSpace(raw))
+	return strings.HasPrefix(u, "http://") || strings.HasPrefix(u, "https://")
+}
+
 // pageTargetIDs snapshots the set of open page-target IDs, for detecting a tab a click opens.
 func (b *Browser) pageTargetIDs() map[string]struct{} {
 	ids := map[string]struct{}{}
@@ -122,10 +131,19 @@ func (b *Browser) followNewTab(ctx context.Context, before map[string]struct{}) 
 		pages, err := listPageTargets(b.cdpURL(""))
 		if err == nil {
 			for j := range pages {
-				if _, seen := before[pages[j].ID]; !seen {
-					found = &pages[j]
-					break
+				if _, seen := before[pages[j].ID]; seen {
+					continue
 				}
+				// Only adopt a window that actually carries content. A popup the browser
+				// BLOCKED, or one that has not navigated yet, sits at about:blank or
+				// chrome://new-tab-page; switching to it would strand the agent on a blank
+				// page and lose the page it was working -- strictly worse than not
+				// following. Keep looking: a real popup usually navigates within a tick.
+				if !isFollowableURL(pages[j].URL) {
+					continue
+				}
+				found = &pages[j]
+				break
 			}
 		}
 		if found != nil {
@@ -142,7 +160,12 @@ func (b *Browser) followNewTab(ctx context.Context, before map[string]struct{}) 
 	}
 
 	timeout := time.Duration(b.cfg.TimeoutSeconds) * time.Second
-	sess, err := ConnectCdp(ctx, found.WebSocketDebuggerURL, timeout)
+	// Background, NOT the per-action ctx: ConnectCdp ties the session's read loop to the
+	// context it is handed, and the action's context is canceled the moment this request
+	// finishes. Binding the session to it kills the read loop immediately, after which
+	// every later command hangs until timeout, trips the recovery path, and restarts the
+	// whole browser -- destroying the very tab we just followed into.
+	sess, err := ConnectCdp(context.Background(), found.WebSocketDebuggerURL, timeout)
 	if err != nil {
 		log.Warn().Err(err).Str("url", found.URL).Msg("browser: could not attach to newly opened tab")
 		return
@@ -154,6 +177,9 @@ func (b *Browser) followNewTab(ctx context.Context, before map[string]struct{}) 
 			log.Warn().Err(err).Str("domain", domain).Msg("browser: enable CDP domain on followed tab")
 		}
 	}
+	// The followed tab needs the same page-initiative handling as the original, or the
+	// window we just moved into is one unanswered confirm() away from a wedged renderer.
+	b.registerSessionEvents(ctx, sess)
 	if old != nil {
 		old.Close()
 	}

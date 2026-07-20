@@ -28,6 +28,19 @@ type cdpResult struct {
 	Err    error
 }
 
+// EventHandler receives CDP events (frames carrying a method and no id). It is
+// invoked on a dedicated dispatch goroutine, NEVER on the read loop, so a handler
+// may safely call SendCommand -- which is required: answering a blocking
+// Page.javascriptDialogOpening needs a Page.handleJavaScriptDialog round-trip, and
+// issuing that from the read loop would deadlock (the reply can only be delivered
+// by the very loop that is blocked waiting for it).
+type EventHandler func(method string, params json.RawMessage)
+
+// cdpEventQueueSize bounds the event backlog. Events are advisory (dialogs,
+// downloads, target lifecycle); dropping the oldest under a flood is preferable to
+// blocking the read loop, which would stall every in-flight command.
+const cdpEventQueueSize = 64
+
 // CdpSession wraps a WebSocket connection to a CDP target.
 type CdpSession struct {
 	conn      *websocket.Conn
@@ -36,6 +49,43 @@ type CdpSession struct {
 	pending   map[int64]chan cdpResult
 	timeout   time.Duration
 	cancel    context.CancelFunc
+	events    chan cdpEvent
+	handlerMu sync.RWMutex
+	handler   EventHandler
+}
+
+// cdpEvent is a CDP event frame: a method plus params, with no id.
+type cdpEvent struct {
+	Method string
+	Params json.RawMessage
+}
+
+// SetEventHandler registers the callback for CDP events. Safe to call at any time;
+// a nil handler simply drops events.
+func (s *CdpSession) SetEventHandler(h EventHandler) {
+	s.handlerMu.Lock()
+	s.handler = h
+	s.handlerMu.Unlock()
+}
+
+func (s *CdpSession) eventHandler() EventHandler {
+	s.handlerMu.RLock()
+	defer s.handlerMu.RUnlock()
+	return s.handler
+}
+
+// dispatchEvents delivers queued events to the handler off the read loop.
+func (s *CdpSession) dispatchEvents(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case ev := <-s.events:
+			if h := s.eventHandler(); h != nil {
+				h(ev.Method, ev.Params)
+			}
+		}
+	}
 }
 
 // CdpCommand is a JSON-RPC message sent to CDP.
@@ -45,11 +95,15 @@ type cdpCommand struct {
 	Params any    `json:"params,omitempty"`
 }
 
-// cdpResponse is a JSON-RPC response from CDP.
+// cdpResponse is a frame from CDP: either a JSON-RPC response (id + result/error)
+// or an event (method + params, no id). Both shapes arrive on the same socket, so
+// one struct decodes both and the read loop routes on which fields are populated.
 type cdpResponse struct {
 	ID     int64           `json:"id"`
 	Result json.RawMessage `json:"result,omitempty"`
 	Error  *cdpError       `json:"error,omitempty"`
+	Method string          `json:"method,omitempty"`
+	Params json.RawMessage `json:"params,omitempty"`
 }
 
 type cdpError struct {
@@ -71,9 +125,11 @@ func ConnectCdp(ctx context.Context, wsURL string, timeout time.Duration) (*CdpS
 		pending: make(map[int64]chan cdpResult),
 		timeout: timeout,
 		cancel:  cancel,
+		events:  make(chan cdpEvent, cdpEventQueueSize),
 	}
 
 	go s.readLoop(readCtx)
+	go s.dispatchEvents(readCtx)
 	return s, nil
 }
 
@@ -147,6 +203,16 @@ func (s *CdpSession) readLoop(ctx context.Context) {
 				} else {
 					ch <- cdpResult{Result: resp.Result}
 				}
+			}
+			continue
+		}
+		// Event frame (no id). Queue it for the dispatch goroutine; never handle it
+		// inline, and never block here -- a stalled handler must not wedge the socket
+		// and strand every pending command.
+		if resp.Method != "" {
+			select {
+			case s.events <- cdpEvent{Method: resp.Method, Params: resp.Params}:
+			default:
 			}
 		}
 	}

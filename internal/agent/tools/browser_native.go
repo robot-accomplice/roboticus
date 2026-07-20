@@ -177,6 +177,14 @@ func (t *BrowserReadPageTool) Execute(ctx context.Context, params string, tctx *
 		return early, nil
 	}
 	out, meta, _ := scrubBrowserData(res.Data)
+	// Lead with anything the page raised on its own that the framework answered (an
+	// auto-dismissed confirm, a refused download). Buried at the end these read as
+	// trivia; the agent needs them to explain why a control it just used appeared to
+	// do nothing.
+	if len(res.Notices) > 0 {
+		out = "PAGE EVENTS since your last read (handled by the framework):\n- " +
+			strings.Join(res.Notices, "\n- ") + "\n\n" + out
+	}
 	return &Result{Output: out, Metadata: meta, Source: "builtin"}, nil
 }
 

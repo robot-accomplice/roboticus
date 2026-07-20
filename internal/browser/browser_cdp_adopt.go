@@ -80,5 +80,8 @@ func (b *Browser) connectRunningCDP() error {
 			log.Warn().Err(err).Str("domain", domain).Msg("browser: failed to enable CDP domain")
 		}
 	}
+	// Page.enable is what makes javascriptDialogOpening/downloadWillBegin arrive; wire the
+	// handler that answers them so a modal never leaves the renderer blocked.
+	b.registerSessionEvents(ctx, sess)
 	return nil
 }
