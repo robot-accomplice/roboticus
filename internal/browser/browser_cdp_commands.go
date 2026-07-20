@@ -289,14 +289,16 @@ func (b *Browser) cdpClick(ctx context.Context, action *BrowserAction) ActionRes
 		r.Action = ActionClick
 		return *r
 	}
-	script := fmt.Sprintf(`(function(){var el=%s;if(!el)throw new Error(%q);el.click();return true;})()`, elementLookupJS(action), staleRefError)
-	res := b.cdpEvaluate(ctx, script)
-	res.Action = ActionClick
+	before := b.pageTargetIDs()
+	res := b.trustedClick(ctx, action)
 	res = b.recoverStaleRef(ctx, res)
 	// A click that LANDED may have changed the page, so every ref the agent holds now describes a page
 	// it has not looked at. Close the gate until it reads again. Gated on Success so a refused or
 	// stale click -- which changed nothing -- does not cost a needless re-read.
 	if res.Success {
+		// Follow a tab the click opened (e.g. example-target.test "Quick submit" opens the record form in a new
+		// tab): re-point the session to it so the next read_page sees the flow instead of the old page.
+		b.followNewTab(ctx, before)
 		b.nav.markActuated()
 	}
 	return res
