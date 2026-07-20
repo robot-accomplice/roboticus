@@ -134,13 +134,26 @@ func TestBaselines_MeasuredOnly_NoFolkloreNoZeros(t *testing.T) {
 			t.Errorf("baseline %s has invalid intent class %q", b.Model, b.IntentClass)
 		}
 	}
-	// An unfunded/unmeasured model has no prior (no folklore fallback).
+	// An unfunded/unmeasured model has no prior (no folklore fallback). Asserted against the
+	// TABLE, not the lookup: while the shipped regime is stale the lookup refuses everything,
+	// which would make a lookup-only check pass vacuously and stop testing anything.
+	for _, b := range CommonIntentBaselines {
+		if bareModelName(b.Model) == "kimi-k2-turbo-preview" {
+			t.Errorf("unmeasured model must not ship a baseline row; found %s/%s", b.Model, b.IntentClass)
+		}
+	}
 	if info := LookupBaselineQuality("moonshot/kimi-k2-turbo-preview"); info.Known {
 		t.Errorf("unmeasured model must have no baseline prior; got Known=true for kimi-k2-turbo")
 	}
-	// A measured model DOES surface its prior.
-	if info := LookupBaselineQuality("deepseek/deepseek-v4-flash"); !info.Known {
-		t.Errorf("measured model should have a baseline prior; got Known=false for deepseek-v4-flash")
+	// A measured model surfaces its prior -- but ONLY when the shipped numbers were measured
+	// under the grading regime this build uses. v1.6.0 rewrote the CODING and TOOL_USE graders
+	// without re-measuring, so those numbers describe a grader that no longer exists and are
+	// deliberately refused (see TestStaleRegimeBaselinesAreRefusedAsPriors). When a fresh
+	// measurement stamps the current regime, this assertion becomes live again.
+	if CommonIntentBaselinesRegime == ExerciseGradingRegime {
+		if info := LookupBaselineQuality("deepseek/deepseek-v4-flash"); !info.Known {
+			t.Errorf("measured model should have a baseline prior; got Known=false for deepseek-v4-flash")
+		}
 	}
 }
 

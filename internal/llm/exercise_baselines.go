@@ -3,7 +3,9 @@
 package llm
 
 import (
+	"github.com/rs/zerolog/log"
 	"strings"
+	"sync"
 
 	"roboticus/internal/db"
 )
@@ -119,6 +121,17 @@ func bareModelName(model string) string {
 // CommonIntentBaselines. Tries exact match first, then bare model name
 // (without provider prefix). Returns Known=false if no baseline data exists.
 func LookupBaselineQuality(model string) BaselineQualityInfo {
+	// A baseline measured under a DIFFERENT grading regime is not evidence about this
+	// build's models -- it is a number produced by a grader that no longer exists. Using
+	// one is worse than having none: an absent prior falls back to the neutral no-evidence
+	// default, whereas a stale prior actively misroutes with the authority of a measurement.
+	// Concretely, the shipped CODING numbers were produced by the grader v1.6.0 REPAIRED --
+	// the one that scored correct file-written code near zero -- so the bundled local model
+	// carried a 0.0333 coding prior while any model with no data at all got 0.5.
+	if CommonIntentBaselinesRegime != ExerciseGradingRegime {
+		warnStaleBaselineRegime()
+		return BaselineQualityInfo{Known: false, AvgQuality: 0}
+	}
 	byIntent := make(map[string]float64)
 	for _, b := range CommonIntentBaselines {
 		if b.Model == model {
@@ -345,4 +358,39 @@ func buildLegacyBaselines() []ModelBaseline {
 		})
 	}
 	return result
+}
+
+// ExerciseGradingRegime identifies the grading semantics THIS build measures with. Bump it
+// whenever a change alters what a given response would score -- the coding oracle, the
+// artifact-vs-chat decision, tool-use grounding, the answer-grounding cap. A baseline carries
+// the regime it was measured under, and a prior from any other regime is refused (see
+// LookupBaselineQuality), so a grader change can never silently keep shipping the previous
+// grader's numbers as though they described this build.
+const ExerciseGradingRegime = "v1.6.0-coding-oracle+ledger-toolgrounding"
+
+// CommonIntentBaselinesRegime is the regime the numbers in CommonIntentBaselines were actually
+// measured under. It is DELIBERATELY not equal to ExerciseGradingRegime: those values date from
+// 2026-06-21 and v1.6.0 rewrote both the CODING grader (execution oracle, written-artifact
+// grading, import resolution) and the TOOL_USE grader (ledger grounding, answer-grounding cap).
+// They therefore describe a grader this release removed, and are refused as priors until a fresh
+// measurement replaces them.
+//
+// TO REGENERATE: run `roboticus models exercise` on a funded host, then
+// `roboticus models reseed-baselines`, replace CommonIntentBaselines with its output, and set
+// this constant to ExerciseGradingRegime in the same commit. Updating the numbers without
+// updating this constant leaves them refused; updating this constant without re-measuring
+// re-introduces exactly the defect it exists to prevent.
+const CommonIntentBaselinesRegime = "v1.5.x-pre-coding-oracle"
+
+var staleBaselineWarnOnce sync.Once
+
+// warnStaleBaselineRegime reports the refusal ONCE. Loud, because the symptom otherwise is
+// silence: models simply route as though they had no measured history, with nothing saying why.
+func warnStaleBaselineRegime() {
+	staleBaselineWarnOnce.Do(func() {
+		log.Warn().
+			Str("baseline_regime", CommonIntentBaselinesRegime).
+			Str("current_regime", ExerciseGradingRegime).
+			Msg("shipped exercise baselines were measured under an older grading regime and are being IGNORED as router priors; models fall back to the neutral no-evidence prior. Re-run `models exercise` + `models reseed-baselines` to restore measured priors")
+	})
 }
