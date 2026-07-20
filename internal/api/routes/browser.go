@@ -51,6 +51,8 @@ type browserActionRequest struct {
 	Selector string             `json:"selector,omitempty"`
 	Text     string             `json:"text,omitempty"`
 	Script   string             `json:"script,omitempty"`
+	// Target selects a tab for the switch_tab action: an index from list_tabs, or a URL substring.
+	Target string `json:"target,omitempty"`
 }
 
 // BrowserAction executes a browser action through the selected runtime backend.
@@ -73,6 +75,7 @@ func BrowserAction(b browser.Runtime) http.HandlerFunc {
 			Selector: req.Selector,
 			Text:     req.Text,
 			Script:   req.Script,
+			Target:   req.Target,
 		}
 
 		ctx := r.Context()

@@ -49,7 +49,12 @@ const (
 	// ActionReadText is the page's PROSE. Separate from ActionReadPage on purpose: "what can I act on"
 	// and "what does this say" are different questions, and welding them made every actuation read
 	// carry the page's narrative in front of its refs.
-	ActionReadText  ActionKind = "read_text"
+	ActionReadText ActionKind = "read_text"
+	// ActionListTabs and ActionSwitchTab give the agent TAB AWARENESS. Following a click into a new
+	// tab moves the session implicitly; without a way to see the open tabs and choose one, the agent
+	// reasons about a page it is not on -- which breaks any workflow spanning two sites.
+	ActionListTabs  ActionKind = "list_tabs"
+	ActionSwitchTab ActionKind = "switch_tab"
 	ActionGoBack    ActionKind = "go_back"
 	ActionGoForward ActionKind = "go_forward"
 	ActionReload    ActionKind = "reload"
@@ -69,6 +74,8 @@ type BrowserAction struct {
 	// Files are absolute local paths set on a file <input> for ActionSetFileInput. Page JS
 	// cannot set input.files (browser security), so this routes through privileged CDP.
 	Files []string `json:"files,omitempty"`
+	// Target selects a tab for ActionSwitchTab: an index from list_tabs, or a URL substring.
+	Target string `json:"target,omitempty"`
 }
 
 // ActionResult contains the outcome of a browser action.
@@ -471,6 +478,10 @@ func (b *Browser) executeAction(ctx context.Context, action *BrowserAction) Acti
 		return b.cdpSetFileInput(ctx, action)
 	case ActionReadText:
 		return b.cdpReadText(ctx)
+	case ActionListTabs:
+		return b.cdpListTabs(ctx)
+	case ActionSwitchTab:
+		return b.cdpSwitchTab(ctx, action)
 	default:
 		return ActionResult{Action: action.Kind, Error: "unknown action"}
 	}

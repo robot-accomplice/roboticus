@@ -159,32 +159,15 @@ func (b *Browser) followNewTab(ctx context.Context, before map[string]struct{}) 
 		return
 	}
 
-	timeout := time.Duration(b.cfg.TimeoutSeconds) * time.Second
-	// Background, NOT the per-action ctx: ConnectCdp ties the session's read loop to the
-	// context it is handed, and the action's context is canceled the moment this request
-	// finishes. Binding the session to it kills the read loop immediately, after which
-	// every later command hangs until timeout, trips the recovery path, and restarts the
-	// whole browser -- destroying the very tab we just followed into.
-	sess, err := ConnectCdp(context.Background(), found.WebSocketDebuggerURL, timeout)
-	if err != nil {
+	if err := b.attachToTarget(found); err != nil {
 		log.Warn().Err(err).Str("url", found.URL).Msg("browser: could not attach to newly opened tab")
 		return
 	}
-	old := b.session
-	b.setState(true, sess, "")
-	for _, domain := range []string{"Page.enable", "Runtime.enable", "Network.enable"} {
-		if _, err := sess.SendCommand(ctx, domain, nil); err != nil {
-			log.Warn().Err(err).Str("domain", domain).Msg("browser: enable CDP domain on followed tab")
-		}
-	}
-	// The followed tab needs the same page-initiative handling as the original, or the
-	// window we just moved into is one unanswered confirm() away from a wedged renderer.
-	b.registerSessionEvents(ctx, sess)
-	if old != nil {
-		old.Close()
-	}
-	// The new tab was reached by a user-driven click, so its URL is legitimately observed:
-	// record it as current so read_page targets it and the read-first nav guard stays consistent.
-	b.nav.setCurrent(found.URL)
+	// TELL THE AGENT it moved. Following is otherwise completely invisible: the session
+	// changes tabs while the agent still believes it is on the page it clicked from, and it
+	// then reasons about -- and reports on -- a page it is not looking at. Following without
+	// this signal is only half the mechanism.
+	b.addNotice("tab", "a click opened a new tab and the browser switched to it: "+found.URL+
+		" (browser_tabs lists open tabs, browser_switch_tab moves between them)")
 	log.Info().Str("url", found.URL).Msg("browser: followed click into a new tab")
 }
