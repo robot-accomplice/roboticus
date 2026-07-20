@@ -110,3 +110,46 @@ func TestValidateAction(t *testing.T) {
 		})
 	}
 }
+
+// browser_evaluate must READ page state, never act on it. Actuating through raw JS
+// bypasses the machinery that makes an action land -- trusted mouse events (a JS
+// .click() is untrusted and real controls ignore it), following a click into a new
+// tab, and the actuation receipt trail -- so it silently does nothing while looking
+// like it worked. Reads must keep working, or the tool is useless for inspection.
+func TestValidateExpressionRefusesActuationButAllowsReads(t *testing.T) {
+	reads := []string{
+		`document.querySelectorAll('a').length`,
+		`return document.querySelector('#x').value`,
+		`document.title`,
+		`el.value === 'expected'`,
+		`document.querySelector('input').checked == true`,
+		`getComputedStyle(document.body).display`,
+	}
+	for _, expr := range reads {
+		if err := validateExpression(expr); err != nil {
+			t.Errorf("read expression must be allowed, got refusal for %q: %v", expr, err)
+		}
+	}
+
+	actuations := []string{
+		`document.querySelector('button').click()`,
+		`[...document.querySelectorAll('a')].find(x => x.textContent.includes('Apply')).click()`,
+		`document.forms[0].submit()`,
+		`el.dispatchEvent(new MouseEvent('click'))`,
+		`document.querySelector('input').value = 'typed'`,
+		`document.querySelector('#agree').checked = true`,
+		`document.querySelector('select').selectedIndex = 2`,
+	}
+	for _, expr := range actuations {
+		err := validateExpression(expr)
+		if err == nil {
+			t.Errorf("actuation through evaluate must be refused: %q", expr)
+			continue
+		}
+		// The refusal has to TEACH: name the tool to use instead, or the model just
+		// rephrases the same JavaScript and burns another turn.
+		if !strings.Contains(err.Error(), "browser_click") {
+			t.Errorf("refusal must name the correct tool, got: %v", err)
+		}
+	}
+}

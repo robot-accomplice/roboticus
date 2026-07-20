@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 )
 
@@ -118,9 +119,28 @@ func validateRef(ref string) error {
 
 // validateExpression checks a JavaScript expression for safety.
 // It rejects expressions that exceed the maximum length.
+// actuationInEvaluate matches JavaScript that ACTS on the page instead of reading it:
+// invoking click/submit/dispatchEvent, or ASSIGNING to value/checked/selectedIndex.
+// Assignment only -- `return el.value` is a read and must stay allowed, so the pattern
+// requires a single `=` not followed by another (excluding == and ===).
+var actuationInEvaluate = regexp.MustCompile(`\.(click|submit|dispatchEvent)\s*\(|\.(value|checked|selectedIndex)\s*=[^=]`)
+
 func validateExpression(expr string) error {
 	if len(expr) > MaxExpressionLength {
 		return fmt.Errorf("browser: expression exceeds maximum length of %d characters", MaxExpressionLength)
+	}
+	// Refuse actuation through evaluate, and say why. This is not style policing: acting
+	// through raw JS bypasses the machinery that makes an action actually land. A JS
+	// .click() is an UNTRUSTED event that many real controls ignore outright (example-target.test
+	// "Quick submit" among them), it skips following a click into a new tab, and it leaves
+	// no actuation receipt -- so it tends to silently do nothing while reporting success.
+	// The refusal names the tool to use instead, so it teaches rather than merely blocks.
+	if m := actuationInEvaluate.FindString(expr); m != "" {
+		return fmt.Errorf("browser: browser_evaluate reads page state, it does not act on it "+
+			"(found %q). A JavaScript click is an untrusted event that many controls ignore, and acting "+
+			"this way also skips new-tab following and the actuation receipt trail. Call browser_read_page, "+
+			"then browser_click / browser_type / browser_set_file_input with the element's ref",
+			strings.TrimSpace(m))
 	}
 	return nil
 }
