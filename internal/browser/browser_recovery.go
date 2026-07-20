@@ -68,8 +68,17 @@ func isRecoverable(errMsg string) bool {
 	if strings.Contains(lower, "not started") || strings.Contains(lower, "not running") {
 		return false
 	}
+	// NOT a bare "closed": Chrome returns "Inspected target navigated or closed" for a routine
+	// mid-navigation evaluate -- an SPA route change racing a read_page hits it constantly. Treating
+	// that as a disconnect KILLED and relaunched Chrome, destroying every open tab, then retried the
+	// read against a blank browser and reported success. settleProbeFatal already documents this exact
+	// string as transient. Match only genuine socket teardown.
+	if strings.Contains(lower, "target navigated or closed") {
+		return false
+	}
 	return strings.Contains(lower, "websocket") ||
-		strings.Contains(lower, "closed") ||
+		strings.Contains(lower, "connection closed") ||
+		strings.Contains(lower, "use of closed network connection") ||
 		strings.Contains(lower, "connection reset") ||
 		strings.Contains(lower, "broken pipe") ||
 		strings.Contains(lower, "cdp read error") ||

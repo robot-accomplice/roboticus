@@ -134,6 +134,12 @@ type Browser struct {
 	// nav is the read-first navigation contract: it tracks observed URLs so cdpNavigate can refuse a
 	// fabricated deep link. Always constructed; enforcement is gated by cfg.RequireObservedNavigation.
 	nav *navProvenance
+	// currentTargetID is the CDP target the session is attached to -- the one authoritative tab
+	// identity. Tab identity used to be inferred from nav.current() (the URL last NAVIGATED to),
+	// which stops matching the live tab after any redirect, pushState or SPA route change: two
+	// tabs on one URL were indistinguishable, list_tabs could mark none or several as current, and
+	// close_tab could close the session's own target and still report success. Guarded by mu.
+	currentTargetID string
 	// notices records page-initiated events the framework answered on the agent's behalf
 	// (auto-answered JavaScript dialogs, refused downloads). Drained into browser_read_page
 	// so they are observed state rather than a silent swallow. Guarded by mu.

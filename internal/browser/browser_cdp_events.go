@@ -46,20 +46,17 @@ func (b *Browser) drainNotices() []browserNotice {
 	return out
 }
 
-// currentSession reads the live session under mu; the event goroutine runs
-// concurrently with Start/Stop/tab-follow, which swap it.
-func (b *Browser) currentSession() *CdpSession {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	return b.session
-}
-
 // handleCdpEvent routes CDP events the page raises on its own. Registered on every
 // session the browser attaches (initial connect and each followed tab).
-func (b *Browser) handleCdpEvent(method string, params json.RawMessage) {
+// The handler is bound to the session that RAISED the event, never to "whatever session is
+// current now". A tab-follow swaps b.session while the old tab's dispatch goroutine is still
+// draining: resolving the session at answer time sent Page.handleJavaScriptDialog to the NEW tab
+// (which has no dialog, so it errors) and left the OLD tab's modal unanswered -- wedging a page
+// the agent may switch back to, with no notice recorded.
+func (b *Browser) handleCdpEventFor(sess *CdpSession, method string, params json.RawMessage) {
 	switch method {
 	case "Page.javascriptDialogOpening":
-		b.answerJavaScriptDialog(params)
+		b.answerJavaScriptDialog(sess, params)
 	case "Page.downloadWillBegin":
 		b.noteDownload(params)
 	}
@@ -78,7 +75,7 @@ func (b *Browser) handleCdpEvent(method string, params json.RawMessage) {
 //     this?", "Submit application?"). The framework must not silently answer yes on
 //     the operator's behalf, so these are dismissed and surfaced; the agent can then
 //     take the action deliberately through a real control.
-func (b *Browser) answerJavaScriptDialog(params json.RawMessage) {
+func (b *Browser) answerJavaScriptDialog(sess *CdpSession, params json.RawMessage) {
 	var p struct {
 		Type    string `json:"type"`
 		Message string `json:"message"`
@@ -89,7 +86,6 @@ func (b *Browser) answerJavaScriptDialog(params json.RawMessage) {
 	}
 	accept := p.Type == "alert" || p.Type == "beforeunload"
 
-	sess := b.currentSession()
 	if sess == nil {
 		return
 	}
@@ -139,7 +135,10 @@ func truncateNotice(s string) string {
 // onto a freshly attached session. Called for the initial connect AND for every tab
 // the browser follows, so a followed tab is not left without dialog handling.
 func (b *Browser) registerSessionEvents(ctx context.Context, sess *CdpSession) {
-	sess.SetEventHandler(b.handleCdpEvent)
+	// Closure binds THIS session, so the answer always goes back to the tab that asked.
+	sess.SetEventHandler(func(method string, params json.RawMessage) {
+		b.handleCdpEventFor(sess, method, params)
+	})
 	// Refuse drive-by downloads: an agent-driven browser must not write files to disk
 	// because a page asked. The attempt is surfaced as a notice instead.
 	if _, err := sess.SendCommand(ctx, "Browser.setDownloadBehavior", map[string]any{"behavior": "deny"}); err != nil {

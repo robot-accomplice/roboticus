@@ -43,7 +43,13 @@ func (b *Browser) attachToTarget(t *CdpTarget) error {
 	if _, err := b.httpGet(b.cdpURL("/json/activate/" + t.ID)); err != nil {
 		log.Debug().Err(err).Msg("browser: could not activate tab (cosmetic)")
 	}
+	b.setCurrentTargetID(t.ID)
 	b.nav.setCurrent(t.URL)
+	// Refs belong to the page they were READ from, so changing tabs invalidates them. Done HERE,
+	// where the automatic follow and the explicit switch both converge -- switch_tab called this
+	// and the auto-follow did not, so a browser_type whose onchange opened a popup left the old
+	// page's refs armed and let the agent "click" a ref describing a page it was no longer on.
+	b.nav.markActuated()
 	return nil
 }
 
@@ -56,7 +62,7 @@ func (b *Browser) cdpListTabs(_ context.Context) ActionResult {
 	if err != nil {
 		return ActionResult{Action: ActionListTabs, Error: err.Error()}
 	}
-	current := b.nav.current()
+	currentID := b.CurrentTargetID()
 	type tabInfo struct {
 		Index   int    `json:"index"`
 		URL     string `json:"url"`
@@ -69,7 +75,7 @@ func (b *Browser) cdpListTabs(_ context.Context) ActionResult {
 			Index:   i,
 			URL:     t.URL,
 			Title:   t.Title,
-			Current: NormalizeURL(t.URL) == current,
+			Current: t.ID != "" && t.ID == currentID,
 		})
 	}
 	data, err := json.Marshal(map[string]any{"tabs": out})
@@ -118,8 +124,6 @@ func (b *Browser) cdpSwitchTab(_ context.Context, action *BrowserAction) ActionR
 	if err := b.attachToTarget(chosen); err != nil {
 		return ActionResult{Action: ActionSwitchTab, Error: err.Error()}
 	}
-	// Refs belong to the page that was read; after a switch they describe another page.
-	b.nav.markActuated()
 	data, _ := json.Marshal(map[string]any{"url": chosen.URL, "title": chosen.Title})
 	log.Info().Str("url", chosen.URL).Msg("browser: switched tab")
 	return ActionResult{Action: ActionSwitchTab, Success: true, Data: data}
@@ -138,7 +142,14 @@ func (b *Browser) otherTabForSite(target string) *CdpTarget {
 	if err != nil {
 		return nil
 	}
+	currentID := b.CurrentTargetID()
 	for i := range pages {
+		// Never hand back the tab we are already driving: attaching to it would swap the session
+		// onto itself. The origin guard above uses nav.current(), which goes stale after a redirect,
+		// so without this an origin mismatch could select the current target and "switch" nowhere.
+		if pages[i].ID != "" && pages[i].ID == currentID {
+			continue
+		}
 		if originOf(pages[i].URL) == origin {
 			return &pages[i]
 		}
@@ -159,9 +170,13 @@ func (b *Browser) cdpCloseTab(_ context.Context, action *BrowserAction) ActionRe
 	if res != nil {
 		return *res
 	}
-	if originOf(chosen.URL) == originOf(b.nav.current()) && NormalizeURL(chosen.URL) == b.nav.current() {
+	// Identity by TARGET ID. The URL comparison this replaced could not recognise the driven tab
+	// after a redirect (nav.current() holds the URL last navigated TO, not where the tab landed),
+	// so close_tab could close the session's own target -- killing the websocket while still
+	// returning Success, after which every action failed on a dead socket.
+	if chosen.ID != "" && chosen.ID == b.CurrentTargetID() {
 		return ActionResult{Action: ActionCloseTab,
-			Error: "browser: that is the tab you are currently driving; switch to another tab first, then close this one"}
+			Error: "browser: that is the tab you are currently driving; switch to the tab you want to keep first, then close this one"}
 	}
 	if len(pages) == 1 {
 		return ActionResult{Action: ActionCloseTab, Error: "browser: refusing to close the only open tab"}
@@ -196,4 +211,18 @@ func pickTab(pages []CdpTarget, target string, kind ActionKind) (*CdpTarget, *Ac
 	}
 	return nil, &ActionResult{Action: kind,
 		Error: fmt.Sprintf("browser: no open tab whose URL contains %q; call browser_tabs to list them", target)}
+}
+
+// setCurrentTargetID records which CDP target the session is attached to.
+func (b *Browser) setCurrentTargetID(id string) {
+	b.mu.Lock()
+	b.currentTargetID = id
+	b.mu.Unlock()
+}
+
+// CurrentTargetID returns the CDP target the session is driving ("" if unknown).
+func (b *Browser) CurrentTargetID() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.currentTargetID
 }

@@ -24,15 +24,27 @@ func (b *Browser) trustedClick(ctx context.Context, action *BrowserAction) Actio
 		return ActionResult{Action: ActionClick, Error: "no CDP session"}
 	}
 
-	// Resolve the element to its viewport-center coordinates (CSS px), scrolling it into
-	// view first so the point is on-screen. block:'center' keeps it clear of sticky headers.
+	// Resolve coordinates AND hit-test them. Dispatching a mouse event at a point is not the same
+	// guarantee el.click() gave: el.click() always reached the intended element, whereas a
+	// coordinate lands on whatever is topmost. A cookie banner, sticky header or modal over the
+	// target means the overlay is clicked while we report success -- the agent then believes
+	// "Apply" was pressed and fills a form that never opened. elementFromPoint tells us what will
+	// actually receive the event; the viewport check catches an element scrollIntoView could not
+	// bring on-screen (position:fixed, or a scroll container), where a negative coordinate would
+	// otherwise dispatch happily into nothing.
 	coordScript := fmt.Sprintf(`(function(){
 		var el=%s;
 		if(!el)throw new Error(%q);
 		el.scrollIntoView({block:'center',inline:'center'});
 		var r=el.getBoundingClientRect();
 		if(r.width===0&&r.height===0)throw new Error('element has no layout box (hidden or detached)');
-		return {x:r.left+r.width/2,y:r.top+r.height/2};
+		var x=r.left+r.width/2, y=r.top+r.height/2;
+		if(x<0||y<0||x>innerWidth||y>innerHeight)throw new Error('element is outside the viewport at ('+Math.round(x)+','+Math.round(y)+') and cannot be clicked; scroll it into view first');
+		var top=document.elementFromPoint(x,y);
+		var covered=!top||!(top===el||el.contains(top)||top.contains(el));
+		var by='';
+		if(covered&&top){by=(top.tagName||'').toLowerCase()+(top.id?'#'+top.id:'')+(top.className&&top.className.slice?'.'+String(top.className).trim().split(/\s+/)[0]:'');}
+		return {x:x,y:y,covered:covered,by:by};
 	})()`, elementLookupJS(action), staleRefError)
 
 	raw, err := b.session.SendCommand(ctx, "Runtime.evaluate", map[string]any{
@@ -48,8 +60,10 @@ func (b *Browser) trustedClick(ctx context.Context, action *BrowserAction) Actio
 	var ev struct {
 		Result struct {
 			Value struct {
-				X float64 `json:"x"`
-				Y float64 `json:"y"`
+				X       float64 `json:"x"`
+				Y       float64 `json:"y"`
+				Covered bool    `json:"covered"`
+				By      string  `json:"by"`
 			} `json:"value"`
 		} `json:"result"`
 	}
@@ -57,6 +71,17 @@ func (b *Browser) trustedClick(ctx context.Context, action *BrowserAction) Actio
 		return ActionResult{Action: ActionClick, Error: "could not resolve click coordinates: " + e.Error()}
 	}
 	x, y := ev.Result.Value.X, ev.Result.Value.Y
+	if ev.Result.Value.Covered {
+		// Refuse rather than dispatch into an overlay and call it success. Naming the covering
+		// element lets the agent deal with it (dismiss the banner, close the modal) instead of
+		// proceeding on the false belief that the control was pressed.
+		covering := ev.Result.Value.By
+		if covering == "" {
+			covering = "another element"
+		}
+		return ActionResult{Action: ActionClick,
+			Error: fmt.Sprintf("element is covered by %s at the click point, so the click would hit that instead; dismiss the overlay (cookie banner, modal, sticky header) and retry", covering)}
+	}
 
 	// Trusted move -> press -> release at the element center. clickCount:1 on both press
 	// and release is what makes it a click rather than a bare button-down.
@@ -106,12 +131,17 @@ func isFollowableURL(raw string) bool {
 }
 
 // pageTargetIDs snapshots the set of open page-target IDs, for detecting a tab a click opens.
+// Returns nil -- NOT an empty map -- when the tab list could not be read, so callers can tell
+// "no tabs were open" from "I could not tell what was open". They are opposite facts: an empty
+// snapshot makes every tab look newly-opened, so a transient /json/list failure would send the
+// session off to an arbitrary tab the agent never chose, and report the action as successful.
 func (b *Browser) pageTargetIDs() map[string]struct{} {
-	ids := map[string]struct{}{}
 	pages, err := listPageTargets(b.cdpURL(""))
 	if err != nil {
-		return ids
+		log.Warn().Err(err).Msg("browser: could not list tabs before action; not following any new tab this action")
+		return nil
 	}
+	ids := map[string]struct{}{}
 	for _, t := range pages {
 		ids[t.ID] = struct{}{}
 	}

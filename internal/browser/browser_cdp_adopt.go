@@ -82,6 +82,7 @@ func (b *Browser) connectRunningCDP() error {
 	}
 	// Page.enable is what makes javascriptDialogOpening/downloadWillBegin arrive; wire the
 	// handler that answers them so a modal never leaves the renderer blocked.
+	b.setCurrentTargetID(target.ID)
 	b.registerSessionEvents(ctx, sess)
 	return nil
 }

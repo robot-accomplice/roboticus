@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/rs/zerolog/log"
 )
 
 // CdpTarget represents a CDP debugging target.
@@ -36,9 +37,10 @@ type cdpResult struct {
 // by the very loop that is blocked waiting for it).
 type EventHandler func(method string, params json.RawMessage)
 
-// cdpEventQueueSize bounds the event backlog. Events are advisory (dialogs,
-// downloads, target lifecycle); dropping the oldest under a flood is preferable to
-// blocking the read loop, which would stall every in-flight command.
+// cdpEventQueueSize bounds the event backlog for the HANDLED events only (see
+// handledCdpEvents). Events are NOT advisory -- Page.javascriptDialogOpening is the only thing
+// that unblocks a wedged renderer -- which is why the queue is filtered at enqueue rather than
+// absorbing every Network.* frame, and why a drop here is logged as an error.
 const cdpEventQueueSize = 64
 
 // CdpSession wraps a WebSocket connection to a CDP target.
@@ -158,7 +160,14 @@ func (s *CdpSession) SendCommand(ctx context.Context, method string, params any)
 	cmd := cdpCommand{ID: id, Method: method, Params: params}
 	data, _ := json.Marshal(cmd)
 
-	if err := s.conn.Write(ctx, websocket.MessageText, data); err != nil {
+	// The WRITE must NOT inherit the caller's cancellation. coder/websocket tears down the whole
+	// CONNECTION when a write context is cancelled, so a turn that times out or is cancelled
+	// mid-write killed the session outright: reads then self-healed via the recovery path while
+	// clicks (non-idempotent, never retried) stayed permanently dead, with nothing explaining why.
+	// Keep values, drop cancellation, and bound it with the session timeout instead.
+	writeCtx, cancelWrite := context.WithTimeout(context.WithoutCancel(ctx), s.timeout)
+	defer cancelWrite()
+	if err := s.conn.Write(writeCtx, websocket.MessageText, data); err != nil {
 		return nil, fmt.Errorf("cdp send: %w", err)
 	}
 
@@ -209,10 +218,23 @@ func (s *CdpSession) readLoop(ctx context.Context) {
 		// Event frame (no id). Queue it for the dispatch goroutine; never handle it
 		// inline, and never block here -- a stalled handler must not wedge the socket
 		// and strand every pending command.
-		if resp.Method != "" {
+		//
+		// FILTERED at enqueue, and that filter is load-bearing. Page/Runtime/Network are all
+		// enabled, so a real site emits hundreds of Network.* and Runtime.consoleAPICalled
+		// frames per second. Queueing everything meant a burst could evict
+		// Page.javascriptDialogOpening out of a bounded buffer -- and that event is the ONLY
+		// thing that unblocks a renderer sitting on a modal. Dropping it reproduces the exact
+		// hang this plumbing was built to end, with nothing in the log to explain it. Only
+		// frames we actually handle are queued, so the buffer can no longer be flooded by
+		// traffic nobody reads.
+		if resp.Method != "" && handledCdpEvents[resp.Method] {
 			select {
 			case s.events <- cdpEvent{Method: resp.Method, Params: resp.Params}:
 			default:
+				// A handled event we could not queue is a correctness problem, never a
+				// statistic: say so loudly rather than dropping it in silence.
+				log.Error().Str("method", resp.Method).
+					Msg("cdp: event queue full, dropped a HANDLED event; a dialog may go unanswered and wedge the page")
 			}
 		}
 	}
@@ -243,4 +265,12 @@ func FindPageTarget(baseURL string) (*CdpTarget, error) {
 		}
 	}
 	return nil, fmt.Errorf("no page target found")
+}
+
+// handledCdpEvents is the set of CDP events the browser actually acts on. The read loop
+// enqueues ONLY these. Adding a handler means adding its method here; forgetting to is a
+// silent no-op, so keep the two together.
+var handledCdpEvents = map[string]bool{
+	"Page.javascriptDialogOpening": true,
+	"Page.downloadWillBegin":       true,
 }

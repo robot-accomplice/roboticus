@@ -23,21 +23,20 @@ func (b *Browser) cdpNavigate(ctx context.Context, url string) ActionResult {
 	if b.cfg.RequireObservedNavigation && !b.nav.allowNavigate(url) {
 		return ActionResult{Action: ActionNavigate, Error: navReadFirstError(url)}
 	}
-	// Reuse an existing tab for this site rather than navigating a SECOND tab onto it.
-	// Navigating in place is how duplicate contexts for one site appear: the agent decides a
-	// site is not open (or cannot tell), navigates the tab it happens to be on, and now the
-	// site exists twice -- with its form state in one tab and the session in the other. That
-	// is the "tab-mixing" that strands a two-site workflow. Switching also preserves whatever
-	// state the existing tab holds (a part-filled form, an authenticated view), which a fresh
-	// navigation would throw away.
+	// Reuse an existing tab for this site rather than navigating a SECOND tab onto it -- but
+	// then ACTUALLY NAVIGATE that tab to the requested URL. The first version of this stopped
+	// after switching and returned Success for the URL the caller asked for, while the session
+	// sat on whatever path that tab happened to show: ask for /listings/12345, land on /home,
+	// be told you are on /listings/12345. Origin-matching is the right way to pick the TAB and
+	// completely wrong as a substitute for the navigation itself.
+	reused := false
 	if t := b.otherTabForSite(url); t != nil {
 		if err := b.attachToTarget(t); err != nil {
-			log.Warn().Err(err).Str("url", t.URL).Msg("browser: could not switch to existing tab for site")
+			log.Warn().Err(err).Str("url", t.URL).Msg("browser: could not switch to existing tab for site; navigating in place")
 		} else {
-			b.nav.clearReadStamped()
-			data, _ := json.Marshal(map[string]any{"url": t.URL, "title": t.Title, "reused_existing_tab": true})
-			log.Info().Str("url", t.URL).Msg("browser: reused existing tab for site instead of navigating a duplicate")
-			return ActionResult{Action: ActionNavigate, Success: true, Data: data}
+			reused = true
+			log.Info().Str("tab", t.URL).Str("target", url).
+				Msg("browser: reusing the existing tab for this site instead of duplicating it")
 		}
 	}
 	result, err := b.session.SendCommand(ctx, "Page.navigate", map[string]string{"url": url})
@@ -48,6 +47,13 @@ func (b *Browser) cdpNavigate(ctx context.Context, url string) ActionResult {
 	// New page: the prior page's refs are gone, so a selector is again the agent's only lever until it
 	// reads this page. Disarm the selector curb until the next browser_read_page.
 	b.nav.clearReadStamped()
+	if reused {
+		// Report the tab reuse so the agent can tell it changed tabs, not just pages -- the
+		// window it was previously driving is still open behind it.
+		if merged, mErr := json.Marshal(map[string]any{"navigated": url, "reused_existing_tab": true}); mErr == nil {
+			result = merged
+		}
+	}
 	return ActionResult{Action: ActionNavigate, Success: true, Data: result}
 }
 
@@ -360,7 +366,12 @@ func (b *Browser) recoverStaleRef(ctx context.Context, res ActionResult) ActionR
 	if !read.Success {
 		return res
 	}
-	return ActionResult{Action: res.Action, Success: false, Error: staleRefRecoveryError, Data: read.Data}
+	// Carry the notices forward. cdpReadPage DRAINS them, so dropping read.Notices here destroyed
+	// them permanently -- and this path is where they matter most: a click that fired a confirm()
+	// the policy dismissed, and whose ref then went stale, would report only "ref was stale" while
+	// the dismissed dialog (the whole reason notices exist) vanished without trace.
+	return ActionResult{Action: res.Action, Success: false, Error: staleRefRecoveryError,
+		Data: read.Data, Notices: read.Notices}
 }
 
 // cdpTypeScript builds the in-page script that sets a field's value and fires the events a real user
