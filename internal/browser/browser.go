@@ -90,6 +90,11 @@ type ActionResult struct {
 	// download. Reported so a dismissed confirm() is visible rather than presenting as a
 	// click that silently did nothing.
 	Notices []string `json:"notices,omitempty"`
+	// Unconfirmed marks an actuation whose CDP command was delivered to Chrome but whose result
+	// was not observed before cancellation/timeout (ErrSentUnconfirmed). The side effect MAY have
+	// landed. Distinct from a plain failure: the caller must re-read to check state rather than
+	// blindly re-submit, so a weak model does not double-fire a submit.
+	Unconfirmed bool `json:"unconfirmed,omitempty"`
 }
 
 // PageInfo holds basic page metadata.

@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -91,6 +92,13 @@ func (b *Browser) trustedClick(ctx context.Context, action *BrowserAction) Actio
 		{"type": "mouseReleased", "x": x, "y": y, "button": "left", "buttons": 0, "clickCount": 1},
 	} {
 		if _, err := b.session.SendCommand(ctx, "Input.dispatchMouseEvent", mouse); err != nil {
+			// A press/release that was delivered but unconfirmed may have actuated. Report it as
+			// unconfirmed with a re-read instruction, NOT a plain failure: a bare "context
+			// canceled" leads a weak model to re-click and double-fire a submit.
+			if errors.Is(err, ErrSentUnconfirmed) {
+				return ActionResult{Action: ActionClick, Unconfirmed: true,
+					Error: "the click was dispatched but its result was not confirmed before the turn ended, so it MAY have taken effect; read the page to check the current state before clicking again"}
+			}
 			return ActionResult{Action: ActionClick, Error: err.Error()}
 		}
 	}

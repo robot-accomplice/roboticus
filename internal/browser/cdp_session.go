@@ -3,6 +3,7 @@ package browser
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -13,6 +14,13 @@ import (
 	"github.com/coder/websocket"
 	"github.com/rs/zerolog/log"
 )
+
+// ErrSentUnconfirmed marks a CDP command that was written to Chrome but whose response was not
+// observed before the context was cancelled or the wait timed out. The command MAY have taken
+// effect. For an actuation command (a click's mouse dispatch, a submit) the caller must surface
+// this as "may have landed -- re-read before retrying" rather than a plain failure, so a weak
+// model does not re-submit and double-fire the side effect.
+var ErrSentUnconfirmed = errors.New("command sent but result unconfirmed")
 
 // CdpTarget represents a CDP debugging target.
 type CdpTarget struct {
@@ -171,6 +179,11 @@ func (s *CdpSession) SendCommand(ctx context.Context, method string, params any)
 		return nil, fmt.Errorf("cdp send: %w", err)
 	}
 
+	// The command is now DELIVERED to Chrome. A cancellation or timeout from here on means the
+	// response was not observed -- NOT that the command did not run. For an actuation command (a
+	// mouse dispatch behind a click, a form submit) the side effect may already have landed, so the
+	// caller must not treat this as "nothing happened" and blindly retry. Wrap both post-write exits
+	// in ErrSentUnconfirmed so the actuation layer can tell the model to re-read before re-acting.
 	select {
 	case res := <-ch:
 		if res.Err != nil {
@@ -178,9 +191,9 @@ func (s *CdpSession) SendCommand(ctx context.Context, method string, params any)
 		}
 		return res.Result, nil
 	case <-ctx.Done():
-		return nil, ctx.Err()
+		return nil, fmt.Errorf("cdp command %q: %w: %w", method, ErrSentUnconfirmed, ctx.Err())
 	case <-time.After(s.timeout):
-		return nil, fmt.Errorf("cdp command %q timed out", method)
+		return nil, fmt.Errorf("cdp command %q timed out after send: %w", method, ErrSentUnconfirmed)
 	}
 }
 

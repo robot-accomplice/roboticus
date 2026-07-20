@@ -88,7 +88,13 @@ func isRecoverable(errMsg string) bool {
 
 func isIdempotent(kind ActionKind) bool {
 	switch kind {
-	case ActionNavigate, ActionScreenshot, ActionPDF, ActionEvaluate,
+	// ActionEvaluate is deliberately NOT here: isActuationKind (browser_mode.go) classes it as
+	// actuation because arbitrary JS can submit a form or issue a POST, and it is approval-gated
+	// as the one RCE-equivalent surface. Auto-re-running it on socket recovery would fire that
+	// side effect a SECOND time below the approval layer (the model never chose the retry) --
+	// a double-submit with no receipt. A read/observe kind is safe to replay; an actuation kind
+	// is not.
+	case ActionNavigate, ActionScreenshot, ActionPDF,
 		ActionGetCookies, ActionReadPage, ActionGoBack, ActionGoForward, ActionReload:
 		return true
 	default:
