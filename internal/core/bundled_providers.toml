@@ -116,6 +116,22 @@ api_key_env = "MOONSHOT_API_KEY"
 cost_per_input_token = 0.000001
 cost_per_output_token = 0.000002
 
+# Kimi coding SUBSCRIPTION (Kimi Code / "Kimi for Coding"), distinct from the
+# pay-per-token moonshot API above: the subscription is billed as a flat monthly
+# membership and is served over an Anthropic-compatible endpoint (POST
+# <url>/v1/messages, x-api-key auth, anthropic-version header), not the OpenAI
+# /v1/chat/completions path. Models: k3, kimi-for-coding, kimi-for-coding-highspeed.
+# Per-token cost is 0 here because the subscription does not meter tokens; routing
+# treats it as free rather than burning the pay-per-token API budget.
+[providers.kimi]
+url = "https://api.kimi.com/coding"
+tier = "T2"
+format = "anthropic"
+chat_path = "/v1/messages"
+auth_header = "x-api-key"
+cost_per_input_token = 0.0
+cost_per_output_token = 0.0
+
 [providers.deepseek]
 url = "https://api.deepseek.com"
 tier = "T3"
