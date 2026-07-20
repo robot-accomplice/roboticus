@@ -24,6 +24,9 @@ func BrowserStatus(b browser.Runtime) http.HandlerFunc {
 // BrowserStart launches the browser process.
 func BrowserStart(b browser.Runtime) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if browserLifecycleForbiddenForLoopback(w, r, "start") {
+			return
+		}
 		if err := b.Start(); err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
@@ -35,12 +38,32 @@ func BrowserStart(b browser.Runtime) http.HandlerFunc {
 // BrowserStop terminates the browser process.
 func BrowserStop(b browser.Runtime) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if browserLifecycleForbiddenForLoopback(w, r, "stop") {
+			return
+		}
 		if err := b.Stop(); err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "stopped"})
 	}
+}
+
+// browserLifecycleForbiddenForLoopback blocks browser process start/stop for a caller admitted only
+// by the unauthenticated-loopback fallback (no api_key configured), the same gate the action
+// endpoint applies to state-changing actions. A keyless local process has no business controlling
+// the operator's Chrome lifecycle -- stopping it mid-workflow is a local DoS. Observation still auto-
+// starts the browser via the action path, so this does not break keyless diagnostics. Returns true
+// (and writes the 403) when the request must be refused.
+func browserLifecycleForbiddenForLoopback(w http.ResponseWriter, r *http.Request, verb string) bool {
+	if IsUnauthenticatedLoopback(r.Context()) {
+		writeError(w, http.StatusForbidden,
+			"browser "+verb+" over HTTP requires an API key: this request was admitted only because it came "+
+				"from loopback with no api_key configured, which proves nothing about the caller. Configure "+
+				"security.api_key to control the browser process lifecycle over HTTP.")
+		return true
+	}
+	return false
 }
 
 // browserActionRequest is the JSON body for the action endpoint.

@@ -112,7 +112,12 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 			// browser handing back a freshly re-read page) had to return nil error instead -- and
 			// were then recorded as "success" while failing.
 			if result != nil && strings.TrimSpace(result.Output) != "" {
-				output = result.Output + "\n" + output
+				// The tool's own Output on the error path (e.g. browser_read_page handing back a freshly
+				// re-read page alongside a stale-ref error) is untrusted web content and must get the SAME
+				// L4 injection defense as the success path -- otherwise a hostile page recorded here is the
+				// exact cross-turn residual the success-path scan closes, on a path that skipped it.
+				defended := l.scanAndDefendToolOutput(ctx, session, execToolName, result.Output)
+				output = defended + "\n" + output
 			}
 			l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, "error", true, toolDuration)
 			continue
