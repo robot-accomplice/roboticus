@@ -62,9 +62,11 @@ func describeClickAudit(data json.RawMessage) string {
 		return ""
 	}
 	var a struct {
-		Element string `json:"element"`
-		Label   string `json:"label"`
-		URL     string `json:"post_click_url"`
+		Element string  `json:"element"`
+		Label   string  `json:"label"`
+		URL     string  `json:"post_click_url"`
+		X       float64 `json:"x"`
+		Y       float64 `json:"y"`
 	}
 	if json.Unmarshal(data, &a) != nil {
 		return ""
@@ -74,6 +76,12 @@ func describeClickAudit(data json.RawMessage) string {
 		b.WriteString(" (" + a.Element)
 		if a.Label != "" {
 			b.WriteString(" \"" + a.Label + "\"")
+		}
+		// Coordinates persist into the durable tool_calls output (RCA-1 intended to capture them but
+		// they lived only in Metadata, which the recorder drops): "where on the page" the trusted
+		// event was dispatched is part of root-causing a mis-click.
+		if a.X != 0 || a.Y != 0 {
+			fmt.Fprintf(&b, " at %.0f,%.0f", a.X, a.Y)
 		}
 		b.WriteString(")")
 	}

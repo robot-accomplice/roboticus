@@ -103,7 +103,15 @@ func (b *Browser) trustedClick(ctx context.Context, action *BrowserAction) Actio
 			// unconfirmed with a re-read instruction, NOT a plain failure: a bare "context
 			// canceled" leads a weak model to re-click and double-fire a submit.
 			if errors.Is(err, ErrSentUnconfirmed) {
-				return ActionResult{Action: ActionClick, Unconfirmed: true,
+				// This is the audit trail's MOST important case, not a throwaway failure: an
+				// unconfirmed click at the turn boundary may have autonomously actuated (a submit),
+				// and it is exactly the "un-root-causable autonomous submission" the RCA-1 audit
+				// exists for. Attach the resolved element + coordinates already in hand (post-URL is
+				// unavailable -- the same cancellation that raised ErrSentUnconfirmed would fail the
+				// document.URL read -- so omit it rather than spend a doomed call on a dead ctx).
+				audit := clickAudit{X: x, Y: y, Tag: ev.Result.Value.Tag, Element: ev.Result.Value.Desc, Label: ev.Result.Value.Label}
+				data, _ := json.Marshal(audit)
+				return ActionResult{Action: ActionClick, Unconfirmed: true, Data: data,
 					Error: "the click was dispatched but its result was not confirmed before the turn ended, so it MAY have taken effect; read the page to check the current state before clicking again"}
 			}
 			return ActionResult{Action: ActionClick, Error: err.Error()}

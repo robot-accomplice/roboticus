@@ -318,11 +318,25 @@ func (l *Loop) addToolResultAndRecord(ctx context.Context, session *Session, tc 
 		// prior pages' content for a budget problem it does not have. 0 (unknown window) stays
 		// conservative and drops the text.
 		keepText := false
+		windowTokens := 0
 		if l.context != nil {
-			w := l.context.ModelContextWindow()
-			keepText = w >= largeContextWindowKeepsSupersededText
+			windowTokens = l.context.ModelContextWindow()
+			keepText = windowTokens >= largeContextWindowKeepsSupersededText
 		}
-		compactSupersededReadPages(session, keepText)
+		if n := compactSupersededReadPages(session, keepText); n > 0 {
+			// Dropping page text the agent read is a mid-turn context mutation an RCA must be able to
+			// see ("why did the multi-page comparison lose page 1?"), not a silent SetMessages.
+			if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+				obs.RecordEvent("superseded_read_pages_compacted", "info",
+					"older browser_read_page results compacted",
+					"A newer browser_read_page superseded earlier reads; the framework reclaimed their dead element refs, and (on a small context window) their page text, to avoid a context overflow that would end the workflow. The live read is untouched.",
+					map[string]any{
+						"compacted_reads":      n,
+						"page_text_dropped":    !keepText,
+						"model_context_window": windowTokens,
+					})
+			}
+		}
 	}
 	l.recordToolExecution(ctx, ToolExecutionRecord{
 		TurnID:     core.TurnIDFromCtx(ctx),

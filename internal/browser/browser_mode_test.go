@@ -98,3 +98,28 @@ func TestAssistedModeIsNotActuating(t *testing.T) {
 		t.Fatal("autonomous must still resolve to autonomous")
 	}
 }
+
+// HTTP-1: the unauthenticated-loopback HTTP gate keys on IsStateChangingKind. It must cover every
+// action that changes what the operator's authenticated browser is doing -- actuation, navigation,
+// tab management, AND history navigation (reload re-fires the current request; back/forward move the
+// real browser) -- while leaving pure observation open for local diagnostics.
+func TestIsStateChangingKind(t *testing.T) {
+	stateChanging := []ActionKind{
+		ActionClick, ActionType, ActionSetFileInput, ActionEvaluate, ActionClearCookies,
+		ActionNavigate, ActionSwitchTab, ActionCloseTab,
+		ActionReload, ActionGoBack, ActionGoForward,
+	}
+	for _, k := range stateChanging {
+		if !IsStateChangingKind(k) {
+			t.Errorf("%s changes browser/page state and must be gated over unauthenticated HTTP", k)
+		}
+	}
+	observation := []ActionKind{
+		ActionReadPage, ActionScreenshot, ActionGetCookies, ActionListTabs, ActionPDF,
+	}
+	for _, k := range observation {
+		if IsStateChangingKind(k) {
+			t.Errorf("%s is pure observation and must stay open for local diagnostics", k)
+		}
+	}
+}

@@ -48,7 +48,10 @@ const supersededReadNote = "[superseded: a newer browser_read_page replaced this
 // front of it is the cost with none of the use.
 //
 // The live read -- the only actionable one -- is left completely untouched, elements included.
-func compactSupersededReadPages(session *Session, keepText bool) {
+// compactSupersededReadPages returns the number of superseded reads it compacted, so the caller can
+// record the context mutation (dropping page text the agent read is a mid-turn state change an RCA
+// must be able to see, not a silent SetMessages).
+func compactSupersededReadPages(session *Session, keepText bool) int {
 	msgs := session.Messages()
 
 	newest := -1
@@ -59,10 +62,10 @@ func compactSupersededReadPages(session *Session, keepText bool) {
 		}
 	}
 	if newest < 0 {
-		return
+		return 0
 	}
 
-	changed := false
+	compactedCount := 0
 	out := make([]llm.Message, len(msgs))
 	copy(out, msgs)
 	for i := 0; i < newest; i++ {
@@ -74,11 +77,12 @@ func compactSupersededReadPages(session *Session, keepText bool) {
 			continue
 		}
 		out[i].Content = compacted
-		changed = true
+		compactedCount++
 	}
-	if changed {
+	if compactedCount > 0 {
 		session.SetMessages(out)
 	}
+	return compactedCount
 }
 
 // stripReadPageElements rewrites one read_page payload without its element set, preserving url,

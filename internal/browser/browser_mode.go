@@ -107,7 +107,12 @@ func IsStateChangingKind(k ActionKind) bool {
 		return true
 	}
 	switch k {
-	case ActionNavigate, ActionSwitchTab, ActionCloseTab:
+	// navigate + tab management + history navigation. reload re-issues the current page's request
+	// (re-firing a POST or a side-effecting GET on the operator's authenticated tab); go_back/
+	// go_forward move that real browser. For a keyless loopback caller these are not "pure
+	// observation" -- they change what the operator's logged-in browser is doing -- so they are
+	// gated over unauthenticated HTTP alongside navigate.
+	case ActionNavigate, ActionSwitchTab, ActionCloseTab, ActionReload, ActionGoBack, ActionGoForward:
 		return true
 	default:
 		return false

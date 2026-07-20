@@ -50,9 +50,15 @@ func recordActuationOutcome(ctx context.Context, tctx *Context, action *browser.
 	}
 
 	// Absence of evidence is recorded as absence: only the browser's own verdict sets this, never a
-	// model claim. A failure records WHY -- the detail is what a later RCA reads.
+	// model claim. A failure records WHY -- the detail is what a later RCA reads. A delivered-but-
+	// unconfirmed actuation (CANCEL-1) is recorded as UNVERIFIED, not failed: "we hold no proof it
+	// succeeded" is the honest terminal state for an action that may have landed, and recording it
+	// as failed would assert the opposite of what happened.
 	terminal, detail := db.ActuationSuccess, ""
-	if !res.Success {
+	switch {
+	case res.Unconfirmed:
+		terminal, detail = db.ActuationUnverified, res.Error
+	case !res.Success:
 		terminal, detail = db.ActuationFailed, res.Error
 	}
 	_ = db.RecordActuation(ctx, tctx.Store, tctx.SessionID, pageKey, kind, terminal, detail)

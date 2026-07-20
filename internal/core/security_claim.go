@@ -147,6 +147,15 @@ func ClaimSecurityConfigFromConfig(cfg *Config) ClaimSecurityConfig {
 	if level, ok := ParseAuthorityLevel(cfg.Security.APIAuthority); ok {
 		sec.APIAuthority = level
 	}
+	// The injection-caution ceiling is an operator-owned knob (security.threat_caution_ceiling):
+	// it caps authority once injection is suspected. It was surfaced (validated, healed, dashboard-
+	// rendered) but never read here, so the configured value had zero runtime effect and the ceiling
+	// was always the hardcoded External default -- a wired-but-inert seam. Read it like the others;
+	// validation already bounds it to {External, Peer, SelfGenerated} so it can never be raised to
+	// Operator (a hijacked operator turn is still capped below Operator).
+	if level, ok := ParseAuthorityLevel(cfg.Security.ThreatCautionCeiling); ok {
+		sec.ThreatCautionCeiling = level
+	}
 	return sec
 }
 

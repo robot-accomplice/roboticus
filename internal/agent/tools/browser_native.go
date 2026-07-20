@@ -79,6 +79,18 @@ func runBrowserAction(ctx context.Context, tctx *Context, action *browser.Browse
 	}
 	res := tctx.Browser.Execute(ctx, action)
 	recordActuationOutcome(ctx, tctx, action, res)
+	// A delivered-but-unconfirmed actuation (CANCEL-1) is NOT a failure and must not be framed as
+	// one: it may have taken effect, so "Browser action failed" would pull a weak model to re-click
+	// and double-fire a submit, and would misrecord the state. res.Error already carries the "may
+	// have taken effect; read the page" instruction; keep the resolved-target audit (res.Data, folded
+	// into the durable output via describeClickAudit) as the RCA evidence for a possibly-real action.
+	if res.Unconfirmed {
+		out := res.Error + describeClickAudit(res.Data)
+		if rp := captureActuationReceipt(ctx, tctx, "unconfirmed-"+string(action.Kind)); rp != "" {
+			out += "\nReceipt saved: " + rp
+		}
+		return res, &Result{Output: out, Source: "builtin", Outcome: OutcomeUnconfirmed, Metadata: res.Data}
+	}
 	if !res.Success {
 		// The browser layer KNOWS (ActionResult.Success). Report it structurally instead of only in
 		// prose: this is the site that used to destroy the fact. Returning a Go error here is not an

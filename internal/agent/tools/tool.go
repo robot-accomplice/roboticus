@@ -171,6 +171,11 @@ const (
 	OutcomeFailed
 	// OutcomePartial: some of the requested work succeeded. Carries a claim of neither.
 	OutcomePartial
+	// OutcomeUnconfirmed: the action was DELIVERED to the browser but its result was not observed
+	// before the turn ended (a mid-flight cancellation/timeout). It MAY have taken effect. Distinct
+	// from OutcomeFailed on purpose: labelling a possibly-landed submit "failed" pulls a weak model
+	// to re-click (double-submit) and misrecords the state for an RCA. The honest answer is "unknown".
+	OutcomeUnconfirmed
 )
 
 // String renders the outcome for the recorded trail (tool_calls.status).
@@ -182,6 +187,8 @@ func (o Outcome) String() string {
 		return "failed"
 	case OutcomePartial:
 		return "partial"
+	case OutcomeUnconfirmed:
+		return "unconfirmed"
 	default:
 		return "unknown"
 	}
