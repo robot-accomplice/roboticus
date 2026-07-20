@@ -154,15 +154,16 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	// through the ref-constrained decode before anything else acts on it. Runs first so the no-tool
 	// backstop sees the already-grounded (or dropped) call.
 	l.enforceGroundedActuationRef(ctx, req, resp)
-	// Narrate-stop perseverance: mid-web-workflow (a live read set exists) a no-tool-call turn is almost
-	// always the model narrating its next action instead of emitting it ("Next, I will fill in Full
-	// Name...") and finalizing at the form. That is a SHAPING gap the phrase-based
-	// draftWarrantsConstrainedRouter misses, so add a SEMANTIC trigger: with refs in hand, force the
-	// constrained router, which either emits the next grounded actuation (2A-enum'd) or, via its
-	// DIRECT_ANSWER branch, confirms the turn is genuinely done. Only meaningful when no tool call was
-	// emitted (applyLittleLambBackstop returns early otherwise).
+	// Narrate-stop perseverance: mid-web-workflow (a live read set exists) a no-tool-call turn is often
+	// the model narrating its next action instead of emitting it ("Next, I will fill in Full Name...")
+	// and finalizing at the form. That is a SHAPING gap the phrase-based draftWarrantsConstrainedRouter
+	// misses on turns not classified as direct-execution, so pass the web-actuation context as an
+	// execution-context qualifier: narration (a promissory draft) is force-routed to the constrained
+	// router, while a SUBSTANTIVE answer on the same turn is still trusted and kept. Passing it as a
+	// blanket OR here (as this did through v1.6.0 HEAD) reinstated the v1.3.9 over-fire regression by
+	// force-tooling correct final answers on every post-read turn.
 	midWebActuationTurn := l.browser != nil && len(l.browser.CurrentRefs()) > 0
-	l.applyLittleLambBackstop(ctx, req, resp, draftWarrantsConstrainedRouter(session, resp.Content) || midWebActuationTurn)
+	l.applyLittleLambBackstop(ctx, req, resp, draftWarrantsConstrainedRouter(session, resp.Content, midWebActuationTurn))
 
 	route := routeForInferenceOutcome(req.Model, resp.Provider, resp.Model)
 	logThinkResponse(turn, session, route, resp)

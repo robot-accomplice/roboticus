@@ -133,12 +133,16 @@ func (b *refStubBrowser) Execute(_ context.Context, _ *browser.BrowserAction) br
 func (b *refStubBrowser) CurrentRefs() []string { return b.refs }
 func (b *refStubBrowser) CurrentURL() string    { return "" }
 
-// TestLoop_MidWebNarrateStopForcesActuation pins the narrate-stop perseverance fix: mid-web-workflow
-// (a live read set exists), a no-tool-call turn whose draft is a SUBSTANTIVE narration of the next
-// action ("I will now fill in the first name field") is exactly the finalize-instead-of-act failure the
-// phrase-based draftWarrantsConstrainedRouter misses. The semantic mid-web trigger must force the
-// constrained router so the turn actuates instead of finalizing. Control: with no live refs, the same
-// substantive draft is left alone (no force), proving the trigger is the browser state, not the phrase.
+// TestLoop_MidWebNarrateStopForcesActuation pins the narrate-stop perseverance fix AND its bound:
+// mid-web-workflow (a live read set exists), a no-tool-call turn whose draft is PROMISSORY narration
+// of the next action ("Next, I will fill in the first name field") is the finalize-instead-of-act
+// failure the phrase-based draftWarrantsConstrainedRouter misses on a non-execution-classified turn;
+// the mid-web trigger makes it an execution context so narration is force-routed to the constrained
+// router. But a SUBSTANTIVE answer on the SAME turn (refs still live) must be trusted and kept -- the
+// mid-web signal is an execution-context qualifier on the promissory branch, NOT a blanket override.
+// Passing it as a blanket OR (the v1.6.0-HEAD bug) force-tooled correct final answers on every
+// post-read turn, reinstating the v1.3.9 over-fire regression. The substantive-draft case below FAILS
+// on that old code and passes only once the guard is restored.
 func TestLoop_MidWebNarrateStopForcesActuation(t *testing.T) {
 	sidecar := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{
@@ -147,11 +151,8 @@ func TestLoop_MidWebNarrateStopForcesActuation(t *testing.T) {
 	}))
 	defer sidecar.Close()
 
-	// A substantive next-action narration with NO inability/placeholder/promissory phrasing.
-	narration := "The application form is open. I will now fill in the first name field."
-
-	run := func(refs []string) (Action, *recordingObserver) {
-		mock := &requestCapturingCompleter{responses: []*llm.Response{{Content: narration, FinishReason: "stop"}}}
+	run := func(draft string, refs []string) (Action, *recordingObserver) {
+		mock := &requestCapturingCompleter{responses: []*llm.Response{{Content: draft, FinishReason: "stop"}}}
 		loop := NewLoop(DefaultLoopConfig(), LoopDeps{
 			LLM:        mock,
 			Context:    NewContextBuilder(DefaultContextConfig()),
@@ -169,12 +170,19 @@ func TestLoop_MidWebNarrateStopForcesActuation(t *testing.T) {
 		return action, obs
 	}
 
-	// Live ref set -> mid-web narrate-stop -> the router is forced and actuates.
-	if action, obs := run([]string{"e12"}); action != ActionAct || !observerSawEvent(obs, "littlelamb_tool_call_forced") {
-		t.Fatalf("mid-web narrate-stop must force an actuation: action=%v events=%v", action, obs.events)
+	// PROMISSORY narration ("Next, I will...") + live refs -> mid-web execution context -> forced.
+	promissory := "Next, I will fill in the first name field."
+	if action, obs := run(promissory, []string{"e12"}); action != ActionAct || !observerSawEvent(obs, "littlelamb_tool_call_forced") {
+		t.Fatalf("mid-web promissory narration must force an actuation: action=%v events=%v", action, obs.events)
 	}
-	// No live ref set -> the same substantive draft is NOT force-tooled (trigger is browser state, not phrase).
-	if action, _ := run(nil); action == ActionAct {
-		t.Fatalf("without a live ref set a substantive draft must not be force-tooled; got ActionAct")
+	// SUBSTANTIVE answer + live refs -> the guard must KEEP it (regression case; fails on the
+	// v1.6.0-HEAD blanket-OR that force-tooled every post-read turn).
+	substantive := "The form shows the first name is already filled as Jon and the email field contains jon@example.com, so the application is complete."
+	if action, obs := run(substantive, []string{"e12"}); action == ActionAct {
+		t.Fatalf("a substantive answer on a web turn must NOT be force-tooled (v1.3.9 over-fire guard); got ActionAct events=%v", obs.events)
+	}
+	// Promissory narration with NO live ref set and not a direct-execution turn -> not forced.
+	if action, _ := run(promissory, nil); action == ActionAct {
+		t.Fatalf("without a live ref set a promissory draft must not be force-tooled off a plain turn; got ActionAct")
 	}
 }
