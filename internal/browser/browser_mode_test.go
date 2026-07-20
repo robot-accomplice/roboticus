@@ -14,8 +14,10 @@ func TestNormalizeMode_FailClosed(t *testing.T) {
 			t.Fatalf("NormalizeMode(%q) = %q, want shadow (fail-closed)", raw, got)
 		}
 	}
-	if NormalizeMode("assisted") != ModeAssisted {
-		t.Fatal("assisted must resolve to ModeAssisted")
+	// "assisted" fails closed to shadow: its approval gate was never built, so it must not
+	// actuate. See TestAssistedModeIsNotActuating.
+	if NormalizeMode("assisted") != ModeShadow {
+		t.Fatal("assisted must fail closed to shadow (its approval gate is unbuilt)")
 	}
 	if NormalizeMode(" AUTONOMOUS ") != ModeAutonomous {
 		t.Fatal("autonomous must resolve to ModeAutonomous (case/space-insensitive)")
@@ -57,18 +59,42 @@ func TestExecute_ShadowModeRefusesActuation(t *testing.T) {
 }
 
 // TestExecute_ModeGateAllowsReadAndNonShadowActuation proves the gate is narrow: read/observe is not
-// blocked by shadow, and assisted/autonomous do not apply the shadow actuation block (they proceed
+// blocked by shadow, and autonomous does not apply the shadow actuation block (it proceeds
 // past the mode gate and only fail later on "browser not running" in this unit context).
 func TestExecute_ModeGateAllowsReadAndNonShadowActuation(t *testing.T) {
 	b := NewBrowser(BrowserConfig{Mode: "shadow"})
 	if res := b.Execute(context.Background(), &BrowserAction{Kind: ActionReadPage}); strings.Contains(res.Error, "shadow mode") {
 		t.Fatalf("read_page must NOT be blocked by shadow mode, got %q", res.Error)
 	}
-	for _, mode := range []string{"assisted", "autonomous"} {
+	for _, mode := range []string{"autonomous"} {
 		b := NewBrowser(BrowserConfig{Mode: mode})
 		res := b.Execute(context.Background(), &BrowserAction{Kind: ActionClick, Selector: "#x"})
 		if strings.Contains(res.Error, "shadow mode") {
 			t.Fatalf("mode=%q must not apply the shadow actuation block, got %q", mode, res.Error)
 		}
+	}
+}
+
+// "assisted" is a named safety mode whose approval gate was never built. It MUST fail
+// closed to shadow (refuse actuation), never actuate like autonomous, and it must announce
+// itself so the operator's choice between shadow and autonomous is deliberate. Regression
+// guard for the v1.6.0 premortem SEC-1 finding: assisted was byte-identical to autonomous.
+func TestAssistedModeIsNotActuating(t *testing.T) {
+	if got := NormalizeMode("assisted"); got != ModeShadow {
+		t.Fatalf("assisted must resolve to shadow (its approval gate is unbuilt); got %q", got)
+	}
+	if got := NormalizeMode("ASSISTED "); got != ModeShadow {
+		t.Fatalf("assisted normalization must be case/space-insensitive -> shadow; got %q", got)
+	}
+	if AssistedModeUnavailableWarning("assisted") == "" {
+		t.Fatal("assisted must produce a loud startup warning")
+	}
+	for _, other := range []string{"shadow", "autonomous", "", "bogus"} {
+		if AssistedModeUnavailableWarning(other) != "" {
+			t.Errorf("only assisted should warn; %q did", other)
+		}
+	}
+	if NormalizeMode("autonomous") != ModeAutonomous {
+		t.Fatal("autonomous must still resolve to autonomous")
 	}
 }

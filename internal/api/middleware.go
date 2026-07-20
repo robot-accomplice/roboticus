@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"roboticus/internal/api/routes"
 	"strings"
 	"time"
 
@@ -131,6 +132,7 @@ func APIKeyAuth(apiKey string) func(http.Handler) http.Handler {
 				host, _, _ := net.SplitHostPort(r.RemoteAddr)
 				ip := net.ParseIP(host)
 				if ip != nil && ip.IsLoopback() {
+					r = r.WithContext(routes.WithUnauthenticatedLoopback(r.Context()))
 					next.ServeHTTP(w, r)
 					return
 				}

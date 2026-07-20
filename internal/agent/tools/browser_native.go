@@ -460,7 +460,7 @@ type BrowserEvaluateTool struct{}
 
 func (t *BrowserEvaluateTool) Name() string { return "browser_evaluate" }
 func (t *BrowserEvaluateTool) Description() string {
-	return "Read computed state from the current page in the managed browser and return the result: a value, a count, whether an element exists, a computed style. READ-ONLY. Never use it to click, type, submit, or otherwise change the page, and it will refuse such scripts. A JavaScript .click() is an untrusted event that many real controls ignore, and acting this way also skips following a click into a new tab and the actuation receipt trail, so it tends to silently do nothing. To ACT on the page, call browser_read_page and then browser_click / browser_type / browser_set_file_input with the element's ref."
+	return "Read computed state from the current page in the managed browser and return the result: a value, a count, whether an element exists, a computed style. READ-ONLY: use it to observe, never to act. Scripts that obviously actuate (clicking, typing, submitting, fetch/XHR) are refused, but treat that as a guardrail against habit, NOT a guarantee -- do not go looking for a spelling that gets past it. A JavaScript .click() is an untrusted event that many real controls ignore, and acting this way also skips following a click into a new tab and the actuation receipt trail, so it tends to silently do nothing. To ACT on the page, call browser_read_page and then browser_click / browser_type / browser_set_file_input with the element's ref."
 }
 func (t *BrowserEvaluateTool) Risk() RiskLevel { return RiskDangerous }
 func (t *BrowserEvaluateTool) ParameterSchema() json.RawMessage {

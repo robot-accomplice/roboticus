@@ -16,23 +16,42 @@ const (
 	// evaluate/clear_cookies) is REFUSED and staged, never executed. It is the DEFAULT and the
 	// fail-closed resolution of any unknown/unset mode.
 	ModeShadow ExecutionMode = "shadow"
-	// ModeAssisted allows actuation; the irreversible action is gated for human approval via structural
-	// element-role detection at actuation (assisted-mode gating = follow-up increment).
+	// ModeAssisted is NOT IMPLEMENTED and resolves to ModeShadow. It was declared to mean "actuation
+	// allowed, but each irreversible action gated for human approval" -- and that gate was never built:
+	// Execute tests only for ModeShadow, so `assisted` actuated exactly like `autonomous` while its own
+	// documentation promised a human in the loop. A named safety control that does not exist is worse
+	// than no control, because it buys confidence nobody earned: an operator who knew it was absent
+	// would have stayed in shadow. Until the gate exists this resolves fail-closed, and the operator is
+	// told loudly (see AssistedModeUnavailableWarning) so the choice between shadow and autonomous is
+	// made deliberately rather than inherited from a comment.
 	ModeAssisted ExecutionMode = "assisted"
 	// ModeAutonomous allows actuation without per-action approval (still subject to [approvals] config).
 	ModeAutonomous ExecutionMode = "autonomous"
 )
+
+// AssistedModeUnavailableWarning is the startup diagnostic for an instance configured
+// `mode = "assisted"`. Returns "" for every other value. Surfaced loudly at browser start rather
+// than from NormalizeMode, which runs per action and would drown the log.
+func AssistedModeUnavailableWarning(raw string) string {
+	if ExecutionMode(strings.ToLower(strings.TrimSpace(raw))) != ModeAssisted {
+		return ""
+	}
+	return `browser mode "assisted" is NOT IMPLEMENTED and has been resolved to "shadow" (actuation refused). ` +
+		`Assisted was documented as gating each irreversible action for human approval; that gate does not exist, ` +
+		`so the mode actuated identically to "autonomous". Set browser.mode explicitly: "shadow" to plan only, ` +
+		`or "autonomous" to allow the agent to actuate without per-action approval.`
+}
 
 // NormalizeMode maps operator config to an ExecutionMode, FAIL-CLOSED: an empty, unknown, or
 // misconfigured value resolves to ModeShadow (block actuation) — never to autonomous. This is what
 // makes an unconfigured or typo'd instance safe by default instead of auto-actuating.
 func NormalizeMode(raw string) ExecutionMode {
 	switch ExecutionMode(strings.ToLower(strings.TrimSpace(raw))) {
-	case ModeAssisted:
-		return ModeAssisted
 	case ModeAutonomous:
 		return ModeAutonomous
 	default:
+		// "assisted" lands here deliberately: its approval gate is unbuilt, so it must NOT actuate.
+		// It resolves to shadow like any unknown value; AssistedModeUnavailableWarning explains why.
 		return ModeShadow
 	}
 }
@@ -50,3 +69,9 @@ func isActuationKind(k ActionKind) bool {
 		return false
 	}
 }
+
+// IsActuationKind reports whether an action mutates page/browser state or can take an
+// irreversible real-world side effect. Exported so surfaces OUTSIDE the agent loop -- the
+// HTTP action endpoint in particular -- can apply the same classification rather than
+// inventing a second, drifting list of "dangerous" kinds.
+func IsActuationKind(k ActionKind) bool { return isActuationKind(k) }

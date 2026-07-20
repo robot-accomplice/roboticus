@@ -68,6 +68,21 @@ func BrowserAction(b browser.Runtime) http.HandlerFunc {
 			return
 		}
 
+		// A request admitted only by the loopback fallback proved NOTHING about who sent it:
+		// any local process can produce one. This endpoint reaches Browser.Execute directly,
+		// without the agent loop's approval manager or authority resolution, so letting such a
+		// caller actuate would hand the operator's real, logged-in browser to anything running
+		// on the machine -- submit a form, POST via evaluate, clear cookies -- with no approval,
+		// no receipt and no ledger row. Observation stays open so local tooling and diagnostics
+		// keep working; acting requires a configured API key.
+		if browser.IsActuationKind(req.Action) && IsUnauthenticatedLoopback(r.Context()) {
+			writeError(w, http.StatusForbidden,
+				"browser actuation over HTTP requires an API key: this request was admitted only because it came "+
+					"from loopback with no api_key configured, which proves nothing about the caller. Read-only "+
+					"browser actions remain available. Configure security.api_key to actuate over HTTP.")
+			return
+		}
+
 		action := &browser.BrowserAction{
 			Kind:     req.Action,
 			URL:      req.URL,

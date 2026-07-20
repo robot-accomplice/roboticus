@@ -164,6 +164,11 @@ func (b *Browser) startLocked() error {
 	if b.IsRunning() {
 		return nil
 	}
+	// A misrepresented safety mode must be loud, not silent: warn once per start that "assisted"
+	// does not gate anything and has been downgraded to shadow.
+	if w := AssistedModeUnavailableWarning(b.cfg.Mode); w != "" {
+		log.Warn().Str("configured_mode", b.cfg.Mode).Msg(w)
+	}
 	if b.cfg.Backend != BackendNativeCDP {
 		if b.backend == nil || !b.backend.IsAvailable() {
 			err := b.unsupportedBackendError()
@@ -362,7 +367,7 @@ func (b *Browser) Execute(ctx context.Context, action *BrowserAction) ActionResu
 		return ActionResult{
 			Action:  action.Kind,
 			Success: false,
-			Error:   fmt.Sprintf("shadow mode: %q is plan-only and was STAGED, not executed. Record the intended action in your plan; the operator must promote the browser execution mode to assisted or autonomous to actuate.", action.Kind),
+			Error:   fmt.Sprintf("shadow mode: %q is plan-only and was STAGED, not executed. Record the intended action in your plan; the operator must set browser.mode to \"autonomous\" to actuate.", action.Kind),
 		}
 	}
 

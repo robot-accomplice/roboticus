@@ -123,7 +123,16 @@ func validateRef(ref string) error {
 // invoking click/submit/dispatchEvent, or ASSIGNING to value/checked/selectedIndex.
 // Assignment only -- `return el.value` is a read and must stay allowed, so the pattern
 // requires a single `=` not followed by another (excluding == and ===).
-var actuationInEvaluate = regexp.MustCompile(`\.(click|submit|dispatchEvent)\s*\(|\.(value|checked|selectedIndex)\s*=[^=]`)
+// Network mutation is the most direct irreversible action available to page JS -- a single
+// authenticated POST commits an order, a transfer, a filing -- and it looks nothing like a
+// DOM write, so the element-mutation patterns above never saw it.
+var actuationInEvaluate = regexp.MustCompile(
+	`\.(click|submit|requestSubmit|dispatchEvent)\s*\(` + // element actuation
+		`|\.(value|checked|selectedIndex)\s*=[^=]` + // element mutation (assignment, not ==)
+		`|\bfetch\s*\(` + // network mutation
+		`|\bXMLHttpRequest\b` +
+		`|\bsendBeacon\s*\(` +
+		`|\bsubmit\s*\(\s*\)`) // form.submit() reached via a local alias
 
 func validateExpression(expr string) error {
 	if len(expr) > MaxExpressionLength {
@@ -135,6 +144,13 @@ func validateExpression(expr string) error {
 	// "Quick submit" among them), it skips following a click into a new tab, and it leaves
 	// no actuation receipt -- so it tends to silently do nothing while reporting success.
 	// The refusal names the tool to use instead, so it teaches rather than merely blocks.
+	//
+	// SCOPE, stated honestly: this is a STEERING CURB over arbitrary JavaScript, NOT a security
+	// boundary, and must never be documented as one. A denylist cannot contain a Turing-complete
+	// input: el["cli"+"ck"](), Reflect.set, a prototype descriptor's setter and many other
+	// spellings walk straight past it. The real boundary is the execution mode enforced at
+	// Browser.Execute, which refuses ActionEvaluate wholesale outside autonomous. Widening this
+	// pattern buys better steering, never containment.
 	if m := actuationInEvaluate.FindString(expr); m != "" {
 		return fmt.Errorf("browser: browser_evaluate reads page state, it does not act on it "+
 			"(found %q). A JavaScript click is an untrusted event that many controls ignore, and acting "+

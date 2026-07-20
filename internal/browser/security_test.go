@@ -153,3 +153,28 @@ func TestValidateExpressionRefusesActuationButAllowsReads(t *testing.T) {
 		}
 	}
 }
+
+// Network mutation is the most direct irreversible action page JS can take -- one
+// authenticated POST commits an order or a filing -- and it looks nothing like a DOM
+// write, so the element-mutation patterns missed it entirely (v1.6.0 premortem SEC-3).
+func TestValidateExpressionRefusesNetworkMutation(t *testing.T) {
+	for _, expr := range []string{
+		`fetch('/api/orders', {method:'POST', credentials:'include'})`,
+		`new XMLHttpRequest()`,
+		`navigator.sendBeacon('/track', payload)`,
+		`document.forms[0].requestSubmit()`,
+	} {
+		if err := validateExpression(expr); err == nil {
+			t.Errorf("network/form mutation must be refused: %q", expr)
+		}
+	}
+	// Reads that merely mention a URL must still work.
+	for _, expr := range []string{
+		`document.querySelectorAll('a').length`,
+		`location.href`,
+	} {
+		if err := validateExpression(expr); err != nil {
+			t.Errorf("read must stay allowed, got refusal for %q: %v", expr, err)
+		}
+	}
+}
