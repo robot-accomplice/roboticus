@@ -321,6 +321,12 @@ func (l *Loop) normalizeAndScanToolResult(ctx context.Context, session *Session,
 			if score.IsBlocked() {
 				band = "blocked"
 				result.Output = "[Tool output filtered: potential injection detected]"
+			} else {
+				// Caution band: redact the flagged injection patterns (keep the rest of the page) so the
+				// hostile instruction does not persist into session history and drive a LATER turn once
+				// authority has re-resolved to full -- the cross-turn residual of the per-turn authority
+				// scheme. Blanking is reserved for the strong block signal; caution gets surgical redaction.
+				result.Output = l.injection.SanitizeOutputInjection(result.Output)
 			}
 			log.Warn().Str("tool", execToolName).Float64("score", float64(score)).Str("band", band).
 				Bool("authority_downgraded", downgraded).Int("bytes", len(result.Output)).

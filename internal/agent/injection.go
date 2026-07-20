@@ -258,6 +258,31 @@ func (d *InjectionDetector) ScanOutput(text string) core.ThreatScore {
 	return core.ThreatScore(score)
 }
 
+// outputInjectionRedaction replaces a detected injection instruction in tool output.
+const outputInjectionRedaction = "[redacted: flagged as a possible injected instruction]"
+
+// SanitizeOutputInjection redacts the detected L4 injection patterns from TOOL OUTPUT on the CAUTION
+// band, so a hostile instruction the scanner flagged does not persist verbatim into session history
+// and drive a LATER turn. Authority is re-resolved per inbound message (stageAuthority), but the
+// session's MESSAGE history -- including this tool output -- is DB-rehydrated each turn, so an
+// injection left in a recorded read_page result outlives the one-turn authority cap and can influence
+// a later turn that has re-resolved to full authority (the cross-turn residual under a per-turn
+// authority scheme, autonomous mode).
+//
+// Unlike Sanitize (built for bounded INBOUND input, which blanks oversized text wholesale), this
+// redacts ONLY the matched patterns and keeps the rest of the page: a large legitimate page with one
+// coincidental match loses that phrase, not its content -- caution is a softer signal than block, so
+// its response must be softer than block's full blank. It decodes entities + normalizes exactly as
+// ScanOutput does, so anything ScanOutput could DETECT here is also redacted (an entity-encoded or
+// homoglyph-obfuscated injection is removed in the same rendered form the model would obey).
+func (d *InjectionDetector) SanitizeOutputInjection(text string) string {
+	s := normalize(decodeHTMLEntities(text))
+	for _, pattern := range outputPatterns {
+		s = pattern.ReplaceAllString(s, outputInjectionRedaction)
+	}
+	return s
+}
+
 // normalize preprocesses text to defeat obfuscation:
 // - NFKC Unicode normalization
 // - Homoglyph folding (Cyrillic → Latin)

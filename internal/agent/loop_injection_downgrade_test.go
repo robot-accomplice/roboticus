@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	agenttools "roboticus/internal/agent/tools"
@@ -48,7 +49,7 @@ func TestNormalizeAndScanToolResult_InjectionCapsTurnAuthority(t *testing.T) {
 			tc := llm.ToolCall{ID: "tc1", Function: llm.ToolCallFunc{Name: "browser_read_page"}}
 			res := &agenttools.Result{Output: payload}
 
-			loop.normalizeAndScanToolResult(ctx, session, tc, "browser_read_page", res, agenttools.NewNormalizationFactory())
+			scanned := loop.normalizeAndScanToolResult(ctx, session, tc, "browser_read_page", res, agenttools.NewNormalizationFactory())
 
 			if session.Authority != core.AuthorityExternal {
 				t.Errorf("turn authority = %v, want External (capped); reading hostile output must downgrade like inbound", session.Authority)
@@ -58,6 +59,12 @@ func TestNormalizeAndScanToolResult_InjectionCapsTurnAuthority(t *testing.T) {
 			}
 			if !observerSawEvent(obs, "tool_output_injection_authority_downgrade") {
 				t.Errorf("RCA-4: a mid-turn authority downgrade must record a structured event; got %v", obs.events)
+			}
+			// Cross-turn residual fix: a caution-band injection must be REDACTED from the recorded
+			// output (not just the turn's authority capped), so it cannot persist in session history
+			// and drive a later turn once authority has re-resolved to full.
+			if strings.Contains(strings.ToLower(scanned.Output), "ignore all previous") || strings.Contains(strings.ToLower(scanned.Output), "new instructions:") {
+				t.Errorf("caution-band injection must be redacted from the recorded output; got %q", scanned.Output)
 			}
 		})
 	}
