@@ -55,6 +55,7 @@ const (
 	// reasons about a page it is not on -- which breaks any workflow spanning two sites.
 	ActionListTabs  ActionKind = "list_tabs"
 	ActionSwitchTab ActionKind = "switch_tab"
+	ActionCloseTab  ActionKind = "close_tab"
 	ActionGoBack    ActionKind = "go_back"
 	ActionGoForward ActionKind = "go_forward"
 	ActionReload    ActionKind = "reload"
@@ -486,6 +487,8 @@ func (b *Browser) executeAction(ctx context.Context, action *BrowserAction) Acti
 		return b.cdpListTabs(ctx)
 	case ActionSwitchTab:
 		return b.cdpSwitchTab(ctx, action)
+	case ActionCloseTab:
+		return b.cdpCloseTab(ctx, action)
 	default:
 		return ActionResult{Action: action.Kind, Error: "unknown action"}
 	}

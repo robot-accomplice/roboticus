@@ -124,3 +124,76 @@ func (b *Browser) cdpSwitchTab(_ context.Context, action *BrowserAction) ActionR
 	log.Info().Str("url", chosen.URL).Msg("browser: switched tab")
 	return ActionResult{Action: ActionSwitchTab, Success: true, Data: data}
 }
+
+// otherTabForSite returns an already-open tab -- other than the one being driven --
+// serving the same site as target, or nil if there is none. When the CURRENT tab already
+// serves that site it returns nil, so navigating between pages of the same site stays in
+// place and cannot ping-pong between tabs.
+func (b *Browser) otherTabForSite(target string) *CdpTarget {
+	origin := originOf(target)
+	if origin == "" || originOf(b.nav.current()) == origin {
+		return nil
+	}
+	pages, err := listPageTargets(b.cdpURL(""))
+	if err != nil {
+		return nil
+	}
+	for i := range pages {
+		if originOf(pages[i].URL) == origin {
+			return &pages[i]
+		}
+	}
+	return nil
+}
+
+// cdpCloseTab closes an open tab chosen by index or URL substring, so the agent can
+// consolidate duplicate tabs for one site instead of working around them. It refuses to
+// close the tab currently being driven: closing the session's own target would drop the
+// connection mid-action. Switch first, then close the one left behind.
+func (b *Browser) cdpCloseTab(_ context.Context, action *BrowserAction) ActionResult {
+	pages, err := listPageTargets(b.cdpURL(""))
+	if err != nil {
+		return ActionResult{Action: ActionCloseTab, Error: err.Error()}
+	}
+	chosen, res := pickTab(pages, action.Target, ActionCloseTab)
+	if res != nil {
+		return *res
+	}
+	if originOf(chosen.URL) == originOf(b.nav.current()) && NormalizeURL(chosen.URL) == b.nav.current() {
+		return ActionResult{Action: ActionCloseTab,
+			Error: "browser: that is the tab you are currently driving; switch to another tab first, then close this one"}
+	}
+	if len(pages) == 1 {
+		return ActionResult{Action: ActionCloseTab, Error: "browser: refusing to close the only open tab"}
+	}
+	if _, err := b.httpGet(b.cdpURL("/json/close/" + chosen.ID)); err != nil {
+		return ActionResult{Action: ActionCloseTab, Error: err.Error()}
+	}
+	log.Info().Str("url", chosen.URL).Msg("browser: closed tab")
+	data, _ := json.Marshal(map[string]any{"closed": chosen.URL})
+	return ActionResult{Action: ActionCloseTab, Success: true, Data: data}
+}
+
+// pickTab resolves a tab by index or URL substring, shared by switch_tab and close_tab so
+// both address tabs identically.
+func pickTab(pages []CdpTarget, target string, kind ActionKind) (*CdpTarget, *ActionResult) {
+	target = strings.TrimSpace(target)
+	if target == "" {
+		return nil, &ActionResult{Action: kind, Error: "browser: needs a tab index or a URL substring"}
+	}
+	if idx, convErr := strconv.Atoi(target); convErr == nil {
+		if idx < 0 || idx >= len(pages) {
+			return nil, &ActionResult{Action: kind,
+				Error: fmt.Sprintf("browser: no tab at index %d (%d open; call browser_tabs to list them)", idx, len(pages))}
+		}
+		return &pages[idx], nil
+	}
+	lower := strings.ToLower(target)
+	for i := range pages {
+		if strings.Contains(strings.ToLower(pages[i].URL), lower) {
+			return &pages[i], nil
+		}
+	}
+	return nil, &ActionResult{Action: kind,
+		Error: fmt.Sprintf("browser: no open tab whose URL contains %q; call browser_tabs to list them", target)}
+}

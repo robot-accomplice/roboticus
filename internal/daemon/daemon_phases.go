@@ -209,6 +209,7 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 		tools.Register(&agenttools.BrowserEvaluateTool{})
 		tools.Register(&agenttools.BrowserTabsTool{})
 		tools.Register(&agenttools.BrowserSwitchTabTool{})
+		tools.Register(&agenttools.BrowserCloseTabTool{})
 	}
 
 	// Key-safety: register the operator's keystore values as scrub-literals so RedactSecrets removes any
