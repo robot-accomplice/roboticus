@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"roboticus/internal/core"
+	"roboticus/internal/db"
 	"roboticus/internal/modelstate"
 	"strings"
 	"time"
@@ -191,29 +192,22 @@ func ExerciseOutcomeCountsAsEfficacyEvidence(class ExerciseOutcomeClass) bool {
 	return exerciseOutcomeCountsAsEfficacyEvidence(class)
 }
 
-func exerciseOutcomeCountsAsEfficacyEvidence(class ExerciseOutcomeClass) bool {
-	switch class {
-	case ExerciseOutcomeTransportError,
-		ExerciseOutcomeProviderTimeout,
-		ExerciseOutcomeProviderUnreachable,
-		ExerciseOutcomeModelUnavailable,
-		ExerciseOutcomeInvalidRequest,
-		ExerciseOutcomeAuthenticationFailure,
-		ExerciseOutcomeCreditExhausted,
-		ExerciseOutcomeCircuitOpen,
-		ExerciseOutcomeProviderServerError,
-		ExerciseOutcomeProviderSelection,
-		ExerciseOutcomeRunnerFailure,
-		ExerciseOutcomeValidityAmbiguous,
-		ExerciseOutcomeResponseRejected,
-		ExerciseOutcomeModelNotFound,
-		ExerciseOutcomeForcedToolChoiceUnsupported,
-		ExerciseOutcomeParseEmptyChoices,
-		ExerciseOutcomeMaxTurnsExceeded:
-		return false
-	default:
-		return true
+// infraFailureClassSet is db.ExerciseInfraFailureClasses as a lookup set. DERIVED, never a
+// second list: this predicate and the SQL scorecard exclusion must agree exactly, and when they
+// were maintained separately they drifted by four classes -- excluded in memory while the SQL
+// scorecard averaged them in as quality 0, which silently deprioritised good models in the
+// router. Deriving makes drift impossible rather than merely discouraged.
+var infraFailureClassSet = func() map[string]struct{} {
+	s := make(map[string]struct{}, len(db.ExerciseInfraFailureClasses))
+	for _, c := range db.ExerciseInfraFailureClasses {
+		s[c] = struct{}{}
 	}
+	return s
+}()
+
+func exerciseOutcomeCountsAsEfficacyEvidence(class ExerciseOutcomeClass) bool {
+	_, infra := infraFailureClassSet[string(class)]
+	return !infra
 }
 
 func requiredToolPromptMissingExecution(prompt ExercisePrompt, timings *ExercisePhaseTimings) bool {

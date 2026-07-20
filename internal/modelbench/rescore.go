@@ -73,7 +73,23 @@ func RescoreExerciseResults(ctx context.Context, store *db.Store, req RescoreReq
 		newQuality := 0.0
 		newPassed := false
 		if ExerciseResultClassCountsAsEfficacy(newClass) {
-			newQuality = llm.ScoreExerciseResponse(prompt, row.Content)
+			// Rescore with the SAME evidence the live path grades on. It used to call
+			// ScoreExerciseResponse, which passes an EMPTY ResponseEvidence -- no tool ledger, no
+			// written artifact -- so every rescored row was graded on strictly weaker evidence than
+			// it was originally, and the result was written back to the store the router reads.
+			// That produced errors in both directions: a model that called no tools scored a PASS
+			// because the keyword backstop matches ordinary prose ("there are", "found"), while a
+			// model that used tools correctly, or delivered code as a written file, was demoted to
+			// quality_gate_failure for lacking evidence the rescore simply never loaded. Nothing was
+			// missing to do this properly -- row.TurnID is on the row and the ledger reader lives in
+			// this package; it was just not wired.
+			ev := TurnToolEvidenceFromStore(ctx, store, row.TurnID)
+			newQuality, _ = llm.ScoreExerciseResponseWithArtifact(prompt, row.Content, llm.ResponseEvidence{
+				WrittenArtifact: ev.WrittenArtifact,
+				ToolSucceeded:   ev.ToolSucceeded,
+				ToolOutput:      ev.ToolOutput,
+				ToolAttempted:   ev.ToolAttempted,
+			})
 			newPassed = newQuality >= llm.DefaultExercisePassQualityFloor && row.ErrorMsg == ""
 			if row.ErrorMsg == "" && strings.TrimSpace(row.Content) != "" {
 				if newPassed {

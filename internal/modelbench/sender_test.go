@@ -64,3 +64,27 @@ func TestPipelinePromptSender_PropagatesResponseRejected(t *testing.T) {
 		t.Fatal("expected ResponseRejected=true on withheld framework outcome")
 	}
 }
+
+// A model that writes its solution AND a test file used to have both concatenated into one
+// buffer, giving two `package` clauses; the Go parser then failed, extraction returned nothing,
+// and the CODING oracle scored 0.05. Behaving better scored worse (v1.6.0 premortem S4).
+func TestPickPrimaryArtifactPrefersSolutionOverTest(t *testing.T) {
+	solution := "package main\n\nfunc Reverse(s string) string { return s }\n"
+	testFile := "package main\n\nimport \"testing\"\n\nfunc TestReverse(t *testing.T) {}\n"
+
+	if got := pickPrimaryArtifact([]string{solution, testFile}); got != solution {
+		t.Fatalf("solution must win over the test file, got %q", got)
+	}
+	// A later revision of the solution supersedes the earlier draft.
+	revised := "package main\n\nfunc Reverse(s string) string { return \"real\" }\n"
+	if got := pickPrimaryArtifact([]string{solution, testFile, revised}); got != revised {
+		t.Fatalf("the latest non-test write must win, got %q", got)
+	}
+	if got := pickPrimaryArtifact(nil); got != "" {
+		t.Fatalf("no writes must yield empty (grader falls back to chat), got %q", got)
+	}
+	// All-tests is degenerate but must not return nothing.
+	if got := pickPrimaryArtifact([]string{testFile}); got != testFile {
+		t.Fatalf("an all-test set must still yield something, got %q", got)
+	}
+}

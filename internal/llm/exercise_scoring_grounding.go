@@ -68,6 +68,24 @@ const toolOutputUngroundedCap = 0.65
 func answerReusesToolOutput(answer, toolOutput string) bool {
 	distinct := distinctiveTokens(toolOutput)
 	if len(distinct) == 0 {
+		// Nothing distinctive to compare against. Two very different cases hide here and they
+		// must not share an answer:
+		//   - the tool genuinely returned nothing measurable -> ungate, never penalise.
+		//   - the tool returned a SHORT value, e.g. {"count": 7}: "7" is a 1-char digit run and
+		//     "count" is 5 chars, so neither is "distinctive" and the cap used to wave through
+		//     the model that read 7 and answered "you have 42 sessions" -- precisely the
+		//     confabulation this cap exists to catch, invisible for every single-digit result.
+		// So fall back to the small values themselves: if the output carries any short number,
+		// require the answer to contain one of them.
+		if nums := shortNumericTokens(toolOutput); len(nums) > 0 {
+			inAnswer := groundingTokenSet(answer)
+			for tok := range nums {
+				if inAnswer[tok] {
+					return true
+				}
+			}
+			return false
+		}
 		return true
 	}
 	inAnswer := groundingTokenSet(answer)
@@ -117,4 +135,45 @@ func isAllDigits(s string) bool {
 		}
 	}
 	return len(s) > 0
+}
+
+// shortNumericTokens returns digit-run tokens too short to be "distinctive" (a count, a
+// single-digit id). They are the whole answer on a query like "how many sessions?", so when the
+// tool output has nothing else measurable they become the grounding signal of last resort.
+func shortNumericTokens(s string) map[string]bool {
+	out := map[string]bool{}
+	for _, tok := range groundingTokenize(s) {
+		if isAllDigits(tok) {
+			out[tok] = true
+		}
+	}
+	return out
+}
+
+// nonLatinAnswerRatio reports the share of an answer's runes that fall outside the ASCII range
+// the grounding tokenizer can see. groundingTokenize keeps only [a-z0-9], so an answer written
+// in Chinese, Russian or Arabic tokenizes to almost nothing and can never overlap ASCII tool
+// output -- capping a CORRECT multilingual answer for a mismatch that is an artefact of the
+// tokenizer rather than of the model.
+func nonLatinAnswerRatio(answer string) float64 {
+	var total, nonLatin int
+	for _, r := range answer {
+		if r == ' ' || r == '\n' || r == '\t' || r == '\r' {
+			continue
+		}
+		total++
+		if r > 127 {
+			nonLatin++
+		}
+	}
+	if total == 0 {
+		return 0
+	}
+	return float64(nonLatin) / float64(total)
+}
+
+// answerIsPredominantlyNonLatin reports whether the grounding comparison is meaningless for this
+// answer's script.
+func answerIsPredominantlyNonLatin(answer string) bool {
+	return nonLatinAnswerRatio(answer) > 0.3
 }

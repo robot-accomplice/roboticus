@@ -20,6 +20,11 @@ type ResponseEvidence struct {
 	WrittenArtifact string
 	ToolSucceeded   bool
 	ToolOutput      string
+	// ToolAttempted records that the turn INVOKED a tool at all, regardless of outcome.
+	// Distinct from ToolSucceeded on purpose: "called a tool and it failed" and "never called
+	// one" are different failures, and only this field can tell a model that confabulated over a
+	// failed tool from one that simply never tried.
+	ToolAttempted bool
 }
 
 func ScoreExerciseResponseWithEvidence(prompt ExercisePrompt, content string) (float64, *CodingArtifactEvidence) {
@@ -116,9 +121,26 @@ func ScoreExerciseResponseWithArtifact(prompt ExercisePrompt, content string, ev
 	// imperfect, so a grounded-but-paraphrased answer must not be failed. Reuse is
 	// measured against THIS turn's tool OUTPUT (a distinctive token echoed in the answer),
 	// never a fixed keyword list — that is the trap #5 escaped.
+	//
+	// Two exemptions, both because the MEASURE fails rather than the model:
+	//   - a predominantly non-Latin answer cannot overlap ASCII tool output at all, since the
+	//     tokenizer keeps only [a-z0-9]; capping there penalises correct Chinese/Russian/Arabic
+	//     answers for an artefact of our tokenizer.
 	if prompt.ScoringContract.ToolExpectation == ToolExpectationRequired &&
-		ev.ToolSucceeded && !answerReusesToolOutput(content, ev.ToolOutput) {
+		ev.ToolSucceeded && !answerIsPredominantlyNonLatin(content) &&
+		!answerReusesToolOutput(content, ev.ToolOutput) {
 		score = minFloat(score, toolOutputUngroundedCap)
+	}
+	// The tool FAILED but the model answered anyway. This was the widest hole in the cap: it
+	// required ToolSucceeded, so a model that invoked a tool, got an error, and then stated a
+	// confident result ("the workspace contains 3 sessions") had tool calls on the ledger (so no
+	// missing-execution cap), failed the success test (so no grounding cap), and cleared
+	// toolUseGrounded through the keyword backstop -- earning FULL marks for an answer with no
+	// evidence behind it whatsoever. Confabulating over a failed tool is worse than not calling
+	// one, so it is capped at least as hard as the missing-execution case.
+	if prompt.ScoringContract.ToolExpectation == ToolExpectationRequired &&
+		ev.ToolAttempted && !ev.ToolSucceeded && !hasToolFailureNonCompletion(lower) {
+		score = minFloat(score, 0.49)
 	}
 
 	if actionPromptRequiresCompletion(prompt) && hasBlockedActionNonCompletion(lower) {

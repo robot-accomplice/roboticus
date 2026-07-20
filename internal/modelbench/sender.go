@@ -35,6 +35,8 @@ type TurnToolEvidence struct {
 	WrittenArtifact string
 	ToolSucceeded   bool
 	ToolOutput      string
+	// ToolAttempted is true when the turn invoked any tool, successful or not.
+	ToolAttempted bool
 }
 
 // TurnToolEvidenceFromStore reads the tool_calls ledger for turnID and derives
@@ -61,6 +63,7 @@ func TurnToolEvidenceFromStore(ctx context.Context, store *db.Store, turnID stri
 		if err := rows.Scan(&id, &tid, &toolName, &argsJSON, &output, &status, &durationMs, &createdAt); err != nil {
 			continue
 		}
+		ev.ToolAttempted = true
 		if strings.EqualFold(strings.TrimSpace(status), "success") && strings.TrimSpace(output) != "" {
 			ev.ToolSucceeded = true
 			outputs = append(outputs, output)
@@ -78,7 +81,14 @@ func TurnToolEvidenceFromStore(ctx context.Context, store *db.Store, turnID stri
 			}
 		}
 	}
-	ev.WrittenArtifact = strings.Join(parts, "\n")
+	// Pick ONE artifact, never a concatenation. Joining every written file produced a buffer
+	// with two `package` clauses the moment a model did the right thing and wrote its solution
+	// alongside a test file: the Go parser fails on the second clause, extraction returns
+	// nothing, and the CODING oracle scores 0.05 -- so the better the model behaved, the worse
+	// it scored, and an iterative model that wrote then edited got both revisions glued
+	// together. Prefer the last non-test file written (the final revision of the solution),
+	// falling back to the last write of any kind.
+	ev.WrittenArtifact = pickPrimaryArtifact(parts)
 	ev.ToolOutput = strings.Join(outputs, "\n")
 	return ev
 }
@@ -216,6 +226,7 @@ func PipelinePromptSender(p pipeline.Runner, store *db.Store, agentName string) 
 			ResponseText:     outcome.Content,
 			WrittenArtifact:  toolEvidence.WrittenArtifact,
 			ToolSucceeded:    toolEvidence.ToolSucceeded,
+			ToolAttempted:    toolEvidence.ToolAttempted,
 			ToolOutput:       toolEvidence.ToolOutput,
 			LatencyMs:        latencyMs,
 			TurnID:           turnID,
@@ -239,4 +250,26 @@ func PipelineWarmupSender(p pipeline.Runner, store *db.Store, agentName string) 
 		}
 		return res
 	}
+}
+
+// pickPrimaryArtifact chooses the single file-write that represents the model's deliverable.
+// Later writes win (an edit supersedes the draft it revises), and an obvious test file loses to
+// a non-test one so a model that ships tests alongside its solution is graded on the solution.
+// Returns "" for no writes, leaving the grader on the chat content as before.
+func pickPrimaryArtifact(parts []string) string {
+	if len(parts) == 0 {
+		return ""
+	}
+	for i := len(parts) - 1; i >= 0; i-- {
+		if !looksLikeGoTestSource(parts[i]) {
+			return parts[i]
+		}
+	}
+	// Every write looked like a test: grade the newest rather than nothing.
+	return parts[len(parts)-1]
+}
+
+// looksLikeGoTestSource reports whether a written file is a Go test rather than the solution.
+func looksLikeGoTestSource(src string) bool {
+	return strings.Contains(src, "func Test") && strings.Contains(src, "testing")
 }
