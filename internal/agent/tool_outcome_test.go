@@ -37,6 +37,14 @@ func TestToolExecutionStatus_ReportsFailureNotSuccess(t *testing.T) {
 			want:   "partial",
 		},
 		{
+			// A delivered-but-unconfirmed actuation (a submit that may have landed) must record
+			// "unconfirmed", never "success": recording it as success would affirmatively claim it
+			// worked, contradicting the ledger's ActuationUnverified and the Output's caveat.
+			name:   "unconfirmed actuation is not success",
+			result: &agenttools.Result{Output: "the click was dispatched but its result was not confirmed", Outcome: agenttools.OutcomeUnconfirmed},
+			want:   "unconfirmed",
+		},
+		{
 			name:   "explicit success",
 			result: &agenttools.Result{Output: "Clicked ref e9.", Outcome: agenttools.OutcomeSuccess},
 			want:   "success",

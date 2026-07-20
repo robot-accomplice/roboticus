@@ -416,7 +416,12 @@ func toolExecutionStatus(result *agenttools.Result) string {
 		return "success"
 	}
 	switch result.Outcome {
-	case agenttools.OutcomeFailed, agenttools.OutcomePartial:
+	case agenttools.OutcomeFailed, agenttools.OutcomePartial, agenttools.OutcomeUnconfirmed:
+		// A reported non-success outcome is recorded verbatim ("failed"/"partial"/"unconfirmed").
+		// OutcomeUnconfirmed MUST be here, not the default: a delivered-but-unconfirmed actuation (a
+		// submit that may have landed) recorded as status="success" would affirmatively claim it
+		// worked -- contradicting the ledger's ActuationUnverified and the Output's "may have taken
+		// effect" caveat, a split-brain across the durable stores this mapper exists to prevent.
 		return result.Outcome.String()
 	default:
 		// OutcomeUnknown (not reported) or OutcomeSuccess: unchanged from today.
