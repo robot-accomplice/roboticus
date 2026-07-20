@@ -207,6 +207,16 @@ func (s *CdpSession) readLoop(ctx context.Context) {
 
 		_, data, err := s.conn.Read(ctx)
 		if err != nil {
+			// CDP-1 / no-silent-failures: when the read loop dies, every subsequent SendCommand
+			// pays the full timeout before failing with no explanation of WHY the session went
+			// deaf. Say so, matching the loud-drop discipline the event queue already uses. A
+			// context cancellation is the ordinary shutdown path (Debug); any other error is a
+			// real teardown that recovery/diagnostics need to see (Warn).
+			if ctx.Err() != nil {
+				log.Debug().Msg("cdp: read loop stopped (context cancelled)")
+			} else {
+				log.Warn().Err(err).Msg("cdp: read loop exited on a connection error; the session is now deaf and every command will time out until it is recovered")
+			}
 			return
 		}
 

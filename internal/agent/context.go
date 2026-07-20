@@ -235,6 +235,9 @@ func (cb *ContextBuilder) SetDynamicGroundingTail(tail string) { cb.dynamicGroun
 // 0 (unknown model) leaves the tier fallback in effect.
 func (cb *ContextBuilder) SetModelContextWindow(w int) { cb.config.ModelContextWindow = w }
 
+// ModelContextWindow returns the resolved model's input context window in tokens (0 = unknown).
+func (cb *ContextBuilder) ModelContextWindow() int { return cb.config.ModelContextWindow }
+
 // AppendSystemNote queues an additional ambient system message to be
 // injected after the memory index and before conversation history.
 // Intended for pipeline-owned ambient context (hippocampus summary,

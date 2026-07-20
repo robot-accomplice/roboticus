@@ -9,6 +9,14 @@ import (
 // readPageToolName is the browser read whose results supersede one another.
 const readPageToolName = "browser_read_page"
 
+// largeContextWindowKeepsSupersededText is the model-context-window boundary (in tokens) above which
+// a superseded read_page's TEXT is preserved (its dead element refs are still dropped). Below it, the
+// text is dropped too, because accumulation risks the 32k-local-context overflow the compaction was
+// built for; above it (a cloud-scale window) that pressure does not exist and dropping prior pages'
+// text would needlessly break a multi-page comparison. This is a policy boundary between the
+// local-overflow class (~32k) and cloud windows (128k+), not a per-model tunable.
+const largeContextWindowKeepsSupersededText = 100_000
+
 // supersededReadNote replaces the BODY of an OLDER browser_read_page result -- both its element set
 // and its page text. The url and title stay as a breadcrumb, so the agent can still say which page it
 // saw and which listing it picked.
@@ -40,7 +48,7 @@ const supersededReadNote = "[superseded: a newer browser_read_page replaced this
 // front of it is the cost with none of the use.
 //
 // The live read -- the only actionable one -- is left completely untouched, elements included.
-func compactSupersededReadPages(session *Session) {
+func compactSupersededReadPages(session *Session, keepText bool) {
 	msgs := session.Messages()
 
 	newest := -1
@@ -61,7 +69,7 @@ func compactSupersededReadPages(session *Session) {
 		if out[i].Role != "tool" || out[i].Name != readPageToolName {
 			continue
 		}
-		compacted, ok := stripReadPageElements(out[i].Content)
+		compacted, ok := stripReadPageElements(out[i].Content, keepText)
 		if !ok {
 			continue
 		}
@@ -76,7 +84,7 @@ func compactSupersededReadPages(session *Session) {
 // stripReadPageElements rewrites one read_page payload without its element set, preserving url,
 // title and text. ok=false leaves the message untouched: a payload we cannot parse is one we must
 // not mangle, and an already-compacted one has no elements left to drop.
-func stripReadPageElements(content string) (string, bool) {
+func stripReadPageElements(content string, keepText bool) (string, bool) {
 	var env struct {
 		Result struct {
 			Value struct {
@@ -92,20 +100,24 @@ func stripReadPageElements(content string) (string, bool) {
 		return "", false
 	}
 	v := env.Result.Value
-	if len(v.Elements) == 0 && v.Text == "" {
-		return "", false // nothing to reclaim (already compacted, or a non-read payload)
+	// Nothing to reclaim: no elements to drop, and either we are keeping text or there is none.
+	if len(v.Elements) == 0 && (keepText || v.Text == "") {
+		return "", false
 	}
 
-	shrunk := map[string]any{
-		"result": map[string]any{
-			"value": map[string]any{
-				"url":              v.URL,
-				"title":            v.Title,
-				"elements_omitted": len(v.Elements),
-				"note":             supersededReadNote,
-			},
-		},
+	value := map[string]any{
+		"url":              v.URL,
+		"title":            v.Title,
+		"elements_omitted": len(v.Elements),
+		"note":             supersededReadNote,
 	}
+	// COMPACT-1: on a large-context model, keep the superseded page's TEXT (only its dead refs are
+	// dropped) so a multi-page comparison retains prior pages' content. The note still tells the agent
+	// the refs are invalidated and the text may be stale.
+	if keepText && v.Text != "" {
+		value["text"] = v.Text
+	}
+	shrunk := map[string]any{"result": map[string]any{"value": value}}
 	b, err := json.Marshal(shrunk)
 	if err != nil {
 		return "", false

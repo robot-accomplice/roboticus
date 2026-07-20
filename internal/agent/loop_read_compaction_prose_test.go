@@ -34,7 +34,7 @@ func TestCompaction_SupersededReadDropsProseAndRefs(t *testing.T) {
 		{Role: "tool", Name: readPageToolName, Content: newer},
 	})
 
-	compactSupersededReadPages(s)
+	compactSupersededReadPages(s, false)
 	got := s.Messages()
 
 	// The superseded read: prose gone, refs gone, breadcrumb kept.
@@ -59,6 +59,29 @@ func TestCompaction_SupersededReadDropsProseAndRefs(t *testing.T) {
 	}
 }
 
+// COMPACT-1: on a LARGE-context model (keepText=true), a superseded read still gives up its dead
+// refs, but KEEPS its text -- a multi-page comparison on a cloud window must not lose prior pages'
+// content for a budget problem it does not have.
+func TestCompaction_LargeContextKeepsSupersededText(t *testing.T) {
+	older := `{"result":{"value":{"url":"https://example-target.test/a","title":"Listing A","text":"UNIQUE_PROSE_MARKER the first role's description","elements":[{"ref":"e33","tag":"button","name":"Apply"}]}}}`
+	newer := `{"result":{"value":{"url":"https://example-target.test/b","title":"Listing B","text":"the second role","elements":[{"ref":"e1","tag":"button","name":"Apply"}]}}}`
+
+	s := NewSession("s", "a", "n")
+	s.SetMessages([]llm.Message{
+		{Role: "tool", Name: readPageToolName, Content: older},
+		{Role: "tool", Name: readPageToolName, Content: newer},
+	})
+	compactSupersededReadPages(s, true) // large context window
+	got := s.Messages()
+
+	if !strings.Contains(got[0].Content, "UNIQUE_PROSE_MARKER") {
+		t.Error("large-context compaction must KEEP the superseded page text for multi-page tasks")
+	}
+	if strings.Contains(got[0].Content, "e33") {
+		t.Error("dead refs must be dropped even on a large context (they are unusable after a newer read)")
+	}
+}
+
 // The reclaim must be worth having: a superseded read should collapse to a breadcrumb, not shrink 5%.
 func TestCompaction_SupersededReadCollapsesToABreadcrumb(t *testing.T) {
 	big := `{"result":{"value":{"url":"https://example-target.test/x","title":"t","text":"` +
@@ -70,7 +93,7 @@ func TestCompaction_SupersededReadCollapsesToABreadcrumb(t *testing.T) {
 		{Role: "tool", Name: readPageToolName, Content: big},
 		{Role: "tool", Name: readPageToolName, Content: newer},
 	})
-	compactSupersededReadPages(s)
+	compactSupersededReadPages(s, false)
 
 	before, after := len(big), len(s.Messages()[0].Content)
 	if after > before/8 {

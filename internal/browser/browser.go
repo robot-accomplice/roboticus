@@ -180,6 +180,11 @@ func (b *Browser) startLocked() error {
 	if w := AssistedModeUnavailableWarning(b.cfg.Mode); w != "" {
 		log.Warn().Str("configured_mode", b.cfg.Mode).Msg(w)
 	}
+	// MODE-1: an unrecognized mode string (a typo like "autonomus") silently resolves to shadow, so
+	// the operator thinks the agent is actuating while it plans only. Say so loudly at start.
+	if w := UnrecognizedModeWarning(b.cfg.Mode); w != "" {
+		log.Warn().Str("configured_mode", b.cfg.Mode).Msg(w)
+	}
 	if b.cfg.Backend != BackendNativeCDP {
 		if b.backend == nil || !b.backend.IsAvailable() {
 			err := b.unsupportedBackendError()

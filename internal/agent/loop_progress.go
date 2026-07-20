@@ -311,7 +311,18 @@ func (l *Loop) addToolResultAndRecord(ctx context.Context, session *Session, tc 
 	// dead ones the moment a newer read supersedes them, or a dozen reads blow the model's context
 	// carrying vocabulary the agent is forbidden to use (the functional-gate gate died exactly there).
 	if toolName == readPageToolName && !isError {
-		compactSupersededReadPages(session)
+		// COMPACT-1: dead element refs are ALWAYS reclaimed (per-page, unusable after a newer read),
+		// but the superseded page TEXT is only dropped when the model's context window is small enough
+		// that accumulation risks overflow (the 32k-local-context failure this compaction was built
+		// for). On a large-context model, keep the text so a multi-page comparison task does not lose
+		// prior pages' content for a budget problem it does not have. 0 (unknown window) stays
+		// conservative and drops the text.
+		keepText := false
+		if l.context != nil {
+			w := l.context.ModelContextWindow()
+			keepText = w >= largeContextWindowKeepsSupersededText
+		}
+		compactSupersededReadPages(session, keepText)
 	}
 	l.recordToolExecution(ctx, ToolExecutionRecord{
 		TurnID:     core.TurnIDFromCtx(ctx),

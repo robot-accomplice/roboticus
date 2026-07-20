@@ -41,7 +41,7 @@ func TestCompactSupersededReadPages(t *testing.T) {
 
 	first := readPagePayload("https://www.example-target.test/en/", "SEARCH PAGE TEXT", 127)
 	session.AddToolResult("c1", readPageToolName, first, false)
-	compactSupersededReadPages(session) // only one read: must be untouched
+	compactSupersededReadPages(session, false) // only one read: must be untouched
 
 	if got := session.Messages()[len(session.Messages())-1].Content; got != first {
 		t.Fatal("the ONLY read is the live one: it must never be compacted")
@@ -49,7 +49,7 @@ func TestCompactSupersededReadPages(t *testing.T) {
 
 	second := readPagePayload("https://www.example-target.test/en/listings/detail/abc/", "DETAIL PAGE TEXT", 88)
 	session.AddToolResult("c2", readPageToolName, second, false)
-	compactSupersededReadPages(session)
+	compactSupersededReadPages(session, false)
 
 	msgs := session.Messages()
 	var older, newer string
@@ -109,7 +109,7 @@ func TestCompactSupersededReadPages_LeavesOtherToolsAlone(t *testing.T) {
 	session.AddToolResult("x1", "some_other_tool", other, false)
 	session.AddToolResult("r1", readPageToolName, readPagePayload("https://a", "A", 10), false)
 	session.AddToolResult("r2", readPageToolName, readPagePayload("https://b", "B", 10), false)
-	compactSupersededReadPages(session)
+	compactSupersededReadPages(session, false)
 
 	for _, m := range session.Messages() {
 		if m.ToolCallID == "x1" && m.Content != other {
@@ -121,18 +121,18 @@ func TestCompactSupersededReadPages_LeavesOtherToolsAlone(t *testing.T) {
 // TestStripReadPageElements_RefusesWhatItCannotParse: an unparseable or already-compacted payload
 // must be left alone rather than mangled.
 func TestStripReadPageElements_RefusesWhatItCannotParse(t *testing.T) {
-	if _, ok := stripReadPageElements("not json at all"); ok {
+	if _, ok := stripReadPageElements("not json at all", false); ok {
 		t.Error("must refuse to rewrite a payload it cannot parse")
 	}
 	// Idempotent on the CURRENT compacted shape: no elements AND no text left to reclaim, so a
 	// compaction pass running every turn must not thrash it.
-	if _, ok := stripReadPageElements(`{"result":{"value":{"url":"u","title":"t","elements_omitted":12,"note":"[superseded: ...]"}}}`); ok {
+	if _, ok := stripReadPageElements(`{"result":{"value":{"url":"u","title":"t","elements_omitted":12,"note":"[superseded: ...]"}}}`, false); ok {
 		t.Error("an already-compacted read has nothing to reclaim; leave it be")
 	}
 	// The OLD compacted shape (text kept, elements dropped) still HAS prose to reclaim, so it is
 	// correctly compacted again rather than treated as done -- a session carried across the change
 	// converges instead of paying for the old shape forever.
-	if _, ok := stripReadPageElements(`{"result":{"value":{"url":"u","text":"stale prose","elements":[]}}}`); !ok {
+	if _, ok := stripReadPageElements(`{"result":{"value":{"url":"u","text":"stale prose","elements":[]}}}`, false); !ok {
 		t.Error("a read compacted under the old contract still carries prose; it must be reclaimed")
 	}
 }

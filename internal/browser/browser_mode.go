@@ -1,7 +1,10 @@
 // Code organization: part of package browser, split from browser.go (~500-line cap).
 package browser
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 // ExecutionMode is the operator-set posture that gates web ACTUATION at Browser.Execute — the single
 // chokepoint every backend and every action funnels through. It is a CODE-ENFORCED safety boundary,
@@ -56,6 +59,22 @@ func NormalizeMode(raw string) ExecutionMode {
 	}
 }
 
+// UnrecognizedModeWarning is the startup diagnostic (MODE-1) for a browser.mode that is neither a
+// recognized mode nor empty — a typo like "autonomus" that silently resolves to plan-only shadow,
+// so the operator believes the agent is actuating while it quietly does nothing. Empty (unset) and
+// the three recognized values ("shadow"/"assisted"/"autonomous") return "" — "assisted" has its own
+// dedicated warning. Returns the warning string, or "" when no warning is warranted.
+func UnrecognizedModeWarning(raw string) string {
+	v := ExecutionMode(strings.ToLower(strings.TrimSpace(raw)))
+	switch v {
+	case "", ModeShadow, ModeAssisted, ModeAutonomous:
+		return ""
+	default:
+		return fmt.Sprintf("browser.mode=%q is not a recognized mode and was treated as \"shadow\" (plan-only): the agent will NOT actuate. "+
+			"Set browser.mode to \"shadow\", \"autonomous\", or leave it empty.", raw)
+	}
+}
+
 // isActuationKind reports whether an action MUTATES page/form state or can perform an irreversible
 // side effect — the set refused in shadow mode. Read/observe kinds (navigate/read_page/screenshot/
 // get_cookies/history/pdf) are not actuation. Click/type are actuation even though implemented via
@@ -75,3 +94,22 @@ func isActuationKind(k ActionKind) bool {
 // HTTP action endpoint in particular -- can apply the same classification rather than
 // inventing a second, drifting list of "dangerous" kinds.
 func IsActuationKind(k ActionKind) bool { return isActuationKind(k) }
+
+// IsStateChangingKind reports whether an action changes browser or page state: every actuation kind
+// PLUS navigation and tab management (navigate/switch_tab/close_tab). It is the HTTP boundary set
+// (HTTP-1): a caller admitted only by the unauthenticated-loopback fallback proves nothing about its
+// identity, so it must not drive the operator's logged-in Chrome to arbitrary URLs or close its tabs
+// -- only PURE observation of the current state (read_page/screenshot/get_source/get_cookies/pdf/
+// list_tabs/history) stays open for local diagnostics. Broader than IsActuationKind, which the agent
+// loop's own approval + authority layer backstops; this endpoint has neither.
+func IsStateChangingKind(k ActionKind) bool {
+	if isActuationKind(k) {
+		return true
+	}
+	switch k {
+	case ActionNavigate, ActionSwitchTab, ActionCloseTab:
+		return true
+	default:
+		return false
+	}
+}

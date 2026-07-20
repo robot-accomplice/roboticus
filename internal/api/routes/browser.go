@@ -75,11 +75,13 @@ func BrowserAction(b browser.Runtime) http.HandlerFunc {
 		// on the machine -- submit a form, POST via evaluate, clear cookies -- with no approval,
 		// no receipt and no ledger row. Observation stays open so local tooling and diagnostics
 		// keep working; acting requires a configured API key.
-		if browser.IsActuationKind(req.Action) && IsUnauthenticatedLoopback(r.Context()) {
+		if browser.IsStateChangingKind(req.Action) && IsUnauthenticatedLoopback(r.Context()) {
 			writeError(w, http.StatusForbidden,
-				"browser actuation over HTTP requires an API key: this request was admitted only because it came "+
-					"from loopback with no api_key configured, which proves nothing about the caller. Read-only "+
-					"browser actions remain available. Configure security.api_key to actuate over HTTP.")
+				"state-changing browser actions over HTTP require an API key: this request was admitted only because it came "+
+					"from loopback with no api_key configured, which proves nothing about the caller, and this endpoint reaches "+
+					"the browser directly without the agent loop's approval and authority checks. Actuation, navigation, and tab "+
+					"management are blocked; pure observation (read_page/screenshot/get_source/get_cookies/list_tabs) remains "+
+					"available. Configure security.api_key to drive the browser over HTTP.")
 			return
 		}
 
