@@ -233,6 +233,13 @@ func (d *InjectionDetector) ScanOutput(text string) core.ThreatScore {
 	if len(text) > maxOutputScanBytes {
 		text = text[:maxOutputScanBytes]
 	}
+	// Decode HTML/percent entities BEFORE matching, mirroring CheckInput (:165) and Sanitize
+	// (:201). Without this, an entity-encoded injection in page content ("&#105;gnore all
+	// previous", "%6Eew instructions:") scored 0.0 on the output path while the identical text
+	// arriving on INBOUND was decoded and caught -- so reading obfuscated hostile content was
+	// safer than being sent it. The model renders entities, so the decoded form is what it
+	// actually obeys; scan that form.
+	text = decodeHTMLEntities(text)
 	normalized := normalize(text)
 
 	matched := 0
