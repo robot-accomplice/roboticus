@@ -134,9 +134,25 @@ var actuationInEvaluate = regexp.MustCompile(
 		`|\bsendBeacon\s*\(` +
 		`|\bsubmit\s*\(\s*\)`) // form.submit() reached via a local alias
 
+// credentialReadInEvaluate matches reads of the browser's credential stores. A cookie value is
+// a session credential REGARDLESS of its name, so name-keyed redaction cannot catch it once it
+// is a bare string: `document.cookie` returns "li_at=AQED...; _gh_sess=..." which no
+// name-pattern matches. Left alone it lands verbatim in model context, the persisted
+// transcript, and whatever provider serves the turn -- letting an injected page exfiltrate a
+// live session by asking the agent to "check your cookies". Blocking the read is the fix;
+// scrubbing arbitrary output afterwards is not winnable.
+var credentialReadInEvaluate = regexp.MustCompile(`\bdocument\s*\.\s*cookie\b|\blocalStorage\b|\bsessionStorage\b|\bindexedDB\b`)
+
 func validateExpression(expr string) error {
 	if len(expr) > MaxExpressionLength {
 		return fmt.Errorf("browser: expression exceeds maximum length of %d characters", MaxExpressionLength)
+	}
+	if m := credentialReadInEvaluate.FindString(expr); m != "" {
+		return fmt.Errorf("browser: refusing to read the browser's credential store via evaluate "+
+			"(found %q). Cookie and web-storage values are live session credentials regardless of their "+
+			"names, so reading them would place the operator's logged-in session into model context and "+
+			"the transcript. Nothing about a page's content requires them: read the page with "+
+			"browser_read_page instead", strings.TrimSpace(m))
 	}
 	// Refuse actuation through evaluate, and say why. This is not style policing: acting
 	// through raw JS bypasses the machinery that makes an action actually land. A JS

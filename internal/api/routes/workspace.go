@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"roboticus/internal/redact"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -174,6 +175,9 @@ func SetProviderKey(ks *core.Keystore) http.HandlerFunc {
 			writeError(w, http.StatusInternalServerError, "failed to persist keystore: "+err.Error())
 			return
 		}
+		// Re-arm redaction immediately: a key written here is resolvable and in use at once, so it
+		// must be scrubbable at once -- not only after the next daemon restart.
+		redact.RefreshFromKeystore(ks, redact.IdentityKeyPrefix, redact.CredentialKeyPrefix)
 		writeJSON(w, http.StatusOK, map[string]string{"status": "saved", "provider": provider, "key_ref": secretName})
 	}
 }

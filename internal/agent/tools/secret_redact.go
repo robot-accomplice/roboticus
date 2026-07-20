@@ -5,7 +5,9 @@ package tools
 // boundary forbids it). These thin re-exports keep the agent-side call sites (browser_native.go,
 // loop_progress, loop_dispatch, and the daemon boot wiring) on the tools.* API unchanged. All share
 // the single registered-secret state in the redact package.
-import "roboticus/internal/redact"
+import (
+	"roboticus/internal/redact"
+)
 
 // RegisterSecretValues installs the operator's literal secret values; see redact.RegisterSecretValues.
 func RegisterSecretValues(vals []string) { redact.RegisterSecretValues(vals) }
@@ -26,3 +28,9 @@ func RedactCookieValues(data []byte) []byte { return redact.RedactCookieValues(d
 
 // RedactToolInput scrubs secrets from tool input before durable persistence; see redact.RedactToolInput.
 func RedactToolInput(args string) string { return redact.RedactToolInput(args) }
+
+// RefreshRedactionFromKeystore re-arms every scrub matcher from the CURRENT keystore, using the
+// agent-side identity/credential ref prefixes. Call after ANY keystore mutation, not just at boot.
+func RefreshRedactionFromKeystore(ks redact.KeystoreValues) {
+	redact.RefreshFromKeystore(ks, IdentityRefPrefix, CredentialRefPrefix)
+}

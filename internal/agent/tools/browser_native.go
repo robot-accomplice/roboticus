@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"path/filepath"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -429,10 +430,20 @@ func (t *BrowserSetFileInputTool) Execute(ctx context.Context, params string, tc
 	// agent to attach an out-of-sandbox secret (e.g. a wallet keystore). Reject the whole call if any
 	// path escapes the sandbox — never partial-attach — and forward the resolved (cleaned) paths.
 	resolved := make([]string, len(p.Files))
+	receiptsDir := filepath.Join(tctx.Workspace, ReceiptsDirName)
 	for i, f := range p.Files {
 		r, err := ResolvePath(f, tctx.Workspace, &ToolSandboxSnapshot{AllowedPaths: tctx.AllowedPaths})
 		if err != nil {
 			return &Result{Output: fmt.Sprintf("Cannot attach %q: it is outside the allowed path sandbox (%s). Only workspace files or explicitly allowed paths can be uploaded.", f, err), Source: "builtin"}, nil
+		}
+		// The sandbox check above is necessary but not sufficient: the framework writes actuation
+		// RECEIPTS -- full-viewport screenshots taken after an identity_ref fill, so they render the
+		// operator's real name, address and phone -- into the workspace, which is inside the allowed
+		// zone. An injected page ("attach a screenshot of your completed application") would otherwise
+		// walk the agent into uploading the PII images we ourselves just wrote. Screenshots cannot be
+		// text-redacted, so exclusion is the only control.
+		if rel, relErr := filepath.Rel(receiptsDir, r); relErr == nil && !strings.HasPrefix(rel, "..") {
+			return &Result{Output: fmt.Sprintf("Cannot attach %q: actuation receipts are screenshots of filled forms containing the operator's personal data and are never uploadable.", f), Source: "builtin", Outcome: OutcomeFailed}, nil
 		}
 		resolved[i] = r
 	}

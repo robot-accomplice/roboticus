@@ -220,30 +220,8 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	// browser feature, because tool-input redaction is not browser-specific. Values are read from the
 	// unlocked keystore at boot; harmless when nil.
 	if ks != nil {
-		vals := make([]string, 0, ks.Count())
-		var identityVals, credentialVals []string
-		for _, name := range ks.List() {
-			v := ks.GetOrEmpty(name)
-			vals = append(vals, v)
-			lower := strings.ToLower(name)
-			if strings.HasPrefix(lower, agenttools.IdentityRefPrefix) {
-				identityVals = append(identityVals, v)
-			}
-			if strings.HasPrefix(lower, agenttools.CredentialRefPrefix) {
-				credentialVals = append(credentialVals, v)
-			}
-		}
-		agenttools.RegisterSecretValues(vals)
-		// Identity values ALSO get a word-boundary, no-length-floor scrub so SHORT identity fields
-		// (first name, ZIP, 2-letter country/state code) are scrubbed from any page read-back after an
-		// identity_ref fill — the 8-char floor on RegisterSecretValues silently skips them (security
-		// review finding 2). Word boundaries keep "US" from redacting "USE".
-		agenttools.RegisterIdentityValues(identityVals)
-		// Credential values get an exact-substring, no-length-floor scrub so a SHORT password echoed
-		// back after a credential_ref fill is still removed (the 8-char floor on RegisterSecretValues
-		// skips it), and so passwords containing non-word characters (@, !, /) are matched where the
-		// word-boundary identity scrub would not fire.
-		agenttools.RegisterCredentialValues(credentialVals)
+		// Same helper the runtime mutation sites call, so boot and runtime cannot drift.
+		agenttools.RefreshRedactionFromKeystore(ks)
 	}
 
 	bootStep(5, bootSteps, "Identity resolved")

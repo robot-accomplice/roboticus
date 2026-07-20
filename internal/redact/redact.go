@@ -219,3 +219,57 @@ func appendUnique(xs []string, x string) []string {
 	}
 	return append(xs, x)
 }
+
+// KeystoreValues is the minimal read surface RefreshFromKeystore needs, so any holder of a
+// keystore can re-arm redaction without importing the agent or daemon packages.
+type KeystoreValues interface {
+	List() []string
+	GetOrEmpty(name string) string
+}
+
+// RefreshFromKeystore re-registers every scrub matcher from the CURRENT keystore contents.
+// It must run after ANY keystore mutation, not only at boot.
+//
+// Registration used to happen once during daemon start, reading the keystore at that moment.
+// But the keystore is mutated at runtime -- the dashboard and workspace routes write new
+// provider keys into the live instance -- and nothing refreshed the matchers. A key added
+// mid-session was therefore fully resolvable and in use while ABSENT from redaction: any page
+// echoing it, any persisted tool input, any browser read-back carried it in the clear until
+// the next restart. That window is exactly when an operator is most likely to be pasting a
+// fresh credential.
+//
+// identityPrefix/credentialPrefix name the keystore prefixes whose values additionally get
+// no-length-floor scrubs, because the 8-char floor on RegisterSecretValues silently skips a
+// short first name, a ZIP, a 2-letter country code, or a short password.
+func RefreshFromKeystore(ks KeystoreValues, identityPrefix, credentialPrefix string) {
+	if ks == nil {
+		return
+	}
+	names := ks.List()
+	vals := make([]string, 0, len(names))
+	var identityVals, credentialVals []string
+	for _, name := range names {
+		v := ks.GetOrEmpty(name)
+		vals = append(vals, v)
+		lower := strings.ToLower(name)
+		if identityPrefix != "" && strings.HasPrefix(lower, identityPrefix) {
+			identityVals = append(identityVals, v)
+		}
+		if credentialPrefix != "" && strings.HasPrefix(lower, credentialPrefix) {
+			credentialVals = append(credentialVals, v)
+		}
+	}
+	RegisterSecretValues(vals)
+	RegisterIdentityValues(identityVals)
+	RegisterCredentialValues(credentialVals)
+}
+
+// Keystore name prefixes whose values additionally receive no-length-floor scrubbing.
+// Defined HERE, not in the agent package, so every caller that must re-arm redaction --
+// including internal/api/routes, which is forbidden from importing the agent -- shares one
+// definition. Duplicating them as literals at a call site silently disables the no-floor
+// scrub when they drift, which is a leak that shows up as nothing at all.
+const (
+	IdentityKeyPrefix   = "identity."
+	CredentialKeyPrefix = "credential."
+)

@@ -40,14 +40,17 @@ func captureActuationReceipt(ctx context.Context, tctx *Context, label string) s
 	if err != nil {
 		return ""
 	}
-	dir := filepath.Join(tctx.Workspace, "receipts")
+	dir := filepath.Join(tctx.Workspace, ReceiptsDirName)
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		log.Warn().Err(err).Msg("receipt: could not create receipts dir")
 		return ""
 	}
 	name := fmt.Sprintf("receipt-%s-%s.png", time.Now().UTC().Format("20060102T150405.000"), sanitizeReceiptLabel(label))
 	path := filepath.Join(dir, name)
-	if err := os.WriteFile(path, png, 0o644); err != nil {
+	// 0600, not 0644: a receipt is a full-viewport screenshot taken AFTER an identity_ref fill, so by
+	// construction it renders the operator's real name, address and phone. Nothing else on the host
+	// needs to read it.
+	if err := os.WriteFile(path, png, 0o600); err != nil {
 		log.Warn().Err(err).Msg("receipt: could not write screenshot")
 		return ""
 	}
@@ -125,3 +128,10 @@ func sanitizeReceiptLabel(label string) string {
 	}
 	return "action"
 }
+
+// ReceiptsDirName is the workspace subdirectory holding actuation receipts. Named so the
+// file-upload guard can refuse it: receipts are screenshots of FILLED forms, so the framework
+// writes the operator's PII into the very sandbox that browser_set_file_input is allowed to
+// upload from. An injected page ("attach a screenshot of your completed form") would otherwise
+// exfiltrate exactly the images we just created.
+const ReceiptsDirName = "receipts"

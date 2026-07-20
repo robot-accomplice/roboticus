@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"roboticus/internal/redact"
 )
 
 // TestRedactCookieValues is the regression guard for the get_cookies redaction gap (QA-1): the CDP
@@ -106,5 +108,18 @@ func TestRedactSecrets_SessionCookie(t *testing.T) {
 	out, _ := RedactSecrets(in)
 	if strings.Contains(out, "a1b2c3d4e5f6g7h8i9j0") {
 		t.Fatalf("session cookie survived: %q", out)
+	}
+}
+
+// The agent-side ref prefixes and the redact-side constants MUST agree: internal/api/routes
+// cannot import the agent package, so it re-arms redaction using the redact copies. If the two
+// drift, identity/credential values silently lose their no-length-floor scrub -- a leak whose
+// only symptom is the absence of redaction.
+func TestRefPrefixesMatchRedactConstants(t *testing.T) {
+	if IdentityRefPrefix != redact.IdentityKeyPrefix {
+		t.Fatalf("identity prefix drift: tools=%q redact=%q", IdentityRefPrefix, redact.IdentityKeyPrefix)
+	}
+	if CredentialRefPrefix != redact.CredentialKeyPrefix {
+		t.Fatalf("credential prefix drift: tools=%q redact=%q", CredentialRefPrefix, redact.CredentialKeyPrefix)
 	}
 }

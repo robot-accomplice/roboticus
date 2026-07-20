@@ -178,3 +178,30 @@ func TestValidateExpressionRefusesNetworkMutation(t *testing.T) {
 		}
 	}
 }
+
+// A cookie value is a session credential regardless of its NAME, so once document.cookie
+// returns a bare string no name-keyed redaction can catch it. Blocking the read is the only
+// winnable fix (v1.6.0 premortem HIGH-1: an injected page asking the agent to "check your
+// cookies" would exfiltrate a live session into model context and the transcript).
+func TestValidateExpressionRefusesCredentialStoreReads(t *testing.T) {
+	for _, expr := range []string{
+		`document.cookie`,
+		`document . cookie`,
+		`localStorage.getItem('token')`,
+		`sessionStorage`,
+		`indexedDB.databases()`,
+	} {
+		err := validateExpression(expr)
+		if err == nil {
+			t.Errorf("credential-store read must be refused: %q", expr)
+			continue
+		}
+		if !strings.Contains(err.Error(), "browser_read_page") {
+			t.Errorf("refusal should point at the safe alternative, got: %v", err)
+		}
+	}
+	// Ordinary page reads that merely contain the substring "cookie" in prose must still work.
+	if err := validateExpression(`document.body.innerText.includes('cookie banner')`); err != nil {
+		t.Errorf("prose mentioning cookies must not be refused: %v", err)
+	}
+}
