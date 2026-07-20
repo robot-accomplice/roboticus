@@ -118,7 +118,7 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 			continue
 		}
 
-		result = l.normalizeAndScanToolResult(ctx, tc, execToolName, result, normFactory)
+		result = l.normalizeAndScanToolResult(ctx, session, tc, execToolName, result, normFactory)
 		l.recordToolSuccess(ctx, session, tc, execToolName, execArgs, result, replayFingerprint, toolDuration)
 	}
 

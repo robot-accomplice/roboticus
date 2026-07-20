@@ -257,7 +257,7 @@ func (l *Loop) suppressDuplicateReplay(ctx context.Context, session *Session, tc
 // normalizeAndScanToolResult normalizes a successful tool result before
 // observation and scans its output for injection (L4), returning the result to
 // feed back into the model context.
-func (l *Loop) normalizeAndScanToolResult(ctx context.Context, tc llm.ToolCall, execToolName string, result *agenttools.Result, normFactory *agenttools.NormalizationFactory) *agenttools.Result {
+func (l *Loop) normalizeAndScanToolResult(ctx context.Context, session *Session, tc llm.ToolCall, execToolName string, result *agenttools.Result, normFactory *agenttools.NormalizationFactory) *agenttools.Result {
 	resultNorm := normFactory.NormalizeToolResult(agenttools.ToolResultNormalizationInput{
 		ToolName:      execToolName,
 		Result:        result,
@@ -307,6 +307,19 @@ func (l *Loop) normalizeAndScanToolResult(ctx context.Context, tc llm.ToolCall, 
 		if score.IsBlocked() {
 			log.Warn().Str("tool", execToolName).Float64("score", float64(score)).Int("bytes", len(result.Output)).Msg("injection in tool output")
 			result.Output = "[Tool output filtered: potential injection detected]"
+			// Blanking the output is not enough. Authority is resolved ONCE per turn, from the
+			// inbound message, before any tool runs -- so a turn that opened benignly kept its full
+			// privileges after reading a hostile page, and every remaining tool call in that turn was
+			// evaluated at that authority. Cap the turn now, at the same ceiling the pipeline would
+			// have applied had this text arrived in the request, so reading hostile content cannot be
+			// safer than being sent it.
+			if session != nil && session.DowngradeAuthority(l.config.ThreatCautionCeiling) {
+				log.Warn().
+					Str("tool", execToolName).
+					Str("ceiling", l.config.ThreatCautionCeiling.String()).
+					Str("session", session.ID).
+					Msg("authority downgraded for the rest of the turn: injection detected in tool output")
+			}
 		}
 	}
 	return result

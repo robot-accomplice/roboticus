@@ -50,8 +50,13 @@ type executorAdapter struct {
 	cacheCfg        *core.CacheConfig
 	useDigest       bool
 	maxTurnDuration time.Duration
-	toolRecorder    agent.ToolCallRecorder
-	skillNames      func() []string
+	// threatCautionCeiling is the configured authority cap applied when injection is
+	// detected. The pipeline caps hostile INBOUND text at it; the loop caps a turn at
+	// the same ceiling when hostile text arrives mid-turn in tool output. Sourced from
+	// core.ClaimSecurityConfigFromConfig so both paths honour one configured value.
+	threatCautionCeiling core.AuthorityLevel
+	toolRecorder         agent.ToolCallRecorder
+	skillNames           func() []string
 	// boundaryKeys carries each session's HMAC trust-boundary key across the per-turn
 	// fresh *session.Session so the signed prompt prefix stays byte-stable (KV-cache reuse);
 	// SHARED with streamAdapter so both paths of a session sign with the same key.
@@ -145,6 +150,7 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	// system prompt (promptCfg.BoundaryKey), or model output can't be checked
 	// against forged boundaries.
 	loopCfg.BoundarySecret = promptCfg.BoundaryKey
+	loopCfg.ThreatCautionCeiling = a.threatCautionCeiling
 	deps := agent.LoopDeps{
 		LLM:        a.llmSvc,
 		Tools:      a.tools,

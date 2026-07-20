@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"roboticus/internal/core"
 	"strings"
 	"sync"
 	"time"
@@ -161,6 +162,11 @@ type LoopConfig struct {
 	MaxSameRouteNoProgress int           // Same-route repeated no-progress completions before termination
 	MaxReadOnlyExploration int           // Successful read-only exploration steps on execute_directly turns before termination
 	MaxLoopDuration        time.Duration // Wall-clock deadline for entire ReAct loop
+	// ThreatCautionCeiling is the authority a turn is capped at once injection is detected. The
+	// pipeline applies it to hostile INBOUND text; the loop applies the same ceiling when hostile
+	// text arrives mid-turn in TOOL OUTPUT, so a page the agent reads cannot be safer than the
+	// same content pasted into the request. Zero value (External) is the fail-closed default.
+	ThreatCautionCeiling core.AuthorityLevel
 	// BoundarySecret is the HMAC key for output trust-boundary verification. It
 	// MUST match the key used to tag the system prompt; a nil/empty key makes
 	// boundary tags forgeable, defeating injection-boundary detection.

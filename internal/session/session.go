@@ -429,3 +429,26 @@ func (s *Session) HippocampusSummary() string { return s.hippocampusSummary }
 
 // AddAssistantMessage and related message-history operations moved to
 // session_messages.go.
+
+// DowngradeAuthority lowers the session's authority to at most ceiling for the REST of the
+// turn, and reports whether it changed anything. It can only ever LOWER: passing a higher
+// ceiling is a no-op, so this can never be used to escalate.
+//
+// The turn's authority is resolved once, from the inbound message, before any tool runs. That
+// was sufficient when the only attacker-controlled text arrived with the request -- but the
+// agent now reads live web pages mid-turn, so hostile content can enter long after authority
+// was fixed. Detecting an injection in tool output and blanking that output left the turn
+// running at the authority its benign opening message earned. This is the missing half: a
+// mid-turn injection hit costs the turn its privileges, matching the ceiling the pipeline
+// would have applied had the same content arrived up front.
+func (s *Session) DowngradeAuthority(ceiling core.AuthorityLevel) bool {
+	if s.Authority <= ceiling {
+		return false
+	}
+	s.Authority = ceiling
+	if s.SecurityClaim != nil {
+		s.SecurityClaim.Authority = ceiling
+		s.SecurityClaim.ThreatDowngraded = true
+	}
+	return true
+}
