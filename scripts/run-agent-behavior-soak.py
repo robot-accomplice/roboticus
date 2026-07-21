@@ -309,6 +309,15 @@ if _raw_soak_max_loop:
 SOURCE_ROOT = Path(os.environ.get("SOAK_SOURCE_ROOT", str(Path.home() / ".roboticus-dev"))).expanduser()
 BOOTSTRAP_ROOT = Path(os.environ.get("SOAK_BOOTSTRAP_ROOT", str(Path.home() / ".roboticus"))).expanduser()
 REPO_ROOT = Path(os.environ.get("SOAK_REPO_ROOT", str(Path(__file__).resolve().parents[1]))).resolve()
+# Runtime junk that must never enter an isolated clone: it makes runs non-reproducible,
+# bloats copy time, and (browser-profile) can choke shutil.copytree on non-portable
+# Chrome-managed files. One source of truth reused at every clone site (#326 clone
+# hygiene). Names apply within any copied tree; the top-level logs dir is not copied at
+# all (a fresh isolated instance writes its own logs).
+SOAK_CLONE_EXCLUDE = (
+    "browser-profile", "logs", "*.log", "cache", "caches", "tmp", "*.bak",
+    "*.gguf", "models",  # large managed weights: cloned configs re-provision/pin, never copy
+)
 SERVER_START_TIMEOUT = int(os.environ.get("SOAK_SERVER_START_TIMEOUT", "90"))
 # Seconds to wait, after server health, for the bundled embedder sidecar to
 # provision its GGUF, spawn llama-server, load the model, validate vectors, and
@@ -953,11 +962,13 @@ def build_isolated_config(mode: str, source_root: Path, isolated_root: Path, hos
             # operator's browser login, so skip it; a soak that launches a browser makes its own profile.
             shutil.copytree(
                 source_root / "workspace", workspace_path, dirs_exist_ok=True,
-                ignore=shutil.ignore_patterns("browser-profile"),
+                ignore=shutil.ignore_patterns(*SOAK_CLONE_EXCLUDE),
             )
             clear_soak_write_fixtures(workspace_path)
-        if (source_root / "logs").exists():
-            shutil.copytree(source_root / "logs", log_path, dirs_exist_ok=True)
+        # Do NOT copy the source's logs dir: dragging in months of stale logs is
+        # failure mode #2 (#326). The isolated instance writes its own logs to a fresh
+        # log_dir (set to log_path below); give it a clean, empty one.
+        log_path.mkdir(parents=True, exist_ok=True)
     else:
         workspace_path.mkdir(parents=True, exist_ok=True)
         log_path.mkdir(parents=True, exist_ok=True)
