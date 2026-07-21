@@ -262,6 +262,22 @@
       ]
     },
     {
+      "id": "config-reference",
+      "path": "docs/CONFIG.md",
+      "audience": "operator",
+      "surfaces": [
+        "cli",
+        "config"
+      ],
+      "categories": [
+        "configuration",
+        "models",
+        "providers",
+        "security",
+        "channels"
+      ]
+    },
+    {
       "id": "mail-operations",
       "path": "docs/operations/mail-integration.md",
       "audience": "operator",
@@ -349,7 +365,7 @@
     },
     {
       "id": "release-notes",
-      "path": "docs/releases/v1.5.1-release-notes.md",
+      "path": "docs/releases/v1.6.0-release-notes.md",
       "audience": "operator",
       "surfaces": [
         "release"
