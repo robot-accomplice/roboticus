@@ -93,27 +93,48 @@ type RateLimitConfig struct {
 // AgentConfig holds agent identity and workspace settings.
 // Rust parity: crates/roboticus-core/src/config/agent_paths.rs
 type AgentConfig struct {
-	Name                        string  `json:"name" toml:"name" mapstructure:"name"`
-	ID                          string  `json:"id" toml:"id" mapstructure:"id"`
-	Workspace                   string  `json:"workspace" toml:"workspace" mapstructure:"workspace"`
-	AutonomyMaxReactTurns       int     `json:"autonomy_max_react_turns" toml:"autonomy_max_react_turns" mapstructure:"autonomy_max_react_turns"`
-	AutonomyMaxTurnDurationSecs int     `json:"autonomy_max_turn_duration_seconds" toml:"autonomy_max_turn_duration_seconds" mapstructure:"autonomy_max_turn_duration_seconds"`
-	LogLevel                    string  `json:"log_level" toml:"log_level" mapstructure:"log_level"`
-	LogFormat                   string  `json:"log_format" toml:"log_format" mapstructure:"log_format"` // console (default, human-readable) | json (structured, for log aggregation)
-	DelegationEnabled           bool    `json:"delegation_enabled" toml:"delegation_enabled" mapstructure:"delegation_enabled"`
-	DelegationMinComplexity     float64 `json:"delegation_min_complexity" toml:"delegation_min_complexity" mapstructure:"delegation_min_complexity"`
-	DelegationMinUtilityMargin  float64 `json:"delegation_min_utility_margin" toml:"delegation_min_utility_margin" mapstructure:"delegation_min_utility_margin"`                         // Rust parity: 0.15 default
-	SpecialistRequiresApproval  bool    `json:"specialist_creation_requires_approval" toml:"specialist_creation_requires_approval" mapstructure:"specialist_creation_requires_approval"` // Rust parity: true
-	CompositionPolicy           string  `json:"composition_policy" toml:"composition_policy" mapstructure:"composition_policy"`
-	SkillCreationRigor          string  `json:"skill_creation_rigor" toml:"skill_creation_rigor" mapstructure:"skill_creation_rigor"`                            // generate|validate|full (Rust parity)
-	OutputValidationPolicy      string  `json:"output_validation_policy" toml:"output_validation_policy" mapstructure:"output_validation_policy"`                // strict|sample|off (Rust parity)
-	OutputValidationSampleRate  float64 `json:"output_validation_sample_rate" toml:"output_validation_sample_rate" mapstructure:"output_validation_sample_rate"` // Rust parity: 0.1 default
-	MaxOutputRetries            int     `json:"max_output_retries" toml:"max_output_retries" mapstructure:"max_output_retries"`                                  // Rust parity: 2 default
-	RetirementSuccessThreshold  float64 `json:"retirement_success_threshold" toml:"retirement_success_threshold" mapstructure:"retirement_success_threshold"`    // Rust parity: 0.7 default
-	RetirementMinDelegations    int     `json:"retirement_min_delegations" toml:"retirement_min_delegations" mapstructure:"retirement_min_delegations"`          // Rust parity: 10 default
-	GroundingJudgeEnabled       bool    `json:"grounding_judge_enabled" toml:"grounding_judge_enabled" mapstructure:"grounding_judge_enabled"`
-	GroundingJudgeModel         string  `json:"grounding_judge_model" toml:"grounding_judge_model" mapstructure:"grounding_judge_model"`
-	GroundingJudgeTimeoutMs     int     `json:"grounding_judge_timeout_ms" toml:"grounding_judge_timeout_ms" mapstructure:"grounding_judge_timeout_ms"`
+	// Name is the agent display name. Required (validateAgent).
+	Name string `json:"name" toml:"name" mapstructure:"name"`
+	// ID is the agent identity id. Required (validateAgent).
+	ID string `json:"id" toml:"id" mapstructure:"id"`
+	// Workspace is the agent workspace root (tilde-expanded on load).
+	Workspace string `json:"workspace" toml:"workspace" mapstructure:"workspace"`
+	// AutonomyMaxReactTurns is the max ReAct turns per autonomous run. Must be > 0.
+	AutonomyMaxReactTurns int `json:"autonomy_max_react_turns" toml:"autonomy_max_react_turns" mapstructure:"autonomy_max_react_turns"`
+	// AutonomyMaxTurnDurationSecs is the per-turn wall-clock ceiling in seconds. Must be > 0.
+	AutonomyMaxTurnDurationSecs int `json:"autonomy_max_turn_duration_seconds" toml:"autonomy_max_turn_duration_seconds" mapstructure:"autonomy_max_turn_duration_seconds"`
+	// LogLevel is the zerolog level (trace/debug/info/warn/error/fatal via ParseLogLevel; unknown -> info).
+	LogLevel string `json:"log_level" toml:"log_level" mapstructure:"log_level"`
+	// LogFormat is the log output format: console (default, human-readable) | json (structured, for log aggregation).
+	LogFormat string `json:"log_format" toml:"log_format" mapstructure:"log_format"`
+	// DelegationEnabled enables subagent delegation; gates the delegation thresholds below.
+	DelegationEnabled bool `json:"delegation_enabled" toml:"delegation_enabled" mapstructure:"delegation_enabled"`
+	// DelegationMinComplexity is the min task complexity to delegate (with delegation_enabled).
+	DelegationMinComplexity float64 `json:"delegation_min_complexity" toml:"delegation_min_complexity" mapstructure:"delegation_min_complexity"`
+	// DelegationMinUtilityMargin is the min utility margin to delegate (Rust parity, 0.15 default), with delegation_enabled.
+	DelegationMinUtilityMargin float64 `json:"delegation_min_utility_margin" toml:"delegation_min_utility_margin" mapstructure:"delegation_min_utility_margin"`
+	// SpecialistRequiresApproval gates specialist-agent creation on approval (Rust parity, true default).
+	SpecialistRequiresApproval bool `json:"specialist_creation_requires_approval" toml:"specialist_creation_requires_approval" mapstructure:"specialist_creation_requires_approval"`
+	// CompositionPolicy is the multi-agent orchestration strategy (empty -> default).
+	CompositionPolicy string `json:"composition_policy" toml:"composition_policy" mapstructure:"composition_policy"`
+	// SkillCreationRigor is the rigor of the skill-creation pipeline (Rust parity; empty -> default).
+	SkillCreationRigor string `json:"skill_creation_rigor" toml:"skill_creation_rigor" mapstructure:"skill_creation_rigor"`
+	// OutputValidationPolicy is the output-validation policy (Rust parity; empty -> default); gates output_validation_sample_rate.
+	OutputValidationPolicy string `json:"output_validation_policy" toml:"output_validation_policy" mapstructure:"output_validation_policy"`
+	// OutputValidationSampleRate is the fraction of outputs validated under the sample policy (Rust parity, 0.1 default).
+	OutputValidationSampleRate float64 `json:"output_validation_sample_rate" toml:"output_validation_sample_rate" mapstructure:"output_validation_sample_rate"`
+	// MaxOutputRetries is the max output-revalidation retries (Rust parity, 2 default).
+	MaxOutputRetries int `json:"max_output_retries" toml:"max_output_retries" mapstructure:"max_output_retries"`
+	// RetirementSuccessThreshold is the success ratio below which a specialist is retired (Rust parity, 0.7 default), with retirement_min_delegations.
+	RetirementSuccessThreshold float64 `json:"retirement_success_threshold" toml:"retirement_success_threshold" mapstructure:"retirement_success_threshold"`
+	// RetirementMinDelegations is the min delegations before retirement eligibility (Rust parity, 10 default).
+	RetirementMinDelegations int `json:"retirement_min_delegations" toml:"retirement_min_delegations" mapstructure:"retirement_min_delegations"`
+	// GroundingJudgeEnabled enables grounding-judge adjudication; gates grounding_judge_model/timeout below.
+	GroundingJudgeEnabled bool `json:"grounding_judge_enabled" toml:"grounding_judge_enabled" mapstructure:"grounding_judge_enabled"`
+	// GroundingJudgeModel is the model for the grounding judge (empty -> default route), with grounding_judge_enabled.
+	GroundingJudgeModel string `json:"grounding_judge_model" toml:"grounding_judge_model" mapstructure:"grounding_judge_model"`
+	// GroundingJudgeTimeoutMs is the grounding-judge timeout in milliseconds, with grounding_judge_enabled.
+	GroundingJudgeTimeoutMs int `json:"grounding_judge_timeout_ms" toml:"grounding_judge_timeout_ms" mapstructure:"grounding_judge_timeout_ms"`
 	// HomeLocation is the agent's default physical location (e.g. "Geneva,
 	// Switzerland"). Empty means unset. Scheduled tasks authored from natural
 	// language may carry an unbound placeholder ("current location") that a web
