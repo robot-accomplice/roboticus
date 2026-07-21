@@ -82,6 +82,14 @@ _orig_build_isolated_config = bsoak.build_isolated_config
 def _build_isolated_config_fast_local(mode, source_root, isolated_root, host, port):
     cfg = _orig_build_isolated_config(mode, source_root, isolated_root, host, port)
     text = cfg.read_text("utf-8")
+    # This soak makes bundled-chat the PRIMARY (SOAK_LOCAL_MODEL=bundled-chat/bundled-local), which
+    # requires the bundled chat host to actually be running -- the synthetic bundled-chat provider is
+    # only registered when local_chat_host is enabled. The dev config that seeds the clone pins a
+    # DeepSeek primary with local_chat_host.enable=false, so patching only the GGUF + gpu_layers (as
+    # this used to) left the host DISABLED: primary=bundled-chat with no chat host -> the "chat host
+    # validated" line never logs -> wait_for_chat_host hard-times-out at 600s. Enable the host we are
+    # about to depend on; the primary-provider preflight otherwise correctly flags the incoherence.
+    text = bsoak.upsert_toml_setting(text, "models.local_chat_host", "enable", True)
     for k, v in _CHAT_3B.items():
         text = bsoak.upsert_toml_setting(text, "models.local_chat_host.gguf", k, v)
     text = bsoak.upsert_toml_setting(text, "models.local_chat_host", "gpu_layers", 999)
