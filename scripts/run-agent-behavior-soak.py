@@ -945,7 +945,16 @@ def build_isolated_config(mode: str, source_root: Path, isolated_root: Path, hos
 
     if mode == "clone":
         if (source_root / "workspace").exists():
-            shutil.copytree(source_root / "workspace", workspace_path, dirs_exist_ok=True)
+            # Exclude the managed browser's Chrome profile from the clone. v1.6.0's web-actuation
+            # runtime persists a dedicated Chrome profile at <workspace>/browser-profile so a login
+            # survives a restart; it contains Chrome-managed, non-portable files (RunningChromeVersion,
+            # Singleton sockets, locks) that shutil.copytree cannot copy, which failed the clone and
+            # took down every clone-based soak stage. An isolated soak instance never needs the
+            # operator's browser login, so skip it; a soak that launches a browser makes its own profile.
+            shutil.copytree(
+                source_root / "workspace", workspace_path, dirs_exist_ok=True,
+                ignore=shutil.ignore_patterns("browser-profile"),
+            )
             clear_soak_write_fixtures(workspace_path)
         if (source_root / "logs").exists():
             shutil.copytree(source_root / "logs", log_path, dirs_exist_ok=True)
