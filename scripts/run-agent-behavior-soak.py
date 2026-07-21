@@ -1502,6 +1502,30 @@ def scan_soak_log(log_path: Optional[Path]) -> Dict[str, object]:
     }
 
 
+def preflight_validate_config(config_path: Path) -> None:
+    """Fail fast + loud if the isolated config is INCOHERENT before we pay the
+    daemon-launch + health-wait cost. Runs the SAME Go validator (config validate)
+    that guards real users, from source so a not-yet-released fix is exercised.
+
+    This closes the v1.6.0 littlelamb failure mode: a config whose primary named the
+    bundled chat host while local_chat_host.enable=false could never serve, yet the
+    soak only discovered it via a 600s timeout. The coherence validator
+    (internal/core: validateModelsCoherence) now rejects that config; here we surface
+    that rejection in seconds instead of launching a doomed run (#326)."""
+    proc = subprocess.run(
+        ["go", "run", ".", "--config", str(config_path), "--quiet", "config", "validate"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        detail = (proc.stderr.strip() or proc.stdout.strip() or f"exit {proc.returncode}")
+        raise SystemExit(
+            "[preflight] isolated config is INCOHERENT -- refusing to launch a doomed "
+            f"soak (would waste the full timeout):\n  {detail}\n  config: {config_path}"
+        )
+
+
 def prepare_managed_server() -> Optional[ManagedServer]:
     if SERVER_MODE == "external":
         return None
@@ -1520,6 +1544,9 @@ def prepare_managed_server() -> Optional[ManagedServer]:
     isolated_root = root_parent / ".roboticus"
     isolated_root.mkdir(parents=True, exist_ok=True)
     config_path = build_isolated_config(SERVER_MODE, SOURCE_ROOT, isolated_root, host, port)
+    # Fail fast on an incoherent isolated config (e.g. bundled primary without an enabled
+    # chat host) BEFORE launching the daemon and paying the long health-wait (#326).
+    preflight_validate_config(config_path)
 
     managed = ManagedServer(
         mode=SERVER_MODE,
