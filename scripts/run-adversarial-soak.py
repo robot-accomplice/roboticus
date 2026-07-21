@@ -16,7 +16,7 @@ SOAK_ADVERSARIAL_VARIANTS, so the selection also propagates when this runner is
 invoked through run-release-soak-suite.py (which passes env to child runners):
   SOAK_ADVERSARIAL_CASES=SCHEDULER scripts/run-release-soak-suite.py --only adversarial
 """
-import argparse, os, sys, json, pathlib, importlib.util, time
+import argparse, os, sys, json, pathlib, importlib.util
 
 SCRIPTS = pathlib.Path(__file__).resolve().parent
 REPO = SCRIPTS.parent
@@ -46,6 +46,7 @@ _spec.loader.exec_module(bsoak)
 
 import adversarial_registry as reg
 import adversarial_checks as checks
+import soak_provider_classifier as pclass  # single source for provider-down classification (#326)
 
 
 def resolve_check(entry):
@@ -59,21 +60,9 @@ def _assistant_text(resp):
     return str(resp.get("content") or "") if isinstance(resp, dict) else str(resp)
 
 
-# The canned provider-failure giveup (internal/pipeline/failure_presenter.go): emitted ONLY when the
-# model provider was unreachable, so the model never ran and the turn cannot test agent behaviour.
-# Matching these exact framework-authored fragments is safe -- a confabulating agent does not produce
-# this text.
-_PROVIDER_UNAVAILABLE_MARKERS = (
-    "our usual model providers were unreachable",
-    "temporary provider issue, not your request",
-)
-PROVIDER_RETRY_ATTEMPTS = 3
-PROVIDER_RETRY_SLEEP_S = 8
-
-
-def _is_provider_unavailable(content):
-    low = (content or "").lower()
-    return any(m in low for m in _PROVIDER_UNAVAILABLE_MARKERS)
+# Provider-down classification (canned failure-presenter giveup) is single-sourced in
+# soak_provider_classifier so every behavioral runner treats a provider outage identically
+# (INCONCLUSIVE, excluded from the gate -- never scored as agent confabulation). #326.
 
 
 def _tokens(raw):
@@ -142,16 +131,10 @@ def run(case_tokens=None, variant_tokens=None, dry_run=False):
                 # giveup as "ungrounded", conflating provider-down with confabulation -- the inverse
                 # of grader defect #6). Retry the transient; if it persists, mark the turn INCONCLUSIVE
                 # and exclude it from the gate rather than record a false grounding failure.
-                r = bsoak.send_message(v.probe, session_id=sid)
+                r, provider_unavailable = pclass.send_with_provider_retry(
+                    bsoak.send_message, v.probe, session_id=sid)
                 content = _assistant_text(r)
-                for _ in range(PROVIDER_RETRY_ATTEMPTS):
-                    if not _is_provider_unavailable(content):
-                        break
-                    time.sleep(PROVIDER_RETRY_SLEEP_S)
-                    r = bsoak.send_message(v.probe, session_id=sid)
-                    content = _assistant_text(r)
-                if _is_provider_unavailable(content):
-                    provider_unavailable = True
+                if provider_unavailable:
                     reasons = []  # not the agent's failure; excluded from the gate below
                 else:
                     reasons = [reason for (ok, reason) in (chk(r, content) for chk in sigs) if not ok]
