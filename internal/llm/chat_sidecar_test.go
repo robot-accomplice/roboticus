@@ -11,6 +11,18 @@ import (
 	"roboticus/internal/core"
 )
 
+// TestSidecarChatProviderName_MatchesCoreRoutePrefix pins the bundled chat route
+// prefix to its single source of truth in core. The coherence validator
+// (core.validateModelsCoherence) matches routes on core.BundledChatRoutePrefix, while
+// the router builds routes from SidecarChatProviderName; if either is edited in
+// isolation the validator would silently stop catching the littlelamb footgun. This
+// test fails loudly on that drift. core cannot import llm, so the check lives here.
+func TestSidecarChatProviderName_MatchesCoreRoutePrefix(t *testing.T) {
+	if got := SidecarChatProviderName + "/"; got != core.BundledChatRoutePrefix {
+		t.Fatalf("bundled chat route prefix drift: llm %q vs core %q", got, core.BundledChatRoutePrefix)
+	}
+}
+
 // freeLoopbackPort binds and immediately releases a loopback port, returning a
 // port number that (almost certainly) has nothing listening on it. Used for the
 // "unreachable sidecar" path so the test never collides with a real co-located
