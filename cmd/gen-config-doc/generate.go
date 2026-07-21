@@ -1,0 +1,196 @@
+package main
+
+import (
+	"fmt"
+	"reflect"
+	"strings"
+
+	"roboticus/internal/configstate"
+	"roboticus/internal/core"
+)
+
+// generate produces the full CONFIG.md text from source: reflection over core.DefaultConfig()
+// enumerates every section + field and its default; go/ast (coreDir) supplies each field's doc
+// comment + source anchor; the configstate enum registry supplies permitted values. Enumeration
+// is STRUCTURAL — every field of core.Config appears — so the doc cannot be incomplete (#325).
+func generate(coreDir string) (string, error) {
+	comments, err := harvestComments(coreDir)
+	if err != nil {
+		return "", err
+	}
+	cfg := core.DefaultConfig()
+	t := reflect.TypeOf(cfg)
+	v := reflect.ValueOf(cfg)
+
+	var b strings.Builder
+	b.WriteString(docHeader)
+
+	for i := 0; i < t.NumField(); i++ {
+		field := t.Field(i)
+		if !field.IsExported() {
+			continue
+		}
+		tag := tomlTag(field)
+		if tag == "" || tag == "-" {
+			continue
+		}
+		ft := field.Type
+		switch ft.Kind() {
+		case reflect.Struct:
+			writeSection(&b, tag, ft, v.Field(i), comments)
+		default:
+			// Non-struct top-level field (Providers map, ProvidersFile, DisabledBundledProviders).
+			anchor := comments["Config"][field.Name]
+			b.WriteString(fmt.Sprintf("## `%s`%s\n\n", tag, anchorSuffix(anchor)))
+			b.WriteString(fmt.Sprintf("- Type: `%s`; Default: %s. %s\n\n",
+				typeString(ft), formatDefault(v.Field(i)), purpose(anchor)))
+		}
+	}
+	return b.String(), nil
+}
+
+// writeSection emits a section header + a field table for a struct-typed section. Nested structs
+// are flattened with dotted TOML keys (e.g. `routing.mode`) so one table covers the section.
+func writeSection(b *strings.Builder, sectionTag string, st reflect.Type, sv reflect.Value, comments structComments) {
+	anchor := comments[st.Name()][""]
+	b.WriteString(fmt.Sprintf("## `[%s]` — %s%s\n\n", sectionTag, st.Name(), anchorSuffix(anchor)))
+	b.WriteString("| Key | Type | Default | Permitted | Purpose | Source |\n|---|---|---|---|---|---|\n")
+	// displayPrefix is what the reader sees (may carry a <name> for map keys); enumPrefix is the
+	// dotted path used for the enum-registry lookup (the registry keys map fields WITHOUT the
+	// dynamic <name>, e.g. "models.policy.state").
+	writeFields(b, "", sectionTag, st, sv, comments)
+	b.WriteString("\n")
+}
+
+// writeFields recursively emits table rows. displayPrefix is the reader-facing dotted key prefix
+// within the section (empty at the top); enumPrefix is the section-rooted path for enum lookup
+// (e.g. "agent" -> "agent.composition_policy"). They diverge only across a dynamic map key, where
+// the display gets a "<name>" segment the enum path omits.
+func writeFields(b *strings.Builder, displayPrefix, enumPrefix string, st reflect.Type, sv reflect.Value, comments structComments) {
+	for i := 0; i < st.NumField(); i++ {
+		field := st.Field(i)
+		if !field.IsExported() {
+			continue
+		}
+		tag := tomlTag(field)
+		if tag == "" || tag == "-" {
+			continue
+		}
+		displayKey := joinKey(displayPrefix, tag)
+		enumPath := enumPrefix + "." + tag
+		fv := sv.Field(i)
+		ft := field.Type
+
+		// Nested config struct: flatten with dotted keys.
+		if ft.Kind() == reflect.Struct && !isLeafStruct(ft) {
+			writeFields(b, displayKey, enumPath, ft, fv, comments)
+			continue
+		}
+		// Map of config structs (e.g. models.policy = map[string]ModelPolicyConfig): document the
+		// VALUE struct's fields under a "<name>" dynamic key; the enum path omits the <name>.
+		if ft.Kind() == reflect.Map && ft.Elem().Kind() == reflect.Struct && !isLeafStruct(ft.Elem()) {
+			zero := reflect.New(ft.Elem()).Elem()
+			writeFields(b, joinKey(displayKey, "<name>"), enumPath, ft.Elem(), zero, comments)
+			continue
+		}
+
+		permitted := "—"
+		if vals, ok := configstate.PermittedValuesFor(enumPath); ok {
+			permitted = strings.Join(vals, " \\| ")
+		}
+		anchor := comments[st.Name()][field.Name]
+		b.WriteString(fmt.Sprintf("| `%s` | %s | %s | %s | %s | %s |\n",
+			displayKey, typeString(ft), formatDefault(fv), permitted, cellOr(purpose(anchor), "—"), sourceCell(anchor)))
+	}
+}
+
+func joinKey(prefix, tag string) string {
+	if prefix == "" {
+		return tag
+	}
+	return prefix + "." + tag
+}
+
+func tomlTag(f reflect.StructField) string {
+	tag := f.Tag.Get("toml")
+	if idx := strings.IndexByte(tag, ','); idx >= 0 {
+		tag = tag[:idx]
+	}
+	return strings.TrimSpace(tag)
+}
+
+func typeString(t reflect.Type) string {
+	// Trim the internal package qualifier for readability (core.FooConfig -> FooConfig).
+	s := t.String()
+	return strings.TrimPrefix(s, "core.")
+}
+
+func formatDefault(v reflect.Value) string {
+	switch v.Kind() {
+	case reflect.String:
+		if v.String() == "" {
+			return "`unset`"
+		}
+		return fmt.Sprintf("`%q`", v.String())
+	case reflect.Bool:
+		return fmt.Sprintf("`%t`", v.Bool())
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return fmt.Sprintf("`%d`", v.Int())
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return fmt.Sprintf("`%d`", v.Uint())
+	case reflect.Float32, reflect.Float64:
+		return fmt.Sprintf("`%g`", v.Float())
+	case reflect.Slice, reflect.Map:
+		if v.Len() == 0 {
+			return "`[]`"
+		}
+		return fmt.Sprintf("`%d entries`", v.Len())
+	case reflect.Ptr:
+		if v.IsNil() {
+			return "`unset`"
+		}
+		return formatDefault(v.Elem())
+	default:
+		return "—"
+	}
+}
+
+// isLeafStruct reports whether a struct type should be rendered as a single value rather than
+// recursed into (time.Time and other opaque value types). Config's own nested config structs are
+// NOT leaves — they flatten. Heuristic: a struct from outside internal/core is opaque.
+func isLeafStruct(t reflect.Type) bool {
+	return t.PkgPath() != "roboticus/internal/core"
+}
+
+func anchorSuffix(fc fieldComment) string {
+	if fc.file == "" {
+		return ""
+	}
+	return fmt.Sprintf(" (`%s:%d`)", fc.file, fc.line)
+}
+
+func sourceCell(fc fieldComment) string {
+	if fc.file == "" {
+		return "—"
+	}
+	return fmt.Sprintf("`%s:%d`", fc.file, fc.line)
+}
+
+func purpose(fc fieldComment) string { return fc.doc }
+
+func cellOr(s, fallback string) string {
+	if strings.TrimSpace(s) == "" {
+		return fallback
+	}
+	return s
+}
+
+const docHeader = "# Roboticus Configuration Reference\n\n" +
+	"GENERATED from the Go config structs in `internal/core` by `cmd/gen-config-doc` " +
+	"(`just gen-config-doc`). Do not edit by hand — edit the field doc-comments and regenerate; " +
+	"the drift gate fails otherwise. Enumeration is structural, so every `core.Config` field " +
+	"appears here.\n\n" +
+	"The TOML path is each field's `toml:` tag; nested structs flatten with dotted keys. " +
+	"Sections appear in top-level `Config` struct order. Defaults are from `DefaultConfig()`; " +
+	"permitted values come from the config enum registry; the Source column anchors each field to " +
+	"its declaration.\n\n---\n\n"

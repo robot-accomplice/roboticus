@@ -1,0 +1,68 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"roboticus/internal/configstate"
+	"roboticus/internal/core"
+)
+
+func coreDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for {
+		if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil {
+			return filepath.Join(dir, "internal", "core")
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			t.Fatal("go.mod not found")
+		}
+		dir = parent
+	}
+}
+
+// The generated doc must cover EVERY top-level Config section and every enum-constrained field —
+// structural completeness is the guarantee that no config question returns "not documented" (#325).
+func TestGenerate_StructurallyComplete(t *testing.T) {
+	out, err := generate(coreDir(t))
+	if err != nil {
+		t.Fatalf("generate: %v", err)
+	}
+
+	// Every exported top-level Config field yields a section header.
+	sections := strings.Count(out, "\n## ")
+	wantSections := 0
+	ct := reflect.TypeOf(core.DefaultConfig())
+	for i := 0; i < ct.NumField(); i++ {
+		f := ct.Field(i)
+		if f.IsExported() && tomlTag(f) != "" && tomlTag(f) != "-" {
+			wantSections++
+		}
+	}
+	if sections != wantSections {
+		t.Errorf("generated %d sections, want %d (one per top-level Config field)", sections, wantSections)
+	}
+
+	// Every enum-constrained field appears as a row key ending in its leaf segment. Keys may be
+	// dotted (nested struct: `routing.mode`; map value: `policy.<name>.state`), so match the leaf
+	// as the terminal segment of a backtick-wrapped key rather than a bare `leaf`.
+	for _, path := range configstate.EnumeratedFieldPaths() {
+		leaf := path[strings.LastIndex(path, ".")+1:]
+		if !strings.Contains(out, "`"+leaf+"`") && !strings.Contains(out, "."+leaf+"`") {
+			t.Errorf("enum field %q (key %q) missing from generated doc", path, leaf)
+		}
+	}
+
+	// Nested structs flatten with dotted keys (e.g. models.routing.mode -> `routing.mode`).
+	if !strings.Contains(out, "`routing.mode`") {
+		t.Error("nested struct field routing.mode not flattened into the models section")
+	}
+}
