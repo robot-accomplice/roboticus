@@ -318,6 +318,12 @@ SOAK_CLONE_EXCLUDE = (
     "browser-profile", "logs", "*.log", "cache", "caches", "tmp", "*.bak",
     "*.gguf", "models",  # large managed weights: cloned configs re-provision/pin, never copy
 )
+# Env marker stamped on every soak-managed daemon. A CONSTANT (not a per-run id) so the
+# preflight reaper can reclaim orphaned soak daemons left by ANY prior run -- the exact
+# failure mode #3 (a crashed/killed run left a daemon holding :18790/:18792 and the next
+# run's port check read it as a new failure). Production never sets it, so prod/unrelated
+# processes are never touched (single-instance-only, no-blind-port-kill).
+SOAK_MANAGED_MARKER_ENV = "ROBOTICUS_SOAK_MANAGED"
 SERVER_START_TIMEOUT = int(os.environ.get("SOAK_SERVER_START_TIMEOUT", "90"))
 # Seconds to wait, after server health, for the bundled embedder sidecar to
 # provision its GGUF, spawn llama-server, load the model, validate vectors, and
@@ -719,7 +725,65 @@ def assert_bundled_sidecar_bound(config_path: Path, server_log: Path, timeout_s:
     )
 
 
+def _pids_listening_on(port: int) -> List[int]:
+    """Exact PIDs listening on TCP `port` (loopback). Never a name grep -- lsof by
+    port+LISTEN state only."""
+    try:
+        out = subprocess.run(
+            ["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-t"],
+            capture_output=True, text=True,
+        ).stdout
+    except FileNotFoundError:
+        return []
+    pids = []
+    for line in out.split():
+        try:
+            pids.append(int(line))
+        except ValueError:
+            pass
+    return pids
+
+
+def _proc_is_soak_managed(pid: int) -> bool:
+    """True only if the process environment carries SOAK_MANAGED_MARKER_ENV. macOS/BSD
+    `ps eww` prints the env after the command line, so a substring match on the marker
+    name is sufficient to distinguish a soak-managed daemon from prod/anything else."""
+    try:
+        out = subprocess.run(
+            ["ps", "eww", "-o", "command=", "-p", str(pid)],
+            capture_output=True, text=True,
+        ).stdout
+    except FileNotFoundError:
+        return False
+    return f"{SOAK_MANAGED_MARKER_ENV}=" in out
+
+
+def reap_soak_orphans(port: int) -> List[int]:
+    """Reap ONLY orphaned soak-managed daemons holding `port`: resolve exact listening
+    PIDs, keep those whose env carries the soak marker, SIGTERM them. A prod or unrelated
+    listener is never touched (it lacks the marker) -- ensure_free_port then still raises
+    on it. Returns the reaped PIDs."""
+    reaped = []
+    for pid in _pids_listening_on(port):
+        if _proc_is_soak_managed(pid):
+            try:
+                os.kill(pid, signal.SIGTERM)
+                reaped.append(pid)
+            except ProcessLookupError:
+                pass
+    if reaped:
+        # Give the terminated daemons a moment to release the socket before the caller
+        # re-checks the port.
+        time.sleep(1.0)
+    return reaped
+
+
 def ensure_free_port(host: str, port: int) -> None:
+    # First reclaim our OWN orphans (a prior soak run's daemon still holding the port);
+    # a non-soak holder is left for the check below to reject loudly (#326 failure #3).
+    reaped = reap_soak_orphans(port)
+    if reaped:
+        print(f"[preflight] reaped {len(reaped)} orphaned soak daemon(s) on :{port}: {reaped}")
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
         sock.settimeout(0.5)
         if sock.connect_ex((host, port)) == 0:
@@ -1584,6 +1648,9 @@ def prepare_managed_server() -> Optional[ManagedServer]:
     soak_env = os.environ.copy()
     soak_env["ROBOTICUS_EMBEDDER_PORT"] = str(port + 1000)
     soak_env["ROBOTICUS_CHAT_SIDECAR_PORT"] = str(port + 1001)
+    # Mark this as a soak-managed daemon so a future run's preflight can reap it if it is
+    # ever orphaned (crash/kill without cleanup) instead of blind-killing a port (#326).
+    soak_env[SOAK_MANAGED_MARKER_ENV] = "1"
     managed.process = subprocess.Popen(
         [
             "go",
