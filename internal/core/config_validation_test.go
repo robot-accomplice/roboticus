@@ -12,6 +12,64 @@ func TestConfig_Validate_DefaultPasses(t *testing.T) {
 	}
 }
 
+// The exact v1.6.0 littlelamb footgun: a route names the bundled chat host but the
+// host is not enabled -> must fail validation fast+loud, not degrade silently to a
+// fallback/floor (which cost a 600s soak timeout). GGUF is deliberately NOT checked:
+// an empty GGUF is valid at config time (the release package-default fills it), so
+// requiring it here would brick a legitimate enable=true config.
+func TestConfig_Validate_BundledPrimaryRequiresEnabledChatHost(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Models.Primary = BundledChatRoutePrefix + "littlelamb"
+	cfg.Models.LocalChatHost.Enable = false
+	err := cfg.Validate()
+	if err == nil {
+		t.Fatal("expected coherence error: bundled primary with local_chat_host.enable=false")
+	}
+	if !strings.Contains(err.Error(), "local_chat_host") || !strings.Contains(err.Error(), "enable") {
+		t.Errorf("error must name local_chat_host.enable; got: %v", err)
+	}
+}
+
+// The legacy bundled-chat/ prefix is held to the same rule (pre-migration configs).
+func TestConfig_Validate_LegacyBundledPrimaryRequiresEnabledChatHost(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Models.Primary = LegacyBundledChatRoutePrefix + "littlelamb"
+	cfg.Models.LocalChatHost.Enable = false
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("expected coherence error for legacy bundled prefix with enable=false")
+	}
+}
+
+// A bundled route in FALLBACKS is held to the same rule.
+func TestConfig_Validate_BundledFallbackRequiresEnabledChatHost(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Models.Fallback = []string{BundledChatRoutePrefix + "littlelamb"}
+	cfg.Models.LocalChatHost.Enable = false
+	err := cfg.Validate()
+	if err == nil || !strings.Contains(err.Error(), "local_chat_host") {
+		t.Fatalf("expected coherence error for bundled fallback; got: %v", err)
+	}
+}
+
+// A bundled route WITH the host enabled is coherent (GGUF empty is fine here).
+func TestConfig_Validate_BundledPrimaryEnabledPasses(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Models.Primary = BundledChatRoutePrefix + "littlelamb"
+	cfg.Models.LocalChatHost.Enable = true
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("bundled primary with enable=true must pass, got: %v", err)
+	}
+}
+
+// A non-bundled primary (the default cloud token) must NOT trip the rule, regardless
+// of local_chat_host.enable (which defaults false).
+func TestConfig_Validate_NonBundledPrimaryUnaffected(t *testing.T) {
+	cfg := DefaultConfig() // primary = claude-sonnet-4-…, enable=false
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("default (non-bundled primary) must pass: %v", err)
+	}
+}
+
 func TestConfig_Validate_MemoryBudgetMustSumTo100(t *testing.T) {
 	cfg := DefaultConfig()
 	cfg.Memory.WorkingBudget = 50 // 50+25+20+15+10 = 120
