@@ -53,7 +53,7 @@ func generate(coreDir string) (string, error) {
 			anchor := comments["Config"][field.Name]
 			b.WriteString(fmt.Sprintf("## `%s`%s\n\n", tag, anchorSuffix(anchor)))
 			b.WriteString(fmt.Sprintf("- Type: `%s`; Default: %s. %s\n\n",
-				typeString(ft), formatDefault(v.Field(i)), purpose(anchor)))
+				typeString(ft), formatDefault(v.Field(i)), purposeText(anchor.doc, field.Name)))
 		}
 	}
 	return b.String(), nil
@@ -110,7 +110,7 @@ func writeFields(b *strings.Builder, displayPrefix, enumPrefix string, st reflec
 		}
 		anchor := comments[st.Name()][field.Name]
 		b.WriteString(fmt.Sprintf("| `%s` | %s | %s | %s | %s | %s |\n",
-			displayKey, typeString(ft), formatDefault(fv), permitted, cellOr(purpose(anchor), "—"), sourceCell(anchor)))
+			displayKey, typeString(ft), formatDefault(fv), permitted, cellOr(purposeText(anchor.doc, field.Name), "—"), sourceCell(anchor)))
 	}
 }
 
@@ -200,7 +200,31 @@ func sourceCell(fc fieldComment) string {
 	return fmt.Sprintf("`%s:%d`", fc.file, fc.line)
 }
 
-func purpose(fc fieldComment) string { return fc.doc }
+// purposeText renders a field's doc-comment for the Purpose cell. Comments stay idiomatic Go
+// doc-comments (they start with the Go field name, per go vet/golint), but the Key column already
+// shows the field, so a leading "<FieldName> is/are [the|a|an] " is redundant in the table and is
+// stripped here (not in the source comments). Swarm tick-2 finding F-1.
+func purposeText(doc, goFieldName string) string {
+	s := strings.TrimSpace(doc)
+	for _, verb := range []string{" is ", " are "} {
+		prefix := goFieldName + verb
+		if !strings.HasPrefix(s, prefix) {
+			continue
+		}
+		rest := s[len(prefix):]
+		for _, art := range []string{"the ", "a ", "an "} {
+			if strings.HasPrefix(rest, art) {
+				rest = rest[len(art):]
+				break
+			}
+		}
+		if rest != "" {
+			rest = strings.ToUpper(rest[:1]) + rest[1:]
+		}
+		return rest
+	}
+	return s
+}
 
 func cellOr(s, fallback string) string {
 	if strings.TrimSpace(s) == "" {
