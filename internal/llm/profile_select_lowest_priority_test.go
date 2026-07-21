@@ -28,7 +28,7 @@ func TestSelectByMetascore_UnscoredLocalIsLowestPriority(t *testing.T) {
 		Locality: 0.0, Confidence: coldStartConfidenceFloor, Speed: 0.7, GlobalObservationCount: 0,
 	}
 	unscoredLocalFloor := ModelProfile{
-		Model: SidecarChatModelName, Provider: SidecarChatProviderName, Tier: TierSmall,
+		Model: BundledChatGGUF.File, Provider: SidecarChatProviderName, Tier: TierSmall,
 		IsLocal: true, Quality: 0.5, Availability: 1.0, Cost: 0.0,
 		Locality: 1.0, Confidence: coldStartConfidenceFloor, Speed: 0.6, GlobalObservationCount: 0,
 	}

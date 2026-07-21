@@ -60,6 +60,17 @@ func (c *Client) marshalRequest(req *Request) ([]byte, error) {
 }
 
 func (c *Client) marshalOpenAICompatibleWithMessages(req *Request, msgs []map[string]any) ([]byte, error) {
+	// Strict chat templates (Mistral/Ministral) require a single optional leading system message
+	// followed by strictly alternating roles, and return HTTP 400 otherwise ("conversation roles must
+	// alternate"). The context builder emits several system messages (a leading system prompt plus a
+	// TRAILING system overlay after the conversation), which lenient templates (Qwen, Llama) tolerate
+	// but strict ones reject. For local chat models, consolidate every system message into one leading
+	// system message so a strict template accepts the request; it is semantically safe (all system
+	// content is preserved, in order) and also stabilizes the cache_prompt prefix. Cloud providers keep
+	// their own templating and are untouched.
+	if c.provider != nil && c.provider.IsLocal {
+		msgs = consolidateSystemMessages(msgs)
+	}
 	payload := map[string]any{
 		"model":    req.Model,
 		"messages": msgs,
@@ -104,6 +115,34 @@ func (c *Client) marshalOpenAICompatibleWithMessages(req *Request, msgs []map[st
 		payload["stop"] = localChatStopSequences
 	}
 	return json.Marshal(payload)
+}
+
+// consolidateSystemMessages rewrites a serialized message list so that ALL system messages are merged
+// into a SINGLE leading system message (their content joined in original order), with every
+// non-system message kept in order after it. This makes the request satisfy strict chat templates
+// (Mistral/Ministral) that permit only one optional leading system message and then require alternating
+// roles; it is a no-op-in-spirit for lenient templates (the same system content, relocated to the
+// front). Only the "role"/"content" of system messages are touched; user/assistant/tool messages
+// (including tool_calls and tool results) pass through untouched, preserving tool-call semantics.
+func consolidateSystemMessages(msgs []map[string]any) []map[string]any {
+	var systemParts []string
+	rest := make([]map[string]any, 0, len(msgs))
+	for _, m := range msgs {
+		if role, _ := m["role"].(string); role == "system" {
+			if content, ok := m["content"].(string); ok && strings.TrimSpace(content) != "" {
+				systemParts = append(systemParts, content)
+			}
+			continue
+		}
+		rest = append(rest, m)
+	}
+	if len(systemParts) == 0 {
+		return msgs
+	}
+	out := make([]map[string]any, 0, len(rest)+1)
+	out = append(out, map[string]any{"role": "system", "content": strings.Join(systemParts, "\n\n")})
+	out = append(out, rest...)
+	return out
 }
 
 // localChatStopSequences are the chat-template turn/EOS control tokens generation stops on

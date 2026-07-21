@@ -12,11 +12,20 @@ type ApprovalRow struct {
 	ToolName  string
 	ToolInput string
 	SessionID string
-	Status    string // "pending", "approved", "denied", "timed_out"
-	DecidedBy string
-	DecidedAt string
-	TimeoutAt string
-	CreatedAt string
+	// RequesterSenderID/Platform/ChatID identify WHO asked for this approval (DecidedBy is who
+	// approved it). The reconciler rebuilds the original requester's security claim from these on
+	// resume: the resume CONTINUES that turn, so it must carry that turn's authority. Empty means
+	// unknown (a row predating migration 091) and must not be treated as a real sender.
+	RequesterSenderID string
+	RequesterPlatform string
+	Status            string // "pending", "approved", "denied", "timed_out"
+	DecidedBy         string
+	DecidedAt         string
+	TimeoutAt         string
+	CreatedAt         string
+	// ResumeError is non-empty when a claimed resume failed to complete (the dead-letter marker);
+	// populated only by ListStrandedResumes.
+	ResumeError string
 }
 
 // ApprovalsRepository handles tool-call approval queue persistence.
@@ -32,9 +41,11 @@ func NewApprovalsRepository(q Querier) *ApprovalsRepository {
 // Create inserts a new pending approval request.
 func (r *ApprovalsRepository) Create(ctx context.Context, row ApprovalRow) error {
 	_, err := r.q.ExecContext(ctx,
-		`INSERT INTO approval_requests (id, tool_name, tool_input, session_id, status, timeout_at)
-		 VALUES (?, ?, ?, ?, 'pending', ?)`,
-		row.ID, row.ToolName, row.ToolInput, row.SessionID, row.TimeoutAt)
+		`INSERT INTO approval_requests (id, tool_name, tool_input, session_id, status, timeout_at,
+		                               requester_sender_id, requester_platform)
+		 VALUES (?, ?, ?, ?, 'pending', ?, ?, ?)`,
+		row.ID, row.ToolName, row.ToolInput, row.SessionID, row.TimeoutAt,
+		row.RequesterSenderID, row.RequesterPlatform)
 	return err
 }
 
@@ -47,10 +58,12 @@ func (r *ApprovalsRepository) ListPending(ctx context.Context) ([]ApprovalRow, e
 func (r *ApprovalsRepository) Get(ctx context.Context, id string) (*ApprovalRow, error) {
 	row := r.q.QueryRowContext(ctx,
 		`SELECT id, tool_name, tool_input, COALESCE(session_id, ''), status,
+		        COALESCE(requester_sender_id, ''), COALESCE(requester_platform, ''),
 		        COALESCE(decided_by, ''), COALESCE(decided_at, ''), timeout_at, created_at
 		 FROM approval_requests WHERE id = ?`, id)
 	var a ApprovalRow
 	err := row.Scan(&a.ID, &a.ToolName, &a.ToolInput, &a.SessionID, &a.Status,
+		&a.RequesterSenderID, &a.RequesterPlatform,
 		&a.DecidedBy, &a.DecidedAt, &a.TimeoutAt, &a.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -81,10 +94,178 @@ func (r *ApprovalsRepository) Deny(ctx context.Context, id, decidedBy string) er
 	return err
 }
 
+// Decide records a terminal decision (approved / denied / timed_out) for a request,
+// stamping the reviewer and decision time. One method covers every terminal status so
+// the approval manager mirrors its in-memory transition with a single call.
+func (r *ApprovalsRepository) Decide(ctx context.Context, id, status, decidedBy string) error {
+	_, err := r.q.ExecContext(ctx,
+		`UPDATE approval_requests
+		 SET status = ?, decided_by = ?, decided_at = datetime('now')
+		 WHERE id = ?`,
+		status, decidedBy, id)
+	return err
+}
+
+// ExpirePending marks every still-pending request as timed_out. Called once at daemon
+// start: in the synchronous approval model a pending request's turn does not survive a
+// restart, so leftover pendings are orphaned and must not linger as false "waiting"
+// rows. Returns the number reconciled. (Re-entrant resume replaces this in a later
+// increment.)
+func (r *ApprovalsRepository) ExpirePending(ctx context.Context) (int64, error) {
+	res, err := r.q.ExecContext(ctx,
+		`UPDATE approval_requests
+		 SET status = 'timed_out', decided_by = 'restart', decided_at = datetime('now')
+		 WHERE status = 'pending'`)
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// ClaimApprovedForResume atomically claims an approved request for a SINGLE resume: it stamps
+// resumed_at only when the request is approved and not yet claimed. Returns true when THIS
+// caller won the claim (RowsAffected==1), false when it was already claimed or is not approved.
+// This is the idempotency guard for yield-resume: concurrent reconciler sweeps (or an approval
+// event racing the periodic sweep) resume a suspended turn exactly once. Used instead of
+// "result-message present" because the reloaded session projection drops tool messages.
+func (r *ApprovalsRepository) ClaimApprovedForResume(ctx context.Context, id string) (bool, error) {
+	res, err := r.q.ExecContext(ctx,
+		`UPDATE approval_requests SET resumed_at = datetime('now')
+		 WHERE id = ? AND status = 'approved' AND resumed_at IS NULL`, id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
+// ListApprovedUnresumed returns approved requests not yet claimed for resume — the reconciler's
+// work queue. Oldest-first so suspended turns resume in approval order.
+func (r *ApprovalsRepository) ListApprovedUnresumed(ctx context.Context) ([]ApprovalRow, error) {
+	rows, err := r.q.QueryContext(ctx,
+		`SELECT id, tool_name, tool_input, COALESCE(session_id, ''), status,
+		        COALESCE(requester_sender_id, ''), COALESCE(requester_platform, ''),
+		        COALESCE(decided_by, ''), COALESCE(decided_at, ''), timeout_at, created_at
+		 FROM approval_requests
+		 WHERE status = 'approved' AND resumed_at IS NULL
+		 ORDER BY created_at ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var result []ApprovalRow
+	for rows.Next() {
+		var a ApprovalRow
+		if err := rows.Scan(&a.ID, &a.ToolName, &a.ToolInput, &a.SessionID, &a.Status,
+			&a.RequesterSenderID, &a.RequesterPlatform,
+			&a.DecidedBy, &a.DecidedAt, &a.TimeoutAt, &a.CreatedAt); err != nil {
+			return nil, err
+		}
+		result = append(result, a)
+	}
+	return result, rows.Err()
+}
+
+// ListDeniedUnresumed returns denied/timed_out requests not yet claimed for resume. A denied gated
+// call's SUSPENDED turn must still be resumed so the model records the denial and DELIVERS a reply;
+// otherwise the operator's "deny" (or a timeout) silently abandons the turn forever with no answer
+// (ABORT AD-16). The tool is NOT executed on this resume — the loop's denied branch records the
+// "not approved" result and skips it — so, unlike the approved path, re-running is side-effect-free.
+func (r *ApprovalsRepository) ListDeniedUnresumed(ctx context.Context) ([]ApprovalRow, error) {
+	rows, err := r.q.QueryContext(ctx,
+		`SELECT id, tool_name, tool_input, COALESCE(session_id, ''), status,
+		        COALESCE(requester_sender_id, ''), COALESCE(requester_platform, ''),
+		        COALESCE(decided_by, ''), COALESCE(decided_at, ''), timeout_at, created_at
+		 FROM approval_requests
+		 WHERE status IN ('denied', 'timed_out') AND resumed_at IS NULL
+		 ORDER BY created_at ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var result []ApprovalRow
+	for rows.Next() {
+		var a ApprovalRow
+		if err := rows.Scan(&a.ID, &a.ToolName, &a.ToolInput, &a.SessionID, &a.Status,
+			&a.RequesterSenderID, &a.RequesterPlatform,
+			&a.DecidedBy, &a.DecidedAt, &a.TimeoutAt, &a.CreatedAt); err != nil {
+			return nil, err
+		}
+		result = append(result, a)
+	}
+	return result, rows.Err()
+}
+
+// ClaimDeniedForResume atomically claims a denied/timed_out request for a single resume-and-deliver,
+// mirroring ClaimApprovedForResume so concurrent/overlapping sweeps deliver the denial reply exactly once.
+func (r *ApprovalsRepository) ClaimDeniedForResume(ctx context.Context, id string) (bool, error) {
+	res, err := r.q.ExecContext(ctx,
+		`UPDATE approval_requests SET resumed_at = datetime('now')
+		 WHERE id = ? AND status IN ('denied', 'timed_out') AND resumed_at IS NULL`, id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
+// RecordResumeError records why a claimed resume did not complete, moving the row into the
+// dead-letter queue (a non-NULL resume_error) so a permanently-stranded turn (e.g. a shutdown
+// mid-resume) is visible and actionable instead of silently lost (ABORT AD-15).
+func (r *ApprovalsRepository) RecordResumeError(ctx context.Context, id, msg string) error {
+	_, err := r.q.ExecContext(ctx,
+		`UPDATE approval_requests SET resume_error = ? WHERE id = ?`, msg, id)
+	return err
+}
+
+// ListStrandedResumes returns rows whose resume was claimed but failed to complete (resume_error
+// set) — the yield-resume dead-letter queue for operator inspection.
+func (r *ApprovalsRepository) ListStrandedResumes(ctx context.Context) ([]ApprovalRow, error) {
+	rows, err := r.q.QueryContext(ctx,
+		`SELECT id, tool_name, tool_input, COALESCE(session_id, ''), status,
+		        COALESCE(requester_sender_id, ''), COALESCE(requester_platform, ''),
+		        COALESCE(decided_by, ''), COALESCE(decided_at, ''), timeout_at, created_at, COALESCE(resume_error, '')
+		 FROM approval_requests
+		 WHERE resume_error IS NOT NULL
+		 ORDER BY created_at ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+	var result []ApprovalRow
+	for rows.Next() {
+		var a ApprovalRow
+		if err := rows.Scan(&a.ID, &a.ToolName, &a.ToolInput, &a.SessionID, &a.Status,
+			&a.RequesterSenderID, &a.RequesterPlatform,
+			&a.DecidedBy, &a.DecidedAt, &a.TimeoutAt, &a.CreatedAt, &a.ResumeError); err != nil {
+			return nil, err
+		}
+		result = append(result, a)
+	}
+	return result, rows.Err()
+}
+
+// ReopenForResume clears the claim (resumed_at) and the dead-letter marker (resume_error) so the
+// reconciler resumes the row again. This is OPERATOR-EXPLICIT recovery: it deliberately bypasses the
+// at-most-once guard (a claimed row is never auto-re-run because the approved tool may already have
+// executed), so the caller must judge that re-running the approved tool is safe. Returns true when a
+// stranded row was reopened.
+func (r *ApprovalsRepository) ReopenForResume(ctx context.Context, id string) (bool, error) {
+	res, err := r.q.ExecContext(ctx,
+		`UPDATE approval_requests SET resumed_at = NULL, resume_error = NULL
+		 WHERE id = ? AND resume_error IS NOT NULL`, id)
+	if err != nil {
+		return false, err
+	}
+	n, err := res.RowsAffected()
+	return n == 1, err
+}
+
 // listByStatus is a shared helper for filtering by status.
 func (r *ApprovalsRepository) listByStatus(ctx context.Context, status string) ([]ApprovalRow, error) {
 	rows, err := r.q.QueryContext(ctx,
 		`SELECT id, tool_name, tool_input, COALESCE(session_id, ''), status,
+		        COALESCE(requester_sender_id, ''), COALESCE(requester_platform, ''),
 		        COALESCE(decided_by, ''), COALESCE(decided_at, ''), timeout_at, created_at
 		 FROM approval_requests
 		 WHERE status = ?
@@ -97,6 +278,7 @@ func (r *ApprovalsRepository) listByStatus(ctx context.Context, status string) (
 	for rows.Next() {
 		var a ApprovalRow
 		if err := rows.Scan(&a.ID, &a.ToolName, &a.ToolInput, &a.SessionID, &a.Status,
+			&a.RequesterSenderID, &a.RequesterPlatform,
 			&a.DecidedBy, &a.DecidedAt, &a.TimeoutAt, &a.CreatedAt); err != nil {
 			return nil, err
 		}

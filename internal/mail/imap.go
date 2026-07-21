@@ -16,8 +16,8 @@ const (
 	IMAPSearchAll    = "all"
 )
 
-func (s *Service) pollIMAP(_ context.Context, opts PollOptions) (PollReport, error) {
-	conn, err := imapDial(s.cfg.IMAPHost, s.cfg.IMAPPort, s.cfg.IMAPSecurity)
+func (s *Service) pollIMAP(ctx context.Context, opts PollOptions) (PollReport, error) {
+	conn, err := imapDial(ctx, s.cfg.IMAPHost, s.cfg.IMAPPort, s.cfg.IMAPSecurity)
 	if err != nil {
 		return PollReport{}, fmt.Errorf("imap connect: %w", err)
 	}
@@ -94,8 +94,8 @@ type imapConn struct {
 	tag int
 }
 
-func imapDial(host string, port int, security string) (*imapConn, error) {
-	conn, err := dialMailTransport(host, port, security)
+func imapDial(ctx context.Context, host string, port int, security string) (*imapConn, error) {
+	conn, err := dialMailTransport(ctx, host, port, security)
 	if err != nil {
 		return nil, err
 	}

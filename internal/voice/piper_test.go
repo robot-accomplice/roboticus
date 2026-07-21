@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"roboticus/testutil"
 	"strings"
 	"testing"
 )
@@ -67,8 +68,7 @@ func envContains(env []string, want string) bool {
 
 func TestPiperSynthesizerRequiresModelPath(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testutil.SetHome(t, home)
 	_, err := NewPiperSynthesizer(PiperConfig{ExecutablePath: testExecutablePath(t)})
 	var vErr *Error
 	if !errors.As(err, &vErr) || vErr.Class != FailureUnavailable {
@@ -78,8 +78,7 @@ func TestPiperSynthesizerRequiresModelPath(t *testing.T) {
 
 func TestPiperSynthesizerDiscoversPackagedExecutableAndModel(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testutil.SetHome(t, home)
 	binDir := filepath.Join(home, ".roboticus", "bin")
 	modelDir := filepath.Join(home, ".roboticus", "models", "piper")
 	if err := os.MkdirAll(binDir, 0o700); err != nil {
@@ -158,8 +157,7 @@ func TestBuildPiperSynthesisArgsIgnoresEmptyDefaultVoice(t *testing.T) {
 
 func TestResolvePiperSynthesisModelUsesInstalledVoiceID(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testutil.SetHome(t, home)
 	modelDir := filepath.Join(home, ".roboticus", "models", "piper")
 	if err := os.MkdirAll(modelDir, 0o700); err != nil {
 		t.Fatal(err)
@@ -185,8 +183,7 @@ func TestResolvePiperSynthesisModelUsesInstalledVoiceID(t *testing.T) {
 
 func TestResolvePiperSynthesisModelRejectsUnknownVoiceID(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testutil.SetHome(t, home)
 	_, _, err := resolvePiperSynthesisModel("/default.onnx", "/default.onnx.json", DefaultPiperVoicesDir(), "warm-voice")
 	var vErr *Error
 	if !errors.As(err, &vErr) || vErr.Class != FailureUnavailable {
@@ -219,8 +216,7 @@ func TestBuildPiperSynthesisArgsDoesNotTreatVoiceIDAsSpeaker(t *testing.T) {
 
 func TestNewPiperSynthesizerUsesConfiguredRuntimeDirForPackagedVoice(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testutil.SetHome(t, home)
 	runtimeDir := t.TempDir()
 	modelDir := filepath.Join(runtimeDir, "models", "piper")
 	if err := os.MkdirAll(modelDir, 0o700); err != nil {
@@ -248,8 +244,7 @@ func TestNewPiperSynthesizerUsesConfiguredRuntimeDirForPackagedVoice(t *testing.
 
 func TestNewPiperSynthesizerUsesConfiguredInstalledVoiceWhenPackagedDefaultMissing(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testutil.SetHome(t, home)
 	runtimeDir := t.TempDir()
 	modelDir := filepath.Join(runtimeDir, "models", "piper")
 	if err := os.MkdirAll(modelDir, 0o700); err != nil {
@@ -282,8 +277,7 @@ func TestNewPiperSynthesizerUsesConfiguredInstalledVoiceWhenPackagedDefaultMissi
 
 func TestNewPiperSynthesizerUsesConfiguredRuntimeDirForPackagedExecutable(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	testutil.SetHome(t, home)
 	runtimeDir := t.TempDir()
 	binDir := filepath.Join(runtimeDir, "bin")
 	modelDir := filepath.Join(runtimeDir, "models", "piper")

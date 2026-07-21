@@ -45,7 +45,7 @@ func TestApprovalManager_RequestAndApprove(t *testing.T) {
 		TimeoutSeconds: 60,
 	})
 
-	req := mgr.RequestApproval("req1", "bash", `{"cmd":"ls"}`, "session1", "turn1")
+	req := mgr.RequestApproval("req1", "bash", `{"cmd":"ls"}`, "session1", "turn1", Requester{})
 	if req == nil {
 		t.Fatal("should return approval request")
 	}
@@ -73,7 +73,7 @@ func TestApprovalManager_RequestAndDeny(t *testing.T) {
 		TimeoutSeconds: 60,
 	})
 
-	mgr.RequestApproval("req2", "bash", `{"cmd":"rm -rf /"}`, "s1", "t1")
+	mgr.RequestApproval("req2", "bash", `{"cmd":"rm -rf /"}`, "s1", "t1", Requester{})
 	err := mgr.Deny("req2", "admin", "too dangerous")
 	if err != nil {
 		t.Fatalf("deny: %v", err)
@@ -98,7 +98,7 @@ func TestApprovalManager_Get(t *testing.T) {
 		TimeoutSeconds: 60,
 	})
 
-	mgr.RequestApproval("req3", "bash", `{}`, "s1", "t1")
+	mgr.RequestApproval("req3", "bash", `{}`, "s1", "t1", Requester{})
 	approval := mgr.Get("req3")
 	if approval == nil {
 		t.Fatal("should find approval")
@@ -123,7 +123,7 @@ func TestApprovalManager_ExpireTimedOut(t *testing.T) {
 		TimeoutSeconds: 1,
 	})
 
-	mgr.RequestApproval("req4", "bash", `{}`, "s1", "t1")
+	mgr.RequestApproval("req4", "bash", `{}`, "s1", "t1", Requester{})
 	mgr.ExpireTimedOut() // Exercise the code path. With 1s timeout, may not expire yet.
 	// Just verify it doesn't panic and ListPending works after.
 	_ = mgr.ListPending()
@@ -136,7 +136,7 @@ func TestApprovalManager_JSON(t *testing.T) {
 		TimeoutSeconds: 60,
 	})
 
-	mgr.RequestApproval("req5", "bash", `{}`, "s1", "t1")
+	mgr.RequestApproval("req5", "bash", `{}`, "s1", "t1", Requester{})
 
 	if len(mgr.ListAllJSON()) != 1 {
 		t.Errorf("ListAllJSON = %d", len(mgr.ListAllJSON()))
@@ -156,7 +156,7 @@ func TestApprovalManager_ClearDecided(t *testing.T) {
 		TimeoutSeconds: 60,
 	})
 
-	mgr.RequestApproval("req6", "bash", `{}`, "s1", "t1")
+	mgr.RequestApproval("req6", "bash", `{}`, "s1", "t1", Requester{})
 	_ = mgr.Approve("req6", "admin")
 	mgr.ClearDecided()
 

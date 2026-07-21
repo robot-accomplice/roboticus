@@ -2,6 +2,7 @@ package core
 
 import (
 	"os/exec"
+	"strings"
 
 	"roboticus/internal/security"
 )
@@ -31,4 +32,41 @@ func (c *Config) SandboxApplier() func(*exec.Cmd) {
 		return nil
 	}
 	return security.Applier(security.NewSandbox(c.SandboxConfig()))
+}
+
+// ScriptSandboxApplier returns the confinement hook for a repository-owned script
+// child (plugin scripts run via ExecuteScript), or nil when sandboxing is disabled.
+//
+// Scripts are the highest-risk child the daemon spawns — arbitrary repo-owned code
+// under an interpreter — yet they were the one spawn path that never reached
+// SandboxApplier: ExecuteScript builds its child through ProcessRunner rather than
+// the proc seam, so an operator who enabled sandbox.enabled silently got confinement
+// for the MCP/browser/embedder children and NOT for scripts.
+//
+// It differs from SandboxApplier only in the memory ceiling: skills.script_max_memory_bytes
+// is the operator's per-script cap, so it overrides the daemon-wide sandbox.max_memory_bytes
+// here. (0 leaves the daemon-wide value, per the config-wide 0=auto convention.)
+func (c *Config) ScriptSandboxApplier() func(*exec.Cmd) {
+	if !c.Sandbox.Enabled {
+		return nil
+	}
+	return security.Applier(security.NewSandbox(c.ScriptSandboxConfig()))
+}
+
+// ScriptSandboxConfig is the confinement a script child runs under: the daemon-wide
+// sandbox config, with skills.script_max_memory_bytes overriding the memory ceiling
+// when the operator set one. Split out from ScriptSandboxApplier so the ceiling that
+// actually reaches the child is assertable — an applier is an opaque func.
+func (c *Config) ScriptSandboxConfig() security.SandboxConfig {
+	sbCfg := c.SandboxConfig()
+	if c.Skills.ScriptMaxMemoryBytes > 0 {
+		sbCfg.MaxMemoryBytes = c.Skills.ScriptMaxMemoryBytes
+	}
+	// skills.workspace_dir is the operator's writable root FOR SCRIPTS. Without this it had no
+	// reader at all: an operator could point scripts at a scratch directory and the confinement
+	// still granted them the whole instance dir.
+	if dir := strings.TrimSpace(c.Skills.WorkspaceDir); dir != "" {
+		sbCfg.WorkspaceDir = dir
+	}
+	return sbCfg
 }

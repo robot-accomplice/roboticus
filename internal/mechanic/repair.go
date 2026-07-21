@@ -26,6 +26,9 @@ type RepairOptions struct {
 	FullVacuum bool
 	// QuarantineRetentionDays bounds quarantine-retention purging in hygiene.
 	QuarantineRetentionDays int
+	// SessionRetentionDays bounds how long a dormant conversation is kept before the
+	// hygiene reap deletes it (sessions.retention_days). 0 = the configured default.
+	SessionRetentionDays int
 }
 
 // DeadLetterStatus reports the delivery dead-letter queue depth after repair.
@@ -65,7 +68,10 @@ func RunDatabaseRepair(ctx context.Context, store *db.Store, opts RepairOptions)
 	}
 	report.Maintenance = maintenance
 
-	hygiene, err := store.RunHygiene(ctx, opts.QuarantineRetentionDays, time.Now().UTC())
+	hygiene, err := store.RunHygiene(ctx, db.RetentionPolicy{
+		QuarantineDays: opts.QuarantineRetentionDays,
+		SessionDays:    opts.SessionRetentionDays,
+	}, time.Now().UTC())
 	if err != nil {
 		return report, err
 	}

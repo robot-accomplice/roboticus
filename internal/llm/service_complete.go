@@ -138,6 +138,35 @@ func (s *Service) appendFallbackChain(req *Request, chain []providerModel, prima
 	return chain
 }
 
+// preferConfiguredPrimaryOverFloor honors an operator-configured, viable primary
+// when the metascore router would otherwise drop it to the bundled floor. The floor
+// is a last-resort safety net (used when no real model is reachable), not a metascore
+// competitor: an operator's explicit primary must not lose routing to it merely for
+// lacking efficacy evidence (unrated models default to a mid quality prior, which the
+// rated floor beats). This is the narrow "primary configured but never runs" fix — it
+// only fires when the router picked the floor AND a viable, non-floor primary exists;
+// it never overrides a real (non-floor) router choice, and never overrides when the
+// operator's primary is itself the local/bundled route (local-first stays intact).
+func preferConfiguredPrimaryOverFloor(routerPick, primary string, providerConfigured func(string) bool) string {
+	if primary == "" || routerPick == primary {
+		return routerPick
+	}
+	if !IsBundledChatRoute(routerPick) || IsBundledChatRoute(primary) {
+		return routerPick
+	}
+	if prov, model := splitModelSpec(primary); model != "" && providerConfigured(prov) {
+		return primary
+	}
+	return routerPick
+}
+
+// targetFromModelSpec parses a "provider/model" spec back into a RouteTarget for
+// routing-decision annotation.
+func targetFromModelSpec(spec string) RouteTarget {
+	prov, model := splitModelSpec(spec)
+	return RouteTarget{Provider: prov, Model: model}
+}
+
 // resolveRequestModel resolves req.Model in place before chain construction:
 // it honors the no-escalate context flag, applies a context-level model
 // override, runs session-aware escalation, falls back to router selection, and
@@ -166,9 +195,13 @@ func (s *Service) resolveRequestModel(ctx context.Context, req *Request) {
 
 	// Route: select model if not explicitly set.
 	if req.Model == "" {
-		target := s.router.Select(req)
-		annotateRoutingDecision(ctx, s, req, target)
-		req.Model = ModelSpecForTarget(target)
+		picked := preferConfiguredPrimaryOverFloor(
+			ModelSpecForTarget(s.router.Select(req)),
+			s.primary,
+			func(p string) bool { _, ok := s.providers[p]; return ok },
+		)
+		annotateRoutingDecision(ctx, s, req, targetFromModelSpec(picked))
+		req.Model = picked
 		s.recordModelSelectionFromRequest(ctx, req, req.Model, "routed")
 	}
 	// Fall back to configured primary if routing didn't produce a model.
@@ -322,6 +355,10 @@ func (s *Service) completeWithFallback(ctx context.Context, req *Request) (*Resp
 			continue
 		}
 
+		// RCA instrumentation (Rule 14): record a raw parser-rejected tool-call
+		// emission BEFORE the agent-layer LittleLamb backstop, so the malformed-
+		// emission rate is reconstructable and measurable from recorded state.
+		recordMalformedToolEmission(obs, resp, pm)
 		s.finalizeSuccessfulAttempt(ctx, req, resp, pm, client, latencyMs, obs, start, parentEventID, rawResponse)
 		return resp, nil
 	}

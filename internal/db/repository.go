@@ -139,6 +139,13 @@ func deleteSessionCascade(ctx context.Context, q Querier, sessionID string) erro
 		{"session_messages", `DELETE FROM session_messages WHERE session_id = ?`},
 		{"context_checkpoints", `DELETE FROM context_checkpoints WHERE session_id = ?`},
 		{"consent_requests", `DELETE FROM consent_requests WHERE session_id = ?`},
+		// session_digests: the newest recurring-source #1 instance. Its session_id is
+		// NOT NULL REFERENCES sessions(id) with no ON DELETE CASCADE, so under
+		// foreign_keys=ON a digest made DELETE FROM sessions fail outright (error 787) —
+		// breaking BOTH the age reaper and the user's own "delete this conversation".
+		// Enumerating every sessions(id) FK against this list showed it was the only
+		// dependent still missing.
+		{"session_digests", `DELETE FROM session_digests WHERE session_id = ?`},
 		{"react_traces", `DELETE FROM react_traces WHERE pipeline_trace_id IN (SELECT id FROM pipeline_traces WHERE session_id = ?)`},
 		{"pipeline_traces", `DELETE FROM pipeline_traces WHERE session_id = ?`},
 		{"sessions", `DELETE FROM sessions WHERE id = ?`},

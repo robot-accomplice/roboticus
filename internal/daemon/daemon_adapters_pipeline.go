@@ -36,8 +36,15 @@ func (a *injectionAdapter) StripInboundControlMarkers(text string) string {
 }
 
 // retrieverAdapter wraps *memory.Retriever → pipeline.MemoryRetriever.
+// retrieverAdapter classifies each retrieval query so memory routing can weight by intent.
+//
+// intent is the semantic classifier: this adapter used to classify by SUBSTRING MATCHING alone
+// (pipeline.NewIntentRegistry), so a query mentioning "balance" was routed as a financial action
+// regardless of meaning. nil degrades to the keyword fallback inside ClassifyIntentSemanticFirst
+// rather than losing intent routing entirely.
 type retrieverAdapter struct {
-	r *memory.Retriever
+	r      *memory.Retriever
+	intent *pipeline.SemanticIntentClassifier
 }
 
 func (a *retrieverAdapter) Retrieve(ctx context.Context, sessionID, query string, budget int) string {
@@ -50,8 +57,7 @@ func (a *retrieverAdapter) Retrieve(ctx context.Context, sessionID, query string
 	// a struct shared across concurrent turns and could bleed intents
 	// from one request into another's routing plan.
 	if strings.TrimSpace(query) != "" {
-		reg := pipeline.NewIntentRegistry()
-		intent, conf := reg.Classify(query)
+		intent, conf := pipeline.ClassifyIntentSemanticFirst(ctx, a.intent, query)
 		ctx = memory.WithIntents(ctx, []memory.IntentSignal{{
 			Label:      string(intent),
 			Confidence: conf,

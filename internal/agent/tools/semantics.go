@@ -115,13 +115,20 @@ func OperationClassForName(name string) OperationClass {
 	case "create_table", "insert_row", "alter_table", "drop_table":
 		return OperationDataWrite
 	case "web_search", "http_fetch", "fetch_url", "fetchurl", "ghola",
-		"browser_navigate", "browser_snapshot", "browser_take_screenshot",
-		"browser_wait_for", "browser_tabs", "browser_console_messages",
+		"browser_navigate", "browser_read_page", "browser_screenshot",
+		"browser_snapshot", "browser_take_screenshot",
+		"browser_wait_for", "browser_tabs", "browser_switch_tab", "browser_console_messages",
 		"browser_network_requests", "browser_get_source":
+		// browser_switch_tab only changes which already-open tab is active so the agent can OBSERVE
+		// it -- a read/observe operation, available on read-only surfaces. (browser_tabs lists them.)
 		return OperationWebRead
 	case "browser_click", "browser_type", "browser_fill_form", "browser_press_key",
 		"browser_select_option", "browser_hover", "browser_evaluate",
-		"browser_run_code", "browser_drag", "browser_drop", "browser_file_upload":
+		"browser_run_code", "browser_drag", "browser_drop", "browser_file_upload",
+		"browser_close_tab":
+		// browser_close_tab mutates browser state (destroys a tab), so it is execution-tier and off
+		// read-only surfaces -- previously it (and browser_switch_tab) fell through to
+		// OperationUnknown and was dropped from EVERY read-only surface silently.
 		return OperationExecution
 	default:
 		return OperationUnknown
@@ -224,7 +231,20 @@ func KnownRegisteredAlias(requested string, isRegistered func(string) bool) (str
 // ReplayClassForName returns whether a tool can be safely replayed inside the
 // same turn after a prior success. This keeps replay protection centralized in
 // the same semantics map that already owns tool-shaping policy.
+// idempotentActuations are OperationExecution tools whose effect is IDEMPOTENT: running them again
+// leaves the world in the same state, so they are ReplaySafe even though they actuate. Browser
+// field-fills set a field to a value (however many times it runs, the field holds that one value), and
+// re-filling after a stale-ref failure (the page changed, the model re-reads, then re-fills the now
+// valid ref) is legitimate recovery, not replay-risky non-idempotent work. Replay protection is for
+// submit/send/pay style effects (browser_click can submit, so it stays protected), not field fills.
+var idempotentActuations = map[string]struct{}{
+	"browser_type": {}, "browser_fill_form": {}, "browser_select_option": {}, "browser_set_file_input": {},
+}
+
 func ReplayClassForName(name string) ReplayClass {
+	if _, ok := idempotentActuations[strings.ToLower(strings.TrimSpace(name))]; ok {
+		return ReplaySafe
+	}
 	switch OperationClassForName(name) {
 	case OperationInspection,
 		OperationRuntimeContextRead,

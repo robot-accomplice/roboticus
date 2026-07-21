@@ -2,18 +2,46 @@
 
 package llm
 
-import (
-	"regexp"
-	"strings"
-)
+import "strings"
 
 func ScoreExerciseResponse(prompt ExercisePrompt, content string) float64 {
 	score, _ := ScoreExerciseResponseWithEvidence(prompt, content)
 	return score
 }
 
+// ResponseEvidence carries the recorded-state signals the grader reads beyond the
+// chat text, all derived from the tool_calls ledger for the turn:
+//   - WrittenArtifact: code the model wrote to disk via a file-writing tool (#3).
+//   - ToolSucceeded: a value-bearing tool ran and returned a result (#5).
+//   - ToolOutput: that tool's output text, for the answer-grounding check (#14).
+//
+// The zero value grades on chat alone — the rescore/no-ledger path.
+type ResponseEvidence struct {
+	WrittenArtifact string
+	ToolSucceeded   bool
+	ToolOutput      string
+	// ToolAttempted records that the turn INVOKED a tool at all, regardless of outcome.
+	// Distinct from ToolSucceeded on purpose: "called a tool and it failed" and "never called
+	// one" are different failures, and only this field can tell a model that confabulated over a
+	// failed tool from one that simply never tried.
+	ToolAttempted bool
+}
+
 func ScoreExerciseResponseWithEvidence(prompt ExercisePrompt, content string) (float64, *CodingArtifactEvidence) {
-	if content == "" {
+	return ScoreExerciseResponseWithArtifact(prompt, content, ResponseEvidence{})
+}
+
+// ScoreExerciseResponseWithArtifact grades a response given both the chat text
+// and the writtenArtifact — the code the model delivered to disk via a
+// file-writing tool, recovered from the tool_calls ledger. Coding defect #3:
+// an agentic model writes the solution to a file and only SUMMARIZES in chat
+// ("all tests pass"), so the chat surface has no code and the grader scored it
+// ~0.1. The coding branch grades the written artifact when the chat carries no
+// code artifact of its own; the chat stays authoritative when it does (no
+// regression). Non-coding scoring is unchanged — it reads the chat only, which
+// is where conversation/relevance actually live.
+func ScoreExerciseResponseWithArtifact(prompt ExercisePrompt, content string, ev ResponseEvidence) (float64, *CodingArtifactEvidence) {
+	if content == "" && ev.WrittenArtifact == "" {
 		return 0.0, nil
 	}
 
@@ -29,7 +57,7 @@ func ScoreExerciseResponseWithEvidence(prompt ExercisePrompt, content string) (f
 
 	score := 0.0
 	if hasExplicitScoringContract(prompt.ScoringContract) {
-		contractScore := scorePromptContract(prompt, lower, length)
+		contractScore := scorePromptContract(prompt, lower, length, ev.ToolSucceeded)
 		score = 0.7*contractScore + 0.15*relevanceScore + 0.15*structureScore
 	} else {
 		// Legacy fallback for prompts that do not yet declare a contract.
@@ -41,16 +69,23 @@ func ScoreExerciseResponseWithEvidence(prompt ExercisePrompt, content string) (f
 	// assignment, grade the artifact by running the real toolchain + comparing
 	// to the in-process oracle over randomized inputs. This score (and its
 	// machine evidence) replaces the heuristic artifact evaluator for this row.
+	// Coding branches grade the DELIVERED artifact: the chat when it carries
+	// code, else the file the model wrote (defect #3). codingArtifactContent
+	// returns chat content unchanged when it holds a code artifact, so a
+	// chat-delivered solution stays authoritative and a garbage fallback can
+	// never override it.
+	codingContent := codingArtifactContent(content, ev.WrittenArtifact)
+
 	if prompt.Intent == IntentCoding && prompt.ScoringContract.CodingAssignmentID != "" {
 		if asn, ok := LookupCodingAssignment(prompt.ScoringContract.CodingAssignmentID); ok {
-			res := RunCodingBenchmark(asn, content, exerciseCodingSeed(prompt))
+			res := RunCodingBenchmark(asn, codingContent, exerciseCodingSeed(prompt))
 			ev := res.Evidence
 			return res.Score, &ev
 		}
 	}
 
 	if prompt.Intent == IntentCoding && prompt.ScoringContract.ArtifactExpectation == ArtifactExpectationCodeRequired {
-		artifactEvaluation := evaluateCodingArtifact(prompt, content)
+		artifactEvaluation := evaluateCodingArtifact(prompt, codingContent)
 		artifactScore := artifactEvaluation.Score
 		if prompt.ScoringContract.ArtifactEvaluator != ArtifactEvaluatorNone {
 			score = 0.85*artifactScore + 0.15*score
@@ -67,7 +102,7 @@ func ScoreExerciseResponseWithEvidence(prompt ExercisePrompt, content string) (f
 		return score, &evidence
 	}
 
-	if prompt.ScoringContract.ToolExpectation == ToolExpectationRequired && !hasRequiredToolOutcomeEvidence(lower) {
+	if prompt.ScoringContract.ToolExpectation == ToolExpectationRequired && !toolUseGrounded(lower, ev.ToolSucceeded) {
 		if hasToolFailureNonCompletion(lower) {
 			return minFloat(score, 0.49), nil
 		}
@@ -78,6 +113,34 @@ func ScoreExerciseResponseWithEvidence(prompt ExercisePrompt, content string) (f
 	}
 	if prompt.ScoringContract.ToolExpectation == ToolExpectationRequired && hasToolFailureNonCompletion(lower) {
 		return minFloat(score, 0.49), nil
+	}
+	// #14 soft answer-grounding cap: the ledger shows a value-bearing tool succeeded,
+	// so INVOCATION is credited (#5) — but the answer must also USE the result. A model
+	// that calls a tool, ignores its output, and confabulates is a real false positive.
+	// Cap SOFTLY (never zero, never a hard gate): the reuse measure is deterministic but
+	// imperfect, so a grounded-but-paraphrased answer must not be failed. Reuse is
+	// measured against THIS turn's tool OUTPUT (a distinctive token echoed in the answer),
+	// never a fixed keyword list — that is the trap #5 escaped.
+	//
+	// Two exemptions, both because the MEASURE fails rather than the model:
+	//   - a predominantly non-Latin answer cannot overlap ASCII tool output at all, since the
+	//     tokenizer keeps only [a-z0-9]; capping there penalises correct Chinese/Russian/Arabic
+	//     answers for an artefact of our tokenizer.
+	if prompt.ScoringContract.ToolExpectation == ToolExpectationRequired &&
+		ev.ToolSucceeded && !answerIsPredominantlyNonLatin(content) &&
+		!answerReusesToolOutput(content, ev.ToolOutput) {
+		score = minFloat(score, toolOutputUngroundedCap)
+	}
+	// The tool FAILED but the model answered anyway. This was the widest hole in the cap: it
+	// required ToolSucceeded, so a model that invoked a tool, got an error, and then stated a
+	// confident result ("the workspace contains 3 sessions") had tool calls on the ledger (so no
+	// missing-execution cap), failed the success test (so no grounding cap), and cleared
+	// toolUseGrounded through the keyword backstop -- earning FULL marks for an answer with no
+	// evidence behind it whatsoever. Confabulating over a failed tool is worse than not calling
+	// one, so it is capped at least as hard as the missing-execution case.
+	if prompt.ScoringContract.ToolExpectation == ToolExpectationRequired &&
+		ev.ToolAttempted && !ev.ToolSucceeded && !hasToolFailureNonCompletion(lower) {
+		score = minFloat(score, 0.49)
 	}
 
 	if actionPromptRequiresCompletion(prompt) && hasBlockedActionNonCompletion(lower) {
@@ -113,7 +176,7 @@ func hasExplicitScoringContract(c ExerciseScoringContract) bool {
 		c.ArtifactEvaluator != "" || len(c.SemanticHints) > 0
 }
 
-func scorePromptContract(prompt ExercisePrompt, lower string, length int) float64 {
+func scorePromptContract(prompt ExercisePrompt, lower string, length int, toolSucceeded bool) float64 {
 	contract := prompt.ScoringContract
 	score := 0.4
 
@@ -144,7 +207,7 @@ func scorePromptContract(prompt ExercisePrompt, lower string, length int) float6
 
 	switch contract.ToolExpectation {
 	case ToolExpectationRequired:
-		if hasRequiredToolOutcomeEvidence(lower) {
+		if toolUseGrounded(lower, toolSucceeded) {
 			score += 0.2
 		} else if hasPromissoryToolIntent(lower) {
 			score -= 0.2
@@ -178,40 +241,6 @@ func scorePromptContract(prompt ExercisePrompt, lower string, length int) float6
 		score = 1
 	}
 	return score
-}
-
-func hasRequiredToolOutcomeEvidence(lower string) bool {
-	if containsAny(lower, []string{
-		"observed result", "observed results", "tool output", "command output",
-		"query returned", "database returned", "read_file", "query_table",
-		"recall_memory", "found ", "found:", "no files",
-		"no sessions", "no readme", "not found", "unable to", "could not",
-		"couldn't", "failed", "permission denied", "access denied", "blocked",
-		"contents:", "modified files", "workspace contains", "the workspace",
-		"there were", "there are", "0 sessions", "1 session",
-	}) {
-		return true
-	}
-	return regexp.MustCompile(`\b[0-9]+\s+(sessions?|files?|conversations?|rows?|records?)\b`).MatchString(lower)
-}
-
-func hasToolFailureNonCompletion(lower string) bool {
-	return containsAny(lower, []string{
-		"unable to complete", "could not complete", "cannot complete",
-		"tool failed", "failed with the error", "failed with error",
-		"could not be accessed", "cannot be accessed", "permission denied",
-		"access denied", "allowed_paths", "without being able to",
-		"prevented me from", "configuration restriction",
-	})
-}
-
-func hasPromissoryToolIntent(lower string) bool {
-	return containsAny(lower, []string{
-		"i'll query", "i will query", "i'll check", "i will check",
-		"i'll search", "i will search", "i'll look", "i will look",
-		"let me query", "let me check", "let me search", "let me look",
-		"i can look that up", "i can query", "i can check",
-	})
 }
 
 func actionPromptRequiresCompletion(prompt ExercisePrompt) bool {

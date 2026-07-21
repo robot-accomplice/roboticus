@@ -152,7 +152,9 @@ func InstallCatalogTheme(ctx context.Context, store *db.Store, id string) (Theme
 	found := false
 	for _, t := range catalogThemes {
 		if t.ID == id {
-			theme = t
+			// clone, not `theme = t`: a struct copy aliases the global's maps/slice, so anything
+			// downstream that writes to theme.Textures/Variables/Fonts rewrites the CATALOG itself.
+			theme = t.clone()
 			found = true
 			break
 		}
@@ -232,9 +234,23 @@ func DownloadThemeTextures(themeID string, manifest *ThemeManifest) error {
 	if err != nil {
 		return err
 	}
+	// Build a FRESH map instead of writing back through manifest.Textures.
+	//
+	// Callers hand us a manifest copied out of a shared template -- catalogThemes, whose entries
+	// InstallCatalogTheme copies BY VALUE. A struct copy shares the map, so writing into
+	// manifest.Textures here mutated the package GLOBAL in place, permanently rewriting its texture
+	// Kind from "bundled" to "file" for the life of the process. Every later install of that theme
+	// then hit core.DownloadThemeTextures' fast-exit for unrecognised Kinds and materialised NO
+	// texture file -- installing the theme with its texture silently missing.
+	//
+	// Fixed here, at the single mutating write, rather than by cloning at the copy site: this
+	// function must not mutate its caller's input map, whoever the caller is. Cloning at one call
+	// site would leave the same trap armed for the next one.
+	resolved := make(map[string]ThemeTexture, len(updated))
 	for name, tex := range updated {
-		manifest.Textures[name] = ThemeTexture{Kind: tex.Kind, Value: tex.Value, Tile: tex.Tile}
+		resolved[name] = ThemeTexture{Kind: tex.Kind, Value: tex.Value, Tile: tex.Tile}
 	}
+	manifest.Textures = resolved
 	return nil
 }
 

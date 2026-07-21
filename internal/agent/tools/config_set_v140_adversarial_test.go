@@ -31,7 +31,10 @@ import (
 // through the operator-authority core path.
 func seedProtectedSentinels(t *testing.T, path string) core.Config {
 	t.Helper()
-	cfg, err := core.LoadConfigFromFile(path) // defaults if absent
+	// Seeding is this fixture's whole point: build a config from defaults, pin the sentinels the
+	// adversarial cases must not be able to move, and write it to the temp path. LoadConfigOrSeed
+	// says that explicitly; LoadConfigFromFile now reports an absent file as an error.
+	cfg, err := core.LoadConfigOrSeed(path)
 	if err != nil {
 		t.Fatalf("seed load: %v", err)
 	}

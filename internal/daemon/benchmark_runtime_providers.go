@@ -45,7 +45,7 @@ func benchmarkProviders(cfg *core.Config) []llm.Provider {
 	// The bundled-chat route is daemon-SYNTHESIZED at runtime (chat_sidecar.go: "ALWAYS
 	// registered as a routing candidate"), NOT a cfg.Provider. So this standalone benchmark
 	// runtime must register it the SAME way buildLLMService does (daemon_phases.go) or
-	// `models exercise bundled-chat/bundled-local` finds no provider and reports "no providers
+	// `models exercise bundled-llama.cpp/<gguf>` finds no provider and reports "no providers
 	// available" — it could not benchmark the bundled local host at all. Gated on
 	// EffectiveChatHost, matching the daemon exactly.
 	if _, enabled := llm.EffectiveChatHost(cfg); enabled {

@@ -2,10 +2,12 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"os"
 	"sync"
 	"time"
 
+	"roboticus/internal/agent"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
@@ -32,6 +34,12 @@ type Outcome struct {
 	// the model's evaluable answer. Benchmark exercise scoring must not treat
 	// these rows as model-quality evidence.
 	ResponseRejected bool `json:"response_rejected,omitempty"`
+
+	// Parked is true when the turn yielded at a gated tool call awaiting async approval
+	// (yield-resume). It is NOT a failure and NOT an answer: Content is empty, so no reply
+	// is sent, and a reconciler resumes the turn once the operator approves. Callers key on
+	// this to distinguish an intentional park from an empty answer.
+	Parked bool `json:"parked,omitempty"`
 
 	// Trace artifacts (not serialized to clients — used for pipeline-internal persistence).
 	reactTrace      *ReactTrace      `json:"-"`
@@ -92,6 +100,12 @@ type Input struct {
 	// interactive user turn and route a human conversation to a weaker local model.
 	PreferLocalModel bool
 	Claim            *ChannelClaimContext
+	// ResumeApprovalID, when set, marks this as a yield-resume turn: after the session is
+	// loaded, the pipeline reconstructs the previously-suspended gated tool call from this
+	// approval row and seeds it onto the session so the loop dispatches it directly (the
+	// reload projection drops tool messages, so the call cannot be recovered from history).
+	// Set only by the approval reconciler.
+	ResumeApprovalID string
 }
 
 // preferLocalModelForTurn reports whether a turn should resolve to a local model.
@@ -362,5 +376,12 @@ func (p *Pipeline) guardsForPreset(preset GuardSetPreset) *GuardChain {
 
 // RunPipeline is the canonical package-level entry point for all connectors.
 func RunPipeline(ctx context.Context, p Runner, cfg Config, input Input) (*Outcome, error) {
-	return p.Run(ctx, cfg, input)
+	out, err := p.Run(ctx, cfg, input)
+	// Yield-resume: a turn that suspended at a gated tool call is PARKED, not failed. Map the
+	// sentinel to a parked outcome (no error, empty content) so every caller sends no reply and
+	// records no failure; the reconciler resumes the turn after approval.
+	if err != nil && errors.Is(err, agent.ErrTurnSuspended) {
+		return &Outcome{Parked: true}, nil
+	}
+	return out, err
 }

@@ -19,7 +19,7 @@ func TestMechanicRepairTool_RunsSharedRepairRoutine(t *testing.T) {
 	store := testutil.TempStore(t)
 	ctx := context.Background()
 
-	tool := NewMechanicRepairTool(store, 30)
+	tool := NewMechanicRepairTool(store, 30, 90)
 	if tool.Risk() != RiskDangerous {
 		t.Fatalf("mechanic_repair must be RiskDangerous (it writes to the DB), got %v", tool.Risk())
 	}
@@ -46,7 +46,7 @@ func TestMechanicRepairTool_RunsSharedRepairRoutine(t *testing.T) {
 // TestMechanicRepairTool_NilStoreFailsLoud verifies the tool surfaces a clear
 // error rather than silently succeeding when no store is wired.
 func TestMechanicRepairTool_NilStoreFailsLoud(t *testing.T) {
-	tool := NewMechanicRepairTool(nil, 30)
+	tool := NewMechanicRepairTool(nil, 30, 90)
 	if _, err := tool.Execute(context.Background(), `{}`, nil); err == nil {
 		t.Fatal("expected error when store is nil")
 	}

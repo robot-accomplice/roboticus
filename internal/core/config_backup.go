@@ -15,6 +15,13 @@ import (
 // empty string if the source file doesn't exist.
 //
 // Matches Rust's backup_config_file in config_utils.rs.
+// Retention for config backups. One policy for every caller that snapshots the config, so a
+// wizard, a mechanic repair, and a migration import cannot drift to different answers.
+const (
+	ConfigBackupMaxCount   = 24
+	ConfigBackupMaxAgeDays = 30
+)
+
 func BackupConfigFile(path string, maxCount int, maxAgeDays int) (string, error) {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -50,7 +57,9 @@ func BackupConfigFile(path string, maxCount int, maxAgeDays int) (string, error)
 	if p := info.Mode().Perm(); p&0o077 == 0 && p != 0 {
 		mode = p
 	}
-	if err := os.WriteFile(backupPath, data, mode); err != nil {
+	// atomicWriteFile: the backup lands beside the LIVE config, so it is subject to the same
+	// truncation risk and the same test-writes-real-user-file guard.
+	if err := atomicWriteFile(backupPath, data, mode); err != nil {
 		return "", fmt.Errorf("write backup: %w", err)
 	}
 	// WriteFile applies mode only on creation and is subject to umask; force the

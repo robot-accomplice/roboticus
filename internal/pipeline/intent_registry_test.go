@@ -21,7 +21,7 @@ func TestIntentRegistry_Classify(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			reg := NewIntentRegistry()
+			reg := newIntentRegistry()
 			intent, conf := reg.Classify(tt.content)
 			if intent != tt.wantIntent {
 				t.Errorf("Classify(%q) intent = %q, want %q", tt.content, intent, tt.wantIntent)
@@ -30,25 +30,5 @@ func TestIntentRegistry_Classify(t *testing.T) {
 				t.Errorf("Classify(%q) confidence = %.2f, want >= %.2f", tt.content, conf, tt.wantMin)
 			}
 		})
-	}
-}
-
-func TestIntentRegistry_AddClassifier(t *testing.T) {
-	reg := NewIntentRegistry()
-
-	// Add a custom classifier that always returns "custom" intent
-	reg.AddClassifier(IntentClassifierFunc(func(content string) (Intent, float64) {
-		if content == "magic word" {
-			return Intent("custom"), 1.0
-		}
-		return "", 0
-	}))
-
-	intent, conf := reg.Classify("magic word")
-	if intent != Intent("custom") {
-		t.Errorf("intent = %q, want %q", intent, "custom")
-	}
-	if conf != 1.0 {
-		t.Errorf("confidence = %.2f, want 1.0", conf)
 	}
 }

@@ -454,7 +454,13 @@ CREATE TABLE IF NOT EXISTS approval_requests (
     decided_by TEXT,
     decided_at TEXT,
     timeout_at TEXT NOT NULL,
-    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    -- WHO asked (decided_by is who approved). The reconciler needs this to rebuild the original
+    -- requester's security claim on resume; without it the resumed turn runs anonymous and the
+    -- approved tool is refused. Nullable: rows predating migration 091 read with an empty requester,
+    -- which means UNKNOWN and must not be mistaken for a real sender.
+    requester_sender_id TEXT,
+    requester_platform TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_approvals_status ON approval_requests(status);
 

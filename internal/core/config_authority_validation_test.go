@@ -75,6 +75,7 @@ func TestClaimSecurityConfigFromConfig_InertToLive(t *testing.T) {
 	c.Security.AllowlistAuthority = "Operator" // default is Peer
 	c.Security.TrustedAuthority = "Peer"       // default is Operator
 	c.Security.APIAuthority = "External"       // default is Operator
+	c.Security.ThreatCautionCeiling = "Peer"   // default is External
 
 	sec := ClaimSecurityConfigFromConfig(c)
 
@@ -87,13 +88,16 @@ func TestClaimSecurityConfigFromConfig_InertToLive(t *testing.T) {
 	if sec.APIAuthority != AuthorityExternal {
 		t.Errorf("api_authority=External should set AuthorityExternal; got %v", sec.APIAuthority)
 	}
+	// threat_caution_ceiling is now live too: the operator's configured ceiling must reach the
+	// resolver, not be dropped to the hardcoded External default (the wired-but-inert seam the
+	// v1.6.0 re-poll found). Validation bounds it below Operator, so this can never escalate.
+	if sec.ThreatCautionCeiling != AuthorityPeer {
+		t.Errorf("threat_caution_ceiling=Peer should set AuthorityPeer (not the hardcoded External); got %v", sec.ThreatCautionCeiling)
+	}
 	// Fields not exposed in config keep their defaults.
 	def := DefaultClaimSecurityConfig()
 	if sec.OperatorAuthority != def.OperatorAuthority {
 		t.Errorf("OperatorAuthority should keep default %v; got %v", def.OperatorAuthority, sec.OperatorAuthority)
-	}
-	if sec.ThreatCautionCeiling != def.ThreatCautionCeiling {
-		t.Errorf("ThreatCautionCeiling should keep default %v; got %v", def.ThreatCautionCeiling, sec.ThreatCautionCeiling)
 	}
 }
 

@@ -130,7 +130,7 @@ func TestFilterProfilesForCapabilityEvidence_NoObservedIntentUseKeepsGenericEvid
 // runtime-enabled local host needs no reboot to be preferred, only to be a candidate.
 func TestSelect_LocalFirstPrefersLocalRegardlessOfPosition(t *testing.T) {
 	cloud := RouteTarget{Model: "gpt-4o", Provider: "openai", Tier: TierSmall, OrchestratorEligible: true, SubagentEligible: true}
-	local := RouteTarget{Model: SidecarChatModelName, Provider: SidecarChatProviderName, Tier: TierSmall, IsLocal: true, OrchestratorEligible: true, SubagentEligible: true}
+	local := RouteTarget{Model: BundledChatGGUF.File, Provider: SidecarChatProviderName, Tier: TierSmall, IsLocal: true, OrchestratorEligible: true, SubagentEligible: true}
 	r := NewRouter([]RouteTarget{cloud, local}, RouterConfig{LocalFirst: true})
 	req := &Request{Messages: []Message{{Role: "user", Content: "hello"}}}
 	if got := r.Select(req); got.Provider != SidecarChatProviderName {

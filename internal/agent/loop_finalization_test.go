@@ -110,55 +110,6 @@ func TestLoop_DeterministicMemoryIntakeFinalizationUsesExplicitDispositions(t *t
 		t.Fatalf("list_directory calls = %d, want 1", listTool.calls)
 	}
 }
-
-func TestLoop_DeterministicWebReadCapabilityFinalizationSkipsReflection(t *testing.T) {
-	toolCall := llm.ToolCall{
-		ID:   "call-fetch",
-		Type: "function",
-		Function: llm.ToolCallFunc{
-			Name:      "http_fetch",
-			Arguments: `{"url":"https://example.com"}`,
-		},
-	}
-	mock := &mockCompleter{
-		responses: []*llm.Response{
-			{Content: "", ToolCalls: []llm.ToolCall{toolCall}},
-			{Content: "reflection should not be called"},
-		},
-	}
-	reg := NewToolRegistry()
-	fetch := &namedTestTool{
-		name: "http_fetch",
-		output: "Source URL: https://example.com\n" +
-			"HTTP 200 200 OK\n" +
-			"Content-Type: text/html\n\n" +
-			`<!doctype html><html><head><title>Example Domain</title></head><body>Example body</body></html>`,
-	}
-	reg.Register(fetch)
-	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
-		LLM:      mock,
-		Tools:    reg,
-		Context:  NewContextBuilder(DefaultContextConfig()),
-		Recorder: &recordingToolCallRecorder{},
-	})
-	session := NewSession("sess-web-capability", "agent-1", "TestBot")
-	session.AddUserMessage("Use any available browser or web tools to open https://example.com and tell me whether this runtime can browse the page.")
-
-	result, err := loop.Run(context.Background(), session)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if want := `Yes, I reached https://example.com (page title "Example Domain").`; result != want {
-		t.Fatalf("result = %q, want %q", result, want)
-	}
-	if mock.callIdx != 1 {
-		t.Fatalf("model calls = %d, want 1; reflection should be bypassed", mock.callIdx)
-	}
-	if fetch.calls != 1 {
-		t.Fatalf("http_fetch calls = %d, want 1", fetch.calls)
-	}
-}
-
 func TestLoop_DeterministicProactiveActionNoEvidenceFinalizationSkipsReflection(t *testing.T) {
 	toolCall := llm.ToolCall{
 		ID:   "call-memory",

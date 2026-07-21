@@ -264,7 +264,12 @@ func (l *Loop) recordToolExecution(ctx context.Context, rec ToolExecutionRecord)
 	if rec.ToolName == "" {
 		return
 	}
-	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+	// PII/secret-safe persistence (D2): tool INPUT is an audit field, never replayed, so scrub
+	// credential shapes and registered operator literals out of it before it reaches durable storage
+	// (state.db tool_calls) — the tool already ran with the real args; only the recorded copy is redacted.
+	rec.Input = agenttools.RedactToolInput(rec.Input)
+	obs := llm.InferenceObserverFromContext(ctx)
+	if obs != nil {
 		obs.IncrementSummaryCounter("tool_call_count", 1)
 		obs.RecordEvent("tool_call_finished", rec.Status,
 			"tool execution recorded",
@@ -281,12 +286,58 @@ func (l *Loop) recordToolExecution(ctx context.Context, rec ToolExecutionRecord)
 		return
 	}
 	if err := l.recorder.RecordToolExecution(ctx, rec); err != nil {
+		// Fail-loud: a lost tool_calls row silently undercounts tool-call metrics
+		// (Rule 14 / no-silent-failures). Surface it in the turn's diagnostic trail,
+		// not only in a log line, so the recording gap is reconstructable from state.
 		log.Warn().Err(err).Str("tool", rec.ToolName).Str("turn", rec.TurnID).Msg("failed to persist tool execution record")
+		if obs != nil {
+			obs.RecordEvent("tool_call_record_persist_failed", "error",
+				"tool execution record failed to persist",
+				"A completed tool call could not be saved, so tool-call metrics may undercount for this turn.",
+				map[string]any{
+					"tool_call_id": rec.ToolCallID,
+					"tool_name":    rec.ToolName,
+					"status":       rec.Status,
+					"error":        err.Error(),
+				},
+			)
+		}
 	}
 }
 
 func (l *Loop) addToolResultAndRecord(ctx context.Context, session *Session, tc llm.ToolCall, toolName, input, output, status string, isError bool, durationMs int64) {
 	session.AddToolResult(tc.ID, toolName, output, isError)
+	// A read_page result is ~85% element records whose refs die at the next navigation. Reclaim the
+	// dead ones the moment a newer read supersedes them, or a dozen reads blow the model's context
+	// carrying vocabulary the agent is forbidden to use (the functional-gate gate died exactly there).
+	if toolName == readPageToolName && !isError {
+		// COMPACT-1: dead element refs are ALWAYS reclaimed (per-page, unusable after a newer read),
+		// but the superseded page TEXT is only dropped when the model's context window is small enough
+		// that accumulation risks overflow (the 32k-local-context failure this compaction was built
+		// for). On a large-context model, keep the text so a multi-page comparison task does not lose
+		// prior pages' content for a budget problem it does not have. 0 (unknown window) stays
+		// conservative and drops the text.
+		keepText := false
+		windowTokens := 0
+		if l.context != nil {
+			windowTokens = l.context.ModelContextWindow()
+			keepText = windowTokens >= largeContextWindowKeepsSupersededText
+		}
+		if n := compactSupersededReadPages(session, keepText); n > 0 {
+			// Dropping page text the agent read is a mid-turn context mutation an RCA must be able to
+			// see ("why did the multi-page comparison lose page 1?"), not a silent SetMessages.
+			if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+				obs.RecordEvent("superseded_read_pages_compacted", "info",
+					"older browser_read_page results compacted",
+					"A newer browser_read_page superseded earlier reads; the framework reclaimed their dead element refs, and (on a small context window) their page text, to avoid a context overflow that would end the workflow. The live read is untouched.",
+					map[string]any{
+						"compacted_reads":      n,
+						"page_text_dropped":    !keepText,
+						"model_context_window": windowTokens,
+					})
+			}
+		}
+	}
 	l.recordToolExecution(ctx, ToolExecutionRecord{
 		TurnID:     core.TurnIDFromCtx(ctx),
 		ToolCallID: tc.ID,

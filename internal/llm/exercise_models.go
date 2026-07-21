@@ -51,6 +51,19 @@ const (
 	ExerciseOutcomeEmptyResponse         ExerciseOutcomeClass = "empty_response"
 	ExerciseOutcomeQualityGateFailure    ExerciseOutcomeClass = "quality_gate_failure"
 	ExerciseOutcomeResponseRejected      ExerciseOutcomeClass = "response_rejected"
+
+	// Framework-driving and precise provider failures. Before these existed,
+	// each fell through to transport_error (or provider_timeout via the latency
+	// heuristic) and was excluded from efficacy — which SILENTLY hid the
+	// framework's own inability to drive a model behind a "transport hiccup"
+	// label (grader defect #6). They stay excluded from the QUALITY mean (a
+	// model must not be penalized for a framework guard or a wrong model id),
+	// but the accurate class makes them VISIBLE in the degraded rows instead of
+	// invisible. A provider that RESPONDED is never transport_error.
+	ExerciseOutcomeModelNotFound               ExerciseOutcomeClass = "model_not_found"
+	ExerciseOutcomeForcedToolChoiceUnsupported ExerciseOutcomeClass = "forced_tool_choice_unsupported"
+	ExerciseOutcomeParseEmptyChoices           ExerciseOutcomeClass = "parse_empty_choices"
+	ExerciseOutcomeMaxTurnsExceeded            ExerciseOutcomeClass = "max_turns_exceeded"
 )
 
 type ExerciseWarmupMode string
@@ -90,7 +103,25 @@ type ExercisePhaseTimings struct {
 
 // PromptDispatch is the transport result for one exercised prompt.
 type PromptDispatch struct {
-	ResponseText     string
+	ResponseText string
+	// WrittenArtifact is code the model delivered to disk via a file-writing
+	// tool this turn, recovered from the tool_calls ledger. The coding grader
+	// falls back to it when the chat response summarizes the work instead of
+	// echoing the code (defect #3), so a file-written solution is graded rather
+	// than scored ~0.1 as "no artifact found".
+	WrittenArtifact string
+	// ToolSucceeded is true when the tool_calls ledger recorded a value-bearing
+	// tool that succeeded this turn (status=success, non-empty output). It grounds
+	// the TOOL_USE grade on real tool INVOCATION rather than chat keywords (defect
+	// #5), so a correct tool use the phrasing happens to miss is still credited.
+	ToolSucceeded bool
+	// ToolAttempted is true when the turn invoked ANY tool, successful or not. Needed to tell a
+	// model that confabulated over a FAILED tool from one that never called a tool at all.
+	ToolAttempted bool
+	// ToolOutput is the concatenated output of the succeeded value-bearing tool
+	// calls, for the #14 answer-grounding check: a distinctive token echoed in the
+	// answer proves the model USED the result rather than confabulating past it.
+	ToolOutput       string
 	LatencyMs        int64
 	TurnID           string
 	PhaseTimings     *ExercisePhaseTimings

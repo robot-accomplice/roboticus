@@ -28,6 +28,10 @@ type ScriptExecConfig struct {
 	SandboxEnv          bool
 	BaseEnv             map[string]string
 	Runner              ProcessRunner
+	// Sandbox confines the script child at the OS level, from Config.ScriptSandboxApplier.
+	// It applies only to the default runner: an injected Runner is a test fake that spawns
+	// no process, so there is nothing to confine.
+	Sandbox func(*exec.Cmd)
 }
 
 // ScriptExecResult captures the outcome of shared script execution.
@@ -54,7 +58,7 @@ func ExecuteScript(ctx context.Context, scriptPath string, args []string, timeou
 		cfg.MaxOutputBytes = 10 * 1024 * 1024
 	}
 	if cfg.Runner == nil {
-		cfg.Runner = OSProcessRunner{}
+		cfg.Runner = OSProcessRunner{Sandbox: cfg.Sandbox}
 	}
 
 	execArgs := append([]string{resolved}, args...)

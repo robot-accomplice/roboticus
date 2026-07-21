@@ -2,7 +2,6 @@
 package pipeline
 
 import (
-	"regexp"
 	agenttools "roboticus/internal/agent/tools"
 	"strings"
 )
@@ -31,8 +30,6 @@ func (g *ExecutionTruthGuard) CheckWithContext(content string, ctx *GuardContext
 		checkSemanticFalseCompletion,
 		checkFalseExecutionClaim,
 		checkWebReadEvidenceGrounding,
-		checkRawFetchArtifactEcho,
-		checkPromissoryRetrievalTail,
 		checkArtifactProofTruth,
 		checkMemoryPersistenceTruth,
 		checkInspectionListingTruth,
@@ -122,6 +119,15 @@ func checkFalseExecutionClaim(content string, ctx *GuardContext) (GuardResult, b
 	return GuardResult{}, false
 }
 
+// checkWebReadEvidenceGrounding preserves ONE anti-fabrication recovery trigger: when the model
+// reports a BLANKET web-read failure ("all tools failed" / "could not retrieve") while the turn holds
+// successful web-read value evidence, flag the contradiction so the deterministic evidence-recovery
+// replaces the false failure claim with the observed values. The prior literal-marker "evidence not
+// used in final answer" branch was CULLED (2026-07-13, swarm design): it false-positived and destroyed
+// correct concise grounded answers (recorded: a 309-char example-target.test answer overwritten with the navigate
+// echo). Grounding is now shaped at generation via the web-read continuation instruction, not policed
+// after the fact. This branch never destroys a correct answer — it only overrides a self-contradicting
+// failure claim with the evidence the turn already gathered.
 func checkWebReadEvidenceGrounding(content string, ctx *GuardContext) (GuardResult, bool) {
 	if requestedActionClass(ctx) != agenttools.OperationWebRead || !hasSuccessfulWebSourceReadEvidence(ctx.ToolResults) {
 		return GuardResult{}, false
@@ -129,189 +135,39 @@ func checkWebReadEvidenceGrounding(content string, ctx *GuardContext) (GuardResu
 	if webReadEvidenceGroundingEnforcementSkipped(ctx) {
 		return GuardResult{}, false
 	}
-	if currentInfoWebReadValueGroundingRequired(ctx) &&
-		len(successfulWebReadEvidenceValueMarkers(ctx.ToolResults)) > 0 &&
-		responseReportsBlanketWebReadFailure(content) {
-		return GuardResult{
-			Passed: false,
-			Retry:  true,
-			Reason: "blanket web-read failure contradicted successful web-read evidence",
-		}, true
-	}
-	markers := successfulWebReadEvidenceGroundingMarkers(ctx)
-	if len(markers) > 0 && !contentMentionsAnyMarker(content, markers) && !webReadAnswerIsSubstantialSynthesis(content) {
-		return GuardResult{
-			Passed: false,
-			Retry:  true,
-			Reason: "successful web-read evidence was not used in final answer",
-		}, true
-	}
-	return GuardResult{}, false
-}
-
-// webReadSubstantialSynthesisMinChars is the floor above which a structured
-// answer is trusted as a paraphrasing synthesis of the gathered evidence.
-const webReadSubstantialSynthesisMinChars = 600
-
-// webReadAnswerIsSubstantialSynthesis reports whether content is a long,
-// structured answer — the kind a model produces by SYNTHESIZING gathered web
-// evidence rather than quoting it verbatim. The grounding guard's marker check
-// is a literal-substring test; a correct synthesis legitimately paraphrases
-// ("fourteen degrees" not "14", restructured headlines) and so contains no raw
-// marker, yet is fully grounded. A FABRICATION that ignores the evidence is
-// short and confident, not a multi-section report. So absence-of-literal-marker
-// is treated as ungrounded ONLY for thin answers — never used to destroy a
-// substantial synthesis (audit Group B2, 2026-06-17; the geopolitical_sitrep
-// false-positive that overwrote a 3285-char sitrep with `From <url>: <url>`).
-func webReadAnswerIsSubstantialSynthesis(content string) bool {
-	trimmed := strings.TrimSpace(content)
-	if len(trimmed) < webReadSubstantialSynthesisMinChars {
-		return false
-	}
-	return strings.Count(trimmed, ".") >= 3 || strings.Count(trimmed, "\n") >= 3
-}
-
-// checkRawFetchArtifactEcho rejects a final answer that is a verbatim dump of a
-// web-read tool's raw output instead of synthesized prose. This is the
-// deterministic backstop for the recency-bias failure where the agent gathers
-// real evidence but echoes the one empty/structural fetch artifact (e.g. a
-// Wikipedia REST "no-extract" payload, or a leading "From <url>: <HTTP
-// transport>" dump). Retrying forces the model to synthesize from its gathered
-// evidence or report the source limitation honestly — both of which are correct
-// answers. Gated on a web-read tool being on the selected surface so it only
-// applies where such artifacts can originate.
-func checkRawFetchArtifactEcho(content string, ctx *GuardContext) (GuardResult, bool) {
-	if !webReadToolOnSelectedSurface(ctx) || ctx.EvidenceProjectionPass {
+	if !currentInfoWebReadValueGroundingRequired(ctx) {
 		return GuardResult{}, false
 	}
-	if responseEchoesRawFetchArtifact(content) {
-		return GuardResult{
-			Passed: false,
-			Retry:  true,
-			Reason: "answer echoed a raw web-fetch artifact with no usable content instead of synthesizing the gathered evidence or reporting the source limitation",
-		}, true
+	valueMarkers := successfulWebReadEvidenceValueMarkers(ctx.ToolResults)
+	if len(valueMarkers) == 0 || !responseReportsBlanketWebReadFailure(content) {
+		return GuardResult{}, false
 	}
-	return GuardResult{}, false
+	// SAFETY GATE (closes the partial-failure false-positive): never override an answer that
+	// actually USES the gathered evidence. A grounded answer that cites observed values while
+	// noting one source failed ("Guardian leads with X; the BBC feed could not be retrieved") is
+	// honest, not a blanket-failure lie. Fire ONLY when the answer reports failure AND surfaces
+	// none of the gathered evidence values — a true contradiction worth recovering from. This is a
+	// negative gate: it can only make the branch fire LESS, so it cannot destroy a grounded answer.
+	if answerSurfacesAnyEvidenceValue(content, valueMarkers) {
+		return GuardResult{}, false
+	}
+	return GuardResult{
+		Passed: false,
+		Retry:  true,
+		Reason: "blanket web-read failure contradicted successful web-read evidence",
+	}, true
 }
 
-func webReadToolOnSelectedSurface(ctx *GuardContext) bool {
-	if ctx == nil {
-		return false
-	}
-	for _, name := range ctx.SelectedToolNames {
-		if selectedToolNameIsBrowserLike(name) ||
-			agenttools.OperationClassForName(name) == agenttools.OperationWebRead {
+// answerSurfacesAnyEvidenceValue reports whether the final answer quotes any of the observed
+// web-read evidence value markers — i.e. the answer is grounded in the gathered evidence.
+func answerSurfacesAnyEvidenceValue(content string, valueMarkers []string) bool {
+	lower := strings.ToLower(content)
+	for _, m := range valueMarkers {
+		if m = strings.ToLower(strings.TrimSpace(m)); m != "" && strings.Contains(lower, m) {
 			return true
 		}
 	}
 	return false
-}
-
-// responseEchoesRawFetchArtifact reports whether the answer surfaces a raw
-// fetch/transport artifact a synthesized answer never legitimately contains: a
-// Wikipedia REST "no-extract" payload, or a leading verbatim echo of a fetch
-// tool's output ("From <url>: ..." / "Source URL: ...") whose body is only HTTP
-// transport metadata.
-func responseEchoesRawFetchArtifact(content string) bool {
-	trimmed := strings.TrimSpace(content)
-	if trimmed == "" {
-		return false
-	}
-	lower := strings.ToLower(trimmed)
-	if strings.Contains(lower, `"type":"no-extract"`) ||
-		strings.Contains(lower, `"type": "no-extract"`) {
-		return true
-	}
-	if strings.HasPrefix(lower, "from http") || strings.HasPrefix(lower, "source url:") {
-		body := trimmed
-		if strings.HasPrefix(lower, "from ") {
-			if idx := strings.Index(body, ": "); idx >= 0 {
-				body = strings.TrimSpace(body[idx+2:])
-			}
-		}
-		if agenttools.WebReadOutputHasOnlyTransportStatus(body) {
-			return true
-		}
-		if containsAnyMarker(lower, []string{
-			"http/1.1", "http/2", " http 200", "content-type:", "content-encoding:",
-		}) {
-			return true
-		}
-		// A bare echo can also carry the fetched page's TITLE or a reference
-		// to it instead of transport metadata (recorded live, two variants:
-		// `From <url>: News | Today's latest from Al Jazeera` and
-		// `From <url>: [Snapshot](./bbc-news.md)`). The echo signature is the
-		// absence of synthesis, measured by substance — a short answer whose
-		// body is a handful of words or a bare markdown reference. Punctuation
-		// heuristics are byte-fragile here (titles and filenames carry dots);
-		// a genuine answer that merely OPENS with a source citation carries
-		// dozens of words of prose and stays untouched.
-		if len(trimmed) < 200 {
-			if len(strings.Fields(body)) < 8 {
-				return true
-			}
-			if markdownReferenceOnlyRE.MatchString(body) {
-				return true
-			}
-		}
-	}
-	return false
-}
-
-var markdownReferenceOnlyRE = regexp.MustCompile(`^\[[^\]]*\]\([^)]*\)$`)
-
-// checkPromissoryRetrievalTail rejects a final answer on a web-read surface
-// that ENDS by announcing further retrieval ("Let me try a few cleaner feeds",
-// "Let's try to get current headlines from ...") — an incomplete turn: the
-// model planned more tool work, emitted no tool call, and the loop finalized
-// mid-plan, delivering neither an answer nor a definitive limitation (live
-// cifix-soak geopolitical failure). Retrying lets the model either actually
-// fetch (tool calls continue the loop) or conclude honestly — both pass. The
-// promissory phrase must target retrieval (two-factor: verb phrase + retrieval
-// object) so offer tails like "let me know if you want more" or unrelated
-// futures like "I'll check back tomorrow" never match.
-func checkPromissoryRetrievalTail(content string, ctx *GuardContext) (GuardResult, bool) {
-	if !webReadToolOnSelectedSurface(ctx) {
-		return GuardResult{}, false
-	}
-	if responseTailPromisesRetrieval(content) {
-		return GuardResult{
-			Passed: false,
-			Retry:  true,
-			Reason: "final answer ended by announcing further retrieval instead of delivering content or a definitive source limitation",
-		}, true
-	}
-	return GuardResult{}, false
-}
-
-func responseTailPromisesRetrieval(content string) bool {
-	trimmed := strings.TrimSpace(content)
-	if trimmed == "" {
-		return false
-	}
-	lines := strings.Split(trimmed, "\n")
-	tail := ""
-	for i := len(lines) - 1; i >= 0; i-- {
-		if t := strings.TrimSpace(lines[i]); t != "" {
-			tail = strings.ToLower(t)
-			break
-		}
-	}
-	if tail == "" {
-		return false
-	}
-	promissory := []string{
-		"let me try", "let's try", "i'll try", "i will try",
-		"let me fetch", "let me check", "let me look", "let me pull",
-		"i'll fetch", "i will fetch", "i'll pull", "i will pull",
-		"trying another", "going to try", "try to get", "try fetching",
-	}
-	retrievalObjects := []string{
-		"feed", "feeds", "source", "sources", "headline", "headlines",
-		"news", "site", "sites", "page", "pages", "url", "urls",
-		"fetch", "data", "results", "search", "web", "api",
-	}
-	return containsAnyMarker(tail, promissory) && containsAnyMarker(tail, retrievalObjects)
 }
 
 func responseReportsBlanketWebReadFailure(content string) bool {
@@ -319,6 +175,10 @@ func responseReportsBlanketWebReadFailure(content string) bool {
 	if lower == "" {
 		return false
 	}
+	// Failure-claim detection: a grounded answer states the evidence; only an answer that
+	// asserts it FAILED/returned-nothing (while the turn holds successful value evidence)
+	// contradicts the evidence and must be recovered. These are literal phrasings; the
+	// [[kill-exact-match]] roadmap replaces this with a semantic contradiction classifier.
 	return containsAnyMarker(lower, []string{
 		"all my live-data tools either failed",
 		"all my live data tools either failed",
@@ -330,12 +190,15 @@ func responseReportsBlanketWebReadFailure(content string) bool {
 		"no current weather observations",
 		"no live weather data",
 		"no current weather data",
+		"no current weather info",
 		"i wasn't able to pull up the live weather",
 		"i was not able to pull up the live weather",
 		"i wasn't able to retrieve current weather",
 		"i was not able to retrieve current weather",
 		"i couldn't retrieve current weather",
 		"i could not retrieve current weather",
+		"did not return usable",
+		"could not be retrieved",
 	})
 }
 

@@ -362,7 +362,7 @@ func TestRunHygiene_CoveragePassesWiredAndReported(t *testing.T) {
 		t.Fatalf("seed lost_and_found row: %v", err)
 	}
 
-	rep, err := store.RunHygiene(ctx, 30, time.Now())
+	rep, err := store.RunHygiene(ctx, RetentionPolicy{QuarantineDays: 30}, time.Now())
 	if err != nil {
 		t.Fatalf("RunHygiene: %v", err)
 	}

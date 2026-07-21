@@ -233,7 +233,7 @@ func (p *Pipeline) persistenceContext() (context.Context, context.CancelFunc) {
 //
 // It delegates to llm.Service.EffectiveRouteIsLocal, which resolves the route the turn
 // ACTUALLY takes — honoring the per-turn model override (agency/prefer-local turns bind
-// to the bundled-local route) the same way Complete() routes. Re-deriving from Primary()
+// to the bundled chat route) the same way Complete() routes. Re-deriving from Primary()
 // here was the F28 blind spot: a cloud-primary host with a prefer-local override read
 // the cloud primary and let the slow-local re-runs storm the one slot.
 func (p *Pipeline) inferenceRouteIsLocal(ctx context.Context) bool {

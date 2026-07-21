@@ -114,42 +114,11 @@ func TestLoop_RetriesAgentMessagePlaceholderOnlyFinalResponse(t *testing.T) {
 	}
 }
 
-func TestLoop_RetriesPromissoryOnlyDirectExecutionResponse(t *testing.T) {
-	mock := &mockCompleter{
-		responses: []*llm.Response{
-			{Content: "Let me check what's inside the workspace right now."},
-			{Content: "42"},
-		},
-	}
-
-	deps := LoopDeps{
-		LLM:     mock,
-		Tools:   NewToolRegistry(),
-		Context: NewContextBuilder(DefaultContextConfig()),
-	}
-	loop := NewLoop(DefaultLoopConfig(), deps)
-
-	session := NewSession("sess-1", "agent-1", "TestBot")
-	session.AddUserMessage("Count markdown files recursively in the workspace and return only the number.")
-	session.SetTaskVerificationHints("task", "simple", "execute_directly", nil)
-	session.SetTurnEnvelopePolicy("standard", "focused_inspection", "test")
-
-	result, err := loop.Run(context.Background(), session)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if result != "42" {
-		t.Fatalf("result = %q, want %q", result, "42")
-	}
-
-	msgs := session.Messages()
-	if len(msgs) != 2 {
-		t.Fatalf("message count = %d, want 2", len(msgs))
-	}
-	if strings.Contains(strings.ToLower(msgs[1].Content), "let me check") {
-		t.Fatalf("promissory filler leaked into history: %q", msgs[1].Content)
-	}
-}
+// (removed) TestLoop_RetriesPromissoryOnlyDirectExecutionResponse: it asserted the
+// isPromissoryAssistantContent phrase-matcher retry — a guard the multi-step-chaining RCA identified
+// as the failing continuation detector and that the design vote (D3) removed. Promissory phrasing is
+// no longer string-matched; continuation is handled by shaping (tools live after a tool observation)
+// and the structured evidence gates, with answer fidelity proven by the batched end-soak.
 
 func TestSynthesizeFromToolResults_ConvertsBlockedArtifactWriteErrorIntoOperatorFacingBlocker(t *testing.T) {
 	loop := NewLoop(DefaultLoopConfig(), LoopDeps{})
@@ -187,6 +156,9 @@ func TestLoop_ReflectOverlayIsCompactWithFactsFromHistory(t *testing.T) {
 		},
 	}})
 
+	// Post-fix flow: think(tool) -> act -> think(empty) -> reflect finalizer. The reflect request is
+	// therefore the THIRD request; an empty post-tool think routes to reflect (a non-empty think would
+	// finalize directly without a reflect pass).
 	mock := &requestCapturingCompleter{
 		responses: []*llm.Response{
 			{
@@ -199,7 +171,7 @@ func TestLoop_ReflectOverlayIsCompactWithFactsFromHistory(t *testing.T) {
 					},
 				}},
 			},
-			{Content: "ok"},
+			{Content: ""},
 		},
 	}
 	reg := NewToolRegistry()
@@ -216,7 +188,7 @@ func TestLoop_ReflectOverlayIsCompactWithFactsFromHistory(t *testing.T) {
 	if _, err := loop.Run(context.Background(), session); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	refReq := mock.requests[1]
+	refReq := mock.requests[2]
 	// Post-RCA-#1 (Render-2), the reflect overlay is COMPACT: the finalization
 	// instruction (and any open issues) only. The TASK / AUTHORITATIVE OBSERVED RESULTS
 	// / KEY TOOL OUTCOMES sections are NOT restated — they duplicate the full
@@ -262,6 +234,9 @@ func TestLoop_ReflectStillUsesSynthesizeFallbackOnEmptyContent(t *testing.T) {
 		},
 	}})
 
+	// Post-fix flow: think(tool) -> act -> think(empty) -> reflect finalizer (empty) -> synthesize from
+	// tool evidence. The extra think turn (tools live, for chaining) consumes one response before reflect,
+	// so an empty answer is scripted for BOTH the post-tool think and the reflect pass.
 	mock := &mockCompleter{
 		responses: []*llm.Response{
 			{
@@ -274,6 +249,7 @@ func TestLoop_ReflectStillUsesSynthesizeFallbackOnEmptyContent(t *testing.T) {
 					},
 				}},
 			},
+			{Content: ""},
 			{Content: ""},
 		},
 	}

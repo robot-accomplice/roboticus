@@ -230,26 +230,28 @@ func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 		Store:     p.store,
 		LLM:       p.llmSvc,
 		Injection: &injectionAdapter{det: p.injection},
-		Retriever: &retrieverAdapter{r: p.retriever},
+		Retriever: &retrieverAdapter{r: p.retriever, intent: pipeline.NewSemanticIntentClassifier(p.embedClient)},
 		Skills:    &skillAdapter{matcher: p.skillMatcher, tools: p.tools, store: p.store},
 		Executor: &executorAdapter{
-			llmSvc:             p.llmSvc,
-			store:              p.store,
-			tools:              p.tools,
-			policy:             p.policyEngine,
-			approvals:          p.approvalMgr,
-			injection:          p.injection,
-			memMgr:             p.memMgr,
-			embedClient:        p.embedClient,
-			toolSearchCfg:      toolSearchCfg,
-			promptConfig:       p.basePromptCfg,
-			budgetCfg:          &cfg.ContextBudget,
-			bundledChatCtxSize: resolveChatTuning(cfg).CtxSize,
-			cacheCfg:           &cfg.Cache,
-			useDigest:          false,
-			maxTurnDuration:    time.Duration(cfg.Agent.AutonomyMaxTurnDurationSecs) * time.Second,
-			toolRecorder:       &toolCallRecorderAdapter{store: p.store},
-			skillNames:         p.skillInv.Names,
+			llmSvc:                   p.llmSvc,
+			store:                    p.store,
+			tools:                    p.tools,
+			policy:                   p.policyEngine,
+			approvals:                p.approvalMgr,
+			injection:                p.injection,
+			memMgr:                   p.memMgr,
+			embedClient:              p.embedClient,
+			toolSearchCfg:            toolSearchCfg,
+			promptConfig:             p.basePromptCfg,
+			budgetCfg:                &cfg.ContextBudget,
+			bundledChatCtxSize:       resolveChatTuning(cfg).CtxSize,
+			cacheCfg:                 &cfg.Cache,
+			useDigest:                false,
+			maxTurnDuration:          time.Duration(cfg.Agent.AutonomyMaxTurnDurationSecs) * time.Second,
+			threatCautionCeiling:     core.ClaimSecurityConfigFromConfig(cfg).ThreatCautionCeiling,
+			receiptRetentionMaxCount: cfg.Browser.ReceiptRetentionMaxCount,
+			toolRecorder:             &toolCallRecorderAdapter{store: p.store},
+			skillNames:               p.skillInv.Names,
 		},
 		Ingestor: &ingestorAdapter{m: p.memMgr},
 		Refiner:  &nicknameAdapter{llm: p.llmSvc, store: p.store},
@@ -317,7 +319,7 @@ func benchmarkToolRegistry(cfg *core.Config, store *db.Store) *agent.ToolRegistr
 	tools.Register(&agenttools.RequestToolsTool{})
 	tools.Register(&agenttools.GetToolListTool{})
 	tools.Register(&agenttools.FetchAssetTool{})
-	tools.Register(agenttools.NewMechanicRepairTool(store, cfg.Mechanic.QuarantineRetentionDays))
+	tools.Register(agenttools.NewMechanicRepairTool(store, cfg.Mechanic.QuarantineRetentionDays, cfg.Sessions.RetentionDays))
 	tools.Register(agenttools.NewMemoryRecallTool(store))
 	tools.Register(agenttools.NewGraphQueryTool(store))
 	tools.Register(agenttools.NewWorkflowSearchTool(store))

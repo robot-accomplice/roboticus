@@ -17,6 +17,7 @@ import (
 	"roboticus/internal/agent/policy"
 	"roboticus/internal/agent/skills"
 	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/browser"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
@@ -49,8 +50,16 @@ type executorAdapter struct {
 	cacheCfg        *core.CacheConfig
 	useDigest       bool
 	maxTurnDuration time.Duration
-	toolRecorder    agent.ToolCallRecorder
-	skillNames      func() []string
+	// threatCautionCeiling is the configured authority cap applied when injection is
+	// detected. The pipeline caps hostile INBOUND text at it; the loop caps a turn at
+	// the same ceiling when hostile text arrives mid-turn in tool output. Sourced from
+	// core.ClaimSecurityConfigFromConfig so both paths honour one configured value.
+	threatCautionCeiling core.AuthorityLevel
+	// receiptRetentionMaxCount bounds actuation-receipt retention (0 = default, negative = keep all).
+	// Sourced from BrowserConfig so the audit-evidence window is operator-configured.
+	receiptRetentionMaxCount int
+	toolRecorder             agent.ToolCallRecorder
+	skillNames               func() []string
 	// boundaryKeys carries each session's HMAC trust-boundary key across the per-turn
 	// fresh *session.Session so the signed prompt prefix stays byte-stable (KV-cache reuse);
 	// SHARED with streamAdapter so both paths of a session sign with the same key.
@@ -61,13 +70,20 @@ type executorAdapter struct {
 	littleLamb *littlelamb.ConstrainedCaller
 	// bundledChatCtxSize is the resolved --ctx-size of the bundled chat sidecar
 	// (resolveChatTuning). It clamps the context budget when the primary is the
-	// bundled-local route, whose dynamic window is absent from the static model
+	// bundled chat route, whose dynamic window is absent from the static model
 	// table; 0 when not applicable.
 	bundledChatCtxSize int
+	// browser is the shared managed browser injected into each turn's ToolContext
+	// to back the native browser_* web-actuation tools. nil (browser runtime
+	// disabled) leaves those tools gracefully unavailable.
+	browser *browser.Browser
+	// identity is the resolve-only, identity.*-scoped keystore view backing browser_type's
+	// identity_ref injection. nil (no unlocked keystore) leaves identity_ref gracefully unavailable.
+	identity agenttools.IdentityResolver
 }
 
 // effectiveContextWindow resolves the context window fed to the budgeter. A known
-// static model window wins; otherwise, when the primary is the bundled-local
+// static model window wins; otherwise, when the primary is the bundled chat
 // sidecar (its window is the operator-configurable --ctx-size, absent from the
 // static table), clamp to that real ctx-size so heavy turns do not build requests
 // the sidecar 400s on. Else 0, and the budgeter falls back to its configured tier.
@@ -137,7 +153,9 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	// system prompt (promptCfg.BoundaryKey), or model output can't be checked
 	// against forged boundaries.
 	loopCfg.BoundarySecret = promptCfg.BoundaryKey
-	loop := agent.NewLoop(loopCfg, agent.LoopDeps{
+	loopCfg.ThreatCautionCeiling = a.threatCautionCeiling
+	loopCfg.ReceiptRetentionMaxCount = a.receiptRetentionMaxCount
+	deps := agent.LoopDeps{
 		LLM:        a.llmSvc,
 		Tools:      a.tools,
 		Recorder:   a.toolRecorder,
@@ -149,7 +167,16 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 		Store:      a.store,
 		LittleLamb: a.littleLamb,
 		FetchAsset: fetchAssetProvider,
-	})
+	}
+	// Inject the managed browser only when one exists: assigning a typed-nil
+	// *browser.Browser into the BrowserActuator interface would make the interface
+	// non-nil and defeat the tools' nil-actuator graceful degrade.
+	if a.browser != nil {
+		deps.Browser = a.browser
+	}
+	// a.identity is a real nil interface when no keystore, so a direct assign is safe (no typed-nil).
+	deps.Identity = a.identity
+	loop := agent.NewLoop(loopCfg, deps)
 
 	content, err := loop.Run(ctx, sess)
 	return content, loop.TurnCount(), err
@@ -446,7 +473,7 @@ type streamAdapter struct {
 	useDigest     bool
 	skillNames    func() []string
 	// bundledChatCtxSize clamps the budget to the bundled sidecar ctx-size on the
-	// bundled-local route (see effectiveContextWindow).
+	// bundled chat route (see effectiveContextWindow).
 	bundledChatCtxSize int
 	// boundaryKeys is the SHARED per-session HMAC key registry (see executorAdapter).
 	boundaryKeys *boundaryKeyRegistry

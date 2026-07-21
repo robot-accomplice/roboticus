@@ -16,7 +16,7 @@ import (
 // deadline/timeout-class errors on a LOCAL provider; cloud timeouts and local hard
 // failures still trip so routing fails over / stops hammering a dead route.
 func TestRecordFailedAttempt_LocalLoadTimeoutDoesNotTripBreaker(t *testing.T) {
-	pm := providerModel{provider: SidecarChatProviderName, model: SidecarChatModelName}
+	pm := providerModel{provider: SidecarChatProviderName, model: BundledChatGGUF.File}
 	timeoutErr := errors.New("context deadline exceeded awaiting headers")
 	threshold := DefaultCircuitBreakerConfig().Threshold
 

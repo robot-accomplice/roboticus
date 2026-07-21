@@ -9,6 +9,27 @@ import (
 )
 
 // Config is the top-level application configuration, loaded from TOML.
+//
+// It is a struct of structs (56 of 59 fields are typed sections), and internal/core is a shared
+// config+primitives LEAF that ~60 packages import. That shape has been raised as a god package
+// (audit 2026-07-16, H2: "72 files, imported by 59") and the premise was measured and rejected;
+// recorded here so it is not re-raised:
+//
+//   - Of the 60 importers, only TWO need a sub-config type. 35 take the whole *Config, and 50 need
+//     primitives (errors/logging/ctx). Relocating sub-structs into domain packages -- the obvious
+//     "fix" -- therefore addresses 2 of 60, while making core's dependency CONE bigger. It was
+//     tried and reverted (security, wallet); the wallet attempt pulled net/http into core and
+//     tripped TestArchitecture_CoreDoesNotDependOnNetHTTP.
+//   - It is also anti-idiomatic: it pushes TOML tags INTO domains. The Go answer, which this
+//     codebase already demonstrates in internal/mail + internal/mailruntime, is the reverse: the
+//     DOMAIN owns a tag-free config describing what it needs, an adapter translates, and the
+//     composition root wires. See internal/browserruntime for the second instance.
+//   - So the real target is not this struct. It is the 35 packages that take the whole *Config as
+//     a parameter -- the widest possible interface, every domain seeing every other domain's
+//     settings. Each one converted to the mailruntime shape is one fewer.
+//
+// The remaining blocker is recorded in Release Truth: agency's types cannot leave core until
+// internal/agency stops importing internal/db (db -> agency -> db), which is H9, not H2.
 type Config struct {
 	Agent     AgentConfig               `json:"agent" toml:"agent" mapstructure:"agent"`
 	Server    ServerConfig              `json:"server" toml:"server" mapstructure:"server"`
@@ -35,6 +56,8 @@ type Config struct {
 	MCP           MCPConfig           `json:"mcp" toml:"mcp" mapstructure:"mcp"`
 	Matrix        MatrixChannelConfig `json:"matrix" toml:"matrix" mapstructure:"matrix"`
 	Sandbox       SandboxCfg          `json:"sandbox" toml:"sandbox" mapstructure:"sandbox"`
+	Retention     RetentionConfig     `json:"retention" toml:"retention" mapstructure:"retention"`
+	Sessions      SessionsConfig      `json:"sessions" toml:"sessions" mapstructure:"sessions"`
 	Classifier    ClassifierConfig    `json:"classifier" toml:"classifier" mapstructure:"classifier"`
 	Planner       PlannerConfig       `json:"planner" toml:"planner" mapstructure:"planner"`
 	Themes        ThemesConfig        `json:"themes" toml:"themes" mapstructure:"themes"`
@@ -90,7 +113,20 @@ func SetConfigFilePathOverride(path string) {
 	configFilePathOverride.Store(&trimmed)
 }
 
+// ConfigDir returns the configuration directory OF THE RUNNING INSTANCE: the directory of the
+// config file the process actually loaded (--config / ROBOTICUS_CONFIG / --profile), falling back
+// to ~/.roboticus when no override was recorded (the plain single-instance case).
+//
+// WHY this must follow the loaded config rather than hardcode ~/.roboticus: this directory is the
+// parent of operative, instance-OWNED state — keystore.enc (SECRETS), machine-id, wallet.json,
+// and the plugin/skill/profile/theme roots. Hardcoded, a `--config ~/.roboticus-dev` run wrote
+// its secrets and plugin state straight into the operator's PRODUCTION instance: an eval box
+// silently mutating prod. Deriving it from the loaded config makes every one of those callers
+// instance-aware at once, instead of asking each of them to remember.
 func ConfigDir() string {
+	if p := configFilePathOverride.Load(); p != nil && *p != "" {
+		return filepath.Dir(*p)
+	}
 	return filepath.Join(homeDir(), ".roboticus")
 }
 
@@ -137,7 +173,38 @@ func expandTilde(path string) string {
 	return filepath.Join(homeDir(), strings.TrimPrefix(path, "~"))
 }
 
+// homeDirOverride pins the resolved home directory platform-agnostically.
+//
+// HOME (POSIX) and USERPROFILE (Windows) are ANALOGS of one concept, and homeDir below is the only
+// place that knows which one this platform reads. Without a single override, every caller that
+// needs to redirect the home -- above all tests -- has to know that mapping and set BOTH names, and
+// setting only the POSIX one FAILS SILENTLY on Windows: homeDir returns USERPROFILE and the caller
+// keeps resolving the REAL user home while believing it was redirected.
+//
+// That is not hypothetical. `go test ./internal/core/` on a Windows box DESTROYED an operator's
+// live 21KB config on 2026-07-16: the tests isolated with t.Setenv("HOME", t.TempDir()), which is
+// inert here, so ConfigFilePath resolved to the real C:\Users\<user>\.roboticus\roboticus.toml
+// and the config writers overwrote it with defaults. It passed CI, because a fresh Windows runner
+// has no config to destroy.
+//
+// So the override is the platform-agnostic seam: say WHERE home is, never which env var holds it.
+// Atomic for the same reason as configFilePathOverride -- concurrent readers vs a test override.
+var homeDirOverride atomic.Pointer[string]
+
+// SetHomeDirOverride pins the home directory every home-derived path resolves from, on every OS.
+// Pass "" to clear. Prefer testutil.SetHome, which also exports HOME/USERPROFILE for child
+// processes that resolve their own home.
+func SetHomeDirOverride(path string) {
+	trimmed := strings.TrimSpace(path)
+	homeDirOverride.Store(&trimmed)
+}
+
+// homeDir resolves the user's home directory. It is the SINGLE place in the tree that maps the
+// concept "home" onto this platform's env var; nothing else may reimplement that mapping.
 func homeDir() string {
+	if p := homeDirOverride.Load(); p != nil && *p != "" {
+		return *p
+	}
 	if runtime.GOOS == "windows" {
 		if h := os.Getenv("USERPROFILE"); h != "" {
 			return h

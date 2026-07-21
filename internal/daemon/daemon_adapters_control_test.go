@@ -25,7 +25,7 @@ func TestUninstall_DoesNotOpenDB(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("macOS LaunchAgent uninstall path only")
 	}
-	t.Setenv("HOME", t.TempDir())
+	testutil.SetHome(t, t.TempDir())
 	origRunLaunchctl := runLaunchctl
 	runLaunchctl = func(args ...string) error { return nil }
 	t.Cleanup(func() { runLaunchctl = origRunLaunchctl })

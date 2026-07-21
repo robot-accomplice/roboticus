@@ -4,6 +4,55 @@ All notable changes to Roboticus are documented here.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 This project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.6.0] - 2026-07-21
+
+Complex, web-interactive workflow execution: a local-first agent that drives a real Chrome browser
+over CDP to read, navigate, and actuate on live third-party sites (fill and submit forms), with a
+code-enforced safety posture (shadow-by-default) and a durable, root-causable audit trail. Shipped
+after a five-round ABORT premortem converged from 8 blockers to a clean GO, every finding reproduced
+from source and closed with a regression test. The release-defining functional gate (a real
+example-filing.test filing) was executed live and reached the full path with every fix working in production,
+but did not complete a verified filing within the turn budget (a model/workflow-length limit, not a
+framework defect); the operator waived the gate for ship (recorded in Release Truth).
+
+### Added
+- Native web-actuation tool surface over CDP: `browser_navigate`, `browser_read_page`,
+  `browser_read_text`, `browser_screenshot`, `browser_click`, `browser_type`, `browser_set_file_input`,
+  `browser_evaluate`, plus tab awareness (`browser_tabs`, `browser_switch_tab`, `browser_close_tab`).
+- Tab following: a click that opens a new tab (Easy-apply flows, OAuth popups) is followed and adopted.
+- Trusted-click actuation (CDP mouse dispatch, not `el.click()`), with covered-element hit-testing that
+  refuses a click landing on an overlay (cookie banner, modal) instead of the target.
+- Durable actuation audit trail: each click records the resolved element descriptor, label,
+  coordinates, and post-click URL into the tool ledger; actuation-receipt screenshots with
+  operator-configurable retention (`browser.receipt_retention_max_count`).
+- CDP event handling: JavaScript dialogs (alert/beforeunload accepted; confirm/prompt dismissed),
+  refused downloads, and popups are surfaced as notices rather than silently swallowed.
+- Kimi (moonshot.ai) provider preset.
+- Operator-configurable injection ceiling: `security.threat_caution_ceiling` is now read at runtime.
+
+### Changed
+- Read-first navigation contract: `browser_navigate` refuses a URL the agent has not observed on a
+  page it read (configurable via `browser.require_observed_navigation`).
+- `browser.mode` is a code-enforced actuation posture — `shadow` (plan-only, the default and the hard
+  guarantee), or `autonomous`; an unset/typo'd/`assisted` value fail-closes to shadow with a loud
+  startup warning.
+- Superseded `browser_read_page` results are compacted (dead refs always reclaimed; page text kept on
+  large-context models, dropped under small-context pressure) to protect the turn budget.
+- Exercise-grading rewrite: TOOL_USE grounds on the tool-call ledger, failures are classified by cause,
+  and stale-regime baseline priors are refused at every read site.
+
+### Fixed
+- Injection defense on tool output now caps authority on the caution band (not only block), decodes
+  HTML/percent entities, and redacts a detected injection from the recorded output so it cannot persist
+  cross-turn; applied on both the success and error paths.
+- Answer fidelity: the v1.3.9 over-fire guard is preserved on web turns (a substantive answer is never
+  force-routed through the constrained decoder).
+- No auto-replay of an approval-gated actuation on socket recovery; a delivered-but-unconfirmed
+  actuation is reported and recorded as `unconfirmed`, never `failed` or `success`.
+- Grounded-actuation shaping preserves sibling tool calls; a possibly-landed submit records its audit.
+- HTTP `/api/browser` gates every state-changing action (actuation, navigation, tab management, history)
+  and browser start/stop for an unauthenticated-loopback caller.
+
 ## [1.5.1] - 2026-07-10
 
 v1.5.0 stability aftercare. A patch release that hardens the v1.5.0 rollout: it fixes the macOS

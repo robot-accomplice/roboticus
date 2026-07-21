@@ -143,7 +143,7 @@ func runExercisePrompt(ctx context.Context, req ExerciseRequest, model string, m
 	resourceStart := hostresources.Sample(ctx)
 	start := time.Now()
 	promptTimeout := ExercisePromptTimeout(modelTimeout, ep)
-	dispatch, err = req.SendPrompt(ctx, model, ep.Prompt, promptTimeout)
+	dispatch, err = req.SendPrompt(ctx, model, ModelFacingPrompt(ep), promptTimeout)
 	resourceEnd := hostresources.Sample(ctx)
 	if req.SampleModelState != nil {
 		modelStateEnd = req.SampleModelState(ctx, model)
@@ -194,7 +194,7 @@ func runExercisePrompt(ctx context.Context, req ExerciseRequest, model string, m
 		// caller can differentiate via outcome.Err==nil
 		// && !outcome.Passed.
 	default:
-		quality, artifactEvidence := ScoreExerciseResponseWithEvidence(ep, dispatch.ResponseText)
+		quality, artifactEvidence := ScoreExerciseResponseWithArtifact(ep, dispatch.ResponseText, ResponseEvidence{WrittenArtifact: dispatch.WrittenArtifact, ToolSucceeded: dispatch.ToolSucceeded, ToolOutput: dispatch.ToolOutput, ToolAttempted: dispatch.ToolAttempted})
 		if requiredToolPromptMissingExecution(ep, dispatch.PhaseTimings) {
 			quality = minFloat(quality, 0.49)
 		}

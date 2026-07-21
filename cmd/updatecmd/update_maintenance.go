@@ -95,12 +95,24 @@ func runUpdateMaintenance(configPath string) error {
 		cmdutil.PrintNote("Config backed up to %s", backupPath)
 	}
 
-	// Step 2: Legacy config migrations.
+	// Step 2: Legacy config migrations. The ceiling heal runs FIRST: a config an
+	// earlier updater bricked with threat_caution_ceiling="external" would fail the
+	// canonical writer's validation and make the two migrations below skip.
+	//
+	// A migration error here means the write was REFUSED (the canonical writer
+	// validates before writing) and the migration was skipped — deliberate
+	// fail-closed: applying a splice on top of an already-invalid config compounds
+	// the damage. Skipping must be LOUD and actionable, never a shrug the operator
+	// scrolls past (the old raw writer applied migrations to any config, so a
+	// silent skip here would be a silent regression).
+	if err := applyThreatCeilingHealMigration(configPath); err != nil {
+		fmt.Fprintf(os.Stderr, "MIGRATION SKIPPED -- config needs manual attention before migrations can apply: threat ceiling heal: %v\n", err)
+	}
 	if err := applyRemovedLegacyConfigMigration(configPath); err != nil {
-		fmt.Fprintf(os.Stderr, "warning: legacy config migration: %v\n", err)
+		fmt.Fprintf(os.Stderr, "MIGRATION SKIPPED -- config needs manual attention before migrations can apply: legacy key removal: %v\n", err)
 	}
 	if err := applySecurityConfigMigration(configPath); err != nil {
-		fmt.Fprintf(os.Stderr, "warning: security config migration: %v\n", err)
+		fmt.Fprintf(os.Stderr, "MIGRATION SKIPPED -- config needs manual attention before migrations can apply: security defaults: %v\n", err)
 	}
 
 	// Step 3: Firmware rules migration (TOML [[rules]] → [rules] table format).
@@ -200,7 +212,60 @@ func applyRemovedLegacyConfigMigration(configPath string) error {
 	if !changed {
 		return nil
 	}
-	return os.WriteFile(configPath, []byte(strings.Join(filtered, "\n")), 0o600)
+	return writeMigratedConfig(configPath, []byte(strings.Join(filtered, "\n")))
+}
+
+// writeMigratedConfig lands a maintenance migration's rewrite of the LIVE config
+// through the canonical raw writer: validated before writing (a bad splice is
+// refused, never written exit-0), snapshot to backups/ first, atomic rename, 0600.
+// ConfirmUnsafe is deliberate — the migration runs unattended inside `roboticus
+// update` and only preserves settings already live in the operator's config, so
+// pre-existing unsafe-filesystem settings must not fail the update closed.
+func writeMigratedConfig(configPath string, content []byte) error {
+	_, err := core.WriteConfigRawToPathWithOptions(configPath, content, core.ConfigPatchOptions{
+		ConfirmUnsafe:  true,
+		BackupExisting: true,
+	})
+	return err
+}
+
+// applyThreatCeilingHealMigration durably repairs a security.threat_caution_ceiling
+// value the validator rejects (an earlier version of the security migration wrote
+// lowercase "external"). The loader already self-heals it IN MEMORY with a WARN on
+// every boot; this writes the healed value back so the file stops being bricked —
+// and so the canonical writer's validation stops refusing the sibling migrations.
+func applyThreatCeilingHealMigration(configPath string) error {
+	data, err := os.ReadFile(configPath)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	lines := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
+	changed := false
+	for i, line := range lines {
+		trimmed := strings.TrimSpace(line)
+		if !strings.HasPrefix(trimmed, "threat_caution_ceiling") {
+			continue
+		}
+		_, rest, ok := strings.Cut(line, "=")
+		current := strings.Trim(strings.TrimSpace(rest), `"`)
+		if !ok || current == "" {
+			continue
+		}
+		healed, didHeal := core.NormalizeThreatCautionCeiling(current)
+		if !didHeal {
+			continue
+		}
+		key := line[:strings.Index(line, "threat_caution_ceiling")] + "threat_caution_ceiling"
+		lines[i] = key + " = \"" + healed + "\""
+		changed = true
+	}
+	if !changed {
+		return nil
+	}
+	return writeMigratedConfig(configPath, []byte(strings.Join(lines, "\n")))
 }
 
 func applySecurityConfigMigration(configPath string) error {
@@ -216,15 +281,20 @@ func applySecurityConfigMigration(configPath string) error {
 		return nil
 	}
 
+	// "External" must be the CANONICAL casing from ValidThreatCautionCeilings():
+	// this migration used to write "external", which the validator rejects and the
+	// loader self-heals with a WARN on every boot — the migration was planting the
+	// exact bricked value the heal path exists to recover from. The canonical
+	// writer's validation now refuses such a write outright.
 	section := "\n" +
 		"# Security defaults added during update migration.\n" +
 		"[security]\n" +
 		"deny_on_empty_allowlist = true\n" +
 		"workspace_only = true\n" +
-		"threat_caution_ceiling = \"external\"\n"
+		"threat_caution_ceiling = \"External\"\n"
 
 	if !strings.HasSuffix(content, "\n") {
 		content += "\n"
 	}
-	return os.WriteFile(configPath, []byte(content+section), 0o600)
+	return writeMigratedConfig(configPath, []byte(content+section))
 }

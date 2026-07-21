@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"context"
 	"fmt"
 	"sync"
 	"time"
@@ -38,6 +39,10 @@ type ApprovalRequest struct {
 	CreatedAt time.Time      `json:"created_at"`
 	DecidedAt *time.Time     `json:"decided_at,omitempty"`
 	TimeoutAt time.Time      `json:"timeout_at"`
+	// done is closed exactly once, when the request leaves Pending (approved, denied,
+	// or timed out). It drives Wait so a blocked turn resumes the instant an operator
+	// decides, without polling. Unexported: never serialized.
+	done chan struct{}
 }
 
 // ApprovalsConfig controls the approval system.
@@ -46,15 +51,53 @@ type ApprovalsConfig struct {
 	GatedTools     []string `toml:"gated_tools"`
 	BlockedTools   []string `toml:"blocked_tools"`
 	TimeoutSeconds int      `toml:"timeout_seconds"`
+	// Async selects yield-resume enforcement instead of the synchronous block. See
+	// core.ApprovalsConfig.Async. The manager itself is model-agnostic; the loop reads
+	// Async() to decide whether to suspend the turn or block on Wait.
+	Async bool `toml:"async"`
 }
 
-// ApprovalManager manages in-memory approval requests.
+// ApprovalPersister durably records approval lifecycle transitions so the pending
+// queue and its decision audit survive a daemon restart and are queryable. It is an
+// OPTIONAL, best-effort augment: the in-memory manager stays the source of truth for
+// the live decision, so a persistence failure never blocks or changes an approval.
+// Implementations log their own failures and use a background context — these are
+// audit writes that must not be cancelled by a turn's deadline. Defined here (not in
+// the db package) so policy never depends on db; the daemon adapts a db repo to it.
+// Requester identifies WHO asked for an approval. Zero-valued means unknown -- the reconciler must
+// treat that as unknown rather than build a claim for sender "", which would be inventing an identity.
+type Requester struct {
+	SenderID string
+	Platform string
+}
+
+type ApprovalPersister interface {
+	// Create mirrors a new approval. requesterSenderID/Platform/ChatID identify WHO asked -- distinct
+	// from Decide's decidedBy, which is who APPROVED. The reconciler needs the requester to rebuild
+	// that turn's security claim on resume: a resume CONTINUES the original turn, so it must carry the
+	// original authority. Without it the resumed turn resolves to anonymous/External, the approved tool
+	// is refused, and (at-most-once) the row stays claimed and the work strands.
+	Create(id, toolName, toolInput, sessionID, timeoutAt, requesterSenderID, requesterPlatform string)
+	Decide(id, status, decidedBy string)
+}
+
+// ApprovalManager manages approval requests in memory, optionally mirroring their
+// lifecycle to a durable ApprovalPersister for audit and cross-restart observability.
 type ApprovalManager struct {
-	config   ApprovalsConfig
-	mu       sync.Mutex
-	requests map[string]*ApprovalRequest
-	gated    map[string]bool
-	blocked  map[string]bool
+	config    ApprovalsConfig
+	mu        sync.Mutex
+	requests  map[string]*ApprovalRequest
+	gated     map[string]bool
+	blocked   map[string]bool
+	persister ApprovalPersister
+}
+
+// SetPersister installs the optional durable store. Called once at daemon build,
+// before any approval is requested.
+func (m *ApprovalManager) SetPersister(p ApprovalPersister) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.persister = p
 }
 
 // NewApprovalManager creates an approval manager from config.
@@ -80,7 +123,23 @@ func NewApprovalManager(cfg ApprovalsConfig) *ApprovalManager {
 	}
 }
 
-// ClassifyTool returns how a tool should be handled.
+// ClassifyTool returns how a tool should be handled according to the OPERATOR'S EXPLICIT LISTS.
+//
+// It is NOT the authority gate, and an unlisted tool returning ToolSafe is not a fail-open. This
+// was raised as one (audit 2026-07-16, MEDIUM: "approval classification FAILS OPEN") and verified
+// as a mischaracterisation, recorded here so it is not re-raised or "fixed":
+//
+//   - The authority gate is Loop.enforceToolPolicy -> policy.Engine, which FAILS CLOSED: with no
+//     engine wired it DENIES any tool at RiskDangerous or above rather than letting it through.
+//   - Declared risk reaches that gate intact: a plugin manifest's dangerous=true becomes
+//     plugin.RiskLevelHigh -> pluginRisk() -> tools.RiskDangerous -> the policy engine.
+//   - This function is the operator's opt-in layer ON TOP: blocked_tools and gated_tools, by name.
+//
+// Making unlisted tools gate-by-default would mean approving every read, every recall, every
+// status call. That is the approval fatigue effectiveGatedTools (daemon_build.go) explicitly
+// identifies as SECURITY-DEGRADING, and it would violate the advise-not-parent posture. The
+// framework already default-gates the one RCE-equivalent surface (browser_evaluate) regardless of
+// this list, which is the targeted version of the same instinct.
 func (m *ApprovalManager) ClassifyTool(name string) ToolClassification {
 	if m.blocked[name] {
 		return ToolBlocked
@@ -91,8 +150,31 @@ func (m *ApprovalManager) ClassifyTool(name string) ToolClassification {
 	return ToolSafe
 }
 
+// RestoreDecided re-inserts an already-decided request into memory so Status() reflects a
+// persisted decision after a restart (the in-memory map starts empty). Yield-resume needs it so
+// a reconciler-driven resume reads the operator's prior approval instead of re-opening the
+// request and re-suspending forever. The done channel is pre-closed (the decision is terminal).
+// No-op if a terminal decision is already present in memory (the live daemon is authoritative).
+func (m *ApprovalManager) RestoreDecided(id, toolName, toolInput, sessionID string, status ApprovalStatus) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	// Only populate an ABSENT id (the empty in-memory map after a restart). Never overwrite a
+	// live entry — including a Pending one whose done channel a Wait() may be selecting on — so
+	// this can't corrupt the synchronous path or a future event-driven warm resume.
+	if _, ok := m.requests[id]; ok {
+		return
+	}
+	done := make(chan struct{})
+	close(done)
+	now := time.Now()
+	m.requests[id] = &ApprovalRequest{
+		ID: id, ToolName: toolName, ToolInput: toolInput, SessionID: sessionID,
+		Status: status, CreatedAt: now, TimeoutAt: now, done: done,
+	}
+}
+
 // RequestApproval creates a new pending approval request. Returns the request ID.
-func (m *ApprovalManager) RequestApproval(id, toolName, toolInput, sessionID, turnID string) *ApprovalRequest {
+func (m *ApprovalManager) RequestApproval(id, toolName, toolInput, sessionID, turnID string, requester Requester) *ApprovalRequest {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -106,9 +188,102 @@ func (m *ApprovalManager) RequestApproval(id, toolName, toolInput, sessionID, tu
 		Status:    ApprovalPending,
 		CreatedAt: now,
 		TimeoutAt: now.Add(time.Duration(m.config.TimeoutSeconds) * time.Second),
+		done:      make(chan struct{}),
 	}
 	m.requests[id] = req
+	if m.persister != nil {
+		m.persister.Create(id, toolName, toolInput, sessionID, req.TimeoutAt.Format(time.RFC3339),
+			requester.SenderID, requester.Platform)
+	}
 	return req
+}
+
+// Enabled reports whether approval ENFORCEMENT is on. When false, a gated tool is not
+// paused for approval (the caller keeps its audited warn-and-proceed behavior), so a
+// gated_tools list without approvals.enabled never silently changes execution
+// semantics. Blocked tools are a hard control and are enforced independently of this.
+func (m *ApprovalManager) Enabled() bool { return m.config.Enabled }
+
+// Async reports whether gated tools use yield-resume (suspend the turn) instead of the
+// synchronous block. Meaningful only when Enabled(); the loop consults it at the gate.
+func (m *ApprovalManager) Async() bool { return m.config.Async }
+
+// Status returns the current status of a request, or ApprovalStatus("") when the manager
+// has never seen the id. Yield-resume reads it at the gate on every (re)entry: an approved
+// id proceeds to execution, a pending/unknown id suspends, a denied/timed_out id is
+// recorded and skipped — so a resumed turn dispatches the approved call without re-waiting.
+func (m *ApprovalManager) Status(id string) ApprovalStatus {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if req, ok := m.requests[id]; ok {
+		return req.Status
+	}
+	return ApprovalStatus("")
+}
+
+// Wait blocks until the request leaves Pending (approved/denied/timed_out) or ctx is
+// cancelled, returning the terminal status. It self-expires at TimeoutAt so a gated
+// tool never blocks a turn indefinitely even if no external sweeper runs; ctx
+// cancellation (turn deadline / shutdown) also resolves to a terminal, non-approved
+// status — fail closed, the tool does not execute.
+func (m *ApprovalManager) Wait(ctx context.Context, id string) ApprovalStatus {
+	m.mu.Lock()
+	req, ok := m.requests[id]
+	if !ok {
+		m.mu.Unlock()
+		return ApprovalDenied // unknown request: fail closed
+	}
+	if req.Status != ApprovalPending {
+		st := req.Status
+		m.mu.Unlock()
+		return st
+	}
+	done := req.done
+	wait := time.Until(req.TimeoutAt)
+	m.mu.Unlock()
+
+	if wait <= 0 {
+		m.expire(id)
+		return m.statusOf(id)
+	}
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+		m.expire(id)
+	case <-ctx.Done():
+		m.expire(id)
+	}
+	return m.statusOf(id)
+}
+
+// expire transitions a still-pending request to TimedOut and closes its done channel.
+// The pending-status guard makes it idempotent and safe against a racing decision.
+func (m *ApprovalManager) expire(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	req, ok := m.requests[id]
+	if !ok || req.Status != ApprovalPending {
+		return
+	}
+	now := time.Now()
+	req.Status = ApprovalTimedOut
+	req.DecidedAt = &now
+	close(req.done)
+	if m.persister != nil {
+		m.persister.Decide(id, string(ApprovalTimedOut), "system")
+	}
+}
+
+// statusOf returns the current status of a request, or ApprovalDenied when it is gone.
+func (m *ApprovalManager) statusOf(id string) ApprovalStatus {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if req, ok := m.requests[id]; ok {
+		return req.Status
+	}
+	return ApprovalDenied
 }
 
 // Approve marks a request as approved.
@@ -128,6 +303,10 @@ func (m *ApprovalManager) Approve(id, operator string) error {
 	req.Status = ApprovalApproved
 	req.Operator = operator
 	req.DecidedAt = &now
+	close(req.done)
+	if m.persister != nil {
+		m.persister.Decide(id, string(ApprovalApproved), operator)
+	}
 	return nil
 }
 
@@ -149,6 +328,10 @@ func (m *ApprovalManager) Deny(id, operator, reason string) error {
 	req.Operator = operator
 	req.Reason = reason
 	req.DecidedAt = &now
+	close(req.done)
+	if m.persister != nil {
+		m.persister.Decide(id, string(ApprovalDenied), operator)
+	}
 	return nil
 }
 
@@ -197,6 +380,10 @@ func (m *ApprovalManager) ExpireTimedOut() int {
 			req.Status = ApprovalTimedOut
 			t := now
 			req.DecidedAt = &t
+			close(req.done)
+			if m.persister != nil {
+				m.persister.Decide(req.ID, string(ApprovalTimedOut), "system")
+			}
 			count++
 		}
 	}

@@ -163,7 +163,11 @@ func applyModelChainConfig(ctx context.Context, cfg core.Config, primary string,
 	// state DB is present, so any open failure is ignored.
 	store, closeStore, _ := cmdutil.OpenStoreFromConfig(cfg, false)
 	defer closeStore()
-	return core.ApplyConfigPatch(ctx, store, map[string]any{
+	// StoreExecer, not store: ApplyConfigPatch takes an INTERFACE, and a nil *db.Store assigned
+	// straight to it stays non-nil, so the callee's `store != nil` audit guard would pass and
+	// panic on the nil receiver. That is reachable -- this opens the store best-effort, and a
+	// machine with no state.db gets exactly that nil.
+	return core.ApplyConfigPatch(ctx, cmdutil.StoreExecer(store), map[string]any{
 		"models": map[string]any{
 			"primary":   primary,
 			"fallbacks": fallbacks,

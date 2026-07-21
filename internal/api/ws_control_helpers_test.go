@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"roboticus/testutil"
 	"testing"
 
 	"roboticus/internal/core"
@@ -26,7 +27,7 @@ func (r *recordingRunner) Run(_ context.Context, cfg pipeline.Config, input pipe
 func writeDefaultConfigForWSControlTest(t *testing.T) {
 	t.Helper()
 	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	testutil.SetHome(t, tmp)
 	path := core.ConfigFilePath()
 	writeDefaultConfigAtPathForWSControlTest(t, path)
 }

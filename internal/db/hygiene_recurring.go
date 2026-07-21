@@ -20,7 +20,11 @@ package db
 
 import (
 	"context"
+	"database/sql"
+	"fmt"
 	"time"
+
+	"roboticus/internal/core"
 )
 
 // sessionScopedOrphanTables are the dependent tables keyed by a non-empty
@@ -254,6 +258,90 @@ func (s *Store) repairExpiredSessions(ctx context.Context, now time.Time) (int64
 		}
 	}
 	return total, nil
+}
+
+// sessionReapChunkSize bounds how many sessions one reap pass deletes before re-querying.
+// Each session's cascade is its own transaction, so this only bounds the id-selection query;
+// the serialized writer is released between sessions rather than held for a whole backlog.
+const sessionReapChunkSize = 100
+
+// repairAgedExpiredSessions DELETES dormant expired sessions and their cascade, reclaiming the
+// turns/session_messages/tool_calls/traces family.
+//
+// This closes the unbounded-growth vector behind the 2026-06-26 1.29GB startup stall. The cascade
+// (deleteSessionCascade) already existed and worked, but NOTHING EVER TRIGGERED IT by age:
+// repairExpiredSessions only MARKS a session 'expired' and stops, and DeleteSession fires only on
+// an explicit user delete. So on any long-lived instance the entire session family accumulated
+// forever while the retention registry claimed these tables were "pruned by age".
+//
+// Dormancy, not creation, is the basis. A session CREATED 100 days ago but active until last week
+// has an ancient created_at, so reaping on created_at alone would delete a live conversation the
+// moment it expired; updated_at is no help either, since it is only bumped on archive (the trap
+// that produced the 2026-06-26 premortem blocker). So a session is reaped only when it was created
+// before the window AND has no turn and no message inside it — genuinely dormant for the whole
+// retention period. The NOT EXISTS probes ride idx_turns_session / idx_session_messages_session,
+// matching repairExpiredSessions' own predicate rather than inventing a second notion of dormancy.
+//
+// The window is the operator's sessions.retention_days (0 = default), floored at
+// SessionRetentionMinDays: this deletes the USER's conversation history, so a misconfigured
+// value must degrade to a safe window rather than wipe it.
+func (s *Store) repairAgedExpiredSessions(ctx context.Context, retentionDays int, now time.Time) (int64, error) {
+	days := retentionDays
+	if days <= 0 {
+		days = core.DefaultSessionRetentionDays
+	}
+	if days < core.SessionRetentionMinDays {
+		days = core.SessionRetentionMinDays
+	}
+	cutoff := now.AddDate(0, 0, -days).UTC().Format("2006-01-02 15:04:05")
+
+	var total int64
+	for {
+		ids, err := s.dormantExpiredSessionIDs(ctx, cutoff, sessionReapChunkSize)
+		if err != nil {
+			return total, err
+		}
+		for _, id := range ids {
+			// One transaction per session: a mid-cascade failure must not leave a session
+			// deleted with its children orphaned, and per-session scope releases the writer
+			// between sessions instead of holding it for the whole backlog.
+			if err := s.InTx(ctx, func(tx *sql.Tx) error {
+				return deleteSessionCascade(ctx, tx, id)
+			}); err != nil {
+				return total, fmt.Errorf("reap expired session %s: %w", id, err)
+			}
+			total++
+		}
+		if len(ids) < sessionReapChunkSize {
+			return total, nil
+		}
+	}
+}
+
+// dormantExpiredSessionIDs returns up to limit expired sessions that have been dormant for the
+// whole retention window (no turn and no message since the cutoff).
+func (s *Store) dormantExpiredSessionIDs(ctx context.Context, cutoff string, limit int) ([]string, error) {
+	rows, err := s.QueryContext(ctx,
+		`SELECT s.id FROM sessions s
+		  WHERE s.status = 'expired'
+		    AND s.created_at < ?
+		    AND NOT EXISTS (SELECT 1 FROM turns t WHERE t.session_id = s.id AND t.created_at >= ?)
+		    AND NOT EXISTS (SELECT 1 FROM session_messages m WHERE m.session_id = s.id AND m.created_at >= ?)
+		  LIMIT ?`, cutoff, cutoff, cutoff, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = rows.Close() }()
+
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 // repairAgedPipelineTraces caps pipeline_traces (and its react_traces children)

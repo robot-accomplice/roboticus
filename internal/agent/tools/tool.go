@@ -68,6 +68,11 @@ type Context struct {
 	Store                  db.Querier         // database access (narrow port, not the concrete *db.Store); may be nil in tests
 	FS                     FileSystem         // file operations; nil defaults to OSFileSystem
 	Runner                 core.ProcessRunner // subprocess execution; nil defaults to OSProcessRunner
+	Browser                BrowserActuator    // native web-actuation (managed browser); nil disables the browser_* tools
+	Identity               IdentityResolver   // resolve-only, identity.*-scoped keystore view for form-fill reference injection; nil disables identity_ref
+	// ReceiptRetentionMaxCount bounds actuation-receipt retention (0 = DefaultReceiptRetentionMaxCount,
+	// negative = keep all). Sourced from BrowserConfig so the audit-evidence window is operator-configured.
+	ReceiptRetentionMaxCount int
 
 	// MemoryBudgets holds configured budget percentages per tier (e.g., "working" -> 30).
 	MemoryBudgets map[string]float64
@@ -126,4 +131,65 @@ type Result struct {
 	Output   string
 	Metadata json.RawMessage // optional structured data
 	Source   string          // "builtin", "plugin", "mcp" — for flight recorder
+
+	// Outcome is the tool's OWN report of what happened, for machinery that must not guess.
+	//
+	// Without it, the only structured channel is the (Result, error) pair -- and that pair is
+	// MUTUALLY EXCLUSIVE with useful feedback: the dispatcher's error branch replaces the tool's
+	// Output with "error: <err>", while its nil-error branch records status "success" no matter what
+	// the Output says. A tool therefore had to choose between reporting failure structurally and
+	// handing the model the context it needs to recover. Browser actuation chose recovery, so a
+	// failed document upload was recorded as:
+	//
+	//	browser_set_file_input | status=success | "Browser action failed: cdp: Node is not a file input element"
+	//
+	// Everything downstream then had to infer failure by string-matching that prose (three sites do
+	// today), the truthfulness guards could only check whether a tool RAN rather than whether it
+	// SUCCEEDED, and a model asserting "Submit Success: Yes" contradicted no fact the framework held
+	// -- because we destroyed the fact at this boundary. The browser layer knew: ActionResult.Success.
+	//
+	// Zero value is OutcomeUnknown, never OutcomeSuccess: an unmigrated tool must not be able to
+	// claim success by staying silent.
+	Outcome Outcome
+}
+
+// Outcome is a tool's structured report of its own result.
+//
+// An enum rather than a bool because prose is load-bearing here: "attached 2 of 3 files" is neither
+// success nor failure, and forcing it into a bool would recreate the same lossy choice the error
+// channel already forces.
+type Outcome int
+
+const (
+	// OutcomeUnknown is the zero value: the tool did not report an outcome. Callers MUST fall back
+	// to their existing inference for these, and must never read silence as success.
+	OutcomeUnknown Outcome = iota
+	// OutcomeSuccess: the tool did what was asked.
+	OutcomeSuccess
+	// OutcomeFailed: the tool ran and did NOT do what was asked. Distinct from a Go error, which
+	// means the tool could not run at all; a failed actuation is a normal, reportable result.
+	OutcomeFailed
+	// OutcomePartial: some of the requested work succeeded. Carries a claim of neither.
+	OutcomePartial
+	// OutcomeUnconfirmed: the action was DELIVERED to the browser but its result was not observed
+	// before the turn ended (a mid-flight cancellation/timeout). It MAY have taken effect. Distinct
+	// from OutcomeFailed on purpose: labelling a possibly-landed submit "failed" pulls a weak model
+	// to re-click (double-submit) and misrecords the state for an RCA. The honest answer is "unknown".
+	OutcomeUnconfirmed
+)
+
+// String renders the outcome for the recorded trail (tool_calls.status).
+func (o Outcome) String() string {
+	switch o {
+	case OutcomeSuccess:
+		return "success"
+	case OutcomeFailed:
+		return "failed"
+	case OutcomePartial:
+		return "partial"
+	case OutcomeUnconfirmed:
+		return "unconfirmed"
+	default:
+		return "unknown"
+	}
 }

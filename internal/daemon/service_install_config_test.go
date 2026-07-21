@@ -3,6 +3,7 @@ package daemon
 import (
 	"os"
 	"path/filepath"
+	"roboticus/testutil"
 	"strings"
 	"testing"
 
@@ -154,7 +155,7 @@ func TestServiceInstallConfig_SnapshotsPATH(t *testing.T) {
 // to the wrong user's home or to an empty string.
 func TestServiceInstallConfig_SnapshotsHOME(t *testing.T) {
 	const operatorHome = "/Users/operator"
-	t.Setenv("HOME", operatorHome)
+	testutil.SetHome(t, operatorHome)
 
 	cfg := core.DefaultConfig()
 	svc := ServiceInstallConfig(&cfg, "/tmp/cfg.toml")

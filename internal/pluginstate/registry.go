@@ -222,6 +222,8 @@ func BuildRegistry(cfg *core.Config, initPlugins bool) (*plugin.Registry, error)
 		AllowedInterpreters: append([]string(nil), cfg.Skills.AllowedInterpreters...),
 		MaxOutputBytes:      cfg.Skills.ScriptMaxOutputBytes,
 		SandboxEnv:          cfg.Skills.SandboxEnv,
+		Sandbox:             cfg.ScriptSandboxApplier(),
+		MaxTimeoutSeconds:   cfg.Skills.ScriptTimeoutSeconds,
 	})
 
 	dir := strings.TrimSpace(cfg.Plugins.Dir)
@@ -283,7 +285,26 @@ type PolicyMutationResult struct {
 // SetPluginEnabled mutates durable plugin policy consumed by BuildRegistry.
 // It intentionally does not toggle a caller-local plugin.Registry, because a
 // CLI process-local registry is not the running daemon's tool surface.
-func SetPluginEnabled(configPath string, enabled bool, name string) (PolicyMutationResult, error) {
+// SetPluginEnabled flips a plugin's local policy by patching plugins.allow/plugins.deny through
+// the canonical config writer.
+//
+// It previously hand-rolled its own Load -> mutate -> MarshalTOML -> os.WriteFile(0o644) cycle,
+// which made it a ROGUE config writer: it was the only config write in the tree that skipped all
+// seven protections core.ApplyConfigPatchAtPathWithOptions provides --
+//
+//	serialization  a raw write bypasses RunSerializedConfigWrite, so a concurrent writer's update
+//	               is lost (the exact hazard that serializer exists to prevent)
+//	validation     an invalid merged config was written exit-0, to brick the next load
+//	authority      the agency-authority mutation contract was not consulted
+//	unsafe-fs      the unsafe-filesystem confirmation contract was not consulted
+//	atomicity      a crash / disk-full mid-write truncated the LIVE config
+//	permissions    0o644 published a file holding inline provider api_key values to every local user
+//	audit trail    the config_patch:latest record was never written
+//
+// The patch is scoped to plugins.*, so neither the authority diff nor the patch-scoped unsafe-fs
+// check can false-positive on a pre-existing setting this call never touched -- no override
+// options are needed or passed. store may be nil: the audit record is best-effort.
+func SetPluginEnabled(ctx context.Context, store core.DBExecer, configPath string, enabled bool, name string) (PolicyMutationResult, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return PolicyMutationResult{}, fmt.Errorf("%w: name is required", ErrInvalidInstallRequest)
@@ -296,18 +317,12 @@ func SetPluginEnabled(configPath string, enabled bool, name string) (PolicyMutat
 	if _, err := plugin.LoadManifestDir(pluginDir); err != nil {
 		return PolicyMutationResult{}, err
 	}
-	cfg.Plugins.Deny = mutateNameList(cfg.Plugins.Deny, name, !enabled)
+	plugins := map[string]any{"deny": mutateNameList(cfg.Plugins.Deny, name, !enabled)}
 	if enabled && len(cfg.Plugins.Allow) > 0 {
-		cfg.Plugins.Allow = mutateNameList(cfg.Plugins.Allow, name, true)
+		plugins["allow"] = mutateNameList(cfg.Plugins.Allow, name, true)
 	}
-	data, err := core.MarshalTOML(&cfg)
-	if err != nil {
-		return PolicyMutationResult{}, err
-	}
-	if err := os.MkdirAll(filepath.Dir(configPath), 0o755); err != nil {
-		return PolicyMutationResult{}, err
-	}
-	if err := os.WriteFile(configPath, data, 0o644); err != nil {
+	if _, err := core.ApplyConfigPatchAtPathWithOptions(ctx, store, configPath,
+		map[string]any{"plugins": plugins}, core.ConfigPatchOptions{}); err != nil {
 		return PolicyMutationResult{}, err
 	}
 	status := "disabled"

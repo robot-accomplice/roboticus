@@ -290,7 +290,13 @@ func (ks *Keystore) Save() error {
 		}
 	}
 
-	if err := os.WriteFile(ks.path, ciphertext, 0600); err != nil {
+	// ATOMIC: the keystore holds every secret the agent has. os.WriteFile truncates the live file
+	// before writing, so a crash / disk-full / SIGKILL mid-write left a truncated keystore and
+	// bricked ALL stored keys at once — unrecoverable, because the plaintext exists nowhere else.
+	// atomicWriteFile (temp + fsync + rename) means a reader sees either the complete old
+	// keystore or the complete new one. It is the same helper the config writer already uses;
+	// the secret store had simply never been routed through it.
+	if err := atomicWriteFile(ks.path, ciphertext, 0600); err != nil {
 		return fmt.Errorf("keystore: write failed: %w", err)
 	}
 	ks.dirty = false

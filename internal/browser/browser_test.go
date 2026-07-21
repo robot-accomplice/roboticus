@@ -105,6 +105,9 @@ func TestBrowser_CarbonylSelectionFailsVisiblyWhenExecutableMissing(t *testing.T
 func TestBrowser_CarbonylExecutableBackendReadsRenderedPage(t *testing.T) {
 	t.Setenv(carbonylHelperEnv, "1")
 	b := NewBrowser(BrowserConfig{
+		// Autonomous so the shadow actuation gate doesn't intercept the click before the backend's
+		// own "does not support click" capability rejection (this test asserts the backend behavior).
+		Mode:         "autonomous",
 		Backend:      BackendCarbonyl,
 		CarbonylPath: os.Args[0],
 		CarbonylArgs: "-test.run=TestCarbonylHelperProcess",

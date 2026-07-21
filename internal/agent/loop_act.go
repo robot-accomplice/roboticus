@@ -83,6 +83,11 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 		}
 
 		if l.enforceApprovalGate(ctx, session, tc, execToolName, execArgs) {
+			if l.suspended != nil {
+				// Async approval yielded the turn: stop dispatching further calls; Run's
+				// top-of-loop check terminates with ErrTurnSuspended.
+				return ActionObserve, nil
+			}
 			continue
 		}
 		if l.enforceToolPolicy(ctx, session, tc, execToolName, execArgs) {
@@ -101,11 +106,24 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 			// Record failure for error dedup.
 			l.recordFailedToolTrace(callKey, execToolName, toolDuration, err)
 			output := fmt.Sprintf("error: %v", err)
+			// Preserve the tool's own Output alongside the error. Dropping it is half of why the
+			// (Result, error) contract was unusable for actuation: a tool that returned rich
+			// recovery context AND an error lost the context, so tools that needed the context (the
+			// browser handing back a freshly re-read page) had to return nil error instead -- and
+			// were then recorded as "success" while failing.
+			if result != nil && strings.TrimSpace(result.Output) != "" {
+				// The tool's own Output on the error path (e.g. browser_read_page handing back a freshly
+				// re-read page alongside a stale-ref error) is untrusted web content and must get the SAME
+				// L4 injection defense as the success path -- otherwise a hostile page recorded here is the
+				// exact cross-turn residual the success-path scan closes, on a path that skipped it.
+				defended := l.scanAndDefendToolOutput(ctx, session, execToolName, result.Output)
+				output = defended + "\n" + output
+			}
 			l.addToolResultAndRecord(ctx, session, tc, execToolName, execArgs, output, "error", true, toolDuration)
 			continue
 		}
 
-		result = l.normalizeAndScanToolResult(ctx, tc, execToolName, result, normFactory)
+		result = l.normalizeAndScanToolResult(ctx, session, tc, execToolName, result, normFactory)
 		l.recordToolSuccess(ctx, session, tc, execToolName, execArgs, result, replayFingerprint, toolDuration)
 	}
 

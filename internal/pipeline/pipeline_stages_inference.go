@@ -3,6 +3,8 @@ package pipeline
 
 import (
 	"context"
+	"errors"
+	"roboticus/internal/agent"
 	"roboticus/internal/core"
 	"strings"
 	"time"
@@ -74,6 +76,13 @@ func (p *Pipeline) runStandardInferenceWithTrace(ctx context.Context, cfg Config
 		}, guardRetryDecisionWithCostCeiling(dr), p.groundingJudgeForgiveFunc(ctx, dr),
 			func() bool { return p.widenEnvelopeForToolNotSelected(ctx, session, policy, dr) })
 		if guardErr != nil {
+			// Yield-resume: a suspended turn must propagate the sentinel untouched. It is not a
+			// terminal inference error, so it must NOT be routed through handleInitialGuardError
+			// (which could "recover" a partial answer from prior tool evidence and emit it instead
+			// of parking the turn). RunPipeline maps this to a parked outcome.
+			if errors.Is(guardErr, agent.ErrTurnSuspended) {
+				return nil, guardErr
+			}
 			var initErr error
 			var initDone bool
 			result, turns, guardRetried, finalGuardResult, initErr, initDone = p.handleInitialGuardError(ctx, session, &guardRun, guardErr, dr)

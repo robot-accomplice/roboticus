@@ -83,7 +83,7 @@ func TestBuildVerificationContext_PromotesArtifactProofIntoEvidence(t *testing.T
 	proof := agenttools.NewArtifactProof("workspace_file", "tmp/out.txt", "hello", false)
 	sess.AddToolResultWithMetadata("call-1", "write_file", proof.Output(), proof.Metadata(), false)
 
-	ctx := BuildVerificationContext(sess)
+	ctx := BuildVerificationContext(sess, nil)
 	if len(ctx.ArtifactProofs) != 1 {
 		t.Fatalf("artifact proofs = %d, want 1", len(ctx.ArtifactProofs))
 	}
@@ -101,7 +101,7 @@ func TestBuildVerificationContext_PromotesSourceArtifactReadProofIntoEvidence(t 
 	proof := agenttools.NewArtifactReadProof("workspace_file", "tmp/in.txt", "source-data")
 	sess.AddToolResultWithMetadata("call-1", "read_file", "source-data", proof.Metadata(), false)
 
-	ctx := BuildVerificationContext(sess)
+	ctx := BuildVerificationContext(sess, nil)
 	if len(ctx.SourceArtifactProofs) != 1 {
 		t.Fatalf("source artifact proofs = %d, want 1", len(ctx.SourceArtifactProofs))
 	}

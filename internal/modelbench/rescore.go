@@ -73,7 +73,23 @@ func RescoreExerciseResults(ctx context.Context, store *db.Store, req RescoreReq
 		newQuality := 0.0
 		newPassed := false
 		if ExerciseResultClassCountsAsEfficacy(newClass) {
-			newQuality = llm.ScoreExerciseResponse(prompt, row.Content)
+			// Rescore with the SAME evidence the live path grades on. It used to call
+			// ScoreExerciseResponse, which passes an EMPTY ResponseEvidence -- no tool ledger, no
+			// written artifact -- so every rescored row was graded on strictly weaker evidence than
+			// it was originally, and the result was written back to the store the router reads.
+			// That produced errors in both directions: a model that called no tools scored a PASS
+			// because the keyword backstop matches ordinary prose ("there are", "found"), while a
+			// model that used tools correctly, or delivered code as a written file, was demoted to
+			// quality_gate_failure for lacking evidence the rescore simply never loaded. Nothing was
+			// missing to do this properly -- row.TurnID is on the row and the ledger reader lives in
+			// this package; it was just not wired.
+			ev := TurnToolEvidenceFromStore(ctx, store, row.TurnID)
+			newQuality, _ = llm.ScoreExerciseResponseWithArtifact(prompt, row.Content, llm.ResponseEvidence{
+				WrittenArtifact: ev.WrittenArtifact,
+				ToolSucceeded:   ev.ToolSucceeded,
+				ToolOutput:      ev.ToolOutput,
+				ToolAttempted:   ev.ToolAttempted,
+			})
 			newPassed = newQuality >= llm.DefaultExercisePassQualityFloor && row.ErrorMsg == ""
 			if row.ErrorMsg == "" && strings.TrimSpace(row.Content) != "" {
 				if newPassed {
@@ -139,22 +155,14 @@ func NormalizeExerciseResultClass(row db.ExerciseResultRow) string {
 	return string(llm.ExerciseOutcomeQualityGateFailure)
 }
 
+// ExerciseResultClassCountsAsEfficacy delegates to the single source of truth in
+// package llm, so the live and rescore paths can never disagree on which classes are
+// efficacy evidence. The prior hand-maintained copy here had drifted — it omitted
+// auth/credit/circuit, so those failures wrongly counted as efficacy on the rescore
+// path (grader defect #6 tail). An unknown class string hits llm's default (counts),
+// preserving prior semantics for anything unrecognized.
 func ExerciseResultClassCountsAsEfficacy(class string) bool {
-	switch strings.TrimSpace(class) {
-	case string(llm.ExerciseOutcomeTransportError),
-		string(llm.ExerciseOutcomeProviderTimeout),
-		string(llm.ExerciseOutcomeProviderUnreachable),
-		string(llm.ExerciseOutcomeModelUnavailable),
-		string(llm.ExerciseOutcomeInvalidRequest),
-		string(llm.ExerciseOutcomeProviderServerError),
-		string(llm.ExerciseOutcomeProviderSelection),
-		string(llm.ExerciseOutcomeRunnerFailure),
-		string(llm.ExerciseOutcomeValidityAmbiguous),
-		string(llm.ExerciseOutcomeResponseRejected):
-		return false
-	default:
-		return true
-	}
+	return llm.ExerciseOutcomeCountsAsEfficacyEvidence(llm.ExerciseOutcomeClass(strings.TrimSpace(class)))
 }
 
 func classifyLegacyExerciseError(errorMsg string) string {
@@ -162,6 +170,22 @@ func classifyLegacyExerciseError(errorMsg string) string {
 	switch {
 	case msg == "":
 		return string(llm.ExerciseOutcomeTransportError)
+	// Framework-driving / precise provider causes FIRST, mirroring the live
+	// classifyExerciseFailure order (grader defect #6): each must beat a broader
+	// case below — model-not-found before the "model not found"->ModelUnavailable
+	// case (a 404's "resource_not_found" is a wrong id, not an unavailable model),
+	// and max-turns before the timeout case (loop exhaustion is not a timeout).
+	case strings.Contains(msg, "resource_not_found") ||
+		strings.Contains(msg, "model_not_found") ||
+		strings.Contains(msg, "not found the model") ||
+		(strings.Contains(msg, "does not exist") && strings.Contains(msg, "model")):
+		return string(llm.ExerciseOutcomeModelNotFound)
+	case strings.Contains(msg, "ignored tool_choice"):
+		return string(llm.ExerciseOutcomeForcedToolChoiceUnsupported)
+	case strings.Contains(msg, "empty choices"):
+		return string(llm.ExerciseOutcomeParseEmptyChoices)
+	case strings.Contains(msg, "max turns exceeded") || strings.Contains(msg, "max turns"):
+		return string(llm.ExerciseOutcomeMaxTurnsExceeded)
 	case strings.Contains(msg, "timeout") ||
 		strings.Contains(msg, "deadline exceeded") ||
 		strings.Contains(msg, "client.timeout") ||

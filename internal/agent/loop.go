@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"roboticus/internal/core"
 	"strings"
 	"sync"
 	"time"
@@ -33,6 +34,7 @@ const (
 	StateReflecting                  // Interpreting observed results without reopening tools
 	StateIdle                        // No progress detected
 	StateDone                        // Terminal state
+	StateSuspended                   // Terminal for THIS run: turn yielded awaiting async approval; a reconciler resumes it
 )
 
 func (s LoopState) String() string {
@@ -51,6 +53,8 @@ func (s LoopState) String() string {
 		return "idle"
 	case StateDone:
 		return "done"
+	case StateSuspended:
+		return "suspended"
 	default:
 		return fmt.Sprintf("unknown(%d)", int(s))
 	}
@@ -158,6 +162,15 @@ type LoopConfig struct {
 	MaxSameRouteNoProgress int           // Same-route repeated no-progress completions before termination
 	MaxReadOnlyExploration int           // Successful read-only exploration steps on execute_directly turns before termination
 	MaxLoopDuration        time.Duration // Wall-clock deadline for entire ReAct loop
+	// ThreatCautionCeiling is the authority a turn is capped at once injection is detected. The
+	// pipeline applies it to hostile INBOUND text; the loop applies the same ceiling when hostile
+	// text arrives mid-turn in TOOL OUTPUT, so a page the agent reads cannot be safer than the
+	// same content pasted into the request. Zero value (External) is the fail-closed default.
+	ThreatCautionCeiling core.AuthorityLevel
+	// ReceiptRetentionMaxCount bounds actuation-receipt retention, passed into each turn's ToolContext
+	// (0 = default, negative = keep all). Sourced from BrowserConfig so the audit-evidence window is
+	// operator-configured rather than a hardcoded ~4-day default.
+	ReceiptRetentionMaxCount int
 	// BoundarySecret is the HMAC key for output trust-boundary verification. It
 	// MUST match the key used to tag the system prompt; a nil/empty key makes
 	// boundary tags forgeable, defeating injection-boundary detection.
@@ -167,7 +180,7 @@ type LoopConfig struct {
 // DefaultLoopConfig returns sensible defaults.
 func DefaultLoopConfig() LoopConfig {
 	return LoopConfig{
-		MaxTurns:               25,
+		MaxTurns:               40,                // headroom: complex web workflows (v1.6.0 find->apply(many fields)->record) take ~30 turns
 		MaxLoopDuration:        300 * time.Second, // 5 min — local models need 60-80s per call
 		IdleThreshold:          3,
 		LoopWindow:             3,
@@ -243,7 +256,8 @@ type Loop struct {
 	successfulCalls           map[string]int    // protected resource/effect fingerprint → prior successes in this turn
 	traceEntries              []ReactTraceEntry // flight recorder
 	doneReason                string
-	promptInventoryRecorded   bool // one-shot guard: the assembled-prompt inventory is recorded once per turn (the system prompt is stable across ReAct iterations)
+	promptInventoryRecorded   bool   // one-shot guard: the STABLE system-prompt-prefix inventory is recorded once (byte-stable across ReAct iterations)
+	dynamicTailHash           string // last-recorded hash of the DYNAMIC grounding tail; it varies per turn, so its inventory is re-recorded whenever the hash changes
 
 	// Dependencies injected at construction.
 	llm        llm.Completer
@@ -263,6 +277,18 @@ type Loop struct {
 	// fetchAsset downloads a remote binary asset (image/media) for the fetch_asset
 	// tool; nil = fetch_asset degrades gracefully.
 	fetchAsset func(ctx context.Context, url string, maxBytes int64) (*agenttools.FetchedAsset, error)
+	// browser is the shared managed browser injected into each turn's ToolContext,
+	// backing the native browser_* web-actuation tools. nil disables those tools
+	// gracefully (a clear message, not an error).
+	browser agenttools.BrowserActuator
+	// identity is the resolve-only, identity.*-scoped keystore view backing browser_type's
+	// identity_ref injection. nil disables identity_ref gracefully.
+	identity agenttools.IdentityResolver
+	// suspended is set (async approval mode only) when a gated tool call yielded the turn
+	// awaiting operator approval. Non-nil makes Run terminate with ErrTurnSuspended; a
+	// reconciler later re-runs the turn, which resumes from the persisted session.
+	// See loop_suspend.go for the suspend/resume mechanism.
+	suspended *suspendInfo
 }
 
 // LoopDeps bundles the dependencies for a Loop.
@@ -289,6 +315,12 @@ type LoopDeps struct {
 	// FetchAsset downloads a remote binary asset via the SSRF-safe channel
 	// MediaService; wires the fetch_asset tool. nil leaves fetch_asset a graceful no-op.
 	FetchAsset func(ctx context.Context, url string, maxBytes int64) (*agenttools.FetchedAsset, error)
+	// Browser is the shared managed browser backing the native browser_* tools;
+	// nil disables them gracefully.
+	Browser agenttools.BrowserActuator
+	// Identity is the resolve-only, identity.*-scoped keystore view backing browser_type's
+	// identity_ref injection; nil disables identity_ref gracefully.
+	Identity agenttools.IdentityResolver
 }
 
 type ToolExecutionRecord struct {
@@ -324,6 +356,8 @@ func NewLoop(cfg LoopConfig, deps LoopDeps) *Loop {
 		store:           deps.Store,
 		littleLamb:      deps.LittleLamb,
 		fetchAsset:      deps.FetchAsset,
+		browser:         deps.Browser,
+		identity:        deps.Identity,
 	}
 }
 
@@ -368,6 +402,17 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 	l.mu.Lock()
 	l.lengthRetries = 0   // per-turn: length-overrun continuations are bounded within a single Run
 	l.avoidedRoutes = nil // per-turn: churn-avoided routes get a fresh chance next turn (transient issues resolve)
+	// Resume entry (async approval only): when the resume driver has seeded a previously-
+	// yielded tool call onto the session, start in StateActing so we dispatch it directly from
+	// the message history instead of re-calling the LLM (which could emit a different call).
+	// Gated on Async(): in the synchronous model (and thus all current prod turns) a leftover
+	// unresolved pending call — e.g. one dropped by loop detection — must NOT hijack a
+	// guard-retry / delegation / verifier re-run of the same in-memory session into replaying
+	// the stale call and skipping inference. A fresh turn has no pending calls anyway.
+	// (3b replaces this pendingCalls inference with an explicit reconciler-set resume marker.)
+	if l.approvals != nil && l.approvals.Async() && len(session.PendingToolCalls()) > 0 {
+		l.state = StateActing
+	}
 	l.mu.Unlock()
 	log.Debug().Str("session", session.ID).Int("max_turns", l.config.MaxTurns).Msg("ReAct loop started")
 
@@ -378,6 +423,11 @@ func (l *Loop) Run(ctx context.Context, session *Session) (string, error) {
 			final := l.finalizeContent(session)
 			l.recordTerminalSelection(ctx, session, final, "state_done.finalizeContent")
 			return final, nil
+		}
+		if l.suspended != nil {
+			l.state = StateSuspended
+			l.mu.Unlock()
+			return l.finalizeSuspend(ctx, session)
 		}
 		state := l.state
 		l.mu.Unlock()

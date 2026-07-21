@@ -98,31 +98,20 @@ func DefaultContextConfig() ContextConfig {
 // the budget is derived from ModelContextWindow.
 const defaultInputBudgetFraction = 0.75
 
-// completionSafetyMargin reserves a few tokens between the assembled input plus the
-// completion budget and the hard context window, so BOS/formatting/off-by-a-few token
-// counting never tips a request over the sidecar's --ctx-size (which 400s on overflow).
-const completionSafetyMargin = 256
+// completionSafetyMargin / minCompletionBudget alias the canonical constants in the llm
+// package so the pre-routing budget here and the per-attempt executing-model recompute in
+// the service share ONE definition instead of two drifting copies.
+const completionSafetyMargin = llm.CompletionSafetyMargin
+const minCompletionBudget = llm.MinCompletionBudget
 
-// minCompletionBudget is the floor answer budget: even on a RAM-tight window a turn must
-// get enough room for a short answer rather than a zero/negative cap.
-const minCompletionBudget = 512
-
-// completionBudget bounds generation (max_tokens) to the real answer headroom so a model —
-// especially a THINKING model — cannot run generation to the full context window before
-// producing an answer (the finish_reason=length empty pass). It is the resolved context
-// window minus the assembled input minus a safety margin, floored to minCompletionBudget.
-// Returns 0 (no cap, let the provider decide) when the window is unknown, so a cloud route
-// with no resolved window is never handed a wrong ceiling. Pairs with the sidecar
-// --reasoning-budget (which reserves answer room WITHIN this budget for thinking models).
+// completionBudget returns the response-space headroom (window - input - margin, floored) used
+// to SHAPE generation length, not to cap it: the request defaults to no-limit and length is
+// controlled by an in-prompt size directive (responseSpaceShaping) rather than a hard max_tokens
+// guillotine that severed in-flight output. Returns 0 (no reliable budget → no hint) when the
+// window is unknown. Thinking-model answer room is reserved server-side by the sidecar
+// --reasoning-budget (ctxSize-derived), independent of this value.
 func (cb *ContextBuilder) completionBudget(messages []llm.Message) int {
-	window := cb.config.ModelContextWindow
-	if window <= 0 {
-		return 0
-	}
-	if headroom := window - cb.sumMessageTokens(messages) - completionSafetyMargin; headroom > minCompletionBudget {
-		return headroom
-	}
-	return minCompletionBudget
+	return llm.CompletionBudgetForWindow(cb.config.ModelContextWindow, cb.sumMessageTokens(messages))
 }
 
 // residentMemoryCeiling bounds the always-resident memory block in tokens. A
@@ -245,6 +234,9 @@ func (cb *ContextBuilder) SetDynamicGroundingTail(tail string) { cb.dynamicGroun
 // budget tracks the model's real capacity instead of the fixed tier. A value of
 // 0 (unknown model) leaves the tier fallback in effect.
 func (cb *ContextBuilder) SetModelContextWindow(w int) { cb.config.ModelContextWindow = w }
+
+// ModelContextWindow returns the resolved model's input context window in tokens (0 = unknown).
+func (cb *ContextBuilder) ModelContextWindow() int { return cb.config.ModelContextWindow }
 
 // AppendSystemNote queues an additional ambient system message to be
 // injected after the memory index and before conversation history.

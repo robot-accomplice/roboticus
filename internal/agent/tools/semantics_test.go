@@ -65,6 +65,8 @@ func TestOperationClassForName_v108CoverageGaps(t *testing.T) {
 		{"fetchurl", OperationWebRead},
 		{"ghola", OperationWebRead},
 		{"browser_navigate", OperationWebRead},
+		{"browser_read_page", OperationWebRead},  // native observation tool: MUST be web-read, or every web-cohesion path excludes it
+		{"browser_screenshot", OperationWebRead}, // native screenshot (distinct from the MCP browser_take_screenshot name)
 		{"browser_snapshot", OperationWebRead},
 		{"browser_get_source", OperationWebRead},
 		{"browser_click", OperationExecution},
@@ -73,6 +75,48 @@ func TestOperationClassForName_v108CoverageGaps(t *testing.T) {
 		if got := OperationClassForName(c.name); got != c.want {
 			t.Errorf("OperationClassForName(%q) = %q, want %q", c.name, got, c.want)
 		}
+	}
+}
+
+// TestBrowserCohesionSet is the RCA fix for the functional-gate web-workflow loop: a local model offered
+// browser_navigate ALONE (no browser_read_page) could only guess URLs and looped forever. Cohesion
+// guarantees the native browser working set travels together so navigate never ships without the tool
+// to observe the page and act on it.
+func TestBrowserCohesionSet(t *testing.T) {
+	asSet := func(ss []string) map[string]bool {
+		m := map[string]bool{}
+		for _, s := range ss {
+			m[s] = true
+		}
+		return m
+	}
+	// The failing case: navigate selected alone -> cohesion pulls in the rest of the working set,
+	// including the tab tools (SURFACE-1: a click may open a new tab and the notice tells the model
+	// to switch/close it, so those tools must ride along rather than depend on request_tools).
+	got := asSet(BrowserCohesionSet([]string{"browser_navigate", "request_tools", "recall_memory"}))
+	for _, want := range []string{"browser_read_page", "browser_click", "browser_type", "browser_set_file_input", "browser_tabs", "browser_switch_tab", "browser_close_tab"} {
+		if !got[want] {
+			t.Errorf("navigate-alone cohesion must add %q; got %v", want, got)
+		}
+	}
+	if got["browser_navigate"] {
+		t.Error("cohesion must not re-add an already-present tool")
+	}
+	// No native browser tool on the surface -> cohesion does not fire (nothing added to non-web turns).
+	if add := BrowserCohesionSet([]string{"web_search", "recall_memory"}); len(add) != 0 {
+		t.Errorf("cohesion must not fire without a native browser tool; got %v", add)
+	}
+	// A non-navigate native browser tool still triggers the full set (you can be handed click first).
+	if add := BrowserCohesionSet([]string{"browser_click"}); len(add) == 0 {
+		t.Error("any native browser tool must trigger cohesion")
+	}
+	// Complete set present -> nothing to add.
+	if add := BrowserCohesionSet([]string{"browser_read_page", "browser_navigate", "browser_click", "browser_type", "browser_set_file_input", "browser_tabs", "browser_switch_tab", "browser_close_tab"}); len(add) != 0 {
+		t.Errorf("a complete working set needs no additions; got %v", add)
+	}
+	// MCP Playwright browser tools are an external backend, not force-cohered by the native set.
+	if IsNativeBrowserTool("mcp__playwright__browser_navigate") {
+		t.Error("namespaced MCP browser tools must not count as native")
 	}
 }
 
@@ -351,5 +395,61 @@ func TestMCPToolName_RoundTripsWithBare(t *testing.T) {
 	weird := MCPToolName("we__ird", "do_thing")
 	if bare := bareMCPToolName(weird); bare != "do_thing" {
 		t.Fatalf("bareMCPToolName(%q) = %q, want do_thing (server-name __ must be sanitized)", weird, bare)
+	}
+}
+
+// TestToolOutputLacksReadableContent_RejectsNoExtractEcho locks the backstop that
+// replaced the culled checkRawFetchArtifactEcho guard: a Wikipedia-REST "no-extract"
+// payload has no prose body, so finalization must skip it (never ship it as the
+// answer) regardless of the JSON envelope's length — while real prose passes.
+func TestToolOutputLacksReadableContent_RejectsNoExtractEcho(t *testing.T) {
+	noExtract := `{"type":"no-extract","title":"Some Page","note":"` + testRepeat("x", 400) + `"}`
+	if !ToolOutputLacksReadableContent(noExtract) {
+		t.Fatal("a no-extract payload (no prose body) must be treated as lacking readable content")
+	}
+	prose := "The page reports 817 solution architect roles, including Platform Example Term at Kanadevia Inova AG in Zurich."
+	if ToolOutputLacksReadableContent(prose) {
+		t.Fatalf("real synthesized prose must NOT be treated as unreadable: %q", prose)
+	}
+}
+
+func testRepeat(s string, n int) string {
+	out := ""
+	for i := 0; i < n; i++ {
+		out += s
+	}
+	return out
+}
+
+// TestReplayClass_BrowserFieldFillsAreIdempotent is the stale-ref-recovery fix: a browser field-fill
+// re-run after a stale-ref failure (re-read then re-fill the now-valid ref) must NOT be suppressed as a
+// duplicate replay, because filling a field is idempotent. browser_click can submit, so it stays
+// protected.
+func TestReplayClass_BrowserFieldFillsAreIdempotent(t *testing.T) {
+	for _, name := range []string{"browser_type", "browser_fill_form", "browser_select_option", "browser_set_file_input"} {
+		if RequiresReplayProtection(name) {
+			t.Errorf("%s is an idempotent field-fill and must NOT require replay protection", name)
+		}
+		if ReplayClassForName(name) != ReplaySafe {
+			t.Errorf("%s must be ReplaySafe, got %v", name, ReplayClassForName(name))
+		}
+	}
+	// A click can submit/be non-idempotent: it stays replay-protected.
+	if !RequiresReplayProtection("browser_click") {
+		t.Error("browser_click can submit and must stay replay-protected")
+	}
+}
+
+// TestClassifyOperation_TabTools locks SURFACE-1: browser_switch_tab and browser_close_tab must be
+// classified, not left OperationUnknown (which is silently dropped from every read-only surface).
+func TestClassifyOperation_TabTools(t *testing.T) {
+	if got := OperationClassForName("browser_switch_tab"); got != OperationWebRead {
+		t.Errorf("browser_switch_tab classified %v, want OperationWebRead (observe another open tab)", got)
+	}
+	if got := OperationClassForName("browser_close_tab"); got != OperationExecution {
+		t.Errorf("browser_close_tab classified %v, want OperationExecution (mutates browser state)", got)
+	}
+	if got := OperationClassForName("browser_tabs"); got != OperationWebRead {
+		t.Errorf("browser_tabs classified %v, want OperationWebRead", got)
 	}
 }

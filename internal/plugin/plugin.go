@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -22,6 +23,16 @@ type PermissionPolicy struct {
 	AllowedInterpreters []string `json:"allowed_interpreters,omitempty"`
 	MaxOutputBytes      int      `json:"max_output_bytes,omitempty"`
 	SandboxEnv          bool     `json:"sandbox_env"`
+	// MaxTimeoutSeconds is the operator's CEILING on how long a plugin script may run
+	// (skills.script_timeout_seconds). It is a ceiling rather than a default because the timeout
+	// was taken from the PLUGIN'S OWN manifest: a plugin declaring timeout_seconds = 86400 was
+	// honored, and the operator's config could not bound it. A plugin may still ask for LESS.
+	// 0 = no operator ceiling (the plugin's own value stands).
+	MaxTimeoutSeconds int `json:"max_timeout_seconds,omitempty"`
+	// Sandbox confines the script child at the OS level (Config.ScriptSandboxApplier).
+	// nil = unconfined, the posture when sandboxing is disabled. Not serialized: it is a
+	// live hook, and the operator's sandbox settings are already reported from config.
+	Sandbox func(*exec.Cmd) `json:"-"`
 }
 
 type pluginEntry struct {

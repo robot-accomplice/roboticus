@@ -145,5 +145,5 @@ func init() {
 	// `suggest` and `whichllm` are folded into `recommend` (--scan / --discover).
 	modelsCmd.AddCommand(modelsListCmd, modelsDiagnosticsCmd, modelsScanCmd,
 		modelsExerciseCmd, modelsMediaBenchmarkCmd, modelsRemoveCmd, modelsGCCmd, modelsResetCmd, modelsRescoreCmd,
-		modelsProvisionEmbedderCmd, modelsEmbedderCheckCmd, modelsRecommendCmd, modelsReseedBaselinesCmd, modelsCatalogCmd)
+		modelsProvisionEmbedderCmd, modelsEmbedderCheckCmd, modelsRecommendCmd, modelsReseedBaselinesCmd, modelsCatalogCmd, modelsChurnCmd)
 }

@@ -8,8 +8,10 @@ import (
 	"path/filepath"
 	"strings"
 
+	"roboticus/internal/agent"
 	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/core"
+	"roboticus/internal/db"
 	"roboticus/internal/llm"
 
 	"github.com/rs/zerolog/log"
@@ -29,15 +31,7 @@ func precomputeGuardScores(ctx *GuardContext, content string) {
 	// substring brittleness can no longer DECIDE a gating intent
 	// ("what model of laptop" -> model_identity; "balance" -> financial_action).
 	if len(ctx.Intents) == 0 && ctx.UserPrompt != "" {
-		var intent Intent
-		if ctx.intentClassifier != nil {
-			if si, conf := ctx.intentClassifier.Classify(context.Background(), ctx.UserPrompt); conf > 0 {
-				intent = si
-			}
-		}
-		if intent == "" {
-			intent, _ = NewIntentRegistry().Classify(ctx.UserPrompt)
-		}
+		intent, _ := ClassifyIntentSemanticFirst(context.Background(), ctx.intentClassifier, ctx.UserPrompt)
 		ctx.Intents = append(ctx.Intents, string(intent))
 	}
 
@@ -85,8 +79,45 @@ func precomputeGuardScores(ctx *GuardContext, content string) {
 	}
 }
 
-// resolveSession finds or creates a session based on the resolution mode.
+// resolveSession finds or creates a session based on the resolution mode, then (for a
+// yield-resume turn) seeds the previously-suspended gated call onto it.
 func (p *Pipeline) resolveSession(ctx context.Context, cfg Config, input Input) (*Session, error) {
+	sess, err := p.resolveSessionByMode(ctx, cfg, input)
+	if err != nil || sess == nil {
+		return sess, err
+	}
+	if input.ResumeApprovalID != "" {
+		if serr := p.seedResumeCall(ctx, sess, input.ResumeApprovalID); serr != nil {
+			return nil, serr
+		}
+	}
+	return sess, nil
+}
+
+// seedResumeCall reconstructs the suspended gated tool call from its approval row and seeds it
+// onto the session (an assistant tool_call message, which sets pendingCalls) so the loop's
+// resume-entry dispatches it directly instead of re-calling the LLM. The seeded call's ID is
+// ResumeToolCallIDPrefix+<approval id>, so on resume yieldForApproval reads the ORIGINAL approval id
+// straight back from tc.ID (resolveAsyncApprovalID), rather than recomputing it — which is exactly
+// why the fresh resumed turn's turn_id (now part of a FRESH call's id, C1) does not break the match.
+func (p *Pipeline) seedResumeCall(ctx context.Context, sess *Session, approvalID string) error {
+	row, err := db.NewApprovalsRepository(p.store).Get(ctx, approvalID)
+	if err != nil {
+		return err
+	}
+	if row == nil {
+		return core.NewError(core.ErrConfig, "resume approval not found: "+approvalID)
+	}
+	sess.AddAssistantMessage("", []llm.ToolCall{{
+		ID:       agent.ResumeToolCallIDPrefix + approvalID,
+		Type:     "function",
+		Function: llm.ToolCallFunc{Name: row.ToolName, Arguments: row.ToolInput},
+	}})
+	return nil
+}
+
+// resolveSessionByMode finds or creates a session based on the resolution mode.
+func (p *Pipeline) resolveSessionByMode(ctx context.Context, cfg Config, input Input) (*Session, error) {
 	switch cfg.SessionResolution {
 	case SessionFromBody:
 		if input.SessionID != "" {

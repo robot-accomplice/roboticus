@@ -269,7 +269,6 @@ func TestToolSandboxSnapshotFields(t *testing.T) {
 		MaxFileBytes:      MaxFileBytes,
 		ReadOnly:          true,
 		ScriptConfinement: true,
-		NetworkAllowed:    false,
 	}
 	if !s.ReadOnly {
 		t.Error("expected ReadOnly = true")

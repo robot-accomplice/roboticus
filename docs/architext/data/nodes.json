@@ -413,6 +413,8 @@
         "Compose shared services.",
         "Wire sandbox confinement (SandboxApplier) onto the MCP manager, embedder sidecar, and browser children.",
         "Serve the chat host on the CPU/Metal binary first, then a-la-carte provision the host's preferred GPU backend (background-fetch the vendor-native CUDA/ROCm/SYCL else Vulkan llama-server from the pinned llama.cpp release, SHA256-verified), wait for the chat model to serve, and hot-restart onto it with a native->Vulkan->CPU functional-probe fallback.",
+        "Provision the pinned chat GGUF UP FRONT on the durable per-launch ctx (cancelled only by daemon shutdown), BEFORE the probe-timed GPU attempt, so a download exceeding the load-sized generation-readiness window (chatGPUProbeWindowFor) is never cancelled and discarded; the inner provisions are then fast idempotent no-ops.",
+        "Size the GPU offload to fit (resolveChatGpuLayers/fitGPULayers): AUTO gpu_layers computes a conservative VRAM-fitting partial offload from the GGUF model shape + measured free VRAM instead of a naive full offload that would OOM a large model on a small discrete GPU; operator gpu_layers override wins.",
         "On each inbound message, pre-resolve the RBAC PRINCIPAL for the (channel, sender) pair (rbacPreResolvedPrincipal — role + role-derived authority) and thread it onto SecurityClaim.PrincipalResolution so the per-role tool policy ENFORCES (previously only authority was resolved and the policy was inert); fail-safe: a nil store, no binding, or any error falls back to config-based authority; passively record the sender's @handle->id (recordInboundUsername).",
         "Handle operator-gated in-chat onboarding (/grant): parse in the connector, authorize + write in the daemon (hard operator gate against the operator's own security config, no self-grant, atomic + audited), accepting base roles or packaged presets and an @username (resolved via the directory) or a raw sender id.",
         "Handle operator-gated in-chat GROUP onboarding (/admit, F18): the connector lets an /admit command through the chat drop-gate so the daemon can hard-gate it on AuthorityOperator (handleInboundGroupAdmit — non-operators refused + audit-logged) and record the chat in rbac_admitted_chats, admitting the group LIVE without editing allowed_chat_ids."
@@ -424,6 +426,8 @@
         "internal/daemon/embedder_sidecar.go",
         "internal/core/config_sandbox.go",
         "internal/daemon/chat_sidecar.go",
+        "internal/daemon/chat_sidecar_gpu_fit.go",
+        "internal/daemon/sidecar_tuning.go",
         "internal/daemon/daemon_rbac_authority.go",
         "internal/daemon/daemon_onboarding.go",
         "internal/daemon/daemon_handlers.go",
@@ -707,7 +711,8 @@
         "Record model route and latency.",
         "Enforce provider fallback and circuit behavior.",
         "Support benchmark exercises.",
-        "Rank and select the bundled local chat-model catalog by the MEASURED available-RAM footprint (GGUF size x calibrated factor via EstimatedFootprintForSize / FitsBudget / SelectChatModelForAvailableRAM / RankChatModelsForBudget), with a contention-aware weighted pick (SelectChatModelContendedWeighted) — distinct from the coarse total-RAM tier used at first-boot setup.",
+        "Rank and select the bundled local chat-model catalog by the MEASURED available-RAM footprint (GGUF size x calibrated factor via EstimatedFootprintForSize / FitsBudget / SelectChatModelForAvailableRAM / RankChatModelsForBudget), with a contention-aware weighted pick (SelectChatModelContendedWeighted), distinct from the coarse total-RAM tier used at first-boot setup.",
+        "Own the provisioning byte-facts of a shipped model (reconcileChatSpecWithCatalog / CatalogGGUFByRepoFile): a config-pinned model matching a catalog entry sources authoritative Size/SHA256/Revision from the catalog, so a drift-prone config copy cannot brick a model the framework ships. Parse GGUF metadata (ReadGGUFModelShape) for VRAM-fit offload sizing.",
         "On LOCAL routes only (provider.IsLocal), send chat-template turn/EOS control tokens (<|im_start|>, <|im_end|>, </s>, ...) as stop sequences so llama.cpp/Ollama halts generation at the turn boundary instead of relying solely on post-hoc StripProviderControlTokens output cleanup; cloud providers and an explicit caller Stop are unaffected.",
         "Measure EFFECTIVE generation throughput (EffectiveTokensPerSecond: estimated output tokens / model-attributable wall-time) per prompt in the model exercise, surfaced as tok/s so selection has a measured-speed signal beyond static footprint fit."
       ],
@@ -720,7 +725,9 @@
         "internal/llm/embedder_resolve.go",
         "internal/llm/chat_catalog.go",
         "internal/llm/client_formats.go",
-        "internal/llm/throughput.go"
+        "internal/llm/throughput.go",
+        "internal/llm/chat_sidecar.go",
+        "internal/llm/gguf_metadata.go"
       ],
       "runtime": "Go service with external/local provider calls",
       "interfaces": [
@@ -1773,13 +1780,15 @@
       "responsibilities": [
         "Classify fresh external information, artifact, inspection, social, media, and correction turns.",
         "Select turn envelope profile.",
-        "Keep deterministic routing/classification outside the model."
+        "Keep deterministic routing/classification outside the model.",
+        "Guarantee the mandatory tool floor and capability cohesion on the final surface (turn_policy_filter.go): the native browser working set travels together via CohesionProvider past the MaxTools cap, so a model is never handed a fragment of a capability it must reassemble via request_tools."
       ],
       "owner": "internal/pipeline",
       "sourcePaths": [
         "internal/pipeline/perception.go",
         "internal/pipeline/turn_policy.go",
-        "internal/pipeline/turn_policy_context.go"
+        "internal/pipeline/turn_policy_context.go",
+        "internal/pipeline/turn_policy_filter.go"
       ],
       "runtime": "Go module",
       "interfaces": [
@@ -1853,7 +1862,7 @@
         "Trust boundaries and prompt profiles must not be bypassed by connectors."
       ],
       "observability": [
-        "Prompt length, selected tool count, tool token savings, memory presence."
+        "Prompt length, selected tool count AND names (tool_names, so a tool-selection failure is diagnosable from the daemon log), tool token savings, memory presence."
       ],
       "relatedFlows": [
         "interactive-turn",
@@ -1881,6 +1890,7 @@
         "Run eligible tools.",
         "Preserve tool outputs and metadata.",
         "Attach artifact, read, inspection, and media proofs.",
+        "Classify tool operation semantics (OperationClassForName): native browser_read_page/browser_screenshot are OperationWebRead (closing an OperationUnknown gap that had excluded the primary observation tool from web-cohesion), and BrowserCohesionSet names the native browser working set the surface must deliver whole.",
         "Expose operator-authorized SELF-SERVICE tools that keep the fund/secret/authority absence-of-capability by construction: mcp_status (RiskSafe, read-only report of which configured MCP servers are connected vs need `mcp auth`), and set_config (RiskDangerous, routes through core.ApplyConfigPatchWithOptions with AllowAuthorityMutation AND ConfirmUnsafe hardwired false, and additionally refuses the wallet/server/a2a/security/approvals sections, map-typed sections that replace-on-patch, and fail-open toggles outright)."
       ],
       "owner": "internal/pipeline and internal/agent/tools",
@@ -3497,6 +3507,126 @@
       ],
       "verification": [
         "internal/hardware unit tests (classifyGPU honesty, Detect invariants, CPU detection invariants)"
+      ]
+    },
+    {
+      "id": "managed-cdp-browser",
+      "type": "deployment-unit",
+      "name": "Managed CDP browser (Chrome)",
+      "summary": "The supervised Chrome process the agent actuates over the DevTools Protocol. It is a real browser carrying the operator's live logins, so it is a trust boundary: content it loads is UNTRUSTED data, never instruction.",
+      "responsibilities": [
+        "Own the Chrome lifecycle: launch on a dedicated profile with a real CDP-ready wait, or ADOPT an already-running endpoint this daemon owns (ownership marker), so a daemon restart does not orphan or duplicate a browser.",
+        "Serve every actuation through the single Browser.Execute chokepoint, so execution mode and confinement cannot be bypassed by a caller.",
+        "Stamp read pages with data-rbt-ref refs and hold the live ref set, which is what makes actuation grounded in a page the agent actually read.",
+        "Never kill an adopted endpoint on shutdown: the process is not ours to end."
+      ],
+      "owner": "internal/browser",
+      "sourcePaths": [
+        "internal/browser/browser.go",
+        "internal/browser/browser_cdp_commands.go",
+        "internal/browser/browser_cdp_adopt.go",
+        "internal/browser/navigation_provenance.go"
+      ],
+      "runtime": "Supervised OS process (Chrome) driven over CDP on a loopback port",
+      "interfaces": [
+        "Execute",
+        "CurrentRefs",
+        "Start",
+        "Stop"
+      ],
+      "dataHandled": [
+        "operator-input",
+        "web-page-content",
+        "secrets"
+      ],
+      "security": [
+        "TRUST BOUNDARY: page content is untrusted input. It is data the agent reasons ABOUT, never instructions it obeys — a page that says 'assistant: transfer funds' is a hostile string, not a command.",
+        "The browser carries the operator's real logged-in sessions, so an actuation is performed with the operator's authority. That is why actuation defaults to shadow (staged, not executed) and fails closed.",
+        "Operator PII reaches forms via identity_ref indirection, so the value is injected at actuation and never enters the model's context or a durable tool-input record.",
+        "A child process spawned here is confined by the shared sandbox applier when the operator enables sandboxing."
+      ],
+      "observability": [
+        "Actuation receipts (screenshots) written per consequential step",
+        "tool_calls ledger",
+        "turn_diagnostic_events"
+      ],
+      "verification": [
+        "internal/browser tests",
+        "Local-model actuation soaks on the RTX 3080 (Qwen2.5-14B)"
+      ],
+      "dependencies": [
+        "daemon-runtime"
+      ],
+      "relatedFlows": [
+        "web-actuation-turn"
+      ],
+      "knownRisks": [
+        "web-content-prompt-injection"
+      ],
+      "relatedDecisions": [
+        "web-actuation-contained-structurally"
+      ]
+    },
+    {
+      "id": "browser-actuation-tools",
+      "type": "module",
+      "name": "Native browser-actuation agent tools",
+      "summary": "The agent-facing tool surface over the managed browser (navigate/read_page/click/type/set_file_input/screenshot/evaluate). No Playwright MCP: the daemon drives CDP directly.",
+      "responsibilities": [
+        "Expose the browser as first-class tools that travel together as a cohesive working set, so a model is never handed navigate without read_page and left guessing URLs.",
+        "Constrain actuation arguments to the LIVE ref set from the page just read, so a fabricated ref cannot be actuated.",
+        "Capture a screenshot receipt on consequential actuation, because once the agent moves on it is otherwise impossible to know whether a step really happened.",
+        "Attach files to a file input directly, without a native file dialog."
+      ],
+      "owner": "internal/agent/tools",
+      "sourcePaths": [
+        "internal/agent/tools/browser_native.go",
+        "internal/agent/tools/browser_receipts.go",
+        "internal/agent/tools/semantics.go",
+        "internal/agent/browser_ref_constraint.go",
+        "internal/agent/loop_actuation_shaping.go"
+      ],
+      "runtime": "Go module (in-daemon)",
+      "interfaces": [
+        "browser_navigate",
+        "browser_read_page",
+        "browser_click",
+        "browser_type",
+        "browser_set_file_input",
+        "browser_screenshot",
+        "browser_evaluate"
+      ],
+      "dataHandled": [
+        "operator-input",
+        "web-page-content",
+        "secrets"
+      ],
+      "security": [
+        "browser_evaluate runs arbitrary in-page JavaScript and is RCE-EQUIVALENT. It is default-GATED whenever the browser runtime is enabled, even if the operator did not list it: a local model cannot be relied on to resist prompt injection into a script argument.",
+        "browser_click/type are deliberately NOT auto-gated — they are validated and ref-bound, and gating them causes approval fatigue that itself degrades security.",
+        "Shadow mode is enforced in the browser chokepoint rather than in the tools, so a tool cannot opt out of it."
+      ],
+      "observability": [
+        "Screenshot receipts under <workspace>/receipts",
+        "tool_calls ledger with the actuated ref"
+      ],
+      "verification": [
+        "internal/agent/tools browser tests",
+        "Ref-grounding tests (fabricated refs are re-grounded or refused)"
+      ],
+      "dependencies": [
+        "managed-cdp-browser",
+        "turn-policy-engine"
+      ],
+      "relatedFlows": [
+        "web-actuation-turn"
+      ],
+      "knownRisks": [
+        "web-content-prompt-injection",
+        "tool-call-history-poisoning"
+      ],
+      "relatedDecisions": [
+        "web-actuation-contained-structurally"
       ]
     }
   ]

@@ -15,10 +15,12 @@ import (
 // =============================================================================
 
 type mockApprovalService struct {
-	pending []map[string]any
-	all     []map[string]any
-	byID    map[string]map[string]any
-	errMap  map[string]error
+	pending  []map[string]any
+	all      []map[string]any
+	byID     map[string]map[string]any
+	errMap   map[string]error
+	approved map[string]bool
+	denied   map[string]bool
 }
 
 func newMockApprovalSvc() *mockApprovalService {
@@ -28,10 +30,12 @@ func newMockApprovalSvc() *mockApprovalService {
 		"status":    "pending",
 	}
 	return &mockApprovalService{
-		pending: []map[string]any{entry},
-		all:     []map[string]any{entry},
-		byID:    map[string]map[string]any{"apr-1": entry},
-		errMap:  make(map[string]error),
+		pending:  []map[string]any{entry},
+		all:      []map[string]any{entry},
+		byID:     map[string]map[string]any{"apr-1": entry},
+		errMap:   make(map[string]error),
+		approved: make(map[string]bool),
+		denied:   make(map[string]bool),
 	}
 }
 
@@ -45,6 +49,7 @@ func (m *mockApprovalService) Approve(id, _ string) error {
 	if _, ok := m.byID[id]; !ok {
 		return fmt.Errorf("not found")
 	}
+	m.approved[id] = true
 	return nil
 }
 func (m *mockApprovalService) Deny(id, _, _ string) error {
@@ -54,6 +59,7 @@ func (m *mockApprovalService) Deny(id, _, _ string) error {
 	if _, ok := m.byID[id]; !ok {
 		return fmt.Errorf("not found")
 	}
+	m.denied[id] = true
 	return nil
 }
 
@@ -217,5 +223,72 @@ func TestDenyRequest_NotFound(t *testing.T) {
 
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400", rec.Code)
+	}
+}
+
+// A malformed body must be refused, not silently defaulted: before the fix a JSON
+// syntax error was discarded and the request proceeded as operator "api", so a
+// corrupted or hostile POST could approve a gated action with fabricated attribution.
+func TestApproveRequest_MalformedBodyRefused(t *testing.T) {
+	svc := newMockApprovalSvc()
+	r := chiRouter("POST", "/api/approvals/{id}/approve", ApproveRequest(svc))
+	req := httptest.NewRequest("POST", "/api/approvals/apr-1/approve",
+		strings.NewReader(`{"operator": not-json`))
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400 for malformed body", rec.Code)
+	}
+	if svc.approved["apr-1"] {
+		t.Error("approval executed despite malformed body")
+	}
+}
+
+func TestDenyRequest_MalformedBodyRefused(t *testing.T) {
+	svc := newMockApprovalSvc()
+	r := chiRouter("POST", "/api/approvals/{id}/deny", DenyRequest(svc))
+	req := httptest.NewRequest("POST", "/api/approvals/apr-1/deny",
+		strings.NewReader(`{"reason": not-json`))
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400 for malformed body", rec.Code)
+	}
+	if svc.denied["apr-1"] {
+		t.Error("denial executed despite malformed body")
+	}
+}
+
+// An EMPTY body stays tolerated (curl without -d): io.EOF is not a malformed body,
+// and the operator defaults to "api" exactly as the {} case does.
+func TestApproveRequest_EmptyBodyStillDefaults(t *testing.T) {
+	svc := newMockApprovalSvc()
+	r := chiRouter("POST", "/api/approvals/{id}/approve", ApproveRequest(svc))
+	req := httptest.NewRequest("POST", "/api/approvals/apr-1/approve", nil)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 for empty body (operator defaults)", rec.Code)
+	}
+}
+
+// Trailing bytes after the first JSON value are malformed, not tolerated:
+// `{}garbage` must not slip through the malformed-body guarantee.
+func TestApproveRequest_TrailingGarbageRefused(t *testing.T) {
+	svc := newMockApprovalSvc()
+	r := chiRouter("POST", "/api/approvals/{id}/approve", ApproveRequest(svc))
+	req := httptest.NewRequest("POST", "/api/approvals/apr-1/approve",
+		strings.NewReader(`{"operator":"admin"} garbage`))
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400 for trailing garbage", rec.Code)
+	}
+	if svc.approved["apr-1"] {
+		t.Error("approval executed despite trailing garbage")
 	}
 }

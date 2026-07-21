@@ -14,9 +14,9 @@ import (
 
 func setTestHome(t *testing.T, path string) {
 	t.Helper()
-	t.Setenv("HOME", path)
+	testutil.SetHome(t, path)
 	if runtime.GOOS == "windows" {
-		t.Setenv("USERPROFILE", path)
+		testutil.SetHome(t, path)
 	}
 }
 

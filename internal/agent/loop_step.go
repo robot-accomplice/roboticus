@@ -10,6 +10,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/core"
 	"roboticus/internal/llm"
 )
@@ -110,7 +111,30 @@ func (l *Loop) stepPersisting(ctx context.Context, session *Session) {
 		l.transition(ActionThink)
 		return
 	}
-	l.transition(ActionReflect)
+	// SHAPING (not a guard), generalizing the request_tools hydration precedent above: after a REAL
+	// tool observation, return to THINK with tools LIVE so the model can CHAIN the next tool call
+	// (navigate -> read -> fill -> submit) rather than reflect (which disables tools) and be forced
+	// into promissory narration that a brittle phrase-matcher then had to catch to continue. Reflect
+	// is now the FINALIZER, entered from think only when the model stops calling tools (loop_think.go),
+	// so its grounded synthesis + open-issue checks still fire exactly once, on the finalization turn.
+	// Bounded by MaxTurns + wall-clock deadline + detectLoop.
+	// Web-read grounding is now SHAPED here, not policed by a post-hoc guard (the literal-marker
+	// grounding check was culled after it destroyed correct concise answers). When the latest real
+	// observation is a web read, bind the answer to the fetched content and to honest "the page
+	// didn't say" replies, so the model stays grounded without an output-matching guard.
+	remainder := "You now have new tool results above. If more tool calls are needed to complete the task, make them now; otherwise write the final answer grounded in what the tools actually returned."
+	if lastToolObservationIsWebRead(session) {
+		remainder = "You now have web content above from the page(s) you fetched. Base your answer only on that retrieved content; cite the specific text you actually read, not prior knowledge. If the fetched page did not contain the answer, say so plainly rather than filling the gap from memory. If you still need to open or fetch another source, do that now; otherwise write the final answer grounded strictly in the retrieved page content."
+	}
+	artifact := session.BuildContinuationArtifact(remainder, continuationInstruction)
+	session.SetContinuationArtifact(&artifact)
+	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+		obs.RecordEvent("post_tool_continuation", "info",
+			"returned to think (tools live) after a tool observation",
+			"After a real tool result the framework returned to the think phase with tools live so the model can chain the next tool call, rather than reflecting (tools disabled) after every single tool.",
+			map[string]any{"source": "post_tool_think_continuation"})
+	}
+	l.transition(ActionThink)
 }
 
 // onlyRequestToolsHydratedThisCycle reports whether the most recent contiguous run of
@@ -123,6 +147,30 @@ func (l *Loop) stepPersisting(ctx context.Context, session *Session) {
 // requestToolsName is the tool name emitted by tools.RequestToolsTool.Name(); the
 // hydration predicate keys off it in tool-result messages.
 const requestToolsName = "request_tools"
+
+// lastToolObservationIsWebRead reports whether the most recent tool observation in the session
+// was a web-read class tool (browser_navigate/read_page, http_fetch, etc.). Used to select the
+// web-read grounding continuation instruction — shaping the model toward the fetched content
+// rather than policing its output after the fact.
+func lastToolObservationIsWebRead(session *Session) bool {
+	msgs := session.Messages()
+	for i := len(msgs) - 1; i >= 0; i-- {
+		if msgs[i].Role != "tool" {
+			continue
+		}
+		if agenttools.OperationClassForName(msgs[i].Name) != agenttools.OperationWebRead {
+			return false
+		}
+		// Only shape toward "the page content you fetched" when the read actually SUCCEEDED with
+		// readable content — a failed or transport-only read has nothing to ground in, and telling
+		// the model to "cite the specific text you read" there would nudge fabrication. Mirrors the
+		// precision of the removed latestSuccessfulWebReadToolMessage filter.
+		return !toolMessageFailed(msgs[i]) &&
+			!agenttools.WebReadOutputHasOnlyTransportStatus(msgs[i].Content) &&
+			strings.TrimSpace(msgs[i].Content) != ""
+	}
+	return false
+}
 
 func onlyRequestToolsHydratedThisCycle(session *Session) bool {
 	msgs := session.Messages()

@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/rs/zerolog/log"
+
 	"roboticus/internal/core"
 )
 
@@ -29,11 +31,6 @@ const (
 	// SidecarChatProviderName is the stable provider name the router routes to: the bundled
 	// llama.cpp runtime, presented exactly like any other provider (BundledRuntimeName).
 	SidecarChatProviderName = BundledRuntimeName
-
-	// SidecarChatModelName is the model field sent in chat requests. llama-server
-	// serves a single loaded model, so the value is advisory for the wire format;
-	// it is also the model token used in the "provider/model" routing spec.
-	SidecarChatModelName = "bundled-local"
 
 	sidecarChatCompletionsPath = "/v1/chat/completions"
 )
@@ -110,9 +107,37 @@ func chatGGUFSpec(host core.LocalChatHostConfig) GGUFSpec {
 		URL:      strings.TrimSpace(host.GGUF.URL),
 	}
 	if cfgSpec.IsConfigured() {
-		return cfgSpec
+		return reconcileChatSpecWithCatalog(cfgSpec)
 	}
 	return BundledChatGGUF
+}
+
+// reconcileChatSpecWithCatalog is the "framework owns what it supplies" rule for the chat GGUF: when
+// the operator pins a model the framework SHIPS in its catalog (matched by repo+file), the immutable
+// byte-facts of that file (Size, SHA256, Revision) are the framework's to supply, not the operator's
+// to keep in sync. A stale or omitted size/hash in config must never break a model we ship (the RCA
+// case: a 14B pinned with a 7B's leftover `size` false-failed the download's size check), so the
+// catalog's authoritative values win over drift-prone config copies. The operator's real override is
+// the model CHOICE (repo/file) and the runtime knobs, not the file's bytes. A repo/file the framework
+// does not ship is returned unchanged (a genuinely custom pin is fully operator-owned); a URL-addressed
+// spec is left alone (its bytes come from the URL, governed by the config SHA).
+func reconcileChatSpecWithCatalog(spec GGUFSpec) GGUFSpec {
+	if spec.URL != "" {
+		return spec
+	}
+	cat, ok := CatalogGGUFByRepoFile(spec.Repo, spec.File)
+	if !ok {
+		return spec
+	}
+	if (spec.Size != 0 && spec.Size != cat.Size) ||
+		(spec.SHA256 != "" && !strings.EqualFold(spec.SHA256, cat.SHA256)) ||
+		(spec.Revision != "" && !strings.EqualFold(spec.Revision, cat.Revision)) {
+		log.Warn().Str("repo", spec.Repo).Str("file", spec.File).
+			Int64("config_size", spec.Size).Int64("catalog_size", cat.Size).
+			Msg("chat host: pinned model is a shipped catalog entry but its config byte-facts drift from the catalog; using the catalog's authoritative size/sha/revision (the framework owns provisioning facts for a model it ships)")
+	}
+	spec.Size, spec.SHA256, spec.Revision = cat.Size, cat.SHA256, cat.Revision
+	return spec
 }
 
 // SidecarChatProvider builds the Provider that registers the chat sidecar as a
@@ -139,25 +164,25 @@ func SidecarChatProvider(port int) *Provider {
 // SidecarChatRoutingSpec is the "provider/model" token the daemon appends to the
 // fallback chain so the router treats the chat host as a genuine local route.
 //
-// It uses the "bundled-local" placeholder model token; prefer SidecarChatRoutingSpecForSpec
-// so the route DISPLAYS the real resolved model. Retained for callers that have no resolved
-// GGUF (and for the placeholder's identity in migration/tests). IsBundledChatRoute keys on the
-// provider prefix, so either token routes identically.
+// It names the packaged-floor GGUF (the model the host serves when nothing else is
+// pinned), never an opaque placeholder — callers with a resolved config spec should
+// prefer SidecarChatRoutingSpecForSpec so the route displays the ACTUAL pinned model.
+// IsBundledChatRoute keys on the provider prefix, so either token routes identically.
 func SidecarChatRoutingSpec() string {
-	return SidecarChatProviderName + "/" + SidecarChatModelName
+	return SidecarChatRoutingSpecForSpec(BundledChatGGUF)
 }
 
 // SidecarChatModelToken returns the routing/display model token for the bundled chat host: the
-// real resolved GGUF filename when one is configured, falling back to the "bundled-local"
-// placeholder only when no GGUF is resolvable. Kept consistent with syncBundledChatPrimary
-// (which writes gguf.File into models.primary when a model is pinned) so a pinned primary and
-// the last-resort floor route display the SAME real model name — the host no longer reports the
-// "bundled-local" placeholder to the user (#28).
+// real resolved GGUF filename when one is configured, falling back to the packaged-floor GGUF's
+// real filename when the passed spec is empty. It NEVER returns an opaque placeholder — the host
+// always reports a real model name. Kept consistent with syncBundledChatPrimary (which writes
+// gguf.File into models.primary when a model is pinned) so a pinned primary and the last-resort
+// floor route display the SAME real model name.
 func SidecarChatModelToken(spec GGUFSpec) string {
 	if f := strings.TrimSpace(spec.File); f != "" {
 		return f
 	}
-	return SidecarChatModelName
+	return BundledChatGGUF.File
 }
 
 // SidecarChatRoutingSpecForSpec builds the "provider/model" routing token using the effective
@@ -180,13 +205,12 @@ func BundledChatFloorSpec(cfg *core.Config) GGUFSpec {
 
 // IsBundledChatRoute reports whether a "provider/model" route spec targets the
 // bundled llama.cpp chat host, identified by its PROVIDER prefix rather than the
-// model token. The bundled host's model token VARIES: it is the real resolved GGUF
-// filename once a model is pinned via the Models page (syncBundledChatPrimary writes
-// prefix + gguf.File into models.primary), and only the "bundled-local" placeholder
-// before that. So any identity check that keys on the model token (e.g. Contains
-// "bundled-local") silently returns false for a correctly-configured host, which is
-// how the context-window clamp came to be disabled for the real bundled route.
-// Keying on the provider is the single robust predicate for "is this the bundled host."
+// model token. The bundled host's model token VARIES — it is always the real resolved
+// GGUF filename (the configured pin, else the packaged floor). So any identity check
+// that keys on a specific model token silently returns false for a correctly-configured
+// host, which is how the context-window clamp once came to be disabled for the real
+// bundled route. Keying on the provider is the single robust predicate for "is this the
+// bundled host."
 func IsBundledChatRoute(routeSpec string) bool {
 	return strings.HasPrefix(routeSpec, SidecarChatProviderName+"/")
 }
@@ -214,7 +238,7 @@ const sidecarGenerationProbeMaxTokens = 64
 func ValidateSidecarGeneration(ctx context.Context, c *Client) error {
 	zero := 0.0
 	resp, err := c.Complete(ctx, &Request{
-		Model:       SidecarChatModelName,
+		Model:       BundledChatGGUF.File,
 		Messages:    []Message{{Role: "user", Content: sidecarGenerationProbe}},
 		Temperature: &zero,
 		MaxTokens:   sidecarGenerationProbeMaxTokens,

@@ -150,14 +150,29 @@ func (s *Store) ArchiveSession(ctx context.Context, id string) error {
 	return nil
 }
 
-// ListSessions returns sessions for the given agent, ordered by updated_at DESC.
+// ListSessions returns sessions for the given agent, most-recently-ACTIVE first.
+//
+// It used to order by updated_at, which is meaningless as recency here: updated_at is only ever
+// bumped on ARCHIVE (never per turn or message), so the list ranked the most recently ARCHIVED
+// session at the top while a conversation someone used an hour ago sank to wherever it was
+// created. Recency is real last activity, so it is derived the same way the session-expiry and
+// reap predicates derive dormancy: from the turns/messages themselves.
+//
+// A grouped subquery, not a correlated one: this is a single pass over each child table riding
+// idx_turns_session / idx_session_messages_session, rather than a MAX lookup re-run per session
+// row. Bumping sessions.updated_at per turn would be the other fix and is deliberately NOT taken
+// -- it puts a write on the serialized writer for every single turn.
 func (s *Store) ListSessions(ctx context.Context, agentID string, limit int) ([]Session, error) {
 	rows, err := s.QueryContext(ctx,
-		`SELECT id, agent_id, scope_key, status, model, nickname,
-		        created_at, updated_at, metadata, cross_channel_consent
-		 FROM sessions
-		 WHERE agent_id = ?
-		 ORDER BY updated_at DESC
+		`SELECT s.id, s.agent_id, s.scope_key, s.status, s.model, s.nickname,
+		        s.created_at, s.updated_at, s.metadata, s.cross_channel_consent
+		 FROM sessions s
+		 LEFT JOIN (SELECT session_id, MAX(created_at) AS last_at FROM turns GROUP BY session_id) lt
+		        ON lt.session_id = s.id
+		 LEFT JOIN (SELECT session_id, MAX(created_at) AS last_at FROM session_messages GROUP BY session_id) lm
+		        ON lm.session_id = s.id
+		 WHERE s.agent_id = ?
+		 ORDER BY MAX(COALESCE(lt.last_at, ''), COALESCE(lm.last_at, ''), s.created_at) DESC
 		 LIMIT ?`,
 		agentID, limit,
 	)

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"roboticus/internal/agent"
 	"roboticus/internal/core"
 	"roboticus/internal/cronstate"
 	"roboticus/internal/db"
@@ -25,6 +26,12 @@ func (p *Pipeline) stageDelegation(ctx context.Context, pc *pipelineContext) (*O
 	if pc.cfg.DelegatedExecution && !p.delegationDisabled && pc.decomp.Decision == DecompDelegated && len(pc.decomp.Subtasks) > 0 {
 		pc.tr.BeginSpan("delegated_execution")
 		delegOutcome := p.executeDelegation(ctx, pc.session, pc.decomp)
+		if delegOutcome != nil && delegOutcome.Parked {
+			// A delegated subtask yielded for async approval: park the whole turn (the
+			// reconciler resumes it) instead of threading a failure or an empty answer.
+			pc.tr.EndSpan("suspended")
+			return nil, agent.ErrTurnSuspended
+		}
 		if delegOutcome != nil {
 			AnnotateDelegationTrace(pc.tr, pc.input.AgentID, len(pc.decomp.Subtasks), "decomposition_gate")
 			if delegOutcome.Complete {

@@ -291,7 +291,12 @@ jobs:
 
       - name: Run unit tests with race detector
         if: matrix.os == 'macos-latest'
-        run: go test -race -timeout 20m ./...
+        # -timeout 30m to match the Linux race job. The internal/db suite creates many full temp
+        # SQLite stores; under -race on the macOS arm64 runner the package legitimately exceeds 20m
+        # WITHOUT a deadlock (observed 2026-07-20: internal/db hit the 20m0s per-package ceiling with
+        # goroutines still runnable and database/sql OpenDB churning, while ubuntu passed the same
+        # commit at its 30m budget). The old 20m was a false-red on that runner, not a real hang.
+        run: go test -race -timeout 30m ./...
 
       - name: Run unit tests
         if: matrix.os == 'windows-latest'

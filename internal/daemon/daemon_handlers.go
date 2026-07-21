@@ -179,6 +179,13 @@ func (d *Daemon) handleInbound(ctx context.Context, msg channel.InboundMessage) 
 		return
 	}
 
+	if result.Parked {
+		// Yield-resume: the turn suspended at a gated tool call awaiting the operator's
+		// approval. Send no reply; the approval surface notifies the operator and a reconciler
+		// resumes the turn once approved. Logged so the park is visible (not a silent drop).
+		log.Info().Str("platform", msg.Platform).Str("chat", msg.ChatID).Msg("turn parked awaiting operator approval (yield-resume)")
+		return
+	}
 	if result.Content != "" {
 		d.sendPipelineReply(ctx, msg, result.Content, mediaCfg)
 	}

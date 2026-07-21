@@ -13,6 +13,101 @@ import (
 	"roboticus/internal/pipeline"
 )
 
+// fileWriteToolNames are the tools whose invocation DELIVERS an artifact to
+// disk. Their arguments carry the code the model wrote — the coding grader's
+// fallback source when the chat response only summarizes the work (defect #3).
+var fileWriteToolNames = map[string]bool{
+	"write_file": true, "create_file": true, "append_file": true, "edit_file": true,
+}
+
+func bareToolName(name string) string {
+	s := strings.ToLower(strings.TrimSpace(name))
+	if i := strings.LastIndex(s, "."); i >= 0 {
+		s = s[i+1:]
+	}
+	return s
+}
+
+// TurnToolEvidence summarizes the tool_calls ledger for a turn: the code written
+// to disk (for the coding grader) and whether a value-bearing tool succeeded (for
+// the TOOL_USE grade). Read once so a single ledger pass populates both.
+type TurnToolEvidence struct {
+	WrittenArtifact string
+	ToolSucceeded   bool
+	ToolOutput      string
+	// ToolAttempted is true when the turn invoked any tool, successful or not.
+	ToolAttempted bool
+}
+
+// TurnToolEvidenceFromStore reads the tool_calls ledger for turnID and derives
+// both grading signals in one pass:
+//   - WrittenArtifact: the `content` of each file-write tool's arguments_json.
+//   - ToolSucceeded: a tool ran with status=success and a non-empty output —
+//     real tool INVOCATION evidence that grounds TOOL_USE independent of chat
+//     phrasing (defect #5). No-op/transport-only successes are excluded by the
+//     non-empty-output requirement.
+func TurnToolEvidenceFromStore(ctx context.Context, store *db.Store, turnID string) TurnToolEvidence {
+	var ev TurnToolEvidence
+	if store == nil || strings.TrimSpace(turnID) == "" {
+		return ev
+	}
+	rows, err := db.NewRouteQueries(store).ListToolCallsByTurn(ctx, turnID)
+	if err != nil {
+		return ev
+	}
+	defer func() { _ = rows.Close() }()
+	var parts, outputs []string
+	for rows.Next() {
+		var id, tid, toolName, argsJSON, output, status, createdAt string
+		var durationMs int64
+		if err := rows.Scan(&id, &tid, &toolName, &argsJSON, &output, &status, &durationMs, &createdAt); err != nil {
+			continue
+		}
+		ev.ToolAttempted = true
+		if strings.EqualFold(strings.TrimSpace(status), "success") && strings.TrimSpace(output) != "" {
+			ev.ToolSucceeded = true
+			outputs = append(outputs, output)
+		}
+		if fileWriteToolNames[bareToolName(toolName)] {
+			var args struct {
+				Content string `json:"content"`
+				Text    string `json:"text"`
+				Body    string `json:"body"`
+			}
+			if err := json.Unmarshal([]byte(argsJSON), &args); err == nil {
+				if written := firstNonEmpty(args.Content, args.Text, args.Body); written != "" {
+					parts = append(parts, written)
+				}
+			}
+		}
+	}
+	// Pick ONE artifact, never a concatenation. Joining every written file produced a buffer
+	// with two `package` clauses the moment a model did the right thing and wrote its solution
+	// alongside a test file: the Go parser fails on the second clause, extraction returns
+	// nothing, and the CODING oracle scores 0.05 -- so the better the model behaved, the worse
+	// it scored, and an iterative model that wrote then edited got both revisions glued
+	// together. Prefer the last non-test file written (the final revision of the solution),
+	// falling back to the last write of any kind.
+	ev.WrittenArtifact = pickPrimaryArtifact(parts)
+	ev.ToolOutput = strings.Join(outputs, "\n")
+	return ev
+}
+
+// WrittenArtifactFromStore recovers the file-written code content for a turn.
+// Retained as a thin wrapper over TurnToolEvidenceFromStore for existing callers.
+func WrittenArtifactFromStore(ctx context.Context, store *db.Store, turnID string) string {
+	return TurnToolEvidenceFromStore(ctx, store, turnID).WrittenArtifact
+}
+
+func firstNonEmpty(vals ...string) string {
+	for _, v := range vals {
+		if strings.TrimSpace(v) != "" {
+			return v
+		}
+	}
+	return ""
+}
+
 func MarshalExercisePhaseTimings(t *llm.ExercisePhaseTimings) string {
 	if t == nil {
 		return ""
@@ -126,8 +221,13 @@ func PipelinePromptSender(p pipeline.Runner, store *db.Store, agentName string) 
 		if outcome.TurnID != "" {
 			turnID = outcome.TurnID
 		}
+		toolEvidence := TurnToolEvidenceFromStore(ctx, store, turnID)
 		return llm.PromptDispatch{
 			ResponseText:     outcome.Content,
+			WrittenArtifact:  toolEvidence.WrittenArtifact,
+			ToolSucceeded:    toolEvidence.ToolSucceeded,
+			ToolAttempted:    toolEvidence.ToolAttempted,
+			ToolOutput:       toolEvidence.ToolOutput,
 			LatencyMs:        latencyMs,
 			TurnID:           turnID,
 			PhaseTimings:     ExercisePhaseTimingsFromStore(ctx, store, turnID),
@@ -150,4 +250,26 @@ func PipelineWarmupSender(p pipeline.Runner, store *db.Store, agentName string) 
 		}
 		return res
 	}
+}
+
+// pickPrimaryArtifact chooses the single file-write that represents the model's deliverable.
+// Later writes win (an edit supersedes the draft it revises), and an obvious test file loses to
+// a non-test one so a model that ships tests alongside its solution is graded on the solution.
+// Returns "" for no writes, leaving the grader on the chat content as before.
+func pickPrimaryArtifact(parts []string) string {
+	if len(parts) == 0 {
+		return ""
+	}
+	for i := len(parts) - 1; i >= 0; i-- {
+		if !looksLikeGoTestSource(parts[i]) {
+			return parts[i]
+		}
+	}
+	// Every write looked like a test: grade the newest rather than nothing.
+	return parts[len(parts)-1]
+}
+
+// looksLikeGoTestSource reports whether a written file is a Go test rather than the solution.
+func looksLikeGoTestSource(src string) bool {
+	return strings.Contains(src, "func Test") && strings.Contains(src, "testing")
 }
