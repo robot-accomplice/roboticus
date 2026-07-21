@@ -1,0 +1,751 @@
+# Configuration Reference
+
+Roboticus loads configuration from `~/.roboticus/roboticus.toml` on startup. All settings can be overridden via environment variables with the `ROBOTICUS_` prefix (e.g., `ROBOTICUS_SERVER_PORT=8080`).
+
+## Configuration File Location
+
+The config file is searched in order:
+1. `--config` CLI flag
+2. `~/.roboticus/roboticus.toml`
+3. `./roboticus.toml` (current directory)
+
+If no file is found, sensible defaults are used.
+
+---
+
+## `[agent]` — Agent Identity
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `name` | string | `"roboticus"` | Agent display name. Used in prompts and responses. |
+| `id` | string | `""` | Unique agent identifier. Auto-generated if empty. |
+| `workspace` | string | `~/.roboticus/workspace` | Root directory for agent file operations. All tool paths are sandboxed to this directory. |
+| `autonomy_max_react_turns` | int | `10` | Maximum ReAct loop iterations before forcing a response. Prevents runaway tool loops. |
+| `autonomy_max_turn_duration_seconds` | int | `90` | Base wall-clock time for a single turn. Focused authoring, focused analysis-authoring, source-code, and heavy turns are raised to a 300-second runtime floor when this value is lower, so local multi-step source-read/write work is not cut off mid-turn. |
+
+```toml
+[agent]
+name = "roboticus"
+workspace = "~/.roboticus/workspace"
+autonomy_max_react_turns = 10
+```
+
+---
+
+## `[agency]` — Agency And Autonomy Controls
+
+Agency controls how proactively the runtime searches for useful work. Autonomy
+controls how much confirmation the runtime requires before executing approved
+work. The scheduler, dashboard, and channels may trigger or display these
+settings, but agency business logic is owned by the runtime service and must
+execute through the canonical pipeline.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `enabled` | bool | `false` | Enables runtime-owned proactive work discovery. |
+| `agency_level` | string | `"disabled"` | Proactivity level: `disabled`, `conservative`, `balanced`, `proactive`, or `aggressive`. |
+| `autonomy_level` | string | `"always_ask"` | Confirmation level: `always_ask`, `ask_for_writes`, `ask_for_sensitive_actions`, `ask_only_on_policy_escalation`, or `never_ask_not_recommended`. |
+| `cadence_minutes` | int | `360` | Minutes between scheduled agency evaluations. |
+| `max_concurrent_tasks` | int | `1` | Maximum concurrent autonomous tasks. Must be 1-16. |
+| `allowed_scopes` | string[] | `["scheduler", "tasks", "memory"]` | Runtime state scopes the agency service may inspect. |
+| `allowed_action_classes` | string[] | `["observe", "summarize", "diagnose"]` | Action classes the agency policy may consider. |
+| `quiet_hours_start` | string | `""` | Optional local quiet-hours start time in `HH:MM`. |
+| `quiet_hours_end` | string | `""` | Optional local quiet-hours end time in `HH:MM`. |
+| `notification_policy` | string | `"summary_only"` | Reporting policy: `summary_only`, `every_action`, or `silent_audit`. |
+
+```toml
+[agency]
+enabled = false
+agency_level = "disabled"
+autonomy_level = "always_ask"
+cadence_minutes = 360
+max_concurrent_tasks = 1
+allowed_scopes = ["scheduler", "tasks", "memory"]
+allowed_action_classes = ["observe", "summarize", "diagnose"]
+notification_policy = "summary_only"
+```
+
+`never_ask_not_recommended` is an explicit footgun mode. Roboticus should warn
+and require explicit confirmation before applying dangerous or not-recommended
+settings, but a confirmed operator choice is still allowed where hard safety
+policy does not block the action class.
+
+---
+
+## `[server]` — HTTP Server
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `port` | int | `18789` | HTTP server listen port. Must be 1-65535. |
+| `bind` | string | `"localhost"` | Bind address. Use `"0.0.0.0"` to expose to network. Must be a valid IP or `"localhost"`. |
+| `log_dir` | string | `~/.roboticus/logs` | Directory for log file output. |
+| `cron_max_concurrency` | int | `4` | Maximum concurrent cron job executions. Must be 1-16. |
+
+```toml
+[server]
+port = 18789
+bind = "localhost"
+cron_max_concurrency = 4
+```
+
+---
+
+## `[database]` — SQLite Storage
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `path` | string | `~/.roboticus/roboticus.db` | Path to SQLite database file. Created automatically if it doesn't exist. |
+
+The database uses WAL journal mode with foreign keys enabled and a 5-second busy timeout. Maximum 4 open connections. The daemon maintenance heartbeat owns periodic database integrity checks and verified SQLite-native backups when `[backups].enabled` is true.
+
+---
+
+## `[models]` — LLM Configuration
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `primary` | string | `"claude-sonnet-4-20250514"` | Primary model for inference. |
+| `fallback` | string[] | `[]` | Ordered list of fallback models tried when the primary fails. |
+
+### `[models.routing]` — Model Routing
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `mode` | string | `"auto"` | Routing mode: `"auto"` (default), `"primary"`, `"fallback"`, `"routed"`, or `"metascore"`. |
+| `confidence_threshold` | float | `0.9` | Minimum confidence score for accepting a local model's response. [0.0, 1.0]. |
+| `estimated_output_tokens` | int | `500` | Expected output tokens for cost estimation. |
+| `accuracy_floor` | float | `0.5` | Minimum accuracy for a model to be considered. [0.0, 1.0]. |
+| `accuracy_min_obs` | int | `10` | Minimum observations before accuracy is evaluated. |
+| `cost_aware` | bool | `false` | Prefer cheaper models within the same tier. |
+| `cost_weight` | float | — | Weight for cost vs quality trade-off. [0.0, 1.0]. |
+| `canary_fraction` | float | `0.0` | Fraction of requests routed to the canary model for A/B testing. |
+| `canary_model` | string | `""` | Model for canary testing. Required if `canary_fraction > 0`. |
+| `blocked_models` | string[] | `[]` | Models that should never be selected. |
+| `per_provider_timeout_seconds` | int | `30` | Timeout per provider attempt. Must be >= 5. |
+| `max_fallback_attempts` | int | `3` | Maximum number of fallback provider attempts. |
+
+```toml
+[models]
+primary = "claude-sonnet-4-20250514"
+fallbacks = ["gpt-4o", "gemini-2.0-flash"]
+
+[models.routing]
+mode = "metascore"
+confidence_threshold = 0.9
+cost_aware = false
+per_provider_timeout_seconds = 30
+```
+
+### `[models.local_chat_host]` — Bundled Chat Host
+
+The optional roboticus-managed `llama-server` that serves generation locally from a
+SHA-pinned chat GGUF (registered as the `bundled-chat` / `bundled-llama.cpp` provider).
+Off until enabled; `roboticus setup` writes it when you accept a local model. Tuning
+fields left at `0` are host-derived by the mechanic (see the Local Models wiki).
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `enable` | bool | `false` | Enable the bundled chat host. |
+| `enable_constrained_caller` | bool | `true` (when host enabled) | Run the LittleLamb grammar-constrained tool-caller as the default tool-decision path: on a no-native-tool-call turn where the model punted (empty / placeholder / promissory / false-denial draft) it forces a valid on-surface tool; a substantive direct answer is trusted and kept. Set `false` to opt out. |
+| `gpu_layers` | int | `0` (auto) | Layers to offload to the GPU; `0` lets the host decide. |
+| `ctx_size` | int | `0` (auto) | `llama-server` context window; `0` derives from RAM and clamps to a safe ceiling. |
+| `[models.local_chat_host.gguf]` | table | — | Pinned model: `repo`, `revision`, `file`, `sha256`, `size` (catalog entry). An optional `url` overrides the download URL for models installed from an alternative source (Hugging Bay); HuggingFace models leave it unset and derive the URL from `repo`/`revision`/`file`. |
+
+```toml
+[models.local_chat_host]
+enable = true
+# enable_constrained_caller = false   # opt out of default-on deterministic tool-calling
+
+[models.local_chat_host.gguf]
+repo = "bartowski/Qwen2.5-3B-Instruct-GGUF"
+file = "Qwen2.5-3B-Instruct-Q4_K_M.gguf"
+```
+
+**Catalog source.** `roboticus models catalog {search,files,install}` (and the
+dashboard Models > Catalog tab) discover and install GGUF chat models from a
+selectable source. The default is HuggingFace; pass `--source huggingbay` (dashboard:
+the `source` control param) to browse and install from
+[Hugging Bay](https://huggingbay.xyz), an open registry that mirrors HuggingFace
+artifacts and hosts the file bytes with a published per-file SHA-256. Either way the
+download is fail-closed verified against that hash before the model is pinned, so the
+source of the bytes is untrusted and the content hash is the control.
+
+---
+
+## `[providers.<name>]` — LLM Provider Configuration
+
+Provider metadata is intentionally configuration-owned. New providers that use
+an existing wire format should normally be added through `providers.toml` or
+the operator's local config, not through a binary update. Binary changes are
+reserved for new client protocols, authentication modes, streaming behavior,
+or provider-specific parsing semantics that cannot yet be expressed
+declaratively.
+
+`providers_file` points to the refreshable provider pack. It defaults to
+`~/.roboticus/providers.toml`. At runtime, precedence is:
+
+1. Provider entries in the operator's main `roboticus.toml`.
+2. Provider entries from `providers_file`.
+3. Embedded bundled provider defaults.
+
+Each provider is configured as a named section. Higher-precedence entries fill
+or override lower-precedence defaults.
+
+Provider secrets are user-scoped, not installation-scoped. Installing the
+binary with `sudo` does not mean the daemon or CLI should be run as root; the
+process that runs Roboticus reads that user's `~/.roboticus/keystore.enc`.
+If the daemon is started as a different OS user than the CLI, those processes
+will read different keystores and provider keys will appear missing.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `url` | string | — | Base URL for the provider API. |
+| `tier` | string | — | Provider tier: `"T1"` (local), `"T2"` (proxy), `"T3"` (cloud). |
+| `format` | string | `""` | Wire format: `"openai"`, `"anthropic"`, `"google"`, `"ollama"`. |
+| `api_key_env` | string | `""` | Legacy bundled-provider metadata only; runtime authentication uses the keystore. |
+| `api_key_ref` | string | `""` | Keystore key reference. Provider keys managed through the workspace API use `<provider>_api_key`; legacy `provider_key:<name>` entries are still read for compatibility. Operator-facing aliases such as `VENICE_API_KEY` normalize to the canonical `venice_api_key` entry before lookup or storage. |
+| `chat_path` | string | `""` | Override for the chat completions endpoint path. |
+| `embedding_path` | string | `""` | Endpoint path for embeddings. |
+| `embedding_model` | string | `""` | Model name for embeddings. |
+| `embedding_dimensions` | int | `0` | Expected embedding vector dimensions. |
+| `is_local` | bool | `false` | Whether the provider runs locally (affects routing priority). |
+| `cost_per_input_token` | float | `0` | Cost per input token (USD). |
+| `cost_per_output_token` | float | `0` | Cost per output token (USD). |
+| `auth_header` | string | `""` | Custom authentication header name (e.g., `"x-api-key"` for Anthropic). |
+| `extra_headers` | map | `{}` | Additional HTTP headers sent with every request. |
+| `tpm_limit` | int | `0` | Tokens-per-minute rate limit. 0 = unlimited. |
+| `rpm_limit` | int | `0` | Requests-per-minute rate limit. 0 = unlimited. |
+
+```toml
+[providers.openai]
+url = "https://api.openai.com"
+tier = "T3"
+format = "openai"
+api_key_env = "OPENAI_API_KEY"
+embedding_path = "/v1/embeddings"
+embedding_model = "text-embedding-3-small"
+
+[providers.anthropic]
+url = "https://api.anthropic.com"
+tier = "T3"
+format = "anthropic"
+api_key_env = "ANTHROPIC_API_KEY"
+auth_header = "x-api-key"
+
+[providers.ollama]
+url = "http://localhost:11434"
+tier = "T1"
+format = "openai"
+is_local = true
+
+[providers.deepseek]
+url = "https://api.deepseek.com"
+tier = "T3"
+format = "openai"
+chat_path = "/chat/completions"
+
+[providers.deepseek.behavior]
+require_reasoning_content_for_tool_calls = true
+reject_image_content = true
+
+[providers.venice]
+url = "https://api.venice.ai/api/v1"
+tier = "T3"
+format = "openai"
+chat_path = "/chat/completions"
+api_key_env = "VENICE_API_KEY"
+api_key_ref = "venice_api_key"
+```
+
+DeepSeek is an OpenAI-compatible provider. Prefer provider-qualified model
+names in `[models]`:
+
+| Model | Status | Notes |
+|-------|--------|-------|
+| `deepseek/deepseek-v4-flash` | Current | Non-thinking compatibility target for deprecated `deepseek-chat`. |
+| `deepseek/deepseek-v4-pro` | Current | Higher-capability model; DeepSeek examples show it with thinking enabled. |
+| `deepseek/deepseek-chat` | Deprecated 2026-07-24 | Compatibility alias for `deepseek-v4-flash` non-thinking mode. |
+| `deepseek/deepseek-reasoner` | Deprecated 2026-07-24 | Compatibility alias for `deepseek-v4-flash` thinking mode. |
+
+Provider/model availability and deprecation status should be refreshed through
+the provider pack when possible. The main config should only pin a specific
+model when the operator intentionally chooses it for routing.
+
+Venice is also OpenAI-compatible. Its documented base URL is
+`https://api.venice.ai/api/v1`, so provider-qualified model names use the
+normal `venice/<model-id>` form. Venice's public documentation shows model
+examples such as `zai-org-glm-5.1`, `zai-org-glm-5`, and
+`venice-uncensored-1-2`, but model catalog drift should remain provider-pack
+or operator-config data rather than binary routing defaults. If the operator
+does not pin a Venice model, Roboticus should not invent one.
+
+Provider compatibility quirks are also provider metadata. If an ostensibly
+OpenAI-compatible provider consistently varies from the shared contract, such
+as returning text tool-call JSON that needs bounded truncation repair, that
+behavior should be documented in the provider profile and surfaced in RCA
+rather than silently embedded as a model-specific code path.
+
+Behavior-profile fields are provider wire-contract facts. For example,
+`require_reasoning_content_for_tool_calls = true` tells the OpenAI-compatible
+message normalizer that replayed assistant tool-call messages must include the
+provider reasoning side-channel. Exact messages keep the side-channel; older
+historical tool-call exchanges that lack it are downgraded into factual
+transcript text before dispatch so Roboticus does not send an invalid provider
+request.
+
+`reject_required_tool_choice = true` tells the request marshaller that the
+provider rejects provider-native required tool-choice controls even if it uses an
+OpenAI-compatible chat shape. Roboticus still records structured required action
+evidence and still requires successful evidence or exhausted selected evidence
+paths before finalization; this flag only prevents sending an unsupported wire
+field.
+
+## Web Tools
+
+`web_search` is a configured public-web discovery capability. It is read-only
+and uses the `[web_tools]` configuration seam, but it is advertised only when it
+points at a real JSON search API or operator-owned search gateway.
+
+```toml
+[web_tools]
+web_search_enabled = false
+web_search_url = ""
+http_fetch_enabled = false
+ghola_enabled = false
+```
+
+Operators may point `web_search_url` at a SearXNG-compatible JSON endpoint or
+another configured search API/gateway. Google, DuckDuckGo, and similar consumer
+search-result pages must not be used through browser automation or HTML
+scraping; if those providers are used, they must be reached through an API or
+operator-owned gateway. If no valid API/gateway is configured, `web_search` is
+not registered and the agent must use other selected web-read tools such as
+direct URL fetches, or report a concrete missing-search blocker.
+
+`web_search_api_key`, when present, is sent as `Authorization: Bearer <token>`.
+Use it only for gateways that expect bearer-token authentication. If the
+gateway uses a different credential shape, expose that shape through the
+operator-owned gateway rather than teaching the agent to scrape a consumer
+search page.
+
+Raw URL fetching (`http_fetch`), ghola, and Playwright/browser MCP tools remain
+distinct capabilities with broader network or browser behavior. They must not
+be used as a substitute for canonical search unless the task specifically
+requires page rendering, raw fetch evidence, a prompt-named source URL, or the
+operator names that tool.
+
+Executable-backed tools are advertised only when the runtime can resolve the
+configured executable in the running process environment. This is a generic
+tool-surface rule, not a ghola-specific exception: a model-visible tool is a
+capability claim, so optional binary-backed tools must prove availability before
+registration.
+
+If `ghola_enabled = true`, set `ghola_path` to the absolute executable path
+when the daemon's service environment may not inherit the operator shell
+`PATH`:
+
+```toml
+[web_tools]
+ghola_enabled = true
+ghola_path = "/Users/example/go/bin/ghola"
+```
+
+If the path is missing or not executable, Roboticus omits the affected
+executable-backed tool from the agent's callable tool surface instead of
+letting the model select a tool that cannot run. Other configured tools, such
+as `web_search` or `http_fetch`, remain available.
+
+The setup wizard supports the bundled cloud provider set directly: OpenAI,
+Anthropic, Google, Moonshot, OpenRouter, and DeepSeek. Local-host onboarding is
+still intentionally simpler than the Rust wizard; richer SGLang/Apertus
+detection remains separate from adding a cloud provider profile.
+
+---
+
+## `[memory]` — Memory System
+
+Budget percentages control how much of the context window is allocated to each memory tier. **Must sum to 100.0** (validated with 0.01 tolerance).
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `working_budget` | float | `40.0` | % allocated to working memory (active session context). |
+| `episodic_budget` | float | `25.0` | % allocated to episodic memory (past events with decay). |
+| `semantic_budget` | float | `15.0` | % allocated to semantic memory (structured knowledge). |
+| `procedural_budget` | float | `10.0` | % allocated to procedural memory (tool statistics). |
+| `relationship_budget` | float | `10.0` | % allocated to relationship memory (entity tracking). |
+| `embedding_engine` | string | `bundled` | Which backend computes the embedding vectors used for memory recall and semantic search. `bundled` runs roboticus's own built-in local engine (a daemon-supervised `llama.cpp` process serving `nomic-embed-text` on loopback — no external dependency, runs offline). Any other value (`ollama`, `custom`, or an explicit `embedding_provider`) routes to that provider instead. New installs adopt `bundled`; an explicit selection always wins. |
+| `embedding_backfill_batch` | int | `0` | Per-tier cap on how many active-but-unembedded memories the consolidation cycle re-embeds each run. `0` uses the built-in default (25). Raise it to heal a large dark corpus faster (more embed calls per cycle); lower it to ease a slow local embedder. |
+
+```toml
+[memory]
+working_budget = 40.0
+episodic_budget = 25.0
+semantic_budget = 15.0
+procedural_budget = 10.0
+relationship_budget = 10.0
+# embedding_backfill_batch = 0   # 0 = default 25 rows/tier re-embedded per consolidation cycle
+# Built-in local embedder (default). Switch to an external provider with e.g.
+#   embedding_engine = "ollama"   (and configure it under [providers]).
+embedding_engine = "bundled"
+```
+
+Since v1.2.0 the **bundled engine is the default**. Operators upgrading from an
+older install that still uses an external embedder get a one-time, plain-language
+notice on daemon start inviting them to switch; to do so, run
+`roboticus config set memory.embedding_engine bundled` and restart. Keeping the
+external setup requires no action — the notice does not repeat until the next update.
+
+---
+
+## `[cache]` — Semantic Cache
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+
+---
+
+## `[sandbox]` — Process Sandbox
+
+Opt-in OS-level confinement of the agent's supervised subprocess. Off by default.
+On Linux (kernel >= 5.13) `enabled = true` applies a Landlock ruleset that
+restricts filesystem writes to the allowed paths; on other platforms it degrades
+safely to a no-op with a warning. `CGO_ENABLED=0` is preserved.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `enabled` | bool | `false` | Turn on OS sandbox enforcement. Opt-in. |
+| `allowed_paths` | list | `[]` | Filesystem write allowlist for the confined process. |
+| `max_memory_bytes` | int | `0` | Memory cap for the confined process (`0` = unlimited). |
+
+---
+
+## `[treasury]` — Financial Policy
+
+Gates the agent's autonomous pay-per-use (x402 / HTTP 402) payments. Dormant
+until a wallet, RPC endpoint, and passphrase are configured; see Autonomous
+Payments in the Agency-And-Autonomy guide. Every payment must pass all of the
+limits below or it is rejected before signing.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `daily_cap` | float | `5.0` | Maximum daily spend in USD. |
+| `per_payment_cap` | float | `1.0` | Maximum per-payment amount in USD. Must be > 0. |
+| `transfer_limit` | float | `1.0` | Maximum single transfer amount in USD. |
+| `minimum_reserve` | float | `0.0` | Minimum wallet balance to maintain. Must be >= 0. |
+
+---
+
+## `[session]` — Session Management
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `scope_mode` | string | `"agent"` | Session scoping: `"agent"` (one session per agent), `"peer"` (per sender), `"group"` (per chat). |
+
+---
+
+## `[channels]` — Channel Adapter Configuration
+
+Channel adapters use per-channel subsections such as `[channels.telegram]`,
+`[channels.email]`, and `[channels.signal]`. Secrets are stored in the
+Roboticus keystore, not as plaintext TOML values.
+
+## `[channels.email]` — Mail Adapter Configuration
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `enabled` | bool | `false` | Enable the email adapter/service. |
+| `imap_host` | string | `""` | IMAP host for receiving mail. Proton Bridge usually exposes a local host. |
+| `imap_port` | int | `993` | IMAP port. |
+| `imap_security` | string | `"auto"` | `auto`, `tls`, or `plain`. `auto` uses plain sockets for local bridge ports and TLS for conventional remote IMAP. |
+| `pop3_host` | string | `""` | POP3 host for receiving mail when IMAP is not used. |
+| `pop3_port` | int | `995` | POP3 port. |
+| `pop3_security` | string | `"auto"` | `auto`, `tls`, or `plain`. |
+| `smtp_host` | string | `""` | SMTP host for sending mail. |
+| `smtp_port` | int | `587` | SMTP port. |
+| `username` | string | `""` | Mail account or bridge username. |
+| `from_address` | string | `""` | Sender address used for outbound SMTP. |
+| `allowed_senders` | string[] | `[]` | Optional inbound sender allowlist. Empty allows all senders delivered to the configured mailbox. |
+| `poll_interval_seconds` | int | `30` | Mail poll interval for daemon receive loops. |
+| `oauth2_token_env` | string | `""` | Optional environment variable for an OAuth2 access token. Otherwise use `email_oauth2_token` in the keystore. |
+| `use_oauth2` | bool | `false` | Use OAuth2 token authentication where supported. |
+| `imap_idle_enabled` | bool | `false` | Reserved for future IMAP IDLE receive loops. |
+
+Store SMTP/IMAP/POP3 password-compatible credentials with:
+
+```sh
+roboticus keystore set email_password
+```
+
+Validate live mail access against an isolated config with:
+
+```sh
+roboticus channels mail-smoke --poll --protocol imap
+roboticus channels mail-smoke --poll --protocol imap --imap-search all --subject-filter "Roboticus Test"
+roboticus channels mail-smoke --poll --protocol pop3
+roboticus channels mail-smoke --send-to test-recipient@example.com
+```
+
+When using `roboticus config set`, array and table values may be supplied as
+TOML literals, for example:
+
+```sh
+roboticus config set channels.email.allowed_senders '[]'
+roboticus config set channels.email.allowed_senders '["jon@example.com"]'
+```
+
+---
+
+## `[browser]` — Native Web Actuation (v1.6.0)
+
+The managed browser lets the agent read, navigate, and actuate on live web pages over the Chrome
+DevTools Protocol (fill and submit forms). Opt-in and **shadow-by-default**: an unconfigured or
+misconfigured instance never auto-actuates. The runtime connect-or-launches a dedicated-profile Chrome
+on `cdp_port` (a persisted profile so a login survives a restart).
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `enabled` | bool | `false` | Opt into the managed browser and the native `browser_*` tools. |
+| `mode` | string | `shadow` | Code-enforced actuation posture: `shadow` (plan-only; all actuation refused — the default and the hard guarantee) or `autonomous` (actuate, still subject to `[approvals]`). Empty/unknown/`assisted` fail-close to `shadow` with a loud startup warning. |
+| `cdp_port` | int | `9222` | Chrome DevTools Protocol port to launch/adopt. |
+| `backend` | string | `native_cdp` | Browser backend. |
+| `headless` | bool | `true` | Run Chrome headless. Set `false` to watch the agent drive a visible window. |
+| `require_observed_navigation` | bool | `true` | Read-first contract: `browser_navigate` refuses a URL the agent has not observed on a page it read (permits a site's first entry and any visible link; rejects a fabricated deep URL). |
+| `receipt_retention_max_count` | int | `0` | Actuation-receipt screenshots kept under `<workspace>/receipts` before the oldest are pruned. `0` uses the default (300); a negative value keeps every receipt (the audit-evidence window is yours). |
+
+## `[security]` — Security Settings
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `allowed_paths` | string[] | `[]` | Additional paths allowed for file operations (beyond workspace). |
+| `protected_paths` | string[] | `[]` | Patterns that are always blocked in tool arguments. |
+| `interpreter_allow` | string[] | `[]` | Allowed script interpreters for the bash tool. |
+| `script_allowed_paths` | string[] | `[]` | Paths allowed for script execution. Must be absolute paths. Auto-merged into `allowed_paths`. |
+| `threat_caution_ceiling` | string | `External` | Authority a turn is capped at once injection is suspected (in the inbound message OR mid-turn in tool output). One of `External`, `Peer`, `SelfGenerated` — validation forbids `Operator`, so an injected turn can never reach operator authority. |
+
+---
+
+## `[security.filesystem]` — Filesystem Security Settings
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `workspace_only` | bool | `true` | Restrict file operations to the workspace directory. |
+| `deny_on_empty_allowlist` | bool | `true` | When `true` (default), deny all paths when the allowlist is empty (fail-closed). When `false`, fail-open: an empty allowlist does not deny everything. This is valid but unsafe enough that dashboard/API saves require explicit confirmation. |
+| `tool_allowed_paths` | string[] | `[]` | Paths allowed for tool filesystem operations. |
+| `script_allowed_paths` | string[] | `[]` | Paths allowed for script execution under filesystem security. |
+
+---
+
+## `[wallet]` — Crypto Wallet
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `path` | string | `~/.roboticus/wallet.enc` | Path to the encrypted wallet file. |
+
+The wallet requires a passphrase set via `ROBOTICUS_WALLET_PASSPHRASE` environment variable. Plaintext wallet storage is rejected.
+
+---
+
+## `[skills]` — Skill Discovery
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `directory` | string | `""` | Directory to scan for skill files. Empty = no skill loading. |
+| `watch_mode` | bool | `true` | Enable filesystem watching for skill hot-reload. |
+
+---
+
+## `[plugins]` — Plugin System
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `dir` | string | `~/.roboticus/plugins` | Plugin discovery directory. |
+
+---
+
+## `[backups]` — Database Integrity And Backups
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `enabled` | bool | `true` | Enable daemon-maintenance database integrity checks and verified snapshots. |
+| `retention_days` | int | `30` | Remove verified database snapshots older than this many days. |
+| `max_count` | int | `24` | Keep at most this many verified database snapshots. |
+| `directory` | string | `""` | Optional backup directory. Empty uses `<database-dir>/backups/database`. |
+| `database_snapshot_interval_minutes` | int | `360` | Minimum interval between verified SQLite-native database snapshots. |
+| `integrity_check_interval_minutes` | int | `60` | Minimum interval between `PRAGMA quick_check` probes. |
+
+Database snapshots are created through SQLite snapshot semantics, verified with
+`PRAGMA quick_check`, and pruned only after verification succeeds. Raw
+`state.db`/`state.db-wal` file copying is not a valid live backup mechanism.
+
+```toml
+[backups]
+enabled = true
+retention_days = 30
+max_count = 24
+database_snapshot_interval_minutes = 360
+integrity_check_interval_minutes = 60
+```
+
+---
+
+## `[mechanic]` — Repair And Quarantine
+
+Mechanic repair is the operator-facing recovery surface for local install,
+database-derived, and memory-lifecycle drift. It may disable or remove rows from
+runtime influence only through auditable repair primitives.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `quarantine_retention_days` | int | `30` | Days to retain mechanic-quarantined rows before they are eligible for permanent purge. |
+| `disk_db_snapshot_retention_count` | int | `3` | Verified database snapshots (`backups/database/*.db`) the `disk` domain keeps (newest-first); older ones are reclaimed. `0` = default. |
+| `disk_corrupt_forensic_retention_count` | int | `1` | Corruption-forensic event sets (`<db>.corrupt.<stamp>.bak`) kept as complete newest sets. `0` = default. |
+| `disk_recovery_retention_count` | int | `3` | Recovery snapshot directories (`recovery/<event>/`) kept newest-first. `0` = default. |
+| `disk_adhoc_backup_retention_count` | int | `7` | Unpruned config-file backup siblings + ad-hoc `backups/` entries kept newest-first. `0` = default. |
+
+Rows copied to mechanic quarantine are still removed from active runtime query
+surfaces separately. Quarantine preserves the original row payload for review,
+restore attempts, diffing, and lifecycle forensics; it is not a runtime memory
+state by itself.
+
+The propose-only `disk` domain reclaims the safety/undo artifacts the mechanic
+and config-writer create but never prune: over-retention database snapshots,
+corruption forensics, recovery snapshots, unpruned config-file/ad-hoc backups,
+and orphaned model weights. Retention IS the reversibility — the newest N of each
+class (the recovery window) are always retained, so only redundant/regenerable
+copies beyond N are deleted; orphaned model weights are re-downloaded on demand.
+It is propose-only: the maintenance heartbeat only surfaces the reclaimable
+amount, and deletion happens only on an explicit `roboticus mechanic --repair`
+confirmation. Every count above resolves `0 → the code default`, so the policy is
+config-driven, never a hardcoded literal.
+
+**Disposable-scratch convention.** The propose-only `workspace` domain sweeps
+files that opt in to the disposable-scratch naming convention — a base name ending
+in `.scratch.md` or `.scratch.txt` (e.g. `session-cost-2026-07-09.scratch.md`).
+The signal is the author-declared suffix, so an ordinary `.md`/`.txt` working file
+is never matched; only files deliberately named as scratch are reclaimed. Like all
+workspace-domain actions this is reversible (apply moves the file to the workspace
+quarantine, never a hard delete). Name agent-written throwaway notes and
+cost-report artifacts with a `.scratch.md`/`.scratch.txt` suffix so the mechanic
+can reclaim them.
+
+```toml
+[mechanic]
+quarantine_retention_days = 30
+disk_db_snapshot_retention_count = 3
+disk_corrupt_forensic_retention_count = 1
+disk_recovery_retention_count = 3
+disk_adhoc_backup_retention_count = 7
+```
+
+---
+
+## `[[mcp.servers]]` — MCP Server Entries
+
+Each `[[mcp.servers]]` entry registers a Model Context Protocol server whose tools the
+agent can use. Connect and authorize servers with `roboticus mcp auth <NAME>` /
+`mcp list` / `mcp test <NAME>` (see the wiki: Skills, Plugins, And MCP).
+
+| Field | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `name` | string | `""` | Unique server name (used by the `mcp` subcommands). |
+| `transport` | string | `""` | `"stdio"` (spawn `command`) or `"sse"` / streamable-HTTP (connect to `url`). |
+| `command` | string | `""` | Executable for a stdio server. |
+| `args` | []string | `[]` | Arguments for the stdio `command`. |
+| `url` | string | `""` | Endpoint for an SSE / HTTP server. |
+| `env` | map | `{}` | Extra environment for a stdio server. |
+| `enabled` | bool | `false` | Whether the daemon connects this server on startup. |
+| `auth_token_env` | string | `""` | Env var holding a static bearer token (the pre-OAuth path). |
+| `tool_allowlist` | []string | `[]` | If set, only these tool names from the server are exposed. |
+| `oauth` | bool | `false` | Set by `mcp auth`: the server is authorized via the turnkey OAuth flow; the daemon applies + auto-refreshes the keystore token on connect. |
+| `oauth_client_id` | string | `""` | Non-secret dynamically-registered client id (RFC 7591), recorded by `mcp auth` for token refresh. |
+| `oauth_token_url` | string | `""` | Non-secret token endpoint (RFC 8414), recorded by `mcp auth` for token refresh. |
+
+The OAuth access/refresh tokens themselves live in the machine keystore, never in the
+config file. `mcp auth` performs RFC 9728 → 8414 → 7591 discovery + a PKCE
+authorization-code flow; the discovery/registration/token calls are egress-guarded
+(private/reserved/metadata addresses are refused).
+
+---
+
+## Additional configuration sections
+
+Beyond the sections detailed above, the `Config` struct (`internal/core/config*.go`)
+defines further sections that follow the same validated pattern. They are not yet
+documented field-by-field here; the **Settings page** in the dashboard is the
+authoritative, always-current surface for every field (it is generated from the struct,
+so it cannot drift), and `roboticus config validate` checks any file against it. These
+include:
+
+`[approvals]`, `[abuse]`, `[rate_limit]`, `[matrix]`,
+`[classifier]`, `[planner]`, `[themes]`, `[dkim]`, `[cors]`, `[revenue]`, `[heartbeat]`,
+`[circuit_breaker]`, `[self_funding]`, `[yield]`, `[a2a]`, `[context]`, `[context_budget]`,
+`[browser]`, `[daemon]`, `[update]`, `[tier_adapt]`, `[personality]`, `[digest]`,
+`[compaction]`, `[learning]`, `[multimodal]`, `[voice]`, `[camera]`, `[knowledge]`,
+`[workspace]`, `[devices]`, `[discovery]`, `[obsidian]`, `[tool_search]`, `[apps]`.
+
+---
+
+## Agent Self-Service Configuration (`set_config`)
+
+The agent can update its own configuration **at the operator's request**, using the
+`set_config` tool — the agent-side equivalent of `roboticus config set`. This exists so
+the operator can ask the assistant, in chat, to change a runtime setting (e.g. "raise the
+slow-route context budget", "switch the primary model", "lower the tool_search top_k")
+without opening a terminal. It is authority-gated and deliberately narrow.
+
+**How it works.** The agent passes a dotted key and a value (e.g.
+`context_budget.slow_route_budget = 4000`). The change is validated against the config
+schema before it is written, an audit record is kept, and **some keys take effect only
+after the next daemon restart** (the agent should say so). The write is serialized against
+every other config writer, so a concurrent dashboard/CLI change cannot be lost.
+
+**What it will NOT change (refused by design — the operator must use the CLI/dashboard):**
+
+- **Fund-config** — `[wallet]`, `[treasury]`, `[yield]`, `[revenue]`, `[self_funding]`.
+  Fund-moving and spend-cap settings stay operator-CLI-only. This is the same
+  *absence-of-capability* guarantee that keeps fund-moving tools off the agent surface:
+  the agent cannot redirect funds or raise its own spend caps even if asked.
+- **Authority / trust / secrets** — `[security]`, `[server]`, `[a2a]`, `[approvals]`, and
+  any `[agency]` authority/autonomy change. The agent cannot escalate its own authority or
+  disable a safety control.
+- **Keyed / map-typed sections** — e.g. `[providers.<name>]`. Setting one field through the
+  tool would replace the whole map and drop the other entries; edit these via the dashboard
+  (which sends the full object) or `roboticus config`.
+- **Fail-open security toggles** and **unknown sections**. An unknown or misspelled section
+  reports an honest **"no change"** rather than a false success.
+
+When a change is refused, the agent reports the refusal reason and points the operator at
+the CLI. Two read-only companions round out the self-service surface: **`mcp_status`**
+(which configured MCP servers still need authorizing) and **`provider balance`** (remaining
+account credit for a provider).
+
+---
+
+## Validation Rules
+
+The configuration is validated on load. Validation errors prevent startup.
+
+1. `models.primary` must be non-empty
+2. `database.path` must be non-empty
+3. `server.port` must be 1-65535
+4. `server.bind` must be a valid IP or `"localhost"`
+5. `server.cron_max_concurrency` must be 1-16
+6. `agent.autonomy_max_react_turns` must be > 0
+7. `agent.autonomy_max_turn_duration_seconds` must be > 0
+8. `session.scope_mode` must be `"agent"`, `"peer"`, or `"group"`
+9. Memory budgets must sum to 100.0 (± 0.01)
+10. `treasury.per_payment_cap` must be > 0
+11. `treasury.minimum_reserve` must be >= 0
+12. If `security.filesystem.deny_on_empty_allowlist` is `false` (fail-open), validation still passes, a warning is logged, and dashboard/API saves require explicit unsafe-action confirmation
+13. All `security.script_allowed_paths` must be absolute paths
+14. `models.routing.mode` must be `"primary"`, `"fallback"`, `"auto"`, `"routed"`, or `"metascore"`
+15. `models.routing.confidence_threshold` must be [0.0, 1.0]
+16. `models.routing.accuracy_floor` must be [0.0, 1.0]
+17. `models.routing.canary_fraction` must be [0.0, 1.0]
+18. `canary_model` required when `canary_fraction > 0` (and vice versa)
+19. `canary_model` must not appear in `blocked_models`
+20. `per_provider_timeout_seconds` must be >= 5
+
+## Tilde Expansion
+
+All path-valued fields support `~` prefix expansion to the user's home directory. Expansion is applied during config loading, before validation.

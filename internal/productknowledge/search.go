@@ -2,8 +2,8 @@ package productknowledge
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"unicode"
@@ -31,13 +31,22 @@ type indexedSource struct {
 
 const minSourceMatchScore = 3
 
+// BuildIndex builds the answer-time index from a repo/install root on disk.
 func BuildIndex(repoRoot string, manifest Manifest) (*Index, error) {
-	if err := ValidateManifest(repoRoot, manifest); err != nil {
+	return BuildIndexFS(os.DirFS(repoRoot), manifest, repoRoot)
+}
+
+// BuildIndexFS builds the index from any fs.FS (an embedded pack or os.DirFS(root)). It uses
+// answer-time validation (sources readable; derivation source_scan code dirs NOT required), so
+// it loads from the embedded pack or a docs-only install. rootLabel is a human-readable origin
+// for diagnostics only.
+func BuildIndexFS(fsys fs.FS, manifest Manifest, rootLabel string) (*Index, error) {
+	if err := validateManifestForServe(fsys, manifest); err != nil {
 		return nil, err
 	}
-	idx := &Index{repoRoot: repoRoot, manifest: manifest}
+	idx := &Index{repoRoot: rootLabel, manifest: manifest}
 	for _, source := range manifest.Sources {
-		data, err := os.ReadFile(filepath.Join(repoRoot, source.Path))
+		data, err := fs.ReadFile(fsys, source.Path)
 		if err != nil {
 			return nil, err
 		}

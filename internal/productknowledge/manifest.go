@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 )
@@ -39,6 +40,19 @@ func LoadManifest(path string) (Manifest, error) {
 	if err != nil {
 		return Manifest{}, err
 	}
+	return unmarshalManifest(data)
+}
+
+// LoadManifestFS loads the manifest from an fs.FS (an embedded pack or os.DirFS(root)).
+func LoadManifestFS(fsys fs.FS) (Manifest, error) {
+	data, err := fs.ReadFile(fsys, ManifestRelativePath)
+	if err != nil {
+		return Manifest{}, err
+	}
+	return unmarshalManifest(data)
+}
+
+func unmarshalManifest(data []byte) (Manifest, error) {
 	var manifest Manifest
 	if err := json.Unmarshal(data, &manifest); err != nil {
 		return Manifest{}, err
@@ -46,7 +60,26 @@ func LoadManifest(path string) (Manifest, error) {
 	return manifest, nil
 }
 
+// ValidateManifest is the BUILD-TIME integrity check: it requires every source path AND every
+// derivation source_scan path (code dirs like internal/core) to exist under repoRoot. Used by
+// the pack tests against the repo checkout, where all of those exist.
 func ValidateManifest(repoRoot string, manifest Manifest) error {
+	stat := func(p string) error { _, err := os.Stat(filepath.Join(repoRoot, p)); return err }
+	return validateManifest(manifest, stat, stat, true)
+}
+
+// validateManifestForServe is the ANSWER-TIME check: sources must be readable from fsys, but
+// derivation source_scan paths are build-time provenance (never read to answer a question) and
+// are NOT required. This lets the pack load from the embedded FS or a real install that ships
+// only the docs, not the code dirs.
+func validateManifestForServe(fsys fs.FS, manifest Manifest) error {
+	statSource := func(p string) error { _, err := fs.Stat(fsys, p); return err }
+	return validateManifest(manifest, statSource, nil, false)
+}
+
+// validateManifest is the shared core. statSource checks source paths; statDerivation checks
+// derivation paths when checkDerivationPaths is true (statDerivation may be nil otherwise).
+func validateManifest(manifest Manifest, statSource func(string) error, statDerivation func(string) error, checkDerivationPaths bool) error {
 	var errs []error
 	if manifest.SchemaVersion == "" {
 		errs = append(errs, errors.New("schema_version is required"))
@@ -74,7 +107,7 @@ func ValidateManifest(repoRoot string, manifest Manifest) error {
 		sourceIDs[source.ID] = true
 		if source.Path == "" {
 			errs = append(errs, fmt.Errorf("source %q path is required", source.ID))
-		} else if _, err := os.Stat(filepath.Join(repoRoot, source.Path)); err != nil {
+		} else if err := statSource(source.Path); err != nil {
 			errs = append(errs, fmt.Errorf("source %q path %q: %w", source.ID, source.Path, err))
 		}
 		if len(source.Categories) == 0 {
@@ -101,9 +134,11 @@ func ValidateManifest(repoRoot string, manifest Manifest) error {
 		if len(derivation.Command) == 0 && len(derivation.Paths) == 0 {
 			errs = append(errs, fmt.Errorf("derivation %q must declare command or paths", derivation.ID))
 		}
-		for _, path := range derivation.Paths {
-			if _, err := os.Stat(filepath.Join(repoRoot, path)); err != nil {
-				errs = append(errs, fmt.Errorf("derivation %q path %q: %w", derivation.ID, path, err))
+		if checkDerivationPaths {
+			for _, path := range derivation.Paths {
+				if err := statDerivation(path); err != nil {
+					errs = append(errs, fmt.Errorf("derivation %q path %q: %w", derivation.ID, path, err))
+				}
 			}
 		}
 		for _, category := range derivation.Categories {

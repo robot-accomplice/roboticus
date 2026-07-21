@@ -2,6 +2,7 @@ package productknowledge
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,23 +20,33 @@ func NewService(root string) (*Service, error) {
 	if root == "" {
 		return nil, errors.New("product knowledge root is required")
 	}
-	manifest, err := LoadManifest(filepath.Join(root, ManifestRelativePath))
-	if err != nil {
-		return nil, err
-	}
-	index, err := BuildIndex(root, manifest)
-	if err != nil {
-		return nil, err
-	}
-	return &Service{root: root, index: index}, nil
+	return newServiceFromFS(os.DirFS(root), root)
 }
 
-func NewServiceFromCandidates(candidates []string) (*Service, error) {
-	root, err := FindRoot(candidates)
+func newServiceFromFS(fsys fs.FS, rootLabel string) (*Service, error) {
+	manifest, err := LoadManifestFS(fsys)
 	if err != nil {
 		return nil, err
 	}
-	return NewService(root)
+	index, err := BuildIndexFS(fsys, manifest, rootLabel)
+	if err != nil {
+		return nil, err
+	}
+	return &Service{root: rootLabel, index: index}, nil
+}
+
+// NewServiceFromCandidates resolves the pack from a filesystem candidate root (a fetched pack
+// wins for freshness) and, failing that, falls back to the EMBEDDED pack compiled into the
+// binary. The embedded fallback guarantees a fresh, air-gapped install is never blind to its
+// own function/config/operations (#325 offline-first) -- absence of a fetched pack is normal,
+// not an error.
+func NewServiceFromCandidates(candidates []string) (*Service, error) {
+	if root, err := FindRoot(candidates); err == nil {
+		if svc, serr := NewService(root); serr == nil {
+			return svc, nil
+		}
+	}
+	return newServiceFromFS(EmbeddedPackFS(), "embedded")
 }
 
 func (s *Service) Root() string {
