@@ -75,7 +75,11 @@ func TestProposedConfigRepairs_MigratesLegacyBundledChatPrimary(t *testing.T) {
 // the current provider, so RouteIsLocal resolves it and the Models UI stops showing
 // "no data". Runs against a throwaway config, never a real instance.
 func TestApplyConfigRepairs_RewritesLegacyBundledChatPrimary(t *testing.T) {
-	path := writeTempConfig(t, "[models]\nprimary = \"bundled-chat/bundled-local\"\n")
+	// local_chat_host.enable=true so the migrated config is COHERENT: a bundled route
+	// with the host disabled is the littlelamb footgun that validateModelsCoherence now
+	// rejects, and ApplyConfigRepairs validates the repaired config before writing it.
+	// This test exercises prefix REWRITE, not the enable footgun, so it must start coherent.
+	path := writeTempConfig(t, "[models]\nprimary = \"bundled-chat/bundled-local\"\n\n[models.local_chat_host]\nenable = true\n")
 
 	applied, backup, err := ApplyConfigRepairs(path, true)
 	if err != nil {
