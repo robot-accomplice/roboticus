@@ -125,6 +125,18 @@ vet:
 fmt:
     gofmt -w .
 
+# Regenerate the embedded product-knowledge mirror (manifest + referenced docs) so the pack is
+# available fully offline (#325). Run after changing the manifest or any referenced doc; the
+# TestEmbeddedPackMatchesManifest drift gate fails until this is re-run.
+gen-embedded-pack:
+    bash scripts/gen-embedded-pack.sh
+
+# Regenerate docs/CONFIG.md from the core.Config struct doc-comments (#325). The field
+# doc-comments are the single source of truth; run after any config-struct change. The drift
+# gate fails until this is re-run. Use without -write to preview on stdout.
+gen-config-doc:
+    go run ./cmd/gen-config-doc -write
+
 check: build vet test
 
 clean:
