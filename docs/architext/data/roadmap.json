@@ -2217,6 +2217,19 @@
       "evidence": [
         "Operator direction 2026-07-21: 1.7.0 MUST complete the agent's knowledge of its own framework so it can assist with user questions about config/framework in future."
       ]
+    },
+    {
+      "id": "reliable-reproducible-dev-test-harness",
+      "title": "HARD v1.7.0: reliable, reproducible dev/test harness (stop chasing phantom env issues)",
+      "summary": "The v1.6.0 release soak burned cycles on PHANTOM failures -- harness/config/env faults that masqueraded as product defects. Make the dev/test harness reproducible and self-diagnosing so a soak failure means a REAL product failure. Concrete failure modes to eliminate (each cost time this cycle): (1) CONFIG DRIFT vs soak assumptions -- littlelamb set primary=bundled-chat but the seed dev config had local_chat_host.enable=false, so the chat host never started; soaks must be SELF-SUFFICIENT (fully specify their config) and a preflight must reject an incoherent isolated config (primary names an unconfigured/undisabled provider) BEFORE the 600s wait. (2) CLONE HYGIENE -- the clone dragged in months of stale logs and choked on the Chrome browser-profile; clone minimally, exclude runtime junk (logs, browser-profile, caches). (3) PORT OWNERSHIP -- launch/kill left orphaned managed servers holding ports; the harness must own its ports and reap its OWN orphans by marker, never blind-kill. (4) PROVIDER NON-DETERMINISM -- DeepSeek was 12/38 unreachable and the grader scored provider-down as agent failure; behavioral gates must distinguish provider/harness faults from product faults (done for adversarial; generalize) and/or run on the deterministic bundled-local model. (5) A CANONICAL, version-controlled test-instance BASELINE rather than testing against a drifting live ~/.roboticus-dev. Already fixed this cycle: browser-profile clone exclusion, littlelamb enable, adversarial provider-vs-behavior classification -- fold those in and finish the rest. HARD scope.",
+      "kind": "test",
+      "status": "planned",
+      "priority": "high",
+      "section": "Behavioral robustness",
+      "dateAdded": "2026-07-21T09:25:00.000Z",
+      "evidence": [
+        "v1.6.0 release-soak session 2026-07-21: littlelamb (local_chat_host not enabled), adversarial (provider-down miscounted as ungrounded), stale-log clone, browser-profile clone choke, self-inflicted port orphans -- all harness/env, zero product defects."
+      ]
     }
   ]
 }
