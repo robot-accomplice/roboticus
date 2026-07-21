@@ -2191,6 +2191,19 @@
       "evidence": [
         "Session 2026-07-21: EffectiveEmbeddingEngine (internal/llm/embedder_sidecar.go) resolves engine from engine|provider|default with legacy-name remaps; dev+prod configs both carried unset/legacy values that resolved to bundled implicitly."
       ]
+    },
+    {
+      "id": "mechanic-config-hygiene-strip-unsupported",
+      "title": "Mechanic strips/comments unsupported config elements in the TOML(s)",
+      "summary": "Once the configuration audit (config-audit-redundancy-distribution-intuitiveness) yields a VERIFIED set of supported config elements, give mechanic a config-hygiene domain that identifies UNSUPPORTED elements in the user's roboticus.toml(s) -- unwired knobs with no runtime reader, removed/renamed keys, legacy cruft -- and either STRIPS them or COMMENTS them out. Prefer comment-out (non-destructive, reversible, keeps the operator's intent visible) with strip as an explicit stronger action. Hard constraints: the authoritative supported-element set is DERIVED FROM THE CONFIG STRUCTS (the CONFIG.md audit substrate), never a hand-list that drifts; edits are BOM-free and TOML-valid with a health re-check after (see the Windows BOM trap); a backup is written first; and per the advise-not-parent posture the change is surfaced/confirmable rather than silently mutating operator config, especially prod. Depends on config-audit; do not build the stripper before the supported set is verified.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Mechanic",
+      "dateAdded": "2026-07-21T09:10:00.000Z",
+      "evidence": [
+        "Operator direction 2026-07-21: after CONFIG.md + audit conclusions, mechanic must identify unsupported config elements and strip/comment them from the TOML(s)."
+      ]
     }
   ]
 }
