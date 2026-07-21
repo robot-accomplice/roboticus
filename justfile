@@ -132,8 +132,9 @@ gen-embedded-pack:
     bash scripts/gen-embedded-pack.sh
 
 # Regenerate docs/CONFIG.md from the core.Config struct doc-comments (#325). The field
-# doc-comments are the single source of truth; run after any config-struct change. The drift
-# gate fails until this is re-run. Use without -write to preview on stdout.
+# doc-comments are the single source of truth; run after any config-struct change. Once CONFIG.md
+# is cut over to generated output, a byte-diff drift gate fails until this is re-run. Use without
+# -write to preview on stdout.
 gen-config-doc:
     go run ./cmd/gen-config-doc -write
 

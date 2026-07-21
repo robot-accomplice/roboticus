@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"reflect"
 	"strings"
 
@@ -18,6 +19,15 @@ func generate(coreDir string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// Symbolize machine-specific path prefixes so generation is DETERMINISTIC across machines/users
+	// (a raw $HOME baked into the committed + go:embed'd doc would leak the builder's path and break
+	// the drift gate). DefaultConfig() derives path defaults from these. Order matters: dataDir first
+	// (it is under home), then home.
+	symbolDataDir = core.ConfigDir()
+	if h, err := os.UserHomeDir(); err == nil {
+		symbolHome = h
+	}
+
 	cfg := core.DefaultConfig()
 	t := reflect.TypeOf(cfg)
 	v := reflect.ValueOf(cfg)
@@ -125,13 +135,27 @@ func typeString(t reflect.Type) string {
 	return strings.TrimPrefix(s, "core.")
 }
 
+// symbolDataDir / symbolHome are the machine-specific prefixes replaced with <dataDir> / <home> in
+// string path defaults, set once by generate(), so the generated doc is byte-identical everywhere.
+var symbolDataDir, symbolHome string
+
+func symbolizePath(s string) string {
+	if symbolDataDir != "" && strings.HasPrefix(s, symbolDataDir) {
+		return "<dataDir>" + s[len(symbolDataDir):]
+	}
+	if symbolHome != "" && strings.HasPrefix(s, symbolHome) {
+		return "<home>" + s[len(symbolHome):]
+	}
+	return s
+}
+
 func formatDefault(v reflect.Value) string {
 	switch v.Kind() {
 	case reflect.String:
 		if v.String() == "" {
 			return "`unset`"
 		}
-		return fmt.Sprintf("`%q`", v.String())
+		return fmt.Sprintf("`%q`", symbolizePath(v.String()))
 	case reflect.Bool:
 		return fmt.Sprintf("`%t`", v.Bool())
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
@@ -187,9 +211,9 @@ func cellOr(s, fallback string) string {
 
 const docHeader = "# Roboticus Configuration Reference\n\n" +
 	"GENERATED from the Go config structs in `internal/core` by `cmd/gen-config-doc` " +
-	"(`just gen-config-doc`). Do not edit by hand — edit the field doc-comments and regenerate; " +
-	"the drift gate fails otherwise. Enumeration is structural, so every `core.Config` field " +
-	"appears here.\n\n" +
+	"(`just gen-config-doc`). Do not edit by hand — edit the field doc-comments and regenerate. " +
+	"Enumeration is structural, so every `core.Config` field appears here. (Once this doc is cut " +
+	"over to generated output, a byte-diff drift test fails the build on any un-regenerated change.)\n\n" +
 	"The TOML path is each field's `toml:` tag; nested structs flatten with dotted keys. " +
 	"Sections appear in top-level `Config` struct order. Defaults are from `DefaultConfig()`; " +
 	"permitted values come from the config enum registry; the Source column anchors each field to " +

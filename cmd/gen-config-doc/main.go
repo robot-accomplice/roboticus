@@ -1,6 +1,7 @@
 // Command gen-config-doc generates docs/CONFIG.md from the core.Config struct tree (#325).
 // The field doc-comments are the single source of truth; run `just gen-config-doc` after any
-// config-struct change. A drift test regenerates and diffs, so the doc cannot go stale.
+// config-struct change. Once CONFIG.md is cut over to generated output, a byte-diff drift test
+// regenerates and diffs so the doc cannot silently go stale.
 //
 //	go run ./cmd/gen-config-doc            # print to stdout (review)
 //	go run ./cmd/gen-config-doc -write     # write docs/CONFIG.md in place

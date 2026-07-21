@@ -7,6 +7,9 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
 )
 
 // repoRootForTest walks up from the test's working dir to the module root (the dir with go.mod).
@@ -46,6 +49,43 @@ func TestService_ResolvesFromEmbeddedWhenNoFilesystemPack(t *testing.T) {
 	}
 	if !strings.Contains(strings.ToLower(summary), "config") {
 		t.Errorf("embedded config answer should surface a configuration source; got: %q", summary)
+	}
+}
+
+// A FETCHED pack that exists on disk but fails to load (corrupt/truncated -- here a manifest
+// present but a referenced source doc missing) must NOT be masked as success behind the embedded
+// floor: the error is surfaced (logged) AND the agent still falls back to embedded so it is not
+// left blind (#325 no-silent-failures; swarm tick-1 finding ISSUE-A).
+func TestService_SurfacesCorruptFetchedPack_ThenFallsBackToEmbedded(t *testing.T) {
+	root := t.TempDir()
+	// A manifest that references a source doc we do NOT create -> BuildIndexFS fails on read.
+	pkDir := filepath.Join(root, "docs", "product-knowledge")
+	if err := os.MkdirAll(pkDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	manifest := `{"schema_version":"0.1.0","authority":"source_backed",` +
+		`"rules":["do_not_store_derivable_content","cli_inventory_derives_from_help"],` +
+		`"sources":[{"id":"x","path":"docs/MISSING.md","audience":"operator","surfaces":["cli"],"categories":["overview"]}],` +
+		`"derivations":[{"id":"cli-root-help","kind":"cli_help","command":["roboticus","--help"],"categories":["cli"]}],` +
+		`"required_categories":["overview","cli"]}`
+	if err := os.WriteFile(filepath.Join(pkDir, "manifest.json"), []byte(manifest), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	var buf bytes.Buffer
+	prev := log.Logger
+	log.Logger = zerolog.New(&buf)
+	defer func() { log.Logger = prev }()
+
+	svc, err := NewServiceFromCandidates([]string{root})
+	if err != nil {
+		t.Fatalf("must still fall back to embedded (agent not left blind): %v", err)
+	}
+	if svc.Root() != "embedded" {
+		t.Fatalf("corrupt fetched pack must fall back to embedded, got root %q", svc.Root())
+	}
+	if !strings.Contains(buf.String(), "failed to load") {
+		t.Errorf("corrupt fetched pack must be SURFACED (logged), not silently swallowed; log was: %q", buf.String())
 	}
 }
 

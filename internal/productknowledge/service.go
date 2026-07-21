@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/rs/zerolog/log"
 )
 
 const ManifestRelativePath = "docs/product-knowledge/manifest.json"
@@ -42,9 +44,15 @@ func newServiceFromFS(fsys fs.FS, rootLabel string) (*Service, error) {
 // not an error.
 func NewServiceFromCandidates(candidates []string) (*Service, error) {
 	if root, err := FindRoot(candidates); err == nil {
-		if svc, serr := NewService(root); serr == nil {
+		svc, serr := NewService(root)
+		if serr == nil {
 			return svc, nil
 		}
+		// A fetched pack EXISTS on disk but failed to load (corrupt/truncated/tampered manifest
+		// or a missing source doc). Do NOT mask that as success behind the embedded floor -- surface
+		// it (no-silent-failures) so the operator learns their fetched pack is broken, then fall back
+		// so the agent is not left blind.
+		log.Warn().Err(serr).Str("root", root).Msg("fetched product-knowledge pack found but failed to load; falling back to the embedded pack")
 	}
 	return newServiceFromFS(EmbeddedPackFS(), "embedded")
 }
