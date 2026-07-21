@@ -55,16 +55,6 @@ func (l *Loop) reflect(ctx context.Context, session *Session) (Action, error) {
 		return l.continueReflectionWithToolCalls(ctx, session, trimmed, resp), nil
 	}
 
-	if isPromissoryAssistantContent(trimmed) && toolResultCount(session) > 0 {
-		return l.continueReflectionExecution(ctx, session, trimmed,
-			"post-observation reflection returned promissory execution text",
-			"The post-observation reflection phase described a future execution step instead of finalizing from evidence, so the framework treated it as continuation state.",
-			map[string]any{
-				"source": "promissory_reflection",
-				"reason": trimmed,
-			}), nil
-	}
-
 	if continueNeeded, reason := reflectionOpenIssueStillRequiresExecution(totof.OpenIssues, session); continueNeeded {
 		return l.continueReflectionExecution(ctx, session, reason,
 			"post-observation reflection still has unmet evidence requirements",

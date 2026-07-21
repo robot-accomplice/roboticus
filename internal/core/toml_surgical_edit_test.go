@@ -139,6 +139,10 @@ tool_allowed_paths = ["/"] # overbroad but operator's call; leave it
 [sandbox]
 enabled = true
 allowed_paths = []
+
+[rate_limit]
+enabled = true # already on; isolates this test from the enable repairs
+requests_per_window = 100
 # trailing security note, keep me
 `
 

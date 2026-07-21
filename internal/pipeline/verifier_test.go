@@ -251,7 +251,7 @@ func TestBuildVerificationContext_PrefersPipelineTaskHints(t *testing.T) {
 		"propose a remediation plan",
 	})
 
-	ctx := BuildVerificationContext(sess)
+	ctx := BuildVerificationContext(sess, nil)
 	if ctx.Intent != "analysis" {
 		t.Fatalf("expected session intent hint, got %q", ctx.Intent)
 	}
@@ -376,7 +376,7 @@ func TestBuildVerificationContext_UsesSessionHistoryAsContinuityEvidence(t *test
 	sess.AddAssistantMessage("noted.", nil)
 	sess.AddUserMessage("What codename and output rules did I tell you to remember? Reply on one line.")
 
-	ctx := BuildVerificationContext(sess)
+	ctx := BuildVerificationContext(sess, nil)
 	if !ctx.HasCanonicalEvidence {
 		t.Fatal("expected continuity question to promote session history to canonical evidence")
 	}
@@ -391,7 +391,7 @@ func TestBuildVerificationContext_UsesSessionHistoryForEarlierThisSessionPrompt(
 	sess.AddAssistantMessage("I can help check weather and route concerns for that ride.", nil)
 	sess.AddUserMessage("What trip were we discussing earlier in this session? Keep it to one sentence.")
 
-	ctx := BuildVerificationContext(sess)
+	ctx := BuildVerificationContext(sess, nil)
 	if !ctx.HasCanonicalEvidence {
 		t.Fatal("expected current-session recall to promote recent session history to canonical evidence")
 	}
@@ -405,7 +405,7 @@ func TestBuildVerificationContext_StripsFormattingOnlySessionSubgoals(t *testing
 	sess.AddUserMessage("Reply with only the number 1.")
 	sess.SetTaskVerificationHints("task", "simple", "execute_directly", []string{"Reply with only the number 1."})
 
-	ctx := BuildVerificationContext(sess)
+	ctx := BuildVerificationContext(sess, nil)
 	if len(ctx.Subgoals) != 0 {
 		t.Fatalf("subgoals = %+v, want none after formatting normalization", ctx.Subgoals)
 	}
@@ -418,7 +418,7 @@ func TestBuildVerificationContext_ContinuityEvidenceOverridesGenericGaps(t *test
 	sess.AddUserMessage("What codename did I tell you to remember? Reply on one line.")
 	sess.SetMemoryContext("[Active Memory]\n\n[Retrieved Evidence]\n1. [semantic, 0.8] unrelated fact\n[Gaps]\n- No relevant procedures\n")
 
-	ctx := BuildVerificationContext(sess)
+	ctx := BuildVerificationContext(sess, nil)
 	if !ctx.HasCanonicalEvidence {
 		t.Fatal("expected canonical continuity evidence")
 	}

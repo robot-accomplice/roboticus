@@ -249,7 +249,17 @@ var pluginsEnableCmd = &cobra.Command{
 	Short: "Enable a plugin",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		result, err := pluginstate.SetPluginEnabled(cmdutil.EffectiveConfigPath(), true, args[0])
+		cfg, cfgErr := cmdutil.LoadConfig()
+		if cfgErr != nil {
+			return cfgErr
+		}
+		// Best-effort store: the plugin-policy write itself does not need the DB, and a machine
+		// with no state.db must still be able to toggle a plugin. It only carries the config
+		// patch's audit record. StoreExecer keeps a nil store a TRUE nil interface.
+		store, closeStore, _ := cmdutil.OpenStoreFromConfig(cfg, false)
+		defer closeStore()
+		result, err := pluginstate.SetPluginEnabled(cmdutil.Context(cmd), cmdutil.StoreExecer(store),
+			cmdutil.EffectiveConfigPath(), true, args[0])
 		if err != nil {
 			return err
 		}
@@ -265,7 +275,17 @@ var pluginsDisableCmd = &cobra.Command{
 	Short: "Disable a plugin",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
-		result, err := pluginstate.SetPluginEnabled(cmdutil.EffectiveConfigPath(), false, args[0])
+		cfg, cfgErr := cmdutil.LoadConfig()
+		if cfgErr != nil {
+			return cfgErr
+		}
+		// Best-effort store: the plugin-policy write itself does not need the DB, and a machine
+		// with no state.db must still be able to toggle a plugin. It only carries the config
+		// patch's audit record. StoreExecer keeps a nil store a TRUE nil interface.
+		store, closeStore, _ := cmdutil.OpenStoreFromConfig(cfg, false)
+		defer closeStore()
+		result, err := pluginstate.SetPluginEnabled(cmdutil.Context(cmd), cmdutil.StoreExecer(store),
+			cmdutil.EffectiveConfigPath(), false, args[0])
 		if err != nil {
 			return err
 		}

@@ -68,6 +68,11 @@ type ApprovalsConfig struct {
 	GatedTools     []string `json:"gated_tools" toml:"gated_tools" mapstructure:"gated_tools"`
 	BlockedTools   []string `json:"blocked_tools" toml:"blocked_tools" mapstructure:"blocked_tools"`
 	TimeoutSeconds int      `json:"timeout_seconds" toml:"timeout_seconds" mapstructure:"timeout_seconds"`
+	// Async switches gated-tool approval from the synchronous block (the turn goroutine
+	// waits on ApprovalManager.Wait) to yield-resume: the turn SUSPENDS at the gated call
+	// (freeing the goroutine, surviving a daemon restart) and a reconciler resumes it once
+	// the operator approves. Default false keeps the synchronous model. Requires Enabled.
+	Async bool `json:"async" toml:"async" mapstructure:"async"`
 }
 
 // AbuseConfig controls the abuse tracking system.

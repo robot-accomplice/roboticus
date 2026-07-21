@@ -30,6 +30,26 @@ import (
 // (the observed wedge). Small enough that a crash loses few (re-runnable) rows.
 const exerciseResultBatchSize = 16
 
+// exerciseResultFlushInterval bounds how long a scored row sits unflushed. A local
+// exercise scores rows tens of seconds apart, so the count trigger alone leaves a
+// full batch (up to 15 rows) at risk for minutes — a 2026-07-17 kernel panic
+// vaporized 4 scored rows this way. The time trigger flushes a partial batch that
+// has waited this long, so a crash on a slow run costs ~one row; a fast cloud burst
+// still hits the count trigger first, preserving the batched-writer-lock contention
+// fix (2efae7cf).
+const exerciseResultFlushInterval = 10 * time.Second
+
+// shouldFlushExerciseBuf decides whether the buffered scored rows should be
+// persisted now: when the batch is full (count trigger, contention-bounded) OR a
+// non-empty partial batch has waited past the flush interval (time trigger,
+// crash-loss-bounded). An empty buffer never flushes.
+func shouldFlushExerciseBuf(bufLen int, sinceLastFlush time.Duration) bool {
+	if bufLen <= 0 {
+		return false
+	}
+	return bufLen >= exerciseResultBatchSize || sinceLastFlush >= exerciseResultFlushInterval
+}
+
 // modelsExerciseCmd is the single consolidated exercise command,
 // replacing the formerly separate `exercise` (single-model) and
 // `baseline` (all-models) commands. They did the same thing — exercise
@@ -228,10 +248,11 @@ scored latency averages. Cloud models skip warm-up.`,
 		// for the same GPU/CPU; a local model MAY overlap with cloud models. So a
 		// slow local leg runs alongside the cloud leg instead of blocking it.
 		var (
-			mu         sync.Mutex // guards persistErr, report.Models, resultBuf, and the progress/scorecard writer
+			mu         sync.Mutex // guards persistErr, report.Models, resultBuf, lastFlush, and the progress/scorecard writer
 			persistErr error
 			report     = llm.ExerciseReport{}
 			resultBuf  []db.ExerciseResultRow // scored rows buffered for batched persistence (flushed under mu)
+			lastFlush  = time.Now()           // for the #9 time-based flush trigger
 		)
 		// flushResultBuf persists the buffered rows in ONE transaction. Caller MUST hold mu.
 		// Uses cmd.Context() (not runCtx) so a cancellation still flushes already-scored rows.
@@ -244,6 +265,7 @@ scored latency averages. Cloud models skip warm-up.`,
 				return
 			}
 			resultBuf = resultBuf[:0]
+			lastFlush = time.Now()
 		}
 		// unreachableLocalProviders is touched only by the serialized local lane
 		// (cloud models skip the IsLocal-gated unreachable path), so it needs no lock.
@@ -293,7 +315,7 @@ scored latency averages. Cloud models skip warm-up.`,
 					// concurrent daemon on the shared state.db). The final flush after
 					// wg.Wait() persists the tail, including on cancellation.
 					resultBuf = append(resultBuf, buildExerciseResultRow(runID, o))
-					if len(resultBuf) >= exerciseResultBatchSize {
+					if shouldFlushExerciseBuf(len(resultBuf), time.Since(lastFlush)) {
 						flushResultBuf()
 					}
 				},

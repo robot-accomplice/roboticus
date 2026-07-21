@@ -30,6 +30,30 @@ func mandatoryFloorDefs(pruner ToolPruner) []llm.ToolDef {
 	return nil
 }
 
+// CohesionProvider is the optional interface a ToolPruner implements to supply capability-cohesion
+// additions: tool defs that MUST accompany a related tool already on the surface because the
+// capability is only coherent as a whole set. The native browser working set is the motivating case:
+// you cannot browser_click a page you were never given browser_read_page to observe, and navigate
+// alone forces URL-guessing. Applied past the MaxTools cap like the mandatory floor, so the framework
+// delivers a supplied capability whole rather than as a prunable fragment the model must reassemble
+// via request_tools (a call weaker local models do not reliably make).
+type CohesionProvider interface {
+	CohesionDefs(selectedNames []string) []llm.ToolDef
+}
+
+// cohesionDefs asks the pruner for cohesion additions given the currently-selected surface, or nil.
+func cohesionDefs(pruner ToolPruner, selected []llm.ToolDef) []llm.ToolDef {
+	cp, ok := pruner.(CohesionProvider)
+	if !ok {
+		return nil
+	}
+	names := make([]string, 0, len(selected))
+	for _, d := range selected {
+		names = append(names, d.Function.Name)
+	}
+	return cp.CohesionDefs(names)
+}
+
 // ensureFloorPresent appends any floor tool def missing from defs. Runs as the
 // final step of every applyToolPolicy path (after filtering, truncation, and the
 // read-only filter) so the floor is guaranteed regardless of how the surface was
@@ -115,6 +139,11 @@ func (p TurnEnvelopePolicy) applyToolPolicy(ctx context.Context, session *Sessio
 	// shaped the surface. It overrides the MaxTools cap and read-only filter, the
 	// same way operator pins do.
 	defs = ensureFloorPresent(defs, floor)
+	// Capability cohesion: a framework-supplied capability that is only coherent as a set (the native
+	// browser working set) travels whole, past the MaxTools cap and the focused-web-read filter, so the
+	// model is never handed a fragment (navigate without read_page) it must reassemble via request_tools.
+	// Same append-if-missing, override-the-cap semantics as the mandatory floor.
+	defs = ensureFloorPresent(defs, cohesionDefs(pruner, defs))
 	stats.CandidatesSelected = len(defs)
 	session.SetSelectedToolDefs(defs)
 	return stats, nil

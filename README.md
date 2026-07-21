@@ -28,7 +28,7 @@
 
 Roboticus is an autonomous agent runtime that ships as a single Go binary backed by a single SQLite database. It manages its own personality, memory, tools, scheduling, financial operations, and multi-channel communication. It runs local-first out of the box — a bundled llama.cpp chat sidecar and nomic embedder sidecar mean no external dependencies and no Ollama; cloud providers are optional, added by API key. Local models install from HuggingFace or Hugging Bay through a selectable catalog source.
 
-**Multi-model routing** | **5-tier memory** | **8 channels** | **15-guard output pipeline** | **Selectable model catalog** | **On-chain wallet** | **Full dashboard SPA**
+**Multi-model routing** | **5-tier memory** | **7 channels** | **15-guard output pipeline** | **Selectable model catalog** | **On-chain wallet** | **Full dashboard SPA**
 
 ### Universal product rule
 
@@ -383,7 +383,7 @@ port = 18789
 bind = "localhost"
 
 [models]
-primary = "bundled-chat/bundled-local"   # bundled llama.cpp sidecar — local-first, no API key, no Ollama
+primary = "bundled-llama.cpp/Qwen2.5-1.5B-Instruct-Q4_K_M.gguf"   # bundled llama.cpp sidecar (names the real GGUF); local-first, no API key, no Ollama. `roboticus setup` writes this for you.
 fallbacks = ["openai/gpt-4o-mini", "anthropic/claude-sonnet-4-20250514"]
 
 [models.routing]

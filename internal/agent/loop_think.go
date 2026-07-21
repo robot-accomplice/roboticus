@@ -33,33 +33,58 @@ func (l *Loop) recordPromptInventory(ctx context.Context, req *llm.Request) {
 	if req == nil {
 		return
 	}
-	l.mu.Lock()
-	already := l.promptInventoryRecorded
-	l.promptInventoryRecorded = true
-	l.mu.Unlock()
-	if already {
-		return
-	}
 	obs := llm.InferenceObserverFromContext(ctx)
 	if obs == nil {
 		return
 	}
-	systemPrompt, ok := assembledSystemPrompt(req.Messages)
-	if !ok {
-		return
+
+	// Stable prefix: byte-stable within a session, so record its inventory once.
+	if systemPrompt, ok := assembledSystemPrompt(req.Messages); ok {
+		l.mu.Lock()
+		already := l.promptInventoryRecorded
+		l.promptInventoryRecorded = true
+		l.mu.Unlock()
+		if !already {
+			l.emitPromptBand(obs, "system_prompt_assembled",
+				"captured the assembled system-prompt section inventory + content hash",
+				"Recorded the model-facing STABLE system-prompt prefix's section list, total size, and a content fingerprint so prompt duplication, bloat, or drift can be diagnosed from recorded state.",
+				systemPrompt)
+		}
 	}
-	inv := BuildPromptInventory(systemPrompt)
-	details := PromptInventoryDetails(inv)
+
+	// Dynamic grounding tail (## Active Skill Guidance, proof obligations, capability snapshot, runtime
+	// metadata) is injected as its OWN system message AFTER the tool catalog and VARIES per turn. A
+	// one-shot guard would capture only the first turn's tail and miss the very section an RCA needs to
+	// confirm from recorded state whether the matched skill body actually reached the model on a given
+	// turn. So re-record it whenever its content hash changes.
+	if tail, ok := assembledDynamicTail(req.Messages); ok {
+		inv := BuildPromptInventory(tail)
+		l.mu.Lock()
+		changed := inv.SHA256 != l.dynamicTailHash
+		l.dynamicTailHash = inv.SHA256
+		l.mu.Unlock()
+		if changed {
+			l.emitPromptBand(obs, "dynamic_grounding_assembled",
+				"captured the assembled dynamic grounding-tail inventory + content hash",
+				"Recorded the per-turn DYNAMIC system tail (skill guidance, proof obligations, capability snapshot, runtime metadata) section list, total size, and a content fingerprint so an RCA can confirm from recorded state whether the matched skill body reached the model this turn.",
+				tail)
+		}
+	}
+}
+
+// emitPromptBand records one model-facing prompt band (the stable prefix or the dynamic grounding tail)
+// as a diagnostics event: its section inventory, total size, and content hash, plus the sanitized full
+// text when the ROBOTICUS_DIAG_PROMPT_FULLTEXT gate is set. Dedup is the CALLER's concern (the stable
+// prefix records once; the dynamic tail records whenever its hash changes), so this helper only builds
+// and emits.
+func (l *Loop) emitPromptBand(obs llm.InferenceObserver, event, summary, detail, text string) {
+	details := PromptInventoryDetails(BuildPromptInventory(text))
 	if os.Getenv(promptFullTextEnvVar) == "1" {
 		// Boundary-stripped so the captured text never carries the per-turn
 		// [BOUNDARY:<hex>] nonces into the diagnostics store.
-		details["full_text"] = StripBoundaryMarkers(systemPrompt)
+		details["full_text"] = StripBoundaryMarkers(text)
 	}
-	obs.RecordEvent("system_prompt_assembled", "ok",
-		"captured the assembled system-prompt section inventory + content hash",
-		"Recorded the model-facing system prompt's section list, total size, and a content fingerprint so prompt duplication, bloat, or drift can be diagnosed from recorded state.",
-		details,
-	)
+	obs.RecordEvent(event, "ok", summary, detail, details)
 }
 
 // assembledSystemPrompt returns the model-facing system prompt from the request
@@ -71,6 +96,20 @@ func (l *Loop) recordPromptInventory(ctx context.Context, req *llm.Request) {
 func assembledSystemPrompt(messages []llm.Message) (string, bool) {
 	for _, m := range messages {
 		if m.ContextKind == llm.ContextKindSystem {
+			return m.Content, true
+		}
+	}
+	return "", false
+}
+
+// assembledDynamicTail returns the model-facing DYNAMIC grounding tail: the separate system message
+// (ContextKind == llm.ContextKindDynamicGrounding) the daemon injects AFTER the tool catalog so the
+// stable prefix stays byte-stable for the KV cache. It carries the per-turn "## Active Skill Guidance"
+// (matched instruction-skill body), proof obligations, capability snapshot, and runtime metadata, none
+// of which the stable-prefix capture sees.
+func assembledDynamicTail(messages []llm.Message) (string, bool) {
+	for _, m := range messages {
+		if m.ContextKind == llm.ContextKindDynamicGrounding {
 			return m.Content, true
 		}
 	}
@@ -110,7 +149,21 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 	// Matches Rust's sanitize_model_output pipeline.
 	resp.Content = SanitizeModelOutput(resp.Content, l.config.BoundarySecret, l.injection)
 	l.applyTextFallbackToolCalls(ctx, req, resp)
-	l.applyLittleLambBackstop(ctx, req, resp, draftWarrantsConstrainedRouter(session, resp.Content))
+	// Ref-space shaping 2B: if the primary decode emitted a browser actuation on a ref that is not in the
+	// live read set (a fabrication the native decoder produced by ignoring the 2A ref enum), re-ground it
+	// through the ref-constrained decode before anything else acts on it. Runs first so the no-tool
+	// backstop sees the already-grounded (or dropped) call.
+	l.enforceGroundedActuationRef(ctx, req, resp)
+	// Narrate-stop perseverance: mid-web-workflow (a live read set exists) a no-tool-call turn is often
+	// the model narrating its next action instead of emitting it ("Next, I will fill in Full Name...")
+	// and finalizing at the form. That is a SHAPING gap the phrase-based draftWarrantsConstrainedRouter
+	// misses on turns not classified as direct-execution, so pass the web-actuation context as an
+	// execution-context qualifier: narration (a promissory draft) is force-routed to the constrained
+	// router, while a SUBSTANTIVE answer on the same turn is still trusted and kept. Passing it as a
+	// blanket OR here (as this did through v1.6.0 HEAD) reinstated the v1.3.9 over-fire regression by
+	// force-tooling correct final answers on every post-read turn.
+	midWebActuationTurn := l.browser != nil && len(l.browser.CurrentRefs()) > 0
+	l.applyLittleLambBackstop(ctx, req, resp, draftWarrantsConstrainedRouter(session, resp.Content, midWebActuationTurn))
 
 	route := routeForInferenceOutcome(req.Model, resp.Provider, resp.Model)
 	logThinkResponse(turn, session, route, resp)
@@ -122,9 +175,13 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 		return action, nil
 	}
 
+	// nonTerminalFiller is placeholder scaffolding only ("...", "[assistant message]") — malformed
+	// output that must not persist. The brittle isPromissoryAssistantContent phrase-matcher that used
+	// to also gate here was the failing continuation detector the RCA indicts; it is removed. Multi-step
+	// continuation is now handled by shaping (stepPersisting returns to think with tools live so the
+	// model chains naturally) and the reflect finalizer, not by matching future-tense prose.
 	placeholderOnly := isPlaceholderAssistantContent(resp.Content)
-	promissoryOnly := isPromissoryAssistantContent(resp.Content)
-	nonTerminalFiller := placeholderOnly || (promissoryOnly && isDirectExecutionTurn(session))
+	nonTerminalFiller := placeholderOnly
 	toolResultsSeen := toolResultCount(session)
 	if l.detectSameRouteNoProgress(ctx, route, resp, nonTerminalFiller, toolResultsSeen) {
 		// F-A5: before giving up, try to ADVANCE off this dead route to a fallback.
@@ -156,22 +213,6 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 		return ActionAct, nil
 	}
 
-	if promissoryOnly && toolResultsSeen > 0 {
-		artifact := session.BuildContinuationArtifact(strings.TrimSpace(resp.Content), continuationInstruction)
-		session.SetContinuationArtifact(&artifact)
-		if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
-			obs.RecordEvent("think_continues_execution", "warning",
-				"post-tool think returned promissory execution text",
-				"The normal think phase described a future execution step after tool evidence instead of finalizing, so the framework treated it as continuation state.",
-				map[string]any{
-					"source": "promissory_think",
-					"reason": strings.TrimSpace(resp.Content),
-				},
-			)
-		}
-		return ActionThink, nil
-	}
-
 	// Final placeholder-only content is malformed model output; retry instead of
 	// committing it to history or returning it to the user.
 	if nonTerminalFiller {
@@ -191,17 +232,35 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 		return ActionThink, nil
 	}
 
-	// Add assistant response to session history.
-	//
-	// Defensive scrub: the line-aware detectContinueExecution lives in
-	// the reflect phase, not here. If the model nevertheless emits the
-	// sentinel during a normal think turn (e.g. a regression in prompt
-	// shaping), scrubControlSentinels strips it before persistence so
-	// the literal control token never reaches user-visible chat
-	// (R-AGENT-198).
-	session.AddAssistantMessageWithPhase(scrubControlSentinels(resp.Content), nil, "think")
+	// CONTINUE_EXECUTION is a model-EMITTED control sentinel (semantic, NOT a phrase heuristic): the
+	// model explicitly asks for another execution pass. Post-tool finalization now happens in think
+	// (the model chains with tools live), so this control — previously handled only in the reflect
+	// phase — must be honored here too, or the model's explicit "keep going" is dropped and the turn
+	// finalizes prematurely. Distinct from the removed isPromissoryAssistantContent phrase-matcher:
+	// this fires only on an explicit sentinel the model itself emits.
+	if taken, remainder := detectContinueExecution(resp.Content); taken {
+		artifact := session.BuildContinuationArtifact(remainder, continuationInstruction)
+		session.SetContinuationArtifact(&artifact)
+		return ActionThink, nil
+	}
 
-	// No tool calls — this is a final response.
+	// No tool calls: the model has stopped acting. A NON-EMPTY answer is the model's grounded final
+	// response — it had tools live and CHOSE to answer rather than chain, and it already passed the
+	// structured required-evidence gate above — so finalize it directly: no redundant second inference,
+	// no answer drift from re-synthesizing a good answer. Only an EMPTY answer that has tool evidence to
+	// synthesize is handed to the reflect FINALIZER, whose tools-disabled LLM synthesis is a grounded
+	// answer (better than the deterministic synthesizeFromToolResults skeleton) for the weak-model empty
+	// case. This is a code-forced refinement of the design vote's "reflect-as-finalizer" (which would
+	// re-infer EVERY no-tool turn, doubling inference and risking drift); see .swarm/bus/escalations.md.
+	if strings.TrimSpace(resp.Content) == "" && toolResultsSeen > 0 {
+		return ActionReflect, nil
+	}
+
+	// Defensive scrub: the line-aware detectContinueExecution lives in the reflect phase, not here.
+	// If the model nevertheless emits the sentinel during a normal think turn (e.g. a regression in
+	// prompt shaping), scrubControlSentinels strips it before persistence so the literal control
+	// token never reaches user-visible chat (R-AGENT-198).
+	session.AddAssistantMessageWithPhase(scrubControlSentinels(resp.Content), nil, "think")
 	return ActionFinish, nil
 }
 
@@ -233,6 +292,13 @@ func (l *Loop) buildThinkRequest(ctx context.Context, session *Session) *llm.Req
 		req = l.context.BuildRequest(session)
 	}
 	applyRequestControlsFromContext(ctx, req)
+	// Shape the browser actuation ref space at generation: constrain each browser actuation tool's
+	// `ref` parameter to the live ref set from the latest read (and drop the selector), so a fabricated
+	// ref cannot be formed by a schema-honoring decoder rather than being caught after the fact. No-op
+	// when there is no browser or no read has run since the last navigation.
+	if l.browser != nil {
+		constrainBrowserRefsToLiveSet(req.Tools, l.browser.CurrentRefs())
+	}
 	// F-A5: carry any routes this turn has excluded after a no-progress churn so the
 	// selector advances to a fallback instead of re-churning the dead route.
 	l.mu.Lock()
@@ -260,59 +326,6 @@ func (l *Loop) buildThinkRequest(ctx context.Context, session *Session) *llm.Req
 		}
 	}
 	return req
-}
-
-// logThinkRequest emits the turn-by-turn send-side instrumentation.
-//
-// v1.0.6: turn-by-turn instrumentation. Pre-v1.0.6 these log
-// lines existed at DEBUG level without content snippets, so an
-// operator watching live `roboticus serve` couldn't see WHICH
-// specific user message reached the model on a given turn.
-// That made the empty-prompt bug (where the user's request was
-// being silently dropped from the LLM context due to budget
-// underflow) invisible from the operator's perspective until the
-// behavioral soak surfaced it after months. Promoting these to
-// INFO with truncated content snippets means an operator
-// running serve can now grep "agent loop: send/recv" and
-// reconstruct the exact request/response of every turn — which
-// would have caught the empty-prompt bug on first reproduction.
-//
-// Snippet length cap: 200 chars on each end of the
-// representative content. Keeps log volume sane while
-// preserving enough text for operators to recognize the
-// scenario.
-func logThinkRequest(turn int, session *Session, req *llm.Request) {
-	lastUserSnippet := lastRoleSnippet(req.Messages, "user", 200)
-	lastSystemSnippet := lastRoleSnippet(req.Messages, "system", 100)
-	log.Info().
-		Int("turn", turn).
-		Str("session", session.ID).
-		Str("llm", routeForInferenceOutcome(req.Model, "", "")).
-		Int("tools_in_request", len(req.Tools)).
-		Int("messages", len(req.Messages)).
-		Str("model", req.Model).
-		Str("last_user", lastUserSnippet).
-		Str("last_system_prefix", lastSystemSnippet).
-		Msg("agent loop: sending LLM request")
-}
-
-// logThinkResponse emits the turn-by-turn receive-side instrumentation.
-func logThinkResponse(turn int, session *Session, route string, resp *llm.Response) {
-	respSnippet := resp.Content
-	if len(respSnippet) > 200 {
-		respSnippet = respSnippet[:200] + "…"
-	}
-	log.Info().
-		Int("turn", turn).
-		Str("session", session.ID).
-		Str("llm", route).
-		Str("provider", resp.Provider).
-		Int("tool_calls", len(resp.ToolCalls)).
-		Int("content_len", len(resp.Content)).
-		Str("finish_reason", resp.FinishReason).
-		Str("model", resp.Model).
-		Str("content_preview", respSnippet).
-		Msg("agent loop: LLM response received")
 }
 
 // advanceOffChurningRoute excludes a no-progress route for the rest of the turn so the

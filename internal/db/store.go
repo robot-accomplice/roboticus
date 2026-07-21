@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -289,6 +290,9 @@ func isInMemoryPath(dbPath string) bool {
 // writer, recording the lock-hold duration and logging writer-contention signals
 // (Rule 14): a long hold here stalls every other subsystem's writes.
 func (s *Store) ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error) {
+	if s == nil {
+		return nil, ErrNilStore
+	}
 	release := s.gate.acquire(ctx)
 	start := time.Now()
 	res, err := s.writeDB.ExecContext(ctx, query, args...)
@@ -328,12 +332,22 @@ func (s *Store) runStartupStepWithDerivedRepair(ctx context.Context, step func()
 // observe a transaction's UNCOMMITTED writes use the *sql.Tx handle directly, not
 // this method.
 func (s *Store) QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error) {
+	if s == nil {
+		return nil, ErrNilStore
+	}
 	return s.readDB.QueryContext(ctx, query, args...)
 }
 
 // QueryRowContext executes a single-row read on the concurrent read pool. See
 // QueryContext on read-your-writes visibility.
 func (s *Store) QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row {
+	if s == nil {
+		// Unlike its siblings, this signature has NO error channel, and an erroring sql.Row cannot
+		// be constructed (its fields are unexported). Returning nil only moves the nil dereference
+		// into the caller's Scan. So fail loudly HERE, where the message can name the cause: today
+		// this same call panics anyway, just cryptically, several frames deep inside database/sql.
+		panic("db: QueryRowContext on a nil *Store: " + nilStoreRemedy)
+	}
 	return s.readDB.QueryRowContext(ctx, query, args...)
 }
 
@@ -397,3 +411,20 @@ func (s *Store) InTx(ctx context.Context, fn func(tx *sql.Tx) error) error {
 	}
 	return nil
 }
+
+// ErrNilStore is returned when a method is called on a nil *Store.
+//
+// This exists because of Go's typed-nil trap: a nil *Store assigned to an interface (core.DBExecer,
+// db.Querier) produces a NON-nil interface, so every `if store != nil` guard downstream passes and
+// the first call dereferences the nil receiver. Optional-store call sites are ordinary here --
+// OpenStoreFromConfig/OpenStoreOptional legitimately return (nil, noop, nil) when no database is
+// configured -- so the trap is reachable from normal code, not just from a mistake.
+//
+// Guarding at the receiver kills the class at its source: helpers like cmdutil.StoreExecer and
+// db.QuerierOrNil, which collapse a nil *Store to a true nil interface, become a convenience rather
+// than the only thing standing between an optional store and a panic.
+var ErrNilStore = errors.New("db: nil *Store")
+
+// nilStoreRemedy names the fix in the one place that can only panic.
+const nilStoreRemedy = "the store is optional here and was not opened; " +
+	"pass it through db.QuerierOrNil / cmdutil.StoreExecer, or guard before the call"

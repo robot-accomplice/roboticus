@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
+	"roboticus/internal/api/routes"
 	"strings"
 	"time"
 
@@ -12,6 +14,61 @@ import (
 
 	"roboticus/internal/core"
 )
+
+// browserOriginLoopback reports whether an Origin header names one of the daemon's own loopback
+// origins (any port), mirroring websocketOriginPatterns. A dashboard served by the daemon, or a local
+// dev UI on another loopback port, matches; a page on a remote site never does.
+func browserOriginLoopback(origin string) bool {
+	u, err := url.Parse(strings.TrimSpace(origin))
+	if err != nil || u.Host == "" {
+		return false
+	}
+	switch u.Hostname() {
+	case "localhost", "127.0.0.1", "::1":
+		return true
+	}
+	return false
+}
+
+// SameOriginGuard REFUSES a cross-origin browser request before it reaches any route.
+//
+// This closes a drive-by RCE: APIKeyAuth authorizes any LOOPBACK RemoteAddr when no API key is set (the
+// out-of-the-box state), and a fetch() from any website the operator has open originates from their
+// browser, so it IS loopback and IS authorized. The WebSocket upgrade has always been origin-checked
+// (websocketOriginPatterns); the REST surface was not, so a page on any site could POST
+// plugin-install-from-url and then execute it.
+//
+// CORS cannot close this: on a disallowed origin CORSMiddleware still calls next (it only withholds the
+// Access-Control headers), so the side effect fires and the browser merely cannot read the response.
+// Only refusing the request works. A browser always sends Origin on a cross-origin fetch and cannot
+// forge or omit it, so an unrecognized Origin is definitionally a remote page driving the daemon.
+//
+// Allowed through: requests with NO Origin (CLI, curl, MCP, not browsers); the daemon's own loopback
+// origins (its dashboard, and a local dev UI on another loopback port); and any origin the operator
+// EXPLICITLY allowlisted in cors.allowed_origins, including "*": an operator who opens it wide has
+// made a deliberate choice, whereas the danger was that "*" used to be the silent DEFAULT.
+func SameOriginGuard(allowedOrigins []string) func(http.Handler) http.Handler {
+	allowed := make(map[string]bool, len(allowedOrigins))
+	wildcard := false
+	for _, o := range allowedOrigins {
+		o = strings.TrimSpace(o)
+		if o == "*" {
+			wildcard = true
+			continue
+		}
+		allowed[o] = true
+	}
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			origin := r.Header.Get("Origin")
+			if origin == "" || wildcard || allowed[origin] || browserOriginLoopback(origin) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			http.Error(w, `{"error":"cross-origin request refused"}`, http.StatusForbidden)
+		})
+	}
+}
 
 // CORSMiddleware handles cross-origin requests. If allowedOrigins is empty,
 // the middleware permits same-origin requests only (no Access-Control headers).
@@ -75,6 +132,7 @@ func APIKeyAuth(apiKey string) func(http.Handler) http.Handler {
 				host, _, _ := net.SplitHostPort(r.RemoteAddr)
 				ip := net.ParseIP(host)
 				if ip != nil && ip.IsLoopback() {
+					r = r.WithContext(routes.WithUnauthenticatedLoopback(r.Context()))
 					next.ServeHTTP(w, r)
 					return
 				}

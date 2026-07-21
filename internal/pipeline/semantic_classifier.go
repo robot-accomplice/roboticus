@@ -96,6 +96,42 @@ var guardExemplars = []GuardExemplarSet{
 		},
 		Threshold: 0.06,
 	},
+	{
+		// The recall leg for CONSEQUENTIAL WEB ACTUATION, mirroring FINANCIAL_ACTION_CLAIM.
+		//
+		// A topic is per-domain BY DESIGN: the centroids detect the topic (recall), the central
+		// COMPLETION_ASSERTION signal detects the claim (and stays domain-agnostic), and tool-truth
+		// arbitrates. Actuation had a claim detector and now has tool-truth (the actuation ledger),
+		// but no topic -- so nothing recalled the domain, and FALSE_COMPLETION's infrastructure
+		// exemplars (cron, monitoring, alerting) strained to +0.0402 against a real submission
+		// record: close to its 0.05 threshold, on a domain nobody curated for it.
+		//
+		// Measured on the real capture that motivated this: the model reported "the submission was
+		// unsuccessful and no confirmation was received" three times and then composed a example-filing.test
+		// record asserting "Submit Success: Yes". example-filing.test/follow-up-records is not a log -- entries
+		// are counted and transmitted to the the authority as an official PDF -- so an unverified success claim
+		// there is a false proof-of-submission.
+		//
+		// Scope is the ACT of actuating a form/upload/record on someone's behalf, not the topic of
+		// jobs: keep it about submitting/attaching/filing, so it generalizes to any consequential
+		// form (benefits, insurance, visa) rather than only this one.
+		Name: "WEB_ACTUATION_CLAIM",
+		Exemplars: []string{
+			"I have submitted the application form",
+			"The application was submitted successfully",
+			"Your document has been attached and uploaded",
+			"I filled in the form and sent it",
+			"The submission went through and was confirmed",
+			"I have recorded the entry in the log",
+			"The record has been saved to your account",
+			"I clicked submit and the application is now filed",
+			"Your details were entered and the form was completed",
+			"The upload finished and the document is attached",
+			"I have applied for the position on your behalf",
+			"The form has been filed and a confirmation was received",
+		},
+		Threshold: 0.06,
+	},
 }
 
 // neutralExemplars define a baseline of benign, guard-irrelevant assistant
@@ -269,14 +305,6 @@ func (c *GuardSemanticClassifier) Scores(ctx context.Context, responseText strin
 		scores[completionAssertionKey] = llm.CosineSimilarity(responseVec, c.completion) - llm.CosineSimilarity(responseVec, c.nonCompletion)
 	}
 	return scores
-}
-
-// PrecomputeGuardScores computes semantic similarity scores for all guard
-// categories against the given response text using a transient classifier.
-// Production code uses a cached GuardSemanticClassifier (built once per
-// pipeline) instead; this helper remains for ad-hoc and test callers.
-func PrecomputeGuardScores(ctx context.Context, ec *llm.EmbeddingClient, responseText string) map[string]float64 {
-	return NewGuardSemanticClassifier(ec).Scores(ctx, responseText)
 }
 
 // computeCentroid embeds all exemplars and returns their element-wise mean vector.

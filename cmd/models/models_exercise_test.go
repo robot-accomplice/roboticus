@@ -339,3 +339,56 @@ func TestFormatExercisePreviewRendersChatRoleTokenAsLabel(t *testing.T) {
 		t.Fatalf("preview = %q, want role label", preview)
 	}
 }
+
+// #9: the exercise buffer must flush not only by COUNT (16, for db-contention) but
+// also by TIME, so a crash during a slow local run (rows ~30-60s apart) loses ~one
+// row, not a full 15-row batch — without per-row locking on a fast cloud burst.
+func TestShouldFlushExerciseBuf(t *testing.T) {
+	cases := []struct {
+		name  string
+		n     int
+		since time.Duration
+		want  bool
+	}{
+		{"empty never flushes", 0, time.Hour, false},
+		{"count trigger regardless of time", exerciseResultBatchSize, 0, true},
+		{"over count", exerciseResultBatchSize + 5, 0, true},
+		{"time trigger under count", 1, exerciseResultFlushInterval, true},
+		{"fresh partial batch waits", 3, exerciseResultFlushInterval / 2, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := shouldFlushExerciseBuf(tc.n, tc.since); got != tc.want {
+				t.Fatalf("shouldFlushExerciseBuf(%d, %v) = %v, want %v", tc.n, tc.since, got, tc.want)
+			}
+		})
+	}
+}
+
+// churn: multi-pass ReAct turns (calls>1, no retries) are legitimate reasoning and
+// must NOT count as wasted; only guard/verifier/fallback/replay re-calls are churn.
+func TestComputeChurn(t *testing.T) {
+	rows := []churnTurnRow{
+		{turnID: "aaaa1111", modelCalls: 3},                                       // 3 legit passes, 0 wasted
+		{turnID: "bbbb2222", modelCalls: 4, guardRetries: 1, fallbacks: 1},        // 2 wasted
+		{turnID: "cccc3333", modelCalls: 2, verifierRetries: 1, replaySuppressions: 2}, // 3 wasted
+	}
+	r := computeChurn("sess-1", rows)
+	if r.turns != 3 || r.totalCalls != 9 {
+		t.Fatalf("turns/totalCalls = %d/%d, want 3/9", r.turns, r.totalCalls)
+	}
+	if r.wastedCalls != 5 {
+		t.Fatalf("wastedCalls = %d, want 5 (0+2+3); legit multi-pass must not count", r.wastedCalls)
+	}
+	if r.guardRetries != 1 || r.verifierRt != 1 || r.fallbacks != 1 || r.replaySupp != 2 {
+		t.Fatalf("cause breakdown wrong: %+v", r)
+	}
+	if got := r.churnRatio(); got < 0.55 || got > 0.56 {
+		t.Fatalf("churnRatio = %.4f, want 5/9 ~= 0.5556", got)
+	}
+	// A clean session (all legit passes) is 0% churn.
+	clean := computeChurn("s", []churnTurnRow{{modelCalls: 3}, {modelCalls: 1}})
+	if clean.wastedCalls != 0 || clean.churnRatio() != 0 {
+		t.Fatalf("clean session must be 0%% churn, got wasted=%d ratio=%.2f", clean.wastedCalls, clean.churnRatio())
+	}
+}

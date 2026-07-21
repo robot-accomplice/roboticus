@@ -33,7 +33,7 @@ import (
 func SetLocalChatHostModel(ctx context.Context, store DBExecer, gguf GGUFSpecConfig, chatProviderName string) (string, error) {
 	var path string
 	err := RunSerializedConfigWrite(ctx, func() error {
-		cfg, e := LoadConfigFromFile(ConfigFilePath())
+		cfg, e := LoadConfigOrSeed(ConfigFilePath())
 		if e != nil {
 			return fmt.Errorf("load config: %w", e)
 		}
@@ -67,7 +67,7 @@ func syncBundledChatPrimary(cfg *Config, chatProviderName, ggufFile string) {
 func DisableLocalChatHost(ctx context.Context, store DBExecer) (string, error) {
 	var path string
 	err := RunSerializedConfigWrite(ctx, func() error {
-		cfg, e := LoadConfigFromFile(ConfigFilePath())
+		cfg, e := LoadConfigOrSeed(ConfigFilePath())
 		if e != nil {
 			return fmt.Errorf("load config: %w", e)
 		}
@@ -86,7 +86,7 @@ func DisableLocalChatHost(ctx context.Context, store DBExecer) (string, error) {
 // and remove. Returns the config path written.
 func writeModelsConfig(ctx context.Context, store DBExecer, cfg Config) (string, error) {
 	path := selectedConfigPath(ConfigFilePath())
-	merged, err := LoadConfigFromFile(path)
+	merged, err := LoadConfigOrSeed(path)
 	if err != nil {
 		return "", fmt.Errorf("load config: %w", err)
 	}
@@ -127,7 +127,7 @@ func writeModelsConfig(ctx context.Context, store DBExecer, cfg Config) (string,
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return path, fmt.Errorf("create config dir: %w", err)
 	}
-	if err := atomicWriteFile(path, tomlBytes, 0o644); err != nil {
+	if err := atomicWriteFile(path, tomlBytes, ConfigFilePerm); err != nil {
 		return path, fmt.Errorf("write config file: %w", err)
 	}
 	return path, nil

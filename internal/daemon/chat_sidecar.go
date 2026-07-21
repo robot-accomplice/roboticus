@@ -10,7 +10,6 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/core"
-	"roboticus/internal/hardware"
 	"roboticus/internal/llm"
 	"roboticus/internal/proc"
 )
@@ -141,6 +140,21 @@ func (d *Daemon) RestartChatSidecar(ctx context.Context) error {
 // CPU binary) so it goes straight to runChatSidecar. The fallback is INFORMED (logged + surfaced via
 // the chat-sidecar state), never a silent degrade.
 func (d *Daemon) runChatWithGPUFallback(ctx context.Context, cpuBin string, spec llm.GGUFSpec, tuning chatSidecarTuning) {
+	// Provision the pinned GGUF up front on the durable ctx, BEFORE the probe-timed GPU attempt
+	// below. chatGPUProbeWindowFor sizes its window for MODEL LOAD (base 90s + 4s/GB), but the GPU
+	// goroutine runs ProvisionGGUF (the DOWNLOAD) inside that same probe-timed gpuCtx. For a large
+	// model on anything but a fast link the download alone exceeds the load window (a ~8.5GB GGUF at
+	// ~46MB/s is ~185s vs a 122s window), so the probe timer fires mid-download, cancels gpuCtx, and
+	// aborts the in-flight download (context canceled) -- discarding the file so the model can NEVER
+	// provision on the GPU path. Downloading here on ctx (cancelled only by daemon shutdown) means the
+	// probe-timed serve times only the load; the inner ProvisionGGUF calls are then fast idempotent
+	// no-ops (sha256 already matches). The download stays interruptible by shutdown via ctx.
+	if err := llm.ProvisionGGUF(ctx, spec, llm.BundledGGUFPath(d.cfg, spec), provisionHTTPClient(), func(msg string) {
+		log.Info().Str("chat_host", "provision").Msg(msg)
+	}, nil); err != nil {
+		log.Error().Err(err).Msg("chat host GGUF provisioning failed; local chat route stays unavailable")
+		return
+	}
 	if gpuBin := llm.ChatSidecarGPUBinaryPath(d.cfg); gpuBin != "" {
 		// The ACTUAL deployed backend (cuda/rocm/sycl/vulkan), so fallback logs name the real
 		// backend that failed instead of a hardcoded "Vulkan" (an RCA-blind mislabel on an AMD/
@@ -408,58 +422,6 @@ const (
 // with no multi-slot KV-cache multiplication. threads is the resolved CPU generation
 // thread count (see resolveChatThreads): host-scaled, not a fixed value that
 // throttled a large model on a many-core host.
-// chatSidecarTuning is the resolved, config-overridable llama-server invocation
-// tuning for the chat sidecar. Every value is config-driven (models.local_chat_host.*)
-// with a 0=AUTO fallback to the built-in default, so nothing is hardcoded at the call
-// site. Resolved once per (re)launch by resolveChatTuning.
-type chatSidecarTuning struct {
-	Threads         int
-	CtxSize         int
-	BatchSize       int
-	UbatchSize      int
-	GpuLayers       int
-	FlashAttn       bool
-	ReasoningBudget int
-	RepeatPenalty   float64
-}
-
-// resolveChatTuning maps config (with its 0/nil=AUTO knobs) to the concrete
-// llama-server tuning, applying the built-in defaults wherever the operator left a
-// knob unset. The host-ADAPTIVE knobs (RAM-sized --ctx-size, backend-gated
-// --flash-attn) are derived by the mechanic-owned functions in sidecar_tuning.go
-// from a host snapshot (internal/hardware), so the same derivation the daemon launches
-// is the one the mechanic reports.
-func resolveChatTuning(cfg *core.Config) chatSidecarTuning {
-	return resolveChatTuningFor(cfg, hardware.Detect(context.Background(), cfg))
-}
-
-// resolveChatTuningFor is resolveChatTuning with the host snapshot injected, so the
-// host-adaptive derivation is deterministically testable without touching the real
-// machine. resolveChatTuning passes a live hardware.Detect; the mechanic passes the
-// assessment it already computed.
-func resolveChatTuningFor(cfg *core.Config, a hardware.Assessment) chatSidecarTuning {
-	lh := cfg.Models.LocalChatHost
-	ctxSize := deriveChatCtxSize(lh.CtxSize, a.TotalRAMBytes)
-	return chatSidecarTuning{
-		Threads:         resolveChatThreads(cfg),
-		CtxSize:         ctxSize,
-		BatchSize:       knobOrDefault(lh.BatchSize, chatBatchSize),
-		UbatchSize:      knobOrDefault(lh.UbatchSize, chatUbatchSize),
-		GpuLayers:       resolveGpuLayers(lh.GpuLayers, a.GPU, a.GPUBinaryBundled), // AUTO: full offload where it actually happens (Metal; Vulkan only with the GPU binary)
-		FlashAttn:       resolveFlashAttn(lh.FlashAttn, a.GPU),
-		ReasoningBudget: deriveReasoningBudget(lh.ReasoningBudget, ctxSize),
-		RepeatPenalty:   deriveRepeatPenalty(lh.RepeatPenalty),
-	}
-}
-
-// knobOrDefault returns the operator's explicit value when set (>0), else the default.
-func knobOrDefault(knob, def int) int {
-	if knob > 0 {
-		return knob
-	}
-	return def
-}
-
 // probeChatHealth is the supervisor health probe: a bounded GET of llama-server's
 // /health on the chat port. Reuses the embedder's health-timeout and status-error
 // contract.

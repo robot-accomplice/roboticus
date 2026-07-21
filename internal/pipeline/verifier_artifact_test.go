@@ -38,7 +38,7 @@ func TestBuildVerificationContext_ExtractsEvidenceItems(t *testing.T) {
 	sess.AddUserMessage("Find the root cause and identify the affected systems.")
 	sess.SetMemoryContext("[Active Memory]\n\n[Retrieved Evidence]\n1. [semantic, 0.90] Billing service cache invalidation failed\n2. [relationship, 0.80] Billing Service depends_on Ledger Service\n\n[Gaps]\n- No relevant procedures or workflows found")
 
-	ctx := BuildVerificationContext(sess)
+	ctx := BuildVerificationContext(sess, nil)
 	if len(ctx.EvidenceItems) != 2 {
 		t.Fatalf("expected 2 evidence items, got %+v", ctx.EvidenceItems)
 	}
@@ -98,7 +98,7 @@ func TestBuildVerificationContext_ExtractsExecutiveSections(t *testing.T) {
 		"Stopping criteria:\n- ship PR with tests (all tests green)\n" +
 		"\n[Retrieved Evidence]\n1. [semantic, 0.9] deploy doc\n")
 
-	ctx := BuildVerificationContext(sess)
+	ctx := BuildVerificationContext(sess, nil)
 	if len(ctx.UnresolvedQuestions) != 1 {
 		t.Fatalf("expected 1 unresolved question, got %+v", ctx.UnresolvedQuestions)
 	}

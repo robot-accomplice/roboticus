@@ -148,6 +148,16 @@ func (d *Daemon) Stop(s service.Service) error {
 		d.appState.MCP.CloseAll()
 	}
 
+	// Stop the managed browser so its CDP session (and any spawned child process)
+	// is released. Lazy-started on first tool use, so it may never have run — Stop
+	// is a no-op when it is not running. Done after the worker pool drains so no
+	// in-flight turn is still actuating the browser.
+	if d.appState != nil && d.appState.Browser != nil && d.appState.Browser.IsRunning() {
+		if err := d.appState.Browser.Stop(); err != nil {
+			log.Warn().Err(err).Msg("failed to stop managed browser on shutdown")
+		}
+	}
+
 	// Drain error bus last — it processes events from all other subsystems,
 	// so it must be the last to shut down.
 	if d.errBus != nil {

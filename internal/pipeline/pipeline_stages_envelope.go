@@ -68,7 +68,7 @@ func concreteDiagnosticsRecorderFromContext(ctx context.Context) *TurnDiagnostic
 // derived signal that depends on the subgoal set (RequiresActionPlan) is recomputed on the
 // task-only list.
 func (p *Pipeline) buildVerificationContext(session *Session) VerificationContext {
-	vctx := BuildVerificationContext(session)
+	vctx := BuildVerificationContext(session, p.intentSemantic)
 	vctx.CertaintyClassifier = p.certaintyClass
 	typed := classifySubgoals(p.intentSemantic, vctx.Subgoals)
 	vctx.Subgoals = taskSubgoals(typed)

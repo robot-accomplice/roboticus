@@ -19,6 +19,14 @@ type DBExecer interface {
 type ConfigPatchOptions struct {
 	ConfirmUnsafe          bool
 	AllowAuthorityMutation bool
+
+	// BackupExisting snapshots the current config before it is replaced.
+	//
+	// For callers that REPLACE the config wholesale (the setup wizard, a migration import) rather
+	// than patch it: a patch merges into what is already there, but a wholesale write discards it,
+	// so the operator's hand-tuned config is gone with nothing to restore from. Patch callers leave
+	// this false -- a .bak per `config set` would be pure churn.
+	BackupExisting bool
 }
 
 // UnsafeConfigChangeError reports a valid but unsafe config mutation that

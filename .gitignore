@@ -95,3 +95,6 @@ tmp-soak-suite/
 
 # Ephemeral working artifacts (logs, captures, packets, mockups) are never tracked
 tmp-*
+
+# Swarm coordination scaffold + message bus — ephemeral, per-session, never tracked
+.swarm/

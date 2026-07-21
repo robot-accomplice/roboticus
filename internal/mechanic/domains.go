@@ -7,6 +7,7 @@ import (
 
 	"roboticus/internal/core"
 	"roboticus/internal/db"
+	"roboticus/internal/llm"
 )
 
 // DomainDatabase and DomainConfig are the stable domain names used by the
@@ -153,18 +154,33 @@ type ConfigProposeResult struct {
 	DeadRefs []core.DeadModelRef `json:"dead_refs,omitempty"`
 }
 
-// deadRefActions renders dead model references as report-only Proposed actions.
-// Their reversal is explicit: the mechanic never auto-removes them; the operator
-// either configures the missing provider or removes the ref by hand.
+// deadRefActions renders dead model references as report-only Proposed actions,
+// each carrying the EXACT operator steps to resolve it. The mechanic deliberately
+// does NOT auto-edit a model reference: a "dead" ref becomes live the moment the
+// operator adds the missing provider (or re-enables the bundled chat host), so
+// silently removing it would discard their intent. Instead of dead-ending on
+// "needs your action", it hands over the precise next step so the finding is
+// actionable (charter: conclude -> recommend -> ACT).
 func deadRefActions(refs []core.DeadModelRef) []Action {
 	out := make([]Action, 0, len(refs))
 	for _, r := range refs {
 		out = append(out, Action{
-			Summary:  fmt.Sprintf("%s references dead provider: %s (%s)", r.Field, quote(r.Reference), r.Reason),
-			Reversal: "manual: needs your action; the mechanic never auto-removes a model reference (it may become live once you add the provider)",
+			Summary:     fmt.Sprintf("%s references dead provider: %s (%s)", r.Field, quote(r.Reference), r.Reason),
+			Reversal:    "the mechanic does not edit model references automatically",
+			Remediation: deadRefRemediation(r),
 		})
 	}
 	return out
+}
+
+// deadRefRemediation returns the exact steps to resolve a dead model reference:
+// repoint it to a configured provider, add the missing provider, or (for the
+// bundled chat host) re-enable the local host that provides it.
+func deadRefRemediation(r core.DeadModelRef) string {
+	if r.Provider == llm.BundledRuntimeName {
+		return "re-enable the bundled chat host that serves this route: `roboticus config set models.local_chat_host.enable true` (or repoint " + r.Field + " to a configured provider)"
+	}
+	return fmt.Sprintf("repoint %s to a configured provider (e.g. `roboticus config set %s <provider>/<model>`), or add the missing [providers.%s] entry so the reference resolves", r.Field, r.Field, r.Provider)
 }
 
 // ConfigApplyResult is the typed Detail of a config domain APPLY: the repairs
@@ -176,9 +192,17 @@ type ConfigApplyResult struct {
 	DeadRefs   []core.DeadModelRef `json:"dead_refs,omitempty"`
 }
 
+// configRepairsKey is the SINGLE Selection key shared by every config repair. The
+// config heal (core.ApplyConfigRepairs) rewrites the healable fields atomically —
+// applying a subset would leave a half-healed TOML — so config is accepted or
+// declined as a whole, not per field. One shared key gives the operator exactly
+// that all-or-nothing choice through the same per-item confirm surface.
+const configRepairsKey = "config:repairs"
+
 // configActions renders config repairs as unified Actions. Applied actions carry
 // the backup path as their reversal (restore the .bak); proposals describe the
-// would-be apply as the reversal path.
+// would-be apply as the reversal path. Every repair shares configRepairsKey so the
+// operator's confirm is one all-or-nothing decision for the atomic heal.
 func configActions(repairs []core.ConfigRepair, applied bool, backupPath ...string) []Action {
 	out := make([]Action, 0, len(repairs))
 	for _, r := range repairs {
@@ -195,7 +219,7 @@ func configActions(repairs []core.ConfigRepair, applied bool, backupPath ...stri
 				reversal = "restore the previous config from backups/"
 			}
 		}
-		out = append(out, Action{Summary: summary, Reversal: reversal})
+		out = append(out, Action{Key: configRepairsKey, Summary: summary, Reversal: reversal})
 	}
 	return out
 }

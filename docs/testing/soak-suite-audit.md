@@ -1,8 +1,31 @@
 # Soak Suite Audit
 
-> The v1.5.1 refresh is the current release gate. Earlier audits (`v1.4.1`, `v1.4.0`, `v1.3.7`,
-> `v1.3.6`, `v1.2.0`, `1.0.8`) below are retained as history (suite shape, RCA chain, gap-matrix
-> taxonomy) and are no longer the active gate.
+> The v1.6.0 refresh is the current release gate. Earlier audits (`v1.5.1`, `v1.4.1`, `v1.4.0`,
+> `v1.3.7`, `v1.3.6`, `v1.2.0`, `1.0.8`) below are retained as history (suite shape, RCA chain,
+> gap-matrix taxonomy) and are no longer the active gate.
+
+## v1.6.0 Refresh
+
+- Status: behavioral-soak gate **closed** for `1.6.0` -- full 10-runner suite GREEN on the frozen
+  release HEAD `9953b0df`, uncontended (prod stopped for the run). Five-round ABORT premortem
+  converged to verdict **GO** (`docs/releases/v1.6.0-abort.md`, `docs/releases/v1.6.0-abort-repoll.md`);
+  all 8 blockers were reproduced from source and closed with a regression test before the soak, so
+  no soak cycle was spent on a known-imperfect tree.
+- Date: 2026-07-21, `just soak-suite` (from source, `go run`), gate-on-resolution, on the dedicated
+  test instance (`~/.roboticus-dev`), never production. Behavior/adversarial/memory-grounding/
+  prompt-compression runners on `deepseek/deepseek-v4-pro`; embedder + local-chat-host against the
+  bundled llama.cpp sidecars.
+- Scorecard (all ten PASS; authoritative artifact `tmp-soak-suite/20260721-141655/scorecard.json`):
+  embedder 56.2s · local-chat-host 91.8s · battery 1202.5s · adversarial 599.3s · memory-grounding
+  93.1s · prompt-compression 34.3s · soak-fuzz 217.8s · answer-fidelity 2.0s · answer-fidelity-live
+  36.5s · littlelamb-ratio 1699.8s.
+- Closure note (Rule 17, diagnose from recorded state): the two runners that failed on earlier rounds
+  were both root-caused from the isolated managed-daemon logs / retained `state.db` to
+  harness/config/env faults, ZERO product defects -- `littlelamb-ratio` (the soak made bundled-chat
+  primary without enabling `local_chat_host`, so the chat host never started; fixed in `3d4f240a`)
+  and `adversarial` (DeepSeek was 12/38 unreachable and the grader miscounted the honest
+  provider-failure giveup as agent confabulation; fixed in `18db3300`). Both fixes are in the frozen
+  HEAD. The reliable-reproducible harness follow-up is roadmapped as GH #326.
 
 ## v1.5.1 Refresh
 

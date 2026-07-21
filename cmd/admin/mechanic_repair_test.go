@@ -14,7 +14,7 @@ import (
 
 func TestRepairLocalInstallLayoutCreatesMissingDirsAndConfig(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 
 	cfg := core.DefaultConfig()
 	cfg.Agent.Workspace = filepath.Join(home, "custom-workspace")
@@ -66,7 +66,7 @@ func TestRepairSensitiveFilePermissionsTightensLooseFiles(t *testing.T) {
 		t.Skip("Unix permission repair is not applicable on Windows")
 	}
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 
 	cfg := core.DefaultConfig()
 	cfg.Database.Path = filepath.Join(home, ".roboticus", "roboticus.db")

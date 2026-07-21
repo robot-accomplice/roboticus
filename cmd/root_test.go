@@ -3,6 +3,7 @@ package cmd
 import (
 	"os"
 	"path/filepath"
+	"roboticus/testutil"
 	"strings"
 	"testing"
 
@@ -85,7 +86,7 @@ func TestRootCmd_ConfigFlagFeedsSharedConfigPath(t *testing.T) {
 
 func TestConfigSetWithRootConfigFlagDoesNotWriteHomeDefault(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.SetHome(t, home)
 	t.Setenv("ROBOTICUS_CONFIG", "")
 
 	homeConfig := filepath.Join(home, ".roboticus", "roboticus.toml")

@@ -36,6 +36,24 @@ type retentionClass struct {
 	reason string
 }
 
+// retentionCutoffColumn overrides the timestamp an age prune compares against, for tables that
+// do not stamp created_at. Without it "prune by age" does not name its own column: hygiene_log
+// stamps sweep_at, so it is invisible to the created_at-keyed enumeration test AND to any prune
+// or reclamation probe that assumes created_at. A map keyed only by the exceptions keeps the
+// classification entries themselves uncluttered.
+var retentionCutoffColumn = map[string]string{
+	"hygiene_log": "sweep_at",
+}
+
+// cutoffColumnFor returns the timestamp column an age prune (and the reclamation probe) must use
+// for table. created_at is the convention; the registry above records every departure from it.
+func cutoffColumnFor(table string) string {
+	if c, ok := retentionCutoffColumn[table]; ok {
+		return c
+	}
+	return "created_at"
+}
+
 // retentionClassification classifies every table that carries a created_at timestamp. The
 // enumeration test enforces completeness; this map is the single declarative source of the
 // keep/prune intent. Detection is by created_at column, NOT by naming — session_messages, a
@@ -48,6 +66,7 @@ var retentionClassification = map[string]retentionClass{
 	"pipeline_traces":            {retentionAgeBounded, "per-turn pipeline trace (~46MB at the bloat outage); pruned on session cascade + age"},
 	"react_traces":               {retentionAgeBounded, "per-turn ReAct reasoning trace; RCA telemetry, prune by age"},
 	"tool_calls":                 {retentionAgeBounded, "per-turn tool-invocation log; RCA telemetry, prune by age"},
+	"actuation_ledger":           {retentionAgeBounded, "per-session terminal outcome of each consequential actuation; RCA telemetry + claim grounding, prune by age with its session"},
 	"consolidation_log":          {retentionAgeBounded, "memory-consolidation run log; operational telemetry, prune by age"},
 	"hygiene_log":                {retentionAgeBounded, "DB-hygiene run log; operational telemetry, prune by age"},
 	"heartbeat_task_results":     {retentionAgeBounded, "heartbeat task outcomes; loss-tolerant telemetry, prune by age"},

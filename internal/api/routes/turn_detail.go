@@ -10,6 +10,7 @@ import (
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
 	"roboticus/internal/sessionstate"
+	"roboticus/internal/turnanalysis"
 	"roboticus/internal/turnstate"
 )
 
@@ -112,7 +113,7 @@ func GetTurnModelSelection(store *db.Store) http.HandlerFunc {
 func AnalyzeTurn(store *db.Store, llmSvc *llm.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		turnID := chi.URLParam(r, "id")
-		result, err := turnstate.Analyze(r.Context(), store, llmSvc, turnID)
+		result, err := turnanalysis.Analyze(r.Context(), store, llmSvc, turnID)
 		if errors.Is(err, turnstate.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "turn not found")
 			return

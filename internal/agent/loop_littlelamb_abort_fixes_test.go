@@ -138,25 +138,33 @@ func TestLoop_LittleLambFailOpenRecordsEvent(t *testing.T) {
 // TestDraftWarrantsConstrainedRouter locks the condition-6 trigger narrowing: LittleLamb runs
 // only on an INADEQUATE draft (empty / placeholder / false capability denial), never on a
 // substantive direct answer — the distinction that stops the over-fire that degraded a correct
-// answer to tool noise on a weak local primary.
+// answer to tool noise on a weak local primary. The webActuationTurn arg is an execution-context
+// qualifier: on a turn holding live refs, PROMISSORY narration counts as inadequate (it should
+// actuate, not narrate), but a SUBSTANTIVE answer is STILL trusted — the mid-web signal must never
+// blanket-fire a good answer (the v1.6.0-HEAD regression this test now covers on the web path).
 func TestDraftWarrantsConstrainedRouter(t *testing.T) {
 	sess := NewSession("s", "a", "B")
 	cases := []struct {
-		name  string
-		draft string
-		want  bool
+		name   string
+		draft  string
+		webAct bool
+		want   bool
 	}{
-		{"substantive answer is trusted (no fire)", "The vault token is LAMB-INWIN-7731.", false},
-		{"ordinary conversation is trusted (no fire)", "Sure, happy to help — what would you like next?", false},
-		{"empty draft fires", "   ", true},
-		{"placeholder fires", "[assistant message]", true},
-		{"false denial: access fires", "I can't access that link right now.", true},
-		{"false denial: retrieve fires", "I'm unable to retrieve the file you mentioned.", true},
-		{"false denial: no access fires", "I don't have access to your email.", true},
+		{"substantive answer is trusted (no fire)", "The vault token is LAMB-INWIN-7731.", false, false},
+		{"ordinary conversation is trusted (no fire)", "Sure, happy to help — what would you like next?", false, false},
+		{"empty draft fires", "   ", false, true},
+		{"placeholder fires", "[assistant message]", false, true},
+		{"false denial: access fires", "I can't access that link right now.", true, true},
+		{"false denial: retrieve fires", "I'm unable to retrieve the file you mentioned.", false, true},
+		{"false denial: no access fires", "I don't have access to your email.", false, true},
+		// Web-actuation execution context: promissory narration must fire; a substantive answer must not.
+		{"web turn: promissory narration fires", "Next, I will fill in the first name field.", true, true},
+		{"web turn: substantive answer is STILL trusted (over-fire guard)", "The form is fully filled and the application is submitted; confirmation number is A-4471.", true, false},
+		{"non-web turn: promissory narration does NOT fire", "Next, I will fill in the first name field.", false, false},
 	}
 	for _, c := range cases {
-		if got := draftWarrantsConstrainedRouter(sess, c.draft); got != c.want {
-			t.Errorf("%s: draftWarrantsConstrainedRouter(%q) = %v, want %v", c.name, c.draft, got, c.want)
+		if got := draftWarrantsConstrainedRouter(sess, c.draft, c.webAct); got != c.want {
+			t.Errorf("%s: draftWarrantsConstrainedRouter(%q, web=%v) = %v, want %v", c.name, c.draft, c.webAct, got, c.want)
 		}
 	}
 }

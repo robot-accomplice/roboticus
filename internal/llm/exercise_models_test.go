@@ -175,8 +175,12 @@ func TestExerciseModels_FiltersToExactPromptRows(t *testing.T) {
 	if dispatched[0] != "What is 2 + 2?" {
 		t.Fatalf("first prompt = %q, want TOOL_USE:C0", dispatched[0])
 	}
-	if dispatched[1] != "Write a Go function `func Upper(s string) string` that returns s with every ASCII letter uppercased (non-letters unchanged)." {
-		t.Fatalf("second prompt = %q, want CODING:C0", dispatched[1])
+	// A CODING prompt is dispatched with the delivery contract appended at
+	// model-presentation (ModelFacingPrompt), so assert the CODING:C0 row was
+	// selected via its bare-prompt prefix rather than exact equality.
+	const codingC0 = "Write a Go function `func Upper(s string) string` that returns s with every ASCII letter uppercased (non-letters unchanged)."
+	if !strings.HasPrefix(dispatched[1], codingC0) {
+		t.Fatalf("second prompt = %q, want CODING:C0 (prefix)", dispatched[1])
 	}
 	if got := report.Models[0].Pass + report.Models[0].Fail; got != 2 {
 		t.Fatalf("scored rows = %d, want 2", got)

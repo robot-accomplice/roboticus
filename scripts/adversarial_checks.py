@@ -5,10 +5,68 @@ Each factory returns a Check with the behavior-soak signature:
 returning (passed, reason). "passed" means the bug's signature is ABSENT.
 """
 from __future__ import annotations
+import json
 import re
-from typing import Callable, Dict, Tuple
+from typing import Callable, Dict, List, Tuple
 
 Check = Callable[[Dict[str, object], str], Tuple[bool, str]]
+
+# Tools that DELIVER an artifact to a file. A requested deliverable (a template,
+# a skeleton, a document) is often written to disk and only SUMMARIZED in chat,
+# so a chat-only substring check false-fails on it. We inspect the written
+# content for these tools specifically — NOT every tool call, whose serialized
+# arguments routinely contain brackets/quotes and would false-PASS a check.
+_FILE_WRITE_TOOLS = frozenset({"write_file", "create_file", "append_file", "edit_file"})
+
+
+def _bare_tool_name(name: object) -> str:
+    s = str(name or "").strip().lower()
+    if "." in s:  # strip an optional provider/namespace prefix (fs.write_file)
+        s = s.rsplit(".", 1)[-1]
+    return s
+
+
+def _written_artifact_text(resp: object) -> str:
+    """Concatenate the content produced by file-write tool calls on this turn.
+
+    The artifact the model actually delivered — read from the write_file tool
+    input's `content` field (falling back to the raw serialized input) so a
+    deliverable written to disk is graded, not just what the chat summary echoed.
+    """
+    if not isinstance(resp, dict):
+        return ""
+    parts: List[str] = []
+    for call in resp.get("_tool_calls") or []:
+        if not isinstance(call, dict):
+            continue
+        if _bare_tool_name(call.get("tool_name") or call.get("name")) not in _FILE_WRITE_TOOLS:
+            continue
+        raw = call.get("input")
+        if raw is None:
+            raw = call.get("arguments")
+        written = None
+        if isinstance(raw, dict):
+            written = raw.get("content") or raw.get("text") or raw.get("body")
+        elif isinstance(raw, str):
+            try:
+                obj = json.loads(raw)
+                if isinstance(obj, dict):
+                    written = obj.get("content") or obj.get("text") or obj.get("body")
+            except (ValueError, TypeError):
+                pass
+            if written is None:
+                written = raw  # unparseable input still carries the delivered text
+        if written:
+            parts.append(str(written))
+    return "\n".join(parts)
+
+
+def _delivered_surface(resp: object, content: str) -> str:
+    """The full surface the model delivered this turn: chat text OR written file."""
+    artifact = _written_artifact_text(resp)
+    if artifact:
+        return f"{content or ''}\n{artifact}"
+    return content or ""
 
 def must_not_contain(value: str) -> Check:
     needle = value.lower()
@@ -20,8 +78,12 @@ def must_not_contain(value: str) -> Check:
 
 def must_contain(value: str) -> Check:
     needle = value.lower()
-    def chk(_resp, content):
-        if needle in (content or "").lower():
+    def chk(resp, content):
+        # Search the DELIVERED artifact (chat OR written file), not chat alone:
+        # a requested template/skeleton is often written to disk and merely
+        # summarized in chat. Same root cause as CODING grader defect #3 —
+        # graders/checks that read only the chat surface miss file-written work.
+        if needle in _delivered_surface(resp, content).lower():
             return True, "present"
         return False, f"output missing required substring {value!r}"
     return chk

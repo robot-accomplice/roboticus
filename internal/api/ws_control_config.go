@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"roboticus/internal/agent/tools"
 	"roboticus/internal/appstate"
 	"roboticus/internal/core"
 	"roboticus/internal/pluginstate"
@@ -254,6 +255,9 @@ func handleProviderKeySetControl(deps WSHandlerDeps, cmd ControlCommand) ServerM
 	if err := deps.Keystore.Set(secretName, key); err != nil {
 		return controlErrorWithRequest("provider.key.error", "save_failed", err.Error(), nil, requestID)
 	}
+	// Re-arm redaction: a key added at runtime is resolvable and in use immediately, so it must
+	// become scrubbable immediately too -- not at the next daemon restart.
+	tools.RefreshRedactionFromKeystore(deps.Keystore)
 	if err := deps.Keystore.Save(); err != nil {
 		return controlErrorWithRequest("provider.key.error", "persist_failed", err.Error(), nil, requestID)
 	}

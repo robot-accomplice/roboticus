@@ -26,7 +26,7 @@ func TestRunHygiene_ReportsIndexCoverageAfterRepair(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rep, err := store.RunHygiene(ctx, 30, time.Now())
+	rep, err := store.RunHygiene(ctx, RetentionPolicy{QuarantineDays: 30}, time.Now())
 	if err != nil {
 		t.Fatalf("RunHygiene: %v", err)
 	}

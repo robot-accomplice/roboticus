@@ -162,9 +162,6 @@ func (l *Loop) synthesizeDeterministicPostToolFinalization(session *Session) str
 	if content := synthesizeProactiveActionNoEvidenceResult(prompt, session.Messages()); content != "" {
 		return content
 	}
-	if content := synthesizeWebReadCapabilityResult(prompt, session.Messages()); content != "" {
-		return content
-	}
 	if content := synthesizeInspectionConfirmationResult(prompt, session.Messages()); content != "" {
 		return content
 	}

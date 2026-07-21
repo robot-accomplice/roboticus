@@ -424,6 +424,50 @@ func TestExerciseModels_ProviderBoundaryFailuresUseActionableOutcomeClasses(t *t
 			end:           ready,
 			want:          ExerciseOutcomeTransportError,
 		},
+		{
+			// Grader defect #6: a 404 wrong-model-id says "or Permission denied",
+			// which the auth branch used to swallow. Model-not-found must win.
+			name:          "404 wrong model id is model-not-found, not auth",
+			err:           errString(`provider moonshot returned 404: {"error":{"message":"Not found the model kimi-k3-code or Permission denied","type":"resource_not_found_error"}}`),
+			latencyMs:     120,
+			promptTimeout: 5 * time.Minute,
+			start:         ready,
+			end:           ready,
+			want:          ExerciseOutcomeModelNotFound,
+		},
+		{
+			// A provider that RESPONDED but ignored the framework's forced
+			// tool_choice=required is a framework-driving failure, not transport.
+			name:          "ignored tool_choice=required is a framework-driving failure",
+			err:           errString("reflection failed: provider openrouter ignored tool_choice=required (returned no tool calls)"),
+			latencyMs:     120,
+			promptTimeout: 5 * time.Minute,
+			start:         ready,
+			end:           ready,
+			want:          ExerciseOutcomeForcedToolChoiceUnsupported,
+		},
+		{
+			// The provider responded; the framework failed to parse its choices.
+			// A parse defect is never transport_error.
+			name:          "empty choices is a parse defect, not transport",
+			err:           errString("thinking failed: empty choices in OpenAI response"),
+			latencyMs:     120,
+			promptTimeout: 5 * time.Minute,
+			start:         ready,
+			end:           ready,
+			want:          ExerciseOutcomeParseEmptyChoices,
+		},
+		{
+			// Loop exhaustion burns the whole budget, so the latency heuristic
+			// used to mislabel it provider_timeout. Max-turns must win first.
+			name:          "max turns exceeded is loop exhaustion, not a timeout",
+			err:           errString("max turns exceeded (25)"),
+			latencyMs:     299600,
+			promptTimeout: 5 * time.Minute,
+			start:         ready,
+			end:           ready,
+			want:          ExerciseOutcomeMaxTurnsExceeded,
+		},
 	}
 
 	for _, tc := range cases {

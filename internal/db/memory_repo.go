@@ -184,15 +184,6 @@ func (r *MemoryRepository) StoreSemantic(ctx context.Context, id, category, key,
 	return err
 }
 
-// StoreProcedural inserts a procedural-memory entry.
-func (r *MemoryRepository) StoreProcedural(ctx context.Context, id, name, steps string) error {
-	_, err := r.q.ExecContext(ctx,
-		`INSERT INTO procedural_memory (id, name, steps) VALUES (?, ?, ?)
-		 ON CONFLICT(name) DO UPDATE SET steps = excluded.steps, updated_at = datetime('now')`,
-		id, name, steps)
-	return err
-}
-
 // StoreRelationship upserts a relationship-memory entry.
 func (r *MemoryRepository) StoreRelationship(ctx context.Context, id, entityID, entityName string, trustScore float64) error {
 	_, err := r.q.ExecContext(ctx,

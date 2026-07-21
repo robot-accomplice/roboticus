@@ -1,9 +1,11 @@
+1 internal/agent/loop_approval_gate_test.go
 1 internal/agent/loop_test.go
 1 internal/agent/memory/retrieval_parallel_test.go
 4 internal/agent/memory/wave5_test.go
 1 internal/agent/speculative_test.go
 1 internal/api/listen_test.go
 2 internal/api/ws_ticket_test.go
+1 internal/browser/browser_concurrency_test.go
 1 internal/core/bgwork_test.go
 7 internal/core/config_watcher_test.go
 1 internal/core/core_comprehensive_types_errors_test.go
@@ -14,6 +16,7 @@
 1 internal/daemon/chat_sidecar_probe_test.go
 2 internal/daemon/daemon_adapters_control_test.go
 1 internal/daemon/daemon_adapters_lifecycle_test.go
+1 internal/db/busy_timeout_contention_test.go
 1 internal/db/coverage_boost_repos_test.go
 4 internal/llm/circuit_test.go
 1 internal/llm/dedup_test.go

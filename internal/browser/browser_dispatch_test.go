@@ -9,7 +9,9 @@ import (
 // --- Execute with not-running browser returns error for all action kinds ---
 
 func TestExecute_NotRunning_AllActions(t *testing.T) {
-	b := NewBrowser(BrowserConfig{})
+	// Autonomous mode so the code-enforced shadow actuation gate does not intercept click/type/etc.
+	// before the not-running check — this test is about not-running behavior, not the mode gate.
+	b := NewBrowser(BrowserConfig{Mode: "autonomous"})
 	actions := []BrowserAction{
 		{Kind: ActionNavigate, URL: "https://example.com"},
 		{Kind: ActionClick, Selector: "#btn"},

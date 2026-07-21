@@ -33,6 +33,102 @@ func TestApprovalsRepository_CreateAndList(t *testing.T) {
 	}
 }
 
+// TestApprovalsRepository_DeniedResumeQueue covers the C3 denial-delivery path: denied and timed_out
+// requests (not approved) surface for resume, and the claim is one-shot + denied-only.
+func TestApprovalsRepository_DeniedResumeQueue(t *testing.T) {
+	store := testTempStore(t)
+	repo := NewApprovalsRepository(store)
+	ctx := context.Background()
+
+	for _, tc := range []struct{ id, status string }{
+		{"d1", "denied"}, {"t1", "timed_out"}, {"a1", "approved"},
+	} {
+		if err := repo.Create(ctx, ApprovalRow{ID: tc.id, ToolName: "browser_type", ToolInput: "{}", SessionID: "s", TimeoutAt: "2099-01-01 00:00:00"}); err != nil {
+			t.Fatalf("Create %s: %v", tc.id, err)
+		}
+		if err := repo.Decide(ctx, tc.id, tc.status, "op"); err != nil {
+			t.Fatalf("Decide %s: %v", tc.id, err)
+		}
+	}
+
+	rows, err := repo.ListDeniedUnresumed(ctx)
+	if err != nil {
+		t.Fatalf("ListDeniedUnresumed: %v", err)
+	}
+	if len(rows) != 2 {
+		t.Fatalf("ListDeniedUnresumed = %d rows, want 2 (denied + timed_out, NOT approved)", len(rows))
+	}
+
+	// Claim is one-shot and denied-only.
+	if won, err := repo.ClaimDeniedForResume(ctx, "d1"); err != nil || !won {
+		t.Fatalf("first denied claim must win: won=%v err=%v", won, err)
+	}
+	if won, err := repo.ClaimDeniedForResume(ctx, "d1"); err != nil || won {
+		t.Fatalf("second denied claim must lose (already resumed): won=%v err=%v", won, err)
+	}
+	if wonA, _ := repo.ClaimDeniedForResume(ctx, "a1"); wonA {
+		t.Fatal("an approved row must NOT be claimable via the denied claim")
+	}
+
+	// After claiming d1, only the still-unresumed timed_out row remains.
+	rows, _ = repo.ListDeniedUnresumed(ctx)
+	if len(rows) != 1 || rows[0].ID != "t1" {
+		t.Fatalf("after claim, remaining denied-unresumed = %+v, want [t1]", rows)
+	}
+}
+
+// TestApprovalsRepository_StrandedResumeDeadLetter covers the C2 lifecycle: a claimed resume that
+// fails is dead-lettered (visible, out of the normal queue) and recoverable via an operator reopen.
+func TestApprovalsRepository_StrandedResumeDeadLetter(t *testing.T) {
+	store := testTempStore(t)
+	repo := NewApprovalsRepository(store)
+	ctx := context.Background()
+
+	if err := repo.Create(ctx, ApprovalRow{ID: "x1", ToolName: "browser_click", ToolInput: "{}", SessionID: "s", TimeoutAt: "2099-01-01 00:00:00"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Decide(ctx, "x1", "approved", "op"); err != nil {
+		t.Fatal(err)
+	}
+	if won, err := repo.ClaimApprovedForResume(ctx, "x1"); err != nil || !won {
+		t.Fatalf("claim: won=%v err=%v", won, err)
+	}
+	if s, _ := repo.ListStrandedResumes(ctx); len(s) != 0 {
+		t.Fatalf("not stranded until a resume error is recorded, got %d", len(s))
+	}
+
+	// Record the resume failure -> dead-letter.
+	if err := repo.RecordResumeError(ctx, "x1", "context canceled"); err != nil {
+		t.Fatal(err)
+	}
+	stranded, err := repo.ListStrandedResumes(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stranded) != 1 || stranded[0].ID != "x1" || stranded[0].ResumeError != "context canceled" {
+		t.Fatalf("stranded = %+v, want [x1 with resume_error]", stranded)
+	}
+	// A stranded (claimed) row is NOT re-swept by the normal approved queue (at-most-once).
+	if a, _ := repo.ListApprovedUnresumed(ctx); len(a) != 0 {
+		t.Fatalf("stranded row must not be in the approved-unresumed queue, got %d", len(a))
+	}
+
+	// Operator reopen -> clears claim + dead-letter, back in the resume queue.
+	if reopened, err := repo.ReopenForResume(ctx, "x1"); err != nil || !reopened {
+		t.Fatalf("reopen: reopened=%v err=%v", reopened, err)
+	}
+	if s, _ := repo.ListStrandedResumes(ctx); len(s) != 0 {
+		t.Fatalf("after reopen, nothing stranded, got %d", len(s))
+	}
+	if a, _ := repo.ListApprovedUnresumed(ctx); len(a) != 1 || a[0].ID != "x1" {
+		t.Fatalf("after reopen, x1 must return to the approved-unresumed queue, got %+v", a)
+	}
+	// Reopening a non-stranded row is a no-op.
+	if reopened, _ := repo.ReopenForResume(ctx, "x1"); reopened {
+		t.Fatal("reopening a non-stranded row must be a no-op")
+	}
+}
+
 func TestApprovalsRepository_ApproveAndDeny(t *testing.T) {
 	store := testTempStore(t)
 	repo := NewApprovalsRepository(store)
@@ -87,5 +183,108 @@ func TestApprovalsRepository_Get_NotFound(t *testing.T) {
 	}
 	if got != nil {
 		t.Error("expected nil for missing approval")
+	}
+}
+
+// TestApprovalsRepository_Decide proves the single terminal-decision writer stamps any
+// status (the approval manager mirrors approved/denied/timed_out through it).
+func TestApprovalsRepository_Decide(t *testing.T) {
+	store := testTempStore(t)
+	repo := NewApprovalsRepository(store)
+	ctx := context.Background()
+
+	if err := repo.Create(ctx, ApprovalRow{
+		ID: "apr-1", ToolName: "bash", ToolInput: `{}`, SessionID: "s1", TimeoutAt: "2099-01-01 00:00:00",
+	}); err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if err := repo.Decide(ctx, "apr-1", "timed_out", "system"); err != nil {
+		t.Fatalf("Decide: %v", err)
+	}
+	got, err := repo.Get(ctx, "apr-1")
+	if err != nil || got == nil {
+		t.Fatalf("Get: %+v %v", got, err)
+	}
+	if got.Status != "timed_out" || got.DecidedBy != "system" {
+		t.Fatalf("got %+v, want timed_out by system", got)
+	}
+}
+
+// TestApprovalsRepository_ExpirePending proves startup reconciliation marks exactly the
+// still-pending rows timed_out, so a restart never leaves false "waiting" rows (the
+// synchronous model cannot resume a pending turn across a restart).
+func TestApprovalsRepository_ExpirePending(t *testing.T) {
+	store := testTempStore(t)
+	repo := NewApprovalsRepository(store)
+	ctx := context.Background()
+
+	for _, id := range []string{"p1", "p2"} {
+		if err := repo.Create(ctx, ApprovalRow{
+			ID: id, ToolName: "bash", ToolInput: `{}`, SessionID: "s1", TimeoutAt: "2099-01-01 00:00:00",
+		}); err != nil {
+			t.Fatalf("Create %s: %v", id, err)
+		}
+	}
+	if err := repo.Approve(ctx, "p1", "op"); err != nil { // p1 already decided; must be untouched
+		t.Fatalf("Approve: %v", err)
+	}
+
+	n, err := repo.ExpirePending(ctx)
+	if err != nil {
+		t.Fatalf("ExpirePending: %v", err)
+	}
+	if n != 1 {
+		t.Fatalf("expired %d, want 1 (only p2 pending)", n)
+	}
+	p1, _ := repo.Get(ctx, "p1")
+	if p1.Status != "approved" {
+		t.Fatalf("p1 status = %q, want approved (decided rows untouched)", p1.Status)
+	}
+	p2, _ := repo.Get(ctx, "p2")
+	if p2.Status != "timed_out" {
+		t.Fatalf("p2 status = %q, want timed_out", p2.Status)
+	}
+}
+
+func TestApprovalsRepository_ClaimApprovedForResume(t *testing.T) {
+	store := testTempStore(t)
+	repo := NewApprovalsRepository(store)
+	ctx := context.Background()
+
+	// A pending (undecided) request must NOT be claimable.
+	if err := repo.Create(ctx, ApprovalRow{ID: "pend", ToolName: "bash", ToolInput: "{}", SessionID: "s", TimeoutAt: "2099-01-01 00:00:00"}); err != nil {
+		t.Fatalf("Create pending: %v", err)
+	}
+	if won, err := repo.ClaimApprovedForResume(ctx, "pend"); err != nil || won {
+		t.Fatalf("claim of pending: won=%v err=%v, want won=false", won, err)
+	}
+
+	// An approved request is claimable exactly once (the single-resume idempotency guard).
+	if err := repo.Create(ctx, ApprovalRow{ID: "appr", ToolName: "browser_evaluate", ToolInput: `{"script":"x"}`, SessionID: "s2", TimeoutAt: "2099-01-01 00:00:00"}); err != nil {
+		t.Fatalf("Create approved: %v", err)
+	}
+	if err := repo.Approve(ctx, "appr", "operator"); err != nil {
+		t.Fatalf("Approve: %v", err)
+	}
+
+	// Before claim, it is in the reconciler's work queue.
+	q, err := repo.ListApprovedUnresumed(ctx)
+	if err != nil || len(q) != 1 || q[0].ID != "appr" {
+		t.Fatalf("ListApprovedUnresumed before claim: %v (err %v), want [appr]", q, err)
+	}
+
+	won1, err := repo.ClaimApprovedForResume(ctx, "appr")
+	if err != nil || !won1 {
+		t.Fatalf("first claim: won=%v err=%v, want won=true", won1, err)
+	}
+	won2, err := repo.ClaimApprovedForResume(ctx, "appr")
+	if err != nil || won2 {
+		t.Fatalf("second claim must lose (already resumed): won=%v err=%v, want won=false", won2, err)
+	}
+
+	// After claim, it leaves the work queue and stays claimed: the claim is one-shot (never
+	// released), so an approved side-effecting tool is resumed at most once even if the turn errors.
+	if q, err := repo.ListApprovedUnresumed(ctx); err != nil || len(q) != 0 {
+		t.Fatalf("ListApprovedUnresumed after claim: %v (err %v), want empty", q, err)
 	}
 }

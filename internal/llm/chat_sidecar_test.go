@@ -176,7 +176,7 @@ func TestSidecarChatProvider_ShapeAndRoutingSpec(t *testing.T) {
 	if DefaultChatSidecarPort == DefaultSidecarPort {
 		t.Fatal("chat sidecar port must differ from the embedder sidecar port")
 	}
-	if got, want := SidecarChatRoutingSpec(), SidecarChatProviderName+"/"+SidecarChatModelName; got != want {
+	if got, want := SidecarChatRoutingSpec(), SidecarChatProviderName+"/"+BundledChatGGUF.File; got != want {
 		t.Errorf("routing spec = %q, want %q", got, want)
 	}
 }
@@ -192,7 +192,7 @@ func chatProbeServer(t *testing.T, content string) *Client {
 		}
 		resp := map[string]any{
 			"id":    "probe",
-			"model": SidecarChatModelName,
+			"model": BundledChatGGUF.File,
 			"choices": []map[string]any{{
 				"message":       map[string]any{"role": "assistant", "content": content},
 				"finish_reason": "stop",
@@ -260,7 +260,7 @@ func chatProbeServerReasoning(t *testing.T, content, reasoning string) *Client {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		resp := map[string]any{
 			"id":    "probe",
-			"model": SidecarChatModelName,
+			"model": BundledChatGGUF.File,
 			"choices": []map[string]any{{
 				"message":       map[string]any{"role": "assistant", "content": content, "reasoning_content": reasoning},
 				"finish_reason": "length",

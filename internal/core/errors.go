@@ -83,6 +83,15 @@ func HTTPStatusForError(err error) int {
 		return 403 // Forbidden
 	case errors.Is(err, ErrNetwork):
 		return 503
+	case errors.Is(err, ErrNotFound):
+		// A missing resource is the CALLER's mistake, not a server fault, however deeply the
+		// not-found sits in the chain. Only a bare *GobError reached the 404 case below, so a
+		// wrapped one -- fmt.Errorf("%w: session not found", ErrNotFound), or a not-found rewrapped
+		// by an outer subsystem error -- fell through to 500. That is worse than a wrong number:
+		// writeError MASKS 5xx as "internal error", so the caller got a bare 500 with the reason
+		// stripped and had to read the daemon log to learn their session id did not exist.
+		// (Recorded live: POST /api/sessions/{id}/messages, 2026-07-16.)
+		return 404
 	}
 	lowerErr := strings.ToLower(err.Error())
 	if errors.Is(err, ErrLLM) && containsAny(lowerErr,

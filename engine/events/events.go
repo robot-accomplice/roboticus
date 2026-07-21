@@ -21,17 +21,28 @@ const (
 	StatusValidationFailed ChangeStatus = "validation_failed"
 	StatusRolledBack       ChangeStatus = "rolled_back"
 	StatusApplied          ChangeStatus = "applied"
+	// StatusPartiallyApplied: some changed knobs were live-applied and others need a restart.
+	// StatusRestartRequired: the config is valid and loaded, but NOTHING changed took effect yet.
+	// Both exist because reporting a bare "applied" for a change no reloader delivers is the
+	// daemon claiming success it did not deliver.
+	StatusPartiallyApplied ChangeStatus = "partially_applied"
+	StatusRestartRequired  ChangeStatus = "restart_required"
 )
 
 // ConfigChangePayload is the structured payload for config lifecycle events.
 // Snapshots are opaque to avoid an import cycle with internal/core.
 type ConfigChangePayload struct {
-	Timestamp   int64        `json:"timestamp"`
-	Status      ChangeStatus `json:"status"`
-	Error       string       `json:"error,omitempty"`
-	Fields      []string     `json:"fields,omitempty"`
-	OldSnapshot any          `json:"old_snapshot,omitempty"`
-	NewSnapshot any          `json:"new_snapshot,omitempty"`
+	Timestamp int64        `json:"timestamp"`
+	Status    ChangeStatus `json:"status"`
+	Error     string       `json:"error,omitempty"`
+	Fields    []string     `json:"fields,omitempty"`
+	// Applied lists the dotted config paths a registered reloader genuinely live-applied.
+	// RestartRequired lists the paths that changed but need a daemon restart to take effect.
+	// Fields stays the coarse list of changed SECTIONS; these two say what actually happened.
+	Applied         []string `json:"applied,omitempty"`
+	RestartRequired []string `json:"restart_required,omitempty"`
+	OldSnapshot     any      `json:"old_snapshot,omitempty"`
+	NewSnapshot     any      `json:"new_snapshot,omitempty"`
 }
 
 // Event is a typed publish unit delivered to hub subscribers.

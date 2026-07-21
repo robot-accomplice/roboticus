@@ -7,12 +7,28 @@ import (
 	"testing"
 
 	"github.com/pelletier/go-toml/v2"
+
+	"roboticus/internal/core"
 )
 
+// SetHome redirects the user home directory for the duration of the test, on every OS.
+//
+// This is the ONLY supported way for a test to redirect home. Setting HOME by hand is a silent
+// no-op on Windows (core.homeDir reads USERPROFILE there), so a test that hand-rolls
+// t.Setenv("HOME", ...) keeps resolving the REAL user home and its writes land on the developer's
+// live ~/.roboticus -- config, wallet, keystore, state.db. That is how `go test ./internal/core/`
+// destroyed an operator's config on 2026-07-16. TestHomeIsolationIsCentralized enforces this.
+//
+// It sets both halves deliberately:
+//   - core.SetHomeDirOverride is authoritative for THIS process, and is platform-agnostic.
+//   - HOME/USERPROFILE are still exported so CHILD processes (go run, the daemon, launchctl) that
+//     resolve their own home inherit the redirect. The override does not cross a process boundary.
 func SetHome(t testing.TB, home string) {
 	t.Helper()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
+	core.SetHomeDirOverride(home)
+	t.Cleanup(func() { core.SetHomeDirOverride("") })
 }
 
 func WriteTOML(t testing.TB, path string, value any, perm os.FileMode) {

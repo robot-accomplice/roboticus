@@ -15,16 +15,30 @@ import (
 // empty string if the source file doesn't exist.
 //
 // Matches Rust's backup_config_file in config_utils.rs.
+// Retention for config backups. One policy for every caller that snapshots the config, so a
+// wizard, a mechanic repair, and a migration import cannot drift to different answers.
+const (
+	ConfigBackupMaxCount   = 24
+	ConfigBackupMaxAgeDays = 30
+)
+
 func BackupConfigFile(path string, maxCount int, maxAgeDays int) (string, error) {
-	if _, err := os.Stat(path); os.IsNotExist(err) {
-		return "", nil
+	info, err := os.Stat(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return "", nil
+		}
+		return "", fmt.Errorf("stat config: %w", err)
 	}
 
 	parent := filepath.Dir(path)
 	backupDir := filepath.Join(parent, "backups")
-	if err := os.MkdirAll(backupDir, 0o755); err != nil {
+	if err := os.MkdirAll(backupDir, 0o700); err != nil {
 		return "", fmt.Errorf("create backup directory: %w", err)
 	}
+	// Converge an existing looser backups dir (older builds created it 0o755) to
+	// owner-only: it holds config snapshots that may contain secrets.
+	_ = os.Chmod(backupDir, 0o700)
 
 	fileName := filepath.Base(path)
 	stamp := time.Now().UTC().Format("20060102-150405")
@@ -35,8 +49,23 @@ func BackupConfigFile(path string, maxCount int, maxAgeDays int) (string, error)
 	if err != nil {
 		return "", fmt.Errorf("read config: %w", err)
 	}
-	if err := os.WriteFile(backupPath, data, 0o644); err != nil {
+	// Preserve the source's permission bits so a restricted config yields a
+	// restricted backup, but never write a backup more permissive than owner-only
+	// (0o600): the config legitimately holds secrets (server.api_key), so a
+	// world-readable backup would silently defeat a config-file-permission repair.
+	mode := os.FileMode(0o600)
+	if p := info.Mode().Perm(); p&0o077 == 0 && p != 0 {
+		mode = p
+	}
+	// atomicWriteFile: the backup lands beside the LIVE config, so it is subject to the same
+	// truncation risk and the same test-writes-real-user-file guard.
+	if err := atomicWriteFile(backupPath, data, mode); err != nil {
 		return "", fmt.Errorf("write backup: %w", err)
+	}
+	// WriteFile applies mode only on creation and is subject to umask; force the
+	// intended owner-only mode so a umask-relaxed or pre-existing file can't leak.
+	if err := os.Chmod(backupPath, mode); err != nil {
+		return "", fmt.Errorf("restrict backup permissions: %w", err)
 	}
 
 	// Prune old backups.

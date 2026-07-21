@@ -217,7 +217,7 @@ func TestUpdateConfig(t *testing.T) {
 	store := testutil.TempStore(t)
 	// Use a temp dir for config file to avoid writing to real home dir.
 	tmpDir := t.TempDir()
-	t.Setenv("HOME", tmpDir)
+	testutil.SetHome(t, tmpDir)
 
 	cfg := core.DefaultConfig()
 	handler := UpdateConfig(&cfg, store)
@@ -238,7 +238,7 @@ func TestUpdateConfig(t *testing.T) {
 func TestUpdateConfig_FailOpenRequiresConfirmation(t *testing.T) {
 	store := testutil.TempStore(t)
 	tmpDir := t.TempDir()
-	t.Setenv("HOME", tmpDir)
+	testutil.SetHome(t, tmpDir)
 
 	cfg := core.DefaultConfig()
 	handler := UpdateConfig(&cfg, store)
@@ -267,7 +267,7 @@ func TestUpdateConfig_FailOpenRequiresConfirmation(t *testing.T) {
 func TestUpdateConfig_AgencyAuthorityMutationRejected(t *testing.T) {
 	store := testutil.TempStore(t)
 	tmpDir := t.TempDir()
-	t.Setenv("HOME", tmpDir)
+	testutil.SetHome(t, tmpDir)
 
 	cfg := core.DefaultConfig()
 	handler := UpdateConfig(&cfg, store)
@@ -309,7 +309,7 @@ func TestUpdateConfig_AuditTrailFailureIsBestEffort(t *testing.T) {
 	}
 
 	tmpDir := t.TempDir()
-	t.Setenv("HOME", tmpDir)
+	testutil.SetHome(t, tmpDir)
 
 	cfg := core.DefaultConfig()
 	handler := UpdateConfig(&cfg, store)

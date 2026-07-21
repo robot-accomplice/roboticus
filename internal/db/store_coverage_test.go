@@ -90,14 +90,3 @@ func TestHippocampusRegistry_Coverage(t *testing.T) {
 		t.Error("test_table not found in list")
 	}
 }
-
-func openTestStore(t *testing.T) *Store {
-	t.Helper()
-	dir := t.TempDir()
-	store, err := Open(dir + "/test.db")
-	if err != nil {
-		t.Fatalf("open: %v", err)
-	}
-	t.Cleanup(func() { _ = store.Close() })
-	return store
-}

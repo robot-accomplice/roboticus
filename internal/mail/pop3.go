@@ -11,8 +11,8 @@ import (
 	"github.com/rs/zerolog/log"
 )
 
-func (s *Service) pollPOP3(context.Context) error {
-	conn, err := pop3Dial(s.cfg.POP3Host, s.cfg.POP3Port, s.cfg.POP3Security)
+func (s *Service) pollPOP3(ctx context.Context) error {
+	conn, err := pop3Dial(ctx, s.cfg.POP3Host, s.cfg.POP3Port, s.cfg.POP3Security)
 	if err != nil {
 		return fmt.Errorf("pop3 connect: %w", err)
 	}
@@ -68,8 +68,8 @@ type pop3Conn struct {
 	writer  *bufio.Writer
 }
 
-func pop3Dial(host string, port int, security string) (*pop3Conn, error) {
-	conn, err := dialMailTransport(host, port, security)
+func pop3Dial(ctx context.Context, host string, port int, security string) (*pop3Conn, error) {
+	conn, err := dialMailTransport(ctx, host, port, security)
 	if err != nil {
 		return nil, err
 	}

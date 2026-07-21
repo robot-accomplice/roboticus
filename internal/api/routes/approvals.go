@@ -2,12 +2,35 @@ package routes
 
 import (
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
 
 	"roboticus/internal/approvalstate"
+	"roboticus/internal/db"
 )
+
+// decodeOptionalBody decodes an optional JSON request body. An absent body (io.EOF)
+// is legitimate — callers like bare curl POST nothing and take the defaults — but a
+// present-and-malformed body must refuse the request rather than silently proceed
+// with defaulted fields: an approval executed under a defaulted operator is a
+// fabricated attribution (the same class F-SEC-2 closed on the resume path).
+// Trailing bytes after the first JSON value are malformed too, or `{}garbage`
+// would slip through the guarantee.
+func decodeOptionalBody(w http.ResponseWriter, r *http.Request, dst any) bool {
+	dec := json.NewDecoder(r.Body)
+	err := dec.Decode(dst)
+	if errors.Is(err, io.EOF) {
+		return true
+	}
+	if err == nil && errors.Is(dec.Decode(new(json.RawMessage)), io.EOF) {
+		return true
+	}
+	writeError(w, http.StatusBadRequest, "invalid JSON body")
+	return false
+}
 
 // ApprovalEntry is a JSON-serializable approval request (avoids agent import).
 type ApprovalEntry struct {
@@ -55,7 +78,9 @@ func ApproveRequest(svc ApprovalService) http.HandlerFunc {
 		var body struct {
 			Operator string `json:"operator"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&body)
+		if !decodeOptionalBody(w, r, &body) {
+			return
+		}
 		if body.Operator == "" {
 			body.Operator = "api"
 		}
@@ -77,7 +102,9 @@ func DenyRequest(svc ApprovalService) http.HandlerFunc {
 			Operator string `json:"operator"`
 			Reason   string `json:"reason"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&body)
+		if !decodeOptionalBody(w, r, &body) {
+			return
+		}
 		if body.Operator == "" {
 			body.Operator = "api"
 		}
@@ -87,5 +114,45 @@ func DenyRequest(svc ApprovalService) http.HandlerFunc {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"status": "denied"})
+	}
+}
+
+// ListStrandedApprovals returns the yield-resume dead-letter queue: approvals whose claimed resume
+// failed to complete (e.g. a shutdown mid-resume) and were recorded rather than silently lost (AD-15).
+func ListStrandedApprovals(store *db.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		rows, err := db.NewApprovalsRepository(store).ListStrandedResumes(r.Context())
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		out := make([]map[string]any, 0, len(rows))
+		for _, row := range rows {
+			out = append(out, map[string]any{
+				"id": row.ID, "tool_name": row.ToolName, "session_id": row.SessionID,
+				"status": row.Status, "resume_error": row.ResumeError,
+			})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"stranded": out})
+	}
+}
+
+// ReopenStrandedApproval re-opens a stranded (dead-lettered) yield-resume approval so the reconciler
+// resumes it again. OPERATOR-EXPLICIT recovery (AD-15): a claimed resume is never auto-re-run because
+// the approved tool may already have executed, so re-opening deliberately bypasses that guard and the
+// operator must judge that re-running the approved tool is safe.
+func ReopenStrandedApproval(store *db.Store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id := chi.URLParam(r, "id")
+		reopened, err := db.NewApprovalsRepository(store).ReopenForResume(r.Context(), id)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if !reopened {
+			writeError(w, http.StatusNotFound, "no stranded resume with that id")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"status": "reopened"})
 	}
 }

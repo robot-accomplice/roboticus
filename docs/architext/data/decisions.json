@@ -625,6 +625,23 @@
       "relatedFlows": []
     },
     {
+      "id": "mechanic-apply-contention-tolerant",
+      "status": "accepted",
+      "title": "Make the mechanic apply a contention-tolerant DIRECT write (never daemon-dependent) and per-item resilient",
+      "context": "The mechanic propose-only DOMAIN apply writes state.db directly from the CLI process: the plugins/skills domain retires a stale skill with UPDATE skills SET enabled=0 (and prunes learned_skills) on the CLI's own Store. On a live v1.5.1 prod run this surfaced as '✗ maintenance failed - plugins/skills domain: retire skill \"audit-service\": database is locked (5) (SQLITE_BUSY)'. Diagnosis from a reproduction (two Store handles on one file, the WAL write lock being an OS file lock, so it contends exactly like two processes): db.Open ALREADY sets busy_timeout=30000 and it ENGAGES cross-connection — a peer holding the writer 2s makes the next write WAIT ~2s then SUCCEED. So the failure was NOT a missing busy_timeout; it required the daemon holding the single writer LONGER than one 30s window (a heavy maintenance/consolidation pass). Compounding it, reconcile aborted on the first item error, so one SQLITE_BUSY killed all remaining proposals in the batch. An earlier iteration of this fix routed the whole confirmed apply through the daemon over the WS control seam; that was reverted per an explicit guardrail (below).",
+      "decision": "Fix the SQLITE_BUSY with contention TOLERANCE on the DIRECT write, keeping the mechanic a standalone CLI that works whether or not a daemon is running. WAL allows concurrent readers plus one writer; the CLI just waits its turn. Keep the 30s busy_timeout (handles all sub-30s contention) and add a bounded retry-with-backoff on residual SQLITE_BUSY for the rare >30s peer hold, as a reusable, daemon-independent Store primitive (db.Store.ExecContextRetry / retryOnBusy / isBusyErr in internal/db/busy_retry.go). The mechanic reconcile writes through ExecContextRetry. Separately, make the apply per-item resilient: each item (plugin quarantine, skill retire, learned-skill prune) is attempted independently; a single failure is recorded with its reason and the batch CONTINUES, with per-item outcomes (applied / failed+reason) reported at the end. The learned-skills prune shifts from one set-based UPDATE to per-item so one contended row cannot fail the set.",
+      "consequences": [
+        "GUARDRAIL (operator directive): routing mechanic writes THROUGH the daemon must NOT become a functional dependency on a healthy daemon. The mechanic is a standalone maintenance tool that must work daemon-DOWN (offline/crashed-daemon repair) and coexist daemon-UP. So the write path is always DIRECT and contention-tolerant; routing/notifying a running daemon is at most an OPTIONAL best-effort live-reload nudge, never the write path. Net invariant: the mechanic never fails because no daemon runs, and never fails with SQLITE_BUSY because one does.",
+        "busy_timeout is not the gap (it was already 30s and engages); the bounded retry is a tail defense for a peer hold exceeding one 30s window, layered on top — not a substitute.",
+        "A single item's failure (residual SQLITE_BUSY, filesystem error, contended row) no longer aborts the run; the batch applies what it can and reports each failure loudly, so operators can re-run to retry only the failures.",
+        "ExecContextRetry is the shared daemon-independent write primitive the v1.6.0 per-item apply queue reuses for its synchronous per-item apply.",
+        "The learned-skills prune is now N per-row UPDATEs instead of one set-based UPDATE - a deliberate trade of the DB-contention batching guidance for per-item resilience.",
+        "FOLLOW-UP (not this change): an optional best-effort live-reload nudge (e.g. skills.reload) after a direct retire so a running daemon reflects it without a restart; explicitly optional and never required for the write to land."
+      ],
+      "relatedNodes": ["mechanic-subsystem", "sqlite-store"],
+      "relatedFlows": []
+    },
+    {
       "id": "behavior-correction-advisory-posture",
       "status": "accepted",
       "title": "Keep the pipeline, flip behavior-correction from overriding to advisory",
@@ -701,6 +718,72 @@
       "relatedFlows": [
         "tool-execution"
       ]
+    },
+    {
+      "id": "browser-tool-cohesion-floor",
+      "status": "accepted",
+      "title": "Deliver the native browser as a cohesive tool set, not a prunable fragment",
+      "context": "A local 14B (RTX 3080) looped forever on a web-search task. Attributed from the tool_calls ledger (not logs): the tool selector offered browser_navigate WITHOUT browser_read_page, so the model could only guess deep URLs; the read-first navigation enforcement correctly refused each fabrication and it looped. Two framework causes: native browser_read_page/browser_screenshot were classified OperationUnknown (the table only listed the Playwright-MCP names), excluding the primary observation tool from every OperationWebRead-keyed path; and the small-base + request_tools self-hydration design assumes a call weak local models never make.",
+      "decision": "Web actuation is coherent only as a whole set. (1) Classify native browser_read_page/browser_screenshot as OperationWebRead in OperationClassForName. (2) Add pipeline.CohesionProvider, implemented by the daemon prunerAdapter: when any native browser tool is on the selected surface, the working set (browser_read_page/navigate/click/type) travels with it past the MaxTools cap and the focused-web-read filter, mirroring the mandatory-floor mechanism; only registered tools are added, so a no-browser build is unaffected. (3) Log the selected tool NAMES (not just the count) so a selection failure is diagnosable from the daemon log.",
+      "consequences": [
+        "A local model is never handed browser_navigate without the tool to observe and act on the page; grounded read-then-act works without the model knowing to call request_tools.",
+        "The fix improves every model (cloud included) and eliminates a token-burning guess-and-refuse loop.",
+        "A tool-selection failure is now visible in the daemon log rather than only in a turn-diagnostic details blob."
+      ],
+      "relatedNodes": [
+        "turn-policy-engine",
+        "tool-evidence-engine",
+        "context-builder"
+      ],
+      "relatedFlows": []
+    },
+    {
+      "id": "catalog-owns-shipped-model-byte-facts",
+      "status": "accepted",
+      "title": "The catalog owns a shipped model's byte-facts, not drift-prone config",
+      "context": "A 14B chat host pinned in config carried a leftover 7B `size`; downloadGGUF fails closed on n != spec.Size, so the real 8.5GB download false-failed the size check every boot, and a model the framework itself ships could not provision. The Size/SHA256/Revision of a catalog model are immutable byte-facts, not values the operator should hand-maintain.",
+      "decision": "reconcileChatSpecWithCatalog sources authoritative Size/SHA256/Revision from CatalogGGUFByRepoFile whenever the config-pinned (repo, file) matches a shipped catalog entry, overriding drift-prone config copies and logging on mismatch. A URL-addressed spec, or a repo/file the framework does not ship, stays fully operator-owned.",
+      "consequences": [
+        "A stale config byte-fact can no longer brick a model the framework ships.",
+        "The operator's real override is the model CHOICE (repo/file) and runtime knobs, not the file's bytes.",
+        "A genuinely custom pin (repo/file not in the catalog) is untouched."
+      ],
+      "relatedNodes": [
+        "llm-service",
+        "daemon-runtime"
+      ],
+      "relatedFlows": [
+        "chat-host-startup"
+      ]
+    },
+    {
+      "id": "vram-aware-gpu-offload",
+      "status": "accepted",
+      "title": "Size the chat sidecar's GPU offload to fit VRAM, in conjunction with the model+hardware",
+      "context": "AUTO gpu_layers (knob 0) resolved to a naive full offload (fullGPUOffloadLayers) regardless of the model or the GPU's VRAM, so a large model on a small discrete GPU either OOMed or forced the operator to hand-set gpu_layers (the RTX 3080 / Qwen2.5-14B case needed a manual 35). The framework must own the sidecar's optimal offload, not push it onto config.",
+      "decision": "resolveChatGpuLayers computes a CONSERVATIVE partial offload from the model's real GGUF shape (ReadGGUFModelShape: block_count + GQA attention dims parsed from the file) and the measured free VRAM (hardware.DetectGPUVRAM, a vendor-dispatched probe; NVIDIA implemented+validated via nvidia-smi, other vendors degrade to the existing full-offload default rather than mis-size from an unvalidated/ambiguous figure). fitGPULayers sizes weights + KV cache (GQA-aware, ctx-scaled) + a compute reserve to fit within free VRAM and NEVER OOM (rounds down, reserves headroom). Operator override (knob>0) always wins; a fully-fitting model offloads all.",
+      "consequences": [
+        "A 14B on 8GiB auto-fits ~26 layers and serves clean on CUDA where full offload OOMed, with no manual override.",
+        "The default is conservative (a few CPU layers) by design: never OOM is the invariant, and the operator can raise gpu_layers to push it.",
+        "Non-NVIDIA discrete GPUs and unified-memory Metal keep the safe full-offload default until a validated probe exists for them."
+      ],
+      "relatedNodes": [
+        "daemon-runtime",
+        "llm-service"
+      ],
+      "relatedFlows": [
+        "chat-host-startup"
+      ]
+    },
+    {
+      "id": "web-actuation-contained-structurally",
+      "status": "accepted",
+      "title": "Web actuation is contained structurally, never by model judgement",
+      "context": "The managed browser carries the operator's real logged-in sessions, so any actuation is performed with the operator's authority, and page content enters the model's context as the primary prompt-injection surface. Recorded evidence is that prompt injection is NOT solvable at the 7-9B local-model scale, and the framework's primary is a local model. Any containment resting on the model recognising a hostile page is therefore containment that fails exactly when it matters.",
+      "decision": "Contain actuation in CODE, at chokepoints the model cannot reach: execution mode is enforced inside Browser.Execute (not in the tools) and defaults to shadow with fail-closed normalization; browser_evaluate is default-gated as RCE-equivalent whenever the browser runtime is enabled, regardless of the operator's gated_tools list; actuation arguments are constrained to the LIVE ref set from a page actually read, so a ref fabricated from page text cannot be actuated; operator PII reaches forms through identity_ref indirection so the value never enters the model context. The model's judgement is an input to WHAT to do, never the thing that decides whether a consequential action is permitted.",
+      "consequences": ["A capable local model cannot 'earn' looser containment by behaving well: the gate is structural, so good behaviour and injected behaviour are treated identically.", "browser_click/type are deliberately NOT auto-gated -- they are validated and ref-bound, and gating them causes approval fatigue that itself degrades security. Containment is targeted at the RCE-equivalent surface, not spread thin.", "Shadow-by-default means the honest cost of the safe posture is that a workflow must be explicitly promoted to actuate, which is why the functional gate (a real posting applied end-to-end) is a separate, deliberate step."],
+      "relatedNodes": ["managed-cdp-browser", "browser-actuation-tools"],
+      "relatedFlows": ["web-actuation-turn"]
     }
   ]
 }

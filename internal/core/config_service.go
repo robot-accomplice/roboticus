@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -76,7 +75,12 @@ func applyConfigPatchAtPathLocked(ctx context.Context, store DBExecer, path stri
 	path = selectedConfigPath(path)
 
 	// Load the existing config from disk (falls back to defaults if absent).
-	merged, err := LoadConfigFromFile(path)
+	// LoadConfigOrSeed, not LoadConfigFromFile: path was resolved by selectedConfigPath above and
+	// is BOTH the read and the write target, so a missing file means "first run, create it" -- not
+	// "the operator's config is elsewhere and about to be overwritten with defaults". Seeding is
+	// stated here rather than assumed by the loader, because only this caller knows the write lands
+	// on the same file it just failed to read.
+	merged, err := LoadConfigOrSeed(path)
 	if err != nil {
 		return path, fmt.Errorf("failed to load config: %w", err)
 	}
@@ -160,8 +164,17 @@ func applyConfigPatchAtPathLocked(ctx context.Context, store DBExecer, path stri
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return path, fmt.Errorf("failed to create config dir: %w", err)
 	}
-	if err := atomicWriteFile(path, tomlBytes, 0o644); err != nil {
+	if err := atomicWriteFile(path, tomlBytes, ConfigFilePerm); err != nil {
 		return path, fmt.Errorf("failed to write config file: %w", err)
+	}
+
+	// Notify the daemon lifecycle so hot-reloaders fire immediately and
+	// structured change events are emitted, instead of waiting for the
+	// next watcher poll (up to 5 second latency).
+	if lc := daemonLifecycle; lc != nil {
+		// Best-effort hot-reload notify: a failure here must not fail the config
+		// write that already succeeded, and any rollback is emitted via event.
+		_ = lc.ApplyFromFile(context.Background(), path)
 	}
 
 	return path, nil
@@ -229,101 +242,6 @@ func failOpenFilesystemWarnings() []string {
 	return []string{
 		"security.filesystem.deny_on_empty_allowlist=false makes empty filesystem allowlists fail open; confirm this unsafe action before saving",
 	}
-}
-
-func authorityWarningsFromConfigChange(before AgencyConfig, after AgencyConfig) []string {
-	if reflect.DeepEqual(before, after) {
-		return nil
-	}
-	var warnings []string
-	if !before.Enabled && after.Enabled {
-		warnings = append(warnings, "agency.enabled=true turns on proactive runtime agency and requires an authority-control surface")
-	}
-	if levelRank(after.AgencyLevel, agencyLevelRanks()) > levelRank(before.AgencyLevel, agencyLevelRanks()) {
-		warnings = append(warnings, fmt.Sprintf("agency.agency_level increases from %s to %s and requires an authority-control surface", before.AgencyLevel, after.AgencyLevel))
-	}
-	if levelRank(after.AutonomyLevel, autonomyLevelRanks()) > levelRank(before.AutonomyLevel, autonomyLevelRanks()) {
-		warnings = append(warnings, fmt.Sprintf("agency.autonomy_level increases from %s to %s and requires an authority-control surface", before.AutonomyLevel, after.AutonomyLevel))
-	}
-	if after.MaxConcurrentTasks > before.MaxConcurrentTasks {
-		warnings = append(warnings, fmt.Sprintf("agency.max_concurrent_tasks increases from %d to %d and requires an authority-control surface", before.MaxConcurrentTasks, after.MaxConcurrentTasks))
-	}
-	if after.CloudTokenDailyLimit > before.CloudTokenDailyLimit {
-		if before.CloudTokenDailyLimit == 0 {
-			// 0 -> N ENABLES autonomous cloud spend. The default (0) keeps agency on the
-			// free local route with no cloud fallback; this turns on real-money autonomous
-			// charges, so the warning is COST-focused (educate, don't forbid).
-			warnings = append(warnings, fmt.Sprintf("agency.cloud_token_daily_limit %d -> %d ENABLES AUTONOMOUS CLOUD SPEND: the agency will make PAID cloud API calls on its own (up to ~%d tokens/day, repeating every agency cadence) -- this costs REAL MONEY with no per-call confirmation. The default (0) keeps agency on the free local route. Confirm only if you accept recurring autonomous cloud charges.", before.CloudTokenDailyLimit, after.CloudTokenDailyLimit, after.CloudTokenDailyLimit))
-		} else {
-			warnings = append(warnings, fmt.Sprintf("agency.cloud_token_daily_limit raises the autonomous cloud-spend cap from %d to %d tokens/day -- the agency may make MORE paid cloud calls on its own, increasing real-money spend per day.", before.CloudTokenDailyLimit, after.CloudTokenDailyLimit))
-		}
-	}
-	if before.CadenceMinutes > 0 && after.CadenceMinutes > 0 && after.CadenceMinutes < before.CadenceMinutes {
-		warnings = append(warnings, fmt.Sprintf("agency.cadence_minutes decreases from %d to %d and requires an authority-control surface", before.CadenceMinutes, after.CadenceMinutes))
-	}
-	if hasNewString(after.AllowedScopes, before.AllowedScopes) {
-		warnings = append(warnings, "agency.allowed_scopes expands the runtime agency inspection surface and requires an authority-control surface")
-	}
-	if hasNewString(after.AllowedActionClasses, before.AllowedActionClasses) {
-		warnings = append(warnings, "agency.allowed_action_classes expands the runtime agency action surface and requires an authority-control surface")
-	}
-	if notificationRank(after.NotificationPolicy) > notificationRank(before.NotificationPolicy) {
-		warnings = append(warnings, fmt.Sprintf("agency.notification_policy changes from %s to %s and reduces operator visibility", before.NotificationPolicy, after.NotificationPolicy))
-	}
-	return warnings
-}
-
-func agencyLevelRanks() map[string]int {
-	return map[string]int{
-		AgencyLevelDisabled:     0,
-		AgencyLevelConservative: 1,
-		AgencyLevelBalanced:     2,
-		AgencyLevelProactive:    3,
-		AgencyLevelAggressive:   4,
-	}
-}
-
-func autonomyLevelRanks() map[string]int {
-	return map[string]int{
-		AutonomyLevelAlwaysAsk:             0,
-		AutonomyLevelAskForWrites:          1,
-		AutonomyLevelAskForSensitive:       2,
-		AutonomyLevelAskOnPolicyEscalation: 3,
-		AutonomyLevelNeverAsk:              4,
-	}
-}
-
-func levelRank(level string, ranks map[string]int) int {
-	if rank, ok := ranks[level]; ok {
-		return rank
-	}
-	return -1
-}
-
-func notificationRank(policy string) int {
-	switch policy {
-	case AgencyNotificationEveryAction:
-		return 0
-	case AgencyNotificationSummaryOnly:
-		return 1
-	case AgencyNotificationSilentAudit:
-		return 2
-	default:
-		return -1
-	}
-}
-
-func hasNewString(after []string, before []string) bool {
-	seen := map[string]bool{}
-	for _, value := range before {
-		seen[strings.TrimSpace(value)] = true
-	}
-	for _, value := range after {
-		if !seen[strings.TrimSpace(value)] {
-			return true
-		}
-	}
-	return false
 }
 
 // splitConfigArrayString splits a newline-separated config string into a
@@ -444,7 +362,15 @@ func WriteConfigRawToPathWithOptions(path string, content []byte, opts ConfigPat
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return path, fmt.Errorf("create config dir: %w", err)
 	}
-	if err := atomicWriteFile(path, content, 0o644); err != nil {
+	// Snapshot BEFORE replacing, for callers that overwrite wholesale. Taken here rather than in
+	// each wizard/importer so there is one backup discipline for every config write in the tree.
+	// A no-op when the file does not exist yet, which is the ordinary first run.
+	if opts.BackupExisting {
+		if _, err := BackupConfigFile(path, ConfigBackupMaxCount, ConfigBackupMaxAgeDays); err != nil {
+			return path, fmt.Errorf("back up existing config before replacing it: %w", err)
+		}
+	}
+	if err := atomicWriteFile(path, content, ConfigFilePerm); err != nil {
 		return path, fmt.Errorf("write config: %w", err)
 	}
 	return path, nil

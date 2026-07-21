@@ -19,6 +19,7 @@ import (
 	"roboticus/internal/schedule"
 	"roboticus/internal/sessionstate"
 	"roboticus/internal/statsview"
+	"roboticus/internal/turnanalysis"
 	"roboticus/internal/turnstate"
 	"roboticus/internal/walletstate"
 	"strings"
@@ -378,7 +379,7 @@ func handleTurnFeedbackControl(ctx context.Context, deps WSHandlerDeps, cmd Cont
 func handleTurnAnalyzeControl(ctx context.Context, deps WSHandlerDeps, cmd ControlCommand) ServerMessage {
 	requestID, _ := cmd.Patch["request_id"].(string)
 	turnID := stringFromPatch(cmd.Patch, "turn_id")
-	result, err := turnstate.Analyze(ctx, deps.Store, deps.LLM, turnID)
+	result, err := turnanalysis.Analyze(ctx, deps.Store, deps.LLM, turnID)
 	if errors.Is(err, turnstate.ErrNotFound) {
 		return controlErrorWithRequest("turn.analyze.error", "not_found", "turn not found", nil, requestID)
 	}

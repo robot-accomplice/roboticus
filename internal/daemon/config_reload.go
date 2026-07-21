@@ -79,3 +79,8 @@ func (logLevelReloader) ApplyConfig(_ context.Context, old, new *core.Config) er
 	log.Info().Str("log_level", new.Agent.LogLevel).Msg("log level applied from config reload")
 	return nil
 }
+
+// OwnedConfigFields declares the ONE knob this reloader live-applies. Deliberately the leaf
+// path and not "agent": claiming the section would tell an operator that agent.workspace or
+// agent.max_turns took effect on reload when nothing applied them.
+func (logLevelReloader) OwnedConfigFields() []string { return []string{"agent.log_level"} }

@@ -360,9 +360,8 @@ func repairLocalCronDelivery(ctx context.Context, id, mode, channel, recipient s
 	return cronstate.RepairJobDelivery(ctx, store, id, mode, channel, recipient)
 }
 
+// commandContext delegates to cmdutil.Context, the single place cmd/* resolves a never-nil
+// command context. Kept as a thin local alias so this package's many call sites stay unchanged.
 func commandContext(cmd *cobra.Command) context.Context {
-	if cmd == nil || cmd.Context() == nil {
-		return context.Background()
-	}
-	return cmd.Context()
+	return cmdutil.Context(cmd)
 }

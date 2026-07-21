@@ -40,7 +40,7 @@ func buildLLMService(cfg *core.Config, store *db.Store, ks *core.Keystore, bgWor
 		// doesn't pick up a disabled host.)
 		providers = append(providers, *llm.SidecarChatProvider(llm.SidecarPortFromEnv(llm.EnvChatSidecarPort, llm.DefaultChatSidecarPort)))
 		// Name the last-resort route by the real floor model (e.g. Qwen2.5-1.5B-Instruct-Q4_K_M.gguf),
-		// not the "bundled-local" placeholder, so /status and /model report the actual model (#28).
+		// not the an opaque placeholder, so /status and /model report the actual model (#28).
 		fallbacks = append(append([]string(nil), fallbacks...), llm.SidecarChatRoutingSpecForSpec(llm.BundledChatFloorSpec(cfg)))
 	}
 
@@ -148,7 +148,7 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	// Agent-invocable mechanic self-repair (user-directed): runs the same shared
 	// database-repair routine as `roboticus mechanic --repair`, online-safe on the
 	// daemon's own connection.
-	tools.Register(agenttools.NewMechanicRepairTool(store, cfg.Mechanic.QuarantineRetentionDays))
+	tools.Register(agenttools.NewMechanicRepairTool(store, cfg.Mechanic.QuarantineRetentionDays, cfg.Sessions.RetentionDays))
 
 	// Local-model concierge (grounded): recommend_local_model reports detected
 	// hardware + the catalog so advice about which local model to run is grounded,
@@ -192,6 +192,37 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	tools.Register(&agenttools.DropTableTool{})
 
 	registerWebTools(tools, cfg.WebTools)
+
+	// Native web actuation: expose the managed browser as six first-class tools when
+	// the operator opts in. The browser runtime itself is injected per turn via the
+	// ToolContext (constructed in phasePipeline); these tool structs are stateless.
+	// Gated so a disabled runtime does not advertise tools that can only report
+	// "unavailable".
+	if cfg.Browser.Enabled {
+		tools.Register(&agenttools.BrowserNavigateTool{})
+		tools.Register(&agenttools.BrowserReadPageTool{})
+		tools.Register(&agenttools.BrowserReadTextTool{})
+		tools.Register(&agenttools.BrowserScreenshotTool{})
+		tools.Register(&agenttools.BrowserClickTool{})
+		tools.Register(&agenttools.BrowserTypeTool{})
+		tools.Register(&agenttools.BrowserSetFileInputTool{})
+		tools.Register(&agenttools.BrowserEvaluateTool{})
+		tools.Register(&agenttools.BrowserTabsTool{})
+		tools.Register(&agenttools.BrowserSwitchTabTool{})
+		tools.Register(&agenttools.BrowserCloseTabTool{})
+	}
+
+	// Key-safety: register the operator's keystore values as scrub-literals so RedactSecrets removes any
+	// that leak into (a) browser read/eval OUTPUT a page echoes back, and (b) TOOL-INPUT persisted to a
+	// durable sink (state.db tool_calls, approval rows, diagnostics — the D2 redaction chokepoint). This
+	// is where the operator's own identity/PII (name/DOB/address stored in the keystore) is scrubbed from
+	// form-typed tool input before it persists (ABORT AD-8 / D2-source). Registered REGARDLESS of the
+	// browser feature, because tool-input redaction is not browser-specific. Values are read from the
+	// unlocked keystore at boot; harmless when nil.
+	if ks != nil {
+		// Same helper the runtime mutation sites call, so boot and runtime cannot drift.
+		agenttools.RefreshRedactionFromKeystore(ks)
+	}
 
 	bootStep(5, bootSteps, "Identity resolved")
 	bootDetail("name", cfg.Agent.Name)
@@ -257,7 +288,7 @@ func buildPolicyAndMemory(cfg *core.Config, store *db.Store) (*policy.Engine, *m
 
 // buildSkillsAndPrompt loads the skill inventory and personality/operator/
 // directive configs, then assembles the shared base prompt config. (Boot phase 7.)
-func buildSkillsAndPrompt(cfg *core.Config, store *db.Store, tools *agent.ToolRegistry) (*skillInventory, *skills.Matcher, agent.PromptConfig, error) {
+func buildSkillsAndPrompt(cfg *core.Config, store *db.Store, tools *agent.ToolRegistry, ks *core.Keystore) (*skillInventory, *skills.Matcher, agent.PromptConfig, error) {
 	// Load skills through the live runtime inventory. File artifacts remain the
 	// executable source of truth; DB rows provide governance and metadata.
 	skillLoader := skills.NewLoader()
@@ -306,17 +337,19 @@ func buildSkillsAndPrompt(cfg *core.Config, store *db.Store, tools *agent.ToolRe
 	}
 
 	basePromptCfg := agent.PromptConfig{
-		AgentName:   cfg.Agent.Name,
-		Firmware:    core.FormatFirmwareRules(fwCfg),
-		Personality: core.FormatOsPersonality(osCfg),
-		Operator:    core.FormatOperatorContext(opCfg),
-		Directives:  core.FormatDirectives(dirCfg),
-		Workspace:   cfg.Agent.Workspace,
-		Skills:      skillNames,
-		Model:       cfg.Models.Primary,
-		ToolNames:   tools.Names(),
-		ToolDescs:   tools.NamesWithDescriptions(),
-		BoundaryKey: boundaryKey,
+		AgentName:        cfg.Agent.Name,
+		Firmware:         core.FormatFirmwareRules(fwCfg),
+		Personality:      core.FormatOsPersonality(osCfg),
+		Operator:         core.FormatOperatorContext(opCfg),
+		Directives:       core.FormatDirectives(dirCfg),
+		Workspace:        cfg.Agent.Workspace,
+		Skills:           skillNames,
+		Model:            cfg.Models.Primary,
+		ToolNames:        tools.Names(),
+		ToolDescs:        tools.NamesWithDescriptions(),
+		BoundaryKey:      boundaryKey,
+		IdentityFields:   identityFieldCatalog(ks),
+		CredentialFields: credentialFieldCatalog(ks),
 	}
 	if len(loadedSkills) > 0 {
 		bootStep(7, bootSteps, "Skills loaded")

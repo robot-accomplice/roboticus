@@ -64,7 +64,6 @@ type SkillsConfig struct {
 	SandboxEnv           bool     `json:"sandbox_env" toml:"sandbox_env" mapstructure:"sandbox_env"`
 	HotReload            bool     `json:"hot_reload" toml:"hot_reload" mapstructure:"hot_reload"`
 	ScriptMaxMemoryBytes int64    `json:"script_max_memory_bytes" toml:"script_max_memory_bytes" mapstructure:"script_max_memory_bytes"`
-	NetworkAllowed       bool     `json:"network_allowed" toml:"network_allowed" mapstructure:"network_allowed"`
 	WorkspaceDir         string   `json:"workspace_dir,omitempty" toml:"workspace_dir" mapstructure:"workspace_dir"`
 }
 
@@ -149,6 +148,17 @@ type ObsidianConfig struct {
 
 // BrowserConfig holds headless browser / CDP settings.
 type BrowserConfig struct {
+	// Enabled opts the instance into the managed browser runtime: the native
+	// web-actuation tools (browser_navigate/read_page/screenshot/click/type/evaluate)
+	// and the /api/browser/* mutating routes light up only when this is true.
+	// Default false — the runtime attaches to an operator-launched Chrome over CDP,
+	// so it is opt-in rather than started on every daemon.
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// Mode is the CODE-ENFORCED web-actuation posture: "shadow" (plan-only: read/observe run, all
+	// actuation is refused and staged — the DEFAULT), "assisted" (actuate, but the irreversible
+	// action is gated for approval), or "autonomous" (actuate freely, still subject to [approvals]).
+	// Empty or unknown FAIL-CLOSES to shadow — an unconfigured instance never auto-actuates.
+	Mode           string `json:"mode" toml:"mode" mapstructure:"mode"`
 	CDPPort        int    `json:"cdp_port" toml:"cdp_port" mapstructure:"cdp_port"`
 	TimeoutSeconds int    `json:"timeout_seconds" toml:"timeout_seconds" mapstructure:"timeout_seconds"`
 	ProfileDir     string `json:"profile_dir,omitempty" toml:"profile_dir" mapstructure:"profile_dir"`
@@ -157,6 +167,17 @@ type BrowserConfig struct {
 	CarbonylPath   string `json:"carbonyl_path,omitempty" toml:"carbonyl_path" mapstructure:"carbonyl_path"`
 	CarbonylArgs   string `json:"carbonyl_args,omitempty" toml:"carbonyl_args" mapstructure:"carbonyl_args"`
 	Headless       bool   `json:"headless" toml:"headless" mapstructure:"headless"`
+	// RequireObservedNavigation is the read-first navigation contract (default true): browser_navigate
+	// refuses a URL the agent has not observed on a page it read — permitting a site's first entry and
+	// any link it can see, but rejecting a fabricated deep URL — so a model that ignores the read-first
+	// shaping cannot guess its way around the page. Set false to allow free-form navigation.
+	RequireObservedNavigation bool `json:"require_observed_navigation" toml:"require_observed_navigation" mapstructure:"require_observed_navigation"`
+	// ReceiptRetentionMaxCount bounds how many actuation-receipt screenshots (<workspace>/receipts)
+	// are kept; the oldest beyond it are pruned. A receipt is the durable proof of an autonomous
+	// real-world action, so the retention window IS the audit-evidence window — do not leave it an
+	// undocumented ~4-day default an operator never chose. 0 uses DefaultReceiptRetentionMaxCount;
+	// a negative value disables pruning (keep everything — the operator owns their disk).
+	ReceiptRetentionMaxCount int `json:"receipt_retention_max_count" toml:"receipt_retention_max_count" mapstructure:"receipt_retention_max_count"`
 }
 
 const DefaultWebSearchURL = ""
@@ -266,6 +287,50 @@ type BackupsConfig struct {
 	Directory                       string `json:"directory" toml:"directory" mapstructure:"directory"`
 	DatabaseSnapshotIntervalMinutes int    `json:"database_snapshot_interval_minutes" toml:"database_snapshot_interval_minutes" mapstructure:"database_snapshot_interval_minutes"`
 	IntegrityCheckIntervalMinutes   int    `json:"integrity_check_interval_minutes" toml:"integrity_check_interval_minutes" mapstructure:"integrity_check_interval_minutes"`
+}
+
+// RetentionConfig holds the lifetimes of the record classes whose retention is a COMPLIANCE
+// call rather than a framework one: money, authority, and security trails.
+//
+// These were classified "user-decided lifetime" in the retention registry while having no dial
+// and no prune -- keep-forever wearing a classification that claimed the user had chosen. These
+// knobs make the claim true.
+//
+// Three classes, not one, because the registry's own recorded reasons describe different
+// obligations: an accounting floor is not a forensics floor. Each is 0 = the class default.
+//
+// The framework EDUCATES and never forbids: a value below the class's advisory floor is HONORED
+// and logs a warning explaining the consequence. Only 0 falls back to the default, so a
+// misconfiguration cannot silently mean "delete the books".
+type RetentionConfig struct {
+	// FinancialDays bounds transactions, x402_payments, and inference_costs. Default
+	// DefaultFinancialRetentionDays; shortening below FinancialRetentionAdvisoryFloorDays warns
+	// (accounting/tax records typically must survive years).
+	FinancialDays int `json:"financial_days" toml:"financial_days" mapstructure:"financial_days"`
+	// AuditDays bounds the authority/accountability trails: rbac_audit_events, policy_decisions,
+	// agency_decisions, approval_requests, consent_requests. Default
+	// DefaultAuditRetentionDays. This is the Rule 14 record of what the agent did on its own
+	// authority, so shortening it below the advisory floor warns.
+	AuditDays int `json:"audit_days" toml:"audit_days" mapstructure:"audit_days"`
+	// SecurityDays bounds abuse_events (security forensics). Default
+	// DefaultSecurityRetentionDays; a short window warns because it shrinks the window in which
+	// an incident can still be investigated.
+	SecurityDays int `json:"security_days" toml:"security_days" mapstructure:"security_days"`
+}
+
+// SessionsConfig holds conversation-session retention settings.
+//
+// Conversation history is the USER's data, so its lifetime is a dial they own rather
+// than a framework constant: RetentionDays is deliberately separate from the mechanic's
+// quarantine window (which reclaims framework junk on a much shorter clock). The
+// framework educates on the consequence of shortening it; it never forbids a choice.
+type SessionsConfig struct {
+	// RetentionDays is how long a DORMANT conversation is kept before the reaper deletes
+	// it and its turns/messages/telemetry. It applies only after a session has already
+	// gone expired (7 dormant days), so an active conversation is never on this clock.
+	// 0 = DefaultSessionRetentionDays; any value is floored at SessionRetentionMinDays so
+	// a misconfigured value cannot wipe conversation history.
+	RetentionDays int `json:"retention_days" toml:"retention_days" mapstructure:"retention_days"`
 }
 
 // MechanicConfig holds local repair and quarantine settings.
@@ -381,8 +446,7 @@ type ClassifierConfig struct {
 
 // PlannerConfig holds action planner settings.
 type PlannerConfig struct {
-	Enabled                 bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	MaxNormalizationRetries int  `json:"max_normalization_retries" toml:"max_normalization_retries" mapstructure:"max_normalization_retries"`
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
 }
 
 // ThemesConfig holds theme marketplace settings.

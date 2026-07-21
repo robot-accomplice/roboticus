@@ -5,6 +5,7 @@ package daemon
 import (
 	"os"
 	"path/filepath"
+	"roboticus/testutil"
 	"strings"
 	"testing"
 )
@@ -41,7 +42,7 @@ func TestServiceInstallConfig_MacOSUserLaunchAgentPlist(t *testing.T) {
 }
 
 func TestStartMacOSUserLaunchAgent_ReportsLegacySystemDaemon(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.SetHome(t, t.TempDir())
 	legacyDir := t.TempDir()
 	origLegacyDir := macOSSystemLaunchDaemonDir
 	macOSSystemLaunchDaemonDir = legacyDir

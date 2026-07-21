@@ -1,5 +1,27 @@
 package llm
 
+import "strings"
+
+// CatalogGGUFByRepoFile returns the authoritative GGUFSpec the framework SHIPS for a (repo, file)
+// pair, searching the hardware catalog and the eval candidates. Match is case-insensitive on
+// repo+file (the model identity). ok=false for a repo/file the framework does not ship (a genuinely
+// custom operator pin). This is the source of truth for provisioning byte-facts of a supplied model,
+// so a drift-prone config copy never has to be kept in sync by hand.
+func CatalogGGUFByRepoFile(repo, file string) (GGUFSpec, bool) {
+	repo, file = strings.TrimSpace(repo), strings.TrimSpace(file)
+	if repo == "" || file == "" {
+		return GGUFSpec{}, false
+	}
+	for _, set := range [][]ChatModel{chatModelCatalog, chatModelEvalCandidates} {
+		for _, m := range set {
+			if strings.EqualFold(m.GGUF.Repo, repo) && strings.EqualFold(m.GGUF.File, file) {
+				return m.GGUF, true
+			}
+		}
+	}
+	return GGUFSpec{}, false
+}
+
 // The local-chat-model catalog backs a HARDWARE-AWARE suggestion: rather than
 // pinning one arbitrary default, `roboticus setup` detects the machine's RAM and
 // suggests the largest catalog model that comfortably fits. Every entry is a real

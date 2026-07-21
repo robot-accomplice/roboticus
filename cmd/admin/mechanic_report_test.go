@@ -68,7 +68,7 @@ func TestRepairMechanicDomains_AppliesOnlyOnConfirmation(t *testing.T) {
 	declined := staleSkillStoreAdmin(t)
 	getOut := captureStdout(t)
 	if err := repairMechanicDomains(context.Background(), mechanic.Deps{Store: declined, Config: cfg},
-		func(string, string) bool { return false }); err != nil {
+		func(string, int, int) mechanicDecision { return decideNo }); err != nil {
 		_ = getOut()
 		t.Fatalf("repairMechanicDomains (declined): %v", err)
 	}
@@ -81,7 +81,7 @@ func TestRepairMechanicDomains_AppliesOnlyOnConfirmation(t *testing.T) {
 	confirmed := staleSkillStoreAdmin(t)
 	getOut = captureStdout(t)
 	if err := repairMechanicDomains(context.Background(), mechanic.Deps{Store: confirmed, Config: cfg},
-		func(string, string) bool { return true }); err != nil {
+		func(string, int, int) mechanicDecision { return decideYes }); err != nil {
 		_ = getOut()
 		t.Fatalf("repairMechanicDomains (confirmed): %v", err)
 	}

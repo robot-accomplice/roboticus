@@ -79,7 +79,7 @@ func ProvidersFromConfig(cfg *core.Config) (providers []Provider, fallbacks []st
 		// refused. Prod (env unset) still resolves to DefaultChatSidecarPort.
 		providers = append(providers, *SidecarChatProvider(SidecarPortFromEnv(EnvChatSidecarPort, DefaultChatSidecarPort)))
 		// Add the bundled route with the REAL resolved GGUF filename, never the
-		// "bundled-local" placeholder (#28/#2): IsBundledChatRoute keys on the provider
+		// an opaque placeholder (#28/#2): IsBundledChatRoute keys on the provider
 		// prefix so routing is identical, but the routing chain — and everything that
 		// displays it (models diagnostics/list/policy, /status) — now names the actual
 		// model instead of the placeholder the operator must never see.

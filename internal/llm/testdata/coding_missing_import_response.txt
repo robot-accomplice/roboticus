@@ -1,0 +1,21 @@
+```go
+func RLDecode(s string) string {
+	var result strings.Builder
+	i := 0
+	for i < len(s) {
+		ch := s[i]
+		i++
+		count := 0
+		for i < len(s) && s[i] >= '0' && s[i] <= '9' {
+			count = count*10 + int(s[i]-'0')
+			i++
+		}
+		for j := 0; j < count; j++ {
+			result.WriteByte(ch)
+		}
+	}
+	return result.String()
+}
+```
+
+It walks the input one run at a time: grab the letter, eat all consecutive digits to build the full count (handling multi-digit numbers like `12`), then repeat the letter that many times into a `strings.Builder`. Single pass, O(n) output, zero allocations beyond the builder's buffer. Empty string falls straight through to return `""`.

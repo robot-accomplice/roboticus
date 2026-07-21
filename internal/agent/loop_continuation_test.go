@@ -129,7 +129,9 @@ func TestLoop_ReflectPreservesWorkingMemoryContext(t *testing.T) {
 	if len(mock.requests) < 2 {
 		t.Fatalf("requests = %d, want >= 2", len(mock.requests))
 	}
-	assertRequestContainsOrderedSystemContext(t, mock.requests[1], "[Working State]", "[Memory Index]", "FINALIZATION INSTRUCTION")
+	// Post-fix: the post-tool request is a THINK continuation (tools live), not a reflect finalizer,
+	// so it carries the CONTINUATION overlay. Working-memory context must still precede it.
+	assertRequestContainsOrderedSystemContext(t, mock.requests[1], "[Working State]", "[Memory Index]", "CONTINUATION INSTRUCTION")
 }
 
 func TestLoop_ContinuationPreservesChatHistory(t *testing.T) {
@@ -257,13 +259,12 @@ func TestLoop_ReflectDetectsInlineContinueExecution(t *testing.T) {
 	assertReflectContinueLeavesNoSentinelInSession(t, "sess-inline-sentinel", "The observation window looks incomplete. CONTINUE_EXECUTION need one more evidence pass")
 }
 
-func TestLoop_ReflectPromissoryExecutionContinuesInsteadOfFinalizing(t *testing.T) {
-	assertReflectContinueLeavesNoSentinelInSession(t, "sess-promissory-reflect", "The first page did not contain the exact score.\n\nNext, I will continue by using the browser tool to extract the score.")
-}
-
-func TestLoop_ReflectEmbeddedPromissoryExecutionContinuesInsteadOfFinalizing(t *testing.T) {
-	assertReflectContinueLeavesNoSentinelInSession(t, "sess-embedded-promissory-reflect", "The preliminary fetch did not provide the actual score. I will now proceed to use the browser tool to extract the relevant information.\n\nContinuing execution to extract the score.")
-}
+// (removed) TestLoop_Reflect{,Embedded}PromissoryExecutionContinuesInsteadOfFinalizing: these asserted
+// that the reflect phase CONTINUED on promissory prose ("Next, I will…", "I will now proceed…") via the
+// isPromissoryAssistantContent phrase-matcher. The design vote (D3) removed that guard: reflect now
+// finalizes such content, and genuine continuation is driven by the model-emitted CONTINUE_EXECUTION
+// sentinel (still tested above) plus the structured evidence gates. Answer fidelity is proven by the
+// batched end-soak, not by string-matching future-tense prose.
 
 func TestLoop_ReflectOpenCodeEvidenceIssueContinuesWithoutMagicPhrase(t *testing.T) {
 	contextBuilder := NewContextBuilder(DefaultContextConfig())

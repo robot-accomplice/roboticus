@@ -53,3 +53,19 @@ func TestMechanicStepJSONModeRunsWorkSilently(t *testing.T) {
 		t.Fatalf("JSON mode wrote %d bytes to the human writer; want 0 (got %q)", buf.Len(), buf.String())
 	}
 }
+
+// TestMechanicDomainProgressNilOnNonTTY proves the per-domain liveness callback is
+// nil for a non-TTY writer (a pipe, CI, file redirection, or a test buffer). That
+// nil flows into Options.Progress unchanged, so RunMechanic stays completely silent
+// off-TTY — the transient "[i/N] <domain> …" line and its clear sequence must never
+// bleed into captured maintenance output. It gates on the SAME check the spinner
+// uses, so this is the companion assertion to the spinner's own no-op-off-TTY rule.
+func TestMechanicDomainProgressNilOnNonTTY(t *testing.T) {
+	var buf bytes.Buffer
+	if mechanicDomainProgress(&buf) != nil {
+		t.Fatal("mechanicDomainProgress must return nil for a non-TTY writer so the pass stays silent")
+	}
+	if buf.Len() != 0 {
+		t.Fatalf("building the progress callback wrote %d bytes off-TTY; want 0 (got %q)", buf.Len(), buf.String())
+	}
+}

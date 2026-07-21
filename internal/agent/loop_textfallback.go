@@ -100,13 +100,23 @@ func (l *Loop) applyTextFallbackToolCalls(ctx context.Context, req *llm.Request,
 // false-denial turn needed). A missed inability (false negative here) is safe: it degrades to
 // the existing WeakModelFloorGuard honest-failure path, never a wrong answer; a substantive
 // answer is trusted.
-func draftWarrantsConstrainedRouter(session *Session, content string) bool {
+//
+// webActuationTurn extends the EXECUTION-CONTEXT qualifier for promissory drafts: a turn holding
+// live element refs (a page was read and not yet navigated away) is an execution context in which
+// "Next, I will fill in Full Name..." is narration to be replaced by the actual actuation, exactly
+// as it is on a direct-execution turn. It is a qualifier on the promissory branch, NOT a blanket
+// override: a SUBSTANTIVE answer on a web turn must still be kept. OR-ing it past the whole guard
+// (as loop_think did through v1.6.0 HEAD) force-routed every post-read no-tool turn -- including a
+// correct final answer -- through the weak constrained decoder, reinstating the v1.3.9 over-fire
+// regression this guard exists to prevent.
+func draftWarrantsConstrainedRouter(session *Session, content string, webActuationTurn bool) bool {
 	if strings.TrimSpace(content) == "" {
 		return true
 	}
+	executionContext := isDirectExecutionTurn(session) || webActuationTurn
 	return isPlaceholderAssistantContent(content) ||
 		isInabilityAssistantContent(content) ||
-		(isPromissoryAssistantContent(content) && isDirectExecutionTurn(session))
+		(isPromissoryAssistantContent(content) && executionContext)
 }
 
 // isInabilityAssistantContent matches a draft that DECLINES on a false capability denial —

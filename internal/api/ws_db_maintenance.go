@@ -26,11 +26,15 @@ func handleDBMaintenanceControl(ctx context.Context, deps WSHandlerDeps, cmd Con
 	// Run the operator hygiene repairs on the daemon's own connection too, so a
 	// daemon-routed `mechanic --repair` performs ALL repair work here and never
 	// writes to the live database from a second process.
-	retentionDays := 0
+	var policy db.RetentionPolicy
 	if deps.Config != nil {
-		retentionDays = deps.Config.Mechanic.QuarantineRetentionDays
+		policy.QuarantineDays = deps.Config.Mechanic.QuarantineRetentionDays
+		policy.SessionDays = deps.Config.Sessions.RetentionDays
+		policy.FinancialDays = deps.Config.Retention.FinancialDays
+		policy.AuditDays = deps.Config.Retention.AuditDays
+		policy.SecurityDays = deps.Config.Retention.SecurityDays
 	}
-	hygiene, herr := deps.Store.RunHygiene(ctx, retentionDays, time.Now())
+	hygiene, herr := deps.Store.RunHygiene(ctx, policy, time.Now())
 	if herr != nil {
 		return controlErrorWithRequest("db.maintenance.error", "hygiene_failed", herr.Error(), nil, requestID)
 	}

@@ -2,6 +2,7 @@ package daemon
 
 import (
 	"os/user"
+	"roboticus/testutil"
 	"runtime"
 	"strings"
 	"testing"
@@ -29,7 +30,7 @@ func TestRoboticusSystemdScript(t *testing.T) {
 func TestInstallingUserHome(t *testing.T) {
 	// SUDO_USER unset -> no User=, HOME from env (the non-sudo path).
 	t.Setenv("SUDO_USER", "")
-	t.Setenv("HOME", "/home/tester")
+	testutil.SetHome(t, "/home/tester")
 	if u, h := installingUserHome(); u != "" || h != "/home/tester" {
 		t.Errorf("no SUDO_USER: got (%q,%q), want (\"\",\"/home/tester\")", u, h)
 	}

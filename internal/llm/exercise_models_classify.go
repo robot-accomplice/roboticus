@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"roboticus/internal/core"
+	"roboticus/internal/db"
 	"roboticus/internal/modelstate"
 	"strings"
 	"time"
@@ -52,6 +53,29 @@ func classifyExerciseFailure(err error, latencyMs int64, promptTimeout time.Dura
 		return ExerciseOutcomeProviderTimeout
 	}
 	msg := strings.ToLower(err.Error())
+
+	// Framework-driving and precise provider failures FIRST — most specific, and
+	// each must beat a broader branch that would otherwise mislabel it (grader
+	// defect #6): a provider that RESPONDED is never transport_error, a 404
+	// wrong-model-id is not auth (its message says "permission denied"), and
+	// loop exhaustion is not a timeout (it burns the whole budget, tripping the
+	// latency heuristic below).
+	if strings.Contains(msg, "resource_not_found") ||
+		strings.Contains(msg, "model_not_found") ||
+		strings.Contains(msg, "not found the model") ||
+		strings.Contains(msg, "does not exist") && strings.Contains(msg, "model") {
+		return ExerciseOutcomeModelNotFound
+	}
+	if strings.Contains(msg, "ignored tool_choice") {
+		return ExerciseOutcomeForcedToolChoiceUnsupported
+	}
+	if strings.Contains(msg, "empty choices") {
+		return ExerciseOutcomeParseEmptyChoices
+	}
+	if strings.Contains(msg, "max turns exceeded") || strings.Contains(msg, "max turns") {
+		return ExerciseOutcomeMaxTurnsExceeded
+	}
+
 	if errors.Is(err, core.ErrUnauthorized) ||
 		strings.Contains(msg, "unauthorized") ||
 		strings.Contains(msg, "authentication fails") ||
@@ -159,25 +183,31 @@ func ProviderContractErrorSignature(errorText string) bool {
 		strings.Contains(msg, "allof")
 }
 
-func exerciseOutcomeCountsAsEfficacyEvidence(class ExerciseOutcomeClass) bool {
-	switch class {
-	case ExerciseOutcomeTransportError,
-		ExerciseOutcomeProviderTimeout,
-		ExerciseOutcomeProviderUnreachable,
-		ExerciseOutcomeModelUnavailable,
-		ExerciseOutcomeInvalidRequest,
-		ExerciseOutcomeAuthenticationFailure,
-		ExerciseOutcomeCreditExhausted,
-		ExerciseOutcomeCircuitOpen,
-		ExerciseOutcomeProviderServerError,
-		ExerciseOutcomeProviderSelection,
-		ExerciseOutcomeRunnerFailure,
-		ExerciseOutcomeValidityAmbiguous,
-		ExerciseOutcomeResponseRejected:
-		return false
-	default:
-		return true
+// ExerciseOutcomeCountsAsEfficacyEvidence is the SINGLE source of truth for whether
+// an exercise outcome class is model-quality evidence (vs an infra/framework failure
+// excluded from efficacy). Exported so the rescore path (internal/modelbench) delegates
+// to it instead of maintaining a second, drift-prone copy — the divergence between the
+// two lists is what let framework-driving failures be counted on one path (#13).
+func ExerciseOutcomeCountsAsEfficacyEvidence(class ExerciseOutcomeClass) bool {
+	return exerciseOutcomeCountsAsEfficacyEvidence(class)
+}
+
+// infraFailureClassSet is db.ExerciseInfraFailureClasses as a lookup set. DERIVED, never a
+// second list: this predicate and the SQL scorecard exclusion must agree exactly, and when they
+// were maintained separately they drifted by four classes -- excluded in memory while the SQL
+// scorecard averaged them in as quality 0, which silently deprioritised good models in the
+// router. Deriving makes drift impossible rather than merely discouraged.
+var infraFailureClassSet = func() map[string]struct{} {
+	s := make(map[string]struct{}, len(db.ExerciseInfraFailureClasses))
+	for _, c := range db.ExerciseInfraFailureClasses {
+		s[c] = struct{}{}
 	}
+	return s
+}()
+
+func exerciseOutcomeCountsAsEfficacyEvidence(class ExerciseOutcomeClass) bool {
+	_, infra := infraFailureClassSet[string(class)]
+	return !infra
 }
 
 func requiredToolPromptMissingExecution(prompt ExercisePrompt, timings *ExercisePhaseTimings) bool {

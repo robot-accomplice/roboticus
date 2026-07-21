@@ -24,13 +24,39 @@ func RunMechanic(ctx context.Context, deps Deps, opts Options) (MechanicReport, 
 	domains := selectDomains(deps, opts.Domains)
 
 	var report MechanicReport
-	for _, d := range domains {
+	for i, d := range domains {
+		// Liveness feedback (opt-in): announce the domain about to run so an
+		// interactive caller can spin while a slow domain (workspace LLM judge,
+		// disk scan) works. done() fires after Repair returns even on error, so
+		// the caller's spinner is always stopped. nil Progress = silent (heartbeat).
+		var done func()
+		if opts.Progress != nil {
+			done = opts.Progress(d.Name(), i+1, len(domains))
+		}
 		apply := shouldApply(d.Tier(), opts)
-		domainReport, _ := d.Repair(ctx, apply)
+		domainReport, _ := repairDomain(ctx, d, apply, opts.Selection)
+		if done != nil {
+			done()
+		}
 		// Repair already records its error in domainReport.Err; we keep iterating.
 		report.Domains = append(report.Domains, domainReport)
 	}
 	return report, nil
+}
+
+// repairDomain drives one domain for the pass. On the confirmed apply pass a
+// domain that supports subset apply (selectiveRepairer) is filtered by sel so the
+// operator's per-item accept/decline is honored; every other case (propose, or a
+// wholesale-apply domain) goes through the plain Repair path unchanged. The
+// tier-safety decision stays upstream in shouldApply — this only routes an
+// already-authorized apply to the selective variant.
+func repairDomain(ctx context.Context, d DomainRepairer, apply bool, sel Selection) (DomainReport, error) {
+	if apply {
+		if sr, ok := d.(selectiveRepairer); ok {
+			return sr.RepairSelected(ctx, sel)
+		}
+	}
+	return d.Repair(ctx, apply)
 }
 
 // shouldApply is the centralized tier-safety decision. Auto-apply domains always
@@ -56,6 +82,7 @@ func selectDomains(deps Deps, filter []string) []DomainRepairer {
 				Prune:                   true,
 				FullVacuum:              false,
 				QuarantineRetentionDays: deps.QuarantineRetentionDays,
+				SessionRetentionDays:    deps.SessionRetentionDays,
 			},
 		})
 	}

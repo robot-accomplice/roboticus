@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"roboticus/testutil"
 	"testing"
 
 	"roboticus/internal/core"
@@ -16,8 +17,8 @@ import (
 // dir — the install never touches the real ~/.roboticus.
 func TestWebSocketControl_AppInstall(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home) // Windows resolves the home dir via USERPROFILE
+	testutil.SetHome(t, home)
+	testutil.SetHome(t, home) // Windows resolves the home dir via USERPROFILE
 
 	coll := t.TempDir()
 	appDir := filepath.Join(coll, "test-app")

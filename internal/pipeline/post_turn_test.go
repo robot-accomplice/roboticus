@@ -4,8 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"strings"
-	"unicode/utf8"
 	"testing"
+	"unicode/utf8"
 
 	"roboticus/internal/session"
 	"roboticus/testutil"

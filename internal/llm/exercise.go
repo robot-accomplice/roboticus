@@ -185,6 +185,25 @@ func ResolveExercisePrompt(rawPrompt string, intent IntentClass, complexity Comp
 	}
 }
 
+// codingDeliveryContract is appended to a CODING prompt AT MODEL-PRESENTATION
+// ONLY (never stored on the ExercisePrompt, so the matrix key and rescore
+// matching are untouched). Without it, an agentic model answers "write a Go
+// function" by writing the code to a FILE and replying in prose ("Done —
+// upper.go written"); the grader reads the response text, finds no code, and
+// scores a correct solution 0.05. Making the delivery surface explicit lets any
+// model satisfy the grader without forbidding the file write.
+const codingDeliveryContract = "\n\nIMPORTANT: include the complete function inline in your reply, in a single fenced ```go code block. You may also write it to a file, but the inline block is what is graded."
+
+// ModelFacingPrompt returns the prompt text to SEND to the model, which for a
+// CODING row includes the delivery contract. The stored ExercisePrompt.Prompt is
+// left as the canonical matrix key.
+func ModelFacingPrompt(ep ExercisePrompt) string {
+	if ep.Intent == IntentCoding {
+		return ep.Prompt + codingDeliveryContract
+	}
+	return ep.Prompt
+}
+
 type ExerciseResult struct {
 	Prompt    ExercisePrompt
 	Content   string

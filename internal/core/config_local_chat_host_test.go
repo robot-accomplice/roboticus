@@ -16,7 +16,7 @@ import (
 // primary + fallbacks while enabling and pinning the local chat host.
 func TestSetLocalChatHostModel_PreservesOtherModelsConfig(t *testing.T) {
 	store := testutil.TempStore(t)
-	t.Setenv("HOME", t.TempDir())
+	testutil.SetHome(t, t.TempDir())
 	if err := os.MkdirAll(filepath.Dir(core.ConfigFilePath()), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +52,7 @@ func TestSetLocalChatHostModel_PreservesOtherModelsConfig(t *testing.T) {
 // This proves disable actually persists enable=false through the enable->disable round-trip.
 func TestDisableLocalChatHost_PersistsDisabled(t *testing.T) {
 	store := testutil.TempStore(t)
-	t.Setenv("HOME", t.TempDir())
+	testutil.SetHome(t, t.TempDir())
 	if err := os.MkdirAll(filepath.Dir(core.ConfigFilePath()), 0o700); err != nil {
 		t.Fatal(err)
 	}
