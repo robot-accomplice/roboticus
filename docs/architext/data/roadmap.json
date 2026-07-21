@@ -2204,6 +2204,19 @@
       "evidence": [
         "Operator direction 2026-07-21: after CONFIG.md + audit conclusions, mechanic must identify unsupported config elements and strip/comment them from the TOML(s)."
       ]
+    },
+    {
+      "id": "agent-framework-self-knowledge-complete",
+      "title": "HARD v1.7.0: complete the agent's self-knowledge of its own framework",
+      "summary": "v1.7.0 MUST complete the agent's knowledge of its OWN framework so it can accurately assist a user asking about it -- configuration ('what does this knob do / what are the options / what are the dependencies', grounded in CONFIG.md), capabilities, architecture, CLI, and behaviour -- from GROUNDED self-knowledge, never hallucination or stale prose. Mechanism: the product-knowledge pack (docs/product-knowledge) is the agent's reference substrate; it must cover every required_category with source-derived facts, be kept current with the release (pack marker + refresh), and be reachable by the agent at answer time. Definition of done: the agent can answer a representative set of framework/config questions correctly and cite the grounded source, and cannot confidently answer a question the pack does not cover (honest 'not documented' over confabulation). Feeds from and depends on the CONFIG.md audit substrate. HARD scope -- does not slip.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "critical",
+      "section": "Behavioral correctness",
+      "dateAdded": "2026-07-21T09:15:00.000Z",
+      "evidence": [
+        "Operator direction 2026-07-21: 1.7.0 MUST complete the agent's knowledge of its own framework so it can assist with user questions about config/framework in future."
+      ]
     }
   ]
 }
