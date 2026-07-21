@@ -30,7 +30,14 @@ release branch:
    source-backed wiki/docs) are updated — the pack's `release` marker and any new
    user-facing capability/behavior must reflect this release. This is enforced,
    not just documented: the release workflow preflight fails the release if the
-   pack's `release` marker does not match the tag, so a stale pack cannot ship
+   pack's `release` marker does not match the tag, so a stale pack cannot ship.
+   Per the `self-knowledge-pack-current-and-complete` rule, the self-knowledge
+   substrate is kept current+complete on every change and is code-enforced: the
+   embedded offline mirror is drift-gated (`just gen-embedded-pack` /
+   `TestEmbeddedPackMatchesManifest`), release-pinned pack sources must reference
+   the current release (`TestPack_ReleasePinnedSourcesAreCurrent`), and `docs/CONFIG.md`
+   is regenerated from the `core.Config` doc-comments (`just gen-config-doc`) so a
+   config change without regeneration fails the build
 10. the release notes include the final successful full behavioral-soak
    scorecard, copied from the authoritative soak report rather than summarized
    from memory

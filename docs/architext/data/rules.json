@@ -903,6 +903,27 @@
         "edit": true,
         "delete": true
       }
+    },
+    {
+      "id": "self-knowledge-pack-current-and-complete",
+      "title": "Keep the self-knowledge substrate current + complete on every change",
+      "summary": "The agent must be an UNERRING expert on its own function, configuration, and operational requirements, grounded in source and available fully OFFLINE. The substrate is the product-knowledge pack (docs/product-knowledge/manifest.json + the docs it points at, embedded in the binary via go:embed) and docs/CONFIG.md (generated from the core.Config struct doc-comments by cmd/gen-config-doc). On EVERY change or upgrade that touches configuration, capabilities, CLI surface, or operational behavior, the substrate is regenerated and kept current+complete -- never hand-maintained into staleness. This is code-enforced, not aspirational: TestEmbeddedPackMatchesManifest drift-gates the embedded offline mirror (run just gen-embedded-pack), TestPack_ReleasePinnedSourcesAreCurrent fails on a stale release-pinned source, and (once CONFIG.md is cut over to generated output) the CONFIG.md drift gate + config-field doc-comment lint fail the build when a config field changes without regenerating/commenting. A config/function/operations question that returns \"not documented\" is a GAP TO CLOSE unless the subject is genuinely outside the agent purview.",
+      "category": "Development",
+      "criticality": "high",
+      "order": 90,
+      "source": "maintainer",
+      "rationale": "2026-07-21 (Jon): 1.7.0 must complete the agent's knowledge of its own framework so it can answer user questions about config/framework, and that knowledge must NOT depend on remote connectivity (it would hobble an air-gapped agent). The v1.6.0 pack shipped a live rot -- it still pointed at v1.5.1 release notes -- and docs/CONFIG.md was an orphan no code read, proving a written-only discipline decays. Making the substrate generated-from-source + drift-gated + embedded is the force-multiplier: the agent stays a complete self-expert as every later change reshapes the code, and the pack literally cannot silently go stale or vanish offline.",
+      "appliesTo": [
+        "product-knowledge pack",
+        "docs/CONFIG.md",
+        "config structs",
+        "release procedure",
+        "offline operation"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
     }
   ]
 }
