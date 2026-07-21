@@ -495,6 +495,23 @@ roboticus config set channels.email.allowed_senders '["jon@example.com"]'
 
 ---
 
+## `[browser]` — Native Web Actuation (v1.6.0)
+
+The managed browser lets the agent read, navigate, and actuate on live web pages over the Chrome
+DevTools Protocol (fill and submit forms). Opt-in and **shadow-by-default**: an unconfigured or
+misconfigured instance never auto-actuates. The runtime connect-or-launches a dedicated-profile Chrome
+on `cdp_port` (a persisted profile so a login survives a restart).
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `enabled` | bool | `false` | Opt into the managed browser and the native `browser_*` tools. |
+| `mode` | string | `shadow` | Code-enforced actuation posture: `shadow` (plan-only; all actuation refused — the default and the hard guarantee) or `autonomous` (actuate, still subject to `[approvals]`). Empty/unknown/`assisted` fail-close to `shadow` with a loud startup warning. |
+| `cdp_port` | int | `9222` | Chrome DevTools Protocol port to launch/adopt. |
+| `backend` | string | `native_cdp` | Browser backend. |
+| `headless` | bool | `true` | Run Chrome headless. Set `false` to watch the agent drive a visible window. |
+| `require_observed_navigation` | bool | `true` | Read-first contract: `browser_navigate` refuses a URL the agent has not observed on a page it read (permits a site's first entry and any visible link; rejects a fabricated deep URL). |
+| `receipt_retention_max_count` | int | `0` | Actuation-receipt screenshots kept under `<workspace>/receipts` before the oldest are pruned. `0` uses the default (300); a negative value keeps every receipt (the audit-evidence window is yours). |
+
 ## `[security]` — Security Settings
 
 | Field | Type | Default | Description |
@@ -503,6 +520,7 @@ roboticus config set channels.email.allowed_senders '["jon@example.com"]'
 | `protected_paths` | string[] | `[]` | Patterns that are always blocked in tool arguments. |
 | `interpreter_allow` | string[] | `[]` | Allowed script interpreters for the bash tool. |
 | `script_allowed_paths` | string[] | `[]` | Paths allowed for script execution. Must be absolute paths. Auto-merged into `allowed_paths`. |
+| `threat_caution_ceiling` | string | `External` | Authority a turn is capped at once injection is suspected (in the inbound message OR mid-turn in tool output). One of `External`, `Peer`, `SelfGenerated` — validation forbids `Operator`, so an injected turn can never reach operator authority. |
 
 ---
 
