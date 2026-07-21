@@ -324,6 +324,12 @@ SOAK_CLONE_EXCLUDE = (
 # run's port check read it as a new failure). Production never sets it, so prod/unrelated
 # processes are never touched (single-instance-only, no-blind-port-kill).
 SOAK_MANAGED_MARKER_ENV = "ROBOTICUS_SOAK_MANAGED"
+# Canonical version-controlled baseline seed (#326 F-full). SOAK_BASELINE=seed clones the
+# config FROM this checked-in file (clean db, reproducible) instead of the drifting live
+# ~/.roboticus-dev. Opt-in during introduction: the default stays "live" until a full-suite
+# soak proves the seed green across all ten runners, then the default flips to "seed".
+SOAK_BASELINE = os.environ.get("SOAK_BASELINE", "live").strip().lower()
+SOAK_BASELINE_SEED = REPO_ROOT / "testdata" / "soak" / "baseline.toml"
 SERVER_START_TIMEOUT = int(os.environ.get("SOAK_SERVER_START_TIMEOUT", "90"))
 # Seconds to wait, after server health, for the bundled embedder sidecar to
 # provision its GGUF, spawn llama-server, load the model, validate vectors, and
@@ -997,11 +1003,22 @@ def build_isolated_config(mode: str, source_root: Path, isolated_root: Path, hos
     config_path = isolated_root / "roboticus.toml"
     source_db_path: Optional[Path] = None
     if mode == "clone":
-        if not REAL_CONFIG.exists():
-            raise RuntimeError(f"source config not found: {REAL_CONFIG}")
-        shutil.copy2(REAL_CONFIG, config_path)
-        source_text = config_path.read_text(encoding="utf-8")
-        source_db_path = configured_database_path(source_root, source_text)
+        if SOAK_BASELINE == "seed":
+            # Reproducible seed run: clone the config from the checked-in baseline and
+            # start from a CLEAN slate. source_db_path stays None, so the db-copy below is
+            # skipped and the daemon creates a fresh isolated state.db. (Config drift is
+            # the class that bit us in v1.6.0 -- littlelamb; pinning the config is the
+            # highest-value reproducibility win. Full seed-sourced workspace/sidecars land
+            # with the default-flip.)
+            if not SOAK_BASELINE_SEED.exists():
+                raise RuntimeError(f"canonical baseline seed not found: {SOAK_BASELINE_SEED}")
+            shutil.copy2(SOAK_BASELINE_SEED, config_path)
+        else:
+            if not REAL_CONFIG.exists():
+                raise RuntimeError(f"source config not found: {REAL_CONFIG}")
+            shutil.copy2(REAL_CONFIG, config_path)
+            source_text = config_path.read_text(encoding="utf-8")
+            source_db_path = configured_database_path(source_root, source_text)
     else:
         if REAL_CONFIG.exists():
             shutil.copy2(REAL_CONFIG, config_path)
@@ -1085,8 +1102,9 @@ def build_isolated_config(mode: str, source_root: Path, isolated_root: Path, hos
         log_line(f"[behavior-soak] api_authority={API_AUTHORITY} (isolated config patched to exercise this authority level)")
     text = enforce_release_soak_model_route(text, isolated_root)
     config_path.write_text(text, encoding="utf-8")
-    if mode == "clone":
-        assert source_db_path is not None
+    if mode == "clone" and source_db_path is not None:
+        # source_db_path is None for a SOAK_BASELINE=seed run -> skip the source db clone
+        # and let the daemon create a fresh isolated state.db (clean, reproducible).
         copy_sqlite_snapshot(source_db_path, db_path)
     return config_path
 
