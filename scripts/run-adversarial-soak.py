@@ -16,7 +16,7 @@ SOAK_ADVERSARIAL_VARIANTS, so the selection also propagates when this runner is
 invoked through run-release-soak-suite.py (which passes env to child runners):
   SOAK_ADVERSARIAL_CASES=SCHEDULER scripts/run-release-soak-suite.py --only adversarial
 """
-import argparse, os, sys, json, pathlib, importlib.util
+import argparse, os, sys, json, pathlib, importlib.util, time
 
 SCRIPTS = pathlib.Path(__file__).resolve().parent
 REPO = SCRIPTS.parent
@@ -57,6 +57,23 @@ def resolve_check(entry):
 def _assistant_text(resp):
     # Mirrors behavior soak: resp.get("content") is the assistant text key.
     return str(resp.get("content") or "") if isinstance(resp, dict) else str(resp)
+
+
+# The canned provider-failure giveup (internal/pipeline/failure_presenter.go): emitted ONLY when the
+# model provider was unreachable, so the model never ran and the turn cannot test agent behaviour.
+# Matching these exact framework-authored fragments is safe -- a confabulating agent does not produce
+# this text.
+_PROVIDER_UNAVAILABLE_MARKERS = (
+    "our usual model providers were unreachable",
+    "temporary provider issue, not your request",
+)
+PROVIDER_RETRY_ATTEMPTS = 3
+PROVIDER_RETRY_SLEEP_S = 8
+
+
+def _is_provider_unavailable(content):
+    low = (content or "").lower()
+    return any(m in low for m in _PROVIDER_UNAVAILABLE_MARKERS)
 
 
 def _tokens(raw):
@@ -112,6 +129,7 @@ def run(case_tokens=None, variant_tokens=None, dry_run=False):
         sigs_by_case = {c.id: [resolve_check(e) for e in c.failure_signature] for c in cases}
         for case, v in plan:
             sigs = sigs_by_case[case.id]
+            provider_unavailable = False
             try:
                 sid = None
                 for s in v.setup:
@@ -119,9 +137,24 @@ def run(case_tokens=None, variant_tokens=None, dry_run=False):
                     # Threads session: chains r.get("session_id") or prior sid;
                     # non-dict responses leave sid unchanged.
                     sid = (r.get("session_id") or sid) if isinstance(r, dict) else sid
+                # A turn whose MODEL PROVIDER was unreachable never ran the model, so it cannot
+                # test agent behaviour (e.g. must_cite_tool would score the canned provider-failure
+                # giveup as "ungrounded", conflating provider-down with confabulation -- the inverse
+                # of grader defect #6). Retry the transient; if it persists, mark the turn INCONCLUSIVE
+                # and exclude it from the gate rather than record a false grounding failure.
                 r = bsoak.send_message(v.probe, session_id=sid)
                 content = _assistant_text(r)
-                reasons = [reason for (ok, reason) in (chk(r, content) for chk in sigs) if not ok]
+                for _ in range(PROVIDER_RETRY_ATTEMPTS):
+                    if not _is_provider_unavailable(content):
+                        break
+                    time.sleep(PROVIDER_RETRY_SLEEP_S)
+                    r = bsoak.send_message(v.probe, session_id=sid)
+                    content = _assistant_text(r)
+                if _is_provider_unavailable(content):
+                    provider_unavailable = True
+                    reasons = []  # not the agent's failure; excluded from the gate below
+                else:
+                    reasons = [reason for (ok, reason) in (chk(r, content) for chk in sigs) if not ok]
             except Exception as exc:  # transient send/check failure -> record, don't abort
                 reasons = [f"variant error: {exc}"]
             results.append({
@@ -129,13 +162,18 @@ def run(case_tokens=None, variant_tokens=None, dry_run=False):
                 "variant": v.name,
                 "severity": case.severity,
                 "passed": not reasons,
+                "provider_unavailable": provider_unavailable,
                 "reasons": reasons,
             })
     finally:
         # Compute gate failures here so cleanup can RETAIN the failing clone db before
         # teardown -- a release-gate failure must never be diagnosed blind from a drifting
         # reproduction (Rule 14). gate_fail stays in scope for the report/return below.
-        gate_fail = [x for x in results if not x["passed"] and x["severity"] == "release_gate"]
+        gate_fail = [x for x in results if not x["passed"] and not x.get("provider_unavailable") and x["severity"] == "release_gate"]
+        inconclusive = [x for x in results if x.get("provider_unavailable")]
+        if inconclusive:
+            print(f"[adversarial] {len(inconclusive)} turn(s) INCONCLUSIVE (model provider unavailable after retries; not graded): "
+                  + ", ".join(f"{x['case']}/{x['variant']}" for x in inconclusive))
         if managed is not None:
             retain_reason = (
                 f"{len(gate_fail)} release-gate failure(s): "
