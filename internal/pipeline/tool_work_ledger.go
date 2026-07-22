@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"sort"
 	"strings"
 
@@ -111,7 +112,10 @@ func buildToolWorkLedger(rows []db.ToolWorkRow) string {
 // already shows the model; everything else is limited to the allowlisted argument keys.
 func ledgerTarget(toolName, rawInput string) string {
 	if fp, ok := agenttools.WebSourceFingerprint(toolName, rawInput); ok {
-		return "(" + truncateChars(fp, maxLedgerTargetChars) + ")"
+		// Sanitize the fingerprint too. This branch is taken by every web-read tool, which makes it
+		// the MOST likely credential carrier of the two paths, not the least -- a presigned URL or a
+		// user:pass@host reaches the ledger here without ever touching the allowlist below.
+		return "(" + truncateChars(sanitizeLedgerValue("url", fp), maxLedgerTargetChars) + ")"
 	}
 	var args map[string]any
 	if err := json.Unmarshal([]byte(rawInput), &args); err != nil || len(args) == 0 {
@@ -127,13 +131,45 @@ func ledgerTarget(toolName, rawInput string) string {
 		if !ok || strings.TrimSpace(s) == "" {
 			continue
 		}
-		parts = append(parts, key+"="+s)
+		parts = append(parts, key+"="+sanitizeLedgerValue(key, s))
 	}
 	if len(parts) == 0 {
 		return ""
 	}
 	sort.Strings(parts) // stable rendering: map iteration order must not vary the prompt
 	return "(" + truncateChars(strings.Join(parts, " "), maxLedgerTargetChars) + ")"
+}
+
+// sanitizeLedgerValue strips credential material that lives INSIDE an allowlisted value.
+//
+// The allowlist answers "which argument NAMES may be shown"; it says nothing about what a permitted
+// value can carry. A URL is the clearest case: `https://user:pass@host/x` and a presigned
+// `?X-Amz-Signature=...` are both credentials sitting in a field the allowlist admits by design, and
+// neither matches the keyword-shaped patterns the general redactor looks for. So the allowlist alone
+// does not deliver the "no secret is silently leaked" property it was written to guarantee.
+//
+// Userinfo is dropped and the query string is reduced to its keys: a query's PRESENCE distinguishes
+// two otherwise identical requests, which is all the ledger needs to say an action already happened,
+// while its VALUES are where tokens and signatures live.
+func sanitizeLedgerValue(key, value string) string {
+	if key != "url" && key != "uri" {
+		return value
+	}
+	u, err := url.Parse(value)
+	if err != nil || u.Scheme == "" {
+		return value // not a URL after all; the general redactor still applied upstream
+	}
+	u.User = nil // drop user:pass@
+	if q := u.RawQuery; q != "" {
+		var keys []string
+		for k := range u.Query() {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		u.RawQuery = ""
+		return u.String() + "?<" + strings.Join(keys, ",") + ">"
+	}
+	return u.String()
 }
 
 // ledgerOutcome collapses a recorded status to what the model needs to decide whether to redo the

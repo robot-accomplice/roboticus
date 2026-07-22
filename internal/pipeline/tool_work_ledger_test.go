@@ -166,3 +166,41 @@ func TestLoadSession_RestoresPriorToolWorkFromTheDurableRecord(t *testing.T) {
 		t.Errorf("typed values must never reach the rebuilt prompt, got:\n%s", ledger)
 	}
 }
+
+// F-AU-2: the allowlist answers "which argument NAMES may be shown" and says nothing about what a
+// permitted VALUE can carry. A URL is the clearest case -- userinfo and presigned signatures are
+// credentials sitting in a field the allowlist admits by design, and neither matches the
+// keyword-shaped patterns the general redactor looks for.
+func TestToolWorkLedger_StripsCredentialsInsideAllowlistedURLs(t *testing.T) {
+	ledger := buildToolWorkLedger([]db.ToolWorkRow{
+		{ToolName: "http_fetch", Input: `{"url":"https://alice:hunter2@api.example.com/v1/data"}`, Status: "success"},
+		{ToolName: "http_fetch", Input: `{"url":"https://s3.example.com/obj?X-Amz-Signature=deadbeefcafe&X-Amz-Expires=900"}`, Status: "success"},
+	})
+	for _, leaked := range []string{"hunter2", "alice:hunter2", "deadbeefcafe"} {
+		if strings.Contains(ledger, leaked) {
+			t.Errorf("credential %q survived into the model-facing ledger:\n%s", leaked, ledger)
+		}
+	}
+	// It must stay USEFUL: the host and path are what say which action already happened, and the
+	// presence of a query distinguishes two otherwise identical requests.
+	if !strings.Contains(ledger, "api.example.com/v1/data") {
+		t.Errorf("stripping removed the identity of the action:\n%s", ledger)
+	}
+	// Keys survive; the web-source fingerprint lowercases, hence the fold.
+	if !strings.Contains(strings.ToLower(ledger), "x-amz-signature") {
+		t.Errorf("query KEYS should survive (they distinguish requests); only values are secret:\n%s", ledger)
+	}
+}
+
+// Non-URL allowlisted values are untouched: the sanitizer must be targeted, not a blanket mangler.
+func TestToolWorkLedger_LeavesNonURLValuesIntact(t *testing.T) {
+	ledger := buildToolWorkLedger([]db.ToolWorkRow{
+		{ToolName: "read_file", Input: `{"path":"/tmp/report.md"}`, Status: "success"},
+		{ToolName: "browser_click", Input: `{"ref":"e42"}`, Status: "success"},
+	})
+	for _, want := range []string{"/tmp/report.md", "e42"} {
+		if !strings.Contains(ledger, want) {
+			t.Errorf("a non-URL allowlisted value was mangled; %q missing:\n%s", want, ledger)
+		}
+	}
+}

@@ -400,3 +400,33 @@ func (mm *Manager) ArchiveExpiredScratchpads(ctx context.Context) (int, error) {
 	}
 	return moved, nil
 }
+
+// CountScratchpadWithTag counts live pads on a task carrying a specific mark. It exists so a caller
+// can ask "is this already here?" without loading pad CONTENT: the parked-overflow path asks that
+// question on every oversized tool result, and answering it by reading every pad would mean loading
+// the very payloads the budget exists to keep out of memory.
+func (mm *Manager) CountScratchpadWithTag(ctx context.Context, sessionID, taskID, tag string) (int, error) {
+	if mm.store == nil || sessionID == "" || taskID == "" || strings.TrimSpace(tag) == "" {
+		return 0, nil
+	}
+	var n int
+	// The mark is matched as a quoted JSON array member, so "sha:ab" cannot match "sha:abc".
+	err := mm.store.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM working_memory
+		  WHERE session_id = ? AND task_id = ? AND entry_type = ? AND tags LIKE ?`,
+		sessionID, taskID, EntryScratchpad, "%"+`"`+strings.ToLower(strings.TrimSpace(tag))+`"`+"%",
+	).Scan(&n)
+	return n, err
+}
+
+// CountScratchpadEntries counts all live pads on a task. Used to bound how much one task may park.
+func (mm *Manager) CountScratchpadEntries(ctx context.Context, sessionID, taskID string) (int, error) {
+	if mm.store == nil || sessionID == "" || taskID == "" {
+		return 0, nil
+	}
+	var n int
+	err := mm.store.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM working_memory WHERE session_id = ? AND task_id = ? AND entry_type = ?`,
+		sessionID, taskID, EntryScratchpad).Scan(&n)
+	return n, err
+}

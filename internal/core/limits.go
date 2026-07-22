@@ -55,6 +55,14 @@ const (
 	// that motivated this was 256 KiB -- ~64k tokens, twice the entire window, from a single call.
 	DefaultToolResultContextBytes = 16 * 1024
 
+	// MaxParkedOverflowPerTask bounds how many oversized tool results one task may park. Content
+	// addressing already collapses the dominant case -- the SAME payload returned repeatedly, which
+	// was 77% of all large tool output in the measured sessions -- so this bounds the remaining one:
+	// a long-lived session fetching many DIFFERENT oversized things. working_memory is deliberately
+	// age-exempt in retention (its lifecycle is session-owned, not clock-owned), so without a cap
+	// there is nothing to stop an active session growing it without limit.
+	MaxParkedOverflowPerTask = 32
+
 	// RateLimitPerIPCap is the maximum number of per-IP rate limit entries.
 	RateLimitPerIPCap = 10_000
 

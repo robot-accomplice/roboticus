@@ -10,6 +10,7 @@ package daemon
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 
 	"github.com/rs/zerolog/log"
@@ -17,6 +18,7 @@ import (
 	"roboticus/internal/agent"
 	"roboticus/internal/agent/memory"
 	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/core"
 	"roboticus/internal/db"
 )
 
@@ -44,6 +46,30 @@ func (p *scratchpadOverflowParker) ParkToolOverflow(ctx context.Context, session
 	}
 	// Tagged with BOTH the generic overflow tag and the tool name, so the agent can ask for "the
 	// rest of that fetch" specifically rather than pulling every parked overflow in the task.
+	// CONTENT-ADDRESS first. The measured behaviour this exists to stop is the SAME oversized result
+	// returned over and over -- 256 KiB byte-identical ten times, and 77% of all large tool output
+	// across those sessions was content the session already had. Writing a fresh row per call would
+	// relocate that duplication into SQLite instead of removing it, and reading the tag back would
+	// concatenate every copy into one oversized result, which the budget then bounds and re-parks:
+	// a loop that grows on every traversal. A digest makes a repeat a no-op that returns the
+	// EXISTING reference, which also breaks that loop -- re-parking already-parked content becomes
+	// a lookup rather than a write.
+	digest := fmt.Sprintf("sha:%x", sha256.Sum256([]byte(content)))[:20]
+	if n, err := mm.CountScratchpadWithTag(ctx, sessionID, taskID, digest); err == nil && n > 0 {
+		log.Debug().Str("tool", toolName).Str("digest", digest).
+			Msg("oversized tool output already parked for this task; returning the existing reference")
+		return agent.ToolOverflowTag, nil
+	}
+
+	// Then bound. Content addressing handles the repeated-payload case; this handles the other one,
+	// a long-lived session parking many DIFFERENT oversized results. Refusing is honest: the caller
+	// renders a notice saying the remainder could not be stored, which tells the agent to narrow its
+	// request rather than believe in a retrieval path that is silently full.
+	if n, err := mm.CountScratchpadEntries(ctx, sessionID, taskID); err == nil && n >= core.MaxParkedOverflowPerTask {
+		return "", fmt.Errorf("park tool overflow: task already holds %d scratchpad entries (cap %d); narrow the request instead",
+			n, core.MaxParkedOverflowPerTask)
+	}
+
 	// REDACT before it lands. This is a durable, model-readable row retained for the archive window,
 	// so it is exactly the kind of write tool_calls already scrubs (loop_progress.go redacts tool
 	// INPUT before its equivalent persistence). Only the browser tools scrub their own output today;
@@ -60,7 +86,7 @@ func (p *scratchpadOverflowParker) ParkToolOverflow(ctx context.Context, session
 	}
 	if _, err := mm.WriteScratchpad(ctx, sessionID, taskID,
 		fmt.Sprintf("Remainder of %s output:\n%s", toolName, safe),
-		[]string{agent.ToolOverflowTag, toolName}); err != nil {
+		[]string{agent.ToolOverflowTag, toolName, digest}); err != nil {
 		return "", fmt.Errorf("park tool overflow: write: %w", err)
 	}
 	return agent.ToolOverflowTag, nil
