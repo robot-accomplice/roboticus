@@ -32,13 +32,11 @@ func buildLLMService(cfg *core.Config, store *db.Store, ks *core.Keystore, bgWor
 	providers, fallbacks := assembleChatProviders(cfg, func() bool { return bundledChatSidecarReachable(probeCtx) })
 	cancelProbe()
 
-	// Wire keystore into LLM key resolution.
-	// NewClient handles the resolution cascade (explicit ref → conventional
-	// name → env var); this closure is just the keystore lookup layer.
+	// Wire keystore into LLM key resolution. The nil/locked guard and the lookup closure both live
+	// in llm.InstallKeystoreResolver now: this was one of four sites each carrying its own copy,
+	// which is a race on a credential path and four chances to diverge (#341).
 	if ks != nil && ks.IsUnlocked() {
-		llm.KeyResolver = func(keystoreKey string) string {
-			return ks.GetOrEmpty(keystoreKey)
-		}
+		llm.InstallKeystoreResolver(ks)
 		// Warn about fallback entries that reference a provider with no key in the
 		// keystore: they will fail auth at request time and be silently skipped, so
 		// the fallback chain is shorter than it looks (e.g. a fresh local-first

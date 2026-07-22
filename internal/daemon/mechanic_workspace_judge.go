@@ -48,9 +48,7 @@ func BuildMechanicWorkspaceJudgeFromConfig(cfg *core.Config, ks *core.Keystore) 
 	if len(providers) == 0 {
 		return nil
 	}
-	if ks != nil && ks.IsUnlocked() {
-		llm.KeyResolver = func(keystoreKey string) string { return ks.GetOrEmpty(keystoreKey) }
-	}
+	llm.InstallKeystoreResolver(ks)
 	// nil store: the judge needs only Complete routing, not store-backed routing
 	// weights/funding state (NewService guards every store use on non-nil), so this
 	// stays a lightweight, contention-free construction for a one-shot CLI command.

@@ -8,15 +8,13 @@ import "testing"
 // need no key; keyed providers are fine; duplicates collapse. Mirrors NewClient's
 // keystore-only resolution so there are no false positives.
 func TestKeylessFallbackProviders(t *testing.T) {
-	prev := KeyResolver
-	defer func() { KeyResolver = prev }()
-	KeyResolver = func(ref string) string {
+	defer WithKeyResolver(func(ref string) string {
 		// Only openai has a key in the keystore.
 		if ref == "openai_api_key" {
 			return "sk-test"
 		}
 		return ""
-	}
+	})()
 
 	providers := []Provider{
 		{Name: "openai"},                      // keyed → not flagged

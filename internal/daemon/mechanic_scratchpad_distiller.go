@@ -64,9 +64,7 @@ func BuildScratchpadDistillerFromConfig(cfg *core.Config, ks *core.Keystore) mem
 	if len(providers) == 0 {
 		return nil
 	}
-	if ks != nil && ks.IsUnlocked() {
-		llm.KeyResolver = func(keystoreKey string) string { return ks.GetOrEmpty(keystoreKey) }
-	}
+	llm.InstallKeystoreResolver(ks)
 	svc, err := llm.NewService(llm.ServiceConfig{
 		Providers: providers,
 		Primary:   cfg.Models.Primary,

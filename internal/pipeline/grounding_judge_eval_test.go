@@ -184,7 +184,7 @@ func buildEvalJudge(t *testing.T) *GroundingJudge {
 	key := os.Getenv("ROBOTICUS_EVAL_API_KEY")
 	isLocal := key == ""
 	if !isLocal {
-		llm.KeyResolver = func(string) string { return key }
+		defer llm.WithKeyResolver(func(string) string { return key })()
 	}
 
 	svc, err := llm.NewService(llm.ServiceConfig{

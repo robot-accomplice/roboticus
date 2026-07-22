@@ -18,11 +18,11 @@ func providerHasResolvableKey(p *Provider) bool {
 	if p.IsLocal || p.X402Enabled {
 		return true
 	}
-	if KeyResolver == nil {
+	if !HasKeyResolver() {
 		return false
 	}
 	for _, ref := range core.ProviderKeyLookupNames(p.Name, p.APIKeyRef) {
-		if KeyResolver(ref) != "" {
+		if resolveKey(ref) != "" {
 			return true
 		}
 	}

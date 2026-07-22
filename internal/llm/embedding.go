@@ -345,10 +345,7 @@ func (r embeddingResponse) vectors() [][]float32 {
 // embedGoogle calls the Google Generative AI batch embed endpoint using the
 // provider snapshot taken by Embed.
 func (ec *EmbeddingClient) embedGoogle(ctx context.Context, p *Provider, texts []string) ([][]float32, error) {
-	apiKey := ""
-	if KeyResolver != nil {
-		apiKey = KeyResolver(p.Name + "_api_key")
-	}
+	apiKey := resolveKey(p.Name + "_api_key")
 
 	// Build batch request.
 	type part struct {
@@ -414,10 +411,7 @@ func (ec *EmbeddingClient) setAuth(req *http.Request, p *Provider) {
 	if p == nil {
 		return
 	}
-	apiKey := ""
-	if KeyResolver != nil {
-		apiKey = KeyResolver(p.Name + "_api_key")
-	}
+	apiKey := resolveKey(p.Name + "_api_key")
 	if apiKey == "" {
 		return
 	}

@@ -89,13 +89,9 @@ type Client struct {
 	paymentHandler PaymentHandler
 }
 
-// NewClient creates a Client for the given provider. It resolves the API key
-// from the environment at construction time, returning an error if the key
-// is required but missing.
-// KeyResolver resolves API keys from the keystore by key name.
-// This is the ONLY source for API keys — no environment variable fallback.
-var KeyResolver func(keystoreKey string) string
-
+// NewClient creates a Client for the given provider, resolving the API key at construction time.
+// Keys come from the keystore only, via the installed resolver (see key_resolver.go); there is no
+// environment variable fallback.
 func NewClient(p *Provider) (*Client, error) {
 	var apiKey string
 	if !p.IsLocal {
@@ -103,11 +99,9 @@ func NewClient(p *Provider) (*Client, error) {
 		// Priority:
 		// 1. Explicit api_key_ref (keystore reference or "keystore:name")
 		// 2. Conventional keystore name: {provider}_api_key
-		if KeyResolver != nil {
-			for _, ref := range core.ProviderKeyLookupNames(p.Name, p.APIKeyRef) {
-				if apiKey = KeyResolver(ref); apiKey != "" {
-					break
-				}
+		for _, ref := range core.ProviderKeyLookupNames(p.Name, p.APIKeyRef) {
+			if apiKey = resolveKey(ref); apiKey != "" {
+				break
 			}
 		}
 		// Non-local providers without a key will fail at request time,
@@ -140,9 +134,9 @@ func NewClient(p *Provider) (*Client, error) {
 func NewClientWithHTTP(p *Provider, httpClient httpx.HTTPDoer) (*Client, error) {
 	var apiKey string
 	// Keys from keystore only — no env var lookup.
-	if KeyResolver != nil && !p.IsLocal {
+	if !p.IsLocal {
 		for _, ref := range core.ProviderKeyLookupNames(p.Name, p.APIKeyRef) {
-			if apiKey = KeyResolver(ref); apiKey != "" {
+			if apiKey = resolveKey(ref); apiKey != "" {
 				break
 			}
 		}

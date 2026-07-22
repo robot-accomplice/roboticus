@@ -56,11 +56,7 @@ func NewBenchmarkRuntime(ctx context.Context, cfg *core.Config, store *db.Store)
 	if ksErr != nil {
 		log.Warn().Err(ksErr).Msg("keystore: failed to open, benchmark provider key management unavailable")
 	}
-	if ks != nil && ks.IsUnlocked() {
-		llm.KeyResolver = func(keystoreKey string) string {
-			return ks.GetOrEmpty(keystoreKey)
-		}
-	}
+	llm.InstallKeystoreResolver(ks)
 
 	bgWorker := core.NewBackgroundWorker(32)
 	errBusCtx, cancel := context.WithCancel(ctx)

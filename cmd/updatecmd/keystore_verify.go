@@ -75,11 +75,11 @@ func verifyProviderAccess(ctx context.Context, cfg core.Config, ks *core.Keystor
 		timeout = 30 * time.Second
 	}
 
-	oldResolver := llm.KeyResolver
-	defer func() { llm.KeyResolver = oldResolver }()
-	llm.KeyResolver = func(keystoreKey string) string {
-		return ks.GetOrEmpty(keystoreKey)
-	}
+	// The one caller that genuinely needs a SCOPED swap: it verifies a specific keystore entry and
+	// must leave the process resolver as it found it. WithKeyResolver hands back the restore, so
+	// forgetting it is no longer a thing that can be done silently -- which is how the other four
+	// sites came to reassign a global and never put it back.
+	defer llm.WithKeyResolver(func(keystoreKey string) string { return ks.GetOrEmpty(keystoreKey) })()
 
 	client, err := llm.NewClient(&llm.Provider{
 		Name:             providerName,
