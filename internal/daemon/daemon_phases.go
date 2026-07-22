@@ -38,10 +38,33 @@ func buildLLMService(cfg *core.Config, store *db.Store, ks *core.Keystore, bgWor
 		// every configured route is exhausted — a never-enabled host pays no routing cost
 		// in practice. (Kept out of the shared ProvidersFromConfig so the mechanic judge
 		// doesn't pick up a disabled host.)
-		providers = append(providers, *llm.SidecarChatProvider(llm.SidecarPortFromEnv(llm.EnvChatSidecarPort, llm.DefaultChatSidecarPort)))
-		// Name the last-resort route by the real floor model (e.g. Qwen2.5-1.5B-Instruct-Q4_K_M.gguf),
-		// not the an opaque placeholder, so /status and /model report the actual model (#28).
-		fallbacks = append(append([]string(nil), fallbacks...), llm.SidecarChatRoutingSpecForSpec(llm.BundledChatFloorSpec(cfg)))
+		// ...but ONLY when something is actually serving that port. The original reasoning here was
+		// that "a never-enabled host pays no routing cost in practice" because the breaker skips a
+		// down route. A live probe falsified it: on a config with an empty fallback chain, an
+		// unpinned call (empty req.Model -- the grounding judge and other internal callers) reached
+		// this route, the breaker opened on connection-refused, and EVERY message request 500'd
+		// while the healthy configured primary was never tried for that call. A route to a host we
+		// know is not running is not free; discovering it is down happens on the request path.
+		//
+		// This is the same guard pruneUnreachableBundledChat already applies in the benchmark
+		// runtime, whose comment describes this exact failure ("registered but every prompt fails
+		// with a raw connection refused"). The daemon simply never had it.
+		//
+		// The stated benefit is preserved where it can actually pay off: if a sidecar IS listening
+		// while the flag is off (someone started one by hand, or an install just enabled it), the
+		// route is still registered and usable without rebuilding the router.
+		probeCtx, cancelProbe := context.WithTimeout(context.Background(), bundledChatBootProbeTimeout)
+		listening := bundledChatSidecarReachable(probeCtx)
+		cancelProbe()
+		if listening {
+			providers = append(providers, *llm.SidecarChatProvider(llm.SidecarPortFromEnv(llm.EnvChatSidecarPort, llm.DefaultChatSidecarPort)))
+			// Name the last-resort route by the real floor model (e.g. Qwen2.5-1.5B-Instruct-Q4_K_M.gguf),
+			// not the an opaque placeholder, so /status and /model report the actual model (#28).
+			fallbacks = append(append([]string(nil), fallbacks...), llm.SidecarChatRoutingSpecForSpec(llm.BundledChatFloorSpec(cfg)))
+		} else {
+			log.Info().Str("provider", llm.SidecarChatProviderName).
+				Msg("bundled chat host is disabled and nothing is serving its port; not registering it as a routing candidate (it would fail on the request path, not skip for free)")
+		}
 	}
 
 	// Wire keystore into LLM key resolution.
@@ -415,3 +438,8 @@ func buildEmbeddings(cfg *core.Config, store *db.Store, llmSvc *llm.Service, mem
 	}
 	return embedClient, embedTier
 }
+
+// bundledChatBootProbeTimeout bounds the boot-time check for a sidecar on the chat port. Short on
+// purpose: this runs on the daemon's startup path, and the answer for a disabled host is almost
+// always "nothing there", which a connection-refused returns immediately.
+const bundledChatBootProbeTimeout = 750 * time.Millisecond
