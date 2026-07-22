@@ -18,22 +18,27 @@ const (
 
 // CronJob represents a scheduled job definition.
 type CronJob struct {
-	ID                string       `json:"id"`
-	Name              string       `json:"name"`
-	AgentID           string       `json:"agent_id"`
-	Kind              ScheduleKind `json:"schedule_kind"`
-	Expression        string       `json:"schedule_expr"`     // cron expr or at timestamp
-	IntervalMs        int64        `json:"schedule_every_ms"` // for interval kind
-	PayloadJSON       string       `json:"payload_json"`
-	Enabled           bool         `json:"enabled"`
-	LastRunAt         *time.Time   `json:"last_run_at,omitempty"`
-	NextRunAt         *time.Time   `json:"next_run_at,omitempty"`
-	RetryCount        int          `json:"retry_count"`
-	MaxRetries        int          `json:"max_retries"`
-	RetryDelayMs      int64        `json:"retry_delay_ms"`
-	DeliveryMode      string       `json:"delivery_mode,omitempty"`    // "none", "push", "queue"
-	DeliveryChannel   string       `json:"delivery_channel,omitempty"` // e.g. "discord", "telegram", "email"
-	DeliveryRecipient string       `json:"delivery_recipient,omitempty"`
+	ID          string       `json:"id"`
+	Name        string       `json:"name"`
+	AgentID     string       `json:"agent_id"`
+	Kind        ScheduleKind `json:"schedule_kind"`
+	Expression  string       `json:"schedule_expr"`     // cron expr or at timestamp
+	IntervalMs  int64        `json:"schedule_every_ms"` // for interval kind
+	PayloadJSON string       `json:"payload_json"`
+	Enabled     bool         `json:"enabled"`
+	LastRunAt   *time.Time   `json:"last_run_at,omitempty"`
+	NextRunAt   *time.Time   `json:"next_run_at,omitempty"`
+	// RunOccurrenceID identifies this scheduled FIRING, not the attempt and not the job. Retries of
+	// one occurrence carry the same value; the next firing gets a new one. It is what lets an
+	// executor build a delivery idempotency key that survives a retry without suppressing
+	// tomorrow's run. Minted by the worker on first dispatch, cleared when the occurrence ends.
+	RunOccurrenceID   string `json:"run_occurrence_id,omitempty"`
+	RetryCount        int    `json:"retry_count"`
+	MaxRetries        int    `json:"max_retries"`
+	RetryDelayMs      int64  `json:"retry_delay_ms"`
+	DeliveryMode      string `json:"delivery_mode,omitempty"`    // "none", "push", "queue"
+	DeliveryChannel   string `json:"delivery_channel,omitempty"` // e.g. "discord", "telegram", "email"
+	DeliveryRecipient string `json:"delivery_recipient,omitempty"`
 }
 
 // DurableScheduler evaluates cron/interval/at schedules (pure function, no DB).

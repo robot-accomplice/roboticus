@@ -43,6 +43,11 @@ var agedTelemetryTables = []string{
 	"task_steps", // child of agent_tasks — must precede it
 	"agent_tasks",
 	"actuation_ledger",
+	// An outbound-mail dedup claim is useful only while a resend of that message is still possible.
+	// Once no retry chain can fire again the row protects nothing and is pure growth, one per email
+	// the agent has ever sent. It prunes on the same operational window as the rest: far longer than
+	// any retry chain, far shorter than forever.
+	"mail_outbox",
 	"agency_evaluations",
 	"agent_delegation_outcomes",
 	"consolidation_log",

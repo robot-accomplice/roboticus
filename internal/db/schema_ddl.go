@@ -251,7 +251,8 @@ CREATE TABLE IF NOT EXISTS cron_jobs (
     next_run_at TEXT,
     last_error TEXT,
     lease_holder TEXT,
-    lease_expires_at TEXT
+    lease_expires_at TEXT,
+    run_occurrence_id TEXT
 );
 
 CREATE TABLE IF NOT EXISTS cron_runs (
@@ -443,6 +444,12 @@ CREATE TABLE IF NOT EXISTS delivery_queue (
 );
 CREATE INDEX IF NOT EXISTS idx_delivery_queue_status ON delivery_queue(status, next_retry_at);
 CREATE INDEX IF NOT EXISTS idx_delivery_queue_idem ON delivery_queue(idempotency_key);
+
+CREATE TABLE IF NOT EXISTS mail_outbox (
+    idempotency_key TEXT PRIMARY KEY,
+    recipient       TEXT NOT NULL,
+    created_at      TEXT NOT NULL DEFAULT (datetime('now'))
+);
 
 CREATE TABLE IF NOT EXISTS approval_requests (
     id TEXT PRIMARY KEY,

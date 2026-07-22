@@ -181,7 +181,14 @@ func (b *daemonBuilder) phaseChannels() {
 		if err != nil {
 			log.Warn().Err(err).Msg("email adapter skipped")
 		} else {
-			b.router.Register(channel.NewEmailAdapterFromMailConfig(emailCfg))
+			emailAdapter := channel.NewEmailAdapterFromMailConfig(emailCfg)
+			// Durable outbound dedup. Nil store leaves it off rather than half-on: a ledger that
+			// cannot record anything would answer "not a duplicate" to everything, which is the
+			// current behaviour wearing the name of a fix.
+			if outbox := db.NewMailOutbox(b.store); outbox != nil {
+				emailAdapter.SetSendLedger(outbox)
+			}
+			b.router.Register(emailAdapter)
 			log.Info().Msg("email adapter registered")
 		}
 	}

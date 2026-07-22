@@ -1,0 +1,20 @@
+-- Per-occurrence identity for a scheduled job, so a retry cannot deliver the same outcome twice.
+--
+-- A cron retry re-runs the entire turn, and the outbound delivery it produces was enqueued with no
+-- idempotency key at all (#344): enqueueCronOutcomeForDelivery called plain Enqueue, which hardcodes
+-- an empty key, so the dedup support that already existed was simply unused on this path. An
+-- operator saw two copies of the same digest and nothing in the framework could tell they were one
+-- message.
+--
+-- The key has to identify the OCCURRENCE -- this scheduled firing -- not the attempt and not the
+-- job. Retries of one occurrence must share it; tomorrow's firing must not.
+--
+-- It is stored rather than derived. Every field that LOOKS like it would serve (last_run_at,
+-- next_run_at, the run timestamp) either changes between attempts or stops changing when a job
+-- keeps failing, so a derived key would be right until the first unusual schedule and then quietly
+-- wrong -- suppressing a delivery the operator was waiting for, which is a worse failure than the
+-- duplicate it set out to prevent. An explicit column cannot drift from its own meaning.
+--
+-- Lifecycle: minted when an occurrence first dispatches (retry_count = 0), carried through its
+-- retries, cleared when the occurrence ends (success, retry exhaustion, or circuit backoff).
+ALTER TABLE cron_jobs ADD COLUMN run_occurrence_id TEXT;

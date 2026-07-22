@@ -193,3 +193,66 @@ func TestCronWorker_OrdinaryFailureStillRetries(t *testing.T) {
 		t.Errorf("retry_count = %d, want 1: a failure that committed nothing is what retries are FOR", retryCount)
 	}
 }
+
+// The occurrence id is what lets a cron delivery carry an idempotency key that survives a retry
+// without suppressing tomorrow's run (#344). It must be STABLE across the retries of one firing.
+func TestCronWorker_RunOccurrenceIDIsStableAcrossRetries(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+
+	_, _ = store.ExecContext(ctx,
+		`INSERT INTO cron_jobs (id, name, agent_id, schedule_kind, schedule_expr, schedule_every_ms, payload_json, enabled, retry_count, max_retries, retry_delay_ms)
+		 VALUES ('occ1', 'digest', 'a1', 'interval', '', 60000, '{}', 1, 0, 3, 1000)`)
+
+	var seen []string
+	worker := NewCronWorker(store, "test-instance", time.Minute,
+		CronExecutorFunc(func(_ context.Context, job *CronJob) error {
+			seen = append(seen, job.RunOccurrenceID)
+			return errors.New("transient failure")
+		}), nil)
+
+	worker.tick(ctx) // first attempt: mints
+	// Make the retry due immediately rather than waiting out the backoff.
+	_, _ = store.ExecContext(ctx, `UPDATE cron_jobs SET next_run_at = datetime('now','-1 hour') WHERE id = 'occ1'`)
+	worker.tick(ctx) // retry of the SAME firing
+
+	if len(seen) != 2 {
+		t.Fatalf("expected two attempts, got %d (%v)", len(seen), seen)
+	}
+	if seen[0] == "" {
+		t.Fatal("no occurrence id was minted on the first attempt: the delivery would carry no key at all")
+	}
+	if seen[0] != seen[1] {
+		t.Errorf("the retry got a NEW occurrence id (%q -> %q): its delivery key differs, so the retry sends the operator a second copy of the same digest",
+			seen[0], seen[1])
+	}
+}
+
+// ...and it must CHANGE once the occurrence ends, or tomorrow's digest is deduped against today's
+// and never delivered. That failure is worse than the duplicate: a silent delivery outage.
+func TestCronWorker_RunOccurrenceIDChangesAfterTheOccurrenceEnds(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx := context.Background()
+
+	_, _ = store.ExecContext(ctx,
+		`INSERT INTO cron_jobs (id, name, agent_id, schedule_kind, schedule_expr, schedule_every_ms, payload_json, enabled, retry_count, max_retries, retry_delay_ms)
+		 VALUES ('occ2', 'digest', 'a1', 'interval', '', 60000, '{}', 1, 0, 3, 1000)`)
+
+	var seen []string
+	worker := NewCronWorker(store, "test-instance", time.Minute,
+		CronExecutorFunc(func(_ context.Context, job *CronJob) error {
+			seen = append(seen, job.RunOccurrenceID)
+			return nil // succeeds: this occurrence ends
+		}), nil)
+
+	worker.tick(ctx)
+	_, _ = store.ExecContext(ctx, `UPDATE cron_jobs SET next_run_at = datetime('now','-1 hour') WHERE id = 'occ2'`)
+	worker.tick(ctx) // the NEXT firing
+
+	if len(seen) != 2 {
+		t.Fatalf("expected two firings, got %d (%v)", len(seen), seen)
+	}
+	if seen[0] == seen[1] {
+		t.Errorf("the next firing reused occurrence id %q: its delivery is deduped against the previous run and never reaches the operator", seen[0])
+	}
+}

@@ -339,6 +339,10 @@ func (d *Daemon) executeCronJob(ctx context.Context, job *schedule.CronJob) erro
 
 var errCronDeliveryDisabled = errors.New("cron delivery disabled")
 
+// cronDeliveryMaxAttempts matches the delivery queue's own default for a plain Enqueue, so adding an
+// idempotency key changed the dedup behaviour and nothing else.
+const cronDeliveryMaxAttempts = 5
+
 func enqueueCronOutcomeForDelivery(dq *channel.DeliveryQueue, job *schedule.CronJob, content string) error {
 	if dq == nil || job == nil || strings.TrimSpace(content) == "" {
 		return errCronDeliveryDisabled
@@ -355,7 +359,20 @@ func enqueueCronOutcomeForDelivery(dq *channel.DeliveryQueue, job *schedule.Cron
 	if recipient == "" {
 		return fmt.Errorf("cron job %s configured for %s delivery on %s without delivery_recipient", job.ID, mode, channelName)
 	}
-	dq.Enqueue(channelName, recipient, content)
+	// Idempotency key = job + OCCURRENCE. A retry of this firing re-runs the whole turn and would
+	// otherwise enqueue a second copy of the same digest; tomorrow's firing carries a new occurrence
+	// id and is not suppressed. The queue already supported a key on this path and simply was not
+	// given one (#344).
+	//
+	// An empty occurrence id (a job dispatched by something that does not mint one, e.g. the
+	// run-now route) falls back to no key rather than to a constant: a shared constant key would
+	// dedupe EVERY manual run against the first one, which is a silent delivery outage rather than
+	// a duplicate.
+	key := ""
+	if occurrence := strings.TrimSpace(job.RunOccurrenceID); occurrence != "" {
+		key = "cron:" + job.ID + ":" + occurrence
+	}
+	dq.EnqueueWithOptions(channelName, recipient, content, key, cronDeliveryMaxAttempts)
 	log.Info().
 		Str("job", job.Name).
 		Str("channel", channelName).

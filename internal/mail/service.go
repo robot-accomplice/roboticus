@@ -19,6 +19,8 @@ type Service struct {
 	buffer  []InboundMessage
 	threads map[string]string
 	seenPOP map[string]bool
+	// sendLedger, when wired, deduplicates outbound mail by idempotency key. See send_ledger.go.
+	sendLedger SendLedger
 }
 
 func NewService(cfg Config) *Service {
@@ -52,6 +54,12 @@ func (s *Service) Recv(context.Context) (*InboundMessage, error) {
 }
 
 func (s *Service) Send(ctx context.Context, msg OutboundMessage) error {
+	// Claim BEFORE building or dialing. The window this closes is a successful SMTP handoff followed
+	// by a crash, so anything recorded after the send is written too late to help (#344).
+	if !s.claimSend(ctx, msg) {
+		return nil
+	}
+
 	messageID := fmt.Sprintf("<%s@%s>", uuid.New().String(), s.smtpDomain())
 
 	var headers strings.Builder
@@ -79,6 +87,9 @@ func (s *Service) Send(ctx context.Context, msg OutboundMessage) error {
 	headers.WriteString("\r\n")
 
 	if err := s.smtpSend(ctx, msg.To, headers.String()+msg.Body); err != nil {
+		// The send failed, so the claim must not outlive it: a retry of a message that never went
+		// out has to be allowed through, or one SMTP blip silently cancels the message for good.
+		s.releaseSend(ctx, msg)
 		return fmt.Errorf("email smtp send: %w", err)
 	}
 

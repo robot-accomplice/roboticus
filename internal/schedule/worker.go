@@ -122,7 +122,8 @@ func (w *CronWorker) listEnabledJobs(ctx context.Context) ([]*CronJob, error) {
 		`SELECT id, name, agent_id, schedule_kind, schedule_expr, schedule_every_ms,
 		        payload_json, enabled, last_run_at, next_run_at,
 		        COALESCE(retry_count, 0), COALESCE(max_retries, 3), COALESCE(retry_delay_ms, 60000),
-		        COALESCE(delivery_mode, 'none'), COALESCE(delivery_channel, ''), COALESCE(delivery_recipient, '')
+		        COALESCE(delivery_mode, 'none'), COALESCE(delivery_channel, ''), COALESCE(delivery_recipient, ''),
+		        COALESCE(run_occurrence_id, '')
 		 FROM cron_jobs WHERE enabled = 1`)
 	if err != nil {
 		return nil, err
@@ -137,7 +138,8 @@ func (w *CronWorker) listEnabledJobs(ctx context.Context) ([]*CronJob, error) {
 		if err := rows.Scan(&job.ID, &job.Name, &job.AgentID, &job.Kind, &job.Expression,
 			&intervalMs, &job.PayloadJSON, &job.Enabled, &lastRun, &nextRun,
 			&job.RetryCount, &job.MaxRetries, &job.RetryDelayMs,
-			&job.DeliveryMode, &job.DeliveryChannel, &job.DeliveryRecipient); err != nil {
+			&job.DeliveryMode, &job.DeliveryChannel, &job.DeliveryRecipient,
+			&job.RunOccurrenceID); err != nil {
 			w.reportSchedulerErr(err, "list_jobs_scan")
 			continue
 		}
@@ -160,6 +162,8 @@ func (w *CronWorker) listEnabledJobs(ctx context.Context) ([]*CronJob, error) {
 func (w *CronWorker) executeJob(ctx context.Context, job *CronJob, now time.Time) error {
 	stopLeaseRenewal := w.startLeaseRenewal(ctx, job.ID)
 	defer stopLeaseRenewal()
+
+	w.ensureRunOccurrence(ctx, job)
 
 	start := time.Now()
 	err := w.executor.Execute(ctx, job)
@@ -403,10 +407,35 @@ func (w *CronWorker) handleRetry(ctx context.Context, job *CronJob, now time.Tim
 }
 
 // resetRetry resets the retry counter on successful execution.
+// resetRetry ends the current occurrence: the retry counter goes to zero and the occurrence id is
+// cleared, so the NEXT firing mints a fresh one and its delivery is not deduped against this one.
+//
+// Clearing here rather than at each caller is deliberate: resetRetry is already called from every
+// path that ends an occurrence (success, retry exhaustion, dead-letter), so the two facts stay
+// together instead of becoming a rule someone has to remember at three sites.
 func (w *CronWorker) resetRetry(ctx context.Context, jobID string) {
 	if _, err := w.store.ExecContext(ctx,
-		`UPDATE cron_jobs SET retry_count = 0 WHERE id = ?`, jobID); err != nil {
+		`UPDATE cron_jobs SET retry_count = 0, run_occurrence_id = NULL WHERE id = ?`, jobID); err != nil {
 		w.reportSchedulerErr(err, "reset_retry")
+	}
+}
+
+// ensureRunOccurrence mints an occurrence id when this is a job's FIRST attempt at a firing, and
+// leaves an existing one alone so every retry of that firing shares it.
+//
+// retry_count is the discriminator because it already has exactly the lifecycle needed: incremented
+// per retry, reset when the occurrence ends. Reusing it means there is one notion of "same firing"
+// rather than two that can disagree.
+func (w *CronWorker) ensureRunOccurrence(ctx context.Context, job *CronJob) {
+	if job.RunOccurrenceID != "" {
+		return
+	}
+	job.RunOccurrenceID = db.NewID()
+	if _, err := w.store.ExecContext(ctx,
+		`UPDATE cron_jobs SET run_occurrence_id = ? WHERE id = ?`, job.RunOccurrenceID, job.ID); err != nil {
+		// A failed write means a crash mid-occurrence would mint a new id on recovery and allow one
+		// duplicate delivery. Surface it rather than proceeding as if the guarantee holds.
+		w.reportSchedulerErr(err, "mint_run_occurrence")
 	}
 }
 

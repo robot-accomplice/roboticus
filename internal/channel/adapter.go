@@ -33,6 +33,11 @@ type OutboundMessage struct {
 	Platform    string            `json:"platform"`
 	Media       []MediaAttachment `json:"media,omitempty"`
 	Metadata    map[string]any    `json:"metadata,omitempty"`
+	// IdempotencyKey identifies this LOGICAL message, so an adapter can refuse to send the same one
+	// twice. The delivery queue is honestly at-least-once: if adapter.Send succeeds but the process
+	// dies before MarkDelivered, recovery re-queues the row for one more attempt, and only the
+	// adapter is positioned to notice. Empty means no dedup is possible for this message.
+	IdempotencyKey string `json:"idempotency_key,omitempty"`
 }
 
 // MediaAttachment represents multimodal content.

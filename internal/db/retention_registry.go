@@ -63,12 +63,17 @@ func cutoffColumnFor(table string) string {
 // worst-offender for bloat, does not match a *_events/_log naming heuristic.
 var retentionClassification = map[string]retentionClass{
 	// --- age-bounded telemetry / diagnostics / traces (RCA window) ---
-	"turn_diagnostic_events":     {retentionAgeBounded, "per-turn RCA diagnostics; pruned past the RCA-floor window (repairAgedTurnDiagnostics)"},
-	"turn_diagnostics":           {retentionAgeBounded, "per-turn diagnostic rows; RCA-window telemetry, prune by age"},
-	"model_selection_events":     {retentionAgeBounded, "per-turn model-selection trace; pruned past the RCA-floor window (repairAgedModelSelectionEvents)"},
-	"pipeline_traces":            {retentionAgeBounded, "per-turn pipeline trace (~46MB at the bloat outage); pruned on session cascade + age"},
-	"react_traces":               {retentionAgeBounded, "per-turn ReAct reasoning trace; RCA telemetry, prune by age"},
-	"tool_calls":                 {retentionAgeBounded, "per-turn tool-invocation log; RCA telemetry, prune by age"},
+	"turn_diagnostic_events": {retentionAgeBounded, "per-turn RCA diagnostics; pruned past the RCA-floor window (repairAgedTurnDiagnostics)"},
+	"turn_diagnostics":       {retentionAgeBounded, "per-turn diagnostic rows; RCA-window telemetry, prune by age"},
+	"model_selection_events": {retentionAgeBounded, "per-turn model-selection trace; pruned past the RCA-floor window (repairAgedModelSelectionEvents)"},
+	"pipeline_traces":        {retentionAgeBounded, "per-turn pipeline trace (~46MB at the bloat outage); pruned on session cascade + age"},
+	"react_traces":           {retentionAgeBounded, "per-turn ReAct reasoning trace; RCA telemetry, prune by age"},
+	"tool_calls":             {retentionAgeBounded, "per-turn tool-invocation log; RCA telemetry, prune by age"},
+	// One row per outbound email, forever, unless pruned: this is append-only growth in proportion
+	// to how much mail the agent sends. A claim only has to outlive the retry chain that could
+	// resend the same message -- once no retry can still fire, the row is protecting nothing and is
+	// pure bloat, so age is the right basis and the window can be short.
+	"mail_outbox":                {retentionAgeBounded, "outbound-mail dedup claims; a claim is useful only while a resend of that message is still possible, so it prunes by age well inside the operational window"},
 	"actuation_ledger":           {retentionAgeBounded, "per-session terminal outcome of each consequential actuation; RCA telemetry + claim grounding, prune by age with its session"},
 	"consolidation_log":          {retentionAgeBounded, "memory-consolidation run log; operational telemetry, prune by age"},
 	"hygiene_log":                {retentionAgeBounded, "DB-hygiene run log; operational telemetry, prune by age"},
