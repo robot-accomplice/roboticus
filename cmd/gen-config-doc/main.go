@@ -18,8 +18,6 @@ import (
 func main() {
 	write := flag.Bool("write", false, "write docs/CONFIG.md in place (default: print to stdout)")
 	fieldsJSON := flag.Bool("fields-json", false, "emit the field manifest (toml path -> Go field + source location) as JSON")
-	migrate := flag.String("migrate-proposal", "", "one-time migration: read a hand-authored CONFIG.md and propose doc-comments for fields that lack one (prints a proposal; writes nothing)")
-	migrateApply := flag.String("migrate-apply", "", "one-time migration: INSERT the proposed doc-comments into the config source files (REVIEW-flagged drafts are skipped)")
 	flag.Parse()
 
 	repoRoot, err := findRepoRoot()
@@ -28,22 +26,6 @@ func main() {
 		os.Exit(1)
 	}
 	coreDir := filepath.Join(repoRoot, "internal", "core")
-
-	if *migrateApply != "" {
-		if merr := runMigrationApply(coreDir, *migrateApply); merr != nil {
-			fmt.Fprintln(os.Stderr, "gen-config-doc:", merr)
-			os.Exit(1)
-		}
-		return
-	}
-
-	if *migrate != "" {
-		if merr := runMigrationProposal(coreDir, *migrate); merr != nil {
-			fmt.Fprintln(os.Stderr, "gen-config-doc:", merr)
-			os.Exit(1)
-		}
-		return
-	}
 
 	// The field manifest is the JOIN KEY for the one-time CONFIG.md -> doc-comment migration:
 	// it pairs every config field's full TOML path with the Go declaration to enrich (#325 Task 4).

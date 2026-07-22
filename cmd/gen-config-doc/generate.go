@@ -9,8 +9,8 @@ import (
 // generate renders docs/CONFIG.md from the single config walk (records.go). Reflection over
 // core.DefaultConfig() enumerates every section and field with its default; go/ast supplies each
 // field's doc comment and source anchor; the configstate enum registry supplies permitted values.
-// Enumeration is STRUCTURAL — nested structs, and the element types of map/slice/pointer-of-struct
-// fields, are all recursed — so no config subtree is left undocumented (#325).
+// Enumeration is STRUCTURAL , nested structs, and the element types of map/slice/pointer-of-struct
+// fields, are all recursed, so no config subtree is left undocumented (#325).
 func generate(coreDir string) (string, error) {
 	sections, err := walkConfig(coreDir)
 	if err != nil {
@@ -25,7 +25,7 @@ func generate(coreDir string) (string, error) {
 				sec.Scalar.TypeStr, sec.Scalar.DefaultStr, sec.Scalar.Purpose))
 			continue
 		}
-		b.WriteString(fmt.Sprintf("## `[%s%s]` — %s%s\n\n", sec.Tag, sec.KeySuffix, sec.Struct, anchorSuffix(sec.Anchor)))
+		b.WriteString(fmt.Sprintf("## `[%s%s]`: %s%s\n\n", sec.Tag, sec.KeySuffix, sec.Struct, anchorSuffix(sec.Anchor)))
 		if sec.Note != "" {
 			b.WriteString(sec.Note + "\n\n")
 		}
@@ -33,7 +33,7 @@ func generate(coreDir string) (string, error) {
 		for _, f := range sec.Fields {
 			b.WriteString(fmt.Sprintf("| `%s` | %s | %s | %s | %s | %s |\n",
 				f.DisplayKey, f.TypeStr, f.DefaultStr, f.Permitted,
-				cellOr(f.Purpose, "—"), sourceCellOf(f.File, f.Line)))
+				cellOr(f.Purpose, "n/a"), sourceCellOf(f.File, f.Line)))
 		}
 		b.WriteString("\n")
 	}
@@ -95,7 +95,7 @@ func formatDefault(v reflect.Value) string {
 		}
 		return formatDefault(v.Elem())
 	default:
-		return "—"
+		return "n/a"
 	}
 }
 
@@ -115,7 +115,7 @@ func anchorSuffix(fc fieldComment) string {
 
 func sourceCellOf(file string, line int) string {
 	if file == "" {
-		return "—"
+		return "n/a"
 	}
 	return fmt.Sprintf("`%s:%d`", file, line)
 }
@@ -181,7 +181,7 @@ func cellOr(s, fallback string) string {
 
 const docHeader = "# Roboticus Configuration Reference\n\n" +
 	"GENERATED from the Go config structs in `internal/core` by `cmd/gen-config-doc` " +
-	"(`just gen-config-doc`). Do not edit by hand — edit the field doc-comments and regenerate. " +
+	"(`just gen-config-doc`). Do not edit by hand (edit the field doc-comments and regenerate). " +
 	"Enumeration is structural: every `core.Config` field appears here, including the element types " +
 	"of map, slice, and pointer-of-struct fields. (Once this doc is cut over to generated output, a " +
 	"byte-diff drift test fails the build on any un-regenerated change.)\n\n" +

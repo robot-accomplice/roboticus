@@ -9,7 +9,7 @@ import (
 )
 
 // FieldRecord is one leaf config field: its identity, source location, and everything needed to
-// render a doc row. This is the SINGLE traversal product — the markdown generator and the
+// render a doc row. This is the SINGLE traversal product: the markdown generator and the
 // -fields-json manifest are both projections of it, so the two consumers cannot drift (a real
 // hazard: a completeness fix previously had to be applied to two parallel walks in lockstep).
 type FieldRecord struct {
@@ -24,7 +24,7 @@ type FieldRecord struct {
 	Purpose    string `json:"purpose"`     // rendered purpose text (field-name prefix stripped)
 	TypeStr    string `json:"type"`        // Go type as displayed
 	DefaultStr string `json:"default"`     // rendered default
-	Permitted  string `json:"permitted"`   // enum values, or "—"
+	Permitted  string `json:"permitted"`   // enum values, or "n/a"
 }
 
 // sectionRec is one top-level config section (a `## [tag]` block) plus its fields.
@@ -133,7 +133,7 @@ func collect(sec *sectionRec, comments structComments, displayPrefix, enumPrefix
 			continue
 		}
 
-		permitted := "—"
+		permitted := "n/a"
 		if vals, ok := configstate.PermittedValuesFor(enumPath); ok {
 			permitted = joinEnum(vals)
 		}

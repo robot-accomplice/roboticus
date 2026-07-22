@@ -1601,23 +1601,28 @@
       "id": "product-knowledge-service",
       "type": "service",
       "name": "Roboticus product knowledge service",
-      "summary": "Source-backed retrieval service that makes the agent expert on Roboticus setup, interfaces, integrations, troubleshooting, and release behavior without storing derivable docs as durable memory.",
+      "summary": "Source-backed retrieval service that makes the agent expert on Roboticus setup, configuration, interfaces, integrations, troubleshooting, and release behavior without storing derivable docs as durable memory. The pack (manifest + every referenced doc) is go:embed-ed into the binary, so a fresh AIR-GAPPED install answers config questions with no network; a fetched pack still wins for freshness.",
       "responsibilities": [
         "Read canonical product docs and source-derived inventories.",
         "Build rebuildable indexes with source provenance.",
         "Answer Roboticus product questions through the pipeline with citations.",
-        "Surface missing or stale documentation instead of hallucinating behavior."
+        "Surface missing or stale documentation instead of hallucinating behavior.",
+        "Serve product knowledge with NO remote dependency: fall back to the embedded pack when no fetched pack is present, and surface (never swallow) a fetched pack that exists but fails to load.",
+        "Validate the manifest differently by phase: build-time integrity checks derivation source_scan code paths; answer-time checks only that the doc sources are readable, so the pack loads from the embedded FS or a docs-only install."
       ],
       "owner": "internal/productknowledge and docs/wiki",
       "sourcePaths": [
         "internal/productknowledge/",
+        "internal/productknowledge/embed.go",
+        "internal/productknowledge/embedded/",
         "docs/product-knowledge/manifest.json",
-        "docs/plans/v1.1.0-roboticus-expert-knowledge.md",
+        "docs/CONFIG.md",
         "docs/wiki/",
         "docs/configuration.md",
+        "scripts/gen-embedded-pack.sh",
         "cmd/"
       ],
-      "runtime": "Go service plus generated/rebuildable index",
+      "runtime": "Go service over an embedded or filesystem pack (io/fs), plus a rebuildable index",
       "interfaces": [
         "source manifest",
         "read-only retrieval API",
@@ -1625,7 +1630,8 @@
       ],
       "dependencies": [
         "unified-pipeline",
-        "sqlite-store"
+        "sqlite-store",
+        "config-doc-generator"
       ],
       "dataHandled": [
         "public-metadata",
@@ -1633,7 +1639,8 @@
         "telemetry"
       ],
       "security": [
-        "Must not infer live access, credentials, or provider health without runtime evidence."
+        "Must not infer live access, credentials, or provider health without runtime evidence.",
+        "The embedded pack ships operator-facing docs only; secrets are never embedded (tokens resolve through the keystore)."
       ],
       "observability": [
         "Knowledge source coverage, index freshness, missing-source diagnostics."
@@ -1653,7 +1660,10 @@
       "verification": [
         "Product-knowledge manifest validation",
         "Wiki completeness gate",
-        "Roboticus product Q&A drills"
+        "Roboticus product Q&A drills",
+        "Embedded-pack drift gate (TestEmbeddedPackMatchesManifest)",
+        "Release-pinned source currency test",
+        "Fresh-offline resolution test"
       ]
     },
     {
@@ -3627,6 +3637,59 @@
       ],
       "relatedDecisions": [
         "web-actuation-contained-structurally"
+      ]
+    },
+    {
+      "id": "config-doc-generator",
+      "type": "module",
+      "name": "Config reference generator",
+      "summary": "Build-time generator that renders docs/CONFIG.md from the core.Config struct tree, making the field doc-comment the single source of truth for the agent-s configuration self-knowledge.",
+      "responsibilities": [
+        "Walk core.Config once (nested structs, and the element types of map, slice and pointer-of-struct fields) so no config subtree is undocumented.",
+        "Render each field with its type, default, permitted values and source anchor; defaults come from DefaultConfig(), permitted values from the configstate enum registry.",
+        "Symbolize machine-specific path prefixes so generation is deterministic and never bakes the builder-s home path into a committed, embedded doc.",
+        "Reject a preceding comment that does not lead with the field name (a tombstone or group note about another identifier) and report it, rather than emitting wrong self-knowledge."
+      ],
+      "owner": "cmd/gen-config-doc",
+      "sourcePaths": [
+        "cmd/gen-config-doc/",
+        "internal/core/",
+        "internal/configstate/config_enum_accessors.go",
+        "docs/CONFIG.md"
+      ],
+      "runtime": "Go command run at development time (just gen-config-doc); not part of the daemon",
+      "interfaces": [
+        "reflection over core.Config",
+        "go/ast comment harvest",
+        "enum registry accessor",
+        "field manifest (-fields-json)"
+      ],
+      "dependencies": [
+        "config-loader"
+      ],
+      "dataHandled": [
+        "runtime-config",
+        "public-metadata"
+      ],
+      "security": [
+        "Emits documentation only; renders no secret values, and path defaults are symbolized rather than resolved."
+      ],
+      "observability": [
+        "Warns on every comment it refuses to adopt, so a documentation gap is visible rather than silent."
+      ],
+      "relatedFlows": [
+        "product-knowledge-retrieval"
+      ],
+      "relatedDecisions": [
+        "source-backed-product-knowledge"
+      ],
+      "knownRisks": [
+        "stale-product-knowledge"
+      ],
+      "verification": [
+        "CONFIG.md drift gate (TestConfigDocIsNotStale)",
+        "Config-field doc-comment lint (TestEveryConfigFieldHasADocComment)",
+        "Determinism test (TestGeneratedConfigDocIsDeterministic)"
       ]
     }
   ]
