@@ -27,7 +27,7 @@ import (
 //  11. Shortcut dispatch (acknowledgements, identity, /help)
 //  12. Inference (standard ReAct or streaming)
 //  13. Guard chain → Post-turn ingest → Response
-func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (*Outcome, error) {
+func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (outcome *Outcome, err error) {
 	if p.store == nil {
 		return nil, core.NewError(core.ErrConfig, "pipeline requires a database store")
 	}
@@ -44,6 +44,15 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (*Outcome, 
 		tr:    NewTraceRecorder(),
 		dr:    NewTurnDiagnosticsRecorder("", "", cfg.ChannelLabel),
 	}
+	// A failing run returns a nil Outcome, which discards the session and turn at exactly the moment
+	// a caller most needs them: to ask the database what the turn actually DID before it stopped.
+	// Wrapped once here rather than at each `return nil, err`, so a stage added later is covered
+	// without anyone remembering. See TurnError.
+	defer func() {
+		if pc.session != nil {
+			err = annotateTurnError(err, pc.session.ID, pc.turnID)
+		}
+	}()
 	log.Info().Str("channel", pc.cfg.ChannelLabel).Str("agent", pc.input.AgentID).Msg("pipeline started")
 	p.dashNotify("agent_working", map[string]string{
 		"agent_id": pc.input.AgentID, "workstation": "llm", "skill": "inference",
@@ -135,7 +144,7 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (*Outcome, 
 	p.stagePrepareInference(ctx, pc)
 
 	// Stage 12: inference.
-	outcome, err := p.stageInference(ctx, pc)
+	outcome, err = p.stageInference(ctx, pc)
 	if err != nil {
 		return nil, err
 	}

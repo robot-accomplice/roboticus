@@ -2,6 +2,7 @@ package schedule
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -181,6 +182,16 @@ func (w *CronWorker) executeJob(ctx context.Context, job *CronJob, now time.Time
 		// runaway for a sticky/permanent failure that needs manual recovery.
 		if count := w.bumpConsecutiveErrors(ctx, job.ID); count >= cronCircuitBreakerThreshold {
 			w.applyCircuitBackoff(ctx, job, now, count)
+			return err
+		}
+		// AT-MOST-ONCE for anything that touched the outside world. A retry re-runs the entire
+		// agentic turn, so if a side-effecting tool already committed in this attempt -- the loop
+		// sent the mail and THEN tripped a guard -- replaying it would send that mail again, up to
+		// MaxRetries times. Such a failure is terminal for this run: it goes to the operator, not
+		// back on the queue. Every other failure still retries, which is the point of distinguishing
+		// them. (#334)
+		if errors.Is(err, ErrSideEffectCommitted) {
+			w.deadLetter(ctx, job, now, err)
 			return err
 		}
 		w.handleRetry(ctx, job, now)
@@ -397,4 +408,31 @@ func (w *CronWorker) resetRetry(ctx context.Context, jobID string) {
 		`UPDATE cron_jobs SET retry_count = 0 WHERE id = ?`, jobID); err != nil {
 		w.reportSchedulerErr(err, "reset_retry")
 	}
+}
+
+// ErrSideEffectCommitted marks a cron failure that must NOT be retried because the attempt already
+// committed something the outside world saw: an email sent, a message delivered, a payment made.
+//
+// The executor decides this (it is the layer that knows which tools ran and how they are classified)
+// and signals it by wrapping. The worker only has to honour it, which keeps the scheduler free of
+// any knowledge of what a tool is.
+var ErrSideEffectCommitted = errors.New("cron run committed a side effect and cannot be retried")
+
+// deadLetter ends a job's current run terminally: the failure is recorded, the retry counter is
+// cleared, and the schedule advances to the next regular occurrence.
+//
+// It does NOT disable the job. A daily digest that failed after sending one mail must not be retried
+// today, and must still run tomorrow; disabling it would convert a single bad run into a silent
+// outage the operator discovers days later. The at-most-once guarantee is per RUN, not per job.
+func (w *CronWorker) deadLetter(ctx context.Context, job *CronJob, now time.Time, cause error) {
+	w.recordRun(ctx, &CronRun{
+		JobID:     job.ID,
+		Status:    CronRunDeadLettered,
+		ErrorMsg:  cause.Error(),
+		Timestamp: now,
+	})
+	w.resetRetry(ctx, job.ID)
+	w.updateLastRun(ctx, job, now)
+	log.Error().Str("job", job.Name).Str("job_id", job.ID).Err(cause).
+		Msg("cron job dead-lettered: the attempt already committed a side effect, so replaying it would repeat that side effect. The job stays enabled and runs again on its next schedule; review this run and re-run manually if needed.")
 }

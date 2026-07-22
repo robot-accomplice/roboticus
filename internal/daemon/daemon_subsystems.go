@@ -319,7 +319,9 @@ func (d *Daemon) executeCronJob(ctx context.Context, job *schedule.CronJob) erro
 	outcome, err := pipeline.RunPipeline(ctx, d.pipe, pipeline.PresetCron(), input)
 	if err != nil {
 		log.Error().Err(err).Str("job", job.Name).Msg("cron job pipeline failed")
-		return err
+		// A retry re-runs the whole agentic turn. If a side-effecting tool already committed in
+		// this attempt, say so, so the worker ends the run instead of replaying it (#334).
+		return d.markUnsafeToRetry(ctx, job.Name, err)
 	}
 
 	// Deliver the pipeline outcome to the configured channel.

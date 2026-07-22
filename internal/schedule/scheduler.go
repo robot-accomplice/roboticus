@@ -369,6 +369,11 @@ type CronRunStatus string
 const (
 	CronRunSuccess CronRunStatus = "success"
 	CronRunFailed  CronRunStatus = "failed"
+	// CronRunDeadLettered: the attempt failed AFTER committing something the outside world saw, so
+	// it was ended terminally rather than retried. Distinct from "failed" because the operator needs
+	// to know the difference between "nothing happened, we will try again" and "something happened,
+	// and we stopped so it would not happen twice".
+	CronRunDeadLettered CronRunStatus = "dead_lettered"
 )
 
 // CronRun records a single execution of a cron job.
