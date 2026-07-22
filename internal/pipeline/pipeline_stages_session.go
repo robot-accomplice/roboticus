@@ -175,6 +175,7 @@ func (p *Pipeline) loadSession(ctx context.Context, input Input) (*Session, erro
 	}
 	p.restoreRecentInspectionRoot(ctx, sess)
 	p.restoreRecentFailedSources(ctx, sess)
+	p.restoreToolWorkLedger(ctx, sess)
 	return sess, nil
 }
 

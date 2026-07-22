@@ -42,6 +42,7 @@ type PromptConfig struct {
 	OnboardingGuidance      string               // one-time runtime-owned onboarding nudge (e.g. offer a hardware-suitable local model); steers the model, never the user answer
 	InspectionTarget        string               // authoritative inspection-target hint for focused inspection turns
 	FailedSources           string               // web sources that failed permanently in earlier turns; model-facing "do not re-attempt" grounding
+	PriorToolWork           string               // actions already performed in this session; model-facing "do not redo" grounding rebuilt from tool_calls
 	DestinationTarget       string               // authoritative destination hint for focused filesystem authoring turns
 	ToolProfile             string               // pipeline-selected focused tool profile for the active turn
 	ProofObligations        string               // compact pipeline-owned finalization criteria for the active turn

@@ -217,6 +217,12 @@ type SessionConfig struct {
 	TTLSeconds int `json:"ttl_seconds" toml:"ttl_seconds" mapstructure:"ttl_seconds"`
 	// ResetSchedule is optional session reset schedule.
 	ResetSchedule string `json:"reset_schedule,omitempty" toml:"reset_schedule" mapstructure:"reset_schedule"`
+	// ToolWorkLedgerEntries is how many prior tool actions a rebuilt session replays to the model
+	// as work already done. Only user/assistant/system messages are persisted, so without this a
+	// session rebuilt after a suspend, restart, or approval has no record of what the agent
+	// actually did and redoes it. 0 = auto (DefaultToolWorkLedgerEntries); negative disables the
+	// ledger entirely.
+	ToolWorkLedgerEntries int `json:"tool_work_ledger_entries" toml:"tool_work_ledger_entries" mapstructure:"tool_work_ledger_entries"`
 }
 
 // MemoryConfig holds memory budget settings as percentages (must sum to 100).

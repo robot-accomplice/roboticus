@@ -285,7 +285,8 @@
       "guarantees": [
         "Agent-turn business behavior is owned by internal/pipeline.",
         "Connectors parse, call, and format only.",
-        "Session continuity and artifact proof obligations are enforced before finalization."
+        "Session continuity and artifact proof obligations are enforced before finalization.",
+        "Session rebuild restores the record of prior tool actions from tool_calls (the tool-work ledger, session.tool_work_ledger_entries), so a turn resumed after a suspend, restart, or approval continues the workflow instead of redoing completed actions. The ledger carries actions and outcomes only, never tool OUTPUT, and renders arguments through an allowlist so credentials and page content cannot reach the rebuilt prompt."
       ],
       "failureBehavior": [
         "Pipeline errors should produce user-visible terminal failures instead of silent turn death.",
@@ -2557,7 +2558,7 @@
         "internal/db: continuation rows excluded from both resume queues"
       ],
       "knownGaps": [
-        "The durable yield-resume path cannot carry a continuation: session reload rebuilds only user/assistant/system rows, so tool observations are lost and a resumed run would restart the workflow rather than continue it. Continuations are therefore in-process only and do not survive a daemon restart."
+        "Continuations are in-process only and do not survive a daemon restart. This is a deliberate choice, not the reload gap that used to force it: a live loop holds state a rebuilt session cannot reproduce (pending tool calls, the managed browser session, per-turn route avoidance and exploration streaks), so an in-process grant continues the run exactly where it stopped. A restarted run instead resumes with the tool-work ledger, which restores WHAT was done but not the live actuation state."
       ]
     }
   ]

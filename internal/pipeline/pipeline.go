@@ -176,13 +176,16 @@ type Pipeline struct {
 	// certaintyClass is the embedding-backed semantic claim certainty
 	// classifier (M6 follow-on). Built once per pipeline so the corpus
 	// embedding cost is amortised across every turn.
-	certaintyClass        *llm.SemanticClassifier
-	guardSemantic         *GuardSemanticClassifier
-	intentSemantic        *SemanticIntentClassifier
-	turnClassifier        *TurnClassifier
-	errBus                *core.ErrorBus
-	dashboard             DashboardNotifier
-	slowPathNotifier      SlowPathNotifier
+	certaintyClass   *llm.SemanticClassifier
+	guardSemantic    *GuardSemanticClassifier
+	intentSemantic   *SemanticIntentClassifier
+	turnClassifier   *TurnClassifier
+	errBus           *core.ErrorBus
+	dashboard        DashboardNotifier
+	slowPathNotifier SlowPathNotifier
+	// toolWorkLedgerEntries is session.tool_work_ledger_entries: how many prior actions a rebuilt
+	// session replays as work already done (0 = auto, negative disables).
+	toolWorkLedgerEntries int
 	capabilities          CapabilitySummarizer
 	configuredAccess      ConfiguredAccessSummarizer
 	groundingJudge        *GroundingJudge
@@ -240,8 +243,10 @@ type PipelineDeps struct {
 	// zero value) is a safe no-op for tests and non-channel callers; the daemon
 	// wires a concrete notifier that routes to the channel router.
 	SlowPathNotifier SlowPathNotifier
-	Capabilities     CapabilitySummarizer
-	Access           ConfiguredAccessSummarizer
+	// ToolWorkLedgerEntries mirrors session.tool_work_ledger_entries (0 = auto, negative disables).
+	ToolWorkLedgerEntries int
+	Capabilities          CapabilitySummarizer
+	Access                ConfiguredAccessSummarizer
 
 	// DelegationDisabled stops the pipeline from dispatching delegated subagent
 	// work (agent.delegation_enabled=false). Zero-value (false) preserves the
@@ -335,6 +340,7 @@ func New(deps PipelineDeps) *Pipeline {
 		errBus:                deps.ErrBus,
 		dashboard:             deps.Dashboard,
 		slowPathNotifier:      deps.SlowPathNotifier,
+		toolWorkLedgerEntries: deps.ToolWorkLedgerEntries,
 		capabilities:          deps.Capabilities,
 		configuredAccess:      deps.Access,
 		botCmds:               botCmds,

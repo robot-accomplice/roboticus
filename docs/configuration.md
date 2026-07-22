@@ -441,6 +441,7 @@ limits below or it is rejected before signing.
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `scope_mode` | string | `"agent"` | Session scoping: `"agent"` (one session per agent), `"peer"` (per sender), `"group"` (per chat). |
+| `tool_work_ledger_entries` | int | `0` | How many prior tool actions a rebuilt session replays to the model as work already done. Only user/assistant/system messages are persisted, so without this a session restored after a suspend, restart, or approval has no record of what the agent did and redoes it. `0` = auto (40); negative disables. |
 
 ---
 

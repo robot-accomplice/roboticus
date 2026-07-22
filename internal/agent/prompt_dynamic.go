@@ -112,6 +112,9 @@ func buildDynamicTargetedSections(cfg PromptConfig) []string {
 	if strings.TrimSpace(cfg.FailedSources) != "" {
 		sections = append(sections, "## Previously Failed Sources\n"+cfg.FailedSources+"\n")
 	}
+	if strings.TrimSpace(cfg.PriorToolWork) != "" {
+		sections = append(sections, "## Work Already Done In This Session\n"+cfg.PriorToolWork+"\n")
+	}
 	if strings.TrimSpace(cfg.DestinationTarget) != "" {
 		sections = append(sections, "## Destination Target\n"+cfg.DestinationTarget+"\n")
 	}

@@ -340,12 +340,13 @@ func (b *daemonBuilder) phasePipeline() {
 	b.store.OnSessionArchived(func(_ context.Context, sessionID string) { boundaryKeyReg.evict(sessionID) })
 
 	b.pipe = pipeline.New(pipeline.PipelineDeps{
-		Store:            b.store,
-		LLM:              b.llmSvc,
-		SlowPathNotifier: slowPathRouterNotifier{router: b.router},
-		Injection:        &injectionAdapter{det: b.injection},
-		Retriever:        &retrieverAdapter{r: b.retriever, intent: pipeline.NewSemanticIntentClassifier(b.embedClient)},
-		Skills:           &skillAdapter{matcher: b.skillMatcher, tools: b.tools, store: b.store},
+		Store:                 b.store,
+		LLM:                   b.llmSvc,
+		SlowPathNotifier:      slowPathRouterNotifier{router: b.router},
+		ToolWorkLedgerEntries: b.cfg.Session.ToolWorkLedgerEntries,
+		Injection:             &injectionAdapter{det: b.injection},
+		Retriever:             &retrieverAdapter{r: b.retriever, intent: pipeline.NewSemanticIntentClassifier(b.embedClient)},
+		Skills:                &skillAdapter{matcher: b.skillMatcher, tools: b.tools, store: b.store},
 		Executor: &executorAdapter{
 			llmSvc:                   b.llmSvc,
 			store:                    b.store,

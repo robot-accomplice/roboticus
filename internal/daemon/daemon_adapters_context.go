@@ -218,6 +218,7 @@ func buildContextSystemPrompt(ctx context.Context, store *db.Store, sess *sessio
 	}
 	cfg.InspectionTarget = sess.InspectionTargetSummary()
 	cfg.FailedSources = sess.PriorFailedSourcesSummary()
+	cfg.PriorToolWork = sess.PriorToolWorkSummary()
 	cfg.DestinationTarget = sess.DestinationTargetSummary()
 	cfg.ToolProfile = sess.TurnToolProfile()
 	cfg.ProofObligations = buildTurnProofObligations(sess, selectedDefs)

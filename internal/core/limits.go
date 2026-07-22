@@ -32,6 +32,12 @@ const (
 	// bound on OPERATOR-approved extensions, not on the agent: the agent cannot self-extend.
 	DefaultMaxTurnContinuations = 3
 
+	// DefaultToolWorkLedgerEntries is how many prior tool actions a rebuilt session replays to the
+	// model as "already done" when session.tool_work_ledger_entries is 0 (auto). It bounds a real
+	// tradeoff: too few and a resumed long workflow redoes steps it already completed; too many and
+	// the ledger crowds the turn's context. Sized for one long web workflow, not a whole session.
+	DefaultToolWorkLedgerEntries = 40
+
 	// RateLimitPerIPCap is the maximum number of per-IP rate limit entries.
 	RateLimitPerIPCap = 10_000
 

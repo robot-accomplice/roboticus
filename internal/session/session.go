@@ -66,6 +66,7 @@ type Session struct {
 	// is the operator/model-facing hint listing those sources.
 	priorFailedSources        map[string]int
 	priorFailedSourcesSummary string
+	priorToolWorkSummary      string // ledger of actions already taken, rebuilt from tool_calls on session reload
 	destinationRoot           string
 
 	// v1.0.6 typed evidence artifact (see verification_evidence.go).

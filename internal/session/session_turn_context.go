@@ -224,6 +224,14 @@ func (s *Session) SetPriorFailedSourcesSummary(summary string) { s.priorFailedSo
 // hint for the current turn, if any.
 func (s *Session) PriorFailedSourcesSummary() string { return s.priorFailedSourcesSummary }
 
+// SetPriorToolWorkSummary records the model-facing ledger of actions the agent has already taken
+// in this session, rebuilt from the durable tool_calls record. Only user/assistant/system messages
+// are persisted, so without this a restored session has no idea what it already did and redoes it.
+func (s *Session) SetPriorToolWorkSummary(summary string) { s.priorToolWorkSummary = summary }
+
+// PriorToolWorkSummary returns the already-done ledger for this turn ("" when there is none).
+func (s *Session) PriorToolWorkSummary() string { return s.priorToolWorkSummary }
+
 // SetInspectionTargetSummary records the authoritative inspection-target hint
 // for the current turn. Empty string means no focused inspection target could
 // be resolved.
