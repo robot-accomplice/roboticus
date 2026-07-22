@@ -53,6 +53,7 @@ func Commands() []*cobra.Command {
 	}
 	tracesCmd.AddCommand(newPromptCmd())
 	tracesCmd.AddCommand(newEfficiencyCmd())
+	tracesCmd.AddCommand(newReplayCmd())
 	return []*cobra.Command{tracesCmd}
 }
 

@@ -51,15 +51,31 @@ func Health(store *db.Store, llmSvc *llm.Service, cfg ...*core.Config) http.Hand
 			}
 		}
 
+		// Derive serving capability instead of asserting it. This field was the literal "ok" and
+		// reported green throughout a total outage of the chat path; see assessServing.
+		var snapshot []llm.ProviderStatus
+		if llmSvc != nil {
+			snapshot = llmSvc.Status()
+		}
+		var effective *core.Config
+		if len(cfg) > 0 {
+			effective = cfg[0]
+		}
+		serving := assessServing(snapshot, effective)
+
 		resp := map[string]any{
-			"status":         "ok",
-			"uptime":         time.Since(processStartTime).String(),
-			"uptime_seconds": time.Since(processStartTime).Seconds(),
-			"version":        buildversion.Version,
-			"agent":          agentName,
-			"go":             runtime.Version(),
-			"providers":      providers,
-			"models":         models,
+			"status":                serving.Status,
+			"can_serve_completions": serving.CanServeCompletions,
+			"uptime":                time.Since(processStartTime).String(),
+			"uptime_seconds":        time.Since(processStartTime).Seconds(),
+			"version":               buildversion.Version,
+			"agent":                 agentName,
+			"go":                    runtime.Version(),
+			"providers":             providers,
+			"models":                models,
+		}
+		if serving.Reason != "" {
+			resp["degraded_reason"] = serving.Reason
 		}
 
 		writeJSON(w, http.StatusOK, resp)
