@@ -556,6 +556,18 @@ func (d *Daemon) reportScratchpadAvailable(ctx context.Context) string {
 		return ""
 	}
 	for _, dom := range rep.Domains {
+		// The drift domain REPAIRED rather than proposed (it is TierAutoApply): report what it
+		// actually did, so an operator can see the heartbeat correcting drift instead of finding
+		// counts that quietly stopped growing for no visible reason.
+		if drift, ok := dom.Detail.(mechanic.ScratchpadDriftAnalysis); ok {
+			if n := drift.OrphanedArchived + drift.StrandedArchived; n > 0 {
+				log.Info().
+					Int("orphaned_archived", drift.OrphanedArchived).
+					Int("stranded_archived", drift.StrandedArchived).
+					Msg("scratchpad: archived drifted pads (moved to scratchpad_archive, nothing deleted)")
+			}
+			continue
+		}
 		analysis, ok := dom.Detail.(mechanic.ScratchpadAnalysis)
 		if !ok {
 			continue

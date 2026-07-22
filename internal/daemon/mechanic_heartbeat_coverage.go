@@ -57,6 +57,11 @@ var heartbeatDomains = map[string]string{
 	mechanic.DomainModelFit:      hookAutonomicReport,
 	mechanic.DomainWiring:        hookAutonomicReport,
 	mechanic.DomainScratchpad:    hookScratchpadReport,
+	// The drift domain is TierAutoApply, so unlike its propose-only sibling the heartbeat pass
+	// actually REPAIRS: an orphaned pad is archived without waiting for anyone. It rides the same
+	// hook because it answers the same operator question -- is the pad lifecycle healthy -- and one
+	// RunMechanic pass over both is one less round trip on a contended database.
+	mechanic.DomainScratchpadDrift: hookScratchpadReport,
 }
 
 // domainsFor returns the domains a hook must pass to RunMechanic, sorted so the pass is deterministic.

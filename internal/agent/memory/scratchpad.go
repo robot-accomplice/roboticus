@@ -443,3 +443,77 @@ func (mm *Manager) CountScratchpadEntries(ctx context.Context, sessionID, taskID
 		sessionID, taskID, EntryScratchpad).Scan(&n)
 	return n, err
 }
+
+// ErrScratchpadTaskFull is returned when a task already holds its maximum parked entries. It is a
+// typed error so the caller can render an honest "the remainder could not be stored" notice rather
+// than string-matching a message.
+var ErrScratchpadTaskFull = errors.New("scratchpad: task is at its entry cap")
+
+// ParkScratchpad performs the dedup check, the cap check, and the write as ONE transaction, and
+// reports whether an identical entry was already present.
+//
+// WHY IT IS ONE CALL (#352): the parking path used to run those three as independent statements, so
+// two concurrent parks for the same session and task could both pass the dedup check and both pass
+// the cap check before either wrote. The pipeline's per-session serialization lock mitigates the
+// common path, but it returns an EMPTY key (no lock at all) for session-resolution modes other than
+// SessionFromChannel and SessionFromBody, so the mitigation is configuration-dependent and the race
+// is real where it does not apply.
+//
+// The blast radius was bounded -- a duplicate row, not unbounded growth, since the cap still applies
+// on the next call -- which is why it was rated LOW. It is fixed rather than documented because the
+// fix is a transaction the store already provides, and an unremarked check-then-act reads as an
+// oversight to the next reader.
+//
+// dedupTag "" disables the dedup check; maxEntries <= 0 disables the cap.
+func (mm *Manager) ParkScratchpad(ctx context.Context, sessionID, taskID, content string, tags []string, dedupTag string, maxEntries int) (alreadyParked bool, err error) {
+	if mm.store == nil {
+		return false, nil
+	}
+	if strings.TrimSpace(sessionID) == "" || strings.TrimSpace(taskID) == "" {
+		return false, fmt.Errorf("scratchpad: session_id and task_id are required (a pad with no task has no death)")
+	}
+	if strings.TrimSpace(content) == "" {
+		return false, fmt.Errorf("scratchpad: refusing to record empty content")
+	}
+	// Same sink-level scrub WriteScratchpad applies. Parked overflow is durable, model-readable, and
+	// retained for the archive window, so it is exactly the content that must not carry a credential.
+	if safe, found := redact.Credentials(content); len(found) > 0 {
+		log.Warn().Str("task_id", taskID).Strs("kinds", found).
+			Msg("scratchpad: credentials scrubbed from parked content before durable write")
+		content = safe
+	}
+
+	err = mm.store.InTx(ctx, func(tx *sql.Tx) error {
+		if strings.TrimSpace(dedupTag) != "" {
+			var n int
+			if e := tx.QueryRowContext(ctx,
+				`SELECT COUNT(*) FROM working_memory
+				  WHERE session_id = ? AND task_id = ? AND entry_type = ? AND tags LIKE ?`,
+				sessionID, taskID, EntryScratchpad,
+				"%"+`"`+strings.ToLower(strings.TrimSpace(dedupTag))+`"`+"%").Scan(&n); e != nil {
+				return e
+			}
+			if n > 0 {
+				alreadyParked = true
+				return nil
+			}
+		}
+		if maxEntries > 0 {
+			var n int
+			if e := tx.QueryRowContext(ctx,
+				`SELECT COUNT(*) FROM working_memory WHERE session_id = ? AND task_id = ? AND entry_type = ?`,
+				sessionID, taskID, EntryScratchpad).Scan(&n); e != nil {
+				return e
+			}
+			if n >= maxEntries {
+				return fmt.Errorf("%w: %d entries (cap %d)", ErrScratchpadTaskFull, n, maxEntries)
+			}
+		}
+		_, e := tx.ExecContext(ctx,
+			`INSERT INTO working_memory (id, session_id, task_id, entry_type, content, importance, tags)
+			 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			db.NewID(), sessionID, taskID, EntryScratchpad, content, scratchpadImportance, marshalTags(tags))
+		return e
+	})
+	return alreadyParked, err
+}

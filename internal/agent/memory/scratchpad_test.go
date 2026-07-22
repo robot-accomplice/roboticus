@@ -2,7 +2,10 @@ package memory
 
 import (
 	"context"
+	"errors"
+	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	"roboticus/internal/db"
@@ -288,5 +291,100 @@ func TestScratchpad_ArchiveFailureMustNotDestroyPads(t *testing.T) {
 	if survived != 1 {
 		t.Errorf("the pad was DESTROYED after archiving failed (%d survive, want 1): the sweep must not "+
 			"run when the archive it depends on did not complete", survived)
+	}
+}
+
+// The dedup check, the cap check and the write are ONE transaction (#352). They used to be three
+// independent statements, so two concurrent parks for the same session and task could both pass the
+// first two before either wrote.
+//
+// Racing N parks at one digest and demanding exactly one row is the assertion: it fails on
+// check-then-act and passes on the transactional form.
+func TestParkScratchpad_ConcurrentParksOfIdenticalContentWriteOneRow(t *testing.T) {
+	mm, ctx := scratchpadManager(t)
+	const digest = "sha:deadbeefcafe"
+
+	var start, done sync.WaitGroup
+	start.Add(1)
+	for i := 0; i < 8; i++ {
+		done.Add(1)
+		go func() {
+			defer done.Done()
+			start.Wait()
+			_, _ = mm.ParkScratchpad(ctx, "s1", "t1", "the same oversized payload",
+				[]string{"tool-overflow", digest}, digest, 32)
+		}()
+	}
+	start.Done()
+	done.Wait()
+
+	pads, err := mm.ReadScratchpad(ctx, "s1", "t1", nil)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if len(pads) != 1 {
+		t.Errorf("%d rows written for one content address: concurrent parks both passed the dedup check before either wrote", len(pads))
+	}
+}
+
+// The cap must hold under the same race, or a long-lived session parking many different payloads
+// can exceed the bound that exists to keep the pad readable.
+func TestParkScratchpad_CapHoldsUnderConcurrentParks(t *testing.T) {
+	mm, ctx := scratchpadManager(t)
+	const cap = 4
+
+	var start, done sync.WaitGroup
+	start.Add(1)
+	for i := 0; i < 12; i++ {
+		done.Add(1)
+		go func(n int) {
+			defer done.Done()
+			start.Wait()
+			body := "payload " + strconv.Itoa(n)
+			_, _ = mm.ParkScratchpad(ctx, "s1", "t1", body, []string{"tool-overflow"}, "", cap)
+		}(i)
+	}
+	start.Done()
+	done.Wait()
+
+	pads, err := mm.ReadScratchpad(ctx, "s1", "t1", nil)
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if len(pads) > cap {
+		t.Errorf("%d entries parked against a cap of %d: concurrent parks both passed the cap check before either wrote", len(pads), cap)
+	}
+}
+
+// A full task reports a TYPED error, so the caller can render an honest "the remainder could not be
+// stored" notice instead of string-matching a message.
+func TestParkScratchpad_FullTaskReturnsATypedError(t *testing.T) {
+	mm, ctx := scratchpadManager(t)
+	for i := 0; i < 2; i++ {
+		if _, err := mm.ParkScratchpad(ctx, "s1", "t1", "payload "+strconv.Itoa(i), nil, "", 2); err != nil {
+			t.Fatalf("seed park %d: %v", i, err)
+		}
+	}
+	_, err := mm.ParkScratchpad(ctx, "s1", "t1", "one too many", nil, "", 2)
+	if !errors.Is(err, ErrScratchpadTaskFull) {
+		t.Errorf("err = %v, want ErrScratchpadTaskFull; a caller cannot distinguish 'full' from 'broken' without it", err)
+	}
+}
+
+// An already-parked digest is reported as such rather than as an error: the caller returns the
+// EXISTING reference, which is what stops re-parking already-parked content from looping.
+func TestParkScratchpad_DuplicateReportsAlreadyParkedNotAnError(t *testing.T) {
+	mm, ctx := scratchpadManager(t)
+	const digest = "sha:abc123"
+
+	if already, err := mm.ParkScratchpad(ctx, "s1", "t1", "body", []string{digest}, digest, 32); err != nil || already {
+		t.Fatalf("first park: already=%v err=%v", already, err)
+	}
+	already, err := mm.ParkScratchpad(ctx, "s1", "t1", "body", []string{digest}, digest, 32)
+	if err != nil {
+		t.Fatalf("second park: %v", err)
+	}
+	if !already {
+		t.Error("the duplicate was not reported as already parked; the caller would write a second copy")
 	}
 }

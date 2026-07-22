@@ -125,6 +125,9 @@ func selectDomains(deps Deps, filter []string) []DomainRepairer {
 	// retention comes round, and a backlog nobody can see is how that happens quietly.
 	if deps.Store != nil && deps.Config != nil {
 		all = append(all, scratchpadDomain{store: deps.Store, cfg: deps.Config, distiller: deps.ScratchpadDistiller})
+		// The auto-apply half: archiving an orphaned or stranded pad only MOVES rows, so it does not
+		// need a human in the loop, and holding it behind one meant it never ran at all (#345).
+		all = append(all, scratchpadDriftDomain{store: deps.Store, cfg: deps.Config})
 	}
 	// Wiring detects configured-but-inert features from recorded state. RegisteredToolNames is
 	// optional: without it the subsystem checks still run, and only the tool-gate checks are

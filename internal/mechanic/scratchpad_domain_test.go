@@ -276,3 +276,40 @@ func TestScratchpadDomain_IsReachableFromCheckAndTheRunner(t *testing.T) {
 		t.Error("the runner must select the scratchpad domain when a store and config are present")
 	}
 }
+
+// ArchivedPads must be the TOTAL archive size (#351). It was byte-identical SQL to
+// UndistilledBacklog -- same query, same bound constant -- so the two fields were always equal and
+// archived_pads could not report the thing its name implies. Sitting next to distilled_pads, an
+// operator computing archived_pads - distilled_pads, or watching archive growth, got a wrong answer.
+//
+// The assertion that would have caught it: distilling a pad must move it from the undistilled
+// backlog WITHOUT changing the archive total.
+func TestScratchpadDomain_ArchivedPadsIsTheTotalNotTheUndistilledBacklog(t *testing.T) {
+	d, store, ctx := padDomain(t, nil)
+	seedSession(t, store, ctx, "s1", "expired")
+	for _, state := range []string{memory.ScratchpadArchived, memory.ScratchpadArchived, memory.ScratchpadDistilled} {
+		if _, err := store.ExecContext(ctx,
+			`INSERT INTO scratchpad_archive (id, session_id, task_id, content, state, created_at, archived_at)
+			 VALUES (?, 's1', 't1', 'body', ?, datetime('now'), datetime('now'))`,
+			db.NewID(), state); err != nil {
+			t.Fatalf("seed archive: %v", err)
+		}
+	}
+
+	a, err := d.analyze(ctx)
+	if err != nil {
+		t.Fatalf("analyze: %v", err)
+	}
+	if a.ArchivedPads != 3 {
+		t.Errorf("ArchivedPads = %d, want 3 (the TOTAL archive, distilled or not)", a.ArchivedPads)
+	}
+	if a.DistilledPads != 1 {
+		t.Errorf("DistilledPads = %d, want 1", a.DistilledPads)
+	}
+	if a.UndistilledBacklog != 2 {
+		t.Errorf("UndistilledBacklog = %d, want 2", a.UndistilledBacklog)
+	}
+	if a.ArchivedPads == a.UndistilledBacklog {
+		t.Error("ArchivedPads and UndistilledBacklog are equal: two names reporting one number, which is what made archived_pads unreadable")
+	}
+}

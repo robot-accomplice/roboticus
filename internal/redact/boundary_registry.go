@@ -64,6 +64,7 @@ type BoundarySite struct {
 // the narrow choke points rather than after broad helpers.
 var ContentSinks = []string{
 	"WriteScratchpad",           // task scratchpad rows (durable, model-readable, archived)
+	"ParkScratchpad",            // ...and the transactional dedup+cap+write form, with its OWN caller
 	"AddToolResult",             // tool output into the live model context (thin wrapper)
 	"AddToolResultWithMetadata", // ...and the metadata-carrying form, which has its OWN caller
 	"storeSemanticMemory",       // permanent semantic facts
@@ -82,10 +83,11 @@ var ContentBoundaries = []BoundarySite{
 		Reason: "WriteScratchpad scrubs credentials at the sink (redact.Credentials), so the model-callable write tool cannot park a key on a durable, distillable pad. Closed #332.",
 	},
 	{
-		Sink: "WriteScratchpad", Caller: "scratchpadOverflowParker.ParkToolOverflow",
+		Sink: "ParkScratchpad", Caller: "scratchpadOverflowParker.ParkToolOverflow",
 		Class:  BoundaryRedacted,
-		Reason: "redacts the overflow itself via agenttools.RedactSecrets, and WriteScratchpad scrubs credentials again at the sink; the double pass is idempotent",
+		Reason: "calls agenttools.RedactSecrets on the overflow before writing -- identity included, because parked overflow is untrusted-REMOTE content and the sink cannot know that -- and ParkScratchpad scrubs credentials again at the sink; the double pass is idempotent",
 	},
+
 	{
 		Sink: "AddToolResult", Caller: "Loop.addToolResultAndRecord",
 		Class:  BoundaryRedacted,

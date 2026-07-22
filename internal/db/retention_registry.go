@@ -124,7 +124,7 @@ var retentionClassification = map[string]retentionClass{
 	"agency_decisions":   {retentionUserDecided, "autonomous-action decisions (Rule 14 accountability); user-set lifetime with education"},
 
 	// --- static / domain-bounded / derived (no independent age-retention) ---
-	"working_memory":         {retentionStaticExempt, "agency executive state; lifecycle owned by session-orphan + agency-churn repair, not age or recall"},
+	"working_memory":         {retentionStaticExempt, "agency executive state; lifecycle owned per entry_type, not by age or recall: executive-state rows by agency-churn repair, scratchpad rows by the mechanic scratchpad-drift domain (TierAutoApply, archives orphaned and stranded pads on the maintenance heartbeat). Session-orphan cleanup deliberately does NOT cascade here -- an orphaned row is kept for forensics -- so the drift domain is what bounds the scratchpad half"},
 	"embeddings":             {retentionStaticExempt, "derived embedding vectors; pruned with their source row, no independent age policy"},
 	"tool_embeddings":        {retentionStaticExempt, "derived tool embeddings; bounded by tool count, refreshed on tool change"},
 	"skills":                 {retentionStaticExempt, "skill catalog; bounded by the defined skill set"},

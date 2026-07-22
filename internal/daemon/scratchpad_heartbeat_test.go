@@ -66,23 +66,33 @@ func TestReportScratchpadAvailable_HealthyLifecycleIsSilent(t *testing.T) {
 	}
 }
 
-// REPORT-ONLY is the contract for every propose-only domain on the heartbeat, and the scratchpad
-// repairs MOVE and DELETE rows. A heartbeat that quietly archived an operator's pads would destroy
-// the look-before-deciding the tier exists to provide.
+// The propose-only half is still propose-only: distillation writes to permanent memory and husk
+// reclaim destroys data, so those wait for `roboticus mechanic scratchpad`.
 //
-// Mutation established what this actually pins: flipping Apply alone is NOT enough to make a
-// propose-only domain act, because shouldApply requires opts.Apply AND opts.Confirmed. The
-// protection is two-key by construction, and this test fails only when both are turned. That is
-// worth stating rather than leaving as an unexamined green: a reader who assumed Apply alone was
-// the guard would be wrong about where the safety lives.
-func TestReportScratchpadAvailable_DoesNotRepair(t *testing.T) {
+// The DRIFT half deliberately does not (#345). Archiving an orphaned pad only MOVES a row, and
+// holding that behind --apply --confirm meant it never ran unattended -- which for an orphan is
+// unbounded growth, since the expiry sweep JOINs sessions and working_memory is age-exempt. This
+// test used to assert the heartbeat moved NOTHING; that assertion described the defect, so it is
+// replaced rather than kept.
+func TestReportScratchpadAvailable_ArchivesDriftButDoesNotDistill(t *testing.T) {
 	d, store, ctx := scratchpadHeartbeatDaemon(t)
 	seedStuckPad(t, store, ctx, "vanished-session", "t-orphan")
 
-	before := countPads(t, store, ctx)
+	if before := countPads(t, store, ctx); before != 1 {
+		t.Fatalf("fixture: expected 1 live pad, got %d", before)
+	}
 	_ = d.reportScratchpadAvailable(ctx)
-	if after := countPads(t, store, ctx); after != before {
-		t.Errorf("the heartbeat moved %d pad(s); it must only report (apply via `roboticus mechanic scratchpad`)", before-after)
+
+	if after := countPads(t, store, ctx); after != 0 {
+		t.Errorf("the orphaned pad is still live (%d): nothing can ever reach it again, and nothing else prunes it", after)
+	}
+	// MOVED, not deleted: the pad is the recorded state behind whatever run abandoned it.
+	var archived int
+	if err := store.QueryRowContext(ctx, `SELECT COUNT(*) FROM scratchpad_archive`).Scan(&archived); err != nil {
+		t.Fatal(err)
+	}
+	if archived != 1 {
+		t.Errorf("archive holds %d rows, want 1: the pad was destroyed rather than archived, burning the forensic trail", archived)
 	}
 }
 

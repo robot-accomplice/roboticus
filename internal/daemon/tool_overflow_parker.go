@@ -11,6 +11,7 @@ package daemon
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 
 	"github.com/rs/zerolog/log"
@@ -55,28 +56,20 @@ func (p *scratchpadOverflowParker) ParkToolOverflow(ctx context.Context, session
 	// EXISTING reference, which also breaks that loop -- re-parking already-parked content becomes
 	// a lookup rather than a write.
 	digest := fmt.Sprintf("sha:%x", sha256.Sum256([]byte(content)))[:20]
-	if n, err := mm.CountScratchpadWithTag(ctx, sessionID, taskID, digest); err == nil && n > 0 {
-		log.Debug().Str("tool", toolName).Str("digest", digest).
-			Msg("oversized tool output already parked for this task; returning the existing reference")
-		return agent.ToolOverflowTag, nil
-	}
 
-	// Then bound. Content addressing handles the repeated-payload case; this handles the other one,
-	// a long-lived session parking many DIFFERENT oversized results. Refusing is honest: the caller
-	// renders a notice saying the remainder could not be stored, which tells the agent to narrow its
-	// request rather than believe in a retrieval path that is silently full.
-	if n, err := mm.CountScratchpadEntries(ctx, sessionID, taskID); err == nil && n >= core.MaxParkedOverflowPerTask {
-		return "", fmt.Errorf("park tool overflow: task already holds %d scratchpad entries (cap %d); narrow the request instead",
-			n, core.MaxParkedOverflowPerTask)
-	}
-
-	// REDACT before it lands. This is a durable, model-readable row retained for the archive window,
-	// so it is exactly the kind of write tool_calls already scrubs (loop_progress.go redacts tool
-	// INPUT before its equivalent persistence). Only the browser tools scrub their own output today;
-	// http_fetch, file, mail and MCP-bridge output do not, so anything past the context budget --
-	// bearer tokens, session cookies, raw page content -- would otherwise be parked verbatim.
-	// Redacting here covers every tool at the single choke point rather than per-tool, which is the
-	// mistake that produced the read_page-only context cap this same range had to generalize.
+	// Dedup check, cap check and write run as ONE transaction (#352). They used to be three
+	// independent statements, so two concurrent parks for the same session and task could both pass
+	// the first two before either wrote. The pipeline's per-session serialization lock covers the
+	// common path, but it returns an empty key -- no lock -- for session-resolution modes other than
+	// SessionFromChannel and SessionFromBody, so that mitigation is configuration-dependent.
+	//
+	// Redaction happens inside ParkScratchpad, at the same sink WriteScratchpad scrubs at, so the
+	// parked remainder cannot carry a credential no matter which caller files it.
+	// RedactSecrets, not the sink's Credentials-only scrub, and BOTH run. Parked overflow is
+	// untrusted-REMOTE content (http_fetch, page text, mail bodies), so operator IDENTITY echoed
+	// back by a page must not come to rest here either -- that is the directional distinction in
+	// internal/redact, and the sink cannot make it because it does not know where its content came
+	// from. The second pass inside ParkScratchpad is idempotent.
 	safe, found := agenttools.RedactSecrets(content)
 	if len(found) > 0 {
 		// Fail LOUD about the redaction itself: an operator needs to know a tool emitted credential
@@ -84,9 +77,22 @@ func (p *scratchpadOverflowParker) ParkToolOverflow(ctx context.Context, session
 		log.Warn().Str("tool", toolName).Strs("kinds", found).
 			Msg("redacted credential shapes from oversized tool output before parking it")
 	}
-	if _, err := mm.WriteScratchpad(ctx, sessionID, taskID,
+	alreadyParked, err := mm.ParkScratchpad(ctx, sessionID, taskID,
 		fmt.Sprintf("Remainder of %s output:\n%s", toolName, safe),
-		[]string{agent.ToolOverflowTag, toolName, digest}); err != nil {
+		[]string{agent.ToolOverflowTag, toolName, digest},
+		digest, core.MaxParkedOverflowPerTask)
+	if alreadyParked {
+		log.Debug().Str("tool", toolName).Str("digest", digest).
+			Msg("oversized tool output already parked for this task; returning the existing reference")
+		return agent.ToolOverflowTag, nil
+	}
+	if errors.Is(err, memory.ErrScratchpadTaskFull) {
+		// Refusing is honest: the caller renders a notice saying the remainder could not be stored,
+		// which tells the agent to narrow its request rather than believe in a retrieval path that
+		// is silently full.
+		return "", fmt.Errorf("park tool overflow: %w; narrow the request instead", err)
+	}
+	if err != nil {
 		return "", fmt.Errorf("park tool overflow: write: %w", err)
 	}
 	return agent.ToolOverflowTag, nil

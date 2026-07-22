@@ -70,7 +70,7 @@ func (d scratchpadDomain) RepairSelected(ctx context.Context, sel Selection) (Do
 type ScratchpadAnalysis struct {
 	LivePads            int `json:"live_pads"`
 	LiveTasks           int `json:"live_tasks"`
-	ArchivedPads        int `json:"archived_pads"`
+	ArchivedPads        int `json:"archived_pads"` // TOTAL rows in the archive, distilled or not
 	DistilledPads       int `json:"distilled_pads"`
 	OrphanedLivePads    int `json:"orphaned_live_pads"`     // session row is gone entirely
 	StrandedLivePads    int `json:"stranded_live_pads"`     // session expired/archived, pad never archived
@@ -111,7 +111,11 @@ func (d scratchpadDomain) analyze(ctx context.Context) (ScratchpadAnalysis, erro
 	}{
 		{&a.LivePads, `SELECT COUNT(*) FROM working_memory WHERE entry_type = ?`, []any{memory.EntryScratchpad}},
 		{&a.LiveTasks, `SELECT COUNT(DISTINCT task_id) FROM working_memory WHERE entry_type = ? AND task_id IS NOT NULL`, []any{memory.EntryScratchpad}},
-		{&a.ArchivedPads, `SELECT COUNT(*) FROM scratchpad_archive WHERE state = ?`, []any{memory.ScratchpadArchived}},
+		// TOTAL archive size, with no state filter. This was byte-identical to UndistilledBacklog
+		// below, so the two fields were always equal and archived_pads could not report the thing
+		// its name implies -- an operator computing archived_pads - distilled_pads, or watching
+		// archive growth, got a wrong answer from a field sitting right next to distilled_pads.
+		{&a.ArchivedPads, `SELECT COUNT(*) FROM scratchpad_archive`, nil},
 		{&a.DistilledPads, `SELECT COUNT(*) FROM scratchpad_archive WHERE state = ?`, []any{memory.ScratchpadDistilled}},
 		// A pad whose session row is GONE is both unreachable and immortal: the expiry sweep joins
 		// sessions, so no join means no expiry, forever.
