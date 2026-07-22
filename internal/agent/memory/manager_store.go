@@ -8,6 +8,7 @@ import (
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
+	"roboticus/internal/redact"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -38,6 +39,16 @@ func (mm *Manager) storeEpisodicMemoryWithImportance(ctx context.Context, classi
 //   - When the new value matches the existing value, leave version alone so
 //     idempotent re-writes do not inflate the revision counter.
 func (mm *Manager) storeSemanticMemory(ctx context.Context, category, key, value string) {
+	// Semantic memory is PERMANENT and is surfaced into future sessions indefinitely, which makes it
+	// the worst place for a credential to land. Callers hand it session content, turn summaries and
+	// distilled pad bodies -- all of which can carry a token the agent read off a page -- so the
+	// scrub belongs at this one sink rather than at each of them. Identity is left intact: the
+	// operator's own facts are what this table is FOR.
+	if safe, found := redact.Credentials(value); len(found) > 0 {
+		log.Warn().Str("category", category).Strs("kinds", found).
+			Msg("semantic memory: credentials scrubbed before permanent write")
+		value = safe
+	}
 	entryID := db.NewID()
 	_, err := mm.store.ExecContext(ctx,
 		`INSERT INTO semantic_memory (id, category, key, value, version, effective_date)

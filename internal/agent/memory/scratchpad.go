@@ -28,6 +28,9 @@ import (
 	"time"
 
 	"roboticus/internal/db"
+	"roboticus/internal/redact"
+
+	"github.com/rs/zerolog/log"
 )
 
 // EntryScratchpad is the working_memory entry_type for a live scratchpad. It matches the CHECK
@@ -82,6 +85,16 @@ func (mm *Manager) WriteScratchpad(ctx context.Context, sessionID, taskID, conte
 	}
 	if strings.TrimSpace(content) == "" {
 		return "", fmt.Errorf("scratchpad: refusing to record empty content")
+	}
+	// Credentials are scrubbed HERE, at the sink, not at the callers. A pad body is durable, is read
+	// back into later turns, and can be promoted into permanent semantic_memory by distillation, so a
+	// key the agent read off a page and parked would outlive the task that saw it. Doing it at the
+	// sink is the point: every present and future caller is covered without any of them remembering.
+	// Identity is deliberately NOT scrubbed -- see the directional note in internal/redact.
+	if safe, found := redact.Credentials(content); len(found) > 0 {
+		log.Warn().Str("task_id", taskID).Strs("kinds", found).
+			Msg("scratchpad: credentials scrubbed from pad content before durable write")
+		content = safe
 	}
 	id := db.NewID()
 	if _, err := mm.store.ExecContext(ctx,

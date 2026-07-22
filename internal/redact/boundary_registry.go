@@ -63,10 +63,11 @@ type BoundarySite struct {
 // one is the residual hole in this gate, which is why the list is deliberately small and named after
 // the narrow choke points rather than after broad helpers.
 var ContentSinks = []string{
-	"WriteScratchpad",     // task scratchpad rows (durable, model-readable, archived)
-	"AddToolResult",       // tool output into the live model context
-	"storeSemanticMemory", // permanent semantic facts
-	"ParkToolOverflow",    // oversized tool output moved out of context but kept retrievable
+	"WriteScratchpad",           // task scratchpad rows (durable, model-readable, archived)
+	"AddToolResult",             // tool output into the live model context (thin wrapper)
+	"AddToolResultWithMetadata", // ...and the metadata-carrying form, which has its OWN caller
+	"storeSemanticMemory",       // permanent semantic facts
+	"ParkToolOverflow",          // oversized tool output moved out of context but kept retrievable
 }
 
 // ContentBoundaries classifies every caller of a ContentSink.
@@ -77,33 +78,43 @@ var ContentSinks = []string{
 var ContentBoundaries = []BoundarySite{
 	{
 		Sink: "WriteScratchpad", Caller: "ScratchpadTool.Execute",
-		Class:  BoundaryGap,
-		Reason: "model-supplied content is persisted verbatim to working_memory, read back into future turns, and can be promoted into permanent semantic_memory by distillation. A secret the agent read from a page and parked is durable and cross-session. Tracked in #332.",
+		Class:  BoundaryRedacted,
+		Reason: "WriteScratchpad scrubs credentials at the sink (redact.Credentials), so the model-callable write tool cannot park a key on a durable, distillable pad. Closed #332.",
 	},
 	{
 		Sink: "WriteScratchpad", Caller: "scratchpadOverflowParker.ParkToolOverflow",
 		Class:  BoundaryRedacted,
-		Reason: "calls agenttools.RedactSecrets on the overflow before writing, and logs which credential kinds were found",
+		Reason: "redacts the overflow itself via agenttools.RedactSecrets, and WriteScratchpad scrubs credentials again at the sink; the double pass is idempotent",
 	},
 	{
 		Sink: "AddToolResult", Caller: "Loop.addToolResultAndRecord",
-		Class:  BoundaryGap,
-		Reason: "the KEPT head of every tool result enters model context unredacted for non-browser tools; only tool INPUT is scrubbed at persistence and only the discarded overflow tail is scrubbed at parking. http_fetch, file, mail and MCP-bridge output are affected. Tracked in #337.",
+		Class:  BoundaryRedacted,
+		Reason: "Session.AddToolResultWithMetadata scrubs credentials at the sink, which is where every tool result -- browser, http_fetch, file, mail, MCP bridge -- passes through on its way into context. Closed #337.",
+	},
+	{
+		Sink: "AddToolResultWithMetadata", Caller: "Session.AddToolResult",
+		Class:  BoundaryFrameworkAuthored,
+		Reason: "the thin wrapper hands its argument straight to the metadata form, which performs the scrub; there is no second crossing here",
+	},
+	{
+		Sink: "AddToolResultWithMetadata", Caller: "Loop.recordToolSuccess",
+		Class:  BoundaryRedacted,
+		Reason: "Session.AddToolResultWithMetadata scrubs credentials at the sink. This caller is the reason the sink list names BOTH forms: it reaches context without ever touching AddToolResult, so a registry that watched only the wrapper would have declared this path covered while it was not.",
 	},
 	{
 		Sink: "storeSemanticMemory", Caller: "Manager.routeFinding",
-		Class:  BoundaryUpstream,
-		Reason: "content originates in a scratchpad pad body; redaction is owed at the pad WRITE boundary (see the ScratchpadTool.Execute gap, #332) rather than re-applied here, so there is exactly one place to fix",
+		Class:  BoundaryRedacted,
+		Reason: "storeSemanticMemory scrubs credentials at the sink; the pad body it distills is additionally scrubbed at the WriteScratchpad sink upstream",
 	},
 	{
 		Sink: "storeSemanticMemory", Caller: "Manager.IngestTurn",
-		Class:  BoundaryGap,
-		Reason: "session message content -- which on a tool-using turn can carry page text or API responses -- is written to PERMANENT semantic_memory unredacted. internal/agent/memory contains no redaction at all. Worse than the scratchpad gaps: semantic_memory is surfaced into future sessions' memory index indefinitely. Found by this gate on its first run, missed by the audit. Tracked in #353.",
+		Class:  BoundaryRedacted,
+		Reason: "storeSemanticMemory scrubs credentials at the sink, so session content carrying a page-derived token no longer lands in permanent, cross-session memory. Closed #353.",
 	},
 	{
 		Sink: "storeSemanticMemory", Caller: "Manager.PromoteSessionSummary",
-		Class:  BoundaryGap,
-		Reason: "the session summary is assembled from session content and written to permanent semantic_memory unredacted, with the same cross-session exposure as the IngestTurn crossing. Tracked in #353.",
+		Class:  BoundaryRedacted,
+		Reason: "storeSemanticMemory scrubs credentials at the sink; the summary inherits the same protection as every other write to the table. Closed #353.",
 	},
 	{
 		Sink: "ParkToolOverflow", Caller: "Loop.boundToolResultForContext",
@@ -112,14 +123,18 @@ var ContentBoundaries = []BoundarySite{
 	},
 }
 
-// KnownBoundaryGaps is the RATCHET. Four crossings are known-unredacted today, each with an issue.
-// It started at 2 -- what the audit found -- and the gate immediately raised it to 4 by enumerating
-// two more nobody had looked at. That correction is the mechanism working, not a failure of it.
-// The number may go DOWN as they are fixed. It may not go up: a new unredacted crossing must force
-// a deliberate edit here and a conversation, not slide through as one more line in a diff.
+// KnownBoundaryGaps is the RATCHET, and it is now ZERO: no externally-derived content crosses into
+// durable storage or model context unredacted.
 //
-// Lowering it is the work. Raising it is a decision someone has to defend.
-const KnownBoundaryGaps = 4
+// The number tells the short history of this file. It was seeded at 2 -- the gaps a six-auditor
+// comprehensive audit found. The gate's first run raised it to 4 by enumerating two the audit had
+// missed. Fixing all four at the SINKS rather than at the call sites took it to 0, and closing them
+// that way surfaced a fifth path (Loop.recordToolSuccess reaching context without ever calling
+// AddToolResult) that no amount of care at a call site would have revealed.
+//
+// It may not go up: a new unredacted crossing must force a deliberate edit here and a conversation,
+// not slide through as one more line in a diff.
+const KnownBoundaryGaps = 0
 
 // BoundaryGaps returns the recorded gaps, so the set is reportable rather than buried in source.
 func BoundaryGaps() []BoundarySite {

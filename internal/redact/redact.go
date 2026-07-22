@@ -126,10 +126,28 @@ var secretPatterns = []struct {
 	{"session_cookie", regexp.MustCompile(`(?i)((?:PHPSESSID|JSESSIONID|connect\.sid|sessionid|csrf[_-]?token|xsrf[_-]?token|__Host-[A-Za-z0-9_-]+|__Secure-[A-Za-z0-9_-]+|[A-Za-z0-9_.-]*session[A-Za-z0-9_.-]*)["']?\s*[:=]\s*["']?)[A-Za-z0-9%._~+/\-]{12,}`), "${1}[REDACTED:session_cookie]"},
 }
 
-// RedactSecrets scrubs likely secrets from untrusted output and returns the redacted string plus the
-// set of rule names that fired (for RCA / Rule 14 recorded state). Literal operator secrets are scrubbed
-// first (exact match), then well-known credential token patterns.
-func RedactSecrets(s string) (string, []string) {
+// Redaction is DIRECTIONAL. There are two scrubs here, and using the wrong one is a defect in either
+// direction, so the difference is stated once, here, rather than re-decided at each call site.
+//
+//   - Credentials: things that must never come to rest ANYWHERE -- the operator's literal secrets,
+//     their login credentials, and well-known credential token formats. Nothing legitimate is lost by
+//     removing them, so this scrub is always safe and is applied unconditionally at the sinks.
+//
+//   - RedactSecrets: Credentials PLUS the operator's IDENTITY values (name, address, ZIP, country).
+//     Identity scrubbing is correct for content arriving FROM an untrusted remote -- a page echoing
+//     your address back after a browser_type must not carry it onward -- and WRONG for the agent's
+//     own durable memory, where the operator's facts are precisely the point. Scrubbing identity into
+//     local memory would turn "the operator lives in Zurich" into "[REDACTED] lives in [REDACTED]":
+//     not a safer memory, a destroyed one, and a violation of the operator's autonomy over where
+//     their own data lives.
+//
+// Sinks (durable local storage, model context) take Credentials. Untrusted-remote INPUT paths (the
+// browser read/eval tools, the /api/browser route) take RedactSecrets.
+
+// Credentials scrubs values that must never come to rest anywhere and returns the redacted string
+// plus the rule names that fired (for RCA / Rule 14 recorded state). Operator IDENTITY is deliberately
+// left intact; see the note above for why that is a correctness requirement and not an oversight.
+func Credentials(s string) (string, []string) {
 	if s == "" {
 		return s, nil
 	}
@@ -152,6 +170,23 @@ func RedactSecrets(s string) (string, []string) {
 			hits = appendUnique(hits, "operator_credential")
 		}
 	}
+	for _, p := range secretPatterns {
+		if p.re.MatchString(s) {
+			s = p.re.ReplaceAllString(s, p.repl)
+			hits = appendUnique(hits, p.name)
+		}
+	}
+	return s, hits
+}
+
+// RedactSecrets scrubs credentials AND operator identity. It is the scrub for content arriving from
+// an untrusted remote. Literal operator secrets are scrubbed first (exact match), then identity
+// values as word-boundary matchers, then well-known credential token patterns.
+func RedactSecrets(s string) (string, []string) {
+	if s == "" {
+		return s, nil
+	}
+	s, hits := Credentials(s)
 	identityValuesMu.RLock()
 	ivals := identityValues
 	identityValuesMu.RUnlock()
@@ -159,12 +194,6 @@ func RedactSecrets(s string) (string, []string) {
 		if re.MatchString(s) {
 			s = re.ReplaceAllString(s, "[REDACTED:operator-secret]")
 			hits = appendUnique(hits, "operator_secret")
-		}
-	}
-	for _, p := range secretPatterns {
-		if p.re.MatchString(s) {
-			s = p.re.ReplaceAllString(s, p.repl)
-			hits = appendUnique(hits, p.name)
 		}
 	}
 	return s, hits

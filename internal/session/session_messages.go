@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 
 	"roboticus/internal/llm"
+	"roboticus/internal/redact"
 )
 
 // AddAssistantMessage appends an assistant message with optional tool calls.
@@ -50,9 +51,16 @@ func (s *Session) AddToolResult(callID, toolName, output string, isError bool) {
 // AddToolResultWithMetadata appends a tool result message with optional typed
 // metadata preserved for later verification/RCA consumers.
 func (s *Session) AddToolResultWithMetadata(callID, toolName, output string, metadata json.RawMessage, isError bool) {
-	content := output
+	// Every tool result is scrubbed of credentials HERE, on the way into context, because this is the
+	// one place they all pass through. The previous arrangement scrubbed tool INPUT at persistence and
+	// the DISCARDED overflow tail at parking, and left the kept head of the output -- the part the
+	// model actually reads and the transcript actually stores -- untouched for every non-browser tool.
+	// Identity is not scrubbed: a local file read of the operator's own document must survive intact.
+	content, _ := redact.Credentials(output)
 	if isError {
-		content = "Error: " + output
+		// The scrubbed value, not `output`. An error body is where a failing HTTP call most often
+		// echoes the request headers back, so this branch is the one that most needs it.
+		content = "Error: " + content
 	}
 	s.messages = append(s.messages, llm.Message{
 		Role: "tool", Content: content, ToolCallID: callID, Name: toolName, Metadata: metadata,
