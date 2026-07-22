@@ -2250,6 +2250,20 @@
       "evidence": [
         "Falsification audit of #325 (F-4, informational): internal/daemon/daemon_build.go:319-320 warn-and-skip path. Defense-in-depth gap, not a live defect -- the embed is pinned by TestEmbeddedPackMatchesManifest."
       ]
+    },
+    {
+      "id": "obsidian-externalized-working-memory",
+      "title": "Use Obsidian as externalized working memory for any multi-stage agent task (GH #253)",
+      "summary": "The agent should use the Obsidian vault (when present) as its externalized WORKING MEMORY for multi-stage tasks, not just a fact store. Plan, intermediate findings, partial state and artifact/link maps live in the vault; the LLM context carries POINTERS, not payloads; the agent re-reads or re-derives on demand. Working context stays minimal turn to turn, which serves the answer-fidelity north star (less bloat = better cognition) and is the fuller expression of compaction minimize-not-fit. DISTINCT from recall_memory/consolidation (semantic recall of durable facts): this is durable, human-readable, USER-OWNED, re-derivable task state the operator can also see and edit. Originating case is web navigation: map a site link graph into the vault once, then navigate by querying it instead of carrying page content in context. Builds on the wired Obsidian MCP, on navProvenance (the observed-URL set is a link graph waiting to be persisted rather than re-scanned), and pairs with COMPACT-1: compaction gives the drop-from-context half, this adds the keep-it-re-derivable half.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "high",
+      "section": "Agent capabilities",
+      "dateAdded": "2026-07-21T00:00:00.000Z",
+      "evidence": [
+        "GH #253. Raised watching the v1.6.0 functional-gate functional-gate run: the agent drove the full find -> apply -> record path live with every fix working, but exhausted turn/context budget on the long multi-page flow (a model/workflow-length limit, not a framework defect). Externalizing navigation state to the vault attacks that failure mode directly, so it is the highest-value lever for actually landing the functional gate on a future run (which the v1.6.0 release waived rather than met).",
+        "Operator 2026-07-21: immediate next priority after #325."
+      ]
     }
   ]
 }
