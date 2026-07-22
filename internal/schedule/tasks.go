@@ -220,6 +220,15 @@ type MaintenanceLoopTask struct {
 	// amount the operator applies via `roboticus mechanic --repair`. Returns "" when
 	// nothing is over-retention.
 	DiskReclaimReport func(ctx context.Context) string
+	// ScratchpadReport surfaces stuck scratchpad lifecycle state the mechanic found:
+	// orphaned pads whose session row is gone (unreachable AND immortal, since the
+	// expiry sweep joins sessions), stranded pads whose session ended without archiving,
+	// an undistilled archive backlog, reclaimable husks, and pads whose tags are
+	// unparseable and therefore unqueryable. REPORT-ONLY on the heartbeat by the same
+	// prompt-first contract as the other propose-only domains: the repairs move and
+	// delete rows, so the operator applies them via `roboticus mechanic scratchpad`.
+	// Returns "" when the lifecycle is healthy.
+	ScratchpadReport func(ctx context.Context) string
 	// OverrunBudget is the wall-clock budget for a single maintenance tick. When >0 and a
 	// completing tick exceeds it, Run alarms (Rule 14): background maintenance contending
 	// with live turns on a small box is a real degradation the operator must see, not a
@@ -359,6 +368,16 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 		}
 	}
 
+	// Report-only scratchpad-lifecycle surfacing: the repairs move and delete rows, so the
+	// heartbeat never applies them; this only tells the operator the lifecycle is stuck
+	// (apply via `roboticus mechanic scratchpad`).
+	var scratchpadMsg string
+	if t.ScratchpadReport != nil {
+		if summary := t.ScratchpadReport(ctx); summary != "" {
+			scratchpadMsg = " scratchpad_lifecycle=" + summary
+		}
+	}
+
 	var integrityMsg string
 	if t.Database != nil && t.shouldRunIntegrity() {
 		healthy, quickCheck, err := t.Database.CheckDatabaseIntegrity(ctx)
@@ -411,7 +430,7 @@ func (t *MaintenanceLoopTask) Run(ctx context.Context, _ *TickContext) TaskResul
 
 	return TaskResult{
 		Success: true,
-		Message: fmt.Sprintf("leases_cleared=%d%s%s%s%s%s%s%s%s%s%s", leases, hygieneMsg, configRepairMsg, workspaceDetritusMsg, pluginsSkillsMsg, securityMsg, autonomicMsg, diskReclaimMsg, integrityMsg, backupMsg, elapsedMsg),
+		Message: fmt.Sprintf("leases_cleared=%d%s%s%s%s%s%s%s%s%s%s%s", leases, hygieneMsg, configRepairMsg, workspaceDetritusMsg, pluginsSkillsMsg, securityMsg, autonomicMsg, diskReclaimMsg, scratchpadMsg, integrityMsg, backupMsg, elapsedMsg),
 	}
 }
 

@@ -438,3 +438,78 @@ func TestMaintenanceLoopTask_HygieneDisabledWithoutFunc(t *testing.T) {
 		t.Fatal("hygiene must be disabled when no func is wired")
 	}
 }
+
+// Every report hook has to actually reach the operator. Six of the seven had no test at all: a hook
+// that is assigned but whose firing block never runs produces exactly the silence of a healthy
+// instance, which is the same thing the operator sees when the domain is not wired at all (#349).
+//
+// This drives every hook at once and asserts each summary appears under its own label, so a hook
+// whose firing block stops running fails here.
+//
+// Two things it deliberately does NOT claim to catch, verified by mutation rather than assumed:
+// argument ORDER in the assembly is not load-bearing (each summary carries its own label, so a
+// transposed pair still reads correctly), and a dropped format verb is caught earlier and harder by
+// go vet's Printf arity check, which turns it into a build failure.
+func TestMaintenanceLoopTask_Run_EveryReportHookReachesTheMessage(t *testing.T) {
+	report := func(s string) func(context.Context) string {
+		return func(context.Context) string { return s }
+	}
+	task := &MaintenanceLoopTask{
+		Store:                   &stubDB{},
+		ConfigRepairsReport:     report("cfg-probe"),
+		WorkspaceDetritusReport: report("workspace-probe"),
+		PluginsSkillsReport:     report("plugins-probe"),
+		SecurityFindingsReport:  report("security-probe"),
+		AutonomicReport:         report("autonomic-probe"),
+		DiskReclaimReport:       report("disk-probe"),
+		ScratchpadReport:        report("scratchpad-probe"),
+	}
+
+	result := task.Run(context.Background(), &TickContext{})
+	if !result.Success {
+		t.Fatalf("task should succeed: %+v", result)
+	}
+	for _, want := range []string{
+		"config_repairs_available=cfg-probe",
+		"workspace_detritus_available=workspace-probe",
+		"plugins_skills_available=plugins-probe",
+		"security_findings=security-probe",
+		"autonomic_recommendation=autonomic-probe",
+		"disk_reclaimable=disk-probe",
+		"scratchpad_lifecycle=scratchpad-probe",
+	} {
+		if !strings.Contains(result.Message, want) {
+			t.Errorf("maintenance message is missing %q; got %q", want, result.Message)
+		}
+	}
+}
+
+// A healthy instance must stay quiet. A hook returning "" has to contribute nothing, or the
+// heartbeat line grows a label every tick regardless of state and the operator learns to skip it --
+// at which point a real finding is invisible for a reason no code change will reveal.
+func TestMaintenanceLoopTask_Run_SilentHooksAddNothing(t *testing.T) {
+	silent := func(context.Context) string { return "" }
+	task := &MaintenanceLoopTask{
+		Store:                   &stubDB{},
+		ConfigRepairsReport:     silent,
+		WorkspaceDetritusReport: silent,
+		PluginsSkillsReport:     silent,
+		SecurityFindingsReport:  silent,
+		AutonomicReport:         silent,
+		DiskReclaimReport:       silent,
+		ScratchpadReport:        silent,
+	}
+
+	result := task.Run(context.Background(), &TickContext{})
+	if !result.Success {
+		t.Fatalf("task should succeed: %+v", result)
+	}
+	for _, label := range []string{
+		"config_repairs_available", "workspace_detritus", "plugins_skills",
+		"security_findings", "autonomic_recommendation", "disk_reclaimable", "scratchpad_lifecycle",
+	} {
+		if strings.Contains(result.Message, label) {
+			t.Errorf("a silent hook still emitted %q: %q", label, result.Message)
+		}
+	}
+}

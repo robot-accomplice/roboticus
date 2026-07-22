@@ -189,6 +189,11 @@ func (d *Daemon) newMaintenanceHeartbeat() (*schedule.HeartbeatDaemon, schedule.
 		// safety/undo artifacts, WITHOUT deleting anything (the disk domain deletes
 		// files; prompt-first). The operator applies via `roboticus mechanic --repair`.
 		DiskReclaimReport: d.reportDiskReclaimAvailable,
+		// Report-only: surface stuck scratchpad lifecycle state (orphaned, stranded,
+		// undistilled backlog, reclaimable husks, unqueryable tags), WITHOUT moving or
+		// deleting rows (prompt-first). The operator applies via
+		// `roboticus mechanic scratchpad`.
+		ScratchpadReport: d.reportScratchpadAvailable,
 		// Rule 14: alarm when a maintenance tick outlasts its own interval — a pass that
 		// overruns is contending with live turns on a small box, a real degradation.
 		OverrunBudget: d.maintenanceHeartbeatInterval(),
@@ -284,7 +289,10 @@ func (d *Daemon) reportAutonomicAvailable(ctx context.Context) string {
 		deps.RegisteredToolNames = d.tools.Names()
 	}
 	rep, err := mechanic.RunMechanic(ctx, deps, mechanic.Options{
-		Domains: []string{mechanic.DomainAutonomic, mechanic.DomainToolBloat, mechanic.DomainModelFit, mechanic.DomainWiring},
+		// From the coverage registry, not a literal slice: heartbeatDomains is what the gate
+		// checks against ReportableDomains, so the list the runtime uses and the list the gate
+		// verifies are the same object rather than two that agree until one is edited.
+		Domains: domainsFor(hookAutonomicReport),
 		Apply:   false,
 	})
 	if err != nil {
@@ -314,6 +322,25 @@ func (d *Daemon) reportAutonomicAvailable(ctx context.Context) string {
 				Str("evidence", rec.Evidence).
 				Msg("autonomic: tool-surface bloat self-heal recommended; run `roboticus mechanic autonomic` to apply (prompt-first; heartbeat does not auto-apply)")
 			parts = append(parts, fmt.Sprintf("top_k %d->%d", rec.CurrentTopK, rec.ProposedTopK))
+		case mechanic.WiringAnalysis:
+			// The wiring domain was already in the heartbeat's domain list, and its findings were
+			// dropped on the floor: the switch had no case for them, so an inert feature or a
+			// tool gate protecting nothing was detected every tick and reported to nobody. A
+			// detector whose output is discarded is the same defect it exists to find.
+			if len(rec.InertFeatures) == 0 && len(rec.InertToolGates) == 0 {
+				continue
+			}
+			log.Warn().
+				Strs("inert_features", rec.InertFeatures).
+				Strs("inert_tool_gates", rec.InertToolGates).
+				Int("instance_turns", rec.InstanceTurns).
+				Msg("wiring: configured-but-inert findings; run `roboticus mechanic check` for the detail (prompt-first; the mechanic does not edit security posture on the operator's behalf)")
+			if n := len(rec.InertFeatures); n > 0 {
+				parts = append(parts, fmt.Sprintf("inert_features=%d", n))
+			}
+			if n := len(rec.InertToolGates); n > 0 {
+				parts = append(parts, fmt.Sprintf("inert_tool_gates=%d", n))
+			}
 		case mechanic.ModelFitRecommendation:
 			log.Warn().
 				Str("reason", rec.ReasonCode).
@@ -490,4 +517,79 @@ func (d *Daemon) runMaintenanceHeartbeat(ctx context.Context) {
 	d.runHeartbeatLoop(ctx, d.newMaintenanceHeartbeat, func(intervals schedule.DomainIntervals) {
 		log.Info().Dur("interval", intervals.Memory).Msg("maintenance heartbeat started")
 	})
+}
+
+// reportScratchpadAvailable runs the scratchpad lifecycle domain in PROPOSE mode and returns a short
+// summary of the stuck states it found.
+//
+// This hook is the fix for the domain having been daemon-invisible (#349). It was implemented,
+// wired into the CLI, and listed in ReportableDomains, but nothing in the daemon ever invoked it, so
+// for any operator who never ran `roboticus mechanic check` the entire detection half of the
+// scratchpad lifecycle did not exist: pads orphaned by a deleted session are immortal (the expiry
+// sweep joins sessions, so no join means no expiry), and the archived backlog grows without bound.
+//
+// The distiller is supplied so the same pass can route durable value out of archived pads, which is
+// what d.maintenanceScratchpadDistiller was written for. It returns nil when the local route is
+// unavailable, and the domain still DETECTS the backlog in that case rather than going quiet.
+//
+// REPORT-ONLY: the repairs move and delete rows, so prompt-first forbids the heartbeat from acting
+// (Apply=false is the choke point); the operator applies via `roboticus mechanic scratchpad`.
+func (d *Daemon) reportScratchpadAvailable(ctx context.Context) string {
+	if d.store == nil || d.cfg == nil {
+		return ""
+	}
+	rep, err := mechanic.RunMechanic(ctx, mechanic.Deps{
+		Store:               d.store,
+		Config:              d.cfg,
+		ConfigPath:          d.configPath,
+		ScratchpadDistiller: d.maintenanceScratchpadDistiller(),
+	}, mechanic.Options{
+		Domains: domainsFor(hookScratchpadReport),
+		Apply:   false,
+	})
+	if err != nil {
+		log.Warn().Err(err).Msg("scratchpad: heartbeat lifecycle detection failed")
+		return ""
+	}
+	if errs := rep.Errors(); len(errs) > 0 {
+		log.Warn().Err(errs[0]).Msg("scratchpad: heartbeat lifecycle detection failed")
+		return ""
+	}
+	for _, dom := range rep.Domains {
+		analysis, ok := dom.Detail.(mechanic.ScratchpadAnalysis)
+		if !ok {
+			continue
+		}
+		// Only the STUCK states are reported. A healthy pad population is not news, and a
+		// heartbeat line that appears every tick regardless of state is one an operator learns
+		// to skip -- which makes it worse than silence.
+		var parts []string
+		for _, f := range []struct {
+			label string
+			n     int
+		}{
+			{"orphaned", analysis.OrphanedLivePads},
+			{"stranded", analysis.StrandedLivePads},
+			{"undistilled", analysis.UndistilledBacklog},
+			{"reclaimable_husks", analysis.ReclaimableHusks},
+			{"malformed_tags", analysis.MalformedTagPads},
+		} {
+			if f.n > 0 {
+				parts = append(parts, fmt.Sprintf("%s=%d", f.label, f.n))
+			}
+		}
+		if len(parts) == 0 {
+			return ""
+		}
+		log.Warn().
+			Int("orphaned", analysis.OrphanedLivePads).
+			Int("stranded", analysis.StrandedLivePads).
+			Int("undistilled_backlog", analysis.UndistilledBacklog).
+			Int("reclaimable_husks", analysis.ReclaimableHusks).
+			Int("malformed_tag_pads", analysis.MalformedTagPads).
+			Int("archive_retention_days", analysis.ArchiveRetentionDay).
+			Msg("scratchpad: stuck lifecycle state found; run `roboticus mechanic scratchpad` to repair (prompt-first; the heartbeat does not move or delete rows)")
+		return strings.Join(parts, ",")
+	}
+	return ""
 }
