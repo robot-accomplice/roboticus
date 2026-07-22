@@ -29,6 +29,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"roboticus/internal/core"
 	"roboticus/internal/llm"
@@ -44,6 +45,9 @@ type diskRetention struct {
 	corrupt     int
 	recovery    int
 	adHoc       int
+	// captureStrayAge is an AGE floor, not a keep count: stray capture dirs are
+	// not a retained population, so nothing is kept back for recovery.
+	captureStrayAge time.Duration
 }
 
 // diskDomain reclaims safety/undo artifacts under the instance tree. All paths are
@@ -74,10 +78,11 @@ func newDiskDomain(cfg *core.Config, configPath string) diskDomain {
 		dbPath:      strings.TrimSpace(cfg.Database.Path),
 		configPaths: configPaths,
 		ret: diskRetention{
-			dbSnapshots: m.EffectiveDiskDBSnapshotRetentionCount(),
-			corrupt:     m.EffectiveDiskCorruptForensicRetentionCount(),
-			recovery:    m.EffectiveDiskRecoveryRetentionCount(),
-			adHoc:       m.EffectiveDiskAdHocBackupRetentionCount(),
+			dbSnapshots:     m.EffectiveDiskDBSnapshotRetentionCount(),
+			corrupt:         m.EffectiveDiskCorruptForensicRetentionCount(),
+			recovery:        m.EffectiveDiskRecoveryRetentionCount(),
+			adHoc:           m.EffectiveDiskAdHocBackupRetentionCount(),
+			captureStrayAge: m.EffectiveDiskCaptureStrayMaxAge(),
 		},
 	}
 }
@@ -236,6 +241,20 @@ func (d diskDomain) classes() ([]reclaimClass, error) {
 			remove:   remove,
 		})
 	}
+	// 7. Stranded media-capture scratch dirs in the SYSTEM temp area — reclaim
+	// every one past the stray age floor. Unlike every class above, these sit
+	// outside the instance tree, which is exactly why nothing had ever seen them.
+	tempRoot := os.TempDir()
+	strays, err := gatherStrandedCaptureDirs(tempRoot, d.ret.captureStrayAge, time.Now())
+	if err != nil {
+		return nil, fmt.Errorf("disk domain: scan stranded capture dirs: %w", err)
+	}
+	out = append(out, reclaimClass{
+		label: "capture-stray", root: tempRoot,
+		reversal: fmt.Sprintf("stranded media-capture scratch dir older than %s; its capture is long over and the media it fed was already delivered or lost with the crashed run", d.ret.captureStrayAge),
+		remove:   strays,
+	})
+
 	return out, nil
 }
 

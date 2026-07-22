@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"roboticus/internal/core"
 )
 
 const (
@@ -69,7 +71,7 @@ func (w *WhisperCPPTranscriber) Transcribe(ctx context.Context, req Transcriptio
 		return nil, classify(FailureInvalidAudio, fmt.Errorf("audio input is empty"))
 	}
 	start := time.Now()
-	dir, err := os.MkdirTemp("", "roboticus-whisper-*")
+	dir, err := core.NewCaptureTempDir("whisper")
 	if err != nil {
 		return nil, classify(FailureBackendFailed, fmt.Errorf("create whisper temp dir: %w", err))
 	}

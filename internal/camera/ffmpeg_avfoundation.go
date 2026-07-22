@@ -14,6 +14,8 @@ import (
 	_ "image/jpeg"
 
 	"roboticus/internal/llm"
+
+	"roboticus/internal/core"
 )
 
 const (
@@ -65,7 +67,7 @@ func (p *FFmpegAVFoundationProvider) Capture(ctx context.Context, req CaptureReq
 		device = ffmpegDefaultAVFDevice
 	}
 	start := time.Now()
-	dir, err := os.MkdirTemp("", "roboticus-camera-*")
+	dir, err := core.NewCaptureTempDir("camera")
 	if err != nil {
 		return nil, fmt.Errorf("create camera temp dir: %w", err)
 	}

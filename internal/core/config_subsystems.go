@@ -1,5 +1,7 @@
 package core
 
+import "time"
+
 const (
 	DefaultVoiceSTTBackend    = "openai"
 	DefaultVoiceTTSBackend    = "openai"
@@ -465,6 +467,10 @@ type MechanicConfig struct {
 	DiskRecoveryRetentionCount int `json:"disk_recovery_retention_count" toml:"disk_recovery_retention_count" mapstructure:"disk_recovery_retention_count"`
 	// DiskAdHocBackupRetentionCount is ad-hoc/hand-named backup keep count.
 	DiskAdHocBackupRetentionCount int `json:"disk_adhoc_backup_retention_count" toml:"disk_adhoc_backup_retention_count" mapstructure:"disk_adhoc_backup_retention_count"`
+	// DiskCaptureStrayMaxAgeHours is how old a media-capture scratch directory in the
+	// system temp area must be before it is treated as stranded and reclaimable. 0 uses
+	// the code default.
+	DiskCaptureStrayMaxAgeHours int `json:"disk_capture_stray_max_age_hours" toml:"disk_capture_stray_max_age_hours" mapstructure:"disk_capture_stray_max_age_hours"`
 }
 
 // EffectiveDiskDBSnapshotRetentionCount resolves the verified-DB-snapshot keep
@@ -500,6 +506,16 @@ func (c MechanicConfig) EffectiveDiskAdHocBackupRetentionCount() int {
 		return c.DiskAdHocBackupRetentionCount
 	}
 	return DefaultDiskAdHocBackupRetentionCount
+}
+
+// EffectiveDiskCaptureStrayMaxAge resolves the age a media-capture scratch dir must
+// reach before it counts as stranded: the operator's value when set (>0), else the
+// code default.
+func (c MechanicConfig) EffectiveDiskCaptureStrayMaxAge() time.Duration {
+	if c.DiskCaptureStrayMaxAgeHours > 0 {
+		return time.Duration(c.DiskCaptureStrayMaxAgeHours) * time.Hour
+	}
+	return DefaultCaptureStrayMaxAgeHours * time.Hour
 }
 
 // ContextBudgetConfig holds per-layer context budget settings.

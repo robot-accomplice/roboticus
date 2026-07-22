@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
+
+	"roboticus/internal/core"
 )
 
 const (
@@ -51,7 +53,7 @@ func (r *FFmpegAVFoundationRecorder) Record(ctx context.Context, req RecordingRe
 	if format == "" {
 		format = AudioWav
 	}
-	dir, err := os.MkdirTemp("", "roboticus-voice-record-*")
+	dir, err := core.NewCaptureTempDir("voice-record")
 	if err != nil {
 		return nil, classify(FailureBackendFailed, fmt.Errorf("create voice temp dir: %w", err))
 	}

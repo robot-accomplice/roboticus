@@ -15,6 +15,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"roboticus/internal/core"
 )
 
 const (
@@ -290,6 +292,60 @@ func dirSize(root string) int64 {
 			return nil
 		}
 		if info, e := d.Info(); e == nil {
+			total += info.Size()
+		}
+		return nil
+	})
+	return total
+}
+
+// gatherStrandedCaptureDirs returns media-capture scratch directories in the
+// system temp area that outlived the capture that created them.
+//
+// These live OUTSIDE the instance tree, which is why nothing had ever seen them:
+// every other reclaim class scans a path the instance owns. camera, video and
+// voice each create one per capture via core.NewCaptureTempDir and remove it on
+// completion, so a directory older than minAge is one whose process died holding
+// it -- a crashed ffmpeg, a killed daemon, a cancelled turn.
+//
+// Only immediate children of tempDir carrying core.CaptureTempPrefix are
+// candidates, and only after minAge, so a capture running right now is never a
+// candidate. now is injected so the age boundary is testable without sleeping.
+func gatherStrandedCaptureDirs(tempDir string, minAge time.Duration, now time.Time) ([]reclaimEntry, error) {
+	entries, err := os.ReadDir(tempDir)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	cutoff := now.Add(-minAge)
+	var out []reclaimEntry
+	for _, e := range entries {
+		if !e.IsDir() || !strings.HasPrefix(e.Name(), core.CaptureTempPrefix) {
+			continue
+		}
+		re := fileEntry(filepath.Join(tempDir, e.Name()), e)
+		if re == nil || !re.ModTime.Before(cutoff) {
+			continue
+		}
+		re.SizeBytes = dirSizeBytes(re.Path)
+		out = append(out, *re)
+	}
+	return out, nil
+}
+
+// dirSizeBytes sums a directory tree's file sizes for the reclaim report. A walk
+// error yields the bytes counted so far: a size is telemetry, and refusing to
+// report a reclaim candidate because one file inside it could not be stat'd would
+// hide the very artifact we are trying to surface.
+func dirSizeBytes(root string) int64 {
+	var total int64
+	_ = filepath.WalkDir(root, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil //nolint:nilerr // partial size is better than no candidate
+		}
+		if info, err := d.Info(); err == nil {
 			total += info.Size()
 		}
 		return nil

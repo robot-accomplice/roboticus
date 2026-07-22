@@ -12,6 +12,8 @@ import (
 	"time"
 
 	_ "image/jpeg"
+
+	"roboticus/internal/core"
 )
 
 const (
@@ -59,7 +61,7 @@ func (p *ImageSnapProvider) Capture(ctx context.Context, req CaptureRequest) (*F
 		return nil, fmt.Errorf("imagesnap provider is nil")
 	}
 	start := time.Now()
-	dir, err := os.MkdirTemp("", "roboticus-imagesnap-*")
+	dir, err := core.NewCaptureTempDir("imagesnap")
 	if err != nil {
 		return nil, fmt.Errorf("create imagesnap temp dir: %w", err)
 	}

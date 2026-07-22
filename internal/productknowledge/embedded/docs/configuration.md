@@ -604,6 +604,7 @@ runtime influence only through auditable repair primitives.
 | `disk_corrupt_forensic_retention_count` | int | `1` | Corruption-forensic event sets (`<db>.corrupt.<stamp>.bak`) kept as complete newest sets. `0` = default. |
 | `disk_recovery_retention_count` | int | `3` | Recovery snapshot directories (`recovery/<event>/`) kept newest-first. `0` = default. |
 | `disk_adhoc_backup_retention_count` | int | `7` | Unpruned config-file backup siblings + ad-hoc `backups/` entries kept newest-first. `0` = default. |
+| `disk_capture_stray_max_age_hours` | int | `24` | How old a media-capture scratch directory in the SYSTEM temp area must be before it counts as stranded. An age floor, not a keep-count: every one is meant to be deleted by its creator, so a survivor is a crashed capture. `0` = default. |
 
 Rows copied to mechanic quarantine are still removed from active runtime query
 surfaces separately. Quarantine preserves the original row payload for review,
@@ -613,13 +614,22 @@ state by itself.
 The propose-only `disk` domain reclaims the safety/undo artifacts the mechanic
 and config-writer create but never prune: over-retention database snapshots,
 corruption forensics, recovery snapshots, unpruned config-file/ad-hoc backups,
-and orphaned model weights. Retention IS the reversibility — the newest N of each
+orphaned model weights, and stranded media-capture scratch directories. Retention IS the reversibility — the newest N of each
 class (the recovery window) are always retained, so only redundant/regenerable
 copies beyond N are deleted; orphaned model weights are re-downloaded on demand.
 It is propose-only: the maintenance heartbeat only surfaces the reclaimable
 amount, and deletion happens only on an explicit `roboticus mechanic --repair`
 confirmation. Every count above resolves `0 → the code default`, so the policy is
 config-driven, never a hardcoded literal.
+
+**Stranded media captures.** `camera`, `video` and `voice` each create a scratch
+directory per capture through one shared helper, so every one carries the same
+prefix and the sweep can find them by construction. These are the only artifacts
+the disk domain reclaims from OUTSIDE the instance tree — which is exactly why
+nothing had ever seen them — so the rule is narrow: only prefixed directories
+directly in the system temp area, and only past
+`disk_capture_stray_max_age_hours`, so a capture running right now is never a
+candidate.
 
 **Disposable-scratch convention.** The propose-only `workspace` domain sweeps
 files that opt in to the disposable-scratch naming convention — a base name ending
@@ -638,6 +648,7 @@ disk_db_snapshot_retention_count = 3
 disk_corrupt_forensic_retention_count = 1
 disk_recovery_retention_count = 3
 disk_adhoc_backup_retention_count = 7
+disk_capture_stray_max_age_hours = 24
 ```
 
 ---

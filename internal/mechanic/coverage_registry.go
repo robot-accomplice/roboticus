@@ -128,11 +128,11 @@ var subsystemCoverage = map[string]coverageEntry{
 	"api":            {coverageDomain, DomainCapability, "bind posture: a non-loopback bind exposes the agent's full control surface, reported as a decision to confirm rather than a defect. Route REACHABILITY remains unwatched -- it needs the live server, and standard 3 says skip rather than guess"},
 	"daemon":         {coverageDomain, DomainWiring, "configured-but-inert subsystem detection: a feature enabled in config whose durable evidence table stays empty across a mature instance"},
 	"agency":         {coverageGap, "", "agency loops: a blocked standing task that stops proposing surfaces only in its own audit rows"},
-	"camera":         {coverageGap, "", "capture artifacts past their retention posture"},
-	"video":          {coverageGap, "", "capture artifacts past their retention posture"},
-	"voice":          {coverageGap, "", "capture artifacts and STT/TTS backend reachability"},
-	"mediaegress":    {coverageGap, "", "egress artifacts: temp media outliving the turn that produced it"},
-	"mediaingress":   {coverageGap, "", "ingress artifacts: temp media outliving the turn that produced it"},
+	"camera":         {coverageDomain, DomainDisk, "capture scratch dirs stranded by a crashed capture are reclaimed by the disk domain"},
+	"video":          {coverageDomain, DomainDisk, "frame-extraction scratch dirs stranded by a crashed capture are reclaimed by the disk domain"},
+	"voice":          {coverageGap, "", "STT/TTS backend reachability: a configured backend that no longer answers (its capture scratch dirs ARE reclaimed by the disk domain)"},
+	"mediaegress":    {coverageOwnedElsewhere, "", "orchestration over voice/camera: it creates no artifact of its own, so the producing subsystem is where the drift is watched"},
+	"mediaingress":   {coverageOwnedElsewhere, "", "orchestration over voice/camera: it creates no artifact of its own, so the producing subsystem is where the drift is watched"},
 	"tui":            {coverageGap, "", "UNVERIFIED: no drifting record, artifact or connection has been identified in this package. It is listed as a gap rather than as stateless because nobody has looked, and \"probably fine\" is not a classification"},
 }
 

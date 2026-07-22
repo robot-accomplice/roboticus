@@ -141,7 +141,7 @@ func (s *PiperSynthesizer) Synthesize(ctx context.Context, req SynthesisRequest)
 		return nil, classify(FailureInvalidAudio, fmt.Errorf("synthesis text is empty"))
 	}
 	start := time.Now()
-	dir, err := os.MkdirTemp("", "roboticus-piper-*")
+	dir, err := core.NewCaptureTempDir("piper")
 	if err != nil {
 		return nil, classify(FailureBackendFailed, fmt.Errorf("create piper temp dir: %w", err))
 	}

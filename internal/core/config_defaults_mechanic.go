@@ -67,3 +67,13 @@ const (
 	DefaultDiskRecoveryRetentionCount        = 3
 	DefaultDiskAdHocBackupRetentionCount     = 7
 )
+
+// DefaultCaptureStrayMaxAgeHours is how old a media-capture scratch directory
+// must be before the disk domain treats it as stranded.
+//
+// It is an AGE floor rather than a keep-count because these are not a retained
+// population: every one is meant to be deleted by its creator when the capture
+// finishes, so a surviving directory is already evidence of a crashed capture.
+// The floor exists only so a LONG-RUNNING capture is never mistaken for a stray
+// -- 24h is far beyond any single capture and still reclaims a stray the same day.
+const DefaultCaptureStrayMaxAgeHours = 24
