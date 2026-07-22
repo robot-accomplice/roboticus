@@ -43,6 +43,30 @@ func scrubBrowserData(data []byte) (output string, metadata json.RawMessage, hit
 	return clampBrowserOutput(red), meta, hits
 }
 
+// scrubBrowserDataAsPage is scrubBrowserData for the READ_PAGE payload specifically: same redaction
+// invariant (redact the whole document first, so a secret cannot be split across a cut or reordered
+// out of the redactor's reach), but the model-facing Output is then rendered by salience instead of
+// cut blind at a byte offset.
+//
+// The blind cut was wrong in three ways at once for this payload: it dropped in DOM order, so the
+// controls that gate progress went first on any long page; it severed a JSON document mid-structure,
+// so the model read something that does not parse; and it paid ~60 bytes of envelope per element for
+// what renders in about 25. Metadata keeps the full, valid, redacted JSON for machine consumers.
+//
+// A payload that is not a page read (browser_evaluate shares this scrub path) falls back to the
+// original clamp untouched.
+func scrubBrowserDataAsPage(data []byte) (output string, metadata json.RawMessage, hits []string) {
+	red, hits := RedactSecrets(string(data))
+	meta := json.RawMessage(red)
+	if !json.Valid(meta) {
+		meta = json.RawMessage(`{"redacted":true}`)
+	}
+	if shaped, ok := browser.ShapeReadPageForModel([]byte(red), maxBrowserOutputChars); ok {
+		return shaped, meta, hits
+	}
+	return clampBrowserOutput(red), meta, hits
+}
+
 // BrowserActuator is the managed browser the native web-actuation tools drive: the
 // daemon injects a shared, lazily-started browser (operator-detected Chrome over CDP)
 // so the agent can actuate the web WITHOUT the external Playwright MCP. A nil actuator
@@ -188,7 +212,7 @@ func (t *BrowserReadPageTool) Execute(ctx context.Context, params string, tctx *
 	if early != nil {
 		return early, nil
 	}
-	out, meta, _ := scrubBrowserData(res.Data)
+	out, meta, _ := scrubBrowserDataAsPage(res.Data)
 	// Lead with anything the page raised on its own that the framework answered (an
 	// auto-dismissed confirm, a refused download). Buried at the end these read as
 	// trivia; the agent needs them to explain why a control it just used appeared to
