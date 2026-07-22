@@ -304,6 +304,7 @@ func (b *daemonBuilder) finish() (*Daemon, error) {
 		cfg:                b.cfg,
 		configPath:         b.opts.ConfigPath,
 		store:              b.store,
+		ks:                 b.ks,
 		tools:              b.tools,
 		llm:                b.llmSvc,
 		pipe:               b.pipe,

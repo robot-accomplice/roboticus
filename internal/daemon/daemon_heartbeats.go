@@ -288,6 +288,12 @@ func (d *Daemon) reportAutonomicAvailable(ctx context.Context) string {
 	if d.tools != nil {
 		deps.RegisteredToolNames = d.tools.Names()
 	}
+	// The keystore holds the OAuth grants the capability domain reads. Supplied only when it is
+	// actually unlocked: the domain declines its grant checks without one rather than reporting
+	// every grant as missing.
+	if d.ks != nil && d.ks.IsUnlocked() {
+		deps.CapabilitySecrets = d.ks
+	}
 	rep, err := mechanic.RunMechanic(ctx, deps, mechanic.Options{
 		// From the coverage registry, not a literal slice: heartbeatDomains is what the gate
 		// checks against ReportableDomains, so the list the runtime uses and the list the gate
@@ -322,6 +328,25 @@ func (d *Daemon) reportAutonomicAvailable(ctx context.Context) string {
 				Str("evidence", rec.Evidence).
 				Msg("autonomic: tool-surface bloat self-heal recommended; run `roboticus mechanic autonomic` to apply (prompt-first; heartbeat does not auto-apply)")
 			parts = append(parts, fmt.Sprintf("top_k %d->%d", rec.CurrentTopK, rec.ProposedTopK))
+		case mechanic.CapabilityAnalysis:
+			// A configured external capability that cannot work: an expired grant, an MCP server
+			// whose tools are never called, a live admission on a channel that is gone, an API off
+			// loopback. Each is invisible until it costs something.
+			n := len(rec.ExpiredGrants) + len(rec.MissingGrants) + len(rec.InertMCP) + len(rec.OrphanedAdmits)
+			if rec.ExposedBind != "" {
+				n++
+			}
+			if n == 0 {
+				continue
+			}
+			log.Warn().
+				Strs("expired_oauth_grants", rec.ExpiredGrants).
+				Strs("missing_oauth_grants", rec.MissingGrants).
+				Strs("inert_mcp_servers", rec.InertMCP).
+				Strs("orphaned_admissions", rec.OrphanedAdmits).
+				Str("exposed_bind", rec.ExposedBind).
+				Msg("capability: configured capabilities that cannot currently work; run `roboticus mechanic check` for the detail")
+			parts = append(parts, fmt.Sprintf("capability_findings=%d", n))
 		case mechanic.WiringAnalysis:
 			// The wiring domain was already in the heartbeat's domain list, and its findings were
 			// dropped on the floor: the switch had no case for them, so an inert feature or a

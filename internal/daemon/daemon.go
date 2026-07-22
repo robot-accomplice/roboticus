@@ -28,10 +28,14 @@ type Daemon struct {
 	cfg        *core.Config
 	configPath string
 	store      *db.Store
-	llm        *llm.Service
-	pipe       pipeline.Runner
-	router     *channel.Router
-	appState   *api.AppState
+	// ks is the operator's keystore. Held so the maintenance heartbeat's capability domain can read
+	// the OAuth grants it checks for expiry -- an expired grant is otherwise invisible until the
+	// agent reaches for that server's tool mid-task (#328).
+	ks       *core.Keystore
+	llm      *llm.Service
+	pipe     pipeline.Runner
+	router   *channel.Router
+	appState *api.AppState
 	// approvalMgr is the shared approval manager (also held by the executor and API routes).
 	// The yield-resume reconciler uses it to restore a persisted approval into memory before
 	// re-running a suspended turn after a restart. nil outside the daemon build.

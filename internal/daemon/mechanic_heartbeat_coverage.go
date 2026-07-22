@@ -53,10 +53,13 @@ var heartbeatDomains = map[string]string{
 	mechanic.DomainSecurity:      hookSecurityFindingsReport,
 	mechanic.DomainDisk:          hookDiskReclaimReport,
 	mechanic.DomainAutonomic:     hookAutonomicReport,
-	mechanic.DomainToolBloat:     hookAutonomicReport,
-	mechanic.DomainModelFit:      hookAutonomicReport,
-	mechanic.DomainWiring:        hookAutonomicReport,
-	mechanic.DomainScratchpad:    hookScratchpadReport,
+	// Capability rides the autonomic hook: another read-only, propose-only detector, and one
+	// RunMechanic pass over the group is one less round trip on a contended database.
+	mechanic.DomainCapability: hookAutonomicReport,
+	mechanic.DomainToolBloat:  hookAutonomicReport,
+	mechanic.DomainModelFit:   hookAutonomicReport,
+	mechanic.DomainWiring:     hookAutonomicReport,
+	mechanic.DomainScratchpad: hookScratchpadReport,
 	// The drift domain is TierAutoApply, so unlike its propose-only sibling the heartbeat pass
 	// actually REPAIRS: an orphaned pad is archived without waiting for anyone. It rides the same
 	// hook because it answers the same operator question -- is the pad lifecycle healthy -- and one

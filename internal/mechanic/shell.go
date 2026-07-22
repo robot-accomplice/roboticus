@@ -201,6 +201,9 @@ type Deps struct {
 	// because both domains reuse runtime config-driven validators (plugin
 	// registry, keystore, learning thresholds, security posture).
 	Config *core.Config
+	// CapabilitySecrets is the OPTIONAL keystore the capability domain reads OAuth grants from.
+	// Nil disables the grant checks entirely rather than reporting every grant as missing.
+	CapabilitySecrets CapabilitySecrets
 	// ScratchpadDistiller is the OPTIONAL judgment seam the scratchpad domain uses to route durable
 	// value out of archived pads. Nil leaves the domain detection-only: it still reports the
 	// undistilled backlog (with the remediation) rather than pretending there is nothing to do.

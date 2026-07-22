@@ -40,6 +40,7 @@ func ReportableDomains() []string {
 		DomainDisk,
 		DomainScratchpad,
 		DomainScratchpadDrift,
+		DomainCapability,
 		DomainWiring,
 	}
 }

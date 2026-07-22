@@ -134,6 +134,11 @@ func selectDomains(deps Deps, filter []string) []DomainRepairer {
 	// skipped -- a partial tool list would report correctly-gated tools as inert.
 	if deps.Store != nil && deps.Config != nil {
 		all = append(all, wiringDomain{store: deps.Store, cfg: deps.Config, toolNames: deps.RegisteredToolNames})
+		// Capability: a configured EXTERNAL capability that cannot currently work (expired OAuth
+		// grants, MCP servers whose tools are never called, admissions on a channel that is gone,
+		// an API bound off loopback). The keystore is optional; without it the grant checks decline
+		// rather than reporting every grant as missing.
+		all = append(all, capabilityDomain{store: deps.Store, cfg: deps.Config, keystore: deps.CapabilitySecrets})
 	}
 
 	if len(filter) == 0 {
