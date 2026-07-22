@@ -1,0 +1,328 @@
+{
+  "id": "v1-7-0",
+  "version": "1.7.0",
+  "name": "v1.7.0 self-knowledge, externalized working memory, and a mechanic that sees the whole framework",
+  "status": "implementing",
+  "posture": "In progress on swarm/roboticus-v170/work, 46 commits past the v1.6.0 tag. Full suite green and architext validate passing at every landed commit. No ABORT premortem run yet and no soak cycle spent: both are release gates that come after scope closes. The v1.6.0 functional gate (a real job located -> applied -> recorded on example-filing.test) remains outstanding and is the one item with a live product dependency rather than a code one.",
+  "targetDate": "",
+  "summary": "Kitchen-sink minor release with four spines. (1) The agent becomes an unerring expert on its own function and config: docs/CONFIG.md is generated from source with 462/462 fields documented, the pack is embedded for fully offline answers, and a discipline gate keeps it current. (2) A reproducible dev/test harness ends the phantom-environment class. (3) Task-scoped scratchpads give multi-stage runs an externalized working memory with a defined death and structural isolation of archived state. (4) The mechanic becomes all-seeing over the framework: every one of 76 internal packages is classified for coverage, the gap set is ratcheted, and two new domains detect stuck scratchpad lifecycles and configured-but-inert features. Alongside these, the ReAct turn ceiling stops silently discarding a nearly-finished run's work, and a rebuilt session no longer redoes work it already did.",
+  "targetWindow": "Minor feature release. No firm date. Gated on scope closing, then the front-loaded ABORT premortem, then the release soak and preflight content gates.",
+  "lastUpdated": "2026-07-22",
+  "updateSource": "authored from the git log since the v1.6.0 tag (46 commits), not from recollection",
+  "workstreams": [
+    {
+      "id": "dev-test-harness",
+      "title": "Reproducible dev/test harness (#326)"
+    },
+    {
+      "id": "agent-self-knowledge",
+      "title": "Agent as unerring expert on its own function and config (#325)"
+    },
+    {
+      "id": "externalized-working-memory",
+      "title": "Externalized working memory: task scratchpads (#253)"
+    },
+    {
+      "id": "mechanic-universal-coverage",
+      "title": "Mechanic universal coverage: see and repair the whole framework"
+    },
+    {
+      "id": "run-length-and-continuity",
+      "title": "Run length and cross-turn continuity"
+    }
+  ],
+  "scope": {
+    "required": [
+      {
+        "id": "soak-harness-reproducible",
+        "title": "Reproducible soak harness: coherence preflight, marker-scoped reaping, clone hygiene, single-source classifier, version-controlled baseline",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "dev-test-harness",
+        "dependsOn": [],
+        "summary": "Closes the phantom-environment class: a fail-fast config-coherence preflight before daemon launch, marker-scoped self-orphan reaping (never a blind port-kill), a generalized clone-hygiene exclusion set that stops copying stale logs, one single-source provider-vs-product failure classifier adopted by the adversarial runner, and an opt-in canonical version-controlled baseline seed. A bundled-chat route now fails validation when local_chat_host.enable is false, which is the exact v1.6.0 littlelamb footgun that cost a 600s soak timeout."
+      },
+      {
+        "id": "agent-self-knowledge-generated-config-doc",
+        "title": "Generated CONFIG.md as the self-knowledge substrate: 462/462 fields documented from source",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "agent-self-knowledge",
+        "dependsOn": [],
+        "summary": "docs/CONFIG.md is now GENERATED from core.Config doc-comments by cmd/gen-config-doc, with 462/462 fields carrying an authored doc-comment. A drift gate, a comment lint, and a determinism test each proven RED by mutation. The generator does one traversal, so the markdown and the -fields-json manifest cannot drift. A falsification audit could not break completeness or wiring but DID break accuracy, surfacing a real fail-open defect in the Matrix adapter (empty allowed_rooms admitted every joined room), which was fixed in code rather than in the doc."
+      },
+      {
+        "id": "offline-product-knowledge-pack",
+        "title": "Fully offline self-knowledge: the product-knowledge pack is embedded",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "agent-self-knowledge",
+        "dependsOn": [],
+        "summary": "The pack is go:embed'd, so the agent can answer questions about its own function, config, and operational requirements with NO remote connectivity. A fetched pack that fails to load now logs and falls back to the embedded one instead of leaving the agent mute. Operator constraint, explicit: depending on remote connectivity for current product knowledge would hobble the agent exactly where it can least afford it."
+      },
+      {
+        "id": "self-knowledge-currency-discipline",
+        "title": "Discipline: the self-knowledge substrate stays current on every change",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "agent-self-knowledge",
+        "dependsOn": [],
+        "summary": "A project rule plus an enforcing test: changing config docs makes the embedded pack stale and fails the build until it is regenerated. The discipline is the point -- a knowledge pack that silently rots is worse than none, because the agent states its contents with confidence."
+      },
+      {
+        "id": "task-scratchpads",
+        "title": "Task-scoped scratchpads: externalized working memory with a defined death",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "externalized-working-memory",
+        "dependsOn": [],
+        "summary": "Multi-stage runs park plan, findings, partial state and link maps durably so the turn carries a POINTER, not the payload. Tags are the marking primitive AND the query filter. Lifecycle is active -> archived (forensic) -> distilled -> husk reclaimed. Isolation is STRUCTURAL rather than a lifecycle predicate: archiving MOVES the row to scratchpad_archive, so no live reader present or future can surface a stale pad. Forensic access must name the run. Archive retention is a real enforced window (retention.scratchpad_archive_days)."
+      },
+      {
+        "id": "scratchpad-distillation-router",
+        "title": "Distillation router: the model classifies, code routes",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "externalized-working-memory",
+        "dependsOn": [],
+        "summary": "Durable value is routed out of archived pads before their retention window deletes them unread: facts to semantic_memory under a category recording the weaker provenance, lessons to procedural_memory. Structure is DECLINED rather than misfiled, because its home is the agent vault knowledge graph (#266) which is not built; the pad body retains it until that lands. Unknown kinds, a missing distiller, and malformed model output all REFUSE rather than guess."
+      },
+      {
+        "id": "mechanic-scratchpad-domain",
+        "title": "Mechanic scratchpad domain: five stuck lifecycle states nothing else reports",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "mechanic-universal-coverage",
+        "dependsOn": [],
+        "summary": "Detects orphaned pads (session row gone, so the expiry sweep's JOIN can never reach them -- unreachable AND immortal), stranded pads, the undistilled backlog, reclaimable husks, and unparseable tags that make a pad invisible to its only query handle. Every repair archives rather than deletes. Distillation is pinned to a LOCAL model route: maintenance never rides a paid provider."
+      },
+      {
+        "id": "mechanic-coverage-registry",
+        "title": "Mechanic universal coverage registry + ratchet",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "mechanic-universal-coverage",
+        "dependsOn": [],
+        "summary": "All 76 internal/ packages classified: 15 covered by a domain, 16 watched through their owning store, 24 stateless, 19 honest gaps each naming WHAT can drift. Four gates: an unclassified subsystem fails, a stale entry fails, a shrug reason fails, and a claim of coverage by a nonexistent domain fails. A ratchet forbids the gap set from growing. Operator directive, universal: the mechanic must be all-seeing, all-knowing and virtually all-powerful over the framework's proper functioning."
+      },
+      {
+        "id": "mechanic-wiring-domain",
+        "title": "Mechanic wiring domain: features that are ON but have never run",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "mechanic-universal-coverage",
+        "dependsOn": [],
+        "summary": "Targets the configured-but-functionally-inert class from RECORDED STATE: config says enabled, and the durable evidence that feature would leave behind does not exist. Also finds approval gates naming tools that match no registered tool -- protection that gates nothing. Gated on instance maturity so a fresh install is not a wall of false findings, and it SKIPS rather than guesses when the tool registry is unavailable."
+      },
+      {
+        "id": "turn-ceiling-continuation",
+        "title": "Ask the operator to continue at the ReAct turn ceiling instead of abandoning the run",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "run-length-and-continuity",
+        "dependsOn": [],
+        "summary": "The turn ceiling was a magic literal and agent.autonomy_max_react_turns, its supposed operator lever, had ZERO runtime consumers. Now the ceiling is one source (100), the knob is wired (0 = auto), and reaching the ceiling ASKS the operator for another allotment while holding the run's full ReAct history in memory. Work salvaged at the ceiling is delivered and marked truncated rather than discarded and reported as a provider failure."
+      },
+      {
+        "id": "tool-work-ledger",
+        "title": "Session rebuild restores the record of work already done",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "run-length-and-continuity",
+        "dependsOn": [],
+        "summary": "session_messages holds only user/assistant/system rows, so a session rebuilt after a suspend, restart or approval had NO record of any action the agent took and redid it -- for a web workflow, re-navigating and re-filling completed work. tool_calls had retained the exact record since the schema was written; nothing read it back. Now a bounded ledger is restored, with tool OUTPUT excluded and arguments rendered through an ALLOWLIST so credentials and page content cannot reach the rebuilt prompt."
+      }
+    ],
+    "planned": [
+      {
+        "id": "mechanic-coverage-backlog",
+        "title": "Close the mechanic's remaining 19 coverage gaps",
+        "kind": "feature",
+        "status": "planned",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "mechanic-universal-coverage",
+        "dependsOn": [],
+        "summary": "Recorded and ratcheted in internal/mechanic/coverage_registry.go. Sequenced by blast radius: security-adjacent (oauth, mcp, channel) before disk-cost (browser, camera, video, voice, media*) before advisory. Each detector must ground in recorded state with a named evidence table, gate on instance maturity, and skip rather than guess."
+      },
+      {
+        "id": "obsidian-scratchpad-projection",
+        "title": "Optional Obsidian projection for scratchpads",
+        "kind": "feature",
+        "status": "planned",
+        "priority": "low",
+        "owner": "maintainer",
+        "workstreamId": "externalized-working-memory",
+        "dependsOn": [],
+        "summary": "Deprioritized by operator directive: where Obsidian confers no specific advantage, fewer external dependencies is preferable. The DB is the store of record; a projection would buy only operator visibility/editability and the wikilink graph."
+      }
+    ]
+  },
+  "counts": {
+    "features": 10,
+    "bugFixes": 1,
+    "workstreams": 5,
+    "blockers": 1,
+    "complete": 11,
+    "inProgress": 0,
+    "planned": 2,
+    "stretch": 0
+  },
+  "file": "v1-7-0.json",
+  "blockers": [
+    {
+      "id": "v160-functional-gate-outstanding",
+      "title": "The v1.6.0 functional gate has still not been met: no real job filed on example-filing.test",
+      "severity": "high",
+      "status": "open",
+      "detail": "The release-defining gate for v1.6.0 -- a real job located, applied to, and recorded on example-filing.test -- was executed live and reached the full path but never completed a verified filing within the turn budget. The operator waived it for the v1.6.0 ship and it carries forward. Two v1.7.0 items attack the underlying cause directly: the turn-ceiling continuation (a nearly-finished run is no longer abandoned for want of turns) and the tool-work ledger (a resumed run no longer redoes completed work). Whether they are sufficient is UNPROVEN until the gate is executed again end to end."
+    }
+  ],
+  "bugFixes": [
+    {
+      "id": "tool-work-ledger",
+      "title": "Session rebuild restores the record of work already done",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "high",
+      "owner": "maintainer",
+      "workstreamId": "run-length-and-continuity",
+      "dependsOn": [],
+      "summary": "session_messages holds only user/assistant/system rows, so a session rebuilt after a suspend, restart or approval had NO record of any action the agent took and redid it -- for a web workflow, re-navigating and re-filling completed work. tool_calls had retained the exact record since the schema was written; nothing read it back. Now a bounded ledger is restored, with tool OUTPUT excluded and arguments rendered through an ALLOWLIST so credentials and page content cannot reach the rebuilt prompt."
+    }
+  ],
+  "features": [
+    {
+      "id": "soak-harness-reproducible",
+      "title": "Reproducible soak harness: coherence preflight, marker-scoped reaping, clone hygiene, single-source classifier, version-controlled baseline",
+      "kind": "feature",
+      "status": "complete",
+      "priority": "high",
+      "owner": "maintainer",
+      "workstreamId": "dev-test-harness",
+      "dependsOn": [],
+      "summary": "Closes the phantom-environment class: a fail-fast config-coherence preflight before daemon launch, marker-scoped self-orphan reaping (never a blind port-kill), a generalized clone-hygiene exclusion set that stops copying stale logs, one single-source provider-vs-product failure classifier adopted by the adversarial runner, and an opt-in canonical version-controlled baseline seed. A bundled-chat route now fails validation when local_chat_host.enable is false, which is the exact v1.6.0 littlelamb footgun that cost a 600s soak timeout."
+    },
+    {
+      "id": "agent-self-knowledge-generated-config-doc",
+      "title": "Generated CONFIG.md as the self-knowledge substrate: 462/462 fields documented from source",
+      "kind": "feature",
+      "status": "complete",
+      "priority": "high",
+      "owner": "maintainer",
+      "workstreamId": "agent-self-knowledge",
+      "dependsOn": [],
+      "summary": "docs/CONFIG.md is now GENERATED from core.Config doc-comments by cmd/gen-config-doc, with 462/462 fields carrying an authored doc-comment. A drift gate, a comment lint, and a determinism test each proven RED by mutation. The generator does one traversal, so the markdown and the -fields-json manifest cannot drift. A falsification audit could not break completeness or wiring but DID break accuracy, surfacing a real fail-open defect in the Matrix adapter (empty allowed_rooms admitted every joined room), which was fixed in code rather than in the doc."
+    },
+    {
+      "id": "offline-product-knowledge-pack",
+      "title": "Fully offline self-knowledge: the product-knowledge pack is embedded",
+      "kind": "feature",
+      "status": "complete",
+      "priority": "high",
+      "owner": "maintainer",
+      "workstreamId": "agent-self-knowledge",
+      "dependsOn": [],
+      "summary": "The pack is go:embed'd, so the agent can answer questions about its own function, config, and operational requirements with NO remote connectivity. A fetched pack that fails to load now logs and falls back to the embedded one instead of leaving the agent mute. Operator constraint, explicit: depending on remote connectivity for current product knowledge would hobble the agent exactly where it can least afford it."
+    },
+    {
+      "id": "self-knowledge-currency-discipline",
+      "title": "Discipline: the self-knowledge substrate stays current on every change",
+      "kind": "feature",
+      "status": "complete",
+      "priority": "high",
+      "owner": "maintainer",
+      "workstreamId": "agent-self-knowledge",
+      "dependsOn": [],
+      "summary": "A project rule plus an enforcing test: changing config docs makes the embedded pack stale and fails the build until it is regenerated. The discipline is the point -- a knowledge pack that silently rots is worse than none, because the agent states its contents with confidence."
+    },
+    {
+      "id": "task-scratchpads",
+      "title": "Task-scoped scratchpads: externalized working memory with a defined death",
+      "kind": "feature",
+      "status": "complete",
+      "priority": "high",
+      "owner": "maintainer",
+      "workstreamId": "externalized-working-memory",
+      "dependsOn": [],
+      "summary": "Multi-stage runs park plan, findings, partial state and link maps durably so the turn carries a POINTER, not the payload. Tags are the marking primitive AND the query filter. Lifecycle is active -> archived (forensic) -> distilled -> husk reclaimed. Isolation is STRUCTURAL rather than a lifecycle predicate: archiving MOVES the row to scratchpad_archive, so no live reader present or future can surface a stale pad. Forensic access must name the run. Archive retention is a real enforced window (retention.scratchpad_archive_days)."
+    },
+    {
+      "id": "scratchpad-distillation-router",
+      "title": "Distillation router: the model classifies, code routes",
+      "kind": "feature",
+      "status": "complete",
+      "priority": "high",
+      "owner": "maintainer",
+      "workstreamId": "externalized-working-memory",
+      "dependsOn": [],
+      "summary": "Durable value is routed out of archived pads before their retention window deletes them unread: facts to semantic_memory under a category recording the weaker provenance, lessons to procedural_memory. Structure is DECLINED rather than misfiled, because its home is the agent vault knowledge graph (#266) which is not built; the pad body retains it until that lands. Unknown kinds, a missing distiller, and malformed model output all REFUSE rather than guess."
+    },
+    {
+      "id": "mechanic-scratchpad-domain",
+      "title": "Mechanic scratchpad domain: five stuck lifecycle states nothing else reports",
+      "kind": "feature",
+      "status": "complete",
+      "priority": "high",
+      "owner": "maintainer",
+      "workstreamId": "mechanic-universal-coverage",
+      "dependsOn": [],
+      "summary": "Detects orphaned pads (session row gone, so the expiry sweep's JOIN can never reach them -- unreachable AND immortal), stranded pads, the undistilled backlog, reclaimable husks, and unparseable tags that make a pad invisible to its only query handle. Every repair archives rather than deletes. Distillation is pinned to a LOCAL model route: maintenance never rides a paid provider."
+    },
+    {
+      "id": "mechanic-coverage-registry",
+      "title": "Mechanic universal coverage registry + ratchet",
+      "kind": "feature",
+      "status": "complete",
+      "priority": "high",
+      "owner": "maintainer",
+      "workstreamId": "mechanic-universal-coverage",
+      "dependsOn": [],
+      "summary": "All 76 internal/ packages classified: 15 covered by a domain, 16 watched through their owning store, 24 stateless, 19 honest gaps each naming WHAT can drift. Four gates: an unclassified subsystem fails, a stale entry fails, a shrug reason fails, and a claim of coverage by a nonexistent domain fails. A ratchet forbids the gap set from growing. Operator directive, universal: the mechanic must be all-seeing, all-knowing and virtually all-powerful over the framework's proper functioning."
+    },
+    {
+      "id": "mechanic-wiring-domain",
+      "title": "Mechanic wiring domain: features that are ON but have never run",
+      "kind": "feature",
+      "status": "complete",
+      "priority": "high",
+      "owner": "maintainer",
+      "workstreamId": "mechanic-universal-coverage",
+      "dependsOn": [],
+      "summary": "Targets the configured-but-functionally-inert class from RECORDED STATE: config says enabled, and the durable evidence that feature would leave behind does not exist. Also finds approval gates naming tools that match no registered tool -- protection that gates nothing. Gated on instance maturity so a fresh install is not a wall of false findings, and it SKIPS rather than guesses when the tool registry is unavailable."
+    },
+    {
+      "id": "turn-ceiling-continuation",
+      "title": "Ask the operator to continue at the ReAct turn ceiling instead of abandoning the run",
+      "kind": "feature",
+      "status": "complete",
+      "priority": "high",
+      "owner": "maintainer",
+      "workstreamId": "run-length-and-continuity",
+      "dependsOn": [],
+      "summary": "The turn ceiling was a magic literal and agent.autonomy_max_react_turns, its supposed operator lever, had ZERO runtime consumers. Now the ceiling is one source (100), the knob is wired (0 = auto), and reaching the ceiling ASKS the operator for another allotment while holding the run's full ReAct history in memory. Work salvaged at the ceiling is delivered and marked truncated rather than discarded and reported as a provider failure."
+    }
+  ]
+}

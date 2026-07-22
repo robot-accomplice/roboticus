@@ -1,5 +1,5 @@
 {
-  "currentReleaseId": "v1-6-0",
+  "currentReleaseId": "v1-7-0",
   "releases": [
     {
       "id": "v1-0-0",
@@ -861,6 +861,27 @@
         "stretch": 0
       },
       "file": "v1-6-0.json"
+    },
+    {
+      "id": "v1-7-0",
+      "version": "1.7.0",
+      "name": "v1.7.0 self-knowledge, externalized working memory, and a mechanic that sees the whole framework",
+      "status": "implementing",
+      "posture": "In progress on swarm/roboticus-v170/work, 46 commits past the v1.6.0 tag. Full suite green and architext validate passing at every landed commit. No ABORT premortem run yet and no soak cycle spent: both are release gates that come after scope closes. The v1.6.0 functional gate (a real job located -> applied -> recorded on example-filing.test) remains outstanding and is the one item with a live product dependency rather than a code one.",
+      "targetWindow": "Minor feature release. No firm date. Gated on scope closing, then the front-loaded ABORT premortem, then the release soak and preflight content gates.",
+      "lastUpdated": "2026-07-22",
+      "summary": "Kitchen-sink minor release with four spines. (1) The agent becomes an unerring expert on its own function and config: docs/CONFIG.md is generated from source with 462/462 fields documented, the pack is embedded for fully offline answers, and a discipline gate keeps it current. (2) A reproducible dev/test harness ends the phantom-environment class. (3) Task-scoped scratchpads give multi-stage runs an externalized working memory with a defined death and structural isolation of archived state. (4) The mechanic becomes all-seeing over the framework: every one of 76 internal packages is classified for coverage, the gap set is ratcheted, and two new domains detect stuck scratchpad lifecycles and configured-but-inert features. Alongside these, the ReAct turn ceiling stops silently discarding a nearly-finished run's work, and a rebuilt session no longer redoes work it already did.",
+      "counts": {
+        "features": 12,
+        "bugFixes": 1,
+        "workstreams": 5,
+        "blockers": 1,
+        "complete": 11,
+        "inProgress": 0,
+        "planned": 2,
+        "stretch": 0
+      },
+      "file": "v1-7-0.json"
     }
   ]
 }
