@@ -115,6 +115,8 @@ type RetentionPolicy struct {
 	FinancialDays int
 	AuditDays     int
 	SecurityDays  int
+	// ScratchpadArchiveDays bounds the forensic scratchpad archive (retention.scratchpad_archive_days).
+	ScratchpadArchiveDays int
 }
 
 // RunHygiene runs the operator-grade memory/state hygiene repairs as a single

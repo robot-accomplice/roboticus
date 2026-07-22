@@ -148,11 +148,12 @@ func TestRetention_EveryUserDecidedTableIsActuallyReclaimed(t *testing.T) {
 	sort.Strings(probed)
 
 	if _, err := store.RunHygiene(ctx, RetentionPolicy{
-		QuarantineDays: core.DefaultMechanicQuarantineRetentionDays,
-		SessionDays:    core.DefaultSessionRetentionDays,
-		FinancialDays:  core.DefaultFinancialRetentionDays,
-		AuditDays:      core.DefaultAuditRetentionDays,
-		SecurityDays:   core.DefaultSecurityRetentionDays,
+		QuarantineDays:        core.DefaultMechanicQuarantineRetentionDays,
+		SessionDays:           core.DefaultSessionRetentionDays,
+		FinancialDays:         core.DefaultFinancialRetentionDays,
+		AuditDays:             core.DefaultAuditRetentionDays,
+		SecurityDays:          core.DefaultSecurityRetentionDays,
+		ScratchpadArchiveDays: core.DefaultScratchpadArchiveRetentionDays,
 	}, now); err != nil {
 		t.Fatalf("hygiene: %v", err)
 	}

@@ -139,6 +139,14 @@ var userDecidedClasses = []userDecidedClass{
 		tables: []string{"abuse_events"},
 		days:   func(p RetentionPolicy) int { return p.SecurityDays },
 	},
+	{
+		// Expired task scratchpads kept as forensic documents. Pruning these burns the recorded
+		// state a failed multi-stage run would be root-caused from, which is why the pad is
+		// archived rather than deleted in the first place -- but an archive that only ever grows
+		// is how state.db bloats, so the user owns the window.
+		tables: []string{"scratchpad_archive"},
+		days:   func(p RetentionPolicy) int { return p.ScratchpadArchiveDays },
+	},
 }
 
 // repairAgedUserDecided prunes the compliance-governed classes on the user's configured windows.
@@ -151,14 +159,20 @@ func (s *Store) repairAgedUserDecided(ctx context.Context, policy RetentionPolic
 		if days <= 0 {
 			continue // resolved to a default by the policy builder; a 0 here prunes nothing.
 		}
-		n, err := s.pruneByRetentionRule(ctx, retentionRule{
-			Tables:        class.tables,
-			CutoffColumn:  "created_at",
-			RetentionDays: days,
-		}, days, now)
-		total += n
-		if err != nil {
-			return total, err
+		// Per table, and via the registry: created_at is the convention but not universal
+		// (scratchpad_archive ages from archived_at, the point its forensic life begins), and the
+		// registry is already the single declarative source for that. Pruning the whole class on
+		// one hardcoded column would silently read the wrong clock for any table that departs.
+		for _, table := range class.tables {
+			n, err := s.pruneByRetentionRule(ctx, retentionRule{
+				Tables:        []string{table},
+				CutoffColumn:  cutoffColumnFor(table),
+				RetentionDays: days,
+			}, days, now)
+			total += n
+			if err != nil {
+				return total, err
+			}
 		}
 	}
 	return total, nil

@@ -138,9 +138,10 @@ func DefaultConfig() Config {
 		Mechanic:   MechanicConfig{QuarantineRetentionDays: DefaultMechanicQuarantineRetentionDays},
 		Sessions:   SessionsConfig{RetentionDays: DefaultSessionRetentionDays},
 		Retention: RetentionConfig{
-			FinancialDays: DefaultFinancialRetentionDays,
-			AuditDays:     DefaultAuditRetentionDays,
-			SecurityDays:  DefaultSecurityRetentionDays,
+			FinancialDays:         DefaultFinancialRetentionDays,
+			AuditDays:             DefaultAuditRetentionDays,
+			SecurityDays:          DefaultSecurityRetentionDays,
+			ScratchpadArchiveDays: DefaultScratchpadArchiveRetentionDays,
 		},
 		Heartbeat:     defaultHeartbeatConfig(),
 		ContextBudget: defaultContextBudgetConfig(),

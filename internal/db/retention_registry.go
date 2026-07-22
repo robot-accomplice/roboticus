@@ -43,6 +43,9 @@ type retentionClass struct {
 // classification entries themselves uncluttered.
 var retentionCutoffColumn = map[string]string{
 	"hygiene_log": "sweep_at",
+	// A pad's forensic life starts when it is ARCHIVED, not when it was written: a long-running
+	// task's pad would otherwise age out of the archive the moment it entered it.
+	"scratchpad_archive": "archived_at",
 }
 
 // cutoffColumnFor returns the timestamp column an age prune (and the reclamation probe) must use
@@ -104,15 +107,16 @@ var retentionClassification = map[string]retentionClass{
 	"learned_skills":      {retentionUsageDriven, "skills earn their place by reinforcement (learning.go reinforce success/failure), not age"},
 
 	// --- user-decided audit / security / financial / authority (lifetime configurable; educate) ---
-	"rbac_audit_events": {retentionUserDecided, "RBAC authority audit trail; lifetime is the user's call (compliance), educate on shortening below a forensics floor"},
-	"abuse_events":      {retentionUserDecided, "abuse/security forensics; user-set lifetime, educate on the consequence"},
-	"transactions":      {retentionUserDecided, "financial transaction records; user/compliance-set lifetime, educate on shortening below an accounting floor"},
-	"x402_payments":     {retentionUserDecided, "x402 payment records; financial, user-set lifetime with education"},
-	"inference_costs":   {retentionUserDecided, "per-inference spend records; financial accounting, user-set lifetime (default prunes, extendable for books)"},
-	"policy_decisions":  {retentionUserDecided, "authority/policy decision records; accountability trail, user-set lifetime"},
-	"consent_requests":  {retentionUserDecided, "consent records; authority/consent trail, user-set lifetime"},
-	"approval_requests": {retentionUserDecided, "approval records; authority trail, user-set lifetime"},
-	"agency_decisions":  {retentionUserDecided, "autonomous-action decisions (Rule 14 accountability); user-set lifetime with education"},
+	"rbac_audit_events":  {retentionUserDecided, "RBAC authority audit trail; lifetime is the user's call (compliance), educate on shortening below a forensics floor"},
+	"abuse_events":       {retentionUserDecided, "abuse/security forensics; user-set lifetime, educate on the consequence"},
+	"scratchpad_archive": {retentionUserDecided, "expired task scratchpads kept as forensic documents: an archived pad from a failed multi-stage run IS the recorded state needed to root-cause it (Rule 14), so it is never unattended-deleted. Growth is bounded by newest-N reclaim under the mechanic's propose/confirm posture, and distillation routes the durable wisdom out first, leaving a husk the user may then reclaim"},
+	"transactions":       {retentionUserDecided, "financial transaction records; user/compliance-set lifetime, educate on shortening below an accounting floor"},
+	"x402_payments":      {retentionUserDecided, "x402 payment records; financial, user-set lifetime with education"},
+	"inference_costs":    {retentionUserDecided, "per-inference spend records; financial accounting, user-set lifetime (default prunes, extendable for books)"},
+	"policy_decisions":   {retentionUserDecided, "authority/policy decision records; accountability trail, user-set lifetime"},
+	"consent_requests":   {retentionUserDecided, "consent records; authority/consent trail, user-set lifetime"},
+	"approval_requests":  {retentionUserDecided, "approval records; authority trail, user-set lifetime"},
+	"agency_decisions":   {retentionUserDecided, "autonomous-action decisions (Rule 14 accountability); user-set lifetime with education"},
 
 	// --- static / domain-bounded / derived (no independent age-retention) ---
 	"working_memory":         {retentionStaticExempt, "agency executive state; lifecycle owned by session-orphan + agency-churn repair, not age or recall"},

@@ -424,6 +424,11 @@ type RetentionConfig struct {
 	// DefaultSecurityRetentionDays; a short window warns because it shrinks the window in which
 	// an incident can still be investigated.
 	SecurityDays int `json:"security_days" toml:"security_days" mapstructure:"security_days"`
+	// ScratchpadArchiveDays bounds how long expired task scratchpads are kept as forensic
+	// documents (scratchpad_archive). Default DefaultScratchpadArchiveRetentionDays. Shortening it
+	// shrinks the window in which a failed multi-stage run can still be root-caused from its own
+	// recorded state.
+	ScratchpadArchiveDays int `json:"scratchpad_archive_days" toml:"scratchpad_archive_days" mapstructure:"scratchpad_archive_days"`
 }
 
 // SessionsConfig holds conversation-session retention settings.

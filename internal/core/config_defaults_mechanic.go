@@ -34,6 +34,13 @@ const DefaultAuditRetentionDays = 730 // ~2 years
 // investigate a slow-burn incident.
 const DefaultSecurityRetentionDays = 365 // ~1 year
 
+// DefaultScratchpadArchiveRetentionDays keeps an expired task scratchpad as a forensic document
+// for ~90 days. A pad from a failed multi-stage run is the recorded state needed to root-cause
+// that failure, so the window has to outlast the point at which anyone notices the failure -- but
+// a scratchpad is ephemeral task state by definition, not a compliance record, so it does not
+// earn the year-plus windows the audit and security trails get.
+const DefaultScratchpadArchiveRetentionDays = 90
+
 // Advisory floors. These do NOT clamp: a shorter value is honored and logged with the
 // consequence. The framework's job is to make sure the user knows what they are giving up, not to
 // overrule a compliance decision that is theirs to make.

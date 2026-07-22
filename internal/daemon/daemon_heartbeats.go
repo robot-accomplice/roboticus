@@ -147,11 +147,12 @@ func (d *Daemon) newMaintenanceHeartbeat() (*schedule.HeartbeatDaemon, schedule.
 		// operator action (daily cadence).
 		Hygiene: func(ctx context.Context) (string, error) {
 			report, err := d.store.RunHygiene(ctx, db.RetentionPolicy{
-				QuarantineDays: d.cfg.Mechanic.QuarantineRetentionDays,
-				SessionDays:    d.cfg.Sessions.RetentionDays,
-				FinancialDays:  d.cfg.Retention.FinancialDays,
-				AuditDays:      d.cfg.Retention.AuditDays,
-				SecurityDays:   d.cfg.Retention.SecurityDays,
+				QuarantineDays:        d.cfg.Mechanic.QuarantineRetentionDays,
+				SessionDays:           d.cfg.Sessions.RetentionDays,
+				FinancialDays:         d.cfg.Retention.FinancialDays,
+				AuditDays:             d.cfg.Retention.AuditDays,
+				SecurityDays:          d.cfg.Retention.SecurityDays,
+				ScratchpadArchiveDays: d.cfg.Retention.ScratchpadArchiveDays,
 			}, time.Now().UTC())
 			if err != nil {
 				return "", err
