@@ -8,6 +8,7 @@
 package main
 
 import (
+	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -16,6 +17,7 @@ import (
 
 func main() {
 	write := flag.Bool("write", false, "write docs/CONFIG.md in place (default: print to stdout)")
+	fieldsJSON := flag.Bool("fields-json", false, "emit the field manifest (toml path -> Go field + source location) as JSON")
 	flag.Parse()
 
 	repoRoot, err := findRepoRoot()
@@ -23,7 +25,26 @@ func main() {
 		fmt.Fprintln(os.Stderr, "gen-config-doc:", err)
 		os.Exit(1)
 	}
-	out, err := generate(filepath.Join(repoRoot, "internal", "core"))
+	coreDir := filepath.Join(repoRoot, "internal", "core")
+
+	// The field manifest is the JOIN KEY for the one-time CONFIG.md -> doc-comment migration:
+	// it pairs every config field's full TOML path with the Go declaration to enrich (#325 Task 4).
+	if *fieldsJSON {
+		recs, rerr := collectFieldRecords(coreDir)
+		if rerr != nil {
+			fmt.Fprintln(os.Stderr, "gen-config-doc:", rerr)
+			os.Exit(1)
+		}
+		enc := json.NewEncoder(os.Stdout)
+		enc.SetIndent("", "  ")
+		if eerr := enc.Encode(recs); eerr != nil {
+			fmt.Fprintln(os.Stderr, "gen-config-doc:", eerr)
+			os.Exit(1)
+		}
+		return
+	}
+
+	out, err := generate(coreDir)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "gen-config-doc:", err)
 		os.Exit(1)

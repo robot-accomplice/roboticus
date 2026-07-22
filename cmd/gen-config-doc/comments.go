@@ -49,14 +49,25 @@ func harvestComments(dir string) (structComments, error) {
 					if len(f.Names) == 0 {
 						continue // embedded field
 					}
-					doc := commentText(f.Doc)
-					if doc == "" {
-						doc = commentText(f.Comment)
-					}
+					blockDoc := commentText(f.Doc)
+					inlineDoc := commentText(f.Comment)
 					pos := fset.Position(f.Pos())
-					fc := fieldComment{doc: doc, file: filepath.Base(pos.Filename), line: pos.Line}
 					for _, name := range f.Names {
-						fields[name.Name] = fc
+						// A PRECEDING block comment belongs to this field only if it follows Go doc
+						// convention and starts with the field name. The AST attaches any preceding
+						// comment to the next field, so a tombstone/divider about something else
+						// (e.g. "APIKeyEnv removed -- keys must come from the keystore", which sits
+						// above ChatPath) would otherwise be emitted as THIS field's purpose --
+						// wrong self-knowledge, which is worse than none (#325). Fall back to the
+						// trailing inline comment, else empty.
+						doc := blockDoc
+						if doc != "" && !strings.HasPrefix(doc, name.Name) {
+							doc = ""
+						}
+						if doc == "" {
+							doc = inlineDoc
+						}
+						fields[name.Name] = fieldComment{doc: doc, file: filepath.Base(pos.Filename), line: pos.Line}
 					}
 				}
 				out[ts.Name.Name] = fields

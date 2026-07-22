@@ -45,11 +45,17 @@ func generate(coreDir string) (string, error) {
 			continue
 		}
 		ft := field.Type
-		switch ft.Kind() {
-		case reflect.Struct:
+		switch {
+		case ft.Kind() == reflect.Struct:
 			writeSection(&b, tag, ft, v.Field(i), comments)
+		case ft.Kind() == reflect.Map && ft.Elem().Kind() == reflect.Struct && !isLeafStruct(ft.Elem()):
+			// Top-level map of config structs (e.g. providers = map[string]ProviderConfig).
+			// Document the VALUE struct's fields under the dynamic <name> key, exactly as nested
+			// map-of-struct fields are handled -- otherwise the whole providers.<name>.* surface
+			// would be undocumented, which #325's completeness bar forbids.
+			writeMapSection(&b, tag, ft.Elem(), comments)
 		default:
-			// Non-struct top-level field (Providers map, ProvidersFile, DisabledBundledProviders).
+			// Scalar/slice top-level field (ProvidersFile, DisabledBundledProviders).
 			anchor := comments["Config"][field.Name]
 			b.WriteString(fmt.Sprintf("## `%s`%s\n\n", tag, anchorSuffix(anchor)))
 			b.WriteString(fmt.Sprintf("- Type: `%s`; Default: %s. %s\n\n",
@@ -69,6 +75,17 @@ func writeSection(b *strings.Builder, sectionTag string, st reflect.Type, sv ref
 	// dotted path used for the enum-registry lookup (the registry keys map fields WITHOUT the
 	// dynamic <name>, e.g. "models.policy.state").
 	writeFields(b, "", sectionTag, st, sv, comments)
+	b.WriteString("\n")
+}
+
+// writeMapSection documents a top-level map-of-config-structs (providers) by rendering the VALUE
+// struct's fields under the dynamic <name> table key. There is no default instance for a map
+// value, so defaults render from the type's zero value.
+func writeMapSection(b *strings.Builder, sectionTag string, st reflect.Type, comments structComments) {
+	anchor := comments[st.Name()][""]
+	b.WriteString(fmt.Sprintf("## `[%s.<name>]` — %s%s\n\n", sectionTag, st.Name(), anchorSuffix(anchor)))
+	b.WriteString("| Key | Type | Default | Permitted | Purpose | Source |\n|---|---|---|---|---|---|\n")
+	writeFields(b, "", sectionTag, st, reflect.New(st).Elem(), comments)
 	b.WriteString("\n")
 }
 
