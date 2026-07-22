@@ -126,6 +126,12 @@ func selectDomains(deps Deps, filter []string) []DomainRepairer {
 	if deps.Store != nil && deps.Config != nil {
 		all = append(all, scratchpadDomain{store: deps.Store, cfg: deps.Config, distiller: deps.ScratchpadDistiller})
 	}
+	// Wiring detects configured-but-inert features from recorded state. RegisteredToolNames is
+	// optional: without it the subsystem checks still run, and only the tool-gate checks are
+	// skipped -- a partial tool list would report correctly-gated tools as inert.
+	if deps.Store != nil && deps.Config != nil {
+		all = append(all, wiringDomain{store: deps.Store, cfg: deps.Config, toolNames: deps.RegisteredToolNames})
+	}
 
 	if len(filter) == 0 {
 		return all

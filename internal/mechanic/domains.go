@@ -39,6 +39,7 @@ func ReportableDomains() []string {
 		DomainToolBloat,
 		DomainDisk,
 		DomainScratchpad,
+		DomainWiring,
 	}
 }
 

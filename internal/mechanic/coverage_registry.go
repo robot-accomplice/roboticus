@@ -113,7 +113,7 @@ var subsystemCoverage = map[string]coverageEntry{
 	// ── KNOWN GAPS: these can drift and nothing watches them ─────────────────────────────────
 	// Each names WHAT can drift, so the entry is a work item rather than a shrug. The ratchet
 	// test forbids this set from growing.
-	"agent":          {coverageGap, "", "tool registry and ReAct loop state: no domain checks for registered-but-unreachable tools, or a tool surface that no longer matches the catalog"},
+	"agent":          {coverageDomain, DomainWiring, "approval gates naming tools that match no registered tool: an inert gate reads as protection while gating nothing"},
 	"pipeline":       {coverageGap, "", "guard chain and stage wiring: a guard that can never fire, or a stage whose config is inert, surfaces nowhere"},
 	"session":        {coverageGap, "", "in-flight session objects: a session stuck non-dormant is never reaped and never reported"},
 	"schedule":       {coverageGap, "", "cron entries: a schedule whose target no longer exists keeps firing into nothing"},
@@ -126,7 +126,7 @@ var subsystemCoverage = map[string]coverageEntry{
 	"mcp":            {coverageGap, "", "MCP servers: a registered server that no longer responds silently shrinks the tool surface"},
 	"oauth":          {coverageGap, "", "OAuth grants: an expired grant surfaces only when its tool is next called"},
 	"api":            {coverageGap, "", "HTTP surface: a route registered but unreachable, or a bind that does not match the configured posture"},
-	"daemon":         {coverageGap, "", "subsystem wiring: a subsystem constructed but never started is the configured-but-inert class"},
+	"daemon":         {coverageDomain, DomainWiring, "configured-but-inert subsystem detection: a feature enabled in config whose durable evidence table stays empty across a mature instance"},
 	"agency":         {coverageGap, "", "agency loops: a blocked standing task that stops proposing surfaces only in its own audit rows"},
 	"camera":         {coverageGap, "", "capture artifacts past their retention posture"},
 	"video":          {coverageGap, "", "capture artifacts past their retention posture"},

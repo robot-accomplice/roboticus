@@ -2267,6 +2267,21 @@
         "DISTILLATION ROUTER LANDED 2026-07-22: model classifies (fact/structure/lesson/discard), CODE routes -- facts to semantic_memory under a 'scratchpad_distilled' category that carries the weaker provenance, lessons to procedural_memory. STRUCTURE IS DECLINED, not misfiled: its durable home is the agent vault knowledge graph (#266), which is not built, so the finding stays recoverable from the retained pad body instead of landing in a store that cannot represent it and would need migrating back out. Unknown kinds and unconfigured distillers REFUSE rather than guess; a distiller error leaves the pad undistilled so a later working pass can still reach it. Routing (and every decline, with its reason) is recorded on the archive row for audit. REMAINING: mechanic domain wiring for the maintenance pass (propose/confirm) + the optional Obsidian projection.",
         "MECHANIC DOMAIN LANDED 2026-07-22: `scratchpad` is a propose-only analysis+repair domain, not a distillation scheduler. It detects five stuck lifecycle states that surface as errors NOWHERE else: orphaned pads (session row gone, so the expiry sweep's JOIN can never reach them -- unreachable AND immortal), stranded pads (session expired but the archive step did not complete), the undistilled backlog, reclaimable distilled husks, and unparseable tags (which make a pad invisible to the only primitive that can query it). Every repair archives rather than deletes. Subset apply is honoured per finding. Distillation is gated on a LOCAL model route (maintenance never rides a paid provider, same rule as the mechanic workspace judge); with no distiller the backlog is still reported WITH its remediation rather than silently unserviced."
       ]
+    },
+    {
+      "id": "mechanic-universal-coverage-backlog",
+      "title": "Close the mechanic's remaining 19 coverage gaps",
+      "summary": "The mechanic coverage registry (internal/mechanic/coverage_registry.go) classifies all 76 internal/ packages and names 19 subsystems the mechanic still cannot see. Each entry states WHAT can drift, so each is a work item rather than a shrug: orphaned browser profiles and actuation receipts past their evidence window; a cron entry firing into a target that no longer exists; a registered MCP server that no longer responds and silently shrank the tool surface; an expired OAuth grant that fails only at next use; a configured channel that never connected; media capture artifacts past their retention posture; a pipeline guard that can never fire. A ratchet test (knownCoverageGapCount) forbids the set from growing, so this backlog can only shrink. Sequencing is by blast radius: the security-adjacent surfaces (oauth, mcp, channel) before the disk-cost ones (browser, camera, video, voice, media*), before the advisory ones. NOTE the standard each detector must meet, learned building the wiring domain: ground every check in RECORDED STATE with a named evidence table, gate on instance maturity so a fresh install is not a wall of false findings, and skip rather than guess when the needed runtime fact is unavailable -- a detector that fires on healthy systems trains the operator to ignore it, which is worse than no detector.",
+      "kind": "feature",
+      "status": "planned",
+      "priority": "high",
+      "section": "Behavioral robustness",
+      "dateAdded": "2026-07-22T00:00:00Z",
+      "evidence": [
+        "internal/mechanic/coverage_registry.go classifies 76/76 packages: 15 domain-covered, 16 watched via their owning store, 24 stateless, 19 gaps",
+        "TestMechanicCoverage_GapCountDoesNotGrow ratchets the gap set; closing one requires lowering the constant so the gain locks in",
+        "daemon + agent gaps closed 2026-07-22 by the wiring domain (configured-but-inert subsystem detection + inert approval-gate detection)"
+      ]
     }
   ]
 }

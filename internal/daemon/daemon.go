@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"roboticus/internal/agency"
+	"roboticus/internal/agent"
 	"roboticus/internal/agent/memory"
 	"roboticus/internal/agent/policy"
 	"roboticus/internal/agent/skills"
@@ -105,6 +106,10 @@ type Daemon struct {
 	agencyLoopID       int64
 	standingBlockState *standingBlockTracker
 	fundingNotifier    *fundingNotificationLatch
+	// tools is the fully registered tool surface. Retained so maintenance can check the operator's
+	// approval gates against the REAL tool set: a gated_tools entry naming a tool that does not
+	// exist reads as protection while gating nothing, and only the live registry can reveal that.
+	tools *agent.ToolRegistry
 	// stopping is set true at the very start of Stop(), before wg.Wait(). The
 	// agency evaluation loop can be (re)started at any time by a WebSocket
 	// control message (applyAgencyRuntimeConfig -> wg.Add), so the Add site

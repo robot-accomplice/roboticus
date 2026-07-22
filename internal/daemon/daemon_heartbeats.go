@@ -275,8 +275,16 @@ func (d *Daemon) reportAutonomicAvailable(ctx context.Context) string {
 	if strings.TrimSpace(d.configPath) == "" || d.store == nil || d.cfg == nil {
 		return ""
 	}
-	rep, err := mechanic.RunMechanic(ctx, mechanic.Deps{Store: d.store, Config: d.cfg, ConfigPath: d.configPath}, mechanic.Options{
-		Domains: []string{mechanic.DomainAutonomic, mechanic.DomainToolBloat, mechanic.DomainModelFit},
+	// RegisteredToolNames lets the wiring domain check the operator's approval gates against the
+	// REAL tool surface. Supplied only here: the daemon is the one caller holding the COMPLETE
+	// registry (built-ins plus synced plugin tools), and a partial list would report correctly
+	// gated tools as inert -- a false alarm on a security knob.
+	deps := mechanic.Deps{Store: d.store, Config: d.cfg, ConfigPath: d.configPath}
+	if d.tools != nil {
+		deps.RegisteredToolNames = d.tools.Names()
+	}
+	rep, err := mechanic.RunMechanic(ctx, deps, mechanic.Options{
+		Domains: []string{mechanic.DomainAutonomic, mechanic.DomainToolBloat, mechanic.DomainModelFit, mechanic.DomainWiring},
 		Apply:   false,
 	})
 	if err != nil {

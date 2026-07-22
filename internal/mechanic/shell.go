@@ -205,6 +205,10 @@ type Deps struct {
 	// value out of archived pads. Nil leaves the domain detection-only: it still reports the
 	// undistilled backlog (with the remediation) rather than pretending there is nothing to do.
 	ScratchpadDistiller memory.ScratchpadDistiller
+	// RegisteredToolNames is the live tool surface, supplied by a caller that HAS a registry. The
+	// wiring domain uses it to find approval gates naming tools that do not exist. Nil disables
+	// only that check: guessing at the tool set would report correctly-gated tools as inert.
+	RegisteredToolNames []string
 }
 
 // Progress is the opt-in per-domain liveness hook a RunMechanic caller may set on
