@@ -395,6 +395,20 @@ func (p *ConsolidationPipeline) phaseOrphanCleanup(ctx context.Context, store *d
 	}
 
 	// 7d: Inactive working memory — sessions that are archived/expired.
+	//
+	// Scratchpads are archived FIRST. This delete would otherwise destroy them, and a scratchpad
+	// from a failed multi-stage run is the recorded state that failure would be root-caused from
+	// (Rule 14): expiry is supposed to archive a pad as a forensic document, not erase it. Ordering
+	// is the whole guarantee here, so the archive call cannot be moved below this statement.
+	mm := &Manager{store: store}
+	if moved, aerr := mm.ArchiveExpiredScratchpads(ctx); aerr != nil {
+		// Fail LOUD but do not abort consolidation: the cost of a missed archive is a lost forensic
+		// record, which must be visible, and the cost of aborting is that no cleanup runs at all.
+		log.Warn().Err(aerr).Msg("consolidation: failed to archive expired scratchpads before the inactive-working-memory sweep; pads may be lost")
+	} else if moved > 0 {
+		log.Info().Int("pads", moved).Msg("consolidation: archived expired scratchpads as forensic records")
+		total += moved
+	}
 	res, err = store.ExecContext(ctx,
 		`DELETE FROM working_memory WHERE session_id IN (
 			SELECT id FROM sessions WHERE status IN ('archived', 'expired')

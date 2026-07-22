@@ -205,3 +205,48 @@ func TestScratchpad_DistillationIsAuditableAgainstItsSource(t *testing.T) {
 		t.Error("the source body must survive distillation so the routing can be audited against it")
 	}
 }
+
+// A pad's DEATH: when the session's context ends, the pad is reclaimed from active duty. It must
+// be ARCHIVED, never destroyed -- consolidation's inactive-working-memory sweep deletes
+// working_memory rows for expired sessions outright, so ordering here is the whole guarantee that
+// archive-not-delete is real rather than a promise the cleanup path quietly breaks.
+func TestScratchpad_ExpiredSessionArchivesRatherThanDestroys(t *testing.T) {
+	mm, ctx := scratchpadManager(t)
+	seed := func(sid, status string) {
+		if _, err := mm.store.ExecContext(ctx,
+			`INSERT INTO sessions (id, agent_id, scope_key, status, created_at, updated_at)
+			 VALUES (?, 'a', 'k', ?, datetime('now'), datetime('now'))`, sid, status); err != nil {
+			t.Fatalf("seed session %s: %v", sid, err)
+		}
+	}
+	seed("live", "active")
+	seed("dead", "expired")
+	if _, err := mm.WriteScratchpad(ctx, "live", "t-live", "still working on this", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mm.WriteScratchpad(ctx, "dead", "t-dead", "state from the failed run", []string{"linkmap"}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Run the REAL consolidation phase, not the archive call in isolation. The guarantee under
+	// test is an ORDERING one -- pads are archived before the sweep that would delete them -- and
+	// calling the archive directly would prove nothing about whether that ordering holds in the
+	// path that actually runs.
+	(&ConsolidationPipeline{}).phaseOrphanCleanup(ctx, mm.store)
+
+	// The expired session's pad survives as forensic evidence...
+	archived, _ := mm.LoadArchivedScratchpads(ctx, "dead", "")
+	if len(archived) != 1 || !strings.Contains(archived[0].Content, "failed run") {
+		t.Fatalf("expired pad was not preserved as a forensic record: %+v", archived)
+	}
+	if archived[0].Reason != "session expired" {
+		t.Errorf("archive reason = %q, want 'session expired'", archived[0].Reason)
+	}
+	if len(archived[0].Tags) != 1 || archived[0].Tags[0] != "linkmap" {
+		t.Errorf("marks must survive archiving (they are the forensic query filter), got %v", archived[0].Tags)
+	}
+	// ...and the LIVE session's pad is untouched. Expiry must not reach across sessions.
+	if pads, _ := mm.ReadScratchpad(ctx, "live", "t-live", nil); len(pads) != 1 {
+		t.Errorf("an active session's pad must not be archived, got %d entries", len(pads))
+	}
+}

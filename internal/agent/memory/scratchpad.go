@@ -346,3 +346,57 @@ func (mm *Manager) CurrentScratchpadTaskID(ctx context.Context, sessionID string
 	}
 	return db.NewID(), nil
 }
+
+// ArchiveExpiredScratchpads archives every live pad belonging to a session that has gone archived
+// or expired, and returns how many pads were moved.
+//
+// This is where a scratchpad's DEATH actually happens: a pad is created against a task, and when
+// that task's context ends, it is reclaimed. Session expiry is that signal.
+//
+// It must run BEFORE consolidation's inactive-working-memory sweep, which deletes working_memory
+// rows for archived and expired sessions outright. Running after it would mean pads are DESTROYED
+// on expiry rather than archived -- burning exactly the forensic record that a failed multi-stage
+// run would be root-caused from, and turning archive-not-delete into a promise the code breaks.
+func (mm *Manager) ArchiveExpiredScratchpads(ctx context.Context) (int, error) {
+	if mm.store == nil {
+		return 0, nil
+	}
+	rows, err := mm.store.QueryContext(ctx,
+		`SELECT DISTINCT w.session_id, COALESCE(w.task_id, '')
+		   FROM working_memory w
+		   JOIN sessions s ON s.id = w.session_id
+		  WHERE w.entry_type = ? AND w.task_id IS NOT NULL
+		    AND s.status IN ('archived', 'expired')`,
+		EntryScratchpad,
+	)
+	if err != nil {
+		return 0, err
+	}
+	type scope struct{ sessionID, taskID string }
+	var scopes []scope
+	for rows.Next() {
+		var sc scope
+		if err := rows.Scan(&sc.sessionID, &sc.taskID); err != nil {
+			_ = rows.Close()
+			return 0, err
+		}
+		scopes = append(scopes, sc)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return 0, err
+	}
+	// Close before archiving: each archive opens a write transaction, and holding a read cursor
+	// across it needlessly extends the lock-hold on an always-contended database.
+	_ = rows.Close()
+
+	var moved int
+	for _, sc := range scopes {
+		n, err := mm.ArchiveScratchpad(ctx, sc.sessionID, sc.taskID, "session expired")
+		if err != nil {
+			return moved, err
+		}
+		moved += n
+	}
+	return moved, nil
+}
