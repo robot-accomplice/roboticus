@@ -114,9 +114,13 @@ type LearningConfig struct {
 
 // DigestConfig holds conversation digest settings.
 type DigestConfig struct {
-	Enabled           bool    `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	MinTurns          int     `json:"min_turns" toml:"min_turns" mapstructure:"min_turns"`
-	MaxTokens         int     `json:"max_tokens" toml:"max_tokens" mapstructure:"max_tokens"`
+	// Enabled turns on conversation digests.
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// MinTurns is how many turns must accumulate before a digest is produced (with enabled).
+	MinTurns int `json:"min_turns" toml:"min_turns" mapstructure:"min_turns"`
+	// MaxTokens caps the size of a generated digest (with enabled).
+	MaxTokens int `json:"max_tokens" toml:"max_tokens" mapstructure:"max_tokens"`
+	// DecayHalfLifeDays is the half-life used to age older material out of a digest's weighting (with enabled).
 	DecayHalfLifeDays float64 `json:"decay_half_life_days" toml:"decay_half_life_days" mapstructure:"decay_half_life_days"`
 }
 
@@ -130,6 +134,7 @@ type DigestConfig struct {
 // SmartCompress fallback. When false, the context-assembly path is unchanged. The
 // pre-release behavioral soak validates the live path (gate-on-resolution).
 type CompactionConfig struct {
+	// UseDigest compacts history into a rolling digest instead of dropping oldest turns.
 	UseDigest bool `json:"use_digest" toml:"use_digest" mapstructure:"use_digest"`
 }
 
@@ -155,18 +160,24 @@ type HeartbeatConfig struct {
 
 // KnowledgeConfig holds knowledge base settings.
 type KnowledgeConfig struct {
-	SourcesDir string                 `json:"sources_dir" toml:"sources_dir" mapstructure:"sources_dir"`
-	Enabled    bool                   `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	Sources    []KnowledgeSourceEntry `json:"sources" toml:"sources" mapstructure:"sources"`
+	// SourcesDir is the directory holding knowledge sources (tilde-expanded).
+	SourcesDir string `json:"sources_dir" toml:"sources_dir" mapstructure:"sources_dir"`
+	// Enabled turns on the knowledge-source ingestion subsystem.
+	Enabled bool                   `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	Sources []KnowledgeSourceEntry `json:"sources" toml:"sources" mapstructure:"sources"`
 }
 
 // KnowledgeSourceEntry describes a single knowledge source.
 type KnowledgeSourceEntry struct {
+	// Name identifies this knowledge source.
 	Name       string `json:"name" toml:"name" mapstructure:"name"`
 	SourceType string `json:"source_type" toml:"source_type" mapstructure:"source_type"` // "file", "url", "directory"
-	Path       string `json:"path,omitempty" toml:"path" mapstructure:"path"`
-	URL        string `json:"url,omitempty" toml:"url" mapstructure:"url"`
-	MaxChunks  int    `json:"max_chunks" toml:"max_chunks" mapstructure:"max_chunks"`
+	// Path is a local filesystem path to ingest. Mutually exclusive with url.
+	Path string `json:"path,omitempty" toml:"path" mapstructure:"path"`
+	// URL is a remote source to ingest. Mutually exclusive with path.
+	URL string `json:"url,omitempty" toml:"url" mapstructure:"url"`
+	// MaxChunks caps how many chunks this source contributes to the index.
+	MaxChunks int `json:"max_chunks" toml:"max_chunks" mapstructure:"max_chunks"`
 }
 
 // WorkspaceCfg holds workspace indexing settings (distinct from SandboxCfg).
@@ -263,8 +274,11 @@ type WebToolsConfig struct {
 
 // PersonalityConfig holds personality file paths.
 type PersonalityConfig struct {
-	OSPath       string `json:"os_path" toml:"os_path" mapstructure:"os_path"`
+	// OSPath is the agent's base personality file (tilde-expanded).
+	OSPath string `json:"os_path" toml:"os_path" mapstructure:"os_path"`
+	// FirmwarePath is the operator-authored behavioural rules file layered over the base personality (tilde-expanded).
 	FirmwarePath string `json:"firmware_path" toml:"firmware_path" mapstructure:"firmware_path"`
+	// OperatorPath is the operator-profile file describing who the agent works for (tilde-expanded).
 	OperatorPath string `json:"operator_path" toml:"operator_path" mapstructure:"operator_path"`
 }
 
@@ -284,28 +298,38 @@ type TierAdaptConfig struct {
 
 // TieredInferenceConfig holds confidence-based model escalation settings.
 type TieredInferenceConfig struct {
-	Enabled                   bool    `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	ConfidenceFloor           float64 `json:"confidence_floor" toml:"confidence_floor" mapstructure:"confidence_floor"`
-	EscalationLatencyBudgetMs int64   `json:"escalation_latency_budget_ms" toml:"escalation_latency_budget_ms" mapstructure:"escalation_latency_budget_ms"`
+	// Enabled turns on tiered inference, which starts on a cheaper tier and escalates when needed.
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// ConfidenceFloor is the confidence below which the turn escalates to a stronger tier (with enabled).
+	ConfidenceFloor float64 `json:"confidence_floor" toml:"confidence_floor" mapstructure:"confidence_floor"`
+	// EscalationLatencyBudgetMs bounds the extra latency an escalation may add (with enabled).
+	EscalationLatencyBudgetMs int64 `json:"escalation_latency_budget_ms" toml:"escalation_latency_budget_ms" mapstructure:"escalation_latency_budget_ms"`
 }
 
 // RevenueSwapConfig holds revenue swap execution settings.
 type RevenueSwapConfig struct {
-	TargetSymbol string                   `json:"target_symbol" toml:"target_symbol" mapstructure:"target_symbol"`
+	// TargetSymbol is the token symbol revenue is swapped into.
+	TargetSymbol string `json:"target_symbol" toml:"target_symbol" mapstructure:"target_symbol"`
+	// DefaultChain is the chain used when a swap does not name one.
 	DefaultChain string                   `json:"default_chain" toml:"default_chain" mapstructure:"default_chain"`
 	Chains       []RevenueSwapChainConfig `json:"chains" toml:"chains" mapstructure:"chains"`
 }
 
 // RevenueSwapChainConfig holds per-chain swap settings.
 type RevenueSwapChainConfig struct {
-	Chain                 string `json:"chain" toml:"chain" mapstructure:"chain"`
+	// Chain names the chain this swap route applies to.
+	Chain string `json:"chain" toml:"chain" mapstructure:"chain"`
+	// TargetContractAddress is the token contract revenue is swapped into on this chain.
 	TargetContractAddress string `json:"target_contract_address" toml:"target_contract_address" mapstructure:"target_contract_address"`
-	SwapContractAddress   string `json:"swap_contract_address,omitempty" toml:"swap_contract_address" mapstructure:"swap_contract_address"`
+	// SwapContractAddress is the swap/router contract used on this chain.
+	SwapContractAddress string `json:"swap_contract_address,omitempty" toml:"swap_contract_address" mapstructure:"swap_contract_address"`
 }
 
 // UpdateConfig holds auto-update settings.
 type UpdateConfig struct {
-	Enabled            bool     `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// Enabled turns on automatic update checks.
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// CheckIntervalHours is how often an update check runs (with enabled).
 	CheckIntervalHours int      `json:"check_interval_hours" toml:"check_interval_hours" mapstructure:"check_interval_hours"`
 	Registries         []string `json:"registries,omitempty" toml:"registries" mapstructure:"registries"` // catalog sources; default: ["https://roboticus.ai/registry"]
 }
@@ -323,8 +347,10 @@ func (c UpdateConfig) EffectiveRegistries() []string {
 
 // DaemonConfig holds background daemon settings.
 type DaemonConfig struct {
-	AutoRestart bool   `json:"auto_restart" toml:"auto_restart" mapstructure:"auto_restart"`
-	PIDFile     string `json:"pid_file" toml:"pid_file" mapstructure:"pid_file"`
+	// AutoRestart relaunches the daemon after an unexpected exit.
+	AutoRestart bool `json:"auto_restart" toml:"auto_restart" mapstructure:"auto_restart"`
+	// PIDFile is where the daemon writes its process id (tilde-expanded).
+	PIDFile string `json:"pid_file" toml:"pid_file" mapstructure:"pid_file"`
 }
 
 // ContextConfig holds context window management settings.
@@ -345,11 +371,13 @@ type ContextConfig struct {
 
 // DeviceConfig holds device pairing settings.
 type DeviceConfig struct {
+	// PairingEnabled allows new devices to pair with this agent.
 	PairingEnabled bool `json:"pairing_enabled" toml:"pairing_enabled" mapstructure:"pairing_enabled"`
 }
 
 // DiscoveryConfig holds network discovery settings.
 type DiscoveryConfig struct {
+	// MDNSEnabled advertises and discovers peers on the local network over mDNS.
 	MDNSEnabled bool `json:"mdns_enabled" toml:"mdns_enabled" mapstructure:"mdns_enabled"`
 }
 
@@ -422,8 +450,9 @@ type MechanicConfig struct {
 	// mechanic DISK domain keeps (newest-first); older ones are proposed for
 	// reclaim. 0 means "use the code default" (Effective* below) so the knob is
 	// config-driven, never a hardcoded literal in the domain.
-	// DiskDBSnapshotRetentionCount is verified DB-snapshot keep count.
-	// DiskDBSnapshotRetentionCount is verified DB-snapshot keep count.
+
+	// DiskDBSnapshotRetentionCount is how many verified DB snapshots the disk domain keeps.
+	// 0 uses the code default.
 	DiskDBSnapshotRetentionCount int `json:"disk_db_snapshot_retention_count" toml:"disk_db_snapshot_retention_count" mapstructure:"disk_db_snapshot_retention_count"`
 	// DiskCorruptForensicRetentionCount is corruption-forensic set keep count.
 	DiskCorruptForensicRetentionCount int `json:"disk_corrupt_forensic_retention_count" toml:"disk_corrupt_forensic_retention_count" mapstructure:"disk_corrupt_forensic_retention_count"`
@@ -535,30 +564,38 @@ type SandboxCfg struct {
 
 // ClassifierConfig holds intent classification settings.
 type ClassifierConfig struct {
-	Enabled             bool    `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// Enabled turns on the intent classifier that routes a turn before the model runs.
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// ConfidenceThreshold is the classifier confidence below which its label is not acted on (with enabled).
 	ConfidenceThreshold float64 `json:"confidence_threshold" toml:"confidence_threshold" mapstructure:"confidence_threshold"`
 }
 
 // PlannerConfig holds action planner settings.
 type PlannerConfig struct {
+	// Enabled turns on the multi-step planner.
 	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
 }
 
 // ThemesConfig holds theme marketplace settings.
 type ThemesConfig struct {
+	// CatalogURL is where the UI theme catalog is fetched from.
 	CatalogURL string `json:"catalog_url" toml:"catalog_url" mapstructure:"catalog_url"`
 }
 
 // DKIMConfig holds DKIM verification settings.
 type DKIMConfig struct {
-	Enabled      bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// Enabled turns on DKIM verification for inbound mail.
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// RequireValid rejects mail whose DKIM signature does not verify, instead of only recording the result (with enabled).
 	RequireValid bool `json:"require_valid" toml:"require_valid" mapstructure:"require_valid"`
 }
 
 // CORSConfig holds cross-origin request settings.
 type CORSConfig struct {
+	// AllowedOrigins lists the origins permitted to call the HTTP API from a browser. Empty allows none.
 	AllowedOrigins []string `json:"allowed_origins" toml:"allowed_origins" mapstructure:"allowed_origins"`
-	MaxAgeSeconds  int      `json:"max_age_seconds" toml:"max_age_seconds" mapstructure:"max_age_seconds"`
+	// MaxAgeSeconds is how long a browser may cache the CORS preflight response.
+	MaxAgeSeconds int `json:"max_age_seconds" toml:"max_age_seconds" mapstructure:"max_age_seconds"`
 }
 
 // MatrixChannelConfig holds Matrix homeserver connection settings.
@@ -593,8 +630,12 @@ type MatrixChannelConfig struct {
 // FilesystemSecurityConfig holds fine-grained filesystem access control settings.
 // Nested under SecurityConfig as the "filesystem" sub-section.
 type FilesystemSecurityConfig struct {
-	ToolAllowedPaths     []string `json:"tool_allowed_paths" toml:"tool_allowed_paths" mapstructure:"tool_allowed_paths"`
-	ScriptAllowedPaths   []string `json:"script_allowed_paths" toml:"script_allowed_paths" mapstructure:"script_allowed_paths"`
-	WorkspaceOnly        bool     `json:"workspace_only" toml:"workspace_only" mapstructure:"workspace_only"`
-	DenyOnEmptyAllowlist bool     `json:"deny_on_empty_allowlist" toml:"deny_on_empty_allowlist" mapstructure:"deny_on_empty_allowlist"`
+	// ToolAllowedPaths are extra roots tools may read/write outside the workspace.
+	ToolAllowedPaths []string `json:"tool_allowed_paths" toml:"tool_allowed_paths" mapstructure:"tool_allowed_paths"`
+	// ScriptAllowedPaths are extra roots scripts may access; entries must be absolute (validateSecurityPaths).
+	ScriptAllowedPaths []string `json:"script_allowed_paths" toml:"script_allowed_paths" mapstructure:"script_allowed_paths"`
+	// WorkspaceOnly confines filesystem access to the agent workspace.
+	WorkspaceOnly bool `json:"workspace_only" toml:"workspace_only" mapstructure:"workspace_only"`
+	// DenyOnEmptyAllowlist makes an empty tool allowlist deny every path. Setting it false is fail-OPEN and is warned about at startup.
+	DenyOnEmptyAllowlist bool `json:"deny_on_empty_allowlist" toml:"deny_on_empty_allowlist" mapstructure:"deny_on_empty_allowlist"`
 }

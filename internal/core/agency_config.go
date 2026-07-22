@@ -101,6 +101,9 @@ type AgencyConfig struct {
 	// considered again. Zero disables the corresponding control.
 	// DecisionCooldownMinutes is suppress re-deciding same candidate within window.
 	// DecisionCooldownMinutes suppresses re-deciding same candidate within window.
+
+	// DecisionCooldownMinutes suppresses re-deciding the same candidate within this window,
+	// bounding audit bloat.
 	DecisionCooldownMinutes int `json:"decision_cooldown_minutes" toml:"decision_cooldown_minutes" mapstructure:"decision_cooldown_minutes"`
 	// MaxCandidateAttempts is park a candidate after N failed investigations.
 	MaxCandidateAttempts int `json:"max_candidate_attempts" toml:"max_candidate_attempts" mapstructure:"max_candidate_attempts"`

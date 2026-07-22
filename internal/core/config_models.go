@@ -13,7 +13,8 @@ type ModelsConfig struct {
 	// StreamByDefault is stream responses by default.
 	StreamByDefault bool                  `json:"stream_by_default" toml:"stream_by_default" mapstructure:"stream_by_default"`
 	TieredInference TieredInferenceConfig `json:"tiered_inference" toml:"tiered_inference" mapstructure:"tiered_inference"`
-	Timeouts        map[string]int        `json:"timeouts,omitempty" toml:"timeouts" mapstructure:"timeouts"`
+	// Timeouts overrides the per-request timeout in seconds, keyed by model name.
+	Timeouts map[string]int `json:"timeouts,omitempty" toml:"timeouts" mapstructure:"timeouts"`
 	// ToolBlocklist is globally blocked tools.
 	ToolBlocklist []string `json:"tool_blocklist,omitempty" toml:"tool_blocklist" mapstructure:"tool_blocklist"`
 	// ToolAllowlist is global tool allowlist.
@@ -170,9 +171,12 @@ type GGUFSpecConfig struct {
 // ModelRoleConfig controls whether a configured model is eligible for the
 // operator-facing orchestrator, bounded subagents, or both.
 type ModelRoleConfig struct {
-	Orchestrator bool   `json:"orchestrator" toml:"orchestrator" mapstructure:"orchestrator"`
-	Subagent     bool   `json:"subagent" toml:"subagent" mapstructure:"subagent"`
-	Reason       string `json:"reason,omitempty" toml:"reason" mapstructure:"reason"`
+	// Orchestrator marks this model eligible to run the operator-facing orchestrator turn.
+	Orchestrator bool `json:"orchestrator" toml:"orchestrator" mapstructure:"orchestrator"`
+	// Subagent marks this model eligible to run bounded subagent work.
+	Subagent bool `json:"subagent" toml:"subagent" mapstructure:"subagent"`
+	// Reason records why the eligibility was set, so a role restriction can be audited.
+	Reason string `json:"reason,omitempty" toml:"reason" mapstructure:"reason"`
 }
 
 // ModelPolicyConfig controls lifecycle state for a routed model together with
@@ -276,9 +280,9 @@ type ProviderConfig struct {
 	Tier string `json:"tier" toml:"tier" mapstructure:"tier"`
 	// Format is wire-format id (e.g. openai-compat).
 	Format string `json:"format,omitempty" toml:"format" mapstructure:"format"`
-	// APIKeyEnv removed — keys must come from the keystore, not environment variables.
-	// ChatPath is chat-completions endpoint path.
-	// ChatPath is chat-completions endpoint path.
+	// APIKeyEnv removed: keys must come from the keystore, not environment variables.
+
+	// ChatPath is the provider-relative chat-completions endpoint path.
 	ChatPath string `json:"chat_path,omitempty" toml:"chat_path" mapstructure:"chat_path"`
 	// BalancePath is the provider-relative endpoint that reports remaining
 	// account credit (e.g. DeepSeek "/user/balance"). Optional: a provider
@@ -304,7 +308,8 @@ type ProviderConfig struct {
 	// CostPerOutputToken is output-token cost.
 	CostPerOutputToken float64 `json:"cost_per_output_token,omitempty" toml:"cost_per_output_token" mapstructure:"cost_per_output_token"`
 	// AuthHeader is auth header name override.
-	AuthHeader   string            `json:"auth_header,omitempty" toml:"auth_header" mapstructure:"auth_header"`
+	AuthHeader string `json:"auth_header,omitempty" toml:"auth_header" mapstructure:"auth_header"`
+	// ExtraHeaders are additional HTTP headers sent on every request to this provider.
 	ExtraHeaders map[string]string `json:"extra_headers,omitempty" toml:"extra_headers" mapstructure:"extra_headers"`
 	// TPMLimit is tokens-per-minute limit.
 	TPMLimit uint64 `json:"tpm_limit,omitempty" toml:"tpm_limit" mapstructure:"tpm_limit"`
@@ -327,9 +332,12 @@ type ProviderConfig struct {
 // format. It is configuration-owned so provider drift does not require
 // hardcoded model/provider conditionals.
 type ProviderBehavior struct {
+	// RequireReasoningContentForToolCalls marks a provider whose tool calls are only valid when reasoning content is preserved. Nil means unknown.
 	RequireReasoningContentForToolCalls *bool `json:"require_reasoning_content_for_tool_calls,omitempty" toml:"require_reasoning_content_for_tool_calls" mapstructure:"require_reasoning_content_for_tool_calls"`
-	RejectImageContent                  *bool `json:"reject_image_content,omitempty" toml:"reject_image_content" mapstructure:"reject_image_content"`
-	RejectRequiredToolChoice            *bool `json:"reject_required_tool_choice,omitempty" toml:"reject_required_tool_choice" mapstructure:"reject_required_tool_choice"`
+	// RejectImageContent marks a provider that errors on image parts, so multimodal content is stripped before the call. Nil means the behaviour is unknown and nothing is stripped.
+	RejectImageContent *bool `json:"reject_image_content,omitempty" toml:"reject_image_content" mapstructure:"reject_image_content"`
+	// RejectRequiredToolChoice marks a provider that errors on tool_choice=required, so the framework must not force a tool call. Nil means unknown.
+	RejectRequiredToolChoice *bool `json:"reject_required_tool_choice,omitempty" toml:"reject_required_tool_choice" mapstructure:"reject_required_tool_choice"`
 }
 
 // RequiresReasoningContentForToolCalls reports whether provider replay must

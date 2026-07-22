@@ -68,8 +68,10 @@ type MCPServerEntry struct {
 	// runtime applies + auto-refreshes it on connect. OAuthClientID/OAuthTokenURL are
 	// the dynamically-registered client id and the token endpoint used to refresh; they
 	// are non-secret, so they persist in config while the token stays in the keystore.
-	OAuth         bool   `json:"oauth,omitempty" toml:"oauth" mapstructure:"oauth"`
+	OAuth bool `json:"oauth,omitempty" toml:"oauth" mapstructure:"oauth"`
+	// OAuthClientID is the dynamically-registered client id used to refresh the OAuth token. Non-secret, so it persists in config while the token stays in the keystore (with oauth).
 	OAuthClientID string `json:"oauth_client_id,omitempty" toml:"oauth_client_id" mapstructure:"oauth_client_id"`
+	// OAuthTokenURL is the token endpoint used to refresh the OAuth token (with oauth).
 	OAuthTokenURL string `json:"oauth_token_url,omitempty" toml:"oauth_token_url" mapstructure:"oauth_token_url"`
 }
 
@@ -394,17 +396,24 @@ type RevenueConfig struct {
 
 // CircuitBreakerConfig holds circuit breaker settings.
 type CircuitBreakerConfig struct {
-	Threshold          int `json:"threshold" toml:"threshold" mapstructure:"threshold"`
-	WindowSeconds      int `json:"window_seconds" toml:"window_seconds" mapstructure:"window_seconds"`
-	CooldownSeconds    int `json:"cooldown_seconds" toml:"cooldown_seconds" mapstructure:"cooldown_seconds"`
+	// Threshold is how many consecutive provider failures trip the breaker open.
+	Threshold int `json:"threshold" toml:"threshold" mapstructure:"threshold"`
+	// WindowSeconds is the rolling window over which failures are counted toward the threshold.
+	WindowSeconds int `json:"window_seconds" toml:"window_seconds" mapstructure:"window_seconds"`
+	// CooldownSeconds is the initial wait before an open breaker retries the provider.
+	CooldownSeconds int `json:"cooldown_seconds" toml:"cooldown_seconds" mapstructure:"cooldown_seconds"`
+	// MaxCooldownSeconds caps the backoff so a breaker cannot wait indefinitely before re-probing.
 	MaxCooldownSeconds int `json:"max_cooldown_seconds" toml:"max_cooldown_seconds" mapstructure:"max_cooldown_seconds"`
 }
 
 // SelfFundingTaxConfig holds self-funding tax settings.
 type SelfFundingTaxConfig struct {
-	Enabled           bool    `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	Rate              float64 `json:"rate" toml:"rate" mapstructure:"rate"`
-	DestinationWallet string  `json:"destination_wallet" toml:"destination_wallet" mapstructure:"destination_wallet"`
+	// Enabled turns on the self-funding tax that diverts a share of revenue.
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// Rate is the fraction of revenue diverted to the destination wallet (with enabled).
+	Rate float64 `json:"rate" toml:"rate" mapstructure:"rate"`
+	// DestinationWallet receives the diverted share (with enabled).
+	DestinationWallet string `json:"destination_wallet" toml:"destination_wallet" mapstructure:"destination_wallet"`
 }
 
 // SelfFundingConfig holds self-funding settings.
