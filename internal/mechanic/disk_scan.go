@@ -16,6 +16,7 @@ import (
 	"strings"
 	"time"
 
+	"roboticus/internal/browserruntime"
 	"roboticus/internal/core"
 )
 
@@ -351,4 +352,93 @@ func dirSizeBytes(root string) int64 {
 		return nil
 	})
 	return total
+}
+
+// chromeProfileMarkers are files Chrome writes at the root of every user-data-dir. A directory
+// carrying them IS a browser profile; a same-named directory that does not is something else and
+// must never be a reclaim candidate. Identity by content, not by name, because "browser-profile"
+// is a name anything could take.
+var chromeProfileMarkers = []string{"Local State", "Default"}
+
+// isChromeProfileDir reports whether dir looks like a real Chrome user-data-dir.
+func isChromeProfileDir(dir string) bool {
+	for _, marker := range chromeProfileMarkers {
+		if _, err := os.Stat(filepath.Join(dir, marker)); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// gatherOrphanedBrowserProfiles returns managed Chrome profiles that are not the one the browser
+// will actually use.
+//
+// The managed profile's default location has MOVED once (from beside the config file to inside the
+// agent workspace), and moving it left the old profile behind: a Chrome profile is hundreds of
+// megabytes and nothing reopens an abandoned one. The population is derived from DISK rather than
+// from a remembered list of previous defaults, so moving the default again cannot strand a profile
+// this sweep does not know to look for.
+//
+// Three independent conditions gate a candidate, because deleting the WRONG profile destroys the
+// agent's logged-in sessions:
+//   - it carries Chrome's own profile markers (identity, not name);
+//   - it is not liveProfile, the one browserruntime.ResolveProfileDir says will be used;
+//   - it has been idle for minIdle, so a profile a running browser is writing to is never a
+//     candidate even if the config points elsewhere.
+//
+// roots are the shallow trees a managed profile can live in (instance dir, workspace). Search
+// depth is 1: a managed profile is always a direct child of one of those.
+func gatherOrphanedBrowserProfiles(roots []string, liveProfile string, minIdle time.Duration, now time.Time) ([]reclaimEntry, error) {
+	live := cleanAbs(liveProfile)
+	cutoff := now.Add(-minIdle)
+	seen := map[string]bool{}
+	var out []reclaimEntry
+	for _, root := range roots {
+		root = strings.TrimSpace(root)
+		if root == "" {
+			continue
+		}
+		entries, err := os.ReadDir(root)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return nil, err
+		}
+		for _, e := range entries {
+			if !e.IsDir() || e.Name() != browserruntime.ManagedProfileDirName {
+				continue
+			}
+			path := filepath.Join(root, e.Name())
+			abs := cleanAbs(path)
+			if abs == live || seen[abs] || !isChromeProfileDir(path) {
+				continue
+			}
+			re := fileEntry(path, e)
+			if re == nil || !re.ModTime.Before(cutoff) {
+				continue
+			}
+			seen[abs] = true
+			re.SizeBytes = dirSizeBytes(re.Path)
+			out = append(out, *re)
+		}
+	}
+	return out, nil
+}
+
+// cleanAbs normalizes a path for identity comparison. A failure to resolve leaves the cleaned
+// path: the comparison it feeds decides what is NOT reclaimable, so an unresolvable path must
+// stay distinguishable rather than collapse to "".
+func cleanAbs(p string) string {
+	p = strings.TrimSpace(p)
+	if p == "" {
+		return ""
+	}
+	if abs, err := filepath.Abs(p); err == nil {
+		p = abs
+	}
+	if resolved, err := filepath.EvalSymlinks(p); err == nil {
+		return resolved
+	}
+	return filepath.Clean(p)
 }

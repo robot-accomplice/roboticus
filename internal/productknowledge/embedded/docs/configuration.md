@@ -604,6 +604,7 @@ runtime influence only through auditable repair primitives.
 | `disk_corrupt_forensic_retention_count` | int | `1` | Corruption-forensic event sets (`<db>.corrupt.<stamp>.bak`) kept as complete newest sets. `0` = default. |
 | `disk_recovery_retention_count` | int | `3` | Recovery snapshot directories (`recovery/<event>/`) kept newest-first. `0` = default. |
 | `disk_adhoc_backup_retention_count` | int | `7` | Unpruned config-file backup siblings + ad-hoc `backups/` entries kept newest-first. `0` = default. |
+| `disk_orphan_profile_min_idle_hours` | int | `24` | How long a managed browser profile must have gone untouched before it can be proposed for reclaim as orphaned. The LIVE profile is excluded by identity, never by age, so this only guards a browser still writing to a profile the config no longer names. `0` = default. |
 | `disk_capture_stray_max_age_hours` | int | `24` | How old a media-capture scratch directory in the SYSTEM temp area must be before it counts as stranded. An age floor, not a keep-count: every one is meant to be deleted by its creator, so a survivor is a crashed capture. `0` = default. |
 
 Rows copied to mechanic quarantine are still removed from active runtime query
@@ -614,13 +615,28 @@ state by itself.
 The propose-only `disk` domain reclaims the safety/undo artifacts the mechanic
 and config-writer create but never prune: over-retention database snapshots,
 corruption forensics, recovery snapshots, unpruned config-file/ad-hoc backups,
-orphaned model weights, and stranded media-capture scratch directories. Retention IS the reversibility — the newest N of each
+orphaned model weights, stranded media-capture scratch directories, and orphaned
+managed browser profiles. Retention IS the reversibility — the newest N of each
 class (the recovery window) are always retained, so only redundant/regenerable
 copies beyond N are deleted; orphaned model weights are re-downloaded on demand.
 It is propose-only: the maintenance heartbeat only surfaces the reclaimable
 amount, and deletion happens only on an explicit `roboticus mechanic --repair`
 confirmation. Every count above resolves `0 → the code default`, so the policy is
 config-driven, never a hardcoded literal.
+
+**Orphaned browser profiles.** The managed browser profile lives at
+`<workspace>/browser-profile` unless `browser.profile_dir` names another path.
+That default has MOVED once (it used to sit beside the config file), and moving
+it left the old profile behind — a Chrome profile is hundreds of megabytes and
+nothing reopens an abandoned one. The sweep finds them on disk rather than from a
+list of previous defaults, so moving the default again cannot strand a profile it
+does not know to look for. Three conditions gate a candidate, because deleting
+the wrong profile destroys the agent's saved logins: it must carry Chrome's own
+profile markers (identity, not name), it must not be the profile this instance
+will use (resolved through the same code the daemon launches with), and it must
+have been idle for `disk_orphan_profile_min_idle_hours`. A reclaimed profile is
+NOT regenerable — any logins saved in it go with it, which the proposal says
+plainly.
 
 **Stranded media captures.** `camera`, `video` and `voice` each create a scratch
 directory per capture through one shared helper, so every one carries the same
@@ -649,6 +665,7 @@ disk_corrupt_forensic_retention_count = 1
 disk_recovery_retention_count = 3
 disk_adhoc_backup_retention_count = 7
 disk_capture_stray_max_age_hours = 24
+disk_orphan_profile_min_idle_hours = 24
 ```
 
 ---

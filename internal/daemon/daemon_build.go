@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -164,20 +163,11 @@ func (b *daemonBuilder) phasePipeline() {
 	// attaches to Chrome over CDP on first use, so this does not launch a browser.
 	if b.cfg.Browser.Enabled {
 		bcfg := b.cfg.Browser
-		// CDP automation REQUIRES a dedicated --user-data-dir: launching Chrome with the default
-		// profile (no user-data-dir) while the user's own Chrome is already running just opens a
-		// window in that existing process and SILENTLY ignores --remote-debugging-port, so no CDP
-		// endpoint ever appears ("CDP not ready"). Default to a managed profile UNDER THE AGENT'S
-		// WORKSPACE — the browser is the agent acting AS its operator, so its browsing identity and
-		// persistent login sessions belong with the agent's other workspace state. An operator-set
-		// profile_dir is respected (must be distinct from a running Chrome).
-		if strings.TrimSpace(bcfg.ProfileDir) == "" {
-			base := strings.TrimSpace(b.cfg.Agent.Workspace)
-			if base == "" {
-				base = filepath.Dir(b.opts.ConfigPath)
-			}
-			bcfg.ProfileDir = filepath.Join(base, "browser-profile")
-		}
+		// One resolution, shared with the mechanic: see browserruntime.ResolveProfileDir for why
+		// CDP needs a dedicated profile and why the managed default lives in the workspace. The
+		// mechanic reclaims ORPHANED managed profiles, so a second copy of this rule here could
+		// have it propose deleting the profile the agent is logged in with.
+		bcfg.ProfileDir = browserruntime.ResolveProfileDir(*b.cfg, b.opts.ConfigPath)
 		b.browser = browser.NewBrowser(browserruntime.ConfigFromCore(bcfg, b.cfg.SandboxApplier()))
 	}
 

@@ -471,6 +471,9 @@ type MechanicConfig struct {
 	// system temp area must be before it is treated as stranded and reclaimable. 0 uses
 	// the code default.
 	DiskCaptureStrayMaxAgeHours int `json:"disk_capture_stray_max_age_hours" toml:"disk_capture_stray_max_age_hours" mapstructure:"disk_capture_stray_max_age_hours"`
+	// DiskOrphanProfileMinIdleHours is how long a managed browser profile must have gone untouched
+	// before it can be proposed for reclaim as orphaned. 0 uses the code default.
+	DiskOrphanProfileMinIdleHours int `json:"disk_orphan_profile_min_idle_hours" toml:"disk_orphan_profile_min_idle_hours" mapstructure:"disk_orphan_profile_min_idle_hours"`
 }
 
 // EffectiveDiskDBSnapshotRetentionCount resolves the verified-DB-snapshot keep
@@ -516,6 +519,16 @@ func (c MechanicConfig) EffectiveDiskCaptureStrayMaxAge() time.Duration {
 		return time.Duration(c.DiskCaptureStrayMaxAgeHours) * time.Hour
 	}
 	return DefaultCaptureStrayMaxAgeHours * time.Hour
+}
+
+// EffectiveDiskOrphanProfileMinIdle resolves how long a managed browser profile must have been
+// untouched before it can be proposed for reclaim: the operator's value when set (>0), else the
+// code default.
+func (c MechanicConfig) EffectiveDiskOrphanProfileMinIdle() time.Duration {
+	if c.DiskOrphanProfileMinIdleHours > 0 {
+		return time.Duration(c.DiskOrphanProfileMinIdleHours) * time.Hour
+	}
+	return DefaultOrphanProfileMinIdleHours * time.Hour
 }
 
 // ContextBudgetConfig holds per-layer context budget settings.

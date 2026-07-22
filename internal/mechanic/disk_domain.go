@@ -31,6 +31,7 @@ import (
 	"strings"
 	"time"
 
+	"roboticus/internal/browserruntime"
 	"roboticus/internal/core"
 	"roboticus/internal/llm"
 )
@@ -48,6 +49,10 @@ type diskRetention struct {
 	// captureStrayAge is an AGE floor, not a keep count: stray capture dirs are
 	// not a retained population, so nothing is kept back for recovery.
 	captureStrayAge time.Duration
+	// orphanProfileIdle is the second age floor: identity already excludes the live
+	// profile, so this only guards a browser still writing to a profile the config
+	// no longer names.
+	orphanProfileIdle time.Duration
 }
 
 // diskDomain reclaims safety/undo artifacts under the instance tree. All paths are
@@ -57,7 +62,12 @@ type diskDomain struct {
 	instanceDir string
 	dbPath      string
 	configPaths []string // live config files whose unpruned siblings are swept
-	ret         diskRetention
+	// liveProfile is the browser profile that WILL be used, resolved through the same
+	// single source the daemon launches with. It is the one profile reclaim must never
+	// touch: deleting it destroys the agent's logged-in sessions.
+	liveProfile  string
+	profileRoots []string
+	ret          diskRetention
 }
 
 // newDiskDomain resolves every managed path + retention count from the effective
@@ -72,17 +82,30 @@ func newDiskDomain(cfg *core.Config, configPath string) diskDomain {
 		configPaths = append(configPaths, filepath.Join(ws, "FIRMWARE.toml"))
 	}
 	m := cfg.Mechanic
+	instanceDir := core.InstanceDir(cfg)
+	// A managed profile is always a direct child of the instance dir or the workspace;
+	// both are searched because the managed default has moved between them.
+	profileRoots := []string{instanceDir}
+	if ws := strings.TrimSpace(cfg.Agent.Workspace); ws != "" {
+		profileRoots = append(profileRoots, ws)
+	}
+	if p := strings.TrimSpace(configPath); p != "" {
+		profileRoots = append(profileRoots, filepath.Dir(p))
+	}
 	return diskDomain{
-		cfg:         cfg,
-		instanceDir: core.InstanceDir(cfg),
-		dbPath:      strings.TrimSpace(cfg.Database.Path),
-		configPaths: configPaths,
+		cfg:          cfg,
+		instanceDir:  instanceDir,
+		dbPath:       strings.TrimSpace(cfg.Database.Path),
+		configPaths:  configPaths,
+		liveProfile:  browserruntime.ResolveProfileDir(*cfg, configPath),
+		profileRoots: profileRoots,
 		ret: diskRetention{
-			dbSnapshots:     m.EffectiveDiskDBSnapshotRetentionCount(),
-			corrupt:         m.EffectiveDiskCorruptForensicRetentionCount(),
-			recovery:        m.EffectiveDiskRecoveryRetentionCount(),
-			adHoc:           m.EffectiveDiskAdHocBackupRetentionCount(),
-			captureStrayAge: m.EffectiveDiskCaptureStrayMaxAge(),
+			dbSnapshots:       m.EffectiveDiskDBSnapshotRetentionCount(),
+			corrupt:           m.EffectiveDiskCorruptForensicRetentionCount(),
+			recovery:          m.EffectiveDiskRecoveryRetentionCount(),
+			adHoc:             m.EffectiveDiskAdHocBackupRetentionCount(),
+			captureStrayAge:   m.EffectiveDiskCaptureStrayMaxAge(),
+			orphanProfileIdle: m.EffectiveDiskOrphanProfileMinIdle(),
 		},
 	}
 }
@@ -254,6 +277,21 @@ func (d diskDomain) classes() ([]reclaimClass, error) {
 		reversal: fmt.Sprintf("stranded media-capture scratch dir older than %s; its capture is long over and the media it fed was already delivered or lost with the crashed run", d.ret.captureStrayAge),
 		remove:   strays,
 	})
+
+	// 8. Orphaned managed browser profiles — a Chrome profile the browser will never
+	// open again, left behind when the managed default moved. Reclaimed whole; the
+	// live profile is excluded by identity, never by age.
+	orphanProfiles, err := gatherOrphanedBrowserProfiles(d.profileRoots, d.liveProfile, d.ret.orphanProfileIdle, time.Now())
+	if err != nil {
+		return nil, fmt.Errorf("disk domain: scan orphaned browser profiles: %w", err)
+	}
+	for _, p := range orphanProfiles {
+		out = append(out, reclaimClass{
+			label: "orphan-browser-profile", root: filepath.Dir(p.Path),
+			reversal: "orphaned browser profile: not the profile this instance will use, and idle since. NOT regenerable -- any logins saved in THIS profile go with it (the live profile's sessions are untouched)",
+			remove:   []reclaimEntry{p},
+		})
+	}
 
 	return out, nil
 }

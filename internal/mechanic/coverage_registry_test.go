@@ -15,7 +15,7 @@ import (
 // backlog into a rubber stamp.
 //
 // Lowering it is the work. Raising it requires a deliberate edit and an operator conversation.
-const knownCoverageGapCount = 11
+const knownCoverageGapCount = 10
 
 // internalPackages enumerates the real subsystems under internal/ from the filesystem, so the
 // registry is checked against REALITY rather than against a list someone remembered to update.
@@ -89,9 +89,9 @@ func TestMechanicCoverage_NoStaleEntries(t *testing.T) {
 	}
 }
 
-// A gap entry must NAME what can drift. "Not covered" is a shrug; "orphaned profile dirs and
-// receipts past their evidence window" is a work item someone can pick up. The difference decides
-// whether the backlog ever drains.
+// A gap entry must NAME what can drift. "Not covered" is a shrug; "a Chrome process outliving the
+// daemon that launched it, still holding its profile and its CDP port" is a work item someone can
+// pick up. The difference decides whether the backlog ever drains.
 func TestMechanicCoverage_EveryGapNamesWhatCanDrift(t *testing.T) {
 	// A LENGTH FLOOR IS NOT A STANDARD (#348). The previous version required 30 characters, which
 	// "needs a domain eventually, tracked" satisfies while saying nothing. A reason exists so the

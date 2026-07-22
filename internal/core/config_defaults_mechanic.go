@@ -77,3 +77,11 @@ const (
 // The floor exists only so a LONG-RUNNING capture is never mistaken for a stray
 // -- 24h is far beyond any single capture and still reclaims a stray the same day.
 const DefaultCaptureStrayMaxAgeHours = 24
+
+// DefaultOrphanProfileMinIdleHours is how long a managed browser profile must have gone untouched
+// before the disk domain will propose reclaiming it as orphaned.
+//
+// Identity already excludes the LIVE profile, so this floor guards the case identity cannot see: a
+// browser still writing to a profile the config no longer points at (a profile_dir changed while
+// the daemon runs). Deleting that profile destroys logged-in sessions, so the floor is generous.
+const DefaultOrphanProfileMinIdleHours = 24
