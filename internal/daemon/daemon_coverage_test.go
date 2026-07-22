@@ -3,6 +3,7 @@ package daemon
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"roboticus/internal/core"
@@ -72,8 +73,16 @@ func TestDaemon_StopIdempotent(t *testing.T) {
 	cfg.Database.Path = dir + "/idem.db"
 
 	d, _ := New(&cfg, BootOptions{})
-	_ = d.Stop(nil)
-	_ = d.Stop(nil) // should not panic
+
+	// Stop is called from the signal handler AND from the service manager, so a double stop is the
+	// normal shutdown path, not an edge case. The second call must succeed: an error there makes a
+	// clean shutdown look like a failed one in the exit code the service manager reads.
+	if err := d.Stop(nil); err != nil {
+		t.Fatalf("first Stop: %v", err)
+	}
+	if err := d.Stop(nil); err != nil {
+		t.Errorf("second Stop returned %v: a double shutdown is the normal path and must not report failure", err)
+	}
 }
 
 func TestNew_LoadsPluginRegistryIntoAppState(t *testing.T) {
@@ -125,13 +134,37 @@ parameters_schema = '{"type":"object","properties":{"text":{"type":"string"}}}'
 func TestInstall_InvalidConfig(t *testing.T) {
 	cfg := core.DefaultConfig()
 	cfg.Database.Path = "/nonexistent/deep/path/db.sqlite"
-	// Install may fail or succeed depending on service manager — just exercise.
-	// v1.0.6: Install now takes a configPath so the installed service is
-	// pinned to the operator's explicit config — pass a test-only placeholder.
-	_ = Install(&cfg, "/nonexistent/roboticus.toml")
+
+	// Install either succeeds or fails depending on the host's service manager, so no single verdict
+	// can be demanded. What CAN be demanded is that the outcome is honest: a failure must carry a
+	// reason. `roboticus daemon install` printing a bare non-zero exit with no explanation is the
+	// operator-facing defect, and "just exercise" could not see it.
+	//
+	// v1.0.6: Install takes a configPath so the installed service is pinned to the operator's
+	// explicit config; a test-only placeholder is passed here.
+	err := Install(&cfg, "/nonexistent/roboticus.toml")
+	if err != nil && strings.TrimSpace(err.Error()) == "" {
+		t.Error("Install failed with an EMPTY error: the operator gets a non-zero exit and no reason")
+	}
+	if err != nil {
+		t.Logf("service manager rejected the install on this host (a legitimate outcome): %v", err)
+	}
 }
 
 func TestStatus_NotInstalled(t *testing.T) {
 	cfg := core.DefaultConfig()
-	_, _ = Status(&cfg) // exercise the code path
+
+	// With nothing installed and no PID file, Status must report a KNOWN state. An empty string with
+	// a nil error is the failure worth catching: `roboticus daemon status` would print nothing and
+	// the operator would read that as "fine".
+	status, err := Status(&cfg)
+	if err != nil {
+		// A service manager that cannot be queried at all is a legitimate outcome on a CI box; the
+		// requirement is that it says so rather than returning a blank success.
+		t.Logf("service manager unavailable on this host: %v", err)
+		return
+	}
+	if strings.TrimSpace(status) == "" {
+		t.Error("Status returned an EMPTY state with no error: `daemon status` would print nothing and read as healthy")
+	}
 }

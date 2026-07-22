@@ -165,8 +165,43 @@ func TestRunCompactionDigest_Idempotent(t *testing.T) {
 // TestRunCompactionDigest_NoStore_NoPanic proves the runner is a safe no-op
 // without a store (mirrors IngestTurn's guard).
 func TestRunCompactionDigest_NoStore_NoPanic(t *testing.T) {
+	// A nil store means there is nowhere to read the window from OR write the digest to, so the
+	// contract is a NO-OP.
+	//
+	// What this can and cannot prove, stated because mutation established it: the `sessionID == ""`
+	// half of the guard is DEFENSE IN DEPTH and is not independently observable -- removing it
+	// changes nothing, because an empty session id loads no messages and the digest builder bails
+	// anyway. The nil-store half is the load-bearing one.
+	//
+	// The contrast that makes this non-vacuous lives in the sibling tests in this file
+	// (TestRunCompactionDigest_ProducesPreservedDigest and _BuildsFromPersistedBase): they prove a
+	// REAL session does produce a digest, so "zero rows here" is evidence rather than a foregone
+	// conclusion.
 	mm := NewManager(DefaultConfig(), nil)
 	mm.RunCompactionDigest(context.Background(), "s")
+
+	store := openCompactionStore(t)
+	withStore := NewManager(DefaultConfig(), store)
+	withStore.RunCompactionDigest(context.Background(), "") // empty session id: also refused
+
+	var n int
+	if err := store.QueryRowContext(context.Background(),
+		`SELECT COUNT(*) FROM session_digests`).Scan(&n); err != nil {
+		t.Fatalf("count session_digests: %v", err)
+	}
+	if n != 0 {
+		t.Errorf("session_digests holds %d row(s) after a nil-store and an empty-session call, want 0", n)
+	}
+}
+
+func openCompactionStore(t *testing.T) *db.Store {
+	t.Helper()
+	store, err := db.Open(t.TempDir() + "/compaction.db")
+	if err != nil {
+		t.Fatalf("open store: %v", err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	return store
 }
 
 // TestRunCompactionDigest_TooShort_NoDigest proves a short session (no older

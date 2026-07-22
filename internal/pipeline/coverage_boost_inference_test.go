@@ -51,19 +51,6 @@ func TestGuardOutcome_NilOutcome(t *testing.T) {
 	}
 }
 
-func TestStoreTrace_NilStore(t *testing.T) {
-	// With no store there is nowhere to persist, and the contract is a NO-OP: trace persistence is
-	// best-effort telemetry and must never take down a turn. On its own that is unobservable, so the
-	// sibling test below asserts the SAME call against a real store does write -- without the pair,
-	// a storeTrace that had stopped writing entirely would pass this forever.
-	pipe := &Pipeline{store: nil}
-	tr := NewTraceRecorder()
-	tr.BeginSpan("test")
-	tr.EndSpan("ok")
-
-	pipe.storeTrace(context.Background(), tr, "s1", "m1", "api")
-}
-
 func TestStoreTrace_WithStore(t *testing.T) {
 	store := testutil.TempStore(t)
 	pipe := &Pipeline{store: store}
@@ -71,9 +58,15 @@ func TestStoreTrace_WithStore(t *testing.T) {
 	tr.BeginSpan("test")
 	tr.EndSpan("ok")
 
-	// This is the half that makes the nil-store test above mean something: the trace must actually
-	// land. A pipeline_traces row is the recorded state an RCA reads to see which stage ran and how
-	// long it took, so a silently-dropped trace is a hole in the evidence, not a cosmetic loss.
+	// A NIL store first: trace persistence is best-effort telemetry and must never take down a turn,
+	// so there is nowhere to write and the call is a no-op. This used to be its own test, which
+	// could not fail -- with no store there is nothing to observe. It belongs here, where the very
+	// next lines prove the same call DOES write when a store exists.
+	(&Pipeline{store: nil}).storeTrace(context.Background(), tr, "s1", "turn-1", "api")
+
+	// The trace must actually land. A pipeline_traces row is the recorded state an RCA reads to see
+	// which stage ran and how long it took, so a silently dropped trace is a hole in the evidence,
+	// not a cosmetic loss.
 	pipe.storeTrace(context.Background(), tr, "s1", "turn-1", "api")
 
 	var n int

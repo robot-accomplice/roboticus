@@ -83,33 +83,21 @@ func TestSlopAudit_NoUnfinishedWorkMarkers(t *testing.T) {
 	}
 }
 
-// knownInertTests is the RATCHET for class 2: tests that still cannot fail. A NEW one fails BY NAME
-// rather than disappearing into a count.
+// knownInertTests is the RATCHET for class 2, and it is EMPTY.
 //
-// The history is the point. The detector's first run reported 72. EIGHT of those were its own false
-// positives, in two distinct bugs: it read the method name of an assertion call rather than the
-// package qualifier, so every `assert.Contains(t, ...)` looked inert; and it collected helper names
-// per FILE, so a test delegating to a helper in a sibling file of the same package looked inert too.
-// True baseline: 64. The remainder below is what is left after the first burn-down pass.
+// The history is worth keeping, because the number moved for two different reasons. The detector's
+// first run reported 72. EIGHT of those were its own false positives, in two distinct bugs: it read
+// the method name of an assertion call rather than the package qualifier, so every
+// `assert.Contains(t, ...)` looked inert; and it collected helper names per FILE, so a test
+// delegating to a helper in a sibling file of the same package looked inert too. A ninth category
+// was Go's helper-process idiom, which is not a test at all and is now recognised structurally.
 //
-// Entries were sampled and confirmed, NOT adjudicated one by one. Some are defensible (a helper
-// process re-executed by name is a Go idiom, not a test); most are coverage padding whose name
-// claims more than the body delivers.
+// True baseline was 64, and all 64 are gone: given real assertions, merged into a sibling that could
+// prove what they could not, or deleted where they were redundant with the compiler.
 //
-// The number may go DOWN. It may not go up: a new entry means someone wrote a green light with
-// nothing behind it, and that should cost a conversation rather than a line in a diff.
-var knownInertTests = map[string]struct{}{
-	"cmd/cmd_test.go: TestInitLogger":                                                              {},
-	"cmd/root_test.go: TestInitConfig_NoFile":                                                      {},
-	"internal/agent/memory/compaction_runner_test.go: TestRunCompactionDigest_NoStore_NoPanic":     {},
-	"internal/channel/telegram_mock_test.go: TestTelegramAdapter_Send_NonOK":                       {},
-	"internal/daemon/daemon_coverage_test.go: TestDaemon_StopIdempotent":                           {},
-	"internal/daemon/daemon_coverage_test.go: TestInstall_InvalidConfig":                           {},
-	"internal/daemon/daemon_coverage_test.go: TestStatus_NotInstalled":                             {},
-	"internal/llm/inference_caller_diag_test.go: TestRecordTerminalInferenceFailureCaller_NoPanic": {},
-	"internal/pipeline/coverage_boost_inference_test.go: TestStoreTrace_NilStore":                  {},
-	"internal/pipeline/observer_dispatch_test.go: TestObserverDispatch_NoObservers":                {},
-}
+// It stays empty. A new entry means someone wrote a green light with nothing behind it, and adding
+// one should cost a conversation rather than a line in a diff.
+var knownInertTests = map[string]struct{}{}
 
 // TestSlopAudit_NoTestsThatCannotFail catches class 2 at its most basic: a test function whose body
 // contains no assertion at all.

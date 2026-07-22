@@ -22,9 +22,16 @@ func TestLoadConfig_Default(t *testing.T) {
 }
 
 func TestInitConfig_NoFile(t *testing.T) {
-	// initConfig should not panic even without a config file.
-	// It reads from viper, which has defaults.
+	// With no config file, initConfig must still leave a USABLE configuration -- that is the whole
+	// point of the viper defaults it relies on. "Did not panic" would pass for an initConfig that
+	// left every setting empty, which is a daemon that boots with no database path and no log dir.
 	initConfig()
+
+	for _, key := range []string{"database.path", "server.log_dir"} {
+		if strings.TrimSpace(viper.GetString(key)) == "" {
+			t.Errorf("%s is empty after initConfig with no config file: the default was not applied", key)
+		}
+	}
 }
 
 func TestInitConfig_WithFile(t *testing.T) {

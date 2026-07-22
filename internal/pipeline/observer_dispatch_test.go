@@ -2,6 +2,7 @@ package pipeline
 
 import (
 	"context"
+	"roboticus/internal/db"
 	"testing"
 
 	"roboticus/testutil"
@@ -60,6 +61,34 @@ func TestObserverDispatch_NoObservers(t *testing.T) {
 		BGWorker: testutil.BGWorker(t, 2),
 	})
 
-	// Should not panic or error.
+	// With no observers registered, nothing may be written. The failure worth catching is the
+	// opposite of a panic: an unattributed observation row, owned by nobody, that later recall
+	// surfaces as an observer's finding.
 	pipe.dispatchToObservers(context.Background(), "no-sess", "t-1", "hello", "world")
+	if n := episodicObservationCount(t, store); n != 0 {
+		t.Errorf("dispatch with NO observers wrote %d observation row(s), want 0", n)
+	}
+
+	// And with one registered, the observation must land -- otherwise the assertion above passes
+	// for a dispatchToObservers that does nothing at all.
+	if _, err := store.ExecContext(context.Background(),
+		`INSERT INTO sub_agents (id, name, role, enabled) VALUES ('obs-1', 'watcher', 'observer', 1)`); err != nil {
+		t.Fatalf("seed observer: %v", err)
+	}
+	pipe.dispatchToObservers(context.Background(), "sess", "t-2", "hello", "world")
+	if n := episodicObservationCount(t, store); n != 1 {
+		t.Errorf("dispatch with ONE observer wrote %d observation row(s), want 1: observers receive nothing, so the no-observer check above proves nothing", n)
+	}
+}
+
+// episodicObservationCount counts observer-attributed episodic rows: the observable product of
+// dispatchToObservers.
+func episodicObservationCount(t *testing.T, store *db.Store) int {
+	t.Helper()
+	var n int
+	if err := store.QueryRowContext(context.Background(),
+		`SELECT COUNT(*) FROM episodic_memory WHERE classification = 'observation'`).Scan(&n); err != nil {
+		t.Fatalf("count episodic observations: %v", err)
+	}
+	return n
 }
