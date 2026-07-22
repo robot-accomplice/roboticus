@@ -102,6 +102,15 @@ func (h *X402Handler) HandlePayment(body []byte) (string, error) {
 	// sum, balance RPC) are short and individually bounded (the balance RPC has
 	// its own timeout), so a background context is acceptable here.
 	ctx := context.Background()
+
+	// Serialize check -> authorize -> record for this wallet. Without it, two concurrent
+	// authorizations both read the same pre-update ledger totals, both pass the hourly/daily gates,
+	// and together exceed the cap -- the exact hazard the fail-closed policy check above claims to
+	// prevent, and one the ledger cannot catch afterwards because the money is already authorized.
+	// See spend_serialization.go for what this lock does and does not cover. (#336)
+	release := lockWalletSpend(h.wallet.Address())
+	defer release()
+
 	if err := h.checkBudget(ctx, amount); err != nil {
 		return "", err
 	}
