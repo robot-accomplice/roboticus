@@ -32,6 +32,10 @@ type SignalAdapter struct {
 	client  httpx.HTTPDoer
 	inbound chan InboundMessage // bounded buffer
 	limiter *core.RateLimiter
+	// isChatAdmitted, when set, is the live admission checker (F18): a sender onboarded
+	// in-chat via /admit passes the gate even when it is not in the static config allowlist.
+	// nil outside the daemon (tests / pure config gating), where only the config allowlist applies.
+	isChatAdmitted func(scopeID string) bool
 }
 
 // NewSignalAdapter creates a Signal channel adapter.
@@ -210,13 +214,24 @@ func (s *SignalAdapter) ProcessWebhook(data []byte) (*InboundMessage, error) {
 }
 
 func (s *SignalAdapter) isSenderAllowed(sender string) bool {
-	if len(s.cfg.AllowedNumbers) == 0 {
-		return !s.cfg.DenyOnEmpty
-	}
 	for _, num := range s.cfg.AllowedNumbers {
 		if num == sender {
 			return true
 		}
 	}
+	// Live in-chat admission (F18), checked BEFORE the deny-on-empty decision.
+	if admitted(s.isChatAdmitted, sender) {
+		return true
+	}
+	if len(s.cfg.AllowedNumbers) == 0 {
+		return !s.cfg.DenyOnEmpty
+	}
 	return false
+}
+
+// SetChatAdmissionChecker wires the live in-chat admission gate (F18): a sender an operator
+// admitted with /admit is allowed even if it is not in channels.signal.allowed_numbers. The daemon supplies a checker
+// backed by the RBAC admitted-chats table, scoped by channel name.
+func (s *SignalAdapter) SetChatAdmissionChecker(check func(scopeID string) bool) {
+	s.isChatAdmitted = check
 }

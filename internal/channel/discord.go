@@ -34,6 +34,10 @@ type DiscordAdapter struct {
 	client        httpx.HTTPDoer
 	mu            sync.Mutex
 	messageBuffer []InboundMessage
+	// isChatAdmitted, when set, is the live admission checker (F18): a guild onboarded
+	// in-chat via /admit passes the gate even when it is not in the static config allowlist.
+	// nil outside the daemon (tests / pure config gating), where only the config allowlist applies.
+	isChatAdmitted func(scopeID string) bool
 }
 
 // NewDiscordAdapter creates a Discord channel adapter.
@@ -251,13 +255,25 @@ func (d *DiscordAdapter) gatewaySession(ctx context.Context, _ string) error {
 }
 
 func (d *DiscordAdapter) isGuildAllowed(guildID string) bool {
-	if len(d.cfg.AllowedGuildIDs) == 0 {
-		return !d.cfg.DenyOnEmpty
-	}
 	for _, id := range d.cfg.AllowedGuildIDs {
 		if id == guildID {
 			return true
 		}
 	}
+	// Live in-chat admission (F18), checked BEFORE the deny-on-empty decision: a checker consulted
+	// after it would never run on an empty allowlist, which is the configuration /admit exists for.
+	if admitted(d.isChatAdmitted, guildID) {
+		return true
+	}
+	if len(d.cfg.AllowedGuildIDs) == 0 {
+		return !d.cfg.DenyOnEmpty
+	}
 	return false
+}
+
+// SetChatAdmissionChecker wires the live in-chat admission gate (F18): a guild an operator
+// admitted with /admit is allowed even if it is not in channels.discord.allowed_guild_ids. The daemon supplies a checker
+// backed by the RBAC admitted-chats table, scoped by channel name.
+func (d *DiscordAdapter) SetChatAdmissionChecker(check func(scopeID string) bool) {
+	d.isChatAdmitted = check
 }

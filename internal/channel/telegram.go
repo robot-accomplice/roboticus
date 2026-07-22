@@ -40,13 +40,16 @@ type TelegramAdapter struct {
 	// in-chat via /admit passes the gate even when it is not in the static config
 	// allowlist. nil outside the daemon (tests / pure config gating), where only the
 	// config allowlist applies.
-	isChatAdmitted func(chatID int64) bool
+	isChatAdmitted func(scopeID string) bool
 }
 
 // SetChatAdmissionChecker wires the live in-chat group-admission gate (F18): a chat an
 // operator admitted with /admit is allowed even if it is not in channels.telegram.
 // allowed_chat_ids. The daemon supplies a checker backed by the RBAC admitted-chats table.
-func (t *TelegramAdapter) SetChatAdmissionChecker(check func(chatID int64) bool) {
+//
+// The scope id is a string, matching ChatAdmitter and the RBAC table's own column type; the numeric
+// chat id is formatted here rather than giving this one adapter a signature of its own.
+func (t *TelegramAdapter) SetChatAdmissionChecker(check func(scopeID string) bool) {
 	t.isChatAdmitted = check
 }
 
@@ -244,7 +247,7 @@ func (t *TelegramAdapter) isChatAllowed(chatID int64) bool {
 	}
 	// Live in-chat admission (F18): a group an operator onboarded with /admit passes
 	// even though it is not in the static config allowlist.
-	if t.isChatAdmitted != nil && t.isChatAdmitted(chatID) {
+	if admitted(t.isChatAdmitted, strconv.FormatInt(chatID, 10)) {
 		return true
 	}
 	if len(t.cfg.AllowedChatIDs) == 0 {

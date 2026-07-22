@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 	"time"
 
@@ -69,16 +68,6 @@ func (b *daemonBuilder) phaseChannels() {
 			WebhookSecret:  webhookSecret,
 		}
 		tgAdapter := channel.NewTelegramAdapter(tgCfg)
-		// F18: live in-chat group admission — a group an operator onboarded with /admit
-		// passes the gate without a config edit. Backed by the RBAC admitted-chats table;
-		// fail-CLOSED (a lookup error is treated as not-admitted, never fail-open).
-		if b.store != nil {
-			store := b.store
-			tgAdapter.SetChatAdmissionChecker(func(chatID int64) bool {
-				ok, err := db.NewRBACRepository(store).IsChatAdmitted(context.Background(), "telegram", strconv.FormatInt(chatID, 10))
-				return err == nil && ok
-			})
-		}
 		b.telegramWebhook = tgAdapter
 		// Clear any stale webhook so getUpdates polling works.
 		if err := tgAdapter.DeleteWebhook(context.Background()); err != nil {
@@ -242,7 +231,41 @@ func (b *daemonBuilder) phaseChannels() {
 		log.Warn().Strs("channels", enabledButUnwired).
 			Msg("these channels are enabled in config but have no adapter wired: they cannot send or receive")
 	}
+	b.wireChatAdmission()
 	log.Info().Int("adapters", len(b.router.Adapters())).Msg("[startup 8/12] channel adapters registered")
+}
+
+// wireChatAdmission installs the live /admit gate on EVERY registered adapter that supports it.
+//
+// F18 shipped for Telegram alone (#340): the checker was set inline in the Telegram block, and
+// Discord, Signal and Matrix -- registered in this same function, immediately after -- got only
+// their static config allowlists. An operator on those channels had to hand-edit config and restart,
+// which is the workflow F18 was built to eliminate. Nothing about the backing store was
+// Telegram-specific; RBACRepository.IsChatAdmitted has always been channel-parameterized.
+//
+// It iterates rather than naming channels because naming them is how three of four were missed. The
+// registration blocks share no helper despite near-identical shapes, so a per-adapter capability has
+// to be added once per block and nothing notices when it is added once in total. A new adapter that
+// implements ChatAdmitter is wired here the moment it reaches the router, with no edit to this
+// function.
+//
+// Fail-CLOSED: a lookup error is treated as not-admitted, never fail-open.
+func (b *daemonBuilder) wireChatAdmission() {
+	if b.store == nil || b.router == nil {
+		return
+	}
+	store := b.store
+	for name, adapter := range b.router.Adapters() {
+		admitter, ok := adapter.(channel.ChatAdmitter)
+		if !ok {
+			continue
+		}
+		channelName := name // the RBAC scope: an admission on one channel never admits the same id on another
+		admitter.SetChatAdmissionChecker(func(scopeID string) bool {
+			ok, err := db.NewRBACRepository(store).IsChatAdmitted(context.Background(), channelName, scopeID)
+			return err == nil && ok
+		})
+	}
 }
 
 // effectiveGatedTools is the operator's gated_tools list plus the browser tools the swarm
