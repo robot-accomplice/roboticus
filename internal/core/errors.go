@@ -30,6 +30,10 @@ var (
 	ErrCreditExhausted  = errors.New("credit exhausted")
 	ErrContextCapacity  = errors.New("context capacity exceeded")
 	ErrGuardExhausted   = errors.New("guard retries exhausted")
+	// ErrTurnBudgetExhausted marks a run stopped by the framework's ReAct turn ceiling. It is a
+	// FRAMEWORK budget exhaustion, not a provider failure: reporting it as ErrLLM told operators
+	// (and RCA) that inference broke when in fact the run simply ran out of allotted turns.
+	ErrTurnBudgetExhausted = errors.New("turn budget exhausted")
 )
 
 // GobError wraps an error with a category and optional context.

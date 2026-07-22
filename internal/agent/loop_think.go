@@ -3,7 +3,6 @@ package agent
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"roboticus/internal/core"
 	"roboticus/internal/llm"
@@ -125,13 +124,14 @@ func (l *Loop) think(ctx context.Context, session *Session) (Action, error) {
 		l.turnCount++
 	}
 	turn := l.turnCount
-	maxTurns := l.config.MaxTurns
+	maxTurns := l.effectiveMaxTurnsLocked()
 	l.mu.Unlock()
 
-	// Hard max turn enforcement (#42): return error instead of just logging.
-	if turn > maxTurns {
-		log.Warn().Str("session", session.ID).Int("max_turns", maxTurns).Msg("ReAct loop hit max turn limit")
-		return ActionFinish, core.NewError(ErrMaxTurns, fmt.Sprintf("exceeded max turns (%d)", maxTurns))
+	// Hard max turn enforcement (#42): return error instead of just logging. The ceiling is not
+	// enforced blindly -- turnCeilingReached first offers the operator a continuation, so a
+	// nearly-finished workflow is not thrown away for want of a few more turns.
+	if l.turnCeilingReached(ctx, session, turn, maxTurns, "think") {
+		return ActionFinish, errMaxTurnsAt(maxTurns)
 	}
 
 	// Build context-aware request (continuation trailing-overlay layering

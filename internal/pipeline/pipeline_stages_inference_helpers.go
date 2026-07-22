@@ -3,9 +3,11 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
+	"roboticus/internal/agent"
 	"roboticus/internal/core"
 	"roboticus/internal/llm"
 
@@ -117,6 +119,15 @@ func (p *Pipeline) recordGuardOutcomeDiagnostics(ctx context.Context, session *S
 		// grounding-judge-mediated upheld rejections), not a flat 1, so
 		// guard_retry_count is accurate for RCA and primary_diagnosis derivation.
 		dr.IncrementSummaryCounter("guard_retry_count", guardRun.GuardRetryCount)
+		if guardRun.TurnCeilingHit {
+			// The delivered answer is what the loop salvaged at the turn ceiling, not a completed
+			// task. Without this the turn looks indistinguishable from a normal success in RCA.
+			dr.SetSummaryField("primary_diagnosis", "turn_ceiling_partial_answer")
+			dr.RecordEvent("turn_ceiling_partial_answer", "warning",
+				"answer delivered from work salvaged at the turn ceiling",
+				"The run exhausted its turn budget and was not extended, so the framework delivered the work completed so far instead of discarding it. The answer may be incomplete.",
+				map[string]any{"turns": guardRun.Turns, "answer_len": len(guardRun.Content)})
+		}
 		dr.RecordEvent("guard_retry_scheduled", "error",
 			"guard chain requested a retry",
 			"The first answer violated a guard, so the system tried again.",
@@ -324,6 +335,20 @@ func (p *Pipeline) handleInitialGuardError(ctx context.Context, session *Session
 			},
 		)
 		p.storeTurnDiagnostics(ctx, dr)
+	}
+	// A turn-ceiling stop that finalized NOTHING is still not a provider failure. Classify it as a
+	// turn-budget exhaustion so RCA and the operator can tell "the run ran out of allotted turns"
+	// apart from "the model or provider broke", which the blanket ErrLLM wrap conflated.
+	if errors.Is(guardErr, agent.ErrMaxTurns) {
+		if dr != nil {
+			dr.SetSummaryField("primary_diagnosis", "turn_budget_exhausted")
+			dr.RecordEvent("turn_budget_exhausted", "error",
+				"run stopped at the ReAct turn ceiling with no answer",
+				"The run exhausted its turn budget and produced no finalizable content, so there was nothing to deliver. This is a framework turn-budget stop, not a provider failure.",
+				map[string]any{"reason": guardErr.Error(), "turns": guardRun.Turns})
+			p.storeTurnDiagnostics(ctx, dr)
+		}
+		return "", guardRun.Turns, false, ApplyResult{}, core.WrapError(core.ErrTurnBudgetExhausted, "run stopped at the turn ceiling", guardErr), true
 	}
 	return "", 0, false, ApplyResult{}, core.WrapError(core.ErrLLM, "inference failed", guardErr), true
 }

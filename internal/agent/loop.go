@@ -156,7 +156,11 @@ func scrubControlSentinels(content string) string {
 
 // LoopConfig controls the ReAct loop behavior.
 type LoopConfig struct {
-	MaxTurns               int           // Maximum thinking iterations before forced stop
+	MaxTurns int // Maximum thinking iterations before forced stop
+	// MaxTurnContinuations bounds how many times the operator may extend this run past MaxTurns.
+	// 0 = auto (core.DefaultMaxTurnContinuations). Only the operator can spend it; the agent has
+	// no path to extend its own budget.
+	MaxTurnContinuations   int
 	IdleThreshold          int           // Consecutive NoOps before entering Idle state
 	LoopWindow             int           // Sliding window size for loop detection
 	MaxSameRouteNoProgress int           // Same-route repeated no-progress completions before termination
@@ -180,8 +184,8 @@ type LoopConfig struct {
 // DefaultLoopConfig returns sensible defaults.
 func DefaultLoopConfig() LoopConfig {
 	return LoopConfig{
-		MaxTurns:               40,                // headroom: complex web workflows (v1.6.0 find->apply(many fields)->record) take ~30 turns
-		MaxLoopDuration:        300 * time.Second, // 5 min — local models need 60-80s per call
+		MaxTurns:               core.DefaultMaxReactTurns, // single source; operator override is agent.autonomy_max_react_turns
+		MaxLoopDuration:        300 * time.Second,         // 5 min — local models need 60-80s per call
 		IdleThreshold:          3,
 		LoopWindow:             3,
 		MaxSameRouteNoProgress: 2,
@@ -246,6 +250,8 @@ type Loop struct {
 	state  LoopState
 
 	turnCount                 int
+	grantedTurns              int // extra turns granted by operator continuations (see loop_turn_ceiling.go)
+	continuations             int // how many continuations the operator has granted this run
 	noOpCount                 int
 	recentCalls               []recentCall
 	lastNoProgress            recentInferenceOutcome
@@ -265,6 +271,7 @@ type Loop struct {
 	recorder   ToolCallRecorder
 	policy     *policy.Engine
 	approvals  *policy.ApprovalManager
+	informer   UserInformer
 	injection  *InjectionDetector
 	memory     TurnIngestor
 	context    *ContextBuilder
@@ -321,6 +328,9 @@ type LoopDeps struct {
 	// Identity is the resolve-only, identity.*-scoped keystore view backing browser_type's
 	// identity_ref injection; nil disables identity_ref gracefully.
 	Identity agenttools.IdentityResolver
+	// Informer delivers a proactive in-flight message to the user. It backs the turn-ceiling
+	// continuation ask; nil marks the run unattended, so the ceiling is enforced without asking.
+	Informer UserInformer
 }
 
 type ToolExecutionRecord struct {
@@ -349,6 +359,7 @@ func NewLoop(cfg LoopConfig, deps LoopDeps) *Loop {
 		recorder:        deps.Recorder,
 		policy:          deps.Policy,
 		approvals:       deps.Approvals,
+		informer:        deps.Informer,
 		injection:       deps.Injection,
 		memory:          deps.Memory,
 		context:         deps.Context,

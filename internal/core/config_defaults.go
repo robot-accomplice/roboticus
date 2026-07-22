@@ -154,7 +154,7 @@ func defaultAgentConfig(dataDir string) AgentConfig {
 		Name:                        "roboticus",
 		ID:                          "roboticus-default",
 		Workspace:                   filepath.Join(dataDir, "workspace"),
-		AutonomyMaxReactTurns:       10, // Rust parity: 10 turns (was 25)
+		AutonomyMaxReactTurns:       0,  // 0 = auto -> DefaultMaxReactTurns
 		AutonomyMaxTurnDurationSecs: 90, // Rust parity: 90s (was 300)
 		LogLevel:                    "info",
 		LogFormat:                   LogFormatConsole,

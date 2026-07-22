@@ -18,6 +18,7 @@ import (
 	"roboticus/internal/agent/skills"
 	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/browser"
+	"roboticus/internal/channel"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
@@ -50,6 +51,13 @@ type executorAdapter struct {
 	cacheCfg        *core.CacheConfig
 	useDigest       bool
 	maxTurnDuration time.Duration
+	maxReactTurns   int // agent.autonomy_max_react_turns; 0 = auto (core.DefaultMaxReactTurns)
+	// maxTurnContinuations bounds operator-granted extensions past the turn ceiling
+	// (agent.autonomy_max_turn_continuations; 0 = auto).
+	maxTurnContinuations int
+	// router backs the per-run UserInformer: the loop's channel back to the user for the
+	// turn-ceiling continuation ask. nil leaves every run unattended (ceiling enforced, no ask).
+	router *channel.Router
 	// threatCautionCeiling is the configured authority cap applied when injection is
 	// detected. The pipeline caps hostile INBOUND text at it; the loop caps a turn at
 	// the same ceiling when hostile text arrives mid-turn in tool output. Sourced from
@@ -148,6 +156,8 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	ctxBuilder.SetModelContextWindow(effectiveContextWindow(a.llmSvc.Primary(), a.bundledChatCtxSize))
 
 	loopCfg := agent.DefaultLoopConfig()
+	loopCfg.MaxTurns = effectiveMaxTurns(a.maxReactTurns, loopCfg.MaxTurns)
+	loopCfg.MaxTurnContinuations = a.maxTurnContinuations
 	loopCfg.MaxLoopDuration = effectiveLoopDuration(a.maxTurnDuration, sess, loopCfg.MaxLoopDuration, a.llmSvc.ModelCallTimeout(a.llmSvc.Primary()))
 	// Output trust-boundary verification must use the SAME key that tagged the
 	// system prompt (promptCfg.BoundaryKey), or model output can't be checked
@@ -176,6 +186,9 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	}
 	// a.identity is a real nil interface when no keystore, so a direct assign is safe (no typed-nil).
 	deps.Identity = a.identity
+	// informerForSession returns a real nil interface for a run with no channel scope, so the
+	// loop correctly reads it as unattended (no typed-nil).
+	deps.Informer = informerForSession(a.router, sess)
 	loop := agent.NewLoop(loopCfg, deps)
 
 	content, err := loop.Run(ctx, sess)
@@ -199,6 +212,17 @@ func buildConstrainedCaller(cfg *core.Config) *littlelamb.ConstrainedCaller {
 	}
 	port := llm.SidecarPortFromEnv(llm.EnvChatSidecarPort, llm.DefaultChatSidecarPort)
 	return littlelamb.New(llm.SidecarBaseURL(port), true)
+}
+
+// effectiveMaxTurns resolves the ReAct turn ceiling for one run. agent.autonomy_max_react_turns is
+// the operator's lever on run length; it was VALIDATED but never consumed while the loop used a
+// hardcoded ceiling, so an operator who raised or lowered it saw no effect. 0 (and any non-positive
+// leftover) means AUTO: keep the built-in default rather than collapsing the run to zero turns.
+func effectiveMaxTurns(configured, fallback int) int {
+	if configured > 0 {
+		return configured
+	}
+	return fallback
 }
 
 func effectiveLoopDuration(configured time.Duration, sess *session.Session, fallback time.Duration, modelCallTimeout time.Duration) time.Duration {

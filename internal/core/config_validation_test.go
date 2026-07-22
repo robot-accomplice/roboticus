@@ -185,3 +185,33 @@ func TestConfig_Validate_AutonomyLimitsRejectNegatives(t *testing.T) {
 		t.Error("negative autonomy_max_turn_duration_seconds must be rejected")
 	}
 }
+
+// agent.autonomy_max_react_turns was VALIDATED but never consumed: the loop used a hardcoded
+// ceiling, so an operator who set this saw no effect (the configured-but-inert class). 0 now
+// means auto, and a negative is rejected.
+func TestConfig_Validate_AutonomyMaxReactTurns_ZeroIsAuto(t *testing.T) {
+	cfg := DefaultConfig()
+	if cfg.Agent.AutonomyMaxReactTurns != 0 {
+		t.Errorf("default should be 0 (auto), got %d", cfg.Agent.AutonomyMaxReactTurns)
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("0 (auto) must validate: %v", err)
+	}
+	cfg.Agent.AutonomyMaxReactTurns = -1
+	if err := cfg.Validate(); err == nil {
+		t.Error("negative autonomy_max_react_turns must be rejected")
+	}
+}
+
+// The inherited "Rust parity" 10 was never in effect. Healing it to auto RAISES the ceiling to
+// the measured DefaultMaxReactTurns instead of cutting a live install to a number nobody chose.
+func TestHealLegacyAutonomyMaxReactTurns(t *testing.T) {
+	if got := healLegacyAutonomyMaxReactTurns(10); got != 0 {
+		t.Errorf("inherited 10 should heal to 0 (auto), got %d", got)
+	}
+	for _, deliberate := range []int{0, 5, 25, 40, 100} {
+		if got := healLegacyAutonomyMaxReactTurns(deliberate); got != deliberate {
+			t.Errorf("deliberate value %d must be left alone, got %d", deliberate, got)
+		}
+	}
+}

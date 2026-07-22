@@ -123,8 +123,17 @@ type AgentConfig struct {
 	ID string `json:"id" toml:"id" mapstructure:"id"`
 	// Workspace is the agent workspace root (tilde-expanded on load).
 	Workspace string `json:"workspace" toml:"workspace" mapstructure:"workspace"`
-	// AutonomyMaxReactTurns is the max ReAct turns per autonomous run. Must be > 0.
+	// AutonomyMaxReactTurns is the max ReAct turns per autonomous run. 0 = auto (DefaultMaxReactTurns).
+	// This is the operator's real lever on run length: a ceiling below ~30 ends a complex web
+	// workflow mid-flow.
 	AutonomyMaxReactTurns int `json:"autonomy_max_react_turns" toml:"autonomy_max_react_turns" mapstructure:"autonomy_max_react_turns"`
+
+	// AutonomyMaxTurnContinuations bounds how many times the OPERATOR may extend one autonomous
+	// run past the turn ceiling. Hitting the ceiling asks whether to continue rather than
+	// abandoning the work; this caps how many times that ask may be answered yes, so an
+	// approve-loop cannot run forever. 0 = auto (DefaultMaxTurnContinuations). Only the operator
+	// spends this budget; the agent has no path to extend its own run.
+	AutonomyMaxTurnContinuations int `toml:"autonomy_max_turn_continuations" json:"autonomy_max_turn_continuations" mapstructure:"autonomy_max_turn_continuations"`
 	// AutonomyMaxTurnDurationSecs is the per-turn wall-clock ceiling in seconds. Must be > 0.
 	AutonomyMaxTurnDurationSecs int `json:"autonomy_max_turn_duration_seconds" toml:"autonomy_max_turn_duration_seconds" mapstructure:"autonomy_max_turn_duration_seconds"`
 	// LogLevel is the zerolog level (trace/debug/info/warn/error/fatal via ParseLogLevel; unknown -> info).

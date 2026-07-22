@@ -3,7 +3,6 @@ package agent
 
 import (
 	"context"
-	"fmt"
 	"roboticus/internal/core"
 	"roboticus/internal/llm"
 	"roboticus/internal/session"
@@ -19,12 +18,11 @@ func (l *Loop) reflect(ctx context.Context, session *Session) (Action, error) {
 		l.turnCount++
 	}
 	turn := l.turnCount
-	maxTurns := l.config.MaxTurns
+	maxTurns := l.effectiveMaxTurnsLocked()
 	l.mu.Unlock()
 
-	if turn > maxTurns {
-		log.Warn().Str("session", session.ID).Int("max_turns", maxTurns).Msg("ReAct loop hit max turn limit during reflection")
-		return ActionFinish, core.NewError(ErrMaxTurns, fmt.Sprintf("exceeded max turns (%d)", maxTurns))
+	if l.turnCeilingReached(ctx, session, turn, maxTurns, "reflect") {
+		return ActionFinish, errMaxTurnsAt(maxTurns)
 	}
 
 	totof := session.BuildTOTOF(reflectInstruction)

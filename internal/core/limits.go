@@ -17,6 +17,21 @@ const (
 	// MaxInterviewTurns caps interview sessions to prevent unbounded growth.
 	MaxInterviewTurns = 200
 
+	// DefaultMaxReactTurns is the ReAct turn ceiling for one autonomous run when
+	// agent.autonomy_max_react_turns is 0 (auto). Headroom matters: a complex web workflow
+	// (v1.6.0 find -> apply many fields -> record) takes ~30 turns, and a ceiling below that
+	// ends the run mid-workflow. Set well ABOVE the previously hardcoded 40 so the observed
+	// worst case keeps real margin rather than sitting just under the cap. This is the SINGLE
+	// source for that number -- it must never be re-spelled as a literal in the loop.
+	DefaultMaxReactTurns = 100
+
+	// DefaultMaxTurnContinuations bounds how many times ONE run may be extended past the turn
+	// ceiling by operator approval when agent.autonomy_max_turn_continuations is 0 (auto). Each
+	// grant adds another DefaultMaxReactTurns allotment, so this is the difference between "the
+	// operator can rescue a nearly-finished workflow" and "an approve-loop runs forever". It is a
+	// bound on OPERATOR-approved extensions, not on the agent: the agent cannot self-extend.
+	DefaultMaxTurnContinuations = 3
+
 	// RateLimitPerIPCap is the maximum number of per-IP rate limit entries.
 	RateLimitPerIPCap = 10_000
 

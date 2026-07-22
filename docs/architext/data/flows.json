@@ -6,7 +6,13 @@
       "status": "implemented",
       "summary": "A user message enters through a first-party or channel surface and is normalized into the unified pipeline for session, memory, tool, model, guard, persistence, and response handling.",
       "trigger": "Operator sends a message through CLI/TUI/Web/channel or a connector receives a user message.",
-      "actors": ["operator", "cli", "tui", "web-dashboard", "external-channel-adapters"],
+      "actors": [
+        "operator",
+        "cli",
+        "tui",
+        "web-dashboard",
+        "external-channel-adapters"
+      ],
       "steps": [
         {
           "id": "receive-message",
@@ -14,7 +20,9 @@
           "to": "external-channel-adapters",
           "action": "submit prompt",
           "summary": "The operator submits conversational content through a configured surface or external channel.",
-          "data": ["operator-input"]
+          "data": [
+            "operator-input"
+          ]
         },
         {
           "id": "submit-web-session-message",
@@ -23,7 +31,10 @@
           "kind": "request",
           "action": "send session message",
           "summary": "The first-party dashboard sends session messages through the websocket control seam instead of internal REST.",
-          "data": ["operator-input", "telemetry"]
+          "data": [
+            "operator-input",
+            "telemetry"
+          ]
         },
         {
           "id": "delegate-web-message",
@@ -32,7 +43,10 @@
           "kind": "request",
           "action": "delegate web message",
           "summary": "The websocket control plane delegates dashboard session messages to the unified pipeline without owning agent behavior.",
-          "data": ["operator-input", "telemetry"]
+          "data": [
+            "operator-input",
+            "telemetry"
+          ]
         },
         {
           "id": "normalize-input",
@@ -41,7 +55,10 @@
           "kind": "request",
           "action": "call pipeline",
           "summary": "The connector parses transport data and delegates once to pipeline.RunPipeline with channel context.",
-          "data": ["operator-input", "telemetry"]
+          "data": [
+            "operator-input",
+            "telemetry"
+          ]
         },
         {
           "id": "resolve-session",
@@ -50,7 +67,10 @@
           "kind": "persistence",
           "action": "resolve session and persist user turn",
           "summary": "The pipeline enforces session scope, cross-channel consent, topic continuity, and durable message/turn storage.",
-          "data": ["operator-input", "telemetry"]
+          "data": [
+            "operator-input",
+            "telemetry"
+          ]
         },
         {
           "id": "session-resolved",
@@ -60,7 +80,10 @@
           "returnOf": "resolve-session",
           "action": "return session scope",
           "summary": "The store returns the resolved session, persisted user message, and trace identifiers used by the rest of the turn.",
-          "data": ["operator-input", "telemetry"]
+          "data": [
+            "operator-input",
+            "telemetry"
+          ]
         },
         {
           "id": "retrieve-context",
@@ -69,7 +92,10 @@
           "kind": "request",
           "action": "retrieve context",
           "summary": "The pipeline requests memory context and retrieval artifacts through memory services.",
-          "data": ["memory-records", "telemetry"]
+          "data": [
+            "memory-records",
+            "telemetry"
+          ]
         },
         {
           "id": "context-returned",
@@ -79,7 +105,10 @@
           "returnOf": "retrieve-context",
           "action": "return relevant context",
           "summary": "Memory services return bounded context, citations, freshness metadata, and retrieval diagnostics.",
-          "data": ["memory-records", "telemetry"]
+          "data": [
+            "memory-records",
+            "telemetry"
+          ]
         },
         {
           "id": "execute-tools",
@@ -88,7 +117,10 @@
           "kind": "request",
           "action": "execute eligible tools",
           "summary": "Tool execution remains behind the pipeline so typed evidence and guard obligations are shared across entry points.",
-          "data": ["tool-artifacts", "telemetry"]
+          "data": [
+            "tool-artifacts",
+            "telemetry"
+          ]
         },
         {
           "id": "tool-evidence-returned",
@@ -98,7 +130,10 @@
           "returnOf": "execute-tools",
           "action": "return tool evidence",
           "summary": "Tool surfaces return typed observations, errors, and execution evidence for guard and final-answer checks.",
-          "data": ["tool-artifacts", "telemetry"]
+          "data": [
+            "tool-artifacts",
+            "telemetry"
+          ]
         },
         {
           "id": "request-model",
@@ -107,7 +142,12 @@
           "kind": "request",
           "action": "run inference",
           "summary": "The pipeline delegates inference to the LLM service with sanitized message history, route policy, and trace context.",
-          "data": ["operator-input", "memory-records", "tool-artifacts", "telemetry"]
+          "data": [
+            "operator-input",
+            "memory-records",
+            "tool-artifacts",
+            "telemetry"
+          ]
         },
         {
           "id": "model-response",
@@ -117,7 +157,11 @@
           "returnOf": "request-model",
           "action": "return model output",
           "summary": "The LLM service returns final text, tool calls, provider attribution, token usage, latency, and typed provider failures.",
-          "data": ["operator-input", "tool-artifacts", "telemetry"]
+          "data": [
+            "operator-input",
+            "tool-artifacts",
+            "telemetry"
+          ]
         },
         {
           "id": "persist-response",
@@ -126,7 +170,11 @@
           "kind": "persistence",
           "action": "persist assistant response and diagnostics",
           "summary": "The response, guard results, post-turn ingest, trace, latency, and diagnostics are persisted.",
-          "data": ["operator-input", "memory-records", "telemetry"]
+          "data": [
+            "operator-input",
+            "memory-records",
+            "telemetry"
+          ]
         },
         {
           "id": "persistence-confirmed",
@@ -136,7 +184,9 @@
           "returnOf": "persist-response",
           "action": "return persistence proof",
           "summary": "The store confirms durable message, trace, and diagnostic writes before the outcome is formatted for the caller.",
-          "data": ["telemetry"]
+          "data": [
+            "telemetry"
+          ]
         },
         {
           "id": "web-pipeline-outcome",
@@ -146,7 +196,10 @@
           "returnOf": "delegate-web-message",
           "action": "return web pipeline outcome",
           "summary": "The pipeline returns the same typed outcome to the websocket control seam for dashboard sessions.",
-          "data": ["operator-input", "telemetry"]
+          "data": [
+            "operator-input",
+            "telemetry"
+          ]
         },
         {
           "id": "web-deliver-response",
@@ -156,7 +209,10 @@
           "returnOf": "submit-web-session-message",
           "action": "deliver web session response",
           "summary": "The dashboard receives the final assistant response or framework-originated terminal failure through the websocket session stream.",
-          "data": ["operator-input", "telemetry"]
+          "data": [
+            "operator-input",
+            "telemetry"
+          ]
         },
         {
           "id": "format-response",
@@ -166,7 +222,10 @@
           "returnOf": "normalize-input",
           "action": "return pipeline outcome",
           "summary": "The connector formats the PipelineOutcome for the original channel without changing agent behavior.",
-          "data": ["operator-input", "telemetry"]
+          "data": [
+            "operator-input",
+            "telemetry"
+          ]
         },
         {
           "id": "deliver-response",
@@ -176,7 +235,10 @@
           "returnOf": "receive-message",
           "action": "deliver final response",
           "summary": "The active surface delivers the final assistant response or framework-originated terminal failure to the operator.",
-          "data": ["operator-input", "telemetry"]
+          "data": [
+            "operator-input",
+            "telemetry"
+          ]
         }
       ],
       "sequenceFrames": [
@@ -184,19 +246,40 @@
           "id": "web-session-frame",
           "type": "transaction",
           "label": "Web session turn",
-          "stepIds": ["submit-web-session-message", "delegate-web-message", "web-pipeline-outcome", "web-deliver-response"]
+          "stepIds": [
+            "submit-web-session-message",
+            "delegate-web-message",
+            "web-pipeline-outcome",
+            "web-deliver-response"
+          ]
         },
         {
           "id": "channel-session-frame",
           "type": "transaction",
           "label": "Connector session turn",
-          "stepIds": ["receive-message", "normalize-input", "format-response", "deliver-response"]
+          "stepIds": [
+            "receive-message",
+            "normalize-input",
+            "format-response",
+            "deliver-response"
+          ]
         },
         {
           "id": "pipeline-core-frame",
           "type": "transaction",
           "label": "Unified pipeline execution",
-          "stepIds": ["resolve-session", "session-resolved", "retrieve-context", "context-returned", "execute-tools", "tool-evidence-returned", "request-model", "model-response", "persist-response", "persistence-confirmed"]
+          "stepIds": [
+            "resolve-session",
+            "session-resolved",
+            "retrieve-context",
+            "context-returned",
+            "execute-tools",
+            "tool-evidence-returned",
+            "request-model",
+            "model-response",
+            "persist-response",
+            "persistence-confirmed"
+          ]
         }
       ],
       "guarantees": [
@@ -209,9 +292,20 @@
         "Provider failures route through LLM fallback/circuit behavior where configured.",
         "Typed proof mismatches trigger guard retries or explicit failure."
       ],
-      "observability": ["pipeline traces", "turn diagnostics", "structured logs", "dashboard events"],
-      "verification": ["Pipeline unit tests", "Channel parity tests", "Behavioral soak suite"],
-      "knownGaps": ["Manual validation remains required for every first-party surface before v1.1.0 release."]
+      "observability": [
+        "pipeline traces",
+        "turn diagnostics",
+        "structured logs",
+        "dashboard events"
+      ],
+      "verification": [
+        "Pipeline unit tests",
+        "Channel parity tests",
+        "Behavioral soak suite"
+      ],
+      "knownGaps": [
+        "Manual validation remains required for every first-party surface before v1.1.0 release."
+      ]
     },
     {
       "id": "dashboard-control",
@@ -219,7 +313,10 @@
       "status": "partial",
       "summary": "The browser dashboard hydrates state through websocket topics and mutates state through websocket control commands backed by shared services.",
       "trigger": "Dashboard loads, navigates to a page, subscribes to topics, or operator activates a dashboard control.",
-      "actors": ["operator", "web-dashboard"],
+      "actors": [
+        "operator",
+        "web-dashboard"
+      ],
       "steps": [
         {
           "id": "subscribe-topics",
@@ -227,7 +324,11 @@
           "to": "websocket-control-plane",
           "action": "subscribe",
           "summary": "The dashboard requests topic snapshots for the active page rather than polling REST endpoints.",
-          "data": ["telemetry", "runtime-config", "public-metadata"]
+          "data": [
+            "telemetry",
+            "runtime-config",
+            "public-metadata"
+          ]
         },
         {
           "id": "build-snapshot",
@@ -235,7 +336,13 @@
           "to": "sqlite-store",
           "action": "compose state",
           "summary": "Topic snapshot producers read shared repositories/services instead of duplicating route logic.",
-          "data": ["runtime-config", "memory-records", "scheduler-state", "telemetry", "public-metadata"]
+          "data": [
+            "runtime-config",
+            "memory-records",
+            "scheduler-state",
+            "telemetry",
+            "public-metadata"
+          ]
         },
         {
           "id": "snapshot-returned",
@@ -243,7 +350,13 @@
           "to": "websocket-control-plane",
           "action": "return topic snapshot data",
           "summary": "Repositories return bounded state for the requested dashboard topic.",
-          "data": ["runtime-config", "memory-records", "scheduler-state", "telemetry", "public-metadata"]
+          "data": [
+            "runtime-config",
+            "memory-records",
+            "scheduler-state",
+            "telemetry",
+            "public-metadata"
+          ]
         },
         {
           "id": "publish-snapshot",
@@ -251,7 +364,13 @@
           "to": "web-dashboard",
           "action": "publish topic snapshot",
           "summary": "The websocket plane publishes the topic snapshot or a typed loading/error state to the dashboard.",
-          "data": ["runtime-config", "memory-records", "scheduler-state", "telemetry", "public-metadata"]
+          "data": [
+            "runtime-config",
+            "memory-records",
+            "scheduler-state",
+            "telemetry",
+            "public-metadata"
+          ]
         },
         {
           "id": "send-control",
@@ -259,7 +378,12 @@
           "to": "websocket-control-plane",
           "action": "send confirmed control command",
           "summary": "Controls such as skills, plugins, roster, cron, sessions, MCP catalog/test/refresh, channels, wallet service tasks, and agency use typed websocket commands.",
-          "data": ["operator-input", "runtime-config", "secrets", "wallet-data"]
+          "data": [
+            "operator-input",
+            "runtime-config",
+            "secrets",
+            "wallet-data"
+          ]
         },
         {
           "id": "delegate-control",
@@ -267,7 +391,11 @@
           "to": "config-keystore",
           "action": "call shared service",
           "summary": "The control plane delegates to central services for validation, persistence, and authority-bearing confirmation.",
-          "data": ["runtime-config", "secrets", "telemetry"]
+          "data": [
+            "runtime-config",
+            "secrets",
+            "telemetry"
+          ]
         },
         {
           "id": "control-result-returned",
@@ -275,7 +403,11 @@
           "to": "websocket-control-plane",
           "action": "return typed service result",
           "summary": "Shared services return acknowledgements or typed errors without dashboard-owned business logic.",
-          "data": ["runtime-config", "secrets", "telemetry"]
+          "data": [
+            "runtime-config",
+            "secrets",
+            "telemetry"
+          ]
         },
         {
           "id": "publish-result",
@@ -283,7 +415,11 @@
           "to": "web-dashboard",
           "action": "return ack/error and refresh events",
           "summary": "The dashboard renders typed acknowledgements, errors, and updated topic state.",
-          "data": ["telemetry", "runtime-config", "public-metadata"]
+          "data": [
+            "telemetry",
+            "runtime-config",
+            "public-metadata"
+          ]
         }
       ],
       "guarantees": [
@@ -296,9 +432,19 @@
         "Unknown controls return typed control errors.",
         "Dead-letter and control failure state must remain visible."
       ],
-      "observability": ["websocket control acks", "topic snapshot events", "dashboard toasts"],
-      "verification": ["Dashboard modularity tests", "Manual browser audit", "No /api loopback tests"],
-      "knownGaps": ["Some Web UI pages remain under active manual validation in the v1.1.0 closure plan."]
+      "observability": [
+        "websocket control acks",
+        "topic snapshot events",
+        "dashboard toasts"
+      ],
+      "verification": [
+        "Dashboard modularity tests",
+        "Manual browser audit",
+        "No /api loopback tests"
+      ],
+      "knownGaps": [
+        "Some Web UI pages remain under active manual validation in the v1.1.0 closure plan."
+      ]
     },
     {
       "id": "first-party-local-control",
@@ -306,7 +452,11 @@
       "status": "partial",
       "summary": "Local first-party process surfaces call application internals and shared services directly instead of using REST or browser-only websocket seams.",
       "trigger": "Operator runs a CLI command or uses the local TUI.",
-      "actors": ["operator", "cli", "tui"],
+      "actors": [
+        "operator",
+        "cli",
+        "tui"
+      ],
       "steps": [
         {
           "id": "invoke-local-surface",
@@ -314,7 +464,10 @@
           "to": "cli",
           "action": "invoke local command",
           "summary": "The operator uses a local process surface that has direct access to Go application packages and local state.",
-          "data": ["operator-input", "runtime-config"]
+          "data": [
+            "operator-input",
+            "runtime-config"
+          ]
         },
         {
           "id": "call-local-service",
@@ -322,7 +475,11 @@
           "to": "sqlite-store",
           "action": "call shared service or repository",
           "summary": "The command uses the same service/repository seam as the daemon instead of calling Roboticus /api routes.",
-          "data": ["runtime-config", "telemetry", "secrets"]
+          "data": [
+            "runtime-config",
+            "telemetry",
+            "secrets"
+          ]
         },
         {
           "id": "local-service-result",
@@ -330,7 +487,11 @@
           "to": "cli",
           "action": "return local service result",
           "summary": "Shared services return typed results or errors to the invoking local surface.",
-          "data": ["runtime-config", "telemetry", "secrets"]
+          "data": [
+            "runtime-config",
+            "telemetry",
+            "secrets"
+          ]
         },
         {
           "id": "run-turn-if-needed",
@@ -338,7 +499,10 @@
           "to": "unified-pipeline",
           "action": "run pipeline",
           "summary": "Interactive local chat uses pipeline.RunPipeline so behavior matches other agent-turn entry points.",
-          "data": ["operator-input", "telemetry"]
+          "data": [
+            "operator-input",
+            "telemetry"
+          ]
         },
         {
           "id": "local-pipeline-outcome",
@@ -346,7 +510,10 @@
           "to": "tui",
           "action": "return pipeline outcome",
           "summary": "The pipeline returns final assistant content, streaming state, or framework-originated terminal failure for local rendering.",
-          "data": ["operator-input", "telemetry"]
+          "data": [
+            "operator-input",
+            "telemetry"
+          ]
         },
         {
           "id": "render-local-result",
@@ -354,7 +521,10 @@
           "to": "operator",
           "action": "render result",
           "summary": "The local surface renders coherent CLI/TUI output, terminal failures, or explicit unsupported-daemon-live-state messages.",
-          "data": ["telemetry", "operator-input"]
+          "data": [
+            "telemetry",
+            "operator-input"
+          ]
         }
       ],
       "guarantees": [
@@ -366,9 +536,20 @@
         "If required state only exists in a running daemon, local commands fail loudly until a non-REST daemon-control seam exists.",
         "Authority-bearing changes require explicit confirmation."
       ],
-      "observability": ["CLI output", "TUI state", "local logs", "command tests"],
-      "verification": ["CLI/TUI no-loopback tests", "Manual TUI chat drill", "CLI taxonomy tests"],
-      "knownGaps": ["TUI implementation is a strict v1.1.0 release gate."]
+      "observability": [
+        "CLI output",
+        "TUI state",
+        "local logs",
+        "command tests"
+      ],
+      "verification": [
+        "CLI/TUI no-loopback tests",
+        "Manual TUI chat drill",
+        "CLI taxonomy tests"
+      ],
+      "knownGaps": [
+        "TUI implementation is a strict v1.1.0 release gate."
+      ]
     },
     {
       "id": "external-api-request",
@@ -376,7 +557,9 @@
       "status": "implemented",
       "summary": "External integration clients may intentionally call /api routes, which must delegate to shared producers/services rather than become internal Roboticus buses.",
       "trigger": "An external client sends an HTTP request to /api/**.",
-      "actors": ["external-api-client"],
+      "actors": [
+        "external-api-client"
+      ],
       "steps": [
         {
           "id": "send-api-request",
@@ -384,7 +567,11 @@
           "to": "api-server",
           "action": "call API route",
           "summary": "The external client intentionally uses an externally addressable route.",
-          "data": ["operator-input", "runtime-config", "telemetry"]
+          "data": [
+            "operator-input",
+            "runtime-config",
+            "telemetry"
+          ]
         },
         {
           "id": "delegate-api-service",
@@ -392,7 +579,12 @@
           "to": "sqlite-store",
           "action": "delegate to shared service or repository",
           "summary": "The route performs transport parsing/formatting and calls the same domain owner as other surfaces.",
-          "data": ["runtime-config", "telemetry", "memory-records", "public-metadata"]
+          "data": [
+            "runtime-config",
+            "telemetry",
+            "memory-records",
+            "public-metadata"
+          ]
         },
         {
           "id": "api-service-result",
@@ -400,7 +592,12 @@
           "to": "api-server",
           "action": "return service result",
           "summary": "Shared services return typed data or errors to the API boundary for external formatting.",
-          "data": ["runtime-config", "telemetry", "memory-records", "public-metadata"]
+          "data": [
+            "runtime-config",
+            "telemetry",
+            "memory-records",
+            "public-metadata"
+          ]
         },
         {
           "id": "return-api-response",
@@ -408,17 +605,31 @@
           "to": "external-api-client",
           "action": "format response",
           "summary": "The route maps typed service results/errors into HTTP responses.",
-          "data": ["telemetry", "public-metadata"]
+          "data": [
+            "telemetry",
+            "public-metadata"
+          ]
         }
       ],
       "guarantees": [
         "/api/** is for external integration only, not internal UI/TUI/CLI control.",
         "API routes must not become agent-turn execution paths unless routed through the pipeline."
       ],
-      "failureBehavior": ["Unauthorized or unsupported mutations should fail closed.", "Off-pipeline exemptions must remain documented."],
-      "observability": ["HTTP logs", "route tests"],
-      "verification": ["API route tests", "Architecture rules audit"],
-      "knownGaps": ["Roboticus still needs a real auth/TLS story before reconsidering internal REST mutation policy."]
+      "failureBehavior": [
+        "Unauthorized or unsupported mutations should fail closed.",
+        "Off-pipeline exemptions must remain documented."
+      ],
+      "observability": [
+        "HTTP logs",
+        "route tests"
+      ],
+      "verification": [
+        "API route tests",
+        "Architecture rules audit"
+      ],
+      "knownGaps": [
+        "Roboticus still needs a real auth/TLS story before reconsidering internal REST mutation policy."
+      ]
     },
     {
       "id": "model-inference",
@@ -426,7 +637,9 @@
       "status": "implemented",
       "summary": "The pipeline asks the LLM service to route, sanitize, execute, observe, and fall back across configured cloud and local model providers.",
       "trigger": "Pipeline reaches inference or benchmark exercise invokes a model.",
-      "actors": ["operator"],
+      "actors": [
+        "operator"
+      ],
       "steps": [
         {
           "id": "prepare-request",
@@ -434,7 +647,12 @@
           "to": "llm-service",
           "action": "prepare inference request",
           "summary": "Messages, tool-call history, context, and model policy are normalized at the LLM boundary.",
-          "data": ["operator-input", "memory-records", "tool-artifacts", "telemetry"]
+          "data": [
+            "operator-input",
+            "memory-records",
+            "tool-artifacts",
+            "telemetry"
+          ]
         },
         {
           "id": "route-cloud",
@@ -442,7 +660,11 @@
           "to": "external-model-providers",
           "action": "call cloud provider",
           "summary": "Cloud route uses configured keys, provider formats, fallback, and circuit state.",
-          "data": ["operator-input", "secrets", "telemetry"]
+          "data": [
+            "operator-input",
+            "secrets",
+            "telemetry"
+          ]
         },
         {
           "id": "cloud-provider-result",
@@ -450,7 +672,11 @@
           "to": "llm-service",
           "action": "return cloud provider result",
           "summary": "Cloud providers return model output, tool calls, usage, or typed provider errors.",
-          "data": ["operator-input", "secrets", "telemetry"]
+          "data": [
+            "operator-input",
+            "secrets",
+            "telemetry"
+          ]
         },
         {
           "id": "route-local",
@@ -458,7 +684,10 @@
           "to": "local-model-provider",
           "action": "call local provider",
           "summary": "Local route uses operator-managed local inference servers and records host/resource-sensitive latency.",
-          "data": ["operator-input", "telemetry"]
+          "data": [
+            "operator-input",
+            "telemetry"
+          ]
         },
         {
           "id": "local-provider-result",
@@ -466,7 +695,10 @@
           "to": "llm-service",
           "action": "return local provider result",
           "summary": "Local providers return model output or typed reachability/resource failures.",
-          "data": ["operator-input", "telemetry"]
+          "data": [
+            "operator-input",
+            "telemetry"
+          ]
         },
         {
           "id": "record-route",
@@ -474,7 +706,9 @@
           "to": "observability-system",
           "action": "record model route and latency",
           "summary": "Final provider/model, failed attempts, framework latency, model latency, retries, and fallback are observable.",
-          "data": ["telemetry"]
+          "data": [
+            "telemetry"
+          ]
         },
         {
           "id": "return-inference-result",
@@ -482,7 +716,11 @@
           "to": "unified-pipeline",
           "action": "return inference result",
           "summary": "The LLM service returns the selected final route, content/tool calls, and provider diagnostics to the pipeline.",
-          "data": ["operator-input", "tool-artifacts", "telemetry"]
+          "data": [
+            "operator-input",
+            "tool-artifacts",
+            "telemetry"
+          ]
         }
       ],
       "guarantees": [
@@ -494,9 +732,22 @@
         "Provider credit exhaustion, auth failures, and local model unreachable states are classified and surfaced.",
         "Repeated local-provider unreachable errors should skip same-provider models in benchmark exercise."
       ],
-      "observability": ["model route", "provider/model fields", "model latency", "framework latency", "fallback logs"],
-      "verification": ["LLM unit tests", "Model benchmark exercise", "Local and DeepSeek behavior soaks"],
-      "knownGaps": ["Benchmark execution correctness for generated code is planned in the v1.1.0 roadmap.", "The daemon's local-first embedding-provider resolution and boot-time reachability probe against local-model-provider is a startup-phase behavior (not a per-turn inference step); it determines the embedding tier reported on all status surfaces and is documented in the daemon-runtime node observability."]
+      "observability": [
+        "model route",
+        "provider/model fields",
+        "model latency",
+        "framework latency",
+        "fallback logs"
+      ],
+      "verification": [
+        "LLM unit tests",
+        "Model benchmark exercise",
+        "Local and DeepSeek behavior soaks"
+      ],
+      "knownGaps": [
+        "Benchmark execution correctness for generated code is planned in the v1.1.0 roadmap.",
+        "The daemon's local-first embedding-provider resolution and boot-time reachability probe against local-model-provider is a startup-phase behavior (not a per-turn inference step); it determines the embedding tier reported on all status surfaces and is documented in the daemon-runtime node observability."
+      ]
     },
     {
       "id": "memory-lifecycle",
@@ -504,7 +755,9 @@
       "status": "implemented",
       "summary": "The pipeline and background services retrieve, persist, curate, index, and repair memory records in the local SQLite store.",
       "trigger": "Pipeline prepares context, completes a turn, or background memory curation runs.",
-      "actors": ["operator"],
+      "actors": [
+        "operator"
+      ],
       "steps": [
         {
           "id": "request-memory",
@@ -512,7 +765,10 @@
           "to": "memory-system",
           "action": "retrieve relevant memory",
           "summary": "The pipeline requests scoped memory context and retrieval artifacts.",
-          "data": ["operator-input", "memory-records"]
+          "data": [
+            "operator-input",
+            "memory-records"
+          ]
         },
         {
           "id": "query-store",
@@ -520,7 +776,10 @@
           "to": "sqlite-store",
           "action": "query memory repositories",
           "summary": "Memory repositories search working, episodic, semantic, FTS/vector, and relationship records.",
-          "data": ["memory-records", "telemetry"]
+          "data": [
+            "memory-records",
+            "telemetry"
+          ]
         },
         {
           "id": "memory-records-returned",
@@ -528,7 +787,10 @@
           "to": "memory-system",
           "action": "return memory records",
           "summary": "The store returns scoped memory records, search metadata, freshness, and diagnostics.",
-          "data": ["memory-records", "telemetry"]
+          "data": [
+            "memory-records",
+            "telemetry"
+          ]
         },
         {
           "id": "memory-context-returned",
@@ -536,7 +798,10 @@
           "to": "unified-pipeline",
           "action": "return memory context",
           "summary": "Memory services return bounded context and citations to the pipeline.",
-          "data": ["memory-records", "telemetry"]
+          "data": [
+            "memory-records",
+            "telemetry"
+          ]
         },
         {
           "id": "ingest-turn",
@@ -544,7 +809,11 @@
           "to": "memory-system",
           "action": "post-turn ingest",
           "summary": "Post-turn processing stores durable memory as appropriate.",
-          "data": ["operator-input", "memory-records", "telemetry"]
+          "data": [
+            "operator-input",
+            "memory-records",
+            "telemetry"
+          ]
         },
         {
           "id": "ingest-confirmed",
@@ -552,7 +821,10 @@
           "to": "unified-pipeline",
           "action": "return ingest diagnostics",
           "summary": "Post-turn memory processing returns stored/skipped decisions and structured diagnostics.",
-          "data": ["memory-records", "telemetry"]
+          "data": [
+            "memory-records",
+            "telemetry"
+          ]
         },
         {
           "id": "curate-repair",
@@ -560,7 +832,10 @@
           "to": "sqlite-store",
           "action": "curate and repair memory",
           "summary": "Background maintenance dedupes, indexes, prunes, repairs memory state, and rebuilds the knowledge-graph clusters (phaseClustering) over the freshly-backfilled embeddings, persisting a wholesale-replaced grouping.",
-          "data": ["memory-records", "telemetry"]
+          "data": [
+            "memory-records",
+            "telemetry"
+          ]
         },
         {
           "id": "curation-result",
@@ -568,17 +843,32 @@
           "to": "memory-system",
           "action": "return curation result",
           "summary": "The store returns maintenance counts and repair outcomes for observability.",
-          "data": ["memory-records", "telemetry"]
+          "data": [
+            "memory-records",
+            "telemetry"
+          ]
         }
       ],
       "guarantees": [
         "Memory is scoped and does not override cross-channel consent.",
         "Tests use isolated stores rather than production memory DBs."
       ],
-      "failureBehavior": ["Database corruption or FTS errors must fail loud and point at repair/backup paths."],
-      "observability": ["memory curation logs", "retrieval artifacts", "memory dashboard topics"],
-      "verification": ["Memory tests", "FTS repair tests", "Memory recall soaks"],
-      "knownGaps": ["Production backup and repair automation remains an ongoing hardening area."]
+      "failureBehavior": [
+        "Database corruption or FTS errors must fail loud and point at repair/backup paths."
+      ],
+      "observability": [
+        "memory curation logs",
+        "retrieval artifacts",
+        "memory dashboard topics"
+      ],
+      "verification": [
+        "Memory tests",
+        "FTS repair tests",
+        "Memory recall soaks"
+      ],
+      "knownGaps": [
+        "Production backup and repair automation remains an ongoing hardening area."
+      ]
     },
     {
       "id": "scheduler-execution",
@@ -586,7 +876,9 @@
       "status": "partial",
       "summary": "Cron and heartbeat jobs are persisted, leased, executed, reported, and routed through central services rather than owning agent business logic.",
       "trigger": "Scheduler detects due cron/heartbeat work.",
-      "actors": ["operator"],
+      "actors": [
+        "operator"
+      ],
       "steps": [
         {
           "id": "load-due-jobs",
@@ -594,7 +886,10 @@
           "to": "sqlite-store",
           "action": "lease due jobs",
           "summary": "Scheduler uses durable job state and leases to coordinate due work.",
-          "data": ["scheduler-state", "telemetry"]
+          "data": [
+            "scheduler-state",
+            "telemetry"
+          ]
         },
         {
           "id": "due-jobs-returned",
@@ -602,7 +897,10 @@
           "to": "scheduler",
           "action": "return leased jobs",
           "summary": "The store returns leased due jobs or an empty result with lease diagnostics.",
-          "data": ["scheduler-state", "telemetry"]
+          "data": [
+            "scheduler-state",
+            "telemetry"
+          ]
         },
         {
           "id": "execute-job",
@@ -610,7 +908,11 @@
           "to": "unified-pipeline",
           "action": "run scheduled agent work",
           "summary": "Agent behavior still executes through the pipeline or agency executor, not scheduler-local business logic.",
-          "data": ["operator-input", "scheduler-state", "telemetry"]
+          "data": [
+            "operator-input",
+            "scheduler-state",
+            "telemetry"
+          ]
         },
         {
           "id": "job-outcome-returned",
@@ -618,7 +920,11 @@
           "to": "scheduler",
           "action": "return scheduled outcome",
           "summary": "The pipeline returns assistant output, typed terminal failure, or execution diagnostics for the scheduled job.",
-          "data": ["operator-input", "scheduler-state", "telemetry"]
+          "data": [
+            "operator-input",
+            "scheduler-state",
+            "telemetry"
+          ]
         },
         {
           "id": "notify-result",
@@ -626,7 +932,11 @@
           "to": "external-channel-adapters",
           "action": "emit notification",
           "summary": "Scheduled outputs are delivered through configured channel adapters and recorded.",
-          "data": ["scheduler-state", "operator-input", "telemetry"]
+          "data": [
+            "scheduler-state",
+            "operator-input",
+            "telemetry"
+          ]
         },
         {
           "id": "notification-result",
@@ -634,7 +944,11 @@
           "to": "scheduler",
           "action": "return notification result",
           "summary": "Adapters return delivery acknowledgements or typed delivery failures.",
-          "data": ["scheduler-state", "operator-input", "telemetry"]
+          "data": [
+            "scheduler-state",
+            "operator-input",
+            "telemetry"
+          ]
         },
         {
           "id": "record-execution",
@@ -642,7 +956,10 @@
           "to": "sqlite-store",
           "action": "persist execution state",
           "summary": "Execution result, failure, retry, and next-run state are recorded durably.",
-          "data": ["scheduler-state", "telemetry"]
+          "data": [
+            "scheduler-state",
+            "telemetry"
+          ]
         },
         {
           "id": "execution-state-confirmed",
@@ -650,7 +967,10 @@
           "to": "scheduler",
           "action": "return execution persistence proof",
           "summary": "The store confirms next-run, retry, and execution history updates.",
-          "data": ["scheduler-state", "telemetry"]
+          "data": [
+            "scheduler-state",
+            "telemetry"
+          ]
         }
       ],
       "guarantees": [
@@ -658,10 +978,23 @@
         "Missed jobs and manual run behavior are observable.",
         "Cron lifecycle has creation, persistence, pickup, execution, and notification coverage."
       ],
-      "failureBehavior": ["Missed notifications, lease failures, and due-job execution errors must surface to logs/UI/scorecards."],
-      "observability": ["cron state topics", "scheduler logs", "dead-letter queue", "execution history"],
-      "verification": ["Scheduler tests", "Cron lifecycle manual audit", "Scheduled agency soaks"],
-      "knownGaps": ["Morning cron notification failures remain a historically observed failure family."]
+      "failureBehavior": [
+        "Missed notifications, lease failures, and due-job execution errors must surface to logs/UI/scorecards."
+      ],
+      "observability": [
+        "cron state topics",
+        "scheduler logs",
+        "dead-letter queue",
+        "execution history"
+      ],
+      "verification": [
+        "Scheduler tests",
+        "Cron lifecycle manual audit",
+        "Scheduled agency soaks"
+      ],
+      "knownGaps": [
+        "Morning cron notification failures remain a historically observed failure family."
+      ]
     },
     {
       "id": "agency-execution",
@@ -669,7 +1002,9 @@
       "status": "partial",
       "summary": "The runtime discovers useful work, classifies policy, requests confirmation according to agency/autonomy levels, executes through canonical seams, and audits outcomes.",
       "trigger": "Scheduler, operator, or agency cadence asks Roboticus to look for proactive work.",
-      "actors": ["operator"],
+      "actors": [
+        "operator"
+      ],
       "steps": [
         {
           "id": "discover-candidates",
@@ -677,7 +1012,11 @@
           "to": "memory-system",
           "action": "discover work candidates",
           "summary": "Agency inspects permitted scopes for useful work without hallucinating unavailable context.",
-          "data": ["memory-records", "runtime-config", "telemetry"]
+          "data": [
+            "memory-records",
+            "runtime-config",
+            "telemetry"
+          ]
         },
         {
           "id": "candidate-evidence-returned",
@@ -685,7 +1024,11 @@
           "to": "agency-service",
           "action": "return candidate evidence",
           "summary": "Memory and state services return grounded candidate evidence or an explicit empty candidate set.",
-          "data": ["memory-records", "runtime-config", "telemetry"]
+          "data": [
+            "memory-records",
+            "runtime-config",
+            "telemetry"
+          ]
         },
         {
           "id": "classify-policy",
@@ -693,7 +1036,10 @@
           "to": "config-keystore",
           "action": "apply agency/autonomy policy",
           "summary": "Policy disposition respects slider levels, action classes, scopes, budgets, quiet hours, and notification rules.",
-          "data": ["runtime-config", "telemetry"]
+          "data": [
+            "runtime-config",
+            "telemetry"
+          ]
         },
         {
           "id": "policy-disposition-returned",
@@ -701,7 +1047,10 @@
           "to": "agency-service",
           "action": "return policy disposition",
           "summary": "Central policy returns allow, ask, block, or defer decisions with audit details.",
-          "data": ["runtime-config", "telemetry"]
+          "data": [
+            "runtime-config",
+            "telemetry"
+          ]
         },
         {
           "id": "execute-agency-task",
@@ -709,7 +1058,10 @@
           "to": "unified-pipeline",
           "action": "execute approved work",
           "summary": "Approved work executes through the pipeline so behavior remains connector-agnostic.",
-          "data": ["operator-input", "telemetry"]
+          "data": [
+            "operator-input",
+            "telemetry"
+          ]
         },
         {
           "id": "agency-pipeline-outcome",
@@ -717,7 +1069,10 @@
           "to": "agency-service",
           "action": "return agency execution outcome",
           "summary": "The pipeline returns execution output, terminal failure, or typed blocker for audit and notification.",
-          "data": ["operator-input", "telemetry"]
+          "data": [
+            "operator-input",
+            "telemetry"
+          ]
         },
         {
           "id": "audit-agency-task",
@@ -725,7 +1080,11 @@
           "to": "sqlite-store",
           "action": "persist audit record",
           "summary": "Candidate, evidence, disposition, confirmation, outcome, and notification state are persisted.",
-          "data": ["runtime-config", "scheduler-state", "telemetry"]
+          "data": [
+            "runtime-config",
+            "scheduler-state",
+            "telemetry"
+          ]
         },
         {
           "id": "agency-audit-confirmed",
@@ -733,7 +1092,11 @@
           "to": "agency-service",
           "action": "return audit persistence proof",
           "summary": "The store confirms the candidate decision and outcome evidence were recorded.",
-          "data": ["runtime-config", "scheduler-state", "telemetry"]
+          "data": [
+            "runtime-config",
+            "scheduler-state",
+            "telemetry"
+          ]
         }
       ],
       "guarantees": [
@@ -741,10 +1104,22 @@
         "Cloud token budget controls are part of authority-bearing agency configuration.",
         "Agency execution uses the same pipeline as other agent work."
       ],
-      "failureBehavior": ["Unsafe or unconfirmed tasks are blocked; missing permissions produce operator-visible instructions rather than false capability denials."],
-      "observability": ["agency audit records", "policy disposition", "operator notifications"],
-      "verification": ["Agency policy tests", "Autonomy slider tests", "Agency behavior soaks"],
-      "knownGaps": ["Full useful-work discovery and autonomous execution evidence remains release-scope work."]
+      "failureBehavior": [
+        "Unsafe or unconfirmed tasks are blocked; missing permissions produce operator-visible instructions rather than false capability denials."
+      ],
+      "observability": [
+        "agency audit records",
+        "policy disposition",
+        "operator notifications"
+      ],
+      "verification": [
+        "Agency policy tests",
+        "Autonomy slider tests",
+        "Agency behavior soaks"
+      ],
+      "knownGaps": [
+        "Full useful-work discovery and autonomous execution evidence remains release-scope work."
+      ]
     },
     {
       "id": "skill-plugin-lifecycle",
@@ -752,7 +1127,11 @@
       "status": "partial",
       "summary": "Skills and plugins are loaded, cataloged, installed, activated, edited, deleted, and tracked through shared state rather than dashboard-only logic.",
       "trigger": "Operator manages a skill/plugin from CLI, dashboard, or release setup.",
-      "actors": ["operator", "cli", "web-dashboard"],
+      "actors": [
+        "operator",
+        "cli",
+        "web-dashboard"
+      ],
       "steps": [
         {
           "id": "load-catalog",
@@ -760,7 +1139,11 @@
           "to": "sqlite-store",
           "action": "load installed and catalog state",
           "summary": "Installed skill state, registry catalog, usage, and source metadata come from shared repositories/services.",
-          "data": ["public-metadata", "runtime-config", "telemetry"]
+          "data": [
+            "public-metadata",
+            "runtime-config",
+            "telemetry"
+          ]
         },
         {
           "id": "catalog-state-returned",
@@ -768,7 +1151,11 @@
           "to": "skill-plugin-system",
           "action": "return catalog state",
           "summary": "The store returns installed/catalog state, usage counts, last-used data, and source metadata.",
-          "data": ["public-metadata", "runtime-config", "telemetry"]
+          "data": [
+            "public-metadata",
+            "runtime-config",
+            "telemetry"
+          ]
         },
         {
           "id": "install-item",
@@ -776,7 +1163,11 @@
           "to": "skill-plugin-system",
           "action": "install or update item",
           "summary": "Dashboard controls delegate to shared skill/plugin services and validate manifest/source contracts.",
-          "data": ["public-metadata", "tool-artifacts", "telemetry"]
+          "data": [
+            "public-metadata",
+            "tool-artifacts",
+            "telemetry"
+          ]
         },
         {
           "id": "install-result-returned",
@@ -784,7 +1175,11 @@
           "to": "websocket-control-plane",
           "action": "return install result",
           "summary": "The skill/plugin service returns install success or manifest/source-specific typed failure.",
-          "data": ["public-metadata", "tool-artifacts", "telemetry"]
+          "data": [
+            "public-metadata",
+            "tool-artifacts",
+            "telemetry"
+          ]
         },
         {
           "id": "persist-skill-state",
@@ -792,7 +1187,11 @@
           "to": "sqlite-store",
           "action": "persist state and usage",
           "summary": "Activation, usage count, last-used, and composition metadata are stored durably.",
-          "data": ["public-metadata", "runtime-config", "telemetry"]
+          "data": [
+            "public-metadata",
+            "runtime-config",
+            "telemetry"
+          ]
         },
         {
           "id": "skill-state-confirmed",
@@ -800,7 +1199,11 @@
           "to": "skill-plugin-system",
           "action": "return state persistence proof",
           "summary": "The store confirms skill/plugin state updates and usage evidence.",
-          "data": ["public-metadata", "runtime-config", "telemetry"]
+          "data": [
+            "public-metadata",
+            "runtime-config",
+            "telemetry"
+          ]
         },
         {
           "id": "use-skill",
@@ -808,7 +1211,11 @@
           "to": "skill-plugin-system",
           "action": "resolve skill context",
           "summary": "The pipeline consumes skill context as part of agent-turn behavior.",
-          "data": ["operator-input", "public-metadata", "telemetry"]
+          "data": [
+            "operator-input",
+            "public-metadata",
+            "telemetry"
+          ]
         },
         {
           "id": "skill-context-returned",
@@ -816,7 +1223,11 @@
           "to": "unified-pipeline",
           "action": "return skill context",
           "summary": "The skill/plugin service returns bounded skill context and usage evidence to the pipeline.",
-          "data": ["operator-input", "public-metadata", "telemetry"]
+          "data": [
+            "operator-input",
+            "public-metadata",
+            "telemetry"
+          ]
         }
       ],
       "guarantees": [
@@ -824,10 +1235,21 @@
         "Catalog failures are user-visible and manifest-specific.",
         "Usage and last-used data are not dashboard-only placeholders."
       ],
-      "failureBehavior": ["Missing plugin manifests or broken catalog entries return concrete installation errors."],
-      "observability": ["skill usage", "catalog install errors", "dashboard topic snapshots"],
-      "verification": ["Skill/plugin tests", "Manual skills UI audit"],
-      "knownGaps": ["Official hosted plugin entries now publish source metadata; public site deploy and live catalog install smoke remain release evidence."]
+      "failureBehavior": [
+        "Missing plugin manifests or broken catalog entries return concrete installation errors."
+      ],
+      "observability": [
+        "skill usage",
+        "catalog install errors",
+        "dashboard topic snapshots"
+      ],
+      "verification": [
+        "Skill/plugin tests",
+        "Manual skills UI audit"
+      ],
+      "knownGaps": [
+        "Official hosted plugin entries now publish source metadata; public site deploy and live catalog install smoke remain release evidence."
+      ]
     },
     {
       "id": "tool-execution",
@@ -835,7 +1257,9 @@
       "status": "implemented",
       "summary": "Tool calls, MCP resources, and plugin-backed tools are resolved through shared tool surfaces and recorded as typed evidence.",
       "trigger": "Pipeline inference selects or requires a tool call.",
-      "actors": ["operator"],
+      "actors": [
+        "operator"
+      ],
       "steps": [
         {
           "id": "select-tool",
@@ -843,7 +1267,11 @@
           "to": "mcp-system",
           "action": "select available tool surface",
           "summary": "The pipeline exposes and constrains tool availability instead of connectors deciding locally.",
-          "data": ["operator-input", "runtime-config", "public-metadata"]
+          "data": [
+            "operator-input",
+            "runtime-config",
+            "public-metadata"
+          ]
         },
         {
           "id": "run-tool",
@@ -851,7 +1279,10 @@
           "to": "sqlite-store",
           "action": "run tool and persist result",
           "summary": "Tool results and typed proofs are captured for verifier and guard use.",
-          "data": ["tool-artifacts", "telemetry"]
+          "data": [
+            "tool-artifacts",
+            "telemetry"
+          ]
         },
         {
           "id": "tool-result-returned",
@@ -859,7 +1290,10 @@
           "to": "mcp-system",
           "action": "return persisted tool result",
           "summary": "Tool execution returns typed observations, errors, and durable proof identifiers.",
-          "data": ["tool-artifacts", "telemetry"]
+          "data": [
+            "tool-artifacts",
+            "telemetry"
+          ]
         },
         {
           "id": "tool-evidence-to-pipeline",
@@ -867,7 +1301,10 @@
           "to": "unified-pipeline",
           "action": "return tool evidence",
           "summary": "The tool surface returns evidence to the pipeline for guard checks and final answer grounding.",
-          "data": ["tool-artifacts", "telemetry"]
+          "data": [
+            "tool-artifacts",
+            "telemetry"
+          ]
         },
         {
           "id": "verify-tool-claim",
@@ -875,7 +1312,10 @@
           "to": "observability-system",
           "action": "verify proof versus claim",
           "summary": "Artifact and tool claims are checked against typed evidence before finalization.",
-          "data": ["tool-artifacts", "telemetry"]
+          "data": [
+            "tool-artifacts",
+            "telemetry"
+          ]
         },
         {
           "id": "tool-claim-verdict",
@@ -883,7 +1323,10 @@
           "to": "unified-pipeline",
           "action": "return proof verdict",
           "summary": "Verification returns pass, retry, or fail-closed evidence disposition to the pipeline.",
-          "data": ["tool-artifacts", "telemetry"]
+          "data": [
+            "tool-artifacts",
+            "telemetry"
+          ]
         }
       ],
       "guarantees": [
@@ -891,10 +1334,22 @@
         "Artifact write/read claims require typed evidence.",
         "Tool availability is inherited across connectors through the pipeline."
       ],
-      "failureBehavior": ["Missing proof produces guard retry or typed terminal failure."],
-      "observability": ["tool evidence", "guard reasons", "trace artifacts"],
-      "verification": ["Tool-use tests", "Artifact truth soaks", "Guard tests"],
-      "knownGaps": ["Tool-call history poisoning remains a high-value regression family."]
+      "failureBehavior": [
+        "Missing proof produces guard retry or typed terminal failure."
+      ],
+      "observability": [
+        "tool evidence",
+        "guard reasons",
+        "trace artifacts"
+      ],
+      "verification": [
+        "Tool-use tests",
+        "Artifact truth soaks",
+        "Guard tests"
+      ],
+      "knownGaps": [
+        "Tool-call history poisoning remains a high-value regression family."
+      ]
     },
     {
       "id": "media-turn",
@@ -902,7 +1357,12 @@
       "status": "partial",
       "summary": "Audio, speech, camera frames, images, and files become canonical multimodal message parts before entering the same pipeline as text turns.",
       "trigger": "Operator uses voice conversation, camera capture, or multimodal input.",
-      "actors": ["operator", "cli", "web-dashboard", "external-channel-adapters"],
+      "actors": [
+        "operator",
+        "cli",
+        "web-dashboard",
+        "external-channel-adapters"
+      ],
       "steps": [
         {
           "id": "select-media-device",
@@ -910,7 +1370,10 @@
           "to": "media-services",
           "action": "inspect and select media device",
           "summary": "The runtime presents microphones, audio outputs, cameras, and capture sources by provider, ID, and name so the operator can choose the intended device before capture or playback.",
-          "data": ["runtime-config", "media-capture"]
+          "data": [
+            "runtime-config",
+            "media-capture"
+          ]
         },
         {
           "id": "capture-media",
@@ -918,7 +1381,9 @@
           "to": "media-services",
           "action": "grant consent and capture media",
           "summary": "The runtime captures audio or camera frames only with explicit permission and records provenance.",
-          "data": ["media-capture"]
+          "data": [
+            "media-capture"
+          ]
         },
         {
           "id": "captured-media-returned",
@@ -926,7 +1391,10 @@
           "to": "operator",
           "action": "return capture state",
           "summary": "Media services return captured media metadata, selected device evidence, or typed permission/device failure.",
-          "data": ["media-capture", "telemetry"]
+          "data": [
+            "media-capture",
+            "telemetry"
+          ]
         },
         {
           "id": "normalize-transport-media",
@@ -934,7 +1402,11 @@
           "to": "media-services",
           "action": "prepare channel media",
           "summary": "Web session controls and external channels attach transport-normalized media metadata or bytes; internal/mediaingress converts those attachments into canonical content parts and invokes runtime STT where needed. Channel-native compressed audio such as Ogg/Opus is normalized in the runtime voice service before whisper.cpp or another STT backend receives it.",
-          "data": ["media-capture", "operator-input", "telemetry"]
+          "data": [
+            "media-capture",
+            "operator-input",
+            "telemetry"
+          ]
         },
         {
           "id": "normalized-media-returned",
@@ -942,7 +1414,11 @@
           "to": "web-dashboard",
           "action": "return normalized media parts",
           "summary": "Media ingress returns canonical content parts, transcripts, or typed normalization failures to the initiating surface/runtime seam.",
-          "data": ["media-capture", "operator-input", "telemetry"]
+          "data": [
+            "media-capture",
+            "operator-input",
+            "telemetry"
+          ]
         },
         {
           "id": "process-media",
@@ -950,7 +1426,11 @@
           "to": "llm-service",
           "action": "transcribe or route vision content",
           "summary": "STT, TTS, and vision-capable model routing are service-owned, not connector-owned. Camera vision proof captures through internal/camera and then submits canonical camera_frame parts through the normal pipeline rather than using a direct LLM shortcut.",
-          "data": ["media-capture", "operator-input", "telemetry"]
+          "data": [
+            "media-capture",
+            "operator-input",
+            "telemetry"
+          ]
         },
         {
           "id": "media-processing-result",
@@ -958,7 +1438,11 @@
           "to": "media-services",
           "action": "return transcript or vision description",
           "summary": "The model/service boundary returns media-derived text, route attribution, latency, or typed provider/backend failures.",
-          "data": ["media-capture", "operator-input", "telemetry"]
+          "data": [
+            "media-capture",
+            "operator-input",
+            "telemetry"
+          ]
         },
         {
           "id": "create-message-parts",
@@ -966,7 +1450,10 @@
           "to": "unified-pipeline",
           "action": "submit canonical content parts",
           "summary": "Media becomes canonical message parts with metadata, permission, storage reference, and retention state.",
-          "data": ["media-capture", "operator-input"]
+          "data": [
+            "media-capture",
+            "operator-input"
+          ]
         },
         {
           "id": "media-turn-outcome",
@@ -974,7 +1461,11 @@
           "to": "media-services",
           "action": "return canonical assistant response",
           "summary": "The pipeline returns final assistant content or framework-originated terminal failure before optional media egress.",
-          "data": ["media-capture", "operator-input", "telemetry"]
+          "data": [
+            "media-capture",
+            "operator-input",
+            "telemetry"
+          ]
         },
         {
           "id": "speak-response",
@@ -982,7 +1473,10 @@
           "to": "operator",
           "action": "synthesize and play response",
           "summary": "After the canonical assistant response exists, shared media egress prepares optional TTS audio for capable surfaces. Surfaces transport those bytes or render explicit fallback text; they do not choose TTS policy or synthesize locally.",
-          "data": ["media-capture", "operator-input"]
+          "data": [
+            "media-capture",
+            "operator-input"
+          ]
         }
       ],
       "guarantees": [
@@ -994,10 +1488,25 @@
         "Full voice is not complete until bidirectional audible conversation works.",
         "Vision is not complete until a real captured frame grounds a response or action."
       ],
-      "failureBehavior": ["Unavailable devices, denied permissions, and missing backends produce typed operator-visible failures."],
-      "observability": ["Selected media devices", "STT/TTS latency", "camera consent state", "media processing latency", "retention decisions"],
-      "verification": ["Voice/camera tests", "Media device inventory drill", "Manual audible voice drill", "Manual camera vision drill"],
-      "knownGaps": ["Live media UX is a strict v1.1.0 release gate."]
+      "failureBehavior": [
+        "Unavailable devices, denied permissions, and missing backends produce typed operator-visible failures."
+      ],
+      "observability": [
+        "Selected media devices",
+        "STT/TTS latency",
+        "camera consent state",
+        "media processing latency",
+        "retention decisions"
+      ],
+      "verification": [
+        "Voice/camera tests",
+        "Media device inventory drill",
+        "Manual audible voice drill",
+        "Manual camera vision drill"
+      ],
+      "knownGaps": [
+        "Live media UX is a strict v1.1.0 release gate."
+      ]
     },
     {
       "id": "mail-operations",
@@ -1005,7 +1514,9 @@
       "status": "partial",
       "summary": "IMAP, POP3, and SMTP operations use standard mail protocols, allowing Proton Bridge to work as local IMAP/SMTP without special provider logic.",
       "trigger": "Operator configures or requests mail integration.",
-      "actors": ["operator"],
+      "actors": [
+        "operator"
+      ],
       "steps": [
         {
           "id": "configure-mail",
@@ -1013,7 +1524,11 @@
           "to": "config-keystore",
           "action": "store mail settings and credentials",
           "summary": "Mail credentials and endpoints are configured explicitly through local config/keystore paths.",
-          "data": ["mail-content", "secrets", "runtime-config"]
+          "data": [
+            "mail-content",
+            "secrets",
+            "runtime-config"
+          ]
         },
         {
           "id": "build-mail-runtime-config",
@@ -1021,7 +1536,11 @@
           "to": "mail-service",
           "action": "translate mail config",
           "summary": "Daemon startup and first-party smoke commands use the same runtime-owned translation from channels.email config plus keystore credentials into mail service configuration.",
-          "data": ["runtime-config", "secrets", "telemetry"]
+          "data": [
+            "runtime-config",
+            "secrets",
+            "telemetry"
+          ]
         },
         {
           "id": "mail-runtime-config-ready",
@@ -1029,7 +1548,11 @@
           "to": "config-keystore",
           "action": "return mail runtime config status",
           "summary": "The mail service returns configured, enabled, reachable, credential-proof, or typed failure state.",
-          "data": ["runtime-config", "secrets", "telemetry"]
+          "data": [
+            "runtime-config",
+            "secrets",
+            "telemetry"
+          ]
         },
         {
           "id": "receive-mail",
@@ -1037,7 +1560,11 @@
           "to": "external-channel-adapters",
           "action": "receive messages",
           "summary": "Mail content is fetched via IMAP or POP3 and normalized for channel/runtime processing. Daemon IMAP polling searches unread mail; release smoke can explicitly search all IMAP messages with a subject filter to prove existing test mail without depending on read state.",
-          "data": ["mail-content", "secrets", "telemetry"]
+          "data": [
+            "mail-content",
+            "secrets",
+            "telemetry"
+          ]
         },
         {
           "id": "mail-messages-returned",
@@ -1045,7 +1572,11 @@
           "to": "mail-service",
           "action": "return normalized channel messages",
           "summary": "Adapters return normalized mail messages, skipped-message counts, and typed receive failures.",
-          "data": ["mail-content", "secrets", "telemetry"]
+          "data": [
+            "mail-content",
+            "secrets",
+            "telemetry"
+          ]
         },
         {
           "id": "read-inbox-on-demand",
@@ -1053,7 +1584,11 @@
           "to": "mail-service",
           "action": "read recent inbox (read-only)",
           "summary": "The agent's read_inbox tool calls ListRecent to fetch recent messages (last N days, BODY.PEEK so mail is never marked seen, bounded bodies) for summarization. This is a direct read of the configured mailbox, not inbound channel intake, and does not apply the sender allowlist.",
-          "data": ["mail-content", "secrets", "telemetry"]
+          "data": [
+            "mail-content",
+            "secrets",
+            "telemetry"
+          ]
         },
         {
           "id": "read-inbox-returned",
@@ -1061,7 +1596,10 @@
           "to": "tool-evidence-engine",
           "action": "return recent messages",
           "summary": "Returns from/subject/date and bounded full bodies for the agent to summarize; verified live against a Proton Bridge.",
-          "data": ["mail-content", "telemetry"]
+          "data": [
+            "mail-content",
+            "telemetry"
+          ]
         },
         {
           "id": "send-mail",
@@ -1069,7 +1607,11 @@
           "to": "operator",
           "action": "send SMTP output",
           "summary": "SMTP send operations use configured endpoints and record typed outcome/failure state.",
-          "data": ["mail-content", "secrets", "telemetry"]
+          "data": [
+            "mail-content",
+            "secrets",
+            "telemetry"
+          ]
         },
         {
           "id": "mail-send-result",
@@ -1077,7 +1619,10 @@
           "to": "mail-service",
           "action": "return delivery observation",
           "summary": "The operator or smoke harness records delivery evidence or the service records a typed send failure.",
-          "data": ["mail-content", "telemetry"]
+          "data": [
+            "mail-content",
+            "telemetry"
+          ]
         }
       ],
       "guarantees": [
@@ -1085,10 +1630,21 @@
         "Mail sender allowlists are optional mailbox filters. Empty mail sender allowlists accept mailbox-delivered mail; populated allowlists compare normalized From email addresses instead of raw display headers.",
         "Mail remains critical data with secret redaction and explicit setup."
       ],
-      "failureBehavior": ["Auth, connection, parse, and send failures are typed and surfaced."],
-      "observability": ["mail smoke evidence", "typed mail failures"],
-      "verification": ["Mail tests", "roboticus channels mail-smoke", "Live IMAP/POP3/SMTP smoke"],
-      "knownGaps": ["Live mail smoke remains a release gate."]
+      "failureBehavior": [
+        "Auth, connection, parse, and send failures are typed and surfaced."
+      ],
+      "observability": [
+        "mail smoke evidence",
+        "typed mail failures"
+      ],
+      "verification": [
+        "Mail tests",
+        "roboticus channels mail-smoke",
+        "Live IMAP/POP3/SMTP smoke"
+      ],
+      "knownGaps": [
+        "Live mail smoke remains a release gate."
+      ]
     },
     {
       "id": "first-party-state-sync",
@@ -1096,7 +1652,12 @@
       "status": "partial",
       "summary": "Dashboard pages hydrate and update from topic snapshots/events, while local CLI/TUI use local service seams for state that is available in process.",
       "trigger": "UI page navigation, refresh, reconnect, or domain event.",
-      "actors": ["operator", "web-dashboard", "cli", "tui"],
+      "actors": [
+        "operator",
+        "web-dashboard",
+        "cli",
+        "tui"
+      ],
       "steps": [
         {
           "id": "hydrate-dashboard",
@@ -1104,7 +1665,11 @@
           "to": "websocket-control-plane",
           "action": "request topic state",
           "summary": "Dashboard loads page-specific topic snapshots and renders loading, empty, and error states.",
-          "data": ["telemetry", "runtime-config", "public-metadata"]
+          "data": [
+            "telemetry",
+            "runtime-config",
+            "public-metadata"
+          ]
         },
         {
           "id": "dashboard-topic-returned",
@@ -1112,7 +1677,11 @@
           "to": "web-dashboard",
           "action": "return topic state",
           "summary": "The websocket control plane returns topic data, empty state, loading state, or typed errors to the dashboard.",
-          "data": ["telemetry", "runtime-config", "public-metadata"]
+          "data": [
+            "telemetry",
+            "runtime-config",
+            "public-metadata"
+          ]
         },
         {
           "id": "emit-domain-event",
@@ -1120,7 +1689,11 @@
           "to": "websocket-control-plane",
           "action": "publish event",
           "summary": "Runtime changes should emit events where practical instead of forcing polling. Model-selection and model-shift events cause the dashboard to invalidate cached stats/routing snapshots and request fresh topic state before re-rendering prompt-performance views. Benchmark exercise writers publish stats.changed so exercise runs and scorecards refresh through the same stats topic path.",
-          "data": ["telemetry", "runtime-config", "scheduler-state"]
+          "data": [
+            "telemetry",
+            "runtime-config",
+            "scheduler-state"
+          ]
         },
         {
           "id": "event-published",
@@ -1128,7 +1701,11 @@
           "to": "web-dashboard",
           "action": "return event update",
           "summary": "Subscribed dashboards receive domain events and can refresh the affected topic without polling REST.",
-          "data": ["telemetry", "runtime-config", "scheduler-state"]
+          "data": [
+            "telemetry",
+            "runtime-config",
+            "scheduler-state"
+          ]
         },
         {
           "id": "render-local-state",
@@ -1136,7 +1713,10 @@
           "to": "operator",
           "action": "render local state",
           "summary": "Local surfaces render state from local services or fail loudly for daemon-live-only state.",
-          "data": ["telemetry", "runtime-config"]
+          "data": [
+            "telemetry",
+            "runtime-config"
+          ]
         }
       ],
       "guarantees": [
@@ -1144,10 +1724,21 @@
         "Snapshot-only surfaces are transitional unless data is static or manually refreshed.",
         "Meaningless truncated IDs should be replaced by user-meaningful labels where available."
       ],
-      "failureBehavior": ["Disconnected websocket state disables controls with clear user-facing language."],
-      "observability": ["topic snapshots", "event stream", "reconnect state"],
-      "verification": ["Dashboard topic tests", "Manual full UI audit"],
-      "knownGaps": ["Some dashboard pages and labels remain under validation."]
+      "failureBehavior": [
+        "Disconnected websocket state disables controls with clear user-facing language."
+      ],
+      "observability": [
+        "topic snapshots",
+        "event stream",
+        "reconnect state"
+      ],
+      "verification": [
+        "Dashboard topic tests",
+        "Manual full UI audit"
+      ],
+      "knownGaps": [
+        "Some dashboard pages and labels remain under validation."
+      ]
     },
     {
       "id": "product-knowledge-retrieval",
@@ -1155,7 +1746,9 @@
       "status": "partial",
       "summary": "Roboticus can answer product setup, UI, CLI/TUI, integration, and troubleshooting questions from canonical source docs and source-derived inventories rather than copied semantic-memory facts when the agent chooses the read-only product-knowledge tool.",
       "trigger": "A user asks how Roboticus works, how to configure a feature, where a UI control lives, why an operation failed, or what a release gate means.",
-      "actors": ["operator"],
+      "actors": [
+        "operator"
+      ],
       "steps": [
         {
           "id": "agent-selects-product-tool",
@@ -1163,7 +1756,10 @@
           "to": "product-knowledge-service",
           "action": "invoke source-backed product tool",
           "summary": "The pipeline exposes a read-only tool; the agent invokes it only when the whole request asks for Roboticus product facts. Greetings and ordinary conversation continue through normal inference.",
-          "data": ["operator-input", "telemetry"]
+          "data": [
+            "operator-input",
+            "telemetry"
+          ]
         },
         {
           "id": "read-source-index",
@@ -1171,7 +1767,10 @@
           "to": "sqlite-store",
           "action": "load rebuildable index metadata",
           "summary": "The service uses a generated index/cache only when source hashes prove it is current; the index is disposable derived data.",
-          "data": ["public-metadata", "telemetry"]
+          "data": [
+            "public-metadata",
+            "telemetry"
+          ]
         },
         {
           "id": "source-index-returned",
@@ -1179,7 +1778,10 @@
           "to": "product-knowledge-service",
           "action": "return index metadata",
           "summary": "The store returns index freshness, source hashes, and coverage diagnostics.",
-          "data": ["public-metadata", "telemetry"]
+          "data": [
+            "public-metadata",
+            "telemetry"
+          ]
         },
         {
           "id": "resolve-source-root",
@@ -1187,7 +1789,10 @@
           "to": "config-keystore",
           "action": "resolve installed source snapshot",
           "summary": "Installed runtimes load the registry-managed product-knowledge source snapshot from the Roboticus home; development runtimes may fall back to the source checkout.",
-          "data": ["runtime-config", "public-metadata"]
+          "data": [
+            "runtime-config",
+            "public-metadata"
+          ]
         },
         {
           "id": "source-root-returned",
@@ -1195,7 +1800,10 @@
           "to": "product-knowledge-service",
           "action": "return source root",
           "summary": "Configuration returns the installed source snapshot path or a typed missing/stale source state.",
-          "data": ["runtime-config", "public-metadata"]
+          "data": [
+            "runtime-config",
+            "public-metadata"
+          ]
         },
         {
           "id": "retrieve-authority",
@@ -1203,7 +1811,10 @@
           "to": "unified-pipeline",
           "action": "return cited source facts",
           "summary": "Retrieved context includes source path/title provenance and explicit gaps when docs are missing or stale.",
-          "data": ["public-metadata", "telemetry"]
+          "data": [
+            "public-metadata",
+            "telemetry"
+          ]
         },
         {
           "id": "authority-context-received",
@@ -1211,7 +1822,10 @@
           "to": "product-knowledge-service",
           "action": "acknowledge cited source facts",
           "summary": "The pipeline receives cited facts or a source-coverage gap and uses that as bounded answer evidence.",
-          "data": ["public-metadata", "telemetry"]
+          "data": [
+            "public-metadata",
+            "telemetry"
+          ]
         },
         {
           "id": "derive-cli-inventory",
@@ -1219,7 +1833,9 @@
           "to": "cli",
           "action": "derive command inventory",
           "summary": "CLI command knowledge is generated from roboticus --help and subcommand help; weak help output is fixed at the CLI source instead of copied into knowledge data.",
-          "data": ["public-metadata"]
+          "data": [
+            "public-metadata"
+          ]
         },
         {
           "id": "cli-inventory-returned",
@@ -1227,7 +1843,10 @@
           "to": "product-knowledge-service",
           "action": "return derived CLI inventory",
           "summary": "The executable help surface returns current command inventory or exposes help-quality gaps to fix at source.",
-          "data": ["public-metadata", "telemetry"]
+          "data": [
+            "public-metadata",
+            "telemetry"
+          ]
         },
         {
           "id": "answer-with-boundaries",
@@ -1235,7 +1854,10 @@
           "to": "operator",
           "action": "explain documented behavior",
           "summary": "The final answer distinguishes documented product behavior from live runtime configuration, access, and health state.",
-          "data": ["operator-input", "public-metadata"]
+          "data": [
+            "operator-input",
+            "public-metadata"
+          ]
         }
       ],
       "guarantees": [
@@ -1244,10 +1866,22 @@
         "Live access claims require runtime evidence, not documentation text.",
         "Product knowledge is not a pre-LLM shortcut and must not hijack ordinary conversation."
       ],
-      "failureBehavior": ["Missing or stale sources produce explicit knowledge-gap responses and release-gate findings."],
-      "observability": ["knowledge source coverage", "index freshness", "missing documentation diagnostics"],
-      "verification": ["Product-knowledge manifest tests", "Wiki completeness audit", "Roboticus product Q&A drills"],
-      "knownGaps": ["Manifest validation, query-time source search, and tool wiring exist; installed-runtime documentation distribution remains under validation."]
+      "failureBehavior": [
+        "Missing or stale sources produce explicit knowledge-gap responses and release-gate findings."
+      ],
+      "observability": [
+        "knowledge source coverage",
+        "index freshness",
+        "missing documentation diagnostics"
+      ],
+      "verification": [
+        "Product-knowledge manifest tests",
+        "Wiki completeness audit",
+        "Roboticus product Q&A drills"
+      ],
+      "knownGaps": [
+        "Manifest validation, query-time source search, and tool wiring exist; installed-runtime documentation distribution remains under validation."
+      ]
     },
     {
       "id": "release-validation",
@@ -1255,7 +1889,9 @@
       "status": "partial",
       "summary": "Release readiness is proven through docs, architecture audit, unit/lint/race tests, smoke, soaks, benchmarks, manual drills, and release notes/site collateral.",
       "trigger": "Release branch approaches review or ceremony readiness.",
-      "actors": ["operator"],
+      "actors": [
+        "operator"
+      ],
       "steps": [
         {
           "id": "run-static-gates",
@@ -1264,7 +1900,10 @@
           "kind": "request",
           "action": "run tests with isolated state",
           "summary": "Unit, integration, race, lint, and architecture tests run without touching production state.",
-          "data": ["telemetry", "runtime-config"]
+          "data": [
+            "telemetry",
+            "runtime-config"
+          ]
         },
         {
           "id": "static-gate-results",
@@ -1274,7 +1913,10 @@
           "returnOf": "run-static-gates",
           "action": "return static gate evidence",
           "summary": "Test execution returns pass/fail evidence, isolated state paths, and typed failures.",
-          "data": ["telemetry", "runtime-config"]
+          "data": [
+            "telemetry",
+            "runtime-config"
+          ]
         },
         {
           "id": "run-soaks",
@@ -1283,7 +1925,12 @@
           "kind": "request",
           "action": "run behavioral soaks",
           "summary": "Behavioral soaks generate quantitative and qualitative scorecards against intentional model routes.",
-          "data": ["operator-input", "telemetry", "memory-records", "tool-artifacts"]
+          "data": [
+            "operator-input",
+            "telemetry",
+            "memory-records",
+            "tool-artifacts"
+          ]
         },
         {
           "id": "soak-scorecards-returned",
@@ -1293,7 +1940,12 @@
           "returnOf": "run-soaks",
           "action": "return behavior scorecards",
           "summary": "The pipeline/harness returns scenario outcomes, scorecards, route attribution, log findings, and stress diagnostics.",
-          "data": ["operator-input", "telemetry", "memory-records", "tool-artifacts"]
+          "data": [
+            "operator-input",
+            "telemetry",
+            "memory-records",
+            "tool-artifacts"
+          ]
         },
         {
           "id": "run-manual-drills",
@@ -1302,7 +1954,11 @@
           "kind": "request",
           "action": "record manual evidence",
           "summary": "Voice, camera, mail, Windows repair, Web UI, CLI, and TUI manual drills record commit, OS, route, config root, and evidence path.",
-          "data": ["telemetry", "media-capture", "mail-content"]
+          "data": [
+            "telemetry",
+            "media-capture",
+            "mail-content"
+          ]
         },
         {
           "id": "run-platform-repair-drill",
@@ -1311,7 +1967,10 @@
           "kind": "request",
           "action": "run platform repair drill",
           "summary": "Windows stale-sidecar repair and platform service-manager checks run through the release harness instead of ad hoc manual cleanup.",
-          "data": ["telemetry", "runtime-config"]
+          "data": [
+            "telemetry",
+            "runtime-config"
+          ]
         },
         {
           "id": "platform-repair-result",
@@ -1321,7 +1980,10 @@
           "returnOf": "run-platform-repair-drill",
           "action": "return platform repair evidence",
           "summary": "The platform service boundary returns repair success, blocker, or typed manual-action evidence.",
-          "data": ["telemetry", "runtime-config"]
+          "data": [
+            "telemetry",
+            "runtime-config"
+          ]
         },
         {
           "id": "manual-evidence-recorded",
@@ -1331,7 +1993,11 @@
           "returnOf": "run-manual-drills",
           "action": "return manual drill status",
           "summary": "The harness reports pass, blocked, or failed manual evidence with the exact evidence path.",
-          "data": ["telemetry", "media-capture", "mail-content"]
+          "data": [
+            "telemetry",
+            "media-capture",
+            "mail-content"
+          ]
         },
         {
           "id": "publish-evidence",
@@ -1340,7 +2006,10 @@
           "kind": "request",
           "action": "publish report cards",
           "summary": "Final successful behavior-soak scorecards and release evidence are copied into release notes before ceremony.",
-          "data": ["telemetry", "public-metadata"]
+          "data": [
+            "telemetry",
+            "public-metadata"
+          ]
         },
         {
           "id": "release-evidence-published",
@@ -1350,7 +2019,10 @@
           "returnOf": "publish-evidence",
           "action": "return collateral status",
           "summary": "Release collateral generation returns publication status or a typed release blocker.",
-          "data": ["telemetry", "public-metadata"]
+          "data": [
+            "telemetry",
+            "public-metadata"
+          ]
         }
       ],
       "sequenceFrames": [
@@ -1358,19 +2030,32 @@
           "id": "automated-gates-frame",
           "type": "transaction",
           "label": "Automated gates",
-          "stepIds": ["run-static-gates", "static-gate-results", "run-soaks", "soak-scorecards-returned"]
+          "stepIds": [
+            "run-static-gates",
+            "static-gate-results",
+            "run-soaks",
+            "soak-scorecards-returned"
+          ]
         },
         {
           "id": "manual-gates-frame",
           "type": "transaction",
           "label": "Manual gates",
-          "stepIds": ["run-manual-drills", "run-platform-repair-drill", "platform-repair-result", "manual-evidence-recorded"]
+          "stepIds": [
+            "run-manual-drills",
+            "run-platform-repair-drill",
+            "platform-repair-result",
+            "manual-evidence-recorded"
+          ]
         },
         {
           "id": "release-collateral-frame",
           "type": "transaction",
           "label": "Release collateral",
-          "stepIds": ["publish-evidence", "release-evidence-published"]
+          "stepIds": [
+            "publish-evidence",
+            "release-evidence-published"
+          ]
         }
       ],
       "guarantees": [
@@ -1378,17 +2063,34 @@
         "Release ceremony cannot start until strict release gates are green.",
         "Full local and DeepSeek behavior soaks are separate evidence."
       ],
-      "failureBehavior": ["Any failed gate blocks release rather than being scoped down silently."],
-      "observability": ["release notes", "scorecards", "manual evidence files", "CI status"],
-      "verification": ["Release checklist", "Manual release drill", "Final architecture-rules audit"],
-      "knownGaps": ["v1.1.0 closure plan still has open manual and implementation gates."]
+      "failureBehavior": [
+        "Any failed gate blocks release rather than being scoped down silently."
+      ],
+      "observability": [
+        "release notes",
+        "scorecards",
+        "manual evidence files",
+        "CI status"
+      ],
+      "verification": [
+        "Release checklist",
+        "Manual release drill",
+        "Final architecture-rules audit"
+      ],
+      "knownGaps": [
+        "v1.1.0 closure plan still has open manual and implementation gates."
+      ]
     },
     {
       "id": "chat-host-startup",
       "name": "A-la-carte GPU backend provisioning for the bundled chat host",
       "summary": "No GPU binary is bundled (v1.3.9). The chat sidecar starts immediately on the CPU/Metal binary, the daemon detects the host silicon, background-fetches ONLY that GPU backend's llama-server (SHA256-verified) from the pinned llama.cpp release, waits for the chat model to finish downloading and serve, then hot-restarts the sidecar onto the GPU binary — falling back native to Vulkan to CPU so a no-GPU or offline host stays on the working CPU/Metal baseline.",
       "trigger": "Daemon startup (startChatSidecar) or a vendor-native GPU binary failing its runtime probe (native to Vulkan downgrade).",
-      "actors": ["daemon-runtime", "hardware-assessment", "llm-service"],
+      "actors": [
+        "daemon-runtime",
+        "hardware-assessment",
+        "llm-service"
+      ],
       "status": "implemented",
       "steps": [
         {
@@ -1397,7 +2099,9 @@
           "to": "llm-service",
           "action": "start the chat sidecar immediately on the CPU/Metal binary (never boot-blocking)",
           "summary": "The local chat route is up on the working baseline before any GPU work; macOS uses Metal built into the CPU binary.",
-          "data": ["telemetry"]
+          "data": [
+            "telemetry"
+          ]
         },
         {
           "id": "detect-silicon",
@@ -1405,7 +2109,9 @@
           "to": "hardware-assessment",
           "action": "detect host GPU silicon → preferred backend",
           "summary": "PreferredGPUBackend picks the vendor-native backend (CUDA/ROCm/SYCL) else the cross-vendor Vulkan; macOS / CPU-only hosts have no fetchable backend and stay on CPU/Metal.",
-          "data": ["runtime-config"]
+          "data": [
+            "runtime-config"
+          ]
         },
         {
           "id": "fetch-backend",
@@ -1413,7 +2119,10 @@
           "to": "llm-service",
           "action": "background-fetch ONLY the preferred backend's llama-server from the pinned llama.cpp release, SHA256-verified fail-closed",
           "summary": "ProvisionGPUBinaryBackend pulls the backend-keyed asset from the ggml-org/llama.cpp b9632 release over the network and verifies its digest before extraction; skipped when already deployed or the backend was marked unusable.",
-          "data": ["tool-artifacts", "public-metadata"]
+          "data": [
+            "tool-artifacts",
+            "public-metadata"
+          ]
         },
         {
           "id": "await-model-serving",
@@ -1421,7 +2130,9 @@
           "to": "daemon-runtime",
           "action": "wait for the chat GGUF to finish downloading and the sidecar to serve before restarting",
           "summary": "waitForChatSidecarServing gates the hot-restart so it never cancels the in-flight model download that runs under the sidecar context (the first-boot race that stranded an AMD host on CPU).",
-          "data": ["telemetry"]
+          "data": [
+            "telemetry"
+          ]
         },
         {
           "id": "hot-restart-onto-gpu",
@@ -1429,7 +2140,9 @@
           "to": "llm-service",
           "action": "hot-restart the chat sidecar onto the fetched GPU binary with no daemon restart",
           "summary": "RestartChatSidecar swaps the warm, model-loaded process onto the GPU binary; ProvisionGGUF finds the verified model already on disk so the restart cannot re-race the download.",
-          "data": ["runtime-config"]
+          "data": [
+            "runtime-config"
+          ]
         },
         {
           "id": "runtime-fallback",
@@ -1437,7 +2150,9 @@
           "to": "daemon-runtime",
           "action": "functional-probe the GPU binary at generation; on vendor-native failure mark it unusable and downgrade native → Vulkan → CPU",
           "summary": "runChatWithGPUFallback provisions the pinned GGUF up front on the durable ctx (before the probe-timed attempt, so a large download exceeding the load-sized probe window is never cancelled/discarded) and sizes a VRAM-fitting partial offload (resolveChatGpuLayers), then validates via /health + one-shot generation; a failed vendor-native backend is recorded unusable and the daemon fetches the cross-vendor Vulkan binary, so a Vulkan-capable host recovers a GPU path instead of being stranded on CPU.",
-          "data": ["telemetry"]
+          "data": [
+            "telemetry"
+          ]
         }
       ],
       "guarantees": [
@@ -1468,7 +2183,11 @@
       "status": "implemented",
       "summary": "`upgrade all` replaces the bundled embedder runtime in place by asking a running daemon to quiesce its bundled llama-server sidecars (freeing the mapped files, e.g. the locked libomp DLL on Windows), extracting, then resuming them — no manual daemon stop.",
       "trigger": "Operator runs `roboticus upgrade all` while the daemon is running (Windows; other platforms extract directly).",
-      "actors": ["operator", "cli", "daemon-runtime"],
+      "actors": [
+        "operator",
+        "cli",
+        "daemon-runtime"
+      ],
       "steps": [
         {
           "id": "start-embedder-runtime-extract",
@@ -1476,7 +2195,10 @@
           "to": "cli",
           "action": "run upgrade all",
           "summary": "The upgrade command downloads and SHA256-verifies the embedder runtime archive, then must replace embedder/bin in place.",
-          "data": ["operator-input", "runtime-config"]
+          "data": [
+            "operator-input",
+            "runtime-config"
+          ]
         },
         {
           "id": "quiesce-bundled-sidecars",
@@ -1484,7 +2206,9 @@
           "to": "websocket-control-plane",
           "action": "send runtime.sidecars.quiesce",
           "summary": "On Windows only, the CLI sends the quiesce control command over the daemon control channel so open sidecar handles do not block replacing embedder/bin (the locked libomp DLL).",
-          "data": ["operator-input"]
+          "data": [
+            "operator-input"
+          ]
         },
         {
           "id": "stop-and-wait-sidecars",
@@ -1492,7 +2216,10 @@
           "to": "daemon-runtime",
           "action": "stop and wait for sidecar exit",
           "summary": "The daemon stops both bundled llama-server sidecars (embedder + chat), waits for each to exit (releasing mapped files), records which were running, and arms an auto-resume safety timer.",
-          "data": ["runtime-config", "telemetry"]
+          "data": [
+            "runtime-config",
+            "telemetry"
+          ]
         },
         {
           "id": "quiesced-set-returned",
@@ -1502,7 +2229,9 @@
           "returnOf": "quiesce-bundled-sidecars",
           "action": "return quiesced set",
           "summary": "The daemon returns which sidecars it stopped; a control failure (daemon down or unsupported) makes the CLI fall back to a direct extract.",
-          "data": ["telemetry"]
+          "data": [
+            "telemetry"
+          ]
         },
         {
           "id": "extract-embedder-runtime",
@@ -1511,7 +2240,9 @@
           "kind": "process",
           "action": "extract runtime over embedder/bin",
           "summary": "With the sidecars quiesced, the CLI extracts the verified embedder runtime archive over embedder/bin in place.",
-          "data": ["runtime-config"]
+          "data": [
+            "runtime-config"
+          ]
         },
         {
           "id": "resume-bundled-sidecars",
@@ -1519,7 +2250,9 @@
           "to": "websocket-control-plane",
           "action": "send runtime.sidecars.resume",
           "summary": "The CLI sends the resume control command (always, even if the extract failed) so the daemon relaunches exactly the sidecars it stopped and cancels the safety timer.",
-          "data": ["operator-input"]
+          "data": [
+            "operator-input"
+          ]
         },
         {
           "id": "relaunch-recorded-sidecars",
@@ -1527,7 +2260,10 @@
           "to": "daemon-runtime",
           "action": "relaunch recorded sidecars",
           "summary": "The daemon relaunches the recorded sidecars under the long-lived runtime context (skipped while shutting down) and cancels the auto-resume safety timer.",
-          "data": ["runtime-config", "telemetry"]
+          "data": [
+            "runtime-config",
+            "telemetry"
+          ]
         },
         {
           "id": "resume-ack-returned",
@@ -1537,7 +2273,9 @@
           "returnOf": "resume-bundled-sidecars",
           "action": "return resume acknowledgement",
           "summary": "The daemon acknowledges resume; the embedder rebinds off the n-gram floor once the new runtime is healthy.",
-          "data": ["telemetry"]
+          "data": [
+            "telemetry"
+          ]
         }
       ],
       "guarantees": [
@@ -1549,14 +2287,20 @@
         "A quiesce control failure (daemon unreachable or an older daemon without the capability) is non-fatal: the CLI falls back to a direct extract, and a still-locked extract stays a non-fatal warning (embeddings on the n-gram floor).",
         "Relaunch is skipped while the daemon is shutting down to avoid racing graceful shutdown's wg.Wait."
       ],
-      "observability": ["CLI upgrade output", "daemon sidecar lifecycle logs", "quiesce/resume control acknowledgements"],
+      "observability": [
+        "CLI upgrade output",
+        "daemon sidecar lifecycle logs",
+        "quiesce/resume control acknowledgements"
+      ],
       "verification": [
         "internal/daemon quiesce/resume, auto-resume timer, and shutdown-guard tests",
         "internal/api runtime control handler tests",
         "internal/daemoncontrol runtime client round-trip tests",
         "cmd/updatecmd extract orchestration tests"
       ],
-      "knownGaps": ["End-to-end DLL-release behavior requires a Windows host to validate; the mechanism is unit-tested cross-platform."]
+      "knownGaps": [
+        "End-to-end DLL-release behavior requires a Windows host to validate; the mechanism is unit-tested cross-platform."
+      ]
     },
     {
       "id": "web-actuation-turn",
@@ -1564,7 +2308,10 @@
       "status": "partial",
       "summary": "The agent reads a real web page through the managed CDP browser and acts on it (click/type/upload). Read-then-act is the whole shape: actuation is only permitted against refs from a page the agent actually read, so the model cannot act on a page it imagined.",
       "trigger": "A turn requires interacting with a live web page (locating a posting, filling a form, uploading a document).",
-      "actors": ["operator", "managed-cdp-browser"],
+      "actors": [
+        "operator",
+        "managed-cdp-browser"
+      ],
       "steps": [
         {
           "id": "select-browser-tools",
@@ -1573,7 +2320,9 @@
           "action": "deliver the cohesive browser working set",
           "summary": "The browser tools travel together past the MaxTools cap. Handing a model browser_navigate WITHOUT browser_read_page left it guessing URLs in a loop -- a fragment of a capability is not a capability.",
           "kind": "process",
-          "data": ["operator-input"]
+          "data": [
+            "operator-input"
+          ]
         },
         {
           "id": "navigate",
@@ -1581,7 +2330,9 @@
           "to": "managed-cdp-browser",
           "action": "browser_navigate",
           "summary": "Load the target page.",
-          "data": ["operator-input"]
+          "data": [
+            "operator-input"
+          ]
         },
         {
           "id": "read-page",
@@ -1591,7 +2342,9 @@
           "returnOf": "navigate",
           "kind": "return",
           "summary": "The page is stamped with data-rbt-ref refs and the live ref set is recorded. This is what makes the next step grounded.",
-          "data": ["web-page-content"]
+          "data": [
+            "web-page-content"
+          ]
         },
         {
           "id": "constrain-refs",
@@ -1600,7 +2353,9 @@
           "action": "constrain actuation args to the live ref set",
           "kind": "decision",
           "summary": "Actuation arguments are restricted to refs that exist on the page just read.",
-          "data": ["web-page-content"]
+          "data": [
+            "web-page-content"
+          ]
         },
         {
           "id": "refuse-fabricated",
@@ -1610,7 +2365,9 @@
           "kind": "return",
           "returnOf": "constrain-refs",
           "summary": "OUTCOME: ref not in the live set -- a fabricated or stale ref is re-grounded against a fresh read, never actuated blind.",
-          "data": ["web-page-content"]
+          "data": [
+            "web-page-content"
+          ]
         },
         {
           "id": "mode-gate",
@@ -1619,7 +2376,9 @@
           "action": "Browser.Execute (mode chokepoint)",
           "kind": "decision",
           "summary": "OUTCOME: ref is live. Execution mode is enforced HERE, not in the tool, so no caller can opt out.",
-          "data": ["operator-input"]
+          "data": [
+            "operator-input"
+          ]
         },
         {
           "id": "shadow-stage",
@@ -1629,7 +2388,9 @@
           "kind": "return",
           "returnOf": "mode-gate",
           "summary": "OUTCOME: shadow (the default, fail-closed) -- the actuation is recorded as planned and nothing consequential happens.",
-          "data": ["telemetry"]
+          "data": [
+            "telemetry"
+          ]
         },
         {
           "id": "actuate",
@@ -1638,7 +2399,10 @@
           "action": "click / type / set_file_input",
           "kind": "process",
           "summary": "OUTCOME: assisted/autonomous -- the actuation executes with the operator's live session authority. Operator PII arrives via identity_ref indirection and is injected here, never through the model.",
-          "data": ["secrets", "operator-input"]
+          "data": [
+            "secrets",
+            "operator-input"
+          ]
         },
         {
           "id": "receipt",
@@ -1647,14 +2411,154 @@
           "action": "capture screenshot receipt",
           "kind": "artifact",
           "summary": "A consequential step writes a receipt: once the agent moves on, there is otherwise no way to know whether the application was really submitted.",
-          "data": ["tool-artifacts"]
+          "data": [
+            "tool-artifacts"
+          ]
         }
       ],
-      "guarantees": ["Actuation is only possible against a ref from a page actually read (read-then-act).", "Shadow mode is the default and is enforced at the browser chokepoint, not in the tools.", "browser_evaluate is default-gated as RCE-equivalent whenever the browser runtime is enabled.", "Operator PII never enters the model context or durable tool-input records."],
-      "knownGaps": ["Prompt injection from page content is not solvable by a 7-9B local model; containment is structural (shadow default, gated evaluate, ref constraint), not model judgement.", "The functional gate is not yet met: an agent locating, applying to, and recording a real posting end-to-end remains unproven, which is why this flow is status: partial."],
-      "observability": ["Screenshot receipts under <workspace>/receipts", "tool_calls ledger with the actuated ref", "turn_diagnostic_events"],
-      "verification": ["internal/browser + internal/agent/tools tests", "Local-only actuation runs on the RTX 3080 (Qwen2.5-14B)"],
-      "failureBehavior": ["Fails CLOSED: an unparseable or unknown execution mode normalizes to shadow rather than to actuation.", "A ref that is not in the live set is re-grounded against a fresh read or refused -- never actuated blind.", "A stale ref (the page moved under the agent) returns fresh refs inline rather than silently acting on the wrong element.", "If the browser cannot be reached the tool reports the failure; it is never swallowed into a plausible-sounding answer."]
+      "guarantees": [
+        "Actuation is only possible against a ref from a page actually read (read-then-act).",
+        "Shadow mode is the default and is enforced at the browser chokepoint, not in the tools.",
+        "browser_evaluate is default-gated as RCE-equivalent whenever the browser runtime is enabled.",
+        "Operator PII never enters the model context or durable tool-input records."
+      ],
+      "knownGaps": [
+        "Prompt injection from page content is not solvable by a 7-9B local model; containment is structural (shadow default, gated evaluate, ref constraint), not model judgement.",
+        "The functional gate is not yet met: an agent locating, applying to, and recording a real posting end-to-end remains unproven, which is why this flow is status: partial."
+      ],
+      "observability": [
+        "Screenshot receipts under <workspace>/receipts",
+        "tool_calls ledger with the actuated ref",
+        "turn_diagnostic_events"
+      ],
+      "verification": [
+        "internal/browser + internal/agent/tools tests",
+        "Local-only actuation runs on the RTX 3080 (Qwen2.5-14B)"
+      ],
+      "failureBehavior": [
+        "Fails CLOSED: an unparseable or unknown execution mode normalizes to shadow rather than to actuation.",
+        "A ref that is not in the live set is re-grounded against a fresh read or refused -- never actuated blind.",
+        "A stale ref (the page moved under the agent) returns fresh refs inline rather than silently acting on the wrong element.",
+        "If the browser cannot be reached the tool reports the failure; it is never swallowed into a plausible-sounding answer."
+      ]
+    },
+    {
+      "id": "turn-ceiling-continuation",
+      "name": "ReAct turn-ceiling continuation",
+      "status": "implemented",
+      "summary": "A run that exhausts its allotted ReAct turns asks the operator whether to continue rather than discarding the work already done. The decision is consumed in process by the still-running loop, which holds the run's full tool-observation history; an unattended run enforces the ceiling immediately and delivers what it salvaged.",
+      "trigger": "A ReAct run reaches agent.autonomy_max_react_turns (or its auto default) before the task is finished.",
+      "actors": [
+        "operator"
+      ],
+      "steps": [
+        {
+          "id": "turn-budget-exhausted",
+          "from": "unified-pipeline",
+          "to": "turn-policy-engine",
+          "kind": "decision",
+          "action": "evaluate continuation eligibility",
+          "summary": "The loop reaches its turn ceiling and checks whether a continuation can be offered: approvals enabled, a channel to ask on, and unspent continuation budget.",
+          "data": [
+            "runtime-config",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "ask-operator-to-continue",
+          "from": "turn-policy-engine",
+          "to": "external-channel-adapters",
+          "outcome": "attended run with continuation budget remaining",
+          "action": "open continuation approval and inform the user",
+          "summary": "A continuation approval is opened on the ordinary approval queue and the user is told directly that the run is blocked on their answer. The run blocks in process, keeping its tool observations alive.",
+          "data": [
+            "operator-input",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "enforce-ceiling-unattended",
+          "from": "turn-policy-engine",
+          "to": "unified-pipeline",
+          "outcome": "unattended run, approvals off, or continuation budget spent",
+          "action": "enforce the ceiling without asking",
+          "summary": "With no one to ask or nothing left to grant, the ceiling stands immediately rather than stalling the run on a decision that will never arrive.",
+          "data": [
+            "telemetry"
+          ]
+        },
+        {
+          "id": "operator-continuation-decision",
+          "from": "external-channel-adapters",
+          "to": "turn-policy-engine",
+          "kind": "return",
+          "returnOf": "ask-operator-to-continue",
+          "action": "return approve, deny, or timeout",
+          "summary": "The operator's decision returns through the shared approval manager. Approve extends the budget by another allotment; deny or timeout leaves the ceiling in force.",
+          "data": [
+            "operator-input",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "extend-turn-budget",
+          "from": "turn-policy-engine",
+          "to": "unified-pipeline",
+          "action": "grant another turn allotment",
+          "summary": "An approved continuation raises the effective ceiling and the run resumes from its existing state. Only the operator can spend this budget; the agent has no path to extend its own run.",
+          "data": [
+            "runtime-config",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "record-ceiling-outcome",
+          "from": "turn-policy-engine",
+          "to": "observability-system",
+          "action": "record the ceiling decision",
+          "summary": "Every outcome is recorded as a typed turn-diagnostics event so an RCA can tell an operator declining, nobody being there to ask, and a spent budget apart from one another.",
+          "data": [
+            "telemetry"
+          ]
+        },
+        {
+          "id": "deliver-salvaged-answer",
+          "from": "unified-pipeline",
+          "to": "external-channel-adapters",
+          "action": "deliver the work finalized at the ceiling",
+          "summary": "When the ceiling stands, the answer the loop finalized is delivered and flagged as ceiling-truncated instead of being discarded and reported as an inference failure.",
+          "data": [
+            "operator-input",
+            "telemetry"
+          ]
+        }
+      ],
+      "guarantees": [
+        "Work finalized at the turn ceiling is delivered, never discarded.",
+        "A turn-budget stop is classified as turn-budget exhaustion, not as a model or provider failure.",
+        "Only the operator can extend a run past its ceiling, and only a bounded number of times.",
+        "Continuation approvals never enter the yield-resume reconciler queues."
+      ],
+      "failureBehavior": [
+        "No channel, approvals disabled, or continuation budget spent: the ceiling is enforced immediately and the salvaged answer is delivered.",
+        "A ceiling stop that finalized nothing surfaces as a typed turn-budget-exhausted error rather than an empty success."
+      ],
+      "observability": [
+        "turn_ceiling_continuation_requested",
+        "turn_ceiling_continuation_granted",
+        "turn_ceiling_continuation_declined",
+        "turn_ceiling_enforced",
+        "turn_ceiling_partial_answer",
+        "turn_budget_exhausted"
+      ],
+      "verification": [
+        "internal/agent: turn-ceiling ask/grant/bound unit tests (mutation-proven RED)",
+        "internal/pipeline: salvaged-work preservation and turn-budget error classification tests",
+        "internal/db: continuation rows excluded from both resume queues"
+      ],
+      "knownGaps": [
+        "The durable yield-resume path cannot carry a continuation: session reload rebuilds only user/assistant/system rows, so tool observations are lost and a resumed run would restart the workflow rather than continue it. Continuations are therefore in-process only and do not survive a daemon restart."
+      ]
     }
   ]
 }

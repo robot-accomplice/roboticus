@@ -3,6 +3,8 @@ package db
 import (
 	"context"
 	"testing"
+
+	"roboticus/internal/core"
 )
 
 func TestApprovalsRepository_CreateAndList(t *testing.T) {
@@ -286,5 +288,53 @@ func TestApprovalsRepository_ClaimApprovedForResume(t *testing.T) {
 	// released), so an approved side-effecting tool is resumed at most once even if the turn errors.
 	if q, err := repo.ListApprovedUnresumed(ctx); err != nil || len(q) != 0 {
 		t.Fatalf("ListApprovedUnresumed after claim: %v (err %v), want empty", q, err)
+	}
+}
+
+// A turn-ceiling continuation rides the approval queue for its DECISION, but it is not a gated tool
+// call and must never reach the resume reconciler. Resuming one would synthesize a tool call naming
+// core.TurnContinuationApprovalTool -- a tool that does not exist -- against a session rebuilt
+// without its tool observations, i.e. it would restart the very workflow the continuation existed to
+// preserve. The loop that opened it is still running and consumes the decision in process.
+func TestApprovalsRepository_ContinuationRowsNeverEnterTheResumeQueues(t *testing.T) {
+	store := testTempStore(t)
+	repo := NewApprovalsRepository(store)
+	ctx := context.Background()
+
+	rows := []ApprovalRow{
+		{ID: "cont-ok", ToolName: core.TurnContinuationApprovalTool, SessionID: "s1", TimeoutAt: "2099-01-01 00:00:00"},
+		{ID: "cont-no", ToolName: core.TurnContinuationApprovalTool, SessionID: "s2", TimeoutAt: "2099-01-01 00:00:00"},
+		{ID: "gated-ok", ToolName: "bash", SessionID: "s3", TimeoutAt: "2099-01-01 00:00:00"},
+		{ID: "gated-no", ToolName: "bash", SessionID: "s4", TimeoutAt: "2099-01-01 00:00:00"},
+	}
+	for _, r := range rows {
+		if err := repo.Create(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"cont-ok", "gated-ok"} {
+		if err := repo.Decide(ctx, id, "approved", "operator"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"cont-no", "gated-no"} {
+		if err := repo.Decide(ctx, id, "denied", "operator"); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	approved, err := repo.ListApprovedUnresumed(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(approved) != 1 || approved[0].ID != "gated-ok" {
+		t.Errorf("approved resume queue = %+v, want only the gated tool call", approved)
+	}
+	denied, err := repo.ListDeniedUnresumed(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(denied) != 1 || denied[0].ID != "gated-no" {
+		t.Errorf("denied resume queue = %+v, want only the gated tool call", denied)
 	}
 }

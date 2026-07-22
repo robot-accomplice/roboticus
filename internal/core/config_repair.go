@@ -50,6 +50,25 @@ func healLegacyToolSearchTopK(current int) int {
 	return current
 }
 
+// legacyInertAutonomyMaxReactTurns is the value agent.autonomy_max_react_turns shipped with while
+// the knob was NEVER consumed: the loop used a hardcoded ceiling regardless. Its provenance was
+// "Rust parity: 10 turns (was 25)" -- an inherited number, never measured and never observed in
+// effect, so it encodes no operator intent and is indistinguishable from "never touched". The
+// ceiling that IS measured is DefaultMaxReactTurns (a complex web workflow takes ~30 turns).
+// Converging the inherited value onto 0 (auto) therefore RAISES the floor to the measured number
+// rather than cutting live installs to a figure nobody chose. Any OTHER value is deliberate
+// tuning and is left alone (advise, don't parent).
+const legacyInertAutonomyMaxReactTurns = 10
+
+// healLegacyAutonomyMaxReactTurns converges the stale inert default onto 0 (auto), leaving every
+// other value -- including an operator's deliberate ceiling -- unchanged.
+func healLegacyAutonomyMaxReactTurns(current int) int {
+	if current == legacyInertAutonomyMaxReactTurns {
+		return 0
+	}
+	return current
+}
+
 // migrateLegacyBundledChatModelID heals a stale bundled chat routing id to the current
 // canonical form. Two heals: (1) the retired opaque "bundled-local" model placeholder —
 // under EITHER the legacy "bundled-chat/" or current "bundled-llama.cpp/" prefix — becomes
@@ -197,6 +216,13 @@ func proposedConfigRepairsFor(cfg Config) []ConfigRepair {
 
 	// Stale pre-lean-base tool_search.top_k default (15 -> the lean 3-tool base). See
 	// legacyDefaultToolSearchTopK: only the exact old default migrates; custom values are left.
+	if healed := healLegacyAutonomyMaxReactTurns(cfg.Agent.AutonomyMaxReactTurns); healed != cfg.Agent.AutonomyMaxReactTurns {
+		repairs = append(repairs, ConfigRepair{
+			Field:    "agent.autonomy_max_react_turns",
+			Current:  fmt.Sprintf("%d", cfg.Agent.AutonomyMaxReactTurns),
+			Proposed: fmt.Sprintf("%d", healed),
+		})
+	}
 	if healed := healLegacyToolSearchTopK(cfg.ToolSearch.TopK); healed != cfg.ToolSearch.TopK {
 		repairs = append(repairs, ConfigRepair{
 			Field:    "tool_search.top_k",

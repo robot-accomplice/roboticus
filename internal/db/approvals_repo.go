@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+
+	"roboticus/internal/core"
 )
 
 // ApprovalRow represents a row in the approval_requests table.
@@ -139,6 +141,10 @@ func (r *ApprovalsRepository) ClaimApprovedForResume(ctx context.Context, id str
 	return n == 1, err
 }
 
+// Continuation approvals (core.TurnContinuationApprovalTool) are EXCLUDED from both resume queues.
+// They are not gated tool calls: the loop that opened one is still running and consumes the decision
+// in process, holding the run's full ReAct history. Resuming one here would synthesize a tool call
+// naming a tool that does not exist, against a session rebuilt without its tool observations.
 // ListApprovedUnresumed returns approved requests not yet claimed for resume — the reconciler's
 // work queue. Oldest-first so suspended turns resume in approval order.
 func (r *ApprovalsRepository) ListApprovedUnresumed(ctx context.Context) ([]ApprovalRow, error) {
@@ -147,8 +153,8 @@ func (r *ApprovalsRepository) ListApprovedUnresumed(ctx context.Context) ([]Appr
 		        COALESCE(requester_sender_id, ''), COALESCE(requester_platform, ''),
 		        COALESCE(decided_by, ''), COALESCE(decided_at, ''), timeout_at, created_at
 		 FROM approval_requests
-		 WHERE status = 'approved' AND resumed_at IS NULL
-		 ORDER BY created_at ASC`)
+		 WHERE status = 'approved' AND resumed_at IS NULL AND tool_name != ?
+		 ORDER BY created_at ASC`, core.TurnContinuationApprovalTool)
 	if err != nil {
 		return nil, err
 	}
@@ -177,8 +183,8 @@ func (r *ApprovalsRepository) ListDeniedUnresumed(ctx context.Context) ([]Approv
 		        COALESCE(requester_sender_id, ''), COALESCE(requester_platform, ''),
 		        COALESCE(decided_by, ''), COALESCE(decided_at, ''), timeout_at, created_at
 		 FROM approval_requests
-		 WHERE status IN ('denied', 'timed_out') AND resumed_at IS NULL
-		 ORDER BY created_at ASC`)
+		 WHERE status IN ('denied', 'timed_out') AND resumed_at IS NULL AND tool_name != ?
+		 ORDER BY created_at ASC`, core.TurnContinuationApprovalTool)
 	if err != nil {
 		return nil, err
 	}
