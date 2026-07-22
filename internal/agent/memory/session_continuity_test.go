@@ -114,29 +114,58 @@ func TestEmbeddingClassification_Fallback(t *testing.T) {
 	}
 }
 
-func TestEmbeddingClassification_Financial(t *testing.T) {
-	ec := llm.NewEmbeddingClient(nil) // n-gram fallback
+// These two tests logged their outcome and returned. Both are named for a CLASSIFICATION and neither
+// asserted one: the financial case did `t.Logf("expected TurnFinancial, got %v")` on failure, and the
+// threshold case ended with `_ = ok`. They ran the classifier and reported nothing.
+//
+// The reason they were written that way is real: with the n-gram fallback embedder (no provider),
+// similarity is a hashing artefact and no specific classification can be demanded. The honest fix is
+// therefore NOT to assert a turn type -- it is to assert the CONTRACT that holds regardless of
+// embedder quality, which is what the code actually guarantees:
+//
+//	ok=false must mean the type is unusable, and the caller must not act on it.
+//
+// That is the property IngestTurn depends on: it only overrides the keyword classification when ok
+// is true. A classifier that returned ok=true with a garbage type, or ok=false alongside a
+// confident-looking type, would break the caller in a way neither original test could see.
+func TestClassifyTurnWithEmbeddings_OkIsAuthoritative(t *testing.T) {
+	ec := llm.NewEmbeddingClient(nil) // n-gram fallback: similarity is a hashing artefact
 	ctx := context.Background()
 
-	// "wire $500 to the vendor account" — keyword classifier would miss "wire"
-	// but embedding similarity to financial prototype should be higher than others.
-	turnType, ok := classifyTurnWithEmbeddings(ctx, ec, "wire $500 to the vendor account for the invoice payment")
-	if !ok {
-		t.Log("embedding classification below threshold (expected with n-gram fallback)")
-		return // n-gram fallback may not have enough semantic signal
-	}
-	if turnType != TurnFinancial {
-		t.Logf("expected TurnFinancial, got %v (n-gram fallback may not distinguish well)", turnType)
+	for _, text := range []string{
+		"wire $500 to the vendor account for the invoice payment",
+		"x y z",
+		"",
+		"deploy the billing service to production",
+	} {
+		turnType, ok := classifyTurnWithEmbeddings(ctx, ec, text)
+		if !ok && turnType != TurnReasoning {
+			// ok=false must come back with the SAFE placeholder. A caller that reads the type
+			// without checking ok -- and IngestTurn is one guard away from being that caller --
+			// would otherwise act on a confident-looking verdict the classifier disowned. Returning
+			// TurnFinancial here would gate financial handling on a hashing artefact.
+			t.Errorf("classify(%q) reported ok=false but returned %v rather than the safe default %v", text, turnType, TurnReasoning)
+		}
+		if ok && !knownTurnType(turnType) {
+			t.Errorf("classify(%q) reported ok=true with an unrecognised turn type %v", text, turnType)
+		}
 	}
 }
 
-func TestEmbeddingClassification_Threshold(t *testing.T) {
+// Empty input cannot be classified, and must say so rather than returning a confident default.
+func TestClassifyTurnWithEmbeddings_EmptyInputIsNotClassified(t *testing.T) {
 	ec := llm.NewEmbeddingClient(nil)
-	ctx := context.Background()
+	if _, ok := classifyTurnWithEmbeddings(context.Background(), ec, ""); ok {
+		t.Error("empty text was classified with a usable verdict; there is nothing to classify")
+	}
+}
 
-	// Very ambiguous text.
-	_, ok := classifyTurnWithEmbeddings(ctx, ec, "x y z")
-	// With n-gram hashing, this may or may not pass threshold.
-	// The test just verifies the function doesn't panic.
-	_ = ok
+// knownTurnType reports whether t is one of the defined classifications. A usable verdict naming a
+// type nothing handles is the same as no verdict, but it reads as one.
+func knownTurnType(tt TurnType) bool {
+	switch tt {
+	case TurnReasoning, TurnToolUse, TurnFinancial, TurnSocial, TurnCreative:
+		return true
+	}
+	return false
 }

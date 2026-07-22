@@ -52,11 +52,15 @@ func TestGuardOutcome_NilOutcome(t *testing.T) {
 }
 
 func TestStoreTrace_NilStore(t *testing.T) {
+	// With no store there is nowhere to persist, and the contract is a NO-OP: trace persistence is
+	// best-effort telemetry and must never take down a turn. On its own that is unobservable, so the
+	// sibling test below asserts the SAME call against a real store does write -- without the pair,
+	// a storeTrace that had stopped writing entirely would pass this forever.
 	pipe := &Pipeline{store: nil}
 	tr := NewTraceRecorder()
 	tr.BeginSpan("test")
 	tr.EndSpan("ok")
-	// Should not panic.
+
 	pipe.storeTrace(context.Background(), tr, "s1", "m1", "api")
 }
 
@@ -66,8 +70,20 @@ func TestStoreTrace_WithStore(t *testing.T) {
 	tr := NewTraceRecorder()
 	tr.BeginSpan("test")
 	tr.EndSpan("ok")
-	// Best-effort, should not panic even if pipeline_traces table exists.
+
+	// This is the half that makes the nil-store test above mean something: the trace must actually
+	// land. A pipeline_traces row is the recorded state an RCA reads to see which stage ran and how
+	// long it took, so a silently-dropped trace is a hole in the evidence, not a cosmetic loss.
 	pipe.storeTrace(context.Background(), tr, "s1", "turn-1", "api")
+
+	var n int
+	if err := store.QueryRowContext(context.Background(),
+		`SELECT COUNT(*) FROM pipeline_traces WHERE turn_id = ?`, "turn-1").Scan(&n); err != nil {
+		t.Fatalf("count pipeline_traces: %v", err)
+	}
+	if n != 1 {
+		t.Errorf("pipeline_traces holds %d row(s) for the turn, want 1: the trace was dropped and no RCA can see this turn's stages", n)
+	}
 }
 
 func TestStoreTrace_PersistsAuthoritativeTurnID(t *testing.T) {
