@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"roboticus/internal/agent/policy"
@@ -93,5 +94,72 @@ func TestLoop_AsyncApproval_SuspendThenResumeExecutesOnce(t *testing.T) {
 	}
 	if gatedTool.calls != 1 {
 		t.Fatalf("run3 (idempotency): approved call re-executed; calls=%d want 1", gatedTool.calls)
+	}
+}
+
+// The async DENIAL path, which had no coverage of its own (#339). The synchronous gate and the
+// yield-resume gate are two separate implementations of the same rule, in two functions, each with
+// its own denial branch -- exactly the shape where a fix lands on one and misses the other. The
+// synchronous denial is pinned in loop_approval_gate_test.go; this pins the async one.
+//
+// A suspended turn that the operator DENIES must resume, not execute, and tell the model why.
+func TestLoop_AsyncApproval_DeniedResumeNeverExecutes(t *testing.T) {
+	gatedTool := &namedTestTool{name: "browser_click", output: "clicked"}
+	reg := NewToolRegistry()
+	reg.Register(gatedTool)
+
+	approvals := policy.NewApprovalManager(policy.ApprovalsConfig{
+		Enabled:    true,
+		Async:      true,
+		GatedTools: []string{"browser_click"},
+	})
+
+	toolCall := llm.ToolCall{
+		ID:       "call-1",
+		Type:     "function",
+		Function: llm.ToolCallFunc{Name: "browser_click", Arguments: `{"url":"#go"}`},
+	}
+	session := NewSession("sess-async-deny", "agent-1", "TestBot")
+	session.AddUserMessage("click the button")
+
+	newLoop := func(resp *llm.Response) *Loop {
+		return NewLoop(DefaultLoopConfig(), LoopDeps{
+			LLM:       &mockCompleter{responses: []*llm.Response{resp}},
+			Tools:     reg,
+			Approvals: approvals,
+			Context:   NewContextBuilder(DefaultContextConfig()),
+		})
+	}
+
+	loop1 := newLoop(&llm.Response{Content: "acting", ToolCalls: []llm.ToolCall{toolCall}})
+	if _, err := loop1.Run(context.Background(), session); !errors.Is(err, ErrTurnSuspended) {
+		t.Fatalf("run1: expected ErrTurnSuspended, got %v", err)
+	}
+	if loop1.suspended == nil {
+		t.Fatal("run1: expected loop.suspended to be set")
+	}
+	approvalID := loop1.suspended.approvalID
+
+	if err := approvals.Deny(approvalID, "operator", "not authorized for this run"); err != nil {
+		t.Fatalf("deny: %v", err)
+	}
+
+	// Resume: the decision is DENIED, so the call must be skipped and the turn must finish.
+	loop2 := newLoop(&llm.Response{Content: "understood, I did not click"})
+	if _, err := loop2.Run(context.Background(), session); err != nil {
+		t.Fatalf("run2: a denial is a normal outcome, not an error: %v", err)
+	}
+	if gatedTool.calls != 0 {
+		t.Fatalf("run2: a DENIED gated tool executed %d time(s) on resume: the operator said no and the framework ran it anyway", gatedTool.calls)
+	}
+
+	var sawRefusal bool
+	for _, m := range session.Messages() {
+		if m.Role == "tool" && strings.Contains(m.Content, "not approved by the operator") {
+			sawRefusal = true
+		}
+	}
+	if !sawRefusal {
+		t.Error("the denial was not surfaced to the model as a tool result; it will re-issue the same call and suspend again")
 	}
 }

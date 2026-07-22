@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -147,5 +148,140 @@ func TestLoop_ApprovalManagerGatedToolBlocksUntilApproved(t *testing.T) {
 	}
 	if !awaiting || !approved {
 		t.Fatalf("expected awaiting+approved events, got awaiting=%v approved=%v: %+v", awaiting, approved, obs.events)
+	}
+}
+
+// THE DENIAL PATH. The approve path was tested end to end through loop.Run; the deny path was not,
+// and it is the branch the entire approval mechanism's value rests on (#339).
+//
+// Proof it was untested: changing awaitApprovalDecision to `return false` unconditionally -- proceed
+// regardless of denial or timeout -- left `go test ./internal/agent/...` green. The policy package's
+// TestApprovalManager_Wait_Deny proves Wait() returns the right status in isolation; nothing proved
+// the LOOP honours that status and skips execution. This codebase has already had a fail-open defect
+// in this exact area.
+//
+// bash.calls is the assertion. An event without it would pass while the tool ran anyway.
+func TestLoop_ApprovalManagerGatedToolDeniedNeverExecutes(t *testing.T) {
+	mock := &mockCompleter{
+		responses: []*llm.Response{
+			{
+				Model:    "kimi-k2-turbo-preview",
+				Provider: "moonshot",
+				ToolCalls: []llm.ToolCall{{
+					ID:       "call-gated",
+					Type:     "function",
+					Function: llm.ToolCallFunc{Name: "bash", Arguments: `{"command":"echo hi"}`},
+				}},
+			},
+			{Model: "kimi-k2-turbo-preview", Provider: "moonshot", Content: "understood, I did not run it"},
+		},
+	}
+	reg := NewToolRegistry()
+	bash := &bashTestTool{}
+	reg.Register(bash)
+	approvals := policy.NewApprovalManager(policy.ApprovalsConfig{
+		Enabled:        true,
+		GatedTools:     []string{"bash"},
+		TimeoutSeconds: 5,
+	})
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+		LLM:       mock,
+		Tools:     reg,
+		Approvals: approvals,
+		Context:   NewContextBuilder(DefaultContextConfig()),
+	})
+
+	// Stand-in operator: DENY the pending request the moment the loop creates it.
+	go func() {
+		deadline := time.Now().Add(4 * time.Second)
+		for time.Now().Before(deadline) {
+			if p := approvals.ListPending(); len(p) > 0 {
+				_ = approvals.Deny(p[0].ID, "test-operator", "not authorized for this run")
+				return
+			}
+			time.Sleep(100 * time.Microsecond)
+		}
+	}()
+
+	sess := NewSession("sess-gated-deny", "agent-1", "TestBot")
+	sess.SetSelectedToolDefs([]llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{Name: "bash"}}})
+	sess.AddUserMessage("run a command")
+	obs := &recordingObserver{}
+	ctx := llm.WithInferenceObserver(core.WithTurnID(context.Background(), "turn-deny"), obs)
+
+	if _, err := loop.Run(ctx, sess); err != nil {
+		t.Fatalf("a denial is a normal outcome, not a loop error: %v", err)
+	}
+	if bash.calls != 0 {
+		t.Fatalf("a DENIED gated tool executed %d time(s): the operator said no and the framework ran it anyway", bash.calls)
+	}
+
+	var denied bool
+	for _, ev := range obs.events {
+		if ev.eventType == "tool_call_denied_by_approval" {
+			denied = true
+		}
+	}
+	if !denied {
+		t.Errorf("no tool_call_denied_by_approval event: an operator reviewing the trail cannot see that a denial was honoured: %+v", obs.events)
+	}
+
+	// The model must be TOLD, or it re-issues the same call and burns the turn budget rediscovering
+	// a decision the operator already made.
+	var sawRefusal bool
+	for _, m := range sess.Messages() {
+		if m.Role == "tool" && strings.Contains(m.Content, "not approved by the operator") {
+			sawRefusal = true
+		}
+	}
+	if !sawRefusal {
+		t.Error("the denial was not surfaced to the model as a tool result; it will retry the same call")
+	}
+}
+
+// The other fail-closed direction: an approval that never arrives must NOT execute. A timeout is
+// silence, not consent, and treating it as consent is the more dangerous of the two failures because
+// nothing records an operator decision at all.
+func TestLoop_ApprovalTimeoutNeverExecutes(t *testing.T) {
+	mock := &mockCompleter{
+		responses: []*llm.Response{
+			{
+				Model:    "kimi-k2-turbo-preview",
+				Provider: "moonshot",
+				ToolCalls: []llm.ToolCall{{
+					ID:       "call-gated",
+					Type:     "function",
+					Function: llm.ToolCallFunc{Name: "bash", Arguments: `{"command":"echo hi"}`},
+				}},
+			},
+			{Model: "kimi-k2-turbo-preview", Provider: "moonshot", Content: "no approval arrived"},
+		},
+	}
+	reg := NewToolRegistry()
+	bash := &bashTestTool{}
+	reg.Register(bash)
+	// No stand-in operator at all: nobody approves, nobody denies.
+	approvals := policy.NewApprovalManager(policy.ApprovalsConfig{
+		Enabled:        true,
+		GatedTools:     []string{"bash"},
+		TimeoutSeconds: 1,
+	})
+	loop := NewLoop(DefaultLoopConfig(), LoopDeps{
+		LLM:       mock,
+		Tools:     reg,
+		Approvals: approvals,
+		Context:   NewContextBuilder(DefaultContextConfig()),
+	})
+
+	sess := NewSession("sess-gated-timeout", "agent-1", "TestBot")
+	sess.SetSelectedToolDefs([]llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{Name: "bash"}}})
+	sess.AddUserMessage("run a command")
+	ctx := llm.WithInferenceObserver(core.WithTurnID(context.Background(), "turn-timeout"), &recordingObserver{})
+
+	if _, err := loop.Run(ctx, sess); err != nil {
+		t.Fatalf("a timeout is a normal outcome, not a loop error: %v", err)
+	}
+	if bash.calls != 0 {
+		t.Fatalf("a gated tool ran %d time(s) with no operator decision at all: silence is not consent", bash.calls)
 	}
 }
