@@ -275,3 +275,136 @@ func TestIsSingleToolRepetition(t *testing.T) {
 		t.Error("different tools should not be repetition")
 	}
 }
+
+// THE DEFECT (#355). Candidates were ranked by ranging over a Go MAP, so two patterns of equal
+// length and equal success ratio tie-broke on randomised iteration order: DetectProcedure returned a
+// different procedure between runs on IDENTICAL input.
+//
+// That matters because the result does not stay in memory. PersistLearnedSkill writes it and
+// ReinforceLearning reinforces it, so a coin flip becomes durable state and the agent's learned
+// behaviour depends on which way it landed.
+//
+// The tie is the COMMON case, not an edge one: any agent that has repeated several workflows
+// successfully has more than one candidate at ratio 1.0.
+func TestDetectProcedure_IsDeterministicUnderTies(t *testing.T) {
+	le := NewLearningExtractor()
+
+	// Two 3-step patterns, each repeated the same number of times, all successful: equal
+	// occurrences, equal length, equal ratio. Only a final discriminator can separate them.
+	alpha := []string{"alpha", "beta", "gamma"}
+	delta := []string{"delta", "epsilon", "zeta"}
+	var history []ProcedureStep
+	for i := 0; i < 30; i++ {
+		history = append(history, ProcedureStep{ToolName: alpha[i%3], Success: true})
+	}
+	for i := 0; i < 30; i++ {
+		history = append(history, ProcedureStep{ToolName: delta[i%3], Success: true})
+	}
+
+	first := le.DetectProcedure(history)
+	if first == nil {
+		t.Fatal("no procedure detected in a history of two clean repetitions")
+	}
+	for i := 0; i < 50; i++ {
+		got := le.DetectProcedure(history)
+		if got == nil {
+			t.Fatalf("run %d detected nothing where run 0 detected %q", i, first.Name)
+		}
+		if got.Name != first.Name {
+			t.Fatalf("run %d returned %q where run 0 returned %q: the learned procedure depends on Go map "+
+				"iteration order, and it is PERSISTED and reinforced, so the coin flip becomes durable state",
+				i, got.Name, first.Name)
+		}
+	}
+}
+
+// Ranking must lead with OCCURRENCES. A 3-step sequence seen fifty times is a stronger procedure
+// than a 6-step one seen twice; length-first ranked them the other way round, which is unlikely to
+// be anyone's notion of "learned".
+func TestDetectProcedure_PrefersTheMoreFrequentProcedure(t *testing.T) {
+	le := NewLearningExtractor()
+
+	frequent := []string{"open", "read", "close"}
+	var history []ProcedureStep
+	for i := 0; i < 60; i++ { // 20 repetitions
+		history = append(history, ProcedureStep{ToolName: frequent[i%3], Success: true})
+	}
+	// A longer sequence, seen only twice.
+	rare := []string{"a", "b", "c", "d", "e", "f"}
+	for r := 0; r < 2; r++ {
+		for _, name := range rare {
+			history = append(history, ProcedureStep{ToolName: name, Success: true})
+		}
+	}
+
+	proc := le.DetectProcedure(history)
+	if proc == nil {
+		t.Fatal("no procedure detected")
+	}
+	for _, step := range proc.Steps {
+		for _, rareName := range rare {
+			if step.ToolName == rareName {
+				t.Fatalf("the twice-seen 6-step sequence outranked a 20-times-seen 3-step one: %v", proc.ToolSequence)
+			}
+		}
+	}
+}
+
+// betterProcedure must be a TOTAL order: for any two DISTINCT candidates exactly one outranks the
+// other. That is what makes DetectProcedure's result independent of visit order.
+//
+// It is tested directly because the loop cannot show it. The sorted iteration and this comparator
+// are redundant -- each alone yields a deterministic result -- so a mutation of either leaves
+// DetectProcedure deterministic, and only a unit test on the comparator can pin its completeness.
+func TestBetterProcedure_IsATotalOrder(t *testing.T) {
+	type cand struct {
+		occ   int
+		steps int
+		ratio float64
+		key   string
+	}
+	cands := []cand{
+		{occ: 10, steps: 3, ratio: 1.0, key: "alpha"},
+		{occ: 10, steps: 3, ratio: 1.0, key: "delta"}, // full tie except the key
+		{occ: 10, steps: 3, ratio: 0.8, key: "alpha"},
+		{occ: 10, steps: 6, ratio: 1.0, key: "alpha"},
+		{occ: 20, steps: 3, ratio: 1.0, key: "alpha"},
+	}
+	incumbent := func(c cand) *LearnedProcedure {
+		return &LearnedProcedure{
+			Steps:        make([]ProcedureStep, c.steps),
+			SuccessRatio: c.ratio,
+			occurrences:  c.occ,
+			key:          c.key,
+		}
+	}
+
+	for i, a := range cands {
+		if betterProcedure(a.occ, a.steps, a.ratio, a.key, incumbent(a)) {
+			t.Errorf("candidate %d outranks ITSELF: the comparison is not irreflexive", i)
+		}
+		for j, b := range cands {
+			if i == j {
+				continue
+			}
+			aWins := betterProcedure(a.occ, a.steps, a.ratio, a.key, incumbent(b))
+			bWins := betterProcedure(b.occ, b.steps, b.ratio, b.key, incumbent(a))
+			if aWins == bWins {
+				t.Errorf("candidates %d and %d are INSEPARABLE (both=%v): with no discriminator left, "+
+					"the winner falls back to whichever was visited first, and the learned procedure "+
+					"becomes a function of iteration order", i, j, aWins)
+			}
+		}
+	}
+}
+
+// Occurrences lead the ranking, asserted on the comparator so it cannot be satisfied by a fixture
+// where the weaker candidate was filtered out before ranking.
+func TestBetterProcedure_OccurrencesOutrankLength(t *testing.T) {
+	longRare := &LearnedProcedure{Steps: make([]ProcedureStep, 6), SuccessRatio: 1.0, occurrences: 2, key: "rare"}
+
+	if !betterProcedure(20, 3, 1.0, "frequent", longRare) {
+		t.Error("a 3-step procedure seen 20 times lost to a 6-step one seen twice: length-first ranking " +
+			"is unlikely to be anyone's notion of a learned procedure")
+	}
+}

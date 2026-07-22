@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -101,6 +102,11 @@ type LearnedProcedure struct {
 	ToolSequence []string
 	SuccessRatio float64
 	Steps        []ProcedureStep
+	// occurrences and key carry the ranking inputs so the comparison against a later candidate uses
+	// the same values that selected this one. Unexported: they are selection bookkeeping, not part
+	// of what a learned procedure means to a consumer.
+	occurrences int
+	key         string
 }
 
 // ToolCallRecord represents a single tool invocation for procedure detection.
@@ -267,7 +273,28 @@ func (le *LearningExtractor) DetectProcedure(history []ProcedureStep) *LearnedPr
 			}
 		}
 
-		for _, c := range candidates {
+		// Iterate the candidates in a deterministic order (#355). This and betterProcedure'''s final
+		// key discriminator are REDUNDANT -- each alone yields a deterministic result, which mutation
+		// confirmed. Both are kept: the comparator is load-bearing (correct under any iteration) and
+		// the sort makes the determinism visible without reasoning about map order. betterProcedure'''s
+		// totality is tested directly, since this loop cannot fail while the other half holds.
+		//
+		// This ranged over the map directly, so two patterns of equal length and equal success ratio
+		// tie-broke on Go's randomised map iteration: the learned procedure differed between runs on
+		// identical input. It is then persisted by PersistLearnedSkill and reinforced, so a coin
+		// flip became durable state -- and the agent's learned behaviour depended on which way it
+		// landed.
+		//
+		// Equal-length equal-ratio ties are the COMMON case, not an edge one: any agent that has
+		// repeated several workflows successfully has more than one candidate at ratio 1.0.
+		keys := make([]string, 0, len(candidates))
+		for k := range candidates {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+
+		for _, k := range keys {
+			c := candidates[k]
 			if c.successCount < 2 {
 				continue
 			}
@@ -277,9 +304,12 @@ func (le *LearningExtractor) DetectProcedure(history []ProcedureStep) *LearnedPr
 				continue
 			}
 
-			if best == nil || len(c.steps) > len(best.Steps) ||
-				(len(c.steps) == len(best.Steps) && ratio > best.SuccessRatio) {
-
+			// Ranking, most significant first. OCCURRENCES lead: a 3-step sequence seen fifty times
+			// is a stronger procedure than a 6-step one seen twice, and length-first ranked them the
+			// other way round. Length breaks a frequency tie (a longer sequence carries more of the
+			// workflow), ratio breaks a length tie, and the candidate key -- the tool sequence
+			// itself -- breaks the rest, which is what makes the result reproducible.
+			if best == nil || betterProcedure(c.successCount, len(c.steps), ratio, k, best) {
 				toolSeq := make([]string, len(c.steps))
 				for i, s := range c.steps {
 					toolSeq[i] = s.ToolName
@@ -291,6 +321,8 @@ func (le *LearningExtractor) DetectProcedure(history []ProcedureStep) *LearnedPr
 					ToolSequence: toolSeq,
 					SuccessRatio: ratio,
 					Steps:        c.steps,
+					occurrences:  c.successCount,
+					key:          k,
 				}
 			}
 		}
@@ -333,4 +365,23 @@ func truncateForLearning(s string, max int) string {
 		return s
 	}
 	return s[:max]
+}
+
+// betterProcedure reports whether a candidate outranks the incumbent, as a TOTAL order.
+//
+// Every tier is decided before the next is consulted, and the final tier is the candidate key (the
+// tool sequence), which is unique per candidate -- so there is no pair of candidates the comparison
+// cannot separate. That is what makes DetectProcedure reproducible: without a final discriminator,
+// equal candidates would still resolve by whichever happened to be visited first.
+func betterProcedure(occurrences, steps int, ratio float64, key string, incumbent *LearnedProcedure) bool {
+	switch {
+	case occurrences != incumbent.occurrences:
+		return occurrences > incumbent.occurrences
+	case steps != len(incumbent.Steps):
+		return steps > len(incumbent.Steps)
+	case ratio != incumbent.SuccessRatio:
+		return ratio > incumbent.SuccessRatio
+	default:
+		return key < incumbent.key
+	}
 }
