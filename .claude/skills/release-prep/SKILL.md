@@ -47,4 +47,8 @@ GATE                       RESULT
 
 Then: **Verdict — CORE GATES GREEN** (gates 1–9 pass; remind the maintainer that fuzz/soak still run in CI, and that gates 10–11 are local-only embedder checks) or **NOT READY** (list failing gates with the failing command and a snippet of its real output). Do not summarize a failure as success. If a gate is genuinely not runnable on this machine, mark it `SKIPPED` and say why — never silently omit it.
 
+## Not covered here: the slop audit
+
+These gates are mechanical. They cannot see a feature nothing calls, a test that cannot go red, or a comment claiming a guarantee the code does not provide — all of which this project has shipped through a fully green gate run. The `slop-audit` skill is the separate, mandatory pre-release read that covers them, and it runs on the frozen branch BEFORE the soak. A green run here is not a substitute for it; say so in the verdict if the slop audit has not been run.
+
 This skill verifies; it does not fix, commit, tag, or push. Releases follow the project's gitflow (cut after the audit passes), so leave the actual release ceremony to the maintainer.

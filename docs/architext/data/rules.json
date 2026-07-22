@@ -22,6 +22,28 @@
       }
     },
     {
+      "id": "pre-release-slop-audit",
+      "title": "Run the pre-release SLOP AUDIT on the frozen branch before the soak",
+      "summary": "Every release runs the `slop-audit` skill against `<last-release-tag>..HEAD` on the FROZEN release branch, before the soak, alongside the ABORT premortem. It reads the release diff adversarially for work that LOOKS finished and is not, in seven classes: (1) dead on arrival -- a feature built, tested and called by nothing; (2) fabricated or overstated claims -- comments, test names, commit messages and docs/architext data asserting behaviour the code does not have; (3) tests that cannot distinguish the fix from the defect, proved by mutating the code and confirming the right test goes red for the right reason; (4) guards, caps and branches whose condition can never fire, or applied at one site of a class with several; (5) speculative surface -- abstraction, config and error handling for callers that do not exist; (6) duplication introduced by the change; (7) comment and doc bloat. Classes 1-4 are RELEASE-BLOCKING; classes 5-7 are fix-now-or-file with a stated justification. The mechanical half runs in the normal suite (`go test . -run TestSlopAudit`: unfinished-work markers, assertion-free tests, both ratcheted) and does NOT substitute for the read -- it cannot see a dead feature or a false claim. Findings in the auditor's own recent work are the highest-yield, not the ones to skip.",
+      "category": "Release",
+      "criticality": "critical",
+      "order": 16,
+      "source": "maintainer",
+      "rationale": "2026-07-22: the v1.7.0 comprehensive audit found 22 defects that a fully green gate run had passed. Every one was work that looked finished. The browser salience ranker shipped with ZERO production call sites and strong unit tests -- the fix for it was verified by grep, so it reproduced the same defect one layer up and neutralising the call site left both packages green (#331). A test named for the boot seam it claimed to pin actually drove a parallel implementation used only by the benchmark runtime, while the code that caused a verified 100% production outage had no coverage at all (#333). The turn-ceiling RCA diagnostic sat inside a condition the code path that sets its flag can never satisfy, so it could not fire on the primary case while its comment accurately described what it would do if it ran (#338). The architecture data -- which the agent reads back to answer operator questions -- stated an RCE-equivalent tool was gated unconditionally, omitting the approvals.enabled precondition (#342). benchmarkProviders hand-rolled the mapping a function documented as 'the SINGLE source ... so they can never drift' already owned, and had drifted twice in one cycle (#335). None of these are style; all of them ship as capability. 11 of the 22 findings were the auditor's own and 9 had been written that same day, which is why the audit is a standing gate rather than a self-review.",
+      "appliesTo": [
+        "release gates",
+        "release procedure",
+        "code review",
+        "test quality",
+        "architecture documentation",
+        "go/no-go decisions"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
+    },
+    {
       "id": "mechanic-two-modes-only",
       "title": "The mechanic has exactly two modes: check and repair",
       "summary": "The mechanic exposes EXACTLY two modes and no more: check (the default action for `roboticus mechanic` with no argument; read-only diagnosis across every sub-area) and repair (on `roboticus mechanic repair`; applies fixes). No additional mode, function, or subcommand may be added to the mechanic beyond these two without the maintainer's express permission. The canonical upgrade path for any new mechanic capability is to wire it INTO the check sweep and/or the repair sweep; the sub-areas (security, workspace, config-repair, autonomic, plugins-skills, hardware, diagnostics, disk) are phases of check/repair, never independent modes. check, on finding anything that needs attention, prompts the user to switch to repair mode; capability validation offers attempt-repair (repair-before-quarantine) for fixable findings, not only quarantine/delete/skip. NOTE (2026-07-06, v1.4.1): the collapse is complete — the former per-domain subcommands (`config-repair`, `autonomic`, `workspace`, `plugins-skills`, `security`) and the `fix` alias were REMOVED. Every domain, including the prompt-first autonomic ACT surface, now runs inside `check` (read-only diagnosis) and `repair` (apply on explicit operator confirmation). The mechanic is strictly check + repair, with no independent subcommand entry points.",

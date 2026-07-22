@@ -129,6 +129,8 @@ Complete **all** of these before the release PR merges:
 6. **Spec docs**: Update affected specs (e.g. `docs/memory-architecture-spec.md`)
 7. **Product-knowledge pack**: `docs/product-knowledge/manifest.json` and its source-backed docs — bump the `release` marker, point time-anchored sources (e.g. release-notes) at this release, and document any new user-facing capability/behavior in the referenced wiki/doc (the manifest stores no derivable content; the source docs are authority). Internal-only behavior needs no pack surface. Verify manifest source paths resolve and the productknowledge/manifest tests pass.
 
+8. **Slop audit**: run the `slop-audit` skill against the release diff on the frozen release branch, BEFORE the soak. It reads the diff adversarially for work that looks finished and is not — features nothing calls, tests that cannot fail, comments claiming behaviour the code lacks, guards whose condition can never be true. Classes 1–4 of that skill are release-blocking. The mechanical half (`go test . -run TestSlopAudit`) runs in the normal suite and does not replace the read.
+
 Skipping any item is a release defect.
 
 Version selection must follow the normative SemVer policy in
@@ -142,6 +144,7 @@ feature slates use `MINOR`, and hotfixes use `PATCH`.
 
 Before starting, read the release procedure. Do not improvise the sequence. In particular:
 
+- The **slop audit** and the **ABORT premortem** both run on the FROZEN release branch before the soak, not after it. Both exist to stop a soak cycle being spent proving a known-broken change; running either afterwards wastes the cycle it was meant to protect
 - Release branch PR goes to `develop` first
 - `develop` is audited and green before PR to `main`
 - Tag creation happens only after merge to `main`
