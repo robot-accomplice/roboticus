@@ -3,9 +3,9 @@
   "version": "1.7.0",
   "name": "v1.7.0 self-knowledge, externalized working memory, and a mechanic that sees the whole framework",
   "status": "implementing",
-  "posture": "In progress on swarm/roboticus-v170/work. Full suite green, gofmt/vet clean and architext validate passing at every landed commit. No ABORT premortem run yet and no soak cycle spent: both are release gates that come after scope closes. The v1.6.0 functional gate (a real job located -> applied -> recorded on example-filing.test) remains outstanding and is the one item with a live product dependency rather than a code one. TRACKER RECONCILED 2026-07-22: #325 and #326 both have their substrate landed but are NOT closeable -- #325's bar is that the agent can EXPLAIN every config element and nothing yet asks it (split into #329), and #326's bar is that a soak failure means a real product failure, which no soak has yet demonstrated. Neither was closed on the presence of its machinery. A comprehensive audit since found 22 defects a fully green gate run had passed; all 22 are remediated (#331-#353) and a permanent pre-release slop audit now guards the class. Mechanic coverage 19 -> 11 gaps, remainder tracked in #328. The audit's follow-on issues #346 (three god functions) and #347 (doc corrections) are closed; two of the three decompositions surfaced real defects rather than only moving code, which revises #346's original 'no defect behind it' framing.",
+  "posture": "In progress on swarm/roboticus-v170/work. Full suite green, gofmt/vet clean and architext validate passing at every landed commit. No ABORT premortem run yet and no soak cycle spent: both are release gates that come after scope closes. The v1.6.0 functional gate (a real job located -> applied -> recorded on example-filing.test) remains outstanding and is the one item with a live product dependency rather than a code one. TRACKER RECONCILED 2026-07-22: #325 and #326 both have their substrate landed but are NOT closeable -- #325's bar is that the agent can EXPLAIN every config element and nothing yet asks it (split into #329), and #326's bar is that a soak failure means a real product failure, which no soak has yet demonstrated. Neither was closed on the presence of its machinery. A comprehensive audit since found 22 defects a fully green gate run had passed; all 22 are remediated (#331-#353) and a permanent pre-release slop audit now guards the class. Mechanic coverage 19 -> 8 gaps, remainder tracked in #328. The audit's follow-on issues #346 (three god functions) and #347 (doc corrections) are closed; two of the three decompositions surfaced real defects rather than only moving code, which revises #346's original 'no defect behind it' framing.",
   "targetDate": "",
-  "summary": "Kitchen-sink minor release with five spines. (1) The agent becomes an unerring expert on its own function and config: docs/CONFIG.md is generated from source with 462/462 fields documented, the pack is embedded for fully offline answers, and a discipline gate keeps it current. (2) A reproducible dev/test harness ends the phantom-environment class. (3) Task-scoped scratchpads give multi-stage runs an externalized working memory with a defined death and structural isolation of archived state. (4) The mechanic becomes all-seeing over the framework: every one of 76 internal packages is classified for coverage, the gap set is ratcheted 19 -> 11, and new domains detect stuck scratchpad lifecycles, configured-but-inert features, and configured external capabilities that cannot work (expired OAuth grants, unreachable MCP servers, admissions outliving their channel, a non-loopback API bind). (5) A comprehensive audit and its remediation: 22 defects that a fully green gate run had passed, every one of them work that LOOKED finished. Their common shape -- a protection applied at the site in front of the author rather than to the class -- is now answered by enumeration gates that fail at edit time, and by a permanent pre-release SLOP AUDIT in the release ceremony. Redaction moved to the sinks, durable memory carries provenance disclosed at recall, cron is at-most-once for committed side effects, the x402 budget gate is serialized, outbound mail and cron delivery carry idempotency keys, and the inert-test backlog is zero. Alongside these, the ReAct turn ceiling stops silently discarding a nearly-finished run's work, and a rebuilt session no longer redoes work it already did.",
+  "summary": "Kitchen-sink minor release with five spines. (1) The agent becomes an unerring expert on its own function and config: docs/CONFIG.md is generated from source with 462/462 fields documented, the pack is embedded for fully offline answers, and a discipline gate keeps it current. (2) A reproducible dev/test harness ends the phantom-environment class. (3) Task-scoped scratchpads give multi-stage runs an externalized working memory with a defined death and structural isolation of archived state. (4) The mechanic becomes all-seeing over the framework: every one of 76 internal packages is classified for coverage, the gap set is ratcheted 19 -> 8, and new domains detect stuck scratchpad lifecycles, configured-but-inert features, and configured external capabilities that cannot work (expired OAuth grants, unreachable MCP servers, admissions outliving their channel, a non-loopback API bind). (5) A comprehensive audit and its remediation: 22 defects that a fully green gate run had passed, every one of them work that LOOKED finished. Their common shape -- a protection applied at the site in front of the author rather than to the class -- is now answered by enumeration gates that fail at edit time, and by a permanent pre-release SLOP AUDIT in the release ceremony. Redaction moved to the sinks, durable memory carries provenance disclosed at recall, cron is at-most-once for committed side effects, the x402 budget gate is serialized, outbound mail and cron delivery carry idempotency keys, and the inert-test backlog is zero. Alongside these, the ReAct turn ceiling stops silently discarding a nearly-finished run's work, and a rebuilt session no longer redoes work it already did.",
   "targetWindow": "Minor feature release. No firm date. Gated on scope closing, then the front-loaded ABORT premortem, then the release soak and preflight content gates.",
   "lastUpdated": "2026-07-22",
   "updateSource": "authored from the git log since the v1.6.0 tag; GitHub issues are the system of record for v1.7.0 work, so scope items carry their issue numbers rather than restating them",
@@ -348,6 +348,28 @@
         "workstreamId": "audit-remediation",
         "dependsOn": [],
         "summary": "runStandardInferenceWithTrace 214 -> 63 lines (guard chain, scaffold filters as a table, empty-response recovery), phaseChannels 213 -> 12, runModelsSuggestScan 228 -> 35 with its scoring and chain policy extracted as pure functions that could not previously be reached without mocking terminal input. Two of the three surfaced real defects rather than only moving code. Closes #346."
+      },
+      {
+        "id": "orphan-browser-profile-reclaim",
+        "title": "Disk domain reclaims orphaned managed browser profiles",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "mechanic-universal-coverage",
+        "dependsOn": [],
+        "summary": "Reproduced from recorded state before any code: the dev instance carried two managed profiles, a 131 MB orphan beside the 408 MB live one, because the managed default moved into the agent workspace and left the old profile behind. Profile-dir resolution is single-sourced as browserruntime.ResolveProfileDir so the daemon and the mechanic cannot disagree about which profile is live. Three gates guard the reclaim because the cost of being wrong is the agent's saved logins. The gap's other claim was false and corrected: actuation_ledger rows are already reaped by the db domain. Advances #328."
+      },
+      {
+        "id": "capability-local-backends",
+        "title": "Capability domain judges local speech backends and mailbox credentials",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "mechanic-universal-coverage",
+        "dependsOn": [],
+        "summary": "voice and mail are the same shape as the four gaps the capability domain already closed, so they are checks in it rather than new domains. Both are provable without the network: a local speech backend's executable or model is a filesystem question and a mailbox credential is a keystore question, while cloud and mail-server reachability are not asked. The speech verdict is delegated to the voice runtime's own resolvers after a re-implemented lookup was wrong twice in one sitting and would have reported a working box as broken. Coverage ratchet 11 -> 8. Advances #328."
       }
     ],
     "planned": [
@@ -376,11 +398,11 @@
     ]
   },
   "counts": {
-    "features": 19,
+    "features": 21,
     "bugFixes": 11,
     "workstreams": 7,
     "blockers": 1,
-    "complete": 28,
+    "complete": 30,
     "inProgress": 0,
     "planned": 2,
     "stretch": 0
@@ -705,6 +727,28 @@
       "workstreamId": "audit-remediation",
       "dependsOn": [],
       "summary": "phaseChannels was 213 lines of seven inline registrations sharing no helper, which is why the /admit parity gap reached one channel of four unnoticed. Each is now a channelRegistrars entry and the enabled-but-NOT-wired boot report is DERIVED from the same table that does the wiring, so email and whatsapp are covered where a hand-written four-name map never had them. The gate reflects over core.ChannelsConfig so a new [channels.X] section fails the build until wired or recorded as unwireable. Part of #346."
+    },
+    {
+      "id": "orphan-browser-profile-reclaim",
+      "title": "Disk domain reclaims orphaned managed browser profiles",
+      "kind": "feature",
+      "status": "complete",
+      "priority": "medium",
+      "owner": "maintainer",
+      "workstreamId": "mechanic-universal-coverage",
+      "dependsOn": [],
+      "summary": "Reproduced from recorded state before any code: the dev instance carried two managed profiles, a 131 MB orphan beside the 408 MB live one, because the managed default moved into the agent workspace and left the old profile behind. Profile-dir resolution is single-sourced as browserruntime.ResolveProfileDir so the daemon and the mechanic cannot disagree about which profile is live. Three gates guard the reclaim because the cost of being wrong is the agent's saved logins. The gap's other claim was false and corrected: actuation_ledger rows are already reaped by the db domain. Advances #328."
+    },
+    {
+      "id": "capability-local-backends",
+      "title": "Capability domain judges local speech backends and mailbox credentials",
+      "kind": "feature",
+      "status": "complete",
+      "priority": "medium",
+      "owner": "maintainer",
+      "workstreamId": "mechanic-universal-coverage",
+      "dependsOn": [],
+      "summary": "voice and mail are the same shape as the four gaps the capability domain already closed, so they are checks in it rather than new domains. Both are provable without the network: a local speech backend's executable or model is a filesystem question and a mailbox credential is a keystore question, while cloud and mail-server reachability are not asked. The speech verdict is delegated to the voice runtime's own resolvers after a re-implemented lookup was wrong twice in one sitting and would have reported a working box as broken. Coverage ratchet 11 -> 8. Advances #328."
     }
   ]
 }
