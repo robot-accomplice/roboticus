@@ -1,0 +1,171 @@
+package mechanic
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"roboticus/internal/core"
+	"roboticus/internal/mailruntime"
+	"roboticus/internal/voice"
+)
+
+// A configured local speech backend that is not installed, and a mailbox whose credential is not
+// in the keystore, both fail today only at the moment of use: the operator speaks and nothing
+// transcribes, or a send fails after the message is composed. Both are provable without touching
+// the network, which is what makes them this domain's business.
+
+func voiceCfg(t *testing.T, stt, tts, whisperPath, modelPath string) *core.Config {
+	t.Helper()
+	cfg := core.DefaultConfig()
+	cfg.Voice.Enabled = true
+	cfg.Voice.STTBackend = stt
+	cfg.Voice.TTSBackend = tts
+	cfg.Voice.WhisperPath = whisperPath
+	cfg.Voice.WhisperModelPath = modelPath
+	return &cfg
+}
+
+// WHY: a cloud backend's reachability is a NETWORK question. Standard 3 says a check that cannot
+// see its evidence declines rather than guesses, so an unreachable OpenAI must never be reported
+// from local state — and SpeechBackendsChecked must say 0 so "nothing found" is not read as
+// "everything is fine".
+func TestCheckLocalSpeechBackends_DeclinesToJudgeACloudBackend(t *testing.T) {
+	cfg := voiceCfg(t, "openai", "openai", "", "")
+	d := capabilityDomain{cfg: cfg}
+	var report DomainReport
+	var analysis CapabilityAnalysis
+	d.checkLocalSpeechBackends(&report, &analysis)
+
+	if len(report.Proposed) != 0 {
+		t.Fatalf("a cloud backend is not judgeable from local state; got %+v", report.Proposed)
+	}
+	if analysis.SpeechBackendsChecked != 0 {
+		t.Errorf("SpeechBackendsChecked = %d, want 0 so the report says 'never looked', not 'looked and fine'",
+			analysis.SpeechBackendsChecked)
+	}
+}
+
+// WHY: this is the finding. whisper.cpp configured with a path that does not exist is a capability
+// the operator believes they have.
+func TestCheckLocalSpeechBackends_ReportsAMissingExecutableAndModel(t *testing.T) {
+	absent := filepath.Join(t.TempDir(), "not-installed", "whisper-cli")
+	cfg := voiceCfg(t, "whisper.cpp", "openai", absent, "")
+	d := capabilityDomain{cfg: cfg}
+	var report DomainReport
+	var analysis CapabilityAnalysis
+	d.checkLocalSpeechBackends(&report, &analysis)
+
+	if len(report.Proposed) != 2 {
+		t.Fatalf("want a finding for the missing executable AND the unset model, got %d: %+v",
+			len(report.Proposed), report.Proposed)
+	}
+	joined := report.Proposed[0].Summary + report.Proposed[1].Summary
+	if !strings.Contains(joined, "whisper.cpp") {
+		t.Errorf("a finding must name the backend; got %q", joined)
+	}
+	remediation := report.Proposed[0].Remediation + report.Proposed[1].Remediation
+	for _, key := range []string{"voice.whisper_path", "voice.whisper_model_path"} {
+		if !strings.Contains(remediation, key) {
+			t.Errorf("remediation must name the config key %q that fixes it; got %q", key, remediation)
+		}
+	}
+	if analysis.SpeechBackendsChecked != 1 {
+		t.Errorf("SpeechBackendsChecked = %d, want 1 (STT is local, TTS is cloud)", analysis.SpeechBackendsChecked)
+	}
+}
+
+// WHY THE VERDICT IS DELEGATED. This check first re-implemented the lookup and searched PATH for
+// `whisper-cli` only, while the runtime's ResolveWhisperCPPExecutable also accepts `whisper` — a
+// box with a working install would have been reported broken. The verdict must come from the same
+// resolver the runtime starts with, so the two can never disagree.
+func TestCheckLocalSpeechBackends_AgreesWithTheRuntimeResolver(t *testing.T) {
+	dir := t.TempDir()
+	exe := filepath.Join(dir, "whisper-cli")
+	model := filepath.Join(dir, "ggml-base.bin")
+	for _, f := range []string{exe, model} {
+		if err := os.WriteFile(f, []byte("x"), 0o755); err != nil {
+			t.Fatalf("write %s: %v", f, err)
+		}
+	}
+	cfg := voiceCfg(t, "whisper.cpp", "openai", exe, model)
+
+	// The resolver is the authority: if it can start, the domain must report nothing.
+	if _, err := voice.ResolveWhisperCPPExecutable(exe); err != nil {
+		t.Fatalf("fixture is not resolvable, the test would prove nothing: %v", err)
+	}
+	d := capabilityDomain{cfg: cfg}
+	var report DomainReport
+	var analysis CapabilityAnalysis
+	d.checkLocalSpeechBackends(&report, &analysis)
+	if len(report.Proposed) != 0 {
+		t.Fatalf("a backend the runtime CAN start must produce no finding; got %+v", report.Proposed)
+	}
+}
+
+func mailCfg(t *testing.T, oauth bool) *core.Config {
+	t.Helper()
+	cfg := core.DefaultConfig()
+	cfg.Channels.Email = &core.EmailConfig{Enabled: true}
+	cfg.Channels.Email.UseOAuth2 = oauth
+	return &cfg
+}
+
+// WHY: an email channel with no credential REGISTERS and looks active in the boot report. The
+// failure lands at send time, on a message the agent already composed.
+func TestCheckMailCredentials_ReportsAMailboxThatCannotAuthenticate(t *testing.T) {
+	d := capabilityDomain{cfg: mailCfg(t, false), keystore: &fakeSecrets{unlocked: true, values: map[string]string{}}}
+	var report DomainReport
+	var analysis CapabilityAnalysis
+	d.checkMailCredentials(&report, &analysis)
+
+	if len(report.Proposed) != 1 {
+		t.Fatalf("want one finding for the missing mailbox password, got %+v", report.Proposed)
+	}
+	if !strings.Contains(report.Proposed[0].Summary, mailruntime.SecretEmailPassword) {
+		t.Errorf("the finding must name the keystore entry to set; got %q", report.Proposed[0].Summary)
+	}
+	if analysis.MailboxesChecked != 1 {
+		t.Errorf("MailboxesChecked = %d, want 1", analysis.MailboxesChecked)
+	}
+}
+
+// WHY: an OAuth2 mailbox authenticates with a TOKEN, not a password. Reporting the password
+// missing on an OAuth mailbox would send the operator to set a secret the runtime never reads.
+func TestCheckMailCredentials_ChecksTheCredentialTheMailboxActuallyUses(t *testing.T) {
+	ks := &fakeSecrets{unlocked: true, values: map[string]string{mailruntime.SecretEmailPassword: "irrelevant"}}
+	d := capabilityDomain{cfg: mailCfg(t, true), keystore: ks}
+	var report DomainReport
+	var analysis CapabilityAnalysis
+	d.checkMailCredentials(&report, &analysis)
+
+	if len(report.Proposed) != 1 {
+		t.Fatalf("an OAuth2 mailbox with no token cannot authenticate, whatever password is stored; got %+v", report.Proposed)
+	}
+	if !strings.Contains(report.Proposed[0].Summary, mailruntime.SecretEmailOAuth2Token) {
+		t.Errorf("the finding must name the OAuth2 token, not the password; got %q", report.Proposed[0].Summary)
+	}
+}
+
+// WHY (standard 3): a LOCKED keystore means the check cannot see its evidence. Reporting every
+// mailbox as broken would be a guess, and MailboxesChecked staying 0 is how the report says so.
+func TestCheckMailCredentials_DeclinesWhenTheKeystoreIsLocked(t *testing.T) {
+	for name, ks := range map[string]CapabilitySecrets{
+		"locked":  &fakeSecrets{unlocked: false, values: map[string]string{}},
+		"absent":  nil,
+		"present": &fakeSecrets{unlocked: true, values: map[string]string{mailruntime.SecretEmailPassword: "s3cret"}},
+	} {
+		d := capabilityDomain{cfg: mailCfg(t, false), keystore: ks}
+		var report DomainReport
+		var analysis CapabilityAnalysis
+		d.checkMailCredentials(&report, &analysis)
+		if len(report.Proposed) != 0 {
+			t.Errorf("%s keystore: expected no finding, got %+v", name, report.Proposed)
+		}
+		if name != "present" && analysis.MailboxesChecked != 0 {
+			t.Errorf("%s keystore: MailboxesChecked = %d, want 0 — the check declined rather than passed",
+				name, analysis.MailboxesChecked)
+		}
+	}
+}

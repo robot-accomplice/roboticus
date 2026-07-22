@@ -37,15 +37,26 @@ func NewWhisperCPPTranscriber(cfg WhisperCPPConfig) (*WhisperCPPTranscriber, err
 	if err != nil {
 		return nil, err
 	}
-	model := strings.TrimSpace(cfg.ModelPath)
-	if model == "" {
-		return nil, classify(FailureUnavailable, fmt.Errorf("whisper.cpp model path is required"))
-	}
-	if _, err := os.Stat(model); err != nil {
-		return nil, classify(FailureUnavailable, fmt.Errorf("whisper.cpp model path %q unavailable: %w", model, err))
+	model, err := resolveWhisperModel(cfg.ModelPath)
+	if err != nil {
+		return nil, err
 	}
 	ffmpegPath := strings.TrimSpace(cfg.FFmpegPath)
 	return &WhisperCPPTranscriber{executablePath: exe, modelPath: model, ffmpegPath: ffmpegPath}, nil
+}
+
+// resolveWhisperModel checks the model artifact, which is separate from the executable: whisper.cpp
+// installed with no model is present and unusable. Shared with the readiness check so an answer
+// about whether the backend can run agrees with what actually happens when it starts.
+func resolveWhisperModel(configured string) (string, error) {
+	model := strings.TrimSpace(configured)
+	if model == "" {
+		return "", classify(FailureUnavailable, fmt.Errorf("whisper.cpp model path is required"))
+	}
+	if _, err := os.Stat(model); err != nil {
+		return "", classify(FailureUnavailable, fmt.Errorf("whisper.cpp model path %q unavailable: %w", model, err))
+	}
+	return model, nil
 }
 
 func ResolveWhisperCPPExecutable(configured string) (string, error) {

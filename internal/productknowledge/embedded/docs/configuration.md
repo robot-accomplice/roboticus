@@ -647,6 +647,25 @@ directly in the system temp area, and only past
 `disk_capture_stray_max_age_hours`, so a capture running right now is never a
 candidate.
 
+**Configured capabilities that cannot work.** The propose-only `capability`
+domain answers one question per configured EXTERNAL capability: can it work right
+now? It reports expired or missing MCP OAuth grants, MCP servers whose tools have
+never been called on a mature instance, `/admit` grants left on a channel that is
+no longer configured, a non-loopback `server.bind` (a posture notice, not a
+defect), a configured LOCAL speech backend whose executable or model is not on
+the box, and an email channel whose password or OAuth2 token is absent from the
+keystore. Each of those otherwise surfaces only at the moment it costs something
+— the tool call fails, the operator speaks and nothing transcribes, the send
+fails on a message already composed.
+
+Two rules bound it. It makes **no network calls**: whether a cloud speech backend
+or a mail server answers cannot be settled from local state, so it is not asked.
+And a check that cannot see its evidence **declines rather than guesses** — with
+a locked keystore the credential checks do not run at all, and the report counts
+what was actually examined so "nothing found" is never read as "everything is
+fine". The local-backend verdict comes from the voice runtime's own resolvers, so
+the mechanic can never disagree with what happens when the backend really starts.
+
 **Disposable-scratch convention.** The propose-only `workspace` domain sweeps
 files that opt in to the disposable-scratch naming convention — a base name ending
 in `.scratch.md` or `.scratch.txt` (e.g. `session-cost-2026-07-09.scratch.md`).

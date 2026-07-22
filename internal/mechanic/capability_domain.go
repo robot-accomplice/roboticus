@@ -74,6 +74,11 @@ type CapabilityAnalysis struct {
 	InertMCP       []string `json:"inert_mcp_servers,omitempty"`
 	OrphanedAdmits []string `json:"orphaned_admissions,omitempty"`
 	ExposedBind    string   `json:"exposed_bind,omitempty"`
+	// SpeechBackendsChecked / MailboxesChecked carry the same "looked, and found nothing" vs
+	// "never looked" distinction as GrantsChecked: a cloud speech backend and a locked keystore
+	// both mean the check declined rather than passed.
+	SpeechBackendsChecked int `json:"speech_backends_checked"`
+	MailboxesChecked      int `json:"mailboxes_checked"`
 }
 
 // capabilityMaturityTurns is the recorded-turn count past which "has never happened" becomes
@@ -98,6 +103,8 @@ func (d capabilityDomain) Repair(ctx context.Context, apply bool) (DomainReport,
 	d.checkInertMCPServers(ctx, &report, &analysis)
 	d.checkOrphanedAdmissions(ctx, &report, &analysis)
 	d.checkBindPosture(&report, &analysis)
+	d.checkLocalSpeechBackends(&report, &analysis)
+	d.checkMailCredentials(&report, &analysis)
 
 	report.Detail = analysis
 	return report, nil
