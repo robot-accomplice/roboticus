@@ -365,6 +365,8 @@ func (b *daemonBuilder) phasePipeline() {
 			maxTurnDuration:          time.Duration(b.cfg.Agent.AutonomyMaxTurnDurationSecs) * time.Second,
 			maxReactTurns:            b.cfg.Agent.AutonomyMaxReactTurns,
 			maxTurnContinuations:     b.cfg.Agent.AutonomyMaxTurnContinuations,
+			toolResultContextBytes:   b.cfg.Agent.ToolResultContextBytes,
+			overflowParker:           newScratchpadOverflowParker(b.store),
 			router:                   b.router,
 			threatCautionCeiling:     core.ClaimSecurityConfigFromConfig(b.cfg).ThreatCautionCeiling,
 			receiptRetentionMaxCount: b.cfg.Browser.ReceiptRetentionMaxCount,

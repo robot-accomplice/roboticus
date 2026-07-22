@@ -160,7 +160,10 @@ type LoopConfig struct {
 	// MaxTurnContinuations bounds how many times the operator may extend this run past MaxTurns.
 	// 0 = auto (core.DefaultMaxTurnContinuations). Only the operator can spend it; the agent has
 	// no path to extend its own budget.
-	MaxTurnContinuations   int
+	MaxTurnContinuations int
+	// ToolResultContextBytes bounds what one tool result may inject into context (0 = auto,
+	// negative disables). agent.tool_result_context_bytes.
+	ToolResultContextBytes int
 	IdleThreshold          int           // Consecutive NoOps before entering Idle state
 	LoopWindow             int           // Sliding window size for loop detection
 	MaxSameRouteNoProgress int           // Same-route repeated no-progress completions before termination
@@ -266,17 +269,18 @@ type Loop struct {
 	dynamicTailHash           string // last-recorded hash of the DYNAMIC grounding tail; it varies per turn, so its inventory is re-recorded whenever the hash changes
 
 	// Dependencies injected at construction.
-	llm        llm.Completer
-	tools      *ToolRegistry
-	recorder   ToolCallRecorder
-	policy     *policy.Engine
-	approvals  *policy.ApprovalManager
-	informer   UserInformer
-	injection  *InjectionDetector
-	memory     TurnIngestor
-	context    *ContextBuilder
-	normalizer *agenttools.NormalizationFactory
-	store      *db.Store
+	llm            llm.Completer
+	tools          *ToolRegistry
+	recorder       ToolCallRecorder
+	policy         *policy.Engine
+	approvals      *policy.ApprovalManager
+	informer       UserInformer
+	overflowParker OverflowParker
+	injection      *InjectionDetector
+	memory         TurnIngestor
+	context        *ContextBuilder
+	normalizer     *agenttools.NormalizationFactory
+	store          *db.Store
 	// littleLamb is the optional constrained-call BACKSTOP. nil = disabled (no
 	// behavior change). When non-nil and a think turn produces no tool call after
 	// native + text-fallback, it grammar-forces one via the bundled sidecar.
@@ -331,6 +335,10 @@ type LoopDeps struct {
 	// Informer delivers a proactive in-flight message to the user. It backs the turn-ceiling
 	// continuation ask; nil marks the run unattended, so the ceiling is enforced without asking.
 	Informer UserInformer
+	// OverflowParker stores the part of an oversized tool result that will not fit the per-result
+	// context budget. nil still bounds the result, but the notice says the remainder is
+	// unavailable rather than pointing at a retrieval path that does not exist.
+	OverflowParker OverflowParker
 }
 
 type ToolExecutionRecord struct {
@@ -360,6 +368,7 @@ func NewLoop(cfg LoopConfig, deps LoopDeps) *Loop {
 		policy:          deps.Policy,
 		approvals:       deps.Approvals,
 		informer:        deps.Informer,
+		overflowParker:  deps.OverflowParker,
 		injection:       deps.Injection,
 		memory:          deps.Memory,
 		context:         deps.Context,

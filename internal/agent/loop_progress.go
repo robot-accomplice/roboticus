@@ -306,6 +306,10 @@ func (l *Loop) recordToolExecution(ctx context.Context, rec ToolExecutionRecord)
 }
 
 func (l *Loop) addToolResultAndRecord(ctx context.Context, session *Session, tc llm.ToolCall, toolName, input, output, status string, isError bool, durationMs int64) {
+	// Bound EVERY tool's result, not one tool by name. The read_page compaction below is a smarter,
+	// ref-aware specialization; this is the general policy whose absence let a 256 KiB http_fetch
+	// result -- 33x the read_page result that earned that bespoke fix -- into context ten times.
+	output = l.boundToolResultForContext(ctx, session, toolName, output, isError)
 	session.AddToolResult(tc.ID, toolName, output, isError)
 	// A read_page result is ~85% element records whose refs die at the next navigation. Reclaim the
 	// dead ones the moment a newer read supersedes them, or a dozen reads blow the model's context
@@ -347,4 +351,46 @@ func (l *Loop) addToolResultAndRecord(ctx context.Context, session *Session, tc 
 		Status:     status,
 		DurationMs: durationMs,
 	})
+}
+
+// boundToolResultForContext applies the per-result context budget to any tool's output, parking the
+// overflow so it stays retrievable. Returns what the model should see.
+//
+// An ERROR result is never bounded: error text is short by nature, and it is the one output whose
+// tail (the actual cause) matters more than its head. Trimming a failure to make room would hide
+// the reason the turn is in trouble.
+func (l *Loop) boundToolResultForContext(ctx context.Context, session *Session, toolName, output string, isError bool) string {
+	if isError || l.config.ToolResultContextBytes < 0 {
+		return output
+	}
+	bounded, overflow := BoundToolResult(output, l.config.ToolResultContextBytes)
+	if overflow == "" {
+		return output
+	}
+
+	reference := ""
+	if l.overflowParker != nil {
+		ref, err := l.overflowParker.ParkToolOverflow(ctx, session.ID, toolName, overflow)
+		if err != nil {
+			// Fail LOUD in the record but keep the turn running on the bounded head: losing the
+			// overflow degrades the answer, while aborting the turn loses it outright.
+			log.Warn().Err(err).Str("tool", toolName).Int("overflow_bytes", len(overflow)).
+				Msg("could not park oversized tool output; the remainder is unavailable to this turn")
+		} else {
+			reference = ref
+		}
+	}
+
+	// Record it: a mid-turn context mutation an RCA must be able to see, for the same reason the
+	// read_page compaction records one ("why did the answer miss what was on page 3?").
+	if obs := llm.InferenceObserverFromContext(ctx); obs != nil {
+		obs.RecordEvent("tool_result_bounded", "info",
+			"an oversized tool result was bounded and its remainder parked",
+			"The tool returned more than one result's share of the model's context. The framework kept the head, parked the remainder on the task scratchpad, and told the agent where to read it, so the content is neither lost nor re-fetched at full size.",
+			map[string]any{
+				"tool": toolName, "total_bytes": len(output), "kept_bytes": len(bounded),
+				"overflow_bytes": len(overflow), "reference": reference,
+			})
+	}
+	return bounded + ToolOverflowNotice(toolName, len(bounded), len(overflow), reference)
 }

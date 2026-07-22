@@ -45,6 +45,16 @@ const (
 	// up front (brief, profile, artifact locations), not for bulk retrieval.
 	DefaultMemoryRecallBatchMax = 8
 
+	// DefaultToolResultContextBytes bounds what ONE tool result may inject into the model's context
+	// when agent.tool_result_context_bytes is 0 (auto).
+	//
+	// Sized against the SMALLEST window the framework supports serving (a 32k local model), not the
+	// largest: a budget that only holds on a big cloud window is not a budget. At ~4 bytes/token
+	// this is ~4k tokens, so one result costs about an eighth of that window and a handful of tool
+	// calls still coexist with the prompt and the conversation. For contrast, the http_fetch result
+	// that motivated this was 256 KiB -- ~64k tokens, twice the entire window, from a single call.
+	DefaultToolResultContextBytes = 16 * 1024
+
 	// RateLimitPerIPCap is the maximum number of per-IP rate limit entries.
 	RateLimitPerIPCap = 10_000
 

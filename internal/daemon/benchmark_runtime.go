@@ -250,6 +250,8 @@ func newBenchmarkPipeline(p benchmarkPipelineParams) *pipeline.Pipeline {
 			maxTurnDuration:          time.Duration(cfg.Agent.AutonomyMaxTurnDurationSecs) * time.Second,
 			maxReactTurns:            cfg.Agent.AutonomyMaxReactTurns,
 			maxTurnContinuations:     cfg.Agent.AutonomyMaxTurnContinuations,
+			toolResultContextBytes:   cfg.Agent.ToolResultContextBytes,
+			overflowParker:           newScratchpadOverflowParker(p.store),
 			threatCautionCeiling:     core.ClaimSecurityConfigFromConfig(cfg).ThreatCautionCeiling,
 			receiptRetentionMaxCount: cfg.Browser.ReceiptRetentionMaxCount,
 			toolRecorder:             &toolCallRecorderAdapter{store: p.store},

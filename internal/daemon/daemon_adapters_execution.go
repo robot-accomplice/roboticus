@@ -55,9 +55,14 @@ type executorAdapter struct {
 	// maxTurnContinuations bounds operator-granted extensions past the turn ceiling
 	// (agent.autonomy_max_turn_continuations; 0 = auto).
 	maxTurnContinuations int
+	// toolResultContextBytes bounds what one tool result may inject into context
+	// (agent.tool_result_context_bytes; 0 = auto, negative disables).
+	toolResultContextBytes int
 	// router backs the per-run UserInformer: the loop's channel back to the user for the
 	// turn-ceiling continuation ask. nil leaves every run unattended (ceiling enforced, no ask).
 	router *channel.Router
+	// overflowParker stores oversized tool output so it is retrievable instead of lost.
+	overflowParker agent.OverflowParker
 	// threatCautionCeiling is the configured authority cap applied when injection is
 	// detected. The pipeline caps hostile INBOUND text at it; the loop caps a turn at
 	// the same ceiling when hostile text arrives mid-turn in tool output. Sourced from
@@ -158,6 +163,7 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	loopCfg := agent.DefaultLoopConfig()
 	loopCfg.MaxTurns = effectiveMaxTurns(a.maxReactTurns, loopCfg.MaxTurns)
 	loopCfg.MaxTurnContinuations = a.maxTurnContinuations
+	loopCfg.ToolResultContextBytes = a.toolResultContextBytes
 	loopCfg.MaxLoopDuration = effectiveLoopDuration(a.maxTurnDuration, sess, loopCfg.MaxLoopDuration, a.llmSvc.ModelCallTimeout(a.llmSvc.Primary()))
 	// Output trust-boundary verification must use the SAME key that tagged the
 	// system prompt (promptCfg.BoundaryKey), or model output can't be checked
@@ -189,6 +195,7 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	// informerForSession returns a real nil interface for a run with no channel scope, so the
 	// loop correctly reads it as unattended (no typed-nil).
 	deps.Informer = informerForSession(a.router, sess)
+	deps.OverflowParker = a.overflowParker
 	loop := agent.NewLoop(loopCfg, deps)
 
 	content, err := loop.Run(ctx, sess)

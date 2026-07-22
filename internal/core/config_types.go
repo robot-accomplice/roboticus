@@ -128,6 +128,11 @@ type AgentConfig struct {
 	// workflow mid-flow.
 	AutonomyMaxReactTurns int `json:"autonomy_max_react_turns" toml:"autonomy_max_react_turns" mapstructure:"autonomy_max_react_turns"`
 
+	// ToolResultContextBytes bounds what ONE tool result may inject into the model's context.
+	// Overflow is parked on the task scratchpad and referenced, never silently dropped: an agent
+	// that does not know content was withheld cannot ask for it and re-runs the tool instead.
+	// 0 = auto (DefaultToolResultContextBytes); negative disables bounding entirely.
+	ToolResultContextBytes int `json:"tool_result_context_bytes" toml:"tool_result_context_bytes" mapstructure:"tool_result_context_bytes"`
 	// AutonomyMaxTurnContinuations bounds how many times the OPERATOR may extend one autonomous
 	// run past the turn ceiling. Hitting the ceiling asks whether to continue rather than
 	// abandoning the work; this caps how many times that ask may be answered yes, so an
