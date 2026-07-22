@@ -114,20 +114,31 @@ func (p *Pipeline) recordPreInferenceDiagnostics(ctx context.Context, session *S
 // guard-chain tail; reads guard state only, never mutating the response
 // (~120-line function cap).
 func (p *Pipeline) recordGuardOutcomeDiagnostics(ctx context.Context, session *Session, cfg Config, tr *TraceRecorder, dr *TurnDiagnosticsRecorder, guardRun GuardRetryRun, guardResult ApplyResult, guardRetried bool, activeGuards *GuardChain, guardStart time.Time) {
+	// A turn-ceiling stop is recorded WHETHER OR NOT a guard retried, because the two facts are
+	// unrelated. This block used to be nested inside `if guardRetried`, which meant the PRIMARY case
+	// -- a run that exhausts its turn budget on the first attempt with no guard ever firing -- wrote
+	// neither the event nor the diagnosis. A partial answer salvaged at the ceiling was recorded in
+	// RCA as an ordinary successful turn: precisely the outcome the comment below claims to prevent,
+	// wearing an accurate-sounding description of a code path that could not run. (#338)
+	if dr != nil && guardRun.TurnCeilingHit {
+		// The delivered answer is what the loop salvaged at the turn ceiling, not a completed
+		// task. Without this the turn looks indistinguishable from a normal success in RCA.
+		dr.SetSummaryField("primary_diagnosis", "turn_ceiling_partial_answer")
+		dr.RecordEvent("turn_ceiling_partial_answer", "warning",
+			"answer delivered from work salvaged at the turn ceiling",
+			"The run exhausted its turn budget and was not extended, so the framework delivered the work completed so far instead of discarding it. The answer may be incomplete.",
+			map[string]any{"turns": guardRun.Turns, "answer_len": len(guardRun.Content)})
+		if !guardRetried {
+			// The guard-retry branch below stores on its own; storing here as well would write the
+			// same snapshot twice on a contended database for no additional record.
+			p.storeTurnDiagnostics(ctx, dr)
+		}
+	}
 	if dr != nil && guardRetried {
 		// Count the ACTUAL number of guard-triggered re-inferences (including
 		// grounding-judge-mediated upheld rejections), not a flat 1, so
 		// guard_retry_count is accurate for RCA and primary_diagnosis derivation.
 		dr.IncrementSummaryCounter("guard_retry_count", guardRun.GuardRetryCount)
-		if guardRun.TurnCeilingHit {
-			// The delivered answer is what the loop salvaged at the turn ceiling, not a completed
-			// task. Without this the turn looks indistinguishable from a normal success in RCA.
-			dr.SetSummaryField("primary_diagnosis", "turn_ceiling_partial_answer")
-			dr.RecordEvent("turn_ceiling_partial_answer", "warning",
-				"answer delivered from work salvaged at the turn ceiling",
-				"The run exhausted its turn budget and was not extended, so the framework delivered the work completed so far instead of discarding it. The answer may be incomplete.",
-				map[string]any{"turns": guardRun.Turns, "answer_len": len(guardRun.Content)})
-		}
 		dr.RecordEvent("guard_retry_scheduled", "error",
 			"guard chain requested a retry",
 			"The first answer violated a guard, so the system tried again.",
