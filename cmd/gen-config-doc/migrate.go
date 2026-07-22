@@ -4,7 +4,9 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -166,6 +168,91 @@ var properNouns = map[string]bool{
 	"Matrix": true, "Obsidian": true, "Ollama": true, "DeepSeek": true, "GitHub": true,
 	"Proton": true, "HuggingFace": true, "Linear": true, "Notion": true, "Slack": true,
 	"Google": true, "OpenAI": true, "Anthropic": true, "Claude": true, "Carbonyl": true,
+}
+
+// proposal is one field's drafted doc-comment plus where to insert it.
+type proposal struct {
+	File    string
+	Line    int // 1-based declaration line the comment goes ABOVE
+	Comment string
+	Review  bool
+}
+
+// buildProposals returns the drafted comments for fields that lack a doc-comment and have
+// hand-authored prose. REVIEW-flagged drafts are returned too but marked, so apply can skip them.
+func buildProposals(coreDir, handAuthored string) ([]proposal, error) {
+	rows, err := parseHandAuthored(handAuthored)
+	if err != nil {
+		return nil, fmt.Errorf("parse %s: %w", handAuthored, err)
+	}
+	recs, err := collectFieldRecords(coreDir)
+	if err != nil {
+		return nil, err
+	}
+	var out []proposal
+	for _, r := range recs {
+		if r.HasDoc || r.File == "" {
+			continue
+		}
+		row, ok := rows[r.TOMLPath]
+		if !ok || row.Purpose == "" || row.Purpose == "—" {
+			continue
+		}
+		purpose := strings.TrimRight(row.Purpose, ".") + "." + depsSuffix(row.Deps)
+		out = append(out, proposal{
+			File:    r.File,
+			Line:    r.Line,
+			Comment: fmt.Sprintf("// %s is %s", r.GoField, decapitalize(purpose)),
+			Review:  imperativeLead.MatchString(row.Purpose),
+		})
+	}
+	return out, nil
+}
+
+// runMigrationApply inserts the drafted doc-comments into the source files. Insertions are applied
+// per file in DESCENDING line order so earlier edits cannot shift later line numbers.
+// REVIEW-flagged drafts are skipped -- those need a human rewrite, and a mechanically awkward
+// comment would become wrong self-knowledge.
+func runMigrationApply(coreDir, handAuthored string) error {
+	props, err := buildProposals(coreDir, handAuthored)
+	if err != nil {
+		return err
+	}
+	byFile := map[string][]proposal{}
+	skipped := 0
+	for _, p := range props {
+		if p.Review {
+			skipped++
+			continue
+		}
+		byFile[p.File] = append(byFile[p.File], p)
+	}
+
+	applied := 0
+	for file, ps := range byFile {
+		path := filepath.Join(coreDir, file)
+		data, rerr := os.ReadFile(path)
+		if rerr != nil {
+			return fmt.Errorf("read %s: %w", path, rerr)
+		}
+		lines := strings.Split(string(data), "\n")
+		sort.Slice(ps, func(i, j int) bool { return ps[i].Line > ps[j].Line })
+		for _, p := range ps {
+			idx := p.Line - 1
+			if idx < 0 || idx >= len(lines) {
+				return fmt.Errorf("%s: line %d out of range", file, p.Line)
+			}
+			indent := lines[idx][:len(lines[idx])-len(strings.TrimLeft(lines[idx], " \t"))]
+			lines = append(lines[:idx], append([]string{indent + p.Comment}, lines[idx:]...)...)
+			applied++
+		}
+		if werr := os.WriteFile(path, []byte(strings.Join(lines, "\n")), 0o644); werr != nil {
+			return fmt.Errorf("write %s: %w", path, werr)
+		}
+	}
+	fmt.Fprintf(os.Stderr, "migration applied: %d doc-comments inserted across %d files; %d REVIEW-flagged drafts skipped for hand rewrite\n",
+		applied, len(byFile), skipped)
+	return nil
 }
 
 func decapitalize(s string) string {

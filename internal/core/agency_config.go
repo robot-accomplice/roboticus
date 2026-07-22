@@ -73,15 +73,23 @@ const (
 // execution policy. The dashboard and scheduler may update or trigger this
 // configuration, but they do not own agency business logic.
 type AgencyConfig struct {
-	Enabled              bool     `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	AgencyLevel          string   `json:"agency_level" toml:"agency_level" mapstructure:"agency_level"`
-	AutonomyLevel        string   `json:"autonomy_level" toml:"autonomy_level" mapstructure:"autonomy_level"`
-	CadenceMinutes       int      `json:"cadence_minutes" toml:"cadence_minutes" mapstructure:"cadence_minutes"`
-	MaxConcurrentTasks   int      `json:"max_concurrent_tasks" toml:"max_concurrent_tasks" mapstructure:"max_concurrent_tasks"`
-	CloudTokenDailyLimit int      `json:"cloud_token_daily_limit" toml:"cloud_token_daily_limit" mapstructure:"cloud_token_daily_limit"`
-	AllowedScopes        []string `json:"allowed_scopes" toml:"allowed_scopes" mapstructure:"allowed_scopes"`
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// AgencyLevel is proactivity level.
+	AgencyLevel string `json:"agency_level" toml:"agency_level" mapstructure:"agency_level"`
+	// AutonomyLevel is autonomy/approval posture.
+	AutonomyLevel string `json:"autonomy_level" toml:"autonomy_level" mapstructure:"autonomy_level"`
+	// CadenceMinutes is agency loop cadence.
+	CadenceMinutes int `json:"cadence_minutes" toml:"cadence_minutes" mapstructure:"cadence_minutes"`
+	// MaxConcurrentTasks is max concurrent agency tasks.
+	MaxConcurrentTasks int `json:"max_concurrent_tasks" toml:"max_concurrent_tasks" mapstructure:"max_concurrent_tasks"`
+	// CloudTokenDailyLimit is daily cloud-token budget for agency.
+	CloudTokenDailyLimit int `json:"cloud_token_daily_limit" toml:"cloud_token_daily_limit" mapstructure:"cloud_token_daily_limit"`
+	// AllowedScopes is enabled provider scopes. `relationship`/`vault` valid but off by default. (each validated)
+	AllowedScopes []string `json:"allowed_scopes" toml:"allowed_scopes" mapstructure:"allowed_scopes"`
+	// AllowedActionClasses is emittable action classes; `queue_scheduler_job` has no executor (degraded to propose_only). (each validated)
 	AllowedActionClasses []string `json:"allowed_action_classes" toml:"allowed_action_classes" mapstructure:"allowed_action_classes"`
-	QuietHoursStart      string   `json:"quiet_hours_start" toml:"quiet_hours_start" mapstructure:"quiet_hours_start"`
+	// QuietHoursStart is quiet-hours start. (with end)
+	QuietHoursStart string `json:"quiet_hours_start" toml:"quiet_hours_start" mapstructure:"quiet_hours_start"`
 	// Candidate attempt budget (v1.1.1). Recorded production basis: with no
 	// per-candidate memory, one junk unresolved-question candidate accumulated
 	// 23,015 audit decisions and an OpenRouter call every cadence tick.
@@ -90,12 +98,18 @@ type AgencyConfig struct {
 	// after that many executed investigations without resolution;
 	// ParkRetryAfterHours is the parking horizon before the candidate may be
 	// considered again. Zero disables the corresponding control.
-	DecisionCooldownMinutes int    `json:"decision_cooldown_minutes" toml:"decision_cooldown_minutes" mapstructure:"decision_cooldown_minutes"`
-	MaxCandidateAttempts    int    `json:"max_candidate_attempts" toml:"max_candidate_attempts" mapstructure:"max_candidate_attempts"`
-	AttemptWindowHours      int    `json:"attempt_window_hours" toml:"attempt_window_hours" mapstructure:"attempt_window_hours"`
-	ParkRetryAfterHours     int    `json:"park_retry_after_hours" toml:"park_retry_after_hours" mapstructure:"park_retry_after_hours"`
-	QuietHoursEnd           string `json:"quiet_hours_end" toml:"quiet_hours_end" mapstructure:"quiet_hours_end"`
-	NotificationPolicy      string `json:"notification_policy" toml:"notification_policy" mapstructure:"notification_policy"`
+	// DecisionCooldownMinutes is suppress re-deciding same candidate within window.
+	DecisionCooldownMinutes int `json:"decision_cooldown_minutes" toml:"decision_cooldown_minutes" mapstructure:"decision_cooldown_minutes"`
+	// MaxCandidateAttempts is park a candidate after N failed investigations.
+	MaxCandidateAttempts int `json:"max_candidate_attempts" toml:"max_candidate_attempts" mapstructure:"max_candidate_attempts"`
+	// AttemptWindowHours is attempt-counting window.
+	AttemptWindowHours int `json:"attempt_window_hours" toml:"attempt_window_hours" mapstructure:"attempt_window_hours"`
+	// ParkRetryAfterHours is parking horizon before reconsidering.
+	ParkRetryAfterHours int `json:"park_retry_after_hours" toml:"park_retry_after_hours" mapstructure:"park_retry_after_hours"`
+	// QuietHoursEnd is quiet-hours end. (with start)
+	QuietHoursEnd string `json:"quiet_hours_end" toml:"quiet_hours_end" mapstructure:"quiet_hours_end"`
+	// NotificationPolicy is notification policy.
+	NotificationPolicy string `json:"notification_policy" toml:"notification_policy" mapstructure:"notification_policy"`
 	// PreferLocalModel routes agency-delegated (autonomous) turns to a local model
 	// (free) instead of a paid cloud provider, with cloud as fallback when no local
 	// model is available. Scoped to autonomous turns only — it never affects

@@ -30,53 +30,82 @@ const (
 
 // MultimodalConfig holds multimodal input settings.
 type MultimodalConfig struct {
-	VisionEnabled        bool   `json:"vision_enabled" toml:"vision_enabled" mapstructure:"vision_enabled"`
-	AudioEnabled         bool   `json:"audio_enabled" toml:"audio_enabled" mapstructure:"audio_enabled"`
-	MaxImageSizeBytes    int64  `json:"max_image_size_bytes" toml:"max_image_size_bytes" mapstructure:"max_image_size_bytes"`
-	MaxAudioSizeBytes    int64  `json:"max_audio_size_bytes" toml:"max_audio_size_bytes" mapstructure:"max_audio_size_bytes"`
-	MaxVideoSizeBytes    int64  `json:"max_video_size_bytes" toml:"max_video_size_bytes" mapstructure:"max_video_size_bytes"`
-	MaxDocumentSizeBytes int64  `json:"max_document_size_bytes" toml:"max_document_size_bytes" mapstructure:"max_document_size_bytes"`
-	VisionModel          string `json:"vision_model" toml:"vision_model" mapstructure:"vision_model"`
-	TranscriptionModel   string `json:"transcription_model" toml:"transcription_model" mapstructure:"transcription_model"`
-	AutoTranscribeAudio  bool   `json:"auto_transcribe_audio" toml:"auto_transcribe_audio" mapstructure:"auto_transcribe_audio"`
-	AutoDescribeImages   bool   `json:"auto_describe_images" toml:"auto_describe_images" mapstructure:"auto_describe_images"`
+	VisionEnabled bool `json:"vision_enabled" toml:"vision_enabled" mapstructure:"vision_enabled"`
+	AudioEnabled  bool `json:"audio_enabled" toml:"audio_enabled" mapstructure:"audio_enabled"`
+	// MaxImageSizeBytes is max image size.
+	MaxImageSizeBytes int64 `json:"max_image_size_bytes" toml:"max_image_size_bytes" mapstructure:"max_image_size_bytes"`
+	// MaxAudioSizeBytes is max audio size.
+	MaxAudioSizeBytes int64 `json:"max_audio_size_bytes" toml:"max_audio_size_bytes" mapstructure:"max_audio_size_bytes"`
+	// MaxVideoSizeBytes is max video size.
+	MaxVideoSizeBytes int64 `json:"max_video_size_bytes" toml:"max_video_size_bytes" mapstructure:"max_video_size_bytes"`
+	// MaxDocumentSizeBytes is max document size.
+	MaxDocumentSizeBytes int64 `json:"max_document_size_bytes" toml:"max_document_size_bytes" mapstructure:"max_document_size_bytes"`
+	// VisionModel is vision model. (with `vision`)
+	VisionModel string `json:"vision_model" toml:"vision_model" mapstructure:"vision_model"`
+	// TranscriptionModel is transcription model. (with `audio`)
+	TranscriptionModel string `json:"transcription_model" toml:"transcription_model" mapstructure:"transcription_model"`
+	// AutoTranscribeAudio is auto-transcribe audio. (with `audio`)
+	AutoTranscribeAudio bool `json:"auto_transcribe_audio" toml:"auto_transcribe_audio" mapstructure:"auto_transcribe_audio"`
+	// AutoDescribeImages is auto-describe images. (with `vision`)
+	AutoDescribeImages bool `json:"auto_describe_images" toml:"auto_describe_images" mapstructure:"auto_describe_images"`
 }
 
 // CameraConfig holds permissioned runtime camera capture settings.
 // Capture providers plug into the runtime camera service; connectors and
 // dashboards only transport consented frames or requests.
 type CameraConfig struct {
-	Enabled          bool   `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	DefaultProvider  string `json:"default_provider" toml:"default_provider" mapstructure:"default_provider"`
-	DefaultDeviceID  string `json:"default_device_id,omitempty" toml:"default_device_id" mapstructure:"default_device_id"`
-	RequireConsent   bool   `json:"require_consent" toml:"require_consent" mapstructure:"require_consent"`
-	MaxCaptureBytes  int64  `json:"max_capture_bytes" toml:"max_capture_bytes" mapstructure:"max_capture_bytes"`
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// DefaultProvider is capture provider.
+	DefaultProvider string `json:"default_provider" toml:"default_provider" mapstructure:"default_provider"`
+	// DefaultDeviceID is default camera device.
+	DefaultDeviceID string `json:"default_device_id,omitempty" toml:"default_device_id" mapstructure:"default_device_id"`
+	RequireConsent  bool   `json:"require_consent" toml:"require_consent" mapstructure:"require_consent"`
+	// MaxCaptureBytes is max capture size.
+	MaxCaptureBytes int64 `json:"max_capture_bytes" toml:"max_capture_bytes" mapstructure:"max_capture_bytes"`
+	// DefaultRetention is frame retention policy.
 	DefaultRetention string `json:"default_retention" toml:"default_retention" mapstructure:"default_retention"`
 }
 
 // SkillsConfig holds skill discovery and sandbox settings.
 type SkillsConfig struct {
-	Directory            string   `json:"directory" toml:"directory" mapstructure:"directory"`
-	WatchMode            bool     `json:"watch_mode" toml:"watch_mode" mapstructure:"watch_mode"`
-	ScriptTimeoutSeconds int      `json:"script_timeout_seconds" toml:"script_timeout_seconds" mapstructure:"script_timeout_seconds"`
-	ScriptMaxOutputBytes int      `json:"script_max_output_bytes" toml:"script_max_output_bytes" mapstructure:"script_max_output_bytes"`
-	AllowedInterpreters  []string `json:"allowed_interpreters" toml:"allowed_interpreters" mapstructure:"allowed_interpreters"`
-	SandboxEnv           bool     `json:"sandbox_env" toml:"sandbox_env" mapstructure:"sandbox_env"`
-	HotReload            bool     `json:"hot_reload" toml:"hot_reload" mapstructure:"hot_reload"`
-	ScriptMaxMemoryBytes int64    `json:"script_max_memory_bytes" toml:"script_max_memory_bytes" mapstructure:"script_max_memory_bytes"`
-	WorkspaceDir         string   `json:"workspace_dir,omitempty" toml:"workspace_dir" mapstructure:"workspace_dir"`
+	// Directory is skills directory (tilde-expanded).
+	Directory string `json:"directory" toml:"directory" mapstructure:"directory"`
+	// WatchMode is watch skills dir for changes.
+	WatchMode bool `json:"watch_mode" toml:"watch_mode" mapstructure:"watch_mode"`
+	// ScriptTimeoutSeconds is per-script timeout.
+	ScriptTimeoutSeconds int `json:"script_timeout_seconds" toml:"script_timeout_seconds" mapstructure:"script_timeout_seconds"`
+	// ScriptMaxOutputBytes is max script stdout captured.
+	ScriptMaxOutputBytes int `json:"script_max_output_bytes" toml:"script_max_output_bytes" mapstructure:"script_max_output_bytes"`
+	// AllowedInterpreters is allowed script interpreters (WIRED).
+	AllowedInterpreters []string `json:"allowed_interpreters" toml:"allowed_interpreters" mapstructure:"allowed_interpreters"`
+	// SandboxEnv is sandbox script environment.
+	SandboxEnv bool `json:"sandbox_env" toml:"sandbox_env" mapstructure:"sandbox_env"`
+	// HotReload is hot-reload skills.
+	HotReload bool `json:"hot_reload" toml:"hot_reload" mapstructure:"hot_reload"`
+	// ScriptMaxMemoryBytes is per-script memory cap; overrides sandbox mem ceiling for scripts. (`ScriptSandboxConfig`)
+	ScriptMaxMemoryBytes int64 `json:"script_max_memory_bytes" toml:"script_max_memory_bytes" mapstructure:"script_max_memory_bytes"`
+	// WorkspaceDir is script workspace dir override.
+	WorkspaceDir string `json:"workspace_dir,omitempty" toml:"workspace_dir" mapstructure:"workspace_dir"`
 }
 
 // LearningConfig holds pattern learning settings.
 type LearningConfig struct {
-	Enabled                    bool    `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	MinSequenceLength          int     `json:"min_sequence_length" toml:"min_sequence_length" mapstructure:"min_sequence_length"`
-	MinSuccessRatio            float64 `json:"min_success_ratio" toml:"min_success_ratio" mapstructure:"min_success_ratio"`
-	PriorityBoostOnSuccess     int     `json:"priority_boost_on_success" toml:"priority_boost_on_success" mapstructure:"priority_boost_on_success"`
-	PriorityDecayOnFailure     int     `json:"priority_decay_on_failure" toml:"priority_decay_on_failure" mapstructure:"priority_decay_on_failure"`
-	MaxLearnedSkills           int     `json:"max_learned_skills" toml:"max_learned_skills" mapstructure:"max_learned_skills"`
-	StaleProceduralDays        int     `json:"stale_procedural_days" toml:"stale_procedural_days" mapstructure:"stale_procedural_days"`
-	DeadSkillPriorityThreshold int     `json:"dead_skill_priority_threshold" toml:"dead_skill_priority_threshold" mapstructure:"dead_skill_priority_threshold"`
+	// Enabled is pattern learning.
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// MinSequenceLength is min sequence length to learn.
+	MinSequenceLength int `json:"min_sequence_length" toml:"min_sequence_length" mapstructure:"min_sequence_length"`
+	// MinSuccessRatio is min success ratio to promote.
+	MinSuccessRatio float64 `json:"min_success_ratio" toml:"min_success_ratio" mapstructure:"min_success_ratio"`
+	// PriorityBoostOnSuccess is priority boost on success.
+	PriorityBoostOnSuccess int `json:"priority_boost_on_success" toml:"priority_boost_on_success" mapstructure:"priority_boost_on_success"`
+	// PriorityDecayOnFailure is priority decay on failure (2:1 asymmetry).
+	PriorityDecayOnFailure int `json:"priority_decay_on_failure" toml:"priority_decay_on_failure" mapstructure:"priority_decay_on_failure"`
+	// MaxLearnedSkills is cap on learned skills.
+	MaxLearnedSkills int `json:"max_learned_skills" toml:"max_learned_skills" mapstructure:"max_learned_skills"`
+	// StaleProceduralDays is stale-procedural age.
+	StaleProceduralDays int `json:"stale_procedural_days" toml:"stale_procedural_days" mapstructure:"stale_procedural_days"`
+	// DeadSkillPriorityThreshold is priority below which a skill is dead.
+	DeadSkillPriorityThreshold int `json:"dead_skill_priority_threshold" toml:"dead_skill_priority_threshold" mapstructure:"dead_skill_priority_threshold"`
 }
 
 // DigestConfig holds conversation digest settings.
@@ -104,13 +133,20 @@ type CompactionConfig struct {
 // Per-domain intervals allow different heartbeat cadences for each subsystem,
 // matching the Rust reference's distributed loop architecture.
 type HeartbeatConfig struct {
-	IntervalSeconds            int `json:"interval_seconds" toml:"interval_seconds" mapstructure:"interval_seconds"`
-	TreasuryIntervalSeconds    int `json:"treasury_interval_seconds" toml:"treasury_interval_seconds" mapstructure:"treasury_interval_seconds"`
-	YieldIntervalSeconds       int `json:"yield_interval_seconds" toml:"yield_interval_seconds" mapstructure:"yield_interval_seconds"`
-	MemoryIntervalSeconds      int `json:"memory_interval_seconds" toml:"memory_interval_seconds" mapstructure:"memory_interval_seconds"`
+	// IntervalSeconds is base heartbeat interval.
+	IntervalSeconds int `json:"interval_seconds" toml:"interval_seconds" mapstructure:"interval_seconds"`
+	// TreasuryIntervalSeconds is treasury loop cadence.
+	TreasuryIntervalSeconds int `json:"treasury_interval_seconds" toml:"treasury_interval_seconds" mapstructure:"treasury_interval_seconds"`
+	// YieldIntervalSeconds is yield loop cadence.
+	YieldIntervalSeconds int `json:"yield_interval_seconds" toml:"yield_interval_seconds" mapstructure:"yield_interval_seconds"`
+	// MemoryIntervalSeconds is memory loop cadence.
+	MemoryIntervalSeconds int `json:"memory_interval_seconds" toml:"memory_interval_seconds" mapstructure:"memory_interval_seconds"`
+	// MaintenanceIntervalSeconds is maintenance loop cadence.
 	MaintenanceIntervalSeconds int `json:"maintenance_interval_seconds" toml:"maintenance_interval_seconds" mapstructure:"maintenance_interval_seconds"`
-	SessionIntervalSeconds     int `json:"session_interval_seconds" toml:"session_interval_seconds" mapstructure:"session_interval_seconds"`
-	DiscoveryIntervalSeconds   int `json:"discovery_interval_seconds" toml:"discovery_interval_seconds" mapstructure:"discovery_interval_seconds"`
+	// SessionIntervalSeconds is session loop cadence.
+	SessionIntervalSeconds int `json:"session_interval_seconds" toml:"session_interval_seconds" mapstructure:"session_interval_seconds"`
+	// DiscoveryIntervalSeconds is discovery loop cadence.
+	DiscoveryIntervalSeconds int `json:"discovery_interval_seconds" toml:"discovery_interval_seconds" mapstructure:"discovery_interval_seconds"`
 }
 
 // KnowledgeConfig holds knowledge base settings.
@@ -132,18 +168,25 @@ type KnowledgeSourceEntry struct {
 // WorkspaceCfg holds workspace indexing settings (distinct from SandboxCfg).
 type WorkspaceCfg struct {
 	IndexingEnabled bool `json:"indexing_enabled" toml:"indexing_enabled" mapstructure:"indexing_enabled"`
-	SoulVersioning  bool `json:"soul_versioning" toml:"soul_versioning" mapstructure:"soul_versioning"`
-	IndexOnStart    bool `json:"index_on_start" toml:"index_on_start" mapstructure:"index_on_start"`
+	// SoulVersioning is version the soul/identity. (no consumer found in scan (A-4))
+	SoulVersioning bool `json:"soul_versioning" toml:"soul_versioning" mapstructure:"soul_versioning"`
+	// IndexOnStart is index on daemon start. (no consumer found in scan (A-4))
+	IndexOnStart bool `json:"index_on_start" toml:"index_on_start" mapstructure:"index_on_start"`
+	// WatchForChanges is watch workspace for changes. (no consumer found in scan (A-4))
 	WatchForChanges bool `json:"watch_for_changes" toml:"watch_for_changes" mapstructure:"watch_for_changes"`
 }
 
 // ObsidianConfig holds Obsidian vault integration settings.
 type ObsidianConfig struct {
-	VaultPath               string   `json:"vault_path" toml:"vault_path" mapstructure:"vault_path"`
-	Enabled                 bool     `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	AutoDetectPaths         []string `json:"auto_detect_paths" toml:"auto_detect_paths" mapstructure:"auto_detect_paths"`
-	SyncOnStart             bool     `json:"sync_on_start" toml:"sync_on_start" mapstructure:"sync_on_start"`
-	AutoSyncIntervalSeconds int      `json:"auto_sync_interval_seconds" toml:"auto_sync_interval_seconds" mapstructure:"auto_sync_interval_seconds"`
+	// VaultPath is Obsidian vault (tilde-expanded; auto-detected from workspace when enabled + empty). (auto-adds to `security.allowed_paths`)
+	VaultPath string `json:"vault_path" toml:"vault_path" mapstructure:"vault_path"`
+	Enabled   bool   `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// AutoDetectPaths is extra vault-detection candidates. (with `enabled`)
+	AutoDetectPaths []string `json:"auto_detect_paths" toml:"auto_detect_paths" mapstructure:"auto_detect_paths"`
+	// SyncOnStart is sync on start. (with `enabled`)
+	SyncOnStart bool `json:"sync_on_start" toml:"sync_on_start" mapstructure:"sync_on_start"`
+	// AutoSyncIntervalSeconds is auto-sync interval. (with `enabled`)
+	AutoSyncIntervalSeconds int `json:"auto_sync_interval_seconds" toml:"auto_sync_interval_seconds" mapstructure:"auto_sync_interval_seconds"`
 }
 
 // BrowserConfig holds headless browser / CDP settings.
@@ -158,15 +201,23 @@ type BrowserConfig struct {
 	// actuation is refused and staged — the DEFAULT), "assisted" (actuate, but the irreversible
 	// action is gated for approval), or "autonomous" (actuate freely, still subject to [approvals]).
 	// Empty or unknown FAIL-CLOSES to shadow — an unconfigured instance never auto-actuates.
-	Mode           string `json:"mode" toml:"mode" mapstructure:"mode"`
-	CDPPort        int    `json:"cdp_port" toml:"cdp_port" mapstructure:"cdp_port"`
-	TimeoutSeconds int    `json:"timeout_seconds" toml:"timeout_seconds" mapstructure:"timeout_seconds"`
-	ProfileDir     string `json:"profile_dir,omitempty" toml:"profile_dir" mapstructure:"profile_dir"`
+	Mode string `json:"mode" toml:"mode" mapstructure:"mode"`
+	// CDPPort is Chrome DevTools Protocol port. (with `enabled`)
+	CDPPort int `json:"cdp_port" toml:"cdp_port" mapstructure:"cdp_port"`
+	// TimeoutSeconds is browser op timeout. (with `enabled`)
+	TimeoutSeconds int `json:"timeout_seconds" toml:"timeout_seconds" mapstructure:"timeout_seconds"`
+	// ProfileDir is Chrome profile dir. (with `enabled`)
+	ProfileDir string `json:"profile_dir,omitempty" toml:"profile_dir" mapstructure:"profile_dir"`
+	// ExecutablePath is Chrome executable. (with `enabled`)
 	ExecutablePath string `json:"executable_path,omitempty" toml:"executable_path" mapstructure:"executable_path"`
-	Backend        string `json:"backend" toml:"backend" mapstructure:"backend"`
-	CarbonylPath   string `json:"carbonyl_path,omitempty" toml:"carbonyl_path" mapstructure:"carbonyl_path"`
-	CarbonylArgs   string `json:"carbonyl_args,omitempty" toml:"carbonyl_args" mapstructure:"carbonyl_args"`
-	Headless       bool   `json:"headless" toml:"headless" mapstructure:"headless"`
+	// Backend is browser backend. (with `enabled`)
+	Backend string `json:"backend" toml:"backend" mapstructure:"backend"`
+	// CarbonylPath is Carbonyl binary path. (with `backend=carbonyl`)
+	CarbonylPath string `json:"carbonyl_path,omitempty" toml:"carbonyl_path" mapstructure:"carbonyl_path"`
+	// CarbonylArgs is Carbonyl args. (with `carbonyl`)
+	CarbonylArgs string `json:"carbonyl_args,omitempty" toml:"carbonyl_args" mapstructure:"carbonyl_args"`
+	// Headless is headless mode. (with `enabled`)
+	Headless bool `json:"headless" toml:"headless" mapstructure:"headless"`
 	// RequireObservedNavigation is the read-first navigation contract (default true): browser_navigate
 	// refuses a URL the agent has not observed on a page it read — permitting a site's first entry and
 	// any link it can see, but rejecting a fabricated deep URL — so a model that ignores the read-first
@@ -190,12 +241,15 @@ const DefaultWebSearchURL = ""
 // GholaPath is the ghola binary name (looked up on PATH) or an absolute path;
 // empty means "ghola".
 type WebToolsConfig struct {
-	WebSearchEnabled bool   `json:"web_search_enabled" toml:"web_search_enabled" mapstructure:"web_search_enabled"`
-	WebSearchURL     string `json:"web_search_url" toml:"web_search_url" mapstructure:"web_search_url"`
+	WebSearchEnabled bool `json:"web_search_enabled" toml:"web_search_enabled" mapstructure:"web_search_enabled"`
+	// WebSearchURL is search gateway. (with enabled)
+	WebSearchURL string `json:"web_search_url" toml:"web_search_url" mapstructure:"web_search_url"`
+	// WebSearchAPIKey is search API key. (with url)
 	WebSearchAPIKey  string `json:"web_search_api_key,omitempty" toml:"web_search_api_key" mapstructure:"web_search_api_key"`
 	HTTPFetchEnabled bool   `json:"http_fetch_enabled" toml:"http_fetch_enabled" mapstructure:"http_fetch_enabled"`
 	GholaEnabled     bool   `json:"ghola_enabled" toml:"ghola_enabled" mapstructure:"ghola_enabled"`
-	GholaPath        string `json:"ghola_path,omitempty" toml:"ghola_path" mapstructure:"ghola_path"`
+	// GholaPath is ghola binary. (with `ghola_enabled`)
+	GholaPath string `json:"ghola_path,omitempty" toml:"ghola_path" mapstructure:"ghola_path"`
 }
 
 // PersonalityConfig holds personality file paths.
@@ -207,11 +261,16 @@ type PersonalityConfig struct {
 
 // TierAdaptConfig holds adaptive tier settings for model tiering.
 type TierAdaptConfig struct {
-	Enabled           bool   `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	T1StripSystem     bool   `json:"t1_strip_system" toml:"t1_strip_system" mapstructure:"t1_strip_system"`
-	T1CondenseTurns   bool   `json:"t1_condense_turns" toml:"t1_condense_turns" mapstructure:"t1_condense_turns"`
+	// Enabled is adaptive model tiering.
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// T1StripSystem is strip system prompt on T1.
+	T1StripSystem bool `json:"t1_strip_system" toml:"t1_strip_system" mapstructure:"t1_strip_system"`
+	// T1CondenseTurns is condense turns on T1.
+	T1CondenseTurns bool `json:"t1_condense_turns" toml:"t1_condense_turns" mapstructure:"t1_condense_turns"`
+	// T2DefaultPreamble is t2 default preamble.
 	T2DefaultPreamble string `json:"t2_default_preamble" toml:"t2_default_preamble" mapstructure:"t2_default_preamble"`
-	T3T4Passthrough   bool   `json:"t3_t4_passthrough" toml:"t3_t4_passthrough" mapstructure:"t3_t4_passthrough"`
+	// T3T4Passthrough is passthrough on T3/T4.
+	T3T4Passthrough bool `json:"t3_t4_passthrough" toml:"t3_t4_passthrough" mapstructure:"t3_t4_passthrough"`
 }
 
 // TieredInferenceConfig holds confidence-based model escalation settings.
@@ -261,12 +320,17 @@ type DaemonConfig struct {
 
 // ContextConfig holds context window management settings.
 type ContextConfig struct {
-	MaxTokens               int     `json:"max_tokens" toml:"max_tokens" mapstructure:"max_tokens"`
-	SoftTrimRatio           float64 `json:"soft_trim_ratio" toml:"soft_trim_ratio" mapstructure:"soft_trim_ratio"`
-	HardClearRatio          float64 `json:"hard_clear_ratio" toml:"hard_clear_ratio" mapstructure:"hard_clear_ratio"`
-	PreserveRecent          int     `json:"preserve_recent" toml:"preserve_recent" mapstructure:"preserve_recent"`
-	CheckpointEnabled       bool    `json:"checkpoint_enabled" toml:"checkpoint_enabled" mapstructure:"checkpoint_enabled"`
-	CheckpointIntervalTurns int     `json:"checkpoint_interval_turns" toml:"checkpoint_interval_turns" mapstructure:"checkpoint_interval_turns"`
+	// MaxTokens is context-window token ceiling.
+	MaxTokens int `json:"max_tokens" toml:"max_tokens" mapstructure:"max_tokens"`
+	// SoftTrimRatio is soft-trim trigger ratio.
+	SoftTrimRatio float64 `json:"soft_trim_ratio" toml:"soft_trim_ratio" mapstructure:"soft_trim_ratio"`
+	// HardClearRatio is hard-clear trigger ratio.
+	HardClearRatio float64 `json:"hard_clear_ratio" toml:"hard_clear_ratio" mapstructure:"hard_clear_ratio"`
+	// PreserveRecent is recent turns preserved on trim.
+	PreserveRecent    int  `json:"preserve_recent" toml:"preserve_recent" mapstructure:"preserve_recent"`
+	CheckpointEnabled bool `json:"checkpoint_enabled" toml:"checkpoint_enabled" mapstructure:"checkpoint_enabled"`
+	// CheckpointIntervalTurns is turns between checkpoints. (with `enabled`)
+	CheckpointIntervalTurns int `json:"checkpoint_interval_turns" toml:"checkpoint_interval_turns" mapstructure:"checkpoint_interval_turns"`
 }
 
 // DeviceConfig holds device pairing settings.
@@ -281,12 +345,17 @@ type DiscoveryConfig struct {
 
 // BackupsConfig holds backup settings.
 type BackupsConfig struct {
-	Enabled                         bool   `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	RetentionDays                   int    `json:"retention_days" toml:"retention_days" mapstructure:"retention_days"`
-	MaxCount                        int    `json:"max_count" toml:"max_count" mapstructure:"max_count"`
-	Directory                       string `json:"directory" toml:"directory" mapstructure:"directory"`
-	DatabaseSnapshotIntervalMinutes int    `json:"database_snapshot_interval_minutes" toml:"database_snapshot_interval_minutes" mapstructure:"database_snapshot_interval_minutes"`
-	IntegrityCheckIntervalMinutes   int    `json:"integrity_check_interval_minutes" toml:"integrity_check_interval_minutes" mapstructure:"integrity_check_interval_minutes"`
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// RetentionDays is backup retention.
+	RetentionDays int `json:"retention_days" toml:"retention_days" mapstructure:"retention_days"`
+	// MaxCount is max backups kept.
+	MaxCount int `json:"max_count" toml:"max_count" mapstructure:"max_count"`
+	// Directory is backup directory.
+	Directory string `json:"directory" toml:"directory" mapstructure:"directory"`
+	// DatabaseSnapshotIntervalMinutes is DB snapshot cadence.
+	DatabaseSnapshotIntervalMinutes int `json:"database_snapshot_interval_minutes" toml:"database_snapshot_interval_minutes" mapstructure:"database_snapshot_interval_minutes"`
+	// IntegrityCheckIntervalMinutes is integrity-check cadence.
+	IntegrityCheckIntervalMinutes int `json:"integrity_check_interval_minutes" toml:"integrity_check_interval_minutes" mapstructure:"integrity_check_interval_minutes"`
 }
 
 // RetentionConfig holds the lifetimes of the record classes whose retention is a COMPLIANCE
@@ -335,16 +404,21 @@ type SessionsConfig struct {
 
 // MechanicConfig holds local repair and quarantine settings.
 type MechanicConfig struct {
+	// QuarantineRetentionDays is quarantine retention before reclaim.
 	QuarantineRetentionDays int `json:"quarantine_retention_days" toml:"quarantine_retention_days" mapstructure:"quarantine_retention_days"`
 
 	// Disk-reclaim retention counts. Each bounds how many artifacts of a class the
 	// mechanic DISK domain keeps (newest-first); older ones are proposed for
 	// reclaim. 0 means "use the code default" (Effective* below) so the knob is
 	// config-driven, never a hardcoded literal in the domain.
-	DiskDBSnapshotRetentionCount      int `json:"disk_db_snapshot_retention_count" toml:"disk_db_snapshot_retention_count" mapstructure:"disk_db_snapshot_retention_count"`
+	// DiskDBSnapshotRetentionCount is verified DB-snapshot keep count.
+	DiskDBSnapshotRetentionCount int `json:"disk_db_snapshot_retention_count" toml:"disk_db_snapshot_retention_count" mapstructure:"disk_db_snapshot_retention_count"`
+	// DiskCorruptForensicRetentionCount is corruption-forensic set keep count.
 	DiskCorruptForensicRetentionCount int `json:"disk_corrupt_forensic_retention_count" toml:"disk_corrupt_forensic_retention_count" mapstructure:"disk_corrupt_forensic_retention_count"`
-	DiskRecoveryRetentionCount        int `json:"disk_recovery_retention_count" toml:"disk_recovery_retention_count" mapstructure:"disk_recovery_retention_count"`
-	DiskAdHocBackupRetentionCount     int `json:"disk_adhoc_backup_retention_count" toml:"disk_adhoc_backup_retention_count" mapstructure:"disk_adhoc_backup_retention_count"`
+	// DiskRecoveryRetentionCount is recovery-snapshot dir keep count.
+	DiskRecoveryRetentionCount int `json:"disk_recovery_retention_count" toml:"disk_recovery_retention_count" mapstructure:"disk_recovery_retention_count"`
+	// DiskAdHocBackupRetentionCount is ad-hoc/hand-named backup keep count.
+	DiskAdHocBackupRetentionCount int `json:"disk_adhoc_backup_retention_count" toml:"disk_adhoc_backup_retention_count" mapstructure:"disk_adhoc_backup_retention_count"`
 }
 
 // EffectiveDiskDBSnapshotRetentionCount resolves the verified-DB-snapshot keep
@@ -384,11 +458,17 @@ func (c MechanicConfig) EffectiveDiskAdHocBackupRetentionCount() int {
 
 // ContextBudgetConfig holds per-layer context budget settings.
 type ContextBudgetConfig struct {
-	L0                int     `json:"l0" toml:"l0" mapstructure:"l0"`
-	L1                int     `json:"l1" toml:"l1" mapstructure:"l1"`
-	L2                int     `json:"l2" toml:"l2" mapstructure:"l2"`
-	L3                int     `json:"l3" toml:"l3" mapstructure:"l3"`
-	ChannelMinimum    string  `json:"channel_minimum" toml:"channel_minimum" mapstructure:"channel_minimum"`
+	// L0 is l0 tier token budget.
+	L0 int `json:"l0" toml:"l0" mapstructure:"l0"`
+	// L1 is l1 tier token budget.
+	L1 int `json:"l1" toml:"l1" mapstructure:"l1"`
+	// L2 is l2 tier token budget.
+	L2 int `json:"l2" toml:"l2" mapstructure:"l2"`
+	// L3 is l3 tier token budget.
+	L3 int `json:"l3" toml:"l3" mapstructure:"l3"`
+	// ChannelMinimum is minimum tier for channels.
+	ChannelMinimum string `json:"channel_minimum" toml:"channel_minimum" mapstructure:"channel_minimum"`
+	// SoulMaxContextPct is max fraction of context for soul/system prompt.
 	SoulMaxContextPct float64 `json:"soul_max_context_pct" toml:"soul_max_context_pct" mapstructure:"soul_max_context_pct"`
 	// SlowRouteBudget caps the TOTAL context budget on a slow local route (the bundled
 	// chat host and other local providers), where uncached prefill dominates latency: a
@@ -433,9 +513,12 @@ func (c ContextBudgetConfig) BudgetForTier(tier int) int {
 
 // SandboxCfg holds OS-level process confinement settings.
 type SandboxCfg struct {
-	Enabled        bool     `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	MaxMemoryBytes int64    `json:"max_memory_bytes" toml:"max_memory_bytes" mapstructure:"max_memory_bytes"`
-	AllowedPaths   []string `json:"allowed_paths" toml:"allowed_paths" mapstructure:"allowed_paths"`
+	// Enabled is OS-level process confinement. (gates applier)
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// MaxMemoryBytes is memory ceiling for confined children. (with `enabled`)
+	MaxMemoryBytes int64 `json:"max_memory_bytes" toml:"max_memory_bytes" mapstructure:"max_memory_bytes"`
+	// AllowedPaths is extra writable roots under confinement. (with `enabled`)
+	AllowedPaths []string `json:"allowed_paths" toml:"allowed_paths" mapstructure:"allowed_paths"`
 }
 
 // ClassifierConfig holds intent classification settings.

@@ -93,21 +93,35 @@ type EmailConfig struct {
 // Channels may provide transport audio, but STT/TTS backend selection and
 // policy belong to the runtime voice service.
 type VoiceRuntimeConfig struct {
-	Enabled          bool    `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	STTBackend       string  `json:"stt_backend,omitempty" toml:"stt_backend" mapstructure:"stt_backend"`
-	TTSBackend       string  `json:"tts_backend,omitempty" toml:"tts_backend" mapstructure:"tts_backend"`
-	STTModel         string  `json:"stt_model,omitempty" toml:"stt_model" mapstructure:"stt_model"`
-	TTSModel         string  `json:"tts_model,omitempty" toml:"tts_model" mapstructure:"tts_model"`
-	TTSVoice         string  `json:"tts_voice,omitempty" toml:"tts_voice" mapstructure:"tts_voice"`
-	TTSPath          string  `json:"tts_path,omitempty" toml:"tts_path" mapstructure:"tts_path"`
-	APIBaseURL       string  `json:"api_base_url,omitempty" toml:"api_base_url" mapstructure:"api_base_url"`
-	WhisperPath      string  `json:"whisper_path,omitempty" toml:"whisper_path" mapstructure:"whisper_path"`
-	WhisperModelPath string  `json:"whisper_model_path,omitempty" toml:"whisper_model_path" mapstructure:"whisper_model_path"`
-	FFmpegPath       string  `json:"ffmpeg_path,omitempty" toml:"ffmpeg_path" mapstructure:"ffmpeg_path"`
-	InputDeviceID    string  `json:"input_device_id,omitempty" toml:"input_device_id" mapstructure:"input_device_id"`
-	OutputDeviceID   string  `json:"output_device_id,omitempty" toml:"output_device_id" mapstructure:"output_device_id"`
-	SampleRate       int     `json:"sample_rate,omitempty" toml:"sample_rate" mapstructure:"sample_rate"`
-	MinConfidence    float64 `json:"min_confidence,omitempty" toml:"min_confidence" mapstructure:"min_confidence"`
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// STTBackend is STT backend.
+	STTBackend string `json:"stt_backend,omitempty" toml:"stt_backend" mapstructure:"stt_backend"`
+	// TTSBackend is TTS backend.
+	TTSBackend string `json:"tts_backend,omitempty" toml:"tts_backend" mapstructure:"tts_backend"`
+	// STTModel is STT model.
+	STTModel string `json:"stt_model,omitempty" toml:"stt_model" mapstructure:"stt_model"`
+	// TTSModel is TTS model.
+	TTSModel string `json:"tts_model,omitempty" toml:"tts_model" mapstructure:"tts_model"`
+	// TTSVoice is TTS voice.
+	TTSVoice string `json:"tts_voice,omitempty" toml:"tts_voice" mapstructure:"tts_voice"`
+	// TTSPath is local TTS binary path.
+	TTSPath string `json:"tts_path,omitempty" toml:"tts_path" mapstructure:"tts_path"`
+	// APIBaseURL is voice API base URL.
+	APIBaseURL string `json:"api_base_url,omitempty" toml:"api_base_url" mapstructure:"api_base_url"`
+	// WhisperPath is whisper.cpp binary.
+	WhisperPath string `json:"whisper_path,omitempty" toml:"whisper_path" mapstructure:"whisper_path"`
+	// WhisperModelPath is whisper model file.
+	WhisperModelPath string `json:"whisper_model_path,omitempty" toml:"whisper_model_path" mapstructure:"whisper_model_path"`
+	// FFmpegPath is ffmpeg binary.
+	FFmpegPath string `json:"ffmpeg_path,omitempty" toml:"ffmpeg_path" mapstructure:"ffmpeg_path"`
+	// InputDeviceID is input device.
+	InputDeviceID string `json:"input_device_id,omitempty" toml:"input_device_id" mapstructure:"input_device_id"`
+	// OutputDeviceID is output device.
+	OutputDeviceID string `json:"output_device_id,omitempty" toml:"output_device_id" mapstructure:"output_device_id"`
+	// SampleRate is sample rate.
+	SampleRate int `json:"sample_rate,omitempty" toml:"sample_rate" mapstructure:"sample_rate"`
+	// MinConfidence is min STT confidence.
+	MinConfidence float64 `json:"min_confidence,omitempty" toml:"min_confidence" mapstructure:"min_confidence"`
 }
 
 // VoiceConfig holds legacy voice channel adapter settings.

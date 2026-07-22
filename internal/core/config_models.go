@@ -2,18 +2,23 @@ package core
 
 // ModelsConfig holds LLM provider and model settings.
 type ModelsConfig struct {
-	Primary         string                       `json:"primary" toml:"primary" mapstructure:"primary"`
+	// Primary is primary model. Required. A `provider/model` spec whose provider is unknown is flagged as a dead ref (`config_dead_refs.go`).
+	Primary string `json:"primary" toml:"primary" mapstructure:"primary"`
+	// Fallback is ordered fallback models. (dead-ref scanned)
 	Fallback        []string                     `json:"fallbacks,omitempty" toml:"fallbacks" mapstructure:"fallbacks"`
 	Policy          map[string]ModelPolicyConfig `json:"policy,omitempty" toml:"policy" mapstructure:"policy"`
 	Routing         RoutingConfig                `json:"routing" toml:"routing" mapstructure:"routing"`
 	RoleEligibility map[string]ModelRoleConfig   `json:"role_eligibility,omitempty" toml:"role_eligibility" mapstructure:"role_eligibility"`
 	ModelOverrides  map[string]ModelOverride     `json:"model_overrides,omitempty" toml:"model_overrides" mapstructure:"model_overrides"`
-	StreamByDefault bool                         `json:"stream_by_default" toml:"stream_by_default" mapstructure:"stream_by_default"`
-	TieredInference TieredInferenceConfig        `json:"tiered_inference" toml:"tiered_inference" mapstructure:"tiered_inference"`
-	Timeouts        map[string]int               `json:"timeouts,omitempty" toml:"timeouts" mapstructure:"timeouts"`
-	ToolBlocklist   []string                     `json:"tool_blocklist,omitempty" toml:"tool_blocklist" mapstructure:"tool_blocklist"`
-	ToolAllowlist   []string                     `json:"tool_allowlist,omitempty" toml:"tool_allowlist" mapstructure:"tool_allowlist"`
-	LocalChatHost   LocalChatHostConfig          `json:"local_chat_host,omitempty" toml:"local_chat_host" mapstructure:"local_chat_host"`
+	// StreamByDefault is stream responses by default.
+	StreamByDefault bool                  `json:"stream_by_default" toml:"stream_by_default" mapstructure:"stream_by_default"`
+	TieredInference TieredInferenceConfig `json:"tiered_inference" toml:"tiered_inference" mapstructure:"tiered_inference"`
+	Timeouts        map[string]int        `json:"timeouts,omitempty" toml:"timeouts" mapstructure:"timeouts"`
+	// ToolBlocklist is globally blocked tools.
+	ToolBlocklist []string `json:"tool_blocklist,omitempty" toml:"tool_blocklist" mapstructure:"tool_blocklist"`
+	// ToolAllowlist is global tool allowlist.
+	ToolAllowlist []string            `json:"tool_allowlist,omitempty" toml:"tool_allowlist" mapstructure:"tool_allowlist"`
+	LocalChatHost LocalChatHostConfig `json:"local_chat_host,omitempty" toml:"local_chat_host" mapstructure:"local_chat_host"`
 }
 
 // LocalChatHostConfig configures the bundled llama.cpp chat sidecar — a
@@ -225,38 +230,56 @@ type RoutingProfileData struct {
 
 // ProviderConfig describes a single LLM provider endpoint.
 type ProviderConfig struct {
-	URL    string `json:"url" toml:"url" mapstructure:"url"`
-	Tier   string `json:"tier" toml:"tier" mapstructure:"tier"`
+	// URL is provider base URL.
+	URL string `json:"url" toml:"url" mapstructure:"url"`
+	// Tier is provider tier label.
+	Tier string `json:"tier" toml:"tier" mapstructure:"tier"`
+	// Format is wire-format id (e.g. openai-compat).
 	Format string `json:"format,omitempty" toml:"format" mapstructure:"format"`
 	// APIKeyEnv removed — keys must come from the keystore, not environment variables.
+	// ChatPath is chat-completions endpoint path.
 	ChatPath string `json:"chat_path,omitempty" toml:"chat_path" mapstructure:"chat_path"`
 	// BalancePath is the provider-relative endpoint that reports remaining
 	// account credit (e.g. DeepSeek "/user/balance"). Optional: a provider
 	// without it does not support the `provider balance` command. Config-driven
 	// so no provider-name conditionals live in code.
-	BalancePath         string `json:"balance_path,omitempty" toml:"balance_path" mapstructure:"balance_path"`
-	EmbeddingPath       string `json:"embedding_path,omitempty" toml:"embedding_path" mapstructure:"embedding_path"`
-	EmbeddingModel      string `json:"embedding_model,omitempty" toml:"embedding_model" mapstructure:"embedding_model"`
-	EmbeddingDimensions int    `json:"embedding_dimensions,omitempty" toml:"embedding_dimensions" mapstructure:"embedding_dimensions"`
-	IsLocal             bool   `json:"is_local,omitempty" toml:"is_local" mapstructure:"is_local"`
+	BalancePath string `json:"balance_path,omitempty" toml:"balance_path" mapstructure:"balance_path"`
+	// EmbeddingPath is embedding endpoint path.
+	EmbeddingPath string `json:"embedding_path,omitempty" toml:"embedding_path" mapstructure:"embedding_path"`
+	// EmbeddingModel is embedding model id.
+	EmbeddingModel string `json:"embedding_model,omitempty" toml:"embedding_model" mapstructure:"embedding_model"`
+	// EmbeddingDimensions is embedding vector dimensions.
+	EmbeddingDimensions int `json:"embedding_dimensions,omitempty" toml:"embedding_dimensions" mapstructure:"embedding_dimensions"`
+	// IsLocal is marks a local provider (timeout/routing implications).
+	IsLocal bool `json:"is_local,omitempty" toml:"is_local" mapstructure:"is_local"`
 	// X402Enabled opts this provider into x402 micropayment-on-402. OFF by default:
 	// a standard keyed provider (e.g. DeepSeek) returns HTTP 402 to mean "account
 	// out of credits", NOT "pay me via x402/EIP-3009". Only set this for a provider
 	// that genuinely charges per call via x402, or a routine "out of credits" 402 is
 	// misread as a crypto payment request and an on-chain wallet payment is attempted.
-	X402Enabled        bool              `json:"x402_enabled,omitempty" toml:"x402_enabled" mapstructure:"x402_enabled"`
-	CostPerInputToken  float64           `json:"cost_per_input_token,omitempty" toml:"cost_per_input_token" mapstructure:"cost_per_input_token"`
-	CostPerOutputToken float64           `json:"cost_per_output_token,omitempty" toml:"cost_per_output_token" mapstructure:"cost_per_output_token"`
-	AuthHeader         string            `json:"auth_header,omitempty" toml:"auth_header" mapstructure:"auth_header"`
-	ExtraHeaders       map[string]string `json:"extra_headers,omitempty" toml:"extra_headers" mapstructure:"extra_headers"`
-	TPMLimit           uint64            `json:"tpm_limit,omitempty" toml:"tpm_limit" mapstructure:"tpm_limit"`
-	RPMLimit           uint64            `json:"rpm_limit,omitempty" toml:"rpm_limit" mapstructure:"rpm_limit"`
-	AuthMode           string            `json:"auth_mode,omitempty" toml:"auth_mode" mapstructure:"auth_mode"`
-	OAuthClientID      string            `json:"oauth_client_id,omitempty" toml:"oauth_client_id" mapstructure:"oauth_client_id"`
-	OAuthRedirectURI   string            `json:"oauth_redirect_uri,omitempty" toml:"oauth_redirect_uri" mapstructure:"oauth_redirect_uri"`
-	APIKeyRef          string            `json:"api_key_ref,omitempty" toml:"api_key_ref" mapstructure:"api_key_ref"`
-	TimeoutSecs        int               `json:"timeout_seconds,omitempty" toml:"timeout_seconds" mapstructure:"timeout_seconds"`
-	Behavior           ProviderBehavior  `json:"behavior,omitempty" toml:"behavior" mapstructure:"behavior"`
+	X402Enabled bool `json:"x402_enabled,omitempty" toml:"x402_enabled" mapstructure:"x402_enabled"`
+	// CostPerInputToken is input-token cost (cost-aware routing).
+	CostPerInputToken float64 `json:"cost_per_input_token,omitempty" toml:"cost_per_input_token" mapstructure:"cost_per_input_token"`
+	// CostPerOutputToken is output-token cost.
+	CostPerOutputToken float64 `json:"cost_per_output_token,omitempty" toml:"cost_per_output_token" mapstructure:"cost_per_output_token"`
+	// AuthHeader is auth header name override.
+	AuthHeader   string            `json:"auth_header,omitempty" toml:"auth_header" mapstructure:"auth_header"`
+	ExtraHeaders map[string]string `json:"extra_headers,omitempty" toml:"extra_headers" mapstructure:"extra_headers"`
+	// TPMLimit is tokens-per-minute limit.
+	TPMLimit uint64 `json:"tpm_limit,omitempty" toml:"tpm_limit" mapstructure:"tpm_limit"`
+	// RPMLimit is requests-per-minute limit.
+	RPMLimit uint64 `json:"rpm_limit,omitempty" toml:"rpm_limit" mapstructure:"rpm_limit"`
+	// AuthMode is auth mode (e.g. oauth). (may pair with oauth fields)
+	AuthMode string `json:"auth_mode,omitempty" toml:"auth_mode" mapstructure:"auth_mode"`
+	// OAuthClientID is OAuth client id. (with `auth_mode`)
+	OAuthClientID string `json:"oauth_client_id,omitempty" toml:"oauth_client_id" mapstructure:"oauth_client_id"`
+	// OAuthRedirectURI is OAuth redirect URI. (with `auth_mode`)
+	OAuthRedirectURI string `json:"oauth_redirect_uri,omitempty" toml:"oauth_redirect_uri" mapstructure:"oauth_redirect_uri"`
+	// APIKeyRef is keystore reference for the API key (keys never in TOML/env).
+	APIKeyRef string `json:"api_key_ref,omitempty" toml:"api_key_ref" mapstructure:"api_key_ref"`
+	// TimeoutSecs is per-provider timeout.
+	TimeoutSecs int              `json:"timeout_seconds,omitempty" toml:"timeout_seconds" mapstructure:"timeout_seconds"`
+	Behavior    ProviderBehavior `json:"behavior,omitempty" toml:"behavior" mapstructure:"behavior"`
 }
 
 // ProviderBehavior describes provider-specific deviations from a shared wire
