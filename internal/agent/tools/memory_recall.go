@@ -48,6 +48,11 @@ func (t *MemoryRecallTool) ParameterSchema() json.RawMessage {
 				"type": "string",
 				"description": "Topic, keyword, or phrase to recall by when you don't have a specific id (e.g. 'seat preference', 'deployment window')."
 			},
+			"queries": {
+				"type": "array",
+				"items": {"type": "string"},
+				"description": "Several topics to recall AT ONCE, when you need more than one fact before you can act (e.g. ['candidate profile', 'task brief', 'document location']). Prefer this over calling recall_memory repeatedly: one call returns them all."
+			},
 			"limit": {
 				"type": "integer",
 				"description": "Max results for a topic recall (default 10, max 25)."
@@ -62,9 +67,10 @@ func (t *MemoryRecallTool) Execute(ctx context.Context, argsJSON string, tctx *C
 	}
 
 	var args struct {
-		MemoryID string `json:"memory_id"`
-		Query    string `json:"query"`
-		Limit    int    `json:"limit"`
+		MemoryID string   `json:"memory_id"`
+		Query    string   `json:"query"`
+		Queries  []string `json:"queries"`
+		Limit    int      `json:"limit"`
 	}
 	if err := json.Unmarshal([]byte(argsJSON), &args); err != nil {
 		return &Result{Output: "invalid arguments: " + err.Error()}, nil
@@ -81,6 +87,17 @@ func (t *MemoryRecallTool) Execute(ctx context.Context, argsJSON string, tctx *C
 				"'. Recall by topic instead: call recall_memory with a query describing what you need.",
 				Source: "builtin"}, nil
 		}
+	}
+
+	// 2b. BATCH recall. Assembling context one fact per call is what makes a multi-step task
+	// expensive before any work starts: a run that needs the task brief, the candidate profile and
+	// the document location paid three round trips to learn three things. Recorded state shows
+	// recall_memory following itself 33 times with a DIFFERENT query each time -- not a retry, an
+	// agent gathering. One call now answers the whole set.
+	if batch := normalizeQueries(args.Queries, args.Query); len(batch) > 1 {
+		return t.recallBatch(ctx, batch, args.Limit), nil
+	} else if len(batch) == 1 {
+		args.Query = batch[0]
 	}
 
 	// 3. Topic recall (also the path for id-miss-with-query).
@@ -448,4 +465,64 @@ func toolNoiseFilter() string {
 		   AND NOT (summary LIKE 'get_memory_stats:%')
 		   AND NOT (summary LIKE 'introspect:%')
 		   AND NOT (summary LIKE 'query_table:%')`
+}
+
+// maxBatchQueries bounds one batched recall. A batch exists to collapse the round trips an agent
+// would otherwise spend gathering; an unbounded one would instead let a single call dump the whole
+// store into the turn, trading a call-count problem for a context problem.
+const maxBatchQueries = 8
+
+// normalizeQueries merges the batch and single-query forms into one de-duplicated, order-preserving
+// list. Order is preserved because the agent asked in the order it reasons in, and the answers are
+// easier to use back in that order.
+func normalizeQueries(queries []string, single string) []string {
+	seen := make(map[string]bool, len(queries)+1)
+	out := make([]string, 0, len(queries)+1)
+	add := func(q string) {
+		q = strings.TrimSpace(q)
+		key := strings.ToLower(q)
+		if q == "" || seen[key] || len(out) >= maxBatchQueries {
+			return
+		}
+		seen[key] = true
+		out = append(out, q)
+	}
+	for _, q := range queries {
+		add(q)
+	}
+	add(single)
+	return out
+}
+
+// recallBatch answers several topics in one call, each labelled with the query that produced it so
+// the agent can tell which answer belongs to which question.
+//
+// A topic that finds nothing is reported as empty rather than omitted. Silently dropping it would
+// make a missing fact indistinguishable from one that was never asked for, and the agent would have
+// no way to know it still lacks something.
+func (t *MemoryRecallTool) recallBatch(ctx context.Context, queries []string, limit int) *Result {
+	var b strings.Builder
+	facts := make([]map[string]json.RawMessage, 0, len(queries))
+	found := 0
+	for _, q := range queries {
+		results := searchMemories(ctx, t.store, q, limit)
+		if len(results) > 0 {
+			found++
+		}
+		if b.Len() > 0 {
+			b.WriteString("\n\n")
+		}
+		b.WriteString(renderMemoryResults(q, results))
+		if env := buildMemoryFactEnvelope(results); env != nil {
+			qj, _ := json.Marshal(q)
+			facts = append(facts, map[string]json.RawMessage{"query": qj, "facts": env})
+		}
+	}
+	log.Debug().Int("queries", len(queries)).Int("with_results", found).
+		Msg("batched memory recall answered several topics in one call")
+	meta, err := json.Marshal(map[string]any{"batch": facts, "queries": len(queries), "answered": found})
+	if err != nil {
+		meta = nil // the answers matter; a metadata encoding failure must not lose them
+	}
+	return &Result{Output: b.String(), Metadata: meta, Source: "builtin"}
 }
