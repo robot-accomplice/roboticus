@@ -13,8 +13,15 @@ import (
 // breaker opened on connection-refused, and EVERY message request 500'd while the healthy
 // configured primary was never tried for that call.
 //
-// This test pins the corrected rule at the same seam the benchmark runtime already guards.
-func TestBundledChatRoute_NotRegisteredWhenDisabledAndNothingListening(t *testing.T) {
+// This test covers the BENCHMARK RUNTIME's guard (pruneUnreachableBundledChat), which is a separate
+// implementation of the same rule with its own callers. Its previous caption claimed to pin the boot
+// seam, and it did not: the outage fix landed as inline logic in buildLLMService and had no coverage
+// at all (#333). The boot path is now assembleChatProviders, tested in chat_route_assembly_test.go.
+//
+// Both are kept because both run. Two implementations of one rule is itself worth removing, and is
+// tracked in #335 as part of the wider single-source drift; until then, each is pinned where it lives
+// rather than one standing in for the other.
+func TestBundledChatRoute_BenchmarkRuntimePrunesUnreachableRoute(t *testing.T) {
 	base := []llm.Provider{
 		{Name: "deepseek"},
 		{Name: llm.SidecarChatProviderName},

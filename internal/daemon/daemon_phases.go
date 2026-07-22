@@ -24,48 +24,13 @@ import (
 // wires the keystore into key resolution, builds the routing/policy-aware
 // service, and warm-starts its trackers from DB history. (Boot phase 4.)
 func buildLLMService(cfg *core.Config, store *db.Store, ks *core.Keystore, bgWorker *core.BackgroundWorker, errBus *core.ErrorBus) (*llm.Service, error) {
-	// Single-source the config->routing-provider mapping (shared with the CLI
-	// mechanic workspace judge). Registers the bundled local chat host as a routing
-	// candidate when enabled; disabled-by-default, so a no-op for existing installs.
-	providers, fallbacks := llm.ProvidersFromConfig(cfg)
-	if _, enabled := llm.EffectiveChatHost(cfg); enabled {
-		log.Info().Str("provider", llm.SidecarChatProviderName).Msg("bundled chat host registered as a local routing candidate")
-	} else {
-		// Even when the host is disabled, register its route as a LAST-RESORT candidate in
-		// the ROUTER so it can be activated at runtime (RestartChatSidecar on install /
-		// enable) without rebuilding the boot-time router. The sidecar isn't running, so
-		// the route is down and the breaker skips it; appended last, it's only tried when
-		// every configured route is exhausted — a never-enabled host pays no routing cost
-		// in practice. (Kept out of the shared ProvidersFromConfig so the mechanic judge
-		// doesn't pick up a disabled host.)
-		// ...but ONLY when something is actually serving that port. The original reasoning here was
-		// that "a never-enabled host pays no routing cost in practice" because the breaker skips a
-		// down route. A live probe falsified it: on a config with an empty fallback chain, an
-		// unpinned call (empty req.Model -- the grounding judge and other internal callers) reached
-		// this route, the breaker opened on connection-refused, and EVERY message request 500'd
-		// while the healthy configured primary was never tried for that call. A route to a host we
-		// know is not running is not free; discovering it is down happens on the request path.
-		//
-		// This is the same guard pruneUnreachableBundledChat already applies in the benchmark
-		// runtime, whose comment describes this exact failure ("registered but every prompt fails
-		// with a raw connection refused"). The daemon simply never had it.
-		//
-		// The stated benefit is preserved where it can actually pay off: if a sidecar IS listening
-		// while the flag is off (someone started one by hand, or an install just enabled it), the
-		// route is still registered and usable without rebuilding the router.
-		probeCtx, cancelProbe := context.WithTimeout(context.Background(), bundledChatBootProbeTimeout)
-		listening := bundledChatSidecarReachable(probeCtx)
-		cancelProbe()
-		if listening {
-			providers = append(providers, *llm.SidecarChatProvider(llm.SidecarPortFromEnv(llm.EnvChatSidecarPort, llm.DefaultChatSidecarPort)))
-			// Name the last-resort route by the real floor model (e.g. Qwen2.5-1.5B-Instruct-Q4_K_M.gguf),
-			// not the an opaque placeholder, so /status and /model report the actual model (#28).
-			fallbacks = append(append([]string(nil), fallbacks...), llm.SidecarChatRoutingSpecForSpec(llm.BundledChatFloorSpec(cfg)))
-		} else {
-			log.Info().Str("provider", llm.SidecarChatProviderName).
-				Msg("bundled chat host is disabled and nothing is serving its port; not registering it as a routing candidate (it would fail on the request path, not skip for free)")
-		}
-	}
+	// The provider assembly lives in assembleChatProviders (mechanic_chat_route.go) behind an
+	// injectable reachability probe, so the boot path itself is testable. It was not: the test that
+	// shipped with the outage fix drove pruneUnreachableBundledChat, a parallel implementation used
+	// only by the benchmark runtime, while claiming to pin the boot seam (#333).
+	probeCtx, cancelProbe := context.WithTimeout(context.Background(), bundledChatBootProbeTimeout)
+	providers, fallbacks := assembleChatProviders(cfg, func() bool { return bundledChatSidecarReachable(probeCtx) })
+	cancelProbe()
 
 	// Wire keystore into LLM key resolution.
 	// NewClient handles the resolution cascade (explicit ref → conventional
