@@ -32,7 +32,19 @@ func TestConnectionManager_Disconnect_NotConnected(t *testing.T) {
 
 func TestConnectionManager_CloseAll_Empty(t *testing.T) {
 	mgr := NewConnectionManager()
-	mgr.CloseAll() // should not panic
+
+	// CloseAll on an empty manager must leave it USABLE, not merely un-panicked: the daemon calls it
+	// on every reconfigure, and a manager that closed itself permanently would silently stop
+	// accepting MCP servers after the first reload.
+	mgr.CloseAll()
+
+	if n := mgr.ConnectedCount(); n != 0 {
+		t.Errorf("an empty manager reports %d connection(s) after CloseAll", n)
+	}
+	if got := len(mgr.Statuses()); got != 0 {
+		t.Errorf("an empty manager reports %d status row(s) after CloseAll", got)
+	}
+	mgr.CloseAll() // idempotent
 }
 
 func TestConnectionManager_Connect_UnsupportedTransport(t *testing.T) {

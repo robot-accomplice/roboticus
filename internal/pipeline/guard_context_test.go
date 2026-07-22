@@ -94,10 +94,18 @@ func TestApplyFullWithContext_BasicGuard(t *testing.T) {
 
 func TestApplyFullWithContext_NilContext(t *testing.T) {
 	chain := NewGuardChain(&SubagentClaimGuard{})
+
+	// A nil context means the contextual guard has nothing to check against, so it must fall back to
+	// the basic Check and PASS. The previous body computed the condition and then discarded it
+	// (`if !result.RetryRequested { _ = result }`), so a guard that started blocking every turn on a
+	// nil context -- which is the boot-time and background-task shape -- would not have been noticed.
 	result := chain.ApplyFullWithContext("Let me delegate this.", nil)
-	// With nil context, contextual guard falls back to basic Check which passes.
-	if !result.RetryRequested {
-		_ = result
+
+	if result.RetryRequested {
+		t.Errorf("the guard requested a retry with a nil context: %v", result.Violations)
+	}
+	if result.Blocked {
+		t.Errorf("the guard BLOCKED with a nil context: %s", result.BlockReason)
 	}
 }
 

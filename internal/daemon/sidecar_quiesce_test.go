@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
 	"roboticus/internal/core"
 )
@@ -87,11 +88,21 @@ func TestQuiesceBundledSidecarsWaitsForExit(t *testing.T) {
 		close(returned)
 	}()
 
-	// This send blocks until quiesce reaches its wait on embDone. If quiesce did
-	// not wait, this would deadlock and the test would time out — the failure.
-	embDone <- struct{}{}
+	// This send blocks until quiesce reaches its wait on embDone. If quiesce did not wait, the send
+	// has no receiver and the test hangs -- which IS a failure, but one that surfaces as a package
+	// timeout minutes later with no name attached. A bounded select turns the same defect into a
+	// named failure on the right test.
+	select {
+	case embDone <- struct{}{}:
+	case <-time.After(5 * time.Second):
+		t.Fatal("QuiesceBundledSidecars never reached its wait on the embedder's done channel: it returns before the sidecar has exited, so shutdown races the process teardown")
+	}
 
-	<-returned // quiesce unblocks and returns once the sidecar has "exited"
+	select {
+	case <-returned:
+	case <-time.After(5 * time.Second):
+		t.Fatal("QuiesceBundledSidecars did not return after the sidecar signalled exit: shutdown hangs")
+	}
 }
 
 // Resume must relaunch exactly the sidecars the quiesce recorded, and no others,

@@ -39,8 +39,19 @@ func TestToolDef_EstimateTokens(t *testing.T) {
 
 func TestTraceRecorder_AnnotateNilSpan(t *testing.T) {
 	tr := NewTraceRecorder()
-	// No span active — Annotate should not panic.
+
+	// With no span open there is nothing to annotate, and the annotation must be DROPPED rather than
+	// attached to whatever span opens next -- a note filed against the wrong span is worse for RCA
+	// than a missing one, because it reads as evidence.
 	tr.Annotate("key", "val")
+
+	tr.BeginSpan("later")
+	tr.EndSpan("ok")
+	for _, sp := range tr.Finish("t1", "api").Stages {
+		if _, found := sp.Metadata["key"]; found {
+			t.Errorf("an annotation made with no span open was attached to %q: RCA would read it as evidence from that span", sp.Name)
+		}
+	}
 }
 
 func TestTraceRecorder_EndSpanNoOp(t *testing.T) {

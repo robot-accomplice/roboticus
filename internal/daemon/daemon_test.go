@@ -57,10 +57,10 @@ func TestNew_ValidConfig(t *testing.T) {
 	}
 }
 
-func TestDaemon_ImplementsServiceInterface(t *testing.T) {
-	// Compile-time check that Daemon implements service.Interface.
-	var _ service.Interface = (*Daemon)(nil)
-}
+// Daemon must satisfy service.Interface. This is a COMPILE-TIME assertion, which is what it always
+// was -- it previously sat inside a Test function whose entire body was this line, so it could not
+// fail at runtime while reporting as a passing test. Stated here it fails the build instead.
+var _ service.Interface = (*Daemon)(nil)
 
 func TestMergeLoadedSkills_DedupesBySourcePath(t *testing.T) {
 	base := []*skills.Skill{{SourcePath: "/tmp/a.md", Manifest: skills.Manifest{Name: "a"}}}
