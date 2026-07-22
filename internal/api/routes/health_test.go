@@ -80,11 +80,8 @@ func TestWriteJSON(t *testing.T) {
 	}
 }
 
-func TestGetConfig(t *testing.T) {
-	store := testutil.TempStore(t)
-	_ = store // config handler takes *core.Config, not store
-	// Just verify it doesn't panic with a real config.
-}
+// TestGetConfig was removed: it opened a store, discarded it with a comment explaining the handler
+// does not take one, and ended. It never called the handler it was named for.
 
 func TestGetCapabilities(t *testing.T) {
 	handler := GetCapabilities()

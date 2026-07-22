@@ -134,6 +134,12 @@ The release candidate must pass:
 - live verification that the tagged release can become GitHub `latest` with the
   expected asset set
 
+The **mechanical slop gate** (`go test . -run TestSlopAudit -count=1`) runs LAST of the
+validation gates. It checks the release's own workmanship rather than the product --
+unfinished-work markers and tests that cannot fail -- and being last means it is the
+final thing that goes green before a release is declared ready. Raising one of its
+ratchets to pass it converts a finding into a permanent exemption and is not an option.
+
 No tag may be considered releasable if any of these fail.
 
 ## 3. Artifact Build And Validation

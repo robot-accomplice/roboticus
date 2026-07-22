@@ -28,6 +28,17 @@ func TestKeyResolver_ConcurrentSwapAndReadIsRaceFree(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+
+	// The primary signal is the -race detector, but a test whose only failure mode needs a flag is
+	// one that passes silently in every run without it. This post-condition holds regardless: eight
+	// writers ran to completion, so a resolver IS installed, and a lost or torn store shows up here
+	// as an empty result or a missing resolver.
+	if !HasKeyResolver() {
+		t.Error("eight writers completed and no resolver is installed: a store was lost")
+	}
+	if got := resolveKey("anything_api_key"); got != "key" {
+		t.Errorf("resolveKey = %q after concurrent installs, want %q: the resolver state is torn", got, "key")
+	}
 }
 
 // WithKeyResolver exists so a scoped swap CANNOT forget to restore: the restore comes back with the

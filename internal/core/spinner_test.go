@@ -89,10 +89,19 @@ func TestFormatSpinnerFrameRespectsSpinnerColorDisable(t *testing.T) {
 // plus an explicit `stop()` won't panic or deadlock.
 func TestSpinStopIsIdempotent(t *testing.T) {
 	var buf bytes.Buffer
-	stop := SpinWhileBlocking(&buf)
+	// isTerminal=true, or the exported wrapper returns a no-op for a bytes.Buffer and this test
+	// races nothing. See spinWhileBlocking's comment.
+	stop := spinWhileBlocking(&buf, true)
 	stop()
 	stop() // must not panic, must not deadlock
 	stop()
+
+	// The contract is that stopping is idempotent in EFFECT, not merely panic-free: the cursor is
+	// restored exactly once. A second restore sequence means the once was bypassed, and an operator
+	// whose terminal swallowed the extra escape would never see why.
+	if got := strings.Count(buf.String(), "\x1b[?25h"); got != 1 {
+		t.Errorf("cursor restored %d times across three stops, want exactly 1: the sync.Once is not holding", got)
+	}
 }
 
 // TestSpinWhileBlocking_ConcurrentStop exercises the goroutine-safety
@@ -101,7 +110,7 @@ func TestSpinStopIsIdempotent(t *testing.T) {
 // panics.
 func TestSpinWhileBlocking_ConcurrentStop(t *testing.T) {
 	var buf bytes.Buffer
-	stop := SpinWhileBlocking(&buf)
+	stop := spinWhileBlocking(&buf, true)
 	var wg sync.WaitGroup
 	for i := 0; i < 10; i++ {
 		wg.Add(1)
@@ -111,4 +120,13 @@ func TestSpinWhileBlocking_ConcurrentStop(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+
+	// Ten concurrent stops must behave as ONE. The -race detector is the other half of this, but it
+	// needs a flag; the cursor-restore count fails in a plain run too.
+	if got := strings.Count(buf.String(), "\x1b[?25h"); got != 1 {
+		t.Errorf("cursor restored %d times across ten concurrent stops, want exactly 1", got)
+	}
+	if !strings.Contains(buf.String(), "\x1b[?25l") {
+		t.Error("the spinner never hid the cursor, so it never started and stopping it proves nothing")
+	}
 }

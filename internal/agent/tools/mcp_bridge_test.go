@@ -8,10 +8,10 @@ import (
 	"roboticus/internal/mcp"
 )
 
-// TestMcpBridgeTool_ImplementsTool verifies the Tool interface is satisfied.
-func TestMcpBridgeTool_ImplementsTool(t *testing.T) {
-	var _ Tool = (*McpBridgeTool)(nil)
-}
+// McpBridgeTool must satisfy Tool. This is a COMPILE-TIME assertion, which is what it always was --
+// it previously lived inside a Test function whose body was this same line, so it could not fail at
+// runtime while reporting as a passing test. Stated here it fails the build, which is stronger.
+var _ Tool = (*McpBridgeTool)(nil)
 
 // TestMcpBridgeTool_Accessors verifies Name, Description, Risk, ParameterSchema.
 func TestMcpBridgeTool_Accessors(t *testing.T) {

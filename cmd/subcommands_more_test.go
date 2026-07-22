@@ -2,10 +2,7 @@
 package cmd
 
 import (
-	"strings"
 	"testing"
-
-	"github.com/spf13/viper"
 )
 
 func TestProfileCmd_SubcommandRegistration(t *testing.T) {
@@ -205,8 +202,6 @@ func TestNormalizeVersion_ViaRoot(t *testing.T) {
 	}
 }
 
-// TestSubcommands_NoUnusedImports ensures the test file compiles cleanly.
-func TestSubcommands_NoUnusedImports(t *testing.T) {
-	_ = strings.TrimSpace("ok")
-	_ = viper.GetBool("quiet")
-}
+// TestSubcommands_NoUnusedImports was removed: its body was two discarded expressions
+// (`_ = strings.TrimSpace("ok")`) that referenced nothing in this package. Unused imports are a
+// COMPILE error in Go, so the guarantee its name claimed is one the toolchain already provides.

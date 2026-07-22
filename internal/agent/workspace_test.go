@@ -139,4 +139,14 @@ func TestWorkspace_ConcurrentAccess(t *testing.T) {
 		}()
 	}
 	wg.Wait()
+
+	// The -race detector is the primary signal, but a test whose only failure mode needs a flag
+	// passes silently in every run without it. These post-conditions hold either way: 50 joins of
+	// distinct ids must all be recorded, and the two accessors must agree.
+	if got := ws.MemberCount(); got != n {
+		t.Errorf("MemberCount = %d after %d concurrent joins, want %d: a join was lost", got, n, n)
+	}
+	if got := len(ws.Members()); got != ws.MemberCount() {
+		t.Errorf("Members() has %d entries but MemberCount() says %d: the two views disagree", got, ws.MemberCount())
+	}
 }

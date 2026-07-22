@@ -83,16 +83,17 @@ func TestSlopAudit_NoUnfinishedWorkMarkers(t *testing.T) {
 	}
 }
 
-// knownInertTests is the RATCHET for class 2: the tests that already cannot fail when this gate was
-// introduced. It exists so the gate can be turned on today rather than after a 72-test cleanup, and
-// so a NEW inert test fails BY NAME instead of disappearing into a count.
+// knownInertTests is the RATCHET for class 2: tests that still cannot fail. A NEW one fails BY NAME
+// rather than disappearing into a count.
 //
-// Be clear about what this list is and is not. It was produced by running the detector, sampling it,
-// and confirming the sampled findings were genuine -- TestBodyLimit_Enforcement sends no over-limit
-// body, TestContextBuilder_SetMemory calls a setter and stops, TestApprovalManager_ExpireTimedOut
-// says in its own comment that it only checks for a panic. It was NOT adjudicated entry by entry.
-// Some of these are defensible (a concurrency exerciser that fails only under -race, an
-// architecture test whose real assertion is that it compiles); most are coverage padding whose name
+// The history is the point. The detector's first run reported 72. EIGHT of those were its own false
+// positives, in two distinct bugs: it read the method name of an assertion call rather than the
+// package qualifier, so every `assert.Contains(t, ...)` looked inert; and it collected helper names
+// per FILE, so a test delegating to a helper in a sibling file of the same package looked inert too.
+// True baseline: 64. The remainder below is what is left after the first burn-down pass.
+//
+// Entries were sampled and confirmed, NOT adjudicated one by one. Some are defensible (a helper
+// process re-executed by name is a Go idiom, not a test); most are coverage padding whose name
 // claims more than the body delivers.
 //
 // The number may go DOWN. It may not go up: a new entry means someone wrote a green light with
@@ -100,46 +101,23 @@ func TestSlopAudit_NoUnfinishedWorkMarkers(t *testing.T) {
 var knownInertTests = map[string]struct{}{
 	"cmd/cmd_test.go: TestInitLogger":                                                                         {},
 	"cmd/root_test.go: TestInitConfig_NoFile":                                                                 {},
-	"cmd/subcommands_more_test.go: TestSubcommands_NoUnusedImports":                                           {},
 	"internal/agent/agent_coverage_learning_test.go: TestPersistLearnedSkill":                                 {},
 	"internal/agent/agent_coverage_learning_test.go: TestReinforceLearning":                                   {},
 	"internal/agent/context_coverage_test.go: TestContextBuilder_SetMemory":                                   {},
 	"internal/agent/context_coverage_test.go: TestContextBuilder_SetSystemPrompt":                             {},
 	"internal/agent/context_coverage_test.go: TestContextBuilder_SetTools":                                    {},
 	"internal/agent/learning_test.go: TestDetectProcedure_CapsAt200":                                          {},
-	"internal/agent/loop_continuation_test.go: TestLoop_ReflectDetectsInlineContinueExecution":                {},
-	"internal/agent/loop_continuation_test.go: TestLoop_ReflectDetectsMidMessageContinueExecution":            {},
-	"internal/agent/memory/architecture_test.go: TestArchitecture_ConsolidationHasDistiller":                  {},
-	"internal/agent/memory/architecture_test.go: TestArchitecture_ConsolidationHasEmbedClient":                {},
-	"internal/agent/memory/architecture_test.go: TestArchitecture_ConsolidationReportHasSuperseded":           {},
-	"internal/agent/memory/architecture_test.go: TestArchitecture_ManagerHasEmbedClient":                      {},
-	"internal/agent/memory/architecture_test.go: TestArchitecture_RetrievalMetricsHasCollapseSignals":         {},
-	"internal/agent/memory/architecture_test.go: TestArchitecture_RetrievalMetricsHasMode":                    {},
-	"internal/agent/memory/architecture_test.go: TestArchitecture_RetrieverHasCompleter":                      {},
 	"internal/agent/memory/compaction_runner_test.go: TestRunCompactionDigest_NoStore_NoPanic":                {},
 	"internal/agent/memory/session_continuity_test.go: TestEmbeddingClassification_Financial":                 {},
 	"internal/agent/memory/session_continuity_test.go: TestEmbeddingClassification_Threshold":                 {},
 	"internal/agent/orchestration/orchestration_subagent_test.go: TestSubagentManager_MarkError_UnknownAgent": {},
 	"internal/agent/policy/approvals_test.go: TestApprovalManager_ExpireTimedOut":                             {},
-	"internal/agent/tools/mcp_bridge_test.go: TestMcpBridgeTool_ImplementsTool":                               {},
-	"internal/agent/workspace_test.go: TestWorkspace_ConcurrentAccess":                                        {},
-	"internal/api/exercise_runs_test.go: TestExerciseRunRegistry_ConcurrentProgress":                          {},
 	"internal/api/middleware_coverage_test.go: TestBodyLimit_Enforcement":                                     {},
 	"internal/api/middleware_coverage_test.go: TestEventBus_Basic":                                            {},
 	"internal/api/responsewriter_test.go: TestResponseWriter_FlushNonFlusher":                                 {},
-	"internal/api/routes/health_test.go: TestGetConfig":                                                       {},
 	"internal/api/ws_test.go: TestEventBus_NoSubscribers":                                                     {},
 	"internal/browser/browser_test.go: TestCarbonylHelperProcess":                                             {},
-	"internal/channel/telegram_coverage_test.go: TestTelegramSend_ChunksAndFallback":                          {},
 	"internal/channel/telegram_mock_test.go: TestTelegramAdapter_Send_NonOK":                                  {},
-	"internal/core/config_watcher_test.go: TestChangedFields":                                                 {},
-	"internal/core/config_watcher_test.go: TestConfigWatcher_DoubleRegister":                                  {},
-	"internal/core/config_watcher_test.go: TestConfigWatcher_EmptyFilePathDefaults":                           {},
-	"internal/core/config_watcher_test.go: TestOwnedConfigFields_PrefixClaimCoversChildren":                   {},
-	"internal/core/config_watcher_test.go: TestReload_ReportsOnlyWhatItActuallyApplied":                       {},
-	"internal/core/errors_coverage_test.go: TestOrDone_ContextCancelled":                                      {},
-	"internal/core/spinner_test.go: TestSpinStopIsIdempotent":                                                 {},
-	"internal/core/spinner_test.go: TestSpinWhileBlocking_ConcurrentStop":                                     {},
 	"internal/daemon/daemon_adapters_skill_test.go: TestIngestorAdapter_IngestTurn":                           {},
 	"internal/daemon/daemon_adapters_skill_test.go: TestNicknameAdapter_Refine_EmptyResponse":                 {},
 	"internal/daemon/daemon_adapters_skill_test.go: TestNicknameAdapter_Refine_TooLongTitle":                  {},
@@ -147,17 +125,11 @@ var knownInertTests = map[string]struct{}{
 	"internal/daemon/daemon_coverage_test.go: TestInstall_InvalidConfig":                                      {},
 	"internal/daemon/daemon_coverage_test.go: TestStatus_NotInstalled":                                        {},
 	"internal/daemon/daemon_test.go: TestDaemon_ImplementsServiceInterface":                                   {},
-	"internal/daemon/embedder_runtime_rebind_test.go: TestRuntimeRebindWatcher_NoopWhenBundledEngine":         {},
 	"internal/daemon/sidecar_quiesce_test.go: TestQuiesceBundledSidecarsWaitsForExit":                         {},
 	"internal/llm/coverage_boost_stream_test.go: TestService_RecordCost_NilStore":                             {},
 	"internal/llm/coverage_boost_stream_test.go: TestService_RecordCost_UnknownProvider":                      {},
 	"internal/llm/inference_caller_diag_test.go: TestRecordTerminalInferenceFailureCaller_NoPanic":            {},
-	"internal/llm/key_resolver_test.go: TestKeyResolver_ConcurrentSwapAndReadIsRaceFree":                      {},
 	"internal/mcp/manager_test.go: TestConnectionManager_CloseAll_Empty":                                      {},
-	"internal/parity/resolved_gaps_test.go: TestParity_G003_Documented":                                       {},
-	"internal/parity/resolved_gaps_test.go: TestParity_G004_Documented":                                       {},
-	"internal/parity/resolved_gaps_test.go: TestParity_G033_ToolsExist":                                       {},
-	"internal/parity/resolved_gaps_test.go: TestParity_G063_Documented":                                       {},
 	"internal/pipeline/coverage_boost_inference_test.go: TestStoreTrace_NilStore":                             {},
 	"internal/pipeline/coverage_boost_inference_test.go: TestStoreTrace_WithStore":                            {},
 	"internal/pipeline/coverage_boost_test.go: TestTraceRecorder_AnnotateNilSpan":                             {},
@@ -189,9 +161,31 @@ func TestSlopAudit_NoTestsThatCannotFail(t *testing.T) {
 		"Skip": true, "Skipf": true, "SkipNow": true, "Fail": true, "FailNow": true,
 	}
 
+	// Helper names are collected per PACKAGE DIRECTORY, not per file. A test delegating to a helper
+	// in a sibling file of the same package IS asserting through it, and scoping this per file
+	// reported exactly those as inert on an earlier run of this detector.
+	files := slopGoFiles(t, true)
+	pkgFuncs := map[string]map[string]bool{}
+	for _, path := range files {
+		fset := token.NewFileSet()
+		f, err := parser.ParseFile(fset, path, nil, 0)
+		if err != nil {
+			continue
+		}
+		dir := filepath.Dir(path)
+		if pkgFuncs[dir] == nil {
+			pkgFuncs[dir] = map[string]bool{}
+		}
+		for _, d := range f.Decls {
+			if fn, ok := d.(*ast.FuncDecl); ok {
+				pkgFuncs[dir][fn.Name.Name] = true
+			}
+		}
+	}
+
 	var inert []string
 	stillInert := map[string]struct{}{}
-	for _, path := range slopGoFiles(t, true) {
+	for _, path := range files {
 		fset := token.NewFileSet()
 		f, err := parser.ParseFile(fset, path, nil, 0)
 		if err != nil {
@@ -202,7 +196,7 @@ func TestSlopAudit_NoTestsThatCannotFail(t *testing.T) {
 			if !ok || fn.Body == nil || !strings.HasPrefix(fn.Name.Name, "Test") || fn.Recv != nil {
 				continue
 			}
-			if bodyAssertsOrDelegates(fn.Body, assertive, f) {
+			if bodyAssertsOrDelegates(fn.Body, assertive, pkgFuncs[filepath.Dir(path)]) {
 				continue
 			}
 			entry := relPath(t, path) + ": " + fn.Name.Name
@@ -241,13 +235,25 @@ func TestSlopAudit_NoTestsThatCannotFail(t *testing.T) {
 
 // bodyAssertsOrDelegates reports whether a test body can fail: it asserts directly, calls a helper
 // in the same file (which may assert), or spawns subtests.
-func bodyAssertsOrDelegates(body *ast.BlockStmt, assertive map[string]bool, file *ast.File) bool {
-	localFuncs := map[string]bool{}
-	for _, d := range file.Decls {
-		if fn, ok := d.(*ast.FuncDecl); ok {
-			localFuncs[fn.Name.Name] = true
+// hasAssertPrefix reports whether an identifier names an assertion helper or an assertion library.
+func hasAssertPrefix(name string) bool {
+	n := strings.ToLower(name)
+	for _, p := range []string{"assert", "require", "expect", "should", "must"} {
+		if strings.HasPrefix(n, p) {
+			return true
 		}
 	}
+	return false
+}
+
+// bodyAssertsOrDelegates reports whether a test body can fail: it asserts directly, calls an
+// assertion library, or delegates to a helper in its own package.
+//
+// It is deliberately GENEROUS about delegation -- any package-local call clears the test -- because
+// a false positive here accuses a real test of being fake, which is worse than missing one. The
+// judgment half of the audit is what catches an assertion that exists but cannot distinguish the fix
+// from the defect; this only refuses the degenerate case.
+func bodyAssertsOrDelegates(body *ast.BlockStmt, assertive map[string]bool, localFuncs map[string]bool) bool {
 	found := false
 	ast.Inspect(body, func(n ast.Node) bool {
 		if found {
@@ -259,14 +265,19 @@ func bodyAssertsOrDelegates(body *ast.BlockStmt, assertive map[string]bool, file
 		}
 		switch fn := call.Fun.(type) {
 		case *ast.SelectorExpr:
-			// t.Errorf, require.NoError, t.Run(...) -- any of these can fail the test.
+			// t.Errorf, t.Run(...) -- any of these can fail the test.
 			if assertive[fn.Sel.Name] || fn.Sel.Name == "Run" {
 				found = true
 			}
 			// A helper reached through a receiver (h.assertThing) can assert too.
-			if strings.HasPrefix(strings.ToLower(fn.Sel.Name), "assert") ||
-				strings.HasPrefix(strings.ToLower(fn.Sel.Name), "require") ||
-				strings.HasPrefix(strings.ToLower(fn.Sel.Name), "expect") {
+			if hasAssertPrefix(fn.Sel.Name) {
+				found = true
+			}
+			// An assertion LIBRARY call: assert.Contains(t, ...), require.NoError(t, ...). The
+			// PACKAGE qualifier carries the meaning, not the method name -- checking only the method
+			// missed every testify call and reported five fully-asserting config-watcher tests as
+			// inert on this detector's first run.
+			if pkg, ok := fn.X.(*ast.Ident); ok && hasAssertPrefix(pkg.Name) {
 				found = true
 			}
 		case *ast.Ident:

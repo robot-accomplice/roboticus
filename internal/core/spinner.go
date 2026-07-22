@@ -59,7 +59,19 @@ type SpinStop func()
 // to call from any goroutine. The spinner writes are serialized
 // internally so callers don't need to lock w themselves.
 func SpinWhileBlocking(w io.Writer) SpinStop {
-	if !IsTerminalWriter(w) {
+	return spinWhileBlocking(w, IsTerminalWriter(w))
+}
+
+// spinWhileBlocking is the real implementation, with the terminal decision passed in.
+//
+// The seam exists because the concurrency contract below -- one sync.Once guarding the stop, a mutex
+// serialising every write -- was UNTESTABLE without it. A test can only hand this function a
+// bytes.Buffer, which is not a *os.File, so IsTerminalWriter said false and the exported function
+// returned a no-op closure before reaching any of it. Two tests named for that contract
+// (TestSpinStopIsIdempotent, TestSpinWhileBlocking_ConcurrentStop) therefore raced ten goroutines
+// against `func(){}` and would have stayed green with the sync.Once deleted outright.
+func spinWhileBlocking(w io.Writer, isTerminal bool) SpinStop {
+	if !isTerminal {
 		return func() {}
 	}
 

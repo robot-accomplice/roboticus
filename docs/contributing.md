@@ -129,7 +129,7 @@ Complete **all** of these before the release PR merges:
 6. **Spec docs**: Update affected specs (e.g. `docs/memory-architecture-spec.md`)
 7. **Product-knowledge pack**: `docs/product-knowledge/manifest.json` and its source-backed docs — bump the `release` marker, point time-anchored sources (e.g. release-notes) at this release, and document any new user-facing capability/behavior in the referenced wiki/doc (the manifest stores no derivable content; the source docs are authority). Internal-only behavior needs no pack surface. Verify manifest source paths resolve and the productknowledge/manifest tests pass.
 
-8. **Slop audit**: run the `slop-audit` skill against the release diff on the frozen release branch, BEFORE the soak. It reads the diff adversarially for work that looks finished and is not — features nothing calls, tests that cannot fail, comments claiming behaviour the code lacks, guards whose condition can never be true. Classes 1–4 of that skill are release-blocking. The mechanical half (`go test . -run TestSlopAudit`) runs in the normal suite and does not replace the read.
+8. **Slop audit**: run the `slop-audit` skill against the release diff on the frozen release branch, BEFORE the soak. It reads the diff adversarially for work that looks finished and is not — features nothing calls, tests that cannot fail, comments claiming behaviour the code lacks, guards whose condition can never be true. Classes 1–4 of that skill are release-blocking. The mechanical half (`go test . -run TestSlopAudit`) runs in the normal suite AND as the final gate of the `release-prep` sequence — last, because it checks the release's own workmanship rather than the product. It does not replace the read.
 
 Skipping any item is a release defect.
 
