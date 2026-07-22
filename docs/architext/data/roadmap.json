@@ -2242,7 +2242,7 @@
       "id": "product-knowledge-registration-runtime-assertion",
       "title": "Assert at startup that the product-knowledge tool actually registered (no silent blind agent)",
       "summary": "daemon_build.go logs a warning and skips registering ProductKnowledgeTool if the service fails to construct. With the embedded pack + its drift gate this is not currently reachable, but the never-blind-offline guarantee is enforced only at build/test time -- there is no RUNTIME assertion that the tool got registered. Add a startup smoke assertion or an /api/health field so a future refactor that breaks the embedded fallback fails loudly instead of yielding an agent that silently cannot answer questions about itself.",
-      "kind": "reliability",
+      "kind": "feature",
       "status": "planned",
       "priority": "medium",
       "section": "Observability",
