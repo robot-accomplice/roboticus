@@ -143,6 +143,15 @@ func purposeText(doc, goFieldName string) string {
 		}
 		return rest
 	}
+	// General case: a comment that leads with the field name in any other form (e.g. the
+	// conjugated "Enabled enables X") is still redundant with the Key column, so drop the
+	// leading name and capitalize what follows.
+	if strings.HasPrefix(s, goFieldName+" ") {
+		rest := strings.TrimSpace(s[len(goFieldName):])
+		if rest != "" {
+			return strings.ToUpper(rest[:1]) + rest[1:]
+		}
+	}
 	return s
 }
 

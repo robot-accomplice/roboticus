@@ -92,12 +92,34 @@ func splitUnescapedPipes(s string) []string {
 	return cols
 }
 
-// imperativeLead flags a Purpose that is genuinely IMPERATIVE ("Enable X"), where the
-// "<Field> is <purpose>" template produces awkward Go prose and a human should rewrite it.
-// Deliberately narrow: words that are commonly a field's own name (Bind, Log, Set, Route,
-// Store, Cap...) are excluded because "Bind address." is a noun phrase, not an imperative,
-// and flagging those buries the real rewrites in noise.
+// imperativeLead matches a Purpose that is genuinely IMPERATIVE ("Enable X"). The
+// "<Field> is <purpose>" template reads wrong for these ("X is enable Y"), so they take the
+// conjugated template instead ("X enables Y"). Deliberately narrow: words that are commonly a
+// field's own name (Bind, Log, Set, Route, Store, Cap...) are excluded because "Bind address."
+// is a noun phrase, not an imperative.
 var imperativeLead = regexp.MustCompile(`^(Enable|Disable|Allow|Deny|Require|Prevent|Force|Skip|Reject|Gate|Turn)\b`)
+
+// draftComment renders a field's doc-comment from its hand-authored purpose. A noun-phrase
+// purpose takes "<Field> is <purpose>"; an imperative one is conjugated to third person
+// ("Enable X" -> "<Field> enables X") so the comment is grammatical Go prose. The generator
+// strips the leading field name when rendering the Purpose cell, so neither form is redundant
+// in the table.
+func draftComment(goField, purpose string) string {
+	if m := imperativeLead.FindString(purpose); m != "" {
+		rest := strings.TrimSpace(purpose[len(m):])
+		return fmt.Sprintf("// %s %s %s", goField, conjugate(m), rest)
+	}
+	return fmt.Sprintf("// %s is %s", goField, decapitalize(purpose))
+}
+
+// conjugate turns an imperative verb into its third-person singular form.
+func conjugate(verb string) string {
+	v := strings.ToLower(verb)
+	if strings.HasSuffix(v, "s") || strings.HasSuffix(v, "sh") || strings.HasSuffix(v, "ch") {
+		return v + "es"
+	}
+	return v + "s"
+}
 
 // runMigrationProposal joins the hand-authored prose to the live field manifest and prints a
 // proposal: for every field that still lacks a doc-comment but HAS hand-authored prose, the
@@ -126,16 +148,16 @@ func runMigrationProposal(coreDir, handAuthored string) error {
 		purpose := strings.TrimRight(row.Purpose, ".") + "." + depsSuffix(row.Deps)
 		tagWord := "OK"
 		if imperativeLead.MatchString(row.Purpose) {
-			tagWord = "REVIEW"
+			tagWord = "CONJ" // conjugated template, still auto-appliable
 			flagged++
 		}
 		matched++
-		fmt.Printf("%s\t%s\t%s.%s\t%s:%d\t// %s is %s\n",
+		fmt.Printf("%s\t%s\t%s.%s\t%s:%d\t%s\n",
 			tagWord, r.TOMLPath, r.Struct, r.GoField, r.File, r.Line,
-			r.GoField, decapitalize(purpose))
+			draftComment(r.GoField, purpose))
 	}
 	fmt.Fprintf(os.Stderr,
-		"\nproposal: %d fields matched hand-authored prose (%d flagged REVIEW for verb-phrase rewrite), %d have no prose and need fresh authoring\n",
+		"\nproposal: %d fields matched hand-authored prose (%d via the conjugated imperative template), %d have no prose and need fresh authoring\n",
 		matched, flagged, missing)
 	return nil
 }
@@ -202,8 +224,8 @@ func buildProposals(coreDir, handAuthored string) ([]proposal, error) {
 		out = append(out, proposal{
 			File:    r.File,
 			Line:    r.Line,
-			Comment: fmt.Sprintf("// %s is %s", r.GoField, decapitalize(purpose)),
-			Review:  imperativeLead.MatchString(row.Purpose),
+			Comment: draftComment(r.GoField, purpose),
+			Review:  false, // imperative purposes are conjugated, not skipped
 		})
 	}
 	return out, nil
