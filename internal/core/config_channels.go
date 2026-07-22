@@ -4,13 +4,19 @@ package core
 // Rust parity: each channel has its own rich sub-struct with full configuration.
 // Legacy flat fields are preserved for backwards compatibility.
 type ChannelsConfig struct {
-	// Rich per-channel configs (Rust parity: runtime_core.rs).
+	// Telegram is the Telegram bot adapter config. Nil (section absent) leaves the channel off.
 	Telegram *TelegramConfig `json:"telegram,omitempty" toml:"telegram" mapstructure:"telegram"`
+	// WhatsApp is the WhatsApp Cloud API adapter config. Nil leaves the channel off.
 	WhatsApp *WhatsAppConfig `json:"whatsapp,omitempty" toml:"whatsapp" mapstructure:"whatsapp"`
-	Discord  *DiscordConfig  `json:"discord,omitempty" toml:"discord" mapstructure:"discord"`
-	Signal   *SignalConfig   `json:"signal,omitempty" toml:"signal" mapstructure:"signal"`
-	Email    *EmailConfig    `json:"email,omitempty" toml:"email" mapstructure:"email"`
-	Voice    *VoiceConfig    `json:"voice,omitempty" toml:"voice" mapstructure:"voice"`
+	// Discord is the Discord bot adapter config. Nil leaves the channel off.
+	Discord *DiscordConfig `json:"discord,omitempty" toml:"discord" mapstructure:"discord"`
+	// Signal is the Signal messenger adapter config. Nil leaves the channel off.
+	Signal *SignalConfig `json:"signal,omitempty" toml:"signal" mapstructure:"signal"`
+	// Email is the email (IMAP/POP3/SMTP) adapter config. Nil leaves the channel off.
+	Email *EmailConfig `json:"email,omitempty" toml:"email" mapstructure:"email"`
+	// Voice is the legacy voice channel adapter config; new speech policy belongs in the
+	// top-level [voice] section (VoiceRuntimeConfig). Nil leaves the channel off.
+	Voice *VoiceConfig `json:"voice,omitempty" toml:"voice" mapstructure:"voice"`
 
 	// StartupAnnouncements lists the channels on which to announce to the operator that
 	// the agent is online when the daemon starts. Empty disables startup announcements.
@@ -22,25 +28,39 @@ type ChannelsConfig struct {
 
 // TelegramConfig holds Telegram bot adapter settings.
 type TelegramConfig struct {
+	// Enabled turns the Telegram adapter on.
 	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	// TokenEnv removed — tokens come from keystore via token_ref.
-	TokenRef           string  `json:"token_ref,omitempty" toml:"token_ref" mapstructure:"token_ref"`
-	AllowedChatIDs     []int64 `json:"allowed_chat_ids,omitempty" toml:"allowed_chat_ids" mapstructure:"allowed_chat_ids"`
-	PollTimeoutSeconds int     `json:"poll_timeout_seconds" toml:"poll_timeout_seconds" mapstructure:"poll_timeout_seconds"`
-	WebhookMode        bool    `json:"webhook_mode" toml:"webhook_mode" mapstructure:"webhook_mode"`
-	WebhookPath        string  `json:"webhook_path,omitempty" toml:"webhook_path" mapstructure:"webhook_path"`
-	WebhookSecret      string  `json:"webhook_secret,omitempty" toml:"webhook_secret" mapstructure:"webhook_secret"`
+	// TokenRef names the keystore entry holding the bot token. Tokens are never read from the
+	// environment or stored in config.
+	TokenRef string `json:"token_ref,omitempty" toml:"token_ref" mapstructure:"token_ref"`
+	// AllowedChatIDs restricts which Telegram chat ids may reach the agent. Empty allows none.
+	AllowedChatIDs []int64 `json:"allowed_chat_ids,omitempty" toml:"allowed_chat_ids" mapstructure:"allowed_chat_ids"`
+	// PollTimeoutSeconds is the long-poll timeout used when webhook_mode is false.
+	PollTimeoutSeconds int `json:"poll_timeout_seconds" toml:"poll_timeout_seconds" mapstructure:"poll_timeout_seconds"`
+	// WebhookMode receives updates via webhook instead of long polling; requires webhook_path.
+	WebhookMode bool `json:"webhook_mode" toml:"webhook_mode" mapstructure:"webhook_mode"`
+	// WebhookPath is the HTTP path the webhook is served on (with webhook_mode).
+	WebhookPath string `json:"webhook_path,omitempty" toml:"webhook_path" mapstructure:"webhook_path"`
+	// WebhookSecret is the shared secret Telegram must present on webhook calls (with webhook_mode).
+	WebhookSecret string `json:"webhook_secret,omitempty" toml:"webhook_secret" mapstructure:"webhook_secret"`
 }
 
 // WhatsAppConfig holds WhatsApp Cloud API adapter settings.
 type WhatsAppConfig struct {
+	// Enabled turns the WhatsApp adapter on.
 	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	// TokenEnv removed — tokens come from keystore via token_ref.
-	TokenRef       string   `json:"token_ref,omitempty" toml:"token_ref" mapstructure:"token_ref"`
-	PhoneNumberID  string   `json:"phone_number_id" toml:"phone_number_id" mapstructure:"phone_number_id"`
-	VerifyToken    string   `json:"verify_token" toml:"verify_token" mapstructure:"verify_token"`
+	// TokenRef names the keystore entry holding the Cloud API access token. Tokens are never
+	// read from the environment or stored in config.
+	TokenRef string `json:"token_ref,omitempty" toml:"token_ref" mapstructure:"token_ref"`
+	// PhoneNumberID is the WhatsApp Cloud API phone-number id messages are sent from.
+	PhoneNumberID string `json:"phone_number_id" toml:"phone_number_id" mapstructure:"phone_number_id"`
+	// VerifyToken is the token Meta echoes during webhook verification.
+	VerifyToken string `json:"verify_token" toml:"verify_token" mapstructure:"verify_token"`
+	// AllowedNumbers restricts which sender numbers may reach the agent. Empty allows none.
 	AllowedNumbers []string `json:"allowed_numbers,omitempty" toml:"allowed_numbers" mapstructure:"allowed_numbers"`
-	AppSecret      string   `json:"app_secret,omitempty" toml:"app_secret" mapstructure:"app_secret"`
+	// AppSecret is the Meta app secret used to verify the webhook signature. Without it,
+	// webhooks are rejected unless allow_unsigned_webhooks is explicitly set.
+	AppSecret string `json:"app_secret,omitempty" toml:"app_secret" mapstructure:"app_secret"`
 	// AllowUnsignedWebhooks is an explicit INSECURE dev opt-out: accept webhooks
 	// when no app_secret is set. Default false — validation fails closed.
 	AllowUnsignedWebhooks bool `json:"allow_unsigned_webhooks,omitempty" toml:"allow_unsigned_webhooks" mapstructure:"allow_unsigned_webhooks"`
@@ -48,45 +68,69 @@ type WhatsAppConfig struct {
 
 // DiscordConfig holds Discord bot adapter settings.
 type DiscordConfig struct {
+	// Enabled turns the Discord adapter on.
 	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	// TokenEnv removed — tokens come from keystore via token_ref.
-	TokenRef        string   `json:"token_ref,omitempty" toml:"token_ref" mapstructure:"token_ref"`
-	ApplicationID   string   `json:"application_id" toml:"application_id" mapstructure:"application_id"`
+	// TokenRef names the keystore entry holding the bot token. Tokens are never read from the
+	// environment or stored in config.
+	TokenRef string `json:"token_ref,omitempty" toml:"token_ref" mapstructure:"token_ref"`
+	// ApplicationID is the Discord application id the bot runs as.
+	ApplicationID string `json:"application_id" toml:"application_id" mapstructure:"application_id"`
+	// AllowedGuildIDs restricts which guilds may reach the agent. Empty allows none.
 	AllowedGuildIDs []string `json:"allowed_guild_ids,omitempty" toml:"allowed_guild_ids" mapstructure:"allowed_guild_ids"`
 }
 
 // SignalConfig holds Signal messenger adapter settings.
 type SignalConfig struct {
-	Enabled        bool     `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	PhoneNumber    string   `json:"phone_number" toml:"phone_number" mapstructure:"phone_number"`
-	DaemonURL      string   `json:"daemon_url" toml:"daemon_url" mapstructure:"daemon_url"`
+	// Enabled turns the Signal adapter on.
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// PhoneNumber is the registered Signal number the agent sends from.
+	PhoneNumber string `json:"phone_number" toml:"phone_number" mapstructure:"phone_number"`
+	// DaemonURL is the signal-cli daemon endpoint the adapter talks to.
+	DaemonURL string `json:"daemon_url" toml:"daemon_url" mapstructure:"daemon_url"`
+	// AllowedNumbers restricts which sender numbers may reach the agent. Empty allows none.
 	AllowedNumbers []string `json:"allowed_numbers,omitempty" toml:"allowed_numbers" mapstructure:"allowed_numbers"`
 }
 
 // EmailConfig holds email (IMAP/POP3/SMTP) adapter settings.
 type EmailConfig struct {
-	Enabled  bool   `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// Enabled turns the email adapter on.
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// IMAPHost is the IMAP server hostname used to receive mail.
 	IMAPHost string `json:"imap_host" toml:"imap_host" mapstructure:"imap_host"`
-	IMAPPort int    `json:"imap_port" toml:"imap_port" mapstructure:"imap_port"`
-	// Security modes: auto, tls, plain. Auto uses implicit TLS for conventional
-	// remote ports and plain sockets for local bridge-style endpoints.
+	// IMAPPort is the IMAP server port.
+	IMAPPort int `json:"imap_port" toml:"imap_port" mapstructure:"imap_port"`
+	// IMAPSecurity selects the receive-path transport security: auto, tls, or plain. Auto uses
+	// implicit TLS for conventional remote ports and plain sockets for local bridge-style
+	// endpoints (e.g. Proton Bridge on 127.0.0.1).
 	IMAPSecurity string `json:"imap_security,omitempty" toml:"imap_security" mapstructure:"imap_security"`
-	POP3Host     string `json:"pop3_host,omitempty" toml:"pop3_host" mapstructure:"pop3_host"`
-	POP3Port     int    `json:"pop3_port,omitempty" toml:"pop3_port" mapstructure:"pop3_port"`
+	// POP3Host is the POP3 server hostname, an alternative to IMAP for receiving mail.
+	POP3Host string `json:"pop3_host,omitempty" toml:"pop3_host" mapstructure:"pop3_host"`
+	// POP3Port is the POP3 server port (with pop3_host).
+	POP3Port int `json:"pop3_port,omitempty" toml:"pop3_port" mapstructure:"pop3_port"`
+	// POP3Security selects the POP3 transport security: auto, tls, or plain (with pop3_host).
 	POP3Security string `json:"pop3_security,omitempty" toml:"pop3_security" mapstructure:"pop3_security"`
-	SMTPHost     string `json:"smtp_host" toml:"smtp_host" mapstructure:"smtp_host"`
-	SMTPPort     int    `json:"smtp_port" toml:"smtp_port" mapstructure:"smtp_port"`
+	// SMTPHost is the SMTP server hostname used to send mail.
+	SMTPHost string `json:"smtp_host" toml:"smtp_host" mapstructure:"smtp_host"`
+	// SMTPPort is the SMTP server port.
+	SMTPPort int `json:"smtp_port" toml:"smtp_port" mapstructure:"smtp_port"`
 	// SMTPSecurity selects the send-path transport security (auto, tls, plain,
 	// starttls). Local bridges (e.g. Proton Bridge on 127.0.0.1) use starttls.
 	SMTPSecurity string `json:"smtp_security,omitempty" toml:"smtp_security" mapstructure:"smtp_security"`
-	Username     string `json:"username" toml:"username" mapstructure:"username"`
-	// PasswordEnv removed — passwords come from keystore.
-	FromAddress      string   `json:"from_address" toml:"from_address" mapstructure:"from_address"`
-	AllowedSenders   []string `json:"allowed_senders,omitempty" toml:"allowed_senders" mapstructure:"allowed_senders"`
-	PollIntervalSecs int      `json:"poll_interval_seconds" toml:"poll_interval_seconds" mapstructure:"poll_interval_seconds"`
-	OAuth2TokenEnv   string   `json:"oauth2_token_env,omitempty" toml:"oauth2_token_env" mapstructure:"oauth2_token_env"`
-	UseOAuth2        bool     `json:"use_oauth2" toml:"use_oauth2" mapstructure:"use_oauth2"`
-	IMAPIdleEnabled  bool     `json:"imap_idle_enabled" toml:"imap_idle_enabled" mapstructure:"imap_idle_enabled"`
+	// Username is the mailbox account name used for IMAP/POP3/SMTP auth. The password is never
+	// stored here: it comes from the keystore.
+	Username string `json:"username" toml:"username" mapstructure:"username"`
+	// FromAddress is the envelope/from address outgoing mail is sent as.
+	FromAddress string `json:"from_address" toml:"from_address" mapstructure:"from_address"`
+	// AllowedSenders restricts which sender addresses may reach the agent. Empty allows none.
+	AllowedSenders []string `json:"allowed_senders,omitempty" toml:"allowed_senders" mapstructure:"allowed_senders"`
+	// PollIntervalSecs is how often the mailbox is polled when IMAP IDLE is off.
+	PollIntervalSecs int `json:"poll_interval_seconds" toml:"poll_interval_seconds" mapstructure:"poll_interval_seconds"`
+	// OAuth2TokenEnv names the environment variable holding an OAuth2 access token (with use_oauth2).
+	OAuth2TokenEnv string `json:"oauth2_token_env,omitempty" toml:"oauth2_token_env" mapstructure:"oauth2_token_env"`
+	// UseOAuth2 authenticates with an OAuth2 token instead of a password.
+	UseOAuth2 bool `json:"use_oauth2" toml:"use_oauth2" mapstructure:"use_oauth2"`
+	// IMAPIdleEnabled uses IMAP IDLE for push delivery instead of interval polling.
+	IMAPIdleEnabled bool `json:"imap_idle_enabled" toml:"imap_idle_enabled" mapstructure:"imap_idle_enabled"`
 }
 
 // VoiceRuntimeConfig holds centralized speech I/O runtime settings.
@@ -128,13 +172,22 @@ type VoiceRuntimeConfig struct {
 // VoiceConfig holds legacy voice channel adapter settings.
 // New speech policy should be configured through the top-level voice section.
 type VoiceConfig struct {
-	Enabled          bool   `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	STTBackend       string `json:"stt_backend,omitempty" toml:"stt_backend" mapstructure:"stt_backend"`
-	TTSBackend       string `json:"tts_backend,omitempty" toml:"tts_backend" mapstructure:"tts_backend"`
-	STTModel         string `json:"stt_model,omitempty" toml:"stt_model" mapstructure:"stt_model"`
-	TTSModel         string `json:"tts_model,omitempty" toml:"tts_model" mapstructure:"tts_model"`
-	TTSVoice         string `json:"tts_voice,omitempty" toml:"tts_voice" mapstructure:"tts_voice"`
-	TTSPath          string `json:"tts_path,omitempty" toml:"tts_path" mapstructure:"tts_path"`
-	WhisperPath      string `json:"whisper_path,omitempty" toml:"whisper_path" mapstructure:"whisper_path"`
+	// Enabled turns the legacy voice channel adapter on. Prefer the top-level [voice] section.
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// STTBackend selects the speech-to-text backend (legacy; superseded by [voice]).
+	STTBackend string `json:"stt_backend,omitempty" toml:"stt_backend" mapstructure:"stt_backend"`
+	// TTSBackend selects the text-to-speech backend (legacy; superseded by [voice]).
+	TTSBackend string `json:"tts_backend,omitempty" toml:"tts_backend" mapstructure:"tts_backend"`
+	// STTModel is the speech-to-text model name (legacy; superseded by [voice]).
+	STTModel string `json:"stt_model,omitempty" toml:"stt_model" mapstructure:"stt_model"`
+	// TTSModel is the text-to-speech model name (legacy; superseded by [voice]).
+	TTSModel string `json:"tts_model,omitempty" toml:"tts_model" mapstructure:"tts_model"`
+	// TTSVoice is the text-to-speech voice name (legacy; superseded by [voice]).
+	TTSVoice string `json:"tts_voice,omitempty" toml:"tts_voice" mapstructure:"tts_voice"`
+	// TTSPath is the local text-to-speech binary path (legacy; superseded by [voice]).
+	TTSPath string `json:"tts_path,omitempty" toml:"tts_path" mapstructure:"tts_path"`
+	// WhisperPath is the whisper.cpp binary path (legacy; superseded by [voice]).
+	WhisperPath string `json:"whisper_path,omitempty" toml:"whisper_path" mapstructure:"whisper_path"`
+	// WhisperModelPath is the whisper model file path (legacy; superseded by [voice]).
 	WhisperModelPath string `json:"whisper_model_path,omitempty" toml:"whisper_model_path" mapstructure:"whisper_model_path"`
 }
