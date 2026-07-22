@@ -52,6 +52,7 @@ func Commands() []*cobra.Command {
 		Short: "Read per-turn diagnostic captures (assembled prompt, history-bleed RCA)",
 	}
 	tracesCmd.AddCommand(newPromptCmd())
+	tracesCmd.AddCommand(newEfficiencyCmd())
 	return []*cobra.Command{tracesCmd}
 }
 
