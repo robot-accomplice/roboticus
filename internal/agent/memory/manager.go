@@ -167,7 +167,9 @@ func (mm *Manager) PromoteSessionSummary(ctx context.Context, sessionID string) 
 	}
 
 	summary := strings.Join(parts, "; ")
-	mm.storeSemanticMemory(ctx, "session_summary", sessionID, summary)
+	// Observed, not asserted: a session summary is the agent's record of a turn it conducted, and
+	// that turn may have handled untrusted material.
+	mm.storeSemanticMemory(ctx, "session_summary", sessionID, summary, ProvenanceObserved)
 }
 
 // derivableTools are tools whose output is ephemeral and should NOT be stored
@@ -295,7 +297,8 @@ func (mm *Manager) IngestTurn(ctx context.Context, session *session.Session) {
 	// Semantic: long reasoning/creative responses (confidence=0.6).
 	if (turnType == TurnReasoning || turnType == TurnCreative) && len(last.Content) >= 100 {
 		key := semanticKey(last.Content)
-		mm.storeSemanticMemory(ctx, "knowledge", key, safeUTF8Truncate(last.Content, 500))
+		// Session message content: observed by the agent during a turn, not asserted by anyone.
+		mm.storeSemanticMemory(ctx, "knowledge", key, safeUTF8Truncate(last.Content, 500), ProvenanceObserved)
 	}
 
 	// Procedural: tool success/failure tracking.

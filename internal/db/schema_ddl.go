@@ -119,6 +119,7 @@ CREATE TABLE IF NOT EXISTS semantic_memory (
     state_reason TEXT,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    provenance TEXT NOT NULL DEFAULT 'asserted',
     UNIQUE(category, key)
 );
 
@@ -129,7 +130,8 @@ CREATE TABLE IF NOT EXISTS procedural_memory (
     success_count INTEGER NOT NULL DEFAULT 0,
     failure_count INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
-    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    updated_at TEXT NOT NULL DEFAULT (datetime('now')),
+    provenance TEXT NOT NULL DEFAULT 'asserted'
 );
 
 CREATE TABLE IF NOT EXISTS relationship_memory (

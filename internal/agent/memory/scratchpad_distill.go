@@ -128,17 +128,18 @@ func (mm *Manager) routeFinding(ctx context.Context, pad ArchivedScratchpad, f D
 	}
 	switch strings.ToLower(strings.TrimSpace(f.Kind)) {
 	case DistillFact:
-		// Category carries the provenance: a fact distilled out of a scratchpad is weaker evidence
-		// than one the agent verified directly, and the store it lands in should say so.
-		mm.storeSemanticMemory(ctx, "scratchpad_distilled", key, value)
+		// DISTILLED provenance, carried on the row rather than encoded in the category string. The
+		// category said "scratchpad_distilled" and recall never rendered it, so the marker existed
+		// and reached nobody -- and procedural_memory below carried no marker at all (#343).
+		mm.storeSemanticMemory(ctx, "scratchpad_distilled", key, value, ProvenanceDistilled)
 		return true, destSemanticMemory, ""
 
 	case DistillLesson:
 		if _, err := mm.store.ExecContext(ctx,
-			`INSERT INTO procedural_memory (id, name, steps)
-			 VALUES (?, ?, ?)
-			 ON CONFLICT(name) DO UPDATE SET steps = excluded.steps, updated_at = datetime('now')`,
-			db.NewID(), key, value,
+			`INSERT INTO procedural_memory (id, name, steps, provenance)
+			 VALUES (?, ?, ?, ?)
+			 ON CONFLICT(name) DO UPDATE SET steps = excluded.steps, provenance = excluded.provenance, updated_at = datetime('now')`,
+			db.NewID(), key, value, string(ProvenanceDistilled),
 		); err != nil {
 			return false, destProceduralMemory, "write failed: " + err.Error()
 		}

@@ -38,7 +38,11 @@ func (mm *Manager) storeEpisodicMemoryWithImportance(ctx context.Context, classi
 //     revision.
 //   - When the new value matches the existing value, leave version alone so
 //     idempotent re-writes do not inflate the revision counter.
-func (mm *Manager) storeSemanticMemory(ctx context.Context, category, key, value string) {
+//
+// The provenance argument is REQUIRED, not optional. Every caller has to say where the content came
+// from, so a new write path into permanent, cross-session memory cannot inherit "asserted" by
+// forgetting a field (#343).
+func (mm *Manager) storeSemanticMemory(ctx context.Context, category, key, value string, provenance Provenance) {
 	// Semantic memory is PERMANENT and is surfaced into future sessions indefinitely, which makes it
 	// the worst place for a credential to land. Callers hand it session content, turn summaries and
 	// distilled pad bodies -- all of which can carry a token the agent read off a page -- so the
@@ -51,10 +55,11 @@ func (mm *Manager) storeSemanticMemory(ctx context.Context, category, key, value
 	}
 	entryID := db.NewID()
 	_, err := mm.store.ExecContext(ctx,
-		`INSERT INTO semantic_memory (id, category, key, value, version, effective_date)
-		 VALUES (?, ?, ?, ?, 1, datetime('now'))
+		`INSERT INTO semantic_memory (id, category, key, value, provenance, version, effective_date)
+		 VALUES (?, ?, ?, ?, ?, 1, datetime('now'))
 		 ON CONFLICT(category, key) DO UPDATE SET
 		     value = excluded.value,
+		     provenance = excluded.provenance,
 		     updated_at = datetime('now'),
 		     memory_state = 'active',
 		     state_reason = NULL,
@@ -67,7 +72,7 @@ func (mm *Manager) storeSemanticMemory(ctx context.Context, category, key, value
 		         WHEN semantic_memory.value = excluded.value THEN semantic_memory.effective_date
 		         ELSE datetime('now')
 		     END`,
-		entryID, category, key, value,
+		entryID, category, key, value, string(provenance),
 	)
 	if err != nil {
 		log.Warn().Err(err).Msg("failed to store semantic memory")

@@ -56,7 +56,7 @@ func TestScratchpadSink_ScrubsCredentialsWhoeverWrites(t *testing.T) {
 // callers feed it and none of them redacted.
 func TestSemanticMemorySink_ScrubsCredentialsBeforePermanentWrite(t *testing.T) {
 	mm, ctx := redactionManager(t)
-	mm.storeSemanticMemory(ctx, "knowledge", "probe", "the staging token is "+probeAPIKey)
+	mm.storeSemanticMemory(ctx, "knowledge", "probe", "the staging token is "+probeAPIKey, ProvenanceAsserted)
 
 	var got string
 	if err := mm.store.QueryRowContext(ctx,
@@ -96,7 +96,7 @@ func TestMemorySinks_DoNotScrubOperatorIdentity(t *testing.T) {
 		t.Errorf("scratchpad sink scrubbed the operator's own fact: %q", pads[0].Content)
 	}
 
-	mm.storeSemanticMemory(ctx, "knowledge", "home", fact)
+	mm.storeSemanticMemory(ctx, "knowledge", "home", fact, ProvenanceAsserted)
 	var got string
 	if err := mm.store.QueryRowContext(ctx,
 		`SELECT value FROM semantic_memory WHERE category='knowledge' AND key='home'`).Scan(&got); err != nil {
