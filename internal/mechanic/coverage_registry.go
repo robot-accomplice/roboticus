@@ -114,13 +114,13 @@ var subsystemCoverage = map[string]coverageEntry{
 	// Each names WHAT can drift, so the entry is a work item rather than a shrug. The ratchet
 	// test forbids this set from growing.
 	"agent":          {coverageDomain, DomainWiring, "approval gates naming tools that match no registered tool: an inert gate reads as protection while gating nothing"},
-	"pipeline":       {coverageGap, "", "guard chain and stage wiring: a guard that can never fire, or a stage whose config is inert, surfaces nowhere"},
+	"pipeline":       {coverageGap, "", "guard-chain entries and stage config keys: a guard whose condition is unreachable, or a stage knob nothing reads, leaves no row anywhere -- the turn_diagnostics events a stage emits are the evidence a detector would read"},
 	"session":        {coverageGap, "", "in-flight session objects: a session stuck non-dormant is never reaped and never reported"},
 	"schedule":       {coverageGap, "", "cron entries: a schedule whose target no longer exists keeps firing into nothing"},
 	"channel":        {coverageDomain, DomainCapability, "live /admit grants on a channel that is no longer configured or enabled: an access grant outliving its channel silently restores access when that channel is re-enabled"},
 	"browser":        {coverageGap, "", "managed browser profiles and actuation receipts: orphaned profile dirs and receipts past their evidence window"},
 	"browserruntime": {coverageGap, "", "CDP runtime: a stranded browser process outliving its daemon"},
-	"wallet":         {coverageGap, "", "wallet state: a configured address with no reachable provider is a silent capability loss"},
+	"wallet":         {coverageGap, "", "the configured wallet address and its RPC provider connection: an address whose provider is unreachable is a silent capability loss, and x402_payments rows stop appearing with nothing reporting why"},
 	"mail":           {coverageGap, "", "mail runtime: a configured mailbox that never authenticated fails only at send time"},
 	"mailruntime":    {coverageGap, "", "mail runtime state: stranded connections and unsent queue entries"},
 	"mcp":            {coverageDomain, DomainCapability, "an enabled MCP server whose namespaced tools have never been called across a mature instance: the tool surface silently shrank"},
@@ -133,7 +133,7 @@ var subsystemCoverage = map[string]coverageEntry{
 	"voice":          {coverageGap, "", "capture artifacts and STT/TTS backend reachability"},
 	"mediaegress":    {coverageGap, "", "egress artifacts: temp media outliving the turn that produced it"},
 	"mediaingress":   {coverageGap, "", "ingress artifacts: temp media outliving the turn that produced it"},
-	"tui":            {coverageGap, "", "terminal UI state: no drift surface identified yet, unverified rather than proven clean"},
+	"tui":            {coverageGap, "", "UNVERIFIED: no drifting record, artifact or connection has been identified in this package. It is listed as a gap rather than as stateless because nobody has looked, and \"probably fine\" is not a classification"},
 }
 
 // CoverageGaps returns the subsystems that can drift with nothing watching them, so the gap set is

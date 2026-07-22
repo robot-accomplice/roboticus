@@ -93,9 +93,43 @@ func TestMechanicCoverage_NoStaleEntries(t *testing.T) {
 // receipts past their evidence window" is a work item someone can pick up. The difference decides
 // whether the backlog ever drains.
 func TestMechanicCoverage_EveryGapNamesWhatCanDrift(t *testing.T) {
+	// A LENGTH FLOOR IS NOT A STANDARD (#348). The previous version required 30 characters, which
+	// "needs a domain eventually, tracked" satisfies while saying nothing. A reason exists so the
+	// next reader can tell whether a gap is real and what closing it means; filler passes that bar
+	// only because the bar measures the wrong thing.
+	//
+	// The requirement now is CONCRETENESS: name the thing that drifts. A gap reason must contain at
+	// least one noun from the vocabulary of recorded state -- a row, a table, a queue, a process, an
+	// artifact, a grant, a connection. That is checkable, it is what makes a gap actionable, and it
+	// cannot be met by padding.
+	// STEMS, not whole words: "entries" does not contain "entry", and the first version of this
+	// check reported a perfectly concrete reason because of it.
+	concrete := []string{
+		"row", "table", "queue", "backlog", "process", "artifact", "file", "dir",
+		"grant", "token", "connect", "session", "entr", "record", "profile",
+		"receipt", "adapter", "server", "task", "bind", "port", "mailbox",
+		"chat", "credential", "handle", "capture", "job", "schedul",
+	}
 	for name, reason := range CoverageGaps() {
-		if len(strings.TrimSpace(reason)) < 30 {
+		trimmed := strings.TrimSpace(reason)
+		if len(trimmed) < 30 {
 			t.Errorf("gap %q has no usable reason (%q): name WHAT can drift, or the entry is a shrug rather than queued work", name, reason)
+			continue
+		}
+		lower := strings.ToLower(trimmed)
+		named := false
+		for _, noun := range concrete {
+			if strings.Contains(lower, noun) {
+				named = true
+				break
+			}
+		}
+		if !named {
+			t.Errorf("gap %q describes no concrete drifting thing (%q).\n\n"+
+				"Name what actually accumulates or goes stale -- the rows, the artifacts, the connection, the\n"+
+				"grant. A reason that only asserts a gap exists cannot be acted on, and a length floor lets\n"+
+				"filler through: that is what this check replaced.",
+				name, reason)
 		}
 	}
 }
