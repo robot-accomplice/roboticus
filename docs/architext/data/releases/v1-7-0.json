@@ -3,9 +3,9 @@
   "version": "1.7.0",
   "name": "v1.7.0 self-knowledge, externalized working memory, and a mechanic that sees the whole framework",
   "status": "implementing",
-  "posture": "In progress on swarm/roboticus-v170/work, 46 commits past the v1.6.0 tag. Full suite green and architext validate passing at every landed commit. No ABORT premortem run yet and no soak cycle spent: both are release gates that come after scope closes. The v1.6.0 functional gate (a real job located -> applied -> recorded on example-filing.test) remains outstanding and is the one item with a live product dependency rather than a code one. TRACKER RECONCILED 2026-07-22: #325 and #326 both have their substrate landed but are NOT closeable -- #325's bar is that the agent can EXPLAIN every config element and nothing yet asks it (split into #329), and #326's bar is that a soak failure means a real product failure, which no soak has yet demonstrated. Neither was closed on the presence of its machinery. Mechanic coverage backlog filed as #328.",
+  "posture": "In progress on swarm/roboticus-v170/work. Full suite green, gofmt/vet clean and architext validate passing at every landed commit. No ABORT premortem run yet and no soak cycle spent: both are release gates that come after scope closes. The v1.6.0 functional gate (a real job located -> applied -> recorded on example-filing.test) remains outstanding and is the one item with a live product dependency rather than a code one. TRACKER RECONCILED 2026-07-22: #325 and #326 both have their substrate landed but are NOT closeable -- #325's bar is that the agent can EXPLAIN every config element and nothing yet asks it (split into #329), and #326's bar is that a soak failure means a real product failure, which no soak has yet demonstrated. Neither was closed on the presence of its machinery. A comprehensive audit since found 22 defects a fully green gate run had passed; all 22 are remediated (#331-#353) and a permanent pre-release slop audit now guards the class. Mechanic coverage 19 -> 15 gaps, remainder tracked in #328.",
   "targetDate": "",
-  "summary": "Kitchen-sink minor release with four spines. (1) The agent becomes an unerring expert on its own function and config: docs/CONFIG.md is generated from source with 462/462 fields documented, the pack is embedded for fully offline answers, and a discipline gate keeps it current. (2) A reproducible dev/test harness ends the phantom-environment class. (3) Task-scoped scratchpads give multi-stage runs an externalized working memory with a defined death and structural isolation of archived state. (4) The mechanic becomes all-seeing over the framework: every one of 76 internal packages is classified for coverage, the gap set is ratcheted, and two new domains detect stuck scratchpad lifecycles and configured-but-inert features. Alongside these, the ReAct turn ceiling stops silently discarding a nearly-finished run's work, and a rebuilt session no longer redoes work it already did.",
+  "summary": "Kitchen-sink minor release with five spines. (1) The agent becomes an unerring expert on its own function and config: docs/CONFIG.md is generated from source with 462/462 fields documented, the pack is embedded for fully offline answers, and a discipline gate keeps it current. (2) A reproducible dev/test harness ends the phantom-environment class. (3) Task-scoped scratchpads give multi-stage runs an externalized working memory with a defined death and structural isolation of archived state. (4) The mechanic becomes all-seeing over the framework: every one of 76 internal packages is classified for coverage, the gap set is ratcheted 19 -> 15, and new domains detect stuck scratchpad lifecycles, configured-but-inert features, and configured external capabilities that cannot work (expired OAuth grants, unreachable MCP servers, admissions outliving their channel, a non-loopback API bind). (5) A comprehensive audit and its remediation: 22 defects that a fully green gate run had passed, every one of them work that LOOKED finished. Their common shape -- a protection applied at the site in front of the author rather than to the class -- is now answered by enumeration gates that fail at edit time, and by a permanent pre-release SLOP AUDIT in the release ceremony. Redaction moved to the sinks, durable memory carries provenance disclosed at recall, cron is at-most-once for committed side effects, the x402 budget gate is serialized, outbound mail and cron delivery carry idempotency keys, and the inert-test backlog is zero. Alongside these, the ReAct turn ceiling stops silently discarding a nearly-finished run's work, and a rebuilt session no longer redoes work it already did.",
   "targetWindow": "Minor feature release. No firm date. Gated on scope closing, then the front-loaded ABORT premortem, then the release soak and preflight content gates.",
   "lastUpdated": "2026-07-22",
   "updateSource": "authored from the git log since the v1.6.0 tag; GitHub issues are the system of record for v1.7.0 work, so scope items carry their issue numbers rather than restating them",
@@ -29,6 +29,14 @@
     {
       "id": "run-length-and-continuity",
       "title": "Run length and cross-turn continuity"
+    },
+    {
+      "id": "audit-remediation",
+      "title": "Comprehensive audit remediation (#331-#353)"
+    },
+    {
+      "id": "release-ceremony",
+      "title": "Release ceremony: pre-release slop audit"
     }
   ],
   "scope": {
@@ -153,6 +161,138 @@
         "workstreamId": "run-length-and-continuity",
         "dependsOn": [],
         "summary": "session_messages holds only user/assistant/system rows, so a session rebuilt after a suspend, restart or approval had NO record of any action the agent took and redid it -- for a web workflow, re-navigating and re-filling completed work. tool_calls had retained the exact record since the schema was written; nothing read it back. Now a bounded ledger is restored, with tool OUTPUT excluded and arguments rendered through an ALLOWLIST so credentials and page content cannot reach the rebuilt prompt."
+      },
+      {
+        "id": "pre-release-slop-audit",
+        "title": "Pre-release SLOP AUDIT as a permanent ceremony gate",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "release-ceremony",
+        "dependsOn": [],
+        "summary": "Every release now reads its own diff adversarially for work that LOOKS finished and is not, on the frozen branch before the soak, alongside the ABORT premortem. Seven classes; 1-4 are release-blocking: dead on arrival, fabricated or overstated claims, tests that cannot distinguish the fix from the defect, and guards whose condition can never fire. A mechanical half (unfinished-work markers and assertion-free tests, both ratcheted) runs in the normal suite as the FINAL release-prep gate and does not substitute for the read. Wired into contributing.md, release-ceremony.md, the release-prep skill, and rules.json as protected rule pre-release-slop-audit. Motivated by the v1.7.0 audit finding 22 defects a fully green gate run had passed -- 11 of them the auditor's own, 9 written that same day."
+      },
+      {
+        "id": "content-boundary-gate",
+        "title": "Content-boundary enumeration gate: redaction at the SINKS, not the call sites",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation",
+        "dependsOn": [],
+        "summary": "Redaction had been added three times, each at whichever call site the author held, and each time the siblings were missed. An AST gate now enumerates every function handing externally-derived content to a durable or context sink and requires each to declare how it is handled. On its first run it found two crossings a six-auditor audit had missed, both writing unredacted content into PERMANENT semantic_memory. All four gaps were then closed AT THE SINKS -- Session.AddToolResultWithMetadata, Manager.WriteScratchpad, Manager.storeSemanticMemory -- which surfaced a fifth path (Loop.recordToolSuccess) that reaches context without ever calling AddToolResult. Redaction is now DIRECTIONAL: Credentials at durable sinks, RedactSecrets (plus identity) on untrusted-remote input, because scrubbing identity into local memory destroys the operator's own facts. KnownBoundaryGaps 4 -> 0. Closes #332, #337, #353."
+      },
+      {
+        "id": "memory-provenance",
+        "title": "Provenance on durable memory, disclosed at recall",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation",
+        "dependsOn": [],
+        "summary": "Distillation promoted scratchpad content into permanent semantic and procedural memory with nothing distinguishing what the agent VERIFIED from what it merely READ ON A PAGE -- a cross-session prompt-injection persistence mechanism that, unlike a poisoned turn, does not age out. Provenance (asserted | observed | distilled) is now a REQUIRED argument on every permanent-memory write, so the compiler is the gate, and recall discloses non-asserted provenance on the entry itself. The containment is deliberately NOT a text filter: guessing which sentences are instruction-shaped is phrase matching. Wiring it found the real trap -- the memory index is built by THREE query paths, and a disclosure present on some is the same as none. Closes #343."
+      },
+      {
+        "id": "capability-domain",
+        "title": "Mechanic capability domain: a configured external capability that cannot work",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "mechanic-universal-coverage",
+        "dependsOn": [],
+        "summary": "Closes the four security-adjacent coverage gaps (oauth, mcp, channel, api), 19 -> 15. Expired or missing OAuth grants read from the keystore before the tool is next called; MCP servers whose namespaced tools have never been called on a mature instance; live /admit grants on a channel that is no longer configured; a non-loopback API bind reported as a posture decision to confirm rather than a defect. All recorded-state, maturity-gated, propose-only, no model calls. The Daemon gained a keystore field -- it had none, so the grant checks would have been CLI-only, exactly the #349 shape. Route reachability remains an honest gap: it needs the live server. Refs #328."
+      },
+      {
+        "id": "scratchpad-drift-domain",
+        "title": "Scratchpad drift archiving runs unattended",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "externalized-working-memory",
+        "dependsOn": [],
+        "summary": "An orphaned pad is unreachable AND immortal: the expiry sweep JOINs sessions, and working_memory is age-exempt. Its only owner was a propose-only domain that never ran unattended, and the retention registry named two mechanisms that do not touch scratchpad rows. Archiving an orphan only MOVES a row, so the safe half is now its own TierAutoApply domain and the registry names it. Closes #345."
+      },
+      {
+        "id": "cron-at-most-once",
+        "title": "A cron run that already committed a side effect is never retried",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation",
+        "dependsOn": [],
+        "summary": "A retry re-runs the ENTIRE agentic turn, so a job that sent an email and then tripped a guard sent that mail up to four times. PresetCron's DedupTracking:false comment claimed the scheduler guarantees uniqueness; that covers concurrent lease HOLDERS, not sequential RETRIES. Side effects are now classified from the live registry's declared RiskDangerous rather than a list of tool names, read from tool_calls (recorded state, not an in-memory flag a panic loses), and a probe that cannot answer fails CLOSED. Dead-lettering does not disable the job: at-most-once is a guarantee about the RUN. Closes #334."
+      },
+      {
+        "id": "x402-budget-race",
+        "title": "x402 budget gate serialized: concurrent payments cannot exceed the cap",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation",
+        "dependsOn": [],
+        "summary": "check -> authorize -> record had nothing spanning it, so two concurrent authorizations read the same pre-update totals, both passed the hourly and daily gates, and together spent past the cap -- the exact hazard the fail-closed comment above the policy check claims to prevent, and one the ledger cannot catch afterwards because the money is already authorized. Now serialized per wallet ADDRESS so several handlers over one wallet still serialize while different wallets do not block each other. Closes #336."
+      },
+      {
+        "id": "outbound-idempotency",
+        "title": "Idempotency keys for outbound mail and cron delivery",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation",
+        "dependsOn": [],
+        "summary": "Email had no dedup of any kind; cron delivery did not use the support the queue already had. A mail_outbox claim is taken BEFORE the SMTP dial (the window is a successful handoff followed by a crash, so recording after the fact is blind to it) and released on failure. cron_jobs gained run_occurrence_id, stored rather than derived because every field that looks like it would serve stops changing when a job keeps failing. The queue's own dedup was also memory-only, so a key stopped working after a successful send and across a restart; it now checks the durable table and the key reaches the ADAPTER. Closes #344."
+      },
+      {
+        "id": "turn-ceiling-diagnostic",
+        "title": "The turn-ceiling RCA diagnostic fires on the primary path",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "run-length-and-continuity",
+        "dependsOn": [],
+        "summary": "The diagnostic sat inside a condition the code path that sets its flag can never satisfy, so a partial answer salvaged at the ceiling was recorded in RCA as an ordinary successful turn -- precisely what its own comment claimed to prevent, accurately describing code that could not run. This matters beyond hygiene: the v1.6.0 functional gate was attributed to running out of turns, and this was the diagnostic that would have made that claim checkable. Closes #338."
+      },
+      {
+        "id": "admit-channel-parity",
+        "title": "/admit works on every scope-gated channel, not just Telegram",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation",
+        "dependsOn": [],
+        "summary": "F18 shipped for Telegram alone; Discord, Signal and Matrix -- registered in the same function immediately after -- got only their static config allowlists, so operators there had to hand-edit config and restart, the workflow F18 exists to eliminate. Nothing about the backing store was Telegram-specific. The daemon now wires by ITERATING adapters rather than naming them, because naming them is how three of four were missed. Ordering is part of the contract: the admission check runs BEFORE each adapter's deny-on-empty decision, or /admit is permanently inert on Matrix. Closes #340."
+      },
+      {
+        "id": "key-resolver-threading",
+        "title": "Key resolution moved off a mutable package global onto the Provider",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation",
+        "dependsOn": [],
+        "summary": "llm.KeyResolver was exported and assignable, reassigned at five sites with only one restoring it and no lock on reads or writes -- a data race on the value used to fetch API keys, across subsystems that run concurrently in one process. It is now unexported behind an atomic with one install function, and the resolver travels on the PROVIDER it authenticates: both constructors already take a *Provider, so it threads to every consumer with no signature change. Two services in one process can now authenticate through different keystores, which the global made impossible to express. Closes #341, #354."
+      },
+      {
+        "id": "inert-test-backlog",
+        "title": "The inert-test backlog is zero",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "release-ceremony",
+        "dependsOn": [],
+        "summary": "64 tests could not fail. They were given real assertions, merged into a sibling that could prove what they could not, or deleted where they were redundant with the compiler. Both slop ratchets are now empty and the allowlist is gone rather than shortened. The work turned up defects the tests were hiding: two spinner concurrency tests had never touched the spinner (SpinWhileBlocking returns a no-op for non-terminal writers, so ten goroutines raced an empty closure and the sync.Once could have been deleted), a sandbox audit comment that asked a future PR to make it real is now a reflection-derived gate, and DetectProcedure's non-deterministic ranking was found and fixed (#355)."
       }
     ],
     "planned": [
@@ -181,11 +321,11 @@
     ]
   },
   "counts": {
-    "features": 10,
-    "bugFixes": 1,
-    "workstreams": 5,
+    "features": 17,
+    "bugFixes": 8,
+    "workstreams": 7,
     "blockers": 1,
-    "complete": 11,
+    "complete": 23,
     "inProgress": 0,
     "planned": 2,
     "stretch": 0
@@ -211,6 +351,83 @@
       "workstreamId": "run-length-and-continuity",
       "dependsOn": [],
       "summary": "session_messages holds only user/assistant/system rows, so a session rebuilt after a suspend, restart or approval had NO record of any action the agent took and redid it -- for a web workflow, re-navigating and re-filling completed work. tool_calls had retained the exact record since the schema was written; nothing read it back. Now a bounded ledger is restored, with tool OUTPUT excluded and arguments rendered through an ALLOWLIST so credentials and page content cannot reach the rebuilt prompt."
+    },
+    {
+      "id": "cron-at-most-once",
+      "title": "A cron run that already committed a side effect is never retried",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "high",
+      "owner": "maintainer",
+      "workstreamId": "audit-remediation",
+      "dependsOn": [],
+      "summary": "A retry re-runs the ENTIRE agentic turn, so a job that sent an email and then tripped a guard sent that mail up to four times. PresetCron's DedupTracking:false comment claimed the scheduler guarantees uniqueness; that covers concurrent lease HOLDERS, not sequential RETRIES. Side effects are now classified from the live registry's declared RiskDangerous rather than a list of tool names, read from tool_calls (recorded state, not an in-memory flag a panic loses), and a probe that cannot answer fails CLOSED. Dead-lettering does not disable the job: at-most-once is a guarantee about the RUN. Closes #334."
+    },
+    {
+      "id": "x402-budget-race",
+      "title": "x402 budget gate serialized: concurrent payments cannot exceed the cap",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "high",
+      "owner": "maintainer",
+      "workstreamId": "audit-remediation",
+      "dependsOn": [],
+      "summary": "check -> authorize -> record had nothing spanning it, so two concurrent authorizations read the same pre-update totals, both passed the hourly and daily gates, and together spent past the cap -- the exact hazard the fail-closed comment above the policy check claims to prevent, and one the ledger cannot catch afterwards because the money is already authorized. Now serialized per wallet ADDRESS so several handlers over one wallet still serialize while different wallets do not block each other. Closes #336."
+    },
+    {
+      "id": "outbound-idempotency",
+      "title": "Idempotency keys for outbound mail and cron delivery",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "medium",
+      "owner": "maintainer",
+      "workstreamId": "audit-remediation",
+      "dependsOn": [],
+      "summary": "Email had no dedup of any kind; cron delivery did not use the support the queue already had. A mail_outbox claim is taken BEFORE the SMTP dial (the window is a successful handoff followed by a crash, so recording after the fact is blind to it) and released on failure. cron_jobs gained run_occurrence_id, stored rather than derived because every field that looks like it would serve stops changing when a job keeps failing. The queue's own dedup was also memory-only, so a key stopped working after a successful send and across a restart; it now checks the durable table and the key reaches the ADAPTER. Closes #344."
+    },
+    {
+      "id": "turn-ceiling-diagnostic",
+      "title": "The turn-ceiling RCA diagnostic fires on the primary path",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "medium",
+      "owner": "maintainer",
+      "workstreamId": "run-length-and-continuity",
+      "dependsOn": [],
+      "summary": "The diagnostic sat inside a condition the code path that sets its flag can never satisfy, so a partial answer salvaged at the ceiling was recorded in RCA as an ordinary successful turn -- precisely what its own comment claimed to prevent, accurately describing code that could not run. This matters beyond hygiene: the v1.6.0 functional gate was attributed to running out of turns, and this was the diagnostic that would have made that claim checkable. Closes #338."
+    },
+    {
+      "id": "admit-channel-parity",
+      "title": "/admit works on every scope-gated channel, not just Telegram",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "medium",
+      "owner": "maintainer",
+      "workstreamId": "audit-remediation",
+      "dependsOn": [],
+      "summary": "F18 shipped for Telegram alone; Discord, Signal and Matrix -- registered in the same function immediately after -- got only their static config allowlists, so operators there had to hand-edit config and restart, the workflow F18 exists to eliminate. Nothing about the backing store was Telegram-specific. The daemon now wires by ITERATING adapters rather than naming them, because naming them is how three of four were missed. Ordering is part of the contract: the admission check runs BEFORE each adapter's deny-on-empty decision, or /admit is permanently inert on Matrix. Closes #340."
+    },
+    {
+      "id": "key-resolver-threading",
+      "title": "Key resolution moved off a mutable package global onto the Provider",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "medium",
+      "owner": "maintainer",
+      "workstreamId": "audit-remediation",
+      "dependsOn": [],
+      "summary": "llm.KeyResolver was exported and assignable, reassigned at five sites with only one restoring it and no lock on reads or writes -- a data race on the value used to fetch API keys, across subsystems that run concurrently in one process. It is now unexported behind an atomic with one install function, and the resolver travels on the PROVIDER it authenticates: both constructors already take a *Provider, so it threads to every consumer with no signature change. Two services in one process can now authenticate through different keystores, which the global made impossible to express. Closes #341, #354."
+    },
+    {
+      "id": "inert-test-backlog",
+      "title": "The inert-test backlog is zero",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "medium",
+      "owner": "maintainer",
+      "workstreamId": "release-ceremony",
+      "dependsOn": [],
+      "summary": "64 tests could not fail. They were given real assertions, merged into a sibling that could prove what they could not, or deleted where they were redundant with the compiler. Both slop ratchets are now empty and the allowlist is gone rather than shortened. The work turned up defects the tests were hiding: two spinner concurrency tests had never touched the spinner (SpinWhileBlocking returns a no-op for non-terminal writers, so ten goroutines raced an empty closure and the sync.Once could have been deleted), a sandbox audit comment that asked a future PR to make it real is now a reflection-derived gate, and DetectProcedure's non-deterministic ranking was found and fixed (#355)."
     }
   ],
   "features": [
@@ -323,6 +540,61 @@
       "workstreamId": "run-length-and-continuity",
       "dependsOn": [],
       "summary": "The turn ceiling was a magic literal and agent.autonomy_max_react_turns, its supposed operator lever, had ZERO runtime consumers. Now the ceiling is one source (100), the knob is wired (0 = auto), and reaching the ceiling ASKS the operator for another allotment while holding the run's full ReAct history in memory. Work salvaged at the ceiling is delivered and marked truncated rather than discarded and reported as a provider failure."
+    },
+    {
+      "id": "pre-release-slop-audit",
+      "title": "Pre-release SLOP AUDIT as a permanent ceremony gate",
+      "kind": "feature",
+      "status": "complete",
+      "priority": "high",
+      "owner": "maintainer",
+      "workstreamId": "release-ceremony",
+      "dependsOn": [],
+      "summary": "Every release now reads its own diff adversarially for work that LOOKS finished and is not, on the frozen branch before the soak, alongside the ABORT premortem. Seven classes; 1-4 are release-blocking: dead on arrival, fabricated or overstated claims, tests that cannot distinguish the fix from the defect, and guards whose condition can never fire. A mechanical half (unfinished-work markers and assertion-free tests, both ratcheted) runs in the normal suite as the FINAL release-prep gate and does not substitute for the read. Wired into contributing.md, release-ceremony.md, the release-prep skill, and rules.json as protected rule pre-release-slop-audit. Motivated by the v1.7.0 audit finding 22 defects a fully green gate run had passed -- 11 of them the auditor's own, 9 written that same day."
+    },
+    {
+      "id": "content-boundary-gate",
+      "title": "Content-boundary enumeration gate: redaction at the SINKS, not the call sites",
+      "kind": "feature",
+      "status": "complete",
+      "priority": "high",
+      "owner": "maintainer",
+      "workstreamId": "audit-remediation",
+      "dependsOn": [],
+      "summary": "Redaction had been added three times, each at whichever call site the author held, and each time the siblings were missed. An AST gate now enumerates every function handing externally-derived content to a durable or context sink and requires each to declare how it is handled. On its first run it found two crossings a six-auditor audit had missed, both writing unredacted content into PERMANENT semantic_memory. All four gaps were then closed AT THE SINKS -- Session.AddToolResultWithMetadata, Manager.WriteScratchpad, Manager.storeSemanticMemory -- which surfaced a fifth path (Loop.recordToolSuccess) that reaches context without ever calling AddToolResult. Redaction is now DIRECTIONAL: Credentials at durable sinks, RedactSecrets (plus identity) on untrusted-remote input, because scrubbing identity into local memory destroys the operator's own facts. KnownBoundaryGaps 4 -> 0. Closes #332, #337, #353."
+    },
+    {
+      "id": "memory-provenance",
+      "title": "Provenance on durable memory, disclosed at recall",
+      "kind": "feature",
+      "status": "complete",
+      "priority": "high",
+      "owner": "maintainer",
+      "workstreamId": "audit-remediation",
+      "dependsOn": [],
+      "summary": "Distillation promoted scratchpad content into permanent semantic and procedural memory with nothing distinguishing what the agent VERIFIED from what it merely READ ON A PAGE -- a cross-session prompt-injection persistence mechanism that, unlike a poisoned turn, does not age out. Provenance (asserted | observed | distilled) is now a REQUIRED argument on every permanent-memory write, so the compiler is the gate, and recall discloses non-asserted provenance on the entry itself. The containment is deliberately NOT a text filter: guessing which sentences are instruction-shaped is phrase matching. Wiring it found the real trap -- the memory index is built by THREE query paths, and a disclosure present on some is the same as none. Closes #343."
+    },
+    {
+      "id": "capability-domain",
+      "title": "Mechanic capability domain: a configured external capability that cannot work",
+      "kind": "feature",
+      "status": "complete",
+      "priority": "high",
+      "owner": "maintainer",
+      "workstreamId": "mechanic-universal-coverage",
+      "dependsOn": [],
+      "summary": "Closes the four security-adjacent coverage gaps (oauth, mcp, channel, api), 19 -> 15. Expired or missing OAuth grants read from the keystore before the tool is next called; MCP servers whose namespaced tools have never been called on a mature instance; live /admit grants on a channel that is no longer configured; a non-loopback API bind reported as a posture decision to confirm rather than a defect. All recorded-state, maturity-gated, propose-only, no model calls. The Daemon gained a keystore field -- it had none, so the grant checks would have been CLI-only, exactly the #349 shape. Route reachability remains an honest gap: it needs the live server. Refs #328."
+    },
+    {
+      "id": "scratchpad-drift-domain",
+      "title": "Scratchpad drift archiving runs unattended",
+      "kind": "feature",
+      "status": "complete",
+      "priority": "medium",
+      "owner": "maintainer",
+      "workstreamId": "externalized-working-memory",
+      "dependsOn": [],
+      "summary": "An orphaned pad is unreachable AND immortal: the expiry sweep JOINs sessions, and working_memory is age-exempt. Its only owner was a propose-only domain that never ran unattended, and the retention registry named two mechanisms that do not touch scratchpad rows. Archiving an orphan only MOVES a row, so the safe half is now its own TierAutoApply domain and the registry names it. Closes #345."
     }
   ]
 }
