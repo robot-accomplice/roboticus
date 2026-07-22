@@ -238,6 +238,7 @@ type ProviderConfig struct {
 	Format string `json:"format,omitempty" toml:"format" mapstructure:"format"`
 	// APIKeyEnv removed — keys must come from the keystore, not environment variables.
 	// ChatPath is chat-completions endpoint path.
+	// ChatPath is chat-completions endpoint path.
 	ChatPath string `json:"chat_path,omitempty" toml:"chat_path" mapstructure:"chat_path"`
 	// BalancePath is the provider-relative endpoint that reports remaining
 	// account credit (e.g. DeepSeek "/user/balance"). Optional: a provider
@@ -250,7 +251,7 @@ type ProviderConfig struct {
 	EmbeddingModel string `json:"embedding_model,omitempty" toml:"embedding_model" mapstructure:"embedding_model"`
 	// EmbeddingDimensions is embedding vector dimensions.
 	EmbeddingDimensions int `json:"embedding_dimensions,omitempty" toml:"embedding_dimensions" mapstructure:"embedding_dimensions"`
-	// IsLocal is marks a local provider (timeout/routing implications).
+	// IsLocal marks a local provider (timeout/routing implications).
 	IsLocal bool `json:"is_local,omitempty" toml:"is_local" mapstructure:"is_local"`
 	// X402Enabled opts this provider into x402 micropayment-on-402. OFF by default:
 	// a standard keyed provider (e.g. DeepSeek) returns HTTP 402 to mean "account

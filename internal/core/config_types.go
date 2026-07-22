@@ -241,7 +241,8 @@ type MemoryConfig struct {
 	RerankerAuthorityBoost float64 `json:"reranker_authority_boost" toml:"reranker_authority_boost" mapstructure:"reranker_authority_boost"` // canonical source multiplier (default 1.5)
 	RerankerRecencyPenalty float64 `json:"reranker_recency_penalty" toml:"reranker_recency_penalty" mapstructure:"reranker_recency_penalty"` // old entry multiplier (default 0.8)
 	RerankerCollapseSpread float64 `json:"reranker_collapse_spread" toml:"reranker_collapse_spread" mapstructure:"reranker_collapse_spread"` // spread below which collapse detected (default 0.05)
-	LLMRerankerEnabled     bool    `json:"llm_reranker_enabled" toml:"llm_reranker_enabled" mapstructure:"llm_reranker_enabled"`
+	// LLMRerankerEnabled enables LLM reranker. (gates below)
+	LLMRerankerEnabled bool `json:"llm_reranker_enabled" toml:"llm_reranker_enabled" mapstructure:"llm_reranker_enabled"`
 	// LLMRerankerMinCandidates is min candidates to invoke LLM reranker. (with `enabled`)
 	LLMRerankerMinCandidates int `json:"llm_reranker_min_candidates" toml:"llm_reranker_min_candidates" mapstructure:"llm_reranker_min_candidates"`
 	// LLMRerankerMaxCandidates is max candidates to LLM reranker. (with `enabled`)
@@ -261,6 +262,7 @@ type MemoryConfig struct {
 // it once configured was removed in v1.1.1; the [cache] section name is kept
 // so existing configs keep resolving their compression keys.
 type CacheConfig struct {
+	// PromptCompression enables prompt compression. (with target ratio)
 	PromptCompression bool `json:"prompt_compression" toml:"prompt_compression" mapstructure:"prompt_compression"`
 	// CompressionTargetRatio is target compression ratio. (with above)
 	CompressionTargetRatio float64 `json:"compression_target_ratio" toml:"compression_target_ratio" mapstructure:"compression_target_ratio"`
@@ -309,7 +311,7 @@ type PluginsConfig struct {
 	Allow []string `json:"allow,omitempty" toml:"allow" mapstructure:"allow"`
 	// Deny is plugin denylist.
 	Deny []string `json:"deny,omitempty" toml:"deny" mapstructure:"deny"`
-	// StrictPermissions is enforce strict plugin permissions.
+	// StrictPermissions enforces strict plugin permissions.
 	StrictPermissions bool `json:"strict_permissions" toml:"strict_permissions" mapstructure:"strict_permissions"`
 	// CatalogURL is plugin catalog URL.
 	CatalogURL string `json:"catalog_url" toml:"catalog_url" mapstructure:"catalog_url"`
@@ -344,9 +346,10 @@ type SecurityConfig struct {
 	// TrustedAuthority is authority granted via trusted-sender grant. (healed + validated)
 	TrustedAuthority string `json:"trusted_authority,omitempty" toml:"trusted_authority" mapstructure:"trusted_authority"`
 	// APIAuthority is authority granted to API/dashboard actors. (healed + validated)
-	APIAuthority        string `json:"api_authority,omitempty" toml:"api_authority" mapstructure:"api_authority"`
-	SandboxRequired     bool   `json:"sandbox_required" toml:"sandbox_required" mapstructure:"sandbox_required"`
-	ScriptFsConfinement bool   `json:"script_fs_confinement" toml:"script_fs_confinement" mapstructure:"script_fs_confinement"` // Confine scripts to workspace directory
+	APIAuthority string `json:"api_authority,omitempty" toml:"api_authority" mapstructure:"api_authority"`
+	// SandboxRequired requires sandbox for confined children.
+	SandboxRequired     bool `json:"sandbox_required" toml:"sandbox_required" mapstructure:"sandbox_required"`
+	ScriptFsConfinement bool `json:"script_fs_confinement" toml:"script_fs_confinement" mapstructure:"script_fs_confinement"` // Confine scripts to workspace directory
 	// TrustedSenderIDs lists sender/chat IDs that receive Operator authority via
 	// the SecurityClaim resolver's TrustedAuthority grant. Matches Rust's
 	// channels.trusted_sender_ids configuration.
@@ -370,6 +373,7 @@ func (s SecurityConfig) IsWorkspaceConfined() bool {
 
 // RevenueConfig holds revenue settlement settings.
 type RevenueConfig struct {
+	// Enabled enables revenue settlement. (gates below)
 	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
 	// TaxRate is revenue tax rate. (with `enabled`)
 	TaxRate float64 `json:"tax_rate" toml:"tax_rate" mapstructure:"tax_rate"`
@@ -399,6 +403,7 @@ type SelfFundingConfig struct {
 
 // YieldConfig holds DeFi yield settings.
 type YieldConfig struct {
+	// Enabled enables DeFi yield.
 	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
 	// Protocol is yield protocol.
 	Protocol string `json:"protocol" toml:"protocol" mapstructure:"protocol"`
@@ -426,8 +431,9 @@ type A2AConfig struct {
 	MaxMessageSize int `json:"max_message_size" toml:"max_message_size" mapstructure:"max_message_size"`
 	// RateLimitPerPeer is per-peer rate limit.
 	RateLimitPerPeer int `json:"rate_limit_per_peer" toml:"rate_limit_per_peer" mapstructure:"rate_limit_per_peer"`
-	// SessionTimeoutSeconds is a2A session timeout.
-	SessionTimeoutSeconds  int  `json:"session_timeout_seconds" toml:"session_timeout_seconds" mapstructure:"session_timeout_seconds"`
+	// SessionTimeoutSeconds is the A2A session timeout.
+	SessionTimeoutSeconds int `json:"session_timeout_seconds" toml:"session_timeout_seconds" mapstructure:"session_timeout_seconds"`
+	// RequireOnChainIdentity requires on-chain identity.
 	RequireOnChainIdentity bool `json:"require_on_chain_identity" toml:"require_on_chain_identity" mapstructure:"require_on_chain_identity"`
 	// NonceTTLSeconds is nonce TTL.
 	NonceTTLSeconds int `json:"nonce_ttl_seconds" toml:"nonce_ttl_seconds" mapstructure:"nonce_ttl_seconds"`

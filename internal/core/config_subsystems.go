@@ -30,8 +30,10 @@ const (
 
 // MultimodalConfig holds multimodal input settings.
 type MultimodalConfig struct {
+	// VisionEnabled enables vision input.
 	VisionEnabled bool `json:"vision_enabled" toml:"vision_enabled" mapstructure:"vision_enabled"`
-	AudioEnabled  bool `json:"audio_enabled" toml:"audio_enabled" mapstructure:"audio_enabled"`
+	// AudioEnabled enables audio input.
+	AudioEnabled bool `json:"audio_enabled" toml:"audio_enabled" mapstructure:"audio_enabled"`
 	// MaxImageSizeBytes is max image size.
 	MaxImageSizeBytes int64 `json:"max_image_size_bytes" toml:"max_image_size_bytes" mapstructure:"max_image_size_bytes"`
 	// MaxAudioSizeBytes is max audio size.
@@ -54,12 +56,14 @@ type MultimodalConfig struct {
 // Capture providers plug into the runtime camera service; connectors and
 // dashboards only transport consented frames or requests.
 type CameraConfig struct {
+	// Enabled enables runtime camera capture.
 	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
 	// DefaultProvider is capture provider.
 	DefaultProvider string `json:"default_provider" toml:"default_provider" mapstructure:"default_provider"`
 	// DefaultDeviceID is default camera device.
 	DefaultDeviceID string `json:"default_device_id,omitempty" toml:"default_device_id" mapstructure:"default_device_id"`
-	RequireConsent  bool   `json:"require_consent" toml:"require_consent" mapstructure:"require_consent"`
+	// RequireConsent requires consent per capture.
+	RequireConsent bool `json:"require_consent" toml:"require_consent" mapstructure:"require_consent"`
 	// MaxCaptureBytes is max capture size.
 	MaxCaptureBytes int64 `json:"max_capture_bytes" toml:"max_capture_bytes" mapstructure:"max_capture_bytes"`
 	// DefaultRetention is frame retention policy.
@@ -70,7 +74,7 @@ type CameraConfig struct {
 type SkillsConfig struct {
 	// Directory is skills directory (tilde-expanded).
 	Directory string `json:"directory" toml:"directory" mapstructure:"directory"`
-	// WatchMode is watch skills dir for changes.
+	// WatchMode watches the skills dir for changes.
 	WatchMode bool `json:"watch_mode" toml:"watch_mode" mapstructure:"watch_mode"`
 	// ScriptTimeoutSeconds is per-script timeout.
 	ScriptTimeoutSeconds int `json:"script_timeout_seconds" toml:"script_timeout_seconds" mapstructure:"script_timeout_seconds"`
@@ -167,12 +171,13 @@ type KnowledgeSourceEntry struct {
 
 // WorkspaceCfg holds workspace indexing settings (distinct from SandboxCfg).
 type WorkspaceCfg struct {
+	// IndexingEnabled enables workspace indexing.
 	IndexingEnabled bool `json:"indexing_enabled" toml:"indexing_enabled" mapstructure:"indexing_enabled"`
-	// SoulVersioning is version the soul/identity. (no consumer found in scan (A-4))
+	// SoulVersioning versions the soul/identity. (no consumer found in scan (A-4))
 	SoulVersioning bool `json:"soul_versioning" toml:"soul_versioning" mapstructure:"soul_versioning"`
-	// IndexOnStart is index on daemon start. (no consumer found in scan (A-4))
+	// IndexOnStart indexes the workspace on daemon start. (no consumer found in scan (A-4))
 	IndexOnStart bool `json:"index_on_start" toml:"index_on_start" mapstructure:"index_on_start"`
-	// WatchForChanges is watch workspace for changes. (no consumer found in scan (A-4))
+	// WatchForChanges watches the workspace for changes. (no consumer found in scan (A-4))
 	WatchForChanges bool `json:"watch_for_changes" toml:"watch_for_changes" mapstructure:"watch_for_changes"`
 }
 
@@ -180,7 +185,8 @@ type WorkspaceCfg struct {
 type ObsidianConfig struct {
 	// VaultPath is Obsidian vault (tilde-expanded; auto-detected from workspace when enabled + empty). (auto-adds to `security.allowed_paths`)
 	VaultPath string `json:"vault_path" toml:"vault_path" mapstructure:"vault_path"`
-	Enabled   bool   `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// Enabled enables Obsidian integration. (triggers auto-detect)
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
 	// AutoDetectPaths is extra vault-detection candidates. (with `enabled`)
 	AutoDetectPaths []string `json:"auto_detect_paths" toml:"auto_detect_paths" mapstructure:"auto_detect_paths"`
 	// SyncOnStart is sync on start. (with `enabled`)
@@ -241,13 +247,16 @@ const DefaultWebSearchURL = ""
 // GholaPath is the ghola binary name (looked up on PATH) or an absolute path;
 // empty means "ghola".
 type WebToolsConfig struct {
+	// WebSearchEnabled enables `web_search` tool. (requires `web_search_url`)
 	WebSearchEnabled bool `json:"web_search_enabled" toml:"web_search_enabled" mapstructure:"web_search_enabled"`
 	// WebSearchURL is search gateway. (with enabled)
 	WebSearchURL string `json:"web_search_url" toml:"web_search_url" mapstructure:"web_search_url"`
 	// WebSearchAPIKey is search API key. (with url)
-	WebSearchAPIKey  string `json:"web_search_api_key,omitempty" toml:"web_search_api_key" mapstructure:"web_search_api_key"`
-	HTTPFetchEnabled bool   `json:"http_fetch_enabled" toml:"http_fetch_enabled" mapstructure:"http_fetch_enabled"`
-	GholaEnabled     bool   `json:"ghola_enabled" toml:"ghola_enabled" mapstructure:"ghola_enabled"`
+	WebSearchAPIKey string `json:"web_search_api_key,omitempty" toml:"web_search_api_key" mapstructure:"web_search_api_key"`
+	// HTTPFetchEnabled enables `http_fetch` tool.
+	HTTPFetchEnabled bool `json:"http_fetch_enabled" toml:"http_fetch_enabled" mapstructure:"http_fetch_enabled"`
+	// GholaEnabled enables ghola tool. (with ghola_path)
+	GholaEnabled bool `json:"ghola_enabled" toml:"ghola_enabled" mapstructure:"ghola_enabled"`
 	// GholaPath is ghola binary. (with `ghola_enabled`)
 	GholaPath string `json:"ghola_path,omitempty" toml:"ghola_path" mapstructure:"ghola_path"`
 }
@@ -263,9 +272,9 @@ type PersonalityConfig struct {
 type TierAdaptConfig struct {
 	// Enabled is adaptive model tiering.
 	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	// T1StripSystem is strip system prompt on T1.
+	// T1StripSystem strips the system prompt on T1.
 	T1StripSystem bool `json:"t1_strip_system" toml:"t1_strip_system" mapstructure:"t1_strip_system"`
-	// T1CondenseTurns is condense turns on T1.
+	// T1CondenseTurns condenses turns on T1.
 	T1CondenseTurns bool `json:"t1_condense_turns" toml:"t1_condense_turns" mapstructure:"t1_condense_turns"`
 	// T2DefaultPreamble is t2 default preamble.
 	T2DefaultPreamble string `json:"t2_default_preamble" toml:"t2_default_preamble" mapstructure:"t2_default_preamble"`
@@ -327,7 +336,8 @@ type ContextConfig struct {
 	// HardClearRatio is hard-clear trigger ratio.
 	HardClearRatio float64 `json:"hard_clear_ratio" toml:"hard_clear_ratio" mapstructure:"hard_clear_ratio"`
 	// PreserveRecent is recent turns preserved on trim.
-	PreserveRecent    int  `json:"preserve_recent" toml:"preserve_recent" mapstructure:"preserve_recent"`
+	PreserveRecent int `json:"preserve_recent" toml:"preserve_recent" mapstructure:"preserve_recent"`
+	// CheckpointEnabled enables context checkpoints. (gates interval)
 	CheckpointEnabled bool `json:"checkpoint_enabled" toml:"checkpoint_enabled" mapstructure:"checkpoint_enabled"`
 	// CheckpointIntervalTurns is turns between checkpoints. (with `enabled`)
 	CheckpointIntervalTurns int `json:"checkpoint_interval_turns" toml:"checkpoint_interval_turns" mapstructure:"checkpoint_interval_turns"`
@@ -345,6 +355,7 @@ type DiscoveryConfig struct {
 
 // BackupsConfig holds backup settings.
 type BackupsConfig struct {
+	// Enabled enables backups.
 	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
 	// RetentionDays is backup retention.
 	RetentionDays int `json:"retention_days" toml:"retention_days" mapstructure:"retention_days"`
@@ -411,6 +422,7 @@ type MechanicConfig struct {
 	// mechanic DISK domain keeps (newest-first); older ones are proposed for
 	// reclaim. 0 means "use the code default" (Effective* below) so the knob is
 	// config-driven, never a hardcoded literal in the domain.
+	// DiskDBSnapshotRetentionCount is verified DB-snapshot keep count.
 	// DiskDBSnapshotRetentionCount is verified DB-snapshot keep count.
 	DiskDBSnapshotRetentionCount int `json:"disk_db_snapshot_retention_count" toml:"disk_db_snapshot_retention_count" mapstructure:"disk_db_snapshot_retention_count"`
 	// DiskCorruptForensicRetentionCount is corruption-forensic set keep count.

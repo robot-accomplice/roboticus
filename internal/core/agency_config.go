@@ -73,6 +73,7 @@ const (
 // execution policy. The dashboard and scheduler may update or trigger this
 // configuration, but they do not own agency business logic.
 type AgencyConfig struct {
+	// Enabled enables proactive-work discovery + autonomous exec.
 	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
 	// AgencyLevel is proactivity level.
 	AgencyLevel string `json:"agency_level" toml:"agency_level" mapstructure:"agency_level"`
@@ -99,6 +100,7 @@ type AgencyConfig struct {
 	// ParkRetryAfterHours is the parking horizon before the candidate may be
 	// considered again. Zero disables the corresponding control.
 	// DecisionCooldownMinutes is suppress re-deciding same candidate within window.
+	// DecisionCooldownMinutes suppresses re-deciding same candidate within window.
 	DecisionCooldownMinutes int `json:"decision_cooldown_minutes" toml:"decision_cooldown_minutes" mapstructure:"decision_cooldown_minutes"`
 	// MaxCandidateAttempts is park a candidate after N failed investigations.
 	MaxCandidateAttempts int `json:"max_candidate_attempts" toml:"max_candidate_attempts" mapstructure:"max_candidate_attempts"`

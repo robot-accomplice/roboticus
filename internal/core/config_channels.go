@@ -93,6 +93,7 @@ type EmailConfig struct {
 // Channels may provide transport audio, but STT/TTS backend selection and
 // policy belong to the runtime voice service.
 type VoiceRuntimeConfig struct {
+	// Enabled enables runtime voice I/O.
 	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
 	// STTBackend is STT backend.
 	STTBackend string `json:"stt_backend,omitempty" toml:"stt_backend" mapstructure:"stt_backend"`

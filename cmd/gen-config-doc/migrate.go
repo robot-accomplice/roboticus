@@ -97,7 +97,7 @@ func splitUnescapedPipes(s string) []string {
 // conjugated template instead ("X enables Y"). Deliberately narrow: words that are commonly a
 // field's own name (Bind, Log, Set, Route, Store, Cap...) are excluded because "Bind address."
 // is a noun phrase, not an imperative.
-var imperativeLead = regexp.MustCompile(`^(Enable|Disable|Allow|Deny|Require|Prevent|Force|Skip|Reject|Gate|Turn)\b`)
+var imperativeLead = regexp.MustCompile(`^(Enable|Disable|Allow|Deny|Require|Prevent|Force|Skip|Reject|Gate|Turn|Mark|Enforce|Version|Index|Watch|Strip|Condense|Emit|Include|Exclude|Announce|Redact|Quarantine|Suppress|Expose|Persist|Propagate|Escalate|Throttle|Retry|Verify|Validate|Resolve|Refresh|Rotate|Purge|Reclaim|Restrict)\b`)
 
 // draftComment renders a field's doc-comment from its hand-authored purpose. A noun-phrase
 // purpose takes "<Field> is <purpose>"; an imperative one is conjugated to third person
@@ -281,8 +281,9 @@ func decapitalize(s string) string {
 	if s == "" {
 		return s
 	}
-	// Leave acronyms/identifiers alone (e.g. "HTTP ...", "IMAP ...").
-	if len(s) > 1 && s[1] >= 'A' && s[1] <= 'Z' {
+	// Leave acronyms/identifiers alone (e.g. "HTTP ...", "IMAP ...", "A2A ..."). The second
+	// rune may be a DIGIT in an acronym, so a plain is-upper check on s[1] is not enough.
+	if len(s) > 1 && ((s[1] >= 'A' && s[1] <= 'Z') || (s[1] >= '0' && s[1] <= '9' && len(s) > 2 && s[2] >= 'A' && s[2] <= 'Z')) {
 		return s
 	}
 	if first, _, _ := strings.Cut(s, " "); properNouns[strings.TrimRight(first, ".,;:")] {
