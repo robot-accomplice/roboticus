@@ -22,222 +22,35 @@ import (
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
 	"roboticus/internal/localruntimeview"
-	"roboticus/internal/mailruntime"
 	"roboticus/internal/mcp"
 	"roboticus/internal/pipeline"
 	"roboticus/internal/productknowledge"
 )
 
 // ── Phase 8: Channel adapters ───────────────────────────────────────────────
+//
+// Registration is table-driven (channelRegistrars in daemon_build_channels.go):
+// the enabled-but-unwired report is DERIVED from the same table that does the
+// wiring, so a channel cannot be registered without the boot report knowing
+// whether it can deliver.
 func (b *daemonBuilder) phaseChannels() {
-	dq := channel.NewDeliveryQueue(b.store)
-
-	// Recover stranded in-flight deliveries from previous unclean shutdown.
-	if recovered, err := b.store.ExecContext(context.Background(),
-		`UPDATE delivery_queue SET status = 'pending', next_retry_at = datetime('now', '+30 seconds') WHERE status = 'in_flight'`); err != nil {
-		log.Warn().Err(err).Msg("delivery queue: failed to recover stranded in-flight messages")
-	} else if n, _ := recovered.RowsAffected(); n > 0 {
-		log.Warn().Int64("recovered", n).Msg("delivery queue: recovered stranded in-flight messages")
-	}
-
-	b.router = channel.NewRouter(dq)
-
-	// Register channel adapters from config + keystore.
-	// All tokens come from keystore — no env var fallback.
-	telegramToken := resolveChannelToken("", channel.DefaultTelegramTokenKeystoreName, b.ks)
-	if telegramToken != "" {
-		// Discover allowed chat IDs from existing Telegram sessions in the DB,
-		// augmented with any explicitly configured in rich config.
-		allowedChatIDs := discoverTelegramChatIDs(b.store)
-		pollTimeout := 5
-		if b.cfg.Channels.Telegram != nil {
-			allowedChatIDs = append(allowedChatIDs, b.cfg.Channels.Telegram.AllowedChatIDs...)
-			if b.cfg.Channels.Telegram.PollTimeoutSeconds > 0 {
-				pollTimeout = b.cfg.Channels.Telegram.PollTimeoutSeconds
-			}
-		}
-		webhookSecret := ""
-		if b.cfg.Channels.Telegram != nil {
-			webhookSecret = b.cfg.Channels.Telegram.WebhookSecret
-		}
-		tgCfg := channel.TelegramConfig{
-			Token:          telegramToken,
-			PollTimeout:    pollTimeout,
-			AllowedChatIDs: allowedChatIDs,
-			DenyOnEmpty:    b.cfg.Security.Filesystem.DenyOnEmptyAllowlist,
-			WebhookSecret:  webhookSecret,
-		}
-		tgAdapter := channel.NewTelegramAdapter(tgCfg)
-		b.telegramWebhook = tgAdapter
-		// Clear any stale webhook so getUpdates polling works.
-		if err := tgAdapter.DeleteWebhook(context.Background()); err != nil {
-			log.Warn().Err(err).Msg("telegram: failed to delete webhook")
-		}
-		b.router.Register(tgAdapter)
-		log.Info().Msg("telegram adapter registered (polling mode)")
-	}
-	if b.cfg.Channels.WhatsApp != nil && b.cfg.Channels.WhatsApp.Enabled {
-		waCfg := channel.WhatsAppConfig{
-			Token:                 resolveChannelToken("", channel.DefaultWhatsAppTokenKeystoreName, b.ks),
-			PhoneNumberID:         b.cfg.Channels.WhatsApp.PhoneNumberID,
-			VerifyToken:           b.cfg.Channels.WhatsApp.VerifyToken,
-			AppSecret:             b.cfg.Channels.WhatsApp.AppSecret,
-			AllowedNumbers:        b.cfg.Channels.WhatsApp.AllowedNumbers,
-			DenyOnEmpty:           b.cfg.Security.Filesystem.DenyOnEmptyAllowlist,
-			AllowUnsignedWebhooks: b.cfg.Channels.WhatsApp.AllowUnsignedWebhooks,
-		}
-		b.whatsAppWebhook = channel.NewWhatsAppAdapter(waCfg)
-	}
-	// Discord/Signal/Matrix were fully implemented and tested but CONSTRUCTED NOWHERE since the
-	// first commit: config enabled them, the boot display called them "active", and no message
-	// could ever flow. Wiring them here is what makes the operator's setting true.
-	//
-	// Each mirrors the Telegram shape: resolve the secret from the KEYSTORE (never config, never
-	// env), inherit the deny-on-empty-allowlist posture so an unconfigured allowlist fails CLOSED
-	// rather than admitting everyone, and register on the router -- the only thing that can
-	// actually carry a message.
-	if b.cfg.Channels.Discord != nil && b.cfg.Channels.Discord.Enabled {
-		token := resolveChannelToken("", channel.DefaultDiscordTokenKeystoreName, b.ks)
-		if token == "" {
-			log.Warn().Str("keystore_name", channel.DefaultDiscordTokenKeystoreName).
-				Msg("discord enabled but no bot token in the keystore: adapter NOT registered")
-		} else {
-			b.router.Register(channel.NewDiscordAdapter(channel.DiscordConfig{
-				Token:           token,
-				AllowedGuildIDs: b.cfg.Channels.Discord.AllowedGuildIDs,
-				DenyOnEmpty:     b.cfg.Security.Filesystem.DenyOnEmptyAllowlist,
-				// The gateway IS the receive path (Recv drains a buffer only ConnectGateway
-				// fills), so enabling discord means enabling it. The adapter keeps the flag for a
-				// send-only bot; core exposes no such knob, and inventing one for a need nobody
-				// has asked for would be speculative config surface.
-				GatewayEnabled: true,
-			}))
-			log.Info().Msg("discord adapter registered")
-		}
-	}
-	if b.cfg.Channels.Signal != nil && b.cfg.Channels.Signal.Enabled {
-		// Signal carries no bot token: it talks to a local signal-cli JSON-RPC daemon, so the
-		// daemon URL is the whole connection. Without it there is nothing to talk to.
-		if strings.TrimSpace(b.cfg.Channels.Signal.DaemonURL) == "" {
-			log.Warn().Msg("signal enabled but channels.signal.daemon_url is empty (signal-cli JSON-RPC endpoint): adapter NOT registered")
-		} else {
-			b.router.Register(channel.NewSignalAdapter(channel.SignalConfig{
-				PhoneNumber:    b.cfg.Channels.Signal.PhoneNumber,
-				DaemonURL:      b.cfg.Channels.Signal.DaemonURL,
-				AllowedNumbers: b.cfg.Channels.Signal.AllowedNumbers,
-				DenyOnEmpty:    b.cfg.Security.Filesystem.DenyOnEmptyAllowlist,
-			}))
-			log.Info().Msg("signal adapter registered")
-		}
-	}
-	if b.cfg.Matrix.Enabled {
-		// resolveChannelToken's first argument is an ENV VAR NAME, not a token: matrix carries
-		// access_token_env for exactly that. The inline access_token stays as the last resort so
-		// an existing config keeps working (it is a secret in a config file, which is why config
-		// is now written 0600).
-		token := resolveChannelToken(b.cfg.Matrix.AccessTokenEnv, channel.DefaultMatrixTokenKeystoreName, b.ks)
-		if token == "" {
-			token = strings.TrimSpace(b.cfg.Matrix.AccessToken)
-		}
-		if token == "" {
-			log.Warn().Str("keystore_name", channel.DefaultMatrixTokenKeystoreName).
-				Msg("matrix enabled but no access token (keystore, access_token_env, or access_token): adapter NOT registered")
-		} else {
-			matrixAdapter, err := channel.NewMatrixAdapter(channel.MatrixConfig{
-				HomeserverURL: b.cfg.Matrix.HomeserverURL,
-				AccessToken:   token,
-				DeviceID:      b.cfg.Matrix.DeviceID,
-				AllowedRooms:  b.cfg.Matrix.AllowedRooms,
-				AutoJoin:      b.cfg.Matrix.AutoJoin,
-				E2EEEnabled:   b.cfg.Matrix.E2EEEnabled,
-				SyncTimeoutMs: b.cfg.Matrix.SyncTimeoutSeconds * 1000,
-			})
-			if err != nil {
-				log.Warn().Err(err).Msg("matrix adapter construction failed: NOT registered")
-			} else {
-				b.router.Register(matrixAdapter)
-				log.Info().Msg("matrix adapter registered")
-			}
-		}
-	}
-	if b.cfg.A2A.Enabled {
-		// A2A is the agent-to-agent peer channel: it mints its own X25519 keypair and needs no
-		// external secret or endpoint, so unlike the others there is nothing that can be missing.
-		a2aAdapter, err := channel.NewA2AAdapter(channel.A2AConfig{
-			MaxMessageSize:   b.cfg.A2A.MaxMessageSize,
-			SessionTimeout:   b.cfg.A2A.SessionTimeoutSeconds,
-			RateLimitPerPeer: b.cfg.A2A.RateLimitPerPeer,
-			NonceTTL:         b.cfg.A2A.NonceTTLSeconds,
-		})
-		if err != nil {
-			log.Warn().Err(err).Msg("a2a adapter construction failed: NOT registered")
-		} else {
-			b.router.Register(a2aAdapter)
-			log.Info().Msg("a2a adapter registered")
-		}
-	}
-	if b.cfg.Channels.Email != nil && b.cfg.Channels.Email.Enabled {
-		emailCfg, err := mailruntime.ConfigFromCore(b.cfg.Channels.Email, b.cfg.Security.Filesystem.DenyOnEmptyAllowlist, b.ks)
-		if err != nil {
-			log.Warn().Err(err).Msg("email adapter skipped")
-		} else {
-			emailAdapter := channel.NewEmailAdapterFromMailConfig(emailCfg)
-			// Durable outbound dedup. Nil store leaves it off rather than half-on: a ledger that
-			// cannot record anything would answer "not a duplicate" to everything, which is the
-			// current behaviour wearing the name of a fix.
-			if outbox := db.NewMailOutbox(b.store); outbox != nil {
-				emailAdapter.SetSendLedger(outbox)
-			}
-			b.router.Register(emailAdapter)
-			log.Info().Msg("email adapter registered")
-		}
-	}
-
-	// "Active" means REGISTERED ON THE ROUTER, not merely enabled in config.
-	//
-	// This list used to be rebuilt from the config flags, so a channel the operator enabled was
-	// reported active even when no adapter for it was ever constructed — discord, signal, matrix
-	// and a2a have never been wired. The contradiction was printed in adjacent lines: "active:
-	// telegram, discord, signal" directly above "adapters registered: 1". The router is the only
-	// thing that knows what can actually carry a message, so ask it.
-	//
-	// web and whatsapp are listed separately because they are served by the HTTP/webhook surface
-	// rather than a router adapter — genuinely reachable, just not through this registry. The
-	// distinction matters: whatsapp is CONSTRUCTED (b.whatsAppWebhook) and can deliver, whereas
-	// discord/signal/matrix/a2a are constructed nowhere and cannot.
-	activeChannels := []string{"web"}
-	if b.whatsAppWebhook != nil {
-		activeChannels = append(activeChannels, "whatsapp")
-	}
-	for name := range b.router.Adapters() {
-		activeChannels = append(activeChannels, name)
-	}
-	sort.Strings(activeChannels)
+	b.recoverStrandedDeliveries()
+	b.router = channel.NewRouter(channel.NewDeliveryQueue(b.store))
 
 	// Name the gap out loud rather than leaving the operator to infer it from a channel that
 	// silently never delivers: enabled-but-unwired is a configuration that cannot work.
 	var enabledButUnwired []string
-	for name, enabled := range map[string]bool{
-		"discord": b.cfg.Channels.Discord != nil && b.cfg.Channels.Discord.Enabled,
-		"signal":  b.cfg.Channels.Signal != nil && b.cfg.Channels.Signal.Enabled,
-		"matrix":  b.cfg.Matrix.Enabled,
-		"a2a":     b.cfg.A2A.Enabled,
-	} {
-		if enabled {
-			if _, registered := b.router.Adapters()[name]; !registered {
-				enabledButUnwired = append(enabledButUnwired, name)
-			}
+	for _, reg := range channelRegistrars {
+		if !reg.enabled(b) {
+			continue
+		}
+		if !reg.register(b) {
+			enabledButUnwired = append(enabledButUnwired, reg.name)
 		}
 	}
 	sort.Strings(enabledButUnwired)
 
-	bootStep(8, bootSteps, "Channel adapters ready")
-	bootDetail("active", strings.Join(activeChannels, ", "))
-	if len(enabledButUnwired) > 0 {
-		bootDetail("enabled but NOT wired (will not deliver)", strings.Join(enabledButUnwired, ", "))
-		log.Warn().Strs("channels", enabledButUnwired).
-			Msg("these channels are enabled in config but have no adapter wired: they cannot send or receive")
-	}
+	b.reportChannelStatus(enabledButUnwired)
 	b.wireChatAdmission()
 	log.Info().Int("adapters", len(b.router.Adapters())).Msg("[startup 8/12] channel adapters registered")
 }
