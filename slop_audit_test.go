@@ -99,22 +99,16 @@ func TestSlopAudit_NoUnfinishedWorkMarkers(t *testing.T) {
 // The number may go DOWN. It may not go up: a new entry means someone wrote a green light with
 // nothing behind it, and that should cost a conversation rather than a line in a diff.
 var knownInertTests = map[string]struct{}{
-	"cmd/cmd_test.go: TestInitLogger":                                                                        {},
-	"cmd/root_test.go: TestInitConfig_NoFile":                                                                {},
-	"internal/agent/memory/compaction_runner_test.go: TestRunCompactionDigest_NoStore_NoPanic":               {},
-	"internal/browser/browser_test.go: TestCarbonylHelperProcess":                                            {},
-	"internal/channel/telegram_mock_test.go: TestTelegramAdapter_Send_NonOK":                                 {},
-	"internal/daemon/daemon_coverage_test.go: TestDaemon_StopIdempotent":                                     {},
-	"internal/daemon/daemon_coverage_test.go: TestInstall_InvalidConfig":                                     {},
-	"internal/daemon/daemon_coverage_test.go: TestStatus_NotInstalled":                                       {},
-	"internal/llm/inference_caller_diag_test.go: TestRecordTerminalInferenceFailureCaller_NoPanic":           {},
-	"internal/pipeline/coverage_boost_inference_test.go: TestStoreTrace_NilStore":                            {},
-	"internal/pipeline/observer_dispatch_test.go: TestObserverDispatch_NoObservers":                          {},
-	"internal/pipeline/sandbox_propagation_test.go: TestSandboxPropagation_UnwiredConfigFieldsAreDocumented": {},
-	"internal/pipeline/stage_watchdog_test.go: TestTraceRecorder_CurrentSpan_ConcurrentSafe":                 {},
-	"internal/pipeline/wave8_test.go: TestCapabilityMappingDocExists":                                        {},
-	"internal/pipeline/wave8_test.go: TestEventBus_NonBlocking":                                              {},
-	"internal/proc/process_test.go: TestHelperProcess":                                                       {},
+	"cmd/cmd_test.go: TestInitLogger":                                                              {},
+	"cmd/root_test.go: TestInitConfig_NoFile":                                                      {},
+	"internal/agent/memory/compaction_runner_test.go: TestRunCompactionDigest_NoStore_NoPanic":     {},
+	"internal/channel/telegram_mock_test.go: TestTelegramAdapter_Send_NonOK":                       {},
+	"internal/daemon/daemon_coverage_test.go: TestDaemon_StopIdempotent":                           {},
+	"internal/daemon/daemon_coverage_test.go: TestInstall_InvalidConfig":                           {},
+	"internal/daemon/daemon_coverage_test.go: TestStatus_NotInstalled":                             {},
+	"internal/llm/inference_caller_diag_test.go: TestRecordTerminalInferenceFailureCaller_NoPanic": {},
+	"internal/pipeline/coverage_boost_inference_test.go: TestStoreTrace_NilStore":                  {},
+	"internal/pipeline/observer_dispatch_test.go: TestObserverDispatch_NoObservers":                {},
 }
 
 // TestSlopAudit_NoTestsThatCannotFail catches class 2 at its most basic: a test function whose body
@@ -172,6 +166,9 @@ func TestSlopAudit_NoTestsThatCannotFail(t *testing.T) {
 			if bodyAssertsOrDelegates(fn.Body, assertive, pkgFuncs[filepath.Dir(path)]) {
 				continue
 			}
+			if isHelperProcess(fn.Body) {
+				continue
+			}
 			entry := relPath(t, path) + ": " + fn.Name.Name
 			if _, known := knownInertTests[entry]; known {
 				stillInert[entry] = struct{}{}
@@ -208,6 +205,49 @@ func TestSlopAudit_NoTestsThatCannotFail(t *testing.T) {
 
 // bodyAssertsOrDelegates reports whether a test body can fail: it asserts directly, calls a helper
 // in the same file (which may assert), or spawns subtests.
+// isHelperProcess recognises Go's helper-process idiom: a function with a Test prefix that exists
+// only to be re-executed as a SUBPROCESS by another test, gated on an environment variable and
+// exiting on its own.
+//
+// It is not a test and has nothing to assert -- the assertions live in the parent that spawns it and
+// reads its output. It carries the Test prefix because `go test -run` is the only way to re-enter
+// the test binary at a known symbol, so it cannot be renamed out of the way.
+//
+// Detected structurally rather than by name: the first statement is an os.Getenv guard that returns
+// when the variable is unset, which is what makes the function inert under a normal `go test` run.
+// Matching on a name like "TestHelperProcess" would exempt anything a future author chose to call
+// that, which is the opposite of what this file is for.
+func isHelperProcess(body *ast.BlockStmt) bool {
+	// Both shapes in this repo are covered: the guard reading the variable inline
+	//   if os.Getenv(helperEnv) != "1" { return }
+	// and the guard reading a variable assigned just above it
+	//   mode := os.Getenv("GO_PROC_HELPER"); if mode == "" { return }
+	// so the scan covers the opening statements rather than only the first.
+	const lead = 2
+	sawGetenv, sawGuardReturn := false, false
+	for i, stmt := range body.List {
+		if i >= lead {
+			break
+		}
+		ast.Inspect(stmt, func(n ast.Node) bool {
+			sel, ok := n.(*ast.SelectorExpr)
+			if !ok || sel.Sel.Name != "Getenv" {
+				return true
+			}
+			if pkg, ok := sel.X.(*ast.Ident); ok && pkg.Name == "os" {
+				sawGetenv = true
+			}
+			return true
+		})
+		if ifStmt, ok := stmt.(*ast.IfStmt); ok && ifStmt.Body != nil && len(ifStmt.Body.List) == 1 {
+			if _, isReturn := ifStmt.Body.List[0].(*ast.ReturnStmt); isReturn {
+				sawGuardReturn = true
+			}
+		}
+	}
+	return sawGetenv && sawGuardReturn
+}
+
 // hasAssertPrefix reports whether an identifier names an assertion helper or an assertion library.
 func hasAssertPrefix(name string) bool {
 	n := strings.ToLower(name)

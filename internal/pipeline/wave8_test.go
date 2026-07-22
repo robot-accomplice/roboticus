@@ -204,12 +204,32 @@ func TestEventBus_NonBlocking(t *testing.T) {
 	ch := bus.Subscribe(1) // buffer of 1
 	defer bus.Unsubscribe(ch)
 
-	// Fill the buffer.
 	bus.Publish(PipelineEvent{Stage: "first"})
-	// This should not block even though buffer is full.
-	bus.Publish(PipelineEvent{Stage: "second"})
-	// Just drain and verify no deadlock.
-	<-ch
+
+	// The second publish must not block on a full buffer. A blocking bus stalls the PIPELINE on a
+	// slow observer, so the failure this guards is a turn that never completes -- and the previous
+	// body would have surfaced that as a package-wide timeout with no name attached.
+	done := make(chan struct{})
+	go func() {
+		bus.Publish(PipelineEvent{Stage: "second"})
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Publish blocked on a full subscriber buffer: a slow observer stalls the pipeline")
+	}
+
+	// The FIRST event is the one kept: dropping on overflow must discard the newest, not evict the
+	// oldest, or a subscriber sees an event sequence that never happened.
+	select {
+	case got := <-ch:
+		if got.Stage != "first" {
+			t.Errorf("buffered event = %q, want %q: overflow evicted the queued event instead of dropping the new one", got.Stage, "first")
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the buffered event was never delivered")
+	}
 }
 
 // --- #86 Quality Gate Tests ---
@@ -243,18 +263,19 @@ func TestQualityGateCustom(t *testing.T) {
 
 // --- #87 Capability Mapping Test ---
 
-func TestCapabilityMappingDocExists(t *testing.T) {
-	// Verify the interfaces.go file has the mapping comment.
-	// This is a build-time check — if the file doesn't compile, this won't run.
-	var _ InjectionChecker
-	var _ MemoryRetriever
-	var _ SkillMatcher
-	var _ ToolExecutor
-	var _ Ingestor
-	var _ NicknameRefiner
-	var _ StreamPreparer
-	var _ IntentClassifier
-}
+// The pipeline's capability ports, asserted at COMPILE time. This was a Test function whose entire
+// body was these declarations, so it could not fail at runtime while reporting as passing coverage.
+// Stated here, deleting a port fails the build.
+var (
+	_ InjectionChecker
+	_ MemoryRetriever
+	_ SkillMatcher
+	_ ToolExecutor
+	_ Ingestor
+	_ NicknameRefiner
+	_ StreamPreparer
+	_ IntentClassifier
+)
 
 // --- #88 Trace Namespace Constants Tests ---
 
