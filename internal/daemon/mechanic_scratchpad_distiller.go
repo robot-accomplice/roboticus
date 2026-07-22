@@ -72,9 +72,12 @@ func BuildScratchpadDistillerFromConfig(cfg *core.Config, ks *core.Keystore) mem
 	}
 	llm.InstallKeystoreResolver(ks)
 	svc, err := llm.NewService(llm.ServiceConfig{
-		Providers: providers,
-		Primary:   cfg.Models.Primary,
-		Fallbacks: fallbacks,
+		// The service resolves keys through THIS keystore rather than whatever was last
+		// installed process-wide (#354).
+		KeyResolver: llm.KeystoreResolver(ks),
+		Providers:   providers,
+		Primary:     cfg.Models.Primary,
+		Fallbacks:   fallbacks,
 	}, nil)
 	if err != nil {
 		return nil

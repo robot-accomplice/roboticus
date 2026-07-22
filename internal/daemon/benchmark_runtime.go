@@ -62,7 +62,7 @@ func NewBenchmarkRuntime(ctx context.Context, cfg *core.Config, store *db.Store)
 	errBusCtx, cancel := context.WithCancel(ctx)
 	errBus := core.NewErrorBus(errBusCtx, 256, &core.LogSubscriber{}, core.NewMetricSubscriber(), core.NewRingBufferSubscriber(1000))
 
-	llmSvc, err := newBenchmarkLLMService(ctx, cfg, store, providers, bgWorker, errBus)
+	llmSvc, err := newBenchmarkLLMService(ctx, cfg, store, providers, llm.KeystoreResolver(ks), bgWorker, errBus)
 	if err != nil {
 		cancel()
 		return nil, err
@@ -160,12 +160,15 @@ func (r *BenchmarkRuntime) Close() {
 
 // newBenchmarkLLMService constructs the LLM service for the benchmark runtime
 // from the resolved provider list and routing config.
-func newBenchmarkLLMService(ctx context.Context, cfg *core.Config, store *db.Store, providers []llm.Provider, bgWorker *core.BackgroundWorker, errBus *core.ErrorBus) (*llm.Service, error) {
+func newBenchmarkLLMService(ctx context.Context, cfg *core.Config, store *db.Store, providers []llm.Provider, resolveKey llm.KeyResolverFunc, bgWorker *core.BackgroundWorker, errBus *core.ErrorBus) (*llm.Service, error) {
 	llmSvc, err := llm.NewService(llm.ServiceConfig{
-		Providers: providers,
-		Primary:   cfg.Models.Primary,
-		Fallbacks: cfg.Models.Fallback,
-		Policies:  llm.EffectiveModelPolicies(ctx, store, cfg.Models.Policy),
+		// The service resolves keys through the keystore it was HANDED, rather than whatever was
+		// last installed process-wide (#354).
+		KeyResolver: resolveKey,
+		Providers:   providers,
+		Primary:     cfg.Models.Primary,
+		Fallbacks:   cfg.Models.Fallback,
+		Policies:    llm.EffectiveModelPolicies(ctx, store, cfg.Models.Policy),
 		Router: llm.RouterConfig{
 			CostAware:             cfg.Models.Routing.CostAware,
 			LocalFirst:            cfg.Models.Routing.LocalFirst,

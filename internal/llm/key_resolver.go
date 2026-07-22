@@ -45,6 +45,18 @@ type KeyResolverFunc func(keystoreKey string) string
 // the swap race-free without putting a mutex on a hot read path.
 var keyResolver atomic.Pointer[KeyResolverFunc]
 
+// KeystoreResolver returns the resolver for a keystore, or nil for a nil or locked one.
+//
+// This is what a caller passes to ServiceConfig.KeyResolver so a service authenticates through its
+// OWN keystore (#354). InstallKeystoreResolver below sets the same function process-wide, and
+// remains for the paths that build providers outside a service.
+func KeystoreResolver(ks *core.Keystore) KeyResolverFunc {
+	if ks == nil || !ks.IsUnlocked() {
+		return nil
+	}
+	return func(keystoreKey string) string { return ks.GetOrEmpty(keystoreKey) }
+}
+
 // InstallKeystoreResolver points key resolution at the operator's keystore. It is the ONE definition
 // of how a key is resolved, called by every subsystem that used to install its own copy.
 //
@@ -57,10 +69,9 @@ var keyResolver atomic.Pointer[KeyResolverFunc]
 // non-nil interface wrapping a nil pointer, so the nil check would pass and IsUnlocked would panic
 // on the nil receiver. A narrower parameter type would be tidier and wrong.
 func InstallKeystoreResolver(ks *core.Keystore) {
-	if ks == nil || !ks.IsUnlocked() {
-		return
+	if fn := KeystoreResolver(ks); fn != nil {
+		SetKeyResolver(fn)
 	}
-	SetKeyResolver(func(keystoreKey string) string { return ks.GetOrEmpty(keystoreKey) })
 }
 
 // SetKeyResolver installs a resolver directly. Used by InstallKeystoreResolver and by the one caller
@@ -85,12 +96,34 @@ func WithKeyResolver(fn KeyResolverFunc) (restore func()) {
 }
 
 // resolveKey returns the key for a keystore name, or "" when no resolver is installed.
+//
+// This is the PROCESS-SCOPED fallback, used only by providers that carry no resolver of their own.
+// Provider.resolveKey is the primary path (#354): the resolver belongs to the provider being
+// authenticated, and threading it there let every consumer inherit it without a single constructor
+// signature changing. This remains for the paths that build a Provider outside ProvidersFromConfig.
 func resolveKey(keystoreKey string) string {
 	fn := keyResolver.Load()
 	if fn == nil {
 		return ""
 	}
 	return (*fn)(keystoreKey)
+}
+
+// keyResolverFor returns the resolver a provider should use: its own, or the process-scoped
+// fallback. One place decides that precedence, so no call site can get it half right.
+func keyResolverFor(p *Provider) KeyResolverFunc {
+	if p != nil && p.resolveKey != nil {
+		return p.resolveKey
+	}
+	return resolveKey
+}
+
+// WithKeyResolverFor returns a copy of p that resolves its key through fn. It is how a caller gives
+// ONE provider its own resolver -- two services in one process can now authenticate against
+// different keystores, which the package-level variable made impossible to express.
+func WithKeyResolverFor(p Provider, fn KeyResolverFunc) Provider {
+	p.resolveKey = fn
+	return p
 }
 
 // HasKeyResolver reports whether key resolution is wired. It exists so a caller can tell "no

@@ -32,9 +32,12 @@ func buildLLMService(cfg *core.Config, store *db.Store, ks *core.Keystore, bgWor
 	providers, fallbacks := assembleChatProviders(cfg, func() bool { return bundledChatSidecarReachable(probeCtx) })
 	cancelProbe()
 
-	// Wire keystore into LLM key resolution. The nil/locked guard and the lookup closure both live
-	// in llm.InstallKeystoreResolver now: this was one of four sites each carrying its own copy,
-	// which is a race on a credential path and four chances to diverge (#341).
+	// The resolver this service authenticates through. It is passed on the ServiceConfig below so
+	// the service carries its own (#354); InstallKeystoreResolver additionally sets it process-wide
+	// for the paths that build providers outside a service. The nil/locked guard and the lookup
+	// closure live in one place -- this was four sites each carrying its own copy, which is a race
+	// on a credential path and four chances to diverge (#341).
+	resolveKey := llm.KeystoreResolver(ks)
 	if ks != nil && ks.IsUnlocked() {
 		llm.InstallKeystoreResolver(ks)
 		// Warn about fallback entries that reference a provider with no key in the
@@ -50,10 +53,11 @@ func buildLLMService(cfg *core.Config, store *db.Store, ks *core.Keystore, bgWor
 	}
 
 	llmSvc, err := llm.NewService(llm.ServiceConfig{
-		Providers: providers,
-		Primary:   cfg.Models.Primary,
-		Fallbacks: fallbacks,
-		Policies:  llm.EffectiveModelPolicies(context.Background(), store, cfg.Models.Policy),
+		KeyResolver: resolveKey,
+		Providers:   providers,
+		Primary:     cfg.Models.Primary,
+		Fallbacks:   fallbacks,
+		Policies:    llm.EffectiveModelPolicies(context.Background(), store, cfg.Models.Policy),
 		Router: llm.RouterConfig{
 			CostAware:             cfg.Models.Routing.CostAware,
 			LocalFirst:            cfg.Models.Routing.LocalFirst,

@@ -53,9 +53,12 @@ func BuildMechanicWorkspaceJudgeFromConfig(cfg *core.Config, ks *core.Keystore) 
 	// weights/funding state (NewService guards every store use on non-nil), so this
 	// stays a lightweight, contention-free construction for a one-shot CLI command.
 	svc, err := llm.NewService(llm.ServiceConfig{
-		Providers: providers,
-		Primary:   cfg.Models.Primary,
-		Fallbacks: fallbacks,
+		// The service resolves keys through THIS keystore rather than whatever was last
+		// installed process-wide (#354).
+		KeyResolver: llm.KeystoreResolver(ks),
+		Providers:   providers,
+		Primary:     cfg.Models.Primary,
+		Fallbacks:   fallbacks,
 	}, nil)
 	if err != nil {
 		return nil

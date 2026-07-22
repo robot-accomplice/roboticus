@@ -11,6 +11,16 @@ type Provider struct {
 	Name   string    `json:"name"`
 	URL    string    `json:"url"`
 	Format APIFormat `json:"format"`
+	// resolveKey resolves this provider's API key from the keystore.
+	//
+	// It lives HERE, on the provider whose key it resolves, rather than in a package-level variable
+	// (#341, #354). A resolver is a property of the thing being authenticated, and putting it on the
+	// Provider threads it to every consumer for free: NewClient and NewEmbeddingClient already take
+	// a *Provider, so no constructor signature had to change and no caller had to be rewritten.
+	//
+	// Unexported and untagged, so it never serializes and a Provider literal built in a test gets
+	// nil -- meaning no key, which is what a test without a keystore should get.
+	resolveKey KeyResolverFunc
 	// APIKeyEnv removed — keys come from keystore via KeyResolver only.
 	ChatPath         string            `json:"chat_path,omitempty"`
 	EmbeddingPath    string            `json:"embedding_path,omitempty"`

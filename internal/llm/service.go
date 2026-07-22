@@ -51,7 +51,12 @@ type Service struct {
 
 // ServiceConfig holds configuration for the LLM service.
 type ServiceConfig struct {
-	Providers       []Provider
+	Providers []Provider
+	// KeyResolver resolves API keys for THIS service's providers. When set it is stamped onto each
+	// provider at construction, so the service authenticates through its own keystore rather than a
+	// process-wide one -- which is what makes two services with different keystores expressible in
+	// one process (#354). Nil leaves each provider on the process-scoped fallback.
+	KeyResolver     KeyResolverFunc
 	Primary         string
 	Fallbacks       []string
 	Policies        map[string]ModelPolicy
@@ -92,6 +97,12 @@ func NewService(cfg ServiceConfig, store *db.Store) (*Service, error) {
 
 	for i := range cfg.Providers {
 		p := &cfg.Providers[i]
+		// Stamp the service's resolver onto the provider before any client is built. A provider that
+		// already carries one keeps it: a caller who set a resolver on a specific provider meant it,
+		// and a service-wide default must not overwrite a deliberate per-provider choice.
+		if cfg.KeyResolver != nil && p.resolveKey == nil {
+			p.resolveKey = cfg.KeyResolver
+		}
 		client, err := NewClient(p)
 		if err != nil {
 			log.Warn().Err(err).Str("provider", p.Name).Msg("skipping provider")
