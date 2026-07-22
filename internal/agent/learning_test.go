@@ -203,23 +203,48 @@ func TestDetectProcedure_FiltersSingleToolRepetition(t *testing.T) {
 	}
 }
 
-func TestDetectProcedure_CapsAt200(t *testing.T) {
+// The 200-entry cap in DetectProcedure is a PERFORMANCE bound ("prevent quadratic blowup"), and it
+// is not observable in the function's output: the winner is selected by window LENGTH then success
+// ratio, never by recency or frequency, so capping the input does not change which pattern is
+// returned. The old name -- TestDetectProcedure_CapsAt200 -- claimed a behavioural guarantee the
+// code does not provide, and no assertion could have made it true.
+//
+// Three fixtures were tried before that was clear, and each passed with the cap deleted. What is
+// left is the claim the test can actually carry: a long, mostly-failed history must still yield the
+// successful recurring pattern, with nothing from the noise in it.
+//
+// Recorded while doing this: candidates are ranked from a Go MAP, so two patterns of equal length
+// and equal ratio tie-break on map iteration order and the learned procedure differs between runs.
+// Filed as #355; it is a defect in the extractor, not in this test.
+func TestDetectProcedure_FindsTheRecurringPatternInALongNoisyHistory(t *testing.T) {
 	le := NewLearningExtractor()
-	// Build 250 entries but embed a recurring pattern in the last 200.
+
+	// 200 failed noise entries, then a clean 50-entry repetition. The noise is unsuccessful, so a
+	// working extractor must ignore it however much of it there is.
 	history := make([]ProcedureStep, 250)
 	for i := range history {
 		history[i] = ProcedureStep{ToolName: "noise", Success: false}
 	}
-	// Embed recurring pattern in the tail.
 	pattern := []string{"alpha", "beta", "gamma"}
 	for i := 200; i < 250; i++ {
-		history[i] = ProcedureStep{
-			ToolName: pattern[i%3],
-			Success:  true,
+		history[i] = ProcedureStep{ToolName: pattern[i%3], Success: true}
+	}
+
+	proc := le.DetectProcedure(history)
+	if proc == nil {
+		t.Fatal("no procedure detected in a history whose tail is a clean 50-fold repetition")
+	}
+	if len(proc.Steps) == 0 {
+		t.Fatal("the detected procedure has no steps")
+	}
+	for _, step := range proc.Steps {
+		if step.ToolName == "noise" {
+			t.Errorf("the detected procedure contains a FAILED noise step, so the success filter is not holding: %+v", proc.Steps)
 		}
 	}
-	// Should not panic and should find the pattern (or nil — the important thing is no crash).
-	_ = le.DetectProcedure(history)
+	if proc.SuccessRatio <= 0 {
+		t.Errorf("SuccessRatio = %v on an all-successful pattern", proc.SuccessRatio)
+	}
 }
 
 func TestDetectProcedure_LowSuccessRatio(t *testing.T) {

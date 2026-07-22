@@ -1,6 +1,9 @@
 package policy
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestApprovalManager_ClassifyTool(t *testing.T) {
 	mgr := NewApprovalManager(ApprovalsConfig{
@@ -124,9 +127,30 @@ func TestApprovalManager_ExpireTimedOut(t *testing.T) {
 	})
 
 	mgr.RequestApproval("req4", "bash", `{}`, "s1", "t1", Requester{})
-	mgr.ExpireTimedOut() // Exercise the code path. With 1s timeout, may not expire yet.
-	// Just verify it doesn't panic and ListPending works after.
-	_ = mgr.ListPending()
+
+	// Before the timeout, the request must SURVIVE. Expiring early would cancel an approval the
+	// operator is still looking at, which reads to the agent as a denial.
+	mgr.ExpireTimedOut()
+	if got := mgr.Status("req4"); got != ApprovalPending {
+		t.Fatalf("status = %q before the timeout elapsed, want %q: the request was expired early", got, ApprovalPending)
+	}
+
+	// After it, the request must be gone from pending and reported as timed out -- silence is not
+	// consent, and a request that stays pending forever holds the turn open. ExpireTimedOut reads
+	// the wall clock with no seam, so the fixture's 1-second timeout is waited out rather than
+	// faked; it is the shortest honest way to exercise the branch.
+	time.Sleep(1100 * time.Millisecond)
+	if n := mgr.ExpireTimedOut(); n != 1 {
+		t.Fatalf("ExpireTimedOut expired %d request(s) past the deadline, want 1", n)
+	}
+	if got := mgr.Status("req4"); got != ApprovalTimedOut {
+		t.Errorf("status = %q past the timeout, want %q", got, ApprovalTimedOut)
+	}
+	for _, p := range mgr.ListPending() {
+		if p.ID == "req4" {
+			t.Error("a timed-out request is still listed as pending")
+		}
+	}
 }
 
 func TestApprovalManager_JSON(t *testing.T) {

@@ -2,9 +2,12 @@ package api
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestSecurityHeaders_AllHeaders(t *testing.T) {
@@ -32,14 +35,28 @@ func TestSecurityHeaders_AllHeaders(t *testing.T) {
 }
 
 func TestBodyLimit_Enforcement(t *testing.T) {
+	// The name says ENFORCEMENT. The previous body sent a nil body against a 10-byte limit, so it
+	// never approached the limit it was named for and asserted nothing about it -- the middleware
+	// could have been the identity function and this stayed green.
 	handler := BodyLimit(10)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		buf := make([]byte, 100)
-		n, _ := r.Body.Read(buf)
-		_, _ = w.Write(buf[:n])
+		body, _ := io.ReadAll(r.Body)
+		_, _ = w.Write(body)
 	}))
-	req := httptest.NewRequest("POST", "/", nil)
+
+	// Under the limit: passes through intact.
 	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
+	handler.ServeHTTP(rec, httptest.NewRequest("POST", "/", strings.NewReader("12345")))
+	if got := rec.Body.String(); got != "12345" {
+		t.Errorf("a request under the limit was altered: got %q, want %q", got, "12345")
+	}
+
+	// Over the limit: the handler must not receive more than the cap. An unbounded read here is the
+	// memory-exhaustion vector the middleware exists to close.
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest("POST", "/", strings.NewReader(strings.Repeat("x", 5000))))
+	if got := rec.Body.Len(); got > 10 {
+		t.Errorf("the handler read %d bytes through a 10-byte BodyLimit: the cap is not enforced", got)
+	}
 }
 
 func TestRateLimitMiddleware_Disabled(t *testing.T) {
@@ -149,6 +166,31 @@ func TestNewRequestLogger(t *testing.T) {
 func TestEventBus_Basic(t *testing.T) {
 	bus := NewEventBus(16)
 	ch := bus.Subscribe()
-	bus.Publish(`{"type":"test","data":"hello"}`)
+
+	const payload = `{"type":"test","data":"hello"}`
+	bus.Publish(payload)
+
+	// A bus that accepts a publish and delivers nothing is the failure worth catching: every SSE
+	// client would sit silent while the server believed it was broadcasting.
+	select {
+	case got := <-ch:
+		if got != payload {
+			t.Errorf("subscriber received %q, want %q", got, payload)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the subscriber received nothing; a published event never reached it")
+	}
+
+	// After unsubscribing, a further publish must NOT be delivered -- a leaked subscription is a
+	// goroutine and a channel held for the life of the process.
 	bus.Unsubscribe(ch)
+	bus.Publish(payload)
+	select {
+	case _, open := <-ch:
+		if open {
+			t.Error("an unsubscribed channel still received an event: the subscription leaked")
+		}
+	case <-time.After(200 * time.Millisecond):
+		// Nothing delivered: correct.
+	}
 }

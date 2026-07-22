@@ -71,8 +71,19 @@ type nonFlushWriter struct {
 }
 
 func TestResponseWriter_FlushNonFlusher(t *testing.T) {
-	// When the underlying writer does not implement http.Flusher,
-	// Flush should be a no-op (not panic).
-	rw := &responseWriter{ResponseWriter: &nonFlushWriter{httptest.NewRecorder()}, status: http.StatusOK}
-	rw.Flush() // Should not panic.
+	// When the underlying writer does not implement http.Flusher, Flush must be a no-op -- and a
+	// no-op means the response is still intact afterwards, not merely that nothing panicked. A Flush
+	// that silently corrupted or closed the writer would pass a panic-only check.
+	rec := httptest.NewRecorder()
+	rw := &responseWriter{ResponseWriter: &nonFlushWriter{rec}, status: http.StatusOK}
+
+	rw.Flush()
+
+	if _, err := rw.Write([]byte("still writable")); err != nil {
+		t.Fatalf("the writer is unusable after a no-op Flush: %v", err)
+	}
+	rw.Flush()
+	if got := rec.Body.String(); got != "still writable" {
+		t.Errorf("body = %q after Flush on a non-Flusher, want %q", got, "still writable")
+	}
 }
