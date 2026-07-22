@@ -12,8 +12,11 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/rs/zerolog/log"
+
 	"roboticus/internal/agent"
 	"roboticus/internal/agent/memory"
+	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/db"
 )
 
@@ -41,8 +44,22 @@ func (p *scratchpadOverflowParker) ParkToolOverflow(ctx context.Context, session
 	}
 	// Tagged with BOTH the generic overflow tag and the tool name, so the agent can ask for "the
 	// rest of that fetch" specifically rather than pulling every parked overflow in the task.
+	// REDACT before it lands. This is a durable, model-readable row retained for the archive window,
+	// so it is exactly the kind of write tool_calls already scrubs (loop_progress.go redacts tool
+	// INPUT before its equivalent persistence). Only the browser tools scrub their own output today;
+	// http_fetch, file, mail and MCP-bridge output do not, so anything past the context budget --
+	// bearer tokens, session cookies, raw page content -- would otherwise be parked verbatim.
+	// Redacting here covers every tool at the single choke point rather than per-tool, which is the
+	// mistake that produced the read_page-only context cap this same range had to generalize.
+	safe, found := agenttools.RedactSecrets(content)
+	if len(found) > 0 {
+		// Fail LOUD about the redaction itself: an operator needs to know a tool emitted credential
+		// shapes, and a silent scrub hides that the upstream tool is leaking them in the first place.
+		log.Warn().Str("tool", toolName).Strs("kinds", found).
+			Msg("redacted credential shapes from oversized tool output before parking it")
+	}
 	if _, err := mm.WriteScratchpad(ctx, sessionID, taskID,
-		fmt.Sprintf("Remainder of %s output:\n%s", toolName, content),
+		fmt.Sprintf("Remainder of %s output:\n%s", toolName, safe),
 		[]string{agent.ToolOverflowTag, toolName}); err != nil {
 		return "", fmt.Errorf("park tool overflow: write: %w", err)
 	}

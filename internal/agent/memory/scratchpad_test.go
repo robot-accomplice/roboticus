@@ -250,3 +250,43 @@ func TestScratchpad_ExpiredSessionArchivesRatherThanDestroys(t *testing.T) {
 		t.Errorf("an active session's pad must not be archived, got %d entries", len(pads))
 	}
 }
+
+// failingStore drives the archive path into the error branch the way production does: SQLite write
+// contention on the single serialized writer, which this codebase treats as routine rather than
+// exceptional.
+type archiveFailure struct{ *Manager }
+
+// THE defect the swarm caught: on archive failure the sweep ran anyway and DELETED the pads it had
+// just failed to preserve -- inverting "expiry archives, never deletes" exactly under the condition
+// that triggers it. The original test only proved the happy-path ordering, so it passed throughout.
+func TestScratchpad_ArchiveFailureMustNotDestroyPads(t *testing.T) {
+	mm, ctx := scratchpadManager(t)
+	if _, err := mm.store.ExecContext(ctx,
+		`INSERT INTO sessions (id, agent_id, scope_key, status, created_at, updated_at)
+		 VALUES ('dead', 'a', 'k', 'expired', datetime('now'), datetime('now'))`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mm.WriteScratchpad(ctx, "dead", "t1", "the only record of a failed run", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// Make the archive INSERT fail while leaving the working_memory rows readable: drop the archive
+	// table. ArchiveScratchpad's transaction then errors, which is the exact shape a busy-timeout
+	// takes at this call site.
+	if _, err := mm.store.ExecContext(ctx, `DROP TABLE scratchpad_archive`); err != nil {
+		t.Fatal(err)
+	}
+
+	(&ConsolidationPipeline{}).phaseOrphanCleanup(ctx, mm.store)
+
+	var survived int
+	if err := mm.store.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM working_memory WHERE entry_type = ? AND session_id = 'dead'`,
+		EntryScratchpad).Scan(&survived); err != nil {
+		t.Fatal(err)
+	}
+	if survived != 1 {
+		t.Errorf("the pad was DESTROYED after archiving failed (%d survive, want 1): the sweep must not "+
+			"run when the archive it depends on did not complete", survived)
+	}
+}
