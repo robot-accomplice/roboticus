@@ -153,11 +153,24 @@ func collect(sec *sectionRec, comments structComments, displayPrefix, enumPrefix
 // elemStruct returns the config-struct element type behind a map/slice/pointer field, or nil if
 // the field is not a container of config structs.
 func elemStruct(ft reflect.Type) reflect.Type {
-	switch ft.Kind() {
-	case reflect.Map, reflect.Slice, reflect.Ptr:
-		et := ft.Elem()
-		if et.Kind() == reflect.Struct && !isLeafStruct(et) {
-			return et
+	// Unwrap NESTED container layers, not just one: a []*T or map[string]*T field is still a
+	// container of config structs, and stopping after a single layer would render it as an opaque
+	// leaf, silently dropping T's fields from both the doc and the completeness lint.
+	const maxDepth = 8 // guards a pathological/recursive type
+	unwrapped := false
+	for i := 0; i < maxDepth; i++ {
+		switch ft.Kind() {
+		case reflect.Map, reflect.Slice, reflect.Ptr:
+			ft = ft.Elem()
+			unwrapped = true
+		default:
+			// Require at least one container layer: a PLAIN config struct is handled by the
+			// caller's own struct branch, and returning it here would mean "container element"
+			// for something that is not in a container.
+			if unwrapped && ft.Kind() == reflect.Struct && !isLeafStruct(ft) {
+				return ft
+			}
+			return nil
 		}
 	}
 	return nil

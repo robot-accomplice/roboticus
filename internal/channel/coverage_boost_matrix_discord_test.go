@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // ---------------------------------------------------------------------------
@@ -211,6 +212,9 @@ func TestMatrixAdapter_RecvAndSync(t *testing.T) {
 	a, err := NewMatrixAdapterWithHTTP(MatrixConfig{
 		HomeserverURL: srv.URL,
 		AccessToken:   "tok",
+		// Explicit: an empty allowlist now denies every room (fail closed), and this test
+		// exercises sync/recv mechanics rather than the allowlist itself.
+		AllowedRooms: []string{"!room1:test"},
 	}, srv.Client())
 	if err != nil {
 		t.Fatal(err)
@@ -417,5 +421,59 @@ func TestMatrixEventContent_UnmarshalJSON(t *testing.T) {
 	}
 	if c.Raw["custom_field"] != "value" {
 		t.Error("Raw should capture extra fields")
+	}
+}
+
+// An EMPTY allowed_rooms list must admit NO room. Every other channel adapter
+// (telegram/discord/signal/whatsapp) forces deny-on-empty at construction, so an operator who
+// enables Matrix without naming rooms would otherwise silently expose the agent to every joined
+// room. Fail closed, and keep the documented contract ("empty allows none") true -- the config
+// reference asserts it as fact to operators (#325).
+func TestMatrixAdapter_EmptyAllowedRoomsDeniesAll(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/account/whoami") {
+			_, _ = w.Write([]byte(`{"user_id":"@bot:test"}`))
+			return
+		}
+		if strings.Contains(r.URL.Path, "/sync") {
+			resp := map[string]any{
+				"next_batch": "s1",
+				"rooms": map[string]any{
+					"join": map[string]any{
+						"!unlisted:test": map[string]any{
+							"timeline": map[string]any{
+								"events": []map[string]any{
+									{
+										"type": "m.room.message", "event_id": "$e9", "sender": "@eve:test",
+										"origin_server_ts": 1700000000000,
+										"content":          map[string]any{"msgtype": "m.text", "body": "should not be admitted"},
+									},
+								},
+							},
+						},
+					},
+					"invite": map[string]any{},
+				},
+			}
+			_ = json.NewEncoder(w).Encode(resp)
+			return
+		}
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+
+	a, err := NewMatrixAdapterWithHTTP(MatrixConfig{
+		HomeserverURL: srv.URL,
+		AccessToken:   "tok",
+		// AllowedRooms deliberately empty.
+	}, srv.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	msg, _ := a.Recv(ctx)
+	if msg != nil {
+		t.Fatalf("empty allowed_rooms must deny every room, but admitted %q from an unlisted room", msg.Content)
 	}
 }

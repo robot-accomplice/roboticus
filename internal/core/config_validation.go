@@ -108,10 +108,10 @@ func (c *Config) validateAgent() error {
 	if c.Agent.Name == "" {
 		return fmt.Errorf("%w: agent.name is required", ErrConfig)
 	}
-	if c.Agent.AutonomyMaxReactTurns == 0 {
+	if c.Agent.AutonomyMaxReactTurns <= 0 {
 		return fmt.Errorf("%w: agent.autonomy_max_react_turns must be > 0", ErrConfig)
 	}
-	if c.Agent.AutonomyMaxTurnDurationSecs == 0 {
+	if c.Agent.AutonomyMaxTurnDurationSecs <= 0 {
 		return fmt.Errorf("%w: agent.autonomy_max_turn_duration_seconds must be > 0", ErrConfig)
 	}
 	// Enum fields validate against their single-source sets (config_enums.go), the

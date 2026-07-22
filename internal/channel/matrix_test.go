@@ -106,7 +106,9 @@ func TestMatrixAdapter_SyncOnce(t *testing.T) {
 	defer server.Close()
 
 	m := &MatrixAdapter{
-		cfg:     MatrixConfig{HomeserverURL: server.URL, AccessToken: "tok", SyncTimeoutMs: 1000},
+		// AllowedRooms is explicit: an empty allowlist now denies every room (fail closed);
+		// this test exercises sync mechanics, not the allowlist.
+		cfg:     MatrixConfig{HomeserverURL: server.URL, AccessToken: "tok", SyncTimeoutMs: 1000, AllowedRooms: []string{"!room1:example.com"}},
 		client:  server.Client(),
 		userID:  "@bot:example.com",
 		inbound: make(chan InboundMessage, 64),

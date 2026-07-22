@@ -169,3 +169,19 @@ func TestConfig_DefaultValues_NewFields(t *testing.T) {
 		t.Errorf("expected MemoryIntervalSeconds=60, got %d", cfg.Heartbeat.MemoryIntervalSeconds)
 	}
 }
+
+// The error message (and the generated config reference) promise "must be > 0", but the check
+// was == 0, so a NEGATIVE turn limit passed validation while the doc asserted otherwise. The
+// self-knowledge substrate must not overstate a guarantee the validator does not enforce.
+func TestConfig_Validate_AutonomyLimitsRejectNegatives(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Agent.AutonomyMaxReactTurns = -1
+	if err := cfg.Validate(); err == nil {
+		t.Error("negative autonomy_max_react_turns must be rejected")
+	}
+	cfg = DefaultConfig()
+	cfg.Agent.AutonomyMaxTurnDurationSecs = -5
+	if err := cfg.Validate(); err == nil {
+		t.Error("negative autonomy_max_turn_duration_seconds must be rejected")
+	}
+}

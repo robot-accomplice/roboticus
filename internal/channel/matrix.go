@@ -89,6 +89,18 @@ func NewMatrixAdapterWithHTTP(cfg MatrixConfig, httpClient httpx.HTTPDoer) (*Mat
 
 func (m *MatrixAdapter) PlatformName() string { return "matrix" }
 
+// isRoomAllowed reports whether messages from roomID may reach the agent. It fails CLOSED on an
+// empty allowlist: every other channel adapter (telegram, discord, signal, whatsapp) forces
+// deny-on-empty at construction, and Matrix was the lone fail-OPEN outlier -- an operator who
+// enabled Matrix without naming rooms silently exposed the agent to every joined room. Empty now
+// admits nothing, which is also what the generated config reference asserts to operators (#325).
+func (m *MatrixAdapter) isRoomAllowed(roomID string) bool {
+	if len(m.cfg.AllowedRooms) == 0 {
+		return false
+	}
+	return contains(m.cfg.AllowedRooms, roomID)
+}
+
 func (m *MatrixAdapter) Recv(ctx context.Context) (*InboundMessage, error) {
 	// Run a sync cycle to fetch new events.
 	if err := m.syncOnce(ctx); err != nil {
@@ -196,7 +208,7 @@ func (m *MatrixAdapter) syncOnce(ctx context.Context) error {
 
 	// Process timeline events from joined rooms.
 	for roomID, room := range syncResp.Rooms.Join {
-		if len(m.cfg.AllowedRooms) > 0 && !contains(m.cfg.AllowedRooms, roomID) {
+		if !m.isRoomAllowed(roomID) {
 			continue
 		}
 		for _, event := range room.Timeline.Events {

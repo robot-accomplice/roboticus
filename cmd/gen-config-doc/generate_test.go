@@ -66,3 +66,32 @@ func TestGenerate_StructurallyComplete(t *testing.T) {
 		t.Error("nested struct field routing.mode not flattened into the models section")
 	}
 }
+
+// elemStruct must unwrap NESTED container layers. A []*T or map[string]*T config field is still
+// a container of config structs; stopping after one layer would render it as an opaque leaf and
+// silently drop T's fields from both the doc and the completeness lint, without failing either.
+// Uses REAL internal/core types: isLeafStruct treats any struct outside internal/core as opaque,
+// so a locally-declared fixture would make this assertion vacuous.
+func TestElemStruct_UnwrapsNestedContainers(t *testing.T) {
+	entry := reflect.TypeOf(core.MCPServerEntry{})
+	cases := []struct {
+		name string
+		typ  reflect.Type
+		want reflect.Type
+	}{
+		{"plain struct is not a container", entry, nil},
+		{"pointer", reflect.PtrTo(entry), entry},
+		{"slice", reflect.SliceOf(entry), entry},
+		{"slice of pointer", reflect.SliceOf(reflect.PtrTo(entry)), entry},
+		{"map of pointer", reflect.MapOf(reflect.TypeOf(""), reflect.PtrTo(entry)), entry},
+		{"slice of slice", reflect.SliceOf(reflect.SliceOf(entry)), entry},
+		{"scalar slice", reflect.TypeOf([]string{}), nil},
+		{"scalar", reflect.TypeOf(""), nil},
+	}
+	for _, tc := range cases {
+		got := elemStruct(tc.typ)
+		if got != tc.want {
+			t.Errorf("%s: elemStruct(%s) = %v, want %v", tc.name, tc.typ, got, tc.want)
+		}
+	}
+}
