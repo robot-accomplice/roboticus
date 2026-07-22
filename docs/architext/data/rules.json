@@ -924,6 +924,27 @@
         "edit": true,
         "delete": true
       }
+    },
+    {
+      "id": "mechanic-universal-coverage",
+      "title": "Every subsystem owes the mechanic coverage or a recorded exemption",
+      "summary": "The mechanic is THE surface for ensuring the framework functions properly: all-seeing (it detects every class of silent state drift), all-knowing (it can explain what it found and why that state is wrong), and virtually all-powerful (it can repair what it finds, propose-only for anything user-visible or irreversible). This is universal, not per-feature. Any subsystem that can enter a broken or stuck state which surfaces as an error NOWHERE else owes the mechanic a domain that DETECTS it and, where safe, REPAIRS it -- or an explicit recorded exemption stating why it cannot drift. The failures that actually hurt are the silent ones: a subsystem that errors loudly gets fixed, while one that quietly drifts (orphaned rows nothing will ever reap, a backlog nothing drains, a knob configured but inert, a classification promising a lifetime nothing enforces) degrades the framework for months while every dashboard reads green. A gap in mechanic coverage is therefore a gap in the framework's ability to know its own health. Enforce this with a registry plus an enumeration gate, the way the retention registry forces every timestamped table to be classified, so missing coverage is a TEST FAILURE rather than something noticed years later. Constraints on how coverage is built: analysis must be genuinely read-only so `check` never mutates; repairs are propose-only whenever they touch user-visible or forensic data, and archive rather than delete where a record may be the last surviving evidence of a run; per-item failures are recorded and the batch continues, but the pass stays fail-loud; and any maintenance model call is pinned to a LOCAL route with NoEscalate, because background classification must never ride a paid provider.",
+      "category": "Architecture",
+      "criticality": "critical",
+      "order": 44,
+      "source": "maintainer",
+      "rationale": "2026-07-22 operator directive, generalizing from the scratchpad domain: the mechanic should be all-seeing, all-knowing, and virtually all-powerful when it comes to ensuring the proper functioning of the framework. Stated explicitly as a UNIVERSAL requirement rather than a property of one feature.",
+      "appliesTo": [
+        "mechanic",
+        "maintenance",
+        "internal/*",
+        "subsystem design",
+        "observability"
+      ],
+      "protection": {
+        "edit": true,
+        "delete": true
+      }
     }
   ]
 }

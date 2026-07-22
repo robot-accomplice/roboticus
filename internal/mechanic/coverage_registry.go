@@ -1,0 +1,149 @@
+// coverage_registry.go — which subsystems the mechanic can actually see.
+//
+// The mechanic is THE surface for ensuring the framework functions properly: all-seeing, and as
+// close to all-powerful over its repair as safety allows. That is a universal requirement, not a
+// property of whichever subsystem last got attention, so it needs the same treatment the retention
+// registry gives timestamped tables: an ENUMERATION over reality, with every entry classified and
+// a test that fails on the ones nobody classified.
+//
+// The point is the failure mode this catches. A subsystem that errors loudly gets fixed. One that
+// quietly drifts into a stuck state -- rows nothing will ever reap, a backlog nothing drains, a
+// knob that is configured but inert, a classification promising a lifetime nothing enforces --
+// degrades the framework for months while every dashboard reads green. Those are exactly the
+// states the mechanic exists to find, so a gap in its coverage is a gap in the framework's ability
+// to know its own health. Recording gaps HONESTLY is the whole value: an unrecorded gap is
+// indistinguishable from coverage.
+
+package mechanic
+
+// coverageClass says how a subsystem's drift is watched.
+type coverageClass int
+
+const (
+	// coverageDomain: a named mechanic domain detects this subsystem's drift and repairs it.
+	coverageDomain coverageClass = iota
+	// coverageOwnedElsewhere: the package holds no durable state of its own. It is a typed
+	// accessor or projection over state that ANOTHER subsystem owns, so that owner's domain is
+	// where the drift is watched. Classifying it separately would double-count, not double-cover.
+	coverageOwnedElsewhere
+	// coverageStateless: pure logic, wire encoding, or an outbound client. Nothing persists, so
+	// there is no state to drift. This is the only class that is genuinely exempt by nature.
+	coverageStateless
+	// coverageGap: this subsystem CAN reach a stuck or drifted state and nothing watches it. A
+	// recorded gap is work queued, not work done -- but an unrecorded gap looks exactly like
+	// coverage, which is why naming them is the point of this registry.
+	coverageGap
+)
+
+// coverageEntry pairs a class with the specific reason, so a classification is a recorded decision
+// rather than a silent assumption. For a gap the reason names WHAT can drift, so the entry is a
+// usable work item and not a shrug.
+type coverageEntry struct {
+	class  coverageClass
+	domain string // the covering domain, for coverageDomain
+	reason string
+}
+
+// subsystemCoverage classifies every package under internal/. The enumeration test fails on any
+// package missing here, which is what stops a new subsystem shipping unwatched by omission.
+var subsystemCoverage = map[string]coverageEntry{
+	// ── covered by a named domain ────────────────────────────────────────────────────────────
+	"db":            {coverageDomain, DomainDatabase, "hygiene, retention, integrity, schema registry reconciliation"},
+	"core":          {coverageDomain, DomainConfig, "config repair: heals legacy/inert values and validates the effective config"},
+	"security":      {coverageDomain, DomainSecurity, "posture findings against the effective config"},
+	"securityaudit": {coverageDomain, DomainSecurity, "audit surface reported by the security domain"},
+	"plugin":        {coverageDomain, DomainPluginsSkills, "installed plugin registry health"},
+	"pluginstate":   {coverageDomain, DomainPluginsSkills, "plugin registry rows"},
+	"skillstate":    {coverageDomain, DomainPluginsSkills, "learned-skill rows against the learning thresholds"},
+	"packupdate":    {coverageDomain, DomainDisk, "superseded release artifacts are reclaimed by the disk domain"},
+	"pkgfetch":      {coverageDomain, DomainDisk, "fetched package artifacts are reclaimed by the disk domain"},
+	"update":        {coverageDomain, DomainDisk, "update/backup detritus is reclaimed by the disk domain"},
+	"hardware":      {coverageDomain, DomainModelFit, "hardware facts drive the model-fit verdict"},
+	"hostresources": {coverageDomain, DomainModelFit, "host resource facts drive the model-fit verdict"},
+	"modelbench":    {coverageDomain, DomainModelFit, "benchmark results drive the model-fit verdict"},
+	"modelstate":    {coverageDomain, DomainModelFit, "model catalog rows drive the model-fit verdict"},
+	"llm":           {coverageDomain, DomainAutonomic, "recorded route diagnoses drive autonomic self-healing; model-fit covers selection"},
+
+	// ── state watched through the store its rows live in ─────────────────────────────────────
+	// These are typed accessors over state.db. Their drift IS row drift, which the database
+	// domain's hygiene and retention passes own; a second classification would double-count.
+	"agencystate":    {coverageOwnedElsewhere, "", "typed accessor over agency rows in state.db (database domain)"},
+	"agentstate":     {coverageOwnedElsewhere, "", "typed accessor over agent rows in state.db (database domain)"},
+	"appstate":       {coverageOwnedElsewhere, "", "typed accessor over app rows in state.db (database domain)"},
+	"approvalstate":  {coverageOwnedElsewhere, "", "typed accessor over approval rows; retention covers the audit window"},
+	"catalogstate":   {coverageOwnedElsewhere, "", "typed accessor over catalog rows in state.db (database domain)"},
+	"channelstate":   {coverageOwnedElsewhere, "", "typed accessor over channel rows in state.db (database domain)"},
+	"configstate":    {coverageOwnedElsewhere, "", "enum registry derived from the config; config domain owns config drift"},
+	"cronstate":      {coverageOwnedElsewhere, "", "typed accessor over schedule rows in state.db (database domain)"},
+	"mcpstate":       {coverageOwnedElsewhere, "", "typed accessor over MCP rows in state.db (database domain)"},
+	"memorystate":    {coverageOwnedElsewhere, "", "typed accessor over memory rows; database + scratchpad domains own the drift"},
+	"sessionstate":   {coverageOwnedElsewhere, "", "typed accessor over session rows; the session reaper and retention own the lifecycle"},
+	"themestate":     {coverageOwnedElsewhere, "", "typed accessor over theme rows in state.db (database domain)"},
+	"tracestate":     {coverageOwnedElsewhere, "", "typed accessor over trace rows; retention bounds their growth"},
+	"turnstate":      {coverageOwnedElsewhere, "", "typed accessor over turn rows; retention bounds their growth"},
+	"walletstate":    {coverageOwnedElsewhere, "", "typed accessor over wallet rows; retention treats them as user-decided"},
+	"workspacestate": {coverageOwnedElsewhere, "", "typed accessor over workspace rows; the workspace domain owns file drift"},
+
+	// ── stateless: nothing persists, so nothing can drift ────────────────────────────────────
+	"breakerview":      {coverageStateless, "", "read-only projection for display"},
+	"comparisonview":   {coverageStateless, "", "read-only projection for display"},
+	"localruntimeview": {coverageStateless, "", "read-only projection for display"},
+	"providerview":     {coverageStateless, "", "read-only projection for display"},
+	"routingview":      {coverageStateless, "", "read-only projection for display"},
+	"statsview":        {coverageStateless, "", "read-only projection for display"},
+	"statusview":       {coverageStateless, "", "read-only projection for display"},
+	"httpx":            {coverageStateless, "", "outbound HTTP port; no persistent state"},
+	"netguard":         {coverageStateless, "", "pure SSRF/egress predicate; no persistent state"},
+	"redact":           {coverageStateless, "", "pure redaction transform; no persistent state"},
+	"parity":           {coverageStateless, "", "pure comparison helpers; no persistent state"},
+	"version":          {coverageStateless, "", "build-stamped constants; no persistent state"},
+	"proc":             {coverageStateless, "", "process-execution port; no persistent state of its own"},
+	"compaction":       {coverageStateless, "", "pure context-compaction transform; no persistent state"},
+	"turnanalysis":     {coverageStateless, "", "pure per-turn analysis; its output is persisted by callers"},
+	"modelsampler":     {coverageStateless, "", "pure sampling-parameter derivation"},
+	"hfcatalog":        {coverageStateless, "", "outbound catalog client; cached artifacts are disk-domain territory"},
+	"catalog":          {coverageStateless, "", "in-memory catalog assembly over modelstate rows"},
+	"operator":         {coverageStateless, "", "pure operator-candidate derivation over session rows"},
+	"daemoncontrol":    {coverageStateless, "", "control-plane RPC surface; no persistent state"},
+	"agencyexec":       {coverageStateless, "", "execution helpers; agency rows are the persisted part"},
+	"mediadevices":     {coverageStateless, "", "device enumeration; nothing persisted"},
+	"productknowledge": {coverageStateless, "", "embedded/fetched read-only pack; staleness is a build gate, not runtime drift"},
+	"mechanic":         {coverageStateless, "", "the maintenance plane itself; its quarantine artifacts are disk-domain territory"},
+
+	// ── KNOWN GAPS: these can drift and nothing watches them ─────────────────────────────────
+	// Each names WHAT can drift, so the entry is a work item rather than a shrug. The ratchet
+	// test forbids this set from growing.
+	"agent":          {coverageGap, "", "tool registry and ReAct loop state: no domain checks for registered-but-unreachable tools, or a tool surface that no longer matches the catalog"},
+	"pipeline":       {coverageGap, "", "guard chain and stage wiring: a guard that can never fire, or a stage whose config is inert, surfaces nowhere"},
+	"session":        {coverageGap, "", "in-flight session objects: a session stuck non-dormant is never reaped and never reported"},
+	"schedule":       {coverageGap, "", "cron entries: a schedule whose target no longer exists keeps firing into nothing"},
+	"channel":        {coverageGap, "", "channel adapters: a configured adapter that never connected, or an allowlist naming a chat that no longer exists"},
+	"browser":        {coverageGap, "", "managed browser profiles and actuation receipts: orphaned profile dirs and receipts past their evidence window"},
+	"browserruntime": {coverageGap, "", "CDP runtime: a stranded browser process outliving its daemon"},
+	"wallet":         {coverageGap, "", "wallet state: a configured address with no reachable provider is a silent capability loss"},
+	"mail":           {coverageGap, "", "mail runtime: a configured mailbox that never authenticated fails only at send time"},
+	"mailruntime":    {coverageGap, "", "mail runtime state: stranded connections and unsent queue entries"},
+	"mcp":            {coverageGap, "", "MCP servers: a registered server that no longer responds silently shrinks the tool surface"},
+	"oauth":          {coverageGap, "", "OAuth grants: an expired grant surfaces only when its tool is next called"},
+	"api":            {coverageGap, "", "HTTP surface: a route registered but unreachable, or a bind that does not match the configured posture"},
+	"daemon":         {coverageGap, "", "subsystem wiring: a subsystem constructed but never started is the configured-but-inert class"},
+	"agency":         {coverageGap, "", "agency loops: a blocked standing task that stops proposing surfaces only in its own audit rows"},
+	"camera":         {coverageGap, "", "capture artifacts past their retention posture"},
+	"video":          {coverageGap, "", "capture artifacts past their retention posture"},
+	"voice":          {coverageGap, "", "capture artifacts and STT/TTS backend reachability"},
+	"mediaegress":    {coverageGap, "", "egress artifacts: temp media outliving the turn that produced it"},
+	"mediaingress":   {coverageGap, "", "ingress artifacts: temp media outliving the turn that produced it"},
+	"tui":            {coverageGap, "", "terminal UI state: no drift surface identified yet, unverified rather than proven clean"},
+}
+
+// CoverageGaps returns the subsystems that can drift with nothing watching them, so the gap set is
+// reportable rather than buried in a source file.
+func CoverageGaps() map[string]string {
+	out := make(map[string]string)
+	for name, e := range subsystemCoverage {
+		if e.class == coverageGap {
+			out[name] = e.reason
+		}
+	}
+	return out
+}
