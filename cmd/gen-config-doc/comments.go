@@ -1,9 +1,11 @@
 package main
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"os"
 	"path/filepath"
 	"strings"
 )
@@ -61,7 +63,14 @@ func harvestComments(dir string) (structComments, error) {
 						// wrong self-knowledge, which is worse than none (#325). Fall back to the
 						// trailing inline comment, else empty.
 						doc := blockDoc
-						if doc != "" && !strings.HasPrefix(doc, name.Name) {
+						if doc != "" && !docLeadsWithField(doc, name.Name) {
+							// Rejected: report it rather than dropping silently. This is usually a
+							// GROUP comment documenting several sibling fields (the AST attaches it
+							// to the first) or a tombstone about a removed field; either way the
+							// field needs its own doc-comment, and a silent gap would hide that.
+							fmt.Fprintf(os.Stderr,
+								"gen-config-doc: %s:%d %s: ignoring preceding comment that does not lead with the field name (%.60q); give this field its own doc-comment\n",
+								filepath.Base(pos.Filename), pos.Line, name.Name, doc)
 							doc = ""
 						}
 						if doc == "" {
@@ -76,6 +85,23 @@ func harvestComments(dir string) (structComments, error) {
 		}
 	}
 	return out, nil
+}
+
+// docLeadsWithField reports whether a doc comment follows Go convention by leading with THIS
+// field's name as a whole word. A bare strings.HasPrefix would also accept a comment about a
+// different identifier that merely starts with the same characters (e.g. a "WorkingBudgetPct ..."
+// note sitting above a field named WorkingBudget), which would emit wrong self-knowledge — so the
+// next rune must be a non-identifier character.
+func docLeadsWithField(doc, fieldName string) bool {
+	if !strings.HasPrefix(doc, fieldName) {
+		return false
+	}
+	rest := doc[len(fieldName):]
+	if rest == "" {
+		return true
+	}
+	r := rune(rest[0])
+	return !(r == '_' || (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z'))
 }
 
 // commentText flattens a comment group to a single trimmed line (markdown-table safe: newlines
