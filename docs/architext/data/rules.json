@@ -514,6 +514,26 @@
       }
     },
     {
+      "id": "size-caps-measure-logic-not-lines",
+      "title": "Size caps bound LOGIC, not raw line count",
+      "summary": "Code files stay under ~500 lines and functions under ~120 lines, measured as LOGIC. A file that is one delimited data blob carrying no branching -- internal/db/schema_ddl.go is a single backtick-delimited SQL DDL constant at 1024 lines -- trips a raw line count while carrying none of the risk the cap exists to bound, and splitting it would fragment one schema across files for no gain. Cite the responsibilities a file mixes or the seams a function hides, never the number alone; a 214-line function doing five things is the finding, and a 1024-line constant is not.",
+      "category": "Development",
+      "criticality": "medium",
+      "order": 125,
+      "source": "maintainer",
+      "rationale": "The v1.7.0 comprehensive audit measured 535 functions over 50 lines and 76 over 100, and flagged schema_ddl.go as the repo's only file over 1000 lines while recording it explicitly as NOT a finding. The cap's purpose is bounding how many responsibilities one unit hides -- three god functions were remediated on that basis (#346) -- so a count-only reading both misses real god functions under the threshold and manufactures work on data blobs over it.",
+      "appliesTo": [
+        "file organization",
+        "function decomposition",
+        "code review",
+        "generated or data-only files"
+      ],
+      "protection": {
+        "edit": false,
+        "delete": false
+      }
+    },
+    {
       "id": "consistency",
       "title": "Consistent UI/UX",
       "summary": "Always consider the current UI design language before modifying an existing component or introducing a new one.",
