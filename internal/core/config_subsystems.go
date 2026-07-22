@@ -564,17 +564,30 @@ type CORSConfig struct {
 // MatrixChannelConfig holds Matrix homeserver connection settings.
 // Rust parity: runtime_core.rs MatrixConfig.
 type MatrixChannelConfig struct {
-	Enabled            bool     `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	HomeserverURL      string   `json:"homeserver_url" toml:"homeserver_url" mapstructure:"homeserver_url"`
-	AccessTokenEnv     string   `json:"access_token_env" toml:"access_token_env" mapstructure:"access_token_env"`
-	AccessToken        string   `json:"access_token" toml:"access_token" mapstructure:"access_token"`
-	DeviceID           string   `json:"device_id" toml:"device_id" mapstructure:"device_id"`
-	AllowedRooms       []string `json:"allowed_rooms" toml:"allowed_rooms" mapstructure:"allowed_rooms"`
-	AutoJoin           bool     `json:"auto_join" toml:"auto_join" mapstructure:"auto_join"`
-	SyncTimeoutSeconds int      `json:"sync_timeout_seconds" toml:"sync_timeout_seconds" mapstructure:"sync_timeout_seconds"`
-	E2EEEnabled        bool     `json:"e2ee_enabled" toml:"e2ee_enabled" mapstructure:"e2ee_enabled"`
-	DeviceStorePath    string   `json:"device_store_path,omitempty" toml:"device_store_path" mapstructure:"device_store_path"`
-	DeviceDisplayName  string   `json:"device_display_name" toml:"device_display_name" mapstructure:"device_display_name"`
+	// Enabled turns the Matrix channel adapter on.
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// HomeserverURL is the Matrix homeserver the agent connects to.
+	HomeserverURL string `json:"homeserver_url" toml:"homeserver_url" mapstructure:"homeserver_url"`
+	// AccessTokenEnv names the environment variable holding the access token, for deployments
+	// that inject it rather than storing it in config.
+	AccessTokenEnv string `json:"access_token_env" toml:"access_token_env" mapstructure:"access_token_env"`
+	// AccessToken is the Matrix access token when supplied directly in config. Prefer
+	// access_token_env or the keystore over an in-config secret.
+	AccessToken string `json:"access_token" toml:"access_token" mapstructure:"access_token"`
+	// DeviceID identifies this client session to the homeserver; it scopes the E2EE device keys.
+	DeviceID string `json:"device_id" toml:"device_id" mapstructure:"device_id"`
+	// AllowedRooms restricts which room ids may reach the agent. Empty allows none.
+	AllowedRooms []string `json:"allowed_rooms" toml:"allowed_rooms" mapstructure:"allowed_rooms"`
+	// AutoJoin accepts room invitations automatically (subject to allowed_rooms).
+	AutoJoin bool `json:"auto_join" toml:"auto_join" mapstructure:"auto_join"`
+	// SyncTimeoutSeconds is the long-poll timeout for the Matrix sync loop.
+	SyncTimeoutSeconds int `json:"sync_timeout_seconds" toml:"sync_timeout_seconds" mapstructure:"sync_timeout_seconds"`
+	// E2EEEnabled turns on end-to-end encryption; requires a persistent device store.
+	E2EEEnabled bool `json:"e2ee_enabled" toml:"e2ee_enabled" mapstructure:"e2ee_enabled"`
+	// DeviceStorePath is where E2EE device/session keys persist across restarts (with e2ee_enabled).
+	DeviceStorePath string `json:"device_store_path,omitempty" toml:"device_store_path" mapstructure:"device_store_path"`
+	// DeviceDisplayName is the client name other Matrix users see for this device.
+	DeviceDisplayName string `json:"device_display_name" toml:"device_display_name" mapstructure:"device_display_name"`
 }
 
 // FilesystemSecurityConfig holds fine-grained filesystem access control settings.

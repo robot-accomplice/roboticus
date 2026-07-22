@@ -43,15 +43,26 @@ type MCPConfig struct {
 
 // MCPServerEntry defines an MCP server to connect to.
 type MCPServerEntry struct {
-	Name          string            `json:"name" toml:"name" mapstructure:"name"`
-	Transport     string            `json:"transport" toml:"transport" mapstructure:"transport"` // "stdio" or "sse"
-	Command       string            `json:"command" toml:"command" mapstructure:"command"`
-	Args          []string          `json:"args" toml:"args" mapstructure:"args"`
-	URL           string            `json:"url" toml:"url" mapstructure:"url"`
-	Env           map[string]string `json:"env" toml:"env" mapstructure:"env"`
-	Enabled       bool              `json:"enabled" toml:"enabled" mapstructure:"enabled"`
-	AuthTokenEnv  string            `json:"auth_token_env,omitempty" toml:"auth_token_env" mapstructure:"auth_token_env"`
-	ToolAllowlist []string          `json:"tool_allowlist,omitempty" toml:"tool_allowlist" mapstructure:"tool_allowlist"`
+	// Name is the unique identifier for this MCP server; it keys the server's keystore entries.
+	Name string `json:"name" toml:"name" mapstructure:"name"`
+	// Transport is how the server is reached: "stdio" (launch a local process) or "sse"
+	// (connect to a URL).
+	Transport string `json:"transport" toml:"transport" mapstructure:"transport"`
+	// Command is the executable launched for a stdio server (with transport="stdio").
+	Command string `json:"command" toml:"command" mapstructure:"command"`
+	// Args are the arguments passed to Command (with transport="stdio").
+	Args []string `json:"args" toml:"args" mapstructure:"args"`
+	// URL is the endpoint for an sse server (with transport="sse").
+	URL string `json:"url" toml:"url" mapstructure:"url"`
+	// Env are extra environment variables set for a stdio server process.
+	Env map[string]string `json:"env" toml:"env" mapstructure:"env"`
+	// Enabled turns this MCP server on; a disabled entry stays in config but is not connected.
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// AuthTokenEnv names the environment variable holding a bearer token for the server.
+	AuthTokenEnv string `json:"auth_token_env,omitempty" toml:"auth_token_env" mapstructure:"auth_token_env"`
+	// ToolAllowlist restricts which of the server's tools are exposed to the agent. Empty
+	// exposes all of them.
+	ToolAllowlist []string `json:"tool_allowlist,omitempty" toml:"tool_allowlist" mapstructure:"tool_allowlist"`
 	// OAuth marks a server authorized via the turnkey OAuth flow (`mcp auth <name>`):
 	// the access/refresh token lives in the keystore (key "mcp_oauth_<name>"), and the
 	// runtime applies + auto-refreshes it on connect. OAuthClientID/OAuthTokenURL are

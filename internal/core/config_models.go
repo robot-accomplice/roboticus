@@ -178,12 +178,19 @@ type ModelRoleConfig struct {
 // ModelPolicyConfig controls lifecycle state for a routed model together with
 // the reason and evidence behind that state.
 type ModelPolicyConfig struct {
-	State             string   `json:"state" toml:"state" mapstructure:"state"`
-	PrimaryReasonCode string   `json:"primary_reason_code,omitempty" toml:"primary_reason_code" mapstructure:"primary_reason_code"`
-	ReasonCodes       []string `json:"reason_codes,omitempty" toml:"reason_codes" mapstructure:"reason_codes"`
-	HumanReason       string   `json:"human_reason,omitempty" toml:"human_reason" mapstructure:"human_reason"`
-	EvidenceRefs      []string `json:"evidence_refs,omitempty" toml:"evidence_refs" mapstructure:"evidence_refs"`
-	Source            string   `json:"source,omitempty" toml:"source" mapstructure:"source"`
+	// State is the policy decision for this model (e.g. whether it may be routed to).
+	State string `json:"state" toml:"state" mapstructure:"state"`
+	// PrimaryReasonCode is the single machine-readable code that most explains the state.
+	PrimaryReasonCode string `json:"primary_reason_code,omitempty" toml:"primary_reason_code" mapstructure:"primary_reason_code"`
+	// ReasonCodes are all machine-readable codes contributing to the state.
+	ReasonCodes []string `json:"reason_codes,omitempty" toml:"reason_codes" mapstructure:"reason_codes"`
+	// HumanReason is the operator-facing explanation of the state.
+	HumanReason string `json:"human_reason,omitempty" toml:"human_reason" mapstructure:"human_reason"`
+	// EvidenceRefs point at the recorded evidence behind the decision, so a policy state can be
+	// audited rather than taken on trust.
+	EvidenceRefs []string `json:"evidence_refs,omitempty" toml:"evidence_refs" mapstructure:"evidence_refs"`
+	// Source records who set the policy (e.g. operator vs an automated evaluation).
+	Source string `json:"source,omitempty" toml:"source" mapstructure:"source"`
 }
 
 // ResolveModelTimeout returns the timeout for a specific model.
@@ -200,32 +207,65 @@ func (mc ModelsConfig) ResolveModelTimeout(model string) int {
 
 // RoutingConfig holds model routing parameters.
 type RoutingConfig struct {
-	Mode                   string              `json:"mode" toml:"mode" mapstructure:"mode"`
-	ConfidenceThreshold    float64             `json:"confidence_threshold" toml:"confidence_threshold" mapstructure:"confidence_threshold"`
-	EstimatedOutputTokens  int                 `json:"estimated_output_tokens" toml:"estimated_output_tokens" mapstructure:"estimated_output_tokens"`
-	AccuracyFloor          float64             `json:"accuracy_floor" toml:"accuracy_floor" mapstructure:"accuracy_floor"`
-	AccuracyMinObs         int                 `json:"accuracy_min_obs" toml:"accuracy_min_obs" mapstructure:"accuracy_min_obs"`
-	LatencyBudgetFraction  float64             `json:"latency_budget_fraction" toml:"latency_budget_fraction" mapstructure:"latency_budget_fraction"`
-	CostWeight             *float64            `json:"cost_weight,omitempty" toml:"cost_weight" mapstructure:"cost_weight"`
-	CostAware              bool                `json:"cost_aware" toml:"cost_aware" mapstructure:"cost_aware"`
-	CanaryFraction         float64             `json:"canary_fraction" toml:"canary_fraction" mapstructure:"canary_fraction"`
-	CanaryModel            string              `json:"canary_model" toml:"canary_model" mapstructure:"canary_model"`
-	BlockedModels          []string            `json:"blocked_models" toml:"blocked_models" mapstructure:"blocked_models"`
-	PerProviderTimeoutSecs int                 `json:"per_provider_timeout_seconds" toml:"per_provider_timeout_seconds" mapstructure:"per_provider_timeout_seconds"`
-	MaxFallbackAttempts    int                 `json:"max_fallback_attempts" toml:"max_fallback_attempts" mapstructure:"max_fallback_attempts"`
-	LocalFirst             bool                `json:"local_first" toml:"local_first" mapstructure:"local_first"`
-	Profile                *RoutingProfileData `json:"profile,omitempty" toml:"profile" mapstructure:"profile"` // persisted 6-axis profile (lossless)
+	// Mode selects the routing strategy. Empty resolves to the default strategy; a non-empty
+	// value must name a known mode (validateRouting).
+	Mode string `json:"mode" toml:"mode" mapstructure:"mode"`
+	// ConfidenceThreshold is the router confidence below which it escalates to a stronger
+	// model. Must be in [0,1].
+	ConfidenceThreshold float64 `json:"confidence_threshold" toml:"confidence_threshold" mapstructure:"confidence_threshold"`
+	// EstimatedOutputTokens is the assumed completion length used when scoring cost/latency
+	// before a response exists. Must be >= 1 when set.
+	EstimatedOutputTokens int `json:"estimated_output_tokens" toml:"estimated_output_tokens" mapstructure:"estimated_output_tokens"`
+	// AccuracyFloor is the minimum measured accuracy a model must hold to stay eligible. Must
+	// be in [0,1].
+	AccuracyFloor float64 `json:"accuracy_floor" toml:"accuracy_floor" mapstructure:"accuracy_floor"`
+	// AccuracyMinObs is how many recorded observations a model needs before its accuracy is
+	// trusted against the floor. Must be > 0 when set.
+	AccuracyMinObs int `json:"accuracy_min_obs" toml:"accuracy_min_obs" mapstructure:"accuracy_min_obs"`
+	// LatencyBudgetFraction is the share of the turn budget routing may spend on inference
+	// latency. Must be >= 0.
+	LatencyBudgetFraction float64 `json:"latency_budget_fraction" toml:"latency_budget_fraction" mapstructure:"latency_budget_fraction"`
+	// CostWeight overrides how heavily cost counts in the routing score. Nil uses the built-in
+	// weight (with cost_aware).
+	CostWeight *float64 `json:"cost_weight,omitempty" toml:"cost_weight" mapstructure:"cost_weight"`
+	// CostAware makes routing factor per-token cost into model selection.
+	CostAware bool `json:"cost_aware" toml:"cost_aware" mapstructure:"cost_aware"`
+	// CanaryFraction is the share of traffic mirrored to canary_model. Must be in [0,1], and
+	// requires canary_model when > 0.
+	CanaryFraction float64 `json:"canary_fraction" toml:"canary_fraction" mapstructure:"canary_fraction"`
+	// CanaryModel is the model receiving canary traffic. Requires canary_fraction > 0 and must
+	// not appear in blocked_models.
+	CanaryModel string `json:"canary_model" toml:"canary_model" mapstructure:"canary_model"`
+	// BlockedModels names models the router may never select. Entries must be non-empty.
+	BlockedModels []string `json:"blocked_models" toml:"blocked_models" mapstructure:"blocked_models"`
+	// PerProviderTimeoutSecs bounds a single provider attempt before the router falls through.
+	// Must be >= 5.
+	PerProviderTimeoutSecs int `json:"per_provider_timeout_seconds" toml:"per_provider_timeout_seconds" mapstructure:"per_provider_timeout_seconds"`
+	// MaxFallbackAttempts caps how many fallback providers are tried in one turn. Must be >= 1
+	// when set.
+	MaxFallbackAttempts int `json:"max_fallback_attempts" toml:"max_fallback_attempts" mapstructure:"max_fallback_attempts"`
+	// LocalFirst prefers a local route over a cloud one when both are eligible.
+	LocalFirst bool `json:"local_first" toml:"local_first" mapstructure:"local_first"`
+	// Profile is the persisted six-axis routing profile, stored losslessly so a restart does
+	// not discard learned routing weights.
+	Profile *RoutingProfileData `json:"profile,omitempty" toml:"profile" mapstructure:"profile"`
 }
 
 // RoutingProfileData holds the 6-axis metascore profile for direct persistence.
 // Avoids lossy round-trip through derived config fields.
 type RoutingProfileData struct {
-	Efficacy     float64 `json:"efficacy" toml:"efficacy" mapstructure:"efficacy"`
-	Cost         float64 `json:"cost" toml:"cost" mapstructure:"cost"`
+	// Efficacy is the learned weight for answer quality on the routing profile.
+	Efficacy float64 `json:"efficacy" toml:"efficacy" mapstructure:"efficacy"`
+	// Cost is the learned weight for per-token spend on the routing profile.
+	Cost float64 `json:"cost" toml:"cost" mapstructure:"cost"`
+	// Availability is the learned weight for provider reachability on the routing profile.
 	Availability float64 `json:"availability" toml:"availability" mapstructure:"availability"`
-	Locality     float64 `json:"locality" toml:"locality" mapstructure:"locality"`
-	Confidence   float64 `json:"confidence" toml:"confidence" mapstructure:"confidence"`
-	Speed        float64 `json:"speed" toml:"speed" mapstructure:"speed"`
+	// Locality is the learned weight preferring local routes on the routing profile.
+	Locality float64 `json:"locality" toml:"locality" mapstructure:"locality"`
+	// Confidence is the learned weight for router self-confidence on the routing profile.
+	Confidence float64 `json:"confidence" toml:"confidence" mapstructure:"confidence"`
+	// Speed is the learned weight for latency on the routing profile.
+	Speed float64 `json:"speed" toml:"speed" mapstructure:"speed"`
 }
 
 // ProviderConfig describes a single LLM provider endpoint.
@@ -312,9 +352,14 @@ func (b ProviderBehavior) RejectsRequiredToolChoice() bool {
 
 // ModelOverride holds per-model override settings.
 type ModelOverride struct {
-	MaxTokens   int     `json:"max_tokens,omitempty" toml:"max_tokens" mapstructure:"max_tokens"`
+	// MaxTokens overrides the completion-token ceiling for this model. Zero keeps the default.
+	MaxTokens int `json:"max_tokens,omitempty" toml:"max_tokens" mapstructure:"max_tokens"`
+	// Temperature overrides the sampling temperature for this model. Zero keeps the default.
 	Temperature float64 `json:"temperature,omitempty" toml:"temperature" mapstructure:"temperature"`
-	TopP        float64 `json:"top_p,omitempty" toml:"top_p" mapstructure:"top_p"`
-	Provider    string  `json:"provider,omitempty" toml:"provider" mapstructure:"provider"`
-	TimeoutSecs int     `json:"timeout_seconds,omitempty" toml:"timeout_seconds" mapstructure:"timeout_seconds"`
+	// TopP overrides nucleus-sampling top-p for this model. Zero keeps the default.
+	TopP float64 `json:"top_p,omitempty" toml:"top_p" mapstructure:"top_p"`
+	// Provider pins which provider serves this model, overriding normal provider resolution.
+	Provider string `json:"provider,omitempty" toml:"provider" mapstructure:"provider"`
+	// TimeoutSecs overrides the per-request timeout for this model. Zero keeps the default.
+	TimeoutSecs int `json:"timeout_seconds,omitempty" toml:"timeout_seconds" mapstructure:"timeout_seconds"`
 }
