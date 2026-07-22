@@ -57,7 +57,20 @@ func (e TurnEfficiency) ReadPercent() float64 {
 // readToolPredicate matches the tools that OBSERVE rather than act. Kept as a SQL fragment in one
 // place so every metric here classifies calls the same way; a split definition between the read
 // count and the act-then-read count would make the two numbers silently incomparable.
-const readToolPredicate = `(tc.tool_name LIKE '%read%' OR tc.tool_name LIKE '%_get%' OR tc.tool_name IN ('browser_tabs','browser_screenshot'))`
+//
+// GLOB, not LIKE. In SQL LIKE, `_` is a single-character WILDCARD, so the original `LIKE '%_get%'`
+// matched any name with "get" preceded by any one character: widget_create, budget_report,
+// target_price and forget_me all classified as observations. GLOB treats `_` literally and `*` as
+// the wildcard, which is what this predicate always meant. (GLOB is also case-SENSITIVE where LIKE
+// is not; tool names in this codebase are lowercase by convention, and a case-insensitive match on
+// "READ" would be a different bug.)
+//
+// The defect was latent rather than active -- no tool in the present registry trips it -- which is
+// exactly why it survived: the numbers looked right. This file's own docstring exists to correct a
+// false-precision error (counting no-argument reads as repeats, which turned an honest 15-22% into
+// a false 43%), so a second false-precision bug of the same family in the measurement built to
+// prevent them is worth naming rather than quietly patching.
+const readToolPredicate = `(tc.tool_name GLOB '*read*' OR tc.tool_name GLOB '*_get*' OR tc.tool_name IN ('browser_tabs','browser_screenshot'))`
 
 // LoadTurnEfficiency computes the efficiency picture for sessions with recorded tool activity since
 // `since` (a SQLite datetime string; empty means all time), busiest first.
