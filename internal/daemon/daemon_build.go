@@ -260,8 +260,34 @@ func effectiveGatedTools(cfg *core.Config) []string {
 		if !slices.Contains(gated, name) {
 			gated = append(gated, name)
 		}
+		warnUngatedBrowserEvaluate(cfg, name)
 	}
 	return gated
+}
+
+// warnUngatedBrowserEvaluate tells the operator, at boot, when the auto-gate they are relying on is
+// not actually in force.
+//
+// The architecture data described this mitigation unconditionally -- "browser_evaluate is
+// default-gated as RCE-equivalent whenever the browser runtime is enabled" -- and omitted the
+// approvals.enabled precondition (#342). That data is not a README: it is the substrate the agent
+// reads to answer questions about itself, so an operator asking "is browser_evaluate gated?" was
+// told yes while an RCE-equivalent tool ran like any other. A doc that overstates a safety property
+// on an RCE-equivalent surface is a safety defect, not a documentation one.
+//
+// The claims are corrected. This is the other half: the operator running the affected configuration
+// should learn it from their own daemon, not from reading the source. It ADVISES and does not
+// restrict -- forcing approvals on because we disapprove of the combination would be parenting, and
+// the operator turned them off deliberately.
+func warnUngatedBrowserEvaluate(cfg *core.Config, toolName string) {
+	if cfg.Approvals.Enabled {
+		return
+	}
+	log.Warn().
+		Str("tool", toolName).
+		Bool("browser_enabled", true).
+		Bool("approvals_enabled", false).
+		Msg("browser_evaluate runs arbitrary in-page JavaScript (RCE-equivalent) and is in the gated set, but approvals.enabled=false so gating does not block it: it will execute on request with a warning. Set approvals.enabled=true to make the gate effective, or disable the browser runtime.")
 }
 
 // ── Phase 10: Pipeline assembly ─────────────────────────────────────────────

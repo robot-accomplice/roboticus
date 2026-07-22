@@ -3612,7 +3612,7 @@
         "secrets"
       ],
       "security": [
-        "browser_evaluate runs arbitrary in-page JavaScript and is RCE-EQUIVALENT. It is default-GATED whenever the browser runtime is enabled, even if the operator did not list it: a local model cannot be relied on to resist prompt injection into a script argument.",
+        "browser_evaluate runs arbitrary in-page JavaScript and is RCE-EQUIVALENT. It joins the GATED set whenever the browser runtime is enabled, even if the operator did not list it (the gate blocks only under approvals.enabled=true; with approvals off it executes with a warning and the daemon says so at boot): a local model cannot be relied on to resist prompt injection into a script argument.",
         "browser_click/type are deliberately NOT auto-gated — they are validated and ref-bound, and gating them causes approval fatigue that itself degrades security.",
         "Shadow mode is enforced in the browser chokepoint rather than in the tools, so a tool cannot opt out of it."
       ],

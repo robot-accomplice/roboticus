@@ -2420,7 +2420,7 @@
       "guarantees": [
         "Actuation is only possible against a ref from a page actually read (read-then-act).",
         "Shadow mode is the default and is enforced at the browser chokepoint, not in the tools.",
-        "browser_evaluate is default-gated as RCE-equivalent whenever the browser runtime is enabled.",
+        "browser_evaluate is added to the gated set as RCE-equivalent whenever the browser runtime is enabled, without the operator listing it. The gate only BLOCKS when approvals.enabled=true: with approvals disabled a gated tool executes with a warning, so browser_evaluate runs like any other tool.",
         "Operator PII never enters the model context or durable tool-input records."
       ],
       "knownGaps": [
