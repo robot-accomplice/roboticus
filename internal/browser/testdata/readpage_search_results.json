@@ -1,0 +1,909 @@
+{
+ "url": "https://www.example-target.test/en/listings/?location=geneva&term=economic",
+ "title": "86 Economic listings in Geneva - example-target.test",
+ "elements": [
+  {
+   "name": "Skip to content",
+   "ref": "e0",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Skip to search",
+   "ref": "e1",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "example-target.test Navigation logo",
+   "ref": "e2",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Browse listings",
+   "ref": "e3",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Skip to content",
+   "ref": "e4",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Explore companies",
+   "ref": "e5",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Salary estimator",
+   "ref": "e6",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Partner Area",
+   "ref": "e7",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "",
+   "ref": "e8",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "",
+   "ref": "e9",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "JM",
+   "ref": "e10",
+   "role": "button",
+   "tag": "div"
+  },
+  {
+   "name": "Browse listings",
+   "ref": "e11",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Skip to content",
+   "ref": "e12",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Explore companies",
+   "ref": "e13",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Salary estimator",
+   "ref": "e14",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Partner Area",
+   "ref": "e15",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Profile",
+   "ref": "e16",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Job Alert",
+   "ref": "e17",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Saved jobs",
+   "ref": "e18",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Applications",
+   "ref": "e19",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Followed companies",
+   "ref": "e20",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Settings",
+   "ref": "e21",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Logout",
+   "ref": "e22",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Deutsch",
+   "ref": "e23",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Fran\u00e7ais",
+   "ref": "e24",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "English",
+   "ref": "e25",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Go to smart search",
+   "ref": "e26",
+   "role": "button",
+   "tag": "span"
+  },
+  {
+   "name": "",
+   "ref": "e27",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Title or keywords",
+   "ref": "e28",
+   "role": "combobox",
+   "tag": "input",
+   "type": "text"
+  },
+  {
+   "name": "",
+   "ref": "e29",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Cities or regions",
+   "ref": "e30",
+   "role": "combobox",
+   "tag": "input",
+   "type": "text"
+  },
+  {
+   "name": "",
+   "ref": "e31",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Successfully loaded",
+   "ref": "e32",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Published since",
+   "ref": "e33",
+   "role": "button",
+   "tag": "div"
+  },
+  {
+   "name": "Workload",
+   "ref": "e34",
+   "role": "button",
+   "tag": "div"
+  },
+  {
+   "name": "Occupational field",
+   "ref": "e35",
+   "role": "button",
+   "tag": "div"
+  },
+  {
+   "name": "Contract type",
+   "ref": "e36",
+   "role": "button",
+   "tag": "div"
+  },
+  {
+   "name": "Language",
+   "ref": "e37",
+   "role": "button",
+   "tag": "div"
+  },
+  {
+   "name": "Position",
+   "ref": "e38",
+   "role": "button",
+   "tag": "div"
+  },
+  {
+   "name": "All filters",
+   "ref": "e39",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Search",
+   "ref": "e40",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Job recommendations",
+   "ref": "e41",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Job alerts",
+   "ref": "e42",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Saved jobs",
+   "ref": "e43",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Applications",
+   "ref": "e44",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Relevance",
+   "ref": "e45",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Get alerts for new jobs!Activate",
+   "ref": "e46",
+   "role": "button",
+   "tag": "div"
+  },
+  {
+   "name": "4 weeks agoManager Tax 80-100% (w/m/d)Place of work:Gen\u00e8veWo",
+   "ref": "e47",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Save item",
+   "ref": "e48",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "4 weeks agoCentral Filing EmployeePlace of work:Gen\u00e8veWorklo",
+   "ref": "e49",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Save item",
+   "ref": "e50",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Last yearAccount Manager, Partner Strategy, India and South ",
+   "ref": "e51",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Save item",
+   "ref": "e52",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Add salary",
+   "ref": "e53",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "4 days agoLead, Cyber ResiliencePlace of work:GenevaWorkload",
+   "ref": "e54",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Save item",
+   "ref": "e55",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "2 weeks agoHead, Education, Skills and Learning, Centre for ",
+   "ref": "e56",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Save item",
+   "ref": "e57",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "2 quarters agoLead, Global Materials CollaborationPlace of w",
+   "ref": "e58",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Save item",
+   "ref": "e59",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Last yearSenior Auditor(s) in Financial Services - GenevaPla",
+   "ref": "e60",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Save item",
+   "ref": "e61",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "5 days agoLead, Technology and Innovation, Centre for Cybers",
+   "ref": "e62",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Save item",
+   "ref": "e63",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "3 weeks agoSwiss Public Affairs Coordinator - German Speakin",
+   "ref": "e64",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Save item",
+   "ref": "e65",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Last monthSpecialist, Middle East and North Africa, Centre f",
+   "ref": "e66",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Save item",
+   "ref": "e67",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "2 years agoManager Auditor(s) in Financial Services - Geneva",
+   "ref": "e68",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Save item",
+   "ref": "e69",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Last monthGrant Accounting ManagerPlace of work:GenevaWorklo",
+   "ref": "e70",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Save item",
+   "ref": "e71",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "6 days agoSpecialist, Event ManagementPlace of work:GenevaWo",
+   "ref": "e72",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Save item",
+   "ref": "e73",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "3 weeks agoData and Partnerships Lead, Strategic Intelligenc",
+   "ref": "e74",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Save item",
+   "ref": "e75",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "3 weeks agoSenior Consultant \u2013 Valuation and ModellingPlace ",
+   "ref": "e76",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Save item",
+   "ref": "e77",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "2 quarters agoTax Intern (8\u201312 months), 80\u2013100% (w/m/d)Place",
+   "ref": "e78",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Save item",
+   "ref": "e79",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "2 quarters agoSpecialist, Large-Scale Industrial Technology ",
+   "ref": "e80",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Save item",
+   "ref": "e81",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "2 quarters agoSenior Consultant \u2013 Valuation and ModellingPla",
+   "ref": "e82",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Save item",
+   "ref": "e83",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "5 days agoSpatial Planning Specialist for FCC Project (SR-SE",
+   "ref": "e84",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Save item",
+   "ref": "e85",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "3 weeks agoEvents Security SpecialistPlace of work:GenevaWor",
+   "ref": "e86",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Save item",
+   "ref": "e87",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Get alerts for new jobs!Activate",
+   "ref": "e88",
+   "role": "button",
+   "tag": "div"
+  },
+  {
+   "name": "Current page1",
+   "ref": "e89",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Page 22",
+   "ref": "e90",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Page 33",
+   "ref": "e91",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Page 44",
+   "ref": "e92",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Page 55",
+   "ref": "e93",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Next",
+   "ref": "e94",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Jump to active search results list",
+   "ref": "e95",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Example Company",
+   "ref": "e96",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Save item",
+   "ref": "e97",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Apply",
+   "ref": "e98",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "1 Example Street, 0000 [REDACTED:operator-secret]",
+   "ref": "e99",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Price estimate from example-target.test",
+   "ref": "e100",
+   "role": "button",
+   "tag": "span"
+  },
+  {
+   "name": "See my results",
+   "ref": "e101",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "+00 00 000 00 00",
+   "ref": "e102",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Example Company",
+   "ref": "e103",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "See vendor profile",
+   "ref": "e104",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "5 jobs",
+   "ref": "e105",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "https://www.example-company.test",
+   "ref": "e106",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "",
+   "ref": "e107",
+   "role": "button",
+   "tag": "div"
+  },
+  {
+   "name": "Open in new tab",
+   "ref": "e108",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Report this listing",
+   "ref": "e109",
+   "role": "",
+   "tag": "button",
+   "type": "button"
+  },
+  {
+   "name": "Finance / Trusts / Real Estate",
+   "ref": "e110",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Tax",
+   "ref": "e111",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Start",
+   "ref": "e112",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Job Offers",
+   "ref": "e113",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "economic",
+   "ref": "e114",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Browse listings",
+   "ref": "e115",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Latest listings",
+   "ref": "e116",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Search by company",
+   "ref": "e117",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Join our team",
+   "ref": "e118",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Affiliate Program",
+   "ref": "e119",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "About example-target.test",
+   "ref": "e120",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Post a job",
+   "ref": "e121",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Compare salaries",
+   "ref": "e122",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Job portraits",
+   "ref": "e123",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Terms of Use",
+   "ref": "e124",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Data privacy notice",
+   "ref": "e125",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Cookie notice",
+   "ref": "e126",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Cookie settings",
+   "ref": "e127",
+   "role": "button",
+   "tag": "span"
+  },
+  {
+   "name": "FAQ about AI",
+   "ref": "e128",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Legal notice",
+   "ref": "e129",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "",
+   "ref": "e130",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "",
+   "ref": "e131",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "",
+   "ref": "e132",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "",
+   "ref": "e133",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "",
+   "ref": "e134",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "To the App Store.",
+   "ref": "e135",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "To the Google Play Store",
+   "ref": "e136",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "example-target.test Navigation logo",
+   "ref": "e137",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Sitemap",
+   "ref": "e138",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Contact",
+   "ref": "e139",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "\u00a9 2026 Example Holdings AG",
+   "ref": "e140",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Deutsch",
+   "ref": "e141",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "Fran\u00e7ais",
+   "ref": "e142",
+   "role": "",
+   "tag": "a"
+  },
+  {
+   "name": "English",
+   "ref": "e143",
+   "role": "",
+   "tag": "a"
+  }
+ ],
+ "more": 10
+}
