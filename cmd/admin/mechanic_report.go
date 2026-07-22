@@ -58,6 +58,7 @@ func buildMechanicDeps(store *db.Store, cfg *core.Config) mechanic.Deps {
 		WorkspaceRoot:           strings.TrimSpace(cfg.Agent.Workspace),
 		WorkspaceVaultRoot:      strings.TrimSpace(cfg.Obsidian.VaultPath),
 		WorkspaceJudge:          daemon.BuildMechanicWorkspaceJudgeFromConfig(cfg, ks),
+		ScratchpadDistiller:     daemon.BuildScratchpadDistillerFromConfig(cfg, ks),
 	}
 }
 

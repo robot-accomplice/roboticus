@@ -3,6 +3,7 @@ package mechanic
 import (
 	"context"
 
+	"roboticus/internal/agent/memory"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 )
@@ -200,6 +201,10 @@ type Deps struct {
 	// because both domains reuse runtime config-driven validators (plugin
 	// registry, keystore, learning thresholds, security posture).
 	Config *core.Config
+	// ScratchpadDistiller is the OPTIONAL judgment seam the scratchpad domain uses to route durable
+	// value out of archived pads. Nil leaves the domain detection-only: it still reports the
+	// undistilled backlog (with the remediation) rather than pretending there is nothing to do.
+	ScratchpadDistiller memory.ScratchpadDistiller
 }
 
 // Progress is the opt-in per-domain liveness hook a RunMechanic caller may set on

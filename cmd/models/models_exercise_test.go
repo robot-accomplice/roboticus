@@ -369,8 +369,8 @@ func TestShouldFlushExerciseBuf(t *testing.T) {
 // must NOT count as wasted; only guard/verifier/fallback/replay re-calls are churn.
 func TestComputeChurn(t *testing.T) {
 	rows := []churnTurnRow{
-		{turnID: "aaaa1111", modelCalls: 3},                                       // 3 legit passes, 0 wasted
-		{turnID: "bbbb2222", modelCalls: 4, guardRetries: 1, fallbacks: 1},        // 2 wasted
+		{turnID: "aaaa1111", modelCalls: 3},                                            // 3 legit passes, 0 wasted
+		{turnID: "bbbb2222", modelCalls: 4, guardRetries: 1, fallbacks: 1},             // 2 wasted
 		{turnID: "cccc3333", modelCalls: 2, verifierRetries: 1, replaySuppressions: 2}, // 3 wasted
 	}
 	r := computeChurn("sess-1", rows)

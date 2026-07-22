@@ -119,6 +119,13 @@ func selectDomains(deps Deps, filter []string) []DomainRepairer {
 	if deps.Store != nil && deps.Config != nil {
 		all = append(all, modelFitDomain{store: deps.Store, cfg: deps.Config})
 	}
+	// Scratchpad lifecycle needs the store (the pads) and the config (the archive window). The
+	// distiller is optional: without one the domain still DETECTS and reports the undistilled
+	// backlog, which is the finding that matters -- an unserviced backlog is deleted unread when
+	// retention comes round, and a backlog nobody can see is how that happens quietly.
+	if deps.Store != nil && deps.Config != nil {
+		all = append(all, scratchpadDomain{store: deps.Store, cfg: deps.Config, distiller: deps.ScratchpadDistiller})
+	}
 
 	if len(filter) == 0 {
 		return all
