@@ -284,6 +284,11 @@ type MemoryConfig struct {
 	// Raising it heals a large dark corpus (RCA CC-3) faster at the cost of more
 	// embed calls per cycle; lowering it eases load on a slow local embedder.
 	EmbeddingBackfillBatch int `json:"embedding_backfill_batch,omitempty" toml:"embedding_backfill_batch" mapstructure:"embedding_backfill_batch"`
+	// RecallBatchMax bounds how many topics one batched recall_memory call may answer. Assembling
+	// context one fact per call is what makes a multi-step task expensive before any work starts;
+	// an unbounded batch trades that for a context-bloat problem, which is worse because it
+	// degrades every later turn. 0 = auto (DefaultMemoryRecallBatchMax).
+	RecallBatchMax int `json:"recall_batch_max" toml:"recall_batch_max" mapstructure:"recall_batch_max"`
 }
 
 // CacheConfig holds prompt-compression settings. The semantic response cache

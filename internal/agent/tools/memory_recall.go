@@ -9,6 +9,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"roboticus/internal/core"
 	"roboticus/internal/db"
 )
 
@@ -19,11 +20,19 @@ import (
 // Matches Rust's memory index injection + recall_memory on-demand pattern.
 type MemoryRecallTool struct {
 	store *db.Store
+	// batchMax bounds one batched recall (memory.recall_batch_max; 0 = auto).
+	batchMax int
 }
 
 // NewMemoryRecallTool creates a memory recall tool.
 func NewMemoryRecallTool(store *db.Store) *MemoryRecallTool {
 	return &MemoryRecallTool{store: store}
+}
+
+// NewMemoryRecallToolWithBatchMax builds the tool with an operator-configured batch cap
+// (memory.recall_batch_max). 0 leaves it at the auto default.
+func NewMemoryRecallToolWithBatchMax(store *db.Store, batchMax int) *MemoryRecallTool {
+	return &MemoryRecallTool{store: store, batchMax: batchMax}
 }
 
 func (t *MemoryRecallTool) Name() string { return "recall_memory" }
@@ -94,7 +103,7 @@ func (t *MemoryRecallTool) Execute(ctx context.Context, argsJSON string, tctx *C
 	// the document location paid three round trips to learn three things. Recorded state shows
 	// recall_memory following itself 33 times with a DIFFERENT query each time -- not a retry, an
 	// agent gathering. One call now answers the whole set.
-	if batch := normalizeQueries(args.Queries, args.Query); len(batch) > 1 {
+	if batch := normalizeQueries(args.Queries, args.Query, t.batchMax); len(batch) > 1 {
 		return t.recallBatch(ctx, batch, args.Limit), nil
 	} else if len(batch) == 1 {
 		args.Query = batch[0]
@@ -467,21 +476,19 @@ func toolNoiseFilter() string {
 		   AND NOT (summary LIKE 'query_table:%')`
 }
 
-// maxBatchQueries bounds one batched recall. A batch exists to collapse the round trips an agent
-// would otherwise spend gathering; an unbounded one would instead let a single call dump the whole
-// store into the turn, trading a call-count problem for a context problem.
-const maxBatchQueries = 8
-
 // normalizeQueries merges the batch and single-query forms into one de-duplicated, order-preserving
-// list. Order is preserved because the agent asked in the order it reasons in, and the answers are
-// easier to use back in that order.
-func normalizeQueries(queries []string, single string) []string {
+// list, capped at max. Order is preserved because the agent asked in the order it reasons in, and
+// the answers are easier to use back in that order.
+func normalizeQueries(queries []string, single string, max int) []string {
+	if max <= 0 {
+		max = core.DefaultMemoryRecallBatchMax
+	}
 	seen := make(map[string]bool, len(queries)+1)
 	out := make([]string, 0, len(queries)+1)
 	add := func(q string) {
 		q = strings.TrimSpace(q)
 		key := strings.ToLower(q)
-		if q == "" || seen[key] || len(out) >= maxBatchQueries {
+		if q == "" || seen[key] || len(out) >= max {
 			return
 		}
 		seen[key] = true

@@ -159,7 +159,7 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 	tools.Register(agenttools.NewConfigSetTool(store))
 
 	// Memory tools.
-	tools.Register(agenttools.NewMemoryRecallTool(store))
+	tools.Register(agenttools.NewMemoryRecallToolWithBatchMax(store, cfg.Memory.RecallBatchMax))
 	tools.Register(agenttools.NewScratchpadTool(store))
 	tools.Register(agenttools.NewGraphQueryTool(store))
 	tools.Register(agenttools.NewWorkflowSearchTool(store))

@@ -38,6 +38,13 @@ const (
 	// the ledger crowds the turn's context. Sized for one long web workflow, not a whole session.
 	DefaultToolWorkLedgerEntries = 40
 
+	// DefaultMemoryRecallBatchMax bounds one batched recall when memory.recall_batch_max is 0
+	// (auto). A batch exists to collapse the round trips an agent spends gathering facts; too low
+	// and it keeps paying per fact, too high and one call dumps the store into the turn, trading a
+	// call-count problem for the worse context problem. Sized for the facts a multi-step task needs
+	// up front (brief, profile, artifact locations), not for bulk retrieval.
+	DefaultMemoryRecallBatchMax = 8
+
 	// RateLimitPerIPCap is the maximum number of per-IP rate limit entries.
 	RateLimitPerIPCap = 10_000
 

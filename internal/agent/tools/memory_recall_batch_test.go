@@ -3,6 +3,8 @@ package tools
 import (
 	"strings"
 	"testing"
+
+	"roboticus/internal/core"
 )
 
 // The defect this closes, measured from recorded state: recall_memory followed itself 33 times with
@@ -24,7 +26,7 @@ func TestRecallBatch_NormalizesTheGatheringSet(t *testing.T) {
 		{"nothing asked, nothing returned", nil, "", nil},
 	}
 	for _, tc := range cases {
-		got := normalizeQueries(tc.queries, tc.single)
+		got := normalizeQueries(tc.queries, tc.single, 0)
 		if len(got) != len(tc.want) {
 			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
 			continue
@@ -41,7 +43,7 @@ func TestRecallBatch_NormalizesTheGatheringSet(t *testing.T) {
 // Order is the order the agent asked in, because that is the order it reasons in and the answers
 // are easier to use back in that order. A set would be cheaper and less useful.
 func TestRecallBatch_PreservesTheOrderAsked(t *testing.T) {
-	got := normalizeQueries([]string{"third", "first", "second"}, "")
+	got := normalizeQueries([]string{"third", "first", "second"}, "", 0)
 	want := []string{"third", "first", "second"}
 	for i := range want {
 		if got[i] != want[i] {
@@ -58,9 +60,9 @@ func TestRecallBatch_IsBounded(t *testing.T) {
 	for i := range many {
 		many[i] = string(rune('a'+i%26)) + strings.Repeat("x", i) // distinct, so none collapse
 	}
-	got := normalizeQueries(many, "")
-	if len(got) != maxBatchQueries {
-		t.Errorf("batch of 40 produced %d queries, want the cap of %d", len(got), maxBatchQueries)
+	got := normalizeQueries(many, "", 0)
+	if len(got) != core.DefaultMemoryRecallBatchMax {
+		t.Errorf("batch of 40 produced %d queries, want the auto cap of %d", len(got), core.DefaultMemoryRecallBatchMax)
 	}
 }
 
@@ -68,8 +70,23 @@ func TestRecallBatch_IsBounded(t *testing.T) {
 // a single `query`. A batch field that changed single-query behaviour would be a silent regression
 // across the whole tool surface.
 func TestRecallBatch_SingleQueryIsUnchanged(t *testing.T) {
-	got := normalizeQueries(nil, "seat preference")
+	got := normalizeQueries(nil, "seat preference", 0)
 	if len(got) != 1 || got[0] != "seat preference" {
 		t.Errorf("the single-query form must be untouched, got %v", got)
+	}
+}
+
+// 0 = auto, and a configured value must actually take effect. A cap that ignored its knob would be
+// the configured-but-inert class: the operator sets it, nothing changes, and nothing says so.
+func TestRecallBatch_CapIsOperatorConfigurable(t *testing.T) {
+	many := []string{"a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l"}
+	if got := normalizeQueries(many, "", 3); len(got) != 3 {
+		t.Errorf("configured cap of 3 produced %d queries", len(got))
+	}
+	if got := normalizeQueries(many, "", 0); len(got) != core.DefaultMemoryRecallBatchMax {
+		t.Errorf("0 must resolve to auto (%d), got %d", core.DefaultMemoryRecallBatchMax, len(got))
+	}
+	if got := normalizeQueries(many, "", -1); len(got) != core.DefaultMemoryRecallBatchMax {
+		t.Errorf("a negative cap must fall back to auto, not disable the batch entirely; got %d", len(got))
 	}
 }
