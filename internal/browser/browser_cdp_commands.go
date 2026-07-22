@@ -113,9 +113,15 @@ func (b *Browser) cdpScreenshot(ctx context.Context) ActionResult {
 }
 
 // readPageJS enumerates the current page's VISIBLE, actionable elements, stamps each with a stable
-// data-rbt-ref so a later click/type can find it back, and returns a bounded, PII-safe record set
-// (no input values; href pathname only). This turns read_page into the single source of real element
-// references so the agent targets observed elements instead of guessing CSS selectors.
+// data-rbt-ref so a later click/type can find it back, and returns a bounded, PII-safe record set.
+// This turns read_page into the single source of real element references so the agent targets
+// observed elements instead of guessing CSS selectors.
+//
+// PII handling is two-stage, and the stages differ (#347 corrected a comment claiming this captured
+// "href pathname only"): no input VALUE is ever read here, while each element's FULL absolute href
+// IS captured — resolved against document.baseURI — because navigation provenance needs the real
+// target. stripHrefsForModel (page_map.go) then deletes the href key outright before the payload
+// reaches the model, so the model sees no URLs at all, not shortened ones.
 //
 // The `name` chain is the field's IDENTITY. It was aria-label -> name attr -> placeholder ->
 // textContent, which names a label-only field "": an <input> is a void element with no textContent,
