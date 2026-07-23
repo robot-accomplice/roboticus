@@ -223,6 +223,68 @@ func TestRun_CancelledTurnRecordsItsInterruptionThroughRun(t *testing.T) {
 	}
 }
 
+// errPanicFixture is the value a stage panics with. It is compared by identity after the panic
+// re-propagates, so the test can prove the ORIGINAL panic reached Run's caller unchanged.
+var errPanicFixture = errors.New("stage exploded")
+
+// panickingExecutor panics from inside inference, standing for any stage that crashes mid-turn -- a
+// nil map write, an out-of-range index, a failed type assertion. The panic reaches Run through the
+// same call path the cancellingExecutor's error does.
+type panickingExecutor struct{}
+
+func (e *panickingExecutor) RunLoop(_ context.Context, _ *Session) (string, int, error) {
+	panic(errPanicFixture)
+}
+
+// THE DEFECT (IMPORTANT 1). Run defers finalizeTurn on the named return err. A panicking stage never
+// reaches its `outcome, err = ...` assignment, so err is still nil while the stack unwinds; the
+// deferred finalizeTurn then takes the success branch and calls tasks.Complete -- recording the most
+// abnormal ending there is, a crash, as the cleanest. This test drives the real pipeline through a
+// panic and pins all three required outcomes: the panic still propagates, the task is FAILED (not
+// completed, not interrupted -- a panic is a failure, not a cancellation), and no interruption row
+// is written.
+func TestRun_PanickingStageIsRecordedAsFailedNotCompleted(t *testing.T) {
+	store := testutil.TempStore(t)
+	p := New(PipelineDeps{Store: store, Executor: &panickingExecutor{}})
+
+	// The panic must propagate to Run's caller. Removing Run's `panic(r)` re-panic (swallowing it)
+	// makes recovered nil here -> RED.
+	recovered := func() (rec any) {
+		defer func() { rec = recover() }()
+		_, _ = p.Run(context.Background(), PresetAPI(), Input{
+			Content: "what is the capital of France and why does it matter",
+			AgentID: "test",
+		})
+		return nil
+	}()
+	if recovered == nil {
+		t.Fatal("a panicking stage must re-propagate its panic to Run's caller; the daemon's request-boundary recovery relies on seeing it")
+	}
+	if recovered != error(errPanicFixture) {
+		t.Fatalf("re-panic value = %v, want the original panic %v unchanged", recovered, errPanicFixture)
+	}
+
+	// Exactly one task was created inside Run; read it directly from the tracker (same-package test).
+	var got *Task
+	for _, tsk := range p.tasks.tasks {
+		got = tsk
+	}
+	if got == nil {
+		t.Fatal("Run must have created a task before the panicking inference stage")
+	}
+	// Feeding finalizeTurn a nil err (no recover) completes the task; feeding it a
+	// context.Canceled-shaped error interrupts it. Only a synthesized non-interruption failure
+	// leaves it FAILED. Either mutation -> RED.
+	if got.State != TaskFailed {
+		t.Errorf("task state = %v, want TaskFailed: a panic is the turn's own crash, not a clean completion and not a cancellation", got.State)
+	}
+	// A panic classified as an interruption would leave a turn_interruptions row. Synthesizing a
+	// context.Canceled here instead of a plain failure -> RED.
+	if n := totalRows(t, p, "turn_interruptions"); n != 0 {
+		t.Errorf("turn_interruptions rows = %d, want 0: a panic is a failure, not an interruption", n)
+	}
+}
+
 // newFinalizeFixture builds a Pipeline over a real store with a task already created and started,
 // and a pipelineContext carrying everything finalizeTurn reads.
 func newFinalizeFixture(t *testing.T) (*Pipeline, *pipelineContext) {
@@ -250,6 +312,75 @@ func newFinalizeFixture(t *testing.T) (*Pipeline, *pipelineContext) {
 	// the recorded stage observable at all.
 	pc.tr.BeginSpan(finalizeFixtureStage)
 	return p, pc
+}
+
+// THE DEFECT (IMPORTANT 2), pinned at the unit. finalizeTurn runs on aborts that return BEFORE stage
+// 6 turn creation -- validation, injection defense, dedup, message storage, and pre-turn
+// cancellation -- and at that point pc.turnID is unset. Without a guard, storeTurnTrace writes a
+// pipeline_traces row and (for a cancellation) recordInterruption writes a turn_interruptions row,
+// both carrying an empty turn_id and session_id: junk rows that escape deleteSessionCascade. This
+// fixture is a post-dedup, pre-turn abort -- a real task exists, but no turn -- cancelled. Deleting
+// the `if pc.turnID == ""` guard in finalizeTurn makes both counts nonzero -> RED.
+func TestFinalizeTurn_PreTurnAbortWritesNoJunkRows(t *testing.T) {
+	store := testutil.TempStore(t)
+	taskID := db.NewID()
+	p := &Pipeline{store: store, tasks: NewTaskTracker()}
+	p.tasks.Create(taskID, "sess-preturn", "pre-turn abort")
+
+	// No turnID and no session: the turn was never created. taskID is set because dedup (stage 3)
+	// runs before turn creation (stage 6).
+	pc := &pipelineContext{
+		cfg:       Config{ChannelLabel: "test"},
+		start:     time.Now(),
+		tr:        NewTraceRecorder(),
+		dr:        NewTurnDiagnosticsRecorder("", "", "test"),
+		taskID:    taskID,
+		procGroup: proc.NewTurnGroup(),
+	}
+
+	p.finalizeTurn(context.Background(), pc, context.Canceled)
+
+	if n := totalRows(t, p, "pipeline_traces"); n != 0 {
+		t.Errorf("pipeline_traces rows = %d, want 0: an abort before turn creation has no turn to trace", n)
+	}
+	if n := totalRows(t, p, "turn_interruptions"); n != 0 {
+		t.Errorf("turn_interruptions rows = %d, want 0: an empty-turn_id interruption row is junk that violates one-row-per-interrupted-turn", n)
+	}
+	// The task, unlike the turn, does exist and must still reach a terminal state.
+	task := p.tasks.Get(taskID)
+	if task == nil || task.State != TaskInterrupted {
+		t.Errorf("task state = %v, want TaskInterrupted: a task created before the abort must still be closed", task)
+	}
+}
+
+// THE WIRING for IMPORTANT 2. Driving the real pipeline with empty content aborts in stage 1
+// validation, before any task (stage 3) or turn (stage 6) exists. finalizeTurn must write nothing.
+// Deleting the `if pc.turnID == ""` guard makes storeTurnTrace write a pipeline_traces row with an
+// empty turn_id -> RED.
+func TestRun_ValidationAbortBeforeTurnWritesNoTrace(t *testing.T) {
+	store := testutil.TempStore(t)
+	p := New(PipelineDeps{Store: store})
+
+	_, err := p.Run(context.Background(), PresetAPI(), Input{Content: "", AgentID: "test"})
+	if err == nil {
+		t.Fatal("empty content must fail validation")
+	}
+	if n := totalRows(t, p, "pipeline_traces"); n != 0 {
+		t.Errorf("pipeline_traces rows = %d, want 0: a validation abort has no turn to trace", n)
+	}
+	if n := totalRows(t, p, "turn_interruptions"); n != 0 {
+		t.Errorf("turn_interruptions rows = %d, want 0", n)
+	}
+}
+
+func totalRows(t *testing.T, p *Pipeline, table string) int {
+	t.Helper()
+	var n int
+	if err := p.store.QueryRowContext(context.Background(),
+		"SELECT COUNT(*) FROM "+table).Scan(&n); err != nil {
+		t.Fatalf("count %s: %v", table, err)
+	}
+	return n
 }
 
 func tracePersisted(t *testing.T, p *Pipeline, turnID string) bool {

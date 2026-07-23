@@ -51,6 +51,21 @@ func (p *Pipeline) finalizeTurn(ctx context.Context, pc *pipelineContext, err er
 	}
 	pc.finalized = true
 
+	// Before stage 6 there is no turn: pc.turnID is unset. An abort here - validation,
+	// injection defense, dedup, message storage, or a pre-turn cancellation - has no turn to
+	// trace, no diagnostics keyed to a turn and nothing to record as an interruption. Writing
+	// those would emit pipeline_traces and turn_interruptions rows carrying an empty turn_id and
+	// session_id: rows no deleteSessionCascade can reach and that surface in the observability
+	// trace list as junk, and an empty-turn_id interruption row also violates the table's
+	// one-row-per-interrupted-turn intent. The task, though, is created in stage 3 (dedup),
+	// before the turn in stage 6, so a post-dedup abort has a real task that must still reach its
+	// terminal state; endTurnTask no-ops on an unset taskID, so a pre-dedup abort transitions
+	// nothing.
+	if pc.turnID == "" {
+		p.endTurnTask(pc.taskID, err)
+		return
+	}
+
 	stage := turnStage(pc)
 	reaped, reapOK := p.reapTurnProcesses(pc)
 

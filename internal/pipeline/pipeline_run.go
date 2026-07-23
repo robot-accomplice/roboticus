@@ -3,6 +3,7 @@ package pipeline
 
 import (
 	"context"
+	"fmt"
 	"roboticus/internal/core"
 	"roboticus/internal/proc"
 	"strings"
@@ -76,7 +77,25 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (outcome *O
 	}()
 	// Every exit path ends the turn here: success, error and cancellation alike. See
 	// turn_finalize.go for why the closing calls cannot stay on the success path.
-	defer func() { p.finalizeTurn(ctx, pc, err) }()
+	//
+	// A panicking stage never reaches its `outcome, err = ...` assignment, so the named err is
+	// still nil while the stack unwinds - and net/http recovers the handler goroutine at the
+	// request boundary, so the daemon survives and the deferred finalizeTurn would otherwise take
+	// the success branch and call tasks.Complete on a crash, the most abnormal ending there is.
+	// Recover here and finalize with a synthesized error instead. A panic is the turn's own crash,
+	// not a cancellation, so the synthesized error is deliberately NOT an interruption: it must
+	// record the turn FAILED. Then re-panic with the original value so the request-boundary
+	// recovery and its logging still see it - the panic is surfaced, never swallowed. finalizeTurn
+	// runs exactly once (it guards on pc.finalized). The session-lock, dedup and watchdog releases
+	// are deferred AFTER this one, so they have already run by the time this recover fires; the
+	// re-panic skips no release a normal return would have made.
+	defer func() {
+		if r := recover(); r != nil {
+			p.finalizeTurn(ctx, pc, fmt.Errorf("pipeline: recovered panic: %v", r))
+			panic(r)
+		}
+		p.finalizeTurn(ctx, pc, err)
+	}()
 	log.Info().Str("channel", pc.cfg.ChannelLabel).Str("agent", pc.input.AgentID).Msg("pipeline started")
 	p.dashNotify("agent_working", map[string]string{
 		"agent_id": pc.input.AgentID, "workstation": "llm", "skill": "inference",
