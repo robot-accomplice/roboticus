@@ -64,6 +64,13 @@ type Daemon struct {
 	inFlightTurns   atomic.Int64
 	embedderSidecar atomic.Pointer[proc.Supervisor]
 	chatSidecar     atomic.Pointer[proc.Supervisor]
+	// whisperSidecar supervises the bundled whisper.cpp speech-to-text process;
+	// whisperSidecarStatus records why an ENABLED sidecar is not being supervised at
+	// all (artifacts missing, endpoint held by another process), so readiness can say
+	// which of the two it is instead of reporting one empty string for both. See
+	// WhisperSidecarState.
+	whisperSidecar       atomic.Pointer[proc.Supervisor]
+	whisperSidecarStatus atomic.Pointer[string]
 	// Chat-sidecar runtime lifecycle: stop+done track the current sidecar so it can be
 	// stopped-and-waited before relaunching (RestartChatSidecar) — activating an
 	// installed/enabled model without a daemon restart. chatSidecarMu guards the two

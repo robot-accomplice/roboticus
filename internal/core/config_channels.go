@@ -160,7 +160,10 @@ type VoiceRuntimeConfig struct {
 	// WhisperSidecarEnable turns on the roboticus-managed whisper.cpp sidecar
 	// transcriber, provisioned from the pinned spec in the whisper_sidecar_* fields
 	// below. This is a separate seam from WhisperPath/WhisperModelPath, which point at
-	// an operator-supplied binary and model instead.
+	// an operator-supplied binary and model instead. When on, the sidecar IS the
+	// transcriber and takes precedence over stt_backend; the daemon provisions the
+	// pinned model, runs whisper-server on its own loopback port, and answers the
+	// transcriber's model check with the model it actually launched.
 	WhisperSidecarEnable bool `json:"whisper_sidecar_enable" toml:"whisper_sidecar_enable" mapstructure:"whisper_sidecar_enable"`
 	// WhisperSidecarRepo is the HuggingFace repo id the pinned whisper sidecar model is
 	// fetched from, e.g. "ggerganov/whisper.cpp" (with whisper_sidecar_enable).

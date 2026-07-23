@@ -374,6 +374,7 @@ func (b *daemonBuilder) phaseSupport() error {
 			return &localruntimeview.SidecarStatus{
 				Chat:     b.daemonRef.ChatSidecarState(),
 				Embedder: b.daemonRef.EmbedderSidecarState(),
+				Whisper:  b.daemonRef.WhisperSidecarState(),
 			}
 		},
 	}

@@ -2383,7 +2383,7 @@
       "summary": "Transcribes captured or channel-native audio into canonical text before the unified pipeline handles the turn.",
       "responsibilities": [
         "Normalize input audio when needed.",
-        "Run selected STT backend such as whisper.cpp.",
+        "Run selected STT backend: the daemon-owned whisper.cpp sidecar when enabled, else an exec-per-call backend such as whisper.cpp or a cloud API.",
         "Persist transcript provenance and typed failures."
       ],
       "owner": "internal/voice",
@@ -2398,7 +2398,8 @@
       ],
       "dependencies": [
         "media-services",
-        "config-keystore"
+        "config-keystore",
+        "whisper-sidecar-process"
       ],
       "dataHandled": [
         "media-capture",
@@ -2412,7 +2413,8 @@
         "STT latency, backend, transcript confidence/failure."
       ],
       "relatedFlows": [
-        "media-turn"
+        "media-turn",
+        "whisper-sidecar-startup"
       ],
       "relatedDecisions": [
         "voice-camera-runtime-services"
@@ -3747,6 +3749,67 @@
         "CONFIG.md drift gate (TestConfigDocIsNotStale)",
         "Config-field doc-comment lint (TestEveryConfigFieldHasADocComment)",
         "Determinism test (TestGeneratedConfigDocIsDeterministic)"
+      ]
+    },
+    {
+      "id": "whisper-sidecar-process",
+      "type": "service",
+      "name": "Bundled whisper.cpp sidecar",
+      "summary": "Daemon-owned whisper.cpp speech-to-text process: the daemon provisions the SHA256-pinned ggml model, launches whisper-server on a private loopback port, and fronts it with an endpoint that attests which model it launched, so the transcriber verifies the running model instead of trusting the launcher.",
+      "responsibilities": [
+        "Provision the pinned whisper ggml model through the shared checksummed fetcher (llm.ProvisionGGUF), fail-closed on a hash mismatch.",
+        "Supervise whisper-server on a private loopback port under the daemon context and WaitGroup, restarting it behind a stable endpoint.",
+        "Serve the transcriber-facing endpoint: answer /health with the launched model name while the child is serving, and proxy transcription requests upstream.",
+        "Report why an enabled sidecar is not running (unprovisioned / blocked) on the local-runtime readiness surface."
+      ],
+      "owner": "internal/daemon",
+      "sourcePaths": [
+        "internal/daemon/whisper_sidecar.go",
+        "internal/daemon/whisper_attest.go",
+        "internal/llm/whisper_sidecar_ports.go",
+        "internal/voice/whisper_server.go"
+      ],
+      "runtime": "Daemon-supervised child process on loopback",
+      "interfaces": [
+        "whisper-server /inference",
+        "daemon-attested /health",
+        "voice.WhisperServerTranscriber"
+      ],
+      "dependencies": [
+        "supervised-process-seam",
+        "stt-service",
+        "config-keystore"
+      ],
+      "dataHandled": [
+        "media-capture",
+        "runtime-config",
+        "telemetry"
+      ],
+      "security": [
+        "The model file is pinned by SHA256 and verified before the sidecar is allowed to serve it; a mismatch re-downloads or fails rather than loading unverified weights.",
+        "Both ports are loopback-only, and the daemon binds the transcriber-facing port itself: if another process already holds it the sidecar refuses to run instead of leaving transcription pointed at a foreign listener.",
+        "The launched model name is only attested while the supervised child is serving, so a transcript can never be authorized against a model that is not loaded."
+      ],
+      "observability": [
+        "Provisioning status, launch, supervisor health transitions and start diagnostics are logged; WhisperSidecarState feeds the local-runtime sidecar readiness (proc state, or unprovisioned/blocked for an enabled sidecar that is down)."
+      ],
+      "relatedFlows": [
+        "whisper-sidecar-startup",
+        "media-turn"
+      ],
+      "relatedDecisions": [
+        "supervised-process-confinement",
+        "voice-camera-runtime-services"
+      ],
+      "knownRisks": [
+        "misleading-health-state",
+        "local-model-contention",
+        "media-privacy"
+      ],
+      "verification": [
+        "internal/daemon whisper sidecar lifecycle tests (end-to-end transcription through the attested endpoint, unprovisioned, disabled)",
+        "internal/daemon provisioning-wired test (the fetcher has a live non-test caller)",
+        "internal/voice sidecar transcriber selection tests"
       ]
     }
   ]

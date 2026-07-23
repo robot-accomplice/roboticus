@@ -37,7 +37,13 @@ func LocalBackendProblems(cfg Config) []BackendProblem {
 		return nil
 	}
 	var out []BackendProblem
-	if NormalizeBackend(cfg.STTBackend) == BackendWhisperCPP {
+	// With the bundled sidecar enabled, the operator-supplied whisper.cpp binary and
+	// model are no longer on the transcription path (see configureTranscriber), so
+	// reporting them missing would flag a perfectly working box as broken - the exact
+	// failure this file's header describes. The sidecar's own readiness is the daemon's
+	// WhisperSidecarState, which is a running-process fact this path-only check cannot
+	// answer.
+	if !cfg.WhisperSidecarEnable && NormalizeBackend(cfg.STTBackend) == BackendWhisperCPP {
 		if _, err := ResolveWhisperCPPExecutable(cfg.WhisperPath); err != nil {
 			out = append(out, BackendProblem{
 				Backend: BackendWhisperCPP, Role: roleSTT,

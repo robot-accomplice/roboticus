@@ -462,6 +462,19 @@
         "workstreamId": "realtime-ingestion",
         "dependsOn": [],
         "summary": "voice.WhisperSpec.IsConfigured (#268 part 1) had no config surface to populate it from and no gate stopping an operator from turning the sidecar on without a usable pin. Part 2 adds whisper_sidecar_enable and the pinned-spec fields (repo/revision/file/sha256/url/model_name) to VoiceRuntimeConfig, plus a coherence rule that rejects enable=true with an unconfigured spec -- the same failure class as a bundled-chat primary route with local_chat_host.enable=false, which previously degraded silently into a 600s soak timeout instead of failing at config-validate time. core cannot import internal/voice (voice imports core), so the spec type moved into core rather than being mirrored there: WhisperSpec and IsConfigured now live beside the config, internal/voice keeps voice.WhisperSpec as a type alias so sidecar code is unchanged, and VoiceRuntimeConfig.WhisperSidecarSpec is the single config-to-spec conversion. The requirement is enumerated exactly once, as the [voice] keys an unconfigured spec is missing: IsConfigured is that list being empty, and the validator's remediation message is that same list plus the option of setting whisper_sidecar_enable = false."
+      },
+      {
+        "id": "whisper-sidecar-daemon-lifecycle",
+        "title": "The bundled whisper sidecar is provisioned, started and owned by the daemon",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "realtime-ingestion",
+        "dependsOn": [
+          "whisper-sidecar-config"
+        ],
+        "summary": "The [voice].whisper_sidecar_* surface was inert: docs/CONFIG.md (shipped inside the product-knowledge pack) advertised it while nothing read it, so the agent would confidently explain a knob that did nothing. The daemon is now its consumer. startWhisperSidecar provisions the SHA256-pinned ggml model through the shared checksummed fetcher (llm.ProvisionGGUF reused rather than a second downloader with a second set of fail-closed rules), supervises whisper-server on its own loopback port under the daemon context and WaitGroup, and voice.configureTranscriber selects the sidecar-backed transcriber over the exec-per-call whisper.cpp binary when the flag is on -- with the exec-path readiness checks suppressed so the mechanic stops reporting an unused binary as a broken box. The transcriber's model-mismatch guard was a dormant seam: stock whisper-server reports no loaded model anywhere in its HTTP surface, and it is a third-party binary this project does not patch, so pointing the transcriber at it would have reduced the anti-ambiguity rule to trusting the launcher. The daemon therefore owns the endpoint the transcriber talks to, answering /health with the model it launched and only while the supervised child is serving, and binds that port itself so transcription cannot land on a foreign whisper-server. An enabled sidecar that cannot start stays down, keeps the rest of the daemon serving, and reports unprovisioned or blocked on the local-runtime readiness surface instead of one ambiguous empty string. Provisioning is proven wired by a test asserting the fetcher has a live non-test caller (the #289 dead-provisioner failure), and the lifecycle is proven end to end against a real supervised child process."
       }
     ],
     "planned": [
@@ -490,11 +503,11 @@
     ]
   },
   "counts": {
-    "features": 25,
+    "features": 26,
     "bugFixes": 42,
     "workstreams": 8,
     "blockers": 1,
-    "complete": 38,
+    "complete": 39,
     "inProgress": 3,
     "planned": 2,
     "stretch": 0

@@ -189,6 +189,11 @@ func (d *Daemon) run(ctx context.Context) {
 	// and the llama-server binary is provisioned; manages its own WaitGroup entry.
 	d.startChatSidecar(ctx)
 
+	// Bundled whisper.cpp speech-to-text sidecar - no-op unless [voice]
+	// whisper_sidecar_enable is on, the pinned spec is complete, and whisper-server is
+	// provisioned; manages its own WaitGroup entries.
+	d.startWhisperSidecar(ctx)
+
 	log.Info().Msg("all subsystems started")
 }
 

@@ -67,10 +67,20 @@ type Config struct {
 
 	WhisperPath      string
 	WhisperModelPath string
-	FFmpegPath       string
-	InputDeviceID    string
-	OutputDeviceID   string
-	RuntimeDir       string
+
+	// WhisperSidecarEnable selects the roboticus-managed whisper.cpp sidecar as THE
+	// transcriber: a daemon-owned long-running process instead of an exec-per-call
+	// whisper.cpp binary the operator installed. WhisperSidecarBaseURL is the
+	// daemon-owned endpoint it is reached at, and WhisperSidecarModelName is the
+	// config-pinned model the transcriber verifies that endpoint against.
+	WhisperSidecarEnable    bool
+	WhisperSidecarBaseURL   string
+	WhisperSidecarModelName string
+
+	FFmpegPath     string
+	InputDeviceID  string
+	OutputDeviceID string
+	RuntimeDir     string
 
 	SampleRate    int
 	MinConfidence float64
@@ -89,14 +99,19 @@ func ConfigFromCore(cfg core.Config) Config {
 		TTSPath:          cfg.Voice.TTSPath,
 		WhisperPath:      cfg.Voice.WhisperPath,
 		WhisperModelPath: cfg.Voice.WhisperModelPath,
-		FFmpegPath:       cfg.Voice.FFmpegPath,
-		InputDeviceID:    cfg.Voice.InputDeviceID,
-		OutputDeviceID:   cfg.Voice.OutputDeviceID,
-		RuntimeDir:       core.InstanceDir(&cfg),
-		SampleRate:       cfg.Voice.SampleRate,
-		MinConfidence:    cfg.Voice.MinConfidence,
-		APIKey:           "",
-		APIBaseURL:       cfg.Voice.APIBaseURL,
+		// The base URL is derived from the shared port helper the daemon binds, so the
+		// two sides cannot disagree about where the sidecar lives.
+		WhisperSidecarEnable:    cfg.Voice.WhisperSidecarEnable,
+		WhisperSidecarBaseURL:   llm.WhisperSidecarBaseURL(),
+		WhisperSidecarModelName: cfg.Voice.WhisperSidecarModelName,
+		FFmpegPath:              cfg.Voice.FFmpegPath,
+		InputDeviceID:           cfg.Voice.InputDeviceID,
+		OutputDeviceID:          cfg.Voice.OutputDeviceID,
+		RuntimeDir:              core.InstanceDir(&cfg),
+		SampleRate:              cfg.Voice.SampleRate,
+		MinConfidence:           cfg.Voice.MinConfidence,
+		APIKey:                  "",
+		APIBaseURL:              cfg.Voice.APIBaseURL,
 	}
 }
 

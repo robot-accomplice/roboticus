@@ -3,6 +3,7 @@ package voice
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync/atomic"
 )
 
@@ -49,6 +50,22 @@ func NewSynthesisService(cfg Config) (*Service, error) {
 }
 
 func (s *Service) configureTranscriber(cfg Config) error {
+	// The bundled whisper sidecar, when enabled, IS the transcriber - that is what the
+	// flag says it does, and it is off by default, so an operator who turns it on has
+	// chosen local sidecar transcription over whatever stt_backend named. It replaces
+	// the exec-per-call whisper.cpp path entirely: same engine, a daemon-owned process
+	// instead of a subprocess per clip, and no operator-installed binary or model.
+	if cfg.WhisperSidecarEnable {
+		// An empty pinned model name would silently disable the transcriber's
+		// model-mismatch guard (it compares the endpoint's reported model against this
+		// name), so refuse instead of building a transcriber that cannot detect the
+		// mismatch it exists to catch. Config validation rejects this combination too.
+		if strings.TrimSpace(cfg.WhisperSidecarModelName) == "" {
+			return classify(FailureUnsupported, fmt.Errorf("whisper sidecar is enabled but voice.whisper_sidecar_model_name is unset"))
+		}
+		s.transcriber = NewWhisperServerTranscriber(cfg.WhisperSidecarBaseURL, cfg.WhisperSidecarModelName, nil)
+		return nil
+	}
 	switch cfg.STTBackend {
 	case BackendWhisperCPP:
 		transcriber, err := NewWhisperCPPTranscriber(WhisperCPPConfig{
