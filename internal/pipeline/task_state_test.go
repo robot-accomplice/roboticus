@@ -141,6 +141,40 @@ func TestTaskState_String(t *testing.T) {
 	}
 }
 
+// A cancelled turn's task is neither completed nor failed. Recording it as either loses the
+// distinction that matters in forensics: whether the work stopped because it finished, because it
+// broke, or because something took the turn away from it.
+func TestTaskTracker_InterruptIsItsOwnTerminalState(t *testing.T) {
+	tt := NewTaskTracker()
+	tt.Create("task-1", "sess-1", "do the thing")
+	tt.Start("task-1", "turn-1")
+
+	tt.Interrupt("task-1", "barge-in")
+
+	got := tt.Get("task-1")
+	if got == nil {
+		t.Fatal("task must still be tracked after interruption")
+	}
+	if got.State != TaskInterrupted {
+		t.Errorf("State = %v, want TaskInterrupted", got.State)
+	}
+	if got.State == TaskCompleted || got.State == TaskFailed {
+		t.Error("an interrupted task must not be recorded as completed or failed")
+	}
+	if got.Error != "barge-in" {
+		t.Errorf("Error = %q, want the interruption reason recorded", got.Error)
+	}
+	if got.CompletedAt == nil {
+		t.Error("an interrupted task is terminal and must carry a completion timestamp")
+	}
+}
+
+func TestTaskState_InterruptedHasAString(t *testing.T) {
+	if got := TaskInterrupted.String(); got != "interrupted" {
+		t.Errorf("TaskInterrupted.String() = %q, want %q", got, "interrupted")
+	}
+}
+
 func TestTaskClassification_String(t *testing.T) {
 	tests := []struct {
 		cls  TaskClassification

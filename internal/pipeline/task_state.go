@@ -9,11 +9,12 @@ import (
 type TaskState int
 
 const (
-	TaskPending   TaskState = iota // created, waiting to execute
-	TaskRunning                    // actively being processed
-	TaskCompleted                  // finished successfully
-	TaskFailed                     // finished with error
-	TaskDelegated                  // handed off to a subagent
+	TaskPending     TaskState = iota // created, waiting to execute
+	TaskRunning                      // actively being processed
+	TaskCompleted                    // finished successfully
+	TaskFailed                       // finished with error
+	TaskDelegated                    // handed off to a subagent
+	TaskInterrupted                  // stopped before finishing, by cancellation rather than failure
 )
 
 // String returns the human-readable state name.
@@ -29,6 +30,8 @@ func (s TaskState) String() string {
 		return "failed"
 	case TaskDelegated:
 		return "delegated"
+	case TaskInterrupted:
+		return "interrupted"
 	default:
 		return "unknown"
 	}
@@ -135,6 +138,22 @@ func (tt *TaskTracker) Fail(id, errMsg string) {
 	if t, ok := tt.tasks[id]; ok {
 		t.State = TaskFailed
 		t.Error = errMsg
+		now := time.Now()
+		t.CompletedAt = &now
+	}
+}
+
+// Interrupt transitions a task to interrupted, recording why.
+//
+// Interrupted is deliberately NOT Failed. A failure is the task's own; an interruption is something
+// that happened TO it, and a forensic reader distinguishing "this broke" from "we took the turn
+// away" needs the states to differ.
+func (tt *TaskTracker) Interrupt(id, reason string) {
+	tt.mu.Lock()
+	defer tt.mu.Unlock()
+	if t, ok := tt.tasks[id]; ok {
+		t.State = TaskInterrupted
+		t.Error = reason
 		now := time.Now()
 		t.CompletedAt = &now
 	}
