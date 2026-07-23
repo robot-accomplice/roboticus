@@ -203,8 +203,12 @@ func (d *Daemon) runWhisperSidecar(ctx context.Context, binPath string, spec cor
 			// next probe would reach whatever takes it next; and a supervisor left running
 			// would still report healthy for a sidecar nothing can talk to. Stop the child
 			// and record the same state an unavailable endpoint gets at startup.
-			d.whisperSidecar.Store(nil)
+			// Set the status BEFORE clearing the handle. The success path never writes
+			// whisperSidecarStatus, so between a Store(nil) and the status write
+			// WhisperSidecarState reports "", which its own doc defines as NO sidecar
+			// configured - the opposite of what a blocked sidecar means to a reader.
 			d.setWhisperSidecarStatus(whisperSidecarStateBlocked)
+			d.whisperSidecar.Store(nil)
 			stopSidecar()
 		})
 	}()

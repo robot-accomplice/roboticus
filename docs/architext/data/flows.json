@@ -2732,7 +2732,7 @@
         "Disabled by default: an install that never enabled the sidecar spawns nothing and binds nothing.",
         "The model is SHA256-verified before whisper-server is allowed to load it, and the destination filename is flattened so a remote catalog path cannot escape the instance directory.",
         "The attestation is asserted by the daemon that chose, verified and launched that model file, and only while the supervised child is serving. Its digest is MEASURED off the provisioned file rather than echoed from configuration, so it is capable of disagreeing with the caller's pin.",
-        "The transcriber sends audio only to an endpoint that attests the artifact digest it pinned, so a foreign listener holding the transcriber-facing port (a stock whisper-server, or a second instance on default ports) receives nothing. This holds in processes with no daemon at all, such as `roboticus media transcribe`, where the refusal names the endpoint that failed to attest."
+        "The transcriber sends audio only to an endpoint that attests the artifact digest it pinned, so a foreign listener holding the transcriber-facing port (a stock whisper-server, or any listener not serving the pinned artifact) receives nothing. This holds in processes with no daemon at all, such as `roboticus media transcribe`, where the refusal names the endpoint that failed to attest."
       ],
       "failureBehavior": [
         "Missing whisper-server binary, an incomplete pin, or a failed model download leave the sidecar down with WhisperSidecarState reporting unprovisioned; the rest of the daemon is unaffected.",

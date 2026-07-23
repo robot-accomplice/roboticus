@@ -3789,7 +3789,7 @@
       ],
       "security": [
         "The model file is pinned by SHA256 and verified before the sidecar is allowed to serve it; a mismatch re-downloads or fails rather than loading unverified weights.",
-        "Both ports are loopback-only, and the daemon binds the transcriber-facing port itself: if another process already holds it the sidecar refuses to run. That refusal alone does not protect the audio, so the transcriber independently requires the endpoint to attest the pinned artifact digest before sending anything - a foreign listener cannot produce it and receives no audio, in the daemon and in daemon-less CLI processes alike.",
+        "Both ports are loopback-only, and the daemon binds the transcriber-facing port itself: if another process already holds it the sidecar refuses to run. That refusal alone does not protect the audio, so the transcriber independently requires the endpoint to attest the pinned artifact digest before sending anything - a foreign listener a listener that does not serve the pinned artifact cannot produce it and receives no audio, in the daemon and in daemon-less CLI processes alike.",
         "The attested digest is measured off the provisioned model file rather than echoed from configuration, so the comparison is against bytes the daemon read and can fail when the artifact served is not the artifact pinned.",
         "Nothing is attested while the supervised child is not serving, so a transcript can never be authorized against a model that is not loaded."
       ],

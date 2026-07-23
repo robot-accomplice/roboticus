@@ -37,7 +37,7 @@ import (
 // own configuration: a daemon serving a stale or different artifact than the caller
 // pinned fails the comparison. And an endpoint that cannot produce this attestation is
 // refused, so a foreign listener holding the transcriber-facing port (a stock
-// whisper-server, or a second roboticus instance on default ports) never receives audio
+// whisper-server, or any listener not serving the pinned artifact) never receives audio
 // - the sidecar itself also refuses to run when it cannot bind that port, see
 // runWhisperSidecar.
 //
