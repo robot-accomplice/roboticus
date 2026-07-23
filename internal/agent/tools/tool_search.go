@@ -50,7 +50,7 @@
 package tools
 
 import (
-	"math"
+	"roboticus/internal/vecmath"
 	"sort"
 )
 
@@ -391,19 +391,5 @@ func SearchAndPruneWithCatalog(tools []*ToolDescriptor, queryEmbedding []float32
 //
 // Matches Rust's cosine_similarity (tool_search.rs:139).
 func cosineSimilarity(a, b []float32) float64 {
-	if len(a) != len(b) {
-		return 0
-	}
-	var dot, normA, normB float64
-	for i := range a {
-		x := float64(a[i])
-		y := float64(b[i])
-		dot += x * y
-		normA += x * x
-		normB += y * y
-	}
-	if normA == 0 || normB == 0 {
-		return 0
-	}
-	return dot / (math.Sqrt(normA) * math.Sqrt(normB))
+	return vecmath.CosineSimilarity(a, b)
 }

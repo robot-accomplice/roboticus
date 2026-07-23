@@ -1,25 +1,14 @@
 package memory
 
-import "math"
+import (
+	"math"
+	"roboticus/internal/vecmath"
+)
 
 // CosineSimilarity computes the cosine similarity between two vectors.
 // Returns 0.0 if either vector is zero-length or all-zeros.
 func CosineSimilarity(a, b []float32) float64 {
-	if len(a) != len(b) || len(a) == 0 {
-		return 0
-	}
-	var dot, normA, normB float64
-	for i := range a {
-		dot += float64(a[i]) * float64(b[i])
-		normA += float64(a[i]) * float64(a[i])
-		normB += float64(b[i]) * float64(b[i])
-	}
-	normA = math.Sqrt(normA)
-	normB = math.Sqrt(normB)
-	if normA == 0 || normB == 0 {
-		return 0
-	}
-	return dot / (normA * normB)
+	return vecmath.CosineSimilarity(a, b)
 }
 
 // CentroidOf computes the mean vector of a set of vectors.

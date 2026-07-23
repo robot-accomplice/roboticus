@@ -476,10 +476,10 @@
   },
   "counts": {
     "features": 24,
-    "bugFixes": 24,
+    "bugFixes": 28,
     "workstreams": 7,
     "blockers": 1,
-    "complete": 44,
+    "complete": 48,
     "inProgress": 2,
     "planned": 2,
     "stretch": 0
@@ -758,6 +758,50 @@
       "workstreamId": "dev-test-harness",
       "dependsOn": [],
       "summary": "The FOURTH way the canonical baseline was inert, and the first that is not a selection failure. append_top_level_setting appended at EOF, and baseline.toml's last table is [models.routing], so providers_file parsed as models.routing.providers_file -- a key nothing reads -- and core.DefaultConfig supplied $HOME/.roboticus/providers.toml: the LIVE PRODUCTION pack. A soak billed as reproducible read its routes, endpoints and tiers from the drifting instance #326 exists to stop depending on. Fixed generally: any top-level key inserted into a table-terminated file was swallowed the same way. Found by the adversarial QA session and reproduced from recorded state before acceptance. GH #370."
+    },
+    {
+      "id": "dead-exported-symbol-gate",
+      "title": "Eight dead exported types removed; the class staticcheck cannot see is gated",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "high",
+      "owner": "maintainer",
+      "workstreamId": "audit-remediation",
+      "dependsOn": [],
+      "summary": "Eight fully-formed exported types -- JSON tags, doc comments, one under a section header announcing a subsystem -- were referenced nowhere. staticcheck -unused cannot report them: it assumes an exported symbol may have an external consumer, and nothing outside this module can import internal/. TestSlopAudit_NoDeadExportedSymbols closes the gap, ignoring comment text and `var _ Iface = (*T)(nil)` satisfaction assertions (the closed loop that made stage_deps.go read as live). It found 34 MORE in the same class, now ratcheted for burndown. GH #364."
+    },
+    {
+      "id": "wallet-key-zeroization",
+      "title": "Key material is zeroized by the function written to do it",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "high",
+      "owner": "maintainer",
+      "workstreamId": "audit-remediation",
+      "dependsOn": [],
+      "summary": "ZeroizePrivateKey cited the Rust reference's Zeroizing pattern and had ZERO call sites, so nothing in the wallet was zeroized at all: the 32 random bytes a new wallet is built from, the plaintext a keystore decrypts to, and the passphrase-derived AES keys all reached the heap and stayed, and a reload replaced the private key by dropping the reference. Found by the dead-export detector, not by any existing tool. GH #377, #364."
+    },
+    {
+      "id": "cosine-similarity-single-source",
+      "title": "Cosine similarity has one implementation instead of seven",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "medium",
+      "owner": "maintainer",
+      "workstreamId": "audit-remediation",
+      "dependsOn": [],
+      "summary": "The most load-bearing arithmetic in a retrieval system was written out seven times across llm, agency, agent/tools, agent/memory, agent/skills and twice in db; three copies were byte-identical. Two carried the rationale 'kept package-local so this package needs no dependency on internal/llm' -- a real constraint with the conclusion \u00a76.3 forbids. internal/vecmath imports nothing but math, so depending on it costs what a copy cost. Unified on the safer zero-check: two copies tested each norm separately and divided by an underflowed denominator, producing +Inf that ranks above every real match. GH #365."
+    },
+    {
+      "id": "lint-gate-and-golangci",
+      "title": "just lint green, and the swarm gate names the recipe",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "high",
+      "owner": "maintainer",
+      "workstreamId": "release-ceremony",
+      "dependsOn": [],
+      "summary": "just lint was red with 14 reported issues while the swarm gate restated two of its three commands and dropped golangci-lint. The 14 were a CAP (max-same-issues=3), not a total. Uncapped is 0. GH #369."
     }
   ],
   "features": [

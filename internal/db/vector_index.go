@@ -9,7 +9,7 @@
 
 package db
 
-import "math"
+import "roboticus/internal/vecmath"
 
 // VectorIndex abstracts over vector search implementations.
 // BruteForceIndex provides O(n) exact search; HNSWGraph provides O(log n)
@@ -32,40 +32,13 @@ type VectorIndex interface {
 // CosineSimilarityF32 computes cosine similarity between two float32 vectors.
 // Returns 0 for empty, mismatched-length, or zero-norm vectors.
 func CosineSimilarityF32(a, b []float32) float64 {
-	if len(a) != len(b) || len(a) == 0 {
-		return 0
-	}
-	var dot, normA, normB float64
-	for i := range a {
-		ai, bi := float64(a[i]), float64(b[i])
-		dot += ai * bi
-		normA += ai * ai
-		normB += bi * bi
-	}
-	denom := math.Sqrt(normA) * math.Sqrt(normB)
-	if denom == 0 {
-		return 0
-	}
-	return dot / denom
+	return vecmath.CosineSimilarity(a, b)
 }
 
 // CosineSimilarityF64 computes cosine similarity between two float64 vectors.
 // Returns 0 for empty, mismatched-length, or zero-norm vectors.
 func CosineSimilarityF64(a, b []float64) float64 {
-	if len(a) != len(b) || len(a) == 0 {
-		return 0
-	}
-	var dot, normA, normB float64
-	for i := range a {
-		dot += a[i] * b[i]
-		normA += a[i] * a[i]
-		normB += b[i] * b[i]
-	}
-	denom := math.Sqrt(normA) * math.Sqrt(normB)
-	if denom == 0 {
-		return 0
-	}
-	return dot / denom
+	return vecmath.CosineSimilarityF64(a, b)
 }
 
 // Compile-time interface checks.
