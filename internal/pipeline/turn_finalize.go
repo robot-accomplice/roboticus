@@ -34,8 +34,15 @@ import (
 // and is PARKED awaiting approval: it has not ended, so there is nothing to finalize. Finalizing it
 // would fail its task, seal a terminal trace row for a turn still in flight and flush its
 // diagnostics mid-turn, and the reconciler would then resume a turn whose record already says it is
-// over. Returning before pc.finalized is set leaves the real close, after the resumed turn ends,
-// still able to run.
+// over.
+//
+// So a parked turn is deliberately left unfinalized, and NOTHING closes it later. The reconciler
+// resumes by calling RunPipeline with a ResumeApprovalID and no TurnID, so stage 6 mints a fresh
+// turn id, context and task: the parked turn's own task stays running for the process's lifetime.
+// That is a deliberate leak of one in-memory tracker entry, taken over the alternative of recording
+// a turn as failed while an operator is still deciding whether to approve it. The return sits above
+// pc.finalized because a finalized flag on an unfinalized turn would be its own small lie, not
+// because a later close is waiting to run.
 func (p *Pipeline) finalizeTurn(ctx context.Context, pc *pipelineContext, err error) {
 	if pc == nil || pc.finalized {
 		return
