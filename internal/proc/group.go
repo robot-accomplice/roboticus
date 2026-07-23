@@ -1,0 +1,32 @@
+// group.go exposes process-group control to callers that build their own exec.Cmd.
+//
+// proc.Start already puts its children in a group, but the tool paths (scoped_cli, ghola,
+// script_exec) construct exec.Cmd directly and cannot reach it. exec.CommandContext kills only the
+// direct child on cancellation, so a shell's children, a browser's renderers, and anything else a
+// tool spawned survive as orphans. Exporting the two operations lets those paths opt in without
+// restructuring onto proc.Start.
+package proc
+
+import (
+	"os"
+	"os/exec"
+)
+
+// InGroup puts cmd in its own process group so KillGroup can reap it and everything it spawns.
+// It must be called before Start. A nil cmd is ignored: callers reach this on paths where the
+// command may not have been built.
+func InGroup(cmd *exec.Cmd) {
+	if cmd == nil {
+		return
+	}
+	configureProcessGroup(cmd)
+}
+
+// KillGroup sends SIGKILL to the process's entire group, falling back to the process alone if the
+// group signal fails. A nil process is not an error: a turn that spawned nothing still gets reaped.
+func KillGroup(p *os.Process) error {
+	if p == nil {
+		return nil
+	}
+	return killProcessGroup(p)
+}
