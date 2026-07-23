@@ -1,6 +1,6 @@
 ---
 name: slop-audit
-description: Pre-release slop audit. Read the release diff adversarially for work that LOOKS finished and is not — dead-on-arrival features, tests that cannot fail, fabricated claims, guards that guard nothing, speculative surface. Mandatory release gate; run on the frozen release branch before the soak.
+description: Pre-release slop audit. Read the release diff adversarially for work that LOOKS finished and is not — dead-on-arrival features, tests that cannot fail, fabricated claims, guards that guard nothing, speculative surface. Mandatory release gate; run on the frozen release branch before the soak. Always begin with Step 0: load the AI-slop lexicon from the knowledge vault AND refresh it against current web definitions, then write any new class back.
 ---
 
 # slop-audit
@@ -24,6 +24,36 @@ On the **frozen release branch, before the soak**, alongside the ABORT premortem
 soak has already cost a soak cycle; slop found after a tag has shipped.
 
 Also run it after any large single-session burst of work, whether or not a release is near.
+
+## Step 0 — load the language, then refresh it (MANDATORY, both, before reading any code)
+
+Neither of these is optional and neither substitutes for the other. A sweep finds only what its
+vocabulary can name, so the vocabulary is loaded first and fed from outside itself.
+
+**1. Consult the knowledge vault.** Read `~/Claude Vault/wiki/practices/ai-slop-lexicon.md` — the
+ubiquitous language: every class with its definition, its discriminator against the nearest
+neighbouring class, its detection method, and its severity. Then read this repo's own sweep page
+(roboticus: `projects/robot-accomplice/roboticus/slop-sweep-2026-07.md`) for the last measured counts
+and, more importantly, **the classes recorded CLEAN with the method used** — do not re-spend the
+budget there.
+
+**2. Consult the web for current definitions.** Search for how AI slop and AI-generated-code smells
+are being defined *now*, and diff what you find against the lexicon. The taxonomy is young and moves.
+
+On the 2026-07-23 roboticus sweep this step earned itself immediately: the external check contributed
+nine classes the internal registry could not name — synonym helper, over-defensive boilerplate,
+phantom dependency, "almost right" logic, constant stub, cross-language contamination, placeholder
+naming, deep nesting, lint-escape — and three of them measured non-zero on the first run.
+
+**Then write back.** Any class the sweep needed and the lexicon lacked gets added to the lexicon with
+all three fields and its provenance. Any per-repo count or clean-with-method result goes on that
+repo's sweep page, never in the lexicon. A sweep that finds a new class and does not record it has
+spent the discovery and kept none of it.
+
+**Status of this skill.** It is on probation as a repo-local skill pending sweeps of **three or more
+repositories**; after that, reflect on whether it should be modified, rewritten, or promoted to a
+global skill. Until then, keep every judgement in it repo-agnostic and push repo-specific evidence to
+the vault, so the comparison across repos is actually possible.
 
 ## Scope
 
