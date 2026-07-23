@@ -64,7 +64,6 @@ var knownDeadExports = map[string]struct{}{
 	"internal/pipeline/pipeline_utils.go: SkillRegistryNamesFromDB":              {},
 	"internal/voice/piper.go: DefaultPiperModelPath":                             {},
 	"internal/wallet/import.go: GeneratePassphrase":                              {},
-	"internal/wallet/secp256k1.go: ZeroizePrivateKey":                            {},
 }
 
 // exportedDeclSites collects exported top-level type and func declarations under internal/ and cmd/.

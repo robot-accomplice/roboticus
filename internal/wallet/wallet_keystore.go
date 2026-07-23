@@ -74,10 +74,18 @@ func (w *Wallet) generate() error {
 	if _, err := rand.Read(keyBytes); err != nil {
 		return err
 	}
+	// fromBytes copies the scalar into a big.Int, so this buffer is dead the moment it returns.
+	defer ZeroizeBytes(keyBytes)
 	return w.fromBytes(keyBytes)
 }
 
 func (w *Wallet) fromBytes(keyBytes []byte) error {
+	// A reload or an import replaces an existing key. Clear the outgoing one rather than dropping
+	// the reference and leaving its scalar in memory -- this is the call site ZeroizePrivateKey was
+	// written for, and until now it had none.
+	if w.privateKey != nil {
+		ZeroizePrivateKey(w.privateKey)
+	}
 	// Construct ECDSA private key on secp256k1 curve.
 	privKey := new(ecdsa.PrivateKey)
 	privKey.D = new(big.Int).SetBytes(keyBytes)                                                 //nolint:staticcheck // deprecated elliptic.Curve API; functional for secp256k1
@@ -131,7 +139,9 @@ func (w *Wallet) decrypt(data []byte) error {
 
 	// Try Argon2id first (current Rust format).
 	key := deriveKeyArgon2id(w.cfg.Passphrase, salt)
+	defer ZeroizeBytes(key)
 	if plaintext, err := decryptAESGCM(key, nonce, ciphertext); err == nil {
+		defer ZeroizeBytes(plaintext)
 		return w.fromBytes(plaintext)
 	}
 
@@ -140,7 +150,9 @@ func (w *Wallet) decrypt(data []byte) error {
 	if hkdfErr != nil {
 		return hkdfErr
 	}
+	defer ZeroizeBytes(legacyKey)
 	if plaintext, err := decryptAESGCM(legacyKey, nonce, ciphertext); err == nil {
+		defer ZeroizeBytes(plaintext)
 		log.Warn().Msg("wallet decrypted with legacy HKDF; consider re-saving to upgrade to Argon2id")
 		return w.fromBytes(plaintext)
 	}
