@@ -15,6 +15,11 @@ const (
 	testWhisperServerOtherModel = "ggml-tiny.en"
 	testWhisperServerTranscript = "hello from the sidecar"
 	testWhisperServerLanguage   = "en"
+	// testWhisperServerDigest / testWhisperServerOtherDigest stand in for the digest the
+	// daemon measures off the provisioned model file: the value the transcriber's pin is
+	// compared against, and the one a foreign listener cannot produce.
+	testWhisperServerDigest      = "9f1a0c2b3d4e5f60718293a4b5c6d7e8f90112233445566778899aabbccddeeff"
+	testWhisperServerOtherDigest = "00112233445566778899aabbccddeeff9f1a0c2b3d4e5f60718293a4b5c6d7e8"
 )
 
 // whisperServerStubInference overrides what POST /inference returns, letting a
@@ -28,12 +33,13 @@ type whisperServerStubInference struct {
 
 // newWhisperServerStub builds an httptest.Server that answers whisper-server's
 // real endpoints: GET /health reports readiness plus (for our bundled sidecar)
-// the loaded model, and POST /inference returns a verbose_json transcript.
-// reportedModel is what /health names as loaded; inferenceCalled records whether
-// the transcription endpoint was hit so a fail-closed test can prove it was not.
-// inference optionally overrides the /inference response; omit it for the
-// canned success payload.
-func newWhisperServerStub(t *testing.T, reportedModel string, inferenceCalled *bool, inference ...whisperServerStubInference) *httptest.Server {
+// the attested model and artifact digest, and POST /inference returns a
+// verbose_json transcript. reportedModel and reportedDigest are what /health
+// attests, both empty being a STOCK whisper-server that attests nothing;
+// inferenceCalled records whether the transcription endpoint was hit so a
+// fail-closed test can prove it was not. inference optionally overrides the
+// /inference response; omit it for the canned success payload.
+func newWhisperServerStub(t *testing.T, reportedModel, reportedDigest string, inferenceCalled *bool, inference ...whisperServerStubInference) *httptest.Server {
 	t.Helper()
 	var override whisperServerStubInference
 	if len(inference) > 0 {
@@ -46,6 +52,9 @@ func newWhisperServerStub(t *testing.T, reportedModel string, inferenceCalled *b
 			payload := map[string]string{"status": "ok"}
 			if reportedModel != "" {
 				payload["model"] = reportedModel
+			}
+			if reportedDigest != "" {
+				payload["artifact_sha256"] = reportedDigest
 			}
 			_ = json.NewEncoder(w).Encode(payload)
 		case r.Method == http.MethodPost && r.URL.Path == whisperServerInferencePath:
@@ -74,10 +83,10 @@ func newWhisperServerStub(t *testing.T, reportedModel string, inferenceCalled *b
 
 func TestWhisperServerTranscriber_SuccessNamesConfiguredModel(t *testing.T) {
 	inferenceCalled := false
-	server := newWhisperServerStub(t, testWhisperServerModel, &inferenceCalled)
+	server := newWhisperServerStub(t, testWhisperServerModel, testWhisperServerDigest, &inferenceCalled)
 	defer server.Close()
 
-	transcriber := NewWhisperServerTranscriber(server.URL, testWhisperServerModel, server.Client())
+	transcriber := NewWhisperServerTranscriber(server.URL, testWhisperServerModel, testWhisperServerDigest, server.Client())
 	result, err := transcriber.Transcribe(context.Background(), TranscriptionRequest{
 		Audio:         []byte("fake-audio-bytes"),
 		Format:        AudioWav,
@@ -106,28 +115,60 @@ func TestWhisperServerTranscriber_SuccessNamesConfiguredModel(t *testing.T) {
 	}
 }
 
-// A stock whisper.cpp whisper-server does not report its loaded model, so the
-// probe returns no model name. The transcriber then trusts the authoritative
-// name it was launched with (its documented fallback) rather than skipping the
-// output label: the transcript is still attributed to the configured model.
-func TestWhisperServerTranscriber_TrustsLaunchedNameWhenServerReportsNoModel(t *testing.T) {
+// A stock whisper.cpp whisper-server attests nothing: /health is a bare status. It
+// is also the realistic squatter on the transcriber-facing port, so treating a
+// missing attestation as a pass is how audio reaches a process this daemon does not
+// own and comes back labelled with the configured model. It must be a refusal, and
+// the refusal must happen before any audio is sent.
+func TestWhisperServerTranscriber_UnattestedEndpointGetsNoAudio(t *testing.T) {
 	inferenceCalled := false
-	server := newWhisperServerStub(t, "", &inferenceCalled)
+	server := newWhisperServerStub(t, "", "", &inferenceCalled)
 	defer server.Close()
 
-	transcriber := NewWhisperServerTranscriber(server.URL, testWhisperServerModel, server.Client())
+	transcriber := NewWhisperServerTranscriber(server.URL, testWhisperServerModel, testWhisperServerDigest, server.Client())
 	result, err := transcriber.Transcribe(context.Background(), TranscriptionRequest{
 		Audio:  []byte("fake-audio-bytes"),
 		Format: AudioWav,
 	})
-	if err != nil {
-		t.Fatalf("Transcribe: %v", err)
+	if result != nil {
+		t.Fatalf("result = %#v, want nil: an endpoint that attests nothing is not the daemon-owned one", result)
 	}
-	if !inferenceCalled {
-		t.Fatalf("inference endpoint was never called")
+	var vErr *Error
+	if !errors.As(err, &vErr) || vErr.Class != FailureBackendFailed {
+		t.Fatalf("error = %#v, want class %s", err, FailureBackendFailed)
 	}
-	if result.Model != testWhisperServerModel {
-		t.Fatalf("model = %q, want %q", result.Model, testWhisperServerModel)
+	if inferenceCalled {
+		t.Fatal("audio was POSTed to a listener that attested nothing; the transcriber must refuse before sending")
+	}
+}
+
+// The endpoint is alive and names the right model, but the artifact behind it is a
+// different file than the caller pinned - a daemon serving a stale or swapped model.
+// The digest is the control that catches it: the model NAME is the same string on
+// both sides and cannot detect this, which is exactly why the comparison is on bytes.
+func TestWhisperServerTranscriber_ArtifactDigestMismatchFailsClosed(t *testing.T) {
+	inferenceCalled := false
+	server := newWhisperServerStub(t, testWhisperServerModel, testWhisperServerOtherDigest, &inferenceCalled)
+	defer server.Close()
+
+	transcriber := NewWhisperServerTranscriber(server.URL, testWhisperServerModel, testWhisperServerDigest, server.Client())
+	result, err := transcriber.Transcribe(context.Background(), TranscriptionRequest{
+		Audio:  []byte("fake-audio-bytes"),
+		Format: AudioWav,
+	})
+	if result != nil {
+		t.Fatalf("result = %#v, want nil on artifact mismatch", result)
+	}
+	var vErr *Error
+	if !errors.As(err, &vErr) || vErr.Class != FailureBackendFailed {
+		t.Fatalf("error = %#v, want class %s", err, FailureBackendFailed)
+	}
+	msg := err.Error()
+	if !strings.Contains(msg, testWhisperServerOtherDigest) || !strings.Contains(msg, testWhisperServerDigest) {
+		t.Fatalf("error %q must name both the served and the pinned artifact digests", msg)
+	}
+	if inferenceCalled {
+		t.Fatal("inference was called against an artifact the caller did not pin")
 	}
 }
 
@@ -135,10 +176,10 @@ func TestWhisperServerTranscriber_TrustsLaunchedNameWhenServerReportsNoModel(t *
 // config pins. The transcriber must refuse to transcribe and name both models.
 func TestWhisperServerTranscriber_ModelMismatchFailsClosed(t *testing.T) {
 	inferenceCalled := false
-	server := newWhisperServerStub(t, testWhisperServerOtherModel, &inferenceCalled)
+	server := newWhisperServerStub(t, testWhisperServerOtherModel, testWhisperServerDigest, &inferenceCalled)
 	defer server.Close()
 
-	transcriber := NewWhisperServerTranscriber(server.URL, testWhisperServerModel, server.Client())
+	transcriber := NewWhisperServerTranscriber(server.URL, testWhisperServerModel, testWhisperServerDigest, server.Client())
 	result, err := transcriber.Transcribe(context.Background(), TranscriptionRequest{
 		Audio:  []byte("fake-audio-bytes"),
 		Format: AudioWav,
@@ -163,11 +204,11 @@ func TestWhisperServerTranscriber_ModelMismatchFailsClosed(t *testing.T) {
 }
 
 func TestWhisperServerTranscriber_UnreachableFailsLoud(t *testing.T) {
-	server := newWhisperServerStub(t, testWhisperServerModel, nil)
+	server := newWhisperServerStub(t, testWhisperServerModel, testWhisperServerDigest, nil)
 	baseURL := server.URL
 	server.Close() // connection now refused
 
-	transcriber := NewWhisperServerTranscriber(baseURL, testWhisperServerModel, http.DefaultClient)
+	transcriber := NewWhisperServerTranscriber(baseURL, testWhisperServerModel, testWhisperServerDigest, http.DefaultClient)
 	result, err := transcriber.Transcribe(context.Background(), TranscriptionRequest{
 		Audio:  []byte("fake-audio-bytes"),
 		Format: AudioWav,
@@ -187,7 +228,7 @@ func TestWhisperServerTranscriber_ServerErrorFailsLoud(t *testing.T) {
 	}))
 	defer server.Close()
 
-	transcriber := NewWhisperServerTranscriber(server.URL, testWhisperServerModel, server.Client())
+	transcriber := NewWhisperServerTranscriber(server.URL, testWhisperServerModel, testWhisperServerDigest, server.Client())
 	result, err := transcriber.Transcribe(context.Background(), TranscriptionRequest{
 		Audio:  []byte("fake-audio-bytes"),
 		Format: AudioWav,
@@ -211,13 +252,13 @@ func TestWhisperServerTranscriber_ServerErrorFailsLoud(t *testing.T) {
 // a successful TranscriptionResult instead of an error.
 func TestWhisperServerTranscriber_InferenceServerErrorFailsLoud(t *testing.T) {
 	inferenceCalled := false
-	server := newWhisperServerStub(t, testWhisperServerModel, &inferenceCalled, whisperServerStubInference{
+	server := newWhisperServerStub(t, testWhisperServerModel, testWhisperServerDigest, &inferenceCalled, whisperServerStubInference{
 		status: http.StatusInternalServerError,
 		body:   `{"text":"fabricated-transcript-must-not-surface","language":"en","duration":2.5}`,
 	})
 	defer server.Close()
 
-	transcriber := NewWhisperServerTranscriber(server.URL, testWhisperServerModel, server.Client())
+	transcriber := NewWhisperServerTranscriber(server.URL, testWhisperServerModel, testWhisperServerDigest, server.Client())
 	result, err := transcriber.Transcribe(context.Background(), TranscriptionRequest{
 		Audio:  []byte("fake-audio-bytes"),
 		Format: AudioWav,
@@ -242,12 +283,12 @@ func TestWhisperServerTranscriber_InferenceServerErrorFailsLoud(t *testing.T) {
 // would be returned as a successful transcription.
 func TestWhisperServerTranscriber_EmptyTranscriptFailsLoud(t *testing.T) {
 	inferenceCalled := false
-	server := newWhisperServerStub(t, testWhisperServerModel, &inferenceCalled, whisperServerStubInference{
+	server := newWhisperServerStub(t, testWhisperServerModel, testWhisperServerDigest, &inferenceCalled, whisperServerStubInference{
 		body: `{"text":"  ","language":"en","duration":1.0}`,
 	})
 	defer server.Close()
 
-	transcriber := NewWhisperServerTranscriber(server.URL, testWhisperServerModel, server.Client())
+	transcriber := NewWhisperServerTranscriber(server.URL, testWhisperServerModel, testWhisperServerDigest, server.Client())
 	result, err := transcriber.Transcribe(context.Background(), TranscriptionRequest{
 		Audio:  []byte("fake-audio-bytes"),
 		Format: AudioWav,
@@ -268,7 +309,7 @@ func TestWhisperServerTranscriber_EmptyTranscriptFailsLoud(t *testing.T) {
 }
 
 func TestWhisperServerTranscriber_EmptyAudioRejected(t *testing.T) {
-	transcriber := NewWhisperServerTranscriber("http://127.0.0.1:0", testWhisperServerModel, http.DefaultClient)
+	transcriber := NewWhisperServerTranscriber("http://127.0.0.1:0", testWhisperServerModel, testWhisperServerDigest, http.DefaultClient)
 	result, err := transcriber.Transcribe(context.Background(), TranscriptionRequest{Format: AudioWav})
 	if result != nil {
 		t.Fatalf("result = %#v, want nil for empty audio", result)

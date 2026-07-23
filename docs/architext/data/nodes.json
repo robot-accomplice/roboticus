@@ -3755,19 +3755,21 @@
       "id": "whisper-sidecar-process",
       "type": "service",
       "name": "Bundled whisper.cpp sidecar",
-      "summary": "Daemon-owned whisper.cpp speech-to-text process: the daemon provisions the SHA256-pinned ggml model, launches whisper-server on a private loopback port, and fronts it with an endpoint that attests which model it launched, so the transcriber verifies the running model instead of trusting the launcher.",
+      "summary": "Daemon-owned whisper.cpp speech-to-text process: the daemon provisions the SHA256-pinned ggml model, launches whisper-server on a private loopback port, and fronts it with an endpoint that attests the launched model plus the digest measured off its model file, so the transcriber verifies the artifact behind the endpoint instead of trusting whoever holds the port.",
       "responsibilities": [
         "Provision the pinned whisper ggml model through the shared checksummed fetcher (llm.ProvisionGGUF), fail-closed on a hash mismatch.",
         "Supervise whisper-server on a private loopback port under the daemon context and WaitGroup, restarting it behind a stable endpoint.",
-        "Serve the transcriber-facing endpoint: answer /health with the launched model name while the child is serving, and proxy transcription requests upstream.",
-        "Report why an enabled sidecar is not running (unprovisioned / blocked) on the local-runtime readiness surface."
+        "Serve the transcriber-facing endpoint: attest the launched model name and the measured artifact digest on /health while the child is serving, and proxy transcription requests upstream with upstream failures logged and named in the response.",
+        "Report why an enabled sidecar is not running (unprovisioned / blocked) on the local-runtime readiness surface, and report an enabled sidecar whose artifacts are absent to the mechanic's capability domain."
       ],
       "owner": "internal/daemon",
       "sourcePaths": [
         "internal/daemon/whisper_sidecar.go",
         "internal/daemon/whisper_attest.go",
         "internal/llm/whisper_sidecar_ports.go",
-        "internal/voice/whisper_server.go"
+        "internal/llm/whisper_sidecar_paths.go",
+        "internal/voice/whisper_server.go",
+        "internal/voice/readiness.go"
       ],
       "runtime": "Daemon-supervised child process on loopback",
       "interfaces": [
@@ -3787,8 +3789,9 @@
       ],
       "security": [
         "The model file is pinned by SHA256 and verified before the sidecar is allowed to serve it; a mismatch re-downloads or fails rather than loading unverified weights.",
-        "Both ports are loopback-only, and the daemon binds the transcriber-facing port itself: if another process already holds it the sidecar refuses to run instead of leaving transcription pointed at a foreign listener.",
-        "The launched model name is only attested while the supervised child is serving, so a transcript can never be authorized against a model that is not loaded."
+        "Both ports are loopback-only, and the daemon binds the transcriber-facing port itself: if another process already holds it the sidecar refuses to run. That refusal alone does not protect the audio, so the transcriber independently requires the endpoint to attest the pinned artifact digest before sending anything - a foreign listener cannot produce it and receives no audio, in the daemon and in daemon-less CLI processes alike.",
+        "The attested digest is measured off the provisioned model file rather than echoed from configuration, so the comparison is against bytes the daemon read and can fail when the artifact served is not the artifact pinned.",
+        "Nothing is attested while the supervised child is not serving, so a transcript can never be authorized against a model that is not loaded."
       ],
       "observability": [
         "Provisioning status, launch, supervisor health transitions and start diagnostics are logged; WhisperSidecarState feeds the local-runtime sidecar readiness (proc state, or unprovisioned/blocked for an enabled sidecar that is down)."

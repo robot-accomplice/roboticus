@@ -3,8 +3,6 @@ package daemon
 import (
 	"context"
 	"net"
-	"path/filepath"
-	"runtime"
 	"strconv"
 	"time"
 
@@ -16,15 +14,6 @@ import (
 )
 
 const (
-	// whisperSidecarDirName is the instance-local directory holding the bundled
-	// whisper.cpp artifacts: bin/whisper-server and the pinned ggml model. It is
-	// separate from the embedder dir because whisper.cpp is a different engine with a
-	// different binary and a different model family, and because the in-place runtime
-	// upgrade that quiesces the llama.cpp sidecars must not sweep whisper's files.
-	whisperSidecarDirName = "whisper"
-	// whisperServerBinaryName is the whisper.cpp HTTP server executable.
-	whisperServerBinaryName = "whisper-server"
-
 	// whisperSidecarStateUnprovisioned / whisperSidecarStateBlocked are the readiness
 	// values for a sidecar that is ENABLED but not running, so the surface can say why
 	// instead of reporting the same empty string a disabled sidecar reports.
@@ -40,24 +29,16 @@ const (
 	whisperSidecarHealthTimeout = 3 * time.Second
 )
 
-// whisperSidecarBinaryPath is where the bundled whisper-server lives, instance-local
-// so a --config test instance never runs the operator's production sidecar. Like
-// llama-server it is installed by packaging rather than downloaded at runtime: absent
-// binary means the sidecar stays down and says so.
+// whisperSidecarBinaryPath and whisperSidecarModelPath read the shared layout in
+// internal/llm against this instance's directory. The layout lives there because
+// internal/voice's readiness check has to look in the SAME places to answer whether
+// this box can transcribe at all, and it cannot import this package.
 func whisperSidecarBinaryPath(cfg *core.Config) string {
-	name := whisperServerBinaryName
-	if runtime.GOOS == "windows" {
-		name += ".exe"
-	}
-	return filepath.Join(core.InstanceDir(cfg), whisperSidecarDirName, "bin", name)
+	return llm.WhisperSidecarBinaryPath(core.InstanceDir(cfg))
 }
 
-// whisperSidecarModelPath is where the pinned ggml model is provisioned to. The
-// filename is flattened through llm.SafeArtifactBasename for the same reason the GGUF
-// destination is: spec.File comes from a remote catalog and must never escape the
-// directory it is joined onto.
 func whisperSidecarModelPath(cfg *core.Config, spec core.WhisperSpec) string {
-	return filepath.Join(core.InstanceDir(cfg), whisperSidecarDirName, llm.SafeArtifactBasename(spec.File))
+	return llm.WhisperSidecarModelPath(core.InstanceDir(cfg), spec.File)
 }
 
 // whisperModelSpec reads a WhisperSpec as the pinned-download spec ProvisionGGUF
@@ -150,6 +131,21 @@ func (d *Daemon) runWhisperSidecar(ctx context.Context, binPath string, spec cor
 		return
 	}
 
+	// Measure the digest of the file that was just provisioned, from the bytes on
+	// disk. This is what the endpoint attests, and it is deliberately NOT spec.SHA256:
+	// the transcriber compares the attested value against its own copy of that same
+	// config pin, so echoing the pin would make the comparison x == x within one
+	// process and unable to fail for any in-process reason. Measuring re-reads the
+	// artifact the child is about to be handed, so an endpoint serving a different or
+	// stale artifact than the caller pinned is caught.
+	digest, err := llm.FileSHA256(modelPath)
+	if err != nil {
+		log.Error().Str("path", modelPath).Err(err).
+			Msg("whisper sidecar model could not be measured after provisioning; the sidecar stays down rather than serving an unattestable artifact")
+		d.setWhisperSidecarStatus(whisperSidecarStateUnprovisioned)
+		return
+	}
+
 	// Bind the attesting endpoint BEFORE spawning whisper-server. If the port is held
 	// by something else, that foreign listener is exactly what the transcriber would
 	// otherwise talk to, so fail loud and run nothing rather than leave a process
@@ -162,6 +158,13 @@ func (d *Daemon) runWhisperSidecar(ctx context.Context, binPath string, spec cor
 		d.setWhisperSidecarStatus(whisperSidecarStateBlocked)
 		return
 	}
+
+	// The supervised child and the endpoint that fronts it are one unit: if the
+	// endpoint stops serving, a still-running whisper-server is unreachable by design
+	// and must not keep a port and a model in memory. sidecarCtx lets the endpoint
+	// goroutine tear the child down with it (see serveWhisperAttest).
+	sidecarCtx, stopSidecar := context.WithCancel(ctx)
+	defer stopSidecar()
 
 	upstreamPort := llm.WhisperUpstreamPort()
 	sup := proc.NewSupervisor(
@@ -192,9 +195,20 @@ func (d *Daemon) runWhisperSidecar(ctx context.Context, binPath string, spec cor
 	d.wg.Add(1)
 	go func() {
 		defer d.wg.Done()
-		d.serveWhisperAttest(ctx, ln, sup, spec.ModelName, upstreamPort)
+		d.serveWhisperAttest(sidecarCtx, ln, sup, whisperAttestation{
+			ModelName:      spec.ModelName,
+			ArtifactSHA256: digest,
+		}, upstreamPort, func() {
+			// The endpoint died on its own. The port is released, so the transcriber's
+			// next probe would reach whatever takes it next; and a supervisor left running
+			// would still report healthy for a sidecar nothing can talk to. Stop the child
+			// and record the same state an unavailable endpoint gets at startup.
+			d.whisperSidecar.Store(nil)
+			d.setWhisperSidecarStatus(whisperSidecarStateBlocked)
+			stopSidecar()
+		})
 	}()
-	sup.Run(ctx)
+	sup.Run(sidecarCtx)
 }
 
 // probeWhisperUpstream is the supervisor health probe: a bounded loopback dial of the

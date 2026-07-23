@@ -56,14 +56,21 @@ func (s *Service) configureTranscriber(cfg Config) error {
 	// the exec-per-call whisper.cpp path entirely: same engine, a daemon-owned process
 	// instead of a subprocess per clip, and no operator-installed binary or model.
 	if cfg.WhisperSidecarEnable {
-		// An empty pinned model name would silently disable the transcriber's
-		// model-mismatch guard (it compares the endpoint's reported model against this
-		// name), so refuse instead of building a transcriber that cannot detect the
-		// mismatch it exists to catch. Config validation rejects this combination too.
-		if strings.TrimSpace(cfg.WhisperSidecarModelName) == "" {
+		// Both pinned values are what the transcriber checks the endpoint against: the
+		// model name is the label a transcript carries, the SHA256 is the artifact
+		// comparison that decides whether audio is sent at all. Either one empty would
+		// leave a transcriber that cannot detect what it exists to catch, so refuse
+		// instead of building it. Config validation rejects these combinations too.
+		if strings.TrimSpace(cfg.WhisperSidecarSpec.ModelName) == "" {
 			return classify(FailureUnsupported, fmt.Errorf("whisper sidecar is enabled but voice.whisper_sidecar_model_name is unset"))
 		}
-		s.transcriber = NewWhisperServerTranscriber(cfg.WhisperSidecarBaseURL, cfg.WhisperSidecarModelName, nil)
+		if strings.TrimSpace(cfg.WhisperSidecarSpec.SHA256) == "" {
+			return classify(FailureUnsupported, fmt.Errorf("whisper sidecar is enabled but voice.whisper_sidecar_sha256 is unset; the endpoint's artifact could not be verified"))
+		}
+		if strings.TrimSpace(cfg.WhisperSidecarBaseURL) == "" {
+			return classify(FailureUnavailable, fmt.Errorf("whisper sidecar is enabled but its endpoint address is unset"))
+		}
+		s.transcriber = NewWhisperServerTranscriber(cfg.WhisperSidecarBaseURL, cfg.WhisperSidecarSpec.ModelName, cfg.WhisperSidecarSpec.SHA256, nil)
 		return nil
 	}
 	switch cfg.STTBackend {

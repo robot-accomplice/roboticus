@@ -76,6 +76,42 @@ func TestCheckLocalSpeechBackends_ReportsAMissingExecutableAndModel(t *testing.T
 	}
 }
 
+// WHY: with the bundled whisper sidecar on, the mechanic used to report an affirmative green on a
+// box that cannot transcribe at all. The exec-per-call problems were suppressed (correctly - that
+// binary is off the path) but nothing took their place, and stt_backend was read verbatim so a box
+// with `stt_backend = "openai"` plus the sidecar on also reported "no local backends to check"
+// while every transcript was in fact being produced locally. Both halves are asserted here: the
+// sidecar's own missing artifacts ARE a finding, and it counts as the local STT backend it is.
+func TestCheckLocalSpeechBackends_ReportsAnEnabledSidecarThatCannotRun(t *testing.T) {
+	cfg := voiceCfg(t, "openai", "openai", "", "")
+	cfg.Database.Path = filepath.Join(t.TempDir(), "state.db") // an instance dir with no whisper artifacts
+	cfg.Voice.WhisperSidecarEnable = true
+	cfg.Voice.WhisperSidecarRepo = "ggerganov/whisper.cpp"
+	cfg.Voice.WhisperSidecarRevision = "0123456789abcdef0123456789abcdef01234567"
+	cfg.Voice.WhisperSidecarFile = "ggml-base.en.bin"
+	cfg.Voice.WhisperSidecarSHA256 = "b1c4a2e5"
+	cfg.Voice.WhisperSidecarModelName = "whisper-base.en"
+
+	d := capabilityDomain{cfg: cfg}
+	var report DomainReport
+	var analysis CapabilityAnalysis
+	d.checkLocalSpeechBackends(&report, &analysis)
+
+	if len(report.Proposed) == 0 {
+		t.Fatal("the sidecar is enabled and neither whisper-server nor its model is installed, yet the mechanic reports the box healthy")
+	}
+	joined := ""
+	for _, p := range report.Proposed {
+		joined += p.Summary
+	}
+	if !strings.Contains(joined, voice.BackendWhisperServer) {
+		t.Errorf("a finding must name the whisper sidecar backend; got %q", joined)
+	}
+	if analysis.SpeechBackendsChecked != 1 {
+		t.Errorf("SpeechBackendsChecked = %d, want 1: the sidecar owns speech-to-text whatever stt_backend says", analysis.SpeechBackendsChecked)
+	}
+}
+
 // WHY THE VERDICT IS DELEGATED. This check first re-implemented the lookup and searched PATH for
 // `whisper-cli` only, while the runtime's ResolveWhisperCPPExecutable also accepts `whisper` — a
 // box with a working install would have been reported broken. The verdict must come from the same

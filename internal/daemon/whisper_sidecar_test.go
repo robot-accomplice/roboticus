@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -19,6 +20,7 @@ import (
 
 	"roboticus/internal/core"
 	"roboticus/internal/llm"
+	"roboticus/internal/proc"
 	"roboticus/internal/voice"
 )
 
@@ -142,11 +144,12 @@ func pollUntil(t *testing.T, timeout time.Duration, what string, cond func() boo
 // enabled, artifacts provisioned, a reachable server -> the transcriber the daemon
 // exposes IS the sidecar-backed one, end to end through the real supervised process.
 //
-// It also pins the thing this task exists to prevent: stock whisper-server reports no
-// loaded model, so the transcriber's model-mismatch guard would be a dormant seam that
-// can never fire in production. The daemon therefore OWNS the endpoint the transcriber
-// talks to and answers /health with the model it launched - asserted here both ways
-// (matching name transcribes, mismatched name refuses).
+// It also pins the thing this task exists to prevent: stock whisper-server reports
+// nothing about what it loaded, so a transcriber pointed at it would have nothing to
+// verify. The daemon therefore OWNS the endpoint the transcriber talks to and attests
+// the model it launched plus the digest it measured off that model file - asserted here
+// in all three directions (a matching pin transcribes, a mismatched model name refuses,
+// a mismatched artifact digest refuses).
 func TestWhisperSidecar_TranscribesThroughTheDaemonOwnedEndpoint(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the stand-in whisper-server is a /bin/sh script")
@@ -171,8 +174,9 @@ func TestWhisperSidecar_TranscribesThroughTheDaemonOwnedEndpoint(t *testing.T) {
 
 	baseURL := llm.SidecarBaseURL(attestPort)
 	var health struct {
-		Status string `json:"status"`
-		Model  string `json:"model"`
+		Status         string `json:"status"`
+		Model          string `json:"model"`
+		ArtifactSHA256 string `json:"artifact_sha256"`
 	}
 	pollUntil(t, 20*time.Second, "the whisper sidecar to report healthy", func() bool {
 		resp, err := http.Get(baseURL + "/health") //nolint:noctx // bounded by the poll deadline
@@ -189,6 +193,14 @@ func TestWhisperSidecar_TranscribesThroughTheDaemonOwnedEndpoint(t *testing.T) {
 		t.Fatalf("/health model = %q, want the launched model %q; without it the transcriber's mismatch guard can never fire",
 			health.Model, cfg.Voice.WhisperSidecarModelName)
 	}
+	// The attested digest must be MEASURED off the provisioned file. writePinnedWhisperModel
+	// hashed the bytes it wrote and pinned the config to that value, so the two agree here -
+	// but the daemon reached its value by re-reading the artifact, which is what lets the
+	// comparison fail when the file on disk is not the one the caller pinned.
+	if health.ArtifactSHA256 != cfg.Voice.WhisperSidecarSHA256 {
+		t.Fatalf("/health artifact_sha256 = %q, want the digest measured off the provisioned model %q",
+			health.ArtifactSHA256, cfg.Voice.WhisperSidecarSHA256)
+	}
 	if got := d.WhisperSidecarState(); got != "healthy" {
 		t.Errorf("WhisperSidecarState = %q, want healthy", got)
 	}
@@ -202,7 +214,7 @@ func TestWhisperSidecar_TranscribesThroughTheDaemonOwnedEndpoint(t *testing.T) {
 		t.Errorf("whisper-server argv %q must name the pinned model %q and the upstream port %d", argv, wantModel, upstreamPort)
 	}
 
-	res, err := voice.NewWhisperServerTranscriber(baseURL, cfg.Voice.WhisperSidecarModelName, nil).
+	res, err := voice.NewWhisperServerTranscriber(baseURL, cfg.Voice.WhisperSidecarModelName, cfg.Voice.WhisperSidecarSHA256, nil).
 		Transcribe(ctx, voice.TranscriptionRequest{Audio: []byte("RIFF-audio"), Format: voice.AudioWav})
 	if err != nil {
 		t.Fatalf("transcribe through the daemon-owned endpoint: %v", err)
@@ -214,9 +226,28 @@ func TestWhisperSidecar_TranscribesThroughTheDaemonOwnedEndpoint(t *testing.T) {
 		t.Errorf("transcript attributed to backend %q model %q, want %q/%q", res.Backend, res.Model, voice.BackendWhisperServer, cfg.Voice.WhisperSidecarModelName)
 	}
 
-	if _, err := voice.NewWhisperServerTranscriber(baseURL, "some-other-whisper", nil).
+	if _, err := voice.NewWhisperServerTranscriber(baseURL, "some-other-whisper", cfg.Voice.WhisperSidecarSHA256, nil).
 		Transcribe(ctx, voice.TranscriptionRequest{Audio: []byte("RIFF-audio"), Format: voice.AudioWav}); err == nil {
 		t.Fatal("a transcriber pinned to a different model must be refused by the attested /health, not served")
+	}
+	// The digest half of the same refusal, and the one that can fail for a REAL in-process
+	// reason: the caller's pin is a different artifact than the bytes the daemon measured.
+	otherDigest := strings.Repeat("a", len(cfg.Voice.WhisperSidecarSHA256))
+	if _, err := voice.NewWhisperServerTranscriber(baseURL, cfg.Voice.WhisperSidecarModelName, otherDigest, nil).
+		Transcribe(ctx, voice.TranscriptionRequest{Audio: []byte("RIFF-audio"), Format: voice.AudioWav}); err == nil {
+		t.Fatal("a transcriber pinned to a different artifact digest must be refused by the attested /health, not served")
+	}
+
+	// Every proxied response carries exactly ONE Content-Type. The daemon sets its own on
+	// the branches it answers itself; setting it before delegating gives ReverseProxy's
+	// header copy something to ADD to, and every transcription comes back with two.
+	proxied, err := http.Post(baseURL+"/inference", "multipart/form-data; boundary=x", strings.NewReader("")) //nolint:noctx // one immediate probe
+	if err != nil {
+		t.Fatalf("probe the proxied path: %v", err)
+	}
+	defer func() { _ = proxied.Body.Close() }()
+	if got := proxied.Header.Values("Content-Type"); len(got) != 1 {
+		t.Errorf("proxied response Content-Type = %v, want exactly one value", got)
 	}
 }
 
@@ -264,18 +295,147 @@ func TestWhisperSidecar_DisabledIsANoop(t *testing.T) {
 	waitWithTimeout(t, &d.wg)
 }
 
+// TestWhisperSidecar_BlockedEndpointGetsNoAudio is the executable form of the reason
+// the daemon binds the transcriber-facing port itself.
+//
+// A foreign listener holds that port before the daemon starts - realistically a second
+// roboticus instance, or a stock whisper-server someone runs by hand. The sidecar
+// records blocked and spawns nothing, which was never the dangerous half: the danger is
+// that the transcriber is pointed at that port regardless, and a stock whisper-server
+// answers /health with a bare status. If a missing attestation counted as trust, audio
+// would be transcribed by a process this daemon did not start and the transcript would
+// come back labelled with the configured model.
+//
+// So the assertions are (a) the state says blocked, and (b) the transcriber built the
+// way production builds it sends the squatter NOTHING.
+func TestWhisperSidecar_BlockedEndpointGetsNoAudio(t *testing.T) {
+	dir := t.TempDir()
+	cfg := whisperTestConfig(t, dir, true)
+	writePinnedWhisperModel(t, cfg)
+	fakeWhisperServer(t, whisperSidecarBinaryPath(cfg), filepath.Join(dir, "argv"), freePort(t))
+
+	// A STOCK whisper-server: it answers /health with a status and names nothing, which
+	// is the whole point - it cannot attest, so it must not be trusted.
+	inferenceCalled := make(chan struct{}, 1)
+	squatter := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/inference" {
+			select {
+			case inferenceCalled <- struct{}{}:
+			default:
+			}
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{"status": "ok"})
+	}))
+	defer squatter.Close()
+	squatterPort := squatter.Listener.Addr().(*net.TCPAddr).Port
+
+	t.Setenv(llm.EnvWhisperSidecarPort, strconv.Itoa(squatterPort))
+	t.Setenv(llm.EnvWhisperUpstreamPort, strconv.Itoa(freePort(t)))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	d := &Daemon{cfg: cfg}
+	d.startWhisperSidecar(ctx)
+	t.Cleanup(func() {
+		cancel()
+		waitWithTimeout(t, &d.wg)
+	})
+	pollUntil(t, 10*time.Second, "the whisper sidecar to report blocked", func() bool {
+		return d.WhisperSidecarState() == whisperSidecarStateBlocked
+	})
+
+	svc, err := voice.NewTranscriptionService(voice.ConfigFromCore(*cfg))
+	if err != nil {
+		t.Fatalf("build the transcriber the way the runtime does: %v", err)
+	}
+	res, err := svc.Transcribe(ctx, voice.TranscriptionRequest{Audio: []byte("RIFF-audio"), Format: voice.AudioWav})
+	if err == nil {
+		t.Fatalf("transcription succeeded against a foreign listener: %#v", res)
+	}
+	select {
+	case <-inferenceCalled:
+		t.Fatal("audio was POSTed to the process holding the transcriber-facing port; a blocked sidecar must fail CLOSED")
+	default:
+	}
+}
+
+// TestWhisperAttest_UpstreamFailureIsNamed: with no ErrorHandler, net/http/httputil
+// answers an upstream failure with a bare 502 and an EMPTY body, and writes its only
+// diagnostic to the standard log package on stderr - past zerolog and past the
+// observability ring buffer. The transcriber then reports "whisper-server transcribe
+// 502: " and the cause exists nowhere the operator can read it.
+func TestWhisperAttest_UpstreamFailureIsNamed(t *testing.T) {
+	dead, err := url.Parse(llm.SidecarBaseURL(freePort(t))) // nothing is listening there
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &whisperAttestHandler{
+		attestation: whisperAttestation{ModelName: "whisper-base.en", ArtifactSHA256: "deadbeef"},
+		healthy:     func() bool { return true },
+		upstream:    whisperUpstreamProxy(dead),
+	}
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/inference", strings.NewReader("audio")))
+
+	if rec.Code != http.StatusBadGateway {
+		t.Errorf("status = %d, want %d", rec.Code, http.StatusBadGateway)
+	}
+	var body struct {
+		Status string `json:"status"`
+		Error  string `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("upstream failure body %q is not the JSON the transcriber can read: %v", rec.Body.String(), err)
+	}
+	if body.Error == "" {
+		t.Error("the 502 body names no cause; the operator is left with a bare status and nothing to act on")
+	}
+	if got := rec.Header().Values("Content-Type"); len(got) != 1 || got[0] != whisperAttestContentType {
+		t.Errorf("Content-Type = %v, want exactly [%s]", got, whisperAttestContentType)
+	}
+}
+
+// TestWhisperAttest_EndpointLossIsReported: if the endpoint stops serving on its own,
+// the port is released while whisper-server keeps running. A daemon that kept reporting
+// healthy there would be describing a sidecar nothing can reach, and the released port
+// is exactly what a foreign listener would take next. The loss must come back to the
+// caller so it can stop the child and correct the reported state.
+func TestWhisperAttest_EndpointLossIsReported(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ln.Close(); err != nil { // Serve on a closed listener returns immediately
+		t.Fatal(err)
+	}
+	sup := proc.NewSupervisor(proc.Options{Command: "/nonexistent"}, proc.SupervisorConfig{})
+	lost := make(chan struct{})
+	d := &Daemon{}
+	d.serveWhisperAttest(context.Background(), ln, sup, whisperAttestation{ModelName: "m", ArtifactSHA256: "d"}, freePort(t), func() {
+		close(lost)
+	})
+	select {
+	case <-lost:
+	default:
+		t.Fatal("the endpoint stopped serving and the caller was never told; the sidecar would keep reporting healthy on a released port")
+	}
+}
+
 // TestWhisperAttestHealth_ClaimsNoModelWhileTheChildIsDown: the attested model name is
 // only true while the process the daemon started is actually serving. If the child is
 // down the endpoint must report unavailable and name NO model, so a stale claim can
 // never authorize a transcript.
 func TestWhisperAttestHealth_ClaimsNoModelWhileTheChildIsDown(t *testing.T) {
-	h := &whisperAttestHandler{modelName: "whisper-base.en", healthy: func() bool { return false }}
+	h := &whisperAttestHandler{
+		attestation: whisperAttestation{ModelName: "whisper-base.en", ArtifactSHA256: "deadbeef"},
+		healthy:     func() bool { return false },
+	}
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/health", nil))
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Errorf("status = %d, want %d while the supervised child is not serving", rec.Code, http.StatusServiceUnavailable)
 	}
-	if strings.Contains(rec.Body.String(), "whisper-base.en") {
-		t.Errorf("body %q names a model while the child is down; the daemon may only attest a LIVE process", rec.Body.String())
+	if strings.Contains(rec.Body.String(), "whisper-base.en") || strings.Contains(rec.Body.String(), "deadbeef") {
+		t.Errorf("body %q attests a model or artifact while the child is down; the daemon may only attest a LIVE process", rec.Body.String())
 	}
 }

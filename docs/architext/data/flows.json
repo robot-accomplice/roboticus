@@ -2632,7 +2632,7 @@
     {
       "id": "whisper-sidecar-startup",
       "name": "Bundled whisper.cpp sidecar provisioning and startup",
-      "summary": "With [voice].whisper_sidecar_enable on, the daemon provisions the SHA256-pinned whisper ggml model, takes ownership of the transcriber-facing loopback endpoint, and supervises whisper-server on a private upstream port. The endpoint the transcriber talks to is served by the DAEMON, which answers /health with the model it launched, because stock whisper-server reports no loaded model and the transcriber's model-mismatch guard would otherwise be unable to fire.",
+      "summary": "With [voice].whisper_sidecar_enable on, the daemon provisions the SHA256-pinned whisper ggml model, takes ownership of the transcriber-facing loopback endpoint, and supervises whisper-server on a private upstream port. The endpoint the transcriber talks to is served by the DAEMON, which answers /health with the model it launched and the SHA256 it measured off that model file, because stock whisper-server reports nothing about what it loaded and the transcriber would otherwise have nothing to verify.",
       "trigger": "Daemon subsystem startup (startWhisperSidecar), when the whisper sidecar is enabled and its pinned spec is complete.",
       "actors": [
         "daemon-runtime",
@@ -2706,10 +2706,10 @@
           "id": "attest-launched-model",
           "from": "whisper-sidecar-process",
           "to": "stt-service",
-          "action": "answer /health with the launched model while the child is serving",
+          "action": "attest the launched model and the measured artifact digest while the child is serving",
           "kind": "return",
           "returnOf": "own-endpoint",
-          "summary": "The transcriber probes /health before every transcription and refuses when the reported model differs from the configured one, so a mismatch is detected instead of assumed away; no model is named while the child is down.",
+          "summary": "The transcriber requires this attestation before every transcription and refuses when the measured digest or the model name differs from the configured pin, or when the endpoint attests nothing at all; the digest is read off the model file rather than echoed from config, so a stale or swapped artifact is caught. Nothing is attested while the child is down.",
           "data": [
             "runtime-config",
             "telemetry"
@@ -2731,25 +2731,31 @@
       "guarantees": [
         "Disabled by default: an install that never enabled the sidecar spawns nothing and binds nothing.",
         "The model is SHA256-verified before whisper-server is allowed to load it, and the destination filename is flattened so a remote catalog path cannot escape the instance directory.",
-        "The model name the transcriber verifies against is asserted by the daemon that chose, verified and launched that model file, and only while the supervised child is serving.",
-        "The transcriber-facing port is bound by the daemon itself, so transcription cannot silently land on a foreign whisper-server holding that port."
+        "The attestation is asserted by the daemon that chose, verified and launched that model file, and only while the supervised child is serving. Its digest is MEASURED off the provisioned file rather than echoed from configuration, so it is capable of disagreeing with the caller's pin.",
+        "The transcriber sends audio only to an endpoint that attests the artifact digest it pinned, so a foreign listener holding the transcriber-facing port (a stock whisper-server, or a second instance on default ports) receives nothing. This holds in processes with no daemon at all, such as `roboticus media transcribe`, where the refusal names the endpoint that failed to attest."
       ],
       "failureBehavior": [
         "Missing whisper-server binary, an incomplete pin, or a failed model download leave the sidecar down with WhisperSidecarState reporting unprovisioned; the rest of the daemon is unaffected.",
-        "A transcriber-facing port already held by another process records blocked and nothing is spawned.",
-        "A crashed whisper-server is restarted by the supervisor behind the stable endpoint, which answers 503 and names no model while it is down."
+        "A transcriber-facing port already held by another process records blocked and nothing is spawned; the transcriber then refuses that endpoint because it cannot attest the pinned artifact.",
+        "A crashed whisper-server is restarted by the supervisor behind the stable endpoint, which answers 503 and attests nothing while it is down.",
+        "An endpoint that stops serving on its own takes the supervised child down with it and records blocked, rather than leaving a healthy-looking sidecar behind a released port.",
+        "An upstream failure on the proxied path is logged through zerolog and answered with a JSON body naming the failure, instead of a bare empty 502."
       ],
       "observability": [
         "Provisioning status, the endpoint bind, supervisor health transitions and whisper-server start diagnostics are logged; the local-runtime sidecar snapshot reports the whisper state (proc state, or unprovisioned/blocked when an enabled sidecar is down)."
       ],
       "knownGaps": [
-        "whisper-server exposes no loaded-model field anywhere in its HTTP surface, so the chain of custody is the SHA256-verified file plus the launch argv: the daemon attests what it launched, not what the third-party binary internally loaded.",
+        "whisper-server exposes no loaded-model field anywhere in its HTTP surface, so the chain of custody is the measured, SHA256-verified file plus the launch argv: the daemon attests liveness and artifact identity, not what the third-party binary internally loaded.",
         "The whisper-server binary itself is installed by packaging (like llama-server) rather than fetched at runtime; an install without it reports unprovisioned."
       ],
       "verification": [
-        "internal/daemon whisper sidecar lifecycle tests: end-to-end transcription through the attested endpoint against a real supervised child, plus the unprovisioned and disabled no-op paths",
+        "internal/daemon whisper sidecar lifecycle tests: end-to-end transcription through the attested endpoint against a real supervised child, plus the unprovisioned, disabled and blocked paths",
+        "internal/daemon blocked-endpoint test: a stock whisper-server stand-in holds the transcriber-facing port and receives no audio",
+        "internal/daemon endpoint-loss test: an endpoint that stops serving reports the loss to its caller",
         "internal/daemon whisper provisioning-wired test (the fetcher has a live non-test caller)",
-        "internal/voice sidecar transcriber selection and readiness tests"
+        "internal/voice sidecar transcriber selection, attestation and readiness tests",
+        "internal/llm whisper sidecar port-constant test",
+        "internal/mechanic enabled-sidecar capability test"
       ]
     }
   ]

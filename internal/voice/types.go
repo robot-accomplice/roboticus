@@ -71,11 +71,14 @@ type Config struct {
 	// WhisperSidecarEnable selects the roboticus-managed whisper.cpp sidecar as THE
 	// transcriber: a daemon-owned long-running process instead of an exec-per-call
 	// whisper.cpp binary the operator installed. WhisperSidecarBaseURL is the
-	// daemon-owned endpoint it is reached at, and WhisperSidecarModelName is the
-	// config-pinned model the transcriber verifies that endpoint against.
-	WhisperSidecarEnable    bool
-	WhisperSidecarBaseURL   string
-	WhisperSidecarModelName string
+	// daemon-owned endpoint it is reached at, and WhisperSidecarSpec is the pinned
+	// artifact the transcriber requires that endpoint to attest before sending audio.
+	// The whole spec is carried rather than a copy of two of its fields: the model
+	// name labels transcripts, the SHA256 is the integrity comparison, and the file
+	// name is where readiness looks for the provisioned artifact.
+	WhisperSidecarEnable  bool
+	WhisperSidecarBaseURL string
+	WhisperSidecarSpec    WhisperSpec
 
 	FFmpegPath     string
 	InputDeviceID  string
@@ -100,18 +103,21 @@ func ConfigFromCore(cfg core.Config) Config {
 		WhisperPath:      cfg.Voice.WhisperPath,
 		WhisperModelPath: cfg.Voice.WhisperModelPath,
 		// The base URL is derived from the shared port helper the daemon binds, so the
-		// two sides cannot disagree about where the sidecar lives.
-		WhisperSidecarEnable:    cfg.Voice.WhisperSidecarEnable,
-		WhisperSidecarBaseURL:   llm.WhisperSidecarBaseURL(),
-		WhisperSidecarModelName: cfg.Voice.WhisperSidecarModelName,
-		FFmpegPath:              cfg.Voice.FFmpegPath,
-		InputDeviceID:           cfg.Voice.InputDeviceID,
-		OutputDeviceID:          cfg.Voice.OutputDeviceID,
-		RuntimeDir:              core.InstanceDir(&cfg),
-		SampleRate:              cfg.Voice.SampleRate,
-		MinConfidence:           cfg.Voice.MinConfidence,
-		APIKey:                  "",
-		APIBaseURL:              cfg.Voice.APIBaseURL,
+		// two sides cannot disagree about where the sidecar lives. Knowing the address
+		// confers no trust on whoever answers there: this mapping runs in processes with
+		// no daemon at all (`roboticus media transcribe`), so the transcriber requires
+		// the endpoint to attest the pinned artifact before it sends any audio.
+		WhisperSidecarEnable:  cfg.Voice.WhisperSidecarEnable,
+		WhisperSidecarBaseURL: llm.WhisperSidecarBaseURL(),
+		WhisperSidecarSpec:    cfg.Voice.WhisperSidecarSpec(),
+		FFmpegPath:            cfg.Voice.FFmpegPath,
+		InputDeviceID:         cfg.Voice.InputDeviceID,
+		OutputDeviceID:        cfg.Voice.OutputDeviceID,
+		RuntimeDir:            core.InstanceDir(&cfg),
+		SampleRate:            cfg.Voice.SampleRate,
+		MinConfidence:         cfg.Voice.MinConfidence,
+		APIKey:                "",
+		APIBaseURL:            cfg.Voice.APIBaseURL,
 	}
 }
 

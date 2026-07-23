@@ -9,9 +9,15 @@
 
 package voice
 
+import (
+	"os"
+
+	"roboticus/internal/llm"
+)
+
 // BackendProblem is one configured local backend that cannot run, in operator terms.
 type BackendProblem struct {
-	// Backend is the normalized backend name (whisper.cpp, piper).
+	// Backend is the normalized backend name (whisper.cpp, whisper-server, piper).
 	Backend string
 	// Role is "speech-to-text" or "text-to-speech".
 	Role string
@@ -40,9 +46,12 @@ func LocalBackendProblems(cfg Config) []BackendProblem {
 	// With the bundled sidecar enabled, the operator-supplied whisper.cpp binary and
 	// model are no longer on the transcription path (see configureTranscriber), so
 	// reporting them missing would flag a perfectly working box as broken - the exact
-	// failure this file's header describes. The sidecar's own readiness is the daemon's
-	// WhisperSidecarState, which is a running-process fact this path-only check cannot
-	// answer.
+	// failure this file's header describes. Suppressing them with nothing in their
+	// place is the OTHER half of that failure, and worse: an enabled sidecar whose
+	// artifacts are absent cannot transcribe at all, and reporting no problem would be
+	// an affirmative green on a box with no speech-to-text. So the sidecar's own
+	// artifacts are checked here instead.
+	out = append(out, whisperSidecarProblems(cfg)...)
 	if !cfg.WhisperSidecarEnable && NormalizeBackend(cfg.STTBackend) == BackendWhisperCPP {
 		if _, err := ResolveWhisperCPPExecutable(cfg.WhisperPath); err != nil {
 			out = append(out, BackendProblem{
@@ -73,6 +82,47 @@ func LocalBackendProblems(cfg Config) []BackendProblem {
 				ConfigKey: "voice.tts_model", Detail: err.Error(),
 			})
 		}
+	}
+	return out
+}
+
+// whisperSidecarProblems reports why an ENABLED bundled sidecar could not transcribe on
+// this box, from the same paths the daemon provisions and launches (llm owns that
+// layout so there is one copy of it, not one per package).
+//
+// What it can answer is what it answers: the pin is complete, whisper-server is on
+// disk, and the pinned model file is on disk. Whether the daemon has the endpoint bound
+// and the child serving is a running-process fact this path-only check cannot settle -
+// that is WhisperSidecarState on the readiness surface - and guessing at it here would
+// be the guess this package declines to make.
+func whisperSidecarProblems(cfg Config) []BackendProblem {
+	if !cfg.WhisperSidecarEnable {
+		return nil
+	}
+	if !cfg.WhisperSidecarSpec.IsConfigured() {
+		return []BackendProblem{{
+			Backend: BackendWhisperServer, Role: roleSTT,
+			ConfigKey: "voice.whisper_sidecar_enable",
+			Detail:    "the whisper sidecar is enabled but its pinned spec is incomplete, so nothing can be provisioned or verified",
+		}}
+	}
+	var out []BackendProblem
+	if _, err := os.Stat(llm.WhisperSidecarBinaryPath(cfg.RuntimeDir)); err != nil {
+		out = append(out, BackendProblem{
+			Backend: BackendWhisperServer, Role: roleSTT,
+			ConfigKey: "voice.whisper_sidecar_enable",
+			Detail:    err.Error(),
+		})
+	}
+	// The model is a separate artifact from the executable, exactly as on the
+	// exec-per-call path: a provisioned binary with no weights beside it is installed
+	// and unusable.
+	if _, err := os.Stat(llm.WhisperSidecarModelPath(cfg.RuntimeDir, cfg.WhisperSidecarSpec.File)); err != nil {
+		out = append(out, BackendProblem{
+			Backend: BackendWhisperServer, Role: roleSTT,
+			ConfigKey: "voice.whisper_sidecar_file",
+			Detail:    err.Error(),
+		})
 	}
 	return out
 }

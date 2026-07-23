@@ -57,11 +57,20 @@ func (d capabilityDomain) checkLocalSpeechBackends(report *DomainReport, a *Capa
 
 // localSpeechBackendCount reports how many of the two speech roles are configured to a LOCAL
 // backend, which is how many this domain can answer for at all.
+//
+// The bundled whisper sidecar OWNS speech-to-text when it is enabled, whatever stt_backend
+// says (voice.configureTranscriber selects it unconditionally). Reading stt_backend verbatim
+// would report "no local backends to check" on a box whose transcription is entirely local,
+// which is the same lie in the other direction as reporting a working box broken.
 func localSpeechBackendCount(cfg *core.Config) int {
 	n := 0
-	for _, backend := range []string{cfg.Voice.STTBackend, cfg.Voice.TTSBackend} {
+	backends := []string{cfg.Voice.STTBackend, cfg.Voice.TTSBackend}
+	if cfg.Voice.WhisperSidecarEnable {
+		backends[0] = voice.BackendWhisperServer
+	}
+	for _, backend := range backends {
 		switch voice.NormalizeBackend(backend) {
-		case voice.BackendWhisperCPP, voice.BackendPiper, voice.BackendMacOSSay:
+		case voice.BackendWhisperCPP, voice.BackendWhisperServer, voice.BackendPiper, voice.BackendMacOSSay:
 			n++
 		}
 	}

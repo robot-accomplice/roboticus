@@ -112,7 +112,7 @@ func ProvisionGGUF(ctx context.Context, spec GGUFSpec, destPath string, client *
 		return fmt.Errorf("refusing to provision GGUF with unsafe filename %q", spec.File)
 	}
 
-	if existing, err := fileSHA256(destPath); err == nil {
+	if existing, err := FileSHA256(destPath); err == nil {
 		if existing == spec.SHA256 {
 			emitStatus(onStatus, "already provisioned")
 			return nil
@@ -180,9 +180,12 @@ func downloadGGUF(ctx context.Context, spec GGUFSpec, w io.Writer, client *http.
 	return nil
 }
 
-// fileSHA256 returns the lowercase-hex SHA256 of a file, or an error if it
-// cannot be read.
-func fileSHA256(path string) (string, error) {
+// FileSHA256 returns the lowercase-hex SHA256 of a file, or an error if it
+// cannot be read. It is exported because it is the MEASURED digest of the bytes
+// on disk: the whisper sidecar attests this value rather than echoing its own
+// configured pin, which is what makes the transcriber's comparison capable of
+// failing (see internal/daemon/whisper_attest.go).
+func FileSHA256(path string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return "", err

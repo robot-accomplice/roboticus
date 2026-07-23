@@ -22,8 +22,9 @@ const BackendWhisperServer = "whisper-server"
 
 const (
 	// whisperServerHealthPath is whisper-server's readiness endpoint. Stock
-	// whisper.cpp answers it with {"status":"ok"}; the bundled sidecar additionally
-	// names the loaded model there so the transcriber can verify it before use.
+	// whisper.cpp answers it with {"status":"ok"} and nothing else; the
+	// daemon-owned endpoint additionally attests the launched model and the digest
+	// measured off its file, which is what the transcriber verifies before use.
 	whisperServerHealthPath = "/health"
 	// whisperServerInferencePath is whisper-server's transcription endpoint.
 	whisperServerInferencePath = "/inference"
@@ -42,43 +43,48 @@ const (
 // model provider.
 //
 // modelName is the config-pinned model every transcript is attributed to
-// (WhisperSpec.ModelName). Before transcribing, the transcriber probes the
-// sidecar and, if the sidecar reports which model it loaded, refuses to
-// transcribe when that disagrees with modelName. This is the anti-ambiguity
-// rule: config said one model, the endpoint served another, and only the
-// endpoint tells the truth. See the model-verification note on Transcribe for
-// what happens when a stock sidecar reports no model at all.
+// (WhisperSpec.ModelName); artifactSHA256 is that spec's pinned content hash.
+// Before sending any audio the transcriber requires the endpoint to ATTEST both
+// (see verifyAttestation). Nothing about knowing the endpoint's address confers
+// trust on whoever answers there, so an endpoint that does not attest gets no
+// audio at all.
 type WhisperServerTranscriber struct {
-	baseURL   string
-	modelName string
-	client    *http.Client
+	baseURL        string
+	modelName      string
+	artifactSHA256 string
+	client         *http.Client
 }
 
 // NewWhisperServerTranscriber wires a transcriber to the sidecar at baseURL,
-// attributing every transcript to modelName and issuing HTTP calls through hc.
-func NewWhisperServerTranscriber(baseURL, modelName string, hc *http.Client) *WhisperServerTranscriber {
+// requiring it to attest artifactSHA256, attributing every transcript to
+// modelName and issuing HTTP calls through hc.
+func NewWhisperServerTranscriber(baseURL, modelName, artifactSHA256 string, hc *http.Client) *WhisperServerTranscriber {
 	if hc == nil {
 		hc = http.DefaultClient
 	}
 	return &WhisperServerTranscriber{
-		baseURL:   strings.TrimRight(strings.TrimSpace(baseURL), "/"),
-		modelName: strings.TrimSpace(modelName),
-		client:    hc,
+		baseURL:        strings.TrimRight(strings.TrimSpace(baseURL), "/"),
+		modelName:      strings.TrimSpace(modelName),
+		artifactSHA256: strings.ToLower(strings.TrimSpace(artifactSHA256)),
+		client:         hc,
 	}
 }
 
-// Transcribe verifies the sidecar's loaded model, then POSTs the audio to it and
-// returns the transcript labelled with the configured model.
+// Transcribe requires the endpoint to attest the pinned artifact, then POSTs the
+// audio to it and returns the transcript labelled with the configured model.
 //
-// Model verification: whisper.cpp's stock whisper-server exposes no loaded-model
-// name (no /models or /props endpoint; /inference does not echo it; /health
-// returns only a status). So verification depends on the sidecar reporting its
-// model via /health. When it does and the reported model differs from the
-// configured one, this fails closed and names both models rather than
-// transcribing against an unknown model. When a stock sidecar reports no model,
-// the transcriber trusts the authoritative name it was launched with (the sidecar
-// owner is responsible for launching whisper-server with the pinned model file)
-// rather than silently dropping the output label.
+// Why an attestation and not a probe: whisper.cpp's stock whisper-server exposes
+// no loaded-model name (no /models or /props endpoint; /inference does not echo
+// it; /health returns only a status). The roboticus daemon therefore fronts it
+// with an endpoint that reports the model it launched and the SHA256 it measured
+// off that model file. An endpoint that cannot produce that attestation is not
+// the daemon-owned one - it is a stock whisper-server, another instance, or an
+// unrelated listener that happens to hold the port - and it gets no audio.
+//
+// What this establishes: the endpoint is live, and the artifact behind it is the
+// one this caller pinned. What it does NOT establish is what whisper-server
+// internally loaded; no endpoint it exposes can answer that, so the chain of
+// custody ends at the measured file plus the launch argv.
 func (w *WhisperServerTranscriber) Transcribe(ctx context.Context, req TranscriptionRequest) (*TranscriptionResult, error) {
 	if w == nil {
 		return nil, classify(FailureUnavailable, fmt.Errorf("whisper-server transcriber is nil"))
@@ -88,7 +94,7 @@ func (w *WhisperServerTranscriber) Transcribe(ctx context.Context, req Transcrip
 	}
 	start := time.Now()
 
-	if err := w.verifyLoadedModel(ctx); err != nil {
+	if err := w.verifyAttestation(ctx); err != nil {
 		return nil, err
 	}
 
@@ -109,10 +115,12 @@ func (w *WhisperServerTranscriber) Transcribe(ctx context.Context, req Transcrip
 	}, nil
 }
 
-// verifyLoadedModel probes the sidecar's health endpoint and fails closed if it
-// reports a model other than the configured one. A sidecar that reports no model
-// is trusted against the launched name (see Transcribe's doc comment).
-func (w *WhisperServerTranscriber) verifyLoadedModel(ctx context.Context) error {
+// verifyAttestation probes the endpoint's health path and fails closed unless it
+// attests the pinned artifact: the measured SHA256 must equal the configured pin,
+// and the named model must equal the configured model. A missing attestation is a
+// refusal, never a pass - that is the whole difference between this and trusting
+// whoever holds the port (see Transcribe's doc comment).
+func (w *WhisperServerTranscriber) verifyAttestation(ctx context.Context) error {
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, w.baseURL+whisperServerHealthPath, nil)
 	if err != nil {
 		return classify(FailureBackendFailed, fmt.Errorf("whisper-server health request: %w", err))
@@ -127,13 +135,24 @@ func (w *WhisperServerTranscriber) verifyLoadedModel(ctx context.Context) error 
 		return classify(FailureBackendFailed, fmt.Errorf("whisper-server health %d: %s", resp.StatusCode, readErrBody(resp.Body)))
 	}
 	var health struct {
-		Model string `json:"model"`
+		Model          string `json:"model"`
+		ArtifactSHA256 string `json:"artifact_sha256"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&health); err != nil {
 		return classify(FailureBackendFailed, fmt.Errorf("whisper-server health decode: %w", err))
 	}
+	gotDigest := strings.ToLower(strings.TrimSpace(health.ArtifactSHA256))
+	if gotDigest == "" {
+		return classify(FailureBackendFailed, fmt.Errorf(
+			"the listener at %s attests no artifact, so it is not the roboticus-owned whisper endpoint; refusing to send audio to it",
+			w.baseURL))
+	}
+	if gotDigest != w.artifactSHA256 {
+		return classify(FailureBackendFailed, fmt.Errorf(
+			"whisper sidecar serves artifact %s, config pins %s; refusing to transcribe against a different model file", gotDigest, w.artifactSHA256))
+	}
 	got := strings.TrimSpace(health.Model)
-	if got != "" && got != w.modelName {
+	if got != w.modelName {
 		return classify(FailureBackendFailed, fmt.Errorf("whisper sidecar loaded %q, config pins %q; refusing to transcribe against an unknown model", got, w.modelName))
 	}
 	return nil
