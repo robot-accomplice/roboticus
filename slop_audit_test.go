@@ -30,6 +30,7 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -419,4 +420,74 @@ func itoa(n int) string {
 		n /= 10
 	}
 	return string(b)
+}
+
+// repoRootArtifactExts are file kinds that have no business at the root of a Go module. Each is a
+// one-off session's leftovers rather than a build input: screenshots proving a manual check, an npm
+// lockfile from a Playwright session, a packaged handoff.
+var repoRootArtifactExts = map[string]string{
+	".png":  "a screenshot",
+	".jpg":  "a screenshot",
+	".jpeg": "a screenshot",
+	".gif":  "a screenshot",
+	".zip":  "an archive",
+	".tar":  "an archive",
+	".tgz":  "an archive",
+}
+
+// TestSlopAudit_NoOrphanedArtifactsAtTheRepoRoot keeps one-off session leftovers out of the root.
+//
+// It found 11 screenshots (2.1 MB, zero references from any tracked file), a package-lock.json with
+// no package.json anywhere in the tree — inert, and actively misleading, since `npm ci` fails on it
+// and a reader infers a Node toolchain that does not exist — and half of a two-part UI handoff
+// packet whose other half was never committed (#371).
+//
+// The root is scanned rather than the whole tree because these files are not wrong everywhere: a
+// screenshot that documents a surface belongs in docs/ next to the page it illustrates, and a test
+// fixture belongs in testdata/. It is the root that has no legitimate use for them.
+func TestSlopAudit_NoOrphanedArtifactsAtTheRepoRoot(t *testing.T) {
+	t.Parallel()
+
+	root := repoRootForSlop(t)
+	entries, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatalf("read repo root: %v", err)
+	}
+	var found []string
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		if kind, bad := repoRootArtifactExts[strings.ToLower(filepath.Ext(name))]; bad {
+			// Only TRACKED files: an untracked scratch file in someone's working directory is
+			// their business, and failing on it would make the suite depend on local mess.
+			if isTrackedByGit(t, root, name) {
+				found = append(found, name+"  ("+kind+")")
+			}
+		}
+	}
+	if name := "package-lock.json"; isTrackedByGit(t, root, name) && !fileExists(filepath.Join(root, "package.json")) {
+		found = append(found, name+"  (an npm lockfile with no package.json: `npm ci` fails on it and it implies a toolchain that does not exist)")
+	}
+	sort.Strings(found)
+
+	if len(found) > 0 {
+		t.Errorf("orphaned artifacts committed at the repository root:\n  %s\n\n"+
+			"These are one-off session leftovers. A screenshot documenting a surface belongs in docs/\n"+
+			"beside the page it illustrates; a fixture belongs in testdata/; a screenshot proving a\n"+
+			"one-time check belongs nowhere.", strings.Join(found, "\n  "))
+	}
+}
+
+func isTrackedByGit(t *testing.T, root, name string) bool {
+	t.Helper()
+	cmd := exec.Command("git", "ls-files", "--error-unmatch", name)
+	cmd.Dir = root
+	return cmd.Run() == nil
+}
+
+func fileExists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }

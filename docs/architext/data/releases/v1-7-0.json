@@ -476,10 +476,10 @@
   },
   "counts": {
     "features": 24,
-    "bugFixes": 29,
+    "bugFixes": 30,
     "workstreams": 7,
     "blockers": 1,
-    "complete": 49,
+    "complete": 50,
     "inProgress": 2,
     "planned": 2,
     "stretch": 0
@@ -815,6 +815,17 @@
         "dead-exported-symbol-gate"
       ],
       "summary": "The detector added for #364 found 34 dead exported symbols beyond the eight named there. All 34 removed in the same release rather than carried on the ratchet, plus 7 unexported helpers they orphaned and internal/db/revenue_scoring.go entire (233 lines: every exported symbol in it was dead, and nothing referenced it, not even a test). Two were judged individually rather than swept: ValidateTimestamp was a weaker alternative to the nonce-plus-TTL replay protection A2A actually implements, so it was superseded rather than missing; ProvisionGPUBinary was the unwired substrate of open roadmap #289, recorded on that issue before removal so the gap outlives the code. A third, ZeroizePrivateKey, was NOT dead code but a security function that had never run -- wired instead of deleted. The ratchet is empty."
+    },
+    {
+      "id": "root-artifacts-removed",
+      "title": "Orphaned one-off artifacts removed from the repo root",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "low",
+      "owner": "maintainer",
+      "workstreamId": "audit-remediation",
+      "dependsOn": [],
+      "summary": "11 screenshots (2.1MB, zero references from any tracked file), a package-lock.json with no package.json anywhere in the tree, and 26 files of a two-part UI handoff packet whose other half was never committed. The lockfile was the actively harmful one: npm ci fails on it and a reader infers a Node toolchain that does not exist. A root-artifact guard in the slop audit keeps the class out, scoped to the ROOT and to TRACKED files only -- a screenshot documenting a surface belongs in docs/ beside the page it illustrates, and an untracked scratch file in someone's working directory is not the suite's business. GH #371."
     }
   ],
   "features": [
