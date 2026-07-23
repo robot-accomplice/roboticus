@@ -324,11 +324,18 @@ SOAK_CLONE_EXCLUDE = (
 # run's port check read it as a new failure). Production never sets it, so prod/unrelated
 # processes are never touched (single-instance-only, no-blind-port-kill).
 SOAK_MANAGED_MARKER_ENV = "ROBOTICUS_SOAK_MANAGED"
-# Canonical version-controlled baseline seed (#326 F-full). SOAK_BASELINE=seed clones the
-# config FROM this checked-in file (clean db, reproducible) instead of the drifting live
-# ~/.roboticus-dev. Opt-in during introduction: the default stays "live" until a full-suite
-# soak proves the seed green across all ten runners, then the default flips to "seed".
-SOAK_BASELINE = os.environ.get("SOAK_BASELINE", "live").strip().lower()
+# Canonical version-controlled baseline seed (#326 failure mode 5). The default is "seed":
+# the config, the database and the workspace all start from a known state, so a soak measures
+# the product rather than whatever has accumulated in the live instance since the last run.
+#
+# It was introduced opt-in ("live" default) pending a full-suite proof, and stayed inert as a
+# result -- nothing in scripts/, the justfile or CI ever set it, so every soak kept running
+# against the drifting config the issue exists to stop using. An opt-in fix for a default-path
+# problem is not a fix.
+#
+# SOAK_BASELINE=live restores the old behaviour for a run that deliberately wants to reproduce
+# the operator's live instance (diagnosing a fault that only appears there).
+SOAK_BASELINE = os.environ.get("SOAK_BASELINE", "seed").strip().lower()
 SOAK_BASELINE_SEED = REPO_ROOT / "testdata" / "soak" / "baseline.toml"
 SERVER_START_TIMEOUT = int(os.environ.get("SOAK_SERVER_START_TIMEOUT", "90"))
 # Seconds to wait, after server health, for the bundled embedder sidecar to
@@ -1034,7 +1041,14 @@ def build_isolated_config(mode: str, source_root: Path, isolated_root: Path, hos
     wallet_path = isolated_root / "wallet.enc"
 
     if mode == "clone":
-        if (source_root / "workspace").exists():
+        if SOAK_BASELINE == "seed":
+            # A seed run takes NOTHING from the live instance's workspace. Cloning it was the
+            # last drift channel left open once the config was pinned: no scenario prompt names
+            # a workspace file, and clear_soak_write_fixtures deletes the write fixtures anyway
+            # so a read-back cannot satisfy proof -- so the clone contributed drift and nothing
+            # else. This is the "seed-sourced workspace" the baseline's introduction deferred.
+            workspace_path.mkdir(parents=True, exist_ok=True)
+        elif (source_root / "workspace").exists():
             # Exclude the managed browser's Chrome profile from the clone. v1.6.0's web-actuation
             # runtime persists a dedicated Chrome profile at <workspace>/browser-profile so a login
             # survives a restart; it contains Chrome-managed, non-portable files (RunningChromeVersion,

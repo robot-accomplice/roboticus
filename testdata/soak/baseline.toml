@@ -23,11 +23,39 @@ workspace = "~/.roboticus-soak/workspace"
 path = "~/.roboticus-soak/state.db"
 
 [models]
-# Local-first primary. Each runner overrides this (SOAK_LOCAL_MODEL / per-runner pin);
-# the baseline just needs a coherent, cloud-free default. ollama route -> no bundled
-# chat-host dependency, so the coherence validator is satisfied without local_chat_host.
-primary = "ollama/qwen3:14b"
+# SELF-SUFFICIENT primary: the BUNDLED chat host, which the framework provisions itself from
+# the pinned GGUF below.
+#
+# This used to pin "ollama/qwen3:14b" on the reasoning that an ollama route needs no
+# local_chat_host and so satisfies the coherence validator without one. That satisfied the
+# VALIDATOR while breaking the point of the file: ollama is an external runtime that is not part
+# of this repository and is not installed on every machine that runs a soak (it is absent from
+# the box this was written on). A baseline whose default route depends on software the repo does
+# not ship is not reproducible, and a soak that fails because ollama is missing is precisely the
+# phantom environment failure #326 exists to eliminate -- failure mode 1 reappearing inside the
+# fix for failure mode 5.
+#
+# The bundled host has no such dependency: the GGUF is pinned by repo, revision, file and sha256,
+# and the runtime fetches and verifies it. Runners that need a different route still override
+# this (SOAK_LOCAL_MODEL / per-runner pin); the difference is that the DEFAULT now works
+# unassisted on a clean machine.
+primary = "bundled-llama.cpp/Ministral-8B-Instruct-2410-Q4_K_M.gguf"
 fallbacks = []
+
+[models.local_chat_host]
+# Required by the coherence validator whenever the primary names the bundled host, and required
+# in fact: this is the v1.6.0 littlelamb failure (primary=bundled-chat with enable=false, found
+# only after a 600s timeout) that the validator now rejects in seconds.
+enable = true
+
+[models.local_chat_host.gguf]
+# Pinned by digest so every seed run serves the SAME weights. Without a pin the host falls back
+# to a packaged floor model and reports success while serving something else entirely.
+repo = "bartowski/Ministral-8B-Instruct-2410-GGUF"
+revision = "b4e2ea74eb4eecb178aa88d482c3126b34ad0157"
+file = "Ministral-8B-Instruct-2410-Q4_K_M.gguf"
+sha256 = "bbe8d91c196491b1802b20aba121d2ef38945a8e6c6c6a8710bfd2ef393fe73f"
+size = 4911500096
 
 [models.routing]
 mode = "primary"
