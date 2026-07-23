@@ -452,6 +452,15 @@ Channel adapters use per-channel subsections such as `[channels.telegram]`,
 `[channels.email]`, and `[channels.signal]`. Secrets are stored in the
 Roboticus keystore, not as plaintext TOML values.
 
+**`enabled` is the authority; a stored credential is not.** A channel starts only
+when its `enabled` flag is true. A token sitting in the keystore is a credential
+kept for whenever you want it, never a request for that channel to go live now,
+and nothing infers enablement from one. Telegram previously registered on token
+presence alone while every status surface reported it by the flag, so setting
+`enabled = false` left it fully live and reported off. It now honours the flag
+like every other channel; a token present with the flag unset is reported at boot
+and the channel stays down.
+
 ## `[channels.email]` — Mail Adapter Configuration
 
 | Field | Type | Default | Description |

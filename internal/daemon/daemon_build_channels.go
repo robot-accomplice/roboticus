@@ -48,9 +48,18 @@ type channelRegistrar struct {
 var channelRegistrars = []channelRegistrar{
 	{
 		name: "telegram",
-		// Telegram carries no enabled flag: the keystore token IS the enablement,
-		// so no token means not configured rather than configured-and-broken.
-		enabled:  func(b *daemonBuilder) bool { return b.telegramToken() != "" },
+		// The FLAG is the authority; the token is only a credential.
+		//
+		// This used to register on token presence alone and ignore channels.telegram.enabled
+		// entirely, while statusview, workspacestate, channelstate and the mechanic all treated
+		// that flag as the switch. Setting it false left Telegram fully live and every status
+		// surface reporting it off -- an off switch that did not switch anything off, on the one
+		// channel most likely to be carrying real conversations.
+		//
+		// A stored credential says nothing about whether the operator wants that channel live
+		// right now (operator, 2026-07-23), so nothing here infers enablement from the keystore.
+		// A token with the flag unset means OFF, said out loud at boot rather than guessed at.
+		enabled:  func(b *daemonBuilder) bool { return b.cfg.Channels.Telegram != nil && b.cfg.Channels.Telegram.Enabled },
 		register: (*daemonBuilder).registerTelegram,
 	},
 	{
@@ -97,6 +106,8 @@ func (b *daemonBuilder) telegramToken() string {
 func (b *daemonBuilder) registerTelegram() bool {
 	token := b.telegramToken()
 	if token == "" {
+		log.Warn().Str("keystore_name", channel.DefaultTelegramTokenKeystoreName).
+			Msg("telegram is enabled but no bot token is in the keystore: adapter NOT registered")
 		return false
 	}
 	// Discover allowed chat IDs from existing Telegram sessions in the DB,
@@ -259,6 +270,25 @@ func (b *daemonBuilder) registerEmail() bool {
 func (b *daemonBuilder) registerVoice() bool {
 	log.Warn().Msg("channels.voice.enabled is set but the legacy voice CHANNEL has no adapter: use the top-level [voice] section for speech; no message can arrive on this channel")
 	return false
+}
+
+// warnTelegramTokenWithoutFlag tells the operator, at boot, when a Telegram credential is present
+// and the channel is switched off.
+//
+// It ADVISES; it does not act. The alternative -- treating a stored token as intent to run -- is
+// exactly the inference this design refuses: a credential kept for later is not a request to be
+// live now. But an operator upgrading from the version that registered on token alone would
+// otherwise see Telegram simply stop with no explanation, so the reason is stated rather than left
+// to be discovered.
+func (b *daemonBuilder) warnTelegramTokenWithoutFlag() {
+	if b.cfg.Channels.Telegram != nil && b.cfg.Channels.Telegram.Enabled {
+		return
+	}
+	if b.telegramToken() == "" {
+		return
+	}
+	log.Warn().Msg("a telegram bot token is in the keystore but channels.telegram.enabled is not true: " +
+		"telegram will NOT start. Set enabled = true to run it; the token alone is a stored credential, not a request to go live.")
 }
 
 // recoverStrandedDeliveries returns in-flight rows from a previous unclean

@@ -38,6 +38,8 @@ func (b *daemonBuilder) phaseChannels() {
 
 	// Name the gap out loud rather than leaving the operator to infer it from a channel that
 	// silently never delivers: enabled-but-unwired is a configuration that cannot work.
+	b.warnTelegramTokenWithoutFlag()
+
 	var enabledButUnwired []string
 	for _, reg := range channelRegistrars {
 		if !reg.enabled(b) {

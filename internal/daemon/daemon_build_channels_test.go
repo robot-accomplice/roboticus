@@ -85,3 +85,57 @@ func TestChannelRegistrars_LegacyVoiceReportsNotWired(t *testing.T) {
 		t.Fatal("the legacy voice channel has no adapter: registerVoice must report NOT wired")
 	}
 }
+
+// THE OFF SWITCH MUST SWITCH OFF. Registration used to ignore channels.telegram.enabled and key
+// on keystore-token presence alone, while statusview, workspacestate, channelstate and the
+// mechanic all treated the flag as the switch. An operator setting it false got a fully live
+// Telegram and four status surfaces telling them it was off.
+//
+// A stored credential is not a request to be live: nothing here may infer enablement from a token.
+func TestTelegramRegistrar_FlagIsTheAuthorityNotTheToken(t *testing.T) {
+	reg := registrarNamed(t, "telegram")
+
+	for name, tc := range map[string]struct {
+		cfg  *core.TelegramConfig
+		want bool
+	}{
+		"explicitly enabled":  {cfg: &core.TelegramConfig{Enabled: true}, want: true},
+		"explicitly disabled": {cfg: &core.TelegramConfig{Enabled: false}, want: false},
+		"section absent":      {cfg: nil, want: false},
+	} {
+		cfg := core.DefaultConfig()
+		cfg.Channels.Telegram = tc.cfg
+		b := &daemonBuilder{cfg: &cfg}
+		if got := reg.enabled(b); got != tc.want {
+			t.Errorf("%s: enabled = %v, want %v (the flag decides, never the credential)", name, got, tc.want)
+		}
+	}
+}
+
+// WHY: the mechanic, the status views and the daemon must agree on what "configured" means for a
+// channel. They disagreed for telegram, and the disagreement's cost was a channel reported off
+// while it was carrying messages. This pins them to the same predicate.
+func TestTelegramRegistrar_AgreesWithTheStatusSurfaces(t *testing.T) {
+	reg := registrarNamed(t, "telegram")
+	for _, enabled := range []bool{true, false} {
+		cfg := core.DefaultConfig()
+		cfg.Channels.Telegram = &core.TelegramConfig{Enabled: enabled}
+		b := &daemonBuilder{cfg: &cfg}
+		// This is the predicate statusview/workspacestate/channelstate all use.
+		statusSurfaceView := cfg.Channels.Telegram != nil && cfg.Channels.Telegram.Enabled
+		if reg.enabled(b) != statusSurfaceView {
+			t.Errorf("enabled=%v: the daemon and the status surfaces must not disagree about whether telegram is on", enabled)
+		}
+	}
+}
+
+func registrarNamed(t *testing.T, name string) channelRegistrar {
+	t.Helper()
+	for _, reg := range channelRegistrars {
+		if reg.name == name {
+			return reg
+		}
+	}
+	t.Fatalf("no registrar named %q", name)
+	return channelRegistrar{}
+}

@@ -392,6 +392,17 @@
         "workstreamId": "mechanic-universal-coverage",
         "dependsOn": [],
         "summary": "All 76 internal packages are classified with no honest gap remaining (19 -> 0). The new propose-only LOOPS domain answers the question wiring's ever/never check passes forever: recurring work that still runs but has stopped producing (cron delivering to a gone channel, an overdue or always-failing job, an agency loop proposing nothing, an 'active' session nothing has touched, stale wallet balances, and an inventory of never-fired guards). Two gap reasons were false and were corrected against the code: mailruntime creates no connection or file, and tui was verified stateless rather than left as 'nobody has looked'."
+      },
+      {
+        "id": "telegram-enabled-flag-authoritative",
+        "title": "channels.telegram.enabled actually disables Telegram",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "audit-remediation",
+        "dependsOn": [],
+        "summary": "Registration ignored channels.telegram.enabled and keyed on keystore-token presence alone, while statusview, workspacestate, channelstate and the mechanic all treated the flag as the switch. Setting it false left Telegram fully live with four surfaces reporting it off: an off switch that switched nothing off, on the channel most likely to be carrying real conversations. The flag is now the authority. Nothing infers enablement from a stored credential (operator: a token present does not mean the user wants the channel enabled at that moment), so a token with the flag unset means OFF, reported at boot rather than guessed at."
       }
     ],
     "planned": [
@@ -421,10 +432,10 @@
   },
   "counts": {
     "features": 23,
-    "bugFixes": 11,
+    "bugFixes": 12,
     "workstreams": 7,
     "blockers": 1,
-    "complete": 32,
+    "complete": 33,
     "inProgress": 0,
     "planned": 2,
     "stretch": 0
@@ -560,6 +571,17 @@
       "workstreamId": "audit-remediation",
       "dependsOn": [],
       "summary": "runStandardInferenceWithTrace 214 -> 63 lines (guard chain, scaffold filters as a table, empty-response recovery), phaseChannels 213 -> 12, runModelsSuggestScan 228 -> 35 with its scoring and chain policy extracted as pure functions that could not previously be reached without mocking terminal input. Two of the three surfaced real defects rather than only moving code. Closes #346."
+    },
+    {
+      "id": "telegram-enabled-flag-authoritative",
+      "title": "channels.telegram.enabled actually disables Telegram",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "high",
+      "owner": "maintainer",
+      "workstreamId": "audit-remediation",
+      "dependsOn": [],
+      "summary": "Registration ignored channels.telegram.enabled and keyed on keystore-token presence alone, while statusview, workspacestate, channelstate and the mechanic all treated the flag as the switch. Setting it false left Telegram fully live with four surfaces reporting it off: an off switch that switched nothing off, on the channel most likely to be carrying real conversations. The flag is now the authority. Nothing infers enablement from a stored credential (operator: a token present does not mean the user wants the channel enabled at that moment), so a token with the flag unset means OFF, reported at boot rather than guessed at."
     }
   ],
   "features": [
