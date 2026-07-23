@@ -17,13 +17,28 @@ const (
 	testWhisperServerLanguage   = "en"
 )
 
+// whisperServerStubInference overrides what POST /inference returns, letting a
+// test drive the transcriber's response-handling paths (a failing status, or a
+// body shaped like an empty transcript) instead of always the canned success
+// payload. A zero value keeps the canned success behavior.
+type whisperServerStubInference struct {
+	status int    // HTTP status /inference responds with; 0 means 200
+	body   string // raw response body /inference writes; empty means the canned success transcript
+}
+
 // newWhisperServerStub builds an httptest.Server that answers whisper-server's
 // real endpoints: GET /health reports readiness plus (for our bundled sidecar)
 // the loaded model, and POST /inference returns a verbose_json transcript.
 // reportedModel is what /health names as loaded; inferenceCalled records whether
 // the transcription endpoint was hit so a fail-closed test can prove it was not.
-func newWhisperServerStub(t *testing.T, reportedModel string, inferenceCalled *bool) *httptest.Server {
+// inference optionally overrides the /inference response; omit it for the
+// canned success payload.
+func newWhisperServerStub(t *testing.T, reportedModel string, inferenceCalled *bool, inference ...whisperServerStubInference) *httptest.Server {
 	t.Helper()
+	var override whisperServerStubInference
+	if len(inference) > 0 {
+		override = inference[0]
+	}
 	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.Method == http.MethodGet && r.URL.Path == whisperServerHealthPath:
@@ -37,7 +52,15 @@ func newWhisperServerStub(t *testing.T, reportedModel string, inferenceCalled *b
 			if inferenceCalled != nil {
 				*inferenceCalled = true
 			}
+			if override.status != 0 && override.status != http.StatusOK {
+				http.Error(w, override.body, override.status)
+				return
+			}
 			w.Header().Set(headerContentType, contentTypeJSON)
+			if override.body != "" {
+				_, _ = w.Write([]byte(override.body))
+				return
+			}
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"text":     testWhisperServerTranscript,
 				"language": testWhisperServerLanguage,
@@ -175,6 +198,72 @@ func TestWhisperServerTranscriber_ServerErrorFailsLoud(t *testing.T) {
 	var vErr *Error
 	if !errors.As(err, &vErr) || vErr.Class != FailureBackendFailed {
 		t.Fatalf("error = %#v, want class %s", err, FailureBackendFailed)
+	}
+}
+
+// Model verification passes (health reports the configured model), so
+// inference is actually reached. The /inference endpoint then fails with a
+// 500 whose body still parses as a valid transcript payload. The transcriber
+// must classify this as a backend failure and return a nil result rather than
+// decoding and returning that body as if it were a real transcript. Deleting
+// the /inference non-2xx status check in postInference is the mutation that
+// turns this test red: without it, the fabricated text below would surface as
+// a successful TranscriptionResult instead of an error.
+func TestWhisperServerTranscriber_InferenceServerErrorFailsLoud(t *testing.T) {
+	inferenceCalled := false
+	server := newWhisperServerStub(t, testWhisperServerModel, &inferenceCalled, whisperServerStubInference{
+		status: http.StatusInternalServerError,
+		body:   `{"text":"fabricated-transcript-must-not-surface","language":"en","duration":2.5}`,
+	})
+	defer server.Close()
+
+	transcriber := NewWhisperServerTranscriber(server.URL, testWhisperServerModel, server.Client())
+	result, err := transcriber.Transcribe(context.Background(), TranscriptionRequest{
+		Audio:  []byte("fake-audio-bytes"),
+		Format: AudioWav,
+	})
+	if !inferenceCalled {
+		t.Fatalf("inference endpoint was never called; model verification should have passed")
+	}
+	if result != nil {
+		t.Fatalf("result = %#v, want nil on inference server error (not a fabricated transcript)", result)
+	}
+	var vErr *Error
+	if !errors.As(err, &vErr) || vErr.Class != FailureBackendFailed {
+		t.Fatalf("error = %#v, want class %s", err, FailureBackendFailed)
+	}
+}
+
+// Model verification passes and inference returns 200 with a text field that
+// is empty (whitespace-only), the anti-fabrication guard's core promise: an
+// empty transcript is a failure, never a silently-empty success. Deleting the
+// empty-transcript guard in postInference is the mutation that turns this
+// test red: without it, the zero-value TranscriptionResult with an empty Text
+// would be returned as a successful transcription.
+func TestWhisperServerTranscriber_EmptyTranscriptFailsLoud(t *testing.T) {
+	inferenceCalled := false
+	server := newWhisperServerStub(t, testWhisperServerModel, &inferenceCalled, whisperServerStubInference{
+		body: `{"text":"  ","language":"en","duration":1.0}`,
+	})
+	defer server.Close()
+
+	transcriber := NewWhisperServerTranscriber(server.URL, testWhisperServerModel, server.Client())
+	result, err := transcriber.Transcribe(context.Background(), TranscriptionRequest{
+		Audio:  []byte("fake-audio-bytes"),
+		Format: AudioWav,
+	})
+	if !inferenceCalled {
+		t.Fatalf("inference endpoint was never called; model verification should have passed")
+	}
+	if result != nil {
+		t.Fatalf("result = %#v, want nil on empty transcript (never fabricate a transcript)", result)
+	}
+	var vErr *Error
+	if !errors.As(err, &vErr) || vErr.Class != FailureBackendFailed {
+		t.Fatalf("error = %#v, want class %s", err, FailureBackendFailed)
+	}
+	if !strings.Contains(err.Error(), "empty transcript") {
+		t.Fatalf("error %q must name the empty-transcript guard", err.Error())
 	}
 }
 
