@@ -31,7 +31,12 @@ const (
 // bundled-only alias, shortcut, or label. So `roboticus models list` and the exercise/provision
 // surfaces read "bundled-llama.cpp / <model-file>" the same way an Ollama model reads
 // "ollama / <model>" -- the loaded model stays unambiguous and coherent if the user switches runners.
-const BundledRuntimeName = "bundled-llama.cpp"
+//
+// It is an ALIAS of core.BundledRuntimeName, which holds the single declaration of the string.
+// core cannot import llm, so the name lives in the lower package and every other reference derives
+// from it; an alias cannot drift, which is why the drift test that used to hold the old copy equal
+// is gone rather than retained.
+const BundledRuntimeName = core.BundledRuntimeName
 
 // pullHTTPClient streams /api/pull with connection- and header-level timeouts
 // but no overall request timeout (see pullResponseHeaderTimeout).

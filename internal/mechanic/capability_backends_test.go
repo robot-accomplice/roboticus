@@ -110,7 +110,7 @@ func TestCheckLocalSpeechBackends_ReportsAnEnabledSidecarThatCannotRun(t *testin
 	for _, p := range report.Proposed {
 		joined += p.Summary
 	}
-	if !strings.Contains(joined, voice.BackendWhisperServer) {
+	if !strings.Contains(joined, voice.BackendBundledWhisper) {
 		t.Errorf("a finding must name the whisper sidecar backend; got %q", joined)
 	}
 	if analysis.SpeechBackendsChecked != 1 {
@@ -155,7 +155,7 @@ func TestCheckLocalSpeechBackends_ReportsASidecarEndpointServingTheWrongArtifact
 	for _, p := range report.Proposed {
 		joined += p.Summary + " " + p.Remediation
 	}
-	if !strings.Contains(joined, voice.BackendWhisperServer) {
+	if !strings.Contains(joined, voice.BackendBundledWhisper) {
 		t.Errorf("the finding must name the whisper sidecar backend; got %q", joined)
 	}
 	if !strings.Contains(joined, voice.WhisperSidecarNoFallbackNote) {

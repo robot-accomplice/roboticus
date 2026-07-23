@@ -14,11 +14,11 @@ import (
 // real provider is now bundled-llama.cpp (llm.BundledRuntimeName); the stale prefix no
 // longer resolves, so RouteIsLocal reads the local primary as NON-local (which also
 // bypasses the maintenance workspace-judge local-slot guard) and the Models UI shows
-// "no data". currentBundledChatProvider must equal llm.BundledRuntimeName + "/" —
-// TestBundledChatProviderMatchesRuntime guards the literal against drift.
+// "no data". currentBundledChatProvider is BundledChatRoutePrefix, not a second copy of it:
+// the name has exactly one declaration (BundledRuntimeName) and everything else derives.
 const (
 	legacyBundledChatProvider  = "bundled-chat/"
-	currentBundledChatProvider = "bundled-llama.cpp/"
+	currentBundledChatProvider = BundledChatRoutePrefix
 	// legacyBundledLocalModel is the RETIRED opaque model placeholder that used to stand
 	// in for the bundled chat host's model in models.primary. It named no real GGUF, so
 	// status/routing could not show what actually served turns; it is healed to

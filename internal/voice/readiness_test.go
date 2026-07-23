@@ -49,7 +49,7 @@ func sidecarReadinessWithCtx(t *testing.T, ctx context.Context, baseURL string) 
 	vcfg.WhisperSidecarBaseURL = baseURL
 	var out []BackendProblem
 	for _, p := range LocalBackendProblems(ctx, vcfg) {
-		if p.Backend == BackendWhisperServer {
+		if p.Backend == BackendBundledWhisper {
 			out = append(out, p)
 		}
 	}
@@ -119,7 +119,7 @@ func TestWhisperSidecarReadiness_ServingThePinnedArtifactIsClean(t *testing.T) {
 	}
 	vcfg.WhisperSidecarBaseURL = server.URL
 	for _, p := range LocalBackendProblems(context.Background(), vcfg) {
-		if p.Backend == BackendWhisperServer {
+		if p.Backend == BackendBundledWhisper {
 			t.Errorf("a provisioned sidecar serving the pinned artifact was reported broken: %+v", p)
 		}
 	}
@@ -276,7 +276,7 @@ func incompleteSidecarConfig(t *testing.T) core.Config {
 func sidecarProblemsOf(problems []BackendProblem) []BackendProblem {
 	var out []BackendProblem
 	for _, p := range problems {
-		if p.Backend == BackendWhisperServer {
+		if p.Backend == BackendBundledWhisper {
 			out = append(out, p)
 		}
 	}

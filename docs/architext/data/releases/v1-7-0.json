@@ -7,7 +7,7 @@
   "targetDate": "",
   "summary": "Kitchen-sink minor release with five spines. (1) The agent becomes an unerring expert on its own function and config: docs/CONFIG.md is generated from source with 462/462 fields documented, the pack is embedded for fully offline answers, and a discipline gate keeps it current. (2) A reproducible dev/test harness ends the phantom-environment class. (3) Task-scoped scratchpads give multi-stage runs an externalized working memory with a defined death and structural isolation of archived state. (4) The mechanic becomes all-seeing over the framework: every one of 76 internal packages is classified for coverage, the gap set is ratcheted 19 -> 0, and new domains detect stuck scratchpad lifecycles, configured-but-inert features, and configured external capabilities that cannot work (expired OAuth grants, unreachable MCP servers, admissions outliving their channel, a non-loopback API bind). (5) A comprehensive audit and its remediation: 22 defects that a fully green gate run had passed, every one of them work that LOOKED finished. Their common shape -- a protection applied at the site in front of the author rather than to the class -- is now answered by enumeration gates that fail at edit time, and by a permanent pre-release SLOP AUDIT in the release ceremony. Redaction moved to the sinks, durable memory carries provenance disclosed at recall, cron is at-most-once for committed side effects, the x402 budget gate is serialized, outbound mail and cron delivery carry idempotency keys, and the inert-test backlog is zero. Alongside these, the ReAct turn ceiling stops silently discarding a nearly-finished run's work, and a rebuilt session no longer redoes work it already did.",
   "targetWindow": "Minor feature release. No firm date. Gated on scope closing, then the front-loaded ABORT premortem, then the release soak and preflight content gates.",
-  "lastUpdated": "2026-07-23",
+  "lastUpdated": "2026-07-24",
   "updateSource": "authored from the git log since the v1.6.0 tag; GitHub issues are the system of record for v1.7.0 work, so scope items carry their issue numbers rather than restating them",
   "workstreams": [
     {
@@ -488,6 +488,19 @@
           "whisper-sidecar-daemon-lifecycle"
         ],
         "summary": "The last requirement of the bundled-sidecar contract. Sidecar readiness read config and stat-ed two files, so a box whose whisper-server binary and ggml model were both provisioned reported CLEAN while the daemon was down, while a foreign listener held the transcriber-facing port, or while the endpoint attested a digest the operator had since re-pinned -- an affirmative green assembled entirely from facts that were true with speech-to-text dead, and the same status-says-one-thing-endpoint-serves-another shape this project already shipped once. voice.LocalBackendProblems now also PROBES the endpoint once the artifacts are on disk, through the same attestation check the transcriber runs (verifyAttestation was factored into probeWhisperAttestation and shared rather than copied a third time, because a second copy is precisely how readiness comes to pass a box the runtime then refuses). The probe is loopback-only and bounded at 2s, and an endpoint that does not answer is a REPORTED problem rather than an error that voids piper's and whisper.cpp's verdicts, because readiness runs in CLI processes with no daemon at all. Second half: configureTranscriber does NOT fall back when the sidecar is enabled and unusable -- it selects the sidecar transcriber unconditionally and that transcriber refuses -- which is correct and is now pinned by a test, and every sidecar readiness problem carries voice.WhisperSidecarNoFallbackNote so an operator is never left to assume another backend picked up the work. The mechanic consumes the new branch on day one and its remediation points at the daemon that provisions and supervises the sidecar instead of at a hand install that does not exist. Closes #268 part 2."
+      },
+      {
+        "id": "bundled-sidecar-contract",
+        "title": "One enforced contract every bundled sidecar obeys, the two llama.cpp hosts included",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "realtime-ingestion",
+        "dependsOn": [
+          "whisper-sidecar-readiness-probes-the-endpoint"
+        ],
+        "summary": "internal/bundledsidecar enumerates the three sidecars roboticus ships (the llama.cpp chat host, the llama.cpp embedder, bundled-whisper.cpp) and records, per sidecar, the facts each of nine contract requirements is asserted against. TestBundledSidecarContract resolves every one against the source tree with go/ast rather than reading a hand-written boolean: the symbol declaring the friendly name (and that NO other string literal under internal/ or cmd/ repeats it), the artifact spec type's byte-pin fields, a callee-first chain from the daemon entry point down to the fetcher with a live non-test caller at the top (the #289 gate, generalised from the whisper-only version), the coherence validator plus proof something wires it into Validate, the endpoint probe plus its live caller, a symbol internal/mechanic actually references, and for behavioural properties the named test that proves them, which must exist and must not be skipped. A companion test derives the sidecar set from the tree (every caller of proc.NewSupervisor) so a fourth sidecar cannot ship unenumerated; it fired on the first run and caught a chat-host runner the registry had missed. The two llama.cpp hosts failed requirement 1 and ONLY requirement 1: the runtime name was written as a literal in three places, two of them held equal by drift tests because core cannot import llm. Fixed at the root - core.BundledRuntimeName is the one declaration, core.BundledChatRoutePrefix, config-repair's prefix and llm.BundledRuntimeName all derive from it, and both drift tests were deleted because an alias cannot drift and a test that cannot fail reads like coverage. Whisper failed the same requirement on its VALUE: its label was `whisper-server`, which names the upstream binary and cannot distinguish this daemon-owned sidecar from an operator's own whisper-server, so the label is now `bundled-whisper.cpp`. Two honest exemptions are recorded rather than hidden, both on the embedder: no coherence rule (it has no operator-supplied artifact fields to be incoherent about) and no mechanic coverage at all (an embedder that fell back to the n-gram floor stays there silently, because the live tier is in-process daemon state with no durable row a maintenance pass can read). Closes the contract half of #268 part 2."
       }
     ],
     "planned": [
@@ -516,11 +529,11 @@
     ]
   },
   "counts": {
-    "features": 26,
-    "bugFixes": 42,
+    "features": 28,
+    "bugFixes": 15,
     "workstreams": 8,
     "blockers": 1,
-    "complete": 39,
+    "complete": 41,
     "inProgress": 3,
     "planned": 2,
     "stretch": 0

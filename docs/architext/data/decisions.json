@@ -873,6 +873,27 @@
         "wallet-service"
       ],
       "relatedFlows": []
+    },
+    {
+      "id": "bundled-sidecar-contract",
+      "status": "accepted",
+      "title": "Every bundled sidecar obeys one enforced contract, not per-sidecar convention",
+      "context": "Roboticus ships three sidecars - the llama.cpp chat host, the llama.cpp embedder and the whisper.cpp speech-to-text process - and each arrived by copying the shape of the last one at whichever call site the author was holding. The damage is specific and recorded: the chat runtime's friendly name was written as a string literal in THREE packages (internal/llm, and twice in internal/core) with drift tests holding two of them equal because core cannot import llm; ProvisionGPUBinary shipped with its read side live and nothing ever fetching the artifact (#289); primary=bundled-chat with local_chat_host.enable=false produced a 600s runtime timeout instead of a config error; and a chat host reported healthy while serving a floor model because status read configuration rather than asking the endpoint. Each of those looks complete at the site of the edit, so written rules do not prevent the next one, and whisper-only rules would have repeated the root cause one level up.",
+      "decision": "Add internal/bundledsidecar: a registry enumerating every bundled sidecar and recording, per sidecar, the FACTS each of the nine contract requirements is asserted against - the symbol declaring the friendly name, the artifact spec type, the callee-first chain from the daemon entry point down to the fetcher, the coherence validator, the endpoint probe and its live caller, the symbol that proves the mechanic can see it, and the tests that prove behavioural properties. TestBundledSidecarContract resolves every one of those against the source tree with go/ast: a claimed symbol that does not exist, a chain whose links are broken, a mechanic witness nothing in internal/mechanic references, or a named test that was deleted or skipped fails the gate. Requirements that are properties of behaviour name the test that proves them rather than pretending to be structural, and anything a sidecar genuinely cannot satisfy carries a recorded exemption naming what can drift. A companion test derives the sidecar set from the tree (every caller of proc.NewSupervisor) and requires each to be registered, so a fourth sidecar cannot ship unenumerated. No requirement is satisfied by a hand-written boolean.",
+      "consequences": [
+        "The bundled runtime name now has exactly ONE declaration (core.BundledRuntimeName); core.BundledChatRoutePrefix, core's config-repair prefix and llm.BundledRuntimeName all derive from it, and the two drift tests that held the copies equal were deleted rather than kept, because an alias cannot drift and a test that cannot fail reads like coverage while providing none.",
+        "The whisper sidecar's operator-facing label changed from `whisper-server` to `bundled-whisper.cpp`. The old label named only the upstream binary, so a transcript produced by the daemon-owned sidecar and one produced by an operator's own whisper-server were indistinguishable, and provenance that has to be inferred is what requirement 9 forbids.",
+        "Two gaps are now recorded rather than invisible, both on the bundled embedder: no coherence rule (it has no operator-supplied artifact fields to be incoherent about) and no mechanic coverage at all (an instance whose embedder fell back to the n-gram floor stays there silently, because the live tier is in-process daemon state with no durable row a maintenance pass can read).",
+        "The contract is enforced by source analysis, so it holds without running any sidecar and fails on the edit rather than in production. The residual weakness is named in the package rather than hidden: a requirement backed by a named test pins the evidence, not the behaviour."
+      ],
+      "relatedNodes": [
+        "whisper-sidecar-process",
+        "local-model-provider",
+        "llm-service"
+      ],
+      "relatedFlows": [
+        "whisper-sidecar-startup"
+      ]
     }
   ]
 }

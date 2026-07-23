@@ -104,8 +104,8 @@ func TestWhisperServerTranscriber_SuccessNamesConfiguredModel(t *testing.T) {
 	if result.Model != testWhisperServerModel {
 		t.Fatalf("model = %q, want %q (every transcript names the model that produced it)", result.Model, testWhisperServerModel)
 	}
-	if result.Backend != BackendWhisperServer {
-		t.Fatalf("backend = %q, want %q", result.Backend, BackendWhisperServer)
+	if result.Backend != BackendBundledWhisper {
+		t.Fatalf("backend = %q, want %q", result.Backend, BackendBundledWhisper)
 	}
 	if result.Language != testWhisperServerLanguage {
 		t.Fatalf("language = %q, want %q", result.Language, testWhisperServerLanguage)

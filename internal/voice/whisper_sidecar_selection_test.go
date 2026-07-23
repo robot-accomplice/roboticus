@@ -124,7 +124,7 @@ func TestWhisperSidecarSuppressesExecWhisperReadinessProblems(t *testing.T) {
 	}
 	sidecarProblems := 0
 	for _, p := range problems {
-		if p.Backend == BackendWhisperServer {
+		if p.Backend == BackendBundledWhisper {
 			sidecarProblems++
 		}
 	}

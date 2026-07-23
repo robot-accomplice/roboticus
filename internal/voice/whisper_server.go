@@ -14,11 +14,18 @@ import (
 	"roboticus/internal/textutil"
 )
 
-// BackendWhisperServer labels transcripts produced by the whisper-server sidecar.
-// It is distinct from BackendWhisperCPP (the one-shot whisper-cli backend): the
-// sidecar is a long-running HTTP process, not a per-call subprocess, so a reader
-// can tell which path produced a transcript.
-const BackendWhisperServer = "whisper-server"
+// BackendBundledWhisper is THE declaration of the bundled whisper sidecar's friendly process
+// name, and the only place the string is written (enforced by TestBundledSidecarContract,
+// requirement 1). It labels every transcript and every readiness problem the sidecar produces.
+//
+// The name is `bundled-whisper.cpp` rather than `whisper-server` because the `bundled-` prefix
+// is the whole point: it says this process came WITH roboticus, names the engine it runs, and
+// says it is NOT the operator's own install of that engine. The previous label named only the
+// upstream binary, so a transcript from this daemon-owned sidecar and a transcript from an
+// operator's own whisper-server read identically - and provenance that has to be inferred is
+// exactly what requirement 9 forbids. BackendWhisperCPP (the operator's exec-per-call
+// whisper-cli) stays a separate label for the same reason.
+const BackendBundledWhisper = "bundled-whisper.cpp"
 
 const (
 	// whisperServerHealthPath is whisper-server's readiness endpoint. Stock
@@ -107,7 +114,7 @@ func (w *WhisperServerTranscriber) Transcribe(ctx context.Context, req Transcrip
 		Language:      language,
 		Duration:      duration,
 		Confidence:    1.0,
-		Backend:       BackendWhisperServer,
+		Backend:       BackendBundledWhisper,
 		Model:         w.modelName,
 		Latency:       time.Since(start),
 		Format:        req.Format,

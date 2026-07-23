@@ -22,7 +22,7 @@ import (
 
 // BackendProblem is one configured local backend that cannot run, in operator terms.
 type BackendProblem struct {
-	// Backend is the normalized backend name (whisper.cpp, whisper-server, piper).
+	// Backend is the normalized backend name (whisper.cpp, bundled-whisper.cpp, piper).
 	Backend string
 	// Role is "speech-to-text" or "text-to-speech".
 	Role string
@@ -214,7 +214,7 @@ func whisperSidecarEndpointProblem(ctx context.Context, cfg Config) (BackendProb
 // takes over from it.
 func sidecarProblem(configKey, detail string) BackendProblem {
 	return BackendProblem{
-		Backend:   BackendWhisperServer,
+		Backend:   BackendBundledWhisper,
 		Role:      roleSTT,
 		ConfigKey: configKey,
 		Detail:    detail + "; " + WhisperSidecarNoFallbackNote,

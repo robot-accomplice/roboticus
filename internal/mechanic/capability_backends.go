@@ -69,7 +69,7 @@ func (d capabilityDomain) checkLocalSpeechBackends(ctx context.Context, report *
 // that nothing takes over from it - is already in the Summary, carried from
 // voice.BackendProblem.Detail, so it is not restated here.
 func speechBackendRemediation(p voice.BackendProblem) string {
-	if p.Backend == voice.BackendWhisperServer {
+	if p.Backend == voice.BackendBundledWhisper {
 		return fmt.Sprintf("this sidecar is provisioned and supervised by the roboticus daemon, not installed by hand: "+
 			"start the daemon and let it finish provisioning and bind its endpoint, or set %s = false and configure a "+
 			"speech-to-text backend this box can run.", p.ConfigKey)
@@ -90,11 +90,11 @@ func localSpeechBackendCount(cfg *core.Config) int {
 	n := 0
 	backends := []string{cfg.Voice.STTBackend, cfg.Voice.TTSBackend}
 	if cfg.Voice.WhisperSidecarEnable {
-		backends[0] = voice.BackendWhisperServer
+		backends[0] = voice.BackendBundledWhisper
 	}
 	for _, backend := range backends {
 		switch voice.NormalizeBackend(backend) {
-		case voice.BackendWhisperCPP, voice.BackendWhisperServer, voice.BackendPiper, voice.BackendMacOSSay:
+		case voice.BackendWhisperCPP, voice.BackendBundledWhisper, voice.BackendPiper, voice.BackendMacOSSay:
 			n++
 		}
 	}

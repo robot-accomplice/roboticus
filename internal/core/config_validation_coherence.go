@@ -9,11 +9,22 @@ import (
 // together — as opposed to the field-level checks in config_validation.go. The first
 // such rule guards the v1.6.0 littlelamb footgun; future cross-field rules belong here.
 
+// BundledRuntimeName is THE declaration of the bundled llama.cpp runtime's friendly process
+// name, and the only place the string is written. Everything else in the tree derives from it:
+// BundledChatRoutePrefix below, config_repair's currentBundledChatProvider, and
+// llm.BundledRuntimeName (which is a plain alias, since llm imports core).
+//
+// It lives in core because core is the lowest package in that import graph, not because
+// configuration owns the name. The previous arrangement wrote the literal in three packages and
+// held two of them equal to the first with drift tests, because core cannot import llm. A drift
+// test proves the copies agree today; it does nothing about the copy existing, which is what
+// lets a rename half-land. One declaration plus aliases cannot drift at all, so the drift tests
+// were deleted with the copies. Enforced by TestBundledSidecarContract (requirement 1).
+const BundledRuntimeName = "bundled-llama.cpp"
+
 // BundledChatRoutePrefix is the provider prefix identifying a route served by the
-// bundled llama.cpp chat sidecar (models.local_chat_host). Single source of truth in
-// core; internal/llm.SidecarChatProviderName must equal the un-slashed form (asserted
-// by a drift test in internal/llm) — core cannot import llm (llm imports core).
-const BundledChatRoutePrefix = "bundled-llama.cpp/"
+// bundled llama.cpp chat sidecar (models.local_chat_host).
+const BundledChatRoutePrefix = BundledRuntimeName + "/"
 
 // LegacyBundledChatRoutePrefix is the pre-migration prefix still accepted on read
 // (config_repair migrates it to BundledChatRoutePrefix).

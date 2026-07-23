@@ -222,8 +222,8 @@ func TestWhisperSidecar_TranscribesThroughTheDaemonOwnedEndpoint(t *testing.T) {
 	if res.Text != whisperHelperTranscript {
 		t.Errorf("transcript = %q, want %q from the supervised whisper-server", res.Text, whisperHelperTranscript)
 	}
-	if res.Backend != voice.BackendWhisperServer || res.Model != cfg.Voice.WhisperSidecarModelName {
-		t.Errorf("transcript attributed to backend %q model %q, want %q/%q", res.Backend, res.Model, voice.BackendWhisperServer, cfg.Voice.WhisperSidecarModelName)
+	if res.Backend != voice.BackendBundledWhisper || res.Model != cfg.Voice.WhisperSidecarModelName {
+		t.Errorf("transcript attributed to backend %q model %q, want %q/%q", res.Backend, res.Model, voice.BackendBundledWhisper, cfg.Voice.WhisperSidecarModelName)
 	}
 
 	if _, err := voice.NewWhisperServerTranscriber(baseURL, "some-other-whisper", cfg.Voice.WhisperSidecarSHA256, nil).
