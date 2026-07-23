@@ -254,8 +254,21 @@ func TestKillGroup_ReapsGrandchildren(t *testing.T) {
 		"the defect this exists to prevent", grandchild)
 }
 
+// A nil command must be tolerated: callers reach InGroup on paths where the command may not have
+// been built. The assertion is that the process survives the call, which is what a panic here would
+// take away.
 func TestInGroup_IsSafeOnANilCommand(t *testing.T) {
+	defer func() {
+		if r := recover(); r != nil {
+			t.Fatalf("InGroup(nil) panicked: %v", r)
+		}
+	}()
 	proc.InGroup(nil)
+	cmd := exec.Command(os.Args[0], "-test.run=^$")
+	proc.InGroup(cmd)
+	if cmd.SysProcAttr == nil {
+		t.Error("InGroup must set SysProcAttr on a real command, or KillGroup has no group to signal")
+	}
 }
 
 func TestKillGroup_IsSafeOnANilProcess(t *testing.T) {
@@ -812,6 +825,11 @@ git commit -m "chore: gate green for turn closure and process groups [no-arch]"
 **Spec coverage.** This plan covers spec Part 1 only: `finalizeTurn`, the interruption record, and per-turn process groups. Spec Parts 2-6 (`bundled-whisper.cpp` and the sidecar contract, ffmpeg decoupling, the listen loop, barge-in, `camera_capture`) are separate plans, as the scope check requires. The `TurnCanceller` registry named in the spec's component table belongs to barge-in (Part 5) and is deliberately absent here: Part 1 records interruptions arriving from ordinary `ctx` cancellation, which is the present-tense defect.
 
 **Placeholders.** None. Task 5 step 3 describes a routing decision rather than showing one line of code, because the correct route depends on how `daemon_adapters_execution.go` threads per-turn state, and inventing a second mechanism would be worse than reading the first. The instruction names the file to read and the constraint to satisfy.
+
+**Pre-flight fix.** `TestInGroup_IsSafeOnANilCommand` originally called `proc.InGroup(nil)` and
+asserted nothing. This repo's `TestSlopAudit_NoTestsThatCannotFail` rejects a test body with no
+assertion, so the plan would have mandated a test the build refuses. It now asserts both the
+tolerance (no panic) and the effect (`SysProcAttr` set on a real command).
 
 **Shell avoidance.** The reaping tests re-exec the test binary (the idiom in
 `internal/proc/process_test.go`) rather than invoking `sh -c`. The literal would have been safe, but
