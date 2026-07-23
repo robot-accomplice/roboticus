@@ -1,5 +1,4 @@
 // Hybrid FTS5 + vector search.
-// Rust parity: embeddings.rs hybrid_search() — combines FTS5 MATCH with cosine
 // similarity, weighted by hybrid_weight (0=FTS only, 1=vector only).
 
 package db
@@ -23,7 +22,6 @@ type mergedCandidate struct {
 // hybridWeight controls the blend: 0.0 = FTS only, 1.0 = vector only, 0.5 = balanced.
 // Results are deduplicated by (source_table, source_id) — a document found by both
 // legs gets a blended score rather than appearing twice.
-// Rust parity: embeddings.rs hybrid_search().
 func HybridSearch(
 	ctx context.Context,
 	store *Store,

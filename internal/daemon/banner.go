@@ -13,7 +13,7 @@ import (
 
 // ---------------------------------------------------------------------------
 // Boot display — user-facing startup output to stderr.
-// Matches Rust's banner.rs + serve.rs boot-step formatting.
+// Matches the Rust implementation + the Rust implementation boot-step formatting.
 // All output goes to stderr (not the structured logger) so it's visible
 // in terminals but doesn't pollute JSON log streams.
 // ---------------------------------------------------------------------------

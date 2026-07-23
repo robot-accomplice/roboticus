@@ -476,10 +476,10 @@
   },
   "counts": {
     "features": 24,
-    "bugFixes": 33,
+    "bugFixes": 35,
     "workstreams": 7,
     "blockers": 1,
-    "complete": 53,
+    "complete": 55,
     "inProgress": 2,
     "planned": 2,
     "stretch": 0
@@ -859,6 +859,28 @@
       "workstreamId": "audit-remediation",
       "dependsOn": [],
       "summary": "docs/releases/v1.0.0-footprint.md carried 40 rows marked TODO three months after the release they belonged to shipped, and four of four spot-checks were work that had long since landed. That is a false-negative surface: a reader looking for open work sees 40 items and cannot tell which are real, so the document answers no question and is worse than absent. The document is now marked a HISTORICAL RECORD with its Status column frozen at planning time, and the rows read PLANNED (planned for v1.0.0) rather than TODO (outstanding today). The scan gap that let 40 accumulate in one file is closed: the slop audit's marker check covered internal/, cmd/ and scripts/ but not docs/. The docs scanner matches only real markdown marker FORMS -- a table status cell, a line opening with the marker, an unchecked task, an HTML comment -- because prose about markers is not a marker, and matching it would make the gate unusable in the documents that discuss this exact problem. The issue's count of 6 further markers in Architext data was prose in all but one case; the exception is a roadmap status note, which is where deferred work belongs. GH #375."
+    },
+    {
+      "id": "rust-pointer-removal",
+      "title": "Comments stop pointing at a codebase deleted at v1.0.0",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "medium",
+      "owner": "maintainer",
+      "workstreamId": "audit-remediation",
+      "dependsOn": [],
+      "summary": "81 lines of Go comment explained this codebase by citing specific .rs files -- crates/roboticus-pipeline/src/core/tool_prune.rs, revenue_scoring.rs, context_builder.rs:356-369 -- none of which exist in any tree a reader can open. The dangling POINTERS are gone and gated; the PROSE is not, deliberately: a comment saying a threshold or an ordering was chosen to match the Rust implementation still explains WHY the code is the way it is, and deleting it would trade a broken link for a lost reason. Five rewrites that read badly after the mechanical pass were repaired by hand into statements about what the code does. docs/CONFIG.md is generated from those comments and was regenerated. GH #367."
+    },
+    {
+      "id": "agent-instruction-files-one-body",
+      "title": "AGENTS.md and CLAUDE.md share one gated body",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "low",
+      "owner": "maintainer",
+      "workstreamId": "audit-remediation",
+      "dependsOn": [],
+      "summary": "248 identical lines across two files that each open by declaring themselves a POINTER to docs/contributing.md and then restate the rules anyway -- and they had already drifted, AGENTS.md carrying a Mission Statement CLAUDE.md lacked and CLAUDE.md carrying a duplicate H1 paste artifact. This matters more than ordinary doc duplication because these are INSTRUCTIONS TO AGENTS: two agents reading two versions of the same rules get different instructions and neither can see the divergence. A symlink was rejected because this project is also developed on a Windows host, where git symlinks need core.symlinks and fail quietly without it. GH #372."
     }
   ],
   "features": [

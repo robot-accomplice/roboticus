@@ -1,7 +1,6 @@
 // InferenceParams records model selection and resource consumption for a
 // single inference call. Persisted as JSON in pipeline_traces.inference_params_json.
 //
-// Rust parity: crates/roboticus-pipeline/src/context/inference.rs records
 // model_selected, model_actual, temperature, tokens_in, tokens_out, cost,
 // and escalation metadata per inference call.
 

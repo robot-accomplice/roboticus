@@ -9,7 +9,7 @@ package db
 // The base schema incorporates all migrations through this version.
 const embeddedSchemaVersion = 31
 
-// schemaDDL is the full initial schema (ported from schema.rs SCHEMA_SQL).
+// schemaDDL is the full initial schema (ported from the Rust implementation SCHEMA_SQL).
 const schemaDDL = `
 CREATE TABLE IF NOT EXISTS schema_version (
     version INTEGER NOT NULL,

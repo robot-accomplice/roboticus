@@ -481,7 +481,7 @@ const LeanToolSearchTopK = 3
 // (top_k=15, token_budget=4000, mcp_penalty=0.05). AlwaysInclude is
 // Go-native: it names tools that exist in Go's registry and are the
 // functional analogue of Rust's always_include_operational_tools
-// (crates/roboticus-pipeline/src/core/tool_prune.rs). See System 02
+// (the Rust implementation). See System 02
 // Intentional Deviations for the mapping rationale.
 func defaultToolSearchConfig() ToolSearchConfig {
 	return ToolSearchConfig{

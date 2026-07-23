@@ -16,10 +16,9 @@ import (
 // Produces a compact summary of the database surface (agent-owned
 // tables, knowledge sources, system-table count) and writes it onto the
 // session so buildAgentContext can append it as a system message after
-// the memory block. Matches Rust's
-// crates/roboticus-pipeline/src/core/context_builder.rs:356-369 which
-// calls roboticus_db::hippocampus::compact_summary at the same position
-// in request assembly.
+// the memory block. The position in request assembly -- after memory, before
+// inference -- was chosen to match the Rust implementation and is load-bearing:
+// the summary is ambient context, so it must not displace recalled memory.
 //
 // No-op when the store is missing (test contexts that skip registry
 // wiring) or when CompactSummary errors. Errors are logged at warn

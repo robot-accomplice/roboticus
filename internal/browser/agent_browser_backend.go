@@ -4,7 +4,6 @@
 // mode and parsing structured output. Preserves policy controls and
 // provenance from the Roboticus side.
 //
-// Ported from Rust: crates/roboticus-browser/src/agent_browser_backend.rs
 
 package browser
 

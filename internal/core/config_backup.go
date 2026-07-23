@@ -14,7 +14,7 @@ import (
 // Old backups are pruned by count and age. Returns the backup path, or
 // empty string if the source file doesn't exist.
 //
-// Matches Rust's backup_config_file in config_utils.rs.
+// Matches Rust's backup_config_file in the Rust implementation.
 // Retention for config backups. One policy for every caller that snapshots the config, so a
 // wizard, a mechanic repair, and a migration import cannot drift to different answers.
 const (

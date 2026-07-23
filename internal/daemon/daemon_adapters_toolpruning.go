@@ -20,10 +20,8 @@ import (
 //
 // v1.0.6: ownership of tool selection moved from buildAgentContext into
 // this adapter so the pipeline can emit `tool_search.*` trace
-// annotations around the call (matching Rust's
-// crates/roboticus-pipeline/src/core/tool_prune.rs). The adapter does
-// nothing the old code path didn't do — it simply moves the seam to
-// where the trace recorder lives.
+// annotations around the call. The adapter does nothing the old code path
+// didn't do — it simply moves the seam to where the trace recorder lives.
 type prunerAdapter struct {
 	tools         *agent.ToolRegistry
 	embedClient   *llm.EmbeddingClient

@@ -1,7 +1,6 @@
 // Revenue tax task lifecycle — operates on the tasks table,
 // filtering by source JSON type "revenue_tax_payout".
 //
-// Ported from Rust: crates/roboticus-db/src/revenue_tax_tasks.rs
 
 package db
 

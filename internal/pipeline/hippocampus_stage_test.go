@@ -18,8 +18,7 @@ import (
 // The test seeds the hippocampus registry with one agent-owned table.
 // Before v1.0.6 this stage did not exist on the live path, so
 // `sess.HippocampusSummary()` was always empty and the model received
-// no ambient database-surface context — matching Rust's
-// context_builder.rs:356-369 behavior closes that gap.
+// no ambient database-surface context. This stage closes that gap.
 func TestStageHippocampusSummary_InjectsNonEmpty(t *testing.T) {
 	store := testutil.TempStore(t)
 	ctx := context.Background()

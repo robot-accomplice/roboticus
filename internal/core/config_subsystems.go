@@ -633,7 +633,6 @@ type CORSConfig struct {
 }
 
 // MatrixChannelConfig holds Matrix homeserver connection settings.
-// Rust parity: runtime_core.rs MatrixConfig.
 type MatrixChannelConfig struct {
 	// Enabled turns the Matrix channel adapter on.
 	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`

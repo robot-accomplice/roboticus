@@ -2,7 +2,7 @@
 // presenting them to the LLM.
 //
 // v1.0.6 Rust-parity closure: the Rust reference implementation
-// (roboticus-agent/src/tool_search.rs) embeds tool descriptions at
+// (the Rust implementation) embeds tool descriptions at
 // registration time, ranks them against the user query embedding at
 // inference time, and prunes to top-K within a token budget. The
 // original Go port dropped this entirely and bulk-injected every
@@ -36,7 +36,7 @@
 //
 // The always_include default is a functional analogue of Rust's runtime
 // `always_include_operational_tools` (12-item list in
-// `crates/roboticus-pipeline/src/core/tool_prune.rs`). Go pins the subset
+// the Rust implementation). Go pins the subset
 // of names that map onto tools which actually exist in Go's registry —
 // memory recall primitives (Go improvements per System 03 SYS-03-005),
 // Rust-parity introspection tools, and the v1.0.7 roster/inventory/composition
@@ -105,7 +105,7 @@ type ToolDescriptor struct {
 }
 
 // ToolSearchConfig controls ranking and pruning behavior. Defaults
-// match Rust's SearchConfig (roboticus-agent/src/tool_search.rs).
+// match Rust's SearchConfig (the Rust implementation).
 type ToolSearchConfig struct {
 	// TopK is the maximum number of tools to include after pruning,
 	// regardless of token budget. Rust default: 15.
@@ -177,7 +177,7 @@ type RankedTool struct {
 
 // ToolSearchStats is the telemetry surface for a single ranking pass.
 // Emitted to the pipeline trace under the `tool_search.*` namespace
-// per Rust parity (pipeline/trace_helpers.rs).
+// per
 type ToolSearchStats struct {
 	// CandidatesConsidered is the total number of tools ranked
 	// (including those without embeddings).
@@ -263,8 +263,6 @@ func RankTools(tools []*ToolDescriptor, queryEmbedding []float32, config ToolSea
 // the pinned set alone exceeds TokenBudget, it's still returned
 // intact (budget is a soft cap for the rest, not a hard ceiling on
 // pinned essentials).
-//
-// Rust parity: roboticus-agent/src/tool_search.rs::search_and_prune.
 func SearchAndPrune(tools []*ToolDescriptor, queryEmbedding []float32, config ToolSearchConfig) ([]RankedTool, ToolSearchStats) {
 	ranked := RankTools(tools, queryEmbedding, config)
 	totalBefore := len(tools)
@@ -389,7 +387,7 @@ func SearchAndPruneWithCatalog(tools []*ToolDescriptor, queryEmbedding []float32
 // vectors. Returns 0 when either vector has zero norm (degenerate
 // case — better to score equally-low than produce NaN).
 //
-// Matches Rust's cosine_similarity (tool_search.rs:139).
+// Matches Rust's cosine_similarity (the Rust implementation).
 func cosineSimilarity(a, b []float32) float64 {
 	return vecmath.CosineSimilarity(a, b)
 }

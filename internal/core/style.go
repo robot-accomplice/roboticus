@@ -9,7 +9,7 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// Terminal theme system — mirrors Rust's crates/roboticus-core/src/style.rs.
+// Terminal theme system — mirrors the Rust implementation.
 // Provides color codes, icons, and typewriter effects for user-facing output.
 // ---------------------------------------------------------------------------
 

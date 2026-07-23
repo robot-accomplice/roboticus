@@ -1,5 +1,5 @@
 // Package memory — compaction.go ports Rust's
-// crates/roboticus-agent/src/compaction.rs.
+// the Rust implementation.
 //
 // Compaction is the single authority that takes either
 //

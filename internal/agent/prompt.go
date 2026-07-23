@@ -98,7 +98,6 @@ func BuildSystemPromptParts(cfg PromptConfig) (stableOut, dynamicOut string) {
 	stable = append(stable, fmt.Sprintf("You are %s, an autonomous AI agent.\n", cfg.AgentName))
 
 	// 3. Personality/identity.
-	// Rust parity: prompt.rs lines 25-27 — personality is section 3 ("## Identity").
 	if !isSubagent && cfg.Personality != "" {
 		stable = append(stable, "## Identity\n"+cfg.Personality+"\n")
 	}
@@ -113,7 +112,7 @@ func BuildSystemPromptParts(cfg PromptConfig) (stableOut, dynamicOut string) {
 		stable = append(stable, "## Active Directives\n"+cfg.Directives+"\n")
 	}
 
-	// 4. Active skills — Rust parity: prompt.rs lines 29-33.
+	// 4. Active skills
 	// Rust uses nested subsections: "### Skill N\n{instruction}\n".
 	if len(cfg.Skills) > 0 {
 		skillBlock := "## Active Skills\n"

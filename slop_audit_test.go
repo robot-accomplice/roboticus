@@ -550,3 +550,92 @@ func TestSlopAudit_NoUnfinishedMarkersInDocs(t *testing.T) {
 			"it says.", strings.Join(found, "\n  "))
 	}
 }
+
+// rustPathRE matches a reference to a file in the deleted Rust codebase.
+var rustPathRE = regexp.MustCompile(`(?:crates/)?[a-zA-Z0-9_./-]+\.rs(?::\d+)?`)
+
+// TestSlopAudit_NoReferencesToTheDeletedRustCodebase keeps dangling file pointers out.
+//
+// v0.11.4 was the final Rust release and v1.0.0 "replaces the Rust implementation entirely"
+// (docs/releases/v1.0.0-footprint.md, 2026-04-11). Six minor releases later, 81 lines of Go comment
+// still explained this codebase by pointing at specific .rs files — `crates/roboticus-pipeline/src/
+// core/tool_prune.rs`, `revenue_scoring.rs`, `context_builder.rs:356-369` — none of which exist in
+// any tree the reader can open (#367).
+//
+// This gate is deliberately narrow. It bans the dangling POINTER, not the prose: a comment saying a
+// threshold or an ordering was chosen to match the Rust implementation still explains WHY the code
+// is the way it is, and deleting that would trade a broken link for a lost reason. What cannot stay
+// is an instruction to go read a file that is not there.
+//
+// The `.rs` extension appearing as DATA -- language detection, a file-type table -- is not a
+// reference, so only comment lines are scanned.
+func TestSlopAudit_NoReferencesToTheDeletedRustCodebase(t *testing.T) {
+	t.Parallel()
+
+	var found []string
+	for _, path := range append(slopGoFiles(t, false), slopGoFiles(t, true)...) {
+		src, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		for i, line := range strings.Split(string(src), "\n") {
+			trimmed := strings.TrimSpace(line)
+			if !strings.HasPrefix(trimmed, "//") && !strings.HasPrefix(trimmed, "*") {
+				continue
+			}
+			if m := rustPathRE.FindString(line); m != "" {
+				found = append(found, relPath(t, path)+":"+itoa(i+1)+"  "+m)
+			}
+		}
+	}
+	sort.Strings(found)
+	if len(found) > 0 {
+		t.Errorf("comments pointing at files in the deleted Rust codebase:\n  %s\n\n"+
+			"That code was removed at v1.0.0 and no reader can open these paths. Say what the code\n"+
+			"DOES, or why it was built that way -- a reason survives the codebase it came from, a\n"+
+			"file path does not.", strings.Join(found, "\n  "))
+	}
+}
+
+// sharedBodyMarker separates each instruction file's own header from the body they share.
+const sharedBodyMarker = "<!-- SHARED-BODY: identical in AGENTS.md and CLAUDE.md; gated by TestAgentInstructionFiles_ShareOneBody -->"
+
+// TestAgentInstructionFiles_ShareOneBody keeps AGENTS.md and CLAUDE.md from drifting apart.
+//
+// They were 189 identical lines out of ~250, both opening by declaring themselves a POINTER to
+// docs/contributing.md and then restating ~240 lines of rules that, by their own first paragraph,
+// live canonically somewhere else. And they had already drifted: AGENTS.md carried a Mission
+// Statement CLAUDE.md did not, and CLAUDE.md carried a second `# CLAUDE.md` H1 nested under the
+// first, a paste artifact (#372).
+//
+// This matters more than ordinary doc duplication because these files are INSTRUCTIONS TO AGENTS.
+// Two agents reading two files that are supposed to be the same, and are not, get different
+// instructions -- and the divergence is invisible to both of them.
+//
+// A symlink would remove the duplication structurally, and is rejected on purpose: this project is
+// developed on a Windows host as well, where git symlinks require core.symlinks and fail quietly
+// when it is unset. A gate that holds two real files identical works everywhere the repo does.
+func TestAgentInstructionFiles_ShareOneBody(t *testing.T) {
+	t.Parallel()
+
+	root := repoRootForSlop(t)
+	bodies := map[string]string{}
+	for _, name := range []string{"AGENTS.md", "CLAUDE.md"} {
+		src, err := os.ReadFile(filepath.Join(root, name))
+		if err != nil {
+			t.Fatalf("read %s: %v", name, err)
+		}
+		idx := strings.Index(string(src), sharedBodyMarker)
+		if idx < 0 {
+			t.Fatalf("%s no longer carries the shared-body marker. The two files must share one body; "+
+				"if that changed deliberately, remove this gate in the same diff.", name)
+		}
+		bodies[name] = string(src)[idx:]
+	}
+	if bodies["AGENTS.md"] != bodies["CLAUDE.md"] {
+		t.Error("AGENTS.md and CLAUDE.md have drifted below the shared-body marker.\n\n" +
+			"These are instructions to agents. Two agents reading two versions of the same rules get\n" +
+			"different instructions, and neither can see the divergence. Edit one, copy to the other,\n" +
+			"or move the rule to docs/contributing.md, which both already name as canonical.")
+	}
+}

@@ -143,7 +143,6 @@ func (r *ReasoningExtractor) ExtractReasoning(content string) string {
 
 // ContentGuard detects prompt injection markers in LLM output and replaces
 // the entire response with a safety message.
-// Rust parity: transform.rs INJECTION_MARKERS — 5 markers, full replacement, flagged=true.
 type ContentGuard struct{}
 
 // injectionMarkers matches Rust's INJECTION_MARKERS exactly (5 markers).

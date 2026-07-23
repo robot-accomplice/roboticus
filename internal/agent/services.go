@@ -1,6 +1,5 @@
 // Package agent: ServiceManager — manages the agent's service catalog and request lifecycle.
 //
-// Ported from Rust: crates/roboticus-agent/src/services.rs
 //
 // A service is something the agent can offer to other agents or users (e.g., code review,
 // data analysis). Each request follows the lifecycle:

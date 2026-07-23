@@ -1,7 +1,6 @@
 // Package agent: Document ingestion pipeline — file → parse → chunk → embed → store.
 //
-// Supports .md, .txt, .go, .rs, .py, .js, .ts, .pdf files.
-// Ported from Rust: crates/roboticus-agent/src/ingest.rs
+// Supports .md, .txt, .go, the Rust implementation, .py, .js, .ts, .pdf files.
 //
 // Pipeline:
 //  1. Detect file type by extension

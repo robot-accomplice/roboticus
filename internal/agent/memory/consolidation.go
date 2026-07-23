@@ -270,7 +270,6 @@ func ReindexMemorySearchIndex(ctx context.Context, store *db.Store) (ReindexRepo
 }
 
 // isQuiescent returns true if no sessions have been active in the last 5 seconds.
-// Rust parity: consolidation.rs is_quiescent() — gates data-moving phases.
 func isQuiescent(ctx context.Context, store *db.Store) bool {
 	var active int64
 	err := store.QueryRowContext(ctx,

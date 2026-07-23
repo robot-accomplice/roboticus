@@ -5,7 +5,6 @@
 // in confidence order and respects correction_turn / delegation_provenance
 // flags to prevent misfires.
 //
-// Ported from Rust: crates/roboticus-pipeline/src/shortcuts/conversational.rs
 
 package pipeline
 

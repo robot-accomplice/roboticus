@@ -14,7 +14,7 @@ import (
 
 // Start implements service.Interface. Called by the OS service manager.
 func (d *Daemon) Start(s service.Service) error {
-	// Final boot step: HTTP server starting (Rust parity: serve.rs step 12).
+	// Final boot step: HTTP server starting (
 	bootStep(12, 12, "HTTP server starting")
 	bindAddr := fmt.Sprintf("localhost:%d", d.cfg.Server.Port)
 	bootDetail("bind", bindAddr)

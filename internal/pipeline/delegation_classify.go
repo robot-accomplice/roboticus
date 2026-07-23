@@ -3,7 +3,6 @@
 // Classifies opaque delegation error strings into typed DelegationError
 // variants for structured error handling and retry decisions.
 //
-// Ported from Rust: crates/roboticus-pipeline/src/delegation_classify.rs
 
 package pipeline
 

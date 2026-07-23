@@ -289,7 +289,7 @@ func (cb *ContextBuilder) assembleRequest(session *Session, st *buildState, topi
 	// other message over ~200 chars gets rewritten through
 	// llm.SmartCompress at CompressionTargetRatio.
 	//
-	// Rust gate anchor: context_builder.rs:436-445.
+	// Rust gate anchor: the Rust implementation.
 	//
 	// The gate intentionally operates on `result` in place after all
 	// upstream stages (tool pruning, memory compaction, hippocampus

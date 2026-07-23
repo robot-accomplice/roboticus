@@ -169,7 +169,7 @@ func TestParity_G053_CronSlotProbe(t *testing.T) {
 // ============================================================================
 
 func TestParity_G083_MemoryBudgetPercentages(t *testing.T) {
-	// Rust defaults from config/model_core.rs:
+	// Rust defaults from the Rust implementation:
 	rust := map[string]float64{
 		"working":      30,
 		"episodic":     25,

@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// --- Rust parity tests (matching money.rs test suite) ---
+// -
 
 func TestMoneyFromDollars_Roundtrip(t *testing.T) {
 	// Rust: from_dollars_roundtrip

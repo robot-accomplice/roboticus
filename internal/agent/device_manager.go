@@ -1,6 +1,5 @@
 // DeviceManager manages device pairing, trust, and cryptographic identity.
 //
-// Ported from Rust: crates/roboticus-agent/src/device.rs
 //
 // State machine: Pending → Verified (accept) or Rejected (reject).
 // Only Verified devices are trusted for cross-device operations.

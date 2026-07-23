@@ -80,7 +80,7 @@ func parityServer(t *testing.T) (*httptest.Server, *db.Store) {
 	return ts, store
 }
 
-// --- Parity Tests (matching Rust crates/roboticus-tests/src/parity.rs) ---
+// --- Parity Tests (matching the Rust implementation) ---
 
 // TestParity_SessionListDBvsAPI writes sessions via DB, reads via API.
 func TestParity_SessionListDBvsAPI(t *testing.T) {

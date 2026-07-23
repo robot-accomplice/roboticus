@@ -28,7 +28,6 @@ import (
 // downstream buildAgentContext retains its defensive fallback — see
 // internal/daemon/daemon_adapters.go.
 //
-// Matches the Rust seam: crates/roboticus-pipeline/src/core/tool_prune.rs
 // is the equivalent owner on the Rust side.
 
 func (p *Pipeline) stageToolPruning(ctx context.Context, pc *pipelineContext) {

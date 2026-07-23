@@ -12,7 +12,7 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// Pipeline utility functions — mirrors Rust's crates/roboticus-pipeline/src/utils.rs
+// Pipeline utility functions — mirrors the Rust implementation
 // ---------------------------------------------------------------------------
 
 // SkillCapabilityLexiconFromDB collects capability-bearing enabled skill text

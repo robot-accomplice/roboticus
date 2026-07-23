@@ -284,7 +284,6 @@ type QualificationInput struct {
 }
 
 // Qualify creates a new opportunity in "qualified" status with scoring data.
-// Rust parity: crates/roboticus-revenue/src/repo.rs qualify()
 func (r *RevenueRepository) Qualify(ctx context.Context, input QualificationInput) error {
 	return r.CreateOpportunity(ctx, RevenueOpportunityRow{
 		ID:                  input.ID,
@@ -304,7 +303,6 @@ func (r *RevenueRepository) Qualify(ctx context.Context, input QualificationInpu
 }
 
 // Plan attaches a plan to a qualified opportunity, transitioning to "planned".
-// Rust parity: crates/roboticus-revenue/src/repo.rs plan()
 func (r *RevenueRepository) Plan(ctx context.Context, id, planJSON string) error {
 	res, err := r.q.ExecContext(ctx,
 		`UPDATE revenue_opportunities
@@ -336,7 +334,6 @@ type SettlementInput struct {
 }
 
 // MarkFulfilled transitions an opportunity to "fulfilled" with settlement data.
-// Rust parity: crates/roboticus-revenue/src/repo.rs mark_fulfilled()
 func (r *RevenueRepository) MarkFulfilled(ctx context.Context, id string, settlement SettlementInput) error {
 	res, err := r.q.ExecContext(ctx,
 		`UPDATE revenue_opportunities
@@ -365,7 +362,6 @@ func (r *RevenueRepository) MarkFulfilled(ctx context.Context, id string, settle
 
 // QualifyRevenueOpportunity bridges a service request into a revenue opportunity.
 // Reads the service request, creates a qualified opportunity linked via request_id.
-// Rust parity: crates/roboticus-revenue/src/service.rs qualify_revenue_opportunity()
 func (r *RevenueRepository) QualifyRevenueOpportunity(ctx context.Context, svcRepo *ServiceRequestsRepository, serviceRequestID string, strategy string, confidence, effort, risk float64, reason string) error {
 	// Verify the service request exists.
 	svcReq, err := svcRepo.Get(ctx, serviceRequestID)

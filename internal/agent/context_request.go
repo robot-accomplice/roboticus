@@ -162,7 +162,7 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 	//
 	// v1.0.6 SYS-01-003 remediation: over-budget memory is now compacted
 	// through memory.CompactText (Rust-parity port of compact_text in
-	// roboticus-agent/src/compaction.rs), which drops lowest-priority
+	// the Rust implementation), which drops lowest-priority
 	// bullets first and preserves section headers. Pre-v1.0.6 this path
 	// did `cb.memory[:maxChars] + "...[truncated]"` — a char-count cut
 	// that silently discarded whatever happened to sit at the tail and
@@ -195,10 +195,8 @@ func (cb *ContextBuilder) injectPreamble(session *Session, trailingSystemOverlay
 
 	// Inject ambient system notes queued by pipeline stages
 	// (hippocampus summary, checkpoint restore, diagnostics). Each note
-	// goes in as its own system message — matches Rust's
-	// context_builder.rs:356-369 which emits the hippocampus summary
-	// as a separate UnifiedMessage rather than concatenating it to the
-	// main system prompt. Empty notes were rejected at AppendSystemNote
+	// goes in as its own system message rather than being concatenated onto the
+	// main system prompt, so a note can be attributed and dropped independently. Empty notes were rejected at AppendSystemNote
 	// time, so every surviving entry reaches the model.
 	for _, note := range cb.systemNotes {
 		st.memTokCount += cb.estimateTokens(note)

@@ -116,7 +116,7 @@ type Session struct {
 	// system message after the memory block so the model has ambient
 	// awareness of the database surface (agent-owned tables, knowledge
 	// sources, and system table count). Matches Rust's
-	// crates/roboticus-pipeline/src/core/context_builder.rs:356-369
+	// the Rust implementation
 	// which calls roboticus_db::hippocampus::compact_summary at the
 	// same position.
 	//

@@ -5,7 +5,6 @@
 // understand the reference. Also drives is_correction_turn so that
 // shortcut dispatch is skipped for corrections.
 //
-// Ported from Rust: crates/roboticus-pipeline/src/heuristics.rs
 
 package pipeline
 

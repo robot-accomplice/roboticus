@@ -112,7 +112,7 @@ func TestFitness_StageOrderMatchesRust(t *testing.T) {
 	spans := extractSpans(t, trace.StagesJSON)
 	names := spanNames(spans)
 
-	// Rust's canonical stage order (from crates/roboticus-pipeline/src/core/pipeline.rs):
+	// The canonical stage order:
 	//   1. validation
 	//   2. injection_defense
 	//   3. dedup_check (if enabled)

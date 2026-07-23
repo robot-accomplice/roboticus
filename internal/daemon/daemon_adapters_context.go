@@ -52,7 +52,7 @@ func applyPromptProfileForSession(ctx context.Context, store *db.Store, sess *se
 //
 // v1.0.6 Rust-parity (tool_search port): the tool set injected into the
 // LLM request is SEMANTICALLY PRUNED against the current user query,
-// not bulk-injected. Matches Rust's roboticus-agent/src/tool_search.rs.
+// not bulk-injected. Matches the Rust implementation.
 // Pruning is done ONCE per user request and cached on the
 // ContextBuilder; the ReAct loop reuses the same pruned set for every
 // iteration of that user request.
@@ -278,7 +278,7 @@ func buildContextSystemPrompt(ctx context.Context, store *db.Store, sess *sessio
 // pipeline. The fix is to trust the pipeline's output verbatim and serve
 // whatever it prepared (including empty).
 //
-// Rust architecture (retrieval.rs lines 235-258):
+// Rust architecture (the Rust implementation lines 235-258):
 //
 //	"Memory = index, not storage. Only working memory and recent activity
 //	are injected directly (cheap, session-scoped, always relevant).
@@ -294,7 +294,7 @@ func buildContextSystemPrompt(ctx context.Context, store *db.Store, sess *sessio
 // it joins the assembled system-prompt stream as an additional ambient note so
 // the model knows which agent-owned tables, knowledge sources, and system
 // tables are available without having to call get_memory_stats or a registry
-// tool every turn. Matches Rust parity (context_builder.rs:356-369). Consumers
+// tool every turn. Matches Consumers
 // that bypass the pipeline (non-pipeline test paths) will see an empty summary
 // here; injection is gated on non-empty so there's no risk of an empty system
 // message reaching the model.

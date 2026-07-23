@@ -2,12 +2,17 @@
 
 This file is a **stable entry path** for tools that expect `CLAUDE.md` at the repository root.
 
-**Canonical developer guide:** [docs/contributing.md](docs/contributing.md) — build/test commands, architecture rules, product rules, lessons learned, key paths, and mandatory release checklist plus release procedure links.
+**Canonical developer guide:** [docs/contributing.md](docs/contributing.md) — build/test commands, operating principles, product rules, architecture summary, lessons learned, key paths, and mandatory release checklist plus links to the release procedure and ceremony.
 
 **Documentation index:** [docs/README.md](docs/README.md)
 
 **Architecture:** [ARCHITECTURE.md](ARCHITECTURE.md) · [architecture_rules.md](architecture_rules.md) · [docs/architecture-rules-diagrams.md](docs/architecture-rules-diagrams.md)
-# CLAUDE.md
+
+<!-- SHARED-BODY: identical in AGENTS.md and CLAUDE.md; gated by TestAgentInstructionFiles_ShareOneBody -->
+
+## Mission Statement
+
+Roboticus engineering work must make the system simpler, more coherent, and more reliable by default: start with architecture, document the intended boundary or behavior, drive meaningful changes with tests, centralize execution paths, keep domain logic out of connectors and UI surfaces, and apply clean-code, clean-architecture, domain-driven-design, and test-driven-development principles as the normal way of working rather than optional review passes.
 
 Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-specific instructions as needed.
 

@@ -5,7 +5,6 @@ import (
 )
 
 // --- Injection Defense Corpus ---
-// Ported from Rust: crates/roboticus-tests/src/injection_defense.rs
 // 31-case parametrized test verifying pattern detection, encoding resistance,
 // homoglyph folding, zero-width stripping, and multilingual injection.
 

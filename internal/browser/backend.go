@@ -7,7 +7,6 @@
 // without knowing whether they're executed via CDP WebSocket, an external
 // process, or a mock.
 //
-// Ported from Rust: crates/roboticus-browser/src/backend.rs
 
 package browser
 

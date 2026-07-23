@@ -41,7 +41,7 @@ func NewBotCommandHandler(llmSvc *llm.Service, store *db.Store) *BotCommandHandl
 		llmSvc:    llmSvc,
 		startTime: time.Now(),
 	}
-	// Commands matching Rust bot_commands.rs + Go-only additions.
+	// Commands matching the Rust implementation + Go-only additions.
 	h.Register("help", h.cmdHelp)
 	h.Register("status", h.cmdStatus)
 	h.Register("model", h.cmdModel)     // Rust parity

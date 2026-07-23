@@ -211,7 +211,7 @@ func TestFormatter_BracketCitationsStripped(t *testing.T) {
 	}
 }
 
-// --- Telegram inline formatting parity tests (Rust formatter.rs) ---
+// --- Telegram inline formatting parity tests (the Rust implementation) ---
 
 // TestTelegramFormatter_BoldConversion verifies **bold** → *bold* with escaped content.
 func TestTelegramFormatter_BoldConversion(t *testing.T) {

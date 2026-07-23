@@ -1,5 +1,4 @@
 // Discord WebSocket gateway implementation.
-// Rust parity: crates/roboticus-channels/src/discord.rs gateway_loop/run_gateway_session.
 // Handles: connect, Hello/Identify/Resume handshake, heartbeat, MESSAGE_CREATE dispatch,
 // reconnection with backoff, graceful shutdown.
 
@@ -60,7 +59,6 @@ func newGatewayState() *gatewayState {
 }
 
 // RunGateway starts the Discord WebSocket gateway loop. Blocks until ctx is cancelled.
-// Rust parity: gateway_loop() in discord.rs.
 func (a *DiscordAdapter) RunGateway(ctx context.Context) error {
 	if a.cfg.Token == "" {
 		return fmt.Errorf("discord: gateway requires a bot token")

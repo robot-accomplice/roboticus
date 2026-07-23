@@ -17,7 +17,7 @@ import (
 // (lazily populated) to support semantic tool search — ranking tools
 // by cosine similarity to the current query embedding and pruning to
 // fit a token budget. See tool_search.go for the ranking pipeline and
-// the v1.0.6 Rust-parity closure (roboticus-agent/src/tool_search.rs).
+// the v1.0.6 Rust-parity closure (the Rust implementation).
 //
 // Lifecycle of descriptors:
 //  1. Register(tool) — creates a descriptor with nil embedding.

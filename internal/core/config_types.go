@@ -2,8 +2,7 @@ package core
 
 // ToolSearchConfig controls the query-time semantic tool-pruning pass.
 //
-// Rust parity anchor: crates/roboticus-agent/src/tool_search.rs::SearchConfig
-// and crates/roboticus-pipeline/src/core/tool_prune.rs (runtime owner).
+// and the Rust implementation (runtime owner).
 // Rust hard-codes these at runtime — no TOML section exists there. Go
 // exposes them as an operator-overridable config as a deliberate Go
 // improvement (recorded in docs/parity-forensics/systems/02-...md under
@@ -21,7 +20,7 @@ type ToolSearchConfig struct {
 
 	// AlwaysInclude names tools pinned into the selected set regardless
 	// of score. Rust pins a 12-item operational-tools list at runtime
-	// (see crates/roboticus-pipeline/src/core/tool_prune.rs::always_include_operational_tools).
+	// (see the Rust implementation).
 	// Go pins only names that exist in Go's registry — pinning a name
 	// that isn't registered is a silent no-op and hides the intent.
 	// Go's default list is the functional analogue: memory recall
@@ -115,7 +114,6 @@ type RateLimitConfig struct {
 }
 
 // AgentConfig holds agent identity and workspace settings.
-// Rust parity: crates/roboticus-core/src/config/agent_paths.rs
 type AgentConfig struct {
 	// Name is the agent display name. Required (validateAgent).
 	Name string `json:"name" toml:"name" mapstructure:"name"`

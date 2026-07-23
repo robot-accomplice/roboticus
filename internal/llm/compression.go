@@ -15,7 +15,7 @@
 //   - agent.CompressContextMessages(messages, targetRatio) — the
 //     Rust-parity `compress_context` wrapper that preserves the last
 //     user message and compresses each other message over ~200 chars
-//     (Rust `compress_context` in `roboticus-agent/src/context.rs`)
+//     (Rust `compress_context` in the Rust implementation)
 //   - agent.ContextBuilder.compact — the message-level history-trim
 //     ladder (StageVerbatim → StageSkeleton) that operates inside
 //     ContextBuilder.BuildRequest for budget enforcement
@@ -37,8 +37,7 @@ import (
 	"unicode"
 )
 
-// stopWords is the canonical stop list matching Rust's compression.rs STOP_WORDS exactly.
-// Rust parity: 78 words from is_stop_word() in compression.rs.
+// stopWords is the canonical stop list matching the Rust implementation STOP_WORDS exactly.
 var stopWords = map[string]bool{
 	// Rust line 1: verbs
 	"the": true, "a": true, "an": true, "is": true, "are": true, "was": true,
@@ -160,7 +159,7 @@ func scoreToken(token string, index, totalTokens int) float64 {
 // top-N are kept, and original order is restored.
 //
 // Rust parity: `PromptCompressor::compress` in
-// `crates/roboticus-llm/src/compression.rs`. The Go implementation
+// the Rust implementation. The Go implementation
 // matches the scoring formula and tokenization exactly; behavior
 // diverges only in character handling (Go uses Unicode-aware
 // strings.Fields / strings.ToLower whereas Rust uses ASCII-only

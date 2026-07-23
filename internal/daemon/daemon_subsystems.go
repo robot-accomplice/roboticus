@@ -284,7 +284,7 @@ func (d *Daemon) startMCPSubsystem(ctx context.Context) {
 	}
 
 	// Tool embeddings for semantic tool search (Rust parity:
-	// roboticus-agent/src/tool_search.rs). Runs AFTER all tools are
+	// the Rust implementation). Runs AFTER all tools are
 	// registered (builtins + MCP bridges) so the embedding pass
 	// covers the full set. One batch call; failures are non-fatal
 	// (ranker falls back to always_include-only selection).

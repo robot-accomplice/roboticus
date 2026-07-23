@@ -491,7 +491,7 @@ func (a *skillAdapter) buildParams(defaults map[string]string, userInput, previo
 //
 // v1.0.6: retriever and store were removed. See executorAdapter note.
 // Also carries embedClient + toolSearchCfg for query-time tool
-// pruning (Rust parity: tool_search.rs).
+// pruning (
 type streamAdapter struct {
 	llmSvc        *llm.Service
 	store         *db.Store

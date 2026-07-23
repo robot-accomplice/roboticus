@@ -69,7 +69,7 @@ type ContextConfig struct {
 	// current runtime. It is not recommended as a live operator-facing
 	// optimization.
 	//
-	// Rust gate anchor: context_builder.rs:436-445.
+	// Rust gate anchor: the Rust implementation.
 	PromptCompression bool
 
 	// CompressionTargetRatio is the fraction of tokens to retain when

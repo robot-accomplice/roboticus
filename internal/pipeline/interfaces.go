@@ -115,7 +115,7 @@ type StreamPreparer interface {
 }
 
 // ToolPruner selects the query-relevant tool set for a turn before
-// inference. Rust-parity seam: `core/tool_prune.rs::prune_tool_definitions`
+// inference
 // owns this in the Rust pipeline; Go runs it as a dedicated pipeline
 // stage (stageToolPruning) between memory retrieval and prepare-inference.
 //

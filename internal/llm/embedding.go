@@ -264,7 +264,6 @@ func (ec *EmbeddingClient) fallbackNgram(texts []string) [][]float32 {
 }
 
 // ngramHash produces a fixed-length embedding from character trigrams.
-// Rust parity: embedding.rs fallback_ngram() — lowercase, rune-level char windows(3),
 // rolling hash acc.wrapping_mul(31).wrapping_add(c as u32), positive accumulation only,
 // L2 normalization. No character filtering — all runes participate.
 func ngramHash(text string, dim int) []float32 {

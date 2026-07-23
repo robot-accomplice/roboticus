@@ -119,10 +119,10 @@ func extractSubject(text string) string {
 	return strings.Join(words, " ")
 }
 
-// Consolidation thresholds — Rust parity (consolidation.rs).
+// Consolidation thresholds
 const (
 	// DedupJaccardThreshold is the minimum Jaccard similarity for within-tier dedup.
-	// Rust: run_dedup(db, 0.85) in consolidation.rs.
+	// Rust: run_dedup(db, 0.85) in the Rust implementation.
 	DedupJaccardThreshold = 0.85
 
 	// PromotionGroupThreshold is the minimum Jaccard similarity for grouping

@@ -11,7 +11,6 @@ import (
 // GuardExemplarSet defines a named category of exemplar phrases for semantic
 // classification. The classifier computes embedding centroids from these
 // exemplars and compares them against agent output.
-// Rust parity: intent_exemplars.rs ExemplarSet + GUARD_EXEMPLARS.
 type GuardExemplarSet struct {
 	Name      string
 	Exemplars []string

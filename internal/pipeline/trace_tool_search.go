@@ -1,10 +1,9 @@
 package pipeline
 
 // AnnotateToolSearchTrace writes tool-pruning telemetry onto the current
-// trace span under the `tool_search.*` namespace. Matches Rust's
-// `annotate_tool_search` in crates/roboticus-pipeline/src/trace_helpers.rs,
-// which is the canonical trace contract downstream consumers (dashboards,
-// operator forensics, parity audits) expect.
+// trace span under the `tool_search.*` namespace. The `tool_search.*` names are
+// the canonical trace contract downstream consumers (dashboards, operator
+// forensics) expect, so they are an interface rather than a naming choice.
 //
 // Keys emitted (all under TraceNSToolSearch):
 //   - candidates_considered — total tools ranked before pruning
