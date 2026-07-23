@@ -21,6 +21,7 @@
 package mechanic
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -42,11 +43,11 @@ import (
 // `whisper-cli` only where the runtime also accepts `whisper`, and it knew nothing of piper's
 // packaged runtime directory -- so it would have reported a working box as broken. A second copy of
 // "where does the binary live" is the defect, not the fix.
-func (d capabilityDomain) checkLocalSpeechBackends(report *DomainReport, a *CapabilityAnalysis) {
+func (d capabilityDomain) checkLocalSpeechBackends(ctx context.Context, report *DomainReport, a *CapabilityAnalysis) {
 	if d.cfg == nil || !d.cfg.Voice.Enabled {
 		return
 	}
-	problems := voice.LocalBackendProblems(voice.ConfigFromCore(*d.cfg))
+	problems := voice.LocalBackendProblems(ctx, voice.ConfigFromCore(*d.cfg))
 	// Checked counts the backends we were ABLE to judge: a cloud backend is not one of them, so
 	// the report distinguishes "local backends are fine" from "there were none to check".
 	a.SpeechBackendsChecked = localSpeechBackendCount(d.cfg)

@@ -46,7 +46,11 @@ const (
 // bundled-sidecar contract requires: an enabled whisper sidecar is also PROBED at its loopback
 // endpoint, because that endpoint is this box's own daemon rather than a remote API, and file
 // presence has already proven insufficient to tell a serving sidecar from a dead one.
-func LocalBackendProblems(cfg Config) []BackendProblem {
+//
+// ctx governs that probe. It is the caller's own cancellation, not a fresh context.Background():
+// a maintenance pass shutting down on Ctrl-C must be able to abort the probe rather than hold the
+// pass open for the probe's own bound.
+func LocalBackendProblems(ctx context.Context, cfg Config) []BackendProblem {
 	if !cfg.Enabled {
 		return nil
 	}
@@ -59,7 +63,7 @@ func LocalBackendProblems(cfg Config) []BackendProblem {
 	// artifacts are absent cannot transcribe at all, and reporting no problem would be
 	// an affirmative green on a box with no speech-to-text. So the sidecar's own
 	// artifacts are checked here instead.
-	out = append(out, whisperSidecarProblems(cfg)...)
+	out = append(out, whisperSidecarProblems(ctx, cfg)...)
 	if !cfg.WhisperSidecarEnable && NormalizeBackend(cfg.STTBackend) == BackendWhisperCPP {
 		if _, err := ResolveWhisperCPPExecutable(cfg.WhisperPath); err != nil {
 			out = append(out, BackendProblem{
@@ -109,7 +113,12 @@ const WhisperSidecarNoFallbackNote = "the enabled whisper sidecar is the ONLY sp
 // CLI), so a listener that accepts the connection and never replies must cost a bounded
 // wait and become a reported problem rather than stalling every other backend's verdict
 // behind it.
-const whisperReadinessProbeTimeout = 2 * time.Second
+//
+// It is a var, not a const: production always runs it at 2s (this is not a config knob -
+// the review judged a named internal I/O bound correct here, matching preflightDialTimeout
+// in internal/llm/preflight_primary.go), but a test that wants to exercise the bound itself
+// needs to lower it rather than wait out the real 2s or fake a listener that outlives it.
+var whisperReadinessProbeTimeout = 2 * time.Second
 
 // whisperSidecarProblems reports why an ENABLED bundled sidecar could not transcribe on
 // this box, from the same paths the daemon provisions and launches (llm owns that
@@ -119,7 +128,7 @@ const whisperReadinessProbeTimeout = 2 * time.Second
 // Paths first, endpoint second, and the endpoint only when the paths are clean: a box
 // with no whisper-server binary has nothing that could be serving, so probing would add
 // a second way of saying the same thing.
-func whisperSidecarProblems(cfg Config) []BackendProblem {
+func whisperSidecarProblems(ctx context.Context, cfg Config) []BackendProblem {
 	if !cfg.WhisperSidecarEnable {
 		return nil
 	}
@@ -140,7 +149,7 @@ func whisperSidecarProblems(cfg Config) []BackendProblem {
 	if len(out) > 0 {
 		return out
 	}
-	if problem, ok := whisperSidecarEndpointProblem(cfg); ok {
+	if problem, ok := whisperSidecarEndpointProblem(ctx, cfg); ok {
 		out = append(out, problem)
 	}
 	return out
@@ -161,20 +170,43 @@ func whisperSidecarProblems(cfg Config) []BackendProblem {
 // answer is a REPORTED problem, never an error returned upward: readiness answers for
 // every other configured backend too, and a dead whisper endpoint must not take their
 // verdicts down with it.
-func whisperSidecarEndpointProblem(cfg Config) (BackendProblem, bool) {
+//
+// ctx is the caller's own: whisperReadinessProbeTimeout is a ceiling ON TOP of it (via
+// context.WithTimeout), so a caller with no deadline still gets bounded and a caller
+// that has already cancelled aborts immediately, instead of waiting out the ceiling.
+//
+// The probe itself runs in a goroutine raced against a hard outer bound of 3x the
+// ceiling. That outer bound is not the normal path - the ceiling above is - it exists
+// so that if the ceiling or the probe's own HTTP client timeout is ever broken, this
+// function still returns a reported problem instead of hanging the caller forever; the
+// probe goroutine may then finish late and be discarded rather than awaited.
+func whisperSidecarEndpointProblem(ctx context.Context, cfg Config) (BackendProblem, bool) {
 	base := strings.TrimSpace(cfg.WhisperSidecarBaseURL)
 	if base == "" {
 		return sidecarProblem("voice.whisper_sidecar_enable",
 			"the whisper sidecar is enabled but its endpoint address is unset, so there is nothing to transcribe against"), true
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), whisperReadinessProbeTimeout)
+	probeCtx, cancel := context.WithTimeout(ctx, whisperReadinessProbeTimeout)
 	defer cancel()
 	client := &http.Client{Timeout: whisperReadinessProbeTimeout}
-	if _, err := probeWhisperAttestation(ctx, client, base, cfg.WhisperSidecarSpec.ModelName, cfg.WhisperSidecarSpec.SHA256); err != nil {
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := probeWhisperAttestation(probeCtx, client, base, cfg.WhisperSidecarSpec.ModelName, cfg.WhisperSidecarSpec.SHA256)
+		done <- err
+	}()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			return sidecarProblem("voice.whisper_sidecar_enable",
+				fmt.Sprintf("the whisper sidecar endpoint at %s is not serving the pinned artifact: %v", base, err)), true
+		}
+		return BackendProblem{}, false
+	case <-time.After(3 * whisperReadinessProbeTimeout):
 		return sidecarProblem("voice.whisper_sidecar_enable",
-			fmt.Sprintf("the whisper sidecar endpoint at %s is not serving the pinned artifact: %v", base, err)), true
+			fmt.Sprintf("the whisper sidecar endpoint at %s did not answer within the probe bound", base)), true
 	}
-	return BackendProblem{}, false
 }
 
 // sidecarProblem builds one sidecar readiness problem with the no-fallback statement

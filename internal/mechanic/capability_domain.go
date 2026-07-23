@@ -120,7 +120,7 @@ func (d capabilityDomain) Repair(ctx context.Context, apply bool) (DomainReport,
 	d.checkInertMCPServers(ctx, &report, &analysis)
 	d.checkOrphanedAdmissions(ctx, &report, &analysis)
 	d.checkBindPosture(&report, &analysis)
-	d.checkLocalSpeechBackends(&report, &analysis)
+	d.checkLocalSpeechBackends(ctx, &report, &analysis)
 	d.checkFFmpegCapture(&report, &analysis)
 	d.checkMailCredentials(&report, &analysis)
 	d.checkStrandedBrowsers(&report, &analysis, d.liveProfile, d.profileRoots)

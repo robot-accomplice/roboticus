@@ -1,6 +1,7 @@
 package voice
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -111,11 +112,11 @@ func TestWhisperSidecarWithoutModelNameFailsLoud(t *testing.T) {
 // affirmative green.
 func TestWhisperSidecarSuppressesExecWhisperReadinessProblems(t *testing.T) {
 	cfg := sidecarSelectionConfig(t, false)
-	if got := LocalBackendProblems(ConfigFromCore(cfg)); len(got) == 0 {
+	if got := LocalBackendProblems(context.Background(), ConfigFromCore(cfg)); len(got) == 0 {
 		t.Fatal("a missing whisper.cpp binary must be reported while the exec-per-call path is the transcriber")
 	}
 	cfg.Voice.WhisperSidecarEnable = true
-	problems := LocalBackendProblems(ConfigFromCore(cfg))
+	problems := LocalBackendProblems(context.Background(), ConfigFromCore(cfg))
 	for _, p := range problems {
 		if p.Backend == BackendWhisperCPP {
 			t.Errorf("sidecar enabled but readiness still reports the unused exec-per-call path: %+v", p)

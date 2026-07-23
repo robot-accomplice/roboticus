@@ -1,6 +1,7 @@
 package mechanic
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -41,7 +42,7 @@ func TestCheckLocalSpeechBackends_DeclinesToJudgeACloudBackend(t *testing.T) {
 	d := capabilityDomain{cfg: cfg}
 	var report DomainReport
 	var analysis CapabilityAnalysis
-	d.checkLocalSpeechBackends(&report, &analysis)
+	d.checkLocalSpeechBackends(context.Background(), &report, &analysis)
 
 	if len(report.Proposed) != 0 {
 		t.Fatalf("a cloud backend is not judgeable from local state; got %+v", report.Proposed)
@@ -60,7 +61,7 @@ func TestCheckLocalSpeechBackends_ReportsAMissingExecutableAndModel(t *testing.T
 	d := capabilityDomain{cfg: cfg}
 	var report DomainReport
 	var analysis CapabilityAnalysis
-	d.checkLocalSpeechBackends(&report, &analysis)
+	d.checkLocalSpeechBackends(context.Background(), &report, &analysis)
 
 	if len(report.Proposed) != 2 {
 		t.Fatalf("want a finding for the missing executable AND the unset model, got %d: %+v",
@@ -100,7 +101,7 @@ func TestCheckLocalSpeechBackends_ReportsAnEnabledSidecarThatCannotRun(t *testin
 	d := capabilityDomain{cfg: cfg}
 	var report DomainReport
 	var analysis CapabilityAnalysis
-	d.checkLocalSpeechBackends(&report, &analysis)
+	d.checkLocalSpeechBackends(context.Background(), &report, &analysis)
 
 	if len(report.Proposed) == 0 {
 		t.Fatal("the sidecar is enabled and neither whisper-server nor its model is installed, yet the mechanic reports the box healthy")
@@ -145,7 +146,7 @@ func TestCheckLocalSpeechBackends_ReportsASidecarEndpointServingTheWrongArtifact
 	d := capabilityDomain{cfg: cfg}
 	var report DomainReport
 	var analysis CapabilityAnalysis
-	d.checkLocalSpeechBackends(&report, &analysis)
+	d.checkLocalSpeechBackends(context.Background(), &report, &analysis)
 
 	if len(report.Proposed) == 0 {
 		t.Fatal("both artifacts are on disk but the endpoint serves a different model file, yet the mechanic reports the box able to transcribe")
@@ -187,7 +188,7 @@ func TestCheckLocalSpeechBackends_AServingSidecarIsNotAFinding(t *testing.T) {
 	d := capabilityDomain{cfg: cfg}
 	var report DomainReport
 	var analysis CapabilityAnalysis
-	d.checkLocalSpeechBackends(&report, &analysis)
+	d.checkLocalSpeechBackends(context.Background(), &report, &analysis)
 	if len(report.Proposed) != 0 {
 		t.Fatalf("a provisioned sidecar serving the pinned artifact must produce no finding; got %+v", report.Proposed)
 	}
@@ -253,7 +254,7 @@ func TestCheckLocalSpeechBackends_AgreesWithTheRuntimeResolver(t *testing.T) {
 	d := capabilityDomain{cfg: cfg}
 	var report DomainReport
 	var analysis CapabilityAnalysis
-	d.checkLocalSpeechBackends(&report, &analysis)
+	d.checkLocalSpeechBackends(context.Background(), &report, &analysis)
 	if len(report.Proposed) != 0 {
 		t.Fatalf("a backend the runtime CAN start must produce no finding; got %+v", report.Proposed)
 	}

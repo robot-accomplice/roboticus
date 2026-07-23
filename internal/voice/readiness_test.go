@@ -37,11 +37,18 @@ func provisionedSidecarConfig(t *testing.T) (core.Config, string) {
 // and returns only the whisper-server problems, which are the ones under test.
 func sidecarReadinessAt(t *testing.T, baseURL string) []BackendProblem {
 	t.Helper()
+	return sidecarReadinessWithCtx(t, context.Background(), baseURL)
+}
+
+// sidecarReadinessWithCtx is sidecarReadinessAt with the caller ctx exposed, so a test
+// can pin what LocalBackendProblems does with a caller that has already cancelled.
+func sidecarReadinessWithCtx(t *testing.T, ctx context.Context, baseURL string) []BackendProblem {
+	t.Helper()
 	cfg, _ := provisionedSidecarConfig(t)
 	vcfg := ConfigFromCore(cfg)
 	vcfg.WhisperSidecarBaseURL = baseURL
 	var out []BackendProblem
-	for _, p := range LocalBackendProblems(vcfg) {
+	for _, p := range LocalBackendProblems(ctx, vcfg) {
 		if p.Backend == BackendWhisperServer {
 			out = append(out, p)
 		}
@@ -111,7 +118,7 @@ func TestWhisperSidecarReadiness_ServingThePinnedArtifactIsClean(t *testing.T) {
 		t.Fatalf("RuntimeDir = %q, want the instance dir %q the daemon provisions into", vcfg.RuntimeDir, instanceDir)
 	}
 	vcfg.WhisperSidecarBaseURL = server.URL
-	for _, p := range LocalBackendProblems(vcfg) {
+	for _, p := range LocalBackendProblems(context.Background(), vcfg) {
 		if p.Backend == BackendWhisperServer {
 			t.Errorf("a provisioned sidecar serving the pinned artifact was reported broken: %+v", p)
 		}
@@ -127,8 +134,8 @@ func TestWhisperSidecarReadiness_ServingThePinnedArtifactIsClean(t *testing.T) {
 func TestWhisperSidecarReadiness_EveryProblemSaysNothingFallsBack(t *testing.T) {
 	cases := map[string][]BackendProblem{
 		"endpoint unreachable": sidecarReadinessAt(t, deadWhisperEndpoint),
-		"artifacts absent":     sidecarProblemsOf(LocalBackendProblems(ConfigFromCore(sidecarSelectionConfig(t, true)))),
-		"spec incomplete":      sidecarProblemsOf(LocalBackendProblems(ConfigFromCore(incompleteSidecarConfig(t)))),
+		"artifacts absent":     sidecarProblemsOf(LocalBackendProblems(context.Background(), ConfigFromCore(sidecarSelectionConfig(t, true)))),
+		"spec incomplete":      sidecarProblemsOf(LocalBackendProblems(context.Background(), ConfigFromCore(incompleteSidecarConfig(t)))),
 	}
 	for name, problems := range cases {
 		if len(problems) == 0 {
@@ -142,16 +149,40 @@ func TestWhisperSidecarReadiness_EveryProblemSaysNothingFallsBack(t *testing.T) 
 	}
 }
 
+// withLoweredProbeTimeout sets whisperReadinessProbeTimeout to d for the duration of the
+// test and restores it on cleanup. Production always runs the real 2s; only a test that
+// exercises the bound itself needs a shorter one, and setting it here rather than
+// waiting out the real bound is what keeps this test at milliseconds instead of seconds.
+func withLoweredProbeTimeout(t *testing.T, d time.Duration) {
+	t.Helper()
+	orig := whisperReadinessProbeTimeout
+	whisperReadinessProbeTimeout = d
+	t.Cleanup(func() { whisperReadinessProbeTimeout = orig })
+}
+
+// stalledWhisperServer is an endpoint that accepts the connection and never answers,
+// standing in for a hung sidecar daemon. The handler unblocks only via close(release),
+// which the caller must defer so it always runs even if a test fails.
+func stalledWhisperServer(release <-chan struct{}) *httptest.Server {
+	return httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		<-release
+	}))
+}
+
 // TestWhisperSidecarReadiness_ProbeIsBounded: readiness runs in processes with no
 // daemon at all (the CLI's status and doctor paths), and it answers for piper and the
 // exec-per-call binary too. A listener that accepts the connection and never answers
 // must cost a bounded wait and become a REPORTED problem, not stall every other
 // backend's verdict behind it.
+//
+// The limit is computed from whisperReadinessProbeTimeout AFTER it is lowered for this
+// test, not from a fixed literal: raising the production default cannot buy this test
+// slack, because the test never runs against the production default in the first place.
 func TestWhisperSidecarReadiness_ProbeIsBounded(t *testing.T) {
+	withLoweredProbeTimeout(t, 50*time.Millisecond)
+
 	release := make(chan struct{})
-	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
-		<-release
-	}))
+	server := stalledWhisperServer(release)
 	defer server.Close()
 	defer close(release)
 
@@ -164,6 +195,43 @@ func TestWhisperSidecarReadiness_ProbeIsBounded(t *testing.T) {
 	}
 	if limit := 3 * whisperReadinessProbeTimeout; elapsed > limit {
 		t.Errorf("readiness took %s against a hanging endpoint, want under %s: a CLI probe must not stall on a stuck listener", elapsed, limit)
+	}
+}
+
+// TestWhisperSidecarReadiness_CancelledCallerAbortsImmediately is requirement (c): a
+// bound that only ever fires via the probe's own http.Client.Timeout is satisfied by
+// deleting the ctx propagation entirely, because the client timeout alone still caps
+// the wait at whisperReadinessProbeTimeout. It cannot tell "the caller's ctx bounds
+// this" from "the client's own timeout bounds this" apart, so it cannot prove the ctx
+// argument does anything.
+//
+// A caller ctx that is ALREADY CANCELLED before the call is the case only ctx
+// propagation can satisfy: the client timeout has not even started counting down yet,
+// so an abort within a fraction of that timeout can only have come from the cancelled
+// ctx being honored, not from context.Background() being manufactured in its place.
+func TestWhisperSidecarReadiness_CancelledCallerAbortsImmediately(t *testing.T) {
+	withLoweredProbeTimeout(t, 200*time.Millisecond)
+
+	release := make(chan struct{})
+	server := stalledWhisperServer(release)
+	defer server.Close()
+	defer close(release)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	start := time.Now()
+	problems := sidecarReadinessWithCtx(t, ctx, server.URL)
+	elapsed := time.Since(start)
+
+	if len(problems) == 0 {
+		t.Fatal("an endpoint that never answers must be reported as a problem, not treated as healthy")
+	}
+	if budget := whisperReadinessProbeTimeout / 2; elapsed > budget {
+		t.Errorf("readiness took %s against an ALREADY-CANCELLED caller ctx, want under %s: "+
+			"a cancelled caller must abort immediately rather than wait out the probe's own client timeout, "+
+			"which proves the ctx argument is actually threaded through rather than discarded for a fresh context.Background()",
+			elapsed, budget)
 	}
 }
 
