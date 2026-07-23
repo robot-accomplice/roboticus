@@ -133,6 +133,7 @@ var subsystemCoverage = map[string]coverageEntry{
 	"voice":          {coverageDomain, DomainCapability, "a configured LOCAL speech backend whose executable or model is not on the box, judged by the runtime's own resolvers; its capture scratch dirs are reclaimed by the disk domain"},
 	"mediaegress":    {coverageOwnedElsewhere, "", "orchestration over voice/camera: it creates no artifact of its own, so the producing subsystem is where the drift is watched"},
 	"mediaingress":   {coverageOwnedElsewhere, "", "orchestration over voice/camera: it creates no artifact of its own, so the producing subsystem is where the drift is watched"},
+	"selfknowledge":  {coverageStateless, "", "pure grading logic over the config field manifest: enumeration, sampling, tallying and refusal detection with no store, no file and no connection of its own"},
 	"tui":            {coverageStateless, "", "VERIFIED 2026-07-23: 625 lines across app/ui/markdown, zero roboticus imports, no SQL, no filesystem write, no network -- a terminal renderer over state other subsystems own"},
 }
 
