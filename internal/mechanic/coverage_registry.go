@@ -109,6 +109,7 @@ var subsystemCoverage = map[string]coverageEntry{
 	"daemoncontrol":    {coverageStateless, "", "control-plane RPC surface; no persistent state"},
 	"agencyexec":       {coverageStateless, "", "execution helpers; agency rows are the persisted part"},
 	"mediadevices":     {coverageStateless, "", "device enumeration; nothing persisted"},
+	"audiocapture":     {coverageStateless, "", "streaming PCM capture behind a provider interface; nothing persisted, mirrors mediadevices"},
 	"productknowledge": {coverageStateless, "", "embedded/fetched read-only pack; staleness is a build gate, not runtime drift"},
 	"mechanic":         {coverageStateless, "", "the maintenance plane itself; its quarantine artifacts are disk-domain territory"},
 

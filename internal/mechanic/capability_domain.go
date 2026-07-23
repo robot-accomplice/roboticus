@@ -91,6 +91,9 @@ type CapabilityAnalysis struct {
 	// WalletChecked is false when no wallet file exists, which is the ordinary state of an
 	// instance that does not use one -- distinct from a wallet that was examined and found sound.
 	WalletChecked bool `json:"wallet_checked"`
+	// FFmpegChecked is false when neither voice nor camera is enabled, which is the ordinary state
+	// of an instance that needs no capture -- distinct from ffmpeg being checked and found fine.
+	FFmpegChecked bool `json:"ffmpeg_checked"`
 }
 
 // capabilityMaturityTurns is the recorded-turn count past which "has never happened" becomes
@@ -118,6 +121,7 @@ func (d capabilityDomain) Repair(ctx context.Context, apply bool) (DomainReport,
 	d.checkOrphanedAdmissions(ctx, &report, &analysis)
 	d.checkBindPosture(&report, &analysis)
 	d.checkLocalSpeechBackends(&report, &analysis)
+	d.checkFFmpegCapture(&report, &analysis)
 	d.checkMailCredentials(&report, &analysis)
 	d.checkStrandedBrowsers(&report, &analysis, d.liveProfile, d.profileRoots)
 	d.checkWalletReadiness(&report, &analysis)
