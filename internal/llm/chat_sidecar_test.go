@@ -183,8 +183,11 @@ func TestSidecarChatProvider_ShapeAndRoutingSpec(t *testing.T) {
 	if DefaultChatSidecarPort == DefaultSidecarPort {
 		t.Fatal("chat sidecar port must differ from the embedder sidecar port")
 	}
-	if got, want := SidecarChatRoutingSpec(), SidecarChatProviderName+"/"+BundledChatGGUF.File; got != want {
-		t.Errorf("routing spec = %q, want %q", got, want)
+	// Against core's declaration, NOT against SidecarChatRoutingSpec's own inputs. Comparing the
+	// spec to the parts it is built from is x == x: it restates the definition instead of pinning
+	// it, which is how the canonical-route mirror went unguarded while a comment claimed otherwise.
+	if got, want := SidecarChatRoutingSpec(), core.BundledChatCanonicalPrimary; got != want {
+		t.Errorf("routing spec = %q, want %q (config repair heals models.primary to the latter)", got, want)
 	}
 }
 
