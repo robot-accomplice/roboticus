@@ -4,7 +4,11 @@ import (
 	"fmt"
 	"strings"
 
+	"net"
+	"net/url"
+	"os"
 	"roboticus/internal/core"
+	"time"
 )
 
 // PreflightPrimaryModel checks, at startup, that the configured primary route is
@@ -60,3 +64,40 @@ func PreflightPrimaryModel(cfg *core.Config, artifactExists func(path string) bo
 	}
 	return nil
 }
+
+// ArtifactExistsOnDisk is the default artifact probe. It follows symlinks and rejects a directory,
+// so a DANGLING symlink named like a model reports absent rather than present -- which is not
+// hypothetical: a dev instance on the box this was written on carries two .gguf symlinks pointing
+// at models that no longer exist, and `ls` shows them exactly like real ones.
+func ArtifactExistsOnDisk(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && !info.IsDir()
+}
+
+// LocalEndpointReachable reports whether a TCP connection to the provider URL's host:port succeeds
+// within a short bound -- a cheap "is anything listening" probe, deliberately not an HTTP
+// round-trip (a listening-but-wrong-endpoint server still beats a dead port, and the goal is
+// catching the dead-port case).
+func LocalEndpointReachable(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil || u.Hostname() == "" {
+		return false
+	}
+	port := u.Port()
+	if port == "" {
+		port = "80"
+		if u.Scheme == "https" {
+			port = "443"
+		}
+	}
+	conn, err := net.DialTimeout("tcp", net.JoinHostPort(u.Hostname(), port), preflightDialTimeout)
+	if err != nil {
+		return false
+	}
+	_ = conn.Close()
+	return true
+}
+
+// preflightDialTimeout bounds the liveness probe. Short: this runs at boot and before a soak, and
+// a slow answer is the same as no answer for the question being asked.
+const preflightDialTimeout = 2 * time.Second

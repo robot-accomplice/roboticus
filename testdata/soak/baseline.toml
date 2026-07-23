@@ -23,8 +23,16 @@ workspace = "~/.roboticus-soak/workspace"
 path = "~/.roboticus-soak/state.db"
 
 [models]
-# SELF-SUFFICIENT primary: the BUNDLED chat host, which the framework provisions itself from
-# the pinned GGUF below.
+# THIS REPOSITORY SHIPS THE llama.cpp SIDECAR AND ZERO MODEL WEIGHTS.
+#
+# So no pin in this file can make a soak self-sufficient, and claiming otherwise is how the
+# previous two attempts went wrong. The weights are ALWAYS an environment input; what a baseline
+# can do is name them reproducibly and let the harness fail fast when they are absent
+# (`config preflight --strict`, run before every soak) instead of discovering it as a mid-run
+# download, a silent fallback, or a timeout.
+#
+# Reproducible primary: the BUNDLED chat host, whose runtime we DO ship, over a GGUF pinned by
+# digest.
 #
 # This used to pin "ollama/qwen3:14b" on the reasoning that an ollama route needs no
 # local_chat_host and so satisfies the coherence validator without one. That satisfied the
@@ -35,10 +43,11 @@ path = "~/.roboticus-soak/state.db"
 # phantom environment failure #326 exists to eliminate -- failure mode 1 reappearing inside the
 # fix for failure mode 5.
 #
-# The bundled host has no such dependency: the GGUF is pinned by repo, revision, file and sha256,
-# and the runtime fetches and verifies it. Runners that need a different route still override
-# this (SOAK_LOCAL_MODEL / per-runner pin); the difference is that the DEFAULT now works
-# unassisted on a clean machine.
+# The bundled host at least depends on a runtime we ship, and its GGUF is pinned by digest so
+# every seed run serves the same weights when they are present. Runners that need a different
+# route still override this (SOAK_LOCAL_MODEL / per-runner pin). What changed is that the default
+# names something this project owns, and its absence is now a fast, specific failure rather than
+# a phantom one.
 primary = "bundled-llama.cpp/Ministral-8B-Instruct-2410-Q4_K_M.gguf"
 fallbacks = []
 

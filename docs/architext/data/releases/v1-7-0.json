@@ -436,6 +436,17 @@
         "workstreamId": "dev-test-harness",
         "dependsOn": [],
         "summary": "The version-controlled baseline that fixes #326 failure mode 5 shipped behind SOAK_BASELINE=seed and nothing ever set it -- not scripts, not the justfile, not CI -- so every soak kept running against the drifting live config the issue exists to stop using. An opt-in fix for a default-path problem is not a fix. The default is now seed, and a seed run takes nothing from the live workspace either (no scenario prompt names a workspace file and write fixtures are cleared, so the clone was pure drift). The baseline also pinned ollama/qwen3:14b, an external runtime this repo does not ship and which is absent from the machine this was found on: failure mode 1 reappearing inside the fix for failure mode 5. It now pins the self-provisioning bundled chat host by digest. Gated so neither can regress. Advances #326; the end-to-end battery proof is blocked on host load."
+      },
+      {
+        "id": "soak-primary-route-preflight",
+        "title": "Soak refuses to run when the primary route cannot serve",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "dev-test-harness",
+        "dependsOn": [],
+        "summary": "This repository ships the llama.cpp sidecar and ZERO model weights, so no pin in a version-controlled baseline can make a soak self-sufficient -- the weights are always an environment input. Two successive baseline pins (ollama, then a HuggingFace GGUF) each swapped one external dependency for another while claiming reproducibility. What can be fixed is the failure MODE: the soak now runs the daemon's own llm.PreflightPrimaryModel via `config preflight --strict` before launching, so a primary whose GGUF is absent or whose local endpoint is dead fails in seconds naming what to provision, instead of a mid-run download, a silent fallback, or a timeout. Advisory at boot (a real user has fallbacks), fatal for a soak (a run whose primary fell through scored a different model than its scorecard names). The two probes moved into llm so daemon, CLI and harness share one implementation, and the artifact probe follows symlinks: a dangling .gguf symlink reads as ABSENT, which is not hypothetical (a dev instance here carries two pointing at prod models that no longer exist). Advances #326."
       }
     ],
     "planned": [
@@ -465,10 +476,10 @@
   },
   "counts": {
     "features": 24,
-    "bugFixes": 14,
+    "bugFixes": 15,
     "workstreams": 7,
     "blockers": 1,
-    "complete": 36,
+    "complete": 37,
     "inProgress": 0,
     "planned": 2,
     "stretch": 0
@@ -637,6 +648,17 @@
       "workstreamId": "dev-test-harness",
       "dependsOn": [],
       "summary": "The version-controlled baseline that fixes #326 failure mode 5 shipped behind SOAK_BASELINE=seed and nothing ever set it -- not scripts, not the justfile, not CI -- so every soak kept running against the drifting live config the issue exists to stop using. An opt-in fix for a default-path problem is not a fix. The default is now seed, and a seed run takes nothing from the live workspace either (no scenario prompt names a workspace file and write fixtures are cleared, so the clone was pure drift). The baseline also pinned ollama/qwen3:14b, an external runtime this repo does not ship and which is absent from the machine this was found on: failure mode 1 reappearing inside the fix for failure mode 5. It now pins the self-provisioning bundled chat host by digest. Gated so neither can regress. Advances #326; the end-to-end battery proof is blocked on host load."
+    },
+    {
+      "id": "soak-primary-route-preflight",
+      "title": "Soak refuses to run when the primary route cannot serve",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "high",
+      "owner": "maintainer",
+      "workstreamId": "dev-test-harness",
+      "dependsOn": [],
+      "summary": "This repository ships the llama.cpp sidecar and ZERO model weights, so no pin in a version-controlled baseline can make a soak self-sufficient -- the weights are always an environment input. Two successive baseline pins (ollama, then a HuggingFace GGUF) each swapped one external dependency for another while claiming reproducibility. What can be fixed is the failure MODE: the soak now runs the daemon's own llm.PreflightPrimaryModel via `config preflight --strict` before launching, so a primary whose GGUF is absent or whose local endpoint is dead fails in seconds naming what to provision, instead of a mid-run download, a silent fallback, or a timeout. Advisory at boot (a real user has fallbacks), fatal for a soak (a run whose primary fell through scored a different model than its scorecard names). The two probes moved into llm so daemon, CLI and harness share one implementation, and the artifact probe follows symlinks: a dangling .gguf symlink reads as ABSENT, which is not hypothetical (a dev instance here carries two pointing at prod models that no longer exist). Advances #326."
     }
   ],
   "features": [

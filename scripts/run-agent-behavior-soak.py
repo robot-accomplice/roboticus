@@ -1631,6 +1631,35 @@ def preflight_validate_config(config_path: Path) -> None:
             "[preflight] isolated config is INCOHERENT -- refusing to launch a doomed "
             f"soak (would waste the full timeout):\n  {detail}\n  config: {config_path}"
         )
+    preflight_primary_route(config_path)
+
+
+def preflight_primary_route(config_path: Path) -> None:
+    """Fail fast + loud if the primary route cannot actually serve.
+
+    A coherent config still leaves the case that matters most here: the primary names a bundled
+    model whose GGUF is not on this machine, or a local endpoint with nothing listening. The
+    daemon treats that as advisory -- a real user has fallbacks, so a missing primary degrades
+    rather than fails. A SOAK is the opposite: a run whose primary silently fell through to a
+    fallback measured a DIFFERENT MODEL than the one its scorecard names, which is precisely the
+    phantom result this harness exists to stop producing.
+
+    This repository ships the llama.cpp sidecar and ZERO model weights, so the weights are always
+    an environment input. That cannot be fixed by pinning harder; it can only be made loud, early,
+    and specific about what to provision. Same check as the daemon's (llm.PreflightPrimaryModel),
+    run --strict."""
+    proc = subprocess.run(
+        ["go", "run", ".", "--config", str(config_path), "--quiet", "config", "preflight", "--strict"],
+        cwd=str(REPO_ROOT),
+        capture_output=True,
+        text=True,
+    )
+    if proc.returncode != 0:
+        detail = (proc.stderr.strip() or proc.stdout.strip() or f"exit {proc.returncode}")
+        raise SystemExit(
+            "[preflight] the primary route cannot serve -- refusing to launch a soak that would "
+            f"score a fallback model under the primary's name:\n  {detail}\n  config: {config_path}"
+        )
 
 
 def prepare_managed_server() -> Optional[ManagedServer]:
