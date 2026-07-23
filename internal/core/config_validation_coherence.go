@@ -26,6 +26,23 @@ const BundledRuntimeName = "bundled-llama.cpp"
 // bundled llama.cpp chat sidecar (models.local_chat_host).
 const BundledChatRoutePrefix = BundledRuntimeName + "/"
 
+// BundledChatFloorGGUFFile is THE declaration of the packaged-floor chat GGUF's filename, and it
+// lives here for exactly the reason BundledRuntimeName does: core cannot import llm, and config
+// repair has to heal a stale bundled routing pin onto a route naming the GGUF that ACTUALLY ships.
+// llm's catalog floor entry derives its File from this constant (llm imports core), so swapping the
+// packaged floor is one edit here and every derived route follows it. The previous arrangement wrote
+// the filename a second time in core and claimed a drift test held the two equal; the claimed test
+// compared llm against itself, so the copy was unguarded and swapping the floor would have healed
+// installs onto a route naming a GGUF that no longer ships.
+const BundledChatFloorGGUFFile = "Qwen2.5-1.5B-Instruct-Q4_K_M.gguf"
+
+// BundledChatCanonicalPrimary is the canonical bundled chat route: the bundled provider naming the
+// packaged floor's REAL filename, never an opaque placeholder. config_repair heals a retired
+// placeholder pin onto it, and llm.SidecarChatRoutingSpec() must equal it - pinned from the llm side
+// by TestBundledChatCanonicalRouteID, which is a real assertion because the two sides now reach this
+// same declaration by different routes (this constant directly, the catalog entry through the spec).
+const BundledChatCanonicalPrimary = BundledChatRoutePrefix + BundledChatFloorGGUFFile
+
 // LegacyBundledChatRoutePrefix is the pre-migration prefix still accepted on read
 // (config_repair migrates it to BundledChatRoutePrefix).
 const LegacyBundledChatRoutePrefix = "bundled-chat/"

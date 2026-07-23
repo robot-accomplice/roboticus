@@ -10,8 +10,8 @@ func TestMigrateLegacyBundledChatModelID(t *testing.T) {
 	}{
 		// The retired "bundled-local" placeholder heals to the real packaged-floor route
 		// under EITHER prefix — no vestige of the opaque token survives.
-		{"bundled-chat/bundled-local", bundledChatCanonicalPrimary, true},
-		{"bundled-llama.cpp/bundled-local", bundledChatCanonicalPrimary, true},
+		{"bundled-chat/bundled-local", BundledChatCanonicalPrimary, true},
+		{"bundled-llama.cpp/bundled-local", BundledChatCanonicalPrimary, true},
 		// A real pinned model is preserved; only the legacy provider prefix modernizes.
 		{"bundled-chat/Custom-3B-Q4_K_M.gguf", "bundled-llama.cpp/Custom-3B-Q4_K_M.gguf", true},
 		// A current-prefix real pin is already valid — untouched.
@@ -49,8 +49,8 @@ func TestProposedConfigRepairs_MigratesLegacyBundledChatPrimary(t *testing.T) {
 		if !ok {
 			t.Fatalf("a %q primary must propose a models.primary repair", current)
 		}
-		if r.Current != current || r.Proposed != bundledChatCanonicalPrimary {
-			t.Errorf("repair = %+v, want current=%q proposed=%q", r, current, bundledChatCanonicalPrimary)
+		if r.Current != current || r.Proposed != BundledChatCanonicalPrimary {
+			t.Errorf("repair = %+v, want current=%q proposed=%q", r, current, BundledChatCanonicalPrimary)
 		}
 	}
 
@@ -90,7 +90,7 @@ func TestApplyConfigRepairs_RewritesLegacyBundledChatPrimary(t *testing.T) {
 	}
 	var found bool
 	for _, r := range applied {
-		if r.Field == "models.primary" && r.Proposed == bundledChatCanonicalPrimary {
+		if r.Field == "models.primary" && r.Proposed == BundledChatCanonicalPrimary {
 			found = true
 		}
 	}
@@ -102,7 +102,7 @@ func TestApplyConfigRepairs_RewritesLegacyBundledChatPrimary(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("re-read config: ok=%v err=%v", ok, err)
 	}
-	if cfg.Models.Primary != bundledChatCanonicalPrimary {
-		t.Errorf("on-disk models.primary = %q, want %q", cfg.Models.Primary, bundledChatCanonicalPrimary)
+	if cfg.Models.Primary != BundledChatCanonicalPrimary {
+		t.Errorf("on-disk models.primary = %q, want %q", cfg.Models.Primary, BundledChatCanonicalPrimary)
 	}
 }

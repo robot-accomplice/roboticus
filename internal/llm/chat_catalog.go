@@ -1,6 +1,10 @@
 package llm
 
-import "strings"
+import (
+	"strings"
+
+	"roboticus/internal/core"
+)
 
 // CatalogGGUFByRepoFile returns the authoritative GGUFSpec the framework SHIPS for a (repo, file)
 // pair, searching the hardware catalog and the eval candidates. Match is case-insensitive on
@@ -59,9 +63,13 @@ var chatModelCatalog = []ChatModel{
 		GGUF: GGUFSpec{
 			Repo:     "bartowski/Qwen2.5-1.5B-Instruct-GGUF",
 			Revision: "9eadc66189c7641e1ddd226b8267a9119b2ce2d4",
-			File:     "Qwen2.5-1.5B-Instruct-Q4_K_M.gguf",
-			SHA256:   "1adf0b11065d8ad2e8123ea110d1ec956dab4ab038eab665614adba04b6c3370",
-			Size:     986048768,
+			// The floor's filename is declared in core, not here: core cannot import llm, and
+			// config repair heals stale bundled routing pins onto a route naming THIS file. One
+			// declaration means swapping the packaged floor cannot leave config repair healing
+			// installs onto a GGUF that no longer ships.
+			File:   core.BundledChatFloorGGUFFile,
+			SHA256: "1adf0b11065d8ad2e8123ea110d1ec956dab4ab038eab665614adba04b6c3370",
+			Size:   986048768,
 		},
 	},
 	{

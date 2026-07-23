@@ -97,15 +97,18 @@ func TestBundledSidecarRegistry_EveryEntryIsWellFormed(t *testing.T) {
 				if ev.Reason != "" {
 					t.Errorf("%s [%s]: Structural evidence carries an exemption reason; pick one", key, req)
 				}
+				if len(ev.Chains) > 0 && req != ProvisioningWired && req != ReadinessProbesEndpoint {
+					t.Errorf("%s [%s]: only a chain requirement walks Chains, so these chains are checked by nothing", key, req)
+				}
 			case NamedTest:
 				if len(ev.Tests) == 0 {
 					t.Errorf("%s [%s]: NamedTest evidence names no test", key, req)
 				}
-				if len(ev.Symbols) > 0 {
+				if len(ev.Symbols) > 0 || len(ev.Chains) > 0 {
 					t.Errorf("%s [%s]: NamedTest evidence carries symbols that nothing checks; make it Structural", key, req)
 				}
 			case Exemption:
-				if len(ev.Symbols) > 0 || len(ev.Tests) > 0 {
+				if len(ev.Symbols) > 0 || len(ev.Chains) > 0 || len(ev.Tests) > 0 {
 					t.Errorf("%s [%s]: an exemption cannot also carry evidence", key, req)
 				}
 				if len(ev.Reason) < exemptionReasonMinLen || !strings.Contains(ev.Reason, exemptionReasonMarker) {
@@ -198,6 +201,44 @@ func TestBundledSidecarExemptions_AreReportable(t *testing.T) {
 	}
 	for _, e := range got {
 		t.Logf("EXEMPT %s/%s [%s]: %s", e.SidecarID, e.Role, e.Requirement, e.Reason)
+	}
+}
+
+// structuralEvidenceFloor and exemptionCeiling ratchet the STRENGTH of the contract, because
+// Evidence.Kind is author-chosen and every other check here only verifies the shape the author
+// picked. Nothing else stops a Structural cell whose symbols stopped resolving from being
+// downgraded to a NamedTest pointed at any surviving test, or to an Exemption with a long enough
+// reason - and the gate would stay green while the contract quietly guaranteed less. Same mechanism
+// as TestSlopRatchet_LintSuppressionsDoNotGrow: today's numbers are the ceiling, and moving one is a
+// deliberate edit that shows up in review rather than a side effect of weakening a cell.
+const (
+	structuralEvidenceFloor = 16
+	exemptionCeiling        = 2
+)
+
+// TestBundledSidecarEvidence_StrengthDoesNotRegress fails when the registry starts asserting less
+// than it does today: fewer source-checked cells, or more admitted exemptions.
+func TestBundledSidecarEvidence_StrengthDoesNotRegress(t *testing.T) {
+	structural, exempt := 0, 0
+	for _, s := range Bundled {
+		for _, req := range Requirements {
+			switch s.Evidence[req].Kind {
+			case Structural:
+				structural++
+			case Exemption:
+				exempt++
+			}
+		}
+	}
+	if structural < structuralEvidenceFloor {
+		t.Errorf("%d cells carry source-checked (Structural) evidence, was %d. A requirement that used to be "+
+			"checked against the tree is now taken on a named test or an exemption; restore the structural check, "+
+			"or lower the floor deliberately and say why.", structural, structuralEvidenceFloor)
+	}
+	if exempt > exemptionCeiling {
+		t.Errorf("%d requirements are exempted, ceiling is %d. An exemption is what this contract does NOT "+
+			"guarantee; adding one is a decision to make in review, not a way to turn a failing cell green.",
+			exempt, exemptionCeiling)
 	}
 }
 

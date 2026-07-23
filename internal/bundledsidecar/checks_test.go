@@ -140,12 +140,22 @@ func checkPinnedArtifact(t *testing.T, prod []parsedFile, s Sidecar, ev Evidence
 // reports on nothing.
 func checkChain(t *testing.T, prod []parsedFile, s Sidecar, req Requirement, ev Evidence) {
 	t.Helper()
-	if len(ev.Symbols) < 2 {
-		t.Fatalf("%s/%s: requirement %s needs a chain of at least callee and caller, got %d symbols",
-			s.ID, s.Role, req, len(ev.Symbols))
+	for _, chain := range append([][]Symbol{ev.Symbols}, ev.Chains...) {
+		checkOneChain(t, prod, s, req, chain)
 	}
-	for i := 0; i < len(ev.Symbols)-1; i++ {
-		callee, caller := ev.Symbols[i], ev.Symbols[i+1]
+}
+
+// checkOneChain is checkChain over a single callee-first chain. A sidecar that provisions more than
+// one artifact carries one chain per artifact, because a live chain over the model says nothing
+// about the engine binary - which is exactly the #289 shape.
+func checkOneChain(t *testing.T, prod []parsedFile, s Sidecar, req Requirement, symbols []Symbol) {
+	t.Helper()
+	if len(symbols) < 2 {
+		t.Fatalf("%s/%s: requirement %s needs a chain of at least callee and caller, got %d symbols",
+			s.ID, s.Role, req, len(symbols))
+	}
+	for i := 0; i < len(symbols)-1; i++ {
+		callee, caller := symbols[i], symbols[i+1]
 		_, fn, ok := findFunc(prod, caller)
 		if !ok {
 			t.Errorf("%s/%s [%s]: %s does not exist, so the chain to %s is broken", s.ID, s.Role, req, caller, callee)
@@ -161,7 +171,7 @@ func checkChain(t *testing.T, prod []parsedFile, s Sidecar, req Requirement, ev 
 			return
 		}
 	}
-	entry := ev.Symbols[len(ev.Symbols)-1]
+	entry := symbols[len(symbols)-1]
 	callers := callersOf(prod, entry)
 	if len(callers) == 0 {
 		t.Errorf("%s/%s [%s]: nothing in production source calls %s, so the whole chain runs only in tests",
@@ -169,7 +179,7 @@ func checkChain(t *testing.T, prod []parsedFile, s Sidecar, req Requirement, ev 
 		return
 	}
 	t.Logf("%s/%s [%s]: %s <- ... <- %s, called from %s", s.ID, s.Role, req,
-		ev.Symbols[0], entry, strings.Join(callers, ", "))
+		symbols[0], entry, strings.Join(callers, ", "))
 }
 
 // checkWired is requirement 5: the coherence validator exists AND something wires it in. A

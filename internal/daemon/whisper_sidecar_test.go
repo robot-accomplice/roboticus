@@ -151,27 +151,6 @@ func pollUntil(t *testing.T, timeout time.Duration, what string, cond func() boo
 // the model it launched plus the digest it measured off that model file - asserted here
 // in all three directions (a matching pin transcribes, a mismatched model name refuses,
 // a mismatched artifact digest refuses).
-// ctxGet and ctxPost carry the test's context into the probe. The bare http.Get/http.Post
-// convenience wrappers cannot, which is what noctx flags: a probe with no deadline of its own
-// outlives the test that started it. Suppressing the linter here would have accepted exactly the
-// hang these probes are meant to detect.
-func ctxGet(ctx context.Context, url string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
-	return http.DefaultClient.Do(req)
-}
-
-func ctxPost(ctx context.Context, url, contentType string, body io.Reader) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, body)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", contentType)
-	return http.DefaultClient.Do(req)
-}
-
 func TestWhisperSidecar_TranscribesThroughTheDaemonOwnedEndpoint(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the stand-in whisper-server is a /bin/sh script")
@@ -271,6 +250,27 @@ func TestWhisperSidecar_TranscribesThroughTheDaemonOwnedEndpoint(t *testing.T) {
 	if got := proxied.Header.Values("Content-Type"); len(got) != 1 {
 		t.Errorf("proxied response Content-Type = %v, want exactly one value", got)
 	}
+}
+
+// ctxGet and ctxPost carry the test's context into the probe. The bare http.Get/http.Post
+// convenience wrappers cannot, which is what noctx flags: a probe with no deadline of its own
+// outlives the test that started it. Suppressing the linter here would have accepted exactly the
+// hang these probes are meant to detect.
+func ctxGet(ctx context.Context, url string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	return http.DefaultClient.Do(req)
+}
+
+func ctxPost(ctx context.Context, url, contentType string, body io.Reader) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, body)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", contentType)
+	return http.DefaultClient.Do(req)
 }
 
 // TestWhisperSidecar_UnprovisionedStaysDownAndIsReported is behavior 2: enabled and

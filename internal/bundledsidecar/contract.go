@@ -163,6 +163,12 @@ type Evidence struct {
 	// chain check (requirements 3 and 6) they read callee-first: Symbols[0] must be called by
 	// Symbols[1], and so on up to an entry point that itself has a live non-test caller.
 	Symbols []Symbol
+	// Chains are ADDITIONAL callee-first chains, checked exactly like Symbols, for a sidecar that
+	// provisions more than one artifact. The chat host provisions two - the model and, on a GPU
+	// host, the engine binary - and #289 was the BINARY: a provisioner shipped with its read side
+	// live and nothing fetching the artifact. One chain over the GGUF fetch leaves the case this
+	// contract's header cites ungated, so each provisioned artifact gets its own chain.
+	Chains [][]Symbol
 	// Tests prove behaviour. Required for NamedTest, optional for Structural, forbidden otherwise.
 	Tests []TestRef
 	// Reason is required for Exemption and must name what can drift.
@@ -217,6 +223,14 @@ var Bundled = []Sidecar{
 					{Pkg: "internal/daemon", Name: "Daemon.launchChatSidecar"},
 					{Pkg: "internal/daemon", Name: "Daemon.startChatSidecar"},
 				},
+				// The engine binary is the SECOND provisioned artifact and the literal #289 case:
+				// the GPU backend fetcher, wired to the chat sidecar's boot path. Unwiring it
+				// leaves a live read side (DeployedGPUBackend) with nothing fetching the bytes,
+				// which the GGUF chain above cannot see.
+				Chains: [][]Symbol{{
+					{Pkg: "internal/llm", Name: "ProvisionGPUBinaryBackend"},
+					{Pkg: "internal/daemon", Name: "Daemon.maybeProvisionPreferredGPUBackend"},
+				}},
 			},
 			FailQuiet: {
 				Kind: NamedTest,
@@ -323,10 +337,12 @@ var Bundled = []Sidecar{
 					"whisper sidecar is covered by the capability domain, but the embedder has no check in any domain. " +
 					"WHAT CAN DRIFT: an instance whose embedder sidecar failed validation and fell back to the n-gram " +
 					"floor keeps embedding at the floor indefinitely - recall quietly degrades and every persisted vector " +
-					"written in that window is in the wrong space - and `roboticus mechanic` reports nothing, because the " +
-					"live tier is in-process daemon state with no durable row for a maintenance pass to read. Closing this " +
-					"needs its own design (which domain owns it, and what recorded state it judges from without assuming " +
-					"a live daemon), so it is recorded here rather than half-built.",
+					"written in that window is in the wrong space - and `roboticus mechanic` reports nothing. The state to " +
+					"judge from IS durable and already written: every embeddings row carries dimensions and " +
+					"embedding_version, so rows at the n-gram floor width (llm.ngramDim) written while " +
+					"memory.embedding_engine=bundled are readable with no live daemon. What is undecided is the DESIGN - " +
+					"which mechanic domain owns the check, and what count or age of floor-width rows should fire rather " +
+					"than nag - so this is recorded as pending design, not as unobservable.",
 			},
 			OutputNamesEngineAndModel: {
 				Kind: NamedTest,
@@ -415,8 +431,10 @@ type RecordedExemption struct {
 	Reason      string
 }
 
-// Exemptions returns every recorded exemption, so the set is reportable rather than buried in a
-// source file. It is the honest answer to "what does this contract NOT guarantee".
+// Exemptions is the in-package accessor the contract gate reads the exemption set through: it
+// derives "what does this contract NOT guarantee" from the registry rather than from prose, so the
+// answer cannot fall behind the entries. Nothing outside this package consumes it yet, so the set
+// is legible to the gate and to a reader of this file, NOT to an operator surface.
 func Exemptions() []RecordedExemption {
 	var out []RecordedExemption
 	for _, s := range Bundled {
