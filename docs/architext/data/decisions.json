@@ -856,6 +856,23 @@
         "wallet-service"
       ],
       "relatedFlows": []
+    },
+    {
+      "id": "single-instance-enforced-by-advisory-lock",
+      "status": "accepted",
+      "title": "One instance per data directory, enforced by an OS advisory lock",
+      "context": "internal/wallet serializes a payment's check-authorize-record sequence behind an in-process mutex and rested that correctness on 'running more than one instance against a state database is already forbidden'. Nothing enforced it. A mutex serializes goroutines inside one process and is blind to a second process on the same state.db -- a deploy overlap, a CLI run beside the daemon, a stray second daemon -- so the concurrent-payment overspend the lock exists to prevent was moved to the process boundary rather than removed. The database is opened single-writer on the same unenforced assumption. WritePIDFile came closest: it reads the recorded PID, asks whether that process is alive, and refuses if so -- a read-then-check-then-write, so two daemons starting together can both read 'no live owner' before either writes.",
+      "decision": "Acquire an exclusive, non-blocking advisory file lock on <instance>/instance.lock at daemon startup and hold it for the process lifetime. Failure to acquire is FATAL, unlike a PID-file write failure, which stays a warning: an unwritable PID file costs an operator a convenient `daemon stop`, while a second instance costs correctness. The lock file is separate from the PID file because the PID file is written atomically via write-and-rename, which replaces the inode -- and an advisory lock is held on the inode, so locking the PID file directly would silently detach the guarantee from the path it guards.",
+      "consequences": [
+        "The kernel arbitrates, so there is no window: the loser is told immediately rather than discovering the conflict later through corrupted state or a double payment.",
+        "Crash-safe by construction. The lock is released when the process dies, including on kill -9, so no stale lock survives a crash -- unlike a stale PID file, which is why the PID file remains as the human-readable record and the lock is the mechanism.",
+        "The wallet's in-process spend lock is now correctly scoped rather than optimistically scoped, and its comment says so. If single-instance is ever relaxed, that gate must move into a database transaction that reads the sums and writes the record together.",
+        "Platform-split implementation: flock on Unix, LockFileEx with LOCKFILE_FAIL_IMMEDIATELY on Windows. Both release on handle close."
+      ],
+      "relatedNodes": [
+        "wallet-service"
+      ],
+      "relatedFlows": []
     }
   ]
 }

@@ -476,10 +476,10 @@
   },
   "counts": {
     "features": 24,
-    "bugFixes": 39,
+    "bugFixes": 40,
     "workstreams": 7,
     "blockers": 1,
-    "complete": 59,
+    "complete": 60,
     "inProgress": 2,
     "planned": 2,
     "stretch": 0
@@ -927,6 +927,17 @@
       "workstreamId": "dev-test-harness",
       "dependsOn": [],
       "summary": "testdata/soak/baseline.toml said the seed was 'opt-in during the introduction phase' with 'the default remains the live instance until a full-suite soak proves the seed green', while SOAK_BASELINE had already defaulted to seed. The artifact #326 exists to define told a reader the reverse of what runs -- the doc/code mismatch #326 is about, inside #326's own output. The header now also records what a green release battery does NOT prove: the battery sets SOAK_LOCAL_MODEL and the harness overwrites models.primary regardless of SOAK_BASELINE, so a green run shows the seed CONFIG is the base and never that the primary was exercised. Gated against the script's actual default."
+    },
+    {
+      "id": "single-instance-enforced",
+      "title": "Single-instance is enforced by the OS, not assumed",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "medium",
+      "owner": "maintainer",
+      "workstreamId": "audit-remediation",
+      "dependsOn": [],
+      "summary": "The wallet's spend serialization rested on 'running more than one instance is already forbidden' and nothing enforced it; the PID-file check that came closest was a read-then-check-then-write two daemons could both pass. An exclusive advisory lock on the instance root is taken at startup and held for the process lifetime -- fatal on failure, unlike the PID file, because a second instance costs correctness rather than convenience. Kept separate from the PID file because that file is written atomically via rename, which replaces the inode the lock would be held on. See decision single-instance-enforced-by-advisory-lock."
     }
   ],
   "features": [

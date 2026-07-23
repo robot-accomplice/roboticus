@@ -42,6 +42,15 @@ func (d *Daemon) Start(s service.Service) error {
 	// the PID-file path of `daemon stop` (they can still kill -9 or
 	// use the OS service manager). Surfacing the failure rather than
 	// burying it is what makes operator triage tractable.
+	// The instance lock comes BEFORE the PID file and, unlike it, is fatal. A PID file that cannot
+	// be written costs the operator a convenient `daemon stop`; a second instance running against
+	// the same state.db costs correctness -- the wallet's spend serialization is an in-process mutex
+	// that assumes it is the only writer, and the database is opened single-writer for the same
+	// reason. Refusing to start is the cheap outcome here.
+	if err := AcquireInstanceLock(d.pidFilePath); err != nil {
+		return err
+	}
+
 	if err := WritePIDFile(d.pidFilePath); err != nil {
 		log.Warn().
 			Err(err).
@@ -177,6 +186,9 @@ func (d *Daemon) Stop(s service.Service) error {
 			log.Warn().Err(err).Str("path", d.pidFilePath).Msg("failed to remove pid file on shutdown; next start may report stale-pid warning")
 		}
 	}
+	// Exiting would release this anyway -- that is what makes it crash-safe -- but an orderly
+	// release lets a test, or a restart inside one process, take it again immediately.
+	ReleaseInstanceLock()
 	return nil
 }
 

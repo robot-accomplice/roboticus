@@ -15,10 +15,16 @@
 // SCOPE, stated plainly because a lock that does not cover what a reader assumes is worse than none:
 // this serializes within one process, keyed by wallet ADDRESS rather than by handler, so several
 // handler instances built over the same wallet still take the same lock. It does NOT serialize
-// across processes. That is sound here because running more than one instance against a state
-// database is already forbidden, and an in-process lock is the correct scope for the only
-// concurrency that can actually occur. If that ever changes, the gate has to move into a database
-// transaction that reads the sums and writes the record together.
+// across processes. That is sound because a second instance is now REFUSED rather than merely
+// forbidden: daemon.AcquireInstanceLock takes an exclusive advisory lock on the instance root at
+// startup and holds it for the process lifetime, so an in-process lock covers the only concurrency
+// that can occur.
+//
+// This comment used to say "already forbidden", resting on a convention nothing enforced -- and the
+// PID-file check that came closest was a read-then-check-then-write, so two daemons starting
+// together could both see no live owner. The overspend this lock prevents was moved to the process
+// boundary rather than removed. If the single-instance guarantee is ever relaxed, this gate has to
+// move into a database transaction that reads the sums and writes the record together.
 package wallet
 
 import "sync"
