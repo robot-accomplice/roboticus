@@ -2529,6 +2529,55 @@
       ]
     },
     {
+      "id": "audio-capture-service",
+      "type": "module",
+      "name": "Audio capture service",
+      "summary": "Streams microphone PCM behind a provider interface so ffmpeg is one capture backend of many. Providers yield a channel of raw PCM frames from a provider-agnostic device/sample-rate/channel request; the ffmpeg avfoundation provider spawns ffmpeg reading the macOS avfoundation input and pipes raw s16le PCM to stdout.",
+      "responsibilities": [
+        "Expose a streaming capture Provider interface that yields a channel of PCM frames.",
+        "Keep capture options provider-agnostic (device, sample rate, channels) so a native backend can implement the same contract.",
+        "Spawn ffmpeg reading avfoundation and stream raw PCM frames in the ffmpeg provider.",
+        "Fail loud with the shared ffmpeg resolver's actionable error when ffmpeg is absent, never a silently-empty stream.",
+        "Close the frame channel when capture stops or the context is cancelled."
+      ],
+      "owner": "internal/audiocapture",
+      "sourcePaths": [
+        "internal/audiocapture/",
+        "internal/mediadevices/ffmpeg_resolve.go"
+      ],
+      "runtime": "Go module plus ffmpeg capture executable",
+      "interfaces": [
+        "audio capture Provider interface",
+        "streaming PCM frame channel"
+      ],
+      "dependencies": [
+        "media-device-inventory"
+      ],
+      "dataHandled": [
+        "media-capture",
+        "telemetry"
+      ],
+      "security": [
+        "Microphone capture requires permission and produces provenance-tracked media."
+      ],
+      "observability": [
+        "Capture provider, device, sample rate, channels, typed start-up failures."
+      ],
+      "relatedFlows": [
+        "realtime-audio-capture"
+      ],
+      "relatedDecisions": [
+        "voice-camera-runtime-services"
+      ],
+      "knownRisks": [
+        "media-privacy"
+      ],
+      "verification": [
+        "Audio capture provider tests",
+        "Streaming frame-channel test with a fake backend"
+      ]
+    },
+    {
       "id": "vision-preprocessor",
       "type": "module",
       "name": "Vision preprocessor",

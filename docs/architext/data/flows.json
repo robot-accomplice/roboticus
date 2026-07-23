@@ -2560,6 +2560,73 @@
       "knownGaps": [
         "Continuations are in-process only and do not survive a daemon restart. This is a deliberate choice, not the reload gap that used to force it: a live loop holds state a rebuilt session cannot reproduce (pending tool calls, the managed browser session, per-turn route avoidance and exploration streaks), so an in-process grant continues the run exactly where it stopped. A restarted run instead resumes with the tool-work ledger, which restores WHAT was done but not the live actuation state."
       ]
+    },
+    {
+      "id": "realtime-audio-capture",
+      "name": "Realtime microphone capture streaming",
+      "status": "partial",
+      "summary": "Microphone audio is captured behind a streaming provider interface: a provider-agnostic request (device, sample rate, channels) yields a channel of raw PCM frames pulled continuously. The ffmpeg avfoundation provider spawns ffmpeg reading the macOS avfoundation input and pipes raw s16le PCM to stdout; a future native or minimal-build provider can implement the same contract.",
+      "trigger": "The runtime needs a continuous microphone PCM stream for realtime ingestion.",
+      "actors": [
+        "operator",
+        "cli"
+      ],
+      "steps": [
+        {
+          "id": "request-audio-stream",
+          "from": "media-services",
+          "to": "audio-capture-service",
+          "action": "request microphone stream",
+          "summary": "The runtime asks the audio capture service to start streaming with a provider-agnostic request: which registered provider, device id, sample rate, and channel count. Provider selection is a service concern and never crosses the provider boundary.",
+          "data": [
+            "runtime-config",
+            "media-capture"
+          ]
+        },
+        {
+          "id": "stream-pcm-frames",
+          "from": "audio-capture-service",
+          "to": "media-services",
+          "action": "yield PCM frame channel",
+          "kind": "async",
+          "summary": "The ffmpeg provider resolves ffmpeg through the shared resolver, spawns ffmpeg reading avfoundation, and streams raw s16le PCM to stdout, forwarding fixed-size frames onto a channel until ffmpeg stops or the context is cancelled, at which point the channel closes.",
+          "data": [
+            "media-capture"
+          ]
+        },
+        {
+          "id": "capture-startup-failure",
+          "from": "audio-capture-service",
+          "to": "media-services",
+          "action": "return actionable capture failure",
+          "kind": "return",
+          "returnOf": "request-audio-stream",
+          "summary": "When ffmpeg is absent, the shared resolver's actionable error (naming the install command) is returned with a nil channel, and an unknown or disabled provider returns a typed failure rather than a silently-empty stream.",
+          "data": [
+            "telemetry"
+          ]
+        }
+      ],
+      "guarantees": [
+        "The provider interface is a streaming capture that yields a channel of PCM frames, not a one-shot recording.",
+        "Capture options are provider-agnostic so a native capture backend can implement the same interface.",
+        "ffmpeg-specific details (binary path and argv) live only inside the ffmpeg provider, never in the interface or the service.",
+        "A missing ffmpeg, unknown provider, or disabled service fails loud with a typed error and a nil channel."
+      ],
+      "failureBehavior": [
+        "A missing ffmpeg backend returns the shared resolver's install-hint error; the frame channel is nil, never silently empty."
+      ],
+      "observability": [
+        "Selected provider, device, sample rate, channels",
+        "Typed start-up failures"
+      ],
+      "verification": [
+        "Audio capture provider tests",
+        "Streaming frame-channel test driven by a fake backend"
+      ],
+      "knownGaps": [
+        "The listen loop that consumes the frame channel is built in a later task (#268 part 4); this flow covers capture up to the yielded PCM channel."
+      ]
     }
   ]
 }

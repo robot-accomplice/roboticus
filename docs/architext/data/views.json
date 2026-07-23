@@ -420,7 +420,8 @@
             "media-device-inventory",
             "stt-service",
             "tts-service",
-            "camera-capture-service"
+            "camera-capture-service",
+            "audio-capture-service"
           ]
         }
       ],
