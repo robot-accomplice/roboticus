@@ -10,9 +10,18 @@
 # INVARIANT: this file MUST pass `roboticus config validate` (the same coherence
 # validator that guards real users). A drift that breaks it is caught before any soak.
 #
-# Opt-in during the introduction phase: set SOAK_BASELINE=seed to clone from this file;
-# the default remains the live instance until a full-suite soak proves the seed green
-# across all ten runners, then the default flips to seed.
+# THIS IS THE DEFAULT. SOAK_BASELINE defaults to "seed", so every soak clones from this file
+# unless something explicitly sets SOAK_BASELINE to another value.
+#
+# The header used to say the opposite -- that the seed was opt-in and the live instance remained
+# the default "until a full-suite soak proves the seed green". That flip landed and this text did
+# not, so the artifact these commits exist to define told a reader the reverse of what runs. It is
+# exactly the doc/code mismatch #326 is about, sitting in #326's own output.
+#
+# NOT proven by a green release battery: that battery sets SOAK_LOCAL_MODEL, and the harness then
+# overwrites models.primary regardless of SOAK_BASELINE -- so a green battery shows the seed CONFIG
+# is the base and never that the primary below was exercised. A run with no SOAK_LOCAL_MODEL
+# override is a separate, required release gate.
 
 [agent]
 id = "duncan-soak-baseline"

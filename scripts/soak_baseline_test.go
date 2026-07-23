@@ -288,3 +288,38 @@ func runHarness(t *testing.T, script string) string {
 	}
 	return string(out)
 }
+
+// The baseline's own header must not contradict what the harness does. It did: the file said the
+// seed was "opt-in during the introduction phase" with "the default remains the live instance",
+// while SOAK_BASELINE had already defaulted to "seed". A reader consulting the canonical baseline
+// -- the artifact #326 exists to define -- came away with the reverse of what runs, which is the
+// doc/code mismatch #326 is about, inside #326's own output.
+func TestSoakBaselineHeaderDoesNotContradictTheDefault(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "testdata", "soak", "baseline.toml"))
+	if err != nil {
+		t.Fatalf("read baseline: %v", err)
+	}
+	header := string(data)
+	if i := strings.Index(header, "\n[agent]"); i > 0 {
+		header = header[:i]
+	}
+	for _, claim := range []string{
+		"the default remains the live instance",
+		"Opt-in during the introduction phase",
+		"then the default flips to seed",
+	} {
+		if strings.Contains(header, claim) {
+			t.Errorf("the baseline header still claims %q, but SOAK_BASELINE defaults to \"seed\" and "+
+				"this file IS what a soak clones from. A canonical artifact that describes the "+
+				"opposite of what runs is worse than an undocumented one.", claim)
+		}
+	}
+	src, err := os.ReadFile(filepath.Join("run-agent-behavior-soak.py"))
+	if err != nil {
+		t.Fatalf("read soak script: %v", err)
+	}
+	if !strings.Contains(string(src), `SOAK_BASELINE", "seed"`) {
+		t.Fatal("SOAK_BASELINE no longer defaults to seed; the header's claim and this assertion " +
+			"must be revisited together, or the file will start lying in the other direction")
+	}
+}

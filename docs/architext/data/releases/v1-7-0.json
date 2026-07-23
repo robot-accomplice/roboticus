@@ -476,10 +476,10 @@
   },
   "counts": {
     "features": 24,
-    "bugFixes": 37,
+    "bugFixes": 39,
     "workstreams": 7,
     "blockers": 1,
-    "complete": 57,
+    "complete": 59,
     "inProgress": 2,
     "planned": 2,
     "stretch": 0
@@ -905,6 +905,28 @@
         "wallet-key-zeroization"
       ],
       "summary": "43 SA1019 reports on internal/wallet's secp256k1 key handling were suppressed per line with stated reasons, which is the right shape and left two gaps: no recorded decision explaining the posture, and nothing stopping the count growing. The decision is now in decisions.json -- Go's replacements (crypto/ecdh, PrivateKey.Bytes, ParseRawPrivateKey, crypto/x509) target NIST curves and secp256k1 is not one, so the standard-library migration path does not apply at all; swapping the financial signing path onto a third-party implementation is a larger risk than the deprecation it retires. The timing concern the deprecation raises is recorded as ACCEPTED AND UNQUANTIFIED rather than dismissed. The consequences note that a green `just lint` is not evidence of no deprecated crypto here, because it is exactly the wrong conclusion a reader would draw. GH #377."
+    },
+    {
+      "id": "delivery-idempotency-enforced-by-db",
+      "title": "The delivery queue's idempotency key is enforced by the database",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "medium",
+      "owner": "maintainer",
+      "workstreamId": "audit-remediation",
+      "dependsOn": [],
+      "summary": "#344 gave outbound mail a PRIMARY KEY on its idempotency key, so the INSERT wins the claim or conflicts in one statement. The delivery queue got the same FEATURE and not the same MECHANISM: a plain index plus a SELECT-then-INSERT behind an in-process mutex. A mutex serializes goroutines in one process and does nothing across two processes on one state.db -- a deploy overlap, a CLI beside the daemon, a stray second daemon -- nor for any future caller that reaches the queue without going through that one locked method. Migration 096 adds a PARTIAL unique index (idempotency_key is NOT NULL DEFAULT '' and most rows carry no key, so a plain UNIQUE would reject the second keyless message) and de-duplicates pre-existing rows first, keeping the earliest per key because that is the id already returned to a caller. Tested by inserting directly rather than through the locked method, since routing through it would test the mutex -- the guard that does not generalise."
+    },
+    {
+      "id": "soak-baseline-header-truth",
+      "title": "The canonical baseline's header stops contradicting the shipped default",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "medium",
+      "owner": "maintainer",
+      "workstreamId": "dev-test-harness",
+      "dependsOn": [],
+      "summary": "testdata/soak/baseline.toml said the seed was 'opt-in during the introduction phase' with 'the default remains the live instance until a full-suite soak proves the seed green', while SOAK_BASELINE had already defaulted to seed. The artifact #326 exists to define told a reader the reverse of what runs -- the doc/code mismatch #326 is about, inside #326's own output. The header now also records what a green release battery does NOT prove: the battery sets SOAK_LOCAL_MODEL and the harness overwrites models.primary regardless of SOAK_BASELINE, so a green run shows the seed CONFIG is the base and never that the primary was exercised. Gated against the script's actual default."
     }
   ],
   "features": [

@@ -445,7 +445,11 @@ CREATE TABLE IF NOT EXISTS delivery_queue (
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_delivery_queue_status ON delivery_queue(status, next_retry_at);
-CREATE INDEX IF NOT EXISTS idx_delivery_queue_idem ON delivery_queue(idempotency_key);
+-- UNIQUE and PARTIAL: the key is enforced by the database rather than by an in-process mutex,
+-- which does nothing across two processes on one state.db. Partial because idempotency_key is
+-- NOT NULL DEFAULT '' and most rows carry no key -- a plain UNIQUE would reject the second
+-- keyless message. See migration 096.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_delivery_queue_idem ON delivery_queue(idempotency_key) WHERE idempotency_key != '';
 
 CREATE TABLE IF NOT EXISTS mail_outbox (
     idempotency_key TEXT PRIMARY KEY,
