@@ -14,6 +14,7 @@ import (
 	"fmt"
 
 	"roboticus/internal/mediadevices"
+	"roboticus/internal/voice"
 )
 
 // checkFFmpegCapture reports a missing ffmpeg when a capability that depends on it -- voice or
@@ -24,7 +25,11 @@ func (d capabilityDomain) checkFFmpegCapture(report *DomainReport, a *Capability
 		return
 	}
 	a.FFmpegChecked = true
-	if _, err := mediadevices.ResolveFFmpeg(""); err != nil {
+	// voice.ConfigFromCore is the SAME mapping the runtime uses to derive its ffmpeg exec path
+	// (internal/voice/ffmpeg_avfoundation.go, internal/audiocapture/ffmpeg_avfoundation.go), so
+	// this check asks the resolver the exact question capture time asks and cannot drift from it.
+	ffmpegPath := voice.ConfigFromCore(*d.cfg).FFmpegPath
+	if _, err := mediadevices.ResolveFFmpeg(ffmpegPath); err != nil {
 		report.Proposed = append(report.Proposed, Action{
 			Summary:     fmt.Sprintf("voice and/or camera capture depend on ffmpeg, and it is not usable on this box: %s", err),
 			Remediation: err.Error(),

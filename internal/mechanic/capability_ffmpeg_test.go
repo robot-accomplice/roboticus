@@ -71,6 +71,37 @@ func TestCheckFFmpegCapture_ReportsNothingWhenFFmpegResolves(t *testing.T) {
 	}
 }
 
+// WHY: this is the false positive the fix removes. A configured cfg.Voice.FFmpegPath pointing at
+// a real executable must resolve here exactly as it does at capture time
+// (internal/voice/ffmpeg_avfoundation.go, internal/audiocapture/ffmpeg_avfoundation.go both call
+// mediadevices.ResolveFFmpeg(cfg.ExecutablePath) with this same configured value). Before the fix
+// this check ignored the configured path and asked ResolveFFmpeg("") -- PATH only -- so it
+// reported a healthy, non-PATH ffmpeg installation as missing.
+func TestCheckFFmpegCapture_ReportsNothingWhenConfiguredFFmpegPathResolves(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+
+	dir := t.TempDir()
+	configuredFFmpeg := filepath.Join(dir, "ffmpeg-custom")
+	if err := os.WriteFile(configuredFFmpeg, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatalf("write fake ffmpeg executable: %v", err)
+	}
+
+	cfg := core.DefaultConfig()
+	cfg.Voice.Enabled = true
+	cfg.Voice.FFmpegPath = configuredFFmpeg
+	d := capabilityDomain{cfg: &cfg}
+	var report DomainReport
+	var analysis CapabilityAnalysis
+	d.checkFFmpegCapture(&report, &analysis)
+
+	if len(report.Proposed) != 0 {
+		t.Fatalf("cfg.Voice.FFmpegPath = %q points at a real executable and is not on PATH, want no finding; got %+v", configuredFFmpeg, report.Proposed)
+	}
+	if !analysis.FFmpegChecked {
+		t.Errorf("FFmpegChecked = false, want true: the check ran even when it found nothing wrong")
+	}
+}
+
 // WHY (standard 3): ffmpeg backs voice AND camera capture. With neither capability configured,
 // its absence affects nothing on this instance, so the check must decline rather than report a
 // problem nobody has.
