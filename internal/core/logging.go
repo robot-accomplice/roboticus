@@ -93,7 +93,11 @@ func rebuildLogger() {
 	if logSink != nil {
 		w = zerolog.MultiLevelWriter(primary, logSink)
 	}
-	log.Logger = zerolog.New(w).With().Timestamp().Caller().Logger()
+	// Redaction sits BENEATH the logger and above every destination, so console, file and the
+	// in-memory sink are covered by one pass. See logging_redact.go for why this is not done at the
+	// call sites: a key travels in a URL inside a wrapped *url.Error, and is invisible from the
+	// line that logs it.
+	log.Logger = zerolog.New(newRedactingLogWriter(w)).With().Timestamp().Caller().Logger()
 }
 
 // ResolveDaemonLogFilePath returns the absolute path the daemon should write its
