@@ -157,6 +157,32 @@ type VoiceRuntimeConfig struct {
 	WhisperPath string `json:"whisper_path,omitempty" toml:"whisper_path" mapstructure:"whisper_path"`
 	// WhisperModelPath is whisper model file.
 	WhisperModelPath string `json:"whisper_model_path,omitempty" toml:"whisper_model_path" mapstructure:"whisper_model_path"`
+	// WhisperSidecarEnable turns on the roboticus-managed whisper.cpp sidecar
+	// transcriber, provisioned from the pinned spec in the whisper_sidecar_* fields
+	// below. This is a separate seam from WhisperPath/WhisperModelPath, which point at
+	// an operator-supplied binary and model instead.
+	WhisperSidecarEnable bool `json:"whisper_sidecar_enable" toml:"whisper_sidecar_enable" mapstructure:"whisper_sidecar_enable"`
+	// WhisperSidecarRepo is the HuggingFace repo id the pinned whisper sidecar model is
+	// fetched from, e.g. "ggerganov/whisper.cpp" (with whisper_sidecar_enable).
+	WhisperSidecarRepo string `json:"whisper_sidecar_repo,omitempty" toml:"whisper_sidecar_repo" mapstructure:"whisper_sidecar_repo"`
+	// WhisperSidecarRevision is the immutable HuggingFace commit SHA (not a branch
+	// name) the pinned whisper sidecar model is resolved at. Required unless
+	// whisper_sidecar_url is set instead.
+	WhisperSidecarRevision string `json:"whisper_sidecar_revision,omitempty" toml:"whisper_sidecar_revision" mapstructure:"whisper_sidecar_revision"`
+	// WhisperSidecarFile is the file name within the repo for the pinned whisper
+	// sidecar model.
+	WhisperSidecarFile string `json:"whisper_sidecar_file,omitempty" toml:"whisper_sidecar_file" mapstructure:"whisper_sidecar_file"`
+	// WhisperSidecarSHA256 is the lowercase hex SHA256 of the pinned whisper sidecar
+	// model file's content, verified before the sidecar is allowed to serve it.
+	WhisperSidecarSHA256 string `json:"whisper_sidecar_sha256,omitempty" toml:"whisper_sidecar_sha256" mapstructure:"whisper_sidecar_sha256"`
+	// WhisperSidecarURL is the exact download URL for the pinned whisper sidecar
+	// model, overriding the HuggingFace-derived resolve URL; an alternative to
+	// whisper_sidecar_revision for sources addressed by a self-contained URL. The
+	// sha256 pin still governs tamper-evidence either way.
+	WhisperSidecarURL string `json:"whisper_sidecar_url,omitempty" toml:"whisper_sidecar_url" mapstructure:"whisper_sidecar_url"`
+	// WhisperSidecarModelName is the exact model identifier the whisper sidecar names
+	// in every transcript it produces, for forensic traceability.
+	WhisperSidecarModelName string `json:"whisper_sidecar_model_name,omitempty" toml:"whisper_sidecar_model_name" mapstructure:"whisper_sidecar_model_name"`
 	// FFmpegPath is ffmpeg binary.
 	FFmpegPath string `json:"ffmpeg_path,omitempty" toml:"ffmpeg_path" mapstructure:"ffmpeg_path"`
 	// InputDeviceID is input device.

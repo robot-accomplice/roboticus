@@ -28,6 +28,7 @@ func (c *Config) Validate() error {
 		c.validateSecurityPaths,
 		c.validateRouting,
 		c.validateModelsCoherence,
+		c.validateVoiceCoherence,
 		c.validateYield,
 		c.validateSecurityCeiling,
 		c.validateSecurityAuthorities,

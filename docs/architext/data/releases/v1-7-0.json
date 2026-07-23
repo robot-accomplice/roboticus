@@ -37,6 +37,10 @@
     {
       "id": "release-ceremony",
       "title": "Release ceremony: pre-release slop audit"
+    },
+    {
+      "id": "realtime-ingestion",
+      "title": "Realtime conversation ingestion (#268)"
     }
   ],
   "scope": {
@@ -475,11 +479,11 @@
     ]
   },
   "counts": {
-    "features": 24,
+    "features": 25,
     "bugFixes": 42,
-    "workstreams": 7,
+    "workstreams": 8,
     "blockers": 1,
-    "complete": 61,
+    "complete": 62,
     "inProgress": 3,
     "planned": 2,
     "stretch": 0
@@ -1204,6 +1208,17 @@
       "workstreamId": "agent-self-knowledge",
       "dependsOn": [],
       "summary": "`roboticus config explain-check` drives the local model over the field manifest, asks it to explain each setting from its own knowledge substrate, and grades every answer against the authoritative purpose in source. Local-pinned with NoEscalate and refuses loudly on a cloud route: hundreds of calls must never bill a provider. Sampled by default, --all for the release gate, and the report always states which ran plus the exact fields sampled. Code owns enumeration, sampling, tallying and refusal detection; the model answers only 'does this convey the purpose'. Verified live end to end against a real 8B: the first runs exposed the GRADER failing correct answers for omission and inventing contradictions, which is why the criteria code can settle were taken away from it. Closes #329."
+    },
+    {
+      "id": "whisper-sidecar-config",
+      "title": "The whisper sidecar's enable flag and pinned spec are config, validated before runtime",
+      "kind": "feature",
+      "status": "complete",
+      "priority": "medium",
+      "owner": "maintainer",
+      "workstreamId": "realtime-ingestion",
+      "dependsOn": [],
+      "summary": "voice.WhisperSpec.IsConfigured (#268 part 1) had no config surface to populate it from and no gate stopping an operator from turning the sidecar on without a usable pin. Part 2 adds whisper_sidecar_enable and the pinned-spec fields (repo/revision/file/sha256/url/model_name) to VoiceRuntimeConfig, plus a coherence rule that rejects enable=true with an unconfigured spec -- the same failure class as a bundled-chat primary route with local_chat_host.enable=false, which previously degraded silently into a 600s soak timeout instead of failing at config-validate time. core cannot import internal/voice (voice imports core), so the IsConfigured condition is mirrored as core.WhisperSidecarSpecConfigured with a drift test in internal/voice pinning it to the real method, the same drift-guard shape used for BundledChatRoutePrefix vs internal/llm.SidecarChatProviderName."
     }
   ]
 }
