@@ -17,6 +17,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"roboticus/internal/agent"
 	"roboticus/internal/db"
 	"roboticus/internal/proc"
 )
@@ -28,8 +29,18 @@ import (
 // span and the stage would then read empty. The process group is reaped next, so a subprocess cannot
 // still be writing while the record is taken. Trace and diagnostics are persisted before the task is
 // completed, so anything reading a completed task finds its instrumentation already present.
+//
+// EXCEPT for a suspended turn. agent.ErrTurnSuspended means the turn yielded at a gated tool call
+// and is PARKED awaiting approval: it has not ended, so there is nothing to finalize. Finalizing it
+// would fail its task, seal a terminal trace row for a turn still in flight and flush its
+// diagnostics mid-turn, and the reconciler would then resume a turn whose record already says it is
+// over. Returning before pc.finalized is set leaves the real close, after the resumed turn ends,
+// still able to run.
 func (p *Pipeline) finalizeTurn(ctx context.Context, pc *pipelineContext, err error) {
 	if pc == nil || pc.finalized {
+		return
+	}
+	if errors.Is(err, agent.ErrTurnSuspended) {
 		return
 	}
 	pc.finalized = true

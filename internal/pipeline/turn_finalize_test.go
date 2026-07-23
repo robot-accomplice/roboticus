@@ -3,9 +3,11 @@ package pipeline
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
+	"roboticus/internal/agent"
 	"roboticus/internal/db"
 	"roboticus/testutil"
 )
@@ -43,6 +45,44 @@ func TestFinalizeTurn_CancelledTurnStillPersistsItsRecord(t *testing.T) {
 	}
 	if !interruptionRecorded(t, p, pc.turnID) {
 		t.Error("a cancelled turn must leave an interruption record")
+	}
+	// Diagnostics are the OTHER half of the lost record. The trace says which stages ran; the
+	// diagnostics row says what the turn was doing inside them, and a cancellation is exactly when
+	// an operator asks that question.
+	if !diagnosticsPersisted(t, p, pc.turnID) {
+		t.Error("a cancelled turn's diagnostics must be persisted; without them the interruption record has no turn behind it")
+	}
+}
+
+// A turn that yielded at a gated tool call is PARKED, not finished: agent.ErrTurnSuspended is
+// neither a failure nor an interruption, and the reconciler resumes the same turn after approval.
+// Finalizing it would fail the task of a turn that is still running, seal a terminal trace row for
+// it and flush its diagnostics mid-turn, so the resumed turn would run behind a record that already
+// says it ended. finalizeTurn must do NOTHING at all here.
+func TestFinalizeTurn_SuspendedTurnIsNotFinalized(t *testing.T) {
+	p, pc := newFinalizeFixture(t)
+	// Wrapped, because the sentinel reaches Run through the guard chain and the scheduler stage
+	// rather than bare.
+	suspended := fmt.Errorf("gated tool call: %w", agent.ErrTurnSuspended)
+
+	p.finalizeTurn(context.Background(), pc, suspended)
+
+	task := p.tasks.Get(pc.taskID)
+	if task == nil {
+		t.Fatal("the task must still be tracked")
+	}
+	if task.State != TaskRunning {
+		t.Errorf("task state = %v, want TaskRunning: a parked turn has not ended, so its task must not be moved to a terminal state",
+			task.State)
+	}
+	if interruptionRecorded(t, p, pc.turnID) {
+		t.Error("a parked turn was not interrupted; recording one would put a terminal forensic row on a turn that is still running")
+	}
+	if tracePersisted(t, p, pc.turnID) {
+		t.Error("a parked turn's trace must stay open; sealing it here loses everything the resumed turn does")
+	}
+	if pc.finalized {
+		t.Error("a parked turn must stay finalizable: the resumed turn still has to close it")
 	}
 }
 
@@ -144,6 +184,44 @@ func TestFinalizeTurn_InterruptionRecordStatesReapAndQuiesceExplicitly(t *testin
 	}
 }
 
+// cancellingExecutor cancels the run's own context from inside inference, the way an operator
+// stopping a turn mid-flight does. A context cancelled BEFORE Run is a different test: the run then
+// dies in session resolution, before a turn exists, and the resulting record cannot be tied to any
+// turn.
+type cancellingExecutor struct{ cancel context.CancelFunc }
+
+func (e *cancellingExecutor) RunLoop(ctx context.Context, _ *Session) (string, int, error) {
+	e.cancel()
+	return "", 0, ctx.Err()
+}
+
+// THE WIRING. Every other test in this file calls finalizeTurn directly, so deleting Run's
+// `defer func() { p.finalizeTurn(ctx, pc, err) }()` would restore the original defect with all of
+// them still green: the function would be correct and never called. This test drives the real
+// pipeline, so it is the one that fails when the defer goes.
+func TestRun_CancelledTurnRecordsItsInterruptionThroughRun(t *testing.T) {
+	store := testutil.TempStore(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	p := New(PipelineDeps{Store: store, Executor: &cancellingExecutor{cancel: cancel}})
+
+	_, err := p.Run(ctx, PresetAPI(), Input{
+		Content: "what is the capital of France and why does it matter",
+		AgentID: "test",
+	})
+
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("run error = %v, want it to carry context.Canceled", err)
+	}
+	_, turnID, ok := TurnIdentity(err)
+	if !ok || turnID == "" {
+		t.Fatalf("the run must name the turn it cancelled; TurnIdentity gave (%q, %v)", turnID, ok)
+	}
+	if !interruptionRecorded(t, p, turnID) {
+		t.Error("Run must record the interruption of a turn cancelled mid-flight; it does so only because Run defers finalizeTurn")
+	}
+}
+
 // newFinalizeFixture builds a Pipeline over a real store with a task already created and started,
 // and a pipelineContext carrying everything finalizeTurn reads.
 func newFinalizeFixture(t *testing.T) (*Pipeline, *pipelineContext) {
@@ -180,6 +258,11 @@ func tracePersisted(t *testing.T, p *Pipeline, turnID string) bool {
 func traceCount(t *testing.T, p *Pipeline, turnID string) int {
 	t.Helper()
 	return countRows(t, p, `SELECT COUNT(*) FROM pipeline_traces WHERE turn_id = ?`, turnID)
+}
+
+func diagnosticsPersisted(t *testing.T, p *Pipeline, turnID string) bool {
+	t.Helper()
+	return countRows(t, p, `SELECT COUNT(*) FROM turn_diagnostics WHERE turn_id = ?`, turnID) > 0
 }
 
 func interruptionRecorded(t *testing.T, p *Pipeline, turnID string) bool {
