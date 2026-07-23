@@ -119,7 +119,7 @@ var subsystemCoverage = map[string]coverageEntry{
 	"schedule":       {coverageGap, "", "cron entries: a schedule whose target no longer exists keeps firing into nothing"},
 	"channel":        {coverageDomain, DomainCapability, "live /admit grants on a channel that is no longer configured or enabled: an access grant outliving its channel silently restores access when that channel is re-enabled"},
 	"browser":        {coverageDomain, DomainDisk, "orphaned managed browser profiles are reclaimed by the disk domain; its actuation_ledger rows are reaped by the db domain's age-bounded prune"},
-	"browserruntime": {coverageGap, "", "a Chrome process outliving the daemon that launched it: still holding its profile and its CDP port, with no detector for the liveness question (its PROFILE is covered by the disk domain; the PROCESS is not)"},
+	"browserruntime": {coverageDomain, DomainCapability, "a browser process outliving the daemon that launched it, found by the PID its own launch record captured at spawn; its profile is reclaimed by the disk domain, which refuses any profile whose recorded process is still alive"},
 	"wallet":         {coverageGap, "", "the configured wallet address and its RPC provider connection: an address whose provider is unreachable is a silent capability loss, and x402_payments rows stop appearing with nothing reporting why"},
 	"mail":           {coverageDomain, DomainCapability, "a configured mailbox whose password or OAuth2 token is absent from the keystore, which otherwise fails only at send time"},
 	"mailruntime":    {coverageGap, "", "mail runtime state: stranded connections and unsent queue entries"},

@@ -266,8 +266,9 @@ func (b *Browser) startLocked() error {
 	}
 
 	// Record that we own this endpoint so a later daemon restart adopts it (login preserved) instead of
-	// refusing the still-running orphan.
-	b.writeCdpOwnerMarker()
+	// refusing the still-running orphan, and WHICH process it is so a Chrome that outlives this daemon
+	// can be found by PID rather than by probing whatever holds the port.
+	b.writeCdpOwnerMarker(proc.Process.Pid, execPath)
 
 	log.Info().Int("port", b.cfg.CDPPort).Msg("browser started")
 	return nil

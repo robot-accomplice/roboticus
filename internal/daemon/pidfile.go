@@ -46,6 +46,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/core"
+	"roboticus/internal/proc"
 )
 
 // DefaultPIDFileName is the basename used when DaemonConfig.PIDFile is
@@ -85,7 +86,7 @@ func WritePIDFile(path string) error {
 	}
 
 	if existing, err := readPIDFromFile(path); err == nil && existing > 0 && existing != os.Getpid() {
-		if processIsAlive(existing) {
+		if proc.IsAlive(existing) {
 			return fmt.Errorf("pid file %s already records live PID %d; refusing to overwrite (is another daemon running?)", path, existing)
 		}
 		// Existing PID is dead — treat as stale and overwrite.
@@ -175,7 +176,9 @@ func ReadPIDFile(path string) (int, bool, error) {
 // as "alive" — the daemon is running, we just can't signal it from
 // here, which is itself meaningful state).
 func ProcessIsAlive(pid int) bool {
-	return processIsAlive(pid)
+	// One implementation, in the neutral package: the mechanic needs the same answer and
+	// cannot import daemon (daemon imports mechanic), and a second copy would drift.
+	return proc.IsAlive(pid)
 }
 
 // SignalProcess sends a Unix signal to the given PID. Wraps the
@@ -206,7 +209,7 @@ func WaitForExit(pid int, timeout, pollInterval time.Duration) bool {
 		pollInterval = 100 * time.Millisecond
 	}
 	for {
-		if !processIsAlive(pid) {
+		if !proc.IsAlive(pid) {
 			return true
 		}
 		if time.Now().After(deadline) {
@@ -236,8 +239,3 @@ func readPIDFromFile(path string) (int, error) {
 	}
 	return pid, nil
 }
-
-// processIsAlive reports whether a process with the given PID is currently
-// running. Its implementation is platform-specific (kill(pid, 0) on Unix, an
-// OpenProcess exit-code probe on Windows) and lives in pidfile_liveness_unix.go
-// and pidfile_liveness_windows.go.

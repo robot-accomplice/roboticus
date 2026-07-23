@@ -50,6 +50,11 @@ type capabilityDomain struct {
 	// reporting every grant as missing, which is standard 3: a check that cannot see its evidence
 	// must decline, not guess.
 	keystore CapabilitySecrets
+	// liveProfile and profileRoots come from the same resolution the daemon launches with, so the
+	// question "would anything ever adopt this browser again?" is answered against the profile the
+	// instance will actually use rather than a second guess at it.
+	liveProfile  string
+	profileRoots []string
 }
 
 // CapabilitySecrets is the narrow keystore slice this domain needs. Declared consumer-side so the
@@ -79,6 +84,10 @@ type CapabilityAnalysis struct {
 	// both mean the check declined rather than passed.
 	SpeechBackendsChecked int `json:"speech_backends_checked"`
 	MailboxesChecked      int `json:"mailboxes_checked"`
+	// BrowserPIDsChecked counts launch records that actually named a PID. A legacy marker records
+	// none, so 0 means "no browser launch is traceable here", not "no browser is stranded".
+	BrowserPIDsChecked  int   `json:"browser_pids_checked"`
+	StrandedBrowserPIDs []int `json:"stranded_browser_pids,omitempty"`
 }
 
 // capabilityMaturityTurns is the recorded-turn count past which "has never happened" becomes
@@ -105,6 +114,7 @@ func (d capabilityDomain) Repair(ctx context.Context, apply bool) (DomainReport,
 	d.checkBindPosture(&report, &analysis)
 	d.checkLocalSpeechBackends(&report, &analysis)
 	d.checkMailCredentials(&report, &analysis)
+	d.checkStrandedBrowsers(&report, &analysis, d.liveProfile, d.profileRoots)
 
 	report.Detail = analysis
 	return report, nil

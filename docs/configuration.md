@@ -658,6 +658,17 @@ keystore. Each of those otherwise surfaces only at the moment it costs something
 — the tool call fails, the operator speaks and nothing transcribes, the send
 fails on a message already composed.
 
+It also reports a **browser that outlived its daemon**. The PID is recorded into
+the profile's own launch marker at the moment Chrome is spawned, so finding the
+leftover is reading a file and asking the OS whether that process is alive — not
+scanning ports, and never naming a process this framework did not start. A
+running browser is not by itself a finding: connect-or-launch deliberately adopts
+one on restart, and that is what preserves the agent's logged-in sessions. The
+finding is a browser nothing will ever adopt — the browser is switched off in
+config, or its profile is no longer the one this instance uses. The same recorded
+PID is the interlock that stops the disk domain reclaiming a profile a live
+browser still has open.
+
 Two rules bound it. It makes **no network calls**: whether a cloud speech backend
 or a mail server answers cannot be settled from local state, so it is not asked.
 And a check that cannot see its evidence **declines rather than guesses** — with

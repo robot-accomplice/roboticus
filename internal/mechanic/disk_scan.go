@@ -16,8 +16,10 @@ import (
 	"strings"
 	"time"
 
+	"roboticus/internal/browser"
 	"roboticus/internal/browserruntime"
 	"roboticus/internal/core"
+	"roboticus/internal/proc"
 )
 
 const (
@@ -370,6 +372,31 @@ func isChromeProfileDir(dir string) bool {
 	return true
 }
 
+// profileHasLiveOwner reports whether the Chrome a profile's own launch record names is STILL
+// RUNNING. Reading it from browser.ReadOwnerRecord means the answer comes from the record the
+// launcher wrote, not from a second guess about where markers live.
+//
+// It is the interlock that stops reclaim from deleting a profile out from under a running browser.
+// The identity and idle gates cannot see this case: a Chrome the daemon lost track of (its daemon
+// crashed, or profile_dir was repointed) keeps running with the profile open while the directory
+// itself goes untouched on disk, so it looks exactly like an abandoned one. It is not: deleting it
+// pulls the profile out from under a live process, and the process is the evidence.
+func profileHasLiveOwner(profileDir string) bool {
+	rec, ok := browser.ReadOwnerRecord(profileDir)
+	if !ok || rec.PID <= 0 {
+		// A legacy bare-port marker, or none at all, records no PID. Unknown is not "no process",
+		// so this does not claim the profile is free -- it only means this check cannot speak.
+		//
+		// The PID<=0 half of this condition is REDUNDANT with proc.IsAlive, which rejects a
+		// non-positive PID itself; removing it changes no observable behaviour (a mutation proved
+		// exactly that, by coming back green). It stays because the intent belongs at the point of
+		// decision, and it is noted here so the next reader does not spend the same mutation
+		// discovering the redundancy. proc.IsAlive's own guard is the load-bearing one.
+		return false
+	}
+	return proc.IsAlive(rec.PID)
+}
+
 // gatherOrphanedBrowserProfiles returns managed Chrome profiles that are not the one the browser
 // will actually use.
 //
@@ -384,7 +411,10 @@ func isChromeProfileDir(dir string) bool {
 //   - it carries Chrome's own profile markers (identity, not name);
 //   - it is not liveProfile, the one browserruntime.ResolveProfileDir says will be used;
 //   - it has been idle for minIdle, so a profile a running browser is writing to is never a
-//     candidate even if the config points elsewhere.
+//     candidate even if the config points elsewhere;
+//   - the Chrome its own launch record names is not still running, which is the case the other two
+//     cannot see (a browser whose daemon died keeps the profile open while the directory sits
+//     untouched on disk, looking exactly like an abandoned one).
 //
 // roots are the shallow trees a managed profile can live in (instance dir, workspace). Search
 // depth is 1: a managed profile is always a direct child of one of those.
@@ -417,6 +447,9 @@ func gatherOrphanedBrowserProfiles(roots []string, liveProfile string, minIdle t
 			re := fileEntry(path, e)
 			if re == nil || !re.ModTime.Before(cutoff) {
 				continue
+			}
+			if profileHasLiveOwner(path) {
+				continue // a running Chrome still has this profile open
 			}
 			seen[abs] = true
 			re.SizeBytes = dirSizeBytes(re.Path)

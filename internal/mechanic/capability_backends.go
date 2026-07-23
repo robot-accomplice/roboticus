@@ -16,10 +16,15 @@ package mechanic
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 
+	"roboticus/internal/browser"
+	"roboticus/internal/browserruntime"
 	"roboticus/internal/core"
 	"roboticus/internal/mailruntime"
+	"roboticus/internal/proc"
 	"roboticus/internal/voice"
 )
 
@@ -104,4 +109,96 @@ func (d capabilityDomain) secretPresent(name string) bool {
 		}
 	}
 	return false
+}
+
+// checkStrandedBrowsers reports a Chrome this framework launched that outlived the daemon which
+// launched it and can no longer be adopted by anything.
+//
+// This is a QUERY, not a probe. The PID is recorded into the profile's own launch marker at the
+// moment of spawn, so finding the leftover is reading a file and asking the OS whether that
+// process is alive -- no port scanning, and nothing that could name a process we did not start.
+// That distinction is the whole design: cleanup by port means killing whatever holds a port, and
+// this codebase does not do that.
+//
+// A running Chrome is NOT automatically a finding. Connect-or-launch deliberately adopts a
+// still-running browser on restart, because that is what preserves the agent's logged-in sessions.
+// The finding is a browser nothing will ever adopt:
+//
+//   - the browser is switched off in config, so no future start will look for it; or
+//   - its profile is not the one this instance now uses, so a start would launch a second Chrome
+//     and leave this one running forever.
+//
+// Propose-only, and deliberately so: the operator may have that window open in front of them.
+func (d capabilityDomain) checkStrandedBrowsers(report *DomainReport, a *CapabilityAnalysis, liveProfile string, profileRoots []string) {
+	for _, dir := range managedProfileDirs(profileRoots) {
+		rec, ok := browser.ReadOwnerRecord(dir)
+		if !ok || rec.PID <= 0 {
+			continue // legacy marker or none: no PID recorded, so there is nothing to check
+		}
+		a.BrowserPIDsChecked++
+		if !proc.IsAlive(rec.PID) {
+			continue
+		}
+		adoptable := d.cfg.Browser.Enabled && cleanAbs(dir) == cleanAbs(liveProfile)
+		if adoptable {
+			// A live browser on the live profile is the adoption path working as designed.
+			continue
+		}
+		reason := "its profile is no longer the one this instance uses, so a start would launch a second browser and leave this one running"
+		if !d.cfg.Browser.Enabled {
+			reason = "the browser is disabled in config, so nothing will ever adopt it"
+		}
+		a.StrandedBrowserPIDs = append(a.StrandedBrowserPIDs, rec.PID)
+		report.Proposed = append(report.Proposed, Action{
+			Summary: fmt.Sprintf("a browser this framework launched (pid %d, port %d, profile %q) is still running and %s",
+				rec.PID, rec.Port, dir, reason),
+			Remediation: fmt.Sprintf("stop that process (pid %d) once you are sure nothing is using the window. "+
+				"It holds the profile open and its debugging port; the pid comes from the launch record in the "+
+				"profile, not from scanning ports, so it names only a browser this framework started.", rec.PID),
+		})
+	}
+}
+
+// managedProfileDirs lists the managed profile directories present under the given roots.
+// Deduplicated because roots overlap in real configs (a workspace nested under the instance dir).
+func managedProfileDirs(roots []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, root := range roots {
+		if strings.TrimSpace(root) == "" {
+			continue
+		}
+		dir := filepath.Join(root, browserruntime.ManagedProfileDirName)
+		abs := cleanAbs(dir)
+		if seen[abs] {
+			continue
+		}
+		if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+			continue
+		}
+		seen[abs] = true
+		out = append(out, dir)
+	}
+	return out
+}
+
+// managedProfileRoots lists the shallow trees a managed browser profile can live in. A managed
+// profile is always a DIRECT child of one of these, so no deep search is ever needed.
+//
+// One list, shared by the disk domain (which reclaims an abandoned profile) and the capability
+// domain (which reports the browser still holding one). They must look in the same places: a
+// profile one searched and the other did not is either an unreclaimed orphan or, worse, a reclaim
+// with no liveness interlock behind it.
+func managedProfileRoots(cfg *core.Config, configPath string) []string {
+	if cfg == nil {
+		return nil
+	}
+	roots := []string{core.InstanceDir(cfg)}
+	if ws := strings.TrimSpace(cfg.Agent.Workspace); ws != "" {
+		roots = append(roots, ws)
+	}
+	if p := strings.TrimSpace(configPath); p != "" {
+		roots = append(roots, filepath.Dir(p))
+	}
+	return roots
 }

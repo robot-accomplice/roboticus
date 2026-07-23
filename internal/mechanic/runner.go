@@ -2,6 +2,8 @@ package mechanic
 
 import (
 	"context"
+
+	"roboticus/internal/browserruntime"
 )
 
 // RunMechanic is the mechanic shell entry point: it runs the selected repair
@@ -138,7 +140,11 @@ func selectDomains(deps Deps, filter []string) []DomainRepairer {
 		// grants, MCP servers whose tools are never called, admissions on a channel that is gone,
 		// an API bound off loopback). The keystore is optional; without it the grant checks decline
 		// rather than reporting every grant as missing.
-		all = append(all, capabilityDomain{store: deps.Store, cfg: deps.Config, keystore: deps.CapabilitySecrets})
+		all = append(all, capabilityDomain{
+			store: deps.Store, cfg: deps.Config, keystore: deps.CapabilitySecrets,
+			liveProfile:  browserruntime.ResolveProfileDir(*deps.Config, deps.ConfigPath),
+			profileRoots: managedProfileRoots(deps.Config, deps.ConfigPath),
+		})
 	}
 
 	if len(filter) == 0 {

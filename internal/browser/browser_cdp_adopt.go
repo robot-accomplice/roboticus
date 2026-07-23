@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -16,7 +15,11 @@ import (
 // THIS framework launched a Chrome on the configured CDP port. Its presence together with a live CDP
 // endpoint on that port is how connect-or-launch confirms an already-serving endpoint is ours to adopt,
 // rather than a stranger's browser we must not drive.
-const cdpOwnerMarkerName = ".rbt-cdp-owner"
+const cdpOwnerMarkerName = OwnerMarkerName
+
+// OwnerMarkerName is the marker's filename, exported so a caller that needs to write or inspect
+// one (the mechanic's tests, a support dump) names the same file the launcher does.
+const OwnerMarkerName = ".rbt-cdp-owner"
 
 // cdpOwnerMarkerPath is the marker path inside the dedicated profile, or "" when no dedicated profile is
 // configured (without one we never claim ownership and never adopt).
@@ -27,14 +30,29 @@ func (b *Browser) cdpOwnerMarkerPath() string {
 	return filepath.Join(b.cfg.ProfileDir, cdpOwnerMarkerName)
 }
 
-// writeCdpOwnerMarker records that we launched a Chrome on cfg.CDPPort (best-effort; a failure only means
-// a future restart cannot adopt and will refuse a still-running orphan, the pre-existing behavior).
-func (b *Browser) writeCdpOwnerMarker() {
+// writeCdpOwnerMarker records that we launched a Chrome on cfg.CDPPort, and WHICH process it is
+// (best-effort; a failure only means a future restart cannot adopt and will refuse a still-running
+// orphan, the pre-existing behavior).
+//
+// pid is the spawned child's, captured at spawn. It is what lets the mechanic find a Chrome that
+// outlived its daemon without probing ports and without killing whatever holds one.
+func (b *Browser) writeCdpOwnerMarker(pid int, execPath string) {
 	p := b.cdpOwnerMarkerPath()
 	if p == "" {
 		return
 	}
-	if err := os.WriteFile(p, []byte(fmt.Sprintf("%d", b.cfg.CDPPort)), 0o600); err != nil {
+	data, err := OwnerRecord{
+		Port:       b.cfg.CDPPort,
+		PID:        pid,
+		ExecPath:   execPath,
+		ProfileDir: b.cfg.ProfileDir,
+		LaunchedAt: time.Now().UTC().Format(time.RFC3339),
+	}.encode()
+	if err != nil {
+		log.Warn().Err(err).Msg("browser: could not encode CDP owner marker; a restart will not adopt this browser")
+		return
+	}
+	if err := os.WriteFile(p, data, 0o600); err != nil {
 		log.Warn().Err(err).Msg("browser: could not write CDP owner marker; a restart will not adopt this browser")
 	}
 }
@@ -53,7 +71,8 @@ func (b *Browser) ownsRunningCDPEndpoint() bool {
 	if err != nil {
 		return false
 	}
-	return strings.TrimSpace(string(data)) == fmt.Sprintf("%d", b.cfg.CDPPort)
+	rec, ok := parseOwnerRecord(data)
+	return ok && rec.Port == b.cfg.CDPPort
 }
 
 // connectRunningCDP attaches the CDP WebSocket session to the first page target of an already-serving
@@ -85,4 +104,19 @@ func (b *Browser) connectRunningCDP() error {
 	b.setCurrentTargetID(target.ID)
 	b.registerSessionEvents(ctx, sess)
 	return nil
+}
+
+// readCdpOwnerRecord returns what the last launch recorded about the Chrome it started, in either
+// marker format. ok=false means there is nothing readable to act on — which is the honest answer,
+// not an empty record.
+func (b *Browser) readCdpOwnerRecord() (OwnerRecord, bool) {
+	p := b.cdpOwnerMarkerPath()
+	if p == "" {
+		return OwnerRecord{}, false
+	}
+	data, err := os.ReadFile(p)
+	if err != nil {
+		return OwnerRecord{}, false
+	}
+	return parseOwnerRecord(data)
 }

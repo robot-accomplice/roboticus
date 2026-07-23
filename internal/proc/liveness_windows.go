@@ -1,6 +1,6 @@
 //go:build windows
 
-package daemon
+package proc
 
 import "golang.org/x/sys/windows"
 
@@ -9,15 +9,15 @@ import "golang.org/x/sys/windows"
 // export a STILL_ACTIVE constant, so we name it here rather than use the literal.
 const stillActive = 259
 
-// processIsAlive reports whether a process with the given PID is running.
+// IsAlive reports whether a process with the given PID is running.
 //
-// Windows has no kill(pid, 0): os.FindProcess + proc.Signal(0) does not answer
-// liveness there (Signal is unsupported and returns an error for every PID, so
-// the Unix idiom would report every process dead). Instead open the process for
+// Windows has no kill(pid, 0): os.FindProcess + Signal(0) does not answer liveness
+// there (Signal is unsupported and returns an error for every PID, so the Unix
+// idiom would report every process dead). Instead open the process for
 // limited-information query and read its exit code; a running process reports
-// STILL_ACTIVE. OpenProcess fails for a PID that does not exist, which we treat
-// as not-alive.
-func processIsAlive(pid int) bool {
+// STILL_ACTIVE. OpenProcess fails for a PID that does not exist, which we treat as
+// not-alive.
+func IsAlive(pid int) bool {
 	if pid <= 0 {
 		return false
 	}

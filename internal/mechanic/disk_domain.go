@@ -83,22 +83,13 @@ func newDiskDomain(cfg *core.Config, configPath string) diskDomain {
 	}
 	m := cfg.Mechanic
 	instanceDir := core.InstanceDir(cfg)
-	// A managed profile is always a direct child of the instance dir or the workspace;
-	// both are searched because the managed default has moved between them.
-	profileRoots := []string{instanceDir}
-	if ws := strings.TrimSpace(cfg.Agent.Workspace); ws != "" {
-		profileRoots = append(profileRoots, ws)
-	}
-	if p := strings.TrimSpace(configPath); p != "" {
-		profileRoots = append(profileRoots, filepath.Dir(p))
-	}
 	return diskDomain{
 		cfg:          cfg,
 		instanceDir:  instanceDir,
 		dbPath:       strings.TrimSpace(cfg.Database.Path),
 		configPaths:  configPaths,
 		liveProfile:  browserruntime.ResolveProfileDir(*cfg, configPath),
-		profileRoots: profileRoots,
+		profileRoots: managedProfileRoots(cfg, configPath),
 		ret: diskRetention{
 			dbSnapshots:       m.EffectiveDiskDBSnapshotRetentionCount(),
 			corrupt:           m.EffectiveDiskCorruptForensicRetentionCount(),
