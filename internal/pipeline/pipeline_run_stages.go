@@ -192,7 +192,7 @@ func (p *Pipeline) stageSessionResolution(ctx context.Context, pc *pipelineConte
 				"The system answered a command directly.",
 				map[string]any{"content": pc.input.Content},
 			)
-			p.storeTrace(ctx, pc.tr, pc.session.ID, "", pc.cfg.ChannelLabel)
+			p.storeTurnTrace(ctx, pc, nil)
 			p.storeTurnDiagnostics(ctx, pc.dr)
 			return result, nil
 		}

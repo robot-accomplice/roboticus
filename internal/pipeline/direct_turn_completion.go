@@ -40,7 +40,7 @@ const (
 // completed task always finds its instrumentation already there. Reversing them leaves a window
 // where a task reads complete with nothing recorded against it.
 func (p *Pipeline) completeDirectTurn(ctx context.Context, pc *pipelineContext, content, model string) (*Outcome, error) {
-	p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
+	p.storeTurnTrace(ctx, pc, nil)
 	p.storeTurnDiagnostics(ctx, pc.dr)
 	p.tasks.Complete(pc.taskID)
 	return p.guardOutcome(pc, &Outcome{

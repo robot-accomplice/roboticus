@@ -1,0 +1,202 @@
+package pipeline
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"roboticus/internal/db"
+	"roboticus/testutil"
+)
+
+// errFinalizeFixture stands for a failure the turn produced itself, as opposed to a cancellation
+// that happened TO it. The two must reach different terminal task states.
+var errFinalizeFixture = errors.New("the turn failed on its own")
+
+// finalizeFixtureStage is the span the fixture leaves open, standing for the stage a cancellation
+// interrupted.
+const finalizeFixtureStage = "inference"
+
+// THE DEFECT. Run end-brackets dedup, the session lock and the watchdog with defers, but the turn's
+// own closing calls -- storeTrace, storeTurnDiagnostics, tasks.Complete -- sit on the SUCCESS path.
+// A cancelled turn therefore loses its trace and diagnostics precisely when the forensic record
+// matters most, and leaves its task open forever.
+//
+// finalizeTurn runs on every exit. These tests pin all three exits.
+func TestFinalizeTurn_CancelledTurnStillPersistsItsRecord(t *testing.T) {
+	p, pc := newFinalizeFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	p.finalizeTurn(ctx, pc, ctx.Err())
+
+	task := p.tasks.Get(pc.taskID)
+	if task == nil {
+		t.Fatal("the task must still be tracked")
+	}
+	if task.State != TaskInterrupted {
+		t.Errorf("task state = %v, want TaskInterrupted", task.State)
+	}
+	if !tracePersisted(t, p, pc.turnID) {
+		t.Error("a cancelled turn's trace must be persisted; it is the record most worth having")
+	}
+	if !interruptionRecorded(t, p, pc.turnID) {
+		t.Error("a cancelled turn must leave an interruption record")
+	}
+}
+
+func TestFinalizeTurn_SuccessfulTurnCompletesItsTask(t *testing.T) {
+	p, pc := newFinalizeFixture(t)
+
+	p.finalizeTurn(context.Background(), pc, nil)
+
+	task := p.tasks.Get(pc.taskID)
+	if task == nil {
+		t.Fatal("the task must still be tracked")
+	}
+	if task.State != TaskCompleted {
+		t.Errorf("task state = %v, want TaskCompleted", task.State)
+	}
+	if interruptionRecorded(t, p, pc.turnID) {
+		t.Error("a successful turn must not leave an interruption record")
+	}
+}
+
+func TestFinalizeTurn_FailedTurnFailsItsTask(t *testing.T) {
+	p, pc := newFinalizeFixture(t)
+
+	p.finalizeTurn(context.Background(), pc, errFinalizeFixture)
+
+	task := p.tasks.Get(pc.taskID)
+	if task == nil {
+		t.Fatal("the task must still be tracked")
+	}
+	if task.State != TaskFailed {
+		t.Errorf("task state = %v, want TaskFailed: a failure is the task's own, not an interruption",
+			task.State)
+	}
+	if interruptionRecorded(t, p, pc.turnID) {
+		t.Error("a turn that failed on its own must not be recorded as interrupted")
+	}
+}
+
+// Calling twice must not double-write. Run defers it, and a stage that already finalized on an early
+// return would otherwise produce two records for one turn.
+func TestFinalizeTurn_IsIdempotent(t *testing.T) {
+	p, pc := newFinalizeFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	p.finalizeTurn(ctx, pc, ctx.Err())
+	p.finalizeTurn(ctx, pc, ctx.Err())
+
+	if n := interruptionCount(t, p, pc.turnID); n != 1 {
+		t.Errorf("interruption records = %d, want 1", n)
+	}
+}
+
+// A success path that already stored the turn's trace must not get a SECOND pipeline_traces row when
+// the deferred finalizeTurn runs behind it. pipeline_traces has no uniqueness on turn_id and
+// storeTrace inserts with a fresh id, so an unguarded second write is a duplicate row, not an
+// update -- and a duplicate makes every per-turn trace query ambiguous about which row is the turn.
+func TestFinalizeTurn_DoesNotDuplicateATraceAlreadyStored(t *testing.T) {
+	p, pc := newFinalizeFixture(t)
+
+	p.storeTurnTrace(context.Background(), pc, nil)
+	p.finalizeTurn(context.Background(), pc, nil)
+
+	if n := traceCount(t, p, pc.turnID); n != 1 {
+		t.Errorf("pipeline_traces rows = %d, want 1", n)
+	}
+}
+
+// An interruption record must state explicitly whether the reap and the quiesce succeeded. Both
+// columns are NOT NULL DEFAULT 1, so a row that omits them silently claims success -- which is a lie
+// about exactly the failure the record exists to surface.
+func TestFinalizeTurn_InterruptionRecordStatesReapAndQuiesceExplicitly(t *testing.T) {
+	p, pc := newFinalizeFixture(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	p.finalizeTurn(ctx, pc, ctx.Err())
+
+	var reapOK, quiesced int
+	var stage, reason string
+	if err := p.store.QueryRowContext(context.Background(),
+		`SELECT reap_ok, quiesced, stage, reason FROM turn_interruptions WHERE turn_id = ?`,
+		pc.turnID,
+	).Scan(&reapOK, &quiesced, &stage, &reason); err != nil {
+		t.Fatalf("read interruption record: %v", err)
+	}
+	if reapOK != 1 {
+		t.Errorf("reap_ok = %d, want 1: a turn that spawned nothing reaped cleanly", reapOK)
+	}
+	if quiesced != 0 {
+		t.Errorf("quiesced = %d, want 0: finalizeTurn performs no quiesce, so the row must not inherit the DEFAULT 1 that claims one", quiesced)
+	}
+	if stage != finalizeFixtureStage {
+		t.Errorf("stage = %q, want %q: the stage is how an audit finds which stage was running when cancellation arrived",
+			stage, finalizeFixtureStage)
+	}
+	if reason != context.Canceled.Error() {
+		t.Errorf("reason = %q, want %q", reason, context.Canceled.Error())
+	}
+}
+
+// newFinalizeFixture builds a Pipeline over a real store with a task already created and started,
+// and a pipelineContext carrying everything finalizeTurn reads.
+func newFinalizeFixture(t *testing.T) (*Pipeline, *pipelineContext) {
+	t.Helper()
+	store := testutil.TempStore(t)
+	sess := NewSession(db.NewID(), "agent-finalize", "finalize")
+	turnID := db.NewID()
+	taskID := db.NewID()
+
+	p := &Pipeline{store: store, tasks: NewTaskTracker()}
+	p.tasks.Create(taskID, sess.ID, "finalize fixture turn")
+	p.tasks.Start(taskID, turnID)
+
+	pc := &pipelineContext{
+		cfg:     Config{ChannelLabel: "test"},
+		start:   time.Now(),
+		tr:      NewTraceRecorder(),
+		dr:      NewTurnDiagnosticsRecorder(sess.ID, turnID, "test"),
+		session: sess,
+		turnID:  turnID,
+		taskID:  taskID,
+	}
+	// A turn cancelled mid-stage still has that stage's span open. Opening one here is what makes
+	// the recorded stage observable at all.
+	pc.tr.BeginSpan(finalizeFixtureStage)
+	return p, pc
+}
+
+func tracePersisted(t *testing.T, p *Pipeline, turnID string) bool {
+	t.Helper()
+	return traceCount(t, p, turnID) > 0
+}
+
+func traceCount(t *testing.T, p *Pipeline, turnID string) int {
+	t.Helper()
+	return countRows(t, p, `SELECT COUNT(*) FROM pipeline_traces WHERE turn_id = ?`, turnID)
+}
+
+func interruptionRecorded(t *testing.T, p *Pipeline, turnID string) bool {
+	t.Helper()
+	return interruptionCount(t, p, turnID) > 0
+}
+
+func interruptionCount(t *testing.T, p *Pipeline, turnID string) int {
+	t.Helper()
+	return countRows(t, p, `SELECT COUNT(*) FROM turn_interruptions WHERE turn_id = ?`, turnID)
+}
+
+func countRows(t *testing.T, p *Pipeline, query, turnID string) int {
+	t.Helper()
+	var n int
+	if err := p.store.QueryRowContext(context.Background(), query, turnID).Scan(&n); err != nil {
+		t.Fatalf("count rows: %v", err)
+	}
+	return n
+}

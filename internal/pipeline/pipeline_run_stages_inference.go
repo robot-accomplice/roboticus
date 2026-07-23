@@ -226,7 +226,7 @@ func (p *Pipeline) stageInference(ctx context.Context, pc *pipelineContext) (*Ou
 			pc.dr.AddRecommendation(rec)
 		}
 		summary, events := pc.dr.Finish(diagStatusDegraded)
-		p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
+		p.storeTurnTrace(ctx, pc, nil)
 		p.storeTurnDiagnostics(ctx, pc.dr)
 		terminal := NewTerminalFailure(err, summary, events)
 		p.persistTerminalFailureMessage(ctx, pc, terminal)
@@ -266,7 +266,7 @@ func (p *Pipeline) stagePostInference(ctx context.Context, pc *pipelineContext, 
 		log.Warn().Str("session", pc.session.ID).Msg("pipeline produced empty content")
 	}
 
-	p.storeTraceWithArtifacts(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel, outcome)
+	p.storeTurnTrace(ctx, pc, outcome)
 	pc.dr.SetSummaryField("session_id", pc.session.ID)
 	pc.dr.SetSummaryField("turn_id", pc.turnID)
 	pc.dr.SetSummaryField("channel", pc.cfg.ChannelLabel)

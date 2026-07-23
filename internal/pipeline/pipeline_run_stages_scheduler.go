@@ -37,7 +37,7 @@ func (p *Pipeline) stageDelegation(ctx context.Context, pc *pipelineContext) (*O
 			if delegOutcome.Complete {
 				pc.tr.Annotate("delegation_complete", true)
 				pc.tr.EndSpan("ok")
-				p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
+				p.storeTurnTrace(ctx, pc, nil)
 				p.tasks.Complete(pc.taskID)
 				// The delegation-complete answer is a terminal reply that returns
 				// before runDirectStages/finalizeStandardResponse — so it must
@@ -117,7 +117,7 @@ func (p *Pipeline) stageSkillFirst(ctx context.Context, pc *pipelineContext) (*O
 		"The system handled the turn through a structured skill's tool chain.",
 		nil,
 	)
-	p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
+	p.storeTurnTrace(ctx, pc, nil)
 	p.storeTurnDiagnostics(ctx, pc.dr)
 	p.tasks.Complete(pc.taskID)
 	return p.guardOutcome(pc, dispatch.Outcome), nil
@@ -139,7 +139,7 @@ func (p *Pipeline) stageShortcut(ctx context.Context, pc *pipelineContext) (*Out
 				"The system answered through a built-in shortcut path.",
 				nil,
 			)
-			p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
+			p.storeTurnTrace(ctx, pc, nil)
 			p.storeTurnDiagnostics(ctx, pc.dr)
 			p.tasks.Complete(pc.taskID)
 			return p.guardOutcome(pc, result), nil

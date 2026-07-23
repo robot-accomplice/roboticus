@@ -68,6 +68,9 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (outcome *O
 			err = annotateTurnError(err, pc.session.ID, pc.turnID)
 		}
 	}()
+	// Every exit path ends the turn here: success, error and cancellation alike. See
+	// turn_finalize.go for why the closing calls cannot stay on the success path.
+	defer func() { p.finalizeTurn(ctx, pc, err) }()
 	log.Info().Str("channel", pc.cfg.ChannelLabel).Str("agent", pc.input.AgentID).Msg("pipeline started")
 	p.dashNotify("agent_working", map[string]string{
 		"agent_id": pc.input.AgentID, "workstation": "llm", "skill": "inference",
