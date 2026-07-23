@@ -1,11 +1,11 @@
 ---
-name: slop-audit
-description: Roboticus-local addendum to the global slop-audit skill. Run the global skill for the method; this file carries only what is specific to this repo — the mechanical half in slop_audit_test.go, the release-gate timing, and the local instances behind each class. Use as a mandatory release gate on the frozen branch before the soak, alongside the ABORT premortem.
+name: slop-ferret
+description: Roboticus-local addendum to the global slop-ferret skill. Run the global skill for the method; this file carries only what is specific to this repo — the mechanical half in slop_audit_test.go, the release-gate timing, and the local instances behind each class. Use as a mandatory release gate on the frozen branch before the soak, alongside the ABORT premortem.
 ---
 
-# slop-audit — roboticus addendum
+# slop-ferret — roboticus addendum
 
-**The method lives in the global skill** (`~/.claude/skills/slop-audit/SKILL.md`): Step 0, the eight
+**The method lives in the global skill** (`~/.claude/skills/slop-ferret/SKILL.md`): Step 0, the eight
 families, the verdict format, the discipline. Run that. This file is only what is true here and
 nowhere else.
 
