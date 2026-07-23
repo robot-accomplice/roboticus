@@ -61,6 +61,8 @@ func (p *FFmpegAVFoundationProvider) Stream(ctx context.Context, opts StreamOpti
 		return nil, classify(FailureBackendFailed, fmt.Errorf("start ffmpeg avfoundation capture: %w", err))
 	}
 
+	// Unbuffered: a blocking send is intentional backpressure so a slow
+	// consumer slows ffmpeg instead of frames being dropped or buffered unbounded.
 	frames := make(chan Frame)
 	go func() {
 		defer close(frames)

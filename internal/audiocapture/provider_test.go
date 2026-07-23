@@ -163,3 +163,38 @@ func TestProviderClosesChannelOnContextCancel(t *testing.T) {
 		}
 	}
 }
+
+func TestProviderExitsOnCtxDoneWhenConsumerStopsReadingBeforeCancel(t *testing.T) {
+	// Exercises the leak guard in the capture goroutine's select: once the
+	// consumer stops reading, the next send on the unbuffered frames channel
+	// has no receiver and blocks. Killing the fake ffmpeg process does not
+	// unblock that send; only ctx.Done() can. If that case were removed, the
+	// goroutine (and the ffmpeg process it holds via cmd.Wait) would leak
+	// forever whenever a consumer abandons the stream before cancelling.
+	fake := writeFakeFFmpeg(t, "while true; do printf 'beep'; done\n")
+	provider := &FFmpegAVFoundationProvider{ExecutablePath: fake}
+	ctx, cancel := context.WithCancel(context.Background())
+	ch, err := provider.Stream(ctx, StreamOptions{})
+	if err != nil {
+		cancel()
+		t.Fatalf("unexpected stream error: %v", err)
+	}
+	if _, ok := recvFrame(t, ch); !ok {
+		cancel()
+		t.Fatal("expected at least one frame before abandoning the consumer")
+	}
+
+	// Stop reading here: do not receive from ch again except for the single
+	// bounded check below. The producer's next send now has no receiver, so
+	// it can only be freed by ctx.Done().
+	cancel()
+
+	select {
+	case _, ok := <-ch:
+		if ok {
+			t.Fatal("received another frame instead of a channel close; the capture goroutine did not exit on ctx.Done()")
+		}
+	case <-time.After(streamTestDeadline):
+		t.Fatal("capture goroutine leaked: frames channel did not close within deadline after ctx cancel with an abandoned consumer")
+	}
+}
