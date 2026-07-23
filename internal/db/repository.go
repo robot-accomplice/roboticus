@@ -132,6 +132,7 @@ func deleteSessionCascade(ctx context.Context, q Querier, sessionID string) erro
 		// not ownership, and the agent's executive scratch state must outlive the
 		// session (its lifecycle is owned by repairAgencyChurnArtifacts).
 		{"turn_diagnostics", `DELETE FROM turn_diagnostics WHERE session_id = ?`},
+		{"turn_interruptions", `DELETE FROM turn_interruptions WHERE session_id = ?`},
 		{"model_selection_events", `DELETE FROM model_selection_events WHERE session_id = ?`},
 		{"approval_requests", `DELETE FROM approval_requests WHERE session_id = ?`},
 		{"session_model_performance", `DELETE FROM session_model_performance WHERE session_id = ?`},

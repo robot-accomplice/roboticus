@@ -476,11 +476,11 @@
   },
   "counts": {
     "features": 24,
-    "bugFixes": 41,
+    "bugFixes": 42,
     "workstreams": 7,
     "blockers": 1,
     "complete": 61,
-    "inProgress": 2,
+    "inProgress": 3,
     "planned": 2,
     "stretch": 0
   },
@@ -949,6 +949,17 @@
       "workstreamId": "audit-remediation",
       "dependsOn": [],
       "summary": "Sites truncated strings by slicing raw bytes at a budget, producing invalid UTF-8 whenever the budget landed inside a multi-byte rune. It is silent: json.Marshal does NOT error on invalid UTF-8, it substitutes U+FFFD, so the corruption is written to the record and the original byte is unrecoverable. It is also input-dependent -- a 120-byte budget divides evenly by 4 and 3, so pure-emoji and pure-CJK text truncate cleanly while mixed-width text does not, which reads as flakiness. The defect had been found, written up in prose and fixed FOUR times, each at the site the author was looking at, and the two named private helpers were duplicate implementations of each other using different techniques. internal/textutil.TruncateBytes is now the one implementation; the three private helpers delegate to it. The GATE is the point: steps 1 and 2 had been done four times without it. It targets `s[:budget] + \"...\"` specifically -- a slice whose result is concatenated with a string is unambiguously a truncation -- because a broad any-slice check reported 58 sites of which most were located indices (a delimiter search, a rune-loop variable) that are already on rune boundaries, and telling those apart by identifier NAME would be the string-matching this codebase rejects. GH #378."
+    },
+    {
+      "id": "turn-interruption-record",
+      "title": "A cancelled turn now has a table to record what it was doing",
+      "kind": "bug-fix",
+      "status": "in-progress",
+      "priority": "high",
+      "owner": "maintainer",
+      "workstreamId": "run-length-and-continuity",
+      "dependsOn": [],
+      "summary": "When a pipeline turn is cancelled, nothing is currently recorded about what it was doing: storeTrace and storeTurnDiagnostics sit on the success path, so cancellation skips both and the forensic record is lost at exactly the moment it is most wanted. This adds the turn_interruptions table (migration 097, mirrored in schema_ddl.go) with the forensic columns -- stage (which pipeline stage was running), elapsed_ms, tools_completed/tools_in_flight, side_effects_committed (what cannot be undone), and process-reap/quiesce outcome -- plus a schema test pinning them and a retention classification (pruned with its session via deleteSessionCascade, matching turn_diagnostics). STATUS: in-progress because this task only creates the table; a follow-up task writes the rows on the cancellation path, and the record is not a functional forensic tool until that lands."
     }
   ],
   "features": [

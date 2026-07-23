@@ -65,6 +65,7 @@ var retentionClassification = map[string]retentionClass{
 	// --- age-bounded telemetry / diagnostics / traces (RCA window) ---
 	"turn_diagnostic_events": {retentionAgeBounded, "per-turn RCA diagnostics; pruned past the RCA-floor window (repairAgedTurnDiagnostics)"},
 	"turn_diagnostics":       {retentionAgeBounded, "per-turn diagnostic rows; RCA-window telemetry, prune by age"},
+	"turn_interruptions":     {retentionAgeBounded, "per-turn cancellation forensic record; RCA-window telemetry, pruned with its session (deleteSessionCascade)"},
 	"model_selection_events": {retentionAgeBounded, "per-turn model-selection trace; pruned past the RCA-floor window (repairAgedModelSelectionEvents)"},
 	"pipeline_traces":        {retentionAgeBounded, "per-turn pipeline trace (~46MB at the bloat outage); pruned on session cascade + age"},
 	"react_traces":           {retentionAgeBounded, "per-turn ReAct reasoning trace; RCA telemetry, prune by age"},
