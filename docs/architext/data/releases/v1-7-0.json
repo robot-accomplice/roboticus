@@ -476,10 +476,10 @@
   },
   "counts": {
     "features": 24,
-    "bugFixes": 36,
+    "bugFixes": 37,
     "workstreams": 7,
     "blockers": 1,
-    "complete": 56,
+    "complete": 57,
     "inProgress": 2,
     "planned": 2,
     "stretch": 0
@@ -892,6 +892,19 @@
       "workstreamId": "audit-remediation",
       "dependsOn": [],
       "summary": "Three pervasive machine-authorship signatures, none severe alone: 6,806 em-dashes, 13 non-test files over the ~500-line cap, and comment bloat. Fixed where it is read and RATCHETED where a one-shot sweep would be a diff nobody could review. README.md, CHANGELOG.md, docs/configuration.md and docs/wiki/** are converted to zero and gated at zero, because the project bans the em-dash in operator-facing writing outright. The remaining 6,608 are comments and internal docs, and the scoping check holds: only 11 sit inside Go string literals and none reaches a fmt.Print*, a .Msg( or a cobra help field, so no user-facing runtime output was ever affected. docs/CONFIG.md was excluded from manual conversion because it is GENERATED from Go doc-comments; it was regenerated instead. GH #376."
+    },
+    {
+      "id": "crypto-suppression-decision-and-ratchet",
+      "title": "The secp256k1 deprecation posture is a recorded decision with a ratchet",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "medium",
+      "owner": "maintainer",
+      "workstreamId": "audit-remediation",
+      "dependsOn": [
+        "wallet-key-zeroization"
+      ],
+      "summary": "43 SA1019 reports on internal/wallet's secp256k1 key handling were suppressed per line with stated reasons, which is the right shape and left two gaps: no recorded decision explaining the posture, and nothing stopping the count growing. The decision is now in decisions.json -- Go's replacements (crypto/ecdh, PrivateKey.Bytes, ParseRawPrivateKey, crypto/x509) target NIST curves and secp256k1 is not one, so the standard-library migration path does not apply at all; swapping the financial signing path onto a third-party implementation is a larger risk than the deprecation it retires. The timing concern the deprecation raises is recorded as ACCEPTED AND UNQUANTIFIED rather than dismissed. The consequences note that a green `just lint` is not evidence of no deprecated crypto here, because it is exactly the wrong conclusion a reader would draw. GH #377."
     }
   ],
   "features": [
