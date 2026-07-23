@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -150,6 +151,27 @@ func pollUntil(t *testing.T, timeout time.Duration, what string, cond func() boo
 // the model it launched plus the digest it measured off that model file - asserted here
 // in all three directions (a matching pin transcribes, a mismatched model name refuses,
 // a mismatched artifact digest refuses).
+// ctxGet and ctxPost carry the test's context into the probe. The bare http.Get/http.Post
+// convenience wrappers cannot, which is what noctx flags: a probe with no deadline of its own
+// outlives the test that started it. Suppressing the linter here would have accepted exactly the
+// hang these probes are meant to detect.
+func ctxGet(ctx context.Context, url string) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+	return http.DefaultClient.Do(req)
+}
+
+func ctxPost(ctx context.Context, url, contentType string, body io.Reader) (*http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, body)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", contentType)
+	return http.DefaultClient.Do(req)
+}
+
 func TestWhisperSidecar_TranscribesThroughTheDaemonOwnedEndpoint(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the stand-in whisper-server is a /bin/sh script")
@@ -179,7 +201,7 @@ func TestWhisperSidecar_TranscribesThroughTheDaemonOwnedEndpoint(t *testing.T) {
 		ArtifactSHA256 string `json:"artifact_sha256"`
 	}
 	pollUntil(t, 20*time.Second, "the whisper sidecar to report healthy", func() bool {
-		resp, err := http.Get(baseURL + "/health") //nolint:noctx // bounded by the poll deadline
+		resp, err := ctxGet(t.Context(), baseURL+"/health")
 		if err != nil {
 			return false
 		}
@@ -241,7 +263,7 @@ func TestWhisperSidecar_TranscribesThroughTheDaemonOwnedEndpoint(t *testing.T) {
 	// Every proxied response carries exactly ONE Content-Type. The daemon sets its own on
 	// the branches it answers itself; setting it before delegating gives ReverseProxy's
 	// header copy something to ADD to, and every transcription comes back with two.
-	proxied, err := http.Post(baseURL+"/inference", "multipart/form-data; boundary=x", strings.NewReader("")) //nolint:noctx // one immediate probe
+	proxied, err := ctxPost(t.Context(), baseURL+"/inference", "multipart/form-data; boundary=x", strings.NewReader(""))
 	if err != nil {
 		t.Fatalf("probe the proxied path: %v", err)
 	}
@@ -268,7 +290,7 @@ func TestWhisperSidecar_UnprovisionedStaysDownAndIsReported(t *testing.T) {
 	if got := d.WhisperSidecarState(); got != whisperSidecarStateUnprovisioned {
 		t.Fatalf("WhisperSidecarState = %q, want %q so readiness reports why the sidecar is down", got, whisperSidecarStateUnprovisioned)
 	}
-	if _, err := http.Get(llm.SidecarBaseURL(attestPort) + "/health"); err == nil { //nolint:noctx // one immediate probe
+	if _, err := ctxGet(t.Context(), llm.SidecarBaseURL(attestPort)+"/health"); err == nil {
 		t.Fatal("nothing must listen on the whisper endpoint when the sidecar could not start")
 	}
 	waitWithTimeout(t, &d.wg)
@@ -289,7 +311,7 @@ func TestWhisperSidecar_DisabledIsANoop(t *testing.T) {
 	if got := d.WhisperSidecarState(); got != "" {
 		t.Fatalf("WhisperSidecarState = %q, want empty: a disabled sidecar is not a runtime state", got)
 	}
-	if _, err := http.Get(llm.SidecarBaseURL(attestPort) + "/health"); err == nil { //nolint:noctx // one immediate probe
+	if _, err := ctxGet(t.Context(), llm.SidecarBaseURL(attestPort)+"/health"); err == nil {
 		t.Fatal("a disabled whisper sidecar must not bind its endpoint")
 	}
 	waitWithTimeout(t, &d.wg)
