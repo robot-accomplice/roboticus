@@ -451,6 +451,17 @@
         "workstreamId": "dev-test-harness",
         "dependsOn": [],
         "summary": "This repository ships the llama.cpp sidecar and ZERO model weights, so no pin in a version-controlled baseline can make a soak self-sufficient -- the weights are always an environment input. Two successive baseline pins (ollama, then a HuggingFace GGUF) each swapped one external dependency for another while claiming reproducibility. What can be fixed is the failure MODE: the soak now runs the daemon's own llm.PreflightPrimaryModel via `config preflight --strict` before launching, so a primary whose GGUF is absent or whose local endpoint is dead fails in seconds naming what to provision, instead of a mid-run download, a silent fallback, or a timeout. Advisory at boot (a real user has fallbacks), fatal for a soak (a run whose primary fell through scored a different model than its scorecard names). The two probes moved into llm so daemon, CLI and harness share one implementation, and the artifact probe follows symlinks: a dangling .gguf symlink reads as ABSENT, which is not hypothetical (a dev instance here carries two pointing at prod models that no longer exist). Advances #326."
+      },
+      {
+        "id": "whisper-sidecar-config",
+        "title": "The whisper sidecar's enable flag and pinned spec are config, validated before runtime",
+        "kind": "feature",
+        "status": "complete",
+        "priority": "medium",
+        "owner": "maintainer",
+        "workstreamId": "realtime-ingestion",
+        "dependsOn": [],
+        "summary": "voice.WhisperSpec.IsConfigured (#268 part 1) had no config surface to populate it from and no gate stopping an operator from turning the sidecar on without a usable pin. Part 2 adds whisper_sidecar_enable and the pinned-spec fields (repo/revision/file/sha256/url/model_name) to VoiceRuntimeConfig, plus a coherence rule that rejects enable=true with an unconfigured spec -- the same failure class as a bundled-chat primary route with local_chat_host.enable=false, which previously degraded silently into a 600s soak timeout instead of failing at config-validate time. core cannot import internal/voice (voice imports core), so the spec type moved into core rather than being mirrored there: WhisperSpec and IsConfigured now live beside the config, internal/voice keeps voice.WhisperSpec as a type alias so sidecar code is unchanged, and VoiceRuntimeConfig.WhisperSidecarSpec is the single config-to-spec conversion. The requirement is enumerated exactly once, as the [voice] keys an unconfigured spec is missing: IsConfigured is that list being empty, and the validator's remediation message is that same list plus the option of setting whisper_sidecar_enable = false."
       }
     ],
     "planned": [
@@ -483,7 +494,7 @@
     "bugFixes": 42,
     "workstreams": 8,
     "blockers": 1,
-    "complete": 62,
+    "complete": 38,
     "inProgress": 3,
     "planned": 2,
     "stretch": 0
@@ -732,14 +743,14 @@
     },
     {
       "id": "stage-deps-removed",
-      "title": "stage_deps.go deleted; \u00a75.2 records the real state",
+      "title": "stage_deps.go deleted; §5.2 records the real state",
       "kind": "bug-fix",
       "status": "complete",
       "priority": "medium",
       "owner": "maintainer",
       "workstreamId": "audit-remediation",
       "dependsOn": [],
-      "summary": "168 lines declaring 11 capability interfaces, 11 accessors to satisfy them and 11 assertions that they were satisfied, with zero consumers. It passed every automated check because a satisfaction assertion is a real reference -- a closed loop that reads as wired from every angle a tool can take. Deleted rather than wired: \u00a75.2's own rationale calls a broad dependency renamed without narrowing 'camouflage'. The section now records that no stage takes a narrow dep, so the gap is honest instead of decorated. GH #363."
+      "summary": "168 lines declaring 11 capability interfaces, 11 accessors to satisfy them and 11 assertions that they were satisfied, with zero consumers. It passed every automated check because a satisfaction assertion is a real reference -- a closed loop that reads as wired from every angle a tool can take. Deleted rather than wired: §5.2's own rationale calls a broad dependency renamed without narrowing 'camouflage'. The section now records that no stage takes a narrow dep, so the gap is honest instead of decorated. GH #363."
     },
     {
       "id": "lint-gate-is-the-recipe",
@@ -794,7 +805,7 @@
       "owner": "maintainer",
       "workstreamId": "audit-remediation",
       "dependsOn": [],
-      "summary": "The most load-bearing arithmetic in a retrieval system was written out seven times across llm, agency, agent/tools, agent/memory, agent/skills and twice in db; three copies were byte-identical. Two carried the rationale 'kept package-local so this package needs no dependency on internal/llm' -- a real constraint with the conclusion \u00a76.3 forbids. internal/vecmath imports nothing but math, so depending on it costs what a copy cost. Unified on the safer zero-check: two copies tested each norm separately and divided by an underflowed denominator, producing +Inf that ranks above every real match. GH #365."
+      "summary": "The most load-bearing arithmetic in a retrieval system was written out seven times across llm, agency, agent/tools, agent/memory, agent/skills and twice in db; three copies were byte-identical. Two carried the rationale 'kept package-local so this package needs no dependency on internal/llm' -- a real constraint with the conclusion §6.3 forbids. internal/vecmath imports nothing but math, so depending on it costs what a copy cost. Unified on the safer zero-check: two copies tested each norm separately and divided by an underflowed denominator, producing +Inf that ranks above every real match. GH #365."
     },
     {
       "id": "lint-gate-and-golangci",
@@ -1218,7 +1229,7 @@
       "owner": "maintainer",
       "workstreamId": "realtime-ingestion",
       "dependsOn": [],
-      "summary": "voice.WhisperSpec.IsConfigured (#268 part 1) had no config surface to populate it from and no gate stopping an operator from turning the sidecar on without a usable pin. Part 2 adds whisper_sidecar_enable and the pinned-spec fields (repo/revision/file/sha256/url/model_name) to VoiceRuntimeConfig, plus a coherence rule that rejects enable=true with an unconfigured spec -- the same failure class as a bundled-chat primary route with local_chat_host.enable=false, which previously degraded silently into a 600s soak timeout instead of failing at config-validate time. core cannot import internal/voice (voice imports core), so the IsConfigured condition is mirrored as core.WhisperSidecarSpecConfigured with a drift test in internal/voice pinning it to the real method, the same drift-guard shape used for BundledChatRoutePrefix vs internal/llm.SidecarChatProviderName."
+      "summary": "voice.WhisperSpec.IsConfigured (#268 part 1) had no config surface to populate it from and no gate stopping an operator from turning the sidecar on without a usable pin. Part 2 adds whisper_sidecar_enable and the pinned-spec fields (repo/revision/file/sha256/url/model_name) to VoiceRuntimeConfig, plus a coherence rule that rejects enable=true with an unconfigured spec -- the same failure class as a bundled-chat primary route with local_chat_host.enable=false, which previously degraded silently into a 600s soak timeout instead of failing at config-validate time. core cannot import internal/voice (voice imports core), so the spec type moved into core rather than being mirrored there: WhisperSpec and IsConfigured now live beside the config, internal/voice keeps voice.WhisperSpec as a type alias so sidecar code is unchanged, and VoiceRuntimeConfig.WhisperSidecarSpec is the single config-to-spec conversion. The requirement is enumerated exactly once, as the [voice] keys an unconfigured spec is missing: IsConfigured is that list being empty, and the validator's remediation message is that same list plus the option of setting whisper_sidecar_enable = false."
     }
   ]
 }
