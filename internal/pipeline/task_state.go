@@ -204,14 +204,14 @@ func (tt *TaskTracker) Active() []*Task {
 	return result
 }
 
-// Cleanup removes completed/failed tasks older than the given age.
+// Cleanup removes completed/failed/interrupted tasks older than the given age.
 func (tt *TaskTracker) Cleanup(maxAge time.Duration) int {
 	tt.mu.Lock()
 	defer tt.mu.Unlock()
 	cutoff := time.Now().Add(-maxAge)
 	removed := 0
 	for id, t := range tt.tasks {
-		if (t.State == TaskCompleted || t.State == TaskFailed) && t.CompletedAt != nil && t.CompletedAt.Before(cutoff) {
+		if (t.State == TaskCompleted || t.State == TaskFailed || t.State == TaskInterrupted) && t.CompletedAt != nil && t.CompletedAt.Before(cutoff) {
 			delete(tt.tasks, id)
 			removed++
 		}

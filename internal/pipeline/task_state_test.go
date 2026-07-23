@@ -115,6 +115,26 @@ func TestTaskTracker_Cleanup(t *testing.T) {
 	}
 }
 
+// Interrupted is a terminal state exactly like completed and failed - an aged-out interrupted
+// task must be purged by Cleanup the same as an aged-out completed or failed one. Leaving it
+// out of Cleanup's terminal set means every barge-in leaks a Task forever.
+func TestTaskTracker_CleanupPurgesInterrupted(t *testing.T) {
+	tt := NewTaskTracker()
+	tt.Create("t1", "s1", "a")
+	tt.Start("t1", "turn-1")
+	tt.Interrupt("t1", "barge-in")
+	// Cheat: set CompletedAt to the past instead of sleeping.
+	tt.tasks["t1"].CompletedAt = func() *time.Time { t := time.Now().Add(-2 * time.Hour); return &t }()
+
+	removed := tt.Cleanup(1 * time.Hour)
+	if removed != 1 {
+		t.Fatalf("removed = %d, want 1", removed)
+	}
+	if tt.Get("t1") != nil {
+		t.Fatal("aged-out interrupted task should be gone")
+	}
+}
+
 func TestTaskTracker_GetMissing(t *testing.T) {
 	tt := NewTaskTracker()
 	if tt.Get("nonexistent") != nil {
