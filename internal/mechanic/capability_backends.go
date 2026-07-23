@@ -139,6 +139,15 @@ func (d capabilityDomain) checkStrandedBrowsers(report *DomainReport, a *Capabil
 		if !proc.IsAlive(rec.PID) {
 			continue
 		}
+		// CORROBORATE before naming a PID in a remediation the operator may act on. A live PID is
+		// not proof the process is ours: PIDs are reused, and this domain's remediation names an
+		// exact process to STOP. A process whose command line does not name this profile directory
+		// is a stranger wearing a recycled number, and proposing its termination would be the
+		// blind-kill this codebase refuses with one extra step in front of it. ExecPath and
+		// ProfileDir were recorded at spawn for this check and nothing had ever read them.
+		if cmd, readable := proc.CommandLine(rec.PID); !readable || !browser.CommandLineNamesProfile(cmd, dir) {
+			continue
+		}
 		adoptable := d.cfg.Browser.Enabled && cleanAbs(dir) == cleanAbs(liveProfile)
 		if adoptable {
 			// A live browser on the live profile is the adoption path working as designed.

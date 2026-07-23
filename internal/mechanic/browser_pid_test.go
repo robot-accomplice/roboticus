@@ -19,12 +19,38 @@ import (
 // query over recorded state, and it is what stops the disk domain deleting a profile out from
 // under a browser that is still running.
 
-// liveHelperPID starts a real, harmless child process and returns its PID. A REAL process is used
-// rather than a made-up number because the thing under test is proc.IsAlive: a fabricated PID
-// would test the fixture's arithmetic, not the liveness check.
-func liveHelperPID(t *testing.T) int {
+// browserOwnerHelperEnv gates the re-exec'd stand-in below.
+const browserOwnerHelperEnv = "GO_MECHANIC_BROWSER_HELPER"
+
+// TestBrowserOwnerHelper is not a real test: it is re-exec'd (the standard os/exec test pattern,
+// as in internal/proc) to stand in for a running Chrome. Its ARGV carries the profile directory,
+// which is the whole point — see liveHelperPID.
+func TestBrowserOwnerHelper(t *testing.T) {
+	if os.Getenv(browserOwnerHelperEnv) == "" {
+		return
+	}
+	time.Sleep(time.Hour)
+}
+
+// managedProfilePath is the directory writeProfileWithOwner will create under parent. Tests need
+// it BEFORE the owner record exists, because the helper process must be started first to obtain
+// the PID that goes into that record.
+func managedProfilePath(parent string) string {
+	return filepath.Join(parent, browserruntime.ManagedProfileDirName)
+}
+
+// liveHelperPID starts a real child process whose COMMAND LINE names profileDir, standing in for a
+// Chrome launched with --user-data-dir=<profileDir>.
+//
+// It re-execs the test binary rather than running `sleep`, and that is not incidental. Liveness is
+// no longer decided by the recorded PID alone: PIDs are reused, so the production check
+// corroborates the PID against the process's command line. A helper whose command line does not
+// name the profile directory is CORRECTLY not recognised as that profile's owner, so a `sleep 60`
+// fixture would silently stop standing for the thing these tests exist to protect.
+func liveHelperPID(t *testing.T, profileDir string) int {
 	t.Helper()
-	cmd := exec.Command("sleep", "60")
+	cmd := exec.Command(os.Args[0], "-test.run=^TestBrowserOwnerHelper$", "--user-data-dir="+profileDir)
+	cmd.Env = append(os.Environ(), browserOwnerHelperEnv+"=1")
 	if err := cmd.Start(); err != nil {
 		t.Skipf("cannot start a helper process on this host: %v", err)
 	}
@@ -33,6 +59,23 @@ func liveHelperPID(t *testing.T) int {
 		_, _ = cmd.Process.Wait()
 	})
 	return cmd.Process.Pid
+}
+
+// writeLegacyMarker writes the pre-PID bare-port marker and RESTORES the directory's mtime.
+//
+// The restore is load-bearing, not tidiness. Writing any file into the profile directory bumps that
+// directory's own mtime to now, so the profile then fails the idle floor and is skipped before the
+// liveness check is ever consulted — a test asserting "not reclaimed" would pass without exercising
+// the interlock at all, and would keep passing with the interlock removed.
+func writeLegacyMarker(t *testing.T, dir string, idle time.Duration) {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(dir, browser.OwnerMarkerName), []byte("9222"), 0o600); err != nil {
+		t.Fatalf("write legacy marker: %v", err)
+	}
+	stamp := time.Now().Add(-idle)
+	if err := os.Chtimes(dir, stamp, stamp); err != nil {
+		t.Fatalf("chtimes: %v", err)
+	}
 }
 
 // deadPID returns a PID that has certainly exited: a helper started and reaped.
@@ -79,8 +122,9 @@ func writeProfileWithOwner(t *testing.T, parent string, idle time.Duration, rec 
 // otherwise.
 func TestGatherOrphanedBrowserProfiles_SkipsAProfileWhoseBrowserIsStillRunning(t *testing.T) {
 	root := t.TempDir()
-	pid := liveHelperPID(t)
-	dir := writeProfileWithOwner(t, root, 240*time.Hour, &browser.OwnerRecord{Port: 9222, PID: pid})
+	dir := managedProfilePath(root)
+	pid := liveHelperPID(t, dir)
+	writeProfileWithOwner(t, root, 240*time.Hour, &browser.OwnerRecord{Port: 9222, PID: pid})
 
 	got, err := gatherOrphanedBrowserProfiles([]string{root}, "", 24*time.Hour, time.Now())
 	if err != nil {
@@ -109,23 +153,53 @@ func TestGatherOrphanedBrowserProfiles_ReclaimsOnceTheBrowserHasExited(t *testin
 	}
 }
 
-// A legacy bare-port marker records NO pid. Unknown is not "no process", but it is also not proof
-// of one — so the interlock must not claim the profile is held, or every pre-upgrade instance
-// would have its orphan reclaim silently disabled forever.
-func TestProfileHasLiveOwner_LegacyMarkerCannotSpeak(t *testing.T) {
+// THE DEFECT THIS PINS, and why it needs a behavioural test rather than a unit one.
+//
+// A legacy bare-port marker records NO pid, so the old bool interlock answered false — meaning "I
+// cannot speak" — and this caller read false as "no live owner" and reclaimed. Every instance
+// installed before the PID was recorded carries exactly that marker, and the idle floor cannot
+// cover the gap because Chrome writes into nested subdirectories and never touches the profile
+// directory's own mtime again. So a browser a user is logged into, running for days, was
+// reclaimable. The unit test that stood here asserted the interlock "must not claim the profile is
+// held" — true of the function, and blind to the deletion it authorised one call frame up.
+//
+// MUTATION PROOF: revert the caller to treat anything other than OwnerLive as reclaimable, or make
+// ProfileOwnerLiveness answer OwnerGone when it cannot see the host, and this test fails.
+func TestGatherOrphanedBrowserProfiles_LegacyMarkerWithALiveBrowserIsNotReclaimed(t *testing.T) {
 	root := t.TempDir()
-	dir := filepath.Join(root, browserruntime.ManagedProfileDirName)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatalf("mkdir: %v", err)
+	dir := managedProfilePath(root)
+	pid := liveHelperPID(t, dir)
+
+	writeProfileWithOwner(t, root, 240*time.Hour, nil)
+	// The legacy form: a bare port, no PID. The process is real and holds the profile regardless.
+	writeLegacyMarker(t, dir, 240*time.Hour)
+
+	got, err := gatherOrphanedBrowserProfiles([]string{root}, "", 24*time.Hour, time.Now())
+	if err != nil {
+		t.Fatalf("gather: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, browser.OwnerMarkerName), []byte("9222"), 0o600); err != nil {
-		t.Fatalf("write: %v", err)
+	if len(got) != 0 {
+		t.Fatalf("a profile a LIVE browser (pid %d) still holds must never be reclaimed, marker format "+
+			"notwithstanding: the record's silence is not the process's absence; got %+v", pid, got)
 	}
-	if profileHasLiveOwner(dir) {
-		t.Error("a marker with no PID records no process: the interlock must not claim the profile is held")
+}
+
+// The mirror, and the reason the fix is a third state rather than simply refusing to reclaim
+// anything untraceable: once nothing on the host names the profile, a legacy marker is still
+// reclaimable. Failing closed on the marker FORMAT would have retired orphan reclaim for every
+// pre-upgrade instance — fixing the deletion by deleting the feature.
+func TestGatherOrphanedBrowserProfiles_LegacyMarkerWithNoBrowserIsStillReclaimed(t *testing.T) {
+	root := t.TempDir()
+	dir := writeProfileWithOwner(t, root, 240*time.Hour, nil)
+	writeLegacyMarker(t, dir, 240*time.Hour)
+
+	got, err := gatherOrphanedBrowserProfiles([]string{root}, "", 24*time.Hour, time.Now())
+	if err != nil {
+		t.Fatalf("gather: %v", err)
 	}
-	if profileHasLiveOwner(filepath.Join(root, "no-such-profile")) {
-		t.Error("no marker at all is not evidence of a live browser")
+	if len(got) != 1 {
+		t.Fatalf("no live process names this profile, so it is genuinely abandoned and must still be "+
+			"reclaimable; got %+v", got)
 	}
 }
 
@@ -142,8 +216,9 @@ func browserCfg(t *testing.T, enabled bool, workspace string) *core.Config {
 // train the operator to kill the thing that makes restarts survivable.
 func TestCheckStrandedBrowsers_ADoptableBrowserIsNotAFinding(t *testing.T) {
 	root := t.TempDir()
-	pid := liveHelperPID(t)
-	live := writeProfileWithOwner(t, root, time.Minute, &browser.OwnerRecord{Port: 9222, PID: pid})
+	live := managedProfilePath(root)
+	pid := liveHelperPID(t, live)
+	writeProfileWithOwner(t, root, time.Minute, &browser.OwnerRecord{Port: 9222, PID: pid})
 
 	d := capabilityDomain{cfg: browserCfg(t, true, root)}
 	var report DomainReport
@@ -162,8 +237,9 @@ func TestCheckStrandedBrowsers_ADoptableBrowserIsNotAFinding(t *testing.T) {
 // holds the profile and its debugging port until someone notices.
 func TestCheckStrandedBrowsers_ReportsABrowserNothingWillEverAdopt(t *testing.T) {
 	root := t.TempDir()
-	pid := liveHelperPID(t)
-	dir := writeProfileWithOwner(t, root, time.Minute, &browser.OwnerRecord{Port: 9222, PID: pid})
+	dir := managedProfilePath(root)
+	pid := liveHelperPID(t, dir)
+	writeProfileWithOwner(t, root, time.Minute, &browser.OwnerRecord{Port: 9222, PID: pid})
 
 	d := capabilityDomain{cfg: browserCfg(t, false, root)}
 	var report DomainReport
