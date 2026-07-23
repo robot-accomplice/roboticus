@@ -16,7 +16,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -190,6 +189,3 @@ func TestSlopAudit_NoDeadExportedSymbols(t *testing.T) {
 			"be the reference.", strings.Join(dead, "\n  "))
 	}
 }
-
-// slopPkgDir is the package directory of a scanned file, used in failure messages.
-func slopPkgDir(path string) string { return filepath.Dir(path) }
