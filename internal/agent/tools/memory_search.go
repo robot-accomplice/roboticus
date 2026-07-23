@@ -10,6 +10,7 @@ import (
 
 	"github.com/rs/zerolog/log"
 
+	"roboticus/internal/agent/memory"
 	"roboticus/internal/db"
 )
 
@@ -21,6 +22,10 @@ type memResult struct {
 	SourceID    string `json:"source_id"`
 	Content     string `json:"content"`
 	Category    string `json:"category,omitempty"`
+	// Provenance says where the row came from, and it is carried HERE rather than looked up at
+	// render time because the renderer no longer has the store. Empty means the source table
+	// records no provenance, which reads as asserted and stays silent -- see memory.Provenance.
+	Provenance string `json:"provenance,omitempty"`
 }
 
 const memoryPreviewCap = 300 // ceiling for a single preview line
@@ -62,6 +67,11 @@ func searchMemories(ctx context.Context, store *db.Store, query string, limit in
 	if len(results) < limit {
 		results = appendLikeMemoryMatches(ctx, store, query, limit, seen, results)
 	}
+
+	// The FTS leg cannot select provenance (memory_fts does not carry it), so it is filled in here,
+	// once, for whatever both legs produced. Doing it after the legs rather than inside them keeps
+	// it to one query per source table instead of one per hit.
+	backfillProvenance(ctx, store, results)
 
 	reinforceMemoryConfidence(ctx, store, results)
 
@@ -107,6 +117,58 @@ func appendFTSMemoryMatches(ctx context.Context, store *db.Store, query string, 
 	return results
 }
 
+// backfillProvenance fills in provenance for rows that came from the FTS index.
+//
+// memory_fts carries content, source_table, source_id and category -- no provenance -- so the FTS
+// leg cannot select it and must ask the source tables afterwards. Only semantic_memory and
+// procedural_memory record provenance (migration 095); anything else keeps the empty value, which
+// reads as asserted and stays silent.
+//
+// One query PER TABLE, not per row: state.db is always contended, and a recall that issued a
+// lookup for every hit would hold the read side open across the whole result set.
+func backfillProvenance(ctx context.Context, store *db.Store, results []memResult) {
+	byTable := map[string][]string{}
+	for _, r := range results {
+		switch r.SourceTable {
+		case "semantic_memory", "procedural_memory":
+			if r.Provenance == "" {
+				byTable[r.SourceTable] = append(byTable[r.SourceTable], r.SourceID)
+			}
+		}
+	}
+	for table, ids := range byTable {
+		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(ids)), ",")
+		args := make([]any, len(ids))
+		for i, id := range ids {
+			args[i] = id
+		}
+		// The table name is not user input: it comes from the closed switch above, so this
+		// interpolation cannot carry a caller's string into SQL.
+		rows, err := store.QueryContext(ctx,
+			`SELECT id, COALESCE(provenance, '') FROM `+table+` WHERE id IN (`+placeholders+`)`, args...)
+		if err != nil {
+			// A failed lookup must not silently downgrade a distilled row to "asserted" by
+			// omission. Say so, and leave the value empty rather than inventing one.
+			log.Debug().Err(err).Str("table", table).
+				Msg("recall: could not read provenance; those entries will not carry a disclosure")
+			continue
+		}
+		found := map[string]string{}
+		for rows.Next() {
+			var id, prov string
+			if rows.Scan(&id, &prov) == nil {
+				found[id] = prov
+			}
+		}
+		_ = rows.Close()
+		for i := range results {
+			if results[i].SourceTable == table && results[i].Provenance == "" {
+				results[i].Provenance = found[results[i].SourceID]
+			}
+		}
+	}
+}
+
 // appendLikeMemoryMatches runs the LIKE fallback across tiers not strongly
 // surfaced by FTS (knowledge_facts, relationship_memory, procedural_memory),
 // deduplicating against seen.
@@ -116,7 +178,7 @@ func appendLikeMemoryMatches(ctx context.Context, store *db.Store, query string,
 	collect := func(rows *sql.Rows) {
 		for rows.Next() {
 			var r memResult
-			if rows.Scan(&r.SourceTable, &r.SourceID, &r.Content, &r.Category) != nil {
+			if rows.Scan(&r.SourceTable, &r.SourceID, &r.Content, &r.Category, &r.Provenance) != nil {
 				continue
 			}
 			key := r.SourceTable + "|" + r.SourceID
@@ -133,7 +195,7 @@ func appendLikeMemoryMatches(ctx context.Context, store *db.Store, query string,
 	rows, err := store.QueryContext(ctx,
 		`SELECT 'knowledge_facts', id,
 		   subject || ' ' || relation || ' ' || object,
-		   'graph'
+		   'graph', ''
 		 FROM knowledge_facts
 		 WHERE subject LIKE ? OR relation LIKE ? OR object LIKE ?
 		 LIMIT ?`, likePattern, likePattern, likePattern, remaining)
@@ -146,7 +208,7 @@ func appendLikeMemoryMatches(ctx context.Context, store *db.Store, query string,
 	rows, err = store.QueryContext(ctx,
 		`SELECT 'relationship_memory', id,
 		   entity_name || ' (trust=' || CAST(trust_score AS TEXT) || ', interactions=' || CAST(interaction_count AS TEXT) || '): ' || COALESCE(interaction_summary, ''),
-		   ''
+		   '', ''
 		 FROM relationship_memory
 		 WHERE entity_name LIKE ? OR interaction_summary LIKE ?
 		 LIMIT ?`, likePattern, likePattern, remaining)
@@ -160,7 +222,7 @@ func appendLikeMemoryMatches(ctx context.Context, store *db.Store, query string,
 		rows, err = store.QueryContext(ctx,
 			`SELECT 'procedural_memory', id,
 			   name || ' (' || CAST(success_count AS TEXT) || ' success, ' || CAST(failure_count AS TEXT) || ' fail)',
-			   ''
+			   '', COALESCE(provenance, '')
 			 FROM procedural_memory WHERE name LIKE ? OR steps LIKE ?
 			 LIMIT ?`, likePattern, likePattern, remaining)
 		if err == nil {
@@ -214,7 +276,15 @@ func renderMemoryResults(query string, results []memResult) string {
 			// could split a multi-byte rune into invalid UTF-8 in model-facing output.
 			preview = truncateRunesSafe(preview, memoryPreviewCap) + "..."
 		}
-		fmt.Fprintf(&b, "%d. %s (recall id: %s)\n", i+1, preview, r.SourceID)
+		// Disclosed on the entry itself, matching the memory index exactly. This path is the one
+		// the tool description calls the way to "answer from directly", so an undisclosed
+		// distilled row here is read as trustworthy as an operator-asserted one -- which is the
+		// cross-session injection persistence #343 exists to contain.
+		suffix := ""
+		if prov := memory.Provenance(r.Provenance); prov.NeedsDisclosure() {
+			suffix = " " + prov.Disclosure()
+		}
+		fmt.Fprintf(&b, "%d. %s (recall id: %s)%s\n", i+1, preview, r.SourceID, suffix)
 	}
 	return strings.TrimRight(b.String(), "\n")
 }
