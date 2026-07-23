@@ -25,9 +25,10 @@ func (d capabilityDomain) checkFFmpegCapture(report *DomainReport, a *Capability
 		return
 	}
 	a.FFmpegChecked = true
-	// voice.ConfigFromCore is the SAME mapping the runtime uses to derive its ffmpeg exec path
-	// (internal/voice/ffmpeg_avfoundation.go, internal/audiocapture/ffmpeg_avfoundation.go), so
-	// this check asks the resolver the exact question capture time asks and cannot drift from it.
+	// voice.ConfigFromCore is the SAME mapping the live capture path uses to derive its ffmpeg exec
+	// path: channel voice transcription goes mediaingress.Prepare -> voice.NewTranscriptionService
+	// (voice.ConfigFromCore) -> NewWhisperCPPTranscriber -> mediadevices.ResolveFFmpeg(cfg.FFmpegPath).
+	// Asking the resolver with that same value is what stops the mechanic reporting broken-when-healthy.
 	ffmpegPath := voice.ConfigFromCore(*d.cfg).FFmpegPath
 	if _, err := mediadevices.ResolveFFmpeg(ffmpegPath); err != nil {
 		report.Proposed = append(report.Proposed, Action{
