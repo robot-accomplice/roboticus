@@ -163,25 +163,6 @@ func ListBaselineRuns(ctx context.Context, store *Store, limit int) []BaselineRu
 	return out
 }
 
-// ModelsWithExerciseResults returns model names that have at least one exercise result.
-func ModelsWithExerciseResults(ctx context.Context, store *Store) []string {
-	rows, err := store.QueryContext(ctx,
-		`SELECT DISTINCT model FROM exercise_results ORDER BY model`)
-	if err != nil {
-		return nil
-	}
-	defer func() { _ = rows.Close() }()
-
-	var models []string
-	for rows.Next() {
-		var m string
-		if err := rows.Scan(&m); err == nil {
-			models = append(models, m)
-		}
-	}
-	return models
-}
-
 // ExerciseResultCountByModel returns a map of model → number of exercise results.
 func ExerciseResultCountByModel(ctx context.Context, store *Store) map[string]int {
 	rows, err := store.QueryContext(ctx,
@@ -251,46 +232,6 @@ func ExerciseAttemptedPromptRows(ctx context.Context, store *Store) []ExerciseAt
 		}
 	}
 	return out
-}
-
-// LatestExerciseResults returns the most recent exercise results for a model.
-func LatestExerciseResults(ctx context.Context, store *Store, model string) []ExerciseResultRow {
-	// Find the latest run_id for this model.
-	var runID string
-	row := store.QueryRowContext(ctx,
-		`SELECT run_id FROM exercise_results WHERE model = ? ORDER BY created_at DESC LIMIT 1`, model)
-	if err := row.Scan(&runID); err != nil {
-		return nil
-	}
-
-	rows, err := store.QueryContext(ctx,
-		`SELECT id, run_id, COALESCE(turn_id, ''), model, intent_class, complexity, prompt, content, quality, latency_ms, passed, COALESCE(error_msg, ''), created_at,
-		        COALESCE(resource_start_json, ''), COALESCE(resource_end_json, ''),
-		        COALESCE(model_state_start_json, ''), COALESCE(model_state_end_json, '')
-		 FROM exercise_results WHERE run_id = ? ORDER BY rowid`, runID)
-	if err != nil {
-		return nil
-	}
-	defer func() { _ = rows.Close() }()
-
-	var results []ExerciseResultRow
-	for rows.Next() {
-		var r ExerciseResultRow
-		var passed int
-		var resourceStartRaw, resourceEndRaw string
-		var modelStateStartRaw, modelStateEndRaw string
-		if err := rows.Scan(&r.ID, &r.RunID, &r.TurnID, &r.Model, &r.IntentClass, &r.Complexity,
-			&r.Prompt, &r.Content, &r.Quality, &r.LatencyMs, &passed, &r.ErrorMsg, &r.CreatedAt,
-			&resourceStartRaw, &resourceEndRaw, &modelStateStartRaw, &modelStateEndRaw); err == nil {
-			r.Passed = passed == 1
-			r.ResourceStart = hostresources.FromJSON(resourceStartRaw)
-			r.ResourceEnd = hostresources.FromJSON(resourceEndRaw)
-			r.ModelStateStart = modelstate.FromJSON(modelStateStartRaw)
-			r.ModelStateEnd = modelstate.FromJSON(modelStateEndRaw)
-			results = append(results, r)
-		}
-	}
-	return results
 }
 
 // ListExerciseResultsForRescore returns persisted exercise rows eligible for

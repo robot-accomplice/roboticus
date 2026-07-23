@@ -85,6 +85,7 @@ var subsystemCoverage = map[string]coverageEntry{
 	"workspacestate": {coverageOwnedElsewhere, "", "typed accessor over workspace rows; the workspace domain owns file drift"},
 
 	// ── stateless: nothing persists, so nothing can drift ────────────────────────────────────
+	"vecmath":          {coverageStateless, "", "pure vector arithmetic; no state, no I/O, no dependencies but math"},
 	"breakerview":      {coverageStateless, "", "read-only projection for display"},
 	"comparisonview":   {coverageStateless, "", "read-only projection for display"},
 	"localruntimeview": {coverageStateless, "", "read-only projection for display"},

@@ -9,12 +9,10 @@ package agent
 
 import (
 	"crypto/ecdsa"
-	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"math/big"
 	"sync"
 	"time"
 )
@@ -71,30 +69,6 @@ type DeviceManager struct {
 	maxPaired     int
 }
 
-// GenerateDeviceIdentity creates a new ECDSA device identity.
-func GenerateDeviceIdentity(deviceName string) (*DeviceIdentity, error) {
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		return nil, fmt.Errorf("failed to generate device key: %w", err)
-	}
-
-	// Use ECDH conversion to avoid deprecated direct X/Y field access (Go 1.26).
-	ecdhKey, err := key.PublicKey.ECDH()
-	if err != nil {
-		return nil, fmt.Errorf("failed to convert public key: %w", err)
-	}
-	pubBytes := ecdhKey.Bytes()
-	deviceID := "dev_" + randomHex(16)
-
-	return &DeviceIdentity{
-		DeviceID:     deviceID,
-		PublicKeyHex: hex.EncodeToString(pubBytes),
-		CreatedAt:    time.Now(),
-		DeviceName:   deviceName,
-		privateKey:   key,
-	}, nil
-}
-
 // Fingerprint returns a short identifier derived from the public key.
 func (id *DeviceIdentity) Fingerprint() string {
 	h := sha256.Sum256([]byte(id.PublicKeyHex))
@@ -118,35 +92,6 @@ func (id *DeviceIdentity) Sign(data []byte) ([]byte, error) {
 	copy(sig[32-len(rBytes):32], rBytes)
 	copy(sig[64-len(sBytes):64], sBytes)
 	return sig, nil
-}
-
-// Verify checks a signature against a public key hex.
-func VerifySignature(pubKeyHex string, data, signature []byte) bool {
-	pubBytes, err := hex.DecodeString(pubKeyHex)
-	if err != nil || len(signature) != 64 {
-		return false
-	}
-	x, y := elliptic.UnmarshalCompressed(elliptic.P256(), pubBytes)
-	if x == nil {
-		return false
-	}
-	pubKey := &ecdsa.PublicKey{Curve: elliptic.P256(), X: x, Y: y}
-	hash := sha256.Sum256(data)
-	r := new(big.Int).SetBytes(signature[:32])
-	s := new(big.Int).SetBytes(signature[32:])
-	return ecdsa.Verify(pubKey, hash[:], r, s)
-}
-
-// NewDeviceManager creates a device manager with the given identity.
-func NewDeviceManager(identity DeviceIdentity, maxPaired int) *DeviceManager {
-	if maxPaired <= 0 {
-		maxPaired = 10
-	}
-	return &DeviceManager{
-		identity:      identity,
-		pairedDevices: make(map[string]*PairedDevice),
-		maxPaired:     maxPaired,
-	}
 }
 
 // Identity returns the local device identity.
@@ -259,11 +204,4 @@ func (dm *DeviceManager) PairedCount() int {
 	dm.mu.RLock()
 	defer dm.mu.RUnlock()
 	return len(dm.pairedDevices)
-}
-
-// randomHex generates n random bytes as hex.
-func randomHex(n int) string {
-	b := make([]byte, n)
-	_, _ = rand.Read(b)
-	return hex.EncodeToString(b)
 }

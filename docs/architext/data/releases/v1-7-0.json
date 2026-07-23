@@ -476,10 +476,10 @@
   },
   "counts": {
     "features": 24,
-    "bugFixes": 28,
+    "bugFixes": 29,
     "workstreams": 7,
     "blockers": 1,
-    "complete": 48,
+    "complete": 49,
     "inProgress": 2,
     "planned": 2,
     "stretch": 0
@@ -802,6 +802,19 @@
       "workstreamId": "release-ceremony",
       "dependsOn": [],
       "summary": "just lint was red with 14 reported issues while the swarm gate restated two of its three commands and dropped golangci-lint. The 14 were a CAP (max-same-issues=3), not a total. Uncapped is 0. GH #369."
+    },
+    {
+      "id": "dead-export-burndown",
+      "title": "The dead exported-symbol backlog is ZERO",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "medium",
+      "owner": "maintainer",
+      "workstreamId": "audit-remediation",
+      "dependsOn": [
+        "dead-exported-symbol-gate"
+      ],
+      "summary": "The detector added for #364 found 34 dead exported symbols beyond the eight named there. All 34 removed in the same release rather than carried on the ratchet, plus 7 unexported helpers they orphaned and internal/db/revenue_scoring.go entire (233 lines: every exported symbol in it was dead, and nothing referenced it, not even a test). Two were judged individually rather than swept: ValidateTimestamp was a weaker alternative to the nonce-plus-TTL replay protection A2A actually implements, so it was superseded rather than missing; ProvisionGPUBinary was the unwired substrate of open roadmap #289, recorded on that issue before removal so the gap outlives the code. A third, ZeroizePrivateKey, was NOT dead code but a security function that had never run -- wired instead of deleted. The ratchet is empty."
     }
   ],
   "features": [

@@ -276,10 +276,6 @@ func MutatesAuthorityLayer(name string) bool {
 	return OperationClassForName(name) == OperationAuthorityWrite
 }
 
-func ReadsRuntimeContext(name string) bool {
-	return OperationClassForName(name) == OperationRuntimeContextRead
-}
-
 func RequiresReplayProtection(name string) bool {
 	return ReplayClassForName(name) == ReplayProtected
 }

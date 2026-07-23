@@ -526,6 +526,26 @@ Narrow dependency bundles prevent the pipeline from turning into a service bag.
 Renaming a broad dependency without narrowing it is not architecture; it is
 camouflage.
 
+#### Current state (recorded so the gap is not re-filled with a decoy)
+
+No pipeline stage currently takes a narrow dep interface; stages take `*Pipeline`.
+This section is therefore a stated preference for new work, not a description of
+the code.
+
+`internal/pipeline/stage_deps.go` used to make it look otherwise. It declared 11
+capability interfaces, 11 accessors on `*Pipeline` whose only purpose was to
+satisfy them, and 11 compile-time assertions that they were satisfied — with zero
+consumers anywhere. A satisfaction assertion is a real reference, so
+`staticcheck -unused` and the slop audit's dead-symbol pass both read the whole
+file as live: it was alive only because it asserted that it was alive. It was
+deleted rather than wired, because a mechanism nothing consumes is the camouflage
+this rationale names, and leaving it in place made §5.2 read as implemented at 0%
+implemented.
+
+Narrowing a stage for real means changing that stage's signature and its callers.
+Declaring an interface the orchestrator already satisfies costs nothing and
+changes nothing, which is exactly why it is not the work.
+
 ## 6. Clean Code Requirements
 
 ### 6.1 Single Responsibility and Cohesion

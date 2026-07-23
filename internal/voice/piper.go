@@ -98,10 +98,6 @@ func resolvePiperModel(configured, runtimeDir, voiceID string) (string, string, 
 	return packaged, configPath, nil
 }
 
-func DefaultPiperModelPath() string {
-	return PiperModelPath(core.ConfigDir())
-}
-
 func DefaultPiperVoicesDir() string {
 	return PiperVoicesDir(core.ConfigDir())
 }

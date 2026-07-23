@@ -3,9 +3,10 @@
 package llm
 
 import (
-	"github.com/rs/zerolog/log"
 	"strings"
 	"sync"
+
+	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/db"
 )

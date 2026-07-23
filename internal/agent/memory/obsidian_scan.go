@@ -18,11 +18,6 @@ type ObsidianScanner struct {
 	VaultPath string
 }
 
-// NewObsidianScanner creates a scanner for the given vault directory.
-func NewObsidianScanner(vaultPath string) *ObsidianScanner {
-	return &ObsidianScanner{VaultPath: vaultPath}
-}
-
 // Scan walks the vault directory and upserts new or modified files into semantic memory.
 // Returns the number of files ingested.
 func (s *ObsidianScanner) Scan(ctx context.Context, store *db.Store) int {

@@ -93,12 +93,6 @@ func TurnToolEvidenceFromStore(ctx context.Context, store *db.Store, turnID stri
 	return ev
 }
 
-// WrittenArtifactFromStore recovers the file-written code content for a turn.
-// Retained as a thin wrapper over TurnToolEvidenceFromStore for existing callers.
-func WrittenArtifactFromStore(ctx context.Context, store *db.Store, turnID string) string {
-	return TurnToolEvidenceFromStore(ctx, store, turnID).WrittenArtifact
-}
-
 func firstNonEmpty(vals ...string) string {
 	for _, v := range vals {
 		if strings.TrimSpace(v) != "" {

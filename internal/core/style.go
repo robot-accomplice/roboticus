@@ -365,11 +365,6 @@ func flush(w io.Writer) {
 // SpinnerFrames is the braille spinner animation sequence.
 var SpinnerFrames = []rune{'⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'}
 
-// SpinnerFrame returns the spinner character for the given tick.
-func SpinnerFrame(tick int) rune {
-	return SpinnerFrames[tick%len(SpinnerFrames)]
-}
-
 // ---------------------------------------------------------------------------
 // ParseThemeVariant resolves a string flag to a ThemeVariant.
 // ---------------------------------------------------------------------------

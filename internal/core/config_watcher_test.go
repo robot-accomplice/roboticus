@@ -9,9 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"roboticus/engine/events"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"roboticus/engine/events"
 )
 
 // mockReloader records calls and reports success/failure on demand.

@@ -89,12 +89,6 @@ func isActuationKind(k ActionKind) bool {
 	}
 }
 
-// IsActuationKind reports whether an action mutates page/browser state or can take an
-// irreversible real-world side effect. Exported so surfaces OUTSIDE the agent loop -- the
-// HTTP action endpoint in particular -- can apply the same classification rather than
-// inventing a second, drifting list of "dangerous" kinds.
-func IsActuationKind(k ActionKind) bool { return isActuationKind(k) }
-
 // IsStateChangingKind reports whether an action changes browser or page state: every actuation kind
 // PLUS navigation and tab management (navigate/switch_tab/close_tab). It is the HTTP boundary set
 // (HTTP-1): a caller admitted only by the unauthenticated-loopback fallback proves nothing about its

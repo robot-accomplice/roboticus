@@ -34,11 +34,6 @@ type CdpBackend struct {
 	browser *Browser
 }
 
-// NewCdpBackend creates a Backend that delegates to the native CDP Browser.
-func NewCdpBackend(b *Browser) *CdpBackend {
-	return &CdpBackend{browser: b}
-}
-
 func (cb *CdpBackend) Execute(ctx context.Context, action *BrowserAction) ActionResult {
 	return cb.browser.Execute(ctx, action)
 }

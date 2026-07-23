@@ -3,11 +3,12 @@ package llm
 import (
 	"bytes"
 	"context"
-	"github.com/rs/zerolog"
-	"github.com/rs/zerolog/log"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/core"
 )

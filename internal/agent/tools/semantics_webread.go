@@ -11,15 +11,6 @@ import (
 // refs (e.g. `[ref=e2]`). Such output is a machine accessibility tree, not prose.
 var browserAccessibilityRefRE = regexp.MustCompile(`(?i)\[ref=e\d+\]`)
 
-// ContainsBrowserAccessibilityRef reports whether s contains a Playwright
-// accessibility-snapshot element ref. It is the single source of truth for that
-// pattern: the synthesis-suitability predicate matches the raw string, while the
-// pipeline's prose-leak guard matches it after stripping fenced code blocks — the
-// fence behavior lives in the caller, the pattern lives here (DRY).
-func ContainsBrowserAccessibilityRef(s string) bool {
-	return browserAccessibilityRefRE.MatchString(s)
-}
-
 // ToolOutputLacksReadableContent reports whether a tool result is non-prose
 // machine noise unsuitable for synthesis into a user-facing answer: HTTP/browser
 // transport status, Playwright code/snapshot echoes, accessibility-tree refs, or

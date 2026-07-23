@@ -21,50 +21,16 @@ import (
 	"testing"
 )
 
-// knownDeadExports is the RATCHET, seeded at the population this detector found on its first run.
+// knownDeadExports is the RATCHET, and it is EMPTY.
 //
-// The eight symbols in #364 were deleted rather than listed. These 34 are what the detector found
-// BEYOND that report -- the same class, an order of magnitude more of it, invisible to every tool in
-// the pipeline for the same reason. They are burned down in the following commits; the ratchet is
-// here so the number cannot grow while that happens, which is how the inert-test backlog went from
-// 43 to zero and the mechanic coverage gaps from 19 to zero.
+// It was seeded at 34 -- the population this detector found beyond the eight named in #364 -- and
+// burned to zero in the same release rather than carried. Every one was deleted: none turned out to
+// be a capability worth wiring, and one (ZeroizePrivateKey) turned out to be a SECURITY function
+// that had never run, which is the argument for the detector rather than for the ratchet.
 //
-// An entry is NOT an exemption. It is a defect with a queue position.
-var knownDeadExports = map[string]struct{}{
-	"internal/agent/device_manager.go: GenerateDeviceIdentity":                   {},
-	"internal/agent/device_manager.go: NewDeviceManager":                         {},
-	"internal/agent/device_manager.go: VerifySignature":                          {},
-	"internal/agent/memory/compaction.go: TextOverlapScore":                      {},
-	"internal/agent/memory/executive.go: IsExecutiveEntryType":                   {},
-	"internal/agent/memory/obsidian_scan.go: NewObsidianScanner":                 {},
-	"internal/agent/protocol_rescue.go: HasProtocolLeak":                         {},
-	"internal/agent/protocol_rescue.go: StripProtocolLeaks":                      {},
-	"internal/agent/tools/prune.go: SelectToolDefs":                              {},
-	"internal/agent/tools/semantics.go: ReadsRuntimeContext":                     {},
-	"internal/agent/tools/semantics_webread.go: ContainsBrowserAccessibilityRef": {},
-	"internal/browser/backend.go: NewCdpBackend":                                 {},
-	"internal/browser/browser_mode.go: IsActuationKind":                          {},
-	"internal/channel/a2a.go: ValidateTimestamp":                                 {},
-	"internal/core/config_lifecycle.go: DaemonLifecycle":                         {},
-	"internal/core/config_lifecycle.go: SetDaemonLifecycle":                      {},
-	"internal/core/config_service.go: WritePluginFile":                           {},
-	"internal/core/config_watcher.go: NewConfigWatcherWithLifecycle":             {},
-	"internal/core/style.go: SpinnerFrame":                                       {},
-	"internal/db/exercise_repo.go: LatestExerciseResults":                        {},
-	"internal/db/exercise_repo.go: ModelsWithExerciseResults":                    {},
-	"internal/db/revenue_scoring.go: ScoreRevenueOpportunity":                    {},
-	"internal/db/revenue_scoring.go: ScoreRevenueOpportunityWithFeedback":        {},
-	"internal/db/timeutil.go: FormatTime":                                        {},
-	"internal/db/timeutil.go: ParseTime":                                         {},
-	"internal/db/vector_partitioned.go: NewPartitionedIndexBrute":                {},
-	"internal/llm/gpu_binary_provision.go: ProvisionGPUBinary":                   {},
-	"internal/modelbench/sender.go: WrittenArtifactFromStore":                    {},
-	"internal/pipeline/pipeline_utils.go: IsModelProxyRole":                      {},
-	"internal/pipeline/pipeline_utils.go: ParseSkillsJSON":                       {},
-	"internal/pipeline/pipeline_utils.go: SkillRegistryNamesFromDB":              {},
-	"internal/voice/piper.go: DefaultPiperModelPath":                             {},
-	"internal/wallet/import.go: GeneratePassphrase":                              {},
-}
+// An entry here would be an exported symbol nothing reaches, kept deliberately, and it needs a
+// reason in the same diff. "Something might use it later" is how all 42 arrived.
+var knownDeadExports = map[string]struct{}{}
 
 // exportedDeclSites collects exported top-level type and func declarations under internal/ and cmd/.
 // Methods are excluded: a method is reached through its receiver's interface or via an embedding, and

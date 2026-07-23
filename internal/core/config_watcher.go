@@ -37,18 +37,6 @@ func NewConfigWatcher(filePath string, hub *events.Hub) *ConfigWatcher {
 	}
 }
 
-// NewConfigWatcherWithLifecycle creates a watcher using an existing
-// ConfigLifecycle. This is the wiring path when the lifecycle is shared
-// with the config-service mutation path. The lifecycle must already have
-// reloaders registered.
-func NewConfigWatcherWithLifecycle(filePath string, lifecycle *ConfigLifecycle) *ConfigWatcher {
-	return &ConfigWatcher{
-		filePath:  filePath,
-		lifecycle: lifecycle,
-		pollDelay: 5 * time.Second,
-	}
-}
-
 // Lifecycle returns the underlying ConfigLifecycle so callers can register
 // reloaders, read the live config, or notify of file writes directly.
 func (w *ConfigWatcher) Lifecycle() *ConfigLifecycle {

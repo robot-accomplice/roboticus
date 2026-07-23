@@ -287,27 +287,6 @@ func hashConfigFile(path string) ([32]byte, error) {
 // Nil when running embedded or under test without a full daemon.
 var daemonLifecycle *ConfigLifecycle
 
-// SetDaemonLifecycle registers the daemon's shared config lifecycle so
-// config-service write paths (ApplyConfigPatch, WriteConfigRaw) can:
-//   - emit structured change events immediately after writing
-//   - apply registered hot-reloaders without waiting for the next watcher poll
-//   - keep the lifecycle as the authority for live config reads
-//
-// Must be called during daemon boot, before any config writes. Pass nil to
-// clear (tests). Use the watcher's Lifecycle() accessor to obtain the instance
-// the watcher was constructed with.
-func SetDaemonLifecycle(lc *ConfigLifecycle) {
-	daemonLifecycle = lc
-}
-
-// DaemonLifecycle returns the registered daemon lifecycle, or nil when no
-// lifecycle has been set (embedded/test boots). Callers needing the live
-// config should read Lifecycle().Current() here rather than loading the file
-// directly.
-func DaemonLifecycle() *ConfigLifecycle {
-	return daemonLifecycle
-}
-
 // changedFields returns the names of the config SECTIONS that differ, derived from
 // the leaf-granular diff so it can never fall out of sync with Config's shape.
 //

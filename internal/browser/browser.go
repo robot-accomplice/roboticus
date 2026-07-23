@@ -8,8 +8,9 @@ import (
 	"os/exec"
 	"sync"
 
-	"github.com/rs/zerolog/log"
 	"roboticus/internal/httpx"
+
+	"github.com/rs/zerolog/log"
 )
 
 // Browser defaults.

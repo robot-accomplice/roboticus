@@ -159,23 +159,6 @@ func gpuServerBinaryName() string {
 	return "llama-server"
 }
 
-// ProvisionGPUBinary fetches, verifies, and extracts the platform GPU (Vulkan)
-// llama-server into the instance's bin-gpu dir when it is not already present. It
-// returns provisioned=true only when it deployed the binary on this call, and is a
-// no-op (false, nil) when the platform has no GPU binary (macOS/CPU) or the binary
-// is already deployed. The keeps-the-main-package-light path: the release ships
-// without every GPU variant and the correct one is pulled on demand here.
-//
-// Safety: the archive is SHA256-verified FAIL-CLOSED before extraction (parallel to
-// ProvisionGGUF's gate on the GGUF); extraction goes through the hardened
-// update.Extractor (traversal/symlink safe) into a staging dir alongside the target
-// (same filesystem, so promotion is an atomic rename); and bin-gpu is replaced only
-// after llama-server is confirmed present in the staged output. A failed, tampered,
-// or truncated fetch never leaves a half-populated or unverified bin-gpu.
-func ProvisionGPUBinary(ctx context.Context, cfg *core.Config, client *http.Client, onStatus func(string)) (bool, error) {
-	return ProvisionGPUBinaryBackend(ctx, cfg, GPUBackendIDVulkan, client, onStatus)
-}
-
 // ProvisionGPUBinaryBackend fetches, verifies, and extracts the given backend's llama-server
 // asset(s) into the instance's bin-gpu dir. Ship-light: only the ONE selected backend is fetched
 // (never the whole matrix). Returns (false, nil) when the backend has no asset for this platform

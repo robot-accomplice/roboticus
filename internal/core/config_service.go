@@ -403,15 +403,3 @@ func unsafeFilesystemWarningsFromRaw(content []byte) []string {
 	}
 	return nil
 }
-
-// WritePluginFile writes a plugin script to the given directory.
-func WritePluginFile(pluginsDir, name, content string) (string, error) {
-	if err := os.MkdirAll(pluginsDir, 0o755); err != nil {
-		return "", fmt.Errorf("create plugins dir: %w", err)
-	}
-	path := pluginsDir + "/" + name + ".lua"
-	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
-		return "", fmt.Errorf("write plugin: %w", err)
-	}
-	return path, nil
-}

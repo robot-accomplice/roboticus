@@ -346,17 +346,6 @@ func (a *A2AAdapter) evictOldestSession() {
 	}
 }
 
-// ValidateTimestamp checks that a timestamp is within maxDrift seconds of now.
-// Used by A2A handshake handlers to reject stale or future-dated messages.
-func ValidateTimestamp(timestamp int64, maxDriftSeconds int) bool {
-	now := time.Now().Unix()
-	diff := now - timestamp
-	if diff < 0 {
-		diff = -diff
-	}
-	return diff <= int64(maxDriftSeconds)
-}
-
 // evictStaleNonces removes nonce entries older than NonceTTL and caps map at 1000.
 // Must be called with a.mu held.
 func (a *A2AAdapter) evictStaleNonces() {

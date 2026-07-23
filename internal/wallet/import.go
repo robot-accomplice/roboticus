@@ -14,13 +14,6 @@ import (
 // a generated one, so the normal load/sign path (including the x402
 // autonomous-payment signer) uses it transparently.
 
-// GeneratePassphrase returns a fresh random wallet-encryption passphrase. It is
-// the exported entry point for callers (e.g. the `wallet import` CLI) that must
-// create a passphrase when the keystore has none yet.
-func GeneratePassphrase() (string, error) {
-	return generatePassphrase()
-}
-
 // PassphraseStore is the minimal keystore surface ImportSelfCustodyKey needs to
 // resolve (or create) the wallet-encryption passphrase. *core.Keystore satisfies
 // it; the interface keeps this package free of an import cycle on core.
