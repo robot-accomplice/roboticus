@@ -32,15 +32,6 @@ func decodeOptionalBody(w http.ResponseWriter, r *http.Request, dst any) bool {
 	return false
 }
 
-// ApprovalEntry is a JSON-serializable approval request (avoids agent import).
-type ApprovalEntry struct {
-	ID        string `json:"id"`
-	ToolName  string `json:"tool_name"`
-	ToolInput string `json:"tool_input"`
-	SessionID string `json:"session_id"`
-	Status    string `json:"status"`
-}
-
 // ApprovalService is the interface for approval operations (avoids importing agent).
 type ApprovalService interface {
 	ListAllJSON() []map[string]any

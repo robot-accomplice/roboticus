@@ -237,12 +237,6 @@ type SessionMessage struct {
 	CreatedAt string
 }
 
-// CacheStore is the persistence interface for the LLM semantic cache.
-type CacheStore interface {
-	GetCachedResponse(ctx context.Context, key string) (string, bool, error)
-	PutCachedResponse(ctx context.Context, key, model, response string, tokensIn, tokensOut int) error
-}
-
 // RecordInferenceCost stores inference cost data.
 func (r *SessionRepository) RecordInferenceCost(ctx context.Context, id, model, provider string, tokensIn, tokensOut int, cost float64) error {
 	_, err := r.q.ExecContext(ctx,

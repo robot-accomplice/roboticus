@@ -203,12 +203,3 @@ func ModelFacingPrompt(ep ExercisePrompt) string {
 	}
 	return ep.Prompt
 }
-
-type ExerciseResult struct {
-	Prompt    ExercisePrompt
-	Content   string
-	LatencyMs int64
-	Quality   float64 // 0-1 scored by validator
-	Passed    bool
-	Error     string
-}

@@ -101,11 +101,6 @@ func AgentCard() http.HandlerFunc {
 	}
 }
 
-// LogTailer provides read access to the log ring buffer.
-type LogTailer interface {
-	Tail(n int, level string) []any
-}
-
 // GetLogs returns recent log entries from the ring buffer.
 // Accepts ?lines=100&level=error query parameters.
 func GetLogs() http.HandlerFunc {

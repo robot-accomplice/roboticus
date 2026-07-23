@@ -15,15 +15,6 @@ var ErrNoChanges = errors.New("no cron job changes")
 var ErrInvalidJob = errors.New("invalid cron job")
 var ErrInvalidDeliveryTarget = errors.New("invalid cron delivery target")
 
-type DeliveryAuditJob struct {
-	ID                string `json:"id"`
-	Name              string `json:"name"`
-	DeliveryMode      string `json:"delivery_mode"`
-	DeliveryChannel   string `json:"delivery_channel"`
-	DeliveryRecipient string `json:"delivery_recipient"`
-	Issue             string `json:"issue"`
-}
-
 type DeliveryUpdate struct {
 	Mode      *string
 	Channel   *string

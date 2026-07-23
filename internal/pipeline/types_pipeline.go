@@ -40,11 +40,3 @@ type ToolDef struct {
 func (td ToolDef) EstimateTokens() int {
 	return llm.EstimateTokens(td.Name + td.Description + td.ParametersJSON)
 }
-
-// MemoryFragment represents a single retrieved memory chunk.
-type MemoryFragment struct {
-	Tier      core.MemoryTier
-	Content   string
-	Score     float64
-	Timestamp int64
-}

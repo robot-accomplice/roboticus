@@ -390,14 +390,10 @@ type CronRun struct {
 	Timestamp  time.Time     `json:"timestamp"`
 }
 
-// --- Lease-based distributed locking ---
-
-// CronLease represents a lock on a cron job for a specific instance.
-type CronLease struct {
-	JobID      string    `json:"job_id"`
-	InstanceID string    `json:"instance_id"`
-	AcquiredAt time.Time `json:"acquired_at"`
-}
+// Lease acquisition itself lives elsewhere: db.TryAcquireLease writes the row and
+// worker.acquireLease drives it. A CronLease type once sat under this header and was never used by
+// either -- the header announced a design the code took a different route on. Only the error type
+// belongs here.
 
 // LeaseError indicates a lease acquisition failure.
 type LeaseError struct {
