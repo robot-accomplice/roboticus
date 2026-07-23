@@ -151,7 +151,7 @@ func TestSlopAudit_NoTestsThatCannotFail(t *testing.T) {
 			if !ok || fn.Body == nil || !strings.HasPrefix(fn.Name.Name, "Test") || fn.Recv != nil {
 				continue
 			}
-			if bodyAssertsOrDelegates(fn.Body, assertive, pkgFuncs[filepath.Dir(path)]) {
+			if bodyAssertsOrDelegates(fn.Body, assertive, pkgFuncs[filepath.Dir(path)], testingReceiverNames(fn)) {
 				continue
 			}
 			if isHelperProcess(fn.Body) {
@@ -254,7 +254,56 @@ func hasAssertPrefix(name string) bool {
 // a false positive here accuses a real test of being fake, which is worse than missing one. The
 // judgment half of the audit is what catches an assertion that exists but cannot distinguish the fix
 // from the defect; this only refuses the degenerate case.
-func bodyAssertsOrDelegates(body *ast.BlockStmt, assertive map[string]bool, localFuncs map[string]bool) bool {
+// identName returns the identifier a selector was reached through ("t" in t.Run), or "" when the
+// receiver is any more complex expression.
+func identName(x ast.Expr) string {
+	if id, ok := x.(*ast.Ident); ok {
+		return id.Name
+	}
+	return ""
+}
+
+// testingReceiverNames collects the names bound to a *testing.T/B/M/F in this test -- its own
+// parameter, plus the parameters of every closure inside it, so a subtest written as
+// func(sub *testing.T) is recognised under whatever name it chose.
+//
+// It exists because "Run" is an ordinary method name. Without knowing which identifiers are
+// testing handles, the detector cannot tell t.Run (which can fail a test) from pipe.Run (which
+// cannot), and it accepted the second as proof of the first.
+func testingReceiverNames(fn *ast.FuncDecl) map[string]bool {
+	names := map[string]bool{}
+	collect := func(params *ast.FieldList) {
+		if params == nil {
+			return
+		}
+		for _, field := range params.List {
+			star, ok := field.Type.(*ast.StarExpr)
+			if !ok {
+				continue
+			}
+			sel, ok := star.X.(*ast.SelectorExpr)
+			if !ok || identName(sel.X) != "testing" {
+				continue
+			}
+			switch sel.Sel.Name {
+			case "T", "B", "M", "F":
+				for _, id := range field.Names {
+					names[id.Name] = true
+				}
+			}
+		}
+	}
+	collect(fn.Type.Params)
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		if lit, ok := n.(*ast.FuncLit); ok {
+			collect(lit.Type.Params)
+		}
+		return true
+	})
+	return names
+}
+
+func bodyAssertsOrDelegates(body *ast.BlockStmt, assertive map[string]bool, localFuncs map[string]bool, testingReceiver map[string]bool) bool {
 	found := false
 	ast.Inspect(body, func(n ast.Node) bool {
 		if found {
@@ -266,8 +315,18 @@ func bodyAssertsOrDelegates(body *ast.BlockStmt, assertive map[string]bool, loca
 		}
 		switch fn := call.Fun.(type) {
 		case *ast.SelectorExpr:
-			// t.Errorf, t.Run(...) -- any of these can fail the test.
-			if assertive[fn.Sel.Name] || fn.Sel.Name == "Run" {
+			// t.Errorf and friends: assertive by name on any receiver, because a test that calls
+			// Fatalf on anything is not the degenerate case this looks for.
+			if assertive[fn.Sel.Name] {
+				found = true
+			}
+			// t.Run(...) can fail the test through its subtest -- but ONLY when the receiver is the
+			// test's own *testing.T. "Run" is an ordinary method name: pipe.Run, srv.Run, cmd.Run.
+			// Accepting any .Run cleared TestProductionScenario_HighVolumeDedup, which calls
+			// pipe.Run on a consolidation pipeline and thereafter only t.Log -- an assertion-free
+			// test the audit reported as clean, and the reason the "inert backlog is ZERO" figure
+			// was true against this detector's count rather than against the real population.
+			if fn.Sel.Name == "Run" && testingReceiver[identName(fn.X)] {
 				found = true
 			}
 			// A helper reached through a receiver (h.assertThing) can assert too.
