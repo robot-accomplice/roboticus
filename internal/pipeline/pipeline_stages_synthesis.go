@@ -7,6 +7,7 @@ import (
 	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
+	"roboticus/internal/textutil"
 	"strconv"
 	"strings"
 )
@@ -129,7 +130,7 @@ func synthesizePipelineResultFromToolObservations(session *Session) string {
 			continue
 		}
 		if len(content) > 200 {
-			content = content[:200] + "..."
+			content = textutil.TruncateBytes(content, 200) + "..."
 		}
 		toolResults = append(toolResults, content)
 	}

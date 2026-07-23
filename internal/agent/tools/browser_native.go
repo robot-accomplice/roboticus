@@ -9,6 +9,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/browser"
+	"roboticus/internal/textutil"
 )
 
 // maxBrowserOutputChars caps the text a browser read/eval tool injects into the model's
@@ -23,7 +24,7 @@ func clampBrowserOutput(s string) string {
 	if len(s) <= maxBrowserOutputChars {
 		return s
 	}
-	return s[:maxBrowserOutputChars] + fmt.Sprintf("\n… [truncated %d bytes]", len(s)-maxBrowserOutputChars)
+	return textutil.TruncateBytes(s, maxBrowserOutputChars) + fmt.Sprintf("\n… [truncated %d bytes]", len(s)-maxBrowserOutputChars)
 }
 
 // scrubBrowserData is the key-safety pass for untrusted browser output (read_page / evaluate):

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"roboticus/internal/agent"
 	"roboticus/internal/db"
+	"roboticus/internal/textutil"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -212,7 +213,7 @@ func summarizeDelegationResult(result string) string {
 	if len(result) <= 240 {
 		return result
 	}
-	return result[:237] + "..."
+	return textutil.TruncateBytes(result, 237) + "..."
 }
 
 func firstNonEmptyString(values ...string) string {

@@ -476,10 +476,10 @@
   },
   "counts": {
     "features": 24,
-    "bugFixes": 40,
+    "bugFixes": 41,
     "workstreams": 7,
     "blockers": 1,
-    "complete": 60,
+    "complete": 61,
     "inProgress": 2,
     "planned": 2,
     "stretch": 0
@@ -938,6 +938,17 @@
       "workstreamId": "audit-remediation",
       "dependsOn": [],
       "summary": "The wallet's spend serialization rested on 'running more than one instance is already forbidden' and nothing enforced it; the PID-file check that came closest was a read-then-check-then-write two daemons could both pass. An exclusive advisory lock on the instance root is taken at startup and held for the process lifetime -- fatal on failure, unlike the PID file, because a second instance costs correctness rather than convenience. Kept separate from the PID file because that file is written atomically via rename, which replaces the inode the lock would be held on. See decision single-instance-enforced-by-advisory-lock."
+    },
+    {
+      "id": "rune-safe-truncation",
+      "title": "String truncation is rune-safe at one implementation, and gated",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "critical",
+      "owner": "maintainer",
+      "workstreamId": "audit-remediation",
+      "dependsOn": [],
+      "summary": "Sites truncated strings by slicing raw bytes at a budget, producing invalid UTF-8 whenever the budget landed inside a multi-byte rune. It is silent: json.Marshal does NOT error on invalid UTF-8, it substitutes U+FFFD, so the corruption is written to the record and the original byte is unrecoverable. It is also input-dependent -- a 120-byte budget divides evenly by 4 and 3, so pure-emoji and pure-CJK text truncate cleanly while mixed-width text does not, which reads as flakiness. The defect had been found, written up in prose and fixed FOUR times, each at the site the author was looking at, and the two named private helpers were duplicate implementations of each other using different techniques. internal/textutil.TruncateBytes is now the one implementation; the three private helpers delegate to it. The GATE is the point: steps 1 and 2 had been done four times without it. It targets `s[:budget] + \"...\"` specifically -- a slice whose result is concatenated with a string is unambiguously a truncation -- because a broad any-slice check reported 58 sites of which most were located indices (a delimiter search, a rune-loop variable) that are already on rune boundaries, and telling those apart by identifier NAME would be the string-matching this codebase rejects. GH #378."
     }
   ],
   "features": [

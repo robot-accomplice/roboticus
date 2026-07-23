@@ -33,6 +33,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"roboticus/internal/textutil"
 	"strings"
 	"time"
 )
@@ -359,5 +360,5 @@ func clip(s string, max int) string {
 	if len(s) <= max {
 		return s
 	}
-	return s[:max]
+	return textutil.TruncateBytes(s, max)
 }

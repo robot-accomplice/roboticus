@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"roboticus/internal/textutil"
 	"strings"
 	"time"
 )
@@ -98,7 +99,7 @@ func truncateScriptOutput(s string, maxBytes int) string {
 	if len(s) <= maxBytes {
 		return s
 	}
-	return s[:maxBytes] + "\n...[truncated]"
+	return textutil.TruncateBytes(s, maxBytes) + "\n...[truncated]"
 }
 
 func resolveScriptPath(requested, rootDir string, allowAbsolute bool) (string, error) {

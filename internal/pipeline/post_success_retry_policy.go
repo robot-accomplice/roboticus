@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/textutil"
 )
 
 // ExecutionProgress captures whether the current turn has already made
@@ -185,7 +186,7 @@ func firstNonEmptyLine(text string) string {
 			continue
 		}
 		if len(line) > maxLineLen {
-			return line[:maxLineLen] + "..."
+			return textutil.TruncateBytes(line, maxLineLen) + "..."
 		}
 		return line
 	}

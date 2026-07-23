@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"roboticus/cmd/internal/cmdutil"
 	"roboticus/internal/sessionstate"
+	"roboticus/internal/textutil"
 
 	"github.com/spf13/cobra"
 )
@@ -84,7 +85,7 @@ var sessionsDeleteCmd = &cobra.Command{
 
 func truncateStr(s string, n int) string {
 	if len(s) > n {
-		return s[:n] + "..."
+		return textutil.TruncateBytes(s, n) + "..."
 	}
 	return s
 }

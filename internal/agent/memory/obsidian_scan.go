@@ -11,6 +11,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/db"
+	"roboticus/internal/textutil"
 )
 
 // ObsidianScanner ingests Obsidian vault markdown files into semantic memory.
@@ -116,5 +117,5 @@ func truncateContent(content string, maxLen int) string {
 	if len(content) <= maxLen {
 		return content
 	}
-	return content[:maxLen]
+	return textutil.TruncateBytes(content, maxLen)
 }

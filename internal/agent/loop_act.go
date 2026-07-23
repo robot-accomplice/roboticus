@@ -8,6 +8,7 @@ import (
 	"time"
 
 	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/textutil"
 )
 
 // act executes pending tool calls from the last LLM response.
@@ -191,7 +192,7 @@ func truncate(s string, maxLen int) string {
 	if len(s) <= maxLen {
 		return s
 	}
-	return s[:maxLen] + "..."
+	return textutil.TruncateBytes(s, maxLen) + "..."
 }
 
 func successfulReplayCount(session *Session, toolName string, fingerprint agenttools.ReplayFingerprint) int {

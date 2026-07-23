@@ -5,6 +5,7 @@ import (
 
 	"roboticus/internal/compaction"
 	"roboticus/internal/llm"
+	"roboticus/internal/textutil"
 )
 
 type compactionChunk struct {
@@ -217,7 +218,7 @@ func topicExtract(messages []llm.Message) []llm.Message {
 			if len(content) > 500 {
 				result = append(result, llm.Message{
 					Role:    chunk.messages[0].Role,
-					Content: content[:500] + "...",
+					Content: textutil.TruncateBytes(content, 500) + "...",
 				})
 			} else {
 				result = append(result, chunk.messages...)
@@ -250,7 +251,7 @@ func skeleton(messages []llm.Message) []llm.Message {
 			// Truncate very long system prompts.
 			content := m.Content
 			if len(content) > 1000 {
-				content = content[:1000] + "\n[truncated]"
+				content = textutil.TruncateBytes(content, 1000) + "\n[truncated]"
 			}
 			result = append(result, llm.Message{Role: "system", Content: content})
 			break

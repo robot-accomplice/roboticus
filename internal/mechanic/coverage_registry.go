@@ -86,6 +86,7 @@ var subsystemCoverage = map[string]coverageEntry{
 
 	// ── stateless: nothing persists, so nothing can drift ────────────────────────────────────
 	"vecmath":          {coverageStateless, "", "pure vector arithmetic; no state, no I/O, no dependencies but math"},
+	"textutil":         {coverageStateless, "", "pure string operations; no state, no I/O, no dependencies but unicode/utf8"},
 	"breakerview":      {coverageStateless, "", "read-only projection for display"},
 	"comparisonview":   {coverageStateless, "", "read-only projection for display"},
 	"localruntimeview": {coverageStateless, "", "read-only projection for display"},

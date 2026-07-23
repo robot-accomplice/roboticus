@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	agenttools "roboticus/internal/agent/tools"
+	"roboticus/internal/textutil"
 )
 
 type webReadEvidence struct {
@@ -108,7 +109,7 @@ func firstWebEvidenceSummaryLine(output string) string {
 			continue
 		}
 		if len(line) > 220 {
-			line = line[:220] + "..."
+			line = textutil.TruncateBytes(line, 220) + "..."
 		}
 		return line
 	}

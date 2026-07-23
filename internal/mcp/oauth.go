@@ -16,6 +16,7 @@ import (
 	"roboticus/internal/core"
 	"roboticus/internal/netguard"
 	"roboticus/internal/oauth"
+	"roboticus/internal/textutil"
 )
 
 // MCP OAuth turnkey discovery + registration.
@@ -229,7 +230,7 @@ func snippet(b []byte, max int) string {
 	s := strings.TrimSpace(string(b))
 	s = strings.ReplaceAll(s, "\n", " ")
 	if len(s) > max {
-		return s[:max] + "…"
+		return textutil.TruncateBytes(s, max) + "…"
 	}
 	return s
 }

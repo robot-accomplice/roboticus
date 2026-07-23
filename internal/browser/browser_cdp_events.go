@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"roboticus/internal/textutil"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -134,7 +135,7 @@ func (b *Browser) noteDownload(params json.RawMessage) {
 func truncateNotice(s string) string {
 	const max = 200
 	if len(s) > max {
-		return s[:max] + "..."
+		return textutil.TruncateBytes(s, max) + "..."
 	}
 	return s
 }

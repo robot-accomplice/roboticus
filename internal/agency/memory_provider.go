@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"roboticus/internal/core"
+	"roboticus/internal/textutil"
 )
 
 // memorySource is the narrow, consumer-declared port the memory provider depends
@@ -91,5 +92,5 @@ func memoryPreview(content string) string {
 	if len(content) <= maxPreview {
 		return content
 	}
-	return content[:maxPreview-3] + "..."
+	return textutil.TruncateBytesWithSuffix(content, maxPreview, "...")
 }

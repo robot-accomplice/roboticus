@@ -2,10 +2,11 @@ package cmd
 
 import (
 	"bytes"
-	"github.com/rs/zerolog"
-	"github.com/rs/zerolog/log"
 	"strings"
 	"testing"
+
+	"github.com/rs/zerolog"
+	"github.com/rs/zerolog/log"
 )
 
 func TestRootCommand_Help(t *testing.T) {

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"roboticus/internal/agent/littlelamb"
 	"roboticus/internal/llm"
+	"roboticus/internal/textutil"
 	"strings"
 	"unicode/utf8"
 
@@ -263,7 +264,7 @@ func llBoundedSnippet(s string, max int) string {
 	for cut > 0 && !utf8.RuneStart(s[cut]) {
 		cut--
 	}
-	return s[:cut] + "…"
+	return textutil.TruncateBytes(s, cut) + "…"
 }
 
 // recentConversation renders the tail of the conversation for the constrained

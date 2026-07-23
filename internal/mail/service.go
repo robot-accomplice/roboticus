@@ -5,6 +5,7 @@ import (
 	"fmt"
 	netmail "net/mail"
 	"net/smtp"
+	"roboticus/internal/textutil"
 	"strings"
 	"sync"
 	"time"
@@ -241,7 +242,7 @@ func (s *Service) SenderAllowed(sender string) bool {
 
 func truncateBody(body string) string {
 	if len(body) > MaxBodyBytes {
-		return body[:MaxBodyBytes]
+		return textutil.TruncateBytes(body, MaxBodyBytes)
 	}
 	return body
 }

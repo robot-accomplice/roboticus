@@ -3,7 +3,6 @@ package memory
 import (
 	"context"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/rs/zerolog/log"
 
@@ -11,6 +10,7 @@ import (
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
 	"roboticus/internal/session"
+	"roboticus/internal/textutil"
 )
 
 // TierBudget defines token allocation percentages per tier.
@@ -342,14 +342,10 @@ func (mm *Manager) episodicContentExists(ctx context.Context, content string) bo
 // safeUTF8Truncate truncates a string to maxBytes while respecting UTF-8
 // character boundaries. Matches Rust's floor_char_boundary approach.
 func safeUTF8Truncate(s string, maxBytes int) string {
-	if len(s) <= maxBytes {
-		return s
-	}
-	// Walk backward from maxBytes to find a valid UTF-8 boundary.
-	for maxBytes > 0 && !utf8.RuneStart(s[maxBytes]) {
-		maxBytes--
-	}
-	return s[:maxBytes]
+	// Delegates: this used to be one of THREE private implementations of one rule, in three
+	// packages, using three techniques. That drift is what left 24 other sites unfixed -- a
+	// helper the next author cannot find is a helper they will write again. See #378.
+	return textutil.TruncateBytes(s, maxBytes)
 }
 
 // storeWorkingMemoryWithImportance writes to working_memory with explicit importance.

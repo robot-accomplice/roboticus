@@ -7,6 +7,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/db"
+	"roboticus/internal/textutil"
 )
 
 // diagSnippet returns a bounded, single-line snippet of content for diagnostic
@@ -15,7 +16,7 @@ import (
 func diagSnippet(s string, max int) string {
 	s = strings.Join(strings.Fields(s), " ")
 	if len(s) > max {
-		return s[:max] + "…"
+		return textutil.TruncateBytes(s, max) + "…"
 	}
 	return s
 }

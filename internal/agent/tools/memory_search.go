@@ -6,12 +6,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/agent/memory"
 	"roboticus/internal/db"
+	"roboticus/internal/textutil"
 )
 
 // memResult is one retrieved memory candidate. SourceTable/Category are internal
@@ -33,13 +33,10 @@ const memoryPreviewCap = 300 // ceiling for a single preview line
 // truncateRunesSafe truncates s to at most maxBytes, walking back to a UTF-8
 // rune boundary so a multi-byte rune is never split into invalid UTF-8.
 func truncateRunesSafe(s string, maxBytes int) string {
-	if len(s) <= maxBytes {
-		return s
-	}
-	for maxBytes > 0 && !utf8.RuneStart(s[maxBytes]) {
-		maxBytes--
-	}
-	return s[:maxBytes]
+	// Delegates: this used to be one of THREE private implementations of one rule, in three
+	// packages, using three techniques. That drift is what left 24 other sites unfixed -- a
+	// helper the next author cannot find is a helper they will write again. See #378.
+	return textutil.TruncateBytes(s, maxBytes)
 }
 
 // searchMemories runs the FTS5 + LIKE retrieval used by recall-by-topic. It is

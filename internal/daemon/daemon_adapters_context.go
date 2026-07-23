@@ -15,6 +15,7 @@ import (
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
 	"roboticus/internal/session"
+	"roboticus/internal/textutil"
 )
 
 func applyPromptProfileForSession(ctx context.Context, store *db.Store, sess *session.Session, cfg agent.PromptConfig) (agent.PromptConfig, string) {
@@ -362,7 +363,7 @@ func truncateForNote(s string, max int) string {
 		return s
 	}
 	if max <= 3 {
-		return s[:max]
+		return textutil.TruncateBytes(s, max)
 	}
-	return s[:max-3] + "..."
+	return textutil.TruncateBytesWithSuffix(s, max, "...")
 }

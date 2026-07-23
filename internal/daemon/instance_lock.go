@@ -1,4 +1,4 @@
-// instance_lock.go — the single-instance guarantee, held by the OS rather than by a convention.
+// instance_lock.go - the single-instance guarantee, held by the OS rather than by a convention.
 //
 // WHY THIS EXISTS, and why the PID file was not already enough:
 //

@@ -18,6 +18,7 @@ package selfknowledge
 import (
 	"context"
 	"fmt"
+	"roboticus/internal/textutil"
 	"sort"
 	"strings"
 )
@@ -211,7 +212,7 @@ func truncateForReport(s string) string {
 	if len(s) <= reportAnswerChars {
 		return s
 	}
-	return s[:reportAnswerChars] + " [...]"
+	return textutil.TruncateBytes(s, reportAnswerChars) + " [...]"
 }
 
 // RefusalPhrases are how an answer says it could not find the setting. Detecting a refusal is

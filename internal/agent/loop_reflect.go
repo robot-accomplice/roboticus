@@ -6,6 +6,7 @@ import (
 	"roboticus/internal/core"
 	"roboticus/internal/llm"
 	"roboticus/internal/session"
+	"roboticus/internal/textutil"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -112,7 +113,7 @@ func recordReflectFinalized(ctx context.Context, path, content string) {
 func loopContentSnippet(content string, max int) string {
 	s := strings.Join(strings.Fields(content), " ")
 	if len(s) > max {
-		return s[:max] + "…"
+		return textutil.TruncateBytes(s, max) + "…"
 	}
 	return s
 }

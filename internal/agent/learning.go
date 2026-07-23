@@ -10,6 +10,7 @@ import (
 
 	"roboticus/internal/core"
 	"roboticus/internal/db"
+	"roboticus/internal/textutil"
 )
 
 // LearnedPattern captures a recurring behaviour pattern extracted from agent turns.
@@ -364,7 +365,7 @@ func truncateForLearning(s string, max int) string {
 	if len(s) <= max {
 		return s
 	}
-	return s[:max]
+	return textutil.TruncateBytes(s, max)
 }
 
 // betterProcedure reports whether a candidate outranks the incumbent, as a TOTAL order.

@@ -23,6 +23,7 @@ import (
 
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
+	"roboticus/internal/textutil"
 )
 
 // FileType represents a supported ingestion file type.
@@ -337,12 +338,8 @@ func IngestDirectory(ctx context.Context, store *db.Store, embedClient *llm.Embe
 // safeUTF8Truncate is reused from memory/manager.go — truncates to maxBytes
 // while respecting UTF-8 boundaries. Defined here to avoid circular imports.
 func safeUTF8TruncateIngest(s string, maxBytes int) string {
-	if len(s) <= maxBytes {
-		return s
-	}
-	p := maxBytes
-	for p > 0 && s[p]>>6 == 0x2 {
-		p--
-	}
-	return s[:p]
+	// Delegates: this used to be one of THREE private implementations of one rule, in three
+	// packages, using three techniques. That drift is what left 24 other sites unfixed -- a
+	// helper the next author cannot find is a helper they will write again. See #378.
+	return textutil.TruncateBytes(s, maxBytes)
 }

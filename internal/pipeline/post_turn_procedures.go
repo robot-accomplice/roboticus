@@ -5,8 +5,8 @@ import (
 	"context"
 	"roboticus/internal/agent"
 	agentmemory "roboticus/internal/agent/memory"
+	"roboticus/internal/textutil"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/rs/zerolog/log"
 )
@@ -242,8 +242,5 @@ func truncatePreview(s string, maxLen int) string {
 	if len(s) <= maxLen {
 		return s
 	}
-	for maxLen > 0 && !utf8.RuneStart(s[maxLen]) {
-		maxLen--
-	}
-	return s[:maxLen] + "..."
+	return textutil.TruncateBytes(s, maxLen) + "..."
 }

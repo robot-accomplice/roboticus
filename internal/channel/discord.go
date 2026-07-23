@@ -13,6 +13,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/httpx"
+	"roboticus/internal/textutil"
 )
 
 const (
@@ -210,7 +211,7 @@ func (d *DiscordAdapter) getGatewayURL(ctx context.Context) (string, error) {
 func (d *DiscordAdapter) runGateway(ctx context.Context, wsURL string) error {
 	redactedURL := "wss://gateway.discord.gg/***"
 	if len(wsURL) > 30 {
-		redactedURL = wsURL[:30] + "***"
+		redactedURL = textutil.TruncateBytes(wsURL, 30) + "***"
 	}
 	log.Info().Str("url", redactedURL).Msg("discord: connecting to gateway")
 
