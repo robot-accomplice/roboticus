@@ -160,3 +160,92 @@ func TestSoakSeedAppliesToTheDefaultServerMode(t *testing.T) {
 			"happened three times")
 	}
 }
+
+// THE FOURTH WAY THE BASELINE WAS INERT, and the first one no existing test could have caught.
+//
+// The three before it were all "is the seed SELECTED": a flag nothing set, then a branch gated on a
+// non-default mode, then a model pin that could not be self-sufficient. Every test above answers
+// that question, and all of them pass while this is broken -- because selection was never the
+// problem here. The seed was selected, written, and then partly discarded on the way to the daemon.
+//
+// normalize_provider_sidecar_paths sets providers_file to the isolated copy. append_top_level_setting
+// appended it at EOF, and baseline.toml's last table is [models.routing], so in TOML it parsed as
+// models.routing.providers_file -- a key nothing reads. The daemon then took core.DefaultConfig's
+// ProvidersFile, which is $HOME/.roboticus/providers.toml: the LIVE PRODUCTION pack. The harness
+// copied the isolated providers.toml, keystore and machine-id into place, and the daemon ignored all
+// of it, reading its routes, endpoints, is_local flags and tiers from the drifting instance #326
+// exists to stop depending on.
+//
+// `config validate` does not object -- a stray key inside a table is silently tolerated -- which is
+// why this was invisible to the validator AND to the preflight.
+//
+// So this test asserts the END STATE rather than the source text: what does the config the daemon
+// would actually load say? A test that reads the Python and confirms the seed is chosen cannot tell
+// the difference between a value that arrives and one that is swallowed en route.
+func TestSoakIsolatedConfigPutsProvidersFileWhereTheDaemonReadsIt(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the harness")
+	}
+	const script = `
+import importlib.util, pathlib, sys, tomllib
+spec = importlib.util.spec_from_file_location("soak", "scripts/run-agent-behavior-soak.py")
+m = importlib.util.module_from_spec(spec); sys.modules["soak"] = m
+try:
+    spec.loader.exec_module(m)
+except SystemExit:
+    pass
+content = pathlib.Path("testdata/soak/baseline.toml").read_text()
+out = m.normalize_provider_sidecar_paths(content, pathlib.Path("/tmp/SOAK_ISOLATED/.roboticus"))
+parsed = tomllib.loads(out)
+print("TOP=%s" % parsed.get("providers_file"))
+print("NESTED=%s" % parsed.get("models", {}).get("routing", {}).get("providers_file"))
+`
+	cmd := exec.Command("uv", "run", "python", "-c", script)
+	cmd.Dir = ".."
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Skipf("cannot run the harness on this host: %v\n%s", err, out)
+	}
+	text := string(out)
+
+	const want = "TOP=/tmp/SOAK_ISOLATED/.roboticus/providers.toml"
+	if !strings.Contains(text, want) {
+		t.Errorf("the isolated config must set providers_file at TOP LEVEL, where core.Config reads "+
+			"it. Without it the daemon falls back to $HOME/.roboticus/providers.toml -- the live "+
+			"production pack -- and the soak is not reproducible at all.\nwant %q in:\n%s", want, text)
+	}
+	if !strings.Contains(text, "NESTED=None") {
+		t.Errorf("providers_file must NOT land under [models.routing]; nothing reads that key, and "+
+			"its presence is what made the fallback silent.\ngot:\n%s", text)
+	}
+}
+
+// The general form, because the defect was never about providers_file. Any top-level key inserted
+// into a file that ends in a table was swallowed by that table, so pinning only the one key that
+// exposed it would leave the next one to be found the same way.
+func TestSoakTopLevelSettingIsInsertedBeforeTheFirstTable(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the harness")
+	}
+	const script = `
+import importlib.util, sys, tomllib
+spec = importlib.util.spec_from_file_location("soak", "scripts/run-agent-behavior-soak.py")
+m = importlib.util.module_from_spec(spec); sys.modules["soak"] = m
+try:
+    spec.loader.exec_module(m)
+except SystemExit:
+    pass
+out = m.append_top_level_setting("[a]\nx = 1\n", "k", "v")
+print("PARSED=%s" % tomllib.loads(out))
+`
+	cmd := exec.Command("uv", "run", "python", "-c", script)
+	cmd.Dir = ".."
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Skipf("cannot run the harness on this host: %v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "PARSED={'k': 'v', 'a': {'x': 1}}") {
+		t.Errorf("a top-level key must parse at top level even when the file ends in a table; "+
+			"appending at EOF puts it INSIDE that table, where nothing reads it.\ngot:\n%s", out)
+	}
+}

@@ -814,10 +814,33 @@ def toml_literal(value: Any) -> str:
 
 
 def append_top_level_setting(content: str, key: str, value: Any) -> str:
+    """Insert a TOP-LEVEL key, which in TOML must appear BEFORE the first [table].
+
+    Appending at EOF looks right and is wrong whenever the file ends in a table, because everything
+    after a table header belongs to that header. baseline.toml's last table is [models.routing], so
+    an appended `providers_file` parsed as `models.routing.providers_file` -- a key nothing reads --
+    and the daemon fell back to core.DefaultConfig's ProvidersFile, which is
+    $HOME/.roboticus/providers.toml: the LIVE PRODUCTION pack. The harness copied the isolated
+    providers.toml, keystore and machine-id into place and the daemon ignored all of it, so a soak
+    billed as reproducible read its routes, endpoints and tiers from the drifting instance #326
+    exists to stop depending on.
+
+    The validator does not object, because a stray key inside a table is silently tolerated. That is
+    why this was invisible to config preflight and to every test asserting the seed VALIDATES.
+
+    Not providers_file-specific: any top-level key inserted into a table-terminated file was
+    swallowed the same way, which is why the fix is here rather than at the one call site that
+    happened to expose it.
+    """
     line = f"{key} = {toml_literal(value)}"
     if not content.endswith("\n"):
         content += "\n"
-    return content + line + "\n"
+    first_table = re.search(r"(?m)^\s*\[", content)
+    if first_table is None:
+        return content + line + "\n"
+    head = content[: first_table.start()]
+    tail = content[first_table.start() :]
+    return head.rstrip("\n") + ("\n" if head.strip() else "") + line + "\n\n" + tail
 
 
 def section_pattern(section: str) -> re.Pattern[str]:
