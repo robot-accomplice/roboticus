@@ -100,6 +100,37 @@ func (mm *Manager) MarkSemanticStale(ctx context.Context, category, keyPrefix, r
 	}
 }
 
+// storeProceduralMemory writes a distilled procedure, scrubbing credentials AT THE SINK.
+//
+// It exists as a named sink rather than an inline INSERT because of what the inline one did: the
+// lesson branch of routeFinding wrote model-derived key and value straight into procedural_memory
+// with no redaction, while its sibling fact branch was covered because it happened to route through
+// storeSemanticMemory. Both distil the same untrusted pad body; only one was protected, and the
+// enumeration gate could not see the difference, because it enumerates callers of NAMED SINKS and a
+// bare ExecContext is not one. Giving this crossing a name is what puts it back inside the gate.
+//
+// procedural_memory is read back into the model's context (memory_recall, memory_search, the
+// procedural retrieval tier), so an unredacted write here is a permanent, model-readable one.
+func (mm *Manager) storeProceduralMemory(ctx context.Context, name, steps string, provenance Provenance) error {
+	if safe, found := redact.Credentials(name); len(found) > 0 {
+		log.Warn().Strs("kinds", found).
+			Msg("procedural memory: credentials scrubbed from name before permanent write")
+		name = safe
+	}
+	if safe, found := redact.Credentials(steps); len(found) > 0 {
+		log.Warn().Strs("kinds", found).
+			Msg("procedural memory: credentials scrubbed from steps before permanent write")
+		steps = safe
+	}
+	_, err := mm.store.ExecContext(ctx,
+		`INSERT INTO procedural_memory (id, name, steps, provenance)
+		 VALUES (?, ?, ?, ?)
+		 ON CONFLICT(name) DO UPDATE SET steps = excluded.steps, provenance = excluded.provenance, updated_at = datetime('now')`,
+		db.NewID(), name, steps, string(provenance),
+	)
+	return err
+}
+
 // recordToolStat tracks tool success/failure in the procedural_memory table.
 func (mm *Manager) recordToolStat(ctx context.Context, toolName string, success bool) {
 	if success {

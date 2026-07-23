@@ -20,8 +20,6 @@ import (
 	"strings"
 
 	"github.com/rs/zerolog/log"
-
-	"roboticus/internal/db"
 )
 
 // Distillation verdict kinds. These are the three durable homes plus the honest fourth answer,
@@ -135,12 +133,10 @@ func (mm *Manager) routeFinding(ctx context.Context, pad ArchivedScratchpad, f D
 		return true, destSemanticMemory, ""
 
 	case DistillLesson:
-		if _, err := mm.store.ExecContext(ctx,
-			`INSERT INTO procedural_memory (id, name, steps, provenance)
-			 VALUES (?, ?, ?, ?)
-			 ON CONFLICT(name) DO UPDATE SET steps = excluded.steps, provenance = excluded.provenance, updated_at = datetime('now')`,
-			db.NewID(), key, value, string(ProvenanceDistilled),
-		); err != nil {
+		// Through the NAMED sink, which scrubs at the write. The inline INSERT this replaces put
+		// model-derived content into a model-readable table unredacted, while the fact branch above
+		// was protected only because storeSemanticMemory happened to be a sink the gate watches.
+		if err := mm.storeProceduralMemory(ctx, key, value, ProvenanceDistilled); err != nil {
 			return false, destProceduralMemory, "write failed: " + err.Error()
 		}
 		return true, destProceduralMemory, ""

@@ -68,6 +68,7 @@ var ContentSinks = []string{
 	"AddToolResult",             // tool output into the live model context (thin wrapper)
 	"AddToolResultWithMetadata", // ...and the metadata-carrying form, which has its OWN caller
 	"storeSemanticMemory",       // permanent semantic facts
+	"storeProceduralMemory",     // permanent distilled procedures (model-readable, same as above)
 	"ParkToolOverflow",          // oversized tool output moved out of context but kept retrievable
 }
 
@@ -107,6 +108,11 @@ var ContentBoundaries = []BoundarySite{
 		Sink: "storeSemanticMemory", Caller: "Manager.routeFinding",
 		Class:  BoundaryRedacted,
 		Reason: "storeSemanticMemory scrubs credentials at the sink; the pad body it distills is additionally scrubbed at the WriteScratchpad sink upstream",
+	},
+	{
+		Sink: "storeProceduralMemory", Caller: "Manager.routeFinding",
+		Class:  BoundaryRedacted,
+		Reason: "storeProceduralMemory scrubs credentials at the sink for BOTH name and steps. Before it existed the lesson branch wrote model-derived content into procedural_memory via a bare ExecContext, unredacted, while the sibling fact branch was covered only because it happened to route through storeSemanticMemory -- and this gate could not tell the difference, because a raw INSERT is not a named sink. Closed #358.",
 	},
 	{
 		Sink: "storeSemanticMemory", Caller: "Manager.IngestTurn",

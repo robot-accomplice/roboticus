@@ -74,6 +74,46 @@ func TestScratchpadDistill_RoutesEachKindToItsOwnStore(t *testing.T) {
 	}
 }
 
+// A DISTILLED LESSON IS UNTRUSTED CONTENT, and it was the one branch nobody scrubbed.
+//
+// Both branches distil the same thing: a model's reading of an archived pad whose body carries tool
+// output and page text. The fact branch was protected only because it happened to route through
+// storeSemanticMemory, a sink the enumeration gate watches; the lesson branch wrote straight into
+// procedural_memory with a bare INSERT, so a bearer token echoed into a pad became a permanent,
+// model-readable row. The gate could not see it, because a raw INSERT is not a named sink.
+//
+// procedural_memory is read back into context (memory_recall, memory_search, the procedural
+// retrieval tier), so this is a crossing, not merely a write.
+//
+// MUTATION PROOF: drop either redact.Credentials call in storeProceduralMemory and this fails.
+func TestScratchpadDistill_ALessonIsScrubbedBeforeItBecomesPermanent(t *testing.T) {
+	mm, ctx := scratchpadManager(t)
+	pad := archivePad(t, mm, ctx, "the API answered once the header was right")
+
+	const leaked = "sk-live-abcdefghijklmnopqrstuvwxyz0123456789"
+	d := &stubDistiller{findings: []DistilledFinding{{
+		Kind:  DistillLesson,
+		Key:   "call_the_billing_api",
+		Value: "send Authorization: Bearer " + leaked + " on every request",
+	}}}
+	if _, err := mm.DistillArchivedScratchpad(ctx, d, pad); err != nil {
+		t.Fatalf("distill: %v", err)
+	}
+
+	var steps string
+	if err := mm.store.QueryRowContext(ctx,
+		`SELECT steps FROM procedural_memory WHERE name = 'call_the_billing_api'`).Scan(&steps); err != nil {
+		t.Fatalf("the lesson must still be stored, just without the secret: %v", err)
+	}
+	if strings.Contains(steps, leaked) {
+		t.Errorf("a credential distilled out of a pad must never reach permanent, model-readable "+
+			"memory; procedural_memory.steps = %q", steps)
+	}
+	if steps == "" {
+		t.Error("scrubbing must redact the secret, not discard the lesson: the procedure is the value")
+	}
+}
+
 // Discarding is the COMMON outcome and must not be mistaken for a failure: most of a finished
 // scratchpad is scaffolding. It is recorded as declined, with the reason, so a run that genuinely
 // found nothing is distinguishable from a router that silently dropped everything.
