@@ -8,27 +8,6 @@ import (
 	"testing"
 )
 
-// The canonical soak baseline is the fix for #326 failure mode 5: test against a
-// version-controlled reproducible starting point, not a drifting live instance. Two things have
-// to hold for that to mean anything, and both had already failed once.
-
-// WHY: the baseline shipped behind SOAK_BASELINE=seed and NOTHING ever set it -- not scripts, not
-// the justfile, not CI -- so every soak kept running against the live config the issue exists to
-// stop using. An opt-in fix for a default-path problem is not a fix, and the only way that stays
-// true is if the default itself is asserted.
-func TestSoakBaselineDefaultsToTheCanonicalSeed(t *testing.T) {
-	src, err := os.ReadFile(filepath.Join("run-agent-behavior-soak.py"))
-	if err != nil {
-		t.Fatalf("read soak script: %v", err)
-	}
-	const want = `SOAK_BASELINE = os.environ.get("SOAK_BASELINE", "seed")`
-	if !strings.Contains(string(src), want) {
-		t.Errorf("the soak baseline must DEFAULT to the canonical seed; expected %q.\n\n"+
-			"A baseline nobody opts into is inert: that is exactly how this one spent its "+
-			"introduction while every soak ran against the drifting live config.", want)
-	}
-}
-
 // WHY: the baseline is only reproducible if it works on a clean machine. It previously pinned
 // "ollama/qwen3:14b" -- an external runtime this repository does not ship and which is not
 // installed on every box that runs a soak. That satisfied the coherence validator while breaking
@@ -119,48 +98,6 @@ func hasNonEmptySetting(text, key string) bool {
 	return false
 }
 
-// WHY THIS EXISTS SEPARATELY FROM THE DEFAULT CHECK: the baseline has now been inert three times
-// for three different reasons -- shipped behind a flag nothing set; then the flag defaulted on but
-// the branch consuming it was gated on `mode == "clone"` while SOAK_SERVER_MODE defaults to
-// "fresh", so the default suite still copied the live config.
-//
-// Asserting the flag's default proves nothing about whether the seed is REACHED. This asserts the
-// consuming branch is not gated behind a non-default mode.
-func TestSoakSeedAppliesToTheDefaultServerMode(t *testing.T) {
-	src, err := os.ReadFile(filepath.Join("run-agent-behavior-soak.py"))
-	if err != nil {
-		t.Fatalf("read soak script: %v", err)
-	}
-	text := string(src)
-
-	// The default server mode. If this ever changes, the assertion below must be revisited
-	// rather than silently describing a mode nobody runs.
-	if !strings.Contains(text, `SOAK_SERVER_MODE", "fresh"`) {
-		t.Fatal("default SOAK_SERVER_MODE changed: re-check that the seed branch still covers it")
-	}
-	// The config-selection branch must key on the BASELINE first, so the seed applies whatever
-	// the server mode is. A `if mode == "clone":` wrapper around the seed is the exact regression
-	// this catches.
-	idx := strings.Index(text, "def build_isolated_config")
-	if idx < 0 {
-		t.Fatal("build_isolated_config not found")
-	}
-	body := text[idx:]
-	if end := strings.Index(body, "\ndef "); end > 0 {
-		body = body[:end]
-	}
-	seedAt := strings.Index(body, `if SOAK_BASELINE == "seed":`)
-	cloneAt := strings.Index(body, `elif mode == "clone":`)
-	if seedAt < 0 {
-		t.Fatal("build_isolated_config no longer selects the canonical seed at all")
-	}
-	if cloneAt < 0 || cloneAt < seedAt {
-		t.Error("the seed must be selected BEFORE any server-mode branch, or it applies only to " +
-			"a non-default mode and the canonical baseline goes unused again -- which has now " +
-			"happened three times")
-	}
-}
-
 // THE FOURTH WAY THE BASELINE WAS INERT, and the first one no existing test could have caught.
 //
 // The three before it were all "is the seed SELECTED": a flag nothing set, then a branch gated on a
@@ -200,13 +137,7 @@ parsed = tomllib.loads(out)
 print("TOP=%s" % parsed.get("providers_file"))
 print("NESTED=%s" % parsed.get("models", {}).get("routing", {}).get("providers_file"))
 `
-	cmd := exec.Command("uv", "run", "python", "-c", script)
-	cmd.Dir = ".."
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Skipf("cannot run the harness on this host: %v\n%s", err, out)
-	}
-	text := string(out)
+	text := runHarness(t, script)
 
 	const want = "TOP=/tmp/SOAK_ISOLATED/.roboticus/providers.toml"
 	if !strings.Contains(text, want) {
@@ -238,14 +169,122 @@ except SystemExit:
 out = m.append_top_level_setting("[a]\nx = 1\n", "k", "v")
 print("PARSED=%s" % tomllib.loads(out))
 `
+	text := runHarness(t, script)
+	if !strings.Contains(text, "PARSED={'k': 'v', 'a': {'x': 1}}") {
+		t.Errorf("a top-level key must parse at top level even when the file ends in a table; "+
+			"appending at EOF puts it INSIDE that table, where nothing reads it.\ngot:\n%s", text)
+	}
+}
+
+// THE SEED IS SELECTED BY DEFAULT, IN THE DEFAULT SERVER MODE — asserted by RUNNING the selection.
+//
+// This replaces two tests that read run-agent-behavior-soak.py as text and matched
+// `SOAK_BASELINE = os.environ.get("SOAK_BASELINE", "seed")` and the ordering of two `if` branches.
+// Those assertions were the same anti-pattern this codebase rejects everywhere else, and the cost
+// was not hypothetical: they were GREEN throughout #370, when the seed was selected exactly as they
+// described and then partly discarded on the way to the daemon. String-matching the source proves
+// the code says something, never that it does it.
+//
+// The baseline has been inert four times. Three were selection failures, which these tests would
+// now catch by actually selecting; the fourth was not, which is why the end-state tests above exist
+// alongside this one.
+//
+// The discriminator is a planted decoy: REAL_CONFIG is pointed at a config with an unmistakable
+// primary. With the default environment — no SOAK_BASELINE, no SOAK_SERVER_MODE — the emitted
+// config must be the seed's and never the decoy's. A regression that re-gates the seed behind a
+// non-default mode fails here, because the decoy arrives instead.
+func TestSoakDefaultEnvironmentSelectsTheSeedNotTheLiveConfig(t *testing.T) {
+	if testing.Short() {
+		t.Skip("runs the harness")
+	}
+	const script = `
+import importlib.util, pathlib, sys, tempfile, tomllib
+spec = importlib.util.spec_from_file_location("soak", "scripts/run-agent-behavior-soak.py")
+m = importlib.util.module_from_spec(spec); sys.modules["soak"] = m
+try:
+    spec.loader.exec_module(m)
+except SystemExit:
+    pass
+
+tmp = pathlib.Path(tempfile.mkdtemp())
+# A REALISTIC decoy: the canonical seed with only models.primary changed. A two-line stand-in
+# made the harness raise before it ever reached the config, so the discriminator below never
+# actually fired -- the test failed for the wrong reason under mutation, which is its own kind of
+# green light. The decoy has to be something the harness can genuinely process.
+decoy = tmp / "live.toml"
+seed_text = pathlib.Path("testdata/soak/baseline.toml").read_text()
+seed_primary = tomllib.loads(seed_text)["models"]["primary"]
+# The decoy primary must still look like a LOCAL route, or enforce_release_soak_model_route
+# rejects it and the harness raises before the discriminator is reached -- which is what a
+# bare "DECOY-LIVE-CONFIG" did. Same provider prefix, unmistakable model name.
+decoy_primary = seed_primary.rsplit("/", 1)[0] + "/DECOY-LIVE-CONFIG.gguf"
+decoy.write_text(seed_text.replace(seed_primary, decoy_primary))
+m.REAL_CONFIG = decoy               # stand in for the drifting live instance
+src = tmp / "src"; src.mkdir()
+iso = tmp / "iso"; iso.mkdir()
+
+out = m.build_isolated_config("fresh", src, iso, "127.0.0.1", 18999)
+parsed = tomllib.loads(pathlib.Path(out).read_text())
+print("PRIMARY=%s" % parsed.get("models", {}).get("primary"))
+print("BASELINE=%s" % m.SOAK_BASELINE)
+print("MODE_DEFAULT=%s" % m.os.environ.get("SOAK_SERVER_MODE", "fresh"))
+`
+	// The default environment is the whole point: anything set here would test a configuration
+	// nobody runs.
+	text := runHarness(t, script)
+
+	if strings.Contains(text, "DECOY-LIVE-CONFIG") {
+		t.Fatalf("with the DEFAULT environment the soak copied the live config instead of the "+
+			"canonical seed. That is how this baseline spent three separate releases inert.\n%s", text)
+	}
+	if !strings.Contains(text, "BASELINE=seed") {
+		t.Errorf("SOAK_BASELINE must DEFAULT to the canonical seed; a baseline nobody opts into is "+
+			"inert.\n%s", text)
+	}
+	if !strings.Contains(text, "MODE_DEFAULT=fresh") {
+		t.Errorf("the default server mode changed; re-check that the seed still covers it.\n%s", text)
+	}
+
+	// And it must be the SEED specifically, not merely "not the decoy".
+	seed, err := os.ReadFile(filepath.Join("..", "testdata", "soak", "baseline.toml"))
+	if err != nil {
+		t.Fatalf("read baseline: %v", err)
+	}
+	want := ""
+	for _, line := range strings.Split(string(seed), "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "primary") {
+			_, v, _ := strings.Cut(line, "=")
+			want = strings.Trim(strings.TrimSpace(v), `"`)
+			break
+		}
+	}
+	if want == "" {
+		t.Fatal("the baseline no longer declares models.primary; this test cannot discriminate")
+	}
+	if !strings.Contains(text, "PRIMARY="+want) {
+		t.Errorf("the emitted config's primary must be the seed's (%q); got:\n%s", want, text)
+	}
+}
+
+// runHarness executes a snippet against the real soak harness and returns its output.
+//
+// It SKIPS only when this host cannot run the harness at all — no `uv` — and FAILS on anything else.
+// The distinction is the whole point: an earlier version skipped on any non-zero exit, and a
+// mutation that reintroduced a shipped regression (re-gating the seed behind `mode == "clone"`)
+// made the harness raise, which the test then reported as a skip. A green run over a reintroduced
+// defect is the exact class these tests exist to catch, so swallowing the harness's own failure is
+// not a convenience, it is the bug.
+func runHarness(t *testing.T, script string) string {
+	t.Helper()
+	if _, err := exec.LookPath("uv"); err != nil {
+		t.Skipf("uv is not installed on this host, so the harness cannot be driven: %v", err)
+	}
 	cmd := exec.Command("uv", "run", "python", "-c", script)
 	cmd.Dir = ".."
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		t.Skipf("cannot run the harness on this host: %v\n%s", err, out)
+		t.Fatalf("the soak harness failed to run. That is a FAILURE, not a skip: the harness "+
+			"raising is one of the outcomes this test is here to detect.\n%v\n%s", err, out)
 	}
-	if !strings.Contains(string(out), "PARSED={'k': 'v', 'a': {'x': 1}}") {
-		t.Errorf("a top-level key must parse at top level even when the file ends in a table; "+
-			"appending at EOF puts it INSIDE that table, where nothing reads it.\ngot:\n%s", out)
-	}
+	return string(out)
 }
