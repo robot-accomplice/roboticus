@@ -51,7 +51,7 @@ func TestGuardOutcome_NilOutcome(t *testing.T) {
 	}
 }
 
-func TestStoreTrace_WithStore(t *testing.T) {
+func TestStoreTraceWithArtifacts_WithStore(t *testing.T) {
 	store := testutil.TempStore(t)
 	pipe := &Pipeline{store: store}
 	tr := NewTraceRecorder()
@@ -79,7 +79,7 @@ func TestStoreTrace_WithStore(t *testing.T) {
 	}
 }
 
-func TestStoreTrace_PersistsAuthoritativeTurnID(t *testing.T) {
+func TestStoreTraceWithArtifacts_PersistsAuthoritativeTurnID(t *testing.T) {
 	store := testutil.TempStore(t)
 	pipe := &Pipeline{store: store}
 	tr := NewTraceRecorder()
@@ -97,7 +97,7 @@ func TestStoreTrace_PersistsAuthoritativeTurnID(t *testing.T) {
 	}
 }
 
-func TestStoreTrace_PersistsWhenCallerContextCanceled(t *testing.T) {
+func TestStoreTraceWithArtifacts_PersistsWhenCallerContextCanceled(t *testing.T) {
 	store := testutil.TempStore(t)
 	pipe := &Pipeline{store: store}
 	tr := NewTraceRecorder()

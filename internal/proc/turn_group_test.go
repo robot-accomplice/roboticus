@@ -1,9 +1,12 @@
 package proc_test
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"os/exec"
+	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -102,6 +105,47 @@ func TestRunInTurn_RegistersTheChildWithTheTurn(t *testing.T) {
 	}
 }
 
+// The shape a per-command context cancel cannot reach: the child spawns something long-lived and
+// then EXITS NORMALLY, so by the time anyone would cancel there is no command left to cancel. Only a
+// kill aimed at the GROUP still reaches the grandchild, and RunInTurn must do it when Wait returns
+// rather than hand the handle to the turn -- the turn's Reap fires on a pid the kernel has already
+// released, and on the CLI path (no turn bound) nothing fires at all.
+//
+// Note what this test does NOT do: it never calls Reap. That is the assertion.
+func TestRunInTurn_ReapsTheGroupAsSoonAsTheCommandFinishes(t *testing.T) {
+	g := proc.NewTurnGroup()
+	ctx := proc.WithTurnGroup(context.Background(), g)
+	cmd := exec.Command(os.Args[0], "-test.run=^TestOrphanMaker$")
+	cmd.Env = append(os.Environ(), orphanMakerEnv+"=1")
+	var out bytes.Buffer
+	cmd.Stdout = &out
+
+	if err := proc.RunInTurn(ctx, cmd); err != nil {
+		t.Skipf("cannot run a helper process on this host: %v", err)
+	}
+
+	grandchild := pidFromHelperOutput(out.String())
+	if grandchild == 0 {
+		t.Fatal("setup: the helper never reported a grandchild pid, so this test proves nothing")
+	}
+	// A FAILING run is exactly the run that leaves the grandchild alive, so the cleanup that matters
+	// is the one for the case the assertion below rejects.
+	t.Cleanup(func() {
+		if p, err := os.FindProcess(grandchild); err == nil {
+			_ = p.Kill()
+		}
+	})
+
+	deadline := time.Now().Add(exitDeadline)
+	for time.Now().Before(deadline) {
+		if !proc.IsAlive(grandchild) {
+			return
+		}
+	}
+	t.Errorf("grandchild %d was still alive after RunInTurn returned; the command it belonged to is "+
+		"finished, so nothing but the group kill can ever reach it again", grandchild)
+}
+
 // A ctx with no turn bound is the CLI and test posture. It must still run the command rather than
 // refusing, and must not panic reaching for a group that is not there.
 func TestRunInTurn_RunsWithNoTurnBound(t *testing.T) {
@@ -142,6 +186,44 @@ func TestTurnGroup_ConcurrentAddsAreAllReaped(t *testing.T) {
 // exitDeadline bounds how long a killed process may take to be reaped before the test calls it a
 // survivor.
 const exitDeadline = 5 * time.Second
+
+const (
+	orphanMakerEnv = "GO_PROC_ORPHAN_MAKER"
+	// orphanPIDPrefix tags the one line of helper output the parent parses, so the test framework's
+	// own PASS/ok lines on the same stream cannot be mistaken for a pid.
+	orphanPIDPrefix = "grandchild-pid="
+)
+
+// TestOrphanMaker is not a real test: it is re-exec'd as a child that spawns its OWN child, reports
+// that grandchild's pid and then EXITS, leaving the grandchild running. Its stdout is the parent's;
+// the grandchild's is left nil so os/exec gives it the null device, or the parent's Wait would block
+// on a pipe the grandchild holds open forever.
+func TestOrphanMaker(t *testing.T) {
+	if os.Getenv(orphanMakerEnv) == "" {
+		return
+	}
+	grandchild := exec.Command(os.Args[0], "-test.run=^TestGrandchildSleeper$")
+	grandchild.Env = append(os.Environ(), "GO_PROC_GRANDCHILD_SLEEPER=1")
+	if err := grandchild.Start(); err != nil {
+		os.Exit(2)
+	}
+	_, _ = os.Stdout.WriteString(orphanPIDPrefix + strconv.Itoa(grandchild.Process.Pid) + "\n")
+}
+
+// pidFromHelperOutput picks the tagged pid line out of a test binary's stdout, which also carries the
+// framework's own PASS/ok lines. 0 means the helper never reported one.
+func pidFromHelperOutput(out string) int {
+	for _, line := range strings.Split(out, "\n") {
+		rest, found := strings.CutPrefix(strings.TrimSpace(line), orphanPIDPrefix)
+		if !found {
+			continue
+		}
+		if pid, err := strconv.Atoi(rest); err == nil {
+			return pid
+		}
+	}
+	return 0
+}
 
 // startSleeperInGroup starts a blocking helper in its own group and registers it with g.
 func startSleeperInGroup(t *testing.T, g *proc.TurnGroup) *exec.Cmd {

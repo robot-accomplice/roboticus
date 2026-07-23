@@ -1,9 +1,14 @@
-// turn_group.go collects the process groups one turn spawned so the turn can reap all of them.
+// turn_group.go collects the process groups a turn still has IN FLIGHT so the turn can reap all of
+// them.
 //
 // KillGroup reaps ONE group. A turn runs several tools, and every tool that spawns a subprocess
 // starts a new group, so a single process handle can only ever describe the last of them: the
 // earlier ones stop being referenced the moment the next tool runs. That is the same orphaning the
-// group work exists to prevent, moved one level up, so the turn keeps every handle it was given.
+// group work exists to prevent, moved one level up, so the turn keeps a SET rather than one handle.
+//
+// A handle leaves the set the moment its command is waited on, because waiting is what releases its
+// pid: see RunInTurn for why holding a released pid until the end of the turn is dangerous rather
+// than merely untidy.
 //
 // The route from a tool back to its turn is the CONTEXT. The tool layer has no pipeline type to
 // carry a turn on, and the one thing every exec site already holds is the ctx it was called with -
@@ -17,10 +22,11 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"slices"
 	"sync"
 )
 
-// TurnGroup is the set of process groups a single turn spawned. Use NewTurnGroup; the zero value
+// TurnGroup is the set of process groups a single turn has running. Use NewTurnGroup; the zero value
 // collects nothing that Reap will find. It is safe for concurrent use because a turn's tools are
 // not guaranteed to run on one goroutine.
 type TurnGroup struct {
@@ -53,14 +59,39 @@ func (g *TurnGroup) Add(p *os.Process) {
 	g.mu.Unlock()
 }
 
+// Remove drops a process whose command has already been waited on, so a later Reap cannot signal it.
+//
+// This is not bookkeeping tidiness. Waiting on a command reaps the child and RELEASES ITS PID back to
+// the kernel, and KillGroup is a raw kill(-pid) with no os.Process done-state left to stop it. A
+// handle kept in the set past that point names a pid this daemon no longer owns, and if the kernel
+// has recycled it onto a new process-group leader the turn's tidy-up kills that unrelated group -
+// same uid, so the operator's shell, their editor, a concurrent build - and reports it as a
+// successful reap.
+//
+// A nil receiver or process is ignored, matching Add: a caller must never fail because nothing is
+// collecting. A process that is not held is not an error either; Reap may already have taken it.
+func (g *TurnGroup) Remove(p *os.Process) {
+	if g == nil || p == nil {
+		return
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	for i, held := range g.procs {
+		if held == p {
+			g.procs = slices.Delete(g.procs, i, i+1)
+			return
+		}
+	}
+}
+
 // Reap kills every group the turn spawned. It returns how many kills landed and the first real
 // failure.
 //
-// A process that has ALREADY FINISHED is not a failure. By the time a turn ends most of its
-// subprocesses have exited normally, and their handles are kept only because a grandchild may still
-// be alive in the same group; counting each of those as a failed reap would make the turn's
-// interruption record claim a reap failure on nearly every turn, which is a lie about exactly the
-// field that exists to report a real one.
+// A process that has ALREADY FINISHED is not a failure. A command can exit on its own between the
+// moment it was registered and the moment the turn ends, and a group with nothing left in it is
+// simply nothing to kill; counting that as a failed reap would make the turn's interruption record
+// claim a reap failure it did not have, which is a lie about exactly the field that exists to report
+// a real one.
 //
 // Every group is attempted even after a failure: one process that will not die must not leave the
 // rest running.
@@ -111,9 +142,9 @@ func turnGroupFrom(ctx context.Context) *TurnGroup {
 	return g
 }
 
-// RunInTurn starts cmd in its own process group, registers it against the turn carried by ctx, and
-// waits for it to finish. It is the replacement for cmd.Run at every site that runs a subprocess on
-// a turn's behalf.
+// RunInTurn starts cmd in its own process group, registers that group against the turn carried by
+// ctx, waits for the command to finish, and then reaps and deregisters the group. It is the
+// replacement for cmd.Run at every site that runs a subprocess on a turn's behalf.
 //
 // Grouping and registering are ONE call because they are one rule. A command that is grouped but
 // never registered is reapable by nobody; a command that is registered but never grouped reaps only
@@ -121,11 +152,28 @@ func turnGroupFrom(ctx context.Context) *TurnGroup {
 //
 // It is what covers the leak a per-command context cannot: exec's context-cancel only fires while
 // the command is still running, so a tool whose child exits normally after spawning a long-lived
-// process leaves that process behind with nothing watching it. The turn outlives the tool call and
-// still holds the group.
+// process leaves that process behind with nothing watching it.
 //
-// A ctx with no turn bound still gets the group; nothing collects it, which is the behaviour those
-// callers already had.
+// The reap happens HERE, the moment Wait returns, not at the end of the turn. Two reasons:
+//
+// It is complete. A grandchild cannot appear after its parent is gone, so by the time Wait returns
+// everything the child left behind is already in the group. Waiting until the turn ends reaps
+// exactly the same processes, later.
+//
+// It is the only safe moment. Wait reaps the child and RELEASES ITS PID, and KillGroup is a raw
+// kill(-pid) with no os.Process done-state left to stop it. Holding the handle until the turn ends
+// leaves a released pid armed for seconds or minutes, and a recycled pid whose new holder leads a
+// live group means the turn's tidy-up SIGKILLs that unrelated group and calls it a successful reap.
+// Reaping here narrows the window to the microseconds between Wait and the kill - and across that
+// window a pid whose group still has members cannot be recycled at all, while a group with no
+// members left falls through KillGroup to os.Process.Kill, which knows the process is done and
+// signals nothing.
+//
+// What the turn is left holding is therefore only the commands still in flight, which is what "the
+// turn reaps what is still running" should mean, and it no longer accumulates a handle per command.
+//
+// A ctx with no turn bound still gets the group and this reap; nothing collects it between Start and
+// Wait, which is the posture those callers already had.
 func RunInTurn(ctx context.Context, cmd *exec.Cmd) error {
 	if cmd == nil {
 		return nil
@@ -134,6 +182,13 @@ func RunInTurn(ctx context.Context, cmd *exec.Cmd) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	turnGroupFrom(ctx).Add(cmd.Process)
-	return cmd.Wait()
+	group, started := turnGroupFrom(ctx), cmd.Process
+	group.Add(started)
+	err := cmd.Wait()
+	// Deregister first, then kill outside the lock exactly as Reap does. In the normal flow the turn's
+	// Reap runs only after every stage has returned, so it never overlaps a live RunInTurn; removing
+	// the handle here is what keeps the two from both holding it once concurrency is ever introduced.
+	group.Remove(started)
+	_ = KillGroup(started)
+	return err
 }
