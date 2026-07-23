@@ -351,5 +351,5 @@ func init() {
 	configSetCmd.Flags().Bool("confirm-authority", false, "allow authority-bearing agency/autonomy config increases from the local CLI")
 	configUnsetCmd.Flags().Bool("confirm-authority", false, "allow authority-bearing agency/autonomy config increases from the local CLI")
 	configCmd.AddCommand(configShowCmd, configGetCmd, configValidateCmd, configLintCmd, configCapabilitiesCmd,
-		configSetCmd, configUnsetCmd, configBackupCmd)
+		configSetCmd, configUnsetCmd, configBackupCmd, configExplainCheckCmd)
 }

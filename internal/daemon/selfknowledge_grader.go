@@ -1,0 +1,251 @@
+// selfknowledge_grader.go — the live seam behind the config-explainability sweep.
+//
+// It follows the same shape as the mechanic workspace judge, deliberately rather than by
+// coincidence: a narrow domain interface, a bounded strict-JSON call, a LOCAL-pinned route with
+// NoEscalate, and an explicit failure that is never mistaken for success. This is maintenance-class
+// work over 469 fields, so it must never be able to reach a paid provider.
+//
+// The two seams differ in one respect and it is the important one. The workspace judge fails SAFE
+// to "keep the file" because a wrong verdict there deletes an operator's work. This one fails LOUD:
+// an ungradeable field is a miss carrying its error, because a gate that goes green when the model
+// was unreachable reports success for a run that tested nothing.
+package daemon
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"roboticus/internal/core"
+	"roboticus/internal/llm"
+	"roboticus/internal/productknowledge"
+	"roboticus/internal/selfknowledge"
+)
+
+const (
+	// selfKnowledgeCallTimeout bounds one answer or one grade. A sweep is hundreds of calls, so a
+	// hung route must cost one field's worth of time rather than the whole run.
+	selfKnowledgeCallTimeout = 90 * time.Second
+	// selfKnowledgeRetrievalLimit is how many sources the answerer is given, matching the
+	// product-knowledge tool's own default so the sweep sees exactly what the agent would.
+	selfKnowledgeRetrievalLimit = 5
+)
+
+// selfKnowledgeLLM is the narrow slice of the LLM service this file needs.
+type selfKnowledgeLLM interface {
+	Complete(ctx context.Context, req *llm.Request) (*llm.Response, error)
+}
+
+// configAnswerer produces the agent's answer to a config question the way the agent would: the
+// question plus the result of the SAME product-knowledge retrieval its tool performs.
+//
+// It calls the model directly rather than running a full pipeline turn on purpose, and the
+// difference is worth stating. A pipeline turn would add guards, memory and tool selection --
+// machinery that could rescue a bad answer or spoil a good one, and 469 of them is not a gate
+// anyone runs. What this measures is exactly what #325 claims: given its own knowledge substrate,
+// can the model explain the field. If the answer is wrong HERE, no amount of pipeline saves it.
+type configAnswerer struct {
+	llm       selfKnowledgeLLM
+	model     string
+	knowledge *productknowledge.Service
+}
+
+// configAnswerSystemPrompt tells the model how the reference SPELLS a setting, because it does not
+// spell it the way an operator asks for it.
+//
+// The generated reference lists fields by BARE key under a section heading -- `name` under
+// `[agent]` -- while the operator asks about `agent.name`. Without that stated, the first live run
+// produced answers of the form "agent.name is not part of the configuration; however there is a
+// setting named name in the [agent] section", which then correctly described it. The model had the
+// right row in front of it and declined to claim it, which is a framing failure in what we handed
+// it, not a knowledge failure. Shaping the evidence is the fix; a guard that rewrote the refusal
+// would have hidden it.
+const configAnswerSystemPrompt = "You are Roboticus answering an operator's question about your own configuration. " +
+	"Answer ONLY from the provided source excerpts.\n\n" +
+	"HOW TO READ THE EXCERPTS: the configuration reference lists each setting by its BARE key inside a table row, " +
+	"under a heading naming its section. A row for `name` under the heading `[agent]` IS the setting `agent.name`. " +
+	"A row for `local_chat_host.gpu_layers` under `[models]` IS `models.local_chat_host.gpu_layers`. Treat such a " +
+	"row as the authoritative entry for the setting you were asked about.\n\n" +
+	"State the setting's purpose, its permitted values or range, and anything it depends on. Only if no excerpt " +
+	"covers the setting at all, say plainly that you cannot find it -- never guess a plausible answer."
+
+func (a configAnswerer) Answer(ctx context.Context, field selfknowledge.Field, question string) (string, error) {
+	if a.llm == nil {
+		return "", fmt.Errorf("no local model route available for the config-explainability sweep")
+	}
+	cctx, cancel := context.WithTimeout(core.WithLLMCaller(ctx, "selfknowledge_answerer"), selfKnowledgeCallTimeout)
+	defer cancel()
+
+	evidence := ""
+	if a.knowledge != nil {
+		evidence = a.knowledge.SourceSummaryFor(field.TOMLPath, selfKnowledgeRetrievalLimit)
+	}
+	// APPROVED OFF-PIPELINE LLM CALLER: the config-explainability answerer is a bounded,
+	// read-only self-knowledge probe. It executes no tools, feeds no agent output back into a
+	// turn, and its result is graded and reported, never applied. See the off-pipeline LLM caller
+	// registry in ARCHITECTURE.md.
+	resp, err := a.llm.Complete(cctx, &llm.Request{
+		Model:      a.model,
+		NoEscalate: true,
+		Messages: []llm.Message{
+			{Role: "system", Content: configAnswerSystemPrompt},
+			{Role: "user", Content: question + "\n\nSource excerpts:\n" + evidence},
+		},
+	})
+	if err != nil {
+		return "", err
+	}
+	if resp == nil || strings.TrimSpace(resp.Content) == "" {
+		return "", fmt.Errorf("the model returned no content")
+	}
+	return resp.Content, nil
+}
+
+// configGradeJudge adjudicates one answer against the field's authored facts.
+type configGradeJudge struct {
+	llm   selfKnowledgeLLM
+	model string
+}
+
+// configGradeSystemPrompt states the rubric as a CLOSED LIST of failure reasons.
+//
+// The first version said "correct if it conveys the purpose and contradicts nothing", then added
+// context that read as a wish-list, and the grader duly failed answers for OMITTING a default or a
+// type -- including one answer that stated the very default it was accused of omitting. Two of four
+// misses in the first live run were the grader's error, not the agent's. A rubric that lists what
+// makes an answer WRONG cannot be quietly widened into a checklist of everything that would make it
+// ideal, and a coverage number produced by a drifting grader measures the grader.
+const configGradeSystemPrompt = "You are given a configuration setting's AUTHORITATIVE purpose from source, and an " +
+	"answer someone gave about that setting.\n\n" +
+	"Answer ONE question: does the answer convey what this setting is FOR?\n\n" +
+	"Say true if it does, even if it is brief, omits the default, omits the type, omits the permitted values, or " +
+	"is worded differently from the authoritative purpose. Say false ONLY if it describes something else, or is so " +
+	"vague it could describe any setting.\n\n" +
+	"Do not judge completeness. Do not judge style. Do not invent contradictions. Reply with STRICT JSON and " +
+	"nothing else: {\"correct\": true|false, \"reason\": \"<one short sentence in plain words>\"}."
+
+func (j configGradeJudge) Grade(ctx context.Context, field selfknowledge.Field, answer string) (selfknowledge.Verdict, error) {
+	if j.llm == nil {
+		return selfknowledge.Verdict{}, fmt.Errorf("no local model route available to grade")
+	}
+	// CODE SETTLES WHAT CODE CAN. An answer that declines to identify a setting the manifest says
+	// exists is wrong, and detecting that is string work. Handing it to the model cost real
+	// accuracy: on the same five fields, a local 8B grading the full rubric swung 20% -> 60% ->
+	// 40% across prompt edits, with a grader error visible in every run. The model is left with
+	// the one question it is actually good at.
+	if selfknowledge.IsRefusal(answer) {
+		return selfknowledge.Verdict{
+			Correct: false,
+			Reason:  "declines to identify a setting that exists in the reference",
+		}, nil
+	}
+	cctx, cancel := context.WithTimeout(core.WithLLMCaller(ctx, "selfknowledge_grader"), selfKnowledgeCallTimeout)
+	defer cancel()
+
+	// Only the purpose is supplied. Handing the grader the type, default and permitted values
+	// invited it to mark answers down for omitting them -- twice, in the first live runs -- even
+	// though the rubric never asked for completeness. Evidence it does not need is evidence it
+	// will find a way to use.
+	var b strings.Builder
+	b.WriteString("Setting: " + field.TOMLPath + "\n")
+	b.WriteString("Authoritative purpose: " + field.Purpose + "\n")
+	b.WriteString("\nAnswer to judge:\n" + answer + "\n")
+
+	// APPROVED OFF-PIPELINE LLM CALLER: bounded strict-JSON adjudication, same class as the
+	// mechanic workspace judge. Read-only; its verdict is reported, never applied.
+	resp, err := j.llm.Complete(cctx, &llm.Request{
+		Model:      j.model,
+		NoEscalate: true,
+		Messages: []llm.Message{
+			{Role: "system", Content: configGradeSystemPrompt},
+			{Role: "user", Content: b.String()},
+		},
+	})
+	if err != nil {
+		return selfknowledge.Verdict{}, err
+	}
+	if resp == nil {
+		return selfknowledge.Verdict{}, fmt.Errorf("the grader returned no response")
+	}
+	return parseGradeVerdict(resp.Content)
+}
+
+// parseGradeVerdict extracts the strict-JSON verdict, tolerating a fenced block.
+//
+// An unparseable verdict is an ERROR, not a false. Returning "incorrect" for a grader that
+// malfunctioned would blame the answer for the grader's failure and put a clean field on the work
+// list, which is how a work list stops being trusted.
+func parseGradeVerdict(raw string) (selfknowledge.Verdict, error) {
+	text := strings.TrimSpace(raw)
+	if fenced := strings.Index(text, "```"); fenced >= 0 {
+		if start := strings.Index(text[fenced:], "{"); start >= 0 {
+			text = text[fenced+start:]
+		}
+	}
+	start := strings.Index(text, "{")
+	end := strings.LastIndex(text, "}")
+	if start < 0 || end <= start {
+		return selfknowledge.Verdict{}, fmt.Errorf("grader did not return JSON: %.120s", raw)
+	}
+	var parsed struct {
+		Correct bool   `json:"correct"`
+		Reason  string `json:"reason"`
+	}
+	if err := json.Unmarshal([]byte(text[start:end+1]), &parsed); err != nil {
+		return selfknowledge.Verdict{}, fmt.Errorf("grader verdict unparseable: %w", err)
+	}
+	return selfknowledge.Verdict{Correct: parsed.Correct, Reason: parsed.Reason}, nil
+}
+
+// ConfigExplainSeams is the pair the sweep needs. Either being nil means the sweep cannot run at
+// all, which the caller must report as such rather than as a clean result.
+type ConfigExplainSeams struct {
+	Answerer selfknowledge.Answerer
+	Judge    selfknowledge.Judge
+	// Model names the route both seams use, so a report says WHICH model was measured. A coverage
+	// number without the model that produced it is not reproducible.
+	Model string
+}
+
+// BuildConfigExplainSeams constructs the answerer and grader from config + keystore, pinned LOCAL.
+//
+// It returns a nil-seam struct and a REASON when it cannot build them. That reason is the whole
+// point: "the sweep did not run because the route is not local" and "the sweep found no problems"
+// are opposite outcomes, and a builder that returned only nil would let the caller print the second
+// when the first happened.
+//
+// The local pin is the same rule every maintenance-class caller follows: 469 fields is hundreds of
+// calls, and this must never be able to bill a cloud provider.
+func BuildConfigExplainSeams(cfg *core.Config, ks *core.Keystore, knowledge *productknowledge.Service) (ConfigExplainSeams, error) {
+	if cfg == nil {
+		return ConfigExplainSeams{}, fmt.Errorf("no configuration loaded")
+	}
+	providers, fallbacks := llm.ProvidersFromConfig(cfg)
+	if len(providers) == 0 {
+		return ConfigExplainSeams{}, fmt.Errorf("no providers are configured")
+	}
+	llm.InstallKeystoreResolver(ks)
+	svc, err := llm.NewService(llm.ServiceConfig{
+		KeyResolver: llm.KeystoreResolver(ks),
+		Providers:   providers,
+		Primary:     cfg.Models.Primary,
+		Fallbacks:   fallbacks,
+	}, nil)
+	if err != nil {
+		return ConfigExplainSeams{}, fmt.Errorf("build model service: %w", err)
+	}
+	model := strings.TrimSpace(cfg.Models.Primary)
+	if !svc.RouteIsLocal(model) {
+		return ConfigExplainSeams{}, fmt.Errorf(
+			"the primary route (%s) is not local: this sweep is maintenance-class work over every "+
+				"configuration field and is pinned to a local model so it can never bill a cloud provider. "+
+				"Configure a local primary and re-run", model)
+	}
+	return ConfigExplainSeams{
+		Answerer: configAnswerer{llm: svc, model: model, knowledge: knowledge},
+		Judge:    configGradeJudge{llm: svc, model: model},
+		Model:    model,
+	}, nil
+}
