@@ -476,10 +476,10 @@
   },
   "counts": {
     "features": 24,
-    "bugFixes": 32,
+    "bugFixes": 33,
     "workstreams": 7,
     "blockers": 1,
-    "complete": 52,
+    "complete": 53,
     "inProgress": 2,
     "planned": 2,
     "stretch": 0
@@ -848,6 +848,17 @@
       "workstreamId": "audit-remediation",
       "dependsOn": [],
       "summary": "README claimed 73 migrations (83), 38+ tables (81) and a 12-stage pipeline. Three sources disagreed on the stage numbering -- README, the dependency matrix in stage_deps.go (17 rows), and the inline markers -- and the numbering is load-bearing because comments, docs and issue threads cite stage numbers, so 'stage 11' resolved differently depending on which document was trusted. The matrix went with #363; Run's doc comment is now the single authority, with the decimal insertions documented and the rule stated (a stage number is a stable identifier, so inserted work takes a decimal rather than renumbering successors and invalidating every citation). Two gates hold README and the list together. 15 guards was CORRECT and is recorded as such so a later sweep does not 'fix' it. GH #368."
+    },
+    {
+      "id": "stale-gap-register",
+      "title": "The v1.0.0 gap register stops reading as a live backlog",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "medium",
+      "owner": "maintainer",
+      "workstreamId": "audit-remediation",
+      "dependsOn": [],
+      "summary": "docs/releases/v1.0.0-footprint.md carried 40 rows marked TODO three months after the release they belonged to shipped, and four of four spot-checks were work that had long since landed. That is a false-negative surface: a reader looking for open work sees 40 items and cannot tell which are real, so the document answers no question and is worse than absent. The document is now marked a HISTORICAL RECORD with its Status column frozen at planning time, and the rows read PLANNED (planned for v1.0.0) rather than TODO (outstanding today). The scan gap that let 40 accumulate in one file is closed: the slop audit's marker check covered internal/, cmd/ and scripts/ but not docs/. The docs scanner matches only real markdown marker FORMS -- a table status cell, a line opening with the marker, an unchecked task, an HTML comment -- because prose about markers is not a marker, and matching it would make the gate unusable in the documents that discuss this exact problem. The issue's count of 6 further markers in Architext data was prose in all but one case; the exception is a roadmap status note, which is where deferred work belongs. GH #375."
     }
   ],
   "features": [

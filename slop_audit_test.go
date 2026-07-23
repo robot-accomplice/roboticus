@@ -491,3 +491,62 @@ func fileExists(path string) bool {
 	_, err := os.Stat(path)
 	return err == nil
 }
+
+// docsMarkerRE matches an unfinished-work marker in MARKDOWN, in the forms that actually mean one:
+// a status cell in a table, a line that opens with the marker, an unchecked task item, or an HTML
+// comment. Prose ABOUT markers ("closed the no-TODOs rule to zero") is not a marker, and matching it
+// would make the gate unusable in exactly the documents that discuss this problem.
+var docsMarkerRE = regexp.MustCompile(
+	`(\| *(TODO|FIXME|HACK|STUB) *\|)` +
+		`|(^ *(TODO|FIXME|HACK|STUB):)` +
+		`|(^ *- \[ \] *(TODO|FIXME))` +
+		`|(<!-- *(TODO|FIXME))`)
+
+// TestSlopAudit_NoUnfinishedMarkersInDocs extends class 3 to the documentation tree.
+//
+// slopScanRoots covers internal/, cmd/ and scripts/ — and docs/ was outside it, which is how 40
+// `TODO` rows accumulated in ONE file: docs/releases/v1.0.0-footprint.md's gap register, still
+// marked TODO three months after the release it belonged to shipped, with four of four spot-checks
+// turning out to be work that had long since landed (#375).
+//
+// That is worse than an untidy file. It is a false-negative surface: a reader looking for open work
+// sees 40 items and cannot tell which are real, so the document answers no question and is worse
+// than absent. It is also an ungated deferral — the project rule is never to defer silently, and a
+// row with no owner, no date and no issue is exactly that.
+//
+// docs/plans/ is excluded because it is gitignored working material, not published documentation.
+func TestSlopAudit_NoUnfinishedMarkersInDocs(t *testing.T) {
+	t.Parallel()
+
+	root := repoRootForSlop(t)
+	var found []string
+	err := filepath.Walk(filepath.Join(root, "docs"), func(path string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() || !strings.HasSuffix(path, ".md") {
+			return nil
+		}
+		if strings.Contains(filepath.ToSlash(path), "/docs/plans/") {
+			return nil
+		}
+		src, rerr := os.ReadFile(path)
+		if rerr != nil {
+			return nil
+		}
+		for i, line := range strings.Split(string(src), "\n") {
+			if docsMarkerRE.MatchString(line) {
+				found = append(found, relPath(t, path)+":"+itoa(i+1)+"  "+strings.TrimSpace(line))
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("walk docs: %v", err)
+	}
+	sort.Strings(found)
+	if len(found) > 0 {
+		t.Errorf("unfinished-work markers in published documentation:\n  %s\n\n"+
+			"A marker with no owner, no date and no issue reads as tracked work and is not. Close it,\n"+
+			"file it as an issue, or -- if the document is a historical record of a release that has\n"+
+			"already shipped -- say so in the document and give the column a status that means what\n"+
+			"it says.", strings.Join(found, "\n  "))
+	}
+}
