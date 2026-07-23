@@ -2085,7 +2085,7 @@
     {
       "id": "chat-host-startup",
       "name": "A-la-carte GPU backend provisioning for the bundled chat host",
-      "summary": "No GPU binary is bundled (v1.3.9). The chat sidecar starts immediately on the CPU/Metal binary, the daemon detects the host silicon, background-fetches ONLY that GPU backend's llama-server (SHA256-verified) from the pinned llama.cpp release, waits for the chat model to finish downloading and serve, then hot-restarts the sidecar onto the GPU binary — falling back native to Vulkan to CPU so a no-GPU or offline host stays on the working CPU/Metal baseline.",
+      "summary": "No GPU binary is bundled (v1.3.9). The chat sidecar starts immediately on the CPU/Metal binary, the daemon detects the host silicon, background-fetches ONLY that GPU backend's llama-server (SHA256-verified) from the pinned llama.cpp release, waits for the chat model to finish downloading and serve, then hot-restarts the sidecar onto the GPU binary \u2014 falling back native to Vulkan to CPU so a no-GPU or offline host stays on the working CPU/Metal baseline.",
       "trigger": "Daemon startup (startChatSidecar) or a vendor-native GPU binary failing its runtime probe (native to Vulkan downgrade).",
       "actors": [
         "daemon-runtime",
@@ -2108,7 +2108,7 @@
           "id": "detect-silicon",
           "from": "daemon-runtime",
           "to": "hardware-assessment",
-          "action": "detect host GPU silicon → preferred backend",
+          "action": "detect host GPU silicon \u2192 preferred backend",
           "summary": "PreferredGPUBackend picks the vendor-native backend (CUDA/ROCm/SYCL) else the cross-vendor Vulkan; macOS / CPU-only hosts have no fetchable backend and stay on CPU/Metal.",
           "data": [
             "runtime-config"
@@ -2149,7 +2149,7 @@
           "id": "runtime-fallback",
           "from": "llm-service",
           "to": "daemon-runtime",
-          "action": "functional-probe the GPU binary at generation; on vendor-native failure mark it unusable and downgrade native → Vulkan → CPU",
+          "action": "functional-probe the GPU binary at generation; on vendor-native failure mark it unusable and downgrade native \u2192 Vulkan \u2192 CPU",
           "summary": "runChatWithGPUFallback provisions the pinned GGUF up front on the durable ctx (before the probe-timed attempt, so a large download exceeding the load-sized probe window is never cancelled/discarded) and sizes a VRAM-fitting partial offload (resolveChatGpuLayers), then validates via /health + one-shot generation; a failed vendor-native backend is recorded unusable and the daemon fetches the cross-vendor Vulkan binary, so a Vulkan-capable host recovers a GPU path instead of being stranded on CPU.",
           "data": [
             "telemetry"
@@ -2170,7 +2170,7 @@
         "Backend selection, fetch outcome (fetched / already-deployed / failed), the model-ready wait, the hot-restart, and the probe result are logged at chat-host startup; /status reports the resolved backend (cuda-gpu / rocm-gpu / sycl-gpu / vulkan-gpu / metal / cpu)."
       ],
       "knownGaps": [
-        "Vendor-native CUDA offload is validated on hardware post-v1.3.9 (no Linux CUDA in the b9632 asset set; a Windows RTX 3080 pass is pending); Vulkan / ROCm / SYCL selection and the native→Vulkan→CPU fallback are unit + race tested."
+        "Vendor-native CUDA offload is validated on hardware post-v1.3.9 (no Linux CUDA in the b9632 asset set; a Windows RTX 3080 pass is pending); Vulkan / ROCm / SYCL selection and the native\u2192Vulkan\u2192CPU fallback are unit + race tested."
       ],
       "verification": [
         "internal/daemon chat_sidecar_provision (waitForChatSidecarServing) + chat sidecar tests + -race",
@@ -2182,7 +2182,7 @@
       "id": "upgrade-embedder-runtime-quiesce",
       "name": "Seamless embedder runtime re-provision",
       "status": "implemented",
-      "summary": "`upgrade all` replaces the bundled embedder runtime in place by asking a running daemon to quiesce its bundled llama-server sidecars (freeing the mapped files, e.g. the locked libomp DLL on Windows), extracting, then resuming them — no manual daemon stop.",
+      "summary": "`upgrade all` replaces the bundled embedder runtime in place by asking a running daemon to quiesce its bundled llama-server sidecars (freeing the mapped files, e.g. the locked libomp DLL on Windows), extracting, then resuming them \u2014 no manual daemon stop.",
       "trigger": "Operator runs `roboticus upgrade all` while the daemon is running (Windows; other platforms extract directly).",
       "actors": [
         "operator",
@@ -2611,7 +2611,7 @@
         "The provider interface is a streaming capture that yields a channel of PCM frames, not a one-shot recording.",
         "Capture options are provider-agnostic so a native capture backend can implement the same interface.",
         "ffmpeg-specific details (binary path and argv) live only inside the ffmpeg provider, never in the interface or the service.",
-        "A missing ffmpeg, unknown provider, or disabled service fails loud with a typed error and a nil channel."
+        "A missing ffmpeg, unknown provider, or disabled service fails loud AT START-UP with a typed error and a nil channel. This guarantee is start-up only: the (channel, error) signature cannot carry a mid-stream cause, so a mid-stream ffmpeg death closes the channel indistinguishably from clean EOF (see knownGaps)."
       ],
       "failureBehavior": [
         "A missing ffmpeg backend returns the shared resolver's install-hint error; the frame channel is nil, never silently empty."
@@ -2625,7 +2625,8 @@
         "Streaming frame-channel test driven by a fake backend"
       ],
       "knownGaps": [
-        "The listen loop that consumes the frame channel is built in a later task (#268 part 4); this flow covers capture up to the yielded PCM channel."
+        "The listen loop that consumes the frame channel is built in a later task (#268 part 4); this flow covers capture up to the yielded PCM channel.",
+        "Mid-stream ffmpeg death is silent: the capture goroutine discards ffmpeg's exit (a bare cmd.Wait()) and closes the frame channel indistinguishably from clean EOF, so a consumer cannot tell 'capture ended' from 'capture broke'. The discarded Wait() error is the RCA hook. #268 part 4's listen loop MUST treat channel-close-with-zero-frames, or a non-nil Wait() cause, as a typed failure, or the fail-loud property regresses at this boundary."
       ]
     }
   ]
