@@ -132,29 +132,11 @@ func TestWhisperSidecarSuppressesExecWhisperReadinessProblems(t *testing.T) {
 	}
 }
 
-// TestWhisperSidecarProvisionedReportsNoProblem is the other half: with both artifacts
-// present, readiness must stay silent. Without it the check above would pass on a
-// change that reported a problem unconditionally, which would flag every working
-// sidecar box as broken - the exact failure readiness.go's header describes.
-func TestWhisperSidecarProvisionedReportsNoProblem(t *testing.T) {
-	cfg := sidecarSelectionConfig(t, true)
-	instanceDir := t.TempDir()
-	// core.InstanceDir derives the runtime home from the database path, the same way the
-	// daemon does when it provisions these artifacts.
-	cfg.Database.Path = filepath.Join(instanceDir, "state.db")
-	writeFakeFile(t, llm.WhisperSidecarBinaryPath(instanceDir))
-	writeFakeFile(t, llm.WhisperSidecarModelPath(instanceDir, cfg.Voice.WhisperSidecarFile))
-
-	vcfg := ConfigFromCore(cfg)
-	if vcfg.RuntimeDir != instanceDir {
-		t.Fatalf("RuntimeDir = %q, want the instance dir %q the daemon provisions into", vcfg.RuntimeDir, instanceDir)
-	}
-	for _, p := range LocalBackendProblems(vcfg) {
-		if p.Backend == BackendWhisperServer {
-			t.Errorf("a fully provisioned sidecar was reported broken: %+v", p)
-		}
-	}
-}
+// The "a fully provisioned sidecar reports no problem" counterweight to the test above
+// lives in readiness_test.go as TestWhisperSidecarReadiness_ServingThePinnedArtifactIsClean.
+// It moved because provisioned-on-disk is no longer sufficient for a clean verdict:
+// readiness now also probes the endpoint, so the clean case has to stand up something
+// that attests the pinned artifact.
 
 // writeFakeFile creates an empty file (and its parents) so a presence check finds it.
 func writeFakeFile(t *testing.T, path string) {

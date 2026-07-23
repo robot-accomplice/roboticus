@@ -2638,7 +2638,8 @@
         "daemon-runtime",
         "whisper-sidecar-process",
         "supervised-process-seam",
-        "stt-service"
+        "stt-service",
+        "mechanic-subsystem"
       ],
       "status": "implemented",
       "steps": [
@@ -2726,23 +2727,61 @@
             "media-capture",
             "telemetry"
           ]
+        },
+        {
+          "id": "readiness-ask",
+          "from": "mechanic-subsystem",
+          "to": "stt-service",
+          "action": "ask which configured local speech backends cannot run on this box",
+          "kind": "process",
+          "summary": "The mechanic never resolves whisper paths or dials the endpoint itself; it asks voice.LocalBackendProblems, so its verdict and the runtime's cannot disagree.",
+          "data": [
+            "runtime-config"
+          ]
+        },
+        {
+          "id": "readiness-probe-endpoint",
+          "from": "stt-service",
+          "to": "whisper-sidecar-process",
+          "action": "probe the attesting endpoint with the same check the transcriber runs",
+          "kind": "process",
+          "summary": "Readiness runs the shared attestation probe (bounded, loopback only) once the pinned artifacts are on disk, so a provisioned box whose daemon is down, whose port is held by a foreign listener, or whose endpoint attests a different digest is reported instead of passed. Config and file presence alone were true while speech-to-text was dead.",
+          "data": [
+            "runtime-config",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "readiness-verdict",
+          "from": "stt-service",
+          "to": "mechanic-subsystem",
+          "action": "return the sidecar verdict, stating that nothing falls back",
+          "kind": "return",
+          "returnOf": "readiness-ask",
+          "summary": "Every sidecar problem carries voice.WhisperSidecarNoFallbackNote: with the sidecar enabled it is the only speech-to-text path, so an unusable sidecar means no transcription rather than a quiet switch to the exec-per-call binary or a cloud backend. An unreachable endpoint is a reported problem, never an error that voids the other backends' verdicts.",
+          "data": [
+            "telemetry"
+          ]
         }
       ],
       "guarantees": [
         "Disabled by default: an install that never enabled the sidecar spawns nothing and binds nothing.",
         "The model is SHA256-verified before whisper-server is allowed to load it, and the destination filename is flattened so a remote catalog path cannot escape the instance directory.",
         "The attestation is asserted by the daemon that chose, verified and launched that model file, and only while the supervised child is serving. Its digest is MEASURED off the provisioned file rather than echoed from configuration, so it is capable of disagreeing with the caller's pin.",
-        "The transcriber sends audio only to an endpoint that attests the artifact digest it pinned, so a foreign listener holding the transcriber-facing port (a stock whisper-server, or any listener not serving the pinned artifact) receives nothing. This holds in processes with no daemon at all, such as `roboticus media transcribe`, where the refusal names the endpoint that failed to attest."
+        "The transcriber sends audio only to an endpoint that attests the artifact digest it pinned, so a foreign listener holding the transcriber-facing port (a stock whisper-server, or any listener not serving the pinned artifact) receives nothing. This holds in processes with no daemon at all, such as `roboticus media transcribe`, where the refusal names the endpoint that failed to attest.",
+        "Readiness PROBES the endpoint rather than reading config and stat-ing files: the mechanic's speech-backend verdict runs the same attestation check the transcriber runs, so a box it calls healthy is one the runtime would actually transcribe on."
       ],
       "failureBehavior": [
         "Missing whisper-server binary, an incomplete pin, or a failed model download leave the sidecar down with WhisperSidecarState reporting unprovisioned; the rest of the daemon is unaffected.",
         "A transcriber-facing port already held by another process records blocked and nothing is spawned; the transcriber then refuses that endpoint because it cannot attest the pinned artifact.",
         "A crashed whisper-server is restarted by the supervisor behind the stable endpoint, which answers 503 and attests nothing while it is down.",
         "An endpoint that stops serving on its own takes the supervised child down with it and records blocked, rather than leaving a healthy-looking sidecar behind a released port.",
-        "An upstream failure on the proxied path is logged through zerolog and answered with a JSON body naming the failure, instead of a bare empty 502."
+        "An upstream failure on the proxied path is logged through zerolog and answered with a JSON body naming the failure, instead of a bare empty 502.",
+        "An enabled sidecar that cannot be used is reported as such and nothing takes over: configureTranscriber selects the sidecar transcriber unconditionally and never falls back to the exec-per-call whisper.cpp binary or to a cloud backend, and every readiness problem says so."
       ],
       "observability": [
-        "Provisioning status, the endpoint bind, supervisor health transitions and whisper-server start diagnostics are logged; the local-runtime sidecar snapshot reports the whisper state (proc state, or unprovisioned/blocked when an enabled sidecar is down)."
+        "Provisioning status, the endpoint bind, supervisor health transitions and whisper-server start diagnostics are logged; the local-runtime sidecar snapshot reports the whisper state (proc state, or unprovisioned/blocked when an enabled sidecar is down).",
+        "The mechanic's capability report names an unrunnable sidecar with the endpoint that failed to attest and the reason, and its remediation points at the daemon that provisions and supervises it rather than at a hand install."
       ],
       "knownGaps": [
         "whisper-server exposes no loaded-model field anywhere in its HTTP surface, so the chain of custody is the measured, SHA256-verified file plus the launch argv: the daemon attests liveness and artifact identity, not what the third-party binary internally loaded.",
@@ -2755,7 +2794,10 @@
         "internal/daemon whisper provisioning-wired test (the fetcher has a live non-test caller)",
         "internal/voice sidecar transcriber selection, attestation and readiness tests",
         "internal/llm whisper sidecar port-constant test",
-        "internal/mechanic enabled-sidecar capability test"
+        "internal/mechanic enabled-sidecar capability test",
+        "internal/voice readiness endpoint-probe tests: unreachable, attests nothing, attests a different artifact, serving the pin, bounded against a hanging listener, and every problem carrying the no-fallback statement",
+        "internal/voice refusal test: an enabled but unusable sidecar fails the transcription instead of degrading to another transcriber",
+        "internal/mechanic sidecar endpoint-probe tests: a wrong-artifact endpoint is a finding, a serving one is not"
       ]
     }
   ]

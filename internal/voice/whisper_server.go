@@ -115,47 +115,72 @@ func (w *WhisperServerTranscriber) Transcribe(ctx context.Context, req Transcrip
 	}, nil
 }
 
-// verifyAttestation probes the endpoint's health path and fails closed unless it
-// attests the pinned artifact: the measured SHA256 must equal the configured pin,
-// and the named model must equal the configured model. A missing attestation is a
-// refusal, never a pass - that is the whole difference between this and trusting
-// whoever holds the port (see Transcribe's doc comment).
+// verifyAttestation fails closed unless the endpoint attests the pinned artifact.
+// It is the transcriber's use of probeWhisperAttestation: the probe decides, this
+// turns the verdict into a classified voice error.
 func (w *WhisperServerTranscriber) verifyAttestation(ctx context.Context) error {
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, w.baseURL+whisperServerHealthPath, nil)
-	if err != nil {
-		return classify(FailureBackendFailed, fmt.Errorf("whisper-server health request: %w", err))
+	if class, err := probeWhisperAttestation(ctx, w.client, w.baseURL, w.modelName, w.artifactSHA256); err != nil {
+		return classify(class, err)
 	}
-	resp, err := w.client.Do(httpReq)
+	return nil
+}
+
+// probeWhisperAttestation asks the endpoint at baseURL what it is serving and reports
+// why that is not the pinned artifact, or nil when it is: the measured SHA256 must
+// equal the configured pin, and the named model must equal the configured model. A
+// missing attestation is a refusal, never a pass - that is the whole difference
+// between this and trusting whoever holds the port (see Transcribe's doc comment).
+//
+// It is shared rather than copied because two callers must reach the SAME verdict:
+// the transcriber decides whether to send audio, and readiness decides whether to
+// tell the operator this box can transcribe. A second copy is how readiness comes to
+// report a green box the transcriber then refuses to use, which is the class of
+// defect the bundled-sidecar contract exists to end. The returned failure class is
+// the transcriber's (FailureUnavailable for an endpoint that did not answer,
+// FailureBackendFailed for one that answered wrongly); readiness ignores it and
+// reports the error text.
+func probeWhisperAttestation(ctx context.Context, client *http.Client, baseURL, modelName, artifactSHA256 string) (string, error) {
+	if client == nil {
+		client = http.DefaultClient
+	}
+	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	wantDigest := strings.ToLower(strings.TrimSpace(artifactSHA256))
+	wantModel := strings.TrimSpace(modelName)
+
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, base+whisperServerHealthPath, nil)
 	if err != nil {
-		return classify(FailureUnavailable, fmt.Errorf("whisper-server health probe: %w", err))
+		return FailureBackendFailed, fmt.Errorf("whisper-server health request: %w", err)
+	}
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return FailureUnavailable, fmt.Errorf("whisper-server health probe: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return classify(FailureBackendFailed, fmt.Errorf("whisper-server health %d: %s", resp.StatusCode, readErrBody(resp.Body)))
+		return FailureBackendFailed, fmt.Errorf("whisper-server health %d at %s: %s", resp.StatusCode, base, readErrBody(resp.Body))
 	}
 	var health struct {
 		Model          string `json:"model"`
 		ArtifactSHA256 string `json:"artifact_sha256"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&health); err != nil {
-		return classify(FailureBackendFailed, fmt.Errorf("whisper-server health decode: %w", err))
+		return FailureBackendFailed, fmt.Errorf("whisper-server health decode: %w", err)
 	}
 	gotDigest := strings.ToLower(strings.TrimSpace(health.ArtifactSHA256))
 	if gotDigest == "" {
-		return classify(FailureBackendFailed, fmt.Errorf(
+		return FailureBackendFailed, fmt.Errorf(
 			"the listener at %s attests no artifact, so it is not the roboticus-owned whisper endpoint; refusing to send audio to it",
-			w.baseURL))
+			base)
 	}
-	if gotDigest != w.artifactSHA256 {
-		return classify(FailureBackendFailed, fmt.Errorf(
-			"whisper sidecar serves artifact %s, config pins %s; refusing to transcribe against a different model file", gotDigest, w.artifactSHA256))
+	if gotDigest != wantDigest {
+		return FailureBackendFailed, fmt.Errorf(
+			"whisper sidecar serves artifact %s, config pins %s; refusing to transcribe against a different model file", gotDigest, wantDigest)
 	}
-	got := strings.TrimSpace(health.Model)
-	if got != w.modelName {
-		return classify(FailureBackendFailed, fmt.Errorf("whisper sidecar loaded %q, config pins %q; refusing to transcribe against an unknown model", got, w.modelName))
+	if got := strings.TrimSpace(health.Model); got != wantModel {
+		return FailureBackendFailed, fmt.Errorf("whisper sidecar loaded %q, config pins %q; refusing to transcribe against an unknown model", got, wantModel)
 	}
-	return nil
+	return "", nil
 }
 
 // postInference POSTs the audio to the sidecar and parses the verbose_json reply.

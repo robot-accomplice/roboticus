@@ -1,12 +1,17 @@
 package mechanic
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"roboticus/internal/core"
+	"roboticus/internal/llm"
 	"roboticus/internal/mailruntime"
 	"roboticus/internal/voice"
 )
@@ -109,6 +114,120 @@ func TestCheckLocalSpeechBackends_ReportsAnEnabledSidecarThatCannotRun(t *testin
 	}
 	if analysis.SpeechBackendsChecked != 1 {
 		t.Errorf("SpeechBackendsChecked = %d, want 1: the sidecar owns speech-to-text whatever stt_backend says", analysis.SpeechBackendsChecked)
+	}
+}
+
+// WHY: file presence is not service health. Both sidecar artifacts can be on disk while the daemon
+// is not running, or while something else holds the transcriber-facing port, or while the daemon
+// still serves an artifact the operator has since re-pinned - and the transcriber refuses in every
+// one of those cases. A mechanic that reports the box healthy from `os.Stat` alone is the
+// status-says-one-thing-endpoint-serves-another defect this project has already shipped once. The
+// finding must also SAY that nothing falls back, because an unusable sidecar means no local
+// speech-to-text at all rather than a quiet switch to another engine.
+func TestCheckLocalSpeechBackends_ReportsASidecarEndpointServingTheWrongArtifact(t *testing.T) {
+	instanceDir := t.TempDir()
+	cfg := sidecarCfg(t, instanceDir)
+	writeSidecarArtifact(t, llm.WhisperSidecarBinaryPath(instanceDir))
+	writeSidecarArtifact(t, llm.WhisperSidecarModelPath(instanceDir, cfg.Voice.WhisperSidecarFile))
+
+	// Attests a real artifact, but not the pinned one: a daemon serving a stale model file.
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"status":          "ok",
+			"model":           cfg.Voice.WhisperSidecarModelName,
+			"artifact_sha256": "00112233445566778899aabbccddeeff",
+		})
+	}))
+	defer server.Close()
+	t.Setenv(llm.EnvWhisperSidecarPort, listenPort(t, server.URL))
+
+	d := capabilityDomain{cfg: cfg}
+	var report DomainReport
+	var analysis CapabilityAnalysis
+	d.checkLocalSpeechBackends(&report, &analysis)
+
+	if len(report.Proposed) == 0 {
+		t.Fatal("both artifacts are on disk but the endpoint serves a different model file, yet the mechanic reports the box able to transcribe")
+	}
+	joined := ""
+	for _, p := range report.Proposed {
+		joined += p.Summary + " " + p.Remediation
+	}
+	if !strings.Contains(joined, voice.BackendWhisperServer) {
+		t.Errorf("the finding must name the whisper sidecar backend; got %q", joined)
+	}
+	if !strings.Contains(joined, voice.WhisperSidecarNoFallbackNote) {
+		t.Errorf("the finding must state that nothing falls back to another speech-to-text backend; got %q", joined)
+	}
+	if analysis.SpeechBackendsChecked != 1 {
+		t.Errorf("SpeechBackendsChecked = %d, want 1: the sidecar owns speech-to-text whatever stt_backend says", analysis.SpeechBackendsChecked)
+	}
+}
+
+// WHY: the counterweight. Without it the check above passes on a change that reports the sidecar
+// broken unconditionally, which would flag every working box as broken.
+func TestCheckLocalSpeechBackends_AServingSidecarIsNotAFinding(t *testing.T) {
+	instanceDir := t.TempDir()
+	cfg := sidecarCfg(t, instanceDir)
+	writeSidecarArtifact(t, llm.WhisperSidecarBinaryPath(instanceDir))
+	writeSidecarArtifact(t, llm.WhisperSidecarModelPath(instanceDir, cfg.Voice.WhisperSidecarFile))
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]string{
+			"status":          "ok",
+			"model":           cfg.Voice.WhisperSidecarModelName,
+			"artifact_sha256": cfg.Voice.WhisperSidecarSHA256,
+		})
+	}))
+	defer server.Close()
+	t.Setenv(llm.EnvWhisperSidecarPort, listenPort(t, server.URL))
+
+	d := capabilityDomain{cfg: cfg}
+	var report DomainReport
+	var analysis CapabilityAnalysis
+	d.checkLocalSpeechBackends(&report, &analysis)
+	if len(report.Proposed) != 0 {
+		t.Fatalf("a provisioned sidecar serving the pinned artifact must produce no finding; got %+v", report.Proposed)
+	}
+}
+
+// sidecarCfg is voice with the bundled whisper sidecar enabled and fully pinned, provisioning into
+// instanceDir (core.InstanceDir derives that from the database path, as the daemon does).
+func sidecarCfg(t *testing.T, instanceDir string) *core.Config {
+	t.Helper()
+	cfg := voiceCfg(t, "openai", "openai", "", "")
+	cfg.Database.Path = filepath.Join(instanceDir, "state.db")
+	cfg.Voice.WhisperSidecarEnable = true
+	cfg.Voice.WhisperSidecarRepo = "ggerganov/whisper.cpp"
+	cfg.Voice.WhisperSidecarRevision = "0123456789abcdef0123456789abcdef01234567"
+	cfg.Voice.WhisperSidecarFile = "ggml-base.en.bin"
+	cfg.Voice.WhisperSidecarSHA256 = "b1c4a2e5"
+	cfg.Voice.WhisperSidecarModelName = "whisper-base.en"
+	return cfg
+}
+
+// listenPort is the port a test server bound, so ROBOTICUS_WHISPER_SIDECAR_PORT can point the
+// runtime's own base-URL helper at it. The override exists for exactly this reason (a co-located
+// daemon must not collide with production), so the test drives the real resolution path.
+func listenPort(t *testing.T, rawURL string) string {
+	t.Helper()
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		t.Fatalf("parse %q: %v", rawURL, err)
+	}
+	return u.Port()
+}
+
+// writeSidecarArtifact creates an empty file (and its parents) so a presence check finds it.
+func writeSidecarArtifact(t *testing.T, path string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -10,7 +10,13 @@
 //
 // Standard 3 (skip, do not guess) is what bounds them: reachability of a CLOUD speech backend or a
 // mail server is a network question, so neither is asked here. Whether a file exists and whether a
-// secret is present are queries, and only those are answered.
+// secret is present are queries, and those are answered.
+//
+// The bundled whisper sidecar is the one case where a LOOPBACK request is also made, and it does
+// not weaken the rule: the endpoint is this instance's own daemon on 127.0.0.1, not a third party,
+// so "is it serving the artifact I pinned?" is a local fact with a bounded answer rather than a
+// guess about somebody else's uptime. voice.LocalBackendProblems owns that probe; this file does
+// not make it, exactly as it does not resolve binary paths itself.
 
 package mechanic
 
@@ -48,11 +54,28 @@ func (d capabilityDomain) checkLocalSpeechBackends(report *DomainReport, a *Capa
 		report.Proposed = append(report.Proposed, Action{
 			Summary: fmt.Sprintf("voice is enabled with the local %s backend %q, which cannot start: %s",
 				p.Role, p.Backend, p.Detail),
-			Remediation: fmt.Sprintf("install the backend and point %s at it, or switch the %s backend to a cloud one. "+
-				"Until then the capability is configured but cannot run, and fails only at the moment someone uses it.",
-				p.ConfigKey, p.Role),
+			Remediation: speechBackendRemediation(p),
 		})
 	}
+}
+
+// speechBackendRemediation is the fix instruction for one unrunnable speech backend.
+//
+// The bundled whisper sidecar gets its own, because the generic one is wrong for it:
+// the daemon provisions and supervises that binary and model, so telling the operator
+// to "install the backend and point voice.whisper_sidecar_enable at it" sends them
+// looking for an install that does not exist. The reason it cannot run - including
+// that nothing takes over from it - is already in the Summary, carried from
+// voice.BackendProblem.Detail, so it is not restated here.
+func speechBackendRemediation(p voice.BackendProblem) string {
+	if p.Backend == voice.BackendWhisperServer {
+		return fmt.Sprintf("this sidecar is provisioned and supervised by the roboticus daemon, not installed by hand: "+
+			"start the daemon and let it finish provisioning and bind its endpoint, or set %s = false and configure a "+
+			"speech-to-text backend this box can run.", p.ConfigKey)
+	}
+	return fmt.Sprintf("install the backend and point %s at it, or switch the %s backend to a cloud one. "+
+		"Until then the capability is configured but cannot run, and fails only at the moment someone uses it.",
+		p.ConfigKey, p.Role)
 }
 
 // localSpeechBackendCount reports how many of the two speech roles are configured to a LOCAL

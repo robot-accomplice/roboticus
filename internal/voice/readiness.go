@@ -10,7 +10,12 @@
 package voice
 
 import (
+	"context"
+	"fmt"
+	"net/http"
 	"os"
+	"strings"
+	"time"
 
 	"roboticus/internal/llm"
 )
@@ -37,7 +42,10 @@ const (
 // runtime's own resolution. It returns nothing for a cloud backend: whether a remote API answers is
 // a network question this cannot settle from local state, and guessing is worse than declining.
 //
-// It resolves paths only -- no process is spawned and no audio is touched.
+// No process is spawned and no audio is touched. Resolution is local, with one exception the
+// bundled-sidecar contract requires: an enabled whisper sidecar is also PROBED at its loopback
+// endpoint, because that endpoint is this box's own daemon rather than a remote API, and file
+// presence has already proven insufficient to tell a serving sidecar from a dead one.
 func LocalBackendProblems(cfg Config) []BackendProblem {
 	if !cfg.Enabled {
 		return nil
@@ -86,43 +94,97 @@ func LocalBackendProblems(cfg Config) []BackendProblem {
 	return out
 }
 
+// WhisperSidecarNoFallbackNote is carried by every sidecar readiness problem. With the
+// sidecar enabled it IS the transcriber: configureTranscriber selects it unconditionally
+// and there is no fallback to the exec-per-call whisper.cpp binary or to a cloud
+// backend, so an unusable sidecar means no speech-to-text at all. A reader told only
+// that "whisper-server cannot run" will reasonably assume something else picked up the
+// work, and a degrade nobody is told about is the failure this contract exists to
+// prevent. It is one exported string so the operator surfaces that repeat it (the
+// mechanic) cannot word it differently or leave it off.
+const WhisperSidecarNoFallbackNote = "the enabled whisper sidecar is the ONLY speech-to-text path: nothing falls back to the exec-per-call whisper.cpp binary or to a cloud backend, so transcription fails outright until this is fixed"
+
+// whisperReadinessProbeTimeout bounds the endpoint probe. Readiness answers for piper
+// and the exec-per-call binary too, and it runs in processes with no daemon at all (the
+// CLI), so a listener that accepts the connection and never replies must cost a bounded
+// wait and become a reported problem rather than stalling every other backend's verdict
+// behind it.
+const whisperReadinessProbeTimeout = 2 * time.Second
+
 // whisperSidecarProblems reports why an ENABLED bundled sidecar could not transcribe on
 // this box, from the same paths the daemon provisions and launches (llm owns that
-// layout so there is one copy of it, not one per package).
+// layout so there is one copy of it, not one per package) and then from the endpoint
+// itself.
 //
-// What it can answer is what it answers: the pin is complete, whisper-server is on
-// disk, and the pinned model file is on disk. Whether the daemon has the endpoint bound
-// and the child serving is a running-process fact this path-only check cannot settle -
-// that is WhisperSidecarState on the readiness surface - and guessing at it here would
-// be the guess this package declines to make.
+// Paths first, endpoint second, and the endpoint only when the paths are clean: a box
+// with no whisper-server binary has nothing that could be serving, so probing would add
+// a second way of saying the same thing.
 func whisperSidecarProblems(cfg Config) []BackendProblem {
 	if !cfg.WhisperSidecarEnable {
 		return nil
 	}
 	if !cfg.WhisperSidecarSpec.IsConfigured() {
-		return []BackendProblem{{
-			Backend: BackendWhisperServer, Role: roleSTT,
-			ConfigKey: "voice.whisper_sidecar_enable",
-			Detail:    "the whisper sidecar is enabled but its pinned spec is incomplete, so nothing can be provisioned or verified",
-		}}
+		return []BackendProblem{sidecarProblem("voice.whisper_sidecar_enable",
+			"the whisper sidecar is enabled but its pinned spec is incomplete, so nothing can be provisioned or verified")}
 	}
 	var out []BackendProblem
 	if _, err := os.Stat(llm.WhisperSidecarBinaryPath(cfg.RuntimeDir)); err != nil {
-		out = append(out, BackendProblem{
-			Backend: BackendWhisperServer, Role: roleSTT,
-			ConfigKey: "voice.whisper_sidecar_enable",
-			Detail:    err.Error(),
-		})
+		out = append(out, sidecarProblem("voice.whisper_sidecar_enable", err.Error()))
 	}
 	// The model is a separate artifact from the executable, exactly as on the
 	// exec-per-call path: a provisioned binary with no weights beside it is installed
 	// and unusable.
 	if _, err := os.Stat(llm.WhisperSidecarModelPath(cfg.RuntimeDir, cfg.WhisperSidecarSpec.File)); err != nil {
-		out = append(out, BackendProblem{
-			Backend: BackendWhisperServer, Role: roleSTT,
-			ConfigKey: "voice.whisper_sidecar_file",
-			Detail:    err.Error(),
-		})
+		out = append(out, sidecarProblem("voice.whisper_sidecar_file", err.Error()))
+	}
+	if len(out) > 0 {
+		return out
+	}
+	if problem, ok := whisperSidecarEndpointProblem(cfg); ok {
+		out = append(out, problem)
 	}
 	return out
+}
+
+// whisperSidecarEndpointProblem asks the endpoint whether it is serving, and whether
+// what it attests is the artifact the config pins.
+//
+// This is the difference between readiness and a config reader. Both artifacts can be
+// on disk while the daemon is not running, or while a stock whisper-server holds the
+// port, or while the daemon serves an artifact the operator has since re-pinned - and
+// in every one of those cases the transcriber refuses at the moment of use. Reporting
+// the box healthy from file presence alone is an affirmative green produced entirely
+// from facts that were true while speech-to-text was dead.
+//
+// The verdict comes from probeWhisperAttestation, the same check the transcriber runs,
+// so readiness cannot pass a box the runtime would refuse. An endpoint that does not
+// answer is a REPORTED problem, never an error returned upward: readiness answers for
+// every other configured backend too, and a dead whisper endpoint must not take their
+// verdicts down with it.
+func whisperSidecarEndpointProblem(cfg Config) (BackendProblem, bool) {
+	base := strings.TrimSpace(cfg.WhisperSidecarBaseURL)
+	if base == "" {
+		return sidecarProblem("voice.whisper_sidecar_enable",
+			"the whisper sidecar is enabled but its endpoint address is unset, so there is nothing to transcribe against"), true
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), whisperReadinessProbeTimeout)
+	defer cancel()
+	client := &http.Client{Timeout: whisperReadinessProbeTimeout}
+	if _, err := probeWhisperAttestation(ctx, client, base, cfg.WhisperSidecarSpec.ModelName, cfg.WhisperSidecarSpec.SHA256); err != nil {
+		return sidecarProblem("voice.whisper_sidecar_enable",
+			fmt.Sprintf("the whisper sidecar endpoint at %s is not serving the pinned artifact: %v", base, err)), true
+	}
+	return BackendProblem{}, false
+}
+
+// sidecarProblem builds one sidecar readiness problem with the no-fallback statement
+// attached, so no branch can report an unusable sidecar without saying that nothing
+// takes over from it.
+func sidecarProblem(configKey, detail string) BackendProblem {
+	return BackendProblem{
+		Backend:   BackendWhisperServer,
+		Role:      roleSTT,
+		ConfigKey: configKey,
+		Detail:    detail + "; " + WhisperSidecarNoFallbackNote,
+	}
 }
