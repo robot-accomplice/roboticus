@@ -124,10 +124,12 @@ func (d wiringDomain) Repair(ctx context.Context, apply bool) (DomainReport, err
 	}
 	analysis := WiringAnalysis{ToolSurfaceSize: len(d.toolNames)}
 
-	if err := d.store.QueryRowContext(ctx, `SELECT COUNT(*) FROM turns`).Scan(&analysis.InstanceTurns); err != nil {
+	turns, err := recordedTurnCount(ctx, d.store)
+	if err != nil {
 		report.Err = fmt.Errorf("wiring domain: instance maturity probe failed: %w", err)
 		return report, report.Err
 	}
+	analysis.InstanceTurns = turns
 	analysis.Mature = analysis.InstanceTurns >= wiringMaturityTurns
 
 	// Inert tool gates do NOT need instance maturity: a gate naming a tool that does not exist is

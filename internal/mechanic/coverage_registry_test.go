@@ -15,7 +15,7 @@ import (
 // backlog into a rubber stamp.
 //
 // Lowering it is the work. Raising it requires a deliberate edit and an operator conversation.
-const knownCoverageGapCount = 7
+const knownCoverageGapCount = 0
 
 // internalPackages enumerates the real subsystems under internal/ from the filesystem, so the
 // registry is checked against REALITY rather than against a list someone remembered to update.

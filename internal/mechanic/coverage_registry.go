@@ -114,26 +114,26 @@ var subsystemCoverage = map[string]coverageEntry{
 	// Each names WHAT can drift, so the entry is a work item rather than a shrug. The ratchet
 	// test forbids this set from growing.
 	"agent":          {coverageDomain, DomainWiring, "approval gates naming tools that match no registered tool: an inert gate reads as protection while gating nothing"},
-	"pipeline":       {coverageGap, "", "guard-chain entries and stage config keys: a guard whose condition is unreachable, or a stage knob nothing reads, leaves no row anywhere -- the turn_diagnostics events a stage emits are the evidence a detector would read"},
-	"session":        {coverageGap, "", "in-flight session objects: a session stuck non-dormant is never reaped and never reported"},
-	"schedule":       {coverageGap, "", "cron entries: a schedule whose target no longer exists keeps firing into nothing"},
+	"pipeline":       {coverageDomain, DomainLoops, "registered guards with no recorded violation in turn_diagnostic_events: an inventory of guards that never fire, which is either dead code or the shortlist for removal (recorded state cannot tell those apart, and the finding says so)"},
+	"session":        {coverageDomain, DomainLoops, "an ACTIVE session with no new message for a month: hygiene reaps only dormant EXPIRED sessions, so one that never leaves 'active' is never reaped and never reported"},
+	"schedule":       {coverageDomain, DomainLoops, "cron_jobs rows that cannot do their job: a delivery channel no longer configured, an enabled job long past its next run, or one failing every time"},
 	"channel":        {coverageDomain, DomainCapability, "live /admit grants on a channel that is no longer configured or enabled: an access grant outliving its channel silently restores access when that channel is re-enabled"},
 	"browser":        {coverageDomain, DomainDisk, "orphaned managed browser profiles are reclaimed by the disk domain; its actuation_ledger rows are reaped by the db domain's age-bounded prune"},
 	"browserruntime": {coverageDomain, DomainCapability, "a browser process outliving the daemon that launched it, found by the PID its own launch record captured at spawn; its profile is reclaimed by the disk domain, which refuses any profile whose recorded process is still alive"},
-	"wallet":         {coverageGap, "", "the configured wallet address and its RPC provider connection: an address whose provider is unreachable is a silent capability loss, and x402_payments rows stop appearing with nothing reporting why"},
+	"wallet":         {coverageDomain, DomainCapability, "a wallet file whose passphrase is missing from the keystore (capability), and a balance poller whose wallet_balances writes have gone stale (loops)"},
 	"mail":           {coverageDomain, DomainCapability, "a configured mailbox whose password or OAuth2 token is absent from the keystore, which otherwise fails only at send time"},
-	"mailruntime":    {coverageGap, "", "mail runtime state: stranded connections and unsent queue entries"},
+	"mailruntime":    {coverageOwnedElsewhere, "", "an 86-line config mapper with no SQL, no connection and no file of its own: the mail state it maps lives in the mail tables the db domain reaps and the credentials the capability domain checks"},
 	"mcp":            {coverageDomain, DomainCapability, "an enabled MCP server whose namespaced tools have never been called across a mature instance: the tool surface silently shrank"},
 	"oauth":          {coverageDomain, DomainCapability, "expired, missing or unparseable OAuth grants for enabled MCP servers, read from the keystore before the tool is next called"},
 	"api":            {coverageDomain, DomainCapability, "bind posture: a non-loopback bind exposes the agent's full control surface, reported as a decision to confirm rather than a defect. Route REACHABILITY remains unwatched -- it needs the live server, and standard 3 says skip rather than guess"},
 	"daemon":         {coverageDomain, DomainWiring, "configured-but-inert subsystem detection: a feature enabled in config whose durable evidence table stays empty across a mature instance"},
-	"agency":         {coverageGap, "", "agency loops: a blocked standing task that stops proposing surfaces only in its own audit rows"},
+	"agency":         {coverageDomain, DomainLoops, "agency_evaluations rows showing a loop that runs and proposes nothing, or fails every time -- the case the wiring domain's ever/never check passes forever"},
 	"camera":         {coverageDomain, DomainDisk, "capture scratch dirs stranded by a crashed capture are reclaimed by the disk domain"},
 	"video":          {coverageDomain, DomainDisk, "frame-extraction scratch dirs stranded by a crashed capture are reclaimed by the disk domain"},
 	"voice":          {coverageDomain, DomainCapability, "a configured LOCAL speech backend whose executable or model is not on the box, judged by the runtime's own resolvers; its capture scratch dirs are reclaimed by the disk domain"},
 	"mediaegress":    {coverageOwnedElsewhere, "", "orchestration over voice/camera: it creates no artifact of its own, so the producing subsystem is where the drift is watched"},
 	"mediaingress":   {coverageOwnedElsewhere, "", "orchestration over voice/camera: it creates no artifact of its own, so the producing subsystem is where the drift is watched"},
-	"tui":            {coverageGap, "", "UNVERIFIED: no drifting record, artifact or connection has been identified in this package. It is listed as a gap rather than as stateless because nobody has looked, and \"probably fine\" is not a classification"},
+	"tui":            {coverageStateless, "", "VERIFIED 2026-07-23: 625 lines across app/ui/markdown, zero roboticus imports, no SQL, no filesystem write, no network -- a terminal renderer over state other subsystems own"},
 }
 
 // CoverageGaps returns the subsystems that can drift with nothing watching them, so the gap set is

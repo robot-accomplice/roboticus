@@ -145,6 +145,9 @@ func selectDomains(deps Deps, filter []string) []DomainRepairer {
 			liveProfile:  browserruntime.ResolveProfileDir(*deps.Config, deps.ConfigPath),
 			profileRoots: managedProfileRoots(deps.Config, deps.ConfigPath),
 		})
+		// Loops: recurring work that still RUNS but has stopped producing -- the case wiring's
+		// ever/never check passes forever, because the evidence table is not empty.
+		all = append(all, loopsDomain{store: deps.Store, cfg: deps.Config, guardNames: deps.ActiveGuardNames})
 	}
 
 	if len(filter) == 0 {

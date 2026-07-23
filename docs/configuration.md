@@ -677,6 +677,25 @@ what was actually examined so "nothing found" is never read as "everything is
 fine". The local-backend verdict comes from the voice runtime's own resolvers, so
 the mechanic can never disagree with what happens when the backend really starts.
 
+**Recurring work that runs but stops producing.** The propose-only `loops`
+domain answers the question the `wiring` check passes forever. Wiring asks
+whether a feature is on and has EVER run; a loop that ran for months and quietly
+stopped leaves a non-empty evidence table, so nothing is reported and the
+operator finds out by noticing a stale number. `loops` reports a scheduled job
+whose delivery channel is no longer configured (it runs, succeeds, and its output
+reaches nobody), an enabled job long past its next run, a job failing every time,
+an agency loop that evaluates and proposes nothing across a full window, an
+`active` session with no new message for a month (hygiene reaps only *dormant
+expired* sessions, so one that never leaves `active` is never reaped), wallet
+balances that have gone stale relative to the configured poll interval, and an
+inventory of registered guards that have never fired.
+
+That last one is deliberately an inventory rather than a defect: a guard that
+never fires is either unreachable or correctly quiet because the shaping upstream
+works, and recorded state cannot tell those apart. It is surfaced because a guard
+that fires means shaping already failed, so a guard that never fires is the
+shortlist worth reading.
+
 **Disposable-scratch convention.** The propose-only `workspace` domain sweeps
 files that opt in to the disposable-scratch naming convention — a base name ending
 in `.scratch.md` or `.scratch.txt` (e.g. `session-cost-2026-07-09.scratch.md`).

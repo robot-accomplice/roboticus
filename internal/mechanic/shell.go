@@ -212,6 +212,10 @@ type Deps struct {
 	// wiring domain uses it to find approval gates naming tools that do not exist. Nil disables
 	// only that check: guessing at the tool set would report correctly-gated tools as inert.
 	RegisteredToolNames []string
+	// ActiveGuardNames is the guard chain the pipeline actually runs, supplied by a caller that HAS
+	// one. The loops domain compares it against the guards recorded as having fired. Nil disables
+	// only that check: a guessed guard set would report guards that are not even installed.
+	ActiveGuardNames []string
 }
 
 // Progress is the opt-in per-domain liveness hook a RunMechanic caller may set on

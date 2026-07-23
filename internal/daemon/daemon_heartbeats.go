@@ -294,6 +294,9 @@ func (d *Daemon) reportAutonomicAvailable(ctx context.Context) string {
 	if d.ks != nil && d.ks.IsUnlocked() {
 		deps.CapabilitySecrets = d.ks
 	}
+	// The registered guard set, for the loops domain's never-fired inventory. Taken from the same
+	// default registry the pipeline builds its chains from, so the two cannot name different guards.
+	deps.ActiveGuardNames = pipeline.NewDefaultGuardRegistry().GuardNames()
 	rep, err := mechanic.RunMechanic(ctx, deps, mechanic.Options{
 		// From the coverage registry, not a literal slice: heartbeatDomains is what the gate
 		// checks against ReportableDomains, so the list the runtime uses and the list the gate

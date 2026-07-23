@@ -1,5 +1,7 @@
 package pipeline
 
+import "sort"
+
 // GuardRegistry manages named guards and materializes guard chains from presets.
 type GuardRegistry struct {
 	guards map[string]Guard
@@ -83,4 +85,19 @@ func (r *GuardRegistry) chainFromNames(names ...string) *GuardChain {
 		}
 	}
 	return NewGuardChain(guards...)
+}
+
+// GuardNames returns the registered guard names, sorted.
+//
+// It exposes NAMES only, never the guards themselves, which is why this is safe as a production
+// accessor where the concrete slice is not: a guard name is already public record -- every
+// violation is stored as "<name>: <reason>". The mechanic reads it to inventory guards that have
+// never fired.
+func (r *GuardRegistry) GuardNames() []string {
+	names := make([]string, 0, len(r.guards))
+	for name := range r.guards {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
 }

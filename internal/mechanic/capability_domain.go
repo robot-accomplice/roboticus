@@ -88,6 +88,9 @@ type CapabilityAnalysis struct {
 	// none, so 0 means "no browser launch is traceable here", not "no browser is stranded".
 	BrowserPIDsChecked  int   `json:"browser_pids_checked"`
 	StrandedBrowserPIDs []int `json:"stranded_browser_pids,omitempty"`
+	// WalletChecked is false when no wallet file exists, which is the ordinary state of an
+	// instance that does not use one -- distinct from a wallet that was examined and found sound.
+	WalletChecked bool `json:"wallet_checked"`
 }
 
 // capabilityMaturityTurns is the recorded-turn count past which "has never happened" becomes
@@ -102,10 +105,12 @@ func (d capabilityDomain) Repair(ctx context.Context, apply bool) (DomainReport,
 	}
 	analysis := CapabilityAnalysis{}
 
-	if err := d.store.QueryRowContext(ctx, `SELECT COUNT(*) FROM turns`).Scan(&analysis.InstanceTurns); err != nil {
+	turns, err := recordedTurnCount(ctx, d.store)
+	if err != nil {
 		report.Err = fmt.Errorf("capability domain: instance maturity probe failed: %w", err)
 		return report, report.Err
 	}
+	analysis.InstanceTurns = turns
 	analysis.Mature = analysis.InstanceTurns >= capabilityMaturityTurns
 
 	d.checkOAuthGrants(&report, &analysis)
@@ -115,6 +120,7 @@ func (d capabilityDomain) Repair(ctx context.Context, apply bool) (DomainReport,
 	d.checkLocalSpeechBackends(&report, &analysis)
 	d.checkMailCredentials(&report, &analysis)
 	d.checkStrandedBrowsers(&report, &analysis, d.liveProfile, d.profileRoots)
+	d.checkWalletReadiness(&report, &analysis)
 
 	report.Detail = analysis
 	return report, nil

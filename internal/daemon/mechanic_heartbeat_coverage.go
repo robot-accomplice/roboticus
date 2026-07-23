@@ -59,6 +59,10 @@ var heartbeatDomains = map[string]string{
 	mechanic.DomainToolBloat:  hookAutonomicReport,
 	mechanic.DomainModelFit:   hookAutonomicReport,
 	mechanic.DomainWiring:     hookAutonomicReport,
+	// Loops reports recurring work that runs without producing. It rides the same report hook as
+	// wiring and capability: all three are read-only diagnosis whose value is being SEEN, and a
+	// finding nobody surfaces is the failure they exist to prevent.
+	mechanic.DomainLoops:      hookAutonomicReport,
 	mechanic.DomainScratchpad: hookScratchpadReport,
 	// The drift domain is TierAutoApply, so unlike its propose-only sibling the heartbeat pass
 	// actually REPAIRS: an orphaned pad is archived without waiting for anyone. It rides the same
