@@ -524,6 +524,108 @@ jobs:
             tar czf "artifacts/${ARCHIVE_BASE}.tar.gz" -C "${WORK_DIR}/runtime" .
           fi
 
+      - name: Build bundled whisper sidecar runtime
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          BUILD_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+
+          # The bundled whisper.cpp speech-to-text sidecar (whisper-server + its shared
+          # libs), packaged exactly the way the embedder above is: a pinned upstream
+          # release asset, SHA256-verified fail-closed before extraction, repacked so the
+          # archive's bin/ lands where the daemon looks
+          # (<InstanceDir>/whisper/bin/whisper-server, internal/daemon/whisper_sidecar.go).
+          # The ggml model is NOT bundled: it is fetched at runtime from the config's
+          # pinned spec by the same checksummed provisioner the GGUF uses.
+          WHISPER_TAG="v1.9.1"
+          WHISPER_BASE_URL="https://github.com/ggml-org/whisper.cpp/releases/download/${WHISPER_TAG}"
+
+          # Pins are tied to WHISPER_TAG: bumping the tag REQUIRES refreshing every hash
+          # (source of truth: the release asset `digest` field, e.g.
+          # `gh api repos/ggml-org/whisper.cpp/releases/tags/<tag> --jq '.assets[]|.name+" "+.digest'`).
+          whisper_asset_sha256() {
+            case "$1" in
+              whisper-bin-ubuntu-x64.tar.gz)   echo "f3bf3b4369a99b54665b0f19b88483b30de27f25963b0414235dea03198515c5" ;;
+              whisper-bin-ubuntu-arm64.tar.gz) echo "e0b66cd551ff6f2a28fabe3c6e89691eea037bb76833493abb9a71ca788994b3" ;;
+              whisper-bin-x64.zip)             echo "7d8be46ecd31828e1eb7a2ecdd0d6b314feafd82163038ab6092594b0a063539" ;;
+              *) echo "" ;;
+            esac
+          }
+
+          # macOS is deliberately NOT packaged: whisper.cpp publishes no macOS
+          # whisper-server binary for any release (its only macOS asset is an
+          # xcframework library bundle, which is not an executable server), and this
+          # build job cross-packages every target from ubuntu-latest. Producing a darwin
+          # whisper-server would need macOS runners plus a from-source cmake build, which
+          # is a release-topology and supply-chain decision, not a packaging step. Until
+          # that decision is made, config validation REFUSES voice.whisper_sidecar_enable
+          # on a platform with no packaged binary and none installed
+          # (core.WhisperSidecarPackagedForPlatform), so no operator can turn
+          # speech-to-text off by enabling a sidecar that cannot exist here.
+          case "${GOOS}/${GOARCH}" in
+            linux/amd64)   WHISPER_ASSET="whisper-bin-ubuntu-x64.tar.gz" ;;
+            linux/arm64)   WHISPER_ASSET="whisper-bin-ubuntu-arm64.tar.gz" ;;
+            windows/amd64) WHISPER_ASSET="whisper-bin-x64.zip" ;;
+            darwin/*)
+              echo "whisper.cpp publishes no macOS whisper-server binary; skipping the whisper sidecar asset for ${GOOS}/${GOARCH}."
+              exit 0
+              ;;
+            *)
+              echo "unsupported whisper sidecar platform: ${GOOS}/${GOARCH}" >&2
+              exit 1
+              ;;
+          esac
+
+          WANT_SHA="$(whisper_asset_sha256 "${WHISPER_ASSET}")"
+          if [ -z "${WANT_SHA}" ]; then
+            echo "FATAL: no pinned SHA256 for ${WHISPER_ASSET} (whisper.cpp ${WHISPER_TAG}); refusing to bundle an unverified binary" >&2
+            exit 1
+          fi
+
+          WORK_DIR="$(mktemp -d)"
+          trap 'rm -rf "${WORK_DIR}"' EXIT
+          mkdir -p "${WORK_DIR}/extract" "${WORK_DIR}/runtime/bin"
+
+          curl -fsSL "${WHISPER_BASE_URL}/${WHISPER_ASSET}" -o "${WORK_DIR}/${WHISPER_ASSET}"
+          GOT_SHA="$(sha256sum "${WORK_DIR}/${WHISPER_ASSET}" | awk '{print $1}')"
+          if [ "${GOT_SHA}" != "${WANT_SHA}" ]; then
+            echo "FATAL: SHA256 mismatch for ${WHISPER_ASSET}: got ${GOT_SHA}, want ${WANT_SHA}" >&2
+            exit 1
+          fi
+          echo "verified ${WHISPER_ASSET} (sha256 ${WANT_SHA})"
+
+          if [[ "${WHISPER_ASSET}" == *.zip ]]; then
+            unzip -q "${WORK_DIR}/${WHISPER_ASSET}" -d "${WORK_DIR}/extract"
+          else
+            tar xzf "${WORK_DIR}/${WHISPER_ASSET}" -C "${WORK_DIR}/extract"
+          fi
+
+          # The Linux tarballs nest under whisper-bin-<platform>/; the Windows zip nests
+          # under Release/. Flatten whichever one we got into runtime/bin so the binary
+          # and its shared libraries sit side by side, which is what the daemon's
+          # sidecarLibraryEnv points the loader at.
+          SERVER="whisper-server"
+          [ "${GOOS}" = "windows" ] && SERVER="whisper-server.exe"
+          SRC_DIR="$(dirname "$(find "${WORK_DIR}/extract" -type f -name "${SERVER}" -print -quit)")"
+          if [ -z "${SRC_DIR}" ] || [ "${SRC_DIR}" = "." ]; then
+            echo "FATAL: ${SERVER} missing from ${WHISPER_ASSET}" >&2
+            exit 1
+          fi
+          cp -R "${SRC_DIR}/." "${WORK_DIR}/runtime/bin/"
+          if [ ! -f "${WORK_DIR}/runtime/bin/${SERVER}" ]; then
+            echo "FATAL: ${SERVER} did not land in the packaged bin dir" >&2
+            exit 1
+          fi
+
+          ARCHIVE_BASE="roboticus-whisper-${BUILD_VERSION}-${GOOS}-${GOARCH}"
+          if [ "${GOOS}" = "windows" ]; then
+            (cd "${WORK_DIR}/runtime" && zip -qr "${GITHUB_WORKSPACE}/artifacts/${ARCHIVE_BASE}.zip" .)
+          else
+            tar czf "artifacts/${ARCHIVE_BASE}.tar.gz" -C "${WORK_DIR}/runtime" .
+          fi
+
       - name: Upload binary artifact
         uses: actions/upload-artifact@v7
         with:

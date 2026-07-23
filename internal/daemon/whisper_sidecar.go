@@ -84,6 +84,19 @@ func (d *Daemon) startWhisperSidecar(ctx context.Context) {
 	if d.cfg == nil || !d.cfg.Voice.WhisperSidecarEnable {
 		return
 	}
+	// One gate, agreed with the mechanic: the sidecar is a voice backend, so it requires
+	// [voice].enabled. Config validation refuses the combination (validateVoiceCoherence)
+	// and this refuses it again, because a hand-edited or partially-migrated config
+	// reaches the daemon without passing validation - the same reason the incomplete-spec
+	// branch below exists. Without it the daemon would provision a model, spawn
+	// whisper-server and bind two loopback ports while readiness, LocalBackendProblems
+	// and the mechanic all report nothing, since every one of them returns early on
+	// voice.enabled = false.
+	if !d.cfg.Voice.Enabled {
+		log.Warn().Msg("whisper sidecar is enabled but [voice].enabled is false; the sidecar stays down (run `roboticus config validate`)")
+		d.setWhisperSidecarStatus(whisperSidecarStateUnprovisioned)
+		return
+	}
 	spec := d.cfg.Voice.WhisperSidecarSpec()
 	if !spec.IsConfigured() {
 		// Config validation rejects enable=true with an incomplete spec, so reaching here
@@ -213,6 +226,14 @@ func (d *Daemon) runWhisperSidecar(ctx context.Context, binPath string, spec cor
 		})
 	}()
 	sup.Run(sidecarCtx)
+	// Run has returned, so no process is being supervised any more. Clear the handle for
+	// the same reason the endpoint-loss callback above clears it: while it is set,
+	// WhisperSidecarState reports the supervisor's own "stopped" as though a sidecar were
+	// still there to be stopped, and the two teardown paths would describe the same
+	// end state differently. Clearing leaves whatever reason was recorded (blocked, when
+	// the endpoint died) or "" on an orderly shutdown, which is what the readiness
+	// surface means by no sidecar running.
+	d.whisperSidecar.Store(nil)
 }
 
 // probeWhisperUpstream is the supervisor health probe: a bounded loopback dial of the

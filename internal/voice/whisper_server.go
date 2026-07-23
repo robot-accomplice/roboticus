@@ -8,6 +8,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"path"
 	"strings"
 	"time"
 
@@ -36,6 +37,10 @@ const (
 	// whisperServerInferencePath is whisper-server's transcription endpoint.
 	whisperServerInferencePath = "/inference"
 
+	// whisperServerDefaultUploadBase names the multipart part when the source channel
+	// supplied no filename of its own.
+	whisperServerDefaultUploadBase = "audio"
+
 	whisperServerFileField           = "file"
 	whisperServerResponseFormatField = "response_format"
 	whisperServerVerboseJSON         = "verbose_json"
@@ -59,20 +64,36 @@ type WhisperServerTranscriber struct {
 	baseURL        string
 	modelName      string
 	artifactSHA256 string
+	ffmpegPath     string
 	client         *http.Client
 }
 
-// NewWhisperServerTranscriber wires a transcriber to the sidecar at baseURL,
-// requiring it to attest artifactSHA256, attributing every transcript to
-// modelName and issuing HTTP calls through hc.
-func NewWhisperServerTranscriber(baseURL, modelName, artifactSHA256 string, hc *http.Client) *WhisperServerTranscriber {
+// WhisperServerConfig is what the sidecar transcriber is built from, shaped like
+// WhisperCPPConfig because the two transcribers front the SAME engine and must be
+// configured from the same operator settings. FFmpegPath is the reason it is a struct
+// rather than a widening parameter list: the sidecar path normalizes audio through the
+// identical resolver the exec-per-call path uses, so voice.ffmpeg_path has to reach it.
+type WhisperServerConfig struct {
+	BaseURL        string
+	ModelName      string
+	ArtifactSHA256 string
+	FFmpegPath     string
+	Client         *http.Client
+}
+
+// NewWhisperServerTranscriber wires a transcriber to the sidecar at cfg.BaseURL,
+// requiring it to attest cfg.ArtifactSHA256, attributing every transcript to
+// cfg.ModelName and issuing HTTP calls through cfg.Client.
+func NewWhisperServerTranscriber(cfg WhisperServerConfig) *WhisperServerTranscriber {
+	hc := cfg.Client
 	if hc == nil {
 		hc = http.DefaultClient
 	}
 	return &WhisperServerTranscriber{
-		baseURL:        strings.TrimRight(strings.TrimSpace(baseURL), "/"),
-		modelName:      strings.TrimSpace(modelName),
-		artifactSHA256: strings.ToLower(strings.TrimSpace(artifactSHA256)),
+		baseURL:        strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/"),
+		modelName:      strings.TrimSpace(cfg.ModelName),
+		artifactSHA256: strings.ToLower(strings.TrimSpace(cfg.ArtifactSHA256)),
+		ffmpegPath:     strings.TrimSpace(cfg.FFmpegPath),
 		client:         hc,
 	}
 }
@@ -105,7 +126,18 @@ func (w *WhisperServerTranscriber) Transcribe(ctx context.Context, req Transcrip
 		return nil, err
 	}
 
-	text, language, duration, err := w.postInference(ctx, req)
+	// whisper-server decodes exactly what the whisper.cpp CLI decodes, so the audio it
+	// is handed goes through the SAME preparation the exec-per-call path runs: channel
+	// voice notes arrive as ogg/opus (internal/mediaingress/prepare.go), and posting
+	// that container verbatim is not a degraded transcription but a failed one. The
+	// normalized format is carried forward so the uploaded filename names the bytes that
+	// are actually sent, not the source container.
+	audio, uploadFormat, err := normalizeWhisperAudio(ctx, w.ffmpegPath, req.Audio, req.Format)
+	if err != nil {
+		return nil, err
+	}
+
+	text, language, duration, err := w.postInference(ctx, req, audio, uploadFormat)
 	if err != nil {
 		return nil, err
 	}
@@ -190,19 +222,18 @@ func probeWhisperAttestation(ctx context.Context, client *http.Client, baseURL, 
 	return "", nil
 }
 
-// postInference POSTs the audio to the sidecar and parses the verbose_json reply.
-func (w *WhisperServerTranscriber) postInference(ctx context.Context, req TranscriptionRequest) (text, language string, duration float64, err error) {
+// postInference POSTs the prepared audio to the sidecar and parses the verbose_json
+// reply. audio and format are the NORMALIZED payload, never req.Audio/req.Format: the
+// upload's filename extension is what whisper-server uses to pick a decoder, so naming
+// transcoded PCM16 ".ogg" would undo the normalization at the last step.
+func (w *WhisperServerTranscriber) postInference(ctx context.Context, req TranscriptionRequest, audio []byte, format AudioFormat) (text, language string, duration float64, err error) {
 	var body bytes.Buffer
 	writer := multipart.NewWriter(&body)
-	filename := req.Filename
-	if filename == "" {
-		filename = "audio." + string(req.Format)
-	}
-	part, err := writer.CreateFormFile(whisperServerFileField, filename)
+	part, err := writer.CreateFormFile(whisperServerFileField, uploadFilename(req.Filename, format))
 	if err != nil {
 		return "", "", 0, classify(FailureBackendFailed, fmt.Errorf("whisper-server transcribe form: %w", err))
 	}
-	if _, err := part.Write(req.Audio); err != nil {
+	if _, err := part.Write(audio); err != nil {
 		return "", "", 0, classify(FailureInvalidAudio, err)
 	}
 	_ = writer.WriteField(whisperServerResponseFormatField, whisperServerVerboseJSON)
@@ -236,6 +267,24 @@ func (w *WhisperServerTranscriber) postInference(ctx context.Context, req Transc
 		return "", "", 0, classify(FailureBackendFailed, fmt.Errorf("whisper-server produced an empty transcript"))
 	}
 	return text, strings.TrimSpace(raw.Language), raw.Duration, nil
+}
+
+// uploadFilename names the multipart part after the bytes being uploaded. The channel's
+// own filename is kept for provenance in whisper-server's logs, but its extension is
+// replaced by the format actually being sent, so a transcoded voice.ogg uploads as
+// voice.wav rather than lying about its container.
+func uploadFilename(sourceName string, format AudioFormat) string {
+	ext := strings.TrimPrefix(string(format), ".")
+	if ext == "" {
+		ext = string(AudioWav)
+	}
+	base := strings.TrimSpace(sourceName)
+	if base == "" {
+		base = whisperServerDefaultUploadBase
+	} else {
+		base = strings.TrimSuffix(base, path.Ext(base))
+	}
+	return base + "." + ext
 }
 
 // readErrBody reads a failing response body and truncates it rune-safely so an

@@ -2766,6 +2766,8 @@
       ],
       "guarantees": [
         "Disabled by default: an install that never enabled the sidecar spawns nothing and binds nothing.",
+        "Enabling the sidecar requires [voice].enabled: config validation rejects the combination and the daemon refuses to start it, so no model is provisioned and no port is bound underneath surfaces that report nothing while voice is off.",
+        "Audio reaching whisper-server is normalized by the SAME rule the exec-per-call path uses (voice.normalizeWhisperAudio): channel voice notes in ogg/opus/mp3/webm are transcoded to 16 kHz mono PCM16 through the single shared ffmpeg resolver, and a container with no transcode rule is refused as unsupported before any audio is sent.",
         "The model is SHA256-verified before whisper-server is allowed to load it, and the destination filename is flattened so a remote catalog path cannot escape the instance directory.",
         "The attestation is asserted by the daemon that chose, verified and launched that model file, and only while the supervised child is serving. Its digest is MEASURED off the provisioned file rather than echoed from configuration, so it is capable of disagreeing with the caller's pin.",
         "The transcriber sends audio only to an endpoint that attests the artifact digest it pinned, so a foreign listener holding the transcriber-facing port (a stock whisper-server, or any listener not serving the pinned artifact) receives nothing. This holds in processes with no daemon at all, such as `roboticus media transcribe`, where the refusal names the endpoint that failed to attest.",
@@ -2773,6 +2775,7 @@
       ],
       "failureBehavior": [
         "Missing whisper-server binary, an incomplete pin, or a failed model download leave the sidecar down with WhisperSidecarState reporting unprovisioned; the rest of the daemon is unaffected.",
+        "An enabled sidecar with [voice].enabled false leaves the sidecar down with unprovisioned recorded and the cause logged, matching what config validation would have refused.",
         "A transcriber-facing port already held by another process records blocked and nothing is spawned; the transcriber then refuses that endpoint because it cannot attest the pinned artifact.",
         "A crashed whisper-server is restarted by the supervisor behind the stable endpoint, which answers 503 and attests nothing while it is down.",
         "An endpoint that stops serving on its own takes the supervised child down with it and records blocked, rather than leaving a healthy-looking sidecar behind a released port.",
@@ -2785,7 +2788,7 @@
       ],
       "knownGaps": [
         "whisper-server exposes no loaded-model field anywhere in its HTTP surface, so the chain of custody is the measured, SHA256-verified file plus the launch argv: the daemon attests liveness and artifact identity, not what the third-party binary internally loaded.",
-        "The whisper-server binary itself is installed by packaging (like llama-server) rather than fetched at runtime; an install without it reports unprovisioned."
+        "whisper.cpp publishes prebuilt whisper-server binaries for linux/amd64, linux/arm64 and windows/amd64 only, so the release packages the roboticus-whisper-* asset for exactly those platforms (installed by `roboticus upgrade`, like the embedder runtime). On macOS no whisper-server can be provisioned - upstream ships only an xcframework library bundle - so config validation refuses whisper_sidecar_enable there unless a hand-built binary is already installed, and packaging macOS would require macOS build runners plus a from-source build."
       ],
       "verification": [
         "internal/daemon whisper sidecar lifecycle tests: end-to-end transcription through the attested endpoint against a real supervised child, plus the unprovisioned, disabled and blocked paths",

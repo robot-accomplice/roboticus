@@ -70,7 +70,14 @@ func (s *Service) configureTranscriber(cfg Config) error {
 		if strings.TrimSpace(cfg.WhisperSidecarBaseURL) == "" {
 			return classify(FailureUnavailable, fmt.Errorf("whisper sidecar is enabled but its endpoint address is unset"))
 		}
-		s.transcriber = NewWhisperServerTranscriber(cfg.WhisperSidecarBaseURL, cfg.WhisperSidecarSpec.ModelName, cfg.WhisperSidecarSpec.SHA256, nil)
+		s.transcriber = NewWhisperServerTranscriber(WhisperServerConfig{
+			BaseURL:        cfg.WhisperSidecarBaseURL,
+			ModelName:      cfg.WhisperSidecarSpec.ModelName,
+			ArtifactSHA256: cfg.WhisperSidecarSpec.SHA256,
+			// The sidecar transcodes channel audio exactly as the exec-per-call path does,
+			// so it needs the same operator-configured ffmpeg (see normalizeWhisperAudio).
+			FFmpegPath: cfg.FFmpegPath,
+		})
 		return nil
 	}
 	switch cfg.STTBackend {

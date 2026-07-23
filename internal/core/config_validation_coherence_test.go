@@ -1,15 +1,55 @@
 package core
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
+
+// enableWhisperSidecarPrerequisites satisfies the two conditions an enabled sidecar
+// needs before the PINNING rule is even reachable: voice must be on, and the platform
+// must be one the release packages a whisper-server for. The pinning tests are about the
+// spec, not about which machine runs them, so both are pinned here rather than left to
+// the host - otherwise every spec test below is green on CI's linux and red on a
+// maintainer's mac.
+func enableWhisperSidecarPrerequisites(t *testing.T, cfg *Config) {
+	t.Helper()
+	cfg.Voice.Enabled = true
+	setWhisperSidecarPackaged(t, true)
+}
+
+// setWhisperSidecarPackaged forces the platform predicate for one test and restores it
+// afterwards, so both branches of the packaging rule are exercised on every platform.
+func setWhisperSidecarPackaged(t *testing.T, packaged bool) {
+	t.Helper()
+	previous := whisperSidecarPackaged
+	whisperSidecarPackaged = func() bool { return packaged }
+	t.Cleanup(func() { whisperSidecarPackaged = previous })
+}
+
+// installWhisperSidecarBinary puts a whisper-server exactly where the daemon looks for
+// this config's instance, and points the config's instance dir at a temp directory so
+// the test never touches the operator's real one.
+func installWhisperSidecarBinary(t *testing.T, cfg *Config) {
+	t.Helper()
+	dir := t.TempDir()
+	cfg.Database.Path = filepath.Join(dir, "state.db")
+	binPath := WhisperSidecarBinaryPath(dir)
+	if err := os.MkdirAll(filepath.Dir(binPath), 0o755); err != nil {
+		t.Fatalf("mkdir whisper bin dir: %v", err)
+	}
+	if err := os.WriteFile(binPath, []byte("whisper-server"), 0o755); err != nil {
+		t.Fatalf("write whisper-server: %v", err)
+	}
+}
 
 // A whisper sidecar enabled with a fully pinned spec is coherent and must pass. This is
 // the positive-path companion to the rejection cases below: the coherence rule must not
 // misfire on a valid, fully-configured sidecar.
 func TestConfig_Validate_WhisperSidecarEnabledConfiguredPasses(t *testing.T) {
 	cfg := DefaultConfig()
+	enableWhisperSidecarPrerequisites(t, &cfg)
 	cfg.Voice.WhisperSidecarEnable = true
 	cfg.Voice.WhisperSidecarRepo = "ggerganov/whisper.cpp"
 	cfg.Voice.WhisperSidecarRevision = "0123456789abcdef0123456789abcdef01234567"
@@ -26,6 +66,7 @@ func TestConfig_Validate_WhisperSidecarEnabledConfiguredPasses(t *testing.T) {
 // config time, not surface later as a runtime timeout when the sidecar can't provision.
 func TestConfig_Validate_WhisperSidecarEnabledMissingSHA256Rejected(t *testing.T) {
 	cfg := DefaultConfig()
+	enableWhisperSidecarPrerequisites(t, &cfg)
 	cfg.Voice.WhisperSidecarEnable = true
 	cfg.Voice.WhisperSidecarRepo = "ggerganov/whisper.cpp"
 	cfg.Voice.WhisperSidecarRevision = "0123456789abcdef0123456789abcdef01234567"
@@ -45,6 +86,7 @@ func TestConfig_Validate_WhisperSidecarEnabledMissingSHA256Rejected(t *testing.T
 // is what every transcript names for forensics (see WhisperSpec.IsConfigured).
 func TestConfig_Validate_WhisperSidecarEnabledMissingModelNameRejected(t *testing.T) {
 	cfg := DefaultConfig()
+	enableWhisperSidecarPrerequisites(t, &cfg)
 	cfg.Voice.WhisperSidecarEnable = true
 	cfg.Voice.WhisperSidecarRepo = "ggerganov/whisper.cpp"
 	cfg.Voice.WhisperSidecarRevision = "0123456789abcdef0123456789abcdef01234567"
@@ -66,6 +108,7 @@ func TestConfig_Validate_WhisperSidecarEnabledMissingModelNameRejected(t *testin
 // unconditionally would pass every other test here.
 func TestConfig_Validate_WhisperSidecarEnabledURLWithoutRevisionPasses(t *testing.T) {
 	cfg := DefaultConfig()
+	enableWhisperSidecarPrerequisites(t, &cfg)
 	cfg.Voice.WhisperSidecarEnable = true
 	cfg.Voice.WhisperSidecarRepo = "ggerganov/whisper.cpp"
 	cfg.Voice.WhisperSidecarURL = "https://example.com/ggml-base.en.bin"
@@ -87,6 +130,7 @@ func TestConfig_Validate_WhisperSidecarEnabledURLWithoutRevisionPasses(t *testin
 // pushed into pinning a model.
 func TestConfig_Validate_WhisperSidecarEnabledNamesEveryMissingField(t *testing.T) {
 	cfg := DefaultConfig()
+	enableWhisperSidecarPrerequisites(t, &cfg)
 	cfg.Voice.WhisperSidecarEnable = true
 	cfg.Voice.WhisperSidecarRepo = "ggerganov/whisper.cpp"
 	cfg.Voice.WhisperSidecarRevision = "0123456789abcdef0123456789abcdef01234567"
@@ -116,5 +160,75 @@ func TestConfig_Validate_WhisperSidecarDisabledPartiallyConfiguredPasses(t *test
 	// Every other pin field left empty: an incomplete spec that is never provisioned.
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("disabled + partially configured whisper sidecar must pass, got: %v", err)
+	}
+}
+
+// The sidecar is a voice backend, so enabling it while [voice].enabled is false is
+// incoherent in the way that costs the most: the daemon would provision a 150-500MB
+// model, spawn whisper-server and bind two loopback ports, while readiness,
+// LocalBackendProblems and the mechanic all return early on voice.enabled and report
+// NOTHING about any of it. The config surface is where that is caught, and the message
+// has to name the flag an operator must flip.
+func TestConfig_Validate_WhisperSidecarEnabledWithVoiceDisabledRejected(t *testing.T) {
+	cfg := DefaultConfig()
+	setWhisperSidecarPackaged(t, true)
+	cfg.Voice.Enabled = false
+	cfg.Voice.WhisperSidecarEnable = true
+	cfg.Voice.WhisperSidecarRepo = "ggerganov/whisper.cpp"
+	cfg.Voice.WhisperSidecarRevision = "0123456789abcdef0123456789abcdef01234567"
+	cfg.Voice.WhisperSidecarFile = "ggml-base.en.bin"
+	cfg.Voice.WhisperSidecarSHA256 = "deadbeef"
+	cfg.Voice.WhisperSidecarModelName = "whisper-base.en"
+	err := cfg.Validate()
+	if err == nil {
+		t.Fatal("expected coherence error: whisper sidecar enabled while voice is disabled")
+	}
+	if !strings.Contains(err.Error(), "voice.enabled = true") {
+		t.Errorf("error must name the gate the operator has to satisfy; got: %v", err)
+	}
+}
+
+// On a platform no release packages a whisper-server for, enabling the sidecar does not
+// degrade speech-to-text - it removes it, because an enabled sidecar IS the transcriber
+// and nothing falls back. The config surface must refuse to advertise a capability that
+// cannot exist here rather than let an operator turn transcription off by following the
+// documentation.
+func TestConfig_Validate_WhisperSidecarEnabledUnpackagedPlatformRejected(t *testing.T) {
+	cfg := DefaultConfig()
+	setWhisperSidecarPackaged(t, false)
+	cfg.Database.Path = filepath.Join(t.TempDir(), "state.db") // no whisper-server installed
+	cfg.Voice.Enabled = true
+	cfg.Voice.WhisperSidecarEnable = true
+	cfg.Voice.WhisperSidecarRepo = "ggerganov/whisper.cpp"
+	cfg.Voice.WhisperSidecarRevision = "0123456789abcdef0123456789abcdef01234567"
+	cfg.Voice.WhisperSidecarFile = "ggml-base.en.bin"
+	cfg.Voice.WhisperSidecarSHA256 = "deadbeef"
+	cfg.Voice.WhisperSidecarModelName = "whisper-base.en"
+	err := cfg.Validate()
+	if err == nil {
+		t.Fatal("expected coherence error: whisper sidecar enabled where no whisper-server is packaged or installed")
+	}
+	if !strings.Contains(err.Error(), WhisperServerBinaryName) {
+		t.Errorf("error must name the binary and where it is expected; got: %v", err)
+	}
+}
+
+// The packaging rule refuses a capability that CANNOT exist, never one that demonstrably
+// does. An operator who built whisper-server themselves and put it where the daemon
+// looks has proven the capability exists on this box, so the refusal must lift; without
+// this case the rule would be indistinguishable from a blanket platform ban.
+func TestConfig_Validate_WhisperSidecarEnabledUnpackagedPlatformWithInstalledBinaryPasses(t *testing.T) {
+	cfg := DefaultConfig()
+	setWhisperSidecarPackaged(t, false)
+	installWhisperSidecarBinary(t, &cfg)
+	cfg.Voice.Enabled = true
+	cfg.Voice.WhisperSidecarEnable = true
+	cfg.Voice.WhisperSidecarRepo = "ggerganov/whisper.cpp"
+	cfg.Voice.WhisperSidecarRevision = "0123456789abcdef0123456789abcdef01234567"
+	cfg.Voice.WhisperSidecarFile = "ggml-base.en.bin"
+	cfg.Voice.WhisperSidecarSHA256 = "deadbeef"
+	cfg.Voice.WhisperSidecarModelName = "whisper-base.en"
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("an installed whisper-server must satisfy the packaging rule, got: %v", err)
 	}
 }

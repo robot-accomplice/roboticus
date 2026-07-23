@@ -86,7 +86,7 @@ func TestWhisperServerTranscriber_SuccessNamesConfiguredModel(t *testing.T) {
 	server := newWhisperServerStub(t, testWhisperServerModel, testWhisperServerDigest, &inferenceCalled)
 	defer server.Close()
 
-	transcriber := NewWhisperServerTranscriber(server.URL, testWhisperServerModel, testWhisperServerDigest, server.Client())
+	transcriber := NewWhisperServerTranscriber(WhisperServerConfig{BaseURL: server.URL, ModelName: testWhisperServerModel, ArtifactSHA256: testWhisperServerDigest, Client: server.Client()})
 	result, err := transcriber.Transcribe(context.Background(), TranscriptionRequest{
 		Audio:         []byte("fake-audio-bytes"),
 		Format:        AudioWav,
@@ -125,7 +125,7 @@ func TestWhisperServerTranscriber_UnattestedEndpointGetsNoAudio(t *testing.T) {
 	server := newWhisperServerStub(t, "", "", &inferenceCalled)
 	defer server.Close()
 
-	transcriber := NewWhisperServerTranscriber(server.URL, testWhisperServerModel, testWhisperServerDigest, server.Client())
+	transcriber := NewWhisperServerTranscriber(WhisperServerConfig{BaseURL: server.URL, ModelName: testWhisperServerModel, ArtifactSHA256: testWhisperServerDigest, Client: server.Client()})
 	result, err := transcriber.Transcribe(context.Background(), TranscriptionRequest{
 		Audio:  []byte("fake-audio-bytes"),
 		Format: AudioWav,
@@ -151,7 +151,7 @@ func TestWhisperServerTranscriber_ArtifactDigestMismatchFailsClosed(t *testing.T
 	server := newWhisperServerStub(t, testWhisperServerModel, testWhisperServerOtherDigest, &inferenceCalled)
 	defer server.Close()
 
-	transcriber := NewWhisperServerTranscriber(server.URL, testWhisperServerModel, testWhisperServerDigest, server.Client())
+	transcriber := NewWhisperServerTranscriber(WhisperServerConfig{BaseURL: server.URL, ModelName: testWhisperServerModel, ArtifactSHA256: testWhisperServerDigest, Client: server.Client()})
 	result, err := transcriber.Transcribe(context.Background(), TranscriptionRequest{
 		Audio:  []byte("fake-audio-bytes"),
 		Format: AudioWav,
@@ -179,7 +179,7 @@ func TestWhisperServerTranscriber_ModelMismatchFailsClosed(t *testing.T) {
 	server := newWhisperServerStub(t, testWhisperServerOtherModel, testWhisperServerDigest, &inferenceCalled)
 	defer server.Close()
 
-	transcriber := NewWhisperServerTranscriber(server.URL, testWhisperServerModel, testWhisperServerDigest, server.Client())
+	transcriber := NewWhisperServerTranscriber(WhisperServerConfig{BaseURL: server.URL, ModelName: testWhisperServerModel, ArtifactSHA256: testWhisperServerDigest, Client: server.Client()})
 	result, err := transcriber.Transcribe(context.Background(), TranscriptionRequest{
 		Audio:  []byte("fake-audio-bytes"),
 		Format: AudioWav,
@@ -208,7 +208,7 @@ func TestWhisperServerTranscriber_UnreachableFailsLoud(t *testing.T) {
 	baseURL := server.URL
 	server.Close() // connection now refused
 
-	transcriber := NewWhisperServerTranscriber(baseURL, testWhisperServerModel, testWhisperServerDigest, http.DefaultClient)
+	transcriber := NewWhisperServerTranscriber(WhisperServerConfig{BaseURL: baseURL, ModelName: testWhisperServerModel, ArtifactSHA256: testWhisperServerDigest, Client: http.DefaultClient})
 	result, err := transcriber.Transcribe(context.Background(), TranscriptionRequest{
 		Audio:  []byte("fake-audio-bytes"),
 		Format: AudioWav,
@@ -228,7 +228,7 @@ func TestWhisperServerTranscriber_ServerErrorFailsLoud(t *testing.T) {
 	}))
 	defer server.Close()
 
-	transcriber := NewWhisperServerTranscriber(server.URL, testWhisperServerModel, testWhisperServerDigest, server.Client())
+	transcriber := NewWhisperServerTranscriber(WhisperServerConfig{BaseURL: server.URL, ModelName: testWhisperServerModel, ArtifactSHA256: testWhisperServerDigest, Client: server.Client()})
 	result, err := transcriber.Transcribe(context.Background(), TranscriptionRequest{
 		Audio:  []byte("fake-audio-bytes"),
 		Format: AudioWav,
@@ -258,7 +258,7 @@ func TestWhisperServerTranscriber_InferenceServerErrorFailsLoud(t *testing.T) {
 	})
 	defer server.Close()
 
-	transcriber := NewWhisperServerTranscriber(server.URL, testWhisperServerModel, testWhisperServerDigest, server.Client())
+	transcriber := NewWhisperServerTranscriber(WhisperServerConfig{BaseURL: server.URL, ModelName: testWhisperServerModel, ArtifactSHA256: testWhisperServerDigest, Client: server.Client()})
 	result, err := transcriber.Transcribe(context.Background(), TranscriptionRequest{
 		Audio:  []byte("fake-audio-bytes"),
 		Format: AudioWav,
@@ -288,7 +288,7 @@ func TestWhisperServerTranscriber_EmptyTranscriptFailsLoud(t *testing.T) {
 	})
 	defer server.Close()
 
-	transcriber := NewWhisperServerTranscriber(server.URL, testWhisperServerModel, testWhisperServerDigest, server.Client())
+	transcriber := NewWhisperServerTranscriber(WhisperServerConfig{BaseURL: server.URL, ModelName: testWhisperServerModel, ArtifactSHA256: testWhisperServerDigest, Client: server.Client()})
 	result, err := transcriber.Transcribe(context.Background(), TranscriptionRequest{
 		Audio:  []byte("fake-audio-bytes"),
 		Format: AudioWav,
@@ -309,7 +309,7 @@ func TestWhisperServerTranscriber_EmptyTranscriptFailsLoud(t *testing.T) {
 }
 
 func TestWhisperServerTranscriber_EmptyAudioRejected(t *testing.T) {
-	transcriber := NewWhisperServerTranscriber("http://127.0.0.1:0", testWhisperServerModel, testWhisperServerDigest, http.DefaultClient)
+	transcriber := NewWhisperServerTranscriber(WhisperServerConfig{BaseURL: "http://127.0.0.1:0", ModelName: testWhisperServerModel, ArtifactSHA256: testWhisperServerDigest, Client: http.DefaultClient})
 	result, err := transcriber.Transcribe(context.Background(), TranscriptionRequest{Format: AudioWav})
 	if result != nil {
 		t.Fatalf("result = %#v, want nil for empty audio", result)

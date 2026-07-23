@@ -141,7 +141,7 @@ per_provider_timeout_seconds = 30
 ### `[models.local_chat_host]` - Bundled Chat Host
 
 The optional roboticus-managed `llama-server` that serves generation locally from a
-SHA-pinned chat GGUF (registered as the `bundled-chat` / `bundled-llama.cpp` provider).
+SHA-pinned chat GGUF (registered as the `bundled-llama.cpp` provider; the retired `bundled-chat` prefix is migrated away by config repair).
 Off until enabled; `roboticus setup` writes it when you accept a local model. Tuning
 fields left at `0` are host-derived by the mechanic (see the Local Models wiki).
 
@@ -171,6 +171,51 @@ the `source` control param) to browse and install from
 artifacts and hosts the file bytes with a published per-file SHA-256. Either way the
 download is fail-closed verified against that hash before the model is pinned, so the
 source of the bytes is untrusted and the content hash is the control.
+
+---
+
+### `[voice]` whisper sidecar - Bundled Speech-To-Text Host
+
+The speech-to-text sibling of the bundled chat host: an optional roboticus-managed
+`whisper-server` that transcribes locally from a SHA-pinned ggml model, instead of
+running the operator's own `whisper-cli` once per clip. Off until enabled.
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `whisper_sidecar_enable` | bool | `false` | Enable the bundled whisper.cpp sidecar. Requires `voice.enabled = true`. |
+| `whisper_sidecar_repo` | string | - | Pinned model repo (for example `ggerganov/whisper.cpp`). |
+| `whisper_sidecar_revision` | string | - | Pinned repo revision. Optional when `whisper_sidecar_url` is set. |
+| `whisper_sidecar_file` | string | - | Pinned model filename (for example `ggml-base.en.bin`). |
+| `whisper_sidecar_sha256` | string | - | Content hash the download is fail-closed verified against, and the digest the endpoint must attest. |
+| `whisper_sidecar_model_name` | string | - | The name every transcript is attributed to. |
+| `whisper_sidecar_url` | string | - | Overrides the download URL for a model installed from an alternative source. |
+
+```toml
+[voice]
+enabled = true
+whisper_sidecar_enable = true
+whisper_sidecar_repo = "ggerganov/whisper.cpp"
+whisper_sidecar_revision = "<commit sha>"
+whisper_sidecar_file = "ggml-base.en.bin"
+whisper_sidecar_sha256 = "<sha256 of that file>"
+whisper_sidecar_model_name = "whisper-base.en"
+```
+
+**It overrides `stt_backend`, and it does not fall back.** When the sidecar is enabled it
+IS the transcriber, whatever `voice.stt_backend` names. If it cannot run - the binary is
+not installed, the model failed to provision, the endpoint is not serving, or the endpoint
+does not attest the pinned digest - transcription REFUSES rather than quietly switching to
+the exec-per-call `whisper.cpp` binary or to a cloud backend. That is deliberate: an
+operator who pinned a local model does not silently get a different one, or a remote one.
+`roboticus mechanic` reports an unusable sidecar and says that nothing takes over.
+
+**Platform support.** whisper.cpp publishes prebuilt `whisper-server` binaries for
+Linux (x64, arm64) and Windows x64 only, so the release carries a `roboticus-whisper-*`
+asset for exactly those platforms; `roboticus upgrade` installs it beside the embedder
+runtime. On macOS there is no upstream binary to package, so `roboticus config validate`
+refuses `whisper_sidecar_enable` there unless you have built `whisper-server` yourself and
+installed it at `<instance dir>/whisper/bin/whisper-server` - the refusal exists so
+enabling the sidecar can never turn speech-to-text off by following this page.
 
 ---
 

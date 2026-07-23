@@ -90,8 +90,11 @@ printf '{"text":"normalized telegram voice note","result":{"language":"en"}}' > 
 	if err != nil {
 		t.Fatalf("read whisper input path: %v", err)
 	}
-	if !strings.HasSuffix(string(whisperInput), "input-normalized.wav") {
-		t.Fatalf("whisper input = %q, want normalized wav", string(whisperInput))
+	// The ogg the channel delivered must never reach whisper.cpp: the file it is handed
+	// is the wav the shared normalizer produced (normalizeWhisperAudio), so a .wav
+	// extension on an ogg request is exactly the proof that the transcode happened.
+	if !strings.HasSuffix(string(whisperInput), "."+string(AudioWav)) {
+		t.Fatalf("whisper input = %q, want the normalized wav rather than the source ogg", string(whisperInput))
 	}
 	ffmpegArgs, err := os.ReadFile(ffmpegArgsPath)
 	if err != nil {

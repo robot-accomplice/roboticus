@@ -11,14 +11,11 @@ import (
 	"time"
 
 	"roboticus/internal/core"
-	"roboticus/internal/mediadevices"
 )
 
 const (
-	whisperInputPrefix         = "input"
-	whisperNormalizedInputName = "input-normalized.wav"
-	whisperTranscriptPrefix    = "transcript"
-	ffmpegPCM16Codec           = "pcm_s16le"
+	whisperInputPrefix      = "input"
+	whisperTranscriptPrefix = "transcript"
 )
 
 type WhisperCPPConfig struct {
@@ -89,17 +86,20 @@ func (w *WhisperCPPTranscriber) Transcribe(ctx context.Context, req Transcriptio
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 
-	ext := strings.TrimPrefix(string(req.Format), ".")
-	if ext == "" {
-		ext = "wav"
-	}
-	audioPath := filepath.Join(dir, whisperInputPrefix+"."+ext)
-	if err := os.WriteFile(audioPath, req.Audio, 0o600); err != nil {
-		return nil, classify(FailureInvalidAudio, fmt.Errorf("write whisper audio input: %w", err))
-	}
-	audioPath, err = w.normalizeInput(ctx, audioPath, req.Format, dir)
+	// Normalization is shared with the bundled sidecar (normalizeWhisperAudio): one rule
+	// for what whisper.cpp can be handed, one ffmpeg resolver, one unsupported-format
+	// refusal. The file written below is therefore always something whisper.cpp reads.
+	audio, format, err := normalizeWhisperAudio(ctx, w.ffmpegPath, req.Audio, req.Format)
 	if err != nil {
 		return nil, err
+	}
+	ext := strings.TrimPrefix(string(format), ".")
+	if ext == "" {
+		ext = string(AudioWav)
+	}
+	audioPath := filepath.Join(dir, whisperInputPrefix+"."+ext)
+	if err := os.WriteFile(audioPath, audio, 0o600); err != nil {
+		return nil, classify(FailureInvalidAudio, fmt.Errorf("write whisper audio input: %w", err))
 	}
 	outPrefix := filepath.Join(dir, whisperTranscriptPrefix)
 	cmd := exec.CommandContext(ctx, w.executablePath,
@@ -132,43 +132,6 @@ func (w *WhisperCPPTranscriber) Transcribe(ctx context.Context, req Transcriptio
 		Format:        req.Format,
 		SourceChannel: req.SourceChannel,
 	}, nil
-}
-
-func (w *WhisperCPPTranscriber) normalizeInput(ctx context.Context, inputPath string, format AudioFormat, dir string) (string, error) {
-	switch format {
-	case "", AudioWav, AudioAIFF, AudioPCM:
-		return inputPath, nil
-	case AudioOgg, AudioOpus, AudioMP3, AudioWebM:
-		ffmpegPath, err := mediadevices.ResolveFFmpeg(w.ffmpegPath)
-		if err != nil {
-			return "", classify(FailureUnavailable, fmt.Errorf("ffmpeg is required to normalize %s audio before whisper.cpp transcription: %w", format, err))
-		}
-		outputPath := filepath.Join(dir, whisperNormalizedInputName)
-		output, err := exec.CommandContext(ctx, ffmpegPath, buildFFmpegNormalizeArgs(inputPath, outputPath)...).CombinedOutput()
-		if err != nil {
-			return "", classify(FailureBackendFailed, fmt.Errorf("ffmpeg audio normalization failed: %w: %s", err, strings.TrimSpace(string(output))))
-		}
-		if info, err := os.Stat(outputPath); err != nil {
-			return "", classify(FailureBackendFailed, fmt.Errorf("ffmpeg audio normalization did not produce %q: %w", outputPath, err))
-		} else if info.Size() == 0 {
-			return "", classify(FailureInvalidAudio, fmt.Errorf("ffmpeg audio normalization produced empty audio"))
-		}
-		return outputPath, nil
-	default:
-		return "", classify(FailureUnsupported, fmt.Errorf("unsupported audio format %q for whisper.cpp transcription", format))
-	}
-}
-
-func buildFFmpegNormalizeArgs(inputPath, outputPath string) []string {
-	return []string{
-		"-hide_banner",
-		"-loglevel", "error",
-		"-i", inputPath,
-		"-ar", ffmpegAudioSampleRate,
-		"-ac", ffmpegAudioChannels,
-		"-c:a", ffmpegPCM16Codec,
-		"-y", outputPath,
-	}
 }
 
 func parseWhisperCPPJSON(raw []byte) (text, language string, duration, confidence float64, err error) {

@@ -215,7 +215,7 @@ func TestWhisperSidecar_TranscribesThroughTheDaemonOwnedEndpoint(t *testing.T) {
 		t.Errorf("whisper-server argv %q must name the pinned model %q and the upstream port %d", argv, wantModel, upstreamPort)
 	}
 
-	res, err := voice.NewWhisperServerTranscriber(baseURL, cfg.Voice.WhisperSidecarModelName, cfg.Voice.WhisperSidecarSHA256, nil).
+	res, err := voice.NewWhisperServerTranscriber(voice.WhisperServerConfig{BaseURL: baseURL, ModelName: cfg.Voice.WhisperSidecarModelName, ArtifactSHA256: cfg.Voice.WhisperSidecarSHA256, Client: nil}).
 		Transcribe(ctx, voice.TranscriptionRequest{Audio: []byte("RIFF-audio"), Format: voice.AudioWav})
 	if err != nil {
 		t.Fatalf("transcribe through the daemon-owned endpoint: %v", err)
@@ -227,14 +227,14 @@ func TestWhisperSidecar_TranscribesThroughTheDaemonOwnedEndpoint(t *testing.T) {
 		t.Errorf("transcript attributed to backend %q model %q, want %q/%q", res.Backend, res.Model, voice.BackendBundledWhisper, cfg.Voice.WhisperSidecarModelName)
 	}
 
-	if _, err := voice.NewWhisperServerTranscriber(baseURL, "some-other-whisper", cfg.Voice.WhisperSidecarSHA256, nil).
+	if _, err := voice.NewWhisperServerTranscriber(voice.WhisperServerConfig{BaseURL: baseURL, ModelName: "some-other-whisper", ArtifactSHA256: cfg.Voice.WhisperSidecarSHA256, Client: nil}).
 		Transcribe(ctx, voice.TranscriptionRequest{Audio: []byte("RIFF-audio"), Format: voice.AudioWav}); err == nil {
 		t.Fatal("a transcriber pinned to a different model must be refused by the attested /health, not served")
 	}
 	// The digest half of the same refusal, and the one that can fail for a REAL in-process
 	// reason: the caller's pin is a different artifact than the bytes the daemon measured.
 	otherDigest := strings.Repeat("a", len(cfg.Voice.WhisperSidecarSHA256))
-	if _, err := voice.NewWhisperServerTranscriber(baseURL, cfg.Voice.WhisperSidecarModelName, otherDigest, nil).
+	if _, err := voice.NewWhisperServerTranscriber(voice.WhisperServerConfig{BaseURL: baseURL, ModelName: cfg.Voice.WhisperSidecarModelName, ArtifactSHA256: otherDigest, Client: nil}).
 		Transcribe(ctx, voice.TranscriptionRequest{Audio: []byte("RIFF-audio"), Format: voice.AudioWav}); err == nil {
 		t.Fatal("a transcriber pinned to a different artifact digest must be refused by the attested /health, not served")
 	}

@@ -2,6 +2,7 @@ package core
 
 import (
 	"fmt"
+	"runtime"
 	"strings"
 )
 
@@ -53,19 +54,43 @@ func isBundledChatRoute(spec string) bool {
 	return strings.HasPrefix(s, BundledChatRoutePrefix) || strings.HasPrefix(s, LegacyBundledChatRoutePrefix)
 }
 
-// validateVoiceCoherence rejects a whisper sidecar that is enabled but not usably
-// pinned - the whisper-sidecar analogue of validateModelsCoherence's bundled-chat rule:
-// same failure class (an enabled-but-unconfigured runtime dependency), same fix (fail
-// at config-validate time instead of a runtime timeout when the sidecar can't
-// provision). A disabled sidecar with an unconfigured spec is the ordinary "no whisper
-// sidecar" state and is not an error.
+// validateVoiceCoherence rejects a whisper sidecar that is enabled but cannot work -
+// the whisper-sidecar analogue of validateModelsCoherence's bundled-chat rule: same
+// failure class (an enabled runtime dependency that cannot serve), same fix (fail at
+// config-validate time instead of a silent runtime dead end). A disabled sidecar is the
+// ordinary "no whisper sidecar" state and is never an error, whatever else is unset.
 //
-// The requirement itself is not restated here: WhisperSpec.missingConfigFields owns it,
-// this reads "configured" as an empty missing-list and hands the same list back to the
-// operator as the remediation.
+// Three ways an enabled sidecar cannot work, in the order an operator hits them: voice
+// itself is off, no whisper-server can exist on this platform, or the pinned artifact is
+// incomplete. All three matter more here than for any other backend because an enabled
+// sidecar is THE transcriber with no fallback (voice.configureTranscriber), so each of
+// them means no speech-to-text at all rather than a degraded one.
+//
+// The pinning requirement itself is not restated here: WhisperSpec.missingConfigFields
+// owns it, this reads "configured" as an empty missing-list and hands the same list back
+// to the operator as the remediation.
 func (c *Config) validateVoiceCoherence() error {
 	if !c.Voice.WhisperSidecarEnable {
 		return nil
+	}
+	// The sidecar is a VOICE backend, and every other voice surface is gated on
+	// [voice].enabled: readiness returns nothing, LocalBackendProblems returns nothing,
+	// and the mechanic reports nothing while it is false. A daemon that provisioned a
+	// model, spawned whisper-server and bound two loopback ports underneath all of that
+	// silence would be running work no surface admits exists. One gate, stated once:
+	// whisper_sidecar_enable requires voice.enabled. It is enforced here so the operator
+	// is told at config time, and again in the daemon (startWhisperSidecar) because a
+	// hand-edited or partially-migrated config reaches the daemon without passing here.
+	if !c.Voice.Enabled {
+		return fmt.Errorf("%w: [voice].whisper_sidecar_enable is true but [voice].enabled is false; the sidecar is a voice backend and every readiness, mechanic and status surface reports nothing while voice is off; set voice.enabled = true (or set voice.whisper_sidecar_enable = false)", ErrConfig)
+	}
+	// Refuse to advertise a capability that cannot exist on this box: no release carries
+	// a whisper-server for this platform, and none is installed, so enabling the sidecar
+	// would select it as THE transcriber (voice.configureTranscriber has no fallback by
+	// design) and turn speech-to-text off entirely.
+	if !whisperSidecarPackaged() && !c.whisperSidecarBinaryPresent() {
+		return fmt.Errorf("%w: [voice].whisper_sidecar_enable is true but no whisper-server is packaged for %s/%s and none is installed at %s; the enabled sidecar is the only speech-to-text path, so this would disable transcription entirely; install a whisper-server there (or set voice.whisper_sidecar_enable = false)",
+			ErrConfig, runtime.GOOS, runtime.GOARCH, WhisperSidecarBinaryPath(InstanceDir(c)))
 	}
 	missing := c.Voice.WhisperSidecarSpec().missingConfigFields()
 	if len(missing) == 0 {

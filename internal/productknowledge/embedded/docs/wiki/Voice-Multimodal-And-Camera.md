@@ -13,6 +13,53 @@ audio after the normal response exists.
 The first local speech-to-text candidate is `whisper.cpp`, behind a pluggable
 runtime interface. It is not the only possible STT backend.
 
+whisper.cpp can run two ways. The original is exec-per-call: Roboticus runs the
+operator's own `whisper-cli` binary once per audio clip, using
+`voice.whisper_path` and `voice.whisper_model_path`. The second is the **bundled
+whisper sidecar**, described next, which is a daemon-owned long-running
+`whisper-server` process instead of a subprocess per clip, and needs no
+operator-installed binary or model.
+
+### Bundled whisper sidecar
+
+Turn it on with `voice.whisper_sidecar_enable = true` (it also requires
+`voice.enabled = true`; `roboticus config validate` rejects the combination
+otherwise). The daemon then provisions a SHA-pinned ggml model, launches
+`whisper-server`, and fronts it with a loopback endpoint that Roboticus owns.
+
+The model is pinned by the same fail-closed fields the chat GGUF uses:
+`whisper_sidecar_repo`, `whisper_sidecar_revision` (or `whisper_sidecar_url`),
+`whisper_sidecar_file`, `whisper_sidecar_sha256`, and
+`whisper_sidecar_model_name` - the name every transcript is attributed to. The
+download is verified against the SHA-256 before `whisper-server` is allowed to
+load it, and the daemon-owned endpoint ATTESTS the digest it measured off the
+file on disk. The transcriber refuses to send audio to an endpoint that cannot
+produce that attestation, so a stock `whisper-server` or any other listener that
+happens to hold the port receives nothing.
+
+Two things to know before enabling it:
+
+- **It overrides `stt_backend` and it does not fall back.** With the sidecar
+  enabled it IS the transcriber, whatever `voice.stt_backend` names. If it
+  cannot run - the binary is missing, the model failed to provision, the
+  endpoint is not serving, or it attests a different artifact - transcription
+  REFUSES rather than quietly switching to the exec-per-call binary or to a
+  cloud backend. `roboticus mechanic` reports the reason and states that nothing
+  takes over.
+- **Platform support.** whisper.cpp publishes prebuilt `whisper-server` binaries
+  for Linux (x64, arm64) and Windows x64 only, so the release ships a
+  `roboticus-whisper-*` asset for exactly those platforms and `roboticus
+  upgrade` installs it. On macOS there is no upstream binary to package, so
+  `roboticus config validate` refuses `whisper_sidecar_enable` unless you have
+  built `whisper-server` yourself and installed it at
+  `<instance dir>/whisper/bin/whisper-server`.
+
+Channel audio is prepared identically on both paths: Telegram, Signal and
+WhatsApp voice notes arrive as ogg/opus, and Roboticus transcodes ogg, opus, mp3
+and webm to 16 kHz mono PCM16 through `ffmpeg` (`voice.ffmpeg_path`, or `ffmpeg`
+on PATH) before transcription. A container with no transcode rule is refused as
+unsupported rather than handed to whisper.cpp.
+
 The first local cross-platform text-to-speech candidate is `piper`, behind the
 same runtime synthesis interface. `macos_say` is allowed as a Darwin-only
 convenience proof, but it is not sufficient evidence for platform-agnostic

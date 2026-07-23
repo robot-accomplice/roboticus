@@ -13,6 +13,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"roboticus/internal/core"
 	"roboticus/internal/productknowledge"
 )
 
@@ -106,6 +107,7 @@ type installedContent struct {
 	ProductKnowledge *contentRecord `json:"product_knowledge,omitempty"`
 	VoiceRuntime     *contentRecord `json:"voice_runtime,omitempty"`
 	EmbedderRuntime  *contentRecord `json:"embedder_runtime,omitempty"`
+	WhisperRuntime   *contentRecord `json:"whisper_runtime,omitempty"`
 }
 
 type contentRecord struct {
@@ -140,6 +142,11 @@ const (
 	// must contain — both matching internal/llm.SidecarBinaryPath.
 	embedderRuntimeSubdir     = "embedder"
 	embedderRuntimeServerName = "llama-server"
+
+	// whisperRuntimeSubdir is the install root for the bundled whisper.cpp speech-to-text
+	// sidecar (under ConfigDir), matching core.WhisperSidecarDirName; the binary it must
+	// contain is core.WhisperServerBinaryName, which is what the daemon launches.
+	whisperRuntimeSubdir = core.WhisperSidecarDirName
 )
 
 func ResolveRegistryURL(configPath string) string {
@@ -224,6 +231,12 @@ func runUpdateAll(ctx context.Context, currentVersion, pinnedVersion string, yes
 		embedderRuntimeChanged = false
 	}
 
+	whisperRuntimeChanged, whisperRuntimeErr := applyWhisperRuntimeUpdate(ctx, rel)
+	if whisperRuntimeErr != nil {
+		cmdutil.PrintWarn("whisper runtime provisioning FAILED (the bundled speech-to-text sidecar cannot run until re-provisioned): %v", whisperRuntimeErr)
+		whisperRuntimeChanged = false
+	}
+
 	state, err := loadUpdateState()
 	if err != nil {
 		return err
@@ -245,15 +258,15 @@ func runUpdateAll(ctx context.Context, currentVersion, pinnedVersion string, yes
 		printRepairActions(os.Stdout, postflight.Actions, printedRepairs, false)
 	}
 
-	if !binaryChanged && !providersChanged && !skillsChanged && !productKnowledgeChanged && !voiceRuntimeChanged && !embedderRuntimeChanged {
+	if !binaryChanged && !providersChanged && !skillsChanged && !productKnowledgeChanged && !voiceRuntimeChanged && !embedderRuntimeChanged && !whisperRuntimeChanged {
 		cmdutil.PrintOK("Already up to date")
 	}
 	// Fail loud: the binary and content packs are now persisted, but a runtime
-	// (embedder/voice) that failed to provision must surface as a non-zero exit
+	// (embedder/voice/whisper) that failed to provision must surface as a non-zero exit
 	// rather than a swallowed warning, so a degraded agent is never reported as a
 	// clean upgrade. State and cleanup above already ran, so this is loud without
 	// being a half-upgrade abort.
-	return runtimeRefreshError(voiceRuntimeErr, embedderRuntimeErr)
+	return runtimeRefreshError(voiceRuntimeErr, embedderRuntimeErr, whisperRuntimeErr)
 }
 
 // applyContentPacks runs the providers, skills, and product-knowledge pack
