@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"roboticus/internal/core"
+	"roboticus/internal/mediadevices"
 )
 
 const (
@@ -138,7 +139,7 @@ func (w *WhisperCPPTranscriber) normalizeInput(ctx context.Context, inputPath st
 	case "", AudioWav, AudioAIFF, AudioPCM:
 		return inputPath, nil
 	case AudioOgg, AudioOpus, AudioMP3, AudioWebM:
-		ffmpegPath, err := resolveFFmpegExecutable(w.ffmpegPath)
+		ffmpegPath, err := mediadevices.ResolveFFmpeg(w.ffmpegPath)
 		if err != nil {
 			return "", classify(FailureUnavailable, fmt.Errorf("ffmpeg is required to normalize %s audio before whisper.cpp transcription: %w", format, err))
 		}

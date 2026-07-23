@@ -3,7 +3,6 @@ package mediadevices
 import (
 	"context"
 	"fmt"
-	"os"
 	"os/exec"
 	"regexp"
 	"strings"
@@ -23,7 +22,7 @@ type AVFoundationDiscoverer struct {
 }
 
 func (d AVFoundationDiscoverer) ListDevices(ctx context.Context, opts Options) ([]Device, error) {
-	exe, err := resolveFFmpegExecutable(firstNonEmpty(opts.FFmpegPath, d.ExecutablePath))
+	exe, err := ResolveFFmpeg(firstNonEmpty(opts.FFmpegPath, d.ExecutablePath))
 	if err != nil {
 		return nil, err
 	}
@@ -82,20 +81,6 @@ func parseAVFoundationDevices(output string, opts Options) []Device {
 		}
 	}
 	return devices
-}
-
-func resolveFFmpegExecutable(configured string) (string, error) {
-	if strings.TrimSpace(configured) != "" {
-		if _, err := os.Stat(configured); err != nil {
-			return "", fmt.Errorf("configured ffmpeg executable %q unavailable: %w", configured, err)
-		}
-		return configured, nil
-	}
-	path, err := exec.LookPath(ffmpegBinary)
-	if err != nil {
-		return "", fmt.Errorf("ffmpeg executable not found on PATH")
-	}
-	return path, nil
 }
 
 func firstNonEmpty(values ...string) string {
