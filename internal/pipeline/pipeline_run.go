@@ -4,6 +4,7 @@ package pipeline
 import (
 	"context"
 	"roboticus/internal/core"
+	"roboticus/internal/proc"
 	"strings"
 	"time"
 
@@ -53,12 +54,17 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (outcome *O
 	ctx = core.WithDBWriter(ctx, core.DBWriterPipelinePersist)
 
 	pc := &pipelineContext{
-		cfg:   cfg,
-		input: input,
-		start: time.Now(),
-		tr:    NewTraceRecorder(),
-		dr:    NewTurnDiagnosticsRecorder("", "", cfg.ChannelLabel),
+		cfg:       cfg,
+		input:     input,
+		start:     time.Now(),
+		tr:        NewTraceRecorder(),
+		dr:        NewTurnDiagnosticsRecorder("", "", cfg.ChannelLabel),
+		procGroup: proc.NewTurnGroup(),
 	}
+	// Bind the turn's process-group set to the context every stage and every tool runs under. This
+	// is the writer side of finalizeTurn's reap: a tool that spawns a subprocess registers it here
+	// (proc.RunInTurn) and the turn reaps the whole tree on exit, however the turn ends.
+	ctx = proc.WithTurnGroup(ctx, pc.procGroup)
 	// A failing run returns a nil Outcome, which discards the session and turn at exactly the moment
 	// a caller most needs them: to ask the database what the turn actually DID before it stopped.
 	// Wrapped once here rather than at each `return nil, err`, so a stage added later is covered

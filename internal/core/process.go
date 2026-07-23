@@ -5,6 +5,8 @@ import (
 	"context"
 	"os/exec"
 	"time"
+
+	"roboticus/internal/proc"
 )
 
 // ProcessRunner abstracts subprocess execution. Enables mock injection
@@ -55,10 +57,17 @@ func (b *cappedBuffer) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// Run executes a subprocess and captures its (write-time-bounded) output. The
-// child runs in its own process group so a timeout/cancel kills the whole tree
-// (child + grandchildren, e.g. cargo -> rustc -> linker) rather than orphaning
-// grandchildren to PID 1.
+// Run executes a subprocess and captures its (write-time-bounded) output.
+//
+// The turn owns this process group so a cancelled turn reaps the whole tree, not just the direct
+// child. exec.CommandContext kills only the child, which leaves a shell's children and a browser's
+// renderers running after the turn that started them has gone. proc.RunInTurn puts the child in its
+// own group AND registers that group with the turn carried by ctx, which covers the case the
+// per-command cancel below cannot: a child that exits normally after spawning something long-lived
+// leaves it behind, and by then there is no command left for a context cancel to act on.
+//
+// Grouping is a Unix guarantee; on Windows proc.InGroup is a no-op and only the direct child is
+// killed (see internal/proc/group.go).
 func (r OSProcessRunner) Run(ctx context.Context, name string, args []string, dir string, env []string) ([]byte, []byte, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
@@ -68,13 +77,12 @@ func (r OSProcessRunner) Run(ctx context.Context, name string, args []string, di
 	if r.Sandbox != nil {
 		r.Sandbox(cmd)
 	}
-	configureProcessGroup(cmd)
-	cmd.Cancel = func() error { return killProcessGroup(cmd) }
+	cmd.Cancel = func() error { return proc.KillGroup(cmd.Process) }
 	cmd.WaitDelay = processWaitDelay
 	stdout := &cappedBuffer{limit: maxCapturedOutputBytes}
 	stderr := &cappedBuffer{limit: maxCapturedOutputBytes}
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
-	err := cmd.Run()
+	err := proc.RunInTurn(ctx, cmd)
 	return stdout.buf.Bytes(), stderr.buf.Bytes(), err
 }

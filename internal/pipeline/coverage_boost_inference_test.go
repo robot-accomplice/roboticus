@@ -13,7 +13,7 @@ import (
 )
 
 // ---------------------------------------------------------------------------
-// pipeline.go — guardOutcome, storeTrace
+// pipeline.go — guardOutcome, storeTraceWithArtifacts
 // ---------------------------------------------------------------------------
 
 func TestGuardOutcome_NoGuards(t *testing.T) {
@@ -62,12 +62,12 @@ func TestStoreTrace_WithStore(t *testing.T) {
 	// so there is nowhere to write and the call is a no-op. This used to be its own test, which
 	// could not fail -- with no store there is nothing to observe. It belongs here, where the very
 	// next lines prove the same call DOES write when a store exists.
-	(&Pipeline{store: nil}).storeTrace(context.Background(), tr, "s1", "turn-1", "api")
+	(&Pipeline{store: nil}).storeTraceWithArtifacts(context.Background(), tr, "s1", "turn-1", "api", nil)
 
 	// The trace must actually land. A pipeline_traces row is the recorded state an RCA reads to see
 	// which stage ran and how long it took, so a silently dropped trace is a hole in the evidence,
 	// not a cosmetic loss.
-	pipe.storeTrace(context.Background(), tr, "s1", "turn-1", "api")
+	pipe.storeTraceWithArtifacts(context.Background(), tr, "s1", "turn-1", "api", nil)
 
 	var n int
 	if err := store.QueryRowContext(context.Background(),
@@ -86,7 +86,7 @@ func TestStoreTrace_PersistsAuthoritativeTurnID(t *testing.T) {
 	tr.BeginSpan("test")
 	tr.EndSpan("ok")
 
-	pipe.storeTrace(context.Background(), tr, "s1", "turn-123", "api")
+	pipe.storeTraceWithArtifacts(context.Background(), tr, "s1", "turn-123", "api", nil)
 
 	var got string
 	if err := store.QueryRowContext(context.Background(), `SELECT turn_id FROM pipeline_traces ORDER BY created_at DESC LIMIT 1`).Scan(&got); err != nil {
@@ -107,7 +107,7 @@ func TestStoreTrace_PersistsWhenCallerContextCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	pipe.storeTrace(ctx, tr, "s1", "turn-canceled", "api")
+	pipe.storeTraceWithArtifacts(ctx, tr, "s1", "turn-canceled", "api", nil)
 
 	var got string
 	if err := store.QueryRowContext(context.Background(), `SELECT turn_id FROM pipeline_traces ORDER BY created_at DESC LIMIT 1`).Scan(&got); err != nil {

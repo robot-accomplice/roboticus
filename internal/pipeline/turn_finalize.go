@@ -19,7 +19,6 @@ import (
 
 	"roboticus/internal/agent"
 	"roboticus/internal/db"
-	"roboticus/internal/proc"
 )
 
 // finalizeTurn drives a turn to a terminal state. It runs on EVERY exit from Run: success, error,
@@ -127,18 +126,17 @@ func (p *Pipeline) storeTurnTrace(ctx context.Context, pc *pipelineContext, outc
 	p.storeTraceWithArtifacts(ctx, pc.tr, sessionID, pc.turnID, pc.cfg.ChannelLabel, outcome)
 }
 
-// reapTurnProcesses kills the turn's subprocess group and reports what happened. A turn that spawned
-// nothing reaps zero and succeeds.
+// reapTurnProcesses kills the process groups the turn's tools spawned and reports what happened. A
+// turn that spawned nothing reaps zero and succeeds, and so does a turn whose subprocesses all
+// exited on their own - a group with nothing left in it is not a failed reap.
 func (p *Pipeline) reapTurnProcesses(pc *pipelineContext) (int, bool) {
-	if pc.procGroup == nil {
-		return 0, true
+	reaped, err := pc.procGroup.Reap()
+	if err != nil {
+		log.Warn().Err(err).Str("turn", pc.turnID).Int("reaped", reaped).
+			Msg("pipeline: could not reap the turn's process groups; subprocesses may have survived")
+		return reaped, false
 	}
-	if err := proc.KillGroup(pc.procGroup); err != nil {
-		log.Warn().Err(err).Str("turn", pc.turnID).
-			Msg("pipeline: could not reap the turn's process group; subprocesses may have survived")
-		return 0, false
-	}
-	return 1, true
+	return reaped, true
 }
 
 // recordInterruption writes the forensic row. A write failure is logged and never propagated: the

@@ -173,12 +173,6 @@ func (p *Pipeline) embeddingClient() *llm.EmbeddingClient {
 	return p.embeddings
 }
 
-// storeTrace persists a pipeline trace to the database (best-effort).
-// If outcome is provided, also persists react_trace_json and inference_params_json.
-func (p *Pipeline) storeTrace(ctx context.Context, tr *TraceRecorder, sessionID, turnID, channel string) {
-	p.storeTraceWithArtifacts(ctx, tr, sessionID, turnID, channel, nil)
-}
-
 // storeTraceWithArtifacts persists a pipeline trace along with optional
 // ReactTrace and InferenceParams artifacts from the inference stage.
 func (p *Pipeline) storeTraceWithArtifacts(ctx context.Context, tr *TraceRecorder, sessionID, turnID, channel string, outcome *Outcome) {

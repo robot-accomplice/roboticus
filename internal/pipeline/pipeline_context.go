@@ -1,10 +1,10 @@
 package pipeline
 
 import (
-	"os"
 	"time"
 
 	"roboticus/internal/core"
+	"roboticus/internal/proc"
 )
 
 // pipelineContext carries mutable state threaded through pipeline stages.
@@ -37,9 +37,12 @@ type pipelineContext struct {
 	delegationResult string
 	secClaim         core.SecurityClaim
 
-	// procGroup is the process handle of the turn's subprocess group, set by the first tool that
-	// spawns one. finalizeTurn reaps it. Nil when the turn spawned nothing.
-	procGroup *os.Process
+	// procGroup collects the process groups this turn's tools spawned. finalizeTurn reaps all of
+	// them. It holds a SET rather than one handle because a turn runs several tools: with one handle
+	// the second tool to spawn evicts the first, and that first tree becomes unreapable - the same
+	// orphaning the reap exists to prevent, one level up. Run binds it to the turn's context, which
+	// is how a tool reaches it (see proc.RunInTurn).
+	procGroup *proc.TurnGroup
 
 	// finalized guards against a double close: Run defers finalizeTurn, and an early return that
 	// already finalized must not write a second record.
