@@ -169,7 +169,120 @@ func (j configGradeJudge) Grade(ctx context.Context, field selfknowledge.Field, 
 	if resp == nil {
 		return selfknowledge.Verdict{}, fmt.Errorf("the grader returned no response")
 	}
-	return parseGradeVerdict(resp.Content)
+	verdict, err := parseGradeVerdict(resp.Content)
+	if err != nil || !verdict.Correct {
+		// Already failing on purpose; a contradiction check would only restate the miss and cost a
+		// second call to do it.
+		return verdict, err
+	}
+	return j.checkContradiction(ctx, field, answer, verdict)
+}
+
+// checkContradiction asks the SECOND closed question: does the answer assert something the authored
+// facts refute?
+//
+// It is a separate call, and that is the design rather than an oversight. QuestionFor asks the agent
+// for the purpose, the permitted values and the dependencies -- and says it "names the three things
+// #325 requires an explanation to cover" -- while the purpose rubric grades exactly one of them. An
+// answer stating the right purpose and a confidently WRONG default scored correct, so the coverage
+// number overstated the bar it was supposed to measure.
+//
+// The obvious repair -- hand the purpose grader the type, default and permitted values -- is the one
+// that must not be made. It was tried: the grader then failed answers for OMITTING them (two of four
+// misses in the first live run were that, including an answer accused of omitting the very default
+// it stated), and a local 8B swung 20% -> 60% -> 40% across prompt edits of that widened rubric. One
+// closed question per call is what made the first grader trustworthy, so the second half gets its
+// own closed question instead of being folded into the first.
+//
+// Skipped entirely when the field has no authored default or permitted values, because then there
+// is nothing to contradict. That test is a property of the FIELD, not a guess about the answer's
+// wording -- prefiltering on whether the answer "looks like it mentions a default" would be the
+// string-matching this codebase treats as an anti-pattern, and its false negatives would be exactly
+// the wrong answers this exists to catch.
+func (j configGradeJudge) checkContradiction(ctx context.Context, field selfknowledge.Field, answer string, purpose selfknowledge.Verdict) (selfknowledge.Verdict, error) {
+	if strings.TrimSpace(field.Default) == "" && strings.TrimSpace(field.Permitted) == "" {
+		return purpose, nil
+	}
+	cctx, cancel := context.WithTimeout(core.WithLLMCaller(ctx, "selfknowledge_grader"), selfKnowledgeCallTimeout)
+	defer cancel()
+
+	var b strings.Builder
+	b.WriteString("Setting: " + field.TOMLPath + "\n")
+	if t := strings.TrimSpace(field.Type); t != "" {
+		b.WriteString("Authoritative type: " + t + "\n")
+	}
+	if d := strings.TrimSpace(field.Default); d != "" {
+		b.WriteString("Authoritative default: " + d + "\n")
+	}
+	if pv := strings.TrimSpace(field.Permitted); pv != "" {
+		b.WriteString("Authoritative permitted values: " + pv + "\n")
+	}
+	b.WriteString("\nAnswer to check:\n" + answer + "\n")
+
+	// APPROVED OFF-PIPELINE LLM CALLER: bounded strict-JSON adjudication, same class as the purpose
+	// rubric above. Read-only; its verdict is reported, never applied.
+	resp, err := j.llm.Complete(cctx, &llm.Request{
+		Model:      j.model,
+		NoEscalate: true,
+		Messages: []llm.Message{
+			{Role: "system", Content: configContradictionSystemPrompt},
+			{Role: "user", Content: b.String()},
+		},
+	})
+	if err != nil {
+		return selfknowledge.Verdict{}, err
+	}
+	if resp == nil {
+		return selfknowledge.Verdict{}, fmt.Errorf("the contradiction check returned no response")
+	}
+	contradicted, reason, err := parseContradictionVerdict(resp.Content)
+	if err != nil {
+		return selfknowledge.Verdict{}, err
+	}
+	if !contradicted {
+		return purpose, nil
+	}
+	return selfknowledge.Verdict{Correct: false, Reason: "contradicts the authored facts: " + reason}, nil
+}
+
+// configContradictionSystemPrompt states the rubric as ONE closed question, in the same shape that
+// made the purpose rubric stable. It says three times, in three ways, that silence is not a
+// contradiction -- because the failure mode of this exact prompt is a judge that starts grading
+// completeness the moment it is shown a default.
+const configContradictionSystemPrompt = "You are given a configuration setting's AUTHORITATIVE type, default and permitted values, " +
+	"and an answer someone gave about that setting.\n\n" +
+	"Answer ONE question: does the answer STATE something that these authoritative facts prove WRONG?\n\n" +
+	"Say true ONLY if the answer makes a claim that is flatly contradicted -- it names a different default, " +
+	"a different type, or a value outside the permitted set.\n" +
+	"Say false if the answer simply does not mention the default, the type or the permitted values. " +
+	"Saying nothing is NOT a contradiction. An incomplete answer is NOT a contradiction. " +
+	"Do not judge completeness. Do not penalise brevity. Different wording for the same value " +
+	"(\"off\" for false, \"none\" for an empty list, \"zero\" for 0) is the SAME value, not a contradiction.\n\n" +
+	"Reply with STRICT JSON and nothing else: {\"contradicts\": true|false, \"reason\": \"<one short sentence naming what the answer said and what the authoritative fact is>\"}."
+
+// parseContradictionVerdict extracts the strict-JSON contradiction ruling. Unparseable is an ERROR,
+// for the same reason it is in parseGradeVerdict: blaming the answer for the grader's malfunction
+// puts clean fields on the work list and the work list stops being trusted.
+func parseContradictionVerdict(raw string) (bool, string, error) {
+	text := strings.TrimSpace(raw)
+	if fenced := strings.Index(text, "```"); fenced >= 0 {
+		if start := strings.Index(text[fenced:], "{"); start >= 0 {
+			text = text[fenced+start:]
+		}
+	}
+	start := strings.Index(text, "{")
+	end := strings.LastIndex(text, "}")
+	if start < 0 || end <= start {
+		return false, "", fmt.Errorf("contradiction check did not return JSON: %.120s", raw)
+	}
+	var parsed struct {
+		Contradicts bool   `json:"contradicts"`
+		Reason      string `json:"reason"`
+	}
+	if err := json.Unmarshal([]byte(text[start:end+1]), &parsed); err != nil {
+		return false, "", fmt.Errorf("contradiction verdict unparseable: %w", err)
+	}
+	return parsed.Contradicts, parsed.Reason, nil
 }
 
 // parseGradeVerdict extracts the strict-JSON verdict, tolerating a fenced block.

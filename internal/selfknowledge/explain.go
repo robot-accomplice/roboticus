@@ -34,8 +34,19 @@ type Field struct {
 
 // Verdict is the judge's ruling on one answer.
 type Verdict struct {
-	// Correct is true only when the answer states the field's purpose without contradicting its
-	// type, default or permitted values.
+	// Correct is true when the answer conveys the field's PURPOSE and asserts nothing that
+	// contradicts its authored type, default or permitted values.
+	//
+	// The two halves are judged SEPARATELY and the distinction is load-bearing. Omission is not an
+	// error: an answer that states the purpose and says nothing about the default is correct, and a
+	// grader given the default alongside the purpose duly marks such answers down -- two of four
+	// misses in the first live run were that, not the agent's fault. Contradiction IS an error:
+	// #325's bar is that the agent is UNERRING about its own configuration, and an answer that
+	// states a confidently WRONG default is exactly the failure the issue exists to eliminate.
+	//
+	// Grading only the purpose (which is what this field used to mean, whatever this comment said)
+	// scored a wrong default as correct. Grading both in one question re-created the omission
+	// problem. So they are two closed questions, and this is the conjunction of their answers.
 	Correct bool
 	// Reason is the judge's short justification. Recorded for every verdict, not only failures:
 	// a pass whose reason does not match the field is how a lenient judge hides.
