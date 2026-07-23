@@ -1009,23 +1009,28 @@ def clear_soak_write_fixtures(workspace_path: Path) -> None:
 def build_isolated_config(mode: str, source_root: Path, isolated_root: Path, host: str, port: int) -> Path:
     config_path = isolated_root / "roboticus.toml"
     source_db_path: Optional[Path] = None
-    if mode == "clone":
-        if SOAK_BASELINE == "seed":
-            # Reproducible seed run: clone the config from the checked-in baseline and
-            # start from a CLEAN slate. source_db_path stays None, so the db-copy below is
-            # skipped and the daemon creates a fresh isolated state.db. (Config drift is
-            # the class that bit us in v1.6.0 -- littlelamb; pinning the config is the
-            # highest-value reproducibility win. Full seed-sourced workspace/sidecars land
-            # with the default-flip.)
-            if not SOAK_BASELINE_SEED.exists():
-                raise RuntimeError(f"canonical baseline seed not found: {SOAK_BASELINE_SEED}")
-            shutil.copy2(SOAK_BASELINE_SEED, config_path)
-        else:
-            if not REAL_CONFIG.exists():
-                raise RuntimeError(f"source config not found: {REAL_CONFIG}")
-            shutil.copy2(REAL_CONFIG, config_path)
-            source_text = config_path.read_text(encoding="utf-8")
-            source_db_path = configured_database_path(source_root, source_text)
+    # The canonical baseline applies to EVERY server mode, not just clone.
+    #
+    # It was gated on `mode == "clone"` while SOAK_SERVER_MODE defaults to "fresh", so flipping
+    # SOAK_BASELINE to seed changed nothing for the default suite: the fresh branch copied the
+    # live config regardless. That is the third layer of one defect -- a fix landed behind a flag
+    # nothing set, then the flag defaulted on but the path that consumes it was never reached.
+    #
+    # Fresh mode is in fact where a canonical baseline matters MOST. "Fresh" meant a clean
+    # database with the LIVE config, which is a contradiction: the state was reproducible and the
+    # configuration driving it was not.
+    if SOAK_BASELINE == "seed":
+        # source_db_path stays None, so the db-copy below is skipped and the daemon creates a
+        # fresh isolated state.db: clean config, clean state.
+        if not SOAK_BASELINE_SEED.exists():
+            raise RuntimeError(f"canonical baseline seed not found: {SOAK_BASELINE_SEED}")
+        shutil.copy2(SOAK_BASELINE_SEED, config_path)
+    elif mode == "clone":
+        if not REAL_CONFIG.exists():
+            raise RuntimeError(f"source config not found: {REAL_CONFIG}")
+        shutil.copy2(REAL_CONFIG, config_path)
+        source_text = config_path.read_text(encoding="utf-8")
+        source_db_path = configured_database_path(source_root, source_text)
     else:
         if REAL_CONFIG.exists():
             shutil.copy2(REAL_CONFIG, config_path)
@@ -1040,7 +1045,7 @@ def build_isolated_config(mode: str, source_root: Path, isolated_root: Path, hos
     pid_path = isolated_root / "roboticus.pid"
     wallet_path = isolated_root / "wallet.enc"
 
-    if mode == "clone":
+    if mode == "clone" or SOAK_BASELINE == "seed":
         if SOAK_BASELINE == "seed":
             # A seed run takes NOTHING from the live instance's workspace. Cloning it was the
             # last drift channel left open once the config was pinned: no scenario prompt names

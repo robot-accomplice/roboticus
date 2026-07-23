@@ -118,3 +118,45 @@ func hasNonEmptySetting(text, key string) bool {
 	}
 	return false
 }
+
+// WHY THIS EXISTS SEPARATELY FROM THE DEFAULT CHECK: the baseline has now been inert three times
+// for three different reasons -- shipped behind a flag nothing set; then the flag defaulted on but
+// the branch consuming it was gated on `mode == "clone"` while SOAK_SERVER_MODE defaults to
+// "fresh", so the default suite still copied the live config.
+//
+// Asserting the flag's default proves nothing about whether the seed is REACHED. This asserts the
+// consuming branch is not gated behind a non-default mode.
+func TestSoakSeedAppliesToTheDefaultServerMode(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("run-agent-behavior-soak.py"))
+	if err != nil {
+		t.Fatalf("read soak script: %v", err)
+	}
+	text := string(src)
+
+	// The default server mode. If this ever changes, the assertion below must be revisited
+	// rather than silently describing a mode nobody runs.
+	if !strings.Contains(text, `SOAK_SERVER_MODE", "fresh"`) {
+		t.Fatal("default SOAK_SERVER_MODE changed: re-check that the seed branch still covers it")
+	}
+	// The config-selection branch must key on the BASELINE first, so the seed applies whatever
+	// the server mode is. A `if mode == "clone":` wrapper around the seed is the exact regression
+	// this catches.
+	idx := strings.Index(text, "def build_isolated_config")
+	if idx < 0 {
+		t.Fatal("build_isolated_config not found")
+	}
+	body := text[idx:]
+	if end := strings.Index(body, "\ndef "); end > 0 {
+		body = body[:end]
+	}
+	seedAt := strings.Index(body, `if SOAK_BASELINE == "seed":`)
+	cloneAt := strings.Index(body, `elif mode == "clone":`)
+	if seedAt < 0 {
+		t.Fatal("build_isolated_config no longer selects the canonical seed at all")
+	}
+	if cloneAt < 0 || cloneAt < seedAt {
+		t.Error("the seed must be selected BEFORE any server-mode branch, or it applies only to " +
+			"a non-default mode and the canonical baseline goes unused again -- which has now " +
+			"happened three times")
+	}
+}
