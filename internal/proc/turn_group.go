@@ -164,10 +164,14 @@ func turnGroupFrom(ctx context.Context) *TurnGroup {
 // kill(-pid) with no os.Process done-state left to stop it. Holding the handle until the turn ends
 // leaves a released pid armed for seconds or minutes, and a recycled pid whose new holder leads a
 // live group means the turn's tidy-up SIGKILLs that unrelated group and calls it a successful reap.
-// Reaping here narrows the window to the microseconds between Wait and the kill - and across that
-// window a pid whose group still has members cannot be recycled at all, while a group with no
-// members left falls through KillGroup to os.Process.Kill, which knows the process is done and
-// signals nothing.
+// Reaping here narrows the window to the microseconds between Wait and the kill. In the case that
+// matters - a grandchild the child left running - the group still has a live member, so the kernel
+// will not recycle the leader's pid, and kill(-pid) reaches exactly that grandchild. In the empty
+// case a residual remains: the pid CAN be recycled after Wait, so kill(-pid) across those
+// microseconds could in principle hit a new group. That is inherent to Go reaping the leader in
+// Wait, it is astronomically improbable (the pid counter would have to wrap onto this exact value in
+// microseconds), and killing achieves nothing in the empty case anyway. It is not zero, only small
+// - stated plainly rather than rounded away.
 //
 // What the turn is left holding is therefore only the commands still in flight, which is what "the
 // turn reaps what is still running" should mean, and it no longer accumulates a handle per command.
