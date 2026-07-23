@@ -57,7 +57,7 @@ func TestChannelRegistrars_CoverEveryConfigurableChannel(t *testing.T) {
 		// A per-channel section is a pointer to a config struct. Scalars and
 		// slices on ChannelsConfig (startup_announcements) are settings, not
 		// channels.
-		if f.Type.Kind() != reflect.Ptr || f.Type.Elem().Kind() != reflect.Struct {
+		if f.Type.Kind() != reflect.Pointer || f.Type.Elem().Kind() != reflect.Struct {
 			continue
 		}
 		name := strings.ToLower(f.Name)

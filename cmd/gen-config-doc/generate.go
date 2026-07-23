@@ -20,20 +20,20 @@ func generate(coreDir string) (string, error) {
 	b.WriteString(docHeader)
 	for _, sec := range sections {
 		if sec.Scalar != nil {
-			b.WriteString(fmt.Sprintf("## `%s`%s\n\n", sec.Tag, anchorSuffix(sec.Anchor)))
-			b.WriteString(fmt.Sprintf("- Type: `%s`; Default: %s. %s\n\n",
-				sec.Scalar.TypeStr, sec.Scalar.DefaultStr, sec.Scalar.Purpose))
+			fmt.Fprintf(&b, "## `%s`%s\n\n", sec.Tag, anchorSuffix(sec.Anchor))
+			fmt.Fprintf(&b, "- Type: `%s`; Default: %s. %s\n\n",
+				sec.Scalar.TypeStr, sec.Scalar.DefaultStr, sec.Scalar.Purpose)
 			continue
 		}
-		b.WriteString(fmt.Sprintf("## `[%s%s]`: %s%s\n\n", sec.Tag, sec.KeySuffix, sec.Struct, anchorSuffix(sec.Anchor)))
+		fmt.Fprintf(&b, "## `[%s%s]`: %s%s\n\n", sec.Tag, sec.KeySuffix, sec.Struct, anchorSuffix(sec.Anchor))
 		if sec.Note != "" {
 			b.WriteString(sec.Note + "\n\n")
 		}
 		b.WriteString("| Key | Type | Default | Permitted | Purpose | Source |\n|---|---|---|---|---|---|\n")
 		for _, f := range sec.Fields {
-			b.WriteString(fmt.Sprintf("| `%s` | %s | %s | %s | %s | %s |\n",
+			fmt.Fprintf(&b, "| `%s` | %s | %s | %s | %s | %s |\n",
 				f.DisplayKey, f.TypeStr, f.DefaultStr, f.Permitted,
-				cellOr(f.Purpose, "n/a"), sourceCellOf(f.File, f.Line)))
+				cellOr(f.Purpose, "n/a"), sourceCellOf(f.File, f.Line))
 		}
 		b.WriteString("\n")
 	}
@@ -89,7 +89,7 @@ func formatDefault(v reflect.Value) string {
 			return "`[]`"
 		}
 		return fmt.Sprintf("`%d entries`", v.Len())
-	case reflect.Ptr:
+	case reflect.Pointer:
 		if v.IsNil() {
 			return "`unset`"
 		}

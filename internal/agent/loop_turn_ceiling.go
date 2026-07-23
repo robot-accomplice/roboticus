@@ -38,10 +38,8 @@ func (l *Loop) turnCeilingReached(ctx context.Context, session *Session, turn, m
 	}
 	log.Warn().Str("session", session.ID).Int("turn", turn).Int("max_turns", maxTurns).
 		Str("phase", phase).Msg("ReAct loop hit max turn limit")
-	if l.grantTurnContinuation(ctx, session, turn, maxTurns) {
-		return false
-	}
-	return true
+	// The operator may grant another allotment; only a refusal ends the run.
+	return !l.grantTurnContinuation(ctx, session, turn, maxTurns)
 }
 
 // errMaxTurnsAt builds the terminal error for an enforced ceiling.

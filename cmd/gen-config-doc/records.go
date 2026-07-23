@@ -160,7 +160,7 @@ func elemStruct(ft reflect.Type) reflect.Type {
 	unwrapped := false
 	for i := 0; i < maxDepth; i++ {
 		switch ft.Kind() {
-		case reflect.Map, reflect.Slice, reflect.Ptr:
+		case reflect.Map, reflect.Slice, reflect.Pointer:
 			ft = ft.Elem()
 			unwrapped = true
 		default:

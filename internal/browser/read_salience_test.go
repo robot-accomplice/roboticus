@@ -90,7 +90,7 @@ func TestSalience_NamelessButtonIsNotDemoted(t *testing.T) {
 	els := realPage(t)
 	scored := RankBySalience(els)
 
-	var searchBtn, namelessLink int = -1, -1
+	var searchBtn, namelessLink = -1, -1
 	for i, s := range scored {
 		ref := stringField(s.Element, "ref")
 		if ref == "e29" {

@@ -80,10 +80,10 @@ func TestElemStruct_UnwrapsNestedContainers(t *testing.T) {
 		want reflect.Type
 	}{
 		{"plain struct is not a container", entry, nil},
-		{"pointer", reflect.PtrTo(entry), entry},
+		{"pointer", reflect.PointerTo(entry), entry},
 		{"slice", reflect.SliceOf(entry), entry},
-		{"slice of pointer", reflect.SliceOf(reflect.PtrTo(entry)), entry},
-		{"map of pointer", reflect.MapOf(reflect.TypeOf(""), reflect.PtrTo(entry)), entry},
+		{"slice of pointer", reflect.SliceOf(reflect.PointerTo(entry)), entry},
+		{"map of pointer", reflect.MapOf(reflect.TypeOf(""), reflect.PointerTo(entry)), entry},
 		{"slice of slice", reflect.SliceOf(reflect.SliceOf(entry)), entry},
 		{"scalar slice", reflect.TypeOf([]string{}), nil},
 		{"scalar", reflect.TypeOf(""), nil},

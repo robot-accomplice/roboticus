@@ -99,10 +99,10 @@ func buildToolWorkLedger(rows []db.ToolWorkRow) string {
 	b.WriteString("You have ALREADY performed the following actions in this session. Do NOT repeat them. ")
 	b.WriteString("Continue from where this leaves off; if an action below already achieved part of the task, treat that part as done.\n")
 	if omitted > 0 {
-		b.WriteString(fmt.Sprintf("(%d earlier actions omitted.)\n", omitted))
+		fmt.Fprintf(&b, "(%d earlier actions omitted.)\n", omitted)
 	}
 	for i, r := range shown {
-		b.WriteString(fmt.Sprintf("%d. %s%s -> %s\n", i+1, r.ToolName, ledgerTarget(r.ToolName, r.Input), ledgerOutcome(r.Status)))
+		fmt.Fprintf(&b, "%d. %s%s -> %s\n", i+1, r.ToolName, ledgerTarget(r.ToolName, r.Input), ledgerOutcome(r.Status))
 	}
 	return strings.TrimRight(b.String(), "\n")
 }

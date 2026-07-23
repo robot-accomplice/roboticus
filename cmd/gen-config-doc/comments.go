@@ -26,13 +26,29 @@ type structComments map[string]map[string]fieldComment
 // and source anchors — the field doc-comment is the single source of truth (#325).
 func harvestComments(dir string) (structComments, error) {
 	fset := token.NewFileSet()
-	pkgs, err := parser.ParseDir(fset, dir, nil, parser.ParseComments)
+	// parser.ParseDir is deprecated because it associates files with packages WITHOUT considering
+	// build tags. Walking the directory and parsing each file directly avoids the deprecated call
+	// and is what this harvester wants anyway: it reads doc comments off struct fields, so it needs
+	// every config source file in the directory, not a package-correct grouping of them.
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return nil, err
 	}
+	files := make([]*ast.File, 0, len(entries))
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, perr := parser.ParseFile(fset, filepath.Join(dir, name), nil, parser.ParseComments)
+		if perr != nil {
+			return nil, perr
+		}
+		files = append(files, f)
+	}
 	out := structComments{}
-	for _, pkg := range pkgs {
-		for _, file := range pkg.Files {
+	{
+		for _, file := range files {
 			ast.Inspect(file, func(n ast.Node) bool {
 				ts, ok := n.(*ast.TypeSpec)
 				if !ok {
@@ -101,7 +117,7 @@ func docLeadsWithField(doc, fieldName string) bool {
 		return true
 	}
 	r := rune(rest[0])
-	return !(r == '_' || (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z'))
+	return r != '_' && (r < '0' || r > '9') && (r < 'a' || r > 'z') && (r < 'A' || r > 'Z')
 }
 
 // commentText flattens a comment group to a single trimmed line (markdown-table safe: newlines

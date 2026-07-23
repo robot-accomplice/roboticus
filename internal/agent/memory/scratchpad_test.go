@@ -254,11 +254,6 @@ func TestScratchpad_ExpiredSessionArchivesRatherThanDestroys(t *testing.T) {
 	}
 }
 
-// failingStore drives the archive path into the error branch the way production does: SQLite write
-// contention on the single serialized writer, which this codebase treats as routine rather than
-// exceptional.
-type archiveFailure struct{ *Manager }
-
 // THE defect the swarm caught: on archive failure the sweep ran anyway and DELETED the pads it had
 // just failed to preserve -- inverting "expiry archives, never deletes" exactly under the condition
 // that triggers it. The original test only proved the happy-path ordering, so it passed throughout.
