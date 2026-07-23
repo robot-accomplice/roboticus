@@ -12,7 +12,15 @@ import (
 
 // Run executes the full pipeline with the given config and input.
 //
-// Stage order (matching Rust pipeline):
+// STAGE ORDER. This list is the authority. Three sources used to disagree -- the README said 12,
+// a dependency matrix in stage_deps.go said 17, and the inline markers said something else again --
+// so any reference to "stage 11" resolved differently depending on which one the reader trusted.
+// The matrix is gone (#363) and the README is generated against this list (#368).
+//
+// A stage NUMBER is a stable identifier, not a position. New work inserted between two stages takes
+// a decimal rather than renumbering its successors, because these numbers are cited in comments,
+// docs and issue threads, and renumbering silently invalidates every one of them. That is why the
+// sequence has 7.5 and 11.65 in it and why it should stay that way.
 //
 //  1. Input validation (addressability, bot command, delegation wrap, size)
 //  2. Injection defense (L1 score, L2 sanitize)
@@ -21,11 +29,18 @@ import (
 //  5. User message storage (with topic tag derivation)
 //  6. Turn creation (pre-create turn record in DB)
 //  7. Decomposition gate (classify + potentially delegate)
+//     7.5 Task synthesis
 //  8. Authority resolution (threat-aware RBAC)
+//     8.5 Memory retrieval
 //  9. Delegated execution (orchestrate-subagents if delegation decided)
 //  10. Skill-first fulfillment (Creator-only, channel-only)
 //  11. Shortcut dispatch (acknowledgements, identity, /help)
+//     11.5 Cache check
+//     11.6 Tool pruning (query-time semantic ranking + budget)
+//     11.65 Hippocampus summary (database surface ambient note)
+//     11.75 Prepare inference context
 //  12. Inference (standard ReAct or streaming)
+//     12.5 Post-inference (cache store, empty guard, trace, task complete)
 //  13. Guard chain → Post-turn ingest → Response
 func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (outcome *Outcome, err error) {
 	if p.store == nil {

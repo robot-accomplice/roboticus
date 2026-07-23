@@ -96,7 +96,7 @@ Most agent frameworks are libraries you call. Roboticus is a **runtime you deplo
 │  DIRECTIVES.toml (goals) │  Prompt HMAC-SHA256 trust boundaries    │
 ├────────────────────────────────────────────────────────────────────┤
 │                    SQLite + FTS5 + WAL Mode                        │
-│              73 migrations │ 38+ tables │ Pool(1w/4r)              │
+│              83 migrations │ 81 tables │ Pool(1w/4r)               │
 └────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -518,10 +518,10 @@ roboticus/
 │   ├── channel/            # 8 channel adapters + delivery queue + formatters
 │   ├── core/               # Config, types, security claims, keystore, personality
 │   ├── daemon/             # Daemon lifecycle, channel wiring, heartbeat
-│   ├── db/                 # SQLite store, 38+ tables, 73 migrations
+│   ├── db/                 # SQLite store, 81 tables, 83 migrations
 │   ├── llm/                # LLM client (5 formats), router, cache, embedding
 │   ├── mcp/                # Model Context Protocol client
-│   ├── pipeline/           # 12-stage pipeline, 15 guards, intent registry
+│   ├── pipeline/           # 13-stage pipeline, 15 guards, intent registry
 │   ├── plugin/             # Plugin registry, script execution, catalog
 │   ├── schedule/           # Durable scheduler, heartbeat, domain loops
 │   ├── security/           # OS-level sandboxing

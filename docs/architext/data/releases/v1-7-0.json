@@ -476,10 +476,10 @@
   },
   "counts": {
     "features": 24,
-    "bugFixes": 31,
+    "bugFixes": 32,
     "workstreams": 7,
     "blockers": 1,
-    "complete": 51,
+    "complete": 52,
     "inProgress": 2,
     "planned": 2,
     "stretch": 0
@@ -837,6 +837,17 @@
       "workstreamId": "audit-remediation",
       "dependsOn": [],
       "summary": "The direct-stage completion epilogue -- storeTrace, storeTurnDiagnostics, tasks.Complete, guardOutcome -- was copy-pasted across 12 sites in 9 files, and the 12 Outcome.Model values were string literals with no constant. The cost is that a MISS IS INVISIBLE: a stage that skipped a new diagnostic still compiled, still returned an Outcome and still passed its own test. completeDirectTurn is now the only implementation, and the order is documented as load-bearing (trace and diagnostics before task completion, so a completed task always has its instrumentation already recorded). Model labels are constants because they are identifiers in persisted telemetry -- a typo splits one stage's history in two and neither half looks wrong. Two gates keep both closed. GH #366."
+    },
+    {
+      "id": "readme-and-stage-numbering",
+      "title": "README counts corrected and the stage numbering has one authority",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "medium",
+      "owner": "maintainer",
+      "workstreamId": "audit-remediation",
+      "dependsOn": [],
+      "summary": "README claimed 73 migrations (83), 38+ tables (81) and a 12-stage pipeline. Three sources disagreed on the stage numbering -- README, the dependency matrix in stage_deps.go (17 rows), and the inline markers -- and the numbering is load-bearing because comments, docs and issue threads cite stage numbers, so 'stage 11' resolved differently depending on which document was trusted. The matrix went with #363; Run's doc comment is now the single authority, with the decimal insertions documented and the rule stated (a stage number is a stable identifier, so inserted work takes a decimal rather than renumbering successors and invalidating every citation). Two gates hold README and the list together. 15 guards was CORRECT and is recorded as such so a later sweep does not 'fix' it. GH #368."
     }
   ],
   "features": [
