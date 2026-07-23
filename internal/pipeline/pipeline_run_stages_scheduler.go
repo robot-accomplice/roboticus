@@ -193,17 +193,8 @@ func (p *Pipeline) stageSchedulerDirectMutation(ctx context.Context, pc *pipelin
 		// of letting it propagate to a 500, and persist nothing undeliverable.
 		if errors.Is(err, cronstate.ErrInvalidDeliveryTarget) || errors.Is(err, db.ErrInvalidCronJob) {
 			pc.tr.EndSpan("blocked")
-			p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
-			p.storeTurnDiagnostics(ctx, pc.dr)
-			p.tasks.Complete(pc.taskID)
 			blocked := fmt.Sprintf("I couldn't schedule `%s`: it produces output but has no delivery channel, so its report would be silently dropped. Tell me which channel and recipient to deliver it to and I'll set it up.", intent.Name)
-			return p.guardOutcome(pc, &Outcome{
-				SessionID: pc.session.ID,
-				MessageID: pc.msgID,
-				TurnID:    pc.turnID,
-				Content:   blocked,
-				Model:     "runtime/scheduler",
-			}), nil
+			return p.completeDirectTurn(ctx, pc, blocked, ModelRuntimeScheduler)
 		}
 		pc.tr.EndSpan("error")
 		return nil, err
@@ -228,16 +219,7 @@ func (p *Pipeline) stageSchedulerDirectMutation(ctx context.Context, pc *pipelin
 			},
 		)
 	}
-	p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
-	p.storeTurnDiagnostics(ctx, pc.dr)
-	p.tasks.Complete(pc.taskID)
-	return p.guardOutcome(pc, &Outcome{
-		SessionID: pc.session.ID,
-		MessageID: pc.msgID,
-		TurnID:    pc.turnID,
-		Content:   content,
-		Model:     "runtime/scheduler",
-	}), nil
+	return p.completeDirectTurn(ctx, pc, content, ModelRuntimeScheduler)
 }
 
 func (p *Pipeline) runDirectSchedulerInventory(ctx context.Context, pc *pipelineContext) (*Outcome, error) {
@@ -315,16 +297,7 @@ func (p *Pipeline) runDirectSchedulerInventory(ctx context.Context, pc *pipeline
 			map[string]any{"count": count},
 		)
 	}
-	p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
-	p.storeTurnDiagnostics(ctx, pc.dr)
-	p.tasks.Complete(pc.taskID)
-	return p.guardOutcome(pc, &Outcome{
-		SessionID: pc.session.ID,
-		MessageID: pc.msgID,
-		TurnID:    pc.turnID,
-		Content:   content,
-		Model:     "runtime/scheduler",
-	}), nil
+	return p.completeDirectTurn(ctx, pc, content, ModelRuntimeScheduler)
 }
 
 func (p *Pipeline) recordSchedulerDirectMutationProof(ctx context.Context, pc *pipelineContext, intent directCronCreateIntent, jobID, output string) error {

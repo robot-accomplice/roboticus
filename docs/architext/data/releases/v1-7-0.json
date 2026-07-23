@@ -476,10 +476,10 @@
   },
   "counts": {
     "features": 24,
-    "bugFixes": 30,
+    "bugFixes": 31,
     "workstreams": 7,
     "blockers": 1,
-    "complete": 50,
+    "complete": 51,
     "inProgress": 2,
     "planned": 2,
     "stretch": 0
@@ -826,6 +826,17 @@
       "workstreamId": "audit-remediation",
       "dependsOn": [],
       "summary": "11 screenshots (2.1MB, zero references from any tracked file), a package-lock.json with no package.json anywhere in the tree, and 26 files of a two-part UI handoff packet whose other half was never committed. The lockfile was the actively harmful one: npm ci fails on it and a reader infers a Node toolchain that does not exist. A root-artifact guard in the slop audit keeps the class out, scoped to the ROOT and to TRACKED files only -- a screenshot documenting a surface belongs in docs/ beside the page it illustrates, and an untracked scratch file in someone's working directory is not the suite's business. GH #371."
+    },
+    {
+      "id": "direct-turn-completion-single-source",
+      "title": "Direct stages finish a turn in one place, with named model labels",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "medium",
+      "owner": "maintainer",
+      "workstreamId": "audit-remediation",
+      "dependsOn": [],
+      "summary": "The direct-stage completion epilogue -- storeTrace, storeTurnDiagnostics, tasks.Complete, guardOutcome -- was copy-pasted across 12 sites in 9 files, and the 12 Outcome.Model values were string literals with no constant. The cost is that a MISS IS INVISIBLE: a stage that skipped a new diagnostic still compiled, still returned an Outcome and still passed its own test. completeDirectTurn is now the only implementation, and the order is documented as load-bearing (trace and diagnostics before task completion, so a completed task always has its instrumentation already recorded). Model labels are constants because they are identifiers in persisted telemetry -- a typo splits one stage's history in two and neither half looks wrong. Two gates keep both closed. GH #366."
     }
   ],
   "features": [

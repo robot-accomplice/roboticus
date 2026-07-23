@@ -77,15 +77,6 @@ func (p *Pipeline) stageArtifactBlockedDestinationDirect(ctx context.Context, pc
 			map[string]any{"target": target, "error": err.Error()},
 		)
 	}
-	p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
-	p.storeTurnDiagnostics(ctx, pc.dr)
 	// Assistant reply is persisted centrally in Run via persistDirectStageReply.
-	p.tasks.Complete(pc.taskID)
-	return p.guardOutcome(pc, &Outcome{
-		SessionID: pc.session.ID,
-		MessageID: pc.msgID,
-		TurnID:    pc.turnID,
-		Content:   content,
-		Model:     "runtime/artifact-policy",
-	}), nil
+	return p.completeDirectTurn(ctx, pc, content, ModelRuntimeArtifactPolicy)
 }

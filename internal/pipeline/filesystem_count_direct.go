@@ -136,20 +136,11 @@ func (p *Pipeline) stageFilesystemCountDirect(ctx context.Context, pc *pipelineC
 			map[string]any{"target": resolved, "count": count},
 		)
 	}
-	p.storeTrace(ctx, pc.tr, pc.session.ID, pc.turnID, pc.cfg.ChannelLabel)
-	p.storeTurnDiagnostics(ctx, pc.dr)
-	p.tasks.Complete(pc.taskID)
 	content := fmt.Sprintf("%d", count)
 	if !req.countOnly {
 		content = fmt.Sprintf("%d markdown files found under %s using recursive runtime filesystem enumeration with pattern **/*.md.", count, resolved)
 	}
-	return p.guardOutcome(pc, &Outcome{
-		SessionID: pc.session.ID,
-		MessageID: pc.msgID,
-		TurnID:    pc.turnID,
-		Content:   content,
-		Model:     "runtime/filesystem",
-	}), nil
+	return p.completeDirectTurn(ctx, pc, content, ModelRuntimeFilesystem)
 }
 
 func countMarkdownFiles(root string) (int, error) {
