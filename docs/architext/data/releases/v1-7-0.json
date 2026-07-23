@@ -3,7 +3,7 @@
   "version": "1.7.0",
   "name": "v1.7.0 self-knowledge, externalized working memory, and a mechanic that sees the whole framework",
   "status": "implementing",
-  "posture": "In progress on swarm/roboticus-v170/work. Full suite green, gofmt/vet clean and architext validate passing at every landed commit. No ABORT premortem run yet and no soak cycle spent: both are release gates that come after scope closes. The v1.6.0 functional gate (a real job located -> applied -> recorded on example-filing.test) remains outstanding and is the one item with a live product dependency rather than a code one. TRACKER RECONCILED 2026-07-22: #325 and #326 both have their substrate landed but are NOT closeable -- #325's bar is that the agent can EXPLAIN every config element and nothing yet asks it (split into #329), and #326's bar is that a soak failure means a real product failure, which no soak has yet demonstrated. Neither was closed on the presence of its machinery. A comprehensive audit since found 22 defects a fully green gate run had passed; all 22 are remediated (#331-#353) and a permanent pre-release slop audit now guards the class. Mechanic coverage 19 -> 0 gaps: every internal package is classified with no honest gap remaining (#328 closed). The audit's follow-on issues #346 (three god functions) and #347 (doc corrections) are closed; two of the three decompositions surfaced real defects rather than only moving code, which revises #346's original 'no defect behind it' framing.",
+  "posture": "In progress on swarm/roboticus-v170/work. Full suite green, gofmt/vet clean and architext validate passing at every landed commit. No ABORT premortem run yet and no soak cycle spent: both are release gates that come after scope closes. The v1.6.0 functional gate (a real job located -> applied -> recorded on example-filing.test) remains outstanding and is the one item with a live product dependency rather than a code one. TRACKER RECONCILED 2026-07-22: #325 and #326 both have their substrate landed but are NOT closeable -- #325's bar is that the agent can EXPLAIN every config element; #329 now asks it, and doing so found the retrieval path returning a bibliography with the content unreachable in an embedded FS -- fixed, 469/469 fields retrievable, with the model-graded half still outstanding, and #326's bar is that a soak failure means a real product failure, which no soak has yet demonstrated. Neither was closed on the presence of its machinery. A comprehensive audit since found 22 defects a fully green gate run had passed; all 22 are remediated (#331-#353) and a permanent pre-release slop audit now guards the class. Mechanic coverage 19 -> 0 gaps: every internal package is classified with no honest gap remaining (#328 closed). The audit's follow-on issues #346 (three god functions) and #347 (doc corrections) are closed; two of the three decompositions surfaced real defects rather than only moving code, which revises #346's original 'no defect behind it' framing.",
   "targetDate": "",
   "summary": "Kitchen-sink minor release with five spines. (1) The agent becomes an unerring expert on its own function and config: docs/CONFIG.md is generated from source with 462/462 fields documented, the pack is embedded for fully offline answers, and a discipline gate keeps it current. (2) A reproducible dev/test harness ends the phantom-environment class. (3) Task-scoped scratchpads give multi-stage runs an externalized working memory with a defined death and structural isolation of archived state. (4) The mechanic becomes all-seeing over the framework: every one of 76 internal packages is classified for coverage, the gap set is ratcheted 19 -> 0, and new domains detect stuck scratchpad lifecycles, configured-but-inert features, and configured external capabilities that cannot work (expired OAuth grants, unreachable MCP servers, admissions outliving their channel, a non-loopback API bind). (5) A comprehensive audit and its remediation: 22 defects that a fully green gate run had passed, every one of them work that LOOKED finished. Their common shape -- a protection applied at the site in front of the author rather than to the class -- is now answered by enumeration gates that fail at edit time, and by a permanent pre-release SLOP AUDIT in the release ceremony. Redaction moved to the sinks, durable memory carries provenance disclosed at recall, cron is at-most-once for committed side effects, the x402 budget gate is serialized, outbound mail and cron delivery carry idempotency keys, and the inert-test backlog is zero. Alongside these, the ReAct turn ceiling stops silently discarding a nearly-finished run's work, and a rebuilt session no longer redoes work it already did.",
   "targetWindow": "Minor feature release. No firm date. Gated on scope closing, then the front-loaded ABORT premortem, then the release soak and preflight content gates.",
@@ -403,6 +403,17 @@
         "workstreamId": "audit-remediation",
         "dependsOn": [],
         "summary": "Registration ignored channels.telegram.enabled and keyed on keystore-token presence alone, while statusview, workspacestate, channelstate and the mechanic all treated the flag as the switch. Setting it false left Telegram fully live with four surfaces reporting it off: an off switch that switched nothing off, on the channel most likely to be carrying real conversations. The flag is now the authority. Nothing infers enablement from a stored credential (operator: a token present does not mean the user wants the channel enabled at that moment), so a token with the flag unset means OFF, reported at boot rather than guessed at."
+      },
+      {
+        "id": "product-knowledge-returns-content",
+        "title": "Product-knowledge search returns what sources SAY, not a bibliography",
+        "kind": "bug-fix",
+        "status": "complete",
+        "priority": "high",
+        "owner": "maintainer",
+        "workstreamId": "agent-self-knowledge",
+        "dependsOn": [],
+        "summary": "The only product-knowledge tool returned titles and paths and told the model to 'use these sources as authority', while the pack lives in an embedded filesystem no tool can open: read_file cannot reach it and nothing else serves its content. Compounding it, scoreSource awarded a body match +1 against a floor of 3, so a precise identifier -- the fewest terms, the most precise question -- scored lowest and was discarded, answering 'no matching source was found' for 219 of 469 fields whose reference rows sat in the index. Search now resolves a dotted config key structurally (section heading plus the generated display-key spelling, including the [] and <name> markers) and returns bounded excerpts. Measured 0% usable -> 469/469 fields retrievable. Closes the retrieval half of #329."
       }
     ],
     "planned": [
@@ -432,10 +443,10 @@
   },
   "counts": {
     "features": 23,
-    "bugFixes": 12,
+    "bugFixes": 13,
     "workstreams": 7,
     "blockers": 1,
-    "complete": 33,
+    "complete": 34,
     "inProgress": 0,
     "planned": 2,
     "stretch": 0
@@ -582,6 +593,17 @@
       "workstreamId": "audit-remediation",
       "dependsOn": [],
       "summary": "Registration ignored channels.telegram.enabled and keyed on keystore-token presence alone, while statusview, workspacestate, channelstate and the mechanic all treated the flag as the switch. Setting it false left Telegram fully live with four surfaces reporting it off: an off switch that switched nothing off, on the channel most likely to be carrying real conversations. The flag is now the authority. Nothing infers enablement from a stored credential (operator: a token present does not mean the user wants the channel enabled at that moment), so a token with the flag unset means OFF, reported at boot rather than guessed at."
+    },
+    {
+      "id": "product-knowledge-returns-content",
+      "title": "Product-knowledge search returns what sources SAY, not a bibliography",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "high",
+      "owner": "maintainer",
+      "workstreamId": "agent-self-knowledge",
+      "dependsOn": [],
+      "summary": "The only product-knowledge tool returned titles and paths and told the model to 'use these sources as authority', while the pack lives in an embedded filesystem no tool can open: read_file cannot reach it and nothing else serves its content. Compounding it, scoreSource awarded a body match +1 against a floor of 3, so a precise identifier -- the fewest terms, the most precise question -- scored lowest and was discarded, answering 'no matching source was found' for 219 of 469 fields whose reference rows sat in the index. Search now resolves a dotted config key structurally (section heading plus the generated display-key spelling, including the [] and <name> markers) and returns bounded excerpts. Measured 0% usable -> 469/469 fields retrievable. Closes the retrieval half of #329."
     }
   ],
   "features": [
