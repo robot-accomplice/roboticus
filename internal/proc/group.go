@@ -12,7 +12,9 @@ import (
 	"os/exec"
 )
 
-// InGroup puts cmd in its own process group so KillGroup can reap it and everything it spawns.
+// InGroup asks for cmd to be reapable as a group. What that buys differs by platform, so read the
+// per-platform paragraphs below before relying on it.
+//
 // It must be called before Start. A nil cmd is ignored: callers reach this on paths where the
 // command may not have been built.
 //
@@ -34,8 +36,10 @@ func InGroup(cmd *exec.Cmd) {
 	configureProcessGroup(cmd)
 }
 
-// KillGroup sends SIGKILL to the process's entire group, falling back to the process alone if the
-// group signal fails. A nil process is not an error: a turn that spawned nothing still gets reaped.
+// KillGroup kills the process, and on platforms that support it everything the process spawned.
+// What is actually reaped differs by platform, so read the per-platform paragraphs below.
+//
+// A nil process is not an error: a turn that spawned nothing still gets reaped.
 //
 // Unix: kills the process's entire process group (the process plus everything it spawned),
 // falling back to killing just the process if the group signal fails.
