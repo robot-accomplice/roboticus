@@ -81,14 +81,14 @@ to disabled rather than inventing a route.
 Small local models are unreliable at emitting well-formed tool calls, so when the
 bundled chat host is enabled Roboticus runs a grammar-constrained tool-caller
 (LittleLamb) as the default tool-decision path. On a turn where the model produced
-no native tool call, LittleLamb asks the same bundled sidecar — under a strict JSON
-grammar — whether the turn needs one of the on-surface tools, and if so forces a
+no native tool call, LittleLamb asks the same bundled sidecar - under a strict JSON
+grammar - whether the turn needs one of the on-surface tools, and if so forces a
 single valid call. Local tool-calling no longer depends on each model emitting
 perfect tool syntax.
 
 It only steps in when the model actually punted: an empty, placeholder, promissory
 ("let me check…"), or false-capability-denial ("I can't access that") draft. A
-substantive direct answer is trusted and kept as-is — LittleLamb never second-guesses
+substantive direct answer is trusted and kept as-is - LittleLamb never second-guesses
 a good answer into an unneeded tool call, so a correct reply is never degraded. It is
 fail-open (a sidecar hiccup just leaves the turn on the normal path) and every
 decision is recorded in turn diagnostics. It is on by default with the chat host; set
@@ -112,7 +112,7 @@ truthfulness guards judge the answer rather than hard-failing the turn.
 
 ## Choosing A Model
 
-One command — `roboticus models recommend` — is the unified "what should I run on
+One command - `roboticus models recommend` - is the unified "what should I run on
 this box?" advisor, across three horizons (the former `models suggest` and `models
 whichllm` commands are folded in as flags):
 

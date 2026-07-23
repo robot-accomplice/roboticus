@@ -639,3 +639,23 @@ func TestAgentInstructionFiles_ShareOneBody(t *testing.T) {
 			"or move the rule to docs/contributing.md, which both already name as canonical.")
 	}
 }
+
+// trackedFiles returns every git-tracked file as an absolute path. Tracked only: an untracked
+// scratch file in someone's working directory must not move a ratchet.
+func trackedFiles(t *testing.T) []string {
+	t.Helper()
+	root := repoRootForSlop(t)
+	cmd := exec.Command("git", "ls-files")
+	cmd.Dir = root
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git ls-files: %v", err)
+	}
+	var paths []string
+	for _, line := range strings.Split(string(out), "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			paths = append(paths, filepath.Join(root, line))
+		}
+	}
+	return paths
+}

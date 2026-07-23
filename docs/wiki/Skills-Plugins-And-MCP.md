@@ -59,9 +59,9 @@ The runtime still applies:
 Add a server under `[[mcp.servers]]` in the config (or via the dashboard Settings
 MCP catalog). Two authentication paths:
 
-- **Static bearer** — set `auth_token_env` to the name of an environment variable
+- **Static bearer** - set `auth_token_env` to the name of an environment variable
   holding a bearer token.
-- **Turnkey OAuth (v1.3.10+)** — for an OAuth-protected server, run:
+- **Turnkey OAuth (v1.3.10+)** - for an OAuth-protected server, run:
 
   ```sh
   roboticus mcp auth <NAME>

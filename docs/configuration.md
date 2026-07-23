@@ -13,7 +13,7 @@ If no file is found, sensible defaults are used.
 
 ---
 
-## `[agent]` — Agent Identity
+## `[agent]` - Agent Identity
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -34,7 +34,7 @@ autonomy_max_react_turns = 0  # auto
 
 ---
 
-## `[agency]` — Agency And Autonomy Controls
+## `[agency]` - Agency And Autonomy Controls
 
 Agency controls how proactively the runtime searches for useful work. Autonomy
 controls how much confirmation the runtime requires before executing approved
@@ -74,7 +74,7 @@ policy does not block the action class.
 
 ---
 
-## `[server]` — HTTP Server
+## `[server]` - HTTP Server
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -92,7 +92,7 @@ cron_max_concurrency = 4
 
 ---
 
-## `[database]` — SQLite Storage
+## `[database]` - SQLite Storage
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -102,14 +102,14 @@ The database uses WAL journal mode with foreign keys enabled and a 5-second busy
 
 ---
 
-## `[models]` — LLM Configuration
+## `[models]` - LLM Configuration
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `primary` | string | `"claude-sonnet-4-20250514"` | Primary model for inference. |
 | `fallback` | string[] | `[]` | Ordered list of fallback models tried when the primary fails. |
 
-### `[models.routing]` — Model Routing
+### `[models.routing]` - Model Routing
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -119,7 +119,7 @@ The database uses WAL journal mode with foreign keys enabled and a 5-second busy
 | `accuracy_floor` | float | `0.5` | Minimum accuracy for a model to be considered. [0.0, 1.0]. |
 | `accuracy_min_obs` | int | `10` | Minimum observations before accuracy is evaluated. |
 | `cost_aware` | bool | `false` | Prefer cheaper models within the same tier. |
-| `cost_weight` | float | — | Weight for cost vs quality trade-off. [0.0, 1.0]. |
+| `cost_weight` | float | - | Weight for cost vs quality trade-off. [0.0, 1.0]. |
 | `canary_fraction` | float | `0.0` | Fraction of requests routed to the canary model for A/B testing. |
 | `canary_model` | string | `""` | Model for canary testing. Required if `canary_fraction > 0`. |
 | `blocked_models` | string[] | `[]` | Models that should never be selected. |
@@ -138,7 +138,7 @@ cost_aware = false
 per_provider_timeout_seconds = 30
 ```
 
-### `[models.local_chat_host]` — Bundled Chat Host
+### `[models.local_chat_host]` - Bundled Chat Host
 
 The optional roboticus-managed `llama-server` that serves generation locally from a
 SHA-pinned chat GGUF (registered as the `bundled-chat` / `bundled-llama.cpp` provider).
@@ -151,7 +151,7 @@ fields left at `0` are host-derived by the mechanic (see the Local Models wiki).
 | `enable_constrained_caller` | bool | `true` (when host enabled) | Run the LittleLamb grammar-constrained tool-caller as the default tool-decision path: on a no-native-tool-call turn where the model punted (empty / placeholder / promissory / false-denial draft) it forces a valid on-surface tool; a substantive direct answer is trusted and kept. Set `false` to opt out. |
 | `gpu_layers` | int | `0` (auto) | Layers to offload to the GPU; `0` lets the host decide. |
 | `ctx_size` | int | `0` (auto) | `llama-server` context window; `0` derives from RAM and clamps to a safe ceiling. |
-| `[models.local_chat_host.gguf]` | table | — | Pinned model: `repo`, `revision`, `file`, `sha256`, `size` (catalog entry). An optional `url` overrides the download URL for models installed from an alternative source (Hugging Bay); HuggingFace models leave it unset and derive the URL from `repo`/`revision`/`file`. |
+| `[models.local_chat_host.gguf]` | table | - | Pinned model: `repo`, `revision`, `file`, `sha256`, `size` (catalog entry). An optional `url` overrides the download URL for models installed from an alternative source (Hugging Bay); HuggingFace models leave it unset and derive the URL from `repo`/`revision`/`file`. |
 
 ```toml
 [models.local_chat_host]
@@ -174,7 +174,7 @@ source of the bytes is untrusted and the content hash is the control.
 
 ---
 
-## `[providers.<name>]` — LLM Provider Configuration
+## `[providers.<name>]` - LLM Provider Configuration
 
 Provider metadata is intentionally configuration-owned. New providers that use
 an existing wire format should normally be added through `providers.toml` or
@@ -201,8 +201,8 @@ will read different keystores and provider keys will appear missing.
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `url` | string | — | Base URL for the provider API. |
-| `tier` | string | — | Provider tier: `"T1"` (local), `"T2"` (proxy), `"T3"` (cloud). |
+| `url` | string | - | Base URL for the provider API. |
+| `tier` | string | - | Provider tier: `"T1"` (local), `"T2"` (proxy), `"T3"` (cloud). |
 | `format` | string | `""` | Wire format: `"openai"`, `"anthropic"`, `"google"`, `"ollama"`. |
 | `api_key_env` | string | `""` | Legacy bundled-provider metadata only; runtime authentication uses the keystore. |
 | `api_key_ref` | string | `""` | Keystore key reference. Provider keys managed through the workspace API use `<provider>_api_key`; legacy `provider_key:<name>` entries are still read for compatibility. Operator-facing aliases such as `VENICE_API_KEY` normalize to the canonical `venice_api_key` entry before lookup or storage. |
@@ -364,7 +364,7 @@ detection remains separate from adding a cloud provider profile.
 
 ---
 
-## `[memory]` — Memory System
+## `[memory]` - Memory System
 
 Budget percentages control how much of the context window is allocated to each memory tier. **Must sum to 100.0** (validated with 0.01 tolerance).
 
@@ -375,7 +375,7 @@ Budget percentages control how much of the context window is allocated to each m
 | `semantic_budget` | float | `15.0` | % allocated to semantic memory (structured knowledge). |
 | `procedural_budget` | float | `10.0` | % allocated to procedural memory (tool statistics). |
 | `relationship_budget` | float | `10.0` | % allocated to relationship memory (entity tracking). |
-| `embedding_engine` | string | `bundled` | Which backend computes the embedding vectors used for memory recall and semantic search. `bundled` runs roboticus's own built-in local engine (a daemon-supervised `llama.cpp` process serving `nomic-embed-text` on loopback — no external dependency, runs offline). Any other value (`ollama`, `custom`, or an explicit `embedding_provider`) routes to that provider instead. New installs adopt `bundled`; an explicit selection always wins. |
+| `embedding_engine` | string | `bundled` | Which backend computes the embedding vectors used for memory recall and semantic search. `bundled` runs roboticus's own built-in local engine (a daemon-supervised `llama.cpp` process serving `nomic-embed-text` on loopback - no external dependency, runs offline). Any other value (`ollama`, `custom`, or an explicit `embedding_provider`) routes to that provider instead. New installs adopt `bundled`; an explicit selection always wins. |
 | `embedding_backfill_batch` | int | `0` | Per-tier cap on how many active-but-unembedded memories the consolidation cycle re-embeds each run. `0` uses the built-in default (25). Raise it to heal a large dark corpus faster (more embed calls per cycle); lower it to ease a slow local embedder. |
 
 ```toml
@@ -395,18 +395,18 @@ Since v1.2.0 the **bundled engine is the default**. Operators upgrading from an
 older install that still uses an external embedder get a one-time, plain-language
 notice on daemon start inviting them to switch; to do so, run
 `roboticus config set memory.embedding_engine bundled` and restart. Keeping the
-external setup requires no action — the notice does not repeat until the next update.
+external setup requires no action - the notice does not repeat until the next update.
 
 ---
 
-## `[cache]` — Semantic Cache
+## `[cache]` - Semantic Cache
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 
 ---
 
-## `[sandbox]` — Process Sandbox
+## `[sandbox]` - Process Sandbox
 
 Opt-in OS-level confinement of the agent's supervised subprocess. Off by default.
 On Linux (kernel >= 5.13) `enabled = true` applies a Landlock ruleset that
@@ -421,7 +421,7 @@ safely to a no-op with a warning. `CGO_ENABLED=0` is preserved.
 
 ---
 
-## `[treasury]` — Financial Policy
+## `[treasury]` - Financial Policy
 
 Gates the agent's autonomous pay-per-use (x402 / HTTP 402) payments. Dormant
 until a wallet, RPC endpoint, and passphrase are configured; see Autonomous
@@ -437,7 +437,7 @@ limits below or it is rejected before signing.
 
 ---
 
-## `[session]` — Session Management
+## `[session]` - Session Management
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -446,7 +446,7 @@ limits below or it is rejected before signing.
 
 ---
 
-## `[channels]` — Channel Adapter Configuration
+## `[channels]` - Channel Adapter Configuration
 
 Channel adapters use per-channel subsections such as `[channels.telegram]`,
 `[channels.email]`, and `[channels.signal]`. Secrets are stored in the
@@ -461,7 +461,7 @@ presence alone while every status surface reported it by the flag, so setting
 like every other channel; a token present with the flag unset is reported at boot
 and the channel stays down.
 
-## `[channels.email]` — Mail Adapter Configuration
+## `[channels.email]` - Mail Adapter Configuration
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -507,7 +507,7 @@ roboticus config set channels.email.allowed_senders '["jon@example.com"]'
 
 ---
 
-## `[browser]` — Native Web Actuation (v1.6.0)
+## `[browser]` - Native Web Actuation (v1.6.0)
 
 The managed browser lets the agent read, navigate, and actuate on live web pages over the Chrome
 DevTools Protocol (fill and submit forms). Opt-in and **shadow-by-default**: an unconfigured or
@@ -517,14 +517,14 @@ on `cdp_port` (a persisted profile so a login survives a restart).
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
 | `enabled` | bool | `false` | Opt into the managed browser and the native `browser_*` tools. |
-| `mode` | string | `shadow` | Code-enforced actuation posture: `shadow` (plan-only; all actuation refused — the default and the hard guarantee) or `autonomous` (actuate, still subject to `[approvals]`). Empty/unknown/`assisted` fail-close to `shadow` with a loud startup warning. |
+| `mode` | string | `shadow` | Code-enforced actuation posture: `shadow` (plan-only; all actuation refused - the default and the hard guarantee) or `autonomous` (actuate, still subject to `[approvals]`). Empty/unknown/`assisted` fail-close to `shadow` with a loud startup warning. |
 | `cdp_port` | int | `9222` | Chrome DevTools Protocol port to launch/adopt. |
 | `backend` | string | `native_cdp` | Browser backend. |
 | `headless` | bool | `true` | Run Chrome headless. Set `false` to watch the agent drive a visible window. |
 | `require_observed_navigation` | bool | `true` | Read-first contract: `browser_navigate` refuses a URL the agent has not observed on a page it read (permits a site's first entry and any visible link; rejects a fabricated deep URL). |
 | `receipt_retention_max_count` | int | `0` | Actuation-receipt screenshots kept under `<workspace>/receipts` before the oldest are pruned. `0` uses the default (300); a negative value keeps every receipt (the audit-evidence window is yours). |
 
-## `[security]` — Security Settings
+## `[security]` - Security Settings
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -532,11 +532,11 @@ on `cdp_port` (a persisted profile so a login survives a restart).
 | `protected_paths` | string[] | `[]` | Patterns that are always blocked in tool arguments. |
 | `interpreter_allow` | string[] | `[]` | Allowed script interpreters for the bash tool. |
 | `script_allowed_paths` | string[] | `[]` | Paths allowed for script execution. Must be absolute paths. Auto-merged into `allowed_paths`. |
-| `threat_caution_ceiling` | string | `External` | Authority a turn is capped at once injection is suspected (in the inbound message OR mid-turn in tool output). One of `External`, `Peer`, `SelfGenerated` — validation forbids `Operator`, so an injected turn can never reach operator authority. |
+| `threat_caution_ceiling` | string | `External` | Authority a turn is capped at once injection is suspected (in the inbound message OR mid-turn in tool output). One of `External`, `Peer`, `SelfGenerated` - validation forbids `Operator`, so an injected turn can never reach operator authority. |
 
 ---
 
-## `[security.filesystem]` — Filesystem Security Settings
+## `[security.filesystem]` - Filesystem Security Settings
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -547,7 +547,7 @@ on `cdp_port` (a persisted profile so a login survives a restart).
 
 ---
 
-## `[wallet]` — Crypto Wallet
+## `[wallet]` - Crypto Wallet
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -557,7 +557,7 @@ The wallet requires a passphrase set via `ROBOTICUS_WALLET_PASSPHRASE` environme
 
 ---
 
-## `[skills]` — Skill Discovery
+## `[skills]` - Skill Discovery
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -566,7 +566,7 @@ The wallet requires a passphrase set via `ROBOTICUS_WALLET_PASSPHRASE` environme
 
 ---
 
-## `[plugins]` — Plugin System
+## `[plugins]` - Plugin System
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -574,7 +574,7 @@ The wallet requires a passphrase set via `ROBOTICUS_WALLET_PASSPHRASE` environme
 
 ---
 
-## `[backups]` — Database Integrity And Backups
+## `[backups]` - Database Integrity And Backups
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
@@ -600,7 +600,7 @@ integrity_check_interval_minutes = 60
 
 ---
 
-## `[mechanic]` — Repair And Quarantine
+## `[mechanic]` - Repair And Quarantine
 
 Mechanic repair is the operator-facing recovery surface for local install,
 database-derived, and memory-lifecycle drift. It may disable or remove rows from
@@ -625,7 +625,7 @@ The propose-only `disk` domain reclaims the safety/undo artifacts the mechanic
 and config-writer create but never prune: over-retention database snapshots,
 corruption forensics, recovery snapshots, unpruned config-file/ad-hoc backups,
 orphaned model weights, stranded media-capture scratch directories, and orphaned
-managed browser profiles. Retention IS the reversibility — the newest N of each
+managed browser profiles. Retention IS the reversibility - the newest N of each
 class (the recovery window) are always retained, so only redundant/regenerable
 copies beyond N are deleted; orphaned model weights are re-downloaded on demand.
 It is propose-only: the maintenance heartbeat only surfaces the reclaimable
@@ -636,7 +636,7 @@ config-driven, never a hardcoded literal.
 **Orphaned browser profiles.** The managed browser profile lives at
 `<workspace>/browser-profile` unless `browser.profile_dir` names another path.
 That default has MOVED once (it used to sit beside the config file), and moving
-it left the old profile behind — a Chrome profile is hundreds of megabytes and
+it left the old profile behind - a Chrome profile is hundreds of megabytes and
 nothing reopens an abandoned one. The sweep finds them on disk rather than from a
 list of previous defaults, so moving the default again cannot strand a profile it
 does not know to look for. Three conditions gate a candidate, because deleting
@@ -644,14 +644,14 @@ the wrong profile destroys the agent's saved logins: it must carry Chrome's own
 profile markers (identity, not name), it must not be the profile this instance
 will use (resolved through the same code the daemon launches with), and it must
 have been idle for `disk_orphan_profile_min_idle_hours`. A reclaimed profile is
-NOT regenerable — any logins saved in it go with it, which the proposal says
+NOT regenerable - any logins saved in it go with it, which the proposal says
 plainly.
 
 **Stranded media captures.** `camera`, `video` and `voice` each create a scratch
 directory per capture through one shared helper, so every one carries the same
 prefix and the sweep can find them by construction. These are the only artifacts
-the disk domain reclaims from OUTSIDE the instance tree — which is exactly why
-nothing had ever seen them — so the rule is narrow: only prefixed directories
+the disk domain reclaims from OUTSIDE the instance tree - which is exactly why
+nothing had ever seen them - so the rule is narrow: only prefixed directories
 directly in the system temp area, and only past
 `disk_capture_stray_max_age_hours`, so a capture running right now is never a
 candidate.
@@ -663,24 +663,23 @@ never been called on a mature instance, `/admit` grants left on a channel that i
 no longer configured, a non-loopback `server.bind` (a posture notice, not a
 defect), a configured LOCAL speech backend whose executable or model is not on
 the box, and an email channel whose password or OAuth2 token is absent from the
-keystore. Each of those otherwise surfaces only at the moment it costs something
-— the tool call fails, the operator speaks and nothing transcribes, the send
+keystore. Each of those otherwise surfaces only at the moment it costs something - the tool call fails, the operator speaks and nothing transcribes, the send
 fails on a message already composed.
 
 It also reports a **browser that outlived its daemon**. The PID is recorded into
 the profile's own launch marker at the moment Chrome is spawned, so finding the
-leftover is reading a file and asking the OS whether that process is alive — not
+leftover is reading a file and asking the OS whether that process is alive - not
 scanning ports, and never naming a process this framework did not start. A
 running browser is not by itself a finding: connect-or-launch deliberately adopts
 one on restart, and that is what preserves the agent's logged-in sessions. The
-finding is a browser nothing will ever adopt — the browser is switched off in
+finding is a browser nothing will ever adopt - the browser is switched off in
 config, or its profile is no longer the one this instance uses. The same recorded
 PID is the interlock that stops the disk domain reclaiming a profile a live
 browser still has open.
 
 Two rules bound it. It makes **no network calls**: whether a cloud speech backend
 or a mail server answers cannot be settled from local state, so it is not asked.
-And a check that cannot see its evidence **declines rather than guesses** — with
+And a check that cannot see its evidence **declines rather than guesses** - with
 a locked keystore the credential checks do not run at all, and the report counts
 what was actually examined so "nothing found" is never read as "everything is
 fine". The local-backend verdict comes from the voice runtime's own resolvers, so
@@ -706,7 +705,7 @@ that fires means shaping already failed, so a guard that never fires is the
 shortlist worth reading.
 
 **Disposable-scratch convention.** The propose-only `workspace` domain sweeps
-files that opt in to the disposable-scratch naming convention — a base name ending
+files that opt in to the disposable-scratch naming convention - a base name ending
 in `.scratch.md` or `.scratch.txt` (e.g. `session-cost-2026-07-09.scratch.md`).
 The signal is the author-declared suffix, so an ordinary `.md`/`.txt` working file
 is never matched; only files deliberately named as scratch are reclaimed. Like all
@@ -728,7 +727,7 @@ disk_orphan_profile_min_idle_hours = 24
 
 ---
 
-## `[[mcp.servers]]` — MCP Server Entries
+## `[[mcp.servers]]` - MCP Server Entries
 
 Each `[[mcp.servers]]` entry registers a Model Context Protocol server whose tools the
 agent can use. Connect and authorize servers with `roboticus mcp auth <NAME>` /
@@ -777,7 +776,7 @@ include:
 ## Agent Self-Service Configuration (`set_config`)
 
 The agent can update its own configuration **at the operator's request**, using the
-`set_config` tool — the agent-side equivalent of `roboticus config set`. This exists so
+`set_config` tool - the agent-side equivalent of `roboticus config set`. This exists so
 the operator can ask the assistant, in chat, to change a runtime setting (e.g. "raise the
 slow-route context budget", "switch the primary model", "lower the tool_search top_k")
 without opening a terminal. It is authority-gated and deliberately narrow.
@@ -788,16 +787,16 @@ schema before it is written, an audit record is kept, and **some keys take effec
 after the next daemon restart** (the agent should say so). The write is serialized against
 every other config writer, so a concurrent dashboard/CLI change cannot be lost.
 
-**What it will NOT change (refused by design — the operator must use the CLI/dashboard):**
+**What it will NOT change (refused by design - the operator must use the CLI/dashboard):**
 
-- **Fund-config** — `[wallet]`, `[treasury]`, `[yield]`, `[revenue]`, `[self_funding]`.
+- **Fund-config** - `[wallet]`, `[treasury]`, `[yield]`, `[revenue]`, `[self_funding]`.
   Fund-moving and spend-cap settings stay operator-CLI-only. This is the same
   *absence-of-capability* guarantee that keeps fund-moving tools off the agent surface:
   the agent cannot redirect funds or raise its own spend caps even if asked.
-- **Authority / trust / secrets** — `[security]`, `[server]`, `[a2a]`, `[approvals]`, and
+- **Authority / trust / secrets** - `[security]`, `[server]`, `[a2a]`, `[approvals]`, and
   any `[agency]` authority/autonomy change. The agent cannot escalate its own authority or
   disable a safety control.
-- **Keyed / map-typed sections** — e.g. `[providers.<name>]`. Setting one field through the
+- **Keyed / map-typed sections** - e.g. `[providers.<name>]`. Setting one field through the
   tool would replace the whole map and drop the other entries; edit these via the dashboard
   (which sends the full object) or `roboticus config`.
 - **Fail-open security toggles** and **unknown sections**. An unknown or misspelled section

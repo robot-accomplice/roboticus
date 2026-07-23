@@ -85,7 +85,7 @@ A preset is a turnkey role: a code-defined authority level plus a starting tool
 policy, so you can confer a ready-made role instead of hand-listing tools.
 `/grant <preset> <target>` (or, from the host, `roboticus user grant-preset
 <channel> <sender_id> <preset>`) binds the identity, assigns the preset as its
-role, and installs the preset's starting tool policy — without clobbering a
+role, and installs the preset's starting tool policy - without clobbering a
 policy you have already customized.
 
 | Preset | Role | Starting tool policy |
@@ -101,7 +101,7 @@ gates on.
 ### Per-Role Tool Policy
 
 You can restrict which tools the agent may call on behalf of a bound user of a
-given role. This layers ON TOP of authority gating and is PURELY RESTRICTIVE — a
+given role. This layers ON TOP of authority gating and is PURELY RESTRICTIVE - a
 policy can only forbid tools, never grant one the role's authority would deny.
 
 ```bash
@@ -117,11 +117,11 @@ command prints the current policy. Every change is audited.
 ## Admitting a Group In-Chat
 
 To let the agent operate in a group chat, run `/admit` inside that chat. It takes
-no arguments — it onboards the chat the message was sent in, replacing
+no arguments - it onboards the chat the message was sent in, replacing
 hand-edited `allowed_chat_ids`. Like `/grant` it is operator-initiated: the
 connector only recognizes the verb, and the daemon authority-gates it on operator
 authority (a non-operator's `/admit` is refused and audit-logged, never silently
-dropped). It is idempotent — re-admitting a chat keeps the original admitter — and
+dropped). It is idempotent - re-admitting a chat keeps the original admitter - and
 the admission is audited.
 
 Manage admissions from the host:

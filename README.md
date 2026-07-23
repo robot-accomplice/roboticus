@@ -26,7 +26,7 @@
 [![Providers](https://img.shields.io/badge/providers-20%2B-orange)](.)
 [![Guards](https://img.shields.io/badge/guards-15-red)](.)
 
-Roboticus is an autonomous agent runtime that ships as a single Go binary backed by a single SQLite database. It manages its own personality, memory, tools, scheduling, financial operations, and multi-channel communication. It runs local-first out of the box — a bundled llama.cpp chat sidecar and nomic embedder sidecar mean no external dependencies and no Ollama; cloud providers are optional, added by API key. Local models install from HuggingFace or Hugging Bay through a selectable catalog source.
+Roboticus is an autonomous agent runtime that ships as a single Go binary backed by a single SQLite database. It manages its own personality, memory, tools, scheduling, financial operations, and multi-channel communication. It runs local-first out of the box - a bundled llama.cpp chat sidecar and nomic embedder sidecar mean no external dependencies and no Ollama; cloud providers are optional, added by API key. Local models install from HuggingFace or Hugging Bay through a selectable catalog source.
 
 **Multi-model routing** | **5-tier memory** | **7 channels** | **15-guard output pipeline** | **Selectable model catalog** | **On-chain wallet** | **Full dashboard SPA**
 
@@ -35,13 +35,13 @@ Roboticus is an autonomous agent runtime that ships as a single Go binary backed
 **No canned user- or operator-facing prose:** the runtime does not append or
 substitute fixed template blocks into agent answers, guards, or APIs except when
 a protocol leaves no alternative. Explanations trace to the model, tool results,
-and structured errors—not boilerplate stitched in after inference. (See
+and structured errors-not boilerplate stitched in after inference. (See
 `ARCHITECTURE.md` §0, `architecture_rules.md` §4.0, and `AGENTS.md` / `CLAUDE.md`.)
 
 ### Documentation taxonomy
 
-- **Full index:** [docs/README.md](docs/README.md) — normative vs reference vs historical material, release runbook, design docs, and plans.
-- **Contributing (canonical):** [docs/contributing.md](docs/contributing.md) — day-to-day build, test, architecture summary, and pointers to release ceremony.
+- **Full index:** [docs/README.md](docs/README.md) - normative vs reference vs historical material, release runbook, design docs, and plans.
+- **Contributing (canonical):** [docs/contributing.md](docs/contributing.md) - day-to-day build, test, architecture summary, and pointers to release ceremony.
 
 ---
 
@@ -157,14 +157,14 @@ The **metascore** is a weighted combination of all 6 axes, with weights configur
 
 ### Other Routing Features
 
-- **Cascade optimizer** — expected utility formula accounting for weak-model escalation cost
-- **Tiered inference** — cache hit (free) > local model (fast) > cloud model (quality)
+- **Cascade optimizer** - expected utility formula accounting for weak-model escalation cost
+- **Tiered inference** - cache hit (free) > local model (fast) > cloud model (quality)
 - **Circuit breaker** per provider with preemptive half-open for soft degradation
-- **3-tier semantic cache** — exact hash > tool-aware TTL > cosine similarity
+- **3-tier semantic cache** - exact hash > tool-aware TTL > cosine similarity
 - **Request dedup** with concurrent call coalescing
-- **Smart compression** — entropy-based token scoring (content words, punctuation, position bias)
-- **ML router** — logistic regression with cross-entropy training from preference data
-- **Bundled local-first runtime** — a built-in llama.cpp chat sidecar + nomic embedder sidecar run local models out of the box, no separate install and no Ollama; cloud providers (OpenAI, Anthropic, Google, OpenRouter, DeepSeek, Moonshot, Venice, …) plug in by API key
+- **Smart compression** - entropy-based token scoring (content words, punctuation, position bias)
+- **ML router** - logistic regression with cross-entropy training from preference data
+- **Bundled local-first runtime** - a built-in llama.cpp chat sidecar + nomic embedder sidecar run local models out of the box, no separate install and no Ollama; cloud providers (OpenAI, Anthropic, Google, OpenRouter, DeepSeek, Moonshot, Venice, …) plug in by API key
 
 ### Baseline & Exercise
 
@@ -212,7 +212,7 @@ conversations are not competing with memory lifecycle changes.
 ## Guard Chain
 
 15 output guards organized in dependency order, with two chain presets (the reactive
-style/voice/jargon guards of earlier versions were deliberately culled — see
+style/voice/jargon guards of earlier versions were deliberately culled - see
 `internal/pipeline/guard_registry.go`):
 
 | Chain | Guards | When |
@@ -267,7 +267,7 @@ Positive grants OR across authentication layers (any layer can grant). Negative 
 
 4-layer defense with gradient scoring:
 
-1. **L1**: Input pattern scanning (instruction, encoding, authority, financial — 4 classes, +0.15 multi-class bonus)
+1. **L1**: Input pattern scanning (instruction, encoding, authority, financial - 4 classes, +0.15 multi-class bonus)
 2. **L2**: Content sanitization (7 regex patterns)
 3. **L3**: Homoglyph folding (28 Cyrillic-to-Latin mappings) + HTML entity decoding + NFKC normalization
 4. **L4**: Output scanning (6 gradient-scored patterns)
@@ -276,13 +276,13 @@ Positive grants OR across authentication layers (any layer can grant). Negative 
 
 7 rules at ascending priority:
 
-1. **Authority** — risk level vs sender authority (Creator/SelfGenerated/Peer/External)
-2. **CommandSafety** — blocks Forbidden risk tools unconditionally
-3. **Financial** — amount thresholds + drain/withdraw_all detection
-4. **PathProtection** — workspace-only enforcement, protected paths, traversal detection
-5. **RateLimit** — per-tool sliding window (30/min default)
-6. **Validation** — argument size (100KB), shell injection patterns
-7. **ConfigProtection** — denies write tools targeting config files with protected fields
+1. **Authority** - risk level vs sender authority (Creator/SelfGenerated/Peer/External)
+2. **CommandSafety** - blocks Forbidden risk tools unconditionally
+3. **Financial** - amount thresholds + drain/withdraw_all detection
+4. **PathProtection** - workspace-only enforcement, protected paths, traversal detection
+5. **RateLimit** - per-tool sliding window (30/min default)
+6. **Validation** - argument size (100KB), shell injection patterns
+7. **ConfigProtection** - denies write tools targeting config files with protected fields
 
 ---
 
@@ -290,21 +290,21 @@ Positive grants OR across authentication layers (any layer can grant). Negative 
 
 - **secp256k1 ECDSA** with secure key zeroization
 - **AES-256-GCM** encrypted storage (Argon2id KDF, byte-compatible with Rust keystore)
-- **x402 protocol** — EIP-712 domain separator + EIP-3009 transferWithAuthorization signing
-- **Treasury policy** — per-payment cap, daily limits, minimum reserve, inference budget
-- **Yield engine** — Aave V3 supply/withdraw on Base L2 (USDC)
-- **Keystore** — audit trail, panic recovery, file change detection, legacy passphrase migration
+- **x402 protocol** - EIP-712 domain separator + EIP-3009 transferWithAuthorization signing
+- **Treasury policy** - per-payment cap, daily limits, minimum reserve, inference budget
+- **Yield engine** - Aave V3 supply/withdraw on Base L2 (USDC)
+- **Keystore** - audit trail, panic recovery, file change detection, legacy passphrase migration
 
 ---
 
 ## Scheduling
 
-- **Cron expressions** — 5-field with `TZ=` / `CRON_TZ=` prefix support (IANA + UTC fixed offsets)
-- **Slot probing** — backward 61s probe prevents missed firings and false positives
-- **Lease-based locking** — atomic SQL UPDATE prevents double-fire across instances
-- **Session rotation** — `reset_schedule` cron for periodic session archival
-- **Distributed heartbeat** — per-domain intervals (treasury 5m, yield 10m, memory 1m, maintenance 1m, session 1m, discovery 5m)
-- **Survival-tier adaptation** — 2x slowdown on LowCompute/Critical, 10x on Dead
+- **Cron expressions** - 5-field with `TZ=` / `CRON_TZ=` prefix support (IANA + UTC fixed offsets)
+- **Slot probing** - backward 61s probe prevents missed firings and false positives
+- **Lease-based locking** - atomic SQL UPDATE prevents double-fire across instances
+- **Session rotation** - `reset_schedule` cron for periodic session archival
+- **Distributed heartbeat** - per-domain intervals (treasury 5m, yield 10m, memory 1m, maintenance 1m, session 1m, discovery 5m)
+- **Survival-tier adaptation** - 2x slowdown on LowCompute/Critical, 10x on Dead
 
 ---
 
@@ -312,11 +312,11 @@ Positive grants OR across authentication layers (any layer can grant). Negative 
 
 Embedded SPA served from the binary via `go:embed`. No build step, no npm, no CDN.
 
-- **12 pages** — Overview, Sessions, Memory, Skills, Agents, Scheduler, Metrics, Models, Integrations, Tasks, Wallet, Settings
-- **4 themes** — AI Purple (default), CRT Orange, CRT Green, Psychedelic
-- **Real-time** — WebSocket event streaming with ticket-based auth (32-byte entropy, 30s TTL)
-- **Security** — CSP nonce injection, X-Frame-Options, HSTS, RFC 6585 rate limit headers
-- **Charts** — Sparkline cost/token graphs, SVG spider routing profiles
+- **12 pages** - Overview, Sessions, Memory, Skills, Agents, Scheduler, Metrics, Models, Integrations, Tasks, Wallet, Settings
+- **4 themes** - AI Purple (default), CRT Orange, CRT Green, Psychedelic
+- **Real-time** - WebSocket event streaming with ticket-based auth (32-byte entropy, 30s TTL)
+- **Security** - CSP nonce injection, X-Frame-Options, HSTS, RFC 6585 rate limit headers
+- **Charts** - Sparkline cost/token graphs, SVG spider routing profiles
 
 ---
 
@@ -551,8 +551,8 @@ Lint (golangci-lint) > Test (race detector, ubuntu + macOS) > Smoke > Fuzz (10 t
 
 ### Test Infrastructure
 
-- `testutil.TempStore(t)` — isolated SQLite per test
-- `testutil.MockLLMServer(t, handler)` — mock LLM for integration tests
+- `testutil.TempStore(t)` - isolated SQLite per test
+- `testutil.MockLLMServer(t, handler)` - mock LLM for integration tests
 - 10 fuzz targets across injection, formatting, scheduling, web-evidence, and phone validation
 - Soak tests with behavioral checks (no stale knowledge, no identity leaks, no metadata exposure)
 - Architecture tests enforce Connector-Factory pattern

@@ -18,7 +18,7 @@ documentation snapshots and runtime evidence.
 ## Built-in Text-Understanding (Embedding) Engine
 
 Recall and semantic search depend on turning text into comparison vectors. Since
-v1.2.0 roboticus ships its **own built-in engine** for this — a local process it
+v1.2.0 roboticus ships its **own built-in engine** for this - a local process it
 manages itself, running privately on your machine with nothing extra to install
 and no external service. This is the default for new installs.
 
@@ -66,7 +66,7 @@ yet. Run it directly with `roboticus memory cluster`.
 
 **Entity linking.** A conservative canonical key gives one graph node per entity
 across surface-form variants. It folds case, collapses internal whitespace, trims
-surrounding punctuation, and strips a single leading article — but it NEVER drops
+surrounding punctuation, and strips a single leading article - but it NEVER drops
 content words, so "The Ledger" and "ledger" merge, while "ledger" and "ledger
 service" stay distinct. The key drives node identity for the in-memory graph and
 the Obsidian projection; stored `knowledge_facts` are unchanged, so entity
@@ -82,14 +82,14 @@ roboticus memory associate <entity> [entity...]
 
 It runs Personalized PageRank (spreading activation) over the `knowledge_facts`
 graph, treating relations as bidirectional. It is read-only and reuses the
-existing graph — a v1.4.0 investigation prototype, not a new store.
+existing graph - a v1.4.0 investigation prototype, not a new store.
 
 **Obsidian vault projection.** `roboticus memory vault` projects `knowledge_facts`
 into a rebuildable Markdown vault under `<agent workspace>/knowledge-graph`: one
 note per entity, YAML frontmatter, and relations as `[[wikilinks]]`. The vault is
 agent-owned and rebuilt wholesale, so a deleted entity does not linger. Entities
 use the same canonical key as the in-memory graph, and `knowledge_facts` stay
-authoritative — the vault is a projection, never the source of truth.
+authoritative - the vault is a projection, never the source of truth.
 
 ## Database Integrity
 

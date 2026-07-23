@@ -72,14 +72,14 @@ against the normalized email address from the `From:` header, so
 ## Reading And Summarizing The Inbox
 
 Beyond receiving messages addressed to it as a channel, the agent can read and
-summarize recent mail from the configured IMAP mailbox on demand — for example,
+summarize recent mail from the configured IMAP mailbox on demand - for example,
 "summarize my last 10 days of email." This is exposed as the `read_inbox` tool
 and is available only when IMAP email is configured (`[channels.email]` with an
 `imap_host`).
 
 It is strictly read-only: messages are fetched with IMAP `BODY.PEEK`, so reading
 the inbox for a summary never marks mail as seen, and the read neither consumes
-messages as inbound nor applies `allowed_senders` — it is a direct read of the
+messages as inbound nor applies `allowed_senders` - it is a direct read of the
 mailbox, distinct from channel polling. The read is scoped to a recent window
 (default the last 10 days) and a bounded message count (default 25), with
 size-bounded message bodies, so a large mailbox cannot produce an unbounded

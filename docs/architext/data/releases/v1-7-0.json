@@ -476,10 +476,10 @@
   },
   "counts": {
     "features": 24,
-    "bugFixes": 35,
+    "bugFixes": 36,
     "workstreams": 7,
     "blockers": 1,
-    "complete": 55,
+    "complete": 56,
     "inProgress": 2,
     "planned": 2,
     "stretch": 0
@@ -881,6 +881,17 @@
       "workstreamId": "audit-remediation",
       "dependsOn": [],
       "summary": "248 identical lines across two files that each open by declaring themselves a POINTER to docs/contributing.md and then restate the rules anyway -- and they had already drifted, AGENTS.md carrying a Mission Statement CLAUDE.md lacked and CLAUDE.md carrying a duplicate H1 paste artifact. This matters more than ordinary doc duplication because these are INSTRUCTIONS TO AGENTS: two agents reading two versions of the same rules get different instructions and neither can see the divergence. A symlink was rejected because this project is also developed on a Windows host, where git symlinks need core.symlinks and fail quietly without it. GH #372."
+    },
+    {
+      "id": "ai-authorship-ratchets",
+      "title": "Operator-facing prose is em-dash free; the rest ratchets",
+      "kind": "bug-fix",
+      "status": "complete",
+      "priority": "low",
+      "owner": "maintainer",
+      "workstreamId": "audit-remediation",
+      "dependsOn": [],
+      "summary": "Three pervasive machine-authorship signatures, none severe alone: 6,806 em-dashes, 13 non-test files over the ~500-line cap, and comment bloat. Fixed where it is read and RATCHETED where a one-shot sweep would be a diff nobody could review. README.md, CHANGELOG.md, docs/configuration.md and docs/wiki/** are converted to zero and gated at zero, because the project bans the em-dash in operator-facing writing outright. The remaining 6,608 are comments and internal docs, and the scoping check holds: only 11 sit inside Go string literals and none reaches a fmt.Print*, a .Msg( or a cobra help field, so no user-facing runtime output was ever affected. docs/CONFIG.md was excluded from manual conversion because it is GENERATED from Go doc-comments; it was regenerated instead. GH #376."
     }
   ],
   "features": [
