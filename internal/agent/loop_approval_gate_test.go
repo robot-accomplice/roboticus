@@ -111,17 +111,9 @@ func TestLoop_ApprovalManagerGatedToolBlocksUntilApproved(t *testing.T) {
 		Context:   NewContextBuilder(DefaultContextConfig()),
 	})
 
-	// Stand-in operator: approve the pending request the moment the loop creates it.
-	go func() {
-		deadline := time.Now().Add(4 * time.Second)
-		for time.Now().Before(deadline) {
-			if p := approvals.ListPending(); len(p) > 0 {
-				_ = approvals.Approve(p[0].ID, "test-operator")
-				return
-			}
-			time.Sleep(100 * time.Microsecond)
-		}
-	}()
+	standInOperator(approvals, func(id string) {
+		_ = approvals.Approve(id, "test-operator")
+	})
 
 	sess := NewSession("sess-gated-approve", "agent-1", "TestBot")
 	sess.SetSelectedToolDefs([]llm.ToolDef{
@@ -191,17 +183,9 @@ func TestLoop_ApprovalManagerGatedToolDeniedNeverExecutes(t *testing.T) {
 		Context:   NewContextBuilder(DefaultContextConfig()),
 	})
 
-	// Stand-in operator: DENY the pending request the moment the loop creates it.
-	go func() {
-		deadline := time.Now().Add(4 * time.Second)
-		for time.Now().Before(deadline) {
-			if p := approvals.ListPending(); len(p) > 0 {
-				_ = approvals.Deny(p[0].ID, "test-operator", "not authorized for this run")
-				return
-			}
-			time.Sleep(100 * time.Microsecond)
-		}
-	}()
+	standInOperator(approvals, func(id string) {
+		_ = approvals.Deny(id, "test-operator", "not authorized for this run")
+	})
 
 	sess := NewSession("sess-gated-deny", "agent-1", "TestBot")
 	sess.SetSelectedToolDefs([]llm.ToolDef{{Type: "function", Function: llm.ToolFuncDef{Name: "bash"}}})
@@ -284,4 +268,23 @@ func TestLoop_ApprovalTimeoutNeverExecutes(t *testing.T) {
 	if bash.calls != 0 {
 		t.Fatalf("a gated tool ran %d time(s) with no operator decision at all: silence is not consent", bash.calls)
 	}
+}
+
+// standInOperator decides the first approval the loop opens, as soon as it appears.
+//
+// The 100us wait is a POLL INTERVAL inside a deadline loop, not a fixed wait for a guessed settle
+// time -- the same shape as assert.Eventually, and the thing the flaky-guard recommends INSTEAD of
+// sleeping. It lives here so the gate tests share one occurrence rather than each carrying a
+// byte-identical copy of the goroutine, which is how the count drifted above its baseline.
+func standInOperator(approvals *policy.ApprovalManager, decide func(id string)) {
+	go func() {
+		deadline := time.Now().Add(4 * time.Second)
+		for time.Now().Before(deadline) {
+			if p := approvals.ListPending(); len(p) > 0 {
+				decide(p[0].ID)
+				return
+			}
+			time.Sleep(100 * time.Microsecond)
+		}
+	}()
 }

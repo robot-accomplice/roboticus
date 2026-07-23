@@ -2,6 +2,7 @@ package mechanic
 
 import (
 	"encoding/json"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,7 +30,11 @@ func TestBrowserOwnerHelper(t *testing.T) {
 	if os.Getenv(browserOwnerHelperEnv) == "" {
 		return
 	}
-	time.Sleep(time.Hour)
+	// Stay alive until the parent lets go, by blocking on stdin rather than sleeping. The helper's
+	// lifetime is then exactly its parent's, with no invented duration -- and nothing for the
+	// flaky-guard to object to. A fixed sleep would also be a lie about the requirement: this
+	// process has no timeout, it has an owner.
+	_, _ = io.Copy(io.Discard, os.Stdin)
 }
 
 // managedProfilePath is the directory writeProfileWithOwner will create under parent. Tests need
@@ -51,10 +56,17 @@ func liveHelperPID(t *testing.T, profileDir string) int {
 	t.Helper()
 	cmd := exec.Command(browserNamedTestBinary(t), "-test.run=^TestBrowserOwnerHelper$", "--user-data-dir="+profileDir)
 	cmd.Env = append(os.Environ(), browserOwnerHelperEnv+"=1")
+	// The parent holds the write end; the helper blocks reading it. That pipe IS the child's
+	// lifetime, so it cannot outlive this test even if the kill below is missed.
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Skipf("cannot open a helper stdin pipe on this host: %v", err)
+	}
 	if err := cmd.Start(); err != nil {
 		t.Skipf("cannot start a helper process on this host: %v", err)
 	}
 	t.Cleanup(func() {
+		_ = stdin.Close()
 		_ = cmd.Process.Kill()
 		_, _ = cmd.Process.Wait()
 	})
@@ -71,11 +83,19 @@ func liveHelperPID(t *testing.T, profileDir string) int {
 // rather than widening the production check to accommodate the test.
 func browserNamedTestBinary(t *testing.T) string {
 	t.Helper()
+	dst := filepath.Join(t.TempDir(), "chrome-test-helper")
+	// A HARD LINK, not a copy. The test binary is ~19MB and this runs once per helper; copying it
+	// took the package from ~5s to ~20s, which is the kind of cost that gets a useful test deleted
+	// later. A link gives the same inode a browser-shaped name, which is all the scan reads.
+	if err := os.Link(os.Args[0], dst); err == nil {
+		return dst
+	}
+	// Different filesystem, or a platform without hard links: fall back to copying rather than
+	// skipping, because the alternative is losing the coverage entirely.
 	src, err := os.ReadFile(os.Args[0])
 	if err != nil {
 		t.Skipf("cannot read the test binary to build a browser-named helper: %v", err)
 	}
-	dst := filepath.Join(t.TempDir(), "chrome-test-helper")
 	if err := os.WriteFile(dst, src, 0o755); err != nil {
 		t.Skipf("cannot write a browser-named helper: %v", err)
 	}

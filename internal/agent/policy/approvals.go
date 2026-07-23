@@ -90,6 +90,21 @@ type ApprovalManager struct {
 	gated     map[string]bool
 	blocked   map[string]bool
 	persister ApprovalPersister
+	// clock is the seam for time, nil in production. Timeouts are the one behaviour here that
+	// cannot be observed without waiting for it, and the timeout test used to wait out a real
+	// second of wall clock because there was no seam to move. A test that spends real time to reach
+	// a branch is a test that gets shortened or deleted when the suite gets slow.
+	clock func() time.Time
+}
+
+// now reads the clock through the seam. Every time source in this file goes through it, because a
+// timeout set from the real clock and expired against a fake one would be a fixture that agrees
+// with itself and nothing else.
+func (m *ApprovalManager) now() time.Time {
+	if m.clock != nil {
+		return m.clock()
+	}
+	return time.Now()
 }
 
 // SetPersister installs the optional durable store. Called once at daemon build,
@@ -166,7 +181,7 @@ func (m *ApprovalManager) RestoreDecided(id, toolName, toolInput, sessionID stri
 	}
 	done := make(chan struct{})
 	close(done)
-	now := time.Now()
+	now := m.now()
 	m.requests[id] = &ApprovalRequest{
 		ID: id, ToolName: toolName, ToolInput: toolInput, SessionID: sessionID,
 		Status: status, CreatedAt: now, TimeoutAt: now, done: done,
@@ -178,7 +193,7 @@ func (m *ApprovalManager) RequestApproval(id, toolName, toolInput, sessionID, tu
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	now := time.Now()
+	now := m.now()
 	req := &ApprovalRequest{
 		ID:        id,
 		ToolName:  toolName,
@@ -267,7 +282,7 @@ func (m *ApprovalManager) expire(id string) {
 	if !ok || req.Status != ApprovalPending {
 		return
 	}
-	now := time.Now()
+	now := m.now()
 	req.Status = ApprovalTimedOut
 	req.DecidedAt = &now
 	close(req.done)
@@ -299,7 +314,7 @@ func (m *ApprovalManager) Approve(id, operator string) error {
 		return fmt.Errorf("request %q already decided: %s", id, req.Status)
 	}
 
-	now := time.Now()
+	now := m.now()
 	req.Status = ApprovalApproved
 	req.Operator = operator
 	req.DecidedAt = &now
@@ -323,7 +338,7 @@ func (m *ApprovalManager) Deny(id, operator, reason string) error {
 		return fmt.Errorf("request %q already decided: %s", id, req.Status)
 	}
 
-	now := time.Now()
+	now := m.now()
 	req.Status = ApprovalDenied
 	req.Operator = operator
 	req.Reason = reason
@@ -373,7 +388,7 @@ func (m *ApprovalManager) ExpireTimedOut() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
-	now := time.Now()
+	now := m.now()
 	count := 0
 	for _, req := range m.requests {
 		if req.Status == ApprovalPending && now.After(req.TimeoutAt) {

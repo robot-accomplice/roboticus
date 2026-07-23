@@ -136,10 +136,13 @@ func TestApprovalManager_ExpireTimedOut(t *testing.T) {
 	}
 
 	// After it, the request must be gone from pending and reported as timed out -- silence is not
-	// consent, and a request that stays pending forever holds the turn open. ExpireTimedOut reads
-	// the wall clock with no seam, so the fixture's 1-second timeout is waited out rather than
-	// faked; it is the shortest honest way to exercise the branch.
-	time.Sleep(1100 * time.Millisecond)
+	// consent, and a request that stays pending forever holds the turn open.
+	//
+	// The clock is MOVED rather than waited out. This used to sleep 1.1 real seconds because
+	// ExpireTimedOut had no seam; the seam now exists, so the branch is reached in no time at all
+	// and the assertion is about the timeout rather than about the test's patience. Everything in
+	// the manager reads the same seam, so the deadline this request was created with moves with it.
+	mgr.clock = func() time.Time { return time.Now().Add(2 * time.Second) }
 	if n := mgr.ExpireTimedOut(); n != 1 {
 		t.Fatalf("ExpireTimedOut expired %d request(s) past the deadline, want 1", n)
 	}

@@ -1,11 +1,11 @@
 package browser
 
 import (
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"testing"
-	"time"
 )
 
 const ownerLivenessHelperEnv = "GO_BROWSER_OWNER_HELPER"
@@ -16,7 +16,9 @@ func TestOwnerLivenessHelper(t *testing.T) {
 	if os.Getenv(ownerLivenessHelperEnv) == "" {
 		return
 	}
-	time.Sleep(time.Hour)
+	// Blocks until the parent closes the pipe or kills us. See the note in the mechanic helper:
+	// this process has an owner, not a timeout, and a fixed sleep would misstate that.
+	_, _ = io.Copy(io.Discard, os.Stdin)
 }
 
 // startHelper starts a live process with the given extra argument and returns its PID.
@@ -24,10 +26,15 @@ func startHelper(t *testing.T, arg string) int {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=^TestOwnerLivenessHelper$", arg)
 	cmd.Env = append(os.Environ(), ownerLivenessHelperEnv+"=1")
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		t.Skipf("cannot open a helper stdin pipe on this host: %v", err)
+	}
 	if err := cmd.Start(); err != nil {
 		t.Skipf("cannot start a helper process on this host: %v", err)
 	}
 	t.Cleanup(func() {
+		_ = stdin.Close()
 		_ = cmd.Process.Kill()
 		_, _ = cmd.Process.Wait()
 	})
