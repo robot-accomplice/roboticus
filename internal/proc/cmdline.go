@@ -36,19 +36,26 @@ func CommandLine(pid int) (string, bool) {
 	return cmd, true
 }
 
-// AnyCommandLineMatches reports whether any live process's command line satisfies match.
+// AnyCommandLineMatches reports whether any live process that could plausibly be a match has a
+// command line satisfying match.
 //
-// The predicate is supplied by the caller rather than a substring being taken here, because
-// deciding whether a command line names a given resource is domain knowledge — a path can be
-// spelled several ways for the same directory — and that judgement belongs with the domain that
-// recorded the resource, not with process enumeration.
+// Both predicates are supplied by the caller rather than decided here, because both are domain
+// knowledge: which executables can hold a given resource, and whether a command line names it (a
+// path has several spellings). Process enumeration should not be making either judgement.
 //
-// complete reports whether the scan actually saw every process. It is false when the process list
-// could not be obtained at all, and when any individual command line could not be read — an
-// unreadable process is exactly the one that might have been the match. So `found=false,
+// couldHold narrows the scan by EXECUTABLE NAME before any command line is read, and it is what
+// makes the answer deterministic. Only processes it admits can affect the result — including its
+// completeness. Scanning everything meant any unrelated process caught mid-exit made absence
+// unprovable, so the verdict depended on what else the machine happened to be doing, and under load
+// whatever this gates silently stopped working. A `sleep` cannot hold a browser profile and must
+// not get a vote. A nil couldHold admits everything.
+//
+// complete reports whether the scan actually saw every candidate. It is false when the process list
+// could not be obtained, and when an admitted, still-running candidate's command line could not be
+// read — that one is exactly the process that might have been the match. So `found=false,
 // complete=false` means UNKNOWN, not absent, and a caller about to destroy something must treat it
 // that way. `found=false, complete=true` is the only result that proves absence.
-func AnyCommandLineMatches(match func(cmdline string) bool) (found, complete bool) {
+func AnyCommandLineMatches(couldHold func(procName string) bool, match func(cmdline string) bool) (found, complete bool) {
 	if match == nil {
 		return false, false
 	}
@@ -59,21 +66,33 @@ func AnyCommandLineMatches(match func(cmdline string) bool) (found, complete boo
 	self := uint32(os.Getuid())
 	complete = true
 	for _, p := range all {
-		cmd, err := p.Cmdline()
-		if err == nil {
+		// Narrow by name first. Name() reads from the kernel's process table and stays readable
+		// where Cmdline is refused, so this both cuts the work and keeps unrelated processes from
+		// influencing completeness.
+		if couldHold != nil {
+			name, nerr := p.Name()
+			if nerr != nil {
+				// Cannot even name it. If it is gone, it holds nothing; otherwise it is a genuine
+				// blind spot and absence is no longer provable.
+				if IsAlive(int(p.Pid)) && ownedBySelf(p, self) {
+					complete = false
+				}
+				continue
+			}
+			if !couldHold(name) {
+				continue
+			}
+		}
+		cmd, cerr := p.Cmdline()
+		if cerr == nil {
 			if match(cmd) {
 				return true, true
 			}
 			continue
 		}
-		// Cannot read this one's command line. Whether that is a real gap in the evidence depends
-		// on whether it could have been a match at all, and there are two ways it could not.
-		//
-		// It EXITED between enumeration and this read. A process that is no longer running cannot
-		// be holding anything, so its opacity costs the scan nothing. Without this the result is
-		// nondeterministic on a busy host -- any unrelated short-lived process ending mid-scan
-		// turns a provable absence into an unknown -- and a check whose answer depends on what else
-		// the machine happened to be doing is not a check.
+		// An admitted candidate whose command line will not read. It EXITED between enumeration and
+		// this read: a process that is no longer running cannot be holding anything, so its opacity
+		// costs the scan nothing.
 		if !IsAlive(int(p.Pid)) {
 			continue
 		}
@@ -81,14 +100,24 @@ func AnyCommandLineMatches(match func(cmdline string) bool) (found, complete boo
 		// scan is permanently inconclusive on any multi-user host: macOS answers Cmdline with a
 		// permission error for every root-owned daemon, and a scan that can never prove absence has
 		// silently disabled whatever it gates.
-		if uids, uerr := p.Uids(); uerr == nil && !containsUID(uids, self) {
+		if !ownedBySelf(p, self) {
 			continue
 		}
-		// Ours, or unattributable. Either way it might have been the match, so absence is no
-		// longer provable. Keep scanning: a positive match elsewhere is still a stronger answer.
+		// Ours, admitted, alive, and opaque. It might have been the match, so absence is no longer
+		// provable. Keep scanning: a positive match elsewhere is still a stronger answer.
 		complete = false
 	}
 	return false, complete
+}
+
+// ownedBySelf reports whether the process belongs to this user. An unreadable owner counts as ours,
+// because the conservative reading is the one that does not discard evidence.
+func ownedBySelf(p *process.Process, self uint32) bool {
+	uids, err := p.Uids()
+	if err != nil {
+		return true
+	}
+	return containsUID(uids, self)
 }
 
 func containsUID(uids []uint32, want uint32) bool {

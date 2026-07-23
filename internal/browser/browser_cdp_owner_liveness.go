@@ -112,6 +112,32 @@ func profilePathForms(profileDir string) []string {
 // same directory has two absolute spellings and which one appears depends on who resolved it.
 const privateDirPrefix = "/private"
 
+// browserExecutableMarkers are the substrings that identify a Chromium-family executable by name.
+// They are matched case-insensitively against the process name only, never the path.
+//
+// The list is what a Chrome user-data-dir can actually be held open BY. It is not a security
+// boundary and does not need to be exhaustive in the paranoid direction: a name it fails to admit
+// costs a false "gone" only if that process is genuinely holding one of OUR managed profiles, which
+// this framework launches itself.
+var browserExecutableMarkers = []string{"chrome", "chromium", "brave", "edge", "thorium", "vivaldi", "opera"}
+
+// couldHoldAProfile reports whether a process NAME could belong to something holding a Chrome
+// user-data-dir.
+//
+// It exists to keep the liveness scan deterministic. Reading every process's command line meant an
+// unrelated one caught mid-exit made absence unprovable, so the answer moved with system load and
+// orphan reclaim quietly stopped working on a busy machine. Narrowing by name first means only
+// browser-shaped processes can influence the verdict -- a `sleep` never gets a vote.
+func couldHoldAProfile(procName string) bool {
+	name := strings.ToLower(procName)
+	for _, marker := range browserExecutableMarkers {
+		if strings.Contains(name, marker) {
+			return true
+		}
+	}
+	return false
+}
+
 // ProfileOwnerLiveness reports whether a live Chrome still holds profileDir.
 //
 // It answers from the command line of running processes rather than from the recorded PID alone.
@@ -143,7 +169,7 @@ func ProfileOwnerLiveness(profileDir string) OwnerLiveness {
 	// No usable record, or a reused PID. Ask the host directly. This is what lets a legacy
 	// bare-port marker still produce a real answer instead of a permanent unknown, which would
 	// silently retire the reclaim path rather than fix it.
-	found, complete := proc.AnyCommandLineMatches(func(cmd string) bool {
+	found, complete := proc.AnyCommandLineMatches(couldHoldAProfile, func(cmd string) bool {
 		return CommandLineNamesProfile(cmd, profileDir)
 	})
 	switch {

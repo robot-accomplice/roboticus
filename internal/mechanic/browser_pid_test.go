@@ -49,7 +49,7 @@ func managedProfilePath(parent string) string {
 // fixture would silently stop standing for the thing these tests exist to protect.
 func liveHelperPID(t *testing.T, profileDir string) int {
 	t.Helper()
-	cmd := exec.Command(os.Args[0], "-test.run=^TestBrowserOwnerHelper$", "--user-data-dir="+profileDir)
+	cmd := exec.Command(browserNamedTestBinary(t), "-test.run=^TestBrowserOwnerHelper$", "--user-data-dir="+profileDir)
 	cmd.Env = append(os.Environ(), browserOwnerHelperEnv+"=1")
 	if err := cmd.Start(); err != nil {
 		t.Skipf("cannot start a helper process on this host: %v", err)
@@ -59,6 +59,27 @@ func liveHelperPID(t *testing.T, profileDir string) int {
 		_, _ = cmd.Process.Wait()
 	})
 	return cmd.Process.Pid
+}
+
+// browserNamedTestBinary copies this test binary to a path whose NAME reads as a browser, and
+// returns that path.
+//
+// The liveness scan narrows candidates by executable name before reading any command line, so that
+// an unrelated process caught mid-exit cannot make absence unprovable. A helper called
+// "mechanic.test" is therefore correctly ignored — which is right for production and useless as a
+// stand-in. Renaming the copy is what makes the fixture actually resemble the thing it stands for,
+// rather than widening the production check to accommodate the test.
+func browserNamedTestBinary(t *testing.T) string {
+	t.Helper()
+	src, err := os.ReadFile(os.Args[0])
+	if err != nil {
+		t.Skipf("cannot read the test binary to build a browser-named helper: %v", err)
+	}
+	dst := filepath.Join(t.TempDir(), "chrome-test-helper")
+	if err := os.WriteFile(dst, src, 0o755); err != nil {
+		t.Skipf("cannot write a browser-named helper: %v", err)
+	}
+	return dst
 }
 
 // writeLegacyMarker writes the pre-PID bare-port marker and RESTORES the directory's mtime.
