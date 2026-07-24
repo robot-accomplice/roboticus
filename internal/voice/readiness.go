@@ -80,6 +80,18 @@ func LocalBackendProblems(ctx context.Context, cfg Config) []BackendProblem {
 			})
 		}
 	}
+	// The macOS Speech helper's readiness is a REAL-capability question, not a binary-exists
+	// one: the helper can be on PATH while Speech Recognition is unauthorized or no on-device
+	// locale model is installed, and in either case transcription refuses at the moment someone
+	// speaks. So readiness runs the helper's no-prompt status mode and reports what it finds,
+	// exactly as the whisper sidecar probes its endpoint rather than trusting file presence.
+	if NormalizeBackend(cfg.STTBackend) == BackendMacOSSpeech {
+		if status, err := macOSSpeechReadinessProbe(ctx, cfg); err != nil {
+			out = append(out, BackendProblem{Backend: BackendMacOSSpeech, Role: roleSTT, Detail: err.Error()})
+		} else {
+			out = append(out, macOSSpeechStatusProblems(status)...)
+		}
+	}
 	if NormalizeBackend(cfg.TTSBackend) == BackendPiper {
 		runtimeDir := piperRuntimeDir(cfg.RuntimeDir)
 		if _, err := resolvePiperExecutable(cfg.TTSPath, runtimeDir); err != nil {

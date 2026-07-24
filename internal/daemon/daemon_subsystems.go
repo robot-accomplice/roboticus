@@ -61,6 +61,11 @@ func (d *Daemon) run(ctx context.Context) {
 	// embedder, inviting them to the built-in engine that ships with this release.
 	d.maybePromptEmbedderUpgrade(ctx)
 
+	// One-time heads-up for an operator whose STT backend is the macOS on-device Speech
+	// helper but who has not yet granted Speech Recognition: warn that macOS will show a
+	// one-time permission prompt on first use, BEFORE any transcription triggers it.
+	d.maybeWarnMacOSSpeechPermission(ctx)
+
 	// One-time nudge for existing instances with channel history that have not
 	// yet claimed an operator identity (v1.3.0 operator-identity recognition).
 	d.maybeNoticeOperatorIdentity(ctx)

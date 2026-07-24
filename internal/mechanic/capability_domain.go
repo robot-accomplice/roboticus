@@ -98,6 +98,10 @@ type CapabilityAnalysis struct {
 	// instance running on the intended n-gram floor -- distinct from a configured semantic embedder
 	// being probed and found live (or found dropped to the floor).
 	EmbedderChecked bool `json:"embedder_checked"`
+	// SpeechAuthChecked is false unless voice is on AND macos_speech is the selected transcriber,
+	// which is the only state where the recognizer's authorization is this check's concern --
+	// distinct from the helper's status being probed and found granted.
+	SpeechAuthChecked bool `json:"speech_auth_checked"`
 }
 
 // capabilityMaturityTurns is the recorded-turn count past which "has never happened" becomes
@@ -125,6 +129,7 @@ func (d capabilityDomain) Repair(ctx context.Context, apply bool) (DomainReport,
 	d.checkOrphanedAdmissions(ctx, &report, &analysis)
 	d.checkBindPosture(&report, &analysis)
 	d.checkLocalSpeechBackends(ctx, &report, &analysis)
+	d.checkMacOSSpeechAuthorization(ctx, &report, &analysis)
 	d.checkFFmpegCapture(&report, &analysis)
 	d.checkEmbedderTier(ctx, &report, &analysis)
 	d.checkMailCredentials(&report, &analysis)

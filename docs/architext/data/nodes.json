@@ -3826,19 +3826,26 @@
         "Spawn roboticus-speech as its own TCC principal (posix_spawn with responsibility_spawnattrs_setdisclaim) so macOS attributes the Speech privacy request to the helper's embedded, signed NSSpeechRecognitionUsageDescription rather than to whatever launched the daemon.",
         "Bound each transcription with a deadline the helper itself does not carry, terminating a stalled recognition instead of hanging the caller.",
         "Enforce on-device recognition: a helper result that does not confirm on_device is refused as a classified error, never accepted as a transcript.",
-        "Attribute every transcript to the macos_speech backend and to Apple's on-device recognizer and locale, never a fabricated Roboticus model id."
+        "Attribute every transcript to the macos_speech backend and to Apple's on-device recognizer and locale, never a fabricated Roboticus model id.",
+        "Probe real capability through the helper's no-prompt status mode: readiness reports a problem, and the mechanic proposes an actionable Speech Recognition grant, when the recognizer is unauthorized or no on-device locale model is present - not merely whether the binary exists.",
+        "Warn the operator once, before any transcription triggers it, that macOS will show a one-time Speech Recognition prompt on first use, when macos_speech is selected and the recognizer is not_determined."
       ],
       "owner": "internal/voice",
       "sourcePaths": [
         "internal/voice/macos_speech.go",
+        "internal/voice/macos_speech_status.go",
         "internal/voice/macos_speech_spawn_darwin.go",
         "internal/voice/macos_speech_spawn_other.go",
+        "internal/voice/readiness.go",
+        "internal/mechanic/capability_speech.go",
+        "internal/daemon/macos_speech_permission_prompt.go",
         "sidecars/speech/"
       ],
       "runtime": "Go module plus the roboticus-speech Swift helper (macOS only)",
       "interfaces": [
         "STT backend interface",
-        "roboticus-speech transcribe CLI"
+        "roboticus-speech transcribe CLI",
+        "roboticus-speech status CLI (no-prompt authorization + on-device availability probe)"
       ],
       "dependencies": [
         "stt-service",
@@ -3854,7 +3861,8 @@
         "The helper is spawned as its own TCC responsibility so its embedded Speech usage description applies; the operator's one-time Speech Recognition grant remains a system permission this backend cannot self-grant."
       ],
       "observability": [
-        "STT latency, the macos_speech backend label, the recognizer and locale attribution, and typed failures (not authorized, on-device unavailable, deadline exceeded)."
+        "STT latency, the macos_speech backend label, the recognizer and locale attribution, and typed failures (not authorized, on-device unavailable, deadline exceeded).",
+        "Readiness problems and a mechanic capability finding derived from the helper's status mode (authorization state and on-device availability), plus a one-time config.macos_speech_permission operator notice on the event bus."
       ],
       "relatedFlows": [
         "macos-speech-transcription",
@@ -3868,6 +3876,9 @@
       ],
       "verification": [
         "internal/voice macOS Speech transcriber tests: honest attribution, on-device refusal, not-authorized classification, garbage-output classification, and deadline enforcement against a fake helper",
+        "internal/voice readiness tests: unauthorized and on-device-unavailable status reported, healthy state clean, probe error surfaced (fake status probe)",
+        "internal/mechanic capability_speech tests: grant-permission finding, on-device finding, decline-when-not-selected, and a Repair end-to-end wiring pin",
+        "internal/daemon pre-authorization notice tests: warn once when selected and not_determined, silent when authorized or already warned",
         "Operator TCC-grant gate: functional on-device transcription under a granted Speech Recognition permission (not headlessly testable)"
       ]
     }
