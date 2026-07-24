@@ -18,11 +18,26 @@ package voice
 // making the request (TCC_CRASHING_DUE_TO_PRIVACY_VIOLATION). Disclaiming makes the
 // helper responsible for itself, so its OWN embedded, ad-hoc-signed Info.plist usage
 // string applies regardless of how roboticus was started.
-extern int responsibility_spawnattrs_setdisclaim(posix_spawnattr_t *attrs, int disclaim);
+//
+// weak_import is load-bearing: package voice is imported unconditionally by the daemon,
+// so a plain extern makes this PRIVATE symbol a hard load-time dependency of the whole
+// roboticus binary. On any macOS where it is absent or renamed, dyld would fail the
+// entire process at launch, a total daemon-down for users who never touch voice. Weak-
+// importing leaves the address nil instead of failing the load; the runtime probe below
+// checks for nil and the mac Speech path degrades to a classified error, never a crash.
+extern int responsibility_spawnattrs_setdisclaim(posix_spawnattr_t *attrs, int disclaim) __attribute__((weak_import));
+
+// roboticus_disclaim_available reports whether the weak-imported private symbol resolved at load.
+// When it did not (nil address), the disclaim spawn cannot run and the caller degrades the feature.
+static int roboticus_disclaim_available(void) {
+    return responsibility_spawnattrs_setdisclaim != 0;
+}
 
 // roboticus_spawn_speech launches path with argv/envp, the disclaim attribute set, and
 // stdin/stdout/stderr redirected to /dev/null and the two capture files. It returns 0
-// on a successful spawn (child pid via out_pid) or the failing errno otherwise.
+// on a successful spawn (child pid via out_pid) or the failing errno otherwise. The Go
+// caller has already confirmed roboticus_disclaim_available() before reaching here, so
+// the symbol is non-nil.
 static int roboticus_spawn_speech(const char *path, char *const argv[], char *const envp[],
                                   const char *out_path, const char *err_path, pid_t *out_pid) {
     posix_spawnattr_t attr;
@@ -69,6 +84,13 @@ import (
 	"unsafe"
 )
 
+// disclaimSpawnAvailable reports whether the private libSystem disclaim symbol resolved at load. It
+// is a var, not a direct cgo call, only so a test can force the miss path without the real symbol
+// being absent on the test host; production never reassigns it.
+var disclaimSpawnAvailable = func() bool {
+	return C.roboticus_disclaim_available() != 0
+}
+
 // runMacOSSpeechHelper launches the helper as its own TCC principal (via the disclaim
 // spawn above), captures stdout/stderr to files in workDir, and enforces ctx as a hard
 // deadline: when ctx is done before the process exits, the child is SIGKILLed and a
@@ -76,6 +98,12 @@ import (
 // than pipes because the helper emits one small JSON line and files remove any risk of
 // a pipe-buffer stall while the deadline goroutine waits.
 func runMacOSSpeechHelper(ctx context.Context, exe string, args []string, workDir string) (stdout, stderr []byte, exitCode int, err error) {
+	// The disclaim symbol is weak-imported: an absent symbol leaves it nil rather than failing dyld,
+	// so the whole daemon still loads. Here, at the one call site that needs it, its absence degrades
+	// the mac Speech feature to a classified error naming the missing capability, never a crash.
+	if !disclaimSpawnAvailable() {
+		return nil, nil, 0, classify(FailureUnavailable, fmt.Errorf("%s cannot run: the macOS responsibility_spawnattrs_setdisclaim capability is unavailable on this system, so the Speech helper cannot claim its own TCC responsibility", macOSSpeechBinary))
+	}
 	outPath := filepath.Join(workDir, macOSSpeechStdoutFile)
 	errPath := filepath.Join(workDir, macOSSpeechStderrFile)
 
