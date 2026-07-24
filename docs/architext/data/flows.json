@@ -118,11 +118,23 @@
           ]
         },
         {
+          "id": "barge-in-interrupt",
+          "from": "listen-session",
+          "to": "pipeline-ingress",
+          "action": "interrupt the turn in flight, then accept the next",
+          "kind": "process",
+          "outcome": "wake hit while a turn is in flight",
+          "summary": "When barge-in is wired (the session shares the pipeline's TurnCanceller), a new utterance's wake hit while a turn is still running interrupts it in the recovered order: the session cancels that turn by id through the shared registry and waits for it to QUIESCE (the run to return, having reaped its process group and written the interruption record) before dispatching the next. A cancel that does not quiesce within the deadline is an incident -- the session refuses to stack the next turn behind the unreaped one and surfaces it on the error bus -- rather than accumulating orphans behind a working-looking prompt.",
+          "data": [
+            "operator-input"
+          ]
+        },
+        {
           "id": "dispatch-turn",
           "from": "listen-session",
           "to": "pipeline-ingress",
           "action": "dispatch one pipeline.Input to the runner",
-          "summary": "Exactly one Input per wake utterance enters the pipeline through the same seam as connector messages, under the ambient-microphone preset (PresetListen): an unauthenticated surface pinned to the least authority so an ambient wake-phrase command can never escalate. The transcription's engine provenance (backend and model) is logged and attached to the dispatched turn as an audio content part, so an operator auditing the turn can tell which STT engine produced the transcript (on-device or a cloud endpoint).",
+          "summary": "Exactly one Input per wake utterance enters the pipeline through the same seam as connector messages, under the ambient-microphone preset (PresetListen): an unauthenticated surface pinned to the least authority so an ambient wake-phrase command can never escalate. The transcription's engine provenance (backend and model) is logged and attached to the dispatched turn as an audio content part, so an operator auditing the turn can tell which STT engine produced the transcript (on-device or a cloud endpoint). In barge-in mode the session pre-mints the turn id it carries in the Input, so it knows which turn to cancel if the next utterance arrives before this one finishes.",
           "data": [
             "operator-input"
           ]
@@ -150,7 +162,9 @@
         "The segment buffer is bounded: a voiced run force-closes at a configured maximum sample count, so a continuous or falsely-voiced source cannot grow it without bound.",
         "The always-on loop transcribes on-device by default: STT defaults to a local engine, so ambient audio is not streamed to a cloud endpoint unless the operator explicitly opts in.",
         "Transcribe-plus-dispatch is bounded by a per-segment deadline, so a hung transcriber or a stalled pipeline run cannot stall the capture loop indefinitely.",
-        "Every dispatched turn names the STT engine that produced its transcript (logged and attached to the turn as an audio content part)."
+        "Every dispatched turn names the STT engine that produced its transcript (logged and attached to the turn as an audio content part).",
+        "Barge-in is ordered and recovered, not an abort: a new utterance cancels the turn in flight, waits for it to quiesce (process group reaped, interruption recorded), and only then dispatches the next; a cancel that does not quiesce is refused and surfaced, never stacked behind an unreaped turn.",
+        "What a cancel cannot undo is named, not hidden: a tool that already ran bash or sent mail is recorded in the interruption's side_effects_committed set, so the truncated outcome states what remains done."
       ],
       "failureBehavior": [
         "Non-macOS daemon or unbuildable transcriber: fail loud at startup (logged and reported to the error bus), the loop is not started, and no success line is logged.",
@@ -167,7 +181,7 @@
         "Pure VAD and wake-phrase unit tests"
       ],
       "knownGaps": [
-        "Transcription is per complete segment, not streaming: the loop waits for the segmenter to close a voiced run before transcribing, so there is no partial/interim transcript or barge-in.",
+        "Transcription is per complete segment, not streaming: the loop waits for the segmenter to close a voiced run before transcribing, so there is no partial/interim transcript. Barge-in therefore operates at utterance granularity -- a new COMPLETE utterance interrupts the turn in flight -- and a mid-utterance interrupt would need streaming transcription, which is a separate capability.",
         "The capture node cannot distinguish a mid-stream ffmpeg death from clean EOF (see the realtime-audio-capture flow); the loop conservatively treats every channel-close-while-active as a failure and retries, which also retries a legitimate clean end of a finite source.",
         "There is no speaker authentication: the loop cannot distinguish the operator from any other audible source (a bystander, a TV, a smart speaker) that speaks the wake phrase. This residual is bounded rather than closed by pinning every mic turn to the least authority (ambient/External, non-escalatable), so an ambient command is limited to what an anonymous external caller can do; per-speaker verification or a per-install wake secret would be needed to close it and is deferred as a distinct capability, not a defect in this flow."
       ]

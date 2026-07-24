@@ -10,6 +10,7 @@ import (
 
 	"roboticus/internal/audiocapture"
 	"roboticus/internal/core"
+	"roboticus/internal/db"
 	"roboticus/internal/llm"
 	"roboticus/internal/mediaingress"
 	"roboticus/internal/pipeline"
@@ -31,6 +32,10 @@ const (
 	// frames once the deadline fires, and the abandoned segment is logged, not
 	// fabricated into a transcript.
 	defaultHandleTimeout = 300 * time.Second
+	// defaultQuiesceTimeout bounds a barge-in's wait for the interrupted turn to quiesce when the
+	// request leaves QuiesceTimeout unset. Past it the cancel is treated as an incident and further
+	// barge-in is refused rather than stacking a turn behind an unreaped one.
+	defaultQuiesceTimeout = 30 * time.Second
 	// transcriptLogLimit bounds a transcript logged for diagnostics so a long
 	// utterance cannot flood the log.
 	transcriptLogLimit = 256
@@ -67,6 +72,11 @@ type Config struct {
 	// transcriber or a stalled pipeline run cannot block the capture loop forever.
 	// Zero uses defaultHandleTimeout.
 	HandleTimeout time.Duration
+	// QuiesceTimeout bounds how long a barge-in waits for the interrupted turn to quiesce (the run to
+	// return after its cancel) before declaring the cancel an incident and refusing to stack the next
+	// turn behind it. Zero uses defaultQuiesceTimeout. It applies only in barge-in mode (Deps.Canceller
+	// set); without a canceller the session dispatches synchronously and never interrupts a turn.
+	QuiesceTimeout time.Duration
 }
 
 // Deps are the collaborators a Session drives: the capture provider, the
@@ -82,14 +92,47 @@ type Deps struct {
 	// success the instant the loop goroutine is scheduled, when capture may still be
 	// failing its retry-with-backoff loop.
 	OnCaptureOpen func()
+	// Canceller, when set, turns on barge-in: a new utterance while a turn is in flight cancels that
+	// turn by id through this registry (the SAME one the pipeline registers its run cancel into),
+	// waits for it to quiesce, and only then dispatches the next. Nil keeps the historical synchronous
+	// behaviour, one turn dispatched to completion before the loop reads the next segment, so a caller
+	// that does not wire barge-in is unaffected.
+	Canceller *pipeline.TurnCanceller
+	// OnBargeInRefused, when set, is invoked with the in-flight turn id when a barge-in is refused
+	// because that turn did not quiesce within QuiesceTimeout. It is the surfacing seam for the
+	// incident (the daemon routes it to the error bus); the session also logs it.
+	OnBargeInRefused func(turnID string)
 }
 
 // Session is the always-on listen loop: capture -> VAD -> wake -> dispatch. It
 // reaches the pipeline ONLY through mediaingress.Prepare, adding no second
 // ingestion path.
+//
+// inFlight and bargeInRefused are touched ONLY by the single capture-loop goroutine (handleSegment
+// runs on it), so they need no lock; the dispatch goroutine communicates back solely by closing the
+// in-flight turn's done channel.
 type Session struct {
-	cfg  Config
-	deps Deps
+	cfg            Config
+	deps           Deps
+	inFlight       *inFlightTurn
+	bargeInRefused bool
+}
+
+// inFlightTurn tracks the one turn the barge-in path currently has dispatched: its pre-minted id (the
+// key the TurnCanceller cancels by) and a channel the dispatch goroutine closes when the run returns.
+type inFlightTurn struct {
+	turnID string
+	done   chan struct{}
+}
+
+// finished reports whether the dispatched run has already returned.
+func (t *inFlightTurn) finished() bool {
+	select {
+	case <-t.done:
+		return true
+	default:
+		return false
+	}
 }
 
 // NewSession builds a Session from its config and dependencies.
@@ -202,7 +245,7 @@ func (s *Session) handleSegment(parent context.Context, segment []int16) {
 	if !matched {
 		return
 	}
-	if err := s.dispatch(ctx, req, result, remainder); err != nil {
+	if err := s.dispatch(parent, ctx, req, result, remainder); err != nil {
 		log.Error().Err(err).Str("platform", s.cfg.Platform).Msg("listen dispatch failed")
 	}
 }
@@ -223,7 +266,7 @@ func (s *Session) handleTimeout() time.Duration {
 // logged and attached to the dispatched turn as an audio content part, so an
 // operator auditing the turn can tell which STT engine produced the ambient
 // transcript (whether it was transcribed on-device or sent to a cloud endpoint).
-func (s *Session) dispatch(ctx context.Context, req voice.TranscriptionRequest, result *voice.TranscriptionResult, remainder string) error {
+func (s *Session) dispatch(parent, ctx context.Context, req voice.TranscriptionRequest, result *voice.TranscriptionResult, remainder string) error {
 	prepared, err := mediaingress.Prepare(ctx, s.deps.Core, remainder, nil)
 	if err != nil {
 		return fmt.Errorf("media ingress failed: %w", err)
@@ -234,12 +277,88 @@ func (s *Session) dispatch(ctx context.Context, req voice.TranscriptionRequest, 
 		Str("stt_model", result.Model).
 		Str("utterance", textutil.TruncateBytes(prepared.Content, transcriptLogLimit)).
 		Msg("listen wake hit; dispatching turn")
-	return s.deps.Dispatch(ctx, pipeline.Input{
+	input := pipeline.Input{
 		Content:      prepared.Content,
 		ContentParts: append(prepared.Parts, provenancePart(req, result)),
 		Platform:     s.cfg.Platform,
 		AgentName:    s.cfg.AgentName,
-	})
+	}
+	// Without a canceller the session keeps its historical shape: dispatch synchronously under the
+	// bounded per-segment context, one turn to completion before the loop reads the next segment.
+	if s.deps.Canceller == nil {
+		return s.deps.Dispatch(ctx, input)
+	}
+	// Barge-in mode: the turn runs under the session-lived context (not the per-segment deadline, which
+	// bounds only transcription), so a new utterance can arrive and interrupt it while it is in flight.
+	return s.dispatchWithBargeIn(parent, input)
+}
+
+// dispatchWithBargeIn resolves the in-flight turn before starting a new one, in the recovered order.
+// If a prior turn is still running it is cancelled and given a bounded window to quiesce; only once it
+// has quiesced is the new turn dispatched. A cancel that does not quiesce is an incident: the session
+// refuses to stack the next turn behind an unreaped one and drops the utterance until the stuck turn
+// finally returns.
+func (s *Session) dispatchWithBargeIn(parent context.Context, input pipeline.Input) error {
+	if s.inFlight != nil {
+		switch {
+		case s.inFlight.finished():
+			s.clearInFlight()
+		case s.bargeInRefused:
+			log.Warn().Str("platform", s.cfg.Platform).Str("turn", s.inFlight.turnID).
+				Msg("listen barge-in: dropping utterance; a prior turn has not quiesced")
+			return nil
+		case !s.interruptInFlight():
+			return nil
+		}
+	}
+	input.TurnID = db.NewID()
+	done := make(chan struct{})
+	s.inFlight = &inFlightTurn{turnID: input.TurnID, done: done}
+	go func() {
+		if err := s.deps.Dispatch(parent, input); err != nil {
+			log.Error().Err(err).Str("platform", s.cfg.Platform).Str("turn", input.TurnID).
+				Msg("listen dispatch failed")
+		}
+		close(done)
+	}()
+	return nil
+}
+
+// interruptInFlight cancels the in-flight turn and waits for it to quiesce (the run to return after
+// its cancel), in the strict order cancel -> wait. It reports true when the turn quiesced and the
+// next may be dispatched, and false when the wait timed out: an incident, after which the session
+// refuses further barge-in and surfaces the stuck turn rather than stacking behind it.
+func (s *Session) interruptInFlight() bool {
+	turnID := s.inFlight.turnID
+	s.deps.Canceller.Cancel(turnID)
+	select {
+	case <-s.inFlight.done:
+		s.clearInFlight()
+		return true
+	case <-time.After(s.quiesceTimeout()):
+		s.bargeInRefused = true
+		log.Error().Str("platform", s.cfg.Platform).Str("turn", turnID).
+			Msg("listen barge-in: the in-flight turn did not quiesce within the deadline; refusing further barge-in")
+		if s.deps.OnBargeInRefused != nil {
+			s.deps.OnBargeInRefused(turnID)
+		}
+		return false
+	}
+}
+
+// clearInFlight frees the in-flight slot and lifts any refusal latch: the prior turn has returned, so
+// the next utterance may be dispatched normally.
+func (s *Session) clearInFlight() {
+	s.inFlight = nil
+	s.bargeInRefused = false
+}
+
+// quiesceTimeout resolves the barge-in quiesce deadline: the configured value, or the shipped default.
+func (s *Session) quiesceTimeout() time.Duration {
+	if s.cfg.QuiesceTimeout > 0 {
+		return s.cfg.QuiesceTimeout
+	}
+	return defaultQuiesceTimeout
 }
 
 // provenancePart builds the audio content part that records the transcription's
