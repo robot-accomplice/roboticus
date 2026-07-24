@@ -27,7 +27,7 @@ import (
 
 // buildEmbedder is the seam over llm.BuildEmbedder. The real function stands up an embedder and
 // does network I/O, which a unit test cannot; routing through a package-level var lets the test
-// stub the live tier while non-test code calls the real resolver.
+// substitute a fixed tier while non-test code calls the real resolver.
 var buildEmbedder = llm.BuildEmbedder
 
 // embedderProbeTimeout bounds the live-tier probe. Unlike the daemon boot probe (daemon_phases.go),
