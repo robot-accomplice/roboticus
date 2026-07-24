@@ -42,10 +42,10 @@ func TestRuntimeExtractFailure_TransientLockIsNotFatal_Windows(t *testing.T) {
 	}
 
 	// The fatal-vs-warning gate: a transient lock never fails the upgrade; a broken runtime does.
-	if runtimeRefreshError(nil, transient) != nil {
+	if runtimeRefreshError(nil, transient, nil, nil) != nil {
 		t.Fatalf("a transient embedder lock must not fail the upgrade")
 	}
-	if runtimeRefreshError(nil, broken) == nil {
+	if runtimeRefreshError(nil, broken, nil, nil) == nil {
 		t.Fatalf("a genuinely broken embedder runtime must fail the upgrade")
 	}
 }

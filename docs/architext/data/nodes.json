@@ -3828,7 +3828,8 @@
         "Enforce on-device recognition: a helper result that does not confirm on_device is refused as a classified error, never accepted as a transcript.",
         "Attribute every transcript to the macos_speech backend and to Apple's on-device recognizer and locale, never a fabricated Roboticus model id.",
         "Probe real capability through the helper's no-prompt status mode: readiness reports a problem, and the mechanic proposes an actionable Speech Recognition grant, when the recognizer is unauthorized or no on-device locale model is present - not merely whether the binary exists.",
-        "Warn the operator once, before any transcription triggers it, that macOS will show a one-time Speech Recognition prompt on first use, when macos_speech is selected and the recognizer is not_determined."
+        "Warn the operator once, before any transcription triggers it, that macOS will show a one-time Speech Recognition prompt on first use, when macos_speech is selected and the recognizer is not_determined.",
+        "Provision the helper turnkey: a dedicated macos-latest CI job builds roboticus-speech for arm64 and x86_64 (Speech.framework is macOS-only, so it cannot be cross-built on the ubuntu matrix) and ships roboticus-speech-<version>-darwin-<arch>.tar.gz; the installer fetches, SHA256-verifies, ad-hoc signs, and lands bin/roboticus-speech under <ConfigDir>/speech/bin, where the backend resolver looks first before PATH."
       ],
       "owner": "internal/voice",
       "sourcePaths": [
@@ -3837,8 +3838,11 @@
         "internal/voice/macos_speech_spawn_darwin.go",
         "internal/voice/macos_speech_spawn_other.go",
         "internal/voice/readiness.go",
+        "internal/core/speech_helper_packaging.go",
         "internal/mechanic/capability_speech.go",
         "internal/daemon/macos_speech_permission_prompt.go",
+        "cmd/updatecmd/update_runtime.go",
+        ".github/workflows/release.yml",
         "sidecars/speech/"
       ],
       "runtime": "Go module plus the roboticus-speech Swift helper (macOS only)",

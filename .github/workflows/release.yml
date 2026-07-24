@@ -633,9 +633,68 @@ jobs:
           path: artifacts/
           retention-days: 7
 
+  build-speech:
+    # WHY a dedicated macOS runner: the roboticus-speech helper links Apple's Speech.framework
+    # (SFSpeechRecognizer), which exists ONLY on macOS, so it cannot be cross-built on the ubuntu
+    # matrix above the way the Go binaries and the llama.cpp/whisper.cpp sidecars are. This is the
+    # one Mac-only job in the pipeline; keep it isolated and do NOT "simplify" it onto ubuntu - there
+    # is no Speech.framework there and the build would fail. It emits the same
+    # roboticus-speech-<version>-darwin-<arch>.tar.gz layout (bin/roboticus-speech) the installer's
+    # bundledSidecarRuntime pattern consumes; the helper is ad-hoc signed inside build.sh so its
+    # embedded Speech usage description is honored by macOS TCC.
+    name: Build macOS Speech helper (${{ matrix.goarch }})
+    needs: [test]
+    runs-on: macos-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - goarch: arm64
+            swiftarch: arm64
+          - goarch: amd64
+            swiftarch: x86_64
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ env.CHECKOUT_REF }}
+
+      - name: Extract version from tag
+        id: version
+        run: echo "version=${TAG_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and package roboticus-speech
+        env:
+          BUILD_VERSION: ${{ steps.version.outputs.version }}
+          GOARCH: ${{ matrix.goarch }}
+          # The runner is arm64, so the amd64 asset is cross-built via swiftc -target
+          # (SPEECH_TARGET_ARCH), which build.sh maps to an x86_64-apple-macos triple.
+          SPEECH_TARGET_ARCH: ${{ matrix.swiftarch }}
+        run: |
+          set -euo pipefail
+          WORK_DIR="$(mktemp -d)"
+          trap 'rm -rf "${WORK_DIR}"' EXIT
+          mkdir -p "${WORK_DIR}/runtime/bin" artifacts
+
+          # build.sh synthesizes and embeds the signed NSSpeechRecognitionUsageDescription
+          # Info.plist and ad-hoc signs the binary; OUT_DIR is the archive's bin/ so the layout
+          # matches core.SpeechHelperBinaryPath (<ConfigDir>/speech/bin/roboticus-speech).
+          bash sidecars/speech/build.sh "${WORK_DIR}/runtime/bin" "sidecars/speech"
+
+          ARCHIVE_BASE="roboticus-speech-${BUILD_VERSION}-darwin-${GOARCH}"
+          tar czf "artifacts/${ARCHIVE_BASE}.tar.gz" -C "${WORK_DIR}/runtime" .
+
+      - name: Upload speech helper artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: roboticus-speech-darwin-${{ matrix.goarch }}
+          path: artifacts/
+          retention-days: 7
+
   release:
     name: Publish Release
-    needs: [build]
+    needs: [build, build-speech]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -777,7 +836,9 @@ jobs:
             "roboticus-voice-piper-${TAG_NAME#v}-linux-arm64.tar.gz" \
             "roboticus-voice-piper-${TAG_NAME#v}-darwin-amd64.tar.gz" \
             "roboticus-voice-piper-${TAG_NAME#v}-darwin-arm64.tar.gz" \
-            "roboticus-voice-piper-${TAG_NAME#v}-windows-amd64.zip"
+            "roboticus-voice-piper-${TAG_NAME#v}-windows-amd64.zip" \
+            "roboticus-speech-${TAG_NAME#v}-darwin-arm64.tar.gz" \
+            "roboticus-speech-${TAG_NAME#v}-darwin-amd64.tar.gz"
           do
             printf '%s\n' "$asset_names" | grep -Fx "$required" >/dev/null || {
               echo "missing published asset: $required" >&2

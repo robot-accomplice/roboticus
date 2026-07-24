@@ -108,6 +108,7 @@ type installedContent struct {
 	VoiceRuntime     *contentRecord `json:"voice_runtime,omitempty"`
 	EmbedderRuntime  *contentRecord `json:"embedder_runtime,omitempty"`
 	WhisperRuntime   *contentRecord `json:"whisper_runtime,omitempty"`
+	SpeechRuntime    *contentRecord `json:"speech_runtime,omitempty"`
 }
 
 type contentRecord struct {
@@ -147,6 +148,12 @@ const (
 	// sidecar (under ConfigDir), matching core.WhisperSidecarDirName; the binary it must
 	// contain is core.WhisperServerBinaryName, which is what the daemon launches.
 	whisperRuntimeSubdir = core.WhisperSidecarDirName
+
+	// speechRuntimeSubdir is the install root for the macOS on-device Speech helper (under
+	// ConfigDir), matching core.SpeechHelperDirName; the binary it must contain is
+	// core.SpeechHelperBinaryName, which internal/voice resolves at transcription time.
+	speechRuntimeSubdir     = core.SpeechHelperDirName
+	speechRuntimeServerName = core.SpeechHelperBinaryName
 )
 
 func ResolveRegistryURL(configPath string) string {
@@ -237,6 +244,12 @@ func runUpdateAll(ctx context.Context, currentVersion, pinnedVersion string, yes
 		whisperRuntimeChanged = false
 	}
 
+	speechRuntimeChanged, speechRuntimeErr := applySpeechRuntimeUpdate(ctx, rel)
+	if speechRuntimeErr != nil {
+		cmdutil.PrintWarn("macOS Speech helper provisioning FAILED (on-device speech-to-text unavailable until re-provisioned): %v", speechRuntimeErr)
+		speechRuntimeChanged = false
+	}
+
 	state, err := loadUpdateState()
 	if err != nil {
 		return err
@@ -258,7 +271,7 @@ func runUpdateAll(ctx context.Context, currentVersion, pinnedVersion string, yes
 		printRepairActions(os.Stdout, postflight.Actions, printedRepairs, false)
 	}
 
-	if !binaryChanged && !providersChanged && !skillsChanged && !productKnowledgeChanged && !voiceRuntimeChanged && !embedderRuntimeChanged && !whisperRuntimeChanged {
+	if !binaryChanged && !providersChanged && !skillsChanged && !productKnowledgeChanged && !voiceRuntimeChanged && !embedderRuntimeChanged && !whisperRuntimeChanged && !speechRuntimeChanged {
 		cmdutil.PrintOK("Already up to date")
 	}
 	// Fail loud: the binary and content packs are now persisted, but a runtime
@@ -266,7 +279,7 @@ func runUpdateAll(ctx context.Context, currentVersion, pinnedVersion string, yes
 	// rather than a swallowed warning, so a degraded agent is never reported as a
 	// clean upgrade. State and cleanup above already ran, so this is loud without
 	// being a half-upgrade abort.
-	return runtimeRefreshError(voiceRuntimeErr, embedderRuntimeErr, whisperRuntimeErr)
+	return runtimeRefreshError(voiceRuntimeErr, embedderRuntimeErr, whisperRuntimeErr, speechRuntimeErr)
 }
 
 // applyContentPacks runs the providers, skills, and product-knowledge pack

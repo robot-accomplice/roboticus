@@ -17,8 +17,10 @@ import (
 const (
 	// macOSSpeechBinary is the first-party helper wrapping the macOS on-device recognizer.
 	// It is a HELPER over the OS engine, not a bundled speech model, which is why the
-	// friendly backend name (BackendMacOSSpeech) does not read as bundled-speech.cpp.
-	macOSSpeechBinary        = "roboticus-speech"
+	// friendly backend name (BackendMacOSSpeech) does not read as bundled-speech.cpp. It is
+	// the same name core declares for the installed layout, so the CI-built asset, the
+	// installer's placement, and this resolver cannot drift on it.
+	macOSSpeechBinary        = core.SpeechHelperBinaryName
 	macOSSpeechSubcommand    = "transcribe"
 	macOSSpeechLocaleFlag    = "--locale"
 	macOSSpeechDefaultLocale = "en-US"
@@ -80,7 +82,10 @@ func NewMacOSSpeechTranscriber(cfg MacOSSpeechConfig) (*MacOSSpeechTranscriber, 
 }
 
 // ResolveMacOSSpeechExecutable mirrors ResolveMacOSSayExecutable: an explicit path is
-// checked for existence, otherwise the helper is looked up on PATH. A configured path
+// checked for existence, otherwise the helper is discovered. Discovery prefers the bundled
+// install location the upgrade writes to (<ConfigDir>/speech/bin/roboticus-speech) and falls
+// back to PATH, so a helper installed by `roboticus upgrade` is found without the operator
+// putting it on PATH, and an operator who did put it on PATH still works. A configured path
 // that does not exist is an actionable FailureUnavailable rather than a silent miss.
 func ResolveMacOSSpeechExecutable(configured string) (string, error) {
 	if strings.TrimSpace(configured) != "" {
@@ -89,9 +94,13 @@ func ResolveMacOSSpeechExecutable(configured string) (string, error) {
 		}
 		return configured, nil
 	}
+	bundled := core.SpeechHelperBinaryPath(core.ConfigDir())
+	if _, err := os.Stat(bundled); err == nil {
+		return bundled, nil
+	}
 	path, err := exec.LookPath(macOSSpeechBinary)
 	if err != nil {
-		return "", classify(FailureUnavailable, fmt.Errorf("macOS Speech helper %q not found on PATH", macOSSpeechBinary))
+		return "", classify(FailureUnavailable, fmt.Errorf("macOS Speech helper %q not found at the bundled install path %q or on PATH", macOSSpeechBinary, bundled))
 	}
 	return path, nil
 }

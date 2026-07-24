@@ -112,6 +112,18 @@ var (
 		serverName:  core.WhisperServerBinaryName,
 		record:      func(s *updateState) **contentRecord { return &s.InstalledContent.WhisperRuntime },
 	}
+	// The macOS Speech helper is bundled exactly like the whisper sidecar: a pinned,
+	// SHA256-verified archive containing bin/roboticus-speech, ad-hoc signed at install. The
+	// release carries the asset only for darwin (Speech.framework is macOS-only, so the CI job
+	// builds it on a Mac runner); on every other platform findAsset reports it absent, which is a
+	// warning rather than a broken upgrade, exactly as whisper is absent on macOS.
+	speechSidecarRuntime = bundledSidecarRuntime{
+		label:       "Speech",
+		assetPrefix: "roboticus-speech",
+		subdir:      speechRuntimeSubdir,
+		serverName:  speechRuntimeServerName,
+		record:      func(s *updateState) **contentRecord { return &s.InstalledContent.SpeechRuntime },
+	}
 )
 
 // applyEmbedderRuntimeUpdate fetches and installs the bundled embedder sidecar
@@ -128,6 +140,14 @@ func applyEmbedderRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, e
 // to let the sidecar be enabled on such a box.
 func applyWhisperRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, error) {
 	return applyBundledSidecarRuntimeUpdate(ctx, rel, whisperSidecarRuntime)
+}
+
+// applySpeechRuntimeUpdate fetches and installs the macOS on-device Speech helper
+// (roboticus-speech). The release carries the asset only for darwin (Speech.framework is
+// macOS-only); elsewhere findAsset reports it absent, a warning rather than a broken upgrade,
+// and config validation independently refuses macos_speech on a non-darwin box.
+func applySpeechRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, error) {
+	return applyBundledSidecarRuntimeUpdate(ctx, rel, speechSidecarRuntime)
 }
 
 // applyBundledSidecarRuntimeUpdate installs one packaged sidecar runtime, mirroring
@@ -293,15 +313,16 @@ func runtimeExtractFailure(err error) error {
 	return brokenRuntimeArtifact(err)
 }
 
-// runtimeRefreshError combines present-but-broken voice/embedder/whisper provisioning
+// runtimeRefreshError combines present-but-broken voice/embedder/whisper/speech provisioning
 // failures into a single fail-loud error. A degraded runtime (no local TTS /
-// embeddings stuck on the n-gram floor / no bundled speech-to-text) must never
-// masquerade as a clean upgrade, so the caller surfaces this as a non-zero exit AFTER
-// persisting state and running cleanup - loud, but not a half-upgrade abort.
+// embeddings stuck on the n-gram floor / no bundled speech-to-text / no on-device mac
+// transcription) must never masquerade as a clean upgrade, so the caller surfaces this as a
+// non-zero exit AFTER persisting state and running cleanup - loud, but not a half-upgrade abort.
 // Absent/transient asset failures (not tagged errRuntimeArtifactBroken) are
 // intentionally ignored here; they were already surfaced as warnings and do not fail
-// the upgrade, which is also what a platform with no packaged whisper-server produces.
-func runtimeRefreshError(voiceErr, embedderErr, whisperErr error) error {
+// the upgrade, which is also what a platform with no packaged whisper-server (or no macOS
+// Speech helper off darwin) produces.
+func runtimeRefreshError(voiceErr, embedderErr, whisperErr, speechErr error) error {
 	var failed []string
 	var causes []error
 	for _, candidate := range []struct {
@@ -311,6 +332,7 @@ func runtimeRefreshError(voiceErr, embedderErr, whisperErr error) error {
 		{"voice", voiceErr},
 		{"embedder", embedderErr},
 		{"whisper", whisperErr},
+		{"speech", speechErr},
 	} {
 		if errors.Is(candidate.err, errRuntimeArtifactBroken) {
 			failed = append(failed, candidate.name)

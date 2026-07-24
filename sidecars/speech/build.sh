@@ -13,11 +13,21 @@
 # bare swiftc CLI has no Info.plist, so we synthesize a minimal one at build time
 # and embed it into the __TEXT,__info_plist section via the linker. The plist is
 # generated here (not committed) so the source stays to main.swift + build.sh.
+#
+# Cross-arch: set SPEECH_TARGET_ARCH to a Mach-O arch (arm64 or x86_64) to build for the
+# non-host architecture via swiftc -target. The CI Mac runner (arm64) uses this to also
+# emit the x86_64 asset. Unset builds for the host arch, so the Task 1 local smoke test is
+# unchanged. SPEECH_MIN_MACOS pins the deployment target of the triple.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 OUT="${1:-$SCRIPT_DIR/build}"
 SRC="${2:-$SCRIPT_DIR}"
+
+TARGET_ARGS=()
+if [ -n "${SPEECH_TARGET_ARCH:-}" ]; then
+    TARGET_ARGS=(-target "${SPEECH_TARGET_ARCH}-apple-macos${SPEECH_MIN_MACOS:-12}")
+fi
 
 mkdir -p "$OUT"
 
@@ -39,6 +49,7 @@ cat > "$PLIST" <<'PLIST_EOF'
 PLIST_EOF
 
 swiftc -O -o "$OUT/roboticus-speech" "$SRC/main.swift" \
+    ${TARGET_ARGS[@]+"${TARGET_ARGS[@]}"} \
     -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __info_plist -Xlinker "$PLIST"
 
 # The linker's ad-hoc signature leaves the embedded Info.plist unbound. TCC only

@@ -2,11 +2,37 @@ package voice
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"runtime"
 	"testing"
 
 	"roboticus/internal/core"
+	"roboticus/testutil"
 )
+
+// TestResolveMacOSSpeechExecutable_PrefersBundledInstallPath proves discovery finds the helper
+// where `roboticus upgrade` installs it (<ConfigDir>/speech/bin/roboticus-speech) without the
+// operator putting it on PATH. If the resolver and the installer disagreed on this path, an
+// installed helper would resolve as missing and the backend would fail at the moment someone speaks.
+func TestResolveMacOSSpeechExecutable_PrefersBundledInstallPath(t *testing.T) {
+	home := t.TempDir()
+	testutil.SetHome(t, home)
+	bundled := core.SpeechHelperBinaryPath(core.ConfigDir())
+	if err := os.MkdirAll(filepath.Dir(bundled), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(bundled, []byte("fake helper"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ResolveMacOSSpeechExecutable("")
+	if err != nil {
+		t.Fatalf("ResolveMacOSSpeechExecutable: %v", err)
+	}
+	if got != bundled {
+		t.Fatalf("resolved %q, want the bundled install path %q", got, bundled)
+	}
+}
 
 // TestNormalizeLocalBackend_DarwinIsMacOSSpeech pins the platform-aware meaning of the
 // generic "local" speech backend: whisper.cpp publishes no macOS whisper-server, so on
