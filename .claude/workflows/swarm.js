@@ -104,7 +104,7 @@ if (includePerformance) {
 }
 
 // ---- implement ------------------------------------------------------------
-let head = (args && args.head) || base
+let head = (A && A.head) || base
 let implSummary = 'review-only: no implementation phase'
 let producedCommits = []
 if (!reviewOnly) {
