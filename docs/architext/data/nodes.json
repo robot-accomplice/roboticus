@@ -2540,15 +2540,18 @@
         "Expose a streaming capture Provider interface that yields a channel of PCM frames.",
         "Keep capture options provider-agnostic (device, sample rate, channels) so a native backend can implement the same contract.",
         "Spawn ffmpeg reading avfoundation and stream raw PCM frames in the ffmpeg provider.",
+        "Resolve ffmpeg through the one shared resolver whose precedence is configured path (operator override) > bundled runtime binary > PATH > actionable install finding, so a bundled ffmpeg is preferred without seizing control from an operator's own configured ffmpeg.",
         "Fail loud with the shared ffmpeg resolver's actionable error when ffmpeg is absent, never a silently-empty stream.",
         "Close the frame channel when capture stops or the context is cancelled."
       ],
       "owner": "internal/audiocapture",
       "sourcePaths": [
         "internal/audiocapture/",
-        "internal/mediadevices/ffmpeg_resolve.go"
+        "internal/mediadevices/ffmpeg_resolve.go",
+        "internal/mediadevices/ffmpeg_runtime_paths.go",
+        "cmd/updatecmd/update_runtime.go"
       ],
-      "runtime": "Go module plus ffmpeg capture executable",
+      "runtime": "Go module plus the bundled or operator-supplied ffmpeg capture executable",
       "interfaces": [
         "audio capture Provider interface",
         "streaming PCM frame channel"
@@ -2570,14 +2573,17 @@
         "realtime-audio-capture"
       ],
       "relatedDecisions": [
-        "voice-camera-runtime-services"
+        "voice-camera-runtime-services",
+        "bundled-ffmpeg-provisioning"
       ],
       "knownRisks": [
         "media-privacy"
       ],
       "verification": [
         "Audio capture provider tests",
-        "Streaming frame-channel test with a fake backend"
+        "Streaming frame-channel test with a fake backend",
+        "mediadevices ResolveFFmpeg precedence tests: configured wins over bundled, bundled preferred over PATH, no-bundled falls back to PATH, none yields the actionable finding",
+        "updatecmd ffmpeg runtime tests: asset name per platform, install root matches BundledFFmpegPath, broken artifact fails the upgrade loud"
       ]
     },
     {

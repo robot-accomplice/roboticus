@@ -41,10 +41,10 @@ func TestRuntimeExtractFailure_TransientLockIsNotFatal(t *testing.T) {
 
 	// And the fatal-vs-warning gate: runtimeRefreshError fails the upgrade only for a
 	// BROKEN embedder/voice runtime, never for a transient lock.
-	if runtimeRefreshError(nil, transient, nil, nil) != nil {
+	if runtimeRefreshError(nil, transient, nil, nil, nil) != nil {
 		t.Fatalf("a transient embedder lock must not fail the upgrade")
 	}
-	if runtimeRefreshError(nil, broken, nil, nil) == nil {
+	if runtimeRefreshError(nil, broken, nil, nil, nil) == nil {
 		t.Fatalf("a genuinely broken embedder runtime must fail the upgrade")
 	}
 }

@@ -626,6 +626,94 @@ jobs:
             tar czf "artifacts/${ARCHIVE_BASE}.tar.gz" -C "${WORK_DIR}/runtime" .
           fi
 
+      - name: Build bundled ffmpeg runtime
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          BUILD_VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+
+          # The bundled ffmpeg static binary, packaged like the embedder/whisper sidecars: a
+          # pinned upstream release asset, SHA256-verified fail-closed before packaging,
+          # repacked so the archive's bin/ lands where mediadevices.ResolveFFmpeg prefers it
+          # (<ConfigDir>/ffmpeg/bin/ffmpeg, mediadevices.BundledFFmpegPath). Source:
+          # eugeneware/ffmpeg-static at a FIXED release tag (NOT a rolling "latest", which
+          # would drift), whose per-platform assets are single static ffmpeg binaries with
+          # stable digests. Unlike whisper (Linux/Windows only upstream), a static ffmpeg
+          # exists for EVERY platform including both mac arches, so this asset is built for the
+          # whole matrix and the mac binary is ad-hoc signed at install by the same
+          # EnsureRuntimeBinariesSigned machinery the embedder/whisper use.
+          #
+          # LICENSING (recorded, not hidden): these are GPL static builds (ffmpeg configured
+          # --enable-gpl). roboticus is not sold, so GPL redistribution is not a blocker, but
+          # the source-offer obligation is real: the corresponding source is FFmpeg 6.1.1
+          # (https://github.com/FFmpeg/FFmpeg/releases/tag/n6.1.1) built by the recipe at
+          # https://github.com/eugeneware/ffmpeg-static/releases/tag/b6.1.1. The same posture is
+          # recorded in docs/architext (decision) and docs/wiki/Voice-Multimodal-And-Camera.md.
+          FFMPEG_TAG="b6.1.1"
+          FFMPEG_BASE_URL="https://github.com/eugeneware/ffmpeg-static/releases/download/${FFMPEG_TAG}"
+
+          # Pins are tied to FFMPEG_TAG: bumping the tag REQUIRES refreshing every hash (source
+          # of truth: the release asset `digest` field, e.g.
+          # `gh api repos/eugeneware/ffmpeg-static/releases/tags/<tag> --jq '.assets[]|.name+" "+.digest'`).
+          # A stale or missing pin fails the build rather than shipping an unverified binary.
+          ffmpeg_asset_sha256() {
+            case "$1" in
+              ffmpeg-linux-x64)    echo "e7e7fb30477f717e6f55f9180a70386c62677ef8a4d4d1a5d948f4098aa3eb99" ;;
+              ffmpeg-linux-arm64)  echo "6bb182d0d75d23028db82e9e4f723ca69b853d055698486e6984ddb2c06fb8ce" ;;
+              ffmpeg-win32-x64)    echo "04e1307997530f9cf2fe35cba2ca7e8875ca91da02f89d6c7243df819c94ad00" ;;
+              ffmpeg-darwin-x64)   echo "ebdddc936f61e14049a2d4b549a412b8a40deeff6540e58a9f2a2da9e6b18894" ;;
+              ffmpeg-darwin-arm64) echo "a90e3db6a3fd35f6074b013f948b1aa45b31c6375489d39e572bea3f18336584" ;;
+              *) echo "" ;;
+            esac
+          }
+
+          case "${GOOS}/${GOARCH}" in
+            linux/amd64)   FFMPEG_ASSET="ffmpeg-linux-x64" ;;
+            linux/arm64)   FFMPEG_ASSET="ffmpeg-linux-arm64" ;;
+            windows/amd64) FFMPEG_ASSET="ffmpeg-win32-x64" ;;
+            darwin/amd64)  FFMPEG_ASSET="ffmpeg-darwin-x64" ;;
+            darwin/arm64)  FFMPEG_ASSET="ffmpeg-darwin-arm64" ;;
+            *)
+              echo "unsupported ffmpeg platform: ${GOOS}/${GOARCH}" >&2
+              exit 1
+              ;;
+          esac
+
+          WANT_SHA="$(ffmpeg_asset_sha256 "${FFMPEG_ASSET}")"
+          if [ -z "${WANT_SHA}" ]; then
+            echo "FATAL: no pinned SHA256 for ${FFMPEG_ASSET} (ffmpeg-static ${FFMPEG_TAG}); refusing to bundle an unverified binary" >&2
+            exit 1
+          fi
+
+          WORK_DIR="$(mktemp -d)"
+          trap 'rm -rf "${WORK_DIR}"' EXIT
+          mkdir -p "${WORK_DIR}/runtime/bin"
+
+          curl -fsSL "${FFMPEG_BASE_URL}/${FFMPEG_ASSET}" -o "${WORK_DIR}/${FFMPEG_ASSET}"
+          GOT_SHA="$(sha256sum "${WORK_DIR}/${FFMPEG_ASSET}" | awk '{print $1}')"
+          if [ "${GOT_SHA}" != "${WANT_SHA}" ]; then
+            echo "FATAL: SHA256 mismatch for ${FFMPEG_ASSET}: got ${GOT_SHA}, want ${WANT_SHA}" >&2
+            exit 1
+          fi
+          echo "verified ${FFMPEG_ASSET} (sha256 ${WANT_SHA})"
+
+          # These assets are single static binaries, not archives, so packaging is a straight
+          # place-and-chmod: the binary lands at runtime/bin/ffmpeg[.exe], which is exactly
+          # mediadevices.BundledFFmpegPath relative to ConfigDir.
+          FFMPEG_BIN="ffmpeg"
+          [ "${GOOS}" = "windows" ] && FFMPEG_BIN="ffmpeg.exe"
+          cp "${WORK_DIR}/${FFMPEG_ASSET}" "${WORK_DIR}/runtime/bin/${FFMPEG_BIN}"
+          chmod 0755 "${WORK_DIR}/runtime/bin/${FFMPEG_BIN}"
+
+          ARCHIVE_BASE="roboticus-ffmpeg-${BUILD_VERSION}-${GOOS}-${GOARCH}"
+          if [ "${GOOS}" = "windows" ]; then
+            (cd "${WORK_DIR}/runtime" && zip -qr "${GITHUB_WORKSPACE}/artifacts/${ARCHIVE_BASE}.zip" .)
+          else
+            tar czf "artifacts/${ARCHIVE_BASE}.tar.gz" -C "${WORK_DIR}/runtime" .
+          fi
+
       - name: Upload binary artifact
         uses: actions/upload-artifact@v7
         with:
@@ -838,7 +926,12 @@ jobs:
             "roboticus-voice-piper-${TAG_NAME#v}-darwin-arm64.tar.gz" \
             "roboticus-voice-piper-${TAG_NAME#v}-windows-amd64.zip" \
             "roboticus-speech-${TAG_NAME#v}-darwin-arm64.tar.gz" \
-            "roboticus-speech-${TAG_NAME#v}-darwin-amd64.tar.gz"
+            "roboticus-speech-${TAG_NAME#v}-darwin-amd64.tar.gz" \
+            "roboticus-ffmpeg-${TAG_NAME#v}-linux-amd64.tar.gz" \
+            "roboticus-ffmpeg-${TAG_NAME#v}-linux-arm64.tar.gz" \
+            "roboticus-ffmpeg-${TAG_NAME#v}-darwin-amd64.tar.gz" \
+            "roboticus-ffmpeg-${TAG_NAME#v}-darwin-arm64.tar.gz" \
+            "roboticus-ffmpeg-${TAG_NAME#v}-windows-amd64.zip"
           do
             printf '%s\n' "$asset_names" | grep -Fx "$required" >/dev/null || {
               echo "missing published asset: $required" >&2
