@@ -1,6 +1,158 @@
 {
   "flows": [
     {
+      "id": "listen-loop",
+      "name": "Always-on listen loop into the pipeline",
+      "status": "implemented",
+      "summary": "The listen session consumes the capture PCM frame channel, gates transcription with an energy plus zero-crossing voice-activity detector, transcribes each voiced segment, and on an exact wake-phrase hit routes the wake-stripped remainder into the pipeline through the one canonical seam (mediaingress.Prepare -> pipeline.Input -> runner). A wake miss dispatches nothing (fail-closed); a transcription failure drops the segment; a capture start-up failure or a frame channel that closes while still active triggers an idle backoff-and-retry rather than a silent stop.",
+      "trigger": "The daemon starts the listen session when the [listen] section is enabled.",
+      "actors": [
+        "listen-session",
+        "audio-capture-service",
+        "stt-service",
+        "media-services",
+        "pipeline-ingress"
+      ],
+      "steps": [
+        {
+          "id": "start-capture",
+          "from": "listen-session",
+          "to": "audio-capture-service",
+          "action": "start microphone stream",
+          "summary": "The session asks the capture provider to stream with a provider-agnostic request (device, sample rate, channels) resolved from the [listen] defaults.",
+          "data": [
+            "runtime-config",
+            "media-capture"
+          ]
+        },
+        {
+          "id": "pull-frames",
+          "from": "audio-capture-service",
+          "to": "listen-session",
+          "action": "yield PCM frames",
+          "kind": "async",
+          "summary": "The provider streams raw s16le PCM frames on the channel until capture stops or the context is cancelled.",
+          "data": [
+            "media-capture"
+          ]
+        },
+        {
+          "id": "gate-and-segment",
+          "from": "listen-session",
+          "to": "listen-session",
+          "action": "gate with the VAD and segment voiced runs",
+          "kind": "process",
+          "summary": "The pure voice-activity detector classifies each frame by energy and zero-crossings; the segmenter accumulates a voiced run and closes it once silence outlasts the hangover, so a brief mid-utterance pause does not split the utterance.",
+          "data": [
+            "media-capture"
+          ]
+        },
+        {
+          "id": "transcribe-segment",
+          "from": "listen-session",
+          "to": "stt-service",
+          "action": "transcribe the closed segment",
+          "summary": "The closed segment is wrapped in a canonical WAV header and handed to the injected voice.Transcriber (the whisper sidecar when configured).",
+          "data": [
+            "media-capture",
+            "operator-input"
+          ]
+        },
+        {
+          "id": "return-transcript",
+          "from": "stt-service",
+          "to": "listen-session",
+          "action": "return the transcript or drop on failure",
+          "kind": "return",
+          "returnOf": "transcribe-segment",
+          "summary": "On a transcription error the segment is dropped and logged, never turned into a fabricated transcript.",
+          "data": [
+            "operator-input",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "match-wake",
+          "from": "listen-session",
+          "to": "listen-session",
+          "action": "match the literal wake phrase",
+          "kind": "decision",
+          "summary": "MatchWake anchors an exact, whole-token phrase at the start of the transcript, the one deliberate exact-match exception to the semantic-matching rule.",
+          "data": [
+            "operator-input"
+          ]
+        },
+        {
+          "id": "drop-no-turn",
+          "from": "listen-session",
+          "to": "listen-session",
+          "action": "drop the utterance",
+          "kind": "stop",
+          "outcome": "wake miss",
+          "summary": "Fail-closed: a segment without the wake phrase starts no turn and is not dispatched.",
+          "data": [
+            "telemetry"
+          ]
+        },
+        {
+          "id": "prepare-input",
+          "from": "listen-session",
+          "to": "media-services",
+          "action": "prepare the canonical pipeline input",
+          "kind": "process",
+          "outcome": "wake hit",
+          "summary": "mediaingress.Prepare produces the canonical Result from the wake-stripped remainder; the pipeline.Input is built from that Result, not by hand-filling fields that bypass Prepare.",
+          "data": [
+            "operator-input"
+          ]
+        },
+        {
+          "id": "dispatch-turn",
+          "from": "listen-session",
+          "to": "pipeline-ingress",
+          "action": "dispatch one pipeline.Input to the runner",
+          "summary": "Exactly one Input per wake utterance enters the pipeline through the same seam as connector messages.",
+          "data": [
+            "operator-input"
+          ]
+        },
+        {
+          "id": "retry-on-capture-failure",
+          "from": "audio-capture-service",
+          "to": "listen-session",
+          "action": "signal capture ended (start-up error or channel close while active)",
+          "kind": "return",
+          "returnOf": "start-capture",
+          "summary": "A start-up error, or a frame channel that closes while the context is still live (a mid-stream capture death the provider signals only by closing the channel), is a typed failure: the session waits an idle backoff and retries, staying idle rather than exiting.",
+          "data": [
+            "telemetry"
+          ]
+        }
+      ],
+      "guarantees": [
+        "The loop reaches the pipeline ONLY through mediaingress.Prepare -> pipeline.Input -> the runner; there is no second, channel-specific ingestion path.",
+        "Wake matching is fail-closed: only an exact wake-phrase hit dispatches a turn.",
+        "A transcription failure drops the segment; a transcript is never fabricated.",
+        "A capture start-up failure or a channel that closes while still active is retried with an idle backoff, never a silent stop."
+      ],
+      "failureBehavior": [
+        "Capture failure: log the typed cause, wait the idle backoff, and retry the capture stream.",
+        "Transcription failure: drop the segment and continue listening.",
+        "Wake miss: no turn, no dispatch."
+      ],
+      "observability": [
+        "Wake hits, dropped segments, typed capture failures and retries, and the truncated dispatched utterance."
+      ],
+      "verification": [
+        "Scripted-capture session test with a fake provider and fake transcriber: a wake hit dispatches one input through Prepare, a wake miss dispatches nothing, and a capture start-up failure retries staying idle",
+        "Pure VAD and wake-phrase unit tests"
+      ],
+      "knownGaps": [
+        "Transcription is per complete segment, not streaming: the loop waits for the segmenter to close a voiced run before transcribing, so there is no partial/interim transcript or barge-in.",
+        "The capture node cannot distinguish a mid-stream ffmpeg death from clean EOF (see the realtime-audio-capture flow); the loop conservatively treats every channel-close-while-active as a failure and retries, which also retries a legitimate clean end of a finite source."
+      ]
+    },
+    {
       "id": "interactive-turn",
       "name": "Interactive agent turn",
       "status": "implemented",
@@ -2625,8 +2777,8 @@
         "Streaming frame-channel test driven by a fake backend"
       ],
       "knownGaps": [
-        "The listen loop that consumes the frame channel is built in a later task (#268 part 4); this flow covers capture up to the yielded PCM channel.",
-        "Mid-stream ffmpeg death is silent: the capture goroutine discards ffmpeg's exit (a bare cmd.Wait()) and closes the frame channel indistinguishably from clean EOF, so a consumer cannot tell 'capture ended' from 'capture broke'. The discarded Wait() error is the RCA hook. #268 part 4's listen loop MUST treat channel-close-with-zero-frames, or a non-nil Wait() cause, as a typed failure, or the fail-loud property regresses at this boundary."
+        "This flow covers capture up to the yielded PCM channel; the consumer is the listen-loop flow, which segments, transcribes, and dispatches the frames.",
+        "Mid-stream ffmpeg death is silent at this node: the capture goroutine discards ffmpeg's exit (a bare cmd.Wait()) and closes the frame channel indistinguishably from clean EOF, so the (channel, error) signature cannot carry a mid-stream cause. The discarded Wait() error is the RCA hook. The listen-loop consumer mitigates this by treating any channel-close-while-still-active as a typed failure and retrying with an idle backoff, so the fail-loud property holds at the consumer boundary even though this node cannot distinguish the two closes."
       ]
     },
     {

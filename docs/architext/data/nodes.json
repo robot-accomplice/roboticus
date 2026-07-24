@@ -1768,7 +1768,8 @@
       ],
       "relatedFlows": [
         "interactive-turn",
-        "media-turn"
+        "media-turn",
+        "listen-loop"
       ],
       "relatedDecisions": [
         "centralized-pipeline"
@@ -2570,7 +2571,8 @@
         "Capture provider, device, sample rate, channels, typed start-up failures."
       ],
       "relatedFlows": [
-        "realtime-audio-capture"
+        "realtime-audio-capture",
+        "listen-loop"
       ],
       "relatedDecisions": [
         "voice-camera-runtime-services",
@@ -2584,6 +2586,62 @@
         "Streaming frame-channel test with a fake backend",
         "mediadevices ResolveFFmpeg precedence tests: configured wins over bundled, bundled preferred over PATH, no-bundled falls back to PATH, none yields the actionable finding",
         "updatecmd ffmpeg runtime tests: asset name for the current build platform, install root matches BundledFFmpegPath, broken artifact fails the upgrade loud"
+      ]
+    },
+    {
+      "id": "listen-session",
+      "type": "module",
+      "name": "Always-on listen session",
+      "summary": "Consumes the audio capture PCM frame channel, gates transcription with an energy plus zero-crossing voice-activity detector, segments voiced runs with a hangover so a brief pause does not split an utterance, transcribes each segment, and on an exact wake-phrase hit feeds the wake-stripped remainder into the pipeline through the one canonical seam (mediaingress.Prepare -> pipeline.Input -> runner). It adds no second ingestion path and constructs the pipeline Input from the returned Result rather than by hand-filling bypassing fields.",
+      "responsibilities": [
+        "Pull PCM frames from the audio capture provider and segment voiced speech with a pure VAD and wake matcher that do no I/O.",
+        "Transcribe each closed segment through the injected voice.Transcriber, dropping the segment on failure rather than fabricating a transcript.",
+        "Match a literal wake phrase, the one deliberate exact-match exception to the semantic-matching rule, and dispatch only on a hit, fail-closed on a miss.",
+        "Reach the pipeline ONLY through mediaingress.Prepare, building pipeline.Input from the returned Result.",
+        "Treat a capture start-up failure or a frame channel that closes while still active as a typed failure: log it, wait an idle backoff, and retry, never a silent stop and never a fabricated transcript."
+      ],
+      "owner": "internal/listen",
+      "sourcePaths": [
+        "internal/listen/"
+      ],
+      "runtime": "Go module",
+      "interfaces": [
+        "listen.Session",
+        "listen.NewSession",
+        "listen.Dispatcher"
+      ],
+      "dependencies": [
+        "audio-capture-service",
+        "stt-service",
+        "media-services",
+        "pipeline-ingress"
+      ],
+      "dataHandled": [
+        "media-capture",
+        "operator-input",
+        "telemetry"
+      ],
+      "security": [
+        "Microphone-triggered turns enter the pipeline through the same canonical seam as connector messages, so session scope and consent policy are resolved centrally, not in the listen loop."
+      ],
+      "observability": [
+        "Wake hits, dropped segments, typed capture failures and retries, and the truncated dispatched utterance."
+      ],
+      "relatedFlows": [
+        "listen-loop",
+        "realtime-audio-capture"
+      ],
+      "relatedDecisions": [
+        "centralized-pipeline",
+        "voice-camera-runtime-services"
+      ],
+      "knownRisks": [
+        "media-privacy"
+      ],
+      "verification": [
+        "Pure VAD tests over fixture PCM (silence, voiced, quiet-oscillation, DC-hum) and segmenter hangover tests",
+        "Wake-phrase match/miss, anchoring, and stripping tests",
+        "Scripted-capture session test with a fake provider and fake transcriber: a wake hit dispatches one input through Prepare, a wake miss dispatches nothing, and a capture start-up failure retries staying idle"
       ]
     },
     {
