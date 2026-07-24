@@ -1,5 +1,97 @@
 package core
 
+import "time"
+
+// ListenConfig holds always-on local listening settings: the daemon starts a
+// capture -> VAD -> wake -> pipeline loop (internal/listen) when Enabled. Every
+// tuning field is config-driven with a zero-means-default resolver (the Effective
+// accessors below), so a bare enabled = true is turnkey.
+type ListenConfig struct {
+	// Enabled starts the listen session when the daemon boots.
+	Enabled bool `json:"enabled" toml:"enabled" mapstructure:"enabled"`
+	// DeviceID selects the capture input device. Empty auto-selects the capture
+	// provider's own default input, which is the turnkey behavior.
+	DeviceID string `json:"device_id,omitempty" toml:"device_id" mapstructure:"device_id"`
+	// WakePhrase is the literal phrase that triggers a turn. Empty uses the shipped
+	// default (DefaultListenWakePhrase).
+	WakePhrase string `json:"wake_phrase,omitempty" toml:"wake_phrase" mapstructure:"wake_phrase"`
+	// SampleRate is the capture sample rate in Hz. 0 uses DefaultListenSampleRate.
+	SampleRate int `json:"sample_rate,omitempty" toml:"sample_rate" mapstructure:"sample_rate"`
+	// Channels is the capture channel count. 0 uses DefaultListenChannels (mono).
+	Channels int `json:"channels,omitempty" toml:"channels" mapstructure:"channels"`
+	// EnergyFloor is the VAD root-mean-square amplitude a frame must reach to be
+	// voiced. 0 uses DefaultListenEnergyFloor.
+	EnergyFloor int `json:"energy_floor,omitempty" toml:"energy_floor" mapstructure:"energy_floor"`
+	// MinZeroCrossings is the VAD minimum sign changes a frame must contain to be
+	// voiced, rejecting high-energy non-speech. 0 uses DefaultListenMinZeroCrossings.
+	MinZeroCrossings int `json:"min_zero_crossings,omitempty" toml:"min_zero_crossings" mapstructure:"min_zero_crossings"`
+	// HangoverFrames is how many silent frames are tolerated inside a speech run
+	// before the segment closes, so a brief pause does not split an utterance.
+	// 0 uses DefaultListenHangoverFrames.
+	HangoverFrames int `json:"hangover_frames,omitempty" toml:"hangover_frames" mapstructure:"hangover_frames"`
+	// RetryBackoffSeconds is the idle wait between capture retries after a capture
+	// failure. 0 uses DefaultListenRetryBackoffSeconds.
+	RetryBackoffSeconds int `json:"retry_backoff_seconds,omitempty" toml:"retry_backoff_seconds" mapstructure:"retry_backoff_seconds"`
+}
+
+// EffectiveWakePhrase resolves the wake phrase: the operator's value when set,
+// else the shipped default.
+func (c ListenConfig) EffectiveWakePhrase() string {
+	if c.WakePhrase != "" {
+		return c.WakePhrase
+	}
+	return DefaultListenWakePhrase
+}
+
+// EffectiveSampleRate resolves the capture sample rate (Hz).
+func (c ListenConfig) EffectiveSampleRate() int {
+	if c.SampleRate > 0 {
+		return c.SampleRate
+	}
+	return DefaultListenSampleRate
+}
+
+// EffectiveChannels resolves the capture channel count.
+func (c ListenConfig) EffectiveChannels() int {
+	if c.Channels > 0 {
+		return c.Channels
+	}
+	return DefaultListenChannels
+}
+
+// EffectiveEnergyFloor resolves the VAD energy floor.
+func (c ListenConfig) EffectiveEnergyFloor() int {
+	if c.EnergyFloor > 0 {
+		return c.EnergyFloor
+	}
+	return DefaultListenEnergyFloor
+}
+
+// EffectiveMinZeroCrossings resolves the VAD minimum zero-crossings.
+func (c ListenConfig) EffectiveMinZeroCrossings() int {
+	if c.MinZeroCrossings > 0 {
+		return c.MinZeroCrossings
+	}
+	return DefaultListenMinZeroCrossings
+}
+
+// EffectiveHangoverFrames resolves the VAD hangover.
+func (c ListenConfig) EffectiveHangoverFrames() int {
+	if c.HangoverFrames > 0 {
+		return c.HangoverFrames
+	}
+	return DefaultListenHangoverFrames
+}
+
+// EffectiveRetryBackoff resolves the idle capture-retry backoff.
+func (c ListenConfig) EffectiveRetryBackoff() time.Duration {
+	seconds := c.RetryBackoffSeconds
+	if seconds <= 0 {
+		seconds = DefaultListenRetryBackoffSeconds
+	}
+	return time.Duration(seconds) * time.Second
+}
+
 // ChannelsConfig holds channel adapter settings.
 // Rust parity: each channel has its own rich sub-struct with full configuration.
 // Legacy flat fields are preserved for backwards compatibility.

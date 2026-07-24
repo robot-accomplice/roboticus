@@ -82,6 +82,7 @@ type Config struct {
 	Learning                 LearningConfig       `json:"learning" toml:"learning" mapstructure:"learning"`
 	Multimodal               MultimodalConfig     `json:"multimodal" toml:"multimodal" mapstructure:"multimodal"`
 	Voice                    VoiceRuntimeConfig   `json:"voice" toml:"voice" mapstructure:"voice"`
+	Listen                   ListenConfig         `json:"listen" toml:"listen" mapstructure:"listen"`
 	Camera                   CameraConfig         `json:"camera" toml:"camera" mapstructure:"camera"`
 	Knowledge                KnowledgeConfig      `json:"knowledge" toml:"knowledge" mapstructure:"knowledge"`
 	Workspace                WorkspaceCfg         `json:"workspace" toml:"workspace" mapstructure:"workspace"`

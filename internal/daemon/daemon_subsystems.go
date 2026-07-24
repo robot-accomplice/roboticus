@@ -199,6 +199,9 @@ func (d *Daemon) run(ctx context.Context) {
 	// provisioned; manages its own WaitGroup entries.
 	d.startWhisperSidecar(ctx)
 
+	// Always-on listen loop - no-op unless [listen] enabled; joins the WaitGroup.
+	d.startListenSession(ctx)
+
 	log.Info().Msg("all subsystems started")
 }
 

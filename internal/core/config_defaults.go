@@ -128,6 +128,7 @@ func DefaultConfig() Config {
 		Learning:   defaultLearningConfig(),
 		Multimodal: defaultMultimodalConfig(),
 		Voice:      defaultVoiceConfig(),
+		Listen:     defaultListenConfig(),
 		Camera:     defaultCameraConfig(),
 		Knowledge:  KnowledgeConfig{Enabled: false},
 		Workspace:  WorkspaceCfg{IndexingEnabled: false},
@@ -420,6 +421,16 @@ func defaultVoiceConfig() VoiceRuntimeConfig {
 		APIBaseURL:    DefaultVoiceAPIBaseURL,
 		SampleRate:    DefaultVoiceSampleRate,
 		MinConfidence: DefaultVoiceMinConfidence,
+	}
+}
+
+// defaultListenConfig returns the default ListenConfig sub-struct. Off by
+// default; the tuning fields are left zero so the Effective accessors resolve
+// them to the shipped defaults, keeping one source of truth for each value.
+func defaultListenConfig() ListenConfig {
+	return ListenConfig{
+		Enabled:    false,
+		WakePhrase: DefaultListenWakePhrase,
 	}
 }
 

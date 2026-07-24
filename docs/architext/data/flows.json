@@ -7,6 +7,7 @@
       "summary": "The listen session consumes the capture PCM frame channel, gates transcription with an energy plus zero-crossing voice-activity detector, transcribes each voiced segment, and on an exact wake-phrase hit routes the wake-stripped remainder into the pipeline through the one canonical seam (mediaingress.Prepare -> pipeline.Input -> runner). A wake miss dispatches nothing (fail-closed); a transcription failure drops the segment; a capture start-up failure or a frame channel that closes while still active triggers an idle backoff-and-retry rather than a silent stop.",
       "trigger": "The daemon starts the listen session when the [listen] section is enabled.",
       "actors": [
+        "daemon-runtime",
         "listen-session",
         "audio-capture-service",
         "stt-service",
@@ -14,6 +15,16 @@
         "pipeline-ingress"
       ],
       "steps": [
+        {
+          "id": "boot-start",
+          "from": "daemon-runtime",
+          "to": "listen-session",
+          "action": "start the listen session on boot",
+          "summary": "When [listen] is enabled, the daemon builds the session (capture provider, the configured voice transcriber, and the pipeline dispatcher) and runs it joined to the daemon WaitGroup for clean shutdown.",
+          "data": [
+            "runtime-config"
+          ]
+        },
         {
           "id": "start-capture",
           "from": "listen-session",

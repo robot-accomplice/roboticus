@@ -27,6 +27,9 @@ const (
 	transcriptLogLimit = 256
 	// bytesPerSample is the width of one s16le PCM sample.
 	bytesPerSample = 2
+	// ListenPlatform is the pipeline platform label a mic-triggered turn carries,
+	// so a listen turn is attributable to this surface like any connector message.
+	ListenPlatform = "listen"
 )
 
 // Dispatcher hands a prepared pipeline.Input to the runner. It is injected so

@@ -475,7 +475,8 @@
         "first-party-state-sync",
         "release-validation",
         "chat-host-startup",
-        "upgrade-embedder-runtime-quiesce"
+        "upgrade-embedder-runtime-quiesce",
+        "listen-loop"
       ],
       "relatedDecisions": [
         "centralized-pipeline",

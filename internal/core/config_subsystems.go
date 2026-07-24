@@ -23,6 +23,19 @@ const (
 	CameraRetentionPersisted = "persisted"
 	CameraRetentionRedacted  = "redacted"
 
+	// Always-on listen loop defaults. Each is the zero-means-default value the
+	// ListenConfig.Effective* accessors resolve to, so a bare [listen] enabled =
+	// true is turnkey. The wake phrase is the shipped trigger; the sample rate and
+	// mono channel mirror the capture defaults; the VAD thresholds gate 16 kHz mic
+	// audio; the backoff is the idle wait between capture retries.
+	DefaultListenWakePhrase          = "hey robot"
+	DefaultListenSampleRate          = DefaultVoiceSampleRate
+	DefaultListenChannels            = 1
+	DefaultListenEnergyFloor         = 500
+	DefaultListenMinZeroCrossings    = 5
+	DefaultListenHangoverFrames      = 10
+	DefaultListenRetryBackoffSeconds = 2
+
 	DefaultBrowserBackend = "native_cdp"
 
 	MailSecurityAuto     = "auto"
