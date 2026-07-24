@@ -166,6 +166,29 @@ func warnUngatedCamera(cfg *core.Config, toolName string) {
 		Msg("camera_capture drives the physical camera and is in the gated set, but approvals.enabled=false so gating does not block it: it will capture on request with a warning and record consent as granted without a per-capture confirmation. Set approvals.enabled=true to make the gate effective, or disable the camera runtime.")
 }
 
+// warnAmbientCameraCapture tells the operator, at boot, when the four opt-ins that let an always-on
+// microphone trigger a physical camera capture with no human in the loop are all in force:
+// listen.enabled, approvals.enabled=false, camera.enabled, and camera.require_consent=false. With all
+// four set, an ambient wake phrase can capture a photo with no approval prompt and no per-capture
+// consent - camera_capture records Consent=granted and the interactive gate is a no-op.
+//
+// It ADVISES and does not restrict, matching the advise-not-parent posture: every one of the four is a
+// non-default opt-in the operator may want. But a compound exposure that no single setting names is
+// exactly what an operator should hear from their own daemon rather than discover in the field.
+func warnAmbientCameraCapture(cfg *core.Config) {
+	ambientCameraExposed := cfg.Listen.Enabled && !cfg.Approvals.Enabled &&
+		cfg.Camera.Enabled && !cfg.Camera.RequireConsent
+	if !ambientCameraExposed {
+		return
+	}
+	log.Warn().
+		Bool("listen_enabled", true).
+		Bool("approvals_enabled", false).
+		Bool("camera_enabled", true).
+		Bool("camera_require_consent", false).
+		Msg("listen + camera are both enabled while approvals.enabled=false and camera.require_consent=false: an ambient wake phrase can trigger a camera_capture with no approval prompt and no per-capture consent, so a photo can be taken with no human in the loop. Enable approvals.enabled, or set camera.require_consent=true, to restore a gate.")
+}
+
 // ── Phase 10: Pipeline assembly ─────────────────────────────────────────────
 func (b *daemonBuilder) phasePipeline() {
 	// Resolve the operator-configured tool-search knobs into the agent-
@@ -186,6 +209,8 @@ func (b *daemonBuilder) phasePipeline() {
 		BlockedTools:   b.cfg.Approvals.BlockedTools,
 		TimeoutSeconds: b.cfg.Approvals.TimeoutSeconds,
 	})
+	// Boot coherence advisory: an always-on mic that can trigger a camera capture with no human.
+	warnAmbientCameraCapture(b.cfg)
 	// Durably mirror the approval lifecycle to state.db (audit + cross-restart
 	// observability) and reconcile any pending rows orphaned by a prior restart.
 	b.wireApprovalPersistence()
