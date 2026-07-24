@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"roboticus/internal/camera"
 	"roboticus/internal/llm"
@@ -77,12 +78,30 @@ func TestCameraCaptureTool_ReturnsFrameAsImageContentPart(t *testing.T) {
 // but neither value appears in the free-text Output, so absent Result.Metadata
 // would leave an RCA unable to tell which backend served a call or how long it took.
 func TestCameraCaptureTool_RecordsProviderAndLatencyMetadata(t *testing.T) {
-	tool := NewCameraCaptureTool(enabledCameraService(fakeCameraProvider{frame: &camera.Frame{
-		Data:        []byte(testCameraFrame),
-		ContentType: llm.MediaTypeImageJPEG,
-		Provider:    camera.ProviderImageSnap,
-		DeviceID:    "front",
-	}}))
+	// A deterministic clock that advances a fixed 50ms between the two reads
+	// Service.Capture makes, so the recorded latency is a known non-zero value. This
+	// pins that the tool copies the measured latency into the ledger rather than a
+	// hardcoded zero, which a bare presence-of-key check could not catch (latency_ms
+	// has no omitempty, so the key serializes even for a zero value).
+	const wantLatencyMs = 50
+	ticks := []time.Time{time.Unix(0, 0), time.Unix(0, int64(wantLatencyMs)*int64(time.Millisecond))}
+	tick := 0
+	clock := func() time.Time {
+		now := ticks[tick]
+		if tick < len(ticks)-1 {
+			tick++
+		}
+		return now
+	}
+	svc := camera.NewService(camera.Config{Enabled: true, RequireConsent: true}, map[string]camera.Provider{
+		camera.DefaultProvider: fakeCameraProvider{frame: &camera.Frame{
+			Data:        []byte(testCameraFrame),
+			ContentType: llm.MediaTypeImageJPEG,
+			Provider:    camera.ProviderImageSnap,
+			DeviceID:    "front",
+		}},
+	}, camera.WithClock(clock))
+	tool := NewCameraCaptureTool(svc)
 
 	result, err := tool.Execute(context.Background(), `{}`, &Context{})
 	if err != nil {
@@ -98,8 +117,8 @@ func TestCameraCaptureTool_RecordsProviderAndLatencyMetadata(t *testing.T) {
 	if meta.Provider != camera.ProviderImageSnap {
 		t.Fatalf("metadata.provider = %q, want %q so an RCA can tell which backend served the frame", meta.Provider, camera.ProviderImageSnap)
 	}
-	if !strings.Contains(string(result.Metadata), "latency_ms") {
-		t.Fatalf("metadata must carry latency_ms so the capture duration is reconstructable; got %s", result.Metadata)
+	if meta.LatencyMs != wantLatencyMs {
+		t.Fatalf("metadata.latency_ms = %d, want %d so the capture duration is reconstructable, not a hardcoded zero", meta.LatencyMs, wantLatencyMs)
 	}
 }
 

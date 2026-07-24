@@ -59,7 +59,7 @@ func (textTranscriptMessageNormalizer) Normalize(input ProviderMessageNormalizat
 			}
 			msg["content"] = historicalToolCallTranscript(m)
 			msgs = append(msgs, msg)
-			fidelity = ToolMessageRepaired
+			fidelity = repairedOrMediaDropped(fidelity, false)
 			continue
 		}
 

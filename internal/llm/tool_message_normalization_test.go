@@ -70,6 +70,34 @@ func TestToolMessageNormalization_Anthropic_DroppedCameraFrameIsSurfacedNotSilen
 	}
 }
 
+// A batch that drops a camera frame and then makes a further tool call must keep the
+// media_dropped signal: the boundary records the strongest downgrade seen so a later
+// assistant tool-call (a mere "repaired" transcript rewrite) cannot clobber the fact
+// that a frame was already lost from the transcript. Any RCA keyed on the top-level
+// Fidelity would otherwise wrongly conclude no media was lost.
+func TestToolMessageNormalization_Anthropic_MediaDroppedNotClobberedByLaterToolCall(t *testing.T) {
+	frame := ContentPart{
+		Type:       ContentPartCameraFrame,
+		Name:       "camera-frame",
+		MediaType:  MediaTypeImageJPEG,
+		Data:       "QUJD",
+		StorageRef: EphemeralCameraStoragePrefix + "1",
+	}
+	result := NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
+		Format: FormatAnthropic,
+		Messages: []Message{
+			{Role: "user", Content: "take a photo then search"},
+			{Role: "assistant", ToolCalls: []ToolCall{{ID: "call_1", Type: "function", Function: ToolCallFunc{Name: "camera_capture", Arguments: "{}"}}}},
+			{Role: "tool", ToolCallID: "call_1", Name: "camera_capture", Content: "Captured a image/jpeg camera frame (3 bytes).", ContentParts: []ContentPart{frame}},
+			{Role: "assistant", ToolCalls: []ToolCall{{ID: "call_2", Type: "function", Function: ToolCallFunc{Name: "search", Arguments: "{}"}}}},
+			{Role: "tool", ToolCallID: "call_2", Name: "search", Content: "a plain text result"},
+		},
+	})
+	if result.Fidelity != ToolMessageMediaDropped {
+		t.Fatalf("fidelity = %q, want %q: a later tool call must not clobber an already-recorded dropped frame", result.Fidelity, ToolMessageMediaDropped)
+	}
+}
+
 func TestToolMessageNormalizationFactory_OpenAICompatible_PreservesReasoningContent(t *testing.T) {
 	result := NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
 		Format: FormatOpenAI,

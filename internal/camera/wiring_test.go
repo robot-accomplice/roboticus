@@ -59,22 +59,35 @@ func TestEmbeddedContentPart_InlinesFrameBytes(t *testing.T) {
 }
 
 // TestEmbeddedContentPart_StorageRefOnlyFrameStaysReference proves a capture that
-// carries only a storage reference (no bytes) is returned unchanged rather than
-// inlining an empty data field, which would be a fabricated-empty-image.
+// carries only a storage reference (no bytes) is projected byte-for-byte unchanged
+// rather than inlining an empty data field, which would be a fabricated-empty-image.
+//
+// The reference part's MediaType is deliberately set to differ from the frame's
+// ContentType so the no-bytes guard is observable: dropping it would fall through to
+// the inline path and reassign MediaType from the frame (base64 of empty bytes is
+// itself "", so the Data field alone cannot witness the guard). The projection must
+// touch nothing when there are no bytes.
 func TestEmbeddedContentPart_StorageRefOnlyFrameStaysReference(t *testing.T) {
-	svc := NewService(Config{Enabled: true, RequireConsent: true}, map[string]Provider{
-		DefaultProvider: fakeProvider{frame: &Frame{
-			StorageRef:  "ephemeral://camera/stored",
-			ContentType: llm.MediaTypeImageJPEG,
-		}},
-	})
-	result, err := svc.Capture(context.Background(), CaptureRequest{Consent: llm.ConsentGranted})
-	if err != nil {
-		t.Fatalf("Capture: %v", err)
+	const referenceMediaType = "image/png"
+	reference := llm.ContentPart{
+		Type:       llm.ContentPartCameraFrame,
+		Name:       "camera-frame",
+		MediaType:  referenceMediaType,
+		StorageRef: "ephemeral://camera/stored",
+		Provenance: llm.ProvenanceAgentCaptured,
+		Consent:    llm.ConsentGranted,
+		Retention:  llm.RetentionEphemeral,
+	}
+	result := CaptureResult{
+		Frame:       Frame{StorageRef: "ephemeral://camera/stored", ContentType: llm.MediaTypeImageJPEG},
+		ContentPart: reference,
 	}
 	embedded := result.EmbeddedContentPart()
 	if embedded.Data != "" {
 		t.Fatalf("storage-ref-only frame must not inline empty data, got %q", embedded.Data)
+	}
+	if embedded != reference {
+		t.Fatalf("storage-ref-only frame must be projected unchanged; got %#v, want %#v", embedded, reference)
 	}
 	if embedded.StorageRef == "" {
 		t.Fatalf("storage-ref-only frame must retain its reference")
