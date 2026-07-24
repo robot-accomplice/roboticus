@@ -896,26 +896,6 @@
       "relatedFlows": [
         "whisper-sidecar-startup"
       ]
-    },
-    {
-      "id": "bundled-ffmpeg-provisioning",
-      "status": "accepted",
-      "title": "ffmpeg is bundled and preferred, but an operator's own ffmpeg still wins",
-      "context": "Part 3 made ffmpeg an external prerequisite behind one resolver (mediadevices.ResolveFFmpeg) with an actionable install finding, but it still assumed the operator had ffmpeg on PATH or configured a path - which fails the no-brew turnkey bar the bundled whisper/embedder/speech runtimes clear. ffmpeg is the shared capture prerequisite behind BOTH voice and camera, so a box without it has no local A/V at all. Unlike whisper (whose upstream publishes runnable binaries for Linux/Windows only), a static ffmpeg exists for every platform including both mac arches.",
-      "decision": "Provision ffmpeg as a bundled runtime through the same bundledSidecarRuntime installer the embedder/whisper/speech use (cmd/updatecmd/update_runtime.go, assetPrefix roboticus-ffmpeg, subdir mediadevices.FFmpegRuntimeDirName), and give mediadevices.ResolveFFmpeg a bundled lookup with the precedence configured > bundled runtime > PATH > actionable install finding. The configured path is an operator override that still wins, so bundling is additive and never seizes control; a box with a system ffmpeg the operator pointed at keeps using it. The release packages roboticus-ffmpeg-<version>-<os>-<arch> for ALL five platforms (release.yml, Build bundled ffmpeg runtime) from a pinned, SHA256-verified static build, landing bin/ffmpeg at <ConfigDir>/ffmpeg/bin (mediadevices.BundledFFmpegPath), and the mac binary is ad-hoc signed at install by the same EnsureRuntimeBinariesSigned machinery. BundledFFmpegPath is the ONE declaration of that location, shared by the installer and the resolver, and TestFFmpegRuntimeInstallRootMatchesResolver pins that they cannot drift.",
-      "consequences": [
-        "A missing ffmpeg is no longer a dead end: the resolver's install hint now leads with `roboticus upgrade` (fetch the bundled runtime) before the brew/manual fallback, and the mechanic's capability_ffmpeg finding reports that same actionable hint.",
-        "Licensing is recorded, not hidden: the bundled binary is a GPL static build (ffmpeg configured --enable-gpl, from eugeneware/ffmpeg-static release b6.1.1, a fixed digest-stable tag pinned by sha256). roboticus is not sold, so GPL redistribution is not a licensing blocker, but the source-offer obligation is real and satisfied by offering the corresponding source: FFmpeg 6.1.1 (https://github.com/FFmpeg/FFmpeg/releases/tag/n6.1.1) built by the recipe at https://github.com/eugeneware/ffmpeg-static/releases/tag/b6.1.1. The pin is FATAL-if-missing in the release build, mirroring the llama/whisper asset pins.",
-        "A present-but-broken ffmpeg artifact (downloaded, then failed to verify or extract) fails the upgrade loud through runtimeRefreshError, exactly like the other runtimes; a merely absent or transient asset stays a warning and capture falls back to a configured or PATH ffmpeg.",
-        "Bundling is additive at the seam: the audiocapture.Provider interface and the single ResolveFFmpeg resolver are unchanged - a bundled ffmpeg is just a provisioned source the resolver finds, not a re-coupling."
-      ],
-      "relatedNodes": [
-        "audio-capture-service",
-        "mechanic-subsystem"
-      ],
-      "relatedFlows": [
-        "realtime-audio-capture"
-      ]
     }
   ]
 }

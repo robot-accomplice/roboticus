@@ -13,45 +13,9 @@ import (
 	"roboticus/cmd/internal/cmdutil"
 	"roboticus/internal/core"
 	"roboticus/internal/llm"
-	"roboticus/internal/mediadevices"
 	"roboticus/internal/update"
 	"runtime"
 	"strings"
-)
-
-// The bundled runtime layout constants live beside the bundledSidecarRuntime specs that
-// consume them: each names an install root under ConfigDir and the binary that must land
-// in its bin/ dir. Declaring them here rather than in update.go keeps the runtime
-// provisioning responsibility - and the file-size cap - coherent.
-const (
-	voiceRuntimePiperName       = "piper"
-	voiceRuntimePiperModelName  = "en_US-lessac-low.onnx"
-	voiceRuntimePiperConfigName = voiceRuntimePiperModelName + ".json"
-
-	// embedderRuntimeSubdir is the install root for the bundled embedder sidecar
-	// (under ConfigDir), and embedderRuntimeServerName the llama-server binary it
-	// must contain — both matching internal/llm.SidecarBinaryPath.
-	embedderRuntimeSubdir     = "embedder"
-	embedderRuntimeServerName = "llama-server"
-
-	// whisperRuntimeSubdir is the install root for the bundled whisper.cpp speech-to-text
-	// sidecar (under ConfigDir), matching core.WhisperSidecarDirName; the binary it must
-	// contain is core.WhisperServerBinaryName, which is what the daemon launches.
-	whisperRuntimeSubdir = core.WhisperSidecarDirName
-
-	// speechRuntimeSubdir is the install root for the macOS on-device Speech helper (under
-	// ConfigDir), matching core.SpeechHelperDirName; the binary it must contain is
-	// core.SpeechHelperBinaryName, which internal/voice resolves at transcription time.
-	speechRuntimeSubdir     = core.SpeechHelperDirName
-	speechRuntimeServerName = core.SpeechHelperBinaryName
-
-	// ffmpegRuntimeSubdir is the install root for the bundled ffmpeg binary (under
-	// ConfigDir), matching mediadevices.FFmpegRuntimeDirName; the binary it must contain is
-	// mediadevices.FFmpegBinaryName, which mediadevices.ResolveFFmpeg prefers at capture time.
-	// Unlike whisper (which upstream publishes for Linux/Windows only), a static ffmpeg
-	// exists for every platform, so the release carries this asset on all of them.
-	ffmpegRuntimeSubdir     = mediadevices.FFmpegRuntimeDirName
-	ffmpegRuntimeServerName = mediadevices.FFmpegBinaryName
 )
 
 func applyVoiceRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, error) {
@@ -160,17 +124,6 @@ var (
 		serverName:  speechRuntimeServerName,
 		record:      func(s *updateState) **contentRecord { return &s.InstalledContent.SpeechRuntime },
 	}
-	// The bundled ffmpeg binary is provisioned exactly like the other sidecars: a pinned,
-	// SHA256-verified archive containing bin/ffmpeg, ad-hoc signed at install so the mac
-	// binary runs. Unlike whisper it is present on EVERY platform (a static ffmpeg exists
-	// for each), so findAsset finds it everywhere and there is no platform-absent case.
-	ffmpegSidecarRuntime = bundledSidecarRuntime{
-		label:       "FFmpeg",
-		assetPrefix: "roboticus-ffmpeg",
-		subdir:      ffmpegRuntimeSubdir,
-		serverName:  ffmpegRuntimeServerName,
-		record:      func(s *updateState) **contentRecord { return &s.InstalledContent.FFmpegRuntime },
-	}
 )
 
 // applyEmbedderRuntimeUpdate fetches and installs the bundled embedder sidecar
@@ -195,14 +148,6 @@ func applyWhisperRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, er
 // and config validation independently refuses macos_speech on a non-darwin box.
 func applySpeechRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, error) {
 	return applyBundledSidecarRuntimeUpdate(ctx, rel, speechSidecarRuntime)
-}
-
-// applyFFmpegRuntimeUpdate fetches and installs the bundled ffmpeg binary for this
-// platform. ffmpeg is preferred but not mandatory: an operator's configured or PATH
-// ffmpeg still resolves (mediadevices.ResolveFFmpeg), so a failure here degrades to
-// whatever ffmpeg the box already has rather than disabling capture outright.
-func applyFFmpegRuntimeUpdate(ctx context.Context, rel LatestRelease) (bool, error) {
-	return applyBundledSidecarRuntimeUpdate(ctx, rel, ffmpegSidecarRuntime)
 }
 
 // applyBundledSidecarRuntimeUpdate installs one packaged sidecar runtime, mirroring
@@ -368,18 +313,16 @@ func runtimeExtractFailure(err error) error {
 	return brokenRuntimeArtifact(err)
 }
 
-// runtimeRefreshError combines present-but-broken voice/embedder/whisper/speech/ffmpeg
-// provisioning failures into a single fail-loud error. A degraded runtime (no local TTS /
+// runtimeRefreshError combines present-but-broken voice/embedder/whisper/speech provisioning
+// failures into a single fail-loud error. A degraded runtime (no local TTS /
 // embeddings stuck on the n-gram floor / no bundled speech-to-text / no on-device mac
-// transcription / a corrupt bundled ffmpeg) must never masquerade as a clean upgrade, so the
-// caller surfaces this as a non-zero exit AFTER persisting state and running cleanup - loud,
-// but not a half-upgrade abort. Absent/transient asset failures (not tagged
-// errRuntimeArtifactBroken) are intentionally ignored here; they were already surfaced as
-// warnings and do not fail the upgrade, which is also what a platform with no packaged
-// whisper-server (or no macOS Speech helper off darwin) produces. A broken ffmpeg is tagged
-// only when the asset was present and failed to install, so a mere absent/transient ffmpeg
-// asset stays a warning and capture falls back to a configured or PATH ffmpeg.
-func runtimeRefreshError(voiceErr, embedderErr, whisperErr, speechErr, ffmpegErr error) error {
+// transcription) must never masquerade as a clean upgrade, so the caller surfaces this as a
+// non-zero exit AFTER persisting state and running cleanup - loud, but not a half-upgrade abort.
+// Absent/transient asset failures (not tagged errRuntimeArtifactBroken) are
+// intentionally ignored here; they were already surfaced as warnings and do not fail
+// the upgrade, which is also what a platform with no packaged whisper-server (or no macOS
+// Speech helper off darwin) produces.
+func runtimeRefreshError(voiceErr, embedderErr, whisperErr, speechErr error) error {
 	var failed []string
 	var causes []error
 	for _, candidate := range []struct {
@@ -390,7 +333,6 @@ func runtimeRefreshError(voiceErr, embedderErr, whisperErr, speechErr, ffmpegErr
 		{"embedder", embedderErr},
 		{"whisper", whisperErr},
 		{"speech", speechErr},
-		{"ffmpeg", ffmpegErr},
 	} {
 		if errors.Is(candidate.err, errRuntimeArtifactBroken) {
 			failed = append(failed, candidate.name)

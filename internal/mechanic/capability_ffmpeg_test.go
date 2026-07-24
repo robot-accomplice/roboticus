@@ -16,22 +16,10 @@ import (
 // actionable install command, and this check is what carries that classification into a mechanic
 // finding instead of re-deriving the hint.
 
-// isolateBundledFFmpegDir points core.ConfigDir at an empty temp dir for the duration of a
-// test, so the bundled-ffmpeg lookup mediadevices.ResolveFFmpeg now performs is deterministic
-// and never resolves against the operator's real ~/.roboticus/ffmpeg. Without it, a box that
-// had run `roboticus upgrade` would carry a bundled ffmpeg into these unit tests and the
-// absence assertions would flake.
-func isolateBundledFFmpegDir(t *testing.T) {
-	t.Helper()
-	core.SetConfigFilePathOverride(filepath.Join(t.TempDir(), "roboticus.toml"))
-	t.Cleanup(func() { core.SetConfigFilePathOverride("") })
-}
-
 // WHY: this is the finding the task exists for. A missing ffmpeg must name the install command,
 // not stop at the bare "not found on PATH" dead end.
 func TestCheckFFmpegCapture_ReportsAnActionableInstallCommandWhenFFmpegIsAbsent(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	isolateBundledFFmpegDir(t)
 
 	cfg := core.DefaultConfig()
 	cfg.Voice.Enabled = true
@@ -56,39 +44,6 @@ func TestCheckFFmpegCapture_ReportsAnActionableInstallCommandWhenFFmpegIsAbsent(
 	}
 	if !analysis.FFmpegChecked {
 		t.Errorf("FFmpegChecked = false, want true: the check ran and found a problem")
-	}
-}
-
-// WHY: bundling is now the turnkey path, so a missing ffmpeg must point the operator at
-// `roboticus upgrade` (fetch the bundled runtime) BEFORE the brew/manual fallback. This pins
-// the ordering at the mechanic layer so the finding leads with the turnkey remedy, not the
-// manual one.
-func TestCheckFFmpegCapture_PointsAtRoboticusUpgradeBeforeManualInstall(t *testing.T) {
-	t.Setenv("PATH", t.TempDir())
-	isolateBundledFFmpegDir(t)
-
-	cfg := core.DefaultConfig()
-	cfg.Voice.Enabled = true
-	d := capabilityDomain{cfg: &cfg}
-	var report DomainReport
-	var analysis CapabilityAnalysis
-	d.checkFFmpegCapture(&report, &analysis)
-
-	if len(report.Proposed) != 1 {
-		t.Fatalf("want one finding for the missing ffmpeg, got %+v", report.Proposed)
-	}
-	remediation := report.Proposed[0].Remediation
-	upgradeAt := strings.Index(remediation, "roboticus upgrade")
-	if upgradeAt < 0 {
-		t.Fatalf("remediation = %q, want it to name `roboticus upgrade` (the bundled runtime is the turnkey path)", remediation)
-	}
-	manual := "install"
-	if runtime.GOOS == "darwin" {
-		manual = "brew install ffmpeg"
-	}
-	manualAt := strings.Index(remediation, manual)
-	if manualAt < 0 || upgradeAt >= manualAt {
-		t.Fatalf("remediation = %q, want `roboticus upgrade` to appear BEFORE the %q fallback", remediation, manual)
 	}
 }
 
@@ -173,7 +128,6 @@ func TestCheckFFmpegCapture_DeclinesWhenNeitherVoiceNorCameraIsEnabled(t *testin
 // disabled.
 func TestCheckFFmpegCapture_ChecksWhenOnlyCameraIsEnabled(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
-	isolateBundledFFmpegDir(t)
 
 	cfg := core.DefaultConfig()
 	cfg.Voice.Enabled = false

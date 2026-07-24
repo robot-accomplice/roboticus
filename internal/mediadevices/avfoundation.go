@@ -6,8 +6,6 @@ import (
 	"os/exec"
 	"regexp"
 	"strings"
-
-	"roboticus/internal/core"
 )
 
 const (
@@ -24,7 +22,7 @@ type AVFoundationDiscoverer struct {
 }
 
 func (d AVFoundationDiscoverer) ListDevices(ctx context.Context, opts Options) ([]Device, error) {
-	exe, err := ResolveFFmpeg(firstNonEmpty(opts.FFmpegPath, d.ExecutablePath), core.ConfigDir())
+	exe, err := ResolveFFmpeg(firstNonEmpty(opts.FFmpegPath, d.ExecutablePath))
 	if err != nil {
 		return nil, err
 	}

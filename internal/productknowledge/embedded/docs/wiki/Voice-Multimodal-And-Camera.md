@@ -56,29 +56,9 @@ Two things to know before enabling it:
 
 Channel audio is prepared identically on both paths: Telegram, Signal and
 WhatsApp voice notes arrive as ogg/opus, and Roboticus transcodes ogg, opus, mp3
-and webm to 16 kHz mono PCM16 through `ffmpeg` before transcription. A container
-with no transcode rule is refused as unsupported rather than handed to
-whisper.cpp.
-
-`ffmpeg` is bundled, so local voice and camera capture work with neither
-Homebrew nor a manual install. `roboticus upgrade` fetches a pinned, static
-`ffmpeg` (`roboticus-ffmpeg-*`) for every platform, including both macOS arches,
-and installs it at `<instance dir>/ffmpeg/bin/ffmpeg` (the mac binary is ad-hoc
-signed at install, like every other bundled runtime). The resolver's precedence
-is **configured path > bundled runtime > PATH > an actionable install finding**:
-set `voice.ffmpeg_path` to override with your own `ffmpeg` and it still wins, so
-bundling never seizes control from an operator's own build. When no `ffmpeg`
-resolves at all, the finding tells you to run
-`roboticus upgrade` first, then falls back to the manual `brew install ffmpeg`
-or PATH instruction.
-
-**Licensing:** the bundled `ffmpeg` is a GPL static build (from
-`eugeneware/ffmpeg-static` `b6.1.1`, pinned by SHA256). Roboticus is not sold,
-so GPL redistribution is not a licensing blocker, but the source-offer
-obligation is real and honored: the corresponding source is
-[FFmpeg 6.1.1](https://github.com/FFmpeg/FFmpeg/releases/tag/n6.1.1) built by the
-recipe at
-[eugeneware/ffmpeg-static b6.1.1](https://github.com/eugeneware/ffmpeg-static/releases/tag/b6.1.1).
+and webm to 16 kHz mono PCM16 through `ffmpeg` (`voice.ffmpeg_path`, or `ffmpeg`
+on PATH) before transcription. A container with no transcode rule is refused as
+unsupported rather than handed to whisper.cpp.
 
 The first local cross-platform text-to-speech candidate is `piper`, behind the
 same runtime synthesis interface. `macos_say` is allowed as a Darwin-only

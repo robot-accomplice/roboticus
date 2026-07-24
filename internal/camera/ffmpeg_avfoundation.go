@@ -37,7 +37,7 @@ type FFmpegAVFoundationProvider struct {
 }
 
 func NewFFmpegAVFoundationProvider(cfg FFmpegAVFoundationConfig) (*FFmpegAVFoundationProvider, error) {
-	exe, err := mediadevices.ResolveFFmpeg(cfg.ExecutablePath, core.ConfigDir())
+	exe, err := mediadevices.ResolveFFmpeg(cfg.ExecutablePath)
 	if err != nil {
 		return nil, classify(FailureUnavailable, err)
 	}
