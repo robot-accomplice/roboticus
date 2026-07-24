@@ -428,10 +428,9 @@ func defaultVoiceConfig() VoiceRuntimeConfig {
 // default; the tuning fields are left zero so the Effective accessors resolve
 // them to the shipped defaults, keeping one source of truth for each value.
 func defaultListenConfig() ListenConfig {
-	return ListenConfig{
-		Enabled:    false,
-		WakePhrase: DefaultListenWakePhrase,
-	}
+	// Every field left zero so its Effective accessor is the ONE source of each default (WakePhrase
+	// included: EffectiveWakePhrase resolves empty to DefaultListenWakePhrase). No second source.
+	return ListenConfig{Enabled: false}
 }
 
 // defaultCameraConfig returns the default CameraConfig sub-struct.

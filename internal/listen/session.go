@@ -22,6 +22,9 @@ const (
 	// leaves RetryBackoff unset. The session stays idle across the backoff rather
 	// than exiting, so a transient capture failure self-heals.
 	defaultRetryBackoff = 2 * time.Second
+	// maxConsecutiveCaptureFailures bounds retry of a capture that never recovers: past this many
+	// back-to-back failures the session reports a hard error rather than logging Warn forever.
+	maxConsecutiveCaptureFailures = 10
 	// defaultHandleTimeout bounds one segment's transcribe-plus-dispatch when a
 	// request leaves HandleTimeout unset, so a hung transcriber or a stalled pipeline
 	// run cannot block the capture loop forever. The capture loop resumes reading
@@ -99,12 +102,22 @@ func NewSession(cfg Config, deps Deps) *Session {
 // session logs it, waits an idle backoff, and retries, so it never silently
 // stops and never fabricates a transcript. It returns nil on clean cancellation.
 func (s *Session) Run(ctx context.Context) error {
+	failures := 0
 	for {
 		if ctx.Err() != nil {
 			return nil
 		}
 		if err := s.stream(ctx); err != nil {
-			log.Warn().Err(err).Str("platform", s.cfg.Platform).Msg("listen capture ended; retrying after backoff")
+			failures++
+			// A capture that fails this many times in a row is persistently broken (no mic, no
+			// ffmpeg, a wedged device) rather than a transient hiccup. Return a real error so the
+			// daemon surfaces it at Error level instead of an endless stream of Warn retries -
+			// informing loudly, not giving up silently. This is also what keeps the caller's error
+			// branch a live signal rather than a false promise.
+			if failures >= maxConsecutiveCaptureFailures {
+				return fmt.Errorf("listen capture failed %d times in a row; giving up: %w", failures, err)
+			}
+			log.Warn().Err(err).Int("consecutive", failures).Str("platform", s.cfg.Platform).Msg("listen capture ended; retrying after backoff")
 			if !s.idleBackoff(ctx) {
 				return nil
 			}

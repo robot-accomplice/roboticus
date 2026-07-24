@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -353,5 +354,34 @@ func TestSession_CaptureStartupFailureRetriesStayingIdle(t *testing.T) {
 	<-done
 	if rec.count() != 0 {
 		t.Fatalf("a failed capture must never fabricate a dispatch: got %d", rec.count())
+	}
+}
+
+// TestSession_PersistentCaptureFailureReturnsError pins that a capture which never recovers is
+// surfaced as a hard error rather than retried with Warn logs forever. Removing the
+// maxConsecutiveCaptureFailures bound makes Run retry indefinitely, so the deadline below fires.
+func TestSession_PersistentCaptureFailureReturnsError(t *testing.T) {
+	sess := NewSession(testSessionConfig(), Deps{
+		Provider:    &failingProvider{},
+		Transcriber: &fakeTranscriber{text: "hey robot hi"},
+		Core:        core.DefaultConfig(),
+		Dispatch:    (&dispatchRecorder{}).dispatch,
+	})
+
+	done := make(chan error, 1)
+	go func() { done <- sess.Run(context.Background()) }()
+
+	// No cancel: a persistently-failing capture must give up on its OWN after the consecutive
+	// bound, informing loudly (a returned error the daemon logs at Error), not looping forever.
+	select {
+	case err := <-done:
+		if err == nil {
+			t.Fatal("a persistently-failing capture must return a hard error, not nil")
+		}
+		if !strings.Contains(err.Error(), "giving up") {
+			t.Fatalf("the error must name the persistent failure, got: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Run never returned on persistent failure; the retry bound is not enforced")
 	}
 }

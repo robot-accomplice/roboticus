@@ -672,7 +672,7 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 |---|---|---|---|---|---|
 | `enabled` | bool | `false` | n/a | Starts the listen session when the daemon boots. | `config_channels.go:30` |
 | `device_id` | string | `unset` | n/a | Selects the capture input device. Empty auto-selects the capture provider's own default input, which is the turnkey behavior. | `config_channels.go:33` |
-| `wake_phrase` | string | `"hey robot"` | n/a | Literal phrase that triggers a turn. Empty uses the shipped default (DefaultListenWakePhrase). | `config_channels.go:36` |
+| `wake_phrase` | string | `unset` | n/a | Literal phrase that triggers a turn. Empty uses the shipped default (DefaultListenWakePhrase). | `config_channels.go:36` |
 | `sample_rate` | int | `0` | n/a | Capture sample rate in Hz. 0 uses DefaultListenSampleRate. | `config_channels.go:38` |
 | `channels` | int | `0` | n/a | Capture channel count. 0 uses DefaultListenChannels (mono). | `config_channels.go:40` |
 | `energy_floor` | int | `0` | n/a | VAD root-mean-square amplitude a frame must reach to be voiced. 0 uses DefaultListenEnergyFloor. | `config_channels.go:43` |
