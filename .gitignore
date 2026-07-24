@@ -103,3 +103,6 @@ tmp-*
 # so a built artifact at the repo root is always an accident. codescan (2.9MB, Mach-O) was
 # committed this way and shipped in every clone.
 /codescan
+
+# Swift speech sidecar build output (binary, not committed)
+sidecars/speech/build/
