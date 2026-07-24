@@ -217,6 +217,32 @@ refuses `whisper_sidecar_enable` there unless you have built `whisper-server` yo
 installed it at `<instance dir>/whisper/bin/whisper-server` - the refusal exists so
 enabling the sidecar can never turn speech-to-text off by following this page.
 
+### `[voice] ffmpeg_path` - Bundled A/V Transcoder
+
+`ffmpeg` is the shared capture prerequisite behind both voice and camera: channel
+voice notes (ogg/opus/mp3/webm) are transcoded to 16 kHz mono PCM16 through it before
+transcription. It is **bundled**, so local A/V works without Homebrew or a manual
+install. `roboticus upgrade` fetches a pinned, static `ffmpeg` (`roboticus-ffmpeg-*`)
+for every platform - including both macOS arches - and installs it at
+`<instance dir>/ffmpeg/bin/ffmpeg`, ad-hoc signed on macOS like every other bundled
+runtime.
+
+| Key | Type | Default | Description |
+|-----|------|---------|-------------|
+| `ffmpeg_path` | string | `""` | Override with your own `ffmpeg` executable. A configured path takes precedence over the bundled runtime. |
+
+The resolver's precedence is **configured path > bundled runtime > PATH > an actionable
+install finding**. Set `voice.ffmpeg_path` to point at your own `ffmpeg` and it still
+wins - bundling never seizes control from an operator's own build. When nothing resolves,
+`roboticus mechanic` reports a finding that tells you to run `roboticus upgrade` first,
+then falls back to the manual `brew install ffmpeg` (macOS) or PATH instruction.
+
+**Licensing.** The bundled `ffmpeg` is a GPL static build (from `eugeneware/ffmpeg-static`
+`b6.1.1`, pinned by SHA256). Roboticus is not sold, so GPL redistribution is not a
+licensing blocker, but the source-offer obligation is real and honored: the corresponding
+source is [FFmpeg 6.1.1](https://github.com/FFmpeg/FFmpeg/releases/tag/n6.1.1) built by the
+recipe at [eugeneware/ffmpeg-static b6.1.1](https://github.com/eugeneware/ffmpeg-static/releases/tag/b6.1.1).
+
 ---
 
 ## `[providers.<name>]` - LLM Provider Configuration
