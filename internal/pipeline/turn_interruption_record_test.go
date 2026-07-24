@@ -79,6 +79,62 @@ func TestFinalizeTurn_NonQuiescedCancelIsRecordedAsAnIncident(t *testing.T) {
 	}
 }
 
+// A store read failure must not silently understate the committed side effects. readToolLedger's
+// contract is that what a cancel cannot undo is NAMED, not hidden; on a ListByTurn error the honest
+// value is "unknown", not the empty string a turn that verifiably committed nothing gets. If the ledger
+// is unreadable at the moment a bash-running turn is cancelled, an operator reading side_effects_committed
+// must see it could not be verified, never a value identical to a clean turn.
+func TestFinalizeTurn_UnreadableToolLedgerIsNamedNotHidden(t *testing.T) {
+	p, pc := newFinalizeFixture(t)
+	// Make the tool ledger unreadable: the SELECT in ListByTurn then errors, the transient-contention
+	// shape the record must survive without lying. The interruption INSERT does not touch tool_calls, so
+	// the row is still written - with the un-verifiability named.
+	if _, err := p.store.ExecContext(context.Background(), `DROP TABLE tool_calls`); err != nil {
+		t.Fatalf("drop tool_calls: %v", err)
+	}
+
+	p.recordInterruption(pc, pc.session.ID, finalizeFixtureStage, context.Canceled, 0, true)
+
+	var sideEffects string
+	if err := p.store.QueryRowContext(context.Background(),
+		`SELECT side_effects_committed FROM turn_interruptions WHERE turn_id = ?`, pc.turnID,
+	).Scan(&sideEffects); err != nil {
+		t.Fatalf("read interruption record: %v", err)
+	}
+	if sideEffects != sideEffectsUnverified {
+		t.Errorf("side_effects_committed = %q, want %q: an unreadable ledger must be NAMED as unverified, "+
+			"not written as the empty string a turn that verifiably committed nothing gets - a side-effecting "+
+			"tool may already have committed", sideEffects, sideEffectsUnverified)
+	}
+}
+
+// A FAILED reap is never quiesced, even when the tool loop drained. verifyTurnQuiesce ANDs reapOK with
+// drained precisely so a surviving subprocess (reapOK=false) is recorded as un-settled whatever the
+// executions did. This drives the reapOK=false axis the other quiesce tests never reach - both of them
+// leave reapOK true and vary only drained - so it is the test that goes RED if the conjunction is
+// weakened to `return drained`, which would record a surviving subprocess as a clean settle.
+func TestFinalizeTurn_FailedReapIsNotQuiescedEvenWhenDrained(t *testing.T) {
+	p, pc := newFinalizeFixture(t)
+	// The group is empty, so WaitQuiesced returns drained=true immediately: the ONLY thing that can make
+	// this row quiesced=0 is the failed reap threaded in as reapOK=false. That isolates the axis.
+	p.recordInterruption(pc, pc.session.ID, finalizeFixtureStage, context.Canceled, 0, false)
+
+	var reapOK, quiesced int
+	if err := p.store.QueryRowContext(context.Background(),
+		`SELECT reap_ok, quiesced FROM turn_interruptions WHERE turn_id = ?`, pc.turnID,
+	).Scan(&reapOK, &quiesced); err != nil {
+		t.Fatalf("read interruption record: %v", err)
+	}
+	if reapOK != 0 {
+		t.Fatalf("reap_ok = %d, want 0: the test drives a failed reap", reapOK)
+	}
+	if quiesced != 0 {
+		t.Errorf("quiesced = %d, want 0: a failed reap leaves a subprocess that may have survived, so the "+
+			"turn did not settle even though its tool loop drained; recording quiesced=1 here would claim a "+
+			"settle that did not happen", quiesced)
+	}
+}
+
 // seedTurnRow inserts the turns row the tool_calls foreign key requires before a ledger row can be
 // written for the fixture's turn.
 func seedTurnRow(t *testing.T, p *Pipeline, pc *pipelineContext) {

@@ -30,6 +30,14 @@ import (
 // shrink it to observe the incident path without a real wait; production never reassigns it.
 var quiesceVerifyTimeout = 3 * time.Second
 
+// sideEffectsUnverified is written into side_effects_committed when the tool ledger could NOT be read,
+// so the row names that it could not verify rather than rendering an unknown as the empty string a turn
+// that verifiably committed nothing gets. The record's contract is that what a cancel cannot undo is
+// named, not hidden; on a read failure the honest statement is "unknown", not "nothing". It is a
+// distinct sentinel, never a real tool name, so a reader is never misled into "no side effects" when
+// the truth is "could not check" - the exact under-claim the transparency guarantee forbids.
+const sideEffectsUnverified = "unverified: tool ledger unreadable"
+
 // finalizeTurn drives a turn to a terminal state. It runs on EVERY exit from Run: success, error,
 // and cancellation.
 //
@@ -225,8 +233,9 @@ func verifyTurnQuiesce(group *proc.TurnGroup, reapOK bool) (bool, int64) {
 }
 
 // readToolLedger reconstructs, from the durable tool_calls record for the turn, what an interrupted
-// turn had done. A read failure degrades to zero counts and logs; the interruption record is still
-// worth writing without them.
+// turn had done. A read failure degrades to zero counts and names the un-verifiability in
+// side_effects_committed (sideEffectsUnverified) rather than an empty string; the record is still
+// worth writing, and the marker keeps it from claiming a clean turn it could not confirm.
 //
 // A tool is COMPLETED when its recorded outcome is settled (success, or a reported failure - it
 // finished either way). It is IN FLIGHT when the outcome is unsettled: an actuation delivered but not
@@ -244,7 +253,10 @@ func (p *Pipeline) readToolLedger(turnID string) (completed, inFlight int, sideE
 	if err != nil {
 		log.Warn().Err(err).Str("turn", turnID).
 			Msg("pipeline: could not read the tool ledger for the interruption record")
-		return 0, 0, ""
+		// The counts are unknown, but side_effects_committed must not read as a clean turn's empty
+		// string: name the failure to verify so a reader is never told "nothing" when the truth is
+		// "could not check". A side-effecting tool may already have committed.
+		return 0, 0, sideEffectsUnverified
 	}
 	committed := map[string]struct{}{}
 	for _, r := range rows {
