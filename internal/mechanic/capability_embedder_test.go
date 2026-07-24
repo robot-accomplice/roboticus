@@ -45,6 +45,11 @@ func TestCheckEmbedderTier_ReportsTheSilentDropToTheNgramFloor(t *testing.T) {
 	if !strings.Contains(got.Remediation, "roboticus models provision-embedder") {
 		t.Errorf("remediation = %q, want it to name `roboticus models provision-embedder`", got.Remediation)
 	}
+	if !strings.Contains(strings.ToLower(got.Remediation), "daemon") {
+		t.Errorf("remediation = %q, want it to name the daemon as a cause: the bundled embedder sidecar is "+
+			"hosted by the daemon, so a standalone check with the daemon down sees this same fallback tier "+
+			"and provision-embedder alone would send the operator down the wrong path", got.Remediation)
+	}
 	if !strings.Contains(strings.ToLower(got.Summary), "lexical-floor") {
 		t.Errorf("summary = %q, want it to say recall runs at lexical-floor strength", got.Summary)
 	}

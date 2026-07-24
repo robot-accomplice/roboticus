@@ -30,13 +30,14 @@ import (
 // stub the live tier while non-test code calls the real resolver.
 var buildEmbedder = llm.BuildEmbedder
 
-// embedderProbeTimeout bounds the live-tier probe. It mirrors the daemon boot probe's cold-load
-// tolerance (daemon_phases.go builds the embedder with the same budget) so the mechanic reports the
-// SAME honest tier the daemon would: the first /api/embed against a local embedder loads the model
-// into memory and can exceed a few seconds, so a tight budget would falsely report a working-but-
-// cold embedder as floor. It is bounded, so a slow or hung embedder cannot stall the maintenance
-// pass -- a genuinely-down embedder refuses the connection immediately, well inside this ceiling.
-const embedderProbeTimeout = 30 * time.Second
+// embedderProbeTimeout bounds the live-tier probe. Unlike the daemon boot probe (daemon_phases.go),
+// which tolerates a cold nomic model load ONCE at startup with a 30s budget, this check runs on
+// every autonomic maintenance cycle against a sidecar that -- in the autonomic context -- is already
+// validated and warm, so it does not need to wait out a cold load. It matches the other recurring
+// capability probes (e.g. voice.whisperReadinessProbeTimeout) instead: short enough that a wedged
+// sidecar cannot stall a heartbeat cycle, while a genuinely-down embedder still refuses the
+// connection immediately, well inside this ceiling.
+const embedderProbeTimeout = 2 * time.Second
 
 // embedderDetailMaxBytes caps the tier Detail carried into the finding Summary, so a long
 // provider-error string cannot bloat the report. Truncated rune-safely via textutil.TruncateBytes.
@@ -79,13 +80,24 @@ func (d capabilityDomain) checkEmbedderTier(ctx context.Context, report *DomainR
 	}
 
 	// Configured for semantic strength but actually SERVING the n-gram floor: the silent drop.
+	//
+	// This same fallback tier is what a standalone `roboticus mechanic check` sees when the daemon
+	// is simply DOWN: the bundled embedder sidecar is hosted BY the daemon, so with the daemon down
+	// resolveBundledSidecar gets connection-refused and reports this exact fallback-with-Detail. The
+	// embedder is not broken in that case, the daemon just is not running, and provision-embedder
+	// would not start it. The remediation below names both causes, the same honest combined wording
+	// llm.resolveBundledSidecar's own warning and cmd/admin/check.go's sibling primary-provider check
+	// already use for this ambiguity, rather than assuming the daemon-context finding is the whole
+	// story.
 	detail := textutil.TruncateBytes(tier.Detail, embedderDetailMaxBytes)
 	report.Proposed = append(report.Proposed, Action{
 		Summary: fmt.Sprintf("the embedder has dropped to the n-gram lexical floor: memory recall and the pipeline's "+
 			"behavioral guards are running at lexical-floor strength (semantic guards degraded) while status can still "+
 			"look fine. Why it fell back: %s", detail),
-		Remediation: "run `roboticus models provision-embedder` to restore the bundled semantic (768-dim nomic) " +
-			"embedder; until then recall and the guards run on the deterministic 128-dim n-gram floor, which misses " +
-			"paraphrases. The provision names no secret and touches no stored vectors.",
+		Remediation: "the bundled embedder sidecar is served by the daemon, so if the daemon is not running, start it " +
+			"first; if the daemon IS running and the embedder is still on the n-gram floor, run " +
+			"`roboticus models provision-embedder` to restore the bundled semantic (768-dim nomic) embedder. Until " +
+			"resolved, recall and the guards run on the deterministic 128-dim n-gram floor, which misses paraphrases. " +
+			"The provision names no secret and touches no stored vectors.",
 	})
 }
