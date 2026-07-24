@@ -55,6 +55,28 @@ func TestPresetListen_PinsAmbientExternalAuthority(t *testing.T) {
 	}
 }
 
+// TestResolveSecurityClaim_AmbientCeilingSurvivesPreResolvedPrincipal proves the ambient
+// microphone pin is "independent of any claim": even when a claim carries a pre-resolved RBAC
+// principal whose role authority is Operator, an AuthorityAmbient turn resolves to External
+// authority AND an External ceiling that can never rise. This is the load-bearing invariant a
+// resumed listen-origin approval relies on (see resumePresetFor). Before the fix the RBAC
+// fast path ignored the mode entirely and returned Ceiling=Operator, so a mic turn carrying
+// an RBAC principal would silently escalate to operator capability.
+func TestResolveSecurityClaim_AmbientCeilingSurvivesPreResolvedPrincipal(t *testing.T) {
+	claim := &ChannelClaimContext{
+		SenderID: "owner", ChatID: "owner", Platform: "listen",
+		OperatorSenderIDs:    []string{"owner"},
+		PreResolvedPrincipal: &core.PrincipalResolution{Authority: core.AuthorityOperator},
+	}
+	got := ResolveSecurityClaim(AuthorityAmbient, claim, core.DefaultClaimSecurityConfig())
+	if got.Authority != core.AuthorityExternal {
+		t.Fatalf("ambient mode must pin External authority independent of any claim; got %v", got.Authority)
+	}
+	if got.Ceiling != core.AuthorityExternal {
+		t.Fatalf("ambient ceiling must never rise even with a pre-resolved RBAC principal; got %v", got.Ceiling)
+	}
+}
+
 // TestResolveSecurityClaim_DefaultPreservesBehavior proves that passing the
 // default config preserves today's behavior: an allowlisted sender resolves to
 // Peer (the capability-preserving requirement).

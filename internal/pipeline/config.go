@@ -338,6 +338,21 @@ func (c Config) ResolveBudget() int {
 }
 
 func ResolveSecurityClaim(mode AuthorityMode, claim *ChannelClaimContext, sec core.ClaimSecurityConfig) core.SecurityClaim {
+	if mode == AuthorityAmbient {
+		// Unauthenticated ambient microphone (see AuthorityAmbient). Pin the least authority
+		// AND a ceiling that can never rise, independent of any claim, so an ambient wake-phrase
+		// command is bounded to what an anonymous external caller can do and can never escalate
+		// no matter who is speaking or what is said. This is resolved BEFORE the RBAC fast path
+		// below on purpose: that path ignores the mode and returns Ceiling=Operator whenever a
+		// pre-resolved principal is attached, which would silently lift the ambient ceiling and
+		// let a mic turn carrying an RBAC principal escalate to operator capability.
+		return core.SecurityClaim{
+			Authority: core.AuthorityExternal,
+			Sources:   []core.ClaimSource{core.ClaimSourceAnonymous},
+			Ceiling:   core.AuthorityExternal,
+			Channel:   "listen",
+		}
+	}
 	// Pre-resolved authority (Phase 2: RBAC principal lookup) bypasses config-based
 	// GRANT resolution — the RBAC role authority is authoritative and wins over config
 	// grants. The threat-caution ceiling is NOT applied here, and does not need to be:
@@ -401,17 +416,6 @@ func ResolveSecurityClaim(mode AuthorityMode, claim *ChannelClaimContext, sec co
 			Ceiling:   core.AuthorityOperator,
 			SenderID:  "operator",
 			Channel:   "control",
-		}
-	case AuthorityAmbient:
-		// Unauthenticated ambient microphone (see AuthorityAmbient). Pin the least
-		// authority AND a ceiling that can never rise, independent of any claim, so an
-		// ambient wake-phrase command is bounded to what an anonymous external caller
-		// can do and can never escalate no matter who is speaking or what is said.
-		return core.SecurityClaim{
-			Authority: core.AuthorityExternal,
-			Sources:   []core.ClaimSource{core.ClaimSourceAnonymous},
-			Ceiling:   core.AuthorityExternal,
-			Channel:   "listen",
 		}
 	case AuthorityChannel:
 		if claim == nil {
