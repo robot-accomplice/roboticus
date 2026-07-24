@@ -94,6 +94,10 @@ type CapabilityAnalysis struct {
 	// FFmpegChecked is false when neither voice nor camera is enabled, which is the ordinary state
 	// of an instance that needs no capture -- distinct from ffmpeg being checked and found fine.
 	FFmpegChecked bool `json:"ffmpeg_checked"`
+	// EmbedderChecked is false when no embedder is configured, which is the ordinary state of an
+	// instance running on the intended n-gram floor -- distinct from a configured semantic embedder
+	// being probed and found live (or found dropped to the floor).
+	EmbedderChecked bool `json:"embedder_checked"`
 }
 
 // capabilityMaturityTurns is the recorded-turn count past which "has never happened" becomes
@@ -122,6 +126,7 @@ func (d capabilityDomain) Repair(ctx context.Context, apply bool) (DomainReport,
 	d.checkBindPosture(&report, &analysis)
 	d.checkLocalSpeechBackends(ctx, &report, &analysis)
 	d.checkFFmpegCapture(&report, &analysis)
+	d.checkEmbedderTier(ctx, &report, &analysis)
 	d.checkMailCredentials(&report, &analysis)
 	d.checkStrandedBrowsers(&report, &analysis, d.liveProfile, d.profileRoots)
 	d.checkWalletReadiness(&report, &analysis)
