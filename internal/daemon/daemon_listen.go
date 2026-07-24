@@ -119,15 +119,22 @@ func listenCaptureProvider(goos, ffmpegPath string) (audiocapture.Provider, erro
 // no live microphone. onCaptureOpen is the session's readiness signal (nil is
 // allowed); it fires when a capture stream actually opens.
 func runListenSession(ctx context.Context, cfg core.Config, provider audiocapture.Provider, transcriber voice.Transcriber, dispatch listen.Dispatcher, onCaptureOpen func(), bargeIn listenBargeIn, wg *sync.WaitGroup) {
-	session := listen.NewSession(listen.ConfigFromCore(cfg), listen.Deps{
+	deps := listen.Deps{
 		Provider:         provider,
 		Transcriber:      transcriber,
 		Core:             cfg,
 		Dispatch:         dispatch,
 		OnCaptureOpen:    onCaptureOpen,
-		Canceller:        bargeIn.canceller,
 		OnBargeInRefused: bargeIn.onRefused,
-	})
+	}
+	// Assign the canceller only when barge-in is actually wired. Deps.Canceller is an interface, so a
+	// nil *pipeline.TurnCanceller stored into it would be a NON-nil interface value, flipping the
+	// session onto the barge-in path with a canceller that panics on Cancel. Leaving the field unset
+	// keeps the historical synchronous path a non-concrete pipe is meant to have.
+	if bargeIn.canceller != nil {
+		deps.Canceller = bargeIn.canceller
+	}
+	session := listen.NewSession(listen.ConfigFromCore(cfg), deps)
 	wg.Add(1)
 	go func() {
 		defer wg.Done()

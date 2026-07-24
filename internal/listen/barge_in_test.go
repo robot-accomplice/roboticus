@@ -246,6 +246,76 @@ func TestSession_ShutdownDrainsInFlightBargeInDispatch(t *testing.T) {
 	}
 }
 
+// countingCanceller counts every Cancel call and never registers a cancel, standing in for the window
+// before the in-flight turn has registered its run-cancel (stages 1-6). interruptInFlight must retry
+// Cancel on a bounded timer through that window, not busy-spin: a spin would call Cancel as fast as the
+// CPU allows, pinning a core and hammering the TurnCanceller mutex against every other turn.
+type countingCanceller struct{ calls atomic.Int64 }
+
+func (c *countingCanceller) Cancel(string) bool {
+	c.calls.Add(1)
+	return false
+}
+
+// A barge-in whose target has not yet registered its cancel must WAIT on a timer between Cancel
+// attempts, not busy-spin. The first utterance dispatches a turn that never registers (blocked before
+// stage 6); the second utterance drives interruptInFlight, which retries Cancel until the quiesce
+// deadline. Over that whole window a timer-paced retry makes only a handful of Cancel calls, while a
+// runtime.Gosched busy-spin makes thousands to millions - so a bound far below any spin count but far
+// above the paced count pins the fix and goes RED on the busy-spin it replaced.
+func TestSession_BargeInDoesNotBusySpinBeforeRegistration(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	counter := &countingCanceller{}
+	// The first turn dispatches and blocks WITHOUT registering a cancel, so counter.Cancel always
+	// returns false and interruptInFlight is forced through its full retry window.
+	release := make(chan struct{})
+	var dispatched atomic.Int64
+	dispatch := func(dctx context.Context, _ pipeline.Input) error {
+		dispatched.Add(1)
+		select {
+		case <-release:
+		case <-dctx.Done():
+		}
+		return nil
+	}
+
+	cfg := testSessionConfig()
+	cfg.QuiesceTimeout = 40 * time.Millisecond // a bounded retry window; the target never registers within it
+	var refused atomic.Int64
+	sess := NewSession(cfg, Deps{
+		Provider:         &scriptedProvider{frames: twoUtterances()},
+		Transcriber:      &fakeTranscriber{text: "hey robot what is the weather"},
+		Core:             core.DefaultConfig(),
+		Dispatch:         dispatch,
+		Canceller:        counter,
+		OnBargeInRefused: func(string) { refused.Add(1) },
+	})
+
+	done := make(chan error, 1)
+	go func() { done <- sess.Run(ctx) }()
+
+	// The second utterance's barge-in is refused once the retry window elapses without the target ever
+	// registering. That is the end of the spin window, so the Cancel count is final after it.
+	waitFor(t, "the barge-in to be refused after the retry window elapsed", func() bool {
+		return refused.Load() == 1
+	})
+
+	calls := counter.calls.Load()
+	// cancelRetryInterval is 2ms and the window is 40ms, so a paced retry makes ~20 Cancel calls. A
+	// busy-spin makes many orders of magnitude more. 5000 sits far above the paced count and far below
+	// any spin count, so it cannot flake either way.
+	if calls > 5000 {
+		t.Fatalf("interruptInFlight made %d Cancel calls over a %v window: it is busy-spinning on the "+
+			"TurnCanceller mutex instead of polling on a timer (cancelRetryInterval=%v)", calls, cfg.QuiesceTimeout, cancelRetryInterval)
+	}
+
+	close(release)
+	cancel()
+	<-done
+}
+
 // hasOrderedPrefix reports whether want appears as a subsequence-in-order at the start of got: every
 // element of want is present in got in the given relative order (other events may interleave after
 // each match). It is the right check for a strict-order assertion that tolerates unrelated log lines.

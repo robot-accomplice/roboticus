@@ -10,7 +10,22 @@ import (
 	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/core"
+	"roboticus/internal/listen"
 )
+
+// shutdownDrainMargin is the settling slack the shutdown drain allows on top of the listen barge-in
+// quiesce budget: time for the barge-in dispatch goroutine to observe its cancelled turn's return and
+// call dispatchWG.Done, and for the listen session's Run to unwind, after the turn itself has settled.
+const shutdownDrainMargin = 5 * time.Second
+
+// shutdownDrainTimeout bounds the wait for tracked worker goroutines to finish before Stop proceeds to
+// close the store, MCP connections, and browser. It must be at least the listen barge-in quiesce
+// budget: a barge-in-interrupted turn can legitimately run that long reaping its process group before
+// its dispatch goroutine returns, and the listen session is joined to the same WaitGroup this waits on.
+// If the drain gave up sooner (the previous fixed 15s did, against a 30s quiesce budget), Stop would
+// close those shared connections out from under a turn still using them - the very race the listen
+// session's dispatch drain exists to prevent, reopened by an outer deadline that undercut it.
+const shutdownDrainTimeout = listen.DefaultQuiesceTimeout + shutdownDrainMargin
 
 // Start implements service.Interface. Called by the OS service manager.
 func (d *Daemon) Start(s service.Service) error {
@@ -139,7 +154,7 @@ func (d *Daemon) Stop(s service.Service) error {
 	select {
 	case <-done:
 		log.Info().Msg("graceful shutdown complete")
-	case <-time.After(15 * time.Second):
+	case <-time.After(shutdownDrainTimeout):
 		log.Warn().Msg("shutdown timed out")
 	}
 
