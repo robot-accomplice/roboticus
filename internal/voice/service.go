@@ -99,6 +99,7 @@ func (s *Service) configureTranscriber(cfg Config) error {
 		// with the CI packaging work, not this backend.
 		transcriber, err := NewMacOSSpeechTranscriber(MacOSSpeechConfig{
 			FFmpegPath: cfg.FFmpegPath,
+			Locale:     cfg.STTLocale,
 		})
 		if err != nil {
 			return err

@@ -3,6 +3,7 @@ package voice
 import (
 	"context"
 	"fmt"
+	"runtime"
 	"strings"
 	"time"
 
@@ -68,9 +69,12 @@ type Config struct {
 	STTBackend string
 	TTSBackend string
 	STTModel   string
-	TTSModel   string
-	TTSVoice   string
-	TTSPath    string
+	// STTLocale is the BCP-47 recognizer locale the macOS Speech helper is invoked with
+	// (--locale). Only the macos_speech backend reads it; empty means the helper default.
+	STTLocale string
+	TTSModel  string
+	TTSVoice  string
+	TTSPath   string
 
 	WhisperPath      string
 	WhisperModelPath string
@@ -104,6 +108,7 @@ func ConfigFromCore(cfg core.Config) Config {
 		STTBackend:       cfg.Voice.STTBackend,
 		TTSBackend:       cfg.Voice.TTSBackend,
 		STTModel:         cfg.Voice.STTModel,
+		STTLocale:        cfg.Voice.STTLocale,
 		TTSModel:         cfg.Voice.TTSModel,
 		TTSVoice:         cfg.Voice.TTSVoice,
 		TTSPath:          cfg.Voice.TTSPath,
@@ -215,11 +220,28 @@ type Synthesizer interface {
 	Synthesize(ctx context.Context, req SynthesisRequest) (*SynthesisResult, error)
 }
 
+// normalizeLocalBackend resolves the generic "local" speech backend to the engine that
+// actually has a binary on this platform. whisper.cpp publishes no macOS whisper-server,
+// so on darwin the local speech-to-text engine is Apple's on-device recognizer (the
+// first-party helper); everywhere else it stays whisper.cpp. goos is a parameter, not
+// runtime.GOOS read inline, so the platform gate is testable by injection.
+func normalizeLocalBackend(goos string) string {
+	if goos == "darwin" {
+		return BackendMacOSSpeech
+	}
+	return BackendWhisperCPP
+}
+
 func NormalizeBackend(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "", BackendOpenAI, BackendAliasCloud:
 		return BackendOpenAI
-	case BackendAliasWhisperCPPBare, BackendAliasWhisperCPPDash, BackendWhisperCPP, BackendAliasLocal, BackendAliasLocalWhisper:
+	case BackendAliasLocal:
+		// The generic "local" choice is whatever local engine this platform can run. A
+		// caller who NAMES whisper (below) is not platform-gated: naming the engine is an
+		// explicit choice this must not override.
+		return normalizeLocalBackend(runtime.GOOS)
+	case BackendAliasWhisperCPPBare, BackendAliasWhisperCPPDash, BackendWhisperCPP, BackendAliasLocalWhisper:
 		return BackendWhisperCPP
 	case BackendPiper, BackendAliasPiperTTS:
 		return BackendPiper

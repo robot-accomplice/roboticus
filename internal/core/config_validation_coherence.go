@@ -69,7 +69,42 @@ func isBundledChatRoute(spec string) bool {
 // The pinning requirement itself is not restated here: WhisperSpec.missingConfigFields
 // owns it, this reads "configured" as an empty missing-list and hands the same list back
 // to the operator as the remediation.
+// voiceBackendGOOS is the platform the macos_speech coherence rule sees. It is a var, not
+// runtime.GOOS read inline, so a test can force the non-darwin branch on a maintainer's mac
+// and the darwin branch on CI's linux, exactly as whisperSidecarPackaged is injectable.
+var voiceBackendGOOS = runtime.GOOS
+
+// MacOSSpeechSelectionSpellings are the stt_backend spellings that select the macOS Speech
+// helper. voice.NormalizeBackend owns the canonical mapping; this is the config-validate-time
+// recognizer, exported so internal/voice.TestCoreMacOSSpeechSpellings_NormalizeToTheBackend
+// can pin the two in agreement (core cannot import voice, so the pin lives on the voice side).
+// An alias added to voice and missed here then fails a test rather than silently slipping past
+// this platform rule.
+var MacOSSpeechSelectionSpellings = []string{"macos_speech", "macos-speech", "darwin_speech"}
+
+// selectsMacOSSpeech reports whether raw names the macOS Speech backend, before voice-side
+// normalization. The generic "local" alias is intentionally NOT here: it is platform-aware
+// (voice.normalizeLocalBackend) and resolves to macos_speech only on darwin, where this rule
+// permits it anyway, so a non-darwin "local" config selects whisper.cpp and is not caught.
+func selectsMacOSSpeech(raw string) bool {
+	got := strings.ToLower(strings.TrimSpace(raw))
+	for _, s := range MacOSSpeechSelectionSpellings {
+		if got == s {
+			return true
+		}
+	}
+	return false
+}
+
 func (c *Config) validateVoiceCoherence() error {
+	// The macOS Speech helper wraps SFSpeechRecognizer, which exists only on macOS. Selecting
+	// it anywhere else names a backend that can never run there, so refuse it at validate time
+	// rather than at the moment someone speaks. This runs before the sidecar gate below because
+	// it is independent of whether the whisper sidecar is enabled.
+	if selectsMacOSSpeech(c.Voice.STTBackend) && voiceBackendGOOS != "darwin" {
+		return fmt.Errorf("%w: [voice].stt_backend = %q selects the macOS on-device Speech helper, which wraps Apple's SFSpeechRecognizer and exists only on macOS; this box is %s, where it can never run; choose a speech-to-text backend this platform supports (whisper.cpp, the whisper sidecar, or a cloud backend)",
+			ErrConfig, c.Voice.STTBackend, voiceBackendGOOS)
+	}
 	if !c.Voice.WhisperSidecarEnable {
 		return nil
 	}

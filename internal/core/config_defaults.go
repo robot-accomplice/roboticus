@@ -414,6 +414,7 @@ func defaultVoiceConfig() VoiceRuntimeConfig {
 		STTBackend:    DefaultVoiceSTTBackend,
 		TTSBackend:    DefaultVoiceTTSBackend,
 		STTModel:      DefaultVoiceSTTModel,
+		STTLocale:     DefaultVoiceSTTLocale,
 		TTSModel:      DefaultVoiceTTSModel,
 		TTSVoice:      DefaultVoiceTTSVoice,
 		APIBaseURL:    DefaultVoiceAPIBaseURL,

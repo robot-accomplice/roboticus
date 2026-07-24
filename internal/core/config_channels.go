@@ -145,6 +145,8 @@ type VoiceRuntimeConfig struct {
 	TTSBackend string `json:"tts_backend,omitempty" toml:"tts_backend" mapstructure:"tts_backend"`
 	// STTModel is STT model.
 	STTModel string `json:"stt_model,omitempty" toml:"stt_model" mapstructure:"stt_model"`
+	// STTLocale is the BCP-47 recognizer locale (e.g. en-US, fr-FR) handed to the macOS on-device Speech helper's --locale flag. Only the macos_speech backend reads it; other backends ignore it. Empty means en-US.
+	STTLocale string `json:"stt_locale,omitempty" toml:"stt_locale" mapstructure:"stt_locale"`
 	// TTSModel is TTS model.
 	TTSModel string `json:"tts_model,omitempty" toml:"tts_model" mapstructure:"tts_model"`
 	// TTSVoice is TTS voice.

@@ -6,6 +6,7 @@ const (
 	DefaultVoiceSTTBackend    = "openai"
 	DefaultVoiceTTSBackend    = "openai"
 	DefaultVoiceSTTModel      = "whisper-large-v3"
+	DefaultVoiceSTTLocale     = "en-US"
 	DefaultVoiceTTSModel      = "tts-1"
 	DefaultVoiceTTSVoice      = "alloy"
 	DefaultVoiceAPIBaseURL    = "https://api.openai.com/v1"

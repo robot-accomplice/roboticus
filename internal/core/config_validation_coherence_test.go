@@ -232,3 +232,44 @@ func TestConfig_Validate_WhisperSidecarEnabledUnpackagedPlatformWithInstalledBin
 		t.Fatalf("an installed whisper-server must satisfy the packaging rule, got: %v", err)
 	}
 }
+
+// setVoiceBackendGOOS forces the platform the voice-backend coherence check sees, so both
+// the darwin and non-darwin branches of the macos_speech rule run on every host.
+func setVoiceBackendGOOS(t *testing.T, goos string) {
+	t.Helper()
+	previous := voiceBackendGOOS
+	voiceBackendGOOS = goos
+	t.Cleanup(func() { voiceBackendGOOS = previous })
+}
+
+// The macOS Speech helper wraps Apple's SFSpeechRecognizer, which exists only on macOS, so
+// selecting the macos_speech backend on any other platform names a backend that can never
+// run there. Config validation must refuse it rather than let it fail at the moment someone
+// speaks - the same fail-at-validate-time rule the whisper packaging check enforces.
+func TestConfig_Validate_MacOSSpeechOnNonDarwinRejected(t *testing.T) {
+	cfg := DefaultConfig()
+	setVoiceBackendGOOS(t, "linux")
+	cfg.Voice.Enabled = true
+	cfg.Voice.STTBackend = "macos_speech"
+	err := cfg.Validate()
+	if err == nil {
+		t.Fatal("expected coherence error: macos_speech selected on a non-darwin platform")
+	}
+	if !strings.Contains(err.Error(), "macos_speech") || !strings.Contains(strings.ToLower(err.Error()), "macos") {
+		t.Errorf("error must name the backend and that it is macOS-only; got: %v", err)
+	}
+}
+
+// On darwin the macos_speech backend is exactly the intended local speech-to-text engine,
+// so the platform rule must not reject it there; the aliases that resolve to it must pass too.
+func TestConfig_Validate_MacOSSpeechOnDarwinAccepted(t *testing.T) {
+	setVoiceBackendGOOS(t, "darwin")
+	for _, backend := range []string{"macos_speech", "macos-speech", "darwin_speech"} {
+		cfg := DefaultConfig()
+		cfg.Voice.Enabled = true
+		cfg.Voice.STTBackend = backend
+		if err := cfg.Validate(); err != nil {
+			t.Fatalf("macos_speech backend %q must be accepted on darwin, got: %v", backend, err)
+		}
+	}
+}
