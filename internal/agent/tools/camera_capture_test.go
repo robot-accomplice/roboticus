@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"strings"
 	"testing"
@@ -67,6 +68,38 @@ func TestCameraCaptureTool_ReturnsFrameAsImageContentPart(t *testing.T) {
 	}
 	if result.Outcome != OutcomeSuccess {
 		t.Fatalf("outcome = %v, want success", result.Outcome)
+	}
+}
+
+// TestCameraCaptureTool_RecordsProviderAndLatencyMetadata proves the capture's
+// serving provider and latency reach the tool_calls ledger as typed metadata. The
+// Architext node claims the ledger records "the frame's provider ... and latency",
+// but neither value appears in the free-text Output, so absent Result.Metadata
+// would leave an RCA unable to tell which backend served a call or how long it took.
+func TestCameraCaptureTool_RecordsProviderAndLatencyMetadata(t *testing.T) {
+	tool := NewCameraCaptureTool(enabledCameraService(fakeCameraProvider{frame: &camera.Frame{
+		Data:        []byte(testCameraFrame),
+		ContentType: llm.MediaTypeImageJPEG,
+		Provider:    camera.ProviderImageSnap,
+		DeviceID:    "front",
+	}}))
+
+	result, err := tool.Execute(context.Background(), `{}`, &Context{})
+	if err != nil {
+		t.Fatalf("Execute: %v", err)
+	}
+	if len(result.Metadata) == 0 {
+		t.Fatal("capture must record typed metadata; the ledger has no other channel for provider/latency")
+	}
+	var meta cameraCaptureMetadata
+	if err := json.Unmarshal(result.Metadata, &meta); err != nil {
+		t.Fatalf("metadata is not valid JSON: %v (%s)", err, result.Metadata)
+	}
+	if meta.Provider != camera.ProviderImageSnap {
+		t.Fatalf("metadata.provider = %q, want %q so an RCA can tell which backend served the frame", meta.Provider, camera.ProviderImageSnap)
+	}
+	if !strings.Contains(string(result.Metadata), "latency_ms") {
+		t.Fatalf("metadata must carry latency_ms so the capture duration is reconstructable; got %s", result.Metadata)
 	}
 }
 

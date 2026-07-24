@@ -97,6 +97,23 @@ func ImageBase64Part(mediaType, data string) ContentPart {
 	return ContentPart{Type: ContentPartImageBase64, MediaType: mediaType, Data: data}
 }
 
+// PerceivableMediaParts returns the parts that carry viewable image media (an
+// inline image or a captured camera frame) a vision-capable provider would
+// consume. A text-only provider path drops these when it flattens a message to a
+// transcript, so the normalizer uses this to detect that flattening silently
+// discards media the model was told it could see, and to say so instead of
+// handing back a bare summary the model will hallucinate a picture over.
+func PerceivableMediaParts(parts []ContentPart) []ContentPart {
+	var media []ContentPart
+	for _, p := range parts {
+		switch p.Type {
+		case ContentPartImageURL, ContentPartImageBase64, ContentPartCameraFrame:
+			media = append(media, p)
+		}
+	}
+	return media
+}
+
 // IsMultimodal returns true if the parts contain any non-text content.
 func IsMultimodal(parts []ContentPart) bool {
 	for _, p := range parts {

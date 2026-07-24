@@ -30,6 +30,46 @@ func TestToolMessageNormalizationFactory_OpenAICompatible_NoTransform(t *testing
 	}
 }
 
+// A camera_capture result carries the frame as a camera_frame content part. The
+// Anthropic/Google provider path is text-only (client_formats.go serializes only
+// content.(string)), so it CANNOT deliver the image. It must not silently collapse
+// the frame to a byte-count summary the model then hallucinates a description over:
+// the transcript has to tell the model the image is not visible, and the boundary
+// has to record the loss as ToolMessageMediaDropped so it is reconstructable.
+func TestToolMessageNormalization_Anthropic_DroppedCameraFrameIsSurfacedNotSilent(t *testing.T) {
+	frame := ContentPart{
+		Type:       ContentPartCameraFrame,
+		Name:       "camera-frame",
+		MediaType:  MediaTypeImageJPEG,
+		Data:       "QUJD",
+		StorageRef: EphemeralCameraStoragePrefix + "1",
+	}
+	result := NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
+		Format: FormatAnthropic,
+		Messages: []Message{
+			{Role: "user", Content: "take a photo"},
+			{Role: "assistant", ToolCalls: []ToolCall{{ID: "call_1", Type: "function", Function: ToolCallFunc{Name: "camera_capture", Arguments: "{}"}}}},
+			{Role: "tool", ToolCallID: "call_1", Name: "camera_capture", Content: "Captured a image/jpeg camera frame (3 bytes).", ContentParts: []ContentPart{frame}},
+		},
+	})
+	if result.Fidelity != ToolMessageMediaDropped {
+		t.Fatalf("fidelity = %q, want %q: dropping a captured frame on a text-only provider must be recorded distinctly", result.Fidelity, ToolMessageMediaDropped)
+	}
+	var toolMsg map[string]any
+	for _, m := range result.Messages {
+		if content, _ := m["content"].(string); strings.Contains(content, "camera_capture") {
+			toolMsg = m
+		}
+	}
+	if toolMsg == nil {
+		t.Fatal("no normalized message carried the camera_capture tool result")
+	}
+	content, _ := toolMsg["content"].(string)
+	if !strings.Contains(strings.ToLower(content), "not visible to you") {
+		t.Fatalf("transcript must tell the model the captured image is not visible so it does not describe it; got %q", content)
+	}
+}
+
 func TestToolMessageNormalizationFactory_OpenAICompatible_PreservesReasoningContent(t *testing.T) {
 	result := NewToolMessageNormalizationFactory().NormalizeProviderMessages(ProviderMessageNormalizationInput{
 		Format: FormatOpenAI,

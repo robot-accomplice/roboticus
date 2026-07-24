@@ -55,3 +55,44 @@ func TestEffectiveGatedTools_DefaultGatesEvaluate(t *testing.T) {
 		}
 	})
 }
+
+// TestEffectiveGatedTools_DefaultGatesCameraCapture pins the fix for the false consent
+// premise: camera_capture hardcodes Consent=granted on the belief that reaching Execute
+// means the operator approved this capture, but that only holds if the tool is actually
+// approval-gated. A RiskDangerous declaration alone routes through the per-turn authority
+// engine, not a live per-call prompt, so without an auto-gate an already-elevated or
+// injection-steered turn captures a photo with no confirmation. When the camera runtime is
+// enabled, camera_capture must join the gated set from the camera flag alone.
+func TestEffectiveGatedTools_DefaultGatesCameraCapture(t *testing.T) {
+	cameraName := (&agenttools.CameraCaptureTool{}).Name()
+
+	t.Run("camera disabled: no auto-gate", func(t *testing.T) {
+		cfg := &core.Config{}
+		if slices.Contains(effectiveGatedTools(cfg), cameraName) {
+			t.Fatalf("camera disabled must not auto-gate %s", cameraName)
+		}
+	})
+
+	t.Run("camera enabled: capture gated", func(t *testing.T) {
+		cfg := &core.Config{}
+		cfg.Camera.Enabled = true
+		if !slices.Contains(effectiveGatedTools(cfg), cameraName) {
+			t.Fatalf("camera enabled must default-gate %s so reaching Execute means the operator approved the capture", cameraName)
+		}
+	})
+
+	t.Run("no duplicate when operator already listed camera_capture", func(t *testing.T) {
+		cfg := &core.Config{}
+		cfg.Camera.Enabled = true
+		cfg.Approvals.GatedTools = []string{cameraName}
+		n := 0
+		for _, g := range effectiveGatedTools(cfg) {
+			if g == cameraName {
+				n++
+			}
+		}
+		if n != 1 {
+			t.Fatalf("expected %s exactly once, got %d", cameraName, n)
+		}
+	})
+}

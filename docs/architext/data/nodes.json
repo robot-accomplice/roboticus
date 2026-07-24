@@ -3768,7 +3768,7 @@
       "summary": "The agent-facing tool over the runtime camera-capture-service. It lets the model take a single still photo when the user asks, and only then: there is no other capture path in the request loop, so on-user-direction-only is structural rather than a policy the model must remember.",
       "responsibilities": [
         "Wrap camera-capture-service as a single-frame capture tool the model calls only because the user asked for a photo.",
-        "Deliver the captured frame into context as a canonical camera_frame content part (base64-inlined), the same representation a user-sent image carries, reusing the service's one frame-to-ContentPart conversion rather than duplicating base64/mime logic.",
+        "Deliver the captured frame into context as a canonical camera_frame content part (base64-inlined), the same representation a user-sent image carries, reusing the service's one frame-to-ContentPart conversion rather than duplicating base64/mime logic. A vision-capable OpenAI-compatible connection receives the image; a text-only Anthropic/Google connection cannot, and the message normalizer tells the model the frame was not delivered (fidelity media_dropped) instead of collapsing it to a summary the model would describe blind.",
         "Fail loud: a disabled camera, missing provider, or capture error returns a clear tool error, never a fabricated or empty frame.",
         "Be advertised only when the operator enables the camera and its provider is available, so a disabled camera exposes no capture path."
       ],
@@ -3787,11 +3787,11 @@
         "operator-input"
       ],
       "security": [
-        "camera_capture declares RiskDangerous so the authority gate routes it through approval like other state-touching tools; it is not special-cased.",
-        "The captured frame is agent_captured provenance, distinct from a user-supplied image, and carries the operator's consent and retention decisions."
+        "camera_capture declares RiskDangerous for the authority engine and is default-gated by the daemon (effectiveGatedTools, like browser_evaluate) whenever the camera runtime is enabled, so with approvals.enabled=true reaching Execute means the operator approved this specific capture and that approval is the capture consent; with approvals.enabled=false the gate is a no-op and the daemon warns the operator at boot.",
+        "The captured frame is agent_captured provenance, distinct from a user-supplied image, and carries the operator's consent and retention decisions; camera.require_consent remains the independent hard gate the service enforces."
       ],
       "observability": [
-        "tool_calls ledger records the capture; the frame's provider, device, dimensions, size, and latency come from the camera service."
+        "tool_calls ledger records the capture as typed metadata: the serving provider and capture latency come from the camera service and are preserved there because they appear nowhere in the free-text output, alongside device, dimensions, and size."
       ],
       "verification": [
         "internal/agent/tools camera_capture tests (image content part, fail-loud errors, approval-routing risk)",

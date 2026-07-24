@@ -18,6 +18,15 @@ type ToolMessageNormalizationFidelity string
 const (
 	ToolMessageExact    ToolMessageNormalizationFidelity = "exact"
 	ToolMessageRepaired ToolMessageNormalizationFidelity = "repaired"
+	// ToolMessageMediaDropped marks a normalization that flattened a message to
+	// text on a text-only provider path AND had to discard perceivable image
+	// media (a captured camera frame or an inline image) the model cannot receive
+	// on that connection. It is a stronger downgrade than ToolMessageRepaired:
+	// repaired text still carries the same information, whereas dropped media is a
+	// capability the model was told it had and does not on this provider, so the
+	// boundary records it distinctly for RCA and the transcript tells the model
+	// outright rather than letting it describe a picture it never received.
+	ToolMessageMediaDropped ToolMessageNormalizationFidelity = "media_dropped"
 )
 
 type ProviderMessageNormalizationInput struct {

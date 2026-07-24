@@ -133,6 +133,40 @@ func TestSelfKnowledge_GatingClaimsCarryTheApprovalsPrecondition(t *testing.T) {
 	}
 }
 
+// The same discipline for camera_capture. It is default-gated (like browser_evaluate) so its
+// hardcoded Consent=granted is honest, but that gate only blocks under approvals.enabled=true. A
+// self-knowledge claim that camera_capture is gated must carry that precondition, or an operator
+// asking "is my camera capture confirmed before it fires?" is told yes on the configuration where it
+// is not.
+func TestSelfKnowledge_CameraGatingClaimsCarryTheApprovalsPrecondition(t *testing.T) {
+	var offenders []string
+	checked := 0
+	for name, claims := range architextClaims(t) {
+		for _, claim := range claims {
+			lower := strings.ToLower(claim)
+			if !strings.Contains(lower, "camera_capture") {
+				continue
+			}
+			if !strings.Contains(lower, "gated") && !strings.Contains(lower, "gating") && !strings.Contains(lower, "gate") {
+				continue
+			}
+			checked++
+			if strings.Contains(lower, "approvals.enabled") {
+				continue
+			}
+			offenders = append(offenders, name+": "+claim)
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no gating claim about camera_capture was found; the gate would pass vacuously and the claim it guards may have been renamed")
+	}
+	if len(offenders) > 0 {
+		t.Errorf("self-knowledge claims that camera_capture is gated WITHOUT naming the approvals.enabled precondition:\n  %s\n\n"+
+			"The auto-gate only blocks under approvals.enabled=true; with approvals off the capture fires with a warning and records consent as granted.",
+			strings.Join(offenders, "\n  "))
+	}
+}
+
 // The behaviour the corrected claim describes: browser_evaluate joins the gated set from the BROWSER
 // flag alone, with no operator listing.
 func TestEffectiveGatedTools_AddsBrowserEvaluateFromTheBrowserFlagAlone(t *testing.T) {

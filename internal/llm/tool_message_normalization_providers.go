@@ -29,21 +29,25 @@ func (textTranscriptMessageNormalizer) Normalize(input ProviderMessageNormalizat
 		msg := map[string]any{"role": m.Role}
 
 		if m.ToolCallID != "" {
+			var content string
 			if toolName, downgraded := downgradedToolCalls[m.ToolCallID]; downgraded {
-				msg["content"] = historicalToolResultTranscript(toolName, m)
+				content = historicalToolResultTranscript(toolName, m)
 			} else {
-				msg["content"] = historicalToolResultTranscript(m.Name, m)
+				content = historicalToolResultTranscript(m.Name, m)
 			}
+			content, dropped := noteDroppedPerceivableMedia(content, m)
+			msg["content"] = content
 			msg["role"] = "assistant"
 			msgs = append(msgs, msg)
-			fidelity = ToolMessageRepaired
+			fidelity = repairedOrMediaDropped(fidelity, dropped)
 			continue
 		}
 		if m.Role == "tool" {
+			content, dropped := noteDroppedPerceivableMedia(historicalToolResultTranscript(m.Name, m), m)
 			msg["role"] = "assistant"
-			msg["content"] = historicalToolResultTranscript(m.Name, m)
+			msg["content"] = content
 			msgs = append(msgs, msg)
-			fidelity = ToolMessageRepaired
+			fidelity = repairedOrMediaDropped(fidelity, dropped)
 			continue
 		}
 
@@ -60,7 +64,11 @@ func (textTranscriptMessageNormalizer) Normalize(input ProviderMessageNormalizat
 		}
 
 		if m.Content != "" || len(m.ContentParts) > 0 {
-			msg["content"] = textOnlyMessageContent(m)
+			content, dropped := noteDroppedPerceivableMedia(textOnlyMessageContent(m), m)
+			msg["content"] = content
+			if dropped {
+				fidelity = ToolMessageMediaDropped
+			}
 		}
 		if m.Name != "" {
 			msg["name"] = m.Name
@@ -68,6 +76,41 @@ func (textTranscriptMessageNormalizer) Normalize(input ProviderMessageNormalizat
 		msgs = append(msgs, msg)
 	}
 	return msgs, fidelity, nil
+}
+
+// noteDroppedPerceivableMedia appends an explicit, model-facing notice to a
+// text-only transcript when the message it was built from carries image media
+// this provider path cannot deliver. The captured frame or supplied image is
+// absent from what the model receives, so without this the model is handed a
+// bare summary of an image it was told it could see and describes a picture it
+// never got. It reports whether it appended a notice so the caller downgrades
+// fidelity to ToolMessageMediaDropped, making the loss visible in recorded state
+// instead of silent.
+func noteDroppedPerceivableMedia(content string, m Message) (string, bool) {
+	media := PerceivableMediaParts(m.ContentParts)
+	if len(media) == 0 {
+		return content, false
+	}
+	refs := make([]string, 0, len(media))
+	for _, part := range media {
+		refs = append(refs, contentPartProjectionLine(part))
+	}
+	notice := fmt.Sprintf("[media not delivered: this model connection is text-only and cannot receive the %d attached image(s) (%s). They were captured or supplied but are NOT visible to you; do not describe their contents.]",
+		len(media), strings.Join(refs, "; "))
+	if strings.TrimSpace(content) == "" {
+		return notice, true
+	}
+	return content + "\n" + notice, true
+}
+
+// repairedOrMediaDropped keeps the strongest downgrade seen so far: once any
+// message in the batch dropped perceivable media, the whole normalization is
+// reported as media_dropped rather than the milder repaired.
+func repairedOrMediaDropped(current ToolMessageNormalizationFidelity, mediaDropped bool) ToolMessageNormalizationFidelity {
+	if mediaDropped || current == ToolMessageMediaDropped {
+		return ToolMessageMediaDropped
+	}
+	return ToolMessageRepaired
 }
 
 type ollamaMessageNormalizer struct{}

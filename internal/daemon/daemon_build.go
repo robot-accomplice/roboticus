@@ -106,6 +106,19 @@ func effectiveGatedTools(cfg *core.Config) []string {
 		}
 		warnUngatedBrowserEvaluate(cfg, name)
 	}
+	if cfg.Camera.Enabled {
+		// camera_capture drives the physical camera. Its RiskDangerous declaration reaches the
+		// authority engine, but the authority engine is a per-turn level, not a live per-call
+		// gesture: without an explicit gate an already-elevated turn (or an injection-steered one)
+		// takes a photo with no operator confirmation, while the tool records Consent=granted as if
+		// the operator had approved THAT capture. Auto-gate it, like browser_evaluate, so reaching
+		// Execute means the operator approved this specific capture and that approval IS the consent.
+		name := (&agenttools.CameraCaptureTool{}).Name()
+		if !slices.Contains(gated, name) {
+			gated = append(gated, name)
+		}
+		warnUngatedCamera(cfg, name)
+	}
 	return gated
 }
 
@@ -132,6 +145,25 @@ func warnUngatedBrowserEvaluate(cfg *core.Config, toolName string) {
 		Bool("browser_enabled", true).
 		Bool("approvals_enabled", false).
 		Msg("browser_evaluate runs arbitrary in-page JavaScript (RCE-equivalent) and is in the gated set, but approvals.enabled=false so gating does not block it: it will execute on request with a warning. Set approvals.enabled=true to make the gate effective, or disable the browser runtime.")
+}
+
+// warnUngatedCamera tells the operator, at boot, that the camera_capture auto-gate they may be
+// relying on for per-capture consent is not actually in force when approvals are disabled.
+//
+// It is the camera analogue of warnUngatedBrowserEvaluate: with approvals.enabled=false the gate is
+// a no-op, so camera_capture executes on request and records Consent=granted without an interactive
+// per-capture confirmation. It ADVISES and does not restrict, matching the advise-not-parent posture;
+// the operator may have disabled approvals deliberately, and camera.require_consent stays available as
+// the independent hard gate.
+func warnUngatedCamera(cfg *core.Config, toolName string) {
+	if cfg.Approvals.Enabled {
+		return
+	}
+	log.Warn().
+		Str("tool", toolName).
+		Bool("camera_enabled", true).
+		Bool("approvals_enabled", false).
+		Msg("camera_capture drives the physical camera and is in the gated set, but approvals.enabled=false so gating does not block it: it will capture on request with a warning and record consent as granted without a per-capture confirmation. Set approvals.enabled=true to make the gate effective, or disable the camera runtime.")
 }
 
 // ── Phase 10: Pipeline assembly ─────────────────────────────────────────────

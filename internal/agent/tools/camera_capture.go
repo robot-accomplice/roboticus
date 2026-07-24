@@ -14,12 +14,15 @@ import (
 // to, and only then.
 //
 // "On user direction only" is STRUCTURAL, not a policy the model must remember: there
-// is no capture path that runs without a tool call, and the tool is approval-gated
-// like any other state-touching tool (it declares RiskDangerous so the authority gate
-// routes it through approval; it is not special-cased). The captured frame enters the
-// model's context as an inline image ContentPart, the same representation a user-sent
-// image carries, by reusing the camera service's single frame-to-ContentPart
-// conversion rather than duplicating the base64/mime logic.
+// is no capture path that runs without a tool call. It declares RiskDangerous so the
+// authority engine enforces it, and the daemon default-gates it (effectiveGatedTools,
+// like browser_evaluate) whenever the camera runtime is enabled, so with approvals
+// enabled reaching Execute means the operator approved this specific capture. The
+// captured frame enters the model's context as an inline image ContentPart, the same
+// representation a user-sent image carries, by reusing the camera service's single
+// frame-to-ContentPart conversion rather than duplicating the base64/mime logic; a
+// text-only provider connection (Anthropic/Google) cannot receive the image and is told
+// so at the normalization boundary rather than shown a summary it would describe blind.
 type CameraCaptureTool struct {
 	svc *camera.Service
 }
@@ -32,7 +35,7 @@ func NewCameraCaptureTool(svc *camera.Service) *CameraCaptureTool {
 func (t *CameraCaptureTool) Name() string { return "camera_capture" }
 
 func (t *CameraCaptureTool) Description() string {
-	return "Take a single still photo from the device camera when the user has asked you to, and add it to the conversation as an image you can then see and reason about. Use this only in response to a user request for a photo or for the camera's view; it captures one frame, not video, and there is no way to capture without calling it. It is approval-gated. If no camera is available or the capture fails, it returns a clear error rather than a blank image."
+	return "Take a single still photo from the device camera when the user has asked you to, and add it to the conversation as an image. On a vision-capable model connection you can then see and reason about it; on a text-only connection you are told the frame could not be delivered rather than being shown a picture that is not there, so never describe a photo you were not actually given. Use this only in response to a user request for a photo or for the camera's view; it captures one frame, not video, and there is no way to capture without calling it. It is approval-gated. If no camera is available or the capture fails, it returns a clear error rather than a blank image."
 }
 
 func (t *CameraCaptureTool) Risk() RiskLevel { return RiskDangerous }
@@ -60,10 +63,13 @@ func (t *CameraCaptureTool) Execute(ctx context.Context, params string, tctx *Co
 		Provider: args.Provider,
 		DeviceID: args.Device,
 		Purpose:  strings.TrimSpace(args.Purpose),
-		// Reaching Execute means the loop's approval gate already cleared this
-		// state-touching tool. That operator approval IS the capture consent, so the
-		// request is submitted as granted; the service still fails loud on a disabled
-		// camera, a missing provider, or a capture error.
+		// With approvals enabled the daemon default-gates camera_capture, so reaching
+		// Execute means the loop's approval gate cleared this capture; that operator
+		// approval IS the capture consent, submitted as granted. When approvals are
+		// disabled the operator has opted out of the interactive gate (the daemon warns
+		// them at boot); camera.require_consent remains the independent hard gate the
+		// service still enforces, failing loud on a disabled camera, missing provider,
+		// or capture error.
 		Consent: llm.ConsentGranted,
 	}
 	if tctx != nil {
@@ -84,10 +90,41 @@ func (t *CameraCaptureTool) Execute(ctx context.Context, params string, tctx *Co
 	if strings.TrimSpace(result.Frame.DeviceID) != "" {
 		summary = fmt.Sprintf("%s from device %s", summary, result.Frame.DeviceID)
 	}
+	// The which-provider-served-it and how-long-it-took facts live only on the
+	// camera service's result, not in the free-text summary. Record them as typed
+	// metadata so an RCA of the tool_calls ledger can answer "which capture backend
+	// (ffmpeg_avfoundation vs imagesnap) served this call and at what latency"
+	// without string-scraping prose that never carried either value.
+	metadata, err := json.Marshal(cameraCaptureMetadata{
+		Provider:  result.Frame.Provider,
+		DeviceID:  result.Frame.DeviceID,
+		MediaType: part.MediaType,
+		Width:     result.Frame.Width,
+		Height:    result.Frame.Height,
+		SizeBytes: len(result.Frame.Data),
+		LatencyMs: result.Latency.Milliseconds(),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("camera capture metadata encode failed: %w", err)
+	}
 	return &Result{
 		Output:       summary + ".",
+		Metadata:     metadata,
 		ContentParts: []llm.ContentPart{part},
 		Source:       "builtin",
 		Outcome:      OutcomeSuccess,
 	}, nil
+}
+
+// cameraCaptureMetadata is the typed tool_calls-ledger record for a capture: the
+// provider that served the frame and the capture latency come from the camera
+// service and appear nowhere in the free-text Output, so they are preserved here.
+type cameraCaptureMetadata struct {
+	Provider  string `json:"provider,omitempty"`
+	DeviceID  string `json:"device_id,omitempty"`
+	MediaType string `json:"media_type,omitempty"`
+	Width     int    `json:"width,omitempty"`
+	Height    int    `json:"height,omitempty"`
+	SizeBytes int    `json:"size_bytes"`
+	LatencyMs int64  `json:"latency_ms"`
 }
