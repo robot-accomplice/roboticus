@@ -171,6 +171,7 @@ type Pipeline struct {
 	bgWorker        *core.BackgroundWorker
 	dedup           *DedupTracker
 	tasks           *TaskTracker
+	turnCanceller   *TurnCanceller
 	botCmds         *BotCommandHandler
 	embeddings      *llm.EmbeddingClient
 	// certaintyClass is the embedding-backed semantic claim certainty
@@ -332,6 +333,7 @@ func New(deps PipelineDeps) *Pipeline {
 		bgWorker:              bgw,
 		dedup:                 NewDedupTracker(defaultDedupTTL),
 		tasks:                 NewTaskTracker(),
+		turnCanceller:         NewTurnCanceller(),
 		embeddings:            deps.Embeddings,
 		certaintyClass:        NewClaimCertaintyClassifier(deps.Embeddings),
 		guardSemantic:         NewGuardSemanticClassifier(deps.Embeddings),
@@ -354,6 +356,13 @@ func New(deps PipelineDeps) *Pipeline {
 		checkpointPolicy:      cp,
 		securityClaimCfg:      secClaimCfg,
 	}
+}
+
+// TurnCanceller exposes the run-cancellation registry so a co-located surface (the listen session's
+// barge-in) can cancel a turn this pipeline has in flight by its id. It is the SAME registry Run
+// registers into, so a Cancel here stops the exact context that turn runs under.
+func (p *Pipeline) TurnCanceller() *TurnCanceller {
+	return p.turnCanceller
 }
 
 func (p *Pipeline) guardsForPreset(preset GuardSetPreset) *GuardChain {

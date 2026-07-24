@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"context"
 	"time"
 
 	"roboticus/internal/core"
@@ -43,6 +44,11 @@ type pipelineContext struct {
 	// orphaning the reap exists to prevent, one level up. Run binds it to the turn's context, which
 	// is how a tool reaches it (see proc.RunInTurn).
 	procGroup *proc.TurnGroup
+
+	// cancelRun is the CancelFunc of the turn's own cancelable context. Run stores it here so the
+	// registration after stage 6 can hand it to the TurnCanceller keyed by the turn id, and so
+	// finalizeTurn can clear that registry entry on the way out.
+	cancelRun context.CancelFunc
 
 	// finalized guards against a double close: Run defers finalizeTurn, and an early return that
 	// already finalized must not write a second record.

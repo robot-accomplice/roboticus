@@ -223,6 +223,56 @@ func TestRun_CancelledTurnRecordsItsInterruptionThroughRun(t *testing.T) {
 	}
 }
 
+// blockingCancelExecutor closes started when it begins, then blocks on the run context until it is
+// cancelled from outside -- the shape a turn in flight has when a barge-in arrives. It returns the
+// context error so the run finalizes as an interruption.
+type blockingCancelExecutor struct{ started chan struct{} }
+
+func (e *blockingCancelExecutor) RunLoop(ctx context.Context, _ *Session) (string, int, error) {
+	close(e.started)
+	<-ctx.Done()
+	return "", 0, ctx.Err()
+}
+
+// THE REGISTRY WIRING. Run registers the run's cancel keyed by the turn id once stage 6 has minted
+// it, and clears it in finalizeTurn. This test drives the real pipeline: a turn blocks in flight, a
+// caller cancels it by id through the shared registry, and the run stops with context.Canceled. After
+// finalize the entry is gone, so a late barge-in racing the turn's own end is a no-op. Removing the
+// Register call leaves Cancel unable to find the turn (RED on the first assert); removing the Clear
+// leaves the late Cancel returning true (RED on the last).
+func TestRun_TurnCancellerCancelsInFlightThenClearsOnFinalize(t *testing.T) {
+	store := testutil.TempStore(t)
+	ex := &blockingCancelExecutor{started: make(chan struct{})}
+	p := New(PipelineDeps{Store: store, Executor: ex})
+	turnID := db.NewID()
+
+	runErr := make(chan error, 1)
+	go func() {
+		_, err := p.Run(context.Background(), PresetAPI(), Input{
+			Content: "what is the capital of France and why does it matter",
+			AgentID: "test",
+			TurnID:  turnID,
+		})
+		runErr <- err
+	}()
+
+	<-ex.started
+	if !p.TurnCanceller().Cancel(turnID) {
+		t.Fatal("an in-flight turn must be registered under its id so a barge-in can cancel it")
+	}
+
+	err := <-runErr
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelling the registered turn must stop the run with context.Canceled, got %v", err)
+	}
+	if p.TurnCanceller().Cancel(turnID) {
+		t.Error("finalizeTurn must clear the turn's entry so a Cancel arriving after the turn ended is a no-op")
+	}
+	if !interruptionRecorded(t, p, turnID) {
+		t.Error("a cancelled in-flight turn must still leave its interruption record")
+	}
+}
+
 // errPanicFixture is the value a stage panics with. It is compared by identity after the panic
 // re-propagates, so the test can prove the ORIGINAL panic reached Run's caller unchanged.
 var errPanicFixture = errors.New("stage exploded")

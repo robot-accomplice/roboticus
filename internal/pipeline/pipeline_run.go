@@ -66,6 +66,14 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (outcome *O
 	// is the writer side of finalizeTurn's reap: a tool that spawns a subprocess registers it here
 	// (proc.RunInTurn) and the turn reaps the whole tree on exit, however the turn ends.
 	ctx = proc.WithTurnGroup(ctx, pc.procGroup)
+	// Derive the turn's OWN cancelable context so a co-located surface can stop it from outside via
+	// the TurnCanceller registry (an operator stop, or the listen session's barge-in). The cancel is
+	// registered under the turn id once stage 6 mints it, and cleared in finalizeTurn. The defer is
+	// the leak guard context.WithCancel requires: every path through Run releases the context, and it
+	// runs before finalizeTurn (LIFO) whose writes use an independent persistence context.
+	ctx, cancelRun := context.WithCancel(ctx)
+	pc.cancelRun = cancelRun
+	defer cancelRun()
 	// A failing run returns a nil Outcome, which discards the session and turn at exactly the moment
 	// a caller most needs them: to ask the database what the turn actually DID before it stopped.
 	// Wrapped once here rather than at each `return nil, err`, so a stage added later is covered
@@ -150,6 +158,12 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (outcome *O
 		return nil, err
 	}
 	p.stageTurnCreation(ctx, pc)
+	// The turn id now exists (stage 6). Register the run's cancel under it so a barge-in or an
+	// operator stop can cancel THIS turn by id. Registration waits for a non-empty turn id: a
+	// pre-turn abort has nothing to cancel and an empty-key entry would be un-clearable junk.
+	if pc.turnID != "" && p.turnCanceller != nil && pc.cancelRun != nil {
+		p.turnCanceller.Register(pc.turnID, pc.cancelRun)
+	}
 
 	// Stage 7 + 7.5: decomposition gate + task synthesis.
 	p.stageDecomposition(ctx, pc)

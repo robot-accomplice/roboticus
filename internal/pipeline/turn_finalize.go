@@ -47,6 +47,11 @@ func (p *Pipeline) finalizeTurn(ctx context.Context, pc *pipelineContext, err er
 		return
 	}
 	if errors.Is(err, agent.ErrTurnSuspended) {
+		// A parked turn's Run invocation is nonetheless over: its deferred cancelRun has fired, so the
+		// registered cancel now points at a dead context. Clear it so a barge-in racing the park does
+		// not Cancel a cancelled context and read back a false "I stopped a live turn". The reconciler
+		// resumes under a fresh turn id, so nothing needs the old entry.
+		p.clearTurnCancellation(pc)
 		return
 	}
 	pc.finalized = true
@@ -66,6 +71,10 @@ func (p *Pipeline) finalizeTurn(ctx context.Context, pc *pipelineContext, err er
 		return
 	}
 
+	// The turn has ended, so its registry entry is stale: clear it before recording, so a barge-in
+	// arriving after the turn stopped is a no-op rather than a Cancel of a context already gone.
+	p.clearTurnCancellation(pc)
+
 	stage := turnStage(pc)
 	reaped, reapOK := p.reapTurnProcesses(pc)
 
@@ -80,6 +89,16 @@ func (p *Pipeline) finalizeTurn(ctx context.Context, pc *pipelineContext, err er
 		p.recordInterruption(pc, sessionID, stage, err, reaped, reapOK)
 	}
 	p.endTurnTask(pc.taskID, err)
+}
+
+// clearTurnCancellation removes the turn's entry from the cancellation registry. It nil-guards both
+// the registry (a hand-assembled Pipeline in a unit test has none) and the turn id (a pre-turn abort
+// never registered), so it is safe on every exit path.
+func (p *Pipeline) clearTurnCancellation(pc *pipelineContext) {
+	if p.turnCanceller == nil || pc == nil || pc.turnID == "" {
+		return
+	}
+	p.turnCanceller.Clear(pc.turnID)
 }
 
 // endTurnTask moves the turn's task to its terminal state.
