@@ -35,10 +35,25 @@ func TestRunMacOSSpeechHelper_ClassifiesMissingDisclaimSymbol(t *testing.T) {
 	}
 }
 
-// The healthy path: on a normal macOS the symbol resolves, so the availability probe reports true and
-// the spawn path proceeds past the guard rather than short-circuiting to unavailable.
+// The healthy path. responsibility_spawnattrs_setdisclaim has shipped in libSystem since long
+// before Go's minimum supported macOS, so on any host that can run this darwin test the symbol is
+// genuinely present and the probe MUST report true. Asserting that (rather than skipping when it is
+// false) is what makes this test fail (not silently skip) if roboticus_disclaim_available or
+// disclaimSpawnAvailable is degraded to a constant false, which would otherwise ship the feature
+// permanently unavailable on every supported machine with green CI. It then proves the guard lets a
+// real spawn proceed past the check instead of short-circuiting to FailureUnavailable.
 func TestDisclaimSpawnAvailable_TrueOnSupportedMacOS(t *testing.T) {
 	if !disclaimSpawnAvailable() {
-		t.Skip("responsibility_spawnattrs_setdisclaim is not present on this macOS; the miss path is covered separately")
+		t.Fatal("responsibility_spawnattrs_setdisclaim must resolve on any supported macOS; a false probe here degrades the mac Speech feature to permanently unavailable")
+	}
+	// The symbol resolves, so the guard must let the spawn proceed rather than short-circuit to
+	// FailureUnavailable. /usr/bin/true exits 0, so a successful spawn through the disclaim path
+	// returns a nil error and exit code 0.
+	_, _, code, err := runMacOSSpeechHelper(context.Background(), "/usr/bin/true", nil, t.TempDir())
+	if err != nil {
+		t.Fatalf("with the disclaim symbol present the spawn must proceed past the guard; got error: %v", err)
+	}
+	if code != 0 {
+		t.Errorf("exit code = %d, want 0 for /usr/bin/true", code)
 	}
 }
