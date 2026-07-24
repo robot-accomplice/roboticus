@@ -2,6 +2,8 @@ package daemon
 
 import (
 	"context"
+	"fmt"
+	"runtime"
 	"sync"
 
 	"github.com/rs/zerolog/log"
@@ -14,13 +16,26 @@ import (
 )
 
 // startListenSession starts the always-on listen loop when [listen] is enabled,
-// joined to the daemon WaitGroup for clean shutdown. A transcriber that cannot be
-// built fails loud (logged and reported) rather than silently disabling the loop.
+// joined to the daemon WaitGroup for clean shutdown. The capture provider is
+// OS-gated (the only backend is macOS avfoundation), so a non-macOS daemon fails
+// loud here instead of spinning a loop that can never capture. A transcriber that
+// cannot be built also fails loud (logged and reported). The "listen session
+// started" success line is emitted only when a capture stream actually opens
+// (OnCaptureOpen), never the instant the goroutine is scheduled, when capture may
+// already be failing.
 func (d *Daemon) startListenSession(ctx context.Context) {
 	if d.cfg == nil || !d.cfg.Listen.Enabled {
 		return
 	}
-	transcriber, err := voice.NewTranscriptionService(listen.VoiceConfigForListen(*d.cfg))
+	provider, err := d.buildListenProvider()
+	if err != nil {
+		log.Error().Err(err).Msg("listen session not started: capture provider unavailable")
+		if d.errBus != nil {
+			d.errBus.ReportIfErr(err, "listen", "capture_provider", core.SevWarning)
+		}
+		return
+	}
+	transcriber, err := d.buildListenTranscriber()
 	if err != nil {
 		log.Error().Err(err).Msg("listen session not started: transcriber unavailable")
 		if d.errBus != nil {
@@ -28,21 +43,58 @@ func (d *Daemon) startListenSession(ctx context.Context) {
 		}
 		return
 	}
-	provider := &audiocapture.FFmpegAVFoundationProvider{ExecutablePath: d.cfg.Voice.FFmpegPath}
-	runListenSession(ctx, *d.cfg, provider, transcriber, d.dispatchListenTurn, &d.wg)
-	log.Info().Str("wake_phrase", d.cfg.Listen.EffectiveWakePhrase()).Msg("listen session started")
+	wakePhrase := d.cfg.Listen.EffectiveWakePhrase()
+	var startedOnce sync.Once
+	onCaptureOpen := func() {
+		startedOnce.Do(func() {
+			log.Info().Str("wake_phrase", wakePhrase).Msg("listen session started")
+		})
+	}
+	runListenSession(ctx, *d.cfg, provider, transcriber, d.dispatchListenTurn, onCaptureOpen, &d.wg)
+}
+
+// buildListenProvider resolves the microphone capture provider, honoring a test
+// override and otherwise OS-gating the macOS-only avfoundation backend.
+func (d *Daemon) buildListenProvider() (audiocapture.Provider, error) {
+	if d.listenProviderOverride != nil {
+		return d.listenProviderOverride, nil
+	}
+	return listenCaptureProvider(runtime.GOOS, d.cfg.Voice.FFmpegPath)
+}
+
+// buildListenTranscriber builds the STT transcriber the listen loop transcribes
+// through, honoring a test override so the wiring is exercisable without a real
+// speech backend.
+func (d *Daemon) buildListenTranscriber() (voice.Transcriber, error) {
+	if d.listenTranscriberOverride != nil {
+		return d.listenTranscriberOverride, nil
+	}
+	return voice.NewTranscriptionService(listen.VoiceConfigForListen(*d.cfg))
+}
+
+// listenCaptureProvider selects the microphone capture provider for the given OS.
+// The only implemented backend spawns ffmpeg with the avfoundation input, which
+// exists only on macOS, so every other OS fails loud here rather than starting a
+// loop that can never capture and would retry the missing backend forever.
+func listenCaptureProvider(goos, ffmpegPath string) (audiocapture.Provider, error) {
+	if goos != "darwin" {
+		return nil, fmt.Errorf("listen capture is unavailable on %s: the avfoundation backend is macOS-only", goos)
+	}
+	return &audiocapture.FFmpegAVFoundationProvider{ExecutablePath: ffmpegPath}, nil
 }
 
 // runListenSession builds the listen Session from injected collaborators and runs
 // it in a WaitGroup-tracked goroutine. It is separate from startListenSession so
 // the wiring is testable with a scripted capture provider and a fake transcriber,
-// no live microphone.
-func runListenSession(ctx context.Context, cfg core.Config, provider audiocapture.Provider, transcriber voice.Transcriber, dispatch listen.Dispatcher, wg *sync.WaitGroup) {
+// no live microphone. onCaptureOpen is the session's readiness signal (nil is
+// allowed); it fires when a capture stream actually opens.
+func runListenSession(ctx context.Context, cfg core.Config, provider audiocapture.Provider, transcriber voice.Transcriber, dispatch listen.Dispatcher, onCaptureOpen func(), wg *sync.WaitGroup) {
 	session := listen.NewSession(listen.ConfigFromCore(cfg), listen.Deps{
-		Provider:    provider,
-		Transcriber: transcriber,
-		Core:        cfg,
-		Dispatch:    dispatch,
+		Provider:      provider,
+		Transcriber:   transcriber,
+		Core:          cfg,
+		Dispatch:      dispatch,
+		OnCaptureOpen: onCaptureOpen,
 	})
 	wg.Add(1)
 	go func() {
@@ -54,13 +106,13 @@ func runListenSession(ctx context.Context, cfg core.Config, provider audiocaptur
 }
 
 // dispatchListenTurn runs a wake-triggered utterance through the pipeline via the
-// same runner every other surface uses. Reply egress (speaking the outcome back)
-// is intentionally out of Part 4 scope, whose boundary is ingestion INTO the
-// pipeline through the one canonical seam; a spoken-response surface is a separate
-// part and has no listen-output channel yet, so the outcome is logged, not
-// silently dropped.
+// same runner every other surface uses, under the ambient-microphone preset. Reply
+// egress (speaking the outcome back) is intentionally out of Part 4 scope, whose
+// boundary is ingestion INTO the pipeline through the one canonical seam; a spoken-
+// response surface is a separate part and has no listen-output channel yet, so the
+// outcome is logged, not silently dropped.
 func (d *Daemon) dispatchListenTurn(ctx context.Context, input pipeline.Input) error {
-	outcome, err := pipeline.RunPipeline(ctx, d.pipe, pipeline.PresetChannel(input.Platform), input)
+	outcome, err := pipeline.RunPipeline(ctx, d.pipe, pipeline.PresetListen(input.Platform), input)
 	if err != nil {
 		return err
 	}

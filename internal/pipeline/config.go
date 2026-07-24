@@ -41,6 +41,14 @@ const (
 	// websocket control channel rather than the peer-authority HTTP API), so they
 	// resolve to operator authority. Remote HTTP API callers keep AuthorityAPIKey.
 	AuthorityControlSurface
+	// AuthorityAmbient is an unauthenticated ambient capture surface: the always-on
+	// microphone. Any audible speaker (the operator, a bystander, a TV, a smart
+	// speaker) can utter the wake phrase, and there is no per-speaker identity or
+	// secret to authenticate against, so it ALWAYS resolves to the least authority
+	// (External) regardless of any attached claim. This is a deliberate trust-boundary
+	// decision, not an accident of an identity-less channel lookup: an ambient
+	// wake-phrase command can never wield operator or peer capability.
+	AuthorityAmbient
 )
 
 // Config declares which pipeline stages are active. Every boolean flag
@@ -241,6 +249,20 @@ func PresetChannel(platform string) Config {
 	}
 }
 
+// PresetListen returns the always-on microphone preset. It mirrors the channel
+// pipeline (full guards, injection defense, channel session resolution) because a
+// mic turn is an external channel message in every other respect, but it resolves
+// authority through AuthorityAmbient: the listen surface is unauthenticated and
+// ambient, so the turn is pinned to the least authority and can never escalate to
+// operator or peer, no matter what the transcript says or who is speaking. Making
+// the posture explicit here is the point: it must not depend on the accident of an
+// identity-less channel claim resolving to External.
+func PresetListen(platform string) Config {
+	cfg := PresetChannel(platform)
+	cfg.AuthorityMode = AuthorityAmbient
+	return cfg
+}
+
 // PresetCron returns the scheduled task preset (self-generated authority, minimal).
 //
 // Stage rationale for non-default values:
@@ -379,6 +401,17 @@ func ResolveSecurityClaim(mode AuthorityMode, claim *ChannelClaimContext, sec co
 			Ceiling:   core.AuthorityOperator,
 			SenderID:  "operator",
 			Channel:   "control",
+		}
+	case AuthorityAmbient:
+		// Unauthenticated ambient microphone (see AuthorityAmbient). Pin the least
+		// authority AND a ceiling that can never rise, independent of any claim, so an
+		// ambient wake-phrase command is bounded to what an anonymous external caller
+		// can do and can never escalate no matter who is speaking or what is said.
+		return core.SecurityClaim{
+			Authority: core.AuthorityExternal,
+			Sources:   []core.ClaimSource{core.ClaimSourceAnonymous},
+			Ceiling:   core.AuthorityExternal,
+			Channel:   "listen",
 		}
 	case AuthorityChannel:
 		if claim == nil {

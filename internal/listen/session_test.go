@@ -49,6 +49,37 @@ func (p *scriptedProvider) Stream(ctx context.Context, _ audiocapture.StreamOpti
 	return ch, nil
 }
 
+// captureDeathProvider emits its frames once and then closes the frame channel
+// while the context is still live, standing in for a mid-stream capture death
+// (the provider signals it only by closing the channel). Subsequent streams stay
+// open until cancellation so the retry loop does not re-emit the utterance.
+type captureDeathProvider struct {
+	frames [][]byte
+	calls  atomic.Int64
+}
+
+func (p *captureDeathProvider) Stream(ctx context.Context, _ audiocapture.StreamOptions) (<-chan audiocapture.Frame, error) {
+	first := p.calls.Add(1) == 1
+	ch := make(chan audiocapture.Frame)
+	go func() {
+		defer close(ch)
+		if !first {
+			<-ctx.Done()
+			return
+		}
+		for _, pcm := range p.frames {
+			select {
+			case ch <- audiocapture.Frame{PCM: pcm}:
+			case <-ctx.Done():
+				return
+			}
+		}
+		// Return without waiting on ctx: closes the channel while ctx is live, the
+		// mid-stream capture-death signal.
+	}()
+	return ch, nil
+}
+
 // failingProvider always fails at start-up, standing in for a missing capture
 // backend, so the retry-with-backoff path is exercised.
 type failingProvider struct {
@@ -179,6 +210,35 @@ func TestSession_NoWakePhraseDispatchesNothing(t *testing.T) {
 	if rec.count() != 0 {
 		t.Fatalf("a segment without the wake phrase must dispatch nothing: got %d", rec.count())
 	}
+}
+
+func TestSession_MidUtteranceSegmentFlushedOnCaptureDeath(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	rec := &dispatchRecorder{}
+	trans := &fakeTranscriber{text: "hey robot hello"}
+	// Two voiced frames and no trailing silence: the segmenter never sees silence
+	// beyond the hangover, so Push never closes the run. The only way the buffered
+	// utterance reaches dispatch is a Flush when the capture stream dies mid-word.
+	frames := [][]byte{pcmBytes(speechFrame(160)), pcmBytes(speechFrame(160))}
+	sess := NewSession(testSessionConfig(), Deps{
+		Provider:    &captureDeathProvider{frames: frames},
+		Transcriber: trans,
+		Core:        core.DefaultConfig(),
+		Dispatch:    rec.dispatch,
+	})
+
+	done := make(chan error, 1)
+	go func() { done <- sess.Run(ctx) }()
+
+	// The in-flight utterance must be flushed and dispatched when capture dies, not
+	// silently dropped on the way to the retry.
+	waitFor(t, "the flushed in-flight utterance to dispatch", func() bool { return rec.count() == 1 })
+	if got := rec.first().Content; got != "hello" {
+		t.Fatalf("flushed segment must carry the wake-stripped remainder: got %q", got)
+	}
+	cancel()
+	<-done
 }
 
 func TestSession_CaptureStartupFailureRetriesStayingIdle(t *testing.T) {

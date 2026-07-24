@@ -63,6 +63,12 @@ type Deps struct {
 	Transcriber voice.Transcriber
 	Core        core.Config
 	Dispatch    Dispatcher
+	// OnCaptureOpen, when set, is invoked each time a capture stream successfully
+	// opens (Provider.Stream returned without error). It is the honest readiness
+	// signal: the caller announces "capture is live" from here rather than claiming
+	// success the instant the loop goroutine is scheduled, when capture may still be
+	// failing its retry-with-backoff loop.
+	OnCaptureOpen func()
 }
 
 // Session is the always-on listen loop: capture -> VAD -> wake -> dispatch. It
@@ -108,13 +114,19 @@ func (s *Session) stream(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("capture start-up failed: %w", err)
 	}
+	if s.deps.OnCaptureOpen != nil {
+		s.deps.OnCaptureOpen()
+	}
+	log.Info().Str("platform", s.cfg.Platform).Msg("listen capture stream opened")
 	seg := NewSegmenter(s.cfg.VAD)
 	for {
 		select {
 		case <-ctx.Done():
+			s.flush(ctx, seg)
 			return nil
 		case frame, ok := <-frames:
 			if !ok {
+				s.flush(ctx, seg)
 				if ctx.Err() != nil {
 					return nil
 				}
@@ -124,6 +136,18 @@ func (s *Session) stream(ctx context.Context) error {
 				s.handleSegment(ctx, segment)
 			}
 		}
+	}
+}
+
+// flush emits any in-progress voiced run buffered in the segmenter when the stream
+// ends (context cancellation or a capture-stream close) and dispatches it through
+// the same path as a hangover-closed segment. Without it, a mid-utterance segment
+// that never reached the hangover threshold is silently discarded when the loop
+// restarts after a capture death or when the daemon shuts down, losing the buffered
+// speech with no record that anything was dropped.
+func (s *Session) flush(ctx context.Context, seg *Segmenter) {
+	if segment, done := seg.Flush(); done {
+		s.handleSegment(ctx, segment)
 	}
 }
 

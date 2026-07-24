@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"encoding/binary"
+	"errors"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -14,6 +15,36 @@ import (
 	"roboticus/internal/pipeline"
 	"roboticus/internal/voice"
 )
+
+// stubListenRunner is a pipeline.Runner that records the config each turn ran
+// under and returns a canned error, so the daemon's real dispatchListenTurn wiring
+// (RunPipeline + the listen preset) can be exercised without a live pipeline.
+type stubListenRunner struct {
+	mu       sync.Mutex
+	calls    int
+	lastCfg  pipeline.Config
+	runError error
+}
+
+func (r *stubListenRunner) Run(_ context.Context, cfg pipeline.Config, _ pipeline.Input) (*pipeline.Outcome, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.calls++
+	r.lastCfg = cfg
+	return &pipeline.Outcome{}, r.runError
+}
+
+func (r *stubListenRunner) count() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.calls
+}
+
+func (r *stubListenRunner) cfg() pipeline.Config {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.lastCfg
+}
 
 func listenPCM(sample int16, n int) []byte {
 	out := make([]byte, n*2)
@@ -81,7 +112,7 @@ func TestRunListenSession_JoinsWaitGroupAndDispatchesThroughSeam(t *testing.T) {
 	defer cancel()
 	var wg sync.WaitGroup
 
-	runListenSession(ctx, cfg, &scriptedListenProvider{frames: frames}, stubTranscriber{text: "hey robot hello"}, rec.dispatch, &wg)
+	runListenSession(ctx, cfg, &scriptedListenProvider{frames: frames}, stubTranscriber{text: "hey robot hello"}, rec.dispatch, nil, &wg)
 
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) && rec.count.Load() == 0 {
@@ -96,6 +127,85 @@ func TestRunListenSession_JoinsWaitGroupAndDispatchesThroughSeam(t *testing.T) {
 
 	cancel()
 	wg.Wait() // must return: the session is joined to the WaitGroup.
+}
+
+// TestStartListenSession_EnabledWiresCaptureToAmbientPipeline exercises the real
+// startListenSession body with Enabled=true: the Enabled gate, provider and
+// transcriber resolution (via the test overrides, so no real mic), the
+// runListenSession call, and the daemon's own dispatchListenTurn routing a wake
+// hit through pipeline.RunPipeline. It fails if the runListenSession call is
+// removed (no Run reaches the pipeline) or if the mic turn is routed under
+// anything but ambient authority.
+func TestStartListenSession_EnabledWiresCaptureToAmbientPipeline(t *testing.T) {
+	cfg := core.DefaultConfig()
+	cfg.Listen.Enabled = true
+
+	frames := [][]byte{listenPCM(8000, 160), listenPCM(8000, 160)}
+	for i := 0; i <= cfg.Listen.EffectiveHangoverFrames()+1; i++ {
+		frames = append(frames, listenPCM(0, 160))
+	}
+
+	runner := &stubListenRunner{}
+	d := &Daemon{
+		cfg:                       &cfg,
+		pipe:                      runner,
+		listenProviderOverride:    &scriptedListenProvider{frames: frames},
+		listenTranscriberOverride: stubTranscriber{text: "hey robot hello"},
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	d.startListenSession(ctx)
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && runner.count() == 0 {
+		runtime.Gosched()
+	}
+	if got := runner.count(); got != 1 {
+		t.Fatalf("enabled startListenSession must wire capture through to the pipeline runner exactly once: got %d Run calls", got)
+	}
+	if mode := runner.cfg().AuthorityMode; mode != pipeline.AuthorityAmbient {
+		t.Fatalf("a mic turn must run under ambient (unauthenticated) authority: got mode %d", mode)
+	}
+
+	cancel()
+	d.wg.Wait() // the session is joined to the daemon WaitGroup.
+}
+
+// TestDispatchListenTurn_PropagatesErrorUnderAmbientAuthority pins that the real
+// Dispatcher wired into the pipeline surfaces a pipeline error rather than
+// swallowing it, and routes the turn through the ambient listen preset.
+func TestDispatchListenTurn_PropagatesErrorUnderAmbientAuthority(t *testing.T) {
+	runner := &stubListenRunner{runError: errors.New("pipeline rejected the turn")}
+	d := &Daemon{pipe: runner}
+
+	err := d.dispatchListenTurn(context.Background(), pipeline.Input{Platform: "listen", Content: "hello"})
+	if err == nil {
+		t.Fatal("dispatchListenTurn must propagate the pipeline error, not swallow it")
+	}
+	if mode := runner.cfg().AuthorityMode; mode != pipeline.AuthorityAmbient {
+		t.Fatalf("dispatchListenTurn must route through the ambient listen preset: got mode %d", mode)
+	}
+}
+
+// TestListenCaptureProvider_OSGate pins the runtime OS gate: the avfoundation
+// backend is macOS-only, so every other OS must fail loud here instead of
+// returning a provider whose ffmpeg input format does not exist and would retry
+// forever.
+func TestListenCaptureProvider_OSGate(t *testing.T) {
+	for _, goos := range []string{"linux", "windows"} {
+		if _, err := listenCaptureProvider(goos, ""); err == nil {
+			t.Fatalf("listen capture must fail loud on %s (avfoundation is macOS-only)", goos)
+		}
+	}
+	provider, err := listenCaptureProvider("darwin", "")
+	if err != nil {
+		t.Fatalf("listen capture must build on macOS: %v", err)
+	}
+	if provider == nil {
+		t.Fatal("macOS listen capture provider must not be nil")
+	}
 }
 
 // TestStartListenSession_DisabledIsNoOp proves a disabled [listen] section starts

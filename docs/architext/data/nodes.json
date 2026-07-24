@@ -2599,7 +2599,8 @@
         "Transcribe each closed segment through the injected voice.Transcriber, dropping the segment on failure rather than fabricating a transcript.",
         "Match a literal wake phrase, the one deliberate exact-match exception to the semantic-matching rule, and dispatch only on a hit, fail-closed on a miss.",
         "Reach the pipeline ONLY through mediaingress.Prepare, building pipeline.Input from the returned Result.",
-        "Treat a capture start-up failure or a frame channel that closes while still active as a typed failure: log it, wait an idle backoff, and retry, never a silent stop and never a fabricated transcript."
+        "Treat a capture start-up failure or a frame channel that closes while still active as a typed failure: log it, wait an idle backoff, and retry, never a silent stop and never a fabricated transcript.",
+        "Flush any in-progress voiced run when the capture stream ends (a mid-stream capture death or context cancellation) so a segment that never reached the hangover threshold is transcribed and dispatched rather than silently dropped on restart or shutdown."
       ],
       "owner": "internal/listen",
       "sourcePaths": [
@@ -2623,7 +2624,9 @@
         "telemetry"
       ],
       "security": [
-        "Microphone-triggered turns enter the pipeline through the same canonical seam as connector messages, so session scope and consent policy are resolved centrally, not in the listen loop."
+        "Microphone-triggered turns enter the pipeline through the same canonical seam as connector messages, so session scope and consent policy are resolved centrally, not in the listen loop.",
+        "The microphone is an unauthenticated ambient surface: any audible speaker can utter the guessable wake phrase and there is no per-speaker identity to authenticate. The turn is therefore pinned to the least authority (pipeline.PresetListen -> AuthorityAmbient -> External) with a ceiling that cannot rise, so an ambient wake-phrase command can never wield operator or peer capability. This is a deliberate trust-boundary decision, not an accident of an identity-less channel claim.",
+        "Capture is OS-gated in the daemon: the only backend spawns ffmpeg with the macOS avfoundation input, so a non-macOS daemon fails loud at startup rather than spinning a loop that can never capture."
       ],
       "observability": [
         "Wake hits, dropped segments, typed capture failures and retries, and the truncated dispatched utterance."

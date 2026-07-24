@@ -13,12 +13,14 @@ import (
 	"roboticus/internal/agent/policy"
 	"roboticus/internal/agent/skills"
 	"roboticus/internal/api"
+	"roboticus/internal/audiocapture"
 	"roboticus/internal/channel"
 	"roboticus/internal/core"
 	"roboticus/internal/db"
 	"roboticus/internal/llm"
 	"roboticus/internal/pipeline"
 	"roboticus/internal/proc"
+	"roboticus/internal/voice"
 )
 
 // Daemon manages the lifecycle of all roboticus subsystems.
@@ -127,6 +129,15 @@ type Daemon struct {
 	// checks this under agencyLoopMu and Stop takes an agencyLoopMu barrier after
 	// setting it — together preventing a wg.Add after wg.Wait (which panics).
 	stopping atomic.Bool
+
+	// listenProviderOverride and listenTranscriberOverride inject fakes so
+	// startListenSession's real wiring (the Enabled gate, provider/transcriber
+	// resolution, the runListenSession call, and the capture-gated start log) runs
+	// end to end in tests without opening the physical microphone or a real speech
+	// backend. Both are nil in production, where the OS-gated ffmpeg provider and the
+	// configured transcriber are built instead.
+	listenProviderOverride    audiocapture.Provider
+	listenTranscriberOverride voice.Transcriber
 
 	// pidFilePath is the resolved location for the v1.0.6 PID file.
 	// Set in New() from cfg.Daemon.PIDFile (or the default path

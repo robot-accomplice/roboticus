@@ -27,6 +27,34 @@ func TestResolveSecurityClaim_ConfigAuthorityGovernsCeiling(t *testing.T) {
 	}
 }
 
+// TestPresetListen_PinsAmbientExternalAuthority proves the always-on microphone is
+// an unauthenticated ambient surface: PresetListen resolves to External authority
+// even for a claim that matches the operator identity, so an ambient wake-phrase
+// command can never wield operator capability. The contrast with PresetChannel (the
+// same operator claim resolves to Operator) is what makes the posture load-bearing:
+// routing a mic turn through the channel preset instead would silently grant it
+// operator authority.
+func TestPresetListen_PinsAmbientExternalAuthority(t *testing.T) {
+	sec := core.DefaultClaimSecurityConfig()
+	operatorClaim := &ChannelClaimContext{
+		SenderID: "owner", ChatID: "owner", Platform: "listen",
+		OperatorSenderIDs: []string{"owner"},
+	}
+
+	listen := ResolveSecurityClaim(PresetListen("listen").AuthorityMode, operatorClaim, sec)
+	if listen.Authority != core.AuthorityExternal {
+		t.Fatalf("listen preset must pin External authority regardless of claim; got %v", listen.Authority)
+	}
+	if listen.Ceiling != core.AuthorityExternal {
+		t.Fatalf("ambient surface ceiling must not permit escalation; got %v", listen.Ceiling)
+	}
+
+	channel := ResolveSecurityClaim(PresetChannel("listen").AuthorityMode, operatorClaim, sec)
+	if channel.Authority != core.AuthorityOperator {
+		t.Fatalf("guard assumption: the channel preset would grant this operator claim Operator; got %v", channel.Authority)
+	}
+}
+
 // TestResolveSecurityClaim_DefaultPreservesBehavior proves that passing the
 // default config preserves today's behavior: an allowlisted sender resolves to
 // Peer (the capability-preserving requirement).

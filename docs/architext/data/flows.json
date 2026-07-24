@@ -20,7 +20,7 @@
           "from": "daemon-runtime",
           "to": "listen-session",
           "action": "start the listen session on boot",
-          "summary": "When [listen] is enabled, the daemon builds the session (capture provider, the configured voice transcriber, and the pipeline dispatcher) and runs it joined to the daemon WaitGroup for clean shutdown.",
+          "summary": "When [listen] is enabled, the daemon builds the session (the OS-gated macOS-only capture provider, the configured voice transcriber, and the pipeline dispatcher) and runs it joined to the daemon WaitGroup for clean shutdown. A non-macOS daemon or an unbuildable transcriber fails loud instead of starting. The 'listen session started' line is emitted only when a capture stream actually opens, not the instant the goroutine is scheduled.",
           "data": [
             "runtime-config"
           ]
@@ -122,7 +122,7 @@
           "from": "listen-session",
           "to": "pipeline-ingress",
           "action": "dispatch one pipeline.Input to the runner",
-          "summary": "Exactly one Input per wake utterance enters the pipeline through the same seam as connector messages.",
+          "summary": "Exactly one Input per wake utterance enters the pipeline through the same seam as connector messages, under the ambient-microphone preset (PresetListen): an unauthenticated surface pinned to the least authority so an ambient wake-phrase command can never escalate.",
           "data": [
             "operator-input"
           ]
@@ -144,10 +144,13 @@
         "The loop reaches the pipeline ONLY through mediaingress.Prepare -> pipeline.Input -> the runner; there is no second, channel-specific ingestion path.",
         "Wake matching is fail-closed: only an exact wake-phrase hit dispatches a turn.",
         "A transcription failure drops the segment; a transcript is never fabricated.",
-        "A capture start-up failure or a channel that closes while still active is retried with an idle backoff, never a silent stop."
+        "A capture start-up failure or a channel that closes while still active is retried with an idle backoff, never a silent stop.",
+        "An in-progress voiced run is flushed when the capture stream ends (capture death or shutdown), so a mid-utterance segment is not silently dropped on restart.",
+        "The mic turn runs under the ambient-microphone preset (least authority, non-escalatable ceiling): an unauthenticated ambient speaker can never wield operator or peer capability."
       ],
       "failureBehavior": [
-        "Capture failure: log the typed cause, wait the idle backoff, and retry the capture stream.",
+        "Non-macOS daemon or unbuildable transcriber: fail loud at startup (logged and reported to the error bus), the loop is not started, and no success line is logged.",
+        "Capture failure: log the typed cause, wait the idle backoff, and retry the capture stream; an in-progress voiced run is flushed before the retry so it is not lost.",
         "Transcription failure: drop the segment and continue listening.",
         "Wake miss: no turn, no dispatch."
       ],
@@ -160,7 +163,8 @@
       ],
       "knownGaps": [
         "Transcription is per complete segment, not streaming: the loop waits for the segmenter to close a voiced run before transcribing, so there is no partial/interim transcript or barge-in.",
-        "The capture node cannot distinguish a mid-stream ffmpeg death from clean EOF (see the realtime-audio-capture flow); the loop conservatively treats every channel-close-while-active as a failure and retries, which also retries a legitimate clean end of a finite source."
+        "The capture node cannot distinguish a mid-stream ffmpeg death from clean EOF (see the realtime-audio-capture flow); the loop conservatively treats every channel-close-while-active as a failure and retries, which also retries a legitimate clean end of a finite source.",
+        "There is no speaker authentication: the loop cannot distinguish the operator from any other audible source (a bystander, a TV, a smart speaker) that speaks the wake phrase. This residual is bounded rather than closed by pinning every mic turn to the least authority (ambient/External, non-escalatable), so an ambient command is limited to what an anonymous external caller can do; per-speaker verification or a per-install wake secret would be needed to close it and is deferred as a distinct capability, not a defect in this flow."
       ]
     },
     {
