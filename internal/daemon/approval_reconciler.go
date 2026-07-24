@@ -14,6 +14,7 @@ import (
 
 	"roboticus/internal/agent/policy"
 	"roboticus/internal/db"
+	"roboticus/internal/listen"
 	"roboticus/internal/pipeline"
 )
 
@@ -109,6 +110,21 @@ func (d *Daemon) resumeDeniedTurn(ctx context.Context, repo *db.ApprovalsReposit
 	d.finishResume(ctx, repo, row, policy.ApprovalStatus(row.Status))
 }
 
+// resumePresetFor selects the pipeline preset a parked approval resumes under, from the origin
+// platform of the turn that parked it.
+//
+// A listen-origin turn MUST resume under PresetListen so the AuthorityAmbient pin
+// (Ceiling=External, can never rise) survives the resume. Resuming it under PresetChannel loses that
+// pin: the channel-nil branch resolves to External today only because a listen turn records no
+// requester sender, but its CEILING rises External->Operator, so the ambient safety would rest on an
+// unguarded invariant rather than the explicit ambient ceiling.
+func resumePresetFor(platform string) pipeline.Config {
+	if platform == listen.ListenPlatform {
+		return pipeline.PresetListen(platform)
+	}
+	return pipeline.PresetChannel(platform)
+}
+
 // finishResume restores the decision into the in-memory manager (empty after a restart), re-runs the
 // suspended turn with the gated call seeded, and delivers the answer to the session's origin channel.
 // Shared by the approved and denied/timed_out paths.
@@ -118,7 +134,7 @@ func (d *Daemon) finishResume(ctx context.Context, repo *db.ApprovalsRepository,
 	}
 
 	platform, chatID := sessionScope(ctx, d.store, row.SessionID)
-	cfg := pipeline.PresetChannel(platform)
+	cfg := resumePresetFor(platform)
 	// Resume the EXACT session by id, not by channel scope (the scope lookup is only for delivery).
 	cfg.SessionResolution = pipeline.SessionFromBody
 	// Rebuild the ORIGINAL requester's claim. A resume CONTINUES that turn, so it must carry that
