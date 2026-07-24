@@ -203,6 +203,12 @@ func registerBuiltinTools(tools *agent.ToolRegistry, cfg *core.Config, store *db
 		tools.Register(&agenttools.BrowserCloseTabTool{})
 	}
 
+	// Camera capture: expose camera_capture only when the operator enables the runtime
+	// camera and its provider is available. Gated so a disabled camera advertises no
+	// tool, which is what makes "take a photo on user direction only" structural -- there
+	// is no other capture path in the request loop.
+	registerCameraTool(tools, buildCameraService(cfg.Camera))
+
 	// Key-safety: register the operator's keystore values as scrub-literals so RedactSecrets removes any
 	// that leak into (a) browser read/eval OUTPUT a page echoes back, and (b) TOOL-INPUT persisted to a
 	// durable sink (state.db tool_calls, approval rows, diagnostics — the D2 redaction chokepoint). This

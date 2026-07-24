@@ -3762,6 +3762,57 @@
       ]
     },
     {
+      "id": "camera-capture-tool",
+      "type": "module",
+      "name": "camera_capture agent tool",
+      "summary": "The agent-facing tool over the runtime camera-capture-service. It lets the model take a single still photo when the user asks, and only then: there is no other capture path in the request loop, so on-user-direction-only is structural rather than a policy the model must remember.",
+      "responsibilities": [
+        "Wrap camera-capture-service as a single-frame capture tool the model calls only because the user asked for a photo.",
+        "Deliver the captured frame into context as a canonical camera_frame content part (base64-inlined), the same representation a user-sent image carries, reusing the service's one frame-to-ContentPart conversion rather than duplicating base64/mime logic.",
+        "Fail loud: a disabled camera, missing provider, or capture error returns a clear tool error, never a fabricated or empty frame.",
+        "Be advertised only when the operator enables the camera and its provider is available, so a disabled camera exposes no capture path."
+      ],
+      "owner": "internal/agent/tools",
+      "sourcePaths": [
+        "internal/agent/tools/camera_capture.go",
+        "internal/camera/wiring.go",
+        "internal/daemon/daemon_tools.go"
+      ],
+      "runtime": "Go module (in-daemon)",
+      "interfaces": [
+        "camera_capture"
+      ],
+      "dataHandled": [
+        "media-capture",
+        "operator-input"
+      ],
+      "security": [
+        "camera_capture declares RiskDangerous so the authority gate routes it through approval like other state-touching tools; it is not special-cased.",
+        "The captured frame is agent_captured provenance, distinct from a user-supplied image, and carries the operator's consent and retention decisions."
+      ],
+      "observability": [
+        "tool_calls ledger records the capture; the frame's provider, device, dimensions, size, and latency come from the camera service."
+      ],
+      "verification": [
+        "internal/agent/tools camera_capture tests (image content part, fail-loud errors, approval-routing risk)",
+        "internal/daemon camera tool wiring tests (gated on enable, absent when unavailable)"
+      ],
+      "dependencies": [
+        "camera-capture-service",
+        "turn-policy-engine"
+      ],
+      "relatedFlows": [
+        "media-turn"
+      ],
+      "knownRisks": [
+        "media-privacy"
+      ],
+      "relatedDecisions": [
+        "canonical-multimodal-parts",
+        "voice-camera-runtime-services"
+      ]
+    },
+    {
       "id": "config-doc-generator",
       "type": "module",
       "name": "Config reference generator",
