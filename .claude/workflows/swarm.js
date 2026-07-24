@@ -18,15 +18,33 @@ export const meta = {
 // args.skeptics    (number) - adversarial voters per finding (default 5)
 // args.includePerformance (bool) - add a performance lens (default false)
 // args.gate        (string) - the shell gate a fix must keep green (default the repo's just lint + go test)
-const task = (args && args.task) || ''
-const reviewOnly = /^review-only:/i.test(task)
-const base = (args && args.base) || ''
-const maxRounds = (args && args.maxRounds) || 3
-const skeptics = (args && args.skeptics) || 5
-const includePerformance = !!(args && args.includePerformance)
-const gate = (args && args.gate) || 'just lint && go test -timeout 20m ./...'
+// The runtime sometimes delivers `args` as a JSON-encoded STRING rather than a parsed object
+// (observed for longer arg payloads), which left args.task undefined and failed the run at the
+// guard below. Accept either: parse a string, unwrap a common { args: {...} } / { input: {...} }
+// nesting, and only then read fields. This is the fix that makes /swarm robust to how args arrive.
+let A = args
+if (typeof A === 'string') {
+  const s = A.trim()
+  if (!s) throw new Error('swarm: args was an empty string; pass { task, base, ... }')
+  try { A = JSON.parse(s) } catch (e) {
+    throw new Error('swarm: args arrived as a string that is not JSON (' + e.message + '); first 80 chars: ' + s.slice(0, 80))
+  }
+}
+if (A && typeof A === 'object' && A.args && typeof A.args === 'object') A = A.args
+if (A && typeof A === 'object' && A.input && typeof A.input === 'object') A = A.input
 
-if (!task) throw new Error('swarm: args.task is required')
+const task = (A && A.task) || ''
+const reviewOnly = /^review-only:/i.test(task)
+const base = (A && A.base) || ''
+const maxRounds = (A && A.maxRounds) || 3
+const skeptics = (A && A.skeptics) || 5
+const includePerformance = !!(A && A.includePerformance)
+const gate = (A && A.gate) || 'just lint && go test -timeout 20m ./...'
+
+if (!task) {
+  const shape = typeof args + (args && typeof args === 'object' ? ' keys=' + Object.keys(args).join(',') : '')
+  throw new Error('swarm: args.task is required (received args as ' + shape + ')')
+}
 if (!base) throw new Error('swarm: args.base is required (caller supplies the commit reviewers diff against)')
 
 // ---- schemas --------------------------------------------------------------
