@@ -64,6 +64,13 @@ type ContentPart struct {
 	Retention  string `json:"retention,omitempty"`   // unknown, ephemeral, persisted, redacted.
 	Redacted   bool   `json:"redacted,omitempty"`
 
+	// Backend and Model name the engine that produced a transcribed or synthesized
+	// media part (e.g. the STT backend and model for an audio_ref), so a turn record
+	// names which engine produced it rather than discarding that provenance. Empty
+	// when the producing engine is unknown or not applicable.
+	Backend string `json:"backend,omitempty"`
+	Model   string `json:"model,omitempty"`
+
 	// Text content (type=text).
 	Text string `json:"text,omitempty"`
 

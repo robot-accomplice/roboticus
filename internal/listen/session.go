@@ -22,6 +22,12 @@ const (
 	// leaves RetryBackoff unset. The session stays idle across the backoff rather
 	// than exiting, so a transient capture failure self-heals.
 	defaultRetryBackoff = 2 * time.Second
+	// defaultHandleTimeout bounds one segment's transcribe-plus-dispatch when a
+	// request leaves HandleTimeout unset, so a hung transcriber or a stalled pipeline
+	// run cannot block the capture loop forever. The capture loop resumes reading
+	// frames once the deadline fires, and the abandoned segment is logged, not
+	// fabricated into a transcript.
+	defaultHandleTimeout = 300 * time.Second
 	// transcriptLogLimit bounds a transcript logged for diagnostics so a long
 	// utterance cannot flood the log.
 	transcriptLogLimit = 256
@@ -54,6 +60,10 @@ type Config struct {
 	// RetryBackoff is the idle wait between capture retries. Zero uses
 	// defaultRetryBackoff.
 	RetryBackoff time.Duration
+	// HandleTimeout bounds one segment's transcribe-plus-dispatch so a hung
+	// transcriber or a stalled pipeline run cannot block the capture loop forever.
+	// Zero uses defaultHandleTimeout.
+	HandleTimeout time.Duration
 }
 
 // Deps are the collaborators a Session drives: the capture provider, the
@@ -154,18 +164,23 @@ func (s *Session) flush(ctx context.Context, seg *Segmenter) {
 // handleSegment transcribes one closed speech segment, matches the wake phrase,
 // and on a hit dispatches ONE pipeline.Input built from the mediaingress.Result.
 // A transcription failure drops the segment (logged) rather than fabricating a
-// transcript; a wake miss is a fail-closed no-op.
-func (s *Session) handleSegment(ctx context.Context, segment []int16) {
+// transcript; a wake miss is a fail-closed no-op. The whole transcribe-plus-dispatch
+// runs under a bounded deadline so a hung transcriber or a stalled pipeline run
+// cannot block the capture loop forever: on timeout the work returns, the segment
+// is logged as abandoned, and the loop resumes reading frames.
+func (s *Session) handleSegment(parent context.Context, segment []int16) {
 	if len(segment) == 0 {
 		return
 	}
-	wav := encodeWAV(segment, s.sampleRate(), s.channels())
-	result, err := s.deps.Transcriber.Transcribe(ctx, voice.TranscriptionRequest{
-		Audio:         wav,
+	ctx, cancel := context.WithTimeout(parent, s.handleTimeout())
+	defer cancel()
+	req := voice.TranscriptionRequest{
+		Audio:         encodeWAV(segment, s.sampleRate(), s.channels()),
 		Format:        voice.AudioWav,
 		SourceChannel: llm.SourceVoice,
 		StorageRef:    voice.CurrentTurnStorageRef,
-	})
+	}
+	result, err := s.deps.Transcriber.Transcribe(ctx, req)
 	if err != nil {
 		log.Warn().Err(err).Str("platform", s.cfg.Platform).Msg("listen segment transcription failed; dropping segment")
 		return
@@ -174,30 +189,57 @@ func (s *Session) handleSegment(ctx context.Context, segment []int16) {
 	if !matched {
 		return
 	}
-	if err := s.dispatch(ctx, remainder); err != nil {
+	if err := s.dispatch(ctx, req, result, remainder); err != nil {
 		log.Error().Err(err).Str("platform", s.cfg.Platform).Msg("listen dispatch failed")
 	}
+}
+
+// handleTimeout resolves the per-segment transcribe-plus-dispatch deadline: the
+// configured value, or the shipped default when unset.
+func (s *Session) handleTimeout() time.Duration {
+	if s.cfg.HandleTimeout > 0 {
+		return s.cfg.HandleTimeout
+	}
+	return defaultHandleTimeout
 }
 
 // dispatch routes the wake-stripped remainder into the pipeline through the one
 // canonical seam: mediaingress.Prepare produces the pipeline-facing Result, and
 // the Input is built from that Result rather than by hand-filling fields that
-// bypass Prepare.
-func (s *Session) dispatch(ctx context.Context, remainder string) error {
+// bypass Prepare. The transcription's engine provenance (backend and model) is
+// logged and attached to the dispatched turn as an audio content part, so an
+// operator auditing the turn can tell which STT engine produced the ambient
+// transcript (whether it was transcribed on-device or sent to a cloud endpoint).
+func (s *Session) dispatch(ctx context.Context, req voice.TranscriptionRequest, result *voice.TranscriptionResult, remainder string) error {
 	prepared, err := mediaingress.Prepare(ctx, s.deps.Core, remainder, nil)
 	if err != nil {
 		return fmt.Errorf("media ingress failed: %w", err)
 	}
 	log.Info().
 		Str("platform", s.cfg.Platform).
+		Str("stt_backend", result.Backend).
+		Str("stt_model", result.Model).
 		Str("utterance", textutil.TruncateBytes(prepared.Content, transcriptLogLimit)).
 		Msg("listen wake hit; dispatching turn")
 	return s.deps.Dispatch(ctx, pipeline.Input{
 		Content:      prepared.Content,
-		ContentParts: prepared.Parts,
+		ContentParts: append(prepared.Parts, provenancePart(req, result)),
 		Platform:     s.cfg.Platform,
 		AgentName:    s.cfg.AgentName,
 	})
+}
+
+// provenancePart builds the audio content part that records the transcription's
+// engine provenance (backend and model, populated by voice.AudioContentPart) on
+// the dispatched turn. Its transcript text is cleared: the actionable, wake-
+// stripped remainder is already the turn's Content, so this part records who
+// transcribed the audio without re-injecting the raw transcript (including the
+// wake phrase) into the model prompt.
+func provenancePart(req voice.TranscriptionRequest, result *voice.TranscriptionResult) llm.ContentPart {
+	part := voice.AudioContentPart(req, result)
+	part.Text = ""
+	part.Name = ListenPlatform + "-utterance." + string(voice.AudioWav)
+	return part
 }
 
 // idleBackoff waits the configured backoff or until the context is cancelled. It

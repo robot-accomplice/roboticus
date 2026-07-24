@@ -53,7 +53,7 @@
           "to": "listen-session",
           "action": "gate with the VAD and segment voiced runs",
           "kind": "process",
-          "summary": "The pure voice-activity detector classifies each frame by energy and zero-crossings; the segmenter accumulates a voiced run and closes it once silence outlasts the hangover, so a brief mid-utterance pause does not split the utterance.",
+          "summary": "The pure voice-activity detector classifies each frame by energy and zero-crossings; the segmenter accumulates a voiced run and closes it once silence outlasts the hangover, so a brief mid-utterance pause does not split the utterance. The run is also force-closed once it reaches a configured maximum sample count (max_segment_seconds), so a continuous or falsely-voiced source (music, a TV, ambient talk that never drops below the thresholds) cannot grow the segment buffer without bound.",
           "data": [
             "media-capture"
           ]
@@ -63,7 +63,7 @@
           "from": "listen-session",
           "to": "stt-service",
           "action": "transcribe the closed segment",
-          "summary": "The closed segment is wrapped in a canonical WAV header and handed to the injected voice.Transcriber (the whisper sidecar when configured).",
+          "summary": "The closed segment is wrapped in a canonical WAV header and handed to the injected voice.Transcriber. The always-on listen loop defaults its STT engine to a LOCAL on-device engine ([listen] stt_backend resolves an unset value to 'local' -> whisper.cpp, or the macOS Speech helper on darwin), NOT the cloud [voice] default, so ambient audio never leaves the machine unless the operator explicitly sets [listen] stt_backend to a cloud engine; the whisper sidecar, when enabled, is the transcriber regardless. The whole transcribe-plus-dispatch runs under a bounded per-segment deadline (handle_timeout_seconds) so a hung transcriber or a stalled pipeline run cannot block the capture loop forever.",
           "data": [
             "media-capture",
             "operator-input"
@@ -122,7 +122,7 @@
           "from": "listen-session",
           "to": "pipeline-ingress",
           "action": "dispatch one pipeline.Input to the runner",
-          "summary": "Exactly one Input per wake utterance enters the pipeline through the same seam as connector messages, under the ambient-microphone preset (PresetListen): an unauthenticated surface pinned to the least authority so an ambient wake-phrase command can never escalate.",
+          "summary": "Exactly one Input per wake utterance enters the pipeline through the same seam as connector messages, under the ambient-microphone preset (PresetListen): an unauthenticated surface pinned to the least authority so an ambient wake-phrase command can never escalate. The transcription's engine provenance (backend and model) is logged and attached to the dispatched turn as an audio content part, so an operator auditing the turn can tell which STT engine produced the transcript (on-device or a cloud endpoint).",
           "data": [
             "operator-input"
           ]
@@ -146,16 +146,21 @@
         "A transcription failure drops the segment; a transcript is never fabricated.",
         "A capture start-up failure or a channel that closes while still active is retried with an idle backoff, never a silent stop.",
         "An in-progress voiced run is flushed when the capture stream ends (capture death or shutdown), so a mid-utterance segment is not silently dropped on restart.",
-        "The mic turn runs under the ambient-microphone preset (least authority, non-escalatable ceiling): an unauthenticated ambient speaker can never wield operator or peer capability."
+        "The mic turn runs under the ambient-microphone preset (least authority, non-escalatable ceiling): an unauthenticated ambient speaker can never wield operator or peer capability.",
+        "The segment buffer is bounded: a voiced run force-closes at a configured maximum sample count, so a continuous or falsely-voiced source cannot grow it without bound.",
+        "The always-on loop transcribes on-device by default: STT defaults to a local engine, so ambient audio is not streamed to a cloud endpoint unless the operator explicitly opts in.",
+        "Transcribe-plus-dispatch is bounded by a per-segment deadline, so a hung transcriber or a stalled pipeline run cannot stall the capture loop indefinitely.",
+        "Every dispatched turn names the STT engine that produced its transcript (logged and attached to the turn as an audio content part)."
       ],
       "failureBehavior": [
         "Non-macOS daemon or unbuildable transcriber: fail loud at startup (logged and reported to the error bus), the loop is not started, and no success line is logged.",
         "Capture failure: log the typed cause, wait the idle backoff, and retry the capture stream; an in-progress voiced run is flushed before the retry so it is not lost.",
         "Transcription failure: drop the segment and continue listening.",
+        "Hung transcriber or stalled pipeline run: the per-segment deadline fires, the segment is abandoned (logged, never fabricated), and the loop resumes reading frames.",
         "Wake miss: no turn, no dispatch."
       ],
       "observability": [
-        "Wake hits, dropped segments, typed capture failures and retries, and the truncated dispatched utterance."
+        "Wake hits, dropped segments, typed capture failures and retries, the STT engine (backend and model) of each dispatched turn, and the truncated dispatched utterance."
       ],
       "verification": [
         "Scripted-capture session test with a fake provider and fake transcriber: a wake hit dispatches one input through Prepare, a wake miss dispatches nothing, and a capture start-up failure retries staying idle",

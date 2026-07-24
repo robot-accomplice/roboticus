@@ -300,7 +300,26 @@ func AudioContentPart(req TranscriptionRequest, result *TranscriptionResult) llm
 		Consent:    llm.ConsentGranted,
 		Retention:  llm.RetentionEphemeral,
 		Text:       transcriptSummary(result),
+		Backend:    transcriptBackend(result),
+		Model:      transcriptModel(result),
 	}
+}
+
+// transcriptBackend and transcriptModel surface the STT engine that produced a
+// transcript onto the content part, so a turn record names the engine instead of
+// discarding it. They are nil-safe: an absent result names no engine.
+func transcriptBackend(result *TranscriptionResult) string {
+	if result == nil {
+		return ""
+	}
+	return result.Backend
+}
+
+func transcriptModel(result *TranscriptionResult) string {
+	if result == nil {
+		return ""
+	}
+	return result.Model
 }
 
 func transcriptSummary(result *TranscriptionResult) string {

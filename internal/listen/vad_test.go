@@ -106,6 +106,39 @@ func TestSegmenter_HangoverKeepsBriefPauseInOneSegment(t *testing.T) {
 	}
 }
 
+// A continuous or falsely-voiced source that never drops below the VAD thresholds
+// for longer than the hangover would otherwise keep the run active forever, growing
+// the buffer without bound until the process runs out of memory. The sample cap must
+// force-close the segment so the buffer is bounded regardless of how long the source
+// stays voiced. Without the cap this test never sees a close and the buffer grows past
+// the ceiling.
+func TestSegmenter_ForceClosesAtMaxSegmentSamples(t *testing.T) {
+	frameLen := 160
+	cfg := testVADConfig()
+	// Two frames' worth of samples: the run must close on or before it exceeds this.
+	cfg.MaxSegmentSamples = 2 * frameLen
+	seg := NewSegmenter(cfg)
+
+	// Feed far more contiguous voiced frames than the cap allows; a force-close must
+	// happen, and no buffered segment may ever exceed the cap.
+	closed := false
+	for i := 0; i < 100; i++ {
+		out, done := seg.Push(speechFrame(frameLen))
+		if done {
+			closed = true
+			if len(out) > cfg.MaxSegmentSamples {
+				t.Fatalf("force-closed segment exceeded the cap: got %d samples, cap %d", len(out), cfg.MaxSegmentSamples)
+			}
+			if len(seg.buffer) != 0 {
+				t.Fatalf("buffer must be reset after a force-close: still holds %d samples", len(seg.buffer))
+			}
+		}
+	}
+	if !closed {
+		t.Fatal("a continuous voiced source must force-close the segment at the sample cap, not grow the buffer without bound")
+	}
+}
+
 func TestSegmenter_FlushWithoutSpeechEmitsNothing(t *testing.T) {
 	seg := NewSegmenter(testVADConfig())
 	seg.Push(silentFrame(160))

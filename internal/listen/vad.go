@@ -21,6 +21,12 @@ type VADConfig struct {
 	// a speech run before the segment is considered ended, so a brief pause
 	// mid-utterance does not split one utterance into two segments.
 	HangoverFrames int
+	// MaxSegmentSamples caps the number of buffered samples one voiced run may reach
+	// before it is force-closed, bounding the segment buffer so a continuous or
+	// falsely-voiced source (music, a TV, ambient talk that never drops below the
+	// thresholds for longer than the hangover) cannot grow it without bound until
+	// the process runs out of memory. A non-positive value disables the cap.
+	MaxSegmentSamples int
 }
 
 // DetectSpeech reports whether one PCM frame is voiced. It is a pure function of
@@ -72,6 +78,9 @@ func (s *Segmenter) Push(frame []int16) ([]int16, bool) {
 		s.active = true
 		s.silenceRun = 0
 		s.buffer = append(s.buffer, frame...)
+		if s.overCap() {
+			return s.close(), true
+		}
 		return nil, false
 	}
 	if !s.active {
@@ -81,10 +90,17 @@ func (s *Segmenter) Push(frame []int16) ([]int16, bool) {
 	// brief pause) until the hangover is exceeded, then close the segment.
 	s.buffer = append(s.buffer, frame...)
 	s.silenceRun++
-	if s.silenceRun > s.cfg.HangoverFrames {
+	if s.silenceRun > s.cfg.HangoverFrames || s.overCap() {
 		return s.close(), true
 	}
 	return nil, false
+}
+
+// overCap reports whether the buffered segment has reached the configured maximum
+// sample count, forcing a close so a continuous or falsely-voiced source cannot
+// grow the buffer without bound. A non-positive cap disables the check.
+func (s *Segmenter) overCap() bool {
+	return s.cfg.MaxSegmentSamples > 0 && len(s.buffer) >= s.cfg.MaxSegmentSamples
 }
 
 // Flush emits any in-progress voiced run at stream end. It returns the segment

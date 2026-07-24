@@ -2,6 +2,25 @@ package core
 
 import "time"
 
+const (
+	// DefaultListenMaxSegmentSeconds bounds how long one voiced run may grow before
+	// the segmenter force-closes it, so a continuous or falsely-voiced source (music,
+	// a TV, ambient talk that never drops below the VAD thresholds) cannot grow the
+	// segment buffer without bound until the process runs out of memory.
+	DefaultListenMaxSegmentSeconds = 30
+	// DefaultListenHandleTimeoutSeconds bounds one segment's transcribe-plus-dispatch
+	// so a hung transcriber or a stalled pipeline run cannot block the capture loop
+	// forever. It is generous enough not to abandon a legitimately slow local turn.
+	DefaultListenHandleTimeoutSeconds = 300
+	// DefaultListenSTTBackend is the always-on listen loop's default speech-to-text
+	// engine. It is LOCAL, not the cloud [voice] default: an always-on ambient
+	// microphone transcribes on-device by default so captured audio never leaves the
+	// machine without an explicit operator opt-in. "local" resolves to the
+	// platform-appropriate local engine (whisper.cpp, or the macOS Speech helper on
+	// darwin) in voice.NormalizeBackend.
+	DefaultListenSTTBackend = "local"
+)
+
 // ListenConfig holds always-on local listening settings: the daemon starts a
 // capture -> VAD -> wake -> pipeline loop (internal/listen) when Enabled. Every
 // tuning field is config-driven with a zero-means-default resolver (the Effective
@@ -32,6 +51,21 @@ type ListenConfig struct {
 	// RetryBackoffSeconds is the idle wait between capture retries after a capture
 	// failure. 0 uses DefaultListenRetryBackoffSeconds.
 	RetryBackoffSeconds int `json:"retry_backoff_seconds,omitempty" toml:"retry_backoff_seconds" mapstructure:"retry_backoff_seconds"`
+	// MaxSegmentSeconds caps how long one voiced run may grow before the segmenter
+	// force-closes it, bounding the segment buffer so a continuous or falsely-voiced
+	// source cannot grow it without bound. 0 uses DefaultListenMaxSegmentSeconds.
+	MaxSegmentSeconds int `json:"max_segment_seconds,omitempty" toml:"max_segment_seconds" mapstructure:"max_segment_seconds"`
+	// HandleTimeoutSeconds bounds one segment's transcribe-plus-dispatch so a hung
+	// transcriber or a stalled pipeline run cannot block the capture loop forever.
+	// 0 uses DefaultListenHandleTimeoutSeconds.
+	HandleTimeoutSeconds int `json:"handle_timeout_seconds,omitempty" toml:"handle_timeout_seconds" mapstructure:"handle_timeout_seconds"`
+	// STTBackend selects the speech-to-text engine the always-on listen loop
+	// transcribes through. Empty resolves to DefaultListenSTTBackend ("local"), the
+	// platform-appropriate on-device engine, NOT the cloud [voice] default: an
+	// always-on ambient microphone transcribes locally by default so captured audio
+	// never leaves the machine without an explicit opt-in. An operator who
+	// deliberately wants cloud STT for the listen loop sets this to "openai"/"cloud".
+	STTBackend string `json:"stt_backend,omitempty" toml:"stt_backend" mapstructure:"stt_backend"`
 }
 
 // EffectiveWakePhrase resolves the wake phrase: the operator's value when set,
@@ -90,6 +124,33 @@ func (c ListenConfig) EffectiveRetryBackoff() time.Duration {
 		seconds = DefaultListenRetryBackoffSeconds
 	}
 	return time.Duration(seconds) * time.Second
+}
+
+// EffectiveMaxSegmentSeconds resolves the maximum voiced-run duration in seconds.
+func (c ListenConfig) EffectiveMaxSegmentSeconds() int {
+	if c.MaxSegmentSeconds > 0 {
+		return c.MaxSegmentSeconds
+	}
+	return DefaultListenMaxSegmentSeconds
+}
+
+// EffectiveHandleTimeout resolves the per-segment transcribe-plus-dispatch timeout.
+func (c ListenConfig) EffectiveHandleTimeout() time.Duration {
+	seconds := c.HandleTimeoutSeconds
+	if seconds <= 0 {
+		seconds = DefaultListenHandleTimeoutSeconds
+	}
+	return time.Duration(seconds) * time.Second
+}
+
+// EffectiveSTTBackend resolves the listen loop's speech-to-text engine, defaulting
+// to the local on-device engine rather than the cloud [voice] default so ambient
+// audio stays on-device unless the operator explicitly opts into a cloud backend.
+func (c ListenConfig) EffectiveSTTBackend() string {
+	if c.STTBackend != "" {
+		return c.STTBackend
+	}
+	return DefaultListenSTTBackend
 }
 
 // ChannelsConfig holds channel adapter settings.

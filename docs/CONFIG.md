@@ -210,59 +210,59 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `revenue_swap.chains[].target_contract_address` | string | `unset` | n/a | Token contract revenue is swapped into on this chain. | `config_subsystems.go:339` |
 | `revenue_swap.chains[].swap_contract_address` | string | `unset` | n/a | Swap/router contract used on this chain. | `config_subsystems.go:341` |
 
-## `[channels]`: ChannelsConfig (`config_channels.go:98`)
+## `[channels]`: ChannelsConfig (`config_channels.go:159`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `telegram.enabled` | bool | `false` | n/a | Turns the Telegram adapter on. | `config_channels.go:124` |
-| `telegram.token_ref` | string | `unset` | n/a | Names the keystore entry holding the bot token. Tokens are never read from the environment or stored in config. | `config_channels.go:127` |
-| `telegram.allowed_chat_ids` | []int64 | `[]` | n/a | Restricts which Telegram chat ids may reach the agent. Empty allows none. | `config_channels.go:129` |
-| `telegram.poll_timeout_seconds` | int | `0` | n/a | Long-poll timeout used when webhook_mode is false. | `config_channels.go:131` |
-| `telegram.webhook_mode` | bool | `false` | n/a | Receives updates via webhook instead of long polling; requires webhook_path. | `config_channels.go:133` |
-| `telegram.webhook_path` | string | `unset` | n/a | HTTP path the webhook is served on (with webhook_mode). | `config_channels.go:135` |
-| `telegram.webhook_secret` | string | `unset` | n/a | Shared secret Telegram must present on webhook calls (with webhook_mode). | `config_channels.go:137` |
-| `whatsapp.enabled` | bool | `false` | n/a | Turns the WhatsApp adapter on. | `config_channels.go:143` |
-| `whatsapp.token_ref` | string | `unset` | n/a | Names the keystore entry holding the Cloud API access token. Tokens are never read from the environment or stored in config. | `config_channels.go:146` |
-| `whatsapp.phone_number_id` | string | `unset` | n/a | WhatsApp Cloud API phone-number id messages are sent from. | `config_channels.go:148` |
-| `whatsapp.verify_token` | string | `unset` | n/a | Token Meta echoes during webhook verification. | `config_channels.go:150` |
-| `whatsapp.allowed_numbers` | []string | `[]` | n/a | Restricts which sender numbers may reach the agent. Empty allows none. | `config_channels.go:152` |
-| `whatsapp.app_secret` | string | `unset` | n/a | Meta app secret used to verify the webhook signature. Without it, webhooks are rejected unless allow_unsigned_webhooks is explicitly set. | `config_channels.go:155` |
-| `whatsapp.allow_unsigned_webhooks` | bool | `false` | n/a | Explicit INSECURE dev opt-out: accept webhooks when no app_secret is set. Default false — validation fails closed. | `config_channels.go:158` |
-| `discord.enabled` | bool | `false` | n/a | Turns the Discord adapter on. | `config_channels.go:164` |
-| `discord.token_ref` | string | `unset` | n/a | Names the keystore entry holding the bot token. Tokens are never read from the environment or stored in config. | `config_channels.go:167` |
-| `discord.application_id` | string | `unset` | n/a | Discord application id the bot runs as. | `config_channels.go:169` |
-| `discord.allowed_guild_ids` | []string | `[]` | n/a | Restricts which guilds may reach the agent. Empty allows none. | `config_channels.go:171` |
-| `signal.enabled` | bool | `false` | n/a | Turns the Signal adapter on. | `config_channels.go:177` |
-| `signal.phone_number` | string | `unset` | n/a | Registered Signal number the agent sends from. | `config_channels.go:179` |
-| `signal.daemon_url` | string | `unset` | n/a | Signal-cli daemon endpoint the adapter talks to. | `config_channels.go:181` |
-| `signal.allowed_numbers` | []string | `[]` | n/a | Restricts which sender numbers may reach the agent. Empty allows none. | `config_channels.go:183` |
-| `email.enabled` | bool | `false` | n/a | Turns the email adapter on. | `config_channels.go:189` |
-| `email.imap_host` | string | `unset` | n/a | IMAP server hostname used to receive mail. | `config_channels.go:191` |
-| `email.imap_port` | int | `0` | n/a | IMAP server port. | `config_channels.go:193` |
-| `email.imap_security` | string | `unset` | n/a | Selects the receive-path transport security: auto, tls, or plain. Auto uses implicit TLS for conventional remote ports and plain sockets for local bridge-style endpoints (e.g. Proton Bridge on 127.0.0.1). | `config_channels.go:197` |
-| `email.pop3_host` | string | `unset` | n/a | POP3 server hostname, an alternative to IMAP for receiving mail. | `config_channels.go:199` |
-| `email.pop3_port` | int | `0` | n/a | POP3 server port (with pop3_host). | `config_channels.go:201` |
-| `email.pop3_security` | string | `unset` | n/a | Selects the POP3 transport security: auto, tls, or plain (with pop3_host). | `config_channels.go:203` |
-| `email.smtp_host` | string | `unset` | n/a | SMTP server hostname used to send mail. | `config_channels.go:205` |
-| `email.smtp_port` | int | `0` | n/a | SMTP server port. | `config_channels.go:207` |
-| `email.smtp_security` | string | `unset` | n/a | Selects the send-path transport security (auto, tls, plain, starttls). Local bridges (e.g. Proton Bridge on 127.0.0.1) use starttls. | `config_channels.go:210` |
-| `email.username` | string | `unset` | n/a | Mailbox account name used for IMAP/POP3/SMTP auth. The password is never stored here: it comes from the keystore. | `config_channels.go:213` |
-| `email.from_address` | string | `unset` | n/a | Envelope/from address outgoing mail is sent as. | `config_channels.go:215` |
-| `email.allowed_senders` | []string | `[]` | n/a | Restricts which sender addresses may reach the agent. Empty allows none. | `config_channels.go:217` |
-| `email.poll_interval_seconds` | int | `0` | n/a | How often the mailbox is polled when IMAP IDLE is off. | `config_channels.go:219` |
-| `email.oauth2_token_env` | string | `unset` | n/a | Names the environment variable holding an OAuth2 access token (with use_oauth2). | `config_channels.go:221` |
-| `email.use_oauth2` | bool | `false` | n/a | Authenticates with an OAuth2 token instead of a password. | `config_channels.go:223` |
-| `email.imap_idle_enabled` | bool | `false` | n/a | Uses IMAP IDLE for push delivery instead of interval polling. | `config_channels.go:225` |
-| `voice.enabled` | bool | `false` | n/a | Turns the legacy voice channel adapter on. Prefer the top-level [voice] section. | `config_channels.go:301` |
-| `voice.stt_backend` | string | `unset` | n/a | Selects the speech-to-text backend (legacy; superseded by [voice]). | `config_channels.go:303` |
-| `voice.tts_backend` | string | `unset` | n/a | Selects the text-to-speech backend (legacy; superseded by [voice]). | `config_channels.go:305` |
-| `voice.stt_model` | string | `unset` | n/a | Speech-to-text model name (legacy; superseded by [voice]). | `config_channels.go:307` |
-| `voice.tts_model` | string | `unset` | n/a | Text-to-speech model name (legacy; superseded by [voice]). | `config_channels.go:309` |
-| `voice.tts_voice` | string | `unset` | n/a | Text-to-speech voice name (legacy; superseded by [voice]). | `config_channels.go:311` |
-| `voice.tts_path` | string | `unset` | n/a | Local text-to-speech binary path (legacy; superseded by [voice]). | `config_channels.go:313` |
-| `voice.whisper_path` | string | `unset` | n/a | Whisper.cpp binary path (legacy; superseded by [voice]). | `config_channels.go:315` |
-| `voice.whisper_model_path` | string | `unset` | n/a | Whisper model file path (legacy; superseded by [voice]). | `config_channels.go:317` |
-| `startup_announcements` | []string | `[]` | n/a | Lists the channels on which to announce to the operator that the agent is online when the daemon starts. Empty disables startup announcements. | `config_channels.go:115` |
+| `telegram.enabled` | bool | `false` | n/a | Turns the Telegram adapter on. | `config_channels.go:185` |
+| `telegram.token_ref` | string | `unset` | n/a | Names the keystore entry holding the bot token. Tokens are never read from the environment or stored in config. | `config_channels.go:188` |
+| `telegram.allowed_chat_ids` | []int64 | `[]` | n/a | Restricts which Telegram chat ids may reach the agent. Empty allows none. | `config_channels.go:190` |
+| `telegram.poll_timeout_seconds` | int | `0` | n/a | Long-poll timeout used when webhook_mode is false. | `config_channels.go:192` |
+| `telegram.webhook_mode` | bool | `false` | n/a | Receives updates via webhook instead of long polling; requires webhook_path. | `config_channels.go:194` |
+| `telegram.webhook_path` | string | `unset` | n/a | HTTP path the webhook is served on (with webhook_mode). | `config_channels.go:196` |
+| `telegram.webhook_secret` | string | `unset` | n/a | Shared secret Telegram must present on webhook calls (with webhook_mode). | `config_channels.go:198` |
+| `whatsapp.enabled` | bool | `false` | n/a | Turns the WhatsApp adapter on. | `config_channels.go:204` |
+| `whatsapp.token_ref` | string | `unset` | n/a | Names the keystore entry holding the Cloud API access token. Tokens are never read from the environment or stored in config. | `config_channels.go:207` |
+| `whatsapp.phone_number_id` | string | `unset` | n/a | WhatsApp Cloud API phone-number id messages are sent from. | `config_channels.go:209` |
+| `whatsapp.verify_token` | string | `unset` | n/a | Token Meta echoes during webhook verification. | `config_channels.go:211` |
+| `whatsapp.allowed_numbers` | []string | `[]` | n/a | Restricts which sender numbers may reach the agent. Empty allows none. | `config_channels.go:213` |
+| `whatsapp.app_secret` | string | `unset` | n/a | Meta app secret used to verify the webhook signature. Without it, webhooks are rejected unless allow_unsigned_webhooks is explicitly set. | `config_channels.go:216` |
+| `whatsapp.allow_unsigned_webhooks` | bool | `false` | n/a | Explicit INSECURE dev opt-out: accept webhooks when no app_secret is set. Default false — validation fails closed. | `config_channels.go:219` |
+| `discord.enabled` | bool | `false` | n/a | Turns the Discord adapter on. | `config_channels.go:225` |
+| `discord.token_ref` | string | `unset` | n/a | Names the keystore entry holding the bot token. Tokens are never read from the environment or stored in config. | `config_channels.go:228` |
+| `discord.application_id` | string | `unset` | n/a | Discord application id the bot runs as. | `config_channels.go:230` |
+| `discord.allowed_guild_ids` | []string | `[]` | n/a | Restricts which guilds may reach the agent. Empty allows none. | `config_channels.go:232` |
+| `signal.enabled` | bool | `false` | n/a | Turns the Signal adapter on. | `config_channels.go:238` |
+| `signal.phone_number` | string | `unset` | n/a | Registered Signal number the agent sends from. | `config_channels.go:240` |
+| `signal.daemon_url` | string | `unset` | n/a | Signal-cli daemon endpoint the adapter talks to. | `config_channels.go:242` |
+| `signal.allowed_numbers` | []string | `[]` | n/a | Restricts which sender numbers may reach the agent. Empty allows none. | `config_channels.go:244` |
+| `email.enabled` | bool | `false` | n/a | Turns the email adapter on. | `config_channels.go:250` |
+| `email.imap_host` | string | `unset` | n/a | IMAP server hostname used to receive mail. | `config_channels.go:252` |
+| `email.imap_port` | int | `0` | n/a | IMAP server port. | `config_channels.go:254` |
+| `email.imap_security` | string | `unset` | n/a | Selects the receive-path transport security: auto, tls, or plain. Auto uses implicit TLS for conventional remote ports and plain sockets for local bridge-style endpoints (e.g. Proton Bridge on 127.0.0.1). | `config_channels.go:258` |
+| `email.pop3_host` | string | `unset` | n/a | POP3 server hostname, an alternative to IMAP for receiving mail. | `config_channels.go:260` |
+| `email.pop3_port` | int | `0` | n/a | POP3 server port (with pop3_host). | `config_channels.go:262` |
+| `email.pop3_security` | string | `unset` | n/a | Selects the POP3 transport security: auto, tls, or plain (with pop3_host). | `config_channels.go:264` |
+| `email.smtp_host` | string | `unset` | n/a | SMTP server hostname used to send mail. | `config_channels.go:266` |
+| `email.smtp_port` | int | `0` | n/a | SMTP server port. | `config_channels.go:268` |
+| `email.smtp_security` | string | `unset` | n/a | Selects the send-path transport security (auto, tls, plain, starttls). Local bridges (e.g. Proton Bridge on 127.0.0.1) use starttls. | `config_channels.go:271` |
+| `email.username` | string | `unset` | n/a | Mailbox account name used for IMAP/POP3/SMTP auth. The password is never stored here: it comes from the keystore. | `config_channels.go:274` |
+| `email.from_address` | string | `unset` | n/a | Envelope/from address outgoing mail is sent as. | `config_channels.go:276` |
+| `email.allowed_senders` | []string | `[]` | n/a | Restricts which sender addresses may reach the agent. Empty allows none. | `config_channels.go:278` |
+| `email.poll_interval_seconds` | int | `0` | n/a | How often the mailbox is polled when IMAP IDLE is off. | `config_channels.go:280` |
+| `email.oauth2_token_env` | string | `unset` | n/a | Names the environment variable holding an OAuth2 access token (with use_oauth2). | `config_channels.go:282` |
+| `email.use_oauth2` | bool | `false` | n/a | Authenticates with an OAuth2 token instead of a password. | `config_channels.go:284` |
+| `email.imap_idle_enabled` | bool | `false` | n/a | Uses IMAP IDLE for push delivery instead of interval polling. | `config_channels.go:286` |
+| `voice.enabled` | bool | `false` | n/a | Turns the legacy voice channel adapter on. Prefer the top-level [voice] section. | `config_channels.go:362` |
+| `voice.stt_backend` | string | `unset` | n/a | Selects the speech-to-text backend (legacy; superseded by [voice]). | `config_channels.go:364` |
+| `voice.tts_backend` | string | `unset` | n/a | Selects the text-to-speech backend (legacy; superseded by [voice]). | `config_channels.go:366` |
+| `voice.stt_model` | string | `unset` | n/a | Speech-to-text model name (legacy; superseded by [voice]). | `config_channels.go:368` |
+| `voice.tts_model` | string | `unset` | n/a | Text-to-speech model name (legacy; superseded by [voice]). | `config_channels.go:370` |
+| `voice.tts_voice` | string | `unset` | n/a | Text-to-speech voice name (legacy; superseded by [voice]). | `config_channels.go:372` |
+| `voice.tts_path` | string | `unset` | n/a | Local text-to-speech binary path (legacy; superseded by [voice]). | `config_channels.go:374` |
+| `voice.whisper_path` | string | `unset` | n/a | Whisper.cpp binary path (legacy; superseded by [voice]). | `config_channels.go:376` |
+| `voice.whisper_model_path` | string | `unset` | n/a | Whisper model file path (legacy; superseded by [voice]). | `config_channels.go:378` |
+| `startup_announcements` | []string | `[]` | n/a | Lists the channels on which to announce to the operator that the agent is online when the daemon starts. Empty disables startup announcements. | `config_channels.go:176` |
 
 ## `[security]`: SecurityConfig (`config_types.go:367`)
 
@@ -638,47 +638,50 @@ Defaults below are zero values: each entry is populated per-entry (operator conf
 | `auto_transcribe_audio` | bool | `false` | n/a | Auto-transcribe audio. (with `audio`) | `config_subsystems.go:66` |
 | `auto_describe_images` | bool | `false` | n/a | Auto-describe images. (with `vision`) | `config_subsystems.go:68` |
 
-## `[voice]`: VoiceRuntimeConfig (`config_channels.go:231`)
+## `[voice]`: VoiceRuntimeConfig (`config_channels.go:292`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | Enables runtime voice I/O. | `config_channels.go:233` |
-| `stt_backend` | string | `"openai"` | n/a | STT backend. | `config_channels.go:235` |
-| `tts_backend` | string | `"openai"` | n/a | TTS backend. | `config_channels.go:237` |
-| `stt_model` | string | `"whisper-large-v3"` | n/a | STT model. | `config_channels.go:239` |
-| `stt_locale` | string | `"en-US"` | n/a | BCP-47 recognizer locale (e.g. en-US, fr-FR) handed to the macOS on-device Speech helper's --locale flag. Only the macos_speech backend reads it; other backends ignore it. Empty means en-US. | `config_channels.go:241` |
-| `tts_model` | string | `"tts-1"` | n/a | TTS model. | `config_channels.go:243` |
-| `tts_voice` | string | `"alloy"` | n/a | TTS voice. | `config_channels.go:245` |
-| `tts_path` | string | `unset` | n/a | Local TTS binary path. | `config_channels.go:247` |
-| `api_base_url` | string | `"https://api.openai.com/v1"` | n/a | Voice API base URL. | `config_channels.go:249` |
-| `whisper_path` | string | `unset` | n/a | Whisper.cpp binary. | `config_channels.go:251` |
-| `whisper_model_path` | string | `unset` | n/a | Whisper model file. | `config_channels.go:253` |
-| `whisper_sidecar_enable` | bool | `false` | n/a | Turns on the roboticus-managed whisper.cpp sidecar transcriber, provisioned from the pinned spec in the whisper_sidecar_* fields below. This is a separate seam from WhisperPath/WhisperModelPath, which point at an operator-supplied binary and model instead. When on, the sidecar IS the transcriber and takes precedence over stt_backend; the daemon provisions the pinned model, runs whisper-server on its own loopback port, and attests both that model name and the SHA256 it MEASURED off the provisioned file. The transcriber refuses to send audio to an endpoint that attests no artifact or a different one, so a listener that is not serving the pinned model receives nothing. | `config_channels.go:263` |
-| `whisper_sidecar_repo` | string | `unset` | n/a | HuggingFace repo id the pinned whisper sidecar model is fetched from, e.g. "ggerganov/whisper.cpp" (with whisper_sidecar_enable). | `config_channels.go:266` |
-| `whisper_sidecar_revision` | string | `unset` | n/a | Immutable HuggingFace commit SHA (not a branch name) the pinned whisper sidecar model is resolved at. Required unless whisper_sidecar_url is set instead. | `config_channels.go:270` |
-| `whisper_sidecar_file` | string | `unset` | n/a | File name within the repo for the pinned whisper sidecar model. | `config_channels.go:273` |
-| `whisper_sidecar_sha256` | string | `unset` | n/a | Lowercase hex SHA256 of the pinned whisper sidecar model file's content, verified before the sidecar is allowed to serve it. | `config_channels.go:276` |
-| `whisper_sidecar_url` | string | `unset` | n/a | Exact download URL for the pinned whisper sidecar model, overriding the HuggingFace-derived resolve URL; an alternative to whisper_sidecar_revision for sources addressed by a self-contained URL. The sha256 pin still governs tamper-evidence either way. | `config_channels.go:281` |
-| `whisper_sidecar_model_name` | string | `unset` | n/a | Exact model identifier the whisper sidecar names in every transcript it produces, for forensic traceability. | `config_channels.go:284` |
-| `ffmpeg_path` | string | `unset` | n/a | Ffmpeg binary. | `config_channels.go:286` |
-| `input_device_id` | string | `unset` | n/a | Input device. | `config_channels.go:288` |
-| `output_device_id` | string | `unset` | n/a | Output device. | `config_channels.go:290` |
-| `sample_rate` | int | `16000` | n/a | Sample rate. | `config_channels.go:292` |
-| `min_confidence` | float64 | `0` | n/a | Min STT confidence. | `config_channels.go:294` |
+| `enabled` | bool | `false` | n/a | Enables runtime voice I/O. | `config_channels.go:294` |
+| `stt_backend` | string | `"openai"` | n/a | STT backend. | `config_channels.go:296` |
+| `tts_backend` | string | `"openai"` | n/a | TTS backend. | `config_channels.go:298` |
+| `stt_model` | string | `"whisper-large-v3"` | n/a | STT model. | `config_channels.go:300` |
+| `stt_locale` | string | `"en-US"` | n/a | BCP-47 recognizer locale (e.g. en-US, fr-FR) handed to the macOS on-device Speech helper's --locale flag. Only the macos_speech backend reads it; other backends ignore it. Empty means en-US. | `config_channels.go:302` |
+| `tts_model` | string | `"tts-1"` | n/a | TTS model. | `config_channels.go:304` |
+| `tts_voice` | string | `"alloy"` | n/a | TTS voice. | `config_channels.go:306` |
+| `tts_path` | string | `unset` | n/a | Local TTS binary path. | `config_channels.go:308` |
+| `api_base_url` | string | `"https://api.openai.com/v1"` | n/a | Voice API base URL. | `config_channels.go:310` |
+| `whisper_path` | string | `unset` | n/a | Whisper.cpp binary. | `config_channels.go:312` |
+| `whisper_model_path` | string | `unset` | n/a | Whisper model file. | `config_channels.go:314` |
+| `whisper_sidecar_enable` | bool | `false` | n/a | Turns on the roboticus-managed whisper.cpp sidecar transcriber, provisioned from the pinned spec in the whisper_sidecar_* fields below. This is a separate seam from WhisperPath/WhisperModelPath, which point at an operator-supplied binary and model instead. When on, the sidecar IS the transcriber and takes precedence over stt_backend; the daemon provisions the pinned model, runs whisper-server on its own loopback port, and attests both that model name and the SHA256 it MEASURED off the provisioned file. The transcriber refuses to send audio to an endpoint that attests no artifact or a different one, so a listener that is not serving the pinned model receives nothing. | `config_channels.go:324` |
+| `whisper_sidecar_repo` | string | `unset` | n/a | HuggingFace repo id the pinned whisper sidecar model is fetched from, e.g. "ggerganov/whisper.cpp" (with whisper_sidecar_enable). | `config_channels.go:327` |
+| `whisper_sidecar_revision` | string | `unset` | n/a | Immutable HuggingFace commit SHA (not a branch name) the pinned whisper sidecar model is resolved at. Required unless whisper_sidecar_url is set instead. | `config_channels.go:331` |
+| `whisper_sidecar_file` | string | `unset` | n/a | File name within the repo for the pinned whisper sidecar model. | `config_channels.go:334` |
+| `whisper_sidecar_sha256` | string | `unset` | n/a | Lowercase hex SHA256 of the pinned whisper sidecar model file's content, verified before the sidecar is allowed to serve it. | `config_channels.go:337` |
+| `whisper_sidecar_url` | string | `unset` | n/a | Exact download URL for the pinned whisper sidecar model, overriding the HuggingFace-derived resolve URL; an alternative to whisper_sidecar_revision for sources addressed by a self-contained URL. The sha256 pin still governs tamper-evidence either way. | `config_channels.go:342` |
+| `whisper_sidecar_model_name` | string | `unset` | n/a | Exact model identifier the whisper sidecar names in every transcript it produces, for forensic traceability. | `config_channels.go:345` |
+| `ffmpeg_path` | string | `unset` | n/a | Ffmpeg binary. | `config_channels.go:347` |
+| `input_device_id` | string | `unset` | n/a | Input device. | `config_channels.go:349` |
+| `output_device_id` | string | `unset` | n/a | Output device. | `config_channels.go:351` |
+| `sample_rate` | int | `16000` | n/a | Sample rate. | `config_channels.go:353` |
+| `min_confidence` | float64 | `0` | n/a | Min STT confidence. | `config_channels.go:355` |
 
-## `[listen]`: ListenConfig (`config_channels.go:9`)
+## `[listen]`: ListenConfig (`config_channels.go:28`)
 
 | Key | Type | Default | Permitted | Purpose | Source |
 |---|---|---|---|---|---|
-| `enabled` | bool | `false` | n/a | Starts the listen session when the daemon boots. | `config_channels.go:11` |
-| `device_id` | string | `unset` | n/a | Selects the capture input device. Empty auto-selects the capture provider's own default input, which is the turnkey behavior. | `config_channels.go:14` |
-| `wake_phrase` | string | `"hey robot"` | n/a | Literal phrase that triggers a turn. Empty uses the shipped default (DefaultListenWakePhrase). | `config_channels.go:17` |
-| `sample_rate` | int | `0` | n/a | Capture sample rate in Hz. 0 uses DefaultListenSampleRate. | `config_channels.go:19` |
-| `channels` | int | `0` | n/a | Capture channel count. 0 uses DefaultListenChannels (mono). | `config_channels.go:21` |
-| `energy_floor` | int | `0` | n/a | VAD root-mean-square amplitude a frame must reach to be voiced. 0 uses DefaultListenEnergyFloor. | `config_channels.go:24` |
-| `min_zero_crossings` | int | `0` | n/a | VAD minimum sign changes a frame must contain to be voiced, rejecting high-energy non-speech. 0 uses DefaultListenMinZeroCrossings. | `config_channels.go:27` |
-| `hangover_frames` | int | `0` | n/a | How many silent frames are tolerated inside a speech run before the segment closes, so a brief pause does not split an utterance. 0 uses DefaultListenHangoverFrames. | `config_channels.go:31` |
-| `retry_backoff_seconds` | int | `0` | n/a | Idle wait between capture retries after a capture failure. 0 uses DefaultListenRetryBackoffSeconds. | `config_channels.go:34` |
+| `enabled` | bool | `false` | n/a | Starts the listen session when the daemon boots. | `config_channels.go:30` |
+| `device_id` | string | `unset` | n/a | Selects the capture input device. Empty auto-selects the capture provider's own default input, which is the turnkey behavior. | `config_channels.go:33` |
+| `wake_phrase` | string | `"hey robot"` | n/a | Literal phrase that triggers a turn. Empty uses the shipped default (DefaultListenWakePhrase). | `config_channels.go:36` |
+| `sample_rate` | int | `0` | n/a | Capture sample rate in Hz. 0 uses DefaultListenSampleRate. | `config_channels.go:38` |
+| `channels` | int | `0` | n/a | Capture channel count. 0 uses DefaultListenChannels (mono). | `config_channels.go:40` |
+| `energy_floor` | int | `0` | n/a | VAD root-mean-square amplitude a frame must reach to be voiced. 0 uses DefaultListenEnergyFloor. | `config_channels.go:43` |
+| `min_zero_crossings` | int | `0` | n/a | VAD minimum sign changes a frame must contain to be voiced, rejecting high-energy non-speech. 0 uses DefaultListenMinZeroCrossings. | `config_channels.go:46` |
+| `hangover_frames` | int | `0` | n/a | How many silent frames are tolerated inside a speech run before the segment closes, so a brief pause does not split an utterance. 0 uses DefaultListenHangoverFrames. | `config_channels.go:50` |
+| `retry_backoff_seconds` | int | `0` | n/a | Idle wait between capture retries after a capture failure. 0 uses DefaultListenRetryBackoffSeconds. | `config_channels.go:53` |
+| `max_segment_seconds` | int | `0` | n/a | Caps how long one voiced run may grow before the segmenter force-closes it, bounding the segment buffer so a continuous or falsely-voiced source cannot grow it without bound. 0 uses DefaultListenMaxSegmentSeconds. | `config_channels.go:57` |
+| `handle_timeout_seconds` | int | `0` | n/a | Bounds one segment's transcribe-plus-dispatch so a hung transcriber or a stalled pipeline run cannot block the capture loop forever. 0 uses DefaultListenHandleTimeoutSeconds. | `config_channels.go:61` |
+| `stt_backend` | string | `unset` | n/a | Selects the speech-to-text engine the always-on listen loop transcribes through. Empty resolves to DefaultListenSTTBackend ("local"), the platform-appropriate on-device engine, NOT the cloud [voice] default: an always-on ambient microphone transcribes locally by default so captured audio never leaves the machine without an explicit opt-in. An operator who deliberately wants cloud STT for the listen loop sets this to "openai"/"cloud". | `config_channels.go:68` |
 
 ## `[camera]`: CameraConfig (`config_subsystems.go:74`)
 

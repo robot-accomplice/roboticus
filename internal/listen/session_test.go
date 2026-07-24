@@ -12,6 +12,7 @@ import (
 
 	"roboticus/internal/audiocapture"
 	"roboticus/internal/core"
+	"roboticus/internal/llm"
 	"roboticus/internal/pipeline"
 	"roboticus/internal/voice"
 )
@@ -92,13 +93,30 @@ func (p *failingProvider) Stream(context.Context, audiocapture.StreamOptions) (<
 }
 
 type fakeTranscriber struct {
-	text  string
-	calls atomic.Int64
+	text    string
+	backend string
+	model   string
+	calls   atomic.Int64
 }
 
 func (f *fakeTranscriber) Transcribe(context.Context, voice.TranscriptionRequest) (*voice.TranscriptionResult, error) {
 	f.calls.Add(1)
-	return &voice.TranscriptionResult{Text: f.text}, nil
+	return &voice.TranscriptionResult{Text: f.text, Backend: f.backend, Model: f.model}, nil
+}
+
+// blockingTranscriber blocks until the passed context is cancelled, standing in for
+// an unresponsive STT backend (e.g. a hung local whisper server). It records whether
+// it observed a deadline so a test can assert the caller bounded the call.
+type blockingTranscriber struct {
+	sawDeadline atomic.Bool
+}
+
+func (b *blockingTranscriber) Transcribe(ctx context.Context, _ voice.TranscriptionRequest) (*voice.TranscriptionResult, error) {
+	<-ctx.Done()
+	if _, ok := ctx.Deadline(); ok {
+		b.sawDeadline.Store(true)
+	}
+	return nil, ctx.Err()
 }
 
 type dispatchRecorder struct {
@@ -188,6 +206,44 @@ func TestSession_WakeHitDispatchesOneInputThroughPrepare(t *testing.T) {
 	}
 }
 
+// An operator auditing an ambient wake-triggered turn must be able to tell which STT
+// engine produced the transcript (on-device vs a cloud endpoint). The dispatched turn
+// therefore carries the transcription's engine provenance as an audio content part;
+// without it the turn record names no engine and the provenance the voice package
+// already returns is silently discarded.
+func TestSession_DispatchedTurnNamesTranscriptionEngine(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	rec := &dispatchRecorder{}
+	trans := &fakeTranscriber{text: "hey robot what is the weather", backend: "whisper.cpp", model: "whisper-base.en"}
+	sess := NewSession(testSessionConfig(), Deps{
+		Provider:    &scriptedProvider{frames: scriptedUtterance()},
+		Transcriber: trans,
+		Core:        core.DefaultConfig(),
+		Dispatch:    rec.dispatch,
+	})
+
+	done := make(chan error, 1)
+	go func() { done <- sess.Run(ctx) }()
+	waitFor(t, "one dispatch", func() bool { return rec.count() == 1 })
+	cancel()
+	<-done
+
+	var enginePart *llm.ContentPart
+	for i, part := range rec.first().ContentParts {
+		if part.Type == llm.ContentPartAudioRef {
+			enginePart = &rec.first().ContentParts[i]
+			break
+		}
+	}
+	if enginePart == nil {
+		t.Fatal("the dispatched turn must carry an audio content part recording the transcription engine")
+	}
+	if enginePart.Backend != "whisper.cpp" || enginePart.Model != "whisper-base.en" {
+		t.Fatalf("the audio part must name the STT engine the voice package returned: got backend %q model %q", enginePart.Backend, enginePart.Model)
+	}
+}
+
 func TestSession_NoWakePhraseDispatchesNothing(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -239,6 +295,41 @@ func TestSession_MidUtteranceSegmentFlushedOnCaptureDeath(t *testing.T) {
 	}
 	cancel()
 	<-done
+}
+
+// A hung transcriber (or a stalled downstream pipeline) must not block the capture
+// loop forever: handleSegment bounds the whole transcribe-plus-dispatch with a
+// deadline, so it returns and the loop resumes reading frames. Without the per-segment
+// timeout, handleSegment passes the session's long-lived context straight to the
+// blocking transcriber and never returns, so the loop stalls until the daemon shuts
+// down. The test-side deadline turns that stall into a deterministic failure rather
+// than a hung test run.
+func TestSession_HandleSegmentTimesOutOnHungTranscriber(t *testing.T) {
+	cfg := testSessionConfig()
+	cfg.HandleTimeout = 50 * time.Millisecond
+	trans := &blockingTranscriber{}
+	sess := NewSession(cfg, Deps{
+		Provider:    &scriptedProvider{},
+		Transcriber: trans,
+		Core:        core.DefaultConfig(),
+		Dispatch:    (&dispatchRecorder{}).dispatch,
+	})
+
+	done := make(chan struct{})
+	go func() {
+		// A non-empty segment so transcription is actually attempted.
+		sess.handleSegment(context.Background(), speechFrame(160))
+		close(done)
+	}()
+
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("handleSegment did not return: a hung transcriber blocked the capture loop with no per-segment deadline")
+	}
+	if !trans.sawDeadline.Load() {
+		t.Fatal("the transcriber must be invoked with a bounded (deadline-carrying) context so a hang cannot stall the loop forever")
+	}
 }
 
 func TestSession_CaptureStartupFailureRetriesStayingIdle(t *testing.T) {

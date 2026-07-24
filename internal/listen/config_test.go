@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"roboticus/internal/core"
+	"roboticus/internal/voice"
 )
 
 func TestConfigFromCore_CarriesTurnkeyDefaults(t *testing.T) {
@@ -48,5 +49,38 @@ func TestVoiceConfigForListen_EnablesSTTAndHonorsSidecar(t *testing.T) {
 	}
 	if !vc.WhisperSidecarEnable {
 		t.Fatal("the listen transcriber must honor the operator's whisper sidecar selection")
+	}
+}
+
+// The turnkey [listen] enabled = true path must NOT default to streaming raw ambient
+// microphone audio to a cloud STT endpoint. An always-on ambient microphone defaults
+// to a local on-device engine so captured audio never leaves the machine without an
+// explicit opt-in. The global [voice] STT default is cloud ("openai"); the listen path
+// must decouple from it and resolve to a local engine by default.
+func TestVoiceConfigForListen_DefaultsToLocalNotCloud(t *testing.T) {
+	cfg := core.DefaultConfig()
+	cfg.Listen.Enabled = true
+	// Sanity: the global voice default this path must NOT inherit is cloud.
+	if voice.NormalizeBackend(cfg.Voice.STTBackend) != voice.BackendOpenAI {
+		t.Fatalf("precondition: the [voice] STT default is expected to be cloud, got %q", cfg.Voice.STTBackend)
+	}
+
+	vc := VoiceConfigForListen(cfg)
+	if voice.NormalizeBackend(vc.STTBackend) == voice.BackendOpenAI {
+		t.Fatalf("the turnkey listen loop must default to a LOCAL STT engine, not the cloud endpoint: got %q", vc.STTBackend)
+	}
+}
+
+// An operator who deliberately wants cloud STT for the always-on loop opts in through
+// [listen] stt_backend; that explicit choice must be honored rather than overridden by
+// the local-first default.
+func TestVoiceConfigForListen_HonorsExplicitCloudOptIn(t *testing.T) {
+	cfg := core.DefaultConfig()
+	cfg.Listen.Enabled = true
+	cfg.Listen.STTBackend = voice.BackendOpenAI
+
+	vc := VoiceConfigForListen(cfg)
+	if voice.NormalizeBackend(vc.STTBackend) != voice.BackendOpenAI {
+		t.Fatalf("an explicit [listen] stt_backend = openai must be honored: got %q", vc.STTBackend)
 	}
 }
