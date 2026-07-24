@@ -41,20 +41,21 @@ const IMPL = {
     gateGreen: { type: 'boolean', description: 'did the gate pass at head' },
   },
 }
+// Kept flat and permissive on purpose: strict schemas (additionalProperties:false, enums,
+// integer-typed line) make schema-mode agents burn their retry cap on a complex review output.
 const FINDINGS = {
-  type: 'object', additionalProperties: false,
+  type: 'object',
   required: ['findings'],
   properties: {
     findings: {
-      type: 'array', maxItems: 8,
+      type: 'array',
       items: {
-        type: 'object', additionalProperties: false,
-        required: ['id', 'severity', 'file', 'claim', 'evidence'],
+        type: 'object',
+        required: ['severity', 'file', 'claim', 'evidence'],
         properties: {
-          id: { type: 'string', description: 'stable slug: lens:file:short-claim' },
-          severity: { enum: ['critical', 'important', 'minor'] },
+          severity: { type: 'string', description: 'critical | important | minor' },
           file: { type: 'string' },
-          line: { type: 'integer' },
+          line: { type: 'string', description: 'line or range, optional' },
           claim: { type: 'string', description: 'the defect in one sentence' },
           evidence: { type: 'string', description: 'max 3 sentences, from the diff' },
           failureScenario: { type: 'string', description: 'concrete inputs -> wrong result' },
@@ -64,7 +65,7 @@ const FINDINGS = {
   },
 }
 const VOTE = {
-  type: 'object', additionalProperties: false,
+  type: 'object',
   required: ['real', 'confidence', 'reason'],
   properties: {
     real: { type: 'boolean', description: 'true only if reproduced/derivable from the diff, not plausibility' },
@@ -126,22 +127,24 @@ for (let round = 1; round <= maxRounds; round++) {
   const diffRange = `${base}..${head}`
   const reviews = await parallel(LENSES.map((lens) => () =>
     agent(
-      `You are a READ-ONLY reviewer. Scope: the diff \`git diff ${diffRange}\` ONLY - read the diff, not the wider repo except to confirm a call site a changed line depends on. Do not modify any file.
+      `You are a READ-ONLY reviewer. Run \`git diff ${diffRange}\` ONCE and review from that output. Do NOT spelunk the wider repo - at most open one file to confirm a call site a changed line depends on. Do not modify any file. Keep tool use minimal; then emit your findings.
 
 LENS: ${lens.prompt}
 
-Return findings (max 8), each with a stable id (\`${lens.key}:file:short-claim\`), severity, file, line, a one-sentence claim, evidence of at most 3 sentences taken from the diff, and a concrete failure scenario. Report a finding ONLY if you can point at the diff line that causes it. No style nits unless they violate a binding gate. If the diff is clean on your lens, return an empty findings array.`,
+Return at most 8 findings, each with severity (critical|important|minor), file, optional line, a one-sentence claim, evidence of at most 3 sentences taken from the diff, and a concrete failure scenario. Report a finding ONLY if you can point at the diff line that causes it. No style nits unless they violate a binding gate. If the diff is clean on your lens, return {"findings": []}.`,
       { label: `review:${lens.key}:r${round}`, phase: 'Review', schema: FINDINGS, model: 'sonnet' },
     ).then((r) => ({ lens: lens.key, findings: (r && r.findings) || [] })),
   ))
 
+  const norm = (s) => String(s || '').toLowerCase()
+  const sev = (s) => (norm(s).includes('crit') ? 'critical' : norm(s).includes('import') ? 'important' : 'minor')
   const fresh = []
   for (const rv of reviews.filter(Boolean)) {
     for (const f of rv.findings) {
-      const key = (f.id || `${rv.lens}:${f.file}:${f.claim}`).toLowerCase().slice(0, 120)
+      const key = `${rv.lens}:${norm(f.file)}:${norm(f.claim)}`.slice(0, 120)
       if (seen.has(key)) continue
       seen.add(key)
-      fresh.push({ ...f, key, lens: rv.lens })
+      fresh.push({ ...f, severity: sev(f.severity), key, lens: rv.lens })
     }
   }
   log(`round ${round}: ${fresh.length} fresh finding(s) across ${LENSES.length} lenses`)
