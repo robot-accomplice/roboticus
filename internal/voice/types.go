@@ -31,8 +31,10 @@ const (
 	// BackendMacOSSpeech is the honest friendly name for the first-party helper over
 	// Apple's on-device recognizer. It names a helper-over-the-OS-engine, NOT a bundled
 	// speech model: there is no bundled-speech.cpp, because no speech engine or model is
-	// shipped. The recognizer and locale model are the operating system's.
-	BackendMacOSSpeech = "macos_speech"
+	// shipped. The recognizer and locale model are the operating system's. It aliases
+	// core.MacOSSpeechBackendName rather than restating the literal, so the bundled-sidecar
+	// contract's one-name rule holds: the string is declared exactly once (in core).
+	BackendMacOSSpeech = core.MacOSSpeechBackendName
 	BackendAliasCloud  = "cloud"
 
 	FailureDisabled      = "disabled"

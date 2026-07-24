@@ -79,7 +79,17 @@ func TestBundledSidecarRegistry_EveryEntryIsWellFormed(t *testing.T) {
 		}
 		seen[key] = true
 
-		if !strings.HasPrefix(s.Name, "bundled-") || !strings.HasSuffix(s.Name, ".cpp") {
+		// The name rule branches on what the entry actually is. A bundled ENGINE must read as
+		// `bundled-<engine>.cpp`, the prefix asserting it came WITH roboticus and is not the
+		// operator's own install. An OS-HELPER (OSHelper) must NOT read that way: it ships no bundled
+		// engine, so a bundled-<engine>.cpp name would falsely claim one - the exact false attribution
+		// the transparency principle forbids. Both are real assertions; neither is a loosening.
+		if s.OSHelper {
+			if s.Name == "" || strings.HasPrefix(s.Name, "bundled-") || strings.HasSuffix(s.Name, ".cpp") {
+				t.Errorf("%s: OS-helper friendly name %q must NOT read as `bundled-<engine>.cpp`. This helper ships no bundled "+
+					"engine (the recognizer and model are the OS's), so a bundled-<engine>.cpp name would falsely claim one.", key, s.Name)
+			}
+		} else if !strings.HasPrefix(s.Name, "bundled-") || !strings.HasSuffix(s.Name, ".cpp") {
 			t.Errorf("%s: friendly name %q is not `bundled-<engine>.cpp`. The prefix asserts that this came WITH "+
 				"roboticus and is not the operator's own install of the engine; a name that does not say so cannot "+
 				"tell the two apart in a transcript or a log line.", key, s.Name)
@@ -212,8 +222,8 @@ func TestBundledSidecarExemptions_AreReportable(t *testing.T) {
 // as TestSlopRatchet_LintSuppressionsDoNotGrow: today's numbers are the ceiling, and moving one is a
 // deliberate edit that shows up in review rather than a side effect of weakening a cell.
 const (
-	structuralEvidenceFloor = 17
-	exemptionCeiling        = 1
+	structuralEvidenceFloor = 21
+	exemptionCeiling        = 2
 )
 
 // TestBundledSidecarEvidence_StrengthDoesNotRegress fails when the registry starts asserting less

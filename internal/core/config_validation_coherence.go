@@ -74,13 +74,21 @@ func isBundledChatRoute(spec string) bool {
 // and the darwin branch on CI's linux, exactly as whisperSidecarPackaged is injectable.
 var voiceBackendGOOS = runtime.GOOS
 
+// MacOSSpeechBackendName is the ONE declaration of the macOS Speech helper's friendly backend
+// name. It lives in core because core cannot import voice yet both need it: voice.BackendMacOSSpeech
+// aliases this constant rather than restating the literal, and the config-validate-time recognizer
+// below reuses it, so the bundled-sidecar contract's one-name rule holds - the string "macos_speech"
+// is written exactly once in production source.
+const MacOSSpeechBackendName = "macos_speech"
+
 // MacOSSpeechSelectionSpellings are the stt_backend spellings that select the macOS Speech
 // helper. voice.NormalizeBackend owns the canonical mapping; this is the config-validate-time
 // recognizer, exported so internal/voice.TestCoreMacOSSpeechSpellings_NormalizeToTheBackend
 // can pin the two in agreement (core cannot import voice, so the pin lives on the voice side).
 // An alias added to voice and missed here then fails a test rather than silently slipping past
-// this platform rule.
-var MacOSSpeechSelectionSpellings = []string{"macos_speech", "macos-speech", "darwin_speech"}
+// this platform rule. The canonical spelling reuses the one-name constant; the two alias spellings
+// do not contain that literal, so the one-name rule is preserved.
+var MacOSSpeechSelectionSpellings = []string{MacOSSpeechBackendName, "macos-speech", "darwin_speech"}
 
 // selectsMacOSSpeech reports whether raw names the macOS Speech backend, before voice-side
 // normalization. The generic "local" alias is intentionally NOT here: it is platform-aware

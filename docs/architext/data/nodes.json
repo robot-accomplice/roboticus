@@ -3829,7 +3829,8 @@
         "Attribute every transcript to the macos_speech backend and to Apple's on-device recognizer and locale, never a fabricated Roboticus model id.",
         "Probe real capability through the helper's no-prompt status mode: readiness reports a problem, and the mechanic proposes an actionable Speech Recognition grant, when the recognizer is unauthorized or no on-device locale model is present - not merely whether the binary exists.",
         "Warn the operator once, before any transcription triggers it, that macOS will show a one-time Speech Recognition prompt on first use, when macos_speech is selected and the recognizer is not_determined.",
-        "Provision the helper turnkey: a dedicated macos-latest CI job builds roboticus-speech for arm64 and x86_64 (Speech.framework is macOS-only, so it cannot be cross-built on the ubuntu matrix) and ships roboticus-speech-<version>-darwin-<arch>.tar.gz; the installer fetches, SHA256-verifies, ad-hoc signs, and lands bin/roboticus-speech under <ConfigDir>/speech/bin, where the backend resolver looks first before PATH."
+        "Provision the helper turnkey: a dedicated macos-latest CI job builds roboticus-speech for arm64 and x86_64 (Speech.framework is macOS-only, so it cannot be cross-built on the ubuntu matrix) and ships roboticus-speech-<version>-darwin-<arch>.tar.gz; the installer fetches, SHA256-verifies, ad-hoc signs, and lands bin/roboticus-speech under <ConfigDir>/speech/bin, where the backend resolver looks first before PATH.",
+        "Answer to the bundled-sidecar contract as an OS-helper entry (internal/bundledsidecar), with evidence adapted honestly: one honest name (not bundled-<engine>.cpp), a justified pinned-artifact exemption because the engine and model are the OS's with no downloaded model to pin, provisioning wired to the installer, coherence validated, the status-mode readiness probe, the enforced on-device refusal as loud-fallback, capability_speech as mechanic coverage, and truthful engine-and-model attribution."
       ],
       "owner": "internal/voice",
       "sourcePaths": [
@@ -3842,6 +3843,7 @@
         "internal/mechanic/capability_speech.go",
         "internal/daemon/macos_speech_permission_prompt.go",
         "cmd/updatecmd/update_runtime.go",
+        "internal/bundledsidecar/contract.go",
         ".github/workflows/release.yml",
         "sidecars/speech/"
       ],
@@ -3883,6 +3885,7 @@
         "internal/voice readiness tests: unauthorized and on-device-unavailable status reported, healthy state clean, probe error surfaced (fake status probe)",
         "internal/mechanic capability_speech tests: grant-permission finding, on-device finding, decline-when-not-selected, and a Repair end-to-end wiring pin",
         "internal/daemon pre-authorization notice tests: warn once when selected and not_determined, silent when authorized or already warned",
+        "internal/bundledsidecar contract: the macos-speech OS-helper entry satisfies the nine requirements (one exemption, mutation-proven on-device and attribution witnesses)",
         "Operator TCC-grant gate: functional on-device transcription under a granted Speech Recognition permission (not headlessly testable)"
       ]
     }

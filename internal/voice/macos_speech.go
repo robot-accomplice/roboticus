@@ -180,8 +180,8 @@ func (t *MacOSSpeechTranscriber) Transcribe(ctx context.Context, req Transcripti
 	// requiresOnDeviceRecognition, but the Go side must not trust a success response
 	// that fails to confirm it. A transcript not confirmed on-device may have been
 	// recognized by Apple's servers, so it is refused rather than accepted.
-	if !res.OnDevice {
-		return nil, classify(FailureBackendFailed, fmt.Errorf("refused macOS Speech transcript: the helper did not confirm on-device recognition, so the audio may have been sent to Apple's server recognition; off-device transcripts are not accepted"))
+	if err := macOSSpeechOnDeviceRefusal(res); err != nil {
+		return nil, err
 	}
 
 	locale := strings.TrimSpace(res.Locale)
@@ -198,6 +198,18 @@ func (t *MacOSSpeechTranscriber) Transcribe(ctx context.Context, req Transcripti
 		Format:        req.Format,
 		SourceChannel: req.SourceChannel,
 	}, nil
+}
+
+// macOSSpeechOnDeviceRefusal enforces the on-device transparency guarantee: a helper result that
+// does not confirm on_device is refused as a classified error, so a transcript that may have been
+// recognized by Apple's servers is never accepted. It is a pure function so the refusal is provable
+// headlessly (the Transcribe path that reaches it needs macOS and the disclaim spawn), and it is
+// the LoudFallback contract witness: dropping the refusal reddens TestMacOSSpeechOnDeviceRefusal.
+func macOSSpeechOnDeviceRefusal(res macOSSpeechResult) error {
+	if res.OnDevice {
+		return nil
+	}
+	return classify(FailureBackendFailed, fmt.Errorf("refused macOS Speech transcript: the helper did not confirm on-device recognition, so the audio may have been sent to Apple's server recognition; off-device transcripts are not accepted"))
 }
 
 // macOSSpeechAttribution names what actually recognized the audio: Apple's on-device

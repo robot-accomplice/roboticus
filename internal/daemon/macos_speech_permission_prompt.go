@@ -13,8 +13,14 @@ import (
 
 // macOSSpeechPermissionPromptStateKey is the runtime_settings key recording that the pre-
 // authorization notice has been shown. Once set, the notice does not repeat: it warns the operator
-// that a system prompt is coming, and nagging every restart while they decide would be noise.
-const macOSSpeechPermissionPromptStateKey = "macos_speech_permission_prompt_shown"
+// that a system prompt is coming, and nagging every restart while they decide would be noise. Both
+// this key and the event topic below derive the backend name from core.MacOSSpeechBackendName rather
+// than restating it, so the bundled-sidecar contract's one-name rule (the string is declared once)
+// holds even for these compound identifiers.
+const macOSSpeechPermissionPromptStateKey = core.MacOSSpeechBackendName + "_permission_prompt_shown"
+
+// macOSSpeechPermissionEvent is the event-bus topic the one-time notice is published on.
+const macOSSpeechPermissionEvent = "config." + core.MacOSSpeechBackendName + "_permission"
 
 // macOSSpeechSelected reports whether the macOS on-device Speech helper is the transcriber that
 // would actually run: voice on, no whisper sidecar (which owns speech-to-text when enabled), and
@@ -63,7 +69,7 @@ func (d *Daemon) maybeWarnMacOSSpeechPermission(ctx context.Context) {
 	}
 	log.Warn().Msg(macOSSpeechPermissionOperatorText())
 	if d.eventBus != nil {
-		d.eventBus.PublishEvent("config.macos_speech_permission", map[string]any{
+		d.eventBus.PublishEvent(macOSSpeechPermissionEvent, map[string]any{
 			"origin":        "runtime",
 			"operator_text": macOSSpeechPermissionOperatorText(),
 		})

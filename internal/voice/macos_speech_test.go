@@ -178,3 +178,41 @@ func TestResolveMacOSSpeechExecutable_RejectsMissingConfiguredPath(t *testing.T)
 		t.Fatalf("error = %#v, want classified %s", err, FailureUnavailable)
 	}
 }
+
+// TestMacOSSpeechOnDeviceRefusal_RefusesOffDevice is the LoudFallback contract witness, run on
+// every platform (the refusal is pure). A helper result not confirming on_device must be refused
+// with a classified error that names it would not accept off-device / server recognition; an
+// on-device result passes. Dropping the enforcement reddens this test.
+func TestMacOSSpeechOnDeviceRefusal_RefusesOffDevice(t *testing.T) {
+	if err := macOSSpeechOnDeviceRefusal(macOSSpeechResult{OnDevice: true}); err != nil {
+		t.Fatalf("an on-device result must pass, got %v", err)
+	}
+	err := macOSSpeechOnDeviceRefusal(macOSSpeechResult{OnDevice: false})
+	if err == nil {
+		t.Fatal("an off-device result must be refused, not accepted")
+	}
+	var vErr *Error
+	if !errors.As(err, &vErr) || vErr.Class != FailureBackendFailed {
+		t.Fatalf("error = %#v, want classified %s", err, FailureBackendFailed)
+	}
+	msg := strings.ToLower(err.Error())
+	if !strings.Contains(msg, "on-device") || !strings.Contains(msg, "server") {
+		t.Fatalf("refusal %q must name that it would not accept off-device / server recognition", err.Error())
+	}
+}
+
+// TestMacOSSpeechAttribution_NamesRecognizerAndLocale is the OutputNamesEngineAndModel contract
+// witness, run on every platform (attribution is pure). The model field must name Apple's on-device
+// recognizer and the locale truthfully and must never imply a Roboticus model id. Pointing the
+// attribution at a fabricated model reddens this test.
+func TestMacOSSpeechAttribution_NamesRecognizerAndLocale(t *testing.T) {
+	got := macOSSpeechAttribution(macOSSpeechResult{Recognizer: "SFSpeechRecognizer"}, "fr-FR")
+	for _, want := range []string{"Apple", "SFSpeechRecognizer", "on-device", "fr-FR"} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("attribution %q does not name %q", got, want)
+		}
+	}
+	if strings.Contains(strings.ToLower(got), "roboticus") {
+		t.Fatalf("attribution %q must not imply a Roboticus model", got)
+	}
+}
