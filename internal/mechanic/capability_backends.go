@@ -52,12 +52,9 @@ func (d capabilityDomain) checkLocalSpeechBackends(ctx context.Context, report *
 	// the report distinguishes "local backends are fine" from "there were none to check".
 	a.SpeechBackendsChecked = localSpeechBackendCount(d.cfg)
 	for _, p := range problems {
-		// The macOS Speech helper's finding is owned by checkMacOSSpeechAuthorization, which
-		// gives the grant-permission remediation the generic "install the backend" wording
-		// cannot: an unauthorized recognizer is a System Settings action, not a missing install.
-		if p.Backend == voice.BackendMacOSSpeech {
-			continue
-		}
+		// LocalBackendProblems no longer returns macos_speech (its readiness is owned solely by
+		// checkMacOSSpeechAuthorization, which carries the grant-first remediation), so there is
+		// nothing to skip here. Any macos_speech problem reaching this loop would be a regression.
 		report.Proposed = append(report.Proposed, Action{
 			Summary: fmt.Sprintf("voice is enabled with the local %s backend %q, which cannot start: %s",
 				p.Role, p.Backend, p.Detail),

@@ -146,6 +146,29 @@ func TestCapability_RepairReportsTheMacOSSpeechFindingEndToEnd(t *testing.T) {
 	}
 }
 
+// WHY: an enabled whisper sidecar IS the transcriber (voice.configureTranscriber selects it
+// unconditionally), so macos_speech is not on the transcription path even when stt_backend still
+// names it. Reporting a Speech Recognition problem then would be a phantom finding for a backend
+// nothing uses -- and would make this check disagree with the readiness surface. The guard must
+// decline. Removing `if WhisperSidecarEnable { return }` makes this RED.
+func TestCheckMacOSSpeechAuthorization_DeclinesWhenWhisperSidecarOwnsSTT(t *testing.T) {
+	stubMacOSSpeechStatus(t, voice.MacOSSpeechStatus{Authorization: voice.MacOSSpeechDenied}, nil)
+
+	cfg := macOSSpeechConfig()
+	cfg.Voice.WhisperSidecarEnable = true
+	d := capabilityDomain{cfg: &cfg}
+	var report DomainReport
+	var analysis CapabilityAnalysis
+	d.checkMacOSSpeechAuthorization(context.Background(), &report, &analysis)
+
+	if len(report.Proposed) != 0 {
+		t.Fatalf("an enabled whisper sidecar owns STT; macos_speech must not be flagged, got %+v", report.Proposed)
+	}
+	if analysis.SpeechAuthChecked {
+		t.Errorf("SpeechAuthChecked = true, want false: the check declined because the whisper sidecar owns transcription")
+	}
+}
+
 // WHY: a helper that cannot be probed at all (missing binary, spawn failure) must still surface as
 // a finding, never a silent pass -- the operator configured macos_speech and it is not working.
 func TestCheckMacOSSpeechAuthorization_ProbeErrorReported(t *testing.T) {

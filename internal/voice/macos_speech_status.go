@@ -64,9 +64,10 @@ var macOSSpeechReadinessProbe = probeMacOSSpeechReadiness
 var runMacOSSpeechHelperFn = runMacOSSpeechHelper
 
 // ProbeMacOSSpeechReadiness resolves the helper and runs its status mode, returning the
-// authorization + on-device availability it reports. It is the single probe both the readiness
-// surface (LocalBackendProblems) and the mechanic's capability check consume, so the two cannot
-// disagree about what the box can actually do.
+// authorization + on-device availability it reports. It is THE single macOS Speech readiness probe:
+// the mechanic's checkMacOSSpeechAuthorization owns it and classifies the result into operator
+// findings. Any standalone readiness consumer calls it directly rather than through
+// LocalBackendProblems, so the box is probed once and every surface agrees.
 func ProbeMacOSSpeechReadiness(ctx context.Context, cfg Config) (MacOSSpeechStatus, error) {
 	return macOSSpeechReadinessProbe(ctx, cfg)
 }
@@ -119,39 +120,4 @@ func runMacOSSpeechStatus(ctx context.Context, exe, locale string) (MacOSSpeechS
 		OnDeviceAvailable: raw.OnDeviceAvailable,
 		Locale:            strings.TrimSpace(raw.Locale),
 	}, nil
-}
-
-// macOSSpeechStatusProblems classifies a probed status into readiness problems. The only clean
-// state is authorized AND on-device available; every other state means local speech-to-text
-// cannot run and must be reported, not passed. It is pure so the classification is unit-tested
-// without a Mac.
-func macOSSpeechStatusProblems(status MacOSSpeechStatus) []BackendProblem {
-	var out []BackendProblem
-	if !status.Authorized() {
-		out = append(out, BackendProblem{
-			Backend: BackendMacOSSpeech, Role: roleSTT,
-			Detail: macOSSpeechAuthorizationDetail(status.Authorization),
-		})
-	}
-	if !status.OnDeviceAvailable {
-		out = append(out, BackendProblem{
-			Backend: BackendMacOSSpeech, Role: roleSTT,
-			Detail: fmt.Sprintf("on-device Speech recognition is not available for locale %q on this box, so the helper would refuse rather than send audio to Apple's servers; local transcription is unavailable until an on-device locale model is installed", status.Locale),
-		})
-	}
-	return out
-}
-
-// macOSSpeechAuthorizationDetail turns an unauthorized state into the operator-facing reason.
-func macOSSpeechAuthorizationDetail(authorization string) string {
-	switch authorization {
-	case MacOSSpeechDenied:
-		return "macOS Speech Recognition is DENIED for roboticus; local transcription cannot run until it is granted in System Settings > Privacy & Security > Speech Recognition"
-	case MacOSSpeechRestricted:
-		return "macOS Speech Recognition is RESTRICTED on this device (e.g. by a configuration profile), so local transcription cannot run"
-	case MacOSSpeechNotDetermined:
-		return "macOS Speech Recognition has not been granted yet; the first transcription will prompt for it, and local transcription is unavailable until the operator allows it"
-	default:
-		return fmt.Sprintf("macOS Speech Recognition is not authorized (state %q); local transcription is unavailable until it is granted", authorization)
-	}
 }

@@ -80,18 +80,15 @@ func LocalBackendProblems(ctx context.Context, cfg Config) []BackendProblem {
 			})
 		}
 	}
-	// The macOS Speech helper's readiness is a REAL-capability question, not a binary-exists
-	// one: the helper can be on PATH while Speech Recognition is unauthorized or no on-device
-	// locale model is installed, and in either case transcription refuses at the moment someone
-	// speaks. So readiness runs the helper's no-prompt status mode and reports what it finds,
-	// exactly as the whisper sidecar probes its endpoint rather than trusting file presence.
-	if NormalizeBackend(cfg.STTBackend) == BackendMacOSSpeech {
-		if status, err := macOSSpeechReadinessProbe(ctx, cfg); err != nil {
-			out = append(out, BackendProblem{Backend: BackendMacOSSpeech, Role: roleSTT, Detail: err.Error()})
-		} else {
-			out = append(out, macOSSpeechStatusProblems(status)...)
-		}
-	}
+	// The macOS Speech helper is NOT probed here. Its readiness is a real-capability question
+	// (authorized? on-device locale model present?) answered by the helper's no-prompt status
+	// mode, and that probe spawns a subprocess. There is exactly one authoritative macOS Speech
+	// surface - the mechanic's checkMacOSSpeechAuthorization, which owns the grant-first
+	// remediation and the WhisperSidecarEnable guard (an enabled whisper sidecar owns STT
+	// regardless of stt_backend). Probing it a second time here only to discard the result cost a
+	// duplicate helper spawn every maintenance pass and let this surface disagree with the
+	// mechanic. A standalone consumer that needs macOS Speech readiness calls
+	// ProbeMacOSSpeechReadiness directly and classifies the status it returns.
 	if NormalizeBackend(cfg.TTSBackend) == BackendPiper {
 		runtimeDir := piperRuntimeDir(cfg.RuntimeDir)
 		if _, err := resolvePiperExecutable(cfg.TTSPath, runtimeDir); err != nil {

@@ -321,13 +321,15 @@ var Bundled = []Sidecar{
 			ReadinessProbesEndpoint: {
 				// The "endpoint" the helper is probed at is its no-prompt status mode, not an HTTP port:
 				// it reports authorization and on-device availability, the real-capability answer
-				// requirement 6 requires. The status probe is reached through a function-valued seam so
-				// it is testable off a granted Mac, which the AST chain check cannot follow, so the
-				// behaviour is pinned by the readiness tests instead - honestly weaker, and stated so.
+				// requirement 6 requires. There is ONE authoritative probe, owned by the mechanic's
+				// checkMacOSSpeechAuthorization; the status probe is reached through a function-valued
+				// seam so it is testable off a granted Mac, which the AST chain check cannot follow, so
+				// the behaviour is pinned by the mechanic's readiness tests instead - honestly weaker,
+				// and stated so.
 				Kind: NamedTest,
 				Tests: []TestRef{
-					{Pkg: "internal/voice", Name: "TestMacOSSpeechReadiness_ReportsUnauthorized"},
-					{Pkg: "internal/voice", Name: "TestMacOSSpeechReadiness_ReportsOnDeviceUnavailable"},
+					{Pkg: "internal/mechanic", Name: "TestCheckMacOSSpeechAuthorization_ReportsUngrantedRecognizer"},
+					{Pkg: "internal/mechanic", Name: "TestCheckMacOSSpeechAuthorization_ReportsOnDeviceUnavailable"},
 				},
 			},
 			LoudFallback: {
