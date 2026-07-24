@@ -107,7 +107,7 @@ func (p *Pipeline) clearTurnCancellation(pc *pipelineContext) {
 	if p.turnCanceller == nil || pc == nil || pc.turnID == "" {
 		return
 	}
-	p.turnCanceller.Clear(pc.turnID)
+	p.turnCanceller.Clear(pc.turnID, pc.cancelToken)
 }
 
 // endTurnTask moves the turn's task to its terminal state.

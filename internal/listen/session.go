@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
+	"runtime"
+	"sync"
 	"time"
 
 	"github.com/rs/zerolog/log"
@@ -116,6 +118,13 @@ type Session struct {
 	deps           Deps
 	inFlight       *inFlightTurn
 	bargeInRefused bool
+	// dispatchWG tracks the barge-in dispatch goroutines so Run drains them before it returns.
+	// The capture-loop goroutine (which is the Run goroutine) is the only one that Adds, and Run
+	// Waits on the same goroutine after the loop exits; the dispatch goroutine only Dones. Without
+	// it a barge-in-dispatched turn would outlive Run, and the daemon's shutdown WaitGroup - which
+	// tracks the listen session only through Run - would let Stop() close the store, MCP, and
+	// browser out from under a turn still using them.
+	dispatchWG sync.WaitGroup
 }
 
 // inFlightTurn tracks the one turn the barge-in path currently has dispatched: its pre-minted id (the
@@ -145,6 +154,11 @@ func NewSession(cfg Config, deps Deps) *Session {
 // session logs it, waits an idle backoff, and retries, so it never silently
 // stops and never fabricates a transcript. It returns nil on clean cancellation.
 func (s *Session) Run(ctx context.Context) error {
+	// Drain any in-flight barge-in dispatch before returning: the daemon's shutdown WaitGroup tracks
+	// this session only through Run, so a turn still executing when Run returns would be orphaned past
+	// the point Stop() closes the store, MCP, and browser. The loop below is the sole Adder and has
+	// already exited by the time this defer runs, so no new goroutine can be spawned during the wait.
+	defer s.dispatchWG.Wait()
 	failures := 0
 	for {
 		if ctx.Err() != nil {
@@ -314,7 +328,9 @@ func (s *Session) dispatchWithBargeIn(parent context.Context, input pipeline.Inp
 	input.TurnID = db.NewID()
 	done := make(chan struct{})
 	s.inFlight = &inFlightTurn{turnID: input.TurnID, done: done}
+	s.dispatchWG.Add(1)
 	go func() {
+		defer s.dispatchWG.Done()
 		if err := s.deps.Dispatch(parent, input); err != nil {
 			log.Error().Err(err).Str("platform", s.cfg.Platform).Str("turn", input.TurnID).
 				Msg("listen dispatch failed")
@@ -328,22 +344,46 @@ func (s *Session) dispatchWithBargeIn(parent context.Context, input pipeline.Inp
 // its cancel), in the strict order cancel -> wait. It reports true when the turn quiesced and the
 // next may be dispatched, and false when the wait timed out: an incident, after which the session
 // refuses further barge-in and surfaces the stuck turn rather than stacking behind it.
+//
+// The in-flight turn registers its run-cancel from INSIDE its own dispatch goroutine (the pipeline
+// registers after stage 6), so a fast second utterance can reach here before that registration lands.
+// A single best-effort Cancel would then find nothing, silently miss the turn, and block on its done
+// until the quiesce deadline against a turn nothing ever cancelled. So the cancel is retried until it
+// lands, the turn ends on its own, or the deadline fires - never dropping the interrupt merely because
+// the target had not registered yet.
 func (s *Session) interruptInFlight() bool {
 	turnID := s.inFlight.turnID
-	s.deps.Canceller.Cancel(turnID)
+	deadline := time.After(s.quiesceTimeout())
+	for !s.deps.Canceller.Cancel(turnID) {
+		select {
+		case <-s.inFlight.done:
+			s.clearInFlight()
+			return true
+		case <-deadline:
+			return s.refuseBargeIn(turnID)
+		default:
+			runtime.Gosched()
+		}
+	}
 	select {
 	case <-s.inFlight.done:
 		s.clearInFlight()
 		return true
-	case <-time.After(s.quiesceTimeout()):
-		s.bargeInRefused = true
-		log.Error().Str("platform", s.cfg.Platform).Str("turn", turnID).
-			Msg("listen barge-in: the in-flight turn did not quiesce within the deadline; refusing further barge-in")
-		if s.deps.OnBargeInRefused != nil {
-			s.deps.OnBargeInRefused(turnID)
-		}
-		return false
+	case <-deadline:
+		return s.refuseBargeIn(turnID)
 	}
+}
+
+// refuseBargeIn latches the refusal, surfaces the stuck turn, and reports false: the cancel did not
+// quiesce within the deadline, so the session must not stack the next turn behind an unreaped one.
+func (s *Session) refuseBargeIn(turnID string) bool {
+	s.bargeInRefused = true
+	log.Error().Str("platform", s.cfg.Platform).Str("turn", turnID).
+		Msg("listen barge-in: the in-flight turn did not quiesce within the deadline; refusing further barge-in")
+	if s.deps.OnBargeInRefused != nil {
+		s.deps.OnBargeInRefused(turnID)
+	}
+	return false
 }
 
 // clearInFlight frees the in-flight slot and lifts any refusal latch: the prior turn has returned, so

@@ -50,6 +50,12 @@ type pipelineContext struct {
 	// finalizeTurn can clear that registry entry on the way out.
 	cancelRun context.CancelFunc
 
+	// cancelToken is the ownership token the TurnCanceller returns when this turn registers its
+	// cancel. finalizeTurn passes it back to Clear so the turn removes only the entry it owns: a
+	// colliding, caller-suppliable turn id that failed to take the slot holds token 0 and clears
+	// nothing.
+	cancelToken uint64
+
 	// finalized guards against a double close: Run defers finalizeTurn, and an early return that
 	// already finalized must not write a second record.
 	finalized bool

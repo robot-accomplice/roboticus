@@ -162,7 +162,7 @@ func (p *Pipeline) Run(ctx context.Context, cfg Config, input Input) (outcome *O
 	// operator stop can cancel THIS turn by id. Registration waits for a non-empty turn id: a
 	// pre-turn abort has nothing to cancel and an empty-key entry would be un-clearable junk.
 	if pc.turnID != "" && p.turnCanceller != nil && pc.cancelRun != nil {
-		p.turnCanceller.Register(pc.turnID, pc.cancelRun)
+		pc.cancelToken, _ = p.turnCanceller.Register(pc.turnID, pc.cancelRun)
 	}
 
 	// Stage 7 + 7.5: decomposition gate + task synthesis.

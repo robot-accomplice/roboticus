@@ -37,8 +37,11 @@ func TestTurnCanceller_CancelUnknownIDIsFalseNotPanic(t *testing.T) {
 func TestTurnCanceller_ClearMakesALaterCancelANoOp(t *testing.T) {
 	c := NewTurnCanceller()
 	var called atomic.Bool
-	c.Register("turn-1", func() { called.Store(true) })
-	c.Clear("turn-1")
+	token, ok := c.Register("turn-1", func() { called.Store(true) })
+	if !ok {
+		t.Fatal("Register must take an empty slot")
+	}
+	c.Clear("turn-1", token)
 
 	if c.Cancel("turn-1") {
 		t.Fatal("Cancel after Clear must report false")
@@ -67,6 +70,62 @@ func TestTurnCanceller_CancelRunsFuncOutsideTheLock(t *testing.T) {
 	}
 }
 
+// A colliding, caller-suppliable turn id must not let a second registration hijack the first turn's
+// cancel. The victim registers under an id; an attacker registers a DIFFERENT cancel under the SAME
+// id (as would happen when an API caller submits a turn_id matching an in-flight turn). Register must
+// refuse the second: Cancel(id) must still invoke the victim's cancel, never the attacker's, so a
+// legitimate barge-in or operator stop reaches the real in-flight turn.
+func TestTurnCanceller_CollidingIDCannotHijackTheLiveCancel(t *testing.T) {
+	c := NewTurnCanceller()
+	var victim, attacker atomic.Bool
+	if _, ok := c.Register("turn-1", func() { victim.Store(true) }); !ok {
+		t.Fatal("the first Register must take the empty slot")
+	}
+	if _, ok := c.Register("turn-1", func() { attacker.Store(true) }); ok {
+		t.Fatal("Register must refuse to replace a live entry under a colliding id")
+	}
+
+	if !c.Cancel("turn-1") {
+		t.Fatal("Cancel must still find the live entry")
+	}
+	if !victim.Load() {
+		t.Fatal("Cancel must invoke the original (victim) cancel, not the colliding registration's")
+	}
+	if attacker.Load() {
+		t.Fatal("the colliding registration's cancel must never be reachable by the shared id")
+	}
+}
+
+// A colliding turn that failed to take the slot must not be able to blank the live owner's entry via
+// Clear. The attacker's Clear carries token 0 (Register reported false), which clears nothing, so the
+// victim's cancel stays reachable until the victim itself clears with its own token. Without token
+// scoping the attacker's finalizeTurn would delete the victim's entry and a later barge-in would find
+// nothing to cancel.
+func TestTurnCanceller_CollidingClearCannotBlankTheLiveOwner(t *testing.T) {
+	c := NewTurnCanceller()
+	var victim atomic.Bool
+	victimToken, ok := c.Register("turn-1", func() { victim.Store(true) })
+	if !ok {
+		t.Fatal("the first Register must take the empty slot")
+	}
+	attackerToken, ok := c.Register("turn-1", func() {})
+	if ok || attackerToken != 0 {
+		t.Fatalf("the colliding Register must report (0, false), got token %d ok %v", attackerToken, ok)
+	}
+
+	// The attacker's finalizeTurn would Clear with the token it holds (0). It must erase nothing.
+	c.Clear("turn-1", attackerToken)
+	if !c.Cancel("turn-1") || !victim.Load() {
+		t.Fatal("a colliding Clear must not blank the live owner's entry")
+	}
+
+	// The victim's own Clear, with its real token, removes the entry.
+	c.Clear("turn-1", victimToken)
+	if c.Cancel("turn-1") {
+		t.Fatal("the owner's Clear must remove its own entry")
+	}
+}
+
 // Concurrent Register/Cancel/Clear must be race-free. Run under -race: an unguarded map would trip
 // the detector or panic on a concurrent write.
 func TestTurnCanceller_ConcurrentAccessIsRaceFree(t *testing.T) {
@@ -77,7 +136,7 @@ func TestTurnCanceller_ConcurrentAccessIsRaceFree(t *testing.T) {
 		wg.Add(3)
 		go func() { defer wg.Done(); c.Register(id, func() {}) }()
 		go func() { defer wg.Done(); c.Cancel(id) }()
-		go func() { defer wg.Done(); c.Clear(id) }()
+		go func() { defer wg.Done(); c.Clear(id, 1) }()
 	}
 	wg.Wait()
 	// A final deterministic round proves the registry still functions after the storm.

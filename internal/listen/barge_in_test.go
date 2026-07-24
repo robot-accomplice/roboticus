@@ -3,6 +3,7 @@ package listen
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -36,11 +37,11 @@ func (d *bargeInDispatcher) dispatch(ctx context.Context, in pipeline.Input) err
 
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	d.canceller.Register(in.TurnID, func() {
+	token, _ := d.canceller.Register(in.TurnID, func() {
 		d.record("cancel:" + in.TurnID)
 		cancel()
 	})
-	defer d.canceller.Clear(in.TurnID)
+	defer d.canceller.Clear(in.TurnID, token)
 
 	if d.quiesce {
 		<-runCtx.Done()
@@ -172,6 +173,77 @@ func TestSession_BargeInRefusesWhenTheInFlightTurnDoesNotQuiesce(t *testing.T) {
 	close(disp.release) // let the stuck turn's goroutine exit cleanly
 	cancel()
 	<-done
+}
+
+// blockingBargeInDispatcher stands in for a barge-in-dispatched turn caught mid-work (an MCP tool call
+// or a store write) when the daemon shuts down. It signals when it has started, then blocks until the
+// test releases it, ignoring context cancellation so it models work that is not instantly abandoned.
+// It records, at the instant it returns, that it finished, so the test can prove the session drained
+// it before Run returned.
+type blockingBargeInDispatcher struct {
+	started  chan struct{}
+	release  chan struct{}
+	finished atomic.Bool
+}
+
+func newBlockingBargeInDispatcher() *blockingBargeInDispatcher {
+	return &blockingBargeInDispatcher{started: make(chan struct{}), release: make(chan struct{})}
+}
+
+func (d *blockingBargeInDispatcher) dispatch(context.Context, pipeline.Input) error {
+	close(d.started)
+	<-d.release
+	d.finished.Store(true)
+	return nil
+}
+
+// Shutdown must DRAIN an in-flight barge-in-dispatched turn: Run must not return until the goroutine
+// it spawned to run the turn has finished. The daemon's shutdown WaitGroup tracks the listen session
+// through Run; if Run returns while the dispatch goroutine is still mid-turn, d.wg.Wait() completes
+// and Stop() closes the store, MCP connections, and browser out from under the live turn. The test
+// snapshots, at the instant Run returns, whether the dispatched turn had already finished: a session
+// that abandons the goroutine returns with the turn still running (snapshot false), which is the bug.
+func TestSession_ShutdownDrainsInFlightBargeInDispatch(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	canceller := pipeline.NewTurnCanceller()
+	disp := newBlockingBargeInDispatcher()
+	sess := NewSession(testSessionConfig(), Deps{
+		Provider:    &scriptedProvider{frames: scriptedUtterance()},
+		Transcriber: &fakeTranscriber{text: "hey robot what is the weather"},
+		Core:        core.DefaultConfig(),
+		Dispatch:    disp.dispatch,
+		Canceller:   canceller,
+	})
+
+	// The snapshot is taken inside the Run goroutine, at the exact moment Run returns: it records
+	// whether the dispatched turn had already finished when Run handed control back.
+	drainedAtReturn := make(chan bool, 1)
+	go func() {
+		_ = sess.Run(ctx)
+		drainedAtReturn <- disp.finished.Load()
+	}()
+
+	<-disp.started // the barge-in turn is now in flight, blocked on release
+	cancel()       // daemon shutdown: cancel the session context
+
+	// A session that abandons the dispatch goroutine returns NOW, while the turn is still blocked on
+	// release, so its snapshot is false. A draining session stays blocked inside Run until we release
+	// the turn below, so it cannot report yet.
+	select {
+	case drained := <-drainedAtReturn:
+		close(disp.release) // clean up the leaked goroutine
+		if !drained {
+			t.Fatal("Run returned while a barge-in-dispatched turn was still in flight; shutdown would close the store/MCP/browser under it")
+		}
+	case <-time.After(2 * time.Second):
+		// Run is correctly still blocked draining the turn. Release it and confirm a clean, drained return.
+		close(disp.release)
+		if drained := <-drainedAtReturn; !drained {
+			t.Fatal("Run must not return until the in-flight barge-in turn has finished")
+		}
+	}
 }
 
 // hasOrderedPrefix reports whether want appears as a subsequence-in-order at the start of got: every
