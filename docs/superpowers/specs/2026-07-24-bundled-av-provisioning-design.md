@@ -50,13 +50,50 @@ sidecar's `whisper-server` binary lands at `<InstanceDir>/whisper/bin/whisper-se
 Correct the two false "installed by packaging" claims that were placeholders in Part 2.
 
 ### Piece B - macOS native Speech helper
-A first-party helper (`roboticus-speech`) wrapping `SFSpeechRecognizer` with on-device recognition
-(`requiresOnDeviceRecognition`), doing file transcription (`SFSpeechURLRecognitionRequest`) for
-channel voice notes and, later, streaming for the Part 4 listen loop. A Go `MacOSSpeechTranscriber`
-(`internal/voice`) shells out to it, selected by STT backend name `macos_speech`, mirroring
-`MacOSSaySynthesizer`. Built in a one-time macOS CI job, ad-hoc signed at runtime. OPEN DESIGN
-POINTS for Piece B's own spec: Speech Recognition authorization UX (first-run permission grant), the
-on-device language-model availability check, and file-vs-streaming scope split.
+
+A first-party helper (`roboticus-speech`) wrapping `SFSpeechRecognizer` with on-device recognition,
+doing file transcription (`SFSpeechURLRecognitionRequest`) for channel voice notes - the
+`voice.Transcriber` interface is one-shot (bytes in, transcript out), so file transcription IS the
+complete implementation of the contract; streaming for the Part 4 listen loop is a SEPARATE
+streaming interface, out of scope here. A Go `MacOSSpeechTranscriber` (`internal/voice`) shells out
+to it, mirroring `MacOSSaySynthesizer`. Built in a one-time macOS CI job, ad-hoc signed at runtime.
+
+**Transparency principles apply, adapted honestly to what this actually is - NOT the dogmatic
+`bundled-<engine>.cpp` template.** This helper is materially different from the whisper sidecar: for
+whisper we ship the engine binary AND the model; here we ship only a thin HELPER, and the engine and
+the model are the OS's. The naming and attribution must tell that truth, or they violate the very
+transparency principle they are meant to honour.
+
+- **Name (honest, not dogmatic):** the friendly name says first-party-helper-over-the-OS-recognizer,
+  e.g. `bundled-speech.helper` or `macos-speech` - NOT `bundled-speech.cpp`, which would falsely
+  imply a bundled speech engine we do not ship. The name must not read as "we bundled a speech
+  model." Defined once, per the one-name rule.
+- **What is actually executing, named unambiguously:** Apple's `SFSpeechRecognizer`, on-device, for a
+  specific locale model. Every `TranscriptionResult` names engine = macOS on-device Speech and the
+  locale/model actually used - the requirement-9 "output names engine and model" rule, told
+  truthfully (the model is the OS's on-device model, not a Roboticus artifact).
+- **On-device enforcement is a transparency guarantee, not a nicety:** set
+  `requiresOnDeviceRecognition = true` and REFUSE rather than let `SFSpeechRecognizer` silently fall
+  back to Apple's server-based recognition. Silently sending a user's audio to Apple's cloud when the
+  surface says local is the exact "status lies / silent fallback" class the whisper attestation work
+  killed. If on-device is unavailable for the locale, the helper fails loud with an actionable
+  message; it does not quietly exfiltrate audio.
+- **Readiness probes the real capability, not the binary:** "is on-device recognition available and
+  authorized for the configured locale" (the locale model present, TCC permission granted), not "does
+  the helper binary exist" - the contract's requirement-6 probe-reality rule.
+- **We bundle a helper, not an engine+model:** the "pinned by bytes" requirement pins the HELPER we
+  ship; the engine/model it names is the OS's, honestly labelled. The contract entry records this
+  distinction rather than pretending parity with whisper.
+
+RESOLVED design points: (1) scope is file transcription implementing `voice.Transcriber`; streaming
+is Part 4's. (2) Authorization: the helper requests `SFSpeechRecognizer` authorization; a headless
+daemon cannot click the TCC prompt, so the helper triggers the system dialog on first use and, if not
+granted, returns a classified error the Go backend surfaces and the mechanic reports as an actionable
+"grant Speech Recognition permission" finding. (3) On-device model availability is the readiness
+probe above. HARD LIMIT: the TCC "Speech Recognition" grant is a system permission only a logged-in
+user can give - CI and automation cannot, and Claude must not modify system security settings - so
+the final functional proof (on-device transcription under a granted permission) is an operator
+verification gate, exactly like whisper's "run against a real binary" gate.
 
 ### Piece C - bundled ffmpeg
 Provision ffmpeg from pinnable static builds through the `audiocapture.Provider` seam. OPEN DESIGN
@@ -68,8 +105,12 @@ neither).
 
 ## Contract coherence
 
-All bundled elements come under the `TestBundledSidecarContract` law: one name each
-(`bundled-whisper.cpp`, and the mac Speech helper + bundled ffmpeg get their own names defined once),
+All bundled elements come under the `TestBundledSidecarContract` law by PRINCIPLE, with the words
+adapted to what each element honestly is - not a dogmatic reuse of `bundled-<engine>.cpp`. The mac
+Speech helper's contract entry records that it bundles a HELPER over the OS recognizer (engine and
+model are the OS's), so its "pinned by bytes" pins the helper and its "names engine and model" names
+Apple's on-device recognizer truthfully. One name each (`bundled-whisper.cpp`; the mac Speech helper
+and bundled ffmpeg get their own honest names defined once),
 pinned by bytes, provisioning wired with a live caller, coherence-validated, endpoint/health-probed
 readiness, loud fallback, mechanic coverage, outputs naming engine+model. The mac Speech backend is a
 `voice.Transcriber`, never a model provider - same rule as whisper.
