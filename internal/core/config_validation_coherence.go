@@ -107,9 +107,11 @@ func selectsMacOSSpeech(raw string) bool {
 func (c *Config) validateVoiceCoherence() error {
 	// The macOS Speech helper wraps SFSpeechRecognizer, which exists only on macOS. Selecting
 	// it anywhere else names a backend that can never run there, so refuse it at validate time
-	// rather than at the moment someone speaks. This runs before the sidecar gate below because
-	// it is independent of whether the whisper sidecar is enabled.
-	if selectsMacOSSpeech(c.Voice.STTBackend) && voiceBackendGOOS != "darwin" {
+	// rather than at the moment someone speaks. Gated on voice.enabled for the same reason the
+	// sidecar rule below is: stt_backend is inert while voice is off (voice.ConfigFromCore and
+	// every readiness/mechanic surface only read it when Enabled is true), so a disabled-voice
+	// config carrying a leftover macos_speech backend on Linux/Windows must not fail Validate().
+	if c.Voice.Enabled && selectsMacOSSpeech(c.Voice.STTBackend) && voiceBackendGOOS != "darwin" {
 		return fmt.Errorf("%w: [voice].stt_backend = %q selects the macOS on-device Speech helper, which wraps Apple's SFSpeechRecognizer and exists only on macOS; this box is %s, where it can never run; choose a speech-to-text backend this platform supports (whisper.cpp, the whisper sidecar, or a cloud backend)",
 			ErrConfig, c.Voice.STTBackend, voiceBackendGOOS)
 	}

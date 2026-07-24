@@ -260,6 +260,25 @@ func TestConfig_Validate_MacOSSpeechOnNonDarwinRejected(t *testing.T) {
 	}
 }
 
+// A Linux/Windows config carrying a leftover stt_backend=macos_speech while voice is OFF must
+// pass validation: the field is completely inert with voice disabled (voice.ConfigFromCore and
+// every readiness/mechanic surface only read STTBackend when Enabled is true), so failing here
+// would brick a valid disabled-voice config on the wrong platform. This mirrors the voice.enabled
+// gate the whisper_sidecar_enable rule uses. The same config with voice ON must still be rejected.
+func TestConfig_Validate_MacOSSpeechOnNonDarwinPassesWhenVoiceDisabled(t *testing.T) {
+	setVoiceBackendGOOS(t, "linux")
+	cfg := DefaultConfig()
+	cfg.Voice.Enabled = false
+	cfg.Voice.STTBackend = "macos_speech"
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("macos_speech is inert while voice is disabled; validation must pass on non-darwin, got: %v", err)
+	}
+	cfg.Voice.Enabled = true
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("expected coherence error once voice is enabled with macos_speech on a non-darwin platform")
+	}
+}
+
 // On darwin the macos_speech backend is exactly the intended local speech-to-text engine,
 // so the platform rule must not reject it there; the aliases that resolve to it must pass too.
 func TestConfig_Validate_MacOSSpeechOnDarwinAccepted(t *testing.T) {

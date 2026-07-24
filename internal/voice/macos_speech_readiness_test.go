@@ -78,3 +78,44 @@ func TestMacOSSpeechReadiness_ProbeErrorReported(t *testing.T) {
 		t.Fatalf("expected the probe error surfaced as a problem, got %+v", problems)
 	}
 }
+
+// TestRunMacOSSpeechStatus_ForwardsConfiguredLocale pins the fix for the readiness/status probe
+// ignoring the operator's stt_locale: the status subcommand must be invoked with --locale <locale>
+// so the helper checks on-device availability for the SAME locale the transcription path uses. It
+// swaps the helper spawn for a fake that records the args, so the forwarding is provable headlessly.
+func TestRunMacOSSpeechStatus_ForwardsConfiguredLocale(t *testing.T) {
+	var gotArgs []string
+	previous := runMacOSSpeechHelperFn
+	runMacOSSpeechHelperFn = func(_ context.Context, _ string, args []string, _ string) ([]byte, []byte, int, error) {
+		gotArgs = args
+		return []byte(`{"authorization":"authorized","on_device_available":true,"locale":"fr-FR"}`), nil, 0, nil
+	}
+	t.Cleanup(func() { runMacOSSpeechHelperFn = previous })
+
+	if _, err := runMacOSSpeechStatus(context.Background(), "roboticus-speech", "fr-FR"); err != nil {
+		t.Fatalf("runMacOSSpeechStatus returned error: %v", err)
+	}
+	want := []string{macOSSpeechStatusSubcommand, macOSSpeechLocaleFlag, "fr-FR"}
+	if strings.Join(gotArgs, " ") != strings.Join(want, " ") {
+		t.Fatalf("status invoked with args %v, want the configured locale forwarded as %v", gotArgs, want)
+	}
+}
+
+// TestRunMacOSSpeechStatus_OmitsLocaleFlagWhenUnset proves an empty locale falls through to the
+// helper's own default rather than passing a bare or empty --locale value.
+func TestRunMacOSSpeechStatus_OmitsLocaleFlagWhenUnset(t *testing.T) {
+	var gotArgs []string
+	previous := runMacOSSpeechHelperFn
+	runMacOSSpeechHelperFn = func(_ context.Context, _ string, args []string, _ string) ([]byte, []byte, int, error) {
+		gotArgs = args
+		return []byte(`{"authorization":"authorized","on_device_available":true,"locale":"en-US"}`), nil, 0, nil
+	}
+	t.Cleanup(func() { runMacOSSpeechHelperFn = previous })
+
+	if _, err := runMacOSSpeechStatus(context.Background(), "roboticus-speech", ""); err != nil {
+		t.Fatalf("runMacOSSpeechStatus returned error: %v", err)
+	}
+	if strings.Join(gotArgs, " ") != macOSSpeechStatusSubcommand {
+		t.Fatalf("status invoked with args %v, want only %q when no locale is configured", gotArgs, macOSSpeechStatusSubcommand)
+	}
+}

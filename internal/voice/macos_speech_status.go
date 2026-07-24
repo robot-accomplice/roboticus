@@ -58,6 +58,11 @@ type macOSSpeechStatusJSON struct {
 // The real probe needs macOS and a helper binary; the fake needs neither.
 var macOSSpeechReadinessProbe = probeMacOSSpeechReadiness
 
+// runMacOSSpeechHelperFn is the seam over the disclaim-spawn of the helper, so the status
+// probe's argument construction (does it forward the operator's configured locale?) can be
+// asserted headlessly without a macOS host or a real helper binary.
+var runMacOSSpeechHelperFn = runMacOSSpeechHelper
+
 // ProbeMacOSSpeechReadiness resolves the helper and runs its status mode, returning the
 // authorization + on-device availability it reports. It is the single probe both the readiness
 // surface (LocalBackendProblems) and the mechanic's capability check consume, so the two cannot
@@ -66,7 +71,7 @@ func ProbeMacOSSpeechReadiness(ctx context.Context, cfg Config) (MacOSSpeechStat
 	return macOSSpeechReadinessProbe(ctx, cfg)
 }
 
-func probeMacOSSpeechReadiness(ctx context.Context, _ Config) (MacOSSpeechStatus, error) {
+func probeMacOSSpeechReadiness(ctx context.Context, cfg Config) (MacOSSpeechStatus, error) {
 	// The helper has no operator-configured path: it is resolved on PATH and, once the
 	// installer runs (Task 5), from the bundled runtime directory ResolveMacOSSpeechExecutable
 	// searches. An empty argument means "discover it", exactly as the transcriber does.
@@ -74,13 +79,17 @@ func probeMacOSSpeechReadiness(ctx context.Context, _ Config) (MacOSSpeechStatus
 	if err != nil {
 		return MacOSSpeechStatus{}, err
 	}
-	return runMacOSSpeechStatus(ctx, exe)
+	// Probe the operator's ACTUAL configured locale, not the helper's en-US default: the
+	// transcription path checks on-device availability for cfg.STTLocale (macos_speech.go
+	// Transcribe), so a readiness/mechanic probe that ignored it could disagree with the
+	// real path about whether local speech-to-text can run.
+	return runMacOSSpeechStatus(ctx, exe, cfg.STTLocale)
 }
 
-// runMacOSSpeechStatus invokes `roboticus-speech status` (no locale, no audio) and parses the
-// no-prompt status JSON. A non-zero exit or unparseable output is a classified failure, never a
-// fabricated "authorized" verdict.
-func runMacOSSpeechStatus(ctx context.Context, exe string) (MacOSSpeechStatus, error) {
+// runMacOSSpeechStatus invokes `roboticus-speech status --locale <locale>` (no audio) and parses
+// the no-prompt status JSON. An empty locale falls through to the helper's default. A non-zero exit
+// or unparseable output is a classified failure, never a fabricated "authorized" verdict.
+func runMacOSSpeechStatus(ctx context.Context, exe, locale string) (MacOSSpeechStatus, error) {
 	ctx, cancel := context.WithTimeout(ctx, macOSSpeechStatusTimeout)
 	defer cancel()
 
@@ -90,7 +99,11 @@ func runMacOSSpeechStatus(ctx context.Context, exe string) (MacOSSpeechStatus, e
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
 
-	stdout, stderr, exitCode, err := runMacOSSpeechHelper(ctx, exe, []string{macOSSpeechStatusSubcommand}, dir)
+	args := []string{macOSSpeechStatusSubcommand}
+	if strings.TrimSpace(locale) != "" {
+		args = append(args, macOSSpeechLocaleFlag, strings.TrimSpace(locale))
+	}
+	stdout, stderr, exitCode, err := runMacOSSpeechHelperFn(ctx, exe, args, dir)
 	if err != nil {
 		return MacOSSpeechStatus{}, err
 	}
