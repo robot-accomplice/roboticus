@@ -269,3 +269,33 @@ func requireExits(t *testing.T, cmd *exec.Cmd) {
 		t.Errorf("process %d survived the reap", cmd.Process.Pid)
 	}
 }
+
+// A turn quiesces only once its in-flight tool executions have RETURNED, not merely once the process
+// was killed. WaitQuiesced polls the in-flight count: it reports drained when the count is zero and
+// refuses (within the deadline) while an execution is still marked in flight. This is the mechanism a
+// cancelled turn's finalize uses to tell a settled interruption from an incident.
+func TestTurnGroup_WaitQuiescedTracksInFlightExecutions(t *testing.T) {
+	g := proc.NewTurnGroup()
+
+	// Nothing in flight: quiesces immediately.
+	if drained, _ := g.WaitQuiesced(exitDeadline); !drained {
+		t.Fatal("an empty group must quiesce immediately")
+	}
+
+	// One execution in flight and never returning: WaitQuiesced must refuse within a bounded wait
+	// rather than block forever. A zero deadline checks once.
+	g.EnterInFlight()
+	if drained, _ := g.WaitQuiesced(0); drained {
+		t.Fatal("a group with an in-flight execution must not report quiesced")
+	}
+
+	// The execution returns: quiesce is now confirmed, and the reported duration is real.
+	g.ExitInFlight()
+	drained, elapsed := g.WaitQuiesced(exitDeadline)
+	if !drained {
+		t.Fatal("once every execution has returned the group must quiesce")
+	}
+	if elapsed < 0 {
+		t.Fatalf("quiesce duration must be non-negative, got %v", elapsed)
+	}
+}

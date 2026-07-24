@@ -24,7 +24,14 @@ import (
 	"os/exec"
 	"slices"
 	"sync"
+	"sync/atomic"
+	"time"
 )
+
+// quiescePollInterval is how often WaitQuiesced re-checks the in-flight count while waiting for the
+// turn's tool executions to return. It is a production-side wait, kept short so quiesce verification
+// adds no perceptible latency to a turn that has already settled.
+const quiescePollInterval = 2 * time.Millisecond
 
 // TurnGroup is the set of process groups a single turn has running. Use NewTurnGroup; the zero value
 // collects nothing that Reap will find. It is safe for concurrent use because a turn's tools are
@@ -33,6 +40,12 @@ type TurnGroup struct {
 	mu     sync.Mutex
 	procs  []*os.Process
 	reaped bool
+	// inFlight counts the tool executions (RunInTurn calls) that have entered but not yet returned.
+	// Reaping the process group kills the subprocesses; the executions themselves have not QUIESCED
+	// until their goroutines have observed that and returned. WaitQuiesced reads this to tell a
+	// settled turn from one still unwinding, which is the difference between a recorded interruption
+	// and an incident.
+	inFlight atomic.Int64
 }
 
 // NewTurnGroup returns an empty group for one turn.
@@ -121,6 +134,48 @@ func (g *TurnGroup) Reap() (int, error) {
 	return killed, firstErr
 }
 
+// EnterInFlight records that a tool execution has begun on this turn's group. RunInTurn calls it as
+// it starts a subprocess and ExitInFlight as it returns, so WaitQuiesced can tell whether every
+// execution the turn started has unwound. A nil receiver is ignored, matching Add: a caller outside a
+// turn (a CLI, a test) collects nothing and quiesces trivially.
+func (g *TurnGroup) EnterInFlight() {
+	if g == nil {
+		return
+	}
+	g.inFlight.Add(1)
+}
+
+// ExitInFlight records that a tool execution has returned. It is the pair of EnterInFlight; RunInTurn
+// defers it so it fires however the execution ends.
+func (g *TurnGroup) ExitInFlight() {
+	if g == nil {
+		return
+	}
+	g.inFlight.Add(-1)
+}
+
+// WaitQuiesced reports whether the turn's tool executions have all returned, polling the in-flight
+// count until it reaches zero or the deadline passes, and returns how long that took. This is the
+// "loop goroutines returned" half of quiesce verification: reaping kills the processes, but an
+// execution's goroutine has not necessarily observed the kill and returned yet. A nil receiver or a
+// turn that started nothing quiesces immediately. A non-positive deadline checks once without
+// waiting, so a caller can ask "is it settled right now?" without blocking.
+func (g *TurnGroup) WaitQuiesced(deadline time.Duration) (bool, time.Duration) {
+	start := time.Now()
+	if g == nil {
+		return true, 0
+	}
+	for {
+		if g.inFlight.Load() == 0 {
+			return true, time.Since(start)
+		}
+		if time.Since(start) >= deadline {
+			return false, time.Since(start)
+		}
+		time.Sleep(quiescePollInterval)
+	}
+}
+
 type turnGroupKey struct{}
 
 // WithTurnGroup binds a turn's group set to ctx so subprocesses started anywhere under that ctx are
@@ -188,6 +243,10 @@ func RunInTurn(ctx context.Context, cmd *exec.Cmd) error {
 	}
 	group, started := turnGroupFrom(ctx), cmd.Process
 	group.Add(started)
+	// Mark this execution in flight so the turn's quiesce check waits for it to return, not merely
+	// for the process to be killed. ExitInFlight is deferred so it fires however Wait/Remove/Kill end.
+	group.EnterInFlight()
+	defer group.ExitInFlight()
 	err := cmd.Wait()
 	// Deregister first, then kill outside the lock exactly as Reap does. In the normal flow the turn's
 	// Reap runs only after every stage has returned, so it never overlaps a live RunInTurn; removing

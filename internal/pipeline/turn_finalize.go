@@ -13,13 +13,22 @@ package pipeline
 import (
 	"context"
 	"errors"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/rs/zerolog/log"
 
 	"roboticus/internal/agent"
+	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/db"
+	"roboticus/internal/proc"
 )
+
+// quiesceVerifyTimeout bounds how long finalizeTurn waits for a cancelled turn's tool executions to
+// return before it declares the cancel an incident. It is a var, not a const, only so a test can
+// shrink it to observe the incident path without a real wait; production never reassigns it.
+var quiesceVerifyTimeout = 3 * time.Second
 
 // finalizeTurn drives a turn to a terminal state. It runs on EVERY exit from Run: success, error,
 // and cancellation.
@@ -173,28 +182,114 @@ func (p *Pipeline) reapTurnProcesses(pc *pipelineContext) (int, bool) {
 	return reaped, true
 }
 
-// recordInterruption writes the forensic row. A write failure is logged and never propagated: the
-// turn has already ended, and failing to record it must not change what the caller sees.
+// recordInterruption writes the forensic row, WHOLE. A write failure is logged and never propagated:
+// the turn has already ended, and failing to record it must not change what the caller sees.
 //
-// reap_ok and quiesced are written EXPLICITLY on every row. Both columns are NOT NULL DEFAULT 1, so
-// omitting either makes the row claim a success that may not have happened - a lie about exactly the
-// failure the record exists to surface. quiesced is 0 because finalizeTurn takes the record
-// immediately; it does not wait for in-flight work to settle, and quiesce verification belongs to
-// the barge-in work that owns quiesce_ms.
+// Every column is written EXPLICITLY. reap_ok and quiesced are NOT NULL DEFAULT 1, so omitting either
+// makes the row claim a success that may not have happened - a lie about exactly the failure the
+// record exists to surface (Part 1's review finding). quiesced is now VERIFIED, not assumed: the
+// group is reaped and then its executions are given a bounded window to return. tools_completed,
+// tools_in_flight, and side_effects_committed come from the tool-work ledger, so the record names
+// what the turn had done and, crucially, what a cancel could not undo.
 func (p *Pipeline) recordInterruption(pc *pipelineContext, sessionID, stage string, cause error, reaped int, reapOK bool) {
 	if p.store == nil {
 		return
 	}
+	quiesced, quiesceMs := verifyTurnQuiesce(pc.procGroup, reapOK)
+	completed, inFlight, sideEffects := p.readToolLedger(pc.turnID)
 	persistCtx, cancel := p.persistenceContext()
 	defer cancel()
 	if _, execErr := p.store.ExecContext(persistCtx,
 		`INSERT INTO turn_interruptions
-		   (id, turn_id, session_id, reason, stage, elapsed_ms, processes_reaped, reap_ok, quiesced)
-		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0)`,
+		   (id, turn_id, session_id, reason, stage, elapsed_ms,
+		    tools_completed, tools_in_flight, side_effects_committed,
+		    processes_reaped, reap_ok, quiesced, quiesce_ms)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		db.NewID(), pc.turnID, sessionID, cause.Error(), stage,
-		time.Since(pc.start).Milliseconds(), reaped, boolToInt(reapOK),
+		time.Since(pc.start).Milliseconds(),
+		completed, inFlight, sideEffects,
+		reaped, boolToInt(reapOK), boolToInt(quiesced), quiesceMs,
 	); execErr != nil {
 		log.Warn().Err(execErr).Str("turn", pc.turnID).
 			Msg("pipeline: could not record the turn interruption")
 	}
+}
+
+// verifyTurnQuiesce confirms a cancelled turn actually settled: the process group reaped cleanly AND
+// its tool executions returned within the deadline. A failed reap is never quiesced whatever the
+// executions did - a surviving subprocess is exactly the un-settled state the column exists to flag.
+// It returns the verdict and how long the wait took, which is quiesce_ms.
+func verifyTurnQuiesce(group *proc.TurnGroup, reapOK bool) (bool, int64) {
+	drained, elapsed := group.WaitQuiesced(quiesceVerifyTimeout)
+	return reapOK && drained, elapsed.Milliseconds()
+}
+
+// readToolLedger reconstructs, from the durable tool_calls record for the turn, what an interrupted
+// turn had done. A read failure degrades to zero counts and logs; the interruption record is still
+// worth writing without them.
+//
+// A tool is COMPLETED when its recorded outcome is settled (success, or a reported failure - it
+// finished either way). It is IN FLIGHT when the outcome is unsettled: an actuation delivered but not
+// confirmed, or a partial, is work that was still underway when the turn was taken away. A cancel
+// cannot undo what a side-effecting tool already committed, so any completed-or-unsettled tool that
+// REQUIRES replay protection (a bash run, a file write, an email send) is named in the un-doable set;
+// a read commits nothing and a reported failure did not land, so neither is named.
+func (p *Pipeline) readToolLedger(turnID string) (completed, inFlight int, sideEffects string) {
+	if p.store == nil || turnID == "" {
+		return 0, 0, ""
+	}
+	persistCtx, cancel := p.persistenceContext()
+	defer cancel()
+	rows, err := db.NewToolsRepository(p.store).ListByTurn(persistCtx, turnID)
+	if err != nil {
+		log.Warn().Err(err).Str("turn", turnID).
+			Msg("pipeline: could not read the tool ledger for the interruption record")
+		return 0, 0, ""
+	}
+	committed := map[string]struct{}{}
+	for _, r := range rows {
+		if ledgerStatusInFlight(r.Status) {
+			inFlight++
+		} else {
+			completed++
+		}
+		if ledgerStatusCommitted(r.Status) && agenttools.RequiresReplayProtection(r.ToolName) {
+			committed[r.ToolName] = struct{}{}
+		}
+	}
+	return completed, inFlight, joinSorted(committed)
+}
+
+// ledgerStatusInFlight reports whether a recorded tool status means the tool's effect was still
+// unsettled at interruption. Only delivered-but-unconfirmed and partial actuations qualify; a plain
+// success or a reported failure both finished.
+func ledgerStatusInFlight(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "unconfirmed", "partial":
+		return true
+	default:
+		return false
+	}
+}
+
+// ledgerStatusCommitted reports whether a recorded tool status means the tool's side effect may have
+// landed and therefore cannot be undone. A reported failure did not commit; everything else (success,
+// or an unsettled delivery that may have taken effect) is treated as possibly-committed, because the
+// record must not under-claim an un-doable action.
+func ledgerStatusCommitted(status string) bool {
+	return strings.ToLower(strings.TrimSpace(status)) != "failed"
+}
+
+// joinSorted renders a set of tool names as a stable, comma-separated list so the recorded
+// side-effect string does not vary with map iteration order.
+func joinSorted(set map[string]struct{}) string {
+	if len(set) == 0 {
+		return ""
+	}
+	names := make([]string, 0, len(set))
+	for name := range set {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return strings.Join(names, ", ")
 }

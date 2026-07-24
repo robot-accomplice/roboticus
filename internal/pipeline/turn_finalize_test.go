@@ -173,8 +173,8 @@ func TestFinalizeTurn_InterruptionRecordStatesReapAndQuiesceExplicitly(t *testin
 	if reapOK != 1 {
 		t.Errorf("reap_ok = %d, want 1: a turn that spawned nothing reaped cleanly", reapOK)
 	}
-	if quiesced != 0 {
-		t.Errorf("quiesced = %d, want 0: finalizeTurn performs no quiesce, so the row must not inherit the DEFAULT 1 that claims one", quiesced)
+	if quiesced != 1 {
+		t.Errorf("quiesced = %d, want 1: a turn with no processes and no in-flight tools reaps and quiesces immediately, and the column is written explicitly rather than inherited from the DEFAULT", quiesced)
 	}
 	if stage != finalizeFixtureStage {
 		t.Errorf("stage = %q, want %q: the stage is how an audit finds which stage was running when cancellation arrived",
