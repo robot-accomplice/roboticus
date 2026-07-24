@@ -2583,7 +2583,7 @@
         "Audio capture provider tests",
         "Streaming frame-channel test with a fake backend",
         "mediadevices ResolveFFmpeg precedence tests: configured wins over bundled, bundled preferred over PATH, no-bundled falls back to PATH, none yields the actionable finding",
-        "updatecmd ffmpeg runtime tests: asset name per platform, install root matches BundledFFmpegPath, broken artifact fails the upgrade loud"
+        "updatecmd ffmpeg runtime tests: asset name for the current build platform, install root matches BundledFFmpegPath, broken artifact fails the upgrade loud"
       ]
     },
     {
