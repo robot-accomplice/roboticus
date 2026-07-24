@@ -2802,6 +2802,106 @@
         "internal/voice refusal test: an enabled but unusable sidecar fails the transcription instead of degrading to another transcriber",
         "internal/mechanic sidecar endpoint-probe tests: a wrong-artifact endpoint is a finding, a serving one is not"
       ]
+    },
+    {
+      "id": "macos-speech-transcription",
+      "name": "macOS on-device Speech transcription",
+      "summary": "On macOS the local STT backend is a first-party helper over Apple's SFSpeechRecognizer. The transcriber normalizes channel audio with the shared whisper rule, spawns roboticus-speech as its own TCC principal under a bounded deadline, and accepts the transcript only when the helper confirms on-device recognition, attributing it to Apple's recognizer and locale. A result not confirmed on-device, an unauthorized recognizer, or a stalled run each fail loud with a classified error rather than degrading to Apple's cloud or a fabricated transcript.",
+      "trigger": "voice.Service.Transcribe with the macos_speech STT backend selected (the macOS local default).",
+      "actors": [
+        "stt-service",
+        "macos-speech-backend"
+      ],
+      "status": "implemented",
+      "steps": [
+        {
+          "id": "normalize-and-stage",
+          "from": "stt-service",
+          "to": "macos-speech-backend",
+          "action": "normalize the audio through the shared whisper rule and write it to a temp file with the locale",
+          "kind": "process",
+          "summary": "The same normalizeWhisperAudio rule the whisper paths use: wav/aiff/pcm pass through, ogg/opus/mp3/webm transcode to 16 kHz mono wav via the shared ffmpeg resolver, and an unsupported container is refused before any helper runs.",
+          "data": [
+            "media-capture"
+          ]
+        },
+        {
+          "id": "disclaim-spawn-helper",
+          "from": "macos-speech-backend",
+          "to": "macos-speech-backend",
+          "action": "spawn roboticus-speech disclaiming parent TCC responsibility, under a bounded deadline",
+          "kind": "process",
+          "summary": "posix_spawn with responsibility_spawnattrs_setdisclaim makes the helper its own TCC principal, so its embedded signed NSSpeechRecognitionUsageDescription applies regardless of how the daemon was launched. The helper carries no self-timeout, so the spawn is bounded by a deadline that terminates a stalled recognition.",
+          "data": [
+            "media-capture",
+            "runtime-config"
+          ]
+        },
+        {
+          "id": "check-on-device",
+          "from": "macos-speech-backend",
+          "to": "macos-speech-backend",
+          "action": "run recognition on-device and check the helper confirmed on_device",
+          "kind": "decision",
+          "summary": "SFSpeechRecognizer runs with requiresOnDeviceRecognition; the Go side still verifies the helper's on_device before trusting the result, as defense in depth for the transparency guarantee.",
+          "data": [
+            "media-capture"
+          ]
+        },
+        {
+          "id": "return-attributed-transcript",
+          "from": "macos-speech-backend",
+          "to": "stt-service",
+          "action": "return the transcript attributed to Apple's on-device recognizer and locale",
+          "kind": "return",
+          "returnOf": "check-on-device",
+          "outcome": "on-device confirmed",
+          "summary": "The transcript is labeled with the macos_speech backend and the recognizer plus locale actually used, never a fabricated Roboticus model id.",
+          "data": [
+            "operator-input",
+            "telemetry"
+          ]
+        },
+        {
+          "id": "refuse-off-device-or-error",
+          "from": "macos-speech-backend",
+          "to": "stt-service",
+          "action": "refuse with a classified error instead of a transcript",
+          "kind": "stop",
+          "returnOf": "check-on-device",
+          "outcome": "off-device, unauthorized, or timed out",
+          "summary": "A result not confirming on_device is refused so audio is never accepted from Apple's server recognition; not_authorized maps to an actionable FailureUnavailable, an exceeded deadline to a classified backend failure. No path fabricates a transcript.",
+          "data": [
+            "telemetry"
+          ]
+        }
+      ],
+      "guarantees": [
+        "On-device is enforced twice: the helper sets requiresOnDeviceRecognition, and the Go backend refuses any result that does not confirm on_device, so audio is never silently recognized by Apple's servers.",
+        "Every transcript names the macos_speech backend and Apple's on-device recognizer and locale truthfully; the backend is a voice.Transcriber, never a model provider, and its name does not imply a bundled speech model.",
+        "The helper is spawned as its own TCC principal so its embedded, ad-hoc-signed Speech usage description applies however the daemon was started, avoiding the TCC privacy-violation abort of a responsible ancestor with no usage string.",
+        "Audio is normalized by the same rule the whisper paths use, so the mac and whisper backends agree on what a recognizer can be handed.",
+        "Each transcription is bounded by a deadline the helper does not carry, so a stalled recognition is terminated with a classified error rather than hanging the caller."
+      ],
+      "failureBehavior": [
+        "not_authorized returns FailureUnavailable pointing the operator at System Settings; the one-time Speech Recognition grant is a system permission this backend cannot self-grant.",
+        "on_device_unavailable returns FailureUnavailable and unsupported_locale returns FailureUnsupported; a success response claiming off-device recognition is refused as a backend failure.",
+        "A deadline exceeded terminates the helper and returns a classified backend failure instead of blocking.",
+        "Unparseable or empty helper output is a classified backend failure, never a fabricated transcript.",
+        "On non-macOS platforms the backend fails loud with FailureUnsupported."
+      ],
+      "observability": [
+        "STT latency, the macos_speech backend label, the recognizer and locale attribution, and the typed failure class on refusal."
+      ],
+      "knownGaps": [
+        "responsibility_spawnattrs_setdisclaim is a private libSystem symbol; it is the established mechanism for a helper to become its own TCC principal, but a future macOS could change or remove it, which would need the daemon to carry the Speech usage description instead.",
+        "Functional on-device transcription under a granted permission cannot be proven headlessly because the Speech Recognition TCC grant is a system permission only a logged-in operator can give; it is an operator verification gate."
+      ],
+      "verification": [
+        "internal/voice macOS Speech transcriber tests against a fake helper: honest attribution on success, refusal when on_device is false, not-authorized classified as FailureUnavailable, garbage output classified rather than fabricated, and a deadline-exceeded run returning a classified error promptly instead of hanging",
+        "internal/voice NormalizeBackend test covering the macos_speech name and its aliases",
+        "Operator TCC-grant gate: on-device transcription under a granted Speech Recognition permission"
+      ]
     }
   ]
 }

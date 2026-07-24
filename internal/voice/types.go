@@ -27,7 +27,12 @@ const (
 	BackendWhisperCPP = "whisper.cpp"
 	BackendPiper      = "piper"
 	BackendMacOSSay   = "macos_say"
-	BackendAliasCloud = "cloud"
+	// BackendMacOSSpeech is the honest friendly name for the first-party helper over
+	// Apple's on-device recognizer. It names a helper-over-the-OS-engine, NOT a bundled
+	// speech model: there is no bundled-speech.cpp, because no speech engine or model is
+	// shipped. The recognizer and locale model are the operating system's.
+	BackendMacOSSpeech = "macos_speech"
+	BackendAliasCloud  = "cloud"
 
 	FailureDisabled      = "disabled"
 	FailureUnsupported   = "unsupported"
@@ -46,13 +51,15 @@ const (
 	AudioMediaTypePrefix  = "audio/"
 	CurrentTurnStorageRef = llm.EphemeralVoiceStoragePrefix + "current-turn"
 
-	BackendAliasWhisperCPPBare = "whispercpp"
-	BackendAliasWhisperCPPDash = "whisper-cpp"
-	BackendAliasLocal          = "local"
-	BackendAliasLocalWhisper   = "local_whisper"
-	BackendAliasPiperTTS       = "piper_tts"
-	BackendAliasDarwinSay      = "darwin_say"
-	BackendAliasSay            = "say"
+	BackendAliasWhisperCPPBare  = "whispercpp"
+	BackendAliasWhisperCPPDash  = "whisper-cpp"
+	BackendAliasLocal           = "local"
+	BackendAliasLocalWhisper    = "local_whisper"
+	BackendAliasPiperTTS        = "piper_tts"
+	BackendAliasDarwinSay       = "darwin_say"
+	BackendAliasSay             = "say"
+	BackendAliasMacOSSpeechDash = "macos-speech"
+	BackendAliasDarwinSpeech    = "darwin_speech"
 )
 
 type Config struct {
@@ -218,6 +225,8 @@ func NormalizeBackend(raw string) string {
 		return BackendPiper
 	case BackendMacOSSay, BackendAliasDarwinSay, BackendAliasSay:
 		return BackendMacOSSay
+	case BackendMacOSSpeech, BackendAliasMacOSSpeechDash, BackendAliasDarwinSpeech:
+		return BackendMacOSSpeech
 	default:
 		return strings.ToLower(strings.TrimSpace(raw))
 	}

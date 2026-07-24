@@ -2383,7 +2383,7 @@
       "summary": "Transcribes captured or channel-native audio into canonical text before the unified pipeline handles the turn.",
       "responsibilities": [
         "Normalize input audio when needed.",
-        "Run selected STT backend: the daemon-owned whisper.cpp sidecar when enabled, else an exec-per-call backend such as whisper.cpp or a cloud API.",
+        "Run selected STT backend: the daemon-owned whisper.cpp sidecar when enabled, else an exec-per-call backend such as whisper.cpp, the macOS on-device Speech helper, or a cloud API.",
         "Persist transcript provenance and typed failures."
       ],
       "owner": "internal/voice",
@@ -2414,7 +2414,8 @@
       ],
       "relatedFlows": [
         "media-turn",
-        "whisper-sidecar-startup"
+        "whisper-sidecar-startup",
+        "macos-speech-transcription"
       ],
       "relatedDecisions": [
         "voice-camera-runtime-services"
@@ -3813,6 +3814,61 @@
         "internal/daemon whisper sidecar lifecycle tests (end-to-end transcription through the attested endpoint, unprovisioned, disabled)",
         "internal/daemon provisioning-wired test (the fetcher has a live non-test caller)",
         "internal/voice sidecar transcriber selection tests"
+      ]
+    },
+    {
+      "id": "macos-speech-backend",
+      "type": "service",
+      "name": "macOS on-device Speech backend",
+      "summary": "A first-party helper (roboticus-speech) over Apple's on-device SFSpeechRecognizer, selected as the local STT backend on macOS. The Go transcriber shells out to the helper the way the say synthesizer shells out to /usr/bin/say, names Apple's recognizer and locale truthfully in the transcript, and refuses any result not confirmed on-device.",
+      "responsibilities": [
+        "Normalize channel audio through the shared whisper rule before the helper reads the file, so ogg/opus voice notes become 16 kHz mono wav and unsupported containers are refused up front.",
+        "Spawn roboticus-speech as its own TCC principal (posix_spawn with responsibility_spawnattrs_setdisclaim) so macOS attributes the Speech privacy request to the helper's embedded, signed NSSpeechRecognitionUsageDescription rather than to whatever launched the daemon.",
+        "Bound each transcription with a deadline the helper itself does not carry, terminating a stalled recognition instead of hanging the caller.",
+        "Enforce on-device recognition: a helper result that does not confirm on_device is refused as a classified error, never accepted as a transcript.",
+        "Attribute every transcript to the macos_speech backend and to Apple's on-device recognizer and locale, never a fabricated Roboticus model id."
+      ],
+      "owner": "internal/voice",
+      "sourcePaths": [
+        "internal/voice/macos_speech.go",
+        "internal/voice/macos_speech_spawn_darwin.go",
+        "internal/voice/macos_speech_spawn_other.go",
+        "sidecars/speech/"
+      ],
+      "runtime": "Go module plus the roboticus-speech Swift helper (macOS only)",
+      "interfaces": [
+        "STT backend interface",
+        "roboticus-speech transcribe CLI"
+      ],
+      "dependencies": [
+        "stt-service",
+        "media-services"
+      ],
+      "dataHandled": [
+        "media-capture",
+        "operator-input",
+        "telemetry"
+      ],
+      "security": [
+        "Audio is recognized strictly on-device; a result not confirming on_device is refused rather than allowed to reach Apple's server recognition.",
+        "The helper is spawned as its own TCC responsibility so its embedded Speech usage description applies; the operator's one-time Speech Recognition grant remains a system permission this backend cannot self-grant."
+      ],
+      "observability": [
+        "STT latency, the macos_speech backend label, the recognizer and locale attribution, and typed failures (not authorized, on-device unavailable, deadline exceeded)."
+      ],
+      "relatedFlows": [
+        "macos-speech-transcription",
+        "media-turn"
+      ],
+      "relatedDecisions": [
+        "voice-camera-runtime-services"
+      ],
+      "knownRisks": [
+        "media-privacy"
+      ],
+      "verification": [
+        "internal/voice macOS Speech transcriber tests: honest attribution, on-device refusal, not-authorized classification, garbage-output classification, and deadline enforcement against a fake helper",
+        "Operator TCC-grant gate: functional on-device transcription under a granted Speech Recognition permission (not headlessly testable)"
       ]
     }
   ]

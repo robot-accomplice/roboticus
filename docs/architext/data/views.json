@@ -419,6 +419,7 @@
           "nodeIds": [
             "media-device-inventory",
             "stt-service",
+            "macos-speech-backend",
             "tts-service",
             "camera-capture-service",
             "audio-capture-service"

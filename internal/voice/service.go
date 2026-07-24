@@ -91,6 +91,19 @@ func (s *Service) configureTranscriber(cfg Config) error {
 			return err
 		}
 		s.transcriber = transcriber
+	case BackendMacOSSpeech:
+		// The macOS on-device Speech helper: local STT that names Apple's recognizer and
+		// refuses Apple's cloud. It shares the operator's ffmpeg to normalize channel
+		// voice notes before the helper reads the file, exactly as the whisper paths do.
+		// The helper is resolved on PATH here; the bundled-runtime install path is wired
+		// with the CI packaging work, not this backend.
+		transcriber, err := NewMacOSSpeechTranscriber(MacOSSpeechConfig{
+			FFmpegPath: cfg.FFmpegPath,
+		})
+		if err != nil {
+			return err
+		}
+		s.transcriber = transcriber
 	case BackendOpenAI:
 		s.transcriber = NewOpenAIAdapter(cfg)
 	default:
