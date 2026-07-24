@@ -85,6 +85,43 @@ func TestCheckEmbedderTier_ReportsNothingWhenTheSemanticTierIsLive(t *testing.T)
 	}
 }
 
+// WHY: checkEmbedderTier is exercised directly by the tests above, but production never calls it
+// directly -- capabilityDomain.Repair wires it in alongside every other capability check. A test
+// suite that only ever calls checkEmbedderTier would stay green even if that wiring were deleted,
+// which would let the mechanic silently stop checking the embedder in the real Repair path this
+// package actually runs. This test drives Repair end-to-end so the wiring itself is pinned, not
+// just the check's own logic.
+func TestCapability_RepairReportsTheEmbedderFindingEndToEnd(t *testing.T) {
+	stubEmbedderTier(t, llm.EmbeddingTier{
+		Mode:   llm.EmbedModeFallback,
+		Detail: "bundled-embedder unavailable: connection refused",
+	})
+
+	store, cfg, ctx := capabilityFixture(t, 0)
+
+	report, err := (capabilityDomain{store: store, cfg: cfg}).Repair(ctx, false)
+	if err != nil {
+		t.Fatalf("repair: %v", err)
+	}
+	a := report.Detail.(CapabilityAnalysis)
+	if !a.EmbedderChecked {
+		t.Errorf("EmbedderChecked = false, want true: Repair must run the embedder-tier check")
+	}
+
+	const wantRemediation = "roboticus models provision-embedder"
+	found := false
+	for _, act := range report.Proposed {
+		if strings.Contains(act.Remediation, wantRemediation) {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Errorf("Repair's Proposed actions do not include the embedder finding (remediation naming %q); got %+v",
+			wantRemediation, report.Proposed)
+	}
+}
+
 // WHY (standard 3): when no embedder is configured at all, the n-gram floor is the intended tier,
 // not a degradation of a semantic one. The check must DECLINE rather than report a problem nobody
 // has. A configured-but-degraded fallback carries a Detail; a no-embedder fallback does not, which
