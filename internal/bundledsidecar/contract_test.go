@@ -212,8 +212,8 @@ func TestBundledSidecarExemptions_AreReportable(t *testing.T) {
 // as TestSlopRatchet_LintSuppressionsDoNotGrow: today's numbers are the ceiling, and moving one is a
 // deliberate edit that shows up in review rather than a side effect of weakening a cell.
 const (
-	structuralEvidenceFloor = 16
-	exemptionCeiling        = 2
+	structuralEvidenceFloor = 17
+	exemptionCeiling        = 1
 )
 
 // TestBundledSidecarEvidence_StrengthDoesNotRegress fails when the registry starts asserting less

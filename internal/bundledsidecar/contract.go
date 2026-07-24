@@ -331,18 +331,18 @@ var Bundled = []Sidecar{
 				Tests: []TestRef{{Pkg: "internal/llm", Name: "TestMode_TracksRuntimeFallbackNotConfig"}},
 			},
 			MechanicCoverage: {
-				Kind: Exemption,
-				Reason: "no mechanic domain looks at the bundled embedder. The chat host is covered twice (the autonomic " +
-					"domain repairs its context window, the model-fit domain judges its GGUF against host RAM) and the " +
-					"whisper sidecar is covered by the capability domain, but the embedder has no check in any domain. " +
-					"WHAT CAN DRIFT: an instance whose embedder sidecar failed validation and fell back to the n-gram " +
-					"floor keeps embedding at the floor indefinitely - recall quietly degrades and every persisted vector " +
-					"written in that window is in the wrong space - and `roboticus mechanic` reports nothing. The state to " +
-					"judge from IS durable and already written: every embeddings row carries dimensions and " +
-					"embedding_version, so rows at the n-gram floor width (llm.ngramDim) written while " +
-					"memory.embedding_engine=bundled are readable with no live daemon. What is undecided is the DESIGN - " +
-					"which mechanic domain owns the check, and what count or age of floor-width rows should fire rather " +
-					"than nag - so this is recorded as pending design, not as unobservable.",
+				// The capability domain's checkEmbedderTier probes the embedder's LIVE tier through
+				// llm.BuildEmbedder (the mechanic-side buildEmbedder seam) and proposes
+				// `roboticus models provision-embedder` when a configured semantic embedder has
+				// silently dropped to the n-gram floor. The witness is that resolver, referenced from
+				// internal/mechanic, matching how the chat and whisper cells name the subsystem symbol
+				// the mechanic reaches for; the named tests pin the check's behaviour.
+				Kind:    Structural,
+				Symbols: []Symbol{{Pkg: "internal/llm", Name: "BuildEmbedder"}},
+				Tests: []TestRef{
+					{Pkg: "internal/mechanic", Name: "TestCheckEmbedderTier_ReportsTheSilentDropToTheNgramFloor"},
+					{Pkg: "internal/mechanic", Name: "TestCheckEmbedderTier_ReportsNothingWhenTheSemanticTierIsLive"},
+				},
 			},
 			OutputNamesEngineAndModel: {
 				Kind: NamedTest,
