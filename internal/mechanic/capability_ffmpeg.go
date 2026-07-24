@@ -13,6 +13,7 @@ package mechanic
 import (
 	"fmt"
 
+	"roboticus/internal/core"
 	"roboticus/internal/mediadevices"
 	"roboticus/internal/voice"
 )
@@ -30,7 +31,7 @@ func (d capabilityDomain) checkFFmpegCapture(report *DomainReport, a *Capability
 	// (voice.ConfigFromCore) -> NewWhisperCPPTranscriber -> mediadevices.ResolveFFmpeg(cfg.FFmpegPath).
 	// Asking the resolver with that same value is what stops the mechanic reporting broken-when-healthy.
 	ffmpegPath := voice.ConfigFromCore(*d.cfg).FFmpegPath
-	if _, err := mediadevices.ResolveFFmpeg(ffmpegPath); err != nil {
+	if _, err := mediadevices.ResolveFFmpeg(ffmpegPath, core.ConfigDir()); err != nil {
 		report.Proposed = append(report.Proposed, Action{
 			Summary:     fmt.Sprintf("voice and/or camera capture depend on ffmpeg, and it is not usable on this box: %s", err),
 			Remediation: err.Error(),

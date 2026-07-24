@@ -54,7 +54,7 @@ func normalizeWhisperAudio(ctx context.Context, ffmpegPath string, audio []byte,
 // so neither caller has to manage scratch space for an intermediate that is never the
 // artifact of record.
 func transcodeWhisperAudio(ctx context.Context, ffmpegPath string, audio []byte, format AudioFormat) ([]byte, AudioFormat, error) {
-	resolved, err := mediadevices.ResolveFFmpeg(ffmpegPath)
+	resolved, err := mediadevices.ResolveFFmpeg(ffmpegPath, core.ConfigDir())
 	if err != nil {
 		return nil, "", classify(FailureUnavailable, fmt.Errorf("ffmpeg is required to normalize %s audio before whisper.cpp transcription: %w", format, err))
 	}

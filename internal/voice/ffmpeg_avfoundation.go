@@ -30,7 +30,7 @@ type FFmpegAVFoundationRecorder struct {
 }
 
 func NewFFmpegAVFoundationRecorder(cfg FFmpegAVFoundationRecorderConfig) (*FFmpegAVFoundationRecorder, error) {
-	exe, err := mediadevices.ResolveFFmpeg(cfg.ExecutablePath)
+	exe, err := mediadevices.ResolveFFmpeg(cfg.ExecutablePath, core.ConfigDir())
 	if err != nil {
 		return nil, classify(FailureUnavailable, err)
 	}

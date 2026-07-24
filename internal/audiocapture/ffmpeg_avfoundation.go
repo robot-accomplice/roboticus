@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"strconv"
 
+	"roboticus/internal/core"
 	"roboticus/internal/mediadevices"
 )
 
@@ -44,7 +45,7 @@ func (p *FFmpegAVFoundationProvider) Stream(ctx context.Context, opts StreamOpti
 	if p == nil {
 		return nil, classify(FailureUnavailable, fmt.Errorf("ffmpeg avfoundation provider is nil"))
 	}
-	exe, err := mediadevices.ResolveFFmpeg(p.ExecutablePath)
+	exe, err := mediadevices.ResolveFFmpeg(p.ExecutablePath, core.ConfigDir())
 	if err != nil {
 		return nil, classify(FailureUnavailable, err)
 	}
