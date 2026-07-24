@@ -99,12 +99,21 @@ func TestRunListenSession_JoinsWaitGroupAndDispatchesThroughSeam(t *testing.T) {
 }
 
 // TestStartListenSession_DisabledIsNoOp proves a disabled [listen] section starts
-// nothing: the WaitGroup gains no member and returns immediately.
+// nothing: no goroutine joins the WaitGroup. The context is deliberately NOT
+// cancelled, so if the gate were removed the spawned session would run its retry
+// loop and the WaitGroup would block, failing the assertion.
 func TestStartListenSession_DisabledIsNoOp(t *testing.T) {
 	cfg := core.DefaultConfig()
 	cfg.Listen.Enabled = false
 	d := &Daemon{cfg: &cfg}
 
 	d.startListenSession(context.Background())
-	d.wg.Wait() // nothing was added, so this returns at once.
+
+	done := make(chan struct{})
+	go func() { d.wg.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("disabled [listen] must start nothing; the WaitGroup blocked, so a session was started")
+	}
 }
