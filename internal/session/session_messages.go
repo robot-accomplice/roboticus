@@ -51,6 +51,16 @@ func (s *Session) AddToolResult(callID, toolName, output string, isError bool) {
 // AddToolResultWithMetadata appends a tool result message with optional typed
 // metadata preserved for later verification/RCA consumers.
 func (s *Session) AddToolResultWithMetadata(callID, toolName, output string, metadata json.RawMessage, isError bool) {
+	s.AddToolResultWithContentParts(callID, toolName, output, metadata, nil, isError)
+}
+
+// AddToolResultWithContentParts appends a tool result message that additionally
+// carries multimodal content parts (for example a camera_capture frame) into the
+// model's context, the same canonical llm.ContentPart representation a user-sent
+// image carries. Text-only results pass a nil parts slice and behave exactly as
+// AddToolResultWithMetadata. The parts are model-produced media, not the tool's
+// text output, so credential scrubbing applies only to the text summary.
+func (s *Session) AddToolResultWithContentParts(callID, toolName, output string, metadata json.RawMessage, parts []llm.ContentPart, isError bool) {
 	// Every tool result is scrubbed of credentials HERE, on the way into context, because this is the
 	// one place they all pass through. The previous arrangement scrubbed tool INPUT at persistence and
 	// the DISCARDED overflow tail at parking, and left the kept head of the output -- the part the
@@ -63,7 +73,7 @@ func (s *Session) AddToolResultWithMetadata(callID, toolName, output string, met
 		content = "Error: " + content
 	}
 	s.messages = append(s.messages, llm.Message{
-		Role: "tool", Content: content, ToolCallID: callID, Name: toolName, Metadata: metadata,
+		Role: "tool", Content: content, ContentParts: parts, ToolCallID: callID, Name: toolName, Metadata: metadata,
 	})
 	remaining := s.pendingCalls[:0]
 	for _, tc := range s.pendingCalls {

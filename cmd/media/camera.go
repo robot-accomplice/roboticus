@@ -2,7 +2,6 @@ package media
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
 	"os"
 	"strings"
@@ -159,9 +158,7 @@ var cameraDescribeCmd = &cobra.Command{
 		}
 		defer runtime.Close()
 
-		cameraPart := result.ContentPart
-		cameraPart.Data = base64.StdEncoding.EncodeToString(result.Frame.Data)
-		cameraPart.MediaType = result.Frame.ContentType
+		cameraPart := result.EmbeddedContentPart()
 		if err := llm.ValidateContentPart(cameraPart); err != nil {
 			return fmt.Errorf("validate camera frame content part: %w", err)
 		}

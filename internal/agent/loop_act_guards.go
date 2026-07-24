@@ -387,7 +387,14 @@ func (l *Loop) resetBrowserReplayTracking() {
 func (l *Loop) recordToolSuccess(ctx context.Context, session *Session, tc llm.ToolCall, execToolName, execArgs string, result *agenttools.Result, replayFingerprint agenttools.ReplayFingerprint, toolDuration int64) {
 	l.recordSuccessfulToolTrace(execToolName, toolDuration, result)
 
-	session.AddToolResultWithMetadata(tc.ID, execToolName, result.Output, result.Metadata, false)
+	if len(result.ContentParts) > 0 {
+		// A tool that produced perceivable media (e.g. camera_capture) carries it into
+		// the model's context as canonical content parts, the same representation a
+		// user-sent image has, instead of a text reference the model cannot see.
+		session.AddToolResultWithContentParts(tc.ID, execToolName, result.Output, result.Metadata, result.ContentParts, false)
+	} else {
+		session.AddToolResultWithMetadata(tc.ID, execToolName, result.Output, result.Metadata, false)
+	}
 	if agenttools.RequiresReplayProtection(execToolName) {
 		successFingerprint := agenttools.ReplayFingerprintForResult(execToolName, execArgs, result.Metadata)
 		key := successFingerprint.Key

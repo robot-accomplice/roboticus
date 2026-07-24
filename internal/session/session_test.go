@@ -120,6 +120,37 @@ func TestAddToolResultWithMetadata_PreservesTypedToolMetadata(t *testing.T) {
 	}
 }
 
+func TestAddToolResultWithContentParts_CarriesMultimodalIntoContext(t *testing.T) {
+	s := New("sess-cam", "agent-1", "Duncan")
+	part := llm.ContentPart{
+		Type:       llm.ContentPartCameraFrame,
+		MediaType:  llm.MediaTypeImageJPEG,
+		Data:       "YmFzZTY0",
+		Provenance: llm.ProvenanceAgentCaptured,
+		Consent:    llm.ConsentGranted,
+		Retention:  llm.RetentionEphemeral,
+	}
+
+	s.AddToolResultWithContentParts("call-1", "camera_capture", "Captured a frame.", nil, []llm.ContentPart{part}, false)
+
+	msgs := s.Messages()
+	if len(msgs) != 1 {
+		t.Fatalf("messages = %d, want 1", len(msgs))
+	}
+	if len(msgs[0].ContentParts) != 1 {
+		t.Fatalf("tool result must carry the content part into context, got %d parts", len(msgs[0].ContentParts))
+	}
+	if msgs[0].ContentParts[0].Data != "YmFzZTY0" || msgs[0].ContentParts[0].Type != llm.ContentPartCameraFrame {
+		t.Fatalf("content part not preserved: %#v", msgs[0].ContentParts[0])
+	}
+	if msgs[0].Role != "tool" || msgs[0].ToolCallID != "call-1" {
+		t.Fatalf("tool result message shape wrong: role=%q id=%q", msgs[0].Role, msgs[0].ToolCallID)
+	}
+	if strings.TrimSpace(msgs[0].Content) == "" {
+		t.Fatalf("text summary should accompany the image part")
+	}
+}
+
 func TestAddAssistantMessageWithPhase_TracksLatestAssistantProvenance(t *testing.T) {
 	s := New("sess-3b", "agent-1", "Duncan")
 

@@ -6,6 +6,7 @@ import (
 
 	"roboticus/internal/core"
 	"roboticus/internal/db"
+	"roboticus/internal/llm"
 )
 
 // Tool is the interface every agent tool must implement.
@@ -131,6 +132,13 @@ type Result struct {
 	Output   string
 	Metadata json.RawMessage // optional structured data
 	Source   string          // "builtin", "plugin", "mcp" — for flight recorder
+
+	// ContentParts carries multimodal results a tool produces for the model to perceive
+	// directly, such as a camera_capture frame. When non-empty, the ReAct loop attaches
+	// them to the tool-result message so they enter the model's context as canonical
+	// llm.ContentPart values, the same representation a user-sent image carries. Text-only
+	// tools leave this nil and are unaffected.
+	ContentParts []llm.ContentPart
 
 	// Outcome is the tool's OWN report of what happened, for machinery that must not guess.
 	//
