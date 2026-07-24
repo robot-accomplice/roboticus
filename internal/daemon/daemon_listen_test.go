@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -186,6 +187,78 @@ func TestDispatchListenTurn_PropagatesErrorUnderAmbientAuthority(t *testing.T) {
 	}
 	if mode := runner.cfg().AuthorityMode; mode != pipeline.AuthorityAmbient {
 		t.Fatalf("dispatchListenTurn must route through the ambient listen preset: got mode %d", mode)
+	}
+}
+
+// captureErrSub records every error event the bus dispatches to it, so a test can prove a barge-in
+// refusal actually reached the error bus.
+type captureErrSub struct {
+	mu     sync.Mutex
+	events []core.ErrorEvent
+}
+
+func (c *captureErrSub) HandleError(ev core.ErrorEvent) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.events = append(c.events, ev)
+}
+
+func (c *captureErrSub) snapshot() []core.ErrorEvent {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]core.ErrorEvent(nil), c.events...)
+}
+
+// TestListenBargeInDeps_WiresRealPipelineCancellerAndRefusalToErrorBus exercises the listenBargeInDeps
+// wiring itself against a REAL pipeline: it must hand the session the SAME TurnCanceller the pipeline
+// registers each run's cancel into, and an onRefused closure that surfaces a non-quiescing barge-in on
+// the error bus. It reddens if the type assertion is flipped (barge-in would never activate against the
+// real pipeline: nil canceller) or if the onRefused body is dropped (a stuck turn's refusal would
+// vanish instead of reaching the error bus).
+func TestListenBargeInDeps_WiresRealPipelineCancellerAndRefusalToErrorBus(t *testing.T) {
+	p := pipeline.New(pipeline.PipelineDeps{})
+	sub := &captureErrSub{}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	bus := core.NewErrorBus(ctx, 16, sub)
+	d := &Daemon{pipe: p, errBus: bus}
+
+	deps := d.listenBargeInDeps()
+	if deps.canceller == nil {
+		t.Fatal("barge-in against a real pipeline must be wired to its run-cancellation registry")
+	}
+	if deps.canceller != p.TurnCanceller() {
+		t.Fatal("barge-in must use the SAME TurnCanceller the pipeline registers each run's cancel into")
+	}
+	if deps.onRefused == nil {
+		t.Fatal("a non-quiescing barge-in must have a surfacing callback")
+	}
+
+	deps.onRefused("turn-xyz")
+	bus.Drain(2 * time.Second)
+
+	events := sub.snapshot()
+	if len(events) != 1 {
+		t.Fatalf("the refusal must reach the error bus exactly once, got %d events", len(events))
+	}
+	ev := events[0]
+	if ev.Subsystem != "listen" || ev.Op != "barge_in_quiesce" || ev.Severity != core.SevWarning {
+		t.Fatalf("refusal must surface as a listen/barge_in_quiesce warning, got %s/%s sev %v", ev.Subsystem, ev.Op, ev.Severity)
+	}
+	if ev.Err == nil || !strings.Contains(ev.Err.Error(), "turn-xyz") {
+		t.Fatalf("the refusal must name the stuck turn id, got %v", ev.Err)
+	}
+}
+
+// TestListenBargeInDeps_NonPipelineRunnerYieldsNoBargeIn pins the other branch: a pipe that is not the
+// concrete pipeline (a test fake) yields the zero barge-in, a nil canceller the session reads as "no
+// barge-in, dispatch synchronously". It reddens if the type assertion is flipped so a fake wrongly
+// gets a populated (and unusable) barge-in.
+func TestListenBargeInDeps_NonPipelineRunnerYieldsNoBargeIn(t *testing.T) {
+	d := &Daemon{pipe: &stubListenRunner{}}
+	deps := d.listenBargeInDeps()
+	if deps.canceller != nil || deps.onRefused != nil {
+		t.Fatal("a non-pipeline runner must yield the zero barge-in: nil canceller, synchronous dispatch")
 	}
 }
 
