@@ -168,28 +168,35 @@ func warnUngatedCamera(cfg *core.Config, toolName string) {
 		Msg("camera_capture drives the physical camera and is in the gated set, but approvals.enabled=false so the approval gate does not block it: it will capture on request with a warning, recording consent as unconfirmed rather than granted. Set approvals.enabled=true to make the approval gate effective, set camera.require_consent=true to block unconfirmed captures, or disable the camera runtime.")
 }
 
-// warnAmbientCameraCapture tells the operator, at boot, when the four opt-ins that let an always-on
-// microphone trigger a physical camera capture with no human in the loop are all in force:
-// listen.enabled, approvals.enabled=false, camera.enabled, and camera.require_consent=false. With all
-// four set, an ambient wake phrase can capture a photo with no approval prompt and no per-capture
-// consent: the interactive gate is a no-op AND require_consent is off, so the unconfirmed-consent
-// capture the tool submits is not blocked by anything.
+// warnUnattendedCameraCapture tells the operator, at boot, when the opt-ins that let a turn with no
+// human present trigger a physical camera capture are in force together: camera.enabled,
+// approvals.enabled=false, and camera.require_consent=false. With all three set the interactive gate
+// is a no-op AND require_consent is off, so the unconfirmed-consent capture the tool submits is not
+// blocked by anything.
 //
-// It ADVISES and does not restrict, matching the advise-not-parent posture: every one of the four is a
+// The turn class this is about is the AUTONOMOUS one (cron/agency), which resolves to
+// AuthoritySelfGenerated and therefore CLEARS the RiskDangerous authority floor camera_capture sits
+// behind. An ambient listen turn does NOT: PresetListen pins it to AuthorityExternal, and the policy
+// engine denies a RiskDangerous tool below AuthoritySelfGenerated whatever these three settings say
+// (pinned by TestAuthorityFloor_AmbientTurnCannotInvokeDangerousTool in internal/agent/policy).
+// This advisory previously named the ambient case and listed listen.enabled as a trigger, which was
+// wrong in both directions: it warned about a capture the floor already refused, and it stayed silent
+// for the autonomous capture that can really happen when listen is off.
+//
+// It ADVISES and does not restrict, matching the advise-not-parent posture: every one is a
 // non-default opt-in the operator may want. But a compound exposure that no single setting names is
 // exactly what an operator should hear from their own daemon rather than discover in the field.
-func warnAmbientCameraCapture(cfg *core.Config) {
-	ambientCameraExposed := cfg.Listen.Enabled && !cfg.Approvals.Enabled &&
-		cfg.Camera.Enabled && !cfg.Camera.RequireConsent
-	if !ambientCameraExposed {
+func warnUnattendedCameraCapture(cfg *core.Config) {
+	unattendedCameraExposed := cfg.Camera.Enabled && !cfg.Approvals.Enabled &&
+		!cfg.Camera.RequireConsent
+	if !unattendedCameraExposed {
 		return
 	}
 	log.Warn().
-		Bool("listen_enabled", true).
-		Bool("approvals_enabled", false).
 		Bool("camera_enabled", true).
+		Bool("approvals_enabled", false).
 		Bool("camera_require_consent", false).
-		Msg("listen + camera are both enabled while approvals.enabled=false and camera.require_consent=false: an ambient wake phrase can trigger a camera_capture with no approval prompt and no per-capture consent, so a photo can be taken with no human in the loop. Enable approvals.enabled, or set camera.require_consent=true, to restore a gate.")
+		Msg("camera.enabled while approvals.enabled=false and camera.require_consent=false: an autonomous (cron/agency) turn can trigger a camera_capture with no approval prompt and no per-capture consent, so a photo can be taken with no human present. Enable approvals.enabled, or set camera.require_consent=true, to restore a gate. Ambient listen turns are separately refused by the authority floor and are not affected by this.")
 }
 
 // ── Phase 10: Pipeline assembly ─────────────────────────────────────────────
@@ -213,7 +220,7 @@ func (b *daemonBuilder) phasePipeline() {
 		TimeoutSeconds: b.cfg.Approvals.TimeoutSeconds,
 	})
 	// Boot coherence advisory: an always-on mic that can trigger a camera capture with no human.
-	warnAmbientCameraCapture(b.cfg)
+	warnUnattendedCameraCapture(b.cfg)
 	// Durably mirror the approval lifecycle to state.db (audit + cross-restart
 	// observability) and reconcile any pending rows orphaned by a prior restart.
 	b.wireApprovalPersistence()
