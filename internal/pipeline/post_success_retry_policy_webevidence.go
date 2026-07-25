@@ -3,6 +3,8 @@ package pipeline
 
 import (
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/textutil"
@@ -36,6 +38,25 @@ func latestSuccessfulWebReadEvidence(ctx *GuardContext) (webReadEvidence, bool) 
 		evidence := parseWebReadEvidence(tr.Output)
 		evidence.ToolName = strings.TrimSpace(tr.ToolName)
 		evidence.Summary = firstWebEvidenceSummaryLine(tr.Output)
+		// A structured browser reader returns its whole result as one line of JSON (an
+		// accessibility tree: url, title, and an elements array of ref/role/tag). That is machine
+		// structure, not something a person reads as an answer, and the line-oriented hygiene
+		// above cannot see it: every filter there names a known TEXT artifact, so a single-line
+		// payload matches none of them. It was surfaced intact as a turn's final answer,
+		// displacing the correct model response (#387).
+		//
+		// Scoped to these tools deliberately. A fetcher (ghola, http_fetch) returns a response
+		// BODY, and a small JSON body often IS the answer the user asked for - a price, a rate -
+		// which the projector is meant to surface and a test pins.
+		//
+		// Dropping the summary here leaves NOTHING: parseWebReadEvidence is key/value oriented and
+		// reads no url or title out of a JSON envelope, so this evidence stops qualifying and the
+		// projection declines. That is the repair rather than a shortfall. This path only ever
+		// REPLACES the model's answer, so a projector that refuses to speak leaves the model's own
+		// correct words standing, which is the outcome the user should have had.
+		if isStructuredBrowserReader(evidence.ToolName) && isSerializedPayloadLine(evidence.Summary) {
+			evidence.Summary = ""
+		}
 		if webReadEvidenceNeedsValue(ctx) && evidence.Summary == "" {
 			continue
 		}
@@ -262,4 +283,40 @@ func parseWebReadEvidence(output string) webReadEvidence {
 	// an embedded sign-in beacon) — those are not the source we fetched, and
 	// attributing one produces a false "source evidence from <url>" claim.
 	return evidence
+}
+
+// isSerializedPayloadLine reports whether a candidate evidence line is a machine-serialized
+// structure rather than something a person would read as an answer.
+//
+// It tests SHAPE, not content: a complete JSON object or array. That is deliberately narrow. Prose
+// that merely mentions a brace ("the config uses {} for an empty object") does not start and end as
+// one, and a bare scalar like `42` is valid JSON but is not bracketed, so genuine evidence still
+// surfaces. Anything caught here is dropped and the scan falls through to the next line; if nothing
+// readable remains the projector returns no summary at all, which fails closed. Delivering nothing
+// is strictly better than delivering protocol markup as the user's answer.
+func isSerializedPayloadLine(line string) bool {
+	// Shape, not validity, and judged from the first MEANINGFUL byte.
+	//
+	// Requiring parseable JSON was the obvious rule and it is wrong here: output reaching this
+	// path is frequently truncated, and the payload that actually shipped as a user's answer
+	// ended mid-token (`..."tag":"but...`), so json.Valid rejected it and the leak survived.
+	// Judging the opening byte after strings.TrimSpace is also not enough: TrimSpace cannot trim
+	// an INVALID UTF-8 byte (it decodes to RuneError, which is not a space), so a single stray
+	// 0xA0 ahead of the brace hid the payload again - found by fuzzing, not by review. Skip
+	// leading whitespace, control and non-decodable bytes, then judge what actually opens the
+	// content: prose a person would read does not begin with a brace or a bracket.
+	for _, r := range line {
+		if r == utf8.RuneError || unicode.IsSpace(r) || unicode.IsControl(r) {
+			continue
+		}
+		return r == '{' || r == '['
+	}
+	return false
+}
+
+// isStructuredBrowserReader reports whether a web-read tool returns a machine-structured envelope
+// rather than page text. The native browser readers share the browser_ prefix and all return the
+// same JSON result shape; a fetcher returns the response body itself.
+func isStructuredBrowserReader(toolName string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(toolName)), "browser_")
 }
