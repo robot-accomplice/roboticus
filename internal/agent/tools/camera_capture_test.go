@@ -43,7 +43,9 @@ func TestCameraCaptureTool_ReturnsFrameAsImageContentPart(t *testing.T) {
 		DeviceID:    "front",
 	}}))
 
-	result, err := tool.Execute(context.Background(), `{"purpose":"user asked for a snapshot"}`, &Context{})
+	// ConsentConfirmed: an approved capture. The service requires consent, so this exercises the
+	// granted path; the not-confirmed path is pinned by TestCameraCaptureTool_UnconfirmedConsentIsBlocked.
+	result, err := tool.Execute(context.Background(), `{"purpose":"user asked for a snapshot"}`, &Context{ConsentConfirmed: true})
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
@@ -103,7 +105,7 @@ func TestCameraCaptureTool_RecordsProviderAndLatencyMetadata(t *testing.T) {
 	}, camera.WithClock(clock))
 	tool := NewCameraCaptureTool(svc)
 
-	result, err := tool.Execute(context.Background(), `{}`, &Context{})
+	result, err := tool.Execute(context.Background(), `{}`, &Context{ConsentConfirmed: true})
 	if err != nil {
 		t.Fatalf("Execute: %v", err)
 	}
@@ -126,7 +128,9 @@ func TestCameraCaptureTool_RecordsProviderAndLatencyMetadata(t *testing.T) {
 // surfaced as a clear tool error and never a fabricated or empty frame.
 func TestCameraCaptureTool_CaptureErrorFailsLoud(t *testing.T) {
 	tool := NewCameraCaptureTool(enabledCameraService(fakeCameraProvider{err: errors.New("device busy")}))
-	result, err := tool.Execute(context.Background(), `{}`, &Context{})
+	// ConsentConfirmed so the call reaches the provider; this test is about a provider failure being
+	// surfaced, not the consent gate (which is pinned separately).
+	result, err := tool.Execute(context.Background(), `{}`, &Context{ConsentConfirmed: true})
 	if err == nil {
 		t.Fatalf("expected a capture error, got result %#v", result)
 	}
@@ -148,6 +152,52 @@ func TestCameraCaptureTool_DisabledServiceFailsLoud(t *testing.T) {
 	nilTool := NewCameraCaptureTool(nil)
 	if _, err := nilTool.Execute(context.Background(), `{}`, &Context{}); err == nil {
 		t.Fatalf("nil camera service must fail loud")
+	}
+}
+
+// TestCameraCaptureTool_UnconfirmedConsentIsBlocked pins that camera.require_consent is a LIVE gate,
+// not a gated empty seam. Before the fix the tool hardcoded Consent=granted on every call, so the
+// service's `require_consent && consent != granted` check could never fire: an operator who set
+// require_consent=true (or relied on its default) to block unattended captures was protected by
+// nothing. Here the capture arrives with NO interactive confirmation (ConsentConfirmed:false, the
+// approvals-disabled case the boot advisory names) against a require_consent service, and it must be
+// REFUSED. Reverting the tool to hardcode ConsentGranted makes this capture succeed -> RED.
+func TestCameraCaptureTool_UnconfirmedConsentIsBlocked(t *testing.T) {
+	tool := NewCameraCaptureTool(enabledCameraService(fakeCameraProvider{frame: &camera.Frame{
+		Data:        []byte(testCameraFrame),
+		ContentType: llm.MediaTypeImageJPEG,
+	}}))
+
+	// No ConsentConfirmed: the framework warn-and-proceeded (approvals disabled), so no human
+	// confirmed THIS capture. require_consent must then block it.
+	result, err := tool.Execute(context.Background(), `{}`, &Context{})
+	if err == nil {
+		t.Fatalf("a capture with no confirmed consent must be refused when require_consent is set; got result %#v", result)
+	}
+	if result != nil {
+		t.Fatalf("a refused capture must return no frame, got %#v", result)
+	}
+	if !strings.Contains(strings.ToLower(err.Error()), "consent") {
+		t.Fatalf("the refusal must name consent so an operator can see the gate fired, got %q", err)
+	}
+}
+
+// TestCameraCaptureTool_ConfirmedConsentSubmitsGranted pins the other half: when an interactive gate
+// really cleared the call (ConsentConfirmed:true), the tool submits granted consent and the capture
+// proceeds through a require_consent service, with the granted consent recorded on the frame's content
+// part so the audit trail reflects a real per-capture approval.
+func TestCameraCaptureTool_ConfirmedConsentSubmitsGranted(t *testing.T) {
+	tool := NewCameraCaptureTool(enabledCameraService(fakeCameraProvider{frame: &camera.Frame{
+		Data:        []byte(testCameraFrame),
+		ContentType: llm.MediaTypeImageJPEG,
+	}}))
+
+	result, err := tool.Execute(context.Background(), `{}`, &Context{ConsentConfirmed: true})
+	if err != nil {
+		t.Fatalf("a confirmed capture must proceed, got %v", err)
+	}
+	if result.ContentParts[0].Consent != llm.ConsentGranted {
+		t.Fatalf("a confirmed capture must record granted consent on the frame, got %q", result.ContentParts[0].Consent)
 	}
 }
 

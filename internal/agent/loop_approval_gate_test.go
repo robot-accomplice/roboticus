@@ -74,6 +74,40 @@ func TestLoop_ApprovalManagerGatedToolStillExecutes(t *testing.T) {
 	}
 }
 
+// TestLoop_ConsentConfirmedForCall pins the per-call consent signal the loop threads into
+// ToolContext.ConsentConfirmed, which camera_capture reads to decide whether it may submit granted
+// consent. It is true ONLY when an enabled approval gate cleared the call (the point reached here is
+// past enforceApprovalGate's approval), so:
+//   - approvals disabled + gated tool -> false: the framework warn-and-proceeded, no human confirmed
+//     THIS call, and camera.require_consent must be able to block it.
+//   - approvals enabled + gated tool  -> true: an operator approved this specific call.
+//   - no approvals engine             -> false: nothing confirmed anything.
+//
+// Making the helper return true when approvals are disabled re-creates the gated-empty-seam defect
+// (camera_capture would again claim a grant no human gave) -> RED here.
+func TestLoop_ConsentConfirmedForCall(t *testing.T) {
+	const camera = "camera_capture"
+
+	disabled := NewLoop(DefaultLoopConfig(), LoopDeps{Approvals: policy.NewApprovalManager(policy.ApprovalsConfig{
+		Enabled: false, GatedTools: []string{camera},
+	})})
+	if disabled.consentConfirmedForCall(camera) {
+		t.Error("approvals disabled: no human confirmed the call, so consent must NOT be reported confirmed")
+	}
+
+	enabled := NewLoop(DefaultLoopConfig(), LoopDeps{Approvals: policy.NewApprovalManager(policy.ApprovalsConfig{
+		Enabled: true, GatedTools: []string{camera},
+	})})
+	if !enabled.consentConfirmedForCall(camera) {
+		t.Error("approvals enabled + gated: reaching execution means the operator approved this call, so consent is confirmed")
+	}
+
+	none := NewLoop(DefaultLoopConfig(), LoopDeps{})
+	if none.consentConfirmedForCall(camera) {
+		t.Error("no approvals engine: nothing confirmed the call")
+	}
+}
+
 // TestLoop_ApprovalManagerGatedToolBlocksUntilApproved verifies the enforcement-ON
 // path: with approvals.enabled=true, a gated tool PAUSES for approval and runs only
 // after an operator approves on the shared manager (the /api/approvals/{id}/approve

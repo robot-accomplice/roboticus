@@ -133,11 +133,11 @@ func TestSelfKnowledge_GatingClaimsCarryTheApprovalsPrecondition(t *testing.T) {
 	}
 }
 
-// The same discipline for camera_capture. It is default-gated (like browser_evaluate) so its
-// hardcoded Consent=granted is honest, but that gate only blocks under approvals.enabled=true. A
-// self-knowledge claim that camera_capture is gated must carry that precondition, or an operator
-// asking "is my camera capture confirmed before it fires?" is told yes on the configuration where it
-// is not.
+// The same discipline for camera_capture. It is default-gated (like browser_evaluate), but that
+// approval gate only blocks under approvals.enabled=true. A self-knowledge claim that camera_capture
+// is gated must carry that precondition, or an operator asking "is my camera capture confirmed before
+// it fires?" is told yes on the configuration where the approval gate is a no-op (camera.require_consent
+// is the separate hard gate for that case).
 func TestSelfKnowledge_CameraGatingClaimsCarryTheApprovalsPrecondition(t *testing.T) {
 	var offenders []string
 	checked := 0
@@ -162,7 +162,7 @@ func TestSelfKnowledge_CameraGatingClaimsCarryTheApprovalsPrecondition(t *testin
 	}
 	if len(offenders) > 0 {
 		t.Errorf("self-knowledge claims that camera_capture is gated WITHOUT naming the approvals.enabled precondition:\n  %s\n\n"+
-			"The auto-gate only blocks under approvals.enabled=true; with approvals off the capture fires with a warning and records consent as granted.",
+			"The auto-gate only blocks under approvals.enabled=true; with approvals off the capture fires with a warning and records consent as unconfirmed (camera.require_consent is the separate hard gate for that case).",
 			strings.Join(offenders, "\n  "))
 	}
 }

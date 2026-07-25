@@ -3788,7 +3788,7 @@
       ],
       "security": [
         "camera_capture declares RiskDangerous for the authority engine and is default-gated by the daemon (effectiveGatedTools, like browser_evaluate) whenever the camera runtime is enabled, so with approvals.enabled=true reaching Execute means the operator approved this specific capture and that approval is the capture consent; with approvals.enabled=false the gate is a no-op and the daemon warns the operator at boot.",
-        "The captured frame is agent_captured provenance, distinct from a user-supplied image, and carries the operator's consent and retention decisions; camera.require_consent remains the independent hard gate the service enforces."
+        "The captured frame is agent_captured provenance, distinct from a user-supplied image, and carries the operator's consent and retention decisions. The tool submits granted consent only when an enabled approval gate actually confirmed this specific call (ToolContext.ConsentConfirmed) and submits unconfirmed consent otherwise, so camera.require_consent is a live hard gate that blocks an unconfirmed capture in every configuration, including when the approval gate is a no-op."
       ],
       "observability": [
         "tool_calls ledger records the capture as typed metadata: the serving provider and capture latency come from the camera service and are preserved there because they appear nowhere in the free-text output, alongside device, dimensions, and size."

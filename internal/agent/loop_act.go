@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"roboticus/internal/agent/policy"
 	agenttools "roboticus/internal/agent/tools"
 	"roboticus/internal/textutil"
 )
@@ -97,6 +98,11 @@ func (l *Loop) act(ctx context.Context, session *Session) (Action, error) {
 		if l.blockRecoveredExfilComposition(ctx, session, tc, execToolName, execArgs) {
 			continue
 		}
+
+		// Thread the real per-call consent signal to the tool: it is set only when an enabled
+		// approval gate actually cleared this call, so a consent-gated tool (camera_capture) submits
+		// granted consent only when a human granted it, never a hardcoded grant.
+		tctx.ConsentConfirmed = l.consentConfirmedForCall(execToolName)
 
 		toolStart := time.Now()
 		result, err := tool.Execute(ctx, execArgs, tctx)
@@ -270,4 +276,18 @@ func isPromissoryAssistantContent(content string) bool {
 	default:
 		return false
 	}
+}
+
+// consentConfirmedForCall reports whether an interactive per-call human confirmation actually cleared
+// this tool call. Only an ENABLED approval gate does that, and this is read only after
+// enforceApprovalGate approved the call (a denied gate skips execution and never reaches here). With
+// approvals disabled the framework warn-and-proceeds, so no human confirmed the specific call and this
+// returns false. A consent-gated tool (camera_capture) reads it via ToolContext.ConsentConfirmed so it
+// never claims a grant it did not receive, keeping camera.require_consent a live gate in every
+// configuration rather than dead code the tool always satisfies.
+func (l *Loop) consentConfirmedForCall(execToolName string) bool {
+	if l.approvals == nil || !l.approvals.Enabled() {
+		return false
+	}
+	return l.approvals.ClassifyTool(execToolName) == policy.ToolGated
 }

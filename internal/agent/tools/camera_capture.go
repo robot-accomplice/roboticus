@@ -59,18 +59,22 @@ func (t *CameraCaptureTool) Execute(ctx context.Context, params string, tctx *Co
 		}
 	}
 
+	// Submit the consent that was ACTUALLY obtained, never a hardcoded grant. Only an enabled
+	// approval gate that cleared this specific call is a real per-capture human confirmation
+	// (tctx.ConsentConfirmed); with approvals disabled the framework warn-and-proceeds and no human
+	// confirmed THIS capture, so the tool submits unknown consent. That keeps camera.require_consent a
+	// live gate: the service blocks the capture (require_consent && consent != granted) in exactly the
+	// configuration the boot advisory names, instead of the gate being dead code the tool always
+	// satisfies by claiming a grant it never received.
+	consent := llm.ConsentUnknown
+	if tctx != nil && tctx.ConsentConfirmed {
+		consent = llm.ConsentGranted
+	}
 	req := camera.CaptureRequest{
 		Provider: args.Provider,
 		DeviceID: args.Device,
 		Purpose:  strings.TrimSpace(args.Purpose),
-		// With approvals enabled the daemon default-gates camera_capture, so reaching
-		// Execute means the loop's approval gate cleared this capture; that operator
-		// approval IS the capture consent, submitted as granted. When approvals are
-		// disabled the operator has opted out of the interactive gate (the daemon warns
-		// them at boot); camera.require_consent remains the independent hard gate the
-		// service still enforces, failing loud on a disabled camera, missing provider,
-		// or capture error.
-		Consent: llm.ConsentGranted,
+		Consent:  consent,
 	}
 	if tctx != nil {
 		req.RequestedBy = firstNonEmpty(tctx.AgentID, tctx.AgentName)

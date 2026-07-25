@@ -75,6 +75,14 @@ type Context struct {
 	// negative = keep all). Sourced from BrowserConfig so the audit-evidence window is operator-configured.
 	ReceiptRetentionMaxCount int
 
+	// ConsentConfirmed reports whether an interactive per-call human confirmation actually cleared
+	// THIS tool call - i.e. an ENABLED approval gate approved it. It is false when approvals are
+	// disabled (the framework warn-and-proceeds, so no human confirmed the specific call). A
+	// consent-gated tool (camera_capture) reads this to decide the consent it submits: it may claim
+	// granted consent only when a human really granted it, so camera.require_consent is a live gate
+	// in every configuration rather than dead code the tool always satisfies by hardcoding granted.
+	ConsentConfirmed bool
+
 	// MemoryBudgets holds configured budget percentages per tier (e.g., "working" -> 30).
 	MemoryBudgets map[string]float64
 

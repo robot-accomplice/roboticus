@@ -57,8 +57,8 @@ func TestEffectiveGatedTools_DefaultGatesEvaluate(t *testing.T) {
 }
 
 // TestEffectiveGatedTools_DefaultGatesCameraCapture pins the fix for the false consent
-// premise: camera_capture hardcodes Consent=granted on the belief that reaching Execute
-// means the operator approved this capture, but that only holds if the tool is actually
+// premise: camera_capture claims granted consent only when a call was actually confirmed, and
+// reaching Execute means the operator approved this capture only if the tool is actually
 // approval-gated. A RiskDangerous declaration alone routes through the per-turn authority
 // engine, not a live per-call prompt, so without an auto-gate an already-elevated or
 // injection-steered turn captures a photo with no confirmation. When the camera runtime is

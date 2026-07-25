@@ -110,9 +110,11 @@ func effectiveGatedTools(cfg *core.Config) []string {
 		// camera_capture drives the physical camera. Its RiskDangerous declaration reaches the
 		// authority engine, but the authority engine is a per-turn level, not a live per-call
 		// gesture: without an explicit gate an already-elevated turn (or an injection-steered one)
-		// takes a photo with no operator confirmation, while the tool records Consent=granted as if
-		// the operator had approved THAT capture. Auto-gate it, like browser_evaluate, so reaching
-		// Execute means the operator approved this specific capture and that approval IS the consent.
+		// takes a photo with no operator confirmation. The tool no longer papers over that by
+		// hardcoding granted consent; it submits granted only when an enabled gate actually confirmed
+		// THIS call, so camera.require_consent can still block an unconfirmed capture. Auto-gate it,
+		// like browser_evaluate, so reaching Execute means the operator approved this specific capture
+		// and that approval IS the consent.
 		name := (&agenttools.CameraCaptureTool{}).Name()
 		if !slices.Contains(gated, name) {
 			gated = append(gated, name)
@@ -151,10 +153,10 @@ func warnUngatedBrowserEvaluate(cfg *core.Config, toolName string) {
 // relying on for per-capture consent is not actually in force when approvals are disabled.
 //
 // It is the camera analogue of warnUngatedBrowserEvaluate: with approvals.enabled=false the gate is
-// a no-op, so camera_capture executes on request and records Consent=granted without an interactive
-// per-capture confirmation. It ADVISES and does not restrict, matching the advise-not-parent posture;
-// the operator may have disabled approvals deliberately, and camera.require_consent stays available as
-// the independent hard gate.
+// a no-op, so camera_capture executes on request without an interactive per-capture confirmation. The
+// tool then submits UNCONFIRMED consent (never a hardcoded grant), so camera.require_consent stays the
+// live hard gate that blocks the capture. It ADVISES and does not restrict, matching the
+// advise-not-parent posture; the operator may have disabled approvals deliberately.
 func warnUngatedCamera(cfg *core.Config, toolName string) {
 	if cfg.Approvals.Enabled {
 		return
@@ -163,14 +165,15 @@ func warnUngatedCamera(cfg *core.Config, toolName string) {
 		Str("tool", toolName).
 		Bool("camera_enabled", true).
 		Bool("approvals_enabled", false).
-		Msg("camera_capture drives the physical camera and is in the gated set, but approvals.enabled=false so gating does not block it: it will capture on request with a warning and record consent as granted without a per-capture confirmation. Set approvals.enabled=true to make the gate effective, or disable the camera runtime.")
+		Msg("camera_capture drives the physical camera and is in the gated set, but approvals.enabled=false so the approval gate does not block it: it will capture on request with a warning, recording consent as unconfirmed rather than granted. Set approvals.enabled=true to make the approval gate effective, set camera.require_consent=true to block unconfirmed captures, or disable the camera runtime.")
 }
 
 // warnAmbientCameraCapture tells the operator, at boot, when the four opt-ins that let an always-on
 // microphone trigger a physical camera capture with no human in the loop are all in force:
 // listen.enabled, approvals.enabled=false, camera.enabled, and camera.require_consent=false. With all
 // four set, an ambient wake phrase can capture a photo with no approval prompt and no per-capture
-// consent - camera_capture records Consent=granted and the interactive gate is a no-op.
+// consent: the interactive gate is a no-op AND require_consent is off, so the unconfirmed-consent
+// capture the tool submits is not blocked by anything.
 //
 // It ADVISES and does not restrict, matching the advise-not-parent posture: every one of the four is a
 // non-default opt-in the operator may want. But a compound exposure that no single setting names is
