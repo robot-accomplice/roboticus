@@ -14,6 +14,11 @@
 import Foundation
 import Speech
 
+// recognitionTimeoutSeconds bounds one transcription's wait for the recognizer's final result, so a
+// stalled on-device recognition fails loud instead of hanging. The Go backend also imposes its own
+// exec deadline; this is the helper's own floor so a direct invocation is bounded too.
+let recognitionTimeoutSeconds: TimeInterval = 60
+
 // Default locale used when --locale is not supplied.
 let defaultLocale = "en-US"
 
@@ -132,23 +137,38 @@ func runTranscribe(_ args: [String]) -> Never {
     request.requiresOnDeviceRecognition = true
     request.shouldReportPartialResults = false
 
-    // Recognition is callback-based; block until the final result or an error.
-    let recogSemaphore = DispatchSemaphore(value: 0)
+    // Recognition is callback-based, and SFSpeechRecognizer delivers its result handler on the main
+    // queue - so blocking the main thread on a semaphore would DEADLOCK: the handler that would
+    // release us can never run. Pump the main run loop instead, until the handler reports done or a
+    // bounded deadline elapses. The deadline also means a stalled recognition fails loud rather than
+    // hanging forever. recogDone/finalResult/recogError are touched only on the main thread (the
+    // handler and this loop both run there), so no synchronization is needed.
+    var recogDone = false
     var finalResult: SFSpeechRecognitionResult?
     var recogError: Error?
     let task = recognizer.recognitionTask(with: request) { result, error in
         if let error = error {
             recogError = error
-            recogSemaphore.signal()
+            recogDone = true
             return
         }
         guard let result = result else { return }
         if result.isFinal {
             finalResult = result
-            recogSemaphore.signal()
+            recogDone = true
         }
     }
-    recogSemaphore.wait()
+    let recogDeadline = Date(timeIntervalSinceNow: recognitionTimeoutSeconds)
+    while !recogDone {
+        if Date() >= recogDeadline {
+            task.cancel()
+            emitError(
+                "recognition did not complete within \(Int(recognitionTimeoutSeconds))s",
+                reason: "timeout"
+            )
+        }
+        RunLoop.current.run(mode: .default, before: Date(timeIntervalSinceNow: 0.1))
+    }
     // Keep the task referenced until completion so it is not deallocated early.
     _ = task
 
