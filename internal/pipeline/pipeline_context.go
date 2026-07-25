@@ -64,6 +64,13 @@ type pipelineContext struct {
 	// storeTurnTrace: the table has no uniqueness on turn_id, so a second write is a duplicate row.
 	traceStored bool
 
+	// taskEnded records that this turn's task has already reached its terminal state. A success
+	// stage moves the task itself and Run also defers finalizeTurn, which would otherwise complete
+	// it a SECOND time - bumping CompletedAt past the real completion and redoing the terminal work
+	// on every successful turn. This is the once-only guard endTurnTask reads, the sibling of
+	// traceStored and the diagnostics recorder's dirty flag, so the turn ends in exactly one place.
+	taskEnded bool
+
 	// slowPathInformed records that the proactive user-facing "still working"
 	// notice has already fired for this turn. Written and read only by the
 	// watchdog goroutine (slowPathInform) so a long stage producing repeated

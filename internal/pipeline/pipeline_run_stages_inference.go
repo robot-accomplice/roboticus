@@ -272,6 +272,6 @@ func (p *Pipeline) stagePostInference(ctx context.Context, pc *pipelineContext, 
 	pc.dr.SetSummaryField("channel", pc.cfg.ChannelLabel)
 	p.storeTurnDiagnostics(ctx, pc.dr)
 
-	// Mark task completed.
-	p.tasks.Complete(pc.taskID)
+	// Mark task completed. Idempotent with the deferred finalizeTurn, which also ends the task.
+	p.endTurnTask(pc, nil)
 }

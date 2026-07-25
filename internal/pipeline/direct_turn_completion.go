@@ -42,7 +42,7 @@ const (
 func (p *Pipeline) completeDirectTurn(ctx context.Context, pc *pipelineContext, content, model string) (*Outcome, error) {
 	p.storeTurnTrace(ctx, pc, nil)
 	p.storeTurnDiagnostics(ctx, pc.dr)
-	p.tasks.Complete(pc.taskID)
+	p.endTurnTask(pc, nil)
 	return p.guardOutcome(pc, &Outcome{
 		SessionID: pc.session.ID,
 		MessageID: pc.msgID,

@@ -84,7 +84,7 @@ func (p *Pipeline) finalizeTurn(ctx context.Context, pc *pipelineContext, err er
 	// terminal state; endTurnTask no-ops on an unset taskID, so a pre-dedup abort transitions
 	// nothing.
 	if pc.turnID == "" {
-		p.endTurnTask(pc.taskID, err)
+		p.endTurnTask(pc, err)
 		return
 	}
 
@@ -105,7 +105,7 @@ func (p *Pipeline) finalizeTurn(ctx context.Context, pc *pipelineContext, err er
 	if isInterruption(err) {
 		p.recordInterruption(pc, sessionID, stage, err, reaped, reapOK)
 	}
-	p.endTurnTask(pc.taskID, err)
+	p.endTurnTask(pc, err)
 }
 
 // clearTurnCancellation removes the turn's entry from the cancellation registry. It nil-guards both
@@ -118,23 +118,32 @@ func (p *Pipeline) clearTurnCancellation(pc *pipelineContext) {
 	p.turnCanceller.Clear(pc.turnID, pc.cancelToken)
 }
 
-// endTurnTask moves the turn's task to its terminal state.
+// endTurnTask moves the turn's task to its terminal state, at most once per turn.
+//
+// A success stage ends the task itself and Run also defers finalizeTurn, so both sides reach here on
+// every successful turn. pc.taskEnded is the once-only guard that keeps the second call from bumping
+// CompletedAt past the real completion and redoing the terminal transition - the sibling of the
+// traceStored and diagnostics-dirty guards, so tasks.Complete/Fail/Interrupt fires exactly once.
 //
 // Interrupted is deliberately NOT Failed: a failure is the task's own, an interruption is something
 // that happened TO it, and a forensic reader needs the two to differ. The tracker is checked because
 // finalizeTurn now runs on exits a hand-assembled Pipeline can reach, and a panic in a deferred
 // close would replace the turn's real outcome with a crash.
-func (p *Pipeline) endTurnTask(taskID string, err error) {
+func (p *Pipeline) endTurnTask(pc *pipelineContext, err error) {
+	if pc == nil || pc.taskEnded {
+		return
+	}
+	pc.taskEnded = true
 	if p.tasks == nil {
 		return
 	}
 	switch {
 	case isInterruption(err):
-		p.tasks.Interrupt(taskID, err.Error())
+		p.tasks.Interrupt(pc.taskID, err.Error())
 	case err != nil:
-		p.tasks.Fail(taskID, err.Error())
+		p.tasks.Fail(pc.taskID, err.Error())
 	default:
-		p.tasks.Complete(taskID)
+		p.tasks.Complete(pc.taskID)
 	}
 }
 

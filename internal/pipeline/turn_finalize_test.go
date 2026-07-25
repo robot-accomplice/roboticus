@@ -185,6 +185,53 @@ func TestFinalizeTurn_InterruptionRecordStatesReapAndQuiesceExplicitly(t *testin
 	}
 }
 
+// THE DEFECT (double-completion). Every success stage ends the task itself, and Run now ALSO defers
+// finalizeTurn, which reaches endTurnTask a second time on the very same turn. Without a once-only
+// guard the deferred call re-runs the terminal transition on literally every successful turn,
+// bumping CompletedAt past the real completion and, worse, re-transitioning the task if the deferred
+// err differs from the stage's. This pins the guard: after a success stage completed the task, a
+// second endTurnTask handed a DISCRIMINATING interruption error must leave the task exactly as the
+// success stage left it. Removing the pc.taskEnded guard flips TaskCompleted -> TaskInterrupted -> RED.
+func TestEndTurnTask_EndsTaskExactlyOncePerTurn(t *testing.T) {
+	p, pc := newFinalizeFixture(t)
+
+	// The success stage (completeDirectTurn / stagePostInference) moves the task terminally.
+	p.endTurnTask(pc, nil)
+	if task := p.tasks.Get(pc.taskID); task == nil || task.State != TaskCompleted {
+		t.Fatalf("a success stage must complete its task; got %v", task)
+	}
+
+	// The deferred finalizeTurn reaches endTurnTask again on the same turn. The interruption error is
+	// the discriminator: a missing guard re-transitions the already-completed task and the flip is
+	// observable in state, not just in a timestamp a unit test cannot see move without sleeping.
+	p.endTurnTask(pc, context.Canceled)
+	if task := p.tasks.Get(pc.taskID); task.State != TaskCompleted {
+		t.Errorf("task state = %v, want TaskCompleted: once a turn's task has ended, the deferred finalizeTurn must not end it a second time", task.State)
+	}
+}
+
+// THE WIRING for double-completion. A successful turn drives completeDirectTurn (or stagePostInference),
+// which ends the task, and Run's deferred finalizeTurn then runs behind it with a nil err. This pins
+// that the second, deferred completion is a no-op: it must not leave a duplicate interruption record
+// and must not reopen the finalized turn's task. Driven through finalizeTurn twice the way Run's
+// success path plus its defer do.
+func TestFinalizeTurn_SuccessThenDeferredFinalizeEndsTaskOnce(t *testing.T) {
+	p, pc := newFinalizeFixture(t)
+
+	// The success stage completed the task before returning.
+	p.endTurnTask(pc, nil)
+	// Run's deferred finalizeTurn then runs on the nil (success) err.
+	p.finalizeTurn(context.Background(), pc, nil)
+
+	task := p.tasks.Get(pc.taskID)
+	if task == nil || task.State != TaskCompleted {
+		t.Fatalf("a successful turn's task must stay Completed after the deferred finalize; got %v", task)
+	}
+	if interruptionRecorded(t, p, pc.turnID) {
+		t.Error("a successful turn's deferred finalize must not record an interruption")
+	}
+}
+
 // cancellingExecutor cancels the run's own context from inside inference, the way an operator
 // stopping a turn mid-flight does. A context cancelled BEFORE Run is a different test: the run then
 // dies in session resolution, before a turn exists, and the resulting record cannot be tied to any

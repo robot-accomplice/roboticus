@@ -38,7 +38,7 @@ func (p *Pipeline) stageDelegation(ctx context.Context, pc *pipelineContext) (*O
 				pc.tr.Annotate("delegation_complete", true)
 				pc.tr.EndSpan("ok")
 				p.storeTurnTrace(ctx, pc, nil)
-				p.tasks.Complete(pc.taskID)
+				p.endTurnTask(pc, nil)
 				// The delegation-complete answer is a terminal reply that returns
 				// before runDirectStages/finalizeStandardResponse — so it must
 				// persist + guard + instrument here, or a correct delegated answer
@@ -119,7 +119,7 @@ func (p *Pipeline) stageSkillFirst(ctx context.Context, pc *pipelineContext) (*O
 	)
 	p.storeTurnTrace(ctx, pc, nil)
 	p.storeTurnDiagnostics(ctx, pc.dr)
-	p.tasks.Complete(pc.taskID)
+	p.endTurnTask(pc, nil)
 	return p.guardOutcome(pc, dispatch.Outcome), nil
 }
 
@@ -141,7 +141,7 @@ func (p *Pipeline) stageShortcut(ctx context.Context, pc *pipelineContext) (*Out
 			)
 			p.storeTurnTrace(ctx, pc, nil)
 			p.storeTurnDiagnostics(ctx, pc.dr)
-			p.tasks.Complete(pc.taskID)
+			p.endTurnTask(pc, nil)
 			return p.guardOutcome(pc, result), nil
 		}
 	}
