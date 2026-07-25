@@ -1,7 +1,7 @@
 {
   "schema_version": "0.1.0",
   "pack_version": "1.6.0.0",
-  "release": "v1.6.0",
+  "release": "v1.7.0",
   "authority": "source_backed",
   "rules": [
     "do_not_store_derivable_content",
@@ -365,7 +365,7 @@
     },
     {
       "id": "release-notes",
-      "path": "docs/releases/v1.6.0-release-notes.md",
+      "path": "docs/releases/v1.7.0-release-notes.md",
       "audience": "operator",
       "surfaces": [
         "release"
