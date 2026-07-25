@@ -2282,6 +2282,32 @@
         "TestMechanicCoverage_GapCountDoesNotGrow ratchets the gap set; closing one requires lowering the constant so the gain locks in",
         "daemon + agent gaps closed 2026-07-22 by the wiring domain (configured-but-inert subsystem detection + inert approval-gate detection)"
       ]
+    },
+    {
+      "id": "app-layer-multiagent-peering-orchestration-protocol",
+      "title": "Application-layer multi-agent peering & orchestration protocol (ALMAPOP)",
+      "summary": "v1.8.0 proposal (operator, 2026-07-25). Define an application-layer protocol for roboticus instances to PEER and ORCHESTRATE multi-agent work directly agent-to-agent: discovery/handshake, capability + identity exchange, task delegation with result return, and orchestration semantics (who leads a joint task, how sub-results compose and are attributed). Distinct from the existing channel messaging and the tiny.place A2A economy in that it is a first-class ORCHESTRATION protocol for peers, not just a transport for messages. Relates to the identity/role system (peer identity + authority), agent<->user tool parity, and the tiny.place integration. Wire format, discovery, and the trust/authority boundary (how a peer's request maps onto local AuthorityMode/SecurityClaim) to be designed in brainstorming before implementation.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Agent interoperability",
+      "dateAdded": "2026-07-25T12:00:00Z",
+      "evidence": [
+        "Operator roadmap request 2026-07-25, targeted at v1.8.0."
+      ]
+    },
+    {
+      "id": "whole-pipeline-parallelization-simultaneous-model-execution",
+      "title": "Whole-pipeline parallelization for simultaneous parallel model execution",
+      "summary": "v1.8.0 proposal (operator, 2026-07-25). Parallelize the pipeline so data-independent model-invoking stages execute SIMULTANEOUSLY rather than strictly serially, enabling concurrent multi-model execution within and across turns (e.g. primary generation, grounding/verifier judges, and delegated subagents running in parallel where there is no data dependency). Requires mapping the pipeline stage dependency graph, isolating shared mutable state (pipelineContext once-only guards, the task ledger, state.db contention), and honoring single-slot local-host limits where physical cores are the bottleneck (parallelism helps most on multi-provider/cloud or multi-core hosts). Goal: cut latency on multi-model turns without regressing answer-fidelity or the exactly-once turn-completion invariants.",
+      "kind": "architecture",
+      "status": "planned",
+      "priority": "medium",
+      "section": "Architecture",
+      "dateAdded": "2026-07-25T12:00:00Z",
+      "evidence": [
+        "Operator roadmap request 2026-07-25, targeted at v1.8.0."
+      ]
     }
   ]
 }
