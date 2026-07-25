@@ -7,7 +7,7 @@ import (
 	"roboticus/internal/llm"
 )
 
-// pruneUnreachableBundledChat must drop ONLY the bundled-chat provider when the
+// pruneUnreachableBundledChat must drop ONLY the bundled-llama.cpp provider when the
 // sidecar is unreachable, leaving configured/cloud providers intact so a
 // daemon-down `models exercise` of other providers still works (and a bundled-host
 // exercise fails honest with a warning, not a raw mid-warmup connection-refused).
@@ -100,7 +100,7 @@ func TestBenchmarkProviders_CarriesProviderFieldsThroughFromTheSingleSource(t *t
 }
 
 // What is genuinely benchmark-specific, and must NOT be delegated away: this runtime registers the
-// bundled-chat route even when the host is DISABLED, because benchmarking a host the operator has
+// bundled-llama.cpp route even when the host is DISABLED, because benchmarking a host the operator has
 // not turned on is a legitimate request. pruneUnreachableBundledChat keeps that honest by dropping
 // it when nothing is serving the port.
 //

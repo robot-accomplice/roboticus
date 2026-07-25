@@ -19,13 +19,13 @@ func TestKeylessFallbackProviders(t *testing.T) {
 	providers := []Provider{
 		{Name: "openai"},                      // keyed → not flagged
 		{Name: "deepseek"},                    // non-local, no key → keyless
-		{Name: "bundled-chat", IsLocal: true}, // local → not flagged
+		{Name: "bundled-llama.cpp", IsLocal: true}, // local → not flagged
 		{Name: "venice", X402Enabled: true},   // x402 → not flagged
 	}
 	fallbacks := []string{
 		"deepseek/deepseek-v4-pro",
 		"openai/gpt-4o-mini",
-		"bundled-chat/bundled-local",
+		"bundled-llama.cpp/bundled-local",
 		"venice/anything",
 		"deepseek/again", // duplicate provider — must collapse
 		"unknown/model",  // unknown provider — ignored (different problem)

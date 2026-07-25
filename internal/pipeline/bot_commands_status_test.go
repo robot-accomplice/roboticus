@@ -24,7 +24,7 @@ func TestCmdStatus_TellsTheTruth(t *testing.T) {
 	pipe := New(PipelineDeps{Store: store})
 	dr := NewTurnDiagnosticsRecorder("sess-x", "turn-x", "telegram")
 	dr.RecordEvent("model_attempt_finished", "ok", "ok", "ok", nil)
-	dr.SetSummaryField("final_provider", "bundled-chat")
+	dr.SetSummaryField("final_provider", "bundled-llama.cpp")
 	dr.SetSummaryField("final_model", "bundled-local")
 	pipe.storeTurnDiagnostics(ctx, dr)
 
@@ -64,7 +64,7 @@ func TestCmdStatus_TellsTheTruth(t *testing.T) {
 	wantSubstrings := []string{
 		"**Duncan** ✅ online",                    // beautified header + name + liveness
 		"v" + version.Version,                    // build version
-		"bundled-chat/bundled-local (executing)", // truth: real executing route
+		"bundled-llama.cpp/bundled-local (executing)", // truth: real executing route
 		"moonshot OPEN",                          // truth: NAMED tripped breaker
 		"breakers 1/2 closed",                    // truth: health ratio always shown
 		"embedder ngram-fallback",                // truth: degraded embedder tier (nil client)
@@ -83,7 +83,7 @@ func TestCmdStatus_TellsTheTruth(t *testing.T) {
 	if !strings.Contains(got, "\n**Model**\n- ") {
 		t.Errorf("Model must be a heading line followed by bullets; got:\n%s", got)
 	}
-	if !strings.Contains(got, "- bundled-chat/bundled-local (executing)") {
+	if !strings.Contains(got, "- bundled-llama.cpp/bundled-local (executing)") {
 		t.Errorf("the executing route must render as a bullet; got:\n%s", got)
 	}
 	if strings.Contains(got, "**Model**  ") {
@@ -122,20 +122,20 @@ func mustExec(t *testing.T, store *db.Store, query string) {
 // (status-model-line-config-vs-executing): the Model line must be able to report
 // the model that ACTUALLY executed the route, distinct from the configured
 // primary. Recorded prod defect: /status showed deepseek (configured/stale)
-// while the live route was bundled-chat/bundled-local.
+// while the live route was bundled-llama.cpp/bundled-local.
 func TestLatestExecutedModel_ReturnsLastExecutedRoute(t *testing.T) {
 	store := testutil.TempStore(t)
 	pipe := New(PipelineDeps{Store: store})
 
 	dr := NewTurnDiagnosticsRecorder("sess-x", "turn-x", "telegram")
 	dr.RecordEvent("model_attempt_finished", "ok", "ok", "ok", nil)
-	dr.SetSummaryField("final_provider", "bundled-chat")
+	dr.SetSummaryField("final_provider", "bundled-llama.cpp")
 	dr.SetSummaryField("final_model", "bundled-local")
 	pipe.storeTurnDiagnostics(context.Background(), dr)
 
 	provider, model := latestExecutedModel(context.Background(), store)
-	if provider != "bundled-chat" || model != "bundled-local" {
-		t.Fatalf("latestExecutedModel = %q/%q, want bundled-chat/bundled-local", provider, model)
+	if provider != "bundled-llama.cpp" || model != "bundled-local" {
+		t.Fatalf("latestExecutedModel = %q/%q, want bundled-llama.cpp/bundled-local", provider, model)
 	}
 }
 

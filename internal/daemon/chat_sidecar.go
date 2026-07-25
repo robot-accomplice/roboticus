@@ -30,7 +30,7 @@ const chatSidecarStopTimeout = 15 * time.Second
 // provisioning + supervised llama-server run on the daemon runtime context under
 // its WaitGroup so shutdown reaps them.
 //
-// Note on registration: the bundled-chat route is ALWAYS registered as a routing
+// Note on registration: the bundled-llama.cpp route is ALWAYS registered as a routing
 // candidate at buildLLMService time (a last-resort fallback), so this supervisor only
 // OWNS THE PROCESS. While the process is stopped/starting/unhealthy the route's loopback
 // calls fail and the circuit breaker skips it — the router simply has no usable local

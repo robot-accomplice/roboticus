@@ -3611,7 +3611,7 @@
     var pts = []; for (var i = 0; i < count; i++) pts.push(value); return pts;
   }
 
-  var PROVIDER_COLORS = { anthropic: '#f59e0b', openai: '#22c55e', google: '#06b6d4', moonshot: '#eab308', openrouter: '#ec4899', ollama: '#8b5cf6', 'ollama-gpu': '#7c3aed', mistral: '#f97316', deepseek: '#14b8a6', venice: '#0ea5e9', groq: '#ef4444', xai: '#64748b', together: '#84cc16', 'docker-model-runner': '#6366f1', 'llama-cpp': '#d946ef', 'bundled-chat': '#a855f7', 'bundled-embedder': '#c084fc' };
+  var PROVIDER_COLORS = { anthropic: '#f59e0b', openai: '#22c55e', google: '#06b6d4', moonshot: '#eab308', openrouter: '#ec4899', ollama: '#8b5cf6', 'ollama-gpu': '#7c3aed', mistral: '#f97316', deepseek: '#14b8a6', venice: '#0ea5e9', groq: '#ef4444', xai: '#64748b', together: '#84cc16', 'docker-model-runner': '#6366f1', 'llama-cpp': '#d946ef', 'bundled-llama.cpp': '#a855f7', 'bundled-embedder': '#c084fc' };
   var PROVIDERS = ['anthropic', 'openai', 'google'];
 
   var sparklineId = 0;
@@ -8380,7 +8380,7 @@
       var anyRunning = (c.running || []).some(function(r) { return r && r.status === 'running'; });
       var recCard = '<div class="card" style="padding:18px"><div style="font-family:var(--font-headline);font-size:0.62rem;letter-spacing:0.12em;color:var(--muted);text-transform:uppercase;margin-bottom:12px">Recommended per use case</div>'
         + useRow('Coding', 'CODING') + useRow('Tool use', 'TOOL_USE') + useRow('Conversation', 'CONVERSATION')
-        + '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;font-size:0.8rem"><span style="color:var(--muted)">Local / offline</span><span style="font-family:var(--font-mono);font-size:0.74rem">bundled-chat/bundled-local <span style="color:var(--muted);font-weight:400">(local floor)</span></span></div></div>';
+        + '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;padding:7px 0;font-size:0.8rem"><span style="color:var(--muted)">Local / offline</span><span style="font-family:var(--font-mono);font-size:0.74rem">bundled-llama.cpp/bundled-local <span style="color:var(--muted);font-weight:400">(local floor)</span></span></div></div>';
       var refreshCard = '<div class="card" style="padding:18px;display:flex;flex-direction:column;gap:9px;justify-content:center"><div style="font-family:var(--font-headline);font-size:0.62rem;letter-spacing:0.12em;color:var(--muted);text-transform:uppercase">Refresh evidence</div>'
         + '<p style="font-size:0.8rem;color:var(--muted);margin:0">Exercise the routing-chain models through the real pipeline to regenerate measured grades. Host-disruptive and inference-costly: it runs in the background and grades update when each finishes.</p>'
         + '<button class="btn" id="models-exercise-all" style="align-self:flex-start;margin-top:4px;font-size:0.64rem;letter-spacing:0.08em;text-transform:uppercase"' + (anyRunning ? ' disabled' : '') + '>' + (anyRunning ? '<span class="mini-spin"></span> Exercising…' : 'Run exercise') + '</button></div>';

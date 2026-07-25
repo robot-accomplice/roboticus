@@ -12,7 +12,7 @@ import (
 	"roboticus/internal/llm"
 )
 
-// bundledChatCfg is an enabled bundled-chat-host config pinned to a GGUF file.
+// bundledChatCfg is an enabled bundled chat host config pinned to a GGUF file.
 func bundledChatCfg() *core.Config {
 	cfg := &core.Config{}
 	cfg.Models.LocalChatHost.Enable = true

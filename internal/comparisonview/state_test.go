@@ -24,7 +24,7 @@ func TestReadComparison_NilStore(t *testing.T) {
 // is passed through and none is fabricated into a measured row.
 func TestReadComparison_CandidatesSurfacedWhenUnscored(t *testing.T) {
 	store := testutil.TempStore(t)
-	cands := []string{"bundled-chat/qwen2.5", "ollama/newmodel"}
+	cands := []string{"bundled-llama.cpp/qwen2.5", "ollama/newmodel"}
 	out := ReadComparison(context.Background(), store, cands)
 
 	got, ok := out["candidates"].([]string)

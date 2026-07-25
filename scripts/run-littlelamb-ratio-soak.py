@@ -10,8 +10,8 @@ or keep the model's direct answer. The v1.3.9 hallucination was this path
 OVER-FIRING on a turn the model had already answered from context — forcing a tool
 and (pre-fix) discarding the correct draft.
 
-This runner proves, on a SINGLE-SLOT LOCAL-PRIMARY host (the bundled chat host, the
-config ~/.roboticus-dev already pins as primary = 'bundled-chat/bundled-local', so
+This runner proves, on a SINGLE-SLOT LOCAL-PRIMARY host (the bundled chat host, which
+this runner forces as primary = 'bundled-llama.cpp/bundled-local' via SOAK_LOCAL_MODEL, so
 LittleLamb is genuinely the tool-decision path), that:
 
   1. CORRECT-ANSWER SURVIVAL (the north-star, HARD gate): on the v1.3.9 repeat-back
@@ -50,7 +50,7 @@ os.environ.setdefault("SOAK_ASSUME_QUIESCED", "1")
 # to exercise LittleLamb on a single-slot local-primary host, so an inherited DeepSeek
 # route from a prior export (the suite layers DEEPSEEK_ENV per-runner) must not silently
 # flip this runner off-local and make it vacuous.
-os.environ["SOAK_LOCAL_MODEL"] = "bundled-chat/bundled-local"
+os.environ["SOAK_LOCAL_MODEL"] = "bundled-llama.cpp/bundled-local"
 os.environ.pop("SOAK_ALLOW_NONLOCAL_MODEL", None)
 assert "18789" not in os.environ["BASE_URL"], "refusing to target production :18789"
 assert os.environ["SOAK_SERVER_MODE"] == "clone", \
@@ -82,11 +82,11 @@ _orig_build_isolated_config = bsoak.build_isolated_config
 def _build_isolated_config_fast_local(mode, source_root, isolated_root, host, port):
     cfg = _orig_build_isolated_config(mode, source_root, isolated_root, host, port)
     text = cfg.read_text("utf-8")
-    # This soak makes bundled-chat the PRIMARY (SOAK_LOCAL_MODEL=bundled-chat/bundled-local), which
-    # requires the bundled chat host to actually be running -- the synthetic bundled-chat provider is
-    # only registered when local_chat_host is enabled. The dev config that seeds the clone pins a
-    # DeepSeek primary with local_chat_host.enable=false, so patching only the GGUF + gpu_layers (as
-    # this used to) left the host DISABLED: primary=bundled-chat with no chat host -> the "chat host
+    # This soak makes bundled-llama.cpp the PRIMARY (SOAK_LOCAL_MODEL=bundled-llama.cpp/bundled-local),
+    # which requires the bundled chat host to actually be running -- the synthetic bundled-llama.cpp
+    # provider is only registered when local_chat_host is enabled. The dev config that seeds the clone
+    # pins a DeepSeek primary with local_chat_host.enable=false, so patching only the GGUF + gpu_layers
+    # (as this used to) left the host DISABLED: primary=bundled-llama.cpp with no chat host -> the "chat host
     # validated" line never logs -> wait_for_chat_host hard-times-out at 600s. Enable the host we are
     # about to depend on; the primary-provider preflight otherwise correctly flags the incoherence.
     text = bsoak.upsert_toml_setting(text, "models.local_chat_host", "enable", True)
@@ -166,7 +166,7 @@ import time
 # The daemon logs this once the bundled chat host has finished loading its GGUF and the
 # local chat route is live (internal/daemon/chat_sidecar.go). bsoak returns after HTTP
 # health, which precedes the async chat-host load — so a turn sent too early gets a canned
-# "providers unreachable" (primary=bundled-chat, no fallbacks) and LittleLamb never fires.
+# "providers unreachable" (primary=bundled-llama.cpp, no fallbacks) and LittleLamb never fires.
 CHAT_READY_LINE = "bundled chat host validated; local chat route live"
 CHAT_READY_TIMEOUT_S = int(os.environ.get("SOAK_LL_CHAT_READY_TIMEOUT", "600"))
 

@@ -46,7 +46,7 @@ func SetLocalChatHostModel(ctx context.Context, store DBExecer, gguf GGUFSpecCon
 	return path, err
 }
 
-// syncBundledChatPrimary repoints models.primary to the newly pinned bundled-chat
+// syncBundledChatPrimary repoints models.primary to the newly pinned bundled-llama.cpp
 // gguf, but ONLY when primary already targets the bundled chat host — so it never
 // hijacks a cloud or other configured primary. No-op when the provider name or gguf
 // file is empty.

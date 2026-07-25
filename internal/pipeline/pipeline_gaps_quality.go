@@ -114,7 +114,7 @@ func (p *Pipeline) findLocalModel() string {
 	return ""
 }
 
-// findAgencyLocalRoute returns the EXPLICIT bundled-chat routing spec
+// findAgencyLocalRoute returns the EXPLICIT bundled-llama.cpp routing spec
 // ("bundled-llama.cpp/<gguf>") when that host is a healthy local route, so
 // autonomous/agency turns bind to the exact free local route instead of a generic
 // local provider NAME whose provider->model resolution is unverified. The explicit

@@ -27,9 +27,9 @@ func (f *fakeMaintenanceLLM) Complete(_ context.Context, req *llm.Request) (*llm
 // pool would otherwise let this background diagnostic drift to cloud — the 47k
 // gpt-4o-mini distillation flood the RCA traced to context-free callers.
 func TestAnalyzeRecordedTurn_PinsMaintenanceModel(t *testing.T) {
-	fake := &fakeMaintenanceLLM{maintModel: "bundled-chat/bundled-local"}
+	fake := &fakeMaintenanceLLM{maintModel: "bundled-llama.cpp/bundled-local"}
 	AnalyzeRecordedTurn(context.Background(), &TurnData{TurnID: "t1"}, fake)
-	if fake.gotModel != "bundled-chat/bundled-local" {
+	if fake.gotModel != "bundled-llama.cpp/bundled-local" {
 		t.Fatalf("turn-analysis outbound Model = %q, want the pinned maintenance model", fake.gotModel)
 	}
 	if fake.gotRole != "subagent" {

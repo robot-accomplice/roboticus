@@ -74,7 +74,7 @@ func TestLocalModelOnboardingGuidance_FiresOnce(t *testing.T) {
 	floor := llm.FloorChatModel().GGUF
 	if _, err := core.SetLocalChatHostModel(context.Background(), store, core.GGUFSpecConfig{
 		Repo: floor.Repo, Revision: floor.Revision, File: floor.File, SHA256: floor.SHA256, Size: floor.Size,
-	}, "bundled-chat"); err != nil {
+	}, "bundled-llama.cpp"); err != nil {
 		t.Fatal(err)
 	}
 	restore := hostresources.SetSamplerForTests(func(context.Context) hostresources.Snapshot {
@@ -110,7 +110,7 @@ func TestLocalModelOnboardingGuidance_SilentWhenNotOnFloor(t *testing.T) {
 		File:     upgraded.GGUF.File,
 		SHA256:   upgraded.GGUF.SHA256,
 		Size:     upgraded.GGUF.Size,
-	}, "bundled-chat"); err != nil {
+	}, "bundled-llama.cpp"); err != nil {
 		t.Fatal(err)
 	}
 	restore := hostresources.SetSamplerForTests(func(context.Context) hostresources.Snapshot {

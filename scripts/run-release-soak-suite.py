@@ -75,7 +75,7 @@ SUITE: List[SoakRunner] = [
     ),
     SoakRunner(
         name="local-chat-host",
-        title="Bundled chat host serves generation locally end-to-end (sustained + burst; every turn via bundled-chat, no Ollama/cloud)",
+        title="Bundled chat host serves generation locally end-to-end (sustained + burst; every turn via bundled-llama.cpp, no Ollama/cloud)",
         argv=["bash", os.path.join(SCRIPTS, "run-local-sidecar-soak.sh")],
         # Local-only: builds its own binary, isolated instance, no cloud route. The
         # route verdict (non-local-route=0) is the gate. Both this and the embedder

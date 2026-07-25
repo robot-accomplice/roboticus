@@ -8,8 +8,8 @@ import (
 )
 
 // TestFindAgencyLocalRoute_BindsExplicitBundledRoute pins the agency-runs-local
-// requirement: an autonomous turn must bind to the EXPLICIT bundled-chat routing
-// spec ("bundled-chat/bundled-local"), not the bare provider name that
+// requirement: an autonomous turn must bind to the EXPLICIT bundled-llama.cpp routing
+// spec ("bundled-llama.cpp/bundled-local"), not the bare provider name that
 // findLocalModel returns (whose provider->model resolution is unverified). The
 // explicit "provider/model" override is also what bypasses the router's
 // capability-evidence gate so agency runs free local instead of paid cloud.

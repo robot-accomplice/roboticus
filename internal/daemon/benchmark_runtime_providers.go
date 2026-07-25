@@ -28,7 +28,7 @@ import (
 //
 // Nothing enforced the mirroring, so every field added upstream had to be copied here by hand. Now
 // there is nothing to copy. What stays local is the part that is genuinely benchmark-specific: this
-// runtime registers the bundled-chat route even when the host is DISABLED, because
+// runtime registers the bundled-llama.cpp route even when the host is DISABLED, because
 // `models exercise bundled-llama.cpp/<gguf>` must be able to benchmark a host the operator has not
 // turned on, and pruneUnreachableBundledChat then drops it if nothing is actually serving the port.
 // The daemon's boot path deliberately does the opposite (see assembleChatProviders): registering an
@@ -44,7 +44,7 @@ func benchmarkProviders(cfg *core.Config) []llm.Provider {
 	return providers
 }
 
-// pruneUnreachableBundledChat drops the daemon-synthesized bundled-chat provider
+// pruneUnreachableBundledChat drops the daemon-synthesized bundled-llama.cpp provider
 // when no sidecar is actually serving its port (e.g. `models exercise` run with the
 // daemon down). Without this, the provider is registered but every prompt fails with
 // a raw "connection refused" mid-warmup; dropping it with a loud, actionable warning
