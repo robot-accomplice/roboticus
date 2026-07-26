@@ -71,6 +71,17 @@ type Context struct {
 	Runner                 core.ProcessRunner // subprocess execution; nil defaults to OSProcessRunner
 	Browser                BrowserActuator    // native web-actuation (managed browser); nil disables the browser_* tools
 	Identity               IdentityResolver   // resolve-only, identity.*-scoped keystore view for form-fill reference injection; nil disables identity_ref
+	// BrowserActuation is the effective browser posture for this turn: "autonomous" when clicks and
+	// keystrokes really execute, or "shadow (plan-only)" when they are staged to a receipt and
+	// discarded. Empty when no browser is configured.
+	//
+	// It is model-VISIBLE state, not decoration. Without it the agent could only discover a plan-only
+	// browser by attempting a click and reading the failure, so it would plan and navigate toward an
+	// action it was never able to take and burn the turn finding out (#391). An operator working
+	// around that ends up asserting the posture in the prompt by hand, which is wrong the moment the
+	// config changes.
+	BrowserActuation string
+
 	// ReceiptRetentionMaxCount bounds actuation-receipt retention (0 = DefaultReceiptRetentionMaxCount,
 	// negative = keep all). Sourced from BrowserConfig so the audit-evidence window is operator-configured.
 	ReceiptRetentionMaxCount int

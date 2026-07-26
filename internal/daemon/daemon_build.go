@@ -298,6 +298,7 @@ func (b *daemonBuilder) phasePipeline() {
 			router:                   b.router,
 			threatCautionCeiling:     core.ClaimSecurityConfigFromConfig(b.cfg).ThreatCautionCeiling,
 			receiptRetentionMaxCount: b.cfg.Browser.ReceiptRetentionMaxCount,
+			browserActuation:         browserActuationLabel(b.cfg.Browser),
 			toolRecorder:             &toolCallRecorderAdapter{store: b.store},
 			skillNames:               b.skillInv.Names,
 			littleLamb:               buildConstrainedCaller(b.cfg),
@@ -473,4 +474,23 @@ func (b *daemonBuilder) phaseSupport() error {
 	bootStep(11, bootSteps, "Hippocampus, approvals, events ready")
 	log.Info().Msg("[startup 11/12] hippocampus, approvals, events ready")
 	return nil
+}
+
+// browserActuationLabel renders the effective browser posture for the agent's own runtime-context
+// surface, so it can see whether a click will EXECUTE or merely be staged.
+//
+// Without this the posture was discoverable only by attempting an actuation and reading the failure,
+// so the agent would plan and navigate toward an action it was never able to take and spend the turn
+// finding out (#391). The label is derived through browser.NormalizeMode rather than read raw, because
+// an unset, typo'd or `assisted` value fail-closes to shadow: reporting the raw string would tell the
+// agent it was autonomous while every click was being staged.
+func browserActuationLabel(cfg core.BrowserConfig) string {
+	if !cfg.Enabled {
+		return ""
+	}
+	if browser.NormalizeMode(cfg.Mode) == browser.ModeAutonomous {
+		return "autonomous (clicks, typing and uploads execute)"
+	}
+	return "shadow (plan-only: clicks, typing and uploads are STAGED to a receipt and never executed; " +
+		"the operator must set browser.mode to \"autonomous\" to actuate)"
 }

@@ -71,8 +71,12 @@ type executorAdapter struct {
 	// receiptRetentionMaxCount bounds actuation-receipt retention (0 = default, negative = keep all).
 	// Sourced from BrowserConfig so the audit-evidence window is operator-configured.
 	receiptRetentionMaxCount int
-	toolRecorder             agent.ToolCallRecorder
-	skillNames               func() []string
+	// browserActuation is the effective browser posture string handed to each turn's ToolContext, so
+	// the agent can see whether a click will execute or be staged before it plans around it (#391).
+	browserActuation string
+
+	toolRecorder agent.ToolCallRecorder
+	skillNames   func() []string
 	// boundaryKeys carries each session's HMAC trust-boundary key across the per-turn
 	// fresh *session.Session so the signed prompt prefix stays byte-stable (KV-cache reuse);
 	// SHARED with streamAdapter so both paths of a session sign with the same key.
@@ -171,6 +175,7 @@ func (a *executorAdapter) RunLoop(ctx context.Context, sess *session.Session) (s
 	loopCfg.BoundarySecret = promptCfg.BoundaryKey
 	loopCfg.ThreatCautionCeiling = a.threatCautionCeiling
 	loopCfg.ReceiptRetentionMaxCount = a.receiptRetentionMaxCount
+	loopCfg.BrowserActuation = a.browserActuation
 	deps := agent.LoopDeps{
 		LLM:        a.llmSvc,
 		Tools:      a.tools,

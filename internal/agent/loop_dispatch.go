@@ -357,6 +357,7 @@ func (l *Loop) buildToolContext(session *Session) *ToolContext {
 		Browser:                  l.browser,
 		Identity:                 l.identity,
 		ReceiptRetentionMaxCount: l.config.ReceiptRetentionMaxCount,
+		BrowserActuation:         l.config.BrowserActuation,
 	}
 }
 
