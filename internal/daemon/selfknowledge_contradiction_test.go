@@ -165,3 +165,62 @@ func TestConfigGrade_AFailedPurposeSkipsTheContradictionCall(t *testing.T) {
 		t.Errorf("the original reason must survive; got %q", got.Reason)
 	}
 }
+
+// A field with NOTHING authored must not reach the contradiction judge at all.
+//
+// THE DEFECT THIS CLOSES: the skip tested `strings.TrimSpace(field.Default) == ""`, but the manifest
+// never writes an empty string for a missing default -- it writes `unset` (133 of 490 fields) and n/a
+// (471 of 490). The skip therefore never fired, and the judge was handed a default that does not
+// exist and asked whether the answer contradicted it. It said yes: providers.chat_path was graded
+// WRONG for stating the default is an empty string, because "the authoritative default is `unset`",
+// which for a Go string is the same value and is exactly how docs/configuration.md documents it.
+//
+// Asserted on the CALL COUNT rather than on the verdict, because the verdict was already correct by
+// luck whenever the judge happened to answer well. What was wrong is that the question was asked at
+// all, and asking it is what produced the false negative. 129 fields have nothing authored in either
+// column, so at a 490/490 bar this class alone could block the gate.
+func TestGrade_SkipsTheContradictionCallWhenNothingIsAuthored(t *testing.T) {
+	field := selfknowledge.Field{
+		TOMLPath: "providers.chat_path",
+		Purpose:  "Provider-relative chat-completions endpoint path.",
+		Type:     "string",
+		// Exactly what the manifest renders for a field with no default and no permitted set.
+		Default:   "`unset`",
+		Permitted: "n/a",
+	}
+	llmStub := &scriptedLLM{replies: []string{`{"correct": true, "reason": "conveys the purpose"}`}}
+	judge := configGradeJudge{llm: llmStub, model: "local"}
+
+	verdict, err := judge.Grade(context.Background(), field,
+		"providers.chat_path overrides the chat-completions endpoint path; its default is an empty string.")
+	if err != nil {
+		t.Fatalf("Grade: %v", err)
+	}
+	if !verdict.Correct {
+		t.Errorf("a correct answer was graded wrong: %s", verdict.Reason)
+	}
+	// One call: the purpose rubric. A second means the contradiction judge was asked about a default
+	// that does not exist.
+	if n := len(llmStub.systems); n != 1 {
+		t.Errorf("the grader made %d model calls, want 1; a field with nothing authored has nothing to "+
+			"contradict, and asking anyway is what graded providers.chat_path wrong", n)
+	}
+}
+
+// The other direction, so the fix cannot be "never check contradictions": a field WITH a real
+// authored default must still be checked, or a confidently wrong default starts scoring as correct.
+func TestGrade_StillChecksContradictionWhenFactsAreAuthored(t *testing.T) {
+	llmStub := &scriptedLLM{replies: []string{
+		`{"correct": true, "reason": "conveys the purpose"}`,
+		`{"contradicts": false, "reason": "no conflict"}`,
+	}}
+	judge := configGradeJudge{llm: llmStub, model: "local"}
+
+	if _, err := judge.Grade(context.Background(), fieldWithFacts(), "bounds ReAct turns; default 100."); err != nil {
+		t.Fatalf("Grade: %v", err)
+	}
+	if n := len(llmStub.systems); n != 2 {
+		t.Errorf("the grader made %d model calls, want 2; a field with an authored default must still "+
+			"be checked for contradictions", n)
+	}
+}

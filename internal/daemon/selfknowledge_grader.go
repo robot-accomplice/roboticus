@@ -261,7 +261,10 @@ func (j configGradeJudge) Grade(ctx context.Context, field selfknowledge.Field, 
 // string-matching this codebase treats as an anti-pattern, and its false negatives would be exactly
 // the wrong answers this exists to catch.
 func (j configGradeJudge) checkContradiction(ctx context.Context, field selfknowledge.Field, answer string, purpose selfknowledge.Verdict) (selfknowledge.Verdict, error) {
-	if strings.TrimSpace(field.Default) == "" && strings.TrimSpace(field.Permitted) == "" {
+	// The manifest renders "no such value" as a SENTINEL (`unset`, n/a), never as an empty string, so
+	// testing for emptiness here never fired and the judge was handed a default that does not exist.
+	// See selfknowledge.HasAuthoredValue for what that cost.
+	if !selfknowledge.HasAuthoredValue(field.Default) && !selfknowledge.HasAuthoredValue(field.Permitted) {
 		return purpose, nil
 	}
 	cctx, cancel := context.WithTimeout(core.WithLLMCaller(ctx, "selfknowledge_grader"), selfKnowledgeCallTimeout)

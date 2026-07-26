@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"reflect"
 	"strings"
+
+	"roboticus/internal/selfknowledge"
 )
 
 // generate renders docs/CONFIG.md from the single config walk (records.go). Reflection over
@@ -33,7 +35,7 @@ func generate(coreDir string) (string, error) {
 		for _, f := range sec.Fields {
 			fmt.Fprintf(&b, "| `%s` | %s | %s | %s | %s | %s |\n",
 				f.DisplayKey, f.TypeStr, f.DefaultStr, f.Permitted,
-				cellOr(f.Purpose, "n/a"), sourceCellOf(f.File, f.Line))
+				cellOr(f.Purpose, selfknowledge.NoPermittedRendering), sourceCellOf(f.File, f.Line))
 		}
 		b.WriteString("\n")
 	}
@@ -68,12 +70,12 @@ func symbolizePath(s string) string {
 
 func formatDefault(v reflect.Value) string {
 	if !v.IsValid() {
-		return "`unset`"
+		return "`" + selfknowledge.NoDefaultRendering + "`"
 	}
 	switch v.Kind() {
 	case reflect.String:
 		if v.String() == "" {
-			return "`unset`"
+			return "`" + selfknowledge.NoDefaultRendering + "`"
 		}
 		return fmt.Sprintf("`%q`", symbolizePath(v.String()))
 	case reflect.Bool:
@@ -91,11 +93,11 @@ func formatDefault(v reflect.Value) string {
 		return fmt.Sprintf("`%d entries`", v.Len())
 	case reflect.Pointer:
 		if v.IsNil() {
-			return "`unset`"
+			return "`" + selfknowledge.NoDefaultRendering + "`"
 		}
 		return formatDefault(v.Elem())
 	default:
-		return "n/a"
+		return selfknowledge.NoPermittedRendering
 	}
 }
 
@@ -115,7 +117,7 @@ func anchorSuffix(fc fieldComment) string {
 
 func sourceCellOf(file string, line int) string {
 	if file == "" {
-		return "n/a"
+		return selfknowledge.NoPermittedRendering
 	}
 	return fmt.Sprintf("`%s:%d`", file, line)
 }
