@@ -37,8 +37,14 @@ const (
 //
 // Backticks are stripped because the default cell carries markdown formatting (`unset`) while the
 // permitted cell does not (n/a). Comparing raw would match one and miss the other.
+// trimCell strips the markdown formatting and whitespace a manifest cell carries, so the default cell
+// (`0`, backticked) and the permitted cell (n/a, not) compare on the same footing.
+func trimCell(cell string) string {
+	return strings.ToLower(strings.TrimSpace(strings.Trim(strings.TrimSpace(cell), "`")))
+}
+
 func HasAuthoredValue(cell string) bool {
-	v := strings.ToLower(strings.TrimSpace(strings.Trim(strings.TrimSpace(cell), "`")))
+	v := trimCell(cell)
 	switch v {
 	case "", NoDefaultRendering, NoPermittedRendering:
 		return false

@@ -264,7 +264,7 @@ func (j configGradeJudge) checkContradiction(ctx context.Context, field selfknow
 	// The manifest renders "no such value" as a SENTINEL (`unset`, n/a), never as an empty string, so
 	// testing for emptiness here never fired and the judge was handed a default that does not exist.
 	// See selfknowledge.HasAuthoredValue for what that cost.
-	if !selfknowledge.HasAuthoredValue(field.Default) && !selfknowledge.HasAuthoredValue(field.Permitted) {
+	if !authoredDefault(field) && !selfknowledge.HasAuthoredValue(field.Permitted) {
 		return purpose, nil
 	}
 	cctx, cancel := context.WithTimeout(core.WithLLMCaller(ctx, "selfknowledge_grader"), selfKnowledgeCallTimeout)
@@ -280,7 +280,7 @@ func (j configGradeJudge) checkContradiction(ctx context.Context, field selfknow
 	// authoritative permitted values are n/a" it concluded no restrictions exist and failed answers
 	// giving the real enum for agent.log_level and browser.backend. 14 failures in one sweep came from
 	// that alone (#397). Saying nothing is the only way to say "nothing was authored".
-	if selfknowledge.HasAuthoredValue(field.Default) {
+	if authoredDefault(field) {
 		b.WriteString("Authoritative default: " + strings.TrimSpace(field.Default) + "\n")
 	}
 	if selfknowledge.HasAuthoredValue(field.Permitted) {
@@ -431,4 +431,14 @@ func BuildConfigExplainSeams(cfg *core.Config, ks *core.Keystore, knowledge *pro
 		Judge:    configGradeJudge{llm: svc, model: model},
 		Model:    model,
 	}, nil
+}
+
+// authoredDefault reports whether a field's default can be contradicted at all.
+//
+// A `0` meaning "use the code default" is a SENTINEL, not a value: the runtime resolves it away, so an
+// answer giving the EFFECTIVE default is correct and the literal zero is what misleads. 18 fields in
+// one sweep were failed for exactly that -- agent.autonomy_max_react_turns resolves 0 -> 100, the
+// model said 100, and the judge failed it against the project's own `0 = auto` convention (#397).
+func authoredDefault(field selfknowledge.Field) bool {
+	return selfknowledge.HasAuthoredValue(field.Default) && !field.DefaultIsAuto
 }

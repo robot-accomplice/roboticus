@@ -175,11 +175,12 @@ func loadFieldManifest() ([]selfknowledge.Field, error) {
 		return nil, fmt.Errorf("enumerate configuration fields (run from the repository root): %w", err)
 	}
 	var raw []struct {
-		TOMLPath  string `json:"toml_path"`
-		Purpose   string `json:"purpose"`
-		Type      string `json:"type"`
-		Default   string `json:"default"`
-		Permitted string `json:"permitted"`
+		TOMLPath      string `json:"toml_path"`
+		Purpose       string `json:"purpose"`
+		Type          string `json:"type"`
+		Default       string `json:"default"`
+		Permitted     string `json:"permitted"`
+		DefaultIsAuto bool   `json:"default_is_auto"`
 	}
 	if err := json.Unmarshal(out, &raw); err != nil {
 		return nil, fmt.Errorf("parse field manifest: %w", err)
@@ -188,7 +189,7 @@ func loadFieldManifest() ([]selfknowledge.Field, error) {
 	for _, r := range raw {
 		fields = append(fields, selfknowledge.Field{
 			TOMLPath: r.TOMLPath, Purpose: r.Purpose, Type: r.Type,
-			Default: r.Default, Permitted: r.Permitted,
+			Default: r.Default, Permitted: r.Permitted, DefaultIsAuto: r.DefaultIsAuto,
 		})
 	}
 	if len(fields) == 0 {

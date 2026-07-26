@@ -3,9 +3,11 @@ package main
 import (
 	"os"
 	"reflect"
+	"strings"
 
 	"roboticus/internal/configstate"
 	"roboticus/internal/core"
+	"roboticus/internal/selfknowledge"
 )
 
 // FieldRecord is one leaf config field: its identity, source location, and everything needed to
@@ -25,6 +27,12 @@ type FieldRecord struct {
 	TypeStr    string `json:"type"`        // Go type as displayed
 	DefaultStr string `json:"default"`     // rendered default
 	Permitted  string `json:"permitted"`   // enum values, or "n/a"
+	// DefaultIsAuto marks a `0` default that means "use the code default" rather than literally zero,
+	// so a consumer does not treat it as an authoritative value. Detected from a structural signal (the
+	// declaring type exposes an Effective* resolver) OR the authored purpose stating the convention.
+	// Without it, 18 fields in one sweep were graded as contradicting a default they resolve away from
+	// (#397).
+	DefaultIsAuto bool `json:"default_is_auto,omitempty"`
 }
 
 // sectionRec is one top-level config section (a `## [tag]` block) plus its fields.
@@ -138,14 +146,18 @@ func collect(sec *sectionRec, comments structComments, displayPrefix, enumPrefix
 			permitted = joinEnum(vals)
 		}
 		fc := comments[st.Name()][field.Name]
+		purpose := purposeText(fc.doc, field.Name)
+		defaultStr := formatDefault(fv)
 		sec.Fields = append(sec.Fields, FieldRecord{
 			TOMLPath: enumPath, DisplayKey: displayKey, Section: section,
 			Struct: st.Name(), GoField: field.Name,
 			File: fc.file, Line: fc.line, HasDoc: fc.doc != "",
-			Purpose:    purposeText(fc.doc, field.Name),
+			Purpose:    purpose,
 			TypeStr:    typeString(ft),
-			DefaultStr: formatDefault(fv),
+			DefaultStr: defaultStr,
 			Permitted:  permitted,
+			DefaultIsAuto: selfknowledge.DefaultIsAutoSentinel(
+				defaultStr, purpose, hasEffectiveResolver(st, field.Name)),
 		})
 	}
 }
@@ -214,4 +226,27 @@ func collectFieldRecords(coreDir string) ([]FieldRecord, error) {
 		recs = append(recs, s.Fields...)
 	}
 	return recs, nil
+}
+
+// hasEffectiveResolver reports whether the declaring type exposes an Effective* method for this
+// field, which is how MechanicConfig and ListenConfig express the `0 = auto` convention structurally
+// rather than in prose.
+//
+// Prefix match rather than exact Effective<FieldName>, because the resolvers drop a unit suffix the
+// field carries: DiskCaptureStrayMaxAgeHours is resolved by EffectiveDiskCaptureStrayMaxAge, and
+// DiskOrphanProfileMinIdleHours by EffectiveDiskOrphanProfileMinIdle. Requiring an exact match would
+// miss both, which is the half of the signal prose does not cover.
+func hasEffectiveResolver(st reflect.Type, fieldName string) bool {
+	for _, t := range []reflect.Type{st, reflect.PointerTo(st)} {
+		for i := 0; i < t.NumMethod(); i++ {
+			name := t.Method(i).Name
+			if !strings.HasPrefix(name, "Effective") {
+				continue
+			}
+			if strings.HasPrefix(fieldName, strings.TrimPrefix(name, "Effective")) {
+				return true
+			}
+		}
+	}
+	return false
 }

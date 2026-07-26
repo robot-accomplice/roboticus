@@ -264,7 +264,7 @@ type EmailConfig struct {
 	POP3Security string `json:"pop3_security,omitempty" toml:"pop3_security" mapstructure:"pop3_security"`
 	// SMTPHost is the SMTP server hostname used to send mail.
 	SMTPHost string `json:"smtp_host" toml:"smtp_host" mapstructure:"smtp_host"`
-	// SMTPPort is the SMTP server port.
+	// SMTPPort is the SMTP server port. 0 = auto (mail.DefaultSMTPPort, 587).
 	SMTPPort int `json:"smtp_port" toml:"smtp_port" mapstructure:"smtp_port"`
 	// SMTPSecurity selects the send-path transport security (auto, tls, plain,
 	// starttls). Local bridges (e.g. Proton Bridge on 127.0.0.1) use starttls.
@@ -276,7 +276,8 @@ type EmailConfig struct {
 	FromAddress string `json:"from_address" toml:"from_address" mapstructure:"from_address"`
 	// AllowedSenders restricts which sender addresses may reach the agent. Empty allows none.
 	AllowedSenders []string `json:"allowed_senders,omitempty" toml:"allowed_senders" mapstructure:"allowed_senders"`
-	// PollIntervalSecs is how often the mailbox is polled when IMAP IDLE is off.
+	// PollIntervalSecs is how often the mailbox is polled when IMAP IDLE is off. 0 = auto
+	// (mail.DefaultPollIntervalSec, 30).
 	PollIntervalSecs int `json:"poll_interval_seconds" toml:"poll_interval_seconds" mapstructure:"poll_interval_seconds"`
 	// OAuth2TokenEnv names the environment variable holding an OAuth2 access token (with use_oauth2).
 	OAuth2TokenEnv string `json:"oauth2_token_env,omitempty" toml:"oauth2_token_env" mapstructure:"oauth2_token_env"`

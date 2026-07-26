@@ -224,3 +224,34 @@ func TestGrade_StillChecksContradictionWhenFactsAreAuthored(t *testing.T) {
 			"be checked for contradictions", n)
 	}
 }
+
+// A `0 = auto` default must not reach the contradiction judge.
+//
+// THE DEFECT THIS CLOSES (#397): the runtime resolves such a zero away, so an answer giving the
+// EFFECTIVE default is CORRECT while the literal zero is what misleads. 18 fields in one 490-field
+// sweep were failed on exactly this, agent.autonomy_max_react_turns among them: it resolves 0 -> 100,
+// the model said 100, and the judge failed it against the project's own config convention.
+func TestGrade_SkipsContradictionForAnAutoZeroDefault(t *testing.T) {
+	field := selfknowledge.Field{
+		TOMLPath:      "agent.autonomy_max_react_turns",
+		Purpose:       "Max ReAct turns per autonomous run. 0 = auto (DefaultMaxReactTurns).",
+		Type:          "integer",
+		Default:       "`0`",
+		Permitted:     "n/a",
+		DefaultIsAuto: true,
+	}
+	llmStub := &scriptedLLM{replies: []string{`{"correct": true, "reason": "conveys the purpose"}`}}
+	judge := configGradeJudge{llm: llmStub, model: "local"}
+
+	verdict, err := judge.Grade(context.Background(), field,
+		"Bounds ReAct turns in an autonomous run; the effective default is 100.")
+	if err != nil {
+		t.Fatalf("Grade: %v", err)
+	}
+	if !verdict.Correct {
+		t.Errorf("an answer giving the EFFECTIVE default was graded wrong: %s", verdict.Reason)
+	}
+	if n := len(llmStub.systems); n != 1 {
+		t.Errorf("the grader made %d calls, want 1; a resolved-away zero has nothing to contradict", n)
+	}
+}

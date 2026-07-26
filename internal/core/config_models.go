@@ -323,7 +323,7 @@ type ProviderConfig struct {
 	OAuthRedirectURI string `json:"oauth_redirect_uri,omitempty" toml:"oauth_redirect_uri" mapstructure:"oauth_redirect_uri"`
 	// APIKeyRef is keystore reference for the API key (keys never in TOML/env).
 	APIKeyRef string `json:"api_key_ref,omitempty" toml:"api_key_ref" mapstructure:"api_key_ref"`
-	// TimeoutSecs is per-provider timeout.
+	// TimeoutSecs is per-provider timeout. 0 = auto (the client's own default).
 	TimeoutSecs int              `json:"timeout_seconds,omitempty" toml:"timeout_seconds" mapstructure:"timeout_seconds"`
 	Behavior    ProviderBehavior `json:"behavior,omitempty" toml:"behavior" mapstructure:"behavior"`
 }

@@ -31,6 +31,10 @@ type Field struct {
 	Type      string
 	Default   string
 	Permitted string
+	// DefaultIsAuto marks a `0` default that means "use the code default" rather than literally zero.
+	// Such a default is a SENTINEL and cannot be contradicted: the runtime resolves it away, so an
+	// answer reporting the EFFECTIVE value is right and the literal is misleading (#397).
+	DefaultIsAuto bool
 }
 
 // Verdict is the judge's ruling on one answer.
