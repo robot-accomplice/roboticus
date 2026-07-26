@@ -19,6 +19,7 @@ import (
 	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/viper"
 
 	"roboticus/cmd/internal/cmdutil"
 	"roboticus/internal/core"
@@ -42,6 +43,10 @@ var configExplainCheckCmd = &cobra.Command{
 		"hundreds of fields and must never bill a cloud provider.\n\n" +
 		"Sampled by default because a full sweep is one model call per field. --all runs every " +
 		"field and is the release gate; the report always states which was run.",
+	// A failed sweep is a RESULT, not a usage error. Cobra's default dumps the full flag list under
+	// the failure, which buries the field list the run exists to produce and reads as if the command
+	// was invoked wrongly. It cost a live diagnosis a wrong first hypothesis.
+	SilenceUsage: true,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		cfg, err := cmdutil.LoadConfig()
 		if err != nil {
@@ -72,9 +77,18 @@ var configExplainCheckCmd = &cobra.Command{
 		if explainCheckAll {
 			size = 0
 		}
-		fmt.Printf("Asking %s about %d configuration fields...\n\n", seams.Model, sweepSize(size, len(fields)))
+		// The progress line is chatter, and chatter on stdout ahead of a JSON document makes the
+		// document unparseable.
+		jsonOut := viper.GetBool("json")
+		if !jsonOut {
+			fmt.Printf("Asking %s about %d configuration fields...\n\n", seams.Model, sweepSize(size, len(fields)))
+		}
 
 		report := selfknowledge.SweepSampled(context.Background(), fields, size, seams.Answerer, seams.Judge)
+
+		if jsonOut {
+			return emitExplainCheckJSON(report, seams.Model)
+		}
 
 		fmt.Println(report.Summary())
 		fmt.Printf("model: %s\n", seams.Model)
@@ -92,6 +106,58 @@ var configExplainCheckCmd = &cobra.Command{
 		}
 		return nil
 	},
+}
+
+// explainCheckReport is the machine-readable sweep result.
+//
+// The global --json flag was accepted and IGNORED here, so anything parsing this command got prose.
+// That is not only a broken contract: it pushed a live diagnosis onto the human report's TRUNCATED
+// answer previews, which is how a wrong hypothesis about the grader survived several steps. The
+// answer and the verdict are carried in FULL for exactly that reason. See Rule 17: diagnosing from
+// recorded state requires the state to be recorded, in exact bytes rather than rendered previews.
+type explainCheckReport struct {
+	Model    string             `json:"model"`
+	Total    int                `json:"total"`
+	Asked    int                `json:"asked"`
+	Passed   int                `json:"passed"`
+	Coverage float64            `json:"coverage_percent"`
+	Complete bool               `json:"complete"`
+	Sampled  []string           `json:"sampled,omitempty"`
+	Misses   []explainCheckMiss `json:"misses"`
+}
+
+type explainCheckMiss struct {
+	TOMLPath string `json:"toml_path"`
+	Answer   string `json:"answer"`
+	Reason   string `json:"reason"`
+	// Error is set when no verdict could be obtained. An unreachable judge is not a pass, and it is
+	// a distinct outcome from a wrong answer.
+	Error string `json:"error,omitempty"`
+}
+
+// emitExplainCheckJSON writes the structured report and preserves the command's exit semantics: a
+// sweep with misses still fails, so a machine consumer cannot read a green exit off a red run.
+func emitExplainCheckJSON(report selfknowledge.Report, model string) error {
+	out := explainCheckReport{
+		Model:    model,
+		Total:    report.Total,
+		Asked:    report.Asked,
+		Passed:   report.Passed,
+		Coverage: report.Coverage(),
+		Complete: report.Complete(),
+		Sampled:  report.Sampled,
+		Misses:   make([]explainCheckMiss, 0, len(report.Misses)),
+	}
+	for _, m := range report.Misses {
+		out.Misses = append(out.Misses, explainCheckMiss{
+			TOMLPath: m.TOMLPath, Answer: m.Answer, Reason: m.Reason, Error: m.Err,
+		})
+	}
+	cmdutil.PrintJSON(out)
+	if len(report.Misses) > 0 {
+		return fmt.Errorf("%d of %d fields asked were not explained correctly", len(report.Misses), report.Asked)
+	}
+	return nil
 }
 
 func sweepSize(size, total int) int {

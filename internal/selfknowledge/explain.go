@@ -102,7 +102,7 @@ type Report struct {
 }
 
 // Coverage is the fraction of ASKED fields answered correctly, in percent. It is deliberately not
-// computed against Total: claiming 100% coverage from a 20-field sample of 469 would be a lie the
+// computed against Total: claiming 100% coverage from a 20-field sample of 489 would be a lie the
 // arithmetic told for you.
 func (r Report) Coverage() float64 {
 	if r.Asked == 0 {
@@ -162,7 +162,7 @@ func Sweep(ctx context.Context, fields []Field, answerer Answerer, judge Judge) 
 // The spread is deterministic and even rather than random: a fixed stride walks the manifest, so
 // the same commit samples the same fields (a flaky gate is worse than a slow one) and the sample
 // spans every section instead of clustering in whichever one sorts first. Sampling exists because
-// 469 model calls is not a per-commit gate; the full sweep is the release gate.
+// 489 model calls is not a per-commit gate; the full sweep is the release gate.
 func SweepSampled(ctx context.Context, fields []Field, size int, answerer Answerer, judge Judge) Report {
 	if size <= 0 || size >= len(fields) {
 		return Sweep(ctx, fields, answerer, judge)
@@ -205,7 +205,7 @@ func FailureReport(r Report) string {
 }
 
 // reportAnswerChars bounds one quoted answer in the failure list. The answer is evidence, so it is
-// quoted rather than summarized; the cap keeps a 469-field sweep's output readable.
+// quoted rather than summarized; the cap keeps a 489-field sweep's output readable.
 const reportAnswerChars = 400
 
 func truncateForReport(s string) string {
