@@ -23,7 +23,7 @@ func unattendedCameraConfig() *core.Config {
 // combination, but they must LEARN of the exposure from their own daemon at boot rather than
 // discover it in the field.
 func TestWarnUnattendedCameraCapture_FiresOnTheCompoundConfig(t *testing.T) {
-	out := captureLogs(t, func() { warnUnattendedCameraCapture(unattendedCameraConfig()) })
+	out := captureLogs(t, func() { warnUnattendedCameraCapture(unattendedCameraConfig()); flushBootAdvisories() })
 
 	for _, want := range []string{"camera", "approval", "autonomous"} {
 		if !strings.Contains(strings.ToLower(out), want) {
@@ -44,7 +44,7 @@ func TestWarnUnattendedCameraCapture_FiresWithListenOff(t *testing.T) {
 	cfg := unattendedCameraConfig()
 	cfg.Listen.Enabled = false
 
-	out := captureLogs(t, func() { warnUnattendedCameraCapture(cfg) })
+	out := captureLogs(t, func() { warnUnattendedCameraCapture(cfg); flushBootAdvisories() })
 	if !strings.Contains(strings.ToLower(out), "camera") {
 		t.Fatalf("the unattended-capture exposure is independent of listen, so the warning must still "+
 			"fire with listen off, or an operator who never enables the microphone is never told; got: %s", out)
@@ -58,7 +58,7 @@ func TestWarnUnattendedCameraCapture_DoesNotBlameTheAmbientPath(t *testing.T) {
 	cfg := unattendedCameraConfig()
 	cfg.Listen.Enabled = true
 
-	out := strings.ToLower(captureLogs(t, func() { warnUnattendedCameraCapture(cfg) }))
+	out := strings.ToLower(captureLogs(t, func() { warnUnattendedCameraCapture(cfg); flushBootAdvisories() }))
 	if strings.Contains(out, "ambient wake phrase can") || strings.Contains(out, "wake phrase can trigger") {
 		t.Errorf("the warning must not tell the operator an ambient wake phrase can take the photo; "+
 			"TestAuthorityFloor_AmbientTurnCannotInvokeDangerousTool proves the floor refuses it. got: %s", out)
@@ -76,7 +76,7 @@ func TestWarnUnattendedCameraCapture_SilentUnlessAllThreeHold(t *testing.T) {
 	for name, relax := range cases {
 		cfg := unattendedCameraConfig()
 		relax(cfg)
-		out := captureLogs(t, func() { warnUnattendedCameraCapture(cfg) })
+		out := captureLogs(t, func() { warnUnattendedCameraCapture(cfg); flushBootAdvisories() })
 		if strings.Contains(strings.ToLower(out), "camera") {
 			t.Errorf("%s: a gate is restored, so the warning must be silent; got: %s", name, out)
 		}

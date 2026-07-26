@@ -3,6 +3,7 @@ package daemon
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"sort"
@@ -142,11 +143,14 @@ func warnUngatedBrowserEvaluate(cfg *core.Config, toolName string) {
 	if cfg.Approvals.Enabled {
 		return
 	}
-	log.Warn().
-		Str("tool", toolName).
-		Bool("browser_enabled", true).
-		Bool("approvals_enabled", false).
-		Msg("browser_evaluate runs arbitrary in-page JavaScript (RCE-equivalent) and is in the gated set, but approvals.enabled=false so gating does not block it: it will execute on request with a warning. Set approvals.enabled=true to make the gate effective, or disable the browser runtime.")
+	const msg = "browser_evaluate runs arbitrary in-page JavaScript (RCE-equivalent) and is in the gated set, but approvals.enabled=false so gating does not block it: it will execute on request with a warning. Set approvals.enabled=true to make the gate effective, or disable the browser runtime."
+	bootAdvisory(msg, func() {
+		log.Warn().
+			Str("tool", toolName).
+			Bool("browser_enabled", true).
+			Bool("approvals_enabled", false).
+			Msg(msg)
+	})
 }
 
 // warnUngatedCamera tells the operator, at boot, that the camera_capture auto-gate they may be
@@ -161,11 +165,14 @@ func warnUngatedCamera(cfg *core.Config, toolName string) {
 	if cfg.Approvals.Enabled {
 		return
 	}
-	log.Warn().
-		Str("tool", toolName).
-		Bool("camera_enabled", true).
-		Bool("approvals_enabled", false).
-		Msg("camera_capture drives the physical camera and is in the gated set, but approvals.enabled=false so the approval gate does not block it: it will capture on request with a warning, recording consent as unconfirmed rather than granted. Set approvals.enabled=true to make the approval gate effective, set camera.require_consent=true to block unconfirmed captures, or disable the camera runtime.")
+	const msg = "camera_capture drives the physical camera and is in the gated set, but approvals.enabled=false so the approval gate does not block it: it will capture on request with a warning, recording consent as unconfirmed rather than granted. Set approvals.enabled=true to make the approval gate effective, set camera.require_consent=true to block unconfirmed captures, or disable the camera runtime."
+	bootAdvisory(msg, func() {
+		log.Warn().
+			Str("tool", toolName).
+			Bool("camera_enabled", true).
+			Bool("approvals_enabled", false).
+			Msg(msg)
+	})
 }
 
 // warnUnattendedCameraCapture tells the operator, at boot, when the opt-ins that let a turn with no
@@ -192,11 +199,14 @@ func warnUnattendedCameraCapture(cfg *core.Config) {
 	if !unattendedCameraExposed {
 		return
 	}
-	log.Warn().
-		Bool("camera_enabled", true).
-		Bool("approvals_enabled", false).
-		Bool("camera_require_consent", false).
-		Msg("camera.enabled while approvals.enabled=false and camera.require_consent=false: an autonomous (cron/agency) turn can trigger a camera_capture with no approval prompt and no per-capture consent, so a photo can be taken with no human present. Enable approvals.enabled, or set camera.require_consent=true, to restore a gate. Ambient listen turns are separately refused by the authority floor and are not affected by this.")
+	const msg = "camera.enabled while approvals.enabled=false and camera.require_consent=false: an autonomous (cron/agency) turn can trigger a camera_capture with no approval prompt and no per-capture consent, so a photo can be taken with no human present. Enable approvals.enabled, or set camera.require_consent=true, to restore a gate. Ambient listen turns are separately refused by the authority floor and are not affected by this."
+	bootAdvisory(msg, func() {
+		log.Warn().
+			Bool("camera_enabled", true).
+			Bool("approvals_enabled", false).
+			Bool("camera_require_consent", false).
+			Msg(msg)
+	})
 }
 
 // ── Phase 10: Pipeline assembly ─────────────────────────────────────────────
@@ -521,8 +531,11 @@ func warnPopulatedButDisabledSections(cfg *core.Config) {
 	for _, s := range inert {
 		keys = append(keys, s.EnableKey)
 	}
-	log.Warn().
-		Strs("enable_keys", keys).
-		Int("sections", len(inert)).
-		Msg("some subsystems are configured but switched off, so their capabilities are absent even though the settings look complete: set the named key to true to activate one, or leave it if you are staging the configuration for later")
+	const msg = "some subsystems are configured but switched off, so their capabilities are absent even though the settings look complete: set the named key to true to activate one, or leave it if you are staging the configuration for later"
+	bootAdvisory(fmt.Sprintf("%s %v", msg, keys), func() {
+		log.Warn().
+			Strs("enable_keys", keys).
+			Int("sections", len(inert)).
+			Msg(msg)
+	})
 }

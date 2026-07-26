@@ -232,7 +232,7 @@ func TestEffectiveGatedTools_WarnsWhenTheAutoGateIsInert(t *testing.T) {
 	cfg.Browser.Enabled = true
 	cfg.Approvals.Enabled = false
 
-	out := captureLogs(t, func() { effectiveGatedTools(cfg) })
+	out := captureLogs(t, func() { effectiveGatedTools(cfg); flushBootAdvisories() })
 
 	for _, want := range []string{"browser_evaluate", "approvals.enabled=false", "RCE-equivalent"} {
 		if !strings.Contains(out, want) {
@@ -248,7 +248,7 @@ func TestEffectiveGatedTools_SilentWhenTheGateIsEffective(t *testing.T) {
 	cfg.Browser.Enabled = true
 	cfg.Approvals.Enabled = true
 
-	if out := captureLogs(t, func() { effectiveGatedTools(cfg) }); strings.Contains(out, "approvals.enabled=false") {
+	if out := captureLogs(t, func() { effectiveGatedTools(cfg); flushBootAdvisories() }); strings.Contains(out, "approvals.enabled=false") {
 		t.Errorf("approvals are ON, so the gate is effective and there is nothing to warn about; got: %s", out)
 	}
 }

@@ -117,9 +117,19 @@ func New(cfg *core.Config, opts BootOptions) (*Daemon, error) {
 	// Initialize theme from CLI flags before any output.
 	initBootTheme(opts)
 
+	// Re-emit boot advisories structurally once logging is restored. Registered BEFORE the
+	// suppressor so it runs AFTER it: defers unwind last-in-first-out, and flushing into a still
+	// disabled logger would change nothing. Advisories raised during boot were previously written
+	// into the disabled logger and lost outright, so an RCE-equivalent-tool warning and the
+	// unattended-camera warning were never delivered to anyone.
+	defer flushBootAdvisories()
+
 	// Suppress structured logging during boot so the styled boot steps are not
 	// interleaved with JSON/console log lines (Rust parity: enable_stderr_logging
 	// is called only after "Ready"). Restored when boot returns.
+	//
+	// Advisories must NOT use log.Warn while this is in force; use bootAdvisory, which prints a
+	// styled line the operator actually sees and queues the structured event for the flush above.
 	defer core.SuppressLogging()()
 
 	printBanner()
