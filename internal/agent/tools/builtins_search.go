@@ -281,7 +281,12 @@ func (t *BashTool) Execute(ctx context.Context, params string, tctx *Context) (*
 	stdout, stderr, err := tctx.GetRunner().Run(execCtx, shellName, shellArgs, resolved, nil)
 	combined := string(stdout) + string(stderr)
 	if err != nil {
-		return &Result{Output: fmt.Sprintf("error: %v\n%s", err, combined)}, nil
+		// Keep the output text as-is (it is honest) and correct the STATUS: a subprocess killed by
+		// turn cancellation was persisted as success because Outcome was left unset (#383).
+		return &Result{
+			Output:  fmt.Sprintf("error: %v\n%s", err, combined),
+			Outcome: OutcomeForExecError(ctx, execCtx, err),
+		}, nil
 	}
 
 	return &Result{Output: combined}, nil

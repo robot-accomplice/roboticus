@@ -135,7 +135,7 @@ func (t *ScopedCLITool) Execute(ctx context.Context, params string, tctx *Contex
 	if len(out) > scopedCLIMaxOutputBytes {
 		out = out[:scopedCLIMaxOutputBytes] + "\n...[truncated]"
 	}
-	return &Result{Output: out, Source: "builtin"}, nil
+	return &Result{Output: out, Source: "builtin", Outcome: OutcomeForExecError(ctx, ctx, runErr)}, nil
 }
 
 // rejectNonBareBinary fails closed unless name is a bare binary name: no path

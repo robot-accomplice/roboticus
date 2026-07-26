@@ -213,5 +213,5 @@ func (t *GholaTool) Execute(ctx context.Context, params string, _ *Context) (*Re
 	if len(out) > gholaMaxStdoutBytes {
 		out = out[:gholaMaxStdoutBytes] + "\n...[truncated]"
 	}
-	return &Result{Output: out, Source: "builtin"}, nil
+	return &Result{Output: out, Source: "builtin", Outcome: OutcomeForExecError(ctx, execCtx, runErr)}, nil
 }
