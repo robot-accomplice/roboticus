@@ -182,18 +182,7 @@ func (p *Pipeline) stageSessionResolution(ctx context.Context, pc *pipelineConte
 
 	// Stage 4b: Bot command dispatch.
 	if pc.isBotCommand && p.botCmds != nil {
-		if result, matched := p.botCmds.TryHandle(ctx, pc.input.Content, pc.session); matched {
-			pc.tr.Annotate("bot_command", true)
-			pc.dr.SetSummaryField("session_id", pc.session.ID)
-			pc.dr.SetSummaryField("channel", pc.cfg.ChannelLabel)
-			pc.dr.SetSummaryField("status", "ok")
-			pc.dr.RecordEvent("bot_command_handled", "ok",
-				"bot command handled without inference",
-				"The system answered a command directly.",
-				map[string]any{"content": pc.input.Content},
-			)
-			p.storeTurnTrace(ctx, pc, nil)
-			p.storeTurnDiagnostics(ctx, pc.dr)
+		if result, matched := p.handleBotCommand(ctx, pc); matched {
 			return result, nil
 		}
 	}
@@ -241,6 +230,42 @@ func (p *Pipeline) stageMessageStorage(ctx context.Context, pc *pipelineContext)
 	pc.tr.Annotate("turn_count", pc.session.TurnCount())
 	pc.tr.EndSpan("ok")
 	return nil
+}
+
+// handleBotCommand answers a command directly, without inference, and leaves the same record behind
+// that any other answered turn does.
+//
+// THE DEFECT THIS CLOSES (#380): this path stored its record BEFORE stage 6 created the turn, so
+// pc.turnID was empty, and both writers treat an empty turn id as a reason to give up quietly. The
+// trace landed as a pipeline_traces row with no turn_id, which no session owns and
+// deleteSessionCascade therefore cannot reach, leaving it to age-based pruning alone while still
+// appearing in the observability trace list. The diagnostics were worse: storeTurnDiagnostics
+// returns early when summary.TurnID is empty, so the whole summary and every event it had just
+// recorded were DISCARDED. This path was writing an orphan row and no diagnostics at all, which is
+// the opposite of what the RecordEvent call above it was for.
+//
+// Creating the turn first is the fix rather than skipping the writes, because a bot command IS an
+// answered turn from the operator's side and the record is worth keeping. It is created only on the
+// matched branch: an unmatched command falls through to the normal path, where stage 6 creates the
+// turn as usual, and creating one here first would orphan it.
+func (p *Pipeline) handleBotCommand(ctx context.Context, pc *pipelineContext) (*Outcome, bool) {
+	result, matched := p.botCmds.TryHandle(ctx, pc.input.Content, pc.session)
+	if !matched {
+		return nil, false
+	}
+	p.stageTurnCreation(ctx, pc)
+	pc.tr.Annotate("bot_command", true)
+	pc.dr.SetSummaryField("session_id", pc.session.ID)
+	pc.dr.SetSummaryField("channel", pc.cfg.ChannelLabel)
+	pc.dr.SetSummaryField("status", "ok")
+	pc.dr.RecordEvent("bot_command_handled", "ok",
+		"bot command handled without inference",
+		"The system answered a command directly.",
+		map[string]any{"content": pc.input.Content},
+	)
+	p.storeTurnTrace(ctx, pc, nil)
+	p.storeTurnDiagnostics(ctx, pc.dr)
+	return result, true
 }
 
 // ── Stage 6: Turn creation ─────────────────────────────────────────────
