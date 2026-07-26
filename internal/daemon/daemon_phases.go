@@ -47,8 +47,16 @@ func buildLLMService(cfg *core.Config, store *db.Store, ks *core.Keystore, bgWor
 		// unlocked keystore so a locked-keystore boot doesn't flag every cloud
 		// provider. Keystore-only resolution matches NewClient exactly — no false
 		// positives from an env-var the client wouldn't actually read.
+		// bootAdvisory, NOT log.Warn: this runs inside core.SuppressLogging (daemon_init.go registers
+		// it before this phase), so a log.Warn here is written into a disabled logger and delivered to
+		// NOBODY -- the #392 defect, reproduced in the warning that is #298's entire fix.
 		for _, name := range llm.KeylessFallbackProviders(providers, fallbacks) {
-			log.Warn().Str("provider", name).Msg("configured fallback references a provider with no API key in the keystore; it will fail auth and be skipped; add a key or remove it from models.fallbacks")
+			provider := name
+			bootAdvisory(fmt.Sprintf("configured fallback %q references a provider with no API key in the keystore; "+
+				"it will fail auth and be skipped, so the fallback chain is shorter than it looks: add a key or "+
+				"remove it from models.fallbacks", provider), func() {
+				log.Warn().Str("provider", provider).Msg("configured fallback references a provider with no API key in the keystore; it will fail auth and be skipped; add a key or remove it from models.fallbacks")
+			})
 		}
 	}
 
