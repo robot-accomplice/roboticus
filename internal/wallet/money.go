@@ -18,11 +18,11 @@ func MoneyFromDollars(dollars float64) (Money, error) {
 	if math.IsNaN(dollars) || math.IsInf(dollars, 0) {
 		return Money{}, fmt.Errorf("non-finite dollar amount: %v", dollars)
 	}
-	c := math.Round(dollars * 100.0)
-	if c < float64(math.MinInt64) || c > float64(math.MaxInt64) {
-		return Money{}, fmt.Errorf("dollar amount out of representable range: %v", dollars)
+	cents, err := int64FromRoundedFloat(math.Round(dollars*100.0), "dollar amount")
+	if err != nil {
+		return Money{}, err
 	}
-	return Money{cents: int64(c)}, nil
+	return Money{cents: cents}, nil
 }
 
 // MoneyFromCents creates a Money from raw cent units.

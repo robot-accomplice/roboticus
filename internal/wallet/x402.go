@@ -201,8 +201,15 @@ func (h *X402Handler) Handle402(body []byte, w *Wallet) (string, error) {
 
 	// Convert amount to token base units (6 decimals for USDC). Round rather than
 	// truncate so float representation error can't silently drop sub-unit value.
+	// The signed authorization must carry the amount that was PARSED. An unguarded conversion here
+	// saturated instead of failing, so an out-of-range amount would be signed for a different value
+	// than the payment requirements stated (#382).
+	baseUnits, err := int64FromRoundedFloat(math.Round(reqs.Amount*1e6), "payment amount in base units")
+	if err != nil {
+		return "", err
+	}
 	amountWei := new(big.Int)
-	amountWei.SetInt64(int64(math.Round(reqs.Amount * 1e6)))
+	amountWei.SetInt64(baseUnits)
 
 	nonce, err := resolveX402Nonce(reqs.Nonce)
 	if err != nil {
