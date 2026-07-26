@@ -6,8 +6,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-
-	"github.com/spf13/cobra"
 )
 
 // advisedMechanicSubcommand finds every place the codebase tells an operator to RUN a mechanic
@@ -120,5 +118,4 @@ func TestMechanicExposesCheckAndRepair(t *testing.T) {
 			t.Errorf("mechanic no longer exposes %q; every remediation string naming it is now stale", name)
 		}
 	}
-	var _ *cobra.Command = mechanicCmd
 }

@@ -39,7 +39,29 @@ func DefaultServerConfig() ServerConfig {
 // cleanup).
 func installGlobalMiddleware(ctx context.Context, r chi.Router, state *AppState) {
 	r.Use(chimw.RequestID)
-	r.Use(chimw.RealIP)
+	// chimw.RealIP is deliberately NOT installed. It mutates r.RemoteAddr to a CLIENT-CONTROLLED
+	// value - the leftmost X-Forwarded-For entry, or True-Client-IP / X-Real-IP - whether or not any
+	// proxy actually set them, and chi deprecated it for that reason (GHSA-3fxj-6jh8-hvhx,
+	// GHSA-rjr7-jggh-pgcp, GHSA-9g5q-2w5x-hmxf).
+	//
+	// It is NOT an authorization bypass here, and the reason is worth recording because it is luck
+	// rather than design. APIKeyAuth authorizes an unauthenticated request when RemoteAddr is loopback
+	// and no API key is set, which is the out-of-the-box state, and RealIP would hand it a spoofed
+	// "127.0.0.1". But RealIP writes a BARE IP with no port, so net.SplitHostPort fails, the host is
+	// empty, ParseIP returns nil, and the loopback test is false: the spoof fails CLOSED. Verified by
+	// reinstating this middleware and watching the auth test stay green while the RemoteAddr test
+	// went red.
+	//
+	// It is removed anyway, for two reasons that do not depend on that luck. APIKeyAuth's own comment
+	// says it reads "the raw RemoteAddr (before X-Forwarded-For rewriting) to prevent header-spoofing
+	// auth bypass" - true of the code and false of the request while this ran ahead of it, and a
+	// security comment that describes a property the stack does not have is the defect that outlives
+	// the accident protecting it. And behind a real reverse proxy that sets X-Forwarded-For, the
+	// port-less rewrite breaks the loopback path for legitimate local callers.
+	//
+	// RemoteAddr must stay the transport's own peer address. Anything wanting a proxy-asserted client
+	// IP asks for it explicitly and treats it as untrusted input, which is what the rate limiter's
+	// extractIP already does; it must never silently replace the peer address authorization reads.
 	r.Use(NewRequestLogger())
 	r.Use(chimw.Recoverer)
 	// Timeout middleware for non-streaming endpoints. WebSocket and SSE
