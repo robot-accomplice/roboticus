@@ -90,6 +90,16 @@ func (l *Loop) synthesizeFromToolResults(session *Session) string {
 		if agenttools.ToolOutputLacksReadableContent(summary) {
 			continue
 		}
+		// A serialized payload is not prose and must never be joined into a user-facing answer,
+		// even though it reads as "content" to the check above. browser_tabs returns
+		// `{"tabs":[{"index":0,"url":...}]}` and read_page has returned a whole result envelope;
+		// both passed that filter and were concatenated straight into a turn's answer alongside
+		// genuine text, so the readable item at the front laundered the machine payload behind it
+		// (#387). Judged on the opening character, which is stable across every serialization a
+		// tool might adopt, and cheap enough to apply to each item rather than to the joined blob.
+		if isSerializedToolPayload(summary) {
+			continue
+		}
 		if len(summary) > 200 {
 			summary = summary[:200] + "..."
 		}
@@ -103,6 +113,21 @@ func (l *Loop) synthesizeFromToolResults(session *Session) string {
 		sb.WriteString(r)
 	}
 	return sb.String()
+}
+
+// isSerializedToolPayload reports whether a tool's output is a machine-serialized structure rather
+// than something a person would read.
+//
+// Deliberately narrow: it judges the opening character, so prose that merely mentions a brace is
+// unaffected, and a payload truncated anywhere is still recognised. It is applied per tool result,
+// before the join, because the failure it prevents is exactly a readable item at the front of the
+// concatenation making an unreadable one behind it look acceptable.
+func isSerializedToolPayload(s string) bool {
+	trimmed := strings.TrimSpace(s)
+	if trimmed == "" {
+		return false
+	}
+	return trimmed[0] == '{' || trimmed[0] == '['
 }
 
 // unsynthesizableEvidenceFallback is the honest-limitation answer used when a
