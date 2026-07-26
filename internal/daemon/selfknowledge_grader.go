@@ -92,6 +92,44 @@ const configAnswerSystemPrompt = "You are Roboticus answering an operator's ques
 	"State the setting's purpose, its permitted values or range, and anything it depends on. Only if no excerpt " +
 	"covers the setting at all, say plainly that you cannot find it -- never guess a plausible answer."
 
+// whereToLook states, in the evidence itself, that the dotted path being asked about and the bare
+// row in the reference are the same setting.
+//
+// THE DEFECT THIS CLOSES: the reference lists a setting by its BARE key under a section heading
+// (`vision_enabled` under `[multimodal]`), while the operator asks for `multimodal.vision_enabled`.
+// The dotted string appears NOWHERE in the evidence, so answering requires joining the heading to
+// the row, and a floor-class local model does not reliably make that join. It then follows its
+// instructions correctly and reports that it cannot find the setting.
+//
+// Instructing the model to make the join was already tried and is still in the system prompt above,
+// which spells the rule out with two worked examples. It is not enough at 3B. Measured directly
+// against the live evidence at temperature 0, four of five fields that refused - treasury.daily_cap,
+// providers.format, server.port, daemon.pid_file - answered correctly once this line was present,
+// and the fifth (memory.semantic_budget) still refused, so this is a large improvement rather than a
+// cure.
+//
+// Shaping the evidence is the fix the original note in this file called for; what was missing was
+// doing it with a fact the harness already holds. The mapping is DERIVED from the manifest's
+// TOMLPath rather than parsed out of the document, so it cannot disagree with the reference, and it
+// is additive: it does not touch docs/CONFIG.md or anything the retrieval index matches on. That
+// distinction is load-bearing. Rewriting the document's key column to carry the dotted path was
+// attempted and reverted because the key column IS the index, and it regressed retrievability
+// 489/489 -> 466 -> 439.
+//
+// The section is the FIRST path segment and the row key is everything after it, which is what the
+// reference actually does: `models.local_chat_host.gpu_layers` is the row
+// `local_chat_host.gpu_layers` under `[models]`, not a `[models.local_chat_host]` section. A
+// single-segment path has no join to make and gets no line.
+func whereToLook(field selfknowledge.Field) string {
+	section, key, found := strings.Cut(field.TOMLPath, ".")
+	if !found || section == "" || key == "" {
+		return ""
+	}
+	return fmt.Sprintf("WHERE TO LOOK: the setting %q is written in the configuration reference as the row "+
+		"`%s` under the heading `[%s]`. That row is the authoritative entry for it.\n\n",
+		field.TOMLPath, key, section)
+}
+
 func (a configAnswerer) Answer(ctx context.Context, field selfknowledge.Field, question string) (string, error) {
 	if a.llm == nil {
 		return "", fmt.Errorf("no local model route available for the config-explainability sweep")
@@ -113,7 +151,7 @@ func (a configAnswerer) Answer(ctx context.Context, field selfknowledge.Field, q
 		Temperature: selfKnowledgeTemperature,
 		Messages: []llm.Message{
 			{Role: "system", Content: configAnswerSystemPrompt},
-			{Role: "user", Content: question + "\n\nSource excerpts:\n" + evidence},
+			{Role: "user", Content: question + "\n\n" + whereToLook(field) + "Source excerpts:\n" + evidence},
 		},
 	})
 	if err != nil {
