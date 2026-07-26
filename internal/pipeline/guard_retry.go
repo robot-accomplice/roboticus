@@ -256,14 +256,14 @@ func retryWithGuardsDetailed(
 		if guardResult.Blocked {
 			return run, core.NewError(core.ErrPolicy, guardResult.BlockReason)
 		}
-		if projected, ok := projectCountOnlyResultFromToolEvidence(guardResult.Content, guardCtx); ok {
+		if projected, ok := projectCountOnlyResultFromToolEvidence(guardResult.Content, guardCtx); ok && !projectionIsRawToolOutput(projected, guardCtx) {
 			next, err, done := applyProjectedRetryResult(guards, &run, projected, guardCtx, guardResult, attempt)
 			if done {
 				return run, err
 			}
 			guardResult = next
 		}
-		if projected, ok := projectWebReadResultFromToolEvidence(guardResult, guardCtx); ok {
+		if projected, ok := projectWebReadResultFromToolEvidence(guardResult, guardCtx); ok && !projectionIsRawToolOutput(projected, guardCtx) {
 			next, err, done := applyProjectedRetryResult(guards, &run, projected, guardCtx, guardResult, attempt)
 			if done {
 				return run, err

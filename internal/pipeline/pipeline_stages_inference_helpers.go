@@ -369,25 +369,25 @@ func (p *Pipeline) handleInitialGuardError(ctx context.Context, session *Session
 // order, each replacing the model output when its typed evidence applies.
 // Extracted verbatim from runStandardInferenceWithTrace's projection cascade.
 func (p *Pipeline) applyAllToolEvidenceProjections(ctx context.Context, session *Session, activeGuards *GuardChain, guardRun *GuardRetryRun, result *string, finalGuardResult *ApplyResult, dr *TurnDiagnosticsRecorder) {
-	if projected, ok := projectCountOnlyResultFromToolEvidence(*result, p.buildGuardContext(session)); ok {
+	if projected, ok := projectCountOnlyResultFromToolEvidence(*result, p.buildGuardContext(session)); ok && !projectionIsRawToolOutput(projected, p.buildGuardContext(session)) {
 		p.applyToolEvidenceProjection(ctx, session, activeGuards, guardRun, result, finalGuardResult, dr,
 			projected, "response_projected_from_tool_evidence",
 			"strict output contract satisfied from tool evidence",
 			"The model returned a non-conforming count answer after current-turn inspection. The runtime emitted the bare aggregate from typed tool evidence instead of leaking raw tool output.")
 	}
-	if projected, ok := projectReplyOnlyLiteralResult(*result, p.buildGuardContext(session)); ok {
+	if projected, ok := projectReplyOnlyLiteralResult(*result, p.buildGuardContext(session)); ok && !projectionIsRawToolOutput(projected, p.buildGuardContext(session)) {
 		p.applyToolEvidenceProjection(ctx, session, activeGuards, guardRun, result, finalGuardResult, dr,
 			projected, "response_projected_from_contract",
 			"reply-only literal contract satisfied deterministically",
 			"The model returned an empty or over-shaped answer for a reply-only literal contract. The runtime emitted the requested literal.")
 	}
-	if projected, ok := projectInspectionListingResultFromToolEvidence(*result, p.buildGuardContext(session)); ok {
+	if projected, ok := projectInspectionListingResultFromToolEvidence(*result, p.buildGuardContext(session)); ok && !projectionIsRawToolOutput(projected, p.buildGuardContext(session)) {
 		p.applyToolEvidenceProjection(ctx, session, activeGuards, guardRun, result, finalGuardResult, dr,
 			projected, "response_projected_from_tool_evidence",
 			"inspection listing satisfied from tool evidence",
 			"The model omitted concrete observed entries after current-turn inspection. The runtime emitted representative entries from typed tool evidence instead of preserving meta-prose.")
 	}
-	if projected, ok := projectSchedulerInventoryResultFromEvidence(*result, p.buildGuardContext(session)); ok {
+	if projected, ok := projectSchedulerInventoryResultFromEvidence(*result, p.buildGuardContext(session)); ok && !projectionIsRawToolOutput(projected, p.buildGuardContext(session)) {
 		p.applyToolEvidenceProjection(ctx, session, activeGuards, guardRun, result, finalGuardResult, dr,
 			projected, "response_projected_from_scheduler_evidence",
 			"scheduler inventory answer satisfied from observed cron evidence",
