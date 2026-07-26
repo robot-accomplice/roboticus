@@ -70,6 +70,13 @@ func (t *ReadFileTool) Execute(_ context.Context, params string, tctx *Context) 
 		return nil, fmt.Errorf("file exceeds 1MB limit (%d bytes)", len(data))
 	}
 
+	// Refuse a binary file rather than returning its bytes under a success status. A caller that
+	// believes it has the contents has no reason to try another approach, so the silent version of
+	// this cost an agent ten tool calls and three host package installs when handed a PDF (#389).
+	if description, remedy, isBinary := DescribeBinaryContent(data); isBinary {
+		return nil, fmt.Errorf("%s is %s, not readable text: %s", args.Path, description, remedy)
+	}
+
 	proof := NewArtifactReadProof("workspace_file", args.Path, string(data))
 	return &Result{Output: string(data), Metadata: proof.Metadata()}, nil
 }
